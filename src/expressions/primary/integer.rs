@@ -1,7 +1,7 @@
 use crate::prelude::*;
 
 pub fn parse(parser: &mut Parser) -> Result<Expression> {
-    let token = parser.expect(TokenKind::Integer)?;
+    let token = parser.expect(TokenKind::Integer, "expected an integer literal")?;
 
     let value = match token.value {
         TokenValue::Integer(value) => value,
@@ -16,12 +16,12 @@ pub fn parse(parser: &mut Parser) -> Result<Expression> {
 
 pub fn type_check(expression: &Expression) -> Result<TypedExpression> {
     let value = match &expression.value {
-        ExpressionValue::Primary(value) => value,
+        ExpressionValue::Primary(PrimaryExpression::Integer(value)) => value,
         _ => unreachable!(),
     };
 
     Ok(TypedExpression {
-        value: ExpressionValue::Primary(value.clone()),
+        value: ExpressionValue::Primary(PrimaryExpression::Integer(*value)),
         span: expression.into(),
         type_: Type::new(expression, TypeKind::Integer),
     })
