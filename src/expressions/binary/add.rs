@@ -5,17 +5,17 @@ pub fn parse(
     left: Expression,
     binding_power: BindingPower,
 ) -> Result<Expression> {
-    let token = parser.expect(TokenKind::Plus, "expected a plus operator")?;
+    parser.expect(TokenKind::Plus, "expected a plus operator")?;
 
     let right = parser.parse_expression(binding_power)?;
 
     Ok(Expression {
+        span: left.span + right.span,
         value: ExpressionValue::Binary(BinaryExpression {
             left: Box::new(left),
             operator: BinaryOperator::Add,
             right: Box::new(right),
         }),
-        span: token.span,
     })
 }
 
@@ -30,12 +30,12 @@ pub fn type_check(type_checker: &mut TypeChecker, expression: &Expression) -> Ty
 
     let ty = type_checker.expect_same_type(
         vec![&left.type_, &right.type_],
-        "both sides of the addition operator must be of the same type",
+        "both sides of the addition must be of the same type",
     );
 
     TypedExpression {
         value: ExpressionValue::Binary(value.clone()),
-        span: expression.into(),
+        span: expression.span,
         type_: Type::new(expression, ty),
     }
 }
