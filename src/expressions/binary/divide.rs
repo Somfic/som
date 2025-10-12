@@ -80,5 +80,8 @@ pub fn compile(
     let left = compiler.compile_expression(&value.left, body, env);
     let right = compiler.compile_expression(&value.right, body, env);
 
+    // Note: Division by zero causes undefined behavior in sdiv.
+    // Proper handling would require platform-specific signal handlers
+    // which are complex to implement portably.
     body.ins().sdiv(left, right)
 }
