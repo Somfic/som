@@ -24,13 +24,13 @@ impl Copy for Ray {}
 struct Hit { t: f32, point: Vec3, normal: Vec3, color: Vec3, mirror: f32 }
 impl Copy for Hit {}
 
-fn reflect(d: Vec3, n: Vec3) -> Vec3 = d - n * (2.0 * d.dot(&n));
+fn reflect(d: Vec3, n: Vec3) -> Vec3 = d - n * (2.0 * d.dot(n));
 
 /// How far along `ray` it meets the sphere at `c` of radius `r`, if it does.
 fn sphere(ray: Ray, c: Vec3, r: f32) -> f32? {
     let oc = ray.origin - c;
-    let b = oc.dot(&ray.dir);
-    let disc = b * b - oc.dot(&oc) + r * r;
+    let b = oc.dot(ray.dir);
+    let disc = b * b - oc.dot(oc) + r * r;
     if disc < 0.0 { return none; }
     let root = disc.sqrt();
     if -b - root > EPSILON { return -b - root; }
@@ -64,7 +64,7 @@ fn hit(ray: Ray, s: &Scene) -> Hit? {
     best
 }
 
-fn sky(dir: Vec3) -> Vec3 = vec3(1.0, 1.0, 1.0).mix(&vec3(0.5, 0.7, 1.0), 0.5 * (dir.y + 1.0));
+fn sky(dir: Vec3) -> Vec3 = vec3(1.0, 1.0, 1.0).mix(vec3(0.5, 0.7, 1.0), 0.5 * (dir.y + 1.0));
 
 @fragment
 fn trace(frag: Fragment, s: &Scene) -> Vec4 {
@@ -82,8 +82,8 @@ fn trace(frag: Fragment, s: &Scene) -> Vec4 {
         }
         let to_light = (s.light - h.point).normalized;
         let shadow = hit(Ray { origin: h.point + h.normal * EPSILON, dir: to_light }, s);
-        let lit = if shadow { 0.0 } else { h.normal.dot(&to_light).max(0.0) };
-        let spec = if shadow { 0.0 } else { reflect(to_light * -1.0, h.normal).dot(&(ray.dir * -1.0)).max(0.0).pow(60.0) };
+        let lit = if shadow { 0.0 } else { h.normal.dot(to_light).max(0.0) };
+        let spec = if shadow { 0.0 } else { reflect(to_light * -1.0, h.normal).dot((ray.dir * -1.0)).max(0.0).pow(60.0) };
         let local = h.color * (0.08 + lit) + vec3(1.0, 1.0, 1.0) * spec;
         color = color + local * (weight * (1.0 - h.mirror));
         weight = weight * h.mirror;

@@ -1034,8 +1034,11 @@ fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
             return Some(format!("{ty}({})", args.join(", ")));
         }
     }
-    // `0.5 * v`: a number times a vector, WGSL's own `*` too.
-    if callee.name.starts_with("som::data::f32::multiply<")
+    // `0.5 * v`, `1.0 - v`: a number and a vector, WGSL's own operators too.
+    let number_op = [("multiply", "*"), ("add", "+"), ("subtract", "-"), ("divide", "/")]
+        .into_iter()
+        .find(|(name, _)| callee.name.starts_with(&format!("som::data::f32::{name}<")));
+    if let Some((_, symbol)) = number_op
         && let [a, b] = args
         && callee.params.get(1).is_some_and(|&p| {
             let of = match t.mir.types.get(p) {
@@ -1045,7 +1048,7 @@ fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
             t.vector(of).is_some()
         })
     {
-        return Some(format!("({a} * {b})"));
+        return Some(format!("({a} {symbol} {b})"));
     }
     let rest = callee.name.strip_prefix("som::data::Vector::")?;
     let op = rest.split('<').next()?;
@@ -1069,9 +1072,19 @@ fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
         ("r" | "g" | "b" | "a" | "rgb", []) => format!("{a}.{op}"),
         ("magnitude" | "length", []) => format!("length({a})"),
         ("normalized", []) => format!("normalize({a})"),
-        ("abs", []) => format!("abs({a})"),
+        ("abs" | "sqrt" | "floor" | "ceil" | "fract" | "exp" | "sin" | "cos", []) => format!("{op}({a})"),
+        // WGSL's `pow` takes a power of the vector's own type.
+        ("pow", [power]) => format!("pow({a}, {}({power}))", scalar.vector(n)),
+        ("min_component" | "max_component", []) => {
+            let which = if op == "min_component" { "min" } else { "max" };
+            let mut text = format!("{a}.x");
+            for c in ["y", "z", "w"].into_iter().take(n as usize - 1) {
+                text = format!("{which}({text}, {a}.{c})");
+            }
+            text
+        }
         ("negate", []) => format!("(-{a})"),
-        ("dot" | "min" | "max", [b]) => format!("{op}({a}, {b})"),
+        ("dot" | "min" | "max" | "cross", [b]) => format!("{op}({a}, {b})"),
         ("mix", [b, c]) => format!("mix({a}, {b}, {c})"),
         // WGSL's `clamp` takes bounds of the vector's own type.
         ("clamp", [low, high]) => {

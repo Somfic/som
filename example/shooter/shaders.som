@@ -71,7 +71,7 @@ mod fn raycast<M: gpu::Cells>(map: &M, pos: Vec2, ray: Vec2) -> Hit {
 
 /// A number from 0 to 1 that looks random, the same each time for `p`.
 fn noise(p: Vec2) -> f32 {
-    (p.dot(&vec2(12.9898, 78.233)).sin() * 43758.547).fract()
+    (p.dot(vec2(12.9898, 78.233)).sin() * 43758.547).fract()
 }
 
 /// The colour of a wall of `kind` at (`u`, `v`) across it.
@@ -147,7 +147,7 @@ fn light(dist: f32, flash: f32) -> f32 {
 /// coming to a point.
 fn horn(p: Vec2, base: Vec2, tip: Vec2, width: f32) -> f32 {
     let along = tip - base;
-    let t = ((p - base).dot(&along) / along.dot(&along)).clamp(0.0, 1.0);
+    let t = ((p - base).dot(along) / along.dot(along)).clamp(0.0, 1.0);
     (p - (base + along * t)).length - width * (1.0 - t)
 }
 
@@ -192,7 +192,7 @@ fn monster(uv: Vec2, time: f32, pain: f32, dying: f32, lit: f32) -> Vec4 {
         color = if teeth { bone * lit } else { vec3(0.08, 0.0, 0.0) };
     }
     let white = vec3(1.0, 1.0, 1.0);
-    color = color.mix(&white, pain * 0.7);
+    color = color.mix(white, pain * 0.7);
     vec4(color, alpha * (1.0 - dying * 0.6))
 }
 
@@ -268,8 +268,8 @@ mod fn halls(frag: Fragment, s: &Scene) -> Vec4 {
     }
     color = color * light(dist, s.flash);
     let m = monsters(s, frag.uv, hit.dist);
-    color = color.mix(&m.rgb, m.a);
+    color = color.mix(m.rgb, m.a);
     let red = vec3(0.8, 0.0, 0.0);
-    color = color.mix(&red, s.hurt * 0.5);
+    color = color.mix(red, s.hurt * 0.5);
     vec4(color, 1.0)
 }
