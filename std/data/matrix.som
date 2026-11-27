@@ -178,13 +178,13 @@ impl Matrix<4, 4> {
     /// The view from `eye` looking at `target`, with `up` up.
     pub fn look_at(eye: Vec3, target: Vec3, up: Vec3) -> Mat4 {
         let forward = (target - eye).normalized;
-        let right = forward.cross(&up).normalized;
-        let above = right.cross(&forward);
+        let right = forward.cross(up).normalized;
+        let above = right.cross(forward);
         mat4(
             vec4(right.x, above.x, -forward.x, 0.0),
             vec4(right.y, above.y, -forward.y, 0.0),
             vec4(right.z, above.z, -forward.z, 0.0),
-            vec4(-right.dot(&eye), -above.dot(&eye), forward.dot(&eye), 1.0),
+            vec4(-right.dot(eye), -above.dot(eye), forward.dot(eye), 1.0),
         )
     }
 }

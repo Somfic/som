@@ -1,0 +1,29 @@
+// expect: exit 0
+
+/// Vectors and numbers mix: `v + 0.5`, `1.0 - v`, `vec3(0.5)`; and number functions work on
+/// each component: `v.pow(2.2)`, `v.sqrt()`, `v.max_component()`. Each is WGSL's own in a
+/// shader. Vectors are passed by value: `a.dot(b)`.
+@fragment
+fn graded(frag: Fragment) -> Vector<4, f32> {
+    let c = vec3(frag.uv.x, frag.uv.y, 0.5);
+    let mapped = (c * (c * 2.51 + 0.03)) / (c * (c * 2.43 + 0.59) + 0.14);
+    let lit = (1.0 - mapped).max(vec3(0.0)).pow(1.0 / 2.2);
+    let stripes = (c * 10.0).fract().floor() + (c * 3.0).sin().cos().exp().sqrt().ceil();
+    let n = c.cross(vec3(0.0, 1.0, 0.0));
+    let bright = lit.max_component() - lit.min_component() + n.dot(c) + (2.0 / c).x;
+    vec4(lit.mix(stripes, 0.1) - 0.5 + bright, 1.0)
+}
+
+fn main() -> i32 {
+    let source = @shader(graded);
+    if source.len < 100 { return 1; }
+    let v = vec3(1.0, 4.0, 9.0);
+    if (v + 1.0).y != 5.0 || (v - 1.0).z != 8.0 { return 2; }
+    if (10.0 - v).x != 9.0 || (1.0 + v).z != 10.0 || (36.0 / v).y != 9.0 { return 3; }
+    if v.sqrt().z != 3.0 || v.pow(0.5).y != 2.0 { return 4; }
+    if v.max_component() != 9.0 || v.min_component() != 1.0 { return 5; }
+    if vec3(1.5, -1.5, 0.25).floor().y != -2.0 || vec3(1.5, 2.0, 0.25).ceil().x != 2.0 { return 6; }
+    if vec2(2.0).y != 2.0 || vec4(3.0).w != 3.0 || vec3(0.5).dot(vec3(2.0)) != 3.0 { return 7; }
+    if vec2(0.0, 0.0).mix(vec2(2.0, 4.0), 0.5).y != 2.0 { return 8; }
+    0
+}

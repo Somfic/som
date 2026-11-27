@@ -151,14 +151,14 @@ fn main() {
                 let old = vec3(0.2, 0.75, 0.7);
                 let a = cell as f32;
                 if a < 8.0 {
-                    colour = young.mix(&grown, a / 8.0);
+                    colour = young.mix(grown, a / 8.0);
                 } else {
-                    colour = grown.mix(&old, ((a - 8.0) / 60.0).min(1.0));
+                    colour = grown.mix(old, ((a - 8.0) / 60.0).min(1.0));
                 }
             } else if cell < 0 {
                 let fade = 1.0 + cell as f32 / TRAIL as f32;
                 let trail = vec3(0.45, 0.2, 0.6);
-                colour = colour.mix(&trail, 0.6 * fade * fade);
+                colour = colour.mix(trail, 0.6 * fade * fade);
             }
             // A little room between cells.
             let gx = fx - x as f32;
@@ -172,7 +172,7 @@ fn main() {
             let d = (dx * dx + dy * dy).sqrt();
             if d > BRUSH - 0.25 && d < BRUSH + 0.25 {
                 let white = vec3(1.0, 1.0, 1.0);
-                colour = colour.mix(&white, 0.35);
+                colour = colour.mix(white, 0.35);
             }
             // Paused: the board breathes.
             if still {
