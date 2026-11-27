@@ -212,7 +212,7 @@ impl Checker<'_> {
                 return self.u.intern(Ty::Value(Value::Int(n)));
             }
             _ => {
-                let found = self.u.fresh(VarKind::Int);
+                let found = self.u.fresh(VarKind::Integer);
                 if self.u.unify(int, found).is_err() {
                     self.mismatch(int, found, span, None);
                     return error;

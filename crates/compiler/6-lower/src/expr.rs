@@ -326,8 +326,11 @@ impl FnBuilder<'_, '_> {
                 let id = self.l.instance(func, type_args);
                 self.constant(ConstKind::Func(id), ty)
             }
-            // One that runs code is worked out while compiling, by its initializer.
-            DefKind::Const(c) if som_resolve::const_runs_code(self.l.ast, self.l.names, c) => {
+            // One that runs code is worked out while compiling, by its initializer; so is a
+            // number without a written type, whose value is then whatever type it's used as.
+            DefKind::Const(c)
+                if som_resolve::const_runs_code(self.l.ast, self.l.names, c) || self.typed.is_untyped(c) =>
+            {
                 let init = self.l.init(c, self.owner.clone());
                 self.constant(ConstKind::Pending(init), ty)
             }

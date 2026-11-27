@@ -368,7 +368,7 @@ impl Checker<'_> {
     fn array_method_args(&mut self, kind: ArrayMethod, args: &[Id<Expr>], element: TypeId) {
         // A range of any integer type, or any integer, says which elements.
         if matches!(kind, ArrayMethod::Slice | ArrayMethod::SliceMut) {
-            let int = self.u.fresh(VarKind::Int);
+            let int = self.u.fresh(VarKind::Integer);
             let range = self.u.intern(Ty::Range(int));
             match &self.ast.exprs[args[0]] {
                 // `1..` and `..2`: the ends left out are the slice's own.
@@ -381,7 +381,7 @@ impl Checker<'_> {
                 _ => self.expect(args[0], range, None),
             }
         } else if let Some(&index) = args.first() {
-            let int = self.u.fresh(VarKind::Int);
+            let int = self.u.fresh(VarKind::Integer);
             self.expect(index, int, None);
         }
         if kind == ArrayMethod::Set {
@@ -426,7 +426,7 @@ impl Checker<'_> {
     fn array_method_type(&mut self, kind: ArrayMethod, element: TypeId, is_text: bool) -> TypeId {
         match kind {
             // The length is a constant, usable as any integer type.
-            ArrayMethod::Len => self.u.fresh(VarKind::Int),
+            ArrayMethod::Len => self.u.fresh(VarKind::Integer),
             ArrayMethod::Get => self.u.intern(Ty::Optional(element)),
             ArrayMethod::GetRef | ArrayMethod::GetMut => {
                 let reference = self.u.intern(Ty::Ref {
@@ -782,7 +782,7 @@ impl Checker<'_> {
             ty = self.u.shallow(*to);
         }
         let primitive = match self.u.var_kind(ty) {
-            Some(VarKind::Int) => som_ast::Primitive::I32,
+            Some(VarKind::Int | VarKind::Integer) => som_ast::Primitive::I32,
             Some(VarKind::Float) => som_ast::Primitive::F64,
             Some(VarKind::Text) => som_ast::Primitive::Str,
             _ => crate::impls::primitive_of(self.u.get(ty))?,

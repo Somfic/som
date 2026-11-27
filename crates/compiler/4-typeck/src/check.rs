@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::error::TypeError;
 use crate::ty::{Ty, TypeId};
-use crate::unify::Unifier;
+use crate::unify::{Unifier, VarKind};
 use crate::{Records, Signature, Typed};
 
 mod call;
@@ -88,6 +88,10 @@ pub(crate) struct Checker<'a> {
     /// Functions whose bodies have been checked, or are being.
     checked: HashSet<Id<Func>>,
     checked_consts: HashSet<Id<som_ast::Const>>,
+    /// The constants without a written type whose value is a number written out, or made of
+    /// them: each use is whatever number type it's used as, as the number written there would
+    /// be. By what kind of number.
+    untyped: HashMap<Id<som_ast::Const>, VarKind>,
     /// `P: Call<&I::Item, bool>` → `[&I::Item, bool]` for `P` and `Call`, the trait's
     /// defaults filled in. Lowered once, before any instance binds the parameters.
     bound_args: HashMap<(DefId, DefId), Vec<TypeId>>,
@@ -186,6 +190,7 @@ impl<'a> Checker<'a> {
             alias_args: HashMap::new(),
             checked: HashSet::new(),
             checked_consts: HashSet::new(),
+            untyped: HashMap::new(),
             bound_args: HashMap::new(),
             signatures: HashMap::new(),
             expected_calls: HashMap::new(),

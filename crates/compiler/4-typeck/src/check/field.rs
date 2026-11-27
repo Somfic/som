@@ -203,7 +203,7 @@ impl Checker<'_> {
         let index_ty = if written {
             self.u.table.usize
         } else {
-            self.u.fresh(VarKind::Int)
+            self.u.fresh(VarKind::Integer)
         };
         self.expect(index, index_ty, None);
         // `[1, 2, 3][0]`: a collection nothing else decides is an array.

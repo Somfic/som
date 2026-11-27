@@ -1,0 +1,14 @@
+// expect: exit 0
+
+/// A whole number written out is whatever number type it's used as, a float too: `640` as an
+/// `f32` is `640.0`. In a bit operation it's an integer.
+fn main() -> i32 {
+    let a: f32 = 640;
+    let b = 0.5 * 640;
+    let x: f32 = 3.0;
+    let c = x / 2;
+    let d: f64 = -2;
+    let bits = 5 & 3;
+    if a != 640.0 || b != 320.0 || c != 1.5 || d != -2.0 || bits != 1 { return 1; }
+    0
+}

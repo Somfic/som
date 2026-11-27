@@ -291,6 +291,11 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 ]),
             }
         }
+        TypeError::LiteralNotExact { value, ty, nearest, span } => {
+            Diagnostic::error(msg![code(value.to_string()), " isn't exactly an ", code(ty)])
+                .with_label(Label::primary(span.clone(), msg!["the nearest ", code(ty), " is ", code(nearest)]))
+                .with_hint(msg!["to round it on purpose, write it as a float: ", code(format!("{value}.0"))])
+        }
         TypeError::UnitTail { span } => Diagnostic::error("expected `;`")
             .with_label(Label::primary(
                 span.after(),

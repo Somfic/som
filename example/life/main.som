@@ -7,12 +7,12 @@ use wgpu;
 // Left mouse button paints cells, right button wipes them, Space pauses, Up and Down
 // change the speed, R seeds a new board and C clears it.
 
-@const W: usize = 320;
-@const H: usize = 180;
+@const W = 320;
+@const H = 180;
 /// How long a cell's trail stays after it dies, in generations.
-@const TRAIL: i32 = 24;
+@const TRAIL = 24;
 /// The brush's radius, in cells.
-@const BRUSH: f32 = 3.0;
+@const BRUSH = 3.0;
 
 // A cell is how many generations it's been alive (1 and up), or, once dead, how many
 // generations ago it died (-1 down to -TRAIL), or 0: long dead, or never alive.
@@ -58,7 +58,7 @@ fn main() {
             let salt = seeds;
             let empty = clear;
             seed.fill(&mut gpu, &mut now, (p) => {
-                let mut h = (p.y * W as i32 + p.x) as u32 ^ (salt as u32 * 2654435761);
+                let mut h = (p.y * W + p.x) as u32 ^ (salt as u32 * 2654435761);
                 h = (h ^ (h >> 16)) * 2246822507;
                 h = (h ^ (h >> 13)) * 3266489909;
                 h = h ^ (h >> 16);
@@ -71,8 +71,8 @@ fn main() {
 
         // Painting: the cells under the brush come alive, or are wiped.
         let mouse = gpu.mouse();
-        let mx = mouse.x * W as f32;
-        let my = mouse.y * H as f32;
+        let mx = mouse.x * W;
+        let my = mouse.y * H;
         let alive = gpu.left_held();
         if alive || gpu.right_held() {
             // Each cell only changes by itself: in place.
@@ -101,8 +101,8 @@ fn main() {
                     for dx in 0..3 {
                         if dx != 1 || dy != 1 {
                             // Round the edges: the board wraps.
-                            let x = (p.x + dx - 1 + W as i32) % W as i32;
-                            let y = (p.y + dy - 1 + H as i32) % H as i32;
+                            let x = (p.x + dx - 1 + W) % W;
+                            let y = (p.y + dy - 1 + H) % H;
                             if now.get(x, y) > 0 {
                                 around += 1;
                             }
@@ -132,10 +132,10 @@ fn main() {
         let time = gpu.time();
         let still = paused;
         board.fullscreen(&mut gpu, (frag) => {
-            let fx = frag.uv.x * W as f32;
-            let fy = frag.uv.y * H as f32;
-            let x = (fx as i32).min(W as i32 - 1);
-            let y = (fy as i32).min(H as i32 - 1);
+            let fx = frag.uv.x * W;
+            let fy = frag.uv.y * H;
+            let x = (fx as i32).min(W - 1);
+            let y = (fy as i32).min(H - 1);
             let cell = now.get(x, y);
             let mut colour = vec3(0.03, 0.035, 0.06 + 0.04 * frag.uv.y);
             if cell > 0 {
@@ -149,7 +149,7 @@ fn main() {
                     colour = grown.mix(old, ((a - 8.0) / 60.0).min(1.0));
                 }
             } else if cell < 0 {
-                let fade = 1.0 + cell as f32 / TRAIL as f32;
+                let fade = 1.0 + cell as f32 / TRAIL;
                 let trail = vec3(0.45, 0.2, 0.6);
                 colour = colour.mix(trail, 0.6 * fade * fade);
             }

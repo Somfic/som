@@ -153,7 +153,7 @@ impl Checker<'_> {
             Expr::Array(items) => self.infer_array(items),
             Expr::Cast { value, ty } => self.infer_cast(id, *value, *ty),
             Expr::Range { start, end } => {
-                let int = self.u.fresh(VarKind::Int);
+                let int = self.u.fresh(VarKind::Integer);
                 for &bound in start.iter().chain(end) {
                     self.expect(bound, int, None);
                 }
@@ -333,7 +333,14 @@ impl Checker<'_> {
                 }
                 ty
             }
-            Some((_, &DefKind::Const(c))) => self.check_const(c),
+            Some((_, &DefKind::Const(c))) => {
+                let ty = self.check_const(c);
+                // `W` of `@const W = 640;`: whatever number it's used as, here.
+                match self.untyped.get(&c) {
+                    Some(&kind) => self.u.fresh(kind),
+                    None => ty,
+                }
+            }
             // `N` in `struct Buffer<N: usize>`: the number it is in each copy.
             Some((def, _)) if let Some(&ty) = self.value_params.get(&def) => ty,
             Some((def, DefKind::Func(func))) => {

@@ -4,8 +4,12 @@ use som_resolve::Names;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VarKind {
     Any,
-    /// Any integer type; defaults to `i32`.
+    /// A whole number written out, or an untyped constant's: any integer type, or a float
+    /// type, which it's exact in or an error says; defaults to `i32`.
     Int,
+    /// Any integer type, never a float: what a bit operation, a shift, an index or a range
+    /// needs. Defaults to `i32`.
+    Integer,
     /// Any float type; defaults to `f64`.
     Float,
     /// A `str`, or a `cstr` for C; defaults to `str`.
@@ -152,7 +156,8 @@ impl Unifier {
             (_, Ty::Var(_) | Ty::Error) | (VarKind::Any, _) => true,
             // Wrapped in the optional where it's used.
             (kind, Ty::Optional(inner)) => self.kind_allows(kind, *inner),
-            (VarKind::Int, t) => matches!(t, Ty::Int(_)),
+            (VarKind::Int, t) => matches!(t, Ty::Int(_) | Ty::Float(_)),
+            (VarKind::Integer, t) => matches!(t, Ty::Int(_)),
             (VarKind::Float, t) => matches!(t, Ty::Float(_)),
             (VarKind::Text, t) => matches!(t, Ty::CStr) || ty == self.table.text,
             (VarKind::Collection { .. }, Ty::Array { .. }) => true,
@@ -171,6 +176,17 @@ impl Unifier {
         }
         let resolved = ty.map_children(|child| self.resolved(child));
         self.table.intern(resolved)
+    }
+
+    /// `ty`, a whole number written out, has to be an integer from here: it's used in a bit
+    /// operation, `~5`, `n & 3`.
+    pub fn require_integer(&mut self, ty: TypeId) {
+        let ty = self.shallow(ty);
+        if let Ty::Var(v) = *self.table.get(ty)
+            && self.vars[v as usize].kind == VarKind::Int
+        {
+            self.vars[v as usize].kind = VarKind::Integer;
+        }
     }
 
     pub fn normalize(&mut self, id: TypeId) -> TypeId {
@@ -278,7 +294,8 @@ impl Unifier {
     fn bind(&mut self, var: u32, ty: TypeId) -> Result<(), ()> {
         let fits = match self.vars[var as usize].kind {
             VarKind::Any => true,
-            VarKind::Int => matches!(self.table.get(ty), Ty::Int(_)),
+            VarKind::Int => matches!(self.table.get(ty), Ty::Int(_) | Ty::Float(_)),
+            VarKind::Integer => matches!(self.table.get(ty), Ty::Int(_)),
             VarKind::Float => matches!(self.table.get(ty), Ty::Float(_)),
             VarKind::Text => ty == self.table.text || ty == self.table.cstr,
             // An array of as many, or a slice, of the same elements.
@@ -326,7 +343,7 @@ impl Unifier {
         let id = self.shallow(id);
         match self.table.get(id).clone() {
             Ty::Var(v) => match self.vars[v as usize].kind {
-                VarKind::Int => {
+                VarKind::Int | VarKind::Integer => {
                     self.vars[v as usize].bound = Some(self.table.i32);
                     self.table.i32
                 }
@@ -369,7 +386,7 @@ impl Unifier {
     /// `&_`, it's shown here. A literal's is shown as its default: `maybe(1)` is an `i32?`.
     pub(crate) fn display_var(&self, var: u32, names: &Names) -> String {
         match self.vars[var as usize].kind {
-            VarKind::Int => "i32".into(),
+            VarKind::Int | VarKind::Integer => "i32".into(),
             VarKind::Float => "f64".into(),
             VarKind::Any => "_".into(),
             VarKind::Text => som_lang::LangStruct::String.name().into(),
@@ -388,6 +405,9 @@ fn merge(a: VarKind, b: VarKind) -> Option<VarKind> {
     match (a, b) {
         (VarKind::Any, k) | (k, VarKind::Any) => Some(k),
         (a, b) if a == b => Some(a),
+        // A whole number written out is whatever number the other has to be.
+        (VarKind::Int, k @ (VarKind::Float | VarKind::Integer))
+        | (k @ (VarKind::Float | VarKind::Integer), VarKind::Int) => Some(k),
         _ => None,
     }
 }

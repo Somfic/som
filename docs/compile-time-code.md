@@ -84,6 +84,21 @@ Every `const` in the std library, the examples and the corpus becomes `@const`, 
 associated constants: `pub const PI = …` becomes `pub @const PI = …`. There's no transition:
 `const` is no longer read as a constant at all, and is an ordinary name.
 
+### Constants without a type: numbers
+
+A whole number written out is whatever number type it's used as, a float too where that float
+holds it exactly (`let x: f32 = 640;`; `16777217` as an `f32` is `LiteralNotExact`), and an
+`i32` where nothing decides. In a bit operation (`~`, `&`, `|`, `^`, `<<`, `>>`) it's an
+integer. A float written out is any float type, an `f64` where nothing decides.
+
+A constant without a written type whose value is a number written out, or arithmetic of
+those and of other such constants, is the same at each use: `@const W = 640;` is a `usize`
+counting, a `u32` hashing and an `f32` in float maths, as `640` written there would be. Its
+value is worked out once, by its initializer, as one that runs code is (4.3), and made the
+type of each use there (`ConstKind::as_number_of`); each use is checked to fit, as a literal
+is. `W / H` of two used as `f32`s is float division, as `640.0 / 360.0` is. A constant with a
+written type, `@const W: usize = 640;`, or one whose value runs code, is that one type.
+
 ---
 
 ## 2. Examples

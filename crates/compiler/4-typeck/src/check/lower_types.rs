@@ -436,7 +436,7 @@ impl Checker<'_> {
                 if let Some(ty) = expected
                     && !matches!(self.u.get(ty), Ty::Int(_) | Ty::Error)
                 {
-                    let found = self.u.fresh(VarKind::Int);
+                    let found = self.u.fresh(VarKind::Integer);
                     self.mismatch(ty, found, span, None);
                     return error;
                 }
@@ -490,7 +490,7 @@ impl Checker<'_> {
             Some(expected) => self.u.unify(expected, found).is_ok(),
             None => {
                 matches!(self.u.get(found), Ty::Int(_) | Ty::Error)
-                    || self.u.var_kind(found) == Some(VarKind::Int)
+                    || matches!(self.u.var_kind(found), Some(VarKind::Int | VarKind::Integer))
             }
         };
         if !fits {

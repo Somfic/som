@@ -655,3 +655,14 @@ pub enum ConstKind {
     /// A `@const`'s initializer, which `som_comptime` runs and replaces with its value.
     Pending(FuncId),
 }
+
+impl ConstKind {
+    /// As a value of type `ty`: a whole number of a float type is that float, `640` as an
+    /// `f32` is `640.0`, which the type checker found exact.
+    pub fn as_number_of(self, types: &TypeTable, ty: TypeId) -> ConstKind {
+        match (self, types.get(ty)) {
+            (ConstKind::Int(n), Ty::Float(_)) => ConstKind::Float(n as f64),
+            (kind, _) => kind,
+        }
+    }
+}

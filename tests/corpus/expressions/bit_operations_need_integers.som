@@ -1,0 +1,6 @@
+// expect: error Mismatch
+
+/// A whole number in a bit operation is an integer, so the result can't be a float.
+fn main() {
+    let f: f32 = 1 << 3;
+}
