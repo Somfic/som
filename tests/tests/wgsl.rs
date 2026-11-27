@@ -57,3 +57,15 @@ fn constants_are_declared_once() {
     assert!(wgsl.contains("BALLS["), "indexed where it's declared:\n{wgsl}");
     assert!(!wgsl.contains("= BALLS;"), "copied into a variable:\n{wgsl}");
 }
+
+/// naga gives Metal a constant at the top as a brace list, and Metal can't make a packed
+/// `vec3` past padding there. An enum is laid out with no padding, so it stays a `const`; a
+/// struct with a gap before a packed `vec3` is a `var<private>` instead.
+#[test]
+fn constants_are_ones_metal_can_have() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/shaders/constants_metal_can_have.som");
+    let program = som_driver::check(&path, &Default::default()).expect("it compiles");
+    let wgsl = &program.shaders.first().expect("one shader").wgsl;
+    assert!(wgsl.contains("const FINISHES: "), "{wgsl}");
+    assert!(wgsl.contains("var<private> GAPPED: "), "{wgsl}");
+}
