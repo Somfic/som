@@ -58,6 +58,19 @@ pub(super) fn long(target: &Target, signed: bool) -> Primitive {
     }
 }
 
+/// The typedefs as wide as a pointer: `usize` and `isize`, rather than whatever they
+/// happen to be on the target, so the declarations are the same on 32- and 64-bit systems.
+/// glibc declares some functions with its own names for them: `getline`'s `__ssize_t`.
+fn pointer_sized(c: &str) -> Option<Primitive> {
+    match c {
+        "size_t" | "uintptr_t" | "__uintptr_t" => Some(Primitive::USize),
+        "ssize_t" | "ptrdiff_t" | "intptr_t" | "__ssize_t" | "__intptr_t" => {
+            Some(Primitive::ISize)
+        }
+        _ => None,
+    }
+}
+
 fn primitive(c: &str, target: &Target) -> Option<Primitive> {
     if LONG.contains(&c) {
         return Some(long(target, true));
@@ -194,7 +207,7 @@ impl Converter {
             if param["kind"] != "ParmVarDecl" {
                 continue;
             }
-            let ty = self.param_ty(type_text(&param["type"]))?;
+            let ty = self.param_ty(self.type_text(&param["type"]))?;
             let name = param["name"]
                 .as_str()
                 .map_or(format!("arg{i}"), |n| identifier(&snake_case(n)));
@@ -267,6 +280,9 @@ impl Converter {
         if text == "void" {
             return Ok(UNIT.into());
         }
+        if let Some(primitive) = pointer_sized(text) {
+            return Ok(primitive.name().into());
+        }
         if let Some(primitive) = primitive(text, &self.target) {
             return Ok(primitive.name().into());
         }
@@ -288,9 +304,26 @@ impl Converter {
         }
     }
 
+    /// A type with its typedefs resolved, as clang writes it, except one that's a
+    /// [`pointer_sized`] typedef: `size_t` rather than `unsigned long`.
+    fn type_text<'v>(&self, ty: &'v Value) -> &'v str {
+        let written = ty["qualType"].as_str().unwrap_or_default();
+        let mut name = written.trim_start_matches("const ").trim_end_matches(" const").trim();
+        loop {
+            if pointer_sized(name).is_some() {
+                return written;
+            }
+            match self.typedefs.get(name).filter(|u| *u != name) {
+                Some(underlying) => name = underlying,
+                None => break,
+            }
+        }
+        ty["desugaredQualType"].as_str().unwrap_or(written)
+    }
+
     /// Whether `ty` is a struct only the library looks inside, every field named `_…`, like
-    /// Windows' `FILE`, `struct _iobuf`. Other systems don't show theirs, so it's used
-    /// through pointers everywhere.
+    /// Windows' `FILE`, `struct _iobuf`, or only declared under a `_…` name. Not every
+    /// system shows its `FILE`, so it's used through pointers everywhere.
     fn is_internal(&self, ty: &str) -> bool {
         let mut ty = ty
             .trim()
@@ -300,11 +333,13 @@ impl Converter {
         while let Some(underlying) = self.typedefs.get(ty).filter(|u| **u != ty) {
             ty = underlying.trim();
         }
-        let Some(fields) = ty
-            .strip_prefix("struct ")
-            .and_then(|tag| self.records.get(tag))
-        else {
+        let Some(tag) = ty.strip_prefix("struct ") else {
             return false;
+        };
+        // Only declared, with a name reserved for the C library, like WASI's `FILE`,
+        // `struct _IO_FILE`.
+        let Some(fields) = self.records.get(tag) else {
+            return tag.starts_with('_');
         };
         let names: Vec<&str> = (fields.iter())
             .filter(|f| f["kind"] == "FieldDecl")
@@ -380,7 +415,7 @@ impl Converter {
         let mut converted = Vec::new();
         for field in fields.iter().filter(|f| f["kind"] == "FieldDecl") {
             let name = field["name"].as_str().unwrap_or_default().to_string();
-            match self.ty(type_text(&field["type"])) {
+            match self.ty(self.type_text(&field["type"])) {
                 Ok(ty) => converted.push((name, ty)),
                 Err(reason) => {
                     let reason = format!(
@@ -397,13 +432,6 @@ impl Converter {
     }
 }
 
-/// A type with its typedefs resolved, as clang writes it.
-fn type_text(ty: &Value) -> &str {
-    ty["desugaredQualType"]
-        .as_str()
-        .or(ty["qualType"].as_str())
-        .unwrap_or_default()
-}
 
 /// `text` without `restrict`, a promise to the C compiler that pointers don't overlap,
 /// which som has no use for: `char *restrict` is `char *`.
@@ -469,7 +497,10 @@ mod tests {
         c.typedefs.insert("size_t".into(), "unsigned long".into());
         assert_eq!(c.ty("const char *").unwrap(), "cstr");
         assert_eq!(c.ty("char *").unwrap(), "*");
-        assert_eq!(c.ty("size_t").unwrap(), "u64");
+        assert_eq!(c.ty("size_t").unwrap(), "usize");
+        c.typedefs.insert("rsize_t".into(), "size_t".into());
+        assert_eq!(c.ty("rsize_t").unwrap(), "usize");
+        assert_eq!(c.ty("unsigned long").unwrap(), "u64");
         assert_eq!(c.ty("void (*)(int)").unwrap(), "*");
         assert_eq!(c.ty("enum Mode").unwrap(), "i32");
         c.typedefs.insert("Handle".into(), "struct opaque *".into());

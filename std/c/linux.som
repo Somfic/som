@@ -819,11 +819,7 @@ pub extern struct Rusage;
 
 pub extern struct SiginfoT;
 
-pub extern struct SigsetT;
-
 pub extern struct StackT;
-
-pub extern struct VaListTag;
 
 extern "c" from "c.h" {
     /// Remove file FILENAME.
@@ -879,21 +875,21 @@ extern "c" from "c.h" {
     /// and uses the given functions for input and output.
     pub fn fopencookie(__magic_cookie: *, __modes: cstr, __io_funcs: IOCookieIoFunctionsT) -> *;
     /// Create a new stream that refers to a memory buffer.
-    pub fn fmemopen(__s: *, __len: u64, __modes: cstr) -> *;
+    pub fn fmemopen(__s: *, __len: usize, __modes: cstr) -> *;
     /// Open a stream that writes into a malloc'd buffer that is expanded as
     /// necessary.  *BUFLOC and *SIZELOC are updated with the buffer's location
     /// and the number of characters written on fflush or fclose.
-    pub fn open_memstream(__bufloc: &mut *, __sizeloc: &mut u64) -> *;
+    pub fn open_memstream(__bufloc: &mut *, __sizeloc: &mut usize) -> *;
     /// If BUF is NULL, make STREAM unbuffered.
     /// Else make it use buffer BUF, of size BUFSIZ.
     pub fn setbuf(__stream: *, __buf: &mut i8);
     /// Make STREAM use buffering mode MODE.
     /// If BUF is not NULL, use N bytes of it for buffering;
     /// else allocate an internal buffer N bytes long.
-    pub fn setvbuf(__stream: *, __buf: &mut i8, __modes: i32, __n: u64) -> i32;
+    pub fn setvbuf(__stream: *, __buf: &mut i8, __modes: i32, __n: usize) -> i32;
     /// If BUF is NULL, make STREAM unbuffered.
     /// Else make it use SIZE bytes of BUF for buffering.
-    pub fn setbuffer(__stream: *, __buf: &mut i8, __size: u64);
+    pub fn setbuffer(__stream: *, __buf: &mut i8, __size: usize);
     /// Make STREAM line-buffered.
     pub fn setlinebuf(__stream: *);
     /// Write formatted output to STREAM.
@@ -912,23 +908,23 @@ extern "c" from "c.h" {
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
-    pub fn vfprintf(__s: *, __format: cstr, __arg: VaListTag) -> i32;
+    pub fn vfprintf(__s: *, __format: cstr, __arg: *) -> i32;
     /// Write formatted output to stdout from argument list ARG.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
-    pub fn vprintf(__format: cstr, __arg: VaListTag) -> i32;
+    pub fn vprintf(__format: cstr, __arg: *) -> i32;
     /// Write formatted output to S from argument list ARG.
-    pub fn vsprintf(__s: &mut i8, __format: cstr, __arg: VaListTag) -> i32;
+    pub fn vsprintf(__s: &mut i8, __format: cstr, __arg: *) -> i32;
     /// Maximum chars of output to write in MAXLEN.
-    pub fn snprintf(__s: &mut i8, __maxlen: u64, __format: cstr, ...) -> i32;
-    pub fn vsnprintf(__s: &mut i8, __maxlen: u64, __format: cstr, __arg: VaListTag) -> i32;
+    pub fn snprintf(__s: &mut i8, __maxlen: usize, __format: cstr, ...) -> i32;
+    pub fn vsnprintf(__s: &mut i8, __maxlen: usize, __format: cstr, __arg: *) -> i32;
     /// Write formatted output to a string dynamically allocated with `malloc'.
     /// Store the address of the string in *PTR.
-    pub fn vasprintf(__ptr: &mut *, __f: cstr, __arg: VaListTag) -> i32;
+    pub fn vasprintf(__ptr: &mut *, __f: cstr, __arg: *) -> i32;
     pub fn asprintf(__ptr: &mut *, __fmt: cstr, ...) -> i32;
     /// Write formatted output to a file descriptor.
-    pub fn vdprintf(__fd: i32, __fmt: cstr, __arg: VaListTag) -> i32;
+    pub fn vdprintf(__fd: i32, __fmt: cstr, __arg: *) -> i32;
     pub fn dprintf(__fd: i32, __fmt: cstr, ...) -> i32;
     /// Read formatted input from STREAM.
     ///
@@ -946,14 +942,14 @@ extern "c" from "c.h" {
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
-    pub fn vfscanf(__s: *, __format: cstr, __arg: VaListTag) -> i32;
+    pub fn vfscanf(__s: *, __format: cstr, __arg: *) -> i32;
     /// Read formatted input from stdin into argument list ARG.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
-    pub fn vscanf(__format: cstr, __arg: VaListTag) -> i32;
+    pub fn vscanf(__format: cstr, __arg: *) -> i32;
     /// Read formatted input from S into argument list ARG.
-    pub fn vsscanf(__s: cstr, __format: cstr, __arg: VaListTag) -> i32;
+    pub fn vsscanf(__s: cstr, __format: cstr, __arg: *) -> i32;
     /// Read a character from STREAM.
     ///
     /// These functions are possible cancellation points and therefore not
@@ -1011,9 +1007,9 @@ extern "c" from "c.h" {
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
     pub fn fgets(__s: &mut i8, __n: i32, __stream: *) -> *;
-    pub fn getdelim(__lineptr: &mut *, __n: &mut u64, __delimiter: i32, __stream: *) -> i64;
+    pub fn getdelim(__lineptr: &mut *, __n: &mut usize, __delimiter: i32, __stream: *) -> isize;
     /// Like `getdelim', but reads up to a newline.
-    pub fn getline(__lineptr: &mut *, __n: &mut u64, __stream: *) -> i64;
+    pub fn getline(__lineptr: &mut *, __n: &mut usize, __stream: *) -> isize;
     /// Write a string to STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
@@ -1033,20 +1029,20 @@ extern "c" from "c.h" {
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
-    pub fn fread(__ptr: *, __size: u64, __n: u64, __stream: *) -> u64;
+    pub fn fread(__ptr: *, __size: usize, __n: usize, __stream: *) -> usize;
     /// Write chunks of generic data to STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
-    pub fn fwrite(__ptr: *, __size: u64, __n: u64, __s: *) -> u64;
+    pub fn fwrite(__ptr: *, __size: usize, __n: usize, __s: *) -> usize;
     /// Faster versions when locking is not necessary.
     ///
     /// These functions are not part of POSIX and therefore no official
     /// cancellation point.  But due to similarity with an POSIX interface
     /// or due to the implementation they are cancellation points and
     /// therefore not marked with __THROW.
-    pub fn fread_unlocked(__ptr: *, __size: u64, __n: u64, __stream: *) -> u64;
-    pub fn fwrite_unlocked(__ptr: *, __size: u64, __n: u64, __stream: *) -> u64;
+    pub fn fread_unlocked(__ptr: *, __size: usize, __n: usize, __stream: *) -> usize;
+    pub fn fwrite_unlocked(__ptr: *, __size: usize, __n: usize, __stream: *) -> usize;
     /// Seek to a certain position on STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
@@ -1147,7 +1143,7 @@ extern "c" from "c.h" {
     /// Read a number from a string S in base 64 as above.
     pub fn a64l(__s: cstr) -> i64;
     pub fn select(__nfds: i32, __readfds: FdSet, __writefds: FdSet, __exceptfds: FdSet, __timeout: &mut Timeval) -> i32;
-    pub fn pselect(__nfds: i32, __readfds: FdSet, __writefds: FdSet, __exceptfds: FdSet, __timeout: &Timespec, __sigmask: SigsetT) -> i32;
+    pub fn pselect(__nfds: i32, __readfds: FdSet, __writefds: FdSet, __exceptfds: FdSet, __timeout: &Timespec, __sigmask: *) -> i32;
     /// Return a random long integer between 0 and 2^31-1 inclusive.
     pub fn random() -> i64;
     /// Seed the random number generator with the given number.
@@ -1156,13 +1152,13 @@ extern "c" from "c.h" {
     /// of length STATELEN, and seed it with SEED.  Optimal lengths are 8, 16,
     /// 32, 64, 128 and 256, the bigger the better; values less than 8 will
     /// cause an error and values greater than 256 will be rounded down.
-    pub fn initstate(__seed: u32, __statebuf: &mut i8, __statelen: u64) -> *;
+    pub fn initstate(__seed: u32, __statebuf: &mut i8, __statelen: usize) -> *;
     /// Switch the random number generator to state buffer STATEBUF,
     /// which should have been previously initialized by `initstate'.
     pub fn setstate(__statebuf: &mut i8) -> *;
     pub fn random_r(__buf: &mut RandomData, __result: &mut i32) -> i32;
     pub fn srandom_r(__seed: u32, __buf: &mut RandomData) -> i32;
-    pub fn initstate_r(__seed: u32, __statebuf: &mut i8, __statelen: u64, __buf: &mut RandomData) -> i32;
+    pub fn initstate_r(__seed: u32, __statebuf: &mut i8, __statelen: usize, __buf: &mut RandomData) -> i32;
     pub fn setstate_r(__statebuf: &mut i8, __buf: &mut RandomData) -> i32;
     /// Return a random integer between 0 and RAND_MAX inclusive.
     pub fn rand() -> i32;
@@ -1197,27 +1193,27 @@ extern "c" from "c.h" {
     pub fn seed48_r(__seed16v: &mut u16, __buffer: *) -> i32;
     pub fn lcong48_r(__param: &mut u16, __buffer: *) -> i32;
     /// Allocate SIZE bytes of memory.
-    pub fn malloc(__size: u64) -> *;
+    pub fn malloc(__size: usize) -> *;
     /// Allocate NMEMB elements of SIZE bytes each, all initialized to 0.
-    pub fn calloc(__nmemb: u64, __size: u64) -> *;
+    pub fn calloc(__nmemb: usize, __size: usize) -> *;
     /// __attribute_malloc__ is not used, because if realloc returns
     /// the same pointer that was passed to it, aliasing needs to be allowed
     /// between objects pointed by the old and new pointers.
-    pub fn realloc(__ptr: *, __size: u64) -> *;
+    pub fn realloc(__ptr: *, __size: usize) -> *;
     /// Free a block allocated by `malloc', `realloc' or `calloc'.
     pub fn free(__ptr: *);
     /// __attribute_malloc__ is not used, because if reallocarray returns
     /// the same pointer that was passed to it, aliasing needs to be allowed
     /// between objects pointed by the old and new pointers.
-    pub fn reallocarray(__ptr: *, __nmemb: u64, __size: u64) -> *;
+    pub fn reallocarray(__ptr: *, __nmemb: usize, __size: usize) -> *;
     /// Allocate a block that will be freed when the calling function exits.
-    pub fn alloca(__size: u64) -> *;
+    pub fn alloca(__size: usize) -> *;
     /// Allocate SIZE bytes on a page boundary.  The storage cannot be freed.
-    pub fn valloc(__size: u64) -> *;
+    pub fn valloc(__size: usize) -> *;
     /// Allocate memory of SIZE bytes with an alignment of ALIGNMENT.
-    pub fn posix_memalign(__memptr: &mut *, __alignment: u64, __size: u64) -> i32;
+    pub fn posix_memalign(__memptr: &mut *, __alignment: usize, __size: usize) -> i32;
     /// ISO C variant of aligned allocation.
-    pub fn aligned_alloc(__alignment: u64, __size: u64) -> *;
+    pub fn aligned_alloc(__alignment: usize, __size: usize) -> *;
     /// Abort execution and generate a core-dump.
     pub fn abort();
     /// Register a function to be called when `exit' is called.
@@ -1275,10 +1271,10 @@ extern "c" from "c.h" {
     pub fn realpath(__name: cstr, __resolved: &mut i8) -> *;
     /// Do a binary search for KEY in BASE, which consists of NMEMB elements
     /// of SIZE bytes each, using COMPAR to perform the comparisons.
-    pub fn bsearch(__key: *, __base: *, __nmemb: u64, __size: u64, __compar: *) -> *;
+    pub fn bsearch(__key: *, __base: *, __nmemb: usize, __size: usize, __compar: *) -> *;
     /// Sort NMEMB elements of BASE, of SIZE bytes each,
     /// using COMPAR to perform the comparisons.
-    pub fn qsort(__base: *, __nmemb: u64, __size: u64, __compar: *);
+    pub fn qsort(__base: *, __nmemb: usize, __size: usize, __compar: *);
     /// Return the absolute value of X.
     pub fn abs(__x: i32) -> i32;
     pub fn labs(__x: i64) -> i64;
@@ -1297,21 +1293,21 @@ extern "c" from "c.h" {
     pub fn gcvt(__value: f64, __ndigit: i32, __buf: &mut i8) -> *;
     /// Reentrant version of the functions above which provide their own
     /// buffers.
-    pub fn ecvt_r(__value: f64, __ndigit: i32, __decpt: &mut i32, __sign: &mut i32, __buf: &mut i8, __len: u64) -> i32;
-    pub fn fcvt_r(__value: f64, __ndigit: i32, __decpt: &mut i32, __sign: &mut i32, __buf: &mut i8, __len: u64) -> i32;
+    pub fn ecvt_r(__value: f64, __ndigit: i32, __decpt: &mut i32, __sign: &mut i32, __buf: &mut i8, __len: usize) -> i32;
+    pub fn fcvt_r(__value: f64, __ndigit: i32, __decpt: &mut i32, __sign: &mut i32, __buf: &mut i8, __len: usize) -> i32;
     /// Return the length of the multibyte character
     /// in S, which is no longer than N.
-    pub fn mblen(__s: cstr, __n: u64) -> i32;
+    pub fn mblen(__s: cstr, __n: usize) -> i32;
     /// Return the length of the given multibyte character,
     /// putting its `wchar_t' representation in *PWC.
-    pub fn mbtowc(__pwc: &mut i32, __s: cstr, __n: u64) -> i32;
+    pub fn mbtowc(__pwc: &mut i32, __s: cstr, __n: usize) -> i32;
     /// Put the multibyte character represented
     /// by WCHAR in S, returning its length.
     pub fn wctomb(__s: &mut i8, __wchar: i32) -> i32;
     /// Convert a multibyte string to a wide char string.
-    pub fn mbstowcs(__pwcs: &mut i32, __s: cstr, __n: u64) -> u64;
+    pub fn mbstowcs(__pwcs: &mut i32, __s: cstr, __n: usize) -> usize;
     /// Convert a wide char string to multibyte string.
-    pub fn wcstombs(__s: &mut i8, __pwcs: &i32, __n: u64) -> u64;
+    pub fn wcstombs(__s: &mut i8, __pwcs: &i32, __n: usize) -> usize;
     /// Determine whether the string value of RESPONSE matches the affirmation
     /// or negative response expression as specified by the LC_MESSAGES category
     /// in the program's current locale.  Returns 1 if affirmative, 0 if
@@ -1329,52 +1325,52 @@ extern "c" from "c.h" {
     /// three, but may be less than NELEM), or -1 if an error occurred.
     pub fn getloadavg(__loadavg: &mut f64, __nelem: i32) -> i32;
     /// Copy N bytes of SRC to DEST.
-    pub fn memcpy(__dest: *, __src: *, __n: u64) -> *;
+    pub fn memcpy(__dest: *, __src: *, __n: usize) -> *;
     /// Copy N bytes of SRC to DEST, guaranteeing
     /// correct behavior for overlapping strings.
-    pub fn memmove(__dest: *, __src: *, __n: u64) -> *;
-    pub fn memccpy(__dest: *, __src: *, __c: i32, __n: u64) -> *;
+    pub fn memmove(__dest: *, __src: *, __n: usize) -> *;
+    pub fn memccpy(__dest: *, __src: *, __c: i32, __n: usize) -> *;
     /// Set N bytes of S to C.
-    pub fn memset(__s: *, __c: i32, __n: u64) -> *;
+    pub fn memset(__s: *, __c: i32, __n: usize) -> *;
     /// Like memset, but the compiler will not delete a call to this
     /// function, even if S is dead after the call.
-    pub fn memset_explicit(__s: *, __c: i32, __n: u64) -> *;
+    pub fn memset_explicit(__s: *, __c: i32, __n: usize) -> *;
     /// Compare N bytes of S1 and S2.
-    pub fn memcmp(__s1: *, __s2: *, __n: u64) -> i32;
-    pub fn memchr(__s: *, __c: i32, __n: u64) -> *;
+    pub fn memcmp(__s1: *, __s2: *, __n: usize) -> i32;
+    pub fn memchr(__s: *, __c: i32, __n: usize) -> *;
     /// Copy SRC to DEST.
     pub fn strcpy(__dest: &mut i8, __src: cstr) -> *;
     /// Copy no more than N characters of SRC to DEST.
-    pub fn strncpy(__dest: &mut i8, __src: cstr, __n: u64) -> *;
+    pub fn strncpy(__dest: &mut i8, __src: cstr, __n: usize) -> *;
     /// Append SRC onto DEST.
     pub fn strcat(__dest: &mut i8, __src: cstr) -> *;
     /// Append no more than N characters from SRC onto DEST.
-    pub fn strncat(__dest: &mut i8, __src: cstr, __n: u64) -> *;
+    pub fn strncat(__dest: &mut i8, __src: cstr, __n: usize) -> *;
     /// Compare S1 and S2.
     pub fn strcmp(__s1: cstr, __s2: cstr) -> i32;
     /// Compare N characters of S1 and S2.
-    pub fn strncmp(__s1: cstr, __s2: cstr, __n: u64) -> i32;
+    pub fn strncmp(__s1: cstr, __s2: cstr, __n: usize) -> i32;
     /// Compare the collated forms of S1 and S2.
     pub fn strcoll(__s1: cstr, __s2: cstr) -> i32;
     /// Put a transformation of SRC into no more than N bytes of DEST.
-    pub fn strxfrm(__dest: &mut i8, __src: cstr, __n: u64) -> u64;
+    pub fn strxfrm(__dest: &mut i8, __src: cstr, __n: usize) -> usize;
     /// Compare the collated forms of S1 and S2, using sorting rules from L.
     pub fn strcoll_l(__s1: cstr, __s2: cstr, __l: *) -> i32;
     /// Put a transformation of SRC into no more than N bytes of DEST,
     /// using sorting rules from L.
-    pub fn strxfrm_l(__dest: &mut i8, __src: cstr, __n: u64, __l: *) -> u64;
+    pub fn strxfrm_l(__dest: &mut i8, __src: cstr, __n: usize, __l: *) -> usize;
     /// Duplicate S, returning an identical malloc'd string.
     pub fn strdup(__s: cstr) -> *;
-    pub fn strndup(__string: cstr, __n: u64) -> *;
+    pub fn strndup(__string: cstr, __n: usize) -> *;
     pub fn strchr(__s: cstr, __c: i32) -> *;
     pub fn strrchr(__s: cstr, __c: i32) -> *;
     pub fn strchrnul(__s: cstr, __c: i32) -> *;
     /// Return the length of the initial segment of S which
     /// consists entirely of characters not in REJECT.
-    pub fn strcspn(__s: cstr, __reject: cstr) -> u64;
+    pub fn strcspn(__s: cstr, __reject: cstr) -> usize;
     /// Return the length of the initial segment of S which
     /// consists entirely of characters in ACCEPT.
-    pub fn strspn(__s: cstr, __accept: cstr) -> u64;
+    pub fn strspn(__s: cstr, __accept: cstr) -> usize;
     pub fn strpbrk(__s: cstr, __accept: cstr) -> *;
     pub fn strstr(__haystack: cstr, __needle: cstr) -> *;
     /// Divide S into tokens separated by characters in DELIM.
@@ -1384,24 +1380,24 @@ extern "c" from "c.h" {
     /// Find the first occurrence of NEEDLE in HAYSTACK.
     /// NEEDLE is NEEDLELEN bytes long;
     /// HAYSTACK is HAYSTACKLEN bytes long.
-    pub fn memmem(__haystack: *, __haystacklen: u64, __needle: *, __needlelen: u64) -> *;
-    pub fn mempcpy(__dest: *, __src: *, __n: u64) -> *;
+    pub fn memmem(__haystack: *, __haystacklen: usize, __needle: *, __needlelen: usize) -> *;
+    pub fn mempcpy(__dest: *, __src: *, __n: usize) -> *;
     /// Return the length of S.
-    pub fn strlen(__s: cstr) -> u64;
+    pub fn strlen(__s: cstr) -> usize;
     /// Find the length of STRING, but scan at most MAXLEN characters.
     /// If no '\0' terminator is found in that many characters, return MAXLEN.
-    pub fn strnlen(__string: cstr, __maxlen: u64) -> u64;
+    pub fn strnlen(__string: cstr, __maxlen: usize) -> usize;
     /// Return a string describing the meaning of the `errno' code in ERRNUM.
     pub fn strerror(__errnum: i32) -> *;
-    pub fn strerror_r(__errnum: i32, __buf: &mut i8, __buflen: u64) -> i32;
+    pub fn strerror_r(__errnum: i32, __buf: &mut i8, __buflen: usize) -> i32;
     /// Translate error number to string according to the locale L.
     pub fn strerror_l(__errnum: i32, __l: *) -> *;
     /// Compare N bytes of S1 and S2 (same as memcmp).
-    pub fn bcmp(__s1: *, __s2: *, __n: u64) -> i32;
+    pub fn bcmp(__s1: *, __s2: *, __n: usize) -> i32;
     /// Copy N bytes of SRC to DEST (like memmove, but args reversed).
-    pub fn bcopy(__src: *, __dest: *, __n: u64);
+    pub fn bcopy(__src: *, __dest: *, __n: usize);
     /// Set N bytes of S to 0.
-    pub fn bzero(__s: *, __n: u64);
+    pub fn bzero(__s: *, __n: usize);
     pub fn index(__s: cstr, __c: i32) -> *;
     pub fn rindex(__s: cstr, __c: i32) -> *;
     /// Return the position of the first bit set in I, or 0 if none are set.
@@ -1412,22 +1408,22 @@ extern "c" from "c.h" {
     /// Compare S1 and S2, ignoring case.
     pub fn strcasecmp(__s1: cstr, __s2: cstr) -> i32;
     /// Compare no more than N chars of S1 and S2, ignoring case.
-    pub fn strncasecmp(__s1: cstr, __s2: cstr, __n: u64) -> i32;
+    pub fn strncasecmp(__s1: cstr, __s2: cstr, __n: usize) -> i32;
     /// Compare S1 and S2, ignoring case, using collation rules from LOC.
     pub fn strcasecmp_l(__s1: cstr, __s2: cstr, __loc: *) -> i32;
     /// Compare no more than N chars of S1 and S2, ignoring case, using
     /// collation rules from LOC.
-    pub fn strncasecmp_l(__s1: cstr, __s2: cstr, __n: u64, __loc: *) -> i32;
+    pub fn strncasecmp_l(__s1: cstr, __s2: cstr, __n: usize, __loc: *) -> i32;
     /// Set N bytes of S to 0.  The compiler will not delete a call to this
     /// function, even if S is dead after the call.
-    pub fn explicit_bzero(__s: *, __n: u64);
+    pub fn explicit_bzero(__s: *, __n: usize);
     /// Return the next DELIM-delimited token from *STRINGP,
     /// terminating it with a '\0', and update *STRINGP to point past it.
     pub fn strsep(__stringp: &mut *, __delim: cstr) -> *;
     /// Return a string describing the meaning of the signal number in SIG.
     pub fn strsignal(__sig: i32) -> *;
     pub fn stpcpy(__dest: &mut i8, __src: cstr) -> *;
-    pub fn stpncpy(__dest: &mut i8, __src: cstr, __n: u64) -> *;
+    pub fn stpncpy(__dest: &mut i8, __src: cstr, __n: usize) -> *;
     pub fn acos(__x: f64) -> f64;
     pub fn asin(__x: f64) -> f64;
     pub fn atan(__x: f64) -> f64;
@@ -1620,10 +1616,10 @@ extern "c" from "c.h" {
     /// Format TP into S according to FORMAT.
     /// Write no more than MAXSIZE characters and return the number
     /// of characters written, or 0 if it would exceed MAXSIZE.
-    pub fn strftime(__s: &mut i8, __maxsize: u64, __format: cstr, __tp: &Tm) -> u64;
+    pub fn strftime(__s: &mut i8, __maxsize: usize, __format: cstr, __tp: &Tm) -> usize;
     /// Similar to the two functions above but take the information from
     /// the provided locale and not the global locale.
-    pub fn strftime_l(__s: &mut i8, __maxsize: u64, __format: cstr, __tp: &Tm, __loc: *) -> u64;
+    pub fn strftime_l(__s: &mut i8, __maxsize: usize, __format: cstr, __tp: &Tm, __loc: *) -> usize;
     /// Return the `struct tm' representation of *TIMER
     /// in Universal Coordinated Time (aka Greenwich Mean Time).
     pub fn gmtime(__timer: &i64) -> *;
@@ -1698,25 +1694,25 @@ extern "c" from "c.h" {
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
-    pub fn read(__fd: i32, __buf: *, __nbytes: u64) -> i64;
+    pub fn read(__fd: i32, __buf: *, __nbytes: usize) -> isize;
     /// Write N bytes of BUF to FD.  Return the number written, or -1.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
-    pub fn write(__fd: i32, __buf: *, __n: u64) -> i64;
+    pub fn write(__fd: i32, __buf: *, __n: usize) -> isize;
     /// Read NBYTES into BUF from FD at the given position OFFSET without
     /// changing the file pointer.  Return the number read, -1 for errors
     /// or 0 for EOF.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
-    pub fn pread(__fd: i32, __buf: *, __nbytes: u64, __offset: i64) -> i64;
+    pub fn pread(__fd: i32, __buf: *, __nbytes: usize, __offset: i64) -> isize;
     /// Write N bytes of BUF to FD at the given position OFFSET without
     /// changing the file pointer.  Return the number written, or -1.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
-    pub fn pwrite(__fd: i32, __buf: *, __n: u64, __offset: i64) -> i64;
+    pub fn pwrite(__fd: i32, __buf: *, __n: usize, __offset: i64) -> isize;
     /// Create a one-way communication channel (pipe).
     /// If successful, two file descriptors are stored in PIPEDES;
     /// bytes written on PIPEDES[1] can be read from PIPEDES[0].
@@ -1779,7 +1775,7 @@ extern "c" from "c.h" {
     /// an array is allocated with `malloc'; the array is SIZE
     /// bytes long, unless SIZE == 0, in which case it is as
     /// big as necessary.
-    pub fn getcwd(__buf: &mut i8, __size: u64) -> *;
+    pub fn getcwd(__buf: &mut i8, __size: usize) -> *;
     /// Put the absolute pathname of the current working directory in BUF.
     /// If successful, return BUF.  If not, put an error message in
     /// BUF and return NULL.  BUF should be at least PATH_MAX bytes long.
@@ -1818,7 +1814,7 @@ extern "c" from "c.h" {
     /// Get the value of the system variable NAME.
     pub fn sysconf(__name: i32) -> i64;
     /// Get the value of the string-valued system variable NAME.
-    pub fn confstr(__name: i32, __buf: &mut i8, __len: u64) -> u64;
+    pub fn confstr(__name: i32, __buf: &mut i8, __len: usize) -> usize;
     /// Get the process ID of the calling process.
     pub fn getpid() -> i32;
     /// Get the process ID of the calling process's parent.
@@ -1885,7 +1881,7 @@ extern "c" from "c.h" {
     pub fn ttyname(__fd: i32) -> *;
     /// Store at most BUFLEN characters of the pathname of the terminal FD is
     /// open on in BUF.  Return 0 on success, otherwise an error number.
-    pub fn ttyname_r(__fd: i32, __buf: &mut i8, __buflen: u64) -> i32;
+    pub fn ttyname_r(__fd: i32, __buf: &mut i8, __buflen: usize) -> i32;
     /// Return 1 if FD is a valid descriptor associated
     /// with a terminal, zero if not.
     pub fn isatty(__fd: i32) -> i32;
@@ -1902,11 +1898,11 @@ extern "c" from "c.h" {
     /// Read the contents of the symbolic link PATH into no more than
     /// LEN bytes of BUF.  The contents are not null-terminated.
     /// Returns the number of characters read, or -1 for errors.
-    pub fn readlink(__path: cstr, __buf: &mut i8, __len: u64) -> i64;
+    pub fn readlink(__path: cstr, __buf: &mut i8, __len: usize) -> isize;
     /// Like symlink but a relative path in TO is interpreted relative to TOFD.
     pub fn symlinkat(__from: cstr, __tofd: i32, __to: cstr) -> i32;
     /// Like readlink but a relative PATH is interpreted relative to FD.
-    pub fn readlinkat(__fd: i32, __path: cstr, __buf: &mut i8, __len: u64) -> i64;
+    pub fn readlinkat(__fd: i32, __path: cstr, __buf: &mut i8, __len: usize) -> isize;
     /// Remove the link NAME.
     pub fn unlink(__name: cstr) -> i32;
     /// Remove the link NAME relative to FD.
@@ -1928,7 +1924,7 @@ extern "c" from "c.h" {
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
-    pub fn getlogin_r(__name: &mut i8, __name_len: u64) -> i32;
+    pub fn getlogin_r(__name: &mut i8, __name_len: usize) -> i32;
     /// Set the login name returned by `getlogin'.
     pub fn setlogin(__name: cstr) -> i32;
     /// Get definitions and prototypes for functions to process the
@@ -1964,18 +1960,18 @@ extern "c" from "c.h" {
     /// Put the name of the current host in no more than LEN bytes of NAME.
     /// The result is null-terminated if LEN is large enough for the full
     /// name and the terminator.
-    pub fn gethostname(__name: &mut i8, __len: u64) -> i32;
+    pub fn gethostname(__name: &mut i8, __len: usize) -> i32;
     /// Set the name of the current host to NAME, which is LEN bytes long.
     /// This call is restricted to the super-user.
-    pub fn sethostname(__name: cstr, __len: u64) -> i32;
+    pub fn sethostname(__name: cstr, __len: usize) -> i32;
     /// Set the current machine's Internet number to ID.
     /// This call is restricted to the super-user.
     pub fn sethostid(__id: i64) -> i32;
     /// Get and set the NIS (aka YP) domain name, if any.
     /// Called just like `gethostname' and `sethostname'.
     /// The NIS domain name is usually the empty string when not using NIS.
-    pub fn getdomainname(__name: &mut i8, __len: u64) -> i32;
-    pub fn setdomainname(__name: cstr, __len: u64) -> i32;
+    pub fn getdomainname(__name: &mut i8, __len: usize) -> i32;
+    pub fn setdomainname(__name: cstr, __len: usize) -> i32;
     /// Revoke access permissions to all processes currently communicating
     /// with the control terminal, and then send a SIGHUP signal to the process
     /// group of the control terminal.
@@ -1987,7 +1983,7 @@ extern "c" from "c.h" {
     /// is enabled, the system examines the user PC and increments
     /// SAMPLE_BUFFER[((PC - OFFSET) / 2) * SCALE / 65536].  If SCALE is zero,
     /// disable profiling.  Returns zero on success, -1 on error.
-    pub fn profil(__sample_buffer: &mut u16, __size: u64, __offset: u64, __scale: u32) -> i32;
+    pub fn profil(__sample_buffer: &mut u16, __size: usize, __offset: usize, __scale: u32) -> i32;
     /// Turn accounting on if NAME is an existing file.  The system will then write
     /// a record for each process as it terminates, to this file.  If NAME is NULL,
     /// turn accounting off.  This call is restricted to the super-user.
@@ -2032,7 +2028,7 @@ extern "c" from "c.h" {
     /// If successful, returns the address the previous end of data space
     /// (i.e. the beginning of the new space, if DELTA > 0);
     /// returns (void *) -1 for errors (with errno set).
-    pub fn sbrk(__delta: i64) -> *;
+    pub fn sbrk(__delta: isize) -> *;
     /// Invoke `system call' number SYSNO, passing it the remaining arguments.
     /// This is completely system-dependent, and not often useful.
     ///
@@ -2059,7 +2055,7 @@ extern "c" from "c.h" {
     pub fn crypt(__key: cstr, __salt: cstr) -> *;
     /// Write LENGTH bytes of randomness starting at BUFFER.  Return 0 on
     /// success or -1 on error.
-    pub fn getentropy(__buffer: *, __length: u64) -> i32;
+    pub fn getentropy(__buffer: *, __length: usize) -> i32;
     pub fn fcntl(__fd: i32, __cmd: i32, ...) -> i32;
     pub fn open(__file: cstr, __oflag: i32, ...) -> i32;
     pub fn openat(__fd: i32, __file: cstr, __oflag: i32, ...) -> i32;
@@ -2088,38 +2084,38 @@ extern "c" from "c.h" {
     /// Return currently selected signal mask.
     pub fn siggetmask() -> i32;
     /// Clear all signals from SET.
-    pub fn sigemptyset(__set: SigsetT) -> i32;
+    pub fn sigemptyset(__set: *) -> i32;
     /// Set all signals in SET.
-    pub fn sigfillset(__set: SigsetT) -> i32;
+    pub fn sigfillset(__set: *) -> i32;
     /// Add SIGNO to SET.
-    pub fn sigaddset(__set: SigsetT, __signo: i32) -> i32;
+    pub fn sigaddset(__set: *, __signo: i32) -> i32;
     /// Remove SIGNO from SET.
-    pub fn sigdelset(__set: SigsetT, __signo: i32) -> i32;
+    pub fn sigdelset(__set: *, __signo: i32) -> i32;
     /// Return 1 if SIGNO is in SET, 0 if not.
-    pub fn sigismember(__set: SigsetT, __signo: i32) -> i32;
+    pub fn sigismember(__set: *, __signo: i32) -> i32;
     /// Get and/or change the set of blocked signals.
-    pub fn sigprocmask(__how: i32, __set: SigsetT, __oset: SigsetT) -> i32;
+    pub fn sigprocmask(__how: i32, __set: *, __oset: *) -> i32;
     /// Change the set of blocked signals to SET,
     /// wait until a signal arrives, and restore the set of blocked signals.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
-    pub fn sigsuspend(__set: SigsetT) -> i32;
+    pub fn sigsuspend(__set: *) -> i32;
     /// Get and/or set the action for signal SIG.
     pub fn sigaction(__sig: i32, __act: *, __oact: *) -> i32;
     /// Put in SET all signals that are blocked and waiting to be delivered.
-    pub fn sigpending(__set: SigsetT) -> i32;
+    pub fn sigpending(__set: *) -> i32;
     /// Select any of pending signals from SET or wait for any to arrive.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
-    pub fn sigwait(__set: SigsetT, __sig: &mut i32) -> i32;
+    pub fn sigwait(__set: *, __sig: &mut i32) -> i32;
     /// Select any of pending signals from SET and place information in INFO.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
-    pub fn sigwaitinfo(__set: SigsetT, __info: SiginfoT) -> i32;
-    pub fn sigtimedwait(__set: SigsetT, __info: SiginfoT, __timeout: &Timespec) -> i32;
+    pub fn sigwaitinfo(__set: *, __info: SiginfoT) -> i32;
+    pub fn sigtimedwait(__set: *, __info: SiginfoT, __timeout: &Timespec) -> i32;
     /// Restore the state saved in SCP.
     pub fn sigreturn(__scp: *) -> i32;
     /// If INTERRUPT is nonzero, make signal SIG interrupt system calls
@@ -2135,7 +2131,7 @@ extern "c" from "c.h" {
     pub fn sigstack(__ss: &mut Sigstack, __oss: &mut Sigstack) -> i32;
     /// Modify the signal mask for the calling thread.  The arguments have
     /// the same meaning as for sigprocmask(2).
-    pub fn pthread_sigmask(__how: i32, __newmask: SigsetT, __oldmask: SigsetT) -> i32;
+    pub fn pthread_sigmask(__how: i32, __newmask: *, __oldmask: *) -> i32;
     /// Send signal SIGNO to the given thread.
     pub fn pthread_kill(__threadid: u64, __signo: i32) -> i32;
     /// Wait for a child to die.  When one does, put its status in *STAT_LOC

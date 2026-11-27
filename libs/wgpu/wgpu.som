@@ -20,7 +20,7 @@ use som::gpu;
 //! ```
 
 /// `WGPUStringView`'s length for text ending in a 0 byte.
-@const STRLEN: u64 = 18446744073709551615;
+@const STRLEN: usize = usize::MAX;
 @const UNDEFINED: u32 = 4294967295;
 /// At most this many words of uniforms, and textures and buffers, in one shader.
 @const UNIFORM_WORDS: usize = 1024;
@@ -157,7 +157,7 @@ fn say(message: WGPUStringView) {
 }
 
 extern {
-    fn write(fd: i32, data: cstr, count: u64) -> i64;
+    fn write(fd: i32, data: cstr, count: usize) -> isize;
 }
 
 /// The mouse buttons held down, a bit each.
@@ -471,7 +471,7 @@ impl Gpu {
 
     /// Writes `text` on a line of its own, to standard error: said at once, not buffered.
     pub fn say(&self, text: string) {
-        write(2, text.c_str, text.len as u64);
+        write(2, text.c_str, text.len);
         write(2, "\n", 1);
     }
 
@@ -550,7 +550,7 @@ impl Gpu {
         layout.bytes_per_row = (width * 4) as u32;
         layout.rows_per_image = height as u32;
         let size = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 };
-        wgpu_queue_write_texture(self.queue, &to, pixels, (width * height * 4) as u64, &layout, &size);
+        wgpu_queue_write_texture(self.queue, &to, pixels, (width * height * 4) as usize, &layout, &size);
         let mut v: WGPUTextureViewDescriptor = zeroed();
         v.mip_level_count = UNDEFINED;
         v.array_layer_count = UNDEFINED;
@@ -634,7 +634,7 @@ impl Gpu {
 
     /// Copies `items` into `buffer`, from its start.
     pub fn write<T>(&mut self, buffer: &mut gpu::Buffer<T>, items: &[T]) {
-        let size = (items.len * size_of<T>()) as u64;
+        let size = items.len * size_of<T>();
         wgpu_queue_write_buffer(self.queue, self.storage_buffer(buffer.id), 0, items as *, size);
     }
 
@@ -642,17 +642,17 @@ impl Gpu {
     /// finish what it's been given first.
     pub fn read<T>(&mut self, buffer: &gpu::Buffer<T>, into: &mut [T]) {
         let count = if into.len < buffer.len { into.len } else { buffer.len };
-        let size = (count * size_of<T>()) as u64;
+        let size = count * size_of<T>();
         if size == 0 {
             return;
         }
         let mut d: WGPUBufferDescriptor = zeroed();
         d.usage = BUFFER_MAP_READ | BUFFER_COPY_DST;
-        d.size = size;
+        d.size = size as u64;
         let staging = wgpu_device_create_buffer(self.device, &d);
         let encoder_descriptor: WGPUCommandEncoderDescriptor = zeroed();
         let encoder = wgpu_device_create_command_encoder(self.device, &encoder_descriptor);
-        wgpu_command_encoder_copy_buffer_to_buffer(encoder, self.storage_buffer(buffer.id), 0, staging, 0, size);
+        wgpu_command_encoder_copy_buffer_to_buffer(encoder, self.storage_buffer(buffer.id), 0, staging, 0, size as u64);
         self.submit(encoder);
 
         let mut mapped = Waiting { done: false, ok: false, value: null() };
@@ -727,7 +727,7 @@ fn got_mapped(status: i32, message: WGPUStringView, into: *, unused: *) {
 }
 
 extern {
-    fn memcpy(to: *, from: *, count: u64) -> *;
+    fn memcpy(to: *, from: *, count: usize) -> *;
     /// wgpu-native's own, from `wgpu.h`: nanoseconds a timestamp's tick is.
     fn wgpuQueueGetTimestampPeriod(queue: WGPUQueueImpl) -> f32;
 }
@@ -924,7 +924,7 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
         count = count + 1;
     }
     let mut layout_descriptor: WGPUBindGroupLayoutDescriptor = zeroed();
-    layout_descriptor.entry_count = count as u64;
+    layout_descriptor.entry_count = count as usize;
     layout_descriptor.entries = &entries as *;
     let layout = wgpu_device_create_bind_group_layout(gpu.device, &layout_descriptor);
     let layouts = [layout];
@@ -956,7 +956,7 @@ impl Bindings {
     /// Writes `packing`'s uniforms, and binds them and what it binds; then `fills`, a
     /// buffer's `id`, if it's not 0.
     fn group(&self, gpu: &mut Gpu, packing: &Packing, fills: u32) -> WGPUBindGroupImpl {
-        wgpu_queue_write_buffer(gpu.queue, self.uniforms, 0, &packing.words as *, self.size);
+        wgpu_queue_write_buffer(gpu.queue, self.uniforms, 0, &packing.words as *, self.size as usize);
         let mut entries: [WGPUBindGroupEntry; 12] = zeroed();
         entries[0].binding = 0;
         entries[0].buffer = self.uniforms;
@@ -986,7 +986,7 @@ impl Bindings {
         }
         let mut d: WGPUBindGroupDescriptor = zeroed();
         d.layout = self.layout;
-        d.entry_count = count as u64;
+        d.entry_count = count as usize;
         d.entries = &entries as *;
         wgpu_device_create_bind_group(gpu.device, &d)
     }
@@ -995,7 +995,7 @@ impl Bindings {
 fn shader_module(gpu: &mut Gpu, wgsl: string) -> WGPUShaderModuleImpl {
     let mut source: WGPUShaderSourceWGSL = zeroed();
     source.chain.s_type = WGPUSType::ShaderSourceWGSL as i32;
-    source.code = WGPUStringView { data: wgsl.c_str, length: wgsl.len as u64 };
+    source.code = WGPUStringView { data: wgsl.c_str, length: wgsl.len };
     let mut d: WGPUShaderModuleDescriptor = zeroed();
     d.next_in_chain = &source as *;
     wgpu_device_create_shader_module(gpu.device, &d)
@@ -1200,11 +1200,11 @@ impl Gpu {
         d.usage = BUFFER_VERTEX | BUFFER_COPY_DST;
         d.size = if vertex_bytes < 4 { 4 } else { vertex_bytes };
         let vertex_buffer = wgpu_device_create_buffer(self.device, &d);
-        wgpu_queue_write_buffer(self.queue, vertex_buffer, 0, vertices as *, vertex_bytes);
+        wgpu_queue_write_buffer(self.queue, vertex_buffer, 0, vertices as *, vertex_bytes as usize);
         d.usage = BUFFER_INDEX | BUFFER_COPY_DST;
         d.size = if index_bytes < 4 { 4 } else { index_bytes };
         let index_buffer = wgpu_device_create_buffer(self.device, &d);
-        wgpu_queue_write_buffer(self.queue, index_buffer, 0, indices as *, index_bytes);
+        wgpu_queue_write_buffer(self.queue, index_buffer, 0, indices as *, index_bytes as usize);
         Mesh { vertices: vertex_buffer, vertex_bytes, indices: index_buffer, index_count: indices.len as u32 }
     }
 }
@@ -1300,7 +1300,7 @@ impl<A, U> Material<A, U> {
         let mut layout: WGPUVertexBufferLayout = zeroed();
         layout.step_mode = WGPUVertexStepMode::Vertex as i32;
         layout.array_stride = size_of<A>() as u64;
-        layout.attribute_count = count as u64;
+        layout.attribute_count = count as usize;
         layout.attributes = &fields as *;
 
         let mut blend: WGPUBlendState = zeroed();

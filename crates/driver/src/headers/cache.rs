@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::toolchain::{self, Target};
 
 /// Bumped whenever the generated source changes, so old caches are regenerated.
-const GENERATOR_VERSION: u32 = 29;
+const GENERATOR_VERSION: u32 = 30;
 
 const ORIGINS_EXTENSION: &str = "origins";
 

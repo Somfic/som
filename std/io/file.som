@@ -70,9 +70,17 @@ fn posix_errno() -> i32 {
     @if MACOS {
         return (c::__error() as *i32).take(0);
     } else {
-        return (c::__errno_location() as *i32).take(0);
+        @if WEB {
+            return (__errno_location() as *i32).take(0);
+        } else {
+            return (c::__errno_location() as *i32).take(0);
+        }
     }
 }
+
+// WASI's C library has musl's `__errno_location`, but its header only declares `errno`, a
+// variable, which som can't import.
+extern { fn __errno_location() -> *; }
 
 /// An open file. Closed when it's dropped.
 pub struct File {
@@ -122,8 +130,8 @@ impl File {
     /// is this one's, not lost when the file is closed.
     pub fn write<T: Display>(&mut self, value: T) -> ! {
         let text = value.to_string();
-        let written = c::fwrite(text.c_str as *, 1, text.len as u64, .ptr);
-        if written < text.len as u64 || c::fflush(.ptr) != 0 {
+        let written = c::fwrite(text.c_str as *, 1, text.len, .ptr);
+        if written < text.len || c::fflush(.ptr) != 0 {
             fail IoError::last(.path);
         }
     }
@@ -159,14 +167,14 @@ pub fn write_file<T: Display>(path: string, value: T) -> ! {
 struct Lines {
     file: &mut File,
     buf: *,
-    cap: u64,
+    cap: usize,
 }
 
 impl Iterator for Lines {
     type Item = string;
 
     fn next(self: &mut Lines) -> Item? {
-        let mut n: i64 = 0;
+        let mut n: isize = 0;
         @if WINDOWS {
             n = .read_line();
         } else {
@@ -191,8 +199,8 @@ impl Iterator for Lines {
 impl Lines {
     /// What `getline` does, which Windows doesn't have: the next line into `buf`, with its
     /// `\n`, growing it as needed; its length, or -1 at the end of the file.
-    fn read_line(&mut self) -> i64 {
-        let mut len: u64 = 0;
+    fn read_line(&mut self) -> isize {
+        let mut len: usize = 0;
         loop {
             let ch = c::fgetc(.file.ptr);
             if ch < 0 {
@@ -202,7 +210,7 @@ impl Lines {
                 .cap = if .cap == 0 { 128 } else { .cap * 2 };
                 .buf = c::realloc(.buf, .cap);
             }
-            (.buf as *u8).put(len as usize, ch as u8);
+            (.buf as *u8).put(len, ch as u8);
             len = len + 1;
             if ch == 10 {
                 break;
@@ -211,7 +219,7 @@ impl Lines {
         if len == 0 {
             return -1;
         }
-        len as i64
+        len as isize
     }
 }
 
