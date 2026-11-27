@@ -1,0 +1,17 @@
+// expect: exit 0
+
+/// A kernel filling or updating an image is given each item's position, `Vec2i`, worked out
+/// from its index and the image's width, which the host gives after the uniforms. An image it
+/// captures is read at a position, `get(p)`, or a column and row, `get(x, y)`, its own width
+/// a uniform where it is among them.
+use som::gpu;
+
+fn main() -> i32 {
+    let board: gpu::Image<i32> = gpu::Image { id: 1, width: 8, height: 4 };
+    let shift: i32 = 1;
+    let next = (p: Vec2i) => board.get((p.x + shift) % 8, p.y) + board.get(p);
+    if gpu::kernel(&next).len == 0 { return 1; }
+    let age = (p: Vec2i, cell: i32) => if cell > 0 { cell + p.y } else { 0 };
+    if gpu::kernel(&age).len == 0 { return 2; }
+    0
+}

@@ -21,8 +21,8 @@ fn main() {
     let mut gpu = wgpu::Gpu::open("life", 1280, 720);
     gpu.say("life: left button paints, right wipes, Space pauses, Up/Down speed, R seeds, C clears");
 
-    let mut now: gpu::Buffer<i32> = gpu.buffer(W * H);
-    let mut next: gpu::Buffer<i32> = gpu.buffer(W * H);
+    let mut now: gpu::Image<i32> = gpu.image(W, H);
+    let mut next: gpu::Image<i32> = gpu.image(W, H);
     let mut step = wgpu::Kernel::empty();
     let mut seed = wgpu::Kernel::empty();
     let mut paint = wgpu::Kernel::empty();
@@ -52,13 +52,13 @@ fn main() {
             clear = true;
         }
 
-        // A new board: each cell alive one time in four, picked by a hash of its index.
+        // A new board: each cell alive one time in four, picked by a hash of where it is.
         if reseed || clear {
             generation = 0;
             let salt = seeds;
             let empty = clear;
-            seed.fill(&mut gpu, &mut now, (i) => {
-                let mut h = i as u32 ^ (salt as u32 * 2654435761);
+            seed.fill(&mut gpu, &mut now, (p) => {
+                let mut h = (p.y * W as i32 + p.x) as u32 ^ (salt as u32 * 2654435761);
                 h = (h ^ (h >> 16)) * 2246822507;
                 h = (h ^ (h >> 13)) * 3266489909;
                 h = h ^ (h >> 16);
@@ -76,9 +76,9 @@ fn main() {
         let alive = gpu.left_held();
         if alive || gpu.right_held() {
             // Each cell only changes by itself: in place.
-            paint.update(&mut gpu, &mut now, (i, cell) => {
-                let dx = (i % W) as f32 + 0.5 - mx;
-                let dy = (i / W) as f32 + 0.5 - my;
+            paint.update(&mut gpu, &mut now, (p, cell) => {
+                let dx = p.x as f32 + 0.5 - mx;
+                let dy = p.y as f32 + 0.5 - my;
                 if dx * dx + dy * dy > BRUSH * BRUSH {
                     cell
                 } else if alive {
@@ -95,22 +95,21 @@ fn main() {
         // cell's next depends on those around it, so it can't change in place.
         let generations = if paused { 0 } else { speed };
         for _ in 0..generations {
-            step.fill(&mut gpu, &mut next, (i) => {
-                let x = (i % W) as i32;
-                let y = (i / W) as i32;
+            step.fill(&mut gpu, &mut next, (p) => {
                 let mut around = 0;
                 for dy in 0..3 {
                     for dx in 0..3 {
                         if dx != 1 || dy != 1 {
-                            let nx = (x + dx - 1 + W as i32) % W as i32;
-                            let ny = (y + dy - 1 + H as i32) % H as i32;
-                            if now.get((ny * W as i32 + nx) as usize) > 0 {
-                                around = around + 1;
+                            // Round the edges: the board wraps.
+                            let x = (p.x + dx - 1 + W as i32) % W as i32;
+                            let y = (p.y + dy - 1 + H as i32) % H as i32;
+                            if now.get(x, y) > 0 {
+                                around += 1;
                             }
                         }
                     }
                 }
-                let cell = now.get(i);
+                let cell = now.get(p);
                 if cell > 0 {
                     // Alive: it lives on with two or three around, older; or it dies.
                     if around == 2 || around == 3 { if cell < 1000 { cell + 1 } else { cell } } else { -1 }
@@ -125,7 +124,7 @@ fn main() {
             let filled = next;
             next = now;
             now = filled;
-            generation = generation + 1;
+            generation += 1;
         }
 
         // Drawing: the newborn white, cooling to amber, then teal as they age; the dead
@@ -135,10 +134,9 @@ fn main() {
         board.fullscreen(&mut gpu, (frag) => {
             let fx = frag.uv.x * W as f32;
             let fy = frag.uv.y * H as f32;
-            let x = fx as usize;
-            let y = fy as usize;
-            let at = (if y < H { y } else { H - 1 }) * W + (if x < W { x } else { W - 1 });
-            let cell = now.get(at);
+            let x = fx.min(W as f32 - 1.0) as i32;
+            let y = fy.min(H as f32 - 1.0) as i32;
+            let cell = now.get(x, y);
             let mut colour = vec3(0.03, 0.035, 0.06 + 0.04 * frag.uv.y);
             if cell > 0 {
                 let young = vec3(1.0, 0.97, 0.85);

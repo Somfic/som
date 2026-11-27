@@ -474,7 +474,15 @@ impl Checker<'_> {
         args: &[Id<Expr>],
         expected: Option<TypeId>,
     ) -> TypeId {
-        let found: Vec<TypeId> = args.iter().map(|&a| self.infer(a)).collect();
+        // A closure whose parameters aren't written says nothing until it's known what it's
+        // given: the other arguments choose, then it's checked as the chosen one wants.
+        let untyped: Vec<bool> = args.iter().map(|&a| self.untyped_closure(a)).collect();
+        let found: Vec<TypeId> = (args.iter().zip(&untyped))
+            .map(|(&a, &untyped)| match untyped {
+                true => self.u.fresh(VarKind::Any),
+                false => self.infer(a),
+            })
+            .collect();
         let mut fitting = Vec::new();
         // One only some instances have, where this isn't one of them: not a candidate.
         let mut not_here = None;
@@ -515,7 +523,14 @@ impl Checker<'_> {
                     if !self.has_unknowns(given) {
                         let _ = self.u.unify(wanted, given);
                     }
+                    // Each candidate's own unknown for each untyped closure.
+                    let found: Vec<TypeId> = (found.iter().zip(&untyped))
+                        .map(|(&ty, &untyped)| if untyped { self.u.fresh(VarKind::Any) } else { ty })
+                        .collect();
+                    let closures_fit = (args.iter().zip(rest).zip(&found))
+                        .all(|((&arg, &param), &ty)| self.closure_fits(arg, ty, param, func, &type_args));
                     let fits = rest.len() == found.len()
+                        && closures_fit
                         && self.args_fit(rest, &found, converting)
                         && expected.is_none_or(|e| self.u.could_fit(e, sig.ret));
                     if fits {
@@ -593,6 +608,12 @@ impl Checker<'_> {
         self.receive(receiver, self_ty, receiver_ty);
         for (i, ((&arg, &param), &ty)) in args.iter().zip(&sig.params[1..]).zip(&found).enumerate()
         {
+            if untyped[i] {
+                let declared = &self.ast.funcs[func].params[i + 1];
+                let from = declared.ty.map(|t| self.ast.types.span(t).clone());
+                self.expect(arg, param, from);
+                continue;
+            }
             if !self.coerce(arg, param, ty) {
                 let declared = &self.ast.funcs[func].params[i + 1];
                 let from = declared.ty.map(|t| self.ast.types.span(t).clone());
@@ -600,6 +621,48 @@ impl Checker<'_> {
             }
         }
         sig.ret
+    }
+
+    /// Whether `expr` is a closure with a parameter whose type isn't written: `(i) => …`.
+    pub(super) fn untyped_closure(&self, expr: Id<Expr>) -> bool {
+        matches!(&self.ast.exprs[expr], Expr::Closure { params, .. } if params.iter().any(|p| p.ty.is_none()))
+    }
+
+    /// Whether `closure`, of type `found`, could be given for `param` of candidate `func`
+    /// (instantiated with `type_args`): it takes as many parameters as `param`'s `fn(…)` type,
+    /// or its type parameter's `fn(…)` bound, says, and those it writes the types of fit.
+    /// Anything else is left to checking it. Not a closure: it fits as far as this goes.
+    pub(super) fn closure_fits(&mut self, closure: Id<Expr>, found: TypeId, param: TypeId, func: Id<Func>, type_args: &[TypeId]) -> bool {
+        let Expr::Closure { params, .. } = &self.ast.exprs[closure] else {
+            return true;
+        };
+        let arity = params.len();
+        let written: Vec<bool> = params.iter().map(|p| p.ty.is_some()).collect();
+        // What a closure with its types written takes, as it was inferred.
+        let takes = match self.u.shallow_ty(found).clone() {
+            Ty::Closure(def, args) => match self.closure_signature(def, &args).map(|s| self.u.shallow_ty(s).clone()) {
+                Some(Ty::Fn { params, .. }) => Some(params),
+                _ => None,
+            },
+            _ => None,
+        };
+        let param = self.u.shallow(param);
+        let signature = match self.u.shallow_ty(param) {
+            Ty::Fn { .. } => Some(param),
+            _ => (type_args.iter().zip(self.names.type_params(func)))
+                .find(|&(&arg, _)| self.u.shallow(arg) == param)
+                .and_then(|(_, def)| self.signatures.get(def).copied()),
+        };
+        match signature.map(|s| self.u.shallow_ty(s).clone()) {
+            Some(Ty::Fn { params, .. }) if params.len() != arity => false,
+            Some(Ty::Fn { params, .. }) => match takes {
+                Some(takes) => (params.iter().zip(&takes).zip(&written))
+                    .filter(|(_, written)| **written)
+                    .all(|((&wanted, &given), _)| self.u.could_fit(wanted, given)),
+                None => true,
+            },
+            _ => true,
+        }
     }
 
     fn referent(&self, ty: TypeId) -> TypeId {

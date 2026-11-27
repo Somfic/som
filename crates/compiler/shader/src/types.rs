@@ -116,9 +116,9 @@ impl Translator<'_> {
         }
         // WGSL can't pass a pointer to a buffer to a function (naga doesn't take
         // `unrestricted_pointer_parameters` yet): each buffer is read where it's named.
-        if self.is_lang(ty, LangStruct::Buffer) {
+        if self.is_lang(ty, LangStruct::Buffer) || self.is_lang(ty, LangStruct::Image) {
             return Err(NoGpu::new(
-                msg![code("gpu::Buffer"), "s passed around"],
+                msg![code("gpu::Buffer"), "s and ", code("gpu::Image"), "s passed around"],
                 Some(msg![
                     "read a buffer's items where it's captured, ",
                     code("cells.get(i)"),

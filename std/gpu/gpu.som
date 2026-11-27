@@ -110,6 +110,44 @@ impl<T> From<&Buffer<T>> for Uniform {
     fn from(value: &Buffer<T>) -> Uniform = Uniform::Buffer(value.id);
 }
 
+/// `width` × `height` items on the GPU, row after row: pixels, or a board's cells. A kernel
+/// filling or updating one is given each item's position, `Vec2i` column `x` and row `y`,
+/// rather than its index; a kernel or shader that captures one reads the item at a position
+/// with `get`. Like a `Buffer`, it doesn't copy, and its items are laid out as on the CPU.
+pub struct Image<T> {
+    pub id: u32,
+    pub width: usize,
+    pub height: usize,
+}
+
+impl<T> Image<T> {
+    /// How many items: `width` × `height`.
+    pub prop len = .width * .height;
+
+    /// The item at `p`: column `p.x`, row `p.y`. Only on the GPU, where the items are.
+    pub fn get(&self, p: Vector<2, i32>) -> T {
+        // On the GPU the compiler reads the item instead: this is never run there.
+        @if GPU {
+            return som::mem::zeroed();
+        } else {
+            @fail("an image is only read on the GPU");
+        }
+    }
+
+    /// The item in column `x`, row `y`. Only on the GPU, where the items are.
+    pub fn get(&self, x: i32, y: i32) -> T {
+        @if GPU {
+            return som::mem::zeroed();
+        } else {
+            @fail("an image is only read on the GPU");
+        }
+    }
+}
+
+impl<T> From<&Image<T>> for Uniform {
+    fn from(value: &Image<T>) -> Uniform = Uniform::Image(value.id, value.width as u32);
+}
+
 /// An image on the GPU, for a shader to sample: a uniform, set like any other. Which one it
 /// is, `id`, is the graphics library's.
 pub struct Texture {
@@ -146,6 +184,8 @@ pub enum Uniform {
     Numbers(Numbers),
     /// A `Buffer`, by its `id`: bound as a texture is, on WebGPU.
     Buffer(u32),
+    /// An `Image`, by its `id`, bound as a `Buffer` is; and its width, a `u32` uniform.
+    Image(u32, u32),
     /// A `Matrix`: `count` columns of `size` numbers, each column 16 bytes after the one
     /// before.
     Matrix(Numbers),

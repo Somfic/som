@@ -941,6 +941,24 @@ impl Body<'_> {
         };
         // What it takes and gives has to be on the GPU: said at the call, not inside it.
         // A buffer's item: read word by word, by a function made for the buffer.
+        // An image's item at a position: the one that many rows and columns in.
+        if callee.name.starts_with("som::gpu::Image::get<") {
+            let ret = callee.ret;
+            let texts = (args.iter())
+                .map(|op| self.operand(t, op))
+                .collect::<Result<Vec<_>, _>>()?;
+            let (image, x, y) = match &texts[..] {
+                [image, p] => (image, format!("{p}.x"), format!("{p}.y")),
+                [image, x, y] => (image, x.clone(), y.clone()),
+                _ => unreachable!("`get` takes the image and a position, or a column and a row"),
+            };
+            let width = t.image_widths.get(image).cloned().expect("an image is read where it's bound");
+            let index = format!("(u32({y}) * {width} + u32({x}))");
+            return (t.buffer_get(ret, image, &index)).map_err(|no| {
+                let what = msg![code("get(…)"), " gives a ", t.ty_part(ret)];
+                self.no_gpu(no, Some(what))
+            });
+        }
         if callee.name.starts_with("som::gpu::Buffer::get<") {
             let ret = callee.ret;
             let texts = (args.iter())
@@ -1033,6 +1051,9 @@ impl Body<'_> {
 /// `v.xy`, `length(v)`. `None` for any other function.
 fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
     let callee = &t.mir.funcs[func];
+    if callee.name == "som::data::vec2i" {
+        return Some(format!("vec2<i32>({})", args.join(", ")));
+    }
     // `vec4(rgb, 1.0)`: WGSL's constructors take the same.
     for n in 2..=4 {
         if callee.name == format!("som::data::vec{n}") {

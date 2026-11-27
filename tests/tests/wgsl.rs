@@ -79,3 +79,19 @@ fn an_updating_kernel_reads_its_own_item() {
     let main = &wgsl[wgsl.find("fn cs_main").expect("an entry point")..];
     assert!(main.contains("(i, som_load_som_out(i * 4u))"), "{main}");
 }
+
+/// A kernel over an image works out each position from the index and the width it's given
+/// last; a captured image is read a row of its own width at a time.
+#[test]
+fn image_kernels_read_and_give_positions() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/shaders/image_kernel.som");
+    let program = som_driver::check(&path, &Default::default()).expect("it compiles");
+    let [next, age] = &program.shaders[..] else { panic!("two kernels") };
+    let main = &next.wgsl[next.wgsl.find("fn cs_main").expect("an entry point")..];
+    assert!(main.contains("vec2<i32>(i32(i % som_u.som_width), i32(i / som_u.som_width))"), "{main}");
+    assert!(next.wgsl.contains("* som_u.board_width + u32("), "{}", next.wgsl);
+    let members = &next.wgsl[next.wgsl.find("struct SomUniforms").unwrap()..];
+    let members = &members[..members.find('}').unwrap()];
+    assert!(members.trim_end().ends_with("som_width: u32,"), "the image's width last:\n{members}");
+    assert!(age.wgsl.contains("som_load_som_out(i * 1u)"), "{}", age.wgsl);
+}
