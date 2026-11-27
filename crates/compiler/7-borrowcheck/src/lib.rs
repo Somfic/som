@@ -62,6 +62,8 @@ struct Loan {
     span: Span,
     /// The temporary holding it, when it's a two-phase borrow.
     two_phase: Option<Local>,
+    /// Made for a closure to hold: what it captures that doesn't copy.
+    captured: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -138,6 +140,24 @@ impl<'a> FnChecker<'a> {
     fn new(mir: &'a Mir, body: &'a Body) -> Self {
         let mut loans = Vec::new();
         let mut loan_at = BTreeMap::new();
+        // The references a closure is made holding: its captures that don't copy.
+        let mut captures = HashSet::new();
+        for block in body.blocks.iter() {
+            for stmt in &block.stmts {
+                if let StatementKind::Assign(_, Rvalue::Struct { ty, fields, .. }) = &stmt.kind
+                    && let Ty::Struct(def, args) = mir.types.get(*ty)
+                    && mir.struct_def(*def, args).name == "closure"
+                {
+                    for field in fields {
+                        if let Operand::Copy(p) | Operand::Move(p) = field
+                            && p.projection.is_empty()
+                        {
+                            captures.insert(p.local);
+                        }
+                    }
+                }
+            }
+        }
         for (b, block) in body.blocks.iter().enumerate() {
             for (s, stmt) in block.stmts.iter().enumerate() {
                 if let StatementKind::Assign(holder, Rvalue::Ref { mutable, place }) = &stmt.kind {
@@ -151,6 +171,7 @@ impl<'a> FnChecker<'a> {
                         mutable: *mutable,
                         span: stmt.span.clone(),
                         two_phase,
+                        captured: holder.projection.is_empty() && captures.contains(&holder.local),
                     });
                 }
             }
@@ -341,6 +362,7 @@ impl<'a> FnChecker<'a> {
                     mutable: loan.mutable,
                     existing_at: existing.span.clone(),
                     existing_mutable: existing.mutable,
+                    existing_captured: existing.captured,
                 });
                 break;
             }
@@ -382,6 +404,7 @@ impl<'a> FnChecker<'a> {
                     mutable: true,
                     existing_at: existing.span.clone(),
                     existing_mutable: existing.mutable,
+                    existing_captured: existing.captured,
                 });
             }
         }

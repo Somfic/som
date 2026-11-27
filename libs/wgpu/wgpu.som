@@ -1296,8 +1296,8 @@ pub struct Kernel<T, F> {
     bindings: Bindings,
 }
 
-impl<T, F: fn(usize) -> T> Kernel<T, F> {
-    /// A kernel to `fill` a buffer with, nothing loaded yet: it is the first time it runs.
+impl<T, F> Kernel<T, F> {
+    /// Nothing loaded yet: it is the first time it runs.
     pub fn empty() -> Kernel<T, F> {
         Kernel {
             loaded: false,
@@ -1308,31 +1308,24 @@ impl<T, F: fn(usize) -> T> Kernel<T, F> {
     }
 }
 
+impl<T, F: fn(usize) -> T> Kernel<T, F> {
+    /// Fills `items`: its item `i` is what `kernel` gives for `i`, worked out on the GPU. It
+    /// can read other buffers, but not `items`: one that builds on what's there takes another
+    /// buffer to fill, or is `update`d.
+    pub fn fill(&mut self, gpu: &mut Gpu, items: &mut gpu::Buffer<T>, kernel: F) {
+        self.run(gpu, items, kernel);
+    }
+}
+
 impl<T, F: fn(usize, T) -> T> Kernel<T, F> {
-    /// A kernel to `update` a buffer with, nothing loaded yet.
-    pub fn updating() -> Kernel<T, F> {
-        Kernel {
-            loaded: false,
-            shader: gpu::Shader { wgsl: "" },
-            pipeline: zeroed(),
-            bindings: zeroed(),
-        }
+    /// Changes each item of `items` where it is: item `i` becomes what `kernel` gives for `i`
+    /// and the item as it was. Each only sees its own, so they can all change at once.
+    pub fn update(&mut self, gpu: &mut Gpu, items: &mut gpu::Buffer<T>, kernel: F) {
+        self.run(gpu, items, kernel);
     }
 }
 
 impl<T, F> Kernel<T, F> {
-    /// Fills `items`: its item `i` is what the kernel gives for `i`, worked out on the GPU.
-    /// It can read other buffers, but not `items`: one that builds on what's there takes
-    /// another buffer to fill, or is `update`d.
-    pub fn fill(&mut self, gpu: &mut Gpu, items: &mut gpu::Buffer<T>, kernel: F) {
-        self.run(gpu, items, kernel);
-    }
-
-    /// Changes each item of `items` where it is: item `i` becomes what the kernel gives for
-    /// `i` and the item as it was. Each only sees its own, so they can all change at once.
-    pub fn update(&mut self, gpu: &mut Gpu, items: &mut gpu::Buffer<T>, kernel: F) {
-        self.run(gpu, items, kernel);
-    }
     fn run(&mut self, gpu: &mut Gpu, items: &mut gpu::Buffer<T>, kernel: F) {
         let mut packing = Packing::new();
         let into = &mut packing as *;

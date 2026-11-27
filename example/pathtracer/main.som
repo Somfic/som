@@ -229,7 +229,7 @@ fn main() {
 
     // Each pixel's light summed over its paths, and how many.
     let mut sums: gpu::Buffer<Vec4> = gpu.buffer(W * H);
-    let mut trace = wgpu::Kernel::updating();
+    let mut trace = wgpu::Kernel::empty();
     let mut show = wgpu::Shader::empty();
     let mut hud = wgpu::Painter::new(&mut gpu);
 

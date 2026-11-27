@@ -166,8 +166,8 @@ double.fill(&mut gpu, &mut output, (i) => input.get(i) * 2.0 + 1.0);
 gpu.read(&output, &mut back);
 ```
 
-A kernel made with `Kernel::updating()` is given the item as it is too, `(i, item) => …`, and
-`update`s the buffer in place: `example/pathtracer` adds each frame's light to its sums this
+A kernel can `update` a buffer instead, given the item as it is too, `(i, item) => …`, and
+changing it in place: `example/pathtracer` adds each frame's light to its sums this
 way. Each invocation only sees its own item, so they can all run at once. One that reads
 other items of the buffer, like `example/life`'s step reading a cell's neighbours, fills
 another buffer instead.

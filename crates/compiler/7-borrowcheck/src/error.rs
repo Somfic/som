@@ -24,6 +24,8 @@ pub enum BorrowError {
         mutable: bool,
         existing_at: Span,
         existing_mutable: bool,
+        /// The existing borrow is a closure's capture, lent for as long as the closure is.
+        existing_captured: bool,
     },
     UseWhileMutBorrowed {
         name: String,
@@ -136,23 +138,38 @@ impl BorrowError {
                 mutable,
                 existing_at,
                 existing_mutable,
-            } => Diagnostic::error(msg![
-                "cannot borrow ",
-                code(name),
-                format!(
-                    " as {} because it is also borrowed as {}",
-                    kind(*mutable),
-                    kind(*existing_mutable)
-                ),
-            ])
-            .with_label(Label::primary(
-                span.clone(),
-                format!("{} borrow here", kind(*mutable)),
-            ))
-            .with_label(Label::secondary(
-                existing_at.clone(),
-                format!("{} borrow here", kind(*existing_mutable)),
-            )),
+                existing_captured,
+            } => {
+                let d = Diagnostic::error(msg![
+                    "cannot borrow ",
+                    code(name),
+                    format!(
+                        " as {} because it is also borrowed as {}",
+                        kind(*mutable),
+                        kind(*existing_mutable)
+                    ),
+                ])
+                .with_label(Label::primary(
+                    span.clone(),
+                    format!("{} borrow here", kind(*mutable)),
+                ));
+                match existing_captured {
+                    false => d.with_label(Label::secondary(
+                        existing_at.clone(),
+                        format!("{} borrow here", kind(*existing_mutable)),
+                    )),
+                    true => d
+                        .with_label(Label::secondary(
+                            existing_at.clone(),
+                            msg!["this closure captures ", code(name), ", lent while the closure is held"],
+                        ))
+                        .with_hint(msg![
+                            "a closure can't read what the call it's given to changes: have that call give the closure what it reads of ",
+                            code(name),
+                            ", or change it in a call of its own"
+                        ]),
+                }
+            }
             BorrowError::UseWhileMutBorrowed {
                 name,
                 span,

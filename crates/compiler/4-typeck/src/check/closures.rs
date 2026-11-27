@@ -225,7 +225,14 @@ impl Checker<'_> {
         let expected = self.u.shallow(expected);
         let signature = match self.u.get(expected) {
             Ty::Fn { .. } => expected,
-            Ty::Var(_) => *self.expected_calls.get(&expected)?,
+            // Recorded under the variable as it was then: it may have been unified since, as a
+            // method's `F` is with its receiver's when it's checked, so by what it is now.
+            Ty::Var(_) => match self.expected_calls.get(&expected) {
+                Some(&signature) => signature,
+                None => (self.expected_calls.iter())
+                    .find(|&(&var, _)| self.u.shallow(var) == expected)
+                    .map(|(_, &signature)| signature)?,
+            },
             _ => self.signature_of(expected)?,
         };
         let signature = self.normalize_assoc(signature);
