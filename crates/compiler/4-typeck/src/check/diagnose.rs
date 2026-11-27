@@ -250,6 +250,30 @@ impl Checker<'_> {
             return None;
         }
         let span = self.span(expr);
+        // `&v` where `v` is wanted: the `&` goes, rather than a `*` going in front of it.
+        if let Expr::Borrow { expr: inner, .. } = self.ast.exprs[expr]
+            && (!param || self.is_copy(to))
+        {
+            let kept = self.span(inner);
+            let source = span.source.clone();
+            let end = span.start_offset + span.length;
+            let kept_end = kept.start_offset + kept.length;
+            // `&(v * -1.0)`: its parentheses go too.
+            let edits = vec![
+                (Span::from_range(span.start_offset..kept.start_offset, source.clone()), String::new()),
+                (Span::from_range(kept_end..end, source), String::new()),
+            ];
+            let borrow = if span.get_text().starts_with("&mut") { "&mut" } else { "&" };
+            return Some(Fix {
+                title: msg![
+                    "pass it without the ",
+                    message::code(borrow),
+                    ": ",
+                    message::code(kept.get_text())
+                ],
+                edits: edits.into_iter().filter(|(s, _)| s.length > 0).collect(),
+            });
+        }
         // A name, or what's read from one, takes a `*` as it is; anything else in parentheses.
         let deref = if self.binds_tightly(expr) {
             vec![(span.before(), "*".to_string())]
