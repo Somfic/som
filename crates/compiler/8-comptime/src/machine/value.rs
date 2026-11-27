@@ -1,6 +1,6 @@
 use super::{Machine, Unkeepable};
-use crate::memory::{Byte, POINTER, layout};
-use crate::numbers::{bounds, round, shift, traps, wrap};
+use crate::memory::{Byte, layout};
+use crate::numbers::{bounds, constant, round, shift, traps, wrap};
 use crate::*;
 use som_base::Span;
 
@@ -33,11 +33,12 @@ impl Machine<'_, '_> {
             return unsupported("this text", span);
         };
         // The block: its count, its length, then its bytes.
-        let block = self.data(view, 2 * POINTER, span)?;
+        let pointer = self.pointer();
+        let block = self.data(view, 2 * pointer, span)?;
         let mut word = [0u8; 16];
-        word[..POINTER].copy_from_slice(&block[POINTER..]);
+        word[..pointer].copy_from_slice(&block[pointer..]);
         let len = u128::from_le_bytes(word) as usize;
-        let bytes = self.data(&Loc::heap(alloc, offset + 2 * POINTER), len, span)?;
+        let bytes = self.data(&Loc::heap(alloc, offset + 2 * pointer), len, span)?;
         String::from_utf8(bytes).or_else(|_| unsupported("text that isn't UTF-8", span))
     }
 
@@ -122,7 +123,10 @@ impl Machine<'_, '_> {
 
     pub(crate) fn constant(&mut self, c: &Const, span: &Span) -> Result<Value, Stop> {
         Ok(match &c.kind {
-            ConstKind::Int(n) => Value::Int(*n),
+            ConstKind::Int(n) => Value::Int(match self.mir().types.get(c.ty) {
+                Ty::Int(int) => constant(*n, *int, self.pointer()),
+                _ => *n,
+            }),
             ConstKind::Float(x) => Value::Float(*x),
             ConstKind::Bool(b) => Value::Bool(*b),
             ConstKind::Str(s) => self.text(s, c.ty, span)?,
@@ -160,7 +164,8 @@ impl Machine<'_, '_> {
             return Ok(Value::Ref(self.allocate([&bytes[..], &zero].concat())));
         }
         if string {
-            let word = |n: usize| (n as u128).to_le_bytes()[..POINTER].to_vec();
+            let pointer = self.pointer();
+            let word = |n: usize| (n as u128).to_le_bytes()[..pointer].to_vec();
             let header: Vec<Byte> = [word(usize::MAX), word(text.len())]
                 .concat()
                 .into_iter()
@@ -244,7 +249,7 @@ impl Machine<'_, '_> {
                 let ty = self.operand_ty(op);
                 match (self.operand(op, span)?, self.mir().types.get(ty)) {
                     (Value::Bool(b), _) => Value::Bool(!b),
-                    (Value::Int(n), Ty::Int(int)) => Value::Int(wrap(!n, *int)),
+                    (Value::Int(n), Ty::Int(int)) => Value::Int(wrap(!n, *int, self.pointer())),
                     _ => return unsupported("this `!`", span),
                 }
             }
@@ -334,20 +339,20 @@ impl Machine<'_, '_> {
                 Value::Ref(loc)
             }
             (Value::Int(a), Value::Int(b), Ty::Int(int)) => match op {
-                BinOp::Add => Value::Int(wrap(a.wrapping_add(b), *int)),
-                BinOp::Subtract => Value::Int(wrap(a.wrapping_sub(b), *int)),
-                BinOp::Multiply => Value::Int(wrap(a.wrapping_mul(b), *int)),
-                BinOp::Divide | BinOp::Modulo if b == 0 || traps(a, b, *int) => {
+                BinOp::Add => Value::Int(wrap(a.wrapping_add(b), *int, self.pointer())),
+                BinOp::Subtract => Value::Int(wrap(a.wrapping_sub(b), *int, self.pointer())),
+                BinOp::Multiply => Value::Int(wrap(a.wrapping_mul(b), *int, self.pointer())),
+                BinOp::Divide | BinOp::Modulo if b == 0 || traps(a, b, *int, self.pointer()) => {
                     let overflow = b != 0;
                     return Err(Stop::Report(Fault::DividedByZero(overflow), span.clone()));
                 }
                 // Both truncate towards zero.
-                BinOp::Divide => Value::Int(wrap(a / b, *int)),
-                BinOp::Modulo => Value::Int(wrap(a % b, *int)),
-                BinOp::BitAnd => Value::Int(wrap(a & b, *int)),
-                BinOp::BitOr => Value::Int(wrap(a | b, *int)),
-                BinOp::BitXor => Value::Int(wrap(a ^ b, *int)),
-                BinOp::ShiftLeft | BinOp::ShiftRight => Value::Int(shift(op, a, b, *int)),
+                BinOp::Divide => Value::Int(wrap(a / b, *int, self.pointer())),
+                BinOp::Modulo => Value::Int(wrap(a % b, *int, self.pointer())),
+                BinOp::BitAnd => Value::Int(wrap(a & b, *int, self.pointer())),
+                BinOp::BitOr => Value::Int(wrap(a | b, *int, self.pointer())),
+                BinOp::BitXor => Value::Int(wrap(a ^ b, *int, self.pointer())),
+                BinOp::ShiftLeft | BinOp::ShiftRight => Value::Int(shift(op, a, b, *int, self.pointer())),
                 BinOp::LessThan => Value::Bool(a < b),
                 BinOp::GreaterThan => Value::Bool(a > b),
                 BinOp::LessThanOrEqual => Value::Bool(a <= b),
@@ -447,13 +452,13 @@ impl Machine<'_, '_> {
             });
         }
         Ok(match (value, types.get(from), types.get(to)) {
-            (Value::Int(n), _, Ty::Int(int)) => Value::Int(wrap(n, *int)),
+            (Value::Int(n), _, Ty::Int(int)) => Value::Int(wrap(n, *int, self.pointer())),
             (Value::Int(n), _, Ty::Float(float)) => Value::Float(round(n as f64, *float)),
             (Value::Int(n), _, Ty::Char) => Value::Int(n),
             (Value::Bool(b), _, Ty::Int(_)) => Value::Int(b as i128),
             // To the integer nearest zero, saturating; NaN is 0.
             (Value::Float(x), _, Ty::Int(int)) => {
-                let (min, max) = bounds(*int);
+                let (min, max) = bounds(*int, self.pointer());
                 Value::Int(if x.is_nan() {
                     0
                 } else if x <= min as f64 {

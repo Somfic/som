@@ -10,9 +10,6 @@ use crate::{Loc, Value};
 use som_mir::*;
 use std::rc::Rc;
 
-/// The size of a pointer, and of `usize`: the host's, like the C backend's.
-pub(crate) const POINTER: usize = std::mem::size_of::<usize>();
-
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Byte {
     /// Never written.
@@ -71,7 +68,7 @@ pub(crate) fn layout(mir: &Mir, ty: TypeId) -> Option<Layout> {
             IntTy::I32 | IntTy::U32 => 4,
             IntTy::I64 | IntTy::U64 => 8,
             IntTy::I128 | IntTy::U128 => 16,
-            IntTy::ISize | IntTy::USize => POINTER,
+            IntTy::ISize | IntTy::USize => mir.pointer_bytes,
         }),
         Ty::Float(FloatTy::F32) => scalar(4),
         Ty::Float(FloatTy::F64) => scalar(8),
@@ -79,13 +76,13 @@ pub(crate) fn layout(mir: &Mir, ty: TypeId) -> Option<Layout> {
         Ty::Ref { to, .. } if matches!(types.get(*to), Ty::Slice(_) | Ty::Str) => {
             let usize = types.usize;
             Some(Layout {
-                size: 2 * POINTER,
-                align: POINTER,
-                parts: vec![(types.pointer, 0), (usize, POINTER)],
+                size: 2 * mir.pointer_bytes,
+                align: mir.pointer_bytes,
+                parts: vec![(types.pointer, 0), (usize, mir.pointer_bytes)],
             })
         }
-        Ty::Pointer | Ty::Ptr(_) | Ty::CStr | Ty::Ref { .. } | Ty::Fn { .. } => scalar(POINTER),
-        Ty::Struct(def, args) if mir.struct_def(*def, args).handle => scalar(POINTER),
+        Ty::Pointer | Ty::Ptr(_) | Ty::CStr | Ty::Ref { .. } | Ty::Fn { .. } => scalar(mir.pointer_bytes),
+        Ty::Struct(def, args) if mir.struct_def(*def, args).handle => scalar(mir.pointer_bytes),
         Ty::Struct(def, args) => {
             let s = mir.struct_def(*def, args);
             let types: Vec<TypeId> = s.fields.iter().map(|&(_, ty)| ty).collect();
@@ -220,20 +217,20 @@ pub(crate) fn encode(mir: &Mir, value: &Value, ty: TypeId) -> Option<Vec<Byte>> 
             4 => (*x as f32).to_le_bytes().map(Byte::Data).to_vec(),
             _ => x.to_le_bytes().map(Byte::Data).to_vec(),
         },
-        Value::Null => vec![Byte::Data(0); POINTER],
+        Value::Null => vec![Byte::Data(0); mir.pointer_bytes],
         Value::Ref(loc) => {
             let loc = Rc::new(loc.clone());
-            (0..POINTER as u8)
+            (0..mir.pointer_bytes as u8)
                 .map(|n| Byte::Ptr(loc.clone(), n))
                 .collect()
         }
         Value::Slice { start, len } => {
             let mut bytes = match start {
                 Some(loc) => encode(mir, &Value::Ref(loc.clone()), mir.types.pointer)?,
-                None => vec![Byte::Data(0); POINTER],
+                None => vec![Byte::Data(0); mir.pointer_bytes],
             };
             bytes.extend(
-                (*len as i128).to_le_bytes()[..POINTER]
+                (*len as i128).to_le_bytes()[..mir.pointer_bytes]
                     .iter()
                     .map(|&b| Byte::Data(b)),
             );
@@ -252,7 +249,7 @@ pub(crate) fn encode(mir: &Mir, value: &Value, ty: TypeId) -> Option<Vec<Byte>> 
             }
             bytes
         }
-        Value::Func(f) => (0..POINTER as u8).map(|n| Byte::Func(*f, n)).collect(),
+        Value::Func(f) => (0..mir.pointer_bytes as u8).map(|n| Byte::Func(*f, n)).collect(),
     })
 }
 
@@ -284,7 +281,7 @@ pub(crate) fn decode(mir: &Mir, bytes: &[Byte], ty: TypeId) -> Result<Value, Unr
                 wide[..data.len()].copy_from_slice(&data);
                 let n = i128::from_le_bytes(wide);
                 Value::Int(match types.get(ty) {
-                    Ty::Int(int) => crate::numbers::wrap(n, *int),
+                    Ty::Int(int) => crate::numbers::wrap(n, *int, mir.pointer_bytes),
                     _ => n,
                 })
             }
@@ -298,12 +295,12 @@ pub(crate) fn decode(mir: &Mir, bytes: &[Byte], ty: TypeId) -> Result<Value, Unr
             None => Value::Uninit,
         },
         Ty::Ref { to, .. } if matches!(types.get(*to), Ty::Slice(_) | Ty::Str) => {
-            let start = match decode(mir, &bytes[..POINTER], types.pointer)? {
+            let start = match decode(mir, &bytes[..mir.pointer_bytes], types.pointer)? {
                 Value::Ref(loc) => Some(loc),
                 Value::Null => None,
                 _ => return Ok(Value::Uninit),
             };
-            match decode(mir, &bytes[POINTER..], types.usize)? {
+            match decode(mir, &bytes[mir.pointer_bytes..], types.usize)? {
                 Value::Int(len) => Value::Slice {
                     start,
                     len: len as usize,
@@ -328,7 +325,7 @@ fn pointer(bytes: &[Byte]) -> Result<Value, Unreadable> {
         // An address, written by C: its memory, or a pinned buffer's (`Machine::unpinned`).
         Byte::Data(_) if bytes.iter().all(|b| matches!(b, Byte::Data(_))) => {
             let mut word = [0u8; 16];
-            for (i, b) in bytes.iter().enumerate().take(POINTER) {
+            for (i, b) in bytes.iter().enumerate() {
                 if let Byte::Data(b) = b {
                     word[i] = *b;
                 }

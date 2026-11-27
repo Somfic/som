@@ -52,4 +52,9 @@ impl<'s, 'm> Machine<'s, 'm> {
     pub fn mir(&self) -> &'m Mir {
         self.state.mir
     }
+
+    /// How many bytes a pointer and a `usize` take on the system compiled for.
+    pub fn pointer(&self) -> usize {
+        self.state.mir.pointer_bytes
+    }
 }

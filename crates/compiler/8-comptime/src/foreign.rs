@@ -17,7 +17,7 @@
 //! constant's value can't hold an address from C, which only exists while compiling.
 
 use crate::machine::Machine;
-use crate::memory::{Byte, POINTER, decode, encode, layout};
+use crate::memory::{Byte, decode, encode, layout};
 use crate::{Fault, Loc, Root, Stop, Value, unsupported};
 use libffi::middle::{Arg, Cif, CodePtr, Ret, Type};
 use som_base::Span;
@@ -61,6 +61,9 @@ pub(crate) enum Missing {
     Unloadable(PathBuf, String),
     /// It isn't in its library, or in the C library the compiler has.
     NotFound(Option<PathBuf>),
+    /// The program is for a system whose pointers are this many bits, unlike the compiler's,
+    /// and a pointer or `usize` would cross: C here would read it wrong.
+    OtherSystem(usize),
 }
 
 impl Missing {
@@ -78,6 +81,10 @@ impl Missing {
             Missing::NotFound(None) => "it isn't in the C library the compiler has: say which \
                  library it's in with `extern \"name\"`"
                 .to_string(),
+            Missing::OtherSystem(bits) => format!(
+                "the program is compiled for a {bits}-bit system, whose pointers and `usize` \
+                 the compiler's C can't read"
+            ),
         }
     }
 }
@@ -119,6 +126,16 @@ fn symbol(name: &str, library: Option<&Path>) -> Result<*mut c_void, Missing> {
     match unsafe { this.get::<*mut c_void>(name) } {
         Ok(found) => Ok(*found),
         Err(_) => Err(Missing::NotFound(library.map(Path::to_path_buf))),
+    }
+}
+
+/// Whether a `ty` is the same in C on every system: no pointers or `usize` in it, which
+/// are the compiler's width in C here, but the target's in the interpreter.
+fn width_free(mir: &Mir, ty: TypeId) -> bool {
+    match mir.types.get(ty) {
+        Ty::Unit | Ty::Bool | Ty::Char | Ty::Float(_) => true,
+        Ty::Int(int) => !matches!(int, IntTy::ISize | IntTy::USize),
+        _ => false,
     }
 }
 
@@ -184,8 +201,13 @@ impl Machine<'_, '_> {
         let mir = self.state.mir;
         let function = &mir.funcs[func];
         let name = crate::c_name(function);
-        let address = symbol(&name, function.library.as_deref())
-            .map_err(|missing| Stop::Report(Fault::Foreign(name.clone(), missing), span.clone()))?;
+        let same_width = mir.pointer_bytes == std::mem::size_of::<usize>();
+        let crosses = |ty: &TypeId| !width_free(mir, *ty);
+        let address = match same_width || !(arg_tys.iter().chain([&function.ret])).any(crosses) {
+            true => symbol(&name, function.library.as_deref()),
+            false => Err(Missing::OtherSystem(8 * mir.pointer_bytes)),
+        }
+        .map_err(|missing| Stop::Report(Fault::Foreign(name.clone(), missing), span.clone()))?;
 
         // Each argument: its type as written, or for one of a variadic's extras, as C
         // promotes it (`f32` to `f64`, what's narrower than an `int` to one).
@@ -242,7 +264,7 @@ impl Machine<'_, '_> {
                     let copy = words(&host);
                     let address = copy.as_ptr() as usize;
                     locals.push((loc.clone(), pointee, copy));
-                    address.to_le_bytes()[..POINTER].to_vec()
+                    address.to_le_bytes().to_vec()
                 }
                 _ => {
                     let Some(encoded) = encode(mir, value, *ty) else {

@@ -48,6 +48,10 @@ pub struct Mir {
     /// Each `@const` the compile-time pass worked out, by its initializer, and its value: the
     /// value is all that's left where it's used, and shaders declare it once by its name.
     pub consts: Vec<(FuncId, ConstKind)>,
+    /// How many bytes a pointer, a `usize` and an `isize` take on the system the program is
+    /// compiled for: 4 on WebAssembly, 8 elsewhere. The compiler's own system's until the
+    /// driver says.
+    pub pointer_bytes: usize,
     struct_index: HashMap<(DefId, Vec<TypeId>), usize>,
 }
 
@@ -68,6 +72,7 @@ impl Mir {
             gpu: HashSet::new(),
             main_exit: None,
             consts: Vec::new(),
+            pointer_bytes: std::mem::size_of::<usize>(),
             struct_index: HashMap::new(),
         }
     }
