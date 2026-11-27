@@ -7,6 +7,20 @@ pub type Color = distinct Vec3;
 impl Color {
     pub use Vec3::{mix, clamp, abs, min, max, min_component, max_component, pow};
 
+    pub @const BLACK: Color = rgb(0.0, 0.0, 0.0);
+    pub @const WHITE: Color = rgb(1.0, 1.0, 1.0);
+    pub @const GREY: Color = rgb(0.5, 0.5, 0.5);
+    pub @const RED: Color = rgb(1.0, 0.0, 0.0);
+    pub @const GREEN: Color = rgb(0.0, 1.0, 0.0);
+    pub @const BLUE: Color = rgb(0.0, 0.0, 1.0);
+    pub @const YELLOW: Color = rgb(1.0, 1.0, 0.0);
+    pub @const CYAN: Color = rgb(0.0, 1.0, 1.0);
+    pub @const MAGENTA: Color = rgb(1.0, 0.0, 1.0);
+    pub @const ORANGE: Color = rgb(1.0, 0.5, 0.0);
+    pub @const PURPLE: Color = rgb(0.5, 0.0, 1.0);
+    pub @const PINK: Color = rgb(1.0, 0.4, 0.7);
+    pub @const BROWN: Color = rgb(0.55, 0.35, 0.15);
+
     pub prop r = (*self as Vec3).x;
     pub prop g = (*self as Vec3).y;
     pub prop b = (*self as Vec3).z;
