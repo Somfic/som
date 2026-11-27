@@ -92,7 +92,8 @@ impl<'a> Passes<'a> {
             )?;
         }
 
-        let (typed, type_errors) = typecheck_rounds(&ast, &names);
+        let pointer_bytes = toolchain.target.pointer_bytes();
+        let (typed, type_errors) = typecheck_rounds(&ast, &names, pointer_bytes);
         self.report(type_errors)?;
 
         Ok(Front {
@@ -128,6 +129,7 @@ impl<'a> Passes<'a> {
                 som_lower::lower(ast, names, typed)
             }
         };
+        mir.pointer_bytes = self.options.toolchain.target.pointer_bytes();
         self.report((borrow_errors(ast, names, typed, &mir).into_iter()).map(Error::Borrow))?;
         // What's worked out while compiling, `@assert(…)` among it: its errors are the
         // program's too.
@@ -230,7 +232,7 @@ fn gives_text(mir: &Mir, func: som_mir::FuncId, text: &str) -> som_mir::Body {
 /// round checks the program with what's worked out so far; the constants it needed are then
 /// lowered (only what they run), borrow-checked and run, and it's checked again. A round
 /// that works nothing new out is a constant needed to work itself out.
-fn typecheck_rounds(ast: &Ast, names: &Names) -> (Typed, Vec<Error>) {
+fn typecheck_rounds(ast: &Ast, names: &Names, pointer_bytes: usize) -> (Typed, Vec<Error>) {
     let mut known = som_typeck::ConstValues::default();
     loop {
         let checked = som_typeck::check_with(ast, names, &known);
@@ -240,7 +242,7 @@ fn typecheck_rounds(ast: &Ast, names: &Names) -> (Typed, Vec<Error>) {
         }
         let mut progress = false;
         for &c in &checked.needed {
-            match work_out(ast, names, &checked.typed, c) {
+            match work_out(ast, names, &checked.typed, c, pointer_bytes) {
                 Ok(Some(value)) => {
                     known.0.insert(c, value);
                     progress = true;
@@ -273,8 +275,10 @@ fn work_out(
     names: &Names,
     typed: &Typed,
     c: som_ast::Id<som_ast::Const>,
+    pointer_bytes: usize,
 ) -> Result<Option<som_typeck::ConstValue>, Vec<Error>> {
-    let (mir, inits) = som_lower::lower_inits(ast, names, typed, &[c]);
+    let (mut mir, inits) = som_lower::lower_inits(ast, names, typed, &[c]);
+    mir.pointer_bytes = pointer_bytes;
     if mentions_unknown(&mir) {
         return Ok(None);
     }

@@ -501,6 +501,12 @@ impl Target {
         }
     }
 
+    /// How many bytes a pointer takes: what the compiler lays memory out with while
+    /// compiling.
+    pub fn pointer_bytes(&self) -> usize {
+        self.pointer_bits() as usize / 8
+    }
+
     /// The width of a C `long`: 32 bits on Windows (LLP64) and 32-bit systems, 64 elsewhere.
     pub fn long_bits(&self) -> u32 {
         if self.pointer_bits() == 32 || self.os() == Os::Windows {
