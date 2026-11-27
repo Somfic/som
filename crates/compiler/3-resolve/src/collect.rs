@@ -91,7 +91,11 @@ impl<'a> Resolver<'a> {
     }
 
     fn collect_alias(&mut self, alias: &'a Alias, m: usize) {
-        let def = self.define_at(&alias.name, DefKind::Alias { ty: alias.ty }, m);
+        let kind = match alias.distinct {
+            true => DefKind::Distinct { ty: alias.ty },
+            false => DefKind::Alias { ty: alias.ty },
+        };
+        let def = self.define_at(&alias.name, kind, m);
         let params = (alias.generics.iter().enumerate())
             .map(|(index, g)| {
                 let value = g.ty.is_some();
@@ -304,6 +308,7 @@ impl<'a> Resolver<'a> {
             methods: block.methods.clone(),
             types,
             blanket,
+            uses: (block.uses.iter()).flat_map(|u| u.names.iter().cloned()).collect(),
         });
         self.collect_impl_consts(block, owner);
         if let Some(owner) = owner {

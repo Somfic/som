@@ -1,0 +1,177 @@
+//! Distinct types, `type Color = distinct Vec3;`: a type of its own, made like another. It
+//! has that type's operators, with itself in place of that type in what they take and give
+//! (`colour * light` is a `Color`, `colour * 0.5` too, `colour * position` isn't anything); of
+//! that type's methods, those its impl blocks `use` (`pub use Vec3::{mix, clamp};`), likewise;
+//! and converts to and from it with `as`. It copies if that type does. Lowering makes it that
+//! type: no other pass sees it.
+
+use som_ast::{BinOp, Expr, Id};
+use som_resolve::{DefId, DefKind};
+
+use super::Checker;
+use crate::error::TypeError;
+use crate::ty::{Ty, TypeId};
+use crate::unify::VarKind;
+
+impl Checker<'_> {
+    /// `ty` as a distinct type: which, and the type it's made like.
+    pub(super) fn distinct_of(&self, ty: TypeId) -> Option<(TypeId, DefId, TypeId)> {
+        let ty = self.u.shallow(ty);
+        let Ty::Struct(def, _) = *self.u.get(ty) else {
+            return None;
+        };
+        let inner = *self.distinct.get(&def)?;
+        Some((ty, def, inner))
+    }
+
+    /// Whether distinct type `def`'s impl blocks `use` the method `name` of the type it's
+    /// made like.
+    pub(super) fn uses_method(&self, def: DefId, name: &str) -> bool {
+        (self.names.impls.iter())
+            .filter(|i| i.owner == Some(def))
+            .any(|i| i.uses.iter().any(|u| &*u.name == name))
+    }
+
+    /// `ty`, with distinct type `to` wherever the type it's made like, `from`, is.
+    pub(super) fn with_distinct(&mut self, ty: TypeId, from: TypeId, to: TypeId) -> TypeId {
+        let from = self.u.normalize(from);
+        self.replaced(ty, from, to)
+    }
+
+    fn replaced(&mut self, ty: TypeId, from: TypeId, to: TypeId) -> TypeId {
+        let ty = self.u.normalize(ty);
+        if ty == from {
+            return to;
+        }
+        let replaced = match self.u.get(ty).clone() {
+            Ty::Ref { mutable, to: inner } => Ty::Ref { mutable, to: self.replaced(inner, from, to) },
+            Ty::Optional(inner) => Ty::Optional(self.replaced(inner, from, to)),
+            Ty::Array { element, len } => Ty::Array { element: self.replaced(element, from, to), len },
+            _ => return ty,
+        };
+        self.u.intern(replaced)
+    }
+
+    /// `a op b` where either is a distinct type: as the type it's made like, with the other
+    /// the same distinct type or a number; what that gives, if it's the type it's made like,
+    /// is the distinct type again. `None` if neither is.
+    pub(super) fn distinct_binary(&mut self, id: Id<Expr>, op: BinOp, lhs: TypeId, rhs: TypeId) -> Option<TypeId> {
+        let (left, right) = (self.distinct_of(lhs), self.distinct_of(rhs));
+        let (ty, def, inner) = left.or(right)?;
+        let number = |c: &Self, t: TypeId| {
+            matches!(c.u.shallow_ty(t), Ty::Int(_) | Ty::Float(_) | Ty::Error)
+                || matches!(c.u.var_kind(t), Some(VarKind::Int | VarKind::Integer | VarKind::Float))
+        };
+        let as_inner = |c: &mut Self, t: TypeId, other: Option<(TypeId, DefId, TypeId)>| -> Option<TypeId> {
+            match other {
+                Some((_, d, i)) if d == def => Some(i),
+                Some(_) => None,
+                None if number(c, t) => Some(t),
+                // Not known yet: the same distinct type.
+                None if c.u.var_kind(t) == Some(VarKind::Any) => {
+                    let _ = c.u.unify(t, ty);
+                    Some(inner)
+                }
+                None => None,
+            }
+        };
+        let (Some(l), Some(r)) = (as_inner(self, lhs, left), as_inner(self, rhs, right)) else {
+            self.invalid_operands(id, op, lhs, rhs);
+            return Some(self.u.table.error);
+        };
+        let result = self.binary(id, op, l, r);
+        let inner_norm = self.u.normalize(inner);
+        let result_norm = self.u.normalize(result);
+        Some(if result_norm == inner_norm { ty } else { result })
+    }
+
+    /// `-colour`: as the type it's made like, giving the distinct type again.
+    pub(super) fn distinct_negated(&mut self, id: Id<Expr>, ty: TypeId) -> Option<TypeId> {
+        let (distinct, _, inner) = self.distinct_of(ty)?;
+        let negated = match self.u.shallow_ty(inner) {
+            Ty::Int(_) | Ty::Float(_) => inner,
+            _ => self.negate_impl(id, inner).unwrap_or(self.u.table.error),
+        };
+        let (a, b) = (self.u.normalize(negated), self.u.normalize(inner));
+        Some(if a == b { distinct } else { negated })
+    }
+
+    /// Whether `from as to` converts between a distinct type and the type it's made like, or
+    /// a number it's made like and another number.
+    pub(super) fn distinct_cast(&mut self, from: TypeId, to: TypeId) -> bool {
+        let inner_of = |c: &Self, t: TypeId| c.distinct_of(t).map(|(_, _, i)| i);
+        let (f, t) = (inner_of(self, from), inner_of(self, to));
+        if f.is_none() && t.is_none() {
+            return false;
+        }
+        let f = f.unwrap_or(from);
+        let t = t.unwrap_or(to);
+        let (f, t) = (self.u.normalize(f), self.u.normalize(t));
+        let number = |c: &Self, ty: TypeId| matches!(c.u.get(ty), Ty::Int(_) | Ty::Float(_));
+        f == t || (number(self, f) && number(self, t))
+    }
+
+    /// `colour.mix(other, 0.5)` of `pub use Vec3::{mix};`: the method of the type it's made
+    /// like, called on that, with the distinct type for that type in what else it takes and
+    /// what it gives.
+    pub(super) fn delegated_call(
+        &mut self,
+        id: Id<Expr>,
+        receiver: Id<Expr>,
+        distinct: TypeId,
+        inner: TypeId,
+        method: &som_ast::Ident,
+        args: &[Id<Expr>],
+    ) -> TypeId {
+        let outer = self.delegating.replace((inner, distinct));
+        let result = self.method_call_on(id, receiver, inner, method, args, None);
+        self.delegating = outer;
+        result
+    }
+
+    /// Each distinct type's inner type, worked out before any use of it; and the methods its
+    /// impl blocks `use`, each one the type it's made like has.
+    pub(super) fn check_distinct_types(&mut self) {
+        for def in self.names.aliases().to_vec() {
+            if let DefKind::Distinct { ty } = self.names.def(def).kind {
+                self.expanding.push(def);
+                let inner = self.lower(ty);
+                self.expanding.pop();
+                self.distinct.insert(def, inner);
+            }
+        }
+        let impls: Vec<_> = (self.names.impls.iter())
+            .filter_map(|i| Some((i.owner?, i.uses.clone())))
+            .filter(|(_, uses)| !uses.is_empty())
+            .collect();
+        for (owner, uses) in impls {
+            let Some(&inner) = self.distinct.get(&owner) else {
+                for name in uses {
+                    self.errors.push(TypeError::UsesWithoutDistinct {
+                        ty: self.names.def(owner).name.to_string(),
+                        span: name.span.clone(),
+                    });
+                }
+                continue;
+            };
+            let inner_owner = match self.u.shallow_ty(inner) {
+                Ty::Struct(d, _) => Some(*d),
+                _ => self.primitive_owner(inner),
+            };
+            for name in uses {
+                let has = inner_owner.is_some_and(|o| self.names.method(o, &name.name).is_some());
+                if !has {
+                    self.errors.push(TypeError::UnknownMethod {
+                        ty: self.describe(inner),
+                        method: name.name.to_string(),
+                        span: name.span.clone(),
+                        methods: Vec::new(),
+                        props: Vec::new(),
+                        fields: Vec::new(),
+                        bare_call: None,
+                    });
+                }
+            }
+        }
+    }
+}

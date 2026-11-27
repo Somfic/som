@@ -1,0 +1,10 @@
+// expect: error UsesWithoutDistinct
+
+/// Only a distinct type takes methods from another.
+struct Point { x: f32 }
+
+impl Point {
+    pub use Vec3::{mix};
+}
+
+fn main() {}

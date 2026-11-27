@@ -316,7 +316,7 @@ impl<'a> Lowerer<'a> {
             self.typed,
         );
         // Its types were added to lowering's: the ids lowering has are still theirs.
-        self.mir.types = typed.table.clone();
+        self.mir.types = typed.lowering_table();
         if !errors.is_empty() {
             let used_at = (self.requested_at.get(&id).cloned())
                 .unwrap_or_else(|| self.ast.funcs.span(func).clone());

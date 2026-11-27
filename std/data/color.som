@@ -1,0 +1,23 @@
+/// A colour: how much red, green and blue, each from 0, none, to 1, all the screen shows,
+/// though light can be brighter. Made like a `Vec3`: it adds, scales and multiplies like one,
+/// by another colour or a number, but isn't one, so a colour can't be given for a position by
+/// mistake; `as` goes between the two.
+pub type Color = distinct Vec3;
+
+impl Color {
+    pub use Vec3::{mix, clamp, abs, min, max, min_component, max_component, pow};
+
+    pub prop r = (*self as Vec3).x;
+    pub prop g = (*self as Vec3).y;
+    pub prop b = (*self as Vec3).z;
+
+    /// How bright it looks: green looks brightest, blue least.
+    pub prop luminance = (*self as Vec3).dot(vec3(0.2126, 0.7152, 0.0722));
+}
+
+impl Copy for Color {}
+
+pub fn rgb(r: f32, g: f32, b: f32) -> Color = vec3(r, g, b) as Color;
+pub fn rgb(hex: u32) -> Color = vec3(((hex >> 16) & 255) as f32 / 255.0, ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0) as Color;
+pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Vec4 = vec4(r, g, b, a);
+pub fn rgba(color: Color, a: f32) -> Vec4 = vec4(color as Vec3, a);

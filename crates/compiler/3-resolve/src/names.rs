@@ -25,6 +25,10 @@ pub enum DefKind {
     Alias {
         ty: Id<TypeExpr>,
     },
+    /// `type Color = distinct Vec3;`: a type of its own, made the same way as `ty`.
+    Distinct {
+        ty: Id<TypeExpr>,
+    },
     /// The `index`th generic parameter of a type alias: `T` in `type Vector3<T> = Vector<3, T>`.
     AliasParam {
         index: usize,
@@ -115,6 +119,7 @@ impl DefKind {
                 | DefKind::SelfType { .. }
                 | DefKind::ImplType { .. }
                 | DefKind::Alias { .. }
+                | DefKind::Distinct { .. }
                 | DefKind::AliasParam { .. }
         )
     }
@@ -143,6 +148,9 @@ pub struct ImplDef {
     /// `impl<C: Index> IterRef for C`: the parameter it's for, any type meeting its bounds.
     /// A type's own implementation of the trait comes before it.
     pub blanket: Option<DefId>,
+    /// A distinct type's `pub use Vec3::{mix, clamp};`: the methods it has of the type it's
+    /// made like.
+    pub uses: Vec<som_ast::Ident>,
 }
 
 /// The traits, structs and functions the language uses, where the standard library defines them.

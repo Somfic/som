@@ -25,6 +25,10 @@ impl Checker<'_> {
     pub(super) fn infer_cast(&mut self, id: Id<Expr>, value: Id<Expr>, ty: Id<TypeExpr>) -> TypeId {
         let target = self.lower(ty);
         let found = self.infer(value);
+        // `colour as Vec3`, `v as Color`: the same value, as the other.
+        if self.distinct_cast(found, target) {
+            return target;
+        }
         // A literal converted to an integer type is read in full, as an `i128`, then
         // wrapped: `18446744073709551617 as u64` is 1, `-1 as u64` the largest.
         if matches!(self.ast.exprs[value], Expr::Int(_))
@@ -147,6 +151,9 @@ impl Checker<'_> {
 
     pub(super) fn infer_neg(&mut self, id: Id<Expr>, inner: Id<Expr>) -> TypeId {
         let ty = self.infer(inner);
+        if let Some(negated) = self.distinct_negated(id, ty) {
+            return negated;
+        }
         let shallow = self.u.shallow(ty);
         let negatable = match (self.u.get(shallow), self.u.var_kind(shallow)) {
             (Ty::Int(int), _) => int.is_signed(),
@@ -170,7 +177,7 @@ impl Checker<'_> {
 
     /// What `-x` of a `ty` gives through `Negate`, if `ty` has it: recorded for `id`, with the
     /// trait's type arguments.
-    fn negate_impl(&mut self, id: Id<Expr>, ty: TypeId) -> Option<TypeId> {
+    pub(super) fn negate_impl(&mut self, id: Id<Expr>, ty: TypeId) -> Option<TypeId> {
         let trait_ = self.names.lang(som_lang::LangTrait::Negate)?;
         let output = match self.u.get(ty).clone() {
             // `T: Negate` is `T: Negate<T>`.
@@ -193,7 +200,10 @@ impl Checker<'_> {
         Some(output)
     }
 
-    fn binary(&mut self, id: Id<Expr>, op: BinOp, lhs: TypeId, rhs: TypeId) -> TypeId {
+    pub(super) fn binary(&mut self, id: Id<Expr>, op: BinOp, lhs: TypeId, rhs: TypeId) -> TypeId {
+        if let Some(result) = self.distinct_binary(id, op, lhs, rhs) {
+            return result;
+        }
         let table = &self.u.table;
         let (error, bool, pointer) = (table.error, table.bool, table.pointer);
 

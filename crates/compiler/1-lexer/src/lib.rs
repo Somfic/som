@@ -13,7 +13,7 @@ pub use text::{TextPart, text_parts};
 // in step with them.
 pub const KEYWORDS: &[&str] = &[
     "fn", "let", "mut", "if", "else", "struct", "impl", "extern", "loop", "while", "break",
-    "continue", "return", "fail", "dyn", "for", "in", "use", "out", "true", "false", "none", "enum", "match",
+    "continue", "return", "fail", "dyn", "distinct", "for", "in", "use", "out", "true", "false", "none", "enum", "match",
     "trait", "type", "prop", "pub", "mod", "and", "or", "as", "self", "Self",
 ];
 
@@ -214,6 +214,8 @@ pub enum TokenKind {
     Fail,
     #[token("dyn")]
     Dyn,
+    #[token("distinct")]
+    Distinct,
     #[token("for")]
     For,
     #[token("in")]
@@ -253,6 +255,7 @@ impl std::fmt::Display for TokenKind {
             TokenKind::Return => write!(f, "return"),
             TokenKind::Fail => write!(f, "fail"),
             TokenKind::Dyn => write!(f, "dyn"),
+            TokenKind::Distinct => write!(f, "distinct"),
             TokenKind::For => write!(f, "for"),
             TokenKind::In => write!(f, "in"),
             TokenKind::Primitive(p) => write!(f, "{}", p.name()),

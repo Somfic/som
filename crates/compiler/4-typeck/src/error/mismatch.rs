@@ -291,6 +291,12 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 ]),
             }
         }
+        TypeError::UsesWithoutDistinct { ty, span } => Diagnostic::error(msg![
+            code(ty),
+            " isn't made like another type, so it has no methods of one to use"
+        ])
+        .with_label(Label::primary(span.clone(), "used here"))
+        .with_hint(msg!["a type made like another is written ", code(format!("type {ty} = distinct Vec3;"))]),
         TypeError::OtherClosure { span, wanted_at } => {
             let d = Diagnostic::error("each closure is a type of its own")
                 .with_label(Label::primary(span.clone(), "another closure than the one wanted here"));

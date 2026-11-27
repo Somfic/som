@@ -63,6 +63,7 @@ pub(crate) fn describe(a: &Analysis, def: DefId) -> String {
                 a.ast.type_text(*ty)
             )
         }
+        DefKind::Distinct { ty } => format!("type {} = distinct {}", d.name, a.ast.type_text(*ty)),
         DefKind::SelfType { impl_ } => match a.names.impls[*impl_].owner {
             Some(owner) => format!("Self = {}", a.names.def(owner).name),
             None => "Self".to_string(),

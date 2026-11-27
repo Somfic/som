@@ -168,6 +168,7 @@ impl Parser<'_> {
         let name = self.parse_ident("a type alias name")?;
         let generics = self.parse_generics(false)?;
         self.expect(TokenKind::Equals, "`=` and the type")?;
+        let distinct = self.eat(TokenKind::Distinct);
         let ty = self.parse_type()?;
         self.expect(TokenKind::Semicolon, "a semicolon after the type alias")?;
         Some(Alias {
@@ -176,6 +177,7 @@ impl Parser<'_> {
             name,
             generics,
             ty,
+            distinct,
         })
     }
 

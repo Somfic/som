@@ -460,6 +460,12 @@ pub enum TypeError {
         ty: Message,
         span: Span,
     },
+    /// `pub use Vec3::{mix};` in an impl block of a type that isn't distinct: whose methods it
+    /// would have is only said by `distinct`.
+    UsesWithoutDistinct {
+        ty: String,
+        span: Span,
+    },
     /// One closure where another is wanted: each written out is a type of its own.
     OtherClosure {
         span: Span,
@@ -695,6 +701,7 @@ impl TypeError {
             | TypeError::LiteralOutOfRange { .. }
             | TypeError::LiteralNotExact { .. }
             | TypeError::OtherClosure { .. }
+            | TypeError::UsesWithoutDistinct { .. }
             | TypeError::UnitTail { .. }
             | TypeError::CannotNegate { .. }
             | TypeError::CannotFlipBits { .. }

@@ -27,10 +27,31 @@ impl Checker<'_> {
         method: &som_ast::Ident,
         args: &[Id<Expr>],
     ) -> TypeId {
-        let error = self.u.table.error;
         let expected = self.hints.expected_here.take();
         let receiver_ty = self.infer(receiver);
         let receiver_ty = self.through_references(receiver, receiver_ty);
+        // `colour.mix(other, 0.5)`: a method of the type a distinct type is made like, one
+        // its impl blocks `use`, unless it has its own.
+        if let Some((distinct, def, inner)) = self.distinct_of(receiver_ty)
+            && self.names.method(def, &method.name).is_none()
+            && self.uses_method(def, &method.name)
+        {
+            return self.delegated_call(id, receiver, distinct, inner, method, args);
+        }
+        self.method_call_on(id, receiver, receiver_ty, method, args, expected)
+    }
+
+    /// A call of `method` on `receiver`, of type `receiver_ty`.
+    pub(super) fn method_call_on(
+        &mut self,
+        id: Id<Expr>,
+        receiver: Id<Expr>,
+        receiver_ty: TypeId,
+        method: &som_ast::Ident,
+        args: &[Id<Expr>],
+        expected: Option<TypeId>,
+    ) -> TypeId {
+        let error = self.u.table.error;
         // `node.total()` of a `#Node`: what it shares.
         let receiver_ty = self.through_shared(receiver, receiver_ty, &method.name);
         // `"abc".len()`: text in quotes is a `string`, with its methods.
@@ -218,12 +239,27 @@ impl Checker<'_> {
         let DefKind::Func(func) = self.names.def(def).kind else {
             unreachable!("methods are functions")
         };
-        let (sig, type_args) = self.instantiate(func);
+        let delegating = self.delegating.take();
+        let (mut sig, type_args) = self.instantiate(func);
         if !self.on_impl_target(func, &type_args, receiver_ty, method, "method")
             || !self.check_member_there(func, receiver_ty, &method.name, method.span.clone())
         {
             self.infer_all(args);
             return self.u.table.error;
+        }
+        // A distinct type's, of the type it's made like: the distinct type for that type in
+        // what it takes besides `self`, and what it gives.
+        if let Some((inner, distinct)) = delegating {
+            // Pinned to the type it's made like first, so `Self` in the rest is that.
+            let self_ty = match self.u.shallow_ty(sig.params[0]) {
+                Ty::Ref { to, .. } => *to,
+                _ => sig.params[0],
+            };
+            let _ = self.u.unify(self_ty, inner);
+            for i in 1..sig.params.len() {
+                sig.params[i] = self.with_distinct(sig.params[i], inner, distinct);
+            }
+            sig.ret = self.with_distinct(sig.ret, inner, distinct);
         }
         self.records.methods.insert(id, def);
         self.check_visible(def, &method.span);
@@ -883,6 +919,11 @@ impl Checker<'_> {
             .filter(|&(_, def)| visible(self, def) && takes_self(self, def))
             .map(|(name, _)| name.to_string())
             .collect();
+        // A distinct type's, of the type it's made like.
+        (self.names.impls.iter())
+            .filter(|i| i.owner == Some(owner))
+            .for_each(|i| methods.extend(i.uses.iter().map(|u| u.name.to_string())));
+        methods.sort();
         methods.dedup();
         (fields, props, methods)
     }

@@ -255,6 +255,11 @@ impl Default for TypeTable {
 }
 
 impl TypeTable {
+    /// The id of `ty`, if it's been made.
+    pub fn find(&self, ty: &Ty) -> Option<TypeId> {
+        self.ids.get(ty).copied()
+    }
+
     pub fn intern(&mut self, ty: Ty) -> TypeId {
         if let Some(&id) = self.ids.get(&ty) {
             return id;
@@ -266,6 +271,12 @@ impl TypeTable {
 
     pub fn get(&self, id: TypeId) -> &Ty {
         &self.tys[id]
+    }
+
+    /// Makes type `id` the same as `like`, for what's made with it already as for what's made
+    /// with it later: each type holding it holds it by its id.
+    pub fn make_like(&mut self, id: TypeId, like: TypeId) {
+        self.tys[id] = self.tys[like].clone();
     }
 
     /// Only for concrete types. An error length (`0` stands in) is one still to be worked out:

@@ -1,0 +1,11 @@
+// expect: error Mismatch
+
+/// Nor is one given where the type it's made like is wanted, or the other way round.
+type Color = distinct Vec3;
+
+fn length(v: Vec3) -> f32 = v.length;
+
+fn main() {
+    let c = vec3(1.0, 0.5, 0.0) as Color;
+    let _ = length(c);
+}

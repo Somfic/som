@@ -270,6 +270,8 @@ impl Checker<'_> {
         match *self.u.shallow_ty(ty) {
             Ty::Struct(def, _) => match self.names.def(def).kind {
                 DefKind::Struct(s) => self.ast.structs[s].copy || self.implements_copy(def),
+                // As the type it's made like does.
+                DefKind::Distinct { .. } => self.distinct.get(&def).is_none_or(|&inner| self.is_copy(inner)),
                 _ => true,
             },
             Ty::Ref { mutable: true, .. } | Ty::Dyn(..) => false,

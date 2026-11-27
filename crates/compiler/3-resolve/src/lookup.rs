@@ -194,7 +194,7 @@ impl<'a> Resolver<'a> {
             Expect::Value => !kind.is_type() && !matches!(kind, DefKind::Trait(_)),
             // `Shape::Circle(1.0)` and `Shape::Rect { … }` make a variant.
             Expect::Func => matches!(kind, DefKind::Func(_) | DefKind::Variant { .. }),
-            Expect::Struct => matches!(kind, DefKind::Struct(_) | DefKind::Variant { .. }),
+            Expect::Struct => matches!(kind, DefKind::Struct(_) | DefKind::Variant { .. } | DefKind::Distinct { .. }),
             // A constant can be an array's length: `[i32; W]`.
             Expect::Type => kind.is_type() || matches!(kind, DefKind::Const(_)),
             Expect::Trait => matches!(kind, DefKind::Trait(_)),
@@ -221,7 +221,8 @@ impl<'a> Resolver<'a> {
         for _ in 0..=self.names.aliases().len() {
             match self.names.def(def).kind {
                 DefKind::Alias { ty } => def = self.names.ty(ty)?,
-                DefKind::Struct(_) => return Some(def),
+                // A type of its own, with its own methods.
+                DefKind::Struct(_) | DefKind::Distinct { .. } => return Some(def),
                 _ => return None,
             }
         }

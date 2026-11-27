@@ -41,6 +41,8 @@ impl Checker<'_> {
                             };
                             Some(self.u.intern(Ty::Struct(owner, args)))
                         }
+                        // A distinct type: itself, with no arguments.
+                        DefKind::Distinct { .. } => Some(self.u.intern(Ty::Struct(owner, Vec::new()))),
                         _ => None,
                     }),
             };
