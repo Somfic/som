@@ -175,6 +175,9 @@ fn token_type(visible: &[&Token], i: usize) -> Option<u32> {
         | TokenKind::DotDotEquals
         | TokenKind::PlusEquals
         | TokenKind::MinusEquals
+        | TokenKind::StarEquals
+        | TokenKind::SlashEquals
+        | TokenKind::PercentageEquals
         | TokenKind::AndAnd
         | TokenKind::PipePipe => OPERATOR,
         // The rest of the keywords: a keyword's token is its text.

@@ -92,6 +92,12 @@ pub enum TokenKind {
     PlusEquals,
     #[token("-=")]
     MinusEquals,
+    #[token("*=")]
+    StarEquals,
+    #[token("/=")]
+    SlashEquals,
+    #[token("%=")]
+    PercentageEquals,
     #[token("..=")]
     DotDotEquals,
     #[token("+")]
@@ -288,6 +294,9 @@ impl std::fmt::Display for TokenKind {
             TokenKind::DotDotEquals => write!(f, "..="),
             TokenKind::PlusEquals => write!(f, "+="),
             TokenKind::MinusEquals => write!(f, "-="),
+            TokenKind::StarEquals => write!(f, "*="),
+            TokenKind::SlashEquals => write!(f, "/="),
+            TokenKind::PercentageEquals => write!(f, "%="),
             TokenKind::Ellipsis => write!(f, "..."),
             TokenKind::SingleQuote => write!(f, "'"),
             TokenKind::DoubleQuote => write!(f, "\""),
