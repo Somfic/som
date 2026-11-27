@@ -28,6 +28,7 @@ impl Translator<'_> {
             body,
             names: local_names(body),
             aliases: HashMap::new(),
+            constants: HashMap::new(),
             uniform: HashMap::new(),
             bound,
             snapshots: HashMap::new(),
@@ -60,6 +61,8 @@ struct Body<'a> {
     names: Vec<String>,
     /// Each reference, as the place it refers to written out: a parameter's is its name.
     aliases: HashMap<Local, String>,
+    /// Each local only ever holding a declared `@const`: its name.
+    constants: HashMap<Local, String>,
     /// The references to part of the uniforms, by its path: read from where it is.
     uniform: HashMap<Local, String>,
     /// This copy's parameters bound to the uniforms.
@@ -94,7 +97,11 @@ impl Body<'_> {
         let mut lines = Vec::new();
         for (local, decl) in self.body.locals.iter_with_ids() {
             let is_param = (1..=self.body.arg_count).contains(&local.id);
-            if is_param || self.aliases.contains_key(&local) || t.is_unit(decl.ty) {
+            if is_param
+                || self.aliases.contains_key(&local)
+                || self.constants.contains_key(&local)
+                || t.is_unit(decl.ty)
+            {
                 continue;
             }
             self.span = decl.span.clone();
@@ -401,6 +408,7 @@ impl Body<'_> {
     /// Each local reference's place: references aren't values on the GPU, so each use of one
     /// is the place it refers to.
     fn find_aliases(&mut self, t: &mut Translator) -> Result<(), Problem> {
+        self.constant_aliases(t)?;
         let body = self.body;
         let is_ref = |t: &Translator, local: Local| {
             matches!(t.mir.types.get(body.locals[local].ty), Ty::Ref { .. })
@@ -491,6 +499,46 @@ impl Body<'_> {
         Ok(())
     }
 
+    /// Each local only ever given one declared `@const`, `t4 = WALLS;`: that constant, read
+    /// where it's declared rather than copied into the function first.
+    fn constant_aliases(&mut self, t: &mut Translator) -> Result<(), Problem> {
+        let body = self.body;
+        let mut given: HashMap<Local, Vec<Option<&Const>>> = HashMap::new();
+        let mut changed: HashSet<Local> = HashSet::new();
+        for block in body.blocks.iter() {
+            for statement in &block.stmts {
+                let StatementKind::Assign(place, rvalue) = &statement.kind else {
+                    continue;
+                };
+                if let Rvalue::Ref { mutable: true, place } = rvalue {
+                    changed.insert(place.local);
+                }
+                if !place.projection.is_empty() {
+                    changed.insert(place.local);
+                    continue;
+                }
+                let constant = match rvalue {
+                    Rvalue::Use(Operand::Const(c)) => Some(c),
+                    _ => None,
+                };
+                given.entry(place.local).or_default().push(constant);
+            }
+        }
+        for (local, values) in given {
+            let param = (1..=body.arg_count).contains(&local.id);
+            if local == RETURN || param || changed.contains(&local) {
+                continue;
+            }
+            if let [Some(c)] = values[..] {
+                self.span = body.locals[local].span.clone();
+                if let Some(name) = t.declared(c).map_err(|no| self.no_gpu(no, None))? {
+                    self.constants.insert(local, name);
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn kept_reference(&self) -> Problem {
         Problem {
             message: "a shader can't keep a reference".into(),
@@ -516,6 +564,9 @@ impl Body<'_> {
             return self.uniform_place(t, place, snapshot);
         }
         let mut ty = self.local_ty(place.local);
+        if let Some(name) = self.constants.get(&place.local) {
+            return self.projected(t, name.clone(), ty, &place.projection, snapshot);
+        }
         let mut projections = place.projection.iter();
         let text = match self.aliases.get(&place.local) {
             Some(alias) => {
@@ -698,6 +749,10 @@ impl Body<'_> {
                 })
             }
             StatementKind::Assign(place, rvalue) => {
+                // Given its constant: it's read where that's declared.
+                if place.projection.is_empty() && self.constants.contains_key(&place.local) {
+                    return Ok(());
+                }
                 if place.projection.is_empty() && self.aliases.contains_key(&place.local) {
                     // A reference made: only the indexes it reads are copied.
                     for (name, index) in self.snapshots.get(&place.local).into_iter().flatten() {

@@ -45,6 +45,9 @@ pub struct Mir {
     /// For `fn main() -> !`: what turns what it gives into the program's exit code, saying
     /// why it failed if it did.
     pub main_exit: Option<FuncId>,
+    /// Each `@const` the compile-time pass worked out, by its initializer, and its value: the
+    /// value is all that's left where it's used, and shaders declare it once by its name.
+    pub consts: Vec<(FuncId, ConstKind)>,
     struct_index: HashMap<(DefId, Vec<TypeId>), usize>,
 }
 
@@ -64,6 +67,7 @@ impl Mir {
             lang_structs: HashMap::new(),
             gpu: HashSet::new(),
             main_exit: None,
+            consts: Vec::new(),
             struct_index: HashMap::new(),
         }
     }
@@ -629,13 +633,13 @@ impl Operand {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Const {
     pub kind: ConstKind,
     pub ty: TypeId,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum ConstKind {
     Int(i128),
     Float(f64),
