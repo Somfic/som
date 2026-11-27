@@ -193,6 +193,10 @@ after the uniforms; a captured image is a storage buffer and its own `…_width`
 `get(x, y)` reads item `y * width + x`. `sample(uv)` works out the image's height from its
 buffer's length, `arrayLength`, and clamps to the edges.
 
+`kernel.time_ms(&mut gpu)` is how long its last run took on the GPU, in milliseconds, from
+the GPU's own timestamps (it waits for the run to finish to say); 0 where the GPU can't time
+its work. `example/pathtracer` shows it.
+
 A buffer doesn't copy, and what writes it takes it as `&mut`. A closure captures a buffer by
 reference, so a kernel that reads the buffer it fills, which the GPU refuses (a buffer is
 either read or written in one dispatch), is a borrow error:

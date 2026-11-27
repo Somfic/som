@@ -35,6 +35,7 @@ use som::gpu;
 @const BUFFER_COPY_SRC: u64 = 4;
 @const BUFFER_STORAGE: u64 = 128;
 @const BUFFER_MAP_READ: u64 = 1;
+@const BUFFER_QUERY_RESOLVE: u64 = 512;
 @const BUFFER_INDEX: u64 = 16;
 @const BUFFER_VERTEX: u64 = 32;
 @const STAGE_VERTEX: u64 = 1;
@@ -120,6 +121,8 @@ pub struct Gpu {
     pressed: [bool; KEYS],
     /// How far the mouse moved since the frame before, in points.
     moved: Vec2,
+    /// Whether the GPU can say how long its work takes: `Kernel::time_ms`.
+    timing: bool,
 }
 
 /// What a callback fills in, and whether it has: an adapter or a device.
@@ -188,6 +191,12 @@ fn find_adapter(instance: WGPUInstanceImpl, surface: WGPUSurfaceImpl) -> WGPUAda
 fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl) -> WGPUDeviceImpl {
     let mut descriptor: WGPUDeviceDescriptor = zeroed();
     descriptor.uncaptured_error_callback_info.callback = on_error as *;
+    // Timing the GPU's work, where it can be.
+    let timestamps = WGPUFeatureName::TimestampQuery as i32;
+    if wgpu_adapter_has_feature(adapter, timestamps) != 0 {
+        descriptor.required_feature_count = 1;
+        descriptor.required_features = &timestamps as *;
+    }
     let mut made = Waiting { done: false, ok: false, value: null() };
     let mut asked: WGPURequestDeviceCallbackInfo = zeroed();
     asked.mode = WGPUCallbackMode::AllowProcessEvents as i32;
@@ -307,6 +316,7 @@ impl Gpu {
             frame_time: 0.0,
             pressed: [false; KEYS],
             moved: vec2(0.0, 0.0),
+            timing: wgpu_device_has_feature(device, WGPUFeatureName::TimestampQuery as i32) != 0,
         };
         gpu.fit();
         gpu
@@ -350,6 +360,7 @@ impl Gpu {
             frame_time: 0.0,
             pressed: [false; KEYS],
             moved: vec2(0.0, 0.0),
+            timing: wgpu_device_has_feature(device, WGPUFeatureName::TimestampQuery as i32) != 0,
         }
     }
 
@@ -696,6 +707,8 @@ fn got_mapped(status: i32, message: WGPUStringView, into: *, unused: *) {
 
 extern {
     fn memcpy(to: *, from: *, count: u64) -> *;
+    /// wgpu-native's own, from `wgpu.h`: nanoseconds a timestamp's tick is.
+    fn wgpuQueueGetTimestampPeriod(queue: WGPUQueueImpl) -> f32;
 }
 
 impl Drop for Gpu {
@@ -1317,6 +1330,12 @@ pub struct Kernel<T, F> {
     shader: gpu::Shader<F>,
     pipeline: WGPUComputePipelineImpl,
     bindings: Bindings,
+    /// Where its last run's start and end are written on the GPU, and read back from, if the
+    /// GPU can say: see `time_ms`.
+    timed: bool,
+    queries: WGPUQuerySetImpl,
+    resolved: WGPUBufferImpl,
+    readable: WGPUBufferImpl,
 }
 
 impl<T, F> Kernel<T, F> {
@@ -1327,6 +1346,10 @@ impl<T, F> Kernel<T, F> {
             shader: gpu::Shader { wgsl: "" },
             pipeline: zeroed(),
             bindings: zeroed(),
+            timed: false,
+            queries: zeroed(),
+            resolved: zeroed(),
+            readable: zeroed(),
         }
     }
 }
@@ -1380,7 +1403,14 @@ impl<T, F> Kernel<T, F> {
         let group = self.bindings.group(gpu, &packing, id);
         let encoder_descriptor: WGPUCommandEncoderDescriptor = zeroed();
         let encoder = wgpu_device_create_command_encoder(gpu.device, &encoder_descriptor);
-        let pass_descriptor: WGPUComputePassDescriptor = zeroed();
+        let mut pass_descriptor: WGPUComputePassDescriptor = zeroed();
+        let mut writes: WGPUPassTimestampWrites = zeroed();
+        if self.timed {
+            writes.query_set = self.queries;
+            writes.beginning_of_pass_write_index = 0;
+            writes.end_of_pass_write_index = 1;
+            pass_descriptor.timestamp_writes = &writes as *;
+        }
         let pass = wgpu_command_encoder_begin_compute_pass(encoder, &pass_descriptor);
         wgpu_compute_pass_encoder_set_pipeline(pass, self.pipeline);
         let no_offsets: u32 = 0;
@@ -1389,6 +1419,10 @@ impl<T, F> Kernel<T, F> {
         wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups as u32, 1, 1);
         wgpu_compute_pass_encoder_end(pass);
         wgpu_compute_pass_encoder_release(pass);
+        if self.timed {
+            wgpu_command_encoder_resolve_query_set(encoder, self.queries, 0, 2, self.resolved, 0);
+            wgpu_command_encoder_copy_buffer_to_buffer(encoder, self.resolved, 0, self.readable, 0, 16);
+        }
         gpu.submit(encoder);
         wgpu_bind_group_release(group);
     }
@@ -1402,6 +1436,46 @@ impl<T, F> Kernel<T, F> {
         d.compute.entry_point = view("cs_main");
         self.pipeline = wgpu_device_create_compute_pipeline(gpu.device, &d);
         self.loaded = true;
+        if gpu.timing {
+            let mut q: WGPUQuerySetDescriptor = zeroed();
+            q.type_ = WGPUQueryType::Timestamp as i32;
+            q.count = 2;
+            self.queries = wgpu_device_create_query_set(gpu.device, &q);
+            let mut b: WGPUBufferDescriptor = zeroed();
+            b.size = 16;
+            b.usage = BUFFER_QUERY_RESOLVE | BUFFER_COPY_SRC;
+            self.resolved = wgpu_device_create_buffer(gpu.device, &b);
+            b.usage = BUFFER_MAP_READ | BUFFER_COPY_DST;
+            self.readable = wgpu_device_create_buffer(gpu.device, &b);
+            self.timed = true;
+        }
+    }
+
+    /// How long its last run took on the GPU, in milliseconds: waiting for it to finish to
+    /// say. 0 where the GPU can't say, or before it's run.
+    pub fn time_ms(&mut self, gpu: &mut Gpu) -> f32 {
+        if !self.timed {
+            return 0.0;
+        }
+        let mut mapped = Waiting { done: false, ok: false, value: null() };
+        let mut asked: WGPUBufferMapCallbackInfo = zeroed();
+        asked.mode = WGPUCallbackMode::AllowProcessEvents as i32;
+        asked.callback = got_mapped as *;
+        asked.userdata1 = &mut mapped as *;
+        wgpu_buffer_map_async(self.readable, MAP_READ, 0, 16, asked);
+        waited(gpu.instance, &mapped);
+        if !mapped.ok {
+            return 0.0;
+        }
+        let ticks = wgpu_buffer_get_const_mapped_range(self.readable, 0, 16) as *u64;
+        let start = *ticks.at(0);
+        let end = *ticks.at(1);
+        wgpu_buffer_unmap(self.readable);
+        if end <= start {
+            return 0.0;
+        }
+        // Ticks to nanoseconds, then milliseconds.
+        (end - start) as f32 * wgpuQueueGetTimestampPeriod(gpu.queue) / 1000000.0
     }
 }
 
