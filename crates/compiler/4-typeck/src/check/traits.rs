@@ -677,7 +677,7 @@ impl Checker<'_> {
     /// it could be anything.
     fn as_decided(&mut self, ty: TypeId) -> Option<TypeId> {
         match self.u.var_kind(ty) {
-            Some(VarKind::Int) => return Some(self.u.table.i32),
+            Some(VarKind::Int | VarKind::Integer) => return Some(self.u.table.i32),
             Some(VarKind::Float) => return Some(self.u.table.f64),
             Some(VarKind::Text) => return Some(self.u.table.text),
             Some(VarKind::Collection { element, len }) => {
@@ -794,7 +794,7 @@ impl Checker<'_> {
             Ty::Struct(..) | Ty::Error => return None,
             // A number not settled yet has the numbers' built-in traits.
             Ty::Var(_) => match self.u.var_kind(base) {
-                Some(VarKind::Int | VarKind::Float) => [
+                Some(VarKind::Int | VarKind::Integer | VarKind::Float) => [
                     LangTrait::Add,
                     LangTrait::Subtract,
                     LangTrait::Multiply,

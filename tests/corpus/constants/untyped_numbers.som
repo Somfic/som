@@ -1,0 +1,31 @@
+// expect: exit 0
+
+/// A constant without a written type whose value is a number written out is whatever number
+/// type each use needs, as the number written there would be: a `usize` to count, an `f32`
+/// in float maths, a `u64` to hold a big one. Made of others like it, it's one too.
+@const W = 640;
+@const H = 360;
+@const AREA = W * H;
+@const HALF = 0.5;
+@const BIG = 5000000000;
+
+@fragment
+fn shaded(frag: Fragment) -> Vector<4, f32> = vec4(frag.uv.x * W / H, HALF, 0.0, 1.0);
+
+fn main() -> i32 {
+    let count: usize = AREA;
+    let id: u32 = W;
+    let x: f32 = 100.0;
+    // Float division, as `640.0 / 360.0` would be.
+    let aspect: f32 = W / H;
+    let scaled = (x + HALF) / W;
+    let big: u64 = BIG;
+    let precise: f64 = HALF * W;
+    // Nothing decides: an `i32`, as `640` would be.
+    let plain = W;
+    if count != 230400 || id != 640 || plain != 640 { return 1; }
+    if (aspect * 1000.0) as i32 != 1777 || (scaled * 10000.0) as i32 != 1570 { return 2; }
+    if big != 5000000000 || precise != 320.0 { return 3; }
+    if @shader(shaded).len < 100 { return 4; }
+    0
+}

@@ -460,6 +460,14 @@ pub enum TypeError {
         ty: Message,
         span: Span,
     },
+    /// A whole number where a float is wanted, which that float can't hold exactly:
+    /// `16777217` as an `f32`.
+    LiteralNotExact {
+        value: i128,
+        ty: String,
+        nearest: String,
+        span: Span,
+    },
     LiteralOutOfRange {
         value: i128,
         ty: String,
@@ -679,6 +687,7 @@ impl TypeError {
             | TypeError::MissingReturn { .. }
             | TypeError::ReturnWithoutValue { .. }
             | TypeError::LiteralOutOfRange { .. }
+            | TypeError::LiteralNotExact { .. }
             | TypeError::UnitTail { .. }
             | TypeError::CannotNegate { .. }
             | TypeError::CannotFlipBits { .. }

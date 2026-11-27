@@ -254,7 +254,7 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
     }
 
     pub(super) fn constant(&self, kind: ConstKind, ty: TypeId) -> Operand {
-        Operand::Const(Const { kind, ty })
+        Operand::Const(Const { kind: kind.as_number_of(&self.l.mir.types, ty), ty })
     }
 
     pub(super) fn in_scope<T>(&mut self, span: Span, f: impl FnOnce(&mut Self) -> T) -> T {

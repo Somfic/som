@@ -133,7 +133,7 @@ pub fn run(mir: &mut Mir) -> Vec<ComptimeError> {
                 && let ConstKind::Pending(init) = c.kind
                 && let Some(Some(value)) = results.get(&init)
             {
-                c.kind = value.clone();
+                c.kind = value.clone().as_number_of(&mir.types, c.ty);
             }
         }
     }

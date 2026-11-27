@@ -15,7 +15,7 @@ impl Checker<'_> {
     /// A type not known yet can't be written down, so it's described in words: "an integer".
     pub(super) fn describe(&self, ty: TypeId) -> Message {
         let text = match self.u.var_kind(ty) {
-            Some(VarKind::Int) => "an integer".to_string(),
+            Some(VarKind::Int | VarKind::Integer) => "an integer".to_string(),
             Some(VarKind::Float) => "a float".to_string(),
             Some(VarKind::Text) => "a string".to_string(),
             Some(VarKind::Collection { len, .. })
@@ -119,7 +119,7 @@ impl Checker<'_> {
         let literal = |ty: TypeId| {
             let ty = self.u.shallow(ty);
             match (self.u.get(ty), self.u.var_kind(ty)) {
-                (_, Some(VarKind::Int)) | (Ty::Int(_), _) => Some("0"),
+                (_, Some(VarKind::Int | VarKind::Integer)) | (Ty::Int(_), _) => Some("0"),
                 (_, Some(VarKind::Float)) | (Ty::Float(_), _) => Some("0.0"),
                 (Ty::Bool, _) => Some("false"),
                 _ => None,
@@ -423,7 +423,7 @@ impl Checker<'_> {
             return None;
         }
         let fallback = match (self.u.shallow_ty(inner), self.u.var_kind(inner)) {
-            (_, Some(VarKind::Int)) | (Ty::Int(_), _) => "0",
+            (_, Some(VarKind::Int | VarKind::Integer)) | (Ty::Int(_), _) => "0",
             (_, Some(VarKind::Float)) | (Ty::Float(_), _) => "0.0",
             _ => "…",
         };

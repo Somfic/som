@@ -158,6 +158,9 @@ pub struct Typed {
     pub impls: Vec<impls::ImplInfo>,
     /// The constant values it was checked with.
     const_values: ConstValues,
+    /// The constants without a written type that are numbers written out: each use is the
+    /// type it's used as, so it's made from the constant's value where it's used.
+    untyped: HashSet<Id<som_ast::Const>>,
     records: Records,
     /// What each function giving a `T!` can fail with.
     pub failures: failures::Failures,
@@ -570,6 +573,11 @@ impl Typed {
 
     pub fn const_values(&self) -> &ConstValues {
         &self.const_values
+    }
+
+    /// Whether constant `c` is a number whose type each use decides: `@const W = 640;`.
+    pub fn is_untyped(&self, c: Id<som_ast::Const>) -> bool {
+        self.untyped.contains(&c)
     }
 
     pub fn const_value(&self, c: Id<som_ast::Const>) -> Option<ConstValue> {

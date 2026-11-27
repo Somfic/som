@@ -9,15 +9,15 @@ use wgpu;
 //
 // Drag with the left button to look around, Up and Down to come closer or go back.
 
-@const W: usize = 640;
-@const H: usize = 360;
+@const W = 640;
+@const H = 360;
 /// Paths through each pixel, each frame.
-@const PER_FRAME: i32 = 4;
-@const BOUNCES: i32 = 10;
+@const PER_FRAME = 4;
+@const BOUNCES = 10;
 /// How far off a surface counts as off it: nearer, a ray could meet where it starts.
-@const EPSILON: f32 = 0.001;
-@const FAR: f32 = 1000000.0;
-@const GLASS: f32 = 1.5;
+@const EPSILON = 0.001;
+@const FAR = 1000000.0;
+@const GLASS = 1.5;
 
 /// What a surface does with the light that meets it.
 enum Material {
@@ -267,26 +267,26 @@ fn main() {
             let mut light = vec3(0.0);
             for _ in 0..PER_FRAME {
                 // Somewhere in the pixel, so the edges come out smooth.
-                let sx = ((x + random(&mut rng)) / W as f32 * 2.0 - 1.0) * (W as f32 / H as f32) * 0.5;
-                let sy = (1.0 - (y + random(&mut rng)) / H as f32 * 2.0) * 0.5;
+                let sx = ((x + random(&mut rng)) / W * 2.0 - 1.0) * (W / H) * 0.5;
+                let sy = (1.0 - (y + random(&mut rng)) / H * 2.0) * 0.5;
                 let dir = (forward + right * sx + up * sy).normalized;
                 // A rare path that finds the light through glass is too bright to average away.
                 light += radiance(Ray { origin: eye, dir }, &mut rng).min(vec3(20.0));
             }
             // Moving starts the sums again: from nothing, rather than what came before.
             let before = if frame == 0 { vec4(0.0) } else { sum };
-            before + vec4(light, PER_FRAME as f32)
+            before + vec4(light, PER_FRAME)
         });
         frame += 1;
 
         show.fullscreen(&mut gpu, (frag) => {
-            let x = (frag.uv.x * W as f32).min(W as f32 - 1.0) as i32;
-            let y = (frag.uv.y * H as f32).min(H as f32 - 1.0) as i32;
+            let x = (frag.uv.x * W).min(W - 1.0) as i32;
+            let y = (frag.uv.y * H).min(H - 1.0) as i32;
             let sum = sums.get(x, y);
             vec4(tone(sum.xyz / sum.w.max(1.0)), 1.0)
         });
 
-        let status = "{frame as i32 * PER_FRAME} samples  {gpu.fps()} fps";
+        let status = "{frame * PER_FRAME} samples  {gpu.fps()} fps";
         let width = hud.text_width(status, 16.0);
         hud.rect(&mut gpu, 10.0, 10.0, width + 20.0, 30.0, vec4(0.0, 0.0, 0.0, 0.6));
         hud.text(&mut gpu, 20.0, 17.0, 16.0, status, vec4(1.0, 0.95, 0.85, 1.0));

@@ -37,7 +37,7 @@ impl Checker<'_> {
         // The value converts at run time: `300 as u8` is the `i32` 300, wrapped to 44.
         let number = |c: &Self, ty: TypeId| {
             matches!(c.u.shallow_ty(ty), Ty::Int(_) | Ty::Float(_) | Ty::Error)
-                || matches!(c.u.var_kind(ty), Some(VarKind::Int | VarKind::Float))
+                || matches!(c.u.var_kind(ty), Some(VarKind::Int | VarKind::Integer | VarKind::Float))
         };
         // An enum whose variants hold nothing converts to the number of its variant.
         let plain_enum = self.is_plain_enum(self.u.shallow_ty(found))
@@ -130,9 +130,11 @@ impl Checker<'_> {
 
     pub(super) fn infer_bit_not(&mut self, id: Id<Expr>, inner: Id<Expr>) -> TypeId {
         let ty = self.infer(inner);
+        // `~5`: the bits of an integer, not a float.
+        self.u.require_integer(ty);
         let shallow = self.u.shallow(ty);
         let integer = matches!(self.u.get(shallow), Ty::Int(_) | Ty::Error)
-            || self.u.var_kind(shallow) == Some(VarKind::Int);
+            || self.u.var_kind(shallow) == Some(VarKind::Integer);
         if !integer {
             self.errors.push(TypeError::CannotFlipBits {
                 ty: self.describe(ty),
@@ -149,7 +151,7 @@ impl Checker<'_> {
         let negatable = match (self.u.get(shallow), self.u.var_kind(shallow)) {
             (Ty::Int(int), _) => int.is_signed(),
             (Ty::Float(_) | Ty::Error, _) => true,
-            (_, Some(VarKind::Int | VarKind::Float)) => true,
+            (_, Some(VarKind::Int | VarKind::Integer | VarKind::Float)) => true,
             _ => false,
         };
         if !negatable {
@@ -195,8 +197,14 @@ impl Checker<'_> {
         let table = &self.u.table;
         let (error, bool, pointer) = (table.error, table.bool, table.pointer);
 
+        // `n & 3`, `1 << k`: whole numbers written out there are integers, not floats.
+        if op.is_bitwise() || matches!(op, BinOp::ShiftLeft | BinOp::ShiftRight) {
+            self.u.require_integer(lhs);
+            self.u.require_integer(rhs);
+        }
+
         if op == BinOp::Add && self.u.shallow(lhs) == pointer {
-            let int = self.u.fresh(VarKind::Int);
+            let int = self.u.fresh(VarKind::Integer);
             if self.u.unify(int, rhs).is_err() {
                 self.invalid_operands(id, op, lhs, rhs);
             }
@@ -212,7 +220,7 @@ impl Checker<'_> {
 
         // The shift amount can be any integer type.
         if matches!(op, BinOp::ShiftLeft | BinOp::ShiftRight) {
-            let amount = self.u.fresh(VarKind::Int);
+            let amount = self.u.fresh(VarKind::Integer);
             if self.u.unify(amount, rhs).is_err() {
                 self.invalid_operands(id, op, lhs, rhs);
                 return error;
@@ -284,7 +292,7 @@ impl Checker<'_> {
             depth += 1;
         }
         let readable = matches!(self.u.get(to), Ty::Int(_) | Ty::Float(_) | Ty::Bool)
-            || matches!(self.u.var_kind(to), Some(VarKind::Int | VarKind::Float))
+            || matches!(self.u.var_kind(to), Some(VarKind::Int | VarKind::Integer | VarKind::Float))
             || matches!(self.u.get(to), Ty::Struct(..));
         if depth == 0 || !readable {
             return ty;
@@ -312,7 +320,7 @@ impl Checker<'_> {
         if let Some(kind) = self.u.var_kind(ty) {
             return match kind {
                 VarKind::Any => None,
-                VarKind::Int => Some(true),
+                VarKind::Int | VarKind::Integer => Some(true),
                 VarKind::Float => Some(!op.is_bitwise()),
                 VarKind::Collection { .. } | VarKind::Text => Some(false),
             };

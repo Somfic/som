@@ -301,7 +301,7 @@ impl Checker<'_> {
     pub(super) fn default_numbers(&mut self, ty: TypeId) -> bool {
         let ty = self.u.shallow(ty);
         match self.u.var_kind(ty) {
-            Some(VarKind::Int) => {
+            Some(VarKind::Int | VarKind::Integer) => {
                 let int = self.u.table.i32;
                 return self.u.unify(ty, int).is_ok();
             }

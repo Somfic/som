@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
-use som_ast::{Expr, Func, Id};
-use som_lang::LangTrait;
+use som_ast::{BinOp, Expr, Func, Id};
+use som_lang::{IntTy, LangTrait};
 use som_resolve::DefKind;
 
 use super::Checker;
@@ -346,6 +346,18 @@ impl Checker<'_> {
             None => {
                 let ty = self.infer(c.value);
                 self.text_as_string(ty);
+                if let Some(kind) = self.untyped_number(c.value) {
+                    self.untyped.insert(id, kind);
+                    // Its own type, as it's worked out: one that holds it.
+                    if kind == VarKind::Int
+                        && let Some(n) = self.const_number(c.value)
+                        && i32::try_from(n).is_err()
+                    {
+                        let wide = if n < 0 || n <= i64::MAX as i128 { Ty::Int(IntTy::I64) } else { Ty::Int(IntTy::U64) };
+                        let wide = self.u.intern(wide);
+                        let _ = self.u.unify(ty, wide);
+                    }
+                }
                 self.default_numbers(ty);
                 ty
             }
@@ -386,7 +398,7 @@ impl Checker<'_> {
         }
         let fine = match self.u.var_kind(ret) {
             // An integer nothing has decided; or what isn't known at all, reported elsewhere.
-            Some(VarKind::Int | VarKind::Any) => true,
+            Some(VarKind::Int | VarKind::Integer | VarKind::Any) => true,
             // A collection, `[1, 2]`.
             Some(_) => false,
             None => matches!(self.u.get(ret), Ty::Int(_) | Ty::Unit | Ty::Error),
@@ -490,13 +502,69 @@ impl Checker<'_> {
         }
     }
 
+    /// What kind of number `expr` is, if it's one written out: a whole number, `640`, or a
+    /// float, `0.5`; or the other constants like it, and arithmetic of them. `None` for
+    /// anything else, a call or a typed constant, which has its type.
+    fn untyped_number(&mut self, expr: Id<Expr>) -> Option<VarKind> {
+        match &self.ast.exprs[expr] {
+            Expr::Int(_) => Some(VarKind::Int),
+            Expr::Float(_) => Some(VarKind::Float),
+            Expr::Neg(inner) => self.untyped_number(*inner),
+            Expr::Binary { op, lhs, rhs }
+                if matches!(op, BinOp::Add | BinOp::Subtract | BinOp::Multiply | BinOp::Divide | BinOp::Modulo) =>
+            {
+                match (self.untyped_number(*lhs)?, self.untyped_number(*rhs)?) {
+                    (VarKind::Int, VarKind::Int) => Some(VarKind::Int),
+                    _ => Some(VarKind::Float),
+                }
+            }
+            Expr::Var(_) => match self.names.def(self.names.expr(expr)?).kind {
+                DefKind::Const(c) => self.untyped.get(&c).copied(),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Whether `expr` names an untyped constant that's a whole number.
+    fn is_untyped_whole(&self, expr: Id<Expr>) -> bool {
+        let Some(def) = self.names.expr(expr) else { return false };
+        matches!(self.names.def(def).kind, DefKind::Const(c) if self.untyped.get(&c) == Some(&VarKind::Int))
+    }
+
     /// Reports integer literals too big for the type they ended up with: `let x: u8 = 300;`.
     /// Wrapping one silently is almost always a mistake; `as` asks for it.
     fn check_literals_fit(&mut self, types: &[TypeId]) {
         for (id, expr) in self.ast.exprs.iter() {
-            let Expr::Int(n) = expr else { continue };
-            let Ty::Int(int) = *self.u.table.get(types[id.id]) else {
-                continue;
+            // A whole number written out, or a use of an untyped constant that is one.
+            let n = match expr {
+                Expr::Int(n) => *n,
+                Expr::Var(_) if self.is_untyped_whole(id) => match self.const_number(id) {
+                    Some(n) => n,
+                    None => continue,
+                },
+                _ => continue,
+            };
+            let n = &n;
+            let int = match *self.u.table.get(types[id.id]) {
+                Ty::Int(int) => int,
+                // As a float: only one it's exactly.
+                Ty::Float(float) => {
+                    let (exact, nearest) = match float {
+                        som_lang::FloatTy::F32 => ((*n as f32) as i128 == *n, format!("{}", *n as f32)),
+                        som_lang::FloatTy::F64 => ((*n as f64) as i128 == *n, format!("{}", *n as f64)),
+                    };
+                    if !exact {
+                        self.errors.push(TypeError::LiteralNotExact {
+                            value: *n,
+                            ty: float.name().to_string(),
+                            nearest,
+                            span: self.span(id),
+                        });
+                    }
+                    continue;
+                }
+                _ => continue,
             };
             let (min, max) = (int.min(), int.max());
             let fits = match *n < 0 {
@@ -629,6 +697,7 @@ impl Checker<'_> {
             made_dyn,
             impls: self.impls,
             const_values: self.known,
+            untyped: self.untyped.keys().copied().collect(),
             records: self.records,
             failures: Default::default(),
         };

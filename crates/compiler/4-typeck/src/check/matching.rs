@@ -565,7 +565,7 @@ impl Checker<'_> {
                 }
             }
             Pattern::Int(n) => self.unwrapped(ty, optional, &mut info, |c, ty, _| {
-                let int = c.u.fresh(VarKind::Int);
+                let int = c.u.fresh(VarKind::Integer);
                 if c.u.unify(ty, int).is_err() {
                     c.pattern_mismatch(id, ty);
                 }
