@@ -352,10 +352,28 @@ impl Graph {
                 }
                 exits = leaving(&body);
             }
+            // Blocks from `e` on that only return, `if a { return x; } return y;`, entered only
+            // from inside the loop: returns, written where they are, not a way out.
+            let only_returns = |e: usize, body: &HashSet<usize>| {
+                let mut region = HashSet::new();
+                let mut stack = vec![e];
+                while let Some(b) = stack.pop() {
+                    if !region.insert(b) {
+                        continue;
+                    }
+                    if body.contains(&b) || region.len() > n {
+                        return false;
+                    }
+                    stack.extend(succs[b].iter().copied());
+                }
+                (region.iter()).all(|&b| preds[b].iter().all(|p| body.contains(p) || region.contains(p)))
+            };
             // A `return` from inside it isn't a way out it has to be laid out around: its own
             // way out is the one that isn't, or the header's.
             if exits.len() > 1 {
-                let living: HashSet<usize> = exits.iter().copied().filter(|&e| !dead[e]).collect();
+                let living: HashSet<usize> = (exits.iter().copied())
+                    .filter(|&e| !dead[e] && !only_returns(e, &body))
+                    .collect();
                 exits = match living.len() {
                     0 => (exits.iter().copied()).filter(|e| succs[header].contains(e)).take(1).collect(),
                     _ => living,
