@@ -42,6 +42,10 @@ impl Checker<'_> {
         span: Span,
         expected_from: Option<Span>,
     ) {
+        if let Some(error) = self.other_closure(expected, found, span.clone()) {
+            self.errors.push(error);
+            return;
+        }
         let optional = self
             .unexpected_optional(expected, found)
             .then(|| (span.get_text().to_string(), false));
@@ -55,6 +59,24 @@ impl Checker<'_> {
         });
     }
 
+    /// Two different closures, one where the other is wanted: "a closure" and "a closure"
+    /// says nothing, so it says they're each a type, and where the one wanted was written.
+    fn other_closure(&self, expected: TypeId, found: TypeId, span: Span) -> Option<TypeError> {
+        let (Ty::Closure(wanted, _), Ty::Closure(given, _)) =
+            (self.u.shallow_ty(expected).clone(), self.u.shallow_ty(found).clone())
+        else {
+            return None;
+        };
+        if wanted == given {
+            return None;
+        }
+        let wanted_at = match self.names.def(wanted).kind {
+            DefKind::Closure(expr) => Some(self.span(expr)),
+            _ => None,
+        };
+        Some(TypeError::OtherClosure { span, wanted_at })
+    }
+
     /// Like `mismatch`, for the value of `expr`: a `&T` where a `T` is expected gets a fix
     /// dereferencing it.
     pub(super) fn mismatch_at(
@@ -65,6 +87,10 @@ impl Checker<'_> {
         expected_from: Option<Span>,
     ) {
         if let Some(error) = self.not_borrowed(expr, expected, found, expected_from.clone()) {
+            self.errors.push(error);
+            return;
+        }
+        if let Some(error) = self.other_closure(expected, found, self.span(expr)) {
             self.errors.push(error);
             return;
         }

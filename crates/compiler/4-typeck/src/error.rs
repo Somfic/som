@@ -460,6 +460,12 @@ pub enum TypeError {
         ty: Message,
         span: Span,
     },
+    /// One closure where another is wanted: each written out is a type of its own.
+    OtherClosure {
+        span: Span,
+        /// Where the one wanted was written.
+        wanted_at: Option<Span>,
+    },
     /// A whole number where a float is wanted, which that float can't hold exactly:
     /// `16777217` as an `f32`.
     LiteralNotExact {
@@ -688,6 +694,7 @@ impl TypeError {
             | TypeError::ReturnWithoutValue { .. }
             | TypeError::LiteralOutOfRange { .. }
             | TypeError::LiteralNotExact { .. }
+            | TypeError::OtherClosure { .. }
             | TypeError::UnitTail { .. }
             | TypeError::CannotNegate { .. }
             | TypeError::CannotFlipBits { .. }
