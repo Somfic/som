@@ -673,6 +673,10 @@ impl Body<'_> {
         }
         for projection in projections {
             let node = &t.uniform_nodes[&path];
+            // Through the reference a closure captures a buffer by: the buffer.
+            if matches!(projection, Projection::Deref) && t.is_handle(node.ty) {
+                continue;
+            }
             let (UniformKind::Struct, Projection::Field(index)) = (&node.kind, projection) else {
                 return None;
             };
@@ -696,6 +700,8 @@ impl Body<'_> {
                     path = child_path(t, &path, node.ty, *index);
                     rest = more;
                 }
+                // Through the reference a closure captures a buffer by: the buffer.
+                (_, [Projection::Deref, more @ ..]) if t.is_handle(node.ty) => rest = more,
                 (UniformKind::Slots { member, swizzle }, [Projection::Index(index), more @ ..]) => {
                     let item = t.mir.project(node.ty, Projection::Index(*index)).expect("validated MIR");
                     let index_text = self.index_text(*index, snapshot);
