@@ -291,6 +291,19 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 ]),
             }
         }
+        TypeError::OtherClosure { span, wanted_at } => {
+            let d = Diagnostic::error("each closure is a type of its own")
+                .with_label(Label::primary(span.clone(), "another closure than the one wanted here"));
+            let d = match wanted_at {
+                Some(at) => d.with_label(Label::secondary(at.clone(), "the one wanted, written here")),
+                None => d,
+            };
+            d.with_hint(msg![
+                "what holds one closure can't hold another: give this one its own (another ",
+                code("Kernel"),
+                ", say), or write the closure once, in a variable, and use it in both places"
+            ])
+        }
         TypeError::LiteralNotExact { value, ty, nearest, span } => {
             Diagnostic::error(msg![code(value.to_string()), " isn't exactly an ", code(ty)])
                 .with_label(Label::primary(span.clone(), msg!["the nearest ", code(ty), " is ", code(nearest)]))

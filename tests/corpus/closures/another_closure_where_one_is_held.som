@@ -1,0 +1,8 @@
+// expect: error OtherClosure
+
+/// Each closure written out is a type of its own: a variable holding one can't be given
+/// another, even one that takes and gives the same.
+fn main() {
+    let mut step = (x: i32) => x + 1;
+    step = (x: i32) => x + 2;
+}
