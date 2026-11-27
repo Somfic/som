@@ -11,9 +11,14 @@ pub fn vec3(x: f32, y: f32, z: f32) -> Vec3 = Vector { components: [x, y, z] };
 pub fn vec3(xy: Vec2, z: f32) -> Vec3 = Vector { components: [xy.x, xy.y, z] };
 pub fn vec4(x: f32, y: f32, z: f32, w: f32) -> Vec4 = Vector { components: [x, y, z, w] };
 pub fn vec4(xyz: Vec3, w: f32) -> Vec4 = Vector { components: [xyz.x, xyz.y, xyz.z, w] };
-/// A position on a grid of whole numbers: column `x`, row `y`.
 pub fn vec2i(x: i32, y: i32) -> Vec2i = Vector { components: [x, y] };
-/// Every component `v`: `vec3(0.5)` is `vec3(0.5, 0.5, 0.5)`.
+pub fn rgb(r: f32, g: f32, b: f32) -> Vec3 = Vector { components: [r, g, b] };
+pub fn rgb(hex: u32) -> Vec3 = Vector {
+    components: [((hex >> 16) & 255) as f32 / 255.0, ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0],
+};
+pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Vec4 = Vector { components: [r, g, b, a] };
+pub fn rgba(rgb: Vec3, a: f32) -> Vec4 = Vector { components: [rgb.x, rgb.y, rgb.z, a] };
+pub fn uv(u: f32, v: f32) -> Vec2 = Vector { components: [u, v] };
 pub fn vec2(v: f32) -> Vec2 = Vector { components: [v, v] };
 pub fn vec3(v: f32) -> Vec3 = Vector { components: [v, v, v] };
 pub fn vec4(v: f32) -> Vec4 = Vector { components: [v, v, v, v] };
@@ -38,6 +43,10 @@ impl<N: usize, T: Copy> Vector<N, T> {
 impl<T: Copy> Vector<2, T> {
     pub prop x = .components[0];
     pub prop y = .components[1];
+
+    /// As a `uv`: across, and down.
+    pub prop u = .components[0];
+    pub prop v = .components[1];
 }
 
 impl Vector<2, i32> {

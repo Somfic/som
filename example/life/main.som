@@ -131,14 +131,13 @@ fn main() {
         board.fullscreen(&mut gpu, (frag) => {
             let fx = frag.uv.x * W;
             let fy = frag.uv.y * H;
-            let x = (fx as i32).min(W - 1);
-            let y = (fy as i32).min(H - 1);
-            let cell = now.get(x, y);
-            let mut colour = vec3(0.03, 0.035, 0.06 + 0.04 * frag.uv.y);
+            let at = now.pixel(frag.uv);
+            let cell = now.get(at);
+            let mut colour = rgb(0.03, 0.035, 0.06 + 0.04 * frag.uv.v);
             if cell > 0 {
-                let young = vec3(1.0, 0.97, 0.85);
-                let grown = vec3(1.0, 0.62, 0.18);
-                let old = vec3(0.2, 0.75, 0.7);
+                let young = rgb(1.0, 0.97, 0.85);
+                let grown = rgb(1.0, 0.62, 0.18);
+                let old = rgb(0.2, 0.75, 0.7);
                 let a = cell as f32;
                 if a < 8.0 {
                     colour = young.mix(grown, a / 8.0);
@@ -147,12 +146,12 @@ fn main() {
                 }
             } else if cell < 0 {
                 let fade = 1.0 + cell as f32 / TRAIL;
-                let trail = vec3(0.45, 0.2, 0.6);
+                let trail = rgb(0.45, 0.2, 0.6);
                 colour = colour.mix(trail, 0.6 * fade * fade);
             }
             // A little room between cells.
-            let gx = fx - x as f32;
-            let gy = fy - y as f32;
+            let gx = fx - at.x as f32;
+            let gy = fy - at.y as f32;
             if gx < 0.08 || gy < 0.08 {
                 colour = colour * 0.8;
             }
@@ -161,22 +160,22 @@ fn main() {
             let dy = fy - my;
             let d = (dx * dx + dy * dy).sqrt();
             if d > BRUSH - 0.25 && d < BRUSH + 0.25 {
-                let white = vec3(1.0, 1.0, 1.0);
+                let white = rgb(1.0, 1.0, 1.0);
                 colour = colour.mix(white, 0.35);
             }
             // Paused: the board breathes.
             if still {
                 colour = colour * (0.85 + 0.1 * (time * 3.0).sin());
             }
-            vec4(colour, 1.0)
+            rgba(colour, 1.0)
         });
 
         // What's going on, in a corner.
         let shown_speed = if paused { "paused" } else { "{speed}x" };
         let status = "generation {generation}  {shown_speed}  {gpu.fps()} fps";
         let width = hud.text_width(status, 16.0);
-        hud.rect(&mut gpu, 10.0, 10.0, width + 20.0, 30.0, vec4(0.0, 0.0, 0.0, 0.7));
-        hud.text(&mut gpu, 20.0, 17.0, 16.0, status, vec4(1.0, 0.95, 0.85, 1.0));
+        hud.rect(&mut gpu, 10.0, 10.0, width + 20.0, 30.0, rgba(0.0, 0.0, 0.0, 0.7));
+        hud.text(&mut gpu, 20.0, 17.0, 16.0, status, rgba(1.0, 0.95, 0.85, 1.0));
         gpu.present();
     }
 }

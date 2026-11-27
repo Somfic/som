@@ -54,25 +54,25 @@ impl Copy for Wall {}
 struct Ball { centre: Vec3, radius: f32, material: Material }
 impl Copy for Ball {}
 
-@const WHITE: Vec3 = vec3(0.73);
+@const WHITE: Vec3 = rgb(0.73, 0.73, 0.73);
 
 @const WALLS: [Wall; 5] = [
     Wall { normal: vec3(0.0, 1.0, 0.0), offset: 0.0, color: WHITE },
     Wall { normal: vec3(0.0, -1.0, 0.0), offset: -2.0, color: WHITE },
     Wall { normal: vec3(0.0, 0.0, 1.0), offset: -2.0, color: WHITE },
-    Wall { normal: vec3(1.0, 0.0, 0.0), offset: -1.0, color: vec3(0.65, 0.05, 0.05) },
-    Wall { normal: vec3(-1.0, 0.0, 0.0), offset: -1.0, color: vec3(0.12, 0.45, 0.15) },
+    Wall { normal: vec3(1.0, 0.0, 0.0), offset: -1.0, color: rgb(0.65, 0.05, 0.05) },
+    Wall { normal: vec3(-1.0, 0.0, 0.0), offset: -1.0, color: rgb(0.12, 0.45, 0.15) },
 ];
 
 @const BALLS: [Ball; 3] = [
-    Ball { centre: vec3(-0.5, 0.35, -1.35), radius: 0.35, material: Material::Diffuse(vec3(0.75, 0.75, 0.8)) },
-    Ball { centre: vec3(0.45, 0.45, -1.5), radius: 0.45, material: Material::Metal { color: vec3(1.0, 0.78, 0.34), fuzz: 0.08 } },
+    Ball { centre: vec3(-0.5, 0.35, -1.35), radius: 0.35, material: Material::Diffuse(rgb(0.75, 0.75, 0.8)) },
+    Ball { centre: vec3(0.45, 0.45, -1.5), radius: 0.45, material: Material::Metal { color: rgb(1.0, 0.78, 0.34), fuzz: 0.08 } },
     Ball { centre: vec3(-0.1, 0.3, -0.65), radius: 0.3, material: Material::Glass },
 ];
 
 /// The light the panel in the middle of the ceiling gives off, from the panel's centre out to
 /// `LIGHT_HALF` each way along `x` and `z`, facing down.
-@const LIGHT: Vec3 = vec3(15.0, 13.5, 11.0);
+@const LIGHT: Vec3 = rgb(1.0, 0.9, 0.733) * 15.0;
 @const LIGHT_CENTRE: Vec3 = vec3(0.0, 2.0, -1.0);
 @const LIGHT_HALF = 0.35;
 @const LIGHT_AREA = 4.0 * LIGHT_HALF * LIGHT_HALF;
@@ -247,7 +247,7 @@ fn main() {
         frame += 1;
         show.fullscreen(&mut gpu, (frag) => {
             let sum = sums.sample(frag.uv);
-            vec4(tone(sum.xyz / sum.w.max(1.0)), 1.0)
+            rgba(tone(sum.xyz / sum.w.max(1.0)), 1.0)
         });
         gpu.present();
     }

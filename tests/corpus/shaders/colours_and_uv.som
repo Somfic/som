@@ -1,0 +1,28 @@
+// expect: exit 0
+
+/// Colours and places on what's drawn are vectors with names that say so: `rgb(…)` and
+/// `rgba(…)`, `rgb(0xff8800)` as hex is written, `uv(…)` with `.u` and `.v`. An image says
+/// which of its pixels a `uv` is in, and where a pixel's middle is.
+use som::gpu;
+
+fn main() -> i32 {
+    let orange = rgb(0xff8800);
+    if orange.r != 1.0 || (orange.g * 255.0 + 0.5) as i32 != 136 || orange.b != 0.0 { return 1; }
+    if rgba(orange, 0.5).a != 0.5 || rgba(0.1, 0.2, 0.3, 0.4).b != 0.3 { return 2; }
+    let place = uv(0.25, 0.75);
+    if place.u != 0.25 || place.v != 0.75 { return 3; }
+    let board: gpu::Image<i32> = gpu::Image { id: 1, width: 4, height: 2 };
+    let p = board.pixel(uv(0.5, 0.99));
+    if p.x != 2 || p.y != 1 || board.uv(vec2i(1, 0)).u != 0.375 { return 4; }
+    // Past an edge: the pixel at it.
+    if board.pixel(uv(-3.0, 7.0)).x != 0 || board.pixel(uv(-3.0, 7.0)).y != 1 { return 5; }
+
+    let draw = (frag: Fragment) => {
+        let at = board.pixel(frag.uv);
+        let middle = board.uv(at);
+        let tint = rgb(0x336699).mix(rgb(1.0, 0.5, 0.25), middle.v);
+        rgba(tint * (board.get(at) as f32 + uv(middle.u, 0.0).u), 1.0)
+    };
+    if gpu::shader(&draw).len < 100 { return 6; }
+    0
+}

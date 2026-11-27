@@ -143,6 +143,19 @@ impl<T> Image<T> {
         }
     }
 
+    /// The pixel `uv` is in, each from 0 to 1 across and down: past an edge, the one at it.
+    pub fn pixel(&self, uv: Vector<2, f32>) -> Vector<2, i32> {
+        let x = (uv.x * self.width as f32) as i32;
+        let y = (uv.y * self.height as f32) as i32;
+        Vector::new([x.clamp(0, self.width as i32 - 1), y.clamp(0, self.height as i32 - 1)])
+    }
+
+    /// Where pixel `p`'s middle is, each from 0 to 1 across and down.
+    pub fn uv(&self, p: Vector<2, i32>) -> Vector<2, f32> = Vector::new([
+        (p.x as f32 + 0.5) / self.width as f32,
+        (p.y as f32 + 0.5) / self.height as f32,
+    ]);
+
     /// The item nearest `uv`, each from 0 to 1 across and down, as a `Texture` is sampled:
     /// the image drawn over what a fragment shader draws, `image.sample(frag.uv)`. Past an
     /// edge, the item at it. Only on the GPU.
