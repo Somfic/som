@@ -1,17 +1,12 @@
 use som::gpu;
 use wgpu;
 
-// A path tracer on the GPU. Each frame a kernel follows a few paths through every pixel, each
-// bouncing at random off what it meets until it reaches the light, and adds what they bring
-// to the pixel's running sum; a shader shows the sums' averages. The picture starts noisy and
-// clears as the samples add up. All the light comes from the panel in the ceiling: the
-// colours on the floor and the soft shadows are light that bounced there.
-//
-// Drag with the left button to look around, Up and Down to come closer or go back.
+// A path tracer on the GPU. Each frame a kernel follows a path through every pixel, bouncing
+// at random off what it meets, and adds the light it brings to the pixel's running sum; a
+// shader shows the sums' averages. The picture starts noisy and clears as the samples add up.
+// All the light comes from the panel in the ceiling: the colours on the floor and the soft
+// shadows are light that bounced there.
 
-/// Paths through each pixel, each frame: the image is the window's size in points, a traced
-/// pixel each, which on a high density screen is 2 × 2 of its own.
-@const PER_FRAME = 1;
 @const BOUNCES = 10;
 /// How far off a surface counts as off it: nearer, a ray could meet where it starts.
 @const EPSILON = 0.001;
@@ -48,8 +43,7 @@ struct Hit {
 
 impl Copy for Hit {}
 
-// Random numbers: a PCG hash of the last one.
-
+/// A PCG hash: random-looking numbers, each from the last.
 fn hash(x: u32) -> u32 {
     let h = x * 747796405 + 2891336453;
     let w = ((h >> ((h >> 28) + 4)) ^ h) * 277803737;
@@ -184,22 +178,19 @@ fn through_glass(d: Vec3, h: Hit, rng: &mut u32) -> Vec3 {
 }
 
 /// The light reaching `h`, a diffuse surface keeping `color` of what meets it, straight from a
-/// point picked at random on the light: none if something's in the way. Aimed at, rather than
-/// waited for a bounce to find, so every diffuse bounce brings some.
+/// point picked at random on the light, if nothing's in the way: aimed at, rather than waited
+/// for a bounce to find, so every diffuse bounce brings some.
 fn direct(h: Hit, color: Vec3, rng: &mut u32) -> Vec3 {
-    let across = (random(rng) * 2.0 - 1.0) * LIGHT_HALF;
-    let along = (random(rng) * 2.0 - 1.0) * LIGHT_HALF;
-    let to = LIGHT_CENTRE + vec3(across, 0.0, along) - h.point;
+    let at = vec3(random(rng) * 2.0 - 1.0, 0.0, random(rng) * 2.0 - 1.0) * LIGHT_HALF;
+    let to = LIGHT_CENTRE + at - h.point;
     let far = to.dot(to);
     let l = to / far.sqrt();
-    // How squarely the surface faces it, and the panel, which faces down, faces back.
-    let facing = h.normal.dot(l);
-    let facing_back = l.y;
-    if facing <= 0.0 || facing_back <= 0.0 { return vec3(0.0); }
+    // How squarely the surface faces the light, and the panel, facing down, faces back.
+    let facing = h.normal.dot(l) * l.y;
+    if facing <= 0.0 || h.normal.dot(l) <= 0.0 { return vec3(0.0); }
     let seen = hit(Ray { origin: h.point + h.normal * EPSILON, dir: l }) else return vec3(0.0);
     match seen.material {
-        // As much as the panel's size, seen from this far at these angles, lets through.
-        Material::Light(given) => color / PI * given * (facing * facing_back * LIGHT_AREA / far),
+        Material::Light(given) => color / PI * given * (facing * LIGHT_AREA / far),
         _ => vec3(0.0),
     }
 }
@@ -210,10 +201,9 @@ fn radiance(start: Ray, rng: &mut u32) -> Vec3 {
     // How much of what's found further on reaches the eye.
     let mut through = vec3(1.0);
     let mut found = vec3(0.0);
-    // Whether the light, if this bounce meets it, is seen as it is: from the eye, in a mirror
-    // or through glass. After a diffuse bounce it was aimed at already: it's not counted twice.
+    // Whether the light, if met now, counts: after a diffuse bounce, it was aimed at already.
     let mut seen_as_is = true;
-    for bounce in 0..BOUNCES {
+    for _ in 0..BOUNCES {
         let h = hit(ray) else break;
         let mut dir = ray.dir;
         match h.material {
@@ -223,14 +213,12 @@ fn radiance(start: Ray, rng: &mut u32) -> Vec3 {
             }
             Material::Diffuse(color) => {
                 found += through * direct(h, color, rng);
-                // Cosine-weighted, so each direction's share is already in how often it's picked.
                 dir = (h.normal + random_direction(rng)).normalized;
                 through *= color;
                 seen_as_is = false;
             }
             Material::Metal { color, fuzz } => {
                 dir = (reflect(ray.dir, h.normal) + random_direction(rng) * fuzz).normalized;
-                // Blurred below the surface: taken in.
                 if dir.dot(h.normal) <= 0.0 { break; }
                 through *= color;
                 seen_as_is = true;
@@ -239,12 +227,6 @@ fn radiance(start: Ray, rng: &mut u32) -> Vec3 {
                 dir = through_glass(ray.dir, h, rng);
                 seen_as_is = true;
             }
-        }
-        // Russian roulette: a dim path is ended at random, the rest made brighter to match.
-        if bounce > 2 {
-            let keep = through.max_component().min(0.95);
-            if random(rng) > keep { break; }
-            through /= keep;
         }
         ray = Ray { origin: h.point + dir * EPSILON, dir };
     }
@@ -259,78 +241,36 @@ fn tone(c: Vec3) -> Vec3 {
 
 fn main() {
     let mut gpu = wgpu::Gpu::open("pathtracer", 1280, 720);
-    gpu.say("pathtracer: drag to look around, Up/Down to come closer or go back");
-
     // Each pixel's light summed over its paths, and how many: one for each point of the window.
     let mut sums: gpu::Image<Vec4> = gpu.image(1, 1);
     let mut trace = wgpu::Kernel::empty();
     let mut show = wgpu::Shader::empty();
-    let mut hud = wgpu::Painter::new(&mut gpu);
-
-    let mut yaw: f32 = 0.0;
-    let mut pitch: f32 = 0.0;
-    let mut distance: f32 = 2.8;
+    let eye = vec3(0.0, 1.0, 1.8);
     let mut frame: u32 = 0;
     while gpu.frame() {
-        // A new size starts the sums again, as many as there are points now.
+        // A new size starts again, as many pixels as there are points now.
         let width = (gpu.width as f32 / gpu.scale) as usize;
         let height = (gpu.height as f32 / gpu.scale) as usize;
         if sums.width != width || sums.height != height {
             gpu.resize(&mut sums, width, height);
             frame = 0;
         }
-        let moved = gpu.mouse_moved();
-        if gpu.left_held() && (moved.x != 0.0 || moved.y != 0.0) {
-            yaw -= moved.x * 0.004;
-            pitch = (pitch + moved.y * 0.004).clamp(-1.2, 1.2);
-            frame = 0;
-        }
-        let step = 2.0 * gpu.frame_time();
-        if gpu.held(wgpu::Key::Up) && distance > 1.0 {
-            distance -= step;
-            frame = 0;
-        }
-        if gpu.held(wgpu::Key::Down) && distance < 8.0 {
-            distance += step;
-            frame = 0;
-        }
-
-        let target = vec3(0.0, 1.0, -1.0);
-        let eye = target + vec3(yaw.sin() * pitch.cos(), pitch.sin(), yaw.cos() * pitch.cos()) * distance;
-        let forward = (target - eye).normalized;
-        let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized;
-        let up = right.cross(forward);
-
-        let w = sums.width as f32;
-        let h = sums.height as f32;
+        let w = width as f32;
+        let h = height as f32;
         trace.update(&mut gpu, &mut sums, (p, sum) => {
             let mut rng = hash(p.x as u32 * 1973 + p.y as u32 * 7919 + frame * 9277 + 26699);
-            let x = p.x as f32;
-            let y = p.y as f32;
-            let mut light = vec3(0.0);
-            for _ in 0..PER_FRAME {
-                // Somewhere in the pixel, so the edges come out smooth.
-                let sx = ((x + random(&mut rng)) / w * 2.0 - 1.0) * (w / h) * 0.5;
-                let sy = (1.0 - (y + random(&mut rng)) / h * 2.0) * 0.5;
-                let dir = (forward + right * sx + up * sy).normalized;
-                // A rare path that finds the light through glass is too bright to average away.
-                light += radiance(Ray { origin: eye, dir }, &mut rng).min(vec3(20.0));
-            }
-            // Moving starts the sums again: from nothing, rather than what came before.
+            // Through somewhere in the pixel, so the edges come out smooth.
+            let x = ((p.x as f32 + random(&mut rng)) / w * 2.0 - 1.0) * (w / h) * 0.5;
+            let y = (1.0 - (p.y as f32 + random(&mut rng)) / h * 2.0) * 0.5;
+            let light = radiance(Ray { origin: eye, dir: vec3(x, y, -1.0).normalized }, &mut rng);
             let before = if frame == 0 { vec4(0.0) } else { sum };
-            before + vec4(light, PER_FRAME)
+            before + vec4(light, 1.0)
         });
         frame += 1;
-
         show.fullscreen(&mut gpu, (frag) => {
             let sum = sums.sample(frag.uv);
             vec4(tone(sum.xyz / sum.w.max(1.0)), 1.0)
         });
-
-        let status = "{frame * PER_FRAME} samples  {trace.time_ms(&mut gpu)} ms a frame on the GPU  {gpu.fps()} fps";
-        let width = hud.text_width(status, 16.0);
-        hud.rect(&mut gpu, 10.0, 10.0, width + 20.0, 30.0, vec4(0.0, 0.0, 0.0, 0.6));
-        hud.text(&mut gpu, 20.0, 17.0, 16.0, status, vec4(1.0, 0.95, 0.85, 1.0));
         gpu.present();
     }
 }
