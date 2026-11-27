@@ -592,6 +592,27 @@ impl Gpu {
         gpu::Image { id, width, height }
     }
 
+    /// Makes `image` `width` × `height`, what was in it gone: for one the size of the window,
+    /// when it's resized. It keeps its place, so kernels and shaders reading it read the new.
+    pub fn resize<T>(&mut self, image: &mut gpu::Image<T>, width: usize, height: usize) {
+        if image.id == 0 {
+            return;
+        }
+        let at = (image.id - 1) as usize;
+        if at >= self.buffer_count || at >= MAX_LOADED {
+            return;
+        }
+        let size = (width * height * size_of<T>() + 3) / 4 * 4;
+        let mut d: WGPUBufferDescriptor = zeroed();
+        d.usage = BUFFER_STORAGE | BUFFER_COPY_DST | BUFFER_COPY_SRC;
+        d.size = if size < 4 { 4 } else { size as u64 };
+        wgpu_buffer_release(self.buffers[at]);
+        self.buffers[at] = wgpu_device_create_buffer(self.device, &d);
+        self.buffer_sizes[at] = d.size;
+        image.width = width;
+        image.height = height;
+    }
+
     /// `items`, copied onto the GPU.
     pub fn upload<T>(&mut self, items: &[T]) -> gpu::Buffer<T> {
         let mut buffer: gpu::Buffer<T> = self.buffer(items.len);
