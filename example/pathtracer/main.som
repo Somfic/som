@@ -9,10 +9,9 @@ use wgpu;
 //
 // Drag with the left button to look around, Up and Down to come closer or go back.
 
-@const W = 640;
-@const H = 360;
-/// Paths through each pixel, each frame.
-@const PER_FRAME = 4;
+/// Paths through each pixel, each frame: the image is the window's size in points, a traced
+/// pixel each, which on a high density screen is 2 × 2 of its own.
+@const PER_FRAME = 1;
 @const BOUNCES = 10;
 /// How far off a surface counts as off it: nearer, a ray could meet where it starts.
 @const EPSILON = 0.001;
@@ -262,8 +261,8 @@ fn main() {
     let mut gpu = wgpu::Gpu::open("pathtracer", 1280, 720);
     gpu.say("pathtracer: drag to look around, Up/Down to come closer or go back");
 
-    // Each pixel's light summed over its paths, and how many.
-    let mut sums: gpu::Image<Vec4> = gpu.image(W, H);
+    // Each pixel's light summed over its paths, and how many: one for each point of the window.
+    let mut sums: gpu::Image<Vec4> = gpu.image(1, 1);
     let mut trace = wgpu::Kernel::empty();
     let mut show = wgpu::Shader::empty();
     let mut hud = wgpu::Painter::new(&mut gpu);
@@ -273,6 +272,13 @@ fn main() {
     let mut distance: f32 = 2.8;
     let mut frame: u32 = 0;
     while gpu.frame() {
+        // A new size starts the sums again, as many as there are points now.
+        let width = (gpu.width as f32 / gpu.scale) as usize;
+        let height = (gpu.height as f32 / gpu.scale) as usize;
+        if sums.width != width || sums.height != height {
+            gpu.resize(&mut sums, width, height);
+            frame = 0;
+        }
         let moved = gpu.mouse_moved();
         if gpu.left_held() && (moved.x != 0.0 || moved.y != 0.0) {
             yaw -= moved.x * 0.004;
@@ -295,6 +301,8 @@ fn main() {
         let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized;
         let up = right.cross(forward);
 
+        let w = sums.width as f32;
+        let h = sums.height as f32;
         trace.update(&mut gpu, &mut sums, (p, sum) => {
             let mut rng = hash(p.x as u32 * 1973 + p.y as u32 * 7919 + frame * 9277 + 26699);
             let x = p.x as f32;
@@ -302,8 +310,8 @@ fn main() {
             let mut light = vec3(0.0);
             for _ in 0..PER_FRAME {
                 // Somewhere in the pixel, so the edges come out smooth.
-                let sx = ((x + random(&mut rng)) / W * 2.0 - 1.0) * (W / H) * 0.5;
-                let sy = (1.0 - (y + random(&mut rng)) / H * 2.0) * 0.5;
+                let sx = ((x + random(&mut rng)) / w * 2.0 - 1.0) * (w / h) * 0.5;
+                let sy = (1.0 - (y + random(&mut rng)) / h * 2.0) * 0.5;
                 let dir = (forward + right * sx + up * sy).normalized;
                 // A rare path that finds the light through glass is too bright to average away.
                 light += radiance(Ray { origin: eye, dir }, &mut rng).min(vec3(20.0));
