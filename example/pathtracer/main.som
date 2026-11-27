@@ -54,13 +54,12 @@ impl Copy for Wall {}
 struct Ball { centre: Vec3, radius: f32, material: Material }
 impl Copy for Ball {}
 
-@const BLACK: Color = rgb(0.0, 0.0, 0.0);
-@const WHITE: Color = rgb(0.73, 0.73, 0.73);
+@const WALL: Color = rgb(0.73, 0.73, 0.73);
 
 @const WALLS: [Wall; 5] = [
-    Wall { normal: vec3(0.0, 1.0, 0.0), offset: 0.0, color: WHITE },
-    Wall { normal: vec3(0.0, -1.0, 0.0), offset: -2.0, color: WHITE },
-    Wall { normal: vec3(0.0, 0.0, 1.0), offset: -2.0, color: WHITE },
+    Wall { normal: vec3(0.0, 1.0, 0.0), offset: 0.0, color: WALL },
+    Wall { normal: vec3(0.0, -1.0, 0.0), offset: -2.0, color: WALL },
+    Wall { normal: vec3(0.0, 0.0, 1.0), offset: -2.0, color: WALL },
     Wall { normal: vec3(1.0, 0.0, 0.0), offset: -1.0, color: rgb(0.65, 0.05, 0.05) },
     Wall { normal: vec3(-1.0, 0.0, 0.0), offset: -1.0, color: rgb(0.12, 0.45, 0.15) },
 ];
@@ -166,11 +165,11 @@ fn direct(h: Hit, color: Color, rng: &mut Random) -> Color {
     let l = to / far.sqrt();
     // How squarely the surface faces the light, and the panel, facing down, faces back.
     let facing = h.normal.dot(l) * l.y;
-    if facing <= 0.0 || h.normal.dot(l) <= 0.0 { return BLACK; }
-    let seen = hit(Ray { origin: h.point + h.normal * EPSILON, dir: l }) else return BLACK;
+    if facing <= 0.0 || h.normal.dot(l) <= 0.0 { return Color::BLACK; }
+    let seen = hit(Ray { origin: h.point + h.normal * EPSILON, dir: l }) else return Color::BLACK;
     match seen.material {
         Material::Light(given) => color / f32::PI * given * (facing * LIGHT_AREA / far),
-        _ => BLACK,
+        _ => Color::BLACK,
     }
 }
 
@@ -178,8 +177,8 @@ fn direct(h: Hit, color: Color, rng: &mut Random) -> Color {
 fn radiance(start: Ray, rng: &mut Random) -> Color {
     let mut ray = start;
     // How much of what's found further on reaches the eye.
-    let mut through = rgb(1.0, 1.0, 1.0);
-    let mut found = BLACK;
+    let mut through = Color::WHITE;
+    let mut found = Color::BLACK;
     // Whether the light, if met now, counts: after a diffuse bounce, it was aimed at already.
     let mut seen_as_is = true;
     for _ in 0..BOUNCES {

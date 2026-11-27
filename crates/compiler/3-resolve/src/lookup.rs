@@ -171,7 +171,7 @@ impl<'a> Resolver<'a> {
         };
         let name = &*name.name;
         let member = match self.names.def(owner).kind {
-            DefKind::Primitive(_) => {
+            DefKind::Primitive(_) | DefKind::Distinct { .. } => {
                 (self.names.method(owner, name)).or_else(|| self.names.assoc_const(owner, name))
             }
             DefKind::Struct(_) => (self.names.variant(owner, name))
