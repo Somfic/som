@@ -52,17 +52,14 @@ fn main() {
             clear = true;
         }
 
-        // A new board: each cell alive one time in four, picked by a hash of where it is.
+        // A new board: each cell alive one time in four, at random.
         if reseed || clear {
             generation = 0;
             let salt = seeds;
             let empty = clear;
             seed.fill(&mut gpu, &mut now, (p) => {
-                let mut h = (p.y * W + p.x) as u32 ^ (salt as u32 * 2654435761);
-                h = (h ^ (h >> 16)) * 2246822507;
-                h = (h ^ (h >> 13)) * 3266489909;
-                h = h ^ (h >> 16);
-                if !empty && h % 4 == 0 { 1 } else { 0 }
+                let mut random = Random::new(p.x as u32, p.y as u32, salt as u32);
+                if !empty && random.chance(0.25) { 1 } else { 0 }
             });
             seeds = seeds + 1;
             reseed = false;
