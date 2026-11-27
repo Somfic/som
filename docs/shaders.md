@@ -326,7 +326,7 @@ The translation is MIR → WGSL, function by function:
 | struct / enum / optional / range | struct (an enum's tag is a `u32`) |
 | `Vector<N, T>`, `[T; 2..4]` | WGSL's own `vecN<T>`; std's `+ - * /`, `.x`/`.xy`…, `magnitude`, `normalized` are WGSL's operators, swizzles, `length` and `normalize` |
 | `[T; N]` | `array<T, N>` |
-| a `@const` | its value, written where it's used (`vec3<f32>(0.73, 0.73, 0.73)`, `array<Ball, 3>(Ball(…), …)`); one `@shader(f)` needs while constants are still being worked out is worked out first |
+| a `@const` | a struct or array one: a WGSL `const` of the same name, declared once (`const BALLS: array<Ball, 3> = …;`), and a variable only ever holding it read as it (`BALLS[i]`, not a copy first); a number or vector one: its value, written where it's used. One `@shader(f)` needs while constants are still being worked out is worked out first |
 | `&T` param | `T` (a copy: nothing changes it during the call) |
 | `&mut T` param | `ptr<function, T>`, given `&place` and read through `(*p)` |
 | local reference | the place it refers to, written out; indexes it reads are copied where it's made |

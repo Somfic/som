@@ -261,8 +261,53 @@ impl Translator<'_> {
         }
     }
 
-    /// Constant `c` in WGSL.
+    /// Constant `c` in WGSL: a struct or array `@const` by its name, declared once at the
+    /// top (`const BALLS: array<Ball, 3> = …;`), so it isn't made again at each use.
     pub(crate) fn constant(&mut self, c: &Const) -> Result<String, NoGpu> {
+        match self.declared(c)? {
+            Some(name) => Ok(name),
+            None => self.value(c),
+        }
+    }
+
+    /// The name `c` is declared by, if it's a struct or array `@const`.
+    pub(crate) fn declared(&mut self, c: &Const) -> Result<Option<String>, NoGpu> {
+        let declared = match *self.mir.types.get(c.ty) {
+            Ty::Array { .. } => true,
+            Ty::Struct(..) => self.vector(c.ty).is_none(),
+            _ => false,
+        };
+        let init = match &c.kind {
+            ConstKind::Pending(init) => Some(*init),
+            ConstKind::Aggregate(_) => (self.mir.consts.iter()).find(|(_, v)| *v == c.kind).map(|(init, _)| *init),
+            _ => None,
+        };
+        match init {
+            Some(init) if declared => self.declared_const(init, c).map(Some),
+            _ => Ok(None),
+        }
+    }
+
+    fn declared_const(&mut self, init: FuncId, c: &Const) -> Result<String, NoGpu> {
+        if let Some(name) = self.const_names.get(&init) {
+            return Ok(name.clone());
+        }
+        let value = self.value(c)?;
+        let ty = self.ty(c.ty)?;
+        // `@const BALLS`, as it's named where it's declared: `BALLS`.
+        let full = &self.mir.funcs[init].name;
+        let full = full.strip_prefix(som_lang::Builtin::Const.name()).map_or(full.as_str(), str::trim_start);
+        let base: String = (full.rsplit("::").next().unwrap_or(full).chars())
+            .map(|ch| if ch.is_ascii_alphanumeric() || ch == '_' { ch } else { '_' })
+            .collect();
+        let name = self.unique(base);
+        self.consts.push(format!("const {name}: {ty} = {value};"));
+        self.const_names.insert(init, name.clone());
+        Ok(name)
+    }
+
+    /// Constant `c`'s value in WGSL, written out.
+    fn value(&mut self, c: &Const) -> Result<String, NoGpu> {
         match &c.kind {
             ConstKind::Int(n) => Ok(match self.scalar(c.ty)? {
                 Some(Scalar::Uint) => format!("{}u", *n as u32),
@@ -292,7 +337,7 @@ impl Translator<'_> {
                     .or_insert_with(|| work_out(*init))
                     .clone();
                 match value {
-                    Some(kind) => self.constant(&Const { kind, ty: c.ty }),
+                    Some(kind) => self.value(&Const { kind, ty: c.ty }),
                     None => {
                         self.unknown = true;
                         self.zero(c.ty)
@@ -305,12 +350,12 @@ impl Translator<'_> {
     fn aggregate(&mut self, ty: TypeId, parts: &[Const]) -> Result<String, NoGpu> {
         // A `Vector` is its one field.
         if self.vector(ty).is_some() {
-            return self.constant(&parts[0]);
+            return self.value(&parts[0]);
         }
         let name = self.ty(ty)?;
         if matches!(self.mir.types.get(ty), Ty::Array { .. }) {
             let parts = (parts.iter())
-                .map(|p| self.constant(p))
+                .map(|p| self.value(p))
                 .collect::<Result<Vec<_>, _>>()?;
             return Ok(format!("{name}({})", parts.join(", ")));
         }
@@ -319,7 +364,7 @@ impl Translator<'_> {
             return Ok(format!("{name}(false)"));
         }
         let parts = (members.into_iter())
-            .map(|(_, _, i)| self.constant(&parts[i]))
+            .map(|(_, _, i)| self.value(&parts[i]))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(format!("{name}({})", parts.join(", ")))
     }

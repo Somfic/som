@@ -45,3 +45,15 @@ fn check(wgsl: &str) -> Result<(), String> {
         .map_err(|e| e.emit_to_string(wgsl))?;
     Ok(())
 }
+
+/// A struct or array `@const` is declared once, by its name, and read where it's declared:
+/// not made again, or copied into a variable, wherever it's used.
+#[test]
+fn constants_are_declared_once() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/shaders/constants.som");
+    let program = som_driver::check(&path, &Default::default()).expect("constants.som compiles");
+    let wgsl = &program.shaders.first().expect("one shader").wgsl;
+    assert_eq!(wgsl.matches("const BALLS: array<Ball, 2> = ").count(), 1, "{wgsl}");
+    assert!(wgsl.contains("BALLS["), "indexed where it's declared:\n{wgsl}");
+    assert!(!wgsl.contains("= BALLS;"), "copied into a variable:\n{wgsl}");
+}

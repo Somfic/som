@@ -104,6 +104,8 @@ pub fn wgsl_with(
         work_out,
         worked_out: HashMap::new(),
         unknown: false,
+        consts: Vec::new(),
+        const_names: HashMap::new(),
         textures: HashMap::new(),
         loads: HashMap::new(),
         bindings: 0,
@@ -199,6 +201,10 @@ pub(crate) struct Translator<'a> {
     worked_out: HashMap<FuncId, Option<ConstKind>>,
     /// A constant couldn't be worked out: the shader can't be made.
     unknown: bool,
+    /// Declarations of the `@const`s used, each once.
+    consts: Vec<String>,
+    /// Each `@const` declared, by its initializer: its name in WGSL.
+    const_names: HashMap<FuncId, String>,
     /// Each texture and buffer among the uniforms, by its path (`camera.sky`): the global
     /// it's bound to.
     pub textures: HashMap<String, String>,
@@ -278,6 +284,13 @@ impl Translator<'_> {
         let mut out = String::new();
         for s in &self.structs {
             out.push_str(s);
+            out.push('\n');
+        }
+        for c in &self.consts {
+            out.push_str(c);
+            out.push('\n');
+        }
+        if !self.consts.is_empty() {
             out.push('\n');
         }
         out.push_str(&main.globals);

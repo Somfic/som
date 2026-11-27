@@ -119,6 +119,11 @@ pub fn run(mir: &mut Mir) -> Vec<ComptimeError> {
     if !errors.is_empty() {
         return errors;
     }
+    let mut consts: Vec<(FuncId, ConstKind)> = (results.iter())
+        .filter_map(|(&init, value)| Some((init, value.clone()?)))
+        .collect();
+    consts.sort_by_key(|(init, _)| *init);
+    mir.consts = consts;
     for func in mir.funcs.iter_mut() {
         let Some(body) = &mut func.body else {
             continue;
