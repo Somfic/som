@@ -7,7 +7,7 @@ use som_base::diagnostics::{BLUE, MAUVE, PEACH, RED, Rgb, SUBTEXT0, TEAL, YELLOW
 use som_base::message;
 use som_base::message::Message;
 use som_base::{Diagnostic, msg};
-use som_driver::toolchain::{self, C_COMPILER_VAR, DEFAULT_C_COMPILER, Target, Toolchain, Triple};
+use som_driver::toolchain::{self, C_COMPILER_VAR, Target, Toolchain, Triple};
 use som_driver::{BuildOptions, Checked, Error, Failed, Options};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -100,7 +100,7 @@ enum Command {
     #[cfg(debug_assertions)]
     #[command(hide = true)]
     GenerateLibc {
-        #[arg(long, env = C_COMPILER_VAR, default_value = "zig cc", value_name = "PATH")]
+        #[arg(long, env = C_COMPILER_VAR, default_value = toolchain::ZIG_C_COMPILER, value_name = "PATH")]
         cc: String,
     },
 }
@@ -120,9 +120,10 @@ struct CheckArgs {
     #[arg(short = 'L', long = "library-path", value_name = "DIR")]
     library_dirs: Vec<PathBuf>,
 
-    /// The C compiler, which also reads imported headers (`zig cc` works)
-    #[arg(long, env = C_COMPILER_VAR, default_value = DEFAULT_C_COMPILER, value_name = "PATH")]
-    cc: String,
+    /// The C compiler, which also reads imported headers [default: `zig cc` if zig is
+    /// installed, else `cc`]
+    #[arg(long, env = C_COMPILER_VAR, value_name = "PATH")]
+    cc: Option<String>,
 
     /// Compile for another system: repeat it for several, each built into
     /// `.build/<TRIPLE>/`.
@@ -414,7 +415,7 @@ fn compile(
     }
 
     let toolchain = Toolchain {
-        cc: args.cc.clone(),
+        cc: args.cc.clone().unwrap_or_else(toolchain::c_compiler),
         target: target.clone(),
         library_dirs: args.library_dirs.clone(),
     };

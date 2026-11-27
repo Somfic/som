@@ -47,7 +47,9 @@ impl BuildError {
                 format!(": {message}")
             ])
             .with_hint(msg![
-                "install one (on macOS: ",
+                "install zig, which som uses when it's there (",
+                m::command("brew install zig"),
+                ", or ziglang.org), or another C compiler (on macOS: ",
                 m::command("xcode-select --install"),
                 "), or name one with ",
                 m::command("--cc"),
