@@ -18,6 +18,7 @@ use wgpu;
 @const EPSILON = 0.001;
 @const FAR = 1000000.0;
 @const GLASS = 1.5;
+@const PI = 3.14159265;
 
 /// What a surface does with the light that meets it.
 enum Material {
@@ -98,8 +99,12 @@ impl Copy for Ball {}
     Ball { centre: vec3(-0.1, 0.3, -0.65), radius: 0.3, material: Material::Glass },
 ];
 
-/// The light the panel in the middle of the ceiling gives off.
+/// The light the panel in the middle of the ceiling gives off, from the panel's centre out to
+/// `LIGHT_HALF` each way along `x` and `z`, facing down.
 @const LIGHT: Vec3 = vec3(15.0, 13.5, 11.0);
+@const LIGHT_CENTRE: Vec3 = vec3(0.0, 2.0, -1.0);
+@const LIGHT_HALF = 0.35;
+@const LIGHT_AREA = 4.0 * LIGHT_HALF * LIGHT_HALF;
 
 /// Within the box's walls, give or take `EPSILON`.
 fn in_box(p: Vec3) -> bool =
@@ -146,7 +151,9 @@ fn hit(ray: Ray) -> Hit? {
         if t {
             nearest = t;
             let p = ray.origin + ray.dir * t;
-            let lit = w.normal.y < 0.0 && p.x.abs() < 0.35 && (p.z + 1.0).abs() < 0.35;
+            let lit = w.normal.y < 0.0
+                && (p.x - LIGHT_CENTRE.x).abs() < LIGHT_HALF
+                && (p.z - LIGHT_CENTRE.z).abs() < LIGHT_HALF;
             let material = if lit { Material::Light(LIGHT) } else { Material::Diffuse(w.color) };
             best = surface(ray, t, w.normal, material);
         }
@@ -177,33 +184,61 @@ fn through_glass(d: Vec3, h: Hit, rng: &mut u32) -> Vec3 {
     across - h.normal * (1.0 - across.dot(across)).abs().sqrt()
 }
 
+/// The light reaching `h`, a diffuse surface keeping `color` of what meets it, straight from a
+/// point picked at random on the light: none if something's in the way. Aimed at, rather than
+/// waited for a bounce to find, so every diffuse bounce brings some.
+fn direct(h: Hit, color: Vec3, rng: &mut u32) -> Vec3 {
+    let across = (random(rng) * 2.0 - 1.0) * LIGHT_HALF;
+    let along = (random(rng) * 2.0 - 1.0) * LIGHT_HALF;
+    let to = LIGHT_CENTRE + vec3(across, 0.0, along) - h.point;
+    let far = to.dot(to);
+    let l = to / far.sqrt();
+    // How squarely the surface faces it, and the panel, which faces down, faces back.
+    let facing = h.normal.dot(l);
+    let facing_back = l.y;
+    if facing <= 0.0 || facing_back <= 0.0 { return vec3(0.0); }
+    let seen = hit(Ray { origin: h.point + h.normal * EPSILON, dir: l }) else return vec3(0.0);
+    match seen.material {
+        // As much as the panel's size, seen from this far at these angles, lets through.
+        Material::Light(given) => color / PI * given * (facing * facing_back * LIGHT_AREA / far),
+        _ => vec3(0.0),
+    }
+}
+
 /// The light that comes back along `ray`, following one path.
 fn radiance(start: Ray, rng: &mut u32) -> Vec3 {
     let mut ray = start;
     // How much of what's found further on reaches the eye.
     let mut through = vec3(1.0);
     let mut found = vec3(0.0);
+    // Whether the light, if this bounce meets it, is seen as it is: from the eye, in a mirror
+    // or through glass. After a diffuse bounce it was aimed at already: it's not counted twice.
+    let mut seen_as_is = true;
     for bounce in 0..BOUNCES {
         let h = hit(ray) else break;
         let mut dir = ray.dir;
         match h.material {
             Material::Light(given) => {
-                found += through * given;
+                if seen_as_is { found += through * given; }
                 break;
             }
             Material::Diffuse(color) => {
+                found += through * direct(h, color, rng);
                 // Cosine-weighted, so each direction's share is already in how often it's picked.
                 dir = (h.normal + random_direction(rng)).normalized;
                 through *= color;
+                seen_as_is = false;
             }
             Material::Metal { color, fuzz } => {
                 dir = (reflect(ray.dir, h.normal) + random_direction(rng) * fuzz).normalized;
                 // Blurred below the surface: taken in.
                 if dir.dot(h.normal) <= 0.0 { break; }
                 through *= color;
+                seen_as_is = true;
             }
             Material::Glass => {
                 dir = through_glass(ray.dir, h, rng);
+                seen_as_is = true;
             }
         }
         // Russian roulette: a dim path is ended at random, the rest made brighter to match.
@@ -284,7 +319,7 @@ fn main() {
             vec4(tone(sum.xyz / sum.w.max(1.0)), 1.0)
         });
 
-        let status = "{frame * PER_FRAME} samples  {gpu.fps()} fps";
+        let status = "{frame * PER_FRAME} samples  {trace.time_ms(&mut gpu)} ms a frame on the GPU  {gpu.fps()} fps";
         let width = hud.text_width(status, 16.0);
         hud.rect(&mut gpu, 10.0, 10.0, width + 20.0, 30.0, vec4(0.0, 0.0, 0.0, 0.6));
         hud.text(&mut gpu, 20.0, 17.0, 16.0, status, vec4(1.0, 0.95, 0.85, 1.0));
