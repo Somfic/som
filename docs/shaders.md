@@ -176,7 +176,8 @@ For pixels or a board's cells there's `gpu::Image<T>`, `gpu.image(W, H)`: `width
 items, row after row. `fill` and `update` of an image give the kernel each item's position, a
 `Vec2i` column and row, instead of its index (`(p) => …`, `(p, item) => …`), and an image a
 kernel or shader captures is read with `get(p)` or `get(x, y)`, or at a fragment's `uv` with
-`sample(frag.uv)`, the nearest item, as a `Texture` is sampled:
+`sample(frag.uv)`, the nearest item, as a `Texture` is sampled. `image.pixel(uv)` is the pixel a
+`uv` is in, and `image.uv(p)` where a pixel's middle is:
 
 ```som
 let mut now: gpu::Image<i32> = gpu.image(W, H);

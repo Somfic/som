@@ -941,6 +941,35 @@ impl Body<'_> {
         };
         // What it takes and gives has to be on the GPU: said at the call, not inside it.
         // A buffer's item: read word by word, by a function made for the buffer.
+        // An image's pixel a `uv` is in, and a pixel's middle as a `uv`: its height is how many
+        // rows its buffer holds.
+        let pixel = callee.name.starts_with("som::gpu::Image::pixel<");
+        if pixel || callee.name.starts_with("som::gpu::Image::uv<") {
+            let texts = (args.iter())
+                .map(|op| self.operand(t, op))
+                .collect::<Result<Vec<_>, _>>()?;
+            let [image, at] = &texts[..] else {
+                unreachable!("takes the image and a `uv` or a pixel")
+            };
+            let width = t.image_widths.get(image).cloned().expect("an image is read where it's bound");
+            // Its items' size, of the `T` of the `&Image<T>` it's called on.
+            let image_ty = match *t.mir.types.get(callee.params[0]) {
+                Ty::Ref { to, .. } => to,
+                _ => unreachable!("an image's method takes it by reference"),
+            };
+            let Ty::Struct(_, image_args) = t.mir.types.get(image_ty).clone() else {
+                unreachable!("an image is a struct")
+            };
+            let words = t.words(image_args[0]).map_err(|no| self.no_gpu(no, None))?;
+            let height = format!("(arrayLength(&{image}) / {words}u / {width})");
+            return Ok(match pixel {
+                true => format!(
+                    "vec2<i32>(clamp(i32({at}.x * f32({width})), 0, i32({width}) - 1), \
+                     clamp(i32({at}.y * f32({height})), 0, i32({height}) - 1))"
+                ),
+                false => format!("vec2<f32>((f32({at}.x) + 0.5) / f32({width}), (f32({at}.y) + 0.5) / f32({height}))"),
+            });
+        }
         // An image's item nearest a `uv`: its height is how many rows its buffer holds.
         if callee.name.starts_with("som::gpu::Image::sample<") {
             let ret = callee.ret;
@@ -1075,6 +1104,17 @@ fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
     if callee.name == "som::data::vec2i" {
         return Some(format!("vec2<i32>({})", args.join(", ")));
     }
+    // `rgb(r, g, b)`, `rgba(colour, a)`, `uv(u, v)`: vectors, as WGSL's constructors make them.
+    // `rgb(0xff8800)` takes its bytes apart, as std does.
+    let made = match (callee.name.as_str(), args.len()) {
+        ("som::data::rgb", 3) => Some(3),
+        ("som::data::rgba", 4 | 2) => Some(4),
+        ("som::data::uv", 2) => Some(2),
+        _ => None,
+    };
+    if let Some(n) = made {
+        return Some(format!("{}({})", Scalar::Float.vector(n), args.join(", ")));
+    }
     // `vec4(rgb, 1.0)`: WGSL's constructors take the same.
     for n in 2..=4 {
         if callee.name == format!("som::data::vec{n}") {
@@ -1117,6 +1157,8 @@ fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
         ("multiply", [b]) => format!("({a} * {b})"),
         ("divide", [b]) => format!("({a} / {b})"),
         ("x" | "y" | "z" | "w" | "xy" | "yz" | "xz" | "xyz", []) => format!("{a}.{op}"),
+        ("u", []) => format!("{a}.x"),
+        ("v", []) => format!("{a}.y"),
         ("r" | "g" | "b" | "a" | "rgb", []) => format!("{a}.{op}"),
         ("magnitude" | "length", []) => format!("length({a})"),
         ("normalized", []) => format!("normalize({a})"),
