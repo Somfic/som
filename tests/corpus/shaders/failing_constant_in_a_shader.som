@@ -1,0 +1,18 @@
+// expect: error ConstFailed
+
+/// A constant a shader uses that can't be worked out is said once: where it fails, not
+/// again as the shader's.
+fn tint() -> Vec3 {
+    assert(false);
+    vec3(1.0, 0.0, 0.0)
+}
+
+@const TINT: Vec3 = tint();
+
+@fragment
+fn tinted(frag: Fragment) -> Vector<4, f32> = vec4(TINT, 1.0);
+
+fn main() -> i32 {
+    let source = @shader(tinted);
+    source.len as i32
+}

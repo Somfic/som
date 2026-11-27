@@ -1,0 +1,39 @@
+// expect: exit 0
+
+/// A `@const` of any type the GPU has can be used in a shader: a vector, or an array of
+/// structs and enums. Its value is worked out while compiling, as the shader is.
+enum Finish { Matte, Shiny }
+
+struct Ball { centre: Vec3, radius: f32, finish: Finish }
+
+impl Copy for Finish {}
+impl Copy for Ball {}
+
+@const WHITE: Vec3 = vec3(0.73, 0.73, 0.73);
+@const BALLS: [Ball; 2] = [
+    Ball { centre: vec3(0.0, 0.0, -2.0), radius: 0.5, finish: Finish::Matte },
+    Ball { centre: vec3(1.0, 0.0, -3.0), radius: 0.25, finish: Finish::Shiny },
+];
+
+fn size(i: usize) -> f32 {
+    let mut total = 0.0;
+    for ball in BALLS {
+        total = total + match ball.finish {
+            Finish::Matte => ball.radius,
+            Finish::Shiny => ball.radius * 2.0,
+        };
+    }
+    if i < BALLS.len { total + BALLS[i].centre.x } else { total }
+}
+
+@fragment
+fn shade(frag: Fragment) -> Vector<4, f32> = vec4(WHITE * size(frag.uv.x as usize), 1.0);
+
+fn main() -> i32 {
+    let source = @shader(shade);
+    if source.len < 100 { return 1; }
+    // 0.5 + 0.25 * 2, and the second ball's x.
+    if size(1) != 2.0 { return 2; }
+    if WHITE.y != 0.73 { return 3; }
+    0
+}

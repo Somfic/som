@@ -286,7 +286,19 @@ impl Translator<'_> {
                 "function values",
                 Some("call the function by its name".into()),
             )),
-            ConstKind::Pending(_) => unreachable!("constants are worked out before shaders"),
+            ConstKind::Pending(init) => {
+                let work_out = &mut self.work_out;
+                let value = (self.worked_out.entry(*init))
+                    .or_insert_with(|| work_out(*init))
+                    .clone();
+                match value {
+                    Some(kind) => self.constant(&Const { kind, ty: c.ty }),
+                    None => {
+                        self.unknown = true;
+                        self.zero(c.ty)
+                    }
+                }
+            }
         }
     }
 

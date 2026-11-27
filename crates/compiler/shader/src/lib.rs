@@ -86,9 +86,24 @@ pub(crate) fn head(span: &Span) -> Span {
 /// fragment shader, `cs_main` for a kernel. The uniforms are in one buffer, a texture's
 /// sampler apart (see [`entry`]).
 pub fn wgsl(mir: &Mir, entry: FuncId) -> Result<String, Vec<ShaderError>> {
+    wgsl_with(mir, entry, &mut |_| unreachable!("constants are worked out before shaders"))
+}
+
+/// [`wgsl`], while constants are still being worked out: `@shader(f)` in a constant's
+/// initializer. `work_out` gives the value of the `@const` whose initializer is the function
+/// it's given, or `None` if it can't be worked out, which has been reported; the shader then
+/// fails with no errors of its own.
+pub fn wgsl_with(
+    mir: &Mir,
+    entry: FuncId,
+    work_out: &mut dyn FnMut(FuncId) -> Option<ConstKind>,
+) -> Result<String, Vec<ShaderError>> {
     let mut t = Translator {
         mir,
         entry,
+        work_out,
+        worked_out: HashMap::new(),
+        unknown: false,
         textures: HashMap::new(),
         loads: HashMap::new(),
         bindings: 0,
@@ -111,6 +126,9 @@ pub fn wgsl(mir: &Mir, entry: FuncId) -> Result<String, Vec<ShaderError>> {
         errors: Vec::new(),
     };
     let source = t.run();
+    if t.unknown {
+        return Err(Vec::new());
+    }
     let mut errors = t.errors;
     // The same problem reached from two places, said once.
     let mut seen = Vec::new();
@@ -175,6 +193,12 @@ pub(crate) enum UniformKind {
 pub(crate) struct Translator<'a> {
     pub mir: &'a Mir,
     entry: FuncId,
+    /// Gives a `@const`'s value, by its initializer, if it's still `Pending`.
+    work_out: &'a mut dyn FnMut(FuncId) -> Option<ConstKind>,
+    /// What `work_out` gave, by initializer.
+    worked_out: HashMap<FuncId, Option<ConstKind>>,
+    /// A constant couldn't be worked out: the shader can't be made.
+    unknown: bool,
     /// Each texture and buffer among the uniforms, by its path (`camera.sky`): the global
     /// it's bound to.
     pub textures: HashMap<String, String>,
