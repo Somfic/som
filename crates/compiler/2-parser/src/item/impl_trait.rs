@@ -16,6 +16,7 @@ struct Members {
     methods: Vec<Id<Func>>,
     types: Vec<(Ident, Id<TypeExpr>)>,
     consts: Vec<Id<Const>>,
+    uses: Vec<som_ast::MethodUse>,
 }
 
 impl Parser<'_> {
@@ -122,6 +123,7 @@ impl Parser<'_> {
             generics,
             methods: members.methods,
             consts: members.consts,
+            uses: members.uses,
             close,
         })
     }
@@ -176,6 +178,22 @@ impl Parser<'_> {
 
     /// A method, property, associated type or constant, after who can see it.
     fn parse_impl_member(&mut self, members: &mut Members, generics: &[Generic]) -> Option<()> {
+        // `pub use Vec3::{mix, clamp};`: the methods a distinct type has of the one it's like.
+        if self.eat(TokenKind::Use) {
+            let mut segments = vec![self.parse_ident("the type whose methods it uses")?];
+            while self.eat(TokenKind::DoubleColon) {
+                if self.at(TokenKind::OpenBrace) {
+                    break;
+                }
+                segments.push(self.parse_ident("the type whose methods it uses")?);
+            }
+            self.expect(TokenKind::OpenBrace, "`{` and the methods it uses")?;
+            let names = self.parse_comma_list(TokenKind::CloseBrace, |p| p.parse_ident("a method"))?;
+            self.expect(TokenKind::CloseBrace, "`}` after the methods")?;
+            self.expect(TokenKind::Semicolon, "a semicolon after the methods")?;
+            members.uses.push(som_ast::MethodUse { from: som_ast::Path { segments }, names });
+            return Some(());
+        }
         // `type Item = &T;`
         if self.eat(TokenKind::Type) {
             let Some(name) = self.parse_ident("an associated type name") else {

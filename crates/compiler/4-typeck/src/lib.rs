@@ -161,6 +161,8 @@ pub struct Typed {
     /// The constants without a written type that are numbers written out: each use is the
     /// type it's used as, so it's made from the constant's value where it's used.
     untyped: HashSet<Id<som_ast::Const>>,
+    /// Each distinct type and the type it's made like, which lowering makes it.
+    distinct: HashMap<DefId, TypeId>,
     records: Records,
     /// What each function giving a `T!` can fail with.
     pub failures: failures::Failures,
@@ -573,6 +575,26 @@ impl Typed {
 
     pub fn const_values(&self) -> &ConstValues {
         &self.const_values
+    }
+
+    /// The types as lowering has them: each distinct type the type it's made like, and so
+    /// each type holding one, `&Color`, `[Color; 3]`, holding that.
+    pub fn lowering_table(&self) -> TypeTable {
+        let mut table = self.table.clone();
+        // A distinct type made like another: as many rounds as there are.
+        for _ in 0..=self.distinct.len() {
+            for (&def, &inner) in &self.distinct {
+                if let Some(id) = table.find(&Ty::Struct(def, Vec::new())) {
+                    table.make_like(id, inner);
+                }
+            }
+        }
+        table
+    }
+
+    /// The type distinct type `def` is made like: `Vec3` of `type Color = distinct Vec3;`.
+    pub fn distinct_inner(&self, def: DefId) -> Option<TypeId> {
+        self.distinct.get(&def).copied()
     }
 
     /// Whether constant `c` is a number whose type each use decides: `@const W = 640;`.

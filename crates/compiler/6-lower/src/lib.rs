@@ -169,7 +169,7 @@ impl<'a> Lowerer<'a> {
             ast,
             names,
             typed,
-            mir: Mir::new(typed.table.clone()),
+            mir: Mir::new(typed.lowering_table()),
             instances: HashMap::new(),
             gpu: false,
             other_instances: HashMap::new(),

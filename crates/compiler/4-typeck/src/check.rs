@@ -14,6 +14,7 @@ mod compile_time;
 mod construct;
 mod conversions;
 mod diagnose;
+mod distinct;
 mod dyns;
 mod expr;
 mod failing;
@@ -92,6 +93,11 @@ pub(crate) struct Checker<'a> {
     /// them: each use is whatever number type it's used as, as the number written there would
     /// be. By what kind of number.
     untyped: HashMap<Id<som_ast::Const>, VarKind>,
+    /// Each distinct type, `type Color = distinct Vec3;`, and the type it's made like.
+    distinct: HashMap<DefId, TypeId>,
+    /// A distinct type's method of the type it's made like being called: that type, and the
+    /// distinct one for it in what else the method takes and gives. Taken by the call.
+    delegating: Option<(TypeId, TypeId)>,
     /// `P: Call<&I::Item, bool>` → `[&I::Item, bool]` for `P` and `Call`, the trait's
     /// defaults filled in. Lowered once, before any instance binds the parameters.
     bound_args: HashMap<(DefId, DefId), Vec<TypeId>>,
@@ -191,6 +197,8 @@ impl<'a> Checker<'a> {
             checked: HashSet::new(),
             checked_consts: HashSet::new(),
             untyped: HashMap::new(),
+            distinct: HashMap::new(),
+            delegating: None,
             bound_args: HashMap::new(),
             signatures: HashMap::new(),
             expected_calls: HashMap::new(),

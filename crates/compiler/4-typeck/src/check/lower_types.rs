@@ -32,6 +32,8 @@ impl Checker<'_> {
                     let span = self.ast.types.span(id).clone();
                     Ty::Struct(def, self.lower_args(def, s, args, span))
                 }
+                // A type of its own, with no fields: what it's made like is in `distinct`.
+                Some((def, DefKind::Distinct { .. })) => Ty::Struct(def, Vec::new()),
                 Some((def, _))
                     if self.names.is_value_param(def)
                         || matches!(self.names.def(def).kind, DefKind::Const(_)) =>

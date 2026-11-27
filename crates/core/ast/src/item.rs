@@ -49,6 +49,16 @@ pub struct Alias {
     pub name: Ident,
     pub generics: Vec<Generic>,
     pub ty: Id<TypeExpr>,
+    /// `type Color = distinct Vec3;`: a type of its own, made the same way as `ty`, not
+    /// another name for it. It has `ty`'s operators, and of its methods those its impl blocks
+    /// `use`; a value converts to and from `ty` with `as`.
+    pub distinct: bool,
+}
+
+/// `pub use Vec3::{mix, clamp};` among an impl block's members.
+pub struct MethodUse {
+    pub from: Path,
+    pub names: Vec<Ident>,
 }
 
 pub struct Use {
@@ -85,6 +95,9 @@ pub struct Impl {
     pub methods: Vec<Id<Func>>,
     /// Named through the type, `f32::PI`, or `Self::PI` inside.
     pub consts: Vec<Id<Const>>,
+    /// `pub use Vec3::{mix, clamp};` in a distinct type's impl block: the methods of the type
+    /// it's made like that it has too, taking and giving it where they took and gave that.
+    pub uses: Vec<MethodUse>,
     /// Where missing methods go.
     pub close: som_base::Span,
 }

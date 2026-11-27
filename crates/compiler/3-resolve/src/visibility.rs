@@ -59,7 +59,7 @@ pub fn access(ast: &Ast, names: &Names, def: DefId) -> Option<Access> {
             // One in an impl block is its type's, as a method is.
             owner: names.const_owner(c),
         }),
-        DefKind::Alias { ty } => (ast.modules.iter())
+        DefKind::Alias { ty } | DefKind::Distinct { ty } => (ast.modules.iter())
             .flat_map(|m| &m.items)
             .find_map(|i| match i {
                 Item::Alias(alias) if alias.ty == ty => Some(alias.visibility),

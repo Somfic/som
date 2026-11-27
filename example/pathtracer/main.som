@@ -16,13 +16,13 @@ use wgpu;
 /// What a surface does with the light that meets it.
 enum Material {
     /// Scatters it every way, keeping `color` of it.
-    Diffuse(Vec3),
+    Diffuse(Color),
     /// Reflects it, keeping `color` of it, blurred by `fuzz`.
-    Metal { color: Vec3, fuzz: f32 },
+    Metal { color: Color, fuzz: f32 },
     /// Reflects it or lets it through, bent.
     Glass,
     /// Gives off light of its own, this bright.
-    Light(Vec3),
+    Light(Color),
 }
 
 impl Copy for Material {}
@@ -48,13 +48,14 @@ fn reflect(d: Vec3, n: Vec3) -> Vec3 = d - n * (2.0 * d.dot(n));
 // light in its ceiling and three balls on its floor.
 
 /// A wall of the box: the points `p` with `p.dot(normal) == offset`, `normal` facing in.
-struct Wall { normal: Vec3, offset: f32, color: Vec3 }
+struct Wall { normal: Vec3, offset: f32, color: Color }
 impl Copy for Wall {}
 
 struct Ball { centre: Vec3, radius: f32, material: Material }
 impl Copy for Ball {}
 
-@const WHITE: Vec3 = rgb(0.73, 0.73, 0.73);
+@const BLACK: Color = rgb(0.0, 0.0, 0.0);
+@const WHITE: Color = rgb(0.73, 0.73, 0.73);
 
 @const WALLS: [Wall; 5] = [
     Wall { normal: vec3(0.0, 1.0, 0.0), offset: 0.0, color: WHITE },
@@ -72,7 +73,7 @@ impl Copy for Ball {}
 
 /// The light the panel in the middle of the ceiling gives off, from the panel's centre out to
 /// `LIGHT_HALF` each way along `x` and `z`, facing down.
-@const LIGHT: Vec3 = rgb(1.0, 0.9, 0.733) * 15.0;
+@const LIGHT: Color = rgb(1.0, 0.9, 0.733) * 15.0;
 @const LIGHT_CENTRE: Vec3 = vec3(0.0, 2.0, -1.0);
 @const LIGHT_HALF = 0.35;
 @const LIGHT_AREA = 4.0 * LIGHT_HALF * LIGHT_HALF;
@@ -158,27 +159,27 @@ fn through_glass(d: Vec3, h: Hit, rng: &mut Random) -> Vec3 {
 /// The light reaching `h`, a diffuse surface keeping `color` of what meets it, straight from a
 /// point picked at random on the light, if nothing's in the way: aimed at, rather than waited
 /// for a bounce to find, so every diffuse bounce brings some.
-fn direct(h: Hit, color: Vec3, rng: &mut Random) -> Vec3 {
+fn direct(h: Hit, color: Color, rng: &mut Random) -> Color {
     let at = vec3(rng.next() * 2.0 - 1.0, 0.0, rng.next() * 2.0 - 1.0) * LIGHT_HALF;
     let to = LIGHT_CENTRE + at - h.point;
     let far = to.dot(to);
     let l = to / far.sqrt();
     // How squarely the surface faces the light, and the panel, facing down, faces back.
     let facing = h.normal.dot(l) * l.y;
-    if facing <= 0.0 || h.normal.dot(l) <= 0.0 { return vec3(0.0); }
-    let seen = hit(Ray { origin: h.point + h.normal * EPSILON, dir: l }) else return vec3(0.0);
+    if facing <= 0.0 || h.normal.dot(l) <= 0.0 { return BLACK; }
+    let seen = hit(Ray { origin: h.point + h.normal * EPSILON, dir: l }) else return BLACK;
     match seen.material {
         Material::Light(given) => color / f32::PI * given * (facing * LIGHT_AREA / far),
-        _ => vec3(0.0),
+        _ => BLACK,
     }
 }
 
 /// The light that comes back along `ray`, following one path.
-fn radiance(start: Ray, rng: &mut Random) -> Vec3 {
+fn radiance(start: Ray, rng: &mut Random) -> Color {
     let mut ray = start;
     // How much of what's found further on reaches the eye.
-    let mut through = vec3(1.0);
-    let mut found = vec3(0.0);
+    let mut through = rgb(1.0, 1.0, 1.0);
+    let mut found = BLACK;
     // Whether the light, if met now, counts: after a diffuse bounce, it was aimed at already.
     let mut seen_as_is = true;
     for _ in 0..BOUNCES {
@@ -212,7 +213,7 @@ fn radiance(start: Ray, rng: &mut Random) -> Vec3 {
 }
 
 /// Brightness without end into 0 to 1 (ACES, fitted), then as the screen shows it.
-fn tone(c: Vec3) -> Vec3 {
+fn tone(c: Color) -> Color {
     let mapped = (c * (c * 2.51 + 0.03)) / (c * (c * 2.43 + 0.59) + 0.14);
     mapped.clamp(0.0, 1.0).pow(1.0 / 2.2)
 }
@@ -242,12 +243,12 @@ fn main() {
             let y = (1.0 - (p.y as f32 + rng.next()) / h * 2.0) * 0.5;
             let light = radiance(Ray { origin: eye, dir: vec3(x, y, -1.0).normalized }, &mut rng);
             let before = if frame == 0 { vec4(0.0) } else { sum };
-            before + vec4(light, 1.0)
+            before + vec4(light as Vec3, 1.0)
         });
         frame += 1;
         show.fullscreen(&mut gpu, (frag) => {
             let sum = sums.sample(frag.uv);
-            rgba(tone(sum.xyz / sum.w.max(1.0)), 1.0)
+            rgba(tone((sum.xyz / sum.w.max(1.0)) as Color), 1.0)
         });
         gpu.present();
     }

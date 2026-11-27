@@ -88,7 +88,17 @@ impl Checker<'_> {
             return error;
         };
         let DefKind::Struct(s) = self.names.def(owner).kind else {
-            unreachable!("struct_of returns structs")
+            // A distinct type: none of the fields of the type it's made like.
+            let (available, props, methods) = self.members(owner, object_ty, &field.span);
+            self.errors.push(TypeError::UnknownField {
+                ty: self.names.def(owner).name.to_string(),
+                field: field.name.to_string(),
+                available,
+                props,
+                methods,
+                span: field.span.clone(),
+            });
+            return error;
         };
         if self.ast.structs[s].is_enum() {
             return self.common_field(id, s, &args, field);

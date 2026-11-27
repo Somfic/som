@@ -20,6 +20,7 @@ impl Checker<'_> {
     pub(super) fn check_items(&mut self, only: Option<Id<Func>>) {
         self.lower_value_params();
         self.check_aliases();
+        self.check_distinct_types();
         // Struct fields and function signatures first, so bodies can use them in any order.
         self.lower_structs();
         // Impl blocks' targets and associated types, which signatures can name.
@@ -698,6 +699,7 @@ impl Checker<'_> {
             impls: self.impls,
             const_values: self.known,
             untyped: self.untyped.keys().copied().collect(),
+            distinct: self.distinct.clone(),
             records: self.records,
             failures: Default::default(),
         };

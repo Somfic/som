@@ -221,6 +221,7 @@ pub(crate) fn workspace_symbols(a: &Analysis, query: &str) -> Vec<SymbolInformat
             ),
             DefKind::Trait(_) => (SymbolKind::INTERFACE, None),
             DefKind::Alias { .. } => (SymbolKind::TYPE_PARAMETER, None),
+            DefKind::Distinct { .. } => (SymbolKind::STRUCT, None),
             _ => continue,
         };
         let name = def.name.to_string();

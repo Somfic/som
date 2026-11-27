@@ -1,0 +1,10 @@
+// expect: error UnknownMethod
+
+/// A method listed has to be one the type it's made like has.
+type Color = distinct Vec3;
+
+impl Color {
+    pub use Vec3::{mix, brighten};
+}
+
+fn main() {}

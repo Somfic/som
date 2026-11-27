@@ -54,11 +54,11 @@
       "patterns": [
         {
           "name": "keyword.control.som",
-          "match": "\\b(if|else|loop|while|break|continue|return|for|in|use|as|match)\\b"
+          "match": "\\b(if|else|loop|while|break|continue|return|fail|for|in|use|as|match)\\b"
         },
         {
           "name": "keyword.other.som",
-          "match": "\\b(fn|prop|extern|struct|enum|impl|trait|type|let|mut|out|self|pub|mod)\\b"
+          "match": "\\b(fn|prop|extern|struct|enum|impl|trait|type|distinct|dyn|let|mut|out|self|pub|mod)\\b"
         },
         {
           "name": "constant.language.boolean.som",
