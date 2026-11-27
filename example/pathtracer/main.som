@@ -76,6 +76,32 @@ fn reflect(d: Vec3, n: Vec3) -> Vec3 = d - n * (2.0 * d.dot(&n));
 // The scene: a box from x = -1 to 1, y = 0 to 2 and z = -2 to 0, open at the front, with a
 // light in its ceiling and three balls on its floor.
 
+/// A wall of the box: the points `p` with `p.dot(normal) == offset`, `normal` facing in.
+struct Wall { normal: Vec3, offset: f32, color: Vec3 }
+impl Copy for Wall {}
+
+struct Ball { centre: Vec3, radius: f32, color: Vec3, kind: Kind, fuzz: f32 }
+impl Copy for Ball {}
+
+@const WHITE: Vec3 = vec3(0.73, 0.73, 0.73);
+
+@const WALLS: [Wall; 5] = [
+    Wall { normal: vec3(0.0, 1.0, 0.0), offset: 0.0, color: WHITE },
+    Wall { normal: vec3(0.0, -1.0, 0.0), offset: -2.0, color: WHITE },
+    Wall { normal: vec3(0.0, 0.0, 1.0), offset: -2.0, color: WHITE },
+    Wall { normal: vec3(1.0, 0.0, 0.0), offset: -1.0, color: vec3(0.65, 0.05, 0.05) },
+    Wall { normal: vec3(-1.0, 0.0, 0.0), offset: -1.0, color: vec3(0.12, 0.45, 0.15) },
+];
+
+@const BALLS: [Ball; 3] = [
+    Ball { centre: vec3(-0.5, 0.35, -1.35), radius: 0.35, color: vec3(0.75, 0.75, 0.8), kind: Kind::Diffuse, fuzz: 0.0 },
+    Ball { centre: vec3(0.45, 0.45, -1.5), radius: 0.45, color: vec3(1.0, 0.78, 0.34), kind: Kind::Metal, fuzz: 0.08 },
+    Ball { centre: vec3(-0.1, 0.3, -0.65), radius: 0.3, color: vec3(1.0, 1.0, 1.0), kind: Kind::Glass, fuzz: 0.0 },
+];
+
+/// The light the panel in the middle of the ceiling gives off.
+@const LIGHT: Vec3 = vec3(15.0, 13.5, 11.0);
+
 /// Within the box's walls, give or take.
 fn in_box(p: Vec3) -> bool =
     p.x > -1.001 && p.x < 1.001 && p.y > -0.001 && p.y < 2.001 && p.z > -2.001 && p.z < 0.001;
@@ -116,60 +142,28 @@ fn surface(ray: Ray, t: f32, outward: Vec3, color: Vec3, kind: Kind, fuzz: f32) 
 
 /// The nearest thing `ray` meets, if any.
 fn hit(ray: Ray) -> Hit? {
-    let white = vec3(0.73, 0.73, 0.73);
     let mut best: Hit? = none;
     let mut nearest = FAR;
-
-    let floor = wall(ray, vec3(0.0, 1.0, 0.0), 0.0, nearest);
-    if floor {
-        nearest = floor;
-        best = surface(ray, floor, vec3(0.0, 1.0, 0.0), white, Kind::Diffuse, 0.0);
-    }
-    let ceiling = wall(ray, vec3(0.0, 1.0, 0.0), 2.0, nearest);
-    if ceiling {
-        nearest = ceiling;
-        let p = ray.origin + ray.dir * ceiling;
-        if p.x.abs() < 0.35 && (p.z + 1.0).abs() < 0.35 {
-            best = surface(ray, ceiling, vec3(0.0, -1.0, 0.0), vec3(15.0, 13.5, 11.0), Kind::Light, 0.0);
-        } else {
-            best = surface(ray, ceiling, vec3(0.0, -1.0, 0.0), white, Kind::Diffuse, 0.0);
+    for w in WALLS {
+        let t = wall(ray, w.normal, w.offset, nearest);
+        if t {
+            nearest = t;
+            let p = ray.origin + ray.dir * t;
+            let lit = w.normal.y < 0.0 && p.x.abs() < 0.35 && (p.z + 1.0).abs() < 0.35;
+            best = if lit {
+                surface(ray, t, w.normal, LIGHT, Kind::Light, 0.0)
+            } else {
+                surface(ray, t, w.normal, w.color, Kind::Diffuse, 0.0)
+            };
         }
     }
-    let back = wall(ray, vec3(0.0, 0.0, 1.0), -2.0, nearest);
-    if back {
-        nearest = back;
-        best = surface(ray, back, vec3(0.0, 0.0, 1.0), white, Kind::Diffuse, 0.0);
-    }
-    let left = wall(ray, vec3(1.0, 0.0, 0.0), -1.0, nearest);
-    if left {
-        nearest = left;
-        best = surface(ray, left, vec3(1.0, 0.0, 0.0), vec3(0.65, 0.05, 0.05), Kind::Diffuse, 0.0);
-    }
-    let right = wall(ray, vec3(1.0, 0.0, 0.0), 1.0, nearest);
-    if right {
-        nearest = right;
-        best = surface(ray, right, vec3(-1.0, 0.0, 0.0), vec3(0.12, 0.45, 0.15), Kind::Diffuse, 0.0);
-    }
-
-    let matte = vec3(-0.5, 0.35, -1.35);
-    let t = ball(ray, matte, 0.35, nearest);
-    if t {
-        nearest = t;
-        let p = ray.origin + ray.dir * t;
-        best = surface(ray, t, (p - matte) / 0.35, vec3(0.75, 0.75, 0.8), Kind::Diffuse, 0.0);
-    }
-    let gold = vec3(0.45, 0.45, -1.5);
-    let t = ball(ray, gold, 0.45, nearest);
-    if t {
-        nearest = t;
-        let p = ray.origin + ray.dir * t;
-        best = surface(ray, t, (p - gold) / 0.45, vec3(1.0, 0.78, 0.34), Kind::Metal, 0.08);
-    }
-    let glass = vec3(-0.1, 0.3, -0.65);
-    let t = ball(ray, glass, 0.3, nearest);
-    if t {
-        let p = ray.origin + ray.dir * t;
-        best = surface(ray, t, (p - glass) / 0.3, vec3(1.0, 1.0, 1.0), Kind::Glass, 0.0);
+    for b in BALLS {
+        let t = ball(ray, b.centre, b.radius, nearest);
+        if t {
+            nearest = t;
+            let p = ray.origin + ray.dir * t;
+            best = surface(ray, t, (p - b.centre) / b.radius, b.color, b.kind, b.fuzz);
+        }
     }
     best
 }

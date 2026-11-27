@@ -239,7 +239,11 @@ impl Machine<'_, '_> {
                 span.clone(),
             ));
         };
-        match som_shader::wgsl(self.mir(), shader) {
+        // The constants it uses, worked out now if they haven't been.
+        let mir = self.mir();
+        let state = &mut *self.state;
+        let source = som_shader::wgsl_with(mir, shader, &mut |init| state.init(init).ok());
+        match source {
             Ok(source) => {
                 let value = self.text(&source, ty, span)?;
                 self.write(&dest, ty, value, span)
