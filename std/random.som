@@ -1,0 +1,54 @@
+/// Random numbers from a seed: the same seed gives the same numbers, on the CPU and in a
+/// shader or kernel, where each pixel or item can have its own, `Random::new(x, y, frame)`.
+/// Each is a PCG hash of the last (Jarcke and Olano's): quick and well spread, not for secrets.
+/// It counts on `u32` arithmetic wrapping around, as all of som's integer arithmetic does.
+pub struct Random {
+    state: u32,
+}
+
+/// `x` scrambled: close inputs give far apart outputs.
+fn scramble(x: u32) -> u32 {
+    let h = x * 747796405 + 2891336453;
+    let w = ((h >> ((h >> 28) + 4)) ^ h) * 277803737;
+    (w >> 22) ^ w
+}
+
+impl Random {
+    /// Numbers from `seed`.
+    pub fn new(seed: u32) -> Random = Random { state: scramble(seed) };
+
+    /// Numbers from two seeds together: a pixel's column and row, say.
+    pub fn new(a: u32, b: u32) -> Random = Random { state: scramble(a ^ scramble(b)) };
+
+    /// Numbers from three seeds together: a pixel's column and row, and the frame.
+    pub fn new(a: u32, b: u32, c: u32) -> Random = Random { state: scramble(a ^ scramble(b ^ scramble(c))) };
+
+    /// The next number, any `u32`.
+    pub fn next_u32(&mut self) -> u32 {
+        .state = scramble(.state);
+        .state
+    }
+
+    /// The next number from 0 up to 1, never 1.
+    pub fn next(&mut self) -> f32 = (self.next_u32() >> 8) as f32 / 16777216.0;
+
+    /// The next number from `low` up to `high`, never `high`.
+    pub fn range(&mut self, low: f32, high: f32) -> f32 = low + (high - low) * self.next();
+
+    /// The next whole number from 0 up to `n`, never `n`: 0 if `n` is.
+    pub fn below(&mut self, n: u32) -> u32 {
+        let x = self.next_u32();
+        if n == 0 { 0 } else { x % n }
+    }
+
+    /// True as often as `p`: a quarter of the time for 0.25.
+    pub fn chance(&mut self, p: f32) -> bool = self.next() < p;
+
+    /// A direction picked evenly from all of them: a point on the sphere of radius 1.
+    pub fn direction(&mut self) -> Vec3 {
+        let z = self.next() * 2.0 - 1.0;
+        let a = self.next() * 2.0 * f32::PI;
+        let r = (1.0 - z * z).max(0.0).sqrt();
+        vec3(r * a.cos(), r * a.sin(), z)
+    }
+}

@@ -12,7 +12,6 @@ use wgpu;
 @const EPSILON = 0.001;
 @const FAR = 1000000.0;
 @const GLASS = 1.5;
-@const PI = 3.14159265;
 
 /// What a surface does with the light that meets it.
 enum Material {
@@ -42,27 +41,6 @@ struct Hit {
 }
 
 impl Copy for Hit {}
-
-/// A PCG hash: random-looking numbers, each from the last.
-fn hash(x: u32) -> u32 {
-    let h = x * 747796405 + 2891336453;
-    let w = ((h >> ((h >> 28) + 4)) ^ h) * 277803737;
-    (w >> 22) ^ w
-}
-
-/// From 0 up to 1.
-fn random(state: &mut u32) -> f32 {
-    *state = hash(*state);
-    (*state >> 8) as f32 / 16777216.0
-}
-
-/// A direction picked evenly from all of them.
-fn random_direction(state: &mut u32) -> Vec3 {
-    let z = random(state) * 2.0 - 1.0;
-    let a = random(state) * 6.2831853;
-    let r = (1.0 - z * z).max(0.0).sqrt();
-    vec3(r * a.cos(), r * a.sin(), z)
-}
 
 fn reflect(d: Vec3, n: Vec3) -> Vec3 = d - n * (2.0 * d.dot(n));
 
@@ -164,13 +142,13 @@ fn hit(ray: Ray) -> Hit? {
 
 /// Which way the ray goes on from glass: through it, bent, or reflected, as likely as
 /// Schlick's approximation of how much it reflects at that angle.
-fn through_glass(d: Vec3, h: Hit, rng: &mut u32) -> Vec3 {
+fn through_glass(d: Vec3, h: Hit, rng: &mut Random) -> Vec3 {
     let eta = if h.entering { 1.0 / GLASS } else { GLASS };
     let cos = (-d).dot(h.normal).min(1.0);
     let sin2 = eta * eta * (1.0 - cos * cos);
     let r0 = (1.0 - GLASS) / (1.0 + GLASS);
     let reflects = r0 * r0 + (1.0 - r0 * r0) * (1.0 - cos).pow(5.0);
-    if sin2 > 1.0 || reflects > random(rng) {
+    if sin2 > 1.0 || reflects > rng.next() {
         return reflect(d, h.normal);
     }
     let across = (d + h.normal * cos) * eta;
@@ -180,8 +158,8 @@ fn through_glass(d: Vec3, h: Hit, rng: &mut u32) -> Vec3 {
 /// The light reaching `h`, a diffuse surface keeping `color` of what meets it, straight from a
 /// point picked at random on the light, if nothing's in the way: aimed at, rather than waited
 /// for a bounce to find, so every diffuse bounce brings some.
-fn direct(h: Hit, color: Vec3, rng: &mut u32) -> Vec3 {
-    let at = vec3(random(rng) * 2.0 - 1.0, 0.0, random(rng) * 2.0 - 1.0) * LIGHT_HALF;
+fn direct(h: Hit, color: Vec3, rng: &mut Random) -> Vec3 {
+    let at = vec3(rng.next() * 2.0 - 1.0, 0.0, rng.next() * 2.0 - 1.0) * LIGHT_HALF;
     let to = LIGHT_CENTRE + at - h.point;
     let far = to.dot(to);
     let l = to / far.sqrt();
@@ -190,13 +168,13 @@ fn direct(h: Hit, color: Vec3, rng: &mut u32) -> Vec3 {
     if facing <= 0.0 || h.normal.dot(l) <= 0.0 { return vec3(0.0); }
     let seen = hit(Ray { origin: h.point + h.normal * EPSILON, dir: l }) else return vec3(0.0);
     match seen.material {
-        Material::Light(given) => color / PI * given * (facing * LIGHT_AREA / far),
+        Material::Light(given) => color / f32::PI * given * (facing * LIGHT_AREA / far),
         _ => vec3(0.0),
     }
 }
 
 /// The light that comes back along `ray`, following one path.
-fn radiance(start: Ray, rng: &mut u32) -> Vec3 {
+fn radiance(start: Ray, rng: &mut Random) -> Vec3 {
     let mut ray = start;
     // How much of what's found further on reaches the eye.
     let mut through = vec3(1.0);
@@ -213,12 +191,12 @@ fn radiance(start: Ray, rng: &mut u32) -> Vec3 {
             }
             Material::Diffuse(color) => {
                 found += through * direct(h, color, rng);
-                dir = (h.normal + random_direction(rng)).normalized;
+                dir = (h.normal + rng.direction()).normalized;
                 through *= color;
                 seen_as_is = false;
             }
             Material::Metal { color, fuzz } => {
-                dir = (reflect(ray.dir, h.normal) + random_direction(rng) * fuzz).normalized;
+                dir = (reflect(ray.dir, h.normal) + rng.direction() * fuzz).normalized;
                 if dir.dot(h.normal) <= 0.0 { break; }
                 through *= color;
                 seen_as_is = true;
@@ -258,10 +236,10 @@ fn main() {
         let w = width as f32;
         let h = height as f32;
         trace.update(&mut gpu, &mut sums, (p, sum) => {
-            let mut rng = hash(p.x as u32 * 1973 + p.y as u32 * 7919 + frame * 9277 + 26699);
+            let mut rng = Random::new(p.x as u32, p.y as u32, frame);
             // Through somewhere in the pixel, so the edges come out smooth.
-            let x = ((p.x as f32 + random(&mut rng)) / w * 2.0 - 1.0) * (w / h) * 0.5;
-            let y = (1.0 - (p.y as f32 + random(&mut rng)) / h * 2.0) * 0.5;
+            let x = ((p.x as f32 + rng.next()) / w * 2.0 - 1.0) * (w / h) * 0.5;
+            let y = (1.0 - (p.y as f32 + rng.next()) / h * 2.0) * 0.5;
             let light = radiance(Ray { origin: eye, dir: vec3(x, y, -1.0).normalized }, &mut rng);
             let before = if frame == 0 { vec4(0.0) } else { sum };
             before + vec4(light, 1.0)
