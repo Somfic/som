@@ -546,6 +546,13 @@ impl Evaluator<'_> {
                 p.at += 3;
                 self.compound(p, &ty)
             }
+            Tok::Ident(name) if p.peek() == Some(&Tok::Punct("(")) => {
+                let int = integer_constant(&name)?;
+                p.at += 1;
+                let value = self.expr(p, 0)?;
+                p.expect(")")?;
+                value.to_int(int)
+            }
             Tok::Ident(name) => self.value(&name),
             Tok::Punct(_) => None,
         }
@@ -633,6 +640,18 @@ fn field_text(value: &Val, ty: &str) -> Option<String> {
 }
 
 /// How tightly a binary operator binds, as in C.
+/// The type of a `stdint.h` constant macro's value, `UINT16_C(44)`, as C promotes it: the
+/// narrow ones are `int`s. WASI's C library writes its `errno` values that way.
+fn integer_constant(name: &str) -> Option<Int> {
+    Some(match name {
+        "INT8_C" | "INT16_C" | "INT32_C" | "UINT8_C" | "UINT16_C" => Int::I32,
+        "UINT32_C" => Int::U32,
+        "INT64_C" | "INTMAX_C" => Int::I64,
+        "UINT64_C" | "UINTMAX_C" => Int::U64,
+        _ => return None,
+    })
+}
+
 fn precedence(op: &str) -> Option<u8> {
     Some(match op {
         "*" | "/" | "%" => 10,

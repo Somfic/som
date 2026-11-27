@@ -1,0 +1,763 @@
+// Imported from c.h by the som compiler.
+// skipped strtold: it uses `long double`
+// skipped div: it uses `struct div_t`, which the header doesn't define
+// skipped ldiv: it uses `struct ldiv_t`, which the header doesn't define
+// skipped lldiv: it uses `struct lldiv_t`, which the header doesn't define
+// skipped acosl: it uses `long double`
+// skipped acoshl: it uses `long double`
+// skipped asinl: it uses `long double`
+// skipped asinhl: it uses `long double`
+// skipped atanl: it uses `long double`
+// skipped atan2l: it uses `long double`
+// skipped atanhl: it uses `long double`
+// skipped cbrtl: it uses `long double`
+// skipped ceill: it uses `long double`
+// skipped copysignl: it uses `long double`
+// skipped cosl: it uses `long double`
+// skipped coshl: it uses `long double`
+// skipped erfl: it uses `long double`
+// skipped erfcl: it uses `long double`
+// skipped expl: it uses `long double`
+// skipped exp2l: it uses `long double`
+// skipped expm1l: it uses `long double`
+// skipped fabsl: it uses `long double`
+// skipped fdiml: it uses `long double`
+// skipped floorl: it uses `long double`
+// skipped fmal: it uses `long double`
+// skipped fmaxl: it uses `long double`
+// skipped fminl: it uses `long double`
+// skipped fmodl: it uses `long double`
+// skipped frexpl: it uses `long double`
+// skipped hypotl: it uses `long double`
+// skipped ilogbl: it uses `long double`
+// skipped ldexpl: it uses `long double`
+// skipped lgammal: it uses `long double`
+// skipped llrintl: it uses `long double`
+// skipped llroundl: it uses `long double`
+// skipped logl: it uses `long double`
+// skipped log10l: it uses `long double`
+// skipped log1pl: it uses `long double`
+// skipped log2l: it uses `long double`
+// skipped logbl: it uses `long double`
+// skipped lrintl: it uses `long double`
+// skipped lroundl: it uses `long double`
+// skipped modfl: it uses `long double`
+// skipped nanl: it uses `long double`
+// skipped nearbyintl: it uses `long double`
+// skipped nextafterl: it uses `long double`
+// skipped nexttoward: it uses `long double`
+// skipped nexttowardf: it uses `long double`
+// skipped nexttowardl: it uses `long double`
+// skipped powl: it uses `long double`
+// skipped remainderl: it uses `long double`
+// skipped remquol: it uses `long double`
+// skipped rintl: it uses `long double`
+// skipped roundl: it uses `long double`
+// skipped scalblnl: it uses `long double`
+// skipped scalbnl: it uses `long double`
+// skipped sinl: it uses `long double`
+// skipped sinhl: it uses `long double`
+// skipped sqrtl: it uses `long double`
+// skipped tanl: it uses `long double`
+// skipped tanhl: it uses `long double`
+// skipped tgammal: it uses `long double`
+// skipped truncl: it uses `long double`
+// skipped __isspace: it's `static`, defined in the header
+
+/// As specified in POSIX.
+pub struct Timespec {
+    pub tv_sec: i64,
+    pub tv_nsec: i32,
+}
+
+pub struct Tm {
+    pub tm_sec: i32,
+    pub tm_min: i32,
+    pub tm_hour: i32,
+    pub tm_mday: i32,
+    pub tm_mon: i32,
+    pub tm_year: i32,
+    pub tm_wday: i32,
+    pub tm_yday: i32,
+    pub tm_isdst: i32,
+    pub tm_gmtoff: i32,
+    pub tm_zone: cstr,
+    pub __tm_nsec: i32,
+}
+
+pub @const EOF: i32 = -1;
+pub @const INT8_MIN: i32 = -128;
+pub @const INT16_MIN: i32 = -32768;
+pub @const INT32_MIN: i32 = -2147483648;
+pub @const INT64_MIN: i64 = -9223372036854775808;
+pub @const INT8_MAX: i32 = 127;
+pub @const INT16_MAX: i32 = 32767;
+pub @const INT32_MAX: i32 = 2147483647;
+pub @const INT64_MAX: i64 = 9223372036854775807;
+pub @const UINT8_MAX: i32 = 255;
+pub @const UINT16_MAX: i32 = 65535;
+pub @const UINT32_MAX: u32 = 4294967295;
+pub @const UINT64_MAX: u64 = 18446744073709551615;
+pub @const INT_FAST8_MIN: i32 = -128;
+pub @const INT_FAST64_MIN: i64 = -9223372036854775808;
+pub @const INT_LEAST8_MIN: i32 = -128;
+pub @const INT_LEAST16_MIN: i32 = -32768;
+pub @const INT_LEAST32_MIN: i32 = -2147483648;
+pub @const INT_LEAST64_MIN: i64 = -9223372036854775808;
+pub @const INT_FAST8_MAX: i32 = 127;
+pub @const INT_FAST64_MAX: i64 = 9223372036854775807;
+pub @const INT_LEAST8_MAX: i32 = 127;
+pub @const INT_LEAST16_MAX: i32 = 32767;
+pub @const INT_LEAST32_MAX: i32 = 2147483647;
+pub @const INT_LEAST64_MAX: i64 = 9223372036854775807;
+pub @const UINT_FAST8_MAX: i32 = 255;
+pub @const UINT_FAST64_MAX: u64 = 18446744073709551615;
+pub @const UINT_LEAST8_MAX: i32 = 255;
+pub @const UINT_LEAST16_MAX: i32 = 65535;
+pub @const UINT_LEAST32_MAX: u32 = 4294967295;
+pub @const UINT_LEAST64_MAX: u64 = 18446744073709551615;
+pub @const INTMAX_MIN: i64 = -9223372036854775808;
+pub @const INTMAX_MAX: i64 = 9223372036854775807;
+pub @const UINTMAX_MAX: u64 = 18446744073709551615;
+pub @const WINT_MIN: u32 = 0;
+pub @const WINT_MAX: u32 = 4294967295;
+pub @const SIG_ATOMIC_MIN: i32 = -2147483648;
+pub @const SIG_ATOMIC_MAX: i32 = 2147483647;
+pub @const INT_FAST16_MIN: i32 = -32768;
+pub @const INT_FAST32_MIN: i32 = -2147483648;
+pub @const INT_FAST16_MAX: i32 = 32767;
+pub @const INT_FAST32_MAX: i32 = 2147483647;
+pub @const UINT_FAST16_MAX: i32 = 65535;
+pub @const UINT_FAST32_MAX: u32 = 4294967295;
+pub @const INTPTR_MIN: i32 = -2147483648;
+pub @const INTPTR_MAX: i32 = 2147483647;
+pub @const UINTPTR_MAX: u32 = 4294967295;
+pub @const PTRDIFF_MIN: i32 = -2147483648;
+pub @const PTRDIFF_MAX: i32 = 2147483647;
+pub @const SIZE_MAX: u32 = 4294967295;
+pub @const SEEK_CUR: i32 = 1;
+pub @const SEEK_END: i32 = 2;
+pub @const SEEK_SET: i32 = 0;
+pub @const BUFSIZ: i32 = 1024;
+pub @const FILENAME_MAX: i32 = 4096;
+pub @const FOPEN_MAX: i32 = 1000;
+pub @const L_ctermid: i32 = 20;
+pub @const L_cuserid: i32 = 20;
+pub @const EXIT_FAILURE: i32 = 1;
+pub @const EXIT_SUCCESS: i32 = 0;
+pub @const RAND_MAX: i32 = 2147483647;
+pub @const MATH_ERRNO: i32 = 1;
+pub @const MATH_ERREXCEPT: i32 = 2;
+pub @const math_errhandling: i32 = 2;
+pub @const FP_ILOGBNAN: i32 = -2147483648;
+pub @const FP_ILOGB0: i32 = -2147483648;
+pub @const FP_NAN: i32 = 0;
+pub @const FP_INFINITE: i32 = 1;
+pub @const FP_ZERO: i32 = 2;
+pub @const FP_SUBNORMAL: i32 = 3;
+pub @const FP_NORMAL: i32 = 4;
+pub @const MAXFLOAT: f32 = 340282350000000000000000000000000000000.0;
+/// e
+pub @const M_E: f64 = 2.718281828459045;
+/// log_2 e
+pub @const M_LOG2E: f64 = 1.4426950408889634;
+/// log_10 e
+pub @const M_LOG10E: f64 = 0.4342944819032518;
+/// log_e 2
+pub @const M_LN2: f64 = 0.6931471805599453;
+/// log_e 10
+pub @const M_LN10: f64 = 2.302585092994046;
+/// pi
+pub @const M_PI: f64 = 3.141592653589793;
+/// pi/2
+pub @const M_PI_2: f64 = 1.5707963267948966;
+/// pi/4
+pub @const M_PI_4: f64 = 0.7853981633974483;
+/// 1/pi
+pub @const M_1_PI: f64 = 0.3183098861837907;
+/// 2/pi
+pub @const M_2_PI: f64 = 0.6366197723675814;
+/// 2/sqrt(pi)
+pub @const M_2_SQRTPI: f64 = 1.1283791670955126;
+/// sqrt(2)
+pub @const M_SQRT2: f64 = 1.4142135623730951;
+/// 1/sqrt(2)
+pub @const M_SQRT1_2: f64 = 0.7071067811865476;
+pub @const HUGE: f32 = 340282350000000000000000000000000000000.0;
+pub @const TIME_UTC: i32 = 1;
+pub @const STDIN_FILENO: i32 = 0;
+pub @const STDOUT_FILENO: i32 = 1;
+pub @const STDERR_FILENO: i32 = 2;
+pub @const F_OK: i32 = 0;
+pub @const X_OK: i32 = 1;
+pub @const W_OK: i32 = 2;
+pub @const R_OK: i32 = 4;
+pub @const F_ULOCK: i32 = 0;
+pub @const F_LOCK: i32 = 1;
+pub @const F_TLOCK: i32 = 2;
+pub @const F_TEST: i32 = 3;
+pub @const L_SET: i32 = 0;
+pub @const L_INCR: i32 = 1;
+pub @const L_XTND: i32 = 2;
+pub @const POSIX_CLOSE_RESTART: i32 = 0;
+pub @const S_IFMT: i32 = 61440;
+pub @const S_IFBLK: i32 = 24576;
+pub @const S_IFCHR: i32 = 8192;
+pub @const S_IFDIR: i32 = 16384;
+pub @const S_IFLNK: i32 = 40960;
+pub @const S_IFREG: i32 = 32768;
+pub @const S_IFSOCK: i32 = 49152;
+pub @const S_IFIFO: i32 = 4096;
+pub @const S_IXOTH: i32 = 1;
+pub @const S_IWOTH: i32 = 2;
+pub @const S_IROTH: i32 = 4;
+pub @const S_IRWXO: i32 = 7;
+pub @const S_IXGRP: i32 = 8;
+pub @const S_IWGRP: i32 = 16;
+pub @const S_IRGRP: i32 = 32;
+pub @const S_IRWXG: i32 = 56;
+pub @const S_IXUSR: i32 = 64;
+pub @const S_IWUSR: i32 = 128;
+pub @const S_IRUSR: i32 = 256;
+pub @const S_IRWXU: i32 = 448;
+pub @const S_ISVTX: i32 = 512;
+pub @const S_ISGID: i32 = 1024;
+pub @const S_ISUID: i32 = 2048;
+pub @const O_NOFOLLOW: i32 = 16777216;
+pub @const O_EXEC: i32 = 33554432;
+pub @const O_RDONLY: i32 = 67108864;
+pub @const O_SEARCH: i32 = 134217728;
+pub @const O_WRONLY: i32 = 268435456;
+pub @const O_CLOEXEC: i32 = 0;
+pub @const O_TTY_INIT: i32 = 0;
+pub @const O_NOCTTY: i32 = 0;
+pub @const O_RDWR: i32 = 335544320;
+pub @const O_ACCMODE: i32 = 503316480;
+pub @const POSIX_FADV_DONTNEED: i32 = 4;
+pub @const POSIX_FADV_NOREUSE: i32 = 5;
+pub @const POSIX_FADV_NORMAL: i32 = 0;
+pub @const POSIX_FADV_RANDOM: i32 = 2;
+pub @const POSIX_FADV_SEQUENTIAL: i32 = 1;
+pub @const POSIX_FADV_WILLNEED: i32 = 3;
+pub @const F_GETFD: i32 = 1;
+pub @const F_SETFD: i32 = 2;
+pub @const F_GETFL: i32 = 3;
+pub @const F_SETFL: i32 = 4;
+pub @const FD_CLOEXEC: i32 = 1;
+pub @const AT_EACCESS: i32 = 0;
+pub @const AT_SYMLINK_NOFOLLOW: i32 = 1;
+pub @const AT_SYMLINK_FOLLOW: i32 = 2;
+pub @const AT_REMOVEDIR: i32 = 4;
+pub @const AT_FDCWD: i32 = -2;
+pub @const E2BIG: i32 = 1;
+pub @const EACCES: i32 = 2;
+pub @const EADDRINUSE: i32 = 3;
+pub @const EADDRNOTAVAIL: i32 = 4;
+pub @const EAFNOSUPPORT: i32 = 5;
+pub @const EAGAIN: i32 = 6;
+pub @const EALREADY: i32 = 7;
+pub @const EBADF: i32 = 8;
+pub @const EBADMSG: i32 = 9;
+pub @const EBUSY: i32 = 10;
+pub @const ECANCELED: i32 = 11;
+pub @const ECHILD: i32 = 12;
+pub @const ECONNABORTED: i32 = 13;
+pub @const ECONNREFUSED: i32 = 14;
+pub @const ECONNRESET: i32 = 15;
+pub @const EDEADLK: i32 = 16;
+pub @const EDESTADDRREQ: i32 = 17;
+pub @const EDOM: i32 = 18;
+pub @const EDQUOT: i32 = 19;
+pub @const EEXIST: i32 = 20;
+pub @const EFAULT: i32 = 21;
+pub @const EFBIG: i32 = 22;
+pub @const EHOSTUNREACH: i32 = 23;
+pub @const EIDRM: i32 = 24;
+pub @const EILSEQ: i32 = 25;
+pub @const EINPROGRESS: i32 = 26;
+pub @const EINTR: i32 = 27;
+pub @const EINVAL: i32 = 28;
+pub @const EIO: i32 = 29;
+pub @const EISCONN: i32 = 30;
+pub @const EISDIR: i32 = 31;
+pub @const ELOOP: i32 = 32;
+pub @const EMFILE: i32 = 33;
+pub @const EMLINK: i32 = 34;
+pub @const EMSGSIZE: i32 = 35;
+pub @const EMULTIHOP: i32 = 36;
+pub @const ENAMETOOLONG: i32 = 37;
+pub @const ENETDOWN: i32 = 38;
+pub @const ENETRESET: i32 = 39;
+pub @const ENETUNREACH: i32 = 40;
+pub @const ENFILE: i32 = 41;
+pub @const ENOBUFS: i32 = 42;
+pub @const ENODEV: i32 = 43;
+pub @const ENOENT: i32 = 44;
+pub @const ENOEXEC: i32 = 45;
+pub @const ENOLCK: i32 = 46;
+pub @const ENOLINK: i32 = 47;
+pub @const ENOMEM: i32 = 48;
+pub @const ENOMSG: i32 = 49;
+pub @const ENOPROTOOPT: i32 = 50;
+pub @const ENOSPC: i32 = 51;
+pub @const ENOSYS: i32 = 52;
+pub @const ENOTCONN: i32 = 53;
+pub @const ENOTDIR: i32 = 54;
+pub @const ENOTEMPTY: i32 = 55;
+pub @const ENOTRECOVERABLE: i32 = 56;
+pub @const ENOTSOCK: i32 = 57;
+pub @const ENOTSUP: i32 = 58;
+pub @const ENOTTY: i32 = 59;
+pub @const ENXIO: i32 = 60;
+pub @const EOVERFLOW: i32 = 61;
+pub @const EOWNERDEAD: i32 = 62;
+pub @const EPERM: i32 = 63;
+pub @const EPIPE: i32 = 64;
+pub @const EPROTO: i32 = 65;
+pub @const EPROTONOSUPPORT: i32 = 66;
+pub @const EPROTOTYPE: i32 = 67;
+pub @const ERANGE: i32 = 68;
+pub @const EROFS: i32 = 69;
+pub @const ESPIPE: i32 = 70;
+pub @const ESRCH: i32 = 71;
+pub @const ESTALE: i32 = 72;
+pub @const ETIMEDOUT: i32 = 73;
+pub @const ETXTBSY: i32 = 74;
+pub @const EXDEV: i32 = 75;
+pub @const ENOTCAPABLE: i32 = 76;
+pub @const EOPNOTSUPP: i32 = 58;
+pub @const EWOULDBLOCK: i32 = 6;
+
+pub extern struct Stat;
+
+extern "c" from "c.h" {
+    pub fn fopen(arg0: cstr, arg1: cstr) -> *;
+    pub fn freopen(arg0: cstr, arg1: cstr, arg2: *) -> *;
+    pub fn fclose(arg0: *) -> i32;
+    pub fn remove(arg0: cstr) -> i32;
+    pub fn rename(arg0: cstr, arg1: cstr) -> i32;
+    pub fn feof(arg0: *) -> i32;
+    pub fn ferror(arg0: *) -> i32;
+    pub fn fflush(arg0: *) -> i32;
+    pub fn clearerr(arg0: *);
+    pub fn fseek(arg0: *, arg1: i32, arg2: i32) -> i32;
+    pub fn ftell(arg0: *) -> i32;
+    pub fn rewind(arg0: *);
+    pub fn fgetpos(arg0: *, arg1: *) -> i32;
+    pub fn fsetpos(arg0: *, arg1: *) -> i32;
+    pub fn fread(arg0: *, arg1: usize, arg2: usize, arg3: *) -> usize;
+    pub fn fwrite(arg0: *, arg1: usize, arg2: usize, arg3: *) -> usize;
+    pub fn fgetc(arg0: *) -> i32;
+    pub fn getc(arg0: *) -> i32;
+    pub fn getchar() -> i32;
+    pub fn ungetc(arg0: i32, arg1: *) -> i32;
+    pub fn fputc(arg0: i32, arg1: *) -> i32;
+    pub fn putc(arg0: i32, arg1: *) -> i32;
+    pub fn putchar(arg0: i32) -> i32;
+    pub fn fgets(arg0: &mut i8, arg1: i32, arg2: *) -> *;
+    pub fn fputs(arg0: cstr, arg1: *) -> i32;
+    pub fn puts(arg0: cstr) -> i32;
+    pub fn printf(arg0: cstr, ...) -> i32;
+    pub fn fprintf(arg0: *, arg1: cstr, ...) -> i32;
+    pub fn sprintf(arg0: &mut i8, arg1: cstr, ...) -> i32;
+    pub fn snprintf(arg0: &mut i8, arg1: usize, arg2: cstr, ...) -> i32;
+    pub fn vprintf(arg0: cstr, arg1: *) -> i32;
+    pub fn vfprintf(arg0: *, arg1: cstr, arg2: *) -> i32;
+    pub fn vsprintf(arg0: &mut i8, arg1: cstr, arg2: *) -> i32;
+    pub fn vsnprintf(arg0: &mut i8, arg1: usize, arg2: cstr, arg3: *) -> i32;
+    pub fn scanf(arg0: cstr, ...) -> i32;
+    pub fn fscanf(arg0: *, arg1: cstr, ...) -> i32;
+    pub fn sscanf(arg0: cstr, arg1: cstr, ...) -> i32;
+    pub fn vscanf(arg0: cstr, arg1: *) -> i32;
+    pub fn vfscanf(arg0: *, arg1: cstr, arg2: *) -> i32;
+    pub fn vsscanf(arg0: cstr, arg1: cstr, arg2: *) -> i32;
+    pub fn perror(arg0: cstr);
+    pub fn setvbuf(arg0: *, arg1: &mut i8, arg2: i32, arg3: usize) -> i32;
+    pub fn setbuf(arg0: *, arg1: &mut i8);
+    pub fn tmpnam(arg0: &mut i8) -> *;
+    pub fn tmpfile() -> *;
+    pub fn fmemopen(arg0: *, arg1: usize, arg2: cstr) -> *;
+    pub fn open_memstream(arg0: &mut *, arg1: &mut usize) -> *;
+    pub fn fdopen(arg0: i32, arg1: cstr) -> *;
+    pub fn fileno(arg0: *) -> i32;
+    pub fn fseeko(arg0: *, arg1: i64, arg2: i32) -> i32;
+    pub fn ftello(arg0: *) -> i64;
+    pub fn dprintf(arg0: i32, arg1: cstr, ...) -> i32;
+    pub fn vdprintf(arg0: i32, arg1: cstr, arg2: *) -> i32;
+    pub fn getc_unlocked(arg0: *) -> i32;
+    pub fn getchar_unlocked() -> i32;
+    pub fn putc_unlocked(arg0: i32, arg1: *) -> i32;
+    pub fn putchar_unlocked(arg0: i32) -> i32;
+    pub fn getdelim(arg0: &mut *, arg1: &mut usize, arg2: i32, arg3: *) -> isize;
+    pub fn getline(arg0: &mut *, arg1: &mut usize, arg2: *) -> isize;
+    pub fn renameat(arg0: i32, arg1: cstr, arg2: i32, arg3: cstr) -> i32;
+    pub fn ctermid(arg0: &mut i8) -> *;
+    pub fn cuserid(arg0: &mut i8) -> *;
+    pub fn setlinebuf(arg0: *);
+    pub fn setbuffer(arg0: *, arg1: &mut i8, arg2: usize);
+    pub fn fgetc_unlocked(arg0: *) -> i32;
+    pub fn fputc_unlocked(arg0: i32, arg1: *) -> i32;
+    pub fn fflush_unlocked(arg0: *) -> i32;
+    pub fn fread_unlocked(arg0: *, arg1: usize, arg2: usize, arg3: *) -> usize;
+    pub fn fwrite_unlocked(arg0: *, arg1: usize, arg2: usize, arg3: *) -> usize;
+    pub fn clearerr_unlocked(arg0: *);
+    pub fn feof_unlocked(arg0: *) -> i32;
+    pub fn ferror_unlocked(arg0: *) -> i32;
+    pub fn fileno_unlocked(arg0: *) -> i32;
+    pub fn getw(arg0: *) -> i32;
+    pub fn putw(arg0: i32, arg1: *) -> i32;
+    pub fn fgetln(arg0: *, arg1: &mut usize) -> *;
+    pub fn asprintf(arg0: &mut *, arg1: cstr, ...) -> i32;
+    pub fn vasprintf(arg0: &mut *, arg1: cstr, arg2: *) -> i32;
+    pub fn malloc(__size: usize) -> *;
+    pub fn free(__ptr: *);
+    pub fn calloc(__nmemb: usize, __size: usize) -> *;
+    pub fn realloc(__ptr: *, __size: usize) -> *;
+    pub fn reallocarray(__ptr: *, __nmemb: usize, __size: usize) -> *;
+    pub fn abort();
+    pub fn qsort(arg0: *, arg1: usize, arg2: usize, arg3: *);
+    pub fn atoi(arg0: cstr) -> i32;
+    pub fn atol(arg0: cstr) -> i32;
+    pub fn atoll(arg0: cstr) -> i64;
+    pub fn atof(arg0: cstr) -> f64;
+    pub fn strtof(arg0: cstr, arg1: &mut *) -> f32;
+    pub fn strtod(arg0: cstr, arg1: &mut *) -> f64;
+    pub fn strtol(arg0: cstr, arg1: &mut *, arg2: i32) -> i32;
+    pub fn strtoul(arg0: cstr, arg1: &mut *, arg2: i32) -> u32;
+    pub fn strtoll(arg0: cstr, arg1: &mut *, arg2: i32) -> i64;
+    pub fn strtoull(arg0: cstr, arg1: &mut *, arg2: i32) -> u64;
+    pub fn rand() -> i32;
+    pub fn srand(arg0: u32);
+    pub fn aligned_alloc(arg0: usize, arg1: usize) -> *;
+    pub fn atexit(arg0: *) -> i32;
+    pub fn exit(arg0: i32);
+    pub fn at_quick_exit(arg0: *) -> i32;
+    pub fn quick_exit(arg0: i32);
+    pub fn getenv(arg0: cstr) -> *;
+    pub fn system(arg0: cstr) -> i32;
+    pub fn bsearch(arg0: *, arg1: *, arg2: usize, arg3: usize, arg4: *) -> *;
+    pub fn abs(arg0: i32) -> i32;
+    pub fn labs(arg0: i32) -> i32;
+    pub fn llabs(arg0: i64) -> i64;
+    pub fn mblen(arg0: cstr, arg1: usize) -> i32;
+    pub fn mbtowc(arg0: &mut i32, arg1: cstr, arg2: usize) -> i32;
+    pub fn wctomb(arg0: &mut i8, arg1: i32) -> i32;
+    pub fn mbstowcs(arg0: &mut i32, arg1: cstr, arg2: usize) -> usize;
+    pub fn wcstombs(arg0: &mut i8, arg1: &i32, arg2: usize) -> usize;
+    pub fn posix_memalign(arg0: &mut *, arg1: usize, arg2: usize) -> i32;
+    pub fn setenv(arg0: cstr, arg1: cstr, arg2: i32) -> i32;
+    pub fn unsetenv(arg0: cstr) -> i32;
+    pub fn getsubopt(arg0: &mut *, arg1: *, arg2: &mut *) -> i32;
+    pub fn rand_r(arg0: &mut u32) -> i32;
+    pub fn realpath(arg0: cstr, arg1: &mut i8) -> *;
+    pub fn random() -> i32;
+    pub fn srandom(arg0: u32);
+    pub fn initstate(arg0: u32, arg1: &mut i8, arg2: usize) -> *;
+    pub fn setstate(arg0: &mut i8) -> *;
+    pub fn putenv(arg0: &mut i8) -> i32;
+    pub fn l64a(arg0: i32) -> *;
+    pub fn a64l(arg0: cstr) -> i32;
+    pub fn setkey(arg0: cstr);
+    pub fn drand48() -> f64;
+    pub fn erand48(arg0: &mut u16) -> f64;
+    pub fn lrand48() -> i32;
+    pub fn nrand48(arg0: &mut u16) -> i32;
+    pub fn mrand48() -> i32;
+    pub fn jrand48(arg0: &mut u16) -> i32;
+    pub fn srand48(arg0: i32);
+    pub fn seed48(arg0: &mut u16) -> *;
+    pub fn lcong48(arg0: &mut u16);
+    pub fn alloca(arg0: usize) -> *;
+    pub fn clearenv() -> i32;
+    pub fn arc4random() -> u32;
+    pub fn arc4random_buf(arg0: *, arg1: usize);
+    pub fn arc4random_uniform(arg0: u32) -> u32;
+    pub fn memcpy(__dst: *, __src: *, __n: usize) -> *;
+    pub fn memmove(__dst: *, __src: *, __n: usize) -> *;
+    pub fn memset(__dst: *, __c: i32, __n: usize) -> *;
+    pub fn strlen(arg0: cstr) -> usize;
+    pub fn strdup(arg0: cstr) -> *;
+    pub fn strcmp(arg0: cstr, arg1: cstr) -> i32;
+    pub fn memchr(arg0: *, arg1: i32, arg2: usize) -> *;
+    pub fn memcmp(arg0: *, arg1: *, arg2: usize) -> i32;
+    pub fn strcpy(arg0: &mut i8, arg1: cstr) -> *;
+    pub fn strncpy(arg0: &mut i8, arg1: cstr, arg2: usize) -> *;
+    pub fn strcat(arg0: &mut i8, arg1: cstr) -> *;
+    pub fn strncat(arg0: &mut i8, arg1: cstr, arg2: usize) -> *;
+    pub fn strncmp(arg0: cstr, arg1: cstr, arg2: usize) -> i32;
+    pub fn strcoll(arg0: cstr, arg1: cstr) -> i32;
+    pub fn strxfrm(arg0: &mut i8, arg1: cstr, arg2: usize) -> usize;
+    pub fn strchr(arg0: cstr, arg1: i32) -> *;
+    pub fn strrchr(arg0: cstr, arg1: i32) -> *;
+    pub fn strcspn(arg0: cstr, arg1: cstr) -> usize;
+    pub fn strspn(arg0: cstr, arg1: cstr) -> usize;
+    pub fn strpbrk(arg0: cstr, arg1: cstr) -> *;
+    pub fn strstr(arg0: cstr, arg1: cstr) -> *;
+    pub fn strtok(arg0: &mut i8, arg1: cstr) -> *;
+    pub fn strerror(arg0: i32) -> *;
+    pub fn bcmp(arg0: *, arg1: *, arg2: usize) -> i32;
+    pub fn bcopy(arg0: *, arg1: *, arg2: usize);
+    pub fn bzero(arg0: *, arg1: usize);
+    pub fn index(arg0: cstr, arg1: i32) -> *;
+    pub fn rindex(arg0: cstr, arg1: i32) -> *;
+    pub fn ffs(arg0: i32) -> i32;
+    pub fn ffsl(arg0: i32) -> i32;
+    pub fn ffsll(arg0: i64) -> i32;
+    pub fn strcasecmp(arg0: cstr, arg1: cstr) -> i32;
+    pub fn strncasecmp(arg0: cstr, arg1: cstr, arg2: usize) -> i32;
+    pub fn strcasecmp_l(arg0: cstr, arg1: cstr, arg2: *) -> i32;
+    pub fn strncasecmp_l(arg0: cstr, arg1: cstr, arg2: usize, arg3: *) -> i32;
+    pub fn strtok_r(arg0: &mut i8, arg1: cstr, arg2: &mut *) -> *;
+    pub fn strerror_r(arg0: i32, arg1: &mut i8, arg2: usize) -> i32;
+    pub fn stpcpy(arg0: &mut i8, arg1: cstr) -> *;
+    pub fn stpncpy(arg0: &mut i8, arg1: cstr, arg2: usize) -> *;
+    pub fn strnlen(arg0: cstr, arg1: usize) -> usize;
+    pub fn strndup(arg0: cstr, arg1: usize) -> *;
+    pub fn strsignal(arg0: i32) -> *;
+    pub fn strerror_l(arg0: i32, arg1: *) -> *;
+    pub fn strcoll_l(arg0: cstr, arg1: cstr, arg2: *) -> i32;
+    pub fn strxfrm_l(arg0: &mut i8, arg1: cstr, arg2: usize, arg3: *) -> usize;
+    pub fn memmem(arg0: *, arg1: usize, arg2: *, arg3: usize) -> *;
+    pub fn memccpy(arg0: *, arg1: *, arg2: i32, arg3: usize) -> *;
+    pub fn strsep(arg0: &mut *, arg1: cstr) -> *;
+    pub fn strlcat(arg0: &mut i8, arg1: cstr, arg2: usize) -> usize;
+    pub fn strlcpy(arg0: &mut i8, arg1: cstr, arg2: usize) -> usize;
+    pub fn explicit_bzero(arg0: *, arg1: usize);
+    pub fn acos(arg0: f64) -> f64;
+    pub fn acosf(arg0: f32) -> f32;
+    pub fn acosh(arg0: f64) -> f64;
+    pub fn acoshf(arg0: f32) -> f32;
+    pub fn asin(arg0: f64) -> f64;
+    pub fn asinf(arg0: f32) -> f32;
+    pub fn asinh(arg0: f64) -> f64;
+    pub fn asinhf(arg0: f32) -> f32;
+    pub fn atan(arg0: f64) -> f64;
+    pub fn atanf(arg0: f32) -> f32;
+    pub fn atan2(arg0: f64, arg1: f64) -> f64;
+    pub fn atan2f(arg0: f32, arg1: f32) -> f32;
+    pub fn atanh(arg0: f64) -> f64;
+    pub fn atanhf(arg0: f32) -> f32;
+    pub fn cbrt(arg0: f64) -> f64;
+    pub fn cbrtf(arg0: f32) -> f32;
+    pub fn ceil(arg0: f64) -> f64;
+    pub fn ceilf(arg0: f32) -> f32;
+    pub fn copysign(arg0: f64, arg1: f64) -> f64;
+    pub fn copysignf(arg0: f32, arg1: f32) -> f32;
+    pub fn cos(arg0: f64) -> f64;
+    pub fn cosf(arg0: f32) -> f32;
+    pub fn cosh(arg0: f64) -> f64;
+    pub fn coshf(arg0: f32) -> f32;
+    pub fn erf(arg0: f64) -> f64;
+    pub fn erff(arg0: f32) -> f32;
+    pub fn erfc(arg0: f64) -> f64;
+    pub fn erfcf(arg0: f32) -> f32;
+    pub fn exp(arg0: f64) -> f64;
+    pub fn expf(arg0: f32) -> f32;
+    pub fn exp2(arg0: f64) -> f64;
+    pub fn exp2f(arg0: f32) -> f32;
+    pub fn expm1(arg0: f64) -> f64;
+    pub fn expm1f(arg0: f32) -> f32;
+    pub fn fabs(arg0: f64) -> f64;
+    pub fn fabsf(arg0: f32) -> f32;
+    pub fn fdim(arg0: f64, arg1: f64) -> f64;
+    pub fn fdimf(arg0: f32, arg1: f32) -> f32;
+    pub fn floor(arg0: f64) -> f64;
+    pub fn floorf(arg0: f32) -> f32;
+    pub fn fma(arg0: f64, arg1: f64, arg2: f64) -> f64;
+    pub fn fmaf(arg0: f32, arg1: f32, arg2: f32) -> f32;
+    pub fn fmax(arg0: f64, arg1: f64) -> f64;
+    pub fn fmaxf(arg0: f32, arg1: f32) -> f32;
+    pub fn fmin(arg0: f64, arg1: f64) -> f64;
+    pub fn fminf(arg0: f32, arg1: f32) -> f32;
+    pub fn fmod(arg0: f64, arg1: f64) -> f64;
+    pub fn fmodf(arg0: f32, arg1: f32) -> f32;
+    pub fn frexp(arg0: f64, arg1: &mut i32) -> f64;
+    pub fn frexpf(arg0: f32, arg1: &mut i32) -> f32;
+    pub fn hypot(arg0: f64, arg1: f64) -> f64;
+    pub fn hypotf(arg0: f32, arg1: f32) -> f32;
+    pub fn ilogb(arg0: f64) -> i32;
+    pub fn ilogbf(arg0: f32) -> i32;
+    pub fn ldexp(arg0: f64, arg1: i32) -> f64;
+    pub fn ldexpf(arg0: f32, arg1: i32) -> f32;
+    pub fn lgamma(arg0: f64) -> f64;
+    pub fn lgammaf(arg0: f32) -> f32;
+    pub fn llrint(arg0: f64) -> i64;
+    pub fn llrintf(arg0: f32) -> i64;
+    pub fn llround(arg0: f64) -> i64;
+    pub fn llroundf(arg0: f32) -> i64;
+    pub fn log(arg0: f64) -> f64;
+    pub fn logf(arg0: f32) -> f32;
+    pub fn log10(arg0: f64) -> f64;
+    pub fn log10f(arg0: f32) -> f32;
+    pub fn log1p(arg0: f64) -> f64;
+    pub fn log1pf(arg0: f32) -> f32;
+    pub fn log2(arg0: f64) -> f64;
+    pub fn log2f(arg0: f32) -> f32;
+    pub fn logb(arg0: f64) -> f64;
+    pub fn logbf(arg0: f32) -> f32;
+    pub fn lrint(arg0: f64) -> i32;
+    pub fn lrintf(arg0: f32) -> i32;
+    pub fn lround(arg0: f64) -> i32;
+    pub fn lroundf(arg0: f32) -> i32;
+    pub fn modf(arg0: f64, arg1: &mut f64) -> f64;
+    pub fn modff(arg0: f32, arg1: &mut f32) -> f32;
+    pub fn nan(arg0: cstr) -> f64;
+    pub fn nanf(arg0: cstr) -> f32;
+    pub fn nearbyint(arg0: f64) -> f64;
+    pub fn nearbyintf(arg0: f32) -> f32;
+    pub fn nextafter(arg0: f64, arg1: f64) -> f64;
+    pub fn nextafterf(arg0: f32, arg1: f32) -> f32;
+    pub fn pow(arg0: f64, arg1: f64) -> f64;
+    pub fn powf(arg0: f32, arg1: f32) -> f32;
+    pub fn remainder(arg0: f64, arg1: f64) -> f64;
+    pub fn remainderf(arg0: f32, arg1: f32) -> f32;
+    pub fn remquo(arg0: f64, arg1: f64, arg2: &mut i32) -> f64;
+    pub fn remquof(arg0: f32, arg1: f32, arg2: &mut i32) -> f32;
+    pub fn rint(arg0: f64) -> f64;
+    pub fn rintf(arg0: f32) -> f32;
+    pub fn round(arg0: f64) -> f64;
+    pub fn roundf(arg0: f32) -> f32;
+    pub fn scalbln(arg0: f64, arg1: i32) -> f64;
+    pub fn scalblnf(arg0: f32, arg1: i32) -> f32;
+    pub fn scalbn(arg0: f64, arg1: i32) -> f64;
+    pub fn scalbnf(arg0: f32, arg1: i32) -> f32;
+    pub fn sin(arg0: f64) -> f64;
+    pub fn sinf(arg0: f32) -> f32;
+    pub fn sinh(arg0: f64) -> f64;
+    pub fn sinhf(arg0: f32) -> f32;
+    pub fn sqrt(arg0: f64) -> f64;
+    pub fn sqrtf(arg0: f32) -> f32;
+    pub fn tan(arg0: f64) -> f64;
+    pub fn tanf(arg0: f32) -> f32;
+    pub fn tanh(arg0: f64) -> f64;
+    pub fn tanhf(arg0: f32) -> f32;
+    pub fn tgamma(arg0: f64) -> f64;
+    pub fn tgammaf(arg0: f32) -> f32;
+    pub fn trunc(arg0: f64) -> f64;
+    pub fn truncf(arg0: f32) -> f32;
+    pub fn j0(arg0: f64) -> f64;
+    pub fn j1(arg0: f64) -> f64;
+    pub fn jn(arg0: i32, arg1: f64) -> f64;
+    pub fn y0(arg0: f64) -> f64;
+    pub fn y1(arg0: f64) -> f64;
+    pub fn yn(arg0: i32, arg1: f64) -> f64;
+    pub fn drem(arg0: f64, arg1: f64) -> f64;
+    pub fn dremf(arg0: f32, arg1: f32) -> f32;
+    pub fn finite(arg0: f64) -> i32;
+    pub fn finitef(arg0: f32) -> i32;
+    pub fn scalb(arg0: f64, arg1: f64) -> f64;
+    pub fn scalbf(arg0: f32, arg1: f32) -> f32;
+    pub fn significand(arg0: f64) -> f64;
+    pub fn significandf(arg0: f32) -> f32;
+    pub fn lgamma_r(arg0: f64, arg1: &mut i32) -> f64;
+    pub fn lgammaf_r(arg0: f32, arg1: &mut i32) -> f32;
+    pub fn j0f(arg0: f32) -> f32;
+    pub fn j1f(arg0: f32) -> f32;
+    pub fn jnf(arg0: i32, arg1: f32) -> f32;
+    pub fn y0f(arg0: f32) -> f32;
+    pub fn y1f(arg0: f32) -> f32;
+    pub fn ynf(arg0: i32, arg1: f32) -> f32;
+    pub fn isalnum(arg0: i32) -> i32;
+    pub fn isalpha(arg0: i32) -> i32;
+    pub fn isblank(arg0: i32) -> i32;
+    pub fn iscntrl(arg0: i32) -> i32;
+    pub fn isdigit(arg0: i32) -> i32;
+    pub fn isgraph(arg0: i32) -> i32;
+    pub fn islower(arg0: i32) -> i32;
+    pub fn isprint(arg0: i32) -> i32;
+    pub fn ispunct(arg0: i32) -> i32;
+    pub fn isspace(arg0: i32) -> i32;
+    pub fn isupper(arg0: i32) -> i32;
+    pub fn isxdigit(arg0: i32) -> i32;
+    pub fn tolower(arg0: i32) -> i32;
+    pub fn toupper(arg0: i32) -> i32;
+    pub fn isalnum_l(arg0: i32, arg1: *) -> i32;
+    pub fn isalpha_l(arg0: i32, arg1: *) -> i32;
+    pub fn isblank_l(arg0: i32, arg1: *) -> i32;
+    pub fn iscntrl_l(arg0: i32, arg1: *) -> i32;
+    pub fn isdigit_l(arg0: i32, arg1: *) -> i32;
+    pub fn isgraph_l(arg0: i32, arg1: *) -> i32;
+    pub fn islower_l(arg0: i32, arg1: *) -> i32;
+    pub fn isprint_l(arg0: i32, arg1: *) -> i32;
+    pub fn ispunct_l(arg0: i32, arg1: *) -> i32;
+    pub fn isspace_l(arg0: i32, arg1: *) -> i32;
+    pub fn isupper_l(arg0: i32, arg1: *) -> i32;
+    pub fn isxdigit_l(arg0: i32, arg1: *) -> i32;
+    pub fn tolower_l(arg0: i32, arg1: *) -> i32;
+    pub fn toupper_l(arg0: i32, arg1: *) -> i32;
+    pub fn isascii(arg0: i32) -> i32;
+    pub fn toascii(arg0: i32) -> i32;
+    pub fn clock() -> i64;
+    pub fn time(arg0: &mut i64) -> i64;
+    pub fn difftime(arg0: i64, arg1: i64) -> f64;
+    pub fn mktime(arg0: &mut Tm) -> i64;
+    pub fn strftime(arg0: &mut i8, arg1: usize, arg2: cstr, arg3: &Tm) -> usize;
+    pub fn gmtime(arg0: &i64) -> *;
+    pub fn localtime(arg0: &i64) -> *;
+    pub fn asctime(arg0: &Tm) -> *;
+    pub fn ctime(arg0: &i64) -> *;
+    pub fn timespec_get(arg0: &mut Timespec, arg1: i32) -> i32;
+    pub fn strftime_l(arg0: &mut i8, arg1: usize, arg2: cstr, arg3: &Tm, arg4: *) -> usize;
+    pub fn gmtime_r(arg0: &i64, arg1: &mut Tm) -> *;
+    pub fn localtime_r(arg0: &i64, arg1: &mut Tm) -> *;
+    pub fn asctime_r(arg0: &Tm, arg1: &mut i8) -> *;
+    pub fn ctime_r(arg0: &i64, arg1: &mut i8) -> *;
+    pub fn nanosleep(arg0: &Timespec, arg1: &mut Timespec) -> i32;
+    pub fn clock_getres(arg0: *, arg1: &mut Timespec) -> i32;
+    pub fn clock_gettime(arg0: *, arg1: &mut Timespec) -> i32;
+    pub fn clock_nanosleep(arg0: *, arg1: i32, arg2: &Timespec, arg3: &mut Timespec) -> i32;
+    pub fn strptime(arg0: cstr, arg1: cstr, arg2: &mut Tm) -> *;
+    pub fn getdate(arg0: cstr) -> *;
+    pub fn timegm(arg0: &mut Tm) -> i64;
+    pub fn close(fd: i32) -> i32;
+    pub fn faccessat(arg0: i32, arg1: cstr, arg2: i32, arg3: i32) -> i32;
+    pub fn fstatat(arg0: i32, arg1: cstr, arg2: Stat, arg3: i32) -> i32;
+    pub fn openat(arg0: i32, arg1: cstr, arg2: i32, ...) -> i32;
+    pub fn sbrk(increment: isize) -> *;
+    pub fn posix_close(arg0: i32, arg1: i32) -> i32;
+    pub fn lseek(arg0: i32, arg1: i64, arg2: i32) -> i64;
+    pub fn fsync(arg0: i32) -> i32;
+    pub fn fdatasync(arg0: i32) -> i32;
+    pub fn read(arg0: i32, arg1: *, arg2: usize) -> isize;
+    pub fn write(arg0: i32, arg1: *, arg2: usize) -> isize;
+    pub fn pread(arg0: i32, arg1: *, arg2: usize, arg3: i64) -> isize;
+    pub fn pwrite(arg0: i32, arg1: *, arg2: usize, arg3: i64) -> isize;
+    pub fn link(arg0: cstr, arg1: cstr) -> i32;
+    pub fn linkat(arg0: i32, arg1: cstr, arg2: i32, arg3: cstr, arg4: i32) -> i32;
+    pub fn symlink(arg0: cstr, arg1: cstr) -> i32;
+    pub fn symlinkat(arg0: cstr, arg1: i32, arg2: cstr) -> i32;
+    pub fn readlink(arg0: cstr, arg1: &mut i8, arg2: usize) -> isize;
+    pub fn readlinkat(arg0: i32, arg1: cstr, arg2: &mut i8, arg3: usize) -> isize;
+    pub fn unlink(arg0: cstr) -> i32;
+    pub fn unlinkat(arg0: i32, arg1: cstr, arg2: i32) -> i32;
+    pub fn rmdir(arg0: cstr) -> i32;
+    pub fn truncate(arg0: cstr, arg1: i64) -> i32;
+    pub fn ftruncate(arg0: i32, arg1: i64) -> i32;
+    pub fn access(arg0: cstr, arg1: i32) -> i32;
+    pub fn chdir(arg0: cstr) -> i32;
+    pub fn getcwd(arg0: &mut i8, arg1: usize) -> *;
+    pub fn sleep(arg0: u32) -> u32;
+    pub fn getpid() -> i32;
+    pub fn isatty(arg0: i32) -> i32;
+    pub fn getlogin() -> *;
+    pub fn getlogin_r(arg0: &mut i8, arg1: usize) -> i32;
+    pub fn gethostname(arg0: &mut i8, arg1: usize) -> i32;
+    pub fn getopt(arg0: i32, arg1: *, arg2: cstr) -> i32;
+    pub fn pathconf(arg0: cstr, arg1: i32) -> i32;
+    pub fn fpathconf(arg0: i32, arg1: i32) -> i32;
+    pub fn sysconf(arg0: i32) -> i32;
+    pub fn confstr(arg0: i32, arg1: &mut i8, arg2: usize) -> usize;
+    pub fn gethostid() -> i32;
+    pub fn crypt(arg0: cstr, arg1: cstr) -> *;
+    pub fn encrypt(arg0: &mut i8, arg1: i32);
+    pub fn swab(arg0: *, arg1: *, arg2: isize);
+    pub fn usleep(arg0: u32) -> i32;
+    pub fn ualarm(arg0: u32, arg1: u32) -> u32;
+    pub fn getpagesize() -> i32;
+    pub fn getentropy(arg0: *, arg1: usize) -> i32;
+    pub fn creat(arg0: cstr, arg1: u32) -> i32;
+    pub fn fcntl(arg0: i32, arg1: i32, ...) -> i32;
+    pub fn open(arg0: cstr, arg1: i32, ...) -> i32;
+    pub fn posix_fadvise(arg0: i32, arg1: i64, arg2: i64, arg3: i32) -> i32;
+    pub fn posix_fallocate(arg0: i32, arg1: i64, arg2: i64) -> i32;
+}

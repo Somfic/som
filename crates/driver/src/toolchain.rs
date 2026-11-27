@@ -54,6 +54,7 @@ pub const LIBC_TARGETS: &[(Os, Triple)] = &[
     (Os::Linux, Triple::X86_64Linux),
     (Os::MacOs, Triple::Aarch64MacOs),
     (Os::Windows, Triple::X86_64Windows),
+    (Os::Web, Triple::Wasm32Wasi),
 ];
 
 /// Every library file extension, on any system: what makes a library name a path.
@@ -258,10 +259,12 @@ pub enum Os {
     Windows,
     /// Linux, and the BSDs, which look the same to the compiler: ELF, `.so`, a separate libm.
     Linux,
+    /// WebAssembly, with WASI's C library: run by node, or in a browser.
+    Web,
 }
 
 impl Os {
-    pub const ALL: [Os; 3] = [Os::Linux, Os::MacOs, Os::Windows];
+    pub const ALL: [Os; 4] = [Os::Linux, Os::MacOs, Os::Windows, Os::Web];
 
     /// As `som::target::Os` names it.
     pub fn variant(self) -> &'static str {
@@ -269,6 +272,7 @@ impl Os {
             Os::Linux => "Linux",
             Os::MacOs => "MacOs",
             Os::Windows => "Windows",
+            Os::Web => "Web",
         }
     }
 
@@ -278,6 +282,7 @@ impl Os {
             Os::Linux => "LINUX",
             Os::MacOs => "MACOS",
             Os::Windows => "WINDOWS",
+            Os::Web => "WEB",
         }
     }
 
@@ -286,12 +291,14 @@ impl Os {
             Os::MacOs => "macos",
             Os::Windows => "windows",
             Os::Linux => "linux",
+            Os::Web => "web",
         }
     }
 }
 
-/// A system som can compile for: 64-bit, with an OS the standard library has the C
-/// library's declarations for. Linux's are glibc's, which musl mostly agrees with.
+/// A system som can compile for, with an OS the standard library has the C library's
+/// declarations for. Linux's are glibc's, which musl mostly agrees with. All are 64-bit but
+/// WebAssembly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Triple {
     X86_64Linux,
@@ -302,6 +309,7 @@ pub enum Triple {
     Aarch64Windows,
     X86_64MacOs,
     Aarch64MacOs,
+    Wasm32Wasi,
 }
 
 /// Each triple: its name, which zig understands too; as clang spells it; other common
@@ -363,10 +371,17 @@ const TRIPLES: &[(Triple, &str, &str, &[&str], Os)] = &[
         &["aarch64-apple-darwin", "arm64-apple-macos"],
         Os::MacOs,
     ),
+    (
+        Triple::Wasm32Wasi,
+        "wasm32-wasi",
+        "wasm32-unknown-wasi",
+        &["web", "wasm32-wasip1", "wasm32-unknown-wasi"],
+        Os::Web,
+    ),
 ];
 
 impl Triple {
-    pub const ALL: [Triple; 8] = [
+    pub const ALL: [Triple; 9] = [
         Triple::X86_64Linux,
         Triple::Aarch64Linux,
         Triple::X86_64LinuxMusl,
@@ -375,6 +390,7 @@ impl Triple {
         Triple::Aarch64Windows,
         Triple::X86_64MacOs,
         Triple::Aarch64MacOs,
+        Triple::Wasm32Wasi,
     ];
 
     fn row(
@@ -476,11 +492,18 @@ impl Target {
         }
     }
 
+    /// The width of a pointer: 32 bits on WebAssembly, 64 on every other triple.
+    pub fn pointer_bits(&self) -> u32 {
+        match self.triple {
+            Some(Triple::Wasm32Wasi) => 32,
+            Some(_) => 64,
+            None => usize::BITS,
+        }
+    }
+
     /// The width of a C `long`: 32 bits on Windows (LLP64) and 32-bit systems, 64 elsewhere.
-    /// Every triple is 64-bit.
     pub fn long_bits(&self) -> u32 {
-        let is_32 = self.triple.is_none() && cfg!(target_pointer_width = "32");
-        if is_32 || self.os() == Os::Windows {
+        if self.pointer_bits() == 32 || self.os() == Os::Windows {
             32
         } else {
             64
@@ -505,7 +528,7 @@ impl Target {
     pub fn link_flags(&self) -> &'static [&'static str] {
         match self.os() {
             Os::Linux => &["-lm"],
-            Os::MacOs | Os::Windows => &[],
+            Os::MacOs | Os::Windows | Os::Web => &[],
         }
     }
 
@@ -515,6 +538,7 @@ impl Target {
             Os::MacOs => &["dylib", "a"],
             Os::Windows => &["dll", "lib", "a"],
             Os::Linux => &["so", "a"],
+            Os::Web => &["a"],
         }
     }
 
@@ -571,16 +595,24 @@ impl Target {
             "sys/wait.h",
             "errno.h",
         ];
+        // WASI has no processes to start or wait for.
+        const WASI: &[&str] = &[
+            "stdio.h", "stdlib.h", "string.h", "math.h", "ctype.h", "time.h", "unistd.h",
+            "fcntl.h", "errno.h",
+        ];
         match self.os() {
             Os::Windows => WINDOWS,
             Os::MacOs | Os::Linux => POSIX,
+            Os::Web => WASI,
         }
     }
 
-    /// `program`, named as the target's executables are: `program.exe` on Windows.
+    /// `program`, named as the target's executables are: `program.exe` on Windows,
+    /// `program.wasm` on the web.
     pub fn executable(&self, path: &Path) -> PathBuf {
         match self.os() {
             Os::Windows if path.extension().is_none() => path.with_extension("exe"),
+            Os::Web if path.extension().is_none() => path.with_extension("wasm"),
             _ => path.to_path_buf(),
         }
     }
@@ -590,7 +622,8 @@ impl Target {
         match self.os() {
             Os::MacOs => "DYLD_LIBRARY_PATH",
             Os::Windows => "PATH",
-            Os::Linux => "LD_LIBRARY_PATH",
+            // Libraries are linked in: there's nothing to find.
+            Os::Linux | Os::Web => "LD_LIBRARY_PATH",
         }
     }
 }
