@@ -98,40 +98,24 @@ pub fn wgsl_with(
     entry: FuncId,
     work_out: &mut dyn FnMut(FuncId) -> Option<ConstKind>,
 ) -> Result<String, Vec<ShaderError>> {
-    let mut t = Translator {
-        mir,
-        entry,
-        work_out,
-        worked_out: HashMap::new(),
-        unknown: false,
-        consts: Vec::new(),
-        const_names: HashMap::new(),
-        textures: HashMap::new(),
-        loads: HashMap::new(),
-        bindings: 0,
-        structs: Vec::new(),
-        struct_names: HashMap::new(),
-        func_names: HashMap::new(),
-        entry_bound: Vec::new(),
-        uniform_nodes: HashMap::new(),
-        queued: HashSet::new(),
-        // What's around a shader.
-        used: ["SomVertex", "SomUniforms", vertex::VARYINGS, "som_u", body::SAMPLER, "vs_main", "fs_main", "cs_main"]
-            .map(String::from)
-            .into(),
-        uniforms: None,
-        uniform_paths: HashMap::new(),
-        reached: HashMap::new(),
-        queue: Vec::new(),
-        calls: Vec::new(),
-        functions: Vec::new(),
-        errors: Vec::new(),
-    };
-    let source = t.run();
-    if t.unknown {
+    let mut t = translate(mir, entry, work_out, HashSet::new());
+    // Constants Metal can't have at the top: each shader's own copy instead (see
+    // `validate::metal_breaks`).
+    let breaks = validate::metal_breaks(&t.source);
+    if !breaks.is_empty() && !t.translator.unknown && t.translator.errors.is_empty() {
+        let private = (t.translator.const_names.iter())
+            .filter(|(_, name)| breaks.contains(*name))
+            .map(|(&init, _)| init)
+            .collect();
+        drop(t);
+        t = translate(mir, entry, work_out, private);
+    }
+    let Translated { translator, source } = t;
+    if translator.unknown {
         return Err(Vec::new());
     }
-    let mut errors = t.errors;
+    let mut errors = translator.errors;
+    // The same problem reached from two places, said once.    let mut errors = t.errors;
     // The same problem reached from two places, said once.
     let mut seen = Vec::new();
     errors.retain(|e| {
@@ -160,6 +144,53 @@ pub fn wgsl_with(
         }]);
     }
     Ok(source)
+}
+
+struct Translated<'a> {
+    translator: Translator<'a>,
+    source: String,
+}
+
+/// Shader `entry` translated, declaring the `@const`s initialized by `private` as
+/// `var<private>`s rather than `const`s.
+fn translate<'a>(
+    mir: &'a Mir,
+    entry: FuncId,
+    work_out: &'a mut dyn FnMut(FuncId) -> Option<ConstKind>,
+    private: HashSet<FuncId>,
+) -> Translated<'a> {
+    let mut translator = Translator {
+        mir,
+        entry,
+        work_out,
+        worked_out: HashMap::new(),
+        unknown: false,
+        consts: Vec::new(),
+        const_names: HashMap::new(),
+        private,
+        textures: HashMap::new(),
+        loads: HashMap::new(),
+        bindings: 0,
+        structs: Vec::new(),
+        struct_names: HashMap::new(),
+        func_names: HashMap::new(),
+        entry_bound: Vec::new(),
+        uniform_nodes: HashMap::new(),
+        queued: HashSet::new(),
+        // What's around a shader.
+        used: ["SomVertex", "SomUniforms", vertex::VARYINGS, "som_u", body::SAMPLER, "vs_main", "fs_main", "cs_main"]
+            .map(String::from)
+            .into(),
+        uniforms: None,
+        uniform_paths: HashMap::new(),
+        reached: HashMap::new(),
+        queue: Vec::new(),
+        calls: Vec::new(),
+        functions: Vec::new(),
+        errors: Vec::new(),
+    };
+    let source = translator.run();
+    Translated { translator, source }
 }
 
 /// Parameters of a function bound to the uniforms, each by its index and the path of the part
@@ -205,6 +236,9 @@ pub(crate) struct Translator<'a> {
     consts: Vec<String>,
     /// Each `@const` declared, by its initializer: its name in WGSL.
     const_names: HashMap<FuncId, String>,
+    /// The `@const`s, by initializer, declared as `var<private>`: each invocation's own copy,
+    /// made where it starts, rather than one for the whole program.
+    pub private: HashSet<FuncId>,
     /// Each texture and buffer among the uniforms, by its path (`camera.sky`): the global
     /// it's bound to.
     pub textures: HashMap<String, String>,

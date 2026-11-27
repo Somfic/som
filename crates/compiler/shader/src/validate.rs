@@ -35,3 +35,49 @@ fn invalid(words: String, at: Option<naga::SourceLocation>, wgsl: &str) -> Inval
     });
     Invalid { words, line }
 }
+
+/// The constants declared at the top of `wgsl` that Metal can't have there, by name.
+///
+/// naga gives Metal a `packed_float3` for a `vec3` with the next member right after it, and a
+/// padding member for each gap a `float3`'s 16 bytes don't fill. A constant at the top is a
+/// brace list, with `{}` for each padding member and `float3(…)` for a packed `vec3`; past a
+/// padding member, Metal won't make a `packed_float3` from a `float3` there, and says the
+/// program has "global constructors". Made where the shader starts, as a `var<private>`,
+/// it's fine.
+pub(crate) fn metal_breaks(wgsl: &str) -> Vec<String> {
+    let Ok(module) = naga::front::wgsl::parse_str(wgsl) else {
+        return Vec::new();
+    };
+    (module.constants.iter())
+        .filter(|(_, c)| breaks_metal(&module, c.ty))
+        .filter_map(|(_, c)| c.name.clone())
+        .collect()
+}
+
+/// Whether type `ty` has a packed `vec3` after a padding member, in it or anything inside it.
+fn breaks_metal(module: &naga::Module, ty: naga::Handle<naga::Type>) -> bool {
+    match module.types[ty].inner {
+        naga::TypeInner::Array { base, .. } => breaks_metal(module, base),
+        naga::TypeInner::Struct { ref members, span } => {
+            let mut padded = false;
+            let mut end = 0;
+            for (i, member) in members.iter().enumerate() {
+                padded |= member.offset > end;
+                let size = module.types[member.ty].inner.size(module.to_ctx());
+                let next = members.get(i + 1).map_or(span, |m| m.offset);
+                let vec3 = matches!(
+                    module.types[member.ty].inner,
+                    naga::TypeInner::Vector { size: naga::VectorSize::Tri, .. }
+                );
+                let packed = vec3 && next == member.offset + size;
+                if (padded && packed) || breaks_metal(module, member.ty) {
+                    return true;
+                }
+                // Not packed, a `vec3` is a `float3`: 16 bytes.
+                end = member.offset + if vec3 && !packed { 16 } else { size };
+            }
+            false
+        }
+        _ => false,
+    }
+}

@@ -14,23 +14,24 @@ use wgpu;
 /// Paths through each pixel, each frame.
 @const PER_FRAME: i32 = 4;
 @const BOUNCES: i32 = 10;
-@const EPSILON: f32 = 0.0005;
+/// How far off a surface counts as off it: nearer, a ray could meet where it starts.
+@const EPSILON: f32 = 0.001;
 @const FAR: f32 = 1000000.0;
 @const GLASS: f32 = 1.5;
 
 /// What a surface does with the light that meets it.
-enum Kind {
-    /// Scatters it every way.
-    Diffuse,
-    /// Reflects it, blurred by the hit's `fuzz`.
-    Metal,
-    /// Reflects or lets it through, bent.
+enum Material {
+    /// Scatters it every way, keeping `color` of it.
+    Diffuse(Vec3),
+    /// Reflects it, keeping `color` of it, blurred by `fuzz`.
+    Metal { color: Vec3, fuzz: f32 },
+    /// Reflects it or lets it through, bent.
     Glass,
-    /// Gives it off.
-    Light,
+    /// Gives off light of its own, this bright.
+    Light(Vec3),
 }
 
-impl Copy for Kind {}
+impl Copy for Material {}
 
 struct Ray { origin: Vec3, dir: Vec3 }
 impl Copy for Ray {}
@@ -42,9 +43,7 @@ struct Hit {
     normal: Vec3,
     /// Whether the ray came from outside: into glass, rather than out of it.
     entering: bool,
-    color: Vec3,
-    kind: Kind,
-    fuzz: f32,
+    material: Material,
 }
 
 impl Copy for Hit {}
@@ -80,7 +79,7 @@ fn reflect(d: Vec3, n: Vec3) -> Vec3 = d - n * (2.0 * d.dot(n));
 struct Wall { normal: Vec3, offset: f32, color: Vec3 }
 impl Copy for Wall {}
 
-struct Ball { centre: Vec3, radius: f32, color: Vec3, kind: Kind, fuzz: f32 }
+struct Ball { centre: Vec3, radius: f32, material: Material }
 impl Copy for Ball {}
 
 @const WHITE: Vec3 = vec3(0.73);
@@ -94,22 +93,22 @@ impl Copy for Ball {}
 ];
 
 @const BALLS: [Ball; 3] = [
-    Ball { centre: vec3(-0.5, 0.35, -1.35), radius: 0.35, color: vec3(0.75, 0.75, 0.8), kind: Kind::Diffuse, fuzz: 0.0 },
-    Ball { centre: vec3(0.45, 0.45, -1.5), radius: 0.45, color: vec3(1.0, 0.78, 0.34), kind: Kind::Metal, fuzz: 0.08 },
-    Ball { centre: vec3(-0.1, 0.3, -0.65), radius: 0.3, color: vec3(1.0), kind: Kind::Glass, fuzz: 0.0 },
+    Ball { centre: vec3(-0.5, 0.35, -1.35), radius: 0.35, material: Material::Diffuse(vec3(0.75, 0.75, 0.8)) },
+    Ball { centre: vec3(0.45, 0.45, -1.5), radius: 0.45, material: Material::Metal { color: vec3(1.0, 0.78, 0.34), fuzz: 0.08 } },
+    Ball { centre: vec3(-0.1, 0.3, -0.65), radius: 0.3, material: Material::Glass },
 ];
 
 /// The light the panel in the middle of the ceiling gives off.
 @const LIGHT: Vec3 = vec3(15.0, 13.5, 11.0);
 
-/// Within the box's walls, give or take.
+/// Within the box's walls, give or take `EPSILON`.
 fn in_box(p: Vec3) -> bool =
-    p.x > -1.001 && p.x < 1.001 && p.y > -0.001 && p.y < 2.001 && p.z > -2.001 && p.z < 0.001;
+    p.x.abs() < 1.0 + EPSILON && p.y > -EPSILON && p.y < 2.0 + EPSILON && p.z > -2.0 - EPSILON && p.z < EPSILON;
 
 /// Where `ray` meets the wall of points `p` with `p.dot(n) == d`, if nearer than `nearest`.
 fn wall(ray: Ray, n: Vec3, d: f32, nearest: f32) -> f32? {
     let along = n.dot(ray.dir);
-    if along.abs() < 0.000001 { return none; }
+    if along == 0.0 { return none; }
     let t = (d - n.dot(ray.origin)) / along;
     if t > EPSILON && t < nearest && in_box(ray.origin + ray.dir * t) { t } else { none }
 }
@@ -127,16 +126,14 @@ fn ball(ray: Ray, c: Vec3, r: f32, nearest: f32) -> f32? {
 }
 
 /// A hit `t` along `ray` on a surface whose outside faces `outward`.
-fn surface(ray: Ray, t: f32, outward: Vec3, color: Vec3, kind: Kind, fuzz: f32) -> Hit {
+fn surface(ray: Ray, t: f32, outward: Vec3, material: Material) -> Hit {
     let entering = outward.dot(ray.dir) < 0.0;
     Hit {
         t,
         point: ray.origin + ray.dir * t,
         normal: if entering { outward } else { -outward },
         entering,
-        color,
-        kind,
-        fuzz,
+        material,
     }
 }
 
@@ -150,11 +147,8 @@ fn hit(ray: Ray) -> Hit? {
             nearest = t;
             let p = ray.origin + ray.dir * t;
             let lit = w.normal.y < 0.0 && p.x.abs() < 0.35 && (p.z + 1.0).abs() < 0.35;
-            best = if lit {
-                surface(ray, t, w.normal, LIGHT, Kind::Light, 0.0)
-            } else {
-                surface(ray, t, w.normal, w.color, Kind::Diffuse, 0.0)
-            };
+            let material = if lit { Material::Light(LIGHT) } else { Material::Diffuse(w.color) };
+            best = surface(ray, t, w.normal, material);
         }
     }
     for b in BALLS {
@@ -162,7 +156,7 @@ fn hit(ray: Ray) -> Hit? {
         if t {
             nearest = t;
             let p = ray.origin + ray.dir * t;
-            best = surface(ray, t, (p - b.centre) / b.radius, b.color, b.kind, b.fuzz);
+            best = surface(ray, t, (p - b.centre) / b.radius, b.material);
         }
     }
     best
@@ -190,26 +184,25 @@ fn radiance(start: Ray, rng: &mut u32) -> Vec3 {
     let mut through = vec3(1.0);
     let mut found = vec3(0.0);
     for bounce in 0..BOUNCES {
-        let h = hit(ray);
-        if !h { break; }
+        let h = hit(ray) else break;
         let mut dir = ray.dir;
-        match h.kind {
-            Kind::Light => {
-                found = found + through * h.color;
+        match h.material {
+            Material::Light(given) => {
+                found += through * given;
                 break;
             }
-            Kind::Diffuse => {
+            Material::Diffuse(color) => {
                 // Cosine-weighted, so each direction's share is already in how often it's picked.
                 dir = (h.normal + random_direction(rng)).normalized;
-                through *= h.color;
+                through *= color;
             }
-            Kind::Metal => {
-                dir = (reflect(ray.dir, h.normal) + random_direction(rng) * h.fuzz).normalized;
+            Material::Metal { color, fuzz } => {
+                dir = (reflect(ray.dir, h.normal) + random_direction(rng) * fuzz).normalized;
                 // Blurred below the surface: taken in.
                 if dir.dot(h.normal) <= 0.0 { break; }
-                through *= h.color;
+                through *= color;
             }
-            Kind::Glass => {
+            Material::Glass => {
                 dir = through_glass(ray.dir, h, rng);
             }
         }
@@ -219,7 +212,7 @@ fn radiance(start: Ray, rng: &mut u32) -> Vec3 {
             if random(rng) > keep { break; }
             through /= keep;
         }
-        ray = Ray { origin: h.point + dir * 0.001, dir };
+        ray = Ray { origin: h.point + dir * EPSILON, dir };
     }
     found
 }
@@ -248,17 +241,17 @@ fn main() {
     while gpu.frame() {
         let moved = gpu.mouse_moved();
         if gpu.left_held() && (moved.x != 0.0 || moved.y != 0.0) {
-            yaw = yaw - moved.x * 0.004;
+            yaw -= moved.x * 0.004;
             pitch = (pitch + moved.y * 0.004).clamp(-1.2, 1.2);
             frame = 0;
         }
         let step = 2.0 * gpu.frame_time();
         if gpu.held(wgpu::Key::Up) && distance > 1.0 {
-            distance = distance - step;
+            distance -= step;
             frame = 0;
         }
         if gpu.held(wgpu::Key::Down) && distance < 8.0 {
-            distance = distance + step;
+            distance += step;
             frame = 0;
         }
 
@@ -268,12 +261,8 @@ fn main() {
         let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized;
         let up = right.cross(forward);
 
-        // Moving starts the sums again: from nothing, rather than what came before.
-        let before = sums;
-        let fresh = frame == 0;
-        let seed = frame;
         trace.fill(&mut gpu, &spare, (i) => {
-            let mut rng = hash(i as u32 * 1973 + seed * 9277 + 26699);
+            let mut rng = hash(i as u32 * 1973 + frame * 9277 + 26699);
             let x = (i % W) as f32;
             let y = (i / W) as f32;
             let mut light = vec3(0.0);
@@ -283,21 +272,21 @@ fn main() {
                 let sy = (1.0 - (y + random(&mut rng)) / H as f32 * 2.0) * 0.5;
                 let dir = (forward + right * sx + up * sy).normalized;
                 // A rare path that finds the light through glass is too bright to average away.
-                light = light + radiance(Ray { origin: eye, dir }, &mut rng).min(vec3(20.0));
+                light += radiance(Ray { origin: eye, dir }, &mut rng).min(vec3(20.0));
             }
-            let sum = if fresh { vec4(0.0) } else { before.get(i) };
+            // Moving starts the sums again: from nothing, rather than what came before.
+            let sum = if frame == 0 { vec4(0.0) } else { sums.get(i) };
             sum + vec4(light, PER_FRAME as f32)
         });
         let filled = spare;
         spare = sums;
         sums = filled;
-        frame = frame + 1;
+        frame += 1;
 
-        let shown = sums;
         show.fullscreen(&mut gpu, (frag) => {
             let x = (frag.uv.x * W as f32).min(W as f32 - 1.0) as usize;
             let y = (frag.uv.y * H as f32).min(H as f32 - 1.0) as usize;
-            let sum = shown.get(y * W + x);
+            let sum = sums.get(y * W + x);
             vec4(tone(sum.xyz / sum.w.max(1.0)), 1.0)
         });
 

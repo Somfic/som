@@ -161,6 +161,7 @@ impl Translator<'_> {
     /// `ty`'s members, as WGSL has them: each one's name, type and index among the MIR
     /// fields. `()` members aren't there.
     pub(crate) fn members(&mut self, ty: TypeId) -> Result<Vec<(String, TypeId, usize)>, NoGpu> {
+        let mut enum_ = false;
         let fields: Vec<(String, TypeId)> = match self.mir.types.get(ty).clone() {
             Ty::Struct(def, args) => {
                 let s = self.mir.struct_def(def, &args);
@@ -170,6 +171,7 @@ impl Translator<'_> {
                         None,
                     ));
                 }
+                enum_ = s.variants.is_some();
                 s.fields.clone()
             }
             Ty::Optional(inner) => vec![("has".into(), self.mir.types.bool), ("value".into(), inner)],
@@ -179,13 +181,31 @@ impl Translator<'_> {
         // The uniforms' textures and buffers are globals of their own.
         // Numbered first: an index is among all the MIR fields.
         let textures_apart = self.uniform_paths.contains_key(&ty);
-        Ok(fields
+        let mut members: Vec<(String, TypeId, usize)> = fields
             .into_iter()
             .enumerate()
             .filter(|(_, (_, t))| !(textures_apart && self.is_handle(*t)))
             .filter(|(_, (_, t))| !self.is_unit(*t))
             .map(|(i, (name, t))| (member(&name), t, i))
-            .collect())
+            .collect();
+        // An enum's layout is the GPU's own (one can't be in a buffer or the uniforms): the
+        // most aligned first, so there's no gap to pad. Metal can't have a constant with
+        // padding before a packed `vec3` (see `validate::metal_breaks`), which an enum's tag
+        // before its vectors would make.
+        if enum_ {
+            members.sort_by_key(|&(_, t, _)| std::cmp::Reverse(self.alignment(t)));
+        }
+        Ok(members)
+    }
+
+    /// How `ty`'s members are aligned in WGSL, roughly: a struct or array as the most.
+    fn alignment(&self, ty: TypeId) -> u32 {
+        match self.vector(ty).or_else(|| self.small_array(ty)) {
+            Some((_, 2)) => 8,
+            Some(_) => 16,
+            None if matches!(self.scalar(ty), Ok(Some(_))) => 4,
+            None => 16,
+        }
     }
 
     /// The name of WGSL member `index` of `ty`.
@@ -301,7 +321,8 @@ impl Translator<'_> {
             .map(|ch| if ch.is_ascii_alphanumeric() || ch == '_' { ch } else { '_' })
             .collect();
         let name = self.unique(base);
-        self.consts.push(format!("const {name}: {ty} = {value};"));
+        let keyword = if self.private.contains(&init) { "var<private>" } else { "const" };
+        self.consts.push(format!("{keyword} {name}: {ty} = {value};"));
         self.const_names.insert(init, name.clone());
         Ok(name)
     }

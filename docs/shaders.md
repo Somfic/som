@@ -323,10 +323,10 @@ The translation is MIR → WGSL, function by function:
 
 | MIR | WGSL |
 |---|---|
-| struct / enum / optional / range | struct (an enum's tag is a `u32`) |
+| struct / enum / optional / range | struct (an enum's tag is a `u32`; its members most aligned first, since its layout is the GPU's own) |
 | `Vector<N, T>`, `[T; 2..4]` | WGSL's own `vecN<T>`; std's `+ - * /` (of two vectors, or a vector and a number either way round), `.x`/`.xy`…, `magnitude`, `normalized` are WGSL's operators, swizzles, `length` and `normalize`; `vec3(0.5)` is `vec3<f32>(0.5)`; `dot`, `cross`, `mix`, `clamp`, `min`, `max`, `abs`, `pow`, `sqrt`, `floor`, `ceil`, `fract`, `exp`, `sin` and `cos` are WGSL's functions, given vectors for a number where WGSL wants them |
 | `[T; N]` | `array<T, N>` |
-| a `@const` | a struct or array one: a WGSL `const` of the same name, declared once (`const BALLS: array<Ball, 3> = …;`), and a variable only ever holding it read as it (`BALLS[i]`, not a copy first); a number or vector one: its value, written where it's used. One `@shader(f)` needs while constants are still being worked out is worked out first |
+| a `@const` | a struct or array one: a WGSL `const` of the same name, declared once (`const BALLS: array<Ball, 3> = …;`), or a `var<private>` if it has padding before a packed `vec3`, which naga's Metal backend writes as a constant Metal refuses (`validate::metal_breaks`), and a variable only ever holding it read as it (`BALLS[i]`, not a copy first); a number or vector one: its value, written where it's used. One `@shader(f)` needs while constants are still being worked out is worked out first |
 | `&T` param | `T` (a copy: nothing changes it during the call) |
 | `&mut T` param | `ptr<function, T>`, given `&place` and read through `(*p)` |
 | local reference | the place it refers to, written out; indexes it reads are copied where it's made |
