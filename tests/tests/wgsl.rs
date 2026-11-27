@@ -69,3 +69,13 @@ fn constants_are_ones_metal_can_have() {
     assert!(wgsl.contains("const FINISHES: "), "{wgsl}");
     assert!(wgsl.contains("var<private> GAPPED: "), "{wgsl}");
 }
+
+/// A kernel given the item as it is reads it from the buffer it writes, at its own index.
+#[test]
+fn an_updating_kernel_reads_its_own_item() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/shaders/kernel_update.som");
+    let program = som_driver::check(&path, &Default::default()).expect("it compiles");
+    let wgsl = &program.shaders.first().expect("one kernel").wgsl;
+    let main = &wgsl[wgsl.find("fn cs_main").expect("an entry point")..];
+    assert!(main.contains("(i, som_load_som_out(i * 4u))"), "{main}");
+}

@@ -1,8 +1,9 @@
 //! Compute kernels, and storage buffers (`gpu::Buffer<T>`), in WGSL.
 //!
 //! A kernel runs once for each item of the buffer it fills: given the item's index (and its
-//! uniforms), it gives the item. `cs_main` calls it for every index below the buffer's
-//! length and stores what it gives.
+//! uniforms), it gives the item. One that updates the buffer is also given the item as it
+//! is, read from the same buffer: each only sees its own, so none waits on another. `cs_main`
+//! calls it for every index below the buffer's length and stores what it gives.
 //!
 //! A buffer is declared as `array<u32>`, its items laid out as C lays them out, so the host
 //! copies a som array in and out as it is. Each item is read and written word by word, by
@@ -47,7 +48,7 @@ impl Translator<'_> {
             Some(msg![
                 "a kernel takes the index of the item it gives, a ",
                 code("usize"),
-                ", and may take a ",
+                "; it may take the item as it is, to update it; and a ",
                 code("&"),
                 " to a struct of uniforms"
             ])
@@ -65,6 +66,7 @@ impl Translator<'_> {
         let mut uniforms = None;
         let mut args = Vec::new();
         let mut index = false;
+        let mut updates = false;
         for (i, &param) in func.params.iter().enumerate() {
             let param_span = body.locals[Local::new(i + 1)].span.clone();
             if self.is_unit(param) {
@@ -82,6 +84,9 @@ impl Translator<'_> {
             if matches!(self.mir.types.get(param), Ty::Int(IntTy::USize | IntTy::U32)) && !index {
                 index = true;
                 args.push(Arg::Index);
+            } else if param == ret && index && !updates {
+                updates = true;
+                args.push(Arg::Item);
             } else if let Some(to) = lent
                 && uniforms.replace(to).is_none()
             {
@@ -107,6 +112,10 @@ impl Translator<'_> {
         for arg in args {
             match arg {
                 Arg::Index => texts.push("i".to_string()),
+                Arg::Item => {
+                    let load = self.load(ret, OUT).map_err(|no| no.at(&span, msg!["it's given a ", self.ty_part(ret)]))?;
+                    texts.push(format!("{load}(i * {item}u)"));
+                }
                 // Read where they are, not passed.
                 Arg::Uniforms(i) => self.entry_bound.push((i, String::new())),
             }
@@ -281,6 +290,8 @@ impl Translator<'_> {
 /// What a kernel's parameter is given.
 enum Arg {
     Index,
+    /// The item as it is, to update.
+    Item,
     /// The `&` to its uniforms, by the parameter's index.
     Uniforms(usize),
 }

@@ -36,9 +36,9 @@ fn fibonacci(n: u32) -> u32 {
 
 fn main() {
     let mut gpu = wgpu::Gpu::headless();
-    let numbers: gpu::Buffer<u32> = gpu.buffer(COUNT);
+    let mut numbers: gpu::Buffer<u32> = gpu.buffer(COUNT);
     let mut kernel = wgpu::Kernel::empty();
-    kernel.fill(&mut gpu, &numbers, (i) => fibonacci(i as u32));
+    kernel.fill(&mut gpu, &mut numbers, (i) => fibonacci(i as u32));
 
     let mut back: [u32; COUNT] = [0; COUNT];
     gpu.read(&numbers, &mut back);

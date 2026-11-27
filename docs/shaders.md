@@ -49,7 +49,7 @@ struct of the program's own is set field by field (`camera.pos`). Captures have 
 since each is a value for the GPU. A closure captures the parts of a variable it reads when
 the variable itself doesn't copy, so `g.camera` and `g.level.texture` inside it capture
 those two, not all of `g`. A part that doesn't copy is still lent, and an error says what to
-capture instead.
+capture instead, except a `Buffer` or `Texture`, which is bound the same either way.
 
 Each closure written out is its own shader (its own type), compiled once. `wgpu::Shader`
 loads it the first time it's drawn, which is why `Shader::empty()` is written before the loop
@@ -160,15 +160,26 @@ a `gpu::Buffer<T>` among them is read with `get`:
 
 ```som
 let input = gpu.upload(&numbers);                 // a gpu::Buffer<f32>
-let output: gpu::Buffer<f32> = gpu.buffer(1000);
+let mut output: gpu::Buffer<f32> = gpu.buffer(1000);
 let mut double = wgpu::Kernel::empty();
-double.fill(&mut gpu, &output, (i) => input.get(i) * 2.0 + 1.0);
+double.fill(&mut gpu, &mut output, (i) => input.get(i) * 2.0 + 1.0);
 gpu.read(&output, &mut back);
 ```
 
+A kernel made with `Kernel::updating()` is given the item as it is too, `(i, item) => …`, and
+`update`s the buffer in place: `example/pathtracer` adds each frame's light to its sums this
+way. Each invocation only sees its own item, so they can all run at once. One that reads
+other items of the buffer, like `example/life`'s step reading a cell's neighbours, fills
+another buffer instead.
+
+A buffer doesn't copy, and what writes it takes it as `&mut`. A closure captures a buffer by
+reference, so a kernel that reads the buffer it fills, which the GPU refuses (a buffer is
+either read or written in one dispatch), is a borrow error:
+`k.fill(&mut gpu, &mut sums, (i) => sums.get(i) + 1.0)` lends `sums` twice.
+
 `gpu::kernel(f)` is its WGSL: `cs_main`, 64 threads to a group, storing what the closure gives
 at `i` for each `i` below the buffer's length (or a function marked `@compute`, taking the
-index and a `&` to a struct of uniforms). A shader can capture a buffer too: `example/life`
+index, the item if it updates, and a `&` to a struct of uniforms). A shader can capture a buffer too: `example/life`
 steps the Game of Life with kernels and draws it with a shader, all reading buffers that
 never leave the GPU.
 

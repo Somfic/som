@@ -25,7 +25,7 @@ fn main() {
     let mut next: gpu::Buffer<i32> = gpu.buffer(W * H);
     let mut step = wgpu::Kernel::empty();
     let mut seed = wgpu::Kernel::empty();
-    let mut paint = wgpu::Kernel::empty();
+    let mut paint = wgpu::Kernel::updating();
     let mut board = wgpu::Shader::empty();
     let mut hud = wgpu::Painter::new(&mut gpu);
     let mut generation = 0;
@@ -57,7 +57,7 @@ fn main() {
             generation = 0;
             let salt = seeds;
             let empty = clear;
-            seed.fill(&mut gpu, &now, (i) => {
+            seed.fill(&mut gpu, &mut now, (i) => {
                 let mut h = i as u32 ^ (salt as u32 * 2654435761);
                 h = (h ^ (h >> 16)) * 2246822507;
                 h = (h ^ (h >> 13)) * 3266489909;
@@ -75,11 +75,10 @@ fn main() {
         let my = mouse.y * H as f32;
         let alive = gpu.left_held();
         if alive || gpu.right_held() {
-            let board_now = now;
-            paint.fill(&mut gpu, &next, (i) => {
+            // Each cell only changes by itself: in place.
+            paint.update(&mut gpu, &mut now, (i, cell) => {
                 let dx = (i % W) as f32 + 0.5 - mx;
                 let dy = (i / W) as f32 + 0.5 - my;
-                let cell = board_now.get(i);
                 if dx * dx + dy * dy > BRUSH * BRUSH {
                     cell
                 } else if alive {
@@ -90,16 +89,13 @@ fn main() {
                     cell
                 }
             });
-            let filled = next;
-            next = now;
-            now = filled;
         }
 
-        // `speed` generations a frame, each read from one board and written to the other.
+        // `speed` generations a frame, each read from one board and written to the other: a
+        // cell's next depends on those around it, so it can't change in place.
         let generations = if paused { 0 } else { speed };
         for _ in 0..generations {
-            let board_now = now;
-            step.fill(&mut gpu, &next, (i) => {
+            step.fill(&mut gpu, &mut next, (i) => {
                 let x = (i % W) as i32;
                 let y = (i / W) as i32;
                 let mut around = 0;
@@ -108,13 +104,13 @@ fn main() {
                         if dx != 1 || dy != 1 {
                             let nx = (x + dx - 1 + W as i32) % W as i32;
                             let ny = (y + dy - 1 + H as i32) % H as i32;
-                            if board_now.get((ny * W as i32 + nx) as usize) > 0 {
+                            if now.get((ny * W as i32 + nx) as usize) > 0 {
                                 around = around + 1;
                             }
                         }
                     }
                 }
-                let cell = board_now.get(i);
+                let cell = now.get(i);
                 if cell > 0 {
                     // Alive: it lives on with two or three around, older; or it dies.
                     if around == 2 || around == 3 { if cell < 1000 { cell + 1 } else { cell } } else { -1 }
@@ -134,7 +130,6 @@ fn main() {
 
         // Drawing: the newborn white, cooling to amber, then teal as they age; the dead
         // leave a fading violet trail. The brush shows where the mouse is.
-        let shown = now;
         let time = gpu.time();
         let still = paused;
         board.fullscreen(&mut gpu, (frag) => {
@@ -143,7 +138,7 @@ fn main() {
             let x = fx as usize;
             let y = fy as usize;
             let at = (if y < H { y } else { H - 1 }) * W + (if x < W { x } else { W - 1 });
-            let cell = shown.get(at);
+            let cell = now.get(at);
             let mut colour = vec3(0.03, 0.035, 0.06 + 0.04 * frag.uv.y);
             if cell > 0 {
                 let young = vec3(1.0, 0.97, 0.85);

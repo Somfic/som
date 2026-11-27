@@ -86,12 +86,13 @@ impl<U> Shader<U> {
 /// so the host copies an array of `T`s in and out as it is; they're made of 4-byte numbers
 /// (`f32`, `i32`, `u32`, and vectors, arrays and structs of them). Which buffer it is, `id`,
 /// is the graphics library's.
+///
+/// It doesn't copy: what writes it takes it as `&mut`, so the borrow checker sees a kernel
+/// that reads the buffer it fills, which the GPU can't do.
 pub struct Buffer<T> {
     pub id: u32,
     pub len: usize,
 }
-
-impl<T> Copy for Buffer<T> {}
 
 impl<T> Buffer<T> {
     /// Item `i`. Only on the GPU, where the items are: the host reads them back.

@@ -239,6 +239,10 @@ impl Translator<'_> {
                     true => msg!["it captures ", code(name)],
                     false => msg!["its uniforms include ", field(format!("{struct_name}.{name}"))],
                 };
+                // A buffer captured without copying: bound as it would be if it copied.
+                if self.is_handle(member_ty) {
+                    continue;
+                }
                 // Captured without copying: a reference, which the GPU can't be given.
                 if let Ty::Ref { to, .. } = *self.mir.types.get(member_ty) {
                     let index = fields.iter().position(|(n, _)| n == name).expect("its own field");
@@ -281,8 +285,13 @@ impl Translator<'_> {
         self.uniform_nodes.insert(path.to_string(), UniformNode { ty, value, kind });
     }
 
-    /// What's bound apart from the uniform buffer: a texture or a storage buffer.
+    /// What's bound apart from the uniform buffer: a texture or a storage buffer, or a
+    /// reference to one, as a closure captures a buffer, which doesn't copy.
     pub(crate) fn is_handle(&self, ty: TypeId) -> bool {
+        let ty = match *self.mir.types.get(ty) {
+            Ty::Ref { to, .. } => to,
+            _ => ty,
+        };
         self.is_lang(ty, LangStruct::Texture) || self.is_lang(ty, LangStruct::Buffer)
     }
 
@@ -364,6 +373,11 @@ impl Translator<'_> {
     /// Uniform `ty` at `path`, `depth` structs in: its members added to `w`, and the value
     /// made from them, or `None` for a texture.
     fn wgsl_leaf(&mut self, w: &mut Wgsl, ty: TypeId, path: &str, depth: usize) -> Result<Option<String>, NoGpu> {
+        // A buffer a closure captures: the buffer, read through the reference.
+        let ty = match *self.mir.types.get(ty) {
+            Ty::Ref { to, .. } if self.is_handle(to) => to,
+            _ => ty,
+        };
         if self.is_lang(ty, LangStruct::Texture) {
             let name = self.unique(format!("tex_{}", ident(path)));
             self.textures.insert(path.to_string(), name.clone());

@@ -227,10 +227,9 @@ fn main() {
     let mut gpu = wgpu::Gpu::open("pathtracer", 1280, 720);
     gpu.say("pathtracer: drag to look around, Up/Down to come closer or go back");
 
-    // Each pixel's light summed over its paths, and how many: one board read, the other written.
+    // Each pixel's light summed over its paths, and how many.
     let mut sums: gpu::Buffer<Vec4> = gpu.buffer(W * H);
-    let mut spare: gpu::Buffer<Vec4> = gpu.buffer(W * H);
-    let mut trace = wgpu::Kernel::empty();
+    let mut trace = wgpu::Kernel::updating();
     let mut show = wgpu::Shader::empty();
     let mut hud = wgpu::Painter::new(&mut gpu);
 
@@ -261,7 +260,7 @@ fn main() {
         let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized;
         let up = right.cross(forward);
 
-        trace.fill(&mut gpu, &spare, (i) => {
+        trace.update(&mut gpu, &mut sums, (i, sum) => {
             let mut rng = hash(i as u32 * 1973 + frame * 9277 + 26699);
             let x = (i % W) as f32;
             let y = (i / W) as f32;
@@ -275,12 +274,9 @@ fn main() {
                 light += radiance(Ray { origin: eye, dir }, &mut rng).min(vec3(20.0));
             }
             // Moving starts the sums again: from nothing, rather than what came before.
-            let sum = if frame == 0 { vec4(0.0) } else { sums.get(i) };
-            sum + vec4(light, PER_FRAME as f32)
+            let before = if frame == 0 { vec4(0.0) } else { sum };
+            before + vec4(light, PER_FRAME as f32)
         });
-        let filled = spare;
-        spare = sums;
-        sums = filled;
         frame += 1;
 
         show.fullscreen(&mut gpu, (frag) => {

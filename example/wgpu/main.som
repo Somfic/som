@@ -100,9 +100,9 @@ fn checked(gpu: &mut wgpu::Gpu) {
         numbers[i] = i as f32;
     }
     let input = gpu.upload(&numbers);
-    let output: gpu::Buffer<f32> = gpu.buffer(1000);
+    let mut output: gpu::Buffer<f32> = gpu.buffer(1000);
     let mut double = wgpu::Kernel::empty();
-    double.fill(gpu, &output, (i) => input.get(i) * 2.0 + 1.0);
+    double.fill(gpu, &mut output, (i) => input.get(i) * 2.0 + 1.0);
     let mut back: [f32; 1000] = [0.0; 1000];
     gpu.read(&output, &mut back);
     for i in 0..back.len {
