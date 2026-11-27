@@ -25,7 +25,7 @@ fn main() {
     let mut next: gpu::Buffer<i32> = gpu.buffer(W * H);
     let mut step = wgpu::Kernel::empty();
     let mut seed = wgpu::Kernel::empty();
-    let mut paint = wgpu::Kernel::updating();
+    let mut paint = wgpu::Kernel::empty();
     let mut board = wgpu::Shader::empty();
     let mut hud = wgpu::Painter::new(&mut gpu);
     let mut generation = 0;

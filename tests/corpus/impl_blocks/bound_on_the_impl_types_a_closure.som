@@ -1,0 +1,40 @@
+// expect: exit 18
+
+/// A bound on an impl's parameter, `F: fn(usize) -> T`, says what a closure given for `F`
+/// takes and gives, in each of the impl's methods: each has its own copy of `T` and `F`, and
+/// the bound is in terms of its own. Two impls with different bounds on `F` give a method each.
+struct Kernel<T, F> { runs: i32 }
+
+impl<T, F> Kernel<T, F> {
+    fn empty() -> Kernel<T, F> = Kernel { runs: 0 };
+}
+
+impl<T, F: fn(usize) -> T> Kernel<T, F> {
+    fn new() -> Kernel<T, F> = Kernel { runs: 0 };
+
+    fn fill(&mut self, items: &mut [T], kernel: F) {
+        for i in 0..items.len { items[i] = kernel(i); }
+        self.runs += 1;
+    }
+}
+
+impl<T: Copy, F: fn(usize, T) -> T> Kernel<T, F> {
+    fn update(&mut self, items: &mut [T], kernel: F) {
+        for i in 0..items.len { items[i] = kernel(i, items[i]); }
+        self.runs += 1;
+    }
+}
+
+fn main() -> i32 {
+    let mut xs = [0, 0, 0];
+    let mut filler = Kernel::empty();
+    filler.fill(&mut xs, (i) => i as i32 * 2);
+    let mut updater = Kernel::empty();
+    updater.update(&mut xs, (i, x) => x + i as i32);
+    // Made by a function of the bounded impl itself: its bound is its own too.
+    let mut ys: [u32; 2] = [1, 2];
+    let mut k = Kernel::new();
+    k.fill(&mut ys, (i) => i as u32 + 7);
+    // 6 + 8 + 3 runs + 1
+    xs[2] + ys[1] as i32 + filler.runs + updater.runs + k.runs + 1
+}

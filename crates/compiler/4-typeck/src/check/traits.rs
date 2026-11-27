@@ -525,6 +525,33 @@ impl Checker<'_> {
         }
     }
 
+    /// `ty`, a bound of `param`, in terms of the parameters of the method `param` is of. Each
+    /// method of an impl has its own copies of the impl's parameters, but a bound written on
+    /// the impl, `impl<T, F: fn(usize) -> T>`, is one type for all of them, resolved to one
+    /// method's `T`: each other method's copy of a parameter of the impl is its own.
+    fn in_own_method(&mut self, param: DefId, ty: TypeId) -> TypeId {
+        let names = self.names;
+        let DefKind::TypeParam { func, .. } = names.def(param).kind else {
+            return ty;
+        };
+        let Some(block) = names.impl_of(func) else {
+            return ty;
+        };
+        let block = &names.impls[block];
+        let shared = block.params.len();
+        let own = names.type_params(func);
+        let mut subst = Vec::new();
+        let others = (block.methods.iter())
+            .filter(|&&other| other != func)
+            .map(|&other| &names.type_params(other)[..shared.min(names.type_params(other).len())]);
+        for theirs in std::iter::once(&block.params[..]).chain(others) {
+            for (&theirs, &mine) in theirs.iter().zip(own) {
+                subst.push((theirs, self.u.intern(Ty::Param(mine))));
+            }
+        }
+        if subst.is_empty() { ty } else { self.substitute(ty, &subst) }
+    }
+
     /// `ty`, written in a trait in terms of its own `Self` and parameters, `fn(&Self::Item) ->
     /// bool` of a `type Predicate`, in terms of those of its method that `param` is of.
     fn of_trait_in_method(&mut self, param: DefId, ty: TypeId) -> TypeId {
@@ -606,6 +633,7 @@ impl Checker<'_> {
             let written = names.signature(param).expect("listed as called");
             let signature = self.lower(written);
             let signature = self.of_trait_in_method(param, signature);
+            let signature = self.in_own_method(param, signature);
             self.signatures.insert(param, signature);
         }
     }
