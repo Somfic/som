@@ -1,0 +1,18 @@
+// expect: exit 9
+
+/// `n % len` of an unsigned `n` is below `len`, whatever `n` is: a closure's parameter, a
+/// call's result, or either cast to `usize`. And inside a closure, what's checked of its
+/// parameter is known, as of any variable.
+@const CORNERS: [i32; 4] = [1, 2, 3, 4];
+
+fn hash(x: u32) -> u32 = x * 747796405 + 2891336453;
+
+fn apply<F: fn(usize) -> i32>(f: F) -> i32 = f(6);
+
+fn main() -> i32 {
+    let a = apply((i) => CORNERS[i % 4]);
+    let b = CORNERS[(hash(7) % 4) as usize];
+    let c = apply((i) => if i < 4 { CORNERS[i] } else { 0 });
+    // 3 + CORNERS[hash(7) % 4] + 0
+    a + b + c - CORNERS[(hash(7) % 4) as usize] + 6
+}

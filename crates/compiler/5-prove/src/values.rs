@@ -151,9 +151,10 @@ impl Prover<'_> {
 
     fn var_value(&mut self, def: DefId) -> Option<Value<Place>> {
         let value = match self.names.def(def).kind {
-            DefKind::Local(_) | DefKind::Param { .. } | DefKind::Binding(_) => {
-                Value::place(Place::var(def))
-            }
+            DefKind::Local(_)
+            | DefKind::Param { .. }
+            | DefKind::ClosureParam { .. }
+            | DefKind::Binding(_) => Value::place(Place::var(def)),
             // `W`, of `@const W = 60;`; or, for one whose value runs code, worked out after
             // this, a value nothing changes: what's checked of it holds.
             DefKind::Const(c) => match self.const_int(self.ast.consts[c].value) {
@@ -346,8 +347,19 @@ impl Prover<'_> {
                 let (a, b) = (self.range_of(lhs)?, self.range_of(rhs)?);
                 arithmetic_range(op, a, b)?
             }
+            // `(h % 4) as usize`: the same number, where every value it can be fits.
+            Expr::Cast { value, .. } if self.is_integer(value) => {
+                let (min, max) = self.int_limits(expr)?;
+                match self.range_of(value) {
+                    Some((least, most)) if min <= least && most <= max => (least, most),
+                    _ => (min, max),
+                }
+            }
             _ => {
-                let value = self.known_value(expr)?;
+                // Nothing known of it, `hash(x)`: as far as its type goes.
+                let Some(value) = self.known_value(expr) else {
+                    return self.int_limits(expr);
+                };
                 if value.is_number() {
                     (value.offset, value.offset)
                 } else {
