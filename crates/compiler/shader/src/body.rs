@@ -941,6 +941,27 @@ impl Body<'_> {
         };
         // What it takes and gives has to be on the GPU: said at the call, not inside it.
         // A buffer's item: read word by word, by a function made for the buffer.
+        // An image's item nearest a `uv`: its height is how many rows its buffer holds.
+        if callee.name.starts_with("som::gpu::Image::sample<") {
+            let ret = callee.ret;
+            let texts = (args.iter())
+                .map(|op| self.operand(t, op))
+                .collect::<Result<Vec<_>, _>>()?;
+            let [image, uv] = &texts[..] else {
+                unreachable!("`sample` takes the image and a `uv`")
+            };
+            let width = t.image_widths.get(image).cloned().expect("an image is read where it's bound");
+            let words = t.words(ret).map_err(|no| self.no_gpu(no, None))?;
+            let height = format!("(arrayLength(&{image}) / {words}u / {width})");
+            // A float below 0 becomes 0 as a `u32`; past the far edge, the last.
+            let x = format!("min(u32({uv}.x * f32({width})), {width} - 1u)");
+            let y = format!("min(u32({uv}.y * f32({height})), {height} - 1u)");
+            let index = format!("({y} * {width} + {x})");
+            return (t.buffer_get(ret, image, &index)).map_err(|no| {
+                let what = msg![code("sample(…)"), " gives a ", t.ty_part(ret)];
+                self.no_gpu(no, Some(what))
+            });
+        }
         // An image's item at a position: the one that many rows and columns in.
         if callee.name.starts_with("som::gpu::Image::get<") {
             let ret = callee.ret;

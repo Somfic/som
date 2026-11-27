@@ -142,6 +142,17 @@ impl<T> Image<T> {
             @fail("an image is only read on the GPU");
         }
     }
+
+    /// The item nearest `uv`, each from 0 to 1 across and down, as a `Texture` is sampled:
+    /// the image drawn over what a fragment shader draws, `image.sample(frag.uv)`. Past an
+    /// edge, the item at it. Only on the GPU.
+    pub fn sample(&self, uv: Vector<2, f32>) -> T {
+        @if GPU {
+            return som::mem::zeroed();
+        } else {
+            @fail("an image is only read on the GPU");
+        }
+    }
 }
 
 impl<T> From<&Image<T>> for Uniform {
