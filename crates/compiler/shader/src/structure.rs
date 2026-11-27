@@ -322,6 +322,36 @@ impl Graph {
                     None => break,
                 }
             }
+            // A `break` with work before it, `if a { if b { … } break; }`: the blocks from
+            // where it leaves the loop to where the loop ends are the loop's, when they only
+            // lead there and only the loop leads to them.
+            if let Some(&natural) = succs[header].iter().find(|s| !body.contains(s)) {
+                for e in exits.clone() {
+                    if e == natural {
+                        continue;
+                    }
+                    let mut region = HashSet::new();
+                    let mut stack = vec![e];
+                    let mut fits = true;
+                    while let Some(b) = stack.pop() {
+                        if b == natural || region.contains(&b) {
+                            continue;
+                        }
+                        if body.contains(&b) || matches!(kinds[b], End::Return) || region.len() > n {
+                            fits = false;
+                            break;
+                        }
+                        region.insert(b);
+                        stack.extend(succs[b].iter().copied());
+                    }
+                    let entered_inside = (region.iter())
+                        .all(|&b| preds[b].iter().all(|p| body.contains(p) || region.contains(p)));
+                    if fits && entered_inside {
+                        body.extend(region);
+                    }
+                }
+                exits = leaving(&body);
+            }
             // A `return` from inside it isn't a way out it has to be laid out around: its own
             // way out is the one that isn't, or the header's.
             if exits.len() > 1 {

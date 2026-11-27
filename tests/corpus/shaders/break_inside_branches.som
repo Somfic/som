@@ -36,8 +36,29 @@ fn in_match(u: &Uniforms) -> f32 {
     s
 }
 
+/// Work before a `break`, `if seen { … } break;`: it's the loop's, leading to where it ends.
+fn work_then_break(u: &Uniforms) -> f32 {
+    let mut s = 0.0;
+    let mut seen = true;
+    for _ in 0..10 {
+        match kind(u) {
+            Kind::Light => {
+                if seen { s += 1.0; }
+                break;
+            }
+            Kind::Matte => {
+                s += 1.0;
+                seen = false;
+            }
+            Kind::Metal => { s += 2.0; }
+        }
+        s *= 0.5;
+    }
+    s
+}
+
 @fragment
-fn shade(frag: Fragment, u: &Uniforms) -> Vector<4, f32> = vec4(nested(u), in_match(u), 0.0, 1.0);
+fn shade(frag: Fragment, u: &Uniforms) -> Vector<4, f32> = vec4(nested(u), in_match(u), work_then_break(u), 1.0);
 
 fn main() -> i32 {
     let source = @shader(shade);
