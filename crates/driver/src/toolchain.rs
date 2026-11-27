@@ -17,10 +17,27 @@ pub use som_lang::{BUILD_DIR, IMPORTS_DIR};
 
 pub const C_COMPILER_VAR: &str = "SOM_CC";
 pub const DEFAULT_C_COMPILER: &str = "cc";
+pub const ZIG_C_COMPILER: &str = "zig cc";
 
-/// `$SOM_CC`, or `cc`.
+/// `$SOM_CC`, or `zig cc` if zig is installed, or the system's `cc`. Zig is preferred: it
+/// can read headers on every system, and cross-compile, where `cc` may be gcc or missing.
 pub fn c_compiler() -> String {
-    std::env::var(C_COMPILER_VAR).unwrap_or_else(|_| DEFAULT_C_COMPILER.into())
+    if let Ok(cc) = std::env::var(C_COMPILER_VAR) {
+        return cc;
+    }
+    if on_path("zig") {
+        return ZIG_C_COMPILER.into();
+    }
+    DEFAULT_C_COMPILER.into()
+}
+
+/// Whether `program` is in one of the `$PATH` directories.
+fn on_path(program: &str) -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let file = format!("{program}{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(&path).any(|dir| dir.join(&file).is_file())
 }
 
 /// som integers wrap on overflow, and som's extern declarations are the only ones that count.

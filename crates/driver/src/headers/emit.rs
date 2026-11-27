@@ -312,7 +312,12 @@ impl Emitter<'_> {
 fn enum_typedefs(decls: &[Value]) -> HashMap<&str, &str> {
     let mut typedefs = HashMap::new();
     for decl in decls.iter().filter(|d| d["kind"] == "TypedefDecl") {
-        let owned = &decl["inner"][0]["ownedTagDecl"];
+        // clang 21 and later name it as the type's `decl`, marked as owned.
+        let ty = &decl["inner"][0];
+        let owned = match ty["isTagOwned"] == true {
+            true => &ty["decl"],
+            false => &ty["ownedTagDecl"],
+        };
         if owned["kind"] == "EnumDecl"
             && let (Some(id), Some(name)) = (owned["id"].as_str(), decl["name"].as_str())
         {
