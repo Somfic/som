@@ -245,6 +245,37 @@ fn a_reference_to_a_copy_where_the_value_is_expected_can_be_dereferenced() {
     );
 }
 
+/// `source` with its one mismatch's fix made.
+fn mismatch_fixed(source: &str) -> String {
+    let [TypeError::Mismatch { fix: Some(fix), .. }] = &errors(source)[..] else {
+        panic!("{:?}", errors(source));
+    };
+    let mut edits = fix.edits.clone();
+    edits.sort_by_key(|(span, _)| std::cmp::Reverse(span.start_offset));
+    let mut fixed = source.to_string();
+    for (span, text) in edits {
+        fixed.replace_range(span.start_offset..span.start_offset + span.length, &text);
+    }
+    fixed
+}
+
+#[test]
+fn a_borrow_where_the_value_is_expected_loses_its_ampersand() {
+    // Not `*&x`: the `&` goes, and the parentheses it needed with it.
+    assert_eq!(
+        mismatch_fixed("fn f(x: i32) -> i32 { x } fn main() { let n: i32 = 1; f(&n); }"),
+        "fn f(x: i32) -> i32 { x } fn main() { let n: i32 = 1; f(n); }"
+    );
+    assert_eq!(
+        mismatch_fixed("fn f(x: i32) -> i32 { x } fn main() { let n: i32 = 1; f(&(n + 1)); }"),
+        "fn f(x: i32) -> i32 { x } fn main() { let n: i32 = 1; f(n + 1); }"
+    );
+    assert_eq!(
+        mismatch_fixed("fn f(x: i32) -> i32 { x } fn main() { let mut n: i32 = 1; f(&mut n); }"),
+        "fn f(x: i32) -> i32 { x } fn main() { let mut n: i32 = 1; f(n); }"
+    );
+}
+
 #[test]
 fn a_reference_to_a_type_parameter_needs_copy_first() {
     // Requiring `T: Copy` needs the standard library's `Copy`, which these tests don't load:
