@@ -172,6 +172,25 @@ way. Each invocation only sees its own item, so they can all run at once. One th
 other items of the buffer, like `example/life`'s step reading a cell's neighbours, fills
 another buffer instead.
 
+For pixels or a board's cells there's `gpu::Image<T>`, `gpu.image(W, H)`: `width` × `height`
+items, row after row. `fill` and `update` of an image give the kernel each item's position, a
+`Vec2i` column and row, instead of its index (`(p) => …`, `(p, item) => …`), and an image a
+kernel or shader captures is read with `get(p)` or `get(x, y)`:
+
+```som
+let mut now: gpu::Image<i32> = gpu.image(W, H);
+step.fill(&mut gpu, &mut next, (p) => {
+    let left = now.get((p.x + W as i32 - 1) % W as i32, p.y);
+    …
+});
+```
+
+Which `fill` is meant is chosen by the buffer's type: a closure whose parameters aren't
+written is checked once one is chosen, as that one wants. In WGSL the position is
+`vec2<i32>(i32(i % som_u.som_width), i32(i / som_u.som_width))`, the width the host gives
+after the uniforms; a captured image is a storage buffer and its own `…_width` uniform, and
+`get(x, y)` reads item `y * width + x`.
+
 A buffer doesn't copy, and what writes it takes it as `&mut`. A closure captures a buffer by
 reference, so a kernel that reads the buffer it fills, which the GPU refuses (a buffer is
 either read or written in one dispatch), is a borrow error:

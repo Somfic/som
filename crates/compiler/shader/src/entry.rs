@@ -292,7 +292,9 @@ impl Translator<'_> {
             Ty::Ref { to, .. } => to,
             _ => ty,
         };
-        self.is_lang(ty, LangStruct::Texture) || self.is_lang(ty, LangStruct::Buffer)
+        self.is_lang(ty, LangStruct::Texture)
+            || self.is_lang(ty, LangStruct::Buffer)
+            || self.is_lang(ty, LangStruct::Image)
     }
 
     /// The error for uniform `what`, of type `ty`, which the host can't set.
@@ -355,6 +357,10 @@ impl Translator<'_> {
             };
             self.uniform_node("", ty, value, UniformKind::Struct);
         }
+        // A kernel over an image: its width, after every uniform, as the host gives it.
+        if self.position_width {
+            w.members.push(self.member_line(crate::compute::WIDTH, "u32"));
+        }
         let mut globals = String::new();
         if !w.members.is_empty() {
             globals.push_str(&self.struct_text("SomUniforms", &w.members));
@@ -382,6 +388,17 @@ impl Translator<'_> {
             let name = self.unique(format!("tex_{}", ident(path)));
             self.textures.insert(path.to_string(), name.clone());
             w.bound.push(format!("var {name}: texture_2d<f32>"));
+            self.uniform_node(path, ty, name, UniformKind::Member);
+            return Ok(None);
+        }
+        // An image: a storage buffer, and its width, which the host gives after binding it.
+        if self.is_lang(ty, LangStruct::Image) {
+            let name = self.unique(format!("buf_{}", ident(path)));
+            self.textures.insert(path.to_string(), name.clone());
+            w.bound.push(format!("var<storage, read> {name}: array<u32>"));
+            let width = format!("{}_width", ident(path));
+            w.members.push(self.member_line(&width, "u32"));
+            self.image_widths.insert(name.clone(), format!("som_u.{width}"));
             self.uniform_node(path, ty, name, UniformKind::Member);
             return Ok(None);
         }

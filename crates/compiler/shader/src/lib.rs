@@ -168,6 +168,8 @@ fn translate<'a>(
         consts: Vec::new(),
         const_names: HashMap::new(),
         private,
+        image_widths: HashMap::new(),
+        position_width: false,
         textures: HashMap::new(),
         loads: HashMap::new(),
         bindings: 0,
@@ -239,6 +241,10 @@ pub(crate) struct Translator<'a> {
     /// The `@const`s, by initializer, declared as `var<private>`: each invocation's own copy,
     /// made where it starts, rather than one for the whole program.
     pub private: HashSet<FuncId>,
+    /// Each image among the uniforms, by its storage buffer's global: where its width is read.
+    pub image_widths: HashMap<String, String>,
+    /// The kernel is given positions in the image it fills: its width is the last uniform.
+    pub position_width: bool,
     /// Each texture and buffer among the uniforms, by its path (`camera.sky`): the global
     /// it's bound to.
     pub textures: HashMap<String, String>,

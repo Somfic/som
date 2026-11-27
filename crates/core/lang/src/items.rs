@@ -131,6 +131,9 @@ named_enum! {
         /// Items on the GPU, in a storage buffer: what a compute kernel fills, and a shader
         /// can read.
         Buffer = "Buffer",
+        /// A `Buffer` of `width` × `height` items, row after row: kernels over it are given
+        /// each item's position.
+        Image = "Image",
         /// What `T!` is: `Ok(T)`, or `Failed(Error)`.
         Outcome = "Outcome",
         /// Why a `T!` failed: the value `fail` was given, whatever its type.

@@ -575,11 +575,29 @@ impl Gpu {
         gpu::Buffer { id, len }
     }
 
+    /// Room on the GPU for `width` × `height` `T`s, row after row: an image of them.
+    pub fn image<T>(&mut self, width: usize, height: usize) -> gpu::Image<T> {
+        let id = self.storage((width * height * size_of<T>()) as u64);
+        gpu::Image { id, width, height }
+    }
+
     /// `items`, copied onto the GPU.
     pub fn upload<T>(&mut self, items: &[T]) -> gpu::Buffer<T> {
         let mut buffer: gpu::Buffer<T> = self.buffer(items.len);
         self.write(&mut buffer, items);
         buffer
+    }
+
+    /// Copies `items` into `image`, row after row from its top left.
+    pub fn write<T>(&mut self, image: &mut gpu::Image<T>, items: &[T]) {
+        let mut rows: gpu::Buffer<T> = gpu::Buffer { id: image.id, len: image.len };
+        self.write(&mut rows, items);
+    }
+
+    /// Copies `image`'s items back into `into`, row after row, as many as fit.
+    pub fn read<T>(&mut self, image: &gpu::Image<T>, into: &mut [T]) {
+        let rows: gpu::Buffer<T> = gpu::Buffer { id: image.id, len: image.len };
+        self.read(&rows, into);
     }
 
     /// Copies `items` into `buffer`, from its start.
@@ -823,6 +841,11 @@ fn pack(into: *, value: gpu::Uniform) {
         gpu::Uniform::Matrix(n) => p.columns(n),
         gpu::Uniform::Texture(t) => p.bind(t.id),
         gpu::Uniform::Buffer(id) => p.bind(BUFFER_ID | id),
+        gpu::Uniform::Image(id, width) => {
+            p.bind(BUFFER_ID | id);
+            p.align(4);
+            p.word(width);
+        }
     }
 }
 
@@ -1313,7 +1336,7 @@ impl<T, F: fn(usize) -> T> Kernel<T, F> {
     /// can read other buffers, but not `items`: one that builds on what's there takes another
     /// buffer to fill, or is `update`d.
     pub fn fill(&mut self, gpu: &mut Gpu, items: &mut gpu::Buffer<T>, kernel: F) {
-        self.run(gpu, items, kernel);
+        self.run(gpu, items.id, items.len, 0, kernel);
     }
 }
 
@@ -1321,19 +1344,40 @@ impl<T, F: fn(usize, T) -> T> Kernel<T, F> {
     /// Changes each item of `items` where it is: item `i` becomes what `kernel` gives for `i`
     /// and the item as it was. Each only sees its own, so they can all change at once.
     pub fn update(&mut self, gpu: &mut Gpu, items: &mut gpu::Buffer<T>, kernel: F) {
-        self.run(gpu, items, kernel);
+        self.run(gpu, items.id, items.len, 0, kernel);
+    }
+}
+
+impl<T, F: fn(Vec2i) -> T> Kernel<T, F> {
+    /// Fills `image`: the item at position `p` is what `kernel` gives for `p`.
+    pub fn fill(&mut self, gpu: &mut Gpu, image: &mut gpu::Image<T>, kernel: F) {
+        self.run(gpu, image.id, image.len, image.width, kernel);
+    }
+}
+
+impl<T, F: fn(Vec2i, T) -> T> Kernel<T, F> {
+    /// Changes each item of `image` where it is: the item at `p` becomes what `kernel` gives
+    /// for `p` and the item as it was.
+    pub fn update(&mut self, gpu: &mut Gpu, image: &mut gpu::Image<T>, kernel: F) {
+        self.run(gpu, image.id, image.len, image.width, kernel);
     }
 }
 
 impl<T, F> Kernel<T, F> {
-    fn run(&mut self, gpu: &mut Gpu, items: &mut gpu::Buffer<T>, kernel: F) {
+    /// Runs `kernel` over the `len` items of storage buffer `id`; over an image `width` wide,
+    /// given after its uniforms for it to work out each item's position, or else `0`.
+    fn run(&mut self, gpu: &mut Gpu, id: u32, len: usize, width: usize, kernel: F) {
         let mut packing = Packing::new();
         let into = &mut packing as *;
         self.shader.each(&kernel, (i, name, value) => pack(into, value));
+        if width > 0 {
+            packing.align(4);
+            packing.word(width as u32);
+        }
         if !self.loaded {
             self.load(gpu, gpu::kernel(&kernel), &packing);
         }
-        let group = self.bindings.group(gpu, &packing, items.id);
+        let group = self.bindings.group(gpu, &packing, id);
         let encoder_descriptor: WGPUCommandEncoderDescriptor = zeroed();
         let encoder = wgpu_device_create_command_encoder(gpu.device, &encoder_descriptor);
         let pass_descriptor: WGPUComputePassDescriptor = zeroed();
@@ -1341,7 +1385,7 @@ impl<T, F> Kernel<T, F> {
         wgpu_compute_pass_encoder_set_pipeline(pass, self.pipeline);
         let no_offsets: u32 = 0;
         wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 0, &no_offsets);
-        let groups = (items.len + 63) / 64;
+        let groups = (len + 63) / 64;
         wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups as u32, 1, 1);
         wgpu_compute_pass_encoder_end(pass);
         wgpu_compute_pass_encoder_release(pass);

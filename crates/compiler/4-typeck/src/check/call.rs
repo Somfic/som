@@ -191,8 +191,16 @@ impl Checker<'_> {
         args: &[Id<Expr>],
         expected: Option<TypeId>,
     ) -> TypeId {
-        // The arguments decide which, so they're worked out first, once.
-        let found: Vec<TypeId> = args.iter().map(|&a| self.infer(a)).collect();
+        // The arguments decide which, so they're worked out first, once; but a closure whose
+        // parameters aren't written says nothing until it's known what it's given, so it's
+        // checked once one is chosen, as that one wants.
+        let untyped: Vec<bool> = args.iter().map(|&a| self.untyped_closure(a)).collect();
+        let found: Vec<TypeId> = (args.iter().zip(&untyped))
+            .map(|(&a, &untyped)| match untyped {
+                true => self.u.fresh(VarKind::Any),
+                false => self.infer(a),
+            })
+            .collect();
         // So are the type arguments written out: only one taking as many fits.
         let written: Vec<TypeId> = written.iter().map(|&t| self.lower(t)).collect();
         // `Vector3::zero()`: one of the type the alias stands for.
@@ -226,8 +234,15 @@ impl Checker<'_> {
                     (Some(aliased), Some(owner)) => self.u.could_fit(aliased, owner),
                     _ => true,
                 };
+                // Each candidate's own unknown for each untyped closure.
+                let found: Vec<TypeId> = (found.iter().zip(&untyped))
+                    .map(|(&ty, &untyped)| if untyped { self.u.fresh(VarKind::Any) } else { ty })
+                    .collect();
+                let closures_fit = (args.iter().zip(&sig.params).zip(&found))
+                    .all(|((&arg, &param), &ty)| self.closure_fits(arg, ty, param, func, &type_args));
                 let fits = count_ok
                     && owner_fits
+                    && closures_fit
                     && self.args_fit(&sig.params, &found, converting)
                     && expected.is_none_or(|e| self.u.could_fit(e, sig.ret));
                 if fits {
@@ -285,6 +300,15 @@ impl Checker<'_> {
                 name: callee.to_string(),
                 args: found.iter().map(|&t| self.describe(t)).collect(),
                 candidates: candidates(self, self.names.overloads(first)),
+                span: self.span(call),
+            });
+            return self.u.table.error;
+        }
+        // Several fit, and an untyped closure can't wait to be checked until one is chosen.
+        if fitting.len() > 1 && untyped.contains(&true) {
+            self.errors.push(TypeError::AmbiguousCall {
+                name: callee.to_string(),
+                candidates: candidates(self, fitting.iter().map(|f| f.0).collect()),
                 span: self.span(call),
             });
             return self.u.table.error;
@@ -451,8 +475,13 @@ impl Checker<'_> {
                 });
                 continue;
             }
+            let from = declared.ty.map(|t| self.ast.types.span(t).clone());
+            // An untyped closure not checked while choosing: as the one chosen wants.
+            if self.untyped_closure(arg) && !self.records.closures.contains_key(&arg) {
+                self.expect(arg, param, from);
+                continue;
+            }
             if !self.coerce(arg, param, ty) {
-                let from = declared.ty.map(|t| self.ast.types.span(t).clone());
                 self.mismatch_at(arg, param, ty, from);
             }
         }

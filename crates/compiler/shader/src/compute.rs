@@ -26,6 +26,9 @@ use crate::types::Scalar;
 /// The buffer a kernel fills.
 pub(crate) const OUT: &str = "som_out";
 
+/// The uniform holding the width of the image a kernel fills, for each item's position.
+pub(crate) const WIDTH: &str = "som_width";
+
 /// How many threads run together: each group of the dispatch, as `cs_main` declares it.
 pub const WORKGROUP: u32 = 64;
 
@@ -48,6 +51,8 @@ impl Translator<'_> {
             Some(msg![
                 "a kernel takes the index of the item it gives, a ",
                 code("usize"),
+                ", or its position in an image, a ",
+                code("Vec2i"),
                 "; it may take the item as it is, to update it; and a ",
                 code("&"),
                 " to a struct of uniforms"
@@ -81,9 +86,14 @@ impl Translator<'_> {
                 }
                 _ => None,
             };
+            let position = (self.native_vector(param)).is_some_and(|v| v == (Scalar::Int, 2));
             if matches!(self.mir.types.get(param), Ty::Int(IntTy::USize | IntTy::U32)) && !index {
                 index = true;
                 args.push(Arg::Index);
+            } else if position && !index {
+                index = true;
+                self.position_width = true;
+                args.push(Arg::Position);
             } else if param == ret && index && !updates {
                 updates = true;
                 args.push(Arg::Item);
@@ -112,6 +122,9 @@ impl Translator<'_> {
         for arg in args {
             match arg {
                 Arg::Index => texts.push("i".to_string()),
+                Arg::Position => texts.push(format!(
+                    "vec2<i32>(i32(i % som_u.{WIDTH}), i32(i / som_u.{WIDTH}))"
+                )),
                 Arg::Item => {
                     let load = self.load(ret, OUT).map_err(|no| no.at(&span, msg!["it's given a ", self.ty_part(ret)]))?;
                     texts.push(format!("{load}(i * {item}u)"));
@@ -290,6 +303,8 @@ impl Translator<'_> {
 /// What a kernel's parameter is given.
 enum Arg {
     Index,
+    /// Its position in the image it fills: column and row.
+    Position,
     /// The item as it is, to update.
     Item,
     /// The `&` to its uniforms, by the parameter's index.

@@ -1,0 +1,40 @@
+// expect: exit 35
+
+/// A closure whose parameters aren't written is given what the chosen overload says: the
+/// other arguments choose it, then the closure is checked as that one wants. Written
+/// parameter types choose too, where the other arguments don't.
+struct Line { n: i32 }
+struct Plane { n: i32 }
+
+fn each<F: fn(usize) -> i32>(line: &Line, f: F) -> i32 = f(line.n as usize);
+fn each<F: fn(Vec2i) -> i32>(plane: &Plane, f: F) -> i32 = f(vec2i(plane.n, 2 * plane.n));
+
+struct Runner { runs: i32 }
+
+impl Runner {
+    fn run<F: fn(usize) -> i32>(&mut self, line: &Line, f: F) -> i32 {
+        self.runs += 1;
+        f(line.n as usize)
+    }
+    fn run<F: fn(Vec2i) -> i32>(&mut self, plane: &Plane, f: F) -> i32 {
+        self.runs += 1;
+        f(vec2i(plane.n, 1))
+    }
+    fn twice<F: fn(usize) -> i32>(&mut self, f: F) -> i32 = f(1) + f(1);
+    fn twice<F: fn(Vec2i) -> i32>(&mut self, f: F) -> i32 = f(vec2i(2, 3)) + f(vec2i(2, 3));
+}
+
+fn main() -> i32 {
+    // Free functions: 4 + 6.
+    let a = each(&Line { n: 3 }, (i) => i as i32 + 1);
+    let b = each(&Plane { n: 2 }, (p) => p.x + p.y);
+    // Methods: 6 + 5.
+    let mut r = Runner { runs: 0 };
+    let c = r.run(&Line { n: 5 }, (i) => i as i32 + 1);
+    let d = r.run(&Plane { n: 4 }, (p) => p.x + p.y);
+    // Only the written type tells them apart: 2 + 10.
+    let e = r.twice((i: usize) => i as i32);
+    let f = r.twice((p: Vec2i) => p.x + p.y);
+    // And both `run`s ran: 10 + 11 + 12 + 2.
+    a + b + c + d + e + f + r.runs
+}
