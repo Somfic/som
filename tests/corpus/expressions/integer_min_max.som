@@ -1,0 +1,17 @@
+// expect: exit 0
+
+/// An `i32`'s `min`, `max` and `clamp`, as an `f32`'s: on the CPU, and in a shader.
+use som::gpu;
+
+@fragment
+fn banded(frag: Fragment) -> Vector<4, f32> {
+    let row = (frag.position.y as i32).clamp(0, 9).min(8).max(1);
+    vec4(row as f32 / 9.0, 0.0, 0.0, 1.0)
+}
+
+fn main() -> i32 {
+    if 3.min(-2) != -2 || 3.max(-2) != 3 { return 1; }
+    if 12.clamp(0, 9) != 9 || (-4).clamp(0, 9) != 0 || 5.clamp(0, 9) != 5 { return 2; }
+    if @shader(banded).len < 100 { return 3; }
+    0
+}
