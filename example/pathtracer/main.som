@@ -201,13 +201,13 @@ fn radiance(start: Ray, rng: &mut u32) -> Vec3 {
             Kind::Diffuse => {
                 // Cosine-weighted, so each direction's share is already in how often it's picked.
                 dir = (h.normal + random_direction(rng)).normalized;
-                through = through * h.color;
+                through *= h.color;
             }
             Kind::Metal => {
                 dir = (reflect(ray.dir, h.normal) + random_direction(rng) * h.fuzz).normalized;
                 // Blurred below the surface: taken in.
                 if dir.dot(h.normal) <= 0.0 { break; }
-                through = through * h.color;
+                through *= h.color;
             }
             Kind::Glass => {
                 dir = through_glass(ray.dir, h, rng);
@@ -217,7 +217,7 @@ fn radiance(start: Ray, rng: &mut u32) -> Vec3 {
         if bounce > 2 {
             let keep = through.max_component().min(0.95);
             if random(rng) > keep { break; }
-            through = through / keep;
+            through /= keep;
         }
         ray = Ray { origin: h.point + dir * 0.001, dir };
     }

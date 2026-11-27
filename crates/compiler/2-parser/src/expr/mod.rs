@@ -118,7 +118,12 @@ impl Parser<'_> {
                 };
                 Some(Step::Next(self.alloc_expr(expr, start)))
             }
-            TokenKind::Equals | TokenKind::PlusEquals | TokenKind::MinusEquals
+            TokenKind::Equals
+            | TokenKind::PlusEquals
+            | TokenKind::MinusEquals
+            | TokenKind::StarEquals
+            | TokenKind::SlashEquals
+            | TokenKind::PercentageEquals
                 if !binds(Bp::ASSIGN.left) =>
             {
                 Some(Step::Stop)
@@ -126,6 +131,9 @@ impl Parser<'_> {
             TokenKind::Equals => self.parse_assignment(lhs, start),
             TokenKind::PlusEquals => self.parse_compound_assignment(BinOp::Add, lhs, start),
             TokenKind::MinusEquals => self.parse_compound_assignment(BinOp::Subtract, lhs, start),
+            TokenKind::StarEquals => self.parse_compound_assignment(BinOp::Multiply, lhs, start),
+            TokenKind::SlashEquals => self.parse_compound_assignment(BinOp::Divide, lhs, start),
+            TokenKind::PercentageEquals => self.parse_compound_assignment(BinOp::Modulo, lhs, start),
             TokenKind::As if !binds(Bp::AS) => Some(Step::Stop),
             TokenKind::As => {
                 self.advance();
@@ -232,7 +240,7 @@ impl Parser<'_> {
                     code(op.symbol().to_string() + "="),
                     " changes a variable, field or element"
                 ],
-                msg!["write it out: ", code("target = target + value")],
+                msg!["write it out: ", code(format!("target = target {} value", op.symbol()))],
             );
             return Some(Step::Next(target));
         };
