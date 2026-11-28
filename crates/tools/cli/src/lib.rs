@@ -1,3 +1,4 @@
+mod serve;
 mod ui;
 
 use clap::builder::styling::{Color, RgbColor, Style, Styles};
@@ -43,7 +44,8 @@ const fn color(rgb: Rgb) -> Style {
 // `--help` lists the subcommands in this order.
 #[derive(Subcommand)]
 enum Command {
-    /// Compile a program and run it, exiting with its exit code
+    /// Compile a program and run it, exiting with its exit code. One for the web
+    /// (`--target web`) runs in a browser: its page is served on this machine, and opened
     Run {
         /// The program: a .som file, or a directory of them
         path: PathBuf,
@@ -313,7 +315,12 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
                 let built = compile(&path, &build.check, target, &output, false)
                     .and_then(|checked| build_to(&checked, &output, &build));
                 match built {
-                    Some(exe) => ui::success("built", message::path(exe.display())),
+                    Some(exe) => {
+                        ui::success("built", message::path(exe.display()));
+                        if target.os() == toolchain::Os::Web {
+                            ok &= page(&exe).is_some();
+                        }
+                    }
                     None => ok = false,
                 }
             }
@@ -633,6 +640,59 @@ fn build_to(checked: &Checked, output: &Path, args: &BuildArgs) -> Option<PathBu
         .ok()
 }
 
+/// Writes the page that runs `wasm` in a browser beside it: its path.
+fn page(wasm: &Path) -> Option<PathBuf> {
+    match som_driver::web_page(wasm) {
+        Ok(page) => {
+            ui::success("page", message::path(page.display()));
+            Some(page)
+        }
+        Err(e) => {
+            ui::error(msg![
+                "could not write the page for ",
+                message::path(wasm.display()),
+                format!(": {e}")
+            ]);
+            None
+        }
+    }
+}
+
+/// The first port a program for the web is served on, or the first free one after it.
+const PORT: u16 = 8000;
+
+/// Builds the program for the web, with its page, and serves them for a browser until
+/// stopped, opening one. `args` go to the program through the page's address.
+fn serve(checked: &Checked, output: &Path, build: &BuildArgs, args: &[String]) -> ExitCode {
+    let Some(wasm) = build_to(checked, output, build) else {
+        return ExitCode::FAILURE;
+    };
+    let Some(page) = page(&wasm) else {
+        return ExitCode::FAILURE;
+    };
+    let dir = page.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let (listener, port) = match serve::listen(PORT) {
+        Ok(found) => found,
+        Err(e) => {
+            ui::error(format!("could not listen for the browser: {e}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    let query: Vec<String> = (args.iter())
+        .map(|arg| format!("arg={}", serve::percent_encoded(arg)))
+        .collect();
+    let url = match query.is_empty() {
+        true => format!("http://localhost:{port}/"),
+        false => format!("http://localhost:{port}/?{}", query.join("&")),
+    };
+    ui::success("serving", msg![message::path(&url), " (Ctrl-C stops)"]);
+    if !serve::open(&url) {
+        ui::error(msg!["could not open a browser: open ", message::path(&url), " in one"]);
+    }
+    serve::serve(listener, dir);
+    ExitCode::SUCCESS
+}
+
 /// Builds and runs the program, or with `test`, its tests.
 fn run(path: &Path, build: &BuildArgs, args: &[String], test: bool) -> ExitCode {
     let targets = targets(&build.check);
@@ -650,6 +710,10 @@ fn run(path: &Path, build: &BuildArgs, args: &[String], test: bool) -> ExitCode 
     let Some(checked) = compile(path, &build.check, target, &output, test) else {
         return ExitCode::FAILURE;
     };
+    // Its tests print their results here, run by node.
+    if target.os() == toolchain::Os::Web && !test {
+        return serve(&checked, &output, build, args);
+    }
     let dir = std::env::temp_dir().join(format!("som-run-{}", std::process::id()));
     if let Err(e) = std::fs::create_dir_all(&dir) {
         ui::error(msg![

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{name}</title>
+<style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; padding: 16px; font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+    #output { margin: 0; white-space: pre-wrap; }
+    #status { margin-top: 1em; opacity: 0.6; }
+</style>
+</head>
+<body>
+<pre id="output"></pre>
+<div id="status"></div>
+<script type="module">
+    import { run } from './som.js';
+    const status = document.getElementById('status');
+    // The program's arguments: `?arg=one&arg=two`.
+    const args = new URLSearchParams(location.search).getAll('arg');
+    const code = await run('{wasm}', { args });
+    status.textContent = code === 0 ? '' : `exited with code ${code}`;
+</script>
+</body>
+</html>
