@@ -1,0 +1,7 @@
+// expect: error UnboundVariable
+
+/// `EOF` is C's, in `som::c`, which isn't imported: nothing of C's is suggested, as it's only
+/// for a program that asks for it.
+fn main() -> i32 {
+    EOF
+}

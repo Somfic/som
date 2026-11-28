@@ -50,11 +50,12 @@ fn module_completions(request: &Request) -> Vec<CompletionItem> {
                 kind: Some(CompletionItemKind::MODULE),
                 ..Default::default()
             });
-            // A module not imported: its `extern` functions only if this file has an
-            // `extern` for its library, as `printf` isn't what's meant by `print`.
-            if !in_scope.contains(&m) {
-                let externs = declares_library(a, here, m);
-                items.extend(module_items_with(a, m, Some(&module.name), request.insert, externs));
+            // A module not imported: none of C's, and its `extern` functions only if this
+            // file has an `extern` for its library, as `printf` isn't what's meant by `print`.
+            let declared = declares_library(a, here, m);
+            let libc = *module.name == *som_lang::LIBC_MODULE;
+            if !in_scope.contains(&m) && (declared || !libc) {
+                items.extend(module_items_with(a, m, Some(&module.name), request.insert, declared));
             }
         }
     }

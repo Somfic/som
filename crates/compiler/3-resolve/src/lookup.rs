@@ -93,7 +93,7 @@ impl<'a> Resolver<'a> {
     /// The modules whose items are named without a qualifier here, nearest first: this one,
     /// those `use`d in enclosing blocks, those it `use`s, and the standard library's root
     /// module, `som`, where the traits the language uses are; each with what it `pub use`s.
-    fn visible_modules(&self) -> impl Iterator<Item = usize> + '_ {
+    pub(crate) fn visible_modules(&self) -> impl Iterator<Item = usize> + '_ {
         let prelude = self.modules.by_name.get(som_lang::PRELUDE_MODULE).copied();
         let direct = std::iter::once(self.cx.module)
             .chain(self.cx.block_imports.iter().rev().map(|&(_, m)| m))
