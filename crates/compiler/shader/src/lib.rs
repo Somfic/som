@@ -169,7 +169,9 @@ fn translate<'a>(
         const_names: HashMap::new(),
         private,
         image_widths: HashMap::new(),
+        atomics: HashMap::new(),
         position_width: false,
+        runs_counted: false,
         textures: HashMap::new(),
         loads: HashMap::new(),
         bindings: 0,
@@ -243,8 +245,12 @@ pub(crate) struct Translator<'a> {
     pub private: HashSet<FuncId>,
     /// Each image among the uniforms, by its storage buffer's global: where its width is read.
     pub image_widths: HashMap<String, String>,
+    /// Each `Atomic` among the uniforms, by its global: `u32` or `i32`, what it holds.
+    pub atomics: HashMap<String, String>,
     /// The kernel is given positions in the image it fills: its width is the last uniform.
     pub position_width: bool,
+    /// The kernel gives nothing, so fills no buffer: how many times it runs is the last uniform.
+    pub runs_counted: bool,
     /// Each texture and buffer among the uniforms, by its path (`camera.sky`): the global
     /// it's bound to.
     pub textures: HashMap<String, String>,

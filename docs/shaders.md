@@ -194,6 +194,28 @@ after the uniforms; a captured image is a storage buffer and its own `…_width`
 `get(x, y)` reads item `y * width + x`. `sample(uv)` works out the image's height from its
 buffer's length, `arrayLength`, and clamps to the edges.
 
+### Atomics: many runs changing the same place
+
+A `gpu::Atomic<T>`, `gpu.atomics(len)`, is `len` `u32`s or `i32`s that many runs of a kernel
+change at once, each change whole, so none is lost to another made at the same moment, as it
+would be in a `Buffer`: `add`, `sub`, `min`, `max`, `and_bits`, `or_bits`, `xor_bits` and
+`exchange`, each giving the item as it was, and `get` and `set`. A kernel that only does this
+gives nothing, and is run a number of times with `each`:
+
+```som
+let counts: gpu::Atomic<u32> = gpu.atomics(256);
+let mut tally = wgpu::Kernel::empty();
+tally.each(&mut gpu, pixels.len, (i) => { counts.add(brightness(pixels.get(i)), 1); });
+gpu.read(&counts.plain(), &mut histogram);
+gpu.clear(&mut counts);
+```
+
+In WGSL it's a `var<storage, read_write>` of `array<atomic<T>>`, and its methods WGSL's
+`atomicAdd(&a[i], v)` and the rest. A kernel or a fragment shader can capture one; a vertex
+shader can't, as WebGPU doesn't let it write. `plain()` is the same memory as a `Buffer<T>`,
+for the host to read back and a shader to read as any buffer. A kernel run with `each` is told
+how many times it runs by the last uniform, `som_count`, as it fills no buffer.
+
 `kernel.time_ms(&mut gpu)` is how long its last run took on the GPU, in milliseconds, from
 the GPU's own timestamps (it waits for the run to finish to say); 0 where the GPU can't time
 its work. `example/pathtracer` shows it.

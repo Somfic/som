@@ -61,6 +61,19 @@ impl string {
     }
 
     /// The bytes from `start` up to `end`, copied; `none` if they aren't all there.
+    /// Whether `part`'s bytes are somewhere in it, one after another.
+    pub fn contains(&self, part: &string) -> bool {
+        if part.len > .len {
+            return false;
+        }
+        for start in 0..(.len - part.len + 1) {
+            if c::memcmp((.data as *u8).at(start) as *, part.data as *, part.len) == 0 {
+                return true;
+            }
+        }
+        false
+    }
+
     pub fn slice(&self, start: usize, end: usize) -> Self? {
         if start > end || end > .len {
             return none;

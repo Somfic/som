@@ -29,6 +29,9 @@ pub(crate) const OUT: &str = "som_out";
 /// The uniform holding the width of the image a kernel fills, for each item's position.
 pub(crate) const WIDTH: &str = "som_width";
 
+/// The uniform holding how many times a kernel that gives nothing runs.
+pub(crate) const COUNT: &str = "som_count";
+
 /// How many threads run together: each group of the dispatch, as `cs_main` declares it.
 pub const WORKGROUP: u32 = 64;
 
@@ -60,14 +63,9 @@ impl Translator<'_> {
         };
         let ret = func.ret;
         let item = (self.words(ret)).map_err(|no| no.at(&span, msg!["it gives a ", self.ty_part(ret)]))?;
-        if item == 0 {
-            return Err(Problem {
-                message: "a kernel gives the item at its index".into(),
-                span,
-                label: "it gives nothing".into(),
-                hint: shape(),
-            });
-        }
+        // One that gives nothing runs for what it does, to `Atomic`s, `count` times.
+        let gives = item > 0;
+        self.runs_counted = !gives;
         let mut uniforms = None;
         let mut args = Vec::new();
         let mut index = false;
@@ -94,7 +92,7 @@ impl Translator<'_> {
                 index = true;
                 self.position_width = true;
                 args.push(Arg::Position);
-            } else if param == ret && index && !updates {
+            } else if param == ret && index && !updates && gives {
                 updates = true;
                 args.push(Arg::Item);
             } else if let Some(to) = lent
@@ -114,10 +112,12 @@ impl Translator<'_> {
         self.uniforms = uniforms;
         let mut globals = self.uniform_fields(uniforms, &span)?;
         // The buffer filled: after every other binding.
-        globals.push_str(&format!(
-            "@group(0) @binding({}) var<storage, read_write> {OUT}: array<u32>;\n",
-            self.bindings + 2
-        ));
+        if gives {
+            globals.push_str(&format!(
+                "@group(0) @binding({}) var<storage, read_write> {OUT}: array<u32>;\n",
+                self.bindings + 2
+            ));
+        }
         let mut texts = Vec::new();
         for arg in args {
             match arg {
@@ -133,8 +133,17 @@ impl Translator<'_> {
                 Arg::Uniforms(i) => self.entry_bound.push((i, String::new())),
             }
         }
-        let store = self.store(ret).map_err(|no| no.at(&span, msg!["it gives a ", self.ty_part(ret)]))?;
         let kernel = self.func_name(self.entry, &self.entry_bound.clone());
+        if !gives {
+            let main = format!(
+                "@compute @workgroup_size({WORKGROUP})\nfn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {{\n    \
+                 let i = id.x;\n    if (i >= som_u.{COUNT}) {{\n        return;\n    }}\n    \
+                 {kernel}({});\n}}\n",
+                texts.join(", ")
+            );
+            return Ok(Main { globals, main });
+        }
+        let store = self.store(ret).map_err(|no| no.at(&span, msg!["it gives a ", self.ty_part(ret)]))?;
         let main = format!(
             "@compute @workgroup_size({WORKGROUP})\nfn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {{\n    \
              let i = id.x;\n    if (i >= arrayLength(&{OUT}) / {item}u) {{\n        return;\n    }}\n    \

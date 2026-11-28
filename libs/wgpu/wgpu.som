@@ -68,8 +68,9 @@ use som::gpu;
 @const UNIFORM_WORDS: usize = 1024;
 @const MAX_BOUND: usize = 8;
 @const MAX_LOADED: usize = 64;
-/// Marks a bound `id` as a buffer's, not a texture's.
+/// Marks a bound `id` as a buffer's, not a texture's; and as an `Atomic`'s, which is written.
 @const BUFFER_ID: u32 = 2147483648;
+@const ATOMIC_ID: u32 = 1073741824;
 @const KEYS: usize = 512;
 /// What a storage buffer is for: kernels and shaders read it, and it's copied to and from.
 @const STORAGE: WGPUBufferUsage = WGPUBufferUsage::Storage | WGPUBufferUsage::CopyDst | WGPUBufferUsage::CopySrc;
@@ -579,6 +580,19 @@ impl Gpu {
         gpu::Buffer { id, len }
     }
 
+    /// `len` `T`s on the GPU, `u32`s or `i32`s, each 0, that kernels change all at once.
+    pub fn atomics<T>(&mut self, len: usize) -> gpu::Atomic<T> {
+        let id = self.storage((len * size_of<T>()) as u64);
+        gpu::Atomic { id, len }
+    }
+
+    /// Makes every item of `atomics` 0 again.
+    pub fn clear<T>(&mut self, atomics: &mut gpu::Atomic<T>) {
+        let encoder = wgpu_device_create_command_encoder(self.device, &WGPUCommandEncoderDescriptor::INIT);
+        wgpu_command_encoder_clear_buffer(encoder, self.storage_buffer(atomics.id), 0, self.storage_size(atomics.id));
+        self.submit(encoder);
+    }
+
     /// Room on the GPU for `width` × `height` `T`s, row after row: an image of them.
     pub fn image<T>(&mut self, width: usize, height: usize) -> gpu::Image<T> {
         let id = self.storage((width * height * size_of<T>()) as u64);
@@ -861,6 +875,7 @@ fn pack(into: *, value: gpu::Uniform) {
         gpu::Uniform::Matrix(n) => p.columns(n),
         gpu::Uniform::Texture(t) => p.bind(t.id),
         gpu::Uniform::Buffer(id) => p.bind(BUFFER_ID | id),
+        gpu::Uniform::Atomic(id) => p.bind(BUFFER_ID | ATOMIC_ID | id),
         gpu::Uniform::Image(id, width) => {
             p.bind(BUFFER_ID | id);
             p.align(4);
@@ -898,7 +913,11 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
     });
     for id in packing.bound.as_slice() {
         let mut entry = WGPUBindGroupLayoutEntry { binding: entries.len as u32, visibility: visible, ..WGPUBindGroupLayoutEntry::INIT };
-        if id & BUFFER_ID != 0 {
+        // An `Atomic`, which is written: not by a vertex shader, which WebGPU doesn't let.
+        if id & ATOMIC_ID != 0 {
+            entry.visibility = WGPUShaderStage::Fragment | WGPUShaderStage::Compute;
+            entry.buffer = buffer(WGPUBufferBindingType::Storage);
+        } else if id & BUFFER_ID != 0 {
             entry.buffer = buffer(WGPUBufferBindingType::ReadOnlyStorage);
         } else {
             entry.texture = WGPUTextureBindingLayout {
@@ -963,7 +982,7 @@ impl Bindings {
         for id in packing.bound.as_slice() {
             let mut entry = WGPUBindGroupEntry { binding: entries.len as u32, ..WGPUBindGroupEntry::INIT };
             if id & BUFFER_ID != 0 {
-                let buffer = id & (BUFFER_ID - 1);
+                let buffer = id & (ATOMIC_ID - 1);
                 entry.buffer = gpu.storage_buffer(buffer);
                 entry.size = gpu.storage_size(buffer);
             } else {
@@ -1389,6 +1408,22 @@ impl<T, F> Kernel<T, F> {
     }
 }
 
+impl<F: fn(usize)> Kernel<(), F> {
+    /// Runs `kernel` `count` times, given `0` to `count - 1`, for what it does: to an `Atomic`
+    /// it captures, which many runs change at once. It fills no buffer.
+    pub fn each(&mut self, gpu: &mut Gpu, count: usize, kernel: F) {
+        let mut packing = Packing::new();
+        let into = &mut packing as *;
+        self.shader.each(&kernel, (i, name, value) => pack(into, value));
+        packing.align(4);
+        packing.word(count as u32);
+        if !self.loaded {
+            self.load(gpu, gpu::kernel(&kernel), &packing, false);
+        }
+        self.dispatch(gpu, &packing, 0, count);
+    }
+}
+
 impl<T, F: fn(usize) -> T> Kernel<T, F> {
     /// Fills `items`: its item `i` is what `kernel` gives for `i`, worked out on the GPU. It
     /// can read other buffers, but not `items`: one that builds on what's there takes another
@@ -1433,9 +1468,14 @@ impl<T, F> Kernel<T, F> {
             packing.word(width as u32);
         }
         if !self.loaded {
-            self.load(gpu, gpu::kernel(&kernel), &packing);
+            self.load(gpu, gpu::kernel(&kernel), &packing, id != 0);
         }
-        let group = self.bindings.group(gpu, &packing, id);
+        self.dispatch(gpu, &packing, id, len);
+    }
+
+    /// Runs the kernel `len` times, with what `packing` holds, filling buffer `id` (0 for none).
+    fn dispatch(&mut self, gpu: &mut Gpu, packing: &Packing, id: u32, len: usize) {
+        let group = self.bindings.group(gpu, packing, id);
         let encoder = wgpu_device_create_command_encoder(gpu.device, &WGPUCommandEncoderDescriptor::INIT);
         let writes = WGPUPassTimestampWrites {
             query_set: self.queries,
@@ -1463,9 +1503,10 @@ impl<T, F> Kernel<T, F> {
         wgpu_bind_group_release(group);
     }
 
-    fn load(&mut self, gpu: &mut Gpu, wgsl: string, packing: &Packing) {
+    /// Loads the kernel: one that `fills` a buffer, or one that gives nothing.
+    fn load(&mut self, gpu: &mut Gpu, wgsl: string, packing: &Packing, fills: bool) {
         let module = shader_module(gpu, wgsl);
-        self.bindings = bindings(gpu, packing, true);
+        self.bindings = bindings(gpu, packing, fills);
         let d = WGPUComputePipelineDescriptor {
             layout: self.bindings.pipeline_layout,
             compute: WGPUComputeState { module, entry_point: view("cs_main"), ..WGPUComputeState::INIT },
