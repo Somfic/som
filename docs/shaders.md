@@ -216,6 +216,11 @@ gpu.read(&counts.plain(), &mut histogram);
 gpu.clear(&mut counts);
 ```
 
+`gpu.clear` takes a `Buffer`, an `Atomic`, or a struct of them (`wgpu::Clear`, by `@fields`),
+and `gpu.room(len)` makes any of those, each part `len` long (`wgpu::Room`): so a struct of
+named atomics is made and cleared in one go, `let mut cells: Cells = gpu.room(MAX_CELLS);`,
+`gpu.clear(&mut cells);`.
+
 In WGSL it's a `var<storage, read_write>` of `array<atomic<T>>`, and its methods WGSL's
 `atomicAdd(&a[i], v)` and the rest. A kernel or a fragment shader can capture one; a vertex
 shader can't, as WebGPU doesn't let it write. `plain()` is the same memory as a `Buffer<T>`,
@@ -281,6 +286,19 @@ can differ between a group's threads varies (the item's index, `lane()`, what an
 those or set where only some threads go), and a barrier, or a call to a function that waits at
 one, where a branch whose condition varies decides whether it runs (before the paths join;
 an early `return` too) is an error, at the barrier.
+
+`gpu::tiled(&items, start, (acc, j, item) => …)` does that dance for any buffer: it goes
+through every item in order, each tile fetched by the group together, folding what `step`
+works out from `start`, and it handles a last tile that isn't full. Given a `pick` too,
+`gpu::tiled(&items, pick, start, step)`, the tile holds only what `pick` makes of each item, so
+less is fetched and kept; `example/nbody` shares only each body's position and mass this way,
+and it's faster than its hand-written tiles were (2.6 ms against 2.9 for 8192 bodies). Every
+thread of the group has to call it, as it waits at barriers.
+
+```som
+let mass = (b: Body) => Mass { at: b.pos, mass: b.mass };
+let pull = gpu::tiled(&bodies, mass, vec2(0.0), (pull: Vec2, j: usize, other: Mass) => pull + pulled_by(me, other));
+```
 
 `kernel.time_ms(&mut gpu)` is how long its last run took on the GPU, in milliseconds, from
 the GPU's own timestamps (it waits for the run to finish to say); 0 where the GPU can't time
@@ -356,10 +374,46 @@ table. `SOM_WGSL_EXTRA=$PWD/example/shooter` checks one more program's (an absol
 
 `Vec2`, `Vec3` and `Vec4` are `Vector<N, f32>`, made with `vec2(x, y)`, `vec3(xy, z)`,
 `vec4(rgb, a)` and so on. They have `+ - * /` (with another vector or an `f32`, on either side
-of `*`), `-v`, `.x .y .z .w`, `.r .g .b .a`, `.xy .xyz .rgb`, and `dot`, `length`,
-`normalized`, `mix`, `clamp`, `abs`, `min`, `max`; `f32` has `sin`, `cos`, `pow`, `sqrt`,
-`fract`, `clamp`, `mix`, `smoothstep` and more as methods. In a shader each is WGSL's own; on
-the CPU, ordinary code.
+of `*`), `-v`, `.x .y .z .w` and every swizzle of them, and `dot`, `length`,
+`normalized`, `mix`, `clamp`, `abs`, `min`, `max`, `floor`, `round`; `f32` has `sin`, `cos`,
+`pow`, `sqrt`, `fract`, `clamp`, `mix`, `smoothstep` and more as methods. In a shader each is
+WGSL's own; on the CPU, ordinary code.
+
+- **Swizzles**: any two to four components in any order, repeated or not, are a new vector:
+  `v.zyx`, `p.xxyy`. They're the standard library's own props, written out once in the generic
+  `impl<N, T> Vector<N, T>` by nested `@for`s, `@ident(p0, p1, p2)` making each name and `@if
+  i0 < N && …` keeping each to the vectors that have its components (`std/data/vector.som`), so
+  an editor lists them; on the GPU each is WGSL's own `.zyx`. Reading only, for now.
+- **A `Color`'s channels** are `r`, `g` and `b`, and its swizzles of them: three as another
+  colour, `c.bgr`, two or four as a vector. A plain vector has no `rgb`: that's a colour's.
+- **Made of parts**: `vec4(rgb, 1.0)`, `vec4(xy, zw)`, `vec4(xy, z, w)`, `vec4(x, yzw)`,
+  `vec3(x, yz)`, `vec3(v)` for three of one number.
+- **With a number, each component**: `light.min(1.0)`, `v.max(0.0)`, and `clamp` between two
+  vectors as well as two numbers; on the GPU, the number spread to the vector's type.
+- **`as` between vectors**: `p.floor() as Vec2i`, `cell as Vec2`. `as` that isn't between
+  numbers, pointers or C's text is the target's `From`: the standard library's convert a
+  vector's components as numbers convert, and any type can have its own.
+
+## Areas: a width × height of anything kept row after row
+
+`gpu::Area { width, height }` is the shape of items kept row after row in something one long,
+a `Buffer`, an `Atomic`, or a struct of them all read at the same index:
+`area.index(x, y)` (or `index(at: Vec2i)`) is the index of a column and row, `none` off the
+edge; `area.around(p)` the four items round a point, where item `(x, y)`'s middle is at
+`(x, y)`, each a `Corner` with its `index` (`none` off the edge) and its `weight` in blending
+them. So a bilinear read is a loop:
+
+```som
+let mut sum = vec3(0.0);
+for corner in grid.area.around(at) {
+    let i = corner.index else continue;
+    sum = sum + vec3(cells.light.get(i), cells.tinted.get(i), cells.shadow.get(i)) * corner.weight;
+}
+```
+
+It's plain data, so a shader captures it as a uniform: the standard library's structs whose
+fields are all `pub` (not the ones the language knows itself, like `Texture`) are gone into as
+the program's own are.
 
 ## Matrices
 

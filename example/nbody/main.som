@@ -235,13 +235,6 @@ fn star_pull(me: Body) -> Vec2 {
     me.pos * (-STAR_GM / cube(apart).sqrt())
 }
 
-/// How `me` is pulled by `other`, softened so two close ones don't fling each other off.
-fn pull_of(me: Body, other: Body) -> Vec2 {
-    let to = other.pos - me.pos;
-    let soft = to.dot(to) + SOFTENING * SOFTENING;
-    to * (other.mass * GRAIN_GM / cube(soft).sqrt())
-}
-
 /// `age` seconds, `by` on.
 fn older(age: f32?, by: f32) -> f32? = match age {
     none => none,
@@ -288,26 +281,6 @@ struct Cells {
     pub tinted: gpu::Atomic<f32>,
     pub shadow: gpu::Atomic<f32>,
     pub lens: gpu::Atomic<u32>,
-}
-
-impl Cells {
-    /// Room for `count` cells on `gpu`.
-    fn new(gpu: &mut wgpu::Gpu, count: usize) -> Cells {
-        Cells {
-            light: gpu.atomics(count),
-            tinted: gpu.atomics(count),
-            shadow: gpu.atomics(count),
-            lens: gpu.atomics(count),
-        }
-    }
-
-    /// Every cell dark and unbent again.
-    fn clear(&mut self, gpu: &mut wgpu::Gpu) {
-        gpu.clear(&mut self.light);
-        gpu.clear(&mut self.tinted);
-        gpu.clear(&mut self.shadow);
-        gpu.clear(&mut self.lens);
-    }
 }
 
 /// The most cells the grid has: a bigger window has cells of more than a pixel.
@@ -370,8 +343,7 @@ impl Cells {
 /// across and down; how many to a pixel; and the disk's outer radius, in pixels.
 pub struct Grid {
     pub origin: Vec2,
-    pub width: u32,
-    pub height: u32,
+    pub area: gpu::Area,
     pub cells_per_px: f32,
     pub reach_px: f32,
 }
@@ -389,8 +361,7 @@ fn grid_of(window: Vec2) -> Grid {
     }
     Grid {
         origin: window * -0.5,
-        width: (window.x * cells_per_px).ceil() as u32,
-        height: (window.y * cells_per_px).ceil() as u32,
+        area: gpu::Area { width: (window.x * cells_per_px).ceil() as u32, height: (window.y * cells_per_px).ceil() as u32 },
         cells_per_px,
         reach_px,
     }
@@ -570,40 +541,46 @@ fn dust_colour(light: f32, tinted: f32, shadow: f32) -> Vec3 {
     vec3(0.81, 0.75, 0.63).mix(vec3(0.66, 0.80, 1.0), tint) * (light * (1.0 - SHADOW_DARKNESS * shadow))
 }
 
+/// What a body's pull from the others comes to as they're gone through: the force so far,
+/// and the nearest with mass yet, how far away squared.
+struct Pull {
+    pub force: Vec2,
+    pub nearest: Near,
+    pub apart: f32,
+}
+
+impl Copy for Pull {}
+
+/// What the others' pull needs of a body: where it is and how heavy.
+struct Mass {
+    pub at: Vec2,
+    pub mass: f32,
+}
+
+impl Copy for Mass {}
+
+/// `pull` and body `j`, `other`, pulling body `index`, `me`, too.
+fn pulled_by(pull: Pull, index: usize, me: Body, j: usize, other: Mass) -> Pull {
+    let to = other.at - me.pos;
+    let apart = to.dot(to);
+    let soft = apart + SOFTENING * SOFTENING;
+    let force = pull.force + to * (other.mass * GRAIN_GM / cube(soft).sqrt());
+    if other.mass > 0.0 && j != index && apart < pull.apart {
+        return Pull { force, nearest: Near::Body(j as u32), apart };
+    }
+    Pull { force, ..pull }
+}
+
 /// Body `index` of `bodies` a step on: pulled by the star and every other body, merged with
-/// its nearest of the step before if they hold together. The bodies are read a tile of
-/// `gpu::GROUP` at a time into memory the group shares: each thread fetches one body of the
-/// tile, they wait for each other, then all read all of it, rather than each reading every
-/// body from the buffer itself.
+/// its nearest of the step before if they hold together. The others are gone through a tile
+/// at a time in memory the group shares (`gpu::tiled`), only their `Mass`.
 fn advance(index: usize, bodies: &gpu::Buffer<Body>, step_s: f32, visual_step_s: f32) -> Body {
     let me = bodies.get(index);
-    let positions: gpu::Shared<Vec2, 64> = gpu::shared();
-    let masses: gpu::Shared<f32, 64> = gpu::shared();
-    let lane = gpu::lane();
-    let mut pulled = star_pull(me);
-    let mut nearest = Near::Nothing;
-    let mut nearest_apart: f32 = 1.0e12;
-    for tile in 0..(BODIES / gpu::GROUP) {
-        let first = tile * gpu::GROUP;
-        let fetched = bodies.get(first + lane);
-        positions.set(lane, fetched.pos);
-        masses.set(lane, fetched.mass);
-        gpu::barrier();
-        for j in 0..gpu::GROUP {
-            let to = positions.get(j) - me.pos;
-            let apart = to.dot(to);
-            let mass = masses.get(j);
-            let soft = apart + SOFTENING * SOFTENING;
-            pulled = pulled + to * (mass * GRAIN_GM / cube(soft).sqrt());
-            if mass > 0.0 && first + j != index && apart < nearest_apart {
-                nearest_apart = apart;
-                nearest = Near::Body((first + j) as u32);
-            }
-        }
-        gpu::barrier();
-    }
+    let start = Pull { force: star_pull(me), nearest: Near::Nothing, apart: 1.0e12 };
+    let mass = (b: Body) => Mass { at: b.pos, mass: b.mass };
+    let pull = gpu::tiled(bodies, mass, start, (pull: Pull, j: usize, other: Mass) => pulled_by(pull, index, me, j, other));
     let partner = bodies.get(me.nearest.body() else index);
-    advanced(index, me, partner, pulled, nearest, step_s, visual_step_s)
+    advanced(index, me, partner, pull.force, pull.nearest, step_s, visual_step_s)
 }
 
 /// A round dot counted into the cells: where its middle is and how many cells across, how
@@ -631,15 +608,15 @@ fn span(at: f32, reach: f32, cells: u32) -> Vec2i {
 }
 
 /// Cell `x`, `y`'s index.
-fn cell(g: Grid, x: i32, y: i32) -> usize = y as usize * g.width as usize + x as usize;
+fn cell(g: Grid, x: i32, y: i32) -> usize = y as usize * g.area.width as usize + x as usize;
 
 /// Cell `x`, `y`'s middle.
 fn point(x: i32, y: i32) -> Vec2 = vec2(x as f32, y as f32);
 
 /// `dot` counted into `cells`.
 fn splat(cells: &Cells, g: Grid, dot: Dot) {
-    let rows = span(dot.at.y, dot.across, g.height);
-    let columns = span(dot.at.x, dot.across, g.width);
+    let rows = span(dot.at.y, dot.across, g.area.height);
+    let columns = span(dot.at.x, dot.across, g.area.width);
     for y in rows.x..rows.y {
         for x in columns.x..columns.y {
             let light = dot_light(point(x, y) - dot.at, dot.across, dot.shine, dot.power, dot.lit_by, dot.roundness);
@@ -656,8 +633,8 @@ fn cast_shadow(cells: &Cells, g: Grid, at: Vec2, across: f32, away: Vec2) {
     let end = at + away * (across * SHADOW_LENGTH_PER_CELL);
     let middle = (at + end) * 0.5;
     let half = (end - at) * 0.5;
-    let rows = span(middle.y, half.y.abs() + across, g.height);
-    let columns = span(middle.x, half.x.abs() + across, g.width);
+    let rows = span(middle.y, half.y.abs() + across, g.area.height);
+    let columns = span(middle.x, half.x.abs() + across, g.area.width);
     for y in rows.x..rows.y {
         for x in columns.x..columns.y {
             let dark = shadow_at(point(x, y) - at, across, away);
@@ -671,8 +648,8 @@ fn cast_shadow(cells: &Cells, g: Grid, at: Vec2, across: f32, away: Vec2) {
 /// Round a planet `across` cells wide at `at`, the dust behind it bent toward it.
 fn cast_lens(cells: &Cells, g: Grid, at: Vec2, across: f32) {
     let reach = across * LENS_REACH;
-    let rows = span(at.y, reach, g.height);
-    let columns = span(at.x, reach, g.width);
+    let rows = span(at.y, reach, g.area.height);
+    let columns = span(at.x, reach, g.area.width);
     for y in rows.x..rows.y {
         for x in columns.x..columns.y {
             let bend = lens_at(point(x, y) - at, across);
@@ -740,7 +717,7 @@ fn main() {
     // The bodies as they are, and as the next step makes them: swapped after each.
     let mut now: gpu::Buffer<Body> = gpu.buffer(BODIES);
     let mut next: gpu::Buffer<Body> = gpu.buffer(BODIES);
-    let mut cells = Cells::new(&mut gpu, MAX_CELLS);
+    let mut cells: Cells = gpu.room(MAX_CELLS);
     let mut generation: u32 = 0;
     let mut frames_run: i32 = 0;
     // When the disk was last laid down, by the wall's clock.
@@ -769,7 +746,7 @@ fn main() {
         let grid = grid_of(size);
         let t = gpu.time();
         let seen_s = t - laid_s;
-        cells.clear(&mut gpu);
+        gpu.clear(&mut cells);
         gpu.each(BODIES, (i) => {
             let body = now.get(i);
             if body.shown > 0.0 {
@@ -784,32 +761,21 @@ fn main() {
             let p = (view - sway(t, grid.reach_px)) * (1.0 / breath(t));
             let lit = (seen_s / STAR_S).clamp(0.0, 1.0);
             // The lens: how far and which way the cell at `p` says the dust is moved.
-            let near = cell_index(grid, p) + vec2(0.5, 0.5);
-            let nx = near.x.floor() as i32;
-            let ny = near.y.floor() as i32;
             let mut q = p;
-            if nx >= 0 && ny >= 0 && nx < grid.width as i32 && ny < grid.height as i32 {
-                q = p + lens_moves(cells.lens.get(cell(grid, nx, ny))) * (1.0 / grid.cells_per_px);
+            let lensed = grid.area.index((cell_index(grid, p) + vec2(0.5)).floor() as Vec2i);
+            if lensed != none {
+                q = p + lens_moves(cells.lens.get(lensed)) / grid.cells_per_px;
             }
             // The four cells round `q`, blended.
-            let at = cell_index(grid, q);
-            let low = vec2(at.x.floor(), at.y.floor());
-            let between = at - low;
-            let mut sum = vec3(0.0, 0.0, 0.0);
-            for corner in 0..4 {
-                let cx = low.x as i32 + (corner % 2);
-                let cy = low.y as i32 + (corner / 2);
-                if cx >= 0 && cy >= 0 && cx < grid.width as i32 && cy < grid.height as i32 {
-                    let wx = if corner % 2 == 1 { between.x } else { 1.0 - between.x };
-                    let wy = if corner / 2 == 1 { between.y } else { 1.0 - between.y };
-                    let i = cell(grid, cx, cy);
-                    sum = sum + vec3(cells.light.get(i), cells.tinted.get(i), cells.shadow.get(i)) * (wx * wy);
-                }
+            let mut sum = vec3(0.0);
+            for corner in grid.area.around(cell_index(grid, q)) {
+                let i = corner.index else continue;
+                sum = sum + vec3(cells.light.get(i), cells.tinted.get(i), cells.shadow.get(i)) * corner.weight;
             }
             let dust = dust_colour(sum.x, sum.y, sum.z);
             let k = grid.reach_px / OUTER_RADIUS;
-            let light = keep_hue(dust) + star(p * (1.0 / k), lit) + starfield(view, t, grid.reach_px, lit);
-            vec4(light.x.min(1.0), light.y.min(1.0), light.z.min(1.0), 1.0)
+            let light = keep_hue(dust) + star(p / k, lit) + starfield(view, t, grid.reach_px, lit);
+            vec4(light.min(1.0), 1.0)
         });
         gpu.present();
     }

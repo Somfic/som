@@ -70,6 +70,12 @@ pub struct Ast {
     /// `match v { @for (i, k) in T { k => i, } }` over a generic `T`: the whole `match`
     /// written out for every enum, each instance picking its copy.
     pub per_type_matches: std::collections::HashMap<Id<Expr>, PerType>,
+    /// `T { @for f in T { f: …, } }` over a generic `T`: the constructor written out for every
+    /// struct, each instance picking its copy.
+    pub per_type_constructs: std::collections::HashMap<Id<Expr>, PerType>,
+    /// Each of those copies, and the struct it makes: found by itself, not by its name, which
+    /// where it's written may not see.
+    pub constructs_of: std::collections::HashMap<Id<Expr>, Id<Struct>>,
 }
 
 pub struct PerType {
@@ -102,6 +108,11 @@ pub enum ReflectedInto {
     /// In place of `stmt`, which stands for it until it's written out.
     Stmts {
         stmt: Id<Stmt>,
+    },
+    /// Among constructor `expr`'s fields, before the one at `at`: `f: …,` for each field.
+    Fields {
+        expr: Id<Expr>,
+        at: usize,
     },
 }
 

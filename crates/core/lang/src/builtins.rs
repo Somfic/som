@@ -17,6 +17,7 @@ named_enum! {
         Leaves = "@leaves",
         Fields = "@fields",
         PubFields = "@pub_fields",
+        Ident = "@ident",
     }
 }
 
@@ -95,6 +96,11 @@ impl Builtin {
                 "Like `@fields`, but only the fields seen from where the implementation is \
                  written count, and `@for f in T` in it goes through only those: for a trait \
                  that shows what it finds, so a type's private fields stay its own."
+            }
+            Builtin::Ident => {
+                "In an `@for` around items: one name made of several, `@ident(a, b)` is `xy` where \
+                 `a` is `x` and `b` is `y`; names, numbers and text joined. \
+                 `@for (i, a) in [x, y] { pub prop @ident(a, a) = … }`."
             }
             Builtin::Where => return None,
         })

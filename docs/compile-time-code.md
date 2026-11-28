@@ -558,6 +558,25 @@ pointer passed to C), `i128`, slices by value, enums and optionals by value, sta
 (`ConstHoldsMemory`), but text it gives, kept as `cstr` or `string`, is copied into the
 program. What C keeps of a pinned buffer after the constant points to nothing.
 
+### 4.7b2 Names made by `@for` around items: `(i, a)` and `@ident`
+
+**Done.** An `@for` around items can name each element's place too, `@for (i, a) in [x, y]`,
+written as its number, and make one name of several, `@ident(a, b, "_", i)`: names, numbers
+and text joined. `@ident` is joined as each `@for` writes out its copies (`fold_idents`),
+except inside an `@for` still to be written out, whose names aren't there yet, so nested loops
+work. The standard library's swizzles are written so, every one a prop an editor lists:
+
+```som
+@for (i0, p0) in [x, y, z, w] {
+    @for (i1, p1) in [x, y, z, w] {
+        pub prop @ident(p0, p1): Vector<2, T> = Vector { components: [.components[i0], .components[i1]] };
+        …
+    }
+}
+```
+
+The loops' own names have to be ones the elements aren't: `[r, g, b, a]` holds `a`.
+
 ### 4.7c Implementations from fields: `@fields` and `@pub_fields`
 
 **Done.** A trait can say it applies to every struct and enum made of things that have it,
@@ -607,6 +626,14 @@ impl<T: @fields Eq> Eq for T {
 
 Anyone can write their own: `impl<T: @fields Count> Count for T { … }`
 (`traits/fields_bound_for_a_trait_of_your_own.som`).
+
+- **Making one.** Among a constructor's fields, `T { @for f in T { f: …, } }` writes `f: …,`
+  for each field (a field given by name comes first, the reflection leaving it out). Over a
+  generic `T` the constructor is written out for every struct (`Ast::per_type_constructs`),
+  each copy bound to its struct itself (`Ast::constructs_of`), not by its name, which where
+  it's written may not see, and each instance picks its own, as a `match`'s copies are. With
+  `Trait::make(…)`'s `Self` taken from what's expected, a struct of what's made is made:
+  `wgpu::Room`, `let cells: Cells = gpu.room(count)` (`const_eval/constructor_fields_by_reflection.som`).
 
 Not done: `@fields` over a type parameter of the function using it (`Pair<T>` where `T: Eq` is
 only a bound, inside a generic function), arrays as fields (no `Eq` for `[T; N]` yet), and

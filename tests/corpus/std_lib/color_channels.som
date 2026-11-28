@@ -1,0 +1,15 @@
+// expect: exit 0
+
+/// A `Color`'s channels go by `r`, `g` and `b`, in any order: three as another colour, two
+/// or four as a vector of them. A plain vector's go by `xyzw` only.
+fn main() -> i32 {
+    let c = rgb(0.1, 0.2, 0.3);
+    let d: Color = c.bgr;
+    if d.r != 0.3 || d.b != 0.1 { return 1; }
+    if c.rrr.g != 0.1 { return 2; }
+    if c.rg.y != 0.2 || c.rgbr.w != 0.1 { return 3; }
+    // What a colour shares of `Vec3` gives colours back.
+    let kept: Color = c.clamp(0.0, 0.25).min(0.2);
+    if kept.b != 0.2 { return 4; }
+    0
+}

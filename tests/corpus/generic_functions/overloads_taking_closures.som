@@ -1,0 +1,13 @@
+// expect: exit 0
+
+/// Overloads taking closures: the one whose function parameter the closure's written types
+/// fit, its own parameters filled in.
+fn run<A, F: fn(A) -> A>(start: A, step: F) -> A = step(start);
+fn run<S, A, P: fn(i32) -> S, F: fn(A, S) -> A>(pick: P, start: A, step: F) -> A = step(start, pick(1));
+
+fn main() -> i32 {
+    let a = run(1, (x: i32) => x + 1);
+    let b = run((n: i32) => n * 10, 1, (x: i32, s: i32) => x + s);
+    if a != 2 || b != 11 { return 1; }
+    0
+}

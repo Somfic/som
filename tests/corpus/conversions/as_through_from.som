@@ -1,0 +1,18 @@
+// expect: exit 0
+
+/// `x as T`, where it isn't a number, a pointer or text C has: `T`'s `From` for `x`. A
+/// vector's components convert as numbers do; any type of the program's own can have it too.
+struct Celsius { pub degrees: f32 }
+struct Fahrenheit { pub degrees: f32 }
+impl From<Celsius> for Fahrenheit {
+    fn from(c: Celsius) -> Fahrenheit = Fahrenheit { degrees: c.degrees * 1.8 + 32.0 };
+}
+
+fn main() -> i32 {
+    let cell = vec2(3.7, -1.2).floor() as Vec2i;
+    if cell.x != 3 || cell.y != -2 { return 1; }
+    if (cell as Vec2).x != 3.0 { return 2; }
+    if (Celsius { degrees: 100.0 } as Fahrenheit).degrees != 212.0 { return 3; }
+    if 3.9 as i32 != 3 { return 4; }
+    0
+}

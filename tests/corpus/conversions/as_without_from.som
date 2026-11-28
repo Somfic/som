@@ -1,0 +1,9 @@
+// expect: error InvalidCast
+
+/// Without a `From`, a struct converts to nothing.
+struct Celsius { pub degrees: f32 }
+struct Kelvin { pub degrees: f32 }
+
+fn main() {
+    let k = Celsius { degrees: 1.0 } as Kelvin;
+}

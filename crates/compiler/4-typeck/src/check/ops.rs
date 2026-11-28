@@ -56,7 +56,9 @@ impl Checker<'_> {
         let cstr = |c: &Self, ty: TypeId| matches!(c.u.shallow_ty(ty), Ty::CStr);
         let c_text = (cstr(self, found) && pointer(self, target))
             || (pointer(self, found) && cstr(self, target));
-        if !plain_enum && !pointers && !c_text && (!number(self, found) || !number(self, target)) {
+        let built_in = plain_enum || pointers || c_text || (number(self, found) && number(self, target));
+        // Anything else converts as the target's `From` says: `v as Vec2i`.
+        if !built_in && !self.from_conversion(value, target, found) {
             self.errors.push(TypeError::InvalidCast {
                 from: self.describe(found),
                 to: self.describe(target),

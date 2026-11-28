@@ -674,6 +674,19 @@ impl Body<'_> {
                     }
                     ty = t.mir.project(ty, Projection::Field(index)).expect("validated MIR");
                 }
+                // A buffer's or atomics' `len`: how many items its storage holds.
+                Projection::Field(index)
+                    if (t.is_lang(ty, LangStruct::Buffer) || t.is_lang(ty, LangStruct::Atomic))
+                        && let Ty::Struct(def, args) = t.mir.types.get(ty).clone()
+                        && t.mir.struct_def(def, &args).fields.get(index).is_some_and(|(n, _)| n == "len") =>
+                {
+                    let words = match t.is_lang(ty, LangStruct::Atomic) {
+                        true => 1,
+                        false => t.words(args[0]).map_err(|no| self.no_gpu(no, None))?,
+                    };
+                    ty = t.mir.project(ty, Projection::Field(index)).expect("validated MIR");
+                    text = format!("(arrayLength(&{text}) / {words}u)");
+                }
                 Projection::Field(index) => {
                     let member = match t.mir.types.get(ty) {
                         Ty::Ref { .. } => return Err(self.kept_reference()),
@@ -1313,13 +1326,13 @@ fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
         ("subtract", [b]) => format!("({a} - {b})"),
         ("multiply", [b]) => format!("({a} * {b})"),
         ("divide", [b]) => format!("({a} / {b})"),
-        ("x" | "y" | "z" | "w" | "xy" | "yz" | "xz" | "xyz", []) => format!("{a}.{op}"),
+        // `x`, `zyx`, `bgr`: WGSL's own swizzle, which std's props are named as.
+        (op, []) if is_swizzle(op) => format!("{a}.{op}"),
         ("u", []) => format!("{a}.x"),
         ("v", []) => format!("{a}.y"),
-        ("r" | "g" | "b" | "a" | "rgb", []) => format!("{a}.{op}"),
         ("magnitude" | "length", []) => format!("length({a})"),
         ("normalized", []) => format!("normalize({a})"),
-        ("abs" | "sqrt" | "floor" | "ceil" | "fract" | "exp" | "sin" | "cos", []) => format!("{op}({a})"),
+        ("abs" | "sqrt" | "floor" | "ceil" | "fract" | "exp" | "sin" | "cos" | "round", []) => format!("{op}({a})"),
         // WGSL's `pow` takes a power of the vector's own type.
         ("pow", [power]) => format!("pow({a}, {}({power}))", scalar.vector(n)),
         ("min_component" | "max_component", []) => {
@@ -1331,7 +1344,9 @@ fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
             text
         }
         ("negate", []) => format!("(-{a})"),
-        ("dot" | "min" | "max" | "cross", [b]) => format!("{op}({a}, {b})"),
+        ("dot" | "cross", [b]) => format!("{op}({a}, {b})"),
+        // A number or a vector: WGSL's takes the vector's own type, which spreads a number.
+        ("min" | "max", [b]) => format!("{op}({a}, {}({b}))", scalar.vector(n)),
         ("mix", [b, c]) => format!("mix({a}, {b}, {c})"),
         // WGSL's `clamp` takes bounds of the vector's own type.
         ("clamp", [low, high]) => {
@@ -1340,6 +1355,11 @@ fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
         }
         _ => return None,
     })
+}
+
+/// Whether `name` is one to four of `xyzw`, or of `rgba`: a swizzle WGSL has.
+fn is_swizzle(name: &str) -> bool {
+    (1..=4).contains(&name.len()) && ["xyzw", "rgba"].iter().any(|set| name.chars().all(|c| set.contains(c)))
 }
 
 /// WGSL's built-in function `name`, from `som::gpu`'s `extern "wgsl"`, called with `args`. The texture

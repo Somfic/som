@@ -25,6 +25,29 @@ impl Color {
     pub prop g = (*self as Vec3).y;
     pub prop b = (*self as Vec3).z;
 
+    // Its channels in any order: three as another colour, `c.bgr`, `c.rrr`; two or four as a
+    // vector of them, `c.rg`.
+    @for (i0, p0) in [r, g, b] {
+        @for (i1, p1) in [r, g, b] {
+            pub prop @ident(p0, p1): Vec2 = {
+                let c = (*self as Vec3).components;
+                vec2(c[i0], c[i1])
+            };
+            @for (i2, p2) in [r, g, b] {
+                pub prop @ident(p0, p1, p2): Color = {
+                    let c = (*self as Vec3).components;
+                    vec3(c[i0], c[i1], c[i2]) as Color
+                };
+                @for (i3, p3) in [r, g, b] {
+                    pub prop @ident(p0, p1, p2, p3): Vec4 = {
+                        let c = (*self as Vec3).components;
+                        vec4(c[i0], c[i1], c[i2], c[i3])
+                    };
+                }
+            }
+        }
+    }
+
     /// How bright it looks: green looks brightest, blue least.
     pub prop luminance = (*self as Vec3).dot(vec3(0.2126, 0.7152, 0.0722));
 }

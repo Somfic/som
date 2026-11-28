@@ -1,0 +1,7 @@
+// expect: error UnknownField
+
+/// `rgb` is a colour's: a plain vector's components are `xyz`.
+fn main() {
+    let v = vec3(1.0, 2.0, 3.0);
+    let c = v.rgb;
+}

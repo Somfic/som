@@ -13,7 +13,7 @@ fn ripple(image: &gpu::Texture, uv: Vec2, time: f32) -> Vec4 {
 @fragment
 fn wavy(frag: Fragment, u: &Uniforms) -> Vec4 {
     let c = ripple(&u.image, frag.uv, u.time);
-    vec4(c.rgb * 0.9, 1.0)
+    vec4(c.xyz * 0.9, 1.0)
 }
 
 fn main() -> i32 {

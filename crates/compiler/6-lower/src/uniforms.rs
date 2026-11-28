@@ -173,13 +173,17 @@ impl Lowerer<'_> {
         let into = match self.mir.types.get(ty).clone() {
             Ty::Struct(def, args) => match self.names.def(def).kind {
                 DefKind::Closure(_) => depth == 0,
-                DefKind::Struct(_) => {
+                DefKind::Struct(id) => {
                     let s = self.mir.struct_def(def, &args);
                     let plain = s.variants.is_none() && !s.handle;
                     let module = &self.ast.modules[self.names.def(def).module];
+                    // The standard library's plain data, `gpu::Area`, too: all its fields `pub`.
+                    let open = !som_lang::is_std_module(&module.name)
+                        || (self.ast.structs[id].fields.iter())
+                            .all(|f| f.visibility == som_ast::Visibility::Public);
                     let own = args.is_empty()
                         && !self.mir.lang_structs.contains_key(&def)
-                        && !som_lang::is_std_module(&module.name)
+                        && open
                         && !module.path.to_string_lossy().starts_with('<');
                     plain && (depth == 0 || own) && depth < 16
                 }

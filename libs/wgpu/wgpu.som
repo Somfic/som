@@ -98,6 +98,51 @@ impl Copy for Key {}
 @const OCCLUDED: WGPUSurfaceGetCurrentTextureStatus = 196609 as WGPUSurfaceGetCurrentTextureStatus;
 
 /// A window drawn to by the GPU, through WebGPU.
+/// What `gpu.room(len)` makes: a `Buffer` or an `Atomic` of `len` items, or a struct of
+/// them, each its own.
+pub trait Room {
+    fn room(gpu: &mut Gpu, len: usize) -> Self;
+}
+
+impl<T> Room for gpu::Buffer<T> {
+    fn room(gpu: &mut Gpu, len: usize) -> gpu::Buffer<T> = gpu.buffer(len);
+}
+
+impl<T> Room for gpu::Atomic<T> {
+    fn room(gpu: &mut Gpu, len: usize) -> gpu::Atomic<T> = gpu.atomics(len);
+}
+
+/// A struct of buffers and atomics: each field made as its type is.
+impl<T: @fields Room> Room for T {
+    fn room(gpu: &mut Gpu, len: usize) -> T = T { @for f in T { f: Room::room(gpu, len), } };
+}
+
+/// What `gpu.clear(&mut what)` makes 0 again: a `Buffer` or an `Atomic`, or a struct of them.
+pub trait Clear {
+    pub fn clear(&mut self, gpu: &mut Gpu);
+}
+
+impl<T> Clear for gpu::Buffer<T> {
+    fn clear(&mut self, gpu: &mut Gpu) {
+        gpu.zero(self.id);
+    }
+}
+
+impl<T> Clear for gpu::Atomic<T> {
+    fn clear(&mut self, gpu: &mut Gpu) {
+        gpu.zero(self.id);
+    }
+}
+
+/// A struct of buffers and atomics: each field.
+impl<T: @fields Clear> Clear for T {
+    fn clear(&mut self, gpu: &mut Gpu) {
+        @for f in T {
+            self.f.clear(gpu);
+        }
+    }
+}
+
 pub struct Gpu {
     window: SDLWindow,
     /// Whether there's a window: not for `Gpu::headless()`.
@@ -599,10 +644,19 @@ impl Gpu {
         gpu::Atomic { id, len }
     }
 
-    /// Makes every item of `atomics` 0 again.
-    pub fn clear<T>(&mut self, atomics: &mut gpu::Atomic<T>) {
+    /// Makes every item of `what` 0 again: an `Atomic` or a `Buffer`, or a struct of them.
+    pub fn clear<T: Clear>(&mut self, what: &mut T) {
+        what.clear(self);
+    }
+
+    /// Room for `len` items of each of what a `T` is made of: a `Buffer` or an `Atomic`, or a
+    /// struct of them, every item 0. `let cells: Cells = gpu.room(count);`
+    pub fn room<T: Room>(&mut self, len: usize) -> T = Room::room(self, len);
+
+    /// Makes every byte of storage buffer `id` 0.
+    fn zero(&mut self, id: u32) {
         let encoder = wgpu_device_create_command_encoder(self.device, &WGPUCommandEncoderDescriptor::INIT);
-        wgpu_command_encoder_clear_buffer(encoder, self.storage_buffer(atomics.id), 0, self.storage_size(atomics.id));
+        wgpu_command_encoder_clear_buffer(encoder, self.storage_buffer(id), 0, self.storage_size(id));
         self.submit(encoder);
     }
 

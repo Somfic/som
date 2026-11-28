@@ -260,6 +260,10 @@ impl Checker<'_> {
 
             Expr::Index { object, index } => self.index(id, *object, *index),
 
+            // `T { @for f in T { … } }` over a generic `T`: checked for each instance.
+            Expr::Construct { .. } if let Some(per_type) = self.ast.per_type_constructs.get(&id) => {
+                self.infer_per_type_match(id, None, per_type)
+            }
             Expr::Construct {
                 ty: path,
                 args: written,
@@ -277,7 +281,7 @@ impl Checker<'_> {
             Expr::Match { scrutinee, .. }
                 if let Some(per_type) = self.ast.per_type_matches.get(&id) =>
             {
-                self.infer_per_type_match(id, *scrutinee, per_type)
+                self.infer_per_type_match(id, Some(*scrutinee), per_type)
             }
             Expr::Match { scrutinee, arms } => {
                 let discarded = std::mem::take(&mut self.hints.discarding);
@@ -494,10 +498,13 @@ impl Checker<'_> {
         }
     }
 
+    /// A `match` over generic `scrutinee` with `@for v in T` among its arms, or with none, a
+    /// constructor `T { @for f in T { … } }`: `T`'s copy, or while `T` is a parameter, a
+    /// region checked for each instance.
     fn infer_per_type_match(
         &mut self,
         id: Id<Expr>,
-        scrutinee: Id<Expr>,
+        scrutinee: Option<Id<Expr>>,
         per_type: &som_ast::PerType,
     ) -> TypeId {
         let error = self.u.table.error;
@@ -515,11 +522,15 @@ impl Checker<'_> {
         };
         let Some(&ty) = self.bound.get(&param) else {
             // What it gives is what it's expected to: it's checked to be, per instance.
-            self.infer(scrutinee);
             self.records.match_regions.insert(id);
             if let Some(func) = self.current_func {
                 self.records.per_instance.insert(func);
             }
+            let Some(scrutinee) = scrutinee else {
+                // A constructor makes a `T`.
+                return self.u.intern(Ty::Param(param));
+            };
+            self.infer(scrutinee);
             return match self.hints.expected_here.take() {
                 Some(expected) => expected,
                 None => self.u.fresh(VarKind::Any),

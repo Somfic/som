@@ -9,7 +9,7 @@ struct Uniforms { pub image: gpu::Texture, pub time: f32, pub tint: Vec4 }
 @fragment
 fn shaded(frag: Fragment, u: &Uniforms) -> Vec4 {
     let c = u.image.sample(frag.uv);
-    vec4(u.tint.rgb * c.r * u.time, 1.0)
+    vec4(u.tint.xyz * c.x * u.time, 1.0)
 }
 
 fn main() -> i32 {

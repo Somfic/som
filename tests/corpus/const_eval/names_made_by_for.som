@@ -1,0 +1,22 @@
+// expect: exit 0
+
+/// An `@for` around items can name each element's place, `(i, a)`, and make names of parts,
+/// `@ident(a, b)`: one name from the elements written out, nested loops and all. The
+/// standard library's swizzles, `v.zyx`, are written so.
+struct Pair { first: i32, second: i32 }
+
+impl Pair {
+    @for (i, a) in [first, second] {
+        pub prop @ident(a, "_", i): i32 = .a * 10 + i;
+        @for (j, b) in [first, second] {
+            pub prop @ident(a, "_and_", b): i32 = .a + .b;
+        }
+    }
+}
+
+fn main() -> i32 {
+    let p = Pair { first: 1, second: 2 };
+    if p.first_0 != 10 || p.second_1 != 21 { return 1; }
+    if p.first_and_second != 3 || p.second_and_second != 4 { return 2; }
+    0
+}

@@ -37,11 +37,11 @@ fn doublings(x: f32) -> f32 {
 @fragment
 fn shapes(frag: Fragment) -> Vec4 {
     let c = corner(frag.uv);
-    vec4(c.r, first_band(frag.uv) / 4.0, doublings(frag.uv.y) / 8.0, 1.0)
+    vec4(c.x, first_band(frag.uv) / 4.0, doublings(frag.uv.y) / 8.0, 1.0)
 }
 
 fn main() -> i32 {
-    if corner(vec2(0.9, 0.9)).r != 1.0 || corner(vec2(0.9, 0.1)).r != 0.0 { return 1; }
+    if corner(vec2(0.9, 0.9)).x != 1.0 || corner(vec2(0.9, 0.1)).x != 0.0 { return 1; }
     if first_band(vec2(0.6, 0.0)) != 2.0 { return 2; }
     if doublings(0.3) != 2.0 { return 3; }
     0
