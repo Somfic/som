@@ -369,10 +369,17 @@ impl Parser<'_> {
             );
         // `Point { ..origin }`: all of them from another.
         let all_from = capitalised && self.peek_nth(n + 1) == TokenKind::DotDot;
+        // `T { @for f in T { f: …, } }`: each field, by going through the type it makes.
+        let reflected = self.builtin_ahead(n + 1) == Some(som_lang::Builtin::For)
+            && self.peek_nth(n + 3) == TokenKind::In
+            && n.checked_sub(1).and_then(|last| self.ident_ahead(last)).is_some_and(|name| {
+                self.ident_ahead(n + 4).is_some_and(|of| of == name)
+            });
         self.peek_nth(n) == TokenKind::OpenBrace
             && (self.peek_nth(n + 1) == TokenKind::CloseBrace
                 || shorthand
                 || all_from
+                || reflected
                 || (self.peek_nth(n + 1) == TokenKind::Ident
                     && self.peek_nth(n + 2) == TokenKind::Colon))
     }
@@ -385,7 +392,15 @@ impl Parser<'_> {
         let args = self.parse_type_args()?;
         self.expect(TokenKind::OpenBrace, "constructor fields")?;
         let mut base = None;
+        let mut reflected = Vec::new();
+        let mut count = 0;
         let fields = self.parse_comma_list(TokenKind::CloseBrace, |p| {
+            // `@for f in T { f: …, }`: written out once `T` is known, among the fields.
+            if p.at_reflected_for() {
+                reflected.push((count, p.parse_reflected_for()?));
+                return Some(None);
+            }
+            count += 1;
             if base.is_some() {
                 p.error_missing("expected }", "`}`: `..` and what the rest is from come last");
                 return None;
@@ -410,7 +425,20 @@ impl Parser<'_> {
             TokenKind::CloseBrace,
             "a closing brace after constructor fields",
         )?;
-        Some(self.alloc_expr(Expr::Construct { ty, args, fields, base }, &start))
+        let id = self.alloc_expr(Expr::Construct { ty, args, fields, base }, &start);
+        for (at, (names, of, leaves, body)) in reflected {
+            let seen_only = self.ctx.seen_fields_of.contains(&of.name().name);
+            self.ast.reflected.push(som_ast::Reflected {
+                module: self.module,
+                names,
+                of,
+                leaves,
+                seen_only,
+                body,
+                into: som_ast::ReflectedInto::Fields { expr: id, at },
+            });
+        }
+        Some(id)
     }
 
     /// An argument: an expression, or `out name`.

@@ -64,6 +64,8 @@ impl FnBuilder<'_, '_> {
                 }
             }
             Expr::Out(name) => self.out_arg(expr, name),
+            // `T { @for f in T { … } }`: this instance's copy.
+            Expr::Construct { .. } if let Some(copy) = self.typed.chosen_match(expr) => self.rvalue_unwrapped(copy),
             Expr::Construct { fields, base, .. } => self.construct(expr, fields, *base),
             Expr::Call { args, .. } => self.call_expr(expr, args),
             Expr::Array(items) => {
@@ -276,6 +278,10 @@ impl FnBuilder<'_, '_> {
     }
 
     fn cast(&mut self, expr: Id<Expr>, value: Id<Expr>) -> Rvalue {
+        // Through the target's `From`: the value, converted.
+        if self.typed.conversion(value).is_some() {
+            return Rvalue::Use(self.operand(value));
+        }
         let ty = self.expr_ty(expr);
         let from = self.expr_ty(value);
         // A slice as a pointer: where its elements start.

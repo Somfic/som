@@ -297,7 +297,7 @@ impl FnBuilder<'_, '_> {
             } => self.failable_fallback(*failable, Some(*error), *body, ty, span),
             Expr::Propagate(value) => self.propagate(*value, ty, span),
             // Over a generic enum's variants: the copy for this instance's `T`.
-            Expr::Match { .. } if let Some(copy) = self.typed.chosen_match(expr) => {
+            Expr::Match { .. } | Expr::Construct { .. } if let Some(copy) = self.typed.chosen_match(expr) => {
                 self.operand(copy)
             }
             Expr::Match { scrutinee, arms } => self.lower_match(expr, *scrutinee, arms),

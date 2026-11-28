@@ -25,7 +25,7 @@ fn ripple(image: &gpu::Texture, uv: Vec2, time: f32) -> Vec4 {
 fn stripes(frag: Fragment, u: &Stripes) -> Vec4 {
     let k = 0.6 + 0.4 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin();
     let c = ripple(&u.image, frag.uv, u.time);
-    vec4(c.rgb * u.tint.rgb * k, 1.0)
+    vec4(c.xyz * u.tint.xyz * k, 1.0)
 }
 
 fn main() {
@@ -76,7 +76,7 @@ fn main() {
                     colour = colours[i];
                 }
             }
-            vec4(colour.r * pulse, colour.g * pulse, colour.b * pulse, 1.0)
+            vec4(colour.xyz * pulse, 1.0)
         });
 
         // A `@fragment` function, given its struct of uniforms.

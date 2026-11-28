@@ -239,7 +239,7 @@ fn monsters(s: &Scene, uv: Vec2, wall: f32) -> Vec4 {
             continue;
         }
         let color = monster(local, s.time + i as f32, m.z, m.w, light(c.y, s.flash));
-        if color.a > 0.0 {
+        if color.w > 0.0 {
             best = color;
             nearest = c.y;
         }
@@ -268,7 +268,7 @@ mod fn halls(frag: Fragment, s: &Scene) -> Vec4 {
     }
     color = color * light(dist, s.flash);
     let m = monsters(s, frag.uv, hit.dist);
-    color = color.mix(m.rgb, m.a);
+    color = color.mix(m.xyz, m.w);
     let red = vec3(0.8, 0.0, 0.0);
     color = color.mix(red, s.hurt * 0.5);
     vec4(color, 1.0)

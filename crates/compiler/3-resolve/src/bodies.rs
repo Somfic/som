@@ -614,6 +614,19 @@ impl<'a> Resolver<'a> {
                 }
                 args.iter().for_each(|&a| self.resolve_expr(a));
             }
+            // `T { @for f in T { … } }` over a generic `T`: each struct's copy.
+            Expr::Construct { args, .. } if let Some(per_type) = self.ast.per_type_constructs.get(&id) => {
+                args.iter().for_each(|&arg| self.resolve_type(arg));
+                self.resolve_copies(per_type.arms.iter().map(|&(_, copy)| copy));
+            }
+            // A copy of one: the struct it's written for, whatever its name says here.
+            Expr::Construct { args, fields, base, .. } if let Some(&s) = self.ast.constructs_of.get(&id) => {
+                let def = self.names.strukt(s);
+                self.names.set_expr(id, def);
+                args.iter().for_each(|&arg| self.resolve_type(arg));
+                fields.iter().for_each(|(_, value)| self.resolve_expr(*value));
+                base.iter().for_each(|&base| self.resolve_expr(base));
+            }
             Expr::Construct { ty, args, fields, base } => {
                 self.bind_expr(id, ty, Expect::Struct);
                 args.iter().for_each(|&arg| self.resolve_type(arg));

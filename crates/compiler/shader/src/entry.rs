@@ -668,7 +668,7 @@ impl Translator<'_> {
             return false;
         }
         let s = self.mir.struct_def(*def, args);
-        !s.name.starts_with("som::") && s.name != "closure" && s.variants.is_none() && !s.handle
+        s.name != "closure" && s.variants.is_none() && !s.handle
     }
 
     /// Whether `ty` can be a uniform the host sets: a number, `bool` or vector of numbers, an
@@ -698,7 +698,6 @@ impl Translator<'_> {
                 // As `@leaves` goes into them: the program's own, not generic.
                 let s = self.mir.struct_def(def, &args);
                 args.is_empty()
-                    && !s.name.starts_with("som::")
                     && s.variants.is_none()
                     && !s.handle
                     && (s.fields.iter()).all(|(_, t)| self.is_unit(*t) || self.uniform_fits(*t, depth + 1))

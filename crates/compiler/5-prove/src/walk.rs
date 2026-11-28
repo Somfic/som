@@ -375,6 +375,7 @@ impl Prover<'_> {
                 self.expr(*index);
                 self.check_index(id, *object, *index, true);
             }
+            Expr::Construct { .. } if let Some(copy) = self.typed.chosen_match(id) => self.expr(copy),
             Expr::Construct { fields, base, .. } => {
                 fields.iter().for_each(|&(_, v)| self.expr(v));
                 base.iter().for_each(|&b| self.expr(b));

@@ -1,0 +1,29 @@
+// expect: exit 0
+
+/// `gpu::Area`: where a column and row of a width × height area are, kept row after row, or
+/// `none` off its edge; and the four items round a point between them, with how much each
+/// counts in blending them.
+use som::gpu;
+
+fn main() -> i32 {
+    let area = gpu::Area { width: 4, height: 3 };
+    if area.len != 12 { return 1; }
+    if area.index(3, 2) != 11 { return 2; }
+    if area.index(4, 0) != none || area.index(vec2i(0, -1)) != none { return 3; }
+    let mut sum = 0.0;
+    let mut weight = 0.0;
+    for corner in area.around(vec2(0.25, 0.5)) {
+        weight = weight + corner.weight;
+        let i = corner.index else continue;
+        sum = sum + i as f32 * corner.weight;
+    }
+    // Items 0, 1, 4 and 5, three quarters of the way to the first column.
+    if weight != 1.0 || sum != 2.25 { return 4; }
+    // Off the right edge, half of it.
+    let mut seen = 0.0;
+    for corner in area.around(vec2(3.5, 0.0)) {
+        if corner.index != none { seen = seen + corner.weight; }
+    }
+    if seen != 0.5 { return 5; }
+    0
+}

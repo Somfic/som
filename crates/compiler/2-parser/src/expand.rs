@@ -66,7 +66,7 @@ impl Parser<'_> {
         let start = self.pos;
         let keyword = self.current_span();
         self.advance();
-        let Some((name, elements)) = self.parse_for_header(keyword) else {
+        let Some((index, name, elements)) = self.parse_for_header(keyword) else {
             self.skip_for(start);
             return;
         };
@@ -83,28 +83,44 @@ impl Parser<'_> {
         let body = self.tokens[body_start..end].to_vec();
         let past = (end + 1).min(self.tokens.len() - 1);
         let mut written = Vec::new();
-        for element in &elements {
+        for (i, element) in elements.iter().enumerate() {
             for token in &body {
-                match token.kind == TokenKind::Ident && *token.text == *name.name {
-                    true => written.extend(element.iter().cloned()),
-                    false => written.push(token.clone()),
+                let is = |n: &Ident| token.kind == TokenKind::Ident && *token.text == *n.name;
+                if is(&name) {
+                    written.extend(element.iter().cloned());
+                } else if index.as_ref().is_some_and(is) {
+                    // `(i, v)`: the element's place in the list.
+                    written.push(Token { kind: TokenKind::Int, text: i.to_string().into(), span: token.span.clone() });
+                } else {
+                    written.push(token.clone());
                 }
             }
         }
+        let written = fold_idents(written);
         self.tokens.splice(start..past, written);
         self.pos = start;
         self.skip_trivia();
     }
 
-    /// `name in [a, b]` or `name in 0..4`, after `@for`: the name, and each element's tokens.
-    fn parse_for_header(&mut self, keyword: Span) -> Option<(Ident, Vec<Vec<Token>>)> {
-        let name = self.parse_ident("a name for each element")?;
+    /// `name in [a, b]`, `(i, name) in [a, b]` or `name in 0..4`, after `@for`: the index's
+    /// name, if there is one, the element's, and each element's tokens.
+    fn parse_for_header(&mut self, keyword: Span) -> Option<(Option<Ident>, Ident, Vec<Vec<Token>>)> {
+        let (index, name) = match self.eat(TokenKind::OpenParen) {
+            true => {
+                let index = self.parse_ident("a name for each element's index")?;
+                self.expect(TokenKind::Comma, "`,` and a name for each element")?;
+                let name = self.parse_ident("a name for each element")?;
+                self.expect(TokenKind::CloseParen, "`)` after the names")?;
+                (Some(index), name)
+            }
+            false => (None, self.parse_ident("a name for each element")?),
+        };
         self.expect(TokenKind::In, "`in` and what to loop over")?;
         if self.at(TokenKind::OpenBracket) {
-            return Some((name, self.parse_for_elements()));
+            return Some((index, name, self.parse_for_elements()));
         }
         if let Some(range) = self.int_range() {
-            return Some((name, range));
+            return Some((index, name, range));
         }
         self.error_at(
             keyword,
@@ -286,6 +302,67 @@ impl Parser<'_> {
     }
 }
 
+/// `@ident(x, y)` in `tokens`, written out by an `@for` around items, as the one name `xy`:
+/// each one not inside an `@for` still to be written out, whose names aren't there yet.
+fn fold_idents(tokens: Vec<Token>) -> Vec<Token> {
+    let mut out = Vec::with_capacity(tokens.len());
+    // How deep in the bodies of `@for`s still to come, and the brace depth each began at.
+    let mut braces = 0usize;
+    let mut pending: Vec<usize> = Vec::new();
+    let mut header = false;
+    let mut k = 0;
+    while k < tokens.len() {
+        let t = &tokens[k];
+        match t.kind {
+            TokenKind::Builtin if *t.text == *Builtin::For.name() => header = true,
+            TokenKind::OpenBrace => {
+                if header {
+                    pending.push(braces);
+                    header = false;
+                }
+                braces += 1;
+            }
+            TokenKind::CloseBrace => {
+                braces = braces.saturating_sub(1);
+                if pending.last() == Some(&braces) {
+                    pending.pop();
+                }
+            }
+            TokenKind::Builtin if *t.text == *Builtin::Ident.name() && pending.is_empty() => {
+                if let Some((name, close)) = joined_ident(&tokens, k) {
+                    out.push(Token { kind: TokenKind::Ident, text: name.into(), span: t.span.clone() });
+                    k = close + 1;
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        out.push(t.clone());
+        k += 1;
+    }
+    out
+}
+
+/// `@ident(a, b, …)` at `tokens[at]`: its parts joined, and where its `)` is.
+fn joined_ident(tokens: &[Token], at: usize) -> Option<(String, usize)> {
+    let mut k = significant(tokens, at + 1).filter(|&o| tokens[o].kind == TokenKind::OpenParen)?;
+    let mut name = String::new();
+    loop {
+        let part = significant(tokens, k + 1)?;
+        match tokens[part].kind {
+            TokenKind::Ident | TokenKind::Int => name.push_str(&tokens[part].text),
+            TokenKind::Text => name.push_str(tokens[part].text.trim_matches('"')),
+            _ => return None,
+        }
+        let next = significant(tokens, part + 1)?;
+        match tokens[next].kind {
+            TokenKind::Comma => k = next,
+            TokenKind::CloseParen => return Some((name, next)),
+            _ => return None,
+        }
+    }
+}
+
 /// Writes out each `@for` over a type, once every module is loaded: `@for (i, v) in Kind
 /// { v => i, }` is an arm for each of `Kind`'s variants, `v` matching it and `i` its index.
 pub fn expand_reflected(ast: &mut Ast) -> Vec<ParseError> {
@@ -293,7 +370,7 @@ pub fn expand_reflected(ast: &mut Ast) -> Vec<ParseError> {
     let mut reflected = std::mem::take(&mut ast.reflected);
     // Later positions first, so earlier ones stay where they are.
     reflected.sort_by_key(|r| match r.into {
-        ReflectedInto::Arms { expr, at } => std::cmp::Reverse((expr.id, at)),
+        ReflectedInto::Arms { expr, at } | ReflectedInto::Fields { expr, at } => std::cmp::Reverse((expr.id, at)),
         ReflectedInto::Stmts { stmt } => std::cmp::Reverse((usize::MAX, stmt.id)),
     });
     for r in reflected {
@@ -306,6 +383,9 @@ pub fn expand_reflected(ast: &mut Ast) -> Vec<ParseError> {
             }
             (_, &ReflectedInto::Stmts { stmt }) if generic => {
                 expand_per_type_stmts(ast, &r, stmt, &mut errors)
+            }
+            (_, &ReflectedInto::Fields { expr, at }) if generic => {
+                expand_per_type_construct(ast, &r, expr, at, &mut errors)
             }
             (None, _) => errors.push(ParseError::new(
                 r.of.span(),
@@ -322,7 +402,7 @@ pub fn expand_reflected(ast: &mut Ast) -> Vec<ParseError> {
                 ],
             )),
             (Some(s), into) => {
-                let written = match write_copies(ast, &r, s) {
+                let written = match write_copies(ast, &r, &body_tokens(&r), s) {
                     Ok(written) => written,
                     Err(error) => {
                         errors.push(error);
@@ -342,6 +422,14 @@ pub fn expand_reflected(ast: &mut Ast) -> Vec<ParseError> {
                             parse_block(ast, r.module, written, r.body.clone());
                         *ast.stmts.get_mut(stmt) = Stmt::Expr(block);
                         errors.extend(block_errors);
+                    }
+                    ReflectedInto::Fields { expr, at } => {
+                        let (fields, field_errors) = parse_fields(ast, r.module, written);
+                        errors.extend(field_errors);
+                        if let Expr::Construct { fields: existing, .. } = ast.exprs.get_mut(expr) {
+                            let fields = not_given(existing, fields);
+                            existing.splice(at.min(existing.len())..at.min(existing.len()), fields);
+                        }
                     }
                 }
             }
@@ -394,9 +482,10 @@ fn expand_per_type_match(
         .filter(|(_, s)| !s.handle)
         .map(|(id, _)| id)
         .collect();
+    let body = body_tokens(r);
     let mut copies = Vec::new();
     for (k, e) in enums.into_iter().enumerate() {
-        let written = match write_copies(ast, r, e) {
+        let written = match write_copies(ast, r, &body, e) {
             Ok(written) => written,
             Err(error) => {
                 errors.push(error);
@@ -446,9 +535,10 @@ fn expand_per_type_stmts(
         .filter(|(_, s)| !s.is_enum())
         .map(|(id, _)| id)
         .collect();
+    let body = body_tokens(r);
     let mut arms = Vec::new();
     for (k, s) in structs.into_iter().enumerate() {
-        let written = match write_copies(ast, r, s) {
+        let written = match write_copies(ast, r, &body, s) {
             Ok(written) => written,
             Err(error) => {
                 errors.push(error);
@@ -485,6 +575,79 @@ fn parse_arms(ast: &mut Ast, module: usize, tokens: Vec<Token>) -> (Vec<Arm>, Ve
         }
     }
     (arms, parser.errors)
+}
+
+/// `tokens` parsed as a constructor's fields, `x: 1, y: 2,`.
+fn parse_fields(ast: &mut Ast, module: usize, tokens: Vec<Token>) -> (Vec<(Ident, Id<Expr>)>, Vec<ParseError>) {
+    let mut parser = Parser::new(tokens, ast, module);
+    parser.skip_trivia();
+    let mut fields = Vec::new();
+    while !parser.at_eof() {
+        let Some(name) = parser.parse_ident("a constructor field name") else {
+            break;
+        };
+        if parser.expect(TokenKind::Colon, "`:` and the field's value").is_none() {
+            break;
+        }
+        let Some(value) = parser.parse_expr() else {
+            break;
+        };
+        fields.push((name, value));
+        if !parser.eat(TokenKind::Comma) {
+            break;
+        }
+    }
+    (fields, parser.errors)
+}
+
+/// Of `written`, the fields `given` doesn't have: one given by name comes before the
+/// reflection's.
+fn not_given(given: &[(Ident, Id<Expr>)], written: Vec<(Ident, Id<Expr>)>) -> Vec<(Ident, Id<Expr>)> {
+    (written.into_iter())
+        .filter(|(name, _)| !given.iter().any(|(g, _)| g.name == name.name))
+        .collect()
+}
+
+/// Among a constructor's fields, over a generic `T`: the constructor written out for every
+/// struct, with that struct's fields, each instance picking its copy.
+fn expand_per_type_construct(
+    ast: &mut Ast,
+    r: &Reflected,
+    expr: Id<Expr>,
+    at: usize,
+    errors: &mut Vec<ParseError>,
+) {
+    let structs: Vec<Id<Struct>> = (ast.structs.iter())
+        .filter(|(_, s)| !s.is_enum() && !s.handle)
+        .map(|(id, _)| id)
+        .collect();
+    let body = body_tokens(r);
+    let mut copies = Vec::new();
+    for (k, s) in structs.into_iter().enumerate() {
+        let written = match write_copies(ast, r, &body, s) {
+            Ok(written) => written,
+            Err(error) => {
+                errors.push(error);
+                break;
+            }
+        };
+        let (new_fields, field_errors) = parse_fields(ast, r.module, written);
+        if k == 0 {
+            errors.extend(field_errors);
+        }
+        let Expr::Construct { ty, args, fields, base } = &ast.exprs[expr] else {
+            break;
+        };
+        let mut all = fields.clone();
+        let new_fields = not_given(&all, new_fields);
+        all.splice(at.min(all.len())..at.min(all.len()), new_fields);
+        let copy = Expr::Construct { ty: ty.clone(), args: args.clone(), fields: all, base: *base };
+        let span = ast.exprs.span(expr).clone();
+        let copy = ast.exprs.alloc(copy, span);
+        ast.constructs_of.insert(copy, s);
+        copies.push((s, copy));
+    }
+    ast.per_type_constructs.insert(expr, PerType { of: r.of.clone(), arms: copies });
 }
 
 /// `tokens` parsed as statements: a block of them.
@@ -673,7 +836,12 @@ fn own_struct(ast: &Ast, within: Id<Struct>, ty: Id<TypeExpr>) -> Option<Id<Stru
     let std = &*m.name == "som" || m.name.starts_with("som::");
     let foreign = m.path.to_string_lossy().starts_with('<');
     let plain = !ast.structs[found].is_enum() && ast.structs[found].generics.is_empty();
-    (!std && !foreign && plain).then_some(found)
+    // The standard library's plain data, `gpu::Area`, goes in too; not what the language
+    // knows itself (`Texture`, `Vector`), nor what keeps its fields to itself.
+    let open_std = std
+        && som_lang::LangStruct::from_name(name).is_none()
+        && (ast.structs[found].fields.iter()).all(|f| f.visibility == som_ast::Visibility::Public);
+    ((!std || open_std) && !foreign && plain).then_some(found)
 }
 
 /// Whether field `i` of struct `s` is seen from where `r` is written: it's `pub`, `mod` in
@@ -853,7 +1021,18 @@ fn retokened(text: &str, span: &som_base::Span) -> Vec<Token> {
 
 /// The tokens of `r`'s copies for enum or struct `s`: its body once for each variant or
 /// field, the element written as it (and its index, if it's named), then an `Eof`.
-fn write_copies(ast: &Ast, r: &Reflected, s: Id<Struct>) -> Result<Vec<Token>, ParseError> {
+/// The tokens of `r`'s body, lexed once for all its copies.
+fn body_tokens(r: &Reflected) -> Vec<Token> {
+    (lex(r.body.source.clone()).into_iter())
+        .filter(|t| {
+            t.kind != TokenKind::Eof
+                && t.span.start_offset >= r.body.start_offset
+                && t.span.start_offset < r.body.start_offset + r.body.length
+        })
+        .collect()
+}
+
+fn write_copies(ast: &Ast, r: &Reflected, body: &[Token], s: Id<Struct>) -> Result<Vec<Token>, ParseError> {
     let (elements, names) = match r.leaves && !ast.structs[s].is_enum() {
         true => {
             let mut paths = Vec::new();
@@ -878,13 +1057,6 @@ fn write_copies(ast: &Ast, r: &Reflected, s: Id<Struct>) -> Result<Vec<Token>, P
         }
         false => (elements, names),
     };
-    let body: Vec<Token> = (lex(r.body.source.clone()).into_iter())
-        .filter(|t| {
-            t.kind != TokenKind::Eof
-                && t.span.start_offset >= r.body.start_offset
-                && t.span.start_offset < r.body.start_offset + r.body.length
-        })
-        .collect();
     let (index, element) = match &r.names[..] {
         [element] => (None, element),
         [index, element] => (Some(index), element),

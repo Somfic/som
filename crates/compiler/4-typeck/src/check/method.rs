@@ -524,6 +524,9 @@ impl Checker<'_> {
     ) -> TypeId {
         // A closure whose parameters aren't written says nothing until it's known what it's
         // given: the other arguments choose, then it's checked as the chosen one wants.
+        // A distinct type's, of the type it's made like: each candidate with the distinct type
+        // for that type in what it takes besides `self`, and what it gives, as `call_method`.
+        let delegating = self.delegating.take();
         let untyped: Vec<bool> = args.iter().map(|&a| self.untyped_closure(a)).collect();
         let found: Vec<TypeId> = (args.iter().zip(&untyped))
             .map(|(&a, &untyped)| match untyped {
@@ -557,7 +560,17 @@ impl Checker<'_> {
                         not_here.get_or_insert(func);
                         continue;
                     }
-                    let (sig, type_args) = self.instantiate(func);
+                    let (mut sig, type_args) = self.instantiate(func);
+                    if let Some((inner, distinct)) = delegating
+                        && let Some(&first_param) = sig.params.first()
+                    {
+                        let self_ty = self.referent(first_param);
+                        let _ = self.u.unify(self_ty, inner);
+                        for i in 1..sig.params.len() {
+                            sig.params[i] = self.with_distinct(sig.params[i], inner, distinct);
+                        }
+                        sig.ret = self.with_distinct(sig.ret, inner, distinct);
+                    }
                     let Some((&self_ty, rest)) = sig.params.split_first() else {
                         continue;
                     };
@@ -697,9 +710,16 @@ impl Checker<'_> {
         let param = self.u.shallow(param);
         let signature = match self.u.shallow_ty(param) {
             Ty::Fn { .. } => Some(param),
+            // A type parameter called some way, `F: fn(A) -> A`: that way, with this
+            // candidate's own unknowns for its parameters.
             _ => (type_args.iter().zip(self.names.type_params(func)))
                 .find(|&(&arg, _)| self.u.shallow(arg) == param)
-                .and_then(|(_, def)| self.signatures.get(def).copied()),
+                .and_then(|(_, def)| self.signatures.get(def).copied())
+                .map(|signature| {
+                    let subst: Vec<(DefId, TypeId)> =
+                        self.names.type_params(func).iter().copied().zip(type_args.iter().copied()).collect();
+                    self.substitute(signature, &subst)
+                }),
         };
         match signature.map(|s| self.u.shallow_ty(s).clone()) {
             Some(Ty::Fn { params, .. }) if params.len() != arity => false,

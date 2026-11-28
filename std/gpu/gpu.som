@@ -194,6 +194,67 @@ impl<T, N: usize> Shared<T, N> {
 /// written.
 pub fn shared<T, N: usize>() -> Shared<T, N> = on_gpu();
 
+/// Goes through every item of `items` in order, `step` making the next `A` from the one
+/// before, the item's index and the item, from `start`. The group's threads read the items a
+/// tile of `GROUP` at a time into memory they share, each fetching one, and wait for each other
+/// before going through it, rather than each reading every item from the buffer: what
+/// `example/nbody` does for each body's pull from all the others.
+///
+/// Every thread of the group has to call it, as it waits at barriers.
+///
+/// ```
+/// let pull = gpu::tiled(&bodies, vec2(0.0), (pull, j, other) => pull + pull_of(me, other));
+/// ```
+pub fn tiled<T: Copy, A: Copy, F: fn(A, usize, T) -> A>(items: &Buffer<T>, start: A, step: F) -> A {
+    let tile: Shared<T, 64> = shared();
+    let lane = lane();
+    let len = items.len;
+    let mut acc = start;
+    let mut first: usize = 0;
+    while first < len {
+        if first + lane < len {
+            tile.set(lane, items.get(first + lane));
+        }
+        barrier();
+        let count = (len - first).min(GROUP);
+        for j in 0..count {
+            acc = step(acc, first + j, tile.get(j));
+        }
+        barrier();
+        first = first + GROUP;
+    }
+    acc
+}
+
+/// Like `tiled(items, start, step)`, but what's shared of each item is what `pick` makes of
+/// it: only what `step` needs, so less is fetched and kept, `(b) => Mass { at: b.pos, mass:
+/// b.mass }` of a body.
+pub fn tiled<T: Copy, S: Copy, A: Copy, P: fn(T) -> S, F: fn(A, usize, S) -> A>(
+    items: &Buffer<T>,
+    pick: P,
+    start: A,
+    step: F,
+) -> A {
+    let tile: Shared<S, 64> = shared();
+    let lane = lane();
+    let len = items.len;
+    let mut acc = start;
+    let mut first: usize = 0;
+    while first < len {
+        if first + lane < len {
+            tile.set(lane, pick(items.get(first + lane)));
+        }
+        barrier();
+        let count = (len - first).min(GROUP);
+        for j in 0..count {
+            acc = step(acc, first + j, tile.get(j));
+        }
+        barrier();
+        first = first + GROUP;
+    }
+    acc
+}
+
 /// This thread's place in its group, from 0 to `GROUP - 1`.
 pub fn lane() -> usize = on_gpu();
 
@@ -221,6 +282,71 @@ fn on_gpu<T>() -> T {
 
 impl<T> From<&Atomic<T>> for Uniform {
     fn from(value: &Atomic<T>) -> Uniform = Uniform::Atomic(value.id);
+}
+
+/// The shape of `width` × `height` items kept row after row in anything one long: a
+/// `Buffer`, an `Atomic`, or a struct of them, all read at the same index. It says where a
+/// column and row are, or that they're off the edge, and which items a point between them
+/// blends.
+///
+/// ```
+/// let i = area.index(x, y) else return;
+/// let mut sum = 0.0;
+/// for corner in area.around(p) {
+///     let i = corner.index else continue;
+///     sum = sum + light.get(i) * corner.weight;
+/// }
+/// ```
+pub struct Area {
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Copy for Area {}
+
+/// One of the four items round a point, as `Area::around` gives it: its index, `none` off
+/// the edge, and how much of the point's blend it is.
+pub struct Corner {
+    pub index: usize?,
+    pub weight: f32,
+}
+
+impl Copy for Corner {}
+
+impl Area {
+    /// How many items it has.
+    pub prop len: usize = .width as usize * .height as usize;
+
+    /// Whether column `x`, row `y` is in it.
+    pub fn holds(&self, x: i32, y: i32) -> bool = x >= 0 && y >= 0 && x < .width as i32 && y < .height as i32;
+
+    /// The index of column `x`, row `y`, or `none` off the edge.
+    pub fn index(&self, x: i32, y: i32) -> usize? {
+        if !self.holds(x, y) {
+            return none;
+        }
+        y as usize * .width as usize + x as usize
+    }
+
+    /// The index at column and row `at`, or `none` off the edge.
+    pub fn index(&self, at: Vec2i) -> usize? = self.index(at.x, at.y);
+
+    /// The four items round point `p`, where item `(x, y)`'s middle is at `(x, y)`, and how
+    /// much each counts in blending them: more the nearer `p` is. Each weight is the same
+    /// off the edge, its index `none`.
+    pub fn around(&self, p: Vec2) -> [Corner; 4] {
+        let low = p.floor();
+        let between = p - low;
+        let x = low.x as i32;
+        let y = low.y as i32;
+        let (wx, wy) = (between.x, between.y);
+        [
+            Corner { index: self.index(x, y), weight: (1.0 - wx) * (1.0 - wy) },
+            Corner { index: self.index(x + 1, y), weight: wx * (1.0 - wy) },
+            Corner { index: self.index(x, y + 1), weight: (1.0 - wx) * wy },
+            Corner { index: self.index(x + 1, y + 1), weight: wx * wy },
+        ]
+    }
 }
 
 /// `width` × `height` items on the GPU, row after row: pixels, or a board's cells. A kernel

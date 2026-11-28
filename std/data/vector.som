@@ -11,6 +11,11 @@ pub fn vec3(x: f32, y: f32, z: f32) -> Vec3 = Vector { components: [x, y, z] };
 pub fn vec3(xy: Vec2, z: f32) -> Vec3 = Vector { components: [xy.x, xy.y, z] };
 pub fn vec4(x: f32, y: f32, z: f32, w: f32) -> Vec4 = Vector { components: [x, y, z, w] };
 pub fn vec4(xyz: Vec3, w: f32) -> Vec4 = Vector { components: [xyz.x, xyz.y, xyz.z, w] };
+pub fn vec3(x: f32, yz: Vec2) -> Vec3 = Vector { components: [x, yz.x, yz.y] };
+pub fn vec4(x: f32, yzw: Vec3) -> Vec4 = Vector { components: [x, yzw.x, yzw.y, yzw.z] };
+pub fn vec4(xy: Vec2, zw: Vec2) -> Vec4 = Vector { components: [xy.x, xy.y, zw.x, zw.y] };
+pub fn vec4(xy: Vec2, z: f32, w: f32) -> Vec4 = Vector { components: [xy.x, xy.y, z, w] };
+pub fn vec4(x: f32, y: f32, zw: Vec2) -> Vec4 = Vector { components: [x, y, zw.x, zw.y] };
 pub fn vec2i(x: i32, y: i32) -> Vec2i = Vector { components: [x, y] };
 pub fn uv(u: f32, v: f32) -> Vec2 = Vector { components: [u, v] };
 pub fn vec2(v: f32) -> Vec2 = Vector { components: [v, v] };
@@ -29,6 +34,29 @@ impl<N: usize, T> Vector<N, T> {
 }
 
 impl<N: usize, T: Copy> Vector<N, T> {
+    // Any two to four of its components, in any order: `v.zyx`, `p.xxyy`. Each a prop of its
+    // own, on the vectors that have those components. (A `Color`'s are `rgb`.)
+    @for (i0, p0) in [x, y, z, w] {
+        @for (i1, p1) in [x, y, z, w] {
+            @if i0 < N && i1 < N {
+                pub prop @ident(p0, p1): Vector<2, T> = Vector { components: [.components[i0], .components[i1]] };
+            }
+            @for (i2, p2) in [x, y, z, w] {
+                @if i0 < N && i1 < N && i2 < N {
+                    pub prop @ident(p0, p1, p2): Vector<3, T> =
+                        Vector { components: [.components[i0], .components[i1], .components[i2]] };
+                }
+                @for (i3, p3) in [x, y, z, w] {
+                    @if i0 < N && i1 < N && i2 < N && i3 < N {
+                        pub prop @ident(p0, p1, p2, p3): Vector<4, T> = Vector {
+                            components: [.components[i0], .components[i1], .components[i2], .components[i3]],
+                        };
+                    }
+                }
+            }
+        }
+    }
+
     pub fn empty(empty: T) {
         Vector { components: [empty; N] }
     }
@@ -41,6 +69,7 @@ impl<T: Copy> Vector<2, T> {
     /// As a `uv`: across, and down.
     pub prop u = .components[0];
     pub prop v = .components[1];
+
 }
 
 impl Vector<2, i32> {
@@ -113,14 +142,6 @@ impl<T: Copy> Vector<3, T> {
     pub prop x = .components[0];
     pub prop y = .components[1];
     pub prop z = .components[2];
-
-    pub prop r = .components[0];
-    pub prop g = .components[1];
-    pub prop b = .components[2];
-
-    pub prop xy: Vector = [.x, .y];
-    pub prop yz: Vector = [.y, .z];
-    pub prop xz: Vector = [.x, .z];
 }
 
 impl<T: Copy> Vector<4, T> {
@@ -129,18 +150,8 @@ impl<T: Copy> Vector<4, T> {
     pub prop z = .components[2];
     pub prop w = .components[3];
 
-    pub prop xy: Vector = [.x, .y];
-    pub prop yz: Vector = [.y, .z];
-    pub prop xz: Vector = [.x, .z];
 
-    pub prop xyz: Vector = [.x, .y, .z];
 
-    /// As a colour: red, green, blue and how opaque.
-    pub prop r = .components[0];
-    pub prop g = .components[1];
-    pub prop b = .components[2];
-    pub prop a = .components[3];
-    pub prop rgb: Vector = [.x, .y, .z];
 }
 
 impl<N: usize, T> From<[T; N]> for Vector<N, T> {
@@ -156,6 +167,41 @@ impl<N: usize, T> From<Vector<N, T>> for [T; N]  {
 }
 
 impl<N: usize, T: Copy> Copy for Vector<N, T> {}
+
+/// `v as Vec2i`, `p as Vec2`: each component converted as `as` converts a number.
+@for T in [i32, u32] {
+    impl<N: usize> From<Vector<N, f32>> for Vector<N, T> {
+        fn from(vector: Vector<N, f32>) -> Self {
+            let mut c: [T; N] = [0; N];
+            @for i in 0..N { c[i] = vector.components[i] as T; }
+            Vector { components: c }
+        }
+    }
+
+    impl<N: usize> From<Vector<N, T>> for Vector<N, f32> {
+        fn from(vector: Vector<N, T>) -> Self {
+            let mut c: [f32; N] = [0.0; N];
+            @for i in 0..N { c[i] = vector.components[i] as f32; }
+            Vector { components: c }
+        }
+    }
+}
+
+impl<N: usize> From<Vector<N, i32>> for Vector<N, u32> {
+    fn from(vector: Vector<N, i32>) -> Self {
+        let mut c: [u32; N] = [0; N];
+        @for i in 0..N { c[i] = vector.components[i] as u32; }
+        Vector { components: c }
+    }
+}
+
+impl<N: usize> From<Vector<N, u32>> for Vector<N, i32> {
+    fn from(vector: Vector<N, u32>) -> Self {
+        let mut c: [i32; N] = [0; N];
+        @for i in 0..N { c[i] = vector.components[i] as i32; }
+        Vector { components: c }
+    }
+}
 
 /// Component by component: `[1, 2] + [3, 4]` is `[4, 6]`.
 impl<N: usize, T: Add + Copy> Add for Vector<N, T> {
@@ -273,6 +319,34 @@ impl<N: usize> Vector<N, f32> {
     pub fn max(&self, other: Self) -> Self {
         let mut c = self.components;
         @for i in 0..N { c[i] = c[i].max(other.components[i]); }
+        Vector { components: c }
+    }
+
+    /// Each component, at most `most`.
+    pub fn min(&self, most: f32) -> Self {
+        let mut c = self.components;
+        @for i in 0..N { c[i] = c[i].min(most); }
+        Vector { components: c }
+    }
+
+    /// Each component, at least `least`.
+    pub fn max(&self, least: f32) -> Self {
+        let mut c = self.components;
+        @for i in 0..N { c[i] = c[i].max(least); }
+        Vector { components: c }
+    }
+
+    /// Each component between the same component of `low` and of `high`.
+    pub fn clamp(&self, low: Self, high: Self) -> Self {
+        let mut c = self.components;
+        @for i in 0..N { c[i] = c[i].clamp(low.components[i], high.components[i]); }
+        Vector { components: c }
+    }
+
+    /// Each component rounded to the nearest whole number.
+    pub fn round(&self) -> Self {
+        let mut c = self.components;
+        @for i in 0..N { c[i] = c[i].round(); }
         Vector { components: c }
     }
 

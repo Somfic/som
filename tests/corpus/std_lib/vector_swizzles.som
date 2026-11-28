@@ -1,0 +1,18 @@
+// expect: exit 0
+
+/// `v.zyx`, `p.xxyy`: a new vector of those components, two to four of them, read through a
+/// reference too: props of the standard library's, written out by `@for`. A `Color`'s
+/// channels go by `rgb` instead, `c.bgr`.
+fn main() -> i32 {
+    let v = vec4(1.0, 2.0, 3.0, 4.0);
+    let a = v.zyx;
+    if a.x != 3.0 || a.y != 2.0 || a.z != 1.0 { return 1; }
+    let b = v.wwxy;
+    if b.x != 4.0 || b.y != 4.0 || b.w != 2.0 { return 2; }
+    let c = rgb(0.1, 0.2, 0.3).bgr;
+    if c.r != 0.3 || c.b != 0.1 { return 3; }
+    let r = &v;
+    if r.yx.x != 2.0 { return 4; }
+    if vec2i(5, 6).yx.x != 6 { return 5; }
+    0
+}

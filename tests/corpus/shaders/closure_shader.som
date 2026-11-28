@@ -35,6 +35,6 @@ fn main() -> i32 {
     });
 
     let c = shade(gpu::Fragment { uv: vec2(0.5, 0.5), color: vec4(1.0, 1.0, 1.0, 1.0), position: vec4(0.0, 0.0, 0.0, 0.0) });
-    if c.r != 2.0 { return 2; }
+    if c.x != 2.0 { return 2; }
     0
 }
