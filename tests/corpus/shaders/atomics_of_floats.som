@@ -1,10 +1,29 @@
-// expect: error Shader
+// expect: exit 0
 
-/// WGSL's atomics are 32-bit whole numbers: an `Atomic` of `f32`s can't be on the GPU.
+/// WGSL's atomics are whole numbers: an `Atomic` of `f32`s holds their bits, and changes one
+/// by comparing and exchanging until no other thread got there first. A struct of `Atomic`s
+/// is lent to a closure or a function as one is, each field bound by itself.
 use som::gpu;
 
-fn main() {
-    let sums: gpu::Atomic<f32> = gpu::Atomic { id: 1, len: 4 };
-    let add = (i: usize) => { sums.add(i, 1.0); };
+struct Light {
+    pub sums: gpu::Atomic<f32>,
+    pub hits: gpu::Atomic<u32>,
+}
+
+fn shine(light: &Light, i: usize) {
+    light.sums.add(i % 4, 0.5);
+    light.sums.max(4, i as f32);
+    light.hits.add(0, 1);
+}
+
+fn main() -> i32 {
+    let light = Light { sums: gpu::Atomic { id: 1, len: 5 }, hits: gpu::Atomic { id: 2, len: 1 } };
+    let add = (i: usize) => shine(&light, i);
     let source = gpu::kernel(&add);
+    for wanted in ["array<atomic<u32>>", "atomicCompareExchangeWeak(&", "bitcast<f32>", "atomicAdd(&"] {
+        if !source.contains(&string::from(wanted)) {
+            return 1;
+        }
+    }
+    0
 }

@@ -17,7 +17,8 @@
 //! constant's value can't hold an address from C, which only exists while compiling.
 
 use crate::machine::Machine;
-use crate::memory::{Byte, decode, encode, layout};
+use crate::memory::{Byte, decode, encode};
+use som_mir::layout;
 use crate::{Fault, Loc, Root, Stop, Value, unsupported};
 use libffi::middle::{Arg, Cif, CodePtr, Ret, Type};
 use som_base::Span;

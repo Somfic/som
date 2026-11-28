@@ -1,0 +1,17 @@
+// expect: error Shader
+
+/// The GPU reads a buffer 4 bytes at a time: items of two `bool`s, 2 bytes each, would share
+/// a word with the next, which another thread writes.
+use som::gpu;
+
+struct Flags {
+    pub seen: bool,
+    pub lit: bool,
+}
+
+impl Copy for Flags {}
+
+fn main() {
+    let flip = (i: usize, f: Flags) => Flags { seen: !f.seen, lit: f.lit };
+    let source = gpu::kernel(&flip);
+}

@@ -1,0 +1,42 @@
+// expect: exit 0
+
+/// A buffer's items can hold enums, optionals and `bool`s, each read and written where C lays
+/// it out: an enum's tag, then its variant's own fields, which share their place with the
+/// other variants'; an optional's `bool`, then its value; a `bool` as a byte of a word.
+use som::gpu;
+
+enum Pull {
+    Star,
+    Body(u32),
+    Far { x: f32, y: f32 },
+}
+
+impl Copy for Pull {}
+
+struct Item {
+    pub alive: bool,
+    pub pull: Pull,
+    pub glow: f32?,
+    pub n: u32,
+}
+
+impl Copy for Item {}
+
+fn main() -> i32 {
+    let step = (i: usize, item: Item) => {
+        let pull = match item.pull {
+            Pull::Body(k) => Pull::Body(k + 1),
+            Pull::Far { x, y } => Pull::Far { x: x + y, y },
+            other => other,
+        };
+        let glow: f32? = match item.glow { none => none, g => g + 1.0 };
+        Item { alive: !item.alive, pull, glow, ..item }
+    };
+    let source = gpu::kernel(&step);
+    for wanted in ["extractBits(", "insertBits(", "== 1u)", "== 2u)"] {
+        if !source.contains(&string::from(wanted)) {
+            return 1;
+        }
+    }
+    0
+}

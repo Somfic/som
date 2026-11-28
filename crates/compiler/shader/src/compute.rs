@@ -9,9 +9,10 @@
 //! copies a som array in and out as it is. Each item is read and written word by word, by
 //! a function made for it: `som_load_buf_particles(i * 5u)`. (Made for each buffer, since
 //! WGSL can't pass a pointer to one to a function: a function taking one has a copy for each
-//! buffer it's given, reading it where it's bound.) So an item can only be made of 4-byte
-//! numbers (`f32`, `i32`, `u32`, vectors, arrays and structs of those), which C lays out with
-//! no gaps between them.
+//! buffer it's given, reading it where it's bound.) An item is made of 4-byte numbers (`f32`,
+//! `i32`, `u32`) and `bool`s, in vectors, arrays, structs, enums and optionals, each read from
+//! where C puts it: a `bool` is a byte of a word. Its size is a multiple of 4 bytes, so no two
+//! items share a word, and a thread writing a `bool` into its item's word races no other.
 
 use som_base::message::code;
 use som_base::msg;
@@ -170,118 +171,185 @@ impl Translator<'_> {
     /// How many 4-byte words a `ty` takes in a buffer, as C lays it out: or why it can't be
     /// in one.
     pub(crate) fn words(&mut self, ty: TypeId) -> Result<u32, NoGpu> {
+        if self.is_unit(ty) {
+            return Ok(0);
+        }
+        self.fits_buffer(ty, 0)?;
+        let size = layout(self.mir, ty).expect("a buffer's item has a layout").size as u32;
+        // Read and written a word at a time: an item sharing one with the next would race it.
+        if size % 4 != 0 {
+            return Err(NoGpu::new(
+                msg!["buffers of ", code(self.display(ty)), "s, ", size.to_string(), " bytes each"],
+                Some(msg![
+                    "the GPU reads a buffer 4 bytes at a time, so its items are a multiple of 4 bytes: \
+                     give it a ",
+                    code("u32"),
+                    " or ",
+                    code("f32"),
+                    " too, or hold the ",
+                    code("bool"),
+                    "s as one"
+                ]),
+            ));
+        }
+        Ok(size / 4)
+    }
+
+    /// Whether a `ty` can be in a buffer: made of `bool`s and 4-byte numbers, in vectors,
+    /// arrays, structs, enums and optionals.
+    fn fits_buffer(&mut self, ty: TypeId, depth: usize) -> Result<(), NoGpu> {
+        let shown = self.display(ty);
         let not = || {
             NoGpu::new(
-                msg!["a buffer of ", code("bool"), "s, ", code("usize"), "s or enums"],
+                msg!["buffers of ", code(&shown), "s"],
                 Some(msg![
-                    "a buffer's items are made of 4-byte numbers, ",
+                    "a buffer's items are made of ",
+                    code("bool"),
+                    "s and 4-byte numbers, ",
                     code("f32"),
                     ", ",
                     code("i32"),
                     " and ",
                     code("u32"),
-                    ", laid out as the CPU has them"
+                    ", laid out as the CPU has them (a ",
+                    code("usize"),
+                    " is 8 bytes there)"
                 ]),
             )
         };
         if self.is_unit(ty) {
-            return Ok(0);
+            return Ok(());
+        }
+        if depth > 16 {
+            return Err(not());
         }
         match self.mir.types.get(ty).clone() {
-            Ty::Float(FloatTy::F32) | Ty::Int(IntTy::I32 | IntTy::U32) => Ok(1),
-            Ty::Array { element, len } => Ok(self.words(element)? * self.mir.types.len(len) as u32),
+            Ty::Bool | Ty::Float(FloatTy::F32) | Ty::Int(IntTy::I32 | IntTy::U32) => Ok(()),
+            Ty::Array { element, .. } | Ty::Optional(element) => self.fits_buffer(element, depth + 1),
+            Ty::Range(int) => match self.mir.types.get(int) {
+                Ty::Int(IntTy::I32 | IntTy::U32) => Ok(()),
+                _ => Err(not()),
+            },
             Ty::Struct(def, args) => {
                 let s = self.mir.struct_def(def, &args);
-                if s.variants.is_some() || s.handle || self.is_handle(ty) || self.is_lang(ty, LangStruct::String) {
+                if s.handle || self.is_handle(ty) || self.is_lang(ty, LangStruct::String) {
                     return Err(not());
                 }
                 let fields: Vec<TypeId> = s.fields.iter().map(|&(_, t)| t).collect();
-                let mut total = 0;
                 for field in fields {
-                    total += self.words(field)?;
+                    self.fits_buffer(field, depth + 1).map_err(|_| not())?;
                 }
-                Ok(total)
+                Ok(())
             }
             _ => Err(not()),
         }
     }
 
-    /// A `ty` read from words `at` on of buffer pointer `b`.
-    fn read_words(&mut self, ty: TypeId, b: &str, at: u32) -> Result<String, NoGpu> {
-        let word = |k: u32| format!("{b}[at + {k}u]");
+    /// Each part of a `ty`'s offset in bytes, as `Projection::Field` counts them.
+    fn offsets(&self, ty: TypeId) -> Vec<u32> {
+        let layout = layout(self.mir, ty).expect("a buffer's item has a layout");
+        layout.parts.into_iter().map(|(_, offset)| offset as u32).collect()
+    }
+
+    /// A `ty` read from byte `byte` on of the item at word `at` of buffer pointer `b`.
+    fn read_words(&mut self, ty: TypeId, b: &str, byte: u32) -> Result<String, NoGpu> {
+        let word = format!("{b}[at + {}u]", byte / 4);
         if let Some(scalar) = self.scalar(ty)? {
             return Ok(match scalar {
-                Scalar::Float => format!("bitcast<f32>({})", word(at)),
-                Scalar::Int => format!("bitcast<i32>({})", word(at)),
-                _ => word(at),
+                Scalar::Float => format!("bitcast<f32>({word})"),
+                Scalar::Int => format!("bitcast<i32>({word})"),
+                // A byte of the word, 0 or 1.
+                Scalar::Bool => format!("(extractBits({word}, {}u, 8u) != 0u)", byte % 4 * 8),
+                Scalar::Uint => word,
             });
         }
         let name = self.ty(ty)?;
+        let offsets = self.offsets(ty);
         let mut parts = Vec::new();
         match self.mir.types.get(ty).clone() {
             Ty::Array { element, len } => {
-                let step = self.words(element)?;
-                for k in 0..self.mir.types.len(len) as u32 {
-                    parts.push(self.read_words(element, b, at + k * step)?);
-                }
-            }
-            Ty::Struct(def, args) if self.native_vector(ty).is_none() => {
-                let fields: Vec<TypeId> = self.mir.struct_def(def, &args).fields.iter().map(|&(_, t)| t).collect();
-                let mut offset = at;
-                let members = self.members(ty)?;
-                let mut offsets = Vec::new();
-                for field in &fields {
-                    offsets.push(offset);
-                    offset += self.words(*field)?;
-                }
-                for (_, member_ty, i) in members {
-                    parts.push(self.read_words(member_ty, b, offsets[i])?);
+                for k in 0..self.mir.types.len(len) as usize {
+                    parts.push(self.read_words(element, b, byte + offsets[k])?);
                 }
             }
             // A `Vector`: its array.
-            Ty::Struct(def, args) => {
+            Ty::Struct(def, args) if self.native_vector(ty).is_some() => {
                 let array = self.mir.struct_def(def, &args).fields[0].1;
-                return self.read_words(array, b, at);
+                return self.read_words(array, b, byte);
             }
-            _ => unreachable!("only these have words"),
+            // An enum's every field, wherever it is, of which only its variant's mean anything.
+            Ty::Struct(..) | Ty::Optional(_) | Ty::Range(_) => {
+                for (_, member_ty, i) in self.members(ty)? {
+                    parts.push(self.read_words(member_ty, b, byte + offsets[i])?);
+                }
+            }
+            _ => unreachable!("only these are in a buffer"),
         }
         Ok(format!("{name}({})", parts.join(", ")))
     }
 
-    /// Statements writing `value`, a `ty`, to the words from `at` on of the kernel's buffer.
-    fn write_words(&mut self, ty: TypeId, value: &str, at: u32, lines: &mut Vec<String>) -> Result<(), NoGpu> {
+    /// Statements writing `value`, a `ty`, to byte `byte` on of the item at word `at` of the
+    /// kernel's buffer.
+    fn write_words(&mut self, ty: TypeId, value: &str, byte: u32, lines: &mut Vec<String>) -> Result<(), NoGpu> {
+        let word = format!("{OUT}[at + {}u]", byte / 4);
         if let Some(scalar) = self.scalar(ty)? {
-            let bits = match scalar {
-                Scalar::Uint => value.to_string(),
-                _ => format!("bitcast<u32>({value})"),
-            };
-            lines.push(format!("    {OUT}[at + {at}u] = {bits};"));
+            lines.push(match scalar {
+                // Into its byte, the rest of the word as it is: the item's own, which no other
+                // thread writes.
+                Scalar::Bool => {
+                    format!("    {word} = insertBits({word}, select(0u, 1u, {value}), {}u, 8u);", byte % 4 * 8)
+                }
+                Scalar::Uint => format!("    {word} = {value};"),
+                _ => format!("    {word} = bitcast<u32>({value});"),
+            });
             return Ok(());
         }
+        let offsets = self.offsets(ty);
         match self.mir.types.get(ty).clone() {
             Ty::Array { element, len } => {
-                let step = self.words(element)?;
-                for k in 0..self.mir.types.len(len) as u32 {
-                    self.write_words(element, &format!("{value}[{k}]"), at + k * step, lines)?;
+                for k in 0..self.mir.types.len(len) as usize {
+                    self.write_words(element, &format!("{value}[{k}]"), byte + offsets[k], lines)?;
                 }
             }
-            Ty::Struct(def, args) if self.native_vector(ty).is_none() => {
-                let fields: Vec<TypeId> = self.mir.struct_def(def, &args).fields.iter().map(|&(_, t)| t).collect();
-                let mut offset = at;
-                let mut offsets = Vec::new();
-                for field in &fields {
-                    offsets.push(offset);
-                    offset += self.words(*field)?;
-                }
-                for (name, member_ty, i) in self.members(ty)? {
-                    self.write_words(member_ty, &format!("{value}.{name}"), offsets[i], lines)?;
-                }
-            }
-            Ty::Struct(def, args) => {
+            Ty::Struct(def, args) if self.native_vector(ty).is_some() => {
                 let array = self.mir.struct_def(def, &args).fields[0].1;
-                self.write_words(array, value, at, lines)?;
+                self.write_words(array, value, byte, lines)?;
             }
-            _ => unreachable!("only these have words"),
+            // An enum's tag and common fields, then only its variant's own fields: the
+            // variants' share their place.
+            Ty::Struct(def, args) if self.mir.struct_def(def, &args).variants.is_some() => {
+                let s = self.mir.struct_def(def, &args);
+                let own: Vec<bool> = s.fields.iter().map(|(name, _)| name.contains('.')).collect();
+                let variants: Vec<Vec<usize>> = (0..s.variants.as_ref().map_or(0, Vec::len))
+                    .map(|v| s.variant_fields(v).iter().copied().filter(|&i| own[i]).collect())
+                    .collect();
+                let members = self.members(ty)?;
+                let tag = &members.iter().find(|m| m.2 == 0).expect("an enum has a tag").0;
+                let tag = format!("{value}.{tag}");
+                for (name, member_ty, i) in &members {
+                    if !own[*i] {
+                        self.write_words(*member_ty, &format!("{value}.{name}"), byte + offsets[*i], lines)?;
+                    }
+                }
+                for (v, fields) in variants.iter().enumerate() {
+                    if fields.is_empty() {
+                        continue;
+                    }
+                    lines.push(format!("    if ({tag} == {v}u) {{"));
+                    for (name, member_ty, i) in &members {
+                        if fields.contains(i) {
+                            self.write_words(*member_ty, &format!("{value}.{name}"), byte + offsets[*i], lines)?;
+                        }
+                    }
+                    lines.push("    }".into());
+                }
+            }
+            Ty::Struct(..) | Ty::Optional(_) | Ty::Range(_) => {
+                for (name, member_ty, i) in self.members(ty)? {
+                    self.write_words(member_ty, &format!("{value}.{name}"), byte + offsets[i], lines)?;
+                }
+            }
+            _ => unreachable!("only these are in a buffer"),
         }
         Ok(())
     }
@@ -313,6 +381,35 @@ impl Translator<'_> {
         let definition = format!("{prototype} {{\n{}\n}}\n", lines.join("\n"));
         self.functions.push((prototype, definition));
         Ok(name)
+    }
+
+    /// The function changing an item of float `Atomic` global `atomic` by `op` (`add`, `sub`,
+    /// `min` or `max`), made the first time it's wanted: WGSL has no float atomics, so it reads
+    /// the item's bits, works out the new value, and swaps it in only if no other thread has
+    /// changed it meanwhile, going round again if one has. It gives the value as it was.
+    pub(crate) fn float_atomic(&mut self, atomic: &str, op: &str) -> String {
+        let key = format!("{atomic} {op}");
+        if let Some(name) = self.loads.get(&key) {
+            return name.clone();
+        }
+        let new = match op {
+            "add" => "old + v",
+            "sub" => "old - v",
+            "min" => "min(old, v)",
+            _ => "max(old, v)",
+        };
+        let name = self.unique(format!("som_{op}_{}", ident(atomic)));
+        let prototype = format!("fn {name}(i: u32, v: f32) -> f32");
+        let definition = format!(
+            "{prototype} {{\n    var bits = atomicLoad(&{atomic}[i]);\n    var old = bitcast<f32>(bits);\n    loop {{\n        \
+             old = bitcast<f32>(bits);\n        \
+             let swapped = atomicCompareExchangeWeak(&{atomic}[i], bits, bitcast<u32>({new}));\n        \
+             if (swapped.exchanged) {{\n            break;\n        }}\n        \
+             bits = swapped.old_value;\n    }}\n    return old;\n}}\n"
+        );
+        self.functions.push((prototype, definition));
+        self.loads.insert(key, name.clone());
+        name
     }
 
     /// `buffer.get(i)` in WGSL: `buffer`'s item `index`, a `ty`.

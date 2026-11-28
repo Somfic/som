@@ -1,6 +1,7 @@
 use super::Machine;
 use crate::foreign;
-use crate::memory::{Byte, Unreadable, decode, encode, layout};
+use crate::memory::{Byte, Unreadable, decode, encode};
+use som_mir::layout;
 use crate::*;
 use som_base::Span;
 

@@ -84,8 +84,8 @@ impl<U> Shader<U> {
 /// `len` `T`s on the GPU, in a storage buffer: what a compute kernel fills, and what a
 /// kernel or shader that captures it reads, with `get`. Its items are laid out as on the CPU,
 /// so the host copies an array of `T`s in and out as it is; they're made of 4-byte numbers
-/// (`f32`, `i32`, `u32`, and vectors, arrays and structs of them). Which buffer it is, `id`,
-/// is the graphics library's.
+/// (`f32`, `i32`, `u32`) and `bool`s, in vectors, arrays, structs, enums and optionals, a
+/// multiple of 4 bytes in all. Which buffer it is, `id`, is the graphics library's.
 ///
 /// It doesn't copy: what writes it takes it as `&mut`, so the borrow checker sees a kernel
 /// that reads the buffer it fills, which the GPU can't do.
@@ -110,7 +110,7 @@ impl<T> From<&Buffer<T>> for Uniform {
     fn from(value: &Buffer<T>) -> Uniform = Uniform::Buffer(value.id);
 }
 
-/// `len` 32-bit whole numbers on the GPU, `u32`s or `i32`s, that many threads of a kernel
+/// `len` 32-bit numbers on the GPU, `u32`s, `i32`s or `f32`s, that many threads of a kernel
 /// can change at once: added to, kept the most of, swapped. Each change is made whole, so none
 /// is lost to another made at the same moment, as it would be in a `Buffer`. What each gives
 /// back is the item as it was just before.

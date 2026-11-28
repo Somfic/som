@@ -1113,6 +1113,27 @@ impl Body<'_> {
                 [atomic, index, rest @ ..] => (atomic, index, rest),
                 _ => unreachable!("an `Atomic`'s method takes it and an index"),
             };
+            // Floats, held as their bits.
+            if t.atomics.get(atomic).is_some_and(|e| e == "f32") {
+                let value = rest.first().map(|v| format!("bitcast<u32>({v})"));
+                return Ok(match (method, value) {
+                    ("get", _) => format!("bitcast<f32>(atomicLoad(&{atomic}[{index}]))"),
+                    ("set", Some(v)) => format!("atomicStore(&{atomic}[{index}], {v})"),
+                    ("exchange", Some(v)) => format!("bitcast<f32>(atomicExchange(&{atomic}[{index}], {v}))"),
+                    ("add" | "sub" | "min" | "max", Some(_)) => {
+                        let helper = t.float_atomic(atomic, method);
+                        format!("{helper}({index}, {})", rest[0])
+                    }
+                    _ => {
+                        return Err(Problem {
+                            message: msg![code(method), " of a float ", code("Atomic")],
+                            span: self.span.clone(),
+                            label: "its bits aren't a number's".into(),
+                            hint: Some("a float's atomics add, take away, keep the smaller or larger, and swap".into()),
+                        });
+                    }
+                });
+            }
             let mut call = format!("{builtin}(&{atomic}[{index}]");
             for value in rest {
                 call.push_str(&format!(", {value}"));
