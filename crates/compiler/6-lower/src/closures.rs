@@ -119,6 +119,49 @@ impl<'a> Lowerer<'a> {
     }
 }
 
+impl<'a> Lowerer<'a> {
+    /// For the struct type of a closure that captures nothing: its body as a function of its
+    /// own, taking only its parameters, for its address to be given where a `fn(…)` is
+    /// expected, as C takes a callback.
+    pub(super) fn closure_function(&mut self, ty: TypeId) -> Option<FuncId> {
+        let Ty::Struct(def, args) = self.mir.types.get(ty).clone() else {
+            return None;
+        };
+        let DefKind::Closure(closure) = self.names.def(def).kind else {
+            return None;
+        };
+        let key = (closure, args.clone(), self.gpu);
+        if let Some(&id) = self.closure_functions.get(&key) {
+            return Some(id);
+        }
+        let sig = self.closure_sig(closure);
+        let subst = self.closure_subst(closure, &args);
+        let mut params = Vec::new();
+        for &param in &sig.params {
+            let param = subst.apply(&mut self.mir.types, param);
+            self.make_structs_in(param);
+            params.push(param);
+        }
+        let ret = subst.apply(&mut self.mir.types, sig.ret);
+        self.make_structs_in(ret);
+        let span = self.ast.exprs.span(closure).clone();
+        let id = self.alloc_func(Function {
+            name: format!("callback_{}", span.start.line),
+            params,
+            ret,
+            span,
+            body: None,
+            link_name: None,
+            library: None,
+            is_entry: false,
+            variadic: false,
+        });
+        self.queue.push((id, Job::ClosureFunction(closure, args)));
+        self.closure_functions.insert(key, id);
+        Some(id)
+    }
+}
+
 impl<'l, 'a> FnBuilder<'l, 'a> {
     pub(super) fn for_closure(l: &'l mut Lowerer<'a>, closure: Id<Expr>, args: Vec<TypeId>) -> Self {
         let owner = l.closure_owner(closure, &args);
@@ -128,8 +171,8 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
     }
 
     /// The closure, lent, then its parameters; what it captures is reached through the
-    /// closure.
-    pub(super) fn build_closure(mut self, closure: Id<Expr>) -> Body {
+    /// closure. Without `lent`, only its parameters: one that captures nothing, as a function.
+    pub(super) fn build_closure(mut self, closure: Id<Expr>, lent: bool) -> Body {
         let Expr::Closure { params, body } = &self.l.ast.exprs[closure] else {
             unreachable!("a closure's body")
         };
@@ -146,11 +189,14 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
             None => Vec::new(),
         };
         let this = self.l.mir.types.intern(Ty::Struct(def, args));
-        let lent = self.l.mir.types.intern(Ty::Ref {
+        let lent_ty = self.l.mir.types.intern(Ty::Ref {
             mutable: false,
             to: this,
         });
-        let env = self.new_local(lent, None, false, span.clone());
+        let env = match lent {
+            true => self.new_local(lent_ty, None, false, span.clone()),
+            false => RETURN,
+        };
         let fields = self.l.mir.struct_def(def, &self.args_of(this)).fields.clone();
         let mut places = Vec::new();
         for (index, (capture, (_, field_ty))) in sig.captures.iter().zip(&fields).enumerate() {
@@ -191,14 +237,15 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
             !matches!(self.l.ast.exprs[body], Expr::Block { value: None, .. }) || ret == unit;
         if reaches_end {
             self.assign(Place::local(RETURN), Rvalue::Use(value), span.clone());
-            for arg in (2..=params.len() + 1).rev() {
+            let first = if lent { 2 } else { 1 };
+            for arg in (first..first + params.len()).rev() {
                 self.end_local(Id::new(arg), span.clone());
             }
             self.terminate(TerminatorKind::Return, span.clone());
         } else {
             self.terminate(TerminatorKind::Unreachable, span.clone());
         }
-        self.take_body(params.len() + 1, Vec::new())
+        self.take_body(params.len() + lent as usize, Vec::new())
     }
 
     fn args_of(&self, ty: TypeId) -> Vec<TypeId> {

@@ -275,8 +275,10 @@ impl Converter {
         if text.contains('[') {
             return Err("it uses an array".into());
         }
+        // A function pointer, `void (*)(int, void *)`: the function type, `fn(i32, *)`, so
+        // what's given is checked; `*` where som can't say what it takes.
         if text.contains('(') {
-            return Ok(POINTER.into());
+            return Ok(self.function_pointer(text).unwrap_or_else(|| POINTER.into()));
         }
         if let Some(pointee) = text.strip_suffix('*') {
             return Ok(self.pointer(pointee, constant));
@@ -306,6 +308,45 @@ impl Converter {
             Some(underlying) if underlying != text => self.ty(&underlying),
             _ => Err(format!("it uses `{text}`, which som can't express yet")),
         }
+    }
+
+    /// `ret (*)(params)` as som's `fn(params) -> ret`, if each can be said. What it's given
+    /// stays a pointer, as C gives it, maybe NULL.
+    fn function_pointer(&mut self, text: &str) -> Option<String> {
+        let at = text.find("(*)")?;
+        let ret = text[..at].trim();
+        let params = text[at + 3..].trim().strip_prefix('(')?.strip_suffix(')')?;
+        let mut types = Vec::new();
+        let mut depth = 0;
+        let mut start = 0;
+        let bytes: Vec<char> = params.chars().collect();
+        let mut pieces = Vec::new();
+        for (i, &c) in bytes.iter().enumerate() {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                ',' if depth == 0 => {
+                    pieces.push(bytes[start..i].iter().collect::<String>());
+                    start = i + 1;
+                }
+                _ => {}
+            }
+        }
+        pieces.push(bytes[start..].iter().collect::<String>());
+        for piece in pieces.iter().map(|p| p.trim()) {
+            if piece.is_empty() || piece == "void" {
+                continue;
+            }
+            if piece == "..." {
+                return None;
+            }
+            types.push(self.ty(piece).ok()?);
+        }
+        let ret = match ret {
+            "void" => String::new(),
+            ret => format!(" -> {}", self.ty(ret).ok()?),
+        };
+        Some(format!("fn({}){ret}", types.join(", ")))
     }
 
     /// A type with its typedefs resolved, as clang writes it, except one that's a
@@ -511,7 +552,9 @@ mod tests {
         c.typedefs.insert("rsize_t".into(), "size_t".into());
         assert_eq!(c.ty("rsize_t").unwrap(), "usize");
         assert_eq!(c.ty("unsigned long").unwrap(), "u64");
-        assert_eq!(c.ty("void (*)(int)").unwrap(), "*");
+        assert_eq!(c.ty("void (*)(int)").unwrap(), "fn(i32)");
+        assert_eq!(c.ty("int (*)(const void *, const void *)").unwrap(), "fn(*, *) -> i32");
+        assert_eq!(c.ty("void (*)(int, ...)").unwrap(), "*");
         assert_eq!(c.ty("enum Mode").unwrap(), "i32");
         c.typedefs.insert("Handle".into(), "struct opaque *".into());
         assert_eq!(c.ty("const Handle *").unwrap(), "*");
@@ -536,7 +579,7 @@ mod tests {
         assert_eq!(c.param_ty("const char **").unwrap(), "*");
         assert_eq!(c.param_ty("void *").unwrap(), "*");
         assert_eq!(c.param_ty("struct opaque *").unwrap(), "Opaque");
-        assert_eq!(c.param_ty("void (*)(int)").unwrap(), "*");
+        assert_eq!(c.param_ty("void (*)(int)").unwrap(), "fn(i32)");
         assert_eq!(c.param_ty("int").unwrap(), "i32");
     }
 }

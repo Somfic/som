@@ -77,6 +77,26 @@ impl Checker<'_> {
         Some(TypeError::OtherClosure { span, wanted_at })
     }
 
+    /// A closure capturing something where a `fn(…)` is expected, which it'd be if it didn't.
+    fn captures_for_fn(&self, expected: TypeId, found: TypeId, span: Span) -> Option<TypeError> {
+        let (Ty::Fn { .. }, Ty::Closure(def, _)) = (self.u.shallow_ty(expected), self.u.shallow_ty(found))
+        else {
+            return None;
+        };
+        let DefKind::Closure(expr) = self.names.def(*def).kind else {
+            return None;
+        };
+        let sig = self.records.closures.get(&expr)?;
+        let capture = sig.captures.first()?;
+        let at = (sig.uses.iter().find(|(_, index)| *index == 0))
+            .map(|(e, _)| self.span(*e))
+            .unwrap_or_else(|| span.clone());
+        Some(TypeError::CapturesForFn {
+            span,
+            captures: (self.names.def(capture.def).name.to_string(), at),
+        })
+    }
+
     /// Like `mismatch`, for the value of `expr`: a `&T` where a `T` is expected gets a fix
     /// dereferencing it.
     pub(super) fn mismatch_at(
@@ -91,6 +111,10 @@ impl Checker<'_> {
             return;
         }
         if let Some(error) = self.other_closure(expected, found, self.span(expr)) {
+            self.errors.push(error);
+            return;
+        }
+        if let Some(error) = self.captures_for_fn(expected, found, self.span(expr)) {
             self.errors.push(error);
             return;
         }
