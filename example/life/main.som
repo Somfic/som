@@ -3,7 +3,8 @@ use som::mem;
 use wgpu;
 
 // Conway's Game of Life, worked out and drawn on the GPU: kernels step the board, seed it
-// and paint on it, and a shader draws it, all reading buffers that never leave the GPU.
+// and paint on it, and a shader draws it, all reading buffers that never leave the GPU. Only
+// a copy comes back, to count who's alive, read without waiting for the GPU.
 //
 // Left mouse button paints cells, right button wipes them, Space pauses, Up and Down
 // change the speed, R seeds a new board and C clears it.
@@ -26,6 +27,15 @@ fn main() {
     let mut next: gpu::Image<i32> = gpu.image(W, H);
     let mut hud = wgpu::Painter::new(&mut gpu);
     let mut generation = 0;
+
+    // How many cells are alive, counted from a copy of the board read back without waiting
+    // for the GPU: a frame or so old, which is soon enough to show.
+    let mut board: List<i32> = List::with_capacity(W * H);
+    for _ in 0..W * H {
+        board.push(0);
+    }
+    let mut reading = gpu.read_later(&now);
+    let mut population = 0;
 
     let mut paused = false;
     let mut speed: u32 = 1;
@@ -152,9 +162,19 @@ fn main() {
             rgba(colour, 1.0)
         });
 
+        if gpu.take(&mut reading, board.as_slice_mut()) {
+            population = 0;
+            for cell in board.as_slice() {
+                if cell > 0 {
+                    population += 1;
+                }
+            }
+            reading = gpu.read_later(&now);
+        }
+
         // What's going on, in a corner.
         let shown_speed = if paused { "paused" } else { "{speed}x" };
-        let status = "generation {generation}  {shown_speed}  {gpu.fps()} fps";
+        let status = "generation {generation}  {population} alive  {shown_speed}  {gpu.fps()} fps";
         let width = hud.text_width(status, 16.0);
         hud.rect(&mut gpu, 10.0, 10.0, width + 20.0, 30.0, rgba(0.0, 0.0, 0.0, 0.7));
         hud.text(&mut gpu, 20.0, 17.0, 16.0, status, rgba(1.0, 0.95, 0.85, 1.0));

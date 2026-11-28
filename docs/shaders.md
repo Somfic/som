@@ -321,9 +321,10 @@ let mass = (b: Body) => Mass { at: b.pos, mass: b.mass };
 let pull = gpu::tiled(&bodies, mass, vec2(0.0), (pull: Vec2, j: usize, other: Mass) => pull + pulled_by(me, other));
 ```
 
-`kernel.time_ms(&mut gpu)` is how long its last run took on the GPU, in milliseconds, from
-the GPU's own timestamps (it waits for the run to finish to say); 0 where the GPU can't time
-its work. `example/pathtracer` shows it.
+`kernel.time_ms(&mut gpu)` is how long a recent run took on the GPU, in milliseconds, from
+the GPU's own timestamps: the latest it's said, without waiting for it, so a frame or so
+behind and cheap to show every frame. 0 where the GPU can't time its work, or before it's
+said for any run. Only a `Kernel` of your own is timed, each run in a pass of its own.
 
 A buffer doesn't copy, and what writes it takes it as `&mut`. A closure captures a buffer by
 reference, so a kernel that reads the buffer it fills, which the GPU refuses (a buffer is

@@ -112,22 +112,39 @@ export default function ({ som, options }) {
 
     /// What's being waited for: each settles to itself and its callback.
     const pending = new Set();
+    /// What's settled and not been called back yet, while the program was paused.
+    const settled = new Map();
 
     /// Calls `done` with what `promise` gives, or `undefined` and why it failed, from
-    /// `wgpu_instance_process_events`.
+    /// `wgpu_instance_process_events` or the next `wgpu_surface_present`.
     function whenDone(promise, done) {
         const entry = promise.then(
             (value) => [entry, () => done(value)],
             (error) => [entry, () => done(undefined, error)],
         );
         pending.add(entry);
+        entry.then(([e, call]) => settled.set(e, call));
     }
 
-    /// Waits for one of what's being waited for, and calls its callback.
+    /// Calls back what's settled already, without waiting: whether there was any.
+    function callSettled() {
+        if (settled.size === 0) return false;
+        for (const [entry, call] of [...settled]) {
+            settled.delete(entry);
+            pending.delete(entry);
+            call();
+        }
+        return true;
+    }
+
+    /// Calls back what's settled already; if nothing has, waits for one of what's being
+    /// waited for, and calls its callback.
     async function wgpu_instance_process_events(instance) {
-        if (pending.size === 0) return;
+        if (callSettled() || pending.size === 0) return;
         const [entry, done] = await Promise.race(pending);
+        if (!pending.has(entry)) return;
         pending.delete(entry);
+        settled.delete(entry);
         done();
     }
 
@@ -249,6 +266,9 @@ export default function ({ som, options }) {
     /// the next frame.
     async function wgpu_surface_present(surface) {
         await new Promise((drawn) => requestAnimationFrame(drawn));
+        // What settled meanwhile, a buffer mapped for `gpu.take`, is called back now: `take`
+        // doesn't wait, so it doesn't call `wgpu_instance_process_events`.
+        callSettled();
         return STATUS_SUCCESS;
     }
 

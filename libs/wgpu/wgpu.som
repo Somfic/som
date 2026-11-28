@@ -71,7 +71,7 @@ use som::gpu;
 @const RING_BYTES: usize = 1048576;
 @const SLICE_ALIGN: usize = 256;
 /// The most passes recorded before they're sent: Metal loses the device past about 1300 in
-/// one command buffer.
+/// one command buffer. Dispatches sharing a pass don't count: 10000 in one are fine.
 @const MAX_PASSES: u32 = 512;
 /// How many readings can be on their way back at once.
 @const MAX_READINGS: usize = 16;
@@ -833,28 +833,18 @@ impl Gpu {
     /// `take` copies its items out once the GPU's done. For what's read every frame, which
     /// `read` would wait a frame's work for each time: what's taken is a frame or so old.
     pub fn read_later<T>(&mut self, buffer: &gpu::Buffer<T>) -> gpu::Reading<T> {
-        let mut at = 0;
-        while at < self.readings.len && self.readings[at].state != READ_FREE {
-            at += 1;
-        }
-        if at >= self.readings.len {
+        let at = self.start_reading(self.storage_buffer(buffer.id), buffer.len * size_of<T>());
+        if at >= MAX_READINGS {
             @fail("too many readings on their way back at once: take one first");
         }
-        let bytes = buffer.len * size_of<T>();
-        // Mapped as at least 4 bytes, as wgpu wants.
-        let size = if bytes < 4 { 4 } else { bytes };
-        let d = WGPUBufferDescriptor {
-            usage: WGPUBufferUsage::MapRead | WGPUBufferUsage::CopyDst,
-            size: size as u64,
-            ..WGPUBufferDescriptor::INIT
-        };
-        let staging = wgpu_device_create_buffer(self.device, &d);
-        let encoder = self.encoder();
-        if bytes > 0 {
-            wgpu_command_encoder_copy_buffer_to_buffer(encoder, self.storage_buffer(buffer.id), 0, staging, 0, bytes as u64);
-        }
-        self.readings[at] = ReadSlot { staging, size, state: READ_RECORDED };
         gpu::Reading { id: at as u32, len: buffer.len, taken: false }
+    }
+
+    /// Starts reading `image` back, row after row, without waiting: see `read_later` of a
+    /// buffer.
+    pub fn read_later<T>(&mut self, image: &gpu::Image<T>) -> gpu::Reading<T> {
+        let rows: gpu::Buffer<T> = gpu::Buffer { id: image.id, len: image.len };
+        self.read_later(&rows)
     }
 
     /// Copies `reading`'s items into `into`, as many as fit, if the GPU's done: whether it
@@ -863,11 +853,60 @@ impl Gpu {
         if reading.taken {
             @fail("a reading is only taken once");
         }
-        let at = reading.id as usize;
+        let count = if into.len < reading.len { into.len } else { reading.len };
+        if !self.finish_reading(reading.id as usize, into as *, count * size_of<T>()) {
+            return false;
+        }
+        reading.taken = true;
+        true
+    }
+
+    /// Starts reading `bytes` of `from` back, after the work recorded so far: the slot it's
+    /// in, or `MAX_READINGS` if none is free.
+    fn start_reading(&mut self, from: WGPUBufferImpl, bytes: usize) -> usize {
+        let mut at = 0;
+        while at < self.readings.len && self.readings[at].state != READ_FREE {
+            at += 1;
+        }
+        if at >= self.readings.len {
+            return MAX_READINGS;
+        }
+        // Mapped as at least 4 bytes, as wgpu wants.
+        let size = if bytes < 4 { 4 } else { bytes };
+        let mut slot = self.readings[at];
+        if slot.capacity < size {
+            if slot.capacity > 0 {
+                wgpu_buffer_release(slot.staging);
+            }
+            let d = WGPUBufferDescriptor {
+                usage: WGPUBufferUsage::MapRead | WGPUBufferUsage::CopyDst,
+                size: size as u64,
+                ..WGPUBufferDescriptor::INIT
+            };
+            slot.staging = wgpu_device_create_buffer(self.device, &d);
+            slot.capacity = size;
+        }
+        slot.size = size;
+        slot.state = READ_RECORDED;
+        let encoder = self.encoder();
+        if bytes > 0 {
+            wgpu_command_encoder_copy_buffer_to_buffer(encoder, from, 0, slot.staging, 0, bytes as u64);
+        }
+        self.readings[at] = slot;
+        at
+    }
+
+    /// Copies `bytes` of the reading in slot `at` to `into` if the GPU's done: whether it was,
+    /// the slot free again if so.
+    fn finish_reading(&mut self, at: usize, into: *, bytes: usize) -> bool {
         if at < self.readings.len && self.readings[at].state == READ_RECORDED {
             self.send();
         }
-        wgpu_instance_process_events(self.instance);
+        // In a browser, that waits, giving the frame back to the page: there, what's mapped is
+        // called back at each `present` instead.
+        @if !WEB {
+            wgpu_instance_process_events(self.instance);
+        }
         if at >= self.readings.len {
             @fail("not a reading of this GPU");
         }
@@ -878,15 +917,11 @@ impl Gpu {
         if slot.state != READ_DONE {
             return false;
         }
-        let count = if into.len < reading.len { into.len } else { reading.len };
-        let bytes = count * size_of<T>();
         if bytes > 0 {
-            memcpy(into as *, wgpu_buffer_get_const_mapped_range(slot.staging, 0, slot.size), bytes);
+            memcpy(into, wgpu_buffer_get_const_mapped_range(slot.staging, 0, slot.size), bytes);
         }
         wgpu_buffer_unmap(slot.staging);
-        wgpu_buffer_release(slot.staging);
         self.readings[at].state = READ_FREE;
-        reading.taken = true;
         true
     }
 
@@ -942,9 +977,7 @@ impl Gpu {
     /// The compute pass a dispatch is recorded into: the one still open, or a new one. Metal
     /// makes each pass an encoder of its own, which costs more than the dispatch.
     fn compute_pass(&mut self) -> WGPUComputePassEncoderImpl {
-        if self.has_computing {
-            self.passes += 1;
-        } else {
+        if !self.has_computing {
             let encoder = self.encoder();
             self.computing = wgpu_command_encoder_begin_compute_pass(encoder, &WGPUComputePassDescriptor::INIT);
             self.has_computing = true;
@@ -1038,9 +1071,12 @@ fn uniform_ring(device: WGPUDeviceImpl) -> WGPUBufferImpl {
 @const READ_DONE: u32 = 3;
 @const READ_FAILED: u32 = 4;
 
-/// A reading: the buffer it's copied into, of `size` bytes, to be mapped; and where it's got.
+/// A reading: the buffer it's copied into, `size` bytes of it mapped; and where it's got.
+/// The buffer is kept for the slot's next reading, `capacity` bytes, made again only for one
+/// bigger: what's read every frame doesn't make a buffer every frame.
 struct ReadSlot {
     staging: WGPUBufferImpl,
+    capacity: usize,
     size: usize,
     state: u32,
 }
@@ -1050,7 +1086,7 @@ impl Copy for ReadSlot {}
 fn free_readings() -> List<ReadSlot> {
     let mut slots: List<ReadSlot> = List::with_capacity(MAX_READINGS);
     for _ in 0..MAX_READINGS {
-        slots.push(ReadSlot { staging: zeroed(), size: 0, state: READ_FREE });
+        slots.push(ReadSlot { staging: zeroed(), capacity: 0, size: 0, state: READ_FREE });
     }
     slots
 }
@@ -1140,7 +1176,7 @@ impl Gpu {
                 return cached.state;
             }
         }
-        KernelState { loaded: false, pipeline: zeroed(), bindings: zeroed(), timed: false, queries: zeroed(), resolved: zeroed(), readable: zeroed() }
+        KernelState { loaded: false, pipeline: zeroed(), bindings: zeroed(), timed: false, queries: zeroed(), resolved: zeroed() }
     }
 
     fn keep_kernel(&mut self, wgsl: string, state: KernelState) {
@@ -1883,15 +1919,17 @@ pub struct Kernel<T, F> {
     shader: gpu::Shader<F>,
     pipeline: WGPUComputePipelineImpl,
     bindings: Bindings,
-    /// Where its last run's start and end are written on the GPU, and read back from, if the
-    /// GPU can say: see `time_ms`. Only a kernel of your own is, one `gpu.fill` keeps
-    /// can't be asked; a timed run has a pass of its own, not shared with the dispatches
-    /// around it.
+    /// Where each run's start and end are written on the GPU, if the GPU can say: see
+    /// `time_ms`. Only a kernel of your own is timed, one `gpu.fill` keeps can't be asked;
+    /// a timed run has a pass of its own, not shared with the dispatches around it.
     timed: bool,
     can_time: bool,
     queries: WGPUQuerySetImpl,
     resolved: WGPUBufferImpl,
-    readable: WGPUBufferImpl,
+    /// The reading its timestamps are on their way back in, one past its slot; 0 if none.
+    timing: usize,
+    /// How long the latest run the GPU's said took, in milliseconds.
+    last_ms: f32,
 }
 
 /// What a `Kernel` keeps once it's loaded, apart from its source.
@@ -1902,7 +1940,6 @@ struct KernelState {
     timed: bool,
     queries: WGPUQuerySetImpl,
     resolved: WGPUBufferImpl,
-    readable: WGPUBufferImpl,
 }
 
 impl Copy for KernelState {}
@@ -1919,7 +1956,8 @@ impl<T, F> Kernel<T, F> {
             can_time: false,
             queries: state.queries,
             resolved: state.resolved,
-            readable: state.readable,
+            timing: 0,
+            last_ms: 0.0,
         }
     }
 
@@ -1931,7 +1969,6 @@ impl<T, F> Kernel<T, F> {
             timed: self.timed,
             queries: self.queries,
             resolved: self.resolved,
-            readable: self.readable,
         }
     }
 
@@ -1946,7 +1983,8 @@ impl<T, F> Kernel<T, F> {
             can_time: true,
             queries: zeroed(),
             resolved: zeroed(),
-            readable: zeroed(),
+            timing: 0,
+            last_ms: 0.0,
         }
     }
 }
@@ -2043,8 +2081,14 @@ impl<T, F> Kernel<T, F> {
         wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups as u32, 1, 1);
         wgpu_compute_pass_encoder_end(pass);
         wgpu_compute_pass_encoder_release(pass);
-        wgpu_command_encoder_resolve_query_set(encoder, self.queries, 0, 2, self.resolved, 0);
-        wgpu_command_encoder_copy_buffer_to_buffer(encoder, self.resolved, 0, self.readable, 0, 16);
+        // Read back unless the run before's still on its way: then this one's isn't.
+        if self.timing == 0 {
+            wgpu_command_encoder_resolve_query_set(encoder, self.queries, 0, 2, self.resolved, 0);
+            let at = gpu.start_reading(self.resolved, 16);
+            if at < MAX_READINGS {
+                self.timing = at + 1;
+            }
+        }
     }
 
     /// Loads the kernel: one that `fills` a buffer, or one that gives nothing.
@@ -2067,36 +2111,27 @@ impl<T, F> Kernel<T, F> {
                 ..WGPUBufferDescriptor::INIT
             };
             self.resolved = wgpu_device_create_buffer(gpu.device, &resolved);
-            let readable = WGPUBufferDescriptor {
-                size: 16,
-                usage: WGPUBufferUsage::MapRead | WGPUBufferUsage::CopyDst,
-                ..WGPUBufferDescriptor::INIT
-            };
-            self.readable = wgpu_device_create_buffer(gpu.device, &readable);
             self.timed = true;
         }
     }
 
-    /// How long its last run took on the GPU, in milliseconds: waiting for it to finish to
-    /// say. 0 where the GPU can't say, or before it's run.
+    /// How long a recent run took on the GPU, in milliseconds: the latest the GPU's said,
+    /// without waiting for it, so a frame or so behind. 0 where the GPU can't say, or before
+    /// it's said for any run.
     pub fn time_ms(&mut self, gpu: &mut Gpu) -> f32 {
-        if !self.timed {
-            return 0.0;
+        if !self.timed || self.timing == 0 {
+            return self.last_ms;
         }
-        // Its timestamps are copied by what's recorded: sent, then read.
-        gpu.send();
-        if !mapped(gpu.instance, self.readable, 16) {
-            return 0.0;
+        let mut ticks: [u64; 2] = [0, 0];
+        if !gpu.finish_reading(self.timing - 1, &mut ticks as *, 16) {
+            return self.last_ms;
         }
-        let ticks = wgpu_buffer_get_const_mapped_range(self.readable, 0, 16) as *u64;
-        let start = *ticks.at(0);
-        let end = *ticks.at(1);
-        wgpu_buffer_unmap(self.readable);
-        if end <= start {
-            return 0.0;
+        self.timing = 0;
+        if ticks[1] > ticks[0] {
+            // Ticks to nanoseconds, then milliseconds.
+            self.last_ms = (ticks[1] - ticks[0]) as f32 * wgpuQueueGetTimestampPeriod(gpu.queue) / 1000000.0;
         }
-        // Ticks to nanoseconds, then milliseconds.
-        (end - start) as f32 * wgpuQueueGetTimestampPeriod(gpu.queue) / 1000000.0
+        self.last_ms
     }
 }
 
