@@ -73,6 +73,8 @@ use som::gpu;
 /// The most passes recorded before they're sent: Metal loses the device past about 1300 in
 /// one command buffer.
 @const MAX_PASSES: u32 = 512;
+/// How many readings can be on their way back at once.
+@const MAX_READINGS: usize = 16;
 @const MAX_BOUND: usize = 8;
 @const MAX_LOADED: usize = 64;
 /// Marks a bound `id` as a buffer's, not a texture's; and as an `Atomic`'s, which is written.
@@ -199,6 +201,9 @@ pub struct Gpu {
     buffers: [WGPUBufferImpl; MAX_LOADED],
     buffer_sizes: [u64; MAX_LOADED],
     buffer_count: usize,
+    /// Readings on their way back, `MAX_READINGS` slots made at the start and never moved:
+    /// wgpu's callback says where each has got to through a pointer to its slot.
+    readings: List<ReadSlot>,
     start: u64,
     /// How far each pixel drawn by a `Material` is, for nearer ones to hide those behind:
     /// the size of the surface, cleared by the first that draws each frame.
@@ -447,6 +452,7 @@ impl Gpu {
             buffers: zeroed(),
             buffer_sizes: zeroed(),
             buffer_count: 0,
+            readings: free_readings(),
             start: sdl_get_ticks(),
             depth: zeroed(),
             depth_view: zeroed(),
@@ -823,6 +829,67 @@ impl Gpu {
         wgpu_buffer_release(staging);
     }
 
+    /// Starts reading `buffer` back, after the work given so far, without waiting for it:
+    /// `take` copies its items out once the GPU's done. For what's read every frame, which
+    /// `read` would wait a frame's work for each time: what's taken is a frame or so old.
+    pub fn read_later<T>(&mut self, buffer: &gpu::Buffer<T>) -> gpu::Reading<T> {
+        let mut at = 0;
+        while at < self.readings.len && self.readings[at].state != READ_FREE {
+            at += 1;
+        }
+        if at >= self.readings.len {
+            @fail("too many readings on their way back at once: take one first");
+        }
+        let bytes = buffer.len * size_of<T>();
+        // Mapped as at least 4 bytes, as wgpu wants.
+        let size = if bytes < 4 { 4 } else { bytes };
+        let d = WGPUBufferDescriptor {
+            usage: WGPUBufferUsage::MapRead | WGPUBufferUsage::CopyDst,
+            size: size as u64,
+            ..WGPUBufferDescriptor::INIT
+        };
+        let staging = wgpu_device_create_buffer(self.device, &d);
+        let encoder = self.encoder();
+        if bytes > 0 {
+            wgpu_command_encoder_copy_buffer_to_buffer(encoder, self.storage_buffer(buffer.id), 0, staging, 0, bytes as u64);
+        }
+        self.readings[at] = ReadSlot { staging, size, state: READ_RECORDED };
+        gpu::Reading { id: at as u32, len: buffer.len, taken: false }
+    }
+
+    /// Copies `reading`'s items into `into`, as many as fit, if the GPU's done: whether it
+    /// was. Never waits; sends what's recorded if the reading's copy is still in it.
+    pub fn take<T>(&mut self, reading: &mut gpu::Reading<T>, into: &mut [T]) -> bool {
+        if reading.taken {
+            @fail("a reading is only taken once");
+        }
+        let at = reading.id as usize;
+        if at < self.readings.len && self.readings[at].state == READ_RECORDED {
+            self.send();
+        }
+        wgpu_instance_process_events(self.instance);
+        if at >= self.readings.len {
+            @fail("not a reading of this GPU");
+        }
+        let slot = self.readings[at];
+        if slot.state == READ_FAILED {
+            @fail("the GPU's buffer couldn't be read");
+        }
+        if slot.state != READ_DONE {
+            return false;
+        }
+        let count = if into.len < reading.len { into.len } else { reading.len };
+        let bytes = count * size_of<T>();
+        if bytes > 0 {
+            memcpy(into as *, wgpu_buffer_get_const_mapped_range(slot.staging, 0, slot.size), bytes);
+        }
+        wgpu_buffer_unmap(slot.staging);
+        wgpu_buffer_release(slot.staging);
+        self.readings[at].state = READ_FREE;
+        reading.taken = true;
+        true
+    }
+
     /// A storage buffer of `size` bytes (at least 4), each 0: its `id`.
     fn storage(&mut self, size: u64) -> u32 {
         if self.buffer_count >= MAX_LOADED {
@@ -927,6 +994,28 @@ impl Gpu {
         wgpu_queue_submit(self.queue, 1, &commands);
         wgpu_command_buffer_release(commands);
         wgpu_command_encoder_release(self.pending);
+        self.map_readings();
+    }
+
+    /// Asks for each reading just sent to be mapped, once the GPU's done with it.
+    fn map_readings(&mut self) {
+        for i in 0..self.readings.len {
+            let slot = self.readings[i];
+            if slot.state != READ_RECORDED {
+                continue;
+            }
+            self.readings[i].state = READ_MAPPING;
+            let asked = WGPUBufferMapCallbackInfo {
+                mode: WGPUCallbackMode::AllowProcessEvents,
+                callback: (status, message, slot, unused) => {
+                    let s = (slot as *ReadSlot).at_mut(0);
+                    s.state = if status == WGPUMapAsyncStatus::Success { READ_DONE } else { READ_FAILED };
+                },
+                userdata1: &mut self.readings[i] as *,
+                ..WGPUBufferMapCallbackInfo::INIT
+            };
+            wgpu_buffer_map_async(slot.staging, WGPUMapMode::Read, 0, slot.size, asked);
+        }
     }
 }
 
@@ -941,6 +1030,31 @@ fn uniform_ring(device: WGPUDeviceImpl) -> WGPUBufferImpl {
 }
 
 /// `count` words, each 0.
+/// Where a reading has got to: a free slot, its copy recorded, waiting for the GPU to finish
+/// it, done, or gone wrong.
+@const READ_FREE: u32 = 0;
+@const READ_RECORDED: u32 = 1;
+@const READ_MAPPING: u32 = 2;
+@const READ_DONE: u32 = 3;
+@const READ_FAILED: u32 = 4;
+
+/// A reading: the buffer it's copied into, of `size` bytes, to be mapped; and where it's got.
+struct ReadSlot {
+    staging: WGPUBufferImpl,
+    size: usize,
+    state: u32,
+}
+
+impl Copy for ReadSlot {}
+
+fn free_readings() -> List<ReadSlot> {
+    let mut slots: List<ReadSlot> = List::with_capacity(MAX_READINGS);
+    for _ in 0..MAX_READINGS {
+        slots.push(ReadSlot { staging: zeroed(), size: 0, state: READ_FREE });
+    }
+    slots
+}
+
 fn zeroed_words(count: usize) -> List<u32> {
     let mut words: List<u32> = List::with_capacity(count);
     for _ in 0..count {
