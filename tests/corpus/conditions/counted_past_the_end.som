@@ -1,0 +1,8 @@
+// expect: error MaybeOutOfBounds
+/// Counted up past the end, it's known to be outside.
+fn main() -> i32 {
+    let values = [1, 2, 3];
+    let mut i: usize = 1;
+    i = i + 2;
+    values[i]
+}

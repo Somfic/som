@@ -5,7 +5,7 @@ use som_base::{Fix, Message, Span};
 use som_resolve::DefId;
 use som_typeck::Ty;
 
-use crate::facts::{Compare, Cond, Value};
+use crate::facts::{Compare, Cond, Term, Value};
 use crate::{Place, Prover, Within, as_is};
 
 impl Prover<'_> {
@@ -99,12 +99,15 @@ impl Prover<'_> {
                 }
             }
             Stmt::For { iterable, body, .. } => {
+                let counters = self.counters(body);
                 self.forget_changed_in(body);
                 self.expr(*iterable);
                 let mark = self.facts.mark();
                 self.assume_range(id, *iterable);
+                self.assume_counted(id, *iterable, &counters);
                 self.stmts(body, false);
                 self.facts.forget_since(mark);
+                self.assume_counted_after(id, *iterable, body, &counters);
             }
         }
     }
@@ -204,6 +207,82 @@ impl Prover<'_> {
             && let Some(end) = self.known_value(end)
         {
             self.facts.assume(&Cond::compare(&var, Compare::Less, &end));
+        }
+    }
+
+    /// `for i in a..b`, with each of `counters` going up by at most 1 each time round, from at
+    /// most what it's paired with: it's at most that and how many times it's been round,
+    /// `count - i <= most - a`. With `i < b`, a counter starting at 2 in `for i in 0..8` is
+    /// below 10.
+    fn assume_counted(&mut self, stmt: Id<Stmt>, iterable: Id<Expr>, counters: &[(Place, i128)]) {
+        let Stmt::For { mutable: false, .. } = self.ast.stmts[stmt] else {
+            return;
+        };
+        let Expr::Range { start, .. } = self.ast.exprs[iterable] else {
+            return;
+        };
+        let (Some(def), false) = (self.names.local(stmt), counters.is_empty()) else {
+            return;
+        };
+        let start = match start {
+            Some(start) => self.known_value(start).filter(Value::is_number).map(|v| v.offset),
+            None => Some(0),
+        };
+        let Some(start) = start else {
+            return;
+        };
+        for (counter, most) in counters {
+            let Some(d) = most.checked_sub(start) else {
+                continue;
+            };
+            self.facts.assume(&Cond::Le(Term::Place(counter.clone()), Term::Place(Place::var(def)), d));
+        }
+    }
+
+    /// After `for i in a..b`, each of `counters` is at most what it was and how many times
+    /// it went round, `b - a`, whether it ran them all or left sooner.
+    fn assume_counted_after(
+        &mut self,
+        stmt: Id<Stmt>,
+        iterable: Id<Expr>,
+        body: &[Id<Stmt>],
+        counters: &[(Place, i128)],
+    ) {
+        let Stmt::For { mutable: false, .. } = self.ast.stmts[stmt] else {
+            return;
+        };
+        let Expr::Range { start, end: Some(end) } = self.ast.exprs[iterable] else {
+            return;
+        };
+        if counters.is_empty() {
+            return;
+        }
+        let start = match start {
+            Some(start) => self.known_value(start).filter(Value::is_number).map(|v| v.offset),
+            None => Some(0),
+        };
+        let (Some(start), Some(end)) = (start, self.known_value(end)) else {
+            return;
+        };
+        // The end as it was when the loop started, if the body doesn't change it.
+        let mut changed = Vec::new();
+        for &s in body {
+            self.stmt_exprs_of(s, &mut changed);
+        }
+        let places = [&end.term, &end.minus];
+        let unchanged = places.iter().all(|t| match t {
+            Term::Place(p) => !changed.iter().any(|c| c.within(p) || p.within(c)),
+            Term::Zero => true,
+        });
+        if !unchanged {
+            return;
+        }
+        for (counter, most) in counters {
+            let Some(bound) = most.checked_sub(start).and_then(|d| end.plus(&Value::number(d))) else {
+                continue;
+            };
+            let counter = Value::place(counter.clone());
+            self.facts.assume(&Cond::compare(&counter, Compare::LessOrEqual, &bound));
         }
     }
 
@@ -350,6 +429,14 @@ impl Prover<'_> {
     fn assign(&mut self, target: Id<Expr>, value: Id<Expr>) {
         self.expr(value);
         self.target(target);
+        // `i = i + 1`: what's known of `i` is moved by 1, rather than forgotten.
+        if let Some(def) = self.local_var(target)
+            && self.is_integer(value)
+            && let Some(n) = self.added(value, &Place::var(def))
+        {
+            self.facts.shift(&Place::var(def), n);
+            return;
+        }
         self.changed(target);
         // `i = n`: `i` is `n` from here, if `n` isn't `i` itself.
         if let Some(def) = self.local_var(target)

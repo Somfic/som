@@ -276,6 +276,29 @@ impl<P: Clone + PartialEq> Facts<P> {
         });
     }
 
+    /// `place` has had `n` added to it, `i = i + 1`: what's known of it is moved as far, so
+    /// `i - n <= -1` before is `i - n <= 0` after.
+    pub fn shift(&mut self, place: &P, n: i128) {
+        let moved = |a: &Term<P>, b: &Term<P>, d: i128| -> Option<i128> {
+            let (up, down) = (matches!(a, Term::Place(p) if p == place), matches!(b, Term::Place(p) if p == place));
+            match (up, down) {
+                (true, false) => d.checked_add(n),
+                (false, true) => d.checked_sub(n),
+                _ => Some(d),
+            }
+        };
+        self.facts.retain_mut(|f| match &mut f.kind {
+            FactKind::Le(a, b, d) | FactKind::Ne(a, b, d) => match moved(a, b, *d) {
+                Some(shifted) => {
+                    *d = shifted;
+                    true
+                }
+                None => false,
+            },
+            FactKind::Is(..) => true,
+        });
+    }
+
     /// `place` is never below 0, whatever's learned or forgotten.
     pub fn unsigned(&mut self, place: P) {
         if !self.unsigned.contains(&place) {

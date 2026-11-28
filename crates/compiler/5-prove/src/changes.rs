@@ -3,6 +3,7 @@
 use som_ast::{BinOp, Child, Expr, Flow, Id, Stmt};
 use som_typeck::Typed;
 
+use crate::facts::Term;
 use crate::{Place, Prover};
 
 impl Prover<'_> {
@@ -78,6 +79,133 @@ impl Prover<'_> {
             });
         }
         rises
+    }
+
+    /// The most variable `place` can go up by in one run of `body`, if every change to it
+    /// adds a number not below 0, and none is in a loop or closure inside it, which could run
+    /// it any number of times: `count = count + 1` in one branch of an `if` is 1.
+    pub(crate) fn most_added(&self, body: &[Id<Stmt>], place: &Place) -> Option<i128> {
+        let mut total: i128 = 0;
+        for &stmt in body {
+            total = total.checked_add(self.most_added_stmt(stmt, place)?)?;
+        }
+        Some(total)
+    }
+
+    fn most_added_stmt(&self, stmt: Id<Stmt>, place: &Place) -> Option<i128> {
+        match &self.ast.stmts[stmt] {
+            Stmt::If {
+                condition,
+                then,
+                otherwise,
+            } => {
+                let otherwise = match otherwise {
+                    Some(otherwise) => self.most_added(otherwise, place)?,
+                    None => 0,
+                };
+                let condition = self.most_added_expr(*condition, place)?;
+                Some(condition + self.most_added(then, place)?.max(otherwise))
+            }
+            Stmt::Loop { .. } | Stmt::While { .. } | Stmt::For { .. } => {
+                (!self.changes_any(stmt, place)).then_some(0)
+            }
+            _ => {
+                let mut total: Option<i128> = Some(0);
+                self.ast.stmts[stmt].for_each_child(|child| {
+                    let added = match child {
+                        Child::Expr(e) => self.most_added_expr(e, place),
+                        Child::Stmt(s) => self.most_added_stmt(s, place),
+                    };
+                    total = total.zip(added).and_then(|(t, a)| t.checked_add(a));
+                });
+                total
+            }
+        }
+    }
+
+    /// What every change to `place` inside `expr` adds, as if each ran: at least what can.
+    fn most_added_expr(&self, expr: Id<Expr>, place: &Place) -> Option<i128> {
+        let touches = |c: &Place| c.within(place) || place.within(c);
+        match &self.ast.exprs[expr] {
+            Expr::Assign { target, value } if self.place_of(*target).as_ref() == Some(place) => {
+                Some(self.added(*value, place)? + self.most_added_expr(*value, place)?)
+            }
+            Expr::Block { stmts, value } => {
+                let value = match value {
+                    Some(value) => self.most_added_expr(*value, place)?,
+                    None => 0,
+                };
+                Some(self.most_added(stmts, place)? + value)
+            }
+            // Called any number of times.
+            Expr::Closure { .. } => {
+                let mut changed = Vec::new();
+                self.changes_in(expr, &mut changed);
+                (!changed.iter().any(touches)).then_some(0)
+            }
+            _ => {
+                let mut changed = Vec::new();
+                self.changes_here(expr, &mut changed);
+                if changed.iter().any(touches) {
+                    return None;
+                }
+                let mut total: Option<i128> = Some(0);
+                self.each_child(expr, &mut |child| {
+                    let added = self.most_added_expr(child, place);
+                    total = total.zip(added).and_then(|(t, a)| t.checked_add(a));
+                });
+                total
+            }
+        }
+    }
+
+    /// The places `stmt`, or anything in it, may change, added to `changed`.
+    pub(crate) fn stmt_exprs_of(&self, stmt: Id<Stmt>, changed: &mut Vec<Place>) {
+        self.stmt_exprs(stmt, &mut |e| self.changes_in(e, changed));
+    }
+
+    /// Whether `stmt`, or anything in it, may change `place`.
+    fn changes_any(&self, stmt: Id<Stmt>, place: &Place) -> bool {
+        let mut changed = Vec::new();
+        self.stmt_exprs(stmt, &mut |e| self.changes_in(e, &mut changed));
+        changed.iter().any(|c| c.within(place) || place.within(c))
+    }
+
+    /// The number `value` adds to `place`, if it's `place` plus a number not below 0.
+    pub(crate) fn added(&self, value: Id<Expr>, place: &Place) -> Option<i128> {
+        let Expr::Binary {
+            op: BinOp::Add,
+            lhs,
+            rhs,
+        } = self.ast.exprs[value]
+        else {
+            return None;
+        };
+        let n = match (&self.ast.exprs[lhs], &self.ast.exprs[rhs]) {
+            (_, &Expr::Int(n)) if self.place_of(lhs).as_ref() == Some(place) => n,
+            (&Expr::Int(n), _) if self.place_of(rhs).as_ref() == Some(place) => n,
+            _ => return None,
+        };
+        i128::try_from(n).ok().filter(|&n| n >= 0)
+    }
+
+    /// The variables `body` changes that go up by at most 1 each time round it, each with
+    /// the most it's known to be before it: a counter, `count = count + 1` where something's
+    /// found.
+    pub(crate) fn counters(&self, body: &[Id<Stmt>]) -> Vec<(Place, i128)> {
+        let mut changed = Vec::new();
+        for &stmt in body {
+            self.stmt_exprs(stmt, &mut |e| self.changes_in(e, &mut changed));
+        }
+        changed.dedup();
+        (changed.into_iter())
+            .filter(|place| matches!(place, Place::Path { path, .. } if path.is_empty()))
+            .filter(|place| self.most_added(body, place).is_some_and(|n| n <= 1))
+            .filter_map(|place| {
+                let most = self.facts.bound(&Term::Place(place.clone()), &Term::Zero)?;
+                Some((place, most))
+            })
+            .collect()
     }
 
     /// Whether `value` is `place` plus a number not below 0.
