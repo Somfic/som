@@ -95,6 +95,9 @@ pub(crate) struct Checker<'a> {
     untyped: HashMap<Id<som_ast::Const>, VarKind>,
     /// Each distinct type, `type Color = distinct Vec3;`, and the type it's made like.
     distinct: HashMap<DefId, TypeId>,
+    /// Each distinct type's parameters, and each one's default: `N` and `3` of
+    /// `type Color<N: usize = 3> = distinct Vector<N, f32>`.
+    distinct_params: HashMap<DefId, (Vec<DefId>, Vec<Option<Id<som_ast::TypeExpr>>>)>,
     /// A distinct type's method of the type it's made like being called: that type, and the
     /// distinct one for it in what else the method takes and gives. Taken by the call.
     delegating: Option<(TypeId, TypeId)>,
@@ -198,6 +201,7 @@ impl<'a> Checker<'a> {
             checked_consts: HashSet::new(),
             untyped: HashMap::new(),
             distinct: HashMap::new(),
+            distinct_params: HashMap::new(),
             delegating: None,
             bound_args: HashMap::new(),
             signatures: HashMap::new(),

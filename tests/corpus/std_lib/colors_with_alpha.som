@@ -1,0 +1,20 @@
+// expect: exit 0
+
+/// `Color<4>` is a colour with how opaque it is: `with_alpha` gives a `Color` one, `rgb` of a
+/// `Color<4>` leaves it out, and `a` is only on one that has it. Blending with `mix` blends
+/// alpha too; maths on a plain `Color` never touches one.
+fn main() -> i32 {
+    let c = rgb(0.1, 0.2, 0.3);
+    let e: Color<4> = c.with_alpha(0.5);
+    if e.a != 0.5 || e.g != 0.2 { return 1; }
+    let back: Color = e.rgb;
+    if back.b != 0.3 { return 2; }
+    let swapped: Color<4> = rgba(0.1, 0.2, 0.3, 0.4).bgra;
+    if swapped.r != 0.3 || swapped.a != 0.4 { return 3; }
+    let faded = e.mix(rgba(1.0, 1.0, 1.0, 1.0), 0.5);
+    if faded.a != 0.75 { return 4; }
+    let lit: Color = (c * 2.0 + Color::WHITE).min(1.0);
+    if lit.r != 1.0 { return 5; }
+    if (e as Vec4).w != 0.5 { return 6; }
+    0
+}

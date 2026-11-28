@@ -79,7 +79,7 @@ impl Parser<'_> {
 
     /// A value written where a type argument goes: `64`, `true`, `N`, or a sum of products of
     /// those, `2 * N + 1`. `*` binds tighter than `+`, and parentheses group.
-    fn parse_value_expr(&mut self, what: &str) -> Option<Id<TypeExpr>> {
+    pub(crate) fn parse_value_expr(&mut self, what: &str) -> Option<Id<TypeExpr>> {
         let start = self.current_span();
         let first = self.parse_value_atom(what)?;
         self.parse_value_rest(first, &start)

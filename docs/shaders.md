@@ -384,8 +384,15 @@ WGSL's own; on the CPU, ordinary code.
   `impl<N, T> Vector<N, T>` by nested `@for`s, `@ident(p0, p1, p2)` making each name and `@if
   i0 < N && …` keeping each to the vectors that have its components (`std/data/vector.som`), so
   an editor lists them; on the GPU each is WGSL's own `.zyx`. Reading only, for now.
-- **A `Color`'s channels** are `r`, `g` and `b`, and its swizzles of them: three as another
-  colour, `c.bgr`, two or four as a vector. A plain vector has no `rgb`: that's a colour's.
+- **Colours** are `Color<N: usize = 3>`, a distinct type made like `Vector<N, f32>`: a plain
+  `Color` is red, green and blue, and a `Color<4>` how opaque it is too. `a` is only on a
+  `Color<4>`, so lighting worked out in a `Color` never touches an alpha by mistake;
+  `c.with_alpha(0.5)` gives one, `c4.rgb` leaves it out. Their swizzles go by `rgb` (and `a`):
+  two letters a `Vec2`, three a `Color`, four a `Color<4>`. `rgb(…)` makes a `Color`, `rgba(…)`
+  a `Color<4>`. A plain vector has no `rgb`: that's a colour's.
+- **A fragment shader gives** a `Color<4>` or a `Vec4` (`gpu::Pixel`, which both are; on the
+  GPU they're the same `vec4<f32>`), and `frag.color`, the colour of what's drawn, is a
+  `Color<4>`. The painter's colours (`rect`, `text`, …) are `Color<4>`s.
 - **Made of parts**: `vec4(rgb, 1.0)`, `vec4(xy, zw)`, `vec4(xy, z, w)`, `vec4(x, yzw)`,
   `vec3(x, yz)`, `vec3(v)` for three of one number.
 - **With a number, each component**: `light.min(1.0)`, `v.max(0.0)`, and `clamp` between two

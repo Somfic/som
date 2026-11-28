@@ -3,12 +3,19 @@ pub struct Fragment {
     /// Where on the texture being drawn, each from 0 to 1.
     pub uv: Vector<2, f32>,
     /// The colour of what's drawn there, from its corners.
-    pub color: Vector<4, f32>,
+    pub color: Color<4>,
     /// Where on the screen, in pixels.
     pub position: Vector<4, f32>,
 }
 
 impl Copy for Fragment {}
+
+/// What a fragment shader gives: the pixel's colour, a `Color<4>`, or a `Vec4` of its red,
+/// green, blue and alpha. On the GPU the two are the same.
+pub trait Pixel {}
+
+impl Pixel for Vector<4, f32> {}
+impl Pixel for Color<4> {}
 
 /// What a `@vertex` shader gives for each corner of what's drawn: where it lands on the
 /// screen, and `passed`, a struct of the program's own that the `@fragment` shader drawn with it
@@ -64,7 +71,7 @@ pub struct Shader<U> {
 
 impl<U> Shader<U> {
     /// Fragment shader `entry`, which takes a `Fragment` and its uniforms.
-    pub fn fragment<F: fn(Fragment, &U) -> Vector<4, f32>>(entry: F) -> Shader<U> {
+    pub fn fragment<P: Pixel, F: fn(Fragment, &U) -> P>(entry: F) -> Shader<U> {
         Shader { wgsl: shader(entry) }
     }
 

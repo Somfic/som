@@ -15,12 +15,13 @@ use crate::unify::VarKind;
 
 impl Checker<'_> {
     /// `ty` as a distinct type: which, and the type it's made like.
-    pub(super) fn distinct_of(&self, ty: TypeId) -> Option<(TypeId, DefId, TypeId)> {
+    pub(super) fn distinct_of(&mut self, ty: TypeId) -> Option<(TypeId, DefId, TypeId)> {
         let ty = self.u.shallow(ty);
-        let Ty::Struct(def, _) = *self.u.get(ty) else {
+        let Ty::Struct(def, args) = self.u.get(ty).clone() else {
             return None;
         };
         let inner = *self.distinct.get(&def)?;
+        let inner = self.distinct_inner_of(def, &args, inner);
         Some((ty, def, inner))
     }
 
@@ -99,7 +100,7 @@ impl Checker<'_> {
     /// Whether `from as to` converts between a distinct type and the type it's made like, or
     /// a number it's made like and another number.
     pub(super) fn distinct_cast(&mut self, from: TypeId, to: TypeId) -> bool {
-        let inner_of = |c: &Self, t: TypeId| c.distinct_of(t).map(|(_, _, i)| i);
+        let inner_of = |c: &mut Self, t: TypeId| c.distinct_of(t).map(|(_, _, i)| i);
         let (f, t) = (inner_of(self, from), inner_of(self, to));
         if f.is_none() && t.is_none() {
             return false;
@@ -136,6 +137,36 @@ impl Checker<'_> {
         let result = self.method_call_on(id, receiver, inner, method, args, None);
         self.delegating = outer;
         result
+    }
+
+    /// Each distinct type's parameters and their defaults, before any type naming one is
+    /// lowered.
+    pub(super) fn note_distinct_params(&mut self) {
+        let ast = self.ast;
+        let aliases = (ast.modules.iter())
+            .flat_map(|m| &m.items)
+            .filter_map(|item| match item {
+                som_ast::Item::Alias(alias) => Some(alias),
+                _ => None,
+            })
+            .zip(self.names.aliases());
+        for (alias, &def) in aliases {
+            if alias.distinct && !alias.generics.is_empty() {
+                let params = self.names.alias_params(def).to_vec();
+                let defaults = alias.generics.iter().map(|g| g.default).collect();
+                self.distinct_params.insert(def, (params, defaults));
+            }
+        }
+    }
+
+    /// `ty`'s distinct type `def` made like `inner`, with its arguments: `Vector<4, f32>` of
+    /// `Color<4>`.
+    pub(super) fn distinct_inner_of(&mut self, def: DefId, args: &[TypeId], inner: TypeId) -> TypeId {
+        let Some((params, _)) = self.distinct_params.get(&def) else {
+            return inner;
+        };
+        let subst: Vec<(DefId, TypeId)> = params.iter().copied().zip(args.iter().copied()).collect();
+        self.substitute(inner, &subst)
     }
 
     /// Each distinct type's inner type, worked out before any use of it; and the methods its

@@ -203,6 +203,9 @@ pub type Polynomial = std::collections::BTreeMap<Vec<TypeId>, u128>;
 pub struct TypeTable {
     tys: Arena<Ty>,
     ids: HashMap<Ty, TypeId>,
+    /// In lowering's table, each distinct type with parameters: those, and what it's made
+    /// like in terms of them. An instance of one, `Color<4>`, is interned as that.
+    erased: HashMap<DefId, (Vec<DefId>, TypeId)>,
     pub error: TypeId,
     pub unit: TypeId,
     pub bool: TypeId,
@@ -223,6 +226,7 @@ impl Default for TypeTable {
         let mut table = TypeTable {
             tys: Arena::new(),
             ids: HashMap::new(),
+            erased: HashMap::new(),
             error: Id::new(0),
             unit: Id::new(0),
             bool: Id::new(0),
@@ -264,6 +268,14 @@ impl TypeTable {
         if let Some(&id) = self.ids.get(&ty) {
             return id;
         }
+        if let Ty::Struct(def, args) = &ty
+            && let Some((params, inner)) = self.erased.get(def).cloned()
+        {
+            let subst: Vec<(DefId, TypeId)> = params.into_iter().zip(args.iter().copied()).collect();
+            let id = crate::impls::substitute(self, inner, &subst);
+            self.ids.insert(ty, id);
+            return id;
+        }
         let id = self.tys.alloc(ty.clone());
         self.ids.insert(ty, id);
         id
@@ -271,6 +283,24 @@ impl TypeTable {
 
     pub fn get(&self, id: TypeId) -> &Ty {
         &self.tys[id]
+    }
+
+    /// Makes each instance of distinct type `def`, whose `params` `inner` is written in terms
+    /// of, what it's made like with its arguments: those there are now, and those interned
+    /// later.
+    pub fn erase_distinct(&mut self, def: DefId, params: Vec<DefId>, inner: TypeId) {
+        let existing: Vec<(TypeId, Vec<TypeId>)> = (self.tys.iter_with_ids())
+            .filter_map(|(id, ty)| match ty {
+                Ty::Struct(d, args) if *d == def && !args.is_empty() => Some((id, args.clone())),
+                _ => None,
+            })
+            .collect();
+        self.erased.insert(def, (params.clone(), inner));
+        for (id, args) in existing {
+            let subst: Vec<(DefId, TypeId)> = params.iter().copied().zip(args).collect();
+            let like = crate::impls::substitute(self, inner, &subst);
+            self.make_like(id, like);
+        }
     }
 
     /// Makes type `id` the same as `like`, for what's made with it already as for what's made

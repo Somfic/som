@@ -844,7 +844,7 @@ impl Gpu {
     }
 
     /// Draws fragment shader `shader`, a closure taking a `Fragment`, over the whole window.
-    pub fn fullscreen<U: fn(gpu::Fragment) -> Vector<4, f32>>(&mut self, shader: U) {
+    pub fn fullscreen<P: gpu::Pixel, U: fn(gpu::Fragment) -> P>(&mut self, shader: U) {
         let wgsl = gpu::shader(&shader);
         let mut s: Shader<U> = Shader::of(self.shader_state(wgsl), wgsl);
         s.fullscreen(self, shader);
@@ -1229,7 +1229,7 @@ pub struct Shader<U> {
     bindings: Bindings,
 }
 
-impl<U: fn(gpu::Fragment) -> Vector<4, f32>> Shader<U> {
+impl<P: gpu::Pixel, U: fn(gpu::Fragment) -> P> Shader<U> {
     /// For a shader closure, drawn below: the bound is what tells it `frag` is a `Fragment`.
     /// Nothing is loaded yet: it is, the first time it's drawn.
     pub fn empty() -> Shader<U> {
@@ -1255,7 +1255,7 @@ impl<U> Shader<U> {
     fn state(&self) -> ShaderState = ShaderState { loaded: self.loaded, pipeline: self.pipeline, bindings: self.bindings };
 
     /// `@fragment` function `entry`, drawn with a `U` of uniforms.
-    pub fn fragment<F: fn(gpu::Fragment, &U) -> Vector<4, f32>>(entry: F) -> Shader<U> {
+    pub fn fragment<P: gpu::Pixel, F: fn(gpu::Fragment, &U) -> P>(entry: F) -> Shader<U> {
         Shader { loaded: false, shader: gpu::Shader::fragment(entry), pipeline: zeroed(), bindings: zeroed() }
     }
 
@@ -1777,7 +1777,7 @@ impl<T, F> Kernel<T, F> {
 struct Shape {
     /// `RECT`, `CIRCLE` or `TEXT`.
     pub kind: i32,
-    pub colour: Vector<4, f32>,
+    pub colour: Color<4>,
     /// The text's characters, `count` of them, by their codes.
     pub glyphs: [i32; MAX_GLYPHS],
     pub count: i32,
@@ -1796,8 +1796,8 @@ struct Shape {
 @const GLYPHS: usize = 95;
 
 @fragment
-fn painted(frag: gpu::Fragment, s: &Shape) -> Vector<4, f32> {
-    let clear = vec4(0.0, 0.0, 0.0, 0.0);
+fn painted(frag: gpu::Fragment, s: &Shape) -> Color<4> {
+    let clear = rgba(0.0, 0.0, 0.0, 0.0);
     if s.kind == CIRCLE {
         let d = frag.uv - vec2(0.5, 0.5);
         if d.length > 0.5 {
@@ -1846,25 +1846,25 @@ impl Painter {
         Painter { shader: Shader::fragment(painted), font }
     }
 
-    fn shape(&mut self, gpu: &mut Gpu, x: f32, y: f32, width: f32, height: f32, kind: i32, colour: Vector<4, f32>) {
+    fn shape(&mut self, gpu: &mut Gpu, x: f32, y: f32, width: f32, height: f32, kind: i32, colour: Color<4>) {
         let shape = Shape { kind, colour, glyphs: [0; MAX_GLYPHS], count: 0, font: self.font };
         let k = gpu.scale;
         self.shader.draw(gpu, x * k, y * k, width * k, height * k, shape);
     }
 
     /// A rectangle `width` by `height` at `x`, `y`.
-    pub fn rect(&mut self, gpu: &mut Gpu, x: f32, y: f32, width: f32, height: f32, colour: Vector<4, f32>) {
+    pub fn rect(&mut self, gpu: &mut Gpu, x: f32, y: f32, width: f32, height: f32, colour: Color<4>) {
         self.shape(gpu, x, y, width, height, RECT, colour);
     }
 
     /// A circle of `radius` around `x`, `y`.
-    pub fn circle(&mut self, gpu: &mut Gpu, x: f32, y: f32, radius: f32, colour: Vector<4, f32>) {
+    pub fn circle(&mut self, gpu: &mut Gpu, x: f32, y: f32, radius: f32, colour: Color<4>) {
         self.shape(gpu, x - radius, y - radius, radius * 2.0, radius * 2.0, CIRCLE, colour);
     }
 
     /// `text` with its top left at `x`, `y`, `size` pixels high: the first 64 characters, of
     /// those from space to `~`.
-    pub fn text(&mut self, gpu: &mut Gpu, x: f32, y: f32, size: f32, text: string, colour: Vector<4, f32>) {
+    pub fn text(&mut self, gpu: &mut Gpu, x: f32, y: f32, size: f32, text: string, colour: Color<4>) {
         let mut glyphs = [0; MAX_GLYPHS];
         let count = if text.len < MAX_GLYPHS { text.len } else { MAX_GLYPHS };
         for i in 0..glyphs.len {

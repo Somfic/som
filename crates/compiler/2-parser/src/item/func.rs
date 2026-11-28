@@ -244,17 +244,15 @@ impl Parser<'_> {
         let mut default = None;
         let at = self.current_span();
         if self.eat(TokenKind::Equals) {
-            default = Some(self.parse_type()?);
+            // A value parameter's is a value: `N: usize = 3`.
+            default = Some(match ty.is_some() && matches!(self.peek(), TokenKind::Int | TokenKind::True | TokenKind::False) {
+                true => self.parse_value_expr("a default")?,
+                false => self.parse_type()?,
+            });
             if !with_defaults {
                 self.error_at(
                     at.clone(),
                     "only a struct's or a trait's parameters have defaults",
-                    "a default isn't allowed here",
-                );
-            } else if ty.is_some() {
-                self.error_at(
-                    at.clone(),
-                    "a value parameter has no default",
                     "a default isn't allowed here",
                 );
             }

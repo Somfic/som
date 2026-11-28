@@ -57,7 +57,7 @@ fn main() -> i32 {
         }
     });
     // On the CPU too.
-    let c = lit(gpu::Fragment { uv: vec2(0.5, 0.5), color: vec4(1.0, 1.0, 1.0, 1.0), position: vec4(0.0, 0.0, 0.0, 0.0) }, &u);
+    let c = lit(gpu::Fragment { uv: vec2(0.5, 0.5), color: rgba(1.0, 1.0, 1.0, 1.0), position: vec4(0.0, 0.0, 0.0, 0.0) }, &u);
     if c.x <= 0.0 { return 3; }
     0
 }
