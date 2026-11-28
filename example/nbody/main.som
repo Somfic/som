@@ -757,7 +757,7 @@ fn main() {
         // The picture: the cells read where each pixel is, which a planet's lens may move, the
         // star over them, and the stars behind; all swaying and breathing slowly.
         gpu.fullscreen((frag) => {
-            let view = (frag.uv - vec2(0.5)) * size;
+            let view = frag.from_middle;
             let p = (view - sway(t, grid.reach_px)) * (1.0 / breath(t));
             let lit = (seen_s / STAR_S).clamp(0.0, 1.0);
             // The lens: how far and which way the cell at `p` says the dust is moved.

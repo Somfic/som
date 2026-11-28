@@ -90,8 +90,17 @@ struct's fields, going into the program's own structs among them, or a closure's
 each value made with `Uniform::from(&field)`. No list, no loop.
 
 A uniform is an `f32`, `i32`, `u32`, `bool`, a vector of 2 to 4 numbers, an array of numbers
-or `f32` vectors, a `Texture`, a `Buffer`, or a struct of the program's own holding those. The
-fields have to be `pub` for now: `each` reads them from the standard library.
+or `f32` vectors, an array of structs, a `Texture`, a `Buffer`, or a struct of the program's own
+holding those. The fields have to be `pub` for now: `each` reads them from the standard
+library.
+
+An array of structs, `spheres: [Sphere; 4]`, is WGSL's own `array<Sphere, 4>`: its items'
+fields are numbers, vectors and matrices of them, or such structs (no `bool`, which a uniform
+buffer can't hold). Each struct is declared aligned to 16 bytes, with an `@size` on its last
+member making it a multiple of 16 long, as a uniform buffer needs; the host gives each item's
+fields in order, `Uniform::Pad` before each item and after the last aligning it to 16. So
+`for sphere in s.spheres { … sphere.radius … }` reads it as it's written, no packing into
+`Vec4`s.
 
 In WGSL every uniform but a texture or buffer is a member of one struct, `SomUniforms` (group
 0, binding 0), in the order `each` gives them. The host packs them by WGSL's rules: each at
@@ -390,6 +399,16 @@ WGSL's own; on the CPU, ordinary code.
   `c.with_alpha(0.5)` gives one, `c4.rgb` leaves it out. Their swizzles go by `rgb` (and `a`):
   two letters a `Vec2`, three a `Color`, four a `Color<4>`. `rgb(…)` makes a `Color`, `rgba(…)`
   a `Color<4>`. A plain vector has no `rgb`: that's a colour's.
+- **Tone mapping and gamma**: `c.reinhard()` and `c.aces()` ease light of any brightness into
+  0 to 1, and `c.to_screen()` gives it as the screen shows it (each channel to the power of
+  1 / 2.2): `c.aces().to_screen().with_alpha(1.0)`.
+- **Textures from data**: `gpu.texture(width, height, &colours)` of a slice of `Color<4>`s, or
+  `gpu.texture(64, 64, (x, y) => …)` giving each pixel's colour; each channel kept as a byte.
+- **Where a pixel is**: `frag.size` is how many pixels across and down what's drawn is (worked
+  out from how `uv` changes between pixels, `dpdx`), `frag.pixel` the pixel's place in pixels
+  from the top left, `frag.from_middle` from the middle, and `frag.centered` from -1 to 1 up
+  the height with the width kept square: a ray through it is `vec3(frag.centered, -1.0)`, and
+  no `aspect` uniform is needed.
 - **A fragment shader gives** a `Color<4>` or a `Vec4` (`gpu::Pixel`, which both are; on the
   GPU they're the same `vec4<f32>`), and `frag.color`, the colour of what's drawn, is a
   `Color<4>`. The painter's colours (`rect`, `text`, …) are `Color<4>`s.

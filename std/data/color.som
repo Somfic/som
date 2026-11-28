@@ -21,6 +21,21 @@ impl Color {
     pub @const PURPLE: Color = rgb(0.5, 0.0, 1.0);
     pub @const PINK: Color = rgb(1.0, 0.4, 0.7);
     pub @const BROWN: Color = rgb(0.55, 0.35, 0.15);
+
+    /// Light worked out in physical amounts, as the screen shows it: each channel to the power
+    /// of 1 / 2.2, the way a screen's brightness goes. Last, after any tone mapping.
+    pub fn to_screen(&self) -> Color = self.max(0.0).pow(1.0 / 2.2);
+
+    /// Light of any brightness eased into 0 to 1 (Reinhard): `c / (c + 1)`, dim light kept as
+    /// it is and the brightest only nearing white.
+    pub fn reinhard(&self) -> Color = *self / (*self + 1.0);
+
+    /// Light of any brightness eased into 0 to 1 as film would (ACES, fitted): more contrast
+    /// than `reinhard`, the brightest going to white.
+    pub fn aces(&self) -> Color {
+        let c = *self;
+        ((c * (c * 2.51 + 0.03)) / (c * (c * 2.43 + 0.59) + 0.14)).clamp(0.0, 1.0)
+    }
 }
 
 impl<N: usize> Color<N> {

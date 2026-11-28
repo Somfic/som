@@ -195,16 +195,22 @@ fn monster(uv: Vec2, time: f32, pain: f32, dying: f32, lit: f32) -> Color<4> {
     color.with_alpha(alpha * (1.0 - dying * 0.6))
 }
 
+/// A monster as the shader draws it: where it is, from 1 just after it's shot down to 0
+/// (`pain`), and from 0 while alive to 1 once it's gone (`dying`).
+mod struct Monster {
+    pub at: Vec2,
+    pub pain: f32,
+    pub dying: f32,
+}
+
+impl Copy for Monster {}
+
 /// What the halls look like this frame: what the shader closure captures.
 mod struct Scene {
     pub camera: Camera,
     /// The level, `Game::level` on the GPU.
     pub map: gpu::Texture,
-    /// Each monster: where (`x`, `y`), from 1 just after it's shot down to 0 (`z`), and from 0
-    /// while alive to 1 once it's gone (`w`).
-    pub monsters: [Vec4; 8],
-    /// The screen's width over its height.
-    pub aspect: f32,
+    pub monsters: [Monster; 8],
     pub time: f32,
     /// From 1 just after the player is hit, down to 0.
     pub hurt: f32,
@@ -216,28 +222,28 @@ impl Copy for Scene {}
 
 /// The nearest monster at screen position `uv`, if it's nearer than `wall`: its colour,
 /// with alpha 0 where there's none.
-fn monsters(s: &Scene, uv: Vec2, wall: f32) -> Color<4> {
+fn monsters(s: &Scene, uv: Vec2, aspect: f32, wall: f32) -> Color<4> {
     let mut best = rgba(0.0, 0.0, 0.0, 0.0);
     let mut nearest = wall;
     for i in 0..s.monsters.len {
         let m = s.monsters[i];
-        if m.w >= 1.0 {
+        if m.dying >= 1.0 {
             continue;
         }
-        let c = s.camera.view(m.xy);
+        let c = s.camera.view(m.at);
         if c.y < 0.2 || c.y >= nearest {
             continue;
         }
         // Its square on the screen: 0.8 of a wall high, standing on the floor.
         let size = 0.8 / c.y;
         let x = 0.5 * (1.0 + c.x / c.y);
-        let left = x - size / s.aspect / 2.0;
+        let left = x - size / aspect / 2.0;
         let top = 0.5 + 0.5 / c.y - size;
-        let local = vec2((uv.x - left) * s.aspect / size, (uv.y - top) / size);
+        let local = vec2((uv.x - left) * aspect / size, (uv.y - top) / size);
         if local.x < 0.0 || local.x > 1.0 || local.y < 0.0 || local.y > 1.0 {
             continue;
         }
-        let color = monster(local, s.time + i as f32, m.z, m.w, light(c.y, s.flash));
+        let color = monster(local, s.time + i as f32, m.pain, m.dying, light(c.y, s.flash));
         if color.a > 0.0 {
             best = color;
             nearest = c.y;
@@ -266,7 +272,7 @@ mod fn halls(frag: Fragment, s: &Scene) -> Color<4> {
         color = floor_color(s.camera.pos + ray * dist, y > 0.5, s.time);
     }
     color = color * light(dist, s.flash);
-    let m = monsters(s, frag.uv, hit.dist);
+    let m = monsters(s, frag.uv, frag.size.x / frag.size.y, hit.dist);
     color = color.mix(m.rgb, m.a);
     color = color.mix(rgb(0.8, 0.0, 0.0), s.hurt * 0.5);
     color.with_alpha(1.0)

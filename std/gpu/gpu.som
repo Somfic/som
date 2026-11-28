@@ -6,9 +6,25 @@ pub struct Fragment {
     pub color: Color<4>,
     /// Where on the screen, in pixels.
     pub position: Vector<4, f32>,
+    /// How many pixels across and down what's drawn is: the window, for a shader over all of
+    /// it.
+    pub size: Vector<2, f32>,
 }
 
 impl Copy for Fragment {}
+
+impl Fragment {
+    /// Where in what's drawn, in pixels from its top left.
+    pub prop pixel: Vec2 = .uv * .size;
+
+    /// Where in what's drawn, in pixels from its middle, down as `uv` goes.
+    pub prop from_middle: Vec2 = (.uv - vec2(0.5)) * .size;
+
+    /// Where in what's drawn, from its middle: from -1 at the bottom to 1 at the top, and as
+    /// far across as keeps it square, so a circle is round whatever its shape. Where a ray
+    /// through the pixel goes, `vec3(frag.centered, -1.0)`.
+    pub prop centered: Vec2 = vec2((.uv.x * 2.0 - 1.0) * .size.x / .size.y, 1.0 - .uv.y * 2.0);
+}
 
 /// What a fragment shader gives: the pixel's colour, a `Color<4>`, or a `Vec4` of its red,
 /// green, blue and alpha. On the GPU the two are the same.
@@ -461,6 +477,9 @@ pub enum Uniform {
     /// A `Matrix`: `count` columns of `size` numbers, each column 16 bytes after the one
     /// before.
     Matrix(Numbers),
+    /// Nothing: the next uniform starts 16 bytes on, where a struct in an array of them, `[Sphere;
+    /// 4]`, begins and ends.
+    Pad,
 }
 
 /// `count` lots of `size` numbers, one after another from `data`: `f32`s, or `i32`s or

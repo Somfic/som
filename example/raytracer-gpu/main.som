@@ -8,14 +8,21 @@ use wgpu;
 @const EPSILON: f32 = 0.001;
 @const FAR: f32 = 1000000.0;
 
-/// What the shader is told: each sphere's centre and radius, and its colour and how much it
-/// mirrors, packed in `Vec4`s since a uniform array holds numbers or vectors.
+/// A sphere: where and how big, its colour, and how much it mirrors.
+struct Sphere {
+    pub centre: Vec3,
+    pub radius: f32,
+    pub colour: Color,
+    pub mirror: f32,
+}
+
+impl Copy for Sphere {}
+
+/// What the shader is told.
 struct Scene {
     pub eye: Vec3,
-    pub aspect: f32,
     pub light: Vec3,
-    pub spheres: [Vec4; SPHERES],
-    pub materials: [Vec4; SPHERES],
+    pub spheres: [Sphere; SPHERES],
 }
 
 struct Ray { origin: Vec3, dir: Vec3 }
@@ -42,14 +49,12 @@ fn sphere(ray: Ray, c: Vec3, r: f32) -> f32? {
 fn hit(ray: Ray, s: &Scene) -> Hit? {
     let mut best: Hit? = none;
     let mut nearest = FAR;
-    for i in 0..SPHERES {
-        let t = sphere(ray, s.spheres[i].xyz, s.spheres[i].w);
-        if t {
-            if t < nearest {
-                nearest = t;
-                let p = ray.origin + ray.dir * t;
-                best = Hit { t, point: p, normal: (p - s.spheres[i].xyz).normalized, color: s.materials[i].xyz as Color, mirror: s.materials[i].w };
-            }
+    for ball in s.spheres {
+        let t = sphere(ray, ball.centre, ball.radius);
+        if t && t < nearest {
+            nearest = t;
+            let p = ray.origin + ray.dir * t;
+            best = Hit { t, point: p, normal: (p - ball.centre).normalized, color: ball.colour, mirror: ball.mirror };
         }
     }
     if ray.dir.y < 0.0 {
@@ -68,9 +73,7 @@ fn sky(dir: Vec3) -> Color = Color::WHITE.mix(rgb(0.5, 0.7, 1.0), 0.5 * (dir.y +
 
 @fragment
 fn trace(frag: Fragment, s: &Scene) -> Color<4> {
-    let u = (frag.uv.x * 2.0 - 1.0) * s.aspect;
-    let v = 1.0 - frag.uv.y * 2.0;
-    let mut ray = Ray { origin: s.eye, dir: vec3(u, v, -1.5).normalized };
+    let mut ray = Ray { origin: s.eye, dir: vec3(frag.centered, -1.5).normalized };
     // No recursion on the GPU: what each bounce adds is weighed by how much got this far.
     let mut color = Color::BLACK;
     let mut weight = 1.0;
@@ -90,8 +93,7 @@ fn trace(frag: Fragment, s: &Scene) -> Color<4> {
         if weight < 0.01 { break; }
         ray = Ray { origin: h.point + h.normal * EPSILON, dir: reflect(ray.dir, h.normal) };
     }
-    // Roughly as the screen shows it.
-    rgba(color.sqrt(), 1.0)
+    rgba(color.to_screen(), 1.0)
 }
 
 fn main() {
@@ -99,22 +101,15 @@ fn main() {
     let mut shader: wgpu::Shader<Scene> = wgpu::Shader::fragment(trace);
     while gpu.frame() {
         let time = gpu.time();
-        let mut spheres = [vec4(0.0, 0.0, 0.0, 0.0); SPHERES];
-        spheres[0] = vec4(0.0, 0.0, -4.0, 1.0);
-        spheres[1] = vec4(-2.2, -0.3 + 0.3 * (time * 2.0).sin(), -5.0, 0.7);
-        spheres[2] = vec4(2.1, 0.2, -4.8, 1.2);
-        spheres[3] = vec4(1.2 * time.cos(), -0.7, -4.0 + 1.2 * time.sin(), 0.3);
-        let mut materials = [vec4(0.0, 0.0, 0.0, 0.0); SPHERES];
-        materials[0] = vec4(0.9, 0.2, 0.2, 0.2);
-        materials[1] = vec4(0.2, 0.8, 0.3, 0.0);
-        materials[2] = vec4(0.9, 0.9, 0.9, 0.8);
-        materials[3] = vec4(0.3, 0.4, 1.0, 0.1);
         shader.fullscreen(&mut gpu, Scene {
             eye: vec3(0.0),
-            aspect: gpu.width as f32 / gpu.height as f32,
             light: vec3(-5.0, 5.0, 0.0),
-            spheres,
-            materials,
+            spheres: [
+                Sphere { centre: vec3(0.0, 0.0, -4.0), radius: 1.0, colour: rgb(0.9, 0.2, 0.2), mirror: 0.2 },
+                Sphere { centre: vec3(-2.2, -0.3 + 0.3 * (time * 2.0).sin(), -5.0), radius: 0.7, colour: rgb(0.2, 0.8, 0.3), mirror: 0.0 },
+                Sphere { centre: vec3(2.1, 0.2, -4.8), radius: 1.2, colour: rgb(0.9, 0.9, 0.9), mirror: 0.8 },
+                Sphere { centre: vec3(1.2 * time.cos(), -0.7, -4.0 + 1.2 * time.sin()), radius: 0.3, colour: rgb(0.3, 0.4, 1.0), mirror: 0.1 },
+            ],
         });
         gpu.present();
     }

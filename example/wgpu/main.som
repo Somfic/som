@@ -40,12 +40,9 @@ fn main() {
         2, 0, 0, 1,
     ]);
     gpu.load_grid(&mut grid);
-    let mut pixels: [u32; 64 * 64] = [0; 64 * 64];
-    for i in 0..pixels.len {
-        let light = ((i % 64) / 8 + (i / 64) / 8) % 2 == 0;
-        pixels[i] = if light { 4294967295 } else { 4282394664 };
-    }
-    let checks = gpu.load_texture(64, 64, &pixels as *);
+    let checks = gpu.texture(64, 64, (x: i32, y: i32) => {
+        if (x / 8 + y / 8) % 2 == 0 { rgba(1.0, 1.0, 1.0, 1.0) } else { rgba(0.16, 0.16, 0.16, 1.0) }
+    });
 
     let mut tiles = wgpu::Shader::empty();
     let mut striped: wgpu::Shader<Stripes> = wgpu::Shader::fragment(stripes);

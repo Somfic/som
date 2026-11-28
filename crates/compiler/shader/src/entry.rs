@@ -181,6 +181,9 @@ impl Translator<'_> {
                             "uv" => "v.uv",
                             "color" => "v.color",
                             "position" => "v.position",
+                            // `uv` goes from 0 to 1 across what's drawn, so a pixel's step is one
+                            // over how many there are.
+                            "size" => "round(1.0 / vec2<f32>(dpdx(v.uv.x), dpdy(v.uv.y)))",
                             other => unreachable!("`Fragment` has no `{other}`"),
                         });
                     }
@@ -542,6 +545,17 @@ impl Translator<'_> {
             self.uniform_node(path, ty, value.clone(), UniformKind::Columns { member: at, swizzle });
             return Ok(Some(value));
         }
+        // An array of structs: WGSL's own, its items laid out as structs are.
+        if let Ty::Array { element, len } = self.mir.types.get(ty).clone()
+            && self.element_fits(element, 0)
+        {
+            let n = self.mir.types.len(len);
+            self.note_uniform_items(element, 0);
+            let item = self.ty(element)?;
+            w.members.push(self.member_line(&format!("@align(16) {member}"), &format!("array<{item}, {n}>")));
+            self.uniform_node(path, ty, at.clone(), UniformKind::Member);
+            return Ok(Some(at));
+        }
         if let Ty::Array { element, len } = self.mir.types.get(ty).clone()
             && self.native_vector(ty).is_none()
         {
@@ -671,6 +685,44 @@ impl Translator<'_> {
         s.name != "closure" && s.variants.is_none() && !s.handle
     }
 
+    /// Struct `ty`, an item of an array among the uniforms, and the structs it holds: noted to
+    /// be declared aligned to 16.
+    fn note_uniform_items(&mut self, ty: TypeId, depth: usize) {
+        let Ty::Struct(def, args) = self.mir.types.get(ty).clone() else {
+            return;
+        };
+        if depth > 16 || self.mir.lang_structs.contains_key(&def) {
+            return;
+        }
+        self.uniform_items.insert(ty);
+        for (_, field) in self.mir.struct_def(def, &args).fields.clone() {
+            self.note_uniform_items(field, depth + 1);
+        }
+    }
+
+    /// Whether `ty` can be an item of an array among the uniforms: a struct (not generic, not
+    /// an enum) of numbers, vectors and matrices of them, and such structs; laid out as WGSL
+    /// lays out a struct, which has no `bool`.
+    fn element_fits(&self, ty: TypeId, depth: usize) -> bool {
+        let Ty::Struct(def, args) = self.mir.types.get(ty).clone() else {
+            return false;
+        };
+        if depth > 16 || !args.is_empty() || self.mir.lang_structs.contains_key(&def) {
+            return false;
+        }
+        let s = self.mir.struct_def(def, &args);
+        if s.variants.is_some() || s.handle || s.name == "closure" {
+            return false;
+        }
+        (s.fields.iter()).all(|&(_, t)| {
+            self.is_unit(t)
+                || matches!(self.scalar(t), Ok(Some(Scalar::Float | Scalar::Int | Scalar::Uint)))
+                || matches!(self.native_vector(t), Some((Scalar::Float | Scalar::Int | Scalar::Uint, _)))
+                || self.is_lang(t, LangStruct::Matrix)
+                || self.element_fits(t, depth + 1)
+        })
+    }
+
     /// Whether `ty` can be a uniform the host sets: a number, `bool` or vector of numbers, an
     /// array of numbers or `f32` vectors, or a struct of those (set by each of its fields).
     /// Textures and buffers below the top too, each bound on its own.
@@ -693,6 +745,7 @@ impl Translator<'_> {
             Ty::Array { element, .. } => {
                 matches!(self.scalar(element), Ok(Some(Scalar::Float | Scalar::Int | Scalar::Uint)))
                     || matches!(self.native_vector(element), Some((Scalar::Float, _)))
+                    || self.element_fits(element, depth + 1)
             }
             Ty::Struct(def, args) if depth < 16 && !self.mir.lang_structs.contains_key(&def) => {
                 // As `@leaves` goes into them: the program's own, not generic.
