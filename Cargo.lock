@@ -1073,6 +1073,7 @@ name = "som_codegen"
 version = "0.1.0"
 dependencies = [
  "som_base",
+ "som_lang",
  "som_lower",
  "som_mir",
  "som_parser",

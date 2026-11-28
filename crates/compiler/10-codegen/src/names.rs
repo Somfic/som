@@ -140,17 +140,22 @@ impl Names {
         }
 
         // Externs keep their names, since that's what they link against; the rest avoid them.
-        let externs: HashSet<String> = mir
-            .funcs
-            .iter()
-            .filter_map(|f| f.link_name.clone())
-            .collect();
+        // A JavaScript function is imported by its name, so in C it has one of its own,
+        // which no C function has.
+        let extern_name = |f: &Function| {
+            let link = f.link_name.as_ref()?;
+            Some(match crate::js_module(f) {
+                Some(module) => format!("som_js_{}_{link}", identifier(module.trim_end_matches(".js"))),
+                None => link.clone(),
+            })
+        };
+        let externs: HashSet<String> = mir.funcs.iter().filter_map(extern_name).collect();
         let mut taken = HashSet::new();
         let funcs = mir
             .funcs
             .iter_with_ids()
-            .map(|(id, f)| match &f.link_name {
-                Some(link) => (id, link.clone()),
+            .map(|(id, f)| match extern_name(f) {
+                Some(name) => (id, name),
                 None if f.is_entry => (
                     id,
                     unique("som_main", "f", &mut taken, |n| externs.contains(n)),

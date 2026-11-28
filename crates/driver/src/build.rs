@@ -165,8 +165,11 @@ pub fn build(
         .arg("-o")
         .arg(&output)
         .arg(&c_file);
-    // The exact files that were checked, rather than letting the linker search.
-    cmd.args(&checked.libraries);
+    // The exact files that were checked, rather than letting the linker search. JavaScript
+    // modules aren't linked: they go beside the program.
+    let (js, libraries): (Vec<&PathBuf>, Vec<&PathBuf>) =
+        (checked.libraries.iter()).partition(|l| is_js(l));
+    cmd.args(libraries);
     cmd.args(toolchain.target.link_flags());
 
     if let Some(show) = options.on_command {
@@ -185,7 +188,20 @@ pub fn build(
         });
     }
     let _ = std::fs::remove_file(&c_file);
+    let dir = output.parent().unwrap_or(Path::new("."));
+    for module in js {
+        let to = dir.join(module.file_name().unwrap_or_default());
+        std::fs::copy(module, &to).map_err(|e| BuildError::Io {
+            path: to.clone(),
+            message: e.to_string(),
+        })?;
+    }
     Ok(output)
+}
+
+/// Whether library file `path` is a JavaScript module.
+fn is_js(path: &Path) -> bool {
+    (path.file_name().and_then(|n| n.to_str())).is_some_and(som_lang::is_js_module)
 }
 
 /// Runs a built program, making the libraries it was linked against findable.

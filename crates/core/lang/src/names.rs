@@ -14,6 +14,14 @@ pub const LIBC_MODULE: &str = "som::c";
 /// The `extern "wgsl"` blocks declaring WGSL's built-in functions, which only the GPU has:
 /// not a library to link.
 pub const GPU_BUILTINS_LIBRARY: &str = "wgsl";
+/// What ends the name of a JavaScript module, `extern "canvas.js" { … }`, whose functions
+/// only a program built for the web has: the page gives them to it.
+pub const JS_EXTENSION: &str = ".js";
+
+/// Whether `extern "library"` names a JavaScript module rather than a C library.
+pub fn is_js_module(library: &str) -> bool {
+    library.ends_with(JS_EXTENSION)
+}
 /// `som::GPU`: whether the code is compiled for the GPU, in `@if GPU { … }`.
 pub const GPU_CONST: &str = "GPU";
 pub const FORGET: &str = "forget";

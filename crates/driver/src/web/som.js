@@ -4,6 +4,11 @@
 // functions. This gives it those a page can: its output, written to the page and the
 // console; its arguments; the time; random numbers. There are no files: opening one fails.
 // Anything else WASI has fails with ENOSYS.
+//
+// A JavaScript module the program declares functions from, `extern "canvas.js" { … }`, sits
+// beside it, and is loaded and given to it. Its functions get the program's numbers: an
+// `i64` is a BigInt; a pointer is a number, a place in the program's memory, which
+// `globalThis.som` reads: `som.text(pointer)` for a `cstr`, `som.bytes(pointer, length)`.
 
 const ESUCCESS = 0;
 const EBADF = 8;
@@ -39,6 +44,36 @@ class Output {
         if (this.line) this.log(this.line);
         this.line = '';
     }
+}
+
+/// What a JavaScript module's functions read the program's memory with, as `som`.
+export function memoryHelpers(memory) {
+    const decoder = new TextDecoder();
+    return {
+        get memory() {
+            return memory;
+        },
+        view: () => new DataView(memory.buffer),
+        bytes: (pointer, length) => new Uint8Array(memory.buffer, pointer, length),
+        /// The text a `cstr` points to, up to its 0 byte.
+        text(pointer) {
+            const bytes = new Uint8Array(memory.buffer);
+            let end = pointer;
+            while (bytes[end] !== 0) end++;
+            return decoder.decode(bytes.subarray(pointer, end));
+        },
+    };
+}
+
+/// The JavaScript modules `module` imports functions from, loaded from beside `base`.
+async function jsModules(module, base) {
+    const modules = {};
+    for (const { module: name } of WebAssembly.Module.imports(module)) {
+        if (name.endsWith('.js') && !(name in modules)) {
+            modules[name] = await import(new URL(name, base));
+        }
+    }
+    return modules;
 }
 
 /// Runs the program at `url`, with `args` after its name: its exit code.
@@ -142,11 +177,14 @@ export async function run(url, { args = [], env = {}, output = document.getEleme
         get: (functions, name) => functions[name] ?? (() => ENOSYS),
     });
 
-    const response = await fetch(url);
-    const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {
+    const base = new URL(url, location.href);
+    const module = await WebAssembly.compile(await (await fetch(base)).arrayBuffer());
+    const instance = await WebAssembly.instantiate(module, {
+        ...(await jsModules(module, base)),
         wasi_snapshot_preview1: unsupported,
     });
     memory = instance.exports.memory;
+    globalThis.som = memoryHelpers(memory);
     let code = 0;
     try {
         instance.exports._start();
