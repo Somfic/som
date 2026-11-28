@@ -15,6 +15,8 @@ named_enum! {
         Compute = "@compute",
         Name = "@name",
         Leaves = "@leaves",
+        Fields = "@fields",
+        PubFields = "@pub_fields",
     }
 }
 
@@ -82,6 +84,17 @@ impl Builtin {
                 "In `@for f in @leaves(T) { … }`: `T`'s fields, going into those that are structs \
                  of the program's own (not the standard library's), so `f` is `camera.pos` and \
                  `@name(f)` is `\"camera.pos\"`. What a shader's uniforms are set from."
+            }
+            Builtin::Fields => {
+                "In an implementation for every type, `impl<T: @fields Eq> Eq for T`: a bound on \
+                 `T`'s fields. It's a struct's or enum's implementation when every field's type \
+                 has the trait (a raw pointer or a reference never does), unless the type has \
+                 one of its own. The body goes through the fields with `@for f in T`."
+            }
+            Builtin::PubFields => {
+                "Like `@fields`, but only the fields seen from where the implementation is \
+                 written count, and `@for f in T` in it goes through only those: for a trait \
+                 that shows what it finds, so a type's private fields stay its own."
             }
             Builtin::Where => return None,
         })

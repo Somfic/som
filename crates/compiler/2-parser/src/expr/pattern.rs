@@ -56,11 +56,13 @@ impl Parser<'_> {
         )?;
         let id = self.alloc_expr(Expr::Match { scrutinee, arms }, &start);
         for (at, (names, of, leaves, body)) in reflected {
+            let seen_only = self.ctx.seen_fields_of.contains(&of.name().name);
             self.ast.reflected.push(Reflected {
                 module: self.module,
                 names,
                 of,
                 leaves,
+                seen_only,
                 body,
                 into: ReflectedInto::Arms { expr: id, at },
             });

@@ -297,6 +297,7 @@ pub fn expand_reflected(ast: &mut Ast) -> Vec<ParseError> {
         ReflectedInto::Stmts { stmt } => std::cmp::Reverse((usize::MAX, stmt.id)),
     });
     for r in reflected {
+        ast.reflected_bodies.push(r.body.clone());
         let found = reflected_type(ast, &r);
         let generic = found.is_none() && r.of.segments.len() == 1;
         match (found, &r.into) {
@@ -388,8 +389,9 @@ fn expand_per_type_match(
         ));
         return;
     }
+    // A struct too, as an enum of one variant: itself.
     let enums: Vec<Id<Struct>> = (ast.structs.iter())
-        .filter(|(_, s)| s.is_enum())
+        .filter(|(_, s)| !s.handle)
         .map(|(id, _)| id)
         .collect();
     let mut copies = Vec::new();
@@ -674,6 +676,18 @@ fn own_struct(ast: &Ast, within: Id<Struct>, ty: Id<TypeExpr>) -> Option<Id<Stru
     (!std && !foreign && plain).then_some(found)
 }
 
+/// Whether field `i` of struct `s` is seen from where `r` is written: it's `pub`, `mod` in
+/// the same module, or private in the same file.
+fn field_seen(ast: &Ast, r: &Reflected, s: Id<Struct>, i: usize) -> bool {
+    let field = &ast.structs[s].fields[i];
+    match field.visibility {
+        som_ast::Visibility::Public => true,
+        som_ast::Visibility::Module => (ast.modules.get(r.module))
+            .is_some_and(|m| m.items.iter().any(|item| matches!(item, som_ast::Item::Struct(x) if *x == s))),
+        som_ast::Visibility::Private => field.name.span.source.identifier() == r.body.source.identifier(),
+    }
+}
+
 fn element_texts(s: &Struct) -> Vec<String> {
     match s.is_enum() {
         true => s.variants().iter().map(variant_pattern).collect(),
@@ -693,6 +707,150 @@ fn variant_pattern(variant: &Variant) -> String {
     }
 }
 
+/// A variant among a `match`'s arms, as `v(b)` and `@for f in v` see it: an enum's
+/// variant, or a struct as the one variant it has.
+struct Shape {
+    /// The variant's name and how it's written, `None` for a struct.
+    variant: Option<(String, VariantKind)>,
+    /// Its fields' names: `0`, `1` for a tuple variant's.
+    fields: Vec<String>,
+}
+
+impl Shape {
+    /// The pattern matching it, what it holds bound to `binder__f`, or for a struct, all of it
+    /// bound to `binder`.
+    fn bound(&self, binder: &str) -> String {
+        let bind = |f: &String| format!("{binder}__{f}");
+        match &self.variant {
+            None => binder.to_string(),
+            Some((name, VariantKind::Unit)) => name.clone(),
+            Some((name, VariantKind::Tuple)) => {
+                format!("{name}({})", self.fields.iter().map(bind).collect::<Vec<_>>().join(", "))
+            }
+            Some((name, VariantKind::Named)) => {
+                let fields: Vec<String> = self.fields.iter().map(|f| format!("{f}: {}", bind(f))).collect();
+                format!("{name} {{ {} }}", fields.join(", "))
+            }
+        }
+    }
+
+    /// Field `field` of what `binder` stands for.
+    fn field_of(&self, binder: &str, field: &str) -> String {
+        match self.variant {
+            Some(_) => format!("{binder}__{field}"),
+            None => format!("{binder}.{field}"),
+        }
+    }
+}
+
+/// Element `i` of `s` among `r`'s arms.
+fn variant_shape(ast: &Ast, r: &Reflected, s: Id<Struct>, i: usize) -> Shape {
+    let strukt = &ast.structs[s];
+    if !strukt.is_enum() {
+        let fields = (strukt.fields.iter().enumerate())
+            .filter(|&(k, _)| !r.seen_only || field_seen(ast, r, s, k))
+            .map(|(_, f)| f.name.name.to_string())
+            .collect();
+        return Shape { variant: None, fields };
+    }
+    let variant = &strukt.variants()[i];
+    let fields = match variant.kind {
+        VariantKind::Tuple => (0..variant.fields.len()).map(|k| k.to_string()).collect(),
+        _ => variant.fields.iter().map(|f| f.name.name.to_string()).collect(),
+    };
+    Shape {
+        variant: Some((variant.name.name.to_string(), variant.kind)),
+        fields,
+    }
+}
+
+/// The next token from `at` on that isn't whitespace or a comment.
+fn significant(body: &[Token], mut at: usize) -> Option<usize> {
+    while at < body.len() && body[at].kind.is_trivia() {
+        at += 1;
+    }
+    (at < body.len()).then_some(at)
+}
+
+/// `(b)` from `at` on: `b`, and where the `)` is.
+fn binder_after(body: &[Token], at: usize) -> Option<(Box<str>, usize)> {
+    let open = significant(body, at).filter(|&k| body[k].kind == TokenKind::OpenParen)?;
+    let name = significant(body, open + 1).filter(|&k| body[k].kind == TokenKind::Ident)?;
+    let close = significant(body, name + 1).filter(|&k| body[k].kind == TokenKind::CloseParen)?;
+    Some((body[name].text.clone(), close))
+}
+
+/// `@for f in v {` at `body[at]`: `f`, and where its braces are.
+fn fields_for(body: &[Token], at: usize, element: &Ident) -> Option<(Box<str>, usize, usize)> {
+    let start = &body[at];
+    if start.kind != TokenKind::Builtin || *start.text != *Builtin::For.name() {
+        return None;
+    }
+    let field = significant(body, at + 1).filter(|&k| body[k].kind == TokenKind::Ident)?;
+    let in_ = significant(body, field + 1).filter(|&k| body[k].kind == TokenKind::In)?;
+    let of = significant(body, in_ + 1).filter(|&k| *body[k].text == *element.name)?;
+    let open = significant(body, of + 1).filter(|&k| body[k].kind == TokenKind::OpenBrace)?;
+    let mut depth = 0;
+    for (k, t) in body.iter().enumerate().skip(open) {
+        match t.kind {
+            TokenKind::OpenBrace => depth += 1,
+            TokenKind::CloseBrace => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((body[field].text.clone(), open, k));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// `inner`, the body of `@for f in v`, for field `name`: `b.f` written as what `b` holds
+/// there (`x.f` of anything else as `x.name`), and `@name(f)` as its name.
+fn field_copy(inner: &[Token], field: &str, name: &str, shape: &Shape, binders: &[Box<str>]) -> Vec<Token> {
+    let mut out = Vec::new();
+    let mut k = 0;
+    while k < inner.len() {
+        let t = &inner[k];
+        // `x.f`.
+        if t.kind == TokenKind::Ident
+            && let Some(dot) = significant(inner, k + 1).filter(|&d| inner[d].kind == TokenKind::Dot)
+            && let Some(f) = significant(inner, dot + 1).filter(|&f| inner[f].kind == TokenKind::Ident && *inner[f].text == *field)
+        {
+            let text = match binders.iter().any(|b| **b == *t.text) {
+                true => shape.field_of(&t.text, name),
+                false => format!("{}.{name}", t.text),
+            };
+            out.extend(retokened(&text, &t.span));
+            k = f + 1;
+            continue;
+        }
+        // `@name(f)`.
+        if t.kind == TokenKind::Builtin
+            && *t.text == *Builtin::Name.name()
+            && let Some(open) = significant(inner, k + 1).filter(|&o| inner[o].kind == TokenKind::OpenParen)
+            && let Some(f) = significant(inner, open + 1).filter(|&f| *inner[f].text == *field)
+            && let Some(close) = significant(inner, f + 1).filter(|&c| inner[c].kind == TokenKind::CloseParen)
+        {
+            out.push(Token { kind: TokenKind::Text, text: format!("\"{name}\"").into(), span: t.span.clone() });
+            k = close + 1;
+            continue;
+        }
+        out.push(t.clone());
+        k += 1;
+    }
+    out
+}
+
+/// `text` lexed, each token said to be at `span`.
+fn retokened(text: &str, span: &som_base::Span) -> Vec<Token> {
+    (lex(Arc::new(Source::from_raw(text))).into_iter())
+        .filter(|t| t.kind != TokenKind::Eof)
+        .map(|t| Token { span: span.clone(), ..t })
+        .collect()
+}
+
 /// The tokens of `r`'s copies for enum or struct `s`: its body once for each variant or
 /// field, the element written as it (and its index, if it's named), then an `Eof`.
 fn write_copies(ast: &Ast, r: &Reflected, s: Id<Struct>) -> Result<Vec<Token>, ParseError> {
@@ -703,6 +861,22 @@ fn write_copies(ast: &Ast, r: &Reflected, s: Id<Struct>) -> Result<Vec<Token>, P
             (paths.clone(), paths)
         }
         false => (element_texts(&ast.structs[s]), element_names(&ast.structs[s])),
+    };
+    // Among a `match`'s arms, a struct is one variant, matching all of it.
+    let arms = matches!(r.into, ReflectedInto::Arms { .. });
+    let one_shape = arms && !ast.structs[s].is_enum();
+    let (elements, names) = match one_shape {
+        true => (vec!["_".to_string()], vec![ast.structs[s].name.name.to_string()]),
+        false => (elements, names),
+    };
+    // In a `@pub_fields` implementation: only the fields seen from it.
+    let (elements, names) = match r.seen_only && !ast.structs[s].is_enum() && !one_shape {
+        true => {
+            let seen: Vec<bool> = (0..ast.structs[s].fields.len()).map(|i| field_seen(ast, r, s, i)).collect();
+            let keep = |all: Vec<String>| all.into_iter().zip(&seen).filter(|(_, s)| **s).map(|(e, _)| e).collect();
+            (keep(elements), keep(names))
+        }
+        false => (elements, names),
     };
     let body: Vec<Token> = (lex(r.body.source.clone()).into_iter())
         .filter(|t| {
@@ -724,10 +898,34 @@ fn write_copies(ast: &Ast, r: &Reflected, s: Id<Struct>) -> Result<Vec<Token>, P
     };
     let mut written = Vec::new();
     for (i, pattern) in elements.iter().enumerate() {
+        let shape = arms.then(|| variant_shape(ast, r, s, i));
+        // The names `v(b)` binds what the variant holds to, in this copy.
+        let mut binders: Vec<Box<str>> = Vec::new();
         let mut at = 0;
         while at < body.len() {
             let token = &body[at];
             at += 1;
+            // `@for f in v { … }`: once for each field of this variant.
+            if let Some(shape) = &shape
+                && let Some((field, open, close)) = fields_for(&body, at - 1, element)
+            {
+                for name in &shape.fields {
+                    written.extend(field_copy(&body[open + 1..close], &field, name, shape, &binders));
+                }
+                at = close + 1;
+                continue;
+            }
+            // `v(b)`: the variant, what it holds bound to `b.f` for each field `f`.
+            if let Some(shape) = &shape
+                && token.kind == TokenKind::Ident
+                && *token.text == *element.name
+                && let Some((binder, close)) = binder_after(&body, at)
+            {
+                written.extend(retokened(&shape.bound(&binder), &token.span));
+                binders.push(binder);
+                at = close + 1;
+                continue;
+            }
             // `@name(f)`: the field's name, as text.
             if let Some(close) = name_of(&body, at - 1, element) {
                 written.push(Token {

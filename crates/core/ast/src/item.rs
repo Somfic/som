@@ -192,6 +192,19 @@ pub struct Bound {
     pub args: Vec<Id<TypeExpr>>,
     /// The trait and its arguments, `>` included.
     pub span: Span,
+    /// `T: @fields Eq`: of each of `T`'s fields, not `T` itself.
+    pub on: BoundOn,
+}
+
+/// What a bound is on: the parameter itself, `T: Eq`, or each of its fields.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BoundOn {
+    #[default]
+    Type,
+    /// `T: @fields Eq`: every field, private ones too.
+    Fields,
+    /// `T: @pub_fields Describe`: the fields seen from where the implementation is written.
+    PubFields,
 }
 
 impl Bound {
@@ -202,6 +215,7 @@ impl Bound {
             trait_,
             args: Vec::new(),
             span,
+            on: BoundOn::Type,
         }
     }
 }

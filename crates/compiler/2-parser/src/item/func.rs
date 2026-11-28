@@ -1,6 +1,7 @@
-use som_ast::{Bound, Expr, Func, Generic, Id, Ident, Param, Path, Span, TypeExpr};
+use som_ast::{Bound, BoundOn, Expr, Func, Generic, Id, Ident, Param, Path, Span, TypeExpr};
 use som_base::message::code;
 use som_base::{Fix, msg};
+use som_lang::Builtin;
 use som_lexer::TokenKind;
 
 use super::signature;
@@ -278,12 +279,22 @@ impl Parser<'_> {
     /// `Hash`, or a trait given arguments: `Call<&I::Item, bool>`.
     fn parse_bound(&mut self) -> Option<Bound> {
         let start = self.current_span();
+        // `@fields Eq`: a bound on each field.
+        let on = match () {
+            _ if self.at_builtin(Builtin::Fields) => BoundOn::Fields,
+            _ if self.at_builtin(Builtin::PubFields) => BoundOn::PubFields,
+            _ => BoundOn::Type,
+        };
+        if on != BoundOn::Type {
+            self.advance();
+        }
         let trait_ = self.parse_path("a trait")?;
         let args = self.parse_type_args()?;
         Some(Bound {
             trait_,
             args,
             span: self.span_from(&start),
+            on,
         })
     }
 

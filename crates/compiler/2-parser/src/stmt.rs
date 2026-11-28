@@ -341,11 +341,13 @@ impl Parser<'_> {
         let hole = self.ast.exprs.alloc(Expr::Hole, span.clone());
         let stmt = self.ast.stmts.alloc(Stmt::Expr(hole), span);
         if let Some((names, of, leaves, body)) = found {
+            let seen_only = self.ctx.seen_fields_of.contains(&of.name().name);
             self.ast.reflected.push(som_ast::Reflected {
                 module: self.module,
                 names,
                 of,
                 leaves,
+                seen_only,
                 body,
                 into: som_ast::ReflectedInto::Stmts { stmt },
             });

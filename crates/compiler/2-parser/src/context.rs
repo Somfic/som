@@ -12,6 +12,9 @@ pub(crate) struct Context {
     pub settled: bool,
     /// In an `impl` or `trait` block, where methods can take `self`.
     pub impl_block: bool,
+    /// In an implementation whose parameters these are bound with `@pub_fields`: an `@for`
+    /// over one goes through the fields seen from there.
+    pub seen_fields_of: Vec<Box<str>>,
     /// In a function's parameter list, where `->` after a parameter means its `)` is missing.
     pub params: bool,
     /// In what an `impl` is for, where a slice's elements can be named bare, `[T]`:

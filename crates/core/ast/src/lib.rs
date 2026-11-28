@@ -61,6 +61,9 @@ pub struct Ast {
     pub system: Option<SystemCondition>,
     /// Written out once every module is loaded (`som_parser::expand_reflected`).
     pub reflected: Vec<Reflected>,
+    /// The bodies of those written out: an arm in one, written for every type, may be one
+    /// some types never reach.
+    pub reflected_bodies: Vec<som_base::Span>,
     /// `@for f in T { … }` over a generic `T`, among statements: written out for every
     /// struct, each instance of the function picking its copy.
     pub per_type: std::collections::HashMap<Id<Stmt>, PerType>,
@@ -83,6 +86,9 @@ pub struct Reflected {
     pub of: Path,
     /// `@for f in @leaves(T)`: into the fields of the program's own structs too.
     pub leaves: bool,
+    /// In an implementation for every `T` whose fields are bound with `@pub_fields`: only
+    /// the fields seen from here.
+    pub seen_only: bool,
     /// Between the braces.
     pub body: Span,
     pub into: ReflectedInto,

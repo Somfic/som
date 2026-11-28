@@ -301,6 +301,14 @@ impl Checker<'_> {
         };
 
         for i in unreachable {
+            // Written for every type an `@for` goes through: some never reach it.
+            let span = self.ast.patterns.span(arms[i].pattern);
+            if (self.ast.reflected_bodies.iter()).any(|body| {
+                body.source.identifier() == span.source.identifier()
+                    && (body.start_offset..body.start_offset + body.length).contains(&span.start_offset)
+            }) {
+                continue;
+            }
             let earlier = (pats[..i].iter().zip(arms))
                 .find(|(pat, _)| matches!(pat, Pat::Wild))
                 .map(|(_, arm)| self.ast.patterns.span(arm.pattern).clone());

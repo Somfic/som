@@ -520,8 +520,8 @@ pub(super) fn trait_methods_of(a: &Analysis, t: TypeId) -> Vec<(Id<Func>, String
                     .filter(|&(found, _)| found == i)
             }
             None => {
-                let this = std::slice::from_ref(&a.typed.impls[i]);
-                som_typeck::traits::find_impl(this, &a.typed.table, trait_, t, &[], &|x| x)
+                let this = som_typeck::traits::Impls { list: vec![a.typed.impls[i].clone()], ..Default::default() };
+                som_typeck::traits::find_impl(&this, &a.typed.table, trait_, t, &[], &|x| x)
             }
         };
         let Some((_, args)) = found else {
@@ -582,7 +582,7 @@ pub(super) fn auto_iter_methods_of(a: &Analysis, t: TypeId) -> Vec<(Id<Func>, St
     let subst: Vec<_> = impls[i].params.iter().copied().zip(args).collect();
     let shown = table.display_with(written, &a.names, &subst);
     let mut traits = vec![iterator];
-    for info in impls {
+    for info in impls.iter() {
         if let Some(trait_) = info.trait_
             && info.blanket.as_ref().is_some_and(|b| b.contains(&iterator))
             && !traits.contains(&trait_)

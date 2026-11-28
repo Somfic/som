@@ -272,6 +272,7 @@ impl<'a> Resolver<'a> {
                 self.resolve_type(default);
             }
             let mut traits = Vec::new();
+            let mut of_fields = Vec::new();
             for bound in &generic.bounds {
                 // `P: Predicate`, an alias of a function's type: called that way.
                 if let Some(signature) = self.signature_alias(bound) {
@@ -281,6 +282,10 @@ impl<'a> Resolver<'a> {
                 let Some(trait_) = self.resolve_path(&bound.trait_, Expect::Trait) else {
                     continue;
                 };
+                if bound.on != som_ast::BoundOn::Type {
+                    of_fields.push((trait_, bound.on == som_ast::BoundOn::PubFields));
+                    continue;
+                }
                 traits.push(trait_);
                 if !bound.args.is_empty() {
                     given.push((def, trait_, &bound.args));
@@ -288,6 +293,9 @@ impl<'a> Resolver<'a> {
             }
             if !traits.is_empty() {
                 self.names.set_bounds(def, traits);
+            }
+            if !of_fields.is_empty() {
+                self.names.set_field_bounds(def, of_fields);
             }
         }
         for (def, trait_, args) in given {

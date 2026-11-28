@@ -2,7 +2,7 @@ use som_ast::{Func, Id, Span, Struct};
 use som_lang::Builtin;
 use som_mir::*;
 use som_resolve::{DefId, DefKind};
-use som_typeck::traits::{ImplInfo, resolve_assoc};
+use som_typeck::traits::{Impls, resolve_assoc};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -352,11 +352,11 @@ impl<'a> Lowerer<'a> {
 /// `ListIntoIter<i32>` is `i32`.
 pub(super) struct Subst<'a> {
     map: Vec<(DefId, TypeId)>,
-    impls: &'a [ImplInfo],
+    impls: &'a Impls,
 }
 
 impl<'a> Subst<'a> {
-    pub(super) fn new(params: &[DefId], args: &[TypeId], impls: &'a [ImplInfo]) -> Subst<'a> {
+    pub(super) fn new(params: &[DefId], args: &[TypeId], impls: &'a Impls) -> Subst<'a> {
         Subst {
             map: params.iter().copied().zip(args.iter().copied()).collect(),
             impls,

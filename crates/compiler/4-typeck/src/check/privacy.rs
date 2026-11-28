@@ -142,6 +142,14 @@ impl Checker<'_> {
         index: usize,
         span: &Span,
     ) {
+        // A `@fields` implementation goes through every field of what it's for, private or
+        // not: what it does with them, comparing or hashing, shows none of them.
+        if let Some(func) = self.current_func
+            && let Some(i) = self.names.impl_of(func)
+            && self.impls.get(i).is_some_and(|info| !info.fields.is_empty())
+        {
+            return;
+        }
         let hidden = visibility::hidden_field(self.ast, self.names, s, index, self.viewer(span));
         let name = self.ast.structs[s].fields[index].name.name.clone();
         self.report_hidden(&name, span, hidden);

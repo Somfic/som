@@ -44,6 +44,30 @@ pub trait Hash {
     fn hash(&self, hasher: &mut Hasher);
 }
 
+/// A struct or enum whose fields can all be hashed can be too: which variant it is, then
+/// each field, in order. A type that implements `Hash` itself is hashed its own way.
+impl<T: @fields Hash> Hash for T {
+    fn hash(&self, hasher: &mut Hasher) {
+        match self {
+            @for (i, v) in T {
+                v(mine) => {
+                    Hash::hash(&(i as u32), hasher);
+                    @for f in v {
+                        Hash::hash(&mine.f, hasher);
+                    }
+                },
+            }
+        }
+    }
+}
+
+/// What a reference refers to, hashed.
+impl<T: Hash> Hash for &T {
+    fn hash(&self, hasher: &mut Hasher) {
+        Hash::hash(*self, hasher);
+    }
+}
+
 // `u8` and `u64` are written as they are: `Hasher::write` takes each.
 impl Hash for u8 { fn hash(&self, hasher: &mut Hasher) { hasher.write(*self); } }
 impl Hash for u64 { fn hash(&self, hasher: &mut Hasher) { hasher.write(*self); } }

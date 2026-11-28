@@ -100,12 +100,6 @@ impl Near {
         Near::Body(i) => i as usize,
         _ => none,
     };
-
-    /// Whether it's the star.
-    fn star(&self) -> bool = match *self {
-        Near::Star => true,
-        _ => false,
-    };
 }
 
 // ---- Shared by the simulation and the picture ----------------------------------------
@@ -218,8 +212,8 @@ fn gone() -> Body {
 /// A body taken in: on toward the one that took it, `into` (the star, if it fell in), fading,
 /// then gone once its flash is.
 fn slide_in(taken: Body, into: Body, visual_step_s: f32) -> Body {
-    let into_star = taken.nearest.star();
-    if taken.shown <= 0.0 || (taken.nearest.body() == none && !into_star) {
+    let into_star = taken.nearest == Near::Star;
+    if taken.shown <= 0.0 || taken.nearest == Near::Nothing {
         return gone();
     }
     let shown = taken.shown * (-FADE_RATE * visual_step_s).exp();
@@ -723,7 +717,7 @@ fn count_body(cells: &Cells, g: Grid, index: u32, body: Body, seen_s: f32) {
     }
     // A glow round it while a merge lights it, wider for one the star swallowed.
     if body.flash > GONE_FLASH {
-        let flare = if body.nearest.star() { STAR_FLARE_SCALE } else { 1.0 };
+        let flare = if body.nearest == Near::Star { STAR_FLARE_SCALE } else { 1.0 };
         let wide = across + GLOW_CELLS_PER_FLASH * body.flash * flare;
         splat(cells, g, Dot { at, across: wide, shine: GLOW_SHINE_PER_FLASH * body.flash * shown, tint, power: 2.0, ..FLAT });
     }
