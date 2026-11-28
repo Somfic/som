@@ -146,6 +146,17 @@ pub struct Gpu {
     moved: Vec2,
     /// Whether the GPU can say how long its work takes: `Kernel::time_ms`.
     timing: bool,
+    /// The kernels and shaders `fill`, `update`, `each` and `fullscreen` have loaded, each
+    /// found again by its source.
+    kernels: List<Cached<KernelState>>,
+    shaders: List<Cached<ShaderState>>,
+}
+
+/// What a kernel or shader keeps once it's loaded, by its WGSL: the same closure's is the
+/// same text of the program, in the same place, each time.
+struct Cached<S> {
+    source: *,
+    state: S,
 }
 
 /// What a callback fills in, and whether it has: an adapter, a device, a buffer mapped. The
@@ -368,6 +379,8 @@ impl Gpu {
             pressed: [false; KEYS],
             moved: vec2(0.0, 0.0),
             timing: wgpu_device_has_feature(device, WGPUFeatureName::TimestampQuery) != 0,
+            kernels: List::empty(),
+            shaders: List::empty(),
         }
     }
 
@@ -733,6 +746,101 @@ extern {
     fn memcpy(to: *, from: *, count: usize) -> *;
 }
 
+impl Gpu {
+    /// Fills `items`: item `i` is what `kernel` gives for `i`, worked out on the GPU. Loaded
+    /// the first time, and kept: no `Kernel` to hold.
+    pub fn fill<T, F: fn(usize) -> T>(&mut self, items: &mut gpu::Buffer<T>, kernel: F) {
+        let wgsl = gpu::kernel(&kernel);
+        let mut k: Kernel<T, F> = Kernel::of(self.kernel_state(wgsl), wgsl);
+        k.fill(self, items, kernel);
+        self.keep_kernel(wgsl, k.state());
+    }
+
+    /// Fills `image`: the item at position `p` is what `kernel` gives for `p`.
+    pub fn fill<T, F: fn(Vec2i) -> T>(&mut self, image: &mut gpu::Image<T>, kernel: F) {
+        let wgsl = gpu::kernel(&kernel);
+        let mut k: Kernel<T, F> = Kernel::of(self.kernel_state(wgsl), wgsl);
+        k.fill(self, image, kernel);
+        self.keep_kernel(wgsl, k.state());
+    }
+
+    /// Changes each item of `items` where it is, to what `kernel` gives for its index and it.
+    pub fn update<T, F: fn(usize, T) -> T>(&mut self, items: &mut gpu::Buffer<T>, kernel: F) {
+        let wgsl = gpu::kernel(&kernel);
+        let mut k: Kernel<T, F> = Kernel::of(self.kernel_state(wgsl), wgsl);
+        k.update(self, items, kernel);
+        self.keep_kernel(wgsl, k.state());
+    }
+
+    /// Changes each item of `image` where it is, to what `kernel` gives for its position and it.
+    pub fn update<T, F: fn(Vec2i, T) -> T>(&mut self, image: &mut gpu::Image<T>, kernel: F) {
+        let wgsl = gpu::kernel(&kernel);
+        let mut k: Kernel<T, F> = Kernel::of(self.kernel_state(wgsl), wgsl);
+        k.update(self, image, kernel);
+        self.keep_kernel(wgsl, k.state());
+    }
+
+    /// Runs `kernel` `count` times, given `0` to `count - 1`, for what it does to the `Atomic`s
+    /// it captures.
+    pub fn each<F: fn(usize)>(&mut self, count: usize, kernel: F) {
+        let wgsl = gpu::kernel(&kernel);
+        let mut k: Kernel<(), F> = Kernel::of(self.kernel_state(wgsl), wgsl);
+        k.each(self, count, kernel);
+        self.keep_kernel(wgsl, k.state());
+    }
+
+    /// Draws fragment shader `shader`, a closure taking a `Fragment`, over the whole window.
+    pub fn fullscreen<U: fn(gpu::Fragment) -> Vector<4, f32>>(&mut self, shader: U) {
+        let wgsl = gpu::shader(&shader);
+        let mut s: Shader<U> = Shader::of(self.shader_state(wgsl), wgsl);
+        s.fullscreen(self, shader);
+        self.keep_shader(wgsl, s.state());
+    }
+
+    /// The kernel whose source is `wgsl`, as far as it's been loaded.
+    fn kernel_state(&self, wgsl: string) -> KernelState {
+        let source = wgsl.c_str as *;
+        for cached in self.kernels.as_slice() {
+            if cached.source == source {
+                return cached.state;
+            }
+        }
+        KernelState { loaded: false, pipeline: zeroed(), bindings: zeroed(), timed: false, queries: zeroed(), resolved: zeroed(), readable: zeroed() }
+    }
+
+    fn keep_kernel(&mut self, wgsl: string, state: KernelState) {
+        let source = wgsl.c_str as *;
+        for cached in self.kernels.as_slice_mut() {
+            if cached.source == source {
+                cached.state = state;
+                return;
+            }
+        }
+        self.kernels.push(Cached { source, state });
+    }
+
+    fn shader_state(&self, wgsl: string) -> ShaderState {
+        let source = wgsl.c_str as *;
+        for cached in self.shaders.as_slice() {
+            if cached.source == source {
+                return cached.state;
+            }
+        }
+        ShaderState { loaded: false, pipeline: zeroed(), bindings: zeroed() }
+    }
+
+    fn keep_shader(&mut self, wgsl: string, state: ShaderState) {
+        let source = wgsl.c_str as *;
+        for cached in self.shaders.as_slice_mut() {
+            if cached.source == source {
+                cached.state = state;
+                return;
+            }
+        }
+        self.shaders.push(Cached { source, state });
+    }
+}
+
 impl Drop for Gpu {
     fn drop(&mut self) {
         for i in 0..self.views.len {
@@ -887,6 +995,8 @@ fn pack(into: *, value: gpu::Uniform) {
 /// What a shader or kernel binds, made the first time it runs: the layout of its bindings,
 /// its uniform buffer and its sampler. Binding 0 is the uniforms, 1 the sampler, then each
 /// texture and buffer among the uniforms, then (for a kernel) the buffer it fills.
+impl Copy for Bindings {}
+
 struct Bindings {
     layout: WGPUBindGroupLayoutImpl,
     pipeline_layout: WGPUPipelineLayoutImpl,
@@ -1073,7 +1183,23 @@ impl<U: fn(gpu::Fragment) -> Vector<4, f32>> Shader<U> {
     }
 }
 
+/// What a `Shader` keeps once it's loaded, apart from its source.
+struct ShaderState {
+    loaded: bool,
+    pipeline: WGPURenderPipelineImpl,
+    bindings: Bindings,
+}
+
+impl Copy for ShaderState {}
+
 impl<U> Shader<U> {
+    /// The shader `wgsl` is, as far as it was loaded.
+    fn of(state: ShaderState, wgsl: string) -> Shader<U> {
+        Shader { loaded: state.loaded, shader: gpu::Shader { wgsl }, pipeline: state.pipeline, bindings: state.bindings }
+    }
+
+    fn state(&self) -> ShaderState = ShaderState { loaded: self.loaded, pipeline: self.pipeline, bindings: self.bindings };
+
     /// `@fragment` function `entry`, drawn with a `U` of uniforms.
     pub fn fragment<F: fn(gpu::Fragment, &U) -> Vector<4, f32>>(entry: F) -> Shader<U> {
         Shader { loaded: false, shader: gpu::Shader::fragment(entry), pipeline: zeroed(), bindings: zeroed() }
@@ -1392,7 +1518,46 @@ pub struct Kernel<T, F> {
     readable: WGPUBufferImpl,
 }
 
+/// What a `Kernel` keeps once it's loaded, apart from its source.
+struct KernelState {
+    loaded: bool,
+    pipeline: WGPUComputePipelineImpl,
+    bindings: Bindings,
+    timed: bool,
+    queries: WGPUQuerySetImpl,
+    resolved: WGPUBufferImpl,
+    readable: WGPUBufferImpl,
+}
+
+impl Copy for KernelState {}
+
 impl<T, F> Kernel<T, F> {
+    /// The kernel `wgsl` is, as far as it was loaded.
+    fn of(state: KernelState, wgsl: string) -> Kernel<T, F> {
+        Kernel {
+            loaded: state.loaded,
+            shader: gpu::Shader { wgsl },
+            pipeline: state.pipeline,
+            bindings: state.bindings,
+            timed: state.timed,
+            queries: state.queries,
+            resolved: state.resolved,
+            readable: state.readable,
+        }
+    }
+
+    fn state(&self) -> KernelState {
+        KernelState {
+            loaded: self.loaded,
+            pipeline: self.pipeline,
+            bindings: self.bindings,
+            timed: self.timed,
+            queries: self.queries,
+            resolved: self.resolved,
+            readable: self.readable,
+        }
+    }
+
     /// Nothing loaded yet: it is the first time it runs.
     pub fn empty() -> Kernel<T, F> {
         Kernel {
