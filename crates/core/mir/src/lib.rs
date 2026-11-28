@@ -2,9 +2,11 @@
 //! ownership is explicit; generic functions are monomorphized, so types are concrete.
 
 pub mod dataflow;
+mod layout;
 mod display;
 mod validate;
 
+pub use layout::{Layout, layout};
 pub use som_ast::BinOp;
 pub use som_resolve::DefId;
 pub use som_typeck::{FloatTy, IntTy, Ty, TypeId, TypeTable, Value};

@@ -1,0 +1,10 @@
+// expect: error Shader
+
+/// WGSL's atomics are 32 bits: an `Atomic` of `f64`s can't be on the GPU.
+use som::gpu;
+
+fn main() {
+    let sums: gpu::Atomic<f64> = gpu::Atomic { id: 1, len: 4 };
+    let add = (i: usize) => { sums.add(i, 1.0); };
+    let source = gpu::kernel(&add);
+}

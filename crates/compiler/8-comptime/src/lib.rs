@@ -45,7 +45,7 @@ pub fn evaluate(mir: &Mir, inits: &[FuncId]) -> (Vec<Option<ConstKind>>, Vec<Com
 /// Each `mem::size_of<T>()` gives `T`'s size, as C lays it out.
 fn sizes(mir: &mut Mir) {
     let measured: Vec<(FuncId, usize)> = (mir.size_of.iter())
-        .filter_map(|(&f, &ty)| Some((f, memory::layout(mir, ty)?.size)))
+        .filter_map(|(&f, &ty)| Some((f, som_mir::layout(mir, ty)?.size)))
         .collect();
     for (func, size) in measured {
         let span = mir.funcs[func].span.clone();

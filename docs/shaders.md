@@ -202,7 +202,7 @@ buffer's length, `arrayLength`, and clamps to the edges.
 
 ### Atomics: many runs changing the same place
 
-A `gpu::Atomic<T>`, `gpu.atomics(len)`, is `len` `u32`s or `i32`s that many runs of a kernel
+A `gpu::Atomic<T>`, `gpu.atomics(len)`, is `len` `u32`s, `i32`s or `f32`s that many runs of a kernel
 change at once, each change whole, so none is lost to another made at the same moment, as it
 would be in a `Buffer`: `add`, `sub`, `min`, `max`, `and_bits`, `or_bits`, `xor_bits` and
 `exchange`, each giving the item as it was, and `get` and `set`. A kernel that only does this
@@ -221,6 +221,30 @@ In WGSL it's a `var<storage, read_write>` of `array<atomic<T>>`, and its methods
 shader can't, as WebGPU doesn't let it write. `plain()` is the same memory as a `Buffer<T>`,
 for the host to read back and a shader to read as any buffer. A kernel run with `each` is told
 how many times it runs by the last uniform, `som_count`, as it fills no buffer.
+
+WGSL's atomics are whole numbers, so an `Atomic<f32>` holds its items' bits, `atomic<u32>`:
+`get`, `set` and `exchange` are a `bitcast` either side, and `add`, `sub`, `min` and `max` a
+loop of `atomicCompareExchangeWeak` in a function of their own, trying again while another
+thread changed the item first. That's slower than a whole number's add where many change the
+same item, about twice in `example/nbody`'s busiest cells, but saves working in fixed point.
+The `_bits` methods are only for whole numbers.
+
+A struct of the program's own holding only `Atomic`s, buffers, images and textures is lent as
+they are, each field bound by itself, so related atomics can be named rather than packed into
+one:
+
+```som
+struct Cells {
+    pub light: gpu::Atomic<f32>,
+    pub shadow: gpu::Atomic<f32>,
+}
+
+fn splat(cells: &Cells, i: usize, light: f32) {
+    cells.light.add(i, light);
+}
+
+gpu.each(BODIES, (i) => splat(&cells, place(i), 0.5));
+```
 
 ### Groups: shared memory and barriers
 
@@ -276,8 +300,14 @@ never leave the GPU.
 A buffer's items are laid out as the CPU has them, so the host copies an array of them in and
 out as it is. In WGSL a buffer is an `array<u32>`, and each item is read and written word by
 word by a function made for it (`som_load_buf_cells`, `som_store_Particle`), converting with
-`bitcast`. So an item is made of 4-byte numbers: `f32`, `i32`, `u32`, and vectors, arrays and
-structs of them, which C lays out with no gaps. (Not `bool`, `usize` or enums.)
+`bitcast`. An item is made of 4-byte numbers, `f32`, `i32` and `u32`, and `bool`s, in vectors,
+arrays, structs, enums and optionals, each read from where C puts it (the compiler's one
+layout, `som_mir::layout`, which compile-time code shares): a `bool` is a byte of a word,
+read with `extractBits` and written with `insertBits`; an enum is its `u32` tag and common
+fields, then its variants' own fields sharing one place, of which a store writes only the
+tag's; an optional is its `bool`, then its value. An item's size is a multiple of 4 bytes, so
+no two share a word, which a thread writing a `bool` would race. (Not `usize`, 8 bytes on the
+CPU and 4 on the GPU, nor `f64`.)
 
 WGSL can't pass a pointer to a buffer to a function yet (naga doesn't take
 `unrestricted_pointer_parameters`). A function can still take a `&` to a buffer, image or

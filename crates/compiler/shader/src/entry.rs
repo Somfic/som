@@ -300,6 +300,37 @@ impl Translator<'_> {
             || self.is_lang(ty, LangStruct::Image)
             || self.is_lang(ty, LangStruct::Atomic)
             || self.is_lang(ty, LangStruct::Shared)
+            || self.holds_only_handles(ty, 0)
+    }
+
+    /// Whether `ty` is a struct of the program's own holding only buffers, images, `Atomic`s
+    /// and textures, or structs of those: bound as they are, field by field, so it's lent to a
+    /// closure or a function as one of them is.
+    pub(crate) fn holds_only_handles(&self, ty: TypeId, depth: usize) -> bool {
+        if depth > 8 || !self.own_struct(ty) {
+            return false;
+        }
+        let Ty::Struct(def, args) = self.mir.types.get(ty) else {
+            return false;
+        };
+        let fields = &self.mir.struct_def(*def, args).fields;
+        let mut any = false;
+        for &(_, field) in fields {
+            if self.is_unit(field) {
+                continue;
+            }
+            let held = matches!(self.mir.types.get(field), Ty::Struct(..))
+                && (self.is_lang(field, LangStruct::Texture)
+                    || self.is_lang(field, LangStruct::Buffer)
+                    || self.is_lang(field, LangStruct::Image)
+                    || self.is_lang(field, LangStruct::Atomic)
+                    || self.holds_only_handles(field, depth + 1));
+            if !held {
+                return false;
+            }
+            any = true;
+        }
+        any
     }
 
     /// The error for uniform `what`, of type `ty`, which the host can't set.
@@ -426,16 +457,19 @@ impl Translator<'_> {
             let element = match args.first().map(|&a| self.mir.types.get(a).clone()) {
                 Some(Ty::Int(IntTy::U32)) => "u32",
                 Some(Ty::Int(IntTy::I32)) => "i32",
+                // WGSL has no float atomics: its bits, changed by compare and exchange.
+                Some(Ty::Float(FloatTy::F32)) => "f32",
                 _ => {
                     return Err(NoGpu::new(
-                        msg![code("gpu::Atomic"), "s of anything but ", code("u32"), "s or ", code("i32"), "s"],
-                        Some(msg!["WGSL's atomics are 32-bit whole numbers"]),
+                        msg![code("gpu::Atomic"), "s of anything but ", code("u32"), "s, ", code("i32"), "s or ", code("f32"), "s"],
+                        Some(msg!["WGSL's atomics are 32 bits"]),
                     ));
                 }
             };
             let name = self.unique(format!("atomic_{}", ident(path)));
             self.textures.insert(path.to_string(), name.clone());
-            w.bound.push(format!("var<storage, read_write> {name}: array<atomic<{element}>>"));
+            let held = if element == "f32" { "u32" } else { element };
+            w.bound.push(format!("var<storage, read_write> {name}: array<atomic<{held}>>"));
             self.atomics.insert(name.clone(), element.to_string());
             self.uniform_node(path, ty, name, UniformKind::Member);
             return Ok(None);
@@ -464,6 +498,11 @@ impl Translator<'_> {
                 if let Some(value) = self.wgsl_leaf(w, field, &at, depth + 1)? {
                     made.insert(i, value);
                 }
+            }
+            // Only buffers and atomics: each a global of its own, with no value to make.
+            if self.holds_only_handles(ty, 0) {
+                self.uniform_node(path, ty, String::new(), UniformKind::Struct);
+                return Ok(None);
             }
             let name = self.ty(ty)?;
             let parts: Vec<String> = (self.members(ty)?.into_iter())
@@ -594,6 +633,11 @@ impl Translator<'_> {
     /// Notes struct `ty`, at `prefix` among the uniforms, and those it holds, if it's one of
     /// the program's own: where their textures are read from.
     fn note_uniform_paths(&mut self, ty: TypeId, prefix: String, depth: usize) {
+        // A struct of buffers a closure captures: read through the reference.
+        let ty = match *self.mir.types.get(ty) {
+            Ty::Ref { to, .. } if self.is_handle(to) => to,
+            _ => ty,
+        };
         if !self.own_struct(ty) || depth >= 16 {
             return;
         }

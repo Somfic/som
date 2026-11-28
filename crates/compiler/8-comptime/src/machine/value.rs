@@ -1,5 +1,6 @@
 use super::{Machine, Unkeepable};
-use crate::memory::{Byte, layout};
+use crate::memory::Byte;
+use som_mir::layout;
 use crate::numbers::{bounds, constant, round, shift, traps, wrap};
 use crate::*;
 use som_base::Span;

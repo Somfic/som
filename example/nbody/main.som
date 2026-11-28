@@ -36,8 +36,6 @@ use som::mem;
 /// A body that comes this near the star is swallowed, and the star flares in its colour.
 @const STAR_RADIUS: f32 = 3.0;
 @const STAR_FLARE_SCALE: f32 = 6.0;
-/// What a swallowed body's `nearest` says: it isn't sliding into another.
-@const INTO_STAR: u32 = 4294967295;
 /// Two bodies merge within this many design pixels of each other, more as they weigh more.
 @const MERGE_REACH: f32 = 0.35;
 @const MERGE_BOUND_FACTOR: f32 = 8.0;
@@ -72,22 +70,43 @@ use som::mem;
 /// A grain (mass 1), a planet (more), or one that has merged into another (0), which fades
 /// (`shown`, what's drawn of its mass) as it slides into it (`nearest`). `flash` is how much a
 /// merge has lit it, dying away; `spark_age` how long ago, on the wall's clock, it last took
-/// another in, throwing off sparks, `sparks` how bright that was.
+/// another in, throwing off sparks, if it has, `sparks` how bright that was.
 pub struct Body {
     pub pos: Vec2,
     pub vel: Vec2,
     pub mass: f32,
-    pub nearest: u32,
+    pub nearest: Near,
     pub shown: f32,
     pub flash: f32,
-    pub spark_age: f32,
+    pub spark_age: f32?,
     pub sparks: f32,
 }
 
-/// A `spark_age` long past: no sparks.
-@const NO_SPARKS: f32 = 1000.0;
-
 impl Copy for Body {}
+
+/// What's nearest a body: as the last step found, the one it may merge with; once it's
+/// merged, the one it slides into, or the star, which swallowed it.
+enum Near {
+    Nothing,
+    Body(u32),
+    Star,
+}
+
+impl Copy for Near {}
+
+impl Near {
+    /// The body it is, if it's one.
+    fn body(&self) -> usize? = match *self {
+        Near::Body(i) => i as usize,
+        _ => none,
+    };
+
+    /// Whether it's the star.
+    fn star(&self) -> bool = match *self {
+        Near::Star => true,
+        _ => false,
+    };
+}
 
 // ---- Shared by the simulation and the picture ----------------------------------------
 
@@ -128,7 +147,7 @@ fn circular_start(seed_x: u32, seed_y: u32, radius: f32, mass: f32, error: f32) 
     let along = circular * (1.0 + error * SPEED_ERROR * (2.0 * hash(seed_x, seed_y, 901) - 1.0));
     let outward = circular * error * RADIAL_ERROR * (2.0 * hash(seed_x, seed_y, 902) - 1.0);
     let vel = vec2(-around.y, around.x) * along + around * outward;
-    Body { pos: around * radius, vel, mass, nearest: BODIES as u32, shown: mass, flash: 0.0, spark_age: NO_SPARKS, sparks: 0.0 }
+    Body { pos: around * radius, vel, mass, nearest: Near::Nothing, shown: mass, flash: 0.0, spark_age: none, sparks: 0.0 }
 }
 
 /// Body `i` of a new disk: the protoplanets first, then grains, fewer of them farther out.
@@ -178,13 +197,14 @@ fn merged(heavier: Body, lighter: Body) -> Body {
 /// nearest neighbours, `other` its own: the heavier takes the lighter in (the lower index of
 /// two as heavy).
 fn after_merge(index: usize, me: Body, other: Body) -> Body {
-    if me.mass <= 0.0 || me.nearest >= BODIES as u32 {
+    let partner = me.nearest.body();
+    if me.mass <= 0.0 || partner == none {
         return me;
     }
-    if other.mass <= 0.0 || other.nearest != index as u32 || !merges(me, other) {
+    if other.mass <= 0.0 || other.nearest.body() != index || !merges(me, other) {
         return me;
     }
-    if me.mass > other.mass || (me.mass == other.mass && index < me.nearest as usize) {
+    if me.mass > other.mass || (me.mass == other.mass && index < partner) {
         return merged(me, other);
     }
     Body { pos: me.pos, vel: me.vel, mass: 0.0, nearest: me.nearest, shown: me.shown, flash: 0.0, spark_age: me.spark_age, sparks: me.sparks }
@@ -192,14 +212,14 @@ fn after_merge(index: usize, me: Body, other: Body) -> Body {
 
 /// Nothing, out of the way.
 fn gone() -> Body {
-    Body { pos: vec2(1000000.0, 1000000.0), vel: vec2(0.0, 0.0), mass: 0.0, nearest: BODIES as u32, shown: 0.0, flash: 0.0, spark_age: NO_SPARKS, sparks: 0.0 }
+    Body { pos: vec2(1000000.0, 1000000.0), vel: vec2(0.0, 0.0), mass: 0.0, nearest: Near::Nothing, shown: 0.0, flash: 0.0, spark_age: none, sparks: 0.0 }
 }
 
 /// A body taken in: on toward the one that took it, `into` (the star, if it fell in), fading,
 /// then gone once its flash is.
 fn slide_in(taken: Body, into: Body, visual_step_s: f32) -> Body {
-    let into_star = taken.nearest == INTO_STAR;
-    if taken.shown <= 0.0 || (taken.nearest >= BODIES as u32 && !into_star) {
+    let into_star = taken.nearest.star();
+    if taken.shown <= 0.0 || (taken.nearest.body() == none && !into_star) {
         return gone();
     }
     let shown = taken.shown * (-FADE_RATE * visual_step_s).exp();
@@ -212,7 +232,7 @@ fn slide_in(taken: Body, into: Body, visual_step_s: f32) -> Body {
         destination = into.pos;
     }
     let pos = taken.pos + (destination - taken.pos) * (1.0 - (-SLIDE_RATE * visual_step_s).exp());
-    Body { pos, vel: vec2(0.0, 0.0), mass: 0.0, nearest: taken.nearest, shown, flash, spark_age: taken.spark_age + visual_step_s, sparks: taken.sparks }
+    Body { pos, vel: vec2(0.0, 0.0), mass: 0.0, nearest: taken.nearest, shown, flash, spark_age: older(taken.spark_age, visual_step_s), sparks: taken.sparks }
 }
 
 /// How `me` is pulled by the star.
@@ -228,13 +248,19 @@ fn pull_of(me: Body, other: Body) -> Vec2 {
     to * (other.mass * GRAIN_GM / cube(soft).sqrt())
 }
 
+/// `age` seconds, `by` on.
+fn older(age: f32?, by: f32) -> f32? = match age {
+    none => none,
+    a => a + by,
+};
+
 /// Body `index`, `me`, a step on, `pulled` so, its nearest now `nearest`, and `partner` its
 /// nearest of the step before: merged with it if they hold together, swallowed if it falls
 /// into the star, sliding into what took it if something did.
-fn advanced(index: usize, me: Body, partner: Body, pulled: Vec2, nearest: u32, step_s: f32, visual_step_s: f32) -> Body {
+fn advanced(index: usize, me: Body, partner: Body, pulled: Vec2, nearest: Near, step_s: f32, visual_step_s: f32) -> Body {
     let mut body = after_merge(index, me, partner);
     // It took another in: sparks fly off it.
-    body.spark_age = body.spark_age + visual_step_s;
+    body.spark_age = older(body.spark_age, visual_step_s);
     if body.mass > me.mass && me.mass > 0.0 {
         body.spark_age = 0.0;
         body.sparks = body.flash;
@@ -247,7 +273,7 @@ fn advanced(index: usize, me: Body, partner: Body, pulled: Vec2, nearest: u32, s
         body.nearest = nearest;
         // Fallen into the star: it flares in the body's colour.
         if body.pos.dot(body.pos) < STAR_RADIUS * STAR_RADIUS {
-            body = Body { flash: body.mass.sqrt().min(MOST_FLASH), vel: vec2(0.0, 0.0), mass: 0.0, nearest: INTO_STAR, ..body };
+            body = Body { flash: body.mass.sqrt().min(MOST_FLASH), vel: vec2(0.0, 0.0), mass: 0.0, nearest: Near::Star, ..body };
         }
         return body;
     }
@@ -258,12 +284,38 @@ fn advanced(index: usize, me: Body, partner: Body, pulled: Vec2, nearest: u32, s
 //
 // Each frame every body is counted into a grid of cells, one for each pixel of the window
 // (fewer on a very big one), by a kernel run once for each body: many add to a cell at once,
-// so the cells are `Atomic`s. A cell's four words are how bright it is, how bright times its
-// tint, how shadowed, and how it bends the light (a planet's lens: how far in the high half,
-// which way in the low). Then the picture, a fragment shader over the window, reads them.
+// so the cells are `Atomic`s. Then the picture, a fragment shader over the window, reads them.
 
-/// How much of a cell a body fully on it fills, in whole numbers for the atomic add.
-@const CELL_FULL: f32 = 1024.0;
+/// The grid's cells, an item of each for each: how bright, how bright times its tint, how
+/// shadowed, and the strongest planet's lens there, how far and which way it moves the dust
+/// seen there in one word, for the atomic max to keep the two together.
+struct Cells {
+    pub light: gpu::Atomic<f32>,
+    pub tinted: gpu::Atomic<f32>,
+    pub shadow: gpu::Atomic<f32>,
+    pub lens: gpu::Atomic<u32>,
+}
+
+impl Cells {
+    /// Room for `count` cells on `gpu`.
+    fn new(gpu: &mut wgpu::Gpu, count: usize) -> Cells {
+        Cells {
+            light: gpu.atomics(count),
+            tinted: gpu.atomics(count),
+            shadow: gpu.atomics(count),
+            lens: gpu.atomics(count),
+        }
+    }
+
+    /// Every cell dark and unbent again.
+    fn clear(&mut self, gpu: &mut wgpu::Gpu) {
+        gpu.clear(&mut self.light);
+        gpu.clear(&mut self.tinted);
+        gpu.clear(&mut self.shadow);
+        gpu.clear(&mut self.lens);
+    }
+}
+
 /// The most cells the grid has: a bigger window has cells of more than a pixel.
 @const MAX_CELLS: usize = 2300000;
 /// How much of the window's width the disk reaches, and the most of its height.
@@ -383,28 +435,29 @@ fn lit(from_middle: Vec2, across: f32, lit_by: Vec2, roundness: f32) -> f32 {
 fn dot_light(from_middle: Vec2, across: f32, shine: f32, power: f32, lit_by: Vec2, roundness: f32) -> f32 {
     let off = 1.0 - from_middle.length / across;
     let soft = off.smoothstep(0.0, 1.0).pow(power);
-    soft * shine * lit(from_middle, across, lit_by, roundness) * CELL_FULL
+    soft * shine * lit(from_middle, across, lit_by, roundness)
 }
 
 /// The shadow a planet `across` cells wide casts on a cell `from_middle` cells from it, the
-/// star toward `-away`: in whole numbers, for the atomic max.
-fn shadow_at(from_middle: Vec2, across: f32, away: Vec2) -> u32 {
+/// star toward `-away`.
+fn shadow_at(from_middle: Vec2, across: f32, away: Vec2) -> f32 {
     let length = across * SHADOW_LENGTH_PER_CELL;
     let start = across * SHADOW_START;
     let width = across * SHADOW_WIDTH;
     let along = from_middle.dot(away);
     let beside = (from_middle.x * away.y - from_middle.y * away.x).abs();
     if along <= start || along >= length || beside >= width {
-        return 0;
+        return 0.0;
     }
     let strip = 1.0 - beside.smoothstep(0.5 * width, width);
     let fading = 1.0 - (along - start) / (length - start);
-    (strip * fading * CELL_FULL) as u32
+    strip * fading
 }
 
-/// How a planet `across` cells wide bends the dust on a cell `from_middle` cells from it, as
-/// one word: how far, in a 256th of a cell, in the high half; which way in the low. Never so
-/// far that the look-up lands on the planet itself, which would show it again as a ring.
+/// How a planet `across` cells wide moves the dust seen on a cell `from_middle` cells from
+/// it, toward itself, as one word: how far, in a 256th of a cell, in the high half; which way
+/// in the low. Never so far that the look-up lands on the planet itself, which would show it
+/// again as a ring.
 fn lens_at(from_middle: Vec2, across: f32) -> u32 {
     let einstein = across * LENS_EINSTEIN;
     let reach = across * LENS_REACH;
@@ -417,6 +470,13 @@ fn lens_at(from_middle: Vec2, across: f32) -> u32 {
     let toward = from_middle * (-1.0 / apart);
     let heading = (toward.y.atan2(toward.x) / TAU + 0.5).clamp(0.0, 1.0);
     ((bend * 256.0) as u32 << 16) | (heading * 65535.0) as u32
+}
+
+/// How far, in cells, lens `word` moves the dust.
+fn lens_moves(word: u32) -> Vec2 {
+    let bend = (word >> 16) as f32 / 256.0;
+    let heading = ((word & 65535) as f32 / 65535.0 - 0.5) * TAU;
+    vec2(heading.cos(), heading.sin()) * bend
 }
 
 /// Where spark `k` of a merge `age` seconds ago is, in design pixels from the body that threw
@@ -509,7 +569,7 @@ fn grown(radius: f32, seen_s: f32) -> f32 {
     ease((spread * 1.5).clamp(0.0, 1.0)) * (spread * 2.0 - outward * outward).clamp(0.0, 1.0)
 }
 
-/// The colour of a cell's light, from its words: dust-coloured grains, pale blue planets, and
+/// The colour of a cell's light: dust-coloured grains, pale blue planets, and
 /// its shadow.
 fn dust_colour(light: f32, tinted: f32, shadow: f32) -> Vec3 {
     let tint = tinted / light.max(0.0001);
@@ -527,7 +587,7 @@ fn advance(index: usize, bodies: &gpu::Buffer<Body>, step_s: f32, visual_step_s:
     let masses: gpu::Shared<f32, 64> = gpu::shared();
     let lane = gpu::lane();
     let mut pulled = star_pull(me);
-    let mut nearest: u32 = BODIES as u32;
+    let mut nearest = Near::Nothing;
     let mut nearest_apart: f32 = 1.0e12;
     for tile in 0..(BODIES / gpu::GROUP) {
         let first = tile * gpu::GROUP;
@@ -543,16 +603,13 @@ fn advance(index: usize, bodies: &gpu::Buffer<Body>, step_s: f32, visual_step_s:
             pulled = pulled + to * (mass * GRAIN_GM / cube(soft).sqrt());
             if mass > 0.0 && first + j != index && apart < nearest_apart {
                 nearest_apart = apart;
-                nearest = (first + j) as u32;
+                nearest = Near::Body((first + j) as u32);
             }
         }
         gpu::barrier();
     }
-    let mut partner_index = index;
-    if (me.nearest as usize) < BODIES {
-        partner_index = me.nearest as usize;
-    }
-    advanced(index, me, bodies.get(partner_index), pulled, nearest, step_s, visual_step_s)
+    let partner = bodies.get(me.nearest.body() else index);
+    advanced(index, me, partner, pulled, nearest, step_s, visual_step_s)
 }
 
 /// A round dot counted into the cells: where its middle is and how many cells across, how
@@ -579,29 +636,29 @@ fn span(at: f32, reach: f32, cells: u32) -> Vec2i {
     vec2i(((at - reach).floor() as i32).max(0), ((at + reach).ceil() as i32 + 1).min(cells as i32))
 }
 
-/// The first word of cell `x`, `y`.
-fn cell(g: Grid, x: i32, y: i32) -> usize = 4 * (y as usize * g.width as usize + x as usize);
+/// Cell `x`, `y`'s index.
+fn cell(g: Grid, x: i32, y: i32) -> usize = y as usize * g.width as usize + x as usize;
 
 /// Cell `x`, `y`'s middle.
 fn point(x: i32, y: i32) -> Vec2 = vec2(x as f32, y as f32);
 
 /// `dot` counted into `cells`.
-fn splat(cells: &gpu::Atomic<u32>, g: Grid, dot: Dot) {
+fn splat(cells: &Cells, g: Grid, dot: Dot) {
     let rows = span(dot.at.y, dot.across, g.height);
     let columns = span(dot.at.x, dot.across, g.width);
     for y in rows.x..rows.y {
         for x in columns.x..columns.y {
             let light = dot_light(point(x, y) - dot.at, dot.across, dot.shine, dot.power, dot.lit_by, dot.roundness);
             if light > 0.0 {
-                cells.add(cell(g, x, y), light as u32);
-                cells.add(cell(g, x, y) + 1, (light * dot.tint) as u32);
+                cells.light.add(cell(g, x, y), light);
+                cells.tinted.add(cell(g, x, y), light * dot.tint);
             }
         }
     }
 }
 
 /// The strip behind a planet `across` cells wide at `at`, away from the star, shadowed.
-fn cast_shadow(cells: &gpu::Atomic<u32>, g: Grid, at: Vec2, across: f32, away: Vec2) {
+fn cast_shadow(cells: &Cells, g: Grid, at: Vec2, across: f32, away: Vec2) {
     let end = at + away * (across * SHADOW_LENGTH_PER_CELL);
     let middle = (at + end) * 0.5;
     let half = (end - at) * 0.5;
@@ -610,15 +667,15 @@ fn cast_shadow(cells: &gpu::Atomic<u32>, g: Grid, at: Vec2, across: f32, away: V
     for y in rows.x..rows.y {
         for x in columns.x..columns.y {
             let dark = shadow_at(point(x, y) - at, across, away);
-            if dark > 0 {
-                cells.max(cell(g, x, y) + 2, dark);
+            if dark > 0.0 {
+                cells.shadow.max(cell(g, x, y), dark);
             }
         }
     }
 }
 
 /// Round a planet `across` cells wide at `at`, the dust behind it bent toward it.
-fn cast_lens(cells: &gpu::Atomic<u32>, g: Grid, at: Vec2, across: f32) {
+fn cast_lens(cells: &Cells, g: Grid, at: Vec2, across: f32) {
     let reach = across * LENS_REACH;
     let rows = span(at.y, reach, g.height);
     let columns = span(at.x, reach, g.width);
@@ -626,7 +683,7 @@ fn cast_lens(cells: &gpu::Atomic<u32>, g: Grid, at: Vec2, across: f32) {
         for x in columns.x..columns.y {
             let bend = lens_at(point(x, y) - at, across);
             if bend > 0 {
-                cells.max(cell(g, x, y) + 3, bend);
+                cells.lens.max(cell(g, x, y), bend);
             }
         }
     }
@@ -634,7 +691,7 @@ fn cast_lens(cells: &gpu::Atomic<u32>, g: Grid, at: Vec2, across: f32) {
 
 /// Body `index` counted into `cells`: a soft dot, streaked where it's fast, lit on the side
 /// toward the star once it's round; a planet's shadow and lens; a merge's glow and sparks.
-fn count_body(cells: &gpu::Atomic<u32>, g: Grid, index: u32, body: Body, seen_s: f32) {
+fn count_body(cells: &Cells, g: Grid, index: u32, body: Body, seen_s: f32) {
     let radius = body.pos.length;
     let across = cells_across(body.shown);
     let tint = tint_of(body.shown);
@@ -666,15 +723,16 @@ fn count_body(cells: &gpu::Atomic<u32>, g: Grid, index: u32, body: Body, seen_s:
     }
     // A glow round it while a merge lights it, wider for one the star swallowed.
     if body.flash > GONE_FLASH {
-        let flare = if body.nearest == INTO_STAR { STAR_FLARE_SCALE } else { 1.0 };
+        let flare = if body.nearest.star() { STAR_FLARE_SCALE } else { 1.0 };
         let wide = across + GLOW_CELLS_PER_FLASH * body.flash * flare;
         splat(cells, g, Dot { at, across: wide, shine: GLOW_SHINE_PER_FLASH * body.flash * shown, tint, power: 2.0, ..FLAT });
     }
     // The sparks its last merge threw off, flying out and slowing.
-    if body.spark_age < SPARK_SPAN_S * 1.3 {
+    let age = body.spark_age;
+    if age != none && age < SPARK_SPAN_S * 1.3 {
         let thrown = (body.sparks * SPARKS_PER_FLASH + 1.0).floor().clamp(1.0, MOST_SPARKS_A_MERGE) as u32;
         for k in 0..thrown {
-            let s = spark(k, index, body.mass as u32, body.spark_age, body.sparks, body.vel);
+            let s = spark(k, index, body.mass as u32, age, body.sparks, body.vel);
             if s.z > 0.0 {
                 let middle = cell_index(g, on_screen(g, body.pos + vec2(s.x, s.y)));
                 splat(cells, g, Dot { at: middle, across: SPARK_CELLS, shine: s.z, tint, ..FLAT });
@@ -688,8 +746,7 @@ fn main() {
     // The bodies as they are, and as the next step makes them: swapped after each.
     let mut now: gpu::Buffer<Body> = gpu.buffer(BODIES);
     let mut next: gpu::Buffer<Body> = gpu.buffer(BODIES);
-    let mut cells: gpu::Atomic<u32> = gpu.atomics(MAX_CELLS * 4);
-    let words = cells.plain();
+    let mut cells = Cells::new(&mut gpu, MAX_CELLS);
     let mut generation: u32 = 0;
     let mut frames_run: i32 = 0;
     // When the disk was last laid down, by the wall's clock.
@@ -718,7 +775,7 @@ fn main() {
         let grid = grid_of(size);
         let t = gpu.time();
         let seen_s = t - laid_s;
-        gpu.clear(&mut cells);
+        cells.clear(&mut gpu);
         gpu.each(BODIES, (i) => {
             let body = now.get(i);
             if body.shown > 0.0 {
@@ -738,12 +795,7 @@ fn main() {
             let ny = near.y.floor() as i32;
             let mut q = p;
             if nx >= 0 && ny >= 0 && nx < grid.width as i32 && ny < grid.height as i32 {
-                let word = words.get(4 * (ny as usize * grid.width as usize + nx as usize) + 3);
-                if word != 0 {
-                    let bend = (word >> 16) as f32 / 256.0;
-                    let heading = ((word & 65535) as f32 / 65535.0 - 0.5) * TAU;
-                    q = p + vec2(heading.cos(), heading.sin()) * (bend / grid.cells_per_px);
-                }
+                q = p + lens_moves(cells.lens.get(cell(grid, nx, ny))) * (1.0 / grid.cells_per_px);
             }
             // The four cells round `q`, blended.
             let at = cell_index(grid, q);
@@ -756,9 +808,8 @@ fn main() {
                 if cx >= 0 && cy >= 0 && cx < grid.width as i32 && cy < grid.height as i32 {
                     let wx = if corner % 2 == 1 { between.x } else { 1.0 - between.x };
                     let wy = if corner / 2 == 1 { between.y } else { 1.0 - between.y };
-                    let first = 4 * (cy as usize * grid.width as usize + cx as usize);
-                    let cell = vec3(words.get(first) as f32, words.get(first + 1) as f32, words.get(first + 2) as f32);
-                    sum = sum + cell * (wx * wy / CELL_FULL);
+                    let i = cell(grid, cx, cy);
+                    sum = sum + vec3(cells.light.get(i), cells.tinted.get(i), cells.shadow.get(i)) * (wx * wy);
                 }
             }
             let dust = dust_colour(sum.x, sum.y, sum.z);
