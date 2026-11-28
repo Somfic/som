@@ -193,6 +193,32 @@ pub fn run(checked: &Checked, executable: &Path, args: &[String]) -> std::io::Re
     command(checked, executable, args).status()
 }
 
+/// The page that runs a program built for the web in a browser, and the script it runs it
+/// with.
+const PAGE: &str = include_str!("web/index.html");
+const SOM_JS: &str = include_str!("web/som.js");
+
+/// Writes the page that runs `wasm` in a browser beside it: `index.html` and `som.js`. The
+/// folder can then be put on any web server as it is. Gives the page's path.
+pub fn web_page(wasm: &Path) -> std::io::Result<PathBuf> {
+    let dir = wasm.parent().unwrap_or(Path::new("."));
+    let file = wasm.file_name().unwrap_or_default().to_string_lossy();
+    let name = wasm.file_stem().unwrap_or_default().to_string_lossy();
+    let escape = |text: &str| {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('\'', "&#39;")
+    };
+    let page = PAGE
+        .replace("{name}", &escape(&name))
+        .replace("{wasm}", &escape(&file));
+    let index = dir.join("index.html");
+    std::fs::write(&index, page)?;
+    std::fs::write(dir.join("som.js"), SOM_JS)?;
+    Ok(index)
+}
+
 /// What runs a program built for the web outside a browser.
 pub const WASM_RUNNER: &str = "node";
 

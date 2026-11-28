@@ -15,7 +15,7 @@ mod tests;
 mod tokens;
 pub mod toolchain;
 
-pub use build::{BuildError, BuildOptions, WASM_RUNNER, build, command, emit_c, run};
+pub use build::{BuildError, BuildOptions, WASM_RUNNER, build, command, emit_c, run, web_page};
 pub use error::{Error, Warning};
 pub use headers::{libc_bindings, origins};
 pub use imports::{Importable, importable, locate};
