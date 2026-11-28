@@ -537,6 +537,10 @@ export default function ({ som, options }) {
         get(encoder).copyBufferToBuffer(get(from), Number(fromOffset), get(to), Number(toOffset), Number(size));
     }
 
+    function wgpu_command_encoder_clear_buffer(encoder, buffer, offset, size) {
+        get(encoder).clearBuffer(get(buffer), Number(offset), size === WHOLE_SIZE ? undefined : Number(size));
+    }
+
     function wgpu_command_encoder_resolve_query_set(encoder, querySet, first, count, into, offset) {
         get(encoder).resolveQuerySet(get(querySet), first, count, get(into), Number(offset));
     }
@@ -670,6 +674,7 @@ export default function ({ som, options }) {
         wgpu_command_encoder_finish,
         wgpu_queue_submit,
         wgpu_command_encoder_copy_buffer_to_buffer,
+        wgpu_command_encoder_clear_buffer,
         wgpu_command_encoder_resolve_query_set,
         wgpu_command_encoder_begin_render_pass,
         wgpu_render_pass_encoder_set_pipeline,

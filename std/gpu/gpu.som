@@ -110,6 +110,77 @@ impl<T> From<&Buffer<T>> for Uniform {
     fn from(value: &Buffer<T>) -> Uniform = Uniform::Buffer(value.id);
 }
 
+/// `len` 32-bit whole numbers on the GPU, `u32`s or `i32`s, that many threads of a kernel
+/// can change at once: added to, kept the most of, swapped. Each change is made whole, so none
+/// is lost to another made at the same moment, as it would be in a `Buffer`. What each gives
+/// back is the item as it was just before.
+///
+/// They're read and changed only on the GPU, in a kernel or a fragment shader that captures
+/// it. The host clears them (`gpu.clear`), and reads them back, or has a shader read them as
+/// any buffer's items, through `plain()`: the same memory, as a `Buffer`.
+///
+/// ```
+/// let counts: gpu::Atomic<u32> = gpu.atomics(256);
+/// histogram.each(&mut gpu, pixels.len, (i) => { counts.add(brightness(pixels.get(i)), 1); });
+/// ```
+pub struct Atomic<T> {
+    pub id: u32,
+    pub len: usize,
+}
+
+impl<T> Atomic<T> {
+    /// Its items as a `Buffer`: the same memory, read as any buffer's is.
+    pub fn plain(&self) -> Buffer<T> = Buffer { id: self.id, len: self.len };
+
+    /// Item `i`, as it is now.
+    pub fn get(&self, i: usize) -> T = on_gpu();
+
+    /// Makes item `i` `value`.
+    pub fn set(&self, i: usize, value: T) {
+        @if !GPU {
+            @fail("an Atomic is only changed on the GPU");
+        }
+    }
+
+    /// Adds `value` to item `i`.
+    pub fn add(&self, i: usize, value: T) -> T = on_gpu();
+
+    /// Takes `value` from item `i`.
+    pub fn sub(&self, i: usize, value: T) -> T = on_gpu();
+
+    /// Makes item `i` the smaller of it and `value`.
+    pub fn min(&self, i: usize, value: T) -> T = on_gpu();
+
+    /// Makes item `i` the larger of it and `value`.
+    pub fn max(&self, i: usize, value: T) -> T = on_gpu();
+
+    /// Item `i`'s bits and `value`'s, each set where both are.
+    pub fn and_bits(&self, i: usize, value: T) -> T = on_gpu();
+
+    /// Item `i`'s bits and `value`'s, each set where either is.
+    pub fn or_bits(&self, i: usize, value: T) -> T = on_gpu();
+
+    /// Item `i`'s bits and `value`'s, each set where one of them is.
+    pub fn xor_bits(&self, i: usize, value: T) -> T = on_gpu();
+
+    /// Makes item `i` `value`.
+    pub fn exchange(&self, i: usize, value: T) -> T = on_gpu();
+}
+
+/// What an `Atomic`'s change gives on the CPU, which never has one to change.
+fn on_gpu<T>() -> T {
+    // On the GPU the compiler changes the item instead: this is never run there.
+    @if GPU {
+        return som::mem::zeroed();
+    } else {
+        @fail("an Atomic is only read and changed on the GPU");
+    }
+}
+
+impl<T> From<&Atomic<T>> for Uniform {
+    fn from(value: &Atomic<T>) -> Uniform = Uniform::Atomic(value.id);
+}
+
 /// `width` × `height` items on the GPU, row after row: pixels, or a board's cells. A kernel
 /// filling or updating one is given each item's position, `Vec2i` column `x` and row `y`,
 /// rather than its index; a kernel or shader that captures one reads the item at a position
@@ -210,6 +281,8 @@ pub enum Uniform {
     Buffer(u32),
     /// An `Image`, by its `id`, bound as a `Buffer` is; and its width, a `u32` uniform.
     Image(u32, u32),
+    /// An `Atomic`, by its `id`: bound as a `Buffer` is, that it changes.
+    Atomic(u32),
     /// A `Matrix`: `count` columns of `size` numbers, each column 16 bytes after the one
     /// before.
     Matrix(Numbers),

@@ -295,6 +295,7 @@ impl Translator<'_> {
         self.is_lang(ty, LangStruct::Texture)
             || self.is_lang(ty, LangStruct::Buffer)
             || self.is_lang(ty, LangStruct::Image)
+            || self.is_lang(ty, LangStruct::Atomic)
     }
 
     /// The error for uniform `what`, of type `ty`, which the host can't set.
@@ -361,6 +362,10 @@ impl Translator<'_> {
         if self.position_width {
             w.members.push(self.member_line(crate::compute::WIDTH, "u32"));
         }
+        // A kernel that gives nothing: how many times it runs, as the host gives it.
+        if self.runs_counted {
+            w.members.push(self.member_line(crate::compute::COUNT, "u32"));
+        }
         let mut globals = String::new();
         if !w.members.is_empty() {
             globals.push_str(&self.struct_text("SomUniforms", &w.members));
@@ -399,6 +404,35 @@ impl Translator<'_> {
             let width = format!("{}_width", ident(path));
             w.members.push(self.member_line(&width, "u32"));
             self.image_widths.insert(name.clone(), format!("som_u.{width}"));
+            self.uniform_node(path, ty, name, UniformKind::Member);
+            return Ok(None);
+        }
+        // Numbers many threads change at once: a storage buffer it writes, of atomics. A vertex
+        // shader can't write one.
+        if self.is_lang(ty, LangStruct::Atomic) {
+            if self.mir.stages.get(&self.entry) == Some(&som_lang::Stage::Vertex) {
+                return Err(NoGpu::new(
+                    msg![code("gpu::Atomic"), "s in a vertex shader"],
+                    Some(msg!["WebGPU only lets a kernel or a fragment shader change one"]),
+                ));
+            }
+            let Ty::Struct(_, args) = self.mir.types.get(ty).clone() else {
+                unreachable!("an Atomic is a struct")
+            };
+            let element = match args.first().map(|&a| self.mir.types.get(a).clone()) {
+                Some(Ty::Int(IntTy::U32)) => "u32",
+                Some(Ty::Int(IntTy::I32)) => "i32",
+                _ => {
+                    return Err(NoGpu::new(
+                        msg![code("gpu::Atomic"), "s of anything but ", code("u32"), "s or ", code("i32"), "s"],
+                        Some(msg!["WGSL's atomics are 32-bit whole numbers"]),
+                    ));
+                }
+            };
+            let name = self.unique(format!("atomic_{}", ident(path)));
+            self.textures.insert(path.to_string(), name.clone());
+            w.bound.push(format!("var<storage, read_write> {name}: array<atomic<{element}>>"));
+            self.atomics.insert(name.clone(), element.to_string());
             self.uniform_node(path, ty, name, UniformKind::Member);
             return Ok(None);
         }

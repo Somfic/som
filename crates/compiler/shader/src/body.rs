@@ -1009,6 +1009,38 @@ impl Body<'_> {
                 self.no_gpu(no, Some(what))
             });
         }
+        // An `Atomic`'s item read or changed, whole: WGSL's atomic functions on its element.
+        if let Some(method) = callee.name.strip_prefix("som::gpu::Atomic::")
+            && let Some(method) = method.split('<').next()
+            && method != "plain"
+        {
+            let texts = (args.iter())
+                .map(|op| self.operand(t, op))
+                .collect::<Result<Vec<_>, _>>()?;
+            let builtin = match method {
+                "get" => "atomicLoad",
+                "set" => "atomicStore",
+                "add" => "atomicAdd",
+                "sub" => "atomicSub",
+                "min" => "atomicMin",
+                "max" => "atomicMax",
+                "and_bits" => "atomicAnd",
+                "or_bits" => "atomicOr",
+                "xor_bits" => "atomicXor",
+                "exchange" => "atomicExchange",
+                other => unreachable!("`Atomic` has no method `{other}` the GPU runs"),
+            };
+            let (atomic, index, rest) = match &texts[..] {
+                [atomic, index, rest @ ..] => (atomic, index, rest),
+                _ => unreachable!("an `Atomic`'s method takes it and an index"),
+            };
+            let mut call = format!("{builtin}(&{atomic}[{index}]");
+            for value in rest {
+                call.push_str(&format!(", {value}"));
+            }
+            call.push(')');
+            return Ok(call);
+        }
         if callee.name.starts_with("som::gpu::Buffer::get<") {
             let ret = callee.ret;
             let texts = (args.iter())
