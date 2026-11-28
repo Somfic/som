@@ -63,6 +63,8 @@ async function startClient(): Promise<LanguageClient | undefined> {
   const serverOptions: ServerOptions = { command, args: ["lsp"] };
   const clientOptions: LanguageClientOptions = {
     documentSelector: [{ language: "som" }],
+    // The code lenses run this extension's commands, so the server only sends them here.
+    initializationOptions: { lenses: true },
     middleware: {
       async provideCompletionItem(document, position, context, token, next) {
         const found = await next(document, position, context, token);

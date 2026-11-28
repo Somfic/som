@@ -412,7 +412,11 @@ fn diagnostics_by_file(
     by_file
 }
 
-fn capabilities() -> ServerCapabilities {
+/// What the server does. Code lenses, how many references, Run, how tests did, only for
+/// an editor that asks for them (`"lenses": true` in its initialization options): they
+/// run the som extension's commands and use VS Code's icons, which other editors show as
+/// text, out of place.
+fn capabilities(lenses: bool) -> ServerCapabilities {
     ServerCapabilities {
         text_document_sync: Some(TextDocumentSyncCapability::Options(
             TextDocumentSyncOptions {
@@ -448,7 +452,7 @@ fn capabilities() -> ServerCapabilities {
             ]),
             ..Default::default()
         }),
-        code_lens_provider: Some(CodeLensOptions {
+        code_lens_provider: lenses.then_some(CodeLensOptions {
             resolve_provider: Some(false),
         }),
         inlay_hint_provider: Some(OneOf::Left(true)),
@@ -480,8 +484,12 @@ impl LanguageServer for SomLanguageServer {
             .and_then(|i| i.refresh_support)
             .unwrap_or(false);
         self.state.refresh.store(refresh, Ordering::Relaxed);
+        let lenses = (params.initialization_options.as_ref())
+            .and_then(|o| o.get("lenses"))
+            .and_then(|l| l.as_bool())
+            .unwrap_or(false);
         Ok(InitializeResult {
-            capabilities: capabilities(),
+            capabilities: capabilities(lenses),
             ..Default::default()
         })
     }
