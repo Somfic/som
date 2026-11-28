@@ -74,7 +74,8 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
         let func = &ast.funcs[this];
         let span = self.span.clone();
         self.l.at = Some(span.clone());
-        let sig = self.l.typed.func(this);
+        // An instance checked by itself has its own: what its body decided it gives.
+        let sig = self.typed.func(this).clone();
 
         let ret = self.ty(sig.ret);
         self.new_local(ret, None, false, span.clone());

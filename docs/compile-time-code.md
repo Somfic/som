@@ -635,10 +635,11 @@ Anyone can write their own: `impl<T: @fields Count> Count for T { … }`
   `Trait::make(…)`'s `Self` taken from what's expected, a struct of what's made is made:
   `wgpu::Room`, `let cells: Cells = gpu.room(count)` (`const_eval/constructor_fields_by_reflection.som`).
 
-Not done: `@fields` over a type parameter of the function using it (`Pair<T>` where `T: Eq` is
-only a bound, inside a generic function), arrays as fields (no `Eq` for `[T; N]` yet), and
-refusing a `@fields` bound anywhere but a blanket implementation's parameter (it's ignored
-there now).
+A field of a type parameter has what the parameter's bounds give it (`Impls::param_bounds`),
+so in a function where `T: Eq`, a `Pair<T>` is `Eq` too. Arrays are `Eq` and `Hash` when their
+items are (the standard library's `impl<T: Eq, N: usize> Eq for [T; N]`), so a struct holding
+one is, `Vector` among them. A `@fields` bound anywhere but an implementation for every type's
+parameter is an error (`FieldsBoundMisplaced`).
 
 ### 4.8 Other things left for later
 

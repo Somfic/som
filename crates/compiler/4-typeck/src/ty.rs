@@ -206,6 +206,9 @@ pub struct TypeTable {
     /// In lowering's table, each distinct type with parameters: those, and what it's made
     /// like in terms of them. An instance of one, `Color<4>`, is interned as that.
     erased: HashMap<DefId, (Vec<DefId>, TypeId)>,
+    /// What each type made like another was, for checking an instance of a function with the
+    /// distinct types as they are.
+    erased_from: HashMap<TypeId, Ty>,
     pub error: TypeId,
     pub unit: TypeId,
     pub bool: TypeId,
@@ -227,6 +230,7 @@ impl Default for TypeTable {
             tys: Arena::new(),
             ids: HashMap::new(),
             erased: HashMap::new(),
+            erased_from: HashMap::new(),
             error: Id::new(0),
             unit: Id::new(0),
             bool: Id::new(0),
@@ -268,12 +272,16 @@ impl TypeTable {
         if let Some(&id) = self.ids.get(&ty) {
             return id;
         }
+        // An instance of a distinct type with parameters: its own, made like what it's made
+        // like with its arguments.
         if let Ty::Struct(def, args) = &ty
             && let Some((params, inner)) = self.erased.get(def).cloned()
         {
             let subst: Vec<(DefId, TypeId)> = params.into_iter().zip(args.iter().copied()).collect();
-            let id = crate::impls::substitute(self, inner, &subst);
+            let id = self.tys.alloc(ty.clone());
             self.ids.insert(ty, id);
+            let like = crate::impls::substitute(self, inner, &subst);
+            self.make_like(id, like);
             return id;
         }
         let id = self.tys.alloc(ty.clone());
@@ -306,7 +314,23 @@ impl TypeTable {
     /// Makes type `id` the same as `like`, for what's made with it already as for what's made
     /// with it later: each type holding it holds it by its id.
     pub fn make_like(&mut self, id: TypeId, like: TypeId) {
+        if id == like {
+            return;
+        }
+        self.erased_from.entry(id).or_insert_with(|| self.tys[id].clone());
         self.tys[id] = self.tys[like].clone();
+    }
+
+    /// This table with each type made like another what it was: for checking an instance of
+    /// a function, whose distinct types are themselves, with the ids lowering has.
+    pub fn unerased(&self) -> TypeTable {
+        let mut table = self.clone();
+        for (&id, ty) in &self.erased_from {
+            table.tys[id] = ty.clone();
+        }
+        table.erased.clear();
+        table.erased_from.clear();
+        table
     }
 
     /// Only for concrete types. An error length (`0` stands in) is one still to be worked out:

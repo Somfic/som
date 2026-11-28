@@ -250,6 +250,16 @@ impl Checker<'_> {
             return lhs;
         }
 
+        // `[1, 2] == [1, 2]`: a collection nothing else decides is an array, compared as one.
+        if matches!(op, BinOp::Equals | BinOp::NotEquals) {
+            for side in [lhs, rhs] {
+                if matches!(self.u.var_kind(side), Some(VarKind::Collection { .. }))
+                    && let Some(array) = self.as_decided(side)
+                {
+                    let _ = self.u.unify(side, array);
+                }
+            }
+        }
         // `"ab" * 3`, `money + money`: the operator trait's impl says what comes out.
         if let Some(lang) = op.lang_trait()
             && let Some(output) = self.operator_impl(id, lang, lhs, rhs)

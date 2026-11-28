@@ -472,6 +472,17 @@ pub enum TypeError {
         ty: String,
         span: Span,
     },
+    /// `@if N == 4 { pub prop last = … }`: a member only some instances have, whose type is
+    /// left to its body, which is checked only for each instance.
+    MemberTypeUnwritten {
+        name: String,
+        span: Span,
+    },
+    /// `T: @fields Eq` anywhere but the parameter an implementation for every type is for.
+    FieldsBoundMisplaced {
+        name: String,
+        span: Span,
+    },
     /// One closure where another is wanted: each written out is a type of its own.
     OtherClosure {
         span: Span,
@@ -716,6 +727,8 @@ impl TypeError {
             | TypeError::OtherClosure { .. }
             | TypeError::CapturesForFn { .. }
             | TypeError::UsesWithoutDistinct { .. }
+            | TypeError::FieldsBoundMisplaced { .. }
+            | TypeError::MemberTypeUnwritten { .. }
             | TypeError::UnitTail { .. }
             | TypeError::CannotNegate { .. }
             | TypeError::CannotFlipBits { .. }

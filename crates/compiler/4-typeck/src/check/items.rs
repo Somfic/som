@@ -162,6 +162,23 @@ impl Checker<'_> {
         self.current_func = None;
     }
 
+    /// `@if N == 4 { pub prop last = … }`: a member only some instances have, whose type its
+    /// body couldn't decide here (it uses what only those instances have) has to say it:
+    /// otherwise what uses it would decide it, perhaps not as the instance does.
+    fn member_type_known(&mut self, id: Id<Func>) {
+        let func = &self.ast.funcs[id];
+        if func.when.is_empty() || func.returns.is_some() || !self.bound.is_empty() {
+            return;
+        }
+        let ret = self.u.shallow(self.sigs[id.id].ret);
+        if matches!(self.u.var_kind(ret), Some(VarKind::Any)) {
+            self.errors.push(TypeError::MemberTypeUnwritten {
+                name: func.name.name.to_string(),
+                span: func.name.span.clone(),
+            });
+        }
+    }
+
     fn check_bodies(&mut self, only: Option<Id<Func>>) {
         let ast = self.ast;
         // Each with a name: one written in place is checked there, with what's expected of it.
@@ -171,10 +188,15 @@ impl Checker<'_> {
                 self.check_const(id);
             }
         }
-        for (id, func) in ast.funcs.iter() {
+        // Members only some instances have first: what one gives, its type unwritten, is
+        // what its body decides here, before anything using it does.
+        let members_first = (ast.funcs.iter().filter(|(_, f)| !f.when.is_empty()))
+            .chain(ast.funcs.iter().filter(|(_, f)| f.when.is_empty()));
+        for (id, func) in members_first {
             if func.body.is_some() && only.is_none_or(|only| only == id) {
                 self.check_func(id);
                 self.settle(func.name.span.clone());
+                self.member_type_known(id);
             }
         }
         // Once bodies are checked: what a function gives can be what its body is.

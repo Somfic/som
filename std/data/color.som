@@ -27,25 +27,19 @@ impl<N: usize> Color<N> {
     pub use Vector::{mix, clamp, abs, min, max, min_component, max_component, pow};
 
     @if N >= 3 {
-        pub prop r = (*self as Vector<N, f32>).components[0];
-        pub prop g = (*self as Vector<N, f32>).components[1];
-        pub prop b = (*self as Vector<N, f32>).components[2];
+        pub prop r: f32 = (*self as Vector<N, f32>).components[0];
+        pub prop g: f32 = (*self as Vector<N, f32>).components[1];
+        pub prop b: f32 = (*self as Vector<N, f32>).components[2];
 
         /// How bright it looks: green looks brightest, blue least.
-        pub prop luminance = {
-            let c = (*self as Vector<N, f32>).components;
-            c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722
-        };
+        pub prop luminance: f32 = .r * 0.2126 + .g * 0.7152 + .b * 0.0722;
 
         /// The same colour, `alpha` opaque.
-        pub fn with_alpha(&self, alpha: f32) -> Color<4> {
-            let c = (*self as Vector<N, f32>).components;
-            vec4(c[0], c[1], c[2], alpha) as Color<4>
-        }
+        pub fn with_alpha(&self, alpha: f32) -> Color<4> = rgba(.r, .g, .b, alpha);
     }
     @if N == 4 {
         /// How opaque it is: 0 not at all, 1 fully.
-        pub prop a = (*self as Vector<N, f32>).components[3];
+        pub prop a: f32 = (*self as Vector<N, f32>).components[3];
     }
 
     // Its channels in any order: two as a vector of them, `c.rg`; three as a colour, `c.bgr`,

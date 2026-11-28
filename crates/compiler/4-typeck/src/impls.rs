@@ -65,6 +65,9 @@ pub struct Impls {
     pub fields: HashMap<DefId, Fields>,
     /// The language's traits, by definition: what numbers have built in, like `Eq`.
     pub lang: HashMap<DefId, LangTrait>,
+    /// Each type parameter's bounds, with the traits those require too: what a field of a
+    /// type parameter, `Pair<T>`'s in a function where `T: Eq`, is known to have.
+    pub param_bounds: HashMap<DefId, Vec<DefId>>,
 }
 
 /// A struct's fields (an enum's: its every variant's), written in terms of its `params`.
@@ -255,6 +258,8 @@ fn field_has(
     match table.get(resolve(ty)) {
         Ty::Pointer | Ty::Ptr(_) | Ty::Ref { .. } | Ty::Fn { .. } | Ty::FnItem(..) => false,
         Ty::Unit | Ty::Error => true,
+        // A type parameter, `T` where the function says `T: Eq`.
+        Ty::Param(p) => impls.param_bounds.get(p).is_some_and(|b| b.contains(&trait_)),
         // `T?` compares as `T` does.
         Ty::Optional(inner) if lang == Some(LangTrait::Eq) => {
             field_has(impls, table, trait_, *inner, resolve, depth)

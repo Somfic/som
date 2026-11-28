@@ -144,7 +144,7 @@ impl<'a> Lowerer<'a> {
 
         let subst = Subst::new(self.names.type_params(func), type_args, &self.typed.impls);
         let sig = self.typed.func(func);
-        let params = sig
+        let params: Vec<TypeId> = sig
             .params
             .iter()
             .map(|&p| subst.apply(&mut self.mir.types, p))
@@ -309,7 +309,8 @@ impl<'a> Lowerer<'a> {
             self.ast,
             self.names,
             self.typed.const_values(),
-            self.mir.types.clone(),
+            // Its distinct types as they are, not what lowering makes them.
+            self.mir.types.unerased(),
             func,
             args,
             &regions,
@@ -424,3 +425,4 @@ fn closures_as_structs(types: &mut TypeTable, ty: TypeId) -> TypeId {
     };
     types.intern(inner)
 }
+
