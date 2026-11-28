@@ -1,4 +1,5 @@
 use som::gpu;
+use som::mem;
 use wgpu;
 
 // Conway's Game of Life, worked out and drawn on the GPU: kernels step the board, seed it
@@ -23,10 +24,6 @@ fn main() {
 
     let mut now: gpu::Image<i32> = gpu.image(W, H);
     let mut next: gpu::Image<i32> = gpu.image(W, H);
-    let mut step = wgpu::Kernel::empty();
-    let mut seed = wgpu::Kernel::empty();
-    let mut paint = wgpu::Kernel::empty();
-    let mut board = wgpu::Shader::empty();
     let mut hud = wgpu::Painter::new(&mut gpu);
     let mut generation = 0;
 
@@ -55,11 +52,9 @@ fn main() {
         // A new board: each cell alive one time in four, at random.
         if reseed || clear {
             generation = 0;
-            let salt = seeds;
-            let empty = clear;
-            seed.fill(&mut gpu, &mut now, (p) => {
-                let mut random = Random::new(p.x as u32, p.y as u32, salt as u32);
-                if !empty && random.chance(0.25) { 1 } else { 0 }
+            gpu.fill(&mut now, (p) => {
+                let mut random = Random::new(p.x as u32, p.y as u32, seeds as u32);
+                if !clear && random.chance(0.25) { 1 } else { 0 }
             });
             seeds = seeds + 1;
             reseed = false;
@@ -67,16 +62,12 @@ fn main() {
         }
 
         // Painting: the cells under the brush come alive, or are wiped.
-        let mouse = gpu.mouse();
-        let mx = mouse.x * W;
-        let my = mouse.y * H;
+        let brush = gpu.mouse() * vec2(W, H);
         let alive = gpu.left_held();
         if alive || gpu.right_held() {
             // Each cell only changes by itself: in place.
-            paint.update(&mut gpu, &mut now, (p, cell) => {
-                let dx = p.x as f32 + 0.5 - mx;
-                let dy = p.y as f32 + 0.5 - my;
-                if dx * dx + dy * dy > BRUSH * BRUSH {
+            gpu.update(&mut now, (p, cell) => {
+                if ((p as Vec2) + vec2(0.5) - brush).length > BRUSH {
                     cell
                 } else if alive {
                     if cell > 0 { cell } else { 1 }
@@ -92,7 +83,7 @@ fn main() {
         // cell's next depends on those around it, so it can't change in place.
         let generations = if paused { 0 } else { speed };
         for _ in 0..generations {
-            step.fill(&mut gpu, &mut next, (p) => {
+            gpu.fill(&mut next, (p) => {
                 let mut around = 0;
                 for dy in 0..3 {
                     for dx in 0..3 {
@@ -118,19 +109,15 @@ fn main() {
                     0
                 }
             });
-            let filled = next;
-            next = now;
-            now = filled;
+            mem::swap(&mut now, &mut next);
             generation += 1;
         }
 
         // Drawing: the newborn white, cooling to amber, then teal as they age; the dead
         // leave a fading violet trail. The brush shows where the mouse is.
         let time = gpu.time();
-        let still = paused;
-        board.fullscreen(&mut gpu, (frag) => {
-            let fx = frag.uv.x * W;
-            let fy = frag.uv.y * H;
+        gpu.fullscreen((frag) => {
+            let f = frag.uv * vec2(W, H);
             let at = now.pixel(frag.uv);
             let cell = now.get(at);
             let mut colour = rgb(0.03, 0.035, 0.06 + 0.04 * frag.uv.v);
@@ -150,21 +137,16 @@ fn main() {
                 colour = colour.mix(trail, 0.6 * fade * fade);
             }
             // A little room between cells.
-            let gx = fx - at.x as f32;
-            let gy = fy - at.y as f32;
-            if gx < 0.08 || gy < 0.08 {
+            let within = f - at as Vec2;
+            if within.min_component() < 0.08 {
                 colour = colour * 0.8;
             }
             // The brush's ring.
-            let dx = fx - mx;
-            let dy = fy - my;
-            let d = (dx * dx + dy * dy).sqrt();
-            if d > BRUSH - 0.25 && d < BRUSH + 0.25 {
-                let white = rgb(1.0, 1.0, 1.0);
-                colour = colour.mix(white, 0.35);
+            if ((f - brush).length - BRUSH).abs() < 0.25 {
+                colour = colour.mix(Color::WHITE, 0.35);
             }
             // Paused: the board breathes.
-            if still {
+            if paused {
                 colour = colour * (0.85 + 0.1 * (time * 3.0).sin());
             }
             rgba(colour, 1.0)

@@ -282,7 +282,6 @@ fn main() {
     gpu.grab_mouse();
 
     // The shader: written below, where it's drawn.
-    let mut world = wgpu::Shader::empty();
     let mut painter = wgpu::Painter::new(&mut gpu);
     let mut map = level();
     gpu.load_grid(&mut map);
@@ -296,7 +295,7 @@ fn main() {
         // The halls and every monster, a pixel at a time on the GPU: the closure is the
         // shader, and what it captures, `s`, its uniforms.
         let s = scene(&g);
-        world.fullscreen(&mut gpu, (frag) => halls(frag, &s));
+        gpu.fullscreen((frag) => halls(frag, &s));
         hud(&g, &mut gpu, &mut painter);
         gpu.present();
     }

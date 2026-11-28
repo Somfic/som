@@ -25,7 +25,7 @@ use som::mem;
 @const TURN_RAD_PER_S: f32 = 0.45;
 
 /// Grains and planets in the disk; each step costs the square of it.
-@const BODIES: usize = 8192;
+@const BODIES: usize = 28192;
 /// The star's pull at the radius the disk turns at `TURN_RAD_PER_S`: the inner dust's pace,
 /// the outer's following Kepler.
 @const STAR_GM: f32 = TURN_RAD_PER_S * TURN_RAD_PER_S * INNER_RADIUS * INNER_RADIUS * INNER_RADIUS;
@@ -369,7 +369,7 @@ fn grid_of(window: Vec2) -> Grid {
 
 /// Where a point `p` pixels from the window's middle falls among the cells, a cell's middle
 /// being a whole number.
-fn cell_index(g: Grid, p: Vec2) -> Vec2 = (p - g.origin) * g.cells_per_px - vec2(0.5, 0.5);
+fn cell_index(g: Grid, p: Vec2) -> Vec2 = (p - g.origin) * g.cells_per_px - vec2(0.5);
 
 /// Where a point of the disk's plane (design pixels) is on the screen, pixels from its middle.
 fn on_screen(g: Grid, plane: Vec2) -> Vec2 = vec2(plane.x, plane.y * SQUASH) * (g.reach_px / OUTER_RADIUS);
@@ -451,7 +451,7 @@ fn spark(k: u32, index: u32, salt: u32, age: f32, flash: f32, vel: Vec2) -> Vect
     let speed = SPARK_SPEED * (0.4 + 0.9 * hash(index, salt * 16 + k, 701)) * (1.0 + 0.3 * flash);
     let span = SPARK_SPAN_S * (0.5 + 0.8 * hash(index, salt * 16 + k, 702));
     if age >= span {
-        return vec3(0.0, 0.0, 0.0);
+        return vec3(0.0);
     }
     let start = vel * (DISK_SECONDS_PER_SECOND * 0.5) + vec2(heading.cos(), heading.sin()) * speed;
     // Slowing as it goes: how far that takes it by now.
@@ -473,7 +473,7 @@ fn breath(t: f32) -> f32 = 1.0 + BREATH * (t * 0.07).sin();
 /// Two layers of faint stars, the nearer swaying more, twinkling slowly: at `view`, pixels
 /// from the window's middle.
 fn starfield(view: Vec2, t: f32, reach_px: f32, lit: f32) -> Vec3 {
-    let mut light = vec3(0.0, 0.0, 0.0);
+    let mut light = vec3(0.0);
     for layer in 0..2 {
         let far = layer as f32;
         let size = 46.0 + 34.0 * far;
@@ -523,7 +523,7 @@ fn keep_hue(light: Vec3) -> Vec3 {
     }
     let eased = SHOULDER + (1.0 - SHOULDER) * (1.0 - (-(peak - SHOULDER) / (1.0 - SHOULDER)).exp());
     let kept = light * (eased / peak);
-    kept.mix(vec3(1.0, 1.0, 1.0), 0.3 * peak.smoothstep(0.9, 3.0))
+    kept.mix(vec3(1.0), 0.3 * peak.smoothstep(0.9, 3.0))
 }
 
 /// How the disk is seen at a radius (design pixels) `seen_s` in: it comes outward from the
@@ -676,7 +676,7 @@ fn count_body(cells: &Cells, g: Grid, index: u32, body: Body, seen_s: f32) {
     let at = cell_index(g, on_screen(g, body.pos));
     let from_star = at - cell_index(g, vec2(0.0, 0.0));
     let away = from_star * (1.0 / from_star.length.max(0.001));
-    let dot = Dot { at, across, shine, tint, lit_by: away * -1.0, roundness: across.smoothstep(ROUND_FROM_CELLS, ROUND_BY_CELLS), ..FLAT };
+    let dot = Dot { at, across, shine, tint, lit_by: -away, roundness: across.smoothstep(ROUND_FROM_CELLS, ROUND_BY_CELLS), ..FLAT };
     // A streak of where it was a moment ago, fading behind it.
     let streak = on_screen(g, body.vel) * (DISK_SECONDS_PER_SECOND * STREAK_S * g.cells_per_px);
     let samples = (streak.length / (across * STREAK_OVERLAP)).ceil().clamp(1.0, MOST_STREAK_SAMPLES) as i32;
@@ -757,7 +757,7 @@ fn main() {
         // The picture: the cells read where each pixel is, which a planet's lens may move, the
         // star over them, and the stars behind; all swaying and breathing slowly.
         gpu.fullscreen((frag) => {
-            let view = (frag.uv - vec2(0.5, 0.5)) * size;
+            let view = (frag.uv - vec2(0.5)) * size;
             let p = (view - sway(t, grid.reach_px)) * (1.0 / breath(t));
             let lit = (seen_s / STAR_S).clamp(0.0, 1.0);
             // The lens: how far and which way the cell at `p` says the dust is moved.

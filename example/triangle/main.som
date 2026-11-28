@@ -7,22 +7,15 @@ use wgpu;
 /// A corner of the triangle, as the mesh holds it.
 struct Point {
     pub pos: Vec2,
-    pub colour: Vec3,
+    pub colour: Color,
 }
-
-/// What the vertex shader passes on to each pixel: blended between the corners.
-struct Blend {
-    pub colour: Vec3,
-}
-
-
 
 fn main() {
     let mut gpu = wgpu::Gpu::open("triangle", 800, 600);
     let corners = [
-        Point { pos: vec2(0.0, 0.6), colour: vec3(1.0, 0.0, 0.0) },
-        Point { pos: vec2(-0.6, -0.6), colour: vec3(0.0, 1.0, 0.0) },
-        Point { pos: vec2(0.6, -0.6), colour: vec3(0.0, 0.0, 1.0) },
+        Point { pos: vec2(0.0, 0.6), colour: Color::RED },
+        Point { pos: vec2(-0.6, -0.6), colour: Color::GREEN },
+        Point { pos: vec2(0.6, -0.6), colour: Color::BLUE },
     ];
     let triangle = gpu.mesh(&corners, &[0, 1, 2]);
     let mut material = wgpu::Material::plain(vertex, fragment);
@@ -32,12 +25,11 @@ fn main() {
     }
 }
 
+/// Each corner where it is, its colour passed on to be blended between them.
 @vertex
-fn vertex(c: Point) -> gpu::Vertex<Vec3> {
-    gpu::Vertex { position: vec4(c.pos.x, c.pos.y, 0.0, 1.0), passed: c.colour }
+fn vertex(c: Point) -> gpu::Vertex<Color> {
+    gpu::Vertex { position: vec4(c.pos, 0.0, 1.0), passed: c.colour }
 }
 
 @fragment
-fn fragment(colour: Vec3) -> Vec4 {
-    vec4(colour, 1.0)
-}
+fn fragment(colour: Color) -> Color<4> = colour.with_alpha(1.0);

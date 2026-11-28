@@ -431,9 +431,9 @@ impl Copy for Texture {}
 impl Texture {
     /// Its colour at `uv`, each from 0 to 1 across it. Only on the GPU: on the CPU there are
     /// no pixels to read.
-    pub fn sample(&self, uv: Vec2) -> Vec4 {
+    pub fn sample(&self, uv: Vec2) -> Color<4> {
         @if GPU {
-            return textureSample(self, uv);
+            return textureSample(self, uv) as Color<4>;
         } else {
             @fail("a texture is only sampled on the GPU");
         }
