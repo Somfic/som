@@ -141,6 +141,15 @@ impl f64 {
         c::sqrt(self)
     }
 
+    /// The smaller of the two.
+    pub fn min(self, other: f64) -> f64 = c::fmin(self, other);
+
+    /// The larger of the two.
+    pub fn max(self, other: f64) -> f64 = c::fmax(self, other);
+
+    /// Kept from `low` to `high`.
+    pub fn clamp(self, low: f64, high: f64) -> f64 = self.max(low).min(high);
+
 
     // the trigonometric sine
     pub fn sin(rads: f64) -> f64 {
@@ -173,23 +182,17 @@ impl f64 {
     }
 }
 
-impl i32 {
-    /// The smaller of the two.
-    pub fn min(self, other: i32) -> i32 = if self < other { self } else { other };
+// Every integer's smaller, larger, and kept between two.
+@for T in [i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize] {
+    impl T {
+        /// The smaller of the two.
+        pub fn min(self, other: T) -> T = if self < other { self } else { other };
 
-    /// The larger of the two.
-    pub fn max(self, other: i32) -> i32 = if self > other { self } else { other };
+        /// The larger of the two.
+        pub fn max(self, other: T) -> T = if self > other { self } else { other };
 
-    /// Kept from `low` to `high`.
-    pub fn clamp(self, low: i32, high: i32) -> i32 = self.max(low).min(high);
-}
-
-impl usize {
-    pub fn smallest(self, other: usize) -> usize {
-        self if self <= other else other
-    }
-
-     pub fn biggest(self, other: usize) -> usize {
-        self if self >= other else other
+        /// Kept from `low` to `high`.
+        pub fn clamp(self, low: T, high: T) -> T = self.max(low).min(high);
     }
 }
+
