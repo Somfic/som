@@ -1,9 +1,9 @@
 use tower_lsp::lsp_types::{Command, CompletionItem, CompletionItemKind, Range, TextEdit};
 
 use super::Request;
-use super::items::module_items;
+use super::items::{module_items, module_items_with};
 use crate::docs::describe;
-use crate::lookup::{locals_at, modules_in_scope, undeclared_library};
+use crate::lookup::{declares_library, locals_at, modules_in_scope, undeclared_library};
 
 /// The editor's command that saves the file, so a module's import is loaded.
 const SAVE_COMMAND: &str = "workbench.action.files.save";
@@ -50,8 +50,11 @@ fn module_completions(request: &Request) -> Vec<CompletionItem> {
                 kind: Some(CompletionItemKind::MODULE),
                 ..Default::default()
             });
+            // A module not imported: its `extern` functions only if this file has an
+            // `extern` for its library, as `printf` isn't what's meant by `print`.
             if !in_scope.contains(&m) {
-                items.extend(module_items(a, m, Some(&module.name), request.insert));
+                let externs = declares_library(a, here, m);
+                items.extend(module_items_with(a, m, Some(&module.name), request.insert, externs));
             }
         }
     }

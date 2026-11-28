@@ -195,17 +195,24 @@ pub(crate) fn module_named(a: &Analysis, path: &str, file: &str, offset: usize) 
 /// Whether module `m` is a library's that module `here` has no `extern` for, so what's in it
 /// can't be named there.
 pub(crate) fn undeclared_library(a: &Analysis, here: usize, m: usize) -> bool {
-    let externs = |module: usize| {
-        a.ast.modules[module]
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                Item::Extern(block) if block.library.is_some() => block.module,
-                _ => None,
-            })
-    };
-    let is_library = (0..a.ast.modules.len()).any(|module| externs(module).any(|l| l == m));
-    is_library && !externs(here).any(|l| l == m)
+    let is_library = (0..a.ast.modules.len()).any(|module| library_modules(a, module).any(|l| l == m));
+    is_library && !declares_library(a, here, m)
+}
+
+/// Whether module `here` has an `extern` for library module `m`: `extern "c";`.
+pub(crate) fn declares_library(a: &Analysis, here: usize, m: usize) -> bool {
+    library_modules(a, here).any(|l| l == m)
+}
+
+/// The library modules module `module` has an `extern` for.
+fn library_modules(a: &Analysis, module: usize) -> impl Iterator<Item = usize> + '_ {
+    a.ast.modules[module]
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Extern(block) if block.library.is_some() => block.module,
+            _ => None,
+        })
 }
 
 /// The struct `path` names: `raylib::Color` in that module, `Color` in the modules in scope,

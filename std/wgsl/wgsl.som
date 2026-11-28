@@ -1,7 +1,9 @@
 //! WGSL's built-in functions: what a shader can call that the CPU has no such thing as. They
 //! only exist on the GPU, so they're called inside `@if GPU { … }`, as `som::c`'s are inside
-//! `@if !GPU { … }`. The standard library's math does that already: `f32::sin` is WGSL's
-//! `sin` in a shader and C's `sinf` everywhere else.
+//! `@if !GPU { … }`. The standard library's math does that already: `x.sin()` is WGSL's
+//! `sin` in a shader and C's `sinf` everywhere else, so that's what's called, on either. A
+//! module of their own, named in full, `wgsl::sin`: not `som::gpu`'s, whose items the prelude
+//! names without a qualifier, where a bare `sin(x)` would be one only the GPU has.
 
 use som::gpu;
 

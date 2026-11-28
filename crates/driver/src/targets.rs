@@ -9,7 +9,7 @@
 //! `@if GPU { … }`: code for shaders. The GPU is a system too, but it's not decided while
 //! loading: a shader is compiled for the GPU and, as an ordinary function, for the CPU, in
 //! the same build. Both branches of `@if GPU` are resolved and checked, and lowering takes
-//! the one for each copy. WGSL's built-ins (`extern "wgsl"`, in `som::gpu`) are only on the GPU, C's only on the
+//! the one for each copy. WGSL's built-ins (`extern "wgsl"`, in `som::wgsl`) are only on the GPU, C's only on the
 //! others; on the GPU, an `@if` on the system takes the target's branch.
 
 use som_ast::{Ast, BinOp, Child, Expr, Func, Id, Item, Path, Stmt, Visibility};

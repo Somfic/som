@@ -1,3 +1,5 @@
+use som::wgsl;
+
 /// What a `@fragment` shader is told about the pixel it colours.
 pub struct Fragment {
     /// Where on the texture being drawn, each from 0 to 1.
@@ -459,7 +461,7 @@ impl Texture {
     /// no pixels to read.
     pub fn sample(&self, uv: Vec2) -> Color<4> {
         @if GPU {
-            return textureSample(self, uv) as Color<4>;
+            return wgsl::textureSample(self, uv) as Color<4>;
         } else {
             @fail("a texture is only sampled on the GPU");
         }
@@ -659,11 +661,11 @@ impl Cells for Texture {
     /// Its pixel (`x`, `y`)'s red, from 0 to 255: a loaded `Grid`'s cell. Only on the GPU.
     fn cell(&self, x: i32, y: i32) -> i32 {
         @if GPU {
-            let size = textureDimensions(self, 0);
+            let size = wgsl::textureDimensions(self, 0);
             if x < 0 || y < 0 || x >= size[0] || y >= size[1] {
                 return 0;
             }
-            let c = textureLoad(self, [x, y], 0);
+            let c = wgsl::textureLoad(self, [x, y], 0);
             return (c.x * 255.0 + 0.5) as i32;
         } else {
             @fail("a texture is only read on the GPU: look in the `Grid` it was loaded from");

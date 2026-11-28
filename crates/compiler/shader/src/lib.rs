@@ -13,7 +13,7 @@
 //! | one block                       | its statements                                        |
 //! | `if`, `while`, `loop`, `match`  | `if` and `loop` with `break`/`continue` (see [`structure`]) |
 //! | any other jumps                 | a `switch` on the block, in a loop                    |
-//! | `som::gpu::sin`, …              | WGSL's own `sin`, …: std's math is `@if GPU` on them  |
+//! | `som::wgsl::sin`, …             | WGSL's own `sin`, …: std's math is `@if GPU` on them  |
 //!
 //! What the GPU has no way to do (text, pointers, memory, 64-bit numbers, calling C, failing,
 //! calling itself) is an error, said where the shader reaches it and through which calls.

@@ -245,7 +245,7 @@ pub static MEMBER: Table = Table(&[
     f("push_back", "push", &[Cpp]),
 ]);
 
-pub static LEN: Table = Table(&[f("len", "len", &[Python, Go])]);
+pub static LEN: Table = Table(&[f("len", "len", &[Python, Go]), f("strlen", "len", &[C])]);
 
 pub static PRINT: Table = Table(&[
     f("console.log", "println", &[JavaScript, TypeScript]),
@@ -253,6 +253,7 @@ pub static PRINT: Table = Table(&[
     f("Console.WriteLine", "println", &[CSharp]),
     f("fmt.Println", "println", &[Go]),
     f("puts", "println", &[Ruby, C]),
+    f("printf", "print", &[C]),
 ]);
 
 pub static COMMENT: Table = Table(&[f("#", "//", &[Python, Ruby]), f("--", "//", &[Lua])]);

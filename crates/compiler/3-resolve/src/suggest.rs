@@ -7,7 +7,7 @@ use som_base::foreign;
 use som_base::message::{self, Message, code};
 use som_base::{Fix, Span, msg};
 
-use crate::names::DefKind;
+use crate::names::{DefId, DefKind};
 use crate::{Expect, ResolveError, Resolver};
 
 const PRINTLN: &str = "println";
@@ -67,6 +67,7 @@ impl Resolver<'_> {
             _ => None,
         };
         foreign
+            .or_else(|| self.method_hint(name, expect))
             .or_else(|| self.suggest_visible(name, expect, &change_to))
             .or_else(|| self.suggest_import(name, &span, expect, &change_to))
     }
@@ -103,6 +104,27 @@ impl Resolver<'_> {
             return Some((msg!["did you mean ", code(&text), "?"], fixes));
         }
         self.constructors_hint(path, &qualifier, expect)
+    }
+
+    /// `sin(x)` where a number has the method: `x.sin()`, which is the GPU's `sin` in a
+    /// shader and C's elsewhere.
+    fn method_hint(&self, name: &str, expect: Expect) -> Option<Hint> {
+        if expect != Expect::Func {
+            return None;
+        }
+        let ty = ["f32", "f64", "i32", "i64", "u32", "u64", "usize"].into_iter().find(|ty| {
+            (self.names.primitives_named(ty)).is_some_and(|owner| self.names.method(owner, name).is_some())
+        })?;
+        let help = msg![
+            code(name),
+            " is a method of ",
+            code(ty),
+            " and the other numbers: ",
+            code(format!("x.{name}()")),
+            ", not ",
+            code(format!("{name}(x)")),
+        ];
+        Some((help, Vec::new()))
     }
 
     /// A close match among the names visible here.
@@ -148,10 +170,12 @@ impl Resolver<'_> {
             .filter(|&(index, (module, _))| {
                 !module.name.is_empty() && index != self.cx.module && !imports.contains(&index)
             })
-            .find_map(|(_, (module, items))| {
+            .find_map(|(index, (module, items))| {
                 [name, snake.as_str()]
                     .into_iter()
-                    .find(|n| items.get(n).is_some_and(|&d| self.fits(d, expect)))
+                    .find(|n| {
+                        items.get(n).is_some_and(|&d| self.fits(d, expect) && !self.hidden_extern(d, index))
+                    })
                     .map(|found| (module, found))
             })?;
         let m = &module.name;
@@ -172,6 +196,17 @@ impl Resolver<'_> {
             &import,
         ));
         Some((help, fixes))
+    }
+
+    /// Whether `def`, in module `module`, is an `extern` function this module hasn't asked
+    /// for: C's `printf` isn't what's meant by `printf` where `som::c` isn't imported, nor
+    /// WGSL's `sin` by `sin`.
+    fn hidden_extern(&self, def: DefId, module: usize) -> bool {
+        let DefKind::Func(f) = self.names.def(def).kind else {
+            return false;
+        };
+        let func = &self.ast.funcs[f];
+        func.body.is_none() && !func.in_trait && !self.modules.declared[self.cx.module].contains(&module)
     }
 
     /// For `List::new` where `List` has no `new`: the functions that make one, those not
@@ -266,10 +301,16 @@ impl Resolver<'_> {
             let help = msg!["som writes a range ", code(&range), ": ", found.hint()];
             (help, Fix::change_to(span, range))
         } else if let Some(found) = foreign::print(name) {
-            (
-                println_hint(found),
-                Fix::change_to(segment.span.clone(), PRINTLN),
-            )
+            let fix = Fix::change_to(segment.span.clone(), found.som);
+            let mut fixes = vec![fix];
+            fixes.extend(self.import_for(found.som, &segment.span));
+            self.errors.push(ResolveError::UnknownFunction {
+                name: name.to_string(),
+                span: segment.span.clone(),
+                help: Some(println_hint(found)),
+                fixes,
+            });
+            return true;
         } else {
             return false;
         };
@@ -280,6 +321,19 @@ impl Resolver<'_> {
             fixes: vec![fix],
         });
         true
+    }
+
+    /// The `use` that names function `name` here, if it isn't already: `use som::io;` for
+    /// `println`.
+    fn import_for(&self, name: &str, span: &Span) -> Option<Fix> {
+        if self.lookup(name, Expect::Func).is_some() {
+            return None;
+        }
+        let m = (self.modules.items.iter().enumerate())
+            .find(|(m, items)| *m != self.cx.module && items.get(name).is_some_and(|&d| self.fits(d, Expect::Func)))
+            .map(|(m, _)| &self.ast.modules[m].name)?;
+        let import = format!("use {m};");
+        Some(Fix::add_line(msg!["add ", code(&import)], span.source.clone(), &import))
     }
 
     /// `console.log(x)`, `System.out.println(x)`: printing as another language does, where
@@ -307,21 +361,28 @@ impl Resolver<'_> {
             return false;
         }
         let span = self.ast.exprs.span(receiver).merge(&method.span);
-        let fix = Fix::change_to(span.clone(), PRINTLN);
+        let mut fixes = vec![Fix::change_to(span.clone(), found.som)];
+        fixes.extend(self.import_for(found.som, &span));
         self.errors.push(ResolveError::UnknownFunction {
             name: path,
             span,
             help: Some(println_hint(found)),
-            fixes: vec![fix],
+            fixes,
         });
         true
     }
 }
 
 fn println_hint(found: &foreign::Foreign) -> Message {
+    if found.som == PRINTLN {
+        return msg!["som prints a line with ", code(format!("{PRINTLN}(…)")), ": ", found.hint()];
+    }
+    // `printf`'s `%d`s: som puts what's printed in the text, `"{n}"`.
     msg![
-        "som prints a line with ",
-        code(format!("{PRINTLN}(…)")),
+        "som prints with ",
+        code(format!("{}(…)", found.som)),
+        ", values written into the text as ",
+        code("\"{x}\""),
         ": ",
         found.hint()
     ]
