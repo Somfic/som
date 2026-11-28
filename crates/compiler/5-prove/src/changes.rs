@@ -17,7 +17,7 @@ impl Prover<'_> {
     }
 
     /// The variable, or field of one, expression `expr` is a place in: `xs` for `xs[i]`.
-    fn place_of(&self, expr: Id<Expr>) -> Option<Place> {
+    pub(crate) fn place_of(&self, expr: Id<Expr>) -> Option<Place> {
         match &self.ast.exprs[expr] {
             Expr::Var(_) => Some(Place::var(self.names.expr(expr)?)),
             Expr::Field { object, field } => match self.place_of(*object)? {
@@ -234,10 +234,11 @@ impl Prover<'_> {
                 mutable: true,
                 expr,
             } => Some(*expr),
-            Expr::MethodCall { receiver, .. }
-                if self.method(expr).is_some_and(|f| self.takes_mut_self(f)) =>
-            {
-                Some(*receiver)
+            Expr::MethodCall { receiver, .. } => {
+                if let Some(f) = self.method(expr).filter(|&f| self.takes_mut_self(f)) {
+                    changed.extend(self.changed_by_call(f, *receiver));
+                }
+                None
             }
             _ => None,
         };

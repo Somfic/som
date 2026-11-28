@@ -15,6 +15,7 @@ pub mod facts;
 mod index;
 mod values;
 mod walk;
+mod writes;
 
 use som_ast::{Ast, Expr, Func, Id, Stmt};
 use som_resolve::{DefId, DefKind, Names};
@@ -24,7 +25,9 @@ use som_typeck::{Ty, TypeId};
 pub use error::ProveError;
 use facts::{Facts, Term, Value};
 use som_base::Span;
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 pub fn prove(ast: &Ast, names: &Names, typed: &Typed) -> Vec<ProveError> {
     let mut prover = Prover::new(ast, names, typed, HashMap::new());
@@ -161,6 +164,8 @@ struct Prover<'a> {
     impl_block: Option<usize>,
     /// How many properties' bodies are being read through, one inside another.
     prop_depth: usize,
+    /// Each `&mut self` method's fields of `self` it may change, as `writes` finds them.
+    writes: RefCell<HashMap<Id<Func>, Option<Rc<[Box<str>]>>>>,
 }
 
 /// A statement being gone through, with the rest of its block after it, and whether the
@@ -183,6 +188,7 @@ impl<'a> Prover<'a> {
             bound,
             impl_block: None,
             prop_depth: 0,
+            writes: RefCell::default(),
         }
     }
 }

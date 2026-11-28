@@ -66,6 +66,13 @@ use som::gpu;
 @const STRLEN: usize = usize::MAX;
 /// At most this many words of uniforms, and textures and buffers, in one shader.
 @const UNIFORM_WORDS: usize = 1024;
+/// The uniform buffer every draw and dispatch has a slice of, until the work recorded is
+/// sent: how many bytes, and how far apart slices start, as WebGPU's dynamic offsets are.
+@const RING_BYTES: usize = 1048576;
+@const SLICE_ALIGN: usize = 256;
+/// The most passes recorded before they're sent: Metal loses the device past about 1300 in
+/// one command buffer.
+@const MAX_PASSES: u32 = 512;
 @const MAX_BOUND: usize = 8;
 @const MAX_LOADED: usize = 64;
 /// Marks a bound `id` as a buffer's, not a texture's; and as an `Atomic`'s, which is written.
@@ -163,6 +170,20 @@ pub struct Gpu {
     /// Counted up each time a buffer is made again under its `id` (`resize`): a bind group
     /// made before points at the one that's gone.
     remade: u32,
+    /// The work recorded and not sent yet, if any: every draw, dispatch and clear goes in it,
+    /// sent at once by `send`, so the GPU gets a frame's work as one command buffer.
+    pending: WGPUCommandEncoderImpl,
+    has_pending: bool,
+    /// The compute pass dispatches one after another are recorded into, while one's open.
+    computing: WGPUComputePassEncoderImpl,
+    has_computing: bool,
+    /// The uniforms of what's recorded, each draw's and dispatch's a slice of `ring`, written
+    /// to it just before the work is sent; `ring_used` bytes so far.
+    ring: WGPUBufferImpl,
+    ring_data: List<u32>,
+    ring_used: usize,
+    /// Passes recorded since the last send.
+    passes: u32,
     /// This frame's: what's drawn to, and whether it's been cleared yet.
     frame: WGPUTextureImpl,
     view: WGPUTextureViewImpl,
@@ -408,6 +429,14 @@ impl Gpu {
             height: 0,
             scale: 1.0,
             remade: 0,
+            pending: zeroed(),
+            has_pending: false,
+            computing: zeroed(),
+            has_computing: false,
+            ring: uniform_ring(device),
+            ring_data: zeroed_words(RING_BYTES / 4),
+            ring_used: 0,
+            passes: 0,
             frame: zeroed(),
             view: zeroed(),
             cleared: false,
@@ -522,6 +551,7 @@ impl Gpu {
 
     /// Shows what's been drawn this frame.
     pub fn present(&mut self) {
+        self.send();
         if !self.drawing {
             sdl_delay(16);
             return;
@@ -610,6 +640,8 @@ impl Gpu {
             rows_per_image: height as u32,
             ..WGPUTexelCopyBufferLayout::INIT
         };
+        // After what's recorded is sent: the texture written then.
+        self.send();
         wgpu_queue_write_texture(self.queue, &to, pixels, (width * height * 4) as usize, &layout, &size);
         let at = self.loaded;
         self.textures[at] = texture;
@@ -683,9 +715,8 @@ impl Gpu {
 
     /// Makes every byte of storage buffer `id` 0.
     fn zero(&mut self, id: u32) {
-        let encoder = wgpu_device_create_command_encoder(self.device, &WGPUCommandEncoderDescriptor::INIT);
+        let encoder = self.encoder();
         wgpu_command_encoder_clear_buffer(encoder, self.storage_buffer(id), 0, self.storage_size(id));
-        self.submit(encoder);
     }
 
     /// Room on the GPU for `width` × `height` `T`s, row after row: an image of them.
@@ -730,6 +761,8 @@ impl Gpu {
         }
         let size = (width * height * size_of<T>() + 3) / 4 * 4;
         let d = WGPUBufferDescriptor { usage: STORAGE, size: if size < 4 { 4 } else { size as u64 }, ..WGPUBufferDescriptor::INIT };
+        // What's recorded may use the one that's going.
+        self.send();
         wgpu_buffer_release(self.buffers[at]);
         self.buffers[at] = wgpu_device_create_buffer(self.device, &d);
         self.remade += 1;
@@ -760,6 +793,8 @@ impl Gpu {
     /// Copies `items` into `buffer`, from its start.
     pub fn write<T>(&mut self, buffer: &mut gpu::Buffer<T>, items: &[T]) {
         let size = items.len * size_of<T>();
+        // After what's recorded, which may read what it held before.
+        self.send();
         wgpu_queue_write_buffer(self.queue, self.storage_buffer(buffer.id), 0, items as *, size);
     }
 
@@ -777,9 +812,9 @@ impl Gpu {
             ..WGPUBufferDescriptor::INIT
         };
         let staging = wgpu_device_create_buffer(self.device, &d);
-        let encoder = wgpu_device_create_command_encoder(self.device, &WGPUCommandEncoderDescriptor::INIT);
+        let encoder = self.encoder();
         wgpu_command_encoder_copy_buffer_to_buffer(encoder, self.storage_buffer(buffer.id), 0, staging, 0, size as u64);
-        self.submit(encoder);
+        self.send();
         if !mapped(self.instance, staging, size) {
             @fail("the GPU's buffer couldn't be read");
         }
@@ -826,13 +861,92 @@ impl Gpu {
         self.views[at]
     }
 
-    /// Runs what `encoder` holds.
-    fn submit(&mut self, encoder: WGPUCommandEncoderImpl) {
-        let commands = wgpu_command_encoder_finish(encoder, &WGPUCommandBufferDescriptor::INIT);
+    /// What draws, dispatches and clears are recorded into: the work not sent yet.
+    fn encoder(&mut self) -> WGPUCommandEncoderImpl {
+        self.end_computing();
+        if !self.has_pending {
+            self.pending = wgpu_device_create_command_encoder(self.device, &WGPUCommandEncoderDescriptor::INIT);
+            self.has_pending = true;
+        }
+        self.passes += 1;
+        self.pending
+    }
+
+    /// The compute pass a dispatch is recorded into: the one still open, or a new one. Metal
+    /// makes each pass an encoder of its own, which costs more than the dispatch.
+    fn compute_pass(&mut self) -> WGPUComputePassEncoderImpl {
+        if self.has_computing {
+            self.passes += 1;
+        } else {
+            let encoder = self.encoder();
+            self.computing = wgpu_command_encoder_begin_compute_pass(encoder, &WGPUComputePassDescriptor::INIT);
+            self.has_computing = true;
+        }
+        self.computing
+    }
+
+    /// Ends the compute pass still open, if one is: before anything else is recorded.
+    fn end_computing(&mut self) {
+        if self.has_computing {
+            self.has_computing = false;
+            wgpu_compute_pass_encoder_end(self.computing);
+            wgpu_compute_pass_encoder_release(self.computing);
+        }
+    }
+
+    /// A slice of the uniform ring holding `size` bytes of `words`, for what's recorded next:
+    /// where it starts. Sends what's recorded first if there's no room left, or too many passes.
+    fn uniforms(&mut self, words: *, size: usize) -> u32 {
+        if self.passes >= MAX_PASSES {
+            self.send();
+        }
+        let mut at = (self.ring_used + SLICE_ALIGN - 1) / SLICE_ALIGN * SLICE_ALIGN;
+        if at + size > RING_BYTES {
+            self.send();
+            at = 0;
+        }
+        memcpy(self.ring_data.as_slice_mut() as * + at, words, size);
+        self.ring_used = at + size;
+        at as u32
+    }
+
+    /// Sends what's recorded, its uniforms written first: the GPU runs it, in the order it
+    /// was recorded, before anything sent after.
+    pub fn send(&mut self) {
+        if self.ring_used > 0 {
+            wgpu_queue_write_buffer(self.queue, self.ring, 0, self.ring_data.as_slice() as *, self.ring_used);
+            self.ring_used = 0;
+        }
+        if !self.has_pending {
+            return;
+        }
+        self.end_computing();
+        self.has_pending = false;
+        self.passes = 0;
+        let commands = wgpu_command_encoder_finish(self.pending, &WGPUCommandBufferDescriptor::INIT);
         wgpu_queue_submit(self.queue, 1, &commands);
         wgpu_command_buffer_release(commands);
-        wgpu_command_encoder_release(encoder);
+        wgpu_command_encoder_release(self.pending);
     }
+}
+
+/// The uniform buffer slices of which each draw and dispatch is given.
+fn uniform_ring(device: WGPUDeviceImpl) -> WGPUBufferImpl {
+    let d = WGPUBufferDescriptor {
+        usage: WGPUBufferUsage::Uniform | WGPUBufferUsage::CopyDst,
+        size: RING_BYTES as u64,
+        ..WGPUBufferDescriptor::INIT
+    };
+    wgpu_device_create_buffer(device, &d)
+}
+
+/// `count` words, each 0.
+fn zeroed_words(count: usize) -> List<u32> {
+    let mut words: List<u32> = List::with_capacity(count);
+    for _ in 0..count {
+        words.push(0);
+    }
+    words
 }
 
 fn mapped(instance: WGPUInstanceImpl, buffer: WGPUBufferImpl, size: usize) -> bool {
@@ -1114,8 +1228,8 @@ impl Copy for Bindings {}
 struct Bindings {
     layout: WGPUBindGroupLayoutImpl,
     pipeline_layout: WGPUPipelineLayoutImpl,
-    uniforms: WGPUBufferImpl,
     sampler: WGPUSamplerImpl,
+    /// How many bytes of uniforms it takes: its slice of the ring.
     size: u64,
     /// The bind group made last, kept while what it binds is the same: the uniform buffer
     /// (whose values are written each time, not bound again), the sampler, and the textures
@@ -1131,10 +1245,11 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
     let visible = WGPUShaderStage::Vertex | WGPUShaderStage::Fragment | WGPUShaderStage::Compute;
     let buffer = (kind: WGPUBufferBindingType) => WGPUBufferBindingLayout { type_: kind, ..WGPUBufferBindingLayout::INIT };
     let mut entries: Array<WGPUBindGroupLayoutEntry, 12> = Array::empty();
+    // A slice of the ring, where it starts given with each draw.
     entries.push(WGPUBindGroupLayoutEntry {
         binding: 0,
         visibility: visible,
-        buffer: buffer(WGPUBufferBindingType::Uniform),
+        buffer: WGPUBufferBindingLayout { type_: WGPUBufferBindingType::Uniform, has_dynamic_offset: 1, ..WGPUBufferBindingLayout::INIT },
         ..WGPUBindGroupLayoutEntry::INIT
     });
     entries.push(WGPUBindGroupLayoutEntry {
@@ -1183,12 +1298,6 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
     let pipeline_layout = wgpu_device_create_pipeline_layout(gpu.device, &pipeline_layout_descriptor);
 
     let size = packing.size();
-    let buffer_descriptor = WGPUBufferDescriptor {
-        usage: WGPUBufferUsage::Uniform | WGPUBufferUsage::CopyDst,
-        size,
-        ..WGPUBufferDescriptor::INIT
-    };
-    let uniforms = wgpu_device_create_buffer(gpu.device, &buffer_descriptor);
 
     let sampler_descriptor = WGPUSamplerDescriptor {
         address_mode_u: WGPUAddressMode::ClampToEdge,
@@ -1200,14 +1309,13 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
         ..WGPUSamplerDescriptor::INIT
     };
     let sampler = wgpu_device_create_sampler(gpu.device, &sampler_descriptor);
-    Bindings { layout, pipeline_layout, uniforms, sampler, size, group: zeroed(), made_for: [0; 11], made: false }
+    Bindings { layout, pipeline_layout, sampler, size, group: zeroed(), made_for: [0; 11], made: false }
 }
 
 impl Bindings {
-    /// Writes `packing`'s uniforms, and binds them and what it binds; then `fills`, a
-    /// buffer's `id`, if it's not 0. The bind group made last, if it binds the same.
+    /// Binds a slice of the uniform ring, what `packing` binds, and `fills`, a buffer's `id`,
+    /// if it's not 0: the bind group made last, if it binds the same.
     fn group(&mut self, gpu: &mut Gpu, packing: &Packing, fills: u32) -> WGPUBindGroupImpl {
-        wgpu_queue_write_buffer(gpu.queue, self.uniforms, 0, &packing.words as *, self.size as usize);
         let mut wanted: [u32; 11] = [0; 11];
         wanted[0] = fills;
         let bound = packing.bound.as_slice();
@@ -1233,7 +1341,7 @@ impl Bindings {
     /// A bind group of the uniform buffer, the sampler, what `packing` binds, and `fills`.
     fn make_group(&self, gpu: &mut Gpu, packing: &Packing, fills: u32) -> WGPUBindGroupImpl {
         let mut entries: Array<WGPUBindGroupEntry, 12> = Array::empty();
-        entries.push(WGPUBindGroupEntry { binding: 0, buffer: self.uniforms, size: self.size, ..WGPUBindGroupEntry::INIT });
+        entries.push(WGPUBindGroupEntry { binding: 0, buffer: gpu.ring, size: self.size, ..WGPUBindGroupEntry::INIT });
         entries.push(WGPUBindGroupEntry { binding: 1, sampler: self.sampler, ..WGPUBindGroupEntry::INIT });
         for id in packing.bound.as_slice() {
             let mut entry = WGPUBindGroupEntry { binding: entries.len as u32, ..WGPUBindGroupEntry::INIT };
@@ -1379,8 +1487,8 @@ impl<U> Shader<U> {
             self.load(gpu, self.shader.wgsl, &packing);
         }
         let group = self.bindings.group(gpu, &packing, 0);
-
-        let encoder = wgpu_device_create_command_encoder(gpu.device, &WGPUCommandEncoderDescriptor::INIT);
+        let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize);
+        let encoder = gpu.encoder();
         let attachment = frame_attachment(gpu);
         let pass_descriptor = WGPURenderPassDescriptor {
             color_attachment_count: 1,
@@ -1389,13 +1497,11 @@ impl<U> Shader<U> {
         };
         let pass = wgpu_command_encoder_begin_render_pass(encoder, &pass_descriptor);
         wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
-        let no_offsets: u32 = 0;
-        wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 0, &no_offsets);
+        wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
         wgpu_render_pass_encoder_set_viewport(pass, left, top, right - left, bottom - top, 0.0, 1.0);
         wgpu_render_pass_encoder_draw(pass, 3, 1, 0, 0);
         wgpu_render_pass_encoder_end(pass);
         wgpu_render_pass_encoder_release(pass);
-        gpu.submit(encoder);
     }
 
     fn load(&mut self, gpu: &mut Gpu, wgsl: string, packing: &Packing) {
@@ -1579,8 +1685,8 @@ impl<A, U> Material<A, U> {
             self.load(gpu, &packing);
         }
         let group = self.bindings.group(gpu, &packing, 0);
-
-        let encoder = wgpu_device_create_command_encoder(gpu.device, &WGPUCommandEncoderDescriptor::INIT);
+        let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize);
+        let encoder = gpu.encoder();
         let attachment = frame_attachment(gpu);
         let depth = WGPURenderPassDepthStencilAttachment {
             view: gpu.depth_view,
@@ -1598,14 +1704,12 @@ impl<A, U> Material<A, U> {
         };
         let pass = wgpu_command_encoder_begin_render_pass(encoder, &pass_descriptor);
         wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
-        let no_offsets: u32 = 0;
-        wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 0, &no_offsets);
+        wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
         wgpu_render_pass_encoder_set_vertex_buffer(pass, 0, mesh.vertices, 0, mesh.vertex_bytes);
         wgpu_render_pass_encoder_set_index_buffer(pass, mesh.indices, WGPUIndexFormat::Uint32, 0, mesh.index_count as u64 * 4);
         wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, 1, 0, 0, 0);
         wgpu_render_pass_encoder_end(pass);
         wgpu_render_pass_encoder_release(pass);
-        gpu.submit(encoder);
     }
 
     fn load(&mut self, gpu: &mut Gpu, packing: &Packing) {
@@ -1666,8 +1770,11 @@ pub struct Kernel<T, F> {
     pipeline: WGPUComputePipelineImpl,
     bindings: Bindings,
     /// Where its last run's start and end are written on the GPU, and read back from, if the
-    /// GPU can say: see `time_ms`.
+    /// GPU can say: see `time_ms`. Only a kernel of your own is, one `gpu.fill` keeps
+    /// can't be asked; a timed run has a pass of its own, not shared with the dispatches
+    /// around it.
     timed: bool,
+    can_time: bool,
     queries: WGPUQuerySetImpl,
     resolved: WGPUBufferImpl,
     readable: WGPUBufferImpl,
@@ -1695,6 +1802,7 @@ impl<T, F> Kernel<T, F> {
             pipeline: state.pipeline,
             bindings: state.bindings,
             timed: state.timed,
+            can_time: false,
             queries: state.queries,
             resolved: state.resolved,
             readable: state.readable,
@@ -1721,6 +1829,7 @@ impl<T, F> Kernel<T, F> {
             pipeline: zeroed(),
             bindings: zeroed(),
             timed: false,
+            can_time: true,
             queries: zeroed(),
             resolved: zeroed(),
             readable: zeroed(),
@@ -1796,30 +1905,32 @@ impl<T, F> Kernel<T, F> {
     /// Runs the kernel `len` times, with what `packing` holds, filling buffer `id` (0 for none).
     fn dispatch(&mut self, gpu: &mut Gpu, packing: &Packing, id: u32, len: usize) {
         let group = self.bindings.group(gpu, packing, id);
-        let encoder = wgpu_device_create_command_encoder(gpu.device, &WGPUCommandEncoderDescriptor::INIT);
+        let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize);
+        let groups = (len + 63) / 64;
+        if !self.timed {
+            let pass = gpu.compute_pass();
+            wgpu_compute_pass_encoder_set_pipeline(pass, self.pipeline);
+            wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
+            wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups as u32, 1, 1);
+            return;
+        }
+        // Timed: a pass of its own, its timestamps written at its start and end.
+        let encoder = gpu.encoder();
         let writes = WGPUPassTimestampWrites {
             query_set: self.queries,
             beginning_of_pass_write_index: 0,
             end_of_pass_write_index: 1,
             ..WGPUPassTimestampWrites::INIT
         };
-        let mut pass_descriptor = WGPUComputePassDescriptor::INIT;
-        if self.timed {
-            pass_descriptor.timestamp_writes = &writes as *;
-        }
+        let pass_descriptor = WGPUComputePassDescriptor { timestamp_writes: &writes as *, ..WGPUComputePassDescriptor::INIT };
         let pass = wgpu_command_encoder_begin_compute_pass(encoder, &pass_descriptor);
         wgpu_compute_pass_encoder_set_pipeline(pass, self.pipeline);
-        let no_offsets: u32 = 0;
-        wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 0, &no_offsets);
-        let groups = (len + 63) / 64;
+        wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
         wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups as u32, 1, 1);
         wgpu_compute_pass_encoder_end(pass);
         wgpu_compute_pass_encoder_release(pass);
-        if self.timed {
-            wgpu_command_encoder_resolve_query_set(encoder, self.queries, 0, 2, self.resolved, 0);
-            wgpu_command_encoder_copy_buffer_to_buffer(encoder, self.resolved, 0, self.readable, 0, 16);
-        }
-        gpu.submit(encoder);
+        wgpu_command_encoder_resolve_query_set(encoder, self.queries, 0, 2, self.resolved, 0);
+        wgpu_command_encoder_copy_buffer_to_buffer(encoder, self.resolved, 0, self.readable, 0, 16);
     }
 
     /// Loads the kernel: one that `fills` a buffer, or one that gives nothing.
@@ -1833,7 +1944,7 @@ impl<T, F> Kernel<T, F> {
         };
         self.pipeline = wgpu_device_create_compute_pipeline(gpu.device, &d);
         self.loaded = true;
-        if gpu.timing {
+        if gpu.timing && self.can_time {
             let q = WGPUQuerySetDescriptor { type_: WGPUQueryType::Timestamp, count: 2, ..WGPUQuerySetDescriptor::INIT };
             self.queries = wgpu_device_create_query_set(gpu.device, &q);
             let resolved = WGPUBufferDescriptor {
@@ -1858,6 +1969,8 @@ impl<T, F> Kernel<T, F> {
         if !self.timed {
             return 0.0;
         }
+        // Its timestamps are copied by what's recorded: sent, then read.
+        gpu.send();
         if !mapped(gpu.instance, self.readable, 16) {
             return 0.0;
         }
