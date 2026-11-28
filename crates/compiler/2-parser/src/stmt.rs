@@ -322,6 +322,11 @@ impl Parser<'_> {
         }
         let mutable = self.eat(TokenKind::Mut);
         let name = self.parse_ident("a name for each value")?;
+        // `for x, i in xs`: each value and its place.
+        if self.eat(TokenKind::Comma) {
+            let index = self.parse_ident("a name for each value's place")?;
+            return self.parse_indexed_for(start, mutable, name, index);
+        }
         // `for i = 1, n do`: Lua's, likewise.
         if self.at(TokenKind::Equals) {
             let iterable = self.lua_for(&name)?;
@@ -330,6 +335,51 @@ impl Parser<'_> {
         self.expect(TokenKind::In, "`in` and what to loop over")?;
         let iterable = self.parse_condition()?;
         self.parse_for_body(start, mutable, name, iterable)
+    }
+
+    /// `for x, i in xs { … }`, after the names: the loop over `xs`, with `i` each value's place,
+    /// a `usize` from 0. Written as a count kept beside the loop, read and moved on first thing
+    /// each time round, so a `continue` doesn't skip it:
+    /// `{ let mut count: usize = 0; for x in xs { let i = count; count = count + 1; … } }`.
+    fn parse_indexed_for(
+        &mut self,
+        start: Span,
+        mutable: bool,
+        name: som_ast::Ident,
+        index: som_ast::Ident,
+    ) -> Option<Id<Stmt>> {
+        self.expect(TokenKind::In, "`in` and what to loop over")?;
+        let iterable = self.parse_condition()?;
+        let looped = self.parse_for_body(start.clone(), mutable, name, iterable)?;
+        let span = self.span_from(&start);
+        // A keyword, which no program can write as a name, so it's never mistaken for one of its
+        // own; and a name in C as it's written.
+        let count = som_ast::Ident { name: "loop".into(), span: index.span.clone() };
+        let var = |p: &mut Self| {
+            let path = som_ast::Path { segments: vec![count.clone()] };
+            p.ast.exprs.alloc(Expr::Var(path), index.span.clone())
+        };
+        let usize = self.ast.types.alloc(som_ast::TypeExpr::Primitive(som_lang::Primitive::USize), index.span.clone());
+        let zero = self.ast.exprs.alloc(Expr::Int(0), index.span.clone());
+        let start_count = self.ast.stmts.alloc(
+            Stmt::Let { name: count.clone(), mutable: true, ty: Some(usize), value: zero },
+            index.span.clone(),
+        );
+        let read = var(self);
+        let take = self.ast.stmts.alloc(
+            Stmt::Let { name: index.clone(), mutable: false, ty: None, value: read },
+            index.span.clone(),
+        );
+        let (target, before) = (var(self), var(self));
+        let one = self.ast.exprs.alloc(Expr::Int(1), index.span.clone());
+        let next = self.ast.exprs.alloc(Expr::Binary { op: som_ast::BinOp::Add, lhs: before, rhs: one }, index.span.clone());
+        let assign = self.ast.exprs.alloc(Expr::Assign { target, value: next }, index.span.clone());
+        let move_on = self.ast.stmts.alloc(Stmt::Expr(assign), index.span.clone());
+        if let Stmt::For { body, .. } = self.ast.stmts.get_mut(looped) {
+            body.splice(0..0, [take, move_on]);
+        }
+        let block = self.ast.exprs.alloc(Expr::Block { stmts: vec![start_count, looped], value: None }, span.clone());
+        Some(self.ast.stmts.alloc(Stmt::Expr(block), span))
     }
 
     /// `@for f in Point { … }` among statements: a statement standing for it, which the
