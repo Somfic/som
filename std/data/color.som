@@ -7,6 +7,11 @@
 /// leaves it out.
 pub type Color<N: usize = 3> = distinct Vector<N, f32>;
 
+pub fn rgb(r: f32, g: f32, b: f32) -> Color = vec3(r, g, b) as Color;
+pub fn rgb(hex: u32) -> Color = vec3(((hex >> 16) & 255) as f32 / 255.0, ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0) as Color;
+pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color<4> = vec4(r, g, b, a) as Color<4>;
+pub fn rgba(color: Color, a: f32) -> Color<4> = color.with_alpha(a);
+
 impl Color {
     pub @const BLACK: Color = rgb(0.0, 0.0, 0.0);
     pub @const WHITE: Color = rgb(1.0, 1.0, 1.0);
@@ -21,6 +26,7 @@ impl Color {
     pub @const PURPLE: Color = rgb(0.5, 0.0, 1.0);
     pub @const PINK: Color = rgb(1.0, 0.4, 0.7);
     pub @const BROWN: Color = rgb(0.55, 0.35, 0.15);
+    pub @const TRANSPARENT: Color<4> = rgba(0.0, 0.0, 0.0, 0.0);
 
     /// Light worked out in physical amounts, as the screen shows it: each channel to the power
     /// of 1 / 2.2, the way a screen's brightness goes. Last, after any tone mapping.
@@ -88,8 +94,3 @@ impl<N: usize> Color<N> {
 }
 
 impl<N: usize> Copy for Color<N> {}
-
-pub fn rgb(r: f32, g: f32, b: f32) -> Color = vec3(r, g, b) as Color;
-pub fn rgb(hex: u32) -> Color = vec3(((hex >> 16) & 255) as f32 / 255.0, ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0) as Color;
-pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color<4> = vec4(r, g, b, a) as Color<4>;
-pub fn rgba(color: Color, a: f32) -> Color<4> = color.with_alpha(a);

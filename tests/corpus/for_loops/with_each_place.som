@@ -1,0 +1,44 @@
+// expect: exit 0
+
+/// `for x, i in xs`: each value, and its place, a `usize` from 0. The place moves on first
+/// thing each time round, so `continue` doesn't skip it; on the GPU too.
+use som::gpu;
+
+fn main() -> i32 {
+    let xs = [10, 20, 30, 40];
+    let mut total = 0;
+    for x, i in xs {
+        if i == 1 { continue; }
+        total = total + x * i as i32;
+    }
+    if total != 180 { return 1; }
+    let mut pairs = 0;
+    for a, i in [1, 2] {
+        for b, j in [3, 4] {
+            pairs = pairs + (i * 10 + j) as i32 * a * b;
+        }
+    }
+    if pairs != 152 { return 2; }
+    let mut found: usize = 99;
+    for x, i in xs {
+        if x == 30 {
+            found = i;
+            break;
+        }
+    }
+    if found != 2 { return 3; }
+    let mut names: List<string> = List::empty();
+    names.push("a");
+    names.push("b");
+    let mut last = 0;
+    for name, i in names { last = i; }
+    if last != 1 { return 4; }
+    let weights = [1.0, 2.0, 3.0];
+    let k = (n: usize) => {
+        let mut s = 0.0;
+        for w, i in weights { s = s + w * (i + n) as f32; }
+        s
+    };
+    if gpu::kernel(&k).len == 0 { return 5; }
+    0
+}

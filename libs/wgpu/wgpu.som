@@ -620,7 +620,7 @@ impl Gpu {
         let count = (width * height) as usize;
         let mut bytes: List<u32> = List::with_capacity(count);
         for i in 0..count {
-            let pixel = pixels.get(i) else rgba(0.0, 0.0, 0.0, 0.0);
+            let pixel = pixels.get(i) else Color::TRANSPARENT;
             bytes.push(rgba_bytes(pixel));
         }
         self.load_texture(width, height, bytes.as_slice() as *)
@@ -688,6 +688,30 @@ impl Gpu {
     pub fn image<T>(&mut self, width: usize, height: usize) -> gpu::Image<T> {
         let id = self.storage((width * height * size_of<T>()) as u64);
         gpu::Image { id, width, height }
+    }
+
+    /// Makes `image` the window's size, an item for each pixel, if it isn't already: whether
+    /// it was resized, which leaves what was in it gone. Each frame, for an image the window
+    /// shows: `if gpu.fit(&mut sums) { frame = 0; }`.
+    pub fn fit<T>(&mut self, image: &mut gpu::Image<T>) -> bool {
+        let (width, height) = (self.width as usize, self.height as usize);
+        self.fit_to(image, width, height)
+    }
+
+    /// Like `fit`, an item for each point rather than each pixel: fewer on a screen with more
+    /// pixels to a point, for an image costly to work out.
+    pub fn fit_points<T>(&mut self, image: &mut gpu::Image<T>) -> bool {
+        let width = (self.width as f32 / self.scale) as usize;
+        let height = (self.height as f32 / self.scale) as usize;
+        self.fit_to(image, width, height)
+    }
+
+    fn fit_to<T>(&mut self, image: &mut gpu::Image<T>, width: usize, height: usize) -> bool {
+        if image.width == width && image.height == height {
+            return false;
+        }
+        self.resize(image, width, height);
+        true
     }
 
     /// Makes `image` `width` × `height`, what was in it gone: for one the size of the window,
@@ -1839,7 +1863,7 @@ struct Shape {
 
 @fragment
 fn painted(frag: gpu::Fragment, s: &Shape) -> Color<4> {
-    let clear = rgba(0.0, 0.0, 0.0, 0.0);
+    let clear = Color::TRANSPARENT;
     if s.kind == CIRCLE {
         let d = frag.uv - vec2(0.5, 0.5);
         if d.length > 0.5 {

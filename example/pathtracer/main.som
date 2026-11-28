@@ -219,14 +219,11 @@ fn main() {
     let mut frame: u32 = 0;
     while gpu.frame() {
         // A new size starts again, as many pixels as there are points now.
-        let width = (gpu.width as f32 / gpu.scale) as usize;
-        let height = (gpu.height as f32 / gpu.scale) as usize;
-        if sums.width != width || sums.height != height {
-            gpu.resize(&mut sums, width, height);
+        if gpu.fit_points(&mut sums) {
             frame = 0;
         }
-        let w = width as f32;
-        let h = height as f32;
+        let w = sums.width as f32;
+        let h = sums.height as f32;
         gpu.update(&mut sums, (p, sum) => {
             let mut rng = Random::new(p.x as u32, p.y as u32, frame);
             // Through somewhere in the pixel, so the edges come out smooth.

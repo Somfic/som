@@ -170,7 +170,7 @@ fn monster(uv: Vec2, time: f32, pain: f32, dying: f32, lit: f32) -> Color<4> {
     let shape = body.min(head).min(horn_l).min(horn_r).min(leg_l).min(leg_r).min(arm_l).min(arm_r);
     let alpha = 1.0 - shape.smoothstep(-0.01, 0.02);
     if alpha <= 0.0 || p.y > 1.0 {
-        return rgba(0.0, 0.0, 0.0, 0.0);
+        return Color::TRANSPARENT;
     }
 
     let skin = rgb(0.5, 0.11, 0.07) * (0.75 + 0.25 * noise(vec2((p.x * 12.0).floor(), (p.y * 12.0).floor())));
@@ -223,10 +223,9 @@ impl Copy for Scene {}
 /// The nearest monster at screen position `uv`, if it's nearer than `wall`: its colour,
 /// with alpha 0 where there's none.
 fn monsters(s: &Scene, uv: Vec2, aspect: f32, wall: f32) -> Color<4> {
-    let mut best = rgba(0.0, 0.0, 0.0, 0.0);
+    let mut best = Color::TRANSPARENT;
     let mut nearest = wall;
-    for i in 0..s.monsters.len {
-        let m = s.monsters[i];
+    for m, i in s.monsters {
         if m.dying >= 1.0 {
             continue;
         }

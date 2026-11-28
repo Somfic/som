@@ -1,0 +1,10 @@
+// expect: exit 0
+
+/// `Color::TRANSPARENT`: no colour, and not opaque, so what's under it shows.
+fn main() -> i32 {
+    let clear = Color::TRANSPARENT;
+    if clear.a != 0.0 || clear.r != 0.0 { return 1; }
+    let under = rgb(0.2, 0.4, 0.6);
+    if under.mix(clear.rgb, clear.a).g != 0.4 { return 2; }
+    0
+}
