@@ -95,3 +95,23 @@ pub trait Drop {
 pub trait Eq {
     fn eq(self: &Self, other: &Self) -> bool;
 }
+
+/// A struct or enum whose fields can all be compared can be too: equal if it's the same
+/// variant, and each field is. A type that implements `Eq` itself is compared its own way.
+impl<T: @fields Eq> Eq for T {
+    fn eq(&self, other: &T) -> bool = match self {
+        @for v in T {
+            v(mine) => match other {
+                v(theirs) => {
+                    @for f in v {
+                        if mine.f != theirs.f {
+                            return false;
+                        }
+                    }
+                    true
+                },
+                _ => false,
+            },
+        }
+    };
+}

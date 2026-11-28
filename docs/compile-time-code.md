@@ -558,6 +558,61 @@ pointer passed to C), `i128`, slices by value, enums and optionals by value, sta
 (`ConstHoldsMemory`), but text it gives, kept as `cstr` or `string`, is copied into the
 program. What C keeps of a pinned buffer after the constant points to nothing.
 
+### 4.7c Implementations from fields: `@fields` and `@pub_fields`
+
+**Done.** A trait can say it applies to every struct and enum made of things that have it,
+with a body written once, in som, by reflection. The standard library's `Eq` and `Hash` are
+the first:
+
+```som
+impl<T: @fields Eq> Eq for T {
+    fn eq(&self, other: &T) -> bool = match self {
+        @for v in T {
+            v(mine) => match other {
+                v(theirs) => {
+                    @for f in v { if mine.f != theirs.f { return false; } }
+                    true
+                },
+                _ => false,
+            },
+        }
+    };
+}
+```
+
+- **The bound.** `T: @fields Trait` is on `T`'s fields, not `T`: the implementation is a
+  struct's or enum's (every variant's fields) when each field's type has `Trait`, counting
+  this implementation itself, a field's type parameters read as the type gives them
+  (`Pair<i32>`'s `T` is `i32`). The numbers' built-in operators count (`i32` is `Eq`), and
+  `T?` is `Eq` as `T` is. A raw pointer, a reference or a function never counts: a type
+  holding one says itself what it is (`List`, `Rc`). Checked in `som_typeck::find_impl`, from
+  `Impls::fields`, each struct's field types as written, read lazily through the type's
+  arguments, so lowering and the editor use the same rule.
+- **A type's own implementation comes first**, as for any blanket implementation; that's how a
+  type opts out, or does something else.
+- **Privacy.** `@fields` goes through every field, private ones too, and its methods read them
+  (`check_field_visible` lets them): for traits that compare, hash or copy, showing none of
+  them. `@pub_fields` counts only the fields seen from where the implementation is written,
+  and `@for f in T` in it writes out only those: for traits that show what they find
+  (`Debug`), so a type's private fields stay its own. The parser marks such an `@for`
+  (`Reflected::seen_only`) and leaves the others out (`field_seen`).
+- **Reflecting variants and what they hold.** Among a `match`'s arms, `v(b)` is variant `v`
+  with what it holds bound, `Circle(b__0)`, `Rect { w: b__w, h: b__h }`, and `@for f in v {
+  … b.f … }` goes through its fields, `b.f` written as the binding. Over a generic `T`, a
+  struct is written out too, as the one variant it has: `v(b)` binds all of it, and `b.f`
+  stays a field. So one body serves both. An arm written by reflection that some copies
+  never reach isn't an error (`Ast::reflected_bodies`): `_ => false` above, for a struct.
+- **Hash** hashes the variant's index, then each field; `impl<T: Hash> Hash for &T` hashes
+  what a reference refers to, since a binding of a field that doesn't copy is one.
+
+Anyone can write their own: `impl<T: @fields Count> Count for T { … }`
+(`traits/fields_bound_for_a_trait_of_your_own.som`).
+
+Not done: `@fields` over a type parameter of the function using it (`Pair<T>` where `T: Eq` is
+only a bound, inside a generic function), arrays as fields (no `Eq` for `[T; N]` yet), and
+refusing a `@fields` bound anywhere but a blanket implementation's parameter (it's ignored
+there now).
+
 ### 4.8 Other things left for later
 
 - **Only rerunning what changed.** Constants are worked out again on every check, including

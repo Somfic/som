@@ -1,5 +1,9 @@
 // expect: error InvalidOperands
 
-struct Circle { r: i32 }
+/// A struct holding a raw pointer isn't `Eq` by its fields: comparing the addresses wouldn't
+/// say whether what they point to is the same. It compares only if it implements `Eq` itself.
+struct Block { at: *, len: usize }
 
-fn main() -> i32 { 1 if Circle { r: 1 } == Circle { r: 1 } else 0 }
+fn same(a: &Block, b: &Block) -> bool = *a == *b;
+
+fn main() {}

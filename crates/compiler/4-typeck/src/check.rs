@@ -61,7 +61,7 @@ pub(crate) struct Checker<'a> {
     conversions: HashMap<Id<Expr>, (DefId, Vec<TypeId>)>,
     records: Records,
     /// Every `impl` block, indexed like `Names::impls`.
-    impls: Vec<crate::impls::ImplInfo>,
+    impls: crate::impls::Impls,
     hints: Hints,
     deferred: Deferred,
     value_params: HashMap<DefId, TypeId>,
@@ -178,7 +178,7 @@ impl<'a> Checker<'a> {
             made_dyn: HashMap::new(),
             conversions: HashMap::new(),
             records: Records::default(),
-            impls: Vec::new(),
+            impls: crate::impls::Impls::default(),
             hints: Hints::default(),
             deferred: Deferred::default(),
             value_params: HashMap::new(),
@@ -232,7 +232,7 @@ impl<'a> Checker<'a> {
     /// `member_holds`, in a program already checked, whose impl blocks are `impls`.
     pub(crate) fn member_holds_in(
         mut self,
-        impls: Vec<crate::impls::ImplInfo>,
+        impls: crate::impls::Impls,
         func: Id<Func>,
         receiver: TypeId,
     ) -> Option<bool> {

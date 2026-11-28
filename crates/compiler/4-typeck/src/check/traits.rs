@@ -14,6 +14,40 @@ impl Checker<'_> {
     /// `Self` or `Item`.
     pub(super) fn build_impls(&mut self) {
         let ast = self.ast;
+        // What `@fields` bounds look at: each struct's fields, and the language's traits.
+        for (id, s) in ast.structs.iter() {
+            if s.handle {
+                continue;
+            }
+            let module = self.names.def(self.names.strukt(id)).module;
+            let seen = (s.fields.iter())
+                .map(|f| match f.visibility {
+                    som_ast::Visibility::Public => impls::Seen::Everywhere,
+                    som_ast::Visibility::Module => impls::Seen::InModule(module),
+                    som_ast::Visibility::Private => {
+                        impls::Seen::InFile(f.name.span.source.identifier().to_string())
+                    }
+                })
+                // An enum's variants' fields are its own: as the enum is seen.
+                .chain(s.payload().map(|_| impls::Seen::Everywhere))
+                .collect();
+            let fields = impls::Fields {
+                params: self.names.struct_params(id).to_vec(),
+                types: self.records.structs[id.id].clone(),
+                seen,
+                is_enum: s.is_enum(),
+            };
+            self.impls.fields.insert(self.names.strukt(id), fields);
+        }
+        for &lang in LangTrait::ALL {
+            if let Some(def) = self.names.lang(lang) {
+                self.impls.lang.insert(def, lang);
+            }
+        }
+        // Each impl block's module, in the order `impl_blocks` gives them.
+        let modules: Vec<usize> = (ast.modules.iter().enumerate())
+            .flat_map(|(m, module)| module.items.iter().filter(|i| matches!(i, Item::Impl(_))).map(move |_| m))
+            .collect();
         for (index, block) in impl_blocks(ast).enumerate() {
             let def = &self.names.impls[index];
             let params = def.params.clone();
@@ -92,6 +126,15 @@ impl Checker<'_> {
                 written_types: written,
                 methods: block.methods.clone(),
                 blanket: blanket.map(|param| self.names.bounds(param).to_vec()),
+                fields: blanket.map_or_else(Vec::new, |param| {
+                    (self.names.field_bounds(param).iter()).map(|&(t, _)| t).collect()
+                }),
+                seen_from: blanket
+                    .filter(|&param| self.names.field_bounds(param).iter().any(|&(_, seen)| seen))
+                    .map(|_| impls::Seer {
+                        module: modules[index],
+                        file: block.close.source.identifier().to_string(),
+                    }),
             });
         }
     }
@@ -696,6 +739,13 @@ impl Checker<'_> {
             Ty::Ref { mutable, to } => {
                 let to = self.as_decided(to)?;
                 Some(self.u.intern(Ty::Ref { mutable, to }))
+            }
+            // `Pair<{integer}>` as `Pair<i32>`, for a bound its fields decide; an argument
+            // still unknown stays as it is.
+            Ty::Struct(def, ref args) if !args.is_empty() => {
+                let args: Vec<TypeId> = args.clone();
+                let decided = args.into_iter().map(|a| self.as_decided(a).unwrap_or(a)).collect();
+                Some(self.u.intern(Ty::Struct(def, decided)))
             }
             _ => Some(ty),
         }

@@ -525,9 +525,10 @@ impl Checker<'_> {
                 None => self.u.fresh(VarKind::Any),
             };
         };
+        // A struct is written out too, as the one variant it has.
         let enum_ = match self.u.get(ty) {
             Ty::Struct(def, _) => match self.names.def(*def).kind {
-                DefKind::Struct(s) if self.ast.structs[s].is_enum() => Some(s),
+                DefKind::Struct(s) => Some(s),
                 _ => None,
             },
             _ => None,

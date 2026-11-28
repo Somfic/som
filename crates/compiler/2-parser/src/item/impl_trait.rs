@@ -72,6 +72,10 @@ impl Parser<'_> {
         self.expect(TokenKind::OpenBrace, "an impl block")?;
         let mut members = Members::default();
         self.ctx.impl_block = true;
+        self.ctx.seen_fields_of = (generics.iter())
+            .filter(|g| g.bounds.iter().any(|b| b.on == som_ast::BoundOn::PubFields))
+            .map(|g| g.name.name.clone())
+            .collect();
         let outside = self.when.conditions.len();
         while !self.at_eof() {
             // The end of an `@if` among the members, or of the block.
@@ -107,6 +111,7 @@ impl Parser<'_> {
             self.parse_impl_member(&mut members, &generics)?;
         }
         self.ctx.impl_block = false;
+        self.ctx.seen_fields_of.clear();
         self.expect(TokenKind::CloseBrace, "a closing brace after impl block")?;
         let close = self.previous_span();
         // Every method is generic over the impl's parameters, ahead of its own.

@@ -210,6 +210,7 @@ pub struct Names {
     pub impls: Vec<ImplDef>,
     impl_of: HashMap<Id<Func>, usize>,
     bounds: HashMap<DefId, Vec<DefId>>,
+    field_bounds: HashMap<DefId, Vec<(DefId, bool)>>,
     /// `P: Call<&I::Item, bool>` → the arguments given trait `Call`, for `P`.
     bound_args: HashMap<(DefId, DefId), Vec<Id<TypeExpr>>>,
     /// Anonymous functions → their definitions, parameters, and the variables around them
@@ -263,6 +264,7 @@ impl Names {
             impls: Vec::new(),
             impl_of: HashMap::new(),
             bounds: HashMap::new(),
+            field_bounds: HashMap::new(),
             bound_args: HashMap::new(),
             signatures: HashMap::new(),
             closures: HashMap::new(),
@@ -291,6 +293,10 @@ impl Names {
 
     pub(crate) fn set_bounds(&mut self, param: DefId, traits: Vec<DefId>) {
         self.bounds.insert(param, traits);
+    }
+
+    pub(crate) fn set_field_bounds(&mut self, param: DefId, traits: Vec<(DefId, bool)>) {
+        self.field_bounds.insert(param, traits);
     }
 
     pub(crate) fn set_bound_args(&mut self, param: DefId, trait_: DefId, args: Vec<Id<TypeExpr>>) {
@@ -618,6 +624,12 @@ impl Names {
 
     pub fn bounds(&self, param: DefId) -> &[DefId] {
         self.bounds.get(&param).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// `T: @fields Eq`: the traits each of `T`'s fields has to have, each with whether only
+    /// the fields seen from the implementation count (`@pub_fields`).
+    pub fn field_bounds(&self, param: DefId) -> &[(DefId, bool)] {
+        self.field_bounds.get(&param).map(Vec::as_slice).unwrap_or(&[])
     }
 
     /// What type parameter `param`'s bound gives trait `trait_`: `&I::Item, bool` for `P:

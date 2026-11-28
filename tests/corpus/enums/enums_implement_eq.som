@@ -1,0 +1,49 @@
+// expect: exit 0
+
+/// An enum whose fields all compare implements `Eq` without saying so: it meets a `T: Eq`
+/// bound, and generic code's `==` compares it as `==` does anywhere else. A generic enum
+/// does if what it's given does.
+enum Near {
+    Nothing,
+    Body(u32),
+    Star,
+}
+
+impl Copy for Near {}
+
+enum Colour { Red, Green }
+
+impl Copy for Colour {}
+
+enum Pair<T> {
+    Both(T, T),
+    Neither,
+}
+
+impl<T: Copy> Copy for Pair<T> {}
+
+fn count<T: Eq + Copy>(items: [T; 4], wanted: T) -> i32 {
+    let mut n = 0;
+    for item in items {
+        if item == wanted {
+            n = n + 1;
+        }
+    }
+    n
+}
+
+fn same<T: Eq>(a: &T, b: &T) -> bool = Eq::eq(a, b);
+
+fn main() -> i32 {
+    let near = [Near::Body(1), Near::Star, Near::Body(1), Near::Body(2)];
+    if count(near, Near::Body(1)) != 2 { return 1; }
+    if count(near, Near::Star) != 1 { return 2; }
+    if count(near, Near::Nothing) != 0 { return 3; }
+    let colours = [Colour::Red, Colour::Green, Colour::Green, Colour::Green];
+    if count(colours, Colour::Green) != 3 { return 4; }
+    let pairs = [Pair::Both(1, 2), Pair::Neither, Pair::Both(1, 2), Pair::Both(2, 1)];
+    if count(pairs, Pair::Both(1, 2)) != 2 { return 5; }
+    if !same(&Near::Body(5), &Near::Body(5)) { return 6; }
+    if same(&Near::Body(5), &Near::Star) { return 7; }
+    0
+}

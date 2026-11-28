@@ -155,7 +155,7 @@ pub struct Typed {
     /// that type. Made after whatever else they become but a `T!`.
     made_dyn: HashMap<Id<Expr>, TypeId>,
     /// Every `impl` block, indexed like `Names::impls`.
-    pub impls: Vec<impls::ImplInfo>,
+    pub impls: impls::Impls,
     /// The constant values it was checked with.
     const_values: ConstValues,
     /// The constants without a written type that are numbers written out: each use is the

@@ -157,7 +157,7 @@ impl Checker<'_> {
         // operators have none, and get the defaults.
         if !matches!(self.u.get(base), Ty::Var(_) | Ty::Param(_) | Ty::Error) {
             let mut fitting = Vec::new();
-            for info in &self.impls {
+            for info in self.impls.iter() {
                 let Some(target) = info.target.filter(|_| info.trait_ == Some(trait_)) else {
                     continue;
                 };

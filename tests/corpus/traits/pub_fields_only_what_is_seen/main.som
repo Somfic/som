@@ -1,0 +1,18 @@
+// expect: exit 0
+
+/// `@pub_fields`: only the fields seen from the implementation count, and `@for f in T` in it
+/// goes through only those. `Login`'s `password` stays its own; `Secret`, with no field seen,
+/// is shown as nothing. A private field doesn't need to have the trait: `Opaque`'s `handle`.
+use show;
+
+struct Login { pub user: string, password: string }
+struct Secret { key: string }
+struct Opaque { pub n: i32, handle: * }
+
+fn main() -> i32 {
+    let login = Login { user: "ada", password: "hunter2" };
+    if login.shown() != 3 { return 1; }
+    if (Secret { key: "k" }).shown() != 0 { return 2; }
+    if (Opaque { n: 4, handle: som::mem::null() }).shown() != 1 { return 3; }
+    0
+}

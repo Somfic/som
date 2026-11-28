@@ -4,6 +4,7 @@
 use som_ast::{Func, Id};
 use som_lang::LangTrait;
 use som_resolve::DefId;
+use std::collections::HashMap;
 
 use crate::ty::{Ty, TypeId, TypeTable};
 
@@ -24,6 +25,69 @@ pub struct ImplInfo {
     /// `impl<C: Index> IterRef for C`: the traits a type has to have for it to be the
     /// type's. `None` for one written for a type.
     pub blanket: Option<Vec<DefId>>,
+    /// `impl<T: @fields Eq> Eq for T`: the traits each of a type's fields has to have, for a
+    /// struct's or enum's to be it.
+    pub fields: Vec<DefId>,
+    /// With `@pub_fields`: where it's written, from which only the fields seen count.
+    pub seen_from: Option<Seer>,
+}
+
+/// Where something is written, for what it sees: its module and its file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seer {
+    pub module: usize,
+    pub file: String,
+}
+
+/// Where a field is seen from.
+#[derive(Clone, Debug)]
+pub enum Seen {
+    Everywhere,
+    InModule(usize),
+    InFile(String),
+}
+
+impl Seen {
+    pub fn by(&self, seer: &Seer) -> bool {
+        match self {
+            Seen::Everywhere => true,
+            Seen::InModule(m) => *m == seer.module,
+            Seen::InFile(f) => *f == seer.file,
+        }
+    }
+}
+
+/// Every `impl` block, indexed like `Names::impls`, and what a `@fields` bound looks at.
+#[derive(Clone, Debug, Default)]
+pub struct Impls {
+    pub list: Vec<ImplInfo>,
+    /// Each struct's and enum's fields, as `Fields` says.
+    pub fields: HashMap<DefId, Fields>,
+    /// The language's traits, by definition: what numbers have built in, like `Eq`.
+    pub lang: HashMap<DefId, LangTrait>,
+}
+
+/// A struct's fields (an enum's: its every variant's), written in terms of its `params`.
+#[derive(Clone, Debug)]
+pub struct Fields {
+    pub params: Vec<DefId>,
+    pub types: Vec<TypeId>,
+    /// Where each of `types` is seen from.
+    pub seen: Vec<Seen>,
+    pub is_enum: bool,
+}
+
+impl std::ops::Deref for Impls {
+    type Target = Vec<ImplInfo>;
+    fn deref(&self) -> &Vec<ImplInfo> {
+        &self.list
+    }
+}
+
+impl std::ops::DerefMut for Impls {
+    fn deref_mut(&mut self) -> &mut Vec<ImplInfo> {
+        &mut self.list
+    }
 }
 
 impl ImplInfo {
@@ -80,7 +144,7 @@ fn same(table: &TypeTable, a: TypeId, b: TypeId, resolve: &dyn Fn(TypeId) -> Typ
 /// An implementation written for the type comes first; a blanket one, `impl<C: Index>
 /// IterRef for C`, only if there's none, and only for a type known to meet its bounds.
 pub fn find_impl(
-    impls: &[ImplInfo],
+    impls: &Impls,
     table: &TypeTable,
     trait_: DefId,
     ty: TypeId,
@@ -95,7 +159,7 @@ pub fn find_impl(
 const DEEPEST_BLANKET: usize = 8;
 
 fn find_impl_within(
-    impls: &[ImplInfo],
+    impls: &Impls,
     table: &TypeTable,
     trait_: DefId,
     ty: TypeId,
@@ -136,9 +200,68 @@ fn find_impl_within(
         let bounds = info.blanket.as_ref()?;
         let found = fitting(i, info)?;
         let meets = (bounds.iter())
-            .all(|&b| find_impl_within(impls, table, b, ty, &[], resolve, depth + 1).is_some());
+            .all(|&b| find_impl_within(impls, table, b, ty, &[], resolve, depth + 1).is_some())
+            && (info.fields.is_empty()
+                || fields_have(impls, table, &info.fields, info.seen_from.as_ref(), ty, resolve, depth));
         meets.then_some(found)
     })
+}
+
+/// Whether every field of `ty`, a struct or an enum (its every variant's), has each of `traits`: a field's
+/// type parameters read as what `ty` gives them. A raw pointer or a reference never does: a
+/// type holding one says itself what it is. With `seer`, only the fields it sees count.
+fn fields_have(
+    impls: &Impls,
+    table: &TypeTable,
+    traits: &[DefId],
+    seer: Option<&Seer>,
+    ty: TypeId,
+    resolve: &dyn Fn(TypeId) -> TypeId,
+    depth: usize,
+) -> bool {
+    let Ty::Struct(def, args) = table.get(resolve(ty)) else {
+        return false;
+    };
+    let Some(fields) = impls.fields.get(def) else {
+        return false;
+    };
+    // A field's `T` is what `ty` gives it, itself read as the caller reads it.
+    let given = |t: TypeId| {
+        let t = resolve(t);
+        match table.get(t) {
+            Ty::Param(p) if let Some(i) = fields.params.iter().position(|q| q == p) => {
+                args.get(i).map_or(t, |&a| resolve(a))
+            }
+            _ => t,
+        }
+    };
+    (fields.types.iter().zip(&fields.seen))
+        .filter(|(_, seen)| seer.is_none_or(|s| seen.by(s)))
+        .all(|(&field, _)| {
+            (traits.iter()).all(|&trait_| field_has(impls, table, trait_, field, &given, depth + 1))
+        })
+}
+
+/// Whether field type `ty` has `trait_`.
+fn field_has(
+    impls: &Impls,
+    table: &TypeTable,
+    trait_: DefId,
+    ty: TypeId,
+    resolve: &dyn Fn(TypeId) -> TypeId,
+    depth: usize,
+) -> bool {
+    let lang = impls.lang.get(&trait_).copied();
+    match table.get(resolve(ty)) {
+        Ty::Pointer | Ty::Ptr(_) | Ty::Ref { .. } | Ty::Fn { .. } | Ty::FnItem(..) => false,
+        Ty::Unit | Ty::Error => true,
+        // `T?` compares as `T` does.
+        Ty::Optional(inner) if lang == Some(LangTrait::Eq) => {
+            field_has(impls, table, trait_, *inner, resolve, depth)
+        }
+        t if lang.is_some_and(|l| builtin_operator(t, l)) => true,
+        _ => find_impl_within(impls, table, trait_, ty, &[], resolve, depth).is_some(),
+    }
 }
 
 pub fn substitute(table: &mut TypeTable, ty: TypeId, subst: &[(DefId, TypeId)]) -> TypeId {
@@ -157,7 +280,7 @@ pub(crate) fn substituted(subst: &[(DefId, TypeId)], def: DefId) -> Option<TypeI
 }
 
 /// For concrete types, as lowering has them: `ListIntoIter<i32>::Item` is `i32`.
-pub fn resolve_assoc(table: &mut TypeTable, impls: &[ImplInfo], ty: TypeId) -> TypeId {
+pub fn resolve_assoc(table: &mut TypeTable, impls: &Impls, ty: TypeId) -> TypeId {
     let t = table.get(ty).clone();
     if t.children().is_empty() {
         return ty;
