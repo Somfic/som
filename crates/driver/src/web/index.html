@@ -19,8 +19,13 @@
     const status = document.getElementById('status');
     // The program's arguments: `?arg=one&arg=two`.
     const args = new URLSearchParams(location.search).getAll('arg');
-    const code = await run('{wasm}', { args });
-    status.textContent = code === 0 ? '' : `exited with code ${code}`;
+    try {
+        const code = await run('{wasm}', { args });
+        status.textContent = code === 0 ? '' : `exited with code ${code}`;
+    } catch (e) {
+        status.textContent = `can't run it: ${e.message}`;
+        throw e;
+    }
 </script>
 </body>
 </html>

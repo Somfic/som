@@ -24,6 +24,9 @@ use std::fmt::Display;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// See [`Ast::system`].
+pub type SystemCondition = Arc<dyn Fn(&Ast, Id<Expr>) -> Option<bool> + Send + Sync>;
+
 #[derive(Default)]
 pub struct Ast {
     pub modules: Vec<Module>,
@@ -52,6 +55,10 @@ pub struct Ast {
     /// checked; a function compiled for the GPU (for a shader) takes the GPU's, and the
     /// program on the CPU the other.
     pub gpu_ifs: std::collections::HashMap<Id<Stmt>, bool>,
+    /// Whether a top-level `@if`'s condition holds on the system the program is built for,
+    /// or `None` if it asks anything else: set by whoever loads the program. The branch it
+    /// leaves out is never parsed.
+    pub system: Option<SystemCondition>,
     /// Written out once every module is loaded (`som_parser::expand_reflected`).
     pub reflected: Vec<Reflected>,
     /// `@for f in T { … }` over a generic `T`, among statements: written out for every

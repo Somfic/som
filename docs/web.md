@@ -28,7 +28,17 @@ the web's while compiling too. A constant can call C while compiling only if no 
 `usize` crosses: the compiler's own C is 64-bit.
 
 `@if WEB { … } else { … }` is code for the web alone, as `@if WINDOWS` is for Windows; what
-only some systems have is checked as for them.
+only some systems have is checked as for them. Around items, it picks what a file declares:
+the other branch isn't even read, so it can name headers and libraries only other systems
+have.
+
+```som
+@if WEB {
+    use extern "webgpu.js" from "webgpu.h";
+} else {
+    use extern "wgpu_native" from "webgpu.h";
+}
+```
 
 ## JavaScript
 
@@ -63,9 +73,15 @@ export function now() {
 Its functions are the web's alone: calling one elsewhere needs an `@if WEB`, and a constant
 can't call one while compiling.
 
+A module's functions are named as som names them: `fn set_title` is `export function
+set_title`. `extern "canvas.js" from "canvas.h"` takes the declarations from a C header
+instead, which sits beside the `.som` file too; its functions are exported by their som
+names, `wgpu_create_instance` for `wgpuCreateInstance`.
+
 What crosses is WebAssembly's numbers: integers up to 32 bits, `f32` and `f64` are JavaScript
 numbers; `i64` and `u64` are BigInts; `bool` is 0 or 1. A pointer is a number, a place in the
-program's memory, which the global `som` reads:
+program's memory, which the global `som` reads. A struct is passed as a pointer to it, unless
+it has one field, which is passed as that field.
 
 | `som.`                    |                                               |
 |---------------------------|-----------------------------------------------|
@@ -73,11 +89,30 @@ program's memory, which the global `som` reads:
 | `bytes(pointer, length)`  | a `Uint8Array` over that memory               |
 | `view()`                  | a `DataView` over all of it                   |
 | `memory`                  | the `WebAssembly.Memory`                      |
+| `call(pointer, …args)`    | calls the program's function `f as *` is      |
+| `alloc(length)`, `free(pointer)` | memory of its own, as `malloc` gives   |
 
 Take text as a `cstr` (`text.c_str`), and other memory as a pointer and a length.
 
-## Not yet
+An `async` function pauses the program until it's done, and the page goes on meanwhile:
 
-- The page updates when the program ends: one that runs forever, like a game's loop, would
-  freeze it. Games need the loop to give the browser each frame back.
-- `libs/wgpu` doesn't run in a browser yet.
+```js
+export async function sleep(ms) {
+    await new Promise((done) => setTimeout(done, ms));
+}
+```
+
+A program pauses with WebAssembly's JavaScript Promise Integration (JSPI), which Chrome and
+Edge have; elsewhere, a page whose program has an `async` function says it can't run it.
+
+## The GPU
+
+`libs/wgpu` runs in a browser that has WebGPU and JSPI. Its window is a canvas at the top of
+the page, its keyboard and mouse the page's; what's drawn is WebGPU's, the browser's own.
+`webgpu.js` gives it WebGPU's C API (`webgpu.h`, beside it) on `navigator.gpu`, and `sdl.js`
+the part of SDL it uses. A loop of frames pauses at each `gpu.present()` until the browser
+draws the next, so the page goes on; what wgpu-native waits for, a device or a buffer read
+back, the program pauses for.
+
+The mouse can only be grabbed (`gpu.grab_mouse()`) once the canvas is clicked: a page can't
+before. Escape ends the program, as it closes the window elsewhere.

@@ -19,7 +19,7 @@ use crate::report::RecoveryLevel;
 use crate::{ParseError, Parser, StmtOrExpr};
 
 /// What can start an item: an `@for` whose body starts with one is over items.
-const ITEM_START: &[TokenKind] = &[
+pub(crate) const ITEM_START: &[TokenKind] = &[
     TokenKind::Fn,
     TokenKind::Impl,
     TokenKind::Struct,
