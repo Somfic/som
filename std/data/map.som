@@ -15,7 +15,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
 
     pub fn with_capacity(size: usize) -> Self {
         // min/starting capacity is 16
-        let size = usize::biggest(16, size);
+        let size = usize::max(16, size);
 
         let mut keys = Alloc::filled(size, none);
 

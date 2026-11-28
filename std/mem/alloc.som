@@ -21,7 +21,7 @@ impl<T> Alloc<T> {
 
     // Doubles capacity
     pub fn grow(&mut self) {
-        .resize(usize::biggest(4, .capacity * 2));
+        .resize(usize::max(4, .capacity * 2));
     }
 
     // Resizes capacity
