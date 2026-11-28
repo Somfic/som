@@ -1,0 +1,21 @@
+// expect: exit 7
+
+/// An `async` function of a JavaScript module pauses the program until it's done; one can
+/// call back into the program by the function's pointer. Declared only on the web.
+@if WEB {
+    extern "wait.js" {
+        fn sleep(ms: i32);
+        fn later(callback: *, value: i32) -> i32;
+    }
+}
+
+fn add_one(n: i32) -> i32 = n + 1;
+
+fn main() -> i32 {
+    @if WEB {
+        wait::sleep(5);
+        return wait::later(add_one as *, 6);
+    } else {
+        return add_one(6);
+    }
+}

@@ -534,7 +534,10 @@ impl Target {
     pub fn link_flags(&self) -> &'static [&'static str] {
         match self.os() {
             Os::Linux => &["-lm"],
-            Os::MacOs | Os::Windows | Os::Web => &[],
+            // What JavaScript modules call back into it with: its function pointers, and
+            // memory to pass what doesn't fit in a number.
+            Os::Web => &["-Wl,--export-table", "-Wl,--export=malloc", "-Wl,--export=free"],
+            Os::MacOs | Os::Windows => &[],
         }
     }
 

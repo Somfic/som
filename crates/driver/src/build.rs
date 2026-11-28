@@ -246,7 +246,7 @@ const RUN_WASI: &str = include_str!("run_wasi.mjs");
 pub fn command(checked: &Checked, executable: &Path, args: &[String]) -> Command {
     if checked.toolchain.target.os() == toolchain::Os::Web {
         let mut cmd = Command::new(WASM_RUNNER);
-        cmd.args(["--no-warnings", "--input-type=module", "-e", RUN_WASI, "--"])
+        cmd.args(["--no-warnings", "--experimental-wasm-jspi", "--input-type=module", "-e", RUN_WASI, "--"])
             .arg(executable)
             .args(args);
         return cmd;

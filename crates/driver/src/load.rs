@@ -174,6 +174,7 @@ pub fn load_with(
         overlay: overlay.clone(),
         ..Loader::default()
     };
+    loader.ast.system = Some(targets::system_condition(toolchain.target.os()));
     // A file in the standard library is checked as part of it: the program is the standard
     // library itself, loaded once, as `som`, around an empty program in its folder (where
     // imported headers are cached, in `.build/imports/`).

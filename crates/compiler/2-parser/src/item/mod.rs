@@ -5,6 +5,7 @@ mod externs;
 mod func;
 mod impl_trait;
 mod struct_enum;
+mod when;
 
 use som_ast::{Alias, Const, Expr, Func, Id, Ident, Item, Use, Visibility};
 use som_base::message::code;
@@ -39,6 +40,8 @@ impl Parser<'_> {
         while !self.at_eof() {
             if self.at_item_for(false) {
                 self.expand_for();
+            } else if self.at_item_if() {
+                self.parse_item_if();
             } else if self.at_item() {
                 self.parse_item();
             } else {
@@ -125,6 +128,10 @@ impl Parser<'_> {
             // Items may be interleaved with the statements.
             if self.at_item_for(false) {
                 self.expand_for();
+                continue;
+            }
+            if self.at_item_if() {
+                self.parse_item_if();
                 continue;
             }
             if self.at_item() {

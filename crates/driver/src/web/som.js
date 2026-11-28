@@ -9,6 +9,7 @@
 // beside it, and is loaded and given to it. Its functions get the program's numbers: an
 // `i64` is a BigInt; a pointer is a number, a place in the program's memory, which
 // `globalThis.som` reads: `som.text(pointer)` for a `cstr`, `som.bytes(pointer, length)`.
+// An `async` one pauses the program until it's done.
 
 const ESUCCESS = 0;
 const EBADF = 8;
@@ -46,8 +47,10 @@ class Output {
     }
 }
 
-/// What a JavaScript module's functions read the program's memory with, as `som`.
-export function memoryHelpers(memory) {
+/// What a JavaScript module's functions reach the program with, as `som`: its memory, and
+/// its functions by pointer.
+export function helpers(instance) {
+    const { memory, malloc, free, __indirect_function_table: table } = instance.exports;
     const decoder = new TextDecoder();
     return {
         get memory() {
@@ -62,18 +65,33 @@ export function memoryHelpers(memory) {
             while (bytes[end] !== 0) end++;
             return decoder.decode(bytes.subarray(pointer, end));
         },
+        /// Calls the program's function `pointer` points to (`f as *`).
+        call: (pointer, ...args) => table.get(pointer)(...args),
+        /// `length` bytes of the program's memory, for `free` to give back.
+        alloc: (length) => malloc(length),
+        free: (pointer) => free(pointer),
     };
 }
 
-/// The JavaScript modules `module` imports functions from, loaded from beside `base`.
-async function jsModules(module, base) {
+/// The JavaScript modules `module` imports functions from, loaded from beside `base`. An
+/// `async` function pauses the program until it's done (with JSPI): `paused` says if any is.
+export async function jsModules(module, base) {
     const modules = {};
+    let paused = false;
     for (const { module: name } of WebAssembly.Module.imports(module)) {
-        if (name.endsWith('.js') && !(name in modules)) {
-            modules[name] = await import(new URL(name, base));
+        if (!name.endsWith('.js') || name in modules) continue;
+        const loaded = { ...(await import(new URL(name, base))) };
+        for (const [key, value] of Object.entries(loaded)) {
+            if (value?.constructor?.name !== 'AsyncFunction') continue;
+            if (!('Suspending' in WebAssembly)) {
+                throw new Error(`${name}'s ${key} is async, which needs a browser that can pause WebAssembly (JSPI)`);
+            }
+            loaded[key] = new WebAssembly.Suspending(value);
+            paused = true;
         }
+        modules[name] = loaded;
     }
-    return modules;
+    return { modules, paused };
 }
 
 /// Runs the program at `url`, with `args` after its name: its exit code.
@@ -179,15 +197,18 @@ export async function run(url, { args = [], env = {}, output = document.getEleme
 
     const base = new URL(url, location.href);
     const module = await WebAssembly.compile(await (await fetch(base)).arrayBuffer());
+    const { modules, paused } = await jsModules(module, base);
     const instance = await WebAssembly.instantiate(module, {
-        ...(await jsModules(module, base)),
+        ...modules,
         wasi_snapshot_preview1: unsupported,
     });
     memory = instance.exports.memory;
-    globalThis.som = memoryHelpers(memory);
+    globalThis.som = helpers(instance);
+    // Where a function can pause it, it runs as a promise, and the page goes on meanwhile.
+    const start = paused ? WebAssembly.promising(instance.exports._start) : instance.exports._start;
     let code = 0;
     try {
-        instance.exports._start();
+        await start();
     } catch (e) {
         if (e instanceof Exit) {
             code = e.code;

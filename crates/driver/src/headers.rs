@@ -121,9 +121,18 @@ pub fn import(
         if let Some((header, span)) = header
             && imported.insert(name.clone())
         {
+            // A JavaScript module, and its header, sit beside the file that names them; its
+            // functions are declared with its path, which the library check finds it by.
+            let beside = (library.as_deref())
+                .filter(|l| som_lang::is_js_module(l))
+                .and_then(|_| Path::new(span.source.identifier()).parent())
+                .map(Path::to_path_buf);
+            let js_path = (beside.as_ref().zip(library.as_deref()))
+                .map(|(dir, library)| dir.join(library).display().to_string());
             let import = HeaderImport {
-                library: library.as_deref(),
+                library: js_path.as_deref().or(library.as_deref()),
                 header: &header,
+                beside: beside.as_deref(),
                 span,
                 root: &root,
                 toolchain,
@@ -138,6 +147,8 @@ pub fn import(
 struct HeaderImport<'a> {
     library: Option<&'a str>,
     header: &'a str,
+    /// Where the header is looked for first: beside a JavaScript module's `.som` file.
+    beside: Option<&'a Path>,
     span: Span,
     root: &'a Path,
     toolchain: &'a Toolchain,
@@ -168,7 +179,9 @@ impl HeaderImport<'_> {
     /// The header's declarations as som source, from the cache if they're still current,
     /// and where they're kept.
     fn import(&self, module_name: &str) -> Result<(String, PathBuf), LoadError> {
-        let path = find_header(self.header, self.root, self.toolchain).map_err(|searched| {
+        let beside = (self.beside.map(|dir| dir.join(self.header))).filter(|path| path.is_file());
+        let found = beside.ok_or(()).or_else(|()| find_header(self.header, self.root, self.toolchain));
+        let path = found.map_err(|searched| {
             LoadError::HeaderNotFound {
                 header: self.header.to_string(),
                 span: self.span.clone(),

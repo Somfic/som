@@ -1,12 +1,43 @@
-use extern "wgpu_native" from "webgpu.h";
-use extern "SDL3" from "SDL3/SDL.h";
+@if WEB {
+    // In a browser, WebGPU's C API is the page's own, `navigator.gpu`, and the window is a
+    // canvas: `webgpu.js` and `sdl.js`, beside this file, give what's used of each.
+    use extern "webgpu.js" from "webgpu.h";
+    extern "webgpu.js" {
+        fn wgpuQueueGetTimestampPeriod(queue: WGPUQueueImpl) -> f32;
+    }
+    extern struct SDLWindow;
+    use extern "sdl.js" {
+        fn sdl_init(flags: u32) -> bool;
+        fn sdl_quit();
+        fn sdl_create_window(title: cstr, w: i32, h: i32, flags: u64) -> SDLWindow;
+        fn sdl_destroy_window(window: SDLWindow);
+        fn sdl_raise_window(window: SDLWindow) -> bool;
+        fn sdl_get_window_size(window: SDLWindow, w: &mut i32, h: &mut i32) -> bool;
+        fn sdl_get_window_size_in_pixels(window: SDLWindow, w: &mut i32, h: &mut i32) -> bool;
+        fn sdl_poll_event(event: *) -> bool;
+        fn sdl_get_keyboard_state(numkeys: &mut i32) -> *;
+        fn sdl_get_mouse_state(x: &mut f32, y: &mut f32) -> u32;
+        fn sdl_get_relative_mouse_state(x: &mut f32, y: &mut f32) -> u32;
+        fn sdl_set_window_relative_mouse_mode(window: SDLWindow, enabled: bool) -> bool;
+        fn sdl_get_ticks() -> u64;
+        fn sdl_delay(ms: u32);
+    }
+} else {
+    use extern "wgpu_native" from "webgpu.h";
+    use extern "SDL3" from "SDL3/SDL.h";
+    extern {
+        /// wgpu-native's own, from `wgpu.h`: nanoseconds a timestamp's tick is.
+        fn wgpuQueueGetTimestampPeriod(queue: WGPUQueueImpl) -> f32;
+    }
+}
 use som::mem;
 use som::io;
 use som::gpu;
 
 //! A window to draw to and a GPU to work things out on: SDL3 for the window and its input,
 //! wgpu (wgpu-native) for the GPU, both imported from their headers (`brew install
-//! wgpu-native sdl3`). Shaders and kernels are som closures, compiled to WGSL while compiling
+//! wgpu-native sdl3`). Built for the web, the browser's WebGPU draws to a canvas on the page,
+//! where a browser that has WebGPU and can pause WebAssembly (JSPI) runs it. Shaders and kernels are som closures, compiled to WGSL while compiling
 //! (`gpu::shader`, `gpu::kernel`) and loaded the first time they run.
 //!
 //! ```
@@ -211,10 +242,13 @@ fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl) -> WGPUDevi
 }
 
 /// A surface to draw to `window` with: its Metal layer on macOS, its window handle on
-/// Windows, and on Linux its Wayland surface, or its X11 window where SDL isn't on Wayland.
+/// Windows, on Linux its Wayland surface, or its X11 window where SDL isn't on Wayland, and
+/// on the web the page's canvas.
 fn window_surface(instance: WGPUInstanceImpl, window: SDLWindow) -> WGPUSurfaceImpl {
     let mut descriptor: WGPUSurfaceDescriptor = zeroed();
-    @if MACOS {
+    @if WEB {
+        return wgpu_instance_create_surface(instance, &descriptor);
+    } else @if MACOS {
         let mut source: WGPUSurfaceSourceMetalLayer = zeroed();
         source.chain.s_type = WGPUSType::SurfaceSourceMetalLayer as i32;
         source.layer = sdl_metal_get_layer(sdl_metal_create_view(window));
@@ -728,8 +762,6 @@ fn got_mapped(status: i32, message: WGPUStringView, into: *, unused: *) {
 
 extern {
     fn memcpy(to: *, from: *, count: usize) -> *;
-    /// wgpu-native's own, from `wgpu.h`: nanoseconds a timestamp's tick is.
-    fn wgpuQueueGetTimestampPeriod(queue: WGPUQueueImpl) -> f32;
 }
 
 impl Drop for Gpu {

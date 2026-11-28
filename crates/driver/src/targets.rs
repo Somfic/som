@@ -205,6 +205,11 @@ fn os_variant(ast: &Ast, expr: Id<Expr>) -> Option<Os> {
         .flatten()
 }
 
+/// Whether a top-level `@if`'s condition holds on `os`: `None` if it asks anything else.
+pub fn system_condition(os: Os) -> som_ast::SystemCondition {
+    Arc::new(move |ast, condition| Some(systems_of(ast, condition)?.contains(os)))
+}
+
 /// Decides each statement `@if` that only asks which system it is, for `os`: the branch
 /// for other systems is left out of resolving and everything after.
 pub fn decide(ast: &mut Ast, os: Os) {
