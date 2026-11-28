@@ -1,0 +1,15 @@
+// expect: exit 0
+
+/// `mem::swap` swaps what two places hold, neither dropped: values that copy or not.
+use som::mem;
+fn main() -> i32 {
+    let mut a: string = "first";
+    let mut b: string = "second";
+    mem::swap(&mut a, &mut b);
+    if a != "second" || b != "first" { return 1; }
+    let mut x = 1;
+    let mut y = 2;
+    mem::swap(&mut x, &mut y);
+    if x != 2 || y != 1 { return 2; }
+    0
+}

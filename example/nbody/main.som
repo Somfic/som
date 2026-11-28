@@ -1,5 +1,6 @@
 use som::gpu;
 use wgpu;
+use som::mem;
 
 // A disk of dust round a star, simulated on the GPU: every grain pulled by the star and by
 // every other grain, grains that meet and are bound becoming one heavier body, a planet in
@@ -29,7 +30,7 @@ use wgpu;
 /// the outer's following Kepler.
 @const STAR_GM: f32 = TURN_RAD_PER_S * TURN_RAD_PER_S * INNER_RADIUS * INNER_RADIUS * INNER_RADIUS;
 @const DISK_MASS_OF_STAR: f32 = 0.1;
-@const GRAIN_GM: f32 = DISK_MASS_OF_STAR * STAR_GM / 8192.0;
+@const GRAIN_GM: f32 = DISK_MASS_OF_STAR * STAR_GM / BODIES as f32;
 @const SOFTENING: f32 = 1.5;
 @const STAR_SOFTENING: f32 = 1.0;
 /// A body that comes this near the star is swallowed, and the star flares in its colour.
@@ -554,16 +555,46 @@ fn advance(index: usize, bodies: &gpu::Buffer<Body>, step_s: f32, visual_step_s:
     advanced(index, me, bodies.get(partner_index), pulled, nearest, step_s, visual_step_s)
 }
 
-/// A round dot on `cells`, `across` cells wide, soft toward its edge, `shine` bright in the
-/// middle as `power` falls off, lit from `lit_by`.
-fn splat(cells: &gpu::Atomic<u32>, g: Grid, at: Vec2, across: f32, shine: f32, tint: f32, power: f32, lit_by: Vec2, roundness: f32) {
-    for y in ((at.y - across).floor() as i32).max(0)..((at.y + across).ceil() as i32 + 1).min(g.height as i32) {
-        for x in ((at.x - across).floor() as i32).max(0)..((at.x + across).ceil() as i32 + 1).min(g.width as i32) {
-            let light = dot_light(vec2(x as f32, y as f32) - at, across, shine, power, lit_by, roundness);
+/// A round dot counted into the cells: where its middle is and how many cells across, how
+/// bright in the middle, its tint (0 a grain, 1 a planet), how its brightness falls off toward
+/// its edge, and, for a ball, how round it is and which way the star is.
+pub struct Dot {
+    pub at: Vec2,
+    pub across: f32,
+    pub shine: f32,
+    pub tint: f32,
+    pub power: f32,
+    pub lit_by: Vec2,
+    pub roundness: f32,
+}
+
+impl Copy for Dot {}
+
+/// A flat dot falling off evenly, given where, how wide and how bright with `..`.
+@const FLAT: Dot = Dot { at: vec2(0.0, 0.0), across: 1.0, shine: 0.0, tint: 0.0, power: 1.0, lit_by: vec2(0.0, 0.0), roundness: 0.0 };
+
+/// The cells within `reach` of `at` along a side of the grid `cells` long: from the first,
+/// `x`, up to (not with) the last, `y`.
+fn span(at: f32, reach: f32, cells: u32) -> Vec2i {
+    vec2i(((at - reach).floor() as i32).max(0), ((at + reach).ceil() as i32 + 1).min(cells as i32))
+}
+
+/// The first word of cell `x`, `y`.
+fn cell(g: Grid, x: i32, y: i32) -> usize = 4 * (y as usize * g.width as usize + x as usize);
+
+/// Cell `x`, `y`'s middle.
+fn point(x: i32, y: i32) -> Vec2 = vec2(x as f32, y as f32);
+
+/// `dot` counted into `cells`.
+fn splat(cells: &gpu::Atomic<u32>, g: Grid, dot: Dot) {
+    let rows = span(dot.at.y, dot.across, g.height);
+    let columns = span(dot.at.x, dot.across, g.width);
+    for y in rows.x..rows.y {
+        for x in columns.x..columns.y {
+            let light = dot_light(point(x, y) - dot.at, dot.across, dot.shine, dot.power, dot.lit_by, dot.roundness);
             if light > 0.0 {
-                let cell = 4 * (y as usize * g.width as usize + x as usize);
-                cells.add(cell, light as u32);
-                cells.add(cell + 1, (light * tint) as u32);
+                cells.add(cell(g, x, y), light as u32);
+                cells.add(cell(g, x, y) + 1, (light * dot.tint) as u32);
             }
         }
     }
@@ -572,11 +603,15 @@ fn splat(cells: &gpu::Atomic<u32>, g: Grid, at: Vec2, across: f32, shine: f32, t
 /// The strip behind a planet `across` cells wide at `at`, away from the star, shadowed.
 fn cast_shadow(cells: &gpu::Atomic<u32>, g: Grid, at: Vec2, across: f32, away: Vec2) {
     let end = at + away * (across * SHADOW_LENGTH_PER_CELL);
-    for y in ((at.y.min(end.y) - across).floor() as i32).max(0)..((at.y.max(end.y) + across).ceil() as i32 + 1).min(g.height as i32) {
-        for x in ((at.x.min(end.x) - across).floor() as i32).max(0)..((at.x.max(end.x) + across).ceil() as i32 + 1).min(g.width as i32) {
-            let dark = shadow_at(vec2(x as f32, y as f32) - at, across, away);
+    let middle = (at + end) * 0.5;
+    let half = (end - at) * 0.5;
+    let rows = span(middle.y, half.y.abs() + across, g.height);
+    let columns = span(middle.x, half.x.abs() + across, g.width);
+    for y in rows.x..rows.y {
+        for x in columns.x..columns.y {
+            let dark = shadow_at(point(x, y) - at, across, away);
             if dark > 0 {
-                cells.max(4 * (y as usize * g.width as usize + x as usize) + 2, dark);
+                cells.max(cell(g, x, y) + 2, dark);
             }
         }
     }
@@ -585,11 +620,13 @@ fn cast_shadow(cells: &gpu::Atomic<u32>, g: Grid, at: Vec2, across: f32, away: V
 /// Round a planet `across` cells wide at `at`, the dust behind it bent toward it.
 fn cast_lens(cells: &gpu::Atomic<u32>, g: Grid, at: Vec2, across: f32) {
     let reach = across * LENS_REACH;
-    for y in ((at.y - reach).floor() as i32).max(0)..((at.y + reach).ceil() as i32 + 1).min(g.height as i32) {
-        for x in ((at.x - reach).floor() as i32).max(0)..((at.x + reach).ceil() as i32 + 1).min(g.width as i32) {
-            let bend = lens_at(vec2(x as f32, y as f32) - at, across);
+    let rows = span(at.y, reach, g.height);
+    let columns = span(at.x, reach, g.width);
+    for y in rows.x..rows.y {
+        for x in columns.x..columns.y {
+            let bend = lens_at(point(x, y) - at, across);
             if bend > 0 {
-                cells.max(4 * (y as usize * g.width as usize + x as usize) + 3, bend);
+                cells.max(cell(g, x, y) + 3, bend);
             }
         }
     }
@@ -611,14 +648,14 @@ fn count_body(cells: &gpu::Atomic<u32>, g: Grid, index: u32, body: Body, seen_s:
     let at = cell_index(g, on_screen(g, body.pos));
     let from_star = at - cell_index(g, vec2(0.0, 0.0));
     let away = from_star * (1.0 / from_star.length.max(0.001));
-    let lit_by = away * -1.0;
-    let roundness = across.smoothstep(ROUND_FROM_CELLS, ROUND_BY_CELLS);
+    let dot = Dot { at, across, shine, tint, lit_by: away * -1.0, roundness: across.smoothstep(ROUND_FROM_CELLS, ROUND_BY_CELLS), ..FLAT };
+    // A streak of where it was a moment ago, fading behind it.
     let streak = on_screen(g, body.vel) * (DISK_SECONDS_PER_SECOND * STREAK_S * g.cells_per_px);
     let samples = (streak.length / (across * STREAK_OVERLAP)).ceil().clamp(1.0, MOST_STREAK_SAMPLES) as i32;
     let overlap = if samples > 1 { STREAK_OVERLAP } else { 1.0 };
     for n in 0..samples {
         let along = n as f32 / samples as f32;
-        splat(cells, g, at - streak * along, across, shine * overlap * (1.0 - along).pow(1.5), tint, 1.0, lit_by, roundness);
+        splat(cells, g, Dot { at: at - streak * along, shine: shine * overlap * (1.0 - along).pow(1.5), ..dot });
     }
     let planet = body.mass > 0.0;
     if body.shown > SHADOWING_MASS && planet {
@@ -631,7 +668,7 @@ fn count_body(cells: &gpu::Atomic<u32>, g: Grid, index: u32, body: Body, seen_s:
     if body.flash > GONE_FLASH {
         let flare = if body.nearest == INTO_STAR { STAR_FLARE_SCALE } else { 1.0 };
         let wide = across + GLOW_CELLS_PER_FLASH * body.flash * flare;
-        splat(cells, g, at, wide, GLOW_SHINE_PER_FLASH * body.flash * shown, tint, 2.0, lit_by, 0.0);
+        splat(cells, g, Dot { at, across: wide, shine: GLOW_SHINE_PER_FLASH * body.flash * shown, tint, power: 2.0, ..FLAT });
     }
     // The sparks its last merge threw off, flying out and slowing.
     if body.spark_age < SPARK_SPAN_S * 1.3 {
@@ -640,45 +677,28 @@ fn count_body(cells: &gpu::Atomic<u32>, g: Grid, index: u32, body: Body, seen_s:
             let s = spark(k, index, body.mass as u32, body.spark_age, body.sparks, body.vel);
             if s.z > 0.0 {
                 let middle = cell_index(g, on_screen(g, body.pos + vec2(s.x, s.y)));
-                splat(cells, g, middle, SPARK_CELLS, s.z, tint, 1.0, lit_by, 0.0);
+                splat(cells, g, Dot { at: middle, across: SPARK_CELLS, shine: s.z, tint, ..FLAT });
             }
         }
     }
 }
 
-/// A buffer of bodies by its `id`: the same buffer, another handle on it.
-fn handle(id: u32) -> gpu::Buffer<Body> = gpu::Buffer { id, len: BODIES };
-
 fn main() {
     let mut gpu = wgpu::Gpu::open("dust", 1280, 800);
-    let first: gpu::Buffer<Body> = gpu.buffer(BODIES);
-    let second: gpu::Buffer<Body> = gpu.buffer(BODIES);
+    // The bodies as they are, and as the next step makes them: swapped after each.
+    let mut now: gpu::Buffer<Body> = gpu.buffer(BODIES);
+    let mut next: gpu::Buffer<Body> = gpu.buffer(BODIES);
     let mut cells: gpu::Atomic<u32> = gpu.atomics(MAX_CELLS * 4);
     let words = cells.plain();
-    // The one the next step reads, and the one it fills: swapped after each.
-    let mut reads = first.id;
-    let mut fills = second.id;
-    let mut lay_down = wgpu::Kernel::empty();
-    let mut step = wgpu::Kernel::empty();
-    let mut count_in = wgpu::Kernel::empty();
-    let mut picture = wgpu::Shader::empty();
-    let mut generation: u32 = 1;
+    let mut generation: u32 = 0;
     let mut frames_run: i32 = 0;
-    let mut fresh = true;
     // When the disk was last laid down, by the wall's clock.
     let mut laid_s = gpu.time();
     while gpu.frame() {
-        if gpu.pressed(wgpu::Key::R) {
+        if frames_run == 0 || gpu.pressed(wgpu::Key::R) {
             generation = generation + 1;
-            fresh = true;
-        }
-        if fresh {
-            let mut into = handle(fills);
-            lay_down.fill(&mut gpu, &mut into, (i) => laid_down(i, generation));
-            fills = reads;
-            reads = into.id;
+            gpu.fill(&mut now, (i) => laid_down(i, generation));
             frames_run = 0;
-            fresh = false;
             laid_s = gpu.time();
         }
         // This frame's time on the disk, and the run-ahead's while it lasts, in steps.
@@ -686,28 +706,21 @@ fn main() {
         let ahead = if frames_run < RUN_AHEAD_FRAMES { RUN_AHEAD_STEPS * LONGEST_STEP_S } else { 0.0 };
         let disk_s = frame_s * DISK_SECONDS_PER_SECOND + ahead;
         let count = ((disk_s / LONGEST_STEP_S).ceil() as i32).clamp(1, MOST_STEPS);
-        let step_s = disk_s / count as f32;
-        let visual_step_s = frame_s / count as f32;
+        let (step_s, visual_step_s) = (disk_s / count as f32, frame_s / count as f32);
         for n in 0..count {
-            let now = handle(reads);
-            let mut next = handle(fills);
-            step.fill(&mut gpu, &mut next, (i) => advance(i, &now, step_s, visual_step_s));
-            fills = reads;
-            reads = next.id;
+            gpu.fill(&mut next, (i) => advance(i, &now, step_s, visual_step_s));
+            mem::swap(&mut now, &mut next);
         }
         frames_run = frames_run + 1;
 
-        // Every body counted into the cells: a soft dot, streaked where it's fast, lit on the
-        // side toward the star once it's round; a planet's shadow and lens; a merge's glow
-        // and sparks.
+        // Every body counted into the cells.
         let size = vec2(gpu.width as f32, gpu.height as f32);
         let grid = grid_of(size);
         let t = gpu.time();
         let seen_s = t - laid_s;
         gpu.clear(&mut cells);
-        let bodies = handle(reads);
-        count_in.each(&mut gpu, BODIES, (i) => {
-            let body = bodies.get(i);
+        gpu.each(BODIES, (i) => {
+            let body = now.get(i);
             if body.shown > 0.0 {
                 count_body(&cells, grid, i as u32, body, seen_s);
             }
@@ -715,7 +728,7 @@ fn main() {
 
         // The picture: the cells read where each pixel is, which a planet's lens may move, the
         // star over them, and the stars behind; all swaying and breathing slowly.
-        picture.fullscreen(&mut gpu, (frag) => {
+        gpu.fullscreen((frag) => {
             let view = (frag.uv - vec2(0.5, 0.5)) * size;
             let p = (view - sway(t, grid.reach_px)) * (1.0 / breath(t));
             let lit = (seen_s / STAR_S).clamp(0.0, 1.0);

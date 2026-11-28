@@ -166,6 +166,12 @@ double.fill(&mut gpu, &mut output, (i) => input.get(i) * 2.0 + 1.0);
 gpu.read(&output, &mut back);
 ```
 
+`gpu.fill(&mut output, (i) => …)` does the same without a `Kernel` to hold: the `Gpu` keeps
+each kernel it loads, found again by its source, and so `gpu.update`, `gpu.each` and
+`gpu.fullscreen` for a fragment shader. A `Kernel` of your own is for timing it (`time_ms`).
+Two buffers a kernel goes back and forth between, reading one and filling the other, are
+swapped with `mem::swap(&mut now, &mut next)`.
+
 A kernel can `update` a buffer instead, given the item as it is too, `(i, item) => …`, and
 changing it in place: `example/pathtracer` adds each frame's light to its sums this
 way. Each invocation only sees its own item, so they can all run at once. One that reads

@@ -24,3 +24,11 @@ pub fn size_of<T>() -> usize {
 }
 
 pub fn forget<T>(value: T) {}
+
+/// Swaps what `a` and `b` hold: each takes the other's value, neither dropped.
+pub fn swap<T>(a: &mut T, b: &mut T) {
+    let (at, bt) = (a as *T, b as *T);
+    let held = at.take(0);
+    at.put(0, bt.take(0));
+    bt.put(0, held);
+}
