@@ -359,7 +359,9 @@ impl Prover<'_> {
                 if let Some(func) = self.method(id) {
                     self.check_call(id, func, 1, Some(*receiver), args);
                     if self.takes_mut_self(func) {
-                        self.changed(*receiver);
+                        for changed in self.changed_by_call(func, *receiver) {
+                            self.facts.forget(|p| p.within(&changed) || changed.within(p));
+                        }
                     }
                 }
             }

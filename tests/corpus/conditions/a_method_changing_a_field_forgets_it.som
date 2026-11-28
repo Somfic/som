@@ -1,0 +1,30 @@
+// expect: error MaybeOutOfBounds
+
+/// A method that changes a field, or gives `self` away whole, forgets what's known of it.
+struct Slots {
+    values: [i32; 4],
+    at: usize,
+}
+
+fn move_on(slots: &mut Slots) {
+    slots.at += 1;
+}
+
+impl Slots {
+    fn skip(&mut self) {
+        move_on(self);
+    }
+
+    fn take(&mut self) -> i32 {
+        if self.at >= 4 {
+            return 0;
+        }
+        self.skip();
+        self.values[self.at]
+    }
+}
+
+fn main() -> i32 {
+    let mut slots = Slots { values: [1, 2, 3, 6], at: 3 };
+    slots.take()
+}
