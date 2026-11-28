@@ -32,8 +32,12 @@ impl Checker<'_> {
                     let span = self.ast.types.span(id).clone();
                     Ty::Struct(def, self.lower_args(def, s, args, span))
                 }
-                // A type of its own, with no fields: what it's made like is in `distinct`.
-                Some((def, DefKind::Distinct { .. })) => Ty::Struct(def, Vec::new()),
+                // A type of its own, with no fields: what it's made like is in `distinct`, in
+                // terms of its parameters, if it has any: `Color<4>`, or `Color` as `Color<3>`.
+                Some((def, DefKind::Distinct { .. })) => {
+                    let span = self.ast.types.span(id).clone();
+                    Ty::Struct(def, self.distinct_args(def, args, span))
+                }
                 Some((def, _))
                     if self.names.is_value_param(def)
                         || matches!(self.names.def(def).kind, DefKind::Const(_)) =>
@@ -347,6 +351,25 @@ impl Checker<'_> {
         self.with_defaults(&params, &defaults, given)
     }
 
+    /// Distinct type `def`'s arguments as written, `args`, and its defaults for the rest.
+    pub(super) fn distinct_args(&mut self, def: DefId, args: &[Id<TypeExpr>], span: Span) -> Vec<TypeId> {
+        let Some((params, defaults)) = self.distinct_params.get(&def).cloned() else {
+            return Vec::new();
+        };
+        let required = defaults.iter().take_while(|d| d.is_none()).count();
+        if args.len() < required || args.len() > params.len() {
+            args.iter().for_each(|&a| {
+                self.lower_arg(a, None);
+            });
+            self.wrong_arg_count(def, required, params.len(), args.len(), span);
+            return vec![self.u.table.error; params.len()];
+        }
+        let given: Vec<TypeId> = (args.iter().zip(&params))
+            .map(|(&arg, &param)| self.lower_arg(arg, Some(param)))
+            .collect();
+        self.with_defaults(&params, &defaults, given)
+    }
+
     /// Defaults can name the parameters before them: `B` in `struct Pair<A, B = A>` is `A`'s
     /// argument if it's left out.
     pub(super) fn with_defaults(
@@ -360,7 +383,8 @@ impl Checker<'_> {
                 given.push(self.u.table.error);
                 continue;
             };
-            let ty = self.lower(default);
+            // A value parameter's is a value, `3`.
+            let ty = self.lower_arg(default, Some(params[index]));
             let subst: Vec<(DefId, TypeId)> =
                 params.iter().copied().zip(given.iter().copied()).collect();
             let ty = self.substitute(ty, &subst);

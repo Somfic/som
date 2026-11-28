@@ -75,8 +75,17 @@ impl Checker<'_> {
                             };
                             Some(self.u.intern(Ty::Struct(owner, args)))
                         }
-                        // A distinct type: itself, with no arguments.
-                        DefKind::Distinct { .. } => Some(self.u.intern(Ty::Struct(owner, Vec::new()))),
+                        // A distinct type: itself, with its arguments; `impl<N: usize> Color<N>`
+                        // written as `impl Color` takes the block's parameters in order.
+                        DefKind::Distinct { .. } => {
+                            let expected = self.distinct_params.get(&owner).map_or(0, |(p, _)| p.len());
+                            let args = if block.target_args.is_empty() && block.trait_.is_none() && params.len() == expected {
+                                params.iter().map(|&p| self.u.intern(Ty::Param(p))).collect()
+                            } else {
+                                self.distinct_args(owner, &block.target_args, block.target.span())
+                            };
+                            Some(self.u.intern(Ty::Struct(owner, args)))
+                        }
                         _ => None,
                     }),
             };

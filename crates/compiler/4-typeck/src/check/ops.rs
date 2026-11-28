@@ -29,6 +29,11 @@ impl Checker<'_> {
         if self.distinct_cast(found, target) {
             return target;
         }
+        // To what it already is: nothing to do. (A distinct type is what it's made like when
+        // one instance of a function is checked, where `colour as Vec3` is this.)
+        if !matches!(self.u.shallow_ty(found), Ty::Var(_)) && self.u.normalize(found) == self.u.normalize(target) {
+            return target;
+        }
         // A literal converted to an integer type is read in full, as an `i128`, then
         // wrapped: `18446744073709551617 as u64` is 1, `-1 as u64` the largest.
         if matches!(self.ast.exprs[value], Expr::Int(_))

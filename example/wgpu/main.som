@@ -86,7 +86,7 @@ fn main() {
             image: checks,
         });
 
-        let white = vec4(1.0, 1.0, 1.0, 1.0);
+        let white = rgba(1.0, 1.0, 1.0, 1.0);
         labels.text(&mut gpu, 40.0, 40.0, 24.0, "a closure", white);
         labels.text(&mut gpu, 520.0, 40.0, 24.0, "@fragment fn stripes", white);
         gpu.present();

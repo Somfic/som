@@ -8,7 +8,7 @@ use som::gpu;
 fn main() -> i32 {
     let orange = rgb(0xff8800);
     if orange.r != 1.0 || (orange.g * 255.0 + 0.5) as i32 != 136 || orange.b != 0.0 { return 1; }
-    if rgba(orange, 0.5).w != 0.5 || rgba(0.1, 0.2, 0.3, 0.4).z != 0.3 { return 2; }
+    if rgba(orange, 0.5).a != 0.5 || rgba(0.1, 0.2, 0.3, 0.4).b != 0.3 { return 2; }
     let place = uv(0.25, 0.75);
     if place.u != 0.25 || place.v != 0.75 { return 3; }
     let board: gpu::Image<i32> = gpu::Image { id: 1, width: 4, height: 2 };

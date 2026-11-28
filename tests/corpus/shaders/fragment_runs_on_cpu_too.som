@@ -18,7 +18,7 @@ fn main() -> i32 {
     if source.len < 100 { return 1; }
     let frag = Fragment {
         uv: Vector::new([0.0, 0.0]),
-        color: Vector::new([1.0, 1.0, 1.0, 1.0]),
+        color: rgba(1.0, 1.0, 1.0, 1.0),
         position: Vector::new([0.0, 0.0, 0.0, 1.0]),
     };
     let u = Uniforms { time: 0.0, tint: Vector::new([1.0, 0.5, 0.0, 1.0]) };

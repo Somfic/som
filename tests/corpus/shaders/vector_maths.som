@@ -19,7 +19,7 @@ fn main() -> i32 {
     if vec2(0.0, 0.0).mix(vec2(2.0, 4.0), 0.5).y != 2.0 { return 4; }
     if vec3(-2.0, 0.5, 9.0).clamp(0.0, 1.0).dot(vec3(1.0, 1.0, 1.0)) != 1.5 { return 5; }
     // Straight on: lit fully, so the tint mixes all the way to white.
-    let frag = Fragment { uv: vec2(0.5, 0.5), color: vec4(1.0, 1.0, 1.0, 1.0), position: vec4(0.0, 0.0, 0.0, 1.0) };
+    let frag = Fragment { uv: vec2(0.5, 0.5), color: rgba(1.0, 1.0, 1.0, 1.0), position: vec4(0.0, 0.0, 0.0, 1.0) };
     let c = lit(frag, &Uniforms { tint: vec4(1.0, 0.0, 0.0, 0.5), light: vec3(0.0, 0.0, 1.0) });
     if c.y != 1.0 || c.w != 0.5 { return 6; }
     0

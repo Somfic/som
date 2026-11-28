@@ -176,7 +176,8 @@ impl Parser<'_> {
         let doc = self.doc_comment();
         self.expect(TokenKind::Type, "a type alias")?;
         let name = self.parse_ident("a type alias name")?;
-        let generics = self.parse_generics(false)?;
+        // `type Color<N: usize = 3> = distinct …`: a distinct type's can have defaults.
+        let generics = self.parse_generics(true)?;
         self.expect(TokenKind::Equals, "`=` and the type")?;
         let distinct = self.eat(TokenKind::Distinct);
         let ty = self.parse_type()?;

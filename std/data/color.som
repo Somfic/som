@@ -1,12 +1,13 @@
 /// A colour: how much red, green and blue, each from 0, none, to 1, all the screen shows,
-/// though light can be brighter. Made like a `Vec3`: it adds, scales and multiplies like one,
-/// by another colour or a number, but isn't one, so a colour can't be given for a position by
-/// mistake; `as` goes between the two.
-pub type Color = distinct Vec3;
+/// though light can be brighter. With four channels, a `Color<4>`, how opaque it is too: from
+/// 0, not at all, to 1. Made like a `Vector` of them: it adds, scales and multiplies like one,
+/// by another colour or a number, every channel, but isn't one, so a colour can't be given for
+/// a position by mistake; `as` goes between the two. A plain `Color` has no alpha, so lighting
+/// worked out in one never touches it; `with_alpha` gives it one, and `rgb` of a `Color<4>`
+/// leaves it out.
+pub type Color<N: usize = 3> = distinct Vector<N, f32>;
 
 impl Color {
-    pub use Vec3::{mix, clamp, abs, min, max, min_component, max_component, pow};
-
     pub @const BLACK: Color = rgb(0.0, 0.0, 0.0);
     pub @const WHITE: Color = rgb(1.0, 1.0, 1.0);
     pub @const GREY: Color = rgb(0.5, 0.5, 0.5);
@@ -20,41 +21,66 @@ impl Color {
     pub @const PURPLE: Color = rgb(0.5, 0.0, 1.0);
     pub @const PINK: Color = rgb(1.0, 0.4, 0.7);
     pub @const BROWN: Color = rgb(0.55, 0.35, 0.15);
+}
 
-    pub prop r = (*self as Vec3).x;
-    pub prop g = (*self as Vec3).y;
-    pub prop b = (*self as Vec3).z;
+impl<N: usize> Color<N> {
+    pub use Vector::{mix, clamp, abs, min, max, min_component, max_component, pow};
 
-    // Its channels in any order: three as another colour, `c.bgr`, `c.rrr`; two or four as a
-    // vector of them, `c.rg`.
-    @for (i0, p0) in [r, g, b] {
-        @for (i1, p1) in [r, g, b] {
-            pub prop @ident(p0, p1): Vec2 = {
-                let c = (*self as Vec3).components;
-                vec2(c[i0], c[i1])
-            };
-            @for (i2, p2) in [r, g, b] {
-                pub prop @ident(p0, p1, p2): Color = {
-                    let c = (*self as Vec3).components;
-                    vec3(c[i0], c[i1], c[i2]) as Color
+    @if N >= 3 {
+        pub prop r = (*self as Vector<N, f32>).components[0];
+        pub prop g = (*self as Vector<N, f32>).components[1];
+        pub prop b = (*self as Vector<N, f32>).components[2];
+
+        /// How bright it looks: green looks brightest, blue least.
+        pub prop luminance = {
+            let c = (*self as Vector<N, f32>).components;
+            c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722
+        };
+
+        /// The same colour, `alpha` opaque.
+        pub fn with_alpha(&self, alpha: f32) -> Color<4> {
+            let c = (*self as Vector<N, f32>).components;
+            vec4(c[0], c[1], c[2], alpha) as Color<4>
+        }
+    }
+    @if N == 4 {
+        /// How opaque it is: 0 not at all, 1 fully.
+        pub prop a = (*self as Vector<N, f32>).components[3];
+    }
+
+    // Its channels in any order: two as a vector of them, `c.rg`; three as a colour, `c.bgr`,
+    // and `c.rgb` of a `Color<4>` leaving out how opaque it is; four as one with alpha.
+    @for (i0, p0) in [r, g, b, a] {
+        @for (i1, p1) in [r, g, b, a] {
+            @if i0 < N && i1 < N {
+                pub prop @ident(p0, p1): Vec2 = {
+                    let c = (*self as Vector<N, f32>).components;
+                    vec2(c[i0], c[i1])
                 };
-                @for (i3, p3) in [r, g, b] {
-                    pub prop @ident(p0, p1, p2, p3): Vec4 = {
-                        let c = (*self as Vec3).components;
-                        vec4(c[i0], c[i1], c[i2], c[i3])
+            }
+            @for (i2, p2) in [r, g, b, a] {
+                @if i0 < N && i1 < N && i2 < N {
+                    pub prop @ident(p0, p1, p2): Color = {
+                        let c = (*self as Vector<N, f32>).components;
+                        vec3(c[i0], c[i1], c[i2]) as Color
                     };
+                }
+                @for (i3, p3) in [r, g, b, a] {
+                    @if i0 < N && i1 < N && i2 < N && i3 < N {
+                        pub prop @ident(p0, p1, p2, p3): Color<4> = {
+                            let c = (*self as Vector<N, f32>).components;
+                            vec4(c[i0], c[i1], c[i2], c[i3]) as Color<4>
+                        };
+                    }
                 }
             }
         }
     }
-
-    /// How bright it looks: green looks brightest, blue least.
-    pub prop luminance = (*self as Vec3).dot(vec3(0.2126, 0.7152, 0.0722));
 }
 
-impl Copy for Color {}
+impl<N: usize> Copy for Color<N> {}
 
 pub fn rgb(r: f32, g: f32, b: f32) -> Color = vec3(r, g, b) as Color;
 pub fn rgb(hex: u32) -> Color = vec3(((hex >> 16) & 255) as f32 / 255.0, ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0) as Color;
-pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Vec4 = vec4(r, g, b, a);
-pub fn rgba(color: Color, a: f32) -> Vec4 = vec4(color as Vec3, a);
+pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color<4> = vec4(r, g, b, a) as Color<4>;
+pub fn rgba(color: Color, a: f32) -> Color<4> = color.with_alpha(a);

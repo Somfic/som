@@ -163,6 +163,8 @@ pub struct Typed {
     untyped: HashSet<Id<som_ast::Const>>,
     /// Each distinct type and the type it's made like, which lowering makes it.
     distinct: HashMap<DefId, TypeId>,
+    /// Each distinct type's parameters, which what it's made like is written in terms of.
+    distinct_params: HashMap<DefId, Vec<DefId>>,
     records: Records,
     /// What each function giving a `T!` can fail with.
     pub failures: failures::Failures,
@@ -581,6 +583,13 @@ impl Typed {
     /// each type holding one, `&Color`, `[Color; 3]`, holding that.
     pub fn lowering_table(&self) -> TypeTable {
         let mut table = self.table.clone();
+        // One with parameters, `Color<4>`: what it's made like with its arguments, for each
+        // there is now and each made later.
+        for (&def, params) in &self.distinct_params {
+            if let Some(&inner) = self.distinct.get(&def) {
+                table.erase_distinct(def, params.clone(), inner);
+            }
+        }
         // A distinct type made like another: as many rounds as there are.
         for _ in 0..=self.distinct.len() {
             for (&def, &inner) in &self.distinct {

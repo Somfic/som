@@ -19,6 +19,7 @@ impl Checker<'_> {
     /// constants' bodies, then only function `only`'s body.
     pub(super) fn check_items(&mut self, only: Option<Id<Func>>) {
         self.lower_value_params();
+        self.note_distinct_params();
         self.check_aliases();
         self.check_distinct_types();
         // Struct fields and function signatures first, so bodies can use them in any order.
@@ -700,6 +701,7 @@ impl Checker<'_> {
             const_values: self.known,
             untyped: self.untyped.keys().copied().collect(),
             distinct: self.distinct.clone(),
+            distinct_params: (self.distinct_params.iter()).map(|(&d, (p, _))| (d, p.clone())).collect(),
             records: self.records,
             failures: Default::default(),
         };
