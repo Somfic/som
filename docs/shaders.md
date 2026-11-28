@@ -181,6 +181,18 @@ each kernel it loads, found again by its source, and so `gpu.update`, `gpu.each`
 Two buffers a kernel goes back and forth between, reading one and filling the other, are
 swapped with `mem::swap(&mut now, &mut next)`.
 
+`gpu.read` waits for the GPU to finish everything it's been given. What's read every frame
+is read without waiting instead: `gpu.read_later(&buffer)` starts a `gpu::Reading`, after the
+work given so far, and `gpu.take(&mut reading, &mut into)` copies it out once the GPU's done,
+saying whether it was. What's taken is a frame or so old, and later work doesn't change it.
+
+```som
+if gpu.take(&mut reading, &mut back) {
+    // `back` as the buffer was when the reading started.
+    reading = gpu.read_later(&particles);
+}
+```
+
 A kernel can `update` a buffer instead, given the item as it is too, `(i, item) => …`, and
 changing it in place: `example/pathtracer` adds each frame's light to its sums this
 way. Each invocation only sees its own item, so they can all run at once. One that reads
@@ -360,7 +372,8 @@ then `gpu.present()`. Also:
   `right_held`.
 - Time: `gpu.time()`, `gpu.frame_time()`, `gpu.fps()`.
 - Data: `gpu.load_texture(w, h, pixels)`, `gpu.load_grid(&mut grid)`, `gpu.buffer<T>(len)`,
-  `gpu.upload(&items)`, `gpu.write(&buffer, &items)`, `gpu.read(&buffer, &mut into)`.
+  `gpu.upload(&items)`, `gpu.write(&buffer, &items)`, `gpu.read(&buffer, &mut into)`,
+  `gpu.read_later(&buffer)` and `gpu.take(&mut reading, &mut into)`.
 - `wgpu::Painter::new(&mut gpu)`: `rect`, `circle`, `text` (a 5 by 7 font of its own, space to
   `~`) and `text_width`, in points. It's a `@fragment` function in `libs/wgpu` like any other.
 
