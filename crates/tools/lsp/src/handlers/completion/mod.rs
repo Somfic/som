@@ -249,6 +249,14 @@ mod tests {
     }
 
     #[test]
+    fn an_unimported_modules_extern_functions_are_not_offered() {
+        let labels = labels_at_end("fn main() {\n    pri");
+        assert!(labels.iter().any(|l| l == "som::io::print"), "{labels:?}");
+        assert!(!labels.iter().any(|l| l == "som::c::printf"), "{labels:?}");
+        assert!(!labels.iter().any(|l| l == "som::wgsl::sin"), "{labels:?}");
+    }
+
+    #[test]
     fn a_slice_completes_its_traits_methods() {
         let source = "fn main() -> i32 {\n    let a: &[i32] = [1, 2, 3, 4];\n    \
                       let n = a.len;\n    n as i32\n}\n";

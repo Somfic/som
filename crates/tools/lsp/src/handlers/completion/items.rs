@@ -363,6 +363,18 @@ pub(crate) fn module_items(
     module: Option<&str>,
     insert: Insert,
 ) -> Vec<CompletionItem> {
+    module_items_with(a, m, module, insert, true)
+}
+
+/// `module_items`, with its `extern` functions only if `externs`: C's `printf` isn't offered
+/// where `som::c` isn't imported.
+pub(crate) fn module_items_with(
+    a: &Analysis,
+    m: usize,
+    module: Option<&str>,
+    insert: Insert,
+    externs: bool,
+) -> Vec<CompletionItem> {
     let name = |n: &str| match module {
         Some(module) => format!("{module}::{n}"),
         None => n.to_string(),
@@ -372,7 +384,7 @@ pub(crate) fn module_items(
     for item in &a.ast.modules[m].items {
         match item {
             Item::Func(id) => funcs.push(*id),
-            Item::Extern(block) if block.module.is_none_or(|b| b == m) => {
+            Item::Extern(block) if externs && block.module.is_none_or(|b| b == m) => {
                 funcs.extend(&block.funcs)
             }
             Item::Struct(id) => items.extend(struct_items(
@@ -401,6 +413,7 @@ pub(crate) fn module_items(
         }
         for item in &other.items {
             if let Item::Extern(block) = item
+                && externs
                 && block.module == Some(m)
             {
                 funcs.extend(&block.funcs);

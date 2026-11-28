@@ -1,0 +1,7 @@
+// expect: error UnknownFunction
+
+/// `strcat` is C's, in `som::c`, which isn't imported: not suggested, as C's functions are
+/// only for a program that asks for them.
+fn main() {
+    let _ = strcat("a", "b");
+}

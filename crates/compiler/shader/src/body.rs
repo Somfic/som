@@ -992,7 +992,7 @@ impl Body<'_> {
                     label: msg![code(format!("{name}(…)")), " is called here"],
                     hint: Some(msg![
                         "a shader calls WGSL's functions instead, from ",
-                        code("som::gpu"),
+                        code("som::wgsl"),
                         ", inside ",
                         code("@if GPU { … }")
                     ]),
@@ -1362,7 +1362,7 @@ fn is_swizzle(name: &str) -> bool {
     (1..=4).contains(&name.len()) && ["xyzw", "rgba"].iter().any(|set| name.chars().all(|c| set.contains(c)))
 }
 
-/// WGSL's built-in function `name`, from `som::gpu`'s `extern "wgsl"`, called with `args`. The texture
+/// WGSL's built-in function `name`, from `som::wgsl`'s `extern "wgsl"`, called with `args`. The texture
 /// functions take what `som::gpu` gives them, without the sampler.
 fn wgsl_builtin(name: &str, args: &[String]) -> String {
     let all = args.join(", ");
