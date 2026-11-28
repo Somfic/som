@@ -64,7 +64,7 @@ impl FnBuilder<'_, '_> {
                 }
             }
             Expr::Out(name) => self.out_arg(expr, name),
-            Expr::Construct { fields, .. } => self.construct(expr, fields),
+            Expr::Construct { fields, base, .. } => self.construct(expr, fields, *base),
             Expr::Call { args, .. } => self.call_expr(expr, args),
             Expr::Array(items) => {
                 let items: Vec<Operand> = items.iter().map(|&item| self.operand(item)).collect();
@@ -203,7 +203,7 @@ impl FnBuilder<'_, '_> {
     }
 
     /// `Point { x: 1, y: 2 }`, or a variant's, `Shape::Rect { w: 1.0, h: 2.0 }`.
-    fn construct(&mut self, expr: Id<Expr>, fields: &[(Ident, Id<Expr>)]) -> Rvalue {
+    fn construct(&mut self, expr: Id<Expr>, fields: &[(Ident, Id<Expr>)], base: Option<Id<Expr>>) -> Rvalue {
         let ast = self.l.ast;
         let def = (self.l.names.expr(expr)).expect("checked programs are fully resolved");
         let (declared, variant) = match self.l.names.def(def).kind {
@@ -213,6 +213,24 @@ impl FnBuilder<'_, '_> {
             }
             _ => unreachable!("constructors name structs and variants"),
         };
+        // `..base`: `{ let mut made = base; made.x = …; made }`, base first. Each field given
+        // replaces base's, which is dropped as an assignment drops what it replaces.
+        if let Some(base) = base {
+            let ty = self.expr_ty(expr);
+            let span = self.span(expr);
+            let made = self.new_local(ty, None, true, span.clone());
+            let base = self.operand(base);
+            self.assign(Place::local(made), Rvalue::Use(base), span.clone());
+            for (name, value) in fields {
+                let index = (declared.iter())
+                    .position(|f| f.name.name == name.name)
+                    .expect("checked field");
+                let value = self.operand(*value);
+                let field = Place::local(made).project(Projection::Field(index));
+                self.assign(field, Rvalue::Use(value), span.clone());
+            }
+            return Rvalue::Use(self.read(Place::local(made), ty));
+        }
         // Evaluated in source order, then put in declaration order.
         let mut values: Vec<Option<Operand>> = vec![None; declared.len()];
         for (name, value) in fields {

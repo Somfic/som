@@ -5,7 +5,18 @@
     extern "webgpu.js" {
         fn wgpuQueueGetTimestampPeriod(queue: WGPUQueueImpl) -> f32;
     }
+    // What the SDL header gives elsewhere, as many as are used.
     extern struct SDLWindow;
+    pub type SDLEventType = distinct i32;
+    impl SDLEventType {
+        pub @const Quit: SDLEventType = 256 as SDLEventType;
+        pub @const KeyDown: SDLEventType = 768 as SDLEventType;
+    }
+    @const SDL_INIT_VIDEO: u32 = 32;
+    @const SDL_WINDOW_RESIZABLE: u64 = 32;
+    @const SDL_WINDOW_HIGH_PIXEL_DENSITY: u64 = 8192;
+    @const SDL_BUTTON_LMASK: u32 = 1;
+    @const SDL_BUTTON_RMASK: u32 = 4;
     use extern "sdl.js" {
         fn sdl_init(flags: u32) -> bool;
         fn sdl_quit();
@@ -37,8 +48,9 @@ use som::gpu;
 //! A window to draw to and a GPU to work things out on: SDL3 for the window and its input,
 //! wgpu (wgpu-native) for the GPU, both imported from their headers (`brew install
 //! wgpu-native sdl3`). Built for the web, the browser's WebGPU draws to a canvas on the page,
-//! where a browser that has WebGPU and can pause WebAssembly (JSPI) runs it. Shaders and kernels are som closures, compiled to WGSL while compiling
-//! (`gpu::shader`, `gpu::kernel`) and loaded the first time they run.
+//! where a browser that has WebGPU and can pause WebAssembly (JSPI) runs it. Shaders and
+//! kernels are som closures, compiled to WGSL while compiling (`gpu::shader`, `gpu::kernel`)
+//! and loaded the first time they run.
 //!
 //! ```
 //! let mut gpu = wgpu::Gpu::open("demo", 800, 450);
@@ -52,42 +64,20 @@ use som::gpu;
 
 /// `WGPUStringView`'s length for text ending in a 0 byte.
 @const STRLEN: usize = usize::MAX;
-@const UNDEFINED: u32 = 4294967295;
 /// At most this many words of uniforms, and textures and buffers, in one shader.
 @const UNIFORM_WORDS: usize = 1024;
 @const MAX_BOUND: usize = 8;
 @const MAX_LOADED: usize = 64;
 /// Marks a bound `id` as a buffer's, not a texture's.
 @const BUFFER_ID: u32 = 2147483648;
-
-// The flags `webgpu.h` declares as `static const`, which aren't imported.
-@const BUFFER_UNIFORM: u64 = 64;
-@const BUFFER_COPY_DST: u64 = 8;
-@const BUFFER_COPY_SRC: u64 = 4;
-@const BUFFER_STORAGE: u64 = 128;
-@const BUFFER_MAP_READ: u64 = 1;
-@const BUFFER_QUERY_RESOLVE: u64 = 512;
-@const BUFFER_INDEX: u64 = 16;
-@const BUFFER_VERTEX: u64 = 32;
-@const STAGE_VERTEX: u64 = 1;
-@const MAP_READ: u64 = 1;
-@const STAGE_FRAGMENT: u64 = 2;
-@const STAGE_COMPUTE: u64 = 4;
-@const TEXTURE_COPY_DST: u64 = 2;
-@const TEXTURE_BINDING: u64 = 4;
-@const TEXTURE_RENDER: u64 = 16;
-@const WRITE_ALL: u64 = 15;
-
-// SDL's.
-@const SDL_INIT_VIDEO: u32 = 32;
-@const SDL_WINDOW_RESIZABLE: u64 = 32;
-@const SDL_WINDOW_HIGH_PIXEL_DENSITY: u64 = 8192;
-@const SDL_WINDOW_METAL: u64 = 536870912;
-@const SDL_EVENT_QUIT: u32 = 256;
-@const SDL_EVENT_KEY_DOWN: u32 = 768;
-@const SDL_BUTTON_LMASK: u32 = 1;
-@const SDL_BUTTON_RMASK: u32 = 4;
 @const KEYS: usize = 512;
+/// What a storage buffer is for: kernels and shaders read it, and it's copied to and from.
+@const STORAGE: WGPUBufferUsage = WGPUBufferUsage::Storage | WGPUBufferUsage::CopyDst | WGPUBufferUsage::CopySrc;
+/// A view of all of a texture.
+@const WHOLE_TEXTURE: WGPUTextureViewDescriptor = WGPUTextureViewDescriptor {
+    aspect: WGPUTextureAspect::All,
+    ..WGPUTextureViewDescriptor::INIT
+};
 
 /// A key on the keyboard, where it is rather than what it says: SDL's scancode.
 pub enum Key {
@@ -102,8 +92,9 @@ pub enum Key {
 }
 
 impl Copy for Key {}
-/// wgpu-native's `WGPUSurfaceGetCurrentTextureStatus_Occluded`, from `wgpu.h`.
-@const OCCLUDED: i32 = 196609;
+/// wgpu-native's `WGPUSurfaceGetCurrentTextureStatus_Occluded`, from `wgpu.h`: one `webgpu.h`
+/// doesn't list.
+@const OCCLUDED: WGPUSurfaceGetCurrentTextureStatus = 196609 as WGPUSurfaceGetCurrentTextureStatus;
 
 /// A window drawn to by the GPU, through WebGPU.
 pub struct Gpu {
@@ -116,7 +107,7 @@ pub struct Gpu {
     device: WGPUDeviceImpl,
     queue: WGPUQueueImpl,
     /// The surface's pixel format.
-    format: i32,
+    format: WGPUTextureFormat,
     /// Its size, in pixels.
     pub width: i32,
     pub height: i32,
@@ -163,22 +154,22 @@ struct Waiting {
     value: *,
 }
 
-fn got_adapter(status: i32, adapter: WGPUAdapterImpl, message: WGPUStringView, into: *, unused: *) {
+fn got_adapter(status: WGPURequestAdapterStatus, adapter: WGPUAdapterImpl, message: WGPUStringView, into: *, unused: *) {
     let waiting = (into as *Waiting).at_mut(0);
     waiting.done = true;
-    waiting.ok = status == WGPURequestAdapterStatus::Success as i32;
+    waiting.ok = status == WGPURequestAdapterStatus::Success;
     (&mut waiting.value as *WGPUAdapterImpl).put(0, adapter);
 }
 
-fn got_device(status: i32, device: WGPUDeviceImpl, message: WGPUStringView, into: *, unused: *) {
+fn got_device(status: WGPURequestDeviceStatus, device: WGPUDeviceImpl, message: WGPUStringView, into: *, unused: *) {
     let waiting = (into as *Waiting).at_mut(0);
     waiting.done = true;
-    waiting.ok = status == WGPURequestDeviceStatus::Success as i32;
+    waiting.ok = status == WGPURequestDeviceStatus::Success;
     (&mut waiting.value as *WGPUDeviceImpl).put(0, device);
 }
 
 /// A mistake in how the GPU is used, said when wgpu finds it.
-fn on_error(device: *, kind: i32, message: WGPUStringView, a: *, b: *) {
+fn on_error(device: *, kind: WGPUErrorType, message: WGPUStringView, a: *, b: *) {
     say(message);
 }
 
@@ -203,13 +194,14 @@ fn view(text: cstr) -> WGPUStringView = WGPUStringView { data: text, length: STR
 
 /// A GPU to work with, one that can draw to `surface` if there is one.
 fn find_adapter(instance: WGPUInstanceImpl, surface: WGPUSurfaceImpl) -> WGPUAdapterImpl {
-    let mut options: WGPURequestAdapterOptions = zeroed();
-    options.compatible_surface = surface;
+    let options = WGPURequestAdapterOptions { compatible_surface: surface, ..WGPURequestAdapterOptions::INIT };
     let mut found = Waiting { done: false, ok: false, value: null() };
-    let mut asked: WGPURequestAdapterCallbackInfo = zeroed();
-    asked.mode = WGPUCallbackMode::AllowProcessEvents as i32;
-    asked.callback = got_adapter as *;
-    asked.userdata1 = &mut found as *;
+    let asked = WGPURequestAdapterCallbackInfo {
+        mode: WGPUCallbackMode::AllowProcessEvents,
+        callback: got_adapter as *,
+        userdata1: &mut found as *,
+        ..WGPURequestAdapterCallbackInfo::INIT
+    };
     wgpu_instance_request_adapter(instance, &options, asked);
     waited(instance, &found);
     if !found.ok {
@@ -218,21 +210,27 @@ fn find_adapter(instance: WGPUInstanceImpl, surface: WGPUSurfaceImpl) -> WGPUAda
     *(&found.value as *WGPUAdapterImpl).at(0)
 }
 
-/// `adapter` opened, mistakes in how it's used said when wgpu finds them.
+/// `adapter` opened, mistakes in how it's used said when wgpu finds them; timing the GPU's
+/// work, where it can.
 fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl) -> WGPUDeviceImpl {
-    let mut descriptor: WGPUDeviceDescriptor = zeroed();
-    descriptor.uncaptured_error_callback_info.callback = on_error as *;
-    // Timing the GPU's work, where it can be.
-    let timestamps = WGPUFeatureName::TimestampQuery as i32;
-    if wgpu_adapter_has_feature(adapter, timestamps) != 0 {
-        descriptor.required_feature_count = 1;
-        descriptor.required_features = &timestamps as *;
-    }
+    let timestamps = WGPUFeatureName::TimestampQuery;
+    let can_time = wgpu_adapter_has_feature(adapter, timestamps) != 0;
+    let descriptor = WGPUDeviceDescriptor {
+        required_feature_count: if can_time { 1 } else { 0 },
+        required_features: &timestamps as *,
+        uncaptured_error_callback_info: WGPUUncapturedErrorCallbackInfo {
+            callback: on_error as *,
+            ..WGPUUncapturedErrorCallbackInfo::INIT
+        },
+        ..WGPUDeviceDescriptor::INIT
+    };
     let mut made = Waiting { done: false, ok: false, value: null() };
-    let mut asked: WGPURequestDeviceCallbackInfo = zeroed();
-    asked.mode = WGPUCallbackMode::AllowProcessEvents as i32;
-    asked.callback = got_device as *;
-    asked.userdata1 = &mut made as *;
+    let asked = WGPURequestDeviceCallbackInfo {
+        mode: WGPUCallbackMode::AllowProcessEvents,
+        callback: got_device as *,
+        userdata1: &mut made as *,
+        ..WGPURequestDeviceCallbackInfo::INIT
+    };
     wgpu_adapter_request_device(adapter, &descriptor, asked);
     waited(instance, &made);
     if !made.ok {
@@ -243,41 +241,45 @@ fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl) -> WGPUDevi
 
 /// A surface to draw to `window` with: its Metal layer on macOS, its window handle on
 /// Windows, on Linux its Wayland surface, or its X11 window where SDL isn't on Wayland, and
-/// on the web the page's canvas.
+/// on the web the page's canvas. Each is chained to the descriptor.
 fn window_surface(instance: WGPUInstanceImpl, window: SDLWindow) -> WGPUSurfaceImpl {
-    let mut descriptor: WGPUSurfaceDescriptor = zeroed();
     @if WEB {
+        let descriptor = WGPUSurfaceDescriptor::INIT;
         return wgpu_instance_create_surface(instance, &descriptor);
     } else @if MACOS {
-        let mut source: WGPUSurfaceSourceMetalLayer = zeroed();
-        source.chain.s_type = WGPUSType::SurfaceSourceMetalLayer as i32;
-        source.layer = sdl_metal_get_layer(sdl_metal_create_view(window));
-        descriptor.next_in_chain = &source as *;
+        let source = WGPUSurfaceSourceMetalLayer {
+            layer: sdl_metal_get_layer(sdl_metal_create_view(window)),
+            ..WGPUSurfaceSourceMetalLayer::INIT
+        };
+        let descriptor = WGPUSurfaceDescriptor { next_in_chain: &source as *, ..WGPUSurfaceDescriptor::INIT };
         return wgpu_instance_create_surface(instance, &descriptor);
     } else @if WINDOWS {
         let properties = sdl_get_window_properties(window);
-        let mut source: WGPUSurfaceSourceWindowsHWND = zeroed();
-        source.chain.s_type = WGPUSType::SurfaceSourceWindowsHWND as i32;
-        source.hinstance = sdl_get_pointer_property(properties, "SDL.window.win32.instance", null());
-        source.hwnd = sdl_get_pointer_property(properties, "SDL.window.win32.hwnd", null());
-        descriptor.next_in_chain = &source as *;
+        let source = WGPUSurfaceSourceWindowsHWND {
+            hinstance: sdl_get_pointer_property(properties, "SDL.window.win32.instance", null()),
+            hwnd: sdl_get_pointer_property(properties, "SDL.window.win32.hwnd", null()),
+            ..WGPUSurfaceSourceWindowsHWND::INIT
+        };
+        let descriptor = WGPUSurfaceDescriptor { next_in_chain: &source as *, ..WGPUSurfaceDescriptor::INIT };
         return wgpu_instance_create_surface(instance, &descriptor);
     } else {
         let properties = sdl_get_window_properties(window);
         let wayland = sdl_get_pointer_property(properties, "SDL.window.wayland.surface", null());
         if wayland != null() {
-            let mut source: WGPUSurfaceSourceWaylandSurface = zeroed();
-            source.chain.s_type = WGPUSType::SurfaceSourceWaylandSurface as i32;
-            source.display = sdl_get_pointer_property(properties, "SDL.window.wayland.display", null());
-            source.surface = wayland;
-            descriptor.next_in_chain = &source as *;
+            let source = WGPUSurfaceSourceWaylandSurface {
+                display: sdl_get_pointer_property(properties, "SDL.window.wayland.display", null()),
+                surface: wayland,
+                ..WGPUSurfaceSourceWaylandSurface::INIT
+            };
+            let descriptor = WGPUSurfaceDescriptor { next_in_chain: &source as *, ..WGPUSurfaceDescriptor::INIT };
             return wgpu_instance_create_surface(instance, &descriptor);
         }
-        let mut source: WGPUSurfaceSourceXlibWindow = zeroed();
-        source.chain.s_type = WGPUSType::SurfaceSourceXlibWindow as i32;
-        source.display = sdl_get_pointer_property(properties, "SDL.window.x11.display", null());
-        source.window = sdl_get_number_property(properties, "SDL.window.x11.window", 0) as u64;
-        descriptor.next_in_chain = &source as *;
+        let source = WGPUSurfaceSourceXlibWindow {
+            display: sdl_get_pointer_property(properties, "SDL.window.x11.display", null()),
+            window: sdl_get_number_property(properties, "SDL.window.x11.window", 0) as u64,
+            ..WGPUSurfaceSourceXlibWindow::INIT
+        };
+        let descriptor = WGPUSurfaceDescriptor { next_in_chain: &source as *, ..WGPUSurfaceDescriptor::INIT };
         return wgpu_instance_create_surface(instance, &descriptor);
     }
 }
@@ -301,57 +303,22 @@ impl Gpu {
         let window = sdl_create_window(title, width, height, flags);
         sdl_raise_window(window);
 
-        let instance_descriptor: WGPUInstanceDescriptor = zeroed();
-        let instance = wgpu_create_instance(&instance_descriptor);
+        let instance = wgpu_create_instance(&WGPUInstanceDescriptor::INIT);
         let surface = window_surface(instance, window);
-
         let adapter = find_adapter(instance, surface);
         let device = open_device(instance, adapter);
 
         // Plain 8-bit colour, as raylib draws: a shader's colours are written as they are.
-        let mut capabilities: WGPUSurfaceCapabilities = zeroed();
+        let mut capabilities = WGPUSurfaceCapabilities::INIT;
         wgpu_surface_get_capabilities(surface, adapter, &mut capabilities);
-        let formats = capabilities.formats as *i32;
+        let formats = capabilities.formats as *WGPUTextureFormat;
         let mut format = *formats.at(0);
-        for i in 0..capabilities.format_count as usize {
-            if *formats.at(i) == WGPUTextureFormat::BGRA8Unorm as i32 {
-                format = WGPUTextureFormat::BGRA8Unorm as i32;
+        for i in 0..capabilities.format_count {
+            if *formats.at(i) == WGPUTextureFormat::BGRA8Unorm {
+                format = WGPUTextureFormat::BGRA8Unorm;
             }
         }
-
-        let mut gpu = Gpu {
-            window,
-            windowed: true,
-            instance,
-            surface,
-            adapter,
-            device,
-            queue: wgpu_device_get_queue(device),
-            format,
-            width: 0,
-            height: 0,
-            scale: 1.0,
-            frame: zeroed(),
-            view: zeroed(),
-            cleared: false,
-            drawing: false,
-            views: zeroed(),
-            textures: zeroed(),
-            loaded: 0,
-            buffers: zeroed(),
-            buffer_sizes: zeroed(),
-            buffer_count: 0,
-            start: sdl_get_ticks(),
-            depth: zeroed(),
-            depth_view: zeroed(),
-            has_depth: false,
-            depth_cleared: false,
-            now: sdl_get_ticks(),
-            frame_time: 0.0,
-            pressed: [false; KEYS],
-            moved: vec2(0.0, 0.0),
-            timing: wgpu_device_has_feature(device, WGPUFeatureName::TimestampQuery as i32) != 0,
-        };
+        let mut gpu = Gpu { window, windowed: true, surface, format, ..Gpu::on(instance, adapter, device) };
         gpu.fit();
         gpu
     }
@@ -359,10 +326,14 @@ impl Gpu {
     /// The GPU without a window: for compute kernels, and reading back what they work out.
     /// Nothing is drawn: `frame` and `present` aren't for it.
     pub fn headless() -> Gpu {
-        let instance_descriptor: WGPUInstanceDescriptor = zeroed();
-        let instance = wgpu_create_instance(&instance_descriptor);
+        let instance = wgpu_create_instance(&WGPUInstanceDescriptor::INIT);
         let adapter = find_adapter(instance, zeroed());
         let device = open_device(instance, adapter);
+        Gpu::on(instance, adapter, device)
+    }
+
+    /// `device`, with nothing made on it yet, and no window.
+    fn on(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl, device: WGPUDeviceImpl) -> Gpu {
         Gpu {
             window: zeroed(),
             windowed: false,
@@ -371,7 +342,7 @@ impl Gpu {
             adapter,
             device,
             queue: wgpu_device_get_queue(device),
-            format: 0,
+            format: WGPUTextureFormat::Undefined,
             width: 0,
             height: 0,
             scale: 1.0,
@@ -394,7 +365,7 @@ impl Gpu {
             frame_time: 0.0,
             pressed: [false; KEYS],
             moved: vec2(0.0, 0.0),
-            timing: wgpu_device_has_feature(device, WGPUFeatureName::TimestampQuery as i32) != 0,
+            timing: wgpu_device_has_feature(device, WGPUFeatureName::TimestampQuery) != 0,
         }
     }
 
@@ -412,14 +383,16 @@ impl Gpu {
         let mut unused = 0;
         sdl_get_window_size(self.window, &mut points, &mut unused);
         self.scale = if points > 0 { width as f32 / points as f32 } else { 1.0 };
-        let mut config: WGPUSurfaceConfiguration = zeroed();
-        config.device = self.device;
-        config.format = self.format;
-        config.usage = TEXTURE_RENDER;
-        config.width = width as u32;
-        config.height = height as u32;
-        config.alpha_mode = WGPUCompositeAlphaMode::Auto as i32;
-        config.present_mode = WGPUPresentMode::Fifo as i32;
+        let config = WGPUSurfaceConfiguration {
+            device: self.device,
+            format: self.format,
+            usage: WGPUTextureUsage::RenderAttachment,
+            width: width as u32,
+            height: height as u32,
+            alpha_mode: WGPUCompositeAlphaMode::Auto,
+            present_mode: WGPUPresentMode::Fifo,
+            ..WGPUSurfaceConfiguration::INIT
+        };
         wgpu_surface_configure(self.surface, &config);
 
         // A depth buffer as big.
@@ -428,21 +401,15 @@ impl Gpu {
             wgpu_texture_release(self.depth);
         }
         self.has_depth = true;
-        let mut d: WGPUTextureDescriptor = zeroed();
-        d.usage = TEXTURE_RENDER;
-        d.dimension = WGPUTextureDimension::WGPUTextureDimension2D as i32;
-        d.size.width = width as u32;
-        d.size.height = height as u32;
-        d.size.depth_or_array_layers = 1;
-        d.format = WGPUTextureFormat::Depth32Float as i32;
-        d.mip_level_count = 1;
-        d.sample_count = 1;
-        self.depth = wgpu_device_create_texture(self.device, &d);
-        let mut v: WGPUTextureViewDescriptor = zeroed();
-        v.mip_level_count = UNDEFINED;
-        v.array_layer_count = UNDEFINED;
-        v.aspect = WGPUTextureAspect::All as i32;
-        self.depth_view = wgpu_texture_create_view(self.depth, &v);
+        let depth = WGPUTextureDescriptor {
+            usage: WGPUTextureUsage::RenderAttachment,
+            dimension: WGPUTextureDimension::_2D,
+            size: WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 },
+            format: WGPUTextureFormat::Depth32Float,
+            ..WGPUTextureDescriptor::INIT
+        };
+        self.depth = wgpu_device_create_texture(self.device, &depth);
+        self.depth_view = wgpu_texture_create_view(self.depth, &WHOLE_TEXTURE);
     }
 
     /// Starts a frame: `false` once the window is closed (or Escape pressed).
@@ -450,14 +417,15 @@ impl Gpu {
         let mut event: [u32; 32] = zeroed();
         self.pressed = [false; KEYS];
         while sdl_poll_event(&mut event as *) {
-            if event[0] == SDL_EVENT_QUIT {
+            let kind = event[0] as i32 as SDLEventType;
+            if kind == SDLEventType::Quit {
                 return false;
             }
-            if event[0] == SDL_EVENT_KEY_DOWN && event[6] == Key::Escape as u32 {
+            if kind == SDLEventType::KeyDown && event[6] == Key::Escape as u32 {
                 return false;
             }
             let key = event[6] as usize;
-            if event[0] == SDL_EVENT_KEY_DOWN && key < self.pressed.len {
+            if kind == SDLEventType::KeyDown && key < self.pressed.len {
                 self.pressed[key] = true;
             }
         }
@@ -469,11 +437,11 @@ impl Gpu {
         self.frame_time = (now - self.now) as f32 / 1000.0;
         self.now = now;
         self.fit();
-        let mut got: WGPUSurfaceTexture = zeroed();
+        let mut got = WGPUSurfaceTexture::INIT;
         wgpu_surface_get_current_texture(self.surface, &mut got);
         // Not on screen (wgpu-native's `Occluded`), or out of date: nothing's drawn this frame.
-        let ok = got.status == WGPUSurfaceGetCurrentTextureStatus::SuccessOptimal as i32
-            || got.status == WGPUSurfaceGetCurrentTextureStatus::SuccessSuboptimal as i32;
+        let ok = got.status == WGPUSurfaceGetCurrentTextureStatus::SuccessOptimal
+            || got.status == WGPUSurfaceGetCurrentTextureStatus::SuccessSuboptimal;
         self.drawing = ok;
         if !ok {
             if got.status != OCCLUDED {
@@ -482,11 +450,7 @@ impl Gpu {
             return true;
         }
         self.frame = got.texture;
-        let mut d: WGPUTextureViewDescriptor = zeroed();
-        d.mip_level_count = UNDEFINED;
-        d.array_layer_count = UNDEFINED;
-        d.aspect = WGPUTextureAspect::All as i32;
-        self.view = wgpu_texture_create_view(got.texture, &d);
+        self.view = wgpu_texture_create_view(got.texture, &WHOLE_TEXTURE);
         self.cleared = false;
         self.depth_cleared = false;
         true
@@ -567,31 +531,25 @@ impl Gpu {
         if self.loaded >= MAX_LOADED {
             @fail("too many textures");
         }
-        let mut d: WGPUTextureDescriptor = zeroed();
-        d.usage = TEXTURE_BINDING | TEXTURE_COPY_DST;
-        d.dimension = WGPUTextureDimension::WGPUTextureDimension2D as i32;
-        d.size.width = width as u32;
-        d.size.height = height as u32;
-        d.size.depth_or_array_layers = 1;
-        d.format = WGPUTextureFormat::RGBA8Unorm as i32;
-        d.mip_level_count = 1;
-        d.sample_count = 1;
-        let texture = wgpu_device_create_texture(self.device, &d);
-        let mut to: WGPUTexelCopyTextureInfo = zeroed();
-        to.texture = texture;
-        to.aspect = WGPUTextureAspect::All as i32;
-        let mut layout: WGPUTexelCopyBufferLayout = zeroed();
-        layout.bytes_per_row = (width * 4) as u32;
-        layout.rows_per_image = height as u32;
         let size = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 };
+        let d = WGPUTextureDescriptor {
+            usage: WGPUTextureUsage::TextureBinding | WGPUTextureUsage::CopyDst,
+            dimension: WGPUTextureDimension::_2D,
+            size,
+            format: WGPUTextureFormat::RGBA8Unorm,
+            ..WGPUTextureDescriptor::INIT
+        };
+        let texture = wgpu_device_create_texture(self.device, &d);
+        let to = WGPUTexelCopyTextureInfo { texture, aspect: WGPUTextureAspect::All, ..WGPUTexelCopyTextureInfo::INIT };
+        let layout = WGPUTexelCopyBufferLayout {
+            bytes_per_row: (width * 4) as u32,
+            rows_per_image: height as u32,
+            ..WGPUTexelCopyBufferLayout::INIT
+        };
         wgpu_queue_write_texture(self.queue, &to, pixels, (width * height * 4) as usize, &layout, &size);
-        let mut v: WGPUTextureViewDescriptor = zeroed();
-        v.mip_level_count = UNDEFINED;
-        v.array_layer_count = UNDEFINED;
-        v.aspect = WGPUTextureAspect::All as i32;
         let at = self.loaded;
         self.textures[at] = texture;
-        self.views[at] = wgpu_texture_create_view(texture, &v);
+        self.views[at] = wgpu_texture_create_view(texture, &WHOLE_TEXTURE);
         self.loaded = at + 1;
         gpu::Texture { id: self.loaded as u32, width, height }
     }
@@ -637,9 +595,7 @@ impl Gpu {
             return;
         }
         let size = (width * height * size_of<T>() + 3) / 4 * 4;
-        let mut d: WGPUBufferDescriptor = zeroed();
-        d.usage = BUFFER_STORAGE | BUFFER_COPY_DST | BUFFER_COPY_SRC;
-        d.size = if size < 4 { 4 } else { size as u64 };
+        let d = WGPUBufferDescriptor { usage: STORAGE, size: if size < 4 { 4 } else { size as u64 }, ..WGPUBufferDescriptor::INIT };
         wgpu_buffer_release(self.buffers[at]);
         self.buffers[at] = wgpu_device_create_buffer(self.device, &d);
         self.buffer_sizes[at] = d.size;
@@ -680,23 +636,16 @@ impl Gpu {
         if size == 0 {
             return;
         }
-        let mut d: WGPUBufferDescriptor = zeroed();
-        d.usage = BUFFER_MAP_READ | BUFFER_COPY_DST;
-        d.size = size as u64;
+        let d = WGPUBufferDescriptor {
+            usage: WGPUBufferUsage::MapRead | WGPUBufferUsage::CopyDst,
+            size: size as u64,
+            ..WGPUBufferDescriptor::INIT
+        };
         let staging = wgpu_device_create_buffer(self.device, &d);
-        let encoder_descriptor: WGPUCommandEncoderDescriptor = zeroed();
-        let encoder = wgpu_device_create_command_encoder(self.device, &encoder_descriptor);
+        let encoder = wgpu_device_create_command_encoder(self.device, &WGPUCommandEncoderDescriptor::INIT);
         wgpu_command_encoder_copy_buffer_to_buffer(encoder, self.storage_buffer(buffer.id), 0, staging, 0, size as u64);
         self.submit(encoder);
-
-        let mut mapped = Waiting { done: false, ok: false, value: null() };
-        let mut asked: WGPUBufferMapCallbackInfo = zeroed();
-        asked.mode = WGPUCallbackMode::AllowProcessEvents as i32;
-        asked.callback = got_mapped as *;
-        asked.userdata1 = &mut mapped as *;
-        wgpu_buffer_map_async(staging, MAP_READ, 0, size, asked);
-        waited(self.instance, &mapped);
-        if !mapped.ok {
+        if !mapped(self.instance, staging, size) {
             @fail("the GPU's buffer couldn't be read");
         }
         memcpy(into as *, wgpu_buffer_get_const_mapped_range(staging, 0, size), size);
@@ -710,9 +659,7 @@ impl Gpu {
             @fail("too many buffers");
         }
         let size = (size + 3) / 4 * 4;
-        let mut d: WGPUBufferDescriptor = zeroed();
-        d.usage = BUFFER_STORAGE | BUFFER_COPY_DST | BUFFER_COPY_SRC;
-        d.size = if size < 4 { 4 } else { size };
+        let d = WGPUBufferDescriptor { usage: STORAGE, size: if size < 4 { 4 } else { size }, ..WGPUBufferDescriptor::INIT };
         let at = self.buffer_count;
         self.buffers[at] = wgpu_device_create_buffer(self.device, &d);
         self.buffer_sizes[at] = d.size;
@@ -746,18 +693,32 @@ impl Gpu {
 
     /// Runs what `encoder` holds.
     fn submit(&mut self, encoder: WGPUCommandEncoderImpl) {
-        let finish: WGPUCommandBufferDescriptor = zeroed();
-        let commands = wgpu_command_encoder_finish(encoder, &finish);
+        let commands = wgpu_command_encoder_finish(encoder, &WGPUCommandBufferDescriptor::INIT);
         wgpu_queue_submit(self.queue, 1, &commands);
         wgpu_command_buffer_release(commands);
         wgpu_command_encoder_release(encoder);
     }
 }
 
-fn got_mapped(status: i32, message: WGPUStringView, into: *, unused: *) {
+fn got_mapped(status: WGPUMapAsyncStatus, message: WGPUStringView, into: *, unused: *) {
     let waiting = (into as *Waiting).at_mut(0);
     waiting.done = true;
-    waiting.ok = status == WGPUMapAsyncStatus::Success as i32;
+    waiting.ok = status == WGPUMapAsyncStatus::Success;
+}
+
+/// Maps `size` bytes of `buffer` for reading, waiting for the GPU to finish with it: whether
+/// it could.
+fn mapped(instance: WGPUInstanceImpl, buffer: WGPUBufferImpl, size: usize) -> bool {
+    let mut mapped = Waiting { done: false, ok: false, value: null() };
+    let asked = WGPUBufferMapCallbackInfo {
+        mode: WGPUCallbackMode::AllowProcessEvents,
+        callback: got_mapped as *,
+        userdata1: &mut mapped as *,
+        ..WGPUBufferMapCallbackInfo::INIT
+    };
+    wgpu_buffer_map_async(buffer, WGPUMapMode::Read, 0, size, asked);
+    waited(instance, &mapped);
+    mapped.ok
 }
 
 extern {
@@ -789,12 +750,11 @@ struct Packing {
     at: usize,
     words: [u32; UNIFORM_WORDS],
     /// Each texture's and buffer's `id`, in order: a buffer's with `BUFFER_ID` set.
-    bound: [u32; MAX_BOUND],
-    bound_count: usize,
+    bound: Array<u32, MAX_BOUND>,
 }
 
 impl Packing {
-    fn new() -> Packing = Packing { at: 0, words: zeroed(), bound: zeroed(), bound_count: 0 };
+    fn new() -> Packing = Packing { at: 0, words: zeroed(), bound: Array::empty() };
 
     fn align(&mut self, to: usize) {
         if to == 0 {
@@ -853,10 +813,10 @@ impl Packing {
     }
 
     fn bind(&mut self, id: u32) {
-        if self.bound_count < MAX_BOUND {
-            self.bound[self.bound_count] = id;
+        if self.bound.is_full {
+            @fail("more than 8 textures and buffers in one shader");
         }
-        self.bound_count = self.bound_count + 1;
+        self.bound.push(id);
     }
 
     /// The uniform buffer's size: a multiple of 16, at least 16.
@@ -927,59 +887,73 @@ struct Bindings {
 }
 
 fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
-    let visible = STAGE_VERTEX | STAGE_FRAGMENT | STAGE_COMPUTE;
-    let mut entries: [WGPUBindGroupLayoutEntry; 12] = zeroed();
-    entries[0].binding = 0;
-    entries[0].visibility = visible;
-    entries[0].buffer.type_ = WGPUBufferBindingType::Uniform as i32;
-    entries[1].binding = 1;
-    entries[1].visibility = visible;
-    entries[1].sampler.type_ = WGPUSamplerBindingType::Filtering as i32;
-    let mut count: usize = 2;
-    for k in 0..MAX_BOUND {
-        if k < packing.bound_count && count < 12 {
-            entries[count].binding = count as u32;
-            entries[count].visibility = visible;
-            if packing.bound[k] & BUFFER_ID != 0 {
-                entries[count].buffer.type_ = WGPUBufferBindingType::ReadOnlyStorage as i32;
-            } else {
-                entries[count].texture.sample_type = WGPUTextureSampleType::Float as i32;
-                entries[count].texture.view_dimension = WGPUTextureViewDimension::WGPUTextureViewDimension2D as i32;
-            }
-            count = count + 1;
+    let visible = WGPUShaderStage::Vertex | WGPUShaderStage::Fragment | WGPUShaderStage::Compute;
+    let buffer = (kind: WGPUBufferBindingType) => WGPUBufferBindingLayout { type_: kind, ..WGPUBufferBindingLayout::INIT };
+    let mut entries: Array<WGPUBindGroupLayoutEntry, 12> = Array::empty();
+    entries.push(WGPUBindGroupLayoutEntry {
+        binding: 0,
+        visibility: visible,
+        buffer: buffer(WGPUBufferBindingType::Uniform),
+        ..WGPUBindGroupLayoutEntry::INIT
+    });
+    entries.push(WGPUBindGroupLayoutEntry {
+        binding: 1,
+        visibility: visible,
+        sampler: WGPUSamplerBindingLayout { type_: WGPUSamplerBindingType::Filtering, ..WGPUSamplerBindingLayout::INIT },
+        ..WGPUBindGroupLayoutEntry::INIT
+    });
+    for id in packing.bound.as_slice() {
+        let mut entry = WGPUBindGroupLayoutEntry { binding: entries.len as u32, visibility: visible, ..WGPUBindGroupLayoutEntry::INIT };
+        if id & BUFFER_ID != 0 {
+            entry.buffer = buffer(WGPUBufferBindingType::ReadOnlyStorage);
+        } else {
+            entry.texture = WGPUTextureBindingLayout {
+                sample_type: WGPUTextureSampleType::Float,
+                view_dimension: WGPUTextureViewDimension::_2D,
+                ..WGPUTextureBindingLayout::INIT
+            };
         }
+        entries.push(entry);
     }
-    if fills && count < 12 {
-        entries[count].binding = count as u32;
-        entries[count].visibility = STAGE_COMPUTE;
-        entries[count].buffer.type_ = WGPUBufferBindingType::Storage as i32;
-        count = count + 1;
+    if fills {
+        entries.push(WGPUBindGroupLayoutEntry {
+            binding: entries.len as u32,
+            visibility: WGPUShaderStage::Compute,
+            buffer: buffer(WGPUBufferBindingType::Storage),
+            ..WGPUBindGroupLayoutEntry::INIT
+        });
     }
-    let mut layout_descriptor: WGPUBindGroupLayoutDescriptor = zeroed();
-    layout_descriptor.entry_count = count as usize;
-    layout_descriptor.entries = &entries as *;
+    let layout_descriptor = WGPUBindGroupLayoutDescriptor {
+        entry_count: entries.len,
+        entries: entries.as_ptr() as *,
+        ..WGPUBindGroupLayoutDescriptor::INIT
+    };
     let layout = wgpu_device_create_bind_group_layout(gpu.device, &layout_descriptor);
     let layouts = [layout];
-    let mut pipeline_layout_descriptor: WGPUPipelineLayoutDescriptor = zeroed();
-    pipeline_layout_descriptor.bind_group_layout_count = 1;
-    pipeline_layout_descriptor.bind_group_layouts = &layouts as *;
+    let pipeline_layout_descriptor = WGPUPipelineLayoutDescriptor {
+        bind_group_layout_count: 1,
+        bind_group_layouts: &layouts as *,
+        ..WGPUPipelineLayoutDescriptor::INIT
+    };
     let pipeline_layout = wgpu_device_create_pipeline_layout(gpu.device, &pipeline_layout_descriptor);
 
     let size = packing.size();
-    let mut buffer_descriptor: WGPUBufferDescriptor = zeroed();
-    buffer_descriptor.usage = BUFFER_UNIFORM | BUFFER_COPY_DST;
-    buffer_descriptor.size = size;
+    let buffer_descriptor = WGPUBufferDescriptor {
+        usage: WGPUBufferUsage::Uniform | WGPUBufferUsage::CopyDst,
+        size,
+        ..WGPUBufferDescriptor::INIT
+    };
     let uniforms = wgpu_device_create_buffer(gpu.device, &buffer_descriptor);
 
-    let mut sampler_descriptor: WGPUSamplerDescriptor = zeroed();
-    sampler_descriptor.address_mode_u = WGPUAddressMode::ClampToEdge as i32;
-    sampler_descriptor.address_mode_v = WGPUAddressMode::ClampToEdge as i32;
-    sampler_descriptor.address_mode_w = WGPUAddressMode::ClampToEdge as i32;
-    sampler_descriptor.mag_filter = WGPUFilterMode::Nearest as i32;
-    sampler_descriptor.min_filter = WGPUFilterMode::Nearest as i32;
-    sampler_descriptor.mipmap_filter = WGPUMipmapFilterMode::Nearest as i32;
-    sampler_descriptor.lod_max_clamp = 32.0;
-    sampler_descriptor.max_anisotropy = 1;
+    let sampler_descriptor = WGPUSamplerDescriptor {
+        address_mode_u: WGPUAddressMode::ClampToEdge,
+        address_mode_v: WGPUAddressMode::ClampToEdge,
+        address_mode_w: WGPUAddressMode::ClampToEdge,
+        mag_filter: WGPUFilterMode::Nearest,
+        min_filter: WGPUFilterMode::Nearest,
+        mipmap_filter: WGPUMipmapFilterMode::Nearest,
+        ..WGPUSamplerDescriptor::INIT
+    };
     let sampler = wgpu_device_create_sampler(gpu.device, &sampler_descriptor);
     Bindings { layout, pipeline_layout, uniforms, sampler, size }
 }
@@ -989,48 +963,81 @@ impl Bindings {
     /// buffer's `id`, if it's not 0.
     fn group(&self, gpu: &mut Gpu, packing: &Packing, fills: u32) -> WGPUBindGroupImpl {
         wgpu_queue_write_buffer(gpu.queue, self.uniforms, 0, &packing.words as *, self.size as usize);
-        let mut entries: [WGPUBindGroupEntry; 12] = zeroed();
-        entries[0].binding = 0;
-        entries[0].buffer = self.uniforms;
-        entries[0].size = self.size;
-        entries[1].binding = 1;
-        entries[1].sampler = self.sampler;
-        let mut count: usize = 2;
-        for k in 0..MAX_BOUND {
-            if k < packing.bound_count && count < 12 {
-                let id = packing.bound[k];
-                entries[count].binding = count as u32;
-                if id & BUFFER_ID != 0 {
-                    let buffer = id & (BUFFER_ID - 1);
-                    entries[count].buffer = gpu.storage_buffer(buffer);
-                    entries[count].size = gpu.storage_size(buffer);
-                } else {
-                    entries[count].texture_view = gpu.texture_view(id);
-                }
-                count = count + 1;
+        let mut entries: Array<WGPUBindGroupEntry, 12> = Array::empty();
+        entries.push(WGPUBindGroupEntry { binding: 0, buffer: self.uniforms, size: self.size, ..WGPUBindGroupEntry::INIT });
+        entries.push(WGPUBindGroupEntry { binding: 1, sampler: self.sampler, ..WGPUBindGroupEntry::INIT });
+        for id in packing.bound.as_slice() {
+            let mut entry = WGPUBindGroupEntry { binding: entries.len as u32, ..WGPUBindGroupEntry::INIT };
+            if id & BUFFER_ID != 0 {
+                let buffer = id & (BUFFER_ID - 1);
+                entry.buffer = gpu.storage_buffer(buffer);
+                entry.size = gpu.storage_size(buffer);
+            } else {
+                entry.texture_view = gpu.texture_view(id);
             }
+            entries.push(entry);
         }
-        if fills != 0 && count < 12 {
-            entries[count].binding = count as u32;
-            entries[count].buffer = gpu.storage_buffer(fills);
-            entries[count].size = gpu.storage_size(fills);
-            count = count + 1;
+        if fills != 0 {
+            entries.push(WGPUBindGroupEntry {
+                binding: entries.len as u32,
+                buffer: gpu.storage_buffer(fills),
+                size: gpu.storage_size(fills),
+                ..WGPUBindGroupEntry::INIT
+            });
         }
-        let mut d: WGPUBindGroupDescriptor = zeroed();
-        d.layout = self.layout;
-        d.entry_count = count as usize;
-        d.entries = &entries as *;
+        let d = WGPUBindGroupDescriptor {
+            layout: self.layout,
+            entry_count: entries.len,
+            entries: entries.as_ptr() as *,
+            ..WGPUBindGroupDescriptor::INIT
+        };
         wgpu_device_create_bind_group(gpu.device, &d)
     }
 }
 
 fn shader_module(gpu: &mut Gpu, wgsl: string) -> WGPUShaderModuleImpl {
-    let mut source: WGPUShaderSourceWGSL = zeroed();
-    source.chain.s_type = WGPUSType::ShaderSourceWGSL as i32;
-    source.code = WGPUStringView { data: wgsl.c_str, length: wgsl.len };
-    let mut d: WGPUShaderModuleDescriptor = zeroed();
-    d.next_in_chain = &source as *;
+    let source = WGPUShaderSourceWGSL {
+        code: WGPUStringView { data: wgsl.c_str, length: wgsl.len },
+        ..WGPUShaderSourceWGSL::INIT
+    };
+    let d = WGPUShaderModuleDescriptor { next_in_chain: &source as *, ..WGPUShaderModuleDescriptor::INIT };
     wgpu_device_create_shader_module(gpu.device, &d)
+}
+
+/// Drawn over what's there by its alpha.
+@const OVER: WGPUBlendState = WGPUBlendState {
+    color: WGPUBlendComponent {
+        operation: WGPUBlendOperation::Add,
+        src_factor: WGPUBlendFactor::SrcAlpha,
+        dst_factor: WGPUBlendFactor::OneMinusSrcAlpha,
+    },
+    alpha: WGPUBlendComponent {
+        operation: WGPUBlendOperation::Add,
+        src_factor: WGPUBlendFactor::One,
+        dst_factor: WGPUBlendFactor::OneMinusSrcAlpha,
+    },
+};
+
+/// Triangles, both sides drawn.
+@const TRIANGLES: WGPUPrimitiveState = WGPUPrimitiveState {
+    topology: WGPUPrimitiveTopology::TriangleList,
+    front_face: WGPUFrontFace::Ccw,
+    cull_mode: WGPUCullMode::None,
+    ..WGPUPrimitiveState::INIT
+};
+
+/// A pass drawing to this frame's view: over what's drawn, or cleared to black if nothing
+/// is yet.
+fn frame_attachment(gpu: &mut Gpu) -> WGPURenderPassColorAttachment {
+    let load_op = if gpu.cleared { WGPULoadOp::Load } else { WGPULoadOp::Clear };
+    gpu.cleared = true;
+    WGPURenderPassColorAttachment {
+        view: gpu.view,
+        load_op,
+        store_op: WGPUStoreOp::Store,
+        clear_value: WGPUColor { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
+        ..WGPURenderPassColorAttachment::INIT
+    }
 }
 
 /// A fragment shader drawn with WebGPU, loaded the first time it's drawn: a closure,
@@ -1088,18 +1095,13 @@ impl<U> Shader<U> {
         }
         let group = self.bindings.group(gpu, &packing, 0);
 
-        let encoder_descriptor: WGPUCommandEncoderDescriptor = zeroed();
-        let encoder = wgpu_device_create_command_encoder(gpu.device, &encoder_descriptor);
-        let mut attachment: WGPURenderPassColorAttachment = zeroed();
-        attachment.view = gpu.view;
-        attachment.depth_slice = UNDEFINED;
-        attachment.load_op = if gpu.cleared { WGPULoadOp::Load as i32 } else { WGPULoadOp::Clear as i32 };
-        attachment.store_op = WGPUStoreOp::Store as i32;
-        attachment.clear_value = WGPUColor { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
-        gpu.cleared = true;
-        let mut pass_descriptor: WGPURenderPassDescriptor = zeroed();
-        pass_descriptor.color_attachment_count = 1;
-        pass_descriptor.color_attachments = &attachment as *;
+        let encoder = wgpu_device_create_command_encoder(gpu.device, &WGPUCommandEncoderDescriptor::INIT);
+        let attachment = frame_attachment(gpu);
+        let pass_descriptor = WGPURenderPassDescriptor {
+            color_attachment_count: 1,
+            color_attachments: &attachment as *,
+            ..WGPURenderPassDescriptor::INIT
+        };
         let pass = wgpu_command_encoder_begin_render_pass(encoder, &pass_descriptor);
         wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
         let no_offsets: u32 = 0;
@@ -1115,33 +1117,22 @@ impl<U> Shader<U> {
     fn load(&mut self, gpu: &mut Gpu, wgsl: string, packing: &Packing) {
         let module = shader_module(gpu, wgsl);
         self.bindings = bindings(gpu, packing, false);
-        // Over what's there by its alpha.
-        let mut blend: WGPUBlendState = zeroed();
-        blend.color.operation = WGPUBlendOperation::Add as i32;
-        blend.color.src_factor = WGPUBlendFactor::SrcAlpha as i32;
-        blend.color.dst_factor = WGPUBlendFactor::OneMinusSrcAlpha as i32;
-        blend.alpha.operation = WGPUBlendOperation::Add as i32;
-        blend.alpha.src_factor = WGPUBlendFactor::One as i32;
-        blend.alpha.dst_factor = WGPUBlendFactor::OneMinusSrcAlpha as i32;
-        let mut target: WGPUColorTargetState = zeroed();
-        target.format = gpu.format;
-        target.write_mask = WRITE_ALL;
-        target.blend = &blend as *;
-        let mut fragment: WGPUFragmentState = zeroed();
-        fragment.module = module;
-        fragment.entry_point = view("fs_main");
-        fragment.target_count = 1;
-        fragment.targets = &target as *;
-        let mut d: WGPURenderPipelineDescriptor = zeroed();
-        d.layout = self.bindings.pipeline_layout;
-        d.vertex.module = module;
-        d.vertex.entry_point = view("vs_main");
-        d.primitive.topology = WGPUPrimitiveTopology::TriangleList as i32;
-        d.primitive.front_face = WGPUFrontFace::Ccw as i32;
-        d.primitive.cull_mode = WGPUCullMode::None as i32;
-        d.multisample.count = 1;
-        d.multisample.mask = UNDEFINED;
-        d.fragment = &fragment as *;
+        let blend = OVER;
+        let target = WGPUColorTargetState { format: gpu.format, blend: &blend as *, ..WGPUColorTargetState::INIT };
+        let fragment = WGPUFragmentState {
+            module,
+            entry_point: view("fs_main"),
+            target_count: 1,
+            targets: &target as *,
+            ..WGPUFragmentState::INIT
+        };
+        let d = WGPURenderPipelineDescriptor {
+            layout: self.bindings.pipeline_layout,
+            vertex: WGPUVertexState { module, entry_point: view("vs_main"), ..WGPUVertexState::INIT },
+            primitive: TRIANGLES,
+            fragment: &fragment as *,
+            ..WGPURenderPipelineDescriptor::INIT
+        };
         self.pipeline = wgpu_device_create_render_pipeline(gpu.device, &d);
         self.loaded = true;
     }
@@ -1150,39 +1141,38 @@ impl<U> Shader<U> {
 /// What a mesh's corners are made of: each field of the struct `Material` draws them as, a
 /// vertex attribute, as WebGPU reads it.
 pub trait Attribute {
-    /// Its `WGPUVertexFormat`.
-    fn format(&self) -> i32;
+    fn format(&self) -> WGPUVertexFormat;
     /// How many bytes it takes.
     fn bytes(&self) -> u64;
 }
 
 impl Attribute for f32 {
-    fn format(&self) -> i32 = WGPUVertexFormat::Float32 as i32;
+    fn format(&self) -> WGPUVertexFormat = WGPUVertexFormat::Float32;
     fn bytes(&self) -> u64 = 4;
 }
 
 impl Attribute for i32 {
-    fn format(&self) -> i32 = WGPUVertexFormat::Sint32 as i32;
+    fn format(&self) -> WGPUVertexFormat = WGPUVertexFormat::Sint32;
     fn bytes(&self) -> u64 = 4;
 }
 
 impl Attribute for u32 {
-    fn format(&self) -> i32 = WGPUVertexFormat::Uint32 as i32;
+    fn format(&self) -> WGPUVertexFormat = WGPUVertexFormat::Uint32;
     fn bytes(&self) -> u64 = 4;
 }
 
 impl Attribute for Vector<2, f32> {
-    fn format(&self) -> i32 = WGPUVertexFormat::Float32x2 as i32;
+    fn format(&self) -> WGPUVertexFormat = WGPUVertexFormat::Float32x2;
     fn bytes(&self) -> u64 = 8;
 }
 
 impl Attribute for Vector<3, f32> {
-    fn format(&self) -> i32 = WGPUVertexFormat::Float32x3 as i32;
+    fn format(&self) -> WGPUVertexFormat = WGPUVertexFormat::Float32x3;
     fn bytes(&self) -> u64 = 12;
 }
 
 impl Attribute for Vector<4, f32> {
-    fn format(&self) -> i32 = WGPUVertexFormat::Float32x4 as i32;
+    fn format(&self) -> WGPUVertexFormat = WGPUVertexFormat::Float32x4;
     fn bytes(&self) -> u64 = 16;
 }
 
@@ -1190,21 +1180,21 @@ impl Attribute for Vector<4, f32> {
 @const MOST_ATTRIBUTES: usize = 16;
 
 /// The attributes of corner struct `T`, one for each field in order, with where each is in
-/// it, as the CPU lays it out; how many there are.
-fn attributes<T>(into: &mut [WGPUVertexAttribute; MOST_ATTRIBUTES]) -> usize {
+/// it, as the CPU lays it out.
+fn attributes<T>() -> Array<WGPUVertexAttribute, MOST_ATTRIBUTES> {
     let sample: T = zeroed();
-    let mut n: usize = 0;
+    let mut attributes: Array<WGPUVertexAttribute, MOST_ATTRIBUTES> = Array::empty();
     let mut offset: u64 = 0;
     @for f in T {
-        if n < into.len {
-            into[n].format = Attribute::format(&sample.f);
-            into[n].offset = offset;
-            into[n].shader_location = n as u32;
-        }
+        attributes.push(WGPUVertexAttribute {
+            format: Attribute::format(&sample.f),
+            offset,
+            shader_location: attributes.len as u32,
+            ..WGPUVertexAttribute::INIT
+        });
         offset = offset + Attribute::bytes(&sample.f);
-        n = n + 1;
     }
-    if n > into.len { into.len } else { n }
+    attributes
 }
 
 /// Corners of `T`s on the GPU, and the triangles made of them: three indices each.
@@ -1228,14 +1218,19 @@ impl Gpu {
     pub fn mesh<T>(&mut self, vertices: &[T], indices: &[u32]) -> Mesh<T> {
         let vertex_bytes = (vertices.len * size_of<T>()) as u64;
         let index_bytes = (indices.len * 4) as u64;
-        let mut d: WGPUBufferDescriptor = zeroed();
-        d.usage = BUFFER_VERTEX | BUFFER_COPY_DST;
-        d.size = if vertex_bytes < 4 { 4 } else { vertex_bytes };
-        let vertex_buffer = wgpu_device_create_buffer(self.device, &d);
+        let vertex_descriptor = WGPUBufferDescriptor {
+            usage: WGPUBufferUsage::Vertex | WGPUBufferUsage::CopyDst,
+            size: if vertex_bytes < 4 { 4 } else { vertex_bytes },
+            ..WGPUBufferDescriptor::INIT
+        };
+        let vertex_buffer = wgpu_device_create_buffer(self.device, &vertex_descriptor);
         wgpu_queue_write_buffer(self.queue, vertex_buffer, 0, vertices as *, vertex_bytes as usize);
-        d.usage = BUFFER_INDEX | BUFFER_COPY_DST;
-        d.size = if index_bytes < 4 { 4 } else { index_bytes };
-        let index_buffer = wgpu_device_create_buffer(self.device, &d);
+        let index_descriptor = WGPUBufferDescriptor {
+            usage: WGPUBufferUsage::Index | WGPUBufferUsage::CopyDst,
+            size: if index_bytes < 4 { 4 } else { index_bytes },
+            ..WGPUBufferDescriptor::INIT
+        };
+        let index_buffer = wgpu_device_create_buffer(self.device, &index_descriptor);
         wgpu_queue_write_buffer(self.queue, index_buffer, 0, indices as *, index_bytes as usize);
         Mesh { vertices: vertex_buffer, vertex_bytes, indices: index_buffer, index_count: indices.len as u32 }
     }
@@ -1290,31 +1285,28 @@ impl<A, U> Material<A, U> {
         }
         let group = self.bindings.group(gpu, &packing, 0);
 
-        let encoder_descriptor: WGPUCommandEncoderDescriptor = zeroed();
-        let encoder = wgpu_device_create_command_encoder(gpu.device, &encoder_descriptor);
-        let mut attachment: WGPURenderPassColorAttachment = zeroed();
-        attachment.view = gpu.view;
-        attachment.depth_slice = UNDEFINED;
-        attachment.load_op = if gpu.cleared { WGPULoadOp::Load as i32 } else { WGPULoadOp::Clear as i32 };
-        attachment.store_op = WGPUStoreOp::Store as i32;
-        attachment.clear_value = WGPUColor { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
-        gpu.cleared = true;
-        let mut depth: WGPURenderPassDepthStencilAttachment = zeroed();
-        depth.view = gpu.depth_view;
-        depth.depth_load_op = if gpu.depth_cleared { WGPULoadOp::Load as i32 } else { WGPULoadOp::Clear as i32 };
-        depth.depth_store_op = WGPUStoreOp::Store as i32;
-        depth.depth_clear_value = 1.0;
+        let encoder = wgpu_device_create_command_encoder(gpu.device, &WGPUCommandEncoderDescriptor::INIT);
+        let attachment = frame_attachment(gpu);
+        let depth = WGPURenderPassDepthStencilAttachment {
+            view: gpu.depth_view,
+            depth_load_op: if gpu.depth_cleared { WGPULoadOp::Load } else { WGPULoadOp::Clear },
+            depth_store_op: WGPUStoreOp::Store,
+            depth_clear_value: 1.0,
+            ..WGPURenderPassDepthStencilAttachment::INIT
+        };
         gpu.depth_cleared = true;
-        let mut pass_descriptor: WGPURenderPassDescriptor = zeroed();
-        pass_descriptor.color_attachment_count = 1;
-        pass_descriptor.color_attachments = &attachment as *;
-        pass_descriptor.depth_stencil_attachment = &depth as *;
+        let pass_descriptor = WGPURenderPassDescriptor {
+            color_attachment_count: 1,
+            color_attachments: &attachment as *,
+            depth_stencil_attachment: &depth as *,
+            ..WGPURenderPassDescriptor::INIT
+        };
         let pass = wgpu_command_encoder_begin_render_pass(encoder, &pass_descriptor);
         wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
         let no_offsets: u32 = 0;
         wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 0, &no_offsets);
         wgpu_render_pass_encoder_set_vertex_buffer(pass, 0, mesh.vertices, 0, mesh.vertex_bytes);
-        wgpu_render_pass_encoder_set_index_buffer(pass, mesh.indices, WGPUIndexFormat::Uint32 as i32, 0, mesh.index_count as u64 * 4);
+        wgpu_render_pass_encoder_set_index_buffer(pass, mesh.indices, WGPUIndexFormat::Uint32, 0, mesh.index_count as u64 * 4);
         wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, 1, 0, 0, 0);
         wgpu_render_pass_encoder_end(pass);
         wgpu_render_pass_encoder_release(pass);
@@ -1327,47 +1319,43 @@ impl<A, U> Material<A, U> {
         let fragment_module = shader_module(gpu, self.fragment);
         self.bindings = bindings(gpu, packing, false);
 
-        let mut fields: [WGPUVertexAttribute; MOST_ATTRIBUTES] = zeroed();
-        let count = attributes<A>(&mut fields);
-        let mut layout: WGPUVertexBufferLayout = zeroed();
-        layout.step_mode = WGPUVertexStepMode::Vertex as i32;
-        layout.array_stride = size_of<A>() as u64;
-        layout.attribute_count = count as usize;
-        layout.attributes = &fields as *;
-
-        let mut blend: WGPUBlendState = zeroed();
-        blend.color.operation = WGPUBlendOperation::Add as i32;
-        blend.color.src_factor = WGPUBlendFactor::SrcAlpha as i32;
-        blend.color.dst_factor = WGPUBlendFactor::OneMinusSrcAlpha as i32;
-        blend.alpha.operation = WGPUBlendOperation::Add as i32;
-        blend.alpha.src_factor = WGPUBlendFactor::One as i32;
-        blend.alpha.dst_factor = WGPUBlendFactor::OneMinusSrcAlpha as i32;
-        let mut target: WGPUColorTargetState = zeroed();
-        target.format = gpu.format;
-        target.write_mask = WRITE_ALL;
-        target.blend = &blend as *;
-        let mut fragment: WGPUFragmentState = zeroed();
-        fragment.module = fragment_module;
-        fragment.entry_point = view("fs_main");
-        fragment.target_count = 1;
-        fragment.targets = &target as *;
-        let mut depth: WGPUDepthStencilState = zeroed();
-        depth.format = WGPUTextureFormat::Depth32Float as i32;
-        depth.depth_write_enabled = WGPUOptionalBool::True as i32;
-        depth.depth_compare = WGPUCompareFunction::Less as i32;
-        let mut d: WGPURenderPipelineDescriptor = zeroed();
-        d.layout = self.bindings.pipeline_layout;
-        d.vertex.module = vertex_module;
-        d.vertex.entry_point = view("vs_main");
-        d.vertex.buffer_count = 1;
-        d.vertex.buffers = &layout as *;
-        d.primitive.topology = WGPUPrimitiveTopology::TriangleList as i32;
-        d.primitive.front_face = WGPUFrontFace::Ccw as i32;
-        d.primitive.cull_mode = WGPUCullMode::None as i32;
-        d.depth_stencil = &depth as *;
-        d.multisample.count = 1;
-        d.multisample.mask = UNDEFINED;
-        d.fragment = &fragment as *;
+        let fields = attributes<A>();
+        let layout = WGPUVertexBufferLayout {
+            step_mode: WGPUVertexStepMode::Vertex,
+            array_stride: size_of<A>() as u64,
+            attribute_count: fields.len,
+            attributes: fields.as_ptr() as *,
+            ..WGPUVertexBufferLayout::INIT
+        };
+        let blend = OVER;
+        let target = WGPUColorTargetState { format: gpu.format, blend: &blend as *, ..WGPUColorTargetState::INIT };
+        let fragment = WGPUFragmentState {
+            module: fragment_module,
+            entry_point: view("fs_main"),
+            target_count: 1,
+            targets: &target as *,
+            ..WGPUFragmentState::INIT
+        };
+        let depth = WGPUDepthStencilState {
+            format: WGPUTextureFormat::Depth32Float,
+            depth_write_enabled: WGPUOptionalBool::True,
+            depth_compare: WGPUCompareFunction::Less,
+            ..WGPUDepthStencilState::INIT
+        };
+        let d = WGPURenderPipelineDescriptor {
+            layout: self.bindings.pipeline_layout,
+            vertex: WGPUVertexState {
+                module: vertex_module,
+                entry_point: view("vs_main"),
+                buffer_count: 1,
+                buffers: &layout as *,
+                ..WGPUVertexState::INIT
+            },
+            primitive: TRIANGLES,
+            depth_stencil: &depth as *,
+            fragment: &fragment as *,
+            ..WGPURenderPipelineDescriptor::INIT
+        };
         self.pipeline = wgpu_device_create_render_pipeline(gpu.device, &d);
         self.loaded = true;
     }
@@ -1454,14 +1442,15 @@ impl<T, F> Kernel<T, F> {
             self.load(gpu, gpu::kernel(&kernel), &packing);
         }
         let group = self.bindings.group(gpu, &packing, id);
-        let encoder_descriptor: WGPUCommandEncoderDescriptor = zeroed();
-        let encoder = wgpu_device_create_command_encoder(gpu.device, &encoder_descriptor);
-        let mut pass_descriptor: WGPUComputePassDescriptor = zeroed();
-        let mut writes: WGPUPassTimestampWrites = zeroed();
+        let encoder = wgpu_device_create_command_encoder(gpu.device, &WGPUCommandEncoderDescriptor::INIT);
+        let writes = WGPUPassTimestampWrites {
+            query_set: self.queries,
+            beginning_of_pass_write_index: 0,
+            end_of_pass_write_index: 1,
+            ..WGPUPassTimestampWrites::INIT
+        };
+        let mut pass_descriptor = WGPUComputePassDescriptor::INIT;
         if self.timed {
-            writes.query_set = self.queries;
-            writes.beginning_of_pass_write_index = 0;
-            writes.end_of_pass_write_index = 1;
             pass_descriptor.timestamp_writes = &writes as *;
         }
         let pass = wgpu_command_encoder_begin_compute_pass(encoder, &pass_descriptor);
@@ -1483,23 +1472,28 @@ impl<T, F> Kernel<T, F> {
     fn load(&mut self, gpu: &mut Gpu, wgsl: string, packing: &Packing) {
         let module = shader_module(gpu, wgsl);
         self.bindings = bindings(gpu, packing, true);
-        let mut d: WGPUComputePipelineDescriptor = zeroed();
-        d.layout = self.bindings.pipeline_layout;
-        d.compute.module = module;
-        d.compute.entry_point = view("cs_main");
+        let d = WGPUComputePipelineDescriptor {
+            layout: self.bindings.pipeline_layout,
+            compute: WGPUComputeState { module, entry_point: view("cs_main"), ..WGPUComputeState::INIT },
+            ..WGPUComputePipelineDescriptor::INIT
+        };
         self.pipeline = wgpu_device_create_compute_pipeline(gpu.device, &d);
         self.loaded = true;
         if gpu.timing {
-            let mut q: WGPUQuerySetDescriptor = zeroed();
-            q.type_ = WGPUQueryType::Timestamp as i32;
-            q.count = 2;
+            let q = WGPUQuerySetDescriptor { type_: WGPUQueryType::Timestamp, count: 2, ..WGPUQuerySetDescriptor::INIT };
             self.queries = wgpu_device_create_query_set(gpu.device, &q);
-            let mut b: WGPUBufferDescriptor = zeroed();
-            b.size = 16;
-            b.usage = BUFFER_QUERY_RESOLVE | BUFFER_COPY_SRC;
-            self.resolved = wgpu_device_create_buffer(gpu.device, &b);
-            b.usage = BUFFER_MAP_READ | BUFFER_COPY_DST;
-            self.readable = wgpu_device_create_buffer(gpu.device, &b);
+            let resolved = WGPUBufferDescriptor {
+                size: 16,
+                usage: WGPUBufferUsage::QueryResolve | WGPUBufferUsage::CopySrc,
+                ..WGPUBufferDescriptor::INIT
+            };
+            self.resolved = wgpu_device_create_buffer(gpu.device, &resolved);
+            let readable = WGPUBufferDescriptor {
+                size: 16,
+                usage: WGPUBufferUsage::MapRead | WGPUBufferUsage::CopyDst,
+                ..WGPUBufferDescriptor::INIT
+            };
+            self.readable = wgpu_device_create_buffer(gpu.device, &readable);
             self.timed = true;
         }
     }
@@ -1510,14 +1504,7 @@ impl<T, F> Kernel<T, F> {
         if !self.timed {
             return 0.0;
         }
-        let mut mapped = Waiting { done: false, ok: false, value: null() };
-        let mut asked: WGPUBufferMapCallbackInfo = zeroed();
-        asked.mode = WGPUCallbackMode::AllowProcessEvents as i32;
-        asked.callback = got_mapped as *;
-        asked.userdata1 = &mut mapped as *;
-        wgpu_buffer_map_async(self.readable, MAP_READ, 0, 16, asked);
-        waited(gpu.instance, &mapped);
-        if !mapped.ok {
+        if !mapped(gpu.instance, self.readable, 16) {
             return 0.0;
         }
         let ticks = wgpu_buffer_get_const_mapped_range(self.readable, 0, 16) as *u64;

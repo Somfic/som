@@ -107,6 +107,12 @@ pub enum TypeError {
         field: String,
         span: Span,
     },
+    /// `Shape::Circle { r: 1.0, ..other }`: a variant's other fields can't come from another
+    /// value, which could be another variant.
+    BaseOfVariant {
+        variant: String,
+        span: Span,
+    },
     UnknownMethod {
         ty: Message,
         method: String,
@@ -735,6 +741,7 @@ impl TypeError {
             | TypeError::UnknownField { .. }
             | TypeError::MissingField { .. }
             | TypeError::DuplicateField { .. }
+            | TypeError::BaseOfVariant { .. }
             | TypeError::UnknownMethod { .. }
             | TypeError::NotAFunction { .. }
             | TypeError::NoMatchingOverload { .. }

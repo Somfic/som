@@ -1,0 +1,24 @@
+// expect: exit 0
+
+/// `Config { width: 1024, ..defaults }`: the fields not given are another value's.
+struct Config {
+    width: i32,
+    height: i32,
+    title: string,
+    vsync: bool,
+}
+
+fn defaults() -> Config = Config { width: 800, height: 600, title: "untitled", vsync: true };
+
+fn main() -> i32 {
+    let wide = Config { width: 1920, title: "wide", ..defaults() };
+    if wide.width != 1920 || wide.height != 600 || wide.title != "wide" || !wide.vsync {
+        return 1;
+    }
+    let base = defaults();
+    let copy = Config { ..base };
+    if copy.width != 800 || copy.title != "untitled" {
+        return 2;
+    }
+    0
+}

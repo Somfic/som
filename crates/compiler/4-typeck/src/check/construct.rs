@@ -54,10 +54,12 @@ impl Checker<'_> {
         path: &som_ast::Path,
         written: &[Id<TypeExpr>],
         given: &[(som_ast::Ident, Id<Expr>)],
+        base: Option<Id<Expr>>,
     ) -> TypeId {
         let error = self.u.table.error;
         let Some(def) = self.names.expr(id) else {
             self.infer_given(given);
+            base.map(|b| self.infer(b));
             return error;
         };
         let (s, variant) = match self.names.def(def).kind {
@@ -72,7 +74,20 @@ impl Checker<'_> {
         let ast_struct = &self.ast.structs[s];
         if self.wrong_construct_form(id, s, variant) {
             self.infer_given(given);
+            base.map(|b| self.infer(b));
             return ty;
+        }
+        // `..base`: another of the same, which the fields not given come from.
+        if let Some(base) = base {
+            if let Some(index) = variant {
+                self.errors.push(TypeError::BaseOfVariant {
+                    variant: self.variant_name(s, index),
+                    span: self.span(base),
+                });
+                self.infer(base);
+            } else {
+                self.expect(base, ty, None);
+            }
         }
         let (struct_name, declared, field_tys) = match variant {
             Some(index) => (
@@ -126,7 +141,8 @@ impl Checker<'_> {
             });
             return ty;
         }
-        for (field, _) in declared.iter().zip(&seen).filter(|(_, seen)| !**seen) {
+        let from_base = base.is_some() && variant.is_none();
+        for (field, _) in (declared.iter().zip(&seen)).filter(|(_, seen)| !**seen && !from_base) {
             self.errors.push(TypeError::MissingField {
                 ty: struct_name.clone(),
                 field: field.name.name.to_string(),

@@ -10,11 +10,14 @@ use serde_json::Value;
 use som_base::diagnostics::{pascal_case, snake_case};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
-use std::path::Path;
 
 use super::ctype::Converter;
 use super::docs::Docs;
+use super::macros::float_text;
+use super::values::{CValue, Known, eval};
 use super::{LIBC, identifier, macros, top_level};
+use som_lang::Primitive;
+use std::collections::BTreeMap;
 
 /// The header's declarations as som source, and where each is declared: lines of
 /// `name\tfile\tline`, for [`super::origins`].
@@ -24,6 +27,7 @@ pub(super) fn generate(
     header: &str,
     exported: Option<&HashSet<String>>,
     preprocessed: &str,
+    probes: &[(String, Value)],
     target: &Target,
 ) -> (String, String) {
     let decls = top_level(json);
@@ -35,25 +39,139 @@ pub(super) fn generate(
         origins: String::new(),
     };
     let mut c = Converter::of(decls, target);
+    // The C library's enums are left out, as they're mostly the system's.
+    let own = library != Some(LIBC);
+    let mut known = Known::new();
+    let (distinct, statics) = match own {
+        true => emitter.distinct_types(&mut c, &mut known),
+        false => (Vec::new(), Vec::new()),
+    };
     let functions = emitter.functions(&mut c, exported);
     // The header's own structs, used or not: one a library takes through a `void *`, like
     // a chained descriptor, is still filled in by the program.
-    if library != Some(LIBC) {
+    if own {
         emitter.own_structs(&mut c);
     }
+    let mut render = Renderer {
+        structs: c.structs.clone(),
+        distinct: distinct.iter().map(|t| t.name.clone()).collect(),
+        usize_max: (1i128 << (8 * target.pointer_bytes())) - 1,
+        inits: HashMap::new(),
+    };
 
     let mut out = format!("// Imported from {header} by the som compiler.\n");
     out.push_str(&functions.skipped);
     out.push('\n');
     out.push_str(&emitter.structs(&c));
-    out.push_str(&emitter.constants(&c, &functions.names, preprocessed));
-    // The C library's enums are left out, as they're mostly the system's.
-    if library != Some(LIBC) {
-        out.push_str(&emitter.enums(&c));
+    let (constants, defined) = emitter.constants(&c, &functions.names, preprocessed);
+    out.push_str(&constants);
+    if own {
+        out.push_str(&emitter.distinct_text(&distinct));
+        out.push_str(&emitter.other_statics(&mut c, &statics, &known, &render));
+        out.push_str(&emitter.probed(&mut c, probes, &defined, &known, &mut render));
     }
     out.push_str(&emitter.handles(&c));
     out.push_str(&emitter.extern_block(&functions.text));
     (out, emitter.origins)
+}
+
+/// One of C's enums, or the flags a header's `static const`s are of, as a distinct type.
+struct Distinct<'a> {
+    name: String,
+    /// The integer type it's made like.
+    underlying: String,
+    /// Its declaration, for its doc comment.
+    decl: &'a Value,
+    consts: Vec<DistinctConst>,
+}
+
+struct DistinctConst {
+    name: String,
+    value: i128,
+    doc: Vec<String>,
+}
+
+/// Writes C's values as som, as values of the types the header's were converted to.
+struct Renderer {
+    structs: BTreeMap<String, Vec<(String, String)>>,
+    distinct: HashSet<String>,
+    /// `SIZE_MAX` on the target, which is `usize::MAX`.
+    usize_max: i128,
+    /// Each struct's `INIT`, as written: a field the same as one is written as it.
+    inits: HashMap<String, String>,
+}
+
+impl Renderer {
+    /// `value` as a value of som type `ty`, if it can be one.
+    fn text(&self, value: &CValue, ty: &str) -> Option<String> {
+        if let Some(fields) = self.structs.get(ty) {
+            let zeros: Vec<CValue>;
+            let items = match value {
+                CValue::Fields(items) => items,
+                CValue::Zero => {
+                    zeros = vec![CValue::Zero; fields.len()];
+                    &zeros
+                }
+                _ => return None,
+            };
+            if items.len() != fields.len() {
+                return None;
+            }
+            let parts = (field_names(fields).iter().zip(fields).zip(items))
+                .map(|((name, (_, field_ty)), item)| Some(format!("{name}: {}", self.text(item, field_ty)?)))
+                .collect::<Option<Vec<_>>>()?;
+            let text = format!("{ty} {{ {} }}", parts.join(", "));
+            if self.inits.get(ty) == Some(&text) {
+                return Some(format!("{ty}::INIT"));
+            }
+            return Some(text);
+        }
+        if self.distinct.contains(ty) {
+            return match value {
+                CValue::Named { text, .. } if text.starts_with(&format!("{ty}::")) => Some(text.clone()),
+                other => Some(format!("{} as {ty}", other.int()?)),
+            };
+        }
+        let primitive = Primitive::from_name(ty);
+        if let Some(float) = primitive.and_then(Primitive::float) {
+            let x = match value {
+                CValue::Float(x) => *x,
+                other => other.int()? as f64,
+            };
+            return float_text(x, float == som_lang::FloatTy::F64);
+        }
+        if let Some(int) = primitive.and_then(Primitive::int) {
+            let n = value.int()?;
+            if int == som_lang::IntTy::USize && n == self.usize_max {
+                return Some("usize::MAX".into());
+            }
+            // `(uint32_t)-1`, as C keeps it: the largest.
+            let n = match (int.is_signed(), n < 0) {
+                (false, true) => n.rem_euclid(1i128 << int.bits().min(127)),
+                _ => n,
+            };
+            return Some(n.to_string());
+        }
+        match ty {
+            "bool" => Some((value.int()? != 0).to_string()),
+            "*" => (value.int()? == 0).then(|| "som::mem::null()".into()),
+            // `cstr`, a `*T`, a handle: only an empty one.
+            _ => (value.int()? == 0).then(|| "som::mem::zeroed()".into()),
+        }
+    }
+}
+
+/// A macro's name without its struct's at the start: `INIT` of `WGPU_BUFFER_DESCRIPTOR_INIT`
+/// for `WGPUBufferDescriptor`, whatever the underscores. Its whole name if it doesn't start so.
+fn without_type(macro_name: &str, ty: &str) -> String {
+    let ty: String = ty.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_uppercase();
+    for (at, _) in macro_name.match_indices('_') {
+        let prefix: String = macro_name[..at].chars().filter(char::is_ascii_alphanumeric).collect();
+        if prefix.to_ascii_uppercase() == ty && at + 1 < macro_name.len() {
+            return macro_name[at + 1..].to_string();
+        }
+    }
+    macro_name.to_string()
 }
 
 struct Emitter<'a> {
@@ -74,7 +192,7 @@ struct Functions {
     names: HashMap<String, String>,
 }
 
-impl Emitter<'_> {
+impl<'a> Emitter<'a> {
     fn note_origin(&mut self, name: &str, decl: &Value) {
         if let Some((file, line)) = self.docs.origin(decl) {
             let _ = writeln!(self.origins, "{name}\t{file}\t{line}");
@@ -181,7 +299,7 @@ impl Emitter<'_> {
         c: &Converter,
         functions: &HashMap<String, String>,
         preprocessed: &str,
-    ) -> String {
+    ) -> (String, HashSet<String>) {
         let taken: HashSet<String> = (functions.keys())
             .chain(c.structs.keys())
             .chain(c.handles.keys())
@@ -190,7 +308,7 @@ impl Emitter<'_> {
         let (library, header) = (self.library, self.header);
         let wanted = |file: &str, name: &str| match library {
             Some(LIBC) => !file.starts_with('<') && !name.starts_with('_'),
-            _ => macros::same_file(file, header),
+            _ => macros::library_file(file, header),
         };
         let record = |ty: &str| {
             let (name, fields) = (c.structs.iter()).find(|(name, _)| {
@@ -204,41 +322,35 @@ impl Emitter<'_> {
                     .collect(),
             })
         };
-        let (constants, origins) =
+        let (constants, origins, written) =
             macros::constants(preprocessed, &wanted, &record, &taken, &c.target);
         self.origins.push_str(&origins);
-        constants
+        (constants, written)
     }
 
-    /// C's enums as som enums whose variants convert to C's numbers with `as`:
-    /// `typedef enum { KEY_NULL = 0, KEY_W = 87 } KeyboardKey;` is
-    /// `pub enum KeyboardKey { Null = 0, W = 87 }`, and `KeyboardKey::W as i32` is 87.
-    /// Functions still take C's enums as `i32`, as C does. Only the header's own enums
-    /// are written, not ones it pulls in from the system's.
     /// Imports each struct the header itself defines that som can express.
     fn own_structs(&mut self, c: &mut Converter) {
-        let header_file = Path::new(self.header).file_name();
         for decl in self.decls {
             let defined = decl["kind"] == "RecordDecl"
                 && decl["tagUsed"] == "struct"
                 && decl["completeDefinition"] == true;
-            let in_header = (decl["id"].as_str())
-                .and_then(|id| self.docs.files.get(id))
-                .is_some_and(|file| Path::new(file).file_name() == header_file);
-            if let (true, true, Some(tag)) = (defined, in_header, decl["name"].as_str()) {
+            if let (true, true, Some(tag)) = (defined, self.in_header(decl), decl["name"].as_str()) {
                 let _ = c.import_struct(tag);
             }
         }
     }
 
-    fn enums(&mut self, c: &Converter) -> String {
-        let taken: HashSet<&str> = (c.structs.keys().chain(c.handles.keys()))
-            .map(String::as_str)
-            .collect();
-        let header_file = Path::new(self.header).file_name();
+    /// The header's enums, and the typedefs its `static const`s are of (flags, like
+    /// `WGPUBufferUsage`), as distinct integer types, each with its constants:
+    /// `typedef enum { KEY_NULL = 0, KEY_W = 87 } KeyboardKey;` is `pub type KeyboardKey =
+    /// distinct i32;` with `KeyboardKey::Null` and `KeyboardKey::W` in its impl, and
+    /// `KeyboardKey::W as i32` is 87. Distinct, not an enum, as C's can hold any number:
+    /// a library can give one it didn't list. Registers each with `c`, so the fields and
+    /// parameters C declares of it are of it. Also gives the other `static const`s.
+    fn distinct_types(&mut self, c: &mut Converter, known: &mut Known) -> (Vec<Distinct<'a>>, Vec<&'a Value>) {
+        let taken: HashSet<String> = (c.structs.keys().chain(c.handles.keys())).cloned().collect();
         let typedefs = enum_typedefs(self.decls);
-        let mut out = String::new();
-        let mut written: HashSet<String> = HashSet::new();
+        let mut types: Vec<Distinct> = Vec::new();
         for decl in self.decls.iter().filter(|d| d["kind"] == "EnumDecl") {
             let Some(constants) = decl["inner"].as_array() else {
                 continue;
@@ -246,38 +358,204 @@ impl Emitter<'_> {
             let Some(id) = decl["id"].as_str() else {
                 continue;
             };
-            let in_header = (self.docs.files.get(id))
-                .is_some_and(|file| Path::new(file).file_name() == header_file);
-            let Some(name) = typedefs.get(id).copied().or(decl["name"].as_str()) else {
+            let typedef = typedefs.get(id).copied();
+            let Some(c_name) = typedef.or(decl["name"].as_str()) else {
                 continue;
             };
-            let name = identifier(&pascal_case(name));
-            if !in_header || taken.contains(name.as_str()) || !written.insert(name.clone()) {
+            let name = identifier(&pascal_case(c_name));
+            if !self.in_header(decl) || taken.contains(&name) || types.iter().any(|t| t.name == name) {
                 continue;
             }
             let constants: Vec<&Value> = (constants.iter())
                 .filter(|c| c["kind"] == "EnumConstantDecl")
                 .collect();
-            let c_names: Vec<&str> = constants
-                .iter()
-                .filter_map(|c| c["name"].as_str())
-                .collect();
+            let c_names: Vec<&str> = constants.iter().filter_map(|c| c["name"].as_str()).collect();
             if c_names.len() != constants.len() || c_names.is_empty() {
                 continue;
             }
             let Some(variants) = variant_names(&c_names) else {
                 continue;
             };
-
-            out.push_str(&self.doc_above(&name, decl));
-            let _ = writeln!(out, "pub enum {name} {{");
             let mut value: i128 = -1;
-            for (constant, variant) in constants.iter().zip(&variants) {
+            let mut consts = Vec::new();
+            for ((constant, variant), c_const) in constants.iter().zip(&variants).zip(&c_names) {
                 value = constant_value(constant).unwrap_or(value + 1);
-                out.push_str(&self.docs.write(&self.docs.of_member(constant), "    "));
-                let _ = writeln!(out, "    {} = {value},", identifier(variant));
+                let variant = identifier(variant);
+                known.insert(c_const.to_string(), (value, format!("{name}::{variant}")));
+                consts.push(DistinctConst {
+                    name: variant,
+                    value,
+                    doc: self.docs.of_member(constant),
+                });
+            }
+            let (min, max) = (consts.iter().map(|k| k.value).min(), consts.iter().map(|k| k.value).max());
+            let underlying = match (min, max) {
+                (Some(min), _) if min < i128::from(i32::MIN) => "i64",
+                (_, Some(max)) if max > i128::from(i32::MAX) && max <= i128::from(u32::MAX) => "u32",
+                (_, Some(max)) if max > i128::from(u32::MAX) => "i64",
+                _ => "i32",
+            };
+            if let Some(typedef) = typedef {
+                c.distinct.insert(typedef.to_string(), name.clone());
+            }
+            if let Some(tag) = decl["name"].as_str() {
+                c.distinct.insert(format!("enum {tag}"), name.clone());
+            }
+            types.push(Distinct { name, underlying: underlying.to_string(), decl, consts });
+        }
+
+        // `static const WGPUBufferUsage WGPUBufferUsage_Uniform = 0x40;`: a constant of the
+        // flags `WGPUBufferUsage`, `WGPUBufferUsage::Uniform`.
+        let mut others = Vec::new();
+        for decl in self.decls.iter().filter(|d| d["kind"] == "VarDecl" && d["storageClass"] == "static") {
+            let (Some(c_name), Some(ty)) = (decl["name"].as_str(), decl["type"]["qualType"].as_str()) else {
+                continue;
+            };
+            let Some(ty) = (ty.strip_prefix("const ").or_else(|| ty.strip_suffix(" const"))).map(str::trim) else {
+                continue;
+            };
+            if !self.in_header(decl) || decl["inner"].get(0).is_none() {
+                continue;
+            }
+            let existing = c.distinct.get(ty).cloned();
+            let is_typedef = (self.decls.iter()).any(|d| d["kind"] == "TypedefDecl" && d["name"] == ty);
+            let name = match existing {
+                Some(name) => name,
+                None if is_typedef => {
+                    let Ok(underlying) = c.ty(ty) else {
+                        others.push(decl);
+                        continue;
+                    };
+                    let integer = Primitive::from_name(&underlying).and_then(Primitive::int).is_some();
+                    let name = identifier(&pascal_case(ty));
+                    if !integer || taken.contains(&name) {
+                        others.push(decl);
+                        continue;
+                    }
+                    let typedef = (self.decls.iter())
+                        .find(|d| d["kind"] == "TypedefDecl" && d["name"] == ty)
+                        .unwrap_or(decl);
+                    c.distinct.insert(ty.to_string(), name.clone());
+                    types.push(Distinct { name: name.clone(), underlying, decl: typedef, consts: Vec::new() });
+                    name
+                }
+                None => {
+                    others.push(decl);
+                    continue;
+                }
+            };
+            let Some(value) = eval(&decl["inner"][0], known).and_then(|v| v.int()) else {
+                continue;
+            };
+            let short = c_name.strip_prefix(&format!("{ty}_")).filter(|s| !s.is_empty()).unwrap_or(c_name);
+            let short = identifier(&if short.starts_with(|c: char| c.is_ascii_digit()) { format!("_{short}") } else { short.to_string() });
+            known.insert(c_name.to_string(), (value, format!("{name}::{short}")));
+            let doc = self.docs.above(decl, true);
+            if let Some(t) = types.iter_mut().find(|t| t.name == name) {
+                t.consts.push(DistinctConst { name: short, value, doc });
+            }
+        }
+        (types, others)
+    }
+
+    /// Whether `decl` is the library's (see [`macros::library_file`]), not the system's.
+    fn in_header(&self, decl: &Value) -> bool {
+        (decl["id"].as_str())
+            .and_then(|id| self.docs.files.get(id))
+            .is_some_and(|file| macros::library_file(file, self.header))
+    }
+
+    fn distinct_text(&mut self, types: &[Distinct<'a>]) -> String {
+        let mut out = String::new();
+        for t in types {
+            out.push_str(&self.doc_above(&t.name, t.decl));
+            let _ = writeln!(out, "pub type {} = distinct {};\n", t.name, t.underlying);
+            if t.consts.is_empty() {
+                continue;
+            }
+            let _ = writeln!(out, "impl {} {{", t.name);
+            for k in &t.consts {
+                out.push_str(&self.docs.write(&k.doc, "    "));
+                let _ = writeln!(out, "    pub @const {}: {} = {} as {};", k.name, t.name, k.value, t.name);
             }
             out.push_str("}\n\n");
+        }
+        out
+    }
+
+    /// The `static const`s that aren't a distinct type's: `pub @const NAME: f32 = …;`.
+    fn other_statics(&mut self, c: &mut Converter, statics: &[&Value], known: &Known, render: &Renderer) -> String {
+        let mut out = String::new();
+        for decl in statics {
+            let (Some(name), Some(ty)) = (decl["name"].as_str(), decl["type"]["qualType"].as_str()) else {
+                continue;
+            };
+            let Ok(ty) = c.ty(ty) else {
+                continue;
+            };
+            let Some(text) = eval(&decl["inner"][0], known).and_then(|v| render.text(&v, &ty)) else {
+                continue;
+            };
+            out.push_str(&self.doc_above(name, decl));
+            let _ = writeln!(out, "pub @const {}: {ty} = {text};\n", identifier(name));
+        }
+        out
+    }
+
+    /// The macros clang worked out (see [`super::clang::probe`]) that the definitions read
+    /// here couldn't be: `pub @const SDL_BUTTON_LMASK: u32 = 1;`. One that makes one of the
+    /// header's structs, `WGPU_BUFFER_DESCRIPTOR_INIT`, is a constant of it, named without the
+    /// struct's name: `WGPUBufferDescriptor::INIT`. A field that's another's `INIT`
+    /// (`WGPU_STRING_VIEW_INIT`) is written as it.
+    fn probed(&mut self, c: &mut Converter, probes: &[(String, Value)], skip: &HashSet<String>, known: &Known, render: &mut Renderer) -> String {
+        let mut made: Vec<(String, String, CValue)> = Vec::new();
+        let mut plain = String::new();
+        for (macro_name, decl) in probes {
+            if skip.contains(macro_name) || som_lexer::is_reserved(macro_name) {
+                continue;
+            }
+            let Some(ty) = decl["type"]["qualType"].as_str() else {
+                continue;
+            };
+            let Ok(converted) = c.ty(ty) else {
+                continue;
+            };
+            let Some(value) = decl["inner"].get(0).and_then(|init| eval(init, known)) else {
+                continue;
+            };
+            if c.structs.contains_key(&converted) {
+                made.push((converted, without_type(macro_name, ty), value));
+            } else if let Some(text) = render.text(&value, &converted) {
+                let _ = writeln!(plain, "pub @const {macro_name}: {converted} = {text};");
+            }
+        }
+        // Each struct's own `INIT` first, so the others can be written with it.
+        for (strukt, name, value) in &made {
+            if name == "INIT" && let Some(text) = render.text(value, strukt) {
+                render.inits.insert(strukt.clone(), text);
+            }
+        }
+        let mut by_struct: BTreeMap<&str, String> = BTreeMap::new();
+        for (strukt, name, value) in &made {
+            // Its own `INIT` isn't written as itself.
+            let own = render.inits.remove(strukt).filter(|_| name == "INIT");
+            let text = render.text(value, strukt);
+            if let Some(own) = own {
+                render.inits.insert(strukt.clone(), own);
+            }
+            let Some(text) = text else {
+                continue;
+            };
+            let consts = by_struct.entry(strukt).or_default();
+            let _ = writeln!(consts, "    pub @const {}: {strukt} = {text};", identifier(name));
+        }
+        let mut out = String::new();
+        if !plain.is_empty() {
+            out.push_str(&plain);
+            out.push('\n');
+        }
+        for (strukt, consts) in by_struct {
+            let _ = writeln!(out, "impl {strukt} {{\n{consts}}}\n");
         }
         out
     }
@@ -333,6 +611,10 @@ fn variant_names(c_names: &[&str]) -> Option<Vec<String>> {
     let shared = shared_prefix(c_names);
     let variant = |c_name: &str| {
         let rest = c_name.strip_prefix(shared).unwrap_or(c_name);
+        // `2D`, as it's written: `_2D`.
+        if rest.starts_with(|c: char| c.is_ascii_digit()) {
+            return format!("_{rest}");
+        }
         // `KEY_LEFT_BRACKET`'s words, whatever their case: `LeftBracket`.
         let words = match rest.chars().any(|c| c.is_ascii_lowercase()) {
             true => rest.to_string(),
@@ -340,9 +622,9 @@ fn variant_names(c_names: &[&str]) -> Option<Vec<String>> {
         };
         pascal_case(&words)
     };
+    // A number first, `WGPUTextureDimension_2D`, can't start a name: `_2D`.
     let mut variants: Vec<String> = c_names.iter().map(|n| variant(n)).collect();
-    // A number first, `KEY_0`, can't start a name: keep C's names whole.
-    let unusable = |v: &String| v.is_empty() || v.starts_with(|c: char| c.is_ascii_digit());
+    let unusable = |v: &String| v.is_empty();
     if variants.iter().any(unusable) {
         variants = c_names.iter().map(|n| pascal_case(n)).collect();
     }

@@ -273,10 +273,20 @@ impl Emitter<'_> {
             // C gives a literal a type wide enough for its value, and converts it to
             // whatever it's combined with, so no cast is needed.
             ConstKind::Int(n) => self.int_literal(*n, c.ty),
-            ConstKind::Float(x) => match self.mir.types.get(c.ty) {
-                Ty::Float(FloatTy::F32) => format!("{x:?}f"),
-                _ => format!("{x:?}"),
-            },
+            ConstKind::Float(x) => {
+                let f32 = matches!(self.mir.types.get(c.ty), Ty::Float(FloatTy::F32));
+                let suffix = if f32 { "f" } else { "" };
+                // C has no literal for these: the compiler's own make them, even in a
+                // constant's initializer.
+                if x.is_nan() {
+                    format!("__builtin_nan{suffix}(\"\")")
+                } else if x.is_infinite() {
+                    let sign = if *x < 0.0 { "-" } else { "" };
+                    format!("{sign}__builtin_inf{suffix}()")
+                } else {
+                    format!("{x:?}{suffix}")
+                }
+            }
             ConstKind::Bool(b) => (if *b { "true" } else { "false" }).into(),
             // A `cstr` is the literal; a `str` is where it starts, and how many bytes it has.
             ConstKind::Str(s) if c.ty == self.mir.types.cstr => {

@@ -87,20 +87,106 @@ try {
 /// What a JavaScript module's functions reach the program with: as `som.js` has it.
 function helpers(exports) {
     const decoder = new TextDecoder();
+    const view = () => new DataView(exports().memory.buffer);
+    /// The text a `cstr` points to, up to its 0 byte.
+    const text = (pointer) => {
+        const bytes = new Uint8Array(exports().memory.buffer);
+        let end = pointer;
+        while (bytes[end] !== 0) end++;
+        return decoder.decode(bytes.subarray(pointer, end));
+    };
+
+    // What the program's structs are like, as it says (`som_layout`), read the first time
+    // one's asked for.
+    let layouts;
+    const layout = (name) => {
+        layouts ??= exports().som_layout ? JSON.parse(text(exports().som_layout())) : { pointer: 4, structs: {} };
+        const structs = layouts.structs;
+        if (structs[name]) return structs[name];
+        // `WGPUBufferDescriptor` for `webgpu::WGPUBufferDescriptor`, if only one's called so.
+        const found = Object.keys(structs).filter((key) => key.endsWith(`::${name}`));
+        if (found.length === 1) return structs[found[0]];
+        throw new Error(`the program has no struct ${name}`);
+    };
+    /// A 64-bit integer: a number if it's one exactly, else a BigInt.
+    const big = (n) => (n >= Number.MIN_SAFE_INTEGER && n <= Number.MAX_SAFE_INTEGER ? Number(n) : n);
+    const value = (type, at) => {
+        const v = view();
+        const pointer = layouts.pointer;
+        switch (type) {
+            case 'u8': return v.getUint8(at);
+            case 'i8': return v.getInt8(at);
+            case 'u16': return v.getUint16(at, true);
+            case 'i16': return v.getInt16(at, true);
+            case 'u32': return v.getUint32(at, true);
+            case 'i32': return v.getInt32(at, true);
+            case 'u64': return big(v.getBigUint64(at, true));
+            case 'i64': return big(v.getBigInt64(at, true));
+            case 'f32': return v.getFloat32(at, true);
+            case 'f64': return v.getFloat64(at, true);
+            case 'bool': return v.getUint8(at) !== 0;
+            case 'usize': case 'ptr': return pointer === 4 ? v.getUint32(at, true) : big(v.getBigUint64(at, true));
+            case 'isize': return pointer === 4 ? v.getInt32(at, true) : big(v.getBigInt64(at, true));
+            case '?': return undefined;
+        }
+        const array = /^(.*)\[(\d+)\]$/.exec(type);
+        if (array) {
+            const size = sizeOf(array[1]);
+            return Array.from({ length: Number(array[2]) }, (_, i) => value(array[1], at + i * size));
+        }
+        return read(type, at);
+    };
+    const sizeOf = (type) => {
+        const sizes = { u8: 1, i8: 1, bool: 1, u16: 2, i16: 2, u32: 4, i32: 4, f32: 4, u64: 8, i64: 8, f64: 8 };
+        return sizes[type] ?? (['usize', 'isize', 'ptr'].includes(type) ? layouts.pointer : layout(type).size);
+    };
+    /// Struct `name` at `at`, each field read.
+    const read = (name, at) => {
+        const out = {};
+        for (const [field, type, offset] of layout(name).fields) out[field] = value(type, at + offset);
+        return out;
+    };
+    /// Writes the fields `values` has of struct `name` at `at`.
+    const write = (name, at, values) => {
+        const v = view();
+        for (const [field, type, offset] of layout(name).fields) {
+            if (!(field in values)) continue;
+            const x = values[field];
+            const p = at + offset;
+            switch (type) {
+                case 'u8': case 'bool': v.setUint8(p, Number(x)); break;
+                case 'i8': v.setInt8(p, x); break;
+                case 'u16': v.setUint16(p, x, true); break;
+                case 'i16': v.setInt16(p, x, true); break;
+                case 'u32': v.setUint32(p, x, true); break;
+                case 'i32': v.setInt32(p, x, true); break;
+                case 'u64': v.setBigUint64(p, BigInt(x), true); break;
+                case 'i64': v.setBigInt64(p, BigInt(x), true); break;
+                case 'f32': v.setFloat32(p, x, true); break;
+                case 'f64': v.setFloat64(p, x, true); break;
+                case 'usize': case 'ptr': layouts.pointer === 4 ? v.setUint32(p, x, true) : v.setBigUint64(p, BigInt(x), true); break;
+                case 'isize': layouts.pointer === 4 ? v.setInt32(p, x, true) : v.setBigInt64(p, BigInt(x), true); break;
+                default: write(type, p, x);
+            }
+        }
+    };
     return {
         get memory() {
             return exports().memory;
         },
-        view: () => new DataView(exports().memory.buffer),
+        view,
         bytes: (pointer, length) => new Uint8Array(exports().memory.buffer, pointer, length),
-        text(pointer) {
-            const bytes = new Uint8Array(exports().memory.buffer);
-            let end = pointer;
-            while (bytes[end] !== 0) end++;
-            return decoder.decode(bytes.subarray(pointer, end));
-        },
+        text,
+        /// Calls the program's function `pointer` points to (`f as *`).
         call: (pointer, ...args) => exports().__indirect_function_table.get(pointer)(...args),
+        /// `length` bytes of the program's memory, for `free` to give back.
         alloc: (length) => exports().malloc(length),
         free: (pointer) => exports().free(pointer),
+        /// Struct `name`'s size, alignment, and fields: each `[name, type, offset]`.
+        layout,
+        read,
+        write,
+        /// The `count` structs `name` from `at` on.
+        array: (name, count, at) => (count ? Array.from({ length: count }, (_, i) => read(name, at + i * layout(name).size)) : []),
     };
 }

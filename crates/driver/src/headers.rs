@@ -23,6 +23,7 @@ mod ctype;
 mod docs;
 mod emit;
 mod macros;
+mod values;
 
 pub use cache::origins;
 pub use check::check_declarations;
@@ -225,12 +226,17 @@ impl HeaderImport<'_> {
         // Without the `#define`s, there are no constants.
         let preprocessed = clang::preprocessed(path, self.root, self.toolchain).unwrap_or_default();
         let json = clang::syntax_tree(path, self.root, self.toolchain)?;
+        // What the macros stand for, worked out by clang: those through macros taking
+        // arguments, `WGPU_BUFFER_DESCRIPTOR_INIT`, too.
+        let values = macros::values(&preprocessed, self.header);
+        let probes = clang::probe(path, &values, self.root, self.toolchain);
         Ok(emit::generate(
             &json,
             self.library,
             self.header,
             exported.as_ref(),
             &preprocessed,
+            &probes,
             &self.toolchain.target,
         ))
     }
@@ -249,6 +255,7 @@ pub fn libc_bindings(scratch: &Path, toolchain: &Toolchain) -> Result<String, St
         "c.h",
         None,
         &preprocessed,
+        &[],
         &toolchain.target,
     );
     Ok(generated)

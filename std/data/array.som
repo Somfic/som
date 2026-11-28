@@ -51,3 +51,88 @@ impl<T> Index for [T] {
 impl<T> IndexMut for [T] {
     fn at_mut(&mut self, i: usize) -> &mut T = (self as *T).at_mut(i);
 }
+
+/// Up to `N` `T`s, kept in place: a `[T; N]` that knows how many of its places hold one, so
+/// it grows without allocating, like the array of descriptors a C function takes. Pushing
+/// one more than `N` fails.
+///
+/// ```
+/// let mut entries: Array<Entry, 12> = Array::empty();
+/// entries.push(Entry { binding: 0, ..Entry::INIT });
+/// descriptor.entry_count = entries.len;
+/// descriptor.entries = entries.as_ptr() as *;
+/// ```
+pub struct Array<T, N: usize> {
+    items: Manual<[T; N]>,
+    len: usize,
+}
+
+impl<T, N: usize> Array<T, N> {
+    pub prop is_empty = .len == 0;
+    pub prop is_full = .len == N;
+
+    pub fn empty() -> Self {
+        Array { items: Manual { value: zeroed() }, len: 0 }
+    }
+
+    /// Adds `value` at the end: failing if there are `N` already.
+    pub fn push(&mut self, value: T) {
+        if .len == N {
+            @fail("an Array that's full");
+        }
+        .as_ptr().put(.len, value);
+        .len = .len + 1;
+    }
+
+    pub fn pop(&mut self) -> T? {
+        if .len == 0 {
+            return none;
+        }
+        .len = .len - 1;
+        .as_ptr().take(.len)
+    }
+
+    /// Where its values are, one after another: for C.
+    pub fn as_ptr(&self) -> *T = &.items.value as *T;
+
+    pub fn as_slice(&self) -> &[T] {
+        .as_ptr().view(.len)
+    }
+
+    pub fn as_slice_mut(&mut self) -> &mut [T] {
+        .as_ptr().view_mut(.len)
+    }
+
+    pub fn clear(&mut self) {
+        for i in 0..self.len {
+            drop(.as_ptr().take(i));
+        }
+        .len = 0;
+    }
+}
+
+impl<T, N: usize> Sized for Array<T, N> {
+    prop len = .len;
+}
+
+impl<T, N: usize> Index for Array<T, N> {
+    type Item = T;
+
+    fn at(&self, index: usize) -> &T = .as_ptr().at(index);
+}
+
+impl<T, N: usize> IndexMut for Array<T, N> {
+    fn at_mut(&mut self, index: usize) -> &mut T = .as_ptr().at_mut(index);
+}
+
+impl<T, N: usize> Collect<T> for Array<T, N> {
+    fn init() -> Self = Array::empty();
+
+    fn add(&mut self, value: T) = self.push(value);
+}
+
+impl<T, N: usize> Drop for Array<T, N> {
+    fn drop(&mut self) {
+        .clear();
+    }
+}

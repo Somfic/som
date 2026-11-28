@@ -58,7 +58,9 @@ fn const_parts(ast: &Ast, expr: Id<Expr>) -> Vec<Id<Expr>> {
         | Expr::Neg(value)
         | Expr::BitNot(value) => vec![*value],
         Expr::Binary { lhs, rhs, .. } => vec![*lhs, *rhs],
-        Expr::Construct { fields, .. } => fields.iter().map(|(_, v)| *v).collect(),
+        Expr::Construct { fields, base, .. } => {
+            fields.iter().map(|(_, v)| *v).chain(*base).collect()
+        }
         Expr::Conditional {
             condition,
             then,

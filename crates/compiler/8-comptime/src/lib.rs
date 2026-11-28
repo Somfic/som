@@ -22,6 +22,7 @@ mod suggest;
 
 pub use error::{ComptimeError, Working};
 pub use limits::STEP_LIMIT;
+pub use memory::struct_layouts;
 pub use suggest::{CouldBeConst, could_be_const};
 
 use machine::Machine;

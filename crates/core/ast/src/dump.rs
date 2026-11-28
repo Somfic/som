@@ -336,9 +336,12 @@ impl Dumper<'_> {
                 d.expr(*object);
                 d.expr(*index);
             }),
-            Expr::Construct { ty, fields, .. } => self.node(format!("construct {ty}"), |d| {
+            Expr::Construct { ty, fields, base, .. } => self.node(format!("construct {ty}"), |d| {
                 for (name, value) in fields {
                     d.node(format!("{name}:"), |d| d.expr(*value));
+                }
+                if let Some(base) = base {
+                    d.node("..", |d| d.expr(*base));
                 }
             }),
             Expr::Conditional {

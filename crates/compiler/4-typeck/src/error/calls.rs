@@ -57,6 +57,13 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             span.clone(),
             msg![field(name), " is not given a value"],
         )),
+        TypeError::BaseOfVariant { variant, span } => Diagnostic::error(msg![
+            "the rest of variant ",
+            struct_name(variant),
+            " can't come from another value"
+        ])
+        .with_label(Label::primary(span.clone(), "it could be another variant"))
+        .with_hint("give each of its fields"),
         TypeError::DuplicateField { field: name, span } => {
             Diagnostic::error(msg!["field ", field(name), " is given twice"])
                 .with_label(Label::primary(span.clone(), "second value here"))

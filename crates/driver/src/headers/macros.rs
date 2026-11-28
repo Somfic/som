@@ -36,16 +36,16 @@ struct Define {
 }
 
 /// The `pub @const`s for the definitions in `preprocessed` (the preprocessor's `-E -dD`
-/// output) that `wanted` says belong to the module, by their file and name; and their
-/// origins, as lines of `name\tfile\tline`. `record` finds the struct a C type name is, for
-/// compound literals. Names in `taken` are left out.
+/// output) that `wanted` says belong to the module, by their file and name; their origins,
+/// as lines of `name\tfile\tline`; and the names of those written. `record` finds the
+/// struct a C type name is, for compound literals. Names in `taken` are left out.
 pub(super) fn constants(
     preprocessed: &str,
     wanted: &dyn Fn(&str, &str) -> bool,
     record: &dyn Fn(&str) -> Option<Record>,
     taken: &HashSet<String>,
     target: &Target,
-) -> (String, String) {
+) -> (String, String, HashSet<String>) {
     let defines = defines(preprocessed);
     let by_name: HashMap<&str, &Define> = defines.iter().map(|d| (d.name.as_str(), d)).collect();
     let mut eval = Evaluator {
@@ -60,6 +60,7 @@ pub(super) fn constants(
     // A struct's constants go in an impl block for it: `Color::RED`.
     let mut of_structs: BTreeMap<String, String> = BTreeMap::new();
     let mut origins = String::new();
+    let mut written = HashSet::new();
     for define in &defines {
         if !wanted(&define.file, &define.name)
             || taken.contains(&define.name)
@@ -73,6 +74,7 @@ pub(super) fn constants(
         let Some(text) = value.declaration(&define.name) else {
             continue;
         };
+        written.insert(define.name.clone());
         let (out, indent) = match &value {
             Val::Struct(strukt, _) => (of_structs.entry(strukt.clone()).or_default(), "    "),
             _ => (&mut out, ""),
@@ -99,7 +101,17 @@ pub(super) fn constants(
     for (strukt, consts) in of_structs {
         let _ = writeln!(out, "impl {strukt} {{\n{consts}}}\n");
     }
-    (out, origins)
+    (out, origins, written)
+}
+
+/// The library's own definitions that could stand for a value: for clang to work out the
+/// ones this can't, made through macros that take arguments, like `SDL_BUTTON_LMASK`'s
+/// `SDL_BUTTON_MASK(SDL_BUTTON_LEFT)` or `WGPU_BUFFER_DESCRIPTOR_INIT`'s struct.
+pub(super) fn values(preprocessed: &str, header: &str) -> Vec<String> {
+    (defines(preprocessed).into_iter())
+        .filter(|d| library_file(&d.file, header) && !d.body.is_empty())
+        .map(|d| d.name)
+        .collect()
 }
 
 /// The object-like definitions in the preprocessor's output, in order, each with the file
@@ -254,9 +266,13 @@ fn round(x: f64, double: bool) -> f64 {
 
 /// A float literal som reads back as `x`: digits, a point, and digits. `None` for what
 /// isn't a number.
-fn float_text(x: f64, double: bool) -> Option<String> {
-    if !x.is_finite() {
-        return None;
+pub(super) fn float_text(x: f64, double: bool) -> Option<String> {
+    // `NAN` and `INFINITY`, as som works them out.
+    if x.is_nan() {
+        return Some("(0.0 / 0.0)".into());
+    }
+    if x.is_infinite() {
+        return Some(if x > 0.0 { "(1.0 / 0.0)" } else { "(-1.0 / 0.0)" }.into());
     }
     let mut text = match double {
         true => format!("{x}"),
@@ -735,6 +751,16 @@ impl Parser {
 }
 
 /// Whether `file`, as the preprocessor names it, is the header `header`.
-pub(super) fn same_file(file: &str, header: &str) -> bool {
-    Path::new(file).file_name() == Path::new(header).file_name()
+/// Whether `file` is the library's that `header` is, as it's written in `extern … from`: the
+/// header itself, or for one named with its folder, `SDL3/SDL.h`, any in that folder, as a
+/// header that includes the rest of the library (`SDL3/SDL_events.h`) does.
+pub(super) fn library_file(file: &str, header: &str) -> bool {
+    let (file, header) = (Path::new(file), Path::new(header));
+    if file.file_name() == header.file_name() {
+        return true;
+    }
+    match header.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        Some(dir) => file.parent().is_some_and(|parent| parent.ends_with(dir)),
+        None => false,
+    }
 }

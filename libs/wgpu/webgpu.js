@@ -3,9 +3,9 @@
 //
 // Set up for each program (see `som.js`), which draws to `options.canvas`. Each WebGPU
 // object it holds is a number, its place in its `objects`. What it passes by pointer,
-// descriptors above all, is read from its memory as C lays it out on wasm32: `STRUCTS`, at
-// the end, gives each struct's fields, and `ENUMS` the names WebGPU's JavaScript API gives
-// the numbers `webgpu.h` has for them.
+// descriptors above all, is read from its memory with `som.read`, as the program lays it
+// out; `ENUMS`, at the end, gives the names WebGPU's JavaScript API gives the numbers
+// `webgpu.h` has for them.
 //
 // What the C API waits for with a callback, an adapter, a device, a buffer mapped, is called
 // back from `wgpu_instance_process_events`, which pauses the program until one is done. The
@@ -32,76 +32,13 @@ const ERROR_TYPES = { GPUValidationError: 2, GPUOutOfMemoryError: 3, GPUInternal
 export default function ({ som, options }) {
     // ---- The program's memory ----------------------------------------------------------------
 
-    const SIZES = { u8: 1, u16: 2, u32: 4, i32: 4, f32: 4, usize: 4, ptr: 4, u64: 8, i64: 8, f64: 8 };
-    const layouts = new Map();
-
-    /// Where each of struct `name`'s fields is, and its size and alignment, as C lays it out.
-    function layout(name) {
-        let found = layouts.get(name);
-        if (found) return found;
-        const fields = [];
-        let offset = 0;
-        let align = 1;
-        for (const field of STRUCTS[name].split(', ')) {
-            const [key, type] = field.split(' ');
-            const inner = type in SIZES ? { size: SIZES[type], align: SIZES[type] } : layout(type);
-            offset = Math.ceil(offset / inner.align) * inner.align;
-            fields.push([key, type, offset]);
-            offset += inner.size;
-            align = Math.max(align, inner.align);
-        }
-        found = { fields, size: Math.ceil(offset / align) * align, align };
-        layouts.set(name, found);
-        return found;
-    }
-
-    /// Struct `name` at `at` in the program's memory, each field read: a nested struct as an
-    /// object, a 64-bit size as a number (`undefined` for `WGPU_WHOLE_SIZE`).
-    function read(name, at) {
-        const view = som.view();
-        const out = {};
-        for (const [key, type, offset] of layout(name).fields) {
-            const p = at + offset;
-            switch (type) {
-                case 'u8': out[key] = view.getUint8(p); break;
-                case 'u16': out[key] = view.getUint16(p, true); break;
-                case 'u32': case 'usize': case 'ptr': out[key] = view.getUint32(p, true); break;
-                case 'i32': out[key] = view.getInt32(p, true); break;
-                case 'f32': out[key] = view.getFloat32(p, true); break;
-                case 'f64': out[key] = view.getFloat64(p, true); break;
-                case 'i64': out[key] = Number(view.getBigInt64(p, true)); break;
-                case 'u64': {
-                    const big = view.getBigUint64(p, true);
-                    out[key] = big === WHOLE_SIZE ? undefined : Number(big);
-                    break;
-                }
-                default: out[key] = read(type, p);
-            }
-        }
-        return out;
-    }
-
-    /// The `count` structs `name` from `at` on.
-    function array(name, count, at) {
-        const size = layout(name).size;
-        return Array.from({ length: count }, (_, i) => read(name, at + i * size));
-    }
-
-    /// Writes `values`' fields of struct `name` at `at`.
-    function write(name, at, values) {
-        const view = som.view();
-        for (const [key, type, offset] of layout(name).fields) {
-            if (!(key in values)) continue;
-            const p = at + offset;
-            const value = values[key];
-            switch (type) {
-                case 'u32': case 'usize': case 'ptr': view.setUint32(p, value, true); break;
-                case 'i32': view.setInt32(p, value, true); break;
-                case 'u64': view.setBigUint64(p, BigInt(value), true); break;
-                default: throw new Error(`can't write ${name}.${key}`);
-            }
-        }
-    }
+    // The program's structs, read and written as it lays them out (see `som.js`).
+    const read = som.read;
+    const array = som.array;
+    const write = som.write;
+    /// A size of `WGPU_WHOLE_SIZE`, which the program gives as a BigInt: `undefined`, the
+    /// rest, as WebGPU's JavaScript says it.
+    const whole = (size) => (typeof size === 'bigint' ? undefined : size);
 
     /// `n` 32-bit numbers from `at` on.
     function words(count, at) {
@@ -477,7 +414,7 @@ export default function ({ som, options }) {
         const entries = array('WGPUBindGroupEntry', d.entry_count, d.entries).map((e) => ({
             binding: e.binding,
             resource: e.buffer
-                ? { buffer: get(e.buffer), offset: e.offset, size: e.size }
+                ? { buffer: get(e.buffer), offset: e.offset, size: whole(e.size) }
                 : get(e.sampler) ?? get(e.texture_view),
         }));
         return keep(get(device).createBindGroup({ label: text(d.label), layout: get(d.layout), entries }));
@@ -760,103 +697,6 @@ export default function ({ som, options }) {
 }
 
 // ---- What `webgpu.h` says ----------------------------------------------------------------
-
-/// Each struct's fields, in order, with their types: one of `SIZES`', or another struct.
-/// An enum is an `i32`; a handle, a function or any other pointer is a `ptr`.
-const STRUCTS = {
-    WGPUAdapterInfo: 'next_in_chain ptr, vendor WGPUStringView, architecture WGPUStringView, device WGPUStringView, description WGPUStringView, backend_type i32, adapter_type i32, vendor_id u32, device_id u32, subgroup_min_size u32, subgroup_max_size u32',
-    WGPUBindGroupDescriptor: 'next_in_chain ptr, label WGPUStringView, layout ptr, entry_count usize, entries ptr',
-    WGPUBindGroupEntry: 'next_in_chain ptr, binding u32, buffer ptr, offset u64, size u64, sampler ptr, texture_view ptr',
-    WGPUBindGroupLayoutDescriptor: 'next_in_chain ptr, label WGPUStringView, entry_count usize, entries ptr',
-    WGPUBindGroupLayoutEntry: 'next_in_chain ptr, binding u32, visibility u64, binding_array_size u32, buffer WGPUBufferBindingLayout, sampler WGPUSamplerBindingLayout, texture WGPUTextureBindingLayout, storage_texture WGPUStorageTextureBindingLayout',
-    WGPUBlendComponent: 'operation i32, src_factor i32, dst_factor i32',
-    WGPUBlendState: 'color WGPUBlendComponent, alpha WGPUBlendComponent',
-    WGPUBufferBindingLayout: 'next_in_chain ptr, type_ i32, has_dynamic_offset u32, min_binding_size u64',
-    WGPUBufferDescriptor: 'next_in_chain ptr, label WGPUStringView, usage u64, size u64, mapped_at_creation u32',
-    WGPUBufferMapCallbackInfo: 'next_in_chain ptr, mode i32, callback ptr, userdata1 ptr, userdata2 ptr',
-    WGPUChainedStruct: 'next ptr, s_type i32',
-    WGPUColor: 'r f64, g f64, b f64, a f64',
-    WGPUColorTargetState: 'next_in_chain ptr, format i32, blend ptr, write_mask u64',
-    WGPUCommandBufferDescriptor: 'next_in_chain ptr, label WGPUStringView',
-    WGPUCommandEncoderDescriptor: 'next_in_chain ptr, label WGPUStringView',
-    WGPUCompatibilityModeLimits: 'chain WGPUChainedStruct, max_storage_buffers_in_vertex_stage u32, max_storage_textures_in_vertex_stage u32, max_storage_buffers_in_fragment_stage u32, max_storage_textures_in_fragment_stage u32',
-    WGPUCompilationInfo: 'next_in_chain ptr, message_count usize, messages ptr',
-    WGPUCompilationInfoCallbackInfo: 'next_in_chain ptr, mode i32, callback ptr, userdata1 ptr, userdata2 ptr',
-    WGPUCompilationMessage: 'next_in_chain ptr, message WGPUStringView, type_ i32, line_num u64, line_pos u64, offset u64, length u64',
-    WGPUComputePassDescriptor: 'next_in_chain ptr, label WGPUStringView, timestamp_writes ptr',
-    WGPUComputePipelineDescriptor: 'next_in_chain ptr, label WGPUStringView, layout ptr, compute WGPUComputeState',
-    WGPUComputeState: 'next_in_chain ptr, module ptr, entry_point WGPUStringView, constant_count usize, constants ptr',
-    WGPUConstantEntry: 'next_in_chain ptr, key WGPUStringView, value f64',
-    WGPUCreateComputePipelineAsyncCallbackInfo: 'next_in_chain ptr, mode i32, callback ptr, userdata1 ptr, userdata2 ptr',
-    WGPUCreateRenderPipelineAsyncCallbackInfo: 'next_in_chain ptr, mode i32, callback ptr, userdata1 ptr, userdata2 ptr',
-    WGPUDepthStencilState: 'next_in_chain ptr, format i32, depth_write_enabled i32, depth_compare i32, stencil_front WGPUStencilFaceState, stencil_back WGPUStencilFaceState, stencil_read_mask u32, stencil_write_mask u32, depth_bias i32, depth_bias_slope_scale f32, depth_bias_clamp f32',
-    WGPUDeviceDescriptor: 'next_in_chain ptr, label WGPUStringView, required_feature_count usize, required_features ptr, required_limits ptr, default_queue WGPUQueueDescriptor, device_lost_callback_info WGPUDeviceLostCallbackInfo, uncaptured_error_callback_info WGPUUncapturedErrorCallbackInfo',
-    WGPUDeviceLostCallbackInfo: 'next_in_chain ptr, mode i32, callback ptr, userdata1 ptr, userdata2 ptr',
-    WGPUExtent3D: 'width u32, height u32, depth_or_array_layers u32',
-    WGPUExternalTextureBindingEntry: 'chain WGPUChainedStruct, external_texture ptr',
-    WGPUExternalTextureBindingLayout: 'chain WGPUChainedStruct',
-    WGPUFragmentState: 'next_in_chain ptr, module ptr, entry_point WGPUStringView, constant_count usize, constants ptr, target_count usize, targets ptr',
-    WGPUFuture: 'id u64',
-    WGPUFutureWaitInfo: 'future WGPUFuture, completed u32',
-    WGPUInstanceDescriptor: 'next_in_chain ptr, required_feature_count usize, required_features ptr, required_limits ptr',
-    WGPUInstanceLimits: 'next_in_chain ptr, timed_wait_any_max_count usize',
-    WGPULimits: 'next_in_chain ptr, max_texture_dimension1d u32, max_texture_dimension2d u32, max_texture_dimension3d u32, max_texture_array_layers u32, max_bind_groups u32, max_bind_groups_plus_vertex_buffers u32, max_bindings_per_bind_group u32, max_dynamic_uniform_buffers_per_pipeline_layout u32, max_dynamic_storage_buffers_per_pipeline_layout u32, max_sampled_textures_per_shader_stage u32, max_samplers_per_shader_stage u32, max_storage_buffers_per_shader_stage u32, max_storage_textures_per_shader_stage u32, max_uniform_buffers_per_shader_stage u32, max_uniform_buffer_binding_size u64, max_storage_buffer_binding_size u64, min_uniform_buffer_offset_alignment u32, min_storage_buffer_offset_alignment u32, max_vertex_buffers u32, max_buffer_size u64, max_vertex_attributes u32, max_vertex_buffer_array_stride u32, max_inter_stage_shader_variables u32, max_color_attachments u32, max_color_attachment_bytes_per_sample u32, max_compute_workgroup_storage_size u32, max_compute_invocations_per_workgroup u32, max_compute_workgroup_size_x u32, max_compute_workgroup_size_y u32, max_compute_workgroup_size_z u32, max_compute_workgroups_per_dimension u32, max_immediate_size u32',
-    WGPUMultisampleState: 'next_in_chain ptr, count u32, mask u32, alpha_to_coverage_enabled u32',
-    WGPUOrigin3D: 'x u32, y u32, z u32',
-    WGPUPassTimestampWrites: 'next_in_chain ptr, query_set ptr, beginning_of_pass_write_index u32, end_of_pass_write_index u32',
-    WGPUPipelineLayoutDescriptor: 'next_in_chain ptr, label WGPUStringView, bind_group_layout_count usize, bind_group_layouts ptr, immediate_size u32',
-    WGPUPopErrorScopeCallbackInfo: 'next_in_chain ptr, mode i32, callback ptr, userdata1 ptr, userdata2 ptr',
-    WGPUPrimitiveState: 'next_in_chain ptr, topology i32, strip_index_format i32, front_face i32, cull_mode i32, unclipped_depth u32',
-    WGPUQuerySetDescriptor: 'next_in_chain ptr, label WGPUStringView, type_ i32, count u32',
-    WGPUQueueDescriptor: 'next_in_chain ptr, label WGPUStringView',
-    WGPUQueueWorkDoneCallbackInfo: 'next_in_chain ptr, mode i32, callback ptr, userdata1 ptr, userdata2 ptr',
-    WGPURenderBundleDescriptor: 'next_in_chain ptr, label WGPUStringView',
-    WGPURenderBundleEncoderDescriptor: 'next_in_chain ptr, label WGPUStringView, color_format_count usize, color_formats ptr, depth_stencil_format i32, sample_count u32, depth_read_only u32, stencil_read_only u32',
-    WGPURenderPassColorAttachment: 'next_in_chain ptr, view ptr, depth_slice u32, resolve_target ptr, load_op i32, store_op i32, clear_value WGPUColor',
-    WGPURenderPassDepthStencilAttachment: 'next_in_chain ptr, view ptr, depth_load_op i32, depth_store_op i32, depth_clear_value f32, depth_read_only u32, stencil_load_op i32, stencil_store_op i32, stencil_clear_value u32, stencil_read_only u32',
-    WGPURenderPassDescriptor: 'next_in_chain ptr, label WGPUStringView, color_attachment_count usize, color_attachments ptr, depth_stencil_attachment ptr, occlusion_query_set ptr, timestamp_writes ptr',
-    WGPURenderPassMaxDrawCount: 'chain WGPUChainedStruct, max_draw_count u64',
-    WGPURenderPipelineDescriptor: 'next_in_chain ptr, label WGPUStringView, layout ptr, vertex WGPUVertexState, primitive WGPUPrimitiveState, depth_stencil ptr, multisample WGPUMultisampleState, fragment ptr',
-    WGPURequestAdapterCallbackInfo: 'next_in_chain ptr, mode i32, callback ptr, userdata1 ptr, userdata2 ptr',
-    WGPURequestAdapterOptions: 'next_in_chain ptr, feature_level i32, power_preference i32, force_fallback_adapter u32, backend_type i32, compatible_surface ptr',
-    WGPURequestAdapterWebXROptions: 'chain WGPUChainedStruct, xr_compatible u32',
-    WGPURequestDeviceCallbackInfo: 'next_in_chain ptr, mode i32, callback ptr, userdata1 ptr, userdata2 ptr',
-    WGPUSamplerBindingLayout: 'next_in_chain ptr, type_ i32',
-    WGPUSamplerDescriptor: 'next_in_chain ptr, label WGPUStringView, address_mode_u i32, address_mode_v i32, address_mode_w i32, mag_filter i32, min_filter i32, mipmap_filter i32, lod_min_clamp f32, lod_max_clamp f32, compare i32, max_anisotropy u16',
-    WGPUShaderModuleDescriptor: 'next_in_chain ptr, label WGPUStringView',
-    WGPUShaderSourceSPIRV: 'chain WGPUChainedStruct, code_size u32, code ptr',
-    WGPUShaderSourceWGSL: 'chain WGPUChainedStruct, code WGPUStringView',
-    WGPUStencilFaceState: 'compare i32, fail_op i32, depth_fail_op i32, pass_op i32',
-    WGPUStorageTextureBindingLayout: 'next_in_chain ptr, access i32, format i32, view_dimension i32',
-    WGPUStringView: 'data ptr, length usize',
-    WGPUSupportedFeatures: 'feature_count usize, features ptr',
-    WGPUSupportedInstanceFeatures: 'feature_count usize, features ptr',
-    WGPUSupportedWGSLLanguageFeatures: 'feature_count usize, features ptr',
-    WGPUSurfaceCapabilities: 'next_in_chain ptr, usages u64, format_count usize, formats ptr, present_mode_count usize, present_modes ptr, alpha_mode_count usize, alpha_modes ptr',
-    WGPUSurfaceColorManagement: 'chain WGPUChainedStruct, color_space i32, tone_mapping_mode i32',
-    WGPUSurfaceConfiguration: 'next_in_chain ptr, device ptr, format i32, usage u64, width u32, height u32, view_format_count usize, view_formats ptr, alpha_mode i32, present_mode i32',
-    WGPUSurfaceDescriptor: 'next_in_chain ptr, label WGPUStringView',
-    WGPUSurfaceSourceAndroidNativeWindow: 'chain WGPUChainedStruct, window ptr',
-    WGPUSurfaceSourceMetalLayer: 'chain WGPUChainedStruct, layer ptr',
-    WGPUSurfaceSourceWaylandSurface: 'chain WGPUChainedStruct, display ptr, surface ptr',
-    WGPUSurfaceSourceWindowsHWND: 'chain WGPUChainedStruct, hinstance ptr, hwnd ptr',
-    WGPUSurfaceSourceXCBWindow: 'chain WGPUChainedStruct, connection ptr, window u32',
-    WGPUSurfaceSourceXlibWindow: 'chain WGPUChainedStruct, display ptr, window u64',
-    WGPUSurfaceTexture: 'next_in_chain ptr, texture ptr, status i32',
-    WGPUTexelCopyBufferInfo: 'layout WGPUTexelCopyBufferLayout, buffer ptr',
-    WGPUTexelCopyBufferLayout: 'offset u64, bytes_per_row u32, rows_per_image u32',
-    WGPUTexelCopyTextureInfo: 'texture ptr, mip_level u32, origin WGPUOrigin3D, aspect i32',
-    WGPUTextureBindingLayout: 'next_in_chain ptr, sample_type i32, view_dimension i32, multisampled u32',
-    WGPUTextureBindingViewDimension: 'chain WGPUChainedStruct, texture_binding_view_dimension i32',
-    WGPUTextureComponentSwizzle: 'r i32, g i32, b i32, a i32',
-    WGPUTextureComponentSwizzleDescriptor: 'chain WGPUChainedStruct, swizzle WGPUTextureComponentSwizzle',
-    WGPUTextureDescriptor: 'next_in_chain ptr, label WGPUStringView, usage u64, dimension i32, size WGPUExtent3D, format i32, mip_level_count u32, sample_count u32, view_format_count usize, view_formats ptr',
-    WGPUTextureViewDescriptor: 'next_in_chain ptr, label WGPUStringView, format i32, dimension i32, base_mip_level u32, mip_level_count u32, base_array_layer u32, array_layer_count u32, aspect i32, usage u64',
-    WGPUUncapturedErrorCallbackInfo: 'next_in_chain ptr, callback ptr, userdata1 ptr, userdata2 ptr',
-    WGPUVertexAttribute: 'next_in_chain ptr, format i32, offset u64, shader_location u32',
-    WGPUVertexBufferLayout: 'next_in_chain ptr, step_mode i32, array_stride u64, attribute_count usize, attributes ptr',
-    WGPUVertexState: 'next_in_chain ptr, module ptr, entry_point WGPUStringView, constant_count usize, constants ptr, buffer_count usize, buffers ptr',
-};
 
 /// WebGPU's names for the numbers of the enums it takes, by `webgpu.h`'s name for each.
 const ENUMS = {

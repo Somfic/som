@@ -141,9 +141,12 @@ impl Checker<'_> {
                     self.moves_in(arg, true);
                 }
             }
-            Expr::Construct { fields, .. } => {
+            Expr::Construct { fields, base, .. } => {
                 for &(_, value) in fields {
                     self.moves_in(value, true);
+                }
+                if let Some(base) = *base {
+                    self.moves_in(base, true);
                 }
             }
             Expr::Conditional {
