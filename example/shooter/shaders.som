@@ -75,7 +75,7 @@ fn noise(p: Vec2) -> f32 {
 }
 
 /// The colour of a wall of `kind` at (`u`, `v`) across it.
-fn wall_color(kind: i32, u: f32, v: f32, time: f32) -> Vec3 {
+fn wall_color(kind: i32, u: f32, v: f32, time: f32) -> Color {
     if kind == 1 {
         // Bricks, every other row half a brick along.
         let row = (v * 6.0).floor();
@@ -83,10 +83,10 @@ fn wall_color(kind: i32, u: f32, v: f32, time: f32) -> Vec3 {
         let brick = vec2(x.floor(), row);
         let mortar = (x.fract() < 0.06) || ((v * 6.0).fract() < 0.1);
         if mortar {
-            return vec3(0.18, 0.15, 0.13);
+            return rgb(0.18, 0.15, 0.13);
         }
         let k = 0.75 + 0.25 * noise(brick);
-        return vec3(0.55, 0.2, 0.13) * k;
+        return rgb(0.55, 0.2, 0.13) * k;
     }
     if kind == 2 {
         // Big stone blocks, mottled.
@@ -95,45 +95,45 @@ fn wall_color(kind: i32, u: f32, v: f32, time: f32) -> Vec3 {
         let speck = noise(vec2((u * 40.0).floor(), (v * 40.0).floor()));
         let k = 0.6 + 0.2 * noise(block) + 0.15 * speck;
         if edge {
-            return vec3(0.12, 0.12, 0.13);
+            return rgb(0.12, 0.12, 0.13);
         }
-        return vec3(0.45, 0.45, 0.48) * k;
+        return rgb(0.45, 0.45, 0.48) * k;
     }
     // Metal panels with a strip of light that pulses.
     let seam = ((u * 2.0).fract() < 0.03) || (v.fract() < 0.03) || (v > 0.97);
     let glow = 0.5 + 0.5 * (time * 3.0 + u * 6.0).sin();
     if v > 0.45 && v < 0.52 {
-        return vec3(0.2, 1.0, 0.5) * (0.6 + 0.6 * glow);
+        return rgb(0.2, 1.0, 0.5) * (0.6 + 0.6 * glow);
     }
     if seam {
-        return vec3(0.08, 0.1, 0.1);
+        return rgb(0.08, 0.1, 0.1);
     }
     let k = 0.8 + 0.2 * noise(vec2((u * 2.0).floor(), 1.0));
-    vec3(0.25, 0.3, 0.32) * k
+    rgb(0.25, 0.3, 0.32) * k
 }
 
 /// The floor at `spot`: dark tiles; or the ceiling, with a lamp here and there.
-fn floor_color(spot: Vec2, below: bool, time: f32) -> Vec3 {
-    let tile = vec2(spot.x.floor(), spot.y.floor());
-    let f = vec2(spot.x.fract(), spot.y.fract());
+fn floor_color(spot: Vec2, below: bool, time: f32) -> Color {
+    let tile = spot.floor();
+    let f = spot.fract();
     let grout = f.x < 0.04 || f.y < 0.04;
     if below {
         if grout {
-            return vec3(0.05, 0.04, 0.04);
+            return rgb(0.05, 0.04, 0.04);
         }
         let k = 0.7 + 0.3 * noise(tile);
-        return vec3(0.24, 0.2, 0.17) * k;
+        return rgb(0.24, 0.2, 0.17) * k;
     }
     let lamp = noise(tile) > 0.8;
-    let d = (f - vec2(0.5, 0.5)).length;
+    let d = (f - vec2(0.5)).length;
     if lamp && d < 0.18 {
         let flicker = 0.85 + 0.15 * (time * 20.0 + tile.x * 7.0).sin();
-        return vec3(1.0, 0.85, 0.6) * flicker * 2.0;
+        return rgb(1.0, 0.85, 0.6) * flicker * 2.0;
     }
     if grout {
-        return vec3(0.03, 0.03, 0.03);
+        return rgb(0.03, 0.03, 0.03);
     }
-    vec3(0.12, 0.11, 0.1)
+    rgb(0.12, 0.11, 0.1)
 }
 
 /// How much light reaches something `dist` away: fading into the dark, brighter just after
@@ -153,7 +153,7 @@ fn horn(p: Vec2, base: Vec2, tip: Vec2, width: f32) -> f32 {
 
 /// A monster at `uv` across the square it's drawn in, `time` into its walk: a horned,
 /// hunched, angry thing. Its alpha is 0 where it isn't.
-fn monster(uv: Vec2, time: f32, pain: f32, dying: f32, lit: f32) -> Vec4 {
+fn monster(uv: Vec2, time: f32, pain: f32, dying: f32, lit: f32) -> Color<4> {
     // From -1 to 1 across, and from -1 at the top to 1 at the bottom; sinking as it dies.
     let bob = 0.04 * (time * 9.0).sin() * (1.0 - dying);
     let p = vec2(uv.x * 2.0 - 1.0, uv.y * 2.0 - 1.0 - bob - dying * 0.9);
@@ -170,11 +170,11 @@ fn monster(uv: Vec2, time: f32, pain: f32, dying: f32, lit: f32) -> Vec4 {
     let shape = body.min(head).min(horn_l).min(horn_r).min(leg_l).min(leg_r).min(arm_l).min(arm_r);
     let alpha = 1.0 - shape.smoothstep(-0.01, 0.02);
     if alpha <= 0.0 || p.y > 1.0 {
-        return vec4(0.0, 0.0, 0.0, 0.0);
+        return rgba(0.0, 0.0, 0.0, 0.0);
     }
 
-    let skin = vec3(0.5, 0.11, 0.07) * (0.75 + 0.25 * noise(vec2((p.x * 12.0).floor(), (p.y * 12.0).floor())));
-    let bone = vec3(0.85, 0.8, 0.65);
+    let skin = rgb(0.5, 0.11, 0.07) * (0.75 + 0.25 * noise(vec2((p.x * 12.0).floor(), (p.y * 12.0).floor())));
+    let bone = rgb(0.85, 0.8, 0.65);
     let mut color = if horn_l < 0.0 || horn_r < 0.0 { bone } else { skin };
     // Darker towards its edges, as if lit from the front.
     color = color * (0.6 + 0.4 * (-shape * 6.0).clamp(0.0, 1.0)) * lit;
@@ -187,13 +187,12 @@ fn monster(uv: Vec2, time: f32, pain: f32, dying: f32, lit: f32) -> Vec4 {
     let mouth = vec2(p.x * 0.45, (p.y + 0.3) * 2.2).length;
     let teeth = (p.x * 14.0).fract() < 0.6 && ((p.y + 0.3).abs() > 0.025);
     if (eye_l < 0.065 || eye_r < 0.065) && !brow {
-        color = vec3(1.0, 0.55, 0.1) * (1.0 - dying) * 1.5;
+        color = rgb(1.0, 0.55, 0.1) * (1.0 - dying) * 1.5;
     } else if mouth < 0.11 {
-        color = if teeth { bone * lit } else { vec3(0.08, 0.0, 0.0) };
+        color = if teeth { bone * lit } else { rgb(0.08, 0.0, 0.0) };
     }
-    let white = vec3(1.0, 1.0, 1.0);
-    color = color.mix(white, pain * 0.7);
-    vec4(color, alpha * (1.0 - dying * 0.6))
+    color = color.mix(Color::WHITE, pain * 0.7);
+    color.with_alpha(alpha * (1.0 - dying * 0.6))
 }
 
 /// What the halls look like this frame: what the shader closure captures.
@@ -217,8 +216,8 @@ impl Copy for Scene {}
 
 /// The nearest monster at screen position `uv`, if it's nearer than `wall`: its colour,
 /// with alpha 0 where there's none.
-fn monsters(s: &Scene, uv: Vec2, wall: f32) -> Vec4 {
-    let mut best = vec4(0.0, 0.0, 0.0, 0.0);
+fn monsters(s: &Scene, uv: Vec2, wall: f32) -> Color<4> {
+    let mut best = rgba(0.0, 0.0, 0.0, 0.0);
     let mut nearest = wall;
     for i in 0..s.monsters.len {
         let m = s.monsters[i];
@@ -239,7 +238,7 @@ fn monsters(s: &Scene, uv: Vec2, wall: f32) -> Vec4 {
             continue;
         }
         let color = monster(local, s.time + i as f32, m.z, m.w, light(c.y, s.flash));
-        if color.w > 0.0 {
+        if color.a > 0.0 {
             best = color;
             nearest = c.y;
         }
@@ -249,12 +248,12 @@ fn monsters(s: &Scene, uv: Vec2, wall: f32) -> Vec4 {
 
 /// The halls at `frag`, a pixel of the screen: walls, floor and ceiling by casting a ray
 /// through it, and the monsters in front of them. What the shader closure in `main` gives.
-mod fn halls(frag: Fragment, s: &Scene) -> Vec4 {
+mod fn halls(frag: Fragment, s: &Scene) -> Color<4> {
     let ray = s.camera.ray(frag.uv.x);
     let hit = raycast(&s.map, s.camera.pos, ray);
     let half = 0.5 / hit.dist;
     let y = frag.uv.y;
-    let mut color = vec3(0.0, 0.0, 0.0);
+    let mut color = Color::BLACK;
     let mut dist = hit.dist;
     if y > 0.5 - half && y < 0.5 + half {
         let v = (y - (0.5 - half)) / (2.0 * half);
@@ -268,8 +267,7 @@ mod fn halls(frag: Fragment, s: &Scene) -> Vec4 {
     }
     color = color * light(dist, s.flash);
     let m = monsters(s, frag.uv, hit.dist);
-    color = color.mix(m.xyz, m.w);
-    let red = vec3(0.8, 0.0, 0.0);
-    color = color.mix(red, s.hurt * 0.5);
-    vec4(color, 1.0)
+    color = color.mix(m.rgb, m.a);
+    color = color.mix(rgb(0.8, 0.0, 0.0), s.hurt * 0.5);
+    color.with_alpha(1.0)
 }

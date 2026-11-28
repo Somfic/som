@@ -221,8 +221,6 @@ fn main() {
     let mut gpu = wgpu::Gpu::open("pathtracer", 1280, 720);
     // Each pixel's light summed over its paths, and how many: one for each point of the window.
     let mut sums: gpu::Image<Vec4> = gpu.image(1, 1);
-    let mut trace = wgpu::Kernel::empty();
-    let mut show = wgpu::Shader::empty();
     let eye = vec3(0.0, 1.0, 1.8);
     let mut frame: u32 = 0;
     while gpu.frame() {
@@ -235,7 +233,7 @@ fn main() {
         }
         let w = width as f32;
         let h = height as f32;
-        trace.update(&mut gpu, &mut sums, (p, sum) => {
+        gpu.update(&mut sums, (p, sum) => {
             let mut rng = Random::new(p.x as u32, p.y as u32, frame);
             // Through somewhere in the pixel, so the edges come out smooth.
             let x = ((p.x as f32 + rng.next()) / w * 2.0 - 1.0) * (w / h) * 0.5;
@@ -245,7 +243,7 @@ fn main() {
             before + vec4(light as Vec3, 1.0)
         });
         frame += 1;
-        show.fullscreen(&mut gpu, (frag) => {
+        gpu.fullscreen((frag) => {
             let sum = sums.sample(frag.uv);
             rgba(tone((sum.xyz / sum.w.max(1.0)) as Color), 1.0)
         });

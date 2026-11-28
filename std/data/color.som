@@ -24,7 +24,7 @@ impl Color {
 }
 
 impl<N: usize> Color<N> {
-    pub use Vector::{mix, clamp, abs, min, max, min_component, max_component, pow};
+    pub use Vector::{mix, clamp, abs, min, max, min_component, max_component, pow, sqrt};
 
     @if N >= 3 {
         pub prop r: f32 = (*self as Vector<N, f32>).components[0];

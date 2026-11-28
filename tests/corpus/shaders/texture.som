@@ -6,14 +6,14 @@ use som::gpu;
 
 struct Uniforms { pub time: f32, pub image: gpu::Texture }
 
-fn ripple(image: &gpu::Texture, uv: Vec2, time: f32) -> Vec4 {
+fn ripple(image: &gpu::Texture, uv: Vec2, time: f32) -> Color<4> {
     image.sample(uv + vec2(0.0, 0.02 * (uv.x * 20.0 + time).sin()))
 }
 
 @fragment
-fn wavy(frag: Fragment, u: &Uniforms) -> Vec4 {
+fn wavy(frag: Fragment, u: &Uniforms) -> Color<4> {
     let c = ripple(&u.image, frag.uv, u.time);
-    vec4(c.xyz * 0.9, 1.0)
+    (c.rgb * 0.9).with_alpha(1.0)
 }
 
 fn main() -> i32 {
