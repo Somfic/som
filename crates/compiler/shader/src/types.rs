@@ -255,6 +255,27 @@ impl Translator<'_> {
         if lines.is_empty() {
             lines.push(self.member_line("nothing", "bool"));
         }
+        // In a uniform buffer: a struct among its members starts 16 bytes on, and the last
+        // member is long enough that the struct is a multiple of 16, as an array's items are.
+        if self.uniform_items.contains(&ty) {
+            let members = self.members(ty)?;
+            let mut end: u32 = 0;
+            let mut last: u32 = 0;
+            for (k, (_, member_ty, _)) in members.iter().enumerate() {
+                let (size, align) = self.uniform_size_align(*member_ty);
+                let at = end.div_ceil(align) * align;
+                if self.uniform_items.contains(member_ty) {
+                    lines[k] = format!("    @align(16) {}", lines[k].trim_start());
+                }
+                last = at;
+                end = at + size;
+            }
+            if !members.is_empty() {
+                let k = members.len() - 1;
+                let size = end.div_ceil(16) * 16 - last;
+                lines[k] = format!("    @size({size}) {}", lines[k].trim_start());
+            }
+        }
         let name = self.unique(base);
         let declared = self.struct_text(&name, &lines);
         self.structs.push(declared);
@@ -263,6 +284,35 @@ impl Translator<'_> {
     }
 
     /// Member `name` of type `ty`, as a line of a struct.
+    /// How many bytes `ty` takes in a uniform buffer, and what it's aligned to: as WGSL lays
+    /// out the members of a struct in an array among the uniforms.
+    pub(crate) fn uniform_size_align(&mut self, ty: TypeId) -> (u32, u32) {
+        if let Some((_, n)) = self.native_vector(ty) {
+            return match n {
+                2 => (8, 8),
+                3 => (12, 16),
+                _ => (16, 16),
+            };
+        }
+        if self.is_lang(ty, LangStruct::Matrix)
+            && let Ty::Struct(def, args) = self.mir.types.get(ty).clone()
+            && let Ty::Array { element, len } = self.mir.types.get(self.mir.struct_def(def, &args).fields[0].1).clone()
+        {
+            let column = if self.native_vector(element).is_some_and(|(_, rows)| rows == 2) { 8 } else { 16 };
+            return (column * self.mir.types.len(len) as u32, column);
+        }
+        if self.uniform_items.contains(&ty) {
+            let members = self.members(ty).unwrap_or_default();
+            let mut end: u32 = 0;
+            for (_, member_ty, _) in members {
+                let (size, align) = self.uniform_size_align(member_ty);
+                end = end.div_ceil(align) * align + size;
+            }
+            return (end.div_ceil(16) * 16, 16);
+        }
+        (4, 4)
+    }
+
     pub(crate) fn member_line(&self, name: &str, ty: &str) -> String {
         format!("    {name}: {ty},")
     }

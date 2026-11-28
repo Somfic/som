@@ -211,12 +211,6 @@ fn radiance(start: Ray, rng: &mut Random) -> Color {
     found
 }
 
-/// Brightness without end into 0 to 1 (ACES, fitted), then as the screen shows it.
-fn tone(c: Color) -> Color {
-    let mapped = (c * (c * 2.51 + 0.03)) / (c * (c * 2.43 + 0.59) + 0.14);
-    mapped.clamp(0.0, 1.0).pow(1.0 / 2.2)
-}
-
 fn main() {
     let mut gpu = wgpu::Gpu::open("pathtracer", 1280, 720);
     // Each pixel's light summed over its paths, and how many: one for each point of the window.
@@ -245,7 +239,7 @@ fn main() {
         frame += 1;
         gpu.fullscreen((frag) => {
             let sum = sums.sample(frag.uv);
-            rgba(tone((sum.xyz / sum.w.max(1.0)) as Color), 1.0)
+            rgba(((sum.xyz / sum.w.max(1.0)) as Color).aces().to_screen(), 1.0)
         });
         gpu.present();
     }

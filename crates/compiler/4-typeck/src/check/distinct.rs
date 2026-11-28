@@ -129,12 +129,13 @@ impl Checker<'_> {
         id: Id<Expr>,
         receiver: Id<Expr>,
         distinct: TypeId,
+        called_on: TypeId,
         inner: TypeId,
         method: &som_ast::Ident,
         args: &[Id<Expr>],
     ) -> TypeId {
         let outer = self.delegating.replace((inner, distinct));
-        let result = self.method_call_on(id, receiver, inner, method, args, None);
+        let result = self.method_call_on(id, receiver, called_on, method, args, None);
         self.delegating = outer;
         result
     }

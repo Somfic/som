@@ -180,6 +180,7 @@ fn translate<'a>(
         bindings: 0,
         structs: Vec::new(),
         struct_names: HashMap::new(),
+        uniform_items: std::collections::HashSet::new(),
         func_names: HashMap::new(),
         entry_bound: Vec::new(),
         uniform_nodes: HashMap::new(),
@@ -268,6 +269,9 @@ pub(crate) struct Translator<'a> {
     /// Struct declarations, each after those it's made of.
     pub structs: Vec<String>,
     pub struct_names: HashMap<TypeId, String>,
+    /// Structs in an array among the uniforms, or in one of those: declared aligned to 16, as a
+    /// uniform buffer lays out a struct.
+    pub uniform_items: std::collections::HashSet<TypeId>,
     func_names: HashMap<(FuncId, Bound), String>,
     /// The shader's own parameters bound to the uniforms: its `&U`.
     pub entry_bound: Bound,

@@ -217,16 +217,15 @@ fn color(r: i32, g: i32, b: i32, a: i32) -> Color<4> = rgba(r as f32, g as f32, 
 
 /// What the shader draws this frame.
 fn scene(g: &Game) -> Scene {
-    let mut monsters = [vec4(0.0, 0.0, 0.0, 1.0); MONSTERS];
+    let mut monsters = [Monster { at: vec2(0.0), pain: 0.0, dying: 1.0 }; MONSTERS];
     for i in 0..MONSTERS {
         let e = g.enemies[i];
-        monsters[i] = vec4(e.pos.x, e.pos.y, e.pain, e.dying);
+        monsters[i] = Monster { at: e.pos, pain: e.pain, dying: e.dying };
     }
     Scene {
         camera: g.camera,
         map: g.level.texture,
         monsters,
-        aspect: W / H,
         time: g.time,
         hurt: g.hurt,
         flash: g.flash,

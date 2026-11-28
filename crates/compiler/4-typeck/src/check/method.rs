@@ -32,11 +32,21 @@ impl Checker<'_> {
         let receiver_ty = self.through_references(receiver, receiver_ty);
         // `colour.mix(other, 0.5)`: a method of the type a distinct type is made like, one
         // its impl blocks `use`, unless it has its own.
-        if let Some((distinct, def, inner)) = self.distinct_of(receiver_ty)
+        // Through a reference too: `self.max(0.0)` in a method of the distinct type's own.
+        let referent = match *self.u.shallow_ty(receiver_ty) {
+            Ty::Ref { to, .. } => to,
+            _ => receiver_ty,
+        };
+        if let Some((distinct, def, inner)) = self.distinct_of(referent)
             && self.names.method(def, &method.name).is_none()
             && self.uses_method(def, &method.name)
         {
-            return self.delegated_call(id, receiver, distinct, inner, method, args);
+            // Called on what it's made like, a reference to it where the receiver is one.
+            let called_on = match *self.u.shallow_ty(receiver_ty) {
+                Ty::Ref { mutable, .. } => self.u.intern(Ty::Ref { mutable, to: inner }),
+                _ => inner,
+            };
+            return self.delegated_call(id, receiver, distinct, called_on, inner, method, args);
         }
         self.method_call_on(id, receiver, receiver_ty, method, args, expected)
     }

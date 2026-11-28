@@ -614,6 +614,30 @@ impl Gpu {
         gpu::Texture { id: self.loaded as u32, width, height }
     }
 
+    /// A texture `width` by `height` of `pixels`, a row at a time: a shader's uniform. Each
+    /// channel is kept as a byte, so from 0 to 1 in 255 steps.
+    pub fn texture(&mut self, width: i32, height: i32, pixels: &[Color<4>]) -> gpu::Texture {
+        let count = (width * height) as usize;
+        let mut bytes: List<u32> = List::with_capacity(count);
+        for i in 0..count {
+            let pixel = pixels.get(i) else rgba(0.0, 0.0, 0.0, 0.0);
+            bytes.push(rgba_bytes(pixel));
+        }
+        self.load_texture(width, height, bytes.as_slice() as *)
+    }
+
+    /// A texture `width` by `height`, each pixel's colour what `pixel` gives at its column and
+    /// row: `gpu.texture(64, 64, (x, y) => if (x / 8 + y / 8) % 2 == 0 { light } else { dark })`.
+    pub fn texture<F: fn(i32, i32) -> Color<4>>(&mut self, width: i32, height: i32, pixel: F) -> gpu::Texture {
+        let mut bytes: List<u32> = List::with_capacity((width * height) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                bytes.push(rgba_bytes(pixel(x, y)));
+            }
+        }
+        self.load_texture(width, height, bytes.as_slice() as *)
+    }
+
     /// Loads `grid` onto the GPU, as `grid.texture`: a pixel per cell, its number the red.
     pub fn load_grid(&mut self, grid: &mut gpu::Grid) {
         let mut pixels: [u32; 4096] = zeroed();
@@ -996,6 +1020,12 @@ impl Packing {
     }
 }
 
+/// `c` as a texture's pixel: red, green, blue and alpha, a byte each, in that order.
+fn rgba_bytes(c: Color<4>) -> u32 {
+    let byte = (v: f32) => ((v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32);
+    byte(c.r) | (byte(c.g) << 8) | (byte(c.b) << 16) | (byte(c.a) << 24)
+}
+
 fn pack(into: *, value: gpu::Uniform) {
     let p = (into as *Packing).at_mut(0);
     match value {
@@ -1043,6 +1073,7 @@ fn pack(into: *, value: gpu::Uniform) {
             p.align(4);
             p.word(width);
         }
+        gpu::Uniform::Pad => p.align(16),
     }
 }
 

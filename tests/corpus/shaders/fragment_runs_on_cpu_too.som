@@ -20,6 +20,7 @@ fn main() -> i32 {
         uv: Vector::new([0.0, 0.0]),
         color: rgba(1.0, 1.0, 1.0, 1.0),
         position: Vector::new([0.0, 0.0, 0.0, 1.0]),
+        size: vec2(100.0, 100.0),
     };
     let u = Uniforms { time: 0.0, tint: Vector::new([1.0, 0.5, 0.0, 1.0]) };
     let c = stripes(frag, &u);

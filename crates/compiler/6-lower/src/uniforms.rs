@@ -9,11 +9,21 @@ use som_resolve::DefKind;
 
 use super::Lowerer;
 
-/// A uniform: its name, where it is from the `&U` (after its `Deref`), and its type.
+/// A uniform: its name, where it is from the `&U` (after its `Deref`), and its type; or, with
+/// `pad`, none, where a struct in an array of them begins or ends.
 struct Leaf {
     name: String,
-    path: Vec<Projection>,
+    path: Vec<Step>,
     ty: TypeId,
+    pad: bool,
+}
+
+/// A step from the `&U` to a uniform: a field, through a reference, or an array's item.
+#[derive(Clone, Copy)]
+enum Step {
+    Field(usize),
+    Deref,
+    Item(usize),
 }
 
 impl Lowerer<'_> {
@@ -21,7 +31,7 @@ impl Lowerer<'_> {
     /// `set`: a call of `set` for each uniform the host can be given.
     pub(super) fn each_uniform_body(&mut self, uniforms: TypeId, set: TypeId, span: som_base::Span) -> Body {
         let mut leaves = Vec::new();
-        self.uniform_leaves(uniforms, "", Vec::new(), &mut leaves, 0);
+        self.uniform_leaves(uniforms, "", Vec::new(), &mut leaves, 0, false);
 
         let usize = self.mir.types.usize;
         let cstr = self.mir.types.cstr;
@@ -57,7 +67,13 @@ impl Lowerer<'_> {
             self.make_structs_in(uniform);
             let body = self.closure_instance(set);
             let item = self.fn_item_instance(set);
+            let pad_variant = match self.mir.types.get(uniform) {
+                Ty::Struct(def, args) => (self.mir.struct_def(*def, args).variants.as_ref())
+                    .and_then(|vs| vs.iter().position(|v| v.name == "Pad")),
+                _ => None,
+            };
             for (i, leaf) in leaves.into_iter().enumerate() {
+                let value = local(uniform, None);
                 let lent_ty = self.mir.types.intern(Ty::Ref {
                     mutable: false,
                     to: leaf.ty,
@@ -72,34 +88,55 @@ impl Lowerer<'_> {
                     &|t| t,
                 )
                 .is_some();
-                if !fits {
-                    continue;
+                if leaf.pad {
+                    // `Uniform::Pad`: where a struct in an array begins or ends.
+                    let Some(variant) = pad_variant else { continue };
+                    stmts.push(stmt(StatementKind::StorageLive(value)));
+                    stmts.push(stmt(StatementKind::Assign(
+                        Place::local(value),
+                        Rvalue::Struct { ty: uniform, variant: Some(variant), fields: Vec::new() },
+                    )));
+                } else {
+                    if !fits {
+                        continue;
+                    }
+                    let convert = self.instance(from, vec![uniform, lent_ty]);
+                    let lent = local(lent_ty, None);
+                    let mut place = Place::local(param_u).project(Projection::Deref);
+                    for step in leaf.path {
+                        place = place.project(match step {
+                            Step::Field(i) => Projection::Field(i),
+                            Step::Deref => Projection::Deref,
+                            // An array's item: at an index held in a local of its own.
+                            Step::Item(k) => {
+                                let index = local(usize, None);
+                                stmts.push(stmt(StatementKind::StorageLive(index)));
+                                stmts.push(stmt(StatementKind::Assign(
+                                    Place::local(index),
+                                    Rvalue::Use(Operand::Const(Const { kind: ConstKind::Int(k as i128), ty: usize })),
+                                )));
+                                Projection::Index(index)
+                            }
+                        });
+                    }
+                    stmts.push(stmt(StatementKind::StorageLive(lent)));
+                    stmts.push(stmt(StatementKind::Assign(
+                        Place::local(lent),
+                        Rvalue::Ref {
+                            mutable: false,
+                            place,
+                        },
+                    )));
+                    stmts.push(stmt(StatementKind::StorageLive(value)));
+                    stmts.push(stmt(StatementKind::Assign(
+                        Place::local(value),
+                        Rvalue::Call {
+                            func: convert,
+                            args: vec![Operand::Move(Place::local(lent))],
+                        },
+                    )));
                 }
-                let convert = self.instance(from, vec![uniform, lent_ty]);
-
-                let lent = local(lent_ty, None);
-                let value = local(uniform, None);
                 let done = local(unit, None);
-                let mut place = Place::local(param_u).project(Projection::Deref);
-                for p in leaf.path {
-                    place = place.project(p);
-                }
-                stmts.push(stmt(StatementKind::StorageLive(lent)));
-                stmts.push(stmt(StatementKind::Assign(
-                    Place::local(lent),
-                    Rvalue::Ref {
-                        mutable: false,
-                        place,
-                    },
-                )));
-                stmts.push(stmt(StatementKind::StorageLive(value)));
-                stmts.push(stmt(StatementKind::Assign(
-                    Place::local(value),
-                    Rvalue::Call {
-                        func: convert,
-                        args: vec![Operand::Move(Place::local(lent))],
-                    },
-                )));
                 let mut args = vec![
                     Operand::Const(Const {
                         kind: ConstKind::Int(i as i128),
@@ -169,7 +206,24 @@ impl Lowerer<'_> {
     /// `ty`'s uniforms, from `path`, named after `prefix`: at the top, a struct's fields or a
     /// closure's captures; below it, the fields of the program's own structs; anything else
     /// is one.
-    fn uniform_leaves(&mut self, ty: TypeId, prefix: &str, path: Vec<Projection>, out: &mut Vec<Leaf>, depth: usize) {
+    fn uniform_leaves(&mut self, ty: TypeId, prefix: &str, path: Vec<Step>, out: &mut Vec<Leaf>, depth: usize, in_array: bool) {
+        // An array of plain structs, `[Sphere; 4]`: each one's fields, in order, each struct
+        // beginning and ending 16 bytes on, as the GPU lays out an array of them.
+        if let Ty::Array { element, len } = self.mir.types.get(ty).clone()
+            && let Ty::Struct(def, args) = self.mir.types.get(element).clone()
+            && let DefKind::Struct(_) = self.names.def(def).kind
+            && self.mir.struct_def(def, &args).variants.is_none()
+            && !self.mir.lang_structs.contains_key(&def)
+            && depth < 16
+        {
+            let name = prefix.trim_end_matches('.');
+            for k in 0..self.mir.types.len(len) as usize {
+                let mut at = path.clone();
+                at.push(Step::Item(k));
+                self.uniform_leaves(element, &format!("{name}[{k}]."), at, out, depth + 1, true);
+            }
+            return;
+        }
         let into = match self.mir.types.get(ty).clone() {
             Ty::Struct(def, args) => match self.names.def(def).kind {
                 DefKind::Closure(_) => depth == 0,
@@ -191,13 +245,22 @@ impl Lowerer<'_> {
             },
             _ => false,
         };
+        // Within an array, a struct is gone into whatever it is: it's laid out as a struct.
+        let into = into
+            || (in_array
+                && matches!(self.mir.types.get(ty), Ty::Struct(def, _) if matches!(self.names.def(*def).kind, DefKind::Struct(_)) && !self.mir.lang_structs.contains_key(def)));
         if !into {
             out.push(Leaf {
                 name: prefix.trim_end_matches('.').to_string(),
                 path,
                 ty,
+                pad: false,
             });
             return;
+        }
+        let pad = |out: &mut Vec<Leaf>| out.push(Leaf { name: String::new(), path: Vec::new(), ty, pad: true });
+        if in_array {
+            pad(out);
         }
         let Ty::Struct(def, args) = self.mir.types.get(ty).clone() else {
             unreachable!("gone into structs only")
@@ -208,16 +271,19 @@ impl Lowerer<'_> {
                 continue;
             }
             let mut at = path.clone();
-            at.push(Projection::Field(i));
+            at.push(Step::Field(i));
             // A capture that doesn't copy is lent: what it refers to.
             let field = match *self.mir.types.get(field) {
                 Ty::Ref { to, .. } if depth == 0 => {
-                    at.push(Projection::Deref);
+                    at.push(Step::Deref);
                     to
                 }
                 _ => field,
             };
-            self.uniform_leaves(field, &format!("{prefix}{name}."), at, out, depth + 1);
+            self.uniform_leaves(field, &format!("{prefix}{name}."), at, out, depth + 1, in_array);
+        }
+        if in_array {
+            pad(out);
         }
     }
 }
