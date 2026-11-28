@@ -1,5 +1,5 @@
 extern {
-    fn puts(s: cstr);
+    fn puts(s: cstr) -> i32;
 }
 pub fn greet() {
     puts("Hello from mylib!");

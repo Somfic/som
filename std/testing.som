@@ -7,10 +7,10 @@ use som::c;
 /// that test. True in the child, which runs it. Here it's false, once the child is done,
 /// and `failed` counts the test if the child didn't pass it.
 ///
-/// Windows has no `fork`: there each test runs in this process, and one that fails stops
-/// the rest.
+/// Windows and the web have no `fork`: there each test runs in this process, and one that
+/// fails stops the rest.
 fn test_start(failed: &mut i32, name: string, at: Location) -> bool {
-    @if WINDOWS {
+    @if WINDOWS || WEB {
         c::printf("%s ... ", name.c_str);
         return true;
     } else {
@@ -65,7 +65,7 @@ fn finished(failed: &mut i32, name: string, at: Location, status: i32) -> bool {
 
 /// The test returned: it passed. The child it ran in is done.
 fn test_passed() {
-    @if WINDOWS {
+    @if WINDOWS || WEB {
         c::printf("ok\n");
     } else {
         c::fflush(null());

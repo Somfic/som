@@ -6,6 +6,7 @@
 //! // expect: error                      fails with at least one error
 //! // expect: error Mismatch MissingImpl fails with at least these error kinds
 //! // ignore: reason                     known failure, skipped by default
+//! // not on web: reason                 skipped with `SOM_TARGET=web`
 //! // run: tests                         built as `som test` builds it: its `@test`s, not `main`
 //! ```
 //!
@@ -22,6 +23,8 @@ pub enum Expect {
 pub struct Header {
     pub expect: Expect,
     pub ignore: Option<String>,
+    /// `// not on web: reason`: what it needs that the web doesn't have.
+    pub not_on_web: Option<String>,
     /// `// run: tests`.
     pub tests: bool,
 }
@@ -30,6 +33,7 @@ impl Header {
     pub fn parse(source: &str) -> Header {
         let mut expect = None;
         let mut ignore = None;
+        let mut not_on_web = None;
         let mut tests = false;
 
         for line in source.lines() {
@@ -43,6 +47,7 @@ impl Header {
             match key.trim() {
                 "expect" => expect = Some(parse_expect(value)),
                 "ignore" => ignore = Some(value.to_string()),
+                "not on web" => not_on_web = Some(value.to_string()),
                 "run" if value == "tests" => tests = true,
                 "run" => panic!("unknown `// run:` {value:?}; there's only `tests`"),
                 _ => {}
@@ -52,6 +57,7 @@ impl Header {
         Header {
             expect: expect.expect("corpus case is missing an `// expect:` header"),
             ignore,
+            not_on_web,
             tests,
         }
     }

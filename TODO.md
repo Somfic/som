@@ -35,6 +35,14 @@ Found by writing programs blind (only `som --help` and compiler output), 2026-11
   ```
   Give the depth limit its own message. The same error also repeats the "`down(…)` is called here" label on the same span.
 
+- [ ] **An unused `@const` is never worked out.** Neither `som check` nor `som build` runs it, so its errors only show once something uses it. `Mir::checks` says every `@const` initializer runs whether used or not.
+  ```som
+  fn f() -> i32 { @fail("worked out"); }
+  @const X: i32 = f();
+  fn main() {}
+  ```
+  → compiles cleanly. Same for `@const AT = c::strstr("abc", "b");`, which only fails ("can't be put in the program") once `main` uses `AT`.
+
 - [ ] **`i64::MIN / -1` gives `1` at run time.** Compile time correctly rejects it ("divides the smallest number by -1"), but the prover lets the run-time version through, and the result is neither a wrap nor a trap.
   ```som
   fn mindiv(a: i64, b: i64) -> i64 { if b != 0 { a / b } else { 0 } }
@@ -59,6 +67,7 @@ Infinite loops (10M-step budget, points at the running line), constant cycles (`
 - [ ] **Indexing a string literal contradicts indexing a string variable.** `s[1]` works on `let s = "abc"`, but `" "[0]` says "cannot index a string with `[]` … doesn't implement `Index`".
 - [ ] **A `}` inside interpolation ends it.** `"{@total(Sq { s: 4 })}"` fails, and the suggested fix (`{ s: 4} }`) is wrong.
 - [ ] **The suggested fix for a match guard is invalid.** `x if x == PLUS => …` suggests `x => if x == PLUS => …`, and causes 3 follow-on errors.
+- [ ] **A plain `extern { … }` declaration of a C library function isn't checked against it.** `extern { fn puts(s: cstr); }` (C's returns `int`) or `fn qsort(…, count: u64, …)` (C's is `size_t`) compile silently. Natively it happens to work; on the web a function's type must match exactly, so the call traps or the module is invalid ("expected 1 elements on the stack for fallthru"). Check them against `som::c`'s declarations, as `extern "lib" from "x.h"` ones are checked against their header.
 
 ### Missing "som does it like this" hints
 

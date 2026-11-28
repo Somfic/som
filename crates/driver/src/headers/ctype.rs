@@ -64,9 +64,7 @@ pub(super) fn long(target: &Target, signed: bool) -> Primitive {
 fn pointer_sized(c: &str) -> Option<Primitive> {
     match c {
         "size_t" | "uintptr_t" | "__uintptr_t" => Some(Primitive::USize),
-        "ssize_t" | "ptrdiff_t" | "intptr_t" | "__ssize_t" | "__intptr_t" => {
-            Some(Primitive::ISize)
-        }
+        "ssize_t" | "ptrdiff_t" | "intptr_t" | "__ssize_t" | "__intptr_t" => Some(Primitive::ISize),
         _ => None,
     }
 }
@@ -308,7 +306,10 @@ impl Converter {
     /// [`pointer_sized`] typedef: `size_t` rather than `unsigned long`.
     fn type_text<'v>(&self, ty: &'v Value) -> &'v str {
         let written = ty["qualType"].as_str().unwrap_or_default();
-        let mut name = written.trim_start_matches("const ").trim_end_matches(" const").trim();
+        let mut name = written
+            .trim_start_matches("const ")
+            .trim_end_matches(" const")
+            .trim();
         loop {
             if pointer_sized(name).is_some() {
                 return written;
@@ -431,7 +432,6 @@ impl Converter {
         Ok(name)
     }
 }
-
 
 /// `text` without `restrict`, a promise to the C compiler that pointers don't overlap,
 /// which som has no use for: `char *restrict` is `char *`.

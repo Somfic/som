@@ -5,6 +5,7 @@ mod header;
 
 pub use header::{Expect, Header};
 
+use som_driver::toolchain::{Target, Toolchain, Triple};
 use som_driver::{Error, Failed};
 use std::path::Path;
 
@@ -18,9 +19,17 @@ pub fn run_case(path: &str) {
     let header = Header::parse(&std::fs::read_to_string(&main).unwrap());
 
     // `SOM_NO_OPTIMIZE=1`: the program as lowering made it, which has to work too.
+    // `SOM_TARGET=web`: built for another system, and run there (the web's under node).
+    let triple = std::env::var("SOM_TARGET").ok().map(|name| {
+        Triple::named(&name).unwrap_or_else(|| panic!("SOM_TARGET: no system is called `{name}`"))
+    });
     let options = som_driver::Options {
         no_optimize: std::env::var_os("SOM_NO_OPTIMIZE").is_some(),
         test: header.tests,
+        toolchain: Toolchain {
+            target: Target::new(triple, None),
+            ..Toolchain::default()
+        },
         ..Default::default()
     };
     let result = som_driver::check(path, &options);
