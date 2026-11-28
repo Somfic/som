@@ -1,0 +1,13 @@
+// expect: error MaybeOutOfBounds
+
+/// Counted in a loop inside the loop, it can go up any number of times each time round.
+fn main() {
+    let mut entries: [i32; 12] = [0; 12];
+    let mut count: usize = 0;
+    for k in 0..8 {
+        entries[count] = 1;
+        for j in 0..2 {
+            count = count + 1;
+        }
+    }
+}
