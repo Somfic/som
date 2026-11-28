@@ -254,6 +254,7 @@ mod tests {
         assert!(labels.iter().any(|l| l == "som::io::print"), "{labels:?}");
         assert!(!labels.iter().any(|l| l == "som::c::printf"), "{labels:?}");
         assert!(!labels.iter().any(|l| l == "som::wgsl::sin"), "{labels:?}");
+        assert!(!labels.iter().any(|l| l.starts_with("som::c::")), "{labels:?}");
     }
 
     #[test]

@@ -165,16 +165,15 @@ impl Resolver<'_> {
         change_to: &dyn Fn(String) -> Vec<Fix>,
     ) -> Option<Hint> {
         let snake = snake_case(name);
-        let imports = &self.modules.imports[self.cx.module];
+        // Those named here already, the prelude's among them, aren't ones to import.
+        let visible: Vec<usize> = self.visible_modules().collect();
         let (module, found) = (self.ast.modules.iter().zip(&self.modules.items).enumerate())
-            .filter(|&(index, (module, _))| {
-                !module.name.is_empty() && index != self.cx.module && !imports.contains(&index)
-            })
+            .filter(|&(index, (module, _))| !module.name.is_empty() && !visible.contains(&index))
             .find_map(|(index, (module, items))| {
                 [name, snake.as_str()]
                     .into_iter()
                     .find(|n| {
-                        items.get(n).is_some_and(|&d| self.fits(d, expect) && !self.hidden_extern(d, index))
+                        items.get(n).is_some_and(|&d| self.fits(d, expect) && !self.hidden_foreign(d, index))
                     })
                     .map(|found| (module, found))
             })?;
@@ -198,15 +197,19 @@ impl Resolver<'_> {
         Some((help, fixes))
     }
 
-    /// Whether `def`, in module `module`, is an `extern` function this module hasn't asked
-    /// for: C's `printf` isn't what's meant by `printf` where `som::c` isn't imported, nor
+    /// Whether `def`, in module `module`, is C's, or another library's, and this module
+    /// hasn't asked for it: anything of `som::c` or a library's module, or an `extern`
+    /// function. C's `printf` or `EOF` isn't what's meant where `som::c` isn't imported, nor
     /// WGSL's `sin` by `sin`.
-    fn hidden_extern(&self, def: DefId, module: usize) -> bool {
-        let DefKind::Func(f) = self.names.def(def).kind else {
+    fn hidden_foreign(&self, def: DefId, module: usize) -> bool {
+        if self.modules.declared[self.cx.module].contains(&module) {
             return false;
-        };
-        let func = &self.ast.funcs[f];
-        func.body.is_none() && !func.in_trait && !self.modules.declared[self.cx.module].contains(&module)
+        }
+        let library = *self.ast.modules[module].name == *som_lang::LIBC_MODULE
+            || self.modules.libraries.contains_key(&module);
+        library
+            || matches!(self.names.def(def).kind, DefKind::Func(f)
+                if self.ast.funcs[f].body.is_none() && !self.ast.funcs[f].in_trait)
     }
 
     /// For `List::new` where `List` has no `new`: the functions that make one, those not
