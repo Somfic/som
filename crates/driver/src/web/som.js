@@ -1,15 +1,25 @@
-// Runs a som program built for the web in a browser: `run('program.wasm')`.
+// Runs som programs built for the web in a page, as many as it likes:
 //
-// The program is built against WASI's C library, which calls the system through WASI's
-// functions. This gives it those a page can: its output, written to the page and the
-// console; its arguments; the time; random numbers. There are no files: opening one fails.
-// Anything else WASI has fails with ENOSYS.
+//     const program = start('pathtracer.wasm', { canvas, output });
+//     await program.exited;   // its exit code
+//     program.stop();
+//
+// A program is built against WASI's C library, which calls the system through WASI's
+// functions. This gives it those a page can: its output, written to `options.output` (if
+// there is one) and the console; its arguments, `options.args`; its environment,
+// `options.env`; the time; random numbers. There are no files: opening one fails. Anything
+// else WASI has fails with ENOSYS.
 //
 // A JavaScript module the program declares functions from, `extern "canvas.js" { … }`, sits
 // beside it, and is loaded and given to it. Its functions get the program's numbers: an
-// `i64` is a BigInt; a pointer is a number, a place in the program's memory, which
-// `globalThis.som` reads: `som.text(pointer)` for a `cstr`, `som.bytes(pointer, length)`.
-// An `async` one pauses the program until it's done.
+// `i64` is a BigInt; a pointer is a number, a place in the program's memory. An `async` one
+// pauses the program until it's done.
+//
+// A module whose default export is a function is set up for each program: it's called with
+// `{ som, options }`, that program's memory helpers and the options it was started with,
+// and gives the functions. Each program then has its own of whatever the module keeps:
+// `libs/wgpu`'s `sdl.js` its canvas, from `options.canvas`. A module of plain exports is
+// shared, and reads the program calling it from `globalThis.som`.
 
 const ESUCCESS = 0;
 const EBADF = 8;
@@ -23,7 +33,10 @@ class Exit {
     }
 }
 
-/// Where the program's output goes: the page's `#output`, if it has one, and the console.
+/// What a pause throws once the program's been stopped.
+class Stopped {}
+
+/// Where a program's output goes: its `output` element, if it has one, and the console.
 class Output {
     constructor(element, log) {
         this.element = element;
@@ -47,66 +60,103 @@ class Output {
     }
 }
 
-/// What a JavaScript module's functions reach the program with, as `som`: its memory, and
-/// its functions by pointer.
-export function helpers(instance) {
-    const { memory, malloc, free, __indirect_function_table: table } = instance.exports;
+/// What a JavaScript module's functions reach a program with, as `som`: its memory, and its
+/// functions by pointer. `exports` gives the instance's exports, once there is one.
+export function helpers(exports) {
     const decoder = new TextDecoder();
     return {
         get memory() {
-            return memory;
+            return exports().memory;
         },
-        view: () => new DataView(memory.buffer),
-        bytes: (pointer, length) => new Uint8Array(memory.buffer, pointer, length),
+        view: () => new DataView(exports().memory.buffer),
+        bytes: (pointer, length) => new Uint8Array(exports().memory.buffer, pointer, length),
         /// The text a `cstr` points to, up to its 0 byte.
         text(pointer) {
-            const bytes = new Uint8Array(memory.buffer);
+            const bytes = new Uint8Array(exports().memory.buffer);
             let end = pointer;
             while (bytes[end] !== 0) end++;
             return decoder.decode(bytes.subarray(pointer, end));
         },
         /// Calls the program's function `pointer` points to (`f as *`).
-        call: (pointer, ...args) => table.get(pointer)(...args),
+        call: (pointer, ...args) => exports().__indirect_function_table.get(pointer)(...args),
         /// `length` bytes of the program's memory, for `free` to give back.
-        alloc: (length) => malloc(length),
-        free: (pointer) => free(pointer),
+        alloc: (length) => exports().malloc(length),
+        free: (pointer) => exports().free(pointer),
     };
 }
 
-/// The JavaScript modules `module` imports functions from, loaded from beside `base`. An
-/// `async` function pauses the program until it's done (with JSPI): `paused` says if any is.
-export async function jsModules(module, base) {
+/// The functions of the JavaScript modules `module` imports from, loaded from beside `base`
+/// and set up for one program, `context` (`{ som, options }`). An `async` function pauses
+/// it (with JSPI), and throws `Stopped` once `stopped()` says it's been stopped: `paused`
+/// says if there's any.
+export async function jsModules(module, base, context, stopped = () => false) {
     const modules = {};
     let paused = false;
     for (const { module: name } of WebAssembly.Module.imports(module)) {
         if (!name.endsWith('.js') || name in modules) continue;
-        const loaded = { ...(await import(new URL(name, base))) };
-        for (const [key, value] of Object.entries(loaded)) {
-            if (value?.constructor?.name !== 'AsyncFunction') continue;
+        const loaded = await import(new URL(name, base));
+        const perProgram = typeof loaded.default === 'function';
+        const functions = perProgram ? loaded.default(context) : { ...loaded };
+        const wrapped = {};
+        for (const [key, value] of Object.entries(functions)) {
+            if (typeof value !== 'function') continue;
+            // A shared module reads the program calling it from `globalThis.som`.
+            const call = perProgram ? value : (...args) => {
+                globalThis.som = context.som;
+                return value(...args);
+            };
+            if (value.constructor?.name !== 'AsyncFunction') {
+                wrapped[key] = call;
+                continue;
+            }
             if (!('Suspending' in WebAssembly)) {
                 throw new Error(`${name}'s ${key} is async, which needs a browser that can pause WebAssembly (JSPI)`);
             }
-            loaded[key] = new WebAssembly.Suspending(value);
+            wrapped[key] = new WebAssembly.Suspending(async (...args) => {
+                const result = await call(...args);
+                if (stopped()) throw new Stopped();
+                return result;
+            });
             paused = true;
         }
-        modules[name] = loaded;
+        modules[name] = wrapped;
     }
     return { modules, paused };
 }
 
-/// Runs the program at `url`, with `args` after its name: its exit code.
-export async function run(url, { args = [], env = {}, output = document.getElementById('output') } = {}) {
-    let memory;
-    const view = () => new DataView(memory.buffer);
-    const bytes = () => new Uint8Array(memory.buffer);
+/// Starts the program at `url`. `options`: `args` after its name, `env`, the `output`
+/// element its output is written to, and whatever its JavaScript modules read (`canvas`).
+/// Gives at once `exited`, a promise of its exit code (`null` if it's stopped), and
+/// `stop()`, which stops it the next time it pauses.
+export function start(url, options = {}) {
+    let stopping = false;
+    const exited = launch(url, { ...options }, () => stopping);
+    return {
+        exited,
+        stop() {
+            stopping = true;
+        },
+    };
+}
+
+/// Runs the program at `url` to its end: its exit code.
+export function run(url, options = {}) {
+    return start(url, options).exited;
+}
+
+async function launch(url, options, stopped) {
+    let instance;
+    const som = helpers(() => instance.exports);
+    const view = () => som.view();
+    const bytes = () => new Uint8Array(instance.exports.memory.buffer);
     const encoder = new TextEncoder();
 
-    const stdout = new Output(output, console.log);
-    const stderr = new Output(output, console.error);
+    const stdout = new Output(options.output, console.log);
+    const stderr = new Output(options.output, console.error);
     const streams = { 1: stdout, 2: stderr };
 
-    const argv = [url.split('/').pop(), ...args].map((a) => encoder.encode(a + '\0'));
-    const environ = Object.entries({ PWD: '/', ...env }).map(([k, v]) => encoder.encode(`${k}=${v}\0`));
+    const argv = [url.split('/').pop(), ...(options.args ?? [])].map((a) => encoder.encode(a + '\0'));
+    const environ = Object.entries({ PWD: '/', ...options.env }).map(([k, v]) => encoder.encode(`${k}=${v}\0`));
 
     // `args_get` and `environ_get`: pointers to each string, then the strings.
     const strings = (list) => ({
@@ -197,21 +247,22 @@ export async function run(url, { args = [], env = {}, output = document.getEleme
 
     const base = new URL(url, location.href);
     const module = await WebAssembly.compile(await (await fetch(base)).arrayBuffer());
-    const { modules, paused } = await jsModules(module, base);
-    const instance = await WebAssembly.instantiate(module, {
+    const { modules, paused } = await jsModules(module, base, { som, options }, stopped);
+    instance = await WebAssembly.instantiate(module, {
         ...modules,
         wasi_snapshot_preview1: unsupported,
     });
-    memory = instance.exports.memory;
-    globalThis.som = helpers(instance);
+    globalThis.som = som;
     // Where a function can pause it, it runs as a promise, and the page goes on meanwhile.
-    const start = paused ? WebAssembly.promising(instance.exports._start) : instance.exports._start;
+    const main = paused ? WebAssembly.promising(instance.exports._start) : instance.exports._start;
     let code = 0;
     try {
-        await start();
+        await main();
     } catch (e) {
         if (e instanceof Exit) {
             code = e.code;
+        } else if (e instanceof Stopped) {
+            code = null;
         } else if (e instanceof WebAssembly.RuntimeError) {
             // `abort` (`@fail`, `@unreachable`) traps as `unreachable`, having said why.
             if (e.message !== 'unreachable') stderr.write(encoder.encode(`crashed: ${e.message}\n`));

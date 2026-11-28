@@ -1,0 +1,23 @@
+// expect: exit 3
+
+/// A JavaScript module whose default export is a function is set up for each program, and
+/// keeps what it keeps for that one: here a count, and the program's `som` to read text.
+@if WEB {
+    extern "counter.js" {
+        fn next() -> i32;
+        fn length(text: cstr) -> i32;
+    }
+}
+
+fn main() -> i32 {
+    @if WEB {
+        if counter::length("abc") != 3 {
+            return 1;
+        }
+        counter::next();
+        counter::next();
+        return counter::next();
+    } else {
+        return 3;
+    }
+}

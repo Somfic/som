@@ -1,10 +1,11 @@
 // WebGPU's C API, `webgpu.h` (beside this file), as much of it as `wgpu.som` uses, for a
 // program built for the web: on the browser's own WebGPU, `navigator.gpu`.
 //
-// Each WebGPU object the program holds is a number, its place in `objects`. What it passes
-// by pointer, descriptors above all, is read from its memory as C lays it out on wasm32:
-// `STRUCTS`, at the end, gives each struct's fields, and `ENUMS` the names WebGPU's
-// JavaScript API gives the numbers `webgpu.h` has for them.
+// Set up for each program (see `som.js`), which draws to `options.canvas`. Each WebGPU
+// object it holds is a number, its place in its `objects`. What it passes by pointer,
+// descriptors above all, is read from its memory as C lays it out on wasm32: `STRUCTS`, at
+// the end, gives each struct's fields, and `ENUMS` the names WebGPU's JavaScript API gives
+// the numbers `webgpu.h` has for them.
 //
 // What the C API waits for with a callback, an adapter, a device, a buffer mapped, is called
 // back from `wgpu_instance_process_events`, which pauses the program until one is done. The
@@ -26,681 +27,736 @@ const ALPHA_MODE_PREMULTIPLIED = 2;
 /// `webgpu.h`'s error types, from what WebGPU throws.
 const ERROR_TYPES = { GPUValidationError: 2, GPUOutOfMemoryError: 3, GPUInternalError: 4 };
 
-// ---- The program's memory ----------------------------------------------------------------
+/// WebGPU's C API for one program (see `som.js`): its own objects, and its canvas,
+/// `options.canvas`.
+export default function ({ som, options }) {
+    // ---- The program's memory ----------------------------------------------------------------
 
-const SIZES = { u8: 1, u16: 2, u32: 4, i32: 4, f32: 4, usize: 4, ptr: 4, u64: 8, i64: 8, f64: 8 };
-const layouts = new Map();
+    const SIZES = { u8: 1, u16: 2, u32: 4, i32: 4, f32: 4, usize: 4, ptr: 4, u64: 8, i64: 8, f64: 8 };
+    const layouts = new Map();
 
-/// Where each of struct `name`'s fields is, and its size and alignment, as C lays it out.
-function layout(name) {
-    let found = layouts.get(name);
-    if (found) return found;
-    const fields = [];
-    let offset = 0;
-    let align = 1;
-    for (const field of STRUCTS[name].split(', ')) {
-        const [key, type] = field.split(' ');
-        const inner = type in SIZES ? { size: SIZES[type], align: SIZES[type] } : layout(type);
-        offset = Math.ceil(offset / inner.align) * inner.align;
-        fields.push([key, type, offset]);
-        offset += inner.size;
-        align = Math.max(align, inner.align);
+    /// Where each of struct `name`'s fields is, and its size and alignment, as C lays it out.
+    function layout(name) {
+        let found = layouts.get(name);
+        if (found) return found;
+        const fields = [];
+        let offset = 0;
+        let align = 1;
+        for (const field of STRUCTS[name].split(', ')) {
+            const [key, type] = field.split(' ');
+            const inner = type in SIZES ? { size: SIZES[type], align: SIZES[type] } : layout(type);
+            offset = Math.ceil(offset / inner.align) * inner.align;
+            fields.push([key, type, offset]);
+            offset += inner.size;
+            align = Math.max(align, inner.align);
+        }
+        found = { fields, size: Math.ceil(offset / align) * align, align };
+        layouts.set(name, found);
+        return found;
     }
-    found = { fields, size: Math.ceil(offset / align) * align, align };
-    layouts.set(name, found);
-    return found;
-}
 
-/// Struct `name` at `at` in the program's memory, each field read: a nested struct as an
-/// object, a 64-bit size as a number (`undefined` for `WGPU_WHOLE_SIZE`).
-function read(name, at) {
-    const view = som.view();
-    const out = {};
-    for (const [key, type, offset] of layout(name).fields) {
-        const p = at + offset;
-        switch (type) {
-            case 'u8': out[key] = view.getUint8(p); break;
-            case 'u16': out[key] = view.getUint16(p, true); break;
-            case 'u32': case 'usize': case 'ptr': out[key] = view.getUint32(p, true); break;
-            case 'i32': out[key] = view.getInt32(p, true); break;
-            case 'f32': out[key] = view.getFloat32(p, true); break;
-            case 'f64': out[key] = view.getFloat64(p, true); break;
-            case 'i64': out[key] = Number(view.getBigInt64(p, true)); break;
-            case 'u64': {
-                const big = view.getBigUint64(p, true);
-                out[key] = big === WHOLE_SIZE ? undefined : Number(big);
-                break;
+    /// Struct `name` at `at` in the program's memory, each field read: a nested struct as an
+    /// object, a 64-bit size as a number (`undefined` for `WGPU_WHOLE_SIZE`).
+    function read(name, at) {
+        const view = som.view();
+        const out = {};
+        for (const [key, type, offset] of layout(name).fields) {
+            const p = at + offset;
+            switch (type) {
+                case 'u8': out[key] = view.getUint8(p); break;
+                case 'u16': out[key] = view.getUint16(p, true); break;
+                case 'u32': case 'usize': case 'ptr': out[key] = view.getUint32(p, true); break;
+                case 'i32': out[key] = view.getInt32(p, true); break;
+                case 'f32': out[key] = view.getFloat32(p, true); break;
+                case 'f64': out[key] = view.getFloat64(p, true); break;
+                case 'i64': out[key] = Number(view.getBigInt64(p, true)); break;
+                case 'u64': {
+                    const big = view.getBigUint64(p, true);
+                    out[key] = big === WHOLE_SIZE ? undefined : Number(big);
+                    break;
+                }
+                default: out[key] = read(type, p);
             }
-            default: out[key] = read(type, p);
+        }
+        return out;
+    }
+
+    /// The `count` structs `name` from `at` on.
+    function array(name, count, at) {
+        const size = layout(name).size;
+        return Array.from({ length: count }, (_, i) => read(name, at + i * size));
+    }
+
+    /// Writes `values`' fields of struct `name` at `at`.
+    function write(name, at, values) {
+        const view = som.view();
+        for (const [key, type, offset] of layout(name).fields) {
+            if (!(key in values)) continue;
+            const p = at + offset;
+            const value = values[key];
+            switch (type) {
+                case 'u32': case 'usize': case 'ptr': view.setUint32(p, value, true); break;
+                case 'i32': view.setInt32(p, value, true); break;
+                case 'u64': view.setBigUint64(p, BigInt(value), true); break;
+                default: throw new Error(`can't write ${name}.${key}`);
+            }
         }
     }
-    return out;
-}
 
-/// The `count` structs `name` from `at` on.
-function array(name, count, at) {
-    const size = layout(name).size;
-    return Array.from({ length: count }, (_, i) => read(name, at + i * size));
-}
+    /// `n` 32-bit numbers from `at` on.
+    function words(count, at) {
+        return count ? Array.from(new Uint32Array(som.memory.buffer, at, count)) : [];
+    }
 
-/// Writes `values`' fields of struct `name` at `at`.
-function write(name, at, values) {
-    const view = som.view();
-    for (const [key, type, offset] of layout(name).fields) {
-        if (!(key in values)) continue;
-        const p = at + offset;
-        const value = values[key];
-        switch (type) {
-            case 'u32': case 'usize': case 'ptr': view.setUint32(p, value, true); break;
-            case 'i32': view.setInt32(p, value, true); break;
-            case 'u64': view.setBigUint64(p, BigInt(value), true); break;
-            default: throw new Error(`can't write ${name}.${key}`);
+    /// The text of a `WGPUStringView`, or `undefined` for none.
+    function text(view) {
+        if (!view.data) return undefined;
+        if (view.length === STRLEN) return som.text(view.data);
+        return new TextDecoder().decode(som.bytes(view.data, view.length));
+    }
+
+    /// Calls `use` with a `WGPUStringView` of `message`, in the program's memory while it runs.
+    function withMessage(message, use) {
+        const bytes = new TextEncoder().encode(message ?? '');
+        const at = som.alloc(8 + bytes.length);
+        som.bytes(at + 8, bytes.length).set(bytes);
+        write('WGPUStringView', at, { data: bytes.length ? at + 8 : 0, length: bytes.length });
+        try {
+            use(at);
+        } finally {
+            som.free(at);
         }
     }
-}
 
-/// `n` 32-bit numbers from `at` on.
-function words(count, at) {
-    return count ? Array.from(new Uint32Array(som.memory.buffer, at, count)) : [];
-}
-
-/// The text of a `WGPUStringView`, or `undefined` for none.
-function text(view) {
-    if (!view.data) return undefined;
-    if (view.length === STRLEN) return som.text(view.data);
-    return new TextDecoder().decode(som.bytes(view.data, view.length));
-}
-
-/// Calls `use` with a `WGPUStringView` of `message`, in the program's memory while it runs.
-function withMessage(message, use) {
-    const bytes = new TextEncoder().encode(message ?? '');
-    const at = som.alloc(8 + bytes.length);
-    som.bytes(at + 8, bytes.length).set(bytes);
-    write('WGPUStringView', at, { data: bytes.length ? at + 8 : 0, length: bytes.length });
-    try {
-        use(at);
-    } finally {
-        som.free(at);
+    /// Calls back a `…CallbackInfo`'s function with `args`, then its two `userdata`s.
+    function callBack(info, ...args) {
+        som.call(info.callback, ...args, info.userdata1, info.userdata2);
     }
-}
 
-/// Calls back a `…CallbackInfo`'s function with `args`, then its two `userdata`s.
-function callBack(info, ...args) {
-    som.call(info.callback, ...args, info.userdata1, info.userdata2);
-}
+    // ---- Objects -----------------------------------------------------------------------------
 
-// ---- Objects -----------------------------------------------------------------------------
+    const objects = [undefined];
+    const unused = [];
 
-const objects = [undefined];
-const unused = [];
+    /// `object`'s number, for the program to hold.
+    function keep(object) {
+        const id = unused.pop() ?? objects.length;
+        objects[id] = object;
+        return id;
+    }
 
-/// `object`'s number, for the program to hold.
-function keep(object) {
-    const id = unused.pop() ?? objects.length;
-    objects[id] = object;
-    return id;
-}
+    function get(id) {
+        return id ? objects[id] : undefined;
+    }
 
-function get(id) {
-    return id ? objects[id] : undefined;
-}
+    /// What a `wgpu_…_release` does: the program no longer holds it.
+    function release(id) {
+        if (!id) return;
+        objects[id] = undefined;
+        unused.push(id);
+    }
 
-/// What a `wgpu_…_release` does: the program no longer holds it.
-function release(id) {
-    if (!id) return;
-    objects[id] = undefined;
-    unused.push(id);
-}
+    /// WebGPU's name for `webgpu.h`'s number `value` of enum `kind`: `undefined` for its
+    /// `Undefined`, which leaves WebGPU's default.
+    function name(kind, value) {
+        return ENUMS[kind][value];
+    }
 
-/// WebGPU's name for `webgpu.h`'s number `value` of enum `kind`: `undefined` for its
-/// `Undefined`, which leaves WebGPU's default.
-function name(kind, value) {
-    return ENUMS[kind][value];
-}
+    /// `webgpu.h`'s number for WebGPU's name `text` of enum `kind`.
+    function number(kind, text) {
+        return Number(Object.keys(ENUMS[kind]).find((k) => ENUMS[kind][k] === text) ?? 0);
+    }
 
-/// `webgpu.h`'s number for WebGPU's name `text` of enum `kind`.
-function number(kind, text) {
-    return Number(Object.keys(ENUMS[kind]).find((k) => ENUMS[kind][k] === text) ?? 0);
-}
+    function optional(value) {
+        return value === UNDEFINED_U32 ? undefined : value;
+    }
 
-function optional(value) {
-    return value === UNDEFINED_U32 ? undefined : value;
-}
+    // ---- Waiting -----------------------------------------------------------------------------
 
-// ---- Waiting -----------------------------------------------------------------------------
+    /// What's being waited for: each settles to itself and its callback.
+    const pending = new Set();
 
-/// What's being waited for: each settles to itself and its callback.
-const pending = new Set();
-
-/// Calls `done` with what `promise` gives, or `undefined` and why it failed, from
-/// `wgpu_instance_process_events`.
-function whenDone(promise, done) {
-    const entry = promise.then(
-        (value) => [entry, () => done(value)],
-        (error) => [entry, () => done(undefined, error)],
-    );
-    pending.add(entry);
-}
-
-/// Waits for one of what's being waited for, and calls its callback.
-export async function wgpu_instance_process_events(instance) {
-    if (pending.size === 0) return;
-    const [entry, done] = await Promise.race(pending);
-    pending.delete(entry);
-    done();
-}
-
-// ---- Instance, adapter, device -----------------------------------------------------------
-
-export function wgpu_create_instance(descriptor) {
-    return keep({});
-}
-
-/// The page's canvas, made by `sdl_create_window`.
-export function wgpu_instance_create_surface(instance, descriptor) {
-    const canvas = document.querySelector('canvas');
-    return keep({ canvas, context: canvas.getContext('webgpu') });
-}
-
-export function wgpu_instance_request_adapter(instance, options, info) {
-    const o = options ? read('WGPURequestAdapterOptions', options) : {};
-    const callback = read('WGPURequestAdapterCallbackInfo', info);
-    if (!navigator.gpu) {
-        withMessage('this browser has no WebGPU', (m) =>
-            callBack(callback, REQUEST_ADAPTER_UNAVAILABLE, 0, m),
+    /// Calls `done` with what `promise` gives, or `undefined` and why it failed, from
+    /// `wgpu_instance_process_events`.
+    function whenDone(promise, done) {
+        const entry = promise.then(
+            (value) => [entry, () => done(value)],
+            (error) => [entry, () => done(undefined, error)],
         );
+        pending.add(entry);
+    }
+
+    /// Waits for one of what's being waited for, and calls its callback.
+    async function wgpu_instance_process_events(instance) {
+        if (pending.size === 0) return;
+        const [entry, done] = await Promise.race(pending);
+        pending.delete(entry);
+        done();
+    }
+
+    // ---- Instance, adapter, device -----------------------------------------------------------
+
+    function wgpu_create_instance(descriptor) {
+        return keep({});
+    }
+
+    /// The program's canvas: the page's, or the one `sdl_create_window` made.
+    function wgpu_instance_create_surface(instance, descriptor) {
+        const canvas = options.canvas;
+        return keep({ canvas, context: canvas.getContext('webgpu') });
+    }
+
+    function wgpu_instance_request_adapter(instance, options, info) {
+        const o = options ? read('WGPURequestAdapterOptions', options) : {};
+        const callback = read('WGPURequestAdapterCallbackInfo', info);
+        if (!navigator.gpu) {
+            withMessage('this browser has no WebGPU', (m) =>
+                callBack(callback, REQUEST_ADAPTER_UNAVAILABLE, 0, m),
+            );
+            return 0n;
+        }
+        const asked = navigator.gpu.requestAdapter({ powerPreference: name('PowerPreference', o.power_preference) });
+        whenDone(asked, (adapter, error) => {
+            const status = adapter ? STATUS_SUCCESS : REQUEST_ADAPTER_UNAVAILABLE;
+            withMessage(error?.message ?? (adapter ? '' : 'no GPU adapter'), (m) =>
+                callBack(callback, status, adapter ? keep(adapter) : 0, m),
+            );
+        });
         return 0n;
     }
-    const asked = navigator.gpu.requestAdapter({ powerPreference: name('PowerPreference', o.power_preference) });
-    whenDone(asked, (adapter, error) => {
-        const status = adapter ? STATUS_SUCCESS : REQUEST_ADAPTER_UNAVAILABLE;
-        withMessage(error?.message ?? (adapter ? '' : 'no GPU adapter'), (m) =>
-            callBack(callback, status, adapter ? keep(adapter) : 0, m),
-        );
-    });
-    return 0n;
-}
 
-export function wgpu_adapter_has_feature(adapter, feature) {
-    return get(adapter).features.has(name('FeatureName', feature)) ? 1 : 0;
-}
+    function wgpu_adapter_has_feature(adapter, feature) {
+        return get(adapter).features.has(name('FeatureName', feature)) ? 1 : 0;
+    }
 
-export function wgpu_adapter_request_device(adapter, descriptor, info) {
-    const d = descriptor ? read('WGPUDeviceDescriptor', descriptor) : undefined;
-    const callback = read('WGPURequestDeviceCallbackInfo', info);
-    const features = d ? words(d.required_feature_count, d.required_features) : [];
-    const asked = get(adapter).requestDevice({
-        requiredFeatures: features.map((f) => name('FeatureName', f)).filter(Boolean),
-    });
-    whenDone(asked, (device, error) => {
-        if (!device) {
-            withMessage(error?.message, (m) => callBack(callback, REQUEST_DEVICE_ERROR, 0, m));
-            return;
-        }
-        const onError = d?.uncaptured_error_callback_info;
-        device.addEventListener('uncapturederror', (event) => {
-            if (!onError?.callback) {
-                console.error(event.error.message);
+    function wgpu_adapter_request_device(adapter, descriptor, info) {
+        const d = descriptor ? read('WGPUDeviceDescriptor', descriptor) : undefined;
+        const callback = read('WGPURequestDeviceCallbackInfo', info);
+        const features = d ? words(d.required_feature_count, d.required_features) : [];
+        const asked = get(adapter).requestDevice({
+            requiredFeatures: features.map((f) => name('FeatureName', f)).filter(Boolean),
+        });
+        whenDone(asked, (device, error) => {
+            if (!device) {
+                withMessage(error?.message, (m) => callBack(callback, REQUEST_DEVICE_ERROR, 0, m));
                 return;
             }
-            const type = ERROR_TYPES[event.error.constructor.name] ?? 5;
-            withMessage(event.error.message, (m) => callBack(onError, 0, type, m));
+            const onError = d?.uncaptured_error_callback_info;
+            device.addEventListener('uncapturederror', (event) => {
+                if (!onError?.callback) {
+                    console.error(event.error.message);
+                    return;
+                }
+                const type = ERROR_TYPES[event.error.constructor.name] ?? 5;
+                withMessage(event.error.message, (m) => callBack(onError, 0, type, m));
+            });
+            withMessage('', (m) => callBack(callback, STATUS_SUCCESS, keep(device), m));
         });
-        withMessage('', (m) => callBack(callback, STATUS_SUCCESS, keep(device), m));
-    });
-    return 0n;
-}
+        return 0n;
+    }
 
-export function wgpu_device_has_feature(device, feature) {
-    return get(device).features.has(name('FeatureName', feature)) ? 1 : 0;
-}
+    function wgpu_device_has_feature(device, feature) {
+        return get(device).features.has(name('FeatureName', feature)) ? 1 : 0;
+    }
 
-export function wgpu_device_get_queue(device) {
-    return keep(get(device).queue);
-}
+    function wgpu_device_get_queue(device) {
+        return keep(get(device).queue);
+    }
 
-/// WebGPU's timestamps are in nanoseconds.
-export function wgpuQueueGetTimestampPeriod(queue) {
-    return 1;
-}
+    /// WebGPU's timestamps are in nanoseconds.
+    function wgpuQueueGetTimestampPeriod(queue) {
+        return 1;
+    }
 
-// ---- Surface -----------------------------------------------------------------------------
+    // ---- Surface -----------------------------------------------------------------------------
 
-export function wgpu_surface_get_capabilities(surface, adapter, capabilities) {
-    const preferred = number('TextureFormat', navigator.gpu.getPreferredCanvasFormat());
-    const list = (values) => {
-        const at = som.alloc(4 * values.length);
-        new Uint32Array(som.memory.buffer, at, values.length).set(values);
+    function wgpu_surface_get_capabilities(surface, adapter, capabilities) {
+        const preferred = number('TextureFormat', navigator.gpu.getPreferredCanvasFormat());
+        const list = (values) => {
+            const at = som.alloc(4 * values.length);
+            new Uint32Array(som.memory.buffer, at, values.length).set(values);
+            return at;
+        };
+        write('WGPUSurfaceCapabilities', capabilities, {
+            usages: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST
+                | GPUTextureUsage.TEXTURE_BINDING,
+            format_count: 1,
+            formats: list([preferred]),
+            present_mode_count: 1,
+            present_modes: list([PRESENT_MODE_FIFO]),
+            alpha_mode_count: 2,
+            alpha_modes: list([ALPHA_MODE_OPAQUE, ALPHA_MODE_PREMULTIPLIED]),
+        });
+        return STATUS_SUCCESS;
+    }
+
+    function wgpu_surface_configure(surface, configuration) {
+        const c = read('WGPUSurfaceConfiguration', configuration);
+        const { canvas, context } = get(surface);
+        canvas.width = c.width;
+        canvas.height = c.height;
+        context.configure({
+            device: get(c.device),
+            format: name('TextureFormat', c.format),
+            usage: c.usage,
+            alphaMode: c.alpha_mode === ALPHA_MODE_PREMULTIPLIED ? 'premultiplied' : 'opaque',
+        });
+    }
+
+    function wgpu_surface_get_current_texture(surface, into) {
+        const texture = get(surface).context.getCurrentTexture();
+        write('WGPUSurfaceTexture', into, { texture: keep(texture), status: SURFACE_TEXTURE_SUCCESS_OPTIMAL });
+    }
+
+    /// The browser shows what's drawn once the program gives it the page back: until it draws
+    /// the next frame.
+    async function wgpu_surface_present(surface) {
+        await new Promise((drawn) => requestAnimationFrame(drawn));
+        return STATUS_SUCCESS;
+    }
+
+    // ---- Textures, buffers -------------------------------------------------------------------
+
+    function wgpu_device_create_texture(device, descriptor) {
+        const d = read('WGPUTextureDescriptor', descriptor);
+        return keep(get(device).createTexture({
+            label: text(d.label),
+            usage: d.usage,
+            dimension: name('TextureDimension', d.dimension),
+            size: { width: d.size.width, height: d.size.height, depthOrArrayLayers: d.size.depth_or_array_layers },
+            format: name('TextureFormat', d.format),
+            mipLevelCount: d.mip_level_count,
+            sampleCount: d.sample_count,
+            viewFormats: words(d.view_format_count, d.view_formats).map((f) => name('TextureFormat', f)),
+        }));
+    }
+
+    function wgpu_texture_create_view(texture, descriptor) {
+        if (!descriptor) return keep(get(texture).createView());
+        const d = read('WGPUTextureViewDescriptor', descriptor);
+        return keep(get(texture).createView({
+            label: text(d.label),
+            format: name('TextureFormat', d.format),
+            dimension: name('TextureViewDimension', d.dimension),
+            baseMipLevel: d.base_mip_level,
+            mipLevelCount: optional(d.mip_level_count),
+            baseArrayLayer: d.base_array_layer,
+            arrayLayerCount: optional(d.array_layer_count),
+            aspect: name('TextureAspect', d.aspect),
+            usage: d.usage || undefined,
+        }));
+    }
+
+    function wgpu_queue_write_texture(queue, destination, data, size, dataLayout, extent) {
+        const to = read('WGPUTexelCopyTextureInfo', destination);
+        const l = read('WGPUTexelCopyBufferLayout', dataLayout);
+        const e = read('WGPUExtent3D', extent);
+        get(queue).writeTexture(
+            {
+                texture: get(to.texture),
+                mipLevel: to.mip_level,
+                origin: { x: to.origin.x, y: to.origin.y, z: to.origin.z },
+                aspect: name('TextureAspect', to.aspect),
+            },
+            som.bytes(data, size),
+            { offset: l.offset, bytesPerRow: optional(l.bytes_per_row), rowsPerImage: optional(l.rows_per_image) },
+            { width: e.width, height: e.height, depthOrArrayLayers: e.depth_or_array_layers },
+        );
+    }
+
+    function wgpu_device_create_buffer(device, descriptor) {
+        const d = read('WGPUBufferDescriptor', descriptor);
+        return keep(get(device).createBuffer({
+            label: text(d.label),
+            usage: d.usage,
+            size: d.size,
+            mappedAtCreation: !!d.mapped_at_creation,
+        }));
+    }
+
+    function wgpu_queue_write_buffer(queue, buffer, offset, data, size) {
+        get(queue).writeBuffer(get(buffer), Number(offset), som.memory.buffer, data, size);
+    }
+
+    /// The copies of mapped ranges given to the program, by buffer: freed when it's unmapped.
+    const mappedCopies = new Map();
+
+    function wgpu_buffer_map_async(buffer, mode, offset, size, info) {
+        const callback = read('WGPUBufferMapCallbackInfo', info);
+        const mapping = get(buffer).mapAsync(Number(mode), offset, size === STRLEN ? undefined : size);
+        whenDone(mapping, (_, error) => {
+            withMessage(error?.message, (m) => callBack(callback, error ? MAP_ASYNC_ERROR : STATUS_SUCCESS, m));
+        });
+        return 0n;
+    }
+
+    /// A copy of the range, in the program's memory: WebGPU's mapped memory isn't in it.
+    function wgpu_buffer_get_const_mapped_range(buffer, offset, size) {
+        const range = new Uint8Array(get(buffer).getMappedRange(offset, size === STRLEN ? undefined : size));
+        const at = som.alloc(range.length);
+        som.bytes(at, range.length).set(range);
+        const copies = mappedCopies.get(buffer) ?? [];
+        copies.push(at);
+        mappedCopies.set(buffer, copies);
         return at;
-    };
-    write('WGPUSurfaceCapabilities', capabilities, {
-        usages: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST
-            | GPUTextureUsage.TEXTURE_BINDING,
-        format_count: 1,
-        formats: list([preferred]),
-        present_mode_count: 1,
-        present_modes: list([PRESENT_MODE_FIFO]),
-        alpha_mode_count: 2,
-        alpha_modes: list([ALPHA_MODE_OPAQUE, ALPHA_MODE_PREMULTIPLIED]),
-    });
-    return STATUS_SUCCESS;
-}
-
-export function wgpu_surface_configure(surface, configuration) {
-    const c = read('WGPUSurfaceConfiguration', configuration);
-    const { canvas, context } = get(surface);
-    canvas.width = c.width;
-    canvas.height = c.height;
-    context.configure({
-        device: get(c.device),
-        format: name('TextureFormat', c.format),
-        usage: c.usage,
-        alphaMode: c.alpha_mode === ALPHA_MODE_PREMULTIPLIED ? 'premultiplied' : 'opaque',
-    });
-}
-
-export function wgpu_surface_get_current_texture(surface, into) {
-    const texture = get(surface).context.getCurrentTexture();
-    write('WGPUSurfaceTexture', into, { texture: keep(texture), status: SURFACE_TEXTURE_SUCCESS_OPTIMAL });
-}
-
-/// The browser shows what's drawn once the program gives it the page back: until it draws
-/// the next frame.
-export async function wgpu_surface_present(surface) {
-    await new Promise((drawn) => requestAnimationFrame(drawn));
-    return STATUS_SUCCESS;
-}
-
-// ---- Textures, buffers -------------------------------------------------------------------
-
-export function wgpu_device_create_texture(device, descriptor) {
-    const d = read('WGPUTextureDescriptor', descriptor);
-    return keep(get(device).createTexture({
-        label: text(d.label),
-        usage: d.usage,
-        dimension: name('TextureDimension', d.dimension),
-        size: { width: d.size.width, height: d.size.height, depthOrArrayLayers: d.size.depth_or_array_layers },
-        format: name('TextureFormat', d.format),
-        mipLevelCount: d.mip_level_count,
-        sampleCount: d.sample_count,
-        viewFormats: words(d.view_format_count, d.view_formats).map((f) => name('TextureFormat', f)),
-    }));
-}
-
-export function wgpu_texture_create_view(texture, descriptor) {
-    if (!descriptor) return keep(get(texture).createView());
-    const d = read('WGPUTextureViewDescriptor', descriptor);
-    return keep(get(texture).createView({
-        label: text(d.label),
-        format: name('TextureFormat', d.format),
-        dimension: name('TextureViewDimension', d.dimension),
-        baseMipLevel: d.base_mip_level,
-        mipLevelCount: optional(d.mip_level_count),
-        baseArrayLayer: d.base_array_layer,
-        arrayLayerCount: optional(d.array_layer_count),
-        aspect: name('TextureAspect', d.aspect),
-        usage: d.usage || undefined,
-    }));
-}
-
-export function wgpu_queue_write_texture(queue, destination, data, size, dataLayout, extent) {
-    const to = read('WGPUTexelCopyTextureInfo', destination);
-    const l = read('WGPUTexelCopyBufferLayout', dataLayout);
-    const e = read('WGPUExtent3D', extent);
-    get(queue).writeTexture(
-        {
-            texture: get(to.texture),
-            mipLevel: to.mip_level,
-            origin: { x: to.origin.x, y: to.origin.y, z: to.origin.z },
-            aspect: name('TextureAspect', to.aspect),
-        },
-        som.bytes(data, size),
-        { offset: l.offset, bytesPerRow: optional(l.bytes_per_row), rowsPerImage: optional(l.rows_per_image) },
-        { width: e.width, height: e.height, depthOrArrayLayers: e.depth_or_array_layers },
-    );
-}
-
-export function wgpu_device_create_buffer(device, descriptor) {
-    const d = read('WGPUBufferDescriptor', descriptor);
-    return keep(get(device).createBuffer({
-        label: text(d.label),
-        usage: d.usage,
-        size: d.size,
-        mappedAtCreation: !!d.mapped_at_creation,
-    }));
-}
-
-export function wgpu_queue_write_buffer(queue, buffer, offset, data, size) {
-    get(queue).writeBuffer(get(buffer), Number(offset), som.memory.buffer, data, size);
-}
-
-/// The copies of mapped ranges given to the program, by buffer: freed when it's unmapped.
-const mappedCopies = new Map();
-
-export function wgpu_buffer_map_async(buffer, mode, offset, size, info) {
-    const callback = read('WGPUBufferMapCallbackInfo', info);
-    const mapping = get(buffer).mapAsync(Number(mode), offset, size === STRLEN ? undefined : size);
-    whenDone(mapping, (_, error) => {
-        withMessage(error?.message, (m) => callBack(callback, error ? MAP_ASYNC_ERROR : STATUS_SUCCESS, m));
-    });
-    return 0n;
-}
-
-/// A copy of the range, in the program's memory: WebGPU's mapped memory isn't in it.
-export function wgpu_buffer_get_const_mapped_range(buffer, offset, size) {
-    const range = new Uint8Array(get(buffer).getMappedRange(offset, size === STRLEN ? undefined : size));
-    const at = som.alloc(range.length);
-    som.bytes(at, range.length).set(range);
-    const copies = mappedCopies.get(buffer) ?? [];
-    copies.push(at);
-    mappedCopies.set(buffer, copies);
-    return at;
-}
-
-export function wgpu_buffer_unmap(buffer) {
-    get(buffer).unmap();
-    for (const at of mappedCopies.get(buffer) ?? []) som.free(at);
-    mappedCopies.delete(buffer);
-}
-
-export function wgpu_device_create_query_set(device, descriptor) {
-    const d = read('WGPUQuerySetDescriptor', descriptor);
-    return keep(get(device).createQuerySet({ label: text(d.label), type: name('QueryType', d.type_), count: d.count }));
-}
-
-export const wgpu_texture_release = release;
-export const wgpu_texture_view_release = release;
-export const wgpu_buffer_release = release;
-export const wgpu_bind_group_release = release;
-export const wgpu_command_encoder_release = release;
-export const wgpu_command_buffer_release = release;
-export const wgpu_render_pass_encoder_release = release;
-export const wgpu_compute_pass_encoder_release = release;
-
-// ---- Bindings, shaders, pipelines --------------------------------------------------------
-
-export function wgpu_device_create_bind_group_layout(device, descriptor) {
-    const d = read('WGPUBindGroupLayoutDescriptor', descriptor);
-    const entries = array('WGPUBindGroupLayoutEntry', d.entry_count, d.entries).map((e) => {
-        const entry = { binding: e.binding, visibility: e.visibility };
-        if (e.buffer.type_) {
-            entry.buffer = {
-                type: name('BufferBindingType', e.buffer.type_),
-                hasDynamicOffset: !!e.buffer.has_dynamic_offset,
-                minBindingSize: e.buffer.min_binding_size,
-            };
-        }
-        if (e.sampler.type_) entry.sampler = { type: name('SamplerBindingType', e.sampler.type_) };
-        if (e.texture.sample_type) {
-            entry.texture = {
-                sampleType: name('TextureSampleType', e.texture.sample_type),
-                viewDimension: name('TextureViewDimension', e.texture.view_dimension),
-                multisampled: !!e.texture.multisampled,
-            };
-        }
-        if (e.storage_texture.access) {
-            entry.storageTexture = {
-                access: name('StorageTextureAccess', e.storage_texture.access),
-                format: name('TextureFormat', e.storage_texture.format),
-                viewDimension: name('TextureViewDimension', e.storage_texture.view_dimension),
-            };
-        }
-        return entry;
-    });
-    return keep(get(device).createBindGroupLayout({ label: text(d.label), entries }));
-}
-
-export function wgpu_device_create_pipeline_layout(device, descriptor) {
-    const d = read('WGPUPipelineLayoutDescriptor', descriptor);
-    return keep(get(device).createPipelineLayout({
-        label: text(d.label),
-        bindGroupLayouts: words(d.bind_group_layout_count, d.bind_group_layouts).map(get),
-    }));
-}
-
-export function wgpu_device_create_sampler(device, descriptor) {
-    const d = descriptor ? read('WGPUSamplerDescriptor', descriptor) : undefined;
-    if (!d) return keep(get(device).createSampler());
-    return keep(get(device).createSampler({
-        label: text(d.label),
-        addressModeU: name('AddressMode', d.address_mode_u),
-        addressModeV: name('AddressMode', d.address_mode_v),
-        addressModeW: name('AddressMode', d.address_mode_w),
-        magFilter: name('FilterMode', d.mag_filter),
-        minFilter: name('FilterMode', d.min_filter),
-        mipmapFilter: name('MipmapFilterMode', d.mipmap_filter),
-        lodMinClamp: d.lod_min_clamp,
-        lodMaxClamp: d.lod_max_clamp,
-        compare: name('CompareFunction', d.compare),
-        maxAnisotropy: d.max_anisotropy || 1,
-    }));
-}
-
-export function wgpu_device_create_bind_group(device, descriptor) {
-    const d = read('WGPUBindGroupDescriptor', descriptor);
-    const entries = array('WGPUBindGroupEntry', d.entry_count, d.entries).map((e) => ({
-        binding: e.binding,
-        resource: e.buffer
-            ? { buffer: get(e.buffer), offset: e.offset, size: e.size }
-            : get(e.sampler) ?? get(e.texture_view),
-    }));
-    return keep(get(device).createBindGroup({ label: text(d.label), layout: get(d.layout), entries }));
-}
-
-/// The WGSL in a shader module descriptor's chain.
-export function wgpu_device_create_shader_module(device, descriptor) {
-    const d = read('WGPUShaderModuleDescriptor', descriptor);
-    const source = read('WGPUShaderSourceWGSL', d.next_in_chain);
-    return keep(get(device).createShaderModule({ label: text(d.label), code: text(source.code) }));
-}
-
-/// A programmable stage's module, entry point and constants.
-function stage(s) {
-    const constants = {};
-    for (const c of array('WGPUConstantEntry', s.constant_count, s.constants)) constants[text(c.key)] = c.value;
-    return { module: get(s.module), entryPoint: text(s.entry_point), constants };
-}
-
-function blendComponent(c) {
-    return { operation: name('BlendOperation', c.operation), srcFactor: name('BlendFactor', c.src_factor), dstFactor: name('BlendFactor', c.dst_factor) };
-}
-
-function stencilFace(s) {
-    return {
-        compare: name('CompareFunction', s.compare),
-        failOp: name('StencilOperation', s.fail_op),
-        depthFailOp: name('StencilOperation', s.depth_fail_op),
-        passOp: name('StencilOperation', s.pass_op),
-    };
-}
-
-export function wgpu_device_create_render_pipeline(device, descriptor) {
-    const d = read('WGPURenderPipelineDescriptor', descriptor);
-    const v = d.vertex;
-    const pipeline = {
-        label: text(d.label),
-        layout: get(d.layout) ?? 'auto',
-        vertex: {
-            ...stage(v),
-            buffers: array('WGPUVertexBufferLayout', v.buffer_count, v.buffers).map((b) => ({
-                stepMode: name('VertexStepMode', b.step_mode),
-                arrayStride: b.array_stride,
-                attributes: array('WGPUVertexAttribute', b.attribute_count, b.attributes).map((a) => ({
-                    format: name('VertexFormat', a.format),
-                    offset: a.offset,
-                    shaderLocation: a.shader_location,
-                })),
-            })),
-        },
-        primitive: {
-            topology: name('PrimitiveTopology', d.primitive.topology),
-            stripIndexFormat: name('IndexFormat', d.primitive.strip_index_format),
-            frontFace: name('FrontFace', d.primitive.front_face),
-            cullMode: name('CullMode', d.primitive.cull_mode),
-            unclippedDepth: !!d.primitive.unclipped_depth,
-        },
-        multisample: {
-            count: d.multisample.count,
-            mask: d.multisample.mask,
-            alphaToCoverageEnabled: !!d.multisample.alpha_to_coverage_enabled,
-        },
-    };
-    if (d.depth_stencil) {
-        const s = read('WGPUDepthStencilState', d.depth_stencil);
-        pipeline.depthStencil = {
-            format: name('TextureFormat', s.format),
-            depthWriteEnabled: s.depth_write_enabled === 2 ? undefined : s.depth_write_enabled === 1,
-            depthCompare: name('CompareFunction', s.depth_compare),
-            stencilFront: stencilFace(s.stencil_front),
-            stencilBack: stencilFace(s.stencil_back),
-            stencilReadMask: s.stencil_read_mask,
-            stencilWriteMask: s.stencil_write_mask,
-            depthBias: s.depth_bias,
-            depthBiasSlopeScale: s.depth_bias_slope_scale,
-            depthBiasClamp: s.depth_bias_clamp,
-        };
     }
-    if (d.fragment) {
-        const f = read('WGPUFragmentState', d.fragment);
-        pipeline.fragment = {
-            ...stage(f),
-            targets: array('WGPUColorTargetState', f.target_count, f.targets).map((t) => {
-                const blend = t.blend ? read('WGPUBlendState', t.blend) : undefined;
-                return {
-                    format: name('TextureFormat', t.format),
-                    blend: blend && { color: blendComponent(blend.color), alpha: blendComponent(blend.alpha) },
-                    writeMask: t.write_mask,
+
+    function wgpu_buffer_unmap(buffer) {
+        get(buffer).unmap();
+        for (const at of mappedCopies.get(buffer) ?? []) som.free(at);
+        mappedCopies.delete(buffer);
+    }
+
+    function wgpu_device_create_query_set(device, descriptor) {
+        const d = read('WGPUQuerySetDescriptor', descriptor);
+        return keep(get(device).createQuerySet({ label: text(d.label), type: name('QueryType', d.type_), count: d.count }));
+    }
+
+
+    // ---- Bindings, shaders, pipelines --------------------------------------------------------
+
+    function wgpu_device_create_bind_group_layout(device, descriptor) {
+        const d = read('WGPUBindGroupLayoutDescriptor', descriptor);
+        const entries = array('WGPUBindGroupLayoutEntry', d.entry_count, d.entries).map((e) => {
+            const entry = { binding: e.binding, visibility: e.visibility };
+            if (e.buffer.type_) {
+                entry.buffer = {
+                    type: name('BufferBindingType', e.buffer.type_),
+                    hasDynamicOffset: !!e.buffer.has_dynamic_offset,
+                    minBindingSize: e.buffer.min_binding_size,
                 };
-            }),
+            }
+            if (e.sampler.type_) entry.sampler = { type: name('SamplerBindingType', e.sampler.type_) };
+            if (e.texture.sample_type) {
+                entry.texture = {
+                    sampleType: name('TextureSampleType', e.texture.sample_type),
+                    viewDimension: name('TextureViewDimension', e.texture.view_dimension),
+                    multisampled: !!e.texture.multisampled,
+                };
+            }
+            if (e.storage_texture.access) {
+                entry.storageTexture = {
+                    access: name('StorageTextureAccess', e.storage_texture.access),
+                    format: name('TextureFormat', e.storage_texture.format),
+                    viewDimension: name('TextureViewDimension', e.storage_texture.view_dimension),
+                };
+            }
+            return entry;
+        });
+        return keep(get(device).createBindGroupLayout({ label: text(d.label), entries }));
+    }
+
+    function wgpu_device_create_pipeline_layout(device, descriptor) {
+        const d = read('WGPUPipelineLayoutDescriptor', descriptor);
+        return keep(get(device).createPipelineLayout({
+            label: text(d.label),
+            bindGroupLayouts: words(d.bind_group_layout_count, d.bind_group_layouts).map(get),
+        }));
+    }
+
+    function wgpu_device_create_sampler(device, descriptor) {
+        const d = descriptor ? read('WGPUSamplerDescriptor', descriptor) : undefined;
+        if (!d) return keep(get(device).createSampler());
+        return keep(get(device).createSampler({
+            label: text(d.label),
+            addressModeU: name('AddressMode', d.address_mode_u),
+            addressModeV: name('AddressMode', d.address_mode_v),
+            addressModeW: name('AddressMode', d.address_mode_w),
+            magFilter: name('FilterMode', d.mag_filter),
+            minFilter: name('FilterMode', d.min_filter),
+            mipmapFilter: name('MipmapFilterMode', d.mipmap_filter),
+            lodMinClamp: d.lod_min_clamp,
+            lodMaxClamp: d.lod_max_clamp,
+            compare: name('CompareFunction', d.compare),
+            maxAnisotropy: d.max_anisotropy || 1,
+        }));
+    }
+
+    function wgpu_device_create_bind_group(device, descriptor) {
+        const d = read('WGPUBindGroupDescriptor', descriptor);
+        const entries = array('WGPUBindGroupEntry', d.entry_count, d.entries).map((e) => ({
+            binding: e.binding,
+            resource: e.buffer
+                ? { buffer: get(e.buffer), offset: e.offset, size: e.size }
+                : get(e.sampler) ?? get(e.texture_view),
+        }));
+        return keep(get(device).createBindGroup({ label: text(d.label), layout: get(d.layout), entries }));
+    }
+
+    /// The WGSL in a shader module descriptor's chain.
+    function wgpu_device_create_shader_module(device, descriptor) {
+        const d = read('WGPUShaderModuleDescriptor', descriptor);
+        const source = read('WGPUShaderSourceWGSL', d.next_in_chain);
+        return keep(get(device).createShaderModule({ label: text(d.label), code: text(source.code) }));
+    }
+
+    /// A programmable stage's module, entry point and constants.
+    function stage(s) {
+        const constants = {};
+        for (const c of array('WGPUConstantEntry', s.constant_count, s.constants)) constants[text(c.key)] = c.value;
+        return { module: get(s.module), entryPoint: text(s.entry_point), constants };
+    }
+
+    function blendComponent(c) {
+        return { operation: name('BlendOperation', c.operation), srcFactor: name('BlendFactor', c.src_factor), dstFactor: name('BlendFactor', c.dst_factor) };
+    }
+
+    function stencilFace(s) {
+        return {
+            compare: name('CompareFunction', s.compare),
+            failOp: name('StencilOperation', s.fail_op),
+            depthFailOp: name('StencilOperation', s.depth_fail_op),
+            passOp: name('StencilOperation', s.pass_op),
         };
     }
-    return keep(get(device).createRenderPipeline(pipeline));
-}
 
-export function wgpu_device_create_compute_pipeline(device, descriptor) {
-    const d = read('WGPUComputePipelineDescriptor', descriptor);
-    return keep(get(device).createComputePipeline({
-        label: text(d.label),
-        layout: get(d.layout) ?? 'auto',
-        compute: stage(d.compute),
-    }));
-}
+    function wgpu_device_create_render_pipeline(device, descriptor) {
+        const d = read('WGPURenderPipelineDescriptor', descriptor);
+        const v = d.vertex;
+        const pipeline = {
+            label: text(d.label),
+            layout: get(d.layout) ?? 'auto',
+            vertex: {
+                ...stage(v),
+                buffers: array('WGPUVertexBufferLayout', v.buffer_count, v.buffers).map((b) => ({
+                    stepMode: name('VertexStepMode', b.step_mode),
+                    arrayStride: b.array_stride,
+                    attributes: array('WGPUVertexAttribute', b.attribute_count, b.attributes).map((a) => ({
+                        format: name('VertexFormat', a.format),
+                        offset: a.offset,
+                        shaderLocation: a.shader_location,
+                    })),
+                })),
+            },
+            primitive: {
+                topology: name('PrimitiveTopology', d.primitive.topology),
+                stripIndexFormat: name('IndexFormat', d.primitive.strip_index_format),
+                frontFace: name('FrontFace', d.primitive.front_face),
+                cullMode: name('CullMode', d.primitive.cull_mode),
+                unclippedDepth: !!d.primitive.unclipped_depth,
+            },
+            multisample: {
+                count: d.multisample.count,
+                mask: d.multisample.mask,
+                alphaToCoverageEnabled: !!d.multisample.alpha_to_coverage_enabled,
+            },
+        };
+        if (d.depth_stencil) {
+            const s = read('WGPUDepthStencilState', d.depth_stencil);
+            pipeline.depthStencil = {
+                format: name('TextureFormat', s.format),
+                depthWriteEnabled: s.depth_write_enabled === 2 ? undefined : s.depth_write_enabled === 1,
+                depthCompare: name('CompareFunction', s.depth_compare),
+                stencilFront: stencilFace(s.stencil_front),
+                stencilBack: stencilFace(s.stencil_back),
+                stencilReadMask: s.stencil_read_mask,
+                stencilWriteMask: s.stencil_write_mask,
+                depthBias: s.depth_bias,
+                depthBiasSlopeScale: s.depth_bias_slope_scale,
+                depthBiasClamp: s.depth_bias_clamp,
+            };
+        }
+        if (d.fragment) {
+            const f = read('WGPUFragmentState', d.fragment);
+            pipeline.fragment = {
+                ...stage(f),
+                targets: array('WGPUColorTargetState', f.target_count, f.targets).map((t) => {
+                    const blend = t.blend ? read('WGPUBlendState', t.blend) : undefined;
+                    return {
+                        format: name('TextureFormat', t.format),
+                        blend: blend && { color: blendComponent(blend.color), alpha: blendComponent(blend.alpha) },
+                        writeMask: t.write_mask,
+                    };
+                }),
+            };
+        }
+        return keep(get(device).createRenderPipeline(pipeline));
+    }
 
-// ---- Commands ----------------------------------------------------------------------------
+    function wgpu_device_create_compute_pipeline(device, descriptor) {
+        const d = read('WGPUComputePipelineDescriptor', descriptor);
+        return keep(get(device).createComputePipeline({
+            label: text(d.label),
+            layout: get(d.layout) ?? 'auto',
+            compute: stage(d.compute),
+        }));
+    }
 
-export function wgpu_device_create_command_encoder(device, descriptor) {
-    return keep(get(device).createCommandEncoder());
-}
+    // ---- Commands ----------------------------------------------------------------------------
 
-export function wgpu_command_encoder_finish(encoder, descriptor) {
-    return keep(get(encoder).finish());
-}
+    function wgpu_device_create_command_encoder(device, descriptor) {
+        return keep(get(device).createCommandEncoder());
+    }
 
-export function wgpu_queue_submit(queue, count, commands) {
-    get(queue).submit(words(count, commands).map(get));
-}
+    function wgpu_command_encoder_finish(encoder, descriptor) {
+        return keep(get(encoder).finish());
+    }
 
-export function wgpu_command_encoder_copy_buffer_to_buffer(encoder, from, fromOffset, to, toOffset, size) {
-    get(encoder).copyBufferToBuffer(get(from), Number(fromOffset), get(to), Number(toOffset), Number(size));
-}
+    function wgpu_queue_submit(queue, count, commands) {
+        get(queue).submit(words(count, commands).map(get));
+    }
 
-export function wgpu_command_encoder_resolve_query_set(encoder, querySet, first, count, into, offset) {
-    get(encoder).resolveQuerySet(get(querySet), first, count, get(into), Number(offset));
-}
+    function wgpu_command_encoder_copy_buffer_to_buffer(encoder, from, fromOffset, to, toOffset, size) {
+        get(encoder).copyBufferToBuffer(get(from), Number(fromOffset), get(to), Number(toOffset), Number(size));
+    }
 
-function timestampWrites(at) {
-    if (!at) return undefined;
-    const w = read('WGPUPassTimestampWrites', at);
+    function wgpu_command_encoder_resolve_query_set(encoder, querySet, first, count, into, offset) {
+        get(encoder).resolveQuerySet(get(querySet), first, count, get(into), Number(offset));
+    }
+
+    function timestampWrites(at) {
+        if (!at) return undefined;
+        const w = read('WGPUPassTimestampWrites', at);
+        return {
+            querySet: get(w.query_set),
+            beginningOfPassWriteIndex: optional(w.beginning_of_pass_write_index),
+            endOfPassWriteIndex: optional(w.end_of_pass_write_index),
+        };
+    }
+
+    function wgpu_command_encoder_begin_render_pass(encoder, descriptor) {
+        const d = read('WGPURenderPassDescriptor', descriptor);
+        const pass = {
+            label: text(d.label),
+            colorAttachments: array('WGPURenderPassColorAttachment', d.color_attachment_count, d.color_attachments).map((c) => ({
+                view: get(c.view),
+                depthSlice: optional(c.depth_slice),
+                resolveTarget: get(c.resolve_target),
+                loadOp: name('LoadOp', c.load_op),
+                storeOp: name('StoreOp', c.store_op),
+                clearValue: c.clear_value,
+            })),
+            occlusionQuerySet: get(d.occlusion_query_set),
+            timestampWrites: timestampWrites(d.timestamp_writes),
+        };
+        if (d.depth_stencil_attachment) {
+            const s = read('WGPURenderPassDepthStencilAttachment', d.depth_stencil_attachment);
+            pass.depthStencilAttachment = {
+                view: get(s.view),
+                depthLoadOp: name('LoadOp', s.depth_load_op),
+                depthStoreOp: name('StoreOp', s.depth_store_op),
+                depthClearValue: s.depth_clear_value,
+                depthReadOnly: !!s.depth_read_only,
+                stencilLoadOp: name('LoadOp', s.stencil_load_op),
+                stencilStoreOp: name('StoreOp', s.stencil_store_op),
+                stencilClearValue: s.stencil_clear_value,
+                stencilReadOnly: !!s.stencil_read_only,
+            };
+        }
+        return keep(get(encoder).beginRenderPass(pass));
+    }
+
+    function wgpu_render_pass_encoder_set_pipeline(pass, pipeline) {
+        get(pass).setPipeline(get(pipeline));
+    }
+
+    function wgpu_render_pass_encoder_set_bind_group(pass, index, group, count, offsets) {
+        get(pass).setBindGroup(index, get(group), words(count, offsets));
+    }
+
+    function wgpu_render_pass_encoder_set_viewport(pass, x, y, width, height, near, far) {
+        get(pass).setViewport(x, y, width, height, near, far);
+    }
+
+    function wgpu_render_pass_encoder_set_vertex_buffer(pass, slot, buffer, offset, size) {
+        get(pass).setVertexBuffer(slot, get(buffer), Number(offset), size === WHOLE_SIZE ? undefined : Number(size));
+    }
+
+    function wgpu_render_pass_encoder_set_index_buffer(pass, buffer, format, offset, size) {
+        get(pass).setIndexBuffer(get(buffer), name('IndexFormat', format), Number(offset), size === WHOLE_SIZE ? undefined : Number(size));
+    }
+
+    function wgpu_render_pass_encoder_draw(pass, vertices, instances, firstVertex, firstInstance) {
+        get(pass).draw(vertices, instances, firstVertex, firstInstance);
+    }
+
+    function wgpu_render_pass_encoder_draw_indexed(pass, indices, instances, firstIndex, baseVertex, firstInstance) {
+        get(pass).drawIndexed(indices, instances, firstIndex, baseVertex, firstInstance);
+    }
+
+    function wgpu_render_pass_encoder_end(pass) {
+        get(pass).end();
+    }
+
+    function wgpu_command_encoder_begin_compute_pass(encoder, descriptor) {
+        const d = descriptor ? read('WGPUComputePassDescriptor', descriptor) : { label: {} };
+        return keep(get(encoder).beginComputePass({ label: text(d.label), timestampWrites: timestampWrites(d.timestamp_writes) }));
+    }
+
+    function wgpu_compute_pass_encoder_set_pipeline(pass, pipeline) {
+        get(pass).setPipeline(get(pipeline));
+    }
+
+    function wgpu_compute_pass_encoder_set_bind_group(pass, index, group, count, offsets) {
+        get(pass).setBindGroup(index, get(group), words(count, offsets));
+    }
+
+    function wgpu_compute_pass_encoder_dispatch_workgroups(pass, x, y, z) {
+        get(pass).dispatchWorkgroups(x, y, z);
+    }
+
+    function wgpu_compute_pass_encoder_end(pass) {
+        get(pass).end();
+    }
+
     return {
-        querySet: get(w.query_set),
-        beginningOfPassWriteIndex: optional(w.beginning_of_pass_write_index),
-        endOfPassWriteIndex: optional(w.end_of_pass_write_index),
+        wgpu_instance_process_events,
+        wgpu_create_instance,
+        wgpu_instance_create_surface,
+        wgpu_instance_request_adapter,
+        wgpu_adapter_has_feature,
+        wgpu_adapter_request_device,
+        wgpu_device_has_feature,
+        wgpu_device_get_queue,
+        wgpuQueueGetTimestampPeriod,
+        wgpu_surface_get_capabilities,
+        wgpu_surface_configure,
+        wgpu_surface_get_current_texture,
+        wgpu_surface_present,
+        wgpu_device_create_texture,
+        wgpu_texture_create_view,
+        wgpu_queue_write_texture,
+        wgpu_device_create_buffer,
+        wgpu_queue_write_buffer,
+        wgpu_buffer_map_async,
+        wgpu_buffer_get_const_mapped_range,
+        wgpu_buffer_unmap,
+        wgpu_device_create_query_set,
+        wgpu_device_create_bind_group_layout,
+        wgpu_device_create_pipeline_layout,
+        wgpu_device_create_sampler,
+        wgpu_device_create_bind_group,
+        wgpu_device_create_shader_module,
+        wgpu_device_create_render_pipeline,
+        wgpu_device_create_compute_pipeline,
+        wgpu_device_create_command_encoder,
+        wgpu_command_encoder_finish,
+        wgpu_queue_submit,
+        wgpu_command_encoder_copy_buffer_to_buffer,
+        wgpu_command_encoder_resolve_query_set,
+        wgpu_command_encoder_begin_render_pass,
+        wgpu_render_pass_encoder_set_pipeline,
+        wgpu_render_pass_encoder_set_bind_group,
+        wgpu_render_pass_encoder_set_viewport,
+        wgpu_render_pass_encoder_set_vertex_buffer,
+        wgpu_render_pass_encoder_set_index_buffer,
+        wgpu_render_pass_encoder_draw,
+        wgpu_render_pass_encoder_draw_indexed,
+        wgpu_render_pass_encoder_end,
+        wgpu_command_encoder_begin_compute_pass,
+        wgpu_compute_pass_encoder_set_pipeline,
+        wgpu_compute_pass_encoder_set_bind_group,
+        wgpu_compute_pass_encoder_dispatch_workgroups,
+        wgpu_compute_pass_encoder_end,
+        wgpu_texture_release: release,
+        wgpu_texture_view_release: release,
+        wgpu_buffer_release: release,
+        wgpu_bind_group_release: release,
+        wgpu_command_encoder_release: release,
+        wgpu_command_buffer_release: release,
+        wgpu_render_pass_encoder_release: release,
+        wgpu_compute_pass_encoder_release: release,
     };
-}
-
-export function wgpu_command_encoder_begin_render_pass(encoder, descriptor) {
-    const d = read('WGPURenderPassDescriptor', descriptor);
-    const pass = {
-        label: text(d.label),
-        colorAttachments: array('WGPURenderPassColorAttachment', d.color_attachment_count, d.color_attachments).map((c) => ({
-            view: get(c.view),
-            depthSlice: optional(c.depth_slice),
-            resolveTarget: get(c.resolve_target),
-            loadOp: name('LoadOp', c.load_op),
-            storeOp: name('StoreOp', c.store_op),
-            clearValue: c.clear_value,
-        })),
-        occlusionQuerySet: get(d.occlusion_query_set),
-        timestampWrites: timestampWrites(d.timestamp_writes),
-    };
-    if (d.depth_stencil_attachment) {
-        const s = read('WGPURenderPassDepthStencilAttachment', d.depth_stencil_attachment);
-        pass.depthStencilAttachment = {
-            view: get(s.view),
-            depthLoadOp: name('LoadOp', s.depth_load_op),
-            depthStoreOp: name('StoreOp', s.depth_store_op),
-            depthClearValue: s.depth_clear_value,
-            depthReadOnly: !!s.depth_read_only,
-            stencilLoadOp: name('LoadOp', s.stencil_load_op),
-            stencilStoreOp: name('StoreOp', s.stencil_store_op),
-            stencilClearValue: s.stencil_clear_value,
-            stencilReadOnly: !!s.stencil_read_only,
-        };
-    }
-    return keep(get(encoder).beginRenderPass(pass));
-}
-
-export function wgpu_render_pass_encoder_set_pipeline(pass, pipeline) {
-    get(pass).setPipeline(get(pipeline));
-}
-
-export function wgpu_render_pass_encoder_set_bind_group(pass, index, group, count, offsets) {
-    get(pass).setBindGroup(index, get(group), words(count, offsets));
-}
-
-export function wgpu_render_pass_encoder_set_viewport(pass, x, y, width, height, near, far) {
-    get(pass).setViewport(x, y, width, height, near, far);
-}
-
-export function wgpu_render_pass_encoder_set_vertex_buffer(pass, slot, buffer, offset, size) {
-    get(pass).setVertexBuffer(slot, get(buffer), Number(offset), size === WHOLE_SIZE ? undefined : Number(size));
-}
-
-export function wgpu_render_pass_encoder_set_index_buffer(pass, buffer, format, offset, size) {
-    get(pass).setIndexBuffer(get(buffer), name('IndexFormat', format), Number(offset), size === WHOLE_SIZE ? undefined : Number(size));
-}
-
-export function wgpu_render_pass_encoder_draw(pass, vertices, instances, firstVertex, firstInstance) {
-    get(pass).draw(vertices, instances, firstVertex, firstInstance);
-}
-
-export function wgpu_render_pass_encoder_draw_indexed(pass, indices, instances, firstIndex, baseVertex, firstInstance) {
-    get(pass).drawIndexed(indices, instances, firstIndex, baseVertex, firstInstance);
-}
-
-export function wgpu_render_pass_encoder_end(pass) {
-    get(pass).end();
-}
-
-export function wgpu_command_encoder_begin_compute_pass(encoder, descriptor) {
-    const d = descriptor ? read('WGPUComputePassDescriptor', descriptor) : { label: {} };
-    return keep(get(encoder).beginComputePass({ label: text(d.label), timestampWrites: timestampWrites(d.timestamp_writes) }));
-}
-
-export function wgpu_compute_pass_encoder_set_pipeline(pass, pipeline) {
-    get(pass).setPipeline(get(pipeline));
-}
-
-export function wgpu_compute_pass_encoder_set_bind_group(pass, index, group, count, offsets) {
-    get(pass).setBindGroup(index, get(group), words(count, offsets));
-}
-
-export function wgpu_compute_pass_encoder_dispatch_workgroups(pass, x, y, z) {
-    get(pass).dispatchWorkgroups(x, y, z);
-}
-
-export function wgpu_compute_pass_encoder_end(pass) {
-    get(pass).end();
 }
 
 // ---- What `webgpu.h` says ----------------------------------------------------------------
