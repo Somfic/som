@@ -245,6 +245,16 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether closure `def` captures nothing, so it needs nothing but its parameters.
+    pub(super) fn captures_nothing(&self, def: DefId) -> bool {
+        let DefKind::Closure(expr) = self.names.def(def).kind else {
+            return false;
+        };
+        (self.records.closures.get(&expr))
+            .or_else(|| self.outer_closures.get(&expr))
+            .is_some_and(|sig| sig.captures.is_empty())
+    }
+
     /// What closure `def` takes and gives, as a `fn(…) -> …`, with `args` for the type
     /// parameters of the function it's in.
     pub(super) fn closure_signature(&mut self, def: DefId, args: &[TypeId]) -> Option<TypeId> {

@@ -310,6 +310,17 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 ", say), or write the closure once, in a variable, and use it in both places"
             ])
         }
+        TypeError::CapturesForFn { span, captures: (name, at) } => {
+            Diagnostic::error("a closure that captures a variable can't be a function")
+                .with_label(Label::primary(span.clone(), "a function is expected here"))
+                .with_label(Label::secondary(at.clone(), msg!["it captures ", code(name)]))
+                .with_hint(msg![
+                    "only one that uses nothing but its parameters can: give it what it needs \
+                     another way, as C does through a callback's ",
+                    code("userdata"),
+                    " pointer"
+                ])
+        }
         TypeError::LiteralNotExact { value, ty, nearest, span } => {
             Diagnostic::error(msg![code(value.to_string()), " isn't exactly an ", code(ty)])
                 .with_label(Label::primary(span.clone(), msg!["the nearest ", code(ty), " is ", code(nearest)]))

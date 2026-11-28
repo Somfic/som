@@ -158,6 +158,9 @@ struct Lowerer<'a> {
     type_numbers: HashMap<TypeId, i128>,
     /// Each closure's body, by the closure and its function's type arguments.
     closure_instances: HashMap<(Id<som_ast::Expr>, Vec<TypeId>), FuncId>,
+    /// The body of each closure used as a function (see `closure_function`), by the closure,
+    /// its function's type arguments, and whether it's the GPU's.
+    closure_functions: HashMap<(Id<som_ast::Expr>, Vec<TypeId>, bool), FuncId>,
     /// Lowering generic functions with stand-ins, for the borrow checker: a trait's method
     /// called on one has no implementation to be.
     stand_ins: bool,
@@ -190,6 +193,7 @@ impl<'a> Lowerer<'a> {
             dyn_methods_of: HashMap::new(),
             type_numbers: HashMap::new(),
             closure_instances: HashMap::new(),
+            closure_functions: HashMap::new(),
             stand_ins: false,
         }
     }
@@ -355,7 +359,9 @@ impl<'a> Lowerer<'a> {
                 Job::Func(func, type_args) => FnBuilder::new(self, func, type_args).build(),
                 Job::Init(c, owner) => FnBuilder::for_init(self, c, owner).build_init(c),
                 Job::Closure(closure, args) => FnBuilder::for_closure(self, closure, args)
-                    .build_closure(closure),
+                    .build_closure(closure, true),
+                Job::ClosureFunction(closure, args) => FnBuilder::for_closure(self, closure, args)
+                    .build_closure(closure, false),
             };
             self.mir.funcs[func_id].body = Some(body);
         }
@@ -514,6 +520,9 @@ enum Job {
     Func(Id<Func>, Vec<TypeId>),
     /// A closure's body, with the type arguments of the function it's in.
     Closure(Id<som_ast::Expr>, Vec<TypeId>),
+    /// The body of a closure that captures nothing, as a function of its own: without the
+    /// closure to take first.
+    ClosureFunction(Id<som_ast::Expr>, Vec<TypeId>),
     /// A `@const`'s initializer, in the function instance it's in.
     Init(Id<som_ast::Const>, Owner),
 }

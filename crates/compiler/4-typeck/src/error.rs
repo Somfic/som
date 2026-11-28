@@ -478,6 +478,13 @@ pub enum TypeError {
         /// Where the one wanted was written.
         wanted_at: Option<Span>,
     },
+    /// A closure that captures something, where a `fn(…)` is expected: only one that captures
+    /// nothing can be a function.
+    CapturesForFn {
+        span: Span,
+        /// The first variable it captures, and where it reads it.
+        captures: (String, Span),
+    },
     /// A whole number where a float is wanted, which that float can't hold exactly:
     /// `16777217` as an `f32`.
     LiteralNotExact {
@@ -707,6 +714,7 @@ impl TypeError {
             | TypeError::LiteralOutOfRange { .. }
             | TypeError::LiteralNotExact { .. }
             | TypeError::OtherClosure { .. }
+            | TypeError::CapturesForFn { .. }
             | TypeError::UsesWithoutDistinct { .. }
             | TypeError::UnitTail { .. }
             | TypeError::CannotNegate { .. }

@@ -95,6 +95,17 @@ impl Checker<'_> {
             self.records.fn_pointers.insert(expr);
             return true;
         }
+        // `(n) => n + 1` where a `fn(i32) -> i32` is expected: one that captures nothing is a
+        // function of its own, whose address it gives, as C takes a callback.
+        if matches!(self.u.get(expected), Ty::Fn { .. })
+            && let Ty::Closure(def, args) = self.u.shallow_ty(found).clone()
+            && self.captures_nothing(def)
+            && let Some(signature) = self.closure_signature(def, &args)
+            && self.u.unify(expected, signature).is_ok()
+        {
+            self.records.fn_pointers.insert(expr);
+            return true;
+        }
         if self.from_conversion(expr, expected, found) || self.collect_conversion(expr, expected, found)
         {
             return true;

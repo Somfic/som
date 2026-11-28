@@ -41,7 +41,10 @@ impl FnBuilder<'_, '_> {
         // Worked out for what doing so does; a function's own type holds nothing.
         self.operand_unwrapped(expr);
         let item = self.expr_ty(expr);
-        let id = self.l.fn_item_instance(item).expect("only a function's own type has an address");
+        // A closure that captures nothing: its body as a function of its own.
+        let id = (self.l.fn_item_instance(item))
+            .or_else(|| self.l.closure_function(item))
+            .expect("only a function's own type, or a closure's, has an address");
         let function = &self.l.mir.funcs[id];
         let ty = Ty::Fn {
             params: function.params.clone(),
