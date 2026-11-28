@@ -581,6 +581,8 @@ enum Need {
     Libc(String),
     /// One of WGSL's, from an `extern "wgsl"` block.
     Gl(String),
+    /// One of JavaScript's, from an `extern "….js"` block: the web's alone.
+    Js(String),
     Func(Id<Func>),
 }
 
@@ -607,6 +609,7 @@ impl Inferred {
         match need {
             Need::Libc(name) => libc_names().get(name).copied().unwrap_or(Systems::OSES),
             Need::Gl(_) => Systems::GPU,
+            Need::Js(_) => Systems::of(Os::Web),
             Need::Func(f) => self.of(*f),
         }
     }
@@ -756,6 +759,9 @@ impl Walk<'_, '_> {
             _ if is_libc_source(&def.span.source) => Some(Need::Libc(def.name.to_string())),
             DefKind::Func(f) if self.ast.gpu_builtins.contains(&f) => {
                 Some(Need::Gl(def.name.to_string()))
+            }
+            DefKind::Func(f) if self.ast.js_funcs.contains(&f) => {
+                Some(Need::Js(def.name.to_string()))
             }
             DefKind::Func(f) => Some(Need::Func(f)),
             _ => None,
@@ -916,6 +922,10 @@ fn chain(ast: &Ast, inferred: &Inferred, need: &Need, system: Systems) -> (Vec<S
             Need::Gl(name) => {
                 chain.push(format!("gl::{name}"));
                 return (chain, Systems::GPU);
+            }
+            Need::Js(name) => {
+                chain.push(name);
+                return (chain, Systems::of(Os::Web));
             }
             Need::Func(g) => {
                 chain.push(ast.funcs[g].name.name.to_string());

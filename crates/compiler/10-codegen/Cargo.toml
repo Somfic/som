@@ -6,6 +6,7 @@ description = "MIR to C source"
 
 [dependencies]
 som_mir = { path = "../../core/mir" }
+som_lang = { path = "../../core/lang" }
 
 [dev-dependencies]
 som_base = { path = "../../core/base" }

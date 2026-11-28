@@ -41,7 +41,8 @@ pub struct Checked {
     pub typed: Typed,
     pub mir: Mir,
     /// The library files to link: those of the `extern "…"` blocks whose functions the
-    /// program still uses after tree shaking.
+    /// program still uses after tree shaking. A JavaScript module's (`.js`) isn't linked:
+    /// it goes beside the program, for the page to load.
     pub libraries: Vec<PathBuf>,
     /// What it was checked for, and so has to be built with.
     pub toolchain: Toolchain,

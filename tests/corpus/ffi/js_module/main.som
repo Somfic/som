@@ -1,0 +1,26 @@
+// expect: exit 42
+
+/// A JavaScript module's functions, `extern "page.js"`, are the web's: there they're called
+/// with numbers, 64-bit ones and text; elsewhere the other branch runs.
+use som::io;
+
+extern "page.js" {
+    fn answer() -> i32;
+    fn length(text: cstr) -> i32;
+    fn add(a: f64, b: f64) -> f64;
+    fn twice(n: i64) -> i64;
+}
+
+fn main() -> i32 {
+    @if WEB {
+        if page::length("four") != 4 || page::add(1.5, 2.25) != 3.75 {
+            return 1;
+        }
+        if page::twice(1 << 40) != 1 << 41 {
+            return 2;
+        }
+        return page::answer();
+    } else {
+        return 42;
+    }
+}

@@ -154,16 +154,22 @@ impl<'a> Emitter<'a> {
     }
 
     /// The C functions the program calls, then its own functions, each with its som name.
+    /// A JavaScript function is a WebAssembly import: from its module, by its name.
     fn declarations(&mut self) {
         let mut externs = HashSet::new();
         let mut any = false;
         for (id, func) in self.cpu_funcs() {
             // Two modules can declare the same C function; declare it once.
             if let Some(link) = &func.link_name
-                && externs.insert(link.clone())
+                && externs.insert(self.func_name(id).to_string())
             {
                 let decl = self.signature(id, func, None);
-                self.line(format!("{decl};"));
+                match js_module(func) {
+                    Some(module) => self.line(format!(
+                        "__attribute__((import_module(\"{module}\"), import_name(\"{link}\"))) {decl};"
+                    )),
+                    None => self.line(format!("{decl};")),
+                }
                 any = true;
             }
         }
@@ -213,4 +219,12 @@ impl<'a> Emitter<'a> {
         }
         self.line("}");
     }
+}
+
+/// The file name of the JavaScript module `func` is from, if it's one of a module's:
+/// `canvas.js` of `extern "canvas.js" { … }`.
+pub(crate) fn js_module(func: &Function) -> Option<&str> {
+    let library = func.library.as_ref()?;
+    let name = library.file_name()?.to_str()?;
+    som_lang::is_js_module(name).then_some(name)
 }

@@ -46,6 +46,12 @@ pub enum LibraryError {
         span: Span,
         suggestion: Option<String>,
     },
+    /// `extern "canvas.js"`, with no `canvas.js` beside the file it's written in.
+    JsModuleNotFound {
+        module: String,
+        span: Span,
+        looked: PathBuf,
+    },
 }
 
 #[derive(Debug)]
@@ -232,6 +238,17 @@ impl LibraryWarning {
 impl LibraryError {
     pub fn to_diagnostic(&self) -> Diagnostic {
         match self {
+            LibraryError::JsModuleNotFound {
+                module,
+                span,
+                looked,
+            } => Diagnostic::error(msg!["cannot find JavaScript module ", m::path(module)])
+                .with_label(Label::primary(span.clone(), "not found"))
+                .with_hint(msg![
+                    "looked for ",
+                    m::path(looked.display()),
+                    ": put it beside the file that names it"
+                ]),
             LibraryError::LibraryNotFound {
                 library,
                 span,
@@ -329,6 +346,24 @@ pub fn check(ast: &mut Ast, toolchain: &Toolchain) -> (Vec<PathBuf>, Vec<Library
         };
         // C's are always there; WGSL's are the GPU's own.
         if library == crate::headers::LIBC || library == som_lang::GPU_BUILTINS_LIBRARY {
+            continue;
+        }
+        // A JavaScript module, beside the file that names it: the page loads it.
+        if som_lang::is_js_module(library) {
+            let dir = Path::new(span.source.identifier()).parent().map(PathBuf::from);
+            let path = dir.unwrap_or_default().join(library);
+            if !path.is_file() {
+                errors.push(LibraryError::JsModuleNotFound {
+                    module: library.clone(),
+                    span: span.clone(),
+                    looked: path,
+                });
+                continue;
+            }
+            if !found.contains(&path) {
+                found.push(path.clone());
+            }
+            linked_from.extend(block.funcs.iter().map(|&func| (func, path.clone())));
             continue;
         }
 

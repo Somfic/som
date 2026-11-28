@@ -40,6 +40,8 @@ pub struct Ast {
     pub unterminated: std::collections::HashSet<Id<Stmt>>,
     /// The functions of `extern "wgsl"` blocks: WGSL's built-ins, which only the GPU has.
     pub gpu_builtins: std::collections::HashSet<Id<Func>>,
+    /// The functions of `extern "….js"` blocks: JavaScript's, which only the web has.
+    pub js_funcs: std::collections::HashSet<Id<Func>>,
     /// `@for` and `@if`: settled while compiling.
     pub settled: std::collections::HashSet<Id<Stmt>>,
     /// `@if`s on the target's system, decided while loading: whether the first branch is

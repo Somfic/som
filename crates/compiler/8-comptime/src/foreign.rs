@@ -61,6 +61,8 @@ pub(crate) enum Missing {
     Unloadable(PathBuf, String),
     /// It isn't in its library, or in the C library the compiler has.
     NotFound(Option<PathBuf>),
+    /// It's JavaScript's, `extern "canvas.js"`: only the page has it.
+    JavaScript,
     /// The program is for a system whose pointers are this many bits, unlike the compiler's,
     /// and a pointer or `usize` would cross: C here would read it wrong.
     OtherSystem(usize),
@@ -81,6 +83,10 @@ impl Missing {
             Missing::NotFound(None) => "it isn't in the C library the compiler has: say which \
                  library it's in with `extern \"name\"`"
                 .to_string(),
+            Missing::JavaScript => {
+                "it's a JavaScript function, which only the page has when the program runs"
+                    .to_string()
+            }
             Missing::OtherSystem(bits) => format!(
                 "the program is compiled for a {bits}-bit system, whose pointers and `usize` \
                  the compiler's C can't read"
@@ -100,6 +106,9 @@ fn loaded() -> &'static Mutex<HashMap<PathBuf, &'static libloading::Library>> {
 /// process.
 fn symbol(name: &str, library: Option<&Path>) -> Result<*mut c_void, Missing> {
     if let Some(path) = library {
+        if path.extension().is_some_and(|e| e == "js") {
+            return Err(Missing::JavaScript);
+        }
         if path.extension().is_some_and(|e| e == "a" || e == "lib") {
             return Err(Missing::Static(path.to_path_buf()));
         }
