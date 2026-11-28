@@ -185,8 +185,23 @@ impl<'a> Emitter<'a> {
         self.line("int main(int argc, char** argv) {");
         self.line("    som_argc = argc;");
         self.line("    som_argv = argv;");
+        // WASI starts a program in `/`: relative paths are from where it was started, as
+        // elsewhere, once it's moved to `$PWD`. Declared under names of their own, so they
+        // don't clash with the program's own declarations of them.
+        self.line("#ifdef __wasi__");
+        self.line("    {");
+        self.line("        extern char* som_getenv(const char*) __asm__(\"getenv\");");
+        self.line("        extern int som_chdir(const char*) __asm__(\"chdir\");");
+        self.line("        const char* pwd = som_getenv(\"PWD\");");
+        self.line("        if (pwd) som_chdir(pwd);");
+        self.line("    }");
+        self.line("#endif");
         if let Some(exit) = self.mir.main_exit
-            && self.mir.funcs.get(exit).is_some_and(|f| f.params.first() == Some(&func.ret))
+            && self
+                .mir
+                .funcs
+                .get(exit)
+                .is_some_and(|f| f.params.first() == Some(&func.ret))
         {
             // `fn main() -> !`: 0, or 1 having said why it failed.
             self.line(format!("    return {}({call});", self.func_name(exit)));

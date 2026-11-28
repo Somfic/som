@@ -1,4 +1,5 @@
 // expect: exit 5
+// not on web: node's WASI says reading a folder is `Capabilities insufficient`, not that it's a folder
 
 /// Reading a folder as a file fails, and says it's a folder.
 use som::io;

@@ -193,8 +193,22 @@ pub fn run(checked: &Checked, executable: &Path, args: &[String]) -> std::io::Re
     command(checked, executable, args).status()
 }
 
+/// What runs a program built for the web outside a browser.
+pub const WASM_RUNNER: &str = "node";
+
+/// The script node runs it with.
+const RUN_WASI: &str = include_str!("run_wasi.mjs");
+
 /// The command that runs `executable` with `args`, finding the libraries it was linked with.
+/// One built for the web is run by node.
 pub fn command(checked: &Checked, executable: &Path, args: &[String]) -> Command {
+    if checked.toolchain.target.os() == toolchain::Os::Web {
+        let mut cmd = Command::new(WASM_RUNNER);
+        cmd.args(["--no-warnings", "--input-type=module", "-e", RUN_WASI, "--"])
+            .arg(executable)
+            .args(args);
+        return cmd;
+    }
     let mut cmd = Command::new(executable);
     cmd.args(args);
     let dirs: Vec<PathBuf> = checked

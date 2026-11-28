@@ -2,7 +2,7 @@
 
 /// A function's address, `by_value as *`, is what C calls back: here `qsort`'s comparison.
 extern {
-    fn qsort(items: *, count: u64, size: u64, compare: *);
+    fn qsort(items: *, count: usize, size: usize, compare: *);
 }
 
 fn by_value(a: *, b: *) -> i32 = *(a as *i32).at(0) - *(b as *i32).at(0);

@@ -1,4 +1,5 @@
 // expect: exit 42
+// not on web: calls C while compiling with a pointer, which only works for the compiler's own pointer width
 
 extern "c";
 

@@ -3,7 +3,7 @@
 //! A case is either a single `.som` file, or a directory containing `main.som`
 //! (a multi-file project). The expectation lives in the case's header comments.
 
-#[allow(dead_code)] // the build script only needs the `ignore` part
+#[allow(dead_code)] // the build script only needs what decides whether a case is ignored
 #[path = "src/header.rs"]
 mod header;
 
@@ -17,6 +17,9 @@ fn main() {
         .canonicalize()
         .expect("the corpus directory should exist");
     println!("cargo:rerun-if-changed={}", corpus.display());
+    // `SOM_TARGET=web` runs the corpus built for the web: what it can't do there is skipped.
+    println!("cargo:rerun-if-env-changed=SOM_TARGET");
+    let web = std::env::var("SOM_TARGET").is_ok_and(|t| t == "web" || t.starts_with("wasm32"));
 
     let mut out = String::new();
     let mut categories: Vec<PathBuf> = read_sorted(&corpus)
@@ -40,7 +43,8 @@ fn main() {
             }
             let header = header::Header::parse(&fs::read_to_string(&main).unwrap());
             let test_name = ident(case.file_stem().unwrap().to_str().unwrap());
-            if let Some(reason) = &header.ignore {
+            let not_here = header.not_on_web.as_ref().filter(|_| web);
+            if let Some(reason) = header.ignore.as_ref().or(not_here) {
                 writeln!(out, "    #[ignore = {reason:?}]").unwrap();
             }
             writeln!(out, "    #[test]").unwrap();

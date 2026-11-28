@@ -368,7 +368,12 @@ fn api(path: &Path, check: Option<&Path>, args: &CheckArgs) -> ExitCode {
     let before = match std::fs::read_to_string(file) {
         Ok(text) => text,
         Err(e) => {
-            ui::error(msg!["can't read ", message::path(file.display()), ": ", e.to_string()]);
+            ui::error(msg![
+                "can't read ",
+                message::path(file.display()),
+                ": ",
+                e.to_string()
+            ]);
             return ExitCode::FAILURE;
         }
     };
@@ -391,7 +396,11 @@ fn api(path: &Path, check: Option<&Path>, args: &CheckArgs) -> ExitCode {
             for line in &added {
                 println!("+ {line}");
             }
-            println!("to keep it, write it out again: som api {} > {}", path.display(), file.display());
+            println!(
+                "to keep it, write it out again: som api {} > {}",
+                path.display(),
+                file.display()
+            );
             ExitCode::FAILURE
         }
     }
@@ -508,7 +517,9 @@ fn write_shaders(emit: &Emit, output: &Path, shaders: &[som_driver::Shader]) -> 
         }
         return true;
     }
-    let stem = output.file_stem().map_or("main".into(), |s| s.to_string_lossy());
+    let stem = output
+        .file_stem()
+        .map_or("main".into(), |s| s.to_string_lossy());
     let mut ok = true;
     for shader in shaders {
         let file = format!("{stem}.{}.wgsl", shader.name);
@@ -660,6 +671,25 @@ fn run_in(checked: &Checked, dir: &Path, build: &BuildArgs, args: &[String]) -> 
     match som_driver::run(checked, &exe, args) {
         // Exit codes are a byte; a program killed by a signal has none.
         Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
+        Err(e)
+            if e.kind() == std::io::ErrorKind::NotFound
+                && checked.toolchain.target.os() == toolchain::Os::Web =>
+        {
+            let runner = som_driver::WASM_RUNNER;
+            ui::diagnostic(
+                &Diagnostic::error(msg![
+                    "could not start ",
+                    message::command(runner),
+                    ", which runs programs built for the web"
+                ])
+                .with_hint(msg![
+                    "install it (",
+                    message::command("brew install node"),
+                    ", or nodejs.org)"
+                ]),
+            );
+            ExitCode::FAILURE
+        }
         Err(e) => {
             ui::error(format!("could not start the program: {e}"));
             ExitCode::FAILURE

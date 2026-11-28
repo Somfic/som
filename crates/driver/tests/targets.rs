@@ -42,11 +42,18 @@ fn main() -> i32 = POINTER as i32;
 
 #[test]
 fn sizes_are_the_targets() {
-    assert_eq!(errors(SIZES, Some(Triple::Wasm32Wasi)), Vec::<String>::new());
+    assert_eq!(
+        errors(SIZES, Some(Triple::Wasm32Wasi)),
+        Vec::<String>::new()
+    );
     assert_eq!(errors(SIZES, None), Vec::<String>::new());
     let four = "use som::mem;\n@assert(mem::size_of<usize>() == 4, \"4\");\nfn main() {}\n";
     assert_eq!(errors(four, Some(Triple::Wasm32Wasi)), Vec::<String>::new());
-    assert_eq!(errors(four, None).len(), 1, "8 bytes on the compiler's own system");
+    assert_eq!(
+        errors(four, None).len(),
+        1,
+        "8 bytes on the compiler's own system"
+    );
 }
 
 #[test]
@@ -57,7 +64,10 @@ fn isize_limits_are_the_targets() {
 @assert(usize::MAX == 4294967295, \"usize::MAX\");
 fn main() {}
 ";
-    assert_eq!(errors(limits, Some(Triple::Wasm32Wasi)), Vec::<String>::new());
+    assert_eq!(
+        errors(limits, Some(Triple::Wasm32Wasi)),
+        Vec::<String>::new()
+    );
     assert_eq!(errors(limits, None).len(), 3);
 }
 
