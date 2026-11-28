@@ -44,6 +44,29 @@ impl Checker<'_> {
                 self.impls.lang.insert(def, lang);
             }
         }
+        // A `@fields` bound is only for the parameter an implementation for every type is for.
+        let blanket: Vec<DefId> = self.names.impls.iter().filter_map(|i| i.blanket).collect();
+        // Each method's copy of it too: its own first parameters are its impl block's.
+        let names = self.names;
+        let copy_of_blanket = |param: DefId| match names.def(param).kind {
+            DefKind::TypeParam { func, .. } => names.impl_of(func).and_then(|i| names.impls[i].blanket).is_some_and(|b| {
+                names.def(b).name == names.def(param).name
+            }),
+            _ => false,
+        };
+        let mut misplaced: Vec<DefId> = (self.names.all_field_bounds())
+            .filter(|&p| !blanket.contains(&p) && !copy_of_blanket(p))
+            .collect();
+        misplaced.sort();
+        for param in misplaced {
+            let def = self.names.def(param);
+            self.errors.push(TypeError::FieldsBoundMisplaced { name: def.name.to_string(), span: def.span.clone() });
+        }
+        let params: Vec<DefId> = self.names.all_bounds().map(|(p, _)| p).collect();
+        for param in params {
+            let traits = self.bound_traits(param);
+            self.impls.param_bounds.insert(param, traits);
+        }
         // Each impl block's module, in the order `impl_blocks` gives them.
         let modules: Vec<usize> = (ast.modules.iter().enumerate())
             .flat_map(|(m, module)| module.items.iter().filter(|i| matches!(i, Item::Impl(_))).map(move |_| m))
@@ -541,6 +564,22 @@ impl Checker<'_> {
 
     /// Whether type parameter `param`'s bounds give it `trait_`: one of them is it, or has it
     /// as a supertrait, as `IndexMut` has `Index`.
+    /// Every trait `param`'s bounds give it, the ones they require included.
+    fn bound_traits(&self, param: DefId) -> Vec<DefId> {
+        let mut traits = self.names.bounds(param).to_vec();
+        let mut found = Vec::new();
+        while let Some(t) = traits.pop() {
+            if found.contains(&t) {
+                continue;
+            }
+            found.push(t);
+            if let DefKind::Trait(id) = self.names.def(t).kind {
+                traits.extend(self.names.supers(id));
+            }
+        }
+        found
+    }
+
     pub(super) fn bound_has(&self, param: DefId, trait_: DefId) -> bool {
         let mut traits = self.names.bounds(param).to_vec();
         let mut seen = Vec::new();
@@ -729,7 +768,7 @@ impl Checker<'_> {
     /// `ty` as what nothing else decides makes it: a number an `i32` or `f64`, text a
     /// `string`, `[1, 2, 3]` an array, in an optional or behind a reference too. `None` while
     /// it could be anything.
-    fn as_decided(&mut self, ty: TypeId) -> Option<TypeId> {
+    pub(super) fn as_decided(&mut self, ty: TypeId) -> Option<TypeId> {
         match self.u.var_kind(ty) {
             Some(VarKind::Int | VarKind::Integer) => return Some(self.u.table.i32),
             Some(VarKind::Float) => return Some(self.u.table.f64),

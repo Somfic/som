@@ -297,6 +297,29 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         ])
         .with_label(Label::primary(span.clone(), "used here"))
         .with_hint(msg!["a type made like another is written ", code(format!("type {ty} = distinct Vec3;"))]),
+        TypeError::MemberTypeUnwritten { name, span } => Diagnostic::error(msg![
+            code(name),
+            " is only on some instances, so it has to say what it gives"
+        ])
+        .with_label(Label::primary(span.clone(), "its type isn't written, and its body can't say it here"))
+        .with_hint(msg![
+            "its body uses what only those instances have, so it's checked for each of them, after it's used: write the type, ",
+            code(format!("pub prop {name}: f32 = …")),
+            " or ",
+            code("-> f32")
+        ]),
+        TypeError::FieldsBoundMisplaced { name, span } => Diagnostic::error(msg![
+            "a bound on ",
+            code(name),
+            "'s fields is only for an implementation for every type"
+        ])
+        .with_label(Label::primary(span.clone(), "bound here"))
+        .with_hint(msg![
+            "write it on the parameter the implementation is for: ",
+            code("impl<T: @fields Eq> Eq for T"),
+            "; elsewhere, bound the type itself, ",
+            code(format!("{name}: Eq"))
+        ]),
         TypeError::OtherClosure { span, wanted_at } => {
             let d = Diagnostic::error("each closure is a type of its own")
                 .with_label(Label::primary(span.clone(), "another closure than the one wanted here"));

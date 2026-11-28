@@ -2,14 +2,17 @@
 
 /// A distinct type can have parameters, with defaults: `Paint` is `Paint<3>`. What it's made
 /// like is in terms of them, members can be only some instances', and what it shares of
-/// that type keeps it.
+/// that type keeps it. An instance is checked with it as itself, so members only some have
+/// can use each other.
 type Paint<N: usize = 3> = distinct Vector<N, f32>;
 
 impl<N: usize> Paint<N> {
     pub use Vector::{mix, min};
 
     @if N == 4 {
-        pub prop last = (*self as Vec4).w;
+        pub prop last: f32 = (*self as Vec4).w;
+        /// A member of its own, used where only some instances have it.
+        pub prop twice_last: f32 = .last * 2.0;
     }
 }
 
@@ -18,7 +21,7 @@ impl<N: usize> Copy for Paint<N> {}
 fn main() -> i32 {
     let p = vec3(0.2, 0.4, 0.6) as Paint;
     let q = vec4(0.1, 0.2, 0.3, 0.4) as Paint<4>;
-    if q.last != 0.4 { return 1; }
+    if q.last != 0.4 || q.twice_last != 0.8 { return 1; }
     let m: Paint<4> = q.mix(q, 0.5);
     if m.last != 0.4 { return 2; }
     let k: Paint = (p + p).min(0.5);

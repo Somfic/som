@@ -1,0 +1,27 @@
+// expect: exit 0
+
+/// Arrays are `Eq` and `Hash` when their items are, so structs holding them are too, `Vector`
+/// among them: `vec3(…) == vec3(…)`. A collection written out nothing else decides is compared
+/// as an array.
+struct Board { cells: [i32; 3], name: string }
+struct Tag { code: [u8; 2] }
+impl Copy for Tag {}
+
+fn main() -> i32 {
+    let a = [1, 2, 3];
+    if a != [1, 2, 3] { return 1; }
+    if a == [1, 2, 4] { return 2; }
+    let b = Board { cells: [1, 2, 3], name: "x" };
+    let c = Board { cells: [1, 2, 3], name: "x" };
+    if b != c { return 3; }
+    if vec3(1.0, 2.0, 3.0) != vec3(1.0, 2.0, 3.0) { return 4; }
+    if vec2(1.0, 2.0) == vec2(1.0, 3.0) { return 5; }
+    let mut seen: Set<Tag> = Set::empty();
+    seen.insert(Tag { code: [1, 2] });
+    seen.insert(Tag { code: [1, 2] });
+    seen.insert(Tag { code: [2, 1] });
+    if seen.len != 2 { return 6; }
+    let words = ["a", "b"];
+    if words != ["a", "b"] { return 7; }
+    0
+}

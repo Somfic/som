@@ -626,6 +626,16 @@ impl Names {
         self.bounds.get(&param).map(Vec::as_slice).unwrap_or(&[])
     }
 
+    /// Every type parameter given bounds, and those traits.
+    pub fn all_bounds(&self) -> impl Iterator<Item = (DefId, &[DefId])> {
+        self.bounds.iter().map(|(&p, b)| (p, b.as_slice()))
+    }
+
+    /// Every type parameter with a `@fields` bound.
+    pub fn all_field_bounds(&self) -> impl Iterator<Item = DefId> + '_ {
+        self.field_bounds.keys().copied()
+    }
+
     /// `T: @fields Eq`: the traits each of `T`'s fields has to have, each with whether only
     /// the fields seen from the implementation count (`@pub_fields`).
     pub fn field_bounds(&self, param: DefId) -> &[(DefId, bool)] {

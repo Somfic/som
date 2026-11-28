@@ -61,6 +61,15 @@ impl<T: @fields Hash> Hash for T {
     }
 }
 
+/// Each item, in order.
+impl<T: Hash, N: usize> Hash for [T; N] {
+    fn hash(&self, hasher: &mut Hasher) {
+        for item in self {
+            Hash::hash(item, hasher);
+        }
+    }
+}
+
 /// What a reference refers to, hashed.
 impl<T: Hash> Hash for &T {
     fn hash(&self, hasher: &mut Hasher) {
