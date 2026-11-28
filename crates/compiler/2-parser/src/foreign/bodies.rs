@@ -142,7 +142,10 @@ impl Parser<'_> {
         while !self.at_eof() && !ends(self) {
             let before = self.pos;
             match self.parse_stmt_or_expr() {
-                StmtOrExpr::Stmt(stmt) => stmts.push(stmt),
+                StmtOrExpr::Stmt(stmt) => {
+                    stmts.push(stmt);
+                    stmts.append(&mut self.following);
+                }
                 StmtOrExpr::Expr(expr) => {
                     if self.at(TokenKind::Semicolon) {
                         self.advance();

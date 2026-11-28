@@ -137,6 +137,8 @@ named_enum! {
         /// `u32`s or `i32`s on the GPU that many threads change at once, each change whole:
         /// an `array<atomic<T>>`.
         Atomic = "Atomic",
+        /// Memory a group of a kernel's threads shares: a `var<workgroup>` array.
+        Shared = "Shared",
         /// What `T!` is: `Ok(T)`, or `Failed(Error)`.
         Outcome = "Outcome",
         /// Why a `T!` failed: the value `fail` was given, whatever its type.

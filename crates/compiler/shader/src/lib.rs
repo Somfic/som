@@ -26,6 +26,7 @@ mod names;
 mod structure;
 mod types;
 mod validate;
+mod uniformity;
 mod vertex;
 
 pub use compute::WORKGROUP;
@@ -172,6 +173,8 @@ fn translate<'a>(
         atomics: HashMap::new(),
         position_width: false,
         runs_counted: false,
+        waits: false,
+        workgroup: Vec::new(),
         textures: HashMap::new(),
         loads: HashMap::new(),
         bindings: 0,
@@ -251,6 +254,10 @@ pub(crate) struct Translator<'a> {
     pub position_width: bool,
     /// The kernel gives nothing, so fills no buffer: how many times it runs is the last uniform.
     pub runs_counted: bool,
+    /// It waits at a barrier somewhere: every thread of a group runs it, to reach it.
+    pub waits: bool,
+    /// The `var<workgroup>`s of its `Shared` memory.
+    pub workgroup: Vec<String>,
     /// Each texture and buffer among the uniforms, by its path (`camera.sky`): the global
     /// it's bound to.
     pub textures: HashMap<String, String>,
@@ -312,7 +319,14 @@ impl Translator<'_> {
             }
             Some(Stage::Vertex) => self.vertex(),
             Some(Stage::Fragment) => self.fragment(),
-            Some(Stage::Compute) => self.compute(),
+            Some(Stage::Compute) => {
+                // Each barrier reached by every thread of a group, as WGSL needs.
+                if let Err(problem) = uniformity::check(self.mir, self.entry) {
+                    self.fail(self.entry, problem);
+                    return String::new();
+                }
+                self.compute()
+            }
         };
         // What's inside can't be said to be wrong for a shader that's wrong outside.
         if !self.errors.is_empty() {
@@ -340,13 +354,20 @@ impl Translator<'_> {
             out.push('\n');
         }
         out.push_str(&main.globals);
+        for shared in &self.workgroup {
+            out.push_str(shared);
+            out.push('\n');
+        }
         out.push('\n');
         // WGSL needs nothing declared before it's used.
         for (_, definition) in &self.functions {
             out.push_str(definition);
             out.push('\n');
         }
-        out.push_str(&main.main);
+        match (&main.waiting, self.waits) {
+            (Some(waiting), true) => out.push_str(waiting),
+            _ => out.push_str(&main.main),
+        }
         out
     }
 

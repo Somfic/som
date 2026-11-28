@@ -8,9 +8,10 @@
 //! A buffer is declared as `array<u32>`, its items laid out as C lays them out, so the host
 //! copies a som array in and out as it is. Each item is read and written word by word, by
 //! a function made for it: `som_load_buf_particles(i * 5u)`. (Made for each buffer, since
-//! WGSL can't pass a pointer to one to a function; so a buffer is read where it's captured.) So an item can only be
-//! made of 4-byte numbers (`f32`, `i32`, `u32`, vectors, arrays and structs of those), which
-//! C lays out with no gaps between them.
+//! WGSL can't pass a pointer to one to a function: a function taking one has a copy for each
+//! buffer it's given, reading it where it's bound.) So an item can only be made of 4-byte
+//! numbers (`f32`, `i32`, `u32`, vectors, arrays and structs of those), which C lays out with
+//! no gaps between them.
 
 use som_base::message::code;
 use som_base::msg;
@@ -31,6 +32,11 @@ pub(crate) const WIDTH: &str = "som_width";
 
 /// The uniform holding how many times a kernel that gives nothing runs.
 pub(crate) const COUNT: &str = "som_count";
+
+/// Each thread's place in its group, and its group's place: what `gpu::lane()` and
+/// `gpu::group()` read.
+pub(crate) const LANE: &str = "som_lane";
+pub(crate) const GROUP: &str = "som_group";
 
 /// How many threads run together: each group of the dispatch, as `cs_main` declares it.
 pub const WORKGROUP: u32 = 64;
@@ -134,23 +140,31 @@ impl Translator<'_> {
             }
         }
         let kernel = self.func_name(self.entry, &self.entry_bound.clone());
+        let args = texts.join(", ");
+        // Each thread's place in its group, and its group's, where any function can read them.
+        globals.push_str(&format!("var<private> {LANE}: u32;\nvar<private> {GROUP}: u32;\n"));
+        let head = format!(
+            "@compute @workgroup_size({WORKGROUP})\nfn cs_main(@builtin(global_invocation_id) id: vec3<u32>, \
+             @builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) group: vec3<u32>) {{\n    \
+             {LANE} = lane;\n    {GROUP} = group.x;\n    let i = id.x;\n"
+        );
         if !gives {
             let main = format!(
-                "@compute @workgroup_size({WORKGROUP})\nfn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {{\n    \
-                 let i = id.x;\n    if (i >= som_u.{COUNT}) {{\n        return;\n    }}\n    \
-                 {kernel}({});\n}}\n",
-                texts.join(", ")
+                "{head}    if (i >= som_u.{COUNT}) {{\n        return;\n    }}\n    {kernel}({args});\n}}\n"
             );
-            return Ok(Main { globals, main });
+            // Waiting at a barrier: each thread of the last group too, so all reach it.
+            let waiting = format!("{head}    {kernel}({args});\n}}\n");
+            return Ok(Main { globals, main, waiting: Some(waiting) });
         }
         let store = self.store(ret).map_err(|no| no.at(&span, msg!["it gives a ", self.ty_part(ret)]))?;
+        let len = format!("arrayLength(&{OUT}) / {item}u");
         let main = format!(
-            "@compute @workgroup_size({WORKGROUP})\nfn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {{\n    \
-             let i = id.x;\n    if (i >= arrayLength(&{OUT}) / {item}u) {{\n        return;\n    }}\n    \
-             {store}(i * {item}u, {kernel}({}));\n}}\n",
-            texts.join(", ")
+            "{head}    if (i >= {len}) {{\n        return;\n    }}\n    {store}(i * {item}u, {kernel}({args}));\n}}\n"
         );
-        Ok(Main { globals, main })
+        let waiting = format!(
+            "{head}    let item = {kernel}({args});\n    if (i < {len}) {{\n        {store}(i * {item}u, item);\n    }}\n}}\n"
+        );
+        Ok(Main { globals, main, waiting: Some(waiting) })
     }
 
     /// How many 4-byte words a `ty` takes in a buffer, as C lays it out: or why it can't be

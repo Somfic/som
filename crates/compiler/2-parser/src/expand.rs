@@ -498,7 +498,10 @@ fn parse_block(
     while !parser.at_eof() {
         let before = parser.pos;
         match parser.parse_stmt_or_expr() {
-            StmtOrExpr::Stmt(s) => stmts.push(s),
+            StmtOrExpr::Stmt(s) => {
+                stmts.push(s);
+                stmts.append(&mut parser.following);
+            }
             StmtOrExpr::Expr(e) => {
                 stmts.push(parser.expr_stmt(e));
                 parser.eat(TokenKind::Semicolon);

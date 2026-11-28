@@ -141,7 +141,7 @@ impl Translator<'_> {
             args.join(", "),
             passed.join(", "),
         );
-        Ok(Main { globals, main })
+        Ok(Main { globals, main, waiting: None })
     }
 
     /// `S`, of `gpu::Vertex<S>`: what a vertex shader giving `ty` passes on.

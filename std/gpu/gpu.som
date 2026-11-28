@@ -167,6 +167,48 @@ impl<T> Atomic<T> {
     pub fn exchange(&self, i: usize, value: T) -> T = on_gpu();
 }
 
+/// How many threads of a kernel run together, as a group: `lane()` is a thread's place in its
+/// group, `group()` the group's, and `Shared` memory is the group's own.
+pub @const GROUP: usize = 64;
+
+/// `N` `T`s each group of a kernel's threads shares, made in the kernel with `shared()`: its
+/// threads can each put in a part, wait for the rest (`barrier()`), then all read all of it,
+/// faster than reading a buffer. `example/nbody` reads its bodies so, a tile at a time.
+pub struct Shared<T, N: usize> {
+    unused: u32,
+}
+
+impl<T, N: usize> Shared<T, N> {
+    /// Item `i`.
+    pub fn get(&self, i: usize) -> T = on_gpu();
+
+    /// Makes item `i` `value`.
+    pub fn set(&self, i: usize, value: T) {
+        @if !GPU {
+            @fail("`Shared` memory is only on the GPU");
+        }
+    }
+}
+
+/// Memory for this kernel's group of threads to share: a new `Shared` for each place it's
+/// written.
+pub fn shared<T, N: usize>() -> Shared<T, N> = on_gpu();
+
+/// This thread's place in its group, from 0 to `GROUP - 1`.
+pub fn lane() -> usize = on_gpu();
+
+/// Which group this thread is in: its first thread's index over `GROUP`.
+pub fn group() -> usize = on_gpu();
+
+/// Waits for every thread of the group to get here, and for what each put in `Shared` memory
+/// before it to be there for all. Every thread of the group has to reach it, the same number
+/// of times: not in an `if` only some take, or a loop only some go round.
+pub fn barrier() {
+    @if !GPU {
+        @fail("a barrier is only on the GPU");
+    }
+}
+
 /// What an `Atomic`'s change gives on the CPU, which never has one to change.
 fn on_gpu<T>() -> T {
     // On the GPU the compiler changes the item instead: this is never run there.
