@@ -1,0 +1,13 @@
+// expect: exit 0
+
+/// A float can say its power of ten: `1.5e-3`, `2e9`. A hex number with an `e` in it is still
+/// whole.
+fn main() -> i32 {
+    let big = 1.0e30;
+    let small: f32 = 2.5e-3;
+    let whole = 3e2;
+    let up = 1E+3;
+    if big < 9.9e29 || small > 0.0026 || small < 0.0024 || whole != 300.0 || up != 1000.0 { return 1; }
+    if 0x1e5 != 485 { return 2; }
+    0
+}

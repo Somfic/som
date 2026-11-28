@@ -52,6 +52,18 @@ impl Checker<'_> {
         expected: Option<TypeId>,
     ) -> TypeId {
         let error = self.u.table.error;
+        // `1.0.mix(a, t)` where an `f32` is wanted: the literal is of the number type its
+        // call is expected to give, rather than its default, and has that type's methods.
+        let literal = matches!(
+            self.u.var_kind(self.u.shallow(receiver_ty)),
+            Some(VarKind::Float | VarKind::Int | VarKind::Integer)
+        );
+        if literal
+            && let Some(wanted) = expected
+            && matches!(self.u.shallow_ty(wanted), Ty::Float(_) | Ty::Int(_))
+        {
+            let _ = self.u.unify(receiver_ty, wanted);
+        }
         // `node.total()` of a `#Node`: what it shares.
         let receiver_ty = self.through_shared(receiver, receiver_ty, &method.name);
         // `"abc".len()`: text in quotes is a `string`, with its methods.

@@ -405,10 +405,53 @@ impl Body<'_> {
         })
     }
 
+    /// Each `gpu::shared()` a local is made from: a `var<workgroup>` of its own, which the
+    /// local stands for wherever it's used, and is bound to in the functions it's given to,
+    /// as a buffer among the uniforms is.
+    fn shared_memory(&mut self, t: &mut Translator) -> Result<(), Problem> {
+        let body = self.body;
+        for block in body.blocks.iter() {
+            for statement in &block.stmts {
+                let StatementKind::Assign(place, Rvalue::Call { func, .. }) = &statement.kind else {
+                    continue;
+                };
+                if !t.mir.funcs[*func].name.starts_with("som::gpu::shared<") || !place.projection.is_empty() {
+                    continue;
+                }
+                self.span = statement.span.clone();
+                if t.mir.stages.get(&t.entry) != Some(&som_lang::Stage::Compute) {
+                    return Err(Problem {
+                        message: msg![code("Shared"), " memory outside a kernel"],
+                        span: self.span.clone(),
+                        label: "made here".into(),
+                        hint: Some(msg!["only a kernel's threads run in groups that share memory"]),
+                    });
+                }
+                let ty = body.locals[place.local].ty;
+                let Ty::Struct(_, args) = t.mir.types.get(ty).clone() else {
+                    unreachable!("`shared()` gives a `Shared`")
+                };
+                let (Some(&item), Some(&count)) = (args.first(), args.get(1)) else {
+                    unreachable!("a `Shared` has an item type and a count")
+                };
+                let native = t.ty(item).map_err(|no| self.no_gpu(no, Some("its items".into())))?;
+                let count = t.mir.types.len(count);
+                let name = t.unique("som_shared".into());
+                t.workgroup.push(format!("var<workgroup> {name}: array<{native}, {count}>;"));
+                let path = format!("<{name}>");
+                t.uniform_node(&path, ty, name.clone(), crate::UniformKind::Member);
+                self.uniform.insert(place.local, path);
+                self.aliases.insert(place.local, name);
+            }
+        }
+        Ok(())
+    }
+
     /// Each local reference's place: references aren't values on the GPU, so each use of one
     /// is the place it refers to.
     fn find_aliases(&mut self, t: &mut Translator) -> Result<(), Problem> {
         self.constant_aliases(t)?;
+        self.shared_memory(t)?;
         let body = self.body;
         let is_ref = |t: &Translator, local: Local| {
             matches!(t.mir.types.get(body.locals[local].ty), Ty::Ref { .. })
@@ -667,6 +710,10 @@ impl Body<'_> {
     /// `(*u).camera`, where `u` refers to the uniforms.
     fn uniform_path(&self, t: &Translator, place: &Place) -> Option<String> {
         let mut path = self.uniform.get(&place.local)?.clone();
+        // A `Shared` local: the memory itself.
+        if place.projection.is_empty() && t.is_lang(t.uniform_nodes[&path].ty, LangStruct::Shared) {
+            return Some(path);
+        }
         let mut projections = place.projection.iter();
         if !matches!(projections.next(), Some(Projection::Deref)) {
             return None;
@@ -1009,6 +1056,38 @@ impl Body<'_> {
                 self.no_gpu(no, Some(what))
             });
         }
+        // A thread's place in its group, its group's, and waiting for the rest of it.
+        if matches!(callee.name.as_str(), "som::gpu::lane" | "som::gpu::group" | "som::gpu::barrier") {
+            if t.mir.stages.get(&t.entry) != Some(&som_lang::Stage::Compute) {
+                return Err(Problem {
+                    message: msg![code(format!("gpu::{name}()")), " outside a kernel"],
+                    span: self.span.clone(),
+                    label: "called here".into(),
+                    hint: Some(msg!["only a kernel's threads run in groups"]),
+                });
+            }
+            return Ok(match callee.name.as_str() {
+                "som::gpu::lane" => crate::compute::LANE.to_string(),
+                "som::gpu::group" => crate::compute::GROUP.to_string(),
+                _ => {
+                    t.waits = true;
+                    "workgroupBarrier()".to_string()
+                }
+            });
+        }
+        // `Shared` memory's item read, or set.
+        if let Some(method) = callee.name.strip_prefix("som::gpu::Shared::")
+            && let Some(method) = method.split('<').next()
+        {
+            let texts = (args.iter())
+                .map(|op| self.operand(t, op))
+                .collect::<Result<Vec<_>, _>>()?;
+            return Ok(match (method, &texts[..]) {
+                ("get", [memory, index]) => format!("{memory}[{index}]"),
+                ("set", [memory, index, value]) => format!("{memory}[{index}] = {value}"),
+                _ => unreachable!("`Shared` has `get` and `set`"),
+            });
+        }
         // An `Atomic`'s item read or changed, whole: WGSL's atomic functions on its element.
         if let Some(method) = callee.name.strip_prefix("som::gpu::Atomic::")
             && let Some(method) = method.split('<').next()
@@ -1061,7 +1140,27 @@ impl Body<'_> {
             };
             t.ty(ty).map(|_| ())
         };
-        for &param in &callee.params {
+        // A buffer, image or `Atomic` given by a `&` to the one captured isn't passed: the
+        // function's copy for it reads it where it's bound, as for a texture.
+        for (op, &param) in args.iter().zip(&callee.params) {
+            if builtin.is_some() || !t.is_handle(param) {
+                continue;
+            }
+            let bound = matches!(op, Operand::Copy(place) | Operand::Move(place)
+                if place.projection.is_empty() && self.uniform.contains_key(&place.local));
+            if !bound {
+                return Err(Problem {
+                    message: msg![code(format!("{name}(…)")), " is given a buffer that isn't one captured"],
+                    span: self.span.clone(),
+                    label: msg![code(format!("{name}(…)")), " is called here"],
+                    hint: Some(msg!["give it the buffer the kernel or shader captures, ", code("&cells")]),
+                });
+            }
+        }
+        let typed: Vec<TypeId> = (callee.params.iter().copied())
+            .filter(|&p| builtin.is_some() || !t.is_handle(p))
+            .collect();
+        for param in typed {
             on_gpu(t, param).map_err(|no| {
                 let what = msg![code(format!("{name}(…)")), " takes a ", t.ty_part(param)];
                 self.no_gpu(no, Some(what))
@@ -1088,6 +1187,11 @@ impl Body<'_> {
         let mut texts = Vec::new();
         let params: Vec<TypeId> = (callee.params.iter().copied()).filter(|&p| !t.is_unit(p)).collect();
         for (op, param) in given.iter().zip(params) {
+            // A captured buffer: bound below, not passed.
+            if builtin.is_none() && t.is_handle(param) {
+                texts.push(String::new());
+                continue;
+            }
             let text = self.operand(t, op)?;
             // `&mut` parameters are pointers: given the place's address.
             let pointer = matches!(t.mir.types.get(param), Ty::Ref { mutable: true, .. });

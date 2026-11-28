@@ -60,6 +60,9 @@ pub(crate) struct Main {
     /// Inputs, uniforms and output, before everything else.
     pub globals: String,
     pub main: String,
+    /// For a kernel, the entry point it has if it waits at a barrier: every thread of each
+    /// group runs it, so all reach the barrier, and only those of an item store one.
+    pub waiting: Option<String>,
 }
 
 /// What a shader's parameter is given.
@@ -206,7 +209,7 @@ impl Translator<'_> {
                 args.join(", "),
             ),
         };
-        Ok(Main { globals, main })
+        Ok(Main { globals, main, waiting: None })
     }
 
     /// The globals declaring uniforms `ty`, checking each can be one; where each is read from
@@ -281,7 +284,7 @@ impl Translator<'_> {
         self.wgsl_uniforms(uniforms).map_err(|no| no.at(span, "its uniforms".into()))
     }
 
-    fn uniform_node(&mut self, path: &str, ty: TypeId, value: String, kind: UniformKind) {
+    pub(crate) fn uniform_node(&mut self, path: &str, ty: TypeId, value: String, kind: UniformKind) {
         self.uniform_nodes.insert(path.to_string(), UniformNode { ty, value, kind });
     }
 
@@ -296,6 +299,7 @@ impl Translator<'_> {
             || self.is_lang(ty, LangStruct::Buffer)
             || self.is_lang(ty, LangStruct::Image)
             || self.is_lang(ty, LangStruct::Atomic)
+            || self.is_lang(ty, LangStruct::Shared)
     }
 
     /// The error for uniform `what`, of type `ty`, which the host can't set.

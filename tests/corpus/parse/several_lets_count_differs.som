@@ -1,0 +1,6 @@
+// expect: error Parse
+
+/// Each name takes the value in its place: as many values as names.
+fn main() {
+    let (a, b) = (1, 2, 3);
+}

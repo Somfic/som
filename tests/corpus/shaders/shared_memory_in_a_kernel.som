@@ -1,0 +1,31 @@
+// expect: exit 0
+
+/// Memory a kernel's group of threads shares: each puts in a part, they wait for each other
+/// at the barrier, then all read all of it. A kernel that waits runs for every thread of each
+/// group, so all reach the barrier, and stores only the items there are.
+use som::gpu;
+
+fn tile_total(tile: &gpu::Shared<u32, 64>) -> u32 {
+    let mut total: u32 = 0;
+    for j in 0..gpu::GROUP {
+        total = total + tile.get(j);
+    }
+    total
+}
+
+fn main() -> i32 {
+    let input: gpu::Buffer<u32> = gpu::Buffer { id: 1, len: 128 };
+    let sums = (i: usize) => {
+        let tile: gpu::Shared<u32, 64> = gpu::shared();
+        tile.set(gpu::lane(), input.get(i));
+        gpu::barrier();
+        tile_total(&tile) + gpu::group() as u32
+    };
+    let source = gpu::kernel(&sums);
+    for wanted in ["var<workgroup>", "array<u32, 64>", "workgroupBarrier()", "let item ="] {
+        if !source.contains(&string::from(wanted)) {
+            return 1;
+        }
+    }
+    0
+}

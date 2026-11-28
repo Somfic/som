@@ -515,6 +515,137 @@ fn dust_colour(light: f32, tinted: f32, shadow: f32) -> Vec3 {
     vec3(0.81, 0.75, 0.63).mix(vec3(0.66, 0.80, 1.0), tint) * (light * (1.0 - SHADOW_DARKNESS * shadow))
 }
 
+/// Body `index` of `bodies` a step on: pulled by the star and every other body, merged with
+/// its nearest of the step before if they hold together. The bodies are read a tile of
+/// `gpu::GROUP` at a time into memory the group shares: each thread fetches one body of the
+/// tile, they wait for each other, then all read all of it, rather than each reading every
+/// body from the buffer itself.
+fn advance(index: usize, bodies: &gpu::Buffer<Body>, step_s: f32, visual_step_s: f32) -> Body {
+    let me = bodies.get(index);
+    let positions: gpu::Shared<Vec2, 64> = gpu::shared();
+    let masses: gpu::Shared<f32, 64> = gpu::shared();
+    let lane = gpu::lane();
+    let mut pulled = star_pull(me);
+    let mut nearest: u32 = BODIES as u32;
+    let mut nearest_apart: f32 = 1.0e12;
+    for tile in 0..(BODIES / gpu::GROUP) {
+        let first = tile * gpu::GROUP;
+        let fetched = bodies.get(first + lane);
+        positions.set(lane, fetched.pos);
+        masses.set(lane, fetched.mass);
+        gpu::barrier();
+        for j in 0..gpu::GROUP {
+            let to = positions.get(j) - me.pos;
+            let apart = to.dot(to);
+            let mass = masses.get(j);
+            let soft = apart + SOFTENING * SOFTENING;
+            pulled = pulled + to * (mass * GRAIN_GM / cube(soft).sqrt());
+            if mass > 0.0 && first + j != index && apart < nearest_apart {
+                nearest_apart = apart;
+                nearest = (first + j) as u32;
+            }
+        }
+        gpu::barrier();
+    }
+    let mut partner_index = index;
+    if (me.nearest as usize) < BODIES {
+        partner_index = me.nearest as usize;
+    }
+    advanced(index, me, bodies.get(partner_index), pulled, nearest, step_s, visual_step_s)
+}
+
+/// A round dot on `cells`, `across` cells wide, soft toward its edge, `shine` bright in the
+/// middle as `power` falls off, lit from `lit_by`.
+fn splat(cells: &gpu::Atomic<u32>, g: Grid, at: Vec2, across: f32, shine: f32, tint: f32, power: f32, lit_by: Vec2, roundness: f32) {
+    for y in ((at.y - across).floor() as i32).max(0)..((at.y + across).ceil() as i32 + 1).min(g.height as i32) {
+        for x in ((at.x - across).floor() as i32).max(0)..((at.x + across).ceil() as i32 + 1).min(g.width as i32) {
+            let light = dot_light(vec2(x as f32, y as f32) - at, across, shine, power, lit_by, roundness);
+            if light > 0.0 {
+                let cell = 4 * (y as usize * g.width as usize + x as usize);
+                cells.add(cell, light as u32);
+                cells.add(cell + 1, (light * tint) as u32);
+            }
+        }
+    }
+}
+
+/// The strip behind a planet `across` cells wide at `at`, away from the star, shadowed.
+fn cast_shadow(cells: &gpu::Atomic<u32>, g: Grid, at: Vec2, across: f32, away: Vec2) {
+    let end = at + away * (across * SHADOW_LENGTH_PER_CELL);
+    for y in ((at.y.min(end.y) - across).floor() as i32).max(0)..((at.y.max(end.y) + across).ceil() as i32 + 1).min(g.height as i32) {
+        for x in ((at.x.min(end.x) - across).floor() as i32).max(0)..((at.x.max(end.x) + across).ceil() as i32 + 1).min(g.width as i32) {
+            let dark = shadow_at(vec2(x as f32, y as f32) - at, across, away);
+            if dark > 0 {
+                cells.max(4 * (y as usize * g.width as usize + x as usize) + 2, dark);
+            }
+        }
+    }
+}
+
+/// Round a planet `across` cells wide at `at`, the dust behind it bent toward it.
+fn cast_lens(cells: &gpu::Atomic<u32>, g: Grid, at: Vec2, across: f32) {
+    let reach = across * LENS_REACH;
+    for y in ((at.y - reach).floor() as i32).max(0)..((at.y + reach).ceil() as i32 + 1).min(g.height as i32) {
+        for x in ((at.x - reach).floor() as i32).max(0)..((at.x + reach).ceil() as i32 + 1).min(g.width as i32) {
+            let bend = lens_at(vec2(x as f32, y as f32) - at, across);
+            if bend > 0 {
+                cells.max(4 * (y as usize * g.width as usize + x as usize) + 3, bend);
+            }
+        }
+    }
+}
+
+/// Body `index` counted into `cells`: a soft dot, streaked where it's fast, lit on the side
+/// toward the star once it's round; a planet's shadow and lens; a merge's glow and sparks.
+fn count_body(cells: &gpu::Atomic<u32>, g: Grid, index: u32, body: Body, seen_s: f32) {
+    let radius = body.pos.length;
+    let across = cells_across(body.shown);
+    let tint = tint_of(body.shown);
+    let shown = grown(radius, seen_s);
+    let shine = body.shown.min(1.0)
+        * (0.45 + 0.55 * hash(index, 0, 4))
+        * (0.35 + 0.65 * thinning(radius))
+        * (1.0 + 0.5 * (body.shown - 1.0).max(0.0).pow(1.0 / 3.0))
+        * (1.0 + FLASH_BRIGHTENING * body.flash)
+        * shown;
+    let at = cell_index(g, on_screen(g, body.pos));
+    let from_star = at - cell_index(g, vec2(0.0, 0.0));
+    let away = from_star * (1.0 / from_star.length.max(0.001));
+    let lit_by = away * -1.0;
+    let roundness = across.smoothstep(ROUND_FROM_CELLS, ROUND_BY_CELLS);
+    let streak = on_screen(g, body.vel) * (DISK_SECONDS_PER_SECOND * STREAK_S * g.cells_per_px);
+    let samples = (streak.length / (across * STREAK_OVERLAP)).ceil().clamp(1.0, MOST_STREAK_SAMPLES) as i32;
+    let overlap = if samples > 1 { STREAK_OVERLAP } else { 1.0 };
+    for n in 0..samples {
+        let along = n as f32 / samples as f32;
+        splat(cells, g, at - streak * along, across, shine * overlap * (1.0 - along).pow(1.5), tint, 1.0, lit_by, roundness);
+    }
+    let planet = body.mass > 0.0;
+    if body.shown > SHADOWING_MASS && planet {
+        cast_shadow(cells, g, at, across, away);
+    }
+    if body.shown > LENSING_MASS && planet {
+        cast_lens(cells, g, at, across);
+    }
+    // A glow round it while a merge lights it, wider for one the star swallowed.
+    if body.flash > GONE_FLASH {
+        let flare = if body.nearest == INTO_STAR { STAR_FLARE_SCALE } else { 1.0 };
+        let wide = across + GLOW_CELLS_PER_FLASH * body.flash * flare;
+        splat(cells, g, at, wide, GLOW_SHINE_PER_FLASH * body.flash * shown, tint, 2.0, lit_by, 0.0);
+    }
+    // The sparks its last merge threw off, flying out and slowing.
+    if body.spark_age < SPARK_SPAN_S * 1.3 {
+        let thrown = (body.sparks * SPARKS_PER_FLASH + 1.0).floor().clamp(1.0, MOST_SPARKS_A_MERGE) as u32;
+        for k in 0..thrown {
+            let s = spark(k, index, body.mass as u32, body.spark_age, body.sparks, body.vel);
+            if s.z > 0.0 {
+                let middle = cell_index(g, on_screen(g, body.pos + vec2(s.x, s.y)));
+                splat(cells, g, middle, SPARK_CELLS, s.z, tint, 1.0, lit_by, 0.0);
+            }
+        }
+    }
+}
+
 /// A buffer of bodies by its `id`: the same buffer, another handle on it.
 fn handle(id: u32) -> gpu::Buffer<Body> = gpu::Buffer { id, len: BODIES };
 
@@ -560,29 +691,7 @@ fn main() {
         for n in 0..count {
             let now = handle(reads);
             let mut next = handle(fills);
-            step.fill(&mut gpu, &mut next, (i) => {
-                let me = now.get(i);
-                let mut pulled = star_pull(me);
-                let mut nearest: u32 = BODIES as u32;
-                let mut nearest_apart: f32 = 1000000000000.0;
-                for j in 0..BODIES {
-                    let other = now.get(j);
-                    pulled = pulled + pull_of(me, other);
-                    let to = other.pos - me.pos;
-                    let apart = to.dot(to);
-                    if other.mass > 0.0 && j != i && apart < nearest_apart {
-                        nearest_apart = apart;
-                        nearest = j as u32;
-                    }
-                }
-                // Its nearest of the step before, if it had one: else itself, unused.
-                let mut partner_index = i;
-                if (me.nearest as usize) < BODIES {
-                    partner_index = me.nearest as usize;
-                }
-                let partner = now.get(partner_index);
-                advanced(i, me, partner, pulled, nearest, step_s, visual_step_s)
-            });
+            step.fill(&mut gpu, &mut next, (i) => advance(i, &now, step_s, visual_step_s));
             fills = reads;
             reads = next.id;
         }
@@ -599,104 +708,8 @@ fn main() {
         let bodies = handle(reads);
         count_in.each(&mut gpu, BODIES, (i) => {
             let body = bodies.get(i);
-            if body.shown <= 0.0 {
-                return;
-            }
-            let index = i as u32;
-            let radius = body.pos.length;
-            let across = cells_across(body.shown);
-            let tint = tint_of(body.shown);
-            let shine = body.shown.min(1.0)
-                * (0.45 + 0.55 * hash(index, 0, 4))
-                * (0.35 + 0.65 * thinning(radius))
-                * (1.0 + 0.5 * (body.shown - 1.0).max(0.0).pow(1.0 / 3.0))
-                * (1.0 + FLASH_BRIGHTENING * body.flash)
-                * grown(radius, seen_s);
-            let at = cell_index(grid, on_screen(grid, body.pos));
-            let from_star = at - cell_index(grid, vec2(0.0, 0.0));
-            let away = from_star * (1.0 / from_star.length.max(0.001));
-            let lit_by = away * -1.0;
-            let roundness = across.smoothstep(ROUND_FROM_CELLS, ROUND_BY_CELLS);
-            let streak = on_screen(grid, body.vel) * (DISK_SECONDS_PER_SECOND * STREAK_S * grid.cells_per_px);
-            let samples = (streak.length / (across * STREAK_OVERLAP)).ceil().clamp(1.0, MOST_STREAK_SAMPLES) as i32;
-            let overlap = if samples > 1 { STREAK_OVERLAP } else { 1.0 };
-            let w = grid.width as i32;
-            let h = grid.height as i32;
-            for n in 0..samples {
-                let along = n as f32 / samples as f32;
-                let middle = at - streak * along;
-                let bright = shine * overlap * (1.0 - along).pow(1.5);
-                for y in ((middle.y - across).floor() as i32).max(0)..((middle.y + across).ceil() as i32 + 1).min(h) {
-                    for x in ((middle.x - across).floor() as i32).max(0)..((middle.x + across).ceil() as i32 + 1).min(w) {
-                        let light = dot_light(vec2(x as f32, y as f32) - middle, across, bright, 1.0, lit_by, roundness);
-                        if light > 0.0 {
-                            let cell = 4 * (y as usize * grid.width as usize + x as usize);
-                            cells.add(cell, light as u32);
-                            cells.add(cell + 1, (light * tint) as u32);
-                        }
-                    }
-                }
-            }
-            let planet = body.mass > 0.0;
-            // A planet's shadow, a strip behind it away from the star.
-            if body.shown > SHADOWING_MASS && planet {
-                let end = at + away * (across * SHADOW_LENGTH_PER_CELL);
-                for y in ((at.y.min(end.y) - across).floor() as i32).max(0)..((at.y.max(end.y) + across).ceil() as i32 + 1).min(h) {
-                    for x in ((at.x.min(end.x) - across).floor() as i32).max(0)..((at.x.max(end.x) + across).ceil() as i32 + 1).min(w) {
-                        let dark = shadow_at(vec2(x as f32, y as f32) - at, across, away);
-                        if dark > 0 {
-                            cells.max(4 * (y as usize * grid.width as usize + x as usize) + 2, dark);
-                        }
-                    }
-                }
-            }
-            // Round a heavy planet, the dust behind it bent toward it.
-            if body.shown > LENSING_MASS && planet {
-                let reach = across * LENS_REACH;
-                for y in ((at.y - reach).floor() as i32).max(0)..((at.y + reach).ceil() as i32 + 1).min(h) {
-                    for x in ((at.x - reach).floor() as i32).max(0)..((at.x + reach).ceil() as i32 + 1).min(w) {
-                        let bend = lens_at(vec2(x as f32, y as f32) - at, across);
-                        if bend > 0 {
-                            cells.max(4 * (y as usize * grid.width as usize + x as usize) + 3, bend);
-                        }
-                    }
-                }
-            }
-            // A glow round it while a merge lights it, wider for one the star swallowed.
-            if body.flash > GONE_FLASH {
-                let flare = if body.nearest == INTO_STAR { STAR_FLARE_SCALE } else { 1.0 };
-                let wide = across + GLOW_CELLS_PER_FLASH * body.flash * flare;
-                let bright = GLOW_SHINE_PER_FLASH * body.flash * grown(radius, seen_s);
-                for y in ((at.y - wide).floor() as i32).max(0)..((at.y + wide).ceil() as i32 + 1).min(h) {
-                    for x in ((at.x - wide).floor() as i32).max(0)..((at.x + wide).ceil() as i32 + 1).min(w) {
-                        let light = dot_light(vec2(x as f32, y as f32) - at, wide, bright, 2.0, lit_by, 0.0);
-                        if light > 0.0 {
-                            let cell = 4 * (y as usize * grid.width as usize + x as usize);
-                            cells.add(cell, light as u32);
-                            cells.add(cell + 1, (light * tint) as u32);
-                        }
-                    }
-                }
-            }
-            // The sparks its last merge threw off, flying out and slowing.
-            if body.spark_age < SPARK_SPAN_S * 1.3 {
-                let thrown = (body.sparks * SPARKS_PER_FLASH + 1.0).floor().clamp(1.0, MOST_SPARKS_A_MERGE) as u32;
-                for k in 0..thrown {
-                    let s = spark(k, index, body.mass as u32, body.spark_age, body.sparks, body.vel);
-                    if s.z > 0.0 {
-                        let middle = cell_index(grid, on_screen(grid, body.pos + vec2(s.x, s.y)));
-                        for y in ((middle.y - SPARK_CELLS).floor() as i32).max(0)..((middle.y + SPARK_CELLS).ceil() as i32 + 1).min(h) {
-                            for x in ((middle.x - SPARK_CELLS).floor() as i32).max(0)..((middle.x + SPARK_CELLS).ceil() as i32 + 1).min(w) {
-                                let light = dot_light(vec2(x as f32, y as f32) - middle, SPARK_CELLS, s.z, 1.0, lit_by, 0.0);
-                                if light > 0.0 {
-                                    let cell = 4 * (y as usize * grid.width as usize + x as usize);
-                                    cells.add(cell, light as u32);
-                                    cells.add(cell + 1, (light * tint) as u32);
-                                }
-                            }
-                        }
-                    }
-                }
+            if body.shown > 0.0 {
+                count_body(&cells, grid, i as u32, body, seen_s);
             }
         });
 

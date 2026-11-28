@@ -1,0 +1,26 @@
+// expect: exit 0
+
+/// A barrier in a loop every thread goes round as many times, its count the same for all,
+/// is reached by all: what each thread reads in the loop doesn't matter.
+use som::gpu;
+
+fn main() -> i32 {
+    let input: gpu::Buffer<f32> = gpu::Buffer { id: 1, len: 256 };
+    let rounds: u32 = 4;
+    let step = (i: usize) => {
+        let tile: gpu::Shared<f32, 64> = gpu::shared();
+        let mut total = 0.0;
+        for round in 0..rounds {
+            tile.set(gpu::lane(), input.get(round as usize * 64 + gpu::lane()));
+            gpu::barrier();
+            if tile.get(0) > total {
+                total = tile.get(0);
+            }
+            gpu::barrier();
+        }
+        total
+    };
+    let source = gpu::kernel(&step);
+    if source.len == 0 { return 1; }
+    0
+}

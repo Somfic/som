@@ -129,6 +129,10 @@ impl Parser<'_> {
         if self.ident_ahead(0) == Some(RUST_SOME) && self.peek_nth(1) == TokenKind::OpenParen {
             return self.let_else(start);
         }
+        // `let (w, h) = (size.x, size.y);`: several at once.
+        if self.at(TokenKind::OpenParen) {
+            return self.parse_lets(start, mutable);
+        }
         let name = self.parse_ident("a variable name")?;
         // `let add a b = a + b`: another language's function, not a variable.
         if self.at(TokenKind::Ident) {
@@ -159,6 +163,60 @@ impl Parser<'_> {
         };
         self.expect(TokenKind::Equals, "a variable value")?;
         self.parse_let_value(start, mutable, name, ty)
+    }
+
+    /// `let (a, mut b) = (x, y);`, at its `(`: a variable for each value, as many as there
+    /// are names. Each value is worked out before any is named, so `let (a, b) = (b, a);`
+    /// swaps them. The first `let` is given back; the rest follow it.
+    fn parse_lets(&mut self, start: Span, all_mutable: bool) -> Option<Id<Stmt>> {
+        self.expect(TokenKind::OpenParen, "the names")?;
+        let names = self.parse_comma_list(TokenKind::CloseParen, |p| {
+            let mutable = p.eat(TokenKind::Mut);
+            Some((p.parse_ident("a variable name")?, mutable))
+        })?;
+        self.expect(TokenKind::CloseParen, "`)` after the names")?;
+        self.expect(TokenKind::Equals, "the values")?;
+        if !self.at(TokenKind::OpenParen) {
+            self.error_missing(
+                msg!["expected the values, as many as the names: ", code("(x, y)")],
+                "a value for each name: som has no tuples",
+            );
+            return None;
+        }
+        let values_start = self.current_span();
+        self.advance();
+        let values = self.parse_comma_list(TokenKind::CloseParen, |p| p.parse_expr())?;
+        self.expect(TokenKind::CloseParen, "`)` after the values")?;
+        if !self.eat(TokenKind::Semicolon) {
+            self.error_expected(&[TokenKind::Semicolon], "a semicolon at the end of the variable declaration");
+        }
+        let span = self.span_from(&start);
+        if values.len() != names.len() {
+            self.error_at(
+                self.span_from(&values_start),
+                msg![format!("{} names, but {} values", names.len(), values.len())],
+                "each name takes the value in its place",
+            );
+            return None;
+        }
+        // Each value first, in a variable no code can name; then each name, from its own.
+        let mut stmts = Vec::new();
+        let mut held = Vec::new();
+        for (i, &value) in values.iter().enumerate() {
+            let value_span = self.ast.exprs.span(value).clone();
+            let hidden = som_ast::Ident { name: format!(" let{i}").into(), span: value_span.clone() };
+            held.push(hidden.clone());
+            stmts.push(self.ast.stmts.alloc(Stmt::Let { name: hidden, mutable: false, ty: None, value }, value_span));
+        }
+        for ((name, mutable), hidden) in names.into_iter().zip(held) {
+            let path = som_ast::Path { segments: vec![hidden.clone()] };
+            let value = self.ast.exprs.alloc(Expr::Var(path), name.span.clone());
+            let mutable = mutable || all_mutable;
+            stmts.push(self.ast.stmts.alloc(Stmt::Let { name, mutable, ty: None, value }, span.clone()));
+        }
+        let first = stmts.remove(0);
+        self.following.extend(stmts);
+        Some(first)
     }
 
     /// A `let`'s value and `;`, after its `=`.
@@ -583,7 +641,11 @@ impl Parser<'_> {
         }
         let start = self.current_span();
         match self.parse_stmt_or_expr() {
-            StmtOrExpr::Stmt(stmt) => Some(BlockParts::new(vec![stmt], self.span_from(&start))),
+            StmtOrExpr::Stmt(stmt) => {
+                let mut stmts = vec![stmt];
+                stmts.append(&mut self.following);
+                Some(BlockParts::new(stmts, self.span_from(&start)))
+            }
             StmtOrExpr::Expr(_) => {
                 self.error_missing("expected `;` after the if's statement", "a semicolon");
                 None
@@ -608,7 +670,10 @@ impl Parser<'_> {
         while !self.at(TokenKind::CloseBrace) && !self.at_eof() {
             let before = self.pos;
             match self.parse_stmt_or_expr() {
-                StmtOrExpr::Stmt(stmt) => stmts.push(stmt),
+                StmtOrExpr::Stmt(stmt) => {
+                    stmts.push(stmt);
+                    stmts.append(&mut self.following);
+                }
                 StmtOrExpr::Expr(expr) if self.at(TokenKind::CloseBrace) => value = Some(expr),
                 StmtOrExpr::Expr(expr) => {
                     self.error_missing("expected `;` or `}`", "a semicolon or closing brace");

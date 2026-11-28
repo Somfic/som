@@ -216,6 +216,42 @@ shader can't, as WebGPU doesn't let it write. `plain()` is the same memory as a 
 for the host to read back and a shader to read as any buffer. A kernel run with `each` is told
 how many times it runs by the last uniform, `som_count`, as it fills no buffer.
 
+### Groups: shared memory and barriers
+
+A kernel's threads run in groups of `gpu::GROUP`, 64. `gpu::lane()` is a thread's place in its
+group and `gpu::group()` the group's. Memory a group shares, `gpu::Shared<T, N>`, is made in
+the kernel with `gpu::shared()`, and read and set with `get` and `set`; `gpu::barrier()` waits
+for every thread of the group to get there, and for what each set before it to be there for
+all. So a group can fetch a tile of a buffer together, a thread an item, and then each read
+all of it, rather than every thread reading every item from the buffer:
+
+```som
+step.fill(&mut gpu, &mut next, (i) => {
+    let tile: gpu::Shared<Vec2, 64> = gpu::shared();
+    let mut pull = vec2(0.0, 0.0);
+    for t in 0..(BODIES / gpu::GROUP) {
+        tile.set(gpu::lane(), bodies.get(t * gpu::GROUP + gpu::lane()).pos);
+        gpu::barrier();
+        for j in 0..gpu::GROUP { pull = pull + pulled_by(me, tile.get(j)); }
+        gpu::barrier();
+    }
+    …
+});
+```
+
+Each `gpu::shared()` is a `var<workgroup>` array of its own; a function given a `&` to one is
+bound to it, as to a captured buffer. A kernel that waits at a barrier runs for every thread
+of each group, the last group's past the end too, so all reach it; only the items there are
+are stored. (One run with `each` gets indexes up to the group's end: check them.)
+
+WGSL needs every thread of a group to reach a barrier, the same number of times, and naga
+doesn't check it. som does, while compiling (`crates/compiler/shader/src/uniformity.rs`): what
+can differ between a group's threads varies (the item's index, `lane()`, what an `Atomic` or
+`Shared` memory gives, a buffer's item at an index that varies, and what's worked out from
+those or set where only some threads go), and a barrier, or a call to a function that waits at
+one, where a branch whose condition varies decides whether it runs (before the paths join;
+an early `return` too) is an error, at the barrier.
+
 `kernel.time_ms(&mut gpu)` is how long its last run took on the GPU, in milliseconds, from
 the GPU's own timestamps (it waits for the run to finish to say); 0 where the GPU can't time
 its work. `example/pathtracer` shows it.
@@ -238,8 +274,10 @@ word by a function made for it (`som_load_buf_cells`, `som_store_Particle`), con
 structs of them, which C lays out with no gaps. (Not `bool`, `usize` or enums.)
 
 WGSL can't pass a pointer to a buffer to a function yet (naga doesn't take
-`unrestricted_pointer_parameters`), so a buffer is read where it's captured, and its items
-passed on.
+`unrestricted_pointer_parameters`). A function can still take a `&` to a buffer, image or
+`Atomic` the kernel or shader captures, `neighbours(&cells, i)`: it isn't passed, but bound,
+as a `&` into the uniforms is, and the function has a copy of its own for each that reads it
+where it's declared.
 
 `mem::size_of<T>()`, which the host needs to make a buffer, is the size the compile-time pass
 lays `T` out at: as C does.

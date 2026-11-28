@@ -58,6 +58,9 @@ struct Parser<'a> {
     when: MemberConditions,
     /// The traits the trait being read builds on, which its methods' `Self` implements.
     trait_supers: Vec<som_ast::Path>,
+    /// Statements that follow the one just read, in the same block: the rest of a
+    /// `let (a, b) = (1, 2);`.
+    following: Vec<som_ast::Id<som_ast::Stmt>>,
 }
 
 impl<'a> Parser<'a> {
@@ -75,6 +78,7 @@ impl<'a> Parser<'a> {
             wheres: PendingWheres::default(),
             when: MemberConditions::default(),
             trait_supers: Vec::new(),
+            following: Vec::new(),
         }
     }
 

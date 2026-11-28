@@ -75,7 +75,8 @@ pub enum TokenKind {
     Ident,
     #[regex(r"[0-9][0-9_]*|0x[0-9a-fA-F_]+|0b[01_]+")]
     Int,
-    #[regex(r"[0-9]*\.[0-9]+")]
+    /// `1.5`, `.5`, and with a power of ten, `1.5e-3`, `2e9`.
+    #[regex(r"[0-9]*\.[0-9]+([eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+")]
     Float,
     #[regex(r#""([^"\\]|\\.)*""#)]
     Text,

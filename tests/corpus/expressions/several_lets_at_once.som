@@ -1,0 +1,14 @@
+// expect: exit 0
+
+/// `let (a, b) = (x, y);` names several values at once: each worked out before any is named,
+/// so `let (x, y) = (y, x);` swaps them. `mut` goes on each name, or on all.
+fn main() -> i32 {
+    let (w, h) = (3, 4);
+    let (mut a, b) = (w * 10, h);
+    a = a + b;
+    let mut (x, y) = (1, 2);
+    x = x + 0;
+    let (x, y) = (y, x);
+    if w != 3 || h != 4 || a != 34 || x != 2 || y != 1 { return 1; }
+    0
+}
