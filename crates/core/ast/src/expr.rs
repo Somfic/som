@@ -94,6 +94,8 @@ pub enum Expr {
         /// Left out, the fields' values decide them.
         args: Vec<Id<TypeExpr>>,
         fields: Vec<(Ident, Id<Expr>)>,
+        /// `..base`: the fields not given are its.
+        base: Option<Id<Expr>>,
     },
     Conditional {
         condition: Id<Expr>,

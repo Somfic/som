@@ -350,3 +350,69 @@ fn pointer(bytes: &[Byte]) -> Result<Value, Unreadable> {
         _ => Err(Unreadable::Pointer),
     }
 }
+
+/// Each struct's layout as the program lays it out on its target, as JSON, for JavaScript to
+/// read what a program built for the web passes it by pointer: `{"pointer": 4, "structs":
+/// {"Name": {"size": 8, "align": 4, "fields": [["name", "u32", 0], …]}}}`. A field's type is
+/// a number's (`u8` … `f64`, `usize`), `bool`, `ptr` for a pointer or a handle, another
+/// struct's name, `T[N]` for an array, or `?` for what JavaScript can't read. Only structs
+/// without type arguments or variants: what C sees.
+pub fn struct_layouts(mir: &Mir) -> String {
+    let field_type = |ty: TypeId| -> String {
+        match mir.types.get(ty) {
+            Ty::Int(int) => int.name().to_string(),
+            Ty::Float(float) => float.name().to_string(),
+            Ty::Bool => "bool".into(),
+            Ty::Char => "u32".into(),
+            Ty::Ref { to, .. } if matches!(mir.types.get(*to), Ty::Slice(_) | Ty::Str) => "?".into(),
+            Ty::Pointer | Ty::Ptr(_) | Ty::CStr | Ty::Ref { .. } | Ty::Fn { .. } => "ptr".into(),
+            Ty::Struct(def, args) => {
+                let s = mir.struct_def(*def, args);
+                if s.handle {
+                    "ptr".into()
+                } else if s.args.is_empty() && s.variants.is_none() {
+                    s.name.clone()
+                } else {
+                    "?".into()
+                }
+            }
+            _ => "?".into(),
+        }
+    };
+    let mut out = format!("{{\"pointer\":{},\"structs\":{{", mir.pointer_bytes);
+    let mut first = true;
+    for s in mir.structs.iter().filter(|s| s.args.is_empty() && s.variants.is_none() && !s.handle) {
+        let Some(ty) = mir.types.find(&Ty::Struct(s.def, Vec::new())) else {
+            continue;
+        };
+        let Some(layout) = layout(mir, ty) else {
+            continue;
+        };
+        let fields: Vec<String> = (s.fields.iter().zip(&layout.parts))
+            .filter(|((_, ty), _)| !matches!(mir.types.get(*ty), Ty::Unit | Ty::FnItem(..)))
+            .map(|((name, ty), &(_, offset))| {
+                let kind = match mir.types.get(*ty) {
+                    Ty::Array { element, len } => match mir.types.get(*len) {
+                        Ty::Value(som_mir::Value::Int(n)) => format!("{}[{n}]", field_type(*element)),
+                        _ => "?".into(),
+                    },
+                    _ => field_type(*ty),
+                };
+                format!("[\"{name}\",\"{kind}\",{offset}]")
+            })
+            .collect();
+        if !first {
+            out.push(',');
+        }
+        first = false;
+        out.push_str(&format!(
+            "\"{}\":{{\"size\":{},\"align\":{},\"fields\":[{}]}}",
+            s.name,
+            layout.size,
+            layout.align,
+            fields.join(",")
+        ));
+    }
+    out.push_str("}}");
+    out
+}

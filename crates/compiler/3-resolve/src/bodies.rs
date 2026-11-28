@@ -606,12 +606,13 @@ impl<'a> Resolver<'a> {
                 }
                 args.iter().for_each(|&a| self.resolve_expr(a));
             }
-            Expr::Construct { ty, args, fields } => {
+            Expr::Construct { ty, args, fields, base } => {
                 self.bind_expr(id, ty, Expect::Struct);
                 args.iter().for_each(|&arg| self.resolve_type(arg));
                 fields
                     .iter()
                     .for_each(|(_, value)| self.resolve_expr(*value));
+                base.iter().for_each(|&base| self.resolve_expr(base));
             }
             Expr::Conditional {
                 condition,

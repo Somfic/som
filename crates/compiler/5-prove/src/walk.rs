@@ -296,7 +296,10 @@ impl Prover<'_> {
                 self.expr(*index);
                 self.check_index(id, *object, *index, true);
             }
-            Expr::Construct { fields, .. } => fields.iter().for_each(|&(_, v)| self.expr(v)),
+            Expr::Construct { fields, base, .. } => {
+                fields.iter().for_each(|&(_, v)| self.expr(v));
+                base.iter().for_each(|&b| self.expr(b));
+            }
             Expr::Conditional {
                 condition,
                 then,

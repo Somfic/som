@@ -30,6 +30,52 @@ pub(super) fn syntax_tree(
         .map_err(|e| format!("could not read clang's output: {e}"))
 }
 
+/// What each of `macros`, defined by the header, works out to: each with its definition in
+/// a probe file, `__auto_type som_probe_NAME = NAME;`, as clang's syntax tree. One clang
+/// can't read is left out.
+pub(super) fn probe(
+    header: &Path,
+    macros: &[String],
+    root: &Path,
+    toolchain: &Toolchain,
+) -> Vec<(String, Value)> {
+    if macros.is_empty() {
+        return Vec::new();
+    }
+    let stem = header.file_stem().and_then(|s| s.to_str()).unwrap_or("header");
+    let file = std::env::temp_dir().join(format!("som-probe-{}-{stem}.c", std::process::id()));
+    let mut text = format!("#include \"{}\"\n", header.display());
+    for name in macros {
+        text.push_str(&format!("__auto_type {PROBE}{name} = {name};\n"));
+    }
+    if std::fs::write(&file, text).is_err() {
+        return Vec::new();
+    }
+    // Some won't be values: clang says so, and still gives the rest.
+    let (_, output) = run(
+        &["-Xclang", "-ast-dump=json", "-fsyntax-only", "-x", "c", "-Wno-everything", "-ferror-limit=0"],
+        &file,
+        root,
+        toolchain,
+    );
+    let _ = std::fs::remove_file(&file);
+    let Some(json) = output.ok().and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok()) else {
+        return Vec::new();
+    };
+    let decls = json["inner"].as_array().cloned().unwrap_or_default();
+    decls
+        .into_iter()
+        .filter(|d| d["kind"] == "VarDecl")
+        .filter_map(|d| {
+            let name = d["name"].as_str()?.strip_prefix(PROBE)?.to_string();
+            Some((name, d))
+        })
+        .collect()
+}
+
+/// What a probe's variables are called, before the macro's name.
+const PROBE: &str = "som_probe_";
+
 /// The header after the preprocessor, keeping its `#define`s (`-E -dD`), which say what
 /// each name stands for, and lines saying which file each is in.
 pub(super) fn preprocessed(header: &Path, root: &Path, toolchain: &Toolchain) -> Option<String> {

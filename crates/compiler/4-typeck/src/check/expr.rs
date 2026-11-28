@@ -264,7 +264,8 @@ impl Checker<'_> {
                 ty: path,
                 args: written,
                 fields: given,
-            } => self.infer_construct(id, path, written, given),
+                base,
+            } => self.infer_construct(id, path, written, given, *base),
 
             Expr::Conditional {
                 condition,

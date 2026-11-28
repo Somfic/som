@@ -121,8 +121,16 @@ it has one field, which is passed as that field.
 | `memory`                  | the `WebAssembly.Memory`                      |
 | `call(pointer, …args)`    | calls the program's function `f as *` is      |
 | `alloc(length)`, `free(pointer)` | memory of its own, as `malloc` gives   |
+| `read(name, pointer)`     | the struct `name` there, each field read      |
+| `write(name, pointer, values)` | writes the fields `values` has          |
+| `array(name, count, pointer)` | `count` of them, one after another        |
+| `layout(name)`            | its size, alignment, and fields' offsets      |
 
-Take text as a `cstr` (`text.c_str`), and other memory as a pointer and a length.
+Take text as a `cstr` (`text.c_str`), and other memory as a pointer and a length, or as a
+struct: `som.read('Rect', rect)` reads one laid out as the program lays it out, which it
+says itself (a struct is named as in som, `Rect`, or `shapes::Rect` where two share a name).
+A nested struct is an object; a 64-bit integer is a number where it's exactly one, else a
+BigInt.
 
 A module that keeps anything, or reads its program's options, exports a function instead,
 which is called for each program with its `som` and its `options`, and gives the functions:

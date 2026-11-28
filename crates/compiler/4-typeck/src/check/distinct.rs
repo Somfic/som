@@ -107,7 +107,16 @@ impl Checker<'_> {
         let f = f.unwrap_or(from);
         let t = t.unwrap_or(to);
         let (f, t) = (self.u.normalize(f), self.u.normalize(t));
-        let number = |c: &Self, ty: TypeId| matches!(c.u.get(ty), Ty::Int(_) | Ty::Float(_));
+        // A number written out, `27 as Format`, is one of the type it's made like.
+        let literal = |c: &Self, ty: TypeId| {
+            matches!(c.u.var_kind(ty), Some(VarKind::Int | VarKind::Integer | VarKind::Float))
+        };
+        if literal(self, f) && matches!(self.u.shallow_ty(t), Ty::Int(_) | Ty::Float(_)) {
+            let _ = self.u.unify(f, t);
+        }
+        let number = |c: &Self, ty: TypeId| {
+            matches!(c.u.shallow_ty(ty), Ty::Int(_) | Ty::Float(_)) || literal(c, ty)
+        };
         f == t || (number(self, f) && number(self, t))
     }
 

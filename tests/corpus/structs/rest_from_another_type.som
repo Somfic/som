@@ -1,0 +1,10 @@
+// expect: error Mismatch
+
+/// What the rest of the fields come from is the same type.
+struct A { x: i32, y: i32 }
+struct B { x: i32, y: i32 }
+
+fn main() {
+    let b = B { x: 1, y: 2 };
+    let a = A { x: 3, ..b };
+}

@@ -529,8 +529,7 @@ impl Machine<'_, '_> {
         }
         Ok(match value {
             Value::Int(n) => ConstKind::Int(*n),
-            Value::Float(x) if x.is_finite() => ConstKind::Float(*x),
-            Value::Float(_) => return Err(("infinite, or not a number", Vec::new())),
+            Value::Float(x) => ConstKind::Float(*x),
             Value::Bool(b) => ConstKind::Bool(*b),
             Value::Unit => ConstKind::Unit,
             Value::Func(f) => ConstKind::Func(*f),

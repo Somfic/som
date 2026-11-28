@@ -156,6 +156,9 @@ pub(super) struct Converter {
     /// Structs the header only declares, used through pointers: som name → C tag.
     /// They become `extern struct`s, whose values are those pointers.
     pub handles: BTreeMap<String, String>,
+    /// The header's enums and flags, as distinct types: C's name (a typedef's, or `enum
+    /// tag`) → som's. A field or parameter of one is of the distinct type.
+    pub distinct: HashMap<String, String>,
 }
 
 /// The names clang (21 and later) gives the types of library builtins, like `strlen`'s
@@ -266,6 +269,9 @@ impl Converter {
             .trim_end_matches(" const")
             .trim();
 
+        if let Some(name) = self.distinct.get(text) {
+            return Ok(name.clone());
+        }
         if text.contains('[') {
             return Err("it uses an array".into());
         }
@@ -310,6 +316,10 @@ impl Converter {
             .trim_start_matches("const ")
             .trim_end_matches(" const")
             .trim();
+        // An enum or flags, which has a distinct type.
+        if self.distinct.contains_key(name) {
+            return written;
+        }
         loop {
             if pointer_sized(name).is_some() {
                 return written;

@@ -78,15 +78,28 @@ pub struct BuildOptions {
 }
 
 pub fn emit_c(checked: &Checked) -> Result<String, BuildError> {
-    som_codegen::emit_c(&checked.mir).map_err(|e| match e {
+    let mut c = som_codegen::emit_c(&checked.mir).map_err(|e| match e {
         CodegenError::NoEntryPoint => BuildError::NoMain {
             end: program_file(checked).map(|file| {
                 let end = file.content().len();
                 som_base::Span::from_range(end..end, file)
             }),
         },
-    })
+    })?;
+    // For the web, what its structs are like, for its JavaScript modules to read them: as
+    // JSON, from the function it exports as `som_layout` (see `som.js`).
+    if checked.toolchain.target.os() == toolchain::Os::Web {
+        let layouts = som_comptime::struct_layouts(&checked.mir);
+        c.push_str(&format!(
+            "\n__attribute__((export_name(\"{LAYOUT_EXPORT}\"))) const char *som_layout(void) {{ return {:?}; }}\n",
+            layouts
+        ));
+    }
+    Ok(c)
 }
+
+/// What a program built for the web exports to say what its structs are like.
+const LAYOUT_EXPORT: &str = "som_layout";
 
 /// Where the program's `main` would go: its `main.som`, or its first file.
 fn program_file(checked: &Checked) -> Option<std::sync::Arc<som_base::Source>> {

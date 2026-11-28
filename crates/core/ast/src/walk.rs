@@ -67,7 +67,10 @@ impl Expr {
                 expr(*receiver);
                 args.iter().for_each(|&e| expr(e));
             }
-            Expr::Construct { fields, .. } => fields.iter().for_each(|&(_, e)| expr(e)),
+            Expr::Construct { fields, base, .. } => {
+                fields.iter().for_each(|&(_, e)| expr(e));
+                base.iter().for_each(|&e| expr(e));
+            }
             Expr::Conditional {
                 condition,
                 then,

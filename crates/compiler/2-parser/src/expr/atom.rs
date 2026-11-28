@@ -367,21 +367,33 @@ impl Parser<'_> {
                 self.peek_nth(n + 2),
                 TokenKind::Comma | TokenKind::CloseBrace
             );
+        // `Point { ..origin }`: all of them from another.
+        let all_from = capitalised && self.peek_nth(n + 1) == TokenKind::DotDot;
         self.peek_nth(n) == TokenKind::OpenBrace
             && (self.peek_nth(n + 1) == TokenKind::CloseBrace
                 || shorthand
+                || all_from
                 || (self.peek_nth(n + 1) == TokenKind::Ident
                     && self.peek_nth(n + 2) == TokenKind::Colon))
     }
 
     /// `Point { x: 1, y: 2 }`, `Pair<i32> { a: 1, b: 2 }`, or `Point { x, y }` of variables
-    /// named like the fields.
+    /// named like the fields. `Point { x: 1, ..origin }` takes the rest from `origin`.
     fn parse_constructor(&mut self) -> Option<Id<Expr>> {
         let start = self.current_span();
         let ty = self.parse_path("a constructor name")?;
         let args = self.parse_type_args()?;
         self.expect(TokenKind::OpenBrace, "constructor fields")?;
+        let mut base = None;
         let fields = self.parse_comma_list(TokenKind::CloseBrace, |p| {
+            if base.is_some() {
+                p.error_missing("expected }", "`}`: `..` and what the rest is from come last");
+                return None;
+            }
+            if p.eat(TokenKind::DotDot) {
+                base = Some(p.parse_expr()?);
+                return Some(None);
+            }
             let name = p.parse_ident("a constructor field name")?;
             let value = if p.eat(TokenKind::Colon) {
                 p.parse_expr()?
@@ -391,13 +403,14 @@ impl Parser<'_> {
                 };
                 p.ast.exprs.alloc(Expr::Var(path), name.span.clone())
             };
-            Some((name, value))
+            Some(Some((name, value)))
         })?;
+        let fields = fields.into_iter().flatten().collect();
         self.expect(
             TokenKind::CloseBrace,
             "a closing brace after constructor fields",
         )?;
-        Some(self.alloc_expr(Expr::Construct { ty, args, fields }, &start))
+        Some(self.alloc_expr(Expr::Construct { ty, args, fields, base }, &start))
     }
 
     /// An argument: an expression, or `out name`.
