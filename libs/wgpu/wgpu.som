@@ -160,6 +160,9 @@ pub struct Gpu {
     /// Pixels to a point: 2 on most high density screens. The window's size, the mouse's
     /// and the `Painter`'s are in points.
     pub scale: f32,
+    /// Counted up each time a buffer is made again under its `id` (`resize`): a bind group
+    /// made before points at the one that's gone.
+    remade: u32,
     /// This frame's: what's drawn to, and whether it's been cleared yet.
     frame: WGPUTextureImpl,
     view: WGPUTextureViewImpl,
@@ -404,6 +407,7 @@ impl Gpu {
             width: 0,
             height: 0,
             scale: 1.0,
+            remade: 0,
             frame: zeroed(),
             view: zeroed(),
             cleared: false,
@@ -728,6 +732,7 @@ impl Gpu {
         let d = WGPUBufferDescriptor { usage: STORAGE, size: if size < 4 { 4 } else { size as u64 }, ..WGPUBufferDescriptor::INIT };
         wgpu_buffer_release(self.buffers[at]);
         self.buffers[at] = wgpu_device_create_buffer(self.device, &d);
+        self.remade += 1;
         self.buffer_sizes[at] = d.size;
         image.width = width;
         image.height = height;
@@ -1112,6 +1117,14 @@ struct Bindings {
     uniforms: WGPUBufferImpl,
     sampler: WGPUSamplerImpl,
     size: u64,
+    /// The bind group made last, kept while what it binds is the same: the uniform buffer
+    /// (whose values are written each time, not bound again), the sampler, and the textures
+    /// and buffers `made_for` says.
+    group: WGPUBindGroupImpl,
+    /// What `group` binds: the buffer it fills, each texture's and buffer's `id`, how many,
+    /// and `Gpu::remade` then. Empty (`made` false) until it's made.
+    made_for: [u32; 11],
+    made: bool,
 }
 
 fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
@@ -1187,14 +1200,38 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
         ..WGPUSamplerDescriptor::INIT
     };
     let sampler = wgpu_device_create_sampler(gpu.device, &sampler_descriptor);
-    Bindings { layout, pipeline_layout, uniforms, sampler, size }
+    Bindings { layout, pipeline_layout, uniforms, sampler, size, group: zeroed(), made_for: [0; 11], made: false }
 }
 
 impl Bindings {
     /// Writes `packing`'s uniforms, and binds them and what it binds; then `fills`, a
-    /// buffer's `id`, if it's not 0.
-    fn group(&self, gpu: &mut Gpu, packing: &Packing, fills: u32) -> WGPUBindGroupImpl {
+    /// buffer's `id`, if it's not 0. The bind group made last, if it binds the same.
+    fn group(&mut self, gpu: &mut Gpu, packing: &Packing, fills: u32) -> WGPUBindGroupImpl {
         wgpu_queue_write_buffer(gpu.queue, self.uniforms, 0, &packing.words as *, self.size as usize);
+        let mut wanted: [u32; 11] = [0; 11];
+        wanted[0] = fills;
+        let bound = packing.bound.as_slice();
+        for k in 0..bound.len {
+            if k + 1 < 9 {
+                wanted[k + 1] = bound[k];
+            }
+        }
+        wanted[9] = bound.len as u32;
+        wanted[10] = gpu.remade;
+        if self.made && self.made_for == wanted {
+            return self.group;
+        }
+        if self.made {
+            wgpu_bind_group_release(self.group);
+        }
+        self.group = self.make_group(gpu, packing, fills);
+        self.made_for = wanted;
+        self.made = true;
+        self.group
+    }
+
+    /// A bind group of the uniform buffer, the sampler, what `packing` binds, and `fills`.
+    fn make_group(&self, gpu: &mut Gpu, packing: &Packing, fills: u32) -> WGPUBindGroupImpl {
         let mut entries: Array<WGPUBindGroupEntry, 12> = Array::empty();
         entries.push(WGPUBindGroupEntry { binding: 0, buffer: self.uniforms, size: self.size, ..WGPUBindGroupEntry::INIT });
         entries.push(WGPUBindGroupEntry { binding: 1, sampler: self.sampler, ..WGPUBindGroupEntry::INIT });
@@ -1359,7 +1396,6 @@ impl<U> Shader<U> {
         wgpu_render_pass_encoder_end(pass);
         wgpu_render_pass_encoder_release(pass);
         gpu.submit(encoder);
-        wgpu_bind_group_release(group);
     }
 
     fn load(&mut self, gpu: &mut Gpu, wgsl: string, packing: &Packing) {
@@ -1570,7 +1606,6 @@ impl<A, U> Material<A, U> {
         wgpu_render_pass_encoder_end(pass);
         wgpu_render_pass_encoder_release(pass);
         gpu.submit(encoder);
-        wgpu_bind_group_release(group);
     }
 
     fn load(&mut self, gpu: &mut Gpu, packing: &Packing) {
@@ -1785,7 +1820,6 @@ impl<T, F> Kernel<T, F> {
             wgpu_command_encoder_copy_buffer_to_buffer(encoder, self.resolved, 0, self.readable, 0, 16);
         }
         gpu.submit(encoder);
-        wgpu_bind_group_release(group);
     }
 
     /// Loads the kernel: one that `fills` a buffer, or one that gives nothing.
