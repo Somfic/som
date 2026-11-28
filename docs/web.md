@@ -13,6 +13,36 @@ som test --target web prog      # runs its @tests under node, results here
 can serve it. `som run` serves it from port 8000 up; arguments after `--` reach the program
 through the address (`?arg=one&arg=two`).
 
+## In a page of your own
+
+The build folder's `som.js` runs programs in any page, as many as it likes, each in the
+element it's given. Serve each program's build folder, and start each:
+
+```js
+import { start } from './tracer/som.js';
+
+const tracer = start('tracer/pathtracer.wasm', { canvas: document.querySelector('#tracer') });
+const life = start('life/life.wasm', { canvas: document.querySelector('#life') });
+const fib = start('fib/fibonacci.wasm', { output: document.querySelector('#fib') });
+
+await fib.exited;   // its exit code
+tracer.stop();      // when the page is done with it: `exited` gives null
+```
+
+`start(url, options)` gives the program at once, running: `exited`, a promise of its exit
+code, and `stop()`, which stops it the next time it pauses (a frame's end, for a game).
+`run(url, options)` is `start(url, options).exited`. The options:
+
+| option     |                                                                 |
+|------------|-----------------------------------------------------------------|
+| `args`     | its arguments, after its name                                   |
+| `env`      | its environment variables                                       |
+| `output`   | the element what it writes goes in; without one, the console's  |
+| anything   | what its JavaScript modules read: `libs/wgpu`'s `canvas`         |
+
+The options go to its JavaScript modules as they are, so a program without a window
+doesn't need a canvas, and a library can read whatever it needs.
+
 ## What a program has there
 
 - **Output** goes to the page and the browser's console (under node, to the terminal).
@@ -94,6 +124,22 @@ it has one field, which is passed as that field.
 
 Take text as a `cstr` (`text.c_str`), and other memory as a pointer and a length.
 
+A module that keeps anything, or reads its program's options, exports a function instead,
+which is called for each program with its `som` and its `options`, and gives the functions:
+
+```js
+export default function ({ som, options }) {
+    let frames = 0;
+    return {
+        frame: () => ++frames,
+        set_title: (text) => (options.title.textContent = som.text(text)),
+    };
+}
+```
+
+Each program then has its own of what it keeps. A module of plain exports is shared by the
+programs on the page, and reads the one calling it from the global `som`.
+
 An `async` function pauses the program until it's done, and the page goes on meanwhile:
 
 ```js
@@ -107,12 +153,18 @@ Edge have; elsewhere, a page whose program has an `async` function says it can't
 
 ## The GPU
 
-`libs/wgpu` runs in a browser that has WebGPU and JSPI. Its window is a canvas at the top of
-the page, its keyboard and mouse the page's; what's drawn is WebGPU's, the browser's own.
+`libs/wgpu` runs in a browser that has WebGPU and JSPI. Its window is the `canvas` it's
+started with, as big as the page makes it, or else a canvas filling the page (the build
+folder's `index.html`, which writes the program's output over it). Either way it follows
+its size, as a native window is resized when it's dragged bigger: `Gpu::open`'s size is only
+for a canvas the page doesn't size. Its keys are those pressed while its canvas has focus,
+which clicking it gives; its mouse, the page's over it. What's drawn is WebGPU's, the
+browser's own.
 `webgpu.js` gives it WebGPU's C API (`webgpu.h`, beside it) on `navigator.gpu`, and `sdl.js`
 the part of SDL it uses. A loop of frames pauses at each `gpu.present()` until the browser
 draws the next, so the page goes on; what wgpu-native waits for, a device or a buffer read
 back, the program pauses for.
 
 The mouse can only be grabbed (`gpu.grab_mouse()`) once the canvas is clicked: a page can't
-before. Escape ends the program, as it closes the window elsewhere.
+before. Escape ends the program, as it closes the window elsewhere: only the one whose
+canvas has focus.
