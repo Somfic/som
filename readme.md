@@ -1,84 +1,206 @@
 # som
 
-> An idiot admires complexity, a genius admires simplicity.
+A compiled language without a garbage collector. Memory is checked by a borrow checker, and
+array indexing and contracts are proven while compiling. Ordinary functions can run while
+compiling, so there are no macros. Som compiles to C, for Linux, macOS, Windows and the web,
+and its shaders to WGSL, for the GPU.
 
-```rust
-let fib = fn(n: int) {
-    n if n < 2 else fib(n - 1) + fib(n - 2)
-};
+## A look at som
 
-fib(10);
-```
+The snippets leave out `use som::io;`, which `println` comes from.
 
-```rust
-type Option<T> = Some(T) | None
+### Errors are values
 
-type Rgb = { r: int, g: int, b: int }
+`u32!` is a `u32`, or a failure saying why there isn't one. A failure can't be ignored: it
+has to be passed on with `?` or handled with `else`.
 
-type Color = Red
-           | Green
-           | Blue
-           | Hex(string)
-           | Rgb(Rgb)
-
-let print_color = fn(color: Color) print(color)
-```
-
-## Fragments
-
-Fragments are reusable fields for structs and enum members.
-
-```rust
-frag VesselFragment {
-    name: string,
-    capacity: int,
+```som
+fn parse_age(text: string) -> u32! {
+    let age = u32::parse(text) else fail "`{text}` is not a number";
+    if age > 150 { fail "{age} is too old"; }
+    age
 }
 
-enum Vessel {
-    Ship(...VesselFragment, crew: int),
-    Boat(...VesselFragment),
-    Train(...VesselFragment, cars: int),
-}
+/// `?` passes a failure on to the caller.
+fn total_age(a: string, b: string) -> u32! = parse_age(a)? + parse_age(b)?;
 
+let age = parse_age("old") else 0;          // a fallback: 0
 
-let ship = Vessel::Ship {
-    name: "Black Pearl",
-    capacity: 500,
-    crew: 100,
-};
-
-let name = ship.name; // Common fields are accessible directly
-
-let crew = when ship {
-    Vessel::Ship { crew } => crew, // Specific field accessed via pattern matching
-    _ => 0,
+let total = total_age("30", "200") else e => {
+    println("error: {e}");                  // error: 200 is too old
+    0
 };
 ```
 
-## Generics
+### Indexing is proven, not checked
 
-```rust
-type Pair<T, U> = { first: T, second: U }
-let int_pair: Pair<int, int> = { first: 1, second: 2 }
+`numbers[i]` compiles only where `i` is known to be in range. There's no bounds check left
+to fail as the program runs.
 
-## Optimizations
-- [ ] Constant folding
-- [ ] Function inlining
-- [ ] Loop unrolling
-- [ ] Aggressive interprocedural optimization
+```som
+fn third(numbers: &[i32]) -> i32 {
+    if numbers.len < 3 { return 0; }
+    numbers[2]              // fine: the `if` above proves 2 < numbers.len
+}
 
-## Features
-- Labeled loops (break and continue)
-- Types parameratized by types and values
-- Enums with data, and `match` that checks every case is covered
-- Fields every variant of an enum has are reachable without a `match`
-- Method receivers are borrowed automatically: `list.push(1)` for `self: &mut List`
-- Props on structs
+fn at(numbers: &[i32], i: usize) -> i32 = numbers[i];
+```
 
+```text
+error: index `i` is possibly out of bounds
+   6 │ fn at(numbers: &[i32], i: usize) -> i32 = numbers[i];
+     │                                                   ━ nothing is known about `i` here
+     ▪ use `numbers.get(i)`, which gives an optional
+```
 
-## Todo
-- What would change is mostly the methods. len/get/set/slice are currently hard-coded in ArrayMethod. They could move into a std impl once there's a way to write methods on built-in types, but the storage and slice handling stay in the compiler.
-- Refactor from_array into a trait
-- Traits!!!
-- give a warning if code can better be ran at compile time
-- multithreading (the go way?)
+### Contracts
+
+`@require` says what a function needs from its callers, and every call is proven to meet it.
+
+```som
+@require numbers.len > 0, "there's a last one"
+fn last(numbers: &[i32]) -> i32 = numbers[numbers.len - 1];
+
+let empty: [i32; 0] = [];
+let x = last(&empty);
+```
+
+```text
+error: `(&empty).len > 0` is false here
+   5 │ let x = last(&empty);
+     │         ━━━━━━━━━━━━ `last` needs it: there's a last one
+```
+
+### Ownership without a garbage collector
+
+Each value has one owner. Passing it moves it, and `&` lends it instead.
+
+```som
+fn total(numbers: List<i32>) -> i32 { … }
+
+let numbers: List<i32> = [1, 2, 3];
+let sum = total(numbers);
+let again = total(numbers);
+```
+
+```text
+error: `numbers` is used after it was consumed
+   3 │ let sum = total(numbers);
+     │                 ─────── consumed here, gone after this point
+   4 │ let again = total(numbers);
+     │                   ━━━━━━━ tried to use here, but it's gone
+```
+
+### Enums and match
+
+A `match` has to cover every variant, and gives a value.
+
+```som
+enum Shape {
+    Circle(f64),
+    Rect { w: f64, h: f64 },
+}
+
+fn area(shape: Shape) -> f64 = match shape {
+    Circle(r) => 3.14 * r * r,
+    Rect { w, h } => w * h,
+};
+
+println(area(Shape::Rect { w: 2.0, h: 3.0 }));   // 6
+```
+
+### Code that runs while compiling
+
+Any function can run while compiling. `@for` writes code out once per field, variant or
+number, which covers what other languages use macros for.
+
+```som
+fn fib(n: i64) -> i64 = n if n <= 1 else fib(n - 1) + fib(n - 2);
+
+@const FIB_30 = fib(30);   // worked out while compiling: the program only holds 832040
+
+struct Point { x: i32, y: i32 }
+
+/// Works for any struct.
+fn describe<T>(value: &T) -> string {
+    let mut text = "";
+    @for f in T { text = text + "{@name(f)}: {value.f}\n"; }
+    text
+}
+
+print(describe(&Point { x: 1, y: 2 }));   // x: 1
+                                          // y: 2
+```
+
+### Shaders in som
+
+Shaders are written in som and compiled to WGSL while compiling. A closure can be a shader:
+what it captures becomes its uniforms.
+
+```som
+use wgpu;
+
+let mut gpu = wgpu::Gpu::open("waves", 800, 450);
+let mut background = wgpu::Shader::empty();
+while gpu.frame() {
+    let time = gpu.time();
+    // Runs on the GPU, once per pixel; `time` is sent along each frame.
+    background.fullscreen(&mut gpu, (frag) => vec4(frag.uv.x, 0.5 + 0.5 * time.sin(), frag.uv.y, 1.0));
+    gpu.present();
+}
+```
+
+A `@fragment` function is compiled for the GPU too, and is still an ordinary function that
+can run and be tested on the CPU. `som build --emit wgsl` writes out the WGSL.
+
+```som
+struct Waves { pub time: f32 }
+
+@fragment
+fn stripes(frag: Fragment, u: &Waves) -> Vec4 {
+    let k = 0.5 + 0.5 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin();
+    vec4(k, k * 0.5, 1.0 - k, 1.0)
+}
+```
+
+### C libraries, straight from their headers
+
+`use extern "raylib";` reads `raylib.h`, and links the library. Nothing is written by hand.
+
+```som
+use extern "raylib";
+
+init_window(800, 450, "hello");
+while !window_should_close() {
+    begin_drawing();
+    clear_background(Color::RAYWHITE);
+    draw_text("Hello from som", 300, 200, 20, Color::DARKGRAY);
+    end_drawing();
+}
+close_window();
+```
+
+## Getting started
+
+Build the compiler with `cargo build --release`. That gives `target/release/som`, which needs a C
+compiler. It'll use `zig cc` if [Zig](https://ziglang.org/) is installed, or the system's `cc` (`$SOM_CC` overrides it).
+
+```sh
+som run hello          # a folder with a main.som; the current one if left out
+som test hello         # runs its @test functions
+som build hello        # an executable, in hello/.build
+som run --target web hello
+```
+
+`som lsp` is the language server, and `editors/vscode` has an extension that uses it.
+
+## Learning som
+
+- [A tour of som](docs/tour.md): the whole language, one feature at a time, from hello world
+  to compile-time code
+- [Errors](docs/errors.md): `T!`, `fail`, `?` and `else`
+- [Compile-time code](docs/compile-time-code.md): `@const`, `@for`, `@if` and reflection
+- [dyn](docs/dyn.md): values whose type is known only as the program runs
+- [The web](docs/web.md): building for the browser
+- [Shaders](docs/shaders.md): vertex and fragment shaders and compute kernels, written in som
+- [example/](example): bigger programs, from tetris to a path tracer
