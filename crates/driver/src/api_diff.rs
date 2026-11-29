@@ -3,7 +3,7 @@
 //! name, so `pub fn new` of `impl Version` is its own, whatever else is written like it.
 //! The version it asks for, and the changelog, come from the same changes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The version of an API that was saved without one.
 pub const DEFAULT_VERSION: &str = "0.0.0";
@@ -71,6 +71,9 @@ pub struct Entry {
     pub owner: Option<String>,
     /// Its owner's whole line, generics and all: `impl Version`, `pub trait Show<T>: Base`.
     pub header: Option<String>,
+    /// Its owner is added or removed with it: no other item of the owner was there before, or is
+    /// left. Set by `api_changes`, for what's added or removed.
+    pub whole_owner: bool,
     /// As `som api` wrote it, without its indent.
     pub line: String,
 }
@@ -139,6 +142,7 @@ fn entries(text: &str) -> Vec<Entry> {
                 module: module.clone(),
                 owner: owner.clone(),
                 header: header.clone(),
+                whole_owner: false,
                 line: line.trim().to_string(),
             });
         } else if let Some(opens) = line.strip_suffix(" {") {
@@ -149,6 +153,7 @@ fn entries(text: &str) -> Vec<Entry> {
                     module: module.clone(),
                     owner: None,
                     header: None,
+                    whole_owner: false,
                     line: opens.to_string(),
                 });
             }
@@ -158,6 +163,7 @@ fn entries(text: &str) -> Vec<Entry> {
                 module: module.clone(),
                 owner: None,
                 header: None,
+                whole_owner: false,
                 line: line.to_string(),
             });
         }
@@ -179,10 +185,17 @@ fn key(entry: &Entry) -> Key {
 /// items are listed. Items of one name, overloads, are matched line for line, and what's
 /// left over of each is the change: the first of the old with the first of the new.
 pub fn api_changes(before: &str, after: &str) -> Vec<Change> {
+    let (old_entries, new_entries) = (entries(before), entries(after));
+    let owners = |entries: &[Entry]| -> HashSet<(String, String)> {
+        (entries.iter())
+            .filter_map(|e| Some((e.module.clone(), e.owner.clone()?)))
+            .collect()
+    };
+    let (was, is) = (owners(&old_entries), owners(&new_entries));
     let mut order: Vec<Key> = Vec::new();
     let mut groups: HashMap<Key, (Vec<Entry>, Vec<Entry>)> = HashMap::new();
-    for (entry, is_new) in (entries(before).into_iter().map(|e| (e, false)))
-        .chain(entries(after).into_iter().map(|e| (e, true)))
+    for (entry, is_new) in (old_entries.into_iter().map(|e| (e, false)))
+        .chain(new_entries.into_iter().map(|e| (e, true)))
     {
         let key = key(&entry);
         let group = groups.entry(key.clone()).or_insert_with(|| {
@@ -213,6 +226,19 @@ pub fn api_changes(before: &str, after: &str) -> Vec<Change> {
         );
         changes.extend(gone.into_iter().map(Change::Removed));
         changes.extend(kept.into_iter().map(Change::Added));
+    }
+    // An owner that wasn't there, or is gone, is all added or all removed, itself included.
+    for change in &mut changes {
+        let (entry, others) = match change {
+            Change::Added(e) => (e, &was),
+            Change::Removed(e) => (e, &is),
+            Change::Changed { .. } => continue,
+        };
+        let owner = (
+            entry.module.clone(),
+            entry.owner.clone().unwrap_or_default(),
+        );
+        entry.whole_owner = entry.owner.is_some() && !others.contains(&owner);
     }
     changes
 }
@@ -347,18 +373,21 @@ struct Group {
     lines: Vec<String>,
     /// Something was added to a trait.
     to_trait: bool,
+    /// `+` or `-` if the owner is itself added or removed, with all of what's in it.
+    owner_sign: Option<char>,
 }
 
 impl Group {
     /// How it reads as a diff: under an owner, the owner's line and its closing `}` around
-    /// the changes, unchanged.
+    /// the changes. Unchanged, unless the owner is added or removed with them.
     fn block(&self) -> Vec<String> {
         match &self.header {
             None => self.lines.clone(),
             Some(header) => {
-                let mut block = vec![format!(" {header} {{")];
+                let sign = self.owner_sign.unwrap_or(' ');
+                let mut block = vec![format!("{sign}{header} {{")];
                 block.extend(self.lines.iter().cloned());
-                block.push(" }".to_string());
+                block.push(format!("{sign}}}"));
                 block
             }
         }
@@ -385,6 +414,11 @@ fn grouped(changes: &[Change]) -> Vec<Group> {
                     header: entry.header.clone(),
                     lines: Vec::new(),
                     to_trait: false,
+                    owner_sign: match (entry.whole_owner, change) {
+                        (true, Change::Added(_)) => Some('+'),
+                        (true, Change::Removed(_)) => Some('-'),
+                        _ => None,
+                    },
                 });
                 groups.len() - 1
             }
@@ -402,6 +436,22 @@ fn grouped(changes: &[Change]) -> Vec<Group> {
         }
         seen
     });
+    // A trait that's added or removed whole is written as its block: not as a line as well.
+    let blocks: Vec<(String, String)> = (groups.iter())
+        .filter_map(|g| {
+            Some((
+                g.module.clone(),
+                format!("{} {}", g.owner_sign?, g.header.as_ref()?),
+            ))
+        })
+        .collect();
+    for group in groups.iter_mut().filter(|g| g.header.is_none()) {
+        let module = &group.module;
+        group
+            .lines
+            .retain(|line| !blocks.contains(&(module.clone(), line.clone())));
+    }
+    groups.retain(|g| !g.lines.is_empty());
     groups.sort_by_key(|g| modules.iter().position(|m| *m == g.module));
     groups
 }
@@ -707,8 +757,49 @@ pub trait Show {
         );
         assert_eq!(
             text,
-            "### `som::io`\n\n```diff\n+ pub fn println<T>(value: T)\n impl Hasher {\n+    pub fn new() -> Hasher\n }\n```\n"
+            "### `som::io`\n\n```diff\n+ pub fn println<T>(value: T)\n+impl Hasher {\n+    pub fn new() -> Hasher\n+}\n```\n"
         );
+    }
+
+    #[test]
+    fn an_owner_is_added_or_removed_whole_only_if_all_of_it_is() {
+        let diff = |before: &str, after: &str| plain_diff(&api_changes(before, after));
+        let one = "impl A {\n    pub fn f()\n}\n";
+        let two = "impl A {\n    pub fn f()\n    pub fn g()\n}\n";
+        // New: its line and its `}` are added too.
+        assert_eq!(diff("", one), "program\n+impl A {\n+    pub fn f()\n+}\n");
+        // Gone: removed with it.
+        assert_eq!(diff(one, ""), "program\n-impl A {\n-    pub fn f()\n-}\n");
+        // It was there, and is: it's only context.
+        assert_eq!(diff(one, two), "program\n impl A {\n+    pub fn g()\n }\n");
+        assert_eq!(diff(two, one), "program\n impl A {\n-    pub fn g()\n }\n");
+        // Another owner of the same name, in another module, is another.
+        let before = "mod x\nimpl A {\n    pub fn f()\n}\n";
+        let after = "mod x\nimpl A {\n    pub fn f()\n}\nmod y\nimpl A {\n    pub fn f()\n}\n";
+        assert_eq!(diff(before, after), "y\n+impl A {\n+    pub fn f()\n+}\n");
+    }
+
+    #[test]
+    fn a_trait_added_whole_is_its_block_and_not_also_a_line() {
+        let dump = "pub trait Show<T>: Base {\n    pub fn show(self: &Self)\n}\n";
+        let added = changelog(&api_changes("", dump), &[]);
+        assert_eq!(
+            added,
+            "### `program`\n\n```diff\n+pub trait Show<T>: Base {\n+    pub fn show(self: &Self)\n+}\n```\n"
+        );
+        let removed = plain_diff(&api_changes(dump, ""));
+        assert_eq!(
+            removed,
+            "program\n-pub trait Show<T>: Base {\n-    pub fn show(self: &Self)\n-}\n"
+        );
+        // A method added to a trait that's there is context, and says what it asks of others.
+        let grown = "pub trait Show<T>: Base {\n    pub fn show(self: &Self)\n    pub fn hide(self: &Self)\n}\n";
+        let text = changelog(&api_changes(dump, grown), &[]);
+        assert!(
+            text.contains("\n pub trait Show<T>: Base {\n+    pub fn hide(self: &Self)\n }\n"),
+            "{text}"
+        );
+        assert!(text.contains("Added to a trait"));
     }
 
     #[test]
