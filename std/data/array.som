@@ -116,6 +116,7 @@ impl<T, N: usize> Array<T, N> {
         .as_ptr().view(.len)
     }
 
+    @after len
     pub fn as_slice_mut(&mut self) -> &mut [T] {
         .as_ptr().view_mut(.len)
     }
