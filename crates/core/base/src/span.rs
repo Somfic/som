@@ -1,4 +1,9 @@
-use std::{fmt::Debug, ops::Range, path::PathBuf, sync::Arc};
+use std::{
+    fmt::Debug,
+    ops::Range,
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+};
 
 /// Raw source with the caller's file as its path, so relative paths in it resolve.
 #[macro_export]
@@ -8,39 +13,69 @@ macro_rules! source_raw {
     };
 }
 
-#[derive(Clone, PartialEq, Eq)]
-pub enum Source {
-    Raw(Arc<str>),
-    File(PathBuf, Arc<str>),
+/// A source text, with where it came from.
+#[derive(Clone)]
+pub struct Source {
+    path: Option<PathBuf>,
+    content: Arc<str>,
+    /// Where each line starts, worked out the first time a position is asked for.
+    line_starts: Arc<OnceLock<Vec<usize>>>,
 }
 
+impl PartialEq for Source {
+    fn eq(&self, other: &Self) -> bool {
+        self.path == other.path && self.content == other.content
+    }
+}
+
+impl Eq for Source {}
+
 impl Source {
-    pub fn content(&self) -> &str {
-        match self {
-            Source::Raw(source) => source,
-            Source::File(_, source) => source,
+    fn new(path: Option<PathBuf>, content: Arc<str>) -> Self {
+        Source {
+            path,
+            content,
+            line_starts: Arc::default(),
         }
     }
 
+    pub fn content(&self) -> &str {
+        &self.content
+    }
+
     pub fn identifier(&self) -> &str {
-        match self {
-            Source::Raw(_) => "<input>",
-            Source::File(path, _) => path.to_str().unwrap_or("<unknown>"),
+        match &self.path {
+            None => "<input>",
+            Some(path) => path.to_str().unwrap_or("<unknown>"),
         }
     }
 
     pub fn from_raw(source: impl Into<Arc<str>>) -> Self {
-        Source::Raw(source.into())
+        Source::new(None, source.into())
     }
 
     pub fn from_raw_at(source: impl Into<Arc<str>>, context_path: impl Into<PathBuf>) -> Self {
-        Source::File(context_path.into(), source.into())
+        Source::new(Some(context_path.into()), source.into())
     }
 
     pub fn from_file(file: impl Into<PathBuf>) -> std::io::Result<Self> {
         let file = file.into();
         let content = std::fs::read_to_string(&file)?;
-        Ok(Source::File(file, Arc::from(content)))
+        Ok(Source::new(Some(file), Arc::from(content)))
+    }
+
+    /// The 1-based line and column (in chars) of byte `offset`.
+    pub fn position(&self, offset: usize) -> (usize, usize) {
+        let starts = self.line_starts.get_or_init(|| {
+            let newlines = self.content.match_indices('\n').map(|(i, _)| i + 1);
+            std::iter::once(0).chain(newlines).collect()
+        });
+        let line = starts.partition_point(|&start| start <= offset);
+        let start = starts[line - 1];
+        let col = 1 + (self.content[start..].char_indices())
+            .take_while(|&(i, _)| start + i < offset)
+            .count();
+        (line, col)
     }
 }
 
@@ -105,8 +140,8 @@ impl Span {
         let start_offset = range.start;
         let length = range.end - range.start;
 
-        let (start_line, start_col) = Self::calculate_position(source.content(), start_offset);
-        let (end_line, end_col) = Self::calculate_position(source.content(), range.end);
+        let (start_line, start_col) = source.position(start_offset);
+        let (end_line, end_col) = source.position(range.end);
 
         Self {
             start: Position {
@@ -121,25 +156,6 @@ impl Span {
             length,
             source,
         }
-    }
-
-    fn calculate_position(source: &str, offset: usize) -> (usize, usize) {
-        let mut line = 1;
-        let mut col = 1;
-
-        for (i, ch) in source.char_indices() {
-            if i >= offset {
-                break;
-            }
-            if ch == '\n' {
-                line += 1;
-                col = 1;
-            } else {
-                col += 1;
-            }
-        }
-
-        (line, col)
     }
 
     pub fn get_line(&self) -> Option<Arc<str>> {
@@ -210,6 +226,38 @@ impl Span {
             start_offset: self.start_offset + self.length,
             length: 0,
             source: self.source.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Source;
+
+    /// What `Source::position` must agree with: a scan from the start.
+    fn scanned(source: &str, offset: usize) -> (usize, usize) {
+        let (mut line, mut col) = (1, 1);
+        for (i, ch) in source.char_indices() {
+            if i >= offset {
+                break;
+            }
+            if ch == '\n' {
+                line += 1;
+                col = 1;
+            } else {
+                col += 1;
+            }
+        }
+        (line, col)
+    }
+
+    #[test]
+    fn position_matches_a_scan() {
+        for text in ["", "\n", "ab\ncd\n\né€x\n  y", "no newline", "\n\nend"] {
+            let source = Source::from_raw(text);
+            for offset in 0..=text.len() + 2 {
+                assert_eq!(source.position(offset), scanned(text, offset), "{text:?} at {offset}");
+            }
         }
     }
 }
