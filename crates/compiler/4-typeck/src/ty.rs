@@ -222,6 +222,7 @@ pub struct TypeTable {
     pub cstr: TypeId,
     pub u8: TypeId,
     pub usize: TypeId,
+    pub char: TypeId,
 }
 
 impl Default for TypeTable {
@@ -242,6 +243,7 @@ impl Default for TypeTable {
             cstr: Id::new(0),
             u8: Id::new(0),
             usize: Id::new(0),
+            char: Id::new(0),
         };
         table.error = table.intern(Ty::Error);
         table.unit = table.intern(Ty::Unit);
@@ -258,6 +260,7 @@ impl Default for TypeTable {
         table.cstr = table.intern(Ty::CStr);
         table.u8 = table.intern(Ty::Int(IntTy::U8));
         table.usize = table.intern(Ty::Int(IntTy::USize));
+        table.char = table.intern(Ty::Char);
         table
     }
 }

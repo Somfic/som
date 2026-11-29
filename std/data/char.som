@@ -1,0 +1,78 @@
+// What a character or a byte is. Letters and their cases are ASCII's and Latin-1's
+// (`é`, `ß`): those of other alphabets aren't told apart yet.
+
+@for T in [char, u8] {
+    impl T {
+        /// A space, a tab, or a line break: `' '`, `'\t'`, `'\n'`, `'\r'`, and the vertical
+        /// tab and form feed.
+        pub fn is_space(self) -> bool = self == ' ' || (self >= '\t' && self <= '\r');
+
+        /// `'0'` to `'9'`.
+        pub fn is_digit(self) -> bool = self >= '0' && self <= '9';
+
+        pub fn is_alphanumeric(self) -> bool = self.is_alpha() || self.is_digit();
+    }
+}
+
+impl u8 {
+    /// `'a'` to `'z'`, or `'A'` to `'Z'`.
+    pub fn is_alpha(self) -> bool = self.is_lower() || self.is_upper();
+
+    pub fn is_upper(self) -> bool = self >= 'A' && self <= 'Z';
+
+    pub fn is_lower(self) -> bool = self >= 'a' && self <= 'z';
+
+    /// `'a'` as `'A'`; anything but a lowercase letter as it is.
+    pub fn to_upper(self) -> u8 = if self.is_lower() { self - 32 } else { self };
+
+    /// `'A'` as `'a'`; anything but an uppercase letter as it is.
+    pub fn to_lower(self) -> u8 = if self.is_upper() { self + 32 } else { self };
+}
+
+impl char {
+    /// A letter: ASCII's, or Latin-1's, `é`.
+    pub fn is_alpha(self) -> bool = self.is_lower() || self.is_upper();
+
+    /// `'A'` to `'Z'`, or `'À'` to `'Þ'` but `'×'`.
+    pub fn is_upper(self) -> bool = (self >= 'A' && self <= 'Z') || (self >= 'À' && self <= 'Þ' && self != '×');
+
+    /// `'a'` to `'z'`, or `'ß'` to `'ÿ'` but `'÷'`.
+    pub fn is_lower(self) -> bool = (self >= 'a' && self <= 'z') || (self >= 'ß' && self <= 'ÿ' && self != '÷');
+
+    /// `'é'` as `'É'`; anything without an uppercase form, `'ß'`, `'ÿ'`, as it is.
+    pub fn to_upper(self) -> char {
+        if self.is_lower() && self != 'ß' && self != 'ÿ' {
+            return (self as u32 - 32) as char;
+        }
+        self
+    }
+
+    /// `'É'` as `'é'`; anything but an uppercase letter as it is.
+    pub fn to_lower(self) -> char = if self.is_upper() { (self as u32 + 32) as char } else { self };
+
+    /// How many bytes it takes in UTF-8: 1 to 4.
+    pub fn len_utf8(self) -> usize {
+        let code = self as u32;
+        if code < 0x80 { 1 } else if code < 0x800 { 2 } else if code < 0x10000 { 3 } else { 4 }
+    }
+}
+
+/// Written as its UTF-8 bytes.
+impl Display for char {
+    prop display_len: usize = self.len_utf8();
+
+    fn display(&self, to: *u8) {
+        let code = *self as u32;
+        let len = self.len_utf8();
+        if len == 1 {
+            to.put(0, code as u8);
+            return;
+        }
+        // The first byte says how many follow; each after it holds 6 bits.
+        let mark: u32 = if len == 2 { 0xC0 } else if len == 3 { 0xE0 } else { 0xF0 };
+        to.put(0, (mark | (code >> (6 * (len - 1) as u32))) as u8);
+        for i in 1..len {
+            to.put(i, (0x80 | ((code >> (6 * (len - 1 - i) as u32)) & 0x3F)) as u8);
+        }
+    }
+}

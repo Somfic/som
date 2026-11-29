@@ -1,0 +1,7 @@
+// expect: error Parse
+
+/// Single quotes hold one character: text is in double quotes.
+fn main() -> i32 {
+    let b = 'ab';
+    0
+}

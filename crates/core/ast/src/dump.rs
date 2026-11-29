@@ -265,6 +265,7 @@ impl Dumper<'_> {
                 self.node("@const", |d| d.expr(value))
             }
             Expr::Int(n) => self.line(format!("int {n}")),
+            Expr::Char(c) => self.line(format!("char {c:?}")),
             Expr::Float(x) => self.line(format!("float {x:?}")),
             Expr::Bool(b) => self.line(format!("bool {b}")),
             Expr::Str(s) => self.line(format!("str {s:?}")),

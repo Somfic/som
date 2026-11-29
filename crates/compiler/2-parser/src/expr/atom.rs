@@ -32,6 +32,33 @@ impl Parser<'_> {
                 self.advance();
                 self.text_literal(&token)
             }
+            TokenKind::CharLit => {
+                let token = self.peek_token().clone();
+                self.advance();
+                self.char_literal(&token)
+            }
+            // `'ab'`: more than one character between single quotes, up to the next one on
+            // the line, as a character literal is.
+            TokenKind::SingleQuote => {
+                let line = self.current_span().start.line;
+                self.advance();
+                while !self.at(TokenKind::Eof)
+                    && !self.at(TokenKind::SingleQuote)
+                    && self.current_span().start.line == line
+                {
+                    self.advance();
+                }
+                self.eat(TokenKind::SingleQuote);
+                let span = self.span_from(&start);
+                let written = span.get_text().to_string();
+                let inner = written.trim_matches('\'');
+                self.error_at(
+                    span,
+                    msg!["a character literal holds one character"],
+                    msg!["for text, use double quotes: ", code(format!("\"{inner}\""))],
+                );
+                Expr::Char('\0')
+            }
             TokenKind::OpenBracket => self.parse_array_literal()?,
             TokenKind::Return | TokenKind::Break | TokenKind::Continue => {
                 self.parse_leave(&start)?

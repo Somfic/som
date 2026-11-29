@@ -151,7 +151,7 @@ fn token_type(visible: &[&Token], i: usize) -> Option<u32> {
         | TokenKind::True
         | TokenKind::False
         | TokenKind::None => NUMBER,
-        TokenKind::Text => STRING,
+        TokenKind::Text | TokenKind::CharLit => STRING,
         TokenKind::Primitive(_) => TYPE,
         TokenKind::Comment => COMMENT,
         // `*` is the pointer type after `:` or `->`.

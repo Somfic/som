@@ -35,6 +35,9 @@ struct Project {
     /// The analysis's diagnostics, by file: published with the tests' failures, again when
     /// the tests have run.
     diagnostics: HashMap<String, Vec<Diagnostic>>,
+    /// The open files' text as it was analyzed: where a file's differs now, the analysis is
+    /// from before the latest typing.
+    analyzed_text: HashMap<PathBuf, String>,
 }
 
 pub struct SomLanguageServer {
@@ -224,6 +227,7 @@ async fn analyze_root(client: &Client, state: &State, root: PathBuf, opened: Str
         every_system: true,
         ..Default::default()
     };
+    let analyzed_text = options.overlay.clone();
     let analyzed_root = root.clone();
     let Ok((analysis, importable)) = tokio::task::spawn_blocking(move || {
         let importable = som_driver::importable(&analyzed_root, &options);
@@ -261,6 +265,7 @@ async fn analyze_root(client: &Client, state: &State, root: PathBuf, opened: Str
             importable,
             files,
             diagnostics: by_file,
+            analyzed_text,
         },
     );
     drop(projects);
@@ -693,9 +698,11 @@ impl LanguageServer for SomLanguageServer {
         let Some(project) = project_of(&projects, &cursor.file) else {
             return Ok(None);
         };
-        // Right after a dot, the last analysis may be from before what's in front of it was
-        // typed, since it's only redone once typing pauses. Then it's done now, of the text
-        // without the dot and what's typed after it, so what's before it still parses.
+        // The last analysis may be from before the latest typing, since it's only redone once
+        // typing pauses: then the cursor can be past the end of what it parsed, and the
+        // variables just declared aren't found. Then it's done now. Right after a dot, of the
+        // text without the dot and what's typed after it, so what's before it still parses.
+        let stale = project.analyzed_text.get(Path::new(&cursor.file)) != Some(&cursor.text);
         let fresh = match dot_before_word(&cursor.text, cursor.offset) {
             Some(dot)
                 if receiver_before(&project.analysis, &cursor.file, &cursor.text, dot)
@@ -704,7 +711,9 @@ impl LanguageServer for SomLanguageServer {
                 let text = format!("{}{}", &cursor.text[..dot], &cursor.text[cursor.offset..]);
                 self.analyze_with(&cursor.file, text).await
             }
-            _ => None,
+            Some(_) => None,
+            None if stale => self.analyze_with(&cursor.file, cursor.text.clone()).await,
+            None => None,
         };
         let request = Request::new(
             fresh.as_ref().unwrap_or(&project.analysis),
