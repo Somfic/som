@@ -846,8 +846,7 @@ close_window();
 
 Shaders are written in som. A `@fragment` function, or a closure given where a shader is expected, is compiled to WGSL while compiling, along with everything it calls, and runs through WebGPU with the `wgpu` library that comes with som. `som build --emit wgsl` writes the WGSL out. `@vertex` shaders, meshes and compute kernels are in [shaders.md](shaders.md).
 
-```som
-use som::gpu;
+```som live
 use wgpu;
 
 /// Uniforms: what the program hands a shader each frame.
@@ -861,9 +860,9 @@ fn stripes(frag: Fragment, u: &Waves) -> Vec4 {
     vec4(k, k * 0.5, 1.0 - k, 1.0)
 }
 
-let mut gpu = wgpu::Gpu::open("shaders", 800, 450);
-let mut striped: wgpu::Shader<Waves> = wgpu::Shader::fragment(stripes);
-let mut overlay = wgpu::Shader::empty();
+let mut gpu = Gpu::open("shaders", 800, 450);
+let mut striped: Shader<Waves> = Shader::fragment(stripes);
+let mut overlay = Shader::empty();
 
 while gpu.frame() {
     let time = gpu.time();

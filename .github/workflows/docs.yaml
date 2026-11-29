@@ -1,0 +1,22 @@
+name: docs
+
+# The docs site (Somfic/som-docs) is built from this repo's readme and docs, and highlights
+# som with the VS Code grammar: when any of them change, it's told to build again.
+on:
+  push:
+    branches: [main]
+    paths:
+      - readme.md
+      - docs/**
+      - editors/vscode/syntaxes/**
+  workflow_dispatch:
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh api repos/Somfic/som-docs/dispatches -f event_type=docs
+        env:
+          # A fine-grained token for Somfic/som-docs with "Contents: read and write", which
+          # sending a repository dispatch needs. This repo's own token can't reach another repo.
+          GH_TOKEN: ${{ secrets.SOM_DOCS_TOKEN }}
