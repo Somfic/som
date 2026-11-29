@@ -1,0 +1,10 @@
+// expect: error NotOnImplTarget
+
+/// `File::create` gives a `File<Write>`: it has no `read_all`.
+use som::io;
+
+fn main() -> i32 {
+    let mut file = io::File::create("/tmp/som-never-read.txt") else return 1;
+    let text = file.read_all() else return 2;
+    0
+}

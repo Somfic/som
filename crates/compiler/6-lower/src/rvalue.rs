@@ -333,13 +333,17 @@ impl FnBuilder<'_, '_> {
             let operand = self.operand(value);
             let place = self.into_place(operand, value);
             let fields = (0..count)
-                .map(|i| Operand::Move(place.clone().project(Projection::Field(i))))
+                .map(|i| Operand::Copy(place.clone().project(Projection::Field(i))))
                 .collect();
-            return Rvalue::Struct {
-                ty,
-                variant: None,
-                fields,
-            };
+            let made = self.temp_read(ty, Rvalue::Struct { ty, variant: None, fields }, self.span(expr));
+            // What it was is given up whole, its fields now the new one's: never dropped, even
+            // where it has a `Drop`, as a file has.
+            if let Some(forget) = self.l.forget_func() {
+                let func = self.l.instance(forget, vec![from]);
+                let unit = self.l.mir.funcs[func].ret;
+                self.temp_read(unit, Rvalue::Call { func, args: vec![Operand::Move(place)] }, self.span(expr));
+            }
+            return Rvalue::Use(made);
         }
         let operand = self.number(value);
         if let Ty::Struct(def, _) = *self.l.mir.types.get(from)

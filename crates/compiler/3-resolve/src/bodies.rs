@@ -976,10 +976,35 @@ impl<'a> Resolver<'a> {
                 if self.lookup_qualified(path, Expect::Type).is_some() {
                     return None;
                 }
-                self.lookup_qualified(path, Expect::Struct)
+                // `io::Write`: of the enums in module `io`, the one variant of that name.
+                (self.lookup_qualified(path, Expect::Struct)).or_else(|| self.variant_in_module(path))
             }
         }?;
         matches!(self.names.def(found).kind, DefKind::Variant { .. }).then_some(found)
+    }
+
+    /// `io::Write`: the variant of that name of the one enum in the module the path starts
+    /// with that has one.
+    fn variant_in_module(&self, path: &Path) -> Option<DefId> {
+        let (last, modules) = path.segments.split_last()?;
+        let module = (self.modules.by_name.get(
+            modules.iter().map(|s| &*s.name).collect::<Vec<_>>().join("::").as_str(),
+        ))
+        .copied()
+        .or_else(|| {
+            let [only] = modules else { return None };
+            (self.cx.block_imports.iter().rev().map(|&(_, m)| m))
+                .chain(self.modules.imports[self.cx.module].iter().copied())
+                .find(|&m| self.ast.modules[m].name.rsplit("::").next() == Some(&*only.name))
+        })?;
+        let found: Vec<DefId> = (self.modules.with_reexports(std::iter::once(module)).into_iter())
+            .flat_map(|m| self.modules.items[m].values().copied().collect::<Vec<_>>())
+            .filter_map(|def| self.names.variant(def, &last.name))
+            .collect();
+        match found[..] {
+            [variant] => Some(variant),
+            _ => None,
+        }
     }
 
     fn resolve_type(&mut self, id: Id<TypeExpr>) {

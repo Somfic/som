@@ -1,0 +1,28 @@
+// expect: exit 1
+
+/// `self as Guard<Free>` of a type with a `Drop`: the fields go to the new state, and what it
+/// was is given up whole, so it's dropped once, as what it is at the end.
+enum Lock { Held, Free }
+
+struct Guard<L: Lock> { name: string, drops: &mut i32 }
+
+impl Guard<Held> {
+    fn take(name: string, drops: &mut i32) -> Guard<Held> = Guard { name, drops };
+    fn release(self) -> Guard<Free> = self as Guard<Free>;
+}
+
+impl<L: Lock> Drop for Guard<L> {
+    fn drop(&mut self) {
+        *.drops = *.drops + 1;
+    }
+}
+
+fn main() -> i32 {
+    let mut drops = 0;
+    {
+        let held = Guard::take("door", &mut drops);
+        let free = held.release();
+        if free.name != "door" { return 100; }
+    }
+    drops
+}
