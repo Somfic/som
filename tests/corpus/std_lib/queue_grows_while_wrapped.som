@@ -1,0 +1,28 @@
+// expect: exit 0
+
+/// A queue that grows after its head has moved round keeps its values in the order they
+/// went in: those that had wrapped round to the start of its room still follow the rest.
+fn main() -> i32 {
+    let mut queue: Queue<u64> = Queue::empty();
+    let mut next_in: u64 = 0;
+    let mut next_out: u64 = 0;
+    // Two in, one out: it grows again and again, its head somewhere along each time.
+    for _ in 0..1000 {
+        queue.enqueue(next_in);
+        queue.enqueue(next_in + 1);
+        next_in = next_in + 2;
+        let value = queue.dequeue() else return 1;
+        if value != next_out {
+            return 2;
+        }
+        next_out = next_out + 1;
+    }
+    while !queue.is_empty {
+        let value = queue.dequeue() else return 3;
+        if value != next_out {
+            return 4;
+        }
+        next_out = next_out + 1;
+    }
+    if next_out == next_in { 0 } else { 5 }
+}
