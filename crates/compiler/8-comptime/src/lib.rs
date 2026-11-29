@@ -40,6 +40,21 @@ pub fn evaluate(mir: &Mir, inits: &[FuncId]) -> (Vec<Option<ConstKind>>, Vec<Com
     (values, deduplicated(state.errors))
 }
 
+/// What calling `func` with `args` gives while compiling, for a call in a type written
+/// `call` at `span`: `@channels(Alpha::Translucent)`. `None` if it can't be worked out, and
+/// why. `mir` need only have what it runs.
+pub fn call(
+    mir: &Mir,
+    func: FuncId,
+    args: &[Const],
+    call: &str,
+    span: &Span,
+) -> (Option<ConstKind>, Vec<ComptimeError>) {
+    let mut state = State::new(mir);
+    let value = state.call(func, args, call, span);
+    (value, deduplicated(state.errors))
+}
+
 /// Works out every initializer the program uses, and puts their values in its place. If
 /// one can't be worked out, says why, and leaves the program as it was.
 /// Each `mem::size_of<T>()` gives `T`'s size, as C lays it out.
@@ -243,6 +258,50 @@ impl<'m> State<'m> {
         };
         self.results.insert(init, result.clone());
         result.ok_or(Stop::Quiet)
+    }
+}
+
+impl State<'_> {
+    /// Like [`State::init`], for a call in a type: the outermost thing being worked out is
+    /// the call, `call`, where it's written, `span`.
+    fn call(&mut self, func: FuncId, args: &[Const], call: &str, span: &Span) -> Option<ConstKind> {
+        let mir = self.mir;
+        let mut machine = Machine::new(self);
+        let result = (args.iter())
+            .map(|arg| machine.constant(arg, span))
+            .collect::<Result<Vec<_>, _>>()
+            .and_then(|values| machine.run_with(func, values));
+        let mut trace = machine.trace();
+        let result = result.map_err(|stop| match stop {
+            Stop::Report(fault, at) => Stop::Report(fault, machine.blame(at)),
+            stop => stop,
+        });
+        let mut trace = trace.split_off(machine.std_frames());
+        // The function itself is the call in the type.
+        trace.pop();
+        trace.push(Working {
+            name: call.to_string(),
+            span: span.clone(),
+            call: false,
+        });
+        let result = result.map(|value| machine.bake(&value, mir.funcs[func].ret));
+        match result {
+            Ok(Ok(kind)) => Some(kind),
+            Ok(Err((what, _))) => {
+                self.errors.push(ComptimeError::ConstHoldsMemory {
+                    name: call.to_string(),
+                    part: None,
+                    what,
+                    span: span.clone(),
+                });
+                None
+            }
+            Err(Stop::Report(fault, at)) => {
+                self.errors.push(fault.into_error(at, trace));
+                None
+            }
+            Err(Stop::Quiet) => None,
+        }
     }
 }
 
