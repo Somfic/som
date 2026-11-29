@@ -370,6 +370,46 @@ constant runs is decided by lowering, not typeck, so a typeck-side "what it call
 dispatch, drop glue and listeners; and a constant's value feeds back into the whole program's
 types anyway. A program that needs no computed constant in a type is checked once.
 
+### 4.4b Calls in types
+
+**Done.** A type argument, or an array's length, can be a call worked out while compiling,
+so what a type is made of can follow from its value parameters:
+
+```som
+pub enum Alpha { Opaque, Translucent }
+fn channels(alpha: Alpha) -> usize = 4 if alpha == Alpha::Translucent else 3;
+pub type Color<A: Alpha = Alpha::Opaque> = distinct Vector<@channels(A), f32>;
+
+let solid = vec3(0.1, 0.2, 0.3) as Color;                          // a Vector<3, f32>
+let glass = vec4(0.1, 0.2, 0.3, 0.5) as Color<Alpha::Translucent>; // a Vector<4, f32>
+```
+
+Also `[f32; @channels(A)]`, `struct Buf<N: usize> { b: [u8; @double(N)] }`,
+`fn f<N: usize>() -> [i32; @next_pow2(N)]` and `[i32; @f(3)]`. The arguments are what a type
+argument can be: numbers, `true` and `false`, variants, value parameters, constants, `N + 1`,
+and other calls. Written without its `@`, `f(3)` is an error whose fix adds it.
+
+- *Typeck.* `@f(A)` is `Ty::Call(f, [A])`. The function can't be generic, its parameters'
+  types and what it gives are written, and what it gives is an integer, a `bool` or an enum
+  whose variants hold nothing (`TypeCallNotFunction`, `TypeCallNotValue`). Once every argument
+  is a value, `TypeTable::normalize` makes it the value it gives, keyed by the function and
+  the arguments (`TypeCall`): equal calls give the same value, so `Buf<@double(2)>` is
+  `Buf<4>`. Before that's worked out it's the error type, and the call is noted in the table
+  (`TypeTable::unknown_calls`), as a constant not worked out yet is noted as *needed*. A call
+  whose arguments aren't all known yet, `@f(N)` in a generic function, stays a call: it
+  unifies with the same call, and with a value once worked out.
+- *In rounds.* The driver works out the calls a round needed alongside its constants
+  (`work_out_calls`): `som_lower::lower_call` lowers the function and what it runs, the borrow
+  checker checks it, and `som_comptime::call` runs it on the arguments. A negative number is
+  `TypeCallNotValue`; one needed to work itself out, `TypeCallCycle`.
+- *Per instance.* A call only an instance has, `@next_pow2(M + 1)` in `inner<9>` reached
+  through `outer<9>`, is met by lowering, which checks generic code once. Lowering notes it in
+  its table the same way; the driver works it out into `Typed`'s table and lowers again
+  (`lower_rounds`). A program with none is lowered once.
+
+The prover doesn't know what a call gives in generic code: `cells[0]` of an
+`[i32; @double(N)]` there is `Unproven`.
+
 ### 4.5 `@for` and `@if` inside function bodies
 
 The body of an `@for` is **checked once per iteration**, with the loop variable bound as a
@@ -511,7 +551,7 @@ impl<T> Pair<T> {
 - *Types in conditions.* In an `@if`'s condition (in a body, too) a type can be compared with
   another: `T == f32`, `T != Point`. A primitive is parsed as `Expr::Type`; a name that's a
   type and not a value resolves to the type. Known once `T` is: for each instance, or at a
-  member's use. A generic struct named without arguments (`Pair`) is any `Pair`. A type
+  member's use. An enum value parameter compares with a variant, `@if A == Alpha::Translucent`. A generic struct named without arguments (`Pair`) is any `Pair`. A type
   compared with a value is `TypeNotCompared`.
 - *Each member is checked generically, quietly*: for its type, which a `prop` without one
   gets from its body. Its errors are dropped and it's marked per instance; the member, whole,
@@ -717,6 +757,7 @@ struct definitions, so `@size_of` can use that.
 | `ConstHoldsMemory` | comptime | 1 |
 | `ConstNeededTooEarly` | typeck | 1, gone in 4 (gone) |
 | `ConstFailed` | comptime | 1 |
+| `TypeCallNotFunction`, `TypeCallNotValue`, `TypeCallCycle` | typeck, driver | calls in types |
 
 ---
 
