@@ -1,5 +1,6 @@
 use crate::{Id, Ident, Path, TypeExpr};
 
+#[derive(Clone)]
 pub enum Expr {
     Hole,
     /// `f32` in `@if T == f32`. Only a primitive: a name, `T` or `Point`, is an
@@ -134,11 +135,13 @@ pub enum Part {
     Value(Id<Expr>),
 }
 
+#[derive(Clone)]
 pub struct Arm {
     pub pattern: Id<Pattern>,
     pub body: Id<Expr>,
 }
 
+#[derive(Clone)]
 pub enum Pattern {
     Wildcard,
     /// A bare name that's one of an enum's variants, like `Empty`, is that variant instead;
@@ -162,6 +165,7 @@ pub enum Pattern {
     },
 }
 
+#[derive(Clone)]
 pub enum PatternFields {
     Unit,
     Tuple(Vec<Id<Pattern>>),
@@ -196,6 +200,7 @@ pub enum BinOp {
     ShiftRight,
 }
 
+#[derive(Clone)]
 pub enum Stmt {
     Use(crate::Use),
     /// Its value can't name the function's locals.

@@ -24,6 +24,8 @@ pub(crate) struct Stopped;
 
 pub(crate) struct Passes<'a> {
     options: &'a Options,
+    /// The standard library, checked once, which the program was loaded after.
+    pub library: Option<&'a crate::Library>,
     on_error: OnError,
     pub errors: Vec<Error>,
     pub warnings: Vec<Warning>,
@@ -42,6 +44,7 @@ impl<'a> Passes<'a> {
     pub fn new(options: &'a Options, on_error: OnError) -> Self {
         Passes {
             options,
+            library: None,
             on_error,
             errors: Vec::new(),
             warnings: Vec::new(),
@@ -80,7 +83,10 @@ impl<'a> Passes<'a> {
         self.warnings
             .extend(left_out.into_iter().map(Warning::Unavailable));
         ast.settle_enum_value_params();
-        let (names, mut resolve_errors) = time("resolve", || som_resolve::resolve(&ast));
+        let (names, mut resolve_errors) = time("resolve", || match self.library {
+            Some(library) => som_resolve::resolve_after(&ast, &library.resolved),
+            None => som_resolve::resolve(&ast),
+        });
         suggest_imports(&ast, &mut resolve_errors, self.options);
         let inferred = targets::infer(&ast, &names);
         let cant_run = targets::check_entries(&ast, &names, &inferred, checking);

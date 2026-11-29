@@ -17,35 +17,77 @@ impl<'a> Resolver<'a> {
         self.resolve_aliases();
         self.resolve_supers();
         // Impl blocks, counted in the order `collect_methods` saw them.
-        let mut impl_index = 0;
-        for (m, module) in ast.modules.iter().enumerate() {
+        let mut impl_index = self.count_before(|item| matches!(item, Item::Impl(_)));
+        for (m, module) in ast.modules.iter().enumerate().skip(self.from.modules) {
             self.cx.module = m;
-            for item in &module.items {
-                match item {
-                    Item::Func(id) => self.resolve_func(*id),
-                    Item::Extern(block) => block.funcs.iter().for_each(|&id| self.resolve_func(id)),
-                    Item::Impl(block) => {
-                        self.resolve_impl(impl_index, block);
-                        impl_index += 1;
-                    }
-                    Item::Trait(id) => self.resolve_trait(*id),
-                    Item::Struct(id) => self.resolve_struct(*id),
-                    Item::Const(id) => {
-                        self.cx.type_params.clear();
-                        self.resolve_const(&ast.consts[*id]);
-                    }
-                    Item::Alias(_) | Item::Use(_) => {}
+            for (i, item) in module.items.iter().enumerate() {
+                let index = matches!(item, Item::Impl(_)).then_some(impl_index);
+                // An item with a `@for` over a generic `T` is resolved again by a unit loaded
+                // after this one, for its structs' copies, naming what it named now.
+                let defs = self.names.defs.slots();
+                self.cx.copied = false;
+                self.resolve_item(item, index);
+                if self.cx.copied {
+                    self.names.replays.push(crate::names::Replay {
+                        module: m,
+                        item: i,
+                        impl_index: index,
+                        defs: defs..self.names.defs.slots(),
+                    });
                 }
+                impl_index += index.is_some() as usize;
             }
         }
         self.check_consts();
         self.check_test_calls();
     }
 
+    fn resolve_item(&mut self, item: &'a Item, impl_index: Option<usize>) {
+        let ast = self.ast;
+        match item {
+            Item::Func(id) => self.resolve_func(*id),
+            Item::Extern(block) => block.funcs.iter().for_each(|&id| self.resolve_func(id)),
+            Item::Impl(block) => {
+                self.resolve_impl(impl_index.expect("an impl block's index"), block);
+            }
+            Item::Trait(id) => self.resolve_trait(*id),
+            Item::Struct(id) => self.resolve_struct(*id),
+            Item::Const(id) => {
+                self.cx.type_params.clear();
+                self.resolve_const(&ast.consts[*id]);
+            }
+            Item::Alias(_) | Item::Use(_) => {}
+        }
+    }
+
+    /// How many of the items before this unit's are `which`: where its own are counted from.
+    fn count_before(&self, which: impl Fn(&Item) -> bool) -> usize {
+        (self.ast.modules[..self.from.modules].iter())
+            .flat_map(|m| &m.items)
+            .filter(|&item| which(item))
+            .count()
+    }
+
+    /// The earlier unit's items with a `@for` over a generic `T`, resolved again for the
+    /// copies of this unit's structs: what was defined before is handed out again, in order,
+    /// and only the new copies define anything new.
+    pub(crate) fn replay_copies(&mut self, base: &crate::Resolved) {
+        let ast = self.ast;
+        for replay in &base.names.replays {
+            self.cx.module = replay.module;
+            self.names.replay(replay.defs.clone());
+            let errors = self.errors.len();
+            self.resolve_item(&ast.modules[replay.module].items[replay.item], replay.impl_index);
+            // Said, if at all, when the unit was resolved.
+            self.errors.truncate(errors);
+            self.names.stop_replaying();
+        }
+    }
+
     /// Nothing names a `@test`: the test runner is what calls it.
     fn check_test_calls(&mut self) {
         let ast = self.ast;
-        for (id, _) in ast.exprs.iter() {
+        for (id, _) in ast.exprs.iter().skip(self.from.exprs) {
             let Some(def) = self.names.expr(id) else {
                 continue;
             };
@@ -110,8 +152,8 @@ impl<'a> Resolver<'a> {
     fn resolve_aliases(&mut self) {
         let ast = self.ast;
         // In the order `collect_items` saw them.
-        let mut alias_index = 0;
-        for (m, module) in ast.modules.iter().enumerate() {
+        let mut alias_index = self.count_before(|item| matches!(item, Item::Alias(_)));
+        for (m, module) in ast.modules.iter().enumerate().skip(self.from.modules) {
             self.cx.module = m;
             for item in &module.items {
                 let Item::Alias(alias) = item else {
@@ -201,7 +243,7 @@ impl<'a> Resolver<'a> {
     /// `C::Item` of a `C: IndexMut` is `Index`'s, wherever the two are written.
     fn resolve_supers(&mut self) {
         let ast = self.ast;
-        for (m, module) in ast.modules.iter().enumerate() {
+        for (m, module) in ast.modules.iter().enumerate().skip(self.from.modules) {
             self.cx.module = m;
             for item in &module.items {
                 if let Item::Trait(id) = item {
@@ -462,7 +504,7 @@ impl<'a> Resolver<'a> {
             }
             // `@for f in T`, over a generic type: each struct's copy, where it's written.
             Stmt::Expr(_) if let Some(per_type) = self.ast.per_type.get(&id) => {
-                self.resolve_copies(per_type.arms.iter().map(|&(_, arm)| arm));
+                self.resolve_copies(&per_type.arms);
             }
             Stmt::Expr(expr) => self.resolve_expr(*expr),
             Stmt::Loop { body } => self.resolve_stmts(body),
@@ -514,10 +556,15 @@ impl<'a> Resolver<'a> {
 
     /// The copies made for each type of a generic one are the same text: what's wrong is
     /// said for the first.
-    fn resolve_copies(&mut self, copies: impl Iterator<Item = Id<Expr>>) {
-        for (k, copy) in copies.enumerate() {
+    fn resolve_copies(&mut self, copies: &[(Id<som_ast::Struct>, Id<Expr>)]) {
+        self.cx.copied = true;
+        for (k, &(strukt, copy)) in copies.iter().enumerate() {
             let before = self.errors.len();
+            // A later unit's struct's copy: new, where the rest is resolved again.
+            let fresh = strukt.id >= self.from.structs && self.from.structs > 0;
+            self.names.fresh += fresh as usize;
             self.resolve_expr(copy);
+            self.names.fresh -= fresh as usize;
             if k > 0 {
                 self.errors.truncate(before);
             }
@@ -687,7 +734,7 @@ impl<'a> Resolver<'a> {
                 if let Some(per_type) = self.ast.per_type_constructs.get(&id) =>
             {
                 args.iter().for_each(|&arg| self.resolve_type(arg));
-                self.resolve_copies(per_type.arms.iter().map(|&(_, copy)| copy));
+                self.resolve_copies(&per_type.arms);
             }
             // A copy of one: the struct it's written for, whatever its name says here.
             Expr::Construct {
@@ -734,7 +781,7 @@ impl<'a> Resolver<'a> {
                 if let Some(per_type) = self.ast.per_type_matches.get(&id) =>
             {
                 self.resolve_expr(*scrutinee);
-                self.resolve_copies(per_type.arms.iter().map(|&(_, copy)| copy));
+                self.resolve_copies(&per_type.arms);
             }
             // `else e => …`: `e` is only seen in what comes after the `=>`.
             Expr::Recover {

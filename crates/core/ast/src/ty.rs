@@ -1,5 +1,6 @@
 use crate::{BinOp, Id, Ident, Path};
 
+#[derive(Clone)]
 pub enum TypeExpr {
     Unit,
     Primitive(Primitive),

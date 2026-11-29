@@ -11,7 +11,7 @@ impl Resolver<'_> {
     /// running it, which finds a loop through functions then.
     pub(crate) fn check_consts(&mut self) {
         let ast = self.ast;
-        for (id, c) in ast.consts.iter() {
+        for (id, c) in ast.consts.iter().skip(self.from.consts) {
             let mut seen = HashSet::new();
             let mut todo = vec![c.value];
             'search: while let Some(expr) = todo.pop() {

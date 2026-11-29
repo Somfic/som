@@ -176,7 +176,7 @@ impl Resolver<'_> {
                 [name, snake.as_str()]
                     .into_iter()
                     .find(|n| {
-                        items.get(n).is_some_and(|&d| {
+                        items.get(*n).is_some_and(|&d| {
                             self.fits(d, expect) && !self.hidden_foreign(d, index)
                         })
                     })

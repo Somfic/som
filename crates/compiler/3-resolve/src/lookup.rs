@@ -119,10 +119,10 @@ impl<'a> Resolver<'a> {
 
     /// The library `path` names something of, `c` in `c::puts`, if this module has no
     /// `extern` for it.
-    fn undeclared_library(&self, path: &Path) -> Option<&'a str> {
+    fn undeclared_library(&self, path: &Path) -> Option<&str> {
         let (module, _) = self.module_prefix(&path.segments)?;
         let library = self.modules.libraries.get(&module)?;
-        (!self.modules.declared[self.cx.module].contains(&module)).then_some(*library)
+        (!self.modules.declared[self.cx.module].contains(&module)).then_some(&**library)
     }
 
     /// `module::item`, `Struct::method`, or `module::Struct::method`.

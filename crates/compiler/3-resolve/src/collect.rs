@@ -10,10 +10,11 @@ use crate::{Expect, ResolveError, Resolver};
 
 impl<'a> Resolver<'a> {
     pub(crate) fn collect_modules(&mut self) {
-        for (index, module) in self.ast.modules.iter().enumerate() {
-            self.modules.by_name.insert(&module.name, index);
+        let from = self.from.modules;
+        for (index, module) in self.ast.modules.iter().enumerate().skip(from) {
+            self.modules.by_name.insert(module.name.clone(), index);
         }
-        for (index, module) in self.ast.modules.iter().enumerate() {
+        for (index, module) in self.ast.modules.iter().enumerate().skip(from) {
             for item in &module.items {
                 let Item::Use(u) = item else { continue };
                 let Some(&used) = self.modules.by_name.get(u.path.to_string().as_str()) else {
@@ -31,7 +32,7 @@ impl<'a> Resolver<'a> {
 
     pub(crate) fn collect_items(&mut self) {
         let ast = self.ast;
-        for (m, module) in ast.modules.iter().enumerate() {
+        for (m, module) in ast.modules.iter().enumerate().skip(self.from.modules) {
             for item in &module.items {
                 match item {
                     Item::Func(id) => self.define_func(*id, m, true),
@@ -56,7 +57,10 @@ impl<'a> Resolver<'a> {
                 }
             }
         }
-        self.bind_lang_items();
+        // The language's items are the standard library's, bound when it was resolved.
+        if self.from.modules == 0 {
+            self.bind_lang_items();
+        }
         self.collect_listeners();
         self.collect_tests();
     }
@@ -70,7 +74,7 @@ impl<'a> Resolver<'a> {
             let kind = DefKind::Variant { strukt: id, index };
             let variant = self.define_at(&v.name, kind, m);
             self.names.push_variant(id, variant);
-            self.modules.variant_names[m].insert(&v.name.name);
+            self.modules.variant_names[m].insert(v.name.name.clone());
         }
     }
 
@@ -163,7 +167,7 @@ impl<'a> Resolver<'a> {
             .flatten()
             .collect();
         let (mut own, mut std) = (Vec::new(), Vec::new());
-        for (id, func) in ast.funcs.iter() {
+        for (id, func) in ast.funcs.iter().skip(self.from.funcs) {
             for event in &func.listens {
                 if &*event.name != som_lang::FAIL_EVENT {
                     self.errors.push(ResolveError::UnknownEvent {
@@ -186,8 +190,11 @@ impl<'a> Resolver<'a> {
                 }
             }
         }
-        self.names
-            .set_fail_listeners(if own.is_empty() { std } else { own });
+        // After the standard library, its listeners are there already.
+        if !own.is_empty() || self.from.funcs == 0 {
+            self.names
+                .set_fail_listeners(if own.is_empty() { std } else { own });
+        }
     }
 
     /// The `@test` functions. A test is a function of its own: the runner calls it, nothing
@@ -202,8 +209,8 @@ impl<'a> Resolver<'a> {
             })
             .flatten()
             .collect();
-        let mut tests = Vec::new();
-        for (id, func) in ast.funcs.iter().filter(|(_, func)| func.test) {
+        let mut tests = self.names.tests().to_vec();
+        for (id, func) in (ast.funcs.iter().skip(self.from.funcs)).filter(|(_, func)| func.test) {
             match methods.contains(&id) || func.in_trait {
                 true => self.errors.push(ResolveError::TestIsMethod {
                     span: func.name.span.clone(),
@@ -238,7 +245,7 @@ impl<'a> Resolver<'a> {
 
     fn add_item(&mut self, module: usize, name: &'a Ident, def: DefId) {
         let Some(&previous) = self.modules.items[module].get(&*name.name) else {
-            self.modules.items[module].insert(&name.name, def);
+            self.modules.items[module].insert(name.name.clone(), def);
             return;
         };
         // Functions can share a name: a call picks the one whose types fit.
@@ -253,7 +260,7 @@ impl<'a> Resolver<'a> {
 
     pub(crate) fn collect_methods(&mut self) {
         let ast = self.ast;
-        for (m, module) in ast.modules.iter().enumerate() {
+        for (m, module) in ast.modules.iter().enumerate().skip(self.from.modules) {
             self.cx.module = m;
             for item in &module.items {
                 if let Item::Impl(block) = item {

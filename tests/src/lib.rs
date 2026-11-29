@@ -33,7 +33,11 @@ pub fn run_case(path: &str) {
         },
         ..Default::default()
     };
-    let result = som_driver::check(path, &options);
+    // The standard library, checked once for every case (`SOM_CORPUS_WHOLE=1`: with each).
+    let result = match library(&options) {
+        Some(library) => som_driver::check_on(path, &options, library),
+        None => som_driver::check(path, &options),
+    };
 
     if let Ok(checked) = &result {
         let problems = checked.mir.validate();
@@ -83,6 +87,25 @@ pub fn run_case(path: &str) {
             panic!("expected success, got errors:\n{}", describe(&errors))
         }
     }
+}
+
+/// The standard library for the cases' system, checked once.
+fn library(options: &som_driver::Options) -> Option<&'static som_driver::Library> {
+    static LIBRARY: std::sync::OnceLock<Option<som_driver::Library>> = std::sync::OnceLock::new();
+    if std::env::var_os("SOM_CORPUS_WHOLE").is_some() {
+        return None;
+    }
+    let library = LIBRARY.get_or_init(|| {
+        let options = som_driver::Options {
+            toolchain: options.toolchain.clone(),
+            ..Default::default()
+        };
+        match som_driver::Library::check(&options) {
+            Ok(library) => Some(library),
+            Err(Failed { errors, .. }) => panic!("the standard library has errors:\n{}", describe(&errors)),
+        }
+    });
+    library.as_ref()
 }
 
 /// Builds the program from its C and runs it: what it exited with.

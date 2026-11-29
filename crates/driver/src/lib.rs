@@ -118,6 +118,62 @@ pub fn check(path: &Path, options: &Options) -> Result<Checked, Failed> {
     check_loaded(ast, options)
 }
 
+/// The standard library, loaded and checked once for a system, for programs to be checked
+/// after it ([`check_on`]) without checking it again.
+pub struct Library {
+    ast: som_ast::Ast,
+    resolved: som_resolve::Resolved,
+    toolchain: toolchain::Toolchain,
+}
+
+impl Library {
+    /// The standard library for `options`' system.
+    pub fn check(options: &Options) -> Result<Library, Failed> {
+        let failed = |errors: Vec<Error>| Failed {
+            errors,
+            warnings: Vec::new(),
+        };
+        let (mut ast, errors) = timings::time("load std", || load::load_std(&options.toolchain));
+        if !errors.is_empty() {
+            return Err(failed(errors.into_iter().map(Error::Load).collect()));
+        }
+        ast.settle_enum_value_params();
+        let (resolved, errors) = timings::time("resolve std", || som_resolve::resolve_unit(&ast));
+        if !errors.is_empty() {
+            return Err(failed(errors.into_iter().map(Error::Resolve).collect()));
+        }
+        Ok(Library {
+            ast,
+            resolved,
+            toolchain: options.toolchain.clone(),
+        })
+    }
+}
+
+/// Like [`check`], with the standard library from `library`, checked for the same system.
+pub fn check_on(path: &Path, options: &Options, library: &Library) -> Result<Checked, Failed> {
+    debug_assert_eq!(library.toolchain.target, options.toolchain.target);
+    let (ast, errors) = timings::time("load", || load::load_on(&library.ast, path, &options.toolchain));
+    if !errors.is_empty() {
+        return Err(Failed {
+            errors: errors.into_iter().map(Error::Load).collect(),
+            warnings: Vec::new(),
+        });
+    }
+    let mut passes = Passes::new(options, OnError::Stop);
+    passes.library = Some(library);
+    match check_passes(ast, options, &mut passes) {
+        Ok(checked) => Ok(Checked {
+            warnings: passes.warnings,
+            ..checked
+        }),
+        Err(Stopped) => Err(Failed {
+            errors: passes.errors,
+            warnings: passes.warnings,
+        }),
+    }
+}
+
 /// Runs every check on a program that loaded without errors.
 pub fn check_loaded(ast: Ast, options: &Options) -> Result<Checked, Failed> {
     let mut passes = Passes::new(options, OnError::Stop);
