@@ -28,7 +28,7 @@ impl Copy for Surface {}
 /// A light: where it is, and its colour times how bright.
 struct Light {
     pub at: Vec3,
-    pub colour: Color,
+    pub colour: LinearColor,
 }
 
 impl Copy for Light {}
@@ -38,7 +38,7 @@ struct Scene {
     pub model: Mat4,
     pub view_projection: Mat4,
     pub eye: Vec3,
-    pub albedo: Color,
+    pub albedo: LinearColor,
     pub metallic: f32,
     pub roughness: f32,
     pub lights: [Light; LIGHTS],
@@ -70,9 +70,9 @@ fn visible(n_v: f32, n_l: f32, roughness: f32) -> f32 {
 }
 
 /// How much light the surface reflects at angle `cos` rather than takes in (Schlick).
-fn fresnel(cos: f32, f0: Color) -> Color {
+fn fresnel(cos: f32, f0: LinearColor) -> LinearColor {
     let k = (1.0 - cos).max(0.0).pow(5.0);
-    f0 + (Color::WHITE - f0) * k
+    f0 + (linear(1.0, 1.0, 1.0) - f0) * k
 }
 
 @fragment
@@ -81,8 +81,8 @@ fn shade(surface: Surface, s: &Scene) -> Color<4> {
     let v = (s.eye - surface.world).normalized;
     let n_v = n.dot(v).max(0.0001);
     // What a head-on reflection keeps: 4% for most things, the metal's colour for metal.
-    let f0 = rgb(0.04, 0.04, 0.04).mix(s.albedo, s.metallic);
-    let mut light = Color::BLACK;
+    let f0 = linear(0.04, 0.04, 0.04).mix(s.albedo, s.metallic);
+    let mut light = linear(0.0, 0.0, 0.0);
     for lamp in s.lights {
         let to = lamp.at - surface.world;
         let far = to.length;
@@ -92,7 +92,7 @@ fn shade(surface: Surface, s: &Scene) -> Color<4> {
         let f = fresnel(h.dot(v).max(0.0), f0);
         let specular = f * (distribution(n.dot(h).max(0.0), s.roughness) * visible(n_v, n_l, s.roughness) / (4.0 * n_v * n_l + 0.0001));
         // What isn't reflected is taken in, and metal takes in nothing.
-        let taken = (Color::WHITE - f) * (1.0 - s.metallic);
+        let taken = (linear(1.0, 1.0, 1.0) - f) * (1.0 - s.metallic);
         let diffuse = taken * s.albedo / PI;
         let arriving = lamp.colour * (n_l / (far * far));
         light = light + (diffuse + specular) * arriving;
@@ -146,8 +146,8 @@ fn main() {
         let eye = vec3(0.0, 0.0, 11.0);
         let view = Mat4::look_at(eye, vec3(0.0), vec3(0.0, 1.0, 0.0));
         let view_projection = Mat4::perspective(0.7, aspect, 0.1, 100.0) * view;
-        let colours = [rgb(60.0, 50.0, 40.0), rgb(30.0, 40.0, 60.0), rgb(50.0, 50.0, 50.0), rgb(40.0, 25.0, 20.0)];
-        let mut lights = [Light { at: vec3(0.0), colour: Color::BLACK }; LIGHTS];
+        let colours = [linear(60.0, 50.0, 40.0), linear(30.0, 40.0, 60.0), linear(50.0, 50.0, 50.0), linear(40.0, 25.0, 20.0)];
+        let mut lights = [Light { at: vec3(0.0), colour: linear(0.0, 0.0, 0.0) }; LIGHTS];
         for i in 0..LIGHTS {
             let angle = time * 0.6 + i as f32 * PI / 2.0;
             let at = vec3(7.0 * angle.cos(), 3.0 * (angle * 0.7).sin(), 6.0 + 2.0 * angle.sin());
@@ -161,7 +161,7 @@ fn main() {
                     model: Mat4::translation(at) * Mat4::rotation_y(time * 0.3),
                     view_projection,
                     eye,
-                    albedo: if row == 0 { rgb(1.0, 0.78, 0.34) } else { rgb(0.75, 0.1, 0.12) },
+                    albedo: if row == 0 { linear(1.0, 0.78, 0.34) } else { linear(0.75, 0.1, 0.12) },
                     metallic: if row == 0 { 1.0 } else { 0.0 },
                     roughness: 0.12 + column as f32 * 0.2,
                     lights,

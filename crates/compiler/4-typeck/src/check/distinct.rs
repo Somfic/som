@@ -71,6 +71,15 @@ impl Checker<'_> {
     ) -> Option<TypeId> {
         let (left, right) = (self.distinct_of(lhs), self.distinct_of(rhs));
         let (ty, def, inner) = left.or(right)?;
+        // Both of it: the same one, arguments and all, so a `Color<3, Linear>` doesn't add to a
+        // `Color<3, Screen>` though both are made like a `Vec3`.
+        if let (Some((l, ld, _)), Some((r, rd, _))) = (left, right)
+            && ld == rd
+            && self.u.unify(l, r).is_err()
+        {
+            self.invalid_operands(id, op, lhs, rhs);
+            return Some(self.u.table.error);
+        }
         let number = |c: &Self, t: TypeId| {
             matches!(c.u.shallow_ty(t), Ty::Int(_) | Ty::Float(_) | Ty::Error)
                 || matches!(

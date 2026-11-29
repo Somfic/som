@@ -1,0 +1,15 @@
+// expect: error InvalidOperands
+
+/// A distinct type's operators take two of the same one, arguments and all: a `Shade<Linear>`
+/// and a `Shade<Screen>` are both made like a `Vec3`, but don't add.
+enum Light { Linear, Screen }
+
+type Shade<L: Light = Light::Screen> = distinct Vector<3, f32>;
+
+fn main() -> i32 {
+    let screen = vec3(0.5, 0.5, 0.5) as Shade;
+    let linear = vec3(0.2, 0.2, 0.2) as Shade<Light::Linear>;
+    let same = linear + linear;
+    let mixed = linear + screen;
+    0
+}

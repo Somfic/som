@@ -412,10 +412,16 @@ WGSL's own; on the CPU, ordinary code.
   `Color<4>`, so lighting worked out in a `Color` never touches an alpha by mistake;
   `c.with_alpha(0.5)` gives one, `c4.rgb` leaves it out. Their swizzles go by `rgb` (and `a`):
   two letters a `Vec2`, three a `Color`, four a `Color<4>`. `rgb(…)` makes a `Color`, `rgba(…)`
-  a `Color<4>`. A plain vector has no `rgb`: that's a colour's.
-- **Tone mapping and gamma**: `c.reinhard()` and `c.aces()` ease light of any brightness into
-  0 to 1, and `c.to_screen()` gives it as the screen shows it (each channel to the power of
-  1 / 2.2): `c.aces().to_screen().with_alpha(1.0)`.
+  a `Color<4>`, and `hsv(…)` and `oklch(…)` one from a hue. A plain vector has no `rgb`: that's
+  a colour's.
+- **Screen colours and light**: which space a colour's amounts are in is part of its type,
+  `Color<N, S: ColorSpace = Screen>`. A plain `Color` is what the screen shows: what `rgb` and
+  hex codes make, and what a shader gives. A `LinearColor`, made by `linear(r, g, b)`, is light
+  in physical amounts, which adds and scales as light does: what lighting is worked out in.
+  The two don't mix, and `c.to_linear()` and `light.to_screen()` go between them (each channel
+  to the power of 2.2, or 1 / 2.2).
+- **Tone mapping**: `light.reinhard()` and `light.aces()` ease light of any brightness into
+  0 to 1, before it's shown: `light.aces().to_screen().with_alpha(1.0)`.
 - **Textures from data**: `gpu.texture(width, height, &colours)` of a slice of `Color<4>`s, or
   `gpu.texture(64, 64, (x, y) => …)` giving each pixel's colour; each channel kept as a byte.
 - **Where a pixel is**: `frag.size` is how many pixels across and down what's drawn is (worked

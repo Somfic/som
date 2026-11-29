@@ -5,12 +5,33 @@
 /// a position by mistake; `as` goes between the two. A plain `Color` has no alpha, so lighting
 /// worked out in one never touches it; `with_alpha` gives it one, and `rgb` of a `Color<4>`
 /// leaves it out.
-pub type Color<N: usize = 3> = distinct Vector<N, f32>;
+///
+/// Which space its amounts are in is part of its type, `S`: a screen colour, the default, as
+/// `rgb` and hex codes and what a shader gives are; or a `LinearColor`, light in physical
+/// amounts, as lighting is worked out in. The two don't mix: `to_linear` and `to_screen` go
+/// between them.
+pub type Color<N: usize = 3, S: ColorSpace = ColorSpace::Screen> = distinct Vector<N, f32>;
+
+/// How a colour's amounts are meant.
+pub enum ColorSpace {
+    /// Light as it is: twice the amount is twice the light, so lights add and scale as they
+    /// do in the world. What lighting is worked out in, then tone mapped and shown.
+    Linear,
+    /// What the screen shows: a screen's brightness goes as each amount to the power of 2.2,
+    /// so half the amount looks about half as bright. What colours are written in.
+    Screen,
+}
+
+/// Light in physical amounts, red, green and blue: see `ColorSpace::Linear`.
+pub type LinearColor = Color<3, ColorSpace::Linear>;
 
 pub fn rgb(r: f32, g: f32, b: f32) -> Color = vec3(r, g, b) as Color;
 pub fn rgb(hex: u32) -> Color = vec3(((hex >> 16) & 255) as f32 / 255.0, ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0) as Color;
 pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color<4> = vec4(r, g, b, a) as Color<4>;
 pub fn rgba(color: Color, a: f32) -> Color<4> = color.with_alpha(a);
+
+/// Light in physical amounts of red, green and blue: see `ColorSpace::Linear`.
+pub fn linear(r: f32, g: f32, b: f32) -> LinearColor = vec3(r, g, b) as LinearColor;
 
 /// A colour from its hue, how saturated it is and how bright. `hue` is in turns: 0 is red, a
 /// third green, two thirds blue, and 1 red again, so a hue that keeps counting up goes round
@@ -47,7 +68,7 @@ pub fn oklch(lightness: f32, chroma: f32, hue: f32) -> Color {
         -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
         -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
     );
-    light.min(1.0).to_screen()
+    (light.min(1.0) as LinearColor).to_screen()
 }
 
 impl Color {
@@ -66,23 +87,29 @@ impl Color {
     pub @const BROWN: Color = rgb(0.55, 0.35, 0.15);
     pub @const TRANSPARENT: Color<4> = rgba(0.0, 0.0, 0.0, 0.0);
 
-    /// Light worked out in physical amounts, as the screen shows it: each channel to the power
-    /// of 1 / 2.2, the way a screen's brightness goes. Last, after any tone mapping.
-    pub fn to_screen(&self) -> Color = self.max(0.0).pow(1.0 / 2.2);
+    /// The light the screen gives off for it: each channel to the power of 2.2, the way a
+    /// screen's brightness goes. To work out lighting with a colour that was written down.
+    pub fn to_linear(&self) -> LinearColor = (self.max(0.0).pow(2.2) as Vec3) as LinearColor;
+}
+
+impl Color<3, ColorSpace::Linear> {
+    /// The light as the screen shows it: each channel to the power of 1 / 2.2, the way a
+    /// screen's brightness goes. Last, after any tone mapping.
+    pub fn to_screen(&self) -> Color = (self.max(0.0).pow(1.0 / 2.2) as Vec3) as Color;
 
     /// Light of any brightness eased into 0 to 1 (Reinhard): `c / (c + 1)`, dim light kept as
     /// it is and the brightest only nearing white.
-    pub fn reinhard(&self) -> Color = *self / (*self + 1.0);
+    pub fn reinhard(&self) -> LinearColor = *self / (*self + 1.0);
 
     /// Light of any brightness eased into 0 to 1 as film would (ACES, fitted): more contrast
     /// than `reinhard`, the brightest going to white.
-    pub fn aces(&self) -> Color {
+    pub fn aces(&self) -> LinearColor {
         let c = *self;
         ((c * (c * 2.51 + 0.03)) / (c * (c * 2.43 + 0.59) + 0.14)).clamp(0.0, 1.0)
     }
 }
 
-impl<N: usize> Color<N> {
+impl<N: usize, S: ColorSpace> Color<N, S> {
     pub use Vector::{mix, clamp, abs, min, max, min_component, max_component, pow, sqrt};
 
     @if N >= 3 {
@@ -94,7 +121,7 @@ impl<N: usize> Color<N> {
         pub prop luminance: f32 = .r * 0.2126 + .g * 0.7152 + .b * 0.0722;
 
         /// The same colour, `alpha` opaque.
-        pub fn with_alpha(&self, alpha: f32) -> Color<4> = rgba(.r, .g, .b, alpha);
+        pub fn with_alpha(&self, alpha: f32) -> Color<4, S> = vec4(.r, .g, .b, alpha) as Color<4, S>;
     }
     @if N == 4 {
         /// How opaque it is: 0 not at all, 1 fully.
@@ -113,16 +140,16 @@ impl<N: usize> Color<N> {
             }
             @for (i2, p2) in [r, g, b, a] {
                 @if i0 < N && i1 < N && i2 < N {
-                    pub prop @ident(p0, p1, p2): Color = {
+                    pub prop @ident(p0, p1, p2): Color<3, S> = {
                         let c = (*self as Vector<N, f32>).components;
-                        vec3(c[i0], c[i1], c[i2]) as Color
+                        vec3(c[i0], c[i1], c[i2]) as Color<3, S>
                     };
                 }
                 @for (i3, p3) in [r, g, b, a] {
                     @if i0 < N && i1 < N && i2 < N && i3 < N {
-                        pub prop @ident(p0, p1, p2, p3): Color<4> = {
+                        pub prop @ident(p0, p1, p2, p3): Color<4, S> = {
                             let c = (*self as Vector<N, f32>).components;
-                            vec4(c[i0], c[i1], c[i2], c[i3]) as Color<4>
+                            vec4(c[i0], c[i1], c[i2], c[i3]) as Color<4, S>
                         };
                     }
                 }
@@ -131,4 +158,4 @@ impl<N: usize> Color<N> {
     }
 }
 
-impl<N: usize> Copy for Color<N> {}
+impl<N: usize, S: ColorSpace> Copy for Color<N, S> {}

@@ -1,0 +1,12 @@
+// expect: error InvalidOperands Mismatch NotOnImplTarget
+
+/// A screen colour and light in physical amounts are both made like a `Vec3`, but don't mix:
+/// adding them, giving one for the other, or tone mapping a screen colour are all errors.
+fn main() -> i32 {
+    let written = rgb(0.5, 0.2, 0.1);
+    let light = linear(2.0, 1.0, 0.5);
+    let sum = written + light;
+    let given: LinearColor = written;
+    let eased = written.reinhard();
+    0
+}
