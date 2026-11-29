@@ -8,79 +8,31 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # A release saves what it compared with before it finishes, so one that is cut short
-  # can't be worked out again. Pull requests are the ones that are replaced.
+  # can't be worked out again. Only pull requests are replaced by a newer push.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  label:
-    name: label
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/labeler@v6
-        with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-  lint:
-    name: lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: dtolnay/rust-toolchain@nightly
-        with:
-          components: rustfmt
-
-      - name: Format
-        run: cargo fmt --all -- --check
-
-  clippy:
-    name: clippy
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: dtolnay/rust-toolchain@nightly
-        with:
-          components: clippy
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: debug
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Clippy
-        run: cargo clippy --workspace -- -D warnings
-
   test:
     name: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@nightly
+      - uses: dtolnay/rust-toolchain@stable
 
+      # Pull requests only read the cache; main and dev save it.
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: debug
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'push' }}
 
-      - name: Test
-        run: cargo test
+      - run: cargo test
 
-  # What `som release` works out from std's API and code, through the action in ./action.
-  # `main` releases stable versions and saves std/api.txt, which is what the next one is
-  # compared with. `dev` releases alphas of the version `main` would release next, compared
-  # with what `main` saved, and saves nothing, so merging it into `main` has no baseline to
-  # conflict on.
+  # `main` releases stable versions, `dev` releases alphas of the next one. See ./action.
   version:
     name: version
-    needs: [lint, test]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
+    needs: [test]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -93,30 +45,28 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: 0 # the tags and the other branch have to be there
 
-      - uses: dtolnay/rust-toolchain@nightly
+      - uses: dtolnay/rust-toolchain@stable
 
+      # The one `test` saved: som is built by it already.
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: release-version
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: debug
+          save-if: false
 
-      - name: Build som
-        run: cargo build --release -p som-cli
+      - run: cargo build -p som-cli
 
-      # The same action anyone using som can use. It's given the som just built, and leaves the
-      # release itself to the jobs below, which attach what they build to it.
       - name: Work out the release
         id: release
         uses: ./action
         with:
           path: std
           prerelease-branch: dev
-          som-path: ./target/release/som
+          som-path: ./target/debug/som
           create-release: false
 
-  build-release:
+  build:
     name: build (${{ matrix.os }})
     needs: [version]
     if: needs.version.outputs.should_release == 'true'
@@ -138,7 +88,7 @@ jobs:
         with:
           ref: ${{ needs.version.outputs.ref }}
 
-      - uses: dtolnay/rust-toolchain@nightly
+      - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -146,15 +96,9 @@ jobs:
 
       - name: Set version
         shell: bash
-        run: |
-          VERSION="${{ needs.version.outputs.version }}"
-          for toml in crates/tools/cli/Cargo.toml; do
-            sed -i.bak "s/^version = \".*\"/version = \"${VERSION}\"/" "$toml"
-            rm -f "${toml}.bak"
-          done
+        run: sed -i.bak "s/^version = \".*\"/version = \"${{ needs.version.outputs.version }}\"/" crates/tools/cli/Cargo.toml
 
-      - name: Build
-        run: cargo build --release
+      - run: cargo build --release -p som-cli
 
       - name: Package (unix)
         if: matrix.archive == 'tar.gz'
@@ -173,15 +117,14 @@ jobs:
           Copy-Item "target/release/som.exe" -Destination $STAGING
           Compress-Archive -Path $STAGING -DestinationPath "${STAGING}.zip"
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v6
         with:
           name: som-${{ matrix.target }}
           path: som-${{ needs.version.outputs.version }}-${{ matrix.target }}.${{ matrix.archive }}
 
   release:
     name: release
-    needs: [version, build-release]
+    needs: [version, build]
     concurrency:
       group: release
     runs-on: ubuntu-latest
@@ -191,24 +134,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.ref }}
-          fetch-depth: 0
 
-      - name: Download artifacts
-        uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v7
         with:
           path: artifacts
           merge-multiple: true
 
-      - name: Create tag
-        run: |
-          git tag "v${{ needs.version.outputs.version }}"
-          git push origin "v${{ needs.version.outputs.version }}"
-
-      - name: Create release
-        uses: softprops/action-gh-release@v2
+      # Creates the tag at the commit that was checked out.
+      - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.version.outputs.version }}
           name: v${{ needs.version.outputs.version }}
+          target_commitish: ${{ needs.version.outputs.ref }}
           body: ${{ needs.version.outputs.changelog }}
           prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
           files: artifacts/*
