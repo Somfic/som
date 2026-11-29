@@ -22,7 +22,9 @@ impl<T> Queue {
 
     @effect .len += 1
     pub fn enqueue(&mut self, value: T) {
-        if .is_full self.mem.grow();
+        if .is_full {
+            self.grow();
+        }
 
         let index = .slot(.len);
         .len = .len + 1;
@@ -39,6 +41,29 @@ impl<T> Queue {
         .len = .len - 1;
 
         .mem.take_at(index)
+    }
+
+    /// More room. The values from the head to the end of the old room are moved to the end
+    /// of the new, so those that had wrapped round to its start follow them again.
+    @unchanged .len
+    @effect .capacity += 1 or more
+    fn grow(&mut self) {
+        let old = .mem.capacity;
+        self.mem.grow();
+        let new = .mem.capacity;
+        if .head == 0 || .head >= old {
+            return;
+        }
+        let moved = old - .head;
+        // From the last down, so nothing is written over before it's moved.
+        for k in 0..moved {
+            let from = old - 1 - k;
+            let to = new - 1 - k;
+            if from >= .mem.capacity || to >= .mem.capacity @unreachable;
+            let value = .mem.take_at(from);
+            .mem.put_at(to, value);
+        }
+        .head = new - moved;
     }
 
     /// Where its `index`th value is, from its head round.
