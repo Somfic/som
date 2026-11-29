@@ -249,6 +249,18 @@ mod tests {
     }
 
     #[test]
+    fn a_function_not_closed_yet_completes_its_variables() {
+        let labels = labels_at_end("fn main() {\n    let arr = [1, 2];\n    if true {\n        ar");
+        assert!(labels.iter().any(|l| l == "arr"), "{labels:?}");
+    }
+
+    #[test]
+    fn loose_statements_complete_their_variables() {
+        let labels = labels_at_end("let arr = [[1, 2], [3, 4]];\nlet sum = arr.map(x => x.sum()).sum();\nlet sum = ar");
+        assert!(labels.iter().any(|l| l == "arr"), "{labels:?}");
+    }
+
+    #[test]
     fn an_unimported_modules_extern_functions_are_not_offered() {
         let labels = labels_at_end("fn main() {\n    pri");
         assert!(labels.iter().any(|l| l == "som::io::print"), "{labels:?}");
