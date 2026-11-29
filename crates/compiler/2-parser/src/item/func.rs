@@ -15,7 +15,7 @@ impl Parser<'_> {
         let super::attrs::Attrs {
             doc,
             requires,
-            after,
+            effects,
             listens,
             test,
             stage,
@@ -57,7 +57,7 @@ impl Parser<'_> {
             variadic,
             prop,
             requires,
-            after,
+            effects,
             listens,
             test,
             stage,
@@ -171,6 +171,10 @@ impl Parser<'_> {
 
     /// `Self`, or with `reference` saying whether it's mutable, `&Self` or `&mut Self`: the
     /// type of a `self`, `&self` or `&mut self` parameter, written at `span`.
+    pub(super) fn self_type_in(&mut self, reference: Option<bool>, span: Span) -> Id<TypeExpr> {
+        self.self_type(reference, span)
+    }
+
     fn self_type(&mut self, reference: Option<bool>, span: Span) -> Id<TypeExpr> {
         let path = Path {
             segments: vec![Ident {

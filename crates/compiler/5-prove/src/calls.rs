@@ -236,6 +236,7 @@ impl Prover<'_> {
 
     /// Learns function `func`'s `@where`s, which its body relies on.
     pub(crate) fn assume_requires(&mut self, func: Id<Func>) {
+        self.assume_invariants(func);
         let own = self.names.params(func).to_vec();
         for (clause, declared) in self.requires_of(func) {
             let theirs = self.names.params(declared).to_vec();

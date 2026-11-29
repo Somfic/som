@@ -33,16 +33,16 @@ impl Prover<'_> {
     }
 
     /// After `receiver.method(…)` taking `&mut self`: what's known of `receiver` is forgotten,
-    /// but the properties its `@after`s say: `@after len + 1` keeps what was known of
+    /// but the properties its `@effect`s and `@unchanged`s say: `@effect .len += 1` keeps what was known of
     /// `list.len`, one more.
     pub(crate) fn call_changes(&mut self, func: Id<som_ast::Func>, receiver: Id<Expr>) {
-        let afters = self.afters_of(func).to_vec();
+        let afters = self.effects_of(func).to_vec();
         let base = self.value_of(receiver, &crate::as_is).map(|(base, _)| base);
         let ty = self.typed.expr(receiver);
-        let kept: Vec<(Place, som_ast::AfterChange)> = match base {
+        let kept: Vec<(Place, som_ast::EffectChange)> = match base {
             Some(base) => (afters.iter())
-                .filter_map(|after| {
-                    Some((self.property_place(base.clone(), ty, &after.prop.name)?, after.change))
+                .filter_map(|effect| {
+                    Some((self.property_place(base.clone(), ty, &effect.prop.name)?, effect.change))
                 })
                 .collect(),
             None => Vec::new(),
@@ -50,7 +50,7 @@ impl Prover<'_> {
         // `- 1` of what isn't known to be at least 1, `pop` of what may be empty: unknown.
         let kept: Vec<_> = (kept.into_iter())
             .filter(|(place, change)| match *change {
-                som_ast::AfterChange::Add(n) if n < 0 => {
+                som_ast::EffectChange::Add(n) if n < 0 => {
                     let value = Value::place(place.clone());
                     self.facts.holds(&Cond::compare(&value, Compare::GreaterOrEqual, &Value::number(-n)))
                 }
@@ -64,28 +64,34 @@ impl Prover<'_> {
         }
         for (place, change) in kept {
             match change {
-                som_ast::AfterChange::Add(n) => self.facts.shift(&place, n),
-                som_ast::AfterChange::Set(n) => {
+                som_ast::EffectChange::Add(n) => self.facts.shift(&place, n),
+                som_ast::EffectChange::Set(n) => {
                     self.facts.forget(|p| *p == place);
                     let value = Value::place(place.clone());
                     self.facts.assume(&Cond::compare(&value, Compare::Equal, &Value::number(n)));
                 }
-                som_ast::AfterChange::Is(truth) => {
+                som_ast::EffectChange::Is(truth) => {
                     self.facts.forget(|p| *p == place);
                     self.facts.assume(&Cond::Is(place, truth));
                 }
+                som_ast::EffectChange::AtLeast(n) => self.facts.raise(&place, n),
             }
+        }
+        // What's always so of it holds again, after what it says changed: the method
+        // changing it ends with it so, and nothing outside its own can change what it's about.
+        if let Some(base) = self.value_of(receiver, &crate::as_is).map(|(base, _)| base) {
+            self.reassume_invariants(self.typed.expr(receiver), base);
         }
     }
 
-    /// `func`'s `@after`s: its own, or for an implementation of a trait's method, the trait's.
-    fn afters_of(&self, func: Id<som_ast::Func>) -> &[som_ast::After] {
-        let own = &self.ast.funcs[func].after;
+    /// `func`'s `@effect`s and `@unchanged`s: its own, or for an implementation of a trait's method, the trait's.
+    fn effects_of(&self, func: Id<som_ast::Func>) -> &[som_ast::Effect] {
+        let own = &self.ast.funcs[func].effects;
         if !own.is_empty() {
             return own;
         }
         match self.trait_declaration(func) {
-            Some(declared) => &self.ast.funcs[declared].after,
+            Some(declared) => &self.ast.funcs[declared].effects,
             None => own,
         }
     }
@@ -230,6 +236,29 @@ impl Prover<'_> {
     }
 
     /// The number `value` adds to `place`, if it's `place` plus a number not below 0.
+    /// `x - n` of place `x`, `n` a number above 0: `n`.
+    pub(crate) fn taken(&self, value: Id<Expr>, place: &Place) -> Option<i128> {
+        let Expr::Binary { op: BinOp::Subtract, lhs, rhs } = self.ast.exprs[value] else {
+            return None;
+        };
+        let &Expr::Int(n) = &self.ast.exprs[rhs] else {
+            return None;
+        };
+        (self.place_of(lhs).as_ref() == Some(place)).then_some(n).filter(|&n| n > 0)
+    }
+
+    /// Whether `value` reads `place`, or what it's in or holds.
+    pub(crate) fn reads_place(&self, value: Id<Expr>, place: &Place) -> bool {
+        if let Some(p) = self.place_of(value)
+            && (p.within(place) || place.within(&p))
+        {
+            return true;
+        }
+        let mut reads = false;
+        self.each_child(value, &mut |child| reads |= self.reads_place(child, place));
+        reads
+    }
+
     pub(crate) fn added(&self, value: Id<Expr>, place: &Place) -> Option<i128> {
         let Expr::Binary {
             op: BinOp::Add,

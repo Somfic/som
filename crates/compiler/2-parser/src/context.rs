@@ -31,7 +31,9 @@ pub(crate) struct Context {
 #[derive(Default)]
 pub(crate) struct PendingWheres {
     pub conditions: Vec<Where>,
-    pub after: Vec<som_ast::After>,
+    pub effects: Vec<som_ast::Effect>,
+    /// `@always .len <= .mem.capacity`, above a struct.
+    pub always: Vec<Id<Expr>>,
     pub listens: Vec<Ident>,
     pub test: bool,
     /// `@vertex` or `@fragment`.
@@ -43,7 +45,8 @@ pub(crate) struct PendingWheres {
 impl PendingWheres {
     pub fn is_empty(&self) -> bool {
         self.conditions.is_empty()
-            && self.after.is_empty()
+            && self.effects.is_empty()
+            && self.always.is_empty()
             && self.listens.is_empty()
             && !self.test
             && self.stage.is_none()

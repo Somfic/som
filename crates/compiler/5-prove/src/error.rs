@@ -49,6 +49,15 @@ pub enum ProveError {
         span: Span,
         fix: Option<Fix>,
     },
+    /// `@always .len <= .mem.capacity` not known to hold where a method changing one ends, or
+    /// of one being `made`.
+    InvariantBroken {
+        condition: String,
+        never: bool,
+        made: bool,
+        span: Span,
+        declared: Span,
+    },
     /// A `@where` the prover can't follow: one that calls a function, say.
     UnfollowedWhere { span: Span },
     /// A `@where` on a trait's method in an implementation: code calling it through the
@@ -65,6 +74,7 @@ impl ProveError {
         match self {
             ProveError::MaybeOutOfBounds { span, .. }
             | ProveError::Unproven { span, .. }
+            | ProveError::InvariantBroken { span, .. }
             | ProveError::MaybeZeroDivisor { span, .. }
             | ProveError::UnfollowedWhere { span }
             | ProveError::WhereOnImpl { span, .. } => span,
@@ -178,6 +188,19 @@ impl ProveError {
                         code(format!("if {check} {{ … }}"))
                     ]),
                 }
+            }
+            ProveError::InvariantBroken { condition, never, made, span, declared } => {
+                let holds = match never {
+                    true => " is false",
+                    false => " isn't known to hold",
+                };
+                let place = match made {
+                    true => " of what's made here",
+                    false => " where this ends",
+                };
+                Diagnostic::error(msg![code(condition.clone()), holds, place])
+                    .with_label(Label::primary(span.clone(), "it has to hold here"))
+                    .with_label(Label::secondary(declared.clone(), "what's always so of it"))
             }
             ProveError::WhereOnImpl {
                 method,

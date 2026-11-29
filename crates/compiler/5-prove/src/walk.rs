@@ -54,6 +54,9 @@ impl Prover<'_> {
                 if let Some(value) = value {
                     self.expr(*value);
                 }
+                if let Some(func) = self.proving {
+                    self.check_invariants_at_end(func, &self.ast.stmts.span(id).clone());
+                }
             }
             // An `@if` checked for each instance of its function: proven there, not here.
             Stmt::If { .. } if self.typed.is_region(id) => {}
@@ -71,15 +74,30 @@ impl Prover<'_> {
                     self.stmts(branch, false);
                 }
             }
+            // Each branch from what's known before it; after, what's known at the end of both,
+            // or of the one that goes on if the other leaves.
             Stmt::If {
                 condition,
                 then,
                 otherwise,
             } => {
                 self.expr(*condition);
-                self.branch(*condition, true, |p| p.stmts(then, false));
+                let before = self.facts.clone();
+                let cond = self.cond(*condition, true, &as_is);
+                self.facts.assume(&cond);
+                self.stmts(then, false);
+                let after_then = std::mem::replace(&mut self.facts, before);
+                let cond = self.cond(*condition, false, &as_is);
+                self.facts.assume(&cond);
                 if let Some(otherwise) = otherwise {
-                    self.branch(*condition, false, |p| p.stmts(otherwise, false));
+                    self.stmts(otherwise, false);
+                }
+                let then_leaves = self.flow().leaves(then);
+                let otherwise_leaves = otherwise.as_ref().is_some_and(|o| self.flow().leaves(o));
+                match (then_leaves, otherwise_leaves) {
+                    (false, true) => self.facts = after_then,
+                    (false, false) => self.facts.join(&after_then),
+                    _ => {}
                 }
             }
             Stmt::Loop { body } => {
@@ -115,9 +133,9 @@ impl Prover<'_> {
     /// What local `def` is from its `let`, until it changes: `let last = xs.len - 1`, `last`
     /// is that; `let p = Point { x: 1, y: 2 }`, `p.x` is 1; `let s: &[i32] = [1, 2, 3]`,
     /// `s.len` is 3.
-    /// `let list = List::empty()` of `@after len = 0` on `empty`, a function without `self`:
+    /// `let list = List::empty()` of `@effect .len = 0` on `empty`, a function without `self`:
     /// what it says of what it makes is known of `list`.
-    fn learn_made(&mut self, def: DefId, value: Id<Expr>) {
+    fn learn_made(&mut self, def: DefId, path: Vec<Box<str>>, value: Id<Expr>) {
         if !matches!(self.ast.exprs[value], Expr::Call { .. }) {
             return;
         }
@@ -132,18 +150,19 @@ impl Prover<'_> {
         if takes_self {
             return;
         }
-        let ty = self.typed.local(def);
-        for after in self.ast.funcs[func].after.clone() {
-            let Some(place) = self.property_place(Value::place(Place::var(def)), ty, &after.prop.name) else {
+        let ty = self.typed.expr(value);
+        let base = Value::place(Place::Path { root: def, path });
+        for effect in self.ast.funcs[func].effects.clone() {
+            let Some(place) = self.property_place(base.clone(), ty, &effect.prop.name) else {
                 continue;
             };
-            match after.change {
-                som_ast::AfterChange::Set(n) => {
+            match effect.change {
+                som_ast::EffectChange::Set(n) => {
                     self.facts.unsigned(place.clone());
                     self.facts.assume(&Cond::compare(&Value::place(place), Compare::Equal, &Value::number(n)));
                 }
-                som_ast::AfterChange::Is(truth) => self.facts.assume(&Cond::Is(place, truth)),
-                som_ast::AfterChange::Add(_) => {}
+                som_ast::EffectChange::Is(truth) => self.facts.assume(&Cond::Is(place, truth)),
+                som_ast::EffectChange::Add(_) | som_ast::EffectChange::AtLeast(_) => {}
             }
         }
     }
@@ -162,7 +181,7 @@ impl Prover<'_> {
             }
         }
         self.learn_fields(def, Vec::new(), value);
-        self.learn_made(def, value);
+        self.learn_made(def, Vec::new(), value);
         if let Expr::Array(values) = &self.ast.exprs[value]
             && matches!(self.typed.ty(self.typed.local(def)), Ty::Ref { to, .. }
                 if matches!(self.typed.ty(*to), Ty::Slice(_)))
@@ -189,6 +208,19 @@ impl Prover<'_> {
 
     /// What the integer fields of a struct written out, `value`, put at `path` in local
     /// `root` are. Fields of fields too.
+    /// Where a struct literal's fields are learned to check what's always so of it: a place
+    /// named by the struct's definition, which no variable is.
+    pub(crate) fn made_root(&self, made: Id<Expr>) -> Option<DefId> {
+        match *self.typed.ty(self.typed.expr(made)) {
+            Ty::Struct(def, _) => Some(def),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn learn_made_fields(&mut self, root: DefId, made: Id<Expr>) {
+        self.learn_fields(root, Vec::new(), made);
+    }
+
     fn learn_fields(&mut self, root: DefId, path: Vec<Box<str>>, value: Id<Expr>) {
         let Expr::Construct { fields, .. } = &self.ast.exprs[value] else {
             return;
@@ -196,6 +228,8 @@ impl Prover<'_> {
         for (name, field) in fields {
             let mut inner = path.clone();
             inner.push(name.name.clone());
+            // `mem: Alloc::empty()`: what `empty` says of what it makes.
+            self.learn_made(root, inner.clone(), *field);
             if self.is_integer(*field)
                 && let Some(known) = self.known_value(*field)
             {
@@ -414,6 +448,10 @@ impl Prover<'_> {
             Expr::Construct { fields, base, .. } => {
                 fields.iter().for_each(|&(_, v)| self.expr(v));
                 base.iter().for_each(|&b| self.expr(b));
+                // What it's made with, on a place no variable is: the struct's own name's.
+                if let Some(root) = self.made_root(id) {
+                    self.check_invariants_made(id, root);
+                }
             }
             Expr::Conditional {
                 condition,
@@ -443,6 +481,12 @@ impl Prover<'_> {
                 if let Some(value) = value {
                     self.expr(*value);
                 }
+                // The function's own body ends here: what's learned in it still known.
+                if let Some(func) = self.proving
+                    && self.ast.funcs[func].body == Some(id)
+                {
+                    self.check_invariants_at_end(func, &self.ast.funcs[func].name.span.clone());
+                }
                 self.facts.forget_since(mark);
             }
         }
@@ -465,24 +509,34 @@ impl Prover<'_> {
     fn assign(&mut self, target: Id<Expr>, value: Id<Expr>) {
         self.expr(value);
         self.target(target);
-        // `i = i + 1`: what's known of `i` is moved by 1, rather than forgotten.
-        if let Some(def) = self.local_var(target)
+        // `i = i + 1`, `.count = .count + 1`: what's known of it is moved by 1, rather than
+        // forgotten.
+        if let Some(place) = self.place_of(target)
             && self.is_integer(value)
-            && let Some(n) = self.added(value, &Place::var(def))
+            && let Some(n) = self.added(value, &place)
         {
-            self.facts.shift(&Place::var(def), n);
+            self.facts.shift(&place, n);
+            return;
+        }
+        // `.len = .len - 1`, where it's known not to wrap: moved down by 1.
+        if let Some(place) = self.place_of(target)
+            && self.is_integer(value)
+            && let Some(n) = self.taken(value, &place)
+            && self.facts.holds(&Cond::compare(&Value::place(place.clone()), Compare::GreaterOrEqual, &Value::number(n)))
+        {
+            self.facts.shift(&place, -n);
             return;
         }
         self.changed(target);
-        // `i = n`: `i` is `n` from here, if `n` isn't `i` itself.
-        if let Some(def) = self.local_var(target)
+        // `i = n`, `.len = 0`: it's `n` from here, if `n` isn't it itself.
+        if let Some(place) = self.place_of(target)
             && self.is_integer(value)
-            && !self.mentions(value, def)
+            && !self.reads_place(value, &place)
             && let Some(known) = self.known_value(value)
         {
-            let var = Value::place(Place::var(def));
+            let at = Value::place(place);
             self.facts
-                .assume(&Cond::compare(&var, Compare::Equal, &known));
+                .assume(&Cond::compare(&at, Compare::Equal, &known));
         }
     }
 

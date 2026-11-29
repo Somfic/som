@@ -19,7 +19,9 @@ impl Parser<'_> {
     /// `struct Point { x: i32, y: i32 }`, or `extern struct Sqlite3;`: a struct only C
     /// sees inside, used through handles to one.
     pub(super) fn parse_struct(&mut self) -> Option<Id<Struct>> {
-        let doc = self.doc_comment();
+        // Its `@always`s, with the `///` comment above them.
+        let wheres = std::mem::take(&mut self.wheres);
+        let doc = wheres.doc.or_else(|| self.doc_comment());
         let visibility = std::mem::take(&mut self.visibility);
         let start = self.current_span();
         let handle = self.eat(TokenKind::Extern);
@@ -45,7 +47,57 @@ impl Parser<'_> {
             copy: handle,
             handle,
         };
-        Some(self.ast.structs.alloc(s, span))
+        let close = span.clone();
+        let id = self.ast.structs.alloc(s, span);
+        if !wheres.always.is_empty() {
+            self.always_impl(id, wheres.always, close);
+        }
+        Some(id)
+    }
+
+    /// `@always .len <= .mem.capacity` above `struct List<T>`: each condition as a property
+    /// of its own, which nothing can name, `@always0`, in an `impl` with the struct's generics.
+    fn always_impl(&mut self, id: Id<Struct>, conditions: Vec<Id<som_ast::Expr>>, close: som_ast::Span) {
+        let name = self.ast.structs[id].name.clone();
+        let generics = self.ast.structs[id].generics.clone();
+        let target_args = (generics.iter())
+            .map(|g| {
+                let path = som_ast::Path { segments: vec![g.name.clone()] };
+                self.ast.types.alloc(som_ast::TypeExpr::Named { path, args: Vec::new() }, g.name.span.clone())
+            })
+            .collect();
+        let mut methods = Vec::new();
+        for (i, condition) in conditions.into_iter().enumerate() {
+            let span = self.ast.exprs.span(condition).clone();
+            let ident = som_ast::Ident { name: format!("{}{i}", som_lang::Builtin::Always.name()).into(), span: span.clone() };
+            let this = self.self_type_in(Some(false), span.clone());
+            let bool = self.ast.types.alloc(som_ast::TypeExpr::Primitive(som_lang::Primitive::Bool), span.clone());
+            let param = som_ast::Param {
+                name: som_ast::Ident { name: som_lang::SELF_VALUE.into(), span: span.clone() },
+                ty: Some(this),
+                out: false,
+                mutable: false,
+            };
+            let mut func = super::signature(None, som_ast::Visibility::Private, ident);
+            func.generics = generics.clone();
+            func.params = vec![param];
+            func.returns = Some(bool);
+            func.body = Some(condition);
+            func.prop = true;
+            methods.push(self.ast.funcs.alloc(func, span));
+        }
+        self.add_item(som_ast::Item::Impl(som_ast::Impl {
+            target: som_ast::Path { segments: vec![name] },
+            target_args,
+            target_ty: None,
+            trait_: None,
+            types: Vec::new(),
+            generics,
+            methods,
+            consts: Vec::new(),
+            uses: Vec::new(),
+            close,
+        }));
     }
 
     /// `{ x: i32, y: i32 }`. Methods written among the fields, as in another language's

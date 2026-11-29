@@ -1,6 +1,6 @@
 // expect: exit 55
 
-/// `@after`: `push` adds 1 to a list's length, `pop` takes 1 off one known not to be empty,
+/// `@effect`: `push` adds 1 to a list's length, `pop` takes 1 off one known not to be empty,
 /// `empty` and `with_capacity` make one of 0, and `swap` keeps it: positions within it are
 /// proven without a check.
 fn main() -> i32 {
