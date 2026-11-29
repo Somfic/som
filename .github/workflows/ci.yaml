@@ -20,11 +20,12 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      # Pull requests only read the cache; main and dev save it.
+      # Pull requests only read the cache; main and dev save it, even when the tests fail.
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: debug
           save-if: ${{ github.event_name == 'push' }}
+          cache-on-failure: true
 
       - run: cargo test
 
