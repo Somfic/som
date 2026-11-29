@@ -5,6 +5,10 @@ use crate::*;
 use som_base::Span;
 use som_mir::layout;
 
+
+/// Words before a `string`'s bytes: its count, its length and its capacity, as
+/// `StringView` in the standard library has them.
+const STRING_HEADER_WORDS: usize = 3;
 impl Machine<'_, '_> {
     /// What a `Failure` value says failed: `@unreachable`, or `@fail`'s message.
     pub(crate) fn failure(&self, failure: &Value, ty: TypeId, span: &Span) -> Result<Fault, Stop> {
@@ -33,13 +37,14 @@ impl Machine<'_, '_> {
         let Root::Heap { alloc, offset } = view.root else {
             return unsupported("this text", span);
         };
-        // The block: its count, its length, then its bytes.
+        // The block: its count, its length, its capacity, then its bytes.
         let pointer = self.pointer();
-        let block = self.data(view, 2 * pointer, span)?;
+        let block = self.data(view, STRING_HEADER_WORDS * pointer, span)?;
         let mut word = [0u8; 16];
-        word[..pointer].copy_from_slice(&block[pointer..]);
+        word[..pointer].copy_from_slice(&block[pointer..2 * pointer]);
         let len = u128::from_le_bytes(word) as usize;
-        let bytes = self.data(&Loc::heap(alloc, offset + 2 * pointer), len, span)?;
+        let start = offset + STRING_HEADER_WORDS * pointer;
+        let bytes = self.data(&Loc::heap(alloc, start), len, span)?;
         String::from_utf8(bytes).or_else(|_| unsupported("text that isn't UTF-8", span))
     }
 
@@ -167,7 +172,8 @@ impl Machine<'_, '_> {
         if string {
             let pointer = self.pointer();
             let word = |n: usize| (n as u128).to_le_bytes()[..pointer].to_vec();
-            let header: Vec<Byte> = [word(usize::MAX), word(text.len())]
+            // A literal's: counted as never freed, and as full as it is long.
+            let header: Vec<Byte> = [word(usize::MAX), word(text.len()), word(text.len())]
                 .concat()
                 .into_iter()
                 .map(Byte::Data)

@@ -383,7 +383,8 @@ pub fn builtin_operator(ty: &Ty, lang: LangTrait) -> bool {
             ty,
             Ty::Int(_) | Ty::Float(_) | Ty::Char | Ty::Bool | Ty::Pointer
         ),
-        LangTrait::Iterator
+        LangTrait::AddTo
+        | LangTrait::Iterator
         | LangTrait::IterRef
         | LangTrait::IterMut
         | LangTrait::IterOwned

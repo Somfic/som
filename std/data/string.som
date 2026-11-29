@@ -5,20 +5,28 @@ pub struct string {
     view: *StringView,
 }
 
+/// Room for a `StringView`, at the start of a string's block: its three words at their
+/// widest. Written out rather than `mem::size_of`, which isn't known yet where a constant
+/// in a type is worked out.
+@const HEADER: usize = 24;
+
 struct StringView {
     /// How many copies of the `string` share it.
     count: usize,
     /// How many bytes follow it, not counting the zero byte after them.
     len: usize,
+    /// How many bytes there's room for, not counting the zero byte: more than `len` once
+    /// it's been appended to in place.
+    capacity: usize,
 }
 
 impl string {
     fn with_len(len: usize) -> Self {
         let mut raw = null<u8>();
         // The block, the bytes, and the zero byte after them.
-        raw.resize(16 + len + 1);
+        raw.resize(HEADER + len + 1);
         let view = raw as *StringView;
-        view.put(0, StringView { count: 1, len });
+        view.put(0, StringView { count: 1, len, capacity: len });
         let text = Self { view };
         text.data.put(len, 0);
         text
@@ -147,6 +155,33 @@ impl Add for string {
         joined
     }
 }
+/// `text += more`: appended where it is when this is its only copy, with room to spare so
+/// that appending again seldom moves it. A shared one is left as it is for the others, and
+/// this one becomes a joined copy, as `text + more` would make.
+impl AddTo for string {
+    fn add_to(&mut self, other: &Self) {
+        let len = .len + other.len;
+        let count = .view.at(0).count;
+        let capacity = .view.at(0).capacity;
+        if count != 1 {
+            *self = self + other;
+            return;
+        }
+        if len > capacity {
+            let room = usize::max(len, capacity * 2);
+            let mut raw = .view as *u8;
+            raw.resize(HEADER + room + 1);
+            .view = raw as *StringView;
+            let view = .view.at_mut(0);
+            view.capacity = room;
+        }
+        c::memcpy(.data.at(.len) as *u8 as *, other.data as *, other.len);
+        let view = .view.at_mut(0);
+        view.len = len;
+        .data.put(len, 0);
+    }
+}
+
 /// The text `times` times over: `"ab" * 3` is `"ababab"`.
 impl Multiply<usize> for string {
     fn multiply(&self, times: &usize) -> Self {

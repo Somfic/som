@@ -57,6 +57,14 @@ pub trait Add<Other = Self, Output = Self> {
     fn add(self: &Self, other: &Other) -> Output;
 }
 
+/// `a += b`, and `a = a + b` with `a` on both sides: `b` added to `a` where it is, rather
+/// than a new value made and `a`'s dropped. For a type that can do that faster than `Add`:
+/// `string` appends in place when nothing else shares it. Used only where it gives what
+/// `Add` would, so the two have to agree.
+pub trait AddTo<Other = Self> {
+    fn add_to(self: &mut Self, other: &Other);
+}
+
 /// `a - b`: `Other` is what's on the right, `Output` what comes out. Both are `Self`
 /// unless an implementation says: `impl Subtract<f32> for Vector`.
 pub trait Subtract<Other = Self, Output = Self> {

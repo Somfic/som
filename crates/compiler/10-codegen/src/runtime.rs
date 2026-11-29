@@ -41,15 +41,16 @@ impl Emitter<'_> {
     }
 
     /// The name of the static block holding literal `text`, for a `string`: its count, its
-    /// length, and its bytes with a zero byte after. Emitted once for each literal, however
+    /// length, its capacity (the length), and its bytes with a zero byte after. Emitted once for each literal, however
     /// often it's used.
     pub(crate) fn text_block(&self, text: &str) -> String {
         // FNV-1a: a name from the bytes, so the same literal shares one block.
         let hash = (text.bytes()).fold(FNV_OFFSET, |h, b| (h ^ b as u64).wrapping_mul(FNV_PRIME));
         let name = format!("som_text_{hash:016x}");
         let block = format!(
-            "static struct {{ uintptr_t count; uintptr_t len; uint8_t bytes[{}]; }} {name} = {{{STATIC_COUNT}, {}, {}}};\n",
+            "static struct {{ uintptr_t count; uintptr_t len; uintptr_t capacity; uint8_t bytes[{}]; }} {name} = {{{STATIC_COUNT}, {}, {}, {}}};\n",
             text.len() + 1,
+            text.len(),
             text.len(),
             c_string(text)
         );
