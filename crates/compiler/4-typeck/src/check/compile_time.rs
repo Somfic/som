@@ -178,6 +178,15 @@ impl Checker<'_> {
                 BinOp::And => Some(self.settled_bool(*lhs)? && self.settled_bool(*rhs)?),
                 BinOp::Or => Some(self.settled_bool(*lhs)? || self.settled_bool(*rhs)?),
                 _ => {
+                    if let (Some(a), Some(b)) =
+                        (self.settled_variant(*lhs), self.settled_variant(*rhs))
+                    {
+                        return match op {
+                            BinOp::Equals => Some(a == b),
+                            BinOp::NotEquals => Some(a != b),
+                            _ => None,
+                        };
+                    }
                     if let (Some(a), Some(b)) = (self.settled_bool(*lhs), self.settled_bool(*rhs)) {
                         return match op {
                             BinOp::Equals => Some(a == b),
@@ -233,6 +242,16 @@ impl Checker<'_> {
             Ty::Value(value) => Some(*value),
             _ => None,
         }
+    }
+
+    /// The enum variant `expr` is, if it's known while compiling: `Alpha::Translucent`, or a
+    /// value parameter standing for one, in an instance.
+    fn settled_variant(&self, expr: Id<Expr>) -> Option<DefId> {
+        if let Some(Value::Variant(variant)) = self.bound_value(expr) {
+            return Some(variant);
+        }
+        let def = self.names.expr(expr)?;
+        matches!(self.names.def(def).kind, DefKind::Variant { .. }).then_some(def)
     }
 
     fn number(&self, expr: Id<Expr>) -> Option<i128> {
@@ -321,7 +340,9 @@ impl Checker<'_> {
                         *found = true;
                         true
                     }
-                    Some(DefKind::Const(_) | DefKind::Struct(_)) => true,
+                    Some(DefKind::Const(_) | DefKind::Struct(_) | DefKind::Variant { .. }) => {
+                        true
+                    }
                     _ => false,
                 },
                 Expr::Not(inner) | Expr::Neg(inner) | Expr::Cast { value: inner, .. } => {
