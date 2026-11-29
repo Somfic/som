@@ -976,6 +976,14 @@ impl Checker<'_> {
         if let Ty::Ref { to, .. } = *self.u.get(base) {
             base = self.u.shallow(to);
         }
+        // `[1, 2, 3].map(…)`: a collection nothing else decides is an array.
+        if let Some(VarKind::Collection { element, len }) = self.u.var_kind(base)
+            && self.consumes_iterator(iterator, name)
+        {
+            let array = self.u.intern(Ty::Array { element, len });
+            let _ = self.u.unify(base, array);
+            base = self.u.shallow(base);
+        }
         let own = match *self.u.get(base) {
             Ty::Struct(owner, _) => {
                 self.names.method(owner, name).is_some() || !self.names.props(owner, name).is_empty()

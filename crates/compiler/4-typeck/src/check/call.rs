@@ -388,6 +388,22 @@ impl Checker<'_> {
         self.finish_call(p.call, def, func, &sig, type_args, &p.args, &p.found);
     }
 
+    /// `List::from([1, 2])`: a collection literal nothing else decides is an array, as it is
+    /// everywhere, so of the overloads the one taking it as an array is meant.
+    fn takes_literals_as_arrays(&self, sig: &Signature, found: &[TypeId]) -> bool {
+        let mut any = false;
+        for (&param, &arg) in sig.params.iter().zip(found) {
+            if !matches!(self.u.var_kind(self.u.shallow(arg)), Some(VarKind::Collection { .. })) {
+                continue;
+            }
+            if !matches!(self.u.get(self.u.shallow(param)), Ty::Array { .. }) {
+                return false;
+            }
+            any = true;
+        }
+        any
+    }
+
     /// Decides the calls more than one function fitted, now that more is known about their
     /// results: `let a = make(); a + 1` takes the `make` giving a number. One decided can tell
     /// another's result, so until nothing changes; what's still undecided is reported.
@@ -413,6 +429,15 @@ impl Checker<'_> {
                         .collect();
                     if plain.len() == 1 {
                         p.fitting = plain;
+                    }
+                }
+                if p.fitting.len() > 1 {
+                    let arrays: Vec<_> = (p.fitting.iter())
+                        .filter(|(.., sig, _)| self.takes_literals_as_arrays(sig, &p.found))
+                        .cloned()
+                        .collect();
+                    if arrays.len() == 1 {
+                        p.fitting = arrays;
                     }
                 }
                 if p.fitting.len() == 1 {

@@ -1,8 +1,8 @@
-let arr: List = [ -3, -2, 0, 1, 12, 34 ];
+let arr = [ -3, -2, 0, 1, 12, 3 ];
 
-let arr = arr.map(x -> x * 2);
+let res = usize::max(
+    arr.count(x => x > 0),
+    arr.count(x => x < 0)
+);
 
-for x in arr if x < 2 {
-
-}
-
+som::io::println("{res}");
