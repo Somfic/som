@@ -5,13 +5,28 @@ use som::mem;
 /// given, whatever its type, so a `match` can take it apart: `fail NotFound { path } => …`.
 /// Shown, it reads as the whole story: what was being done, outermost first, then what went
 /// wrong, `reading the port: not a digit`.
+///
+/// All of that is in a block of its own, so an `Error` is one pointer: a `T!` is no bigger
+/// than its `T` and that, and is given back as quickly as a `T` where it doesn't fail.
 pub struct Error {
+    data: *ErrorData,
+}
+
+/// What an `Error` points to.
+struct ErrorData {
     /// What it failed with.
     what: dyn Display,
     /// What was being done, innermost first: `else fail "reading the port"` adds a line.
     context: List<string>,
     /// The failure this one took the place of, when a `fail` in its `else` gave another.
     cause: List<Error>,
+}
+
+impl Drop for Error {
+    fn drop(&mut self) {
+        let data = .data.take(0);
+        .data.free();
+    }
 }
 
 /// What `T!` is: a `T`, or why there isn't one.
@@ -21,25 +36,27 @@ pub enum Outcome<T> {
 }
 
 /// `fail value`: an `Error` holding `value`.
-fn error_of<E: Display>(value: E) -> Error = Error {
-    what: value,
-    context: List::empty(),
-    cause: List::empty(),
-};
+fn error_of<E: Display>(value: E) -> Error {
+    let mut data = mem::null<ErrorData>();
+    data.resize(1);
+    data.put(0, ErrorData { what: value, context: List::empty(), cause: List::empty() });
+    Error { data }
+}
 
 /// `fail "reading the port"` in the `else` of a failure: the same failure, with a line more
 /// saying what was being done.
 fn error_context(error: Error, text: string) -> Error {
-    let mut error = error;
-    error.context.push(text);
+    let held = error.data.at_mut(0);
+    held.context.push(text);
     error
 }
 
 /// `fail value` of another type in the `else` of a failure: `value` fails in its place, and
 /// the failure is kept as why.
 fn error_caused<E: Display>(cause: Error, value: E) -> Error {
-    let mut error = error_of(value);
-    error.cause.push(cause);
+    let error = error_of(value);
+    let held = error.data.at_mut(0);
+    held.cause.push(cause);
     error
 }
 
@@ -63,13 +80,14 @@ fn main_exit(outcome: Outcome<()>) -> i32 {
 impl Error {
     /// The whole story, as it's shown.
     fn text(&self) -> string {
-        let mut text = self.what.to_string();
-        for i in 0..self.cause.len {
-            text = "{text}: {self.cause[i]}";
+        let data = .data.at(0);
+        let mut text = data.what.to_string();
+        for i in 0..data.cause.len {
+            text = "{text}: {data.cause[i]}";
         }
         // Innermost first, so the outermost ends up in front.
-        for i in 0..self.context.len {
-            text = "{self.context[i]}: {text}";
+        for i in 0..data.context.len {
+            text = "{data.context[i]}: {text}";
         }
         text
     }
