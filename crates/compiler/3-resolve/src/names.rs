@@ -222,6 +222,8 @@ pub struct Names {
     signatures: HashMap<DefId, Id<TypeExpr>>,
     /// `T::Item`, `Self::Item` → the type parameter or `Self` it's of.
     projection_bases: HashMap<Id<TypeExpr>, DefId>,
+    /// `O::default()` → `O`: a call of its bound's method, with `Self` the parameter.
+    called_through: HashMap<Id<Expr>, DefId>,
     lang: LangItems,
     /// The functions called when the program fails (see `fail_listeners`).
     fail_listeners: Vec<Id<Func>>,
@@ -271,6 +273,7 @@ impl Names {
             closure_params: HashMap::new(),
             captures: HashMap::new(),
             projection_bases: HashMap::new(),
+            called_through: HashMap::new(),
             lang: LangItems::default(),
             fail_listeners: Vec::new(),
             tests: Vec::new(),
@@ -318,6 +321,15 @@ impl Names {
 
     pub(crate) fn set_signature(&mut self, param: DefId, signature: Id<TypeExpr>) {
         self.signatures.insert(param, signature);
+    }
+
+    pub(crate) fn set_called_through(&mut self, call: Id<Expr>, param: DefId) {
+        self.called_through.insert(call, param);
+    }
+
+    /// For `O::default()`, `O`: the type parameter whose bound's method `call` calls.
+    pub fn called_through(&self, call: Id<Expr>) -> Option<DefId> {
+        self.called_through.get(&call).copied()
     }
 
     pub(crate) fn set_projection_base(&mut self, ty: Id<TypeExpr>, base: DefId) {

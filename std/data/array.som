@@ -139,6 +139,10 @@ impl<T, N: usize> IndexMut for Array<T, N> {
     fn at_mut(&mut self, index: usize) -> &mut T = .as_ptr().at_mut(index);
 }
 
+impl<T, N: usize> Default for Array<T, N> {
+    fn default() -> Array<T, N> = Array::empty();
+}
+
 impl<T, N: usize> Collect<T> for Array<T, N> {
     fn init() -> Self = Array::empty();
 

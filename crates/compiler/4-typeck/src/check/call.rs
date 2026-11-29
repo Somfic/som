@@ -44,6 +44,12 @@ impl Checker<'_> {
             Some(DefKind::Func(func)) => {
                 let func = *func;
                 let (sig, type_args) = self.instantiate(func);
+                if let Some(param) = self.names.called_through(id)
+                    && let Some(&this) = type_args.first()
+                {
+                    let param = self.u.intern(Ty::Param(param));
+                    let _ = self.u.unify(this, param);
+                }
                 if !written.is_empty() {
                     self.written_type_args(id, func, written, &type_args);
                 }
@@ -547,6 +553,23 @@ impl Checker<'_> {
         let (def, f) = chosen.unwrap_or(funcs[0]);
         self.records.callees.insert(expr, def);
         Some(f)
+    }
+
+    /// Reports a trait's methods sharing a name and taking as many parameters: an
+    /// implementation's is matched to the trait's by those alone.
+    pub(super) fn check_trait_overloads(&mut self) {
+        for (_, t) in self.ast.traits.iter() {
+            for (i, &m) in t.methods.iter().enumerate() {
+                let Some(&previous) = t.methods[..i].iter().find(|&&p| self.ast.same_method(p, m)) else {
+                    continue;
+                };
+                self.errors.push(TypeError::DuplicateOverload {
+                    name: self.ast.funcs[m].name.name.to_string(),
+                    span: self.ast.funcs[m].name.span.clone(),
+                    previous: self.ast.funcs[previous].name.span.clone(),
+                });
+            }
+        }
     }
 
     /// Reports functions sharing a name that can't be told apart: neither generic, and taking

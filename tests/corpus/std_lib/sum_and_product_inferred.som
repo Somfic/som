@@ -1,0 +1,13 @@
+// expect: exit 40
+
+/// `[1, 2, 3].product()` with nothing saying what it gives: of the types that are a
+/// `Product<&i32>`, only `i32` is, so it's that, decided at the call for the rest to use.
+fn main() -> i32 {
+    let a = [ 1, 2, 3 ].product();
+    let b = [ 1, 2, 3 ].sum();
+    let mut list: List<f32> = List::empty();
+    list.push(1.5); list.push(2.5);
+    let c = list.sum();
+    let d = [2, 3].map(x => x * 2).product();
+    a + b + c as i32 + d
+}

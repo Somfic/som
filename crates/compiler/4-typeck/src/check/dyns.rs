@@ -128,7 +128,7 @@ impl Checker<'_> {
     }
 
     /// Whether `ty` is or holds type parameter `param`.
-    fn mentions(&self, ty: TypeId, param: DefId) -> bool {
+    pub(super) fn mentions(&self, ty: TypeId, param: DefId) -> bool {
         let ty = self.u.get(ty);
         *ty == Ty::Param(param) || ty.children().into_iter().any(|c| self.mentions(c, param))
     }

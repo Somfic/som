@@ -128,6 +128,14 @@ pub struct Module {
 }
 
 impl Ast {
+    /// Whether methods `a` and `b` are one a trait declares and one an implementation writes
+    /// for it: named alike, both properties or neither, and taking as many parameters, which
+    /// is what tells a trait's overloads apart.
+    pub fn same_method(&self, a: Id<Func>, b: Id<Func>) -> bool {
+        let (a, b) = (&self.funcs[a], &self.funcs[b]);
+        a.name.name == b.name.name && a.prop == b.prop && a.params.len() == b.params.len()
+    }
+
     pub fn add_module(&mut self, name: impl Into<Box<str>>, path: PathBuf) -> usize {
         self.modules.push(Module {
             name: name.into(),

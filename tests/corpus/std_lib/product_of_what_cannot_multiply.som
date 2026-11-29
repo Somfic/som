@@ -1,0 +1,8 @@
+// expect: error NothingImplements
+
+/// `[true, false].product()`: said as `bool` lacking `Multiply` and `One`, which what
+/// `product` gives needs, rather than that its type can't be inferred.
+fn main() -> i32 {
+    let a = [true, false].product();
+    0
+}

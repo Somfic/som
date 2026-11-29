@@ -154,6 +154,22 @@ impl<T: Copy> Vector<4, T> {
 
 }
 
+/// Zero in each component, or whatever its components' default is.
+impl<N: usize, T: Default + Copy> Default for Vector<N, T> {
+    fn default() -> Self {
+        let zero: T = Default::default();
+        Vector { components: [zero; N] }
+    }
+}
+
+/// One in each component: what multiplying by, component by component, changes nothing.
+impl<N: usize, T: One + Copy> One for Vector<N, T> {
+    fn one() -> Self {
+        let one: T = One::one();
+        Vector { components: [one; N] }
+    }
+}
+
 impl<N: usize, T> From<[T; N]> for Vector<N, T> {
     fn from(components: [T; N]) -> Self {
         Vector { components: components }

@@ -1,0 +1,17 @@
+// expect: exit 127
+
+/// `any()` and `all()` without a test, of `bool`s: given copies, lent through `iter()`, of a
+/// list, and after `map`. `all()` of nothing is `true`.
+fn main() -> i32 {
+    let flags = [true, false, true];
+    let some = if flags.any() { 1 } else { 0 };               // 1
+    let every = if flags.all() { 10 } else { 0 };             // 0
+    let lent = if flags.iter().any() { 100 } else { 0 };      // 100
+    let empty: &[bool] = [];
+    let vacuous = if empty.all() { 20 } else { 0 };           // 20
+    let mut list: List<bool> = List::empty();
+    list.push(true);
+    let listed = if list.all() { 2 } else { 0 };              // 2
+    let mapped = if [1, 2].map(x => x > 1).any() { 4 } else { 0 }; // 4
+    some + every + lent + vacuous + listed + mapped
+}

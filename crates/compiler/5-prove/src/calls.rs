@@ -206,14 +206,13 @@ impl Prover<'_> {
         let DefKind::Trait(t) = self.names.def(trait_).kind else {
             return None;
         };
-        let name = &self.ast.funcs[func].name.name;
         let supers = (self.names.supers(t).iter()).filter_map(|&s| match self.names.def(s).kind {
             DefKind::Trait(t) => Some(t),
             _ => None,
         });
         std::iter::once(t).chain(supers).find_map(|t| {
             (self.ast.traits[t].methods.iter().copied())
-                .find(|&m| self.ast.funcs[m].name.name == *name)
+                .find(|&m| self.ast.same_method(m, func))
         })
     }
 

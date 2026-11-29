@@ -1,0 +1,8 @@
+// expect: error NothingImplements
+
+/// `any()` without a test of numbers: it needs a `Truth`, only `bool`s and optionals are, and
+/// the error says so, naming `any`.
+fn main() -> i32 {
+    let a = [1, 2].any();
+    0
+}

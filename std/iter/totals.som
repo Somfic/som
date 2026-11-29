@@ -1,0 +1,33 @@
+/// What adding up `Item`s gives: any `Add` with a `Default` to start from, of values or of
+/// references to them. What `.sum()` needs of what it's expected to give.
+pub trait Sum<Item> {
+    fn start() -> Self;
+    fn plus(&self, item: &Item) -> Self;
+}
+
+impl<T: Add + Default> Sum<T> for T {
+    fn start() -> T = Default::default();
+    fn plus(&self, item: &T) -> T = Add::add(self, item);
+}
+
+impl<T: Add + Default> Sum<&T> for T {
+    fn start() -> T = Default::default();
+    fn plus(&self, item: & &T) -> T = Add::add(self, *item);
+}
+
+/// What multiplying `Item`s together gives: any `Multiply` with a `One` to start from, of
+/// values or of references to them. What `.product()` needs of what it's expected to give.
+pub trait Product<Item> {
+    fn start() -> Self;
+    fn times(&self, item: &Item) -> Self;
+}
+
+impl<T: Multiply + One> Product<T> for T {
+    fn start() -> T = One::one();
+    fn times(&self, item: &T) -> T = Multiply::multiply(self, item);
+}
+
+impl<T: Multiply + One> Product<&T> for T {
+    fn start() -> T = One::one();
+    fn times(&self, item: & &T) -> T = Multiply::multiply(self, *item);
+}

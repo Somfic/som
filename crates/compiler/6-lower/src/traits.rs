@@ -59,9 +59,8 @@ impl Lowerer<'_> {
             trait_args,
             &|t| t,
         )?;
-        let name = &self.ast.funcs[func].name.name;
         let method = (self.typed.impls[index].methods.iter().copied())
-            .find(|&m| self.ast.funcs[m].name.name == *name)?;
+            .find(|&m| self.ast.same_method(m, func))?;
         // The implementation's parameters, then the method's own.
         let own = type_args.get(1 + trait_generics..).unwrap_or(&[]);
         Some((

@@ -4,7 +4,7 @@
 use som_ast::{Func, Id};
 use som_lang::LangTrait;
 use som_resolve::DefId;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::ty::{Ty, TypeId, TypeTable};
 
@@ -68,6 +68,8 @@ pub struct Impls {
     /// Each type parameter's bounds, with the traits those require too: what a field of a
     /// type parameter, `Pair<T>`'s in a function where `T: Eq`, is known to have.
     pub param_bounds: HashMap<DefId, Vec<DefId>>,
+    /// The structs marked `copy`, which copy without an `impl Copy`.
+    pub copy_structs: HashSet<DefId>,
 }
 
 /// A struct's fields (an enum's: its every variant's), written in terms of its `params`.
@@ -202,8 +204,16 @@ fn find_impl_within(
     (impls.iter().enumerate()).find_map(|(i, info)| {
         let bounds = info.blanket.as_ref()?;
         let found = fitting(i, info)?;
-        let meets = (bounds.iter())
-            .all(|&b| find_impl_within(impls, table, b, ty, &[], resolve, depth + 1).is_some())
+        // `impl<T: Add + Default> Sum<T> for T`: a number's `Add` is built in, not written, as
+        // is its `Copy`.
+        let has = |b: DefId| {
+            impls.lang.get(&b).is_some_and(|&lang| {
+                let ty = table.get(resolve(ty));
+                builtin_operator(ty, lang) || (lang == LangTrait::Copy && always_copied(impls, table, ty, resolve))
+            })
+                || find_impl_within(impls, table, b, ty, &[], resolve, depth + 1).is_some()
+        };
+        let meets = bounds.iter().all(|&b| has(b))
             && (info.fields.is_empty()
                 || fields_have(impls, table, &info.fields, info.seen_from.as_ref(), ty, resolve, depth));
         meets.then_some(found)
@@ -312,6 +322,27 @@ pub fn resolve_assoc(table: &mut TypeTable, impls: &Impls, ty: TypeId) -> TypeId
 
 /// Whether values of type `ty` have the operators of trait `lang` built in, as numbers have
 /// `+` and `<`: they meet a bound of it, and can't implement it themselves.
+/// Whether `ty` copies without an `impl Copy` for it: numbers, `bool`s, `char`s, pointers,
+/// references that don't change what they refer to, structs marked `copy`, and optionals and
+/// arrays of what copies. As the type checker's `is_copy` has it.
+fn always_copied(impls: &Impls, table: &TypeTable, ty: &Ty, resolve: &dyn Fn(TypeId) -> TypeId) -> bool {
+    match ty {
+        Ty::Int(_) | Ty::Float(_) | Ty::Char | Ty::Bool | Ty::Pointer | Ty::Ref { mutable: false, .. } => true,
+        Ty::Struct(def, _) => impls.copy_structs.contains(def),
+        &Ty::Optional(inner) | &Ty::Array { element: inner, .. } => {
+            let inner = resolve(inner);
+            always_copied(impls, table, table.get(inner), resolve)
+                || copy_trait(impls).is_some_and(|copy| find_impl(impls, table, copy, inner, &[], resolve).is_some())
+        }
+        _ => false,
+    }
+}
+
+/// The language's `Copy`, if the standard library is loaded.
+fn copy_trait(impls: &Impls) -> Option<DefId> {
+    impls.lang.iter().find(|&(_, &l)| l == LangTrait::Copy).map(|(&d, _)| d)
+}
+
 pub fn builtin_operator(ty: &Ty, lang: LangTrait) -> bool {
     match lang {
         LangTrait::Add | LangTrait::Subtract | LangTrait::Multiply | LangTrait::Divide => {
@@ -384,7 +415,7 @@ pub fn declared_in_trait(
         return None;
     };
     let declared = (ast.traits[t].methods.iter().copied())
-        .find(|&m| ast.funcs[m].prop == f.prop && ast.funcs[m].name.name == f.name.name)?;
+        .find(|&m| ast.same_method(m, func))?;
     Some((trait_, declared))
 }
 

@@ -215,6 +215,8 @@ pub(crate) struct Records {
     pub(crate) derefs: HashMap<Id<Expr>, usize>,
     /// Receivers lent to their `iter` first: `numbers` in `numbers.where(…)`.
     pub(crate) auto_iter: HashSet<Id<Expr>>,
+    /// Of those, the ones whose values copy, given as copies: `numbers.where(x => x > 2)`.
+    pub(crate) auto_copies: HashSet<Id<Expr>>,
     pub(crate) loops: HashMap<Id<Stmt>, Loop>,
     /// `@if`s → whether the condition holds: which branch there is.
     pub(crate) settled_ifs: HashMap<Id<Stmt>, bool>,
@@ -665,6 +667,11 @@ impl Typed {
     /// which is lent to its `iter` for it, `numbers.iter().where(…)`.
     pub fn is_auto_iter(&self, expr: Id<Expr>) -> bool {
         self.records.auto_iter.contains(&expr)
+    }
+
+    /// Whether `expr`'s iterator, made by `auto_iter`, is wrapped to give copies.
+    pub fn is_auto_copies(&self, expr: Id<Expr>) -> bool {
+        self.records.auto_copies.contains(&expr)
     }
 
     /// A `&mut T` used where a `&T` is expected: lent as `&*expr`, so it's still usable after.

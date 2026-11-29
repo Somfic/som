@@ -1,0 +1,10 @@
+// expect: error DuplicateOverload
+
+/// A trait's methods sharing a name have to take different numbers of parameters: that's
+/// what an implementation's are matched to them by.
+trait Scale {
+    fn scale(&self, by: i32) -> i32;
+    fn scale(&self, by: f32) -> f32;
+}
+
+fn main() -> i32 = 0;

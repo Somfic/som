@@ -13,6 +13,44 @@ pub trait From<T> {
     fn from(value: T) -> Self;
 }
 
+/// What a value starts as when none is given: `0`, `false`, empty text, an empty list.
+pub trait Default {
+    fn default() -> Self;
+}
+
+@for T in [u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize] {
+    impl Default for T {
+        fn default() -> T = 0;
+    }
+}
+
+@for T in [f32, f64] {
+    impl Default for T {
+        fn default() -> T = 0.0;
+    }
+}
+
+impl Default for bool {
+    fn default() -> bool = false;
+}
+
+/// What multiplying starts from, which leaves what it's multiplied by as it is: `1`.
+pub trait One {
+    fn one() -> Self;
+}
+
+@for T in [u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize] {
+    impl One for T {
+        fn one() -> T = 1;
+    }
+}
+
+@for T in [f32, f64] {
+    impl One for T {
+        fn one() -> T = 1.0;
+    }
+}
+
 /// `a + b`: `Other` is what's on the right, `Output` what comes out. Both are `Self`
 /// unless an implementation says: `impl Add<f32> for Vector`.
 pub trait Add<Other = Self, Output = Self> {
