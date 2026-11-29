@@ -1,0 +1,14 @@
+// expect: error Unproven
+
+/// A door given from outside could be either: checked, it can be walked through, unchecked not.
+struct Door { open: bool }
+impl Door {
+    pub prop is_open = .open;
+    @require self.is_open, "an open door"
+    pub fn walk_through(&mut self) {}
+}
+fn enter(door: &mut Door) {
+    if door.is_open { door.walk_through(); }
+    door.walk_through();
+}
+fn main() -> i32 = 0;

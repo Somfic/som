@@ -1,0 +1,14 @@
+// expect: exit 0
+
+pub struct Counter { n: i32 }
+
+impl Counter {
+    pub fn zero() -> Counter {
+        Counter { n: 0 }
+    }
+}
+
+pub fn main() -> i32 {
+    let c = Counter::zero();
+    c.n
+}

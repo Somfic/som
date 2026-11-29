@@ -1,55 +1,38 @@
-[package]
-name = "som"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-som_common = { workspace = true }
-som_ast = { workspace = true }
-som_hir = { workspace = true }
-som_mir = { workspace = true }
-som_codegen = { workspace = true }
-som_eval = { workspace = true }
-som_lsp = { workspace = true }
-som_canvas_blitz = { workspace = true }
-clap = { workspace = true }
-owo-colors = { workspace = true }
-terminal_size = { workspace = true }
-
 [workspace]
-members = [
-    "crates/common",
-    "crates/lang/*",
-    "crates/reactivity/*",
-    "crates/render/*",
-]
 resolver = "3"
+members = [
+    # shared data
+    "crates/core/base",
+    "crates/core/ast",
+    "crates/core/mir",
+    "crates/core/lang",
 
-[workspace.dependencies]
-strum = { version = "0.27", features = ["derive"] }
-blitz = "0.2"
-blitz-dom = "0.2"
-blitz-traits = "0.2"
-blitz-shell = "0.2"
-anyrender_vello = "0.6"
-tracing = "0.1.44"
-ena = "0.14.4"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-clap = { version = "4", features = ["derive"] }
-owo-colors = "4"
-terminal_size = "0.4"
-som_common = { path = "crates/common" }
-som_ast = { path = "crates/lang/ast" }
-som_hir = { path = "crates/lang/hir" }
-som_mir = { path = "crates/lang/mir" }
-som_codegen = { path = "crates/lang/codegen" }
-som_eval = { path = "crates/lang/eval" }
-som_lsp = { path = "crates/lang/lsp" }
-som_reactive = { path = "crates/reactivity/reactive" }
-som_runtime = { path = "crates/reactivity/runtime" }
-som_canvas = { path = "crates/render/canvas" }
-som_canvas_mock = { path = "crates/render/canvas-mock" }
-som_canvas_blitz = { path = "crates/render/canvas-blitz" }
-tower-lsp = "0.20"
-tokio = { version = "1", features = ["full"] }
-serde_json = "1"
+    # the compiler passes, in pipeline order
+    "crates/compiler/1-lexer",
+    "crates/compiler/2-parser",
+    "crates/compiler/3-resolve",
+    "crates/compiler/4-typeck",
+    "crates/compiler/5-prove",
+    "crates/compiler/6-lower",
+    "crates/compiler/7-borrowcheck",
+    "crates/compiler/8-comptime",
+    "crates/compiler/9-optimize",
+    "crates/compiler/10-codegen",
+    # shaders, compiled for the GPU while compiling (by `@glsl`)
+    "crates/compiler/shader",
+
+    # orchestration
+    "crates/driver",
+
+    # tools
+    "crates/tools/cli",
+    "crates/tools/lsp",
+
+    # the corpus of test programs and its runner
+    "tests",
+]
+
+# The corpus runs the compiler about 1300 times; unoptimized, that's ~10x slower per run.
+# Level 1 keeps builds quick and debuggable.
+[profile.dev]
+opt-level = 1

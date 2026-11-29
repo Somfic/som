@@ -1,0 +1,5 @@
+pub struct Point { x: i32, y: i32 }
+
+impl Point {
+    pub fn sum(self: Point) -> i32 { self.x + self.y }
+}

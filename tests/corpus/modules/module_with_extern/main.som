@@ -1,0 +1,4 @@
+// expect: ok
+
+use mylib;
+pub fn main() { mylib::get_abs(); }

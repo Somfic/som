@@ -1,0 +1,7 @@
+// expect: error Mismatch
+
+/// `'é'` takes two bytes in UTF-8: it can't be a `u8`.
+fn main() -> i32 {
+    let b: u8 = 'é';
+    0
+}

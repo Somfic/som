@@ -1,0 +1,6 @@
+// expect: error MemberNotHere
+
+/// A plain `Color` has no alpha to ask for.
+fn main() {
+    let opaque = rgb(1.0, 0.5, 0.0).a;
+}

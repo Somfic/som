@@ -1,0 +1,2 @@
+use b;
+pub fn call_b() -> i32 { b::value() }

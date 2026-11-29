@@ -1,0 +1,1270 @@
+mod serve;
+mod ui;
+
+use clap::builder::styling::{Color, RgbColor, Style, Styles};
+use clap::builder::{EnumValueParser, PossibleValue, TypedValueParser};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use som_base::diagnostics::{BLUE, MAUVE, PEACH, RED, Rgb, SUBTEXT0, TEAL, YELLOW};
+use som_base::message;
+use som_base::message::Message;
+use som_base::{Diagnostic, msg};
+use som_driver::toolchain::{self, C_COMPILER_VAR, Target, Toolchain, Triple};
+use som_driver::{BuildOptions, Checked, Error, Failed, Options};
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::LazyLock;
+
+#[derive(Parser)]
+#[command(name = "som", version, about = "The som compiler", styles = STYLES)]
+#[command(after_help = "A <PATH> is a .som file, or a directory of them.")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+/// The diagnostics' palette, in the same roles: keywords for headers, function names for
+/// commands and flags, types for placeholders (in italics, to set them apart from literal
+/// text).
+const STYLES: Styles = Styles::styled()
+    .header(color(MAUVE).bold())
+    .usage(color(MAUVE).bold())
+    .literal(color(BLUE))
+    .placeholder(color(YELLOW).italic())
+    .error(color(RED).bold())
+    .valid(color(TEAL))
+    .invalid(color(PEACH))
+    .context(color(SUBTEXT0))
+    .context_value(color(PEACH));
+
+const fn color(rgb: Rgb) -> Style {
+    Style::new().fg_color(Some(Color::Rgb(RgbColor(rgb.0, rgb.1, rgb.2))))
+}
+
+// `--help` lists the subcommands in this order.
+#[derive(Subcommand)]
+enum Command {
+    /// Compile a program and run it, exiting with its exit code. One for the web
+    /// (`--target web`) runs in a browser: its page is served on this machine, and opened
+    Run {
+        /// The program: a .som file, or a directory of them
+        path: PathBuf,
+        #[command(flatten)]
+        build: BuildArgs,
+        /// Arguments for the program, after `--`
+        #[arg(last = true, value_name = "ARGS")]
+        args: Vec<String>,
+    },
+    /// Run a program's `@test` functions, each in a process of its own
+    Test {
+        /// The program: a .som file, or a directory of them
+        path: PathBuf,
+        #[command(flatten)]
+        build: BuildArgs,
+    },
+    /// Compile a program to an executable
+    Build {
+        /// The program: a .som file, or a directory of them
+        path: PathBuf,
+        /// Where to write the executable [default: .build/<NAME> next to the program, .build/<TRIPLE>/<NAME> for another system]
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        #[command(flatten)]
+        build: BuildArgs,
+    },
+    /// Check a program for errors without compiling it
+    Check {
+        /// The program: a .som file, or a directory of them
+        path: PathBuf,
+        #[command(flatten)]
+        check: CheckArgs,
+    },
+    /// Print what a program or library lets others use, with what each function that can
+    /// fail fails with spelled out. `save` saves it, and `check` compares it with what was saved
+    #[command(args_conflicts_with_subcommands = true, arg_required_else_help = true)]
+    Api {
+        /// The program or library: a .som file, or a directory of them
+        path: Option<PathBuf>,
+        #[command(flatten)]
+        args: CheckArgs,
+        #[command(subcommand)]
+        command: Option<ApiCommand>,
+    },
+    /// Versions and changelogs, worked out from what changed in what a program lets others use
+    /// since `som api save` saved it
+    Release {
+        #[command(subcommand)]
+        command: ReleaseCommand,
+    },
+    /// Start the language server, for editors (speaks LSP over stdin and stdout)
+    Lsp {
+        /// Accepted because editors pass it; stdin and stdout are the only transport
+        #[arg(long, hide = true)]
+        stdio: bool,
+    },
+    /// Regenerate the standard library's C library declarations for every system, with a
+    /// C compiler that can compile for all of them. Only in debug builds: it's for working
+    /// on som, and writes into the standard library.
+    #[cfg(debug_assertions)]
+    #[command(hide = true)]
+    GenerateLibc {
+        #[arg(long, env = C_COMPILER_VAR, default_value = toolchain::ZIG_C_COMPILER, value_name = "PATH")]
+        cc: String,
+    },
+}
+
+#[derive(Args)]
+struct BuildArgs {
+    #[command(flatten)]
+    check: CheckArgs,
+    /// Print the C compiler command before running it
+    #[arg(short, long)]
+    verbose: bool,
+}
+
+/// What `som api` and `som release` work on: a program, and where its API was saved.
+#[derive(Args)]
+struct ApiArgs {
+    /// The program or library: a .som file, or a directory of them
+    path: PathBuf,
+    /// Where its API is saved [default: `api.txt` in PATH, beside it for a file]
+    #[arg(long, value_name = "FILE")]
+    file: Option<PathBuf>,
+    #[command(flatten)]
+    args: CheckArgs,
+}
+
+impl ApiArgs {
+    fn saved(&self) -> PathBuf {
+        (self.file.clone()).unwrap_or_else(|| api_file(&self.path))
+    }
+
+    /// The directory the program is in, for asking git about it.
+    fn dir(&self) -> PathBuf {
+        match self.path.is_dir() {
+            true => self.path.clone(),
+            false => match self.path.parent() {
+                Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+                _ => PathBuf::from("."),
+            },
+        }
+    }
+}
+
+/// Compare with what was saved in a git ref, rather than in the file.
+#[derive(Args)]
+struct BaseArg {
+    /// Compare with the API saved at git REF (`origin/main`) instead, as `git show` finds it
+    #[arg(long, value_name = "REF", conflicts_with = "file")]
+    base: Option<String>,
+}
+
+#[derive(Subcommand)]
+enum ApiCommand {
+    /// Save it, for `check` and `som release` to compare with. The version it says stays, and
+    /// is 0.1.0 to begin with: `som release bump` is what changes it
+    Save {
+        #[command(flatten)]
+        api: ApiArgs,
+    },
+    /// Fail, and say what changed, if it isn't what was saved
+    Check {
+        #[command(flatten)]
+        api: ApiArgs,
+        #[command(flatten)]
+        base: BaseArg,
+    },
+}
+
+#[derive(Subcommand)]
+enum ReleaseCommand {
+    /// Print the version that was saved, and nothing else: `0.0.0` if nothing was. It only reads
+    /// the saved file, so the program isn't compiled
+    Version {
+        #[command(flatten)]
+        api: ApiArgs,
+        #[command(flatten)]
+        base: BaseArg,
+    },
+    /// Save it under the next version, and print that: major if anything was removed or changed,
+    /// minor if only added to, else patch. With nothing saved yet, it's 0.1.0
+    Bump {
+        #[command(flatten)]
+        api: ApiArgs,
+        #[command(flatten)]
+        base: BaseArg,
+        /// Save it under VERSION instead of working one out
+        #[arg(long, value_name = "VERSION", conflicts_with_all = ["from", "prerelease", "dry", "base"])]
+        at: Option<String>,
+        /// Bump VERSION instead of the one that was saved (`0.0.0` if it says none)
+        #[arg(long, value_name = "VERSION")]
+        from: Option<String>,
+        /// Make it a prerelease: of the next version, `2.0.0-LABEL.1`, or if the saved one is
+        /// a prerelease, the next of LABEL for the same version
+        #[arg(long, value_name = "LABEL")]
+        prerelease: Option<String>,
+        /// Only print the version: save nothing. So does --base, which has nothing to save over
+        #[arg(long)]
+        dry: bool,
+        /// Add BUILD as the version's build metadata, `1.2.4+BUILD`, which is never saved
+        #[arg(long, value_name = "BUILD", requires = "dry")]
+        build: Option<String>,
+    },
+    /// Print what changed since it was saved as markdown, for a changelog. Run it before `bump`,
+    /// which saves what it compares with
+    Changelog {
+        #[command(flatten)]
+        api: ApiArgs,
+        #[command(flatten)]
+        base: BaseArg,
+    },
+}
+
+#[derive(Args)]
+struct CheckArgs {
+    /// Also look for libraries in DIR, before the system's directories (repeatable)
+    #[arg(short = 'L', long = "library-path", value_name = "DIR")]
+    library_dirs: Vec<PathBuf>,
+
+    /// The C compiler, which also reads imported headers [default: `zig cc` if zig is
+    /// installed, else `cc`]
+    #[arg(long, env = C_COMPILER_VAR, value_name = "PATH")]
+    cc: Option<String>,
+
+    /// Compile for another system: repeat it for several, each built into
+    /// `.build/<TRIPLE>/`.
+    ///
+    /// The C compiler has to be able to cross-compile: clang with `--sysroot`, or `zig cc`,
+    /// which brings the C libraries of every system. Libraries installed here aren't
+    /// looked in, only `-L` directories and the sysroot's.
+    #[arg(long = "target", value_name = "TRIPLE")]
+    targets: Vec<TargetArg>,
+
+    /// Where the target's headers and libraries are, given to the C compiler
+    #[arg(long, value_name = "DIR", requires = "targets")]
+    sysroot: Option<PathBuf>,
+
+    /// Also write intermediate stages: tokens, ast, mir, c, wgsl.
+    ///
+    /// Each goes next to the output by default (`main.c`). Write `c=out.c` for
+    /// another file, or `c=-` for standard output. Separate several with commas:
+    /// `--emit ast,mir,c`.
+    ///
+    /// `wgsl` writes each `@fragment` and `@compute` function as the GPU gets it, a file
+    /// each: `main.stripes.wgsl`. `wgsl=DIR` puts them in DIR; `wgsl=-` prints them all.
+    #[arg(long, value_name = "STAGES", value_delimiter = ',', value_parser = EmitParser)]
+    emit: Vec<Emit>,
+
+    /// Skip the optimizer: no constant folding, and unused functions are kept.
+    ///
+    /// With `--emit mir,c`, to see the program as lowering made it. Constants are still
+    /// worked out while compiling.
+    #[arg(long)]
+    no_optimize: bool,
+}
+
+/// A `--target`: one of the systems som can compile for, by name or another spelling.
+#[derive(Clone, Copy)]
+struct TargetArg(Triple);
+
+impl ValueEnum for TargetArg {
+    fn value_variants<'a>() -> &'a [Self] {
+        static ALL: LazyLock<Vec<TargetArg>> =
+            LazyLock::new(|| Triple::ALL.into_iter().map(TargetArg).collect());
+        &ALL
+    }
+
+    fn to_possible_value(&self) -> Option<PossibleValue> {
+        Some(PossibleValue::new(self.0.name()).aliases(self.0.aliases().iter().copied()))
+    }
+}
+
+/// The systems to compile for: each `--target`, or the one som runs on.
+fn targets(args: &CheckArgs) -> Vec<Target> {
+    if args.targets.is_empty() {
+        return vec![Target::host()];
+    }
+    let mut targets: Vec<Target> = Vec::new();
+    for &TargetArg(triple) in &args.targets {
+        let target = Target::new(Some(triple), args.sysroot.clone());
+        if !targets.contains(&target) {
+            targets.push(target);
+        }
+    }
+    targets
+}
+
+/// `example`, or `example for x86_64-windows-gnu` when that's not the system som runs on.
+fn program_for(path: &Path, target: &Target) -> Message {
+    match target.triple() {
+        Some(triple) => msg![
+            message::path(path.display()),
+            " for ",
+            message::code(triple)
+        ],
+        None => msg![message::path(path.display())],
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Stage {
+    Tokens,
+    Ast,
+    Mir,
+    C,
+    Wgsl,
+}
+
+impl Stage {
+    fn extension(self) -> &'static str {
+        match self {
+            Stage::Tokens => "tokens",
+            Stage::Ast => "ast",
+            Stage::Mir => "mir",
+            Stage::C => "c",
+            Stage::Wgsl => "wgsl",
+        }
+    }
+}
+
+/// A stage's output goes to standard output when written to this.
+const STDOUT: &str = "-";
+
+#[derive(Clone)]
+struct Emit {
+    stage: Stage,
+    /// `None` for the default file.
+    to: Option<PathBuf>,
+}
+
+/// Parses an `--emit`: a stage, `c`, or a stage and where it goes, `c=out.c`. Its possible
+/// values are the stages, as an enum's are, for `--help`, completion and suggestions.
+#[derive(Clone)]
+struct EmitParser;
+
+impl TypedValueParser for EmitParser {
+    type Value = Emit;
+
+    fn parse_ref(
+        &self,
+        cmd: &clap::Command,
+        arg: Option<&clap::Arg>,
+        value: &OsStr,
+    ) -> Result<Emit, clap::Error> {
+        let text = value.to_string_lossy();
+        let (stage, to) = match text.split_once('=') {
+            Some((stage, to)) => (stage, Some(PathBuf::from(to))),
+            None => (&*text, None),
+        };
+        let stage = EnumValueParser::<Stage>::new().parse_ref(cmd, arg, OsStr::new(stage))?;
+        Ok(Emit { stage, to })
+    }
+
+    fn possible_values(&self) -> Option<Box<dyn Iterator<Item = PossibleValue> + '_>> {
+        let stages = Stage::value_variants().iter();
+        Some(Box::new(stages.filter_map(ValueEnum::to_possible_value)))
+    }
+}
+
+/// With several targets, each writes its own files: an `--emit` to a named one can't be
+/// for all of them.
+fn emits_apart(args: &CheckArgs, targets: &[Target]) -> bool {
+    let named =
+        (args.emit.iter()).find_map(|e| e.to.as_ref().filter(|to| to.as_os_str() != STDOUT));
+    let Some(named) = named.filter(|_| targets.len() > 1) else {
+        return true;
+    };
+    ui::error(msg![
+        message::command("--emit"),
+        " writes ",
+        message::path(named.display()),
+        ", which each target would overwrite; without a file, each goes next to its executable"
+    ]);
+    false
+}
+
+/// `args` includes the program name.
+pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
+    let cli = match Cli::try_parse_from(args) {
+        Ok(cli) => cli,
+        Err(e) => {
+            let _ = e.print();
+            return ExitCode::from(e.exit_code() as u8);
+        }
+    };
+
+    match cli.command {
+        Command::Run { path, build, args } => run(&path, &build, &args, false),
+        Command::Test { path, build } => run(&path, &build, &[], true),
+        Command::Build {
+            path,
+            output,
+            build,
+        } => {
+            let targets = targets(&build.check);
+            if !emits_apart(&build.check, &targets) {
+                return ExitCode::FAILURE;
+            }
+            if output.is_some() && targets.len() > 1 {
+                ui::error(msg![
+                    message::command("-o"),
+                    " names one file, but each target needs its own; without it, each goes in ",
+                    message::path(format!("{}/<TRIPLE>/", toolchain::BUILD_DIR)),
+                ]);
+                return ExitCode::FAILURE;
+            }
+            let mut ok = true;
+            for target in &targets {
+                let output = (output.clone()).unwrap_or_else(|| default_output(&path, target));
+                let built = compile(&path, &build.check, target, &output, false)
+                    .and_then(|checked| build_to(&checked, &output, &build));
+                match built {
+                    Some(exe) => {
+                        ui::success("built", message::path(exe.display()));
+                        if target.os() == toolchain::Os::Web {
+                            ok &= page(&exe).is_some();
+                        }
+                    }
+                    None => ok = false,
+                }
+            }
+            if ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        Command::Lsp { .. } => {
+            som_lsp::serve();
+            ExitCode::SUCCESS
+        }
+        Command::Api {
+            path,
+            args,
+            command,
+        } => match (command, path) {
+            (Some(ApiCommand::Save { api }), _) => api_save(&api),
+            (Some(ApiCommand::Check { api, base }), _) => api_check(&api, base.base.as_deref()),
+            (None, Some(path)) => api_print(&path, &args),
+            (None, None) => {
+                ui::error(msg!["give a path: som api PATH"]);
+                ExitCode::FAILURE
+            }
+        },
+        Command::Release { command } => match command {
+            ReleaseCommand::Version { api, base } => release_version(&api, base.base.as_deref()),
+            ReleaseCommand::Bump {
+                api,
+                base,
+                at,
+                from,
+                prerelease,
+                dry,
+                build,
+            } => release_bump(
+                &api,
+                base.base.as_deref(),
+                at.as_deref(),
+                from.as_deref(),
+                prerelease.as_deref(),
+                dry,
+                build.as_deref(),
+            ),
+            ReleaseCommand::Changelog { api, base } => {
+                release_changelog(&api, base.base.as_deref())
+            }
+        },
+        #[cfg(debug_assertions)]
+        Command::GenerateLibc { cc } => generate_libc(cc),
+        Command::Check { path, check } => {
+            let targets = targets(&check);
+            if !emits_apart(&check, &targets) {
+                return ExitCode::FAILURE;
+            }
+            let mut ok = true;
+            for target in &targets {
+                let output = default_output(&path, target);
+                match compile(&path, &check, target, &output, false) {
+                    Some(_) => ui::success("checked", program_for(&path, target)),
+                    None => ok = false,
+                }
+            }
+            if ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+    }
+}
+
+/// Where what `path` lets others use is kept: `api.txt` in a directory, `lib.api.txt` beside
+/// `lib.som`.
+fn api_file(path: &Path) -> PathBuf {
+    match path.is_dir() {
+        true => path.join("api.txt"),
+        false => path.with_extension("api.txt"),
+    }
+}
+
+/// What `path` lets others use, as `som api` writes it. `None` if it doesn't compile.
+fn api_now(path: &Path, args: &CheckArgs) -> Option<Now> {
+    let target = Target::host();
+    let output = default_output(path, &target);
+    let checked = compile(path, args, &target, &output, false)?;
+    Some(Now {
+        dump: som_driver::api(&checked.ast, &checked.names, &checked.typed, path),
+        sources: som_driver::sources(&checked.ast, path),
+    })
+}
+
+/// What a program is now: what it lets others use, and its files, each with a fingerprint
+/// of its code.
+struct Now {
+    dump: String,
+    sources: Vec<(String, String)>,
+}
+
+impl Now {
+    /// As it's saved: under the `version`, the files, then what it lets others use.
+    fn saved_as(&self, version: &str) -> String {
+        format!(
+            "version {version}\n{}{}",
+            som_driver::sources_lines(&self.sources),
+            self.dump
+        )
+    }
+}
+
+fn bad_version(version: &str) -> ExitCode {
+    ui::error(msg![
+        version.to_string(),
+        " isn't a version: major.minor.patch"
+    ]);
+    ExitCode::FAILURE
+}
+
+/// `som api PATH`: prints what `path` lets others use.
+fn api_print(path: &Path, args: &CheckArgs) -> ExitCode {
+    match api_now(path, args) {
+        Some(now) => {
+            print!("{}", now.dump);
+            ExitCode::SUCCESS
+        }
+        None => ExitCode::FAILURE,
+    }
+}
+
+/// Writes `now` as what's saved for `api`, under `version`.
+fn write_saved(api: &ApiArgs, now: &Now, version: &str) -> ExitCode {
+    let saved = api.saved();
+    match std::fs::write(&saved, now.saved_as(version)) {
+        Ok(()) => {
+            ui::success("saved", message::path(saved.display()));
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            ui::error(msg![
+                "can't write ",
+                message::path(saved.display()),
+                ": ",
+                e.to_string()
+            ]);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `som api save`: saves it, under the version it said before, or the first if it said none.
+fn api_save(api: &ApiArgs) -> ExitCode {
+    let Some(now) = api_now(&api.path, &api.args) else {
+        return ExitCode::FAILURE;
+    };
+    // A baseline saved without a version is the one that stands for none.
+    let kept = (std::fs::read_to_string(api.saved()).ok()).map(|text| {
+        som_driver::dump_version(&text).unwrap_or_else(|| som_driver::DEFAULT_VERSION.to_string())
+    });
+    let version = kept.unwrap_or_else(|| som_driver::INITIAL_VERSION.to_string());
+    write_saved(api, &now, &version)
+}
+
+/// `som release bump`: the version after what changed, or `at`, printed, and saved unless
+/// `dry`, or `base` says what to compare with, which leaves nothing to save over.
+fn release_bump(
+    api: &ApiArgs,
+    base: Option<&str>,
+    at: Option<&str>,
+    from: Option<&str>,
+    prerelease: Option<&str>,
+    dry: bool,
+    build: Option<&str>,
+) -> ExitCode {
+    for (what, text) in [
+        ("a prerelease label", prerelease),
+        ("build metadata", build),
+    ] {
+        if let Some(text) = text
+            && !som_driver::is_label(text)
+        {
+            return bad_label(what, text);
+        }
+    }
+    let (next, now) = match at {
+        Some(at) => {
+            // What it says of which release it is: build metadata isn't part of that.
+            let Some(version) = som_driver::release(at) else {
+                return bad_version(at);
+            };
+            let Some(now) = api_now(&api.path, &api.args) else {
+                return ExitCode::FAILURE;
+            };
+            (version, now)
+        }
+        None => {
+            let Some(since) = api_since(api, base) else {
+                return ExitCode::FAILURE;
+            };
+            match upcoming(&since, &api.dir(), from, prerelease) {
+                Ok(next) => (next, since.now),
+                Err(version) => return bad_version(&version),
+            }
+        }
+    };
+    if dry || base.is_some() {
+        match build.and_then(|build| som_driver::with_build(&next, build)) {
+            Some(with_build) => println!("{with_build}"),
+            None => println!("{next}"),
+        }
+        return ExitCode::SUCCESS;
+    }
+    let saved = write_saved(api, &now, &next);
+    if saved == ExitCode::SUCCESS {
+        println!("{next}");
+    }
+    saved
+}
+
+/// The saved API, and what changed since.
+struct Since {
+    file: PathBuf,
+    /// The version it says, or the one that stands for none.
+    version: String,
+    changes: Vec<som_driver::Change>,
+    /// The files whose code changed, if what was saved says what the code of each was.
+    files: Option<Vec<String>>,
+    now: Now,
+    /// Nothing was saved yet, so this would be the first release.
+    first: bool,
+}
+
+/// The version after `since`, from `from` or the one it says, as a prerelease of
+/// `prerelease` if given: the next one by what changed, a patch for code that did and the
+/// API didn't, and the same when neither did. With nothing saved, it's the first release. A
+/// new prerelease is numbered after those already tagged in the git repository at `dir`,
+/// as `v<version>-<label>.<n>`. `Err` has the version that isn't one.
+fn upcoming(
+    since: &Since,
+    dir: &Path,
+    from: Option<&str>,
+    prerelease: Option<&str>,
+) -> Result<String, String> {
+    let next = if since.first && from.is_none() {
+        let first = som_driver::INITIAL_VERSION;
+        Ok(match prerelease {
+            None => first.to_string(),
+            Some(label) => format!("{first}-{label}.1"),
+        })
+    } else {
+        let version = from.unwrap_or(&since.version);
+        let next = match som_driver::nothing_to_release(&since.changes, since.files.as_deref()) {
+            true => som_driver::release(version),
+            false => match prerelease {
+                None => som_driver::next_version(version, &since.changes),
+                Some(label) => som_driver::next_prerelease(version, &since.changes, label),
+            },
+        };
+        next.ok_or_else(|| version.to_string())
+    }?;
+    // The first of a series is `.1` until the tags say some are used.
+    match prerelease.and_then(|label| {
+        next.strip_suffix(&format!("-{label}.1"))
+            .map(|c| (c, label))
+    }) {
+        Some((core, label)) => Ok(format!("{core}-{label}.{}", next_tagged(dir, core, label))),
+        None => Ok(next),
+    }
+}
+
+/// The number after the highest of `v<core>-<label>.<n>` tagged in the git repository at `dir`:
+/// 1 if there are none, or no repository.
+fn next_tagged(dir: &Path, core: &str, label: &str) -> u64 {
+    let prefix = format!("v{core}-{label}.");
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["tag", "--list", &format!("{prefix}*")])
+        .output();
+    let Ok(output) = output else {
+        return 1;
+    };
+    let tags = String::from_utf8_lossy(&output.stdout);
+    let highest = (tags.lines())
+        .filter_map(|tag| tag.strip_prefix(&prefix)?.parse::<u64>().ok())
+        .max();
+    highest.map_or(1, |n| n + 1)
+}
+
+/// What `api` saved, as the text of the file, and where it was found: `None` for the text if
+/// nothing was saved there. With `base`, as of that git ref. `Err` if it can't be had, which
+/// has been said.
+fn read_saved(api: &ApiArgs, base: Option<&str>) -> Result<(PathBuf, Option<String>), ()> {
+    let file = api.saved();
+    let Some(rev) = base else {
+        return match std::fs::read_to_string(&file) {
+            Ok(text) => Ok((file, Some(text))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((file, None)),
+            Err(e) => {
+                ui::error(msg![
+                    "can't read ",
+                    message::path(file.display()),
+                    ": ",
+                    e.to_string()
+                ]);
+                Err(())
+            }
+        };
+    };
+    // Asked from where the file is, so the path is its name there.
+    let dir = match file.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned());
+    let shown = PathBuf::from(format!("{rev}:{}", file.display()));
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&dir)
+        .arg("show")
+        .arg(format!("{rev}:./{}", name.unwrap_or_default()))
+        .output();
+    match output {
+        Ok(out) if out.status.success() => Ok((
+            shown,
+            Some(String::from_utf8_lossy(&out.stdout).into_owned()),
+        )),
+        Ok(out) => {
+            let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            // Nothing saved at that ref yet is a first release, as nothing saved is.
+            if said.contains("does not exist in") || said.contains("exists on disk, but not in") {
+                return Ok((shown, None));
+            }
+            ui::error(msg![
+                "can't read ",
+                message::path(shown.display()),
+                " from git: ",
+                said
+            ]);
+            Err(())
+        }
+        Err(e) => {
+            ui::error(msg!["can't run git: ", e.to_string()]);
+            Err(())
+        }
+    }
+}
+
+/// What changed in `api` since it was saved, or since it was at `base`. With nothing saved,
+/// none of it is known, and it's the first release. `None` if it doesn't compile or what was
+/// saved can't be read.
+fn api_since(api: &ApiArgs, base: Option<&str>) -> Option<Since> {
+    let now = api_now(&api.path, &api.args)?;
+    let (file, before) = read_saved(api, base).ok()?;
+    let Some(before) = before else {
+        return Some(Since {
+            file,
+            version: som_driver::INITIAL_VERSION.to_string(),
+            changes: Vec::new(),
+            files: None,
+            now,
+            first: true,
+        });
+    };
+    let version = som_driver::dump_version(&before)
+        .unwrap_or_else(|| som_driver::DEFAULT_VERSION.to_string());
+    let changes = som_driver::api_changes(&before, &now.dump);
+    let files = som_driver::dump_sources(&before)
+        .map(|saved| som_driver::file_changes(&saved, &now.sources));
+    Some(Since {
+        file,
+        version,
+        changes,
+        files,
+        now,
+        first: false,
+    })
+}
+
+/// `som api check`: succeeds if nothing changed, and says what did if something has.
+fn api_check(api: &ApiArgs, base: Option<&str>) -> ExitCode {
+    let Some(since) = api_since(api, base) else {
+        return ExitCode::FAILURE;
+    };
+    if since.first {
+        ui::error(msg![
+            "nothing is saved at ",
+            message::path(since.file.display()),
+            " yet: `som api save ",
+            api.path.display().to_string(),
+            "` saves it"
+        ]);
+        return ExitCode::FAILURE;
+    }
+    if since.changes.is_empty() {
+        ui::success("unchanged", message::path(since.file.display()));
+        return ExitCode::SUCCESS;
+    }
+    ui::error(msg![
+        "what ",
+        message::path(api.path.display()),
+        " lets others use isn't what ",
+        message::path(since.file.display()),
+        " says"
+    ]);
+    print!("{}", som_driver::plain_diff(&since.changes));
+    println!(
+        "to keep it, save it again: som api save {}",
+        api.path.display()
+    );
+    ExitCode::FAILURE
+}
+
+/// What a prerelease's label or a build's metadata is made of, for saying what's wrong.
+fn bad_label(what: &str, text: &str) -> ExitCode {
+    ui::error(msg![
+        text.to_string(),
+        format!(" isn't {what}: letters, digits, - and ., none empty")
+    ]);
+    ExitCode::FAILURE
+}
+
+/// `som release version`: the version that was saved, and nothing else. Nothing saved, or
+/// saved without a version, is the one that stands for none: `0.0.0`.
+fn release_version(api: &ApiArgs, base: Option<&str>) -> ExitCode {
+    let Ok((_, text)) = read_saved(api, base) else {
+        return ExitCode::FAILURE;
+    };
+    let version = text.and_then(|text| som_driver::dump_version(&text));
+    println!(
+        "{}",
+        version.unwrap_or_else(|| som_driver::DEFAULT_VERSION.to_string())
+    );
+    ExitCode::SUCCESS
+}
+
+/// `som release changelog`: what changed, as markdown.
+fn release_changelog(api: &ApiArgs, base: Option<&str>) -> ExitCode {
+    let Some(since) = api_since(api, base) else {
+        return ExitCode::FAILURE;
+    };
+    // With nothing saved, all of it is new.
+    if since.first {
+        let all = som_driver::api_changes("", &since.now.dump);
+        print!("{}", som_driver::changelog(&all, &[]));
+        return ExitCode::SUCCESS;
+    }
+    let files = since.files.as_deref().unwrap_or_default();
+    print!("{}", som_driver::changelog(&since.changes, files));
+    ExitCode::SUCCESS
+}
+
+/// Loads and checks a program, writing whichever requested stages it gets to and
+/// printing its errors. `None` if there were any. Tokens and the AST are written even
+/// when later checks fail, which is when they're most useful. With `test`, the program is
+/// its `@test`s instead of `main`.
+fn compile(
+    path: &Path,
+    args: &CheckArgs,
+    target: &Target,
+    output: &Path,
+    test: bool,
+) -> Option<Checked> {
+    let emits = &args.emit;
+    if !path.exists() {
+        ui::diagnostic(&missing_program(path));
+        return None;
+    }
+
+    let toolchain = Toolchain {
+        cc: args.cc.clone().unwrap_or_else(toolchain::c_compiler),
+        target: target.clone(),
+        library_dirs: args.library_dirs.clone(),
+    };
+    let (ast, errors) = som_driver::load(path, &toolchain);
+    let mut ok = true;
+    for e in emits {
+        ok &= match e.stage {
+            Stage::Tokens => write(e, output, &som_driver::dump_tokens(&ast)),
+            Stage::Ast => write(e, output, &ast.dump()),
+            Stage::Mir | Stage::C | Stage::Wgsl => true,
+        };
+    }
+    if !errors.is_empty() {
+        report(
+            path,
+            Failed {
+                errors: errors.into_iter().map(Error::Load).collect(),
+                warnings: Vec::new(),
+            },
+        );
+        return None;
+    }
+
+    let options = Options {
+        toolchain,
+        no_optimize: args.no_optimize,
+        test,
+        ..Options::default()
+    };
+    let checked = match som_driver::check_loaded(ast, &options) {
+        Ok(checked) => checked,
+        Err(failed) => {
+            report(path, failed);
+            return None;
+        }
+    };
+    for warning in &checked.warnings {
+        ui::diagnostic(&warning.to_diagnostic());
+    }
+    for e in emits {
+        ok &= match e.stage {
+            Stage::Mir => write(e, output, &checked.mir.to_string()),
+            Stage::C => match som_driver::emit_c(&checked) {
+                Ok(c) => write(e, output, &c),
+                Err(error) => {
+                    ui::diagnostic(&error.to_diagnostic());
+                    false
+                }
+            },
+            Stage::Wgsl => write_shaders(e, output, &checked.shaders),
+            Stage::Tokens | Stage::Ast => true,
+        };
+    }
+    ok.then_some(checked)
+}
+
+fn missing_program(path: &Path) -> Diagnostic {
+    let error = Diagnostic::error(msg![message::path(path.display()), " does not exist"]);
+    let with_extension = path.with_extension(toolchain::SOURCE_EXTENSION);
+    if path.extension().is_none() && with_extension.is_file() {
+        return error.with_hint(msg![
+            "did you mean ",
+            message::path(with_extension.display()),
+            "?"
+        ]);
+    }
+    let name = path
+        .file_stem()
+        .map_or(som_lang::ENTRY_POINT.into(), |s| s.to_string_lossy());
+    let dir = path.with_extension("");
+    let file = format!("{name}.{}", toolchain::SOURCE_EXTENSION);
+    error.with_hint(msg![
+        "create ",
+        message::path(dir.with_file_name(file).display()),
+        ", or a directory ",
+        message::path(format!("{}/", dir.display())),
+        " with a ",
+        message::path(toolchain::MAIN_FILE),
+        " in it",
+    ])
+}
+
+/// Each shader in a file of its own, `main.stripes.wgsl`, or with `wgsl=-` all of them on
+/// standard output, each after a line naming it.
+fn write_shaders(emit: &Emit, output: &Path, shaders: &[som_driver::Shader]) -> bool {
+    let source = |shader: &som_driver::Shader| shader.wgsl.clone();
+    if emit.to.as_deref() == Some(Path::new(STDOUT)) {
+        for shader in shaders {
+            print!("// shader: {}\n{}\n", shader.name, source(shader));
+        }
+        return true;
+    }
+    let stem = output
+        .file_stem()
+        .map_or("main".into(), |s| s.to_string_lossy());
+    let mut ok = true;
+    for shader in shaders {
+        let file = format!("{stem}.{}.wgsl", shader.name);
+        let path = match &emit.to {
+            Some(dir) => dir.join(&file),
+            None => output.with_file_name(&file),
+        };
+        let one = Emit {
+            stage: emit.stage,
+            to: Some(path),
+        };
+        ok &= write(&one, output, &source(shader));
+    }
+    ok
+}
+
+fn write(emit: &Emit, output: &Path, contents: &str) -> bool {
+    let path = emit
+        .to
+        .clone()
+        .unwrap_or_else(|| output.with_extension(emit.stage.extension()));
+    if path.as_os_str() == STDOUT {
+        print!("{contents}");
+        return true;
+    }
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    match std::fs::write(&path, contents) {
+        Ok(()) => {
+            ui::success("wrote", message::path(path.display()));
+            true
+        }
+        Err(e) => {
+            ui::error(msg![
+                "could not write ",
+                message::path(path.display()),
+                format!(": {e}")
+            ]);
+            false
+        }
+    }
+}
+
+/// A program's errors, then a summary like rustc's.
+fn report(path: &Path, failed: Failed) {
+    let Failed { errors, warnings } = failed;
+    for warning in &warnings {
+        ui::diagnostic(&warning.to_diagnostic());
+    }
+    for error in &errors {
+        ui::diagnostic(&error.to_diagnostic());
+    }
+    let plural = if errors.len() == 1 { "" } else { "s" };
+    ui::error(msg![
+        "could not compile ",
+        message::path(path.display()),
+        format!(" due to {} error{plural}", errors.len()),
+    ]);
+}
+
+/// Where a program's executable goes by default: in the build folder next to its
+/// `main.som`, named after it: `example/build/example` for the directory `example`,
+/// `.build/hello` for `hello.som`. Another system's go in `.build/<triple>/`.
+fn default_output(path: &Path, target: &Target) -> PathBuf {
+    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let (root, name) = if canonical.is_dir() {
+        (path.to_path_buf(), canonical.file_name())
+    } else {
+        (som_driver::program_root(path), canonical.file_stem())
+    };
+    toolchain::build_dir(&root, target).join(name.unwrap_or("program".as_ref()))
+}
+
+fn build_to(checked: &Checked, output: &Path, args: &BuildArgs) -> Option<PathBuf> {
+    if output.is_dir() {
+        ui::diagnostic(
+            &Diagnostic::error(msg![
+                "cannot write the executable to ",
+                message::path(output.display()),
+                ": it is a directory",
+            ])
+            .with_hint(msg![
+                "choose another name with ",
+                message::command("-o <FILE>")
+            ]),
+        );
+        return None;
+    }
+    if let Err(missing) = checked.toolchain.check_target() {
+        ui::diagnostic(&missing.to_diagnostic());
+        return None;
+    }
+    if let Some(dir) = output.parent().filter(|d| !d.as_os_str().is_empty())
+        && let Err(e) = std::fs::create_dir_all(dir)
+    {
+        ui::error(msg![
+            "could not create ",
+            message::path(dir.display()),
+            format!(": {e}")
+        ]);
+        return None;
+    }
+    let options = BuildOptions {
+        on_command: args
+            .verbose
+            .then_some(|command: &str| ui::success("running", message::command(command))),
+    };
+    som_driver::build(checked, output, &options)
+        .map_err(|e| ui::diagnostic(&e.to_diagnostic()))
+        .ok()
+}
+
+/// Writes the page that runs `wasm` in a browser beside it: its path.
+fn page(wasm: &Path) -> Option<PathBuf> {
+    match som_driver::web_page(wasm) {
+        Ok(page) => {
+            ui::success("page", message::path(page.display()));
+            Some(page)
+        }
+        Err(e) => {
+            ui::error(msg![
+                "could not write the page for ",
+                message::path(wasm.display()),
+                format!(": {e}")
+            ]);
+            None
+        }
+    }
+}
+
+/// The first port a program for the web is served on, or the first free one after it.
+const PORT: u16 = 8000;
+
+/// Builds the program for the web, with its page, and serves them for a browser until
+/// stopped, opening one. `args` go to the program through the page's address.
+fn serve(checked: &Checked, output: &Path, build: &BuildArgs, args: &[String]) -> ExitCode {
+    let Some(wasm) = build_to(checked, output, build) else {
+        return ExitCode::FAILURE;
+    };
+    let Some(page) = page(&wasm) else {
+        return ExitCode::FAILURE;
+    };
+    let dir = page.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let (listener, port) = match serve::listen(PORT) {
+        Ok(found) => found,
+        Err(e) => {
+            ui::error(format!("could not listen for the browser: {e}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    let query: Vec<String> = (args.iter())
+        .map(|arg| format!("arg={}", serve::percent_encoded(arg)))
+        .collect();
+    let url = match query.is_empty() {
+        true => format!("http://localhost:{port}/"),
+        false => format!("http://localhost:{port}/?{}", query.join("&")),
+    };
+    ui::success("serving", msg![message::path(&url), " (Ctrl-C stops)"]);
+    if !serve::open(&url) {
+        ui::error(msg![
+            "could not open a browser: open ",
+            message::path(&url),
+            " in one"
+        ]);
+    }
+    serve::serve(listener, dir);
+    ExitCode::SUCCESS
+}
+
+/// Builds and runs the program, or with `test`, its tests.
+fn run(path: &Path, build: &BuildArgs, args: &[String], test: bool) -> ExitCode {
+    let targets = targets(&build.check);
+    let [target] = &targets[..] else {
+        let command = if test { "som test" } else { "som run" };
+        ui::error(msg![
+            message::command(command),
+            " runs one program: give it one ",
+            message::command("--target"),
+            " at most"
+        ]);
+        return ExitCode::FAILURE;
+    };
+    let output = default_output(path, target);
+    let Some(checked) = compile(path, &build.check, target, &output, test) else {
+        return ExitCode::FAILURE;
+    };
+    // Its tests print their results here, run by node.
+    if target.os() == toolchain::Os::Web && !test {
+        return serve(&checked, &output, build, args);
+    }
+    let dir = std::env::temp_dir().join(format!("som-run-{}", std::process::id()));
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        ui::error(msg![
+            "could not create ",
+            message::path(dir.display()),
+            format!(": {e}")
+        ]);
+        return ExitCode::FAILURE;
+    }
+    let code = run_in(&checked, &dir, build, args);
+    let _ = std::fs::remove_dir_all(&dir);
+    code
+}
+
+fn run_in(checked: &Checked, dir: &Path, build: &BuildArgs, args: &[String]) -> ExitCode {
+    let Some(exe) = build_to(checked, &dir.join("program"), build) else {
+        return ExitCode::FAILURE;
+    };
+    match som_driver::run(checked, &exe, args) {
+        // Exit codes are a byte; a program killed by a signal has none.
+        Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
+        Err(e)
+            if e.kind() == std::io::ErrorKind::NotFound
+                && checked.toolchain.target.os() == toolchain::Os::Web =>
+        {
+            let runner = som_driver::WASM_RUNNER;
+            ui::diagnostic(
+                &Diagnostic::error(msg![
+                    "could not start ",
+                    message::command(runner),
+                    ", which runs programs built for the web"
+                ])
+                .with_hint(msg![
+                    "install it (",
+                    message::command("brew install node"),
+                    ", or nodejs.org)"
+                ]),
+            );
+            ExitCode::FAILURE
+        }
+        Err(e) => {
+            ui::error(format!("could not start the program: {e}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Writes `std/c/<system>.som` for each of `LIBC_TARGETS`.
+#[cfg(debug_assertions)]
+fn generate_libc(cc: String) -> ExitCode {
+    let Some(std) = som_driver::stdlib::root() else {
+        ui::error("could not find the standard library");
+        return ExitCode::FAILURE;
+    };
+    let dir = std.join(toolchain::LIBC_BINDINGS_DIR);
+    let scratch = std::env::temp_dir().join(format!("som-libc-{}", std::process::id()));
+    let mut ok = std::fs::create_dir_all(&dir).is_ok();
+    for (os, triple) in toolchain::LIBC_TARGETS {
+        let target = Target::new(Some(*triple), None);
+        let toolchain = Toolchain {
+            cc: cc.clone(),
+            target,
+            library_dirs: Vec::new(),
+        };
+        let path = dir.join(format!("{}.{}", os.name(), toolchain::SOURCE_EXTENSION));
+        let written = som_driver::libc_bindings(&scratch, &toolchain)
+            .and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()));
+        match written {
+            Ok(()) => ui::success("wrote", message::path(path.display())),
+            Err(e) => {
+                ui::error(msg![
+                    "could not generate ",
+                    message::path(path.display()),
+                    format!(": {e}")
+                ]);
+                ok = false;
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}

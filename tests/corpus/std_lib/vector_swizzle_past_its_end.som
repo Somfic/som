@@ -1,0 +1,7 @@
+// expect: error MemberNotHere
+
+/// A `Vec2` has no `z`, so no `xyz`.
+fn main() {
+    let v = vec2(1.0, 2.0);
+    let w = v.xyz;
+}

@@ -1,0 +1,294 @@
+use som_base::message as m;
+use som_base::{Diagnostic, msg};
+use som_codegen::CodegenError;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::Checked;
+use crate::toolchain;
+
+#[derive(Debug)]
+pub enum BuildError {
+    Codegen(CodegenError),
+    /// The program has no `main` yet: likely the first thing someone sees, in an empty file.
+    /// `end` is where to start one: the end of the program's own file.
+    NoMain {
+        end: Option<som_base::Span>,
+    },
+    Io {
+        path: PathBuf,
+        message: String,
+    },
+    NoCompiler {
+        compiler: String,
+        message: String,
+    },
+    /// The C compiler rejected the generated code. That's a bug in codegen.
+    CompilerFailed {
+        stderr: String,
+        c_file: PathBuf,
+    },
+}
+
+impl BuildError {
+    pub fn to_diagnostic(&self) -> Diagnostic {
+        match self {
+            BuildError::Codegen(e) => Diagnostic::error(e.to_string()),
+            BuildError::NoMain { end } => no_main(end.as_ref()),
+            BuildError::Io { path, message } => Diagnostic::error(msg![
+                "could not write ",
+                m::path(path.display()),
+                format!(": {message}")
+            ]),
+            BuildError::NoCompiler { compiler, message } => Diagnostic::error(msg![
+                "could not run the C compiler ",
+                m::command(compiler),
+                format!(": {message}")
+            ])
+            .with_hint(msg![
+                "install zig, which som uses when it's there (",
+                m::command("brew install zig"),
+                ", or ziglang.org), or another C compiler (on macOS: ",
+                m::command("xcode-select --install"),
+                "), or name one with ",
+                m::command("--cc"),
+                " or ",
+                m::command(toolchain::C_COMPILER_VAR),
+            ]),
+            BuildError::CompilerFailed { stderr, c_file } => {
+                let mut diagnostic =
+                    Diagnostic::error("the C compiler rejected the generated code");
+                diagnostic.trace = stderr.trim().lines().map(str::to_string).collect();
+                diagnostic
+                    .with_hint(msg![
+                        "the generated C is kept at ",
+                        m::path(c_file.display())
+                    ])
+                    .with_hint("this is a bug in the som compiler")
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BuildOptions {
+    /// Called with the C compiler command line before it runs, to show it.
+    pub on_command: Option<fn(&str)>,
+}
+
+pub fn emit_c(checked: &Checked) -> Result<String, BuildError> {
+    let mut c = som_codegen::emit_c(&checked.mir).map_err(|e| match e {
+        CodegenError::NoEntryPoint => BuildError::NoMain {
+            end: program_file(checked).map(|file| {
+                let end = file.content().len();
+                som_base::Span::from_range(end..end, file)
+            }),
+        },
+    })?;
+    // For the web, what its structs are like, for its JavaScript modules to read them: as
+    // JSON, from the function it exports as `som_layout` (see `som.js`).
+    if checked.toolchain.target.os() == toolchain::Os::Web {
+        let layouts = som_comptime::struct_layouts(&checked.mir);
+        c.push_str(&format!(
+            "\n__attribute__((export_name(\"{LAYOUT_EXPORT}\"))) const char *som_layout(void) {{ return {:?}; }}\n",
+            layouts
+        ));
+    }
+    Ok(c)
+}
+
+/// What a program built for the web exports to say what its structs are like.
+const LAYOUT_EXPORT: &str = "som_layout";
+
+/// Where the program's `main` would go: its `main.som`, or its first file.
+fn program_file(checked: &Checked) -> Option<std::sync::Arc<som_base::Source>> {
+    let root = checked.ast.modules.iter().find(|m| m.name.is_empty())?;
+    let named_main = root.files.iter().find(|f| {
+        Path::new(f.identifier())
+            .file_name()
+            .and_then(|n| n.to_str())
+            == Some(toolchain::MAIN_FILE)
+    });
+    named_main.or(root.files.first()).cloned()
+}
+
+/// A welcome, rather than only an error: a program with no `main` is most likely someone's
+/// very first, so it says how a program starts, and offers a first line.
+fn no_main(end: Option<&som_base::Span>) -> Diagnostic {
+    let file = end
+        .and_then(|at| Path::new(at.source.identifier()).file_name())
+        .map(|name| m::code(name.to_string_lossy()));
+    let d = Diagnostic::error(msg!["the program has no entrypoint"])
+        .with_hint(msg!["welcome to som!"])
+        .with_hint(msg![
+            "to get started, write your first lines in ",
+            file.unwrap_or_else(|| "a `.som` file".into()),
+            ", like ",
+            m::code("println(\"Hello, world!\");")
+        ])
+        .with_hint("")
+        .with_hint(msg!["happy hacking :)"]);
+    let Some(at) = end else {
+        return d;
+    };
+    let content = at.source.content();
+    let lead = if content.trim().is_empty() || content.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    let gap = if content.trim().is_empty() { "" } else { "\n" };
+    d.with_fix(som_base::Fix {
+        title: msg!["print a ", m::code("\"Hello, world!\"")],
+        edits: vec![(
+            at.clone(),
+            format!("{lead}{gap}use som::io;\n\nprintln(\"Hello, world!\");\n"),
+        )],
+    })
+}
+
+/// Compiles a checked program to an executable at `output`, with the toolchain it was
+/// checked for, and returns where it went: `output.exe` for Windows. The generated C goes
+/// to a temporary file, which is kept only if the C compiler rejects it.
+pub fn build(
+    checked: &Checked,
+    output: &Path,
+    options: &BuildOptions,
+) -> Result<PathBuf, BuildError> {
+    let c = emit_c(checked)?;
+    // Unique per build: several builds can run at once in one process, like the corpus tests.
+    static BUILDS: AtomicUsize = AtomicUsize::new(0);
+    let n = BUILDS.fetch_add(1, Ordering::Relaxed);
+    let stem = output
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("program");
+    let c_file = std::env::temp_dir().join(format!("som-{}-{n}-{stem}.c", std::process::id()));
+    std::fs::write(&c_file, c).map_err(|e| BuildError::Io {
+        path: c_file.clone(),
+        message: e.to_string(),
+    })?;
+
+    let toolchain = &checked.toolchain;
+    let compiler = toolchain.cc.clone();
+    let output = toolchain.target.executable(output);
+    let mut cmd = toolchain.c_command();
+    cmd.args(toolchain::C_FLAGS)
+        .arg("-o")
+        .arg(&output)
+        .arg(&c_file);
+    // The exact files that were checked, rather than letting the linker search. JavaScript
+    // modules aren't linked: they go beside the program.
+    let (js, libraries): (Vec<&PathBuf>, Vec<&PathBuf>) =
+        (checked.libraries.iter()).partition(|l| is_js(l));
+    cmd.args(libraries);
+    cmd.args(toolchain.target.link_flags());
+
+    if let Some(show) = options.on_command {
+        let words = std::iter::once(cmd.get_program()).chain(cmd.get_args());
+        let words: Vec<String> = words.map(|a| a.to_string_lossy().into_owned()).collect();
+        show(&words.join(" "));
+    }
+    let result = cmd.output().map_err(|e| BuildError::NoCompiler {
+        compiler: compiler.clone(),
+        message: e.to_string(),
+    })?;
+    if !result.status.success() {
+        return Err(BuildError::CompilerFailed {
+            stderr: String::from_utf8_lossy(&result.stderr).into_owned(),
+            c_file,
+        });
+    }
+    let _ = std::fs::remove_file(&c_file);
+    let dir = output.parent().unwrap_or(Path::new("."));
+    for module in js {
+        let to = dir.join(module.file_name().unwrap_or_default());
+        std::fs::copy(module, &to).map_err(|e| BuildError::Io {
+            path: to.clone(),
+            message: e.to_string(),
+        })?;
+    }
+    Ok(output)
+}
+
+/// Whether library file `path` is a JavaScript module.
+fn is_js(path: &Path) -> bool {
+    (path.file_name().and_then(|n| n.to_str())).is_some_and(som_lang::is_js_module)
+}
+
+/// Runs a built program, making the libraries it was linked against findable.
+pub fn run(checked: &Checked, executable: &Path, args: &[String]) -> std::io::Result<ExitStatus> {
+    command(checked, executable, args).status()
+}
+
+/// The page that runs a program built for the web in a browser, and the script it runs it
+/// with.
+const PAGE: &str = include_str!("web/index.html");
+const SOM_JS: &str = include_str!("web/som.js");
+
+/// Writes the page that runs `wasm` in a browser beside it: `index.html` and `som.js`. The
+/// folder can then be put on any web server as it is. Gives the page's path.
+pub fn web_page(wasm: &Path) -> std::io::Result<PathBuf> {
+    let dir = wasm.parent().unwrap_or(Path::new("."));
+    let file = wasm.file_name().unwrap_or_default().to_string_lossy();
+    let name = wasm.file_stem().unwrap_or_default().to_string_lossy();
+    let escape = |text: &str| {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('\'', "&#39;")
+    };
+    let page = PAGE
+        .replace("{name}", &escape(&name))
+        .replace("{wasm}", &escape(&file));
+    let index = dir.join("index.html");
+    std::fs::write(&index, page)?;
+    std::fs::write(dir.join("som.js"), SOM_JS)?;
+    Ok(index)
+}
+
+/// What runs a program built for the web outside a browser.
+pub const WASM_RUNNER: &str = "node";
+
+/// The script node runs it with.
+const RUN_WASI: &str = include_str!("run_wasi.mjs");
+
+/// The command that runs `executable` with `args`, finding the libraries it was linked with.
+/// One built for the web is run by node.
+pub fn command(checked: &Checked, executable: &Path, args: &[String]) -> Command {
+    if checked.toolchain.target.os() == toolchain::Os::Web {
+        let mut cmd = Command::new(WASM_RUNNER);
+        cmd.args([
+            "--no-warnings",
+            "--experimental-wasm-jspi",
+            "--input-type=module",
+            "-e",
+            RUN_WASI,
+            "--",
+        ])
+        .arg(executable)
+        .args(args);
+        return cmd;
+    }
+    let mut cmd = Command::new(executable);
+    cmd.args(args);
+    let dirs: Vec<PathBuf> = checked
+        .libraries
+        .iter()
+        .filter_map(|lib| lib.parent().map(Path::to_path_buf))
+        .collect();
+    if !dirs.is_empty() {
+        let target = &checked.toolchain.target;
+        let var = target.library_path_var();
+        let mut dirs = dirs;
+        // What's already there still has to be found: everything else through `PATH` on
+        // Windows, and libraries loaded while running, like Vulkan for wgpu, elsewhere.
+        if let Some(existing) = std::env::var_os(var) {
+            dirs.extend(std::env::split_paths(&existing));
+        }
+        let joined = std::env::join_paths(&dirs).unwrap_or_default();
+        cmd.env(var, joined);
+    }
+    cmd
+}

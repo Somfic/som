@@ -1,0 +1,26 @@
+// expect: exit 0
+
+/// A kernel that gives nothing runs for what it does: here, to `Atomic`s many of its runs
+/// change at once, each change whole. Its runs are counted by the last uniform, as it fills no
+/// buffer.
+use som::gpu;
+
+fn main() -> i32 {
+    let counts: gpu::Atomic<u32> = gpu::Atomic { id: 1, len: 16 };
+    let lowest: gpu::Atomic<i32> = gpu::Atomic { id: 2, len: 1 };
+    let tally = (i: usize) => {
+        counts.add(i % 16, 1);
+        lowest.min(0, 0 - i as i32);
+        if counts.get(0) > 100 {
+            counts.set(1, 0);
+        }
+    };
+    let source = gpu::kernel(&tally);
+    for wanted in ["array<atomic<u32>>", "array<atomic<i32>>", "atomicAdd(&", "atomicMin(&", "atomicLoad(&", "atomicStore(&", "som_count"] if !source.contains(&string::from(wanted)) {
+        return 1;
+    }
+    if source.contains(&string::from("som_out")) {
+        return 2;
+    }
+    0
+}

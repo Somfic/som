@@ -1,0 +1,13 @@
+// expect: exit 130
+
+/// Text literals nothing else decides are `string`s, also behind the reference a closure is
+/// given: `words.max(x => x.len)`. Strings don't copy, so `max` and `min` give references.
+fn main() -> i32 {
+    let words = [ "", "abc", "de" ];
+    let a = words.max(x => x.len);
+    let b = words.min(x => x.len);
+    let n = [ "a", "bb" ].count(x => x.len > 1);
+    let longest = a else return 100;
+    let shortest = b else return 101;
+    longest.len as i32 * 10 + shortest.len as i32 + n as i32 * 100
+}

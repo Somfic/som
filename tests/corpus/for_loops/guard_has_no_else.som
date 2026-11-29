@@ -1,0 +1,11 @@
+// expect: error Parse
+
+fn main() -> i32 {
+    let mut n = 0;
+    for x in 0..5 if x > 2 {
+        n = n + 1;
+    } else {
+        n = n - 1;
+    }
+    n
+}

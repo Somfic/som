@@ -1,0 +1,11 @@
+// expect: exit 1
+// not on web: tests run in one process there (no fork), so a failing test stops the rest
+// run: tests
+
+@test
+fn unreachable() {
+    @unreachable;
+}
+
+@test
+fn passes() {}

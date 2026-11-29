@@ -1,0 +1,135 @@
+@fact .len <= .mem.capacity
+pub struct Queue<T> {
+    mem: Alloc<T>,
+    head: usize,
+    len: usize,
+}
+
+impl<T> Queue {
+    pub prop is_empty = .len == 0;
+    prop capacity = .mem.capacity;
+    prop is_full = .len == .capacity;
+
+    @effect .len = 0
+    pub fn empty() -> Self {
+        Queue { mem: Alloc::empty(), head: 0, len: 0 }
+    }
+
+    @effect .len = 0
+    pub fn with_capacity(capacity: usize) -> Self {
+        Queue { mem: Alloc::with_capacity(capacity), head: 0, len: 0 }
+    }
+
+    @effect .len += 1
+    pub fn enqueue(&mut self, value: T) {
+        if .is_full self.mem.grow();
+
+        let index = .slot(.len);
+        .len = .len + 1;
+        .mem.put_at(index, value);
+    }
+
+    @effect .len -= 1
+    pub fn dequeue(&mut self) -> T? {
+        if .len == 0 return none;
+        if .mem.capacity == 0 @unreachable;
+
+        let index = .slot(0);
+        .head = (.head + 1) % .mem.capacity;
+        .len = .len - 1;
+
+        .mem.take_at(index)
+    }
+
+    /// Where its `index`th value is, from its head round.
+    @fact result < .mem.capacity, "a slot in it"
+    fn slot(&self, index: usize) -> usize {
+        if .mem.capacity == 0 @unreachable;
+        (.head + index) % .mem.capacity
+    }
+}
+
+impl<T> Sized for Queue<T> {
+    prop len = .len;
+}
+
+impl<T> Index for Queue<T> {
+    type Item = T;
+
+    fn at(&self, index: usize) -> &T {
+        let slot = .slot(index);
+        .mem.at(slot)
+    }
+}
+
+impl<T> IndexMut for Queue<T> {
+    fn at_mut(&mut self, i: usize) -> &mut T {
+        let slot = .slot(i);
+        .mem.at_mut(slot)
+    }
+}
+
+/// `for x in queue`: its values, dequeued one by one.
+pub struct QueueIntoIter<T> {
+    queue: Queue<T>,
+}
+
+impl<T> IterOwned for Queue<T> {
+    type Iter = QueueIntoIter<T>;
+
+    fn into_iter(self) -> QueueIntoIter<T> = QueueIntoIter { queue: self };
+}
+
+impl<T> Iterator for QueueIntoIter<T> {
+    type Item = T;
+
+    fn next(&mut self) -> T? = .queue.dequeue();
+}
+
+impl<T> Drop for Queue<T> {
+    fn drop(&mut self) {
+        for i in 0..self.len {
+            let slot = .slot(i);
+            drop(.mem.take_at(slot));
+        }
+    }
+}
+
+@test
+fn queue() {
+    let mut queue = Queue<bool>::empty();
+    assert_eq(queue.dequeue(), none, "first item");
+
+    let mut queue = Queue::empty();
+    queue.enqueue("First");
+    assert_eq(queue.dequeue(), "First", "first item");
+
+    let mut queue = Queue::empty();
+    queue.enqueue("First");
+    queue.enqueue("Second");
+    assert_eq(queue.dequeue(), "First", "first item");
+    assert_eq(queue.dequeue(), "Second", "second item");
+    assert_eq(queue.dequeue(), none, "third item");
+
+    let mut queue = Queue::empty();
+    queue.enqueue("First");
+    queue.enqueue("Second");
+    assert_eq(queue.get(0), &"First", "first item");
+    assert_eq(queue.get(1), &"Second", "second item");
+}
+
+@test
+fn goes_through_in_order() {
+    let mut queue: Queue<i32> = Queue::empty();
+    queue.enqueue(1);
+    queue.enqueue(2);
+    queue.enqueue(3);
+    for x in &mut queue {
+        *x = *x * 10;
+    }
+    let mut seen = 0;
+    for x in &queue {
+        seen = seen * 100 + x;
+    }
+    assert_eq(seen, 102030, "10, 20 and 30, in turn");
+}

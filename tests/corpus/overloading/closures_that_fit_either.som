@@ -1,0 +1,15 @@
+// expect: error AmbiguousCall
+
+/// Nothing chooses between these: the closure's parameter types aren't written, and the
+/// other arguments fit both. Writing them would, `(i: usize) => …`.
+struct Runner { runs: i32 }
+
+impl Runner {
+    fn twice<F: fn(usize) -> i32>(&mut self, f: F) -> i32 = f(1) + f(1);
+    fn twice<F: fn(Vec2i) -> i32>(&mut self, f: F) -> i32 = f(vec2i(2, 3)) + f(vec2i(2, 3));
+}
+
+fn main() -> i32 {
+    let mut r = Runner { runs: 0 };
+    r.twice((i) => 1)
+}

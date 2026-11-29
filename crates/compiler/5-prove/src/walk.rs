@@ -1,0 +1,871 @@
+//! Going through a body in the order it runs, learning what holds as it goes.
+
+use som_ast::{BinOp, Expr, Func, Id, Stmt};
+use som_base::{Fix, Message, Span};
+use som_resolve::DefId;
+use som_typeck::Ty;
+
+use crate::facts::{Compare, Cond, Facts, Term, Value};
+use crate::{Place, Prover, Within, as_is};
+
+impl Prover<'_> {
+    /// Statements, in the scope of whoever goes through them: what an early `return` in
+    /// them teaches lasts as long as that scope.
+    pub(crate) fn stmts(&mut self, stmts: &[Id<Stmt>], tail: bool) {
+        for (i, &stmt) in stmts.iter().enumerate() {
+            self.within.push(Within {
+                stmt,
+                rest: stmts[i + 1..].to_vec(),
+                tail,
+            });
+            self.stmt(stmt);
+            self.within.pop();
+            // `if i >= xs.len { return; }`: the rest only runs where it's false.
+            if let Stmt::If {
+                condition,
+                then,
+                otherwise,
+            } = &self.ast.stmts[stmt]
+            {
+                let then_leaves = self.flow().leaves(then);
+                let otherwise_leaves = otherwise.as_ref().is_some_and(|o| self.flow().leaves(o));
+                if then_leaves != otherwise_leaves {
+                    let cond = self.cond(*condition, otherwise_leaves, &as_is);
+                    self.facts.assume(&cond);
+                }
+            }
+        }
+    }
+
+    fn stmt(&mut self, id: Id<Stmt>) {
+        match &self.ast.stmts[id] {
+            // A constant's value isn't proven here, wherever it's written.
+            Stmt::Use(_) | Stmt::Const(_) => {}
+            // What's known where a time round ends early, for what holds each time round, and
+            // where the loop's left, for after it. A labelled one may be any loop's around it.
+            Stmt::Continue(label) => {
+                let facts = self.facts.clone();
+                let frames = match label {
+                    None => self.loops.len().saturating_sub(1)..self.loops.len(),
+                    Some(_) => 0..self.loops.len(),
+                };
+                self.loops[frames]
+                    .iter_mut()
+                    .for_each(|frame| frame.continues.push(facts.clone()));
+            }
+            Stmt::Break(label) => {
+                let facts = self.facts.clone();
+                let frames = match label {
+                    None => self.loops.len().saturating_sub(1)..self.loops.len(),
+                    Some(_) => 0..self.loops.len(),
+                };
+                self.loops[frames]
+                    .iter_mut()
+                    .for_each(|frame| frame.breaks.push(facts.clone()));
+            }
+            Stmt::Let { value, .. } => {
+                self.expr(*value);
+                if let Some(def) = self.names.local(id) {
+                    self.learn_let(def, *value);
+                }
+            }
+            // `@for f in T` over a generic type, proving one instance: its copy.
+            Stmt::Expr(_) if let Some(arm) = self.typed.chosen_arm(id) => self.expr(arm),
+            Stmt::Expr(expr) => self.expr(*expr),
+            Stmt::Return(value) => {
+                if let Some(value) = value {
+                    self.expr(*value);
+                }
+                if let Some(func) = self.proving {
+                    let span = self.ast.stmts.span(id).clone();
+                    self.check_ensures(func, *value, &span);
+                    self.check_invariants_at_end(func, &span);
+                }
+            }
+            // An `@if` checked for each instance of its function: proven there, not here.
+            Stmt::If { .. } if self.typed.is_region(id) => {}
+            // `@if`: only the branch it picks is there, and nothing's checked of the condition
+            // as the program runs.
+            Stmt::If {
+                then, otherwise, ..
+            } if let Some(holds) = self.typed.settled_if(id) => {
+                let branch = if holds {
+                    Some(then)
+                } else {
+                    otherwise.as_ref()
+                };
+                if let Some(branch) = branch {
+                    self.stmts(branch, false);
+                }
+            }
+            // Each branch from what's known before it; after, what's known at the end of both,
+            // or of the one that goes on if the other leaves.
+            Stmt::If {
+                condition,
+                then,
+                otherwise,
+            } => {
+                self.expr(*condition);
+                let before = self.facts.clone();
+                let cond = self.cond(*condition, true, &as_is);
+                self.facts.assume(&cond);
+                self.stmts(then, false);
+                let after_then = std::mem::replace(&mut self.facts, before);
+                let cond = self.cond(*condition, false, &as_is);
+                self.facts.assume(&cond);
+                if let Some(otherwise) = otherwise {
+                    self.stmts(otherwise, false);
+                }
+                let then_leaves = self.flow().leaves(then);
+                let otherwise_leaves = otherwise.as_ref().is_some_and(|o| self.flow().leaves(o));
+                match (then_leaves, otherwise_leaves) {
+                    (false, true) => self.facts = after_then,
+                    (false, false) => self.facts.join(&after_then),
+                    _ => {}
+                }
+            }
+            // What holds each time round holds in it; after it, only where it ends at the top of
+            // a time round, without a `break` in the middle.
+            Stmt::Loop { body } => {
+                let held = self.loop_invariants(body, &|_| {});
+                let mark = self.facts.mark();
+                held.iter().for_each(|cond| self.facts.assume(cond));
+                let breaks = self.loop_body(body);
+                self.facts.forget_since(mark);
+                // Left only at a `break`: what holds at each.
+                self.after_breaks(breaks, None);
+            }
+            Stmt::While { condition, body } => {
+                let condition = *condition;
+                let held = self.loop_invariants(body, &|p| {
+                    let cond = p.cond(condition, true, &as_is);
+                    p.facts.assume(&cond);
+                });
+                self.expr(condition);
+                let mut breaks = Vec::new();
+                self.branch(condition, true, |p| {
+                    held.iter().for_each(|cond| p.facts.assume(cond));
+                    breaks = p.loop_body(body);
+                });
+                // `while i < n { … }` ends with `i >= n`, or where a `break` leaves it sooner.
+                let cond = self.cond(condition, false, &as_is);
+                let mut ended = self.facts.clone();
+                ended.assume(&cond);
+                held.iter().for_each(|cond| ended.assume(cond));
+                self.after_breaks(breaks, Some(ended));
+            }
+            Stmt::For { iterable, body, .. } => {
+                let iterable = *iterable;
+                let counters = self.counters(body);
+                let held = self.loop_invariants(body, &|p| {
+                    p.assume_range(id, iterable);
+                    p.assume_counted(id, iterable, &counters);
+                });
+                self.expr(iterable);
+                let mark = self.facts.mark();
+                self.assume_range(id, iterable);
+                self.assume_counted(id, iterable, &counters);
+                held.iter().for_each(|cond| self.facts.assume(cond));
+                let breaks = self.loop_body(body);
+                self.facts.forget_since(mark);
+                self.assume_counted_after(id, iterable, body, &counters);
+                let mut ended = self.facts.clone();
+                held.iter().for_each(|cond| ended.assume(cond));
+                self.after_breaks(breaks, Some(ended));
+            }
+        }
+    }
+
+    /// What local `def` is from its `let`, until it changes: `let last = xs.len - 1`, `last`
+    /// is that; `let p = Point { x: 1, y: 2 }`, `p.x` is 1; `let s: &[i32] = [1, 2, 3]`,
+    /// `s.len` is 3.
+    /// `let list = List::empty()` of `@effect .len = 0` on `empty`, a function without `self`,
+    /// or `let list: List<i32> = [1, 2, 3]` through `From`'s `@effect .len = N`: what it says
+    /// of what it makes is known of `list`.
+    fn learn_made(&mut self, def: DefId, path: Vec<Box<str>>, value: Id<Expr>) {
+        let Some((func, given, type_args)) = self.maker(value) else {
+            return;
+        };
+        let takes_self = (self.ast.funcs[func].params.first())
+            .is_some_and(|p| &*p.name.name == som_lang::SELF_VALUE);
+        if takes_self {
+            return;
+        }
+        let binds = self.binds_with(func, given, &type_args);
+        let ty = self.typed.expr(value);
+        let base = Value::place(Place::Path { root: def, path });
+        for effect in self.ast.funcs[func].effects.clone() {
+            let Some(place) = self.property_place(base.clone(), ty, &effect.prop.name) else {
+                continue;
+            };
+            let Some(change) = self.change(effect.change, &binds) else {
+                continue;
+            };
+            if matches!(change, crate::changes::Change::Set(_)) {
+                self.facts.unsigned(place.clone());
+            }
+            if matches!(
+                change,
+                crate::changes::Change::Set(_) | crate::changes::Change::Is(_)
+            ) {
+                self.apply(place, change);
+            }
+        }
+    }
+
+    /// The function that makes `value`, with its arguments and type arguments: a call, or
+    /// a conversion through `From`, to the implementation's `from`.
+    fn maker(
+        &mut self,
+        value: Id<Expr>,
+    ) -> Option<(Id<Func>, Vec<Option<Value<Place>>>, Vec<som_typeck::TypeId>)> {
+        if let Some((_, &[target, source, ..])) = self.typed.conversion(value) {
+            let from = self.names.lang(som_lang::LangTrait::From)?;
+            let (index, impl_args) = som_typeck::traits::find_impl(
+                &self.typed.impls,
+                &self.typed.table,
+                from,
+                target,
+                &[source],
+                &|t| t,
+            )?;
+            let method = (self.typed.impls[index].methods.iter().copied()).find(|&m| {
+                Some(&*self.ast.funcs[m].name.name) == som_lang::LangTrait::From.method()
+            })?;
+            let given = vec![self.value_of(value, &as_is).map(|(v, _)| v)];
+            return Some((method, given, impl_args));
+        }
+        let Expr::Call { args, .. } = &self.ast.exprs[value] else {
+            return None;
+        };
+        let som_resolve::DefKind::Func(func) = self.names.def(self.names.expr(value)?).kind else {
+            return None;
+        };
+        let args = args.clone();
+        let given = args
+            .iter()
+            .map(|&a| self.value_of(a, &as_is).map(|(v, _)| v))
+            .collect();
+        Some((func, given, self.typed.type_args(value).to_vec()))
+    }
+
+    fn learn_let(&mut self, def: DefId, value: Id<Expr>) {
+        self.learn_value(def, self.typed.local(def), value);
+        self.learn_ensured(def, value);
+        self.learn_fields(def, Vec::new(), value);
+        self.learn_made(def, Vec::new(), value);
+        if let Expr::Array(values) = &self.ast.exprs[value]
+            && matches!(self.typed.ty(self.typed.local(def)), Ty::Ref { to, .. }
+                if matches!(self.typed.ty(*to), Ty::Slice(_)))
+        {
+            let len = Place::Path {
+                root: def,
+                path: vec![som_lang::LEN.into()],
+            };
+            self.facts.unsigned(len.clone());
+            let count = Value::number(values.len() as i128);
+            self.facts
+                .assume(&Cond::compare(&Value::place(len), Compare::Equal, &count));
+        }
+    }
+
+    /// What's known of variable `def`, of type `ty`, given `value`: what it is, if that's a
+    /// value followed; for `x % c`, below `c`.
+    pub(crate) fn learn_value(&mut self, def: DefId, ty: som_typeck::TypeId, value: Id<Expr>) {
+        if !self.is_integer(value) {
+            return;
+        }
+        let local = Value::place(Place::var(def));
+        if self.is_unsigned_ty(ty) {
+            self.facts.unsigned(local.term_place().clone());
+        }
+        if let Some((known, needs)) = self.value_of(value, &as_is) {
+            if self.all_hold(&needs) {
+                self.facts
+                    .assume(&Cond::compare(&local, Compare::Equal, &known));
+            }
+            return;
+        }
+        self.learn_remainder(Place::var(def), value);
+    }
+
+    /// `slot = hash % capacity`: below `capacity`, which the check of its divisor has said
+    /// isn't 0.
+    pub(crate) fn learn_remainder(&mut self, place: Place, value: Id<Expr>) {
+        let Expr::Binary {
+            op: BinOp::Modulo,
+            rhs,
+            ..
+        } = self.ast.exprs[value]
+        else {
+            return;
+        };
+        if !self.is_unsigned(value) {
+            return;
+        }
+        if let Some((divisor, needs)) = self.value_of(rhs, &as_is)
+            && needs.is_empty()
+        {
+            self.facts.unsigned(place.clone());
+            self.facts.assume(&Cond::compare(
+                &Value::place(place),
+                Compare::Less,
+                &divisor,
+            ));
+        }
+    }
+
+    /// `let slot = .find_slot(key)` of `@fact result < .keys.capacity`: what it ensures,
+    /// of `slot`.
+    fn learn_ensured(&mut self, def: DefId, value: Id<Expr>) {
+        let (func, given) = match &self.ast.exprs[value] {
+            Expr::Call { args, .. } => {
+                let Some(made) = self.names.expr(value) else {
+                    return;
+                };
+                let som_resolve::DefKind::Func(func) = self.names.def(made).kind else {
+                    return;
+                };
+                let args = args.clone();
+                (
+                    func,
+                    args.iter()
+                        .map(|&a| self.value_of(a, &as_is).map(|(v, _)| v))
+                        .collect::<Vec<_>>(),
+                )
+            }
+            Expr::MethodCall { receiver, args, .. } => {
+                let Some(func) = self.method(value) else {
+                    return;
+                };
+                let (receiver, args) = (*receiver, args.clone());
+                let mut given = vec![self.value_of(receiver, &as_is).map(|(v, _)| v)];
+                given.extend(
+                    args.iter()
+                        .map(|&a| self.value_of(a, &as_is).map(|(v, _)| v)),
+                );
+                (func, given)
+            }
+            _ => return,
+        };
+        let Some(result) = self.names.result_of(func) else {
+            return;
+        };
+        let mut binds = self.effect_binds(func, given, value);
+        binds.push((result, Value::place(Place::var(def))));
+        let subst = move |d: DefId| binds.iter().find(|(b, _)| *b == d).map(|(_, v)| v.clone());
+        for clause in self.ast.funcs[func].ensures.clone() {
+            let cond = self.cond(clause.condition, true, &subst);
+            self.facts.assume(&cond);
+        }
+    }
+
+    /// Where function `func` gives `value`, at `span`: what its `@fact` say of it has to
+    /// hold. Learned of a place standing for it, named by the function's definition.
+    pub(crate) fn check_ensures(&mut self, func: Id<Func>, value: Option<Id<Expr>>, span: &Span) {
+        let Some(result) = self.names.result_of(func) else {
+            return;
+        };
+        let stand_in = self.names.func(func);
+        let mark = self.facts.mark();
+        // `return mem`: what's known of `mem` is what's known of what's given. Otherwise a
+        // place standing for it, with what's known of the value: its number, its fields.
+        let given = value
+            .and_then(|v| self.value_of(v, &as_is))
+            .filter(|(v, needs)| {
+                needs.is_empty() && v.minus == Term::Zero && v.offset == 0 && !v.is_number()
+            })
+            .map(|(v, _)| v);
+        let given = match given {
+            Some(given) => given,
+            None => {
+                if let Some(value) = value {
+                    self.learn_value(stand_in, self.typed.expr(value), value);
+                    self.learn_fields(stand_in, Vec::new(), value);
+                    self.learn_made(stand_in, Vec::new(), value);
+                }
+                Value::place(Place::var(stand_in))
+            }
+        };
+        let subst = move |d: DefId| (d == result).then(|| given.clone());
+        for clause in self.ast.funcs[func].ensures.clone() {
+            let cond = self.cond(clause.condition, true, &subst);
+            if !self.facts.holds(&cond) {
+                let never = self.facts.refuted(&cond);
+                self.errors.push(crate::ProveError::EnsuresUnmet {
+                    condition: self.ast.exprs.span(clause.condition).get_text().to_string(),
+                    reason: clause.reason.as_deref().map(String::from),
+                    never,
+                    span: span.clone(),
+                    declared: self.ast.exprs.span(clause.condition).clone(),
+                });
+            }
+        }
+        self.facts.forget_since(mark);
+    }
+
+    /// A loop's body, gone through for real: its `continue`s and `break`s are its own. Gives
+    /// what's known at each `break`.
+    fn loop_body(&mut self, body: &[Id<Stmt>]) -> Vec<Facts<Place>> {
+        self.loops.push(crate::LoopExits::default());
+        self.stmts(body, false);
+        self.loops.pop().unwrap_or_default().breaks
+    }
+
+    /// After a loop: what holds wherever it's left, at each `break` and, for one that can end
+    /// at the top of a time round, as it does then (`ended`).
+    fn after_breaks(&mut self, breaks: Vec<Facts<Place>>, ended: Option<Facts<Place>>) {
+        let mut exits = breaks.into_iter().chain(ended);
+        let Some(mut after) = exits.next() else {
+            return;
+        };
+        for exit in exits {
+            after.join(&exit);
+        }
+        self.facts = after;
+    }
+
+    /// Runs `f` where `condition` is `truth`.
+    fn branch(&mut self, condition: Id<Expr>, truth: bool, f: impl FnOnce(&mut Self)) {
+        let mark = self.facts.mark();
+        let cond = self.cond(condition, truth, &as_is);
+        self.facts.assume(&cond);
+        f(self);
+        self.facts.forget_since(mark);
+    }
+
+    /// What the integer fields of a struct written out, `value`, put at `path` in local
+    /// `root` are. Fields of fields too.
+    /// Where a struct literal's fields are learned to check what's always so of it: a place
+    /// named by the struct's definition, which no variable is.
+    pub(crate) fn made_root(&self, made: Id<Expr>) -> Option<DefId> {
+        match *self.typed.ty(self.typed.expr(made)) {
+            Ty::Struct(def, _) => Some(def),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn learn_made_fields(&mut self, root: DefId, made: Id<Expr>) {
+        self.learn_fields(root, Vec::new(), made);
+    }
+
+    fn learn_fields(&mut self, root: DefId, path: Vec<Box<str>>, value: Id<Expr>) {
+        let Expr::Construct { fields, .. } = &self.ast.exprs[value] else {
+            return;
+        };
+        for (name, field) in fields {
+            let mut inner = path.clone();
+            inner.push(name.name.clone());
+            // `mem: Alloc::empty()`: what `empty` says of what it makes.
+            self.learn_made(root, inner.clone(), *field);
+            if self.is_integer(*field)
+                && let Some(known) = self.known_value(*field)
+            {
+                let place = Value::place(Place::Path {
+                    root,
+                    path: inner.clone(),
+                });
+                if self.is_unsigned(*field) {
+                    self.facts.unsigned(place.term_place().clone());
+                }
+                self.facts
+                    .assume(&Cond::compare(&place, Compare::Equal, &known));
+            }
+            self.learn_fields(root, inner, *field);
+        }
+    }
+
+    /// `for i in a..b`: `a <= i` and `i < b`, each time round. Not of a `mut` variable,
+    /// which the body can change.
+    fn assume_range(&mut self, stmt: Id<Stmt>, iterable: Id<Expr>) {
+        let Stmt::For { mutable: false, .. } = self.ast.stmts[stmt] else {
+            return;
+        };
+        let Expr::Range { start, end } = self.ast.exprs[iterable] else {
+            return;
+        };
+        let Some(def) = self.names.local(stmt) else {
+            return;
+        };
+        let var = Value::place(Place::var(def));
+        if self.is_unsigned_ty(self.typed.local(def)) {
+            self.facts.unsigned(var.term_place().clone());
+        }
+        let start = match start {
+            Some(start) => self.known_value(start),
+            None => Some(Value::number(0)),
+        };
+        if let Some(start) = start {
+            self.facts
+                .assume(&Cond::compare(&start, Compare::LessOrEqual, &var));
+        }
+        if let Some(end) = end
+            && let Some(end) = self.known_value(end)
+        {
+            self.facts.assume(&Cond::compare(&var, Compare::Less, &end));
+        }
+    }
+
+    /// `for i in a..b`, with each of `counters` going up by at most 1 each time round, from at
+    /// most what it's paired with: it's at most that and how many times it's been round,
+    /// `count - i <= most - a`. With `i < b`, a counter starting at 2 in `for i in 0..8` is
+    /// below 10.
+    fn assume_counted(&mut self, stmt: Id<Stmt>, iterable: Id<Expr>, counters: &[(Place, i128)]) {
+        let Stmt::For { mutable: false, .. } = self.ast.stmts[stmt] else {
+            return;
+        };
+        let Expr::Range { start, .. } = self.ast.exprs[iterable] else {
+            return;
+        };
+        let (Some(def), false) = (self.names.local(stmt), counters.is_empty()) else {
+            return;
+        };
+        let start = match start {
+            Some(start) => self
+                .known_value(start)
+                .filter(Value::is_number)
+                .map(|v| v.offset),
+            None => Some(0),
+        };
+        let Some(start) = start else {
+            return;
+        };
+        for (counter, most) in counters {
+            let Some(d) = most.checked_sub(start) else {
+                continue;
+            };
+            self.facts.assume(&Cond::Le(
+                Term::Place(counter.clone()),
+                Term::Place(Place::var(def)),
+                d,
+            ));
+        }
+    }
+
+    /// After `for i in a..b`, each of `counters` is at most what it was and how many times
+    /// it went round, `b - a`, whether it ran them all or left sooner.
+    fn assume_counted_after(
+        &mut self,
+        stmt: Id<Stmt>,
+        iterable: Id<Expr>,
+        body: &[Id<Stmt>],
+        counters: &[(Place, i128)],
+    ) {
+        let Stmt::For { mutable: false, .. } = self.ast.stmts[stmt] else {
+            return;
+        };
+        let Expr::Range {
+            start,
+            end: Some(end),
+        } = self.ast.exprs[iterable]
+        else {
+            return;
+        };
+        if counters.is_empty() {
+            return;
+        }
+        let start = match start {
+            Some(start) => self
+                .known_value(start)
+                .filter(Value::is_number)
+                .map(|v| v.offset),
+            None => Some(0),
+        };
+        let (Some(start), Some(end)) = (start, self.known_value(end)) else {
+            return;
+        };
+        // The end as it was when the loop started, if the body doesn't change it.
+        let mut changed = Vec::new();
+        for &s in body {
+            self.stmt_exprs_of(s, &mut changed);
+        }
+        let places = [&end.term, &end.minus];
+        let unchanged = places.iter().all(|t| match t {
+            Term::Place(p) => !changed.iter().any(|c| c.within(p) || p.within(c)),
+            Term::Zero => true,
+        });
+        if !unchanged {
+            return;
+        }
+        for (counter, most) in counters {
+            let Some(bound) = most
+                .checked_sub(start)
+                .and_then(|d| end.plus(&Value::number(d)))
+            else {
+                continue;
+            };
+            let counter = Value::place(counter.clone());
+            self.facts
+                .assume(&Cond::compare(&counter, Compare::LessOrEqual, &bound));
+        }
+    }
+
+    pub(crate) fn expr(&mut self, id: Id<Expr>) {
+        match &self.ast.exprs[id] {
+            Expr::Fail(message) | Expr::Raise(message) | Expr::Propagate(message) => {
+                self.expr(*message)
+            }
+            // Only when it failed.
+            Expr::Recover { failable, body, .. } => {
+                self.expr(*failable);
+                let mark = self.facts.mark();
+                self.expr(*body);
+                self.facts.forget_since(mark);
+            }
+            // A constant's value isn't proven here, wherever it's written.
+            Expr::InPlace(_)
+            | Expr::Hole
+            | Expr::Type(_)
+            | Expr::Int(_)
+            | Expr::Char(_)
+            | Expr::Float(_)
+            | Expr::Bool(_)
+            | Expr::Str(_)
+            | Expr::None
+            | Expr::Var(_)
+            | Expr::Unreachable
+            | Expr::Out(_) => {}
+            Expr::Array(values) => values.iter().for_each(|&v| self.expr(v)),
+            Expr::Interpolated(parts) => {
+                for &part in parts {
+                    if let som_ast::Part::Value(value) = part {
+                        self.expr(value);
+                    }
+                }
+            }
+            Expr::Range { start, end } => {
+                start.iter().chain(end).for_each(|&e| self.expr(e));
+            }
+            Expr::Cast { value: inner, .. }
+            | Expr::ArrayRepeat { value: inner, .. }
+            | Expr::Not(inner)
+            | Expr::Neg(inner)
+            | Expr::BitNot(inner)
+            | Expr::Deref(inner) => self.expr(*inner),
+            Expr::Binary { op, lhs, rhs } => self.binary(*op, *lhs, *rhs),
+            Expr::Borrow { mutable, expr } => {
+                self.expr(*expr);
+                if *mutable {
+                    self.changed(*expr);
+                }
+            }
+            Expr::Assign { target, value } => self.assign(*target, *value),
+            // What's lent `&mut` changes in the call, after what it requires is checked.
+            Expr::Call { args, .. } => {
+                let mut lent = Vec::new();
+                for &arg in args {
+                    match self.ast.exprs[arg] {
+                        Expr::Borrow {
+                            mutable: true,
+                            expr,
+                        } => {
+                            self.expr(expr);
+                            lent.push(expr);
+                        }
+                        _ => self.expr(arg),
+                    }
+                }
+                if let Some(func) = self.callee(id) {
+                    self.check_call(id, func, 0, None, args);
+                }
+                lent.into_iter().for_each(|expr| self.changed(expr));
+            }
+            // Its body runs later, called with values nothing's known of. What's known around it
+            // still holds there: it only reads what it captures, copied or lent.
+            Expr::Closure { body, .. } => {
+                let around = self.facts.clone();
+                self.expr(*body);
+                self.facts = around;
+            }
+            // Nothing's known of the function: `&mut` arguments are changed where they're lent.
+            Expr::CallValue { callee, args } => {
+                self.expr(*callee);
+                args.iter().for_each(|&a| self.expr(a));
+            }
+            Expr::MethodCall { receiver, args, .. } => {
+                self.expr(*receiver);
+                args.iter().for_each(|&a| self.expr(a));
+                if let Some(func) = self.method(id) {
+                    self.check_call(id, func, 1, Some(*receiver), args);
+                    if self.takes_mut_self(func) {
+                        self.call_changes(id, func, *receiver, args);
+                    }
+                }
+            }
+            Expr::Field { object, .. } => {
+                self.expr(*object);
+                // A property's `@require`.
+                if let Some(func) = self.method(id) {
+                    self.check_call(id, func, 1, Some(*object), &[]);
+                }
+            }
+            Expr::Index { object, index } => {
+                self.expr(*object);
+                self.expr(*index);
+                self.check_index(id, *object, *index, true);
+            }
+            Expr::Construct { .. } if let Some(copy) = self.typed.chosen_match(id) => {
+                self.expr(copy)
+            }
+            Expr::Construct { fields, base, .. } => {
+                fields.iter().for_each(|&(_, v)| self.expr(v));
+                base.iter().for_each(|&b| self.expr(b));
+                // What it's made with, on a place no variable is: the struct's own name's.
+                if let Some(root) = self.made_root(id) {
+                    self.check_invariants_made(id, root);
+                }
+            }
+            Expr::Conditional {
+                condition,
+                then,
+                otherwise,
+            } => {
+                self.expr(*condition);
+                self.branch(*condition, true, |p| p.expr(*then));
+                self.branch(*condition, false, |p| p.expr(*otherwise));
+            }
+            Expr::Fallback { optional, fallback } => {
+                self.expr(*optional);
+                self.expr(*fallback);
+            }
+            Expr::Match { .. } if let Some(copy) = self.typed.chosen_match(id) => self.expr(copy),
+            Expr::Match { scrutinee, arms } => {
+                self.expr(*scrutinee);
+                for arm in arms {
+                    let mark = self.facts.mark();
+                    self.expr(arm.body);
+                    self.facts.forget_since(mark);
+                }
+            }
+            Expr::Block { stmts, value } => {
+                let mark = self.facts.mark();
+                self.stmts(stmts, value.is_some());
+                if let Some(value) = value {
+                    self.expr(*value);
+                }
+                // The function's own body ends here: what's learned in it still known.
+                if let Some(func) = self.proving
+                    && self.ast.funcs[func].body == Some(id)
+                    && !(value.is_none() && self.flow().leaves(stmts))
+                {
+                    let span = self.ast.funcs[func].name.span.clone();
+                    self.check_ensures(func, *value, &span);
+                    self.check_invariants_at_end(func, &span);
+                }
+                self.facts.forget_since(mark);
+            }
+        }
+    }
+
+    fn binary(&mut self, op: BinOp, lhs: Id<Expr>, rhs: Id<Expr>) {
+        self.expr(lhs);
+        // `i < xs.len and xs[i] == 0`: the right side only runs where the left is true, or
+        // for `||`, false.
+        match op {
+            BinOp::And => self.branch(lhs, true, |p| p.expr(rhs)),
+            BinOp::Or => self.branch(lhs, false, |p| p.expr(rhs)),
+            _ => self.expr(rhs),
+        }
+        if matches!(op, BinOp::Divide | BinOp::Modulo) && self.is_integer(lhs) {
+            self.check_divisor(rhs);
+        }
+    }
+
+    fn assign(&mut self, target: Id<Expr>, value: Id<Expr>) {
+        self.expr(value);
+        self.target(target);
+        // `i = i + 1`, `.count = .count + 1`: what's known of it is moved by 1, rather than
+        // forgotten.
+        if let Some(place) = self.place_of(target)
+            && self.is_integer(value)
+            && let Some(n) = self.added(value, &place)
+        {
+            self.facts.shift(&place, n);
+            return;
+        }
+        // `.len = .len - 1`, where it's known not to wrap: moved down by 1.
+        if let Some(place) = self.place_of(target)
+            && self.is_integer(value)
+            && let Some(n) = self.taken(value, &place)
+            && self.facts.holds(&Cond::compare(
+                &Value::place(place.clone()),
+                Compare::GreaterOrEqual,
+                &Value::number(n),
+            ))
+        {
+            self.facts.shift(&place, -n);
+            return;
+        }
+        self.changed(target);
+        // `kept = Alloc::with_capacity(1)`: what `with_capacity` says of what it makes.
+        if let Some(Place::Path { root, path }) = self.place_of(target) {
+            self.learn_made(root, path, value);
+        }
+        // `slot = (slot + 1) % capacity`: below `capacity`.
+        if let Some(place) = self.place_of(target)
+            && let Expr::Binary {
+                op: BinOp::Modulo,
+                rhs,
+                ..
+            } = self.ast.exprs[value]
+            && !self.reads_place(rhs, &place)
+        {
+            self.learn_remainder(place, value);
+        }
+        // `i = n`, `.len = 0`: it's `n` from here, if `n` isn't it itself.
+        if let Some(place) = self.place_of(target)
+            && self.is_integer(value)
+            && !self.reads_place(value, &place)
+            && let Some(known) = self.known_value(value)
+        {
+            let at = Value::place(place);
+            self.facts
+                .assume(&Cond::compare(&at, Compare::Equal, &known));
+        }
+    }
+
+    /// An assignment's target: what's evaluated to find where it goes, `i` in `xs[i] = v`.
+    fn target(&mut self, target: Id<Expr>) {
+        match &self.ast.exprs[target] {
+            Expr::Var(_) => {}
+            Expr::Field { object, .. } | Expr::Deref(object) => self.target(*object),
+            Expr::Index { object, index } => {
+                self.target(*object);
+                self.expr(*index);
+                self.check_index(target, *object, *index, false);
+            }
+            _ => self.expr(target),
+        }
+    }
+
+    /// A fix putting the statement being gone through inside `if check { … }`: with the
+    /// rest of its block, for a `let`, whose variable that uses. Not for a `return`, after
+    /// which the function would need another, nor a `let` in a block ending in a value.
+    pub(crate) fn check_fix(&self, check: &str, title: Message) -> Option<Fix> {
+        let within = self.within.last()?;
+        let last = match self.ast.stmts[within.stmt] {
+            Stmt::Expr(_) => within.stmt,
+            Stmt::Let { .. } if !within.tail => *within.rest.last().unwrap_or(&within.stmt),
+            _ => return None,
+        };
+        let first = self.ast.stmts.span(within.stmt);
+        let end = self.ast.stmts.span(last);
+        let mut end_offset = end.start_offset + end.length;
+        // With the last one's `;`, which goes inside.
+        if first.source.content()[end_offset..].starts_with(';') {
+            end_offset += 1;
+        }
+        let span = Span::from_range(first.start_offset..end_offset, first.source.clone());
+        let indent = " ".repeat(span.start.col.saturating_sub(1));
+        let text = span.get_text();
+        let body: Vec<String> = (text.lines().enumerate())
+            .map(|(i, line)| match i {
+                0 => format!("{indent}    {line}"),
+                _ if line.is_empty() => String::new(),
+                _ => format!("    {line}"),
+            })
+            .collect();
+        let wrapped = format!("if {check} {{\n{}\n{indent}}}", body.join("\n"));
+        Some(Fix::replace(title, span, wrapped))
+    }
+}

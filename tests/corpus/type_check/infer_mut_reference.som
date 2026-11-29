@@ -1,0 +1,6 @@
+// expect: error DanglingReference
+
+fn test() -> &mut i32 {
+    let mut x = 10;
+    &mut x
+}

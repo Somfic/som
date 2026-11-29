@@ -1,0 +1,917 @@
+use som_ast::{Expr, Id, Stmt};
+use som_base::message::code;
+use som_base::{Fix, Span, msg};
+use som_lang::Builtin;
+use som_lexer::TokenKind;
+
+use crate::report::RecoveryLevel;
+use crate::{Parser, StmtOrExpr};
+
+/// Rust's optional with a value, as in `if let Some(x) = …`.
+const RUST_SOME: &str = "Some";
+
+impl Parser<'_> {
+    pub(crate) fn parse_stmt_or_expr(&mut self) -> StmtOrExpr {
+        // `pass`, `switch (x) { … }`: other languages' statements, reported and read past.
+        let start = self.current_span();
+        if self.foreign_statement().is_some() {
+            let hole = self.ast.exprs.alloc(Expr::Hole, start.clone());
+            return StmtOrExpr::Stmt(self.ast.stmts.alloc(Stmt::Expr(hole), start));
+        }
+        // `++x`: reported, and `x` read on.
+        self.eat_foreign_prefix_step();
+        let stmt = match self.peek() {
+            TokenKind::Use => self.parse_block_use(),
+            TokenKind::Let => self.parse_let(),
+            TokenKind::Builtin if self.at_const(0) => self.parse_local_const(),
+            TokenKind::Ident if self.foreign_let().is_some() || self.go_define() => {
+                self.parse_let()
+            }
+            TokenKind::Loop => self.parse_loop(),
+            TokenKind::While => self.parse_while(),
+            TokenKind::For => self.parse_for(),
+            // `@for f in Point { … }`: written out once `Point` is known.
+            TokenKind::Builtin if self.at_reflected_for() => self.parse_reflected_stmt(),
+            _ if self.at_builtin(Builtin::For) => self.parse_settled_for(),
+            _ if self.at_builtin(Builtin::If) => self.parse_settled_if(),
+            TokenKind::Break => self.parse_break(),
+            TokenKind::Continue => self.parse_continue(),
+            TokenKind::Return => self.parse_return(),
+            TokenKind::If => return self.parse_if_stmt(),
+            TokenKind::Match | TokenKind::OpenBrace => return self.parse_braced_stmt(),
+            _ => return self.parse_expr_stmt(),
+        };
+        stmt.map_or(StmtOrExpr::Error, StmtOrExpr::Stmt)
+    }
+
+    fn ends_block(&self) -> bool {
+        self.at(TokenKind::CloseBrace) || self.at_eof()
+    }
+
+    /// `use som::data;`, for the rest of the block.
+    fn parse_block_use(&mut self) -> Option<Id<Stmt>> {
+        let start = self.current_span();
+        let u = self.parse_use()?;
+        self.ast.modules[self.module]
+            .block_uses
+            .push(u.path.clone());
+        let span = self.span_from(&start);
+        Some(self.ast.stmts.alloc(Stmt::Use(u), span))
+    }
+
+    /// An `if` ending a block, each branch ending in a value, gives that value.
+    fn parse_if_stmt(&mut self) -> StmtOrExpr {
+        let Some(parts) = self.parse_if_parts() else {
+            return StmtOrExpr::Error;
+        };
+        if self.ends_block() && parts.gives_value() {
+            return StmtOrExpr::Expr(self.if_expr(parts));
+        }
+        StmtOrExpr::Stmt(self.if_stmt(parts))
+    }
+
+    /// Like `if`, a `match` or block that starts a statement ends at its brace: no `;`
+    /// needed.
+    fn parse_braced_stmt(&mut self) -> StmtOrExpr {
+        let expr = match self.peek() {
+            TokenKind::Match => self.parse_match(),
+            _ => self.parse_block(),
+        };
+        let Some(expr) = expr else {
+            return StmtOrExpr::Error;
+        };
+        let ends_block = self.ends_block();
+        if !self.eat(TokenKind::Semicolon) && ends_block {
+            return StmtOrExpr::Expr(expr);
+        }
+        StmtOrExpr::Stmt(self.expr_stmt(expr))
+    }
+
+    fn parse_expr_stmt(&mut self) -> StmtOrExpr {
+        let Some(expr) = self.parse_expr() else {
+            return StmtOrExpr::Error;
+        };
+        if !self.eat(TokenKind::Semicolon) {
+            return StmtOrExpr::Expr(expr);
+        }
+        StmtOrExpr::Stmt(self.expr_stmt(expr))
+    }
+
+    pub(crate) fn expr_stmt(&mut self, expr: Id<Expr>) -> Id<Stmt> {
+        let span = self.ast.exprs.span(expr).clone();
+        self.ast.stmts.alloc(Stmt::Expr(expr), span)
+    }
+
+    fn parse_local_const(&mut self) -> Option<Id<Stmt>> {
+        let start = self.current_span();
+        let c = self.parse_const()?;
+        Some(self.ast.stmts.alloc(Stmt::Const(c), self.span_from(&start)))
+    }
+
+    fn parse_let(&mut self) -> Option<Id<Stmt>> {
+        let start = self.current_span();
+        // `name := value` (Go): reported, and read as the `let` it means.
+        if self.go_define() {
+            let name = self.eat_go_define()?;
+            return self.parse_let_value(start, true, name, None);
+        }
+        // `const name`, `var name`: another language's `let`, reported and read as it.
+        let mutable = match self.eat_foreign_let() {
+            Some(mutable) => mutable || self.eat(TokenKind::Mut),
+            None => {
+                self.expect(TokenKind::Let, "a variable declaration")?;
+                self.eat(TokenKind::Mut)
+            }
+        };
+        // `let mutable total`: another language's `mut`.
+        let mutable = self.eat_foreign_mut() || mutable;
+        // `let Some(h) = hit() else { … };`: Rust's, reported.
+        if self.ident_ahead(0) == Some(RUST_SOME) && self.peek_nth(1) == TokenKind::OpenParen {
+            return self.let_else(start);
+        }
+        // `let (w, h) = (size.x, size.y);`: several at once.
+        if self.at(TokenKind::OpenParen) {
+            return self.parse_lets(start, mutable);
+        }
+        let name = self.parse_ident("a variable name")?;
+        // `let add a b = a + b`: another language's function, not a variable.
+        if self.at(TokenKind::Ident) {
+            let mut params = Vec::new();
+            let mut n = 0;
+            while let Some(param) = self.ident_ahead(n) {
+                params.push(param.to_string());
+                n += 1;
+            }
+            if self.peek_nth(n) == TokenKind::Equals {
+                self.advance_by(n + 1);
+                let span = self.span_from(&start);
+                let fixed = format!("fn {}({}) =", name.name, params.join(", "));
+                self.error(
+                    span.clone(),
+                    msg!["som declares a function with ", code("fn")],
+                    msg!["with parameters, this is a function, not a variable"],
+                    Some(Fix::change_to(span, fixed)),
+                );
+                self.in_recovery = true;
+                return None;
+            }
+        }
+        let ty = if self.eat(TokenKind::Colon) {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
+        self.expect(TokenKind::Equals, "a variable value")?;
+        self.parse_let_value(start, mutable, name, ty)
+    }
+
+    /// `let (a, mut b) = (x, y);`, at its `(`: a variable for each value, as many as there
+    /// are names. Each value is worked out before any is named, so `let (a, b) = (b, a);`
+    /// swaps them. The first `let` is given back; the rest follow it.
+    fn parse_lets(&mut self, start: Span, all_mutable: bool) -> Option<Id<Stmt>> {
+        self.expect(TokenKind::OpenParen, "the names")?;
+        let names = self.parse_comma_list(TokenKind::CloseParen, |p| {
+            let mutable = p.eat(TokenKind::Mut);
+            Some((p.parse_ident("a variable name")?, mutable))
+        })?;
+        self.expect(TokenKind::CloseParen, "`)` after the names")?;
+        self.expect(TokenKind::Equals, "the values")?;
+        if !self.at(TokenKind::OpenParen) {
+            self.error_missing(
+                msg![
+                    "expected the values, as many as the names: ",
+                    code("(x, y)")
+                ],
+                "a value for each name: som has no tuples",
+            );
+            return None;
+        }
+        let values_start = self.current_span();
+        self.advance();
+        let values = self.parse_comma_list(TokenKind::CloseParen, |p| p.parse_expr())?;
+        self.expect(TokenKind::CloseParen, "`)` after the values")?;
+        if !self.eat(TokenKind::Semicolon) {
+            self.error_expected(
+                &[TokenKind::Semicolon],
+                "a semicolon at the end of the variable declaration",
+            );
+        }
+        let span = self.span_from(&start);
+        if values.len() != names.len() {
+            self.error_at(
+                self.span_from(&values_start),
+                msg![format!(
+                    "{} names, but {} values",
+                    names.len(),
+                    values.len()
+                )],
+                "each name takes the value in its place",
+            );
+            return None;
+        }
+        // Each value first, in a variable no code can name; then each name, from its own.
+        let mut stmts = Vec::new();
+        let mut held = Vec::new();
+        for (i, &value) in values.iter().enumerate() {
+            let value_span = self.ast.exprs.span(value).clone();
+            let hidden = som_ast::Ident {
+                name: format!(" let{i}").into(),
+                span: value_span.clone(),
+            };
+            held.push(hidden.clone());
+            stmts.push(self.ast.stmts.alloc(
+                Stmt::Let {
+                    name: hidden,
+                    mutable: false,
+                    ty: None,
+                    value,
+                },
+                value_span,
+            ));
+        }
+        for ((name, mutable), hidden) in names.into_iter().zip(held) {
+            let path = som_ast::Path {
+                segments: vec![hidden.clone()],
+            };
+            let value = self.ast.exprs.alloc(Expr::Var(path), name.span.clone());
+            let mutable = mutable || all_mutable;
+            stmts.push(self.ast.stmts.alloc(
+                Stmt::Let {
+                    name,
+                    mutable,
+                    ty: None,
+                    value,
+                },
+                span.clone(),
+            ));
+        }
+        let first = stmts.remove(0);
+        self.following.extend(stmts);
+        Some(first)
+    }
+
+    /// A `let`'s value and `;`, after its `=`.
+    fn parse_let_value(
+        &mut self,
+        start: Span,
+        mutable: bool,
+        name: som_ast::Ident,
+        ty: Option<Id<som_ast::TypeExpr>>,
+    ) -> Option<Id<Stmt>> {
+        let Some(value) = self.parse_expr() else {
+            self.error_missing("missing expression", "an expression after `=`");
+            return None;
+        };
+        // Without its `;` (still being typed), it's reported but kept: what's known about
+        // it, like its type, stays available to an editor.
+        if !self.eat(TokenKind::Semicolon) {
+            self.error_expected(
+                &[TokenKind::Semicolon],
+                "a semicolon at the end of the variable declaration",
+            );
+        }
+
+        let span = self.span_from(&start);
+        Some(self.ast.stmts.alloc(
+            Stmt::Let {
+                name,
+                mutable,
+                ty,
+                value,
+            },
+            span,
+        ))
+    }
+
+    fn parse_loop(&mut self) -> Option<Id<Stmt>> {
+        let start = self.current_span();
+        self.expect(TokenKind::Loop, "a loop statement")?;
+        let body = self.parse_stmt_block("the loop body")?;
+        let span = self.span_from(&start);
+        Some(self.ast.stmts.alloc(Stmt::Loop { body }, span))
+    }
+
+    fn parse_break(&mut self) -> Option<Id<Stmt>> {
+        let start = self.current_span();
+        self.expect(TokenKind::Break, "a break statement")?;
+        let target = self.parse_loop_target()?;
+        self.expect(TokenKind::Semicolon, "a semicolon after break")?;
+        let span = self.span_from(&start);
+        Some(self.ast.stmts.alloc(Stmt::Break(target), span))
+    }
+
+    fn parse_return(&mut self) -> Option<Id<Stmt>> {
+        let start = self.current_span();
+        self.expect(TokenKind::Return, "a return statement")?;
+        let value = if self.at(TokenKind::Semicolon) {
+            None
+        } else {
+            Some(self.parse_expr()?)
+        };
+        // Without its `;` (still being typed), it's reported but kept, like a `let`: an editor
+        // still knows what's returned, `self.` while typing a field.
+        if !self.eat(TokenKind::Semicolon) {
+            self.error_expected(&[TokenKind::Semicolon], "a semicolon after return");
+        }
+        let span = self.span_from(&start);
+        Some(self.ast.stmts.alloc(Stmt::Return(value), span))
+    }
+
+    fn parse_continue(&mut self) -> Option<Id<Stmt>> {
+        let start = self.current_span();
+        self.expect(TokenKind::Continue, "a continue statement")?;
+        let target = self.parse_loop_target()?;
+        self.expect(TokenKind::Semicolon, "a semicolon after continue")?;
+        let span = self.span_from(&start);
+        Some(self.ast.stmts.alloc(Stmt::Continue(target), span))
+    }
+
+    /// The `x` in `break x;` or `continue x;`: which `for` loop, by its variable.
+    pub(crate) fn parse_loop_target(&mut self) -> Option<Option<som_ast::Ident>> {
+        if !self.at(TokenKind::Ident) {
+            return Some(None);
+        }
+        Some(Some(self.parse_ident("which loop")?))
+    }
+
+    fn parse_while(&mut self) -> Option<Id<Stmt>> {
+        let start = self.current_span();
+        self.expect(TokenKind::While, "a while statement")?;
+        let condition = self.parse_condition()?;
+        let body = self.parse_stmt_block("the while body")?;
+        let span = self.span_from(&start);
+        Some(self.ast.stmts.alloc(Stmt::While { condition, body }, span))
+    }
+
+    fn parse_for(&mut self) -> Option<Id<Stmt>> {
+        let start = self.current_span();
+        self.expect(TokenKind::For, "a for loop")?;
+        // `for (int i = 0; i < n; i++)`: C's loop, reported and read as the range it counts.
+        if self.at(TokenKind::OpenParen) {
+            let (name, iterable) = self.c_for()?;
+            return self.parse_for_body(start, false, name, iterable);
+        }
+        let mutable = self.eat(TokenKind::Mut);
+        let name = self.parse_ident("a name for each value")?;
+        // `for x, i in xs`: each value and its place.
+        if self.eat(TokenKind::Comma) {
+            let index = self.parse_ident("a name for each value's place")?;
+            return self.parse_indexed_for(start, mutable, name, index);
+        }
+        // `for i = 1, n do`: Lua's, likewise.
+        if self.at(TokenKind::Equals) {
+            let iterable = self.lua_for(&name)?;
+            return self.parse_for_body(start, mutable, name, iterable);
+        }
+        self.expect(TokenKind::In, "`in` and what to loop over")?;
+        let iterable = self.parse_condition()?;
+        self.parse_for_body(start, mutable, name, iterable)
+    }
+
+    /// `for x, i in xs { … }`, after the names: the loop over `xs`, with `i` each value's place,
+    /// a `usize` from 0. Written as a count kept beside the loop, read and moved on first thing
+    /// each time round, so a `continue` doesn't skip it:
+    /// `{ let mut count: usize = 0; for x in xs { let i = count; count = count + 1; … } }`.
+    fn parse_indexed_for(
+        &mut self,
+        start: Span,
+        mutable: bool,
+        name: som_ast::Ident,
+        index: som_ast::Ident,
+    ) -> Option<Id<Stmt>> {
+        self.expect(TokenKind::In, "`in` and what to loop over")?;
+        let iterable = self.parse_condition()?;
+        let looped = self.parse_for_body(start.clone(), mutable, name, iterable)?;
+        let span = self.span_from(&start);
+        // A keyword, which no program can write as a name, so it's never mistaken for one of its
+        // own; and a name in C as it's written.
+        let count = som_ast::Ident {
+            name: "loop".into(),
+            span: index.span.clone(),
+        };
+        let var = |p: &mut Self| {
+            let path = som_ast::Path {
+                segments: vec![count.clone()],
+            };
+            p.ast.exprs.alloc(Expr::Var(path), index.span.clone())
+        };
+        let usize = self.ast.types.alloc(
+            som_ast::TypeExpr::Primitive(som_lang::Primitive::USize),
+            index.span.clone(),
+        );
+        let zero = self.ast.exprs.alloc(Expr::Int(0), index.span.clone());
+        let start_count = self.ast.stmts.alloc(
+            Stmt::Let {
+                name: count.clone(),
+                mutable: true,
+                ty: Some(usize),
+                value: zero,
+            },
+            index.span.clone(),
+        );
+        let read = var(self);
+        let take = self.ast.stmts.alloc(
+            Stmt::Let {
+                name: index.clone(),
+                mutable: false,
+                ty: None,
+                value: read,
+            },
+            index.span.clone(),
+        );
+        let (target, before) = (var(self), var(self));
+        let one = self.ast.exprs.alloc(Expr::Int(1), index.span.clone());
+        let next = self.ast.exprs.alloc(
+            Expr::Binary {
+                op: som_ast::BinOp::Add,
+                lhs: before,
+                rhs: one,
+            },
+            index.span.clone(),
+        );
+        let assign = self.ast.exprs.alloc(
+            Expr::Assign {
+                target,
+                value: next,
+            },
+            index.span.clone(),
+        );
+        let move_on = self.ast.stmts.alloc(Stmt::Expr(assign), index.span.clone());
+        if let Stmt::For { body, .. } = self.ast.stmts.get_mut(looped) {
+            body.splice(0..0, [take, move_on]);
+        }
+        let block = self.ast.exprs.alloc(
+            Expr::Block {
+                stmts: vec![start_count, looped],
+                value: None,
+            },
+            span.clone(),
+        );
+        Some(self.ast.stmts.alloc(Stmt::Expr(block), span))
+    }
+
+    /// `@for f in Point { … }` among statements: a statement standing for it, which the
+    /// copies of its body replace once `Point` is known.
+    fn parse_reflected_stmt(&mut self) -> Option<Id<Stmt>> {
+        let start = self.current_span();
+        let found = self.parse_reflected_for();
+        let span = self.span_from(&start);
+        let hole = self.ast.exprs.alloc(Expr::Hole, span.clone());
+        let stmt = self.ast.stmts.alloc(Stmt::Expr(hole), span);
+        if let Some((names, of, leaves, body)) = found {
+            let seen_only = self.ctx.seen_fields_of.contains(&of.name().name);
+            self.ast.reflected.push(som_ast::Reflected {
+                module: self.module,
+                names,
+                of,
+                leaves,
+                seen_only,
+                body,
+                into: som_ast::ReflectedInto::Stmts { stmt },
+            });
+        }
+        Some(stmt)
+    }
+
+    /// `@for i in 0..4 { … }`: a `for` copied once for each value, while compiling.
+    fn parse_settled_for(&mut self) -> Option<Id<Stmt>> {
+        let start = self.current_span();
+        self.advance();
+        let mutable = self.eat(TokenKind::Mut);
+        let name = self.parse_ident("a name for each value")?;
+        self.expect(TokenKind::In, "`in` and what to loop over")?;
+        let iterable = self.parse_condition()?;
+        let id = self.parse_for_body(start, mutable, name, iterable)?;
+        self.ast.settled.insert(id);
+        Some(id)
+    }
+
+    /// `@if DEBUG { … } else { … }`: only the branch the condition picks, chosen while
+    /// compiling. `else @if` goes on choosing.
+    fn parse_settled_if(&mut self) -> Option<Id<Stmt>> {
+        let start = self.current_span();
+        self.advance();
+        let condition = self.parse_settled_condition()?;
+        let then = self.parse_stmt_block("the @if body")?;
+        let otherwise = match self.eat(TokenKind::Else) {
+            true if self.at_builtin(Builtin::If) => Some(vec![self.parse_settled_if()?]),
+            true => Some(self.parse_stmt_block("the else body")?),
+            false => None,
+        };
+        let span = self.span_from(&start);
+        let id = self.ast.stmts.alloc(
+            Stmt::If {
+                condition,
+                then,
+                otherwise,
+            },
+            span,
+        );
+        self.ast.settled.insert(id);
+        Some(id)
+    }
+
+    fn parse_for_body(
+        &mut self,
+        start: Span,
+        mutable: bool,
+        name: som_ast::Ident,
+        iterable: Id<Expr>,
+    ) -> Option<Id<Stmt>> {
+        let guard = match self.eat(TokenKind::If) {
+            true => Some(self.parse_condition()?),
+            false => None,
+        };
+        // `for line in file` with its body not written yet: reported, and kept as a loop with
+        // none, so what it loops over is still checked and `file.` can be completed.
+        let from = self.pos;
+        let mut body = match self.parse_stmt_block("the for body") {
+            Some(body) => body,
+            None if self.pos == from => Vec::new(),
+            None => return None,
+        };
+        if let Some(guard) = guard {
+            self.reject_guarded_else();
+            body.insert(0, self.skip_unless(guard));
+        }
+        let span = self.span_from(&start);
+        Some(self.ast.stmts.alloc(
+            Stmt::For {
+                name,
+                mutable,
+                iterable,
+                body,
+            },
+            span,
+        ))
+    }
+
+    /// `if guard {} else { continue; }`: a `for x in xs if guard` loop's first statement. Empty
+    /// `then` rather than a negated guard, so an optional guard is checked as `if` checks it.
+    fn skip_unless(&mut self, guard: Id<Expr>) -> Id<Stmt> {
+        let span = self.ast.exprs.span(guard).clone();
+        let skip = self.ast.stmts.alloc(Stmt::Continue(None), span.clone());
+        self.ast.stmts.alloc(
+            Stmt::If {
+                condition: guard,
+                then: Vec::new(),
+                otherwise: Some(vec![skip]),
+            },
+            span,
+        )
+    }
+
+    /// `for x in xs if c { … } else { … }`: whether the `else` runs for the skipped values or
+    /// for an empty loop is a guess either way, so neither is read.
+    fn reject_guarded_else(&mut self) {
+        let start = self.current_span();
+        if !self.eat(TokenKind::Else) {
+            return;
+        }
+        let _ = self.parse_stmt_block("the else body");
+        self.error_at(
+            self.span_from(&start),
+            msg!["a ", code("for … if"), " loop has no ", code("else")],
+            msg![
+                "for the values it skips, put an ",
+                code("if … else"),
+                " inside the loop instead"
+            ],
+        );
+    }
+
+    /// `if condition { … } else …`, before it's known whether it's a statement or gives a
+    /// value.
+    pub(crate) fn parse_if_parts(&mut self) -> Option<IfParts> {
+        let start = self.current_span();
+        self.expect(TokenKind::If, "an if")?;
+        self.parse_if_rest(start)
+    }
+
+    /// An `if` after its `if` (or another language's `elif`), which started at `start`.
+    fn parse_if_rest(&mut self, start: Span) -> Option<IfParts> {
+        let condition = match self.at(TokenKind::Let) {
+            true => self.if_let(&start)?,
+            false => self.parse_condition()?,
+        };
+        let then = self.parse_branch("the if body")?;
+        // `elif c`, `elseif c`: another language's `else if`, reported and read as it.
+        let otherwise = if self.eat_foreign_else_if() {
+            Some(Else::If(Box::new(
+                self.parse_if_rest(self.previous_span())?,
+            )))
+        } else if !self.eat(TokenKind::Else) {
+            None
+        } else if self.at(TokenKind::If) {
+            Some(Else::If(Box::new(self.parse_if_parts()?)))
+        } else if self.eat_foreign_else_if() {
+            Some(Else::If(Box::new(
+                self.parse_if_rest(self.previous_span())?,
+            )))
+        } else {
+            Some(Else::Block(self.parse_branch("the else body")?))
+        };
+        Some(IfParts {
+            condition,
+            then,
+            otherwise,
+            span: self.span_from(&start),
+        })
+    }
+
+    /// `if let t = f() { … }` or `if let Some(t) = f()`, at the `let`: Rust's, reported, with
+    /// the fix of checking the optional itself, `let t = f();` then `if t { … }`. Read as
+    /// `if f()`, to go on.
+    fn if_let(&mut self, start: &Span) -> Option<Id<Expr>> {
+        self.advance();
+        let name = self.bound_name()?;
+        self.expect(TokenKind::Equals, "`=` and the optional")?;
+        let value = self.parse_condition()?;
+        let span = start.merge(self.ast.exprs.span(value));
+        let value_text = self.ast.exprs.span(value).get_text().to_string();
+        let n = &name.name;
+        let fix = line_indent(start).map(|indent| {
+            let fixed = format!("let {n} = {value_text};\n{indent}if {n}");
+            Fix::replace(
+                msg!["check the optional itself: ", code(format!("if {n}"))],
+                span.clone(),
+                fixed,
+            )
+        });
+        self.error(
+            span,
+            msg!["som has no ", code("if let")],
+            msg![
+                "an optional in a variable is its own check: inside ",
+                code(format!("if {n} {{ … }}")),
+                ", ",
+                code(n.to_string()),
+                " is the value it holds"
+            ],
+            fix,
+        );
+        Some(value)
+    }
+
+    /// `let Some(h) = hit() else { return; };`, at `Some`: Rust's, reported, with the fix of
+    /// `let h = hit();` then `if !h { return; }`, after which `h` is the value.
+    fn let_else(&mut self, start: Span) -> Option<Id<Stmt>> {
+        let name = self.bound_name()?;
+        self.expect(TokenKind::Equals, "`=` and the optional")?;
+        // `hit() else { … }` reads as a fallback.
+        let value = self.parse_expr()?;
+        let end = self.current_span();
+        self.expect(TokenKind::Semicolon, "a semicolon after the `else` block")?;
+        let span = self.span_from(&start);
+        let n = &name.name;
+        let fix = match &self.ast.exprs[value] {
+            Expr::Fallback { optional, fallback } => line_indent(&start).map(|indent| {
+                let optional = self.ast.exprs.span(*optional).get_text().to_string();
+                let block = self.ast.exprs.span(*fallback);
+                let before =
+                    Span::from_range(start.start_offset..block.start_offset, start.source.clone());
+                let mut fix = Fix::replace(
+                    msg!["check the optional itself: ", code(format!("if !{n}"))],
+                    before,
+                    format!("let {n} = {optional};\n{indent}if !{n} "),
+                );
+                fix.edits.push((end.clone(), String::new()));
+                fix
+            }),
+            _ => None,
+        };
+        self.error(
+            span,
+            msg!["som has no ", code("let … else")],
+            msg![
+                "an optional in a variable is its own check: after ",
+                code(format!("if !{n} {{ return …; }}")),
+                ", ",
+                code(n.to_string()),
+                " is the value it holds"
+            ],
+            fix,
+        );
+        None
+    }
+
+    /// `t` or `Some(t)`: the name Rust's `if let` and `let … else` bind.
+    fn bound_name(&mut self) -> Option<som_ast::Ident> {
+        if self.ident_ahead(0) == Some(RUST_SOME) && self.peek_nth(1) == TokenKind::OpenParen {
+            self.advance_by(2);
+            let name = self.parse_ident("a name for the value")?;
+            self.expect(TokenKind::CloseParen, "`)` after the name")?;
+            return Some(name);
+        }
+        self.parse_ident("a name for the value")
+    }
+
+    /// An `if` as a statement: values its branches end in are statements too.
+    fn if_stmt(&mut self, parts: IfParts) -> Id<Stmt> {
+        let then = self.block_stmts(parts.then);
+        let otherwise = parts.otherwise.map(|o| match o {
+            Else::Block(block) => self.block_stmts(block),
+            Else::If(inner) => vec![self.if_stmt(*inner)],
+        });
+        self.ast.stmts.alloc(
+            Stmt::If {
+                condition: parts.condition,
+                then,
+                otherwise,
+            },
+            parts.span,
+        )
+    }
+
+    /// An `if` that gives a value: `then if condition else otherwise`, with blocks.
+    pub(crate) fn if_expr(&mut self, parts: IfParts) -> Id<Expr> {
+        let then = self.block_expr(parts.then);
+        let otherwise = match parts.otherwise {
+            Some(Else::Block(block)) => self.block_expr(block),
+            Some(Else::If(inner)) => self.if_expr(*inner),
+            None => {
+                let end = parts.span.after();
+                self.error_at(
+                    end.clone(),
+                    "an `if` that gives a value needs an `else`",
+                    "the value when the condition is false goes here",
+                );
+                self.ast.exprs.alloc(Expr::Hole, end)
+            }
+        };
+        self.ast.exprs.alloc(
+            Expr::Conditional {
+                condition: parts.condition,
+                then,
+                otherwise,
+            },
+            parts.span,
+        )
+    }
+
+    fn block_stmts(&mut self, block: BlockParts) -> Vec<Id<Stmt>> {
+        let mut stmts = block.stmts;
+        if let Some(value) = block.value {
+            let stmt = self.expr_stmt(value);
+            self.ast.unterminated.insert(stmt);
+            stmts.push(stmt);
+        }
+        stmts
+    }
+
+    pub(crate) fn block_expr(&mut self, block: BlockParts) -> Id<Expr> {
+        let expr = Expr::Block {
+            stmts: block.stmts,
+            value: block.value,
+        };
+        self.ast.exprs.alloc(expr, block.span)
+    }
+
+    /// After an expression missing its `;` (reported already), whether to go on parsing the
+    /// statements after it, keeping it as one: so `a.` while typing, with more below, is still
+    /// there for an editor, and so is what follows. Only if the expression got somewhere since
+    /// `before`, so parsing can't get stuck.
+    pub(crate) fn keep_unterminated(
+        &mut self,
+        expr: Id<Expr>,
+        before: usize,
+        stmts: &mut Vec<Id<Stmt>>,
+    ) -> bool {
+        if self.pos == before {
+            return false;
+        }
+        let stmt = self.expr_stmt(expr);
+        stmts.push(stmt);
+        true
+    }
+
+    /// A trailing expression becomes an expression statement.
+    fn parse_stmt_block(&mut self, what: &str) -> Option<Vec<Id<Stmt>>> {
+        let block = self.parse_block_parts(what)?;
+        Some(self.block_stmts(block))
+    }
+
+    /// An `if`'s or `else`'s body: a block, or one statement without braces,
+    /// `if n == 0 return 1;`, `if .keys.size == 0 @unreachable;`.
+    fn parse_branch(&mut self, what: &str) -> Option<BlockParts> {
+        if self.at(TokenKind::OpenBrace) {
+            return self.parse_block_parts(what);
+        }
+        // `then … end`, Python's `:`: another language's body, reported.
+        if let Some(parts) = self.foreign_body() {
+            return Some(parts);
+        }
+        let start = self.current_span();
+        match self.parse_stmt_or_expr() {
+            StmtOrExpr::Stmt(stmt) => {
+                let mut stmts = vec![stmt];
+                stmts.append(&mut self.following);
+                Some(BlockParts::new(stmts, self.span_from(&start)))
+            }
+            StmtOrExpr::Expr(_) => {
+                self.error_missing("expected `;` after the if's statement", "a semicolon");
+                None
+            }
+            StmtOrExpr::Error => None,
+        }
+    }
+
+    /// `{ stmt; stmt; value }`: the statements, and the value it ends with if it does.
+    pub(crate) fn parse_block_parts(&mut self, what: &str) -> Option<BlockParts> {
+        // `then … end`, Python's `:`: a body as another language writes it.
+        if !self.at(TokenKind::OpenBrace)
+            && let Some(parts) = self.foreign_body()
+        {
+            return Some(parts);
+        }
+        let start = self.current_span();
+        self.expect(TokenKind::OpenBrace, format!("an opening brace for {what}"))?;
+
+        let mut stmts = Vec::new();
+        let mut value = None;
+        while !self.at(TokenKind::CloseBrace) && !self.at_eof() {
+            let before = self.pos;
+            match self.parse_stmt_or_expr() {
+                StmtOrExpr::Stmt(stmt) => {
+                    stmts.push(stmt);
+                    stmts.append(&mut self.following);
+                }
+                StmtOrExpr::Expr(expr) if self.at(TokenKind::CloseBrace) => value = Some(expr),
+                StmtOrExpr::Expr(expr) => {
+                    self.error_missing("expected `;` or `}`", "a semicolon or closing brace");
+                    if !self.keep_unterminated(expr, before, &mut stmts) {
+                        break;
+                    }
+                }
+                StmtOrExpr::Error => self.recover(RecoveryLevel::Statement),
+            }
+        }
+
+        // Unclosed at the end of the file, as while it's being typed, the block keeps what's in
+        // it: `fn main() {` with no `}` yet still declares its variables.
+        if self
+            .expect(TokenKind::CloseBrace, format!("a closing brace for {what}"))
+            .is_none()
+            && !self.at_eof()
+        {
+            return None;
+        }
+        Some(BlockParts {
+            stmts,
+            value,
+            span: self.span_from(&start),
+        })
+    }
+}
+
+pub(crate) struct BlockParts {
+    stmts: Vec<Id<Stmt>>,
+    value: Option<Id<Expr>>,
+    span: Span,
+}
+
+impl BlockParts {
+    pub(crate) fn new(stmts: Vec<Id<Stmt>>, span: Span) -> Self {
+        BlockParts {
+            stmts,
+            value: None,
+            span,
+        }
+    }
+}
+
+/// An `if`, parsed before it's known whether it's a statement or gives a value.
+pub(crate) struct IfParts {
+    condition: Id<Expr>,
+    then: BlockParts,
+    otherwise: Option<Else>,
+    span: Span,
+}
+
+enum Else {
+    Block(BlockParts),
+    If(Box<IfParts>),
+}
+
+impl IfParts {
+    /// Whether every branch ends in a value, and there's an `else`.
+    fn gives_value(&self) -> bool {
+        self.then.value.is_some()
+            && match &self.otherwise {
+                Some(Else::Block(block)) => block.value.is_some(),
+                Some(Else::If(inner)) => inner.gives_value(),
+                None => false,
+            }
+    }
+}
+
+/// The indentation of the line `at` starts, if nothing else is before it there.
+fn line_indent(at: &Span) -> Option<String> {
+    let source = at.source.content();
+    let line_start = source[..at.start_offset].rfind('\n').map_or(0, |i| i + 1);
+    let before = &source[line_start..at.start_offset];
+    before
+        .chars()
+        .all(|c| c == ' ' || c == '\t')
+        .then(|| before.to_string())
+}

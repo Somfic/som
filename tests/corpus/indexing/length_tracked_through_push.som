@@ -1,0 +1,19 @@
+// expect: exit 55
+
+/// `@effect`: `push` adds 1 to a list's length, `pop` takes 1 off one known not to be empty,
+/// `empty` and `with_capacity` make one of 0, and `swap` keeps it: positions within it are
+/// proven without a check.
+fn main() -> i32 {
+    let mut list: List<i32> = List::empty();
+    list.push(10);
+    list.push(20);
+    let a = *list.at(1);
+    list.swap(0, 1);
+    let popped = list.pop() else 0;
+    let b = *list.at(0);
+    list.clear();
+    let mut fresh: List<i32> = List::with_capacity(4);
+    fresh.push(5);
+    let c = *fresh.at(0);
+    a + b + c + popped
+}

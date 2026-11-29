@@ -1,0 +1,5 @@
+pub use som::data;
+pub use som::iter;
+pub use som::gpu;
+
+pub type Predicate<T> = fn(T) -> bool;

@@ -1,0 +1,15 @@
+// expect: exit 40
+
+/// `gcd` and `lcm` of every integer type: never negative; `gcd` of many through `reduce`, as
+/// `gcd(0, x)` is `x`.
+fn main() -> i32 {
+    let a = 12.gcd(18);
+    let b = (0 - 12).gcd(18);
+    let c = 4.lcm(0 - 6);
+    let d = 0.gcd(7);
+    let e: u8 = 9;
+    let f = e.gcd(6) as i32;
+    let g = [12, 30, 42].reduce(0, (g, x) => g.gcd(x));
+    let h = 0.lcm(5);
+    a + b + c + d + f + g + h
+}

@@ -1,0 +1,11 @@
+// expect: error UnknownType
+
+/// What a block `use`s isn't seen after the block ends.
+fn main() -> i32 {
+    {
+        use som::mem;
+        let xs: Alloc<i32> = Alloc::empty();
+    }
+    let ys: Alloc<i32> = Alloc::empty();
+    0
+}

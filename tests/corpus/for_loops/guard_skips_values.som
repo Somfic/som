@@ -1,0 +1,14 @@
+// expect: exit 16
+
+fn main() -> i32 {
+    let numbers = [-3, -2, 0, 1, 12, 34];
+    let mut small = 0;
+    for x in numbers if x < 2 {
+        small = small + 1;
+    }
+    let mut picked = 0;
+    for x, i in numbers if i % 2 == 0 && x > -3 {
+        picked = picked + x;
+    }
+    small + picked
+}

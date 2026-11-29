@@ -1,0 +1,140 @@
+/// Two values side by side: what `zip` gives.
+pub struct Paired<A, B> {
+    pub first: A,
+    pub second: B,
+}
+
+/// A value and its place, counting from 0: what `with_index` gives.
+pub struct Indexed<T> {
+    pub index: usize,
+    pub value: T,
+}
+
+pub struct Take<I: Iterator> {
+    mod inner: I,
+    mod left: usize,
+}
+
+impl<I: Iterator> Iterator for Take<I> {
+    type Item = I::Item;
+
+    fn next(&mut self) -> I::Item? {
+        if .left == 0 {
+            return none;
+        }
+        .left = .left - 1;
+        .inner.next()
+    }
+}
+
+pub struct Skip<I: Iterator> {
+    mod inner: I,
+    mod left: usize,
+}
+
+impl<I: Iterator> Iterator for Skip<I> {
+    type Item = I::Item;
+
+    fn next(&mut self) -> I::Item? {
+        while .left > 0 {
+            .left = .left - 1;
+            let _skipped = .inner.next() else return none;
+        }
+        .inner.next()
+    }
+}
+
+pub struct TakeWhile<I: Iterator, P: Predicate<&I::Item>> {
+    mod inner: I,
+    mod predicate: P,
+    mod done: bool,
+}
+
+impl<I: Iterator, P: Predicate<&I::Item>> Iterator for TakeWhile<I, P> {
+    type Item = I::Item;
+
+    fn next(&mut self) -> I::Item? {
+        if .done {
+            return none;
+        }
+        let item = .inner.next() else return none;
+        if .predicate(&item) {
+            return item;
+        }
+        .done = true;
+        none
+    }
+}
+
+pub struct SkipWhile<I: Iterator, P: Predicate<&I::Item>> {
+    mod inner: I,
+    mod predicate: P,
+    mod skipping: bool,
+}
+
+impl<I: Iterator, P: Predicate<&I::Item>> Iterator for SkipWhile<I, P> {
+    type Item = I::Item;
+
+    fn next(&mut self) -> I::Item? {
+        loop {
+            let item = .inner.next() else return none;
+            if .skipping && .predicate(&item) {
+                continue;
+            }
+            .skipping = false;
+            return item;
+        }
+    }
+}
+
+pub struct Zip<A: Iterator, B: Iterator> {
+    mod a: A,
+    mod b: B,
+}
+
+impl<A: Iterator, B: Iterator> Iterator for Zip<A, B> {
+    type Item = Paired<A::Item, B::Item>;
+
+    fn next(&mut self) -> Paired<A::Item, B::Item>? {
+        let first = .a.next() else return none;
+        let second = .b.next() else return none;
+        Paired { first, second }
+    }
+}
+
+pub struct WithIndex<I: Iterator> {
+    mod inner: I,
+    mod index: usize,
+}
+
+impl<I: Iterator> Iterator for WithIndex<I> {
+    type Item = Indexed<I::Item>;
+
+    fn next(&mut self) -> Indexed<I::Item>? {
+        let value = .inner.next() else return none;
+        let index = .index;
+        .index = .index + 1;
+        Indexed { index, value }
+    }
+}
+
+pub struct Chain<A: Iterator, B: Iterator<Item = A::Item>> {
+    mod a: A,
+    mod b: B,
+    mod first_done: bool,
+}
+
+impl<A: Iterator, B: Iterator<Item = A::Item>> Iterator for Chain<A, B> {
+    type Item = A::Item;
+
+    fn next(&mut self) -> A::Item? {
+        if !.first_done {
+            let item = .a.next();
+            if item {
+                return item;
+            }
+            .first_done = true;
+        }
+        .b.next()
+    }
+}

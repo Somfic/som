@@ -1,0 +1,21 @@
+// expect: error WhereOnImpl
+
+/// An implementation of a trait's method has the trait's `@require`s and no more: code
+/// calling it through the trait only knows those.
+struct Evens {
+    count: usize,
+}
+
+impl Sized for Evens {
+    prop len: usize = self.count;
+}
+
+impl Index for Evens {
+    type Item = usize;
+
+
+    @require i > 0
+    fn at(&self, i: usize) -> &usize = &self.count;
+}
+
+fn main() -> i32 = 0;

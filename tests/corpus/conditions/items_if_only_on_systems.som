@@ -1,0 +1,11 @@
+// expect: error
+
+/// An `@if` around items is decided while reading the file, so it can only ask which
+/// system the program is for.
+@const BIG: bool = true;
+
+@if BIG {
+    fn f() {}
+}
+
+fn main() {}

@@ -1,0 +1,7 @@
+// expect: ok
+
+fn test() -> string {
+    let a = "hello";
+    let b = "world";
+    a
+}

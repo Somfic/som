@@ -1,0 +1,4 @@
+// expect: ok
+
+use a;
+pub fn main() { a::call_b(); }

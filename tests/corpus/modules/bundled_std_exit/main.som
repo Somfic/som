@@ -1,0 +1,6 @@
+// expect: ok
+
+use som;
+fn main() {
+    som::io::exit(0);
+}

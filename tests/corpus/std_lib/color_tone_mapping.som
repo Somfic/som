@@ -1,0 +1,14 @@
+// expect: exit 0
+
+/// Light worked out in physical amounts, shown: eased into 0 to 1 by `reinhard` or `aces`,
+/// then `to_screen`, each channel to the power of 1 / 2.2.
+fn main() -> i32 {
+    let bright = rgb(1.0, 3.0, 0.0);
+    let eased = bright.reinhard();
+    if eased.r != 0.5 || eased.g != 0.75 || eased.b != 0.0 { return 1; }
+    let film = rgb(100.0, 0.0, 0.5).aces();
+    if film.r != 1.0 || film.g != 0.0 || film.b <= 0.0 || film.b >= 1.0 { return 2; }
+    let shown = rgb(1.0, 0.0, 0.5).to_screen();
+    if shown.r != 1.0 || shown.g != 0.0 || shown.b <= 0.5 { return 3; }
+    0
+}

@@ -1,0 +1,15 @@
+// expect: exit 173
+
+/// `count`: how many of the values an iterator gives pass; on an array, a list or a slice,
+/// of what its `iter` gives, and after `map`.
+fn main() -> i32 {
+    let arr = [1, 2, 3, 4, 5];
+    let big = arr.count(x => *x > 2);
+    let mut list: List<i32> = List::empty();
+    list.push(10); list.push(15); list.push(20);
+    let even = list.count(x => *x % 2 == 0);
+    let doubled_big = arr.map(x => x * 2).count(x => *x > 4);
+    let slice: &[i32] = [7, 8, 9];
+    let none_match = slice.count(x => *x > 100);
+    (big + even * 10 + doubled_big * 50 + none_match) as i32
+}

@@ -1,0 +1,10 @@
+// expect: error CapturesForFn
+
+/// A closure that captures a variable needs it to run, so it can't be a plain function: a C
+/// callback gets what it needs through its `userdata` instead.
+struct Handler { call: fn(i32) -> i32 }
+
+fn main() {
+    let offset = 3;
+    let h = Handler { call: (n) => n + offset };
+}

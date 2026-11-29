@@ -1,0 +1,762 @@
+//! What changed between two dumps written by `som api`, worked out from what each lists, not
+//! from its lines: an item is known by its module, the `impl` or `trait` it's under and its
+//! name, so `pub fn new` of `impl Version` is its own, whatever else is written like it.
+//! The version it asks for, and the changelog, come from the same changes.
+
+use std::collections::HashMap;
+
+/// The version of an API that was saved without one.
+pub const DEFAULT_VERSION: &str = "0.0.0";
+
+/// The version of the first release, when nothing has been saved to compare with.
+pub const INITIAL_VERSION: &str = "0.1.0";
+
+/// The version a dump says on its first line, `version 1.2.3`, if it does.
+pub fn dump_version(text: &str) -> Option<String> {
+    let version = text.lines().next()?.strip_prefix("version ")?;
+    Some(version.trim().to_string())
+}
+
+/// What a dump says of its source files, a `source name fingerprint` line each: the files
+/// and their fingerprints, or `None` if it says nothing of them, as one written without.
+pub fn dump_sources(text: &str) -> Option<Vec<(String, String)>> {
+    let sources: Vec<(String, String)> = (text.lines())
+        .filter_map(|line| line.strip_prefix("source "))
+        .filter_map(|rest| rest.rsplit_once(' '))
+        .map(|(name, hash)| (name.to_string(), hash.to_string()))
+        .collect();
+    (!sources.is_empty()).then_some(sources)
+}
+
+/// `sources` as the lines a dump says them in.
+pub fn sources_lines(sources: &[(String, String)]) -> String {
+    (sources.iter())
+        .map(|(name, hash)| format!("source {name} {hash}\n"))
+        .collect()
+}
+
+/// The files whose code changed from `before` to `now`, as markdown: each in `` ` ``, and
+/// which are new or gone said after it.
+pub fn file_changes(before: &[(String, String)], now: &[(String, String)]) -> Vec<String> {
+    let mut names: Vec<&String> = before.iter().chain(now).map(|(name, _)| name).collect();
+    names.sort();
+    names.dedup();
+    let hash = |sources: &'_ [(String, String)], name: &String| {
+        sources
+            .iter()
+            .find(|(known, _)| known == name)
+            .map(|(_, h)| h.clone())
+    };
+    (names.into_iter())
+        .filter_map(|name| match (hash(before, name), hash(now, name)) {
+            (Some(old), Some(new)) if old != new => Some(format!("`{name}`")),
+            (None, Some(_)) => Some(format!("`{name}` (new)")),
+            (Some(_), None) => Some(format!("`{name}` (gone)")),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether there's nothing to release: the API is as it was, and so is the code of every
+/// file, where the dump said what it was. Without that, the code isn't known to be the same.
+pub fn nothing_to_release(changes: &[Change], files: Option<&[String]>) -> bool {
+    changes.is_empty() && files.is_some_and(<[String]>::is_empty)
+}
+
+/// One item of a dump.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub module: String,
+    /// The `impl` or `trait` it's listed under, without its generics: `impl Version`.
+    pub owner: Option<String>,
+    /// Its owner's whole line, generics and all: `impl Version`, `pub trait Show<T>: Base`.
+    pub header: Option<String>,
+    /// As `som api` wrote it, without its indent.
+    pub line: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Change {
+    Added(Entry),
+    Removed(Entry),
+    Changed { old: Entry, new: Entry },
+}
+
+impl Entry {
+    /// Which item it is among those of its module and owner: `pub fn push`.
+    fn name(&self) -> &str {
+        item_name(&self.line)
+    }
+
+    /// A trait's methods are what whatever implements it has to write.
+    fn in_trait(&self) -> bool {
+        (self.owner.as_deref()).is_some_and(|owner| owner.starts_with("pub trait"))
+    }
+}
+
+/// Whether `change` adds to a trait that was there already, which whatever implements it
+/// has to follow. What's added to a trait that's new is part of it.
+fn adds_to_existing_trait(change: &Change, changes: &[Change]) -> bool {
+    let Change::Added(entry) = change else {
+        return false;
+    };
+    entry.in_trait()
+        && !changes.iter().any(|other| {
+            matches!(other, Change::Added(t) if t.owner.is_none()
+                && t.module == entry.module
+                && Some(item_name(&t.line)) == entry.owner.as_deref())
+        })
+}
+
+/// What a line lists, before its generics, parameters or fields: `pub fn push` for
+/// `pub fn push<T>(…)`, `pub struct Point` for `pub struct Point { … }`.
+fn item_name(line: &str) -> &str {
+    let line = line.trim_start();
+    let end = line
+        .find(['(', '<', '{', ':', '@', '='])
+        .unwrap_or(line.len());
+    line[..end].trim_end()
+}
+
+/// The items a dump lists. A line that opens a block, `impl Version {`, is the owner of the
+/// indented lines up to its `}`; a trait is an item too, and so is listed itself.
+fn entries(text: &str) -> Vec<Entry> {
+    let mut module = String::new();
+    let mut owner: Option<String> = None;
+    let mut header: Option<String> = None;
+    let mut found = Vec::new();
+    for line in text.lines() {
+        if line.starts_with("version ") || line.starts_with("source ") {
+            continue;
+        }
+        if let Some(name) = line.strip_prefix("mod ") {
+            module = name.to_string();
+            (owner, header) = (None, None);
+        } else if line == "}" {
+            (owner, header) = (None, None);
+        } else if line.starts_with(' ') {
+            found.push(Entry {
+                module: module.clone(),
+                owner: owner.clone(),
+                header: header.clone(),
+                line: line.trim().to_string(),
+            });
+        } else if let Some(opens) = line.strip_suffix(" {") {
+            owner = Some(item_name(opens).to_string());
+            header = Some(opens.to_string());
+            if opens.starts_with("pub trait") {
+                found.push(Entry {
+                    module: module.clone(),
+                    owner: None,
+                    header: None,
+                    line: opens.to_string(),
+                });
+            }
+        } else {
+            (owner, header) = (None, None);
+            found.push(Entry {
+                module: module.clone(),
+                owner: None,
+                header: None,
+                line: line.to_string(),
+            });
+        }
+    }
+    found
+}
+
+type Key = (String, Option<String>, String);
+
+fn key(entry: &Entry) -> Key {
+    (
+        entry.module.clone(),
+        entry.owner.clone(),
+        entry.name().to_string(),
+    )
+}
+
+/// What changed from `before` to `after`, two dumps written by `api`, in the order the
+/// items are listed. Items of one name, overloads, are matched line for line, and what's
+/// left over of each is the change: the first of the old with the first of the new.
+pub fn api_changes(before: &str, after: &str) -> Vec<Change> {
+    let mut order: Vec<Key> = Vec::new();
+    let mut groups: HashMap<Key, (Vec<Entry>, Vec<Entry>)> = HashMap::new();
+    for (entry, is_new) in (entries(before).into_iter().map(|e| (e, false)))
+        .chain(entries(after).into_iter().map(|e| (e, true)))
+    {
+        let key = key(&entry);
+        let group = groups.entry(key.clone()).or_insert_with(|| {
+            order.push(key);
+            Default::default()
+        });
+        match is_new {
+            true => group.1.push(entry),
+            false => group.0.push(entry),
+        }
+    }
+    let mut changes = Vec::new();
+    for key in order {
+        let (mut old, mut new) = groups.remove(&key).expect("every key has a group");
+        old.retain(|o| match new.iter().position(|n| n.line == o.line) {
+            Some(at) => {
+                new.remove(at);
+                false
+            }
+            None => true,
+        });
+        let paired = old.len().min(new.len());
+        let (gone, kept) = (old.split_off(paired), new.split_off(paired));
+        changes.extend(
+            old.into_iter()
+                .zip(new)
+                .map(|(old, new)| Change::Changed { old, new }),
+        );
+        changes.extend(gone.into_iter().map(Change::Removed));
+        changes.extend(kept.into_iter().map(Change::Added));
+    }
+    changes
+}
+
+/// `1.2.3`, `1.2.3-rc.1`, `1.2.3+build.5` or both: the numbers, the prerelease (what follows
+/// `-`) and the build metadata (what follows `+`).
+struct Version<'a> {
+    numbers: [u64; 3],
+    pre: Option<&'a str>,
+    build: Option<&'a str>,
+}
+
+/// Whether `text` is dot-separated identifiers of letters, digits and `-`, none empty.
+fn identifiers(text: &str) -> bool {
+    text.split('.')
+        .all(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+}
+
+impl<'a> Version<'a> {
+    fn parse(version: &'a str) -> Option<Version<'a>> {
+        let (rest, build) = match version.split_once('+') {
+            Some((rest, build)) => (rest, Some(build)),
+            None => (version, None),
+        };
+        let (core, pre) = match rest.split_once('-') {
+            Some((core, pre)) => (core, Some(pre)),
+            None => (rest, None),
+        };
+        if !pre.into_iter().chain(build).all(identifiers) {
+            return None;
+        }
+        let numbers: Vec<u64> = (core.split('.'))
+            .map(|n| n.parse().ok())
+            .collect::<Option<_>>()?;
+        let numbers = numbers[..].try_into().ok()?;
+        Some(Version {
+            numbers,
+            pre,
+            build,
+        })
+    }
+}
+
+/// `version` without its build metadata, which says nothing of which release it is. `None`
+/// if it isn't a version.
+pub fn release(version: &str) -> Option<String> {
+    let parsed = Version::parse(version)?;
+    Some(version[..version.len() - parsed.build.map_or(0, |b| b.len() + 1)].to_string())
+}
+
+/// `version` with `build` as its build metadata. `None` if either isn't one.
+pub fn with_build(version: &str, build: &str) -> Option<String> {
+    let release = release(version)?;
+    identifiers(build).then(|| format!("{release}+{build}"))
+}
+
+/// `version` after `changes`, as Elm does it: anything removed or changed is a major bump,
+/// only additions a minor one, and no change a patch. Adding to a trait is a major one
+/// too, since what implements it may have to write it. Before 1.0.0 the leftmost number
+/// that isn't 0 is the breaking one, so a major bump is a minor one, and the rest are
+/// patches. A prerelease promises nothing of what it's compatible with, so what follows it
+/// is the next of them, `rc.1` then `rc.2`, whatever changed. Build metadata is dropped.
+/// `None` if `version` isn't `major.minor.patch`, with either after it.
+pub fn next_version(version: &str, changes: &[Change]) -> Option<String> {
+    let Version {
+        numbers: [major, minor, patch],
+        pre,
+        ..
+    } = Version::parse(version)?;
+    if let Some(pre) = pre {
+        let (label, last) = pre.rsplit_once('.').unwrap_or(("", pre));
+        let next = match last.parse::<u64>() {
+            Ok(n) if label.is_empty() => (n + 1).to_string(),
+            Ok(n) => format!("{label}.{}", n + 1),
+            Err(_) => format!("{pre}.1"),
+        };
+        return Some(format!("{major}.{minor}.{patch}-{next}"));
+    }
+    let breaking = changes.iter().any(|change| match change {
+        Change::Removed(_) | Change::Changed { .. } => true,
+        Change::Added(_) => adds_to_existing_trait(change, changes),
+    });
+    let added = !changes.is_empty();
+    Some(match (major, breaking, added) {
+        (0, true, _) => format!("0.{}.0", minor + 1),
+        (0, false, _) => format!("0.{minor}.{}", patch + 1),
+        (_, true, _) => format!("{}.0.0", major + 1),
+        (_, false, true) => format!("{major}.{}.0", minor + 1),
+        (_, false, false) => format!("{major}.{minor}.{}", patch + 1),
+    })
+}
+
+/// Whether `text` can be a prerelease's label or build metadata: letters, digits, `-` and
+/// `.`, with none of its dot-separated parts empty.
+pub fn is_label(text: &str) -> bool {
+    identifiers(text)
+}
+
+/// `version` after `changes` as a prerelease, `label.1`: of the next version, if `version` is
+/// one that's released. If it's a prerelease already, it's of the same version: the next
+/// of `label`, or the first of it if that's not the label it's of. `None` if either isn't
+/// what it should be.
+pub fn next_prerelease(version: &str, changes: &[Change], label: &str) -> Option<String> {
+    if !identifiers(label) {
+        return None;
+    }
+    let Version {
+        numbers: [major, minor, patch],
+        pre,
+        ..
+    } = Version::parse(version)?;
+    let Some(pre) = pre else {
+        return Some(format!("{}-{label}.1", next_version(version, changes)?));
+    };
+    let (of, count) = match pre.rsplit_once('.') {
+        Some((of, last)) => match last.parse::<u64>() {
+            Ok(n) => (of, n),
+            Err(_) => (pre, 0),
+        },
+        None => (pre, 0),
+    };
+    let count = if of == label { count + 1 } else { 1 };
+    Some(format!("{major}.{minor}.{patch}-{label}.{count}"))
+}
+
+/// The changes under one module and owner.
+struct Group {
+    module: String,
+    /// What it's under, as written: `impl Version`. Without one, it's the module's own.
+    header: Option<String>,
+    /// Each as `- old` or `+ new`, indented as `som api` indents what's in an owner.
+    lines: Vec<String>,
+    /// Something was added to a trait.
+    to_trait: bool,
+}
+
+impl Group {
+    /// How it reads as a diff: under an owner, the owner's line and its closing `}` around
+    /// the changes, unchanged.
+    fn block(&self) -> Vec<String> {
+        match &self.header {
+            None => self.lines.clone(),
+            Some(header) => {
+                let mut block = vec![format!(" {header} {{")];
+                block.extend(self.lines.iter().cloned());
+                block.push(" }".to_string());
+                block
+            }
+        }
+    }
+}
+
+/// `changes` together by module, then by what they're under, in the order each is met.
+fn grouped(changes: &[Change]) -> Vec<Group> {
+    let mut groups: Vec<Group> = Vec::new();
+    for change in changes {
+        let (entry, lines): (&Entry, Vec<(char, &str)>) = match change {
+            Change::Added(e) => (e, vec![('+', &e.line)]),
+            Change::Removed(e) => (e, vec![('-', &e.line)]),
+            Change::Changed { old, new } => (new, vec![('-', &old.line), ('+', &new.line)]),
+        };
+        let at = match groups
+            .iter()
+            .position(|g| g.module == entry.module && g.header == entry.header)
+        {
+            Some(at) => at,
+            None => {
+                groups.push(Group {
+                    module: entry.module.clone(),
+                    header: entry.header.clone(),
+                    lines: Vec::new(),
+                    to_trait: false,
+                });
+                groups.len() - 1
+            }
+        };
+        let indent = if entry.owner.is_some() { "    " } else { " " };
+        let lines = lines
+            .into_iter()
+            .map(|(sign, line)| format!("{sign}{indent}{line}"));
+        groups[at].lines.extend(lines);
+        groups[at].to_trait |= adds_to_existing_trait(change, changes);
+    }
+    let modules: Vec<String> = groups.iter().fold(Vec::new(), |mut seen, g| {
+        if !seen.contains(&g.module) {
+            seen.push(g.module.clone());
+        }
+        seen
+    });
+    groups.sort_by_key(|g| modules.iter().position(|m| *m == g.module));
+    groups
+}
+
+/// What a module is called: the program's own has no name.
+fn module_name(module: &str) -> &str {
+    match module.is_empty() {
+        true => "program",
+        false => module,
+    }
+}
+
+/// `changes` for a terminal: each module's name, then what changed in it as a diff.
+pub fn plain_diff(changes: &[Change]) -> String {
+    let mut out = String::new();
+    let mut module: Option<String> = None;
+    for group in grouped(changes) {
+        if module.as_ref() != Some(&group.module) {
+            out.push_str(&format!("{}\n", module_name(&group.module)));
+            module = Some(group.module.clone());
+        }
+        for line in group.block() {
+            out.push_str(&format!("{line}\n"));
+        }
+    }
+    out
+}
+
+/// `changes` as markdown for a changelog: a heading for each module, and one `diff` block of
+/// what changed in it, written as the code is. If the API is as it was, the `files` whose
+/// code changed are what there is to say.
+pub fn changelog(changes: &[Change], files: &[String]) -> String {
+    if changes.is_empty() {
+        let items: String = files.iter().map(|file| format!("- {file}\n")).collect();
+        return match items.is_empty() {
+            true => String::new(),
+            false => format!("### Changed files\n\n{items}"),
+        };
+    }
+    let mut out = String::new();
+    let groups = grouped(changes);
+    let mut modules: Vec<&str> = Vec::new();
+    for group in &groups {
+        if !modules.contains(&group.module.as_str()) {
+            modules.push(&group.module);
+        }
+    }
+    for module in modules {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&format!("### `{}`\n\n```diff\n", module_name(module)));
+        let here = groups.iter().filter(|g| g.module == module);
+        for group in here.clone() {
+            for line in group.block() {
+                out.push_str(&format!("{line}\n"));
+            }
+        }
+        out.push_str("```\n");
+        if here.clone().any(|g| g.to_trait) {
+            out.push_str(
+                "\nAdded to a trait: what implements it has to write it, unless it has a body.\n",
+            );
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BEFORE: &str = "\
+mod som::data
+pub struct Version { pub major: u32 }
+impl Version {
+    pub fn bump(self: &mut Version)
+    pub fn set(self: &mut Version, x: i32)
+}
+pub trait Show {
+    pub fn show(self: &Self)
+}
+pub fn old()
+";
+
+    const AFTER: &str = "\
+mod som::data
+pub struct Version { pub major: u32 }
+impl Version {
+    pub fn new() -> Version
+    pub fn set(self: &mut Version, x: i32, y: i32)
+}
+pub trait Show {
+    pub fn show(self: &Self)
+    pub fn hide(self: &Self)
+}
+";
+
+    #[test]
+    fn items_are_matched_by_their_module_owner_and_name() {
+        let changes = api_changes(BEFORE, AFTER);
+        let lines: Vec<String> = changes
+            .iter()
+            .map(|c| match c {
+                Change::Added(e) => format!("+ {:?} {}", e.owner, e.line),
+                Change::Removed(e) => format!("- {:?} {}", e.owner, e.line),
+                Change::Changed { new, .. } => format!("~ {:?} {}", new.owner, new.line),
+            })
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "- Some(\"impl Version\") pub fn bump(self: &mut Version)",
+                "~ Some(\"impl Version\") pub fn set(self: &mut Version, x: i32, y: i32)",
+                "- None pub fn old()",
+                "+ Some(\"impl Version\") pub fn new() -> Version",
+                "+ Some(\"pub trait Show\") pub fn hide(self: &Self)",
+            ]
+        );
+        assert!(api_changes(BEFORE, BEFORE).is_empty());
+    }
+
+    #[test]
+    fn an_owner_keeps_its_generics_and_supertraits_in_the_diff() {
+        let before = "pub trait Show<T>: Base {\n    pub fn show(self: &Self)\n}\n";
+        let after = "pub trait Show<T>: Base {\n    pub fn show(self: &Self)\n    pub fn hide(self: &Self)\n}\n";
+        assert_eq!(
+            plain_diff(&api_changes(before, after)),
+            "program\n pub trait Show<T>: Base {\n+    pub fn hide(self: &Self)\n }\n"
+        );
+    }
+
+    #[test]
+    fn the_same_line_under_two_owners_is_two_items() {
+        let before = "impl A {\n    pub fn f()\n}\nimpl B {\n    pub fn f()\n}\n";
+        let after = "impl A {\n    pub fn f()\n}\nimpl B {\n}\n";
+        let changes = api_changes(before, after);
+        assert!(
+            matches!(&changes[..], [Change::Removed(e)] if e.owner.as_deref() == Some("impl B"))
+        );
+    }
+
+    #[test]
+    fn no_change_is_a_patch_additions_a_minor_and_anything_gone_a_major() {
+        assert_eq!(next_version("1.2.3", &[]).as_deref(), Some("1.2.4"));
+        let added = api_changes("pub fn f()\n", "pub fn f()\npub fn g()\n");
+        assert_eq!(next_version("1.2.3", &added).as_deref(), Some("1.3.0"));
+        let changed = api_changes("pub fn f()\n", "pub fn f(x: i32)\n");
+        assert_eq!(next_version("1.2.3", &changed).as_deref(), Some("2.0.0"));
+        let removed = api_changes("pub fn f()\n", "");
+        assert_eq!(next_version("1.2.3", &removed).as_deref(), Some("2.0.0"));
+    }
+
+    #[test]
+    fn adding_to_a_trait_is_breaking() {
+        let changes = api_changes(
+            BEFORE,
+            &BEFORE.replace(
+                "    pub fn show(self: &Self)\n",
+                "    pub fn show(self: &Self)\n    pub fn hide(self: &Self)\n",
+            ),
+        );
+        assert_eq!(next_version("1.2.3", &changes).as_deref(), Some("2.0.0"));
+    }
+
+    #[test]
+    fn before_one_point_oh_breaking_is_a_minor_and_the_rest_patches() {
+        let removed = api_changes("pub fn f()\n", "");
+        assert_eq!(next_version("0.4.2", &removed).as_deref(), Some("0.5.0"));
+        let added = api_changes("", "pub fn g()\n");
+        assert_eq!(next_version("0.4.2", &added).as_deref(), Some("0.4.3"));
+        assert_eq!(next_version("0.4.2", &[]).as_deref(), Some("0.4.3"));
+    }
+
+    #[test]
+    fn a_version_line_is_read_and_not_an_item() {
+        let stamped = format!("version 1.2.3\n{BEFORE}");
+        assert_eq!(dump_version(&stamped).as_deref(), Some("1.2.3"));
+        assert_eq!(dump_version(BEFORE), None);
+        assert!(api_changes(&stamped, BEFORE).is_empty());
+        assert!(api_changes(&stamped, &format!("version 1.3.0\n{BEFORE}")).is_empty());
+    }
+
+    #[test]
+    fn a_prerelease_counts_up_whatever_changed_and_build_metadata_is_dropped() {
+        let removed = api_changes("pub fn f()\n", "");
+        for (version, next) in [
+            ("1.3.0-rc.1", "1.3.0-rc.2"),
+            ("1.3.0-rc.9", "1.3.0-rc.10"),
+            ("1.3.0-alpha", "1.3.0-alpha.1"),
+            ("1.3.0-1", "1.3.0-2"),
+            ("1.3.0-rc.1+sha.5", "1.3.0-rc.2"),
+            ("1.2.3+sha.5", "1.3.0"),
+        ] {
+            let changes = match version.contains("+sha.5") && !version.contains('-') {
+                true => api_changes("", "pub fn g()\n"),
+                false => removed.clone(),
+            };
+            assert_eq!(
+                next_version(version, &changes).as_deref(),
+                Some(next),
+                "{version}"
+            );
+        }
+        assert_eq!(next_version("1.2.3-", &[]), None);
+        assert_eq!(next_version("1.2.3+", &[]), None);
+        assert_eq!(next_version("1.2.3-rc..1", &[]), None);
+        assert_eq!(next_version("1.2.3-rc_1", &[]), None);
+    }
+
+    #[test]
+    fn a_prerelease_label_makes_the_next_version_one() {
+        let removed = api_changes("pub fn f()\n", "");
+        let added = api_changes("", "pub fn g()\n");
+        let next = |version, changes: &[Change], label| next_prerelease(version, changes, label);
+        assert_eq!(next("1.2.3", &removed, "rc").as_deref(), Some("2.0.0-rc.1"));
+        assert_eq!(next("1.2.3", &added, "rc").as_deref(), Some("1.3.0-rc.1"));
+        assert_eq!(next("1.2.3", &[], "beta").as_deref(), Some("1.2.4-beta.1"));
+        assert_eq!(
+            next("2.0.0-rc.1", &removed, "rc").as_deref(),
+            Some("2.0.0-rc.2")
+        );
+        assert_eq!(
+            next("2.0.0-rc.2", &removed, "beta").as_deref(),
+            Some("2.0.0-beta.1")
+        );
+        assert_eq!(next("2.0.0-rc", &[], "rc").as_deref(), Some("2.0.0-rc.1"));
+        assert_eq!(
+            next("2.0.0-rc.1+sha", &[], "rc").as_deref(),
+            Some("2.0.0-rc.2")
+        );
+        assert_eq!(next("1.2.3", &[], "r c"), None);
+        assert_eq!(next("1.2", &[], "rc"), None);
+        assert!(is_label("rc") && is_label("sha.5-1") && !is_label("") && !is_label("a b"));
+    }
+
+    #[test]
+    fn source_fingerprints_are_read_diffed_and_not_items() {
+        let pair = |name: &str, hash: &str| (name.to_string(), hash.to_string());
+        let before = vec![
+            pair("a.som", "1"),
+            pair("b file.som", "2"),
+            pair("gone.som", "3"),
+        ];
+        let now = vec![
+            pair("a.som", "1"),
+            pair("b file.som", "9"),
+            pair("new.som", "4"),
+        ];
+        let text = format!("version 1.0.0\n{}{BEFORE}", sources_lines(&before));
+        assert_eq!(dump_sources(&text), Some(before.clone()));
+        assert_eq!(dump_sources(BEFORE), None);
+        assert!(api_changes(&text, BEFORE).is_empty());
+        assert_eq!(
+            file_changes(&before, &now),
+            ["`b file.som`", "`gone.som` (gone)", "`new.som` (new)"]
+        );
+        assert!(file_changes(&before, &before).is_empty());
+    }
+
+    #[test]
+    fn nothing_is_to_be_released_only_when_the_code_is_known_to_be_the_same() {
+        assert!(nothing_to_release(&[], Some(&[])));
+        assert!(!nothing_to_release(&[], None));
+        assert!(!nothing_to_release(&[], Some(&["`a.som`".to_string()])));
+        let added = api_changes("", "pub fn g()\n");
+        assert!(!nothing_to_release(&added, Some(&[])));
+    }
+
+    #[test]
+    fn with_the_api_as_it_was_the_changelog_lists_the_files() {
+        let files = ["`a.som`".to_string(), "`b.som` (new)".to_string()];
+        assert_eq!(
+            changelog(&[], &files),
+            "### Changed files\n\n- `a.som`\n- `b.som` (new)\n"
+        );
+    }
+
+    #[test]
+    fn a_new_trait_is_not_added_to_but_an_old_one_is() {
+        let new = api_changes("", "pub trait Show\nimpl Show {\n}\n");
+        assert!(!new.iter().any(|c| adds_to_existing_trait(c, &new)));
+        let dump = "pub trait Show {\n    pub fn show(self: &Self)\n}\n";
+        let grown =
+            "pub trait Show {\n    pub fn show(self: &Self)\n    pub fn hide(self: &Self)\n}\n";
+        let brand_new = api_changes("pub fn f()\n", &format!("pub fn f()\n{dump}"));
+        assert_eq!(next_version("1.2.3", &brand_new).as_deref(), Some("1.3.0"));
+        let added_to = api_changes(dump, grown);
+        assert_eq!(next_version("1.2.3", &added_to).as_deref(), Some("2.0.0"));
+        let text = changelog(&brand_new, &[]);
+        assert!(!text.contains("Added to a trait"), "{text}");
+        assert!(changelog(&added_to, &[]).contains("Added to a trait"));
+    }
+
+    #[test]
+    fn a_first_release_lists_all_of_the_api_as_added() {
+        let text = changelog(
+            &api_changes(
+                "",
+                "mod som::io\npub fn println<T>(value: T)\nimpl Hasher {\n    pub fn new() -> Hasher\n}\n",
+            ),
+            &[],
+        );
+        assert_eq!(
+            text,
+            "### `som::io`\n\n```diff\n+ pub fn println<T>(value: T)\n impl Hasher {\n+    pub fn new() -> Hasher\n }\n```\n"
+        );
+    }
+
+    #[test]
+    fn release_drops_build_metadata_and_with_build_adds_it() {
+        assert_eq!(release("1.2.3+abc").as_deref(), Some("1.2.3"));
+        assert_eq!(release("1.2.3-rc.1+abc").as_deref(), Some("1.2.3-rc.1"));
+        assert_eq!(release("1.2.3").as_deref(), Some("1.2.3"));
+        assert_eq!(release("x"), None);
+        assert_eq!(
+            with_build("1.2.4", "sha.abc-1").as_deref(),
+            Some("1.2.4+sha.abc-1")
+        );
+        assert_eq!(with_build("1.2.4+old", "new").as_deref(), Some("1.2.4+new"));
+        assert_eq!(with_build("1.2.4", "a b"), None);
+        assert_eq!(with_build("1.2.4", ""), None);
+    }
+
+    #[test]
+    fn a_version_has_three_numbers() {
+        assert_eq!(next_version("1.2", &[]), None);
+        assert_eq!(next_version("1.2.x", &[]), None);
+        assert_eq!(next_version("v1.2.3", &[]), None);
+    }
+
+    #[test]
+    fn the_changelog_is_a_diff_block_for_each_owner() {
+        let text = changelog(&api_changes(BEFORE, AFTER), &[]);
+        assert_eq!(
+            text,
+            "\
+### `som::data`
+
+```diff
+ impl Version {
+-    pub fn bump(self: &mut Version)
+-    pub fn set(self: &mut Version, x: i32)
++    pub fn set(self: &mut Version, x: i32, y: i32)
++    pub fn new() -> Version
+ }
+- pub fn old()
+ pub trait Show {
++    pub fn hide(self: &Self)
+ }
+```
+
+Added to a trait: what implements it has to write it, unless it has a body.
+"
+        );
+        assert_eq!(changelog(&[], &[]), "");
+    }
+}

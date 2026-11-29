@@ -1,0 +1,20 @@
+// expect: exit 0
+
+/// A kernel that updates a buffer where it is: given the index and the item as it is, it gives
+/// what the item becomes, read from and written to the same buffer. It can read other buffers
+/// it captures too; a buffer doesn't copy, so it's captured by reference.
+use som::gpu;
+
+fn main() -> i32 {
+    let weights: gpu::Buffer<f32> = gpu::Buffer { id: 1, len: 64 };
+    let frame: u32 = 3;
+    let accumulate = (i: usize, sum: Vec4) => {
+        let before = if frame == 0 { vec4(0.0) } else { sum };
+        before + vec4(weights.get(i), 0.0, 0.0, 1.0)
+    };
+    let source = gpu::kernel(&accumulate);
+    if source.len == 0 { return 1; }
+    // `weights` is still there after: lent, not moved.
+    if weights.len != 64 { return 2; }
+    0
+}

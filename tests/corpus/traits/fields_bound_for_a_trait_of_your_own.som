@@ -1,0 +1,33 @@
+// expect: exit 0
+
+/// `impl<T: @fields Count> Count for T`: a struct is `Count` if each of its fields is, by
+/// this implementation, which goes through them with `@for f in T`. A type with its own
+/// implementation keeps it.
+trait Count {
+    pub fn count(&self) -> i32;
+}
+
+impl Count for i32 { fn count(&self) -> i32 = 1; }
+impl Count for f32 { fn count(&self) -> i32 = 1; }
+
+impl<T: @fields Count> Count for T {
+    fn count(&self) -> i32 {
+        let mut n = 0;
+        @for f in T { n = n + self.f.count(); }
+        n
+    }
+}
+
+struct Point { x: f32, y: f32 }
+struct Line { from: Point, to: Point, width: i32 }
+struct Own { x: i32 }
+impl Count for Own { fn count(&self) -> i32 = 100; }
+struct Holds { own: Own, n: i32 }
+
+fn main() -> i32 {
+    let line = Line { from: Point { x: 1.0, y: 2.0 }, to: Point { x: 3.0, y: 4.0 }, width: 2 };
+    if line.count() != 5 { return 1; }
+    let holds = Holds { own: Own { x: 1 }, n: 2 };
+    if holds.count() != 101 { return 2; }
+    0
+}

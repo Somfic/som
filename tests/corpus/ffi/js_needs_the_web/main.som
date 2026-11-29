@@ -1,0 +1,9 @@
+// expect: error CantRun
+// not on web: there it can be called
+
+/// A JavaScript function is only on the web: elsewhere, calling it needs an `@if WEB`.
+extern "page.js" {
+    fn answer() -> i32;
+}
+
+fn main() -> i32 = page::answer();

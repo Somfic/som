@@ -1,0 +1,14 @@
+// expect: exit 35
+
+/// A fixed-size array lends its values to an iterator's methods, as a list does:
+/// `arr.map(…)` is `arr.iter().map(…)`. An array literal nothing else decides is an array.
+fn main() -> i32 {
+    let arr = [1, 2, 3];
+    let mut total = 0;
+    for x in arr.map(x => x * 2) { total += x; }
+    for x in arr.where(x => x > 1) { total += x; }
+    let tens: List<i32> = arr.map(x => x * 10);
+    for x in &arr { total += x; }
+    for x in arr { total += x; }
+    total + tens.len as i32 + arr.len as i32
+}

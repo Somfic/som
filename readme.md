@@ -15,10 +15,10 @@ type Option<T> = Some(T) | None
 
 type Rgb = { r: int, g: int, b: int }
 
-type Color = Red 
-           | Green 
-           | Blue 
-           | Hex(string) 
+type Color = Red
+           | Green
+           | Blue
+           | Hex(string)
            | Rgb(Rgb)
 
 let print_color = fn(color: Color) print(color)
@@ -60,10 +60,25 @@ let crew = when ship {
 ```rust
 type Pair<T, U> = { first: T, second: U }
 let int_pair: Pair<int, int> = { first: 1, second: 2 }
-```
 
 ## Optimizations
 - [ ] Constant folding
 - [ ] Function inlining
 - [ ] Loop unrolling
 - [ ] Aggressive interprocedural optimization
+
+## Features
+- Labeled loops (break and continue)
+- Types parameratized by types and values
+- Enums with data, and `match` that checks every case is covered
+- Fields every variant of an enum has are reachable without a `match`
+- Method receivers are borrowed automatically: `list.push(1)` for `self: &mut List`
+- Props on structs
+
+
+## Todo
+- What would change is mostly the methods. len/get/set/slice are currently hard-coded in ArrayMethod. They could move into a std impl once there's a way to write methods on built-in types, but the storage and slice handling stay in the compiler.
+- Refactor from_array into a trait
+- Traits!!!
+- give a warning if code can better be ran at compile time
+- multithreading (the go way?)

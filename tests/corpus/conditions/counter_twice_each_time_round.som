@@ -1,0 +1,12 @@
+// expect: error MaybeOutOfBounds
+
+/// Going up by 2 each time round, it isn't bounded by the loop: 2 + 2 × 7 is past 12.
+fn main() {
+    let mut entries: [i32; 12] = [0; 12];
+    let mut count: usize = 2;
+    for k in 0..8 {
+        entries[count] = 1;
+        count = count + 1;
+        count = count + 1;
+    }
+}

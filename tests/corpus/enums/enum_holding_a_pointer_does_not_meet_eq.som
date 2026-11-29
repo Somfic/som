@@ -1,0 +1,14 @@
+// expect: error DoesNotImplement
+
+/// Nor does it meet an `Eq` bound.
+enum Slot {
+    Empty,
+    At(*),
+}
+
+fn same<T: Eq>(a: &T, b: &T) -> bool = Eq::eq(a, b);
+
+fn main() {
+    let s = Slot::Empty;
+    same(&s, &s);
+}

@@ -8,4 +8,7 @@ coverage-html/
 /.direnv
 /.claude
 /.vscode
-/build
+
+# What building a program makes: executables, `--emit` output, imported C headers
+.build/
+.som

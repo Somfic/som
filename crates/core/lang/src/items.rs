@@ -1,0 +1,195 @@
+/// An enum whose variants each stand for a fixed name.
+#[macro_export]
+macro_rules! named_enum {
+    ($(#[$meta:meta])* $vis:vis enum $Name:ident { $($(#[$vmeta:meta])* $Variant:ident = $text:literal),* $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        $vis enum $Name { $($(#[$vmeta])* $Variant),* }
+
+        impl $Name {
+            pub const ALL: &'static [$Name] = &[$($Name::$Variant),*];
+
+            pub const fn name(self) -> &'static str {
+                match self { $($Name::$Variant => $text),* }
+            }
+
+            pub fn from_name(name: &str) -> Option<Self> {
+                match name { $($text => Some($Name::$Variant),)* _ => None }
+            }
+        }
+    };
+}
+
+named_enum! {
+    pub enum LangTrait {
+        Iterator = "Iterator",
+        IterRef = "IterRef",
+        IterMut = "IterMut",
+        IterOwned = "IterOwned",
+        From = "From",
+        Eq = "Eq",
+        Add = "Add",
+        Subtract = "Subtract",
+        Multiply = "Multiply",
+        Divide = "Divide",
+        Negate = "Negate",
+        Compare = "Compare",
+        Drop = "Drop",
+        Copy = "Copy",
+        Share = "Share",
+        Index = "Index",
+        IndexMut = "IndexMut",
+        Display = "Display",
+        Collect = "Collect",
+    }
+}
+
+impl LangTrait {
+    /// The method the language calls on the trait's behalf.
+    pub fn method(self) -> Option<&'static str> {
+        Some(match self {
+            LangTrait::Iterator => "next",
+            LangTrait::IterRef => "iter",
+            LangTrait::IterMut => "iter_mut",
+            LangTrait::IterOwned => "into_iter",
+            LangTrait::From => "from",
+            LangTrait::Eq => "eq",
+            LangTrait::Add => "add",
+            LangTrait::Subtract => "subtract",
+            LangTrait::Multiply => "multiply",
+            LangTrait::Divide => "divide",
+            LangTrait::Negate => "negate",
+            LangTrait::Compare => "compare",
+            LangTrait::Drop => "drop",
+            LangTrait::Share => "share",
+            LangTrait::Index => "at",
+            LangTrait::IndexMut => "at_mut",
+            LangTrait::Display => "display",
+            LangTrait::Copy | LangTrait::Collect => return None,
+        })
+    }
+
+    /// The associated type the language reads: what an iterator gives, or makes.
+    pub fn assoc_type(self) -> Option<&'static str> {
+        Some(match self {
+            LangTrait::Iterator | LangTrait::Index => "Item",
+            LangTrait::IterRef | LangTrait::IterMut | LangTrait::IterOwned => "Iter",
+            _ => return None,
+        })
+    }
+
+    pub fn property(self) -> Option<&'static str> {
+        match self {
+            LangTrait::Display => Some("display_len"),
+            LangTrait::Index => Some(crate::LEN),
+            _ => None,
+        }
+    }
+
+    pub fn is_operator(self) -> bool {
+        matches!(
+            self,
+            LangTrait::Eq
+                | LangTrait::Add
+                | LangTrait::Subtract
+                | LangTrait::Multiply
+                | LangTrait::Divide
+                | LangTrait::Compare
+        )
+    }
+
+    pub fn operator_method(self) -> Option<&'static str> {
+        self.method().filter(|_| self.is_operator())
+    }
+
+    /// Whether only the language calls its method, never a `value.method()` written out.
+    pub fn called_implicitly(self) -> bool {
+        self.is_operator() || matches!(self, LangTrait::Drop | LangTrait::Share | LangTrait::Negate)
+    }
+}
+
+named_enum! {
+    pub enum LangStruct {
+        /// Holds a value that's never dropped on its own.
+        Manual = "Manual",
+        Rc = "Rc",
+        String = "string",
+        Failure = "Failure",
+        Location = "Location",
+        /// `[T; N]` as one value: on the GPU, a `vec2`, `vec3` or `vec4`.
+        Vector = "Vector",
+        /// `C` columns of `R`-number `Vector`s: as a uniform, its columns 16 bytes apart.
+        Matrix = "Matrix",
+        /// What a `@fragment` shader is given, drawn over a rectangle.
+        Fragment = "Fragment",
+        /// What a `@vertex` shader gives: a position, and what its `@fragment` shader takes.
+        Vertex = "Vertex",
+        /// An image on the GPU a shader samples: a `texture_2d<f32>`.
+        Texture = "Texture",
+        /// A uniform's value, as `gpu::each_uniform` gives it to the host.
+        Uniform = "Uniform",
+        /// Items on the GPU, in a storage buffer: what a compute kernel fills, and a shader
+        /// can read.
+        Buffer = "Buffer",
+        /// A `Buffer` of `width` × `height` items, row after row: kernels over it are given
+        /// each item's position.
+        Image = "Image",
+        /// `u32`s or `i32`s on the GPU that many threads change at once, each change whole:
+        /// an `array<atomic<T>>`.
+        Atomic = "Atomic",
+        /// Memory a group of a kernel's threads shares: a `var<workgroup>` array.
+        Shared = "Shared",
+        /// What `T!` is: `Ok(T)`, or `Failed(Error)`.
+        Outcome = "Outcome",
+        /// Why a `T!` failed: the value `fail` was given, whatever its type.
+        Error = "Error",
+    }
+}
+
+named_enum! {
+    pub enum LangFunc {
+        Halt = "halt",
+        ShareOptional = "share_optional",
+        TestStart = "test_start",
+        TestPassed = "test_passed",
+        TestSummary = "test_summary",
+        /// What `let all: List<i32> = numbers.where(…)` calls to collect the values.
+        CollectInto = "collect_into",
+        /// What `numbers.where(…)` of values that copy wraps `numbers.iter()` in: copies.
+        Copies = "copies",
+        /// `gpu::shader(f)`: a fragment shader's source in WGSL, made while compiling.
+        Shader = "shader",
+        /// `gpu::each_uniform(&u, set)`: written by the compiler for each type of uniforms,
+        /// a struct or a shader closure.
+        EachUniform = "each_uniform",
+        /// `mem::size_of<T>()`: how many bytes a `T` takes, as C lays it out.
+        SizeOf = "size_of",
+        /// `gpu::kernel(f)`: a compute kernel's source in WGSL, made while compiling.
+        Kernel = "kernel",
+        /// `fail value`: `value` made an `Error`.
+        ErrorOf = "error_of",
+        /// `fail "text"` in the `else` of a failure: the failure, saying what was being done.
+        ErrorContext = "error_context",
+        /// `fail value` in the `else` of a failure: `value` in its place, with it as the cause.
+        ErrorCaused = "error_caused",
+        /// What `fn main() -> !` exits with.
+        MainExit = "main_exit",
+    }
+}
+
+named_enum! {
+    pub enum LocationField {
+        File = "file",
+        Line = "line",
+        Column = "column",
+        Function = "function",
+    }
+}
+
+named_enum! {
+    pub enum FailureField {
+        Message = "message",
+        At = "at",
+        Unreachable = "unreachable",
+    }
+}

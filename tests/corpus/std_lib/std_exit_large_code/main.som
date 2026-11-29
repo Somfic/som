@@ -1,0 +1,7 @@
+// expect: exit 42
+
+use som;
+fn main() -> i32 {
+    som::io::exit(42);
+    0
+}

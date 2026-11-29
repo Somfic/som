@@ -1,0 +1,9 @@
+// expect: error DuplicateOverload
+
+use geo;
+
+impl geo::Point {
+    pub fn sum(self: geo::Point) -> i32 { self.x }
+}
+
+pub fn main() {}

@@ -1,0 +1,8 @@
+// expect: ok
+
+fn test() -> string {
+    let s = {
+        "world"
+    };
+    s
+}

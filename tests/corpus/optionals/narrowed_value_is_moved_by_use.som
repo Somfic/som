@@ -1,0 +1,14 @@
+// expect: error UseAfterMove
+
+struct Token { v: i32 }
+
+fn take(t: Token) {}
+
+fn main() -> i32 {
+    let o: Token? = Token { v: 1 };
+    if o {
+        take(o);
+        take(o);
+    }
+    0
+}

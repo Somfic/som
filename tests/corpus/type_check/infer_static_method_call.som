@@ -1,0 +1,10 @@
+// expect: ok
+
+pub struct C { n: i32 }
+impl C {
+    pub fn zero() -> C { C { n: 0 } }
+}
+pub fn test() -> i32 {
+    let c = C::zero();
+    c.n
+}

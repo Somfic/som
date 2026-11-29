@@ -1,0 +1,9 @@
+// expect: error LiteralNotExact
+
+/// An untyped whole number is a float only where that float holds it exactly: an `f32` can't
+/// hold 16777217.
+@const COUNT = 16777217;
+
+fn main() {
+    let x: f32 = COUNT;
+}

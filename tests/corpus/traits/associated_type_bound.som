@@ -1,0 +1,13 @@
+// expect: exit 12
+
+/// `I: Iterator<Item = i32>`: inside, `I::Item` is an `i32`, so values it gives add up as
+/// numbers; outside, what's given has to give `i32`s.
+fn total<I: Iterator<Item = i32>>(mut values: I) -> i32 {
+    let mut sum = 0;
+    loop {
+        let value = values.next() else return sum;
+        sum = sum + value;
+    }
+}
+
+fn main() -> i32 = total([3, 4, 5].map(x => x));

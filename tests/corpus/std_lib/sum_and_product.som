@@ -1,0 +1,17 @@
+// expect: exit 59
+
+/// `sum` and `product` of what an iterator gives, values or references to them, into any `Add`
+/// with a `Default` or `Multiply` with a `One`; built-in numbers count. Empty: `0` and `1`.
+fn main() -> i32 {
+    let arr = [1, 2, 3, 4];
+    let total: i32 = arr.sum();
+    let all: i32 = arr.product();
+    let mut list: List<f32> = List::empty();
+    list.push(1.5); list.push(2.5);
+    let half: f32 = list.sum();
+    let doubled: i32 = arr.map(x => x * 2).sum();
+    let empty: &[i32] = [];
+    let nothing: i32 = empty.sum();
+    let one: i32 = empty.product();
+    total + all + half as i32 + doubled + nothing + one
+}

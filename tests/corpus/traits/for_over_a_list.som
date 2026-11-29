@@ -1,0 +1,17 @@
+// expect: exit 10
+
+/// `for` goes through a `List`: `&items` lends its values, copies here as they're numbers, and
+/// `items` gives them up.
+use som::io;
+
+pub fn main() -> i32 {
+    let items: List = [1, 2, 3, 4];
+    let mut total = 0;
+    for item in &items {
+        println(item);
+    }
+    for item in items {
+        total = total + item;
+    }
+    total
+}

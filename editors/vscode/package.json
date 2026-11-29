@@ -4,11 +4,6 @@
   "description": "Language support for Som",
   "version": "0.1.0",
   "publisher": "somfic",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/Somfic/som.git",
-    "directory": "editors/vscode"
-  },
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -60,6 +55,15 @@
           ],
           "operator": [
             "keyword.operator.som"
+          ],
+          "function": [
+            "entity.name.function.som"
+          ],
+          "struct": [
+            "entity.name.type.struct.som"
+          ],
+          "parameter": [
+            "variable.parameter.som"
           ]
         }
       }
@@ -75,6 +79,35 @@
         "title": "Som: Restart Language Server"
       }
     ],
+    "taskDefinitions": [
+      {
+        "type": "som",
+        "required": [
+          "command",
+          "program"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The som command, like `run`."
+          },
+          "program": {
+            "type": "string",
+            "description": "The program: a .som file, or a directory of them."
+          }
+        }
+      }
+    ],
+    "configuration": {
+      "title": "Som",
+      "properties": {
+        "som.path": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `som` binary, used to run programs (`som run`) and as the language server (`som lsp`). When empty: the newest `target/debug` or `target/release` build in the open workspace (when working on som itself), otherwise `som` from PATH (`cargo install --path crates/tools/cli`)."
+        }
+      }
+    },
     "menus": {
       "editor/title/run": [
         {
@@ -83,30 +116,24 @@
           "group": "navigation"
         }
       ]
-    },
-    "configuration": {
-      "title": "Som",
-      "properties": {
-        "som.path": {
-          "type": "string",
-          "default": "som",
-          "description": "Path to the som binary. Used both for the language server (`som lsp`) and the Run command (`som run`)."
-        }
-      }
     }
   },
   "scripts": {
     "compile": "esbuild src/extension.ts --bundle --outfile=out/extension.js --external:vscode --format=cjs --platform=node",
     "watch": "bun run compile -- --sourcemap --watch",
-    "package": "bun run compile && bunx @vscode/vsce package --no-dependencies --allow-missing-repository"
+    "package": "bun run compile && bunx @vscode/vsce package --no-dependencies"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
   },
   "devDependencies": {
-    "@types/node": "^20.0.0",
     "@types/vscode": "^1.85.0",
     "esbuild": "^0.24.0",
-    "typescript": "^5.4.0"
+    "@types/node": "^20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Somfic/som.git",
+    "directory": "editors/vscode"
   }
 }

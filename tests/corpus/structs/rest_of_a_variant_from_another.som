@@ -1,0 +1,12 @@
+// expect: error BaseOfVariant
+
+/// A variant's fields all have to be given: what they'd come from could be another variant.
+enum Shape {
+    Circle { r: f32 },
+    Rect { w: f32, h: f32 },
+}
+
+fn main() {
+    let a = Shape::Rect { w: 1.0, h: 2.0 };
+    let b = Shape::Rect { w: 3.0, ..a };
+}

@@ -1,0 +1,2 @@
+pub fn inner() -> i32 { 42 }
+pub fn outer() -> i32 { inner() }

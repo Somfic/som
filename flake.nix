@@ -20,7 +20,8 @@
           extensions = [ "rust-src" "rust-analyzer" "clippy" ];
         };
       in {
-        devShells.default = pkgs.mkShell {
+        # som reads C headers with `cc -Xclang -ast-dump=json`, so `cc` must be clang.
+        devShells.default = pkgs.mkShell.override { stdenv = pkgs.clangStdenv; } {
           buildInputs = with pkgs; [
             rustToolchain
             pkg-config
@@ -34,7 +35,10 @@
             fd
             bat
             raylib
-            bun # for building the VS Code extension (editors/vscode)
+            box2d
+            sqlite
+            sdl3
+            wgpu-native
           ];
 
           shellHook = ''
@@ -46,6 +50,11 @@
               cargo install committer
             fi
           '';
+
+          # libs/wgpu includes `webgpu.h` bare, as Homebrew installs it; Nix keeps it in include/webgpu.
+          CPATH = "${pkgs.wgpu-native.dev}/include/webgpu";
+          # wgpu loads Vulkan at runtime rather than linking it.
+          LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [ pkgs.vulkan-loader ];
 
           RUST_BACKTRACE = "1";
           RUST_LOG = "debug";

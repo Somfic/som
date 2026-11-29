@@ -1,0 +1,9 @@
+// expect: error MaybeOutOfBounds
+
+/// `n % 4` of an `i32` can be below 0: `-3 % 4` is `-3`.
+fn number(x: i32) -> i32 = x;
+
+fn main() -> i32 {
+    let xs = [1, 2, 3, 4];
+    xs[number(-3) % 4]
+}

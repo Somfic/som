@@ -1,9 +1,0 @@
-[package]
-name = "som_hir"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-som_common = { workspace = true }
-som_ast = { workspace = true }
-ena = { workspace = true }

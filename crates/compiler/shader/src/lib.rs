@@ -1,0 +1,525 @@
+//! Shaders: a `@fragment` or `@compute` function and what it calls, from MIR to WGSL, the
+//! language WebGPU takes. A shader is an ordinary function otherwise: it runs on the CPU too,
+//! so it can be tested there.
+//!
+//! | MIR                             | WGSL                                                  |
+//! |---------------------------------|-------------------------------------------------------|
+//! | struct, enum, optional, range   | struct (an enum's tag is a `u32`)                     |
+//! | `[T; N]`                        | `array<T, N>`                                         |
+//! | `usize`                         | `u32`: the GPU's integers are 32 bits                 |
+//! | `&T` parameter                  | `T`: a copy, as nothing changes it while the call runs |
+//! | `&mut T` parameter              | `ptr<function, T>`                                    |
+//! | local reference                 | the place it refers to, written out where it's used   |
+//! | one block                       | its statements                                        |
+//! | `if`, `while`, `loop`, `match`  | `if` and `loop` with `break`/`continue` (see [`structure`]) |
+//! | any other jumps                 | a `switch` on the block, in a loop                    |
+//! | `som::wgsl::sin`, …             | WGSL's own `sin`, …: std's math is `@if GPU` on them  |
+//!
+//! What the GPU has no way to do (text, pointers, memory, 64-bit numbers, calling C, failing,
+//! calling itself) is an error, said where the shader reaches it and through which calls.
+
+mod body;
+mod compute;
+mod entry;
+mod error;
+mod names;
+mod structure;
+mod types;
+mod uniformity;
+mod validate;
+mod vertex;
+
+pub use compute::WORKGROUP;
+pub use error::ShaderError;
+
+use error::Problem;
+use som_base::Span;
+use som_base::message::code;
+use som_base::msg;
+use som_lang::Stage;
+use som_mir::*;
+use std::collections::{HashMap, HashSet};
+
+/// `name` without its modules: `som::data::Vector<4, f32>` is `Vector<4, f32>`, and
+/// `som::io::println<som::data::string>` is `println<string>`.
+pub(crate) fn short(name: &str) -> String {
+    let mut out = String::new();
+    let mut word = String::new();
+    for c in name.chars().chain(std::iter::once(' ')) {
+        if c.is_alphanumeric() || c == '_' || c == ':' {
+            word.push(c);
+            continue;
+        }
+        // A path: its last segment, and the type before it for a method, `Vector::x`.
+        let segments: Vec<&str> = word.split("::").collect();
+        let keep = match segments.as_slice() {
+            [.., owner, _] if owner.starts_with(char::is_uppercase) => 2,
+            _ => 1,
+        };
+        out.push_str(&segments[segments.len().saturating_sub(keep)..].join("::"));
+        word.clear();
+        out.push(c);
+    }
+    out.pop();
+    out
+}
+
+/// A function as messages name it: without its modules or type arguments.
+pub fn short_fn(name: &str) -> String {
+    let short = short(name);
+    match short.find('<') {
+        Some(at) => short[..at].to_string(),
+        None => short,
+    }
+}
+
+/// The first line of function `span`, before its body: where to point at the function as a
+/// whole.
+pub(crate) fn head(span: &Span) -> Span {
+    let content = span.source.content();
+    let text = &content[span.start_offset..span.start_offset + span.length];
+    let end = text.find(['{', '\n']).unwrap_or(text.len());
+    let end = text[..end].trim_end().len().max(1).min(text.len());
+    Span::from_range(
+        span.start_offset..span.start_offset + end,
+        span.source.clone(),
+    )
+}
+
+/// The WGSL source of shader `entry`, for WebGPU: entry points `vs_main` and `fs_main` for a
+/// fragment shader, `cs_main` for a kernel. The uniforms are in one buffer, a texture's
+/// sampler apart (see [`entry`]).
+pub fn wgsl(mir: &Mir, entry: FuncId) -> Result<String, Vec<ShaderError>> {
+    wgsl_with(mir, entry, &mut |_| {
+        unreachable!("constants are worked out before shaders")
+    })
+}
+
+/// [`wgsl`], while constants are still being worked out: `@shader(f)` in a constant's
+/// initializer. `work_out` gives the value of the `@const` whose initializer is the function
+/// it's given, or `None` if it can't be worked out, which has been reported; the shader then
+/// fails with no errors of its own.
+pub fn wgsl_with(
+    mir: &Mir,
+    entry: FuncId,
+    work_out: &mut dyn FnMut(FuncId) -> Option<ConstKind>,
+) -> Result<String, Vec<ShaderError>> {
+    let mut t = translate(mir, entry, work_out, HashSet::new());
+    // Constants Metal can't have at the top: each shader's own copy instead (see
+    // `validate::metal_breaks`).
+    let breaks = validate::metal_breaks(&t.source);
+    if !breaks.is_empty() && !t.translator.unknown && t.translator.errors.is_empty() {
+        let private = (t.translator.const_names.iter())
+            .filter(|(_, name)| breaks.contains(*name))
+            .map(|(&init, _)| init)
+            .collect();
+        drop(t);
+        t = translate(mir, entry, work_out, private);
+    }
+    let Translated { translator, source } = t;
+    if translator.unknown {
+        return Err(Vec::new());
+    }
+    let mut errors = translator.errors;
+    // The same problem reached from two places, said once.    let mut errors = t.errors;
+    // The same problem reached from two places, said once.
+    let mut seen = Vec::new();
+    errors.retain(|e| {
+        let key = (e.span.clone(), e.message.clone());
+        let new = !seen.contains(&key);
+        seen.push(key);
+        new
+    });
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    if let Err(invalid) = validate::validate(&source) {
+        let func = &mir.funcs[entry];
+        let bug = "this is a bug in som's shader compiler, not the program. naga says: ";
+        let hint = match invalid.line {
+            Some((n, text)) => msg![
+                bug,
+                invalid.words,
+                ", at line ",
+                n.to_string(),
+                " of ",
+                code("som build --emit wgsl=-"),
+                ": ",
+                code(text)
+            ],
+            None => msg![
+                bug,
+                invalid.words,
+                " (",
+                code("som build --emit wgsl=-"),
+                " prints the WGSL)"
+            ],
+        };
+        return Err(vec![ShaderError {
+            shader: short_fn(&func.name),
+            message: msg!["the WGSL made for this shader is invalid"],
+            span: head(&func.span),
+            label: msg!["compiled from here"],
+            hint: Some(hint),
+            calls: Vec::new(),
+        }]);
+    }
+    Ok(source)
+}
+
+struct Translated<'a> {
+    translator: Translator<'a>,
+    source: String,
+}
+
+/// Shader `entry` translated, declaring the `@const`s initialized by `private` as
+/// `var<private>`s rather than `const`s.
+fn translate<'a>(
+    mir: &'a Mir,
+    entry: FuncId,
+    work_out: &'a mut dyn FnMut(FuncId) -> Option<ConstKind>,
+    private: HashSet<FuncId>,
+) -> Translated<'a> {
+    let mut translator = Translator {
+        mir,
+        entry,
+        work_out,
+        worked_out: HashMap::new(),
+        unknown: false,
+        consts: Vec::new(),
+        const_names: HashMap::new(),
+        private,
+        image_widths: HashMap::new(),
+        atomics: HashMap::new(),
+        position_width: false,
+        runs_counted: false,
+        waits: false,
+        workgroup: Vec::new(),
+        textures: HashMap::new(),
+        loads: HashMap::new(),
+        bindings: 0,
+        structs: Vec::new(),
+        struct_names: HashMap::new(),
+        uniform_items: std::collections::HashSet::new(),
+        func_names: HashMap::new(),
+        entry_bound: Vec::new(),
+        uniform_nodes: HashMap::new(),
+        queued: HashSet::new(),
+        // What's around a shader.
+        used: [
+            "SomVertex",
+            "SomUniforms",
+            vertex::VARYINGS,
+            "som_u",
+            body::SAMPLER,
+            "vs_main",
+            "fs_main",
+            "cs_main",
+        ]
+        .map(String::from)
+        .into(),
+        uniforms: None,
+        uniform_paths: HashMap::new(),
+        reached: HashMap::new(),
+        queue: Vec::new(),
+        calls: Vec::new(),
+        functions: Vec::new(),
+        errors: Vec::new(),
+    };
+    let source = translator.run();
+    Translated { translator, source }
+}
+
+/// Parameters of a function bound to the uniforms, each by its index and the path of the part
+/// of the uniforms it refers to: they aren't passed, and are read from the uniforms where they
+/// are.
+pub(crate) type Bound = Vec<(usize, String)>;
+
+/// How a part of the uniforms is read.
+#[derive(Clone, Debug)]
+pub(crate) struct UniformNode {
+    /// Its type in the program.
+    pub ty: TypeId,
+    /// The whole of it, as a value: `som_u.time`, or a struct made from its members.
+    pub value: String,
+    pub kind: UniformKind,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum UniformKind {
+    /// A struct of the program's own, or the uniforms: each field another node.
+    Struct,
+    /// A member read as it is, `value`: what's inside it too, `som_u.camera_pos.x`. A texture
+    /// or buffer's global too.
+    Member,
+    /// Read only as a whole: a `bool`, held as a `u32`.
+    Whole,
+    /// An array whose items are 16 bytes apart: item `i` is `som_u.glyphs[i]` and `swizzle`.
+    Slots {
+        member: String,
+        swizzle: &'static str,
+    },
+    /// A matrix: column `i` is `som_u.model[i]` and `swizzle`.
+    Columns {
+        member: String,
+        swizzle: &'static str,
+    },
+}
+
+pub(crate) struct Translator<'a> {
+    pub mir: &'a Mir,
+    entry: FuncId,
+    /// Gives a `@const`'s value, by its initializer, if it's still `Pending`.
+    work_out: &'a mut dyn FnMut(FuncId) -> Option<ConstKind>,
+    /// What `work_out` gave, by initializer.
+    worked_out: HashMap<FuncId, Option<ConstKind>>,
+    /// A constant couldn't be worked out: the shader can't be made.
+    unknown: bool,
+    /// Declarations of the `@const`s used, each once.
+    consts: Vec<String>,
+    /// Each `@const` declared, by its initializer: its name in WGSL.
+    const_names: HashMap<FuncId, String>,
+    /// The `@const`s, by initializer, declared as `var<private>`: each invocation's own copy,
+    /// made where it starts, rather than one for the whole program.
+    pub private: HashSet<FuncId>,
+    /// Each image among the uniforms, by its storage buffer's global: where its width is read.
+    pub image_widths: HashMap<String, String>,
+    /// Each `Atomic` among the uniforms, by its global: `u32` or `i32`, what it holds.
+    pub atomics: HashMap<String, String>,
+    /// The kernel is given positions in the image it fills: its width is the last uniform.
+    pub position_width: bool,
+    /// The kernel gives nothing, so fills no buffer: how many times it runs is the last uniform.
+    pub runs_counted: bool,
+    /// It waits at a barrier somewhere: every thread of a group runs it, to reach it.
+    pub waits: bool,
+    /// The `var<workgroup>`s of its `Shared` memory.
+    pub workgroup: Vec<String>,
+    /// Each texture and buffer among the uniforms, by its path (`camera.sky`): the global
+    /// it's bound to.
+    pub textures: HashMap<String, String>,
+    /// The function reading each storage buffer's items, by the buffer's global.
+    loads: HashMap<String, String>,
+    /// How many textures and buffers are bound after the sampler.
+    bindings: usize,
+    /// Struct declarations, each after those it's made of.
+    pub structs: Vec<String>,
+    pub struct_names: HashMap<TypeId, String>,
+    /// Structs in an array among the uniforms, or in one of those: declared aligned to 16, as a
+    /// uniform buffer lays out a struct.
+    pub uniform_items: std::collections::HashSet<TypeId>,
+    func_names: HashMap<(FuncId, Bound), String>,
+    /// The shader's own parameters bound to the uniforms: its `&U`.
+    pub entry_bound: Bound,
+    /// Where each part of the uniforms is read from, by its path (`""` for all of them,
+    /// `camera`, `camera.pos`).
+    pub uniform_nodes: HashMap<String, UniformNode>,
+    /// The functions queued or translated, each with what it's bound to.
+    queued: HashSet<(FuncId, Bound)>,
+    /// Names given to structs and functions.
+    used: HashSet<String>,
+    /// The shader's struct of uniforms: its textures and buffers are globals of their own,
+    /// not members, since WGSL can't make a struct holding one.
+    pub uniforms: Option<TypeId>,
+    /// The uniforms' struct and each struct of the program's own inside it, with where it is
+    /// among the uniforms (`""` for the uniforms, `camera.` for a field): their textures
+    /// are read from there. `None` for one the uniforms hold twice, which has no one place.
+    pub uniform_paths: HashMap<TypeId, Option<String>>,
+    /// How each function the shader reaches is first reached: by which function, where.
+    reached: HashMap<FuncId, (FuncId, Span)>,
+    queue: Vec<(FuncId, Bound)>,
+    /// Every call between the shader's functions, for finding any that call themselves.
+    calls: Vec<(FuncId, FuncId, Span)>,
+    /// Each function's prototype and definition.
+    functions: Vec<(String, String)>,
+    errors: Vec<ShaderError>,
+}
+
+impl Translator<'_> {
+    fn run(&mut self) -> String {
+        let main = match self.mir.stages.get(&self.entry) {
+            None => {
+                let func = &self.mir.funcs[self.entry];
+                self.fail(
+                    self.entry,
+                    Problem {
+                        message: msg![code(short_fn(&func.name)), " isn't a shader"],
+                        span: head(&func.span),
+                        label: "defined here".into(),
+                        hint: Some(msg![
+                            "put ",
+                            code(Stage::Fragment.name()),
+                            " or ",
+                            code(Stage::Vertex.name()),
+                            " on the line above it"
+                        ]),
+                    },
+                );
+                return String::new();
+            }
+            Some(Stage::Vertex) => self.vertex(),
+            Some(Stage::Fragment) => self.fragment(),
+            Some(Stage::Compute) => {
+                // Each barrier reached by every thread of a group, as WGSL needs.
+                if let Err(problem) = uniformity::check(self.mir, self.entry) {
+                    self.fail(self.entry, problem);
+                    return String::new();
+                }
+                self.compute()
+            }
+        };
+        // What's inside can't be said to be wrong for a shader that's wrong outside.
+        if !self.errors.is_empty() {
+            return String::new();
+        }
+        let entry = (self.entry, self.entry_bound.clone());
+        self.queued.insert(entry.clone());
+        self.queue.push(entry);
+        while let Some((func, bound)) = self.queue.pop() {
+            self.function(func, bound);
+        }
+        self.recursion();
+
+        // Structs first: a uniform can be one.
+        let mut out = String::new();
+        for s in &self.structs {
+            out.push_str(s);
+            out.push('\n');
+        }
+        for c in &self.consts {
+            out.push_str(c);
+            out.push('\n');
+        }
+        if !self.consts.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&main.globals);
+        for shared in &self.workgroup {
+            out.push_str(shared);
+            out.push('\n');
+        }
+        out.push('\n');
+        // WGSL needs nothing declared before it's used.
+        for (_, definition) in &self.functions {
+            out.push_str(definition);
+            out.push('\n');
+        }
+        match (&main.waiting, self.waits) {
+            (Some(waiting), true) => out.push_str(waiting),
+            _ => out.push_str(&main.main),
+        }
+        out
+    }
+
+    /// `base`, or with a number after it if that's taken.
+    pub(crate) fn unique(&mut self, base: String) -> String {
+        let mut name = base.clone();
+        let mut n = 2;
+        while names::is_reserved(&name) || !self.used.insert(name.clone()) {
+            name = format!("{base}_{n}");
+            n += 1;
+        }
+        name
+    }
+
+    /// The name of `func`, with parameters `bound` to the uniforms: a copy of its own.
+    pub(crate) fn func_name(&mut self, func: FuncId, bound: &Bound) -> String {
+        let key = (func, bound.clone());
+        if let Some(name) = self.func_names.get(&key) {
+            return name.clone();
+        }
+        // WGSL's own functions can't be declared again: `sin`, `mix`, `length`.
+        let base = format!("f_{}", names::ident(&self.mir.funcs[func].name));
+        let name = self.unique(match bound.is_empty() {
+            true => base,
+            false => format!("{base}_u"),
+        });
+        self.func_names.insert(key, name.clone());
+        name
+    }
+
+    /// `callee` is called by `caller` at `span`, with parameters `bound` to the uniforms:
+    /// it's translated too, if it isn't yet.
+    pub(crate) fn reach(&mut self, caller: FuncId, callee: FuncId, bound: Bound, span: &Span) {
+        self.calls.push((caller, callee, span.clone()));
+        if callee != self.entry && !self.reached.contains_key(&callee) {
+            self.reached.insert(callee, (caller, span.clone()));
+        }
+        let key = (callee, bound);
+        if self.queued.insert(key.clone()) {
+            self.queue.push(key);
+        }
+    }
+
+    /// The calls from the shader to `func`, from the shader in.
+    fn calls_to(&self, mut func: FuncId) -> Vec<(String, Span)> {
+        let mut calls = Vec::new();
+        while let Some((caller, span)) = self.reached.get(&func) {
+            calls.push((short_fn(&self.mir.funcs[func].name), span.clone()));
+            func = *caller;
+        }
+        calls.reverse();
+        calls
+    }
+
+    /// `problem`, in `func`.
+    pub(crate) fn fail(&mut self, func: FuncId, problem: Problem) {
+        self.errors.push(ShaderError {
+            shader: short_fn(&self.mir.funcs[self.entry].name),
+            message: problem.message,
+            span: problem.span,
+            label: problem.label,
+            hint: problem.hint,
+            calls: self.calls_to(func),
+        });
+    }
+
+    /// WGSL can't call a function from itself, even through others.
+    fn recursion(&mut self) {
+        let mut callees: HashMap<FuncId, Vec<(FuncId, Span)>> = HashMap::new();
+        for (caller, callee, span) in &self.calls {
+            callees
+                .entry(*caller)
+                .or_default()
+                .push((*callee, span.clone()));
+        }
+        // Depth first, from the shader: a call to a function still being walked is a cycle.
+        let mut walking = vec![self.entry];
+        let mut done = HashSet::new();
+        let mut found = None;
+        fn walk(
+            func: FuncId,
+            callees: &HashMap<FuncId, Vec<(FuncId, Span)>>,
+            walking: &mut Vec<FuncId>,
+            done: &mut HashSet<FuncId>,
+            found: &mut Option<(FuncId, FuncId, Span)>,
+        ) {
+            for (callee, span) in callees.get(&func).into_iter().flatten() {
+                if found.is_some() {
+                    return;
+                }
+                if walking.contains(callee) {
+                    *found = Some((func, *callee, span.clone()));
+                    return;
+                }
+                if done.insert(*callee) {
+                    walking.push(*callee);
+                    walk(*callee, callees, walking, done, found);
+                    walking.pop();
+                }
+            }
+        }
+        walk(self.entry, &callees, &mut walking, &mut done, &mut found);
+        if let Some((caller, callee, span)) = found {
+            let name = short_fn(&self.mir.funcs[callee].name);
+            self.fail(
+                caller,
+                Problem {
+                    message: msg!["a shader can't call ", code(&name), " from inside itself"],
+                    span,
+                    label: msg![code(format!("{name}(…)")), " is called again here"],
+                    hint: Some("the GPU has no stack for recursion: write it as a loop".into()),
+                },
+            );
+        }
+    }
+}

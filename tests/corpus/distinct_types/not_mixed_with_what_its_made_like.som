@@ -1,0 +1,10 @@
+// expect: error InvalidOperands
+
+/// A distinct type doesn't mix with the type it's made like: that takes `as`.
+type Color = distinct Vec3;
+
+fn main() {
+    let c = vec3(1.0, 0.5, 0.0) as Color;
+    let v = vec3(0.5);
+    let _ = c * v;
+}

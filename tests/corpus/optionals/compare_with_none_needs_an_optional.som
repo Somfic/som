@@ -1,0 +1,7 @@
+// expect: error NotOptional
+
+fn main() -> i32 {
+    let a = 5;
+    if a != none { }
+    0
+}

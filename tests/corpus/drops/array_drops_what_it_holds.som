@@ -1,0 +1,19 @@
+// expect: exit 21
+
+/// An `Array` drops what it holds when it's dropped, in the order it holds them: 2, then 1.
+struct Noisy { id: i32, log: *i32 }
+
+impl Drop for Noisy {
+    fn drop(self: &mut Noisy) { self.log.put(0, self.log.take(0) * 10 + self.id); }
+}
+
+fn main() -> i32 {
+    let mut log = 0;
+    let at = &mut log as *i32;
+    {
+        let mut held: Array<Noisy, 3> = Array::empty();
+        held.push(Noisy { id: 2, log: at });
+        held.push(Noisy { id: 1, log: at });
+    }
+    log
+}

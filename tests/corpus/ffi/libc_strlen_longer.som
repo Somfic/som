@@ -1,0 +1,9 @@
+// expect: exit 11
+
+extern {
+    fn strlen(s: cstr) -> i32;
+}
+
+fn main() -> i32 {
+    strlen("hello world")
+}

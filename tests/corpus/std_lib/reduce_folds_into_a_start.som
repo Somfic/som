@@ -1,0 +1,15 @@
+// expect: exit 91
+
+/// `reduce`: each value folded into a starting one, which is what an empty iterator gives;
+/// the result needn't be of the values' type.
+fn main() -> i32 {
+    let arr = [1, 2, 3, 4];
+    let sum = arr.reduce(0, (total, x) => total + x);
+    let mut words: List<string> = List::empty();
+    words.push("ab"); words.push("cde");
+    let letters = words.reduce(0, (n, w) => n + w.len);
+    let biggest = arr.map(x => x * 3).reduce(0, (m, x) => if x > m { x } else { m });
+    let nothing: &[i32] = [];
+    let empty = nothing.reduce(7, (t, x) => t + x);
+    sum + letters as i32 * 10 + biggest * 2 + empty
+}

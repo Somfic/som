@@ -1,0 +1,56 @@
+// expect: exit 0
+
+/// Enums compare with `==` when every field they hold does, by the standard library's
+/// `@fields` implementation of `Eq`: the same variant, holding the same. A field compares as
+/// its type does, a `string` with its own `eq`.
+enum Near {
+    Nothing,
+    Body(u32),
+    Star,
+    Point { x: f32, y: f32 },
+}
+
+impl Copy for Near {}
+
+enum Hold {
+    Empty,
+    Inner(Near),
+    Maybe(i32?),
+}
+
+impl Copy for Hold {}
+
+enum Message {
+    Quit,
+    Text(string),
+}
+
+fn main() -> i32 {
+    let a = Near::Body(3);
+    if a != Near::Body(3) { return 1; }
+    if a == Near::Body(4) { return 2; }
+    if a == Near::Star { return 3; }
+    if Near::Star != Near::Star { return 4; }
+    let p = Near::Point { x: 1.0, y: 2.0 };
+    if p != (Near::Point { x: 1.0, y: 2.0 }) { return 5; }
+    if p == (Near::Point { x: 1.0, y: 3.0 }) { return 6; }
+    // Nested, and through optionals.
+    if Hold::Inner(Near::Body(7)) != Hold::Inner(Near::Body(7)) { return 7; }
+    if Hold::Inner(Near::Body(7)) == Hold::Inner(Near::Star) { return 8; }
+    if Hold::Maybe(none) != Hold::Maybe(none) { return 9; }
+    if Hold::Maybe(5) == Hold::Maybe(none) { return 10; }
+    if Hold::Maybe(5) != Hold::Maybe(5) { return 11; }
+    let found: Near? = Near::Body(2);
+    if found != Near::Body(2) { return 12; }
+    if found == Near::Star { return 13; }
+    let missing: Near? = none;
+    if missing == Near::Nothing { return 14; }
+    if found == missing { return 15; }
+    // Through a reference.
+    let r = &a;
+    if r != Near::Body(3) { return 16; }
+    if Message::Text("hi") != Message::Text("hi") { return 17; }
+    if Message::Text("hi") == Message::Text("ho") { return 18; }
+    if Message::Quit == Message::Text("hi") { return 19; }
+    0
+}

@@ -1,0 +1,27 @@
+// expect: exit 42
+
+/// `T::make()`, `T` a type parameter: its bound's method, with `Self` that `T`; the traits
+/// its bound requires count too.
+trait Make {
+    fn make() -> Self;
+}
+
+trait Sized2: Make {
+    pub fn size(&self) -> i32;
+}
+
+struct Small { n: i32 }
+struct Big { n: i32 }
+
+impl Make for Small { fn make() -> Small = Small { n: 2 }; }
+impl Make for Big { fn make() -> Big = Big { n: 40 }; }
+impl Sized2 for Small { fn size(&self) -> i32 = .n; }
+impl Sized2 for Big { fn size(&self) -> i32 = .n; }
+
+fn made<T: Sized2>() -> i32 = T::make().size();
+
+fn zero<T: Default>() -> T = T::default();
+
+fn main() -> i32 {
+    made<Small>() + made<Big>() + zero<i32>()
+}

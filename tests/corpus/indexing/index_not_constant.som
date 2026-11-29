@@ -1,0 +1,6 @@
+// expect: error MaybeOutOfBounds
+
+/// An index nothing says anything about may be outside the array.
+fn pick(values: [i32; 3], i: usize) -> i32 = values[i];
+
+fn main() -> i32 = pick([1, 2, 3], 1);

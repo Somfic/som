@@ -1,0 +1,9 @@
+// expect: exit 8
+
+/// `List::from([4, 5])` written out, and an `Array` from a literal: their lengths known too.
+fn main() -> i32 {
+    let b: List<i32> = List::from([4, 5]);
+    let c: Array<i32, 8> = [1, 2, 3];
+    let d = c[2];
+    b[1] + d
+}

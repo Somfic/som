@@ -1,0 +1,7 @@
+// expect: exit 1
+
+use som;
+fn main() -> i32 {
+    let p = som::mem::null();
+    1 if p == som::mem::null() else 0
+}

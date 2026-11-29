@@ -1,0 +1,44 @@
+// expect: exit 0
+
+/// Among a `match`'s arms, `v(b)` is variant `v` with what it holds bound to `b`, and
+/// `@for f in v { … b.f … }` goes through its fields. Over a generic `T`, a struct is written
+/// out too, as the one variant it has: `b` is all of it, and `b.f` its field.
+enum Shape {
+    Circle(f32),
+    Rect { w: f32, h: f32 },
+    Empty,
+}
+
+struct Size { w: f32, h: f32 }
+
+/// The sum of everything a value holds.
+fn total<T>(value: &T) -> f32 = match value {
+    @for v in T {
+        v(held) => {
+            let mut sum = 0.0;
+            @for f in v { sum = sum + held.f; }
+            sum
+        },
+    }
+};
+
+/// The names of a variant's fields, as text.
+fn names(s: &Shape) -> i32 = match s {
+    @for v in Shape {
+        v(_unused) => {
+            let mut n = 0;
+            @for f in v { n = n + @name(f).len as i32; }
+            n
+        },
+    }
+};
+
+fn main() -> i32 {
+    if total(&Shape::Circle(2.0)) != 2.0 { return 1; }
+    if total(&Shape::Rect { w: 3.0, h: 4.0 }) != 7.0 { return 2; }
+    if total(&Shape::Empty) != 0.0 { return 3; }
+    if total(&Size { w: 1.0, h: 5.0 }) != 6.0 { return 4; }
+    if names(&Shape::Rect { w: 1.0, h: 1.0 }) != 2 { return 5; }
+    if names(&Shape::Circle(1.0)) != 1 { return 6; }
+    0
+}

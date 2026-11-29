@@ -1,0 +1,102 @@
+pub struct Hasher {
+    state: u64
+}
+
+impl Hasher {
+    pub fn new() {
+        Hasher { state: 0xcbf2_9ce4_8422_2325 }
+    }
+
+    pub prop finish: u64 = mix(.state);
+
+    pub fn new(seed: u64) {
+        let mut hasher = Hasher::new();
+        hasher.write(seed);
+        hasher
+    }
+
+    pub fn write(&mut self, byte: u8) {
+        .state = (.state ^ byte as u64) * 0x0000_0100_0000_01b3;
+    }
+
+    pub fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.write(byte);
+        }
+    }
+
+     pub fn write(&mut self, n: u64) {
+        for i in 0..8 {
+            self.write((n >> (i * 8)) as u8);
+        }
+    }
+}
+
+fn mix(mut h: u64) -> u64 {
+    h = h ^ (h >> 33);
+    h = h * 0xff51_afd7_ed55_8ccd;
+    h = h ^ (h >> 33);
+    h = h * 0xc4ce_b9fe_1a85_ec53;
+    h ^ (h >> 33)
+}
+
+pub trait Hash {
+    fn hash(&self, hasher: &mut Hasher);
+}
+
+/// A struct or enum whose fields can all be hashed can be too: which variant it is, then
+/// each field, in order. A type that implements `Hash` itself is hashed its own way.
+impl<T: @fields Hash> Hash for T {
+    fn hash(&self, hasher: &mut Hasher) {
+        match self {
+            @for (i, v) in T {
+                v(mine) => {
+                    Hash::hash(&(i as u32), hasher);
+                    @for f in v {
+                        Hash::hash(&mine.f, hasher);
+                    }
+                },
+            }
+        }
+    }
+}
+
+/// Each item, in order.
+impl<T: Hash, N: usize> Hash for [T; N] {
+    fn hash(&self, hasher: &mut Hasher) {
+        for item in self {
+            Hash::hash(item, hasher);
+        }
+    }
+}
+
+/// What a reference refers to, hashed.
+impl<T: Hash> Hash for &T {
+    fn hash(&self, hasher: &mut Hasher) {
+        Hash::hash(*self, hasher);
+    }
+}
+
+// `u8` and `u64` are written as they are: `Hasher::write` takes each.
+impl Hash for u8 { fn hash(&self, hasher: &mut Hasher) { hasher.write(*self); } }
+impl Hash for u64 { fn hash(&self, hasher: &mut Hasher) { hasher.write(*self); } }
+
+@for T in [u16, u32, usize, i8, i16, i32, i64, isize] {
+    impl Hash for T {
+        fn hash(&self, hasher: &mut Hasher) { hasher.write(*self as u64); }
+    }
+}
+
+// Their low 64 bits, then their high 64.
+@for T in [u128, i128] {
+    impl Hash for T {
+        fn hash(&self, hasher: &mut Hasher) {
+            hasher.write(*self as u64);
+            hasher.write((*self >> 64) as u64);
+        }
+    }
+}
+
+impl Hash for bool {
+    fn hash(&self, hasher: &mut Hasher) { hasher.write(if *self { 1 as u8 } else { 0 as u8 }); }
+}

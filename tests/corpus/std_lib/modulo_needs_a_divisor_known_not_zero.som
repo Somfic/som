@@ -1,0 +1,6 @@
+// expect: error Unproven
+
+/// `x.modulo(width)` with nothing known of `width`: it might be 0, which `modulo` can't divide by.
+fn wrap(x: i32, width: i32) -> i32 = x.modulo(width);
+
+fn main() -> i32 = wrap(3, 2);

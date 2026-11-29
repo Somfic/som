@@ -1,0 +1,6 @@
+// expect: ok
+
+use mymod;
+pub fn main() {
+    mymod::outer();
+}

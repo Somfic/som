@@ -1,0 +1,13 @@
+// expect: exit 5
+
+/// An extern function is called for real while compiling, like Jai's `#run`: `abs` is the C
+/// library's, which the compiler has.
+extern {
+    fn abs(x: i32) -> i32;
+}
+
+fn positive(n: i32) -> i32 = abs(n);
+
+@const X = positive(0 - 5);
+
+fn main() -> i32 = X;

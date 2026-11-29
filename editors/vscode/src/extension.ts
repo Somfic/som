@@ -1,44 +1,135 @@
+import * as fs from "fs";
+import * as path from "path";
 import * as vscode from "vscode";
 import {
   LanguageClient,
-  TransportKind,
   type LanguageClientOptions,
   type ServerOptions,
 } from "vscode-languageclient/node";
 
 let client: LanguageClient | undefined;
 
-function somPath(): string {
-  return vscode.workspace.getConfiguration("som").get<string>("path", "som");
+/**
+ * The `som` binary, which runs programs (`som run`) and is the language server (`som lsp`):
+ * the `som.path` setting when it's set; otherwise a build in the open workspace's
+ * `target/` (the newest of debug and release), so working on som itself uses what was
+ * just built; otherwise `som` from PATH.
+ */
+function som(): string {
+  const configured = vscode.workspace.getConfiguration("som").get<string>("path", "").trim();
+  if (configured) {
+    return configured;
+  }
+
+  const file = process.platform === "win32" ? "som.exe" : "som";
+  const builds = (vscode.workspace.workspaceFolders ?? [])
+    .flatMap((folder) => ["debug", "release"].map((profile) => path.join(folder.uri.fsPath, "target", profile, file)))
+    .filter((candidate) => fs.existsSync(candidate))
+    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+  return builds[0] ?? "som";
 }
 
-function startClient(): LanguageClient {
-  // The language server is the som binary itself, in `lsp` mode.
-  const serverOptions: ServerOptions = {
-    command: somPath(),
-    args: ["lsp"],
-    transport: TransportKind.stdio,
-  };
+/**
+ * What to run for a file: its directory when that's a multi-file program (it has a
+ * `main.som`), otherwise just the file.
+ */
+function programFor(file: string): string {
+  const dir = path.dirname(file);
+  return fs.existsSync(path.join(dir, "main.som")) ? dir : file;
+}
 
+/**
+ * VS Code draws methods, functions and constructors with the same icon. A type's functions
+ * (`Queue::…`), which the server describes in their label, get icons of their own: what makes
+ * one of the type the struct's, a function without `self` the namespace's. Methods keep theirs.
+ * Only VS Code needs this; the server's kinds are right for other editors.
+ */
+const TYPE_MEMBER_KINDS: Record<string, vscode.CompletionItemKind> = {
+  "makes one": vscode.CompletionItemKind.Struct,
+  function: vscode.CompletionItemKind.Module,
+};
+
+function withDistinctIcon(item: vscode.CompletionItem) {
+  const description = typeof item.label === "string" ? undefined : item.label.description;
+  const kind = description === undefined ? undefined : TYPE_MEMBER_KINDS[description];
+  if (kind !== undefined) {
+    item.kind = kind;
+  }
+}
+
+async function startClient(): Promise<LanguageClient | undefined> {
+  const command = som();
+  // stdin/stdout is the default transport; naming it would make the client add `--stdio`.
+  const serverOptions: ServerOptions = { command, args: ["lsp"] };
   const clientOptions: LanguageClientOptions = {
     documentSelector: [{ language: "som" }],
+    // The code lenses run this extension's commands, so the server only sends them here.
+    initializationOptions: { lenses: true },
+    middleware: {
+      async provideCompletionItem(document, position, context, token, next) {
+        const found = await next(document, position, context, token);
+        const items = Array.isArray(found) ? found : found?.items;
+        items?.forEach(withDistinctIcon);
+        return found;
+      },
+    },
   };
 
   const c = new LanguageClient("som", "Som Language Server", serverOptions, clientOptions);
-  c.start();
-  return c;
+  try {
+    await c.start();
+    return c;
+  } catch (err) {
+    vscode.window.showErrorMessage(
+      `Som: could not start the language server \`${command} lsp\`. ` +
+        "Install som with `cargo install --path crates/tools/cli`, or set `som.path`. " +
+        `(${err instanceof Error ? err.message : String(err)})`
+    );
+    return undefined;
+  }
 }
 
-export function activate(context: vscode.ExtensionContext) {
-  client = startClient();
+/** Compiles and runs a program as a task, so its output and exit code show in the terminal. */
+async function run(fileUri: vscode.Uri) {
+  await vscode.workspace.saveAll(false);
 
+  const program = programFor(fileUri.fsPath);
+  const binary = som();
+  const task = new vscode.Task(
+    { type: "som", command: "run", program },
+    vscode.workspace.getWorkspaceFolder(fileUri) ?? vscode.TaskScope.Workspace,
+    `run ${path.basename(program)}`,
+    "som",
+    // Run the binary directly rather than through a shell: no quoting, and nothing gets
+    // typed into a program that's still running.
+    new vscode.ProcessExecution(binary, ["run", program], { cwd: path.dirname(program) })
+  );
+  task.presentationOptions = {
+    reveal: vscode.TaskRevealKind.Always,
+    panel: vscode.TaskPanelKind.Dedicated,
+    clear: true,
+    showReuseMessage: false,
+  };
+
+  try {
+    await vscode.tasks.executeTask(task);
+  } catch (err) {
+    vscode.window.showErrorMessage(
+      `Som: could not run \`${binary}\`. ` +
+        "Install it with `cargo install --path crates/tools/cli`, or set `som.path`. " +
+        `(${err instanceof Error ? err.message : String(err)})`
+    );
+  }
+}
+
+export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand("som.restartServer", async () => {
       await client?.stop();
-      client = startClient();
+      client = await startClient();
     }),
 
-    vscode.commands.registerCommand("som.run", (arg?: vscode.Uri | string) => {
+    vscode.commands.registerCommand("som.run", async (arg?: vscode.Uri | string) => {
       const fileUri =
         (typeof arg === "string" ? vscode.Uri.parse(arg) : arg) ??
         vscode.window.activeTextEditor?.document.uri;
@@ -46,15 +137,31 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.window.showErrorMessage("No active Som file to run.");
         return;
       }
+      await run(fileUri);
+    }),
 
-      let terminal = vscode.window.terminals.find((t) => t.name === "Som: Run");
-      if (!terminal) {
-        terminal = vscode.window.createTerminal("Som: Run");
+    // The "N references" lens: the references of what's at `line`:`character`, in a peek.
+    vscode.commands.registerCommand(
+      "som.showReferences",
+      async (uri: string, line: number, character: number) => {
+        const target = vscode.Uri.parse(uri);
+        const position = new vscode.Position(line, character);
+        const locations = await vscode.commands.executeCommand<vscode.Location[]>(
+          "vscode.executeReferenceProvider",
+          target,
+          position
+        );
+        await vscode.commands.executeCommand(
+          "editor.action.showReferences",
+          target,
+          position,
+          locations ?? []
+        );
       }
-      terminal.show();
-      terminal.sendText(`${somPath()} run ${JSON.stringify(fileUri.fsPath)}`);
-    })
+    )
   );
+
+  client = await startClient();
 }
 
 export function deactivate(): Promise<void> | undefined {

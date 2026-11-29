@@ -1,0 +1,9 @@
+// expect: exit 3
+// not on web: calls C while compiling with a pointer, which only works for the compiler's own pointer width
+
+extern "c";
+
+/// Text C gives, kept as text: its bytes are put in the program.
+@const GREETING: cstr = c::strstr("say hey", "hey") as cstr;
+
+fn main() -> i32 = c::strlen(GREETING) as i32;

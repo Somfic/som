@@ -1,0 +1,39 @@
+// expect: exit 0
+
+/// A distinct type is its own type, made like another: the other's operators work on it,
+/// giving it back, and the methods it lists from the other, taking and giving it in place of
+/// the other; `as` goes between the two.
+type Color = distinct Vec3;
+
+impl Color {
+    pub use Vec3::{mix, clamp, pow, max_component};
+
+    pub prop r = (*self as Vec3).x;
+    pub prop g = (*self as Vec3).y;
+    pub prop b = (*self as Vec3).z;
+
+    pub fn luminance(self) -> f32 = (self as Vec3).dot(vec3(0.2126, 0.7152, 0.0722));
+}
+
+fn shade(base: Color, light: Color) -> Color = base * light * 0.5 + base * 0.1;
+
+fn main() -> i32 {
+    let red = vec3(1.0, 0.0, 0.0) as Color;
+    let white = vec3(1.0, 1.0, 1.0) as Color;
+    let mixed = red.mix(white, 0.5);
+    if mixed.g != 0.5 || mixed.r != 1.0 { return 1; }
+    let lit = shade(red, white);
+    if lit.r != 0.6 { return 2; }
+    let dim = -lit;
+    if dim.r != -0.6 { return 3; }
+    let back: Vec3 = lit as Vec3;
+    if back.x != 0.6 { return 4; }
+    if white.luminance() < 0.99 || mixed.clamp(0.0, 0.7).r != 0.7 || mixed.pow(2.0).g != 0.25 { return 5; }
+    if mixed.max_component() != 1.0 { return 6; }
+    // Copy, as what it's made like is.
+    let copy = mixed;
+    let again = mixed;
+    let colours = [red, white, copy];
+    if colours[2].g != again.g { return 7; }
+    0
+}

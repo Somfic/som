@@ -1,0 +1,326 @@
+use som::c;
+use som::wgsl;
+
+/// Each is WGSL's own function in a shader (`@if GPU`), and C's everywhere else.
+impl f32 {
+    pub @const PI: f32 = 3.14159265358979323846;
+    pub @const HALF_PI = PI / 2.0;
+
+    pub fn pow(self, power: f32) -> f32 {
+        @if GPU { return wgsl::pow(self, power); } else { return c::powf(self, power); }
+    }
+
+    pub fn sqrt(self) -> f32 {
+        @if GPU { return wgsl::sqrt(self); } else { return c::sqrtf(self); }
+    }
+
+    // the trigonometric sine
+    pub fn sin(self) -> f32 {
+        @if GPU { return wgsl::sin(self); } else { return c::sinf(self); }
+    }
+
+    // the hyperbolic sine
+    pub fn sinh(self) -> f32 {
+        @if GPU { return wgsl::sinh(self); } else { return c::sinhf(self); }
+    }
+
+    // the trigonometric cosine
+    pub fn cos(self) -> f32 {
+        @if GPU { return wgsl::cos(self); } else { return c::cosf(self); }
+    }
+
+    // the hyperbolic cosine
+    pub fn cosh(self) -> f32 {
+        @if GPU { return wgsl::cosh(self); } else { return c::coshf(self); }
+    }
+
+     // the trigonometric tangent
+    pub fn tan(self) -> f32 {
+        @if GPU { return wgsl::tan(self); } else { return c::tanf(self); }
+    }
+
+    // the hyperbolic tangent
+    pub fn tanh(self) -> f32 {
+        @if GPU { return wgsl::tanh(self); } else { return c::tanhf(self); }
+    }
+
+    /// The angle from the x axis to the point `(x, y)`, from -π to π.
+    pub fn atan2(y: f32, x: f32) -> f32 {
+        @if GPU { return wgsl::atan2(y, x); } else { return c::atan2f(y, x); }
+    }
+
+    /// e to the power of `self`.
+    pub fn exp(self) -> f32 {
+        @if GPU { return wgsl::exp(self); } else { return c::expf(self); }
+    }
+
+    /// The natural logarithm.
+    pub fn ln(self) -> f32 {
+        @if GPU { return wgsl::log(self); } else { return c::logf(self); }
+    }
+
+    pub fn log2(self) -> f32 {
+        @if GPU { return wgsl::log2(self); } else { return c::log2f(self); }
+    }
+
+    /// Without its sign.
+    pub fn abs(self) -> f32 {
+        @if GPU { return wgsl::abs(self); } else { return c::fabsf(self); }
+    }
+
+    /// The nearest whole number at or below it.
+    pub fn floor(self) -> f32 {
+        @if GPU { return wgsl::floor(self); } else { return c::floorf(self); }
+    }
+
+    /// The nearest whole number at or above it.
+    pub fn ceil(self) -> f32 {
+        @if GPU { return wgsl::ceil(self); } else { return c::ceilf(self); }
+    }
+
+    /// The nearest whole number; halfway, the one further from zero.
+    pub fn round(self) -> f32 {
+        // gpu's `round` goes to the even one, halfway.
+        @if GPU {
+            return wgsl::sign(self) * wgsl::floor(wgsl::abs(self) + 0.5);
+        } else {
+            return c::roundf(self);
+        }
+    }
+
+    /// The whole number part: towards zero.
+    pub fn trunc(self) -> f32 {
+        @if GPU { return wgsl::trunc(self); } else { return c::truncf(self); }
+    }
+
+    /// What's left after its `floor`: from 0 up to 1.
+    pub fn fract(self) -> f32 {
+        self - self.floor()
+    }
+
+    pub fn min(self, other: f32) -> f32 {
+        @if GPU { return wgsl::min(self, other); } else { return c::fminf(self, other); }
+    }
+
+    pub fn max(self, other: f32) -> f32 {
+        @if GPU { return wgsl::max(self, other); } else { return c::fmaxf(self, other); }
+    }
+
+    /// Kept from `low` to `high`.
+    pub fn clamp(self, low: f32, high: f32) -> f32 {
+        self.max(low).min(high)
+    }
+
+    /// From `self` to `to` by `t`: `self` at 0, `to` at 1.
+    pub fn mix(self, to: f32, t: f32) -> f32 {
+        self + (to - self) * t
+    }
+
+    /// 0 below `edge`, 1 from it on.
+    pub fn step(self, edge: f32) -> f32 {
+        if self < edge { 0.0 } else { 1.0 }
+    }
+
+    /// From 0 at `low` to 1 at `high`, smoothly: no sudden change at either end.
+    pub fn smoothstep(self, low: f32, high: f32) -> f32 {
+        let t = ((self - low) / (high - low)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+}
+
+
+impl f64 {
+    pub @const PI: f64 = 3.14159265358979323846;
+    pub @const HALF_PI = PI / 2.0;
+
+    pub fn pow(self, power: f64) -> f64 {
+        c::pow(self, power)
+    }
+
+    pub fn sqrt(self) -> f64 {
+        c::sqrt(self)
+    }
+
+    pub fn abs(self) -> f64 = c::fabs(self);
+    pub fn floor(self) -> f64 = c::floor(self);
+    pub fn ceil(self) -> f64 = c::ceil(self);
+    pub fn round(self) -> f64 = c::round(self);
+    pub fn trunc(self) -> f64 = c::trunc(self);
+    pub fn exp(self) -> f64 = c::exp(self);
+    /// The natural logarithm.
+    pub fn ln(self) -> f64 = c::log(self);
+    pub fn log2(self) -> f64 = c::log2(self);
+
+    /// What's left after its `floor`: from 0 up to 1.
+    pub fn fract(self) -> f64 = self - self.floor();
+
+    /// From `self` to `to` by `t`: `self` at 0, `to` at 1.
+    pub fn mix(self, to: f64, t: f64) -> f64 = self + (to - self) * t;
+
+    /// 0 below `edge`, 1 from it on.
+    pub fn step(self, edge: f64) -> f64 = if self < edge { 0.0 } else { 1.0 };
+
+    /// From 0 at `low` to 1 at `high`, smoothly: no sudden change at either end.
+    pub fn smoothstep(self, low: f64, high: f64) -> f64 {
+        let t = ((self - low) / (high - low)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    /// The smaller of the two.
+    pub fn min(self, other: f64) -> f64 = c::fmin(self, other);
+
+    /// The larger of the two.
+    pub fn max(self, other: f64) -> f64 = c::fmax(self, other);
+
+    /// Kept from `low` to `high`.
+    pub fn clamp(self, low: f64, high: f64) -> f64 = self.max(low).min(high);
+
+
+    // the trigonometric sine
+    pub fn sin(rads: f64) -> f64 {
+        c::sin(rads)
+    }
+
+    // the hyperbolic sine
+    pub fn sinh(rads: f64) -> f64 {
+        c::sinh(rads)
+    }
+
+    // the trigonometric cosine
+    pub fn cos(rads: f64) -> f64 {
+        c::cos(rads)
+    }
+
+    // the hyperbolic cosine
+    pub fn cosh(rads: f64) -> f64 {
+        c::cosh(rads)
+    }
+
+     // the trigonometric tangent
+    pub fn tan(rads: f64) -> f64 {
+        c::tan(rads)
+    }
+
+    // the hyperbolic tangent
+    pub fn tanh(rads: f64) -> f64 {
+        c::tanh(rads)
+    }
+}
+
+// Every integer's smaller, larger, and kept between two.
+@for T in [i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize] {
+    impl T {
+        /// The smaller of the two.
+        pub fn min(self, other: T) -> T = if self < other { self } else { other };
+
+        /// The larger of the two.
+        pub fn max(self, other: T) -> T = if self > other { self } else { other };
+
+        /// Kept from `low` to `high`.
+        pub fn clamp(self, low: T, high: T) -> T = self.max(low).min(high);
+
+        /// Multiplied by itself `power` times: `3.pow(4)` is `81`, and anything to the `0` is `1`.
+        pub fn pow(self, power: u32) -> T {
+            let mut result: T = 1;
+            let mut base = self;
+            let mut left = power;
+            while left > 0 {
+                if left % 2 == 1 {
+                    result = result * base;
+                }
+                left = left / 2;
+                if left > 0 {
+                    base = base * base;
+                }
+            }
+            result
+        }
+    }
+}
+
+
+// Greatest common divisor and least common multiple: never negative.
+@for T in [u8, u16, u32, u64, u128, usize] {
+    impl T {
+        /// The largest number both divide by: `12.gcd(18)` is `6`.
+        pub fn gcd(self, other: T) -> T {
+            let mut a = self;
+            let mut b = other;
+            while b != 0 {
+                let rest = a % b;
+                a = b;
+                b = rest;
+            }
+            a
+        }
+
+        /// What's left over dividing by `other`: `7.modulo(3)` is `1`.
+        @require other != 0, "a divisor that isn't 0"
+        pub fn modulo(self, other: T) -> T = self % other;
+
+        /// Divided by `other`, rounded up: `7.div_ceil(2)` is `4`.
+        @require other != 0, "a divisor that isn't 0"
+        pub fn div_ceil(self, other: T) -> T {
+            let quotient = self / other;
+            if self % other != 0 { quotient + 1 } else { quotient }
+        }
+
+        /// The smallest number both divide: `4.lcm(6)` is `12`.
+        pub fn lcm(self, other: T) -> T {
+            let divisor = self.gcd(other);
+            if divisor == 0 {
+                return 0;
+            }
+            self / divisor * other
+        }
+    }
+}
+
+@for T in [i8, i16, i32, i64, i128, isize] {
+    impl T {
+        /// The largest number both divide by: `-12.gcd(18)` is `6`.
+        pub fn gcd(self, other: T) -> T {
+            let mut a = self;
+            let mut b = other;
+            while b != 0 {
+                let rest = a % b;
+                a = b;
+                b = rest;
+            }
+            if a < 0 { 0 - a } else { a }
+        }
+
+        /// Without its sign: `-5.abs()` is `5`.
+        pub fn abs(self) -> T = if self < 0 { 0 - self } else { self };
+
+        /// `-1` if it's negative, `1` if it's positive, `0` if it's `0`.
+        pub fn signum(self) -> T = if self > 0 { 1 } else if self < 0 { 0 - 1 } else { 0 };
+
+        /// What's left over dividing by `other`, never negative: `-7.modulo(3)` is `2`, where
+        /// `-7 % 3` is `-1`. What wrapping around needs: `(x - 1).modulo(width)`.
+        @require other != 0, "a divisor that isn't 0"
+        pub fn modulo(self, other: T) -> T {
+            let rest = self % other;
+            if rest < 0 { rest + other.abs() } else { rest }
+        }
+
+        /// Divided by `other`, rounded up, toward positive: `7.div_ceil(2)` is `4`, `-7.div_ceil(2)`
+        /// is `-3`.
+        @require other != 0, "a divisor that isn't 0"
+        pub fn div_ceil(self, other: T) -> T {
+            let quotient = self / other;
+            let rest = self % other;
+            if rest != 0 && (rest > 0) == (other > 0) { quotient + 1 } else { quotient }
+        }
+
+        /// The smallest number both divide: `4.lcm(-6)` is `12`.
+        pub fn lcm(self, other: T) -> T {
+            let divisor = self.gcd(other);
+            if divisor == 0 {
+                return 0;
+            }
+            let both = self / divisor * other;
+            if both < 0 { 0 - both } else { both }
+        }
+    }
+}

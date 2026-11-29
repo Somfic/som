@@ -1,0 +1,23 @@
+// expect: exit 32
+
+/// A trait's methods can share a name if they take different numbers of parameters: an
+/// implementation's is matched to the trait's by how many it takes, and a call picks the one
+/// taking as many as it gives.
+trait Scale {
+    pub fn scale(&self) -> i32;
+    pub fn scale(&self, by: i32) -> i32;
+}
+
+struct Box { size: i32 }
+
+impl Scale for Box {
+    fn scale(&self) -> i32 = .size * 2;
+    fn scale(&self, by: i32) -> i32 = .size * by;
+}
+
+fn twice<S: Scale>(s: &S) -> i32 = s.scale() + s.scale(10);
+
+fn main() -> i32 {
+    let b = Box { size: 2 };
+    b.scale() + b.scale(3) + twice(&b) - 2
+}

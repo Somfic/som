@@ -1,0 +1,8 @@
+// expect: error UnknownFunction
+
+/// `sin(x)` isn't a function: it's `x.sin()`, the GPU's `sin` in a shader and C's elsewhere.
+/// WGSL's own, `som::wgsl::sin`, isn't named without its module, as it's only on the GPU.
+fn main() -> i32 {
+    let x: f32 = 0.5;
+    (sin(x) * 10.0) as i32
+}

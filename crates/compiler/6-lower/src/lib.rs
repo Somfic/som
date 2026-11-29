@@ -1,0 +1,587 @@
+//! Lowers the typed syntax tree to MIR, evaluating left to right. Generic functions are
+//! monomorphized, and a value parameter's argument is part of the instance: `sum<3>` and
+//! `sum<4>` are different functions, with `N` a constant in each.
+
+mod builder;
+mod builtins;
+mod call;
+mod caller;
+mod closures;
+mod drops;
+mod dyns;
+mod elaborate;
+mod expr;
+mod failable;
+mod failure;
+mod instances;
+mod interp;
+mod loops;
+mod matching;
+mod optional;
+mod place;
+mod rvalue;
+mod stmt;
+mod testing;
+mod traits;
+mod uniforms;
+
+use instances::Subst;
+use som_ast::{Ast, Func, Id, Item, Span, Stmt};
+use som_lang::LangTrait;
+use som_mir::*;
+use som_resolve::{DefId, DefKind, Names};
+use som_typeck::{Typed, Value};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+pub fn lower(ast: &Ast, names: &Names, typed: &Typed) -> Mir {
+    let mut lowerer = Lowerer::new(ast, names, typed);
+    lowerer.run();
+    lowerer.mir
+}
+
+/// Also checks each instance of a function checked per instance (`@if N >= 3`) as it's
+/// reached; what's wrong in them, if anything, comes back instead of the MIR.
+pub fn lower_checked(
+    ast: &Ast,
+    names: &Names,
+    typed: &Typed,
+) -> Result<(Mir, Vec<CheckedInstance>), Vec<InstanceErrors>> {
+    let mut lowerer = Lowerer::new(ast, names, typed);
+    lowerer.run();
+    if !lowerer.instance_errors.is_empty() {
+        return Err(lowerer.instance_errors);
+    }
+    let mut checked = Vec::new();
+    for ((func, args), typed) in std::mem::take(&mut lowerer.instance_typed) {
+        let Some(&id) = lowerer.instances.get(&(func, args.clone())) else {
+            continue;
+        };
+        let values = (names.type_params(func).iter().zip(&args))
+            .filter_map(|(&def, &arg)| match lowerer.mir.types.get(arg) {
+                Ty::Value(Value::Int(n)) => Some((def, *n as i128)),
+                _ => None,
+            })
+            .collect();
+        checked.push(CheckedInstance {
+            name: lowerer.mir.funcs[id].name.clone(),
+            used_at: (lowerer.requested_at.get(&id).cloned())
+                .unwrap_or_else(|| ast.funcs.span(func).clone()),
+            func,
+            typed,
+            values,
+        });
+    }
+    Ok((lowerer.mir, checked))
+}
+
+/// For the prover to prove.
+pub struct CheckedInstance {
+    pub name: String,
+    pub used_at: Span,
+    pub func: Id<Func>,
+    pub typed: Rc<Typed>,
+    pub values: Vec<(DefId, i128)>,
+}
+
+/// What's wrong in one instance's `@if`s over its generic parameters.
+pub struct InstanceErrors {
+    pub name: String,
+    pub used_at: Span,
+    pub errors: Vec<som_typeck::TypeError>,
+}
+
+/// Only what working out `consts` runs: their initializers and what those call. Returns
+/// each one's initializer, in order.
+pub fn lower_inits(
+    ast: &Ast,
+    names: &Names,
+    typed: &Typed,
+    consts: &[Id<som_ast::Const>],
+) -> (Mir, Vec<FuncId>) {
+    let mut lowerer = Lowerer::new(ast, names, typed);
+    lowerer.prepare();
+    let inits = consts.iter().map(|&c| lowerer.init(c, None)).collect();
+    lowerer.finish();
+    (lowerer.mir, inits)
+}
+
+/// For the borrow checker only, nothing is generated from it: each generic function once,
+/// with stand-ins for its parameters, so a use after a move is found where it's written,
+/// not only once someone uses it with a type that moves.
+pub fn lower_generic(ast: &Ast, names: &Names, typed: &Typed) -> Mir {
+    let mut lowerer = Lowerer::new(ast, names, typed);
+    lowerer.run_generic();
+    lowerer.mir
+}
+
+struct Lowerer<'a> {
+    ast: &'a Ast,
+    names: &'a Names,
+    typed: &'a Typed,
+    mir: Mir,
+    instances: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
+    /// Whether what's lowered now is for the GPU: a shader, or what one calls. Each function
+    /// has a copy for each, which [`Lowerer::set_gpu`] swaps in.
+    gpu: bool,
+    /// The other copies' `instances` and `closure_instances`, while these are swapped in.
+    other_instances: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
+    other_closure_instances: HashMap<(Id<som_ast::Expr>, Vec<TypeId>), FuncId>,
+    queue: Vec<(FuncId, Job)>,
+    /// By constant and the function instance it's in.
+    inits: HashMap<(Id<som_ast::Const>, Owner), FuncId>,
+    /// Constants of modules and impl blocks: none of them is in a function.
+    item_consts: HashSet<Id<som_ast::Const>>,
+    /// What checking each per-instance function's instance found.
+    instance_typed: HashMap<(Id<Func>, Vec<TypeId>), Rc<Typed>>,
+    instance_errors: Vec<InstanceErrors>,
+    /// Where each instance was first asked for: `at` when it was.
+    requested_at: HashMap<FuncId, Span>,
+    at: Option<Span>,
+    /// `Some(None)` if there's no standard library to say what a failure is.
+    failed: Option<Option<FuncId>>,
+    /// Method → its impl's type, as a name C can have.
+    owners: HashMap<Id<Func>, String>,
+    /// A trait's method → the trait, and how many generic parameters it has.
+    trait_methods: HashMap<Id<Func>, (DefId, usize)>,
+    /// `None` for a type with nothing to drop.
+    drop_glues: HashMap<TypeId, Option<FuncId>>,
+    /// A `dyn`'s method, by the method and its type arguments, `Self` the `dyn`: calls the
+    /// function the `dyn` holds for it.
+    dyn_calls: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
+    /// Each type's function a `dyn` holds for dropping it, by the type.
+    dyn_drops: HashMap<TypeId, FuncId>,
+    /// Each type's functions a `dyn` holds for the trait's methods, by the method and its
+    /// type arguments, `Self` the type.
+    dyn_methods_of: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
+    /// The number a `dyn` holds for each type it's made of.
+    type_numbers: HashMap<TypeId, i128>,
+    /// Each closure's body, by the closure and its function's type arguments.
+    closure_instances: HashMap<(Id<som_ast::Expr>, Vec<TypeId>), FuncId>,
+    /// The body of each closure used as a function (see `closure_function`), by the closure,
+    /// its function's type arguments, and whether it's the GPU's.
+    closure_functions: HashMap<(Id<som_ast::Expr>, Vec<TypeId>, bool), FuncId>,
+    /// Lowering generic functions with stand-ins, for the borrow checker: a trait's method
+    /// called on one has no implementation to be.
+    stand_ins: bool,
+}
+
+impl<'a> Lowerer<'a> {
+    fn new(ast: &'a Ast, names: &'a Names, typed: &'a Typed) -> Self {
+        Lowerer {
+            ast,
+            names,
+            typed,
+            mir: Mir::new(typed.lowering_table()),
+            instances: HashMap::new(),
+            gpu: false,
+            other_instances: HashMap::new(),
+            other_closure_instances: HashMap::new(),
+            queue: Vec::new(),
+            inits: HashMap::new(),
+            item_consts: HashSet::new(),
+            instance_typed: HashMap::new(),
+            instance_errors: Vec::new(),
+            requested_at: HashMap::new(),
+            at: None,
+            failed: None,
+            owners: HashMap::new(),
+            trait_methods: HashMap::new(),
+            drop_glues: HashMap::new(),
+            dyn_calls: HashMap::new(),
+            dyn_drops: HashMap::new(),
+            dyn_methods_of: HashMap::new(),
+            type_numbers: HashMap::new(),
+            closure_instances: HashMap::new(),
+            closure_functions: HashMap::new(),
+            stand_ins: false,
+        }
+    }
+
+    fn run(&mut self) {
+        self.prepare();
+        // Every non-generic function, whether or not anything calls it. Generic ones are
+        // added as they're called.
+        for (id, func) in self.ast.funcs.iter() {
+            if func.generics.is_empty() && !self.is_alias(id) {
+                self.instance(id, Vec::new());
+                // A shader, compiled for the GPU too: each is checked, and can be emitted,
+                // whether or not `gpu::shader` asks for it.
+                if func.stage.is_some() {
+                    let outer = self.set_gpu(true);
+                    self.instance(id, Vec::new());
+                    self.set_gpu(outer);
+                }
+            }
+        }
+        self.make_test_runner();
+        // `@assert(…);`: run while compiling for what it checks.
+        for (c, constant) in self.ast.consts.iter() {
+            if !constant.is_named() && !constant.in_place {
+                self.init(c, None);
+            }
+        }
+        self.finish();
+    }
+
+    fn run_generic(&mut self) {
+        self.stand_ins = true;
+        self.prepare();
+        for (id, func) in self.ast.funcs.iter() {
+            let params = self.names.type_params(id).to_vec();
+            // One checked per instance has nothing to check generically in its `@if`s.
+            if params.is_empty()
+                || func.body.is_none()
+                || self.is_alias(id)
+                || self.typed.is_per_instance(id)
+            {
+                continue;
+            }
+            let args = params.iter().map(|&param| self.stand_in(param)).collect();
+            self.instance(id, args);
+        }
+        self.finish();
+    }
+
+    /// A struct of its own with nothing in it, copied only if `param` has to be `Copy`; for a
+    /// value parameter, `1`.
+    fn stand_in(&mut self, param: DefId) -> TypeId {
+        if self.names.is_value_param(param) {
+            return self.mir.types.intern(Ty::Value(Value::Int(1)));
+        }
+        let ty = self.mir.types.intern(Ty::Struct(param, Vec::new()));
+        if !self.mir.has_struct(param, &[]) {
+            // Only functions and their addresses are called, and they copy.
+            let copy = self.names.signature(param).is_some()
+                || (self.names.lang(LangTrait::Copy))
+                    .is_some_and(|copy| self.names.bounds(param).contains(&copy));
+            self.mir.add_struct(StructDef {
+                def: param,
+                args: Vec::new(),
+                name: self.names.def(param).name.to_string(),
+                fields: Vec::new(),
+                variants: None,
+                copy,
+                handle: false,
+            });
+        }
+        ty
+    }
+
+    /// A function only an alias names isn't lowered on its own.
+    fn is_alias(&self, id: Id<Func>) -> bool {
+        !matches!(self.names.def(self.names.func(id)).kind, DefKind::Func(f) if f == id)
+    }
+
+    fn prepare(&mut self) {
+        let ast = self.ast;
+        for &lang in som_lang::LangStruct::ALL {
+            if let Some(def) = self.names.lang_struct(lang) {
+                self.mir.lang_structs.insert(def, lang);
+            }
+        }
+
+        for (id, t) in ast.traits.iter() {
+            let def = self.names.trait_def(id);
+            for &method in &t.methods {
+                self.trait_methods.insert(method, (def, t.generics.len()));
+            }
+        }
+        for module in &ast.modules {
+            for item in &module.items {
+                if let Item::Impl(block) = item {
+                    for &method in &block.methods {
+                        // A name C can have: `bool`, or `_i32__3_` for `[i32; 3]`.
+                        let owner = (block.target.name().name.chars())
+                            .map(|c| if c.is_alphanumeric() { c } else { '_' })
+                            .collect();
+                        self.owners.insert(method, owner);
+                    }
+                }
+            }
+        }
+
+        for module in &ast.modules {
+            for item in &module.items {
+                match item {
+                    Item::Const(c) => {
+                        self.item_consts.insert(*c);
+                    }
+                    Item::Impl(block) => self.item_consts.extend(&block.consts),
+                    _ => {}
+                }
+            }
+        }
+
+        // Generic structs get a copy for each set of type arguments used, once functions are
+        // lowered.
+        for (id, s) in ast.structs.iter() {
+            if s.generics.is_empty() {
+                self.struct_instance(id, Vec::new());
+            }
+        }
+    }
+
+    /// Lowers for the GPU, or not, from now on: what's called is the GPU's copy. Gives back
+    /// what it was.
+    fn set_gpu(&mut self, gpu: bool) -> bool {
+        let was = self.gpu;
+        if gpu != was {
+            std::mem::swap(&mut self.instances, &mut self.other_instances);
+            std::mem::swap(
+                &mut self.closure_instances,
+                &mut self.other_closure_instances,
+            );
+            self.gpu = gpu;
+        }
+        was
+    }
+
+    /// Adds `function`, the GPU's copy if that's what's lowered now.
+    fn alloc_func(&mut self, function: Function) -> FuncId {
+        let id = self.mir.funcs.alloc(function);
+        if self.gpu {
+            self.mir.gpu.insert(id);
+        }
+        id
+    }
+
+    fn finish(&mut self) {
+        while let Some((func_id, job)) = self.queue.pop() {
+            // A `@const`'s initializer runs while compiling, on the CPU.
+            let gpu = self.mir.gpu.contains(&func_id) && !matches!(job, Job::Init(..));
+            self.set_gpu(gpu);
+            let body = match job {
+                Job::Func(func, type_args)
+                    if self.typed.is_per_instance(func)
+                        && !type_args.is_empty()
+                        && !self.check_instance(func_id, func, &type_args) =>
+                {
+                    unreachable_body(&self.mir.funcs[func_id], self.ast.funcs.span(func))
+                }
+                Job::Func(func, type_args) => FnBuilder::new(self, func, type_args).build(),
+                Job::Init(c, owner) => FnBuilder::for_init(self, c, owner).build_init(c),
+                Job::Closure(closure, args) => {
+                    FnBuilder::for_closure(self, closure, args).build_closure(closure, true)
+                }
+                Job::ClosureFunction(closure, args) => {
+                    FnBuilder::for_closure(self, closure, args).build_closure(closure, false)
+                }
+            };
+            self.mir.funcs[func_id].body = Some(body);
+        }
+
+        // A copy's fields can use more generic structs, so until there are no new ones.
+        loop {
+            let types = &self.mir.types;
+            let wanted: Vec<(DefId, Vec<TypeId>)> = types
+                .iter()
+                .filter_map(|(id, ty)| match ty {
+                    Ty::Struct(def, args)
+                        if !args.is_empty()
+                            && concrete(types, id)
+                            && !self.mir.has_struct(*def, args) =>
+                    {
+                        Some((*def, args.clone()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            if wanted.is_empty() {
+                break;
+            }
+            for (def, args) in wanted {
+                match self.names.def(def).kind {
+                    DefKind::Struct(s) => self.struct_instance(s, args),
+                    DefKind::Closure(_) => self.closure_struct(def, args),
+                    _ => unreachable!("struct types name structs and closures"),
+                }
+            }
+        }
+        self.pass_caller_locations();
+    }
+
+    /// Like `Mir::is_copy`, but before the copies of generic structs exist: copying is the
+    /// struct's, whatever its type arguments.
+    fn is_copy(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Ty::Struct(def, args) => match self.names.def(*def).kind {
+                DefKind::Struct(s) => self.ast.structs[s].copy || self.implements_copy(*def),
+                // A type parameter's stand-in, in `lower_generic`.
+                _ if self.mir.has_struct(*def, args) => self.mir.struct_def(*def, args).copy,
+                _ => true,
+            },
+            Ty::Ref { mutable: true, .. } => false,
+            Ty::Optional(inner) | Ty::Array { element: inner, .. } => self.is_copy(*inner),
+            _ => true,
+        }
+    }
+
+    fn share_impl(&mut self, ty: TypeId) -> Option<FuncId> {
+        let trait_ = self.names.lang(LangTrait::Share)?;
+        let (index, args) = som_typeck::traits::find_impl(
+            &self.typed.impls,
+            &self.mir.types,
+            trait_,
+            ty,
+            &[],
+            &|t| t,
+        )?;
+        let method = (self.typed.impls[index].methods.iter().copied())
+            .find(|&m| Some(&*self.ast.funcs[m].name.name) == LangTrait::Share.method())?;
+        Some(self.instance(method, args))
+    }
+
+    fn implements_copy(&self, def: DefId) -> bool {
+        let Some(copy) = self.names.lang(LangTrait::Copy) else {
+            return false;
+        };
+        (self.typed.impls.iter()).any(|info| {
+            info.trait_ == Some(copy)
+                && info
+                    .target
+                    .is_some_and(|t| matches!(self.mir.types.get(t), Ty::Struct(d, _) if *d == def))
+        })
+    }
+
+    /// Naming a type, `List<List<i32>>`, needs them.
+    fn make_structs_in(&mut self, ty: TypeId) {
+        let t = self.mir.types.get(ty).clone();
+        for child in t.children() {
+            self.make_structs_in(child);
+        }
+        if let Ty::Struct(def, args) = &t
+            && let DefKind::Closure(_) = self.names.def(*def).kind
+            && concrete(&self.mir.types, ty)
+            && !self.mir.has_struct(*def, args)
+        {
+            self.closure_struct(*def, args.clone());
+        }
+        if let Ty::Struct(def, args) = &t
+            && let DefKind::Trait(_) = self.names.def(*def).kind
+            && concrete(&self.mir.types, ty)
+            && !self.mir.has_struct(*def, args)
+        {
+            self.dyn_struct(*def, args.clone());
+        }
+        if let Ty::Struct(def, args) = t
+            && !args.is_empty()
+            && concrete(&self.mir.types, ty)
+            && !self.mir.has_struct(def, &args)
+            && let DefKind::Struct(s) = self.names.def(def).kind
+        {
+            self.struct_instance(s, args);
+        }
+    }
+}
+
+/// The program's, or one instance's.
+#[derive(Clone)]
+enum TypedRef<'a> {
+    Global(&'a Typed),
+    Instance(Rc<Typed>),
+}
+
+impl std::ops::Deref for TypedRef<'_> {
+    type Target = Typed;
+
+    fn deref(&self) -> &Typed {
+        match self {
+            TypedRef::Global(typed) => typed,
+            TypedRef::Instance(typed) => typed,
+        }
+    }
+}
+
+/// For an instance with errors, said instead of compiled.
+fn unreachable_body(func: &Function, span: &Span) -> Body {
+    let mut locals = Arena::new();
+    for &ty in std::iter::once(&func.ret).chain(&func.params) {
+        locals.alloc(LocalDecl {
+            ty,
+            name: None,
+            mutable: false,
+            span: span.clone(),
+        });
+    }
+    let mut blocks = Arena::new();
+    blocks.alloc(Block {
+        stmts: Vec::new(),
+        terminator: Terminator {
+            kind: TerminatorKind::Unreachable,
+            span: span.clone(),
+        },
+    });
+    Body {
+        locals,
+        arg_count: func.params.len(),
+        outs: Vec::new(),
+        two_phase: Vec::new(),
+        blocks,
+    }
+}
+
+enum Job {
+    Func(Id<Func>, Vec<TypeId>),
+    /// A closure's body, with the type arguments of the function it's in.
+    Closure(Id<som_ast::Expr>, Vec<TypeId>),
+    /// The body of a closure that captures nothing, as a function of its own: without the
+    /// closure to take first.
+    ClosureFunction(Id<som_ast::Expr>, Vec<TypeId>),
+    /// A `@const`'s initializer, in the function instance it's in.
+    Init(Id<som_ast::Const>, Owner),
+}
+
+/// `None` outside any generic function instance, or in one with no parameters.
+type Owner = Option<(Id<Func>, Vec<TypeId>)>;
+
+#[derive(Clone, Copy)]
+struct LoopTargets {
+    exit: BlockId,
+    /// The start of a `loop`, a `while`'s condition, a `for`'s step to the next value.
+    next: BlockId,
+    /// How many scopes were open where it started: those opened since end at either.
+    depth: usize,
+    /// The `for` loop, which `break x;` and `continue x;` name by its variable.
+    stmt: Option<Id<Stmt>>,
+}
+
+fn concrete(types: &TypeTable, ty: TypeId) -> bool {
+    match types.get(ty) {
+        // A closure's type is the type checker's: in MIR, it's the struct it becomes.
+        Ty::Param(_) | Ty::Var(_) | Ty::Error | Ty::Closure(..) | Ty::Dyn(..) => false,
+        t => t.children().into_iter().all(|child| concrete(types, child)),
+    }
+}
+
+struct FnBuilder<'l, 'a> {
+    l: &'l mut Lowerer<'a>,
+    /// `None` for a `@const`'s initializer.
+    func: Option<Id<Func>>,
+    /// Whose generic parameters it has: its own, or for an initializer, its constant's.
+    owner: Owner,
+    typed: TypedRef<'a>,
+    span: Span,
+    subst: Subst<'a>,
+    locals: Arena<LocalDecl>,
+    /// Each starts out `Unreachable`, and stays that way if nothing terminates it.
+    blocks: Arena<Block>,
+    terminated: HashSet<BlockId>,
+    current: BlockId,
+    bindings: HashMap<DefId, Local>,
+    /// Inside a closure's body: where each variable it captures is, through its first
+    /// parameter, the closure.
+    captures: HashMap<DefId, Place>,
+    /// In a closure's body: the expressions reading a part of a variable it captures,
+    /// `g.camera`, each that capture's place.
+    capture_uses: HashMap<Id<som_ast::Expr>, Place>,
+    /// The `let` locals of each enclosing scope.
+    scopes: Vec<Vec<Local>>,
+    loops: Vec<LoopTargets>,
+    /// Places the source read, with where, not yet claimed by the statement using them.
+    reads: Vec<(Place, Span)>,
+    two_phase: Vec<Local>,
+    /// In the `else` of a `T!` that failed, given no name, innermost last: the failure, which
+    /// a `fail` there keeps.
+    handling: Vec<Local>,
+}

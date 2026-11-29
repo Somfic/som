@@ -1,0 +1,211 @@
+name: som release
+description: >-
+  Releases a som program or library: works out its next version and changelog from what it
+  lets others use (`som release`), saves that, and tags and publishes a GitHub release.
+author: Somfic
+
+# Run it after a checkout with `fetch-depth: 0`, so it can see the tags and the other branch,
+# in a workflow that may write to the repository:
+#
+#   permissions:
+#     contents: write
+#   steps:
+#     - uses: actions/checkout@v7
+#       with:
+#         fetch-depth: 0
+#     - uses: Somfic/som/action@main
+#       with:
+#         path: src
+#         prerelease-branch: dev
+#
+# A push to the stable branch releases `vX.Y.Z`: the changelog and the API it compared with
+# are committed to the branch, so the next release compares with this one. A push to the
+# prerelease branch releases `vX.Y.Z-alpha.N`, of the version the stable branch would release
+# next, compared with what the stable branch saved. It saves nothing, and makes no commit.
+# Nothing changed since the last release is no release. Other branches, and pull requests,
+# release nothing.
+#
+# The first release is 0.1.0. See `som release --help` for how versions are worked out.
+
+inputs:
+  path:
+    description: The program or library to release, a .som file or a directory of them
+    default: .
+  stable-branch:
+    description: Pushes to this branch release stable versions
+    default: main
+  prerelease-branch:
+    description: Pushes to this branch release prereleases. Leave empty to release none
+    default: ""
+  prerelease-label:
+    description: What the prereleases are called, `alpha` in `1.2.0-alpha.3`
+    default: alpha
+  changelog-file:
+    description: The changelog stable releases are added to. Leave empty to keep none
+    default: CHANGELOG.md
+  create-release:
+    description: >-
+      Tag and publish a GitHub release. Set to `false` to do that yourself, with the outputs,
+      for one that has files attached
+    default: "true"
+  token:
+    description: Used to push the stable branch and to publish the release
+    default: ${{ github.token }}
+  som-path:
+    description: A som to use, instead of installing one
+    default: ""
+  som-version:
+    description: >-
+      The tag of the som release to install, such as `v0.4.0`, or `latest`. It's of the
+      Somfic/som repository, for Linux x64, macOS arm64 and Windows x64
+    default: latest
+
+outputs:
+  released:
+    description: Whether there was something to release, `true` or `false`
+    value: ${{ steps.release.outputs.released }}
+  version:
+    description: The version released, `1.2.0` or `1.2.0-alpha.3`
+    value: ${{ steps.release.outputs.version }}
+  tag:
+    description: The tag of it, `v1.2.0`
+    value: ${{ steps.release.outputs.tag }}
+  prerelease:
+    description: Whether it's a prerelease, `true` or `false`
+    value: ${{ steps.release.outputs.prerelease }}
+  changelog:
+    description: What changed, as markdown
+    value: ${{ steps.release.outputs.changelog }}
+  ref:
+    description: The commit it's of. For a stable release that's the one that saved it
+    value: ${{ steps.release.outputs.ref }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install som
+      id: install
+      shell: bash
+      env:
+        SOM_PATH: ${{ inputs.som-path }}
+        SOM_VERSION: ${{ inputs.som-version }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        if [ -n "$SOM_PATH" ]; then
+          echo "som=$SOM_PATH" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) target=x86_64-unknown-linux-gnu; ext=tar.gz; exe=som ;;
+          macOS-ARM64) target=aarch64-apple-darwin; ext=tar.gz; exe=som ;;
+          Windows-X64) target=x86_64-pc-windows-msvc; ext=zip; exe=som.exe ;;
+          *)
+            echo "::error::there's no som release for $RUNNER_OS $RUNNER_ARCH: give som-path"
+            exit 1
+            ;;
+        esac
+
+        dir="$RUNNER_TEMP/som"
+        mkdir -p "$dir"
+        tag=()
+        if [ "$SOM_VERSION" != latest ]; then tag=("$SOM_VERSION"); fi
+        gh release download "${tag[@]}" --repo Somfic/som --pattern "som-*-$target.$ext" --dir "$dir"
+        (cd "$dir" && tar -xf som-*-"$target"."$ext")
+        echo "som=$(echo "$dir"/som-*-"$target")/$exe" >> "$GITHUB_OUTPUT"
+
+    - name: Work out the release
+      id: release
+      shell: bash
+      env:
+        SOM: ${{ steps.install.outputs.som }}
+        API_PATH: ${{ inputs.path }}
+        STABLE_BRANCH: ${{ inputs.stable-branch }}
+        PRERELEASE_BRANCH: ${{ inputs.prerelease-branch }}
+        PRERELEASE_LABEL: ${{ inputs.prerelease-label }}
+        CHANGELOG_FILE: ${{ inputs.changelog-file }}
+        CREATE_RELEASE: ${{ inputs.create-release }}
+        TOKEN: ${{ inputs.token }}
+      run: |
+        som="$SOM"
+        api="$API_PATH"
+        notes="$RUNNER_TEMP/som-release-notes.md"
+        branch="$GITHUB_REF_NAME"
+
+        if [ "$branch" = "$STABLE_BRANCH" ]; then
+          prerelease=false
+          against=()
+          channel=()
+        elif [ -n "$PRERELEASE_BRANCH" ] && [ "$branch" = "$PRERELEASE_BRANCH" ]; then
+          # A prerelease is compared with what the stable branch saved, not with a baseline of
+          # its own, and numbered after the ones of that version already tagged.
+          prerelease=true
+          against=(--base "origin/$STABLE_BRANCH")
+          channel=(--prerelease "$PRERELEASE_LABEL")
+        else
+          echo "$branch isn't a branch to release from: nothing to release"
+          echo "released=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+          echo "::error::check out with fetch-depth: 0, so the tags and branches are there"
+          exit 1
+        fi
+
+        # Nothing saved yet reads as 0.0.0, and the first release is 0.1.0.
+        saved=$("$som" release version "$api" "${against[@]}")
+        version=$("$som" release bump "$api" "${against[@]}" "${channel[@]}" --dry)
+        echo "Saved: $saved, next: $version"
+
+        if [ "$version" = "$saved" ]; then
+          echo "Nothing changed since $saved"
+          echo "released=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        # Comes before `bump`, which saves what this is compared with.
+        "$som" release changelog "$api" "${against[@]}" > "$notes"
+        if [ ! -s "$notes" ]; then
+          echo "No changes to the API." > "$notes"
+        fi
+
+        # Prereleases save nothing and make no commit: only a stable release does.
+        if [ "$prerelease" = false ]; then
+          if [ -d "$api" ]; then saved_file="$api/api.txt"; else saved_file="${api%.*}.api.txt"; fi
+          files=("$saved_file")
+          if [ -n "$CHANGELOG_FILE" ]; then
+            { echo "## v$version"; echo; cat "$notes"; echo; } >> "$CHANGELOG_FILE"
+            files+=("$CHANGELOG_FILE")
+          fi
+          "$som" release bump "$api" > /dev/null
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${files[@]}"
+          git commit -m "release v$version [skip ci]"
+          server="${GITHUB_SERVER_URL#https://}"
+          git push "https://x-access-token:$TOKEN@$server/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$STABLE_BRANCH"
+        fi
+
+        tag="v$version"
+        ref=$(git rev-parse HEAD)
+
+        if [ "$CREATE_RELEASE" = true ]; then
+          flag=()
+          if [ "$prerelease" = true ]; then flag=(--prerelease); fi
+          GH_TOKEN="$TOKEN" gh release create "$tag" --target "$ref" --title "$tag" \
+            --notes-file "$notes" "${flag[@]}"
+        fi
+
+        echo "released=true" >> "$GITHUB_OUTPUT"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+        echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+        { echo "## Version: $version"; echo; cat "$notes"; } >> "$GITHUB_STEP_SUMMARY"
+
+        # Use a delimiter for the multiline output
+        EOF=$(dd if=/dev/urandom bs=15 count=1 status=none | base64)
+        { echo "changelog<<$EOF"; cat "$notes"; echo "$EOF"; } >> "$GITHUB_OUTPUT"

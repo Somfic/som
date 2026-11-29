@@ -1,0 +1,44 @@
+// expect: exit 0
+
+/// A `return` from inside a loop, after work, or from a `match` arm where every way returns,
+/// is laid out where it is, and the loop as `if`s and a loop: the loop's way out is still the
+/// one its condition takes.
+enum Kind { Light, Matte, Metal }
+
+struct Uniforms { kind: i32 }
+
+fn kind(u: &Uniforms, i: i32) -> Kind = if u.kind == i { Kind::Light } else if u.kind == 1 { Kind::Matte } else { Kind::Metal };
+
+fn returns_from_an_arm(u: &Uniforms) -> f32 {
+    let mut first: f32 = 0.0;
+    for i in 0..4 {
+        match kind(u, i) {
+            Kind::Light => {}
+            Kind::Matte => { first = 2.0; }
+            Kind::Metal => {
+                if first == 0.0 { return 1.0; }
+                return 2.0;
+            }
+        }
+        first += 1.0;
+    }
+    first
+}
+
+fn returns_early(u: &Uniforms) -> f32 {
+    let mut s: f32 = 0.0;
+    for i in 0..4 {
+        if u.kind == i { return s; }
+        s += 1.0;
+    }
+    -1.0
+}
+
+@fragment
+fn shade(frag: Fragment, u: &Uniforms) -> Vector<4, f32> = vec4(returns_from_an_arm(u), returns_early(u), 0.0, 1.0);
+
+fn main() -> i32 {
+    if @shader(shade).len < 100 { return 1; }
+    if returns_from_an_arm(&Uniforms { kind: 7 }) != 1.0 || returns_early(&Uniforms { kind: 2 }) != 2.0 { return 2; }
+    0
+}

@@ -1,0 +1,13 @@
+// expect: error ConflictingBorrow
+
+/// A kernel can't read the buffer it fills: the GPU can't have one buffer read and written by
+/// the same dispatch. A buffer doesn't copy, so the closure lends it while it's lent as
+/// `&mut` to be filled, which the borrow checker sees.
+use som::gpu;
+
+fn fill<F: fn(usize) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
+
+fn main() {
+    let mut sums: gpu::Buffer<f32> = gpu::Buffer { id: 1, len: 64 };
+    fill(&mut sums, (i) => sums.get(i) + 1.0);
+}

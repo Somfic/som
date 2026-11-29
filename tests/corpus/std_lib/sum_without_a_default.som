@@ -1,0 +1,14 @@
+// expect: error NothingImplements
+
+/// `sum` of what has `Add` but no `Default`: nothing is a `Sum<&Money>`, which `Money` would be
+/// with a `Default`; said so, not that the type can't be inferred.
+struct Money { cents: i32 }
+
+impl Add for Money {
+    fn add(&self, other: &Money) -> Money = Money { cents: .cents + other.cents };
+}
+
+fn main() -> i32 {
+    let total = [Money { cents: 1 }, Money { cents: 2 }].sum();
+    total.cents
+}

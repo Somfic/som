@@ -1,0 +1,7 @@
+// expect: exit 7
+
+use som;
+fn main() -> i32 {
+    som::io::exit(7);
+    0
+}
