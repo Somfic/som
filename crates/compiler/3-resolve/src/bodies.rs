@@ -4,6 +4,8 @@ use som_ast::{
     BinOp, Const, Expr, Func, Generic, Id, Ident, Impl, Item, Path, Pattern, PatternFields, Stmt,
     Trait, TypeExpr,
 };
+use som_base::message::code;
+use som_base::msg;
 use std::collections::HashMap;
 
 use crate::names::{DefId, DefKind};
@@ -261,6 +263,7 @@ impl<'a> Resolver<'a> {
         let mut given = Vec::new();
         let mut called = Vec::new();
         let mut aliased = Vec::new();
+        let mut assoc_given = Vec::new();
         for (generic, &def) in generics.iter().zip(defs) {
             if let Some(signature) = generic.signature {
                 called.push((def, signature));
@@ -293,6 +296,9 @@ impl<'a> Resolver<'a> {
                 if !bound.args.is_empty() {
                     given.push((def, trait_, &bound.args));
                 }
+                if !bound.assoc.is_empty() {
+                    assoc_given.push((def, trait_, &bound.assoc));
+                }
             }
             if !traits.is_empty() {
                 self.names.set_bounds(def, traits);
@@ -304,6 +310,31 @@ impl<'a> Resolver<'a> {
         for (def, trait_, args) in given {
             args.iter().for_each(|&arg| self.resolve_type(arg));
             self.names.set_bound_args(def, trait_, args.clone());
+        }
+        for (def, trait_, assoc) in assoc_given {
+            let DefKind::Trait(t) = self.names.def(trait_).kind else {
+                continue;
+            };
+            let mut found = Vec::new();
+            for (name, ty) in assoc {
+                self.resolve_type(*ty);
+                let index = (self.names.trait_types(t).iter())
+                    .position(|&d| self.names.def(d).name == name.name);
+                match index {
+                    Some(index) => found.push((index, *ty)),
+                    None => self.errors.push(ResolveError::UnknownType {
+                        name: name.name.to_string(),
+                        span: name.span.clone(),
+                        help: Some(msg![
+                            code(self.names.def(trait_).name.to_string()),
+                            " has no associated type ",
+                            code(name.name.to_string()),
+                        ]),
+                        fixes: Vec::new(),
+                    }),
+                }
+            }
+            self.names.set_assoc_bounds(def, trait_, found);
         }
         for (def, signature) in called {
             self.resolve_type(signature);

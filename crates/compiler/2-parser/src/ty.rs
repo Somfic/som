@@ -52,23 +52,28 @@ impl Parser<'_> {
         if !self.eat(TokenKind::LessThan) {
             return Some(Vec::new());
         }
-        let args = self.parse_comma_list(TokenKind::GreaterThan, |p| match p.peek() {
-            TokenKind::Int | TokenKind::True | TokenKind::False => {
-                p.parse_value_expr("a type argument")
-            }
-            // `N`, a type or a value parameter, or the start of arithmetic on one: `N + 1`.
-            TokenKind::Ident => {
-                let start = p.current_span();
-                let first = p.parse_type()?;
-                p.parse_value_rest(first, &start)
-            }
-            _ => p.parse_type(),
-        })?;
+        let args = self.parse_comma_list(TokenKind::GreaterThan, |p| p.parse_type_arg())?;
         self.expect(
             TokenKind::GreaterThan,
             "a closing angle bracket for type arguments",
         )?;
         Some(args)
+    }
+
+    /// One of `<…>`'s: a type, or a value.
+    pub(crate) fn parse_type_arg(&mut self) -> Option<Id<TypeExpr>> {
+        match self.peek() {
+            TokenKind::Int | TokenKind::True | TokenKind::False => {
+                self.parse_value_expr("a type argument")
+            }
+            // `N`, a type or a value parameter, or the start of arithmetic on one: `N + 1`.
+            TokenKind::Ident => {
+                let start = self.current_span();
+                let first = self.parse_type()?;
+                self.parse_value_rest(first, &start)
+            }
+            _ => self.parse_type(),
+        }
     }
 
     /// A length, as in `[T; N]` and `[value; N]`: a number, a value parameter, or `+` and `*`

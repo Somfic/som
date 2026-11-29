@@ -505,6 +505,13 @@ impl Checker<'_> {
         else {
             return inner;
         };
+        // `J::Item` of `J: Iterator<Item = T>`: the `T` the bound says.
+        if let Ty::Param(param) = *self.u.shallow_ty(base)
+            && let Some(said) = self.assoc_bounds.get(&(param, trait_))
+            && let Some(&(_, ty)) = said.iter().find(|&&(i, _)| i == index)
+        {
+            return self.normalize_assoc(ty);
+        }
         // `numbers.zip([10, 20])`, asking what `[10, 20]`'s `into_iter` makes: a collection
         // nothing else decides is an array.
         let mut base = base;
@@ -651,6 +658,12 @@ impl Checker<'_> {
                     }
                 }
                 self.deferred.obligations.push((arg, trait_, given, span.clone(), Some(func)));
+                // `J: Iterator<Item = A::Item>`: what's given for `J` gives those.
+                for (index, said) in self.assoc_bounds.get(&(param, trait_)).cloned().unwrap_or_default() {
+                    let said = self.substitute(said, &subst);
+                    let found = self.u.intern(Ty::Assoc { base: arg, trait_, index });
+                    self.deferred.assoc_equal.push((found, said, span.clone()));
+                }
             }
             if let Some(&signature) = self.signatures.get(&param) {
                 let signature = self.substitute(signature, &subst);
@@ -765,12 +778,33 @@ impl Checker<'_> {
             let args = self.trait_args(trait_, t, this, given, span);
             self.bound_args.insert((param, trait_), args);
         }
+        for (param, trait_) in names.assoc_bounds_given() {
+            let mut said = Vec::new();
+            for &(index, written) in names.assoc_bounds(param, trait_) {
+                let ty = self.lower(written);
+                let ty = self.of_trait_in_method(param, ty);
+                said.push((index, self.in_own_method(param, ty)));
+            }
+            self.assoc_bounds.insert((param, trait_), said);
+        }
         for param in names.called_params() {
             let written = names.signature(param).expect("listed as called");
             let signature = self.lower(written);
             let signature = self.of_trait_in_method(param, signature);
             let signature = self.in_own_method(param, signature);
             self.signatures.insert(param, signature);
+        }
+    }
+
+    /// What bounds say associated types are, now that the types given are known: `J::Item`
+    /// has to be the `A::Item` of `J: Iterator<Item = A::Item>`.
+    pub(super) fn check_assoc_equal(&mut self) {
+        for (found, said, span) in std::mem::take(&mut self.deferred.assoc_equal) {
+            let found = self.normalize_assoc(found);
+            let said = self.normalize_assoc(said);
+            if self.u.unify(said, found).is_err() {
+                self.mismatch(said, found, span, None);
+            }
         }
     }
 

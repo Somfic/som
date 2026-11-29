@@ -287,7 +287,7 @@ impl Parser<'_> {
             self.advance();
         }
         let trait_ = self.parse_path("a trait")?;
-        let args = self.parse_type_args()?;
+        let (args, assoc) = self.parse_bound_args()?;
         let span = self.span_from(&start);
         let as_type = (on == BoundOn::Type).then(|| {
             let named = som_ast::TypeExpr::Named { path: trait_.clone(), args: args.clone() };
@@ -296,10 +296,32 @@ impl Parser<'_> {
         Some(Bound {
             trait_,
             args,
+            assoc,
             span,
             on,
             as_type,
         })
+    }
+
+    /// A bound's `<…>`: its trait's arguments, then what it says its associated types are,
+    /// `Iterator<Item = T>`.
+    fn parse_bound_args(&mut self) -> Option<(Vec<Id<TypeExpr>>, Vec<(Ident, Id<TypeExpr>)>)> {
+        let (mut args, mut assoc) = (Vec::new(), Vec::new());
+        if !self.eat(TokenKind::LessThan) {
+            return Some((args, assoc));
+        }
+        self.parse_comma_list(TokenKind::GreaterThan, |p| {
+            if p.at(TokenKind::Ident) && p.peek_nth(1) == TokenKind::Equals {
+                let name = p.parse_ident("an associated type")?;
+                p.advance();
+                assoc.push((name, p.parse_type()?));
+            } else {
+                args.push(p.parse_type_arg()?);
+            }
+            Some(())
+        })?;
+        self.expect(TokenKind::GreaterThan, "a closing angle bracket for the bound's arguments")?;
+        Some((args, assoc))
     }
 
     /// `(a: i32, b)`. Extern functions must annotate every parameter, and may end with

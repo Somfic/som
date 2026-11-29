@@ -213,6 +213,9 @@ pub struct Names {
     field_bounds: HashMap<DefId, Vec<(DefId, bool)>>,
     /// `P: Call<&I::Item, bool>` → the arguments given trait `Call`, for `P`.
     bound_args: HashMap<(DefId, DefId), Vec<Id<TypeExpr>>>,
+    /// `I: Iterator<Item = T>` → for `(I, Iterator)`, what its associated types are: their
+    /// places among the trait's, and the types written.
+    assoc_bounds: HashMap<(DefId, DefId), Vec<(usize, Id<TypeExpr>)>>,
     /// Anonymous functions → their definitions, parameters, and the variables around them
     /// they read, in the order first read.
     closures: HashMap<Id<Expr>, DefId>,
@@ -268,6 +271,7 @@ impl Names {
             bounds: HashMap::new(),
             field_bounds: HashMap::new(),
             bound_args: HashMap::new(),
+            assoc_bounds: HashMap::new(),
             signatures: HashMap::new(),
             closures: HashMap::new(),
             closure_params: HashMap::new(),
@@ -304,6 +308,10 @@ impl Names {
 
     pub(crate) fn set_bound_args(&mut self, param: DefId, trait_: DefId, args: Vec<Id<TypeExpr>>) {
         self.bound_args.insert((param, trait_), args);
+    }
+
+    pub(crate) fn set_assoc_bounds(&mut self, param: DefId, trait_: DefId, assoc: Vec<(usize, Id<TypeExpr>)>) {
+        self.assoc_bounds.insert((param, trait_), assoc);
     }
 
     pub(crate) fn set_closure(&mut self, closure: Id<Expr>, def: DefId, params: Vec<DefId>) {
@@ -658,6 +666,19 @@ impl Names {
     /// Call<&I::Item, bool>`. Empty if it gives nothing, leaving the trait's defaults.
     pub fn bound_args(&self, param: DefId, trait_: DefId) -> &[Id<TypeExpr>] {
         (self.bound_args.get(&(param, trait_))).map_or(&[], Vec::as_slice)
+    }
+
+    /// What `param`'s bound by `trait_` says the trait's associated types are, by their place:
+    /// `[(0, T)]` for `I: Iterator<Item = T>`.
+    pub fn assoc_bounds(&self, param: DefId, trait_: DefId) -> &[(usize, Id<TypeExpr>)] {
+        (self.assoc_bounds.get(&(param, trait_))).map_or(&[], Vec::as_slice)
+    }
+
+    /// Every type parameter and trait whose associated types its bound says.
+    pub fn assoc_bounds_given(&self) -> Vec<(DefId, DefId)> {
+        let mut given: Vec<_> = self.assoc_bounds.keys().copied().collect();
+        given.sort();
+        given
     }
 
     /// Anonymous function `closure`'s definition.
