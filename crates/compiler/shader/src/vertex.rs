@@ -61,7 +61,12 @@ impl Translator<'_> {
         let ret = func.ret;
         let Some(out) = self.vertex_out(ret) else {
             return Err(Problem {
-                message: msg!["a vertex shader gives a ", code("gpu::Vertex<S>"), ", not a ", self.ty_part(ret)],
+                message: msg![
+                    "a vertex shader gives a ",
+                    code("gpu::Vertex<S>"),
+                    ", not a ",
+                    self.ty_part(ret)
+                ],
                 span,
                 label: msg!["it returns a ", self.ty_part(ret)],
                 hint: shape(),
@@ -72,15 +77,17 @@ impl Translator<'_> {
         let mut attributes = None;
         for (i, &param) in func.params.iter().enumerate() {
             let param_span = body.locals[Local::new(i + 1)].span.clone();
-            let plain_struct = |t: &Translator, ty: TypeId| {
-                matches!(t.mir.types.get(ty), Ty::Struct(def, args) if t.mir.struct_def(*def, args).variants.is_none())
-            };
+            let plain_struct = |t: &Translator, ty: TypeId| matches!(t.mir.types.get(ty), Ty::Struct(def, args) if t.mir.struct_def(*def, args).variants.is_none());
             params.push(match self.mir.types.get(param).clone() {
                 _ if self.is_unit(param) => Param::Unit,
-                Ty::Ref { mutable: false, to } if plain_struct(self, to) && uniforms.replace(to).is_none() => {
+                Ty::Ref { mutable: false, to }
+                    if plain_struct(self, to) && uniforms.replace(to).is_none() =>
+                {
                     Param::Uniforms
                 }
-                _ if plain_struct(self, param) && attributes.replace(param).is_none() => Param::Attributes(param),
+                _ if plain_struct(self, param) && attributes.replace(param).is_none() => {
+                    Param::Attributes(param)
+                }
                 _ => {
                     return Err(Problem {
                         message: msg!["a vertex shader can't take a ", self.ty_part(param)],
@@ -125,13 +132,22 @@ impl Translator<'_> {
         let vertex = self.ty(ret).map_err(|no| no.at(&span, "it".into()))?;
         let position = self.field_member(ret, "position");
         let passed_member = self.field_member(ret, "passed");
-        let count = self.leaf_fields(out, |t| msg!["it gives a ", t.ty_part(out)], &span, "passed to the fragment shader")?.len();
+        let count = self
+            .leaf_fields(
+                out,
+                |t| msg!["it gives a ", t.ty_part(out)],
+                &span,
+                "passed to the fragment shader",
+            )?
+            .len();
         let mut passed = vec![format!("r.{position}")];
         if self.passed_whole(out).is_some() {
             passed.push(format!("r.{passed_member}"));
         } else {
             for i in 0..count {
-                let member = self.member_name(out, self.field_index(out, i)).expect("checked above");
+                let member = self
+                    .member_name(out, self.field_index(out, i))
+                    .expect("checked above");
                 passed.push(format!("r.{passed_member}.{member}"));
             }
         }
@@ -141,7 +157,11 @@ impl Translator<'_> {
             args.join(", "),
             passed.join(", "),
         );
-        Ok(Main { globals, main, waiting: None })
+        Ok(Main {
+            globals,
+            main,
+            waiting: None,
+        })
     }
 
     /// `S`, of `gpu::Vertex<S>`: what a vertex shader giving `ty` passes on.
@@ -153,7 +173,10 @@ impl Translator<'_> {
             return None;
         };
         let s = self.mir.struct_def(*def, args);
-        s.fields.iter().find(|(name, _)| name == "passed").map(|&(_, t)| t)
+        s.fields
+            .iter()
+            .find(|(name, _)| name == "passed")
+            .map(|&(_, t)| t)
     }
 
     /// The member of struct `ty` that its field `name` is.
@@ -208,7 +231,11 @@ impl Translator<'_> {
             };
             if scalar.is_none_or(|s| s == Scalar::Bool) {
                 return Err(Problem {
-                    message: msg![code(format!("{}.{name}", self.display(ty))), " can't be ", one],
+                    message: msg![
+                        code(format!("{}.{name}", self.display(ty))),
+                        " can't be ",
+                        one
+                    ],
                     span: span.clone(),
                     label: what(self),
                     hint: Some(msg![
@@ -229,7 +256,12 @@ impl Translator<'_> {
         }
         if leaves.len() > MOST {
             return Err(Problem {
-                message: msg![code(self.display(ty)), " has more than ", MOST.to_string(), " fields"],
+                message: msg![
+                    code(self.display(ty)),
+                    " has more than ",
+                    MOST.to_string(),
+                    " fields"
+                ],
                 span: span.clone(),
                 label: what(self),
                 hint: Some("WebGPU passes at most 16 from one stage to the next".into()),
@@ -239,8 +271,17 @@ impl Translator<'_> {
     }
 
     /// `SomVaryings`, declared for `out`: the position, then each of `out`'s fields.
-    pub(crate) fn varyings_struct(&mut self, out: TypeId, span: &som_base::Span) -> Result<String, Problem> {
-        let leaves = self.leaf_fields(out, |t| msg!["what's passed on, ", t.ty_part(out)], span, "passed to the fragment shader")?;
+    pub(crate) fn varyings_struct(
+        &mut self,
+        out: TypeId,
+        span: &som_base::Span,
+    ) -> Result<String, Problem> {
+        let leaves = self.leaf_fields(
+            out,
+            |t| msg!["what's passed on, ", t.ty_part(out)],
+            span,
+            "passed to the fragment shader",
+        )?;
         let mut lines = vec!["    @builtin(position) position: vec4<f32>,".to_string()];
         for (i, (native, integer)) in leaves.iter().enumerate() {
             let flat = if *integer { " @interpolate(flat)" } else { "" };
@@ -260,11 +301,22 @@ impl Translator<'_> {
     }
 
     /// `out`, made from `SomVaryings` `v` in a fragment shader.
-    pub(crate) fn from_varyings(&mut self, out: TypeId, span: &som_base::Span) -> Result<String, Problem> {
+    pub(crate) fn from_varyings(
+        &mut self,
+        out: TypeId,
+        span: &som_base::Span,
+    ) -> Result<String, Problem> {
         if self.passed_whole(out).is_some() {
             return Ok("v.v0".into());
         }
-        let count = self.leaf_fields(out, |t| msg!["it takes a ", t.ty_part(out)], span, "passed to the fragment shader")?.len();
+        let count = self
+            .leaf_fields(
+                out,
+                |t| msg!["it takes a ", t.ty_part(out)],
+                span,
+                "passed to the fragment shader",
+            )?
+            .len();
         let parts: Vec<String> = (0..count).map(|i| format!("v.v{i}")).collect();
         let name = self.ty(out).map_err(|no| no.at(span, "it".into()))?;
         Ok(format!("{name}({})", parts.join(", ")))

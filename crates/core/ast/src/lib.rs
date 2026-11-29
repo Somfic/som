@@ -137,13 +137,22 @@ impl Ast {
             .filter(|(_, s)| s.is_enum() && s.payload().next().is_none())
             .map(|(_, s)| s.name.name.clone())
             .collect();
-        let traits: HashSet<Box<str>> = self.traits.iter().map(|(_, t)| t.name.name.clone()).collect();
+        let traits: HashSet<Box<str>> = self
+            .traits
+            .iter()
+            .map(|(_, t)| t.name.name.clone())
+            .collect();
         let settle = |generics: &mut Vec<Generic>| {
             for generic in generics {
                 let [bound] = &generic.bounds[..] else {
                     continue;
                 };
-                let name = &bound.trait_.segments.last().expect("a path has a name").name;
+                let name = &bound
+                    .trait_
+                    .segments
+                    .last()
+                    .expect("a path has a name")
+                    .name;
                 let enum_named = bound.args.is_empty()
                     && bound.assoc.is_empty()
                     && bound.on == BoundOn::Type

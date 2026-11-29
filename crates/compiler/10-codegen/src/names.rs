@@ -145,7 +145,10 @@ impl Names {
         let extern_name = |f: &Function| {
             let link = f.link_name.as_ref()?;
             Some(match crate::js_module(f) {
-                Some(module) => format!("som_js_{}_{link}", identifier(module.trim_end_matches(".js"))),
+                Some(module) => format!(
+                    "som_js_{}_{link}",
+                    identifier(module.trim_end_matches(".js"))
+                ),
                 None => link.clone(),
             })
         };

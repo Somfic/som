@@ -69,7 +69,9 @@ impl Lowerer<'_> {
         let this: Vec<TypeId> = std::iter::once(ty).chain(args.iter().copied()).collect();
         for method in self.dyn_methods(trait_) {
             let (params, ret) = self.method_sig(method, &this);
-            let params = std::iter::once(pointer).chain(params.into_iter().skip(1)).collect();
+            let params = std::iter::once(pointer)
+                .chain(params.into_iter().skip(1))
+                .collect();
             let ty = self.mir.types.intern(Ty::Fn { params, ret });
             fields.push((self.ast.funcs[method].name.name.to_string(), ty));
         }
@@ -130,10 +132,12 @@ impl Lowerer<'_> {
         }
         let fields = self.mir.struct_def(trait_, &args).fields.clone();
         (functions.into_iter().zip(&fields[DROP..]))
-            .map(|(f, &(_, ty))| Operand::Const(Const {
-                kind: ConstKind::Func(f),
-                ty,
-            }))
+            .map(|(f, &(_, ty))| {
+                Operand::Const(Const {
+                    kind: ConstKind::Func(f),
+                    ty,
+                })
+            })
             .collect()
     }
 
@@ -186,7 +190,9 @@ impl Lowerer<'_> {
         let pointer = self.mir.types.pointer;
         let (params, ret) = self.method_sig(method, this);
         let receiver = params[0];
-        let shim_params: Vec<TypeId> = std::iter::once(pointer).chain(params[1..].iter().copied()).collect();
+        let shim_params: Vec<TypeId> = std::iter::once(pointer)
+            .chain(params[1..].iter().copied())
+            .collect();
         let span = self.ast.funcs.span(method).clone();
         let mut b = Shim::new(span, ret, &shim_params);
         let at = b.typed_pointer(ty, &mut self.mir.types);
@@ -248,14 +254,23 @@ impl Lowerer<'_> {
     fn span_of(&self, ty: TypeId) -> Span {
         match self.mir.types.get(ty) {
             Ty::Struct(def, _) => self.names.def(*def).span.clone(),
-            _ => self.at.clone().unwrap_or_else(|| self.ast.funcs.span(Id::new(0)).clone()),
+            _ => self
+                .at
+                .clone()
+                .unwrap_or_else(|| self.ast.funcs.span(Id::new(0)).clone()),
         }
     }
 }
 
 impl FnBuilder<'_, '_> {
     /// `value` of type `ty`, made a `dyn_ty`: moved to the heap, with its type's functions.
-    pub(super) fn make_dyn(&mut self, value: Operand, ty: TypeId, dyn_ty: TypeId, span: Span) -> Operand {
+    pub(super) fn make_dyn(
+        &mut self,
+        value: Operand,
+        ty: TypeId,
+        dyn_ty: TypeId,
+        span: Span,
+    ) -> Operand {
         self.l.make_structs_in(dyn_ty);
         let at_ty = self.l.mir.types.intern(Ty::Ptr(ty));
         let usize = self.l.mir.types.usize;

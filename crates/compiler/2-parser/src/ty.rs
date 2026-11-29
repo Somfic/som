@@ -20,7 +20,10 @@ impl Parser<'_> {
         if self.eat(TokenKind::Bang) {
             let errors = self.parse_errors()?;
             let span = self.span_from(&start);
-            ty = self.ast.types.alloc(TypeExpr::Failable { ok: ty, errors }, span);
+            ty = self
+                .ast
+                .types
+                .alloc(TypeExpr::Failable { ok: ty, errors }, span);
         }
         Some(ty)
     }
@@ -32,9 +35,8 @@ impl Parser<'_> {
             TokenKind::Ident => Some(Some(vec![self.parse_type_without_optional()?])),
             TokenKind::OpenParen => {
                 self.advance();
-                let errors = self.parse_comma_list(TokenKind::CloseParen, |p| {
-                    p.parse_type_without_optional()
-                })?;
+                let errors = self
+                    .parse_comma_list(TokenKind::CloseParen, |p| p.parse_type_without_optional())?;
                 self.expect(TokenKind::CloseParen, "`)` after the types it fails with")?;
                 Some(Some(errors))
             }

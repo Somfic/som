@@ -198,7 +198,13 @@ impl ProveError {
                     ]),
                 }
             }
-            ProveError::EnsuresUnmet { condition, reason, never, span, declared } => {
+            ProveError::EnsuresUnmet {
+                condition,
+                reason,
+                never,
+                span,
+                declared,
+            } => {
                 let holds = match never {
                     true => " is false of what's given here",
                     false => " isn't known to hold of what's given here",
@@ -211,7 +217,13 @@ impl ProveError {
                     .with_label(Label::primary(span.clone(), "given here"))
                     .with_label(Label::secondary(declared.clone(), what))
             }
-            ProveError::InvariantBroken { condition, never, made, span, declared } => {
+            ProveError::InvariantBroken {
+                condition,
+                never,
+                made,
+                span,
+                declared,
+            } => {
                 let holds = match never {
                     true => " is false",
                     false => " isn't known to hold",

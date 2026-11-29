@@ -3,11 +3,11 @@
 //! `@require`s, `@fact`s and `@effect`s. Kept next to the code, a change to it shows in
 //! review, even one made deep inside that no signature shows.
 
-use som_base::{Source, Span};
 use som_ast::{
     Ast, Bound, BoundOn, Const, Effect, EffectChange, Field, Func, Generic, Id, Item, Struct,
     Trait, VariantKind, Visibility, Where,
 };
+use som_base::{Source, Span};
 use som_resolve::Names;
 use som_typeck::Typed;
 use std::path::Path;
@@ -29,10 +29,13 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
         let mut lines = Vec::new();
         for item in &module.items {
             match item {
-                Item::Func(f) if public(ast, *f) && !from_header(ast.funcs.span(*f)) => lines.push(func_line(ast, names, typed, *f)),
+                Item::Func(f) if public(ast, *f) && !from_header(ast.funcs.span(*f)) => {
+                    lines.push(func_line(ast, names, typed, *f))
+                }
                 Item::Struct(s)
                     if ast.structs[*s].visibility == Visibility::Public
-                        && !from_header(ast.structs.span(*s)) => {
+                        && !from_header(ast.structs.span(*s)) =>
+                {
                     lines.push(struct_line(ast, *s));
                 }
                 Item::Trait(t) if ast.traits[*t].visibility == Visibility::Public => {
@@ -40,7 +43,8 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                 }
                 Item::Const(c)
                     if ast.consts[*c].visibility == Visibility::Public
-                        && !from_header(ast.consts.span(*c)) => {
+                        && !from_header(ast.consts.span(*c)) =>
+                {
                     lines.push(const_line(ast, names, typed, *c));
                 }
                 Item::Impl(block) => {
@@ -81,7 +85,9 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
 /// Whether an item was read from a C header, `extern "c" from "stdio.h"`: C's, not the code's
 /// own. Its declarations are written as som, under a banner saying so.
 fn from_header(span: &Span) -> bool {
-    span.source.content().starts_with(crate::headers::IMPORTED_BANNER)
+    span.source
+        .content()
+        .starts_with(crate::headers::IMPORTED_BANNER)
 }
 
 fn public(ast: &Ast, f: Id<Func>) -> bool {
@@ -149,7 +155,12 @@ fn bound_text(ast: &Ast, bound: &Bound) -> String {
         BoundOn::PubFields => "@pub_fields ",
     };
     let args = (bound.args.iter().map(|&a| ast.type_text(a)))
-        .chain(bound.assoc.iter().map(|(n, t)| format!("{} = {}", n.name, ast.type_text(*t))))
+        .chain(
+            bound
+                .assoc
+                .iter()
+                .map(|(n, t)| format!("{} = {}", n.name, ast.type_text(*t))),
+        )
         .collect::<Vec<_>>();
     match args.is_empty() {
         true => format!("{on}{}", bound.trait_),
@@ -211,9 +222,8 @@ fn struct_line(ast: &Ast, s: Id<Struct>) -> String {
                     None => v.name.to_string(),
                 },
                 VariantKind::Tuple => {
-                    let types: Vec<String> = (v.fields.iter())
-                        .map(|f| ast.type_text(f.ty))
-                        .collect();
+                    let types: Vec<String> =
+                        (v.fields.iter()).map(|f| ast.type_text(f.ty)).collect();
                     format!("{}({})", v.name, types.join(", "))
                 }
                 VariantKind::Named => format!("{} {{ {} }}", v.name, named_fields(ast, &v.fields)),
@@ -221,7 +231,11 @@ fn struct_line(ast: &Ast, s: Id<Struct>) -> String {
             .collect();
         return match variants.is_empty() {
             true => format!("pub enum {}{generics}", strukt.name),
-            false => format!("pub enum {}{generics} {{ {} }}", strukt.name, variants.join(", ")),
+            false => format!(
+                "pub enum {}{generics} {{ {} }}",
+                strukt.name,
+                variants.join(", ")
+            ),
         };
     }
     let shown: Vec<&Field> = (strukt.fields.iter())
@@ -237,7 +251,11 @@ fn struct_line(ast: &Ast, s: Id<Struct>) -> String {
     if shown.len() < strukt.fields.len() {
         fields.push("..".into());
     }
-    format!("pub struct {}{generics} {{ {} }}", strukt.name, fields.join(", "))
+    format!(
+        "pub struct {}{generics} {{ {} }}",
+        strukt.name,
+        fields.join(", ")
+    )
 }
 
 /// `w: f32, h: f32`: the fields of an enum's variant, which are as visible as the enum.
@@ -263,10 +281,13 @@ fn trait_text(ast: &Ast, names: &Names, typed: &Typed, t: Id<Trait>) -> String {
     members.extend(
         (tr.aliases.iter()).map(|a| format!("    type {} = {}", a.name, ast.type_text(a.ty))),
     );
-    members.extend(
-        (tr.methods.iter()).map(|&m| format!("    {}", func_line(ast, names, typed, m))),
+    members
+        .extend((tr.methods.iter()).map(|&m| format!("    {}", func_line(ast, names, typed, m))));
+    let head = format!(
+        "pub trait {}{}{supers}",
+        tr.name,
+        generics_text(ast, &tr.generics)
     );
-    let head = format!("pub trait {}{}{supers}", tr.name, generics_text(ast, &tr.generics));
     match members.is_empty() {
         true => head,
         false => format!("{head} {{\n{}\n}}", members.join("\n")),
@@ -318,13 +339,18 @@ pub fn sources(ast: &Ast, root: &Path) -> Vec<(String, String)> {
             let path = Path::new(source.identifier());
             let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
             if !path.starts_with(&root)
-                || source.content().starts_with(crate::headers::IMPORTED_BANNER)
+                || source
+                    .content()
+                    .starts_with(crate::headers::IMPORTED_BANNER)
             {
                 continue;
             }
             let name = match path.strip_prefix(&root) {
                 Ok(name) if !name.as_os_str().is_empty() => name.to_path_buf(),
-                _ => path.file_name().map(Into::into).unwrap_or_else(|| path.clone()),
+                _ => path
+                    .file_name()
+                    .map(Into::into)
+                    .unwrap_or_else(|| path.clone()),
             };
             let name = name.to_string_lossy().replace('\\', "/");
             if !found.iter().any(|(known, _)| *known == name) {

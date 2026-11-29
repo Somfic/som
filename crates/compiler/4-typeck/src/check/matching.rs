@@ -305,7 +305,8 @@ impl Checker<'_> {
             let span = self.ast.patterns.span(arms[i].pattern);
             if (self.ast.reflected_bodies.iter()).any(|body| {
                 body.source.identifier() == span.source.identifier()
-                    && (body.start_offset..body.start_offset + body.length).contains(&span.start_offset)
+                    && (body.start_offset..body.start_offset + body.length)
+                        .contains(&span.start_offset)
             }) {
                 continue;
             }
@@ -370,7 +371,9 @@ impl Checker<'_> {
                 let shown = match &witness[0] {
                     Pat::Wild => format!("{name} {{ .. }}"),
                     // A variant, named with its enum's name: nothing says which enum it is.
-                    pat @ Pat::Ctor(Ctor::Variant(_), _) => format!("{name}::{}", self.render(pat, ty)),
+                    pat @ Pat::Ctor(Ctor::Variant(_), _) => {
+                        format!("{name}::{}", self.render(pat, ty))
+                    }
                     pat => self.render(pat, ty),
                 };
                 missing.push(format!("fail {shown}"));
@@ -888,7 +891,9 @@ impl Checker<'_> {
         let def = self.names.strukt(s);
         let strukt = &self.ast.structs[s];
         // Its type arguments, whatever `ty` says they are.
-        let args: Vec<TypeId> = (0..strukt.generics.len()).map(|_| self.u.fresh(VarKind::Any)).collect();
+        let args: Vec<TypeId> = (0..strukt.generics.len())
+            .map(|_| self.u.fresh(VarKind::Any))
+            .collect();
         let wanted = self.u.intern(Ty::Struct(def, args.clone()));
         if self.u.unify(ty, wanted).is_err() {
             self.pattern_mismatch(id, ty);
@@ -899,7 +904,11 @@ impl Checker<'_> {
         let field_tys: Vec<TypeId> = (0..strukt.fields.len())
             .map(|i| self.substitute(self.records.structs[s.id][i], &subst))
             .collect();
-        let PatternFields::Named { fields: given, rest } = fields else {
+        let PatternFields::Named {
+            fields: given,
+            rest,
+        } = fields
+        else {
             if !matches!(fields, PatternFields::Unit) || !strukt.fields.is_empty() {
                 self.errors.push(TypeError::WrongVariantForm {
                     name: strukt.name.name.to_string(),
@@ -930,7 +939,9 @@ impl Checker<'_> {
                         None => self.errors.push(TypeError::UnknownField {
                             ty: strukt.name.name.to_string(),
                             field: field.name.to_string(),
-                            available: (strukt.fields.iter()).map(|f| f.name.name.to_string()).collect(),
+                            available: (strukt.fields.iter())
+                                .map(|f| f.name.name.to_string())
+                                .collect(),
                             props: Vec::new(),
                             methods: Vec::new(),
                             span: field.span.clone(),

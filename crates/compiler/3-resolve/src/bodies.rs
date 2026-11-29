@@ -400,18 +400,25 @@ impl<'a> Resolver<'a> {
         }
         // `@fact result < .capacity`: `result` is what it gives.
         if !func.ensures.is_empty() {
-            let ident = Ident { name: som_lang::RESULT.into(), span: func.name.span.clone() };
+            let ident = Ident {
+                name: som_lang::RESULT.into(),
+                span: func.name.span.clone(),
+            };
             let result = self.define(&ident, DefKind::Result(id));
             self.names.set_result(id, result);
             self.in_scope(|r| {
-                (r.cx.scopes.last_mut()).expect("inside a scope").insert(som_lang::RESULT, result);
+                (r.cx.scopes.last_mut())
+                    .expect("inside a scope")
+                    .insert(som_lang::RESULT, result);
                 for clause in &func.ensures {
                     r.resolve_expr(clause.condition);
                 }
             });
         }
         for effect in &func.effects {
-            if let som_ast::EffectChange::SetTo(value) | som_ast::EffectChange::AddBy(value) = effect.change {
+            if let som_ast::EffectChange::SetTo(value) | som_ast::EffectChange::AddBy(value) =
+                effect.change
+            {
                 self.resolve_expr(value);
             }
         }
@@ -676,19 +683,30 @@ impl<'a> Resolver<'a> {
                 args.iter().for_each(|&a| self.resolve_expr(a));
             }
             // `T { @for f in T { … } }` over a generic `T`: each struct's copy.
-            Expr::Construct { args, .. } if let Some(per_type) = self.ast.per_type_constructs.get(&id) => {
+            Expr::Construct { args, .. }
+                if let Some(per_type) = self.ast.per_type_constructs.get(&id) =>
+            {
                 args.iter().for_each(|&arg| self.resolve_type(arg));
                 self.resolve_copies(per_type.arms.iter().map(|&(_, copy)| copy));
             }
             // A copy of one: the struct it's written for, whatever its name says here.
-            Expr::Construct { args, fields, base, .. } if let Some(&s) = self.ast.constructs_of.get(&id) => {
+            Expr::Construct {
+                args, fields, base, ..
+            } if let Some(&s) = self.ast.constructs_of.get(&id) => {
                 let def = self.names.strukt(s);
                 self.names.set_expr(id, def);
                 args.iter().for_each(|&arg| self.resolve_type(arg));
-                fields.iter().for_each(|(_, value)| self.resolve_expr(*value));
+                fields
+                    .iter()
+                    .for_each(|(_, value)| self.resolve_expr(*value));
                 base.iter().for_each(|&base| self.resolve_expr(base));
             }
-            Expr::Construct { ty, args, fields, base } => {
+            Expr::Construct {
+                ty,
+                args,
+                fields,
+                base,
+            } => {
                 self.bind_expr(id, ty, Expect::Struct);
                 args.iter().for_each(|&arg| self.resolve_type(arg));
                 fields
@@ -787,9 +805,7 @@ impl<'a> Resolver<'a> {
             }
             Pattern::Variant { path, fields } => {
                 let named = matches!(fields, PatternFields::Named { .. });
-                let a_struct = |r: &Self, def: DefId| {
-                    matches!(r.names.def(def).kind, DefKind::Struct(s) if !r.ast.structs[s].is_enum())
-                };
+                let a_struct = |r: &Self, def: DefId| matches!(r.names.def(def).kind, DefKind::Struct(s) if !r.ast.structs[s].is_enum());
                 // `geo::Point { x, y }`: a struct's fields, named through its module.
                 if named
                     && path.segments.len() > 1
@@ -832,7 +848,9 @@ impl<'a> Resolver<'a> {
     fn resolve_closure(&mut self, id: Id<Expr>, params: &'a [som_ast::Param], body: Id<Expr>) {
         let span = self.ast.exprs.span(id).clone();
         let module = self.cx.module;
-        let def = self.names.define("closure", DefKind::Closure(id), span, module);
+        let def = self
+            .names
+            .define("closure", DefKind::Closure(id), span, module);
         let depth = self.cx.scopes.len();
         self.cx.closures.push((id, depth));
         self.in_scope(|r| {
@@ -878,7 +896,10 @@ impl<'a> Resolver<'a> {
         let param = self.lookup(&param.name, Expect::Type)?;
         if !matches!(
             self.names.def(param).kind,
-            DefKind::TypeParam { .. } | DefKind::ImplParam { .. } | DefKind::StructParam { .. } | DefKind::TraitParam { .. }
+            DefKind::TypeParam { .. }
+                | DefKind::ImplParam { .. }
+                | DefKind::StructParam { .. }
+                | DefKind::TraitParam { .. }
         ) {
             return None;
         }
@@ -976,7 +997,10 @@ impl<'a> Resolver<'a> {
                 args.iter().for_each(|&arg| self.resolve_type(arg));
             }
             // `Open` in `File<Open>`: not a type, but one of an enum's variants, a value.
-            TypeExpr::Named { path, args } if args.is_empty() && let Some(variant) = self.variant_arg(path) => {
+            TypeExpr::Named { path, args }
+                if args.is_empty()
+                    && let Some(variant) = self.variant_arg(path) =>
+            {
                 self.names.set_type(id, variant);
             }
             TypeExpr::Named { path, args } => {

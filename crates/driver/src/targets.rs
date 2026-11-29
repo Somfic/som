@@ -820,7 +820,11 @@ impl CantRun {
                 unavailable.push(last);
             }
         }
-        let verb = if unavailable.len() == 1 { " is" } else { " are" };
+        let verb = if unavailable.len() == 1 {
+            " is"
+        } else {
+            " are"
+        };
         let mut d = Diagnostic::error(msg![
             Message::list(unavailable.iter().map(m::func), " and "),
             verb,

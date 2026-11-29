@@ -209,13 +209,21 @@ fn find_impl_within(
         let has = |b: DefId| {
             impls.lang.get(&b).is_some_and(|&lang| {
                 let ty = table.get(resolve(ty));
-                builtin_operator(ty, lang) || (lang == LangTrait::Copy && always_copied(impls, table, ty, resolve))
-            })
-                || find_impl_within(impls, table, b, ty, &[], resolve, depth + 1).is_some()
+                builtin_operator(ty, lang)
+                    || (lang == LangTrait::Copy && always_copied(impls, table, ty, resolve))
+            }) || find_impl_within(impls, table, b, ty, &[], resolve, depth + 1).is_some()
         };
         let meets = bounds.iter().all(|&b| has(b))
             && (info.fields.is_empty()
-                || fields_have(impls, table, &info.fields, info.seen_from.as_ref(), ty, resolve, depth));
+                || fields_have(
+                    impls,
+                    table,
+                    &info.fields,
+                    info.seen_from.as_ref(),
+                    ty,
+                    resolve,
+                    depth,
+                ));
         meets.then_some(found)
     })
 }
@@ -269,7 +277,10 @@ fn field_has(
         Ty::Pointer | Ty::Ptr(_) | Ty::Ref { .. } | Ty::Fn { .. } | Ty::FnItem(..) => false,
         Ty::Unit | Ty::Error => true,
         // A type parameter, `T` where the function says `T: Eq`.
-        Ty::Param(p) => impls.param_bounds.get(p).is_some_and(|b| b.contains(&trait_)),
+        Ty::Param(p) => impls
+            .param_bounds
+            .get(p)
+            .is_some_and(|b| b.contains(&trait_)),
         // `T?` compares as `T` does.
         Ty::Optional(inner) if lang == Some(LangTrait::Eq) => {
             field_has(impls, table, trait_, *inner, resolve, depth)
@@ -325,14 +336,26 @@ pub fn resolve_assoc(table: &mut TypeTable, impls: &Impls, ty: TypeId) -> TypeId
 /// Whether `ty` copies without an `impl Copy` for it: numbers, `bool`s, `char`s, pointers,
 /// references that don't change what they refer to, structs marked `copy`, and optionals and
 /// arrays of what copies. As the type checker's `is_copy` has it.
-fn always_copied(impls: &Impls, table: &TypeTable, ty: &Ty, resolve: &dyn Fn(TypeId) -> TypeId) -> bool {
+fn always_copied(
+    impls: &Impls,
+    table: &TypeTable,
+    ty: &Ty,
+    resolve: &dyn Fn(TypeId) -> TypeId,
+) -> bool {
     match ty {
-        Ty::Int(_) | Ty::Float(_) | Ty::Char | Ty::Bool | Ty::Pointer | Ty::Ref { mutable: false, .. } => true,
+        Ty::Int(_)
+        | Ty::Float(_)
+        | Ty::Char
+        | Ty::Bool
+        | Ty::Pointer
+        | Ty::Ref { mutable: false, .. } => true,
         Ty::Struct(def, _) => impls.copy_structs.contains(def),
         &Ty::Optional(inner) | &Ty::Array { element: inner, .. } => {
             let inner = resolve(inner);
             always_copied(impls, table, table.get(inner), resolve)
-                || copy_trait(impls).is_some_and(|copy| find_impl(impls, table, copy, inner, &[], resolve).is_some())
+                || copy_trait(impls).is_some_and(|copy| {
+                    find_impl(impls, table, copy, inner, &[], resolve).is_some()
+                })
         }
         _ => false,
     }
@@ -340,7 +363,11 @@ fn always_copied(impls: &Impls, table: &TypeTable, ty: &Ty, resolve: &dyn Fn(Typ
 
 /// The language's `Copy`, if the standard library is loaded.
 fn copy_trait(impls: &Impls) -> Option<DefId> {
-    impls.lang.iter().find(|&(_, &l)| l == LangTrait::Copy).map(|(&d, _)| d)
+    impls
+        .lang
+        .iter()
+        .find(|&(_, &l)| l == LangTrait::Copy)
+        .map(|(&d, _)| d)
 }
 
 pub fn builtin_operator(ty: &Ty, lang: LangTrait) -> bool {
@@ -348,7 +375,9 @@ pub fn builtin_operator(ty: &Ty, lang: LangTrait) -> bool {
         LangTrait::Add | LangTrait::Subtract | LangTrait::Multiply | LangTrait::Divide => {
             matches!(ty, Ty::Int(_) | Ty::Float(_))
         }
-        LangTrait::Negate => matches!(ty, Ty::Int(int) if int.is_signed()) || matches!(ty, Ty::Float(_)),
+        LangTrait::Negate => {
+            matches!(ty, Ty::Int(int) if int.is_signed()) || matches!(ty, Ty::Float(_))
+        }
         LangTrait::Compare => matches!(ty, Ty::Int(_) | Ty::Float(_) | Ty::Char),
         LangTrait::Eq => matches!(
             ty,
@@ -414,8 +443,7 @@ pub fn declared_in_trait(
     let som_resolve::DefKind::Trait(t) = names.def(trait_).kind else {
         return None;
     };
-    let declared = (ast.traits[t].methods.iter().copied())
-        .find(|&m| ast.same_method(m, func))?;
+    let declared = (ast.traits[t].methods.iter().copied()).find(|&m| ast.same_method(m, func))?;
     Some((trait_, declared))
 }
 
@@ -426,5 +454,6 @@ pub fn on_values(
     impls: &[ImplInfo],
     func: som_ast::Id<som_ast::Func>,
 ) -> bool {
-    declared_in_trait(ast, names, impls, func).is_none_or(|(_, declared)| ast.funcs[declared].on_values)
+    declared_in_trait(ast, names, impls, func)
+        .is_none_or(|(_, declared)| ast.funcs[declared].on_values)
 }

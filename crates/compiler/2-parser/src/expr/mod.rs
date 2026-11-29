@@ -88,7 +88,9 @@ impl Parser<'_> {
             // `then if condition else otherwise`, on one line: an `if` starting a line is a
             // statement of its own, after a forgotten `;`.
             // In a condition, `if` is a `for` loop's guard: `for x in xs if x > 0 { … }`.
-            TokenKind::If if !binds(Bp::CONDITIONAL.left) || self.on_new_line() || self.ctx.condition => {
+            TokenKind::If
+                if !binds(Bp::CONDITIONAL.left) || self.on_new_line() || self.ctx.condition =>
+            {
                 Some(Step::Stop)
             }
             TokenKind::If => self.parse_conditional(lhs, start),
@@ -97,12 +99,19 @@ impl Parser<'_> {
             TokenKind::Else if !binds(Bp::FALLBACK.left) => Some(Step::Stop),
             // `parse(text) else e => …`: what to do with why it failed.
             TokenKind::Else
-                if self.peek_nth(1) == TokenKind::Ident && self.peek_nth(2) == TokenKind::FatArrow =>
+                if self.peek_nth(1) == TokenKind::Ident
+                    && self.peek_nth(2) == TokenKind::FatArrow =>
             {
                 self.advance();
                 let name = self.parse_ident("a name for why it failed")?;
                 let span = name.span.clone();
-                let error = (self.ast.patterns).alloc(Pattern::Binding { name, mutable: false }, span);
+                let error = (self.ast.patterns).alloc(
+                    Pattern::Binding {
+                        name,
+                        mutable: false,
+                    },
+                    span,
+                );
                 self.advance();
                 let body = self.parse_expr_bp(Bp::FALLBACK.right)?;
                 let expr = Expr::Recover {
@@ -136,7 +145,9 @@ impl Parser<'_> {
             TokenKind::MinusEquals => self.parse_compound_assignment(BinOp::Subtract, lhs, start),
             TokenKind::StarEquals => self.parse_compound_assignment(BinOp::Multiply, lhs, start),
             TokenKind::SlashEquals => self.parse_compound_assignment(BinOp::Divide, lhs, start),
-            TokenKind::PercentageEquals => self.parse_compound_assignment(BinOp::Modulo, lhs, start),
+            TokenKind::PercentageEquals => {
+                self.parse_compound_assignment(BinOp::Modulo, lhs, start)
+            }
             TokenKind::As if !binds(Bp::AS) => Some(Step::Stop),
             TokenKind::As => {
                 self.advance();
@@ -243,7 +254,10 @@ impl Parser<'_> {
                     code(op.symbol().to_string() + "="),
                     " changes a variable, field or element"
                 ],
-                msg!["write it out: ", code(format!("target = target {} value", op.symbol()))],
+                msg![
+                    "write it out: ",
+                    code(format!("target = target {} value", op.symbol()))
+                ],
             );
             return Some(Step::Next(target));
         };

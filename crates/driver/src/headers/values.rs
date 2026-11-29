@@ -18,7 +18,10 @@ pub(super) enum CValue {
     Fields(Vec<CValue>),
     /// A constant som has a name for: an enum's, or a `static const`. `text` is that name,
     /// `WGPUTextureFormat::Undefined`.
-    Named { text: String, value: i128 },
+    Named {
+        text: String,
+        value: i128,
+    },
 }
 
 impl CValue {
@@ -42,13 +45,24 @@ pub(super) fn eval(node: &Value, known: &Known) -> Option<CValue> {
     match node["kind"].as_str()? {
         "IntegerLiteral" | "CharacterLiteral" => {
             let value = &node["value"];
-            value.as_str().and_then(|v| v.parse().ok()).or_else(|| value.as_i64().map(i128::from)).map(CValue::Int)
+            value
+                .as_str()
+                .and_then(|v| v.parse().ok())
+                .or_else(|| value.as_i64().map(i128::from))
+                .map(CValue::Int)
         }
         "FloatingLiteral" => node["value"].as_str()?.parse().ok().map(CValue::Float),
         "ImplicitValueInitExpr" => Some(CValue::Zero),
         "InitListExpr" => {
-            let items = node["inner"].as_array().map(Vec::as_slice).unwrap_or_default();
-            items.iter().map(|item| eval(item, known)).collect::<Option<_>>().map(CValue::Fields)
+            let items = node["inner"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            items
+                .iter()
+                .map(|item| eval(item, known))
+                .collect::<Option<_>>()
+                .map(CValue::Fields)
         }
         "ParenExpr" | "CompoundLiteralExpr" | "ConstantExpr" | "FullExpr" => eval(inner(0)?, known),
         "ImplicitCastExpr" | "CStyleCastExpr" => {
@@ -77,7 +91,10 @@ pub(super) fn eval(node: &Value, known: &Known) -> Option<CValue> {
             }
         }
         "BinaryOperator" => {
-            let (lhs, rhs) = (eval(inner(0)?, known)?.int()?, eval(inner(1)?, known)?.int()?);
+            let (lhs, rhs) = (
+                eval(inner(0)?, known)?.int()?,
+                eval(inner(1)?, known)?.int()?,
+            );
             let value = match node["opcode"].as_str()? {
                 "|" => lhs | rhs,
                 "&" => lhs & rhs,
@@ -103,7 +120,10 @@ pub(super) fn eval(node: &Value, known: &Known) -> Option<CValue> {
         "DeclRefExpr" => {
             let name = node["referencedDecl"]["name"].as_str()?;
             let (value, text) = known.get(name)?;
-            Some(CValue::Named { text: text.clone(), value: *value })
+            Some(CValue::Named {
+                text: text.clone(),
+                value: *value,
+            })
         }
         _ => None,
     }

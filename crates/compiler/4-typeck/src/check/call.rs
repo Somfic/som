@@ -242,10 +242,18 @@ impl Checker<'_> {
                 };
                 // Each candidate's own unknown for each untyped closure.
                 let found: Vec<TypeId> = (found.iter().zip(&untyped))
-                    .map(|(&ty, &untyped)| if untyped { self.u.fresh(VarKind::Any) } else { ty })
+                    .map(|(&ty, &untyped)| {
+                        if untyped {
+                            self.u.fresh(VarKind::Any)
+                        } else {
+                            ty
+                        }
+                    })
                     .collect();
-                let closures_fit = (args.iter().zip(&sig.params).zip(&found))
-                    .all(|((&arg, &param), &ty)| self.closure_fits(arg, ty, param, func, &type_args));
+                let closures_fit =
+                    (args.iter().zip(&sig.params).zip(&found)).all(|((&arg, &param), &ty)| {
+                        self.closure_fits(arg, ty, param, func, &type_args)
+                    });
                 let fits = count_ok
                     && owner_fits
                     && closures_fit
@@ -399,7 +407,10 @@ impl Checker<'_> {
     fn takes_literals_as_arrays(&self, sig: &Signature, found: &[TypeId]) -> bool {
         let mut any = false;
         for (&param, &arg) in sig.params.iter().zip(found) {
-            if !matches!(self.u.var_kind(self.u.shallow(arg)), Some(VarKind::Collection { .. })) {
+            if !matches!(
+                self.u.var_kind(self.u.shallow(arg)),
+                Some(VarKind::Collection { .. })
+            ) {
                 continue;
             }
             if !matches!(self.u.get(self.u.shallow(param)), Ty::Array { .. }) {
@@ -560,7 +571,8 @@ impl Checker<'_> {
     pub(super) fn check_trait_overloads(&mut self) {
         for (_, t) in self.ast.traits.iter() {
             for (i, &m) in t.methods.iter().enumerate() {
-                let Some(&previous) = t.methods[..i].iter().find(|&&p| self.ast.same_method(p, m)) else {
+                let Some(&previous) = t.methods[..i].iter().find(|&&p| self.ast.same_method(p, m))
+                else {
                     continue;
                 };
                 self.errors.push(TypeError::DuplicateOverload {

@@ -140,7 +140,9 @@ impl Checker<'_> {
                 body,
             } => self.infer_recover(*failable, *error, *body),
             Expr::Int(_) => self.u.fresh(VarKind::Int),
-            Expr::Char(c) => self.u.fresh(VarKind::Character { ascii: c.is_ascii() }),
+            Expr::Char(c) => self.u.fresh(VarKind::Character {
+                ascii: c.is_ascii(),
+            }),
             Expr::Float(_) => self.u.fresh(VarKind::Float),
             Expr::Bool(_) => bool,
             // A `str`, or a `cstr` where C needs one.
@@ -262,7 +264,9 @@ impl Checker<'_> {
             Expr::Index { object, index } => self.index(id, *object, *index),
 
             // `T { @for f in T { … } }` over a generic `T`: checked for each instance.
-            Expr::Construct { .. } if let Some(per_type) = self.ast.per_type_constructs.get(&id) => {
+            Expr::Construct { .. }
+                if let Some(per_type) = self.ast.per_type_constructs.get(&id) =>
+            {
                 self.infer_per_type_match(id, None, per_type)
             }
             Expr::Construct {

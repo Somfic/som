@@ -194,7 +194,10 @@ impl<'a> Resolver<'a> {
             Expect::Value => !kind.is_type() && !matches!(kind, DefKind::Trait(_)),
             // `Shape::Circle(1.0)` and `Shape::Rect { … }` make a variant.
             Expect::Func => matches!(kind, DefKind::Func(_) | DefKind::Variant { .. }),
-            Expect::Struct => matches!(kind, DefKind::Struct(_) | DefKind::Variant { .. } | DefKind::Distinct { .. }),
+            Expect::Struct => matches!(
+                kind,
+                DefKind::Struct(_) | DefKind::Variant { .. } | DefKind::Distinct { .. }
+            ),
             // A constant can be an array's length: `[i32; W]`.
             Expect::Type => kind.is_type() || matches!(kind, DefKind::Const(_)),
             Expect::Trait => matches!(kind, DefKind::Trait(_)),

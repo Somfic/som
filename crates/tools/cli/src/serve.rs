@@ -40,7 +40,12 @@ fn respond(mut stream: TcpStream, dir: &Path) -> std::io::Result<()> {
         return reply(&mut stream, "400 Bad Request", "text/plain", b"bad request");
     };
     if method != "GET" && method != "HEAD" {
-        return reply(&mut stream, "405 Method Not Allowed", "text/plain", b"only GET");
+        return reply(
+            &mut stream,
+            "405 Method Not Allowed",
+            "text/plain",
+            b"only GET",
+        );
     }
     let Some(path) = file(dir, target) else {
         return reply(&mut stream, "404 Not Found", "text/plain", b"not found");
@@ -60,11 +65,18 @@ fn file(dir: &Path, target: &str) -> Option<PathBuf> {
     let path = percent_decoded(path)?;
     let relative = Path::new(path.trim_start_matches('/'));
     // `..` would leave the folder.
-    if !relative.components().all(|c| matches!(c, Component::Normal(_))) {
+    if !relative
+        .components()
+        .all(|c| matches!(c, Component::Normal(_)))
+    {
         return None;
     }
     let path = dir.join(relative);
-    Some(if path.is_dir() { path.join("index.html") } else { path })
+    Some(if path.is_dir() {
+        path.join("index.html")
+    } else {
+        path
+    })
 }
 
 /// `text` with its `%20`s turned back into what they stand for.
@@ -87,7 +99,9 @@ pub fn percent_encoded(text: &str) -> String {
     let mut out = String::new();
     for b in text.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
             _ => out.push_str(&format!("%{b:02X}")),
         }
     }
@@ -149,6 +163,9 @@ mod tests {
     #[test]
     fn arguments_go_through_the_address() {
         assert_eq!(percent_encoded("a b&c=d/é"), "a%20b%26c%3Dd%2F%C3%A9");
-        assert_eq!(percent_decoded(&percent_encoded("a b&c=d/é")).unwrap(), "a b&c=d/é");
+        assert_eq!(
+            percent_decoded(&percent_encoded("a b&c=d/é")).unwrap(),
+            "a b&c=d/é"
+        );
     }
 }

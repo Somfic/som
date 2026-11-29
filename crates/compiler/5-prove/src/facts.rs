@@ -323,7 +323,10 @@ impl<P: Clone + PartialEq> Facts<P> {
 
     fn shift_known(&mut self, place: &P, n: i128) {
         let moved = |a: &Term<P>, b: &Term<P>, d: i128| -> Option<i128> {
-            let (up, down) = (matches!(a, Term::Place(p) if p == place), matches!(b, Term::Place(p) if p == place));
+            let (up, down) = (
+                matches!(a, Term::Place(p) if p == place),
+                matches!(b, Term::Place(p) if p == place),
+            );
             match (up, down) {
                 (true, false) => d.checked_add(n),
                 (false, true) => d.checked_sub(n),
@@ -429,7 +432,8 @@ impl<P: Clone + PartialEq> Facts<P> {
                     least == Some(above)
                         && self.facts.iter().any(|f| match &f.kind {
                             FactKind::Ne(x, y, d) => {
-                                (x == a && y == b && *d == above) || (x == b && y == a && *d == -above)
+                                (x == a && y == b && *d == above)
+                                    || (x == b && y == a && *d == -above)
                             }
                             _ => false,
                         })

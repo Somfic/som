@@ -65,8 +65,17 @@ impl Parser<'_> {
                 let span = start.merge(self.ast.exprs.span(condition));
                 self.error_at(
                     span,
-                    msg!["an ", code("@if"), " around items can only ask which system it is"],
-                    msg!["like ", code("@if WEB"), " or ", code("@if OS == Os::Windows")],
+                    msg![
+                        "an ",
+                        code("@if"),
+                        " around items can only ask which system it is"
+                    ],
+                    msg![
+                        "like ",
+                        code("@if WEB"),
+                        " or ",
+                        code("@if OS == Os::Windows")
+                    ],
                 );
                 false
             });

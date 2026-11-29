@@ -63,7 +63,9 @@ pub fn layout(mir: &Mir, ty: TypeId) -> Option<Layout> {
                 parts: vec![(types.pointer, 0), (usize, mir.pointer_bytes)],
             })
         }
-        Ty::Pointer | Ty::Ptr(_) | Ty::CStr | Ty::Ref { .. } | Ty::Fn { .. } => scalar(mir.pointer_bytes),
+        Ty::Pointer | Ty::Ptr(_) | Ty::CStr | Ty::Ref { .. } | Ty::Fn { .. } => {
+            scalar(mir.pointer_bytes)
+        }
         Ty::Struct(def, args) if mir.struct_def(*def, args).handle => scalar(mir.pointer_bytes),
         Ty::Struct(def, args) => {
             let s = mir.struct_def(*def, args);
@@ -173,4 +175,3 @@ pub fn layout(mir: &Mir, ty: TypeId) -> Option<Layout> {
         _ => None,
     }
 }
-

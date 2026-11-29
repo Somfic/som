@@ -106,7 +106,8 @@ impl Checker<'_> {
             self.records.fn_pointers.insert(expr);
             return true;
         }
-        if self.from_conversion(expr, expected, found) || self.collect_conversion(expr, expected, found)
+        if self.from_conversion(expr, expected, found)
+            || self.collect_conversion(expr, expected, found)
         {
             return true;
         }
@@ -144,8 +145,9 @@ impl Checker<'_> {
         let DefKind::Func(func) = self.names.def(def).kind else {
             return None;
         };
-        let subst: Vec<(DefId, TypeId)> =
-            (self.names.type_params(func).iter().copied()).zip(args.iter().copied()).collect();
+        let subst: Vec<(DefId, TypeId)> = (self.names.type_params(func).iter().copied())
+            .zip(args.iter().copied())
+            .collect();
         let sig = &self.sigs[func.id];
         let (params, ret) = (sig.params.clone(), sig.ret);
         let params = params
@@ -282,7 +284,10 @@ impl Checker<'_> {
             Ty::Struct(def, _) => match self.names.def(def).kind {
                 DefKind::Struct(s) => self.ast.structs[s].copy || self.implements_copy(def),
                 // As the type it's made like does.
-                DefKind::Distinct { .. } => self.distinct.get(&def).is_none_or(|&inner| self.is_copy(inner)),
+                DefKind::Distinct { .. } => self
+                    .distinct
+                    .get(&def)
+                    .is_none_or(|&inner| self.is_copy(inner)),
                 _ => true,
             },
             Ty::Ref { mutable: true, .. } | Ty::Dyn(..) => false,

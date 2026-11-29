@@ -48,7 +48,9 @@ pub(super) fn complete(request: &Request) -> Option<Vec<CompletionItem>> {
 fn add_trait_methods(request: &Request, t: TypeId, items: &mut Vec<CompletionItem>) {
     let a = request.a;
     // Then `where` of a `List`, which calls it on what its `iter` makes.
-    let methods = trait_methods_of(a, t).into_iter().chain(auto_iter_methods_of(a, t));
+    let methods = trait_methods_of(a, t)
+        .into_iter()
+        .chain(auto_iter_methods_of(a, t));
     for (method, signature) in methods {
         let name = a.ast.funcs[method].name.name.to_string();
         if !takes_self(a, method) || items.iter().any(|item| item.label == name) {

@@ -42,7 +42,10 @@ impl Checker<'_> {
     /// What the function `fail` or `?` is in gives, if it can fail: its `T`. A closure's not
     /// said yet becomes one that can.
     fn failing_function(&mut self, at: Id<Expr>, what: &'static str) -> Option<TypeId> {
-        let (ret, from) = self.returns.clone().expect("expressions are inside a function");
+        let (ret, from) = self
+            .returns
+            .clone()
+            .expect("expressions are inside a function");
         if let Some(ok) = self.outcome_inner(ret) {
             return Some(ok);
         }
@@ -101,7 +104,8 @@ impl Checker<'_> {
             return ok;
         }
         if *self.u.shallow_ty(found) != Ty::Error {
-            let in_failable = (self.returns.clone()).is_some_and(|(ret, _)| self.outcome_inner(ret).is_some());
+            let in_failable =
+                (self.returns.clone()).is_some_and(|(ret, _)| self.outcome_inner(ret).is_some());
             self.errors.push(TypeError::NotFailable {
                 what,
                 ty: self.describe(found),
@@ -114,7 +118,12 @@ impl Checker<'_> {
     }
 
     /// `value else fallback` of a `T!`: the `T`, or `fallback` in its place.
-    pub(super) fn infer_failable_fallback(&mut self, failable: Id<Expr>, ok: TypeId, fallback: Id<Expr>) -> TypeId {
+    pub(super) fn infer_failable_fallback(
+        &mut self,
+        failable: Id<Expr>,
+        ok: TypeId,
+        fallback: Id<Expr>,
+    ) -> TypeId {
         let from = self.span(failable);
         self.expect(fallback, ok, Some(from));
         ok
@@ -187,7 +196,11 @@ impl Checker<'_> {
     fn failed_pattern(&mut self, inner: Id<Pattern>, by_ref: Option<bool>) -> (Failed, Pat) {
         let ast = self.ast;
         let kind = match &ast.patterns[inner] {
-            Pattern::Variant { .. } => match self.names.pattern(inner).map(|d| (d, &self.names.def(d).kind)) {
+            Pattern::Variant { .. } => match self
+                .names
+                .pattern(inner)
+                .map(|d| (d, &self.names.def(d).kind))
+            {
                 Some((_, DefKind::Variant { strukt, .. })) => Some(self.names.strukt(*strukt)),
                 Some((def, DefKind::Struct(_))) => Some(def),
                 _ => None,
@@ -196,7 +209,10 @@ impl Checker<'_> {
         };
         let Some(def) = kind else {
             // `fail e`, `fail _`: the `Error` itself.
-            if !matches!(ast.patterns[inner], Pattern::Wildcard | Pattern::Binding { .. }) {
+            if !matches!(
+                ast.patterns[inner],
+                Pattern::Wildcard | Pattern::Binding { .. }
+            ) {
                 self.errors.push(TypeError::FailedPatternNotAType {
                     span: ast.patterns.span(inner).clone(),
                 });

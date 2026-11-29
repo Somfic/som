@@ -45,9 +45,15 @@ impl Checker<'_> {
             return to;
         }
         let replaced = match self.u.get(ty).clone() {
-            Ty::Ref { mutable, to: inner } => Ty::Ref { mutable, to: self.replaced(inner, from, to) },
+            Ty::Ref { mutable, to: inner } => Ty::Ref {
+                mutable,
+                to: self.replaced(inner, from, to),
+            },
             Ty::Optional(inner) => Ty::Optional(self.replaced(inner, from, to)),
-            Ty::Array { element, len } => Ty::Array { element: self.replaced(element, from, to), len },
+            Ty::Array { element, len } => Ty::Array {
+                element: self.replaced(element, from, to),
+                len,
+            },
             _ => return ty,
         };
         self.u.intern(replaced)
@@ -56,26 +62,36 @@ impl Checker<'_> {
     /// `a op b` where either is a distinct type: as the type it's made like, with the other
     /// the same distinct type or a number; what that gives, if it's the type it's made like,
     /// is the distinct type again. `None` if neither is.
-    pub(super) fn distinct_binary(&mut self, id: Id<Expr>, op: BinOp, lhs: TypeId, rhs: TypeId) -> Option<TypeId> {
+    pub(super) fn distinct_binary(
+        &mut self,
+        id: Id<Expr>,
+        op: BinOp,
+        lhs: TypeId,
+        rhs: TypeId,
+    ) -> Option<TypeId> {
         let (left, right) = (self.distinct_of(lhs), self.distinct_of(rhs));
         let (ty, def, inner) = left.or(right)?;
         let number = |c: &Self, t: TypeId| {
             matches!(c.u.shallow_ty(t), Ty::Int(_) | Ty::Float(_) | Ty::Error)
-                || matches!(c.u.var_kind(t), Some(VarKind::Int | VarKind::Integer | VarKind::Float))
+                || matches!(
+                    c.u.var_kind(t),
+                    Some(VarKind::Int | VarKind::Integer | VarKind::Float)
+                )
         };
-        let as_inner = |c: &mut Self, t: TypeId, other: Option<(TypeId, DefId, TypeId)>| -> Option<TypeId> {
-            match other {
-                Some((_, d, i)) if d == def => Some(i),
-                Some(_) => None,
-                None if number(c, t) => Some(t),
-                // Not known yet: the same distinct type.
-                None if c.u.var_kind(t) == Some(VarKind::Any) => {
-                    let _ = c.u.unify(t, ty);
-                    Some(inner)
+        let as_inner =
+            |c: &mut Self, t: TypeId, other: Option<(TypeId, DefId, TypeId)>| -> Option<TypeId> {
+                match other {
+                    Some((_, d, i)) if d == def => Some(i),
+                    Some(_) => None,
+                    None if number(c, t) => Some(t),
+                    // Not known yet: the same distinct type.
+                    None if c.u.var_kind(t) == Some(VarKind::Any) => {
+                        let _ = c.u.unify(t, ty);
+                        Some(inner)
+                    }
+                    None => None,
                 }
-                None => None,
-            }
-        };
+            };
         let (Some(l), Some(r)) = (as_inner(self, lhs, left), as_inner(self, rhs, right)) else {
             self.invalid_operands(id, op, lhs, rhs);
             return Some(self.u.table.error);
@@ -83,7 +99,11 @@ impl Checker<'_> {
         let result = self.binary(id, op, l, r);
         let inner_norm = self.u.normalize(inner);
         let result_norm = self.u.normalize(result);
-        Some(if result_norm == inner_norm { ty } else { result })
+        Some(if result_norm == inner_norm {
+            ty
+        } else {
+            result
+        })
     }
 
     /// `-colour`: as the type it's made like, giving the distinct type again.
@@ -110,7 +130,10 @@ impl Checker<'_> {
         let (f, t) = (self.u.normalize(f), self.u.normalize(t));
         // A number written out, `27 as Format`, is one of the type it's made like.
         let literal = |c: &Self, ty: TypeId| {
-            matches!(c.u.var_kind(ty), Some(VarKind::Int | VarKind::Integer | VarKind::Float))
+            matches!(
+                c.u.var_kind(ty),
+                Some(VarKind::Int | VarKind::Integer | VarKind::Float)
+            )
         };
         if literal(self, f) && matches!(self.u.shallow_ty(t), Ty::Int(_) | Ty::Float(_)) {
             let _ = self.u.unify(f, t);
@@ -162,11 +185,17 @@ impl Checker<'_> {
 
     /// `ty`'s distinct type `def` made like `inner`, with its arguments: `Vector<4, f32>` of
     /// `Color<4>`.
-    pub(super) fn distinct_inner_of(&mut self, def: DefId, args: &[TypeId], inner: TypeId) -> TypeId {
+    pub(super) fn distinct_inner_of(
+        &mut self,
+        def: DefId,
+        args: &[TypeId],
+        inner: TypeId,
+    ) -> TypeId {
         let Some((params, _)) = self.distinct_params.get(&def) else {
             return inner;
         };
-        let subst: Vec<(DefId, TypeId)> = params.iter().copied().zip(args.iter().copied()).collect();
+        let subst: Vec<(DefId, TypeId)> =
+            params.iter().copied().zip(args.iter().copied()).collect();
         self.substitute(inner, &subst)
     }
 

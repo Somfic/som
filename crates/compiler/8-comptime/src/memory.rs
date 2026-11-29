@@ -78,7 +78,9 @@ pub(crate) fn encode(mir: &Mir, value: &Value, ty: TypeId) -> Option<Vec<Byte>> 
             }
             bytes
         }
-        Value::Func(f) => (0..mir.pointer_bytes as u8).map(|n| Byte::Func(*f, n)).collect(),
+        Value::Func(f) => (0..mir.pointer_bytes as u8)
+            .map(|n| Byte::Func(*f, n))
+            .collect(),
     })
 }
 
@@ -193,7 +195,9 @@ pub fn struct_layouts(mir: &Mir) -> String {
             Ty::Float(float) => float.name().to_string(),
             Ty::Bool => "bool".into(),
             Ty::Char => "u32".into(),
-            Ty::Ref { to, .. } if matches!(mir.types.get(*to), Ty::Slice(_) | Ty::Str) => "?".into(),
+            Ty::Ref { to, .. } if matches!(mir.types.get(*to), Ty::Slice(_) | Ty::Str) => {
+                "?".into()
+            }
             Ty::Pointer | Ty::Ptr(_) | Ty::CStr | Ty::Ref { .. } | Ty::Fn { .. } => "ptr".into(),
             Ty::Struct(def, args) => {
                 let s = mir.struct_def(*def, args);
@@ -210,7 +214,11 @@ pub fn struct_layouts(mir: &Mir) -> String {
     };
     let mut out = format!("{{\"pointer\":{},\"structs\":{{", mir.pointer_bytes);
     let mut first = true;
-    for s in mir.structs.iter().filter(|s| s.args.is_empty() && s.variants.is_none() && !s.handle) {
+    for s in mir
+        .structs
+        .iter()
+        .filter(|s| s.args.is_empty() && s.variants.is_none() && !s.handle)
+    {
         let Some(ty) = mir.types.find(&Ty::Struct(s.def, Vec::new())) else {
             continue;
         };
@@ -222,7 +230,9 @@ pub fn struct_layouts(mir: &Mir) -> String {
             .map(|((name, ty), &(_, offset))| {
                 let kind = match mir.types.get(*ty) {
                     Ty::Array { element, len } => match mir.types.get(*len) {
-                        Ty::Value(som_mir::Value::Int(n)) => format!("{}[{n}]", field_type(*element)),
+                        Ty::Value(som_mir::Value::Int(n)) => {
+                            format!("{}[{n}]", field_type(*element))
+                        }
                         _ => "?".into(),
                     },
                     _ => field_type(*ty),

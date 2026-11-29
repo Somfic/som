@@ -42,7 +42,10 @@ pub fn file_changes(before: &[(String, String)], now: &[(String, String)]) -> Ve
     names.sort();
     names.dedup();
     let hash = |sources: &'_ [(String, String)], name: &String| {
-        sources.iter().find(|(known, _)| known == name).map(|(_, h)| h.clone())
+        sources
+            .iter()
+            .find(|(known, _)| known == name)
+            .map(|(_, h)| h.clone())
     };
     (names.into_iter())
         .filter_map(|name| match (hash(before, name), hash(now, name)) {
@@ -109,7 +112,9 @@ fn adds_to_existing_trait(change: &Change, changes: &[Change]) -> bool {
 /// `pub fn push<T>(…)`, `pub struct Point` for `pub struct Point { … }`.
 fn item_name(line: &str) -> &str {
     let line = line.trim_start();
-    let end = line.find(['(', '<', '{', ':', '@', '=']).unwrap_or(line.len());
+    let end = line
+        .find(['(', '<', '{', ':', '@', '='])
+        .unwrap_or(line.len());
     line[..end].trim_end()
 }
 
@@ -163,7 +168,11 @@ fn entries(text: &str) -> Vec<Entry> {
 type Key = (String, Option<String>, String);
 
 fn key(entry: &Entry) -> Key {
-    (entry.module.clone(), entry.owner.clone(), entry.name().to_string())
+    (
+        entry.module.clone(),
+        entry.owner.clone(),
+        entry.name().to_string(),
+    )
 }
 
 /// What changed from `before` to `after`, two dumps written by `api`, in the order the
@@ -197,7 +206,11 @@ pub fn api_changes(before: &str, after: &str) -> Vec<Change> {
         });
         let paired = old.len().min(new.len());
         let (gone, kept) = (old.split_off(paired), new.split_off(paired));
-        changes.extend(old.into_iter().zip(new).map(|(old, new)| Change::Changed { old, new }));
+        changes.extend(
+            old.into_iter()
+                .zip(new)
+                .map(|(old, new)| Change::Changed { old, new }),
+        );
         changes.extend(gone.into_iter().map(Change::Removed));
         changes.extend(kept.into_iter().map(Change::Added));
     }
@@ -264,7 +277,11 @@ pub fn with_build(version: &str, build: &str) -> Option<String> {
 /// is the next of them, `rc.1` then `rc.2`, whatever changed. Build metadata is dropped.
 /// `None` if `version` isn't `major.minor.patch`, with either after it.
 pub fn next_version(version: &str, changes: &[Change]) -> Option<String> {
-    let Version { numbers: [major, minor, patch], pre, .. } = Version::parse(version)?;
+    let Version {
+        numbers: [major, minor, patch],
+        pre,
+        ..
+    } = Version::parse(version)?;
     if let Some(pre) = pre {
         let (label, last) = pre.rsplit_once('.').unwrap_or(("", pre));
         let next = match last.parse::<u64>() {
@@ -302,7 +319,11 @@ pub fn next_prerelease(version: &str, changes: &[Change], label: &str) -> Option
     if !identifiers(label) {
         return None;
     }
-    let Version { numbers: [major, minor, patch], pre, .. } = Version::parse(version)?;
+    let Version {
+        numbers: [major, minor, patch],
+        pre,
+        ..
+    } = Version::parse(version)?;
     let Some(pre) = pre else {
         return Some(format!("{}-{label}.1", next_version(version, changes)?));
     };
@@ -369,7 +390,9 @@ fn grouped(changes: &[Change]) -> Vec<Group> {
             }
         };
         let indent = if entry.owner.is_some() { "    " } else { " " };
-        let lines = lines.into_iter().map(|(sign, line)| format!("{sign}{indent}{line}"));
+        let lines = lines
+            .into_iter()
+            .map(|(sign, line)| format!("{sign}{indent}{line}"));
         groups[at].lines.extend(lines);
         groups[at].to_trait |= adds_to_existing_trait(change, changes);
     }
@@ -516,7 +539,9 @@ pub trait Show {
         let before = "impl A {\n    pub fn f()\n}\nimpl B {\n    pub fn f()\n}\n";
         let after = "impl A {\n    pub fn f()\n}\nimpl B {\n}\n";
         let changes = api_changes(before, after);
-        assert!(matches!(&changes[..], [Change::Removed(e)] if e.owner.as_deref() == Some("impl B")));
+        assert!(
+            matches!(&changes[..], [Change::Removed(e)] if e.owner.as_deref() == Some("impl B"))
+        );
     }
 
     #[test]
@@ -532,7 +557,13 @@ pub trait Show {
 
     #[test]
     fn adding_to_a_trait_is_breaking() {
-        let changes = api_changes(BEFORE, &BEFORE.replace("    pub fn show(self: &Self)\n", "    pub fn show(self: &Self)\n    pub fn hide(self: &Self)\n"));
+        let changes = api_changes(
+            BEFORE,
+            &BEFORE.replace(
+                "    pub fn show(self: &Self)\n",
+                "    pub fn show(self: &Self)\n    pub fn hide(self: &Self)\n",
+            ),
+        );
         assert_eq!(next_version("1.2.3", &changes).as_deref(), Some("2.0.0"));
     }
 
@@ -569,7 +600,11 @@ pub trait Show {
                 true => api_changes("", "pub fn g()\n"),
                 false => removed.clone(),
             };
-            assert_eq!(next_version(version, &changes).as_deref(), Some(next), "{version}");
+            assert_eq!(
+                next_version(version, &changes).as_deref(),
+                Some(next),
+                "{version}"
+            );
         }
         assert_eq!(next_version("1.2.3-", &[]), None);
         assert_eq!(next_version("1.2.3+", &[]), None);
@@ -585,10 +620,19 @@ pub trait Show {
         assert_eq!(next("1.2.3", &removed, "rc").as_deref(), Some("2.0.0-rc.1"));
         assert_eq!(next("1.2.3", &added, "rc").as_deref(), Some("1.3.0-rc.1"));
         assert_eq!(next("1.2.3", &[], "beta").as_deref(), Some("1.2.4-beta.1"));
-        assert_eq!(next("2.0.0-rc.1", &removed, "rc").as_deref(), Some("2.0.0-rc.2"));
-        assert_eq!(next("2.0.0-rc.2", &removed, "beta").as_deref(), Some("2.0.0-beta.1"));
+        assert_eq!(
+            next("2.0.0-rc.1", &removed, "rc").as_deref(),
+            Some("2.0.0-rc.2")
+        );
+        assert_eq!(
+            next("2.0.0-rc.2", &removed, "beta").as_deref(),
+            Some("2.0.0-beta.1")
+        );
         assert_eq!(next("2.0.0-rc", &[], "rc").as_deref(), Some("2.0.0-rc.1"));
-        assert_eq!(next("2.0.0-rc.1+sha", &[], "rc").as_deref(), Some("2.0.0-rc.2"));
+        assert_eq!(
+            next("2.0.0-rc.1+sha", &[], "rc").as_deref(),
+            Some("2.0.0-rc.2")
+        );
         assert_eq!(next("1.2.3", &[], "r c"), None);
         assert_eq!(next("1.2", &[], "rc"), None);
         assert!(is_label("rc") && is_label("sha.5-1") && !is_label("") && !is_label("a b"));
@@ -597,8 +641,16 @@ pub trait Show {
     #[test]
     fn source_fingerprints_are_read_diffed_and_not_items() {
         let pair = |name: &str, hash: &str| (name.to_string(), hash.to_string());
-        let before = vec![pair("a.som", "1"), pair("b file.som", "2"), pair("gone.som", "3")];
-        let now = vec![pair("a.som", "1"), pair("b file.som", "9"), pair("new.som", "4")];
+        let before = vec![
+            pair("a.som", "1"),
+            pair("b file.som", "2"),
+            pair("gone.som", "3"),
+        ];
+        let now = vec![
+            pair("a.som", "1"),
+            pair("b file.som", "9"),
+            pair("new.som", "4"),
+        ];
         let text = format!("version 1.0.0\n{}{BEFORE}", sources_lines(&before));
         assert_eq!(dump_sources(&text), Some(before.clone()));
         assert_eq!(dump_sources(BEFORE), None);
@@ -622,7 +674,10 @@ pub trait Show {
     #[test]
     fn with_the_api_as_it_was_the_changelog_lists_the_files() {
         let files = ["`a.som`".to_string(), "`b.som` (new)".to_string()];
-        assert_eq!(changelog(&[], &files), "### Changed files\n\n- `a.som`\n- `b.som` (new)\n");
+        assert_eq!(
+            changelog(&[], &files),
+            "### Changed files\n\n- `a.som`\n- `b.som` (new)\n"
+        );
     }
 
     #[test]
@@ -630,7 +685,8 @@ pub trait Show {
         let new = api_changes("", "pub trait Show\nimpl Show {\n}\n");
         assert!(!new.iter().any(|c| adds_to_existing_trait(c, &new)));
         let dump = "pub trait Show {\n    pub fn show(self: &Self)\n}\n";
-        let grown = "pub trait Show {\n    pub fn show(self: &Self)\n    pub fn hide(self: &Self)\n}\n";
+        let grown =
+            "pub trait Show {\n    pub fn show(self: &Self)\n    pub fn hide(self: &Self)\n}\n";
         let brand_new = api_changes("pub fn f()\n", &format!("pub fn f()\n{dump}"));
         assert_eq!(next_version("1.2.3", &brand_new).as_deref(), Some("1.3.0"));
         let added_to = api_changes(dump, grown);
@@ -642,7 +698,13 @@ pub trait Show {
 
     #[test]
     fn a_first_release_lists_all_of_the_api_as_added() {
-        let text = changelog(&api_changes("", "mod som::io\npub fn println<T>(value: T)\nimpl Hasher {\n    pub fn new() -> Hasher\n}\n"), &[]);
+        let text = changelog(
+            &api_changes(
+                "",
+                "mod som::io\npub fn println<T>(value: T)\nimpl Hasher {\n    pub fn new() -> Hasher\n}\n",
+            ),
+            &[],
+        );
         assert_eq!(
             text,
             "### `som::io`\n\n```diff\n+ pub fn println<T>(value: T)\n impl Hasher {\n+    pub fn new() -> Hasher\n }\n```\n"
@@ -655,7 +717,10 @@ pub trait Show {
         assert_eq!(release("1.2.3-rc.1+abc").as_deref(), Some("1.2.3-rc.1"));
         assert_eq!(release("1.2.3").as_deref(), Some("1.2.3"));
         assert_eq!(release("x"), None);
-        assert_eq!(with_build("1.2.4", "sha.abc-1").as_deref(), Some("1.2.4+sha.abc-1"));
+        assert_eq!(
+            with_build("1.2.4", "sha.abc-1").as_deref(),
+            Some("1.2.4+sha.abc-1")
+        );
         assert_eq!(with_build("1.2.4+old", "new").as_deref(), Some("1.2.4+new"));
         assert_eq!(with_build("1.2.4", "a b"), None);
         assert_eq!(with_build("1.2.4", ""), None);

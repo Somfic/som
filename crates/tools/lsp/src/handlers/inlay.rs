@@ -471,10 +471,7 @@ mod tests {
         // Not `n`, whose type is written.
         assert_eq!(
             labels(closure_param_hints(&analysis, &file)),
-            [
-                (3, 28, ": &&i32".to_string()),
-                (4, 12, ": i32".to_string()),
-            ]
+            [(3, 28, ": &&i32".to_string()), (4, 12, ": i32".to_string()),]
         );
     }
 
@@ -487,7 +484,13 @@ mod tests {
         std::fs::write(&main, text).unwrap();
         let analysis = som_driver::analyze(dir.path(), &som_driver::Options::default());
         let file = main.to_string_lossy();
-        assert_eq!(labels(inlay_hints(&analysis, &file)).iter().filter(|(.., l)| l.starts_with('.')).count(), 0);
+        assert_eq!(
+            labels(inlay_hints(&analysis, &file))
+                .iter()
+                .filter(|(.., l)| l.starts_with('.'))
+                .count(),
+            0
+        );
     }
 
     #[test]

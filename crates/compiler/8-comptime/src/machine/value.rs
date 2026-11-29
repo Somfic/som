@@ -1,9 +1,9 @@
 use super::{Machine, Unkeepable};
 use crate::memory::Byte;
-use som_mir::layout;
 use crate::numbers::{bounds, constant, round, shift, traps, wrap};
 use crate::*;
 use som_base::Span;
+use som_mir::layout;
 
 impl Machine<'_, '_> {
     /// What a `Failure` value says failed: `@unreachable`, or `@fail`'s message.
@@ -353,7 +353,9 @@ impl Machine<'_, '_> {
                 BinOp::BitAnd => Value::Int(wrap(a & b, *int, self.pointer())),
                 BinOp::BitOr => Value::Int(wrap(a | b, *int, self.pointer())),
                 BinOp::BitXor => Value::Int(wrap(a ^ b, *int, self.pointer())),
-                BinOp::ShiftLeft | BinOp::ShiftRight => Value::Int(shift(op, a, b, *int, self.pointer())),
+                BinOp::ShiftLeft | BinOp::ShiftRight => {
+                    Value::Int(shift(op, a, b, *int, self.pointer()))
+                }
                 BinOp::LessThan => Value::Bool(a < b),
                 BinOp::GreaterThan => Value::Bool(a > b),
                 BinOp::LessThanOrEqual => Value::Bool(a <= b),

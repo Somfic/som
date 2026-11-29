@@ -65,9 +65,10 @@ impl Checker<'_> {
     /// Two different closures, one where the other is wanted: "a closure" and "a closure"
     /// says nothing, so it says they're each a type, and where the one wanted was written.
     fn other_closure(&self, expected: TypeId, found: TypeId, span: Span) -> Option<TypeError> {
-        let (Ty::Closure(wanted, _), Ty::Closure(given, _)) =
-            (self.u.shallow_ty(expected).clone(), self.u.shallow_ty(found).clone())
-        else {
+        let (Ty::Closure(wanted, _), Ty::Closure(given, _)) = (
+            self.u.shallow_ty(expected).clone(),
+            self.u.shallow_ty(found).clone(),
+        ) else {
             return None;
         };
         if wanted == given {
@@ -82,7 +83,8 @@ impl Checker<'_> {
 
     /// A closure capturing something where a `fn(…)` is expected, which it'd be if it didn't.
     fn captures_for_fn(&self, expected: TypeId, found: TypeId, span: Span) -> Option<TypeError> {
-        let (Ty::Fn { .. }, Ty::Closure(def, _)) = (self.u.shallow_ty(expected), self.u.shallow_ty(found))
+        let (Ty::Fn { .. }, Ty::Closure(def, _)) =
+            (self.u.shallow_ty(expected), self.u.shallow_ty(found))
         else {
             return None;
         };
@@ -313,10 +315,17 @@ impl Checker<'_> {
             let kept_end = kept.start_offset + kept.length;
             // `&(v * -1.0)`: its parentheses go too.
             let edits = vec![
-                (Span::from_range(span.start_offset..kept.start_offset, source.clone()), String::new()),
+                (
+                    Span::from_range(span.start_offset..kept.start_offset, source.clone()),
+                    String::new(),
+                ),
                 (Span::from_range(kept_end..end, source), String::new()),
             ];
-            let borrow = if span.get_text().starts_with("&mut") { "&mut" } else { "&" };
+            let borrow = if span.get_text().starts_with("&mut") {
+                "&mut"
+            } else {
+                "&"
+            };
             return Some(Fix {
                 title: msg![
                     "pass it without the ",

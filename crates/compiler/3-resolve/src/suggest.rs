@@ -112,9 +112,12 @@ impl Resolver<'_> {
         if expect != Expect::Func {
             return None;
         }
-        let ty = ["f32", "f64", "i32", "i64", "u32", "u64", "usize"].into_iter().find(|ty| {
-            (self.names.primitives_named(ty)).is_some_and(|owner| self.names.method(owner, name).is_some())
-        })?;
+        let ty = ["f32", "f64", "i32", "i64", "u32", "u64", "usize"]
+            .into_iter()
+            .find(|ty| {
+                (self.names.primitives_named(ty))
+                    .is_some_and(|owner| self.names.method(owner, name).is_some())
+            })?;
         let help = msg![
             code(name),
             " is a method of ",
@@ -173,7 +176,9 @@ impl Resolver<'_> {
                 [name, snake.as_str()]
                     .into_iter()
                     .find(|n| {
-                        items.get(n).is_some_and(|&d| self.fits(d, expect) && !self.hidden_foreign(d, index))
+                        items.get(n).is_some_and(|&d| {
+                            self.fits(d, expect) && !self.hidden_foreign(d, index)
+                        })
                     })
                     .map(|found| (module, found))
             })?;
@@ -333,10 +338,16 @@ impl Resolver<'_> {
             return None;
         }
         let m = (self.modules.items.iter().enumerate())
-            .find(|(m, items)| *m != self.cx.module && items.get(name).is_some_and(|&d| self.fits(d, Expect::Func)))
+            .find(|(m, items)| {
+                *m != self.cx.module && items.get(name).is_some_and(|&d| self.fits(d, Expect::Func))
+            })
             .map(|(m, _)| &self.ast.modules[m].name)?;
         let import = format!("use {m};");
-        Some(Fix::add_line(msg!["add ", code(&import)], span.source.clone(), &import))
+        Some(Fix::add_line(
+            msg!["add ", code(&import)],
+            span.source.clone(),
+            &import,
+        ))
     }
 
     /// `console.log(x)`, `System.out.println(x)`: printing as another language does, where
@@ -378,7 +389,12 @@ impl Resolver<'_> {
 
 fn println_hint(found: &foreign::Foreign) -> Message {
     if found.som == PRINTLN {
-        return msg!["som prints a line with ", code(format!("{PRINTLN}(…)")), ": ", found.hint()];
+        return msg![
+            "som prints a line with ",
+            code(format!("{PRINTLN}(…)")),
+            ": ",
+            found.hint()
+        ];
     }
     // `printf`'s `%d`s: som puts what's printed in the text, `"{n}"`.
     msg![

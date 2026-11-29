@@ -116,9 +116,18 @@ impl Translator<'_> {
         }
         // WGSL can't pass a pointer to a buffer to a function (naga doesn't take
         // `unrestricted_pointer_parameters` yet): each buffer is read where it's named.
-        if self.is_lang(ty, LangStruct::Buffer) || self.is_lang(ty, LangStruct::Image) || self.is_lang(ty, LangStruct::Atomic) || self.is_lang(ty, LangStruct::Shared) {
+        if self.is_lang(ty, LangStruct::Buffer)
+            || self.is_lang(ty, LangStruct::Image)
+            || self.is_lang(ty, LangStruct::Atomic)
+            || self.is_lang(ty, LangStruct::Shared)
+        {
             return Err(NoGpu::new(
-                msg![code("gpu::Buffer"), "s and ", code("gpu::Image"), "s passed around"],
+                msg![
+                    code("gpu::Buffer"),
+                    "s and ",
+                    code("gpu::Image"),
+                    "s passed around"
+                ],
                 Some(msg![
                     "read a buffer's items where it's captured, ",
                     code("cells.get(i)"),
@@ -148,7 +157,11 @@ impl Translator<'_> {
             }
             Ty::Ref { .. } => Err(NoGpu::new(
                 "references to keep",
-                Some(msg!["a shader can pass a ", code("&"), " to a function, and nothing else"]),
+                Some(msg![
+                    "a shader can pass a ",
+                    code("&"),
+                    " to a function, and nothing else"
+                ]),
             )),
             Ty::Fn { .. } | Ty::FnItem(..) | Ty::Closure(..) => Err(NoGpu::new(
                 "function values",
@@ -174,7 +187,9 @@ impl Translator<'_> {
                 enum_ = s.variants.is_some();
                 s.fields.clone()
             }
-            Ty::Optional(inner) => vec![("has".into(), self.mir.types.bool), ("value".into(), inner)],
+            Ty::Optional(inner) => {
+                vec![("has".into(), self.mir.types.bool), ("value".into(), inner)]
+            }
             Ty::Range(int) => vec![("start".into(), int), ("end".into(), int)],
             other => unreachable!("only structs have members: {other:?}"),
         };
@@ -296,9 +311,20 @@ impl Translator<'_> {
         }
         if self.is_lang(ty, LangStruct::Matrix)
             && let Ty::Struct(def, args) = self.mir.types.get(ty).clone()
-            && let Ty::Array { element, len } = self.mir.types.get(self.mir.struct_def(def, &args).fields[0].1).clone()
+            && let Ty::Array { element, len } = self
+                .mir
+                .types
+                .get(self.mir.struct_def(def, &args).fields[0].1)
+                .clone()
         {
-            let column = if self.native_vector(element).is_some_and(|(_, rows)| rows == 2) { 8 } else { 16 };
+            let column = if self
+                .native_vector(element)
+                .is_some_and(|(_, rows)| rows == 2)
+            {
+                8
+            } else {
+                16
+            };
             return (column * self.mir.types.len(len) as u32, column);
         }
         if self.uniform_items.contains(&ty) {
@@ -349,7 +375,9 @@ impl Translator<'_> {
         };
         let init = match &c.kind {
             ConstKind::Pending(init) => Some(*init),
-            ConstKind::Aggregate(_) => (self.mir.consts.iter()).find(|(_, v)| *v == c.kind).map(|(init, _)| *init),
+            ConstKind::Aggregate(_) => (self.mir.consts.iter())
+                .find(|(_, v)| *v == c.kind)
+                .map(|(init, _)| *init),
             _ => None,
         };
         match init {
@@ -366,13 +394,26 @@ impl Translator<'_> {
         let ty = self.ty(c.ty)?;
         // `@const BALLS`, as it's named where it's declared: `BALLS`.
         let full = &self.mir.funcs[init].name;
-        let full = full.strip_prefix(som_lang::Builtin::Const.name()).map_or(full.as_str(), str::trim_start);
+        let full = full
+            .strip_prefix(som_lang::Builtin::Const.name())
+            .map_or(full.as_str(), str::trim_start);
         let base: String = (full.rsplit("::").next().unwrap_or(full).chars())
-            .map(|ch| if ch.is_ascii_alphanumeric() || ch == '_' { ch } else { '_' })
+            .map(|ch| {
+                if ch.is_ascii_alphanumeric() || ch == '_' {
+                    ch
+                } else {
+                    '_'
+                }
+            })
             .collect();
         let name = self.unique(base);
-        let keyword = if self.private.contains(&init) { "var<private>" } else { "const" };
-        self.consts.push(format!("{keyword} {name}: {ty} = {value};"));
+        let keyword = if self.private.contains(&init) {
+            "var<private>"
+        } else {
+            "const"
+        };
+        self.consts
+            .push(format!("{keyword} {name}: {ty} = {value};"));
         self.const_names.insert(init, name.clone());
         Ok(name)
     }

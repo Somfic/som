@@ -29,7 +29,12 @@ enum Step {
 impl Lowerer<'_> {
     /// The body of `each_uniform<U, F>(uniforms: &U, set: F)`, for `U` `uniforms` and `F`
     /// `set`: a call of `set` for each uniform the host can be given.
-    pub(super) fn each_uniform_body(&mut self, uniforms: TypeId, set: TypeId, span: som_base::Span) -> Body {
+    pub(super) fn each_uniform_body(
+        &mut self,
+        uniforms: TypeId,
+        set: TypeId,
+        span: som_base::Span,
+    ) -> Body {
         let mut leaves = Vec::new();
         self.uniform_leaves(uniforms, "", Vec::new(), &mut leaves, 0, false);
 
@@ -94,7 +99,11 @@ impl Lowerer<'_> {
                     stmts.push(stmt(StatementKind::StorageLive(value)));
                     stmts.push(stmt(StatementKind::Assign(
                         Place::local(value),
-                        Rvalue::Struct { ty: uniform, variant: Some(variant), fields: Vec::new() },
+                        Rvalue::Struct {
+                            ty: uniform,
+                            variant: Some(variant),
+                            fields: Vec::new(),
+                        },
                     )));
                 } else {
                     if !fits {
@@ -113,7 +122,10 @@ impl Lowerer<'_> {
                                 stmts.push(stmt(StatementKind::StorageLive(index)));
                                 stmts.push(stmt(StatementKind::Assign(
                                     Place::local(index),
-                                    Rvalue::Use(Operand::Const(Const { kind: ConstKind::Int(k as i128), ty: usize })),
+                                    Rvalue::Use(Operand::Const(Const {
+                                        kind: ConstKind::Int(k as i128),
+                                        ty: usize,
+                                    })),
                                 )));
                                 Projection::Index(index)
                             }
@@ -206,7 +218,15 @@ impl Lowerer<'_> {
     /// `ty`'s uniforms, from `path`, named after `prefix`: at the top, a struct's fields or a
     /// closure's captures; below it, the fields of the program's own structs; anything else
     /// is one.
-    fn uniform_leaves(&mut self, ty: TypeId, prefix: &str, path: Vec<Step>, out: &mut Vec<Leaf>, depth: usize, in_array: bool) {
+    fn uniform_leaves(
+        &mut self,
+        ty: TypeId,
+        prefix: &str,
+        path: Vec<Step>,
+        out: &mut Vec<Leaf>,
+        depth: usize,
+        in_array: bool,
+    ) {
         // An array of plain structs, `[Sphere; 4]`: each one's fields, in order, each struct
         // beginning and ending 16 bytes on, as the GPU lays out an array of them.
         if let Ty::Array { element, len } = self.mir.types.get(ty).clone()
@@ -258,7 +278,14 @@ impl Lowerer<'_> {
             });
             return;
         }
-        let pad = |out: &mut Vec<Leaf>| out.push(Leaf { name: String::new(), path: Vec::new(), ty, pad: true });
+        let pad = |out: &mut Vec<Leaf>| {
+            out.push(Leaf {
+                name: String::new(),
+                path: Vec::new(),
+                ty,
+                pad: true,
+            })
+        };
         if in_array {
             pad(out);
         }
@@ -280,7 +307,14 @@ impl Lowerer<'_> {
                 }
                 _ => field,
             };
-            self.uniform_leaves(field, &format!("{prefix}{name}."), at, out, depth + 1, in_array);
+            self.uniform_leaves(
+                field,
+                &format!("{prefix}{name}."),
+                at,
+                out,
+                depth + 1,
+                in_array,
+            );
         }
         if in_array {
             pad(out);

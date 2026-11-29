@@ -57,23 +57,45 @@ impl Parser<'_> {
 
     /// `@fact .len <= .mem.capacity` above `struct List<T>`: each condition as a property
     /// of its own, which nothing can name, `@fact0`, in an `impl` with the struct's generics.
-    fn always_impl(&mut self, id: Id<Struct>, conditions: Vec<Id<som_ast::Expr>>, close: som_ast::Span) {
+    fn always_impl(
+        &mut self,
+        id: Id<Struct>,
+        conditions: Vec<Id<som_ast::Expr>>,
+        close: som_ast::Span,
+    ) {
         let name = self.ast.structs[id].name.clone();
         let generics = self.ast.structs[id].generics.clone();
         let target_args = (generics.iter())
             .map(|g| {
-                let path = som_ast::Path { segments: vec![g.name.clone()] };
-                self.ast.types.alloc(som_ast::TypeExpr::Named { path, args: Vec::new() }, g.name.span.clone())
+                let path = som_ast::Path {
+                    segments: vec![g.name.clone()],
+                };
+                self.ast.types.alloc(
+                    som_ast::TypeExpr::Named {
+                        path,
+                        args: Vec::new(),
+                    },
+                    g.name.span.clone(),
+                )
             })
             .collect();
         let mut methods = Vec::new();
         for (i, condition) in conditions.into_iter().enumerate() {
             let span = self.ast.exprs.span(condition).clone();
-            let ident = som_ast::Ident { name: format!("{}{i}", som_lang::Builtin::Fact.name()).into(), span: span.clone() };
+            let ident = som_ast::Ident {
+                name: format!("{}{i}", som_lang::Builtin::Fact.name()).into(),
+                span: span.clone(),
+            };
             let this = self.self_type_in(Some(false), span.clone());
-            let bool = self.ast.types.alloc(som_ast::TypeExpr::Primitive(som_lang::Primitive::Bool), span.clone());
+            let bool = self.ast.types.alloc(
+                som_ast::TypeExpr::Primitive(som_lang::Primitive::Bool),
+                span.clone(),
+            );
             let param = som_ast::Param {
-                name: som_ast::Ident { name: som_lang::SELF_VALUE.into(), span: span.clone() },
+                name: som_ast::Ident {
+                    name: som_lang::SELF_VALUE.into(),
+                    span: span.clone(),
+                },
                 ty: Some(this),
                 out: false,
                 mutable: false,
@@ -87,7 +109,9 @@ impl Parser<'_> {
             methods.push(self.ast.funcs.alloc(func, span));
         }
         self.add_item(som_ast::Item::Impl(som_ast::Impl {
-            target: som_ast::Path { segments: vec![name] },
+            target: som_ast::Path {
+                segments: vec![name],
+            },
             target_args,
             target_ty: None,
             trait_: None,

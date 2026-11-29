@@ -13,8 +13,9 @@ pub use text::{TextPart, text_parts};
 // in step with them.
 pub const KEYWORDS: &[&str] = &[
     "fn", "let", "mut", "if", "else", "struct", "impl", "extern", "loop", "while", "break",
-    "continue", "return", "fail", "dyn", "distinct", "for", "in", "use", "out", "true", "false", "none", "enum", "match",
-    "trait", "type", "prop", "pub", "mod", "and", "or", "as", "self", "Self",
+    "continue", "return", "fail", "dyn", "distinct", "for", "in", "use", "out", "true", "false",
+    "none", "enum", "match", "trait", "type", "prop", "pub", "mod", "and", "or", "as", "self",
+    "Self",
 ];
 
 pub fn is_reserved(word: &str) -> bool {

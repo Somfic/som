@@ -328,7 +328,10 @@ impl<'a> Lowerer<'a> {
         let was = self.gpu;
         if gpu != was {
             std::mem::swap(&mut self.instances, &mut self.other_instances);
-            std::mem::swap(&mut self.closure_instances, &mut self.other_closure_instances);
+            std::mem::swap(
+                &mut self.closure_instances,
+                &mut self.other_closure_instances,
+            );
             self.gpu = gpu;
         }
         was
@@ -358,10 +361,12 @@ impl<'a> Lowerer<'a> {
                 }
                 Job::Func(func, type_args) => FnBuilder::new(self, func, type_args).build(),
                 Job::Init(c, owner) => FnBuilder::for_init(self, c, owner).build_init(c),
-                Job::Closure(closure, args) => FnBuilder::for_closure(self, closure, args)
-                    .build_closure(closure, true),
-                Job::ClosureFunction(closure, args) => FnBuilder::for_closure(self, closure, args)
-                    .build_closure(closure, false),
+                Job::Closure(closure, args) => {
+                    FnBuilder::for_closure(self, closure, args).build_closure(closure, true)
+                }
+                Job::ClosureFunction(closure, args) => {
+                    FnBuilder::for_closure(self, closure, args).build_closure(closure, false)
+                }
             };
             self.mir.funcs[func_id].body = Some(body);
         }

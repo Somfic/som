@@ -42,7 +42,10 @@ pub(super) fn probe(
     if macros.is_empty() {
         return Vec::new();
     }
-    let stem = header.file_stem().and_then(|s| s.to_str()).unwrap_or("header");
+    let stem = header
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("header");
     let file = std::env::temp_dir().join(format!("som-probe-{}-{stem}.c", std::process::id()));
     let mut text = format!("#include \"{}\"\n", header.display());
     for name in macros {
@@ -53,13 +56,24 @@ pub(super) fn probe(
     }
     // Some won't be values: clang says so, and still gives the rest.
     let (_, output) = run(
-        &["-Xclang", "-ast-dump=json", "-fsyntax-only", "-x", "c", "-Wno-everything", "-ferror-limit=0"],
+        &[
+            "-Xclang",
+            "-ast-dump=json",
+            "-fsyntax-only",
+            "-x",
+            "c",
+            "-Wno-everything",
+            "-ferror-limit=0",
+        ],
         &file,
         root,
         toolchain,
     );
     let _ = std::fs::remove_file(&file);
-    let Some(json) = output.ok().and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok()) else {
+    let Some(json) = output
+        .ok()
+        .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
+    else {
         return Vec::new();
     };
     let decls = json["inner"].as_array().cloned().unwrap_or_default();

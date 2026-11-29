@@ -68,10 +68,16 @@ impl Parser<'_> {
             }
         }
         self.expect(TokenKind::CloseBrace, "a closing brace after extern block")?;
-        if library.as_ref().is_some_and(|(l, _)| l == som_lang::GPU_BUILTINS_LIBRARY) {
+        if library
+            .as_ref()
+            .is_some_and(|(l, _)| l == som_lang::GPU_BUILTINS_LIBRARY)
+        {
             self.ast.gpu_builtins.extend(funcs.iter().copied());
         }
-        if library.as_ref().is_some_and(|(l, _)| som_lang::is_js_module(l)) {
+        if library
+            .as_ref()
+            .is_some_and(|(l, _)| som_lang::is_js_module(l))
+        {
             self.ast.js_funcs.extend(funcs.iter().copied());
         }
         Some(self.extern_block(start, library, header, funcs))

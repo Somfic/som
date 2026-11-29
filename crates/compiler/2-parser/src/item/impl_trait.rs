@@ -1,4 +1,7 @@
-use som_ast::{AssocType, Bound, Const, TraitAlias, Expr, Func, Generic, Id, Ident, Impl, Path, Trait, TypeExpr};
+use som_ast::{
+    AssocType, Bound, Const, Expr, Func, Generic, Id, Ident, Impl, Path, Trait, TraitAlias,
+    TypeExpr,
+};
 use som_base::message::code;
 use som_base::msg;
 use som_lang::Builtin;
@@ -141,7 +144,11 @@ impl Parser<'_> {
         self.error(
             span,
             msg![code("pub"), " on a method of a trait's impl"],
-            msg!["whether values can call it is up to ", code(trait_), "; take this out"],
+            msg![
+                "whether values can call it is up to ",
+                code(trait_),
+                "; take this out"
+            ],
             None,
         );
     }
@@ -193,10 +200,14 @@ impl Parser<'_> {
                 segments.push(self.parse_ident("the type whose methods it uses")?);
             }
             self.expect(TokenKind::OpenBrace, "`{` and the methods it uses")?;
-            let names = self.parse_comma_list(TokenKind::CloseBrace, |p| p.parse_ident("a method"))?;
+            let names =
+                self.parse_comma_list(TokenKind::CloseBrace, |p| p.parse_ident("a method"))?;
             self.expect(TokenKind::CloseBrace, "`}` after the methods")?;
             self.expect(TokenKind::Semicolon, "a semicolon after the methods")?;
-            members.uses.push(som_ast::MethodUse { from: som_ast::Path { segments }, names });
+            members.uses.push(som_ast::MethodUse {
+                from: som_ast::Path { segments },
+                names,
+            });
             return Some(());
         }
         // `type Item = &T;`
@@ -294,7 +305,8 @@ impl Parser<'_> {
                 self.parse_wheres();
             } else if self.at_fn()
                 || self.at(TokenKind::Prop)
-                || self.at(TokenKind::Pub) || self.at(TokenKind::Mod)
+                || self.at(TokenKind::Pub)
+                || self.at(TokenKind::Mod)
             {
                 match self.parse_trait_method(&name, &generics) {
                     Some(id) => methods.push(id),

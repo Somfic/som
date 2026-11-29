@@ -25,8 +25,8 @@ mod error;
 mod names;
 mod structure;
 mod types;
-mod validate;
 mod uniformity;
+mod validate;
 mod vertex;
 
 pub use compute::WORKGROUP;
@@ -80,14 +80,19 @@ pub(crate) fn head(span: &Span) -> Span {
     let text = &content[span.start_offset..span.start_offset + span.length];
     let end = text.find(['{', '\n']).unwrap_or(text.len());
     let end = text[..end].trim_end().len().max(1).min(text.len());
-    Span::from_range(span.start_offset..span.start_offset + end, span.source.clone())
+    Span::from_range(
+        span.start_offset..span.start_offset + end,
+        span.source.clone(),
+    )
 }
 
 /// The WGSL source of shader `entry`, for WebGPU: entry points `vs_main` and `fs_main` for a
 /// fragment shader, `cs_main` for a kernel. The uniforms are in one buffer, a texture's
 /// sampler apart (see [`entry`]).
 pub fn wgsl(mir: &Mir, entry: FuncId) -> Result<String, Vec<ShaderError>> {
-    wgsl_with(mir, entry, &mut |_| unreachable!("constants are worked out before shaders"))
+    wgsl_with(mir, entry, &mut |_| {
+        unreachable!("constants are worked out before shaders")
+    })
 }
 
 /// [`wgsl`], while constants are still being worked out: `@shader(f)` in a constant's
@@ -132,8 +137,23 @@ pub fn wgsl_with(
         let func = &mir.funcs[entry];
         let bug = "this is a bug in som's shader compiler, not the program. naga says: ";
         let hint = match invalid.line {
-            Some((n, text)) => msg![bug, invalid.words, ", at line ", n.to_string(), " of ", code("som build --emit wgsl=-"), ": ", code(text)],
-            None => msg![bug, invalid.words, " (", code("som build --emit wgsl=-"), " prints the WGSL)"],
+            Some((n, text)) => msg![
+                bug,
+                invalid.words,
+                ", at line ",
+                n.to_string(),
+                " of ",
+                code("som build --emit wgsl=-"),
+                ": ",
+                code(text)
+            ],
+            None => msg![
+                bug,
+                invalid.words,
+                " (",
+                code("som build --emit wgsl=-"),
+                " prints the WGSL)"
+            ],
         };
         return Err(vec![ShaderError {
             shader: short_fn(&func.name),
@@ -186,9 +206,18 @@ fn translate<'a>(
         uniform_nodes: HashMap::new(),
         queued: HashSet::new(),
         // What's around a shader.
-        used: ["SomVertex", "SomUniforms", vertex::VARYINGS, "som_u", body::SAMPLER, "vs_main", "fs_main", "cs_main"]
-            .map(String::from)
-            .into(),
+        used: [
+            "SomVertex",
+            "SomUniforms",
+            vertex::VARYINGS,
+            "som_u",
+            body::SAMPLER,
+            "vs_main",
+            "fs_main",
+            "cs_main",
+        ]
+        .map(String::from)
+        .into(),
         uniforms: None,
         uniform_paths: HashMap::new(),
         reached: HashMap::new(),
@@ -226,9 +255,15 @@ pub(crate) enum UniformKind {
     /// Read only as a whole: a `bool`, held as a `u32`.
     Whole,
     /// An array whose items are 16 bytes apart: item `i` is `som_u.glyphs[i]` and `swizzle`.
-    Slots { member: String, swizzle: &'static str },
+    Slots {
+        member: String,
+        swizzle: &'static str,
+    },
     /// A matrix: column `i` is `som_u.model[i]` and `swizzle`.
-    Columns { member: String, swizzle: &'static str },
+    Columns {
+        member: String,
+        swizzle: &'static str,
+    },
 }
 
 pub(crate) struct Translator<'a> {

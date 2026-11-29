@@ -54,9 +54,10 @@ impl Checker<'_> {
         // Each method's copy of it too: its own first parameters are its impl block's.
         let names = self.names;
         let copy_of_blanket = |param: DefId| match names.def(param).kind {
-            DefKind::TypeParam { func, .. } => names.impl_of(func).and_then(|i| names.impls[i].blanket).is_some_and(|b| {
-                names.def(b).name == names.def(param).name
-            }),
+            DefKind::TypeParam { func, .. } => names
+                .impl_of(func)
+                .and_then(|i| names.impls[i].blanket)
+                .is_some_and(|b| names.def(b).name == names.def(param).name),
             _ => false,
         };
         let mut misplaced: Vec<DefId> = (self.names.all_field_bounds())
@@ -65,7 +66,10 @@ impl Checker<'_> {
         misplaced.sort();
         for param in misplaced {
             let def = self.names.def(param);
-            self.errors.push(TypeError::FieldsBoundMisplaced { name: def.name.to_string(), span: def.span.clone() });
+            self.errors.push(TypeError::FieldsBoundMisplaced {
+                name: def.name.to_string(),
+                span: def.span.clone(),
+            });
         }
         let params: Vec<DefId> = self.names.all_bounds().map(|(p, _)| p).collect();
         for param in params {
@@ -74,7 +78,13 @@ impl Checker<'_> {
         }
         // Each impl block's module, in the order `impl_blocks` gives them.
         let modules: Vec<usize> = (ast.modules.iter().enumerate())
-            .flat_map(|(m, module)| module.items.iter().filter(|i| matches!(i, Item::Impl(_))).map(move |_| m))
+            .flat_map(|(m, module)| {
+                module
+                    .items
+                    .iter()
+                    .filter(|i| matches!(i, Item::Impl(_)))
+                    .map(move |_| m)
+            })
             .collect();
         for (index, block) in impl_blocks(ast).enumerate() {
             let def = &self.names.impls[index];
@@ -106,9 +116,16 @@ impl Checker<'_> {
                         // A distinct type: itself, with its arguments; `impl<N: usize> Color<N>`
                         // written as `impl Color` takes the block's parameters in order.
                         DefKind::Distinct { .. } => {
-                            let expected = self.distinct_params.get(&owner).map_or(0, |(p, _)| p.len());
-                            let args = if block.target_args.is_empty() && block.trait_.is_none() && params.len() == expected {
-                                params.iter().map(|&p| self.u.intern(Ty::Param(p))).collect()
+                            let expected =
+                                self.distinct_params.get(&owner).map_or(0, |(p, _)| p.len());
+                            let args = if block.target_args.is_empty()
+                                && block.trait_.is_none()
+                                && params.len() == expected
+                            {
+                                params
+                                    .iter()
+                                    .map(|&p| self.u.intern(Ty::Param(p)))
+                                    .collect()
                             } else {
                                 self.distinct_args(owner, &block.target_args, block.target.span())
                             };
@@ -164,7 +181,9 @@ impl Checker<'_> {
                 methods: block.methods.clone(),
                 blanket: blanket.map(|param| self.names.bounds(param).to_vec()),
                 fields: blanket.map_or_else(Vec::new, |param| {
-                    (self.names.field_bounds(param).iter()).map(|&(t, _)| t).collect()
+                    (self.names.field_bounds(param).iter())
+                        .map(|&(t, _)| t)
+                        .collect()
                 }),
                 seen_from: blanket
                     .filter(|&param| self.names.field_bounds(param).iter().any(|&(_, seen)| seen))
@@ -569,7 +588,8 @@ impl Checker<'_> {
             // A `dyn Display` is `Display`, through the methods it holds.
             Ty::Dyn(def, given) => {
                 *def == trait_
-                    && (given.iter().zip(args)).all(|(&g, &a)| self.u.shallow(g) == self.u.shallow(a))
+                    && (given.iter().zip(args))
+                        .all(|(&g, &a)| self.u.shallow(g) == self.u.shallow(a))
             }
             _ => {
                 let u = &self.u;
@@ -604,7 +624,10 @@ impl Checker<'_> {
             .filter_map(|info| {
                 let bounds = info.blanket.as_ref()?;
                 let trait_ = info.trait_?;
-                bounds.iter().all(|&b| self.bound_has(param, b)).then_some(trait_)
+                bounds
+                    .iter()
+                    .all(|&b| self.bound_has(param, b))
+                    .then_some(trait_)
             })
             .collect()
     }
@@ -631,19 +654,31 @@ impl Checker<'_> {
     pub(super) fn require_bounds(&mut self, func: Id<Func>, args: &[TypeId], span: Span) {
         let names = self.names;
         let params = names.type_params(func);
-        let subst: Vec<(DefId, TypeId)> = params.iter().copied().zip(args.iter().copied()).collect();
+        let subst: Vec<(DefId, TypeId)> =
+            params.iter().copied().zip(args.iter().copied()).collect();
         for (&param, &arg) in params.iter().zip(args) {
             for &trait_ in names.bounds(param) {
-                let given = self.bound_args.get(&(param, trait_)).cloned().unwrap_or_default();
-                let given: Vec<TypeId> = given.into_iter().map(|ty| self.substitute(ty, &subst)).collect();
+                let given = self
+                    .bound_args
+                    .get(&(param, trait_))
+                    .cloned()
+                    .unwrap_or_default();
+                let given: Vec<TypeId> = given
+                    .into_iter()
+                    .map(|ty| self.substitute(ty, &subst))
+                    .collect();
                 // Decided now, if it can be, for the rest of the body to use: `list.sum() as i32`.
                 // Only what the result alone decides: the arguments, not checked yet, decide the
                 // others.
-                let in_params = self.sigs[func.id].params.iter().any(|&p| self.mentions(p, param));
-                let known = !in_params && given.iter().all(|&g| {
-                    let g = self.normalize_assoc(g);
-                    !self.has_unknowns(g)
-                });
+                let in_params = self.sigs[func.id]
+                    .params
+                    .iter()
+                    .any(|&p| self.mentions(p, param));
+                let known = !in_params
+                    && given.iter().all(|&g| {
+                        let g = self.normalize_assoc(g);
+                        !self.has_unknowns(g)
+                    });
                 if known && self.u.var_kind(self.u.shallow(arg)) == Some(VarKind::Any) {
                     match self.implementers(trait_, &given) {
                         Implementers::One(only) => {
@@ -657,11 +692,22 @@ impl Checker<'_> {
                         Implementers::Many => {}
                     }
                 }
-                self.deferred.obligations.push((arg, trait_, given, span.clone(), Some(func)));
+                self.deferred
+                    .obligations
+                    .push((arg, trait_, given, span.clone(), Some(func)));
                 // `J: Iterator<Item = A::Item>`: what's given for `J` gives those.
-                for (index, said) in self.assoc_bounds.get(&(param, trait_)).cloned().unwrap_or_default() {
+                for (index, said) in self
+                    .assoc_bounds
+                    .get(&(param, trait_))
+                    .cloned()
+                    .unwrap_or_default()
+                {
                     let said = self.substitute(said, &subst);
-                    let found = self.u.intern(Ty::Assoc { base: arg, trait_, index });
+                    let found = self.u.intern(Ty::Assoc {
+                        base: arg,
+                        trait_,
+                        index,
+                    });
                     self.deferred.assoc_equal.push((found, said, span.clone()));
                 }
             }
@@ -698,7 +744,11 @@ impl Checker<'_> {
                 subst.push((theirs, self.u.intern(Ty::Param(mine))));
             }
         }
-        if subst.is_empty() { ty } else { self.substitute(ty, &subst) }
+        if subst.is_empty() {
+            ty
+        } else {
+            self.substitute(ty, &subst)
+        }
     }
 
     /// `ty`, written in a trait in terms of its own `Self` and parameters, `fn(&Self::Item) ->
@@ -712,7 +762,12 @@ impl Checker<'_> {
             return ty;
         };
         let subst: Vec<(DefId, TypeId)> = (names.trait_params(t).iter().copied())
-            .zip(names.type_params(func).iter().map(|&p| self.u.intern(Ty::Param(p))))
+            .zip(
+                names
+                    .type_params(func)
+                    .iter()
+                    .map(|&p| self.u.intern(Ty::Param(p))),
+            )
             .collect();
         self.substitute(ty, &subst)
     }
@@ -845,7 +900,9 @@ impl Checker<'_> {
             }
             let mut trait_name = self.names.def(trait_).name.to_string();
             if !args.is_empty() {
-                let args: Vec<String> = (args.iter()).map(|&a| self.u.display(a, self.names)).collect();
+                let args: Vec<String> = (args.iter())
+                    .map(|&a| self.u.display(a, self.names))
+                    .collect();
                 trait_name = format!("{trait_name}<{}>", args.join(", "));
             }
             self.errors.push(TypeError::DoesNotImplement {
@@ -886,7 +943,9 @@ impl Checker<'_> {
             let mut bound = vec![None; info.params.len()];
             let u = &self.u;
             let fits = (info.trait_args.iter().zip(&args)).all(|(&pattern, &arg)| {
-                impls::match_type(&u.table, pattern, arg, &info.params, &mut bound, &|t| u.shallow(t))
+                impls::match_type(&u.table, pattern, arg, &info.params, &mut bound, &|t| {
+                    u.shallow(t)
+                })
             });
             if !fits {
                 continue;
@@ -898,14 +957,19 @@ impl Checker<'_> {
             let subst = self.impls[index].subst(&bound);
             let ty = impls::substitute(&mut self.u.table, target, &subst);
             if !self.implements_given(ty, trait_, &args) {
-                let missing: Vec<String> = (self.impls[index].blanket.clone().unwrap_or_default().into_iter())
-                    .filter(|&b| !self.implements(ty, b))
-                    .map(|b| self.names.def(b).name.to_string())
-                    .collect();
+                let missing: Vec<String> = (self.impls[index]
+                    .blanket
+                    .clone()
+                    .unwrap_or_default()
+                    .into_iter())
+                .filter(|&b| !self.implements(ty, b))
+                .map(|b| self.names.def(b).name.to_string())
+                .collect();
                 // The nearest: the one lacking least; of two alike, a value over a reference.
                 let is_ref = |c: &Self, t: TypeId| matches!(c.u.get(t), Ty::Ref { .. });
                 let nearer = near.as_ref().is_none_or(|&(t, ref m)| {
-                    missing.len() < m.len() || (missing.len() == m.len() && is_ref(self, t) && !is_ref(self, ty))
+                    missing.len() < m.len()
+                        || (missing.len() == m.len() && is_ref(self, t) && !is_ref(self, ty))
                 });
                 if nearer {
                     near = Some((ty, missing));
@@ -940,11 +1004,19 @@ impl Checker<'_> {
             }),
             _ => None,
         };
-        let args: Vec<String> = (given.iter()).map(|&a| self.u.display(a, self.names)).collect();
+        let args: Vec<String> = (given.iter())
+            .map(|&a| self.u.display(a, self.names))
+            .collect();
         let trait_ = format!("{}<{}>", self.names.def(trait_).name, args.join(", "));
         let near = near.map(|(ty, missing)| (self.describe(ty), missing));
         let needed_by = needed_by.map(|f| self.ast.funcs[f].name.name.to_string());
-        self.errors.push(TypeError::NothingImplements { trait_, near, needed_by, about, span });
+        self.errors.push(TypeError::NothingImplements {
+            trait_,
+            near,
+            needed_by,
+            about,
+            span,
+        });
     }
 
     /// `ty` as what nothing else decides makes it: a number an `i32` or `f64`, text a
@@ -974,7 +1046,10 @@ impl Checker<'_> {
             // still unknown stays as it is.
             Ty::Struct(def, ref args) if !args.is_empty() => {
                 let args: Vec<TypeId> = args.clone();
-                let decided = args.into_iter().map(|a| self.as_decided(a).unwrap_or(a)).collect();
+                let decided = args
+                    .into_iter()
+                    .map(|a| self.as_decided(a).unwrap_or(a))
+                    .collect();
                 Some(self.u.intern(Ty::Struct(def, decided)))
             }
             _ => Some(ty),
@@ -1123,7 +1198,11 @@ impl Checker<'_> {
         let given = args.len() + 1;
         let func = (traits.iter())
             .find_map(|&t| self.trait_method_taking(t, &method.name, given))
-            .or_else(|| traits.iter().find_map(|&t| self.trait_method(t, &method.name)))?;
+            .or_else(|| {
+                traits
+                    .iter()
+                    .find_map(|&t| self.trait_method(t, &method.name))
+            })?;
         let (sig, type_args) = self.instantiate(func);
         let _ = self.u.unify(type_args[0], base);
         let params: Vec<TypeId> = sig
@@ -1143,12 +1222,10 @@ impl Checker<'_> {
                     self.mismatch(self_ty, receiver_ty, self.span(receiver), None);
                 }
                 self.check_args_from(call, &name, func, 1, rest, args);
-                if let Some(trait_) = traits
-                    .iter()
-                    .copied()
-                    .find(|&t| self.trait_method_taking(t, &method.name, given) == Some(func)
-                        || self.trait_method(t, &method.name) == Some(func))
-                {
+                if let Some(trait_) = traits.iter().copied().find(|&t| {
+                    self.trait_method_taking(t, &method.name, given) == Some(func)
+                        || self.trait_method(t, &method.name) == Some(func)
+                }) {
                     self.settle_trait_args(trait_, base, &type_args);
                 }
             }
@@ -1190,9 +1267,12 @@ impl Checker<'_> {
         }
         let own = match *self.u.get(base) {
             Ty::Struct(owner, _) => {
-                self.names.method(owner, name).is_some() || !self.names.props(owner, name).is_empty()
+                self.names.method(owner, name).is_some()
+                    || !self.names.props(owner, name).is_empty()
             }
-            Ty::Array { .. } | Ty::Slice(_) | Ty::Str => crate::ArrayMethod::from_name(name).is_some(),
+            Ty::Array { .. } | Ty::Slice(_) | Ty::Str => {
+                crate::ArrayMethod::from_name(name).is_some()
+            }
             Ty::Var(_) | Ty::Error | Ty::Param(_) => true,
             _ => false,
         };
@@ -1203,7 +1283,8 @@ impl Checker<'_> {
         {
             return ty;
         }
-        let Some(index) = self.assoc_index(iter_ref, LangTrait::IterRef.assoc_type().unwrap_or("Iter"))
+        let Some(index) =
+            self.assoc_index(iter_ref, LangTrait::IterRef.assoc_type().unwrap_or("Iter"))
         else {
             return ty;
         };
@@ -1232,7 +1313,11 @@ impl Checker<'_> {
             return None;
         };
         let index = self.assoc_index(iterator, "Item")?;
-        let item = self.u.intern(Ty::Assoc { base: made, trait_: iterator, index });
+        let item = self.u.intern(Ty::Assoc {
+            base: made,
+            trait_: iterator,
+            index,
+        });
         let item = self.normalize_assoc(item);
         let Ty::Ref { mutable: false, to } = *self.u.shallow_ty(item) else {
             return None;

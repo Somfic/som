@@ -87,7 +87,8 @@ impl Checker<'_> {
         if self.u.unify(expected, target).is_err() {
             return false;
         }
-        self.conversions.insert(expr, (collect_into, vec![found, expected]));
+        self.conversions
+            .insert(expr, (collect_into, vec![found, expected]));
         true
     }
 
@@ -100,14 +101,18 @@ impl Checker<'_> {
         let mut fitting = Vec::new();
         for index in 0..self.impls.len() {
             let info = self.impls[index].clone();
-            let (true, Some(target), Some(&arg)) =
-                (info.trait_ == Some(collect), info.target, info.trait_args.first())
-            else {
+            let (true, Some(target), Some(&arg)) = (
+                info.trait_ == Some(collect),
+                info.target,
+                info.trait_args.first(),
+            ) else {
                 continue;
             };
             let mut bound = vec![None; info.params.len()];
             let u = &self.u;
-            if !impls::match_type(&u.table, arg, item, &info.params, &mut bound, &|t| u.shallow(t)) {
+            if !impls::match_type(&u.table, arg, item, &info.params, &mut bound, &|t| {
+                u.shallow(t)
+            }) {
                 continue;
             }
             // Those the item doesn't say are worked out from what's expected.

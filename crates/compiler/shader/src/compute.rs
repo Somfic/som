@@ -69,7 +69,8 @@ impl Translator<'_> {
             ])
         };
         let ret = func.ret;
-        let item = (self.words(ret)).map_err(|no| no.at(&span, msg!["it gives a ", self.ty_part(ret)]))?;
+        let item =
+            (self.words(ret)).map_err(|no| no.at(&span, msg!["it gives a ", self.ty_part(ret)]))?;
         // One that gives nothing runs for what it does, to `Atomic`s, `count` times.
         let gives = item > 0;
         self.runs_counted = !gives;
@@ -92,7 +93,11 @@ impl Translator<'_> {
                 _ => None,
             };
             let position = (self.native_vector(param)).is_some_and(|v| v == (Scalar::Int, 2));
-            if matches!(self.mir.types.get(param), Ty::Int(IntTy::USize | IntTy::U32)) && !index {
+            if matches!(
+                self.mir.types.get(param),
+                Ty::Int(IntTy::USize | IntTy::U32)
+            ) && !index
+            {
                 index = true;
                 args.push(Arg::Index);
             } else if position && !index {
@@ -133,7 +138,9 @@ impl Translator<'_> {
                     "vec2<i32>(i32(i % som_u.{WIDTH}), i32(i / som_u.{WIDTH}))"
                 )),
                 Arg::Item => {
-                    let load = self.load(ret, OUT).map_err(|no| no.at(&span, msg!["it's given a ", self.ty_part(ret)]))?;
+                    let load = self
+                        .load(ret, OUT)
+                        .map_err(|no| no.at(&span, msg!["it's given a ", self.ty_part(ret)]))?;
                     texts.push(format!("{load}(i * {item}u)"));
                 }
                 // Read where they are, not passed.
@@ -143,7 +150,9 @@ impl Translator<'_> {
         let kernel = self.func_name(self.entry, &self.entry_bound.clone());
         let args = texts.join(", ");
         // Each thread's place in its group, and its group's, where any function can read them.
-        globals.push_str(&format!("var<private> {LANE}: u32;\nvar<private> {GROUP}: u32;\n"));
+        globals.push_str(&format!(
+            "var<private> {LANE}: u32;\nvar<private> {GROUP}: u32;\n"
+        ));
         let head = format!(
             "@compute @workgroup_size({WORKGROUP})\nfn cs_main(@builtin(global_invocation_id) id: vec3<u32>, \
              @builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) group: vec3<u32>) {{\n    \
@@ -155,9 +164,15 @@ impl Translator<'_> {
             );
             // Waiting at a barrier: each thread of the last group too, so all reach it.
             let waiting = format!("{head}    {kernel}({args});\n}}\n");
-            return Ok(Main { globals, main, waiting: Some(waiting) });
+            return Ok(Main {
+                globals,
+                main,
+                waiting: Some(waiting),
+            });
         }
-        let store = self.store(ret).map_err(|no| no.at(&span, msg!["it gives a ", self.ty_part(ret)]))?;
+        let store = self
+            .store(ret)
+            .map_err(|no| no.at(&span, msg!["it gives a ", self.ty_part(ret)]))?;
         let len = format!("arrayLength(&{OUT}) / {item}u");
         let main = format!(
             "{head}    if (i >= {len}) {{\n        return;\n    }}\n    {store}(i * {item}u, {kernel}({args}));\n}}\n"
@@ -165,7 +180,11 @@ impl Translator<'_> {
         let waiting = format!(
             "{head}    let item = {kernel}({args});\n    if (i < {len}) {{\n        {store}(i * {item}u, item);\n    }}\n}}\n"
         );
-        Ok(Main { globals, main, waiting: Some(waiting) })
+        Ok(Main {
+            globals,
+            main,
+            waiting: Some(waiting),
+        })
     }
 
     /// How many 4-byte words a `ty` takes in a buffer, as C lays it out: or why it can't be
@@ -175,11 +194,19 @@ impl Translator<'_> {
             return Ok(0);
         }
         self.fits_buffer(ty, 0)?;
-        let size = layout(self.mir, ty).expect("a buffer's item has a layout").size as u32;
+        let size = layout(self.mir, ty)
+            .expect("a buffer's item has a layout")
+            .size as u32;
         // Read and written a word at a time: an item sharing one with the next would race it.
         if size % 4 != 0 {
             return Err(NoGpu::new(
-                msg!["buffers of ", code(self.display(ty)), "s, ", size.to_string(), " bytes each"],
+                msg![
+                    "buffers of ",
+                    code(self.display(ty)),
+                    "s, ",
+                    size.to_string(),
+                    " bytes each"
+                ],
                 Some(msg![
                     "the GPU reads a buffer 4 bytes at a time, so its items are a multiple of 4 bytes: \
                      give it a ",
@@ -225,7 +252,9 @@ impl Translator<'_> {
         }
         match self.mir.types.get(ty).clone() {
             Ty::Bool | Ty::Float(FloatTy::F32) | Ty::Int(IntTy::I32 | IntTy::U32) => Ok(()),
-            Ty::Array { element, .. } | Ty::Optional(element) => self.fits_buffer(element, depth + 1),
+            Ty::Array { element, .. } | Ty::Optional(element) => {
+                self.fits_buffer(element, depth + 1)
+            }
             Ty::Range(int) => match self.mir.types.get(int) {
                 Ty::Int(IntTy::I32 | IntTy::U32) => Ok(()),
                 _ => Err(not()),
@@ -248,7 +277,11 @@ impl Translator<'_> {
     /// Each part of a `ty`'s offset in bytes, as `Projection::Field` counts them.
     fn offsets(&self, ty: TypeId) -> Vec<u32> {
         let layout = layout(self.mir, ty).expect("a buffer's item has a layout");
-        layout.parts.into_iter().map(|(_, offset)| offset as u32).collect()
+        layout
+            .parts
+            .into_iter()
+            .map(|(_, offset)| offset as u32)
+            .collect()
     }
 
     /// A `ty` read from byte `byte` on of the item at word `at` of buffer pointer `b`.
@@ -290,14 +323,23 @@ impl Translator<'_> {
 
     /// Statements writing `value`, a `ty`, to byte `byte` on of the item at word `at` of the
     /// kernel's buffer.
-    fn write_words(&mut self, ty: TypeId, value: &str, byte: u32, lines: &mut Vec<String>) -> Result<(), NoGpu> {
+    fn write_words(
+        &mut self,
+        ty: TypeId,
+        value: &str,
+        byte: u32,
+        lines: &mut Vec<String>,
+    ) -> Result<(), NoGpu> {
         let word = format!("{OUT}[at + {}u]", byte / 4);
         if let Some(scalar) = self.scalar(ty)? {
             lines.push(match scalar {
                 // Into its byte, the rest of the word as it is: the item's own, which no other
                 // thread writes.
                 Scalar::Bool => {
-                    format!("    {word} = insertBits({word}, select(0u, 1u, {value}), {}u, 8u);", byte % 4 * 8)
+                    format!(
+                        "    {word} = insertBits({word}, select(0u, 1u, {value}), {}u, 8u);",
+                        byte % 4 * 8
+                    )
                 }
                 Scalar::Uint => format!("    {word} = {value};"),
                 _ => format!("    {word} = bitcast<u32>({value});"),
@@ -319,16 +361,35 @@ impl Translator<'_> {
             // variants' share their place.
             Ty::Struct(def, args) if self.mir.struct_def(def, &args).variants.is_some() => {
                 let s = self.mir.struct_def(def, &args);
-                let own: Vec<bool> = s.fields.iter().map(|(name, _)| name.contains('.')).collect();
+                let own: Vec<bool> = s
+                    .fields
+                    .iter()
+                    .map(|(name, _)| name.contains('.'))
+                    .collect();
                 let variants: Vec<Vec<usize>> = (0..s.variants.as_ref().map_or(0, Vec::len))
-                    .map(|v| s.variant_fields(v).iter().copied().filter(|&i| own[i]).collect())
+                    .map(|v| {
+                        s.variant_fields(v)
+                            .iter()
+                            .copied()
+                            .filter(|&i| own[i])
+                            .collect()
+                    })
                     .collect();
                 let members = self.members(ty)?;
-                let tag = &members.iter().find(|m| m.2 == 0).expect("an enum has a tag").0;
+                let tag = &members
+                    .iter()
+                    .find(|m| m.2 == 0)
+                    .expect("an enum has a tag")
+                    .0;
                 let tag = format!("{value}.{tag}");
                 for (name, member_ty, i) in &members {
                     if !own[*i] {
-                        self.write_words(*member_ty, &format!("{value}.{name}"), byte + offsets[*i], lines)?;
+                        self.write_words(
+                            *member_ty,
+                            &format!("{value}.{name}"),
+                            byte + offsets[*i],
+                            lines,
+                        )?;
                     }
                 }
                 for (v, fields) in variants.iter().enumerate() {
@@ -338,7 +399,12 @@ impl Translator<'_> {
                     lines.push(format!("    if ({tag} == {v}u) {{"));
                     for (name, member_ty, i) in &members {
                         if fields.contains(i) {
-                            self.write_words(*member_ty, &format!("{value}.{name}"), byte + offsets[*i], lines)?;
+                            self.write_words(
+                                *member_ty,
+                                &format!("{value}.{name}"),
+                                byte + offsets[*i],
+                                lines,
+                            )?;
                         }
                     }
                     lines.push("    }".into());
@@ -346,7 +412,12 @@ impl Translator<'_> {
             }
             Ty::Struct(..) | Ty::Optional(_) | Ty::Range(_) => {
                 for (name, member_ty, i) in self.members(ty)? {
-                    self.write_words(member_ty, &format!("{value}.{name}"), byte + offsets[i], lines)?;
+                    self.write_words(
+                        member_ty,
+                        &format!("{value}.{name}"),
+                        byte + offsets[i],
+                        lines,
+                    )?;
                 }
             }
             _ => unreachable!("only these are in a buffer"),
@@ -413,7 +484,12 @@ impl Translator<'_> {
     }
 
     /// `buffer.get(i)` in WGSL: `buffer`'s item `index`, a `ty`.
-    pub(crate) fn buffer_get(&mut self, ty: TypeId, buffer: &str, index: &str) -> Result<String, NoGpu> {
+    pub(crate) fn buffer_get(
+        &mut self,
+        ty: TypeId,
+        buffer: &str,
+        index: &str,
+    ) -> Result<String, NoGpu> {
         let load = self.load(ty, buffer)?;
         let words = self.words(ty)?;
         Ok(format!("{load}({index} * {words}u)"))

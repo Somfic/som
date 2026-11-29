@@ -6,10 +6,10 @@ use som_base::{Message, msg};
 use som_lang::LangStruct;
 use som_mir::*;
 
-use crate::{Translator, UniformKind, UniformNode};
 use crate::error::{NoGpu, Problem};
 use crate::names::ident;
 use crate::types::Scalar;
+use crate::{Translator, UniformKind, UniformNode};
 
 /// A vertex shader drawing one triangle over the whole of what's drawn to (the
 /// viewport, which the host sets to where the shader goes): `uv` from (0, 0) at its top left
@@ -111,7 +111,10 @@ impl Translator<'_> {
 
         if self.vector(func.ret) != Some((Scalar::Float, 4)) {
             return Err(problem(
-                msg!["a fragment shader gives the pixel's colour, not a ", self.ty_part(func.ret)],
+                msg![
+                    "a fragment shader gives the pixel's colour, not a ",
+                    self.ty_part(func.ret)
+                ],
                 msg!["it returns a ", self.ty_part(func.ret)],
                 shape(),
             ));
@@ -127,7 +130,8 @@ impl Translator<'_> {
             };
             params.push(if self.is_unit(param) {
                 Param::Unit
-            } else if self.is_lang(to, LangStruct::Fragment) && !std::mem::replace(&mut input, true) {
+            } else if self.is_lang(to, LangStruct::Fragment) && !std::mem::replace(&mut input, true)
+            {
                 Param::Fragment(to)
             } else if !by_ref
                 && (self.passed_whole(to).is_some()
@@ -212,12 +216,20 @@ impl Translator<'_> {
                 args.join(", "),
             ),
         };
-        Ok(Main { globals, main, waiting: None })
+        Ok(Main {
+            globals,
+            main,
+            waiting: None,
+        })
     }
 
     /// The globals declaring uniforms `ty`, checking each can be one; where each is read from
     /// goes in `uniform_nodes`.
-    pub(crate) fn uniform_fields(&mut self, uniforms: Option<TypeId>, span: &som_base::Span) -> Result<String, Problem> {
+    pub(crate) fn uniform_fields(
+        &mut self,
+        uniforms: Option<TypeId>,
+        span: &som_base::Span,
+    ) -> Result<String, Problem> {
         let problem = |message: Message, label: Message, hint: Option<Message>| Problem {
             message,
             span: span.clone(),
@@ -243,7 +255,10 @@ impl Translator<'_> {
                 }
                 let what = || match closure {
                     true => msg!["it captures ", code(name)],
-                    false => msg!["its uniforms include ", field(format!("{struct_name}.{name}"))],
+                    false => msg![
+                        "its uniforms include ",
+                        field(format!("{struct_name}.{name}"))
+                    ],
                 };
                 // A buffer captured without copying: bound as it would be if it copied.
                 if self.is_handle(member_ty) {
@@ -251,7 +266,10 @@ impl Translator<'_> {
                 }
                 // Captured without copying: a reference, which the GPU can't be given.
                 if let Ty::Ref { to, .. } = *self.mir.types.get(member_ty) {
-                    let index = fields.iter().position(|(n, _)| n == name).expect("its own field");
+                    let index = fields
+                        .iter()
+                        .position(|(n, _)| n == name)
+                        .expect("its own field");
                     let read = self.copies_read(index, name, to);
                     let hint = match &read[..] {
                         [] => msg![
@@ -261,7 +279,9 @@ impl Translator<'_> {
                         ],
                         paths => {
                             let lets: Vec<String> = (paths.iter())
-                                .map(|p| format!("let {} = {p};", p.rsplit('.').next().unwrap_or(p)))
+                                .map(|p| {
+                                    format!("let {} = {p};", p.rsplit('.').next().unwrap_or(p))
+                                })
                                 .collect();
                             msg![
                                 "a shader closure's captures are its uniforms, and it reads ",
@@ -273,7 +293,13 @@ impl Translator<'_> {
                         }
                     };
                     return Err(problem(
-                        msg!["a shader can't capture ", code(name), ", a ", self.ty_part(to), ", which doesn't copy"],
+                        msg![
+                            "a shader can't capture ",
+                            code(name),
+                            ", a ",
+                            self.ty_part(to),
+                            ", which doesn't copy"
+                        ],
                         what(),
                         Some(hint),
                     ));
@@ -284,11 +310,19 @@ impl Translator<'_> {
                 }
             }
         }
-        self.wgsl_uniforms(uniforms).map_err(|no| no.at(span, "its uniforms".into()))
+        self.wgsl_uniforms(uniforms)
+            .map_err(|no| no.at(span, "its uniforms".into()))
     }
 
-    pub(crate) fn uniform_node(&mut self, path: &str, ty: TypeId, value: String, kind: UniformKind) {
-        self.uniform_nodes.insert(path.to_string(), UniformNode { ty, value, kind });
+    pub(crate) fn uniform_node(
+        &mut self,
+        path: &str,
+        ty: TypeId,
+        value: String,
+        kind: UniformKind,
+    ) {
+        self.uniform_nodes
+            .insert(path.to_string(), UniformNode { ty, value, kind });
     }
 
     /// What's bound apart from the uniform buffer: a texture or a storage buffer, or a
@@ -377,7 +411,14 @@ impl Translator<'_> {
                 unreachable!("uniforms are a struct")
             };
             let mut by_index = std::collections::HashMap::new();
-            for (i, (name, field)) in self.mir.struct_def(def, &args).fields.clone().into_iter().enumerate() {
+            for (i, (name, field)) in self
+                .mir
+                .struct_def(def, &args)
+                .fields
+                .clone()
+                .into_iter()
+                .enumerate()
+            {
                 if self.is_unit(field) {
                     continue;
                 }
@@ -398,11 +439,13 @@ impl Translator<'_> {
         }
         // A kernel over an image: its width, after every uniform, as the host gives it.
         if self.position_width {
-            w.members.push(self.member_line(crate::compute::WIDTH, "u32"));
+            w.members
+                .push(self.member_line(crate::compute::WIDTH, "u32"));
         }
         // A kernel that gives nothing: how many times it runs, as the host gives it.
         if self.runs_counted {
-            w.members.push(self.member_line(crate::compute::COUNT, "u32"));
+            w.members
+                .push(self.member_line(crate::compute::COUNT, "u32"));
         }
         let mut globals = String::new();
         if !w.members.is_empty() {
@@ -410,7 +453,10 @@ impl Translator<'_> {
             globals.push_str("@group(0) @binding(0) var<uniform> som_u: SomUniforms;\n");
         }
         if !w.bound.is_empty() {
-            globals.push_str(&format!("@group(0) @binding(1) var {}: sampler;\n", crate::body::SAMPLER));
+            globals.push_str(&format!(
+                "@group(0) @binding(1) var {}: sampler;\n",
+                crate::body::SAMPLER
+            ));
         }
         for (i, declared) in w.bound.iter().enumerate() {
             globals.push_str(&format!("@group(0) @binding({}) {declared};\n", i + 2));
@@ -421,7 +467,13 @@ impl Translator<'_> {
 
     /// Uniform `ty` at `path`, `depth` structs in: its members added to `w`, and the value
     /// made from them, or `None` for a texture.
-    fn wgsl_leaf(&mut self, w: &mut Wgsl, ty: TypeId, path: &str, depth: usize) -> Result<Option<String>, NoGpu> {
+    fn wgsl_leaf(
+        &mut self,
+        w: &mut Wgsl,
+        ty: TypeId,
+        path: &str,
+        depth: usize,
+    ) -> Result<Option<String>, NoGpu> {
         // A buffer a closure captures: the buffer, read through the reference.
         let ty = match *self.mir.types.get(ty) {
             Ty::Ref { to, .. } if self.is_handle(to) => to,
@@ -438,10 +490,12 @@ impl Translator<'_> {
         if self.is_lang(ty, LangStruct::Image) {
             let name = self.unique(format!("buf_{}", ident(path)));
             self.textures.insert(path.to_string(), name.clone());
-            w.bound.push(format!("var<storage, read> {name}: array<u32>"));
+            w.bound
+                .push(format!("var<storage, read> {name}: array<u32>"));
             let width = format!("{}_width", ident(path));
             w.members.push(self.member_line(&width, "u32"));
-            self.image_widths.insert(name.clone(), format!("som_u.{width}"));
+            self.image_widths
+                .insert(name.clone(), format!("som_u.{width}"));
             self.uniform_node(path, ty, name, UniformKind::Member);
             return Ok(None);
         }
@@ -451,7 +505,9 @@ impl Translator<'_> {
             if self.mir.stages.get(&self.entry) == Some(&som_lang::Stage::Vertex) {
                 return Err(NoGpu::new(
                     msg![code("gpu::Atomic"), "s in a vertex shader"],
-                    Some(msg!["WebGPU only lets a kernel or a fragment shader change one"]),
+                    Some(msg![
+                        "WebGPU only lets a kernel or a fragment shader change one"
+                    ]),
                 ));
             }
             let Ty::Struct(_, args) = self.mir.types.get(ty).clone() else {
@@ -464,7 +520,16 @@ impl Translator<'_> {
                 Some(Ty::Float(FloatTy::F32)) => "f32",
                 _ => {
                     return Err(NoGpu::new(
-                        msg![code("gpu::Atomic"), "s of anything but ", code("u32"), "s, ", code("i32"), "s or ", code("f32"), "s"],
+                        msg![
+                            code("gpu::Atomic"),
+                            "s of anything but ",
+                            code("u32"),
+                            "s, ",
+                            code("i32"),
+                            "s or ",
+                            code("f32"),
+                            "s"
+                        ],
                         Some(msg!["WGSL's atomics are 32 bits"]),
                     ));
                 }
@@ -472,7 +537,9 @@ impl Translator<'_> {
             let name = self.unique(format!("atomic_{}", ident(path)));
             self.textures.insert(path.to_string(), name.clone());
             let held = if element == "f32" { "u32" } else { element };
-            w.bound.push(format!("var<storage, read_write> {name}: array<atomic<{held}>>"));
+            w.bound.push(format!(
+                "var<storage, read_write> {name}: array<atomic<{held}>>"
+            ));
             self.atomics.insert(name.clone(), element.to_string());
             self.uniform_node(path, ty, name, UniformKind::Member);
             return Ok(None);
@@ -481,7 +548,8 @@ impl Translator<'_> {
         if self.is_lang(ty, LangStruct::Buffer) {
             let name = self.unique(format!("buf_{}", ident(path)));
             self.textures.insert(path.to_string(), name.clone());
-            w.bound.push(format!("var<storage, read> {name}: array<u32>"));
+            w.bound
+                .push(format!("var<storage, read> {name}: array<u32>"));
             self.uniform_node(path, ty, name, UniformKind::Member);
             return Ok(None);
         }
@@ -536,13 +604,22 @@ impl Translator<'_> {
             };
             let n = self.mir.types.len(len);
             let rows = self.native_vector(element).map_or(4, |(_, rows)| rows);
-            w.members.push(self.member_line(&member, &format!("array<vec4<f32>, {n}>")));
+            w.members
+                .push(self.member_line(&member, &format!("array<vec4<f32>, {n}>")));
             let swizzle = ["", "", ".xy", ".xyz", ""][rows as usize];
             let items: Vec<String> = (0..n).map(|i| format!("{at}[{i}]{swizzle}")).collect();
             let column_array = self.ty(columns)?;
             let name = self.ty(ty)?;
             let value = format!("{name}({column_array}({}))", items.join(", "));
-            self.uniform_node(path, ty, value.clone(), UniformKind::Columns { member: at, swizzle });
+            self.uniform_node(
+                path,
+                ty,
+                value.clone(),
+                UniformKind::Columns {
+                    member: at,
+                    swizzle,
+                },
+            );
             return Ok(Some(value));
         }
         // An array of structs: WGSL's own, its items laid out as structs are.
@@ -552,7 +629,10 @@ impl Translator<'_> {
             let n = self.mir.types.len(len);
             self.note_uniform_items(element, 0);
             let item = self.ty(element)?;
-            w.members.push(self.member_line(&format!("@align(16) {member}"), &format!("array<{item}, {n}>")));
+            w.members.push(self.member_line(
+                &format!("@align(16) {member}"),
+                &format!("array<{item}, {n}>"),
+            ));
             self.uniform_node(path, ty, at.clone(), UniformKind::Member);
             return Ok(Some(at));
         }
@@ -573,12 +653,21 @@ impl Translator<'_> {
                 return Ok(Some(at));
             }
             let slot = scalar.vector(4);
-            w.members.push(self.member_line(&member, &format!("array<{slot}, {n}>")));
+            w.members
+                .push(self.member_line(&member, &format!("array<{slot}, {n}>")));
             let swizzle = if size == 1 { ".x" } else { ".xy" };
             let items: Vec<String> = (0..n).map(|i| format!("{at}[{i}]{swizzle}")).collect();
             let native = self.ty(ty)?;
             let value = format!("{native}({})", items.join(", "));
-            self.uniform_node(path, ty, value.clone(), UniformKind::Slots { member: at, swizzle });
+            self.uniform_node(
+                path,
+                ty,
+                value.clone(),
+                UniformKind::Slots {
+                    member: at,
+                    swizzle,
+                },
+            );
             return Ok(Some(value));
         }
         let native = self.ty(ty)?;
@@ -716,8 +805,14 @@ impl Translator<'_> {
         }
         (s.fields.iter()).all(|&(_, t)| {
             self.is_unit(t)
-                || matches!(self.scalar(t), Ok(Some(Scalar::Float | Scalar::Int | Scalar::Uint)))
-                || matches!(self.native_vector(t), Some((Scalar::Float | Scalar::Int | Scalar::Uint, _)))
+                || matches!(
+                    self.scalar(t),
+                    Ok(Some(Scalar::Float | Scalar::Int | Scalar::Uint))
+                )
+                || matches!(
+                    self.native_vector(t),
+                    Some((Scalar::Float | Scalar::Int | Scalar::Uint, _))
+                )
                 || self.is_lang(t, LangStruct::Matrix)
                 || self.element_fits(t, depth + 1)
         })
@@ -743,8 +838,10 @@ impl Translator<'_> {
         match self.mir.types.get(ty).clone() {
             // Of numbers (more than 4: fewer is a vector) or of `f32` vectors.
             Ty::Array { element, .. } => {
-                matches!(self.scalar(element), Ok(Some(Scalar::Float | Scalar::Int | Scalar::Uint)))
-                    || matches!(self.native_vector(element), Some((Scalar::Float, _)))
+                matches!(
+                    self.scalar(element),
+                    Ok(Some(Scalar::Float | Scalar::Int | Scalar::Uint))
+                ) || matches!(self.native_vector(element), Some((Scalar::Float, _)))
                     || self.element_fits(element, depth + 1)
             }
             Ty::Struct(def, args) if depth < 16 && !self.mir.lang_structs.contains_key(&def) => {
@@ -753,7 +850,8 @@ impl Translator<'_> {
                 args.is_empty()
                     && s.variants.is_none()
                     && !s.handle
-                    && (s.fields.iter()).all(|(_, t)| self.is_unit(*t) || self.uniform_fits(*t, depth + 1))
+                    && (s.fields.iter())
+                        .all(|(_, t)| self.is_unit(*t) || self.uniform_fits(*t, depth + 1))
             }
             _ => false,
         }

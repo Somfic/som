@@ -132,7 +132,10 @@ impl<'a> Lowerer<'a> {
         {
             let name = &self.ast.funcs[func].name.name;
             let types: Vec<String> = type_args.iter().map(|&t| self.mir.display_ty(t)).collect();
-            panic!("no implementation of trait method `{name}` for <{}>", types.join(", "));
+            panic!(
+                "no implementation of trait method `{name}` for <{}>",
+                types.join(", ")
+            );
         }
         let key = (func, type_args);
         if let Some(&id) = self.instances.get(&key) {
@@ -425,4 +428,3 @@ fn closures_as_structs(types: &mut TypeTable, ty: TypeId) -> TypeId {
     };
     types.intern(inner)
 }
-

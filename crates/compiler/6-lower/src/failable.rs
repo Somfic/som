@@ -28,13 +28,21 @@ impl FnBuilder<'_, '_> {
 
     /// `T!` holding `ok`.
     pub(super) fn outcome_of(&mut self, ok: TypeId) -> TypeId {
-        let outcome = self.l.names.lang_struct(LangStruct::Outcome).expect("checked");
+        let outcome = self
+            .l
+            .names
+            .lang_struct(LangStruct::Outcome)
+            .expect("checked");
         self.l.mir.types.intern(Ty::Struct(outcome, vec![ok]))
     }
 
     /// The standard library's `Error`.
     pub(super) fn error_ty(&mut self) -> TypeId {
-        let error = self.l.names.lang_struct(LangStruct::Error).expect("checked");
+        let error = self
+            .l
+            .names
+            .lang_struct(LangStruct::Error)
+            .expect("checked");
         self.l.mir.types.intern(Ty::Struct(error, Vec::new()))
     }
 
@@ -55,13 +63,21 @@ impl FnBuilder<'_, '_> {
         ret: TypeId,
         span: &Span,
     ) -> Local {
-        let def = self.l.names.lang_func(func).expect("the standard library has it");
+        let def = self
+            .l
+            .names
+            .lang_func(func)
+            .expect("the standard library has it");
         let DefKind::Func(f) = self.l.names.def(def).kind else {
             unreachable!("a function")
         };
         let func = self.l.instance(f, type_args);
         let result = self.temp(ret, span.clone());
-        self.assign(Place::local(result), Rvalue::Call { func, args }, span.clone());
+        self.assign(
+            Place::local(result),
+            Rvalue::Call { func, args },
+            span.clone(),
+        );
         result
     }
 
@@ -108,13 +124,31 @@ impl FnBuilder<'_, '_> {
             let made = match self.handling.last().copied() {
                 Some(cause) if Some(given) == text => {
                     let cause = Operand::Move(Place::local(cause));
-                    self.call_lang(LangFunc::ErrorContext, Vec::new(), vec![cause, operand], error_ty, &span)
+                    self.call_lang(
+                        LangFunc::ErrorContext,
+                        Vec::new(),
+                        vec![cause, operand],
+                        error_ty,
+                        &span,
+                    )
                 }
                 Some(cause) => {
                     let cause = Operand::Move(Place::local(cause));
-                    self.call_lang(LangFunc::ErrorCaused, vec![given], vec![cause, operand], error_ty, &span)
+                    self.call_lang(
+                        LangFunc::ErrorCaused,
+                        vec![given],
+                        vec![cause, operand],
+                        error_ty,
+                        &span,
+                    )
                 }
-                None => self.call_lang(LangFunc::ErrorOf, vec![given], vec![operand], error_ty, &span),
+                None => self.call_lang(
+                    LangFunc::ErrorOf,
+                    vec![given],
+                    vec![operand],
+                    error_ty,
+                    &span,
+                ),
             };
             Operand::Move(Place::local(made))
         };

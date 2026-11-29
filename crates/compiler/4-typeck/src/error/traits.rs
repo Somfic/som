@@ -70,13 +70,26 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         }
         // `[true].product()`: `bool` has no `Multiply` or `One`. Said as what's missing, with
         // the trait it's needed for as the reason.
-        TypeError::NothingImplements { trait_, near, needed_by, about, span } => match near {
+        TypeError::NothingImplements {
+            trait_,
+            near,
+            needed_by,
+            about,
+            span,
+        } => match near {
             Some((ty, missing)) if !missing.is_empty() => {
                 let names = |joint: &str| {
-                    missing.iter().map(|m| format!("`{m}`")).collect::<Vec<_>>().join(joint)
+                    missing
+                        .iter()
+                        .map(|m| format!("`{m}`"))
+                        .collect::<Vec<_>>()
+                        .join(joint)
                 };
                 Diagnostic::error(msg![ty.clone(), " doesn't implement ", names(" or ")])
-                    .with_label(Label::primary(span.clone(), msg!["needed for what this gives"]))
+                    .with_label(Label::primary(
+                        span.clone(),
+                        msg!["needed for what this gives"],
+                    ))
                     .with_hint(msg![
                         "this gives a ",
                         code(trait_),
@@ -89,13 +102,24 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             // `[1, 2].any()`: `any` without a test is only of `bool`s, which the trait says.
             _ => {
                 let title = match needed_by {
-                    Some(name) => msg![code(name), " can't be used here: it needs a ", code(trait_), ", and nothing is one"],
+                    Some(name) => msg![
+                        code(name),
+                        " can't be used here: it needs a ",
+                        code(trait_),
+                        ", and nothing is one"
+                    ],
                     None => msg!["nothing is a ", code(trait_), ", which this needs"],
                 };
-                let diagnostic = Diagnostic::error(title)
-                    .with_label(Label::primary(span.clone(), msg![code(trait_), " is needed here"]));
+                let diagnostic = Diagnostic::error(title).with_label(Label::primary(
+                    span.clone(),
+                    msg![code(trait_), " is needed here"],
+                ));
                 match about {
-                    Some(about) => diagnostic.with_hint(msg![code(trait_.split('<').next().unwrap_or(trait_)), ": ", about.clone()]),
+                    Some(about) => diagnostic.with_hint(msg![
+                        code(trait_.split('<').next().unwrap_or(trait_)),
+                        ": ",
+                        about.clone()
+                    ]),
                     None => diagnostic,
                 }
             }
@@ -131,7 +155,11 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         } => {
             let diagnostic = Diagnostic::error(msg![
                 code(method),
-                if *prop { " is only read inside " } else { " is only called through " },
+                if *prop {
+                    " is only read inside "
+                } else {
+                    " is only called through "
+                },
                 code(trait_)
             ])
             .with_label(Label::primary(
@@ -144,21 +172,28 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             };
             diagnostic.with_hint(msg![
                 call,
-                code(format!("pub {} {method}", if *prop { "prop" } else { "fn" })),
+                code(format!(
+                    "pub {} {method}",
+                    if *prop { "prop" } else { "fn" }
+                )),
                 " in ",
                 code(trait_),
-                if *prop { " to read it on values" } else { " to call it on values" }
+                if *prop {
+                    " to read it on values"
+                } else {
+                    " to call it on values"
+                }
             ])
         }
-        TypeError::NotCalledSo { ty, signature, span } => Diagnostic::error(msg![
-            ty.clone(),
-            " can't be called as ",
-            code(signature)
-        ])
-        .with_label(Label::primary(
-            span.clone(),
-            msg!["something called as ", code(signature), " is needed here"],
-        )),
+        TypeError::NotCalledSo {
+            ty,
+            signature,
+            span,
+        } => Diagnostic::error(msg![ty.clone(), " can't be called as ", code(signature)])
+            .with_label(Label::primary(
+                span.clone(),
+                msg!["something called as ", code(signature), " is needed here"],
+            )),
         TypeError::CopyWithMovedField {
             ty,
             field,

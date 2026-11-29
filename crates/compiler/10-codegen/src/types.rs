@@ -37,7 +37,10 @@ impl Emitter<'_> {
             | Ty::Closure(..)
             | Ty::Dyn(..)
             | Ty::Assoc { .. } => {
-                unreachable!("codegen only sees checked, concrete types: {:?}", self.mir.types.get(ty))
+                unreachable!(
+                    "codegen only sees checked, concrete types: {:?}",
+                    self.mir.types.get(ty)
+                )
             }
         }
     }

@@ -312,7 +312,8 @@ impl Validator<'_> {
             || (cstr(from) && pointer(ty))
             || (pointer(from) && cstr(ty));
         // A character is the number it's written with.
-        let char_code = (matches!(types.get(from), Ty::Char) && matches!(types.get(ty), Ty::Int(_)))
+        let char_code = (matches!(types.get(from), Ty::Char)
+            && matches!(types.get(ty), Ty::Int(_)))
             || (matches!(types.get(from), Ty::Int(_)) && matches!(types.get(ty), Ty::Char));
         if !(number(from) && number(ty)) && !slicing && !pointers && !char_code {
             let (f, t) = (self.mir.display_ty(from), self.mir.display_ty(ty));

@@ -55,7 +55,10 @@ impl Parser<'_> {
                 self.error_at(
                     span,
                     msg!["a character literal holds one character"],
-                    msg!["for text, use double quotes: ", code(format!("\"{inner}\""))],
+                    msg![
+                        "for text, use double quotes: ",
+                        code(format!("\"{inner}\""))
+                    ],
                 );
                 Expr::Char('\0')
             }
@@ -399,9 +402,9 @@ impl Parser<'_> {
         // `T { @for f in T { f: …, } }`: each field, by going through the type it makes.
         let reflected = self.builtin_ahead(n + 1) == Some(som_lang::Builtin::For)
             && self.peek_nth(n + 3) == TokenKind::In
-            && n.checked_sub(1).and_then(|last| self.ident_ahead(last)).is_some_and(|name| {
-                self.ident_ahead(n + 4).is_some_and(|of| of == name)
-            });
+            && n.checked_sub(1)
+                .and_then(|last| self.ident_ahead(last))
+                .is_some_and(|name| self.ident_ahead(n + 4).is_some_and(|of| of == name));
         self.peek_nth(n) == TokenKind::OpenBrace
             && (self.peek_nth(n + 1) == TokenKind::CloseBrace
                 || shorthand
@@ -429,7 +432,10 @@ impl Parser<'_> {
             }
             count += 1;
             if base.is_some() {
-                p.error_missing("expected }", "`}`: `..` and what the rest is from come last");
+                p.error_missing(
+                    "expected }",
+                    "`}`: `..` and what the rest is from come last",
+                );
                 return None;
             }
             if p.eat(TokenKind::DotDot) {
@@ -452,7 +458,15 @@ impl Parser<'_> {
             TokenKind::CloseBrace,
             "a closing brace after constructor fields",
         )?;
-        let id = self.alloc_expr(Expr::Construct { ty, args, fields, base }, &start);
+        let id = self.alloc_expr(
+            Expr::Construct {
+                ty,
+                args,
+                fields,
+                base,
+            },
+            &start,
+        );
         for (at, (names, of, leaves, body)) in reflected {
             let seen_only = self.ctx.seen_fields_of.contains(&of.name().name);
             self.ast.reflected.push(som_ast::Reflected {

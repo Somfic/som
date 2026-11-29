@@ -73,7 +73,10 @@ fn sizes(mir: &mut Mir) {
         let mut blocks = Arena::new();
         blocks.alloc(Block {
             stmts: vec![Statement {
-                kind: StatementKind::Assign(Place::local(RETURN), Rvalue::Use(Operand::Const(value))),
+                kind: StatementKind::Assign(
+                    Place::local(RETURN),
+                    Rvalue::Use(Operand::Const(value)),
+                ),
                 span: span.clone(),
                 reads: Vec::new(),
             }],
