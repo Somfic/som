@@ -80,15 +80,21 @@ enum Command {
         check: CheckArgs,
     },
     /// Print what a program or library lets others use, with what each function that can
-    /// fail fails with spelled out
+    /// fail fails with spelled out. `save` saves it, and `check` compares it with what was saved
+    #[command(args_conflicts_with_subcommands = true, arg_required_else_help = true)]
     Api {
         /// The program or library: a .som file, or a directory of them
-        path: PathBuf,
-        /// Compare with what FILE says instead, as `som api` wrote it, and fail if they differ
-        #[arg(long, value_name = "FILE")]
-        check: Option<PathBuf>,
+        path: Option<PathBuf>,
         #[command(flatten)]
         args: CheckArgs,
+        #[command(subcommand)]
+        command: Option<ApiCommand>,
+    },
+    /// Versions and changelogs, worked out from what changed in what a program lets others use
+    /// since `som api save` saved it
+    Release {
+        #[command(subcommand)]
+        command: ReleaseCommand,
     },
     /// Start the language server, for editors (speaks LSP over stdin and stdout)
     Lsp {
@@ -114,6 +120,104 @@ struct BuildArgs {
     /// Print the C compiler command before running it
     #[arg(short, long)]
     verbose: bool,
+}
+
+/// What `som api` and `som release` work on: a program, and where its API was saved.
+#[derive(Args)]
+struct ApiArgs {
+    /// The program or library: a .som file, or a directory of them
+    path: PathBuf,
+    /// Where its API is saved [default: `api.txt` in PATH, beside it for a file]
+    #[arg(long, value_name = "FILE")]
+    file: Option<PathBuf>,
+    #[command(flatten)]
+    args: CheckArgs,
+}
+
+impl ApiArgs {
+    fn saved(&self) -> PathBuf {
+        (self.file.clone()).unwrap_or_else(|| api_file(&self.path))
+    }
+
+    /// The directory the program is in, for asking git about it.
+    fn dir(&self) -> PathBuf {
+        match self.path.is_dir() {
+            true => self.path.clone(),
+            false => match self.path.parent() {
+                Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+                _ => PathBuf::from("."),
+            },
+        }
+    }
+}
+
+/// Compare with what was saved in a git ref, rather than in the file.
+#[derive(Args)]
+struct BaseArg {
+    /// Compare with the API saved at git REF (`origin/main`) instead, as `git show` finds it
+    #[arg(long, value_name = "REF", conflicts_with = "file")]
+    base: Option<String>,
+}
+
+#[derive(Subcommand)]
+enum ApiCommand {
+    /// Save it, for `check` and `som release` to compare with. The version it says stays, and
+    /// is 0.1.0 to begin with: `som release bump` is what changes it
+    Save {
+        #[command(flatten)]
+        api: ApiArgs,
+    },
+    /// Fail, and say what changed, if it isn't what was saved
+    Check {
+        #[command(flatten)]
+        api: ApiArgs,
+        #[command(flatten)]
+        base: BaseArg,
+    },
+}
+
+#[derive(Subcommand)]
+enum ReleaseCommand {
+    /// Print the version that was saved, and nothing else: `0.0.0` if nothing was. It only reads
+    /// the saved file, so the program isn't compiled
+    Version {
+        #[command(flatten)]
+        api: ApiArgs,
+        #[command(flatten)]
+        base: BaseArg,
+    },
+    /// Save it under the next version, and print that: major if anything was removed or changed,
+    /// minor if only added to, else patch. With nothing saved yet, it's 0.1.0
+    Bump {
+        #[command(flatten)]
+        api: ApiArgs,
+        #[command(flatten)]
+        base: BaseArg,
+        /// Save it under VERSION instead of working one out
+        #[arg(long, value_name = "VERSION", conflicts_with_all = ["from", "prerelease", "dry", "base"])]
+        at: Option<String>,
+        /// Bump VERSION instead of the one that was saved (`0.0.0` if it says none)
+        #[arg(long, value_name = "VERSION")]
+        from: Option<String>,
+        /// Make it a prerelease: of the next version, `2.0.0-LABEL.1`, or if the saved one is
+        /// a prerelease, the next of LABEL for the same version
+        #[arg(long, value_name = "LABEL")]
+        prerelease: Option<String>,
+        /// Only print the version: save nothing. So does --base, which has nothing to save over
+        #[arg(long)]
+        dry: bool,
+        /// Add BUILD as the version's build metadata, `1.2.4+BUILD`, which is never saved
+        #[arg(long, value_name = "BUILD", requires = "dry")]
+        build: Option<String>,
+    },
+    /// Print what changed since it was saved as markdown, for a changelog. Run it before `bump`,
+    /// which saves what it compares with
+    Changelog {
+        #[command(flatten)]
+        api: ApiArgs,
+        #[command(flatten)]
+        base: BaseArg,
+    },
 }
 
 #[derive(Args)]
@@ -334,7 +438,40 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
             som_lsp::serve();
             ExitCode::SUCCESS
         }
-        Command::Api { path, check, args } => api(&path, check.as_deref(), &args),
+        Command::Api {
+            path,
+            args,
+            command,
+        } => match (command, path) {
+            (Some(ApiCommand::Save { api }), _) => api_save(&api),
+            (Some(ApiCommand::Check { api, base }), _) => api_check(&api, base.base.as_deref()),
+            (None, Some(path)) => api_print(&path, &args),
+            (None, None) => {
+                ui::error(msg!["give a path: som api PATH"]);
+                ExitCode::FAILURE
+            }
+        },
+        Command::Release { command } => match command {
+            ReleaseCommand::Version { api, base } => release_version(&api, base.base.as_deref()),
+            ReleaseCommand::Bump {
+                api,
+                base,
+                at,
+                from,
+                prerelease,
+                dry,
+                build,
+            } => release_bump(
+                &api,
+                base.base.as_deref(),
+                at.as_deref(),
+                from.as_deref(),
+                prerelease.as_deref(),
+                dry,
+                build.as_deref(),
+            ),
+            ReleaseCommand::Changelog { api, base } => release_changelog(&api, base.base.as_deref()),
+        },
         #[cfg(debug_assertions)]
         Command::GenerateLibc { cc } => generate_libc(cc),
         Command::Check { path, check } => {
@@ -359,58 +496,370 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
     }
 }
 
-/// `som api`: prints what `path` lets others use, or with `check`, compares it with what that
-/// file says and says what changed.
-fn api(path: &Path, check: Option<&Path>, args: &CheckArgs) -> ExitCode {
+/// Where what `path` lets others use is kept: `api.txt` in a directory, `lib.api.txt` beside
+/// `lib.som`.
+fn api_file(path: &Path) -> PathBuf {
+    match path.is_dir() {
+        true => path.join("api.txt"),
+        false => path.with_extension("api.txt"),
+    }
+}
+
+/// What `path` lets others use, as `som api` writes it. `None` if it doesn't compile.
+fn api_now(path: &Path, args: &CheckArgs) -> Option<Now> {
     let target = Target::host();
     let output = default_output(path, &target);
-    let Some(checked) = compile(path, args, &target, &output, false) else {
-        return ExitCode::FAILURE;
-    };
-    let now = som_driver::api(&checked.ast, &checked.names, &checked.typed, path);
-    let Some(file) = check else {
-        print!("{now}");
-        return ExitCode::SUCCESS;
-    };
-    let before = match std::fs::read_to_string(file) {
-        Ok(text) => text,
+    let checked = compile(path, args, &target, &output, false)?;
+    Some(Now {
+        dump: som_driver::api(&checked.ast, &checked.names, &checked.typed, path),
+        sources: som_driver::sources(&checked.ast, path),
+    })
+}
+
+/// What a program is now: what it lets others use, and its files, each with a fingerprint
+/// of its code.
+struct Now {
+    dump: String,
+    sources: Vec<(String, String)>,
+}
+
+impl Now {
+    /// As it's saved: under the `version`, the files, then what it lets others use.
+    fn saved_as(&self, version: &str) -> String {
+        format!(
+            "version {version}\n{}{}",
+            som_driver::sources_lines(&self.sources),
+            self.dump
+        )
+    }
+}
+
+fn bad_version(version: &str) -> ExitCode {
+    ui::error(msg![version.to_string(), " isn't a version: major.minor.patch"]);
+    ExitCode::FAILURE
+}
+
+/// `som api PATH`: prints what `path` lets others use.
+fn api_print(path: &Path, args: &CheckArgs) -> ExitCode {
+    match api_now(path, args) {
+        Some(now) => {
+            print!("{}", now.dump);
+            ExitCode::SUCCESS
+        }
+        None => ExitCode::FAILURE,
+    }
+}
+
+/// Writes `now` as what's saved for `api`, under `version`.
+fn write_saved(api: &ApiArgs, now: &Now, version: &str) -> ExitCode {
+    let saved = api.saved();
+    match std::fs::write(&saved, now.saved_as(version)) {
+        Ok(()) => {
+            ui::success("saved", message::path(saved.display()));
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             ui::error(msg![
-                "can't read ",
-                message::path(file.display()),
+                "can't write ",
+                message::path(saved.display()),
                 ": ",
                 e.to_string()
             ]);
-            return ExitCode::FAILURE;
-        }
-    };
-    match som_driver::api_changes(&before, &now) {
-        None => {
-            ui::success("unchanged", message::path(file.display()));
-            ExitCode::SUCCESS
-        }
-        Some((gone, added)) => {
-            ui::error(msg![
-                "what ",
-                message::path(path.display()),
-                " lets others use isn't what ",
-                message::path(file.display()),
-                " says"
-            ]);
-            for line in &gone {
-                println!("- {line}");
-            }
-            for line in &added {
-                println!("+ {line}");
-            }
-            println!(
-                "to keep it, write it out again: som api {} > {}",
-                path.display(),
-                file.display()
-            );
             ExitCode::FAILURE
         }
     }
+}
+
+/// `som api save`: saves it, under the version it said before, or the first if it said none.
+fn api_save(api: &ApiArgs) -> ExitCode {
+    let Some(now) = api_now(&api.path, &api.args) else {
+        return ExitCode::FAILURE;
+    };
+    // A baseline saved without a version is the one that stands for none.
+    let kept = (std::fs::read_to_string(api.saved()).ok()).map(|text| {
+        som_driver::dump_version(&text).unwrap_or_else(|| som_driver::DEFAULT_VERSION.to_string())
+    });
+    let version = kept.unwrap_or_else(|| som_driver::INITIAL_VERSION.to_string());
+    write_saved(api, &now, &version)
+}
+
+/// `som release bump`: the version after what changed, or `at`, printed, and saved unless
+/// `dry`, or `base` says what to compare with, which leaves nothing to save over.
+fn release_bump(
+    api: &ApiArgs,
+    base: Option<&str>,
+    at: Option<&str>,
+    from: Option<&str>,
+    prerelease: Option<&str>,
+    dry: bool,
+    build: Option<&str>,
+) -> ExitCode {
+    for (what, text) in [("a prerelease label", prerelease), ("build metadata", build)] {
+        if let Some(text) = text
+            && !som_driver::is_label(text)
+        {
+            return bad_label(what, text);
+        }
+    }
+    let (next, now) = match at {
+        Some(at) => {
+            // What it says of which release it is: build metadata isn't part of that.
+            let Some(version) = som_driver::release(at) else {
+                return bad_version(at);
+            };
+            let Some(now) = api_now(&api.path, &api.args) else {
+                return ExitCode::FAILURE;
+            };
+            (version, now)
+        }
+        None => {
+            let Some(since) = api_since(api, base) else {
+                return ExitCode::FAILURE;
+            };
+            match upcoming(&since, &api.dir(), from, prerelease) {
+                Ok(next) => (next, since.now),
+                Err(version) => return bad_version(&version),
+            }
+        }
+    };
+    if dry || base.is_some() {
+        match build.and_then(|build| som_driver::with_build(&next, build)) {
+            Some(with_build) => println!("{with_build}"),
+            None => println!("{next}"),
+        }
+        return ExitCode::SUCCESS;
+    }
+    let saved = write_saved(api, &now, &next);
+    if saved == ExitCode::SUCCESS {
+        println!("{next}");
+    }
+    saved
+}
+
+/// The saved API, and what changed since.
+struct Since {
+    file: PathBuf,
+    /// The version it says, or the one that stands for none.
+    version: String,
+    changes: Vec<som_driver::Change>,
+    /// The files whose code changed, if what was saved says what the code of each was.
+    files: Option<Vec<String>>,
+    now: Now,
+    /// Nothing was saved yet, so this would be the first release.
+    first: bool,
+}
+
+/// The version after `since`, from `from` or the one it says, as a prerelease of
+/// `prerelease` if given: the next one by what changed, a patch for code that did and the
+/// API didn't, and the same when neither did. With nothing saved, it's the first release. A
+/// new prerelease is numbered after those already tagged in the git repository at `dir`,
+/// as `v<version>-<label>.<n>`. `Err` has the version that isn't one.
+fn upcoming(
+    since: &Since,
+    dir: &Path,
+    from: Option<&str>,
+    prerelease: Option<&str>,
+) -> Result<String, String> {
+    let next = if since.first && from.is_none() {
+        let first = som_driver::INITIAL_VERSION;
+        Ok(match prerelease {
+            None => first.to_string(),
+            Some(label) => format!("{first}-{label}.1"),
+        })
+    } else {
+        let version = from.unwrap_or(&since.version);
+        let next = match som_driver::nothing_to_release(&since.changes, since.files.as_deref()) {
+            true => som_driver::release(version),
+            false => match prerelease {
+                None => som_driver::next_version(version, &since.changes),
+                Some(label) => som_driver::next_prerelease(version, &since.changes, label),
+            },
+        };
+        next.ok_or_else(|| version.to_string())
+    }?;
+    // The first of a series is `.1` until the tags say some are used.
+    match prerelease.and_then(|label| next.strip_suffix(&format!("-{label}.1")).map(|c| (c, label))) {
+        Some((core, label)) => Ok(format!("{core}-{label}.{}", next_tagged(dir, core, label))),
+        None => Ok(next),
+    }
+}
+
+/// The number after the highest of `v<core>-<label>.<n>` tagged in the git repository at `dir`:
+/// 1 if there are none, or no repository.
+fn next_tagged(dir: &Path, core: &str, label: &str) -> u64 {
+    let prefix = format!("v{core}-{label}.");
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["tag", "--list", &format!("{prefix}*")])
+        .output();
+    let Ok(output) = output else {
+        return 1;
+    };
+    let tags = String::from_utf8_lossy(&output.stdout);
+    let highest = (tags.lines())
+        .filter_map(|tag| tag.strip_prefix(&prefix)?.parse::<u64>().ok())
+        .max();
+    highest.map_or(1, |n| n + 1)
+}
+
+/// What `api` saved, as the text of the file, and where it was found: `None` for the text if
+/// nothing was saved there. With `base`, as of that git ref. `Err` if it can't be had, which
+/// has been said.
+fn read_saved(api: &ApiArgs, base: Option<&str>) -> Result<(PathBuf, Option<String>), ()> {
+    let file = api.saved();
+    let Some(rev) = base else {
+        return match std::fs::read_to_string(&file) {
+            Ok(text) => Ok((file, Some(text))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((file, None)),
+            Err(e) => {
+                ui::error(msg![
+                    "can't read ",
+                    message::path(file.display()),
+                    ": ",
+                    e.to_string()
+                ]);
+                Err(())
+            }
+        };
+    };
+    // Asked from where the file is, so the path is its name there.
+    let dir = match file.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned());
+    let shown = PathBuf::from(format!("{rev}:{}", file.display()));
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&dir)
+        .arg("show")
+        .arg(format!("{rev}:./{}", name.unwrap_or_default()))
+        .output();
+    match output {
+        Ok(out) if out.status.success() => {
+            Ok((shown, Some(String::from_utf8_lossy(&out.stdout).into_owned())))
+        }
+        Ok(out) => {
+            let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            // Nothing saved at that ref yet is a first release, as nothing saved is.
+            if said.contains("does not exist in") || said.contains("exists on disk, but not in") {
+                return Ok((shown, None));
+            }
+            ui::error(msg![
+                "can't read ",
+                message::path(shown.display()),
+                " from git: ",
+                said
+            ]);
+            Err(())
+        }
+        Err(e) => {
+            ui::error(msg!["can't run git: ", e.to_string()]);
+            Err(())
+        }
+    }
+}
+
+/// What changed in `api` since it was saved, or since it was at `base`. With nothing saved,
+/// none of it is known, and it's the first release. `None` if it doesn't compile or what was
+/// saved can't be read.
+fn api_since(api: &ApiArgs, base: Option<&str>) -> Option<Since> {
+    let now = api_now(&api.path, &api.args)?;
+    let (file, before) = read_saved(api, base).ok()?;
+    let Some(before) = before else {
+        return Some(Since {
+            file,
+            version: som_driver::INITIAL_VERSION.to_string(),
+            changes: Vec::new(),
+            files: None,
+            now,
+            first: true,
+        });
+    };
+    let version = som_driver::dump_version(&before)
+        .unwrap_or_else(|| som_driver::DEFAULT_VERSION.to_string());
+    let changes = som_driver::api_changes(&before, &now.dump);
+    let files = som_driver::dump_sources(&before)
+        .map(|saved| som_driver::file_changes(&saved, &now.sources));
+    Some(Since {
+        file,
+        version,
+        changes,
+        files,
+        now,
+        first: false,
+    })
+}
+
+/// `som api check`: succeeds if nothing changed, and says what did if something has.
+fn api_check(api: &ApiArgs, base: Option<&str>) -> ExitCode {
+    let Some(since) = api_since(api, base) else {
+        return ExitCode::FAILURE;
+    };
+    if since.first {
+        ui::error(msg![
+            "nothing is saved at ",
+            message::path(since.file.display()),
+            " yet: `som api save ",
+            api.path.display().to_string(),
+            "` saves it"
+        ]);
+        return ExitCode::FAILURE;
+    }
+    if since.changes.is_empty() {
+        ui::success("unchanged", message::path(since.file.display()));
+        return ExitCode::SUCCESS;
+    }
+    ui::error(msg![
+        "what ",
+        message::path(api.path.display()),
+        " lets others use isn't what ",
+        message::path(since.file.display()),
+        " says"
+    ]);
+    print!("{}", som_driver::plain_diff(&since.changes));
+    println!(
+        "to keep it, save it again: som api save {}",
+        api.path.display()
+    );
+    ExitCode::FAILURE
+}
+
+/// What a prerelease's label or a build's metadata is made of, for saying what's wrong.
+fn bad_label(what: &str, text: &str) -> ExitCode {
+    ui::error(msg![
+        text.to_string(),
+        format!(" isn't {what}: letters, digits, - and ., none empty")
+    ]);
+    ExitCode::FAILURE
+}
+
+/// `som release version`: the version that was saved, and nothing else. Nothing saved, or
+/// saved without a version, is the one that stands for none: `0.0.0`.
+fn release_version(api: &ApiArgs, base: Option<&str>) -> ExitCode {
+    let Ok((_, text)) = read_saved(api, base) else {
+        return ExitCode::FAILURE;
+    };
+    let version = text.and_then(|text| som_driver::dump_version(&text));
+    println!("{}", version.unwrap_or_else(|| som_driver::DEFAULT_VERSION.to_string()));
+    ExitCode::SUCCESS
+}
+
+/// `som release changelog`: what changed, as markdown.
+fn release_changelog(api: &ApiArgs, base: Option<&str>) -> ExitCode {
+    let Some(since) = api_since(api, base) else {
+        return ExitCode::FAILURE;
+    };
+    // With nothing saved, all of it is new.
+    if since.first {
+        let all = som_driver::api_changes("", &since.now.dump);
+        print!("{}", som_driver::changelog(&all, &[]));
+        return ExitCode::SUCCESS;
+    }
+    let files = since.files.as_deref().unwrap_or_default();
+    print!("{}", som_driver::changelog(&since.changes, files));
+    ExitCode::SUCCESS
 }
 
 /// Loads and checks a program, writing whichever requested stages it gets to and
@@ -687,7 +1136,11 @@ fn serve(checked: &Checked, output: &Path, build: &BuildArgs, args: &[String]) -
     };
     ui::success("serving", msg![message::path(&url), " (Ctrl-C stops)"]);
     if !serve::open(&url) {
-        ui::error(msg!["could not open a browser: open ", message::path(&url), " in one"]);
+        ui::error(msg![
+            "could not open a browser: open ",
+            message::path(&url),
+            " in one"
+        ]);
     }
     serve::serve(listener, dir);
     ExitCode::SUCCESS

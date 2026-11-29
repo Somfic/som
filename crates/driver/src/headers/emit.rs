@@ -59,7 +59,7 @@ pub(super) fn generate(
         inits: HashMap::new(),
     };
 
-    let mut out = format!("// Imported from {header} by the som compiler.\n");
+    let mut out = format!("{}{header} by the som compiler.\n", super::IMPORTED_BANNER);
     out.push_str(&functions.skipped);
     out.push('\n');
     out.push_str(&emitter.structs(&c));
