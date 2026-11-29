@@ -63,6 +63,35 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             "what it runs needs its value, in a type or an `@if`",
         ))
         .with_hint("its value can't be known before it's worked out"),
+        TypeError::TypeCallNotFunction { name, why, span } => Diagnostic::error(msg![
+            code(name),
+            " can't be called in a type"
+        ])
+        .with_label(Label::primary(span.clone(), *why))
+        .with_hint(
+            "a type can call a function that isn't generic, whose parameters and what it \
+             gives are written out",
+        ),
+        TypeError::TypeCallNotValue { call, gives, span } => {
+            Diagnostic::error(msg![code(format!("@{call}")), " can't be a type argument"])
+                .with_label(Label::primary(span.clone(), msg!["gives ", gives.clone()]))
+                .with_hint(msg![
+                    "a type argument is a whole number, at least 0, ",
+                    code("true"),
+                    " or ",
+                    code("false"),
+                    ", or one of an enum's variants"
+                ])
+        }
+        TypeError::TypeCallCycle { call, span } => Diagnostic::error(msg![
+            code(format!("@{call}")),
+            " is needed to work itself out"
+        ])
+        .with_label(Label::primary(
+            span.clone(),
+            "what it runs needs its value, in a type",
+        ))
+        .with_hint("its value can't be known before it's worked out"),
         TypeError::MemberNotHere {
             name,
             ty,

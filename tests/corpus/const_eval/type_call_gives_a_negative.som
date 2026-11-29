@@ -1,0 +1,13 @@
+// expect: error TypeCallNotValue
+
+/// A call in a type that gives a negative number: no type argument is one.
+fn less(n: i32) -> i32 = n - 5;
+
+struct Gap<N: i32> {
+    width: i32,
+}
+
+fn main() -> i32 {
+    let gap: Gap<@less(3)> = Gap { width: 0 };
+    gap.width
+}

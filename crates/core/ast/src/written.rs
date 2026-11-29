@@ -54,6 +54,10 @@ impl Ast {
                 };
                 format!("{} {} {}", side(*lhs), op.symbol(), side(*rhs))
             }
+            TypeExpr::Call { callee, args } => {
+                let args: Vec<String> = args.iter().map(|&a| self.type_text(a)).collect();
+                format!("@{callee}({})", args.join(", "))
+            }
             TypeExpr::Slice { element, mutable } => {
                 let mutability = if *mutable { "mut " } else { "" };
                 format!("&{mutability}[{}]", self.type_text(*element))

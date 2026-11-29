@@ -81,6 +81,8 @@ pub(crate) struct Checker<'a> {
     loop_depth: usize,
     /// Aliases being expanded, innermost last: one met again refers to itself.
     expanding: Vec<DefId>,
+    /// Functions called in types whose signatures are being lowered, innermost last.
+    calling: Vec<Id<Func>>,
     /// Aliases already reported as referring to themselves, so each is reported once.
     cyclic: HashSet<DefId>,
     /// What the generic parameters of aliases being expanded stand for; outside an expansion,
@@ -202,6 +204,7 @@ impl<'a> Checker<'a> {
             current_func: None,
             loop_depth: 0,
             expanding: Vec::new(),
+            calling: Vec::new(),
             cyclic: HashSet::new(),
             alias_args: HashMap::new(),
             checked: HashSet::new(),

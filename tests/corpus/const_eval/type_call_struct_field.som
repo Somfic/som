@@ -1,0 +1,14 @@
+// expect: exit 10
+
+/// A generic struct's field sized by a call on its value parameter.
+fn double(n: usize) -> usize = n * 2;
+
+struct Buf<N: usize> {
+    bytes: [u8; @double(N)],
+}
+
+fn main() -> i32 {
+    let small: Buf<1> = Buf { bytes: [0; 2] };
+    let big: Buf<4> = Buf { bytes: [1; 8] };
+    (small.bytes.len + big.bytes.len) as i32
+}

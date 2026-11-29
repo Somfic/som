@@ -5,7 +5,7 @@ use som_ast::Ast;
 use som_borrowcheck::BorrowError;
 use som_mir::Mir;
 use som_resolve::Names;
-use som_typeck::{TypeError, Typed};
+use som_typeck::{TypeCall, TypeError, Typed, Value};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -106,14 +106,15 @@ impl<'a> Passes<'a> {
     }
 
     /// Proves, lowers, borrow-checks and works out what's run while compiling. Only a
-    /// program with no errors so far is lowered: `None` for one with them.
-    pub fn back(&mut self, front: &Front) -> Result<Option<Mir>, Stopped> {
-        let Front {
-            ast, names, typed, ..
-        } = front;
+    /// program with no errors so far is lowered: `None` for one with them. Calls in types
+    /// only an instance of a generic function has are worked out into `front.typed`.
+    pub fn back(&mut self, front: &mut Front) -> Result<Option<Mir>, Stopped> {
         if !self.errors.is_empty() {
             return Ok(None);
         }
+        let Front {
+            ast, names, typed, ..
+        } = front;
         self.report(
             som_prove::prove(ast, names, typed)
                 .into_iter()
@@ -123,14 +124,15 @@ impl<'a> Passes<'a> {
             return Ok(None);
         }
 
-        let mut mir = match lower_instances(ast, names, typed) {
+        let pointer_bytes = self.options.toolchain.target.pointer_bytes();
+        let mut mir = match lower_rounds(ast, names, typed, pointer_bytes) {
             Ok(mir) => mir,
             Err(instance_errors) => {
                 self.report(instance_errors)?;
                 som_lower::lower(ast, names, typed)
             }
         };
-        mir.pointer_bytes = self.options.toolchain.target.pointer_bytes();
+        mir.pointer_bytes = pointer_bytes;
         self.report((borrow_errors(ast, names, typed, &mir).into_iter()).map(Error::Borrow))?;
         // What's worked out while compiling, `@assert(…)` among it: its errors are the
         // program's too.
@@ -229,23 +231,30 @@ fn gives_text(mir: &Mir, func: som_mir::FuncId, text: &str) -> som_mir::Body {
 }
 
 /// Checks types, working out first the constants needed to: `[i32; SIZE]` of
-/// `@const SIZE = next_power_of_two(100);` needs `SIZE` run before the type is known. Each
-/// round checks the program with what's worked out so far; the constants it needed are then
-/// lowered (only what they run), borrow-checked and run, and it's checked again. A round
-/// that works nothing new out is a constant needed to work itself out.
+/// `@const SIZE = next_power_of_two(100);` needs `SIZE` run before the type is known, and
+/// `[f32; @channels(A)]` with `A` known needs `channels` run. Each round checks the program
+/// with what's worked out so far; the constants and calls it needed are then lowered (only
+/// what they run), borrow-checked and run, and it's checked again. A round that works
+/// nothing new out is one needed to work itself out.
 fn typecheck_rounds(ast: &Ast, names: &Names, pointer_bytes: usize) -> (Typed, Vec<Error>) {
     let mut known = som_typeck::ConstValues::default();
+    // Calls found needed by what's lowered to run another: typeck doesn't see them.
+    let mut waiting: Vec<TypeCall> = Vec::new();
     loop {
         let checked = som_typeck::check_with(ast, names, &known);
-        if checked.needed.is_empty() || !checked.errors.is_empty() {
+        waiting.retain(|call| !known.calls.contains_key(call));
+        let mut calls = checked.needed_calls.clone();
+        calls.extend(waiting.iter().filter(|&w| !calls.contains(w)).cloned().collect::<Vec<_>>());
+        if (checked.needed.is_empty() && calls.is_empty()) || !checked.errors.is_empty() {
             let errors = checked.errors.into_iter().map(Error::Type).collect();
             return (checked.typed, errors);
         }
         let mut progress = false;
+        let mut found = Vec::new();
         for &c in &checked.needed {
-            match work_out(ast, names, &checked.typed, c, pointer_bytes) {
+            match work_out(ast, names, &checked.typed, c, pointer_bytes, &mut found) {
                 Ok(Some(value)) => {
-                    known.0.insert(c, value);
+                    known.consts.insert(c, value);
                     progress = true;
                 }
                 // It needs another constant that isn't worked out yet.
@@ -253,34 +262,217 @@ fn typecheck_rounds(ast: &Ast, names: &Names, pointer_bytes: usize) -> (Typed, V
                 Err(errors) => return (checked.typed, errors),
             }
         }
+        match work_out_calls(ast, names, &checked.typed, &calls, pointer_bytes) {
+            Ok((worked, needed)) => {
+                progress |= !worked.is_empty();
+                known.calls.extend(worked);
+                found.extend(needed);
+            }
+            Err(errors) => return (checked.typed, errors),
+        }
+        for call in found {
+            if !known.calls.contains_key(&call) && !calls.contains(&call) && !waiting.contains(&call)
+            {
+                waiting.push(call);
+                progress = true;
+            }
+        }
         if !progress {
-            let errors = (checked.needed.iter())
-                .map(|&c| {
-                    let name = &ast.consts[c].name;
-                    Error::Type(TypeError::ConstCycle {
-                        name: name.name.to_string(),
-                        span: name.span.clone(),
-                    })
+            let consts = (checked.needed.iter()).map(|&c| {
+                let name = &ast.consts[c].name;
+                Error::Type(TypeError::ConstCycle {
+                    name: name.name.to_string(),
+                    span: name.span.clone(),
                 })
-                .collect();
+            });
+            let calls = calls.iter().map(|call| call_cycle(names, &checked.typed, call));
+            let errors = consts.chain(calls).collect();
             return (checked.typed, errors);
         }
     }
 }
 
+/// Lowers the program, working out first the calls in types only an instance of a generic
+/// function has: `[i32; @next_pow2(N)]` in `f<5>`, which typeck checked once, generically.
+/// They're added to `typed`, and it's lowered again.
+fn lower_rounds(
+    ast: &Ast,
+    names: &Names,
+    typed: &mut Typed,
+    pointer_bytes: usize,
+) -> Result<Mir, Vec<Error>> {
+    loop {
+        let mir = lower_instances(ast, names, typed)?;
+        let mut waiting = mir.types.unknown_calls().to_vec();
+        if waiting.is_empty() {
+            return Ok(mir);
+        }
+        while !waiting.is_empty() {
+            let (worked, found) = work_out_calls(ast, names, typed, &waiting, pointer_bytes)?;
+            let progress = !worked.is_empty();
+            for (call, value) in worked {
+                typed.table.know_call(call, value);
+            }
+            let mut still: Vec<TypeCall> = Vec::new();
+            for call in waiting.iter().cloned().chain(found) {
+                if typed.table.call_known(&call).is_none() && !still.contains(&call) {
+                    still.push(call);
+                }
+            }
+            if !progress && still.iter().all(|call| waiting.contains(call)) {
+                return Err(still.iter().map(|c| call_cycle(names, typed, c)).collect());
+            }
+            waiting = still;
+        }
+    }
+}
+
+/// `call` needed to work itself out.
+fn call_cycle(names: &Names, typed: &Typed, call: &TypeCall) -> Error {
+    Error::Type(TypeError::TypeCallCycle {
+        call: call.text(names),
+        span: call_span(names, typed, call),
+    })
+}
+
+/// Where `call` is written; if that's not known, as for one only an instance has, its
+/// function.
+fn call_span(names: &Names, typed: &Typed, call: &TypeCall) -> som_base::Span {
+    (typed.table.call_span(call).cloned()).unwrap_or_else(|| names.def(call.func).span.clone())
+}
+
+/// One pass over `calls`, each worked out by running it, with the program checked so far:
+/// what each gives, and the calls found needed on the way, by what one runs. One whose code
+/// has a type that isn't known yet waits.
+fn work_out_calls(
+    ast: &Ast,
+    names: &Names,
+    typed: &Typed,
+    calls: &[TypeCall],
+    pointer_bytes: usize,
+) -> Result<(Vec<(TypeCall, Value)>, Vec<TypeCall>), Vec<Error>> {
+    let mut worked = Vec::new();
+    let mut found = Vec::new();
+    for call in calls {
+        let som_resolve::DefKind::Func(func) = names.def(call.func).kind else {
+            continue;
+        };
+        let (mut mir, id) = som_lower::lower_call(ast, names, typed, func);
+        mir.pointer_bytes = pointer_bytes;
+        if mentions_unknown(&mir) {
+            found.extend(mir.types.unknown_calls().iter().cloned());
+            continue;
+        }
+        let errors = som_borrowcheck::check(&mir);
+        if !errors.is_empty() {
+            return Err(errors.into_iter().map(Error::Borrow).collect());
+        }
+        let span = call_span(names, typed, call);
+        let text = call.text(names);
+        let function = &mir.funcs[id];
+        let args: Vec<som_mir::Const> = (call.args.iter().zip(&function.params))
+            .map(|(&value, &ty)| arg_const(&mir, names, value, ty))
+            .collect();
+        let (value, errors) = som_comptime::call(&mir, id, &args, &format!("@{text}"), &span);
+        if !errors.is_empty() {
+            return Err(errors.into_iter().map(Error::Comptime).collect());
+        }
+        let Some(value) = value else {
+            continue;
+        };
+        match type_value(ast, names, &mir, value, function.ret) {
+            Ok(value) => worked.push((call.clone(), value)),
+            Err(gives) => {
+                return Err(vec![Error::Type(TypeError::TypeCallNotValue {
+                    call: text,
+                    gives,
+                    span,
+                })]);
+            }
+        }
+    }
+    Ok((worked, found))
+}
+
+/// `value`, a type argument, as an argument of type `ty` to a function run while compiling.
+fn arg_const(mir: &Mir, names: &Names, value: Value, ty: som_mir::TypeId) -> som_mir::Const {
+    use som_mir::{Const, ConstKind};
+    let kind = match value {
+        Value::Int(n) => ConstKind::Int(n as i128),
+        Value::Bool(b) => ConstKind::Bool(b),
+        // An enum's tag, first, says which variant it is: its place among them.
+        Value::Variant(variant) => {
+            let som_resolve::DefKind::Variant { index, .. } = names.def(variant).kind else {
+                unreachable!("a variant type argument is a variant")
+            };
+            let parts = match mir.types.get(ty) {
+                som_mir::Ty::Struct(def, args) => mir.struct_def(*def, args).fields.clone(),
+                _ => Vec::new(),
+            };
+            let parts = (parts.into_iter().enumerate())
+                .map(|(i, (_, ty))| Const {
+                    kind: match i {
+                        0 => ConstKind::Int(index as i128),
+                        _ => ConstKind::Zeroed,
+                    },
+                    ty,
+                })
+                .collect();
+            ConstKind::Aggregate(parts)
+        }
+    };
+    Const { kind, ty }
+}
+
+/// What a call gave, `kind`, of type `ty`, as a type argument; if it can't be one, what it
+/// gave, to say so.
+fn type_value(
+    ast: &Ast,
+    names: &Names,
+    mir: &Mir,
+    kind: som_mir::ConstKind,
+    ty: som_mir::TypeId,
+) -> Result<Value, som_base::Message> {
+    use som_base::message::code;
+    use som_mir::ConstKind;
+    match (kind, mir.types.get(ty)) {
+        (ConstKind::Int(n), _) if n >= 0 => Ok(Value::Int(n as u128)),
+        (ConstKind::Int(n), _) => Err(som_base::msg![code(n)]),
+        (ConstKind::Bool(b), _) => Ok(Value::Bool(b)),
+        (ConstKind::Zeroed, som_mir::Ty::Bool) => Ok(Value::Bool(false)),
+        (ConstKind::Zeroed, som_mir::Ty::Int(_)) => Ok(Value::Int(0)),
+        (ConstKind::Aggregate(parts), &som_mir::Ty::Struct(def, _)) => {
+            let tag = match parts.first().map(|p| &p.kind) {
+                Some(ConstKind::Int(tag)) => *tag,
+                _ => 0,
+            };
+            let som_resolve::DefKind::Struct(s) = names.def(def).kind else {
+                return Err(som_base::msg!["a value of type ", code(mir.display_ty(ty))]);
+            };
+            (ast.structs[s].variants().get(tag as usize))
+                .and_then(|v| names.variant(def, &v.name.name))
+                .map(Value::Variant)
+                .ok_or_else(|| som_base::msg!["a value of type ", code(mir.display_ty(ty))])
+        }
+        _ => Err(som_base::msg!["a value of type ", code(mir.display_ty(ty))]),
+    }
+}
+
 /// Constant `c`'s value, worked out by running it, with the program checked so far.
 /// `Ok(None)` if what it runs needs a constant that isn't known yet: its types aren't all
-/// known.
+/// known. Calls in types it needs that aren't known go in `found`.
 fn work_out(
     ast: &Ast,
     names: &Names,
     typed: &Typed,
     c: som_ast::Id<som_ast::Const>,
     pointer_bytes: usize,
+    found: &mut Vec<TypeCall>,
 ) -> Result<Option<som_typeck::ConstValue>, Vec<Error>> {
     let (mut mir, inits) = som_lower::lower_inits(ast, names, typed, &[c]);
     mir.pointer_bytes = pointer_bytes;
     if mentions_unknown(&mir) {
+        found.extend(mir.types.unknown_calls().iter().cloned());
         return Ok(None);
     }
     let errors = som_borrowcheck::check(&mir);

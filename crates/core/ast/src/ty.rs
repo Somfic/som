@@ -45,6 +45,12 @@ pub enum TypeExpr {
         lhs: Id<TypeExpr>,
         rhs: Id<TypeExpr>,
     },
+    /// `@channels(A)` in `Vector<@channels(A), f32>`: a function called while compiling,
+    /// with values written as a type argument's are. What it gives is the value.
+    Call {
+        callee: Path,
+        args: Vec<Id<TypeExpr>>,
+    },
     /// `&[T]` or `&mut [T]`.
     Slice {
         element: Id<TypeExpr>,

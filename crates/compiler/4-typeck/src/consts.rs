@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use som_ast::{Ast, BinOp, Expr, Id};
 use som_resolve::{DefKind, Names};
 
+use crate::ty::{TypeCall, Value};
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ConstValue {
     Int(i128),
@@ -11,12 +13,17 @@ pub enum ConstValue {
     Other,
 }
 
+/// What's been worked out by running code while compiling.
 #[derive(Clone, Debug, Default)]
-pub struct ConstValues(pub HashMap<Id<som_ast::Const>, ConstValue>);
+pub struct ConstValues {
+    pub consts: HashMap<Id<som_ast::Const>, ConstValue>,
+    /// What each call in a type gives: `4` for `@channels(Alpha::Translucent)`.
+    pub calls: HashMap<TypeCall, Value>,
+}
 
 impl ConstValues {
     pub fn get(&self, c: Id<som_ast::Const>) -> Option<ConstValue> {
-        self.0.get(&c).copied()
+        self.consts.get(&c).copied()
     }
 }
 

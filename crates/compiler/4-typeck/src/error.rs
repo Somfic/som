@@ -210,6 +210,25 @@ pub enum TypeError {
         name: String,
         span: Span,
     },
+    /// `@f(3)` in a type, where `f` isn't a function that can be called there: `why` says what
+    /// it is instead.
+    TypeCallNotFunction {
+        name: String,
+        why: &'static str,
+        span: Span,
+    },
+    /// `@f(3)` in a type, where what `f` gives, `gives`, a type or the value it gave, can't be
+    /// a type argument.
+    TypeCallNotValue {
+        call: String,
+        gives: Message,
+        span: Span,
+    },
+    /// `@f(1)` in a type, where what working it out runs needs its value.
+    TypeCallCycle {
+        call: String,
+        span: Span,
+    },
     NoneAsPointer {
         ty: Message,
         span: Span,
@@ -840,6 +859,9 @@ impl TypeError {
             | TypeError::ReflectNotEnum { .. }
             | TypeError::TypeNotCompared { .. }
             | TypeError::ConstCycle { .. }
+            | TypeError::TypeCallNotFunction { .. }
+            | TypeError::TypeCallNotValue { .. }
+            | TypeError::TypeCallCycle { .. }
             | TypeError::MemberNotHere { .. }
             | TypeError::MemberMaybeNotHere { .. } => consts::diagnostic(self),
         }

@@ -18,7 +18,7 @@ pub mod traits {
 
 pub use consts::{ConstValue, ConstValues, const_number, const_number_with};
 pub use error::{NotForC, TypeError, Unused};
-pub use ty::{FloatTy, IntTy, Ty, TypeId, TypeTable, Value};
+pub use ty::{FloatTy, IntTy, Ty, TypeCall, TypeId, TypeTable, Value};
 
 use som_ast::{Ast, Expr, Func, Id, Pattern, Stmt, Struct};
 use som_resolve::{DefId, Names};
@@ -35,7 +35,14 @@ pub fn check(ast: &Ast, names: &Names) -> (Typed, Vec<TypeError>) {
 pub fn check_with(ast: &Ast, names: &Names, known: &ConstValues) -> Checked {
     let mut checker = check::Checker::new(ast, names);
     checker.known = known.clone();
+    checker.know_calls(&known.calls);
     let (mut typed, mut errors, needed) = checker.run_needing();
+    let needed_calls = typed.table.unknown_calls().to_vec();
+    // What met a value still to be worked out isn't known yet: said, if it still isn't, once
+    // that value is.
+    if !needed.is_empty() || !needed_calls.is_empty() {
+        errors.retain(|e| !matches!(e, TypeError::CannotInfer { .. }));
+    }
     // What each `T!` can fail with: only worked out of a program that checks.
     if errors.is_empty() {
         let (failures, failing) = failures::infer(ast, names, &typed);
@@ -46,6 +53,7 @@ pub fn check_with(ast: &Ast, names: &Names, known: &ConstValues) -> Checked {
         typed,
         errors,
         needed,
+        needed_calls,
     }
 }
 
@@ -87,6 +95,8 @@ pub struct Checked {
     pub errors: Vec<TypeError>,
     /// Constants that must be computed by running code first, in the order first needed.
     pub needed: Vec<Id<som_ast::Const>>,
+    /// Likewise, calls in types: `@channels(Alpha::Translucent)`.
+    pub needed_calls: Vec<TypeCall>,
 }
 
 /// Whether member `func`'s `@if`s hold for a `receiver` value, for the editor's completions.
