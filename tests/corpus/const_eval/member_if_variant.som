@@ -1,0 +1,34 @@
+// expect: exit 42
+
+pub enum Alpha { Opaque, Translucent }
+
+struct Paint<A: Alpha> {
+    rgb: i32,
+    alpha: i32,
+}
+
+/// An `@if` can compare an enum value parameter with one of the enum's variants: only a
+/// translucent `Paint` has `opacity`.
+impl<A: Alpha> Paint<A> {
+    @if A == Alpha::Translucent {
+        pub prop opacity = .alpha;
+    }
+    @if A != Alpha::Translucent {
+        pub prop opacity = 100;
+    }
+}
+
+fn level<A: Alpha>() -> i32 {
+    @if A == Alpha::Opaque {
+        return 2;
+    } else {
+        return 0;
+    }
+}
+
+fn main() -> i32 {
+    let solid: Paint<Alpha::Opaque> = Paint { rgb: 0, alpha: 0 };
+    let glass: Paint<Alpha::Translucent> = Paint { rgb: 0, alpha: 40 };
+    if solid.opacity != 100 { return 1; }
+    return glass.opacity + level<Alpha::Opaque>() + level<Alpha::Translucent>();
+}
