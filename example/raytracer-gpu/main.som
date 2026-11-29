@@ -12,7 +12,7 @@ use wgpu;
 struct Sphere {
     pub centre: Vec3,
     pub radius: f32,
-    pub colour: LinearColor,
+    pub colour: Color<Linear>,
     pub mirror: f32,
 }
 
@@ -28,7 +28,7 @@ struct Scene {
 struct Ray { origin: Vec3, dir: Vec3 }
 impl Copy for Ray {}
 
-struct Hit { t: f32, point: Vec3, normal: Vec3, color: LinearColor, mirror: f32 }
+struct Hit { t: f32, point: Vec3, normal: Vec3, color: Color<Linear>, mirror: f32 }
 impl Copy for Hit {}
 
 fn reflect(d: Vec3, n: Vec3) -> Vec3 = d - n * (2.0 * d.dot(n));
@@ -63,13 +63,13 @@ fn hit(ray: Ray, s: &Scene) -> Hit? {
             let p = ray.origin + ray.dir * t;
             let odd = ((p.x.floor() + p.z.floor()) * 0.5).fract() > 0.25;
             let shade = if odd { 0.25 } else { 0.9 };
-            best = Hit { t, point: p, normal: vec3(0.0, 1.0, 0.0), color: vec3(shade) as LinearColor, mirror: 0.15 };
+            best = Hit { t, point: p, normal: vec3(0.0, 1.0, 0.0), color: vec3(shade) as Color<Linear>, mirror: 0.15 };
         }
     }
     best
 }
 
-fn sky(dir: Vec3) -> LinearColor = linear(1.0, 1.0, 1.0).mix(linear(0.5, 0.7, 1.0), 0.5 * (dir.y + 1.0));
+fn sky(dir: Vec3) -> Color<Linear> = linear(1.0, 1.0, 1.0).mix(linear(0.5, 0.7, 1.0), 0.5 * (dir.y + 1.0));
 
 @fragment
 fn trace(frag: Fragment, s: &Scene) -> Color<Translucent> {

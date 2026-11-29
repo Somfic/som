@@ -8,8 +8,11 @@
 /// from 0, not at all, to 1. `with_alpha` gives a colour one, and `c.rgb` leaves it out.
 ///
 /// So is which space its amounts are in, `S`: a screen colour, the default, as `rgb` and hex
-/// codes and what a shader gives are; or a `LinearColor`, light in physical amounts, as
+/// codes and what a shader gives are; or a `Color<Linear>`, light in physical amounts, as
 /// lighting is worked out in. The two don't mix: `to_linear` and `to_screen` go between them.
+///
+/// Each is written by its variant, in either order, the other left to its default:
+/// `Color<Translucent>`, `Color<Linear>`, `Color<Linear, Translucent>`.
 pub type Color<A: Alpha = Alpha::Opaque, S: ColorSpace = ColorSpace::Screen> =
     distinct Vector<@channels(A), f32>;
 
@@ -34,8 +37,6 @@ pub enum ColorSpace {
     Screen,
 }
 
-/// Light in physical amounts, red, green and blue: see `ColorSpace::Linear`.
-pub type LinearColor = Color<Alpha::Opaque, ColorSpace::Linear>;
 
 pub fn rgb(r: f32, g: f32, b: f32) -> Color = vec3(r, g, b) as Color;
 pub fn rgb(hex: u32) -> Color = vec3(((hex >> 16) & 255) as f32 / 255.0, ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0) as Color;
@@ -43,7 +44,7 @@ pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color<Translucent> = vec4(r, g, b
 pub fn rgba(color: Color, a: f32) -> Color<Translucent> = color.with_alpha(a);
 
 /// Light in physical amounts of red, green and blue: see `ColorSpace::Linear`.
-pub fn linear(r: f32, g: f32, b: f32) -> LinearColor = vec3(r, g, b) as LinearColor;
+pub fn linear(r: f32, g: f32, b: f32) -> Color<Linear> = vec3(r, g, b) as Color<Linear>;
 
 /// A colour from its hue, how saturated it is and how bright. `hue` is in turns: 0 is red, a
 /// third green, two thirds blue, and 1 red again, so a hue that keeps counting up goes round
@@ -80,7 +81,7 @@ pub fn oklch(lightness: f32, chroma: f32, hue: f32) -> Color {
         -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
         -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
     );
-    (light.min(1.0) as LinearColor).to_screen()
+    (light.min(1.0) as Color<Linear>).to_screen()
 }
 
 impl Color {
@@ -101,21 +102,21 @@ impl Color {
 
     /// The light the screen gives off for it: each channel to the power of 2.2, the way a
     /// screen's brightness goes. To work out lighting with a colour that was written down.
-    pub fn to_linear(&self) -> LinearColor = (self.max(0.0).pow(2.2) as Vec3) as LinearColor;
+    pub fn to_linear(&self) -> Color<Linear> = (self.max(0.0).pow(2.2) as Vec3) as Color<Linear>;
 }
 
-impl Color<Alpha::Opaque, ColorSpace::Linear> {
+impl Color<Linear> {
     /// The light as the screen shows it: each channel to the power of 1 / 2.2, the way a
     /// screen's brightness goes. Last, after any tone mapping.
     pub fn to_screen(&self) -> Color = (self.max(0.0).pow(1.0 / 2.2) as Vec3) as Color;
 
     /// Light of any brightness eased into 0 to 1 (Reinhard): `c / (c + 1)`, dim light kept as
     /// it is and the brightest only nearing white.
-    pub fn reinhard(&self) -> LinearColor = *self / (*self + 1.0);
+    pub fn reinhard(&self) -> Color<Linear> = *self / (*self + 1.0);
 
     /// Light of any brightness eased into 0 to 1 as film would (ACES, fitted): more contrast
     /// than `reinhard`, the brightest going to white.
-    pub fn aces(&self) -> LinearColor {
+    pub fn aces(&self) -> Color<Linear> {
         let c = *self;
         ((c * (c * 2.51 + 0.03)) / (c * (c * 2.43 + 0.59) + 0.14)).clamp(0.0, 1.0)
     }

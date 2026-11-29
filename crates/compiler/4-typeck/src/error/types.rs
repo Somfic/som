@@ -26,6 +26,12 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             ])
             .with_label(Label::primary(span.clone(), "here"))
         }
+        TypeError::TypeArgTwice { param, first, span } => {
+            Diagnostic::error(msg!["two type arguments for ", code(param.clone())])
+                .with_label(Label::primary(span.clone(), "this one"))
+                .with_label(Label::secondary(first.clone(), "and this one"))
+                .with_hint("a variant goes to the parameter of its enum's type, wherever it's written")
+        }
         TypeError::WrongTypeArgRange {
             name,
             required,

@@ -6,7 +6,7 @@ fn main() -> i32 {
     let written = rgb(0.5, 0.2, 0.1);
     let light = linear(2.0, 1.0, 0.5);
     let sum = written + light;
-    let given: LinearColor = written;
+    let given: Color<Linear> = written;
     let eased = written.reinhard();
     0
 }

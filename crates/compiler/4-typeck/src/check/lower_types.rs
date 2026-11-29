@@ -341,18 +341,7 @@ impl Checker<'_> {
         let defaults: Vec<Option<Id<TypeExpr>>> = (self.ast.structs[s].generics.iter())
             .map(|g| g.default)
             .collect();
-        let required = defaults.iter().take_while(|d| d.is_none()).count();
-        if args.len() < required || args.len() > params.len() {
-            args.iter().for_each(|&a| {
-                self.lower_arg(a, None);
-            });
-            self.wrong_arg_count(def, required, params.len(), args.len(), span);
-            return vec![self.u.table.error; params.len()];
-        }
-        let given: Vec<TypeId> = (args.iter().zip(&params))
-            .map(|(&arg, &param)| self.lower_arg(arg, Some(param)))
-            .collect();
-        self.with_defaults(&params, &defaults, given)
+        self.place_and_fill(def, &params, &defaults, args, span)
     }
 
     /// Distinct type `def`'s arguments as written, `args`, and its defaults for the rest.
@@ -365,18 +354,111 @@ impl Checker<'_> {
         let Some((params, defaults)) = self.distinct_params.get(&def).cloned() else {
             return Vec::new();
         };
+        self.place_and_fill(def, &params, &defaults, args, span)
+    }
+
+    /// `args` for `params`, each placed by [`Self::placed`], and the defaults for the rest.
+    fn place_and_fill(
+        &mut self,
+        def: DefId,
+        params: &[DefId],
+        defaults: &[Option<Id<TypeExpr>>],
+        args: &[Id<TypeExpr>],
+        span: Span,
+    ) -> Vec<TypeId> {
         let required = defaults.iter().take_while(|d| d.is_none()).count();
-        if args.len() < required || args.len() > params.len() {
-            args.iter().for_each(|&a| {
-                self.lower_arg(a, None);
-            });
-            self.wrong_arg_count(def, required, params.len(), args.len(), span);
-            return vec![self.u.table.error; params.len()];
+        let placed = match self.placed(params, args) {
+            Some(placed)
+                if (placed.iter().zip(defaults)).all(|(arg, default)| arg.is_some() || default.is_some()) =>
+            {
+                placed
+            }
+            Some(_) | None if args.len() < required || args.len() > params.len() => {
+                args.iter().for_each(|&a| {
+                    self.lower_arg(a, None);
+                });
+                self.wrong_arg_count(def, required, params.len(), args.len(), span);
+                return vec![self.u.table.error; params.len()];
+            }
+            // Two for one parameter: said by `placed`.
+            _ => return vec![self.u.table.error; params.len()],
+        };
+        self.filled(params, defaults, &placed)
+    }
+
+    /// Which parameter each of `args` is for. One naming an enum's variant is for the value
+    /// parameter of that enum's type, wherever it's written, as long as only one parameter is
+    /// of it: so `Color<Linear>` of `Color<A: Alpha = Opaque, S: ColorSpace = Screen>` is its
+    /// `S`, its `A` left to the default. The rest go in order, to the parameters still free.
+    /// `None` if two are for one parameter, said here, or there are more than parameters.
+    fn placed(&mut self, params: &[DefId], args: &[Id<TypeExpr>]) -> Option<Vec<Option<Id<TypeExpr>>>> {
+        let mut placed: Vec<Option<Id<TypeExpr>>> = vec![None; params.len()];
+        let mut in_order = Vec::new();
+        for &arg in args {
+            let Some(index) = self.param_of_variant(params, arg) else {
+                in_order.push(arg);
+                continue;
+            };
+            if let Some(first) = placed[index] {
+                self.errors.push(TypeError::TypeArgTwice {
+                    param: self.names.def(params[index]).name.to_string(),
+                    first: self.ast.types.span(first).clone(),
+                    span: self.ast.types.span(arg).clone(),
+                });
+                return None;
+            }
+            placed[index] = Some(arg);
         }
-        let given: Vec<TypeId> = (args.iter().zip(&params))
-            .map(|(&arg, &param)| self.lower_arg(arg, Some(param)))
-            .collect();
-        self.with_defaults(&params, &defaults, given)
+        for arg in in_order {
+            let free = placed.iter().position(Option::is_none)?;
+            placed[free] = Some(arg);
+        }
+        Some(placed)
+    }
+
+    /// The one parameter of `params` whose type is the enum `arg` names a variant of.
+    fn param_of_variant(&self, params: &[DefId], arg: Id<TypeExpr>) -> Option<usize> {
+        let TypeExpr::Named { ref args, .. } = self.ast.types[arg] else {
+            return None;
+        };
+        let def = self.names.ty(arg).filter(|_| args.is_empty())?;
+        let DefKind::Variant { strukt, .. } = self.names.def(def).kind else {
+            return None;
+        };
+        let enum_ = self.names.strukt(strukt);
+        let mut of_it = (params.iter().enumerate()).filter(|&(_, p)| {
+            (self.value_params.get(p)).is_some_and(|&ty| {
+                matches!(self.u.table.get(ty), Ty::Struct(d, _) if *d == enum_)
+            })
+        });
+        let (index, _) = of_it.next()?;
+        // Two parameters of the enum: which one isn't said, so it goes in order.
+        of_it.next().is_none().then_some(index)
+    }
+
+    /// Each parameter's argument, `placed`, or its default for one left out. A default can
+    /// name the parameters before it: `B` in `struct Pair<A, B = A>` is `A`'s argument.
+    fn filled(
+        &mut self,
+        params: &[DefId],
+        defaults: &[Option<Id<TypeExpr>>],
+        placed: &[Option<Id<TypeExpr>>],
+    ) -> Vec<TypeId> {
+        let mut given = Vec::with_capacity(params.len());
+        for (index, &param) in params.iter().enumerate() {
+            let ty = match placed[index].or(defaults[index]) {
+                Some(arg) if placed[index].is_some() => self.lower_arg(arg, Some(param)),
+                Some(default) => {
+                    let ty = self.lower_arg(default, Some(param));
+                    let subst: Vec<(DefId, TypeId)> =
+                        params.iter().copied().zip(given.iter().copied()).collect();
+                    self.substitute(ty, &subst)
+                }
+                None => self.u.table.error,
+            };
+            given.push(ty);
+        }
+        given
     }
 
     /// Defaults can name the parameters before them: `B` in `struct Pair<A, B = A>` is `A`'s

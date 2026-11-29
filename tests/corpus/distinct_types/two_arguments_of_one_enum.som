@@ -1,0 +1,11 @@
+// expect: error TypeArgTwice
+
+/// Two variants of one parameter's enum are two arguments for it.
+enum Space { Raw, Shown }
+
+type Paint<S: Space = Space::Shown> = distinct Vector<3, f32>;
+
+fn main() -> i32 {
+    let p = vec3(1.0, 1.0, 1.0) as Paint<Raw, Shown>;
+    0
+}

@@ -327,6 +327,12 @@ pub enum TypeError {
         found: usize,
         span: Span,
     },
+    /// Two type arguments for parameter `param`: two variants of its enum, `Color<Linear, Screen>`.
+    TypeArgTwice {
+        param: String,
+        first: Span,
+        span: Span,
+    },
     /// Between `required` and `most` type arguments, the rest having defaults.
     WrongTypeArgRange {
         name: String,
@@ -819,6 +825,7 @@ impl TypeError {
             | TypeError::ConstructHandle { .. }
             | TypeError::NotInEveryVariant { .. } => calls::diagnostic(self),
             TypeError::WrongTypeArgCount { .. }
+            | TypeError::TypeArgTwice { .. }
             | TypeError::WrongTypeArgRange { .. }
             | TypeError::AliasCycle { .. }
             | TypeError::ValueAsType { .. }

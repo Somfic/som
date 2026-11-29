@@ -16,13 +16,13 @@ use wgpu;
 /// What a surface does with the light that meets it.
 enum Material {
     /// Scatters it every way, keeping `color` of it.
-    Diffuse(LinearColor),
+    Diffuse(Color<Linear>),
     /// Reflects it, keeping `color` of it, blurred by `fuzz`.
-    Metal { color: LinearColor, fuzz: f32 },
+    Metal { color: Color<Linear>, fuzz: f32 },
     /// Reflects it or lets it through, bent.
     Glass,
     /// Gives off light of its own, this bright.
-    Light(LinearColor),
+    Light(Color<Linear>),
 }
 
 impl Copy for Material {}
@@ -48,13 +48,13 @@ fn reflect(d: Vec3, n: Vec3) -> Vec3 = d - n * (2.0 * d.dot(n));
 // light in its ceiling and three balls on its floor.
 
 /// A wall of the box: the points `p` with `p.dot(normal) == offset`, `normal` facing in.
-struct Wall { normal: Vec3, offset: f32, color: LinearColor }
+struct Wall { normal: Vec3, offset: f32, color: Color<Linear> }
 impl Copy for Wall {}
 
 struct Ball { centre: Vec3, radius: f32, material: Material }
 impl Copy for Ball {}
 
-@const WALL: LinearColor = linear(0.73, 0.73, 0.73);
+@const WALL: Color<Linear> = linear(0.73, 0.73, 0.73);
 
 @const WALLS: [Wall; 5] = [
     Wall { normal: vec3(0.0, 1.0, 0.0), offset: 0.0, color: WALL },
@@ -72,7 +72,7 @@ impl Copy for Ball {}
 
 /// The light the panel in the middle of the ceiling gives off, from the panel's centre out to
 /// `LIGHT_HALF` each way along `x` and `z`, facing down.
-@const LIGHT: LinearColor = linear(1.0, 0.9, 0.733) * 15.0;
+@const LIGHT: Color<Linear> = linear(1.0, 0.9, 0.733) * 15.0;
 @const LIGHT_CENTRE: Vec3 = vec3(0.0, 2.0, -1.0);
 @const LIGHT_HALF = 0.35;
 @const LIGHT_AREA = 4.0 * LIGHT_HALF * LIGHT_HALF;
@@ -158,7 +158,7 @@ fn through_glass(d: Vec3, h: Hit, rng: &mut Random) -> Vec3 {
 /// The light reaching `h`, a diffuse surface keeping `color` of what meets it, straight from a
 /// point picked at random on the light, if nothing's in the way: aimed at, rather than waited
 /// for a bounce to find, so every diffuse bounce brings some.
-fn direct(h: Hit, color: LinearColor, rng: &mut Random) -> LinearColor {
+fn direct(h: Hit, color: Color<Linear>, rng: &mut Random) -> Color<Linear> {
     let at = vec3(rng.next() * 2.0 - 1.0, 0.0, rng.next() * 2.0 - 1.0) * LIGHT_HALF;
     let to = LIGHT_CENTRE + at - h.point;
     let far = to.dot(to);
@@ -174,7 +174,7 @@ fn direct(h: Hit, color: LinearColor, rng: &mut Random) -> LinearColor {
 }
 
 /// The light that comes back along `ray`, following one path.
-fn radiance(start: Ray, rng: &mut Random) -> LinearColor {
+fn radiance(start: Ray, rng: &mut Random) -> Color<Linear> {
     let mut ray = start;
     // How much of what's found further on reaches the eye.
     let mut through = linear(1.0, 1.0, 1.0);
@@ -236,7 +236,7 @@ fn main() {
         frame += 1;
         gpu.fullscreen((frag) => {
             let sum = sums.sample(frag.uv);
-            rgba(((sum.xyz / sum.w.max(1.0)) as LinearColor).aces().to_screen(), 1.0)
+            rgba(((sum.xyz / sum.w.max(1.0)) as Color<Linear>).aces().to_screen(), 1.0)
         });
         gpu.present();
     }
