@@ -5,6 +5,7 @@ edition = "2024"
 description = "Binds every name in the syntax tree to the definition it refers to"
 
 [dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
 som_base = { path = "../../core/base" }
 som_ast = { path = "../../core/ast" }
 som_lang = { path = "../../core/lang" }

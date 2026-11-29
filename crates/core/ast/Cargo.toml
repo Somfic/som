@@ -5,5 +5,6 @@ edition = "2024"
 description = "The syntax tree produced by the parser"
 
 [dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
 som_lang = { path = "../lang" }
 som_base = { path = "../base" }

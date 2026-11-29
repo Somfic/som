@@ -7,4 +7,4 @@ mod span;
 pub use arena::{Arena, Id, IdPrefix};
 pub use diagnostics::{Diagnostic, Fix, Label, Severity};
 pub use message::Message;
-pub use span::{Position, Source, Span};
+pub use span::{Position, Source, Span, sources};

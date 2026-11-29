@@ -1,7 +1,7 @@
 use crate::ty::{Ty, TypeId, TypeTable};
 use som_resolve::Names;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VarKind {
     Any,
     /// A whole number written out, or an untyped constant's: any integer type, or a float
@@ -26,13 +26,13 @@ pub enum VarKind {
     },
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 struct Var {
     bound: Option<TypeId>,
     kind: VarKind,
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Unifier {
     pub table: TypeTable,
     vars: Vec<Var>,

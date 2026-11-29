@@ -5,3 +5,4 @@ edition = "2024"
 description = "The names the language itself relies on in the standard library"
 
 [dependencies]
+serde = { version = "1", features = ["derive", "rc"] }

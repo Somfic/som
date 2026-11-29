@@ -19,7 +19,7 @@ pub struct Viewer<'a> {
 }
 
 /// What limits who sees an item: its visibility, and for a member, its type.
-#[derive(Clone, Copy, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug)]
 pub struct Access {
     pub visibility: Visibility,
     /// The type it's a method or property of.
@@ -169,7 +169,7 @@ fn check(
 
 /// What something is limited to, for saying so: its file, its module, or a member's file
 /// and type.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub enum Limit {
     File(String),
     Module(String),

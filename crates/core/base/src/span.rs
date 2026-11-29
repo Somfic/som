@@ -261,3 +261,118 @@ mod tests {
         }
     }
 }
+
+/// Sources written once, however many spans are in them: a span is written as its source's
+/// place in a table, which goes with what's written ([`sources::writing`], [`sources::reading`]).
+pub mod sources {
+    use super::{Position, Source, Span};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    #[derive(Default)]
+    struct Writing {
+        places: HashMap<*const Source, u32>,
+        sources: Vec<Arc<Source>>,
+    }
+
+    thread_local! {
+        static WRITING: RefCell<Option<Writing>> = const { RefCell::new(None) };
+        static READING: RefCell<Option<Vec<Arc<Source>>>> = const { RefCell::new(None) };
+    }
+
+    /// A source, in the table: its path, if it has one, and its text.
+    #[derive(Serialize, Deserialize)]
+    pub struct Written {
+        path: Option<PathBuf>,
+        content: Arc<str>,
+    }
+
+    /// Runs `write`, in which spans and sources are written as places in a table; gives
+    /// what it gave and the table.
+    pub fn writing<T>(write: impl FnOnce() -> T) -> (T, Vec<Written>) {
+        WRITING.with(|w| *w.borrow_mut() = Some(Writing::default()));
+        let result = write();
+        let table = WRITING.with(|w| w.borrow_mut().take()).unwrap_or_default();
+        let written = (table.sources.iter())
+            .map(|s| Written {
+                path: s.path.clone(),
+                content: s.content.clone(),
+            })
+            .collect();
+        (result, written)
+    }
+
+    /// Runs `read`, in which spans and sources are read from `table`'s places.
+    pub fn reading<T>(table: Vec<Written>, read: impl FnOnce() -> T) -> T {
+        let sources = (table.into_iter())
+            .map(|w| Arc::new(Source::new(w.path, w.content)))
+            .collect();
+        READING.with(|r| *r.borrow_mut() = Some(sources));
+        let result = read();
+        READING.with(|r| *r.borrow_mut() = None);
+        result
+    }
+
+    fn place<E: serde::ser::Error>(source: &Arc<Source>) -> Result<u32, E> {
+        WRITING.with(|w| {
+            let mut w = w.borrow_mut();
+            let w = w.as_mut().ok_or_else(|| E::custom("a source written outside `writing`"))?;
+            let key = Arc::as_ptr(source);
+            if let Some(&place) = w.places.get(&key) {
+                return Ok(place);
+            }
+            let place = w.sources.len() as u32;
+            w.places.insert(key, place);
+            w.sources.push(source.clone());
+            Ok(place)
+        })
+    }
+
+    fn source<E: serde::de::Error>(place: u32) -> Result<Arc<Source>, E> {
+        READING.with(|r| {
+            let r = r.borrow();
+            let sources = r.as_ref().ok_or_else(|| E::custom("a source read outside `reading`"))?;
+            sources.get(place as usize).cloned().ok_or_else(|| E::custom("no such source"))
+        })
+    }
+
+    impl Serialize for Span {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            let place = place(&self.source)?;
+            let at = (self.start.line, self.start.col, self.end.line, self.end.col);
+            (place, self.start_offset, self.length, at).serialize(serializer)
+        }
+    }
+
+    impl<'de> Deserialize<'de> for Span {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            let (place, start_offset, length, (sl, sc, el, ec)) =
+                <(u32, usize, usize, (usize, usize, usize, usize))>::deserialize(deserializer)?;
+            Ok(Span {
+                start: Position::new(sl, sc),
+                end: Position::new(el, ec),
+                start_offset,
+                length,
+                source: source(place)?,
+            })
+        }
+    }
+
+    /// For `#[serde(with = "som_base::span::sources::list")]`: sources by their places.
+    pub mod list {
+        use super::*;
+
+        pub fn serialize<S: Serializer>(list: &[Arc<Source>], s: S) -> Result<S::Ok, S::Error> {
+            let places: Result<Vec<u32>, _> = list.iter().map(place).collect();
+            places?.serialize(s)
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Arc<Source>>, D::Error> {
+            let places = Vec::<u32>::deserialize(d)?;
+            places.into_iter().map(source).collect()
+        }
+    }
+}

@@ -28,7 +28,7 @@ use std::sync::Arc;
 /// See [`Ast::system`].
 pub type SystemCondition = Arc<dyn Fn(&Ast, Id<Expr>) -> Option<bool> + Send + Sync>;
 
-#[derive(Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
 pub struct Ast {
     pub modules: Vec<Module>,
     pub funcs: Nodes<Func>,
@@ -59,6 +59,8 @@ pub struct Ast {
     /// Whether a top-level `@if`'s condition holds on the system the program is built for,
     /// or `None` if it asks anything else: set by whoever loads the program. The branch it
     /// leaves out is never parsed.
+    /// Not written with the rest: made again for the system when it's read.
+    #[serde(skip)]
     pub system: Option<SystemCondition>,
     /// Written out once every module is loaded (`som_parser::expand_reflected`).
     pub reflected: Vec<Reflected>,
@@ -82,7 +84,7 @@ pub struct Ast {
     pub constructs_of: std::collections::HashMap<Id<Expr>, Id<Struct>>,
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct PerType {
     pub of: Path,
     pub arms: Vec<(Id<Struct>, Id<Expr>)>,
@@ -90,7 +92,7 @@ pub struct PerType {
 
 /// `@for (i, v) in Kind { v => i, }` over an enum's variants, or `@for f in Point { … }` over
 /// a struct's fields.
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Reflected {
     pub module: usize,
     /// `v`, or `(i, v)`.
@@ -106,7 +108,7 @@ pub struct Reflected {
     pub into: ReflectedInto,
 }
 
-#[derive(Clone, Copy)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy)]
 pub enum ReflectedInto {
     Arms {
         expr: Id<Expr>,
@@ -125,11 +127,12 @@ pub enum ReflectedInto {
 
 /// The `.som` files in one directory, named by the `use` path that loaded it. A program
 /// parsed from a single source has one module with an empty name.
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Module {
     pub name: Box<str>,
     pub path: PathBuf,
     pub items: Vec<Item>,
+    #[serde(with = "som_base::sources::list")]
     pub files: Vec<Arc<Source>>,
     /// Loaded like its own `use`s.
     pub block_uses: Vec<Path>,
@@ -140,7 +143,7 @@ pub struct Module {
 
 /// How far each of an [`Ast`]'s arenas reached at some point: what was there then has ids
 /// below these. The standard library's nodes, loaded first, are those below its mark.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mark {
     pub modules: usize,
     pub funcs: usize,
@@ -280,7 +283,7 @@ impl Ast {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Ident {
     pub name: Box<str>,
     pub span: Span,
@@ -292,7 +295,7 @@ impl Display for Ident {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Path {
     pub segments: Vec<Ident>,
 }

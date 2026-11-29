@@ -1469,6 +1469,7 @@ fn impl_block(ast: &som_ast::Ast, index: usize) -> &som_ast::Impl {
 }
 
 /// The types implementing a trait with given arguments, as far as its implementations tell.
+#[derive(serde::Serialize, serde::Deserialize)]
 enum Implementers {
     One(TypeId),
     /// None, with a type that would be one, and the bounds it doesn't meet.

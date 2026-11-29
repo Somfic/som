@@ -6,7 +6,7 @@ use std::collections::HashMap;
 /// A definition: anything a name can refer to.
 pub type DefId = Id<Def>;
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub enum DefKind {
     Func(Id<Func>),
     /// A built-in type with methods of its own: `i32` in `impl i32 { … }`.
@@ -128,7 +128,7 @@ impl DefKind {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Def {
     pub name: Box<str>,
     pub kind: DefKind,
@@ -138,7 +138,7 @@ pub struct Def {
 }
 
 /// An `impl` block, by its index in `Names::impls`.
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct ImplDef {
     pub module: usize,
     pub trait_: Option<DefId>,
@@ -158,7 +158,7 @@ pub struct ImplDef {
 }
 
 /// The traits, structs and functions the language uses, where the standard library defines them.
-#[derive(Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
 struct LangItems {
     traits: HashMap<LangTrait, DefId>,
     structs: HashMap<LangStruct, DefId>,
@@ -168,7 +168,7 @@ struct LangItems {
 /// The result of name resolution: what every name in the program refers to.
 ///
 /// Side tables are indexed by the AST's own ids, so the AST itself stays untouched.
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Names {
     pub defs: Arena<Def>,
     /// `Expr::Var`, `Expr::Call` and `Expr::Construct` → what their path names.
@@ -257,7 +257,7 @@ pub struct Names {
 
 /// An item resolved again for each unit after its own: where it is, which impl block it is
 /// if it's one, and the definitions resolving it made.
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub(crate) struct Replay {
     pub module: usize,
     pub item: usize,

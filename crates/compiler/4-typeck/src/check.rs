@@ -126,7 +126,7 @@ pub(crate) struct Checker<'a> {
 
 /// Where a unit's own items start: past the earlier unit's in each arena, its definitions,
 /// impl blocks and aliases.
-#[derive(Clone, Copy, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Default)]
 pub(crate) struct From {
     pub mark: som_ast::Mark,
     pub defs: usize,
@@ -136,7 +136,7 @@ pub(crate) struct From {
 
 /// What checking a unit (the standard library) left, for a program checked after it to go on
 /// from ([`Checker::from_base`]) rather than check it again.
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Base {
     u: Unifier,
     exprs: Vec<Option<TypeId>>,

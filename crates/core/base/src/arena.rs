@@ -4,6 +4,7 @@ use std::marker::PhantomData;
 use std::ops::{Index, IndexMut};
 
 /// Items stored by id. Removing one leaves its slot empty, so every other id stays valid.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Arena<T> {
     items: Vec<Option<T>>,
     live: usize,
@@ -38,6 +39,18 @@ impl<T> Clone for Id<T> {
 }
 
 impl<T> Copy for Id<T> {}
+
+impl<T> serde::Serialize for Id<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u64(self.id as u64)
+    }
+}
+
+impl<'de, T> serde::Deserialize<'de> for Id<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        u64::deserialize(deserializer).map(|id| Id::new(id as usize))
+    }
+}
 impl<T> Eq for Id<T> {}
 
 impl<T> PartialEq for Id<T> {

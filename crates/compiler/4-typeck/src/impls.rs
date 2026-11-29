@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use crate::ty::{Ty, TypeId, TypeTable};
 
 /// Indexed like `Names::impls`.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct ImplInfo {
     pub trait_: Option<DefId>,
     /// What `target` and `types` are written in terms of, as `Ty::Param`s.
@@ -33,14 +33,14 @@ pub struct ImplInfo {
 }
 
 /// Where something is written, for what it sees: its module and its file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Seer {
     pub module: usize,
     pub file: String,
 }
 
 /// Where a field is seen from.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub enum Seen {
     Everywhere,
     InModule(usize),
@@ -58,7 +58,7 @@ impl Seen {
 }
 
 /// Every `impl` block, indexed like `Names::impls`, and what a `@fields` bound looks at.
-#[derive(Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 pub struct Impls {
     pub list: Vec<ImplInfo>,
     /// Each struct's and enum's fields, as `Fields` says.
@@ -73,7 +73,7 @@ pub struct Impls {
 }
 
 /// A struct's fields (an enum's: its every variant's), written in terms of its `params`.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Fields {
     pub params: Vec<DefId>,
     pub types: Vec<TypeId>,
