@@ -1,4 +1,4 @@
-version 0.1.0
+version 0.2.0
 source builtins.som 844dcabd8c95d184
 source data/array.som 224d5fa7904f7a1e
 source data/char.som 6c299e76435850be
@@ -15,7 +15,8 @@ source error.som 3c1e85188573dd47
 source gpu/gpu.som 100d08c746ee8a0c
 source hash.som 3ca8487ac5f6c8f2
 source io/env.som 509c896fdc6f6aef
-source io/file.som 4cc385577e9129d5
+source io/error.som b3743865a8827f57
+source io/file.som c2dcda6534457a92
 source io/std.som 1b5988ec1bffea7d
 source iter/adapter.som 2a5f2fdd4301e35e
 source iter/collect.som a3396bcaddd95313
@@ -1513,15 +1514,22 @@ pub fn set_env(name: string, value: string)
 pub fn clear_env(name: string)
 pub struct IoError { pub kind: IoErrorKind, pub code: i32, pub path: string }
 pub enum IoErrorKind { NotFound, PermissionDenied, AlreadyExists, IsFolder, NotFolder, Other }
-pub struct File { .. }
+pub enum FileMode { Read, Write }
+pub struct File<M: FileMode> { .. }
 impl File {
-    pub fn open(path: string) -> File!IoError
-    pub fn create(path: string) -> File!IoError
-    pub fn append(path: string) -> File!IoError
-    pub fn read_all(self: &mut File) -> string!IoError
-    pub fn write<T: Display>(self: &mut File, value: T) -> !IoError
-    pub fn lines(self: &mut File) -> Lines
+    pub fn open(path: string) -> File<Read>!IoError
+    pub fn read_all(self: &mut File<Read>) -> string!IoError
+    pub fn lines(self: &mut File<Read>) -> Lines
     pub fn exists(path: string) -> bool
+}
+impl File {
+    pub fn create(path: string) -> File<Write>!IoError
+    pub fn append(path: string) -> File<Write>!IoError
+    pub fn write<T: Display>(self: &mut File<Write>, value: T) -> !IoError
+}
+impl File {
+    pub fn path<M: FileMode>(self: &File<M>) -> &string
+    pub fn close<M: FileMode>(self: File<M>) -> !IoError
 }
 pub fn read_file(path: string) -> string!IoError
 pub fn write_file<T: Display>(path: string, value: T) -> !IoError
