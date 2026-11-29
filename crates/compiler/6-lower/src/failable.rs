@@ -13,7 +13,9 @@ use super::FnBuilder;
 pub(super) const OK: usize = 0;
 pub(super) const FAILED: usize = 1;
 
-/// The field of the standard library's `Error` holding what it failed with.
+/// The field of the standard library's `Error` pointing to all of it, and the field of what
+/// that points to holding what it failed with.
+const ERROR_DATA: &str = "data";
 const ERROR_VALUE: &str = "what";
 
 impl FnBuilder<'_, '_> {
@@ -266,15 +268,30 @@ impl FnBuilder<'_, '_> {
         span: Span,
     ) -> (Place, TypeId) {
         let error_ty = self.error_ty();
-        let Ty::Struct(error, _) = *self.l.mir.types.get(error_ty) else {
-            unreachable!("`Error` is a struct")
+        // Through the pointer an `Error` is, to its `dyn Display` holding the value.
+        let (data, data_ty) = self.field_named(error_ty, ERROR_DATA);
+        let Ty::Ptr(data_ty) = *self.l.mir.types.get(data_ty) else {
+            unreachable!("the standard library's `Error` points to what it holds")
         };
-        // Its `dyn Display`, holding the value.
-        let what = (self.l.mir.struct_def(error, &[]).fields.iter())
-            .position(|(name, _)| name == ERROR_VALUE)
-            .expect("the standard library's `Error` holds its value");
+        let (what, _) = self.field_named(data_ty, ERROR_VALUE);
+        let what = place
+            .project(Projection::Field(data))
+            .project(Projection::Deref)
+            .project(Projection::Field(what));
         let kind = self.l.mir.types.intern(Ty::Struct(def, Vec::new()));
-        let held = self.dyn_holds(place.project(Projection::Field(what)), kind, fail, span);
+        let held = self.dyn_holds(what, kind, fail, span);
         (held, kind)
+    }
+
+    /// Where struct `ty`'s field `name` is, and its type.
+    fn field_named(&self, ty: TypeId, name: &str) -> (usize, TypeId) {
+        let Ty::Struct(def, args) = self.l.mir.types.get(ty).clone() else {
+            unreachable!("a struct of the standard library's")
+        };
+        let fields = &self.l.mir.struct_def(def, &args).fields;
+        let at = (fields.iter())
+            .position(|(field, _)| field == name)
+            .expect("the standard library's `Error` has it");
+        (at, fields[at].1)
     }
 }
