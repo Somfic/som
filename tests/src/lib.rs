@@ -1,6 +1,7 @@
 //! Runs every program in `corpus/` through the compiler and checks it against
 //! its header. `build.rs` generates one test per case into the `cases` module.
 
+mod cache;
 mod header;
 
 pub use header::{Expect, Header};
@@ -46,11 +47,18 @@ pub fn run_case(path: &str) {
     match (&header.expect, result) {
         (Expect::Ok, Ok(_)) => {}
         (Expect::Exit(expected), Ok(checked)) => {
-            let dir = tempfile::tempdir().unwrap();
-            let exe = som_driver::build(&checked, &dir.path().join("program"), &Default::default())
+            let c = som_driver::emit_c(&checked)
                 .unwrap_or_else(|e| panic!("build failed:\n{}", e.to_diagnostic()));
-            let status = som_driver::run(&checked, &exe, &[]).expect("could not start the program");
-            let code = status.code().expect("program was killed by a signal");
+            let cache = cache::Cache::open();
+            let key = cache.as_ref().map(|_| cache::key(&checked, &c));
+            let cached = (cache.as_ref().zip(key.as_deref())).and_then(|(cache, key)| cache.get(key));
+            let code = cached.unwrap_or_else(|| {
+                let code = build_and_run(&checked, c);
+                if let (Some(cache), Some(key)) = (&cache, &key) {
+                    cache.put(key, code);
+                }
+                code
+            });
             // Exit codes are truncated to a byte by the OS.
             assert_eq!(
                 code,
@@ -75,6 +83,15 @@ pub fn run_case(path: &str) {
             panic!("expected success, got errors:\n{}", describe(&errors))
         }
     }
+}
+
+/// Builds the program from its C and runs it: what it exited with.
+fn build_and_run(checked: &som_driver::Checked, c: String) -> i32 {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = som_driver::build_c(checked, c, &dir.path().join("program"), &Default::default())
+        .unwrap_or_else(|e| panic!("build failed:\n{}", e.to_diagnostic()));
+    let status = som_driver::run(checked, &exe, &[]).expect("could not start the program");
+    status.code().expect("program was killed by a signal")
 }
 
 fn describe(errors: &[Error]) -> String {
