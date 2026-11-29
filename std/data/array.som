@@ -85,11 +85,13 @@ impl<T, N: usize> Array<T, N> {
     pub prop is_empty = .len == 0;
     pub prop is_full = .len == N;
 
+    @after len = 0
     pub fn empty() -> Self {
         Array { items: Manual { value: zeroed() }, len: 0 }
     }
 
     /// Adds `value` at the end: failing if there are `N` already.
+    @after len + 1
     pub fn push(&mut self, value: T) {
         if .len == N {
             @fail("an Array that's full");
@@ -98,6 +100,7 @@ impl<T, N: usize> Array<T, N> {
         .len = .len + 1;
     }
 
+    @after len - 1
     pub fn pop(&mut self) -> T? {
         if .len == 0 {
             return none;
@@ -117,6 +120,7 @@ impl<T, N: usize> Array<T, N> {
         .as_ptr().view_mut(.len)
     }
 
+    @after len = 0
     pub fn clear(&mut self) {
         for i in 0..self.len {
             drop(.as_ptr().take(i));

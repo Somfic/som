@@ -14,6 +14,7 @@ use crate::report::RecoveryLevel;
 impl Parser<'_> {
     pub(crate) fn at_where(&self) -> bool {
         self.at_builtin(Builtin::Where)
+            || self.at_builtin(Builtin::After)
             || self.at_builtin(Builtin::On)
             || self.at_builtin(Builtin::Test)
             || Stage::ALL.iter().any(|s| self.at_builtin(s.builtin()))
@@ -29,6 +30,8 @@ impl Parser<'_> {
         while self.at_where() {
             let read = if self.at_builtin(Builtin::On) {
                 self.parse_on()
+            } else if self.at_builtin(Builtin::After) {
+                self.parse_after()
             } else if self.at_builtin(Builtin::Test) {
                 self.advance();
                 self.wheres.test = true;
@@ -53,6 +56,8 @@ impl Parser<'_> {
                 msg![
                     code("@where"),
                     ", ",
+                    code("@after"),
+                    ", ",
                     code("@on"),
                     ", ",
                     code("@test"),
@@ -76,6 +81,33 @@ impl Parser<'_> {
             false => self.parse_ident("an event, like `fail`")?,
         };
         self.wheres.listens.push(event);
+        Some(())
+    }
+
+    /// `@after len + 1`, `@after len - 1`, `@after len = 0`: a property of `self`, and what it
+    /// is after a call. `@after len` alone: as it was.
+    fn parse_after(&mut self) -> Option<()> {
+        self.advance();
+        let prop = self.parse_ident("a property of `self`, like `len`")?;
+        let sign = match self.peek() {
+            TokenKind::Plus => 1,
+            TokenKind::Minus => -1,
+            TokenKind::Equals => 0,
+            _ => {
+                let change = som_ast::AfterChange::Add(0);
+                self.wheres.after.push(som_ast::After { prop, change });
+                return Some(());
+            }
+        };
+        self.advance();
+        let at = self.current_span();
+        self.expect(TokenKind::Int, "a number")?;
+        let n: i128 = at.get_text().replace('_', "").parse().ok()?;
+        let change = match sign {
+            0 => som_ast::AfterChange::Set(n),
+            _ => som_ast::AfterChange::Add(sign * n),
+        };
+        self.wheres.after.push(som_ast::After { prop, change });
         Some(())
     }
 
@@ -115,6 +147,7 @@ impl Parser<'_> {
         Attrs {
             doc,
             requires: wheres.conditions,
+            after: wheres.after,
             listens: wheres.listens,
             test: wheres.test,
             stage: wheres.stage,
@@ -126,6 +159,7 @@ impl Parser<'_> {
 pub(crate) struct Attrs {
     pub doc: Option<String>,
     pub requires: Vec<Where>,
+    pub after: Vec<som_ast::After>,
     pub listens: Vec<Ident>,
     pub test: bool,
     pub stage: Option<Stage>,

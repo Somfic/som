@@ -14,8 +14,10 @@ pub trait Index: Sized {
 
 pub trait IndexMut: Index {
     @where index < self.len, "a position in it"
+    @after len
     pub fn at_mut(self: &mut Self, index: usize) -> &mut Self::Item;
 
+    @after len
     pub fn get_mut(self: &mut Self, index: usize) -> &mut Self::Item? {
         if index < self.len {
             return self.at_mut(index);

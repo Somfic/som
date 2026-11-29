@@ -10,6 +10,7 @@ named_enum! {
         If = "@if",
         Const = "@const",
         Where = "@where",
+        After = "@after",
         Vertex = "@vertex",
         Fragment = "@fragment",
         Compute = "@compute",
@@ -101,6 +102,12 @@ impl Builtin {
                 "In an `@for` around items: one name made of several, `@ident(a, b)` is `xy` where \
                  `a` is `x` and `b` is `y`; names, numbers and text joined. \
                  `@for (i, a) in [x, y] { pub prop @ident(a, a) = … }`."
+            }
+            Builtin::After => {
+                "On a line above a method: how a property of `self` changes when it's called, \
+                 for what the compiler knows of it. `@after len + 1` on `push`: what was \
+                 known of `len` before is known of `len - 1` after, so `list.push(x); \
+                 list.at(0)` needs no check where `list.len` was known."
             }
             Builtin::Where => return None,
         })

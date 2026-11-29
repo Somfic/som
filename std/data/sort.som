@@ -12,14 +12,17 @@ impl<T: Compare> Ordered<T> for T {
 /// keep the order they had.
 pub trait Sort: IndexMut {
     /// Least first: `numbers.sort()`.
+    @after len
     pub fn sort<O: Ordered<Self::Item>>(&mut self);
 
     /// By what `key` says of each, least first: `people.sort(p => p.age)`. Each value's key
     /// is worked out once.
+    @after len
     pub fn sort<K: Compare, F: fn(&Self::Item) -> K>(&mut self, key: F);
 
     /// Swaps the values at places `i` and `j`.
     @where i < self.len && j < self.len, "places in it"
+    @after len
     pub fn swap(&mut self, i: usize, j: usize);
 }
 

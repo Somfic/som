@@ -154,6 +154,8 @@ pub struct Func {
     pub prop: bool,
     /// `@where i < self.len`: known to hold wherever it's called.
     pub requires: Vec<Where>,
+    /// `@after len + 1`: how its `self`'s properties change, for what's known of them.
+    pub after: Vec<After>,
     pub listens: Vec<Ident>,
     /// `@test`: run by `som test`, and otherwise reached from nothing.
     pub test: bool,
@@ -169,6 +171,21 @@ pub struct Func {
 pub struct Where {
     pub condition: Id<Expr>,
     pub reason: Option<Box<str>>,
+}
+
+/// `@after len + 1` on `push`: what a property of `self` is after a call, from what it was.
+#[derive(Clone, Debug)]
+pub struct After {
+    pub prop: Ident,
+    pub change: AfterChange,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AfterChange {
+    /// `len + 1`, `len - 1`: as much more. `len` alone, as it was, is 0 more.
+    Add(i128),
+    /// `len = 0`.
+    Set(i128),
 }
 
 /// `T`, `T: Hash + Eq`, or a value parameter, `N: usize`.

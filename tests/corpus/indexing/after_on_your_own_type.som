@@ -1,0 +1,23 @@
+// expect: exit 3
+
+/// `@after` on a type of your own: `add` says it grows `count` by 1, `reset` that it's 0.
+struct Tally { count: usize }
+
+impl Tally {
+    @after count = 0
+    fn new() -> Tally = Tally { count: 0 };
+
+    @after count + 1
+    fn add(&mut self) { .count = .count + 1; }
+
+    @where n < self.count, "one of those counted"
+    fn nth(&self, n: usize) -> usize = n;
+}
+
+fn main() -> i32 {
+    let mut tally = Tally::new();
+    tally.add();
+    tally.add();
+    tally.add();
+    tally.nth(2) as i32 + 1
+}

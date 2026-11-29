@@ -1,0 +1,8 @@
+// expect: error Unproven
+
+/// `pop` of a list whose length isn't known says nothing of it after.
+fn take(list: &mut List<i32>) -> i32 {
+    let x = list.pop() else 0;
+    *list.at(0) + x
+}
+fn main() -> i32 = 0;

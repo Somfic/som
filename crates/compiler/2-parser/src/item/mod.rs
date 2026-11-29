@@ -329,6 +329,7 @@ fn signature(doc: Option<String>, visibility: Visibility, name: Ident) -> Func {
         on_values: false,
         prop: false,
         requires: Vec::new(),
+        after: Vec::new(),
         listens: Vec::new(),
         test: false,
         stage: None,
