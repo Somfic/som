@@ -29,20 +29,15 @@ jobs:
 
       - run: cargo test
 
-  # `main` releases stable versions, `dev` releases alphas of the next one. See ./action.
-  version:
-    name: version
+  # `main` releases stable versions, `dev` releases alphas of the next one, with no binaries
+  # attached. See ./action.
+  release:
+    name: release
     needs: [test]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    outputs:
-      version: ${{ steps.release.outputs.version }}
-      should_release: ${{ steps.release.outputs.released }}
-      changelog: ${{ steps.release.outputs.changelog }}
-      ref: ${{ steps.release.outputs.ref }}
-      prerelease: ${{ steps.release.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -58,96 +53,8 @@ jobs:
 
       - run: cargo build -p som-cli
 
-      - name: Work out the release
-        id: release
-        uses: ./action
+      - uses: ./action
         with:
           path: std
           prerelease-branch: dev
           som-path: ./target/debug/som
-          create-release: false
-
-  build:
-    name: build (${{ matrix.os }})
-    needs: [version]
-    if: needs.version.outputs.should_release == 'true'
-    strategy:
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            archive: tar.gz
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            archive: tar.gz
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            archive: zip
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.version.outputs.ref }}
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: release-${{ matrix.target }}
-
-      - name: Set version
-        shell: bash
-        run: sed -i.bak "s/^version = \".*\"/version = \"${{ needs.version.outputs.version }}\"/" crates/tools/cli/Cargo.toml
-
-      - run: cargo build --release -p som-cli
-
-      - name: Package (unix)
-        if: matrix.archive == 'tar.gz'
-        run: |
-          STAGING="som-${{ needs.version.outputs.version }}-${{ matrix.target }}"
-          mkdir "$STAGING"
-          cp target/release/som "$STAGING/"
-          tar czf "${STAGING}.tar.gz" "$STAGING"
-
-      - name: Package (windows)
-        if: matrix.archive == 'zip'
-        shell: pwsh
-        run: |
-          $STAGING = "som-${{ needs.version.outputs.version }}-${{ matrix.target }}"
-          New-Item -ItemType Directory -Path $STAGING
-          Copy-Item "target/release/som.exe" -Destination $STAGING
-          Compress-Archive -Path $STAGING -DestinationPath "${STAGING}.zip"
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: som-${{ matrix.target }}
-          path: som-${{ needs.version.outputs.version }}-${{ matrix.target }}.${{ matrix.archive }}
-
-  release:
-    name: release
-    needs: [version, build]
-    concurrency:
-      group: release
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.version.outputs.ref }}
-
-      - uses: actions/download-artifact@v7
-        with:
-          path: artifacts
-          merge-multiple: true
-
-      # Creates the tag at the commit that was checked out.
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ needs.version.outputs.version }}
-          name: v${{ needs.version.outputs.version }}
-          target_commitish: ${{ needs.version.outputs.ref }}
-          body: ${{ needs.version.outputs.changelog }}
-          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
-          files: artifacts/*
-          token: ${{ secrets.GITHUB_TOKEN }}

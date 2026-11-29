@@ -65,7 +65,7 @@ fn test_runs_each_test_and_fails_if_one_does() {
 fn build_writes_an_executable_named_after_the_file() {
     let dir = project();
     assert!(som(dir.path(), &["build", "main.som"]).status.success());
-    let status = Command::new(dir.path().join("main")).status().unwrap();
+    let status = Command::new(dir.path().join(".build/main")).status().unwrap();
     assert_eq!(status.code(), Some(42));
 }
 
@@ -128,7 +128,10 @@ fn unknown_stage_is_a_usage_error() {
     let dir = project();
     let out = som(dir.path(), &["build", "main.som", "--emit", "llvm"]);
     assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown stage `llvm`"));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("invalid value 'llvm'"), "{stderr}");
+    // It says which stages there are.
+    assert!(stderr.contains("tokens, ast, mir, c, wgsl"), "{stderr}");
 }
 
 #[test]
@@ -149,8 +152,8 @@ fn a_directory_program_builds_inside_itself() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(dir.path().join("example/example").is_file());
-    assert!(dir.path().join("example/example.c").is_file());
+    assert!(dir.path().join("example/.build/example").is_file());
+    assert!(dir.path().join("example/.build/example.c").is_file());
     // Building again works: the new files don't get in the way.
     assert!(som(dir.path(), &["build", "example"]).status.success());
 }

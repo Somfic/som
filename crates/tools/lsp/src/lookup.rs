@@ -449,20 +449,22 @@ mod tests {
         assert!(whole.is_some());
         assert_eq!(find_struct(&a, "io::File", &file, 0), whole);
         assert_eq!(find_struct(&a, "nope::File", &file, 0), None);
-        // `som::io::File { ` can't be written here, its field being private: `open` makes one.
-        let made: Vec<&str> =
+        // `som::io::File { ` can't be written here, its field being private: `open`, `create`
+        // and `append` make one, each giving a `File!` that can fail.
+        let mut made: Vec<&str> =
             (crate::handlers::completion::items::constructors(&a, whole.unwrap(), &|_| true)
                 .into_iter())
             .map(|(name, _, _)| name)
             .collect();
-        assert_eq!(made, ["open"]);
+        made.sort();
+        assert_eq!(made, ["append", "create", "open"]);
     }
 
     #[test]
     fn a_for_loop_without_its_body_still_types_what_it_loops_over() {
         let dir = tempfile::tempdir().unwrap();
         let main = dir.path().join("main.som");
-        let text = "fn main() -> i32 {\n    let file = som::io::File::open(\"a\", som::io::FileMode::Read);\n    if file == none @unreachable;\n    for line in file\n    0\n}\n";
+        let text = "fn main() -> i32! {\n    let file = som::io::File::open(\"a\")?;\n    for line in file\n    0\n}\n";
         std::fs::write(&main, text).unwrap();
         let a = som_driver::analyze(dir.path(), &som_driver::Options::default());
         let file = main.to_string_lossy().to_string();
