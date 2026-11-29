@@ -156,6 +156,24 @@ impl Parser<'_> {
             self.wheres.effects.push(som_ast::Effect { prop, change: som_ast::EffectChange::Is(truth) });
             return Some(());
         }
+        // `.len = N`, `.len += other.len`: what an expression of the parameters is.
+        if !self.at(TokenKind::Int) {
+            let value = self.parse_expr()?;
+            let change = match sign {
+                0 => som_ast::EffectChange::SetTo(value),
+                1 => som_ast::EffectChange::AddBy(value),
+                _ => {
+                    self.error_at(
+                        self.ast.exprs.span(value).clone(),
+                        msg![code("-="), " takes a number"],
+                        msg!["like ", code("@effect .len -= 1")],
+                    );
+                    return None;
+                }
+            };
+            self.wheres.effects.push(som_ast::Effect { prop, change });
+            return Some(());
+        }
         let at = self.current_span();
         self.expect(TokenKind::Int, "a number, or `true` or `false`")?;
         let n: i128 = at.get_text().replace('_', "").parse().ok()?;

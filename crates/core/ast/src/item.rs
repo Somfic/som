@@ -191,6 +191,11 @@ pub enum EffectChange {
     Is(bool),
     /// `capacity + 1 or more`: grown by at least as much, how much more not known.
     AtLeast(i128),
+    /// `.len = N`, `.len = values.len`: what an expression of the function's parameters is
+    /// at the call.
+    SetTo(Id<Expr>),
+    /// `.len += other.len`.
+    AddBy(Id<Expr>),
 }
 
 /// `T`, `T: Hash + Eq`, or a value parameter, `N: usize`.

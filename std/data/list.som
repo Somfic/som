@@ -128,6 +128,7 @@ impl<T> Drop for List<T> {
 }
 
 impl<T, N: usize> From<[T; N]> for List<T> {
+    @effect .len = N
     fn from(values: [T; N]) -> List<T> {
         let mut list = List::with_capacity(N);
 
@@ -141,6 +142,7 @@ impl<T, N: usize> From<[T; N]> for List<T> {
 
 /// A copy of each of the slice's values.
 impl<T: Copy> From<&[T]> for List<T> {
+    @effect .len = items.len
     fn from(items: &[T]) -> List<T> {
         let mut list: List<T> = List::with_capacity(items.len);
         for item in items {

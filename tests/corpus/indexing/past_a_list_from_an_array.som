@@ -1,0 +1,6 @@
+// expect: error MaybeOutOfBounds
+
+/// Four values: place 4 is past them.
+let mut a: List = [ 1, 2, 3];
+a.push(2);
+let number = a[4];

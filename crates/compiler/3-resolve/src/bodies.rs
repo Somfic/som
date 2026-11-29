@@ -398,6 +398,11 @@ impl<'a> Resolver<'a> {
         for clause in &func.requires {
             self.resolve_expr(clause.condition);
         }
+        for effect in &func.effects {
+            if let som_ast::EffectChange::SetTo(value) | som_ast::EffectChange::AddBy(value) = effect.change {
+                self.resolve_expr(value);
+            }
+        }
         if let Some(body) = func.body {
             self.resolve_expr(body);
         }

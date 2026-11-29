@@ -196,6 +196,7 @@ impl<T, N: usize> Drop for ArrayValues<T, N> {
 
 /// Fails if there are more than `N`.
 impl<T, N: usize, M: usize> From<[T; M]> for Array<T, N> {
+    @effect .len = M
     fn from(values: [T; M]) -> Array<T, N> {
         let mut array = Array::empty();
         for value in values {
@@ -207,6 +208,7 @@ impl<T, N: usize, M: usize> From<[T; M]> for Array<T, N> {
 
 /// A copy of each of the slice's values; fails if there are more than `N`.
 impl<T: Copy, N: usize> From<&[T]> for Array<T, N> {
+    @effect .len = items.len
     fn from(items: &[T]) -> Array<T, N> {
         let mut array: Array<T, N> = Array::empty();
         for item in items {

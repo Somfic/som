@@ -1,6 +1,6 @@
 //! Going through a body in the order it runs, learning what holds as it goes.
 
-use som_ast::{BinOp, Expr, Id, Stmt};
+use som_ast::{BinOp, Expr, Func, Id, Stmt};
 use som_base::{Fix, Message, Span};
 use som_resolve::DefId;
 use som_typeck::Ty;
@@ -133,16 +133,11 @@ impl Prover<'_> {
     /// What local `def` is from its `let`, until it changes: `let last = xs.len - 1`, `last`
     /// is that; `let p = Point { x: 1, y: 2 }`, `p.x` is 1; `let s: &[i32] = [1, 2, 3]`,
     /// `s.len` is 3.
-    /// `let list = List::empty()` of `@effect .len = 0` on `empty`, a function without `self`:
-    /// what it says of what it makes is known of `list`.
+    /// `let list = List::empty()` of `@effect .len = 0` on `empty`, a function without `self`,
+    /// or `let list: List<i32> = [1, 2, 3]` through `From`'s `@effect .len = N`: what it says
+    /// of what it makes is known of `list`.
     fn learn_made(&mut self, def: DefId, path: Vec<Box<str>>, value: Id<Expr>) {
-        if !matches!(self.ast.exprs[value], Expr::Call { .. }) {
-            return;
-        }
-        let Some(made) = self.names.expr(value) else {
-            return;
-        };
-        let som_resolve::DefKind::Func(func) = self.names.def(made).kind else {
+        let Some((func, given, type_args)) = self.maker(value) else {
             return;
         };
         let takes_self = (self.ast.funcs[func].params.first())
@@ -150,21 +145,46 @@ impl Prover<'_> {
         if takes_self {
             return;
         }
+        let binds = self.binds_with(func, given, &type_args);
         let ty = self.typed.expr(value);
         let base = Value::place(Place::Path { root: def, path });
         for effect in self.ast.funcs[func].effects.clone() {
             let Some(place) = self.property_place(base.clone(), ty, &effect.prop.name) else {
                 continue;
             };
-            match effect.change {
-                som_ast::EffectChange::Set(n) => {
-                    self.facts.unsigned(place.clone());
-                    self.facts.assume(&Cond::compare(&Value::place(place), Compare::Equal, &Value::number(n)));
-                }
-                som_ast::EffectChange::Is(truth) => self.facts.assume(&Cond::Is(place, truth)),
-                som_ast::EffectChange::Add(_) | som_ast::EffectChange::AtLeast(_) => {}
+            let Some(change) = self.change(effect.change, &binds) else {
+                continue;
+            };
+            if matches!(change, crate::changes::Change::Set(_)) {
+                self.facts.unsigned(place.clone());
+            }
+            if matches!(change, crate::changes::Change::Set(_) | crate::changes::Change::Is(_)) {
+                self.apply(place, change);
             }
         }
+    }
+
+    /// The function that makes `value`, with its arguments and type arguments: a call, or
+    /// a conversion through `From`, to the implementation's `from`.
+    fn maker(&mut self, value: Id<Expr>) -> Option<(Id<Func>, Vec<Option<Value<Place>>>, Vec<som_typeck::TypeId>)> {
+        if let Some((_, &[target, source, ..])) = self.typed.conversion(value) {
+            let from = self.names.lang(som_lang::LangTrait::From)?;
+            let (index, impl_args) =
+                som_typeck::traits::find_impl(&self.typed.impls, &self.typed.table, from, target, &[source], &|t| t)?;
+            let method = (self.typed.impls[index].methods.iter().copied())
+                .find(|&m| Some(&*self.ast.funcs[m].name.name) == som_lang::LangTrait::From.method())?;
+            let given = vec![self.value_of(value, &as_is).map(|(v, _)| v)];
+            return Some((method, given, impl_args));
+        }
+        let Expr::Call { args, .. } = &self.ast.exprs[value] else {
+            return None;
+        };
+        let som_resolve::DefKind::Func(func) = self.names.def(self.names.expr(value)?).kind else {
+            return None;
+        };
+        let args = args.clone();
+        let given = args.iter().map(|&a| self.value_of(a, &as_is).map(|(v, _)| v)).collect();
+        Some((func, given, self.typed.type_args(value).to_vec()))
     }
 
     fn learn_let(&mut self, def: DefId, value: Id<Expr>) {
@@ -428,7 +448,7 @@ impl Prover<'_> {
                 if let Some(func) = self.method(id) {
                     self.check_call(id, func, 1, Some(*receiver), args);
                     if self.takes_mut_self(func) {
-                        self.call_changes(func, *receiver);
+                        self.call_changes(id, func, *receiver, args);
                     }
                 }
             }
