@@ -236,30 +236,6 @@ impl Prover<'_> {
             .is_some_and(|&p| matches!(self.typed.ty(p), Ty::Ref { mutable: true, .. }))
     }
 
-    fn local_var(&self, expr: Id<Expr>) -> Option<DefId> {
-        let Expr::Var(_) = self.ast.exprs[expr] else {
-            return None;
-        };
-        let def = self.names.expr(expr)?;
-        matches!(
-            self.names.def(def).kind,
-            DefKind::Local(_) | DefKind::Param { .. } | DefKind::Binding(_)
-        )
-        .then_some(def)
-    }
-
-    /// Whether `expr` reads variable `def`.
-    fn mentions(&self, expr: Id<Expr>, def: DefId) -> bool {
-        if let Expr::Var(_) = self.ast.exprs[expr]
-            && self.names.expr(expr) == Some(def)
-        {
-            return true;
-        }
-        let mut found = false;
-        self.each_child(expr, &mut |child| found |= self.mentions(child, def));
-        found
-    }
-
     fn expr_ty(&self, expr: Id<Expr>) -> Option<TypeId> {
         Some(self.typed.expr(expr))
     }
