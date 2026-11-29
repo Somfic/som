@@ -33,7 +33,29 @@ jobs:
           save-if: ${{ github.event_name == 'push' }}
           cache-on-failure: true
 
+      # What each corpus program exited with, by its generated C (see tests/src/cache.rs), so
+      # one whose C hasn't changed isn't compiled and run again. The latest run's is restored.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/som-corpus-cache
+          key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: corpus-${{ runner.os }}-
+
       - run: cargo test
+        env:
+          SOM_CORPUS_CACHE: ${{ runner.temp }}/som-corpus-cache
+
+      # Saved even when tests fail: an entry is what a program did, not whether it passed.
+      # Entries no run has used in two weeks go first.
+      - name: Prune the corpus cache
+        if: always()
+        run: find "$RUNNER_TEMP/som-corpus-cache" -type f -mtime +14 -delete 2>/dev/null || true
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ${{ runner.temp }}/som-corpus-cache
+          key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
 
   # What a pull request changes in what std lets others use, compared with the code of the
   # branch it's into, as a comment on it and in the job summary.

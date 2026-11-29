@@ -158,7 +158,16 @@ pub fn build(
     output: &Path,
     options: &BuildOptions,
 ) -> Result<PathBuf, BuildError> {
-    let c = emit_c(checked)?;
+    build_c(checked, emit_c(checked)?, output, options)
+}
+
+/// [`build`], from the C that [`emit_c`] gave for `checked`.
+pub fn build_c(
+    checked: &Checked,
+    c: String,
+    output: &Path,
+    options: &BuildOptions,
+) -> Result<PathBuf, BuildError> {
     // Unique per build: several builds can run at once in one process, like the corpus tests.
     static BUILDS: AtomicUsize = AtomicUsize::new(0);
     let n = BUILDS.fetch_add(1, Ordering::Relaxed);
