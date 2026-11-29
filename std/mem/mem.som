@@ -1,0 +1,34 @@
+pub fn null() -> * {
+    leave(out p); p
+}
+
+pub fn null<T>() -> *T {
+    null() as *T
+}
+
+pub fn leave(p: &mut *) {}
+
+/// A `T` with every byte zero: for a C library's struct, whose fields are then set one by
+/// one, `let mut d: WGPUTextureDescriptor = zeroed(); d.width = 64;`.
+pub fn zeroed<T>() -> T {
+    untouched(out value);
+    value
+}
+
+fn untouched<T>(value: &mut T) {}
+
+/// How many bytes a `T` takes, as C lays it out: what a C library copying `T`s is told.
+pub fn size_of<T>() -> usize {
+    // The compiler gives each use the size instead.
+    0
+}
+
+pub fn forget<T>(value: T) {}
+
+/// Swaps what `a` and `b` hold: each takes the other's value, neither dropped.
+pub fn swap<T>(a: &mut T, b: &mut T) {
+    let (at, bt) = (a as *T, b as *T);
+    let held = at.take(0);
+    at.put(0, bt.take(0));
+    bt.put(0, held);
+}

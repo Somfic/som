@@ -1,0 +1,20 @@
+// expect: exit 47
+
+/// `min`, `max`, `any`, `all`, `first`, `first(predicate)` and `nth` of an iterator; `min`
+/// and `max` give copies of numbers behind references, `none` of nothing.
+fn main() -> i32 {
+    let numbers = [4, 9, 2, 7];
+    let least = numbers.min() else 0;                          // 2
+    let most = numbers.max() else 0;                           // 9
+    let empty: &[i32] = [];
+    let nothing = if empty.min() { 100 } else { 0 };           // 0
+    let some = if numbers.any(x => x > 8) { 1 } else { 0 };   // 1
+    let every = if numbers.all(x => x > 1) { 1 } else { 0 };  // 1
+    let vacuous = if empty.all(x => x > 1) { 1 } else { 0 };  // 1
+    let head = numbers.first() else 0;                        // 4
+    let big = numbers.first(x => x > 5) else 0;            // 9
+    let third = numbers.nth(2) else 0;                       // 2
+    let past = if numbers.nth(10) { 100 } else { 0 };          // 0
+    let doubled = numbers.map(x => x * 2).max() else 0;        // 18
+    least + most + nothing + some + every + vacuous + head + big + third + past + doubled
+}

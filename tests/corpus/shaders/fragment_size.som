@@ -1,0 +1,17 @@
+// expect: exit 0
+
+/// A `Fragment` says how big what's drawn is, `size`, in pixels: worked out on the GPU from
+/// how `uv` changes from one pixel to the next. `pixel`, `from_middle` and `centered` are where
+/// the pixel is, in pixels from the top left, from the middle, and from -1 to 1 up the height
+/// with the width kept square.
+use som::gpu;
+
+fn main() -> i32 {
+    let frag = Fragment { uv: vec2(0.75, 0.25), color: rgba(1.0, 1.0, 1.0, 1.0), position: vec4(0.0), size: vec2(200.0, 100.0) };
+    if frag.pixel.x != 150.0 || frag.pixel.y != 25.0 { return 1; }
+    if frag.from_middle.x != 50.0 || frag.from_middle.y != -25.0 { return 2; }
+    if frag.centered.x != 1.0 || frag.centered.y != 0.5 { return 3; }
+    let draw = (f: Fragment) => rgba(f.centered.x, f.centered.y, 0.0, 1.0);
+    if !gpu::shader(&draw).contains(&string::from("dpdx")) { return 4; }
+    0
+}

@@ -31,7 +31,20 @@
           "patterns": [
             {
               "name": "constant.character.escape.som",
-              "match": "\\\\."
+              "match": "\\\\(x[0-9a-fA-F]{2}|u\\{[0-9a-fA-F]{1,6}\\}|.)"
+            },
+            {
+              "name": "constant.character.escape.som",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "meta.interpolation.som",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.som" } },
+              "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.som" } },
+              "contentName": "meta.embedded.line.som",
+              "patterns": [{ "include": "$self" }]
             }
           ]
         }
@@ -41,15 +54,15 @@
       "patterns": [
         {
           "name": "keyword.control.som",
-          "match": "\\b(if|else|loop|while|for|use)\\b"
+          "match": "\\b(if|else|loop|while|break|continue|return|fail|for|in|use|as|match)\\b"
         },
         {
           "name": "keyword.other.som",
-          "match": "\\b(fn|extern|struct|let|mut)\\b"
+          "match": "\\b(fn|prop|extern|struct|enum|impl|trait|type|distinct|dyn|let|mut|out|self|pub|mod)\\b"
         },
         {
           "name": "constant.language.boolean.som",
-          "match": "\\b(true|false)\\b"
+          "match": "\\b(true|false|none)\\b"
         }
       ]
     },
@@ -57,7 +70,22 @@
       "patterns": [
         {
           "name": "entity.name.type.primitive.som",
-          "match": "\\b(i8|i16|i32|i64|i128|isize|u8|u16|u32|u64|u128|usize|f32|f64|bool|char|str)\\b"
+          "match": "\\b(i8|i16|i32|i64|i128|isize|u8|u16|u32|u64|u128|usize|f32|f64|bool|char|string|cstr)\\b"
+        },
+        {
+          "comment": "A constant's name: RED, MAX_LEN (not a lone T, a type parameter)",
+          "name": "variable.other.constant.som",
+          "match": "\\b[A-Z][A-Z0-9_]+\\b"
+        },
+        {
+          "comment": "Self, the type an impl block is for",
+          "name": "entity.name.type.struct.som",
+          "match": "\\bSelf\\b"
+        },
+        {
+          "comment": "A built-in, like @unreachable: coloured like a type. A path after it, @som::io::println, is the call's name",
+          "name": "entity.name.type.struct.som",
+          "match": "@[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*"
         },
         {
           "comment": "Raw pointer type after -> or :",
@@ -69,7 +97,7 @@
     "function-definition": {
       "patterns": [
         {
-          "match": "\\b(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s*\\(",
+          "match": "\\b(fn|prop)\\s+([a-zA-Z_][a-zA-Z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.other.som" },
             "2": { "name": "entity.name.function.som" }
@@ -80,7 +108,7 @@
     "struct-definition": {
       "patterns": [
         {
-          "match": "\\b(struct)\\s+([a-zA-Z_][a-zA-Z0-9_]*)",
+          "match": "\\b(struct|enum|trait)\\s+([a-zA-Z_][a-zA-Z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.other.som" },
             "2": { "name": "entity.name.type.struct.som" }
@@ -96,7 +124,7 @@
         },
         {
           "name": "constant.numeric.integer.som",
-          "match": "\\b[0-9]+\\b"
+          "match": "\\b(?:0x[0-9a-fA-F_]+|0b[01_]+|[0-9][0-9_]*)\\b"
         }
       ]
     },

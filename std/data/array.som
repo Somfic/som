@@ -1,0 +1,225 @@
+use som::mem;
+
+pub struct ArrayIntoIter<T, N: usize> {
+    items: Manual<[T; N]>,
+    next: usize,
+}
+
+impl<T, N: usize> IterOwned for [T; N] {
+    type Iter = ArrayIntoIter<T, N>;
+
+    fn into_iter(self) -> ArrayIntoIter<T, N> {
+        ArrayIntoIter { items: Manual { value: self }, next: 0 }
+    }
+}
+
+impl<T, N: usize> Iterator for ArrayIntoIter<T, N> {
+    type Item = T;
+
+    fn next(&mut self) -> T? {
+        if .next == N {
+            return none;
+        }
+        let items = &.items.value as *T;
+        let value = items.take(.next);
+        .next = .next + 1;
+        value
+    }
+}
+
+impl<T, N: usize> Drop for ArrayIntoIter<T, N> {
+    /// Drops the elements it hasn't given away.
+    fn drop(&mut self) {
+        let items = &.items.value as *T;
+        for i in .next..N {
+            drop(items.take(i));
+        }
+    }
+}
+
+impl<T> Sized for [T] {
+    /// How many values it has: its built-in length.
+    prop len: usize = self.len;
+}
+
+impl<T> Index for [T] {
+    type Item = T;
+
+    fn at(&self, i: usize) -> &T = (self as *T).at(i);
+}
+
+impl<T> IndexMut for [T] {
+    fn at_mut(&mut self, i: usize) -> &mut T = (self as *T).at_mut(i);
+}
+
+impl<T, N: usize> Sized for [T; N] {
+    prop len: usize = N;
+}
+
+impl<T, N: usize> Index for [T; N] {
+    type Item = T;
+
+    fn at(&self, i: usize) -> &T = (self as *T).at(i);
+}
+
+impl<T, N: usize> IndexMut for [T; N] {
+    fn at_mut(&mut self, i: usize) -> &mut T = (self as *T).at_mut(i);
+}
+
+/// Up to `N` `T`s, kept in place: a `[T; N]` that knows how many of its places hold one, so
+/// it grows without allocating, like the array of descriptors a C function takes. Pushing
+/// one more than `N` fails.
+///
+/// ```
+/// let mut entries: Array<Entry, 12> = Array::empty();
+/// entries.push(Entry { binding: 0, ..Entry::INIT });
+/// descriptor.entry_count = entries.len;
+/// descriptor.entries = entries.as_ptr() as *;
+/// ```
+pub struct Array<T, N: usize> {
+    items: Manual<[T; N]>,
+    len: usize,
+}
+
+impl<T, N: usize> Array<T, N> {
+    pub prop is_empty = .len == 0;
+    pub prop is_full = .len == N;
+
+    @effect .len = 0
+    pub fn empty() -> Self {
+        Array { items: Manual { value: zeroed() }, len: 0 }
+    }
+
+    /// Adds `value` at the end: failing if there are `N` already.
+    @effect .len += 1
+    pub fn push(&mut self, value: T) {
+        if .len == N {
+            @fail("an Array that's full");
+        }
+        .as_ptr().put(.len, value);
+        .len = .len + 1;
+    }
+
+    @effect .len -= 1
+    pub fn pop(&mut self) -> T? {
+        if .len == 0 {
+            return none;
+        }
+        .len = .len - 1;
+        .as_ptr().take(.len)
+    }
+
+    /// Where its values are, one after another: for C.
+    pub fn as_ptr(&self) -> *T = &.items.value as *T;
+
+    pub fn as_slice(&self) -> &[T] {
+        .as_ptr().view(.len)
+    }
+
+    @unchanged .len
+    pub fn as_slice_mut(&mut self) -> &mut [T] {
+        .as_ptr().view_mut(.len)
+    }
+
+    @effect .len = 0
+    pub fn clear(&mut self) {
+        for i in 0..self.len {
+            drop(.as_ptr().take(i));
+        }
+        .len = 0;
+    }
+}
+
+impl<T, N: usize> Sized for Array<T, N> {
+    prop len = .len;
+}
+
+impl<T, N: usize> Index for Array<T, N> {
+    type Item = T;
+
+    fn at(&self, index: usize) -> &T = .as_ptr().at(index);
+}
+
+impl<T, N: usize> IndexMut for Array<T, N> {
+    fn at_mut(&mut self, index: usize) -> &mut T = .as_ptr().at_mut(index);
+}
+
+impl<T, N: usize> Default for Array<T, N> {
+    fn default() -> Array<T, N> = Array::empty();
+}
+
+impl<T, N: usize> Collect<T> for Array<T, N> {
+    fn init() -> Self = Array::empty();
+
+    fn add(&mut self, value: T) = self.push(value);
+}
+
+impl<T: Copy, N: usize> Collect<&T> for Array<T, N> {
+    fn init() -> Self = Array::empty();
+
+    fn add(&mut self, value: &T) = self.push(*value);
+}
+
+pub struct ArrayValues<T, N: usize> {
+    array: Array<T, N>,
+    next: usize,
+}
+
+impl<T, N: usize> IterOwned for Array<T, N> {
+    type Iter = ArrayValues<T, N>;
+
+    fn into_iter(self) -> ArrayValues<T, N> = ArrayValues { array: self, next: 0 };
+}
+
+impl<T, N: usize> Iterator for ArrayValues<T, N> {
+    type Item = T;
+
+    fn next(&mut self) -> T? {
+        if .next == .array.len {
+            return none;
+        }
+        let value = .array.as_ptr().take(.next);
+        .next = .next + 1;
+        value
+    }
+}
+
+impl<T, N: usize> Drop for ArrayValues<T, N> {
+    /// Drops the values it hasn't given away; the array then has none left to drop.
+    fn drop(&mut self) {
+        for i in .next..self.array.len {
+            drop(.array.as_ptr().take(i));
+        }
+        .array.len = 0;
+    }
+}
+
+/// Fails if there are more than `N`.
+impl<T, N: usize, M: usize> From<[T; M]> for Array<T, N> {
+    @effect .len = M
+    fn from(values: [T; M]) -> Array<T, N> {
+        let mut array = Array::empty();
+        for value in values {
+            array.push(value);
+        }
+        array
+    }
+}
+
+/// A copy of each of the slice's values; fails if there are more than `N`.
+impl<T: Copy, N: usize> From<&[T]> for Array<T, N> {
+    @effect .len = items.len
+    fn from(items: &[T]) -> Array<T, N> {
+        let mut array: Array<T, N> = Array::empty();
+        for item in items {
+            array.push(item);
+        }
+        array
+    }
+}
+
+impl<T, N: usize> Drop for Array<T, N> {
+    fn drop(&mut self) {
+        .clear();
+    }
+}

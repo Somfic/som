@@ -1,0 +1,8 @@
+// expect: exit 0
+
+/// A list made from an array literal has its length: `From`'s `@effect .len = N`. Pushing adds
+/// 1, so place 3 of `[1, 2, 3]` and one more is there.
+let mut a: List = [ 1, 2, 3];
+a.push(2);
+
+let number = a[3];

@@ -1,0 +1,29 @@
+// expect: exit 247
+
+/// `take`, `skip`, `take_while`, `skip_while`, `zip` (of an array, as anything that gives up
+/// an iterator), `with_index`, `position`, `last`, `min` and `max` by a key.
+struct Person { name: string, age: i32 }
+
+fn main() -> i32 {
+    let numbers = [5, 1, 8, 3, 9];
+    let firsts: i32 = numbers.take(2).sum();                          // 6
+    let rest: i32 = numbers.skip(3).sum();                            // 12
+    let small: i32 = numbers.take_while(x => x < 8).sum();            // 6
+    let from: i32 = numbers.skip_while(x => x < 8).sum();             // 20
+    let mut paired = 0;
+    for p in numbers.zip([10, 20]) { paired += p.first * p.second; } // 50 + 20 = 70
+    let mut weighted = 0;
+    for x in numbers.with_index() { weighted += x.value * x.index as i32; } // 0+1+16+9+36 = 62
+    let at = numbers.position(x => x > 7) else 99;                    // 2
+    let last = numbers.last() else 0;                                 // 9
+    let mut people: List<Person> = List::empty();
+    people.push(Person { name: "ann", age: 30 });
+    people.push(Person { name: "bob", age: 20 });
+    people.push(Person { name: "cy", age: 40 });
+    let young = people.min(p => p.age);
+    let old = people.max(p => p.age);
+    let mut ages = 0;
+    if young { ages += young.age; }                                   // 20
+    if old { ages += old.age; }                                       // 40
+    firsts + rest + small + from + paired + weighted + at as i32 + last + ages
+}

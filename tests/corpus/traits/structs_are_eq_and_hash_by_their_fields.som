@@ -1,0 +1,38 @@
+// expect: exit 0
+
+/// A struct whose fields are all `Eq` is `Eq`, and all `Hash`, `Hash`: by the standard
+/// library's `@fields` implementations, field by field, private fields too. A field compares
+/// with its own `Eq`, as `string` does, and a type with its own implementation keeps it.
+struct Point { x: i32, y: i32 }
+impl Copy for Point {}
+
+struct Named { name: string, at: Point, tag: u32? }
+
+/// Compared by `id` alone.
+struct Ticket { id: u32, note: string }
+impl Eq for Ticket { fn eq(&self, other: &Ticket) -> bool = .id == other.id; }
+
+struct Holds { ticket: Ticket, n: i32 }
+
+fn same<T: Eq>(a: &T, b: &T) -> bool = Eq::eq(a, b);
+
+fn main() -> i32 {
+    let a = Point { x: 1, y: 2 };
+    if a != (Point { x: 1, y: 2 }) { return 1; }
+    if a == (Point { x: 2, y: 2 }) { return 2; }
+    let n = Named { name: "a", at: a, tag: 3 };
+    let m = Named { name: "a", at: a, tag: 3 };
+    let o = Named { name: "b", at: a, tag: none };
+    if n != m { return 3; }
+    if n == o { return 4; }
+    if !same(&n, &m) { return 5; }
+    let h = Holds { ticket: Ticket { id: 7, note: "x" }, n: 1 };
+    let k = Holds { ticket: Ticket { id: 7, note: "y" }, n: 1 };
+    if h != k { return 6; }
+    let mut set: Set<Point> = Set::empty();
+    set.insert(a);
+    set.insert(Point { x: 1, y: 2 });
+    set.insert(Point { x: 5, y: 2 });
+    if set.len != 2 { return 7; }
+    0
+}

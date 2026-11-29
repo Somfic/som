@@ -1,0 +1,18 @@
+// expect: exit 27
+
+pub struct S { x: i32 }
+
+impl S {
+    pub fn new(v: i32) -> S {
+        S { x: v }
+    }
+
+    pub fn triple(self: S) -> i32 {
+        self.x * 3
+    }
+}
+
+pub fn main() -> i32 {
+    let s = S::new(9);
+    s.triple()
+}

@@ -1,0 +1,27 @@
+// expect: exit 49
+
+/// `x *= v` is `x = x * v`, `x /= v` is `x = x / v`, and `x %= v` is `x = x % v`: of a
+/// variable, a field or an element, and of anything with `*` and `/`, like a vector, by a
+/// vector or a number.
+struct Light { through: Vec3, strength: i32 }
+
+fn main() -> i32 {
+    let mut n = 6;
+    n *= 7;
+    n /= 2;
+    let mut x = 9.0;
+    x /= 2.0;
+    x *= 4.0;
+    let mut light = Light { through: vec3(1.0, 2.0, 4.0), strength: 10 };
+    light.strength *= 3;
+    light.strength /= 5;
+    light.through *= vec3(0.5, 0.5, 0.25);
+    light.through /= 0.5;
+    let mut xs = [1, 2, 3];
+    xs[2] *= 5;
+    xs[1] %= 2;
+    let mut frame = 23;
+    frame %= 7;
+    // 21 + 18 + 6 + (1 + 2 + 2) - 15 + 0 + 2 + 12
+    n + x as i32 + light.strength + (light.through.x + light.through.y + light.through.z) as i32 - xs[2] + xs[1] + frame + 12
+}

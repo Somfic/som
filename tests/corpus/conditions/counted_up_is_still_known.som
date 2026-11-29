@@ -1,0 +1,10 @@
+// expect: exit 3
+
+/// `i = i + 1` moves what's known of `i` by 1: from 0, it's 1, then 2, inside the array.
+fn main() -> i32 {
+    let values = [1, 2, 3];
+    let mut i: usize = 0;
+    i = i + 1;
+    i += 1;
+    values[i]
+}

@@ -1,0 +1,10 @@
+// expect: ok
+
+fn test() {
+    let mut x = 10;
+    {
+        let r = &x;
+        let s = &x;
+    };
+    let t = &mut x;
+}

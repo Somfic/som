@@ -1,0 +1,6 @@
+// expect: error UnknownType
+
+/// `Iterator<Element = i32>`: `Iterator` has no associated type `Element`.
+fn total<I: Iterator<Element = i32>>(values: I) -> i32 = 0;
+
+fn main() -> i32 = 0;

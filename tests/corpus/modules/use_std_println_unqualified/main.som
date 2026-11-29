@@ -1,0 +1,6 @@
+// expect: ok
+
+use som::io;
+fn main() {
+    println("Hello");
+}

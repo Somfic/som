@@ -1,0 +1,17 @@
+// expect: error MaybeOutOfBounds
+
+/// `slot = slot + 1` doesn't keep `slot` below `arr.len`: not what holds each time round.
+fn bad(arr: &[i32]) -> i32 {
+    if arr.len == 0 {
+        return 0;
+    }
+    let mut slot = 0 % arr.len;
+    let mut seen = 0;
+    while seen < 3 {
+        let x = arr[slot];
+        slot = slot + 1;
+        seen += 1;
+    }
+    0
+}
+fn main() -> i32 = 0;

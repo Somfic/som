@@ -1,0 +1,14 @@
+// expect: exit 0
+
+pub struct S { x: i32 }
+
+impl S {
+    pub fn new() -> S {
+        S { x: 0 }
+    }
+}
+
+pub fn main() -> i32 {
+    let s = S::new();
+    s.x
+}

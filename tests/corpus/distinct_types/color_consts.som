@@ -1,0 +1,13 @@
+// expect: exit 0
+
+/// `Color` has the common colours by name, on the CPU and in a shader.
+use som::gpu;
+
+fn main() -> i32 {
+    if Color::ORANGE.g != 0.5 || Color::WHITE.luminance < 0.99 { return 1; }
+    let dim = Color::RED.mix(Color::BLACK, 0.5);
+    if dim.r != 0.5 { return 2; }
+    let draw = (frag: Fragment) => rgba(Color::BLUE.mix(Color::YELLOW, frag.uv.u), 1.0);
+    if gpu::shader(&draw).len < 100 { return 3; }
+    0
+}

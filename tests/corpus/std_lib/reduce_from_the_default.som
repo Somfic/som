@@ -1,0 +1,15 @@
+// expect: exit 173
+
+/// `reduce` with only the function folds into the result type's `Default`: `0`, empty text.
+fn main() -> i32 {
+    let arr = [1, 2, 3, 4];
+    let sum: i32 = arr.reduce((total, x) => total + x);
+    let mut words: List<string> = List::empty();
+    words.push("ab"); words.push("cde");
+    let joined: string = words.reduce((all, w) => all + w);
+    let started = arr.reduce(100, (t, x) => t + x);
+    let nothing: &[f32] = [];
+    let zero: f32 = nothing.reduce((t, x) => t + x);
+    let longest: usize = words.reduce((n, w) => if w.len > n { w.len } else { n });
+    sum + joined.len as i32 * 10 + started + zero as i32 + longest as i32
+}

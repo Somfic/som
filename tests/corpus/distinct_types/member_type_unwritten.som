@@ -1,0 +1,19 @@
+// expect: error MemberTypeUnwritten
+
+/// A member only some instances have is checked for each of them; where its body can't be
+/// worked out without knowing which (it uses another such member), it says what it gives,
+/// or what uses it would decide it, perhaps not as the instance does.
+type Paint<N: usize = 3> = distinct Vector<N, f32>;
+
+impl<N: usize> Paint<N> {
+    @if N == 4 {
+        pub prop last: f32 = (*self as Vec4).w;
+        pub prop twice_last = .last * 2.0;
+    }
+}
+
+fn main() -> i32 {
+    let p = vec4(0.0, 0.0, 0.0, 0.5) as Paint<4>;
+    if p.twice_last != 1.0 { return 1; }
+    0
+}

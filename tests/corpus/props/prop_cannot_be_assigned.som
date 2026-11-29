@@ -1,0 +1,13 @@
+// expect: error AssignToProp
+
+struct Rect { w: i32 }
+
+impl Rect {
+    prop area: i32 { self.w }
+}
+
+fn main() -> i32 {
+    let mut r = Rect { w: 1 };
+    r.area = 5;
+    0
+}

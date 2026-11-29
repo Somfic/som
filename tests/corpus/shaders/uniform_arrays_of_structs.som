@@ -1,0 +1,25 @@
+// expect: exit 0
+
+/// An array of structs among the uniforms, `[Sphere; 2]`: WGSL's own array of them, each
+/// struct aligned to 16 bytes and as long as a multiple of 16, as a uniform buffer lays one
+/// out; the host gives each one's fields in order, padded between them.
+use som::gpu;
+
+struct Sphere { pub centre: Vec3, pub radius: f32, pub colour: Color, pub mirror: f32 }
+impl Copy for Sphere {}
+struct Small { pub v: f32 }
+impl Copy for Small {}
+
+fn main() -> i32 {
+    let spheres = [
+        Sphere { centre: vec3(1.0, 2.0, 3.0), radius: 4.0, colour: rgb(0.1, 0.2, 0.3), mirror: 0.5 },
+        Sphere { centre: vec3(5.0, 6.0, 7.0), radius: 8.0, colour: rgb(0.4, 0.5, 0.6), mirror: 0.25 },
+    ];
+    let smalls = [Small { v: 1.0 }, Small { v: 2.0 }, Small { v: 3.0 }];
+    let read = (i: usize) => spheres[i % 2].radius + smalls[i % 3].v;
+    let source = gpu::kernel(&read);
+    for wanted in ["array<Sphere, 2>", "array<Small, 3>", "@align(16)", "@size(16) v: f32"] if !source.contains(&string::from(wanted)) {
+        return 1;
+    }
+    0
+}

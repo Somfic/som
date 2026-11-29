@@ -1,0 +1,7 @@
+// expect: error FieldsBoundMisplaced
+
+/// `@fields` bounds each field of the type an implementation for every type is for; on a
+/// function's parameter it means nothing, so it's an error, not ignored.
+fn same<T: @fields Eq>(a: &T, b: &T) -> bool = Eq::eq(a, b);
+
+fn main() {}

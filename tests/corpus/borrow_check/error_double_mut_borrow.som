@@ -1,0 +1,7 @@
+// expect: error ConflictingBorrow
+
+fn test() {
+    let mut x = 3;
+    let a = &mut x;
+    let b = &mut x;
+}

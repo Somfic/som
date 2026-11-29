@@ -1,0 +1,11 @@
+// expect: exit 54
+
+/// `chain`: an iterator's values, then another's, which `J: Iterator<Item = Self::Item>` says
+/// gives the same.
+fn main() -> i32 {
+    let numbers = [5, 1];
+    let more = [10, 20];
+    let all: i32 = numbers.chain(more.map(x => x)).sum();
+    let twice: i32 = numbers.chain(numbers.map(x => x * 2)).sum();
+    all + twice
+}

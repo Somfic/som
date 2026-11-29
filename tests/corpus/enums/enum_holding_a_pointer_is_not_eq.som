@@ -1,0 +1,12 @@
+// expect: error InvalidOperands
+
+/// An enum is `Eq` by its fields only if each is: a raw pointer never is, since comparing
+/// addresses wouldn't say whether what they point to is the same.
+enum Slot {
+    Empty,
+    At(*),
+}
+
+fn same(a: &Slot, b: &Slot) -> bool = *a == *b;
+
+fn main() {}

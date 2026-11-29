@@ -1,0 +1,31 @@
+// expect: exit 0
+
+/// A JavaScript module reads and writes the structs it's given by their names, laid out as
+/// the program lays them out: `som.read`, `som.write`.
+struct Point { x: f32, y: f32 }
+struct Rect { corner: Point, size: Point, id: u64, visible: bool }
+
+@if WEB {
+    extern "shapes.js" {
+        fn area(r: &Rect) -> f64;
+        fn grow(r: &mut Rect, by: f32);
+        fn id_doubled(r: &Rect) -> u64;
+    }
+}
+
+fn main() -> i32 {
+    let mut r = Rect { corner: Point { x: 1.0, y: 2.0 }, size: Point { x: 3.0, y: 4.0 }, id: 1 << 40, visible: true };
+    @if WEB {
+        if shapes::area(&r) != 12.0 {
+            return 1;
+        }
+        shapes::grow(&mut r, 1.0);
+        if r.size.x != 4.0 || r.size.y != 5.0 || r.corner.x != 1.0 || !r.visible {
+            return 2;
+        }
+        if shapes::id_doubled(&r) != 1 << 41 {
+            return 3;
+        }
+    }
+    0
+}

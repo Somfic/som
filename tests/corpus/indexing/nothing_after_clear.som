@@ -1,0 +1,9 @@
+// expect: error Unproven
+
+/// After `clear`, a list's length is 0: nothing is at 0.
+fn main() -> i32 {
+    let mut list: List<i32> = List::empty();
+    list.push(1);
+    list.clear();
+    *list.at(0)
+}

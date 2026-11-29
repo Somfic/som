@@ -1,0 +1,19 @@
+// expect: exit 26
+
+/// A field of a function's type holds a function, or a closure that captures nothing.
+struct Op { name: string, apply: fn(i32, i32) -> i32 }
+
+fn subtract(a: i32, b: i32) -> i32 = a - b;
+
+fn main() -> i32 {
+    let ops = [
+        Op { name: "add", apply: (a, b) => a + b },
+        Op { name: "subtract", apply: subtract },
+        Op { name: "multiply", apply: (a, b) => a * b },
+    ];
+    let mut total = 0;
+    for op in ops {
+        total = total + (op.apply)(6, 2);
+    }
+    total + 2
+}

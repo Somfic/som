@@ -1,0 +1,674 @@
+use som::wgsl;
+
+/// What a `@fragment` shader is told about the pixel it colours.
+pub struct Fragment {
+    /// Where on the texture being drawn, each from 0 to 1.
+    pub uv: Vector<2, f32>,
+    /// The colour of what's drawn there, from its corners.
+    pub color: Color<4>,
+    /// Where on the screen, in pixels.
+    pub position: Vector<4, f32>,
+    /// How many pixels across and down what's drawn is: the window, for a shader over all of
+    /// it.
+    pub size: Vector<2, f32>,
+}
+
+impl Copy for Fragment {}
+
+impl Fragment {
+    /// Where in what's drawn, in pixels from its top left.
+    pub prop pixel: Vec2 = .uv * .size;
+
+    /// Where in what's drawn, in pixels from its middle, down as `uv` goes.
+    pub prop from_middle: Vec2 = (.uv - vec2(0.5)) * .size;
+
+    /// Where in what's drawn, from its middle: from -1 at the bottom to 1 at the top, and as
+    /// far across as keeps it square, so a circle is round whatever its shape. Where a ray
+    /// through the pixel goes, `vec3(frag.centered, -1.0)`.
+    pub prop centered: Vec2 = vec2((.uv.x * 2.0 - 1.0) * .size.x / .size.y, 1.0 - .uv.y * 2.0);
+}
+
+/// What a fragment shader gives: the pixel's colour, a `Color<4>`, or a `Vec4` of its red,
+/// green, blue and alpha. On the GPU the two are the same.
+pub trait Pixel {}
+
+impl Pixel for Vector<4, f32> {}
+impl Pixel for Color<4> {}
+
+/// What a `@vertex` shader gives for each corner of what's drawn: where it lands on the
+/// screen, and `passed`, a struct of the program's own that the `@fragment` shader drawn with it
+/// takes, each field blended between the corners for each pixel (a normal, a `uv`, a colour).
+pub struct Vertex<S> {
+    /// In clip space: `x` and `y` from -1 to 1 across and up the screen once divided by `w`,
+    /// `z` from 0 (near) to 1 (far). What `projection * view * model * vec4(p, 1.0)` gives.
+    pub position: Vector<4, f32>,
+    pub passed: S,
+}
+
+impl<S: Copy> Copy for Vertex<S> {}
+
+/// The source of fragment shader `entry` in WGSL, for WebGPU: `fs_main`, and a vertex
+/// shader `vs_main` drawing it over the whole viewport. Made while compiling, so
+/// `shader(wobble)` costs nothing when it runs. `entry` is a `@fragment` function named where
+/// it's passed, or a closure (or a `&` to one) written as one. The uniforms are in one
+/// buffer, binding 0 of group 0, laid out in the order `each_uniform` gives them; the
+/// sampler is binding 1, and each texture and buffer the next.
+pub fn shader<F>(entry: F) -> string {
+    // The compiler gives each use the shader's source instead.
+    @fail("`shader` takes a shader by its name, `shader(wobble)`, or a closure written as one")
+}
+
+/// The source of compute kernel `entry` in WGSL, as `shader` gives a fragment shader's: `cs_main`, run
+/// once for each item of the buffer it fills (binding after every other), giving it. `entry`
+/// is a closure, `(i) => …`, or a function marked `@compute`, given the item's index. Its
+/// uniforms are as a shader's; a `Buffer` among them is read with `get`. Each group of
+/// threads is 64: dispatch the buffer's length divided by 64, rounded up.
+pub fn kernel<F>(entry: F) -> string {
+    // The compiler gives each use the kernel's source instead.
+    @fail("`kernel` takes a kernel by its name, `kernel(step)`, or a closure written as one")
+}
+
+/// Calls `set` with each of `uniforms`' uniforms, in order: its index, its name as the GPU has
+/// it, and its value. `uniforms` is a shader's struct of uniforms (each field, going into
+/// those that are structs of the program's own, `camera.pos`), or a shader written as a
+/// closure (each of its captures). Written out for each type while compiling: no list, no
+/// loop. A field the GPU can't take is left out here; compiling the shader says why.
+pub fn each_uniform<U, F: fn(usize, cstr, Uniform)>(uniforms: &U, set: F) -> () {
+    // The compiler gives each instance its own body.
+    @fail("`each_uniform` is written by the compiler")
+}
+
+/// A shader compiled for the GPU, and the uniforms it takes: `U`'s fields, or for a shader
+/// written as a closure, its captures. Made from the shader itself,
+/// `Shader::fragment(stripes)` or `Shader::closure(&c)`; the host loads `wgsl` and sets each
+/// uniform, in order, from `each`.
+pub struct Shader<U> {
+    /// Its source in WGSL.
+    pub wgsl: string,
+}
+
+impl<U> Shader<U> {
+    /// Fragment shader `entry`, which takes a `Fragment` and its uniforms.
+    pub fn fragment<P: Pixel, F: fn(Fragment, &U) -> P>(entry: F) -> Shader<U> {
+        Shader { wgsl: shader(entry) }
+    }
+
+    /// Fragment shader `entry`, written as a closure that takes a `Fragment`: what it
+    /// captures are its uniforms, `(frag: Fragment) => vec4(tint.rgb * time, 1.0)`. Each
+    /// closure written out is its own shader; its uniforms are set from each value of it.
+    pub fn closure(entry: &U) -> Shader<U> {
+        Shader { wgsl: shader(entry) }
+    }
+
+    /// Calls `set` with each uniform's index, name and value, from `uniforms`.
+    pub fn each<F: fn(usize, cstr, Uniform)>(&self, uniforms: &U, set: F) -> () {
+        each_uniform(uniforms, set);
+    }
+}
+
+/// `len` `T`s on the GPU, in a storage buffer: what a compute kernel fills, and what a
+/// kernel or shader that captures it reads, with `get`. Its items are laid out as on the CPU,
+/// so the host copies an array of `T`s in and out as it is; they're made of 4-byte numbers
+/// (`f32`, `i32`, `u32`) and `bool`s, in vectors, arrays, structs, enums and optionals, a
+/// multiple of 4 bytes in all. Which buffer it is, `id`, is the graphics library's.
+///
+/// It doesn't copy: what writes it takes it as `&mut`, so the borrow checker sees a kernel
+/// that reads the buffer it fills, which the GPU can't do.
+pub struct Buffer<T> {
+    pub id: u32,
+    pub len: usize,
+}
+
+/// A buffer's `len` `T`s being read back without waiting for the GPU: `gpu.read_later`
+/// starts it, after the work given so far, and `gpu.take` copies them out once it's done, a
+/// frame or so on. Which reading it is, `id`, is the graphics library's; `taken` once copied
+/// out, as each is only once.
+pub struct Reading<T> {
+    pub id: u32,
+    pub len: usize,
+    pub taken: bool,
+}
+
+impl<T> Buffer<T> {
+    /// Item `i`. Only on the GPU, where the items are: the host reads them back.
+    pub fn get(&self, i: usize) -> T {
+        // On the GPU the compiler reads the item instead: this is never run there.
+        @if GPU {
+            return som::mem::zeroed();
+        } else {
+            @fail("a buffer is only read on the GPU");
+        }
+    }
+}
+
+impl<T> From<&Buffer<T>> for Uniform {
+    fn from(value: &Buffer<T>) -> Uniform = Uniform::Buffer(value.id);
+}
+
+/// `len` 32-bit numbers on the GPU, `u32`s, `i32`s or `f32`s, that many threads of a kernel
+/// can change at once: added to, kept the most of, swapped. Each change is made whole, so none
+/// is lost to another made at the same moment, as it would be in a `Buffer`. What each gives
+/// back is the item as it was just before.
+///
+/// They're read and changed only on the GPU, in a kernel or a fragment shader that captures
+/// it. The host clears them (`gpu.clear`), and reads them back, or has a shader read them as
+/// any buffer's items, through `plain()`: the same memory, as a `Buffer`.
+///
+/// ```
+/// let counts: gpu::Atomic<u32> = gpu.atomics(256);
+/// histogram.each(&mut gpu, pixels.len, (i) => { counts.add(brightness(pixels.get(i)), 1); });
+/// ```
+pub struct Atomic<T> {
+    pub id: u32,
+    pub len: usize,
+}
+
+impl<T> Atomic<T> {
+    /// Its items as a `Buffer`: the same memory, read as any buffer's is.
+    pub fn plain(&self) -> Buffer<T> = Buffer { id: self.id, len: self.len };
+
+    /// Item `i`, as it is now.
+    pub fn get(&self, i: usize) -> T = on_gpu();
+
+    /// Makes item `i` `value`.
+    pub fn set(&self, i: usize, value: T) {
+        @if !GPU {
+            @fail("an Atomic is only changed on the GPU");
+        }
+    }
+
+    /// Adds `value` to item `i`.
+    pub fn add(&self, i: usize, value: T) -> T = on_gpu();
+
+    /// Takes `value` from item `i`.
+    pub fn sub(&self, i: usize, value: T) -> T = on_gpu();
+
+    /// Makes item `i` the smaller of it and `value`.
+    pub fn min(&self, i: usize, value: T) -> T = on_gpu();
+
+    /// Makes item `i` the larger of it and `value`.
+    pub fn max(&self, i: usize, value: T) -> T = on_gpu();
+
+    /// Item `i`'s bits and `value`'s, each set where both are.
+    pub fn and_bits(&self, i: usize, value: T) -> T = on_gpu();
+
+    /// Item `i`'s bits and `value`'s, each set where either is.
+    pub fn or_bits(&self, i: usize, value: T) -> T = on_gpu();
+
+    /// Item `i`'s bits and `value`'s, each set where one of them is.
+    pub fn xor_bits(&self, i: usize, value: T) -> T = on_gpu();
+
+    /// Makes item `i` `value`.
+    pub fn exchange(&self, i: usize, value: T) -> T = on_gpu();
+}
+
+/// How many threads of a kernel run together, as a group: `lane()` is a thread's place in its
+/// group, `group()` the group's, and `Shared` memory is the group's own.
+pub @const GROUP: usize = 64;
+
+/// `N` `T`s each group of a kernel's threads shares, made in the kernel with `shared()`: its
+/// threads can each put in a part, wait for the rest (`barrier()`), then all read all of it,
+/// faster than reading a buffer. `example/nbody` reads its bodies so, a tile at a time.
+pub struct Shared<T, N: usize> {
+    unused: u32,
+}
+
+impl<T, N: usize> Shared<T, N> {
+    /// Item `i`.
+    pub fn get(&self, i: usize) -> T = on_gpu();
+
+    /// Makes item `i` `value`.
+    pub fn set(&self, i: usize, value: T) {
+        @if !GPU {
+            @fail("`Shared` memory is only on the GPU");
+        }
+    }
+}
+
+/// Memory for this kernel's group of threads to share: a new `Shared` for each place it's
+/// written.
+pub fn shared<T, N: usize>() -> Shared<T, N> = on_gpu();
+
+/// Goes through every item of `items` in order, `step` making the next `A` from the one
+/// before, the item's index and the item, from `start`. The group's threads read the items a
+/// tile of `GROUP` at a time into memory they share, each fetching one, and wait for each other
+/// before going through it, rather than each reading every item from the buffer: what
+/// `example/nbody` does for each body's pull from all the others.
+///
+/// Every thread of the group has to call it, as it waits at barriers.
+///
+/// ```
+/// let pull = gpu::tiled(&bodies, vec2(0.0), (pull, j, other) => pull + pull_of(me, other));
+/// ```
+pub fn tiled<T: Copy, A: Copy, F: fn(A, usize, T) -> A>(items: &Buffer<T>, start: A, step: F) -> A {
+    let tile: Shared<T, 64> = shared();
+    let lane = lane();
+    let len = items.len;
+    let mut acc = start;
+    let mut first: usize = 0;
+    while first < len {
+        if first + lane < len {
+            tile.set(lane, items.get(first + lane));
+        }
+        barrier();
+        let count = (len - first).min(GROUP);
+        for j in 0..count {
+            acc = step(acc, first + j, tile.get(j));
+        }
+        barrier();
+        first = first + GROUP;
+    }
+    acc
+}
+
+/// Like `tiled(items, start, step)`, but what's shared of each item is what `pick` makes of
+/// it: only what `step` needs, so less is fetched and kept, `(b) => Mass { at: b.pos, mass:
+/// b.mass }` of a body.
+pub fn tiled<T: Copy, S: Copy, A: Copy, P: fn(T) -> S, F: fn(A, usize, S) -> A>(
+    items: &Buffer<T>,
+    pick: P,
+    start: A,
+    step: F,
+) -> A {
+    let tile: Shared<S, 64> = shared();
+    let lane = lane();
+    let len = items.len;
+    let mut acc = start;
+    let mut first: usize = 0;
+    while first < len {
+        if first + lane < len {
+            tile.set(lane, pick(items.get(first + lane)));
+        }
+        barrier();
+        let count = (len - first).min(GROUP);
+        for j in 0..count {
+            acc = step(acc, first + j, tile.get(j));
+        }
+        barrier();
+        first = first + GROUP;
+    }
+    acc
+}
+
+/// This thread's place in its group, from 0 to `GROUP - 1`.
+pub fn lane() -> usize = on_gpu();
+
+/// Which group this thread is in: its first thread's index over `GROUP`.
+pub fn group() -> usize = on_gpu();
+
+/// Waits for every thread of the group to get here, and for what each put in `Shared` memory
+/// before it to be there for all. Every thread of the group has to reach it, the same number
+/// of times: not in an `if` only some take, or a loop only some go round.
+pub fn barrier() {
+    @if !GPU {
+        @fail("a barrier is only on the GPU");
+    }
+}
+
+/// What an `Atomic`'s change gives on the CPU, which never has one to change.
+fn on_gpu<T>() -> T {
+    // On the GPU the compiler changes the item instead: this is never run there.
+    @if GPU {
+        return som::mem::zeroed();
+    } else {
+        @fail("an Atomic is only read and changed on the GPU");
+    }
+}
+
+impl<T> From<&Atomic<T>> for Uniform {
+    fn from(value: &Atomic<T>) -> Uniform = Uniform::Atomic(value.id);
+}
+
+/// The shape of `width` × `height` items kept row after row in anything one long: a
+/// `Buffer`, an `Atomic`, or a struct of them, all read at the same index. It says where a
+/// column and row are, or that they're off the edge, and which items a point between them
+/// blends.
+///
+/// ```
+/// let i = area.index(x, y) else return;
+/// let mut sum = 0.0;
+/// for corner in area.around(p) {
+///     let i = corner.index else continue;
+///     sum = sum + light.get(i) * corner.weight;
+/// }
+/// ```
+pub struct Area {
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Copy for Area {}
+
+/// One of the four items round a point, as `Area::around` gives it: its index, `none` off
+/// the edge, and how much of the point's blend it is.
+pub struct Corner {
+    pub index: usize?,
+    pub weight: f32,
+}
+
+impl Copy for Corner {}
+
+impl Area {
+    /// How many items it has.
+    pub prop len: usize = .width as usize * .height as usize;
+
+    /// Whether column `x`, row `y` is in it.
+    pub fn holds(&self, x: i32, y: i32) -> bool = x >= 0 && y >= 0 && x < .width as i32 && y < .height as i32;
+
+    /// The index of column `x`, row `y`, or `none` off the edge.
+    pub fn index(&self, x: i32, y: i32) -> usize? {
+        if !self.holds(x, y) {
+            return none;
+        }
+        y as usize * .width as usize + x as usize
+    }
+
+    /// The index at column and row `at`, or `none` off the edge.
+    pub fn index(&self, at: Vec2i) -> usize? = self.index(at.x, at.y);
+
+    /// The four items round point `p`, where item `(x, y)`'s middle is at `(x, y)`, and how
+    /// much each counts in blending them: more the nearer `p` is. Each weight is the same
+    /// off the edge, its index `none`.
+    pub fn around(&self, p: Vec2) -> [Corner; 4] {
+        let low = p.floor();
+        let between = p - low;
+        let x = low.x as i32;
+        let y = low.y as i32;
+        let (wx, wy) = (between.x, between.y);
+        [
+            Corner { index: self.index(x, y), weight: (1.0 - wx) * (1.0 - wy) },
+            Corner { index: self.index(x + 1, y), weight: wx * (1.0 - wy) },
+            Corner { index: self.index(x, y + 1), weight: (1.0 - wx) * wy },
+            Corner { index: self.index(x + 1, y + 1), weight: wx * wy },
+        ]
+    }
+}
+
+/// `width` × `height` items on the GPU, row after row: pixels, or a board's cells. A kernel
+/// filling or updating one is given each item's position, `Vec2i` column `x` and row `y`,
+/// rather than its index; a kernel or shader that captures one reads the item at a position
+/// with `get`. Like a `Buffer`, it doesn't copy, and its items are laid out as on the CPU.
+pub struct Image<T> {
+    pub id: u32,
+    pub width: usize,
+    pub height: usize,
+}
+
+impl<T> Image<T> {
+    /// How many items: `width` × `height`.
+    pub prop len = .width * .height;
+
+    /// The item at `p`: column `p.x`, row `p.y`. Only on the GPU, where the items are.
+    pub fn get(&self, p: Vector<2, i32>) -> T {
+        // On the GPU the compiler reads the item instead: this is never run there.
+        @if GPU {
+            return som::mem::zeroed();
+        } else {
+            @fail("an image is only read on the GPU");
+        }
+    }
+
+    /// The item in column `x`, row `y`. Only on the GPU, where the items are.
+    pub fn get(&self, x: i32, y: i32) -> T {
+        @if GPU {
+            return som::mem::zeroed();
+        } else {
+            @fail("an image is only read on the GPU");
+        }
+    }
+
+    /// The pixel `uv` is in, each from 0 to 1 across and down: past an edge, the one at it.
+    pub fn pixel(&self, uv: Vector<2, f32>) -> Vector<2, i32> {
+        let x = (uv.x * self.width as f32) as i32;
+        let y = (uv.y * self.height as f32) as i32;
+        Vector::new([x.clamp(0, self.width as i32 - 1), y.clamp(0, self.height as i32 - 1)])
+    }
+
+    /// Where pixel `p`'s middle is, each from 0 to 1 across and down.
+    pub fn uv(&self, p: Vector<2, i32>) -> Vector<2, f32> = Vector::new([
+        (p.x as f32 + 0.5) / self.width as f32,
+        (p.y as f32 + 0.5) / self.height as f32,
+    ]);
+
+    /// The item nearest `uv`, each from 0 to 1 across and down, as a `Texture` is sampled:
+    /// the image drawn over what a fragment shader draws, `image.sample(frag.uv)`. Past an
+    /// edge, the item at it. Only on the GPU.
+    pub fn sample(&self, uv: Vector<2, f32>) -> T {
+        @if GPU {
+            return som::mem::zeroed();
+        } else {
+            @fail("an image is only read on the GPU");
+        }
+    }
+}
+
+impl<T> From<&Image<T>> for Uniform {
+    fn from(value: &Image<T>) -> Uniform = Uniform::Image(value.id, value.width as u32);
+}
+
+/// An image on the GPU, for a shader to sample: a uniform, set like any other. Which one it
+/// is, `id`, is the graphics library's.
+pub struct Texture {
+    pub id: u32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl Copy for Texture {}
+
+impl Texture {
+    /// Its colour at `uv`, each from 0 to 1 across it. Only on the GPU: on the CPU there are
+    /// no pixels to read.
+    pub fn sample(&self, uv: Vec2) -> Color<4> {
+        @if GPU {
+            return wgsl::textureSample(self, uv) as Color<4>;
+        } else {
+            @fail("a texture is only sampled on the GPU");
+        }
+    }
+}
+
+/// A uniform's value, as the GPU takes it.
+pub enum Uniform {
+    Float(f32),
+    Int(i32),
+    Uint(u32),
+    Bool(bool),
+    Vec2([f32; 2]),
+    Vec3([f32; 3]),
+    Vec4([f32; 4]),
+    Texture(Texture),
+    /// An array of numbers or vectors, `[f32; 16]` or `[Vec4; 8]`, or a vector of `i32`s.
+    Numbers(Numbers),
+    /// A `Buffer`, by its `id`: bound as a texture is, on WebGPU.
+    Buffer(u32),
+    /// An `Image`, by its `id`, bound as a `Buffer` is; and its width, a `u32` uniform.
+    Image(u32, u32),
+    /// An `Atomic`, by its `id`: bound as a `Buffer` is, that it changes.
+    Atomic(u32),
+    /// A `Matrix`: `count` columns of `size` numbers, each column 16 bytes after the one
+    /// before.
+    Matrix(Numbers),
+    /// Nothing: the next uniform starts 16 bytes on, where a struct in an array of them, `[Sphere;
+    /// 4]`, begins and ends.
+    Pad,
+}
+
+/// `count` lots of `size` numbers, one after another from `data`: `f32`s, or `i32`s or
+/// `u32`s if `ints`, 4 bytes each. An array of uniforms (`count` of them) or a vector
+/// (`size` 2 to 4). Read only while `each` is calling back.
+pub struct Numbers {
+    pub size: i32,
+    pub ints: bool,
+    pub count: i32,
+    pub data: *,
+}
+
+impl Copy for Numbers {}
+
+impl Copy for Uniform {}
+
+impl From<&f32> for Uniform {
+    fn from(value: &f32) -> Uniform = Uniform::Float(*value);
+}
+
+impl From<&i32> for Uniform {
+    fn from(value: &i32) -> Uniform = Uniform::Int(*value);
+}
+
+impl From<&u32> for Uniform {
+    fn from(value: &u32) -> Uniform = Uniform::Uint(*value);
+}
+
+impl From<&bool> for Uniform {
+    fn from(value: &bool) -> Uniform = Uniform::Bool(*value);
+}
+
+impl From<&Vector<2, f32>> for Uniform {
+    fn from(value: &Vector<2, f32>) -> Uniform = Uniform::Vec2([value.x, value.y]);
+}
+
+impl From<&Vector<3, f32>> for Uniform {
+    fn from(value: &Vector<3, f32>) -> Uniform = Uniform::Vec3([value.x, value.y, value.z]);
+}
+
+impl From<&Vector<4, f32>> for Uniform {
+    fn from(value: &Vector<4, f32>) -> Uniform = Uniform::Vec4([value.x, value.y, value.z, value.w]);
+}
+
+impl From<&Texture> for Uniform {
+    fn from(value: &Texture) -> Uniform = Uniform::Texture(*value);
+}
+
+impl<N: usize> From<&[Vector<2, f32>; N]> for Uniform {
+    fn from(value: &[Vector<2, f32>; N]) -> Uniform = Uniform::Numbers(Numbers { size: 2, ints: false, count: N as i32, data: value as * });
+}
+
+impl<N: usize> From<&[Vector<3, f32>; N]> for Uniform {
+    fn from(value: &[Vector<3, f32>; N]) -> Uniform = Uniform::Numbers(Numbers { size: 3, ints: false, count: N as i32, data: value as * });
+}
+
+impl<N: usize> From<&[Vector<4, f32>; N]> for Uniform {
+    fn from(value: &[Vector<4, f32>; N]) -> Uniform = Uniform::Numbers(Numbers { size: 4, ints: false, count: N as i32, data: value as * });
+}
+
+/// An array of `f32`s, `[f32; 16]`; or, 2 to 4 of them, a vector (`[f32; 3]` is a `vec3`).
+impl<N: usize> From<&[f32; N]> for Uniform {
+    fn from(value: &[f32; N]) -> Uniform {
+        @if N >= 2 && N <= 4 {
+            return Uniform::Numbers(Numbers { size: N as i32, ints: false, count: 1, data: value as * });
+        } else {
+            return Uniform::Numbers(Numbers { size: 1, ints: false, count: N as i32, data: value as * });
+        }
+    }
+}
+
+impl<C: usize, R: usize> From<&Matrix<C, R>> for Uniform {
+    fn from(value: &Matrix<C, R>) -> Uniform = Uniform::Matrix(Numbers { size: R as i32, ints: false, count: C as i32, data: value as * });
+}
+
+/// An array of `u32`s, `[u32; 16]`; or, 2 to 4 of them, a vector (`vec3<u32>`).
+impl<N: usize> From<&[u32; N]> for Uniform {
+    fn from(value: &[u32; N]) -> Uniform {
+        @if N >= 2 && N <= 4 {
+            return Uniform::Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * });
+        } else {
+            return Uniform::Numbers(Numbers { size: 1, ints: true, count: N as i32, data: value as * });
+        }
+    }
+}
+
+/// An array of `i32`s, `[i32; 16]`; or, 2 to 4 of them, a vector (`vec3<i32>`).
+impl<N: usize> From<&[i32; N]> for Uniform {
+    fn from(value: &[i32; N]) -> Uniform {
+        @if N >= 2 && N <= 4 {
+            return Uniform::Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * });
+        } else {
+            return Uniform::Numbers(Numbers { size: 1, ints: true, count: N as i32, data: value as * });
+        }
+    }
+}
+
+/// What a shader can look cells up in, by column `x` and row `y`: a `Grid` on the CPU, the
+/// `Texture` it's loaded into on the GPU. Code written for any `M: Cells` (a raycast through a
+/// level, say) runs on both, the game passing its `Grid` and a shader its `Texture`.
+pub trait Cells {
+    /// What's in cell (`x`, `y`): from 0 to 255, and 0 outside.
+    pub fn cell(&self, x: i32, y: i32) -> i32;
+}
+
+/// A grid of numbers from 0 to 255, `width` by `height`, kept on the CPU and loaded onto the
+/// GPU as `texture`, a pixel per cell (the number is its red), for shaders to look up. One
+/// level, say, that the game collides with and a shader draws.
+pub struct Grid {
+    pub width: i32,
+    pub height: i32,
+    cells: List<i32>,
+    /// Where it is on the GPU, once the host has loaded it, with `load_grid`. Its `Cells`
+    /// there.
+    pub texture: Texture,
+}
+
+impl Grid {
+    /// `width` by `height` cells, each 0.
+    pub fn new(width: i32, height: i32) -> Grid {
+        let mut cells: List<i32> = List::empty();
+        for _ in 0..width * height {
+            cells.push(0);
+        }
+        Grid { width, height, cells, texture: Texture { id: 0, width, height } }
+    }
+
+    /// `width` by `height` cells, a row at a time from `cells`.
+    pub fn of(width: i32, height: i32, cells: &[i32]) -> Grid {
+        let mut grid = Grid::new(width, height);
+        for y in 0..height {
+            for x in 0..width {
+                let value = cells.get((y * width + x) as usize) else return grid;
+                grid.set(x, y, value);
+            }
+        }
+        grid
+    }
+
+    /// Puts `value` in cell (`x`, `y`); outside the grid, nowhere. A loaded grid has to be
+    /// loaded again for the GPU to see it.
+    pub fn set(&mut self, x: i32, y: i32, value: i32) {
+        if x < 0 || y < 0 || x >= self.width || y >= self.height {
+            return;
+        }
+        let at = (y * self.width + x) as usize;
+        if at < self.cells.len {
+            self.cells[at] = value;
+        }
+    }
+}
+
+impl Cells for Grid {
+    fn cell(&self, x: i32, y: i32) -> i32 {
+        if x < 0 || y < 0 || x >= self.width || y >= self.height {
+            return 0;
+        }
+        let at = (y * self.width + x) as usize;
+        if at < self.cells.len {
+            return self.cells[at];
+        }
+        0
+    }
+}
+
+impl Cells for Texture {
+    /// Its pixel (`x`, `y`)'s red, from 0 to 255: a loaded `Grid`'s cell. Only on the GPU.
+    fn cell(&self, x: i32, y: i32) -> i32 {
+        @if GPU {
+            let size = wgsl::textureDimensions(self, 0);
+            if x < 0 || y < 0 || x >= size[0] || y >= size[1] {
+                return 0;
+            }
+            let c = wgsl::textureLoad(self, [x, y], 0);
+            return (c.x * 255.0 + 0.5) as i32;
+        } else {
+            @fail("a texture is only read on the GPU: look in the `Grid` it was loaded from");
+        }
+    }
+}

@@ -1,0 +1,13 @@
+// expect: exit 0
+
+/// Whether one text is inside another, byte for byte.
+fn main() -> i32 {
+    let text: string = "the quick brown fox";
+    if !text.contains(&"quick") || !text.contains(&"fox") || !text.contains(&"") {
+        return 1;
+    }
+    if text.contains(&"slow") || text.contains(&"the quick brown fox jumps") {
+        return 2;
+    }
+    0
+}

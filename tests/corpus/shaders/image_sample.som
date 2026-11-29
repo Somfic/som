@@ -1,0 +1,15 @@
+// expect: exit 0
+
+/// An image drawn over what a fragment shader draws: `sample(frag.uv)` is the item nearest the
+/// pixel, its height worked out from how many items the image holds.
+use som::gpu;
+
+fn main() -> i32 {
+    let sums: gpu::Image<Vec4> = gpu::Image { id: 1, width: 64, height: 36 };
+    let show = (frag: Fragment) => {
+        let sum = sums.sample(frag.uv);
+        vec4(sum.xyz / sum.w.max(1.0), 1.0)
+    };
+    if gpu::shader(&show).len < 100 { return 1; }
+    0
+}

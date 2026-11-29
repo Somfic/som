@@ -1,0 +1,116 @@
+use som::gpu;
+use wgpu;
+
+// A raytracer in a fragment shader: one ray for each pixel, bounced off mirrors in a loop.
+
+@const SPHERES: usize = 4;
+@const BOUNCES: i32 = 4;
+@const EPSILON: f32 = 0.001;
+@const FAR: f32 = 1000000.0;
+
+/// A sphere: where and how big, its colour, and how much it mirrors.
+struct Sphere {
+    pub centre: Vec3,
+    pub radius: f32,
+    pub colour: Color,
+    pub mirror: f32,
+}
+
+impl Copy for Sphere {}
+
+/// What the shader is told.
+struct Scene {
+    pub eye: Vec3,
+    pub light: Vec3,
+    pub spheres: [Sphere; SPHERES],
+}
+
+struct Ray { origin: Vec3, dir: Vec3 }
+impl Copy for Ray {}
+
+struct Hit { t: f32, point: Vec3, normal: Vec3, color: Color, mirror: f32 }
+impl Copy for Hit {}
+
+fn reflect(d: Vec3, n: Vec3) -> Vec3 = d - n * (2.0 * d.dot(n));
+
+/// How far along `ray` it meets the sphere at `c` of radius `r`, if it does.
+fn sphere(ray: Ray, c: Vec3, r: f32) -> f32? {
+    let oc = ray.origin - c;
+    let b = oc.dot(ray.dir);
+    let disc = b * b - oc.dot(oc) + r * r;
+    if disc < 0.0 { return none; }
+    let root = disc.sqrt();
+    if -b - root > EPSILON { return -b - root; }
+    if -b + root > EPSILON { return -b + root; }
+    none
+}
+
+/// The nearest thing `ray` meets: a sphere, or the floor at y = -1.
+fn hit(ray: Ray, s: &Scene) -> Hit? {
+    let mut best: Hit? = none;
+    let mut nearest = FAR;
+    for ball in s.spheres {
+        let t = sphere(ray, ball.centre, ball.radius);
+        if t && t < nearest {
+            nearest = t;
+            let p = ray.origin + ray.dir * t;
+            best = Hit { t, point: p, normal: (p - ball.centre).normalized, color: ball.colour, mirror: ball.mirror };
+        }
+    }
+    if ray.dir.y < 0.0 {
+        let t = (-1.0 - ray.origin.y) / ray.dir.y;
+        if t > EPSILON && t < nearest {
+            let p = ray.origin + ray.dir * t;
+            let odd = ((p.x.floor() + p.z.floor()) * 0.5).fract() > 0.25;
+            let shade = if odd { 0.25 } else { 0.9 };
+            best = Hit { t, point: p, normal: vec3(0.0, 1.0, 0.0), color: vec3(shade) as Color, mirror: 0.15 };
+        }
+    }
+    best
+}
+
+fn sky(dir: Vec3) -> Color = Color::WHITE.mix(rgb(0.5, 0.7, 1.0), 0.5 * (dir.y + 1.0));
+
+@fragment
+fn trace(frag: Fragment, s: &Scene) -> Color<4> {
+    let mut ray = Ray { origin: s.eye, dir: vec3(frag.centered, -1.5).normalized };
+    // No recursion on the GPU: what each bounce adds is weighed by how much got this far.
+    let mut color = Color::BLACK;
+    let mut weight = 1.0;
+    for _ in 0..BOUNCES {
+        let h = hit(ray, s);
+        if !h {
+            color = color + sky(ray.dir) * weight;
+            break;
+        }
+        let to_light = (s.light - h.point).normalized;
+        let shadow = hit(Ray { origin: h.point + h.normal * EPSILON, dir: to_light }, s);
+        let lit = if shadow { 0.0 } else { h.normal.dot(to_light).max(0.0) };
+        let spec = if shadow { 0.0 } else { reflect(-to_light, h.normal).dot(-ray.dir).max(0.0).pow(60.0) };
+        let local = h.color * (0.08 + lit) + Color::WHITE * spec;
+        color = color + local * (weight * (1.0 - h.mirror));
+        weight = weight * h.mirror;
+        if weight < 0.01 { break; }
+        ray = Ray { origin: h.point + h.normal * EPSILON, dir: reflect(ray.dir, h.normal) };
+    }
+    rgba(color.to_screen(), 1.0)
+}
+
+fn main() {
+    let mut gpu = wgpu::Gpu::open("raytracer", 960, 540);
+    let mut shader: wgpu::Shader<Scene> = wgpu::Shader::fragment(trace);
+    while gpu.frame() {
+        let time = gpu.time();
+        shader.fullscreen(&mut gpu, Scene {
+            eye: vec3(0.0),
+            light: vec3(-5.0, 5.0, 0.0),
+            spheres: [
+                Sphere { centre: vec3(0.0, 0.0, -4.0), radius: 1.0, colour: rgb(0.9, 0.2, 0.2), mirror: 0.2 },
+                Sphere { centre: vec3(-2.2, -0.3 + 0.3 * (time * 2.0).sin(), -5.0), radius: 0.7, colour: rgb(0.2, 0.8, 0.3), mirror: 0.0 },
+                Sphere { centre: vec3(2.1, 0.2, -4.8), radius: 1.2, colour: rgb(0.9, 0.9, 0.9), mirror: 0.8 },
+                Sphere { centre: vec3(1.2 * time.cos(), -0.7, -4.0 + 1.2 * time.sin()), radius: 0.3, colour: rgb(0.3, 0.4, 1.0), mirror: 0.1 },
+            ],
+        });
+        gpu.present();
+    }
+}

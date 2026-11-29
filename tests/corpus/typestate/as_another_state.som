@@ -1,0 +1,25 @@
+// expect: exit 7
+
+/// `self as Letter<Sent>`: the same struct in another state, its fields moved, text and all.
+enum Phase { Draft, Sent }
+
+struct Letter<P: Phase> { to: string, words: i32 }
+
+impl Letter<Draft> {
+    fn new(to: string) -> Letter<Draft> = Letter { to, words: 0 };
+    fn write(&mut self, n: i32) { .words = .words + n; }
+    fn send(self) -> Letter<Sent> = self as Letter<Sent>;
+}
+
+impl Letter<Sent> {
+    fn words(&self) -> i32 = .words;
+}
+
+fn main() -> i32 {
+    let mut letter = Letter::new("ann");
+    letter.write(3);
+    letter.write(4);
+    let sent = letter.send();
+    if sent.to != "ann" { return 1; }
+    sent.words()
+}

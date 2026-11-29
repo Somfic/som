@@ -1,0 +1,10 @@
+// expect: exit 33
+
+/// Vectors add up too: their `Add`, and their `Default`, zero in each component.
+fn main() -> i32 {
+    let a = [ vec2i(1, 1), vec2i(2, 2) ].sum();
+    let mut list: List<Vec2i> = List::empty();
+    list.push(vec2i(10, 20)); list.push(vec2i(20, 10));
+    let b = list.sum();
+    a.x + b.y
+}

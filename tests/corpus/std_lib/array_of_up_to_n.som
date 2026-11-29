@@ -1,0 +1,37 @@
+// expect: exit 0
+
+/// An `Array` holds up to its `N` in place, knows how many it has, and gives them to C as a
+/// pointer and a count.
+use som::mem;
+
+struct Entry { binding: u32, size: u64 }
+
+extern {
+    fn memcmp(a: *, b: *, n: usize) -> i32;
+}
+
+fn main() -> i32 {
+    let mut entries: Array<Entry, 4> = Array::empty();
+    for k in 0..10 if k % 3 == 0 && !entries.is_full {
+        entries.push(Entry { binding: k as u32, size: 16 });
+    }
+    if entries.len != 4 || entries[3].binding != 9 {
+        return 1;
+    }
+    let mut total: u64 = 0;
+    for e in entries.as_slice() {
+        total = total + e.binding as u64;
+    }
+    if total != 18 {
+        return 2;
+    }
+    let last = entries.pop() else { return 3; };
+    if last.binding != 9 || entries.len != 3 {
+        return 4;
+    }
+    let same = [Entry { binding: 0, size: 16 }, Entry { binding: 3, size: 16 }, Entry { binding: 6, size: 16 }];
+    if memcmp(entries.as_ptr() as *, &same as *, 3 * mem::size_of<Entry>()) != 0 {
+        return 5;
+    }
+    0
+}

@@ -1,0 +1,18 @@
+// expect: exit 0
+
+/// A number written out has its type's methods: the type its call is wanted to give, else
+/// its default.
+fn shade(lambert: f32, roundness: f32) -> f32 = 1.0.mix(0.25 + lambert, roundness);
+
+fn main() -> i32 {
+    let mut falloff: f32 = 0.0;
+    falloff = 0.55.mix(0.16, 0.5);
+    if (falloff - 0.355).abs() > 0.0001 { return 1; }
+    if (shade(0.5, 1.0) - 0.75).abs() > 0.0001 { return 2; }
+    // Without anything to say otherwise, an `f64`, with its own.
+    let half = 2.0.mix(4.0, 0.5);
+    if half != 3.0 || 2.7.floor() != 2.0 || 0.5.smoothstep(0.0, 1.0) != 0.5 { return 3; }
+    let biggest = 3.max(7);
+    if biggest != 7 { return 4; }
+    0
+}

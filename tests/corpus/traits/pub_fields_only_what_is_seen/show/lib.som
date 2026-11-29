@@ -1,0 +1,16 @@
+/// How many characters showing a value takes: an example of a trait that shows what it finds.
+pub trait Shown {
+    pub fn shown(&self) -> i32;
+}
+
+impl Shown for i32 { fn shown(&self) -> i32 = 1; }
+impl Shown for string { fn shown(&self) -> i32 = self.len as i32; }
+
+/// Each field it sees, from here: a type's private fields aren't shown, nor counted.
+impl<T: @pub_fields Shown> Shown for T {
+    fn shown(&self) -> i32 {
+        let mut n = 0;
+        @for f in T { n = n + self.f.shown(); }
+        n
+    }
+}

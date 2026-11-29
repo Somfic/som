@@ -1,0 +1,32 @@
+// expect: exit 0
+
+/// `T { @for f in T { f: …, } }`: a struct made field by field, over a generic `T` written out
+/// for every struct, each instance taking its own. A field given by name comes before the
+/// reflection's.
+trait Make {
+    fn make(n: i32) -> Self;
+}
+
+impl Make for i32 { fn make(n: i32) -> i32 = n; }
+impl Make for f32 { fn make(n: i32) -> f32 = n as f32 * 0.5; }
+
+/// A struct of what's made from a number is made from one: each field from it.
+impl<T: @fields Make> Make for T {
+    fn make(n: i32) -> T = T { @for f in T { f: Make::make(n), } };
+}
+
+struct Pair { a: i32, b: f32 }
+struct Nest { pair: Pair, c: i32 }
+struct Point { x: f32, y: f32 }
+
+fn on_line(y: f32) -> Point = Point { y, @for f in Point { f: 0.0, } };
+
+fn main() -> i32 {
+    let p: Pair = Make::make(4);
+    if p.a != 4 || p.b != 2.0 { return 1; }
+    let n: Nest = Make::make(6);
+    if n.pair.b != 3.0 || n.c != 6 { return 2; }
+    let q = on_line(2.0);
+    if q.x != 0.0 || q.y != 2.0 { return 3; }
+    0
+}

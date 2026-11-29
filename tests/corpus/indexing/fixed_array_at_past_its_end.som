@@ -1,0 +1,8 @@
+// expect: error Unproven
+
+/// `arr.at(3)` of a `[i32; 3]`: known to be past its end.
+fn main() -> i32 {
+    let arr = [1, 2, 3];
+    let c = arr.at(3);
+    0
+}

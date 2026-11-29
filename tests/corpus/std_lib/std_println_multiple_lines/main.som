@@ -1,0 +1,9 @@
+// expect: exit 0
+
+use som;
+fn main() -> i32 {
+    som::io::println("line one");
+    som::io::println("line two");
+    som::io::println("line three");
+    0
+}

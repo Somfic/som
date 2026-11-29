@@ -1,0 +1,13 @@
+// expect: exit 0
+
+/// Every number has `min`, `max` and `clamp`.
+fn main() -> i32 {
+    let a: usize = 7;
+    let b: u8 = 200;
+    let c: i64 = -5;
+    let d: f64 = 2.5;
+    if a.min(3) != 3 || a.max(9) != 9 || a.clamp(0, 5) != 5 { return 1; }
+    if b.min(100) != 100 || c.max(0) != 0 || c.clamp(-3, 3) != -3 { return 2; }
+    if d.min(1.0) != 1.0 || d.max(3.0) != 3.0 || d.clamp(0.0, 2.0) != 2.0 { return 3; }
+    0
+}

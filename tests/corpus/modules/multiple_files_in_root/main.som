@@ -1,0 +1,3 @@
+// expect: ok
+
+pub fn main() -> i32 { helper() }

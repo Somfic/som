@@ -1,0 +1,8 @@
+// expect: exit 2
+
+/// `List::from([5, 6])` fits both `From<[T; N]>` and `From<&[T]>`: a literal nothing else
+/// decides is an array, as it is everywhere, so the array's is called.
+fn main() -> i32 {
+    let list: List<i32> = List::from([5, 6]);
+    list.len as i32
+}

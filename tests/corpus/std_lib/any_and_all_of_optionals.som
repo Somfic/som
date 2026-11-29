@@ -1,0 +1,21 @@
+// expect: exit 103
+
+/// `any()` and `all()` without a test, of optionals: whether any holds a value, whether all
+/// do. Optionals of values that copy are copied; others, `Name?`s, lent.
+struct Name { text: string }
+
+fn maybe(n: i32) -> i32? = if n > 0 { n } else { none };
+
+fn main() -> i32 {
+    let found: [i32?; 3] = [1, none, 3];
+    let some = if found.any() { 1 } else { 0 };            // 1
+    let every = if found.all() { 10 } else { 0 };          // 0
+    let full = [maybe(1), maybe(2)];
+    let all_there = if full.all() { 100 } else { 0 };      // 100
+    let mut names: List<Name?> = List::empty();
+    names.push(none);
+    let named = if names.any() { 20 } else { 0 };          // 0
+    names.push(Name { text: "a" });
+    let now = if names.any() { 2 } else { 0 };             // 2
+    some + every + all_there + named + now
+}

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{name}</title>
+<style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; padding: 16px; font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+    #output { margin: 0; white-space: pre-wrap; }
+    #status { margin-top: 1em; opacity: 0.6; }
+    /* A program with a window draws on a canvas filling the page: what it writes goes over it. */
+    body:has(> canvas) { overflow: hidden; }
+    body:has(> canvas) #output, body:has(> canvas) #status {
+        position: fixed; left: 0; right: 0; z-index: 1; margin: 0; padding: 4px 16px;
+        pointer-events: none; color: #fff; text-shadow: 0 1px 2px #000;
+    }
+    body:has(> canvas) #output { bottom: 1.5em; max-height: 40%; overflow: hidden; }
+    body:has(> canvas) #status { bottom: 0; }
+</style>
+</head>
+<body>
+<pre id="output"></pre>
+<div id="status"></div>
+<script type="module">
+    import { start } from './som.js';
+    const status = document.getElementById('status');
+    // The program's arguments: `?arg=one&arg=two`.
+    const args = new URLSearchParams(location.search).getAll('arg');
+    try {
+        const code = await start('{wasm}', { args, output: document.getElementById('output') }).exited;
+        status.textContent = code === 0 ? '' : `exited with code ${code}`;
+    } catch (e) {
+        status.textContent = `can't run it: ${e.message}`;
+        throw e;
+    }
+</script>
+</body>
+</html>

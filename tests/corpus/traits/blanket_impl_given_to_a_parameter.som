@@ -1,0 +1,12 @@
+// expect: exit 15
+
+/// A type parameter has what blanket implementations give whatever meets its bounds: an
+/// `I: Iterator` has `count` and `reduce`, through `impl<I: Iterator> Adapters for I`.
+fn all<I: Iterator>(values: I) -> usize = values.count(x => true);
+
+fn steps<I: Iterator>(values: I) -> i32 = values.reduce(0, (n, x) => n + 2);
+
+fn main() -> i32 {
+    let numbers = [1, 2, 3, 4, 5];
+    all(numbers.iter()) as i32 + steps(numbers.iter())
+}

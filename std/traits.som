@@ -1,0 +1,165 @@
+
+
+/// Holds a value that's never dropped on its own: whatever holds the `Manual` drops what
+/// needs dropping. An array's iterator holds the array in one, and drops only the elements it
+/// hasn't given away.
+pub struct Manual<T> {
+    pub value: T,
+}
+
+/// Can be made from a `T`, which becomes one wherever it's given and a `Self` is expected:
+/// `let list: List<i32> = [1, 2, 3]` is `List::from([1, 2, 3])`.
+pub trait From<T> {
+    fn from(value: T) -> Self;
+}
+
+/// What a value starts as when none is given: `0`, `false`, empty text, an empty list.
+pub trait Default {
+    fn default() -> Self;
+}
+
+@for T in [u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize] {
+    impl Default for T {
+        fn default() -> T = 0;
+    }
+}
+
+@for T in [f32, f64] {
+    impl Default for T {
+        fn default() -> T = 0.0;
+    }
+}
+
+impl Default for bool {
+    fn default() -> bool = false;
+}
+
+/// What multiplying starts from, which leaves what it's multiplied by as it is: `1`.
+pub trait One {
+    fn one() -> Self;
+}
+
+@for T in [u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize] {
+    impl One for T {
+        fn one() -> T = 1;
+    }
+}
+
+@for T in [f32, f64] {
+    impl One for T {
+        fn one() -> T = 1.0;
+    }
+}
+
+/// `a + b`: `Other` is what's on the right, `Output` what comes out. Both are `Self`
+/// unless an implementation says: `impl Add<f32> for Vector`.
+pub trait Add<Other = Self, Output = Self> {
+    fn add(self: &Self, other: &Other) -> Output;
+}
+
+/// `a - b`: `Other` is what's on the right, `Output` what comes out. Both are `Self`
+/// unless an implementation says: `impl Subtract<f32> for Vector`.
+pub trait Subtract<Other = Self, Output = Self> {
+    fn subtract(self: &Self, other: &Other) -> Output;
+}
+
+/// `a * b`: `Other` is what's on the right, `Output` what comes out. Both are `Self`
+/// unless an implementation says: `impl Multiply<f32> for Vector`.
+pub trait Multiply<Other = Self, Output = Self> {
+    fn multiply(self: &Self, other: &Other) -> Output;
+}
+
+/// `a / b`: `Other` is what's on the right, `Output` what comes out. Both are `Self`
+/// unless an implementation says: `impl Divide<f32> for Vector`.
+pub trait Divide<Other = Self, Output = Self> {
+    fn divide(self: &Self, other: &Other) -> Output;
+}
+
+/// `-a`: `Output` is what comes out, `Self` unless an implementation says.
+pub trait Negate<Output = Self> {
+    fn negate(self: &Self) -> Output;
+}
+
+/// Which of two values comes first. The language relies on the variants' order.
+pub enum Ordering { Less, Equal, Greater }
+
+/// Can be compared with `<`, `>`, `<=` and `>=`: `a < b` is `a.compare(&b) == Less`.
+pub trait Compare {
+    fn compare(self: &Self, other: &Self) -> Ordering;
+}
+
+/// Copied rather than moved: using a value leaves it usable. Numbers, `bool`, pointers and
+/// `&` references are; a struct is if it implements this, and everything in it is too.
+pub trait Copy {}
+
+pub trait Sized {
+    pub prop len: usize;
+    pub prop is_empty = .len == 0;
+}
+
+/// Shown as text: what `{x}` in `"total: {x}"` writes. Measured first, so the text it's
+/// written into is made once, at its full length.
+pub trait Display {
+    /// How many bytes its text takes.
+    prop display_len: usize;
+
+    /// Writes its text at `to`, which has room for `display_len` bytes. It may write a zero
+    /// byte after them, which what's written next covers.
+    fn display(self: &Self, to: *u8);
+
+    /// Its text, as a `string` of its own: `"{self}"`.
+    pub fn to_string(self: &Self) -> string = "{self}";
+}
+
+/// Copied by calling `share` rather than moved: using a value leaves it usable, and the
+/// copy is whatever `share` gives. For a value that keeps count of its copies, as a
+/// reference-counted pointer does: `share` counts one more, and `Drop` one fewer.
+/// Copies happen without it being written, so `share` should be cheap.
+pub trait Share {
+    fn share(self: &Self) -> Self;
+}
+
+/// Drops `value` now, rather than when its scope ends: moving it here ends it.
+pub fn drop<T>(value: T) {}
+
+/// Cleans up after a value when it's done with: when its variable's scope ends, it's
+/// replaced, or the temporary holding it isn't needed any more. Not when it's been moved.
+/// What it holds is dropped after, by itself.
+pub trait Drop {
+    fn drop(self: &mut Self);
+}
+
+/// Can be compared with `==` and `!=`.
+pub trait Eq {
+    fn eq(self: &Self, other: &Self) -> bool;
+}
+
+/// A struct or enum whose fields can all be compared can be too: equal if it's the same
+/// variant, and each field is. A type that implements `Eq` itself is compared its own way.
+impl<T: @fields Eq> Eq for T {
+    fn eq(&self, other: &T) -> bool = match self {
+        @for v in T {
+            v(mine) => match other {
+                v(theirs) => {
+                    @for f in v {
+                        if mine.f != theirs.f {
+                            return false;
+                        }
+                    }
+                    true
+                },
+                _ => false,
+            },
+        }
+    };
+}
+
+/// Two arrays are equal if each item is.
+impl<T: Eq, N: usize> Eq for [T; N] {
+    fn eq(&self, other: &[T; N]) -> bool {
+        for i in 0..N if self[i] != other[i] {
+            return false;
+        }
+        true
+    }
+}

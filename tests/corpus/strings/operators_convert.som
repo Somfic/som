@@ -1,0 +1,8 @@
+// expect: error InvalidOperands
+
+/// A number doesn't become text by itself, not even beside `+`: it's written in, `"score: {n}"`.
+fn main() -> i32 {
+    let n = 100;
+    let a = "score: " + n;
+    0
+}

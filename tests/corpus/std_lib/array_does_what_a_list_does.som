@@ -1,0 +1,25 @@
+// expect: exit 46
+
+/// `Array` does what a `List` does: iterator methods through `iter`, given up to `for` by
+/// value (what's left dropped after a `break`), collected into, copied in, made from an array
+/// literal or a slice.
+struct Name { text: string }
+
+fn main() -> i32 {
+    let mut a: Array<i32, 4> = Array::empty();
+    a.push(1); a.push(2); a.push(3);
+    let mut total = 0;
+    for x in a.map(x => x * 2) { total += x; }
+    for x in a.where(x => x > 1) { total += x; }
+    let copies: Array<i32, 4> = a.where(x => x != 2).collect();
+    total += copies.len as i32;
+    let from_values: Array<i32, 4> = Array::from([5, 6]);
+    let slice: &[i32] = [7, 8];
+    let from_slice: Array<i32, 4> = Array::from(slice);
+    for x in from_values { total += x; }
+    for x in &from_slice { total += x; }
+    let mut names: Array<Name, 2> = Array::empty();
+    names.push(Name { text: "a" }); names.push(Name { text: "bc" });
+    for n in names { total += n.text.len as i32; break; }
+    total
+}

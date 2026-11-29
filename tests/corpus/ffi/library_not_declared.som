@@ -1,0 +1,5 @@
+// expect: error UnknownFunction
+
+/// The C library is `som::c`: `c::puts` needs `use som::c;` (or `extern "c";`), like any
+/// other module.
+c::puts("hi");

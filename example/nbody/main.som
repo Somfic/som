@@ -1,0 +1,782 @@
+use som::gpu;
+use wgpu;
+use som::mem;
+
+// A disk of dust round a star, simulated on the GPU: every grain pulled by the star and by
+// every other grain, grains that meet and are bound becoming one heavier body, a planet in
+// the making. Ported from ssa's loading screen (`scene/loading/dust`, `dust.wesl`,
+// `loading.wesl`): the same disk, the same physics, and the same picture, in som.
+//
+// The disk starts with three protoplanets in it, which clear gaps and raise wakes. It lives
+// twice as fast as the wall's clock, and runs ahead for its first moments so there is
+// structure to see. Each frame it's stepped by a kernel reading one buffer of bodies and
+// filling the other; then a kernel run once for each body counts it into a grid of cells, one
+// for each pixel, with atomics: a soft dot, a streak where it's fast, lit on the side toward
+// the star once it's round, a glow while a merge lights it and the sparks it throws off, and
+// a planet's shadow and the way it bends the light of the dust behind it. A fragment shader
+// draws the cells, the star over them and stars behind. R lays the disk down again; Escape
+// quits.
+
+// The disk, in design pixels: its inner and outer edge, and how it's tilted on the screen.
+@const TAU: f32 = 6.2831853;
+@const SQUASH: f32 = 0.46;
+@const INNER_RADIUS: f32 = 24.0;
+@const OUTER_RADIUS: f32 = 118.0;
+@const TURN_RAD_PER_S: f32 = 0.45;
+
+/// Grains and planets in the disk; each step costs the square of it.
+@const BODIES: usize = 28192;
+/// The star's pull at the radius the disk turns at `TURN_RAD_PER_S`: the inner dust's pace,
+/// the outer's following Kepler.
+@const STAR_GM: f32 = TURN_RAD_PER_S * TURN_RAD_PER_S * INNER_RADIUS * INNER_RADIUS * INNER_RADIUS;
+@const DISK_MASS_OF_STAR: f32 = 0.1;
+@const GRAIN_GM: f32 = DISK_MASS_OF_STAR * STAR_GM / BODIES as f32;
+@const SOFTENING: f32 = 1.5;
+@const STAR_SOFTENING: f32 = 1.0;
+/// A body that comes this near the star is swallowed, and the star flares in its colour.
+@const STAR_RADIUS: f32 = 3.0;
+@const STAR_FLARE_SCALE: f32 = 6.0;
+/// Two bodies merge within this many design pixels of each other, more as they weigh more.
+@const MERGE_REACH: f32 = 0.35;
+@const MERGE_BOUND_FACTOR: f32 = 8.0;
+@const RESTART_TRIES: u32 = 32;
+/// How far from a circle a grain's orbit starts: its speed off by this share, and a radial
+/// speed of this share of it. Crossing orbits are what meet.
+@const SPEED_ERROR: f32 = 0.06;
+@const RADIAL_ERROR: f32 = 0.05;
+/// The first bodies are protoplanets on circular orbits, from `PROTO_FIRST_RADIUS` outward.
+@const PROTOPLANETS: usize = 3;
+@const PROTO_FIRST_RADIUS: f32 = 34.0;
+@const PROTO_SPACING: f32 = 15.0;
+@const PROTO_GM: f32 = 10.0;
+/// A merge isn't a pop: the body taken in slides into the other and fades, the other grows
+/// into its new mass, and a flash follows. Rates are per second of the wall's.
+@const SLIDE_RATE: f32 = 9.0;
+@const FADE_RATE: f32 = 7.0;
+@const GROW_RATE: f32 = 5.0;
+@const FLASH_RATE: f32 = 2.2;
+@const GONE_SHOWN: f32 = 0.03;
+@const GONE_FLASH: f32 = 0.02;
+@const MOST_FLASH: f32 = 6.0;
+
+/// How the wall's frames are cut into the disk's steps.
+@const DISK_SECONDS_PER_SECOND: f32 = 2.0;
+@const LONGEST_FRAME_S: f32 = 0.05;
+@const LONGEST_STEP_S: f32 = 0.0333333;
+@const MOST_STEPS: i32 = 24;
+@const RUN_AHEAD_FRAMES: i32 = 90;
+@const RUN_AHEAD_STEPS: f32 = 8.0;
+
+/// A grain (mass 1), a planet (more), or one that has merged into another (0), which fades
+/// (`shown`, what's drawn of its mass) as it slides into it (`nearest`). `flash` is how much a
+/// merge has lit it, dying away; `spark_age` how long ago, on the wall's clock, it last took
+/// another in, throwing off sparks, if it has, `sparks` how bright that was.
+pub struct Body {
+    pub pos: Vec2,
+    pub vel: Vec2,
+    pub mass: f32,
+    pub nearest: Near,
+    pub shown: f32,
+    pub flash: f32,
+    pub spark_age: f32?,
+    pub sparks: f32,
+}
+
+impl Copy for Body {}
+
+/// What's nearest a body: as the last step found, the one it may merge with; once it's
+/// merged, the one it slides into, or the star, which swallowed it.
+enum Near {
+    Nothing,
+    Body(u32),
+    Star,
+}
+
+impl Copy for Near {}
+
+impl Near {
+    /// The body it is, if it's one.
+    fn body(&self) -> usize? = match *self {
+        Near::Body(i) => i as usize,
+        _ => none,
+    };
+}
+
+// ---- Shared by the simulation and the picture ----------------------------------------
+
+/// PCG, on whole numbers: no pattern whatever the cell, which a sin-based hash has once
+/// the numbers are large.
+fn pcg(v: u32) -> u32 {
+    let state = v * 747796405 + 2891336453;
+    let word = ((state >> ((state >> 28) + 4)) ^ state) * 277803737;
+    (word >> 22) ^ word
+}
+
+/// A number from 0 to 1 for `cell` and `salt`, the same each time.
+fn hash(x: u32, y: u32, salt: u32) -> f32 {
+    let h = pcg(x ^ pcg(y ^ pcg(salt)));
+    (h >> 8) as f32 * (1.0 / 16777216.0)
+}
+
+/// How thick the dust lies at a radius: 1 at its thickest to 0 at the rim, none inside the
+/// inner edge, which thins in so there's no ring.
+fn thinning(radius: f32) -> f32 {
+    let outward = (radius - INNER_RADIUS) / (OUTER_RADIUS - INNER_RADIUS);
+    if outward <= 0.0 || outward >= 1.0 {
+        return 0.0;
+    }
+    (1.0 - outward).pow(1.6) * outward.smoothstep(0.0, 0.08)
+}
+
+fn cube(v: f32) -> f32 = v * v * v;
+
+// ---- The simulation ------------------------------------------------------------------
+
+/// A body on an orbit about the star at `radius`, `error` times as far from a circle as a
+/// grain's may be.
+fn circular_start(seed_x: u32, seed_y: u32, radius: f32, mass: f32, error: f32) -> Body {
+    let angle = hash(seed_x, seed_y, 900) * TAU;
+    let around = vec2(angle.cos(), angle.sin());
+    let circular = (STAR_GM / radius).sqrt();
+    let along = circular * (1.0 + error * SPEED_ERROR * (2.0 * hash(seed_x, seed_y, 901) - 1.0));
+    let outward = circular * error * RADIAL_ERROR * (2.0 * hash(seed_x, seed_y, 902) - 1.0);
+    let vel = vec2(-around.y, around.x) * along + around * outward;
+    Body { pos: around * radius, vel, mass, nearest: Near::Nothing, shown: mass, flash: 0.0, spark_age: none, sparks: 0.0 }
+}
+
+/// Body `i` of a new disk: the protoplanets first, then grains, fewer of them farther out.
+fn laid_down(i: usize, generation: u32) -> Body {
+    let x = i as u32;
+    let y = generation & 255;
+    if i < PROTOPLANETS {
+        let radius = PROTO_FIRST_RADIUS + PROTO_SPACING * i as f32;
+        return circular_start(x, y, radius, PROTO_GM / GRAIN_GM, 0.0);
+    }
+    let mut radius = OUTER_RADIUS;
+    for attempt in 0..RESTART_TRIES {
+        radius = INNER_RADIUS.mix(OUTER_RADIUS, hash(x, y, attempt * 2));
+        if hash(x, y, attempt * 2 + 1) < thinning(radius) * radius / OUTER_RADIUS {
+            break;
+        }
+    }
+    circular_start(x, y, radius, 1.0, 1.0)
+}
+
+/// Whether two bodies, close and slow enough to one another, hold together. The same either
+/// way round, so both of a pair decide alike.
+fn merges(a: Body, b: Body) -> bool {
+    let apart = (a.pos - b.pos).length;
+    let reach = MERGE_REACH * ((a.mass + b.mass) * 0.5).pow(1.0 / 3.0);
+    let speed = (a.vel - b.vel).length;
+    apart < reach && speed * speed < MERGE_BOUND_FACTOR * (a.mass + b.mass) * GRAIN_GM / apart.max(0.5)
+}
+
+/// The heavier takes the lighter in, where it is, and the two's momentum.
+fn merged(heavier: Body, lighter: Body) -> Body {
+    let mass = heavier.mass + lighter.mass;
+    let reduced = heavier.mass * lighter.mass / mass;
+    Body {
+        pos: heavier.pos,
+        vel: (heavier.vel * heavier.mass + lighter.vel * lighter.mass) / mass,
+        mass,
+        nearest: heavier.nearest,
+        shown: heavier.shown,
+        flash: heavier.flash.max(reduced.sqrt().min(MOST_FLASH)),
+        spark_age: heavier.spark_age,
+        sparks: heavier.sparks,
+    }
+}
+
+/// What body `index` is after the merge of the pair it's in, decided from last step's
+/// nearest neighbours, `other` its own: the heavier takes the lighter in (the lower index of
+/// two as heavy).
+fn after_merge(index: usize, me: Body, other: Body) -> Body {
+    let partner = me.nearest.body();
+    if me.mass <= 0.0 || partner == none {
+        return me;
+    }
+    if other.mass <= 0.0 || other.nearest.body() != index || !merges(me, other) {
+        return me;
+    }
+    if me.mass > other.mass || (me.mass == other.mass && index < partner) {
+        return merged(me, other);
+    }
+    Body { pos: me.pos, vel: me.vel, mass: 0.0, nearest: me.nearest, shown: me.shown, flash: 0.0, spark_age: me.spark_age, sparks: me.sparks }
+}
+
+/// Nothing, out of the way.
+fn gone() -> Body {
+    Body { pos: vec2(1000000.0, 1000000.0), vel: vec2(0.0, 0.0), mass: 0.0, nearest: Near::Nothing, shown: 0.0, flash: 0.0, spark_age: none, sparks: 0.0 }
+}
+
+/// A body taken in: on toward the one that took it, `into` (the star, if it fell in), fading,
+/// then gone once its flash is.
+fn slide_in(taken: Body, into: Body, visual_step_s: f32) -> Body {
+    let into_star = taken.nearest == Near::Star;
+    if taken.shown <= 0.0 || taken.nearest == Near::Nothing {
+        return gone();
+    }
+    let shown = taken.shown * (-FADE_RATE * visual_step_s).exp();
+    let flash = taken.flash * (-FLASH_RATE * visual_step_s).exp();
+    if shown < GONE_SHOWN && flash < GONE_FLASH {
+        return gone();
+    }
+    let mut destination = vec2(0.0, 0.0);
+    if !into_star {
+        destination = into.pos;
+    }
+    let pos = taken.pos + (destination - taken.pos) * (1.0 - (-SLIDE_RATE * visual_step_s).exp());
+    Body { pos, vel: vec2(0.0, 0.0), mass: 0.0, nearest: taken.nearest, shown, flash, spark_age: older(taken.spark_age, visual_step_s), sparks: taken.sparks }
+}
+
+/// How `me` is pulled by the star.
+fn star_pull(me: Body) -> Vec2 {
+    let apart = me.pos.dot(me.pos) + STAR_SOFTENING * STAR_SOFTENING;
+    me.pos * (-STAR_GM / cube(apart).sqrt())
+}
+
+/// `age` seconds, `by` on.
+fn older(age: f32?, by: f32) -> f32? = match age {
+    none => none,
+    a => a + by,
+};
+
+/// Body `index`, `me`, a step on, `pulled` so, its nearest now `nearest`, and `partner` its
+/// nearest of the step before: merged with it if they hold together, swallowed if it falls
+/// into the star, sliding into what took it if something did.
+fn advanced(index: usize, me: Body, partner: Body, pulled: Vec2, nearest: Near, step_s: f32, visual_step_s: f32) -> Body {
+    let mut body = after_merge(index, me, partner);
+    // It took another in: sparks fly off it.
+    body.spark_age = older(body.spark_age, visual_step_s);
+    if body.mass > me.mass && me.mass > 0.0 {
+        body.spark_age = 0.0;
+        body.sparks = body.flash;
+    }
+    if body.mass > 0.0 {
+        body.vel = body.vel + pulled * step_s;
+        body.pos = body.pos + body.vel * step_s;
+        body.shown = body.shown + (body.mass - body.shown) * (1.0 - (-GROW_RATE * visual_step_s).exp());
+        body.flash = body.flash * (-FLASH_RATE * visual_step_s).exp();
+        body.nearest = nearest;
+        // Fallen into the star: it flares in the body's colour.
+        if body.pos.dot(body.pos) < STAR_RADIUS * STAR_RADIUS {
+            body = Body { flash: body.mass.sqrt().min(MOST_FLASH), vel: vec2(0.0, 0.0), mass: 0.0, nearest: Near::Star, ..body };
+        }
+        return body;
+    }
+    slide_in(body, partner, visual_step_s)
+}
+
+// ---- The picture -----------------------------------------------------------------------
+//
+// Each frame every body is counted into a grid of cells, one for each pixel of the window
+// (fewer on a very big one), by a kernel run once for each body: many add to a cell at once,
+// so the cells are `Atomic`s. Then the picture, a fragment shader over the window, reads them.
+
+/// The grid's cells, an item of each for each: how bright, how bright times its tint, how
+/// shadowed, and the strongest planet's lens there, how far and which way it moves the dust
+/// seen there in one word, for the atomic max to keep the two together.
+struct Cells {
+    pub light: gpu::Atomic<f32>,
+    pub tinted: gpu::Atomic<f32>,
+    pub shadow: gpu::Atomic<f32>,
+    pub lens: gpu::Atomic<u32>,
+}
+
+/// The most cells the grid has: a bigger window has cells of more than a pixel.
+@const MAX_CELLS: usize = 2300000;
+/// How much of the window's width the disk reaches, and the most of its height.
+@const REACH_OF_WIDTH: f32 = 0.34;
+@const REACH_OF_HEIGHT: f32 = 0.42;
+/// The star lights over this long, then the disk spreads out from it over this long.
+@const STAR_S: f32 = 1.8;
+@const DISK_S: f32 = 1.8;
+/// A moving body is drawn as a streak of the way it goes in this long, on the wall's clock.
+@const STREAK_S: f32 = 0.07;
+@const MOST_STREAK_SAMPLES: f32 = 8.0;
+@const STREAK_OVERLAP: f32 = 0.6;
+/// A body's radius in cells, a grain's to a planet's.
+@const GRAIN_RADIUS_CELLS: f32 = 1.25;
+@const PLANET_GROWTH_CELLS: f32 = 1.0;
+@const PLANET_RADIUS_CELLS: f32 = 5.0;
+/// Round enough to be lit as a ball from this many cells across, fully by the next.
+@const ROUND_FROM_CELLS: f32 = 2.0;
+@const ROUND_BY_CELLS: f32 = 3.5;
+/// How high the star is over a planet's horizon, for its light's slant.
+@const STAR_HEIGHT: f32 = 0.35;
+@const NIGHT_SIDE: f32 = 0.25;
+/// A body this heavy (in grains) casts a shadow, a strip as wide as it is, so many of its
+/// widths long, from just behind it.
+@const SHADOWING_MASS: f32 = 8.0;
+@const SHADOW_LENGTH_PER_CELL: f32 = 7.0;
+@const SHADOW_START: f32 = 0.6;
+@const SHADOW_WIDTH: f32 = 0.9;
+@const SHADOW_DARKNESS: f32 = 0.75;
+/// A body this heavy bends the dust behind it: as a ball of this many of its radii would,
+/// out to this many, never by more than this many cells.
+@const LENSING_MASS: f32 = 12.0;
+@const LENS_EINSTEIN: f32 = 0.9;
+@const LENS_REACH: f32 = 4.0;
+@const LENS_MOST_CELLS: f32 = 6.0;
+/// A merge's glow: so many cells and so bright for each of its flash.
+@const GLOW_CELLS_PER_FLASH: f32 = 2.5;
+@const GLOW_SHINE_PER_FLASH: f32 = 0.22;
+@const FLASH_BRIGHTENING: f32 = 0.6;
+/// Sparks off a merge: so many a unit of its flash, at most so many, flying at so many design
+/// pixels a second for so many seconds, slowing.
+@const SPARKS_PER_FLASH: f32 = 2.5;
+@const MOST_SPARKS_A_MERGE: f32 = 14.0;
+@const SPARK_SPEED: f32 = 11.0;
+@const SPARK_SPAN_S: f32 = 0.9;
+@const SPARK_SHINE: f32 = 1.4;
+@const SPARK_CELLS: f32 = 1.2;
+@const SPARK_DRAG_RATE: f32 = 1.6;
+/// The picture sways about and breathes in and out, slowly: the sway this share of the
+/// disk's reach, the breath this much of its size.
+@const SWAY: f32 = 0.018;
+@const BREATH: f32 = 0.02;
+@const STAR_CHANCE: f32 = 0.2;
+/// Light brighter than the screen's full is eased down to it from this, its colour kept.
+@const SHOULDER: f32 = 0.6;
+
+/// The cells over the window: its corner, in pixels from the window's middle; how many
+/// across and down; how many to a pixel; and the disk's outer radius, in pixels.
+pub struct Grid {
+    pub origin: Vec2,
+    pub area: gpu::Area,
+    pub cells_per_px: f32,
+    pub reach_px: f32,
+}
+
+impl Copy for Grid {}
+
+/// A cell for each pixel of a window `window` pixels big, fewer if it has more than the most;
+/// the disk as wide as the window allows, flat enough to fit its height.
+fn grid_of(window: Vec2) -> Grid {
+    let reach_px = (REACH_OF_WIDTH * window.x).min(REACH_OF_HEIGHT * window.y / SQUASH);
+    let pixels = window.x * window.y;
+    let mut cells_per_px = 1.0;
+    if pixels > MAX_CELLS as f32 {
+        cells_per_px = (MAX_CELLS as f32 / pixels).sqrt() * 0.99;
+    }
+    Grid {
+        origin: window * -0.5,
+        area: gpu::Area { width: (window.x * cells_per_px).ceil() as u32, height: (window.y * cells_per_px).ceil() as u32 },
+        cells_per_px,
+        reach_px,
+    }
+}
+
+/// Where a point `p` pixels from the window's middle falls among the cells, a cell's middle
+/// being a whole number.
+fn cell_index(g: Grid, p: Vec2) -> Vec2 = (p - g.origin) * g.cells_per_px - vec2(0.5);
+
+/// Where a point of the disk's plane (design pixels) is on the screen, pixels from its middle.
+fn on_screen(g: Grid, plane: Vec2) -> Vec2 = vec2(plane.x, plane.y * SQUASH) * (g.reach_px / OUTER_RADIUS);
+
+fn cells_across(shown: f32) -> f32 {
+    (GRAIN_RADIUS_CELLS + PLANET_GROWTH_CELLS * (shown - 1.0).max(0.0).pow(1.0 / 3.0)).min(PLANET_RADIUS_CELLS)
+}
+
+/// 0 for a grain, 1 for a planet.
+fn tint_of(shown: f32) -> f32 = shown.smoothstep(1.0, 30.0);
+
+/// How a point `from_middle` cells from a ball's middle, `across` its radius, is lit by a
+/// star toward `lit_by` a little over the horizon: 1 on a flat dot, a ball's shading as
+/// `roundness` goes to 1.
+fn lit(from_middle: Vec2, across: f32, lit_by: Vec2, roundness: f32) -> f32 {
+    if roundness <= 0.0 {
+        return 1.0;
+    }
+    let on_ball = from_middle / across;
+    let normal = vec3(on_ball.x, on_ball.y, (1.0 - on_ball.dot(on_ball)).max(0.0).sqrt());
+    let light = vec3(lit_by.x, lit_by.y, STAR_HEIGHT);
+    let lambert = (normal.dot(light) / light.length).clamp(0.0, 1.0);
+    1.0 + (NIGHT_SIDE + lambert - 1.0) * roundness
+}
+
+/// What a round dot `across` cells wide, soft toward its edge and `shine` bright in the
+/// middle as `power` falls off, adds to a cell `from_middle` cells from its middle.
+fn dot_light(from_middle: Vec2, across: f32, shine: f32, power: f32, lit_by: Vec2, roundness: f32) -> f32 {
+    let off = 1.0 - from_middle.length / across;
+    let soft = off.smoothstep(0.0, 1.0).pow(power);
+    soft * shine * lit(from_middle, across, lit_by, roundness)
+}
+
+/// The shadow a planet `across` cells wide casts on a cell `from_middle` cells from it, the
+/// star toward `-away`.
+fn shadow_at(from_middle: Vec2, across: f32, away: Vec2) -> f32 {
+    let length = across * SHADOW_LENGTH_PER_CELL;
+    let start = across * SHADOW_START;
+    let width = across * SHADOW_WIDTH;
+    let along = from_middle.dot(away);
+    let beside = (from_middle.x * away.y - from_middle.y * away.x).abs();
+    if along <= start || along >= length || beside >= width {
+        return 0.0;
+    }
+    let strip = 1.0 - beside.smoothstep(0.5 * width, width);
+    let fading = 1.0 - (along - start) / (length - start);
+    strip * fading
+}
+
+/// How a planet `across` cells wide moves the dust seen on a cell `from_middle` cells from
+/// it, toward itself, as one word: how far, in a 256th of a cell, in the high half; which way
+/// in the low. Never so far that the look-up lands on the planet itself, which would show it
+/// again as a ring.
+fn lens_at(from_middle: Vec2, across: f32) -> u32 {
+    let einstein = across * LENS_EINSTEIN;
+    let reach = across * LENS_REACH;
+    let apart = from_middle.length;
+    if apart <= across * 1.1 || apart >= reach {
+        return 0;
+    }
+    let bend = (einstein * einstein / apart).min(LENS_MOST_CELLS).min(0.8 * (apart - across))
+        * (1.0 - apart.smoothstep(reach * 0.5, reach));
+    let toward = from_middle * (-1.0 / apart);
+    let heading = (toward.y.atan2(toward.x) / TAU + 0.5).clamp(0.0, 1.0);
+    ((bend * 256.0) as u32 << 16) | (heading * 65535.0) as u32
+}
+
+/// How far, in cells, lens `word` moves the dust.
+fn lens_moves(word: u32) -> Vec2 {
+    let bend = (word >> 16) as f32 / 256.0;
+    let heading = ((word & 65535) as f32 / 65535.0 - 0.5) * TAU;
+    vec2(heading.cos(), heading.sin()) * bend
+}
+
+/// Where spark `k` of a merge `age` seconds ago is, in design pixels from the body that threw
+/// it, and how bright, 0 once it's out: `salt` tells one merge's sparks from another's.
+fn spark(k: u32, index: u32, salt: u32, age: f32, flash: f32, vel: Vec2) -> Vector<3, f32> {
+    let heading = hash(index, salt * 16 + k, 700) * TAU;
+    let speed = SPARK_SPEED * (0.4 + 0.9 * hash(index, salt * 16 + k, 701)) * (1.0 + 0.3 * flash);
+    let span = SPARK_SPAN_S * (0.5 + 0.8 * hash(index, salt * 16 + k, 702));
+    if age >= span {
+        return vec3(0.0);
+    }
+    let start = vel * (DISK_SECONDS_PER_SECOND * 0.5) + vec2(heading.cos(), heading.sin()) * speed;
+    // Slowing as it goes: how far that takes it by now.
+    let gone = start * ((1.0 - (-SPARK_DRAG_RATE * age).exp()) / SPARK_DRAG_RATE);
+    let left = 1.0 - age / span;
+    let shine = SPARK_SHINE * (0.6 + 0.4 * hash(index, salt * 16 + k, 703)) * left * left;
+    vec3(gone.x, gone.y, shine)
+}
+
+fn ease(v: f32) -> f32 = v * v * (3.0 - 2.0 * v);
+
+/// Where the picture is moved to, in pixels, at `t`.
+fn sway(t: f32, reach_px: f32) -> Vec2 {
+    vec2((t * 0.11).sin(), (t * 0.083).cos() + 0.5 * (t * 0.047).sin()) * (reach_px * SWAY)
+}
+
+fn breath(t: f32) -> f32 = 1.0 + BREATH * (t * 0.07).sin();
+
+/// Two layers of faint stars, the nearer swaying more, twinkling slowly: at `view`, pixels
+/// from the window's middle.
+fn starfield(view: Vec2, t: f32, reach_px: f32, lit: f32) -> Vec3 {
+    let mut light = vec3(0.0);
+    for layer in 0..2 {
+        let far = layer as f32;
+        let size = 46.0 + 34.0 * far;
+        let moved = view - sway(t, reach_px) * (0.5 - 0.25 * far);
+        let scaled = moved / size + vec2(8192.0, 8192.0);
+        let cell = vec2(scaled.x.floor(), scaled.y.floor());
+        let x = cell.x as u32;
+        let y = cell.y as u32;
+        let salt = 50 + layer as u32 * 10;
+        if hash(x, y, salt) < STAR_CHANCE {
+            let place = vec2(hash(x, y, salt + 1), hash(x, y, salt + 2)) * 0.8 + vec2(0.1, 0.1);
+            let apart = ((scaled - cell - place) * size).length;
+            let twinkle = 0.75 + 0.25 * (t * (1.0 + 3.0 * hash(x, y, salt + 3)) + hash(x, y, salt + 4) * TAU).sin();
+            let shine = (0.25 + 0.75 * hash(x, y, salt + 5)) * twinkle * (1.0 - apart.smoothstep(0.2, 1.3));
+            let colour = vec3(0.75, 0.85, 1.0).mix(vec3(1.0, 0.9, 0.75), hash(x, y, salt + 6));
+            light = light + colour * (shine * 0.5);
+        }
+    }
+    light * ease(lit.clamp(0.0, 1.0))
+}
+
+/// The star: a glow falling off round a white core, bigger as it lights. `p` is in the
+/// disk's design pixels.
+fn star(p: Vec2, lit: f32) -> Vec3 {
+    let alpha = (lit * 1.4).clamp(0.0, 1.0);
+    let size = 1.3 + 2.2 * ease(lit);
+    let along = (p.length / (size * 6.0)).clamp(0.0, 1.0);
+    let mut falloff = 0.16 * (1.0 - (along - 0.25) / 0.75);
+    if along < 0.25 {
+        falloff = 0.55 + (0.16 - 0.55) * (along / 0.25);
+    }
+    if along >= 0.9999 {
+        falloff = 0.0;
+    }
+    let glow = vec3(1.0, 0.886, 0.667) * (falloff * alpha);
+    let core = vec3(1.0, 0.957, 0.863) * (alpha * (1.0 - p.length.smoothstep(size - 0.6, size + 0.6)));
+    glow + core
+}
+
+/// Light brighter than the screen's full eased down to it, its colour kept and its brightness
+/// still rising toward the middle of a glow: a grain's glow stays its colour, only the hottest
+/// going toward white.
+fn keep_hue(light: Vec3) -> Vec3 {
+    let peak = light.x.max(light.y).max(light.z);
+    if peak <= SHOULDER {
+        return light;
+    }
+    let eased = SHOULDER + (1.0 - SHOULDER) * (1.0 - (-(peak - SHOULDER) / (1.0 - SHOULDER)).exp());
+    let kept = light * (eased / peak);
+    kept.mix(vec3(1.0), 0.3 * peak.smoothstep(0.9, 3.0))
+}
+
+/// How the disk is seen at a radius (design pixels) `seen_s` in: it comes outward from the
+/// star.
+fn grown(radius: f32, seen_s: f32) -> f32 {
+    let spread = ((seen_s - STAR_S) / DISK_S).clamp(0.0, 1.0);
+    let outward = ((radius - INNER_RADIUS) / (OUTER_RADIUS - INNER_RADIUS)).max(0.0).min(1.0);
+    ease((spread * 1.5).clamp(0.0, 1.0)) * (spread * 2.0 - outward * outward).clamp(0.0, 1.0)
+}
+
+/// The colour of a cell's light: dust-coloured grains, pale blue planets, and
+/// its shadow.
+fn dust_colour(light: f32, tinted: f32, shadow: f32) -> Vec3 {
+    let tint = tinted / light.max(0.0001);
+    vec3(0.81, 0.75, 0.63).mix(vec3(0.66, 0.80, 1.0), tint) * (light * (1.0 - SHADOW_DARKNESS * shadow))
+}
+
+/// What a body's pull from the others comes to as they're gone through: the force so far,
+/// and the nearest with mass yet, how far away squared.
+struct Pull {
+    pub force: Vec2,
+    pub nearest: Near,
+    pub apart: f32,
+}
+
+impl Copy for Pull {}
+
+/// What the others' pull needs of a body: where it is and how heavy.
+struct Mass {
+    pub at: Vec2,
+    pub mass: f32,
+}
+
+impl Copy for Mass {}
+
+/// `pull` and body `j`, `other`, pulling body `index`, `me`, too.
+fn pulled_by(pull: Pull, index: usize, me: Body, j: usize, other: Mass) -> Pull {
+    let to = other.at - me.pos;
+    let apart = to.dot(to);
+    let soft = apart + SOFTENING * SOFTENING;
+    let force = pull.force + to * (other.mass * GRAIN_GM / cube(soft).sqrt());
+    if other.mass > 0.0 && j != index && apart < pull.apart {
+        return Pull { force, nearest: Near::Body(j as u32), apart };
+    }
+    Pull { force, ..pull }
+}
+
+/// Body `index` of `bodies` a step on: pulled by the star and every other body, merged with
+/// its nearest of the step before if they hold together. The others are gone through a tile
+/// at a time in memory the group shares (`gpu::tiled`), only their `Mass`.
+fn advance(index: usize, bodies: &gpu::Buffer<Body>, step_s: f32, visual_step_s: f32) -> Body {
+    let me = bodies.get(index);
+    let start = Pull { force: star_pull(me), nearest: Near::Nothing, apart: 1.0e12 };
+    let mass = (b: Body) => Mass { at: b.pos, mass: b.mass };
+    let pull = gpu::tiled(bodies, mass, start, (pull: Pull, j: usize, other: Mass) => pulled_by(pull, index, me, j, other));
+    let partner = bodies.get(me.nearest.body() else index);
+    advanced(index, me, partner, pull.force, pull.nearest, step_s, visual_step_s)
+}
+
+/// A round dot counted into the cells: where its middle is and how many cells across, how
+/// bright in the middle, its tint (0 a grain, 1 a planet), how its brightness falls off toward
+/// its edge, and, for a ball, how round it is and which way the star is.
+pub struct Dot {
+    pub at: Vec2,
+    pub across: f32,
+    pub shine: f32,
+    pub tint: f32,
+    pub power: f32,
+    pub lit_by: Vec2,
+    pub roundness: f32,
+}
+
+impl Copy for Dot {}
+
+/// A flat dot falling off evenly, given where, how wide and how bright with `..`.
+@const FLAT: Dot = Dot { at: vec2(0.0, 0.0), across: 1.0, shine: 0.0, tint: 0.0, power: 1.0, lit_by: vec2(0.0, 0.0), roundness: 0.0 };
+
+/// The cells within `reach` of `at` along a side of the grid `cells` long: from the first,
+/// `x`, up to (not with) the last, `y`.
+fn span(at: f32, reach: f32, cells: u32) -> Vec2i {
+    vec2i(((at - reach).floor() as i32).max(0), ((at + reach).ceil() as i32 + 1).min(cells as i32))
+}
+
+/// Cell `x`, `y`'s index.
+fn cell(g: Grid, x: i32, y: i32) -> usize = y as usize * g.area.width as usize + x as usize;
+
+/// Cell `x`, `y`'s middle.
+fn point(x: i32, y: i32) -> Vec2 = vec2(x as f32, y as f32);
+
+/// `dot` counted into `cells`.
+fn splat(cells: &Cells, g: Grid, dot: Dot) {
+    let rows = span(dot.at.y, dot.across, g.area.height);
+    let columns = span(dot.at.x, dot.across, g.area.width);
+    for y in rows.x..rows.y {
+        for x in columns.x..columns.y {
+            let light = dot_light(point(x, y) - dot.at, dot.across, dot.shine, dot.power, dot.lit_by, dot.roundness);
+            if light > 0.0 {
+                cells.light.add(cell(g, x, y), light);
+                cells.tinted.add(cell(g, x, y), light * dot.tint);
+            }
+        }
+    }
+}
+
+/// The strip behind a planet `across` cells wide at `at`, away from the star, shadowed.
+fn cast_shadow(cells: &Cells, g: Grid, at: Vec2, across: f32, away: Vec2) {
+    let end = at + away * (across * SHADOW_LENGTH_PER_CELL);
+    let middle = (at + end) * 0.5;
+    let half = (end - at) * 0.5;
+    let rows = span(middle.y, half.y.abs() + across, g.area.height);
+    let columns = span(middle.x, half.x.abs() + across, g.area.width);
+    for y in rows.x..rows.y {
+        for x in columns.x..columns.y {
+            let dark = shadow_at(point(x, y) - at, across, away);
+            if dark > 0.0 {
+                cells.shadow.max(cell(g, x, y), dark);
+            }
+        }
+    }
+}
+
+/// Round a planet `across` cells wide at `at`, the dust behind it bent toward it.
+fn cast_lens(cells: &Cells, g: Grid, at: Vec2, across: f32) {
+    let reach = across * LENS_REACH;
+    let rows = span(at.y, reach, g.area.height);
+    let columns = span(at.x, reach, g.area.width);
+    for y in rows.x..rows.y {
+        for x in columns.x..columns.y {
+            let bend = lens_at(point(x, y) - at, across);
+            if bend > 0 {
+                cells.lens.max(cell(g, x, y), bend);
+            }
+        }
+    }
+}
+
+/// Body `index` counted into `cells`: a soft dot, streaked where it's fast, lit on the side
+/// toward the star once it's round; a planet's shadow and lens; a merge's glow and sparks.
+fn count_body(cells: &Cells, g: Grid, index: u32, body: Body, seen_s: f32) {
+    let radius = body.pos.length;
+    let across = cells_across(body.shown);
+    let tint = tint_of(body.shown);
+    let shown = grown(radius, seen_s);
+    let shine = body.shown.min(1.0)
+        * (0.45 + 0.55 * hash(index, 0, 4))
+        * (0.35 + 0.65 * thinning(radius))
+        * (1.0 + 0.5 * (body.shown - 1.0).max(0.0).pow(1.0 / 3.0))
+        * (1.0 + FLASH_BRIGHTENING * body.flash)
+        * shown;
+    let at = cell_index(g, on_screen(g, body.pos));
+    let from_star = at - cell_index(g, vec2(0.0, 0.0));
+    let away = from_star * (1.0 / from_star.length.max(0.001));
+    let dot = Dot { at, across, shine, tint, lit_by: -away, roundness: across.smoothstep(ROUND_FROM_CELLS, ROUND_BY_CELLS), ..FLAT };
+    // A streak of where it was a moment ago, fading behind it.
+    let streak = on_screen(g, body.vel) * (DISK_SECONDS_PER_SECOND * STREAK_S * g.cells_per_px);
+    let samples = (streak.length / (across * STREAK_OVERLAP)).ceil().clamp(1.0, MOST_STREAK_SAMPLES) as i32;
+    let overlap = if samples > 1 { STREAK_OVERLAP } else { 1.0 };
+    for n in 0..samples {
+        let along = n as f32 / samples as f32;
+        splat(cells, g, Dot { at: at - streak * along, shine: shine * overlap * (1.0 - along).pow(1.5), ..dot });
+    }
+    let planet = body.mass > 0.0;
+    if body.shown > SHADOWING_MASS && planet {
+        cast_shadow(cells, g, at, across, away);
+    }
+    if body.shown > LENSING_MASS && planet {
+        cast_lens(cells, g, at, across);
+    }
+    // A glow round it while a merge lights it, wider for one the star swallowed.
+    if body.flash > GONE_FLASH {
+        let flare = if body.nearest == Near::Star { STAR_FLARE_SCALE } else { 1.0 };
+        let wide = across + GLOW_CELLS_PER_FLASH * body.flash * flare;
+        splat(cells, g, Dot { at, across: wide, shine: GLOW_SHINE_PER_FLASH * body.flash * shown, tint, power: 2.0, ..FLAT });
+    }
+    // The sparks its last merge threw off, flying out and slowing.
+    let age = body.spark_age;
+    if age != none && age < SPARK_SPAN_S * 1.3 {
+        let thrown = (body.sparks * SPARKS_PER_FLASH + 1.0).floor().clamp(1.0, MOST_SPARKS_A_MERGE) as u32;
+        for k in 0..thrown {
+            let s = spark(k, index, body.mass as u32, age, body.sparks, body.vel);
+            if s.z > 0.0 {
+                let middle = cell_index(g, on_screen(g, body.pos + vec2(s.x, s.y)));
+                splat(cells, g, Dot { at: middle, across: SPARK_CELLS, shine: s.z, tint, ..FLAT });
+            }
+        }
+    }
+}
+
+fn main() {
+    let mut gpu = wgpu::Gpu::open("dust", 1280, 800);
+    // The bodies as they are, and as the next step makes them: swapped after each.
+    let mut now: gpu::Buffer<Body> = gpu.buffer(BODIES);
+    let mut next: gpu::Buffer<Body> = gpu.buffer(BODIES);
+    let mut cells: Cells = gpu.room(MAX_CELLS);
+    let mut generation: u32 = 0;
+    let mut frames_run: i32 = 0;
+    // When the disk was last laid down, by the wall's clock.
+    let mut laid_s = gpu.time();
+    while gpu.frame() {
+        if frames_run == 0 || gpu.pressed(wgpu::Key::R) {
+            generation = generation + 1;
+            gpu.fill(&mut now, (i) => laid_down(i, generation));
+            frames_run = 0;
+            laid_s = gpu.time();
+        }
+        // This frame's time on the disk, and the run-ahead's while it lasts, in steps.
+        let frame_s = gpu.frame_time().min(LONGEST_FRAME_S);
+        let ahead = if frames_run < RUN_AHEAD_FRAMES { RUN_AHEAD_STEPS * LONGEST_STEP_S } else { 0.0 };
+        let disk_s = frame_s * DISK_SECONDS_PER_SECOND + ahead;
+        let count = ((disk_s / LONGEST_STEP_S).ceil() as i32).clamp(1, MOST_STEPS);
+        let (step_s, visual_step_s) = (disk_s / count as f32, frame_s / count as f32);
+        for n in 0..count {
+            gpu.fill(&mut next, (i) => advance(i, &now, step_s, visual_step_s));
+            mem::swap(&mut now, &mut next);
+        }
+        frames_run = frames_run + 1;
+
+        // Every body counted into the cells.
+        let size = vec2(gpu.width as f32, gpu.height as f32);
+        let grid = grid_of(size);
+        let t = gpu.time();
+        let seen_s = t - laid_s;
+        gpu.clear(&mut cells);
+        gpu.each(BODIES, (i) => {
+            let body = now.get(i);
+            if body.shown > 0.0 {
+                count_body(&cells, grid, i as u32, body, seen_s);
+            }
+        });
+
+        // The picture: the cells read where each pixel is, which a planet's lens may move, the
+        // star over them, and the stars behind; all swaying and breathing slowly.
+        gpu.fullscreen((frag) => {
+            let view = frag.from_middle;
+            let p = (view - sway(t, grid.reach_px)) * (1.0 / breath(t));
+            let lit = (seen_s / STAR_S).clamp(0.0, 1.0);
+            // The lens: how far and which way the cell at `p` says the dust is moved.
+            let mut q = p;
+            let lensed = grid.area.index((cell_index(grid, p) + vec2(0.5)).floor() as Vec2i);
+            if lensed != none {
+                q = p + lens_moves(cells.lens.get(lensed)) / grid.cells_per_px;
+            }
+            // The four cells round `q`, blended.
+            let mut sum = vec3(0.0);
+            for corner in grid.area.around(cell_index(grid, q)) {
+                let i = corner.index else continue;
+                sum = sum + vec3(cells.light.get(i), cells.tinted.get(i), cells.shadow.get(i)) * corner.weight;
+            }
+            let dust = dust_colour(sum.x, sum.y, sum.z);
+            let k = grid.reach_px / OUTER_RADIUS;
+            let light = keep_hue(dust) + star(p / k, lit) + starfield(view, t, grid.reach_px, lit);
+            vec4(light.min(1.0), 1.0)
+        });
+        gpu.present();
+    }
+}

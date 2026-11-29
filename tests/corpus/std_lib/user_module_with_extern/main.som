@@ -1,0 +1,7 @@
+// expect: exit 0
+
+use mylib;
+pub fn main() -> i32 {
+    mylib::greet();
+    0
+}

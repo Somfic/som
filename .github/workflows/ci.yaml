@@ -2,11 +2,14 @@ name: ci
 
 on:
   push:
+    branches: [main, dev]
   pull_request:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A release saves what it compared with before it finishes, so one that is cut short
+  # can't be worked out again. Pull requests are the ones that are replaced.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   label:
@@ -25,7 +28,7 @@ jobs:
     name: lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@nightly
         with:
@@ -39,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@nightly
         with:
@@ -57,7 +60,7 @@ jobs:
     name: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@nightly
 
@@ -69,131 +72,53 @@ jobs:
       - name: Test
         run: cargo test
 
-  extension:
-    name: extension
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: oven-sh/setup-bun@v2
-
-      - name: Build extension
-        working-directory: editors/vscode
-        run: |
-          bun install --frozen-lockfile
-          bun run compile
-          bunx tsc --noEmit
-
+  # What `som release` works out from std's API and code, through the action in ./action.
+  # `main` releases stable versions and saves std/api.txt, which is what the next one is
+  # compared with. `dev` releases alphas of the version `main` would release next, compared
+  # with what `main` saved, and saves nothing, so merging it into `main` has no baseline to
+  # conflict on.
   version:
     name: version
-    needs: [ lint, test, extension ]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, test]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
-      version: ${{ steps.semver.outputs.version }}
-      should_release: ${{ steps.semver.outputs.should_release }}
-      changelog: ${{ steps.semver.outputs.changelog }}
+      version: ${{ steps.release.outputs.version }}
+      should_release: ${{ steps.release.outputs.released }}
+      changelog: ${{ steps.release.outputs.changelog }}
+      ref: ${{ steps.release.outputs.ref }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Calculate version
-        id: semver
-        run: |
-          # Find the latest semver tag or default to 0.1.0
-          LATEST_TAG=$(git tag --sort=-v:refname | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)
-          if [ -z "$LATEST_TAG" ]; then
-            LATEST_TAG="0.1.0"
-            MAJOR=0; MINOR=1; PATCH=0
-            REF="$(git rev-list --max-parents=0 HEAD)"
-          else
-            VERSION="${LATEST_TAG#v}"
-            MAJOR=$(echo "$VERSION" | cut -d. -f1)
-            MINOR=$(echo "$VERSION" | cut -d. -f2)
-            PATCH=$(echo "$VERSION" | cut -d. -f3)
-            REF="$LATEST_TAG"
-          fi
+      - uses: dtolnay/rust-toolchain@nightly
 
-          echo "Latest tag: $LATEST_TAG (${MAJOR}.${MINOR}.${PATCH})"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-version
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
-          # Read commits since last tag
-          COMMITS=$(git log "${REF}..HEAD" --pretty=format:"%H %s" 2>/dev/null || true)
-          if [ -z "$COMMITS" ]; then
-            echo "No new commits since last tag"
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+      - name: Build som
+        run: cargo build --release -p som-cli
 
-          # Determine bump level from commit bodies
-          BUMP=""
-          BREAKING=""
-          FEATURES=""
-          FIXES=""
-
-          while IFS= read -r line; do
-            HASH=$(echo "$line" | cut -d' ' -f1)
-            SUBJECT=$(echo "$line" | cut -d' ' -f2-)
-            BODY=$(git log -1 --pretty=format:"%b" "$HASH")
-
-            # Check for semver tag in body
-            if echo "$BODY" | grep -qi "semver: major"; then
-              BUMP="major"
-              BREAKING="${BREAKING}- ${SUBJECT}\n"
-            elif echo "$BODY" | grep -qi "semver: minor"; then
-              [ "$BUMP" != "major" ] && BUMP="minor"
-              FEATURES="${FEATURES}- ${SUBJECT}\n"
-            elif echo "$BODY" | grep -qi "semver: patch"; then
-              [ "$BUMP" != "major" ] && [ "$BUMP" != "minor" ] && BUMP="patch"
-              FIXES="${FIXES}- ${SUBJECT}\n"
-            fi
-          done <<< "$COMMITS"
-
-          if [ -z "$BUMP" ]; then
-            echo "No semver tags found in commits"
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # Calculate new version
-          case "$BUMP" in
-            major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
-            minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
-            patch) PATCH=$((PATCH + 1)) ;;
-          esac
-
-          NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
-          echo "New version: $NEW_VERSION ($BUMP bump)"
-
-          # Generate changelog
-          CHANGELOG=""
-          if [ -n "$BREAKING" ]; then
-            CHANGELOG="${CHANGELOG}### Breaking changes\n${BREAKING}\n"
-          fi
-          if [ -n "$FEATURES" ]; then
-            CHANGELOG="${CHANGELOG}### New features\n${FEATURES}\n"
-          fi
-          if [ -n "$FIXES" ]; then
-            CHANGELOG="${CHANGELOG}### Fixes\n${FIXES}\n"
-          fi
-
-          echo "version=${NEW_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "should_release=true" >> "$GITHUB_OUTPUT"
-
-          echo "## Version: ${NEW_VERSION}" >> "$GITHUB_STEP_SUMMARY"
-          echo "**Bump:** ${BUMP}" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo -e "$CHANGELOG" >> "$GITHUB_STEP_SUMMARY"
-
-          # Use delimiter for multiline output
-          EOF=$(dd if=/dev/urandom bs=15 count=1 status=none | base64)
-          echo "changelog<<${EOF}" >> "$GITHUB_OUTPUT"
-          echo -e "$CHANGELOG" >> "$GITHUB_OUTPUT"
-          echo "${EOF}" >> "$GITHUB_OUTPUT"
+      # The same action anyone using som can use. It's given the som just built, and leaves the
+      # release itself to the jobs below, which attach what they build to it.
+      - name: Work out the release
+        id: release
+        uses: ./action
+        with:
+          path: std
+          prerelease-branch: dev
+          som-path: ./target/release/som
+          create-release: false
 
   build-release:
     name: build (${{ matrix.os }})
-    needs: [ version ]
+    needs: [version]
     if: needs.version.outputs.should_release == 'true'
     strategy:
       matrix:
@@ -209,7 +134,9 @@ jobs:
             archive: zip
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.ref }}
 
       - uses: dtolnay/rust-toolchain@nightly
 
@@ -221,11 +148,10 @@ jobs:
         shell: bash
         run: |
           VERSION="${{ needs.version.outputs.version }}"
-          # The released binary is the root `som` package; bump its version so
-          # `som --version` reports the release. (The internal crates/* are
-          # path deps and don't need bumping.)
-          sed -i.bak "0,/^version = \".*\"/s//version = \"${VERSION}\"/" Cargo.toml
-          rm -f Cargo.toml.bak
+          for toml in crates/tools/cli/Cargo.toml; do
+            sed -i.bak "s/^version = \".*\"/version = \"${VERSION}\"/" "$toml"
+            rm -f "${toml}.bak"
+          done
 
       - name: Build
         run: cargo build --release
@@ -251,20 +177,20 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: som-${{ matrix.target }}
-          path: som-${{ needs.version.outputs.version }}-${{ matrix.target }}.${{
-            matrix.archive }}
+          path: som-${{ needs.version.outputs.version }}-${{ matrix.target }}.${{ matrix.archive }}
 
   release:
     name: release
-    needs: [ version, build-release ]
+    needs: [version, build-release]
     concurrency:
       group: release
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.version.outputs.ref }}
           fetch-depth: 0
 
       - name: Download artifacts
@@ -284,5 +210,6 @@ jobs:
           tag_name: v${{ needs.version.outputs.version }}
           name: v${{ needs.version.outputs.version }}
           body: ${{ needs.version.outputs.changelog }}
+          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
           files: artifacts/*
           token: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,16 @@
+// expect: exit 9
+
+/// A `Queue`'s length is tracked as a `List`'s is: `enqueue` adds 1, `dequeue` takes 1 off;
+/// lending a list's values with `as_slice_mut` keeps its length.
+fn main() -> i32 {
+    let mut queue: Queue<i32> = Queue::empty();
+    queue.enqueue(3);
+    queue.enqueue(4);
+    let first = queue.dequeue() else 0;
+    let next = *queue.at(0);
+    let mut list: List<i32> = List::empty();
+    list.push(1);
+    let lent = list.as_slice_mut().len;
+    let one = *list.at(0);
+    first + next + one + lent as i32
+}

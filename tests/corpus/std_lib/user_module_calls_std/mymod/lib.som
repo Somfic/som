@@ -1,0 +1,4 @@
+use som;
+pub fn do_print() {
+    som::io::println("from user module");
+}

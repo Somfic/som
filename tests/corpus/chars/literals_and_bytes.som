@@ -1,0 +1,19 @@
+// expect: exit 231
+
+/// Character literals: `char`s, escapes included, or an ASCII one a `u8` where a byte is
+/// expected or compared with; `as` converts to and from the number it's written with.
+fn main() -> i32 {
+    let c = 'a';
+    let e = 'é';
+    let newline = '\n';
+    let smile = '\u{1F600}';
+    let text = "hi there";
+    let mut spaces = 0;
+    for byte in text.bytes if byte == ' ' { spaces += 1; }   // 1
+    let same = if c == 'a' && c < 'b' { 10 } else { 0 };     // 10
+    let code = e as u32;                                       // 233
+    let back = 98 as char;
+    let b = if back == 'b' { 100 } else { 0 };                 // 100
+    let byte: u8 = 'A';                                        // 65
+    spaces + same + (code - 200) as i32 + b + byte as i32 + newline as i32 + (smile as u32 - 128500) as i32
+}

@@ -1,0 +1,24 @@
+// expect: exit 25
+
+/// A list or an array of values that copy gives copies to an iterator's methods, as a `for`
+/// over `&numbers` does: `map(i32::signum)` fits, closures take `x`, not `*x`. Values that
+/// don't copy, `Name`s, are still lent.
+struct Name { text: string }
+
+fn main() -> i32 {
+    let a = [ 12, 0 - 3 ].map(i32::signum);
+    let mut s = 0;
+    for x in a { s += x; }                                   // 0
+    let numbers = [4, 9, 2, 7];
+    let big = numbers.count(x => x > 3) as i32;                    // 3
+    let least = numbers.min() else 0;                        // 2
+    let evens: List<i32> = numbers.where(x => x % 2 == 0);   // 4, 2
+    let mut list: List<i32> = List::empty();
+    list.push(5); list.push(6);
+    let total: i32 = list.sum();                             // 11
+    let first = list.first(x => x > 5) else 0;               // 6
+    let mut names: List<Name> = List::empty();
+    names.push(Name { text: "ab" });
+    let long = names.count(n => n.text.len > 1) as i32;            // 1: still references
+    s + big + least + evens.len as i32 + total + first + long
+}

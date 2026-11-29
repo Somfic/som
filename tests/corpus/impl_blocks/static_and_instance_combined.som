@@ -1,0 +1,18 @@
+// expect: exit 55
+
+pub struct S { x: i32 }
+
+impl S {
+    pub fn new(v: i32) -> S {
+        S { x: v }
+    }
+
+    pub fn get(self: S) -> i32 {
+        self.x
+    }
+}
+
+pub fn main() -> i32 {
+    let s = S::new(55);
+    s.get()
+}
