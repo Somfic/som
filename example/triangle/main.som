@@ -32,4 +32,4 @@ fn vertex(c: Point) -> gpu::Vertex<Color> {
 }
 
 @fragment
-fn fragment(colour: Color) -> Color<4> = colour.with_alpha(1.0);
+fn fragment(colour: Color) -> Color<Translucent> = colour.with_alpha(1.0);

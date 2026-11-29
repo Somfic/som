@@ -76,7 +76,7 @@ fn fresnel(cos: f32, f0: LinearColor) -> LinearColor {
 }
 
 @fragment
-fn shade(surface: Surface, s: &Scene) -> Color<4> {
+fn shade(surface: Surface, s: &Scene) -> Color<Translucent> {
     let n = surface.normal.normalized;
     let v = (s.eye - surface.world).normalized;
     let n_v = n.dot(v).max(0.0001);

@@ -72,7 +72,7 @@ fn hit(ray: Ray, s: &Scene) -> Hit? {
 fn sky(dir: Vec3) -> LinearColor = linear(1.0, 1.0, 1.0).mix(linear(0.5, 0.7, 1.0), 0.5 * (dir.y + 1.0));
 
 @fragment
-fn trace(frag: Fragment, s: &Scene) -> Color<4> {
+fn trace(frag: Fragment, s: &Scene) -> Color<Translucent> {
     let mut ray = Ray { origin: s.eye, dir: vec3(frag.centered, -1.5).normalized };
     // No recursion on the GPU: what each bounce adds is weighed by how much got this far.
     let mut color = linear(0.0, 0.0, 0.0);

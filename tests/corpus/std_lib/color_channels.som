@@ -1,6 +1,6 @@
 // expect: exit 0
 
-/// A `Color`'s channels go by `r`, `g` and `b`, and a `Color<4>`'s `a` too, in any order: two
+/// A `Color`'s channels go by `r`, `g` and `b`, and a `Color<Translucent>`'s `a` too, in any order: two
 /// as a vector of them, three as a colour, four as one with alpha. A plain vector's go by
 /// `xyzw` only.
 fn main() -> i32 {

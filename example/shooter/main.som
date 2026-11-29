@@ -213,7 +213,7 @@ fn update(g: &mut Game, gpu: &wgpu::Gpu, dt: f32) {
 }
 
 /// A colour from 0 to 255 each.
-fn color(r: i32, g: i32, b: i32, a: i32) -> Color<4> = rgba(r as f32, g as f32, b as f32, a as f32) / 255.0;
+fn color(r: i32, g: i32, b: i32, a: i32) -> Color<Translucent> = rgba(r as f32, g as f32, b as f32, a as f32) / 255.0;
 
 /// What the shader draws this frame.
 fn scene(g: &Game) -> Scene {

@@ -153,7 +153,7 @@ fn horn(p: Vec2, base: Vec2, tip: Vec2, width: f32) -> f32 {
 
 /// A monster at `uv` across the square it's drawn in, `time` into its walk: a horned,
 /// hunched, angry thing. Its alpha is 0 where it isn't.
-fn monster(uv: Vec2, time: f32, pain: f32, dying: f32, lit: f32) -> Color<4> {
+fn monster(uv: Vec2, time: f32, pain: f32, dying: f32, lit: f32) -> Color<Translucent> {
     // From -1 to 1 across, and from -1 at the top to 1 at the bottom; sinking as it dies.
     let bob = 0.04 * (time * 9.0).sin() * (1.0 - dying);
     let p = vec2(uv.x * 2.0 - 1.0, uv.y * 2.0 - 1.0 - bob - dying * 0.9);
@@ -222,7 +222,7 @@ impl Copy for Scene {}
 
 /// The nearest monster at screen position `uv`, if it's nearer than `wall`: its colour,
 /// with alpha 0 where there's none.
-fn monsters(s: &Scene, uv: Vec2, aspect: f32, wall: f32) -> Color<4> {
+fn monsters(s: &Scene, uv: Vec2, aspect: f32, wall: f32) -> Color<Translucent> {
     let mut best = Color::TRANSPARENT;
     let mut nearest = wall;
     for m, i in s.monsters {
@@ -253,7 +253,7 @@ fn monsters(s: &Scene, uv: Vec2, aspect: f32, wall: f32) -> Color<4> {
 
 /// The halls at `frag`, a pixel of the screen: walls, floor and ceiling by casting a ray
 /// through it, and the monsters in front of them. What the shader closure in `main` gives.
-mod fn halls(frag: Fragment, s: &Scene) -> Color<4> {
+mod fn halls(frag: Fragment, s: &Scene) -> Color<Translucent> {
     let ray = s.camera.ray(frag.uv.x);
     let hit = raycast(&s.map, s.camera.pos, ray);
     let half = 0.5 / hit.dist;

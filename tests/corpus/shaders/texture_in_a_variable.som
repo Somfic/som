@@ -6,7 +6,7 @@ use som::gpu;
 struct Uniforms { pub image: gpu::Texture }
 
 @fragment
-fn kept(frag: Fragment, u: &Uniforms) -> Color<4> {
+fn kept(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
     let image = u.image;
     image.sample(frag.uv)
 }
