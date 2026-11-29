@@ -141,11 +141,10 @@ what it captures becomes its uniforms.
 use wgpu;
 
 let mut gpu = Gpu::open("waves", 800, 450);
-let mut background = Shader::empty();
 while gpu.frame() {
     let time = gpu.time();
     // Runs on the GPU, once per pixel; `time` is sent along each frame.
-    background.fullscreen(&mut gpu, (frag) => vec4(frag.uv.x, 0.5 + 0.5 * time.sin(), frag.uv.y, 1.0));
+    gpu.fullscreen((frag) => vec4(frag.uv.x, 0.5 + 0.5 * time.sin(), frag.uv.y, 1.0));
     gpu.present();
 }
 ```
