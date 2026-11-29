@@ -54,16 +54,18 @@ impl Checker<'_> {
                 _ => None,
             })
             .zip(self.names.aliases())
+            .skip(self.from.aliases)
             .flat_map(|(alias, &def)| alias.generics.iter().zip(self.names.alias_params(def)));
-        let generics = (ast.structs.iter())
+        let generics = (self.own_structs())
             .flat_map(|(id, s)| s.generics.iter().zip(self.names.struct_params(id)))
             .chain(
                 super::traits::impl_blocks(ast)
                     .zip(&self.names.impls)
+                    .skip(self.from.impls)
                     .flat_map(|(block, def)| block.generics.iter().zip(&def.params)),
             )
             .chain(
-                (ast.funcs.iter())
+                (self.own_funcs())
                     .flat_map(|(id, f)| f.generics.iter().zip(self.names.type_params(id))),
             )
             .chain(aliases);
@@ -94,7 +96,7 @@ impl Checker<'_> {
     fn check_aliases(&mut self) {
         // Every type alias, used or not, so one that refers to itself is reported.
         // Its parameters stand for themselves.
-        for def in self.names.aliases().to_vec() {
+        for def in self.names.aliases()[self.from.aliases..].to_vec() {
             if let DefKind::Alias { ty } = self.names.def(def).kind {
                 self.expanding.push(def);
                 self.lower(ty);
@@ -104,23 +106,21 @@ impl Checker<'_> {
     }
 
     fn lower_structs(&mut self) {
-        let ast = self.ast;
-        for (_, s) in ast.structs.iter() {
+        for (_, s) in self.own_structs() {
             // An enum's payload: every variant's fields, one variant after another.
             let fields = (s.fields.iter().chain(s.payload()))
                 .map(|f| self.lower(f.ty))
                 .collect();
             self.records.structs.push(fields);
         }
-        for (id, s) in ast.structs.iter() {
+        for (id, s) in self.own_structs() {
             let common = self.common_fields(id, s);
             self.records.common.push(common);
         }
     }
 
     fn lower_signatures(&mut self) {
-        let ast = self.ast;
-        for (id, func) in ast.funcs.iter() {
+        for (id, func) in self.own_funcs() {
             self.current_func = Some(id);
             let params = func
                 .params
@@ -162,10 +162,9 @@ impl Checker<'_> {
     }
 
     fn check_requires(&mut self) {
-        let ast = self.ast;
         // `@require i < self.len`: conditions, in terms of the parameters.
         let bool = self.u.table.bool;
-        for (id, func) in ast.funcs.iter() {
+        for (id, func) in self.own_funcs() {
             self.current_func = Some(id);
             for clause in &func.requires {
                 self.expect(clause.condition, bool, None);
@@ -208,18 +207,17 @@ impl Checker<'_> {
     }
 
     fn check_bodies(&mut self, only: Option<Id<Func>>) {
-        let ast = self.ast;
         // Each with a name: one written in place is checked there, with what's expected of it.
         // For an instance, as they're used.
-        for (id, c) in ast.consts.iter() {
+        for (id, c) in self.own_consts() {
             if !c.in_place && only.is_none() {
                 self.check_const(id);
             }
         }
         // Members only some instances have first: what one gives, its type unwritten, is
         // what its body decides here, before anything using it does.
-        let members_first = (ast.funcs.iter().filter(|(_, f)| !f.when.is_empty()))
-            .chain(ast.funcs.iter().filter(|(_, f)| f.when.is_empty()));
+        let members_first = (self.own_funcs().filter(|(_, f)| !f.when.is_empty()))
+            .chain(self.own_funcs().filter(|(_, f)| f.when.is_empty()));
         for (id, func) in members_first {
             if func.body.is_some() && only.is_none_or(|only| only == id) {
                 self.check_func(id);
@@ -652,7 +650,16 @@ impl Checker<'_> {
     }
 
     /// Replaces all inference variables, producing the final tables.
-    pub(super) fn finish(mut self) -> (Typed, Vec<TypeError>) {
+    pub(super) fn finish(self) -> (Typed, Vec<TypeError>) {
+        let (typed, errors, _) = self.finish_keeping(false);
+        (typed, errors)
+    }
+
+    /// With `keep`, also what's been checked, for a later unit to go on from.
+    pub(super) fn finish_keeping(
+        mut self,
+        keep: bool,
+    ) -> (Typed, Vec<TypeError>, Option<super::Base>) {
         let mut reported = HashSet::new();
         let error = self.u.table.error;
         // `@unreachable` where nothing decided a type: as a statement, it's `()`.
@@ -662,6 +669,7 @@ impl Checker<'_> {
                 let _ = self.u.unify(ty, unit);
             }
         }
+        let base = keep.then(|| self.to_base());
 
         let mut exprs = Vec::with_capacity(self.exprs.len());
         for (index, ty) in std::mem::take(&mut self.exprs).into_iter().enumerate() {
@@ -772,6 +780,6 @@ impl Checker<'_> {
             records: self.records,
             failures: Default::default(),
         };
-        (typed, self.errors)
+        (typed, self.errors, base)
     }
 }

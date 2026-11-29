@@ -123,6 +123,7 @@ pub fn check(path: &Path, options: &Options) -> Result<Checked, Failed> {
 pub struct Library {
     ast: som_ast::Ast,
     resolved: som_resolve::Resolved,
+    typeck: som_typeck::Base,
     toolchain: toolchain::Toolchain,
 }
 
@@ -142,9 +143,17 @@ impl Library {
         if !errors.is_empty() {
             return Err(failed(errors.into_iter().map(Error::Resolve).collect()));
         }
+        let pointer_bytes = options.toolchain.target.pointer_bytes();
+        let (_, errors, typeck) = timings::time("typecheck std", || {
+            pipeline::typecheck_unit_rounds(&ast, &resolved.names, pointer_bytes, pipeline::Rounds::Keep)
+        });
+        if !errors.is_empty() {
+            return Err(failed(errors));
+        }
         Ok(Library {
             ast,
             resolved,
+            typeck: typeck.expect("kept"),
             toolchain: options.toolchain.clone(),
         })
     }

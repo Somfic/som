@@ -119,6 +119,50 @@ pub(crate) struct Checker<'a> {
     /// Each `dyn Trait` written, and where: whether the trait can be one is checked once
     /// every signature is known.
     dyns: Vec<(DefId, Span)>,
+    /// Where this unit starts: what's before was checked with an earlier one, the standard
+    /// library, and is only read now.
+    from: From,
+}
+
+/// Where a unit's own items start: past the earlier unit's in each arena, its definitions,
+/// impl blocks and aliases.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct From {
+    pub mark: som_ast::Mark,
+    pub defs: usize,
+    pub impls: usize,
+    pub aliases: usize,
+}
+
+/// What checking a unit (the standard library) left, for a program checked after it to go on
+/// from ([`Checker::from_base`]) rather than check it again.
+#[derive(Clone)]
+pub struct Base {
+    u: Unifier,
+    exprs: Vec<Option<TypeId>>,
+    locals: HashMap<DefId, TypeId>,
+    sigs: Vec<Signature>,
+    type_args: HashMap<Id<Expr>, Vec<TypeId>>,
+    sliced: HashMap<Id<Expr>, TypeId>,
+    made_dyn: HashMap<Id<Expr>, TypeId>,
+    conversions: HashMap<Id<Expr>, (DefId, Vec<TypeId>)>,
+    records: Records,
+    impls: crate::impls::Impls,
+    value_params: HashMap<DefId, TypeId>,
+    next_narrowing: usize,
+    pub(crate) known: crate::ConstValues,
+    cyclic: HashSet<DefId>,
+    alias_args: HashMap<DefId, TypeId>,
+    checked: HashSet<Id<Func>>,
+    checked_consts: HashSet<Id<som_ast::Const>>,
+    untyped: HashMap<Id<som_ast::Const>, VarKind>,
+    distinct: HashMap<DefId, TypeId>,
+    distinct_params: HashMap<DefId, (Vec<DefId>, Vec<Option<Id<som_ast::TypeExpr>>>)>,
+    bound_args: HashMap<(DefId, DefId), Vec<TypeId>>,
+    assoc_bounds: HashMap<(DefId, DefId), Vec<(usize, TypeId)>>,
+    signatures: HashMap<DefId, TypeId>,
+    expected_calls: HashMap<TypeId, TypeId>,
+    from: From,
 }
 
 /// What the expression about to be inferred is to its caller: set just before `infer`, which
@@ -219,6 +263,7 @@ impl<'a> Checker<'a> {
             expected_calls: HashMap::new(),
             open_closures: Vec::new(),
             dyns: Vec::new(),
+            from: From::default(),
         };
         if let Some(def) = names.lang_struct(som_lang::LangStruct::String) {
             checker.u.table.text = checker.u.table.intern(Ty::Struct(def, Vec::new()));
@@ -227,11 +272,131 @@ impl<'a> Checker<'a> {
     }
 
     /// Also gives the constants it needed and didn't know, to work out by running code.
-    pub fn run_needing(mut self) -> (Typed, Vec<TypeError>, Vec<Id<som_ast::Const>>) {
+    /// What's been checked so far, to go on from: what's after `ast`'s nodes, its
+    /// definitions, impl blocks and aliases is a later unit's.
+    pub(crate) fn to_base(&self) -> Base {
+        Base {
+            u: self.u.clone(),
+            exprs: self.exprs.clone(),
+            locals: self.locals.clone(),
+            sigs: self.sigs.clone(),
+            type_args: self.type_args.clone(),
+            sliced: self.sliced.clone(),
+            made_dyn: self.made_dyn.clone(),
+            conversions: self.conversions.clone(),
+            records: self.records.clone(),
+            impls: self.impls.clone(),
+            value_params: self.value_params.clone(),
+            next_narrowing: self.next_narrowing.clone(),
+            known: self.known.clone(),
+            cyclic: self.cyclic.clone(),
+            alias_args: self.alias_args.clone(),
+            checked: self.checked.clone(),
+            checked_consts: self.checked_consts.clone(),
+            untyped: self.untyped.clone(),
+            distinct: self.distinct.clone(),
+            distinct_params: self.distinct_params.clone(),
+            bound_args: self.bound_args.clone(),
+            assoc_bounds: self.assoc_bounds.clone(),
+            signatures: self.signatures.clone(),
+            expected_calls: self.expected_calls.clone(),
+            from: From {
+                mark: self.ast.mark(),
+                defs: self.names.defs.slots(),
+                impls: self.names.impls.len(),
+                aliases: self.names.aliases().len(),
+            },
+        }
+    }
+
+    /// Goes on from `base`, an earlier unit checked: `ast` and `names` are its, with the
+    /// program's after them. Only what's the program's is checked.
+    pub(crate) fn from_base(ast: &'a Ast, names: &'a Names, base: Base) -> Self {
+        let mut checker = Self::with_table(ast, names, crate::TypeTable::default());
+        let Base {
+            u,
+            exprs,
+            locals,
+            sigs,
+            type_args,
+            sliced,
+            made_dyn,
+            conversions,
+            records,
+            impls,
+            value_params,
+            next_narrowing,
+            known,
+            cyclic,
+            alias_args,
+            checked,
+            checked_consts,
+            untyped,
+            distinct,
+            distinct_params,
+            bound_args,
+            assoc_bounds,
+            signatures,
+            expected_calls,
+            from,
+        } = base;
+        let mut exprs = exprs;
+        exprs.resize(ast.exprs.len(), None);
+        checker.u = u;
+        checker.exprs = exprs;
+        checker.locals = locals;
+        checker.sigs = sigs;
+        checker.type_args = type_args;
+        checker.sliced = sliced;
+        checker.made_dyn = made_dyn;
+        checker.conversions = conversions;
+        checker.records = records;
+        checker.impls = impls;
+        checker.value_params = value_params;
+        checker.next_narrowing = next_narrowing;
+        checker.known = known;
+        checker.cyclic = cyclic;
+        checker.alias_args = alias_args;
+        checker.checked = checked;
+        checker.checked_consts = checked_consts;
+        checker.untyped = untyped;
+        checker.distinct = distinct;
+        checker.distinct_params = distinct_params;
+        checker.bound_args = bound_args;
+        checker.assoc_bounds = assoc_bounds;
+        checker.signatures = signatures;
+        checker.expected_calls = expected_calls;
+        checker.from = from;
+        checker
+    }
+
+    /// The structs, functions and constants this unit has of its own.
+    fn own_structs(&self) -> impl Iterator<Item = (Id<som_ast::Struct>, &'a som_ast::Struct)> + 'a {
+        self.ast.structs.iter().skip(self.from.mark.structs)
+    }
+
+    fn own_funcs(&self) -> impl Iterator<Item = (Id<Func>, &'a Func)> + 'a {
+        self.ast.funcs.iter().skip(self.from.mark.funcs)
+    }
+
+    fn own_consts(&self) -> impl Iterator<Item = (Id<som_ast::Const>, &'a som_ast::Const)> + 'a {
+        self.ast.consts.iter().skip(self.from.mark.consts)
+    }
+
+    /// Whether `def` is this unit's, not an earlier one's.
+    fn is_own(&self, def: DefId) -> bool {
+        def.id >= self.from.defs
+    }
+
+    /// With `keep`, also what's been checked, for a later unit to go on from.
+    pub fn run_keeping(
+        mut self,
+        keep: bool,
+    ) -> (Typed, Vec<TypeError>, Vec<Id<som_ast::Const>>, Option<Base>) {
         self.check_program();
         let needed = std::mem::take(&mut self.needed);
-        let (typed, errors) = self.finish();
-        (typed, errors, needed)
+        let (typed, errors, base) = self.finish_keeping(keep);
+        (typed, errors, needed, base)
     }
 
     /// Checks generic function `func` with its parameters standing for `args`.

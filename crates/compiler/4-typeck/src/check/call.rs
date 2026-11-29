@@ -569,7 +569,7 @@ impl Checker<'_> {
     /// Reports a trait's methods sharing a name and taking as many parameters: an
     /// implementation's is matched to the trait's by those alone.
     pub(super) fn check_trait_overloads(&mut self) {
-        for (_, t) in self.ast.traits.iter() {
+        for (_, t) in self.ast.traits.iter().skip(self.from.mark.traits) {
             for (i, &m) in t.methods.iter().enumerate() {
                 let Some(&previous) = t.methods[..i].iter().find(|&&p| self.ast.same_method(p, m))
                 else {
@@ -587,7 +587,7 @@ impl Checker<'_> {
     /// Reports functions sharing a name that can't be told apart: neither generic, and taking
     /// and giving the same types.
     pub(super) fn check_overloads(&mut self) {
-        let firsts: Vec<DefId> = (self.ast.funcs.iter())
+        let firsts: Vec<DefId> = (self.own_funcs())
             .filter_map(|(id, _)| self.names.try_func(id))
             .filter(|&def| self.names.overloads(def).len() > 1)
             .collect::<HashSet<_>>()
