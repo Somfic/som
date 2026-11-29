@@ -1,0 +1,22 @@
+// expect: exit 16
+
+/// `@fact` above a function: what's so of what it gives, `result`. Checked at each `return` and
+/// where it ends, known where what it gives is put in a variable: `arr.at(s)` needs no check.
+@require size > 0, "room for one"
+@fact result < size, "a slot in it"
+fn slot_of(hash: usize, size: usize) -> usize = hash % size;
+
+@fact result <= 10
+fn capped(n: i32) -> i32 {
+    if n > 10 {
+        return 10;
+    }
+    n
+}
+
+fn main() -> i32 {
+    let arr = [5, 6, 7, 8];
+    let s = slot_of(13, 4);
+    let x = arr.at(s);
+    *x + capped(40)
+}

@@ -1,12 +1,12 @@
 // expect: exit 0
 
-/// `@always .count <= .limit`: known at the start of each method, and proven where one
+/// `@fact .count <= .limit`: known at the start of each method, and proven where one
 /// changing it ends, here through an `if` that only adds while there's room.
-@always .count <= .limit
+@fact .count <= .limit
 struct Counter { count: i32, limit: i32 }
 
 impl Counter {
-    @where 0 <= limit, "a limit not below 0"
+    @require 0 <= limit, "a limit not below 0"
     fn new(limit: i32) -> Counter = Counter { count: 0, limit };
 
     fn add(&mut self) {

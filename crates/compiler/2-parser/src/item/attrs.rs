@@ -1,4 +1,4 @@
-//! `@where`, `@on`, `@test`, `@vertex` and `@fragment`, said of the function below them.
+//! `@require`, `@on`, `@test`, `@vertex` and `@fragment`, said of the function below them.
 
 use som_ast::{Ident, Where};
 use som_base::message::code;
@@ -13,16 +13,16 @@ use crate::report::RecoveryLevel;
 
 impl Parser<'_> {
     pub(crate) fn at_where(&self) -> bool {
-        self.at_builtin(Builtin::Where)
+        self.at_builtin(Builtin::Requires)
             || self.at_builtin(Builtin::Effect)
+            || self.at_builtin(Builtin::Fact)
             || self.at_builtin(Builtin::Unchanged)
-            || self.at_builtin(Builtin::Always)
             || self.at_builtin(Builtin::On)
             || self.at_builtin(Builtin::Test)
             || Stage::ALL.iter().any(|s| self.at_builtin(s.builtin()))
     }
 
-    /// `@where i < self.len`, `@on fail`, `@test`, each line of them: kept for the function
+    /// `@require i < self.len`, `@on fail`, `@test`, each line of them: kept for the function
     /// after them, with the `///` comment above them.
     pub(crate) fn parse_wheres(&mut self) {
         if self.wheres.is_empty() {
@@ -32,17 +32,12 @@ impl Parser<'_> {
         while self.at_where() {
             let read = if self.at_builtin(Builtin::On) {
                 self.parse_on()
+            } else if self.at_builtin(Builtin::Fact) {
+                self.parse_fact()
             } else if self.at_builtin(Builtin::Effect) {
                 self.parse_effect()
             } else if self.at_builtin(Builtin::Unchanged) {
                 self.parse_unchanged()
-            } else if self.at_builtin(Builtin::Always) {
-                self.advance();
-                // Read as a method of the struct's: `.len` is its `self.len`.
-                let was = std::mem::replace(&mut self.ctx.impl_block, true);
-                let condition = self.parse_expr();
-                self.ctx.impl_block = was;
-                condition.map(|condition| self.wheres.always.push(condition))
             } else if self.at_builtin(Builtin::Test) {
                 self.advance();
                 self.wheres.test = true;
@@ -59,23 +54,24 @@ impl Parser<'_> {
                 return;
             }
         }
-        // `@always` alone is a struct's.
-        let only_always = !self.wheres.always.is_empty()
-            && self.wheres.conditions.is_empty()
-            && self.wheres.effects.is_empty()
-            && self.wheres.listens.is_empty()
-            && !self.wheres.test
-            && self.wheres.stage.is_none();
-        if only_always && self.at_struct() {
-            return;
-        }
-        if !self.wheres.always.is_empty() {
+        // `@fact` above a struct: what's always so of each one.
+        if self.at_struct() {
+            let only_facts = self.wheres.conditions.is_empty()
+                && self.wheres.effects.is_empty()
+                && self.wheres.listens.is_empty()
+                && !self.wheres.test
+                && self.wheres.stage.is_none();
+            if only_facts {
+                let facts = std::mem::take(&mut self.wheres.ensures);
+                self.wheres.always = facts.into_iter().map(|fact| fact.condition).collect();
+                return;
+            }
             let span = (self.wheres.start.take()).unwrap_or_else(|| self.current_span());
             self.wheres = Default::default();
             self.error_at(
                 span,
-                msg![code("@always"), " is for a struct"],
-                msg!["put it on the line above a ", code("struct"), ", alone"],
+                msg!["only ", code("@fact"), " is for a struct"],
+                msg!["the others are said of a function: put them above a ", code("fn")],
             );
             return;
         }
@@ -85,9 +81,11 @@ impl Parser<'_> {
             self.error_at(
                 span,
                 msg![
-                    code("@where"),
+                    code("@require"),
                     ", ",
                     code("@effect"),
+                    ", ",
+                    code("@fact"),
                     ", ",
                     code("@unchanged"),
                     ", ",
@@ -203,7 +201,21 @@ impl Parser<'_> {
         }
     }
 
-    /// `@where condition`, and after a `,`, what it means, for error messages.
+    /// `@fact result < .capacity` above a function, of what it gives; `@fact .len <=
+    /// .mem.capacity` above a struct, of each one. After a `,`, what it means. Read as in a
+    /// method: `.len` is `self.len`.
+    fn parse_fact(&mut self) -> Option<()> {
+        let at = self.wheres.conditions.len();
+        let was = std::mem::replace(&mut self.ctx.impl_block, true);
+        let read = self.parse_where();
+        self.ctx.impl_block = was;
+        read?;
+        let clause = self.wheres.conditions.remove(at);
+        self.wheres.ensures.push(clause);
+        Some(())
+    }
+
+    /// `@require condition`, and after a `,`, what it means, for error messages.
     fn parse_where(&mut self) -> Option<()> {
         self.advance();
         let condition = self.parse_expr()?;
@@ -235,7 +247,7 @@ impl Parser<'_> {
         matches!(self.peek_nth(at), TokenKind::Fn | TokenKind::Prop)
     }
 
-    /// The `///` comment, `@where` conditions, `@on` events and `@test` of the function
+    /// The `///` comment, `@require` conditions, `@on` events and `@test` of the function
     /// starting here.
     pub(crate) fn take_wheres(&mut self) -> Attrs {
         let wheres = std::mem::take(&mut self.wheres);
@@ -247,6 +259,7 @@ impl Parser<'_> {
         Attrs {
             doc,
             requires: wheres.conditions,
+            ensures: wheres.ensures,
             effects: wheres.effects,
             listens: wheres.listens,
             test: wheres.test,
@@ -259,6 +272,7 @@ impl Parser<'_> {
 pub(crate) struct Attrs {
     pub doc: Option<String>,
     pub requires: Vec<Where>,
+    pub ensures: Vec<Where>,
     pub effects: Vec<som_ast::Effect>,
     pub listens: Vec<Ident>,
     pub test: bool,

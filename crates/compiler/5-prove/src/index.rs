@@ -11,7 +11,7 @@ use crate::{Place, ProveError, Prover, as_is};
 type Known = (Option<i128>, Option<i128>);
 
 impl Prover<'_> {
-    /// `object[index]`: an array's, inside its length; any other's, its `at`'s `@where`.
+    /// `object[index]`: an array's, inside its length; any other's, its `at`'s `@require`.
     /// `reading`: not assigned to, so `get` would do instead.
     pub(crate) fn check_index(
         &mut self,

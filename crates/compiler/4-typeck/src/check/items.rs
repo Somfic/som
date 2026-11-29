@@ -155,12 +155,19 @@ impl Checker<'_> {
 
     fn check_requires(&mut self) {
         let ast = self.ast;
-        // `@where i < self.len`: conditions, in terms of the parameters.
+        // `@require i < self.len`: conditions, in terms of the parameters.
         let bool = self.u.table.bool;
         for (id, func) in ast.funcs.iter() {
             self.current_func = Some(id);
             for clause in &func.requires {
                 self.expect(clause.condition, bool, None);
+            }
+            // `@fact result < .capacity`: `result` is what it gives.
+            if let Some(result) = self.names.result_of(id) {
+                self.locals.insert(result, self.sigs[id.id].ret);
+                for clause in &func.ensures {
+                    self.expect(clause.condition, bool, None);
+                }
             }
             // `@effect .len = N`: a whole number.
             for effect in &func.effects {

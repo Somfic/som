@@ -299,6 +299,16 @@ impl<P: Clone + PartialEq> Facts<P> {
     /// `place` has had `n` added to it, `i = i + 1`: what's known of it is moved as far, so
     /// `i - n <= -1` before is `i - n <= 0` after.
     pub fn shift(&mut self, place: &P, n: i128) {
+        // Never below 0 before, `n` more is at least `n`: `list.push(x)` makes `list.len >= 1`.
+        if n > 0 && self.unsigned.contains(place) {
+            self.shift_known(place, n);
+            self.assume(&Cond::Le(Term::Zero, Term::Place(place.clone()), -n));
+            return;
+        }
+        self.shift_known(place, n);
+    }
+
+    fn shift_known(&mut self, place: &P, n: i128) {
         let moved = |a: &Term<P>, b: &Term<P>, d: i128| -> Option<i128> {
             let (up, down) = (matches!(a, Term::Place(p) if p == place), matches!(b, Term::Place(p) if p == place));
             match (up, down) {

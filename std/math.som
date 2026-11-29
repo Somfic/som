@@ -255,11 +255,11 @@ impl f64 {
         }
 
         /// What's left over dividing by `other`: `7.modulo(3)` is `1`.
-        @where other != 0, "a divisor that isn't 0"
+        @require other != 0, "a divisor that isn't 0"
         pub fn modulo(self, other: T) -> T = self % other;
 
         /// Divided by `other`, rounded up: `7.div_ceil(2)` is `4`.
-        @where other != 0, "a divisor that isn't 0"
+        @require other != 0, "a divisor that isn't 0"
         pub fn div_ceil(self, other: T) -> T {
             let quotient = self / other;
             if self % other != 0 { quotient + 1 } else { quotient }
@@ -298,7 +298,7 @@ impl f64 {
 
         /// What's left over dividing by `other`, never negative: `-7.modulo(3)` is `2`, where
         /// `-7 % 3` is `-1`. What wrapping around needs: `(x - 1).modulo(width)`.
-        @where other != 0, "a divisor that isn't 0"
+        @require other != 0, "a divisor that isn't 0"
         pub fn modulo(self, other: T) -> T {
             let rest = self % other;
             if rest < 0 { rest + other.abs() } else { rest }
@@ -306,7 +306,7 @@ impl f64 {
 
         /// Divided by `other`, rounded up, toward positive: `7.div_ceil(2)` is `4`, `-7.div_ceil(2)`
         /// is `-3`.
-        @where other != 0, "a divisor that isn't 0"
+        @require other != 0, "a divisor that isn't 0"
         pub fn div_ceil(self, other: T) -> T {
             let quotient = self / other;
             let rest = self % other;

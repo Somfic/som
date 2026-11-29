@@ -2,7 +2,7 @@
 
 /// What a function says it needs is checked for a call while compiling too: `share(10, 0)`
 /// is an error before anything runs.
-@where people != 0
+@require people != 0
 fn share(total: i32, people: i32) -> i32 = total / people;
 
 @const EACH = share(10, 0);

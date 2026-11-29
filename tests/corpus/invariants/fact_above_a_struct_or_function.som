@@ -1,0 +1,7 @@
+// expect: error Parse
+
+/// `@fact` is said of a struct, each one, or of what a function gives: not of an enum.
+@fact 1 > 0
+enum Side { Left, Right }
+
+fn main() -> i32 = 0;

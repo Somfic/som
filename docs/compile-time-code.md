@@ -15,7 +15,7 @@ while compiling, and only its result ends up in the program.
 
 The idea comes from Zig (`comptime`, `inline for`) and Jai (`#run`, `#insert`). Som's
 version is built on what it already has: `const`, value generics like `<N: usize>`, and `@`
-for things the compiler does (`@where`, `@unreachable`).
+for things the compiler does (`@require`, `@unreachable`).
 
 ---
 
@@ -216,7 +216,7 @@ The relevant parts as they are now:
 | Pass | What it does with constants |
 |---|---|
 | `1-lexer` | `@name` lexes as `TokenKind::Builtin`. `BUILTINS` lists them, for the parser and the editor |
-| `2-parser` | `expr.rs` turns the `Builtin` token into `@unreachable`. `item.rs` reads `@where` |
+| `2-parser` | `expr.rs` turns the `Builtin` token into `@unreachable`. `item.rs` reads `@require` |
 | `3-resolve` | `check_const_expr` allows only literals, operators, casts, constants, arrays and structs; anything else is `ConstNotKnown`. `check_consts` finds `ConstCycle` |
 | `4-typeck` | `const_number` works a constant out from its AST, for array lengths |
 | `5-prove` | `const_int` does the same again, for facts |
@@ -376,7 +376,7 @@ The body of an `@for` is **checked once per iteration**, with the loop variable 
 statically known value, the way a generic body is checked per type argument. Lowering unrolls
 it. Because each copy knows `i`:
 
-- `.components[i]` with `i` known to be below `N` needs no `@where` and no check
+- `.components[i]` with `i` known to be below `N` needs no `@require` and no check
 - each copy can have different types (needed for `@fields(T)`, phase 3)
 
 `@if` type-checks only the branch its condition picks. The other branch is parsed and
@@ -528,10 +528,10 @@ impl<T> Pair<T> {
 
 **Value parameters in the prover.** `N` is a place the prover knows facts about
 (`Place::Len(N)`, the same as `a.len` of an `[T; N]`): `if N >= 3 { a[2] }` and
-`@where N >= 1` prove `a[0]` in a generic body, where the type checker used to reject a
+`@require N >= 1` prove `a[0]` in a generic body, where the type checker used to reject a
 written index into an array of length `N` outright. At a call, `N` is the call's argument: a
 number (`first(&[])` gives "`N >= 1` is false"), or the caller's own `M`, which its own
-`@where` has to say enough about.
+`@require` has to say enough about.
 
 ### 4.7b Calling C while compiling
 

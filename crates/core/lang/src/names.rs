@@ -1,6 +1,8 @@
 pub const PRELUDE_MODULE: &str = "som";
 pub const ENTRY_POINT: &str = "main";
 pub const SELF_VALUE: &str = "self";
+/// What a function gives, as its `@fact` name it.
+pub const RESULT: &str = "result";
 pub const SELF_TYPE: &str = "Self";
 pub const FAIL_EVENT: &str = "fail";
 

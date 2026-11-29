@@ -251,7 +251,7 @@ impl Checker<'_> {
                 span: self.span(index),
             }),
             // `N`, a value parameter: the prover checks it against what's known of `N` there,
-            // `if N >= 3` or `@where N >= 3`.
+            // `if N >= 3` or `@require N >= 3`.
             Ty::Error | Ty::Param(_) => {}
             _ => self.errors.push(TypeError::IndexUnknownLength {
                 len: self.u.display(len_ty, self.names),

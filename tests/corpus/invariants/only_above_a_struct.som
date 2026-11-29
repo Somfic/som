@@ -1,7 +1,0 @@
-// expect: error Parse
-
-/// `@always` is said of a struct.
-@always .x > 0
-fn f() {}
-
-fn main() -> i32 = 0;

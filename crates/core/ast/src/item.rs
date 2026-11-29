@@ -152,8 +152,10 @@ pub struct Func {
     /// `prop len: usize`, read as `list.len`, taking an unwritten `&self`. Properties are
     /// named apart from methods, so a type can have a `len` of each.
     pub prop: bool,
-    /// `@where i < self.len`: known to hold wherever it's called.
+    /// `@require i < self.len`: known to hold wherever it's called.
     pub requires: Vec<Where>,
+    /// `@fact result < .capacity`: what's so of what it gives, `result`.
+    pub ensures: Vec<Where>,
     /// `@effect .len += 1`, `@unchanged .len`: how its `self`'s properties change, for what's
     /// known of them.
     pub effects: Vec<Effect>,
@@ -167,7 +169,7 @@ pub struct Func {
     pub when: Vec<Id<Expr>>,
 }
 
-/// `@where i < self.len, "a position in it"`: the reason is for error messages.
+/// `@require i < self.len, "a position in it"`: the reason is for error messages.
 #[derive(Clone)]
 pub struct Where {
     pub condition: Id<Expr>,

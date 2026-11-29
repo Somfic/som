@@ -1,11 +1,11 @@
 //! Checks what has to be known where it's needed, once every type is: that an index is
-//! inside what it indexes, and that each `@where` of a function holds where it's called.
+//! inside what it indexes, and that each `@require` of a function holds where it's called.
 //! Nothing is checked as the program runs, so what can't be known here isn't allowed.
 //!
 //! Each function body is gone through in the order it runs, learning what holds as it
 //! goes (see [`facts`]): an `if`'s condition inside it, and its opposite after it when it
 //! returns; a `while`'s condition; a `for` loop's range; a `let`'s value; the function's
-//! own `@where`s. What's learned about a place is forgotten when it may change: assigned,
+//! own `@require`s. What's learned about a place is forgotten when it may change: assigned,
 //! lent as `&mut`, or given to a method taking `&mut self`.
 
 mod calls;
@@ -48,12 +48,13 @@ pub fn prove(ast: &Ast, names: &Names, typed: &Typed) -> Vec<ProveError> {
             prover.expr(body);
             // A body that's a value, not a block: `fn add(&mut self, v: T) = self.push(v);`.
             if !matches!(ast.exprs[body], Expr::Block { .. }) {
+                prover.check_ensures(id, Some(body), &ast.funcs[id].name.span);
                 prover.check_invariants_at_end(id, &ast.funcs[id].name.span);
             }
         }
     }
-    // A constant's value, worked out while compiling: its calls' `@where`s too, `at(5)` of
-    // `@where i < 3` an error here rather than whatever running it gives.
+    // A constant's value, worked out while compiling: its calls' `@require`s too, `at(5)` of
+    // `@require i < 3` an error here rather than whatever running it gives.
     for (_, constant) in ast.consts.iter() {
         if typed.is_checked_expr(constant.value) {
             prover.facts = Facts::default();
@@ -166,12 +167,12 @@ struct Prover<'a> {
     within: Vec<Within>,
     /// Proving one instance: the numbers its generic value parameters stand for.
     bound: HashMap<DefId, i128>,
-    /// The impl block of the method being proven: whose properties its trait's `@where`s
+    /// The impl block of the method being proven: whose properties its trait's `@require`s
     /// read, `self.len` of `Index`'s being the block's own `len`.
     impl_block: Option<usize>,
     /// How many properties' bodies are being read through, one inside another.
     prop_depth: usize,
-    /// The function being proven: where it ends, its `self`'s `@always`s are checked.
+    /// The function being proven: where it ends, its `self`'s `@fact`s are checked.
     proving: Option<Id<Func>>,
     /// Each `&mut self` method's fields of `self` it may change, as `writes` finds them.
     writes: RefCell<HashMap<Id<Func>, Option<Rc<[Box<str>]>>>>,

@@ -1,6 +1,6 @@
 use som::mem;
 
-@always .len <= .mem.capacity
+@fact .len <= .mem.capacity
 pub struct List<T> {
     mem: Alloc<T>,
     len: usize,
@@ -87,6 +87,7 @@ impl<T: Copy> Collect<&T> for List<T> {
     fn add(&mut self, value: &T) = self.push(*value);
 }
 
+@fact .next <= .list.len
 pub struct ListIntoIter<T> {
     list: List<T>,
     next: usize,
@@ -118,6 +119,7 @@ impl<T> Drop for ListIntoIter<T> {
             drop(.list.mem.take_at(i));
         }
         .list.len = 0;
+        .next = 0;
     }
 }
 

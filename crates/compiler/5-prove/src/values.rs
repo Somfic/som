@@ -114,6 +114,8 @@ impl Prover<'_> {
             }
             Expr::Field { object, ref field } => self.field_value(expr, object, field, subst)?,
             Expr::Deref(inner) => return self.value_of(inner, subst),
+            // `&mut mem`, given to a function: what it refers to, as `mem` is read.
+            Expr::Borrow { expr: inner, .. } => return self.value_of(inner, subst),
             // `width()` of `fn width() -> i32 = 60;`.
             Expr::Call { .. } => Value::number(self.constant_call(expr)?),
             Expr::Binary {
@@ -160,6 +162,7 @@ impl Prover<'_> {
         let value = match self.names.def(def).kind {
             DefKind::Local(_)
             | DefKind::Param { .. }
+            | DefKind::Result(_)
             | DefKind::ClosureParam { .. }
             | DefKind::Binding(_) => Value::place(Place::var(def)),
             // `W`, of `@const W = 60;`; or, for one whose value runs code, worked out after
@@ -221,7 +224,7 @@ impl Prover<'_> {
 
     /// `object.name` of a property whose body is a value of what it's read on: `3` of `prop
     /// len: usize = 3`, `xs.mem.size` of `prop capacity = .mem.size`. A trait's, read in its
-    /// `@where`s, is the implementation's, for the method being proven.
+    /// `@require`s, is the implementation's, for the method being proven.
     fn prop_value(
         &mut self,
         expr: Id<Expr>,

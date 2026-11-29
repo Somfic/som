@@ -1,6 +1,6 @@
 // expect: error Unproven
 
-@where N >= 1
+@require N >= 1
 fn first<N: usize>(a: &[i32; N]) -> i32 = a[0];
 
 /// Nothing says `M` is at least 1.

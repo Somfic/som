@@ -398,6 +398,18 @@ impl<'a> Resolver<'a> {
         for clause in &func.requires {
             self.resolve_expr(clause.condition);
         }
+        // `@fact result < .capacity`: `result` is what it gives.
+        if !func.ensures.is_empty() {
+            let ident = Ident { name: som_lang::RESULT.into(), span: func.name.span.clone() };
+            let result = self.define(&ident, DefKind::Result(id));
+            self.names.set_result(id, result);
+            self.in_scope(|r| {
+                (r.cx.scopes.last_mut()).expect("inside a scope").insert(som_lang::RESULT, result);
+                for clause in &func.ensures {
+                    r.resolve_expr(clause.condition);
+                }
+            });
+        }
         for effect in &func.effects {
             if let som_ast::EffectChange::SetTo(value) | som_ast::EffectChange::AddBy(value) = effect.change {
                 self.resolve_expr(value);

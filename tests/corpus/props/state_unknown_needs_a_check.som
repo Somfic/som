@@ -4,7 +4,7 @@
 struct Door { open: bool }
 impl Door {
     pub prop is_open = .open;
-    @where self.is_open, "an open door"
+    @require self.is_open, "an open door"
     pub fn walk_through(&mut self) {}
 }
 fn enter(door: &mut Door) {

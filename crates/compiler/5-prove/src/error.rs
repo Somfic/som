@@ -23,17 +23,17 @@ pub enum ProveError {
         check: String,
         fix: Option<Fix>,
     },
-    /// A call of a function whose `@where` isn't known to hold there.
+    /// A call of a function whose `@require` isn't known to hold there.
     Unproven {
         /// The function, and its condition as it reads at the call: `k < xs.len`.
         func: String,
         condition: String,
-        /// What it means, if its `@where` says.
+        /// What it means, if its `@require` says.
         reason: Option<String>,
         /// It's known not to hold, rather than not known to.
         never: bool,
         span: Span,
-        /// The `@where` it's from.
+        /// The `@require` it's from.
         declared: Span,
         fix: Option<Fix>,
     },
@@ -49,7 +49,7 @@ pub enum ProveError {
         span: Span,
         fix: Option<Fix>,
     },
-    /// `@always .len <= .mem.capacity` not known to hold where a method changing one ends, or
+    /// `@fact .len <= .mem.capacity` not known to hold where a method changing one ends, or
     /// of one being `made`.
     InvariantBroken {
         condition: String,
@@ -58,9 +58,17 @@ pub enum ProveError {
         span: Span,
         declared: Span,
     },
-    /// A `@where` the prover can't follow: one that calls a function, say.
+    /// `@fact result < .capacity` not known to hold of what's given back here.
+    EnsuresUnmet {
+        condition: String,
+        reason: Option<String>,
+        never: bool,
+        span: Span,
+        declared: Span,
+    },
+    /// A `@require` the prover can't follow: one that calls a function, say.
     UnfollowedWhere { span: Span },
-    /// A `@where` on a trait's method in an implementation: code calling it through the
+    /// A `@require` on a trait's method in an implementation: code calling it through the
     /// trait only knows the trait's.
     WhereOnImpl {
         method: String,
@@ -75,6 +83,7 @@ impl ProveError {
             ProveError::MaybeOutOfBounds { span, .. }
             | ProveError::Unproven { span, .. }
             | ProveError::InvariantBroken { span, .. }
+            | ProveError::EnsuresUnmet { span, .. }
             | ProveError::MaybeZeroDivisor { span, .. }
             | ProveError::UnfollowedWhere { span }
             | ProveError::WhereOnImpl { span, .. } => span,
@@ -189,6 +198,19 @@ impl ProveError {
                     ]),
                 }
             }
+            ProveError::EnsuresUnmet { condition, reason, never, span, declared } => {
+                let holds = match never {
+                    true => " is false of what's given here",
+                    false => " isn't known to hold of what's given here",
+                };
+                let what = match reason {
+                    Some(reason) => msg!["it's said to: ", reason.clone()],
+                    None => msg!["what it says of what it gives"],
+                };
+                Diagnostic::error(msg![code(condition.clone()), holds])
+                    .with_label(Label::primary(span.clone(), "given here"))
+                    .with_label(Label::secondary(declared.clone(), what))
+            }
             ProveError::InvariantBroken { condition, never, made, span, declared } => {
                 let holds = match never {
                     true => " is false",
@@ -209,7 +231,7 @@ impl ProveError {
             } => Diagnostic::error(msg![
                 code(method.clone()),
                 " can't add a ",
-                code("@where"),
+                code("@require"),
                 " to the one ",
                 code(trait_.clone()),
                 " gives it"
@@ -230,7 +252,7 @@ impl ProveError {
                 " for every implementation"
             ]),
             ProveError::UnfollowedWhere { span } => {
-                Diagnostic::error(msg!["this ", code("@where"), " can't be checked"])
+                Diagnostic::error(msg!["this ", code("@require"), " can't be checked"])
                     .with_label(Label::primary(span.clone(), "not followed"))
                     .with_hint(msg![
                         "a condition compares integers: parameters, their fields and properties, \
