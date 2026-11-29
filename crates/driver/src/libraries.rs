@@ -332,7 +332,7 @@ impl LibraryError {
 /// Checks every `extern "library"` block in the program. Returns the library files found,
 /// for linking, and the problems.
 pub fn check(ast: &mut Ast, toolchain: &Toolchain) -> (Vec<PathBuf>, Vec<LibraryError>) {
-    let root = ast.modules[0].path.clone();
+    let root = ast.modules[ast.root_module()].path.clone();
     let mut found: Vec<PathBuf> = Vec::new();
     let mut symbols: HashMap<PathBuf, Result<Symbols, String>> = HashMap::new();
     let mut errors = Vec::new();

@@ -160,7 +160,7 @@ fn stmt_hover(a: &Analysis, id: Id<Stmt>) -> Option<String> {
 fn extern_hover(a: &Analysis, block: &som_ast::Extern) -> String {
     let mut text = extern_declaration(block);
     let header = block.header.as_ref().map(|(h, _)| h.as_str());
-    let root = &a.ast.modules[0].path;
+    let root = &a.ast.modules[a.ast.root_module()].path;
     let (library_file, header_file) =
         som_driver::locate(block.library.as_deref(), header, root, &Default::default());
     let found = |file: Option<std::path::PathBuf>| match file {

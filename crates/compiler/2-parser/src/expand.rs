@@ -390,16 +390,12 @@ pub fn expand_reflected(ast: &mut Ast) -> Vec<ParseError> {
         ast.reflected_bodies.push(r.body.clone());
         let found = reflected_type(ast, &r);
         let generic = found.is_none() && r.of.segments.len() == 1;
+        if generic {
+            expand_per_type(ast, &r, 0, &mut errors);
+            ast.generic_reflected.push(r);
+            continue;
+        }
         match (found, &r.into) {
-            (_, &ReflectedInto::Arms { expr, at }) if generic => {
-                expand_per_type_match(ast, &r, expr, at, &mut errors)
-            }
-            (_, &ReflectedInto::Stmts { stmt }) if generic => {
-                expand_per_type_stmts(ast, &r, stmt, &mut errors)
-            }
-            (_, &ReflectedInto::Fields { expr, at }) if generic => {
-                expand_per_type_construct(ast, &r, expr, at, &mut errors)
-            }
             (None, _) => errors.push(ParseError::new(
                 r.of.span(),
                 msg![
@@ -454,6 +450,27 @@ pub fn expand_reflected(ast: &mut Ast) -> Vec<ParseError> {
     errors
 }
 
+/// A `@for` over a generic `T`, written out for the structs from `first` on.
+fn expand_per_type(ast: &mut Ast, r: &Reflected, first: usize, errors: &mut Vec<ParseError>) {
+    match r.into {
+        ReflectedInto::Arms { expr, at } => expand_per_type_match(ast, r, expr, at, first, errors),
+        ReflectedInto::Stmts { stmt } => expand_per_type_stmts(ast, r, stmt, first, errors),
+        ReflectedInto::Fields { expr, at } => {
+            expand_per_type_construct(ast, r, expr, at, first, errors)
+        }
+    }
+}
+
+/// The `@for`s over a generic `T` already written out, written out for the structs from
+/// `first` on too: those of a unit loaded after the one they're in.
+pub fn expand_for_new_structs(ast: &mut Ast, first: usize) -> Vec<ParseError> {
+    let mut errors = Vec::new();
+    for r in ast.generic_reflected.clone() {
+        expand_per_type(ast, &r, first, &mut errors);
+    }
+    errors
+}
+
 /// The enum or struct `r` goes through: in the module it's written in, or else the only one
 /// by that name.
 fn reflected_type(ast: &Ast, r: &Reflected) -> Option<Id<Struct>> {
@@ -477,9 +494,10 @@ fn expand_per_type_match(
     r: &Reflected,
     expr: Id<Expr>,
     at: usize,
+    first: usize,
     errors: &mut Vec<ParseError>,
 ) {
-    if ast.per_type_matches.contains_key(&expr) {
+    if first == 0 && ast.per_type_matches.contains_key(&expr) {
         errors.push(ParseError::new(
             r.of.span(),
             msg![
@@ -495,7 +513,7 @@ fn expand_per_type_match(
     }
     // A struct too, as an enum of one variant: itself.
     let enums: Vec<Id<Struct>> = (ast.structs.iter())
-        .filter(|(_, s)| !s.handle)
+        .filter(|(id, s)| id.id >= first && !s.handle)
         .map(|(id, _)| id)
         .collect();
     let body = body_tokens(r);
@@ -510,7 +528,7 @@ fn expand_per_type_match(
         };
         let (new_arms, arm_errors) = parse_arms(ast, r.module, written);
         // Every copy is the same text: what's wrong is said for the first.
-        if k == 0 {
+        if k == 0 && first == 0 {
             errors.extend(arm_errors);
         }
         let Expr::Match { scrutinee, arms } = &ast.exprs[expr] else {
@@ -531,11 +549,13 @@ fn expand_per_type_match(
         };
         copies.push((e, ast.exprs.alloc(copy, span)));
     }
-    let per_type = PerType {
-        of: r.of.clone(),
-        arms: copies,
-    };
-    ast.per_type_matches.insert(expr, per_type);
+    (ast.per_type_matches.entry(expr))
+        .or_insert_with(|| PerType {
+            of: r.of.clone(),
+            arms: Vec::new(),
+        })
+        .arms
+        .extend(copies);
 }
 
 /// Not a type there is: in a function, a generic one's, `T`. Written out for every struct,
@@ -545,10 +565,11 @@ fn expand_per_type_stmts(
     ast: &mut Ast,
     r: &Reflected,
     stmt: Id<Stmt>,
+    first: usize,
     errors: &mut Vec<ParseError>,
 ) {
     let structs: Vec<Id<Struct>> = (ast.structs.iter())
-        .filter(|(_, s)| !s.is_enum())
+        .filter(|(id, s)| id.id >= first && !s.is_enum())
         .map(|(id, _)| id)
         .collect();
     let body = body_tokens(r);
@@ -563,16 +584,18 @@ fn expand_per_type_stmts(
         };
         let (block, copy_errors) = parse_block(ast, r.module, written, r.body.clone());
         // Every copy is the same text: what's wrong is said for the first.
-        if k == 0 {
+        if k == 0 && first == 0 {
             errors.extend(copy_errors);
         }
         arms.push((s, block));
     }
-    let per_type = PerType {
-        of: r.of.clone(),
-        arms,
-    };
-    ast.per_type.insert(stmt, per_type);
+    (ast.per_type.entry(stmt))
+        .or_insert_with(|| PerType {
+            of: r.of.clone(),
+            arms: Vec::new(),
+        })
+        .arms
+        .extend(arms);
 }
 
 /// `tokens` parsed as a `match`'s arms.
@@ -641,10 +664,11 @@ fn expand_per_type_construct(
     r: &Reflected,
     expr: Id<Expr>,
     at: usize,
+    first: usize,
     errors: &mut Vec<ParseError>,
 ) {
     let structs: Vec<Id<Struct>> = (ast.structs.iter())
-        .filter(|(_, s)| !s.is_enum() && !s.handle)
+        .filter(|(id, s)| id.id >= first && !s.is_enum() && !s.handle)
         .map(|(id, _)| id)
         .collect();
     let body = body_tokens(r);
@@ -658,7 +682,7 @@ fn expand_per_type_construct(
             }
         };
         let (new_fields, field_errors) = parse_fields(ast, r.module, written);
-        if k == 0 {
+        if k == 0 && first == 0 {
             errors.extend(field_errors);
         }
         let Expr::Construct {
@@ -684,13 +708,13 @@ fn expand_per_type_construct(
         ast.constructs_of.insert(copy, s);
         copies.push((s, copy));
     }
-    ast.per_type_constructs.insert(
-        expr,
-        PerType {
+    (ast.per_type_constructs.entry(expr))
+        .or_insert_with(|| PerType {
             of: r.of.clone(),
-            arms: copies,
-        },
-    );
+            arms: Vec::new(),
+        })
+        .arms
+        .extend(copies);
 }
 
 /// `tokens` parsed as statements: a block of them.

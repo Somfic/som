@@ -89,7 +89,7 @@ fn entry_point(a: &Analysis, file: &str) -> Option<Id<Func>> {
         .find_map(|item| match item {
             Item::Func(id)
                 if &*a.ast.funcs[*id].name.name == som_lang::ENTRY_POINT
-                    && a.names.def(a.names.func(*id)).module == 0 =>
+                    && a.names.def(a.names.func(*id)).module == a.ast.root_module() =>
             {
                 Some(*id)
             }
