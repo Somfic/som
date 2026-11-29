@@ -2,6 +2,7 @@
 //! monomorphized, and a value parameter's argument is part of the instance: `sum<3>` and
 //! `sum<4>` are different functions, with `N` a constant in each.
 
+mod add_to;
 mod builder;
 mod builtins;
 mod call;

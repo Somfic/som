@@ -276,6 +276,10 @@ impl FnBuilder<'_, '_> {
                 self.read_at(place, ty, span)
             }
             Expr::Assign { target, value } => {
+                if self.add_in_place(*target, *value, span.clone()) {
+                    let unit = self.l.mir.types.unit;
+                    return self.constant(ConstKind::Unit, unit);
+                }
                 let value = self.operand(*value);
                 let place = self.place(*target);
                 self.assign(place, Rvalue::Use(value), span);

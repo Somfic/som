@@ -1,0 +1,46 @@
+// expect: exit 0
+
+/// `x += y` and `x = x + y` of a `string` append in place when nothing else shares it: a
+/// shared copy keeps what it had, a literal is never written to, and what reads `x` on the
+/// right is added as `+` adds it. Chains, interpolation and fields too.
+struct Log { text: string }
+
+fn main() -> i32 {
+    // Its only copy: appended in place, many times.
+    let mut s = string::from("a");
+    for i in 0..1000 {
+        s += "b";
+    }
+    if s.len != 1001 { return 1; }
+
+    // Shared: the other copy keeps what it had.
+    let mut t = string::from("x");
+    let kept = t;
+    t = t + "y";
+    t += "z";
+    if kept != "x" || t != "xyz" { return 2; }
+
+    // A literal is never written to.
+    let mut lit = "lit";
+    lit += "eral";
+    let again = "lit";
+    if lit != "literal" || again != "lit" { return 3; }
+
+    // What's added reads the target: worked out as `+` does.
+    let mut d = string::from("ab");
+    d = d + d;
+    d += d;
+    if d != "abababab" { return 4; }
+
+    // A chain, interpolation, and a field.
+    let mut c = string::from("");
+    for i in 0..3 {
+        c = c + "{i}" + ",";
+    }
+    if c != "0,1,2," { return 5; }
+    let mut log = Log { text: string::from("[") };
+    log.text += "ok";
+    log.text = log.text + "]";
+    if log.text != "[ok]" { return 6; }
+    0
+}
