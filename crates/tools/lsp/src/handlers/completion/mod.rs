@@ -258,6 +258,14 @@ mod tests {
     }
 
     #[test]
+    fn a_bound_completes_aliases_of_functions_types() {
+        let labels = labels_at_end("type Count = i32;\nfn main() -> i32 = 0;\nfn keep<P: Pre");
+        assert!(labels.iter().any(|l| l == "Predicate"), "{labels:?}");
+        assert!(labels.iter().any(|l| l == "Iterator"), "{labels:?}");
+        assert!(!labels.iter().any(|l| l == "Count"), "{labels:?}");
+    }
+
+    #[test]
     fn a_slice_completes_its_traits_methods() {
         let source = "fn main() -> i32 {\n    let a: &[i32] = [1, 2, 3, 4];\n    \
                       let n = a.len;\n    n as i32\n}\n";

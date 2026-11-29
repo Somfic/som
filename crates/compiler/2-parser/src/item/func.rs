@@ -288,11 +288,17 @@ impl Parser<'_> {
         }
         let trait_ = self.parse_path("a trait")?;
         let args = self.parse_type_args()?;
+        let span = self.span_from(&start);
+        let as_type = (on == BoundOn::Type).then(|| {
+            let named = som_ast::TypeExpr::Named { path: trait_.clone(), args: args.clone() };
+            self.ast.types.alloc(named, span.clone())
+        });
         Some(Bound {
             trait_,
             args,
-            span: self.span_from(&start),
+            span,
             on,
+            as_type,
         })
     }
 

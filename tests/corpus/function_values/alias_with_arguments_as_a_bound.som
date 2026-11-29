@@ -1,0 +1,26 @@
+// expect: exit 7
+
+/// `P: Test<&T>`: a bound naming an alias of a function's type, given arguments, is how a
+/// value of `P` is called.
+type Test<T> = fn(T) -> bool;
+type Change = fn(i32) -> i32;
+
+struct Keep<T, P: Test<&T>> {
+    value: T,
+    test: P,
+}
+
+fn count<T, P: Test<&T>>(values: &[T], test: P) -> i32 {
+    let mut n = 0;
+    for v in values if test(v) { n += 1; }
+    n
+}
+
+fn apply<F: Change>(x: i32, change: F) -> i32 = change(x);
+
+fn main() -> i32 {
+    let keep = Keep { value: 5, test: (x: &i32) => *x > 1 };
+    let mut n = 0;
+    if (keep.test)(&keep.value) { n += 1; }
+    n + count([1, 2, 3, 4], x => *x % 2 == 0) + apply(3, x => x + 1)
+}

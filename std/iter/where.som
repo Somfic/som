@@ -1,15 +1,15 @@
-pub struct Where<I: Iterator, P: fn(&I::Item) -> bool> {
+pub struct Where<I: Iterator, P: Predicate<&I::Item>> {
     mod inner: I,
-    mod test: P,
+    mod predicate: P,
 }
 
-impl<I: Iterator, P: fn(&I::Item) -> bool> Iterator for Where<I, P> {
+impl<I: Iterator, P: Predicate<&I::Item>> Iterator for Where<I, P> {
     type Item = I::Item;
 
     fn next(&mut self) -> I::Item? {
         loop {
             let item = .inner.next() else return none;
-            if .test(&item) {
+            if .predicate(&item) {
                 return item;
             }
         }
