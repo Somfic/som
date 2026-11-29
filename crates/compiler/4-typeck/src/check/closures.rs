@@ -15,6 +15,15 @@ impl Checker<'_> {
     /// take; its body is checked with them, giving what it returns.
     pub(super) fn infer_closure(&mut self, id: Id<Expr>, params: &[Param], body: Id<Expr>) -> TypeId {
         let expected = self.hints.expected_here.take();
+        if let Some(expected) = expected
+            && let Some(error) = self.wrong_param_count(id, expected, params.len())
+        {
+            for &def in self.names.closure_params(id) {
+                self.locals.insert(def, error);
+            }
+            self.infer(body);
+            return error;
+        }
         let wanted = expected.and_then(|ty| self.wanted_signature(ty, params.len()));
         let (wanted_params, wanted_ret) = match wanted {
             Some((params, ret)) => (Some(params), Some(ret)),
@@ -218,10 +227,45 @@ impl Checker<'_> {
         });
     }
 
+    /// `arr.reduce(x => x.sum())`: a closure taking other than as many as it's called with.
+    /// Reported, with what it's called with given up on, so what's only unknown because of it
+    /// isn't reported too. Gives the error type, for the closure.
+    fn wrong_param_count(&mut self, id: Id<Expr>, expected: TypeId, takes: usize) -> Option<TypeId> {
+        let signature = self.expected_signature(expected)?;
+        let Ty::Fn { params, ret } = self.u.shallow_ty(signature).clone() else {
+            return None;
+        };
+        if params.len() == takes {
+            return None;
+        }
+        let called = self.u.display(signature, self.names);
+        self.errors.push(crate::error::TypeError::ClosureParamCount {
+            takes,
+            given: params.len(),
+            called,
+            span: self.span(id),
+        });
+        params.iter().chain([&ret]).for_each(|&ty| self.u.poison(ty));
+        self.u.poison(expected);
+        Some(self.u.table.error)
+    }
+
     /// What a closure written where `expected` is expected should take and give, if that's
-    /// known and takes `count` values: a `fn(…) -> …`, or the type parameter of a call it's
-    /// given for, `F: fn(&T) -> bool`.
+    /// known and takes `count` values, as for `F: fn(&T) -> bool`.
     fn wanted_signature(&mut self, expected: TypeId, count: usize) -> Option<(Vec<TypeId>, TypeId)> {
+        let signature = self.expected_signature(expected)?;
+        match self.u.shallow_ty(signature).clone() {
+            Ty::Fn { params, ret } if params.len() == count => {
+                let params = params.into_iter().map(|p| self.normalize_assoc(p)).collect();
+                Some((params, ret))
+            }
+            _ => None,
+        }
+    }
+
+    /// The `fn(…) -> …` a closure written where `expected` is expected is called as, if that's
+    /// known: `expected` itself, or the type parameter of a call it's given for.
+    fn expected_signature(&mut self, expected: TypeId) -> Option<TypeId> {
         let expected = self.u.shallow(expected);
         let signature = match self.u.get(expected) {
             Ty::Fn { .. } => expected,
@@ -235,14 +279,7 @@ impl Checker<'_> {
             },
             _ => self.signature_of(expected)?,
         };
-        let signature = self.normalize_assoc(signature);
-        match self.u.shallow_ty(signature).clone() {
-            Ty::Fn { params, ret } if params.len() == count => {
-                let params = params.into_iter().map(|p| self.normalize_assoc(p)).collect();
-                Some((params, ret))
-            }
-            _ => None,
-        }
+        Some(self.normalize_assoc(signature))
     }
 
     /// Whether closure `def` captures nothing, so it needs nothing but its parameters.

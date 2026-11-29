@@ -82,6 +82,14 @@ pub enum TypeError {
         /// `usize` for `"ab" * 1.5`.
         takes: Vec<String>,
     },
+    /// `arr.reduce(x => x.sum())`: the closure takes 1, and is called with 2. `called` is how
+    /// it's called, `fn(_, [i32; 3]) -> _`.
+    ClosureParamCount {
+        takes: usize,
+        given: usize,
+        called: String,
+        span: Span,
+    },
     WrongArgCount {
         name: String,
         expected: usize,
@@ -751,6 +759,7 @@ impl TypeError {
             | TypeError::NotOptional { .. }
             | TypeError::NoneAsPointer { .. }
             | TypeError::CannotInfer { .. }
+            | TypeError::ClosureParamCount { .. }
             | TypeError::IndexNotArray { .. }
             | TypeError::IndexOutOfBounds { .. }
             | TypeError::IndexUnknownLength { .. }

@@ -302,6 +302,10 @@ impl Checker<'_> {
     /// whose methods and fields it then has. Without it loaded, text stays undecided.
     pub(super) fn text_as_string(&mut self, ty: TypeId) {
         let text = self.u.table.text;
+        // `x.len` of an `x` lent from `[""]`: what it refers to.
+        if let Ty::Ref { to, .. } = *self.u.shallow_ty(ty) {
+            return self.text_as_string(to);
+        }
         if self.u.var_kind(ty) == Some(VarKind::Text) && text != self.u.table.str_ref {
             let _ = self.u.unify(ty, text);
         }
