@@ -13,7 +13,7 @@ fn shaded(frag: Fragment, u: &Uniforms) -> Vec4 {
 }
 
 fn main() -> i32 {
-    let shader = gpu::Shader::fragment(shaded);
+    let shader = gpu::Compiled::fragment(shaded);
     if shader.wgsl.len == 0 { return 1; }
     0
 }

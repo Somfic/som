@@ -19,7 +19,7 @@ fn painted(frag: Fragment, u: &Uniforms) -> Color<4> {
 }
 
 fn main() -> i32 {
-    let shader = gpu::Shader::fragment(painted);
+    let shader = gpu::Compiled::fragment(painted);
     let names = ["material.image", "material.tint", "time"];
     let u = Uniforms {
         material: Material { image: gpu::Texture { id: 3, width: 1, height: 1 }, tint: rgba(1.0, 1.0, 1.0, 1.0) },

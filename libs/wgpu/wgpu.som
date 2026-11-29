@@ -54,7 +54,7 @@ use som::gpu;
 //!
 //! ```
 //! let mut gpu = wgpu::Gpu::open("demo", 800, 450);
-//! let mut background = wgpu::Shader::empty();
+//! let mut background = wgpu::Compiled::empty();
 //! while gpu.frame() {
 //!     let time = gpu.time();
 //!     background.fullscreen(&mut gpu, (frag) => vec4(frag.uv.x, 0.5 + 0.5 * time.sin(), 0.5, 1.0));
@@ -1562,7 +1562,7 @@ fn frame_attachment(gpu: &mut Gpu) -> WGPURenderPassColorAttachment {
 /// its alpha.
 pub struct Shader<U> {
     loaded: bool,
-    shader: gpu::Shader<U>,
+    shader: gpu::Compiled<U>,
     pipeline: WGPURenderPipelineImpl,
     bindings: Bindings,
 }
@@ -1571,7 +1571,7 @@ impl<P: gpu::Pixel, U: fn(gpu::Fragment) -> P> Shader<U> {
     /// For a shader closure, drawn below: the bound is what tells it `frag` is a `Fragment`.
     /// Nothing is loaded yet: it is, the first time it's drawn.
     pub fn empty() -> Shader<U> {
-        Shader { loaded: false, shader: gpu::Shader { wgsl: "" }, pipeline: zeroed(), bindings: zeroed() }
+        Shader { loaded: false, shader: gpu::Compiled { wgsl: "" }, pipeline: zeroed(), bindings: zeroed() }
     }
 }
 
@@ -1587,14 +1587,14 @@ impl Copy for ShaderState {}
 impl<U> Shader<U> {
     /// The shader `wgsl` is, as far as it was loaded.
     fn of(state: ShaderState, wgsl: string) -> Shader<U> {
-        Shader { loaded: state.loaded, shader: gpu::Shader { wgsl }, pipeline: state.pipeline, bindings: state.bindings }
+        Shader { loaded: state.loaded, shader: gpu::Compiled { wgsl }, pipeline: state.pipeline, bindings: state.bindings }
     }
 
     fn state(&self) -> ShaderState = ShaderState { loaded: self.loaded, pipeline: self.pipeline, bindings: self.bindings };
 
     /// `@fragment` function `entry`, drawn with a `U` of uniforms.
     pub fn fragment<P: gpu::Pixel, F: fn(gpu::Fragment, &U) -> P>(entry: F) -> Shader<U> {
-        Shader { loaded: false, shader: gpu::Shader::fragment(entry), pipeline: zeroed(), bindings: zeroed() }
+        Shader { loaded: false, shader: gpu::Compiled::fragment(entry), pipeline: zeroed(), bindings: zeroed() }
     }
 
     /// The shader, closure `uniforms`, over the whole window.
@@ -1904,7 +1904,7 @@ impl<A, U> Material<A, U> {
 /// `Kernel` runs one.
 pub struct Kernel<T, F> {
     loaded: bool,
-    shader: gpu::Shader<F>,
+    shader: gpu::Compiled<F>,
     pipeline: WGPUComputePipelineImpl,
     bindings: Bindings,
     /// Where each run's start and end are written on the GPU, if the GPU can say: see
@@ -1937,7 +1937,7 @@ impl<T, F> Kernel<T, F> {
     fn of(state: KernelState, wgsl: string) -> Kernel<T, F> {
         Kernel {
             loaded: state.loaded,
-            shader: gpu::Shader { wgsl },
+            shader: gpu::Compiled { wgsl },
             pipeline: state.pipeline,
             bindings: state.bindings,
             timed: state.timed,
@@ -1964,7 +1964,7 @@ impl<T, F> Kernel<T, F> {
     pub fn empty() -> Kernel<T, F> {
         Kernel {
             loaded: false,
-            shader: gpu::Shader { wgsl: "" },
+            shader: gpu::Compiled { wgsl: "" },
             pipeline: zeroed(),
             bindings: zeroed(),
             timed: false,

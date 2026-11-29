@@ -12,7 +12,7 @@ fn main() -> i32 {
         let q = squash * frag.uv;
         vec4(p.x, p.y, q.y, 1.0)
     };
-    let shader = gpu::Shader::closure(&shade);
+    let shader = gpu::Compiled::closure(&shade);
     if shader.wgsl.len == 0 { return 1; }
     shader.each(&shade, (i, name, value) => {
         match value {
