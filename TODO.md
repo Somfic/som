@@ -67,6 +67,10 @@ Infinite loops (10M-step budget, points at the running line), constant cycles (`
 - [ ] **Indexing a string literal contradicts indexing a string variable.** `s[1]` works on `let s = "abc"`, but `" "[0]` says "cannot index a string with `[]` … doesn't implement `Index`".
 - [ ] **A `}` inside interpolation ends it.** `"{@total(Sq { s: 4 })}"` fails, and the suggested fix (`{ s: 4} }`) is wrong.
 - [ ] **The suggested fix for a match guard is invalid.** `x if x == PLUS => …` suggests `x => if x == PLUS => …`, and causes 3 follow-on errors.
+- [ ] **A bound a type doesn't meet crashes lowering.** `fn square<T: Multiply>(x: T) -> T = x * x;` called with `square("hello")` passes the checker, then panics in `6-lower/src/instances.rs:142`: "no implementation of trait method `multiply` for <string, string, string>". It should be an error at the call (2026-11-29).
+- [ ] **A list literal can't make a `List<dyn Trait>` of different types.** `let names: List<dyn MyName> = [3, Bob { x: 1 }];` checks the elements as integers ("expected an integer, found `Bob`"); pushing them one by one works (2026-11-29).
+- [ ] **A reference to a temporary doesn't live long enough for a lookup.** `ages.get(&"Ada")` on a `Map<string, i32>` is an error: the text has to be put in a variable first (2026-11-29).
+- [ ] **The prover misses two things a reader sees.** An index `i + k` in a `@for k in 0..8` inside `while i + 8 <= from.len` isn't proven below `from.len`; and `@fact result < 10000` of `foo * 10` with `@require foo < 1000` isn't proven, though `+` is (2026-11-29).
 - [ ] **A plain `extern { … }` declaration of a C library function isn't checked against it.** `extern { fn puts(s: cstr); }` (C's returns `int`) or `fn qsort(…, count: u64, …)` (C's is `size_t`) compile silently. Natively it happens to work; on the web a function's type must match exactly, so the call traps or the module is invalid ("expected 1 elements on the stack for fallthru"). Check them against `som::c`'s declarations, as `extern "lib" from "x.h"` ones are checked against their header.
 
 ### Missing "som does it like this" hints
@@ -187,6 +191,11 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
 - [ ] Captured variables as uniforms (`gpu::fragment((frag) => … g.pos …)`) would remove the uniforms structs altogether.
 - [ ] `i32` has no `min`/`max`/`clamp`.
 
+### Found making the docs site (2026-11-29)
+
+- [ ] **Web shaders may be invalid after `append to a string in place`.** Built with that change (then uncommitted), every web build's shader failed in Chrome: "Invalid ShaderModule", with an empty log, `example/life` too; built without it, the same programs ran. Check that WGSL text made by appending is whole.
+- [ ] `Gpu` draws a closure over the whole window, `gpu.fullscreen(closure)`, with nothing to keep; over part of it, or a `@fragment` function with a struct of uniforms, still needs a `Shader` and `shader.draw(&mut gpu, …)`. A `gpu.draw(x, y, width, height, closure)` would make those as simple.
+
 ## Errors (2026-11-24, see docs/errors.md)
 
 - [ ] What closures fail with: "anything" for now. Track a closure's set like a function's,
@@ -228,6 +237,7 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
 Found along the way, not from this work:
 - [ ] `example/lisp` doesn't compile: 8× "`share` is only called through `Share`".
 - [ ] `example/cc` doesn't compile, with the same error (2026-11-29).
+- [ ] The whole corpus run (2026-11-29, with colour spaces): one case failed, not yet looked at; and a first run had a burst of failures in `codegen` and `conditions` that passed when run again, so something is flaky under a full parallel run.
 - [ ] `som-cli` tests are stale: builds go to `.build/`, and clap words a bad `--emit` value
       itself (3 failures).
 - [ ] `som_optimize` `functions_used_as_values_stay` and the LSP's
