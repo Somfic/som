@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use crate::imports::suggest_imports;
+use crate::timings::time;
 use crate::{Error, Options, Warning, headers, libraries, targets};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -59,8 +60,9 @@ impl<'a> Passes<'a> {
     pub fn front(&mut self, mut ast: Ast) -> Result<Front, Stopped> {
         let toolchain = &self.options.toolchain;
         // Missing functions and mismatched ones are reported together.
-        let (libraries, library_errors) = libraries::check(&mut ast, toolchain);
-        let (header_errors, header_warnings) = headers::check_declarations(&ast, toolchain);
+        let (libraries, library_errors) = time("libraries", || libraries::check(&mut ast, toolchain));
+        let (header_errors, header_warnings) =
+            time("headers", || headers::check_declarations(&ast, toolchain));
         self.warnings
             .extend(header_warnings.into_iter().map(Warning::Library));
         self.report(
@@ -78,7 +80,7 @@ impl<'a> Passes<'a> {
         self.warnings
             .extend(left_out.into_iter().map(Warning::Unavailable));
         ast.settle_enum_value_params();
-        let (names, mut resolve_errors) = som_resolve::resolve(&ast);
+        let (names, mut resolve_errors) = time("resolve", || som_resolve::resolve(&ast));
         suggest_imports(&ast, &mut resolve_errors, self.options);
         let inferred = targets::infer(&ast, &names);
         let cant_run = targets::check_entries(&ast, &names, &inferred, checking);
@@ -94,7 +96,8 @@ impl<'a> Passes<'a> {
         }
 
         let pointer_bytes = toolchain.target.pointer_bytes();
-        let (typed, type_errors) = typecheck_rounds(&ast, &names, pointer_bytes);
+        let (typed, type_errors) =
+            time("typecheck", || typecheck_rounds(&ast, &names, pointer_bytes));
         self.report(type_errors)?;
 
         Ok(Front {
@@ -115,17 +118,15 @@ impl<'a> Passes<'a> {
         let Front {
             ast, names, typed, ..
         } = front;
-        self.report(
-            som_prove::prove(ast, names, typed)
-                .into_iter()
-                .map(Error::Prove),
-        )?;
+        let proved = time("prove", || som_prove::prove(ast, names, typed));
+        self.report(proved.into_iter().map(Error::Prove))?;
         if !self.errors.is_empty() {
             return Ok(None);
         }
 
         let pointer_bytes = self.options.toolchain.target.pointer_bytes();
-        let mut mir = match lower_rounds(ast, names, typed, pointer_bytes) {
+        let lowered = time("lower", || lower_rounds(ast, names, typed, pointer_bytes));
+        let mut mir = match lowered {
             Ok(mir) => mir,
             Err(instance_errors) => {
                 self.report(instance_errors)?;
@@ -133,11 +134,13 @@ impl<'a> Passes<'a> {
             }
         };
         mir.pointer_bytes = pointer_bytes;
-        self.report((borrow_errors(ast, names, typed, &mir).into_iter()).map(Error::Borrow))?;
+        let borrows = time("borrowcheck", || borrow_errors(ast, names, typed, &mir));
+        self.report(borrows.into_iter().map(Error::Borrow))?;
         // What's worked out while compiling, `@assert(…)` among it: its errors are the
         // program's too.
         if self.errors.is_empty() {
-            self.report(som_comptime::run(&mut mir).into_iter().map(Error::Comptime))?;
+            let ran = time("comptime", || som_comptime::run(&mut mir));
+            self.report(ran.into_iter().map(Error::Comptime))?;
         }
         if self.errors.is_empty() {
             self.warnings.extend(
