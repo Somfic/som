@@ -1,0 +1,9 @@
+// expect: error ForeignImpl
+
+/// Neither `Display` nor `List` is the program's own: what the standard library's code calls
+/// for a `List` is settled by the standard library alone.
+impl Display for List<i32> {
+    fn fmt(&self, f: &mut Formatter) { }
+}
+
+fn main() -> i32 { 0 }

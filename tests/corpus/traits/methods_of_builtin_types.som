@@ -1,18 +1,14 @@
 // expect: exit 16
 
 /// Built-in types have their traits' methods, called through the trait as they aren't
-/// `pub`: `Compare::compare(&x, &y)` on numbers, also through a bound like `T: Compare`, and
-/// the methods of a trait implemented for one. Its own impl calls them on values.
+/// `pub`: `Compare::compare(&x, &y)` on numbers, also through a bound like `T: Compare`. A
+/// struct's own impl calls them on values.
 struct Hello { a: i32, b: f64 }
 
 impl Compare for Hello {
     fn compare(self: &Hello, other: &Hello) -> Ordering {
         self.a.compare(&other.a)
     }
-}
-
-impl Add for bool {
-    fn add(self: &bool, other: &bool) -> bool { *self || *other }
 }
 
 fn order<T: Compare>(a: T, b: T) -> Ordering { Compare::compare(&a, &b) }
@@ -28,7 +24,7 @@ fn main() -> i32 {
     r = r * 10 + rank(order(2.5, 1.0));
     r = r * 10 + rank(Compare::compare(&Hello { a: 1, b: 0.0 }, &Hello { a: 0, b: 0.0 }));
     let s = total(20, 22) + Multiply::multiply(&7, &3);
-    let t = Add::add(&true, &false);
+    let t = !Eq::eq(&true, &false);
     let f = 1.5;
     let u = same(true, true) && Eq::eq(&x, &3) && !Eq::eq(&f, &2.0);
     if t && u && (Hello { a: 1, b: 0.0 } < Hello { a: 2, b: 0.0 }) { r = r + s; }

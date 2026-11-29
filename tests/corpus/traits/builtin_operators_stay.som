@@ -1,6 +1,7 @@
-// expect: error BuiltinImpl
+// expect: error ForeignImpl
 
-/// A type with `+` built in can't implement `Add`: `1 + 2` means the same everywhere.
+/// `1 + 2` means the same everywhere: a program can't implement `Add` for `i32`, as neither
+/// is its own (and the standard library doesn't, as `+` is built in).
 impl Add for i32 {
     fn add(self: &i32, other: &i32) -> i32 { 0 }
 }

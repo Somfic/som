@@ -183,6 +183,9 @@ pub fn load_with(
         "",
         in_std.map_or_else(|| folder_of(path), Path::to_path_buf),
     );
+    if in_std.is_some() {
+        loader.ast.modules[root].unit = som_ast::STD_UNIT.into();
+    }
 
     if in_std.is_none() {
         if path.is_dir() {
@@ -201,13 +204,15 @@ pub fn load_with(
             let name: Vec<String> = (within.components())
                 .map(|c| c.as_os_str().to_string_lossy().into_owned())
                 .collect();
-            loader.load_module(name.join("::"), folder, nowhere());
+            let unit = loader.ast.modules[root].unit.clone();
+            loader.load_module(name.join("::"), folder, nowhere(), &unit);
         }
     }
     // The standard library is always there by its full name, `som::io::printf`, without a
     // `use`; `use som::io;` is for naming what's in it unqualified.
     if !loader.loaded.contains(som_lang::PRELUDE_MODULE) {
-        loader.load_module(som_lang::PRELUDE_MODULE.into(), &folder_of(path), nowhere());
+        let std = som_ast::STD_UNIT;
+        loader.load_module(som_lang::PRELUDE_MODULE.into(), &folder_of(path), nowhere(), std);
     }
     // `@for v in Kind { … }`: written out now that every module, and `Kind`, is loaded.
     let errors = som_parser::expand_reflected(&mut loader.ast);
@@ -324,8 +329,9 @@ impl Loader {
             }))
             .collect();
 
+        let unit = self.ast.modules[module].unit.clone();
         for (name, path, span) in uses {
-            self.load_module(name, &path, span);
+            self.load_module(name, &path, span, &unit);
         }
     }
 
@@ -343,7 +349,9 @@ impl Loader {
         }
     }
 
-    fn load_module(&mut self, name: String, folder: &Path, span: Span) {
+    /// `unit` is the one of the module whose `use` it is: a module of its own folder is part
+    /// of it.
+    fn load_module(&mut self, name: String, folder: &Path, span: Span, unit: &str) {
         if self.loaded.contains(&name) {
             return;
         }
@@ -359,6 +367,7 @@ impl Loader {
 
         let module = if let Some(folder) = stdlib::folder(&name) {
             let module = self.ast.add_module(name.as_str(), folder.clone());
+            self.ast.modules[module].unit = som_ast::STD_UNIT.into();
             // `som::OS`, the system it's compiled for, written for each build.
             if name == som_lang::PRELUDE_MODULE {
                 self.parse(module, targets::target_source(&self.toolchain.target));
@@ -380,11 +389,14 @@ impl Loader {
             return;
         } else if folder.is_dir() {
             let module = self.ast.add_module(name.as_str(), folder.to_path_buf());
+            self.ast.modules[module].unit = unit.into();
             self.load_dir(module, folder);
             module
         } else if let Some(library) = stdlib::library_folder(&name) {
             // Not one of the program's own: a library, `use wgpu;`.
             let module = self.ast.add_module(name.as_str(), library.clone());
+            let library_name = name.split("::").next().unwrap_or(&name);
+            self.ast.modules[module].unit = library_name.into();
             self.load_dir(module, &library);
             module
         } else {
@@ -406,7 +418,7 @@ impl Loader {
         // A standard library module comes with the ones inside it: `use som;` gives
         // `som::data::String`.
         for child in stdlib::submodules(&name) {
-            self.load_module(child, folder, span.clone());
+            self.load_module(child, folder, span.clone(), unit);
         }
     }
 }

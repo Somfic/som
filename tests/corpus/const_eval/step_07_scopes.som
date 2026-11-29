@@ -2,7 +2,9 @@
 
 fn kilobytes(n: i32) -> i32 = n * 1024;
 
-impl f32 {
+struct Circle {}
+
+impl Circle {
     pub @const TAU = f32::PI * 2.0;
 }
 
@@ -15,6 +17,6 @@ fn wrap(i: usize) -> usize {
 
 fn main() -> i32 {
     @const SIX = 6;
-    let turn = (f32::TAU * 100.0) as i32;
+    let turn = (Circle::TAU * 100.0) as i32;
     return wrap(1024 + 30) as i32 + SIX + turn - 622;
 }

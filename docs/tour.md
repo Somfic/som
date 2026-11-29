@@ -547,6 +547,13 @@ let v = Vec2 { x: 1.0, y: 2.0 } + Vec2 { x: 3.0, y: 4.0 };
 println("{v}");                                       // (4, 6)
 ```
 
+A program implements a trait only where the trait or the type is its own: its own `Shape` for
+`i32`, or `Display` for its `Vec2`, but not `Display` for `List<i32>`, and `From<Celsius> for
+i32` only because `Celsius` is its own. Methods of a type's own (`impl Vec2 { … }`) are only
+given by whoever defines the type, so `i32` gets them from the standard library alone. That way
+what the standard library's code calls is settled by the standard library, which is checked
+once for every program.
+
 ## 15. Closures and function values
 
 A plain function is a value of type `fn(…) -> …`. A closure that captures variables is taken by a type parameter bounded by `fn(…)` instead.

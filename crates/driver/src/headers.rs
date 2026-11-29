@@ -105,7 +105,9 @@ pub fn import(
             Some(existing) => existing,
             None => {
                 created.push(name.clone());
-                ast.add_module(name.as_str(), PathBuf::from(format!("<{name}>")))
+                let imported = ast.add_module(name.as_str(), PathBuf::from(format!("<{name}>")));
+                ast.modules[imported].unit = ast.modules[module].unit.clone();
+                imported
             }
         };
         if let Item::Extern(block) = &mut ast.modules[module].items[index] {

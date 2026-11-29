@@ -300,6 +300,7 @@ impl<'a> Resolver<'a> {
             })
             .collect();
         let blanket = blanket_at.map(|at| params[at]);
+        self.check_orphan(block, owner, trait_, blanket.is_some());
         self.names.add_impl(ImplDef {
             module: self.cx.module,
             trait_,
@@ -316,6 +317,85 @@ impl<'a> Resolver<'a> {
         if let Some(owner) = owner {
             self.collect_impl_methods(block, owner);
         }
+    }
+
+    /// The orphan rule: methods of its own only for a type from this unit, and a trait
+    /// implemented only where the trait or the type is this unit's. So what a library's code
+    /// calls is settled by the library alone, which can then be checked once for every program.
+    fn check_orphan(&mut self, block: &Impl, owner: Option<DefId>, trait_: Option<DefId>, blanket: bool) {
+        let ast = self.ast;
+        let here = &*ast.modules[self.cx.module].unit;
+        let unit_of = |def: DefId| &*ast.modules[self.names.def(def).module].unit;
+        // A built-in type is the standard library's: `i32`, `[T; N]`, `fn(i32)`. A reference
+        // is to whatever it refers to.
+        // `impl<T> Trait for T` is for any type, so never only this unit's.
+        let target_unit = if blanket {
+            None
+        } else if let Some(mut ty) = block.target_ty {
+            while let TypeExpr::Reference { to, .. } = ast.types[ty] {
+                ty = to;
+            }
+            match &ast.types[ty] {
+                TypeExpr::Named { .. } => match owner {
+                    Some(owner) => Some(unit_of(owner)),
+                    None => return,
+                },
+                _ => Some(som_ast::STD_UNIT),
+            }
+        } else {
+            match owner {
+                Some(owner) => Some(unit_of(owner)),
+                None => return,
+            }
+        };
+        let target_is_here = target_unit == Some(here);
+        let span = block.target.span();
+        match trait_ {
+            None if !target_is_here => {
+                self.errors.push(ResolveError::MethodsOnForeignType {
+                    ty: block.target.to_string(),
+                    unit: target_unit.unwrap_or_default().to_string(),
+                    span,
+                });
+            }
+            Some(t) if unit_of(t) != here && !target_is_here && !self.names_own_type(block) => {
+                let (path, _) = block.trait_.as_ref().expect("a trait impl names its trait");
+                self.errors.push(ResolveError::ForeignImpl {
+                    trait_: path.to_string(),
+                    ty: block.target.to_string(),
+                    span,
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether a trait's arguments name one of this unit's own types: `impl Multiply<Money>
+    /// for i32`, which no other unit's code can call, as it can't name `Money`.
+    fn names_own_type(&self, block: &Impl) -> bool {
+        let ast = self.ast;
+        let here = &*ast.modules[self.cx.module].unit;
+        let Some((_, args)) = &block.trait_ else {
+            return false;
+        };
+        args.iter().any(|&arg| {
+            let mut ty = arg;
+            while let TypeExpr::Reference { to, .. } = ast.types[ty] {
+                ty = to;
+            }
+            let TypeExpr::Named { path, .. } = &ast.types[ty] else {
+                return false;
+            };
+            let found = match path.segments.len() {
+                1 => self.lookup(&path.segments[0].name, Expect::Struct),
+                _ => self.lookup_qualified(path, Expect::Struct),
+            };
+            found.is_some_and(|def| {
+                let def = self.names.def(def);
+                matches!(def.kind, DefKind::Struct(_) | DefKind::Distinct { .. })
+                    && *ast.modules[def.module].unit == *here
+            })
+        })
     }
 
     /// The type an impl block gives methods of its own. Only a struct or a built-in type has
