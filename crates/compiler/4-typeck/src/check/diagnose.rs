@@ -18,6 +18,9 @@ impl Checker<'_> {
             Some(VarKind::Int | VarKind::Integer) => "an integer".to_string(),
             Some(VarKind::Float) => "a float".to_string(),
             Some(VarKind::Text) => "a string".to_string(),
+            Some(VarKind::Character { ascii: true }) => "a character".to_string(),
+            // Where a byte is expected: it takes more than one.
+            Some(VarKind::Character { ascii: false }) => "a character past ASCII".to_string(),
             Some(VarKind::Collection { len, .. })
                 if *self.u.shallow_ty(len) == Ty::Value(Value::Int(1)) =>
             {

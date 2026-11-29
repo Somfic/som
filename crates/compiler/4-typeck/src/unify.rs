@@ -13,6 +13,11 @@ pub enum VarKind {
     /// Any float type; defaults to `f64`.
     Float,
     /// A `str`, or a `cstr` for C; defaults to `str`.
+    /// `'a'`: a `char`, or where an ASCII one is compared with bytes, a `u8`. Defaults to
+    /// `char`.
+    Character {
+        ascii: bool,
+    },
     Text,
     /// `[a, b, c]` or `[v; N]`: an array of `len` elements, or a slice. Defaults to the array.
     Collection {
@@ -160,6 +165,7 @@ impl Unifier {
             (VarKind::Integer, t) => matches!(t, Ty::Int(_)),
             (VarKind::Float, t) => matches!(t, Ty::Float(_)),
             (VarKind::Text, t) => matches!(t, Ty::CStr) || ty == self.table.text,
+            (VarKind::Character { ascii }, t) => *t == Ty::Char || (ascii && ty == self.table.u8),
             (VarKind::Collection { .. }, Ty::Array { .. }) => true,
             (VarKind::Collection { .. }, Ty::Ref { to, .. }) => {
                 matches!(self.table.get(self.shallow(*to)), Ty::Slice(_))
@@ -298,6 +304,7 @@ impl Unifier {
             VarKind::Integer => matches!(self.table.get(ty), Ty::Int(_)),
             VarKind::Float => matches!(self.table.get(ty), Ty::Float(_)),
             VarKind::Text => ty == self.table.text || ty == self.table.cstr,
+            VarKind::Character { ascii } => ty == self.table.char || (ascii && ty == self.table.u8),
             // An array of as many, or a slice, of the same elements.
             VarKind::Collection { element, len } => {
                 let found = match self.table.get(ty).clone() {
@@ -359,6 +366,10 @@ impl Unifier {
                     self.vars[v as usize].bound = Some(self.table.text);
                     self.table.text
                 }
+                VarKind::Character { .. } => {
+                    self.vars[v as usize].bound = Some(self.table.char);
+                    self.table.char
+                }
                 VarKind::Collection { element, len } => {
                     let element = self.finish(element, unresolved);
                     let len = self.finish(len, unresolved);
@@ -390,6 +401,7 @@ impl Unifier {
             VarKind::Float => "f64".into(),
             VarKind::Any => "_".into(),
             VarKind::Text => som_lang::LangStruct::String.name().into(),
+            VarKind::Character { .. } => "char".into(),
             VarKind::Collection { element, len } => {
                 format!(
                     "[{}; {}]",
@@ -408,6 +420,10 @@ fn merge(a: VarKind, b: VarKind) -> Option<VarKind> {
         // A whole number written out is whatever number the other has to be.
         (VarKind::Int, k @ (VarKind::Float | VarKind::Integer))
         | (k @ (VarKind::Float | VarKind::Integer), VarKind::Int) => Some(k),
+        // `'a'` and `'é'` alike: a `u8` only if both are ASCII.
+        (VarKind::Character { ascii: a }, VarKind::Character { ascii: b }) => {
+            Some(VarKind::Character { ascii: a && b })
+        }
         _ => None,
     }
 }

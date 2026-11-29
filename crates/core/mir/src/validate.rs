@@ -311,7 +311,10 @@ impl Validator<'_> {
         let pointers = ((pointer(from) || reference(from) || function(from)) && pointer(ty))
             || (cstr(from) && pointer(ty))
             || (pointer(from) && cstr(ty));
-        if !(number(from) && number(ty)) && !slicing && !pointers {
+        // A character is the number it's written with.
+        let char_code = (matches!(types.get(from), Ty::Char) && matches!(types.get(ty), Ty::Int(_)))
+            || (matches!(types.get(from), Ty::Int(_)) && matches!(types.get(ty), Ty::Char));
+        if !(number(from) && number(ty)) && !slicing && !pointers && !char_code {
             let (f, t) = (self.mir.display_ty(from), self.mir.display_ty(ty));
             self.problem(format!("cast from {f} to {t}: those don't convert"));
         }

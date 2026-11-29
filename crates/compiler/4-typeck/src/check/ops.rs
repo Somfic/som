@@ -61,7 +61,16 @@ impl Checker<'_> {
         let cstr = |c: &Self, ty: TypeId| matches!(c.u.shallow_ty(ty), Ty::CStr);
         let c_text = (cstr(self, found) && pointer(self, target))
             || (pointer(self, found) && cstr(self, target));
-        let built_in = plain_enum || pointers || c_text || (number(self, found) && number(self, target));
+        // A character is the number it's written with: `'é' as u32` is 233, `98 as char` `'b'`.
+        let character = |c: &Self, ty: TypeId| {
+            matches!(c.u.shallow_ty(ty), Ty::Char) || matches!(c.u.var_kind(ty), Some(VarKind::Character { .. }))
+        };
+        let integer = |c: &Self, ty: TypeId| {
+            matches!(c.u.shallow_ty(ty), Ty::Int(_)) || matches!(c.u.var_kind(ty), Some(VarKind::Int | VarKind::Integer))
+        };
+        let char_code = (character(self, found) && integer(self, target))
+            || (integer(self, found) && character(self, target));
+        let built_in = plain_enum || pointers || c_text || char_code || (number(self, found) && number(self, target));
         // Anything else converts as the target's `From` says: `v as Vec2i`.
         if !built_in && !self.from_conversion(value, target, found) {
             self.errors.push(TypeError::InvalidCast {
@@ -350,6 +359,8 @@ impl Checker<'_> {
                 VarKind::Int | VarKind::Integer => Some(true),
                 VarKind::Float => Some(!op.is_bitwise()),
                 VarKind::Collection { .. } | VarKind::Text => Some(false),
+                // Compared, as a `char` or a byte: `c == 'a'`, `c < 'z'`.
+                VarKind::Character { .. } => Some(op.is_comparison()),
             };
         }
         let ty = self.u.shallow_ty(ty);

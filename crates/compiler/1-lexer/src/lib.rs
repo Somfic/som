@@ -80,6 +80,10 @@ pub enum TokenKind {
     Float,
     #[regex(r#""([^"\\]|\\.)*""#)]
     Text,
+    /// `'a'`, `'\n'`, `'\u{e9}'`: one character. Without its closing quote, `'a` is a
+    /// lifetime's name, after a `'` token.
+    #[regex(r"'([^'\\\n]|\\[^\nu]|\\u\{[0-9a-fA-F]+\})'")]
+    CharLit,
     #[regex(r"@[a-zA-Z_][a-zA-Z0-9_]*")]
     Builtin,
     #[regex(r"true")]
@@ -262,6 +266,7 @@ impl std::fmt::Display for TokenKind {
             TokenKind::Primitive(p) => write!(f, "{}", p.name()),
             TokenKind::Ident => write!(f, "identifier"),
             TokenKind::Int => write!(f, "integer"),
+            TokenKind::CharLit => write!(f, "character"),
             TokenKind::Float => write!(f, "float"),
             TokenKind::Text => write!(f, "string"),
             TokenKind::True => write!(f, "true"),
@@ -349,6 +354,7 @@ impl TokenKind {
                 | TokenKind::Int
                 | TokenKind::Float
                 | TokenKind::Text
+                | TokenKind::CharLit
                 | TokenKind::True
                 | TokenKind::False
                 | TokenKind::None
@@ -371,6 +377,7 @@ impl TokenKind {
             | TokenKind::Int
             | TokenKind::Float
             | TokenKind::Text
+            | TokenKind::CharLit
             | TokenKind::Whitespace
             | TokenKind::Comment
             | TokenKind::ForeignComment

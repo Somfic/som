@@ -768,7 +768,15 @@ impl Parser<'_> {
             }
         }
 
-        self.expect(TokenKind::CloseBrace, format!("a closing brace for {what}"))?;
+        // Unclosed at the end of the file, as while it's being typed, the block keeps what's in
+        // it: `fn main() {` with no `}` yet still declares its variables.
+        if self
+            .expect(TokenKind::CloseBrace, format!("a closing brace for {what}"))
+            .is_none()
+            && !self.at_eof()
+        {
+            return None;
+        }
         Some(BlockParts {
             stmts,
             value,

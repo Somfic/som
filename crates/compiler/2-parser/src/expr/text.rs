@@ -116,6 +116,24 @@ impl Parser<'_> {
         value
     }
 
+    /// `'a'`: the one character between its quotes, escapes resolved.
+    pub(crate) fn char_literal(&mut self, token: &som_lexer::Token) -> Expr {
+        let raw = &token.text[1..token.text.len() - 1];
+        let text = self.unescape(raw, &token.span);
+        let mut chars = text.chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), None) => Expr::Char(c),
+            _ => {
+                self.error_at(
+                    token.span.clone(),
+                    msg!["a character literal holds one character"],
+                    msg!["for text, use double quotes: ", code(format!("\"{raw}\""))],
+                );
+                Expr::Char('\0')
+            }
+        }
+    }
+
     /// The text of a string literal with its escapes resolved: `\n`, `\t`, `\r`, `\0`,
     /// `\\`, `\"`, `\'`, `\x1b` and `\u{1F600}`. An unknown escape is reported, and kept as
     /// written.

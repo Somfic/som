@@ -555,6 +555,7 @@ impl<'a> Resolver<'a> {
             Expr::Hole
             | Expr::Unreachable
             | Expr::Int(_)
+            | Expr::Char(_)
             | Expr::Float(_)
             | Expr::Bool(_)
             | Expr::Str(_)

@@ -15,6 +15,7 @@ impl Expr {
             | Expr::Type(_)
             | Expr::InPlace(_)
             | Expr::Int(_)
+            | Expr::Char(_)
             | Expr::Float(_)
             | Expr::Bool(_)
             | Expr::Str(_)

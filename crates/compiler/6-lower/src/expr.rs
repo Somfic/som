@@ -249,6 +249,8 @@ impl FnBuilder<'_, '_> {
 
         match &ast.exprs[expr] {
             Expr::Int(n) => self.constant(ConstKind::Int(*n), ty),
+            // Its number: a `char`'s, or a byte's where it's an ASCII `u8`.
+            Expr::Char(c) => self.constant(ConstKind::Int(*c as i128), ty),
             Expr::Float(x) => self.constant(ConstKind::Float(*x), ty),
             Expr::Bool(b) => self.constant(ConstKind::Bool(*b), ty),
             Expr::Str(s) => self.constant(ConstKind::Str(s.to_string()), ty),

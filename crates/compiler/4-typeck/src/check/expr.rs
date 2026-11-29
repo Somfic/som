@@ -140,6 +140,7 @@ impl Checker<'_> {
                 body,
             } => self.infer_recover(*failable, *error, *body),
             Expr::Int(_) => self.u.fresh(VarKind::Int),
+            Expr::Char(c) => self.u.fresh(VarKind::Character { ascii: c.is_ascii() }),
             Expr::Float(_) => self.u.fresh(VarKind::Float),
             Expr::Bool(_) => bool,
             // A `str`, or a `cstr` where C needs one.

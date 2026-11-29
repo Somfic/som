@@ -52,6 +52,7 @@ fn token_color(kind: TokenKind) -> Rgb {
         TokenKind::Int
         | TokenKind::Float
         | TokenKind::Text
+        | TokenKind::CharLit
         | TokenKind::True
         | TokenKind::False
         | TokenKind::None => LITERAL,

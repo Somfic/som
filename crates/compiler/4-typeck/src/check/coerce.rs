@@ -326,6 +326,10 @@ impl Checker<'_> {
                 let float = self.u.table.f64;
                 return self.u.unify(ty, float).is_ok();
             }
+            Some(VarKind::Character { .. }) => {
+                let char = self.u.table.char;
+                return self.u.unify(ty, char).is_ok();
+            }
             Some(VarKind::Collection { element, len }) => {
                 let settled = self.default_numbers(element);
                 return self.default_numbers(len) || settled;

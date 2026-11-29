@@ -1,0 +1,17 @@
+// expect: exit 115
+
+/// `text.chars()` reads UTF-8; `is_alpha`, `is_digit`, `to_upper` of Latin-1 too; a `char`
+/// written into text is its UTF-8 bytes; bytes have `is_space`.
+fn main() -> i32 {
+    let text = "Héllo wörld 42";
+    let letters = text.chars().count(c => c.is_alpha());          // 10
+    let digits = text.chars().count(c => c.is_digit());           // 2
+    let mut upper: string = "";
+    for c in text.chars() { upper = upper + "{c.to_upper()}"; }
+    let smile = '\u{1F600}';
+    if "{'é'}{smile}" != "é😀" { return 1; }
+    let bytes = text.bytes.count(b => b.is_space());              // 2
+    let first = text.chars().first() else ' ';
+    let shout = if upper == "HÉLLO WÖRLD 42" { 100 } else { 0 };
+    letters as i32 + digits as i32 + bytes as i32 + shout + first.len_utf8() as i32
+}

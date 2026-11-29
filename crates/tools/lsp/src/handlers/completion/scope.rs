@@ -18,6 +18,8 @@ pub(super) fn complete(request: &Request) -> Vec<CompletionItem> {
             label: a.names.def(def).name.to_string(),
             kind: Some(CompletionItemKind::VARIABLE),
             detail: Some(describe(a, def)),
+            // Ahead of the modules' items that match as well: `ar` is `arr` before `Array`.
+            sort_text: Some(format!("0{}", a.names.def(def).name)),
             ..Default::default()
         })
         .collect();

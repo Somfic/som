@@ -17,6 +17,8 @@ pub enum Expr {
     Int(i128),
     Float(f64),
     Bool(bool),
+    /// `'a'`: a `char`, or a `u8` where one is expected, if it's ASCII.
+    Char(char),
     Str(Box<str>),
     None,
     Array(Vec<Id<Expr>>),
