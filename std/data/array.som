@@ -52,6 +52,20 @@ impl<T> IndexMut for [T] {
     fn at_mut(&mut self, i: usize) -> &mut T = (self as *T).at_mut(i);
 }
 
+impl<T, N: usize> Sized for [T; N] {
+    prop len: usize = N;
+}
+
+impl<T, N: usize> Index for [T; N] {
+    type Item = T;
+
+    fn at(&self, i: usize) -> &T = (self as *T).at(i);
+}
+
+impl<T, N: usize> IndexMut for [T; N] {
+    fn at_mut(&mut self, i: usize) -> &mut T = (self as *T).at_mut(i);
+}
+
 /// Up to `N` `T`s, kept in place: a `[T; N]` that knows how many of its places hold one, so
 /// it grows without allocating, like the array of descriptors a C function takes. Pushing
 /// one more than `N` fails.
@@ -129,6 +143,68 @@ impl<T, N: usize> Collect<T> for Array<T, N> {
     fn init() -> Self = Array::empty();
 
     fn add(&mut self, value: T) = self.push(value);
+}
+
+impl<T: Copy, N: usize> Collect<&T> for Array<T, N> {
+    fn init() -> Self = Array::empty();
+
+    fn add(&mut self, value: &T) = self.push(*value);
+}
+
+pub struct ArrayValues<T, N: usize> {
+    array: Array<T, N>,
+    next: usize,
+}
+
+impl<T, N: usize> IterOwned for Array<T, N> {
+    type Iter = ArrayValues<T, N>;
+
+    fn into_iter(self) -> ArrayValues<T, N> = ArrayValues { array: self, next: 0 };
+}
+
+impl<T, N: usize> Iterator for ArrayValues<T, N> {
+    type Item = T;
+
+    fn next(&mut self) -> T? {
+        if .next == .array.len {
+            return none;
+        }
+        let value = .array.as_ptr().take(.next);
+        .next = .next + 1;
+        value
+    }
+}
+
+impl<T, N: usize> Drop for ArrayValues<T, N> {
+    /// Drops the values it hasn't given away; the array then has none left to drop.
+    fn drop(&mut self) {
+        for i in .next..self.array.len {
+            drop(.array.as_ptr().take(i));
+        }
+        .array.len = 0;
+    }
+}
+
+/// Fails if there are more than `N`.
+impl<T, N: usize, M: usize> From<[T; M]> for Array<T, N> {
+    fn from(values: [T; M]) -> Array<T, N> {
+        let mut array = Array::empty();
+        for value in values {
+            array.push(value);
+        }
+        array
+    }
+}
+
+/// A copy of each of the slice's values; fails if there are more than `N`.
+impl<T: Copy, N: usize> From<&[T]> for Array<T, N> {
+    fn from(items: &[T]) -> Array<T, N> {
+        let mut array: Array<T, N> = Array::empty();
+        for item in items {
+            array.push(item);
+        }
+        array
+    }
 }
 
 impl<T, N: usize> Drop for Array<T, N> {

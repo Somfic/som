@@ -1,0 +1,13 @@
+pub struct Map<I: Iterator, O, F: fn(I::Item) -> O> {
+    mod inner: I,
+    mod transformer: F,
+}
+
+impl<I: Iterator, O, F: fn(I::Item) -> O> Iterator for Map<I, O, F> {
+    type Item = O;
+
+    fn next(&mut self) -> O? {
+        let item = .inner.next() else return none;
+        .transformer(item)
+    }
+}
