@@ -36,15 +36,16 @@ impl Prover<'_> {
     /// but the properties its `@after`s say: `@after len + 1` keeps what was known of
     /// `list.len`, one more.
     pub(crate) fn call_changes(&mut self, func: Id<som_ast::Func>, receiver: Id<Expr>) {
-        let kept: Vec<(Place, som_ast::AfterChange)> = match self.place_of(receiver) {
-            Some(Place::Path { root, path }) => (self.afters_of(func).iter())
-                .map(|after| {
-                    let mut path = path.clone();
-                    path.push(after.prop.name.clone());
-                    (Place::Path { root, path }, after.change)
+        let afters = self.afters_of(func).to_vec();
+        let base = self.value_of(receiver, &crate::as_is).map(|(base, _)| base);
+        let ty = self.typed.expr(receiver);
+        let kept: Vec<(Place, som_ast::AfterChange)> = match base {
+            Some(base) => (afters.iter())
+                .filter_map(|after| {
+                    Some((self.property_place(base.clone(), ty, &after.prop.name)?, after.change))
                 })
                 .collect(),
-            _ => Vec::new(),
+            None => Vec::new(),
         };
         // `- 1` of what isn't known to be at least 1, `pop` of what may be empty: unknown.
         let kept: Vec<_> = (kept.into_iter())
@@ -68,6 +69,10 @@ impl Prover<'_> {
                     self.facts.forget(|p| *p == place);
                     let value = Value::place(place.clone());
                     self.facts.assume(&Cond::compare(&value, Compare::Equal, &Value::number(n)));
+                }
+                som_ast::AfterChange::Is(truth) => {
+                    self.facts.forget(|p| *p == place);
+                    self.facts.assume(&Cond::Is(place, truth));
                 }
             }
         }

@@ -132,13 +132,19 @@ impl Prover<'_> {
         if takes_self {
             return;
         }
-        for after in &self.ast.funcs[func].after {
-            let som_ast::AfterChange::Set(n) = after.change else {
+        let ty = self.typed.local(def);
+        for after in self.ast.funcs[func].after.clone() {
+            let Some(place) = self.property_place(Value::place(Place::var(def)), ty, &after.prop.name) else {
                 continue;
             };
-            let place = Place::Path { root: def, path: vec![after.prop.name.clone()] };
-            self.facts.unsigned(place.clone());
-            self.facts.assume(&Cond::compare(&Value::place(place), Compare::Equal, &Value::number(n)));
+            match after.change {
+                som_ast::AfterChange::Set(n) => {
+                    self.facts.unsigned(place.clone());
+                    self.facts.assume(&Cond::compare(&Value::place(place), Compare::Equal, &Value::number(n)));
+                }
+                som_ast::AfterChange::Is(truth) => self.facts.assume(&Cond::Is(place, truth)),
+                som_ast::AfterChange::Add(_) => {}
+            }
         }
     }
 
