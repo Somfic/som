@@ -42,6 +42,7 @@ impl<T> List<T> {
         .mem.slice(.len)
     }
 
+    @after len
     pub fn as_slice_mut(&mut self) -> &mut [T] {
         .mem.slice_mut(.len)
     }
