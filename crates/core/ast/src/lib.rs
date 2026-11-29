@@ -62,6 +62,9 @@ pub struct Ast {
     pub system: Option<SystemCondition>,
     /// Written out once every module is loaded (`som_parser::expand_reflected`).
     pub reflected: Vec<Reflected>,
+    /// Those over a generic `T`, kept once written out: a unit loaded later adds its own
+    /// structs' copies (`som_parser::expand_for_new_structs`).
+    pub generic_reflected: Vec<Reflected>,
     /// The bodies of those written out: an arm in one, written for every type, may be one
     /// some types never reach.
     pub reflected_bodies: Vec<som_base::Span>,
@@ -86,6 +89,7 @@ pub struct PerType {
 
 /// `@for (i, v) in Kind { v => i, }` over an enum's variants, or `@for f in Point { … }` over
 /// a struct's fields.
+#[derive(Clone)]
 pub struct Reflected {
     pub module: usize,
     /// `v`, or `(i, v)`.
@@ -101,6 +105,7 @@ pub struct Reflected {
     pub into: ReflectedInto,
 }
 
+#[derive(Clone, Copy)]
 pub enum ReflectedInto {
     Arms {
         expr: Id<Expr>,
@@ -209,6 +214,14 @@ impl Ast {
             unit: "".into(),
         });
         self.modules.len() - 1
+    }
+
+    /// The program's own top module: the one with no name. The standard library is loaded
+    /// before it, so it isn't the first.
+    pub fn root_module(&self) -> usize {
+        (self.modules.iter())
+            .position(|m| m.name.is_empty())
+            .unwrap_or(0)
     }
 
     /// And whether any block links libc.

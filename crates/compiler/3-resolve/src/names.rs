@@ -778,7 +778,7 @@ impl Names {
         let modules = &ast.modules;
         let std_is_program = (modules.iter())
             .find(|m| *m.name == *som_lang::PRELUDE_MODULE)
-            .is_some_and(|std| std.path == modules[0].path);
+            .is_some_and(|std| std.path == modules[ast.root_module()].path);
         (self.tests.iter().copied())
             .filter(|&test| {
                 let module = &modules[self.def(self.func(test)).module];

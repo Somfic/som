@@ -49,7 +49,7 @@ pub fn check_declarations(
     ast: &Ast,
     toolchain: &Toolchain,
 ) -> (Vec<LibraryError>, Vec<LibraryWarning>) {
-    let root = ast.modules[0].path.clone();
+    let root = ast.modules[ast.root_module()].path.clone();
     let mut headers: HashMap<String, Option<Declarations>> = HashMap::new();
     let mut errors = check_libc_declarations(ast);
     let mut warnings = Vec::new();

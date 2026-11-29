@@ -780,7 +780,7 @@ impl Walk<'_, '_> {
 fn is_entry(ast: &Ast, names: &Names, f: Id<Func>) -> bool {
     let func = &ast.funcs[f];
     let def = names.def(names.func(f));
-    let main = *func.name.name == *som_lang::ENTRY_POINT && def.module == 0;
+    let main = *func.name.name == *som_lang::ENTRY_POINT && def.module == ast.root_module();
     let in_std = crate::stdlib::contains(FilePath::new(def.span.source.identifier()));
     let offered =
         in_std && func.visibility == Visibility::Public && !is_libc_source(&def.span.source);

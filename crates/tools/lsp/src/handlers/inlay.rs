@@ -569,6 +569,7 @@ mod tests {
             .ast
             .exprs
             .iter()
+            .filter(|&(id, _)| a.ast.exprs.span(id).source.identifier() == main.to_str().unwrap())
             .filter_map(|(_, e)| match e {
                 Expr::Call { args, .. } => Some(args),
                 _ => None,
@@ -590,7 +591,10 @@ mod tests {
                       fn main() { let q = divide(17, 5, out remainder); }\n";
         std::fs::write(&main, source).unwrap();
         let a = som_driver::analyze(&main, &Default::default());
-        let out = a.ast.exprs.iter().find(|(_, e)| matches!(e, Expr::Out(_)));
+        let out = (a.ast.exprs.iter()).find(|&(id, e)| {
+            matches!(e, Expr::Out(_))
+                && a.ast.exprs.span(id).source.identifier() == main.to_str().unwrap()
+        });
         assert!(!worth_naming(&a, out.unwrap().0, "remainder"));
     }
 }

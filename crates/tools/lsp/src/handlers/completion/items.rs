@@ -423,7 +423,7 @@ pub(crate) fn module_items_with(
     for f in funcs {
         let func = &a.ast.funcs[f];
         // Nothing calls `main`, or a `@test`: the runner does.
-        if *func.name.name == *som_lang::ENTRY_POINT && module.is_none() && m == 0 || func.test {
+        if *func.name.name == *som_lang::ENTRY_POINT && module.is_none() && m == a.ast.root_module() || func.test {
             continue;
         }
         items.push(func_item(a, f, name(&func.name.name), insert));
@@ -670,7 +670,7 @@ mod tests {
             .unwrap();
         let owner = (a.ast.structs.iter())
             .map(|(s, _)| a.names.strukt(s))
-            .next()
+            .find(|&d| a.names.def(d).module == a.ast.root_module())
             .unwrap();
         let file = dir.join("main.som").to_string_lossy().into_owned();
         let viewer = viewer_at(&a, &file, text.len() - 3);
@@ -712,7 +712,7 @@ mod tests {
         };
         let owner = (a.ast.structs.iter())
             .map(|(s, _)| a.names.strukt(s))
-            .next()
+            .find(|&d| a.names.def(d).module == a.ast.root_module())
             .unwrap();
         let file = dir.join("main.som").to_string_lossy().into_owned();
         let viewer = viewer_at(&a, &file, text.len() - 3);
@@ -744,10 +744,14 @@ mod tests {
         let helper = dir.join("helper.som").to_string_lossy().into_owned();
         let main = dir.join("main.som").to_string_lossy().into_owned();
         std::fs::remove_dir_all(&dir).unwrap();
-        let s = a.ast.structs.iter().next().unwrap().0;
+        let s = (a.ast.structs.iter())
+            .map(|(s, _)| s)
+            .find(|&s| a.names.def(a.names.strukt(s)).module == a.ast.root_module())
+            .unwrap();
         let owner = a.names.strukt(s);
         let ty = a.typed.local(
             (a.ast.stmts.iter())
+                .filter(|&(id, _)| a.ast.stmts.span(id).source.identifier() == main)
                 .find_map(|(id, stmt)| match stmt {
                     Stmt::Let { name, .. } if &*name.name == "h" => a.names.local(id),
                     _ => None,
@@ -784,7 +788,7 @@ mod tests {
         let a = som_driver::analyze(&dir, &som_driver::Options::default());
         let file = main.to_string_lossy().to_string();
         let shown: Vec<(String, Option<String>, Option<String>)> =
-            (module_items(&a, 0, None, VALUE).into_iter())
+            (module_items(&a, a.ast.root_module(), None, VALUE).into_iter())
                 .filter(|i| !i.label.starts_with("Vector "))
                 .map(|i| (i.label, i.detail, i.insert_text))
                 .collect();
@@ -836,7 +840,7 @@ mod tests {
         let a = som_driver::analyze(&dir, &som_driver::Options::default());
         std::fs::remove_dir_all(&dir).unwrap();
         let shown: Vec<(String, Option<CompletionItemKind>, Option<String>, bool)> =
-            (module_items(&a, 0, None, VALUE).into_iter())
+            (module_items(&a, a.ast.root_module(), None, VALUE).into_iter())
                 .map(|i| (i.label, i.kind, i.detail, i.documentation.is_some()))
                 .collect();
         let constant = Some(CompletionItemKind::CONSTANT);
@@ -898,7 +902,9 @@ mod tests {
                       fn main() { let q = divide(17, 5, out remainder); }\n";
         std::fs::write(&main, source).unwrap();
         let a = som_driver::analyze(&main, &Default::default());
-        let divide = a.ast.funcs.iter().find(|(_, f)| &*f.name.name == "divide");
+        let divide = (a.ast.funcs.iter()).find(|&(id, f)| {
+            &*f.name.name == "divide" && a.names.def(a.names.func(id)).module == a.ast.root_module()
+        });
         let item = func_item(&a, divide.unwrap().0, "divide".into(), VALUE);
         assert_eq!(
             item.insert_text.as_deref(),

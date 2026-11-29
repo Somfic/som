@@ -81,7 +81,7 @@ pub(crate) fn suggest_imports(ast: &Ast, errors: &mut [ResolveError], options: &
         if ast.modules.iter().any(|m| *m.name == *module) {
             continue;
         }
-        let found = found.get_or_insert_with(|| importable(&ast.modules[0].path, options));
+        let found = found.get_or_insert_with(|| importable(&ast.modules[ast.root_module()].path, options));
         let Some((line, shown)) = import_line(ast, found, module, item) else {
             continue;
         };

@@ -179,14 +179,23 @@ pub fn load_with(
     // library itself, loaded once, as `som`, around an empty program in its folder (where
     // imported headers are cached, in `.build/imports/`).
     let in_std = stdlib::contains(path).then(stdlib::root).flatten();
-    let root = loader.ast.add_module(
-        "",
-        in_std.map_or_else(|| folder_of(path), Path::to_path_buf),
-    );
-    if in_std.is_some() {
-        loader.ast.modules[root].unit = som_ast::STD_UNIT.into();
-    }
+    loader.root = in_std.map_or_else(|| folder_of(path), Path::to_path_buf);
 
+    // The standard library first, so it's the same nodes, numbered the same, in every
+    // program: it's always there by its full name, `som::io::printf`, without a `use`;
+    // `use som::io;` is for naming what's in it unqualified. Its `@for`s are written out
+    // before the program is loaded, its nodes all before the program's.
+    let std = som_ast::STD_UNIT;
+    let root_folder = loader.root.clone();
+    loader.load_module(som_lang::PRELUDE_MODULE.into(), &root_folder, nowhere(), std);
+    let errors = som_parser::expand_reflected(&mut loader.ast);
+    loader.errors.extend(errors.into_iter().map(LoadError::Parse));
+    let std_structs = loader.ast.structs.len();
+
+    let root = loader.ast.add_module("", loader.root.clone());
+    if in_std.is_some() {
+        loader.ast.modules[root].unit = std.into();
+    }
     if in_std.is_none() {
         if path.is_dir() {
             loader.load_dir(root, path);
@@ -208,18 +217,13 @@ pub fn load_with(
             loader.load_module(name.join("::"), folder, nowhere(), &unit);
         }
     }
-    // The standard library is always there by its full name, `som::io::printf`, without a
-    // `use`; `use som::io;` is for naming what's in it unqualified.
-    if !loader.loaded.contains(som_lang::PRELUDE_MODULE) {
-        let std = som_ast::STD_UNIT;
-        loader.load_module(som_lang::PRELUDE_MODULE.into(), &folder_of(path), nowhere(), std);
-    }
-    // `@for v in Kind { … }`: written out now that every module, and `Kind`, is loaded.
+    // The standard library's `@for` over a generic `T`, for the program's structs too; then
+    // the program's own `@for v in Kind { … }`, now that every module, and `Kind`, is loaded.
+    let errors = som_parser::expand_for_new_structs(&mut loader.ast, std_structs);
+    loader.errors.extend(errors.into_iter().map(LoadError::Parse));
     let errors = som_parser::expand_reflected(&mut loader.ast);
+    loader.errors.extend(errors.into_iter().map(LoadError::Parse));
     targets::decide(&mut loader.ast, toolchain.target.os());
-    loader
-        .errors
-        .extend(errors.into_iter().map(LoadError::Parse));
 
     (loader.ast, loader.errors)
 }
@@ -261,6 +265,8 @@ struct Loader {
     /// Library modules whose header has been imported.
     imported: HashSet<String>,
     overlay: HashMap<PathBuf, String>,
+    /// The program's folder, where imported headers are cached.
+    root: PathBuf,
 }
 
 impl Loader {
@@ -344,7 +350,8 @@ impl Loader {
             &mut self.imported,
             &mut self.errors,
         );
-        for name in crate::headers::import(ast, module, toolchain, imported, errors) {
+        let root = &self.root;
+        for name in crate::headers::import(ast, module, root, toolchain, imported, errors) {
             self.loaded.insert(name);
         }
     }

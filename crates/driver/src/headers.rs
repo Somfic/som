@@ -43,11 +43,12 @@ pub(crate) const LIBC: &str = "c";
 pub fn import(
     ast: &mut Ast,
     module: usize,
+    root: &Path,
     toolchain: &Toolchain,
     imported: &mut HashSet<String>,
     errors: &mut Vec<LoadError>,
 ) -> Vec<String> {
-    let root = ast.modules[0].path.clone();
+    let root = root.to_path_buf();
     let blocks: Vec<usize> = ast.modules[module]
         .items
         .iter()

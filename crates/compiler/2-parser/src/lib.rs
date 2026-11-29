@@ -14,7 +14,7 @@ mod stmt;
 mod ty;
 
 pub use error::ParseError;
-pub use expand::expand_reflected;
+pub use expand::{expand_for_new_structs, expand_reflected};
 
 use som_ast::{Ast, Item, Visibility};
 use som_base::Source;
