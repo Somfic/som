@@ -95,7 +95,9 @@ impl FnBuilder<'_, '_> {
             self.test_variant(&place, OK, span.clone(), fail);
             let field = self.outcome_field(ty, OK);
             place = place.project(Projection::Field(field));
-            ty = self.outcome_inner(ty).expect("checked: only a `T!` holds a value so");
+            ty = self
+                .outcome_inner(ty)
+                .expect("checked: only a `T!` holds a value so");
         }
         // `fail …`: it failed, with what the pattern after `fail` matches.
         if let Some(failed) = info.failed {
@@ -230,7 +232,13 @@ impl FnBuilder<'_, '_> {
         }
     }
 
-    pub(super) fn test_variant(&mut self, place: &Place, variant: usize, span: som_ast::Span, fail: BlockId) {
+    pub(super) fn test_variant(
+        &mut self,
+        place: &Place,
+        variant: usize,
+        span: som_ast::Span,
+        fail: BlockId,
+    ) {
         let bool = self.l.mir.types.bool;
         let tag_place = place.clone().project(Projection::Field(0));
         let tag_ty = self.place_ty(&tag_place);

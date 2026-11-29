@@ -37,12 +37,10 @@ pub(crate) fn describe(a: &Analysis, def: DefId) -> String {
         | DefKind::Out(_)
         | DefKind::Result(_)
         | DefKind::Binding(_)
-        | DefKind::ClosureParam { .. } => {
-            match a.typed.try_local(def) {
-                Some(t) => format!("{}: {}", d.name, ty(a, t)),
-                None => d.name.to_string(),
-            }
-        }
+        | DefKind::ClosureParam { .. } => match a.typed.try_local(def) {
+            Some(t) => format!("{}: {}", d.name, ty(a, t)),
+            None => d.name.to_string(),
+        },
         DefKind::Const(c) => const_text(a, def, *c),
         DefKind::TypeParam { .. }
         | DefKind::TraitParam { .. }
@@ -230,7 +228,10 @@ pub(crate) fn signature_with(a: &Analysis, f: Id<Func>, subst: &[(DefId, TypeId)
         String::new()
     } else if subst.is_empty() && a.typed.failures.sets.contains_key(&f) {
         // What it fails with, spelled out: `-> i64!(NotFound, ParseError)`.
-        format!(" -> {}", som_typeck::failures::returns_text(&a.typed, &a.names, f))
+        format!(
+            " -> {}",
+            som_typeck::failures::returns_text(&a.typed, &a.names, f)
+        )
     } else {
         format!(
             " -> {}",

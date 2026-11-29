@@ -2,8 +2,8 @@
 //! ownership is explicit; generic functions are monomorphized, so types are concrete.
 
 pub mod dataflow;
-mod layout;
 mod display;
+mod layout;
 mod validate;
 
 pub use layout::{Layout, layout};

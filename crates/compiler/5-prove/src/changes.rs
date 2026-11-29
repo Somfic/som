@@ -36,11 +36,20 @@ impl Prover<'_> {
     /// After `receiver.method(…)` taking `&mut self`: what's known of `receiver` is forgotten,
     /// but the properties its `@effect`s and `@unchanged`s say: `@effect .len += 1` keeps
     /// what was known of `list.len`, one more.
-    pub(crate) fn call_changes(&mut self, call: Id<Expr>, func: Id<som_ast::Func>, receiver: Id<Expr>, args: &[Id<Expr>]) {
+    pub(crate) fn call_changes(
+        &mut self,
+        call: Id<Expr>,
+        func: Id<som_ast::Func>,
+        receiver: Id<Expr>,
+        args: &[Id<Expr>],
+    ) {
         let (owner, effects) = self.effects_of(func);
         let base = self.value_of(receiver, &crate::as_is).map(|(base, _)| base);
         let mut given = vec![base.clone()];
-        given.extend(args.iter().map(|&a| self.value_of(a, &crate::as_is).map(|(v, _)| v)));
+        given.extend(
+            args.iter()
+                .map(|&a| self.value_of(a, &crate::as_is).map(|(v, _)| v)),
+        );
         let binds = self.effect_binds(owner, given, call);
         let ty = self.typed.expr(receiver);
         let kept: Vec<(Place, Change)> = match &base {
@@ -57,7 +66,11 @@ impl Prover<'_> {
             .filter(|(place, change)| match change {
                 Change::Shift(n) if *n < 0 => {
                     let value = Value::place(place.clone());
-                    self.facts.holds(&Cond::compare(&value, Compare::GreaterOrEqual, &Value::number(-n)))
+                    self.facts.holds(&Cond::compare(
+                        &value,
+                        Compare::GreaterOrEqual,
+                        &Value::number(-n),
+                    ))
                 }
                 _ => true,
             })
@@ -79,7 +92,10 @@ impl Prover<'_> {
 
     /// `func`'s `@effect`s and `@unchanged`s, with the function whose parameters they name:
     /// its own, or for an implementation of a trait's method, the trait's.
-    pub(crate) fn effects_of(&self, func: Id<som_ast::Func>) -> (Id<som_ast::Func>, Vec<som_ast::Effect>) {
+    pub(crate) fn effects_of(
+        &self,
+        func: Id<som_ast::Func>,
+    ) -> (Id<som_ast::Func>, Vec<som_ast::Effect>) {
         let own = &self.ast.funcs[func].effects;
         if !own.is_empty() {
             return (func, own.clone());
@@ -92,12 +108,22 @@ impl Prover<'_> {
 
     /// What `owner`'s parameters are at a call, given in order, and its generic values, from
     /// `call`'s type arguments: what its `@effect .len = N` is in.
-    pub(crate) fn effect_binds(&mut self, owner: Id<som_ast::Func>, given: Vec<Option<Value<Place>>>, call: Id<Expr>) -> Vec<(DefId, Value<Place>)> {
+    pub(crate) fn effect_binds(
+        &mut self,
+        owner: Id<som_ast::Func>,
+        given: Vec<Option<Value<Place>>>,
+        call: Id<Expr>,
+    ) -> Vec<(DefId, Value<Place>)> {
         let type_args = self.typed.type_args(call).to_vec();
         self.binds_with(owner, given, &type_args)
     }
 
-    pub(crate) fn binds_with(&mut self, owner: Id<som_ast::Func>, given: Vec<Option<Value<Place>>>, type_args: &[som_typeck::TypeId]) -> Vec<(DefId, Value<Place>)> {
+    pub(crate) fn binds_with(
+        &mut self,
+        owner: Id<som_ast::Func>,
+        given: Vec<Option<Value<Place>>>,
+        type_args: &[som_typeck::TypeId],
+    ) -> Vec<(DefId, Value<Place>)> {
         let mut binds: Vec<(DefId, Value<Place>)> = (self.names.params(owner).iter().copied())
             .zip(given)
             .filter_map(|(def, value)| Some((def, value?)))
@@ -113,9 +139,18 @@ impl Prover<'_> {
 
     /// What `change` does, with its expressions worked out from `binds`; `None` if one can't
     /// be, so the property is forgotten.
-    pub(crate) fn change(&mut self, change: som_ast::EffectChange, binds: &[(DefId, Value<Place>)]) -> Option<Change> {
+    pub(crate) fn change(
+        &mut self,
+        change: som_ast::EffectChange,
+        binds: &[(DefId, Value<Place>)],
+    ) -> Option<Change> {
         let binds = binds.to_vec();
-        let subst = move |def: DefId| binds.iter().find(|(d, _)| *d == def).map(|(_, v)| v.clone());
+        let subst = move |def: DefId| {
+            binds
+                .iter()
+                .find(|(d, _)| *d == def)
+                .map(|(_, v)| v.clone())
+        };
         Some(match change {
             som_ast::EffectChange::Add(n) => Change::Shift(n),
             som_ast::EffectChange::Set(n) => Change::Set(Value::number(n)),
@@ -138,7 +173,8 @@ impl Prover<'_> {
             Change::Shift(n) => self.facts.shift(&place, n),
             Change::Set(value) => {
                 self.facts.forget(|p| *p == place);
-                self.facts.assume(&Cond::compare(&Value::place(place), Compare::Equal, &value));
+                self.facts
+                    .assume(&Cond::compare(&Value::place(place), Compare::Equal, &value));
             }
             Change::Is(truth) => {
                 self.facts.forget(|p| *p == place);
@@ -154,7 +190,11 @@ impl Prover<'_> {
     /// each `continue`, until what's kept all holds. `enter` assumes what's known at the start
     /// of each time round, a `while`'s condition. `slot < cap` before a loop doing
     /// `slot = (slot + 1) % cap` holds in it.
-    pub(crate) fn loop_invariants(&mut self, body: &[Id<Stmt>], enter: &dyn Fn(&mut Self)) -> Vec<Cond<Place>> {
+    pub(crate) fn loop_invariants(
+        &mut self,
+        body: &[Id<Stmt>],
+        enter: &dyn Fn(&mut Self),
+    ) -> Vec<Cond<Place>> {
         let before = self.facts.clone();
         self.forget_changed_in(body);
         let base = self.facts.clone();
@@ -328,13 +368,20 @@ impl Prover<'_> {
     /// The number `value` adds to `place`, if it's `place` plus a number not below 0.
     /// `x - n` of place `x`, `n` a number above 0: `n`.
     pub(crate) fn taken(&self, value: Id<Expr>, place: &Place) -> Option<i128> {
-        let Expr::Binary { op: BinOp::Subtract, lhs, rhs } = self.ast.exprs[value] else {
+        let Expr::Binary {
+            op: BinOp::Subtract,
+            lhs,
+            rhs,
+        } = self.ast.exprs[value]
+        else {
             return None;
         };
         let &Expr::Int(n) = &self.ast.exprs[rhs] else {
             return None;
         };
-        (self.place_of(lhs).as_ref() == Some(place)).then_some(n).filter(|&n| n > 0)
+        (self.place_of(lhs).as_ref() == Some(place))
+            .then_some(n)
+            .filter(|&n| n > 0)
     }
 
     /// Whether `value` reads `place`, or what it's in or holds.

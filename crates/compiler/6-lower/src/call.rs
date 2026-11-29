@@ -34,7 +34,12 @@ impl FnBuilder<'_, '_> {
     /// `callee(args)`, of what's at place `callee`: a call of the function its type names, if
     /// it's a function's own type; of a closure's body, given the closure; or else through
     /// the address it holds.
-    pub(super) fn call_value(&mut self, callee: Place, call: Id<Expr>, args: &[Id<Expr>]) -> Rvalue {
+    pub(super) fn call_value(
+        &mut self,
+        callee: Place,
+        call: Id<Expr>,
+        args: &[Id<Expr>],
+    ) -> Rvalue {
         let callee_ty = self.place_ty(&callee);
         let span = self.span(call);
         // Lent before the arguments are worked out, as a method's `self` is.
@@ -46,8 +51,7 @@ impl FnBuilder<'_, '_> {
             }
             None => None,
         };
-        let given: Vec<(Operand, TypeId, Span)> =
-            args.iter().map(|&a| self.argument(a)).collect();
+        let given: Vec<(Operand, TypeId, Span)> = args.iter().map(|&a| self.argument(a)).collect();
         let mut args: Vec<Operand> = (given.into_iter())
             .map(|(arg, ty, span)| self.reborrow(arg, ty, span))
             .collect();
@@ -171,13 +175,17 @@ impl FnBuilder<'_, '_> {
         let Ty::Ref { to: element, .. } = *self.l.mir.types.get(lent) else {
             unreachable!("checked: what it lends is a reference")
         };
-        let def = (self.l.names.lang_func(som_lang::LangFunc::Copies)).expect("checked: std has it");
+        let def =
+            (self.l.names.lang_func(som_lang::LangFunc::Copies)).expect("checked: std has it");
         let DefKind::Func(copies) = self.l.names.def(def).kind else {
             unreachable!("a function")
         };
         let func = self.l.instance(copies, vec![made, element]);
         let wrapped = self.l.mir.funcs[func].ret;
-        let call = Rvalue::Call { func, args: vec![value] };
+        let call = Rvalue::Call {
+            func,
+            args: vec![value],
+        };
         let value = self.temp_read(wrapped, call, span.clone());
         (value, wrapped, span)
     }

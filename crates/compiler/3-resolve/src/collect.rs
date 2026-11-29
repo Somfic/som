@@ -308,7 +308,9 @@ impl<'a> Resolver<'a> {
             methods: block.methods.clone(),
             types,
             blanket,
-            uses: (block.uses.iter()).flat_map(|u| u.names.iter().cloned()).collect(),
+            uses: (block.uses.iter())
+                .flat_map(|u| u.names.iter().cloned())
+                .collect(),
         });
         self.collect_impl_consts(block, owner);
         if let Some(owner) = owner {

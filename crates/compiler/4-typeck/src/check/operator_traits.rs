@@ -87,7 +87,8 @@ impl Checker<'_> {
         }
         // A number on the left: its own operator, unless what's on the right isn't a number,
         // `0.5 * v`.
-        let number = |c: &Self, ty: TypeId| c.has_builtin(ty, lang) || matches!(c.u.get(ty), Ty::Var(_));
+        let number =
+            |c: &Self, ty: TypeId| c.has_builtin(ty, lang) || matches!(c.u.get(ty), Ty::Var(_));
         if number(self, base) && (number(self, rhs) || matches!(self.u.get(rhs), Ty::Error)) {
             return None;
         }
@@ -331,7 +332,8 @@ impl Checker<'_> {
             let params = info.params.clone();
             let mut bound = vec![None; params.len()];
             let u = &self.u;
-            let fits = impls::match_type(&u.table, target, ty, &params, &mut bound, &|t| u.shallow(t));
+            let fits =
+                impls::match_type(&u.table, target, ty, &params, &mut bound, &|t| u.shallow(t));
             if !fits && !self.u.could_fit(target, ty) {
                 continue;
             }

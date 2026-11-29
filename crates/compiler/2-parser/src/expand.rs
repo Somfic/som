@@ -90,7 +90,11 @@ impl Parser<'_> {
                     written.extend(element.iter().cloned());
                 } else if index.as_ref().is_some_and(is) {
                     // `(i, v)`: the element's place in the list.
-                    written.push(Token { kind: TokenKind::Int, text: i.to_string().into(), span: token.span.clone() });
+                    written.push(Token {
+                        kind: TokenKind::Int,
+                        text: i.to_string().into(),
+                        span: token.span.clone(),
+                    });
                 } else {
                     written.push(token.clone());
                 }
@@ -104,7 +108,10 @@ impl Parser<'_> {
 
     /// `name in [a, b]`, `(i, name) in [a, b]` or `name in 0..4`, after `@for`: the index's
     /// name, if there is one, the element's, and each element's tokens.
-    fn parse_for_header(&mut self, keyword: Span) -> Option<(Option<Ident>, Ident, Vec<Vec<Token>>)> {
+    fn parse_for_header(
+        &mut self,
+        keyword: Span,
+    ) -> Option<(Option<Ident>, Ident, Vec<Vec<Token>>)> {
         let (index, name) = match self.eat(TokenKind::OpenParen) {
             true => {
                 let index = self.parse_ident("a name for each element's index")?;
@@ -330,7 +337,11 @@ fn fold_idents(tokens: Vec<Token>) -> Vec<Token> {
             }
             TokenKind::Builtin if *t.text == *Builtin::Ident.name() && pending.is_empty() => {
                 if let Some((name, close)) = joined_ident(&tokens, k) {
-                    out.push(Token { kind: TokenKind::Ident, text: name.into(), span: t.span.clone() });
+                    out.push(Token {
+                        kind: TokenKind::Ident,
+                        text: name.into(),
+                        span: t.span.clone(),
+                    });
                     k = close + 1;
                     continue;
                 }
@@ -370,7 +381,9 @@ pub fn expand_reflected(ast: &mut Ast) -> Vec<ParseError> {
     let mut reflected = std::mem::take(&mut ast.reflected);
     // Later positions first, so earlier ones stay where they are.
     reflected.sort_by_key(|r| match r.into {
-        ReflectedInto::Arms { expr, at } | ReflectedInto::Fields { expr, at } => std::cmp::Reverse((expr.id, at)),
+        ReflectedInto::Arms { expr, at } | ReflectedInto::Fields { expr, at } => {
+            std::cmp::Reverse((expr.id, at))
+        }
         ReflectedInto::Stmts { stmt } => std::cmp::Reverse((usize::MAX, stmt.id)),
     });
     for r in reflected {
@@ -426,7 +439,10 @@ pub fn expand_reflected(ast: &mut Ast) -> Vec<ParseError> {
                     ReflectedInto::Fields { expr, at } => {
                         let (fields, field_errors) = parse_fields(ast, r.module, written);
                         errors.extend(field_errors);
-                        if let Expr::Construct { fields: existing, .. } = ast.exprs.get_mut(expr) {
+                        if let Expr::Construct {
+                            fields: existing, ..
+                        } = ast.exprs.get_mut(expr)
+                        {
                             let fields = not_given(existing, fields);
                             existing.splice(at.min(existing.len())..at.min(existing.len()), fields);
                         }
@@ -578,7 +594,11 @@ fn parse_arms(ast: &mut Ast, module: usize, tokens: Vec<Token>) -> (Vec<Arm>, Ve
 }
 
 /// `tokens` parsed as a constructor's fields, `x: 1, y: 2,`.
-fn parse_fields(ast: &mut Ast, module: usize, tokens: Vec<Token>) -> (Vec<(Ident, Id<Expr>)>, Vec<ParseError>) {
+fn parse_fields(
+    ast: &mut Ast,
+    module: usize,
+    tokens: Vec<Token>,
+) -> (Vec<(Ident, Id<Expr>)>, Vec<ParseError>) {
     let mut parser = Parser::new(tokens, ast, module);
     parser.skip_trivia();
     let mut fields = Vec::new();
@@ -586,7 +606,10 @@ fn parse_fields(ast: &mut Ast, module: usize, tokens: Vec<Token>) -> (Vec<(Ident
         let Some(name) = parser.parse_ident("a constructor field name") else {
             break;
         };
-        if parser.expect(TokenKind::Colon, "`:` and the field's value").is_none() {
+        if parser
+            .expect(TokenKind::Colon, "`:` and the field's value")
+            .is_none()
+        {
             break;
         }
         let Some(value) = parser.parse_expr() else {
@@ -602,7 +625,10 @@ fn parse_fields(ast: &mut Ast, module: usize, tokens: Vec<Token>) -> (Vec<(Ident
 
 /// Of `written`, the fields `given` doesn't have: one given by name comes before the
 /// reflection's.
-fn not_given(given: &[(Ident, Id<Expr>)], written: Vec<(Ident, Id<Expr>)>) -> Vec<(Ident, Id<Expr>)> {
+fn not_given(
+    given: &[(Ident, Id<Expr>)],
+    written: Vec<(Ident, Id<Expr>)>,
+) -> Vec<(Ident, Id<Expr>)> {
     (written.into_iter())
         .filter(|(name, _)| !given.iter().any(|(g, _)| g.name == name.name))
         .collect()
@@ -635,19 +661,36 @@ fn expand_per_type_construct(
         if k == 0 {
             errors.extend(field_errors);
         }
-        let Expr::Construct { ty, args, fields, base } = &ast.exprs[expr] else {
+        let Expr::Construct {
+            ty,
+            args,
+            fields,
+            base,
+        } = &ast.exprs[expr]
+        else {
             break;
         };
         let mut all = fields.clone();
         let new_fields = not_given(&all, new_fields);
         all.splice(at.min(all.len())..at.min(all.len()), new_fields);
-        let copy = Expr::Construct { ty: ty.clone(), args: args.clone(), fields: all, base: *base };
+        let copy = Expr::Construct {
+            ty: ty.clone(),
+            args: args.clone(),
+            fields: all,
+            base: *base,
+        };
         let span = ast.exprs.span(expr).clone();
         let copy = ast.exprs.alloc(copy, span);
         ast.constructs_of.insert(copy, s);
         copies.push((s, copy));
     }
-    ast.per_type_constructs.insert(expr, PerType { of: r.of.clone(), arms: copies });
+    ast.per_type_constructs.insert(
+        expr,
+        PerType {
+            of: r.of.clone(),
+            arms: copies,
+        },
+    );
 }
 
 /// `tokens` parsed as statements: a block of them.
@@ -687,7 +730,9 @@ fn parse_block(
 /// Each field's or variant's name: what `@name(f)` is in its copy.
 fn element_names(s: &Struct) -> Vec<String> {
     match s.is_enum() {
-        true => (s.variants().iter()).map(|v| v.name.name.to_string()).collect(),
+        true => (s.variants().iter())
+            .map(|v| v.name.name.to_string())
+            .collect(),
         false => (s.fields.iter()).map(|f| f.name.name.to_string()).collect(),
     }
 }
@@ -735,7 +780,9 @@ fn text_copy(
                 let solid: Vec<usize> = (0..tokens.len())
                     .filter(|&k| !tokens[k].kind.is_trivia())
                     .collect();
-                if solid.first().is_some_and(|&k| name_of(&tokens, k, element) == solid.last().copied())
+                if solid
+                    .first()
+                    .is_some_and(|&k| name_of(&tokens, k, element) == solid.last().copied())
                     && solid.len() == 4
                 {
                     out.push_str(name);
@@ -811,7 +858,11 @@ fn own_struct(ast: &Ast, within: Id<Struct>, ty: Id<TypeExpr>) -> Option<Id<Stru
     let qualifier = qualifier.join("::");
     let module_of = |s: Id<Struct>| {
         (ast.modules.iter().enumerate())
-            .find(|(_, m)| m.items.iter().any(|i| matches!(i, som_ast::Item::Struct(x) if *x == s)))
+            .find(|(_, m)| {
+                m.items
+                    .iter()
+                    .any(|i| matches!(i, som_ast::Item::Struct(x) if *x == s))
+            })
             .map(|(k, _)| k)
     };
     let found: Vec<(usize, Id<Struct>)> = (ast.modules.iter().enumerate())
@@ -850,9 +901,14 @@ fn field_seen(ast: &Ast, r: &Reflected, s: Id<Struct>, i: usize) -> bool {
     let field = &ast.structs[s].fields[i];
     match field.visibility {
         som_ast::Visibility::Public => true,
-        som_ast::Visibility::Module => (ast.modules.get(r.module))
-            .is_some_and(|m| m.items.iter().any(|item| matches!(item, som_ast::Item::Struct(x) if *x == s))),
-        som_ast::Visibility::Private => field.name.span.source.identifier() == r.body.source.identifier(),
+        som_ast::Visibility::Module => (ast.modules.get(r.module)).is_some_and(|m| {
+            m.items
+                .iter()
+                .any(|item| matches!(item, som_ast::Item::Struct(x) if *x == s))
+        }),
+        som_ast::Visibility::Private => {
+            field.name.span.source.identifier() == r.body.source.identifier()
+        }
     }
 }
 
@@ -893,10 +949,17 @@ impl Shape {
             None => binder.to_string(),
             Some((name, VariantKind::Unit)) => name.clone(),
             Some((name, VariantKind::Tuple)) => {
-                format!("{name}({})", self.fields.iter().map(bind).collect::<Vec<_>>().join(", "))
+                format!(
+                    "{name}({})",
+                    self.fields.iter().map(bind).collect::<Vec<_>>().join(", ")
+                )
             }
             Some((name, VariantKind::Named)) => {
-                let fields: Vec<String> = self.fields.iter().map(|f| format!("{f}: {}", bind(f))).collect();
+                let fields: Vec<String> = self
+                    .fields
+                    .iter()
+                    .map(|f| format!("{f}: {}", bind(f)))
+                    .collect();
                 format!("{name} {{ {} }}", fields.join(", "))
             }
         }
@@ -919,12 +982,19 @@ fn variant_shape(ast: &Ast, r: &Reflected, s: Id<Struct>, i: usize) -> Shape {
             .filter(|&(k, _)| !r.seen_only || field_seen(ast, r, s, k))
             .map(|(_, f)| f.name.name.to_string())
             .collect();
-        return Shape { variant: None, fields };
+        return Shape {
+            variant: None,
+            fields,
+        };
     }
     let variant = &strukt.variants()[i];
     let fields = match variant.kind {
         VariantKind::Tuple => (0..variant.fields.len()).map(|k| k.to_string()).collect(),
-        _ => variant.fields.iter().map(|f| f.name.name.to_string()).collect(),
+        _ => variant
+            .fields
+            .iter()
+            .map(|f| f.name.name.to_string())
+            .collect(),
     };
     Shape {
         variant: Some((variant.name.name.to_string(), variant.kind)),
@@ -976,15 +1046,23 @@ fn fields_for(body: &[Token], at: usize, element: &Ident) -> Option<(Box<str>, u
 
 /// `inner`, the body of `@for f in v`, for field `name`: `b.f` written as what `b` holds
 /// there (`x.f` of anything else as `x.name`), and `@name(f)` as its name.
-fn field_copy(inner: &[Token], field: &str, name: &str, shape: &Shape, binders: &[Box<str>]) -> Vec<Token> {
+fn field_copy(
+    inner: &[Token],
+    field: &str,
+    name: &str,
+    shape: &Shape,
+    binders: &[Box<str>],
+) -> Vec<Token> {
     let mut out = Vec::new();
     let mut k = 0;
     while k < inner.len() {
         let t = &inner[k];
         // `x.f`.
         if t.kind == TokenKind::Ident
-            && let Some(dot) = significant(inner, k + 1).filter(|&d| inner[d].kind == TokenKind::Dot)
-            && let Some(f) = significant(inner, dot + 1).filter(|&f| inner[f].kind == TokenKind::Ident && *inner[f].text == *field)
+            && let Some(dot) =
+                significant(inner, k + 1).filter(|&d| inner[d].kind == TokenKind::Dot)
+            && let Some(f) = significant(inner, dot + 1)
+                .filter(|&f| inner[f].kind == TokenKind::Ident && *inner[f].text == *field)
         {
             let text = match binders.iter().any(|b| **b == *t.text) {
                 true => shape.field_of(&t.text, name),
@@ -997,11 +1075,17 @@ fn field_copy(inner: &[Token], field: &str, name: &str, shape: &Shape, binders: 
         // `@name(f)`.
         if t.kind == TokenKind::Builtin
             && *t.text == *Builtin::Name.name()
-            && let Some(open) = significant(inner, k + 1).filter(|&o| inner[o].kind == TokenKind::OpenParen)
+            && let Some(open) =
+                significant(inner, k + 1).filter(|&o| inner[o].kind == TokenKind::OpenParen)
             && let Some(f) = significant(inner, open + 1).filter(|&f| *inner[f].text == *field)
-            && let Some(close) = significant(inner, f + 1).filter(|&c| inner[c].kind == TokenKind::CloseParen)
+            && let Some(close) =
+                significant(inner, f + 1).filter(|&c| inner[c].kind == TokenKind::CloseParen)
         {
-            out.push(Token { kind: TokenKind::Text, text: format!("\"{name}\"").into(), span: t.span.clone() });
+            out.push(Token {
+                kind: TokenKind::Text,
+                text: format!("\"{name}\"").into(),
+                span: t.span.clone(),
+            });
             k = close + 1;
             continue;
         }
@@ -1015,7 +1099,10 @@ fn field_copy(inner: &[Token], field: &str, name: &str, shape: &Shape, binders: 
 fn retokened(text: &str, span: &som_base::Span) -> Vec<Token> {
     (lex(Arc::new(Source::from_raw(text))).into_iter())
         .filter(|t| t.kind != TokenKind::Eof)
-        .map(|t| Token { span: span.clone(), ..t })
+        .map(|t| Token {
+            span: span.clone(),
+            ..t
+        })
         .collect()
 }
 
@@ -1032,27 +1119,46 @@ fn body_tokens(r: &Reflected) -> Vec<Token> {
         .collect()
 }
 
-fn write_copies(ast: &Ast, r: &Reflected, body: &[Token], s: Id<Struct>) -> Result<Vec<Token>, ParseError> {
+fn write_copies(
+    ast: &Ast,
+    r: &Reflected,
+    body: &[Token],
+    s: Id<Struct>,
+) -> Result<Vec<Token>, ParseError> {
     let (elements, names) = match r.leaves && !ast.structs[s].is_enum() {
         true => {
             let mut paths = Vec::new();
             leaves(ast, s, "", &mut paths, 0);
             (paths.clone(), paths)
         }
-        false => (element_texts(&ast.structs[s]), element_names(&ast.structs[s])),
+        false => (
+            element_texts(&ast.structs[s]),
+            element_names(&ast.structs[s]),
+        ),
     };
     // Among a `match`'s arms, a struct is one variant, matching all of it.
     let arms = matches!(r.into, ReflectedInto::Arms { .. });
     let one_shape = arms && !ast.structs[s].is_enum();
     let (elements, names) = match one_shape {
-        true => (vec!["_".to_string()], vec![ast.structs[s].name.name.to_string()]),
+        true => (
+            vec!["_".to_string()],
+            vec![ast.structs[s].name.name.to_string()],
+        ),
         false => (elements, names),
     };
     // In a `@pub_fields` implementation: only the fields seen from it.
     let (elements, names) = match r.seen_only && !ast.structs[s].is_enum() && !one_shape {
         true => {
-            let seen: Vec<bool> = (0..ast.structs[s].fields.len()).map(|i| field_seen(ast, r, s, i)).collect();
-            let keep = |all: Vec<String>| all.into_iter().zip(&seen).filter(|(_, s)| **s).map(|(e, _)| e).collect();
+            let seen: Vec<bool> = (0..ast.structs[s].fields.len())
+                .map(|i| field_seen(ast, r, s, i))
+                .collect();
+            let keep = |all: Vec<String>| {
+                all.into_iter()
+                    .zip(&seen)
+                    .filter(|(_, s)| **s)
+                    .map(|(e, _)| e)
+                    .collect()
+            };
             (keep(elements), keep(names))
         }
         false => (elements, names),
@@ -1082,7 +1188,13 @@ fn write_copies(ast: &Ast, r: &Reflected, body: &[Token], s: Id<Struct>) -> Resu
                 && let Some((field, open, close)) = fields_for(&body, at - 1, element)
             {
                 for name in &shape.fields {
-                    written.extend(field_copy(&body[open + 1..close], &field, name, shape, &binders));
+                    written.extend(field_copy(
+                        &body[open + 1..close],
+                        &field,
+                        name,
+                        shape,
+                        &binders,
+                    ));
                 }
                 at = close + 1;
                 continue;
@@ -1110,7 +1222,8 @@ fn write_copies(ast: &Ast, r: &Reflected, body: &[Token], s: Id<Struct>) -> Resu
             }
             // Text: `{@name(f)}` and `{p.f}` in it are written out too.
             if token.kind == TokenKind::Text
-                && let Some(text) = text_copy(token, element, &names[i], pattern, index.map(|n| (n, i)))
+                && let Some(text) =
+                    text_copy(token, element, &names[i], pattern, index.map(|n| (n, i)))
             {
                 written.push(text);
                 continue;

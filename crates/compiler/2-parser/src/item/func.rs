@@ -253,10 +253,16 @@ impl Parser<'_> {
         let at = self.current_span();
         if self.eat(TokenKind::Equals) {
             // A value parameter's is a value: `N: usize = 3`.
-            default = Some(match ty.is_some() && matches!(self.peek(), TokenKind::Int | TokenKind::True | TokenKind::False) {
-                true => self.parse_value_expr("a default")?,
-                false => self.parse_type()?,
-            });
+            default = Some(
+                match ty.is_some()
+                    && matches!(
+                        self.peek(),
+                        TokenKind::Int | TokenKind::True | TokenKind::False
+                    ) {
+                    true => self.parse_value_expr("a default")?,
+                    false => self.parse_type()?,
+                },
+            );
             if !with_defaults {
                 self.error_at(
                     at.clone(),
@@ -298,7 +304,10 @@ impl Parser<'_> {
         let (args, assoc) = self.parse_bound_args()?;
         let span = self.span_from(&start);
         let as_type = (on == BoundOn::Type).then(|| {
-            let named = som_ast::TypeExpr::Named { path: trait_.clone(), args: args.clone() };
+            let named = som_ast::TypeExpr::Named {
+                path: trait_.clone(),
+                args: args.clone(),
+            };
             self.ast.types.alloc(named, span.clone())
         });
         Some(Bound {
@@ -328,7 +337,10 @@ impl Parser<'_> {
             }
             Some(())
         })?;
-        self.expect(TokenKind::GreaterThan, "a closing angle bracket for the bound's arguments")?;
+        self.expect(
+            TokenKind::GreaterThan,
+            "a closing angle bracket for the bound's arguments",
+        )?;
         Some((args, assoc))
     }
 

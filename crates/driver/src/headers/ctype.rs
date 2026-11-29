@@ -278,7 +278,9 @@ impl Converter {
         // A function pointer, `void (*)(int, void *)`: the function type, `fn(i32, *)`, so
         // what's given is checked; `*` where som can't say what it takes.
         if text.contains('(') {
-            return Ok(self.function_pointer(text).unwrap_or_else(|| POINTER.into()));
+            return Ok(self
+                .function_pointer(text)
+                .unwrap_or_else(|| POINTER.into()));
         }
         if let Some(pointee) = text.strip_suffix('*') {
             return Ok(self.pointer(pointee, constant));
@@ -553,7 +555,10 @@ mod tests {
         assert_eq!(c.ty("rsize_t").unwrap(), "usize");
         assert_eq!(c.ty("unsigned long").unwrap(), "u64");
         assert_eq!(c.ty("void (*)(int)").unwrap(), "fn(i32)");
-        assert_eq!(c.ty("int (*)(const void *, const void *)").unwrap(), "fn(*, *) -> i32");
+        assert_eq!(
+            c.ty("int (*)(const void *, const void *)").unwrap(),
+            "fn(*, *) -> i32"
+        );
         assert_eq!(c.ty("void (*)(int, ...)").unwrap(), "*");
         assert_eq!(c.ty("enum Mode").unwrap(), "i32");
         c.typedefs.insert("Handle".into(), "struct opaque *".into());

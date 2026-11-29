@@ -49,7 +49,9 @@ impl Prover<'_> {
                     None => self.loops.len().saturating_sub(1)..self.loops.len(),
                     Some(_) => 0..self.loops.len(),
                 };
-                self.loops[frames].iter_mut().for_each(|frame| frame.continues.push(facts.clone()));
+                self.loops[frames]
+                    .iter_mut()
+                    .for_each(|frame| frame.continues.push(facts.clone()));
             }
             Stmt::Break(label) => {
                 let facts = self.facts.clone();
@@ -57,7 +59,9 @@ impl Prover<'_> {
                     None => self.loops.len().saturating_sub(1)..self.loops.len(),
                     Some(_) => 0..self.loops.len(),
                 };
-                self.loops[frames].iter_mut().for_each(|frame| frame.breaks.push(facts.clone()));
+                self.loops[frames]
+                    .iter_mut()
+                    .for_each(|frame| frame.breaks.push(facts.clone()));
             }
             Stmt::Let { value, .. } => {
                 self.expr(*value);
@@ -200,7 +204,10 @@ impl Prover<'_> {
             if matches!(change, crate::changes::Change::Set(_)) {
                 self.facts.unsigned(place.clone());
             }
-            if matches!(change, crate::changes::Change::Set(_) | crate::changes::Change::Is(_)) {
+            if matches!(
+                change,
+                crate::changes::Change::Set(_) | crate::changes::Change::Is(_)
+            ) {
                 self.apply(place, change);
             }
         }
@@ -208,13 +215,23 @@ impl Prover<'_> {
 
     /// The function that makes `value`, with its arguments and type arguments: a call, or
     /// a conversion through `From`, to the implementation's `from`.
-    fn maker(&mut self, value: Id<Expr>) -> Option<(Id<Func>, Vec<Option<Value<Place>>>, Vec<som_typeck::TypeId>)> {
+    fn maker(
+        &mut self,
+        value: Id<Expr>,
+    ) -> Option<(Id<Func>, Vec<Option<Value<Place>>>, Vec<som_typeck::TypeId>)> {
         if let Some((_, &[target, source, ..])) = self.typed.conversion(value) {
             let from = self.names.lang(som_lang::LangTrait::From)?;
-            let (index, impl_args) =
-                som_typeck::traits::find_impl(&self.typed.impls, &self.typed.table, from, target, &[source], &|t| t)?;
-            let method = (self.typed.impls[index].methods.iter().copied())
-                .find(|&m| Some(&*self.ast.funcs[m].name.name) == som_lang::LangTrait::From.method())?;
+            let (index, impl_args) = som_typeck::traits::find_impl(
+                &self.typed.impls,
+                &self.typed.table,
+                from,
+                target,
+                &[source],
+                &|t| t,
+            )?;
+            let method = (self.typed.impls[index].methods.iter().copied()).find(|&m| {
+                Some(&*self.ast.funcs[m].name.name) == som_lang::LangTrait::From.method()
+            })?;
             let given = vec![self.value_of(value, &as_is).map(|(v, _)| v)];
             return Some((method, given, impl_args));
         }
@@ -225,7 +242,10 @@ impl Prover<'_> {
             return None;
         };
         let args = args.clone();
-        let given = args.iter().map(|&a| self.value_of(a, &as_is).map(|(v, _)| v)).collect();
+        let given = args
+            .iter()
+            .map(|&a| self.value_of(a, &as_is).map(|(v, _)| v))
+            .collect();
         Some((func, given, self.typed.type_args(value).to_vec()))
     }
 
@@ -261,7 +281,8 @@ impl Prover<'_> {
         }
         if let Some((known, needs)) = self.value_of(value, &as_is) {
             if self.all_hold(&needs) {
-                self.facts.assume(&Cond::compare(&local, Compare::Equal, &known));
+                self.facts
+                    .assume(&Cond::compare(&local, Compare::Equal, &known));
             }
             return;
         }
@@ -271,7 +292,12 @@ impl Prover<'_> {
     /// `slot = hash % capacity`: below `capacity`, which the check of its divisor has said
     /// isn't 0.
     pub(crate) fn learn_remainder(&mut self, place: Place, value: Id<Expr>) {
-        let Expr::Binary { op: BinOp::Modulo, rhs, .. } = self.ast.exprs[value] else {
+        let Expr::Binary {
+            op: BinOp::Modulo,
+            rhs,
+            ..
+        } = self.ast.exprs[value]
+        else {
             return;
         };
         if !self.is_unsigned(value) {
@@ -281,7 +307,11 @@ impl Prover<'_> {
             && needs.is_empty()
         {
             self.facts.unsigned(place.clone());
-            self.facts.assume(&Cond::compare(&Value::place(place), Compare::Less, &divisor));
+            self.facts.assume(&Cond::compare(
+                &Value::place(place),
+                Compare::Less,
+                &divisor,
+            ));
         }
     }
 
@@ -297,7 +327,12 @@ impl Prover<'_> {
                     return;
                 };
                 let args = args.clone();
-                (func, args.iter().map(|&a| self.value_of(a, &as_is).map(|(v, _)| v)).collect::<Vec<_>>())
+                (
+                    func,
+                    args.iter()
+                        .map(|&a| self.value_of(a, &as_is).map(|(v, _)| v))
+                        .collect::<Vec<_>>(),
+                )
             }
             Expr::MethodCall { receiver, args, .. } => {
                 let Some(func) = self.method(value) else {
@@ -305,7 +340,10 @@ impl Prover<'_> {
                 };
                 let (receiver, args) = (*receiver, args.clone());
                 let mut given = vec![self.value_of(receiver, &as_is).map(|(v, _)| v)];
-                given.extend(args.iter().map(|&a| self.value_of(a, &as_is).map(|(v, _)| v)));
+                given.extend(
+                    args.iter()
+                        .map(|&a| self.value_of(a, &as_is).map(|(v, _)| v)),
+                );
                 (func, given)
             }
             _ => return,
@@ -334,7 +372,9 @@ impl Prover<'_> {
         // place standing for it, with what's known of the value: its number, its fields.
         let given = value
             .and_then(|v| self.value_of(v, &as_is))
-            .filter(|(v, needs)| needs.is_empty() && v.minus == Term::Zero && v.offset == 0 && !v.is_number())
+            .filter(|(v, needs)| {
+                needs.is_empty() && v.minus == Term::Zero && v.offset == 0 && !v.is_number()
+            })
             .map(|(v, _)| v);
         let given = match given {
             Some(given) => given,
@@ -481,7 +521,10 @@ impl Prover<'_> {
             return;
         };
         let start = match start {
-            Some(start) => self.known_value(start).filter(Value::is_number).map(|v| v.offset),
+            Some(start) => self
+                .known_value(start)
+                .filter(Value::is_number)
+                .map(|v| v.offset),
             None => Some(0),
         };
         let Some(start) = start else {
@@ -491,7 +534,11 @@ impl Prover<'_> {
             let Some(d) = most.checked_sub(start) else {
                 continue;
             };
-            self.facts.assume(&Cond::Le(Term::Place(counter.clone()), Term::Place(Place::var(def)), d));
+            self.facts.assume(&Cond::Le(
+                Term::Place(counter.clone()),
+                Term::Place(Place::var(def)),
+                d,
+            ));
         }
     }
 
@@ -507,14 +554,21 @@ impl Prover<'_> {
         let Stmt::For { mutable: false, .. } = self.ast.stmts[stmt] else {
             return;
         };
-        let Expr::Range { start, end: Some(end) } = self.ast.exprs[iterable] else {
+        let Expr::Range {
+            start,
+            end: Some(end),
+        } = self.ast.exprs[iterable]
+        else {
             return;
         };
         if counters.is_empty() {
             return;
         }
         let start = match start {
-            Some(start) => self.known_value(start).filter(Value::is_number).map(|v| v.offset),
+            Some(start) => self
+                .known_value(start)
+                .filter(Value::is_number)
+                .map(|v| v.offset),
             None => Some(0),
         };
         let (Some(start), Some(end)) = (start, self.known_value(end)) else {
@@ -534,11 +588,15 @@ impl Prover<'_> {
             return;
         }
         for (counter, most) in counters {
-            let Some(bound) = most.checked_sub(start).and_then(|d| end.plus(&Value::number(d))) else {
+            let Some(bound) = most
+                .checked_sub(start)
+                .and_then(|d| end.plus(&Value::number(d)))
+            else {
                 continue;
             };
             let counter = Value::place(counter.clone());
-            self.facts.assume(&Cond::compare(&counter, Compare::LessOrEqual, &bound));
+            self.facts
+                .assume(&Cond::compare(&counter, Compare::LessOrEqual, &bound));
         }
     }
 
@@ -597,7 +655,10 @@ impl Prover<'_> {
                 let mut lent = Vec::new();
                 for &arg in args {
                     match self.ast.exprs[arg] {
-                        Expr::Borrow { mutable: true, expr } => {
+                        Expr::Borrow {
+                            mutable: true,
+                            expr,
+                        } => {
                             self.expr(expr);
                             lent.push(expr);
                         }
@@ -643,7 +704,9 @@ impl Prover<'_> {
                 self.expr(*index);
                 self.check_index(id, *object, *index, true);
             }
-            Expr::Construct { .. } if let Some(copy) = self.typed.chosen_match(id) => self.expr(copy),
+            Expr::Construct { .. } if let Some(copy) = self.typed.chosen_match(id) => {
+                self.expr(copy)
+            }
             Expr::Construct { fields, base, .. } => {
                 fields.iter().for_each(|&(_, v)| self.expr(v));
                 base.iter().for_each(|&b| self.expr(b));
@@ -724,7 +787,11 @@ impl Prover<'_> {
         if let Some(place) = self.place_of(target)
             && self.is_integer(value)
             && let Some(n) = self.taken(value, &place)
-            && self.facts.holds(&Cond::compare(&Value::place(place.clone()), Compare::GreaterOrEqual, &Value::number(n)))
+            && self.facts.holds(&Cond::compare(
+                &Value::place(place.clone()),
+                Compare::GreaterOrEqual,
+                &Value::number(n),
+            ))
         {
             self.facts.shift(&place, -n);
             return;
@@ -736,7 +803,11 @@ impl Prover<'_> {
         }
         // `slot = (slot + 1) % capacity`: below `capacity`.
         if let Some(place) = self.place_of(target)
-            && let Expr::Binary { op: BinOp::Modulo, rhs, .. } = self.ast.exprs[value]
+            && let Expr::Binary {
+                op: BinOp::Modulo,
+                rhs,
+                ..
+            } = self.ast.exprs[value]
             && !self.reads_place(rhs, &place)
         {
             self.learn_remainder(place, value);

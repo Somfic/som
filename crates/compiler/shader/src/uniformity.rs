@@ -20,12 +20,21 @@ use crate::error::Problem;
 /// Checks the barriers kernel `entry` waits at, its parameters varying but a `&` to its
 /// uniforms.
 pub(crate) fn check(mir: &Mir, entry: FuncId) -> Result<(), Problem> {
-    let mut check = Check { mir, waits: HashMap::new(), varying: HashMap::new(), seen: HashSet::new() };
+    let mut check = Check {
+        mir,
+        waits: HashMap::new(),
+        varying: HashMap::new(),
+        seen: HashSet::new(),
+    };
     if !check.waits(entry, &mut HashSet::new()) {
         return Ok(());
     }
     let func = &mir.funcs[entry];
-    let params = func.params.iter().map(|&p| !matches!(mir.types.get(p), Ty::Ref { .. })).collect();
+    let params = func
+        .params
+        .iter()
+        .map(|&p| !matches!(mir.types.get(p), Ty::Ref { .. }))
+        .collect();
     check.function(entry, params)
 }
 
@@ -77,9 +86,10 @@ impl Check<'_> {
         if !open.insert(func) {
             return false;
         }
-        let waits = self.calls(func).into_iter().any(|callee| {
-            is_barrier(&self.mir.funcs[callee].name) || self.waits(callee, open)
-        });
+        let waits = self
+            .calls(func)
+            .into_iter()
+            .any(|callee| is_barrier(&self.mir.funcs[callee].name) || self.waits(callee, open));
         self.waits.insert(func, waits);
         waits
     }
@@ -137,7 +147,8 @@ impl Check<'_> {
         }
         for (id, block) in body.blocks.iter_with_ids() {
             for statement in &block.stmts {
-                let StatementKind::Assign(_, Rvalue::Call { func: callee, args }) = &statement.kind else {
+                let StatementKind::Assign(_, Rvalue::Call { func: callee, args }) = &statement.kind
+                else {
                     continue;
                 };
                 let name = self.mir.funcs[*callee].name.clone();
@@ -184,9 +195,13 @@ impl Check<'_> {
             if is_item_read(name) {
                 return args.iter().skip(1).any(|a| operand_varies(a, varies));
             }
-            return self.varying(*func, &mut HashSet::new()) || args.iter().any(|a| operand_varies(a, varies));
+            return self.varying(*func, &mut HashSet::new())
+                || args.iter().any(|a| operand_varies(a, varies));
         }
-        rvalue.operands().into_iter().any(|op| operand_varies(op, varies))
+        rvalue
+            .operands()
+            .into_iter()
+            .any(|op| operand_varies(op, varies))
             || matches!(rvalue, Rvalue::Ref { place, .. } if place_varies(place, varies))
     }
 }
@@ -206,7 +221,8 @@ fn operand_varies(op: &Operand, varies: &HashSet<Local>) -> bool {
 fn post_dominators(body: &Body) -> HashMap<BlockId, HashSet<BlockId>> {
     let ids: Vec<BlockId> = body.blocks.iter_with_ids().map(|(id, _)| id).collect();
     let all: HashSet<BlockId> = ids.iter().copied().collect();
-    let mut after: HashMap<BlockId, HashSet<BlockId>> = ids.iter().map(|&id| (id, all.clone())).collect();
+    let mut after: HashMap<BlockId, HashSet<BlockId>> =
+        ids.iter().map(|&id| (id, all.clone())).collect();
     loop {
         let mut changed = false;
         for &id in ids.iter().rev() {
@@ -233,7 +249,11 @@ fn post_dominators(body: &Body) -> HashMap<BlockId, HashSet<BlockId>> {
 }
 
 /// The blocks branch `at` decides whether to run: reached from it before the paths join.
-fn controlled(body: &Body, at: BlockId, after: &HashMap<BlockId, HashSet<BlockId>>) -> HashSet<BlockId> {
+fn controlled(
+    body: &Body,
+    at: BlockId,
+    after: &HashMap<BlockId, HashSet<BlockId>>,
+) -> HashSet<BlockId> {
     let join = &after[&at];
     let mut found = HashSet::new();
     let mut stack = body.blocks[at].terminator.kind.successors();

@@ -67,7 +67,14 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         }
         TypeError::InvalidValueParamType { ty, span } => {
             Diagnostic::error(msg!["a value parameter can't be of type ", ty.clone()]).with_label(
-                Label::primary(span.clone(), msg!["not an integer, ", code("bool"), ", or an enum whose variants hold nothing"]),
+                Label::primary(
+                    span.clone(),
+                    msg![
+                        "not an integer, ",
+                        code("bool"),
+                        ", or an enum whose variants hold nothing"
+                    ],
+                ),
             )
         }
         _ => unreachable!("not one of types as written"),

@@ -32,7 +32,9 @@ pub(super) fn complete(request: &Request) -> Option<Vec<CompletionItem>> {
                     items.push(type_item(a, *s, name(&a.ast.structs[*s].name.name)));
                 }
                 // `P: Predicate`: an alias of a function's type is a bound too.
-                Item::Alias(alias) if wants_types || matches!(a.ast.types[alias.ty], TypeExpr::Fn { .. }) => {
+                Item::Alias(alias)
+                    if wants_types || matches!(a.ast.types[alias.ty], TypeExpr::Fn { .. }) =>
+                {
                     items.extend(alias_items(a, alias, name(&alias.name.name), None));
                 }
                 _ => {}

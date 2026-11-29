@@ -65,7 +65,9 @@ impl FnBuilder<'_, '_> {
             }
             Expr::Out(name) => self.out_arg(expr, name),
             // `T { @for f in T { … } }`: this instance's copy.
-            Expr::Construct { .. } if let Some(copy) = self.typed.chosen_match(expr) => self.rvalue_unwrapped(copy),
+            Expr::Construct { .. } if let Some(copy) = self.typed.chosen_match(expr) => {
+                self.rvalue_unwrapped(copy)
+            }
             Expr::Construct { fields, base, .. } => self.construct(expr, fields, *base),
             Expr::Call { args, .. } => self.call_expr(expr, args),
             Expr::Array(items) => {
@@ -163,13 +165,27 @@ impl FnBuilder<'_, '_> {
         let ty = self.expr_ty(inner);
         // `-v` of what implements `Negate`: its `negate`, given `&v`.
         if self.typed.operator_trait(expr) == Some(som_lang::LangTrait::Negate) {
-            let trait_ = self.l.names.lang(som_lang::LangTrait::Negate).expect("checked");
+            let trait_ = self
+                .l
+                .names
+                .lang(som_lang::LangTrait::Negate)
+                .expect("checked");
             let method = self.l.trait_method(trait_, "negate");
             let span = self.span(expr);
             let place = self.place(inner);
-            let reference = self.l.mir.types.intern(Ty::Ref { mutable: false, to: ty });
+            let reference = self.l.mir.types.intern(Ty::Ref {
+                mutable: false,
+                to: ty,
+            });
             let temp = self.temp(reference, span.clone());
-            self.assign(Place::local(temp), Rvalue::Ref { mutable: false, place }, span);
+            self.assign(
+                Place::local(temp),
+                Rvalue::Ref {
+                    mutable: false,
+                    place,
+                },
+                span,
+            );
             let type_args = self.type_args(expr);
             let func = self.l.instance(method, type_args);
             return Rvalue::Call {
@@ -205,7 +221,12 @@ impl FnBuilder<'_, '_> {
     }
 
     /// `Point { x: 1, y: 2 }`, or a variant's, `Shape::Rect { w: 1.0, h: 2.0 }`.
-    fn construct(&mut self, expr: Id<Expr>, fields: &[(Ident, Id<Expr>)], base: Option<Id<Expr>>) -> Rvalue {
+    fn construct(
+        &mut self,
+        expr: Id<Expr>,
+        fields: &[(Ident, Id<Expr>)],
+        base: Option<Id<Expr>>,
+    ) -> Rvalue {
         let ast = self.l.ast;
         let def = (self.l.names.expr(expr)).expect("checked programs are fully resolved");
         let (declared, variant) = match self.l.names.def(def).kind {
@@ -300,8 +321,10 @@ impl FnBuilder<'_, '_> {
             return Rvalue::Cast { operand, ty };
         }
         // `self as File<Closed>`: the same fields, moved into the struct with the other values.
-        if let (Ty::Struct(a, from_args), Ty::Struct(b, _)) = (self.l.mir.types.get(from).clone(), self.l.mir.types.get(ty).clone())
-            && a == b
+        if let (Ty::Struct(a, from_args), Ty::Struct(b, _)) = (
+            self.l.mir.types.get(from).clone(),
+            self.l.mir.types.get(ty).clone(),
+        ) && a == b
             && from != ty
             && let DefKind::Struct(s) = self.l.names.def(a).kind
             && !self.l.ast.structs[s].is_enum()
@@ -309,8 +332,14 @@ impl FnBuilder<'_, '_> {
             let count = self.l.mir.struct_def(a, &from_args).fields.len();
             let operand = self.operand(value);
             let place = self.into_place(operand, value);
-            let fields = (0..count).map(|i| Operand::Move(place.clone().project(Projection::Field(i)))).collect();
-            return Rvalue::Struct { ty, variant: None, fields };
+            let fields = (0..count)
+                .map(|i| Operand::Move(place.clone().project(Projection::Field(i))))
+                .collect();
+            return Rvalue::Struct {
+                ty,
+                variant: None,
+                fields,
+            };
         }
         let operand = self.number(value);
         if let Ty::Struct(def, _) = *self.l.mir.types.get(from)

@@ -470,7 +470,9 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
                 dry,
                 build.as_deref(),
             ),
-            ReleaseCommand::Changelog { api, base } => release_changelog(&api, base.base.as_deref()),
+            ReleaseCommand::Changelog { api, base } => {
+                release_changelog(&api, base.base.as_deref())
+            }
         },
         #[cfg(debug_assertions)]
         Command::GenerateLibc { cc } => generate_libc(cc),
@@ -535,7 +537,10 @@ impl Now {
 }
 
 fn bad_version(version: &str) -> ExitCode {
-    ui::error(msg![version.to_string(), " isn't a version: major.minor.patch"]);
+    ui::error(msg![
+        version.to_string(),
+        " isn't a version: major.minor.patch"
+    ]);
     ExitCode::FAILURE
 }
 
@@ -594,7 +599,10 @@ fn release_bump(
     dry: bool,
     build: Option<&str>,
 ) -> ExitCode {
-    for (what, text) in [("a prerelease label", prerelease), ("build metadata", build)] {
+    for (what, text) in [
+        ("a prerelease label", prerelease),
+        ("build metadata", build),
+    ] {
         if let Some(text) = text
             && !som_driver::is_label(text)
         {
@@ -678,7 +686,10 @@ fn upcoming(
         next.ok_or_else(|| version.to_string())
     }?;
     // The first of a series is `.1` until the tags say some are used.
-    match prerelease.and_then(|label| next.strip_suffix(&format!("-{label}.1")).map(|c| (c, label))) {
+    match prerelease.and_then(|label| {
+        next.strip_suffix(&format!("-{label}.1"))
+            .map(|c| (c, label))
+    }) {
         Some((core, label)) => Ok(format!("{core}-{label}.{}", next_tagged(dir, core, label))),
         None => Ok(next),
     }
@@ -737,9 +748,10 @@ fn read_saved(api: &ApiArgs, base: Option<&str>) -> Result<(PathBuf, Option<Stri
         .arg(format!("{rev}:./{}", name.unwrap_or_default()))
         .output();
     match output {
-        Ok(out) if out.status.success() => {
-            Ok((shown, Some(String::from_utf8_lossy(&out.stdout).into_owned())))
-        }
+        Ok(out) if out.status.success() => Ok((
+            shown,
+            Some(String::from_utf8_lossy(&out.stdout).into_owned()),
+        )),
         Ok(out) => {
             let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
             // Nothing saved at that ref yet is a first release, as nothing saved is.
@@ -842,7 +854,10 @@ fn release_version(api: &ApiArgs, base: Option<&str>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let version = text.and_then(|text| som_driver::dump_version(&text));
-    println!("{}", version.unwrap_or_else(|| som_driver::DEFAULT_VERSION.to_string()));
+    println!(
+        "{}",
+        version.unwrap_or_else(|| som_driver::DEFAULT_VERSION.to_string())
+    );
     ExitCode::SUCCESS
 }
 

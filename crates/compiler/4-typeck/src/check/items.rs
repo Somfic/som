@@ -72,7 +72,8 @@ impl Checker<'_> {
                 let lowered = self.lower(ty);
                 // `S: FileState`: an enum whose variants hold nothing, one of them as the value.
                 let plain_enum = self.is_plain_enum(&self.u.get(lowered).clone());
-                if !matches!(self.u.get(lowered), Ty::Int(_) | Ty::Bool | Ty::Error) && !plain_enum {
+                if !matches!(self.u.get(lowered), Ty::Int(_) | Ty::Bool | Ty::Error) && !plain_enum
+                {
                     self.errors.push(TypeError::InvalidValueParamType {
                         ty: self.describe(lowered),
                         span: self.ast.types.span(ty).clone(),
@@ -171,7 +172,9 @@ impl Checker<'_> {
             }
             // `@effect .len = N`: a whole number.
             for effect in &func.effects {
-                if let som_ast::EffectChange::SetTo(value) | som_ast::EffectChange::AddBy(value) = effect.change {
+                if let som_ast::EffectChange::SetTo(value) | som_ast::EffectChange::AddBy(value) =
+                    effect.change
+                {
                     let number = self.u.fresh(VarKind::Integer);
                     self.expect(value, number, None);
                 }
@@ -395,7 +398,11 @@ impl Checker<'_> {
                         && let Some(n) = self.const_number(c.value)
                         && i32::try_from(n).is_err()
                     {
-                        let wide = if n < 0 || n <= i64::MAX as i128 { Ty::Int(IntTy::I64) } else { Ty::Int(IntTy::U64) };
+                        let wide = if n < 0 || n <= i64::MAX as i128 {
+                            Ty::Int(IntTy::I64)
+                        } else {
+                            Ty::Int(IntTy::U64)
+                        };
                         let wide = self.u.intern(wide);
                         let _ = self.u.unify(ty, wide);
                     }
@@ -506,7 +513,9 @@ impl Checker<'_> {
             }
             // Some path gets to the end with nothing to return: fine for `()`, and `!`.
             let unit = self.u.table.unit;
-            let fails_or_unit = self.outcome_inner(ret).is_some_and(|ok| self.u.unify(ok, unit).is_ok());
+            let fails_or_unit = self
+                .outcome_inner(ret)
+                .is_some_and(|ok| self.u.unify(ok, unit).is_ok());
             if !fails_or_unit && self.u.unify(ret, unit).is_err() {
                 self.errors.push(TypeError::MissingReturn {
                     ty: self.describe(ret),
@@ -553,7 +562,10 @@ impl Checker<'_> {
             Expr::Float(_) => Some(VarKind::Float),
             Expr::Neg(inner) => self.untyped_number(*inner),
             Expr::Binary { op, lhs, rhs }
-                if matches!(op, BinOp::Add | BinOp::Subtract | BinOp::Multiply | BinOp::Divide | BinOp::Modulo) =>
+                if matches!(
+                    op,
+                    BinOp::Add | BinOp::Subtract | BinOp::Multiply | BinOp::Divide | BinOp::Modulo
+                ) =>
             {
                 match (self.untyped_number(*lhs)?, self.untyped_number(*rhs)?) {
                     (VarKind::Int, VarKind::Int) => Some(VarKind::Int),
@@ -570,7 +582,9 @@ impl Checker<'_> {
 
     /// Whether `expr` names an untyped constant that's a whole number.
     fn is_untyped_whole(&self, expr: Id<Expr>) -> bool {
-        let Some(def) = self.names.expr(expr) else { return false };
+        let Some(def) = self.names.expr(expr) else {
+            return false;
+        };
         matches!(self.names.def(def).kind, DefKind::Const(c) if self.untyped.get(&c) == Some(&VarKind::Int))
     }
 
@@ -593,8 +607,12 @@ impl Checker<'_> {
                 // As a float: only one it's exactly.
                 Ty::Float(float) => {
                     let (exact, nearest) = match float {
-                        som_lang::FloatTy::F32 => ((*n as f32) as i128 == *n, format!("{}", *n as f32)),
-                        som_lang::FloatTy::F64 => ((*n as f64) as i128 == *n, format!("{}", *n as f64)),
+                        som_lang::FloatTy::F32 => {
+                            ((*n as f32) as i128 == *n, format!("{}", *n as f32))
+                        }
+                        som_lang::FloatTy::F64 => {
+                            ((*n as f64) as i128 == *n, format!("{}", *n as f64))
+                        }
                     };
                     if !exact {
                         self.errors.push(TypeError::LiteralNotExact {
@@ -741,7 +759,9 @@ impl Checker<'_> {
             const_values: self.known,
             untyped: self.untyped.keys().copied().collect(),
             distinct: self.distinct.clone(),
-            distinct_params: (self.distinct_params.iter()).map(|(&d, (p, _))| (d, p.clone())).collect(),
+            distinct_params: (self.distinct_params.iter())
+                .map(|(&d, (p, _))| (d, p.clone()))
+                .collect(),
             records: self.records,
             failures: Default::default(),
         };

@@ -124,7 +124,9 @@ impl Prover<'_> {
                 rhs,
             } => return self.sum_value(expr, op, lhs, rhs, subst),
             // `key as usize` of a `u32`: the same number, which every value of it fits.
-            Expr::Cast { value, .. } if self.widens(value, expr) => return self.value_of(value, subst),
+            Expr::Cast { value, .. } if self.widens(value, expr) => {
+                return self.value_of(value, subst);
+            }
             _ => return None,
         };
         if self.is_unsigned(expr)
@@ -140,7 +142,10 @@ impl Prover<'_> {
     /// at least as wide, of the same sign, or unsigned to a wider signed one. `usize` counts
     /// as 32 bits here, the least it can be.
     fn widens(&self, from: Id<Expr>, to: Id<Expr>) -> bool {
-        let int = |expr| match self.expr_ty(expr).map(|ty| self.typed.ty(self.through_ref(ty))) {
+        let int = |expr| match self
+            .expr_ty(expr)
+            .map(|ty| self.typed.ty(self.through_ref(ty)))
+        {
             Some(&Ty::Int(int)) => Some(int),
             _ => None,
         };
@@ -259,12 +264,19 @@ impl Prover<'_> {
 
     /// What a `bool` property's body says of what it's read on, if it says something:
     /// `.len == .capacity`, not a field it reads.
-    fn prop_cond(&mut self, expr: Id<Expr>, object: Id<Expr>, truth: bool, subst: Subst) -> Option<Cond<Place>> {
+    fn prop_cond(
+        &mut self,
+        expr: Id<Expr>,
+        object: Id<Expr>,
+        truth: bool,
+        subst: Subst,
+    ) -> Option<Cond<Place>> {
         const DEEPEST: usize = 8;
         let DefKind::Func(prop) = self.names.def(self.typed.method(expr)?).kind else {
             return None;
         };
-        if !self.ast.funcs[prop].prop || self.ast.funcs[prop].in_trait || self.prop_depth >= DEEPEST {
+        if !self.ast.funcs[prop].prop || self.ast.funcs[prop].in_trait || self.prop_depth >= DEEPEST
+        {
             return None;
         }
         let body = self.ast.funcs[prop].body?;
@@ -348,7 +360,12 @@ impl Prover<'_> {
 
     /// Property `prop` of a `ty` that's at `base`, as `@effect` names it: the place its body
     /// reads, `file.open` of `prop is_open = .open`, or else what's at that name.
-    pub(crate) fn property_place(&mut self, base: Value<Place>, mut ty: som_typeck::TypeId, prop: &str) -> Option<Place> {
+    pub(crate) fn property_place(
+        &mut self,
+        base: Value<Place>,
+        mut ty: som_typeck::TypeId,
+        prop: &str,
+    ) -> Option<Place> {
         while let Ty::Ref { to, .. } = *self.typed.ty(ty) {
             ty = to;
         }
@@ -359,18 +376,27 @@ impl Prover<'_> {
         let Ty::Struct(owner, _) = *self.typed.ty(ty) else {
             return named;
         };
-        let read = self.names.props(owner, prop).first().and_then(|&def| match self.names.def(def).kind {
-            DefKind::Func(func) => Some(func),
-            _ => None,
-        });
+        let read =
+            self.names
+                .props(owner, prop)
+                .first()
+                .and_then(|&def| match self.names.def(def).kind {
+                    DefKind::Func(func) => Some(func),
+                    _ => None,
+                });
         let Some(func) = read else {
             return named;
         };
-        let (Some(body), Some(&this)) = (self.ast.funcs[func].body, self.names.params(func).first()) else {
+        let (Some(body), Some(&this)) =
+            (self.ast.funcs[func].body, self.names.params(func).first())
+        else {
             return named;
         };
         let through = move |def: DefId| (def == this).then(|| base.clone());
-        match self.value_of(body, &through).and_then(|(value, _)| into_place(value)) {
+        match self
+            .value_of(body, &through)
+            .and_then(|(value, _)| into_place(value))
+        {
             Some(place) => Some(place),
             None => named,
         }

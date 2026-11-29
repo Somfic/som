@@ -82,7 +82,11 @@ impl Prover<'_> {
         for (name, field_ty) in fields {
             let mut inner = path.clone();
             inner.push(name);
-            self.assume_held(field_ty, Value::place(Place::Path { root, path: inner }), depth + 1);
+            self.assume_held(
+                field_ty,
+                Value::place(Place::Path { root, path: inner }),
+                depth + 1,
+            );
         }
     }
 

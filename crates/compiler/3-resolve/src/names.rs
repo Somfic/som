@@ -316,7 +316,12 @@ impl Names {
         self.bound_args.insert((param, trait_), args);
     }
 
-    pub(crate) fn set_assoc_bounds(&mut self, param: DefId, trait_: DefId, assoc: Vec<(usize, Id<TypeExpr>)>) {
+    pub(crate) fn set_assoc_bounds(
+        &mut self,
+        param: DefId,
+        trait_: DefId,
+        assoc: Vec<(usize, Id<TypeExpr>)>,
+    ) {
         self.assoc_bounds.insert((param, trait_), assoc);
     }
 
@@ -674,7 +679,10 @@ impl Names {
     /// `T: @fields Eq`: the traits each of `T`'s fields has to have, each with whether only
     /// the fields seen from the implementation count (`@pub_fields`).
     pub fn field_bounds(&self, param: DefId) -> &[(DefId, bool)] {
-        self.field_bounds.get(&param).map(Vec::as_slice).unwrap_or(&[])
+        self.field_bounds
+            .get(&param)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 
     /// What type parameter `param`'s bound gives trait `trait_`: `&I::Item, bool` for `P:

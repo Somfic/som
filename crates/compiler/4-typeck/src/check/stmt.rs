@@ -232,7 +232,10 @@ impl Checker<'_> {
             None => {
                 let unit = self.u.table.unit;
                 // `return;` of a `-> !`: done, without failing.
-                if self.outcome_inner(ret).is_some_and(|ok| self.u.unify(ok, unit).is_ok()) {
+                if self
+                    .outcome_inner(ret)
+                    .is_some_and(|ok| self.u.unify(ok, unit).is_ok())
+                {
                     return;
                 }
                 if self.u.unify(ret, unit).is_err() {

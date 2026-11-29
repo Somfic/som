@@ -146,7 +146,10 @@ impl Checker<'_> {
         // not: what it does with them, comparing or hashing, shows none of them.
         if let Some(func) = self.current_func
             && let Some(i) = self.names.impl_of(func)
-            && self.impls.get(i).is_some_and(|info| !info.fields.is_empty())
+            && self
+                .impls
+                .get(i)
+                .is_some_and(|info| !info.fields.is_empty())
         {
             return;
         }

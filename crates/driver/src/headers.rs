@@ -79,7 +79,9 @@ pub fn import(
                 Item::Extern(block) => block.funcs.is_empty(),
                 _ => false,
             };
-            if (use_module || bare) && let Some(span) = span {
+            if (use_module || bare)
+                && let Some(span) = span
+            {
                 let segments = (som_lang::LIBC_MODULE.split("::"))
                     .map(|part| Ident {
                         name: part.into(),
@@ -184,13 +186,13 @@ impl HeaderImport<'_> {
     /// and where they're kept.
     fn import(&self, module_name: &str) -> Result<(String, PathBuf), LoadError> {
         let beside = (self.beside.map(|dir| dir.join(self.header))).filter(|path| path.is_file());
-        let found = beside.ok_or(()).or_else(|()| find_header(self.header, self.root, self.toolchain));
-        let path = found.map_err(|searched| {
-            LoadError::HeaderNotFound {
-                header: self.header.to_string(),
-                span: self.span.clone(),
-                searched,
-            }
+        let found = beside
+            .ok_or(())
+            .or_else(|()| find_header(self.header, self.root, self.toolchain));
+        let path = found.map_err(|searched| LoadError::HeaderNotFound {
+            header: self.header.to_string(),
+            span: self.span.clone(),
+            searched,
         })?;
         let library_file = (self.library)
             .and_then(|library| libraries::find(library, self.root, self.toolchain).ok());

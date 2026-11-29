@@ -114,10 +114,9 @@ impl Ty {
             Ty::Array { element, len } => vec![*element, *len],
             Ty::Add(a, b) | Ty::Mul(a, b) => vec![*a, *b],
             Ty::Fn { params, ret } => params.iter().chain([ret]).copied().collect(),
-            Ty::Struct(_, args)
-            | Ty::FnItem(_, args)
-            | Ty::Closure(_, args)
-            | Ty::Dyn(_, args) => args.clone(),
+            Ty::Struct(_, args) | Ty::FnItem(_, args) | Ty::Closure(_, args) | Ty::Dyn(_, args) => {
+                args.clone()
+            }
             Ty::Error
             | Ty::Unit
             | Ty::Bool
@@ -284,7 +283,8 @@ impl TypeTable {
         if let Ty::Struct(def, args) = &ty
             && let Some((params, inner)) = self.erased.get(def).cloned()
         {
-            let subst: Vec<(DefId, TypeId)> = params.into_iter().zip(args.iter().copied()).collect();
+            let subst: Vec<(DefId, TypeId)> =
+                params.into_iter().zip(args.iter().copied()).collect();
             let id = self.tys.alloc(ty.clone());
             self.ids.insert(ty, id);
             let like = crate::impls::substitute(self, inner, &subst);
@@ -324,7 +324,9 @@ impl TypeTable {
         if id == like {
             return;
         }
-        self.erased_from.entry(id).or_insert_with(|| self.tys[id].clone());
+        self.erased_from
+            .entry(id)
+            .or_insert_with(|| self.tys[id].clone());
         self.tys[id] = self.tys[like].clone();
     }
 

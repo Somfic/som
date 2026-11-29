@@ -350,7 +350,9 @@ pub fn check(ast: &mut Ast, toolchain: &Toolchain) -> (Vec<PathBuf>, Vec<Library
         }
         // A JavaScript module, beside the file that names it: the page loads it.
         if som_lang::is_js_module(library) {
-            let dir = Path::new(span.source.identifier()).parent().map(PathBuf::from);
+            let dir = Path::new(span.source.identifier())
+                .parent()
+                .map(PathBuf::from);
             let path = dir.unwrap_or_default().join(library);
             if !path.is_file() {
                 errors.push(LibraryError::JsModuleNotFound {

@@ -25,10 +25,18 @@ fn shaders_are_valid_wgsl() {
             // Laid out as `if`s and loops: a jump table only for what can't be, like a
             // `break` out of two loops, which nothing in the corpus does.
             if wgsl.contains("switch (bb)") {
-                failed.push(format!("{}: `{}` fell back to a jump table:\n{wgsl}", path.display(), shader.name));
+                failed.push(format!(
+                    "{}: `{}` fell back to a jump table:\n{wgsl}",
+                    path.display(),
+                    shader.name
+                ));
             }
             if let Err(problem) = check(wgsl) {
-                failed.push(format!("{}: naga rejected `{}`:\n{problem}\n{wgsl}", path.display(), shader.name));
+                failed.push(format!(
+                    "{}: naga rejected `{}`:\n{problem}\n{wgsl}",
+                    path.display(),
+                    shader.name
+                ));
             }
             checked += 1;
         }
@@ -40,9 +48,12 @@ fn shaders_are_valid_wgsl() {
 
 fn check(wgsl: &str) -> Result<(), String> {
     let module = naga::front::wgsl::parse_str(wgsl).map_err(|e| e.emit_to_string(wgsl))?;
-    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default())
-        .validate(&module)
-        .map_err(|e| e.emit_to_string(wgsl))?;
+    naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::default(),
+    )
+    .validate(&module)
+    .map_err(|e| e.emit_to_string(wgsl))?;
     Ok(())
 }
 
@@ -53,9 +64,19 @@ fn constants_are_declared_once() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/shaders/constants.som");
     let program = som_driver::check(&path, &Default::default()).expect("constants.som compiles");
     let wgsl = &program.shaders.first().expect("one shader").wgsl;
-    assert_eq!(wgsl.matches("const BALLS: array<Ball, 2> = ").count(), 1, "{wgsl}");
-    assert!(wgsl.contains("BALLS["), "indexed where it's declared:\n{wgsl}");
-    assert!(!wgsl.contains("= BALLS;"), "copied into a variable:\n{wgsl}");
+    assert_eq!(
+        wgsl.matches("const BALLS: array<Ball, 2> = ").count(),
+        1,
+        "{wgsl}"
+    );
+    assert!(
+        wgsl.contains("BALLS["),
+        "indexed where it's declared:\n{wgsl}"
+    );
+    assert!(
+        !wgsl.contains("= BALLS;"),
+        "copied into a variable:\n{wgsl}"
+    );
 }
 
 /// naga gives Metal a constant at the top as a brace list, and Metal can't make a packed
@@ -63,7 +84,8 @@ fn constants_are_declared_once() {
 /// struct with a gap before a packed `vec3` is a `var<private>` instead.
 #[test]
 fn constants_are_ones_metal_can_have() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/shaders/constants_metal_can_have.som");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/shaders/constants_metal_can_have.som");
     let program = som_driver::check(&path, &Default::default()).expect("it compiles");
     let wgsl = &program.shaders.first().expect("one shader").wgsl;
     assert!(wgsl.contains("const FINISHES: "), "{wgsl}");
@@ -86,12 +108,28 @@ fn an_updating_kernel_reads_its_own_item() {
 fn image_kernels_read_and_give_positions() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/shaders/image_kernel.som");
     let program = som_driver::check(&path, &Default::default()).expect("it compiles");
-    let [next, age] = &program.shaders[..] else { panic!("two kernels") };
+    let [next, age] = &program.shaders[..] else {
+        panic!("two kernels")
+    };
     let main = &next.wgsl[next.wgsl.find("fn cs_main").expect("an entry point")..];
-    assert!(main.contains("vec2<i32>(i32(i % som_u.som_width), i32(i / som_u.som_width))"), "{main}");
-    assert!(next.wgsl.contains("* som_u.board_width + u32("), "{}", next.wgsl);
+    assert!(
+        main.contains("vec2<i32>(i32(i % som_u.som_width), i32(i / som_u.som_width))"),
+        "{main}"
+    );
+    assert!(
+        next.wgsl.contains("* som_u.board_width + u32("),
+        "{}",
+        next.wgsl
+    );
     let members = &next.wgsl[next.wgsl.find("struct SomUniforms").unwrap()..];
     let members = &members[..members.find('}').unwrap()];
-    assert!(members.trim_end().ends_with("som_width: u32,"), "the image's width last:\n{members}");
-    assert!(age.wgsl.contains("som_load_som_out(i * 1u)"), "{}", age.wgsl);
+    assert!(
+        members.trim_end().ends_with("som_width: u32,"),
+        "the image's width last:\n{members}"
+    );
+    assert!(
+        age.wgsl.contains("som_load_som_out(i * 1u)"),
+        "{}",
+        age.wgsl
+    );
 }

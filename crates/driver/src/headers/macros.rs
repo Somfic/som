@@ -272,7 +272,14 @@ pub(super) fn float_text(x: f64, double: bool) -> Option<String> {
         return Some("(0.0 / 0.0)".into());
     }
     if x.is_infinite() {
-        return Some(if x > 0.0 { "(1.0 / 0.0)" } else { "(-1.0 / 0.0)" }.into());
+        return Some(
+            if x > 0.0 {
+                "(1.0 / 0.0)"
+            } else {
+                "(-1.0 / 0.0)"
+            }
+            .into(),
+        );
     }
     let mut text = match double {
         true => format!("{x}"),

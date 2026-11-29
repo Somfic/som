@@ -31,7 +31,9 @@ impl Checker<'_> {
         }
         // To what it already is: nothing to do. (A distinct type is what it's made like when
         // one instance of a function is checked, where `colour as Vec3` is this.)
-        if !matches!(self.u.shallow_ty(found), Ty::Var(_)) && self.u.normalize(found) == self.u.normalize(target) {
+        if !matches!(self.u.shallow_ty(found), Ty::Var(_))
+            && self.u.normalize(found) == self.u.normalize(target)
+        {
             return target;
         }
         // A literal converted to an integer type is read in full, as an `i128`, then
@@ -46,7 +48,10 @@ impl Checker<'_> {
         // The value converts at run time: `300 as u8` is the `i32` 300, wrapped to 44.
         let number = |c: &Self, ty: TypeId| {
             matches!(c.u.shallow_ty(ty), Ty::Int(_) | Ty::Float(_) | Ty::Error)
-                || matches!(c.u.var_kind(ty), Some(VarKind::Int | VarKind::Integer | VarKind::Float))
+                || matches!(
+                    c.u.var_kind(ty),
+                    Some(VarKind::Int | VarKind::Integer | VarKind::Float)
+                )
         };
         // An enum whose variants hold nothing converts to the number of its variant.
         let plain_enum = self.is_plain_enum(self.u.shallow_ty(found))
@@ -54,7 +59,8 @@ impl Checker<'_> {
         let pointer = |c: &Self, ty: TypeId| matches!(c.u.shallow_ty(ty), Ty::Pointer | Ty::Ptr(_));
         let reference = |c: &Self, ty: TypeId| matches!(c.u.shallow_ty(ty), Ty::Ref { .. });
         // A function's address, for C to call: `on_done as *`, a callback.
-        let function = |c: &Self, ty: TypeId| matches!(c.u.shallow_ty(ty), Ty::Fn { .. } | Ty::FnItem(..));
+        let function =
+            |c: &Self, ty: TypeId| matches!(c.u.shallow_ty(ty), Ty::Fn { .. } | Ty::FnItem(..));
         let pointers = (pointer(self, found) || reference(self, found) || function(self, found))
             && pointer(self, target);
         // C's text is a pointer to its bytes: `bytes as cstr`, `text as *u8`.
@@ -63,10 +69,12 @@ impl Checker<'_> {
             || (pointer(self, found) && cstr(self, target));
         // A character is the number it's written with: `'é' as u32` is 233, `98 as char` `'b'`.
         let character = |c: &Self, ty: TypeId| {
-            matches!(c.u.shallow_ty(ty), Ty::Char) || matches!(c.u.var_kind(ty), Some(VarKind::Character { .. }))
+            matches!(c.u.shallow_ty(ty), Ty::Char)
+                || matches!(c.u.var_kind(ty), Some(VarKind::Character { .. }))
         };
         let integer = |c: &Self, ty: TypeId| {
-            matches!(c.u.shallow_ty(ty), Ty::Int(_)) || matches!(c.u.var_kind(ty), Some(VarKind::Int | VarKind::Integer))
+            matches!(c.u.shallow_ty(ty), Ty::Int(_))
+                || matches!(c.u.var_kind(ty), Some(VarKind::Int | VarKind::Integer))
         };
         let char_code = (character(self, found) && integer(self, target))
             || (integer(self, found) && character(self, target));
@@ -206,7 +214,9 @@ impl Checker<'_> {
             _ => {
                 let u = &self.u;
                 let (index, args) =
-                    crate::impls::find_impl(&self.impls, &u.table, trait_, ty, &[], &|t| u.shallow(t))?;
+                    crate::impls::find_impl(&self.impls, &u.table, trait_, ty, &[], &|t| {
+                        u.shallow(t)
+                    })?;
                 match self.impls[index].trait_args.first().copied() {
                     Some(output) => {
                         let subst = self.impls[index].subst(&args);
@@ -216,7 +226,9 @@ impl Checker<'_> {
                 }
             }
         };
-        self.records.trait_ops.insert(id, som_lang::LangTrait::Negate);
+        self.records
+            .trait_ops
+            .insert(id, som_lang::LangTrait::Negate);
         self.type_args.insert(id, vec![ty, output]);
         Some(output)
     }
@@ -333,7 +345,10 @@ impl Checker<'_> {
             depth += 1;
         }
         let readable = matches!(self.u.get(to), Ty::Int(_) | Ty::Float(_) | Ty::Bool)
-            || matches!(self.u.var_kind(to), Some(VarKind::Int | VarKind::Integer | VarKind::Float))
+            || matches!(
+                self.u.var_kind(to),
+                Some(VarKind::Int | VarKind::Integer | VarKind::Float)
+            )
             || matches!(self.u.get(to), Ty::Struct(..));
         if depth == 0 || !readable {
             return ty;
@@ -346,7 +361,10 @@ impl Checker<'_> {
     /// `self as File<Closed>` of a `File<Open>`: the same struct, given other values only for
     /// parameters none of its fields use, so it's the same fields, moved.
     fn restate(&mut self, found: TypeId, target: TypeId) -> bool {
-        let (Ty::Struct(a, from), Ty::Struct(b, to)) = (self.u.shallow_ty(found).clone(), self.u.shallow_ty(target).clone()) else {
+        let (Ty::Struct(a, from), Ty::Struct(b, to)) = (
+            self.u.shallow_ty(found).clone(),
+            self.u.shallow_ty(target).clone(),
+        ) else {
             return false;
         };
         let DefKind::Struct(s) = self.names.def(a).kind else {

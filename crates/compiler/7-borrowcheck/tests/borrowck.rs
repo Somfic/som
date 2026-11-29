@@ -122,7 +122,13 @@ fn a_conflict_with_a_closure_capture_says_so() {
                fn run<F: fn(i32) -> i32>(b: &mut B, f: F) { b.n = f(b.n); }
                fn f() { let mut b = B { n: 1 }; run(&mut b, (x) => x + peek(&b)); }";
     match &check(src)[..] {
-        [BorrowError::ConflictingBorrow { name, existing_captured, .. }] => {
+        [
+            BorrowError::ConflictingBorrow {
+                name,
+                existing_captured,
+                ..
+            },
+        ] => {
             assert_eq!(name, "b");
             assert!(existing_captured);
         }
@@ -131,7 +137,11 @@ fn a_conflict_with_a_closure_capture_says_so() {
     // A borrow that isn't a capture says what it is as before.
     let plain = "fn f() { let mut x = 1; let r = &x; let s = &mut x; let t = *r; }";
     match &check(plain)[..] {
-        [BorrowError::ConflictingBorrow { existing_captured, .. }] => assert!(!existing_captured),
+        [
+            BorrowError::ConflictingBorrow {
+                existing_captured, ..
+            },
+        ] => assert!(!existing_captured),
         other => panic!("{other:?}"),
     }
 }

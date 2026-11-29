@@ -68,7 +68,10 @@ impl Parser<'_> {
                 };
                 Some(closure_param(name, ty))
             })?;
-            self.expect(TokenKind::CloseParen, "a closing parenthesis after the parameters")?;
+            self.expect(
+                TokenKind::CloseParen,
+                "a closing parenthesis after the parameters",
+            )?;
             params
         };
         self.expect(TokenKind::FatArrow, "`=>` and the body")?;

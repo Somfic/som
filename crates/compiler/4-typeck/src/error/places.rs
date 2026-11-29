@@ -11,9 +11,12 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 true => ("moved", "moved here"),
                 false => ("changed", "changed here"),
             };
-            Diagnostic::error(msg![var(name), format!(" can't be {what} inside a closure")])
-                .with_label(Label::primary(span.clone(), label))
-                .with_hint("a closure only reads the variables around it")
+            Diagnostic::error(msg![
+                var(name),
+                format!(" can't be {what} inside a closure")
+            ])
+            .with_label(Label::primary(span.clone(), label))
+            .with_hint("a closure only reads the variables around it")
         }
         TypeError::NotMutable {
             name,

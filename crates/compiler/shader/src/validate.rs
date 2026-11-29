@@ -31,7 +31,9 @@ pub(crate) fn validate(wgsl: &str) -> Result<(), Invalid> {
 fn invalid(words: String, at: Option<naga::SourceLocation>, wgsl: &str) -> Invalid {
     let line = at.and_then(|at| {
         let n = at.line_number as usize;
-        wgsl.lines().nth(n.checked_sub(1)?).map(|text| (n, text.trim().to_string()))
+        wgsl.lines()
+            .nth(n.checked_sub(1)?)
+            .map(|text| (n, text.trim().to_string()))
     });
     Invalid { words, line }
 }
@@ -67,7 +69,10 @@ fn breaks_metal(module: &naga::Module, ty: naga::Handle<naga::Type>) -> bool {
                 let next = members.get(i + 1).map_or(span, |m| m.offset);
                 let vec3 = matches!(
                     module.types[member.ty].inner,
-                    naga::TypeInner::Vector { size: naga::VectorSize::Tri, .. }
+                    naga::TypeInner::Vector {
+                        size: naga::VectorSize::Tri,
+                        ..
+                    }
                 );
                 let packed = vec3 && next == member.offset + size;
                 if (padded && packed) || breaks_metal(module, member.ty) {

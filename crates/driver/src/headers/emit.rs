@@ -118,7 +118,9 @@ impl Renderer {
                 return None;
             }
             let parts = (field_names(fields).iter().zip(fields).zip(items))
-                .map(|((name, (_, field_ty)), item)| Some(format!("{name}: {}", self.text(item, field_ty)?)))
+                .map(|((name, (_, field_ty)), item)| {
+                    Some(format!("{name}: {}", self.text(item, field_ty)?))
+                })
                 .collect::<Option<Vec<_>>>()?;
             let text = format!("{ty} {{ {} }}", parts.join(", "));
             if self.inits.get(ty) == Some(&text) {
@@ -128,7 +130,9 @@ impl Renderer {
         }
         if self.distinct.contains(ty) {
             return match value {
-                CValue::Named { text, .. } if text.starts_with(&format!("{ty}::")) => Some(text.clone()),
+                CValue::Named { text, .. } if text.starts_with(&format!("{ty}::")) => {
+                    Some(text.clone())
+                }
                 other => Some(format!("{} as {ty}", other.int()?)),
             };
         }
@@ -164,9 +168,16 @@ impl Renderer {
 /// A macro's name without its struct's at the start: `INIT` of `WGPU_BUFFER_DESCRIPTOR_INIT`
 /// for `WGPUBufferDescriptor`, whatever the underscores. Its whole name if it doesn't start so.
 fn without_type(macro_name: &str, ty: &str) -> String {
-    let ty: String = ty.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_uppercase();
+    let ty: String = ty
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_ascii_uppercase();
     for (at, _) in macro_name.match_indices('_') {
-        let prefix: String = macro_name[..at].chars().filter(char::is_ascii_alphanumeric).collect();
+        let prefix: String = macro_name[..at]
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect();
         if prefix.to_ascii_uppercase() == ty && at + 1 < macro_name.len() {
             return macro_name[at + 1..].to_string();
         }
@@ -334,7 +345,8 @@ impl<'a> Emitter<'a> {
             let defined = decl["kind"] == "RecordDecl"
                 && decl["tagUsed"] == "struct"
                 && decl["completeDefinition"] == true;
-            if let (true, true, Some(tag)) = (defined, self.in_header(decl), decl["name"].as_str()) {
+            if let (true, true, Some(tag)) = (defined, self.in_header(decl), decl["name"].as_str())
+            {
                 let _ = c.import_struct(tag);
             }
         }
@@ -347,8 +359,14 @@ impl<'a> Emitter<'a> {
     /// `KeyboardKey::W as i32` is 87. Distinct, not an enum, as C's can hold any number:
     /// a library can give one it didn't list. Registers each with `c`, so the fields and
     /// parameters C declares of it are of it. Also gives the other `static const`s.
-    fn distinct_types(&mut self, c: &mut Converter, known: &mut Known) -> (Vec<Distinct<'a>>, Vec<&'a Value>) {
-        let taken: HashSet<String> = (c.structs.keys().chain(c.handles.keys())).cloned().collect();
+    fn distinct_types(
+        &mut self,
+        c: &mut Converter,
+        known: &mut Known,
+    ) -> (Vec<Distinct<'a>>, Vec<&'a Value>) {
+        let taken: HashSet<String> = (c.structs.keys().chain(c.handles.keys()))
+            .cloned()
+            .collect();
         let typedefs = enum_typedefs(self.decls);
         let mut types: Vec<Distinct> = Vec::new();
         for decl in self.decls.iter().filter(|d| d["kind"] == "EnumDecl") {
@@ -363,13 +381,19 @@ impl<'a> Emitter<'a> {
                 continue;
             };
             let name = identifier(&pascal_case(c_name));
-            if !self.in_header(decl) || taken.contains(&name) || types.iter().any(|t| t.name == name) {
+            if !self.in_header(decl)
+                || taken.contains(&name)
+                || types.iter().any(|t| t.name == name)
+            {
                 continue;
             }
             let constants: Vec<&Value> = (constants.iter())
                 .filter(|c| c["kind"] == "EnumConstantDecl")
                 .collect();
-            let c_names: Vec<&str> = constants.iter().filter_map(|c| c["name"].as_str()).collect();
+            let c_names: Vec<&str> = constants
+                .iter()
+                .filter_map(|c| c["name"].as_str())
+                .collect();
             if c_names.len() != constants.len() || c_names.is_empty() {
                 continue;
             }
@@ -388,10 +412,15 @@ impl<'a> Emitter<'a> {
                     doc: self.docs.of_member(constant),
                 });
             }
-            let (min, max) = (consts.iter().map(|k| k.value).min(), consts.iter().map(|k| k.value).max());
+            let (min, max) = (
+                consts.iter().map(|k| k.value).min(),
+                consts.iter().map(|k| k.value).max(),
+            );
             let underlying = match (min, max) {
                 (Some(min), _) if min < i128::from(i32::MIN) => "i64",
-                (_, Some(max)) if max > i128::from(i32::MAX) && max <= i128::from(u32::MAX) => "u32",
+                (_, Some(max)) if max > i128::from(i32::MAX) && max <= i128::from(u32::MAX) => {
+                    "u32"
+                }
                 (_, Some(max)) if max > i128::from(u32::MAX) => "i64",
                 _ => "i32",
             };
@@ -401,24 +430,39 @@ impl<'a> Emitter<'a> {
             if let Some(tag) = decl["name"].as_str() {
                 c.distinct.insert(format!("enum {tag}"), name.clone());
             }
-            types.push(Distinct { name, underlying: underlying.to_string(), decl, consts });
+            types.push(Distinct {
+                name,
+                underlying: underlying.to_string(),
+                decl,
+                consts,
+            });
         }
 
         // `static const WGPUBufferUsage WGPUBufferUsage_Uniform = 0x40;`: a constant of the
         // flags `WGPUBufferUsage`, `WGPUBufferUsage::Uniform`.
         let mut others = Vec::new();
-        for decl in self.decls.iter().filter(|d| d["kind"] == "VarDecl" && d["storageClass"] == "static") {
-            let (Some(c_name), Some(ty)) = (decl["name"].as_str(), decl["type"]["qualType"].as_str()) else {
+        for decl in self
+            .decls
+            .iter()
+            .filter(|d| d["kind"] == "VarDecl" && d["storageClass"] == "static")
+        {
+            let (Some(c_name), Some(ty)) =
+                (decl["name"].as_str(), decl["type"]["qualType"].as_str())
+            else {
                 continue;
             };
-            let Some(ty) = (ty.strip_prefix("const ").or_else(|| ty.strip_suffix(" const"))).map(str::trim) else {
+            let Some(ty) = (ty
+                .strip_prefix("const ")
+                .or_else(|| ty.strip_suffix(" const")))
+            .map(str::trim) else {
                 continue;
             };
             if !self.in_header(decl) || decl["inner"].get(0).is_none() {
                 continue;
             }
             let existing = c.distinct.get(ty).cloned();
-            let is_typedef = (self.decls.iter()).any(|d| d["kind"] == "TypedefDecl" && d["name"] == ty);
+            let is_typedef =
+                (self.decls.iter()).any(|d| d["kind"] == "TypedefDecl" && d["name"] == ty);
             let name = match existing {
                 Some(name) => name,
                 None if is_typedef => {
@@ -426,7 +470,9 @@ impl<'a> Emitter<'a> {
                         others.push(decl);
                         continue;
                     };
-                    let integer = Primitive::from_name(&underlying).and_then(Primitive::int).is_some();
+                    let integer = Primitive::from_name(&underlying)
+                        .and_then(Primitive::int)
+                        .is_some();
                     let name = identifier(&pascal_case(ty));
                     if !integer || taken.contains(&name) {
                         others.push(decl);
@@ -436,7 +482,12 @@ impl<'a> Emitter<'a> {
                         .find(|d| d["kind"] == "TypedefDecl" && d["name"] == ty)
                         .unwrap_or(decl);
                     c.distinct.insert(ty.to_string(), name.clone());
-                    types.push(Distinct { name: name.clone(), underlying, decl: typedef, consts: Vec::new() });
+                    types.push(Distinct {
+                        name: name.clone(),
+                        underlying,
+                        decl: typedef,
+                        consts: Vec::new(),
+                    });
                     name
                 }
                 None => {
@@ -447,12 +498,23 @@ impl<'a> Emitter<'a> {
             let Some(value) = eval(&decl["inner"][0], known).and_then(|v| v.int()) else {
                 continue;
             };
-            let short = c_name.strip_prefix(&format!("{ty}_")).filter(|s| !s.is_empty()).unwrap_or(c_name);
-            let short = identifier(&if short.starts_with(|c: char| c.is_ascii_digit()) { format!("_{short}") } else { short.to_string() });
+            let short = c_name
+                .strip_prefix(&format!("{ty}_"))
+                .filter(|s| !s.is_empty())
+                .unwrap_or(c_name);
+            let short = identifier(&if short.starts_with(|c: char| c.is_ascii_digit()) {
+                format!("_{short}")
+            } else {
+                short.to_string()
+            });
             known.insert(c_name.to_string(), (value, format!("{name}::{short}")));
             let doc = self.docs.above(decl, true);
             if let Some(t) = types.iter_mut().find(|t| t.name == name) {
-                t.consts.push(DistinctConst { name: short, value, doc });
+                t.consts.push(DistinctConst {
+                    name: short,
+                    value,
+                    doc,
+                });
             }
         }
         (types, others)
@@ -476,7 +538,11 @@ impl<'a> Emitter<'a> {
             let _ = writeln!(out, "impl {} {{", t.name);
             for k in &t.consts {
                 out.push_str(&self.docs.write(&k.doc, "    "));
-                let _ = writeln!(out, "    pub @const {}: {} = {} as {};", k.name, t.name, k.value, t.name);
+                let _ = writeln!(
+                    out,
+                    "    pub @const {}: {} = {} as {};",
+                    k.name, t.name, k.value, t.name
+                );
             }
             out.push_str("}\n\n");
         }
@@ -484,16 +550,24 @@ impl<'a> Emitter<'a> {
     }
 
     /// The `static const`s that aren't a distinct type's: `pub @const NAME: f32 = …;`.
-    fn other_statics(&mut self, c: &mut Converter, statics: &[&Value], known: &Known, render: &Renderer) -> String {
+    fn other_statics(
+        &mut self,
+        c: &mut Converter,
+        statics: &[&Value],
+        known: &Known,
+        render: &Renderer,
+    ) -> String {
         let mut out = String::new();
         for decl in statics {
-            let (Some(name), Some(ty)) = (decl["name"].as_str(), decl["type"]["qualType"].as_str()) else {
+            let (Some(name), Some(ty)) = (decl["name"].as_str(), decl["type"]["qualType"].as_str())
+            else {
                 continue;
             };
             let Ok(ty) = c.ty(ty) else {
                 continue;
             };
-            let Some(text) = eval(&decl["inner"][0], known).and_then(|v| render.text(&v, &ty)) else {
+            let Some(text) = eval(&decl["inner"][0], known).and_then(|v| render.text(&v, &ty))
+            else {
                 continue;
             };
             out.push_str(&self.doc_above(name, decl));
@@ -507,7 +581,14 @@ impl<'a> Emitter<'a> {
     /// header's structs, `WGPU_BUFFER_DESCRIPTOR_INIT`, is a constant of it, named without the
     /// struct's name: `WGPUBufferDescriptor::INIT`. A field that's another's `INIT`
     /// (`WGPU_STRING_VIEW_INIT`) is written as it.
-    fn probed(&mut self, c: &mut Converter, probes: &[(String, Value)], skip: &HashSet<String>, known: &Known, render: &mut Renderer) -> String {
+    fn probed(
+        &mut self,
+        c: &mut Converter,
+        probes: &[(String, Value)],
+        skip: &HashSet<String>,
+        known: &Known,
+        render: &mut Renderer,
+    ) -> String {
         let mut made: Vec<(String, String, CValue)> = Vec::new();
         let mut plain = String::new();
         for (macro_name, decl) in probes {
@@ -531,7 +612,9 @@ impl<'a> Emitter<'a> {
         }
         // Each struct's own `INIT` first, so the others can be written with it.
         for (strukt, name, value) in &made {
-            if name == "INIT" && let Some(text) = render.text(value, strukt) {
+            if name == "INIT"
+                && let Some(text) = render.text(value, strukt)
+            {
                 render.inits.insert(strukt.clone(), text);
             }
         }
@@ -547,7 +630,11 @@ impl<'a> Emitter<'a> {
                 continue;
             };
             let consts = by_struct.entry(strukt).or_default();
-            let _ = writeln!(consts, "    pub @const {}: {strukt} = {text};", identifier(name));
+            let _ = writeln!(
+                consts,
+                "    pub @const {}: {strukt} = {text};",
+                identifier(name)
+            );
         }
         let mut out = String::new();
         if !plain.is_empty() {

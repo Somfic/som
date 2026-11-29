@@ -199,7 +199,10 @@ impl FnBuilder<'_, '_> {
     fn used_ty_unwrapped(&mut self, expr: Id<Expr>) -> TypeId {
         if self.typed.is_fn_pointer(expr) {
             let item = self.expr_ty(expr);
-            let id = self.l.fn_item_instance(item).expect("a function's own type");
+            let id = self
+                .l
+                .fn_item_instance(item)
+                .expect("a function's own type");
             let function = &self.l.mir.funcs[id];
             let ty = Ty::Fn {
                 params: function.params.clone(),
@@ -299,7 +302,9 @@ impl FnBuilder<'_, '_> {
             } => self.failable_fallback(*failable, Some(*error), *body, ty, span),
             Expr::Propagate(value) => self.propagate(*value, ty, span),
             // Over a generic enum's variants: the copy for this instance's `T`.
-            Expr::Match { .. } | Expr::Construct { .. } if let Some(copy) = self.typed.chosen_match(expr) => {
+            Expr::Match { .. } | Expr::Construct { .. }
+                if let Some(copy) = self.typed.chosen_match(expr) =>
+            {
                 self.operand(copy)
             }
             Expr::Match { scrutinee, arms } => self.lower_match(expr, *scrutinee, arms),
@@ -334,7 +339,8 @@ impl FnBuilder<'_, '_> {
             // One that runs code is worked out while compiling, by its initializer; so is a
             // number without a written type, whose value is then whatever type it's used as.
             DefKind::Const(c)
-                if som_resolve::const_runs_code(self.l.ast, self.l.names, c) || self.typed.is_untyped(c) =>
+                if som_resolve::const_runs_code(self.l.ast, self.l.names, c)
+                    || self.typed.is_untyped(c) =>
             {
                 let init = self.l.init(c, self.owner.clone());
                 self.constant(ConstKind::Pending(init), ty)
@@ -358,7 +364,11 @@ impl FnBuilder<'_, '_> {
                         let DefKind::Variant { index, .. } = self.l.names.def(variant).kind else {
                             unreachable!("a variant's definition")
                         };
-                        let value = Rvalue::Struct { ty, variant: Some(index), fields: Vec::new() };
+                        let value = Rvalue::Struct {
+                            ty,
+                            variant: Some(index),
+                            fields: Vec::new(),
+                        };
                         return self.temp_read(ty, value, span);
                     }
                 };

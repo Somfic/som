@@ -163,7 +163,11 @@ impl<'a> Lowerer<'a> {
 }
 
 impl<'l, 'a> FnBuilder<'l, 'a> {
-    pub(super) fn for_closure(l: &'l mut Lowerer<'a>, closure: Id<Expr>, args: Vec<TypeId>) -> Self {
+    pub(super) fn for_closure(
+        l: &'l mut Lowerer<'a>,
+        closure: Id<Expr>,
+        args: Vec<TypeId>,
+    ) -> Self {
         let owner = l.closure_owner(closure, &args);
         let subst = l.owner_subst(&owner);
         let span = l.ast.exprs.span(closure).clone();
@@ -183,7 +187,11 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
 
         let ret = self.ty(sig.ret);
         self.new_local(ret, None, false, span.clone());
-        let def = self.l.names.closure(closure).expect("closures are resolved");
+        let def = self
+            .l
+            .names
+            .closure(closure)
+            .expect("closures are resolved");
         let args = match &self.owner {
             Some((_, args)) => args.clone(),
             None => Vec::new(),
@@ -197,7 +205,12 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
             true => self.new_local(lent_ty, None, false, span.clone()),
             false => RETURN,
         };
-        let fields = self.l.mir.struct_def(def, &self.args_of(this)).fields.clone();
+        let fields = self
+            .l
+            .mir
+            .struct_def(def, &self.args_of(this))
+            .fields
+            .clone();
         let mut places = Vec::new();
         for (index, (capture, (_, field_ty))) in sig.captures.iter().zip(&fields).enumerate() {
             let mut place = Place::local(env)

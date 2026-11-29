@@ -51,7 +51,12 @@ impl Mir {
             // `I::Item` of `I`'s stand-in, which implements nothing.
             Ty::Assoc { base, index, .. } => format!("{}::{index}", self.display_ty(*base)),
             // A closure's type is a struct in MIR.
-            Ty::Param(_) | Ty::Var(_) | Ty::Add(..) | Ty::Mul(..) | Ty::Closure(..) | Ty::Dyn(..) => {
+            Ty::Param(_)
+            | Ty::Var(_)
+            | Ty::Add(..)
+            | Ty::Mul(..)
+            | Ty::Closure(..)
+            | Ty::Dyn(..) => {
                 unreachable!("MIR only has concrete types")
             }
         }
@@ -235,7 +240,11 @@ impl Mir {
             }
             Rvalue::CallIndirect { callee, args } => {
                 let args: Vec<String> = args.iter().map(|a| self.display_operand(a)).collect();
-                format!("call ({})({})", self.display_operand(callee), args.join(", "))
+                format!(
+                    "call ({})({})",
+                    self.display_operand(callee),
+                    args.join(", ")
+                )
             }
         }
     }

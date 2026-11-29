@@ -352,7 +352,12 @@ impl Checker<'_> {
     }
 
     /// Distinct type `def`'s arguments as written, `args`, and its defaults for the rest.
-    pub(super) fn distinct_args(&mut self, def: DefId, args: &[Id<TypeExpr>], span: Span) -> Vec<TypeId> {
+    pub(super) fn distinct_args(
+        &mut self,
+        def: DefId,
+        args: &[Id<TypeExpr>],
+        span: Span,
+    ) -> Vec<TypeId> {
         let Some((params, defaults)) = self.distinct_params.get(&def).cloned() else {
             return Vec::new();
         };
@@ -508,7 +513,9 @@ impl Checker<'_> {
                     && let Some(def) = self.names.ty(id)
                     && let DefKind::Variant { strukt, .. } = self.names.def(def).kind =>
             {
-                let enum_ = self.u.intern(Ty::Struct(self.names.strukt(strukt), Vec::new()));
+                let enum_ = self
+                    .u
+                    .intern(Ty::Struct(self.names.strukt(strukt), Vec::new()));
                 (Ty::Value(Value::Variant(def)), enum_)
             }
             // Already reported by the resolver.
@@ -525,7 +532,10 @@ impl Checker<'_> {
             Some(expected) => self.u.unify(expected, found).is_ok(),
             None => {
                 matches!(self.u.get(found), Ty::Int(_) | Ty::Error)
-                    || matches!(self.u.var_kind(found), Some(VarKind::Int | VarKind::Integer))
+                    || matches!(
+                        self.u.var_kind(found),
+                        Some(VarKind::Int | VarKind::Integer)
+                    )
             }
         };
         if !fits {

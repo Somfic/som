@@ -170,7 +170,11 @@ fn anonymous_functions() {
 
 #[test]
 fn closures_are_som() {
-    for source in ["let f = (a, b) => a + b;", "let f = x => x + 1;", "let f = () => { 1 };"] {
+    for source in [
+        "let f = (a, b) => a + b;",
+        "let f = x => x + 1;",
+        "let f = () => { 1 };",
+    ] {
         let (_, errors) = som_parser::parse(Arc::new(Source::from_raw(source)));
         assert!(errors.is_empty(), "{source:?}: {errors:?}");
     }

@@ -6,14 +6,19 @@ use som_resolve::{DefId, DefKind};
 use std::collections::HashMap;
 
 use super::Checker;
-use crate::{Capture, ClosureSig};
 use crate::ty::{Ty, TypeId};
 use crate::unify::VarKind;
+use crate::{Capture, ClosureSig};
 
 impl Checker<'_> {
     /// `(a, b) => body`: its parameters' types are written, or what calling it is expected to
     /// take; its body is checked with them, giving what it returns.
-    pub(super) fn infer_closure(&mut self, id: Id<Expr>, params: &[Param], body: Id<Expr>) -> TypeId {
+    pub(super) fn infer_closure(
+        &mut self,
+        id: Id<Expr>,
+        params: &[Param],
+        body: Id<Expr>,
+    ) -> TypeId {
         let expected = self.hints.expected_here.take();
         if let Some(expected) = expected
             && let Some(error) = self.wrong_param_count(id, expected, params.len())
@@ -88,7 +93,11 @@ impl Checker<'_> {
     /// `g.camera`, or if none does, all of what's read there, lent. A part inside another
     /// that's captured is reached through that one, and a variable read on its own is
     /// captured whole.
-    fn capture_paths(&mut self, closure: Id<Expr>, body: Id<Expr>) -> (Vec<Capture>, Vec<(Id<Expr>, usize)>) {
+    fn capture_paths(
+        &mut self,
+        closure: Id<Expr>,
+        body: Id<Expr>,
+    ) -> (Vec<Capture>, Vec<(Id<Expr>, usize)>) {
         let mut all = Vec::new();
         self.body_exprs(body, &mut all);
         // Each field read whose object is read for it: the object's place, then its field.
@@ -115,7 +124,9 @@ impl Checker<'_> {
                 expr: None,
             };
             let reads: Vec<Id<Expr>> = (all.iter().copied())
-                .filter(|&e| matches!(self.ast.exprs[e], Expr::Var(_)) && self.names.expr(e) == Some(def))
+                .filter(|&e| {
+                    matches!(self.ast.exprs[e], Expr::Var(_)) && self.names.expr(e) == Some(def)
+                })
                 .collect();
             if self.is_copy(var_ty) || reads.is_empty() {
                 captures.push(whole);
@@ -174,7 +185,11 @@ impl Checker<'_> {
 
     /// The variable and fields `e` reads, `(g, [camera, pos])` for `g.camera.pos`, if it's a
     /// variable or field reads of one.
-    fn read_path(&self, e: Id<Expr>, parent: &HashMap<Id<Expr>, Id<Expr>>) -> Option<(DefId, Vec<Box<str>>)> {
+    fn read_path(
+        &self,
+        e: Id<Expr>,
+        parent: &HashMap<Id<Expr>, Id<Expr>>,
+    ) -> Option<(DefId, Vec<Box<str>>)> {
         match &self.ast.exprs[e] {
             Expr::Var(_) => Some((self.names.expr(e)?, Vec::new())),
             Expr::Field { object, field } if parent.get(object) == Some(&e) => {
@@ -230,7 +245,12 @@ impl Checker<'_> {
     /// `arr.reduce(x => x.sum())`: a closure taking other than as many as it's called with.
     /// Reported, with what it's called with given up on, so what's only unknown because of it
     /// isn't reported too. Gives the error type, for the closure.
-    fn wrong_param_count(&mut self, id: Id<Expr>, expected: TypeId, takes: usize) -> Option<TypeId> {
+    fn wrong_param_count(
+        &mut self,
+        id: Id<Expr>,
+        expected: TypeId,
+        takes: usize,
+    ) -> Option<TypeId> {
         let signature = self.expected_signature(expected)?;
         let Ty::Fn { params, ret } = self.u.shallow_ty(signature).clone() else {
             return None;
@@ -239,24 +259,35 @@ impl Checker<'_> {
             return None;
         }
         let called = self.u.display(signature, self.names);
-        self.errors.push(crate::error::TypeError::ClosureParamCount {
-            takes,
-            given: params.len(),
-            called,
-            span: self.span(id),
-        });
-        params.iter().chain([&ret]).for_each(|&ty| self.u.poison(ty));
+        self.errors
+            .push(crate::error::TypeError::ClosureParamCount {
+                takes,
+                given: params.len(),
+                called,
+                span: self.span(id),
+            });
+        params
+            .iter()
+            .chain([&ret])
+            .for_each(|&ty| self.u.poison(ty));
         self.u.poison(expected);
         Some(self.u.table.error)
     }
 
     /// What a closure written where `expected` is expected should take and give, if that's
     /// known and takes `count` values, as for `F: fn(&T) -> bool`.
-    fn wanted_signature(&mut self, expected: TypeId, count: usize) -> Option<(Vec<TypeId>, TypeId)> {
+    fn wanted_signature(
+        &mut self,
+        expected: TypeId,
+        count: usize,
+    ) -> Option<(Vec<TypeId>, TypeId)> {
         let signature = self.expected_signature(expected)?;
         match self.u.shallow_ty(signature).clone() {
             Ty::Fn { params, ret } if params.len() == count => {
-                let params = params.into_iter().map(|p| self.normalize_assoc(p)).collect();
+                let params = params
+                    .into_iter()
+                    .map(|p| self.normalize_assoc(p))
+                    .collect();
                 Some((params, ret))
             }
             _ => None,

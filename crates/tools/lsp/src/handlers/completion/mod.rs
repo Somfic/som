@@ -256,7 +256,9 @@ mod tests {
 
     #[test]
     fn loose_statements_complete_their_variables() {
-        let labels = labels_at_end("let arr = [[1, 2], [3, 4]];\nlet sum = arr.map(x => x.sum()).sum();\nlet sum = ar");
+        let labels = labels_at_end(
+            "let arr = [[1, 2], [3, 4]];\nlet sum = arr.map(x => x.sum()).sum();\nlet sum = ar",
+        );
         assert!(labels.iter().any(|l| l == "arr"), "{labels:?}");
     }
 
@@ -266,7 +268,10 @@ mod tests {
         assert!(labels.iter().any(|l| l == "som::io::print"), "{labels:?}");
         assert!(!labels.iter().any(|l| l == "som::c::printf"), "{labels:?}");
         assert!(!labels.iter().any(|l| l == "som::wgsl::sin"), "{labels:?}");
-        assert!(!labels.iter().any(|l| l.starts_with("som::c::")), "{labels:?}");
+        assert!(
+            !labels.iter().any(|l| l.starts_with("som::c::")),
+            "{labels:?}"
+        );
     }
 
     #[test]
@@ -316,7 +321,10 @@ mod tests {
         for marker in ["list.len", "a.len"] {
             let labels = labels_after(source, marker);
             assert!(labels.iter().any(|l| l == "where"), "{marker}: {labels:?}");
-            assert!(labels.iter().any(|l| l == "collect"), "{marker}: {labels:?}");
+            assert!(
+                labels.iter().any(|l| l == "collect"),
+                "{marker}: {labels:?}"
+            );
             assert!(!labels.iter().any(|l| l == "next"), "{marker}: {labels:?}");
         }
     }
@@ -336,4 +344,3 @@ mod tests {
         assert!(labels.iter().any(|l| l == "assert_eq"), "{labels:?}");
     }
 }
-

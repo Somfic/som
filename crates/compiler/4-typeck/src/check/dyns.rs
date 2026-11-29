@@ -54,7 +54,10 @@ impl Checker<'_> {
         };
         if let Some(&assoc) = self.names.trait_types(t).first() {
             let name = self.names.def(assoc).name.to_string();
-            return Some((msg!["it has a type, ", code(name)], Some(self.names.def(assoc).span.clone())));
+            return Some((
+                msg!["it has a type, ", code(name)],
+                Some(self.names.def(assoc).span.clone()),
+            ));
         }
         if let Some(&parent) = self.names.supers(t).iter().find(|&&s| self.has_methods(s)) {
             let name = self.names.def(parent).name.to_string();
@@ -74,10 +77,13 @@ impl Checker<'_> {
             let at = Some(func.name.span.clone());
             let sig = &self.sigs[m.id];
             let receiver = sig.params.first().map(|&p| self.u.get(p).clone());
-            let lent = matches!(receiver, Some(Ty::Ref { to, .. }) if *self.u.get(to) == Ty::Param(this));
+            let lent =
+                matches!(receiver, Some(Ty::Ref { to, .. }) if *self.u.get(to) == Ty::Param(this));
             if !lent {
                 let why = match receiver {
-                    Some(Ty::Param(p)) if p == this => msg![code(name), " takes ", code("self"), " by value"],
+                    Some(Ty::Param(p)) if p == this => {
+                        msg![code(name), " takes ", code("self"), " by value"]
+                    }
                     _ => msg![code(name), " has no ", code("self")],
                 };
                 return Some((why, at));

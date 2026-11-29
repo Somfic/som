@@ -178,7 +178,10 @@ impl Parser<'_> {
         self.expect(TokenKind::Equals, "the values")?;
         if !self.at(TokenKind::OpenParen) {
             self.error_missing(
-                msg!["expected the values, as many as the names: ", code("(x, y)")],
+                msg![
+                    "expected the values, as many as the names: ",
+                    code("(x, y)")
+                ],
                 "a value for each name: som has no tuples",
             );
             return None;
@@ -188,13 +191,20 @@ impl Parser<'_> {
         let values = self.parse_comma_list(TokenKind::CloseParen, |p| p.parse_expr())?;
         self.expect(TokenKind::CloseParen, "`)` after the values")?;
         if !self.eat(TokenKind::Semicolon) {
-            self.error_expected(&[TokenKind::Semicolon], "a semicolon at the end of the variable declaration");
+            self.error_expected(
+                &[TokenKind::Semicolon],
+                "a semicolon at the end of the variable declaration",
+            );
         }
         let span = self.span_from(&start);
         if values.len() != names.len() {
             self.error_at(
                 self.span_from(&values_start),
-                msg![format!("{} names, but {} values", names.len(), values.len())],
+                msg![format!(
+                    "{} names, but {} values",
+                    names.len(),
+                    values.len()
+                )],
                 "each name takes the value in its place",
             );
             return None;
@@ -204,15 +214,36 @@ impl Parser<'_> {
         let mut held = Vec::new();
         for (i, &value) in values.iter().enumerate() {
             let value_span = self.ast.exprs.span(value).clone();
-            let hidden = som_ast::Ident { name: format!(" let{i}").into(), span: value_span.clone() };
+            let hidden = som_ast::Ident {
+                name: format!(" let{i}").into(),
+                span: value_span.clone(),
+            };
             held.push(hidden.clone());
-            stmts.push(self.ast.stmts.alloc(Stmt::Let { name: hidden, mutable: false, ty: None, value }, value_span));
+            stmts.push(self.ast.stmts.alloc(
+                Stmt::Let {
+                    name: hidden,
+                    mutable: false,
+                    ty: None,
+                    value,
+                },
+                value_span,
+            ));
         }
         for ((name, mutable), hidden) in names.into_iter().zip(held) {
-            let path = som_ast::Path { segments: vec![hidden.clone()] };
+            let path = som_ast::Path {
+                segments: vec![hidden.clone()],
+            };
             let value = self.ast.exprs.alloc(Expr::Var(path), name.span.clone());
             let mutable = mutable || all_mutable;
-            stmts.push(self.ast.stmts.alloc(Stmt::Let { name, mutable, ty: None, value }, span.clone()));
+            stmts.push(self.ast.stmts.alloc(
+                Stmt::Let {
+                    name,
+                    mutable,
+                    ty: None,
+                    value,
+                },
+                span.clone(),
+            ));
         }
         let first = stmts.remove(0);
         self.following.extend(stmts);
@@ -354,31 +385,68 @@ impl Parser<'_> {
         let span = self.span_from(&start);
         // A keyword, which no program can write as a name, so it's never mistaken for one of its
         // own; and a name in C as it's written.
-        let count = som_ast::Ident { name: "loop".into(), span: index.span.clone() };
+        let count = som_ast::Ident {
+            name: "loop".into(),
+            span: index.span.clone(),
+        };
         let var = |p: &mut Self| {
-            let path = som_ast::Path { segments: vec![count.clone()] };
+            let path = som_ast::Path {
+                segments: vec![count.clone()],
+            };
             p.ast.exprs.alloc(Expr::Var(path), index.span.clone())
         };
-        let usize = self.ast.types.alloc(som_ast::TypeExpr::Primitive(som_lang::Primitive::USize), index.span.clone());
+        let usize = self.ast.types.alloc(
+            som_ast::TypeExpr::Primitive(som_lang::Primitive::USize),
+            index.span.clone(),
+        );
         let zero = self.ast.exprs.alloc(Expr::Int(0), index.span.clone());
         let start_count = self.ast.stmts.alloc(
-            Stmt::Let { name: count.clone(), mutable: true, ty: Some(usize), value: zero },
+            Stmt::Let {
+                name: count.clone(),
+                mutable: true,
+                ty: Some(usize),
+                value: zero,
+            },
             index.span.clone(),
         );
         let read = var(self);
         let take = self.ast.stmts.alloc(
-            Stmt::Let { name: index.clone(), mutable: false, ty: None, value: read },
+            Stmt::Let {
+                name: index.clone(),
+                mutable: false,
+                ty: None,
+                value: read,
+            },
             index.span.clone(),
         );
         let (target, before) = (var(self), var(self));
         let one = self.ast.exprs.alloc(Expr::Int(1), index.span.clone());
-        let next = self.ast.exprs.alloc(Expr::Binary { op: som_ast::BinOp::Add, lhs: before, rhs: one }, index.span.clone());
-        let assign = self.ast.exprs.alloc(Expr::Assign { target, value: next }, index.span.clone());
+        let next = self.ast.exprs.alloc(
+            Expr::Binary {
+                op: som_ast::BinOp::Add,
+                lhs: before,
+                rhs: one,
+            },
+            index.span.clone(),
+        );
+        let assign = self.ast.exprs.alloc(
+            Expr::Assign {
+                target,
+                value: next,
+            },
+            index.span.clone(),
+        );
         let move_on = self.ast.stmts.alloc(Stmt::Expr(assign), index.span.clone());
         if let Stmt::For { body, .. } = self.ast.stmts.get_mut(looped) {
             body.splice(0..0, [take, move_on]);
         }
-        let block = self.ast.exprs.alloc(Expr::Block { stmts: vec![start_count, looped], value: None }, span.clone());
+        let block = self.ast.exprs.alloc(
+            Expr::Block {
+                stmts: vec![start_count, looped],
+                value: None,
+            },
+            span.clone(),
+        );
         Some(self.ast.stmts.alloc(Stmt::Expr(block), span))
     }
 
@@ -483,7 +551,14 @@ impl Parser<'_> {
     fn skip_unless(&mut self, guard: Id<Expr>) -> Id<Stmt> {
         let span = self.ast.exprs.span(guard).clone();
         let skip = self.ast.stmts.alloc(Stmt::Continue(None), span.clone());
-        self.ast.stmts.alloc(Stmt::If { condition: guard, then: Vec::new(), otherwise: Some(vec![skip]) }, span)
+        self.ast.stmts.alloc(
+            Stmt::If {
+                condition: guard,
+                then: Vec::new(),
+                otherwise: Some(vec![skip]),
+            },
+            span,
+        )
     }
 
     /// `for x in xs if c { … } else { … }`: whether the `else` runs for the skipped values or
@@ -497,7 +572,11 @@ impl Parser<'_> {
         self.error_at(
             self.span_from(&start),
             msg!["a ", code("for … if"), " loop has no ", code("else")],
-            msg!["for the values it skips, put an ", code("if … else"), " inside the loop instead"],
+            msg![
+                "for the values it skips, put an ",
+                code("if … else"),
+                " inside the loop instead"
+            ],
         );
     }
 

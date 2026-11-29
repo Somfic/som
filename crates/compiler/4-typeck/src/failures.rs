@@ -17,9 +17,9 @@ use som_lang::LangStruct;
 use som_resolve::{DefId, DefKind, Names};
 use std::collections::{BTreeSet, HashMap};
 
+use crate::Typed;
 use crate::error::TypeError;
 use crate::ty::{Ty, TypeId};
-use crate::Typed;
 
 /// What something can fail with: values of these structs and enums, or with `anything`,
 /// values of types not known here too.
@@ -203,7 +203,9 @@ impl<'a> Walk<'a> {
     /// `expr` is what the function gives: a `T!` it gives as it is fails as it does.
     fn passed_on(&mut self, expr: Id<Expr>) {
         match &self.ast.exprs[expr] {
-            Expr::Block { value: Some(value), .. } => self.passed_on(*value),
+            Expr::Block {
+                value: Some(value), ..
+            } => self.passed_on(*value),
             Expr::Conditional {
                 then, otherwise, ..
             } => {
@@ -211,7 +213,9 @@ impl<'a> Walk<'a> {
                 self.passed_on(*otherwise);
             }
             Expr::Match { arms, .. } => arms.iter().for_each(|arm| self.passed_on(arm.body)),
-            Expr::Call { .. } | Expr::MethodCall { .. } | Expr::Var(_) if self.is_failable(expr) => {
+            Expr::Call { .. } | Expr::MethodCall { .. } | Expr::Var(_)
+                if self.is_failable(expr) =>
+            {
                 let set = self.set_of(expr);
                 self.fails_with(set, self.ast.exprs.span(expr).clone());
             }
@@ -250,17 +254,28 @@ impl<'a> Walk<'a> {
     /// What the `T!` `expr` gives can fail with.
     fn set_of(&self, expr: Id<Expr>) -> FailSet {
         let func_set = |def: Option<DefId>| match def.map(|d| &self.names.def(d).kind) {
-            Some(DefKind::Func(f)) => self.failures.sets.get(f).cloned().unwrap_or_else(FailSet::anything),
+            Some(DefKind::Func(f)) => self
+                .failures
+                .sets
+                .get(f)
+                .cloned()
+                .unwrap_or_else(FailSet::anything),
             _ => FailSet::anything(),
         };
         match &self.ast.exprs[expr] {
             Expr::Call { .. } => func_set(self.typed.callee(expr, self.names)),
             Expr::MethodCall { .. } => func_set(self.typed.method(expr)),
             Expr::Var(_) => match self.typed.callee(expr, self.names) {
-                Some(def) => self.locals.get(&def).cloned().unwrap_or_else(FailSet::anything),
+                Some(def) => self
+                    .locals
+                    .get(&def)
+                    .cloned()
+                    .unwrap_or_else(FailSet::anything),
                 None => FailSet::anything(),
             },
-            Expr::Block { value: Some(value), .. } => self.set_of(*value),
+            Expr::Block {
+                value: Some(value), ..
+            } => self.set_of(*value),
             Expr::Conditional {
                 then, otherwise, ..
             } => {
@@ -275,7 +290,11 @@ impl<'a> Walk<'a> {
     /// What an `Error` given to `fail` can fail with: the failure it was bound to.
     fn error_set(&self, value: Id<Expr>) -> FailSet {
         match (&self.ast.exprs[value], self.typed.callee(value, self.names)) {
-            (Expr::Var(_), Some(def)) => self.locals.get(&def).cloned().unwrap_or_else(FailSet::anything),
+            (Expr::Var(_), Some(def)) => self
+                .locals
+                .get(&def)
+                .cloned()
+                .unwrap_or_else(FailSet::anything),
             _ => FailSet::anything(),
         }
     }

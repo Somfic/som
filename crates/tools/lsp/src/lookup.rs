@@ -195,7 +195,8 @@ pub(crate) fn module_named(a: &Analysis, path: &str, file: &str, offset: usize) 
 /// Whether module `m` is a library's that module `here` has no `extern` for, so what's in it
 /// can't be named there.
 pub(crate) fn undeclared_library(a: &Analysis, here: usize, m: usize) -> bool {
-    let is_library = (0..a.ast.modules.len()).any(|module| library_modules(a, module).any(|l| l == m));
+    let is_library =
+        (0..a.ast.modules.len()).any(|module| library_modules(a, module).any(|l| l == m));
     is_library && !declares_library(a, here, m)
 }
 

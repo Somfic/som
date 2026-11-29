@@ -6,11 +6,10 @@ use som_lang::LangStruct;
 use som_mir::*;
 use std::collections::{HashMap, HashSet};
 
-use crate::{Bound, Translator, UniformKind};
 use crate::error::{NoGpu, Problem};
 use crate::names::ident;
 use crate::types::Scalar;
-
+use crate::{Bound, Translator, UniformKind};
 
 /// The name of the variable holding which block runs next.
 const NEXT: &str = "bb";
@@ -278,7 +277,10 @@ impl Body<'_> {
                 Node::Return(id) => {
                     let block = &self.body.blocks[*id];
                     self.span = block.terminator.span.clone();
-                    lines.push(format!("{indent}{}", self.end(t, &block.terminator.kind, ret)?));
+                    lines.push(format!(
+                        "{indent}{}",
+                        self.end(t, &block.terminator.kind, ret)?
+                    ));
                 }
             }
         }
@@ -337,7 +339,10 @@ impl Body<'_> {
                 otherwise,
             } => {
                 let condition = self.operand(t, condition)?;
-                format!("{NEXT} = select({}u, {}u, {condition}); break;", otherwise.id, then.id)
+                format!(
+                    "{NEXT} = select({}u, {}u, {condition}); break;",
+                    otherwise.id, then.id
+                )
             }
             TerminatorKind::Return => match ret {
                 Some(_) => "return ret;".into(),
@@ -354,9 +359,8 @@ impl Body<'_> {
     fn signature(&mut self, t: &mut Translator) -> Result<String, Problem> {
         let function = &t.mir.funcs[self.func];
         self.span = crate::head(&function.span);
-        let ret = (t.ty(function.ret)).map_err(|no| {
-            self.no_gpu(no, Some(msg!["it returns a ", t.ty_part(function.ret)]))
-        })?;
+        let ret = (t.ty(function.ret))
+            .map_err(|no| self.no_gpu(no, Some(msg!["it returns a ", t.ty_part(function.ret)])))?;
         let mut params = Vec::new();
         for (i, &param) in function.params.iter().enumerate() {
             let local = Local::new(i + 1);
@@ -412,10 +416,13 @@ impl Body<'_> {
         let body = self.body;
         for block in body.blocks.iter() {
             for statement in &block.stmts {
-                let StatementKind::Assign(place, Rvalue::Call { func, .. }) = &statement.kind else {
+                let StatementKind::Assign(place, Rvalue::Call { func, .. }) = &statement.kind
+                else {
                     continue;
                 };
-                if !t.mir.funcs[*func].name.starts_with("som::gpu::shared<") || !place.projection.is_empty() {
+                if !t.mir.funcs[*func].name.starts_with("som::gpu::shared<")
+                    || !place.projection.is_empty()
+                {
                     continue;
                 }
                 self.span = statement.span.clone();
@@ -424,7 +431,9 @@ impl Body<'_> {
                         message: msg![code("Shared"), " memory outside a kernel"],
                         span: self.span.clone(),
                         label: "made here".into(),
-                        hint: Some(msg!["only a kernel's threads run in groups that share memory"]),
+                        hint: Some(msg![
+                            "only a kernel's threads run in groups that share memory"
+                        ]),
                     });
                 }
                 let ty = body.locals[place.local].ty;
@@ -434,10 +443,13 @@ impl Body<'_> {
                 let (Some(&item), Some(&count)) = (args.first(), args.get(1)) else {
                     unreachable!("a `Shared` has an item type and a count")
                 };
-                let native = t.ty(item).map_err(|no| self.no_gpu(no, Some("its items".into())))?;
+                let native = t
+                    .ty(item)
+                    .map_err(|no| self.no_gpu(no, Some("its items".into())))?;
                 let count = t.mir.types.len(count);
                 let name = t.unique("som_shared".into());
-                t.workgroup.push(format!("var<workgroup> {name}: array<{native}, {count}>;"));
+                t.workgroup
+                    .push(format!("var<workgroup> {name}: array<{native}, {count}>;"));
                 let path = format!("<{name}>");
                 t.uniform_node(&path, ty, name.clone(), crate::UniformKind::Member);
                 self.uniform.insert(place.local, path);
@@ -553,7 +565,11 @@ impl Body<'_> {
                 let StatementKind::Assign(place, rvalue) = &statement.kind else {
                     continue;
                 };
-                if let Rvalue::Ref { mutable: true, place } = rvalue {
+                if let Rvalue::Ref {
+                    mutable: true,
+                    place,
+                } = rvalue
+                {
                     changed.insert(place.local);
                 }
                 if !place.projection.is_empty() {
@@ -643,7 +659,10 @@ impl Body<'_> {
                 Projection::Deref => return Err(self.kept_reference()),
                 // A `Vector`'s array is the vector itself.
                 Projection::Field(0) if t.vector(ty).is_some() => {
-                    ty = t.mir.project(ty, Projection::Field(0)).expect("validated MIR");
+                    ty = t
+                        .mir
+                        .project(ty, Projection::Field(0))
+                        .expect("validated MIR");
                 }
                 // A texture or buffer among the uniforms is the global it's bound to: found by
                 // its name, or its path, `camera.sky`, in a struct among them.
@@ -672,19 +691,29 @@ impl Body<'_> {
                     if let Some(global) = t.textures.get(&text) {
                         text = global.clone();
                     }
-                    ty = t.mir.project(ty, Projection::Field(index)).expect("validated MIR");
+                    ty = t
+                        .mir
+                        .project(ty, Projection::Field(index))
+                        .expect("validated MIR");
                 }
                 // A buffer's or atomics' `len`: how many items its storage holds.
                 Projection::Field(index)
                     if (t.is_lang(ty, LangStruct::Buffer) || t.is_lang(ty, LangStruct::Atomic))
                         && let Ty::Struct(def, args) = t.mir.types.get(ty).clone()
-                        && t.mir.struct_def(def, &args).fields.get(index).is_some_and(|(n, _)| n == "len") =>
+                        && t.mir
+                            .struct_def(def, &args)
+                            .fields
+                            .get(index)
+                            .is_some_and(|(n, _)| n == "len") =>
                 {
                     let words = match t.is_lang(ty, LangStruct::Atomic) {
                         true => 1,
                         false => t.words(args[0]).map_err(|no| self.no_gpu(no, None))?,
                     };
-                    ty = t.mir.project(ty, Projection::Field(index)).expect("validated MIR");
+                    ty = t
+                        .mir
+                        .project(ty, Projection::Field(index))
+                        .expect("validated MIR");
                     text = format!("(arrayLength(&{text}) / {words}u)");
                 }
                 Projection::Field(index) => {
@@ -692,12 +721,18 @@ impl Body<'_> {
                         Ty::Ref { .. } => return Err(self.kept_reference()),
                         _ => (t.member_name(ty, index)).map_err(|no| self.no_gpu(no, None))?,
                     };
-                    ty = t.mir.project(ty, Projection::Field(index)).expect("validated MIR");
+                    ty = t
+                        .mir
+                        .project(ty, Projection::Field(index))
+                        .expect("validated MIR");
                     text = format!("{text}.{member}");
                 }
                 Projection::Index(index) => {
                     let index_text = self.index_text(index, snapshot);
-                    ty = t.mir.project(ty, Projection::Index(index)).expect("validated MIR");
+                    ty = t
+                        .mir
+                        .project(ty, Projection::Index(index))
+                        .expect("validated MIR");
                     text = format!("{text}[{index_text}]");
                 }
             }
@@ -747,7 +782,12 @@ impl Body<'_> {
 
     /// `place`, in the uniforms: each part read where it is in `som_u`, an item of an array
     /// or a matrix's column by itself, without making the whole.
-    fn uniform_place(&mut self, t: &mut Translator, place: &Place, snapshot: Option<Local>) -> Result<String, Problem> {
+    fn uniform_place(
+        &mut self,
+        t: &mut Translator,
+        place: &Place,
+        snapshot: Option<Local>,
+    ) -> Result<String, Problem> {
         let mut path = self.uniform[&place.local].clone();
         let projections = &place.projection[..];
         let Some((Projection::Deref, mut rest)) = projections.split_first() else {
@@ -763,14 +803,26 @@ impl Body<'_> {
                 // Through the reference a closure captures a buffer by: the buffer.
                 (_, [Projection::Deref, more @ ..]) if t.is_handle(node.ty) => rest = more,
                 (UniformKind::Slots { member, swizzle }, [Projection::Index(index), more @ ..]) => {
-                    let item = t.mir.project(node.ty, Projection::Index(*index)).expect("validated MIR");
+                    let item = t
+                        .mir
+                        .project(node.ty, Projection::Index(*index))
+                        .expect("validated MIR");
                     let index_text = self.index_text(*index, snapshot);
                     let text = format!("{member}[{index_text}]{swizzle}");
                     return self.projected(t, text, item, more, snapshot);
                 }
-                (UniformKind::Columns { member, swizzle }, [Projection::Field(0), Projection::Index(index), more @ ..]) => {
-                    let columns = t.mir.project(node.ty, Projection::Field(0)).expect("validated MIR");
-                    let column = t.mir.project(columns, Projection::Index(*index)).expect("validated MIR");
+                (
+                    UniformKind::Columns { member, swizzle },
+                    [Projection::Field(0), Projection::Index(index), more @ ..],
+                ) => {
+                    let columns = t
+                        .mir
+                        .project(node.ty, Projection::Field(0))
+                        .expect("validated MIR");
+                    let column = t
+                        .mir
+                        .project(columns, Projection::Index(*index))
+                        .expect("validated MIR");
                     let index_text = self.index_text(*index, snapshot);
                     let text = format!("{member}[{index_text}]{swizzle}");
                     return self.projected(t, text, column, more, snapshot);
@@ -844,7 +896,12 @@ impl Body<'_> {
         }
     }
 
-    fn rvalue(&mut self, t: &mut Translator, rvalue: &Rvalue, ty: TypeId) -> Result<String, Problem> {
+    fn rvalue(
+        &mut self,
+        t: &mut Translator,
+        rvalue: &Rvalue,
+        ty: TypeId,
+    ) -> Result<String, Problem> {
         Ok(match rvalue {
             Rvalue::Use(op) => self.operand(t, op)?,
             Rvalue::Ref { .. } => return Err(self.kept_reference()),
@@ -888,7 +945,11 @@ impl Body<'_> {
             }
             Rvalue::Range { start, end, .. } => {
                 let name = t.ty(ty).map_err(|no| self.no_gpu(no, None))?;
-                format!("{name}({}, {})", self.operand(t, start)?, self.operand(t, end)?)
+                format!(
+                    "{name}({}, {})",
+                    self.operand(t, start)?,
+                    self.operand(t, end)?
+                )
             }
             Rvalue::MakeSlice { .. } => {
                 return Err(NoGpu::new("slices", None).at(&self.span, "made here".into()));
@@ -954,7 +1015,11 @@ impl Body<'_> {
                     unreachable!("variants are of enums")
                 };
                 let s = t.mir.struct_def(*def, args);
-                s.variant_fields(variant).iter().copied().zip(fields).collect()
+                s.variant_fields(variant)
+                    .iter()
+                    .copied()
+                    .zip(fields)
+                    .collect()
             }
             None => fields.iter().enumerate().collect(),
         };
@@ -969,7 +1034,12 @@ impl Body<'_> {
         Ok(format!("{name}({})", parts.join(", ")))
     }
 
-    fn call(&mut self, t: &mut Translator, func: FuncId, args: &[Operand]) -> Result<String, Problem> {
+    fn call(
+        &mut self,
+        t: &mut Translator,
+        func: FuncId,
+        args: &[Operand],
+    ) -> Result<String, Problem> {
         let callee = &t.mir.funcs[func];
         let name = crate::short_fn(&callee.name);
         if t.mir.fail == Some(func) {
@@ -1011,7 +1081,11 @@ impl Body<'_> {
             let [image, at] = &texts[..] else {
                 unreachable!("takes the image and a `uv` or a pixel")
             };
-            let width = t.image_widths.get(image).cloned().expect("an image is read where it's bound");
+            let width = t
+                .image_widths
+                .get(image)
+                .cloned()
+                .expect("an image is read where it's bound");
             // Its items' size, of the `T` of the `&Image<T>` it's called on.
             let image_ty = match *t.mir.types.get(callee.params[0]) {
                 Ty::Ref { to, .. } => to,
@@ -1027,7 +1101,9 @@ impl Body<'_> {
                     "vec2<i32>(clamp(i32({at}.x * f32({width})), 0, i32({width}) - 1), \
                      clamp(i32({at}.y * f32({height})), 0, i32({height}) - 1))"
                 ),
-                false => format!("vec2<f32>((f32({at}.x) + 0.5) / f32({width}), (f32({at}.y) + 0.5) / f32({height}))"),
+                false => format!(
+                    "vec2<f32>((f32({at}.x) + 0.5) / f32({width}), (f32({at}.y) + 0.5) / f32({height}))"
+                ),
             });
         }
         // An image's item nearest a `uv`: its height is how many rows its buffer holds.
@@ -1039,7 +1115,11 @@ impl Body<'_> {
             let [image, uv] = &texts[..] else {
                 unreachable!("`sample` takes the image and a `uv`")
             };
-            let width = t.image_widths.get(image).cloned().expect("an image is read where it's bound");
+            let width = t
+                .image_widths
+                .get(image)
+                .cloned()
+                .expect("an image is read where it's bound");
             let words = t.words(ret).map_err(|no| self.no_gpu(no, None))?;
             let height = format!("(arrayLength(&{image}) / {words}u / {width})");
             // A float below 0 becomes 0 as a `u32`; past the far edge, the last.
@@ -1062,7 +1142,11 @@ impl Body<'_> {
                 [image, x, y] => (image, x.clone(), y.clone()),
                 _ => unreachable!("`get` takes the image and a position, or a column and a row"),
             };
-            let width = t.image_widths.get(image).cloned().expect("an image is read where it's bound");
+            let width = t
+                .image_widths
+                .get(image)
+                .cloned()
+                .expect("an image is read where it's bound");
             let index = format!("(u32({y}) * {width} + u32({x}))");
             return (t.buffer_get(ret, image, &index)).map_err(|no| {
                 let what = msg![code("get(…)"), " gives a ", t.ty_part(ret)];
@@ -1070,7 +1154,10 @@ impl Body<'_> {
             });
         }
         // A thread's place in its group, its group's, and waiting for the rest of it.
-        if matches!(callee.name.as_str(), "som::gpu::lane" | "som::gpu::group" | "som::gpu::barrier") {
+        if matches!(
+            callee.name.as_str(),
+            "som::gpu::lane" | "som::gpu::group" | "som::gpu::barrier"
+        ) {
             if t.mir.stages.get(&t.entry) != Some(&som_lang::Stage::Compute) {
                 return Err(Problem {
                     message: msg![code(format!("gpu::{name}()")), " outside a kernel"],
@@ -1132,7 +1219,9 @@ impl Body<'_> {
                 return Ok(match (method, value) {
                     ("get", _) => format!("bitcast<f32>(atomicLoad(&{atomic}[{index}]))"),
                     ("set", Some(v)) => format!("atomicStore(&{atomic}[{index}], {v})"),
-                    ("exchange", Some(v)) => format!("bitcast<f32>(atomicExchange(&{atomic}[{index}], {v}))"),
+                    ("exchange", Some(v)) => {
+                        format!("bitcast<f32>(atomicExchange(&{atomic}[{index}], {v}))")
+                    }
                     ("add" | "sub" | "min" | "max", Some(_)) => {
                         let helper = t.float_atomic(atomic, method);
                         format!("{helper}({index}, {})", rest[0])
@@ -1184,10 +1273,16 @@ impl Body<'_> {
                 if place.projection.is_empty() && self.uniform.contains_key(&place.local));
             if !bound {
                 return Err(Problem {
-                    message: msg![code(format!("{name}(…)")), " is given a buffer that isn't one captured"],
+                    message: msg![
+                        code(format!("{name}(…)")),
+                        " is given a buffer that isn't one captured"
+                    ],
                     span: self.span.clone(),
                     label: msg![code(format!("{name}(…)")), " is called here"],
-                    hint: Some(msg!["give it the buffer the kernel or shader captures, ", code("&cells")]),
+                    hint: Some(msg![
+                        "give it the buffer the kernel or shader captures, ",
+                        code("&cells")
+                    ]),
                 });
             }
         }
@@ -1209,7 +1304,11 @@ impl Body<'_> {
             });
         }
         on_gpu(t, callee.ret).map_err(|no| {
-            let what = msg![code(format!("{name}(…)")), " returns a ", t.ty_part(callee.ret)];
+            let what = msg![
+                code(format!("{name}(…)")),
+                " returns a ",
+                t.ty_part(callee.ret)
+            ];
             self.no_gpu(no, Some(what))
         })?;
 
@@ -1219,7 +1318,9 @@ impl Body<'_> {
             .map(|(op, _)| op.clone())
             .collect();
         let mut texts = Vec::new();
-        let params: Vec<TypeId> = (callee.params.iter().copied()).filter(|&p| !t.is_unit(p)).collect();
+        let params: Vec<TypeId> = (callee.params.iter().copied())
+            .filter(|&p| !t.is_unit(p))
+            .collect();
         for (op, param) in given.iter().zip(params) {
             // A captured buffer: bound below, not passed.
             if builtin.is_none() && t.is_handle(param) {
@@ -1252,7 +1353,9 @@ impl Body<'_> {
                         let lent = matches!(t.mir.types.get(param), Ty::Ref { mutable: false, .. });
                         match op {
                             Operand::Copy(place) | Operand::Move(place)
-                                if lent && place.projection.is_empty() && self.uniform.contains_key(&place.local) =>
+                                if lent
+                                    && place.projection.is_empty()
+                                    && self.uniform.contains_key(&place.local) =>
                             {
                                 bound.push((i, self.uniform[&place.local].clone()));
                             }
@@ -1293,9 +1396,14 @@ fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
         }
     }
     // `0.5 * v`, `1.0 - v`: a number and a vector, WGSL's own operators too.
-    let number_op = [("multiply", "*"), ("add", "+"), ("subtract", "-"), ("divide", "/")]
-        .into_iter()
-        .find(|(name, _)| callee.name.starts_with(&format!("som::data::f32::{name}<")));
+    let number_op = [
+        ("multiply", "*"),
+        ("add", "+"),
+        ("subtract", "-"),
+        ("divide", "/"),
+    ]
+    .into_iter()
+    .find(|(name, _)| callee.name.starts_with(&format!("som::data::f32::{name}<")));
     if let Some((_, symbol)) = number_op
         && let [a, b] = args
         && callee.params.get(1).is_some_and(|&p| {
@@ -1332,7 +1440,9 @@ fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
         ("v", []) => format!("{a}.y"),
         ("magnitude" | "length", []) => format!("length({a})"),
         ("normalized", []) => format!("normalize({a})"),
-        ("abs" | "sqrt" | "floor" | "ceil" | "fract" | "exp" | "sin" | "cos" | "round", []) => format!("{op}({a})"),
+        ("abs" | "sqrt" | "floor" | "ceil" | "fract" | "exp" | "sin" | "cos" | "round", []) => {
+            format!("{op}({a})")
+        }
         // WGSL's `pow` takes a power of the vector's own type.
         ("pow", [power]) => format!("pow({a}, {}({power}))", scalar.vector(n)),
         ("min_component" | "max_component", []) => {
@@ -1359,7 +1469,10 @@ fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
 
 /// Whether `name` is one to four of `xyzw`, or of `rgba`: a swizzle WGSL has.
 fn is_swizzle(name: &str) -> bool {
-    (1..=4).contains(&name.len()) && ["xyzw", "rgba"].iter().any(|set| name.chars().all(|c| set.contains(c)))
+    (1..=4).contains(&name.len())
+        && ["xyzw", "rgba"]
+            .iter()
+            .any(|set| name.chars().all(|c| set.contains(c)))
 }
 
 /// WGSL's built-in function `name`, from `som::wgsl`'s `extern "wgsl"`, called with `args`. The texture
@@ -1368,8 +1481,12 @@ fn wgsl_builtin(name: &str, args: &[String]) -> String {
     let all = args.join(", ");
     match (name, args) {
         // Sampled at its full size: `textureSample` can't be inside a branch.
-        ("textureSample", [texture, uv]) => format!("textureSampleLevel({texture}, {SAMPLER}, {uv}, 0.0)"),
-        ("textureDimensions", [texture, lod]) => format!("vec2<i32>(textureDimensions({texture}, {lod}))"),
+        ("textureSample", [texture, uv]) => {
+            format!("textureSampleLevel({texture}, {SAMPLER}, {uv}, 0.0)")
+        }
+        ("textureDimensions", [texture, lod]) => {
+            format!("vec2<i32>(textureDimensions({texture}, {lod}))")
+        }
         (name, _) => format!("{name}({all})"),
     }
 }

@@ -18,10 +18,10 @@
 
 use crate::machine::Machine;
 use crate::memory::{Byte, decode, encode};
-use som_mir::layout;
 use crate::{Fault, Loc, Root, Stop, Value, unsupported};
 use libffi::middle::{Arg, Cif, CodePtr, Ret, Type};
 use som_base::Span;
+use som_mir::layout;
 use som_mir::*;
 use std::collections::HashMap;
 use std::ffi::c_void;

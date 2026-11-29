@@ -1,9 +1,9 @@
 use super::Machine;
 use crate::foreign;
 use crate::memory::{Byte, Unreadable, decode, encode};
-use som_mir::layout;
 use crate::*;
 use som_base::Span;
+use som_mir::layout;
 
 impl Machine<'_, '_> {
     /// Where `place` is, in the innermost frame, and its type.

@@ -57,7 +57,13 @@ fn module_completions(request: &Request) -> Vec<CompletionItem> {
             let declared = declares_library(a, here, m);
             let libc = *module.name == *som_lang::LIBC_MODULE;
             if !in_scope.contains(&m) && (declared || !libc) {
-                items.extend(module_items_with(a, m, Some(&module.name), request.insert, declared));
+                items.extend(module_items_with(
+                    a,
+                    m,
+                    Some(&module.name),
+                    request.insert,
+                    declared,
+                ));
             }
         }
     }

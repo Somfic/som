@@ -14,7 +14,7 @@
 //! branches meet and how a loop is left, and written where it is. Inside a loop, a `break`
 //! is a dead end in the same way when working out where its branches meet.
 
-use som_mir::{Body, BlockId, TerminatorKind};
+use som_mir::{BlockId, Body, TerminatorKind};
 use std::collections::{HashMap, HashSet};
 
 /// Structured control flow, over a function's blocks.
@@ -164,7 +164,10 @@ impl Structurer<'_> {
         }
         // Out of a loop further out: WGSL's `break` and `continue` only leave the innermost.
         let outer = self.loops.iter().rev().skip(1);
-        if outer.into_iter().any(|l| to == l.header || Some(to) == l.exit) {
+        if outer
+            .into_iter()
+            .any(|l| to == l.header || Some(to) == l.exit)
+        {
             return None;
         }
         Some(Jump::Fall)
@@ -278,7 +281,9 @@ impl Graph {
                 if !dominates(header, from) {
                     continue;
                 }
-                let body = bodies.entry(header).or_insert_with(|| HashSet::from([header]));
+                let body = bodies
+                    .entry(header)
+                    .or_insert_with(|| HashSet::from([header]));
                 let mut stack = vec![from];
                 while let Some(b) = stack.pop() {
                     if body.insert(b) {
@@ -337,15 +342,19 @@ impl Graph {
                         if b == natural || region.contains(&b) {
                             continue;
                         }
-                        if body.contains(&b) || matches!(kinds[b], End::Return) || region.len() > n {
+                        if body.contains(&b) || matches!(kinds[b], End::Return) || region.len() > n
+                        {
                             fits = false;
                             break;
                         }
                         region.insert(b);
                         stack.extend(succs[b].iter().copied());
                     }
-                    let entered_inside = (region.iter())
-                        .all(|&b| preds[b].iter().all(|p| body.contains(p) || region.contains(p)));
+                    let entered_inside = (region.iter()).all(|&b| {
+                        preds[b]
+                            .iter()
+                            .all(|p| body.contains(p) || region.contains(p))
+                    });
                     if fits && entered_inside {
                         body.extend(region);
                     }
@@ -366,7 +375,11 @@ impl Graph {
                     }
                     stack.extend(succs[b].iter().copied());
                 }
-                (region.iter()).all(|&b| preds[b].iter().all(|p| body.contains(p) || region.contains(p)))
+                (region.iter()).all(|&b| {
+                    preds[b]
+                        .iter()
+                        .all(|p| body.contains(p) || region.contains(p))
+                })
             };
             // A `return` from inside it isn't a way out it has to be laid out around: its own
             // way out is the one that isn't, or the header's.
@@ -375,7 +388,10 @@ impl Graph {
                     .filter(|&e| !dead[e] && !only_returns(e, &body))
                     .collect();
                 exits = match living.len() {
-                    0 => (exits.iter().copied()).filter(|e| succs[header].contains(e)).take(1).collect(),
+                    0 => (exits.iter().copied())
+                        .filter(|e| succs[header].contains(e))
+                        .take(1)
+                        .collect(),
                     _ => living,
                 };
             }
@@ -419,7 +435,9 @@ impl Graph {
                     if b == n || !l.body.contains(&b) {
                         return Vec::new();
                     }
-                    let to = succs[b].iter().map(|&s| if s == l.header { back } else { s });
+                    let to = succs[b]
+                        .iter()
+                        .map(|&s| if s == l.header { back } else { s });
                     to.filter(|&s| s == back || l.body.contains(&s)).collect()
                 })
                 .collect();
@@ -437,10 +455,16 @@ impl Graph {
             .map(|b| {
                 let merge = all[b].or(living[b]);
                 // A header's other side is the loop's way out: laid out as it was.
-                let Some(header) = innermost[b].filter(|&h| h != b) else { return merge };
+                let Some(header) = innermost[b].filter(|&h| h != b) else {
+                    return merge;
+                };
                 let body = &loops[&header].body;
                 let inside = |m: Option<usize>| m.is_some_and(|m| body.contains(&m));
-                if !inside(merge) && inside(unbroken[b]) { unbroken[b] } else { merge }
+                if !inside(merge) && inside(unbroken[b]) {
+                    unbroken[b]
+                } else {
+                    merge
+                }
             })
             .collect();
 
@@ -457,7 +481,11 @@ impl Graph {
 /// Each block's immediate post-dominator, `None` where it's the end: the dominators of the
 /// graph turned around, from one exit after every `return`. A block `left_out` is as if it
 /// weren't there.
-fn post_dominators(succs: &[Vec<usize>], unreachable: &[bool], left_out: impl Fn(usize) -> bool) -> Vec<Option<usize>> {
+fn post_dominators(
+    succs: &[Vec<usize>],
+    unreachable: &[bool],
+    left_out: impl Fn(usize) -> bool,
+) -> Vec<Option<usize>> {
     let n = succs.len();
     let exit = n;
     let mut rsuccs = vec![Vec::new(); n + 1];
@@ -481,7 +509,12 @@ fn post_dominators(succs: &[Vec<usize>], unreachable: &[bool], left_out: impl Fn
 
 /// Each node's immediate dominator, from `entry` (Cooper, Harvey and Kennedy's iteration):
 /// `entry`'s is itself, and an unreachable node's `None`.
-fn dominators(n: usize, entry: usize, succs: &[Vec<usize>], preds: &[Vec<usize>]) -> Vec<Option<usize>> {
+fn dominators(
+    n: usize,
+    entry: usize,
+    succs: &[Vec<usize>],
+    preds: &[Vec<usize>],
+) -> Vec<Option<usize>> {
     // Reverse postorder from `entry`.
     let mut order = Vec::new();
     let mut seen = vec![false; n];

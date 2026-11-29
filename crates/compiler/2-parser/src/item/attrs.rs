@@ -71,7 +71,10 @@ impl Parser<'_> {
             self.error_at(
                 span,
                 msg!["only ", code("@fact"), " is for a struct"],
-                msg!["the others are said of a function: put them above a ", code("fn")],
+                msg![
+                    "the others are said of a function: put them above a ",
+                    code("fn")
+                ],
             );
             return;
         }
@@ -107,7 +110,10 @@ impl Parser<'_> {
             true => {
                 let span = self.current_span();
                 self.advance();
-                Ident { name: som_lang::FAIL_EVENT.into(), span }
+                Ident {
+                    name: som_lang::FAIL_EVENT.into(),
+                    span,
+                }
             }
             false => self.parse_ident("an event, like `fail`")?,
         };
@@ -120,7 +126,12 @@ impl Parser<'_> {
         if !self.eat(TokenKind::Dot) {
             self.error_at(
                 self.current_span(),
-                msg!["expected a property of ", code("self"), ", like ", code(".len")],
+                msg![
+                    "expected a property of ",
+                    code("self"),
+                    ", like ",
+                    code(".len")
+                ],
                 msg!["as in the method: ", code(".len += 1")],
             );
             return None;
@@ -141,7 +152,12 @@ impl Parser<'_> {
                 self.error_at(
                     self.current_span(),
                     msg!["expected ", code("+="), ", ", code("-="), " or ", code("=")],
-                    msg!["like ", code("@effect .len += 1"), ", or for what stays as it was, ", code("@unchanged .len")],
+                    msg![
+                        "like ",
+                        code("@effect .len += 1"),
+                        ", or for what stays as it was, ",
+                        code("@unchanged .len")
+                    ],
                 );
                 return None;
             }
@@ -151,7 +167,10 @@ impl Parser<'_> {
         if sign == 0 && (self.at(TokenKind::True) || self.at(TokenKind::False)) {
             let truth = self.at(TokenKind::True);
             self.advance();
-            self.wheres.effects.push(som_ast::Effect { prop, change: som_ast::EffectChange::Is(truth) });
+            self.wheres.effects.push(som_ast::Effect {
+                prop,
+                change: som_ast::EffectChange::Is(truth),
+            });
             return Some(());
         }
         // `.len = N`, `.len += other.len`: what an expression of the parameters is.
@@ -194,7 +213,10 @@ impl Parser<'_> {
         self.advance();
         loop {
             let prop = self.effect_prop()?;
-            self.wheres.effects.push(som_ast::Effect { prop, change: som_ast::EffectChange::Add(0) });
+            self.wheres.effects.push(som_ast::Effect {
+                prop,
+                change: som_ast::EffectChange::Add(0),
+            });
             if !self.eat(TokenKind::Comma) {
                 return Some(());
             }

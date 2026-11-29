@@ -533,7 +533,10 @@ pub(super) fn trait_methods_of(a: &Analysis, t: TypeId) -> Vec<(Id<Func>, String
                     .filter(|&(found, _)| found == i)
             }
             None => {
-                let this = som_typeck::traits::Impls { list: vec![a.typed.impls[i].clone()], ..Default::default() };
+                let this = som_typeck::traits::Impls {
+                    list: vec![a.typed.impls[i].clone()],
+                    ..Default::default()
+                };
                 som_typeck::traits::find_impl(&this, &a.typed.table, trait_, t, &[], &|x| x)
             }
         };
@@ -570,9 +573,10 @@ pub(super) fn trait_methods_of(a: &Analysis, t: TypeId) -> Vec<(Id<Func>, String
 /// with its signature for that iterator.
 pub(super) fn auto_iter_methods_of(a: &Analysis, t: TypeId) -> Vec<(Id<Func>, String)> {
     let t = crate::types::unref(a, t);
-    let (Some(iterator), Some(iter_ref)) =
-        (a.names.lang(LangTrait::Iterator), a.names.lang(LangTrait::IterRef))
-    else {
+    let (Some(iterator), Some(iter_ref)) = (
+        a.names.lang(LangTrait::Iterator),
+        a.names.lang(LangTrait::IterRef),
+    ) else {
         return Vec::new();
     };
     let (impls, table) = (&a.typed.impls, &a.typed.table);

@@ -184,12 +184,16 @@ impl Prover<'_> {
         let Some(len) = self.array_len(arg) else {
             return;
         };
-        let Some((root, mut path)) = self.value_of(arg, &as_is).and_then(|(base, _)| base.into_path()) else {
+        let Some((root, mut path)) = self
+            .value_of(arg, &as_is)
+            .and_then(|(base, _)| base.into_path())
+        else {
             return;
         };
         path.push(som_lang::LEN.into());
         let place = Value::place(Place::Path { root, path });
-        self.facts.assume(&Cond::compare(&place, Compare::Equal, &len));
+        self.facts
+            .assume(&Cond::compare(&place, Compare::Equal, &len));
     }
 
     /// What a generic value argument is to the prover: a number, or a value parameter of the
@@ -229,8 +233,7 @@ impl Prover<'_> {
             _ => None,
         });
         std::iter::once(t).chain(supers).find_map(|t| {
-            (self.ast.traits[t].methods.iter().copied())
-                .find(|&m| self.ast.same_method(m, func))
+            (self.ast.traits[t].methods.iter().copied()).find(|&m| self.ast.same_method(m, func))
         })
     }
 

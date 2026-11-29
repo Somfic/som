@@ -46,7 +46,13 @@ impl Prover<'_> {
     /// Adds the fields of `this` that `expr`, or anything in it, may change; `None` if it may
     /// change all of it. `this` alone is only read where `whole_ok`: as what a field, index,
     /// method or `*` is of.
-    fn writes_in(&self, expr: Id<Expr>, whole_ok: bool, this: DefId, fields: &mut Vec<Box<str>>) -> Option<()> {
+    fn writes_in(
+        &self,
+        expr: Id<Expr>,
+        whole_ok: bool,
+        this: DefId,
+        fields: &mut Vec<Box<str>>,
+    ) -> Option<()> {
         let add = |root: Root, fields: &mut Vec<Box<str>>| match root {
             Root::Whole => None,
             Root::Field(f) => {
@@ -59,7 +65,10 @@ impl Prover<'_> {
         match &self.ast.exprs[expr] {
             Expr::Var(_) if self.names.expr(expr) == Some(this) && !whole_ok => return None,
             Expr::Assign { target, .. } => add(self.root(*target, this), fields)?,
-            Expr::Borrow { mutable: true, expr: inner } => add(self.root(*inner, this), fields)?,
+            Expr::Borrow {
+                mutable: true,
+                expr: inner,
+            } => add(self.root(*inner, this), fields)?,
             Expr::MethodCall { receiver, .. } => {
                 whole_ok_for = Some(*receiver);
                 let root = self.root(*receiver, this);
@@ -78,7 +87,11 @@ impl Prover<'_> {
         }
         let mut all = false;
         self.each_child(expr, &mut |child| {
-            if !all && self.writes_in(child, whole_ok_for == Some(child), this, fields).is_none() {
+            if !all
+                && self
+                    .writes_in(child, whole_ok_for == Some(child), this, fields)
+                    .is_none()
+            {
                 all = true;
             }
         });
