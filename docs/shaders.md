@@ -417,7 +417,7 @@ WGSL's own; on the CPU, ordinary code.
   from a hue. A plain vector has no `rgb`: that's a colour's.
 - **Screen colours and light**: which space a colour's amounts are in is part of its type too,
   `S`. A plain `Color` is what the screen shows: what `rgb` and hex codes make, and what a
-  shader gives. A `LinearColor`, made by `linear(r, g, b)`, is light in physical amounts, which
+  shader gives. A `Color<Linear>`, made by `linear(r, g, b)`, is light in physical amounts, which
   adds and scales as light does: what lighting is worked out in. The two don't mix, and
   `c.to_linear()` and `light.to_screen()` go between them (each channel to the power of 2.2,
   or 1 / 2.2).

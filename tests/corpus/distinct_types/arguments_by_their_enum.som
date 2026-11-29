@@ -1,0 +1,24 @@
+// expect: exit 0
+
+/// A type argument naming an enum's variant goes to the parameter of that enum's type,
+/// wherever it's written; the rest keep their defaults. `Paint<Raw>` is `Paint<Solid,
+/// Raw>`, and `Paint<Raw, Clear>` the same as `Paint<Clear, Raw>`.
+enum Alpha { Solid, Clear }
+enum Space { Raw, Shown }
+
+type Paint<A: Alpha = Alpha::Solid, S: Space = Space::Shown> = distinct Vector<3, f32>;
+
+impl<A: Alpha, S: Space> Paint<A, S> {
+    fn alpha(&self) -> Alpha = A;
+    fn space(&self) -> Space = S;
+}
+
+fn main() -> i32 {
+    let p = vec3(1.0, 1.0, 1.0) as Paint<Raw>;
+    if p.alpha() != Alpha::Solid || p.space() != Space::Raw { return 1; }
+    let q: Paint<Clear, Raw> = vec3(0.0, 0.0, 0.0) as Paint<Raw, Clear>;
+    if q.alpha() != Alpha::Clear || q.space() != Space::Raw { return 2; }
+    let r = vec3(0.0, 0.0, 0.0) as Paint<Clear>;
+    if r.space() != Space::Shown { return 3; }
+    0
+}

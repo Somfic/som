@@ -28,7 +28,7 @@ impl Copy for Surface {}
 /// A light: where it is, and its colour times how bright.
 struct Light {
     pub at: Vec3,
-    pub colour: LinearColor,
+    pub colour: Color<Linear>,
 }
 
 impl Copy for Light {}
@@ -38,7 +38,7 @@ struct Scene {
     pub model: Mat4,
     pub view_projection: Mat4,
     pub eye: Vec3,
-    pub albedo: LinearColor,
+    pub albedo: Color<Linear>,
     pub metallic: f32,
     pub roughness: f32,
     pub lights: [Light; LIGHTS],
@@ -70,7 +70,7 @@ fn visible(n_v: f32, n_l: f32, roughness: f32) -> f32 {
 }
 
 /// How much light the surface reflects at angle `cos` rather than takes in (Schlick).
-fn fresnel(cos: f32, f0: LinearColor) -> LinearColor {
+fn fresnel(cos: f32, f0: Color<Linear>) -> Color<Linear> {
     let k = (1.0 - cos).max(0.0).pow(5.0);
     f0 + (linear(1.0, 1.0, 1.0) - f0) * k
 }

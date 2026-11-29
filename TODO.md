@@ -245,16 +245,21 @@ Found along the way, not from this work:
 
 ## Distinct types and aliases (2026-11-29, from colour spaces as a typestate)
 
-Found making `Color<N, S: ColorSpace>`, with `LinearColor` for light; each worked around in
-`std/data/color.som`.
-- [ ] `impl` on a type alias: `impl LinearColor { … }` says "cannot find struct `LinearColor`",
-      so std writes `impl Color<3, ColorSpace::Linear>`.
-- [ ] Defaults for a plain alias's parameters: `type LinearColor<N: usize = 3> = Color<N, …>`
+Found making `Color`'s typestates, alpha and colour space; each worked around in
+`std/data/color.som`. (A `LinearColor` alias it needed then went once type arguments could be
+matched to parameters by their enum: `Color<Linear>`.)
+- [ ] `impl` on a type alias: `type Light = Color<Linear>; impl Light { … }` says "cannot
+      find struct `Light`"; the block has to name what it aliases.
+- [ ] Defaults for a plain alias's parameters: `type Light<A: Alpha = Opaque> = Color<A, …>`
       still wants its argument ("takes 1 type argument, but 0 were given"), as a distinct
-      type's don't. So `LinearColor` is three channels only.
+      type's don't.
+- [ ] A bare variant in a type argument, `Paint<Linear>`, resolves only if one enum in scope has
+      a variant of that name: a program's own `enum Space { Linear, … }` clashes with std's
+      `ColorSpace::Linear`, and both then say "cannot find type `Linear`". Prefer the variant
+      of one of the type's own value parameters' enums, and say it's ambiguous otherwise.
 - [ ] Associated constants for one instance: `BLACK` in both `impl Color` and
-      `impl Color<3, ColorSpace::Linear>` is "defined more than once", constants being kept per
-      type rather than per instance. Lighting writes `linear(0.0, 0.0, 0.0)` for now.
+      `impl Color<Linear>` is "defined more than once", constants being kept per type rather
+      than per instance. Lighting writes `linear(0.0, 0.0, 0.0)` for now.
 - [ ] Two of a distinct type with different arguments in an operator (`light + colour`) say
       "to give it `+`, implement `Add` for the type"; say that the arguments differ, and how to
       convert (`to_linear`, `to_screen`).
