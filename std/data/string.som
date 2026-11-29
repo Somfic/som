@@ -241,25 +241,48 @@ impl Index for string {
     fn at(&self, i: usize) -> &u8 = .data.at(i);
 }
 
-impl Display for i64 {
-    prop display_len: usize {
-        let mut room: [i8; 1] = [0];
-        c::snprintf(&mut room[0], 1, "%lld", *self) as usize
+/// How many digits `n` has, in base 10.
+fn decimal_len(n: u64) -> usize {
+    let mut len: usize = 1;
+    let mut rest = n;
+    while rest >= 10 {
+        rest = rest / 10;
+        len = len + 1;
     }
+    len
+}
+
+/// Writes `n`'s `len` digits at `to`, from byte `start` on: the last first, working back.
+fn write_decimal(n: u64, to: *u8, start: usize, len: usize) {
+    let mut rest = n;
+    let mut at = start + len;
+    while at > start {
+        at = at - 1;
+        to.put(at, (48 + rest % 10) as u8);
+        rest = rest / 10;
+    }
+}
+
+/// How far `n` is from 0, as a `u64`: `i64::MIN`'s too, which no `i64` holds.
+fn magnitude(n: i64) -> u64 = (0 as u64) - (n as u64) if n < 0 else n as u64;
+
+impl Display for i64 {
+    prop display_len: usize = decimal_len(magnitude(*self)) + (1 if *self < 0 else 0);
 
     fn display(&self, to: *u8) {
-        c::snprintf((to as *i8).at_mut(0), .display_len + 1, "%lld", *self);
+        let digits = decimal_len(magnitude(*self));
+        if *self < 0 {
+            to.put(0, 45);
+            write_decimal(magnitude(*self), to, 1, digits);
+        } else {
+            write_decimal(magnitude(*self), to, 0, digits);
+        }
     }
 }
 
 impl Display for u64 {
-    prop display_len: usize {
-        let mut room: [i8; 1] = [0];
-        c::snprintf(&mut room[0], 1, "%llu", *self) as usize
-    }
-    fn display(&self, to: *u8) {
-        c::snprintf((to as *i8).at_mut(0), .display_len + 1, "%llu", *self);
-    }
+    prop display_len: usize = decimal_len(*self);
+    fn display(&self, to: *u8) { write_decimal(*self, to, 0, decimal_len(*self)); }
 }
 
 impl Display for f64 {
