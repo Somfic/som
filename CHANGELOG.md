@@ -1515,3 +1515,724 @@
 +}
 ```
 
+## v0.4.0
+
+### `som::gpu`
+
+```diff
+ impl Texture {
+-    pub fn sample(self: &Texture, uv: Vector<2, f32>) -> Color<4>
++    pub fn sample(self: &Texture, uv: Vector<2, f32>) -> Color<4, Screen>
+ }
+```
+
+### `som::data`
+
+```diff
+- pub fn rgb(r: f32, g: f32, b: f32) -> Color<3>
++ pub fn rgb(r: f32, g: f32, b: f32) -> Color<3, Screen>
+- pub fn rgb(hex: u32) -> Color<3>
++ pub fn rgb(hex: u32) -> Color<3, Screen>
+- pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color<4>
++ pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color<4, Screen>
+- pub fn rgba(color: Color<3>, a: f32) -> Color<4>
++ pub fn rgba(color: Color<3, Screen>, a: f32) -> Color<4, Screen>
++ pub enum ColorSpace { Linear, Screen }
++ pub fn linear(r: f32, g: f32, b: f32) -> Color<3, Linear>
++ pub fn hsv(hue: f32, saturation: f32, value: f32) -> Color<3, Screen>
++ pub fn oklch(lightness: f32, chroma: f32, hue: f32) -> Color<3, Screen>
+ impl Color {
+-    pub fn to_screen(self: &Color<3>) -> Color<3>
++    pub fn to_screen(self: &Color<3, Linear>) -> Color<3, Screen>
+-    pub fn reinhard(self: &Color<3>) -> Color<3>
++    pub fn reinhard(self: &Color<3, Linear>) -> Color<3, Linear>
+-    pub fn aces(self: &Color<3>) -> Color<3>
++    pub fn aces(self: &Color<3, Linear>) -> Color<3, Linear>
+-    pub prop r<N: usize>(self: &Color<N>) -> f32
++    pub prop r<N: usize, S: ColorSpace>(self: &Color<N, S>) -> f32
+-    pub prop g<N: usize>(self: &Color<N>) -> f32
++    pub prop g<N: usize, S: ColorSpace>(self: &Color<N, S>) -> f32
+-    pub prop b<N: usize>(self: &Color<N>) -> f32
++    pub prop b<N: usize, S: ColorSpace>(self: &Color<N, S>) -> f32
+-    pub prop luminance<N: usize>(self: &Color<N>) -> f32
++    pub prop luminance<N: usize, S: ColorSpace>(self: &Color<N, S>) -> f32
+-    pub fn with_alpha<N: usize>(self: &Color<N>, alpha: f32) -> Color<4>
++    pub fn with_alpha<N: usize, S: ColorSpace>(self: &Color<N, S>, alpha: f32) -> Color<4, S>
+-    pub prop a<N: usize>(self: &Color<N>) -> f32
++    pub prop a<N: usize, S: ColorSpace>(self: &Color<N, S>) -> f32
+-    pub prop rr<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop rr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop rrr<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rrr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop rrrr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrrr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rrrg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrrg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rrrb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrrb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rrra<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rrg<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rrg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop rrgr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrgr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rrgg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrgg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rrgb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrgb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rrga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rrb<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rrb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop rrbr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rrbg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rrbb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rrba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rra<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop rrar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rrag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rrab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rrab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rraa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rraa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rg<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop rg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop rgr<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rgr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop rgrr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rgrr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rgrg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rgrg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rgrb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rgrb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rgra<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rgra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rgg<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rgg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop rggr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rggr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rggg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rggg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rggb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rggb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rgga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rgga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rgb<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rgb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop rgbr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rgbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rgbg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rgbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rgbb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rgbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rgba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rgba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rga<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop rgar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rgar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rgag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rgag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rgab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rgab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rgaa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rgaa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rb<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop rb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop rbr<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop rbrr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbrr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rbrg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbrg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rbrb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbrb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rbra<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rbg<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop rbgr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbgr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rbgg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbgg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rbgb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbgb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rbga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rbb<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop rbbr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rbbg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rbbb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rbba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rba<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop rbar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rbag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rbab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rbaa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rbaa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ra<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop ra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop rar<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop rarr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rarr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rarg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rarg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rarb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rarb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rara<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rara<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rag<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop ragr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ragr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ragg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ragg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ragb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ragb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop raga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop raga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rab<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop rab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop rabr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rabr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rabg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rabg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop rabb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop rabb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop raba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop raba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop raa<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop raa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop raar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop raar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop raag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop raag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop raab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop raab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop raaa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop raaa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gr<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop gr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop grr<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop grr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop grrr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grrr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop grrg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grrg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop grrb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grrb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop grra<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop grg<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop grg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop grgr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grgr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop grgg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grgg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop grgb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grgb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop grga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop grb<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop grb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop grbr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop grbg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop grbb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop grba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gra<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop gra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop grar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop grag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop grab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop grab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop graa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop graa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gg<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop gg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop ggr<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop ggr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop ggrr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ggrr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ggrg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ggrg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ggrb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ggrb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ggra<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ggra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ggg<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop ggg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop gggr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gggr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gggg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gggg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gggb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gggb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ggga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ggga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ggb<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop ggb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop ggbr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ggbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ggbg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ggbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ggbb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ggbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ggba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ggba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gga<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop gga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop ggar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ggar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ggag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ggag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ggab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ggab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ggaa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop ggaa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gb<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop gb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop gbr<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop gbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop gbrr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbrr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gbrg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbrg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gbrb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbrb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gbra<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gbg<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop gbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop gbgr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbgr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gbgg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbgg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gbgb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbgb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gbga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gbb<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop gbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop gbbr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gbbg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gbbb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gbba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gba<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop gba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop gbar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gbag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gbab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gbaa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gbaa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ga<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop ga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop gar<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop gar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop garr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop garr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop garg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop garg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop garb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop garb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gara<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gara<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gag<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop gag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop gagr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gagr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gagg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gagg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gagb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gagb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gaga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gaga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gab<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop gab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop gabr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gabr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gabg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gabg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gabb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gabb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gaba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gaba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gaa<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop gaa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop gaar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gaar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gaag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gaag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gaab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gaab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop gaaa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop gaaa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop br<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop br<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop brr<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop brr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop brrr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brrr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop brrg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brrg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop brrb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brrb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop brra<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop brg<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop brg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop brgr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brgr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop brgg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brgg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop brgb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brgb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop brga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop brb<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop brb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop brbr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop brbg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop brbb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop brba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bra<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop bra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop brar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop brag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop brab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop brab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop braa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop braa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bg<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop bg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop bgr<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop bgr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop bgrr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bgrr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bgrg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bgrg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bgrb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bgrb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bgra<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bgra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bgg<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop bgg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop bggr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bggr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bggg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bggg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bggb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bggb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bgga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bgga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bgb<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop bgb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop bgbr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bgbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bgbg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bgbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bgbb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bgbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bgba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bgba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bga<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop bga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop bgar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bgar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bgag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bgag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bgab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bgab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bgaa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bgaa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bb<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop bb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop bbr<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop bbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop bbrr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbrr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bbrg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbrg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bbrb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbrb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bbra<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bbg<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop bbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop bbgr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbgr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bbgg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbgg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bbgb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbgb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bbga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bbb<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop bbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop bbbr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bbbg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bbbb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bbba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bba<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop bba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop bbar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bbag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bbab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bbaa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bbaa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ba<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop ba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop bar<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop bar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop barr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop barr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop barg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop barg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop barb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop barb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bara<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bara<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bag<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop bag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop bagr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bagr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bagg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bagg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bagb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop bagb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop baga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop baga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop bab<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop bab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop babr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop babr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop babg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop babg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop babb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop babb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop baba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop baba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop baa<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop baa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop baar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop baar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop baag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop baag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop baab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop baab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop baaa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop baaa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ar<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop ar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop arr<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop arr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop arrr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop arrr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop arrg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop arrg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop arrb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop arrb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop arra<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop arra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop arg<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop arg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop argr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop argr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop argg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop argg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop argb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop argb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop arga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop arga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop arb<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop arb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop arbr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop arbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop arbg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop arbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop arbb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop arbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop arba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop arba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ara<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop ara<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop arar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop arar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop arag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop arag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop arab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop arab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop araa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop araa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ag<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop ag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop agr<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop agr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop agrr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop agrr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop agrg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop agrg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop agrb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop agrb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop agra<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop agra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop agg<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop agg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop aggr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aggr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aggg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aggg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aggb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aggb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop agga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop agga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop agb<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop agb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop agbr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop agbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop agbg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop agbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop agbb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop agbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop agba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop agba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aga<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop aga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop agar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop agar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop agag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop agag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop agab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop agab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop agaa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop agaa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop ab<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop ab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop abr<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop abr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop abrr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abrr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop abrg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abrg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop abrb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abrb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop abra<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abra<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop abg<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop abg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop abgr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abgr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop abgg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abgg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop abgb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abgb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop abga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop abb<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop abb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop abbr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abbr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop abbg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abbg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop abbb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abbb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop abba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aba<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop aba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop abar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop abag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop abab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop abaa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop abaa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aa<N: usize>(self: &Color<N>) -> Vector<2, f32>
++    pub prop aa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Vector<2, f32>
+-    pub prop aar<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop aar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop aarr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aarr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aarg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aarg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aarb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aarb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aara<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aara<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aag<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop aag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop aagr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aagr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aagg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aagg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aagb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aagb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aaga<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aaga<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aab<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop aab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop aabr<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aabr<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aabg<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aabg<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aabb<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aabb<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aaba<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aaba<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aaa<N: usize>(self: &Color<N>) -> Color<3>
++    pub prop aaa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<3, S>
+-    pub prop aaar<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aaar<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aaag<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aaag<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aaab<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aaab<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
+-    pub prop aaaa<N: usize>(self: &Color<N>) -> Color<4>
++    pub prop aaaa<N: usize, S: ColorSpace>(self: &Color<N, S>) -> Color<4, S>
++    pub fn to_linear(self: &Color<3, Screen>) -> Color<3, Linear>
+ }
+```
+
