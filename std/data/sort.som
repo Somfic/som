@@ -28,29 +28,130 @@ pub trait Sort: IndexMut {
 
 impl<C: IndexMut> Sort for C {
     fn sort<O: Ordered<C::Item>>(&mut self) {
-        let order = sorted_places(self.len, (a, b) => {
-            let x = self.get(a) else return false;
-            let y = self.get(b) else return false;
-            O::less(x, y)
-        });
-        put_in_order(self, &order);
+        merge_sort(self, (a, b) => O::less(a, b));
     }
 
     fn sort<K: Compare, F: fn(&C::Item) -> K>(&mut self, key: F) {
-        let mut keys: List<K> = List::with_capacity(self.len);
+        // Each key worked out once, beside the place its value is at: the pairs sorted by
+        // key, then the values moved into the order they say.
+        let mut keyed: List<Keyed<K>> = List::with_capacity(self.len);
         for i in 0..self.len {
             let value = self.get(i) else return;
-            keys.push(key(value));
+            keyed.push(Keyed { key: key(value), place: i });
         }
-        let order = sorted_places(keys.len, (a, b) => {
-            let x = keys.get(a) else return false;
-            let y = keys.get(b) else return false;
-            Compare::compare(x, y) == Ordering::Less
-        });
+        merge_sort(&mut keyed, (a, b) => Compare::compare(&a.key, &b.key) == Ordering::Less);
+        let mut order: List<usize> = List::with_capacity(keyed.len);
+        for i in 0..keyed.len {
+            let pair = keyed.get(i) else return;
+            order.push(pair.place);
+        }
         put_in_order(self, &order);
     }
 
     fn swap(&mut self, i: usize, j: usize) = swap_places(self, i, j);
+}
+
+/// A value's key, and the place the value is at.
+struct Keyed<K> {
+    key: K,
+    place: usize,
+}
+
+/// How many values each run starts with, sorted by insertion before runs are merged.
+@const RUN: usize = 24;
+
+/// Puts `values` in order by `less`, alike ones as they were: runs of `RUN` sorted by
+/// insertion, then merged two by two, each time twice as wide. Values are moved, not
+/// copied: each merge moves its left run aside, then merges it back with its right one.
+fn merge_sort<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(values: &mut C, less: F) {
+    let count = values.len;
+    let mut start: usize = 0;
+    while start < count {
+        let end = (start + RUN).min(count);
+        for i in (start + 1)..end {
+            // Moved out, and the ones before it greater moved up one, until its place is found.
+            let held = take_place(values, i);
+            let mut at = i;
+            while at > start && less(&held, value_at(values, at - 1)) {
+                let moved = take_place(values, at - 1);
+                put_place(values, at, moved);
+                at = at - 1;
+            }
+            put_place(values, at, held);
+        }
+        start = end;
+    }
+
+    let mut aside: Alloc<C::Item> = Alloc::with_capacity(count);
+    let mut width = RUN;
+    while width < count {
+        let mut start: usize = 0;
+        while start + width < count {
+            let middle = start + width;
+            let end = (middle + width).min(count);
+            // Already in order: the left run's last isn't greater than the right's first.
+            if less(value_at(values, middle), value_at(values, middle - 1)) {
+                merge(values, &mut aside, start, middle, end, less);
+            }
+            start = end;
+        }
+        width = width * 2;
+    }
+}
+
+/// Merges the sorted runs `start..middle` and `middle..end` of `values`, moving the left one
+/// into `aside` first. From the right only if it's less: alike ones keep the left's first.
+fn merge<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(
+    values: &mut C,
+    aside: &mut Alloc<C::Item>,
+    start: usize,
+    middle: usize,
+    end: usize,
+    less: F,
+) {
+    let left = middle - start;
+    if left > aside.capacity @unreachable;
+    for i in 0..left {
+        let moved = take_place(values, start + i);
+        aside.put_at(i, moved);
+    }
+    let (mut i, mut right, mut next) = (0, middle, start);
+    while i < left && right < end {
+        if less(value_at(values, right), aside.at(i)) {
+            let moved = take_place(values, right);
+            put_place(values, next, moved);
+            right = right + 1;
+        } else {
+            let moved = aside.take_at(i);
+            put_place(values, next, moved);
+            i = i + 1;
+        }
+        next = next + 1;
+    }
+    // What's left of the right run is already where it goes.
+    while i < left {
+        let moved = aside.take_at(i);
+        put_place(values, next, moved);
+        i = i + 1;
+        next = next + 1;
+    }
+}
+
+/// The value at place `i` of `values`, which is in it.
+fn value_at<C: IndexMut>(values: &C, i: usize) -> &C::Item = values.get(i) else @unreachable;
+
+/// Moves the value at place `i` out of `values`, leaving the place empty until one's put in it.
+fn take_place<C: IndexMut>(values: &mut C, i: usize) -> C::Item {
+    let at = values.get_mut(i) else @unreachable;
+    let at = at as *C::Item;
+    at.take(0)
+}
+
+/// Moves `value` into the empty place `i` of `values`.
+fn put_place<C: IndexMut>(values: &mut C, i: usize, value: C::Item) {
+    let at = values.get_mut(i) else @unreachable;
+    let at = at as *C::Item;
+    at.put(0, value);
 }
 
 /// Swaps the values at places `i` and `j` of `values`, if both are in it.
@@ -69,44 +170,6 @@ fn swap_places<C: IndexMut>(values: &mut C, i: usize, j: usize) {
 
 /// The place `i` of `places` holds, `0` past its end.
 fn place(places: &List<usize>, i: usize) -> usize = *(places.get(i) else &0);
-
-/// The places `0..count` in order by `less`, alike ones as they were: a merge sort, bottom
-/// up, of the places alone.
-fn sorted_places<F: fn(usize, usize) -> bool>(count: usize, less: F) -> List<usize> {
-    let mut order: List<usize> = List::with_capacity(count);
-    let mut merged: List<usize> = List::with_capacity(count);
-    for i in 0..count {
-        order.push(i);
-        merged.push(i);
-    }
-    let mut width: usize = 1;
-    while width < count {
-        let mut start: usize = 0;
-        while start < count {
-            let middle = (start + width).min(count);
-            let end = (start + 2 * width).min(count);
-            let (mut left, mut right, mut next) = (start, middle, start);
-            while next < end {
-                // From the right only if it's less: alike ones keep the left's first.
-                let take_right = left >= middle
-                    || (right < end && less(place(&order, right), place(&order, left)));
-                let slot = merged.get_mut(next) else return order;
-                if take_right {
-                    *slot = place(&order, right);
-                    right = right + 1;
-                } else {
-                    *slot = place(&order, left);
-                    left = left + 1;
-                }
-                next = next + 1;
-            }
-            start = end;
-        }
-        mem::swap(&mut order, &mut merged);
-        width = width * 2;
-    }
-    order
-}
 
 /// Moves `values`' values so place `k` holds what was at `order[k]`: each cycle of the
 /// order followed once, by swaps, so nothing is copied.

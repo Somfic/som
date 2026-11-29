@@ -1,0 +1,12 @@
+// expect: error MaybeOutOfBounds
+
+/// `n & mask` is at most `mask`; but `len - 1` of an empty slice wraps round, so without
+/// knowing it isn't empty, `arr[n & mask]` could be past its end.
+fn pick(arr: &[i32], n: usize) -> i32 {
+    let mask = arr.len - 1;
+    arr[n & mask]
+}
+
+fn main() -> i32 {
+    pick([1, 2], 3)
+}
