@@ -9,10 +9,10 @@ named_enum! {
         For = "@for",
         If = "@if",
         Const = "@const",
-        Where = "@where",
+        Requires = "@require",
+        Fact = "@fact",
         Effect = "@effect",
         Unchanged = "@unchanged",
-        Always = "@always",
         Vertex = "@vertex",
         Fragment = "@fragment",
         Compute = "@compute",
@@ -117,12 +117,14 @@ impl Builtin {
                  they were, which the compiler would otherwise forget. `@unchanged .len` on \
                  `swap`."
             }
-            Builtin::Always => {
-                "On a line above a struct: what always holds of each one, as seen from outside \
-                 its own methods. `@always .len <= .mem.capacity`: known wherever one is given, \
-                 and checked where one is made and at the end of each method that changes it."
+            Builtin::Fact => {
+                "What's always so. Above a struct, of each one: `@fact .len <= .mem.capacity`, \
+                 known wherever one is given, checked where one is made and where a method \
+                 changing one ends. Above a function, of what it gives, `result`: \
+                 `@fact result < .capacity`, checked at each `return`, known where what it \
+                 gives is put in a variable."
             }
-            Builtin::Where => return None,
+            Builtin::Requires => return None,
         })
     }
 }

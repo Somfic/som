@@ -1,0 +1,6 @@
+// expect: error EnsuresUnmet
+
+/// `3` isn't below 3.
+@fact result < 3
+fn three() -> i32 = 3;
+fn main() -> i32 = three();

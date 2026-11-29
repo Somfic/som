@@ -1,7 +1,7 @@
 // expect: exit 6
 
-/// Dividing by a number written out, by what a check or a `@where` says isn't 0.
-@where count != 0
+/// Dividing by a number written out, by what a check or a `@require` says isn't 0.
+@require count != 0
 fn average(total: i32, count: i32) -> i32 = total / count;
 
 fn main() -> i32 {

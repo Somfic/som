@@ -315,6 +315,7 @@ impl Checker<'_> {
                 DefKind::Param { .. }
                 | DefKind::Local(_)
                 | DefKind::Out(_)
+                | DefKind::Result(_)
                 | DefKind::Binding(_)
                 | DefKind::ClosureParam { .. },
             )) => {

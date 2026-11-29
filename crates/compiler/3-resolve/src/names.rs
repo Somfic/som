@@ -70,6 +70,8 @@ pub enum DefKind {
     Const(Id<som_ast::Const>),
     /// A variable declared by an `out name` argument.
     Out(Id<Expr>),
+    /// `result` in function `func`'s `@fact`: what it gives.
+    Result(Id<Func>),
     /// The `index`th generic parameter of `func`, as in `fn id<T>(x: T) -> T`. A `value`
     /// parameter, `N` in `fn sum<N: usize>(xs: [i32; N])`, stands for a value, not a type.
     TypeParam {
@@ -101,6 +103,7 @@ impl DefKind {
             DefKind::Local(_)
                 | DefKind::Param { .. }
                 | DefKind::Out(_)
+                | DefKind::Result(_)
                 | DefKind::Binding(_)
                 | DefKind::ClosureParam { .. }
         )
@@ -213,6 +216,8 @@ pub struct Names {
     field_bounds: HashMap<DefId, Vec<(DefId, bool)>>,
     /// `P: Call<&I::Item, bool>` → the arguments given trait `Call`, for `P`.
     bound_args: HashMap<(DefId, DefId), Vec<Id<TypeExpr>>>,
+    /// Functions with `@fact` → their `result`.
+    results: HashMap<Id<Func>, DefId>,
     /// `I: Iterator<Item = T>` → for `(I, Iterator)`, what its associated types are: their
     /// places among the trait's, and the types written.
     assoc_bounds: HashMap<(DefId, DefId), Vec<(usize, Id<TypeExpr>)>>,
@@ -272,6 +277,7 @@ impl Names {
             field_bounds: HashMap::new(),
             bound_args: HashMap::new(),
             assoc_bounds: HashMap::new(),
+            results: HashMap::new(),
             signatures: HashMap::new(),
             closures: HashMap::new(),
             closure_params: HashMap::new(),
@@ -329,6 +335,15 @@ impl Names {
 
     pub(crate) fn set_signature(&mut self, param: DefId, signature: Id<TypeExpr>) {
         self.signatures.insert(param, signature);
+    }
+
+    pub(crate) fn set_result(&mut self, func: Id<Func>, def: DefId) {
+        self.results.insert(func, def);
+    }
+
+    /// `result` in `func`'s `@fact`, if it has any.
+    pub fn result_of(&self, func: Id<Func>) -> Option<DefId> {
+        self.results.get(&func).copied()
     }
 
     pub(crate) fn set_called_through(&mut self, call: Id<Expr>, param: DefId) {

@@ -11,7 +11,7 @@ impl Door {
     @effect .is_open = true
     pub fn opened() -> Door = Door { open: true, passed: 0 };
 
-    @where self.is_open, "an open door"
+    @require self.is_open, "an open door"
     @unchanged .is_open
     pub fn walk_through(&mut self) { .passed = .passed + 1; }
 

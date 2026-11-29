@@ -19,7 +19,7 @@ impl Parser<'_> {
     /// `struct Point { x: i32, y: i32 }`, or `extern struct Sqlite3;`: a struct only C
     /// sees inside, used through handles to one.
     pub(super) fn parse_struct(&mut self) -> Option<Id<Struct>> {
-        // Its `@always`s, with the `///` comment above them.
+        // Its `@fact`s, with the `///` comment above them.
         let wheres = std::mem::take(&mut self.wheres);
         let doc = wheres.doc.or_else(|| self.doc_comment());
         let visibility = std::mem::take(&mut self.visibility);
@@ -55,8 +55,8 @@ impl Parser<'_> {
         Some(id)
     }
 
-    /// `@always .len <= .mem.capacity` above `struct List<T>`: each condition as a property
-    /// of its own, which nothing can name, `@always0`, in an `impl` with the struct's generics.
+    /// `@fact .len <= .mem.capacity` above `struct List<T>`: each condition as a property
+    /// of its own, which nothing can name, `@fact0`, in an `impl` with the struct's generics.
     fn always_impl(&mut self, id: Id<Struct>, conditions: Vec<Id<som_ast::Expr>>, close: som_ast::Span) {
         let name = self.ast.structs[id].name.clone();
         let generics = self.ast.structs[id].generics.clone();
@@ -69,7 +69,7 @@ impl Parser<'_> {
         let mut methods = Vec::new();
         for (i, condition) in conditions.into_iter().enumerate() {
             let span = self.ast.exprs.span(condition).clone();
-            let ident = som_ast::Ident { name: format!("{}{i}", som_lang::Builtin::Always.name()).into(), span: span.clone() };
+            let ident = som_ast::Ident { name: format!("{}{i}", som_lang::Builtin::Fact.name()).into(), span: span.clone() };
             let this = self.self_type_in(Some(false), span.clone());
             let bool = self.ast.types.alloc(som_ast::TypeExpr::Primitive(som_lang::Primitive::Bool), span.clone());
             let param = som_ast::Param {

@@ -26,13 +26,15 @@ pub(crate) struct Context {
     pub foreign_semicolons: Vec<Span>,
 }
 
-/// `@where` conditions, `@on` events and `@test` read, for the function after them, with the
+/// `@require` conditions, `@on` events and `@test` read, for the function after them, with the
 /// `///` comment above them and where they start.
 #[derive(Default)]
 pub(crate) struct PendingWheres {
     pub conditions: Vec<Where>,
+    /// `@fact result < .capacity`.
+    pub ensures: Vec<Where>,
     pub effects: Vec<som_ast::Effect>,
-    /// `@always .len <= .mem.capacity`, above a struct.
+    /// `@fact .len <= .mem.capacity`, above a struct.
     pub always: Vec<Id<Expr>>,
     pub listens: Vec<Ident>,
     pub test: bool,
@@ -46,6 +48,7 @@ impl PendingWheres {
     pub fn is_empty(&self) -> bool {
         self.conditions.is_empty()
             && self.effects.is_empty()
+            && self.ensures.is_empty()
             && self.always.is_empty()
             && self.listens.is_empty()
             && !self.test

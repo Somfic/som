@@ -1,3 +1,4 @@
+@fact .len <= .mem.capacity
 pub struct Queue<T> {
     mem: Alloc<T>,
     head: usize,
@@ -40,6 +41,8 @@ impl<T> Queue {
         .mem.take_at(index)
     }
 
+    /// Where its `index`th value is, from its head round.
+    @fact result < .mem.capacity, "a slot in it"
     fn slot(&self, index: usize) -> usize {
         if .mem.capacity == 0 @unreachable;
         (.head + index) % .mem.capacity
@@ -53,11 +56,17 @@ impl<T> Sized for Queue<T> {
 impl<T> Index for Queue<T> {
     type Item = T;
 
-    fn at(&self, index: usize) -> &T = .mem.at(.slot(index));
+    fn at(&self, index: usize) -> &T {
+        let slot = .slot(index);
+        .mem.at(slot)
+    }
 }
 
 impl<T> IndexMut for Queue<T> {
-    fn at_mut(&mut self, i: usize) -> &mut T = .mem.at_mut(.slot(i));
+    fn at_mut(&mut self, i: usize) -> &mut T {
+        let slot = .slot(i);
+        .mem.at_mut(slot)
+    }
 }
 
 /// `for x in queue`: its values, dequeued one by one.
@@ -80,7 +89,8 @@ impl<T> Iterator for QueueIntoIter<T> {
 impl<T> Drop for Queue<T> {
     fn drop(&mut self) {
         for i in 0..self.len {
-            drop(.mem.take_at(.slot(i)));
+            let slot = .slot(i);
+            drop(.mem.take_at(slot));
         }
     }
 }

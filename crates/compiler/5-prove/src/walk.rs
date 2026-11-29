@@ -55,7 +55,9 @@ impl Prover<'_> {
                     self.expr(*value);
                 }
                 if let Some(func) = self.proving {
-                    self.check_invariants_at_end(func, &self.ast.stmts.span(id).clone());
+                    let span = self.ast.stmts.span(id).clone();
+                    self.check_ensures(func, *value, &span);
+                    self.check_invariants_at_end(func, &span);
                 }
             }
             // An `@if` checked for each instance of its function: proven there, not here.
@@ -188,18 +190,8 @@ impl Prover<'_> {
     }
 
     fn learn_let(&mut self, def: DefId, value: Id<Expr>) {
-        if self.is_integer(value)
-            && let Some((known, needs)) = self.value_of(value, &as_is)
-        {
-            let local = Value::place(Place::var(def));
-            if self.is_unsigned_ty(self.typed.local(def)) {
-                self.facts.unsigned(local.term_place().clone());
-            }
-            if self.all_hold(&needs) {
-                self.facts
-                    .assume(&Cond::compare(&local, Compare::Equal, &known));
-            }
-        }
+        self.learn_value(def, self.typed.local(def), value);
+        self.learn_ensured(def, value);
         self.learn_fields(def, Vec::new(), value);
         self.learn_made(def, Vec::new(), value);
         if let Expr::Array(values) = &self.ast.exprs[value]
@@ -215,6 +207,121 @@ impl Prover<'_> {
             self.facts
                 .assume(&Cond::compare(&Value::place(len), Compare::Equal, &count));
         }
+    }
+
+    /// What's known of variable `def`, of type `ty`, given `value`: what it is, if that's a
+    /// value followed; for `x % c`, below `c`.
+    pub(crate) fn learn_value(&mut self, def: DefId, ty: som_typeck::TypeId, value: Id<Expr>) {
+        if !self.is_integer(value) {
+            return;
+        }
+        let local = Value::place(Place::var(def));
+        if self.is_unsigned_ty(ty) {
+            self.facts.unsigned(local.term_place().clone());
+        }
+        if let Some((known, needs)) = self.value_of(value, &as_is) {
+            if self.all_hold(&needs) {
+                self.facts.assume(&Cond::compare(&local, Compare::Equal, &known));
+            }
+            return;
+        }
+        self.learn_remainder(Place::var(def), value);
+    }
+
+    /// `slot = hash % capacity`: below `capacity`, which the check of its divisor has said
+    /// isn't 0.
+    pub(crate) fn learn_remainder(&mut self, place: Place, value: Id<Expr>) {
+        let Expr::Binary { op: BinOp::Modulo, rhs, .. } = self.ast.exprs[value] else {
+            return;
+        };
+        if !self.is_unsigned(value) {
+            return;
+        }
+        if let Some((divisor, needs)) = self.value_of(rhs, &as_is)
+            && needs.is_empty()
+        {
+            self.facts.unsigned(place.clone());
+            self.facts.assume(&Cond::compare(&Value::place(place), Compare::Less, &divisor));
+        }
+    }
+
+    /// `let slot = .find_slot(key)` of `@fact result < .keys.capacity`: what it ensures,
+    /// of `slot`.
+    fn learn_ensured(&mut self, def: DefId, value: Id<Expr>) {
+        let (func, given) = match &self.ast.exprs[value] {
+            Expr::Call { args, .. } => {
+                let Some(made) = self.names.expr(value) else {
+                    return;
+                };
+                let som_resolve::DefKind::Func(func) = self.names.def(made).kind else {
+                    return;
+                };
+                let args = args.clone();
+                (func, args.iter().map(|&a| self.value_of(a, &as_is).map(|(v, _)| v)).collect::<Vec<_>>())
+            }
+            Expr::MethodCall { receiver, args, .. } => {
+                let Some(func) = self.method(value) else {
+                    return;
+                };
+                let (receiver, args) = (*receiver, args.clone());
+                let mut given = vec![self.value_of(receiver, &as_is).map(|(v, _)| v)];
+                given.extend(args.iter().map(|&a| self.value_of(a, &as_is).map(|(v, _)| v)));
+                (func, given)
+            }
+            _ => return,
+        };
+        let Some(result) = self.names.result_of(func) else {
+            return;
+        };
+        let mut binds = self.effect_binds(func, given, value);
+        binds.push((result, Value::place(Place::var(def))));
+        let subst = move |d: DefId| binds.iter().find(|(b, _)| *b == d).map(|(_, v)| v.clone());
+        for clause in self.ast.funcs[func].ensures.clone() {
+            let cond = self.cond(clause.condition, true, &subst);
+            self.facts.assume(&cond);
+        }
+    }
+
+    /// Where function `func` gives `value`, at `span`: what its `@fact` say of it has to
+    /// hold. Learned of a place standing for it, named by the function's definition.
+    pub(crate) fn check_ensures(&mut self, func: Id<Func>, value: Option<Id<Expr>>, span: &Span) {
+        let Some(result) = self.names.result_of(func) else {
+            return;
+        };
+        let stand_in = self.names.func(func);
+        let mark = self.facts.mark();
+        // `return mem`: what's known of `mem` is what's known of what's given. Otherwise a
+        // place standing for it, with what's known of the value: its number, its fields.
+        let given = value
+            .and_then(|v| self.value_of(v, &as_is))
+            .filter(|(v, needs)| needs.is_empty() && v.minus == Term::Zero && v.offset == 0 && !v.is_number())
+            .map(|(v, _)| v);
+        let given = match given {
+            Some(given) => given,
+            None => {
+                if let Some(value) = value {
+                    self.learn_value(stand_in, self.typed.expr(value), value);
+                    self.learn_fields(stand_in, Vec::new(), value);
+                    self.learn_made(stand_in, Vec::new(), value);
+                }
+                Value::place(Place::var(stand_in))
+            }
+        };
+        let subst = move |d: DefId| (d == result).then(|| given.clone());
+        for clause in self.ast.funcs[func].ensures.clone() {
+            let cond = self.cond(clause.condition, true, &subst);
+            if !self.facts.holds(&cond) {
+                let never = self.facts.refuted(&cond);
+                self.errors.push(crate::ProveError::EnsuresUnmet {
+                    condition: self.ast.exprs.span(clause.condition).get_text().to_string(),
+                    reason: clause.reason.as_deref().map(String::from),
+                    never,
+                    span: span.clone(),
+                    declared: self.ast.exprs.span(clause.condition).clone(),
+                });
+            }
+        }
+        self.facts.forget_since(mark);
     }
 
     /// Runs `f` where `condition` is `truth`.
@@ -424,11 +531,22 @@ impl Prover<'_> {
                 }
             }
             Expr::Assign { target, value } => self.assign(*target, *value),
+            // What's lent `&mut` changes in the call, after what it requires is checked.
             Expr::Call { args, .. } => {
-                args.iter().for_each(|&a| self.expr(a));
+                let mut lent = Vec::new();
+                for &arg in args {
+                    match self.ast.exprs[arg] {
+                        Expr::Borrow { mutable: true, expr } => {
+                            self.expr(expr);
+                            lent.push(expr);
+                        }
+                        _ => self.expr(arg),
+                    }
+                }
                 if let Some(func) = self.callee(id) {
                     self.check_call(id, func, 0, None, args);
                 }
+                lent.into_iter().for_each(|expr| self.changed(expr));
             }
             // Its body runs later, called with values nothing's known of. What's known around it
             // still holds there: it only reads what it captures, copied or lent.
@@ -454,7 +572,7 @@ impl Prover<'_> {
             }
             Expr::Field { object, .. } => {
                 self.expr(*object);
-                // A property's `@where`.
+                // A property's `@require`.
                 if let Some(func) = self.method(id) {
                     self.check_call(id, func, 1, Some(*object), &[]);
                 }
@@ -504,8 +622,11 @@ impl Prover<'_> {
                 // The function's own body ends here: what's learned in it still known.
                 if let Some(func) = self.proving
                     && self.ast.funcs[func].body == Some(id)
+                    && !(value.is_none() && self.flow().leaves(stmts))
                 {
-                    self.check_invariants_at_end(func, &self.ast.funcs[func].name.span.clone());
+                    let span = self.ast.funcs[func].name.span.clone();
+                    self.check_ensures(func, *value, &span);
+                    self.check_invariants_at_end(func, &span);
                 }
                 self.facts.forget_since(mark);
             }
@@ -548,6 +669,17 @@ impl Prover<'_> {
             return;
         }
         self.changed(target);
+        // `kept = Alloc::with_capacity(1)`: what `with_capacity` says of what it makes.
+        if let Some(Place::Path { root, path }) = self.place_of(target) {
+            self.learn_made(root, path, value);
+        }
+        // `slot = (slot + 1) % capacity`: below `capacity`.
+        if let Some(place) = self.place_of(target)
+            && let Expr::Binary { op: BinOp::Modulo, rhs, .. } = self.ast.exprs[value]
+            && !self.reads_place(rhs, &place)
+        {
+            self.learn_remainder(place, value);
+        }
         // `i = n`, `.len = 0`: it's `n` from here, if `n` isn't it itself.
         if let Some(place) = self.place_of(target)
             && self.is_integer(value)

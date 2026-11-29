@@ -10,7 +10,7 @@ impl Tally {
     @effect .count += 1
     fn add(&mut self) { .count = .count + 1; }
 
-    @where n < self.count, "one of those counted"
+    @require n < self.count, "one of those counted"
     fn nth(&self, n: usize) -> usize = n;
 }
 

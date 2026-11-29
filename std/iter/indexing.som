@@ -1,7 +1,7 @@
 pub trait Index: Sized {
     type Item;
 
-    @where index < self.len, "a position in it"
+    @require index < self.len, "a position in it"
     pub fn at(self: &Self, index: usize) -> &Item;
 
     pub fn get(self: &Self, index: usize) -> &Item? {
@@ -13,7 +13,7 @@ pub trait Index: Sized {
 }
 
 pub trait IndexMut: Index {
-    @where index < self.len, "a position in it"
+    @require index < self.len, "a position in it"
     @unchanged .len
     pub fn at_mut(self: &mut Self, index: usize) -> &mut Self::Item;
 

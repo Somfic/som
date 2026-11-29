@@ -1,4 +1,4 @@
-//! Functions' `@where`s: known to hold at each call, and relied on in their bodies.
+//! Functions' `@require`s: known to hold at each call, and relied on in their bodies.
 
 use som_ast::{Expr, Func, Id, Where};
 use som_base::message::code;
@@ -12,7 +12,7 @@ use crate::{Place, ProveError, Prover, as_is};
 /// Stands for an argument that isn't followed, so what's said of it is never known.
 const UNFOLLOWED: &str = "?";
 
-/// A `@where` not known to hold at a call: the condition, how it reads there, and what
+/// A `@require` not known to hold at a call: the condition, how it reads there, and what
 /// it means.
 pub(crate) struct Unmet {
     condition: Id<Expr>,
@@ -23,7 +23,7 @@ pub(crate) struct Unmet {
 }
 
 impl Prover<'_> {
-    /// Function `func`'s own `@where`s: none on a trait's method in an implementation, and
+    /// Function `func`'s own `@require`s: none on a trait's method in an implementation, and
     /// each one that can be followed.
     pub(crate) fn check_wheres(&mut self, id: Id<Func>) {
         let ast = self.ast;
@@ -50,7 +50,7 @@ impl Prover<'_> {
         }
     }
 
-    /// A call `call` of `func`: each of its `@where`s has to be known to hold.
+    /// A call `call` of `func`: each of its `@require`s has to be known to hold.
     pub(crate) fn check_call(
         &mut self,
         call: Id<Expr>,
@@ -77,7 +77,7 @@ impl Prover<'_> {
         }
     }
 
-    /// The `@where`s of `func` not known to hold at a call of it, with `receiver` and `args`
+    /// The `@require`s of `func` not known to hold at a call of it, with `receiver` and `args`
     /// for its parameters from the `first`th; each with how it reads there.
     pub(crate) fn unproven(
         &mut self,
@@ -136,7 +136,7 @@ impl Prover<'_> {
                         .unwrap_or_else(unfollowed),
                 )
             };
-            // A trait's `@where` reads the callee's implementation's properties.
+            // A trait's `@require` reads the callee's implementation's properties.
             let caller_block = std::mem::replace(&mut self.impl_block, self.names.impl_of(func));
             let cond = self.cond(condition, true, &subst);
             self.impl_block = caller_block;
@@ -208,7 +208,7 @@ impl Prover<'_> {
         }
     }
 
-    /// Function `func`'s `@where`s, each with the function whose parameters it names: its
+    /// Function `func`'s `@require`s, each with the function whose parameters it names: its
     /// own, or for a trait's method in an implementation, the trait's.
     fn requires_of(&self, func: Id<Func>) -> Vec<(Where, Id<Func>)> {
         let declared = self.trait_declaration(func).unwrap_or(func);
@@ -234,7 +234,7 @@ impl Prover<'_> {
         })
     }
 
-    /// Learns function `func`'s `@where`s, which its body relies on.
+    /// Learns function `func`'s `@require`s, which its body relies on.
     pub(crate) fn assume_requires(&mut self, func: Id<Func>) {
         self.assume_invariants(func);
         let own = self.names.params(func).to_vec();

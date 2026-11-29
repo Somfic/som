@@ -1,6 +1,6 @@
 // expect: exit 4
 
-/// A fixed-size array's length is what its type says, also where a method's `@where` reads it
+/// A fixed-size array's length is what its type says, also where a method's `@require` reads it
 /// through `self.len`: `arr.at(2)` of a `[i32; 3]` needs no check.
 fn main() -> i32 {
     let arr: [i32; 3] = [1, 2, 3];

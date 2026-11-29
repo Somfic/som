@@ -334,6 +334,7 @@ impl Parser<'_> {
         let super::attrs::Attrs {
             doc,
             requires,
+            ensures,
             effects,
             listens,
             test,
@@ -412,6 +413,7 @@ impl Parser<'_> {
             on_values,
             prop,
             requires,
+            ensures,
             effects,
             listens,
             test,

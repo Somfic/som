@@ -98,27 +98,27 @@ impl<K: Eq + Hash, V> Map<K, V> {
         }
     }
 
+    /// The slot `key` is in, or the empty one it goes in: from where its hash says, on to
+    /// the next while another key's there.
+    @fact result < .keys.capacity, "a slot in it"
     fn find_slot(&self, key: &K) -> usize {
         let mut hasher = Hasher::new();
         Hash::hash(key, &mut hasher);
 
         // with_capacity makes at least 16 slots
         if .keys.capacity == 0 @unreachable;
-        let mut slot = hasher.finish as usize % .keys.capacity;
+        let mut probe = hasher.finish as usize;
 
         loop {
+            let slot = probe % .keys.capacity;
             let entry_index = *.keys.at(slot) else return slot;
             let entry = .entries.get(entry_index) else @unreachable;
-            if entry.key != *key {
-                // collision!
-                slot = (slot + 1) % .keys.capacity;
-                continue;
+            if entry.key == *key {
+                return slot;
             }
-
-            break;
+            // collision!
+            probe = probe + 1;
         }
-
-        slot
     }
 }
 
