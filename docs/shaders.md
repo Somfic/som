@@ -431,9 +431,9 @@ WGSL's own; on the CPU, ordinary code.
   from the top left, `frag.from_middle` from the middle, and `frag.centered` from -1 to 1 up
   the height with the width kept square: a ray through it is `vec3(frag.centered, -1.0)`, and
   no `aspect` uniform is needed.
-- **A fragment shader gives** a `Color<Translucent>` or a `Vec4` (`gpu::Pixel`, which both
-  are; on the GPU they're the same `vec4<f32>`), and `frag.color`, the colour of what's drawn,
-  is a `Color<Translucent>`. The painter's colours (`rect`, `text`, …) are
+- **A fragment shader gives** a colour (`gpu::Pixel`): an opaque `Color`, drawn with an alpha
+  of 1, or a `Color<Translucent>` or a `Vec4`, blended by theirs (on the GPU those two are the
+  same `vec4<f32>`). `frag.color`, the colour of what's drawn, is a `Color<Translucent>`. The painter's colours (`rect`, `text`, …) are
   `Color<Translucent>`s.
 - **Made of parts**: `vec4(rgb, 1.0)`, `vec4(xy, zw)`, `vec4(xy, z, w)`, `vec4(x, yzw)`,
   `vec3(x, yz)`, `vec3(v)` for three of one number.

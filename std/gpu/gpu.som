@@ -28,12 +28,14 @@ impl Fragment {
     pub prop centered: Vec2 = vec2((.uv.x * 2.0 - 1.0) * .size.x / .size.y, 1.0 - .uv.y * 2.0);
 }
 
-/// What a fragment shader gives: the pixel's colour, a `Color<Translucent>`, or a `Vec4` of its
-/// red, green, blue and alpha. On the GPU the two are the same.
+/// What a fragment shader gives: the pixel's colour. An opaque `Color` covers what's there; a
+/// `Color<Translucent>`, or a `Vec4` of its red, green, blue and alpha, is blended with it by
+/// its alpha. On the GPU the last two are the same.
 pub trait Pixel {}
 
 impl Pixel for Vector<4, f32> {}
 impl Pixel for Color<Translucent> {}
+impl Pixel for Color {}
 
 /// What a `@vertex` shader gives for each corner of what's drawn: where it lands on the
 /// screen, and `passed`, a struct of the program's own that the `@fragment` shader drawn with it
