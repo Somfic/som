@@ -79,6 +79,13 @@ impl Checker<'_> {
                         span: self.ast.types.span(ty).clone(),
                     });
                 }
+                if plain_enum
+                    && let Ty::Struct(e, _) = *self.u.get(lowered)
+                    && let DefKind::Struct(s) = self.names.def(e).kind
+                    && let Some(&first) = self.names.variants(s).first()
+                {
+                    self.records.first_variants.insert(def, first);
+                }
                 self.value_params.insert(def, lowered);
             }
         }
