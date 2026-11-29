@@ -1462,3 +1462,29 @@
  }
 ```
 
+## v0.2.0
+
+### `som::io`
+
+```diff
+- pub struct File { .. }
++ pub struct File<M: FileMode> { .. }
++ pub enum FileMode { Read, Write }
+ impl File {
+-    pub fn open(path: string) -> File!IoError
++    pub fn open(path: string) -> File<Read>!IoError
+-    pub fn create(path: string) -> File!IoError
++    pub fn create(path: string) -> File<Write>!IoError
+-    pub fn append(path: string) -> File!IoError
++    pub fn append(path: string) -> File<Write>!IoError
+-    pub fn read_all(self: &mut File) -> string!IoError
++    pub fn read_all(self: &mut File<Read>) -> string!IoError
+-    pub fn write<T: Display>(self: &mut File, value: T) -> !IoError
++    pub fn write<T: Display>(self: &mut File<Write>, value: T) -> !IoError
+-    pub fn lines(self: &mut File) -> Lines
++    pub fn lines(self: &mut File<Read>) -> Lines
++    pub fn path<M: FileMode>(self: &File<M>) -> &string
++    pub fn close<M: FileMode>(self: File<M>) -> !IoError
+ }
+```
+
