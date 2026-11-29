@@ -12,7 +12,7 @@ use wgpu;
 struct Sphere {
     pub centre: Vec3,
     pub radius: f32,
-    pub colour: Color,
+    pub colour: LinearColor,
     pub mirror: f32,
 }
 
@@ -28,7 +28,7 @@ struct Scene {
 struct Ray { origin: Vec3, dir: Vec3 }
 impl Copy for Ray {}
 
-struct Hit { t: f32, point: Vec3, normal: Vec3, color: Color, mirror: f32 }
+struct Hit { t: f32, point: Vec3, normal: Vec3, color: LinearColor, mirror: f32 }
 impl Copy for Hit {}
 
 fn reflect(d: Vec3, n: Vec3) -> Vec3 = d - n * (2.0 * d.dot(n));
@@ -63,19 +63,19 @@ fn hit(ray: Ray, s: &Scene) -> Hit? {
             let p = ray.origin + ray.dir * t;
             let odd = ((p.x.floor() + p.z.floor()) * 0.5).fract() > 0.25;
             let shade = if odd { 0.25 } else { 0.9 };
-            best = Hit { t, point: p, normal: vec3(0.0, 1.0, 0.0), color: vec3(shade) as Color, mirror: 0.15 };
+            best = Hit { t, point: p, normal: vec3(0.0, 1.0, 0.0), color: vec3(shade) as LinearColor, mirror: 0.15 };
         }
     }
     best
 }
 
-fn sky(dir: Vec3) -> Color = Color::WHITE.mix(rgb(0.5, 0.7, 1.0), 0.5 * (dir.y + 1.0));
+fn sky(dir: Vec3) -> LinearColor = linear(1.0, 1.0, 1.0).mix(linear(0.5, 0.7, 1.0), 0.5 * (dir.y + 1.0));
 
 @fragment
 fn trace(frag: Fragment, s: &Scene) -> Color<4> {
     let mut ray = Ray { origin: s.eye, dir: vec3(frag.centered, -1.5).normalized };
     // No recursion on the GPU: what each bounce adds is weighed by how much got this far.
-    let mut color = Color::BLACK;
+    let mut color = linear(0.0, 0.0, 0.0);
     let mut weight = 1.0;
     for _ in 0..BOUNCES {
         let h = hit(ray, s);
@@ -87,7 +87,7 @@ fn trace(frag: Fragment, s: &Scene) -> Color<4> {
         let shadow = hit(Ray { origin: h.point + h.normal * EPSILON, dir: to_light }, s);
         let lit = if shadow { 0.0 } else { h.normal.dot(to_light).max(0.0) };
         let spec = if shadow { 0.0 } else { reflect(-to_light, h.normal).dot(-ray.dir).max(0.0).pow(60.0) };
-        let local = h.color * (0.08 + lit) + Color::WHITE * spec;
+        let local = h.color * (0.08 + lit) + linear(1.0, 1.0, 1.0) * spec;
         color = color + local * (weight * (1.0 - h.mirror));
         weight = weight * h.mirror;
         if weight < 0.01 { break; }
@@ -105,10 +105,10 @@ fn main() {
             eye: vec3(0.0),
             light: vec3(-5.0, 5.0, 0.0),
             spheres: [
-                Sphere { centre: vec3(0.0, 0.0, -4.0), radius: 1.0, colour: rgb(0.9, 0.2, 0.2), mirror: 0.2 },
-                Sphere { centre: vec3(-2.2, -0.3 + 0.3 * (time * 2.0).sin(), -5.0), radius: 0.7, colour: rgb(0.2, 0.8, 0.3), mirror: 0.0 },
-                Sphere { centre: vec3(2.1, 0.2, -4.8), radius: 1.2, colour: rgb(0.9, 0.9, 0.9), mirror: 0.8 },
-                Sphere { centre: vec3(1.2 * time.cos(), -0.7, -4.0 + 1.2 * time.sin()), radius: 0.3, colour: rgb(0.3, 0.4, 1.0), mirror: 0.1 },
+                Sphere { centre: vec3(0.0, 0.0, -4.0), radius: 1.0, colour: linear(0.9, 0.2, 0.2), mirror: 0.2 },
+                Sphere { centre: vec3(-2.2, -0.3 + 0.3 * (time * 2.0).sin(), -5.0), radius: 0.7, colour: linear(0.2, 0.8, 0.3), mirror: 0.0 },
+                Sphere { centre: vec3(2.1, 0.2, -4.8), radius: 1.2, colour: linear(0.9, 0.9, 0.9), mirror: 0.8 },
+                Sphere { centre: vec3(1.2 * time.cos(), -0.7, -4.0 + 1.2 * time.sin()), radius: 0.3, colour: linear(0.3, 0.4, 1.0), mirror: 0.1 },
             ],
         });
         gpu.present();

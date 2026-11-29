@@ -227,7 +227,29 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
 
 Found along the way, not from this work:
 - [ ] `example/lisp` doesn't compile: 8× "`share` is only called through `Share`".
+- [ ] `example/cc` doesn't compile, with the same error (2026-11-29).
 - [ ] `som-cli` tests are stale: builds go to `.build/`, and clap words a bad `--emit` value
       itself (3 failures).
 - [ ] `som_optimize` `functions_used_as_values_stay` and the LSP's
       `a_library_used_from_two_files_lists_its_functions_once` fail.
+
+## Distinct types and aliases (2026-11-29, from colour spaces as a typestate)
+
+Found making `Color<N, S: ColorSpace>`, with `LinearColor` for light; each worked around in
+`std/data/color.som`.
+- [ ] `impl` on a type alias: `impl LinearColor { … }` says "cannot find struct `LinearColor`",
+      so std writes `impl Color<3, ColorSpace::Linear>`.
+- [ ] Defaults for a plain alias's parameters: `type LinearColor<N: usize = 3> = Color<N, …>`
+      still wants its argument ("takes 1 type argument, but 0 were given"), as a distinct
+      type's don't. So `LinearColor` is three channels only.
+- [ ] Associated constants for one instance: `BLACK` in both `impl Color` and
+      `impl Color<3, ColorSpace::Linear>` is "defined more than once", constants being kept per
+      type rather than per instance. Lighting writes `linear(0.0, 0.0, 0.0)` for now.
+- [ ] Two of a distinct type with different arguments in an operator (`light + colour`) say
+      "to give it `+`, implement `Add` for the type"; say that the arguments differ, and how to
+      convert (`to_linear`, `to_screen`).
+- [ ] An operand that failed is then reported again where it's used: "cannot convert
+      `{unknown}` to `Vector<3, f32>`" after the `+` above. Errors shouldn't cascade.
+- [ ] A name two `use`s bring in is picked silently: with `use som::gpu;` and `use wgpu;`,
+      `Shader::empty()` went to `som::gpu`'s (then named `Shader`, now `Compiled`) and said
+      "cannot find function `Shader::empty`". Say it's ambiguous, and where each comes from.
