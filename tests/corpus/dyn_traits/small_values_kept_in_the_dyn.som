@@ -1,0 +1,76 @@
+// expect: exit 0
+
+/// A value that fits where a pointer would is kept in the `dyn` itself, with no memory of
+/// its own; a bigger one on the heap. Either way it's called, changed, taken apart by a
+/// `match` on a failure and dropped as it would be, while compiling too.
+trait Counter {
+    pub fn count(&self) -> i64;
+    pub fn bump(&mut self);
+}
+
+struct Small { n: i32 }
+struct Big { a: i64, b: i64, c: i64 }
+struct Named { name: string }
+
+impl Counter for Small {
+    fn count(&self) -> i64 = self.n as i64;
+    fn bump(&mut self) { self.n = self.n + 1; }
+}
+impl Counter for Big {
+    fn count(&self) -> i64 = self.a + self.b + self.c;
+    fn bump(&mut self) { self.c = self.c + 1; }
+}
+impl Counter for Named {
+    fn count(&self) -> i64 = self.name.len as i64;
+    fn bump(&mut self) { self.name += "!"; }
+}
+
+enum Problem { Odd, Big }
+
+impl Display for Problem {
+    prop display_len: usize = 4;
+    fn display(&self, to: *u8) { "oops".display(to); }
+}
+
+fn half(n: i32) -> i32! {
+    if n > 100 { fail Problem::Big; }
+    if n % 2 == 1 { fail Problem::Odd; }
+    n / 2
+}
+
+fn total() -> i64 {
+    let mut counters: List<dyn Counter> = List::empty();
+    counters.push(Small { n: 1 });
+    counters.push(Big { a: 1, b: 2, c: 3 });
+    counters.push(Named { name: string::from("ab") });
+    for c in counters.iter_mut() {
+        c.bump();
+        c.bump();
+    }
+    let mut sum: i64 = 0;
+    for c in &counters {
+        sum = sum + c.count();
+    }
+    // 3 + 8 + 4
+    sum
+}
+
+@const AT_COMPILE_TIME: i64 = total();
+
+fn main() -> i32 {
+    if total() != 15 || AT_COMPILE_TIME != 15 { return 1; }
+    let odd = match half(3) {
+        n => n,
+        fail Problem::Odd => 7,
+        fail Problem::Big => 8,
+    };
+    let big = match half(200) {
+        n => n,
+        fail Problem::Odd => 7,
+        fail Problem::Big => 8,
+    };
+    if odd != 7 || big != 8 { return 2; }
+    let shown = half(5) else e => if "{e}" == "oops" { 1 } else { 0 };
+    if shown != 1 { return 3; }
+    0
+}

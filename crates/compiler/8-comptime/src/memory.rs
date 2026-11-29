@@ -81,6 +81,11 @@ pub(crate) fn encode(mir: &Mir, value: &Value, ty: TypeId) -> Option<Vec<Byte>> 
         Value::Func(f) => (0..mir.pointer_bytes as u8)
             .map(|n| Byte::Func(*f, n))
             .collect(),
+        Value::Raw(bytes, _) => {
+            let mut bytes = bytes.clone();
+            bytes.resize(layout.size, Byte::Uninit);
+            bytes
+        }
     })
 }
 
@@ -140,12 +145,41 @@ pub(crate) fn decode(mir: &Mir, bytes: &[Byte], ty: TypeId) -> Result<Value, Unr
             }
         }
         _ if layout.parts.is_empty() => pointer(bytes)?,
+        // A `dyn`: what it keeps where a pointer would be is the value itself, if it's of a
+        // type small enough, which the number after it says.
+        _ if mir.dyns.contains(&ty) => {
+            let mut parts = Vec::new();
+            for (i, &(part, offset)) in layout.parts.iter().enumerate() {
+                parts.push(match i {
+                    0 => match kept(mir, bytes, &layout) {
+                        Some(kept) => {
+                            let word = &bytes[offset..offset + mir.pointer_bytes];
+                            Value::Raw(word.to_vec(), kept)
+                        }
+                        None => decode(mir, &bytes[offset..], part)?,
+                    },
+                    _ => decode(mir, &bytes[offset..], part)?,
+                });
+            }
+            Value::Agg(parts)
+        }
         _ => Value::Agg(
             (layout.parts.iter())
                 .map(|&(ty, offset)| decode(mir, &bytes[offset..], ty))
                 .collect::<Result<_, _>>()?,
         ),
     })
+}
+
+/// The type of the value the `dyn` in `bytes` keeps in itself, if it does: by the number
+/// it holds after it.
+fn kept(mir: &Mir, bytes: &[Byte], layout: &Layout) -> Option<TypeId> {
+    let &(number_ty, offset) = layout.parts.get(1)?;
+    let Ok(Value::Int(n)) = decode(mir, &bytes[offset..], number_ty) else {
+        return None;
+    };
+    let ty = *mir.dyn_types.get(usize::try_from(n).ok()?.checked_sub(1)?)?;
+    kept_in_dyn(mir, ty).then_some(ty)
 }
 
 /// The pointer `bytes` hold: all of one, or all zeroes for null.

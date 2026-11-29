@@ -122,20 +122,23 @@ impl Machine<'_, '_> {
                     .or_else(|_| unsupported("memory holding a value of this type", span))
             }
             Root::Local { frame, local } => {
-                let mut value = &self.frames[*frame].locals[local.id];
-                for &i in &loc.path {
-                    value = match (value, i) {
-                        (Value::Agg(parts), _) => parts.get(i).unwrap_or(&Value::Uninit),
-                        (Value::Uninit, _) => &Value::Uninit,
-                        // A slice's reference holds where its elements start, and how many.
-                        (Value::Slice { start, .. }, 0) => {
-                            return Ok(start.clone().map_or(Value::Null, Value::Ref));
-                        }
-                        (Value::Slice { len, .. }, 1) => return Ok(Value::Int(*len as i128)),
-                        _ => return unsupported("this kind of value's parts", span),
+                let value = &self.frames[*frame].locals[local.id];
+                let read = self.read_part(value, &loc.path, ty, span)?;
+                // A `*` slot read as something else, holding what came in as a pointer's
+                // bytes: a small value a `dyn` keeps, copied from the heap.
+                let pointer = self.mir().types.pointer;
+                let own = self.local_part_ty(*frame, *local, &loc.path);
+                let raw = matches!(stored(value, &loc.path), Some(Value::Raw(..)));
+                if own == Some(pointer) && !is_pointer(self.mir(), ty) && !raw {
+                    if matches!(read, Value::Uninit) {
+                        return Ok(read);
+                    }
+                    let Some(bytes) = encode(self.mir(), &read, pointer) else {
+                        return unsupported("memory holding a value of this type", span);
                     };
+                    return self.decoded(&bytes, ty, span);
                 }
-                Ok(value.clone())
+                Ok(read)
             }
             Root::Heap { alloc, offset } => {
                 let Some(layout) = layout(self.mir(), ty) else {
@@ -168,23 +171,20 @@ impl Machine<'_, '_> {
                 Ok(())
             }
             Root::Local { frame, local } => {
-                let mut slot = &mut self.frames[*frame].locals[local.id];
-                for &i in &loc.path {
-                    if matches!(slot, Value::Uninit) {
-                        *slot = Value::Agg(Vec::new());
-                    }
-                    slot = match slot {
-                        Value::Agg(parts) => {
-                            if parts.len() <= i {
-                                parts.resize(i + 1, Value::Uninit);
-                            }
-                            &mut parts[i]
+                let (frame, local) = (*frame, *local);
+                // A small value a `dyn` keeps where a pointer would be: its bytes.
+                let value = match self.local_part_ty(frame, local, &loc.path) {
+                    Some(own) if own == self.mir().types.pointer && !is_pointer(self.mir(), ty) => {
+                        match encode(self.mir(), &value, ty) {
+                            Some(bytes) => Value::Raw(bytes, ty),
+                            None => return unsupported("memory holding a value of this type", span),
                         }
-                        _ => return unsupported("changing part of a slice's reference", span),
-                    };
-                }
-                *slot = value;
-                Ok(())
+                    }
+                    _ => value,
+                };
+                let mir = self.mir();
+                let slot = &mut self.frames[frame].locals[local.id];
+                write_part(mir, slot, &loc.path, value, span)
             }
             &Root::Heap { alloc, offset } => {
                 let Some(bytes) = encode(self.mir(), &value, ty) else {
@@ -199,6 +199,63 @@ impl Machine<'_, '_> {
                 }
             }
         }
+    }
+
+    /// Part `path` of a local's `value`, as a `ty`. A part kept as bytes is read through
+    /// the type it was written as, or as `ty` where that's all of it.
+    fn read_part(&self, value: &Value, path: &[usize], ty: TypeId, span: &Span) -> Result<Value, Stop> {
+        let mut value = value;
+        for (k, &i) in path.iter().enumerate() {
+            value = match (value, i) {
+                (Value::Raw(bytes, written), _) => {
+                    let whole = self.decoded(bytes, *written, span)?;
+                    return self.read_part(&whole, &path[k..], ty, span);
+                }
+                (Value::Agg(parts), _) => parts.get(i).unwrap_or(&Value::Uninit),
+                (Value::Uninit, _) => &Value::Uninit,
+                // A slice's reference holds where its elements start, and how many.
+                (Value::Slice { start, .. }, 0) => {
+                    return Ok(start.clone().map_or(Value::Null, Value::Ref));
+                }
+                (Value::Slice { len, .. }, 1) => return Ok(Value::Int(*len as i128)),
+                _ => return unsupported("this kind of value's parts", span),
+            };
+        }
+        match value {
+            Value::Raw(bytes, _) => self.decoded(bytes, ty, span),
+            value => Ok(value.clone()),
+        }
+    }
+
+    /// `bytes` read as a `ty`, as many as it takes.
+    fn decoded(&self, bytes: &[Byte], ty: TypeId, span: &Span) -> Result<Value, Stop> {
+        let Some(layout) = layout(self.mir(), ty) else {
+            return unsupported("memory holding a value of this type", span);
+        };
+        let mut bytes = bytes.to_vec();
+        bytes.resize(layout.size.max(bytes.len()), Byte::Uninit);
+        decode(self.mir(), &bytes, ty).or_else(|e| match e {
+            Unreadable::Type => unsupported("memory holding a value of this type", span),
+            Unreadable::Pointer => unsupported("a pointer's bytes as something else", span),
+        })
+    }
+
+    /// The type of part `path` of a local, where it's a struct's field or an array's
+    /// element all the way down.
+    fn local_part_ty(&self, frame: usize, local: Local, path: &[usize]) -> Option<TypeId> {
+        let mir = self.mir();
+        let body = mir.funcs[self.frames[frame].func].body.as_ref()?;
+        let mut ty = body.locals[local].ty;
+        for &i in path {
+            ty = match mir.types.get(ty) {
+                Ty::Struct(def, args) if mir.struct_def(*def, args).variants.is_none() => {
+                    mir.struct_def(*def, args).fields.get(i)?.1
+                }
+                Ty::Array { element, .. } => *element,
+                _ => return None,
+            };
+        }
+        Some(ty)
     }
 
     pub(crate) fn allocate(&mut self, bytes: Vec<Byte>) -> Loc {
@@ -282,4 +339,58 @@ impl Machine<'_, '_> {
             })
             .collect()
     }
+}
+
+/// Whether `ty` is held as a pointer: what a `*` slot holds as itself.
+fn is_pointer(mir: &Mir, ty: TypeId) -> bool {
+    matches!(
+        mir.types.get(ty),
+        Ty::Pointer | Ty::Ptr(_) | Ty::Ref { .. } | Ty::Fn { .. } | Ty::CStr
+    )
+}
+
+/// Writes `value` at part `path` of `slot`. Into a part kept as bytes, through the type it
+/// was written as, and kept as bytes again.
+fn write_part(mir: &Mir, slot: &mut Value, path: &[usize], value: Value, span: &Span) -> Result<(), Stop> {
+    let Some((&i, rest)) = path.split_first() else {
+        *slot = value;
+        return Ok(());
+    };
+    if let Value::Raw(bytes, written) = slot {
+        let written = *written;
+        let mut whole = match decode(mir, bytes, written) {
+            Ok(whole) => whole,
+            Err(_) => return unsupported("memory holding a value of this type", span),
+        };
+        write_part(mir, &mut whole, path, value, span)?;
+        match encode(mir, &whole, written) {
+            Some(bytes) => *slot = Value::Raw(bytes, written),
+            None => return unsupported("memory holding a value of this type", span),
+        }
+        return Ok(());
+    }
+    if matches!(slot, Value::Uninit) {
+        *slot = Value::Agg(Vec::new());
+    }
+    match slot {
+        Value::Agg(parts) => {
+            if parts.len() <= i {
+                parts.resize(i + 1, Value::Uninit);
+            }
+            write_part(mir, &mut parts[i], rest, value, span)
+        }
+        _ => unsupported("changing part of a slice's reference", span),
+    }
+}
+
+/// What's kept at part `path` of `value`, if it's there as it is: no bytes on the way.
+fn stored<'v>(value: &'v Value, path: &[usize]) -> Option<&'v Value> {
+    let mut value = value;
+    for &i in path {
+        value = match value {
+            Value::Agg(parts) => parts.get(i)?,
+            _ => return None,
+        };
+    }
+    Some(value)
 }

@@ -1,7 +1,9 @@
-//! `dyn Trait`: in MIR, a struct holding where the value is, on the heap, a number saying
-//! which type it is, and a function for dropping it and for each of the trait's methods.
-//! Made from a value of a type implementing the trait, where a `dyn` is expected; a call of
-//! one of its methods is a call through the function it holds.
+//! `dyn Trait`: in MIR, a struct holding the value, a number saying which type it is, and a
+//! function for dropping it and for each of the trait's methods. A value that fits where a
+//! pointer would is kept in the `dyn` itself; a bigger one on the heap, the `dyn` holding
+//! where. Made from a value of a type implementing the trait, where a `dyn` is expected; a
+//! call of one of its methods is a call through the function it holds, given where the
+//! `dyn` keeps the value, which only that type's functions know how to read.
 
 use som_ast::{Expr, Func, Id, Span};
 use som_mir::*;
@@ -10,7 +12,7 @@ use som_resolve::{DefId, DefKind};
 use super::instances::{Subst, internal_function};
 use super::{FnBuilder, Lowerer};
 
-/// Its fields: where the value is, which type it is, how it's dropped, then each method.
+/// Its fields: the value or where it is, which type it is, how it's dropped, then each method.
 const VALUE: usize = 0;
 const TYPE: usize = 1;
 const DROP: usize = 2;
@@ -86,6 +88,7 @@ impl Lowerer<'_> {
             handle: false,
         });
         self.mir.drop_types.insert(ty);
+        self.mir.dyns.insert(ty);
     }
 
     /// For trait method `func` with `Self` a `dyn`, `type_args[0]`: a function calling the
@@ -106,7 +109,7 @@ impl Lowerer<'_> {
         // `self` is a reference to the `dyn`.
         let held = Place::local(Id::new(1)).project(Projection::Deref);
         let callee = Operand::Copy(held.clone().project(Projection::Field(METHODS + index)));
-        let value = Operand::Copy(held.project(Projection::Field(VALUE)));
+        let value = b.address(held.project(Projection::Field(VALUE)), &mut self.mir.types);
         let args = std::iter::once(value)
             .chain((2..=params.len()).map(|i| Operand::Move(Place::local(Id::new(i)))))
             .collect();
@@ -122,7 +125,7 @@ impl Lowerer<'_> {
     }
 
     /// For a value of type `ty` made a `dyn` of type `dyn_ty`: the functions it holds, after
-    /// its value and type. Each takes where the value is, as a `*`.
+    /// its value and type. Each takes where the `dyn` keeps the value, as a `*`.
     fn dyn_functions(&mut self, ty: TypeId, dyn_ty: TypeId) -> Vec<Operand> {
         let (trait_, args) = self.dyn_of(dyn_ty).expect("a dyn");
         let mut functions = vec![self.dyn_drop(ty)];
@@ -141,7 +144,7 @@ impl Lowerer<'_> {
             .collect()
     }
 
-    /// Drops the `ty` at a `*`, and gives back its memory.
+    /// Drops the `ty` a `dyn` keeps, and gives back its memory if it's on the heap.
     fn dyn_drop(&mut self, ty: TypeId) -> FuncId {
         if let Some(&id) = self.dyn_drops.get(&ty) {
             return id;
@@ -149,8 +152,9 @@ impl Lowerer<'_> {
         let pointer = self.mir.types.pointer;
         let unit = self.mir.types.unit;
         let span = self.span_of(ty);
+        let inline = self.dyn_inline(ty);
         let mut b = Shim::new(span, unit, &[pointer]);
-        let at = b.typed_pointer(ty, &mut self.mir.types);
+        let at = b.value_at(ty, inline, &mut self.mir.types);
         let usize = self.mir.types.usize;
         let value = b.local(ty);
         b.assign(
@@ -164,15 +168,17 @@ impl Lowerer<'_> {
         if let Some(glue) = self.drop_glue(ty) {
             b.drop(Place::local(value), glue);
         }
-        let done = b.local(unit);
-        b.assign(
-            Place::local(done),
-            Rvalue::Intrinsic {
-                intrinsic: Intrinsic::Free,
-                args: vec![Operand::Copy(Place::local(at))],
-                ty: unit,
-            },
-        );
+        if !inline {
+            let done = b.local(unit);
+            b.assign(
+                Place::local(done),
+                Rvalue::Intrinsic {
+                    intrinsic: Intrinsic::Free,
+                    args: vec![Operand::Copy(Place::local(at))],
+                    ty: unit,
+                },
+            );
+        }
         b.assign(Place::local(RETURN), Rvalue::Use(unit_value(unit)));
         let name = format!("dyn drop<{}>", self.mir.display_ty(ty));
         let id = self.alloc_func(b.finish(name, vec![pointer], unit));
@@ -180,7 +186,7 @@ impl Lowerer<'_> {
         id
     }
 
-    /// Calls `method` of `this[0]`, given where the value is as a `*`.
+    /// Calls `method` of `this[0]`, given where the `dyn` keeps the value, as a `*`.
     fn dyn_method(&mut self, method: Id<Func>, this: &[TypeId], dyn_ty: TypeId) -> FuncId {
         let key = (method, this.to_vec());
         if let Some(&id) = self.dyn_methods_of.get(&key) {
@@ -194,8 +200,9 @@ impl Lowerer<'_> {
             .chain(params[1..].iter().copied())
             .collect();
         let span = self.ast.funcs.span(method).clone();
+        let inline = self.dyn_inline(ty);
         let mut b = Shim::new(span, ret, &shim_params);
-        let at = b.typed_pointer(ty, &mut self.mir.types);
+        let at = b.value_at(ty, inline, &mut self.mir.types);
         let usize = self.mir.types.usize;
         let lent = b.local(receiver);
         b.assign(
@@ -233,7 +240,7 @@ impl Lowerer<'_> {
         let mut b = Shim::new(span, unit, &[reference]);
         let held = Place::local(Id::new(1)).project(Projection::Deref);
         let callee = Operand::Copy(held.clone().project(Projection::Field(DROP)));
-        let value = Operand::Copy(held.project(Projection::Field(VALUE)));
+        let value = b.address(held.project(Projection::Field(VALUE)), &mut self.mir.types);
         b.assign(
             Place::local(RETURN),
             Rvalue::CallIndirect {
@@ -245,10 +252,22 @@ impl Lowerer<'_> {
         self.alloc_func(b.finish(name, vec![reference], unit))
     }
 
+    /// Whether a `ty` made a `dyn` is kept in the `dyn` itself, where a pointer to it would
+    /// otherwise be: it fits there, so making the `dyn` needs no memory of its own.
+    pub(super) fn dyn_inline(&mut self, ty: TypeId) -> bool {
+        self.make_structs_in(ty);
+        som_mir::kept_in_dyn(&self.mir, ty)
+    }
+
     /// A number for each type a `dyn` is made of, saying which it is.
     fn type_number(&mut self, ty: TypeId) -> i128 {
-        let next = self.type_numbers.len() as i128 + 1;
-        *self.type_numbers.entry(ty).or_insert(next)
+        if let Some(&n) = self.type_numbers.get(&ty) {
+            return n;
+        }
+        self.mir.dyn_types.push(ty);
+        let n = self.mir.dyn_types.len() as i128;
+        self.type_numbers.insert(ty, n);
+        n
     }
 
     fn span_of(&self, ty: TypeId) -> Span {
@@ -263,7 +282,8 @@ impl Lowerer<'_> {
 }
 
 impl FnBuilder<'_, '_> {
-    /// `value` of type `ty`, made a `dyn_ty`: moved to the heap, with its type's functions.
+    /// `value` of type `ty`, made a `dyn_ty`, with its type's functions: kept in the `dyn` if
+    /// it fits, or else moved to the heap.
     pub(super) fn make_dyn(
         &mut self,
         value: Operand,
@@ -275,30 +295,36 @@ impl FnBuilder<'_, '_> {
         let at_ty = self.l.mir.types.intern(Ty::Ptr(ty));
         let usize = self.l.mir.types.usize;
         let unit = self.l.mir.types.unit;
-        let at = self.temp(at_ty, span.clone());
-        let null = self.constant(ConstKind::Zeroed, at_ty);
-        self.assign(Place::local(at), Rvalue::Use(null), span.clone());
-        let room = Rvalue::Intrinsic {
-            intrinsic: Intrinsic::Resize,
-            args: vec![Operand::Copy(Place::local(at)), int(1, usize)],
-            ty: at_ty,
-        };
-        self.assign(Place::local(at), room, span.clone());
-        let put = Rvalue::Intrinsic {
-            intrinsic: Intrinsic::Put,
-            args: vec![Operand::Copy(Place::local(at)), int(0, usize), value],
-            ty: unit,
-        };
-        self.temp_read(unit, put, span.clone());
         let pointer = self.l.mir.types.pointer;
-        let untyped = Rvalue::Cast {
-            operand: Operand::Copy(Place::local(at)),
-            ty: pointer,
-        };
-        let untyped = self.temp_read(pointer, untyped, span.clone());
         let number = self.l.mir.types.intern(Ty::Int(IntTy::U64));
         let which = int(self.l.type_number(ty), number);
-        let fields = [untyped, which]
+        let inline = self.l.dyn_inline(ty);
+        let held = if inline {
+            // Filled in below, once the `dyn` is made.
+            self.constant(ConstKind::Zeroed, pointer)
+        } else {
+            let at = self.temp(at_ty, span.clone());
+            let null = self.constant(ConstKind::Zeroed, at_ty);
+            self.assign(Place::local(at), Rvalue::Use(null), span.clone());
+            let room = Rvalue::Intrinsic {
+                intrinsic: Intrinsic::Resize,
+                args: vec![Operand::Copy(Place::local(at)), int(1, usize)],
+                ty: at_ty,
+            };
+            self.assign(Place::local(at), room, span.clone());
+            let put = Rvalue::Intrinsic {
+                intrinsic: Intrinsic::Put,
+                args: vec![Operand::Copy(Place::local(at)), int(0, usize), value.clone()],
+                ty: unit,
+            };
+            self.temp_read(unit, put, span.clone());
+            let untyped = Rvalue::Cast {
+                operand: Operand::Copy(Place::local(at)),
+                ty: pointer,
+            };
+            self.temp_read(pointer, untyped, span.clone())
+        };
+        let fields = [held, which]
             .into_iter()
             .chain(self.l.dyn_functions(ty, dyn_ty))
             .collect();
@@ -307,7 +333,41 @@ impl FnBuilder<'_, '_> {
             variant: None,
             fields,
         };
-        self.temp_read(dyn_ty, made, span)
+        if !inline {
+            return self.temp_read(dyn_ty, made, span);
+        }
+        let dyn_local = self.temp(dyn_ty, span.clone());
+        self.assign(Place::local(dyn_local), made, span.clone());
+        let at = self.value_address(Place::local(dyn_local), ty, span.clone());
+        let put = Rvalue::Intrinsic {
+            intrinsic: Intrinsic::Put,
+            args: vec![at, int(0, usize), value],
+            ty: unit,
+        };
+        self.temp_read(unit, put, span.clone());
+        self.read(Place::local(dyn_local), dyn_ty)
+    }
+
+    /// Where the value a `dyn` keeps in itself is, as a `*ty`: its `value` field, which the
+    /// value fills.
+    fn value_address(&mut self, dyn_place: Place, ty: TypeId, span: Span) -> Operand {
+        let pointer = self.l.mir.types.pointer;
+        let slot_ref = self.l.mir.types.intern(Ty::Ref {
+            mutable: true,
+            to: pointer,
+        });
+        let slot = self.temp(slot_ref, span.clone());
+        let borrow = Rvalue::Ref {
+            mutable: true,
+            place: dyn_place.project(Projection::Field(VALUE)),
+        };
+        self.assign(Place::local(slot), borrow, span.clone());
+        let at_ty = self.l.mir.types.intern(Ty::Ptr(ty));
+        let at = Rvalue::Cast {
+            operand: Operand::Copy(Place::local(slot)),
+            ty: at_ty,
+        };
+        self.temp_read(at_ty, at, span)
     }
 
     /// `expr`, which the checker said becomes a `dyn` where it's used.
@@ -337,12 +397,16 @@ impl FnBuilder<'_, '_> {
         };
         let is = self.temp_copy(bool, is, span.clone());
         self.test(is, otherwise, span.clone());
-        let at_ty = self.l.mir.types.intern(Ty::Ptr(ty));
-        let at = Rvalue::Cast {
-            operand: Operand::Copy(place.project(Projection::Field(VALUE))),
-            ty: at_ty,
+        let at = if self.l.dyn_inline(ty) {
+            self.value_address(place, ty, span.clone())
+        } else {
+            let at_ty = self.l.mir.types.intern(Ty::Ptr(ty));
+            let at = Rvalue::Cast {
+                operand: Operand::Copy(place.project(Projection::Field(VALUE))),
+                ty: at_ty,
+            };
+            self.temp_read(at_ty, at, span.clone())
         };
-        let at = self.temp_read(at_ty, at, span.clone());
         let usize = self.l.mir.types.usize;
         let to = self.l.mir.types.intern(Ty::Ref {
             mutable: false,
@@ -428,6 +492,47 @@ impl Shim {
             span: self.span.clone(),
             reads: Vec::new(),
         });
+    }
+
+    /// Where the `ty` is, given where a `dyn` keeps it as the first parameter: that same
+    /// place if it's kept `inline`, or else the pointer to it kept there.
+    fn value_at(&mut self, ty: TypeId, inline: bool, types: &mut TypeTable) -> Local {
+        if inline {
+            return self.typed_pointer(ty, types);
+        }
+        let at_ty = types.intern(Ty::Ptr(ty));
+        let slot = self.typed_pointer(at_ty, types);
+        let at = self.local(at_ty);
+        let usize = types.usize;
+        self.assign(
+            Place::local(at),
+            Rvalue::Intrinsic {
+                intrinsic: Intrinsic::Take,
+                args: vec![Operand::Copy(Place::local(slot)), int(0, usize)],
+                ty: at_ty,
+            },
+        );
+        at
+    }
+
+    /// Where `place` is, as a `*`.
+    fn address(&mut self, place: Place, types: &mut TypeTable) -> Operand {
+        let pointer = types.pointer;
+        let reference = types.intern(Ty::Ref {
+            mutable: true,
+            to: pointer,
+        });
+        let lent = self.local(reference);
+        self.assign(Place::local(lent), Rvalue::Ref { mutable: true, place });
+        let at = self.local(pointer);
+        self.assign(
+            Place::local(at),
+            Rvalue::Cast {
+                operand: Operand::Copy(Place::local(lent)),
+                ty: pointer,
+            },
+        );
+        Operand::Copy(Place::local(at))
     }
 
     /// The first parameter, a `*`, as a `*ty`.
