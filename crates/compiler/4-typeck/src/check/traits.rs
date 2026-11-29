@@ -15,7 +15,7 @@ impl Checker<'_> {
     pub(super) fn build_impls(&mut self) {
         let ast = self.ast;
         // What `@fields` bounds look at: each struct's fields, and the language's traits.
-        for (id, s) in ast.structs.iter() {
+        for (id, s) in self.own_structs() {
             if s.handle {
                 continue;
             }
@@ -44,7 +44,7 @@ impl Checker<'_> {
                 self.impls.lang.insert(def, lang);
             }
         }
-        for (s, strukt) in self.ast.structs.iter() {
+        for (s, strukt) in self.own_structs() {
             if strukt.copy {
                 self.impls.copy_structs.insert(self.names.strukt(s));
             }
@@ -61,7 +61,7 @@ impl Checker<'_> {
             _ => false,
         };
         let mut misplaced: Vec<DefId> = (self.names.all_field_bounds())
-            .filter(|&p| !blanket.contains(&p) && !copy_of_blanket(p))
+            .filter(|&p| self.is_own(p) && !blanket.contains(&p) && !copy_of_blanket(p))
             .collect();
         misplaced.sort();
         for param in misplaced {
@@ -71,7 +71,9 @@ impl Checker<'_> {
                 span: def.span.clone(),
             });
         }
-        let params: Vec<DefId> = self.names.all_bounds().map(|(p, _)| p).collect();
+        let params: Vec<DefId> = (self.names.all_bounds().map(|(p, _)| p))
+            .filter(|&p| self.is_own(p))
+            .collect();
         for param in params {
             let traits = self.bound_traits(param);
             self.impls.param_bounds.insert(param, traits);
@@ -86,7 +88,7 @@ impl Checker<'_> {
                     .map(move |_| m)
             })
             .collect();
-        for (index, block) in impl_blocks(ast).enumerate() {
+        for (index, block) in impl_blocks(ast).enumerate().skip(self.from.impls) {
             let def = &self.names.impls[index];
             let params = def.params.clone();
             let trait_ = def.trait_;
@@ -220,7 +222,7 @@ impl Checker<'_> {
     }
 
     pub(super) fn check_impls(&mut self) {
-        for index in 0..self.impls.len() {
+        for index in self.from.impls..self.impls.len() {
             let Some(trait_) = self.impls[index].trait_ else {
                 continue;
             };
@@ -823,6 +825,9 @@ impl Checker<'_> {
             let DefKind::Trait(t) = names.def(trait_).kind else {
                 continue;
             };
+            if !self.is_own(param) {
+                continue;
+            }
             let written = names.bound_args(param, trait_);
             let (Some(&first), Some(&last)) = (written.first(), written.last()) else {
                 continue;
@@ -834,6 +839,9 @@ impl Checker<'_> {
             self.bound_args.insert((param, trait_), args);
         }
         for (param, trait_) in names.assoc_bounds_given() {
+            if !self.is_own(param) {
+                continue;
+            }
             let mut said = Vec::new();
             for &(index, written) in names.assoc_bounds(param, trait_) {
                 let ty = self.lower(written);

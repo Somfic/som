@@ -25,6 +25,14 @@ impl ConstValues {
     pub fn get(&self, c: Id<som_ast::Const>) -> Option<ConstValue> {
         self.consts.get(&c).copied()
     }
+
+    /// These and `more`'s, `more`'s where both have one.
+    pub fn with(&self, more: &ConstValues) -> ConstValues {
+        let mut all = self.clone();
+        all.consts.extend(more.consts.iter().map(|(&c, &v)| (c, v)));
+        all.calls.extend(more.calls.iter().map(|(c, v)| (c.clone(), v.clone())));
+        all
+    }
 }
 
 /// `None` if it isn't an integer, or doesn't fit.

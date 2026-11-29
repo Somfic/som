@@ -102,8 +102,12 @@ impl<'a> Passes<'a> {
         }
 
         let pointer_bytes = toolchain.target.pointer_bytes();
-        let (typed, type_errors) =
-            time("typecheck", || typecheck_rounds(&ast, &names, pointer_bytes));
+        let rounds = match self.library {
+            Some(library) => Rounds::After(&library.typeck),
+            None => Rounds::Whole,
+        };
+        let (typed, type_errors, _) =
+            time("typecheck", || typecheck_unit_rounds(&ast, &names, pointer_bytes, rounds));
         self.report(type_errors)?;
 
         Ok(Front {
@@ -245,18 +249,43 @@ fn gives_text(mir: &Mir, func: som_mir::FuncId, text: &str) -> som_mir::Body {
 /// with what's worked out so far; the constants and calls it needed are then lowered (only
 /// what they run), borrow-checked and run, and it's checked again. A round that works
 /// nothing new out is one needed to work itself out.
-fn typecheck_rounds(ast: &Ast, names: &Names, pointer_bytes: usize) -> (Typed, Vec<Error>) {
+/// What a unit's type checking starts from, or keeps.
+#[derive(Clone, Copy)]
+pub(crate) enum Rounds<'a> {
+    /// The whole program.
+    Whole,
+    /// The standard library, keeping what's checked for programs after it.
+    Keep,
+    /// A program after the standard library, checked before.
+    After(&'a som_typeck::Base),
+}
+
+/// Type checks in rounds, working out the constants and calls in types that need code run
+/// between them. With [`Rounds::Keep`], also gives the last round's checker, for later units.
+pub(crate) fn typecheck_unit_rounds(
+    ast: &Ast,
+    names: &Names,
+    pointer_bytes: usize,
+    rounds: Rounds,
+) -> (Typed, Vec<Error>, Option<som_typeck::Base>) {
     let mut known = som_typeck::ConstValues::default();
     // Calls found needed by what's lowered to run another: typeck doesn't see them.
     let mut waiting: Vec<TypeCall> = Vec::new();
     loop {
-        let checked = som_typeck::check_with(ast, names, &known);
+        let (checked, base) = match rounds {
+            Rounds::Whole => (som_typeck::check_with(ast, names, &known), None),
+            Rounds::Keep => {
+                let (checked, base) = som_typeck::check_unit(ast, names, &known);
+                (checked, Some(base))
+            }
+            Rounds::After(base) => (som_typeck::check_after(ast, names, &known, base), None),
+        };
         waiting.retain(|call| !known.calls.contains_key(call));
         let mut calls = checked.needed_calls.clone();
         calls.extend(waiting.iter().filter(|&w| !calls.contains(w)).cloned().collect::<Vec<_>>());
         if (checked.needed.is_empty() && calls.is_empty()) || !checked.errors.is_empty() {
             let errors = checked.errors.into_iter().map(Error::Type).collect();
-            return (checked.typed, errors);
+            return (checked.typed, errors, base);
         }
         let mut progress = false;
         let mut found = Vec::new();
@@ -268,7 +297,7 @@ fn typecheck_rounds(ast: &Ast, names: &Names, pointer_bytes: usize) -> (Typed, V
                 }
                 // It needs another constant that isn't worked out yet.
                 Ok(None) => {}
-                Err(errors) => return (checked.typed, errors),
+                Err(errors) => return (checked.typed, errors, base),
             }
         }
         match work_out_calls(ast, names, &checked.typed, &calls, pointer_bytes) {
@@ -277,7 +306,7 @@ fn typecheck_rounds(ast: &Ast, names: &Names, pointer_bytes: usize) -> (Typed, V
                 known.calls.extend(worked);
                 found.extend(needed);
             }
-            Err(errors) => return (checked.typed, errors),
+            Err(errors) => return (checked.typed, errors, base),
         }
         for call in found {
             if !known.calls.contains_key(&call) && !calls.contains(&call) && !waiting.contains(&call)
@@ -296,7 +325,7 @@ fn typecheck_rounds(ast: &Ast, names: &Names, pointer_bytes: usize) -> (Typed, V
             });
             let calls = calls.iter().map(|call| call_cycle(names, &checked.typed, call));
             let errors = consts.chain(calls).collect();
-            return (checked.typed, errors);
+            return (checked.typed, errors, base);
         }
     }
 }

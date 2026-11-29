@@ -26,11 +26,13 @@ pub enum VarKind {
     },
 }
 
+#[derive(Clone)]
 struct Var {
     bound: Option<TypeId>,
     kind: VarKind,
 }
 
+#[derive(Clone)]
 pub struct Unifier {
     pub table: TypeTable,
     vars: Vec<Var>,

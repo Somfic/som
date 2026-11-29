@@ -33,10 +33,38 @@ pub fn check(ast: &Ast, names: &Names) -> (Typed, Vec<TypeError>) {
 /// isn't in `known` goes in `needed`: errors it causes aren't reported, and the program is
 /// checked again once it's known.
 pub fn check_with(ast: &Ast, names: &Names, known: &ConstValues) -> Checked {
-    let mut checker = check::Checker::new(ast, names);
-    checker.known = known.clone();
+    check_from(ast, names, known, None, false).0
+}
+
+pub use check::Base;
+
+/// Like [`check_with`], keeping what's been checked for a program checked after it
+/// ([`check_after`]): the standard library's, checked once.
+pub fn check_unit(ast: &Ast, names: &Names, known: &ConstValues) -> (Checked, Base) {
+    let (checked, base) = check_from(ast, names, known, None, true);
+    (checked, base.expect("kept"))
+}
+
+/// Like [`check_with`], for a program after the unit `base` is of: its nodes, which `ast`
+/// begins with, aren't checked again. `known` is what the program's own constants are.
+pub fn check_after(ast: &Ast, names: &Names, known: &ConstValues, base: &Base) -> Checked {
+    check_from(ast, names, known, Some(base), false).0
+}
+
+fn check_from(
+    ast: &Ast,
+    names: &Names,
+    known: &ConstValues,
+    base: Option<&Base>,
+    keep: bool,
+) -> (Checked, Option<Base>) {
+    let mut checker = match base {
+        Some(base) => check::Checker::from_base(ast, names, base.clone()),
+        None => check::Checker::new(ast, names),
+    };
+    checker.known = checker.known.with(known);
     checker.know_calls(&known.calls);
-    let (mut typed, mut errors, needed) = checker.run_needing();
+    let (mut typed, mut errors, needed, kept) = checker.run_keeping(keep);
     let needed_calls = typed.table.unknown_calls().to_vec();
     // What met a value still to be worked out isn't known yet: said, if it still isn't, once
     // that value is.
@@ -49,12 +77,13 @@ pub fn check_with(ast: &Ast, names: &Names, known: &ConstValues) -> Checked {
         typed.failures = failures;
         errors.extend(failing);
     }
-    Checked {
+    let checked = Checked {
         typed,
         errors,
         needed,
         needed_calls,
-    }
+    };
+    (checked, kept)
 }
 
 /// Checks one instance of generic `func`, its parameters bound to `args`. Types go into
@@ -181,7 +210,7 @@ pub struct Typed {
 }
 
 /// Holds no inference variables, so it moves into `Typed` as is.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Records {
     /// Each value parameter of a plain enum's type → its first variant: what lowering stands
     /// in for it, generic code being lowered once with stand-ins for the borrow checker.
