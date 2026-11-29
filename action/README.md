@@ -84,5 +84,5 @@ outputs, after building at `ref`.
 - Cancelling a stable release part way can leave the API saved without a tag, and the next run
   then finds nothing to release. Don't cancel in-progress runs on the release branches.
 - The publishing uses the `gh` command, which GitHub's own runners have.
-- A program that imports C headers needs the C compiler it's built with on the runner too, as
-  `som` compiles it to check it.
+- A program that imports C headers (`extern "lib" from "lib.h"`) needs clang on the runner, which
+  `som` reads them with: set `SOM_CC=clang`, as `gcc` can't. Nothing else here needs it.
