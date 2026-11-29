@@ -1,6 +1,7 @@
 //! Runs the compiler: loads a program, then hands it through each pass in order.
 
 mod api;
+mod api_diff;
 mod build;
 mod error;
 mod headers;
@@ -9,7 +10,12 @@ mod libraries;
 mod load;
 mod pipeline;
 pub mod stdlib;
-pub use api::{api, api_changes};
+pub use api::{api, sources};
+pub use api_diff::{
+    Change, DEFAULT_VERSION, INITIAL_VERSION, api_changes, changelog, dump_version, next_version, plain_diff,
+    dump_sources, file_changes, is_label, next_prerelease, nothing_to_release, release,
+    sources_lines, with_build,
+};
 pub mod targets;
 mod tests;
 mod tokens;

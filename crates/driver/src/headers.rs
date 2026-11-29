@@ -16,6 +16,9 @@ use crate::LoadError;
 use crate::libraries;
 use crate::toolchain::{self, Toolchain};
 
+/// What the som written for a header starts with.
+pub(crate) const IMPORTED_BANNER: &str = "// Imported from ";
+
 mod cache;
 mod check;
 mod clang;
