@@ -31,6 +31,13 @@ fn sequence(mir: &Mir, fields: &[TypeId], start: usize) -> Option<(Vec<usize>, u
 }
 
 /// A type's layout, as the C backend defines it, or `None` for one memory can't hold yet.
+/// Whether a `ty` made a `dyn` is kept in the `dyn` itself, where a pointer to it would
+/// otherwise be: it fits there, so making the `dyn` needs no memory of its own.
+pub fn kept_in_dyn(mir: &Mir, ty: TypeId) -> bool {
+    let word = mir.pointer_bytes;
+    layout(mir, ty).is_some_and(|l| l.size <= word && l.align <= word)
+}
+
 pub fn layout(mir: &Mir, ty: TypeId) -> Option<Layout> {
     let scalar = |size: usize| {
         Some(Layout {

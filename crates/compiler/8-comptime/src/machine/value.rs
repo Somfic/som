@@ -569,6 +569,8 @@ impl Machine<'_, '_> {
                 _ => return Err(("a kind of value that can't be kept yet", Vec::new())),
             },
             Value::Ref(_) | Value::Slice { .. } => return Err(memory()),
+            // A value a `dyn` keeps in itself: kept with the `dyn`, which can't be yet.
+            Value::Raw(..) => return Err(("a kind of value that can't be kept yet", Vec::new())),
         })
     }
 }

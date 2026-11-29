@@ -6,7 +6,7 @@ mod display;
 mod layout;
 mod validate;
 
-pub use layout::{Layout, layout};
+pub use layout::{Layout, kept_in_dyn, layout};
 pub use som_ast::BinOp;
 pub use som_resolve::DefId;
 pub use som_typeck::{FloatTy, IntTy, Ty, TypeId, TypeTable, Value};
@@ -54,6 +54,10 @@ pub struct Mir {
     /// compiled for: 4 on WebAssembly, 8 elsewhere. The compiler's own system's until the
     /// driver says.
     pub pointer_bytes: usize,
+    /// The structs `dyn`s are.
+    pub dyns: HashSet<TypeId>,
+    /// Each type made a `dyn`, by the number a `dyn` holds to say it's that type, less one.
+    pub dyn_types: Vec<TypeId>,
     struct_index: HashMap<(DefId, Vec<TypeId>), usize>,
 }
 
@@ -75,6 +79,8 @@ impl Mir {
             main_exit: None,
             consts: Vec::new(),
             pointer_bytes: std::mem::size_of::<usize>(),
+            dyns: HashSet::new(),
+            dyn_types: Vec::new(),
             struct_index: HashMap::new(),
         }
     }
