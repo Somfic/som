@@ -31,7 +31,7 @@ fn lit(frag: Fragment, u: &Uniforms) -> Vec4 {
 }
 
 fn main() -> i32 {
-    let shader = gpu::Shader::fragment(lit);
+    let shader = gpu::Compiled::fragment(lit);
     let names = ["camera.pos", "camera.dir", "time", "lights", "weights", "cell"];
     let lights = [vec4(0.0, 0.0, 0.0, 1.0), vec4(1.0, 0.0, 0.0, 1.0), vec4(0.0, 1.0, 0.0, 2.0)];
     let u = Uniforms {

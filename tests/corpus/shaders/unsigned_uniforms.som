@@ -12,7 +12,7 @@ fn main() -> i32 {
         let lit = (bits & masks[3]) != 0;
         if lit { vec4(1.0, 1.0, 1.0, 1.0) } else { vec4(0.0, 0.0, 0.0, 1.0) }
     };
-    let shader = gpu::Shader::closure(&shade);
+    let shader = gpu::Compiled::closure(&shade);
     if shader.wgsl.len == 0 { return 1; }
     shader.each(&shade, (i, name, value) => {
         match value {

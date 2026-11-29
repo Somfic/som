@@ -19,7 +19,7 @@ fn main() {
         time: 0.0,
     };
     let shade = (frag: Fragment) => g.level.texture.sample(frag.uv + g.camera.pos);
-    let shader = gpu::Shader::closure(&shade);
+    let shader = gpu::Compiled::closure(&shade);
     let names = ["texture", "camera.pos"];
     shader.each(&shade, (i, name, value) => {
         let expected = names.get(i) else @unreachable;

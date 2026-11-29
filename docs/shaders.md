@@ -19,7 +19,7 @@ everything it calls with it, and it still runs (and can be tested) on the CPU.
   API: what it makes is WGSL text and a way to walk the uniforms.
 - **`som::gpu`** (`std/gpu`): what shaders are written with and what a host needs, on both
   sides. `Fragment`, `Texture`, `Buffer<T>`, `Grid`, `Cells`; `gpu::shader(f)` and
-  `gpu::kernel(f)`, a shader's WGSL (worked out while compiling); `gpu::Shader<U>`, the WGSL
+  `gpu::kernel(f)`, a shader's WGSL (worked out while compiling); `gpu::Compiled<U>`, the WGSL
   and a `U`'s uniforms, given to a host as `gpu::Uniform`s.
 - **`som::wgsl`** (`std/wgsl`): WGSL's built-in functions, `extern "wgsl"`, only on the GPU.
   Std's math and vectors are `@if GPU` on them.
@@ -78,9 +78,9 @@ at the bottom right of what's drawn; `color`; `position`, in pixels), a `&` to a
 uniforms, or both, and gives the pixel's colour, which is blended over what's there by its
 alpha.
 
-## `gpu::Shader<U>` and the uniforms
+## `gpu::Compiled<U>` and the uniforms
 
-A `gpu::Shader<U>` is a shader's WGSL (`wgsl`, made while compiling: `gpu::shader(f)` costs
+A `gpu::Compiled<U>` is a shader's WGSL (`wgsl`, made while compiling: `gpu::shader(f)` costs
 nothing when it runs) and the type of its uniforms, `U`: a struct, or the closure.
 `shader.each(&u, (i, name, value) => …)` calls back with each uniform's index, its name and
 its value as a `gpu::Uniform` (`Float`, `Int`, `Uint`, `Bool`, `Vec2`–`Vec4`, `Texture`,
