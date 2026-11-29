@@ -5,7 +5,7 @@
     impl T {
         /// A space, a tab, or a line break: `' '`, `'\t'`, `'\n'`, `'\r'`, and the vertical
         /// tab and form feed.
-        pub fn is_space(self) -> bool = self == ' ' || (self >= '\t' && self <= '\r');
+        pub fn is_whitespace(self) -> bool = self == ' ' || (self >= '\t' && self <= '\r');
 
         /// `'0'` to `'9'`.
         pub fn is_digit(self) -> bool = self >= '0' && self <= '9';
