@@ -48,6 +48,37 @@ pub trait Adapters: Iterator {
     /// The value at place `n`, counting from 0: `numbers.nth(2)` is the third.
     pub fn nth(self, n: usize) -> Self::Item?;
 
+    /// Its first `n` values, or fewer if it gives fewer: `numbers.take(3)`.
+    pub fn take(self, n: usize) -> Take<Self>;
+
+    /// Its values after the first `n`: `numbers.skip(1)`.
+    pub fn skip(self, n: usize) -> Skip<Self>;
+
+    /// Its values up to the first that doesn't pass: `numbers.take_while(x => x < 10)`.
+    pub fn take_while<P: Predicate<&Self::Item>>(self, predicate: P) -> TakeWhile<Self, P>;
+
+    /// Its values from the first that doesn't pass: `lines.skip_while(l => l.len == 0)`.
+    pub fn skip_while<P: Predicate<&Self::Item>>(self, predicate: P) -> SkipWhile<Self, P>;
+
+    /// Its values beside `other`'s, as `Paired`s, until either runs out: `names.zip(ages)`.
+    /// `other` is an iterator, or what gives one up: an array, a list.
+    pub fn zip<J: IterOwned>(self, other: J) -> Zip<Self, J::Iter>;
+
+    /// Its values with their places, as `Indexed`s: `.index` from 0, and `.value`.
+    pub fn with_index(self) -> WithIndex<Self>;
+
+    /// The place of the first value that passes, counting from 0: `numbers.position(x => x > 2)`.
+    pub fn position<P: Predicate<&Self::Item>>(self, predicate: P) -> usize?;
+
+    /// The last value it gives, `none` if it gives none.
+    pub fn last(self) -> Self::Item?;
+
+    /// The value whose `key` is least, the first of those alike: `people.min(p => p.age)`.
+    pub fn min<K: Compare, F: fn(&Self::Item) -> K>(self, key: F) -> Self::Item?;
+
+    /// The value whose `key` is greatest, the first of those alike: `people.max(p => p.age)`.
+    pub fn max<K: Compare, F: fn(&Self::Item) -> K>(self, key: F) -> Self::Item?;
+
     /// Each value it gives, added to what it's expected to be:
     /// `let all: List<i32> = numbers.collect();`.
     pub fn collect<C: Collect<Self::Item>>(self) -> C;
@@ -126,6 +157,49 @@ impl<I: Iterator> Adapters for I {
             place += 1;
         }
         none
+    }
+    fn take(self, n: usize) -> Take<I> = Take { inner: self, left: n };
+    fn skip(self, n: usize) -> Skip<I> = Skip { inner: self, left: n };
+    fn take_while<P: Predicate<&I::Item>>(self, predicate: P) -> TakeWhile<I, P> = TakeWhile { inner: self, predicate, done: false };
+    fn skip_while<P: Predicate<&I::Item>>(self, predicate: P) -> SkipWhile<I, P> = SkipWhile { inner: self, predicate, skipping: true };
+    fn zip<J: IterOwned>(self, other: J) -> Zip<I, J::Iter> = Zip { a: self, b: other.into_iter() };
+    fn with_index(self) -> WithIndex<I> = WithIndex { inner: self, index: 0 };
+    fn position<P: Predicate<&I::Item>>(self, predicate: P) -> usize? {
+        let mut place: usize = 0;
+        for value in self {
+            if predicate(&value) { return place; }
+            place += 1;
+        }
+        none
+    }
+    fn last(self) -> I::Item? {
+        let mut found: I::Item? = none;
+        for value in self { found = value; }
+        found
+    }
+    fn min<K: Compare, F: fn(&I::Item) -> K>(self, key: F) -> I::Item? {
+        let mut best: I::Item? = none;
+        let mut best_key: K? = none;
+        for value in self {
+            let k = key(&value);
+            if !best_key || k < best_key {
+                best_key = k;
+                best = value;
+            }
+        }
+        best
+    }
+    fn max<K: Compare, F: fn(&I::Item) -> K>(self, key: F) -> I::Item? {
+        let mut best: I::Item? = none;
+        let mut best_key: K? = none;
+        for value in self {
+            let k = key(&value);
+            if !best_key || k > best_key {
+                best_key = k;
+                best = value;
+            }
+        }
+        best
     }
     fn collect<C: Collect<I::Item>>(self) -> C = collect_into(self);
 }

@@ -505,6 +505,14 @@ impl Checker<'_> {
         else {
             return inner;
         };
+        // `numbers.zip([10, 20])`, asking what `[10, 20]`'s `into_iter` makes: a collection
+        // nothing else decides is an array.
+        let mut base = base;
+        if let Some(VarKind::Collection { element, len }) = self.u.var_kind(base) {
+            let array = self.u.intern(Ty::Array { element, len });
+            let _ = self.u.unify(base, array);
+            base = self.u.shallow(base);
+        }
         let found = {
             let u = &self.u;
             find_impl(&self.impls, &u.table, trait_, base, &[], &|t| u.shallow(t))
