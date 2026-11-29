@@ -1235,7 +1235,9 @@ impl Checker<'_> {
         let Ty::Ref { mutable: false, to } = *self.u.shallow_ty(item) else {
             return None;
         };
-        // Still unknown, it might be anything: only what's known to copy.
+        // Text nothing else decides is a `string`, which doesn't copy; still unknown, it
+        // might be anything: only what's known to copy.
+        self.text_as_string(to);
         if self.u.var_kind(self.u.shallow(to)) == Some(VarKind::Any) || !self.is_copy(to) {
             return None;
         }

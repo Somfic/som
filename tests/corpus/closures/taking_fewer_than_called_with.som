@@ -1,0 +1,9 @@
+// expect: error ClosureParamCount
+
+/// `reduce` calls its closure with the total so far and each value: one taking only one is
+/// reported as that, and nothing else.
+fn main() -> i32 {
+    let arr = [ [ 1, 2, 3 ], [ 4, 5, 6 ]];
+    let sum = arr.reduce(x => x.sum());
+    0
+}

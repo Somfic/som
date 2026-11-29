@@ -467,6 +467,22 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 code("som::mem::null()")
             ])
             .with_fix(Fix::change_to(span.clone(), "som::mem::null()")),
+        TypeError::ClosureParamCount { takes, given, called, span } => {
+            let count = |n: usize| format!("{n} {}", if n == 1 { "parameter" } else { "parameters" });
+            let names: Vec<String> = (0..*given).map(|i| ((b'a' + i as u8) as char).to_string()).collect();
+            let written = match given {
+                1 => format!("{} => …", names[0]),
+                _ => format!("({}) => …", names.join(", ")),
+            };
+            Diagnostic::error(msg![
+                "this closure takes ",
+                count(*takes),
+                ", but it's called with ",
+                given.to_string()
+            ])
+            .with_label(Label::primary(span.clone(), msg!["called as ", code(called)]))
+            .with_hint(msg!["take ", count(*given), ": ", code(written)])
+        }
         TypeError::CannotInfer { span } => {
             Diagnostic::error("cannot infer the type of this expression")
                 .with_label(Label::primary(span.clone(), "add a type annotation"))
