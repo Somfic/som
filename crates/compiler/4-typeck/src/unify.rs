@@ -119,6 +119,10 @@ impl Unifier {
             (Ty::Var(v), _) => self.bind(v, b),
             (_, Ty::Var(w)) => self.bind(w, a),
             (x, y) if x.is_arithmetic() || y.is_arithmetic() => self.unify_arithmetic(a, b),
+            // `@f(?N)` against a number: equal once it's worked out.
+            (x @ Ty::Call(..), y) | (x, y @ Ty::Call(..)) if x.zip_children(&y).is_none() => {
+                self.unify_arithmetic(a, b)
+            }
             (a, b) => match a.zip_children(&b) {
                 Some(pairs) => pairs.into_iter().try_for_each(|(x, y)| self.unify(x, y)),
                 None => Err(()),
@@ -139,6 +143,7 @@ impl Unifier {
             (Ty::Var(v), _) => self.kind_allows(self.vars[*v as usize].kind, f),
             (_, Ty::Var(w)) => self.kind_allows(self.vars[*w as usize].kind, e),
             (x, y) if x.is_arithmetic() || y.is_arithmetic() => true,
+            (Ty::Call(..), _) | (_, Ty::Call(..)) => true,
             (Ty::Optional(inner), given) if !matches!(given, Ty::Optional(_)) => {
                 self.could_fit(*inner, f)
             }
@@ -239,15 +244,19 @@ impl Unifier {
         if a == b {
             return Arithmetic::Equal;
         }
-        // Worked out to something that isn't arithmetic any more, like a number.
-        if !self.table.get(a).is_arithmetic() && !self.table.get(b).is_arithmetic() {
+        // Worked out to something that isn't arithmetic or a call any more, like a number.
+        let open = |ty: &Ty| ty.is_arithmetic() || matches!(ty, Ty::Call(..));
+        if !open(self.table.get(a)) && !open(self.table.get(b)) {
             return match self.unify(a, b) {
                 Ok(()) => Arithmetic::Equal,
                 Err(()) => Arithmetic::Unequal,
             };
         }
         let (Some(x), Some(y)) = (self.table.polynomial(a), self.table.polynomial(b)) else {
-            return Arithmetic::Unequal;
+            return match self.has_var(a) || self.has_var(b) {
+                true => Arithmetic::Undecided,
+                false => Arithmetic::Unequal,
+            };
         };
         // `x - y = 0`. Solvable here if it comes down to `factor * v + constant = 0`.
         let mut difference: std::collections::BTreeMap<Vec<TypeId>, i128> = x
@@ -261,7 +270,7 @@ impl Unifier {
         let has_vars = difference
             .keys()
             .flatten()
-            .any(|&unknown| matches!(self.table.get(unknown), Ty::Var(_)));
+            .any(|&unknown| self.has_var(unknown));
         let constant = difference.remove(&Vec::new()).unwrap_or(0);
         if let [(product, factor)] = &difference.iter().collect::<Vec<_>>()[..]
             && let [unknown] = product[..]
@@ -281,6 +290,15 @@ impl Unifier {
         match has_vars {
             true => Arithmetic::Undecided,
             false => Arithmetic::Unequal,
+        }
+    }
+
+    /// Whether `ty` has a variable in it still unbound: `@f(?N)`.
+    fn has_var(&self, ty: TypeId) -> bool {
+        let ty = self.shallow(ty);
+        match self.table.get(ty) {
+            Ty::Var(_) => true,
+            t => t.children().into_iter().any(|child| self.has_var(child)),
         }
     }
 

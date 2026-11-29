@@ -107,6 +107,16 @@ pub fn lower_inits(
     (lowerer.mir, inits)
 }
 
+/// Only what calling `func` while compiling runs, for a call in a type: it, and what it
+/// calls. Returns its instance.
+pub fn lower_call(ast: &Ast, names: &Names, typed: &Typed, func: Id<Func>) -> (Mir, FuncId) {
+    let mut lowerer = Lowerer::new(ast, names, typed);
+    lowerer.prepare();
+    let id = lowerer.instance(func, Vec::new());
+    lowerer.finish();
+    (lowerer.mir, id)
+}
+
 /// For the borrow checker only, nothing is generated from it: each generic function once,
 /// with stand-ins for its parameters, so a use after a move is found where it's written,
 /// not only once someone uses it with a type that moves.
@@ -549,8 +559,11 @@ struct LoopTargets {
 
 fn concrete(types: &TypeTable, ty: TypeId) -> bool {
     match types.get(ty) {
-        // A closure's type is the type checker's: in MIR, it's the struct it becomes.
-        Ty::Param(_) | Ty::Var(_) | Ty::Error | Ty::Closure(..) | Ty::Dyn(..) => false,
+        // A closure's type is the type checker's: in MIR, it's the struct it becomes. A call
+        // in a type is the value it gives, once it's worked out.
+        Ty::Param(_) | Ty::Var(_) | Ty::Error | Ty::Closure(..) | Ty::Dyn(..) | Ty::Call(..) => {
+            false
+        }
         t => t.children().into_iter().all(|child| concrete(types, child)),
     }
 }

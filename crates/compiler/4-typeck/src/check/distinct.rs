@@ -150,7 +150,19 @@ impl Checker<'_> {
         let number = |c: &Self, ty: TypeId| {
             matches!(c.u.shallow_ty(ty), Ty::Int(_) | Ty::Float(_)) || literal(c, ty)
         };
-        f == t || (number(self, f) && number(self, t))
+        self.alike(f, t) || (number(self, f) && number(self, t))
+    }
+
+    /// Whether `a` and `b` are the same type, a part of either that isn't known yet matching
+    /// anything: `Vector<{unknown}, f32>`, of a call in a type not worked out yet.
+    fn alike(&self, a: TypeId, b: TypeId) -> bool {
+        let (a, b) = (self.u.shallow(a), self.u.shallow(b));
+        match (self.u.get(a), self.u.get(b)) {
+            _ if a == b => true,
+            (Ty::Error, _) | (_, Ty::Error) => true,
+            (x, y) => (x.zip_children(y))
+                .is_some_and(|pairs| pairs.into_iter().all(|(x, y)| self.alike(x, y))),
+        }
     }
 
     /// `colour.mix(other, 0.5)` of `pub use Vec3::{mix};`: the method of the type it's made

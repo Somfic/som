@@ -1,0 +1,9 @@
+// expect: error Parse
+
+/// A call in a type is worked out while compiling, so it's written with an `@`: `@double(3)`.
+fn double(n: usize) -> usize = n * 2;
+
+fn main() -> i32 {
+    let cells: [i32; double(3)] = [0; 6];
+    cells.len as i32
+}

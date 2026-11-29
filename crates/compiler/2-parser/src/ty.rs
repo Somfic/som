@@ -1,4 +1,6 @@
-use som_ast::{BinOp, Id, Primitive, Span, TypeExpr};
+use som_ast::{BinOp, Id, Ident, Path, Primitive, Span, TypeExpr};
+use som_base::message::code;
+use som_base::{Fix, msg};
 use som_lexer::TokenKind;
 
 use crate::Parser;
@@ -65,9 +67,11 @@ impl Parser<'_> {
     /// One of `<…>`'s: a type, or a value.
     pub(crate) fn parse_type_arg(&mut self) -> Option<Id<TypeExpr>> {
         match self.peek() {
-            TokenKind::Int | TokenKind::True | TokenKind::False => {
+            TokenKind::Int | TokenKind::True | TokenKind::False | TokenKind::Builtin => {
                 self.parse_value_expr("a type argument")
             }
+            // `f(3)`, missing its `@`: said as the value is read.
+            TokenKind::Ident if self.call_ahead() => self.parse_value_expr("a type argument"),
             // `N`, a type or a value parameter, or the start of arithmetic on one: `N + 1`.
             TokenKind::Ident => {
                 let start = self.current_span();
@@ -84,8 +88,9 @@ impl Parser<'_> {
         self.parse_value_expr(what)
     }
 
-    /// A value written where a type argument goes: `64`, `true`, `N`, or a sum of products of
-    /// those, `2 * N + 1`. `*` binds tighter than `+`, and parentheses group.
+    /// A value written where a type argument goes: `64`, `true`, `N`, a call worked out while
+    /// compiling, `@channels(A)`, or a sum of products of those, `2 * N + 1`. `*` binds
+    /// tighter than `+`, and parentheses group.
     pub(crate) fn parse_value_expr(&mut self, what: &str) -> Option<Id<TypeExpr>> {
         let start = self.current_span();
         let first = self.parse_value_atom(what)?;
@@ -133,10 +138,35 @@ impl Parser<'_> {
                 self.advance();
                 TypeExpr::Bool(value)
             }
-            TokenKind::Ident => TypeExpr::Named {
-                path: self.parse_path(what)?,
-                args: Vec::new(),
-            },
+            TokenKind::Builtin if self.at_comptime_call(0) => {
+                let name = self.peek_token().text.clone();
+                let first = Ident {
+                    name: name[1..].into(),
+                    span: self.current_span(),
+                };
+                self.advance();
+                let mut segments = vec![first];
+                while self.eat(TokenKind::DoubleColon) {
+                    segments.push(self.parse_ident("a name after `::`")?);
+                }
+                let callee = Path { segments };
+                let args = self.parse_type_call_args()?;
+                TypeExpr::Call { callee, args }
+            }
+            TokenKind::Ident => {
+                let path = self.parse_path(what)?;
+                match self.at(TokenKind::OpenParen) {
+                    true => {
+                        self.plain_type_call(&path);
+                        let args = self.parse_type_call_args()?;
+                        TypeExpr::Call { callee: path, args }
+                    }
+                    false => TypeExpr::Named {
+                        path,
+                        args: Vec::new(),
+                    },
+                }
+            }
             TokenKind::OpenParen => {
                 self.advance();
                 let inner = self.parse_value_expr(what)?;
@@ -147,6 +177,44 @@ impl Parser<'_> {
         };
         let span = self.span_from(&start);
         Some(self.ast.types.alloc(value, span))
+    }
+
+    /// `(A, 2)` of `@f(A, 2)`: values, as a type argument is.
+    fn parse_type_call_args(&mut self) -> Option<Vec<Id<TypeExpr>>> {
+        self.expect(TokenKind::OpenParen, "a list of arguments")?;
+        let args = self.parse_comma_list(TokenKind::CloseParen, |p| {
+            p.parse_value_expr("an argument")
+        })?;
+        self.expect(
+            TokenKind::CloseParen,
+            "a closing parenthesis after the arguments",
+        )?;
+        Some(args)
+    }
+
+    /// `f(3)` in a type: only a call worked out while compiling can be, `@f(3)`.
+    fn plain_type_call(&mut self, callee: &Path) {
+        let span = callee.span();
+        let written = format!("@{callee}");
+        let fix = Fix::change_to(span.clone(), &written);
+        self.error(
+            span,
+            "a call in a type has to be worked out while compiling",
+            msg!["write it ", code(format!("{written}(…)"))],
+            Some(fix),
+        );
+    }
+
+    /// Whether a call by name starts here, `f(` or `math::f(`. Only looks ahead.
+    fn call_ahead(&self) -> bool {
+        let mut n = 0;
+        while self.peek_nth(n) == TokenKind::Ident {
+            match self.peek_nth(n + 1) {
+                TokenKind::DoubleColon => n += 2,
+                next => return next == TokenKind::OpenParen,
+            }
+        }
+        false
     }
 
     /// Whether the `[` here starts a slice type, `[T]`, rather than an array type, `[T; N]`:

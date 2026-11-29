@@ -1,0 +1,10 @@
+// expect: exit 12
+
+/// An array's length worked out by calling a function while compiling, in a type and in
+/// `[value; N]`.
+fn double(n: usize) -> usize = n * 2;
+
+fn main() -> i32 {
+    let cells: [i32; @double(3)] = [2; @double(3)];
+    cells.len as i32 + cells[5] * 3
+}

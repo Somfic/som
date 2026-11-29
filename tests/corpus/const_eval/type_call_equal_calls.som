@@ -1,0 +1,15 @@
+// expect: exit 4
+
+/// A call in a type stands for what it gives: `Buf<@double(2)>` is `Buf<4>`.
+fn double(n: usize) -> usize = n * 2;
+
+struct Buf<N: usize> {
+    bytes: [u8; N],
+}
+
+fn size(buf: Buf<4>) -> usize = buf.bytes.len;
+
+fn main() -> i32 {
+    let buf: Buf<@double(2)> = Buf { bytes: [0; 4] };
+    size(buf) as i32
+}

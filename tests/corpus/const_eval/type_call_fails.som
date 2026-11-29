@@ -1,0 +1,12 @@
+// expect: error ConstFailed
+
+/// A call in a type that fails while compiling.
+fn checked(n: usize) -> usize {
+    @fail("no room for {n}");
+}
+
+struct Ring {
+    slots: [i32; @checked(3)],
+}
+
+fn main() -> i32 = 0;

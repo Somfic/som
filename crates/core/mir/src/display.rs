@@ -55,6 +55,7 @@ impl Mir {
             | Ty::Var(_)
             | Ty::Add(..)
             | Ty::Mul(..)
+            | Ty::Call(..)
             | Ty::Closure(..)
             | Ty::Dyn(..) => {
                 unreachable!("MIR only has concrete types")

@@ -1,0 +1,13 @@
+// expect: error TypeCallCycle
+
+/// Working out `@cells(2)` runs `cells`, whose types need `@cells(1)`: worked out by running
+/// `cells` again.
+fn cells(n: usize) -> usize {
+    let row: [u8; @cells(1)] = [0; 1];
+    row.len + n
+}
+
+fn main() -> i32 {
+    let grid: [i32; @cells(2)] = [0; 2];
+    grid.len as i32
+}

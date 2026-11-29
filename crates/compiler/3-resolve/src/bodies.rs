@@ -1034,6 +1034,13 @@ impl<'a> Resolver<'a> {
                 }
                 args.iter().for_each(|&arg| self.resolve_type(arg));
             }
+            // `@channels(A)`: the function, by its name as a value's.
+            TypeExpr::Call { callee, args } => {
+                if let Some(def) = self.resolve_path(callee, Expect::Func) {
+                    self.names.set_type(id, def);
+                }
+                args.iter().for_each(|&arg| self.resolve_type(arg));
+            }
             TypeExpr::Dyn { path, args } => {
                 if let Some(def) = self.resolve_path(path, Expect::Trait) {
                     self.names.set_type(id, def);

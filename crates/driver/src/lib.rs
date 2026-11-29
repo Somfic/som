@@ -131,8 +131,8 @@ pub fn check_loaded(ast: Ast, options: &Options) -> Result<Checked, Failed> {
 }
 
 fn check_passes(ast: Ast, options: &Options, passes: &mut Passes) -> Result<Checked, Stopped> {
-    let front = passes.front(ast)?;
-    let mut mir = passes.back(&front)?.expect("no errors, so lowered");
+    let mut front = passes.front(ast)?;
+    let mut mir = passes.back(&mut front)?.expect("no errors, so lowered");
     // Before the optimizer shakes out the shaders nothing uses.
     let shaders = passes.shaders(&mut mir)?;
     if options.test
@@ -191,10 +191,10 @@ pub fn analyze(path: &Path, options: &Options) -> Analysis {
     let mut passes = Passes::new(options, OnError::Continue);
     let continuing = "the pipeline doesn't stop when continuing past errors";
     let _ = passes.report(load_errors.into_iter().map(Error::Load));
-    let Ok(front) = passes.front(ast) else {
+    let Ok(mut front) = passes.front(ast) else {
         unreachable!("{continuing}")
     };
-    let Ok(mir) = passes.back(&front) else {
+    let Ok(mir) = passes.back(&mut front) else {
         unreachable!("{continuing}")
     };
     // Shaders are checked as written, as the editor shows them.

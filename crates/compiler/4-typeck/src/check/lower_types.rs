@@ -5,7 +5,8 @@ use som_resolve::{DefId, DefKind};
 use super::Checker;
 use crate::Signature;
 use crate::error::TypeError;
-use crate::ty::{Ty, TypeId, Value};
+use crate::ty::{Ty, TypeCall, TypeId, Value};
+use std::collections::HashMap;
 use crate::unify::VarKind;
 
 impl Checker<'_> {
@@ -117,7 +118,10 @@ impl Checker<'_> {
                 element: self.lower(*element),
                 len: self.lower_value(*len, None),
             },
-            TypeExpr::Int(_) | TypeExpr::Bool(_) | TypeExpr::Binary { .. } => {
+            TypeExpr::Int(_)
+            | TypeExpr::Bool(_)
+            | TypeExpr::Binary { .. }
+            | TypeExpr::Call { .. } => {
                 self.errors.push(TypeError::ValueAsType {
                     what: message::code(self.ast.type_text(id)).into(),
                     span: self.ast.types.span(id).clone(),
@@ -463,6 +467,7 @@ impl Checker<'_> {
                 };
             }
             TypeExpr::Bool(b) => (Ty::Value(Value::Bool(b)), self.u.table.bool),
+            TypeExpr::Call { ref args, .. } => return self.lower_call(id, args, expected),
             TypeExpr::Binary { op, lhs, rhs } => {
                 if let Some(ty) = expected
                     && !matches!(self.u.get(ty), Ty::Int(_) | Ty::Error)
@@ -544,6 +549,114 @@ impl Checker<'_> {
             return error;
         }
         self.u.intern(value)
+    }
+
+    /// `@channels(A)`, with no `expected`, an array length. Once its arguments are all known,
+    /// it's the value it gives, worked out by running it (see [`crate::TypeTable::normalize`]).
+    fn lower_call(
+        &mut self,
+        id: Id<TypeExpr>,
+        args: &[Id<TypeExpr>],
+        expected: Option<TypeId>,
+    ) -> TypeId {
+        let span = self.ast.types.span(id).clone();
+        let error = self.u.table.error;
+        // Not found is already reported by the resolver.
+        let signature = (self.names.ty(id)).and_then(|def| {
+            let (params, ret) = self.type_call_signature(def, span.clone())?;
+            Some((def, params, ret))
+        });
+        let Some((def, params, ret)) = signature else {
+            args.iter().for_each(|&a| {
+                self.lower_value(a, None);
+            });
+            return error;
+        };
+        if args.len() != params.len() {
+            args.iter().for_each(|&a| {
+                self.lower_value(a, None);
+            });
+            self.errors.push(TypeError::WrongArgCount {
+                name: self.names.def(def).name.to_string(),
+                expected: params.len(),
+                at_least: false,
+                found: args.len(),
+                span,
+            });
+            return error;
+        }
+        let args: Vec<TypeId> = (args.iter().zip(&params))
+            .map(|(&arg, &param)| self.lower_value(arg, Some(param)))
+            .collect();
+        let gives = self.u.get(ret).clone();
+        if !matches!(gives, Ty::Int(_) | Ty::Bool | Ty::Error) && !self.is_plain_enum(&gives) {
+            self.errors.push(TypeError::TypeCallNotValue {
+                call: self.ast.type_text(id)[1..].to_string(),
+                gives: self.describe(ret),
+                span,
+            });
+            return error;
+        }
+        // An array's length can be any integer.
+        let fits = match expected {
+            Some(expected) => self.u.unify(expected, ret).is_ok(),
+            None => matches!(gives, Ty::Int(_) | Ty::Error),
+        };
+        if !fits {
+            let expected = expected.unwrap_or(self.u.table.usize);
+            self.mismatch(expected, ret, span, None);
+            return error;
+        }
+        if args.contains(&error) {
+            return error;
+        }
+        let call = self.u.intern(Ty::Call(def, args));
+        if let Some(known) = self.u.table.type_call(call) {
+            self.u.table.note_call(known, span);
+        }
+        self.u.normalize(call)
+    }
+
+    /// What function `def` takes and gives, to be called in a type: one that isn't generic,
+    /// with its parameters' types and what it gives written out. `None`, said, if it isn't.
+    fn type_call_signature(&mut self, def: DefId, span: Span) -> Option<(Vec<TypeId>, TypeId)> {
+        let name = self.names.def(def).name.to_string();
+        let not = |why| TypeError::TypeCallNotFunction {
+            name: name.clone(),
+            why,
+            span: span.clone(),
+        };
+        let DefKind::Func(func) = self.names.def(def).kind else {
+            self.errors.push(not("not a function"));
+            return None;
+        };
+        if !self.names.type_params(func).is_empty() {
+            self.errors.push(not("a generic function"));
+            return None;
+        }
+        let ast_func = &self.ast.funcs[func];
+        let written: Option<Vec<Id<TypeExpr>>> = ast_func.params.iter().map(|p| p.ty).collect();
+        let (Some(written), Some(returns)) = (written, ast_func.returns) else {
+            self.errors.push(not("what it takes or gives isn't written out"));
+            return None;
+        };
+        // Its own signature calling it: `fn f(cells: [u8; @f(1)])`.
+        if self.calling.contains(&func) {
+            self.errors.push(TypeError::TypeCallCycle { call: name, span });
+            return None;
+        }
+        self.calling.push(func);
+        let params = written.into_iter().map(|p| self.lower(p)).collect();
+        let ret = self.lower(returns);
+        self.calling.pop();
+        Some((params, ret))
+    }
+
+    /// Says what the calls in types worked out so far give.
+    pub(crate) fn know_calls(&mut self, calls: &HashMap<TypeCall, Value>) {
+        for (call, &value) in calls {
+            self.u.table.know_call(call.clone(), value);
+        }
     }
 
     pub(super) fn fresh_subst(&mut self, params: &[DefId]) -> Vec<(DefId, TypeId)> {

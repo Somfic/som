@@ -171,7 +171,8 @@ pub struct Names {
     pub defs: Arena<Def>,
     /// `Expr::Var`, `Expr::Call` and `Expr::Construct` → what their path names.
     exprs: Vec<Option<DefId>>,
-    /// `TypeExpr::Named` → the struct or type parameter it names.
+    /// `TypeExpr::Named` → the struct or type parameter it names; `TypeExpr::Call` → the
+    /// function it calls.
     types: Vec<Option<DefId>>,
     /// `Stmt::Let` → the local it introduces.
     lets: Vec<Option<DefId>>,
@@ -563,7 +564,8 @@ impl Names {
         self.exprs[expr.id]
     }
 
-    /// What a `TypeExpr::Named` refers to. `None` if it failed to resolve.
+    /// What a `TypeExpr::Named` refers to, or the function a `TypeExpr::Call` calls. `None`
+    /// if it failed to resolve.
     pub fn ty(&self, ty: Id<TypeExpr>) -> Option<DefId> {
         self.types[ty.id]
     }

@@ -45,6 +45,10 @@ pub enum Ty {
     Add(TypeId, TypeId),
     /// `A * B`, of values. Normalized like [`Ty::Add`].
     Mul(TypeId, TypeId),
+    /// `@channels(A)`: function `def` called on values, while compiling. Once they're all
+    /// known it's the value it gives (see [`TypeTable::normalize`]), or, until that's worked
+    /// out, the error type.
+    Call(DefId, Vec<TypeId>),
     /// Some number of `T`s, known at run time. Only ever behind a reference, which holds where
     /// they start and how many there are: som's `[T]` is `&` of this, and `[mut T]` `&mut`.
     Slice(TypeId),
@@ -88,6 +92,33 @@ pub enum Value {
     Variant(DefId),
 }
 
+/// A call in a type with its arguments known, `channels(Alpha::Translucent)`: run while
+/// compiling for the value it stands for. Equal calls give the same value.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TypeCall {
+    pub func: DefId,
+    pub args: Vec<Value>,
+}
+
+impl TypeCall {
+    /// As it's written, without its `@`: `channels(Alpha::Translucent)`.
+    pub fn text(&self, names: &Names) -> String {
+        let args: Vec<String> = (self.args.iter())
+            .map(|value| match value {
+                Value::Variant(def) => match names.def(*def).kind {
+                    som_resolve::DefKind::Variant { strukt, .. } => {
+                        let enum_ = names.def(names.strukt(strukt));
+                        format!("{}::{}", enum_.name, names.def(*def).name)
+                    }
+                    _ => names.def(*def).name.to_string(),
+                },
+                value => value.to_string(),
+            })
+            .collect();
+        format!("{}({})", names.def(self.func).name, args.join(", "))
+    }
+}
+
 impl std::fmt::Display for Value {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -114,9 +145,11 @@ impl Ty {
             Ty::Array { element, len } => vec![*element, *len],
             Ty::Add(a, b) | Ty::Mul(a, b) => vec![*a, *b],
             Ty::Fn { params, ret } => params.iter().chain([ret]).copied().collect(),
-            Ty::Struct(_, args) | Ty::FnItem(_, args) | Ty::Closure(_, args) | Ty::Dyn(_, args) => {
-                args.clone()
-            }
+            Ty::Struct(_, args)
+            | Ty::FnItem(_, args)
+            | Ty::Closure(_, args)
+            | Ty::Dyn(_, args)
+            | Ty::Call(_, args) => args.clone(),
             Ty::Error
             | Ty::Unit
             | Ty::Bool
@@ -163,6 +196,7 @@ impl Ty {
             Ty::FnItem(def, args) => Ty::FnItem(*def, args.iter().map(|&a| f(a)).collect()),
             Ty::Closure(def, args) => Ty::Closure(*def, args.iter().map(|&a| f(a)).collect()),
             Ty::Dyn(def, args) => Ty::Dyn(*def, args.iter().map(|&a| f(a)).collect()),
+            Ty::Call(def, args) => Ty::Call(*def, args.iter().map(|&a| f(a)).collect()),
             Ty::Add(a, b) => Ty::Add(f(*a), f(*b)),
             Ty::Mul(a, b) => Ty::Mul(f(*a), f(*b)),
             leaf => leaf.clone(),
@@ -212,6 +246,12 @@ pub struct TypeTable {
     /// What each type made like another was, for checking an instance of a function with the
     /// distinct types as they are.
     erased_from: HashMap<TypeId, Ty>,
+    /// What each call in a type gives, once it's worked out.
+    calls: HashMap<TypeCall, Value>,
+    /// The calls met that aren't worked out yet, in the order met.
+    unknown_calls: Vec<TypeCall>,
+    /// Where each call was first written, for what's said about it.
+    call_spans: HashMap<TypeCall, som_base::Span>,
     pub error: TypeId,
     pub unit: TypeId,
     pub bool: TypeId,
@@ -235,6 +275,9 @@ impl Default for TypeTable {
             ids: HashMap::new(),
             erased: HashMap::new(),
             erased_from: HashMap::new(),
+            calls: HashMap::new(),
+            unknown_calls: Vec::new(),
+            call_spans: HashMap::new(),
             error: Id::new(0),
             unit: Id::new(0),
             bool: Id::new(0),
@@ -287,7 +330,9 @@ impl TypeTable {
                 params.into_iter().zip(args.iter().copied()).collect();
             let id = self.tys.alloc(ty.clone());
             self.ids.insert(ty, id);
+            // Its arguments in, a call in it is worked out: `Vector<@channels(A), f32>`.
             let like = crate::impls::substitute(self, inner, &subst);
+            let like = self.normalize(like);
             self.make_like(id, like);
             return id;
         }
@@ -314,6 +359,7 @@ impl TypeTable {
         for (id, args) in existing {
             let subst: Vec<(DefId, TypeId)> = params.iter().copied().zip(args).collect();
             let like = crate::impls::substitute(self, inner, &subst);
+            let like = self.normalize(like);
             self.make_like(id, like);
         }
     }
@@ -357,10 +403,27 @@ impl TypeTable {
     /// are unknowns, so resolve one first to see through it.
     pub fn normalize(&mut self, id: TypeId) -> TypeId {
         match self.get(id).clone() {
-            ty if ty.is_arithmetic() => match self.polynomial(id) {
-                Some(poly) => self.from_polynomial(poly),
-                None => self.error,
-            },
+            ty if ty.is_arithmetic() => {
+                // A call in it may be worked out: `@double(2) + 1` is `5`.
+                let parts = ty.map_children(|child| self.normalize(child));
+                let id = self.intern(parts);
+                match self.polynomial(id) {
+                    Some(poly) => self.from_polynomial(poly),
+                    None => self.error,
+                }
+            }
+            Ty::Call(func, args) => {
+                let args: Vec<TypeId> = args.iter().map(|&a| self.normalize(a)).collect();
+                // A call of one not worked out yet waits for it.
+                if args.contains(&self.error) {
+                    return self.error;
+                }
+                let call = self.intern(Ty::Call(func, args));
+                match self.type_call(call) {
+                    Some(call) => self.call_value(call),
+                    None => call,
+                }
+            }
             ty if ty.children().is_empty() => id,
             ty => {
                 let normalized = ty.map_children(|child| self.normalize(child));
@@ -394,7 +457,7 @@ impl TypeTable {
                     }
                 }
             }
-            Ty::Param(_) | Ty::Var(_) => {
+            Ty::Param(_) | Ty::Var(_) | Ty::Call(..) => {
                 poly.insert(vec![id], 1);
             }
             _ => return None,
@@ -425,6 +488,58 @@ impl TypeTable {
             });
         }
         sum.unwrap_or_else(|| self.intern(Ty::Value(Value::Int(0))))
+    }
+
+    /// Call `id` with its arguments, if they're all known.
+    pub fn type_call(&self, id: TypeId) -> Option<TypeCall> {
+        let Ty::Call(func, args) = self.get(id) else {
+            return None;
+        };
+        let args = (args.iter())
+            .map(|&a| match self.get(a) {
+                Ty::Value(value) => Some(*value),
+                _ => None,
+            })
+            .collect::<Option<_>>()?;
+        Some(TypeCall { func: *func, args })
+    }
+
+    /// The value `call` gives; until it's worked out, the error type, and it's noted as
+    /// needed (see [`TypeTable::unknown_calls`]).
+    fn call_value(&mut self, call: TypeCall) -> TypeId {
+        if let Some(&value) = self.calls.get(&call) {
+            return self.intern(Ty::Value(value));
+        }
+        if !self.unknown_calls.contains(&call) {
+            self.unknown_calls.push(call);
+        }
+        self.error
+    }
+
+    /// What `call` gives, if it's been worked out.
+    pub fn call_known(&self, call: &TypeCall) -> Option<Value> {
+        self.calls.get(call).copied()
+    }
+
+    /// Says what `call` gives, worked out by running it.
+    pub fn know_call(&mut self, call: TypeCall, value: Value) {
+        self.calls.insert(call, value);
+    }
+
+    /// The calls met whose values aren't known, in the order met: each stood for the error
+    /// type, and the types made with it are to be made again once it's worked out.
+    pub fn unknown_calls(&self) -> &[TypeCall] {
+        &self.unknown_calls
+    }
+
+    /// Notes that `call` is written at `span`, if it's the first.
+    pub fn note_call(&mut self, call: TypeCall, span: som_base::Span) {
+        self.call_spans.entry(call).or_insert(span);
+    }
+
+    /// Where `call` was first written, if it was in what's been checked.
+    pub fn call_span(&self, call: &TypeCall) -> Option<&som_base::Span> {
+        self.call_spans.get(call)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (TypeId, &Ty)> {
@@ -492,6 +607,10 @@ impl TypeTable {
             },
             Ty::Array { element, len } => format!("[{}; {}]", show(*element), show(*len)),
             Ty::Value(Value::Variant(def)) => names.def(*def).name.to_string(),
+            Ty::Call(def, args) => {
+                let args: Vec<String> = args.iter().map(|&a| show(a)).collect();
+                format!("@{}({})", names.def(*def).name, args.join(", "))
+            }
             Ty::Value(value) => value.to_string(),
             Ty::Add(a, b) => format!("{} + {}", show(*a), show(*b)),
             Ty::Mul(a, b) => {

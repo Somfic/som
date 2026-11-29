@@ -1,0 +1,9 @@
+// expect: exit 8
+
+/// A call's argument can be another call's result.
+fn double(n: usize) -> usize = n * 2;
+
+fn main() -> i32 {
+    let cells: [i32; @double(@double(2))] = [0; 8];
+    cells.len as i32
+}

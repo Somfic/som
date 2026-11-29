@@ -1,0 +1,24 @@
+// expect: exit 0
+
+/// A distinct type's representation worked out from its value parameter by a call while
+/// compiling: an opaque `Color` is three channels underneath, a translucent one four, and
+/// only that one has `a`.
+pub enum Alpha { Opaque, Translucent }
+
+fn channels(alpha: Alpha) -> usize = 4 if alpha == Alpha::Translucent else 3;
+
+pub type Color<A: Alpha = Alpha::Opaque> = distinct Vector<@channels(A), f32>;
+
+impl<A: Alpha> Color<A> {
+    @if A == Alpha::Translucent {
+        pub prop a: f32 = (*self as Vec4).w;
+    }
+}
+
+fn main() -> i32 {
+    let solid = vec3(0.1, 0.2, 0.3) as Color;
+    let glass = vec4(0.1, 0.2, 0.3, 0.5) as Color<Alpha::Translucent>;
+    if (solid as Vec3).z != 0.3 { return 1; }
+    if glass.a != 0.5 { return 2; }
+    0
+}

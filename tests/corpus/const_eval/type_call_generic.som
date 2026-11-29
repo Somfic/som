@@ -1,0 +1,9 @@
+// expect: error TypeCallNotFunction
+
+/// A generic function can't be called in a type: what it takes isn't known.
+fn same<T>(x: T) -> T = x;
+
+fn main() -> i32 {
+    let cells: [i32; @same(3)] = [0; 3];
+    cells.len as i32
+}

@@ -1,0 +1,15 @@
+// expect: exit 24
+
+/// A generic function's array length worked out from its value parameter: once for each
+/// instance, `zeros<5>` having 8 and `zeros<16>` 16.
+fn next_pow2(n: usize) -> usize {
+    let mut p: usize = 1;
+    while p < n {
+        p = p * 2;
+    }
+    p
+}
+
+fn zeros<N: usize>() -> [i32; @next_pow2(N)] = [0; @next_pow2(N)];
+
+fn main() -> i32 = zeros<5>().len as i32 + zeros<16>().len as i32;

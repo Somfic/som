@@ -34,6 +34,7 @@ impl Emitter<'_> {
             | Ty::Value(_)
             | Ty::Add(..)
             | Ty::Mul(..)
+            | Ty::Call(..)
             | Ty::Closure(..)
             | Ty::Dyn(..)
             | Ty::Assoc { .. } => {

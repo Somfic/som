@@ -1,0 +1,7 @@
+// expect: error UnknownFunction
+
+/// A call in a type of a function there isn't.
+fn main() -> i32 {
+    let cells: [i32; @nothing(3)] = [0; 3];
+    cells.len as i32
+}

@@ -1,0 +1,9 @@
+// expect: error ConstDividedByZero
+
+/// A call in a type that divides by zero while compiling.
+fn share(n: usize) -> usize = 12 / (n - 3);
+
+fn main() -> i32 {
+    let cells: [i32; @share(3)] = [0; 3];
+    cells.len as i32
+}
