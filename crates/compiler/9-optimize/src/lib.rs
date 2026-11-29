@@ -22,6 +22,9 @@ use som_mir::Mir;
 
 /// Runs every pass over `mir`, in order.
 pub fn optimize(mir: &mut Mir) {
+    // What nothing calls isn't worth folding: most of the standard library, in most
+    // programs.
+    shake(mir);
     // Folding first: a branch folded away can leave functions nothing calls any more.
     fold(mir);
     // Then what folding left unread, and what only that read. Before shaking: a struct

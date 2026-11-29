@@ -569,7 +569,15 @@ fn lower_instances(ast: &Ast, names: &Names, typed: &Typed) -> Result<Mir, Vec<E
 /// moved in one is found where it's written. Each once: a function the program uses with a
 /// type that moves gives the same error both ways.
 fn borrow_errors(ast: &Ast, names: &Names, typed: &Typed, mir: &Mir) -> Vec<BorrowError> {
-    let mut errors = som_borrowcheck::check(mir);
+    // The standard library's functions, and their instances, were checked with it: generic
+    // ones with stand-ins, as `lower_generic` does here for the program's.
+    let precompiled: HashSet<&str> = (ast.modules.iter().enumerate())
+        .filter(|&(m, _)| ast.is_precompiled(m))
+        .flat_map(|(_, module)| module.files.iter().map(|f| f.identifier()))
+        .collect();
+    let mut errors = som_borrowcheck::check_where(mir, |func| {
+        !precompiled.contains(func.span.source.identifier())
+    });
     let generic = som_lower::lower_generic(ast, names, typed);
     errors.extend(som_borrowcheck::check(&generic));
     // The same error both ways names its types differently, `V` and `String`, so it's
