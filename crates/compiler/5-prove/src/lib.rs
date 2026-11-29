@@ -32,10 +32,14 @@ use std::rc::Rc;
 
 pub fn prove(ast: &Ast, names: &Names, typed: &Typed) -> Vec<ProveError> {
     let mut prover = Prover::new(ast, names, typed, HashMap::new());
+    // The standard library was proven when it was checked on its own.
+    let own = |id: Id<Func>| !ast.is_precompiled(names.def(names.func(id)).module);
     for (id, _) in ast.funcs.iter() {
-        prover.check_wheres(id);
+        if own(id) {
+            prover.check_wheres(id);
+        }
     }
-    for (id, func) in ast.funcs.iter() {
+    for (id, func) in ast.funcs.iter().filter(|&(id, _)| own(id)) {
         // A member only some instances have is proven for each: what's in it depends on them.
         if typed.is_per_instance(id) && !func.when.is_empty() {
             continue;
@@ -55,8 +59,10 @@ pub fn prove(ast: &Ast, names: &Names, typed: &Typed) -> Vec<ProveError> {
     }
     // A constant's value, worked out while compiling: its calls' `@require`s too, `at(5)` of
     // `@require i < 3` an error here rather than whatever running it gives.
-    for (_, constant) in ast.consts.iter() {
-        if typed.is_checked_expr(constant.value) {
+    for (c, constant) in ast.consts.iter() {
+        if typed.is_checked_expr(constant.value)
+            && !ast.is_precompiled(names.def(names.const_def(c)).module)
+        {
             prover.facts = Facts::default();
             prover.expr(constant.value);
         }

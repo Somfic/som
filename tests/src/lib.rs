@@ -102,6 +102,17 @@ fn describe(errors: &[Error]) -> String {
         .join("\n")
 }
 
+/// The standard library, checked as the program: the only time its own bodies are proven
+/// and borrow-checked, as a program only lowers what it reaches of it.
+#[test]
+fn the_standard_library_checks() {
+    let root = som_driver::stdlib::root().expect("the standard library should be found");
+    let options = som_driver::Options::default();
+    if let Err(Failed { errors, .. }) = som_driver::check(&root.join("prelude.som"), &options) {
+        panic!("the standard library has errors:\n{}", describe(&errors));
+    }
+}
+
 #[cfg(test)]
 mod cases {
     include!(concat!(env!("OUT_DIR"), "/cases.rs"));

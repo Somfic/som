@@ -212,9 +212,9 @@ impl<'a> Lowerer<'a> {
     fn run(&mut self) {
         self.prepare();
         // Every non-generic function, whether or not anything calls it. Generic ones are
-        // added as they're called.
+        // added as they're called, and so is the standard library's, checked on its own.
         for (id, func) in self.ast.funcs.iter() {
-            if func.generics.is_empty() && !self.is_alias(id) {
+            if func.generics.is_empty() && !self.is_alias(id) && !self.is_precompiled(id) {
                 self.instance(id, Vec::new());
                 // A shader, compiled for the GPU too: each is checked, and can be emitted,
                 // whether or not `gpu::shader` asks for it.
@@ -228,11 +228,17 @@ impl<'a> Lowerer<'a> {
         self.make_test_runner();
         // `@assert(…);`: run while compiling for what it checks.
         for (c, constant) in self.ast.consts.iter() {
-            if !constant.is_named() && !constant.in_place {
+            let module = self.names.def(self.names.const_def(c)).module;
+            if !constant.is_named() && !constant.in_place && !self.ast.is_precompiled(module) {
                 self.init(c, None);
             }
         }
         self.finish();
+    }
+
+    /// Whether `func` is the standard library's, checked on its own before the program.
+    fn is_precompiled(&self, func: Id<som_ast::Func>) -> bool {
+        self.ast.is_precompiled(self.names.def(self.names.func(func)).module)
     }
 
     fn run_generic(&mut self) {
@@ -245,6 +251,7 @@ impl<'a> Lowerer<'a> {
                 || func.body.is_none()
                 || self.is_alias(id)
                 || self.typed.is_per_instance(id)
+                || self.is_precompiled(id)
             {
                 continue;
             }
@@ -387,14 +394,18 @@ impl<'a> Lowerer<'a> {
             self.mir.funcs[func_id].body = Some(body);
         }
 
-        // A copy's fields can use more generic structs, so until there are no new ones.
+        // A copy's fields can use more generic structs, so until there are no new ones. A
+        // `dyn` too: a field's, of a struct whose functions nothing lowered names it (the
+        // standard library's, lowered only where the program reaches it).
         loop {
             let types = &self.mir.types;
+            let names = self.names;
             let wanted: Vec<(DefId, Vec<TypeId>)> = types
                 .iter()
                 .filter_map(|(id, ty)| match ty {
                     Ty::Struct(def, args)
-                        if !args.is_empty()
+                        if (!args.is_empty()
+                            || matches!(names.def(*def).kind, DefKind::Trait(_)))
                             && concrete(types, id)
                             && !self.mir.has_struct(*def, args) =>
                     {
@@ -410,6 +421,7 @@ impl<'a> Lowerer<'a> {
                 match self.names.def(def).kind {
                     DefKind::Struct(s) => self.struct_instance(s, args),
                     DefKind::Closure(_) => self.closure_struct(def, args),
+                    DefKind::Trait(_) => self.dyn_struct(def, args),
                     _ => unreachable!("struct types name structs and closures"),
                 }
             }

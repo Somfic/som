@@ -224,6 +224,14 @@ impl Ast {
             .unwrap_or(0)
     }
 
+    /// Whether `module` is part of a unit checked before the program, on its own: the
+    /// standard library, unless it's the program. Only what the program reaches of it is
+    /// lowered, and none of it proven or borrow-checked again.
+    pub fn is_precompiled(&self, module: usize) -> bool {
+        *self.modules[module].unit == *STD_UNIT
+            && *self.modules[self.root_module()].unit != *STD_UNIT
+    }
+
     /// And whether any block links libc.
     pub fn extern_libraries(&self) -> (Vec<String>, bool) {
         let mut libraries = Vec::new();

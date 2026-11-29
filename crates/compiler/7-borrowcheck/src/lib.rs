@@ -19,8 +19,17 @@ use som_mir::*;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 pub fn check(mir: &Mir) -> Vec<BorrowError> {
+    check_where(mir, |_| true)
+}
+
+/// Checks only the functions `wanted` says to: not the standard library's, checked on its
+/// own before.
+pub fn check_where(mir: &Mir, wanted: impl Fn(&Function) -> bool) -> Vec<BorrowError> {
     let mut errors = Vec::new();
     for (id, func) in mir.funcs.iter_with_ids() {
+        if !wanted(func) {
+            continue;
+        }
         if let Some(body) = &func.body {
             FnChecker::new(mir, body).run(&mut errors);
             outs::check(body, &mut errors);
