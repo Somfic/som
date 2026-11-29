@@ -115,6 +115,33 @@ impl Prover<'_> {
     /// What local `def` is from its `let`, until it changes: `let last = xs.len - 1`, `last`
     /// is that; `let p = Point { x: 1, y: 2 }`, `p.x` is 1; `let s: &[i32] = [1, 2, 3]`,
     /// `s.len` is 3.
+    /// `let list = List::empty()` of `@after len = 0` on `empty`, a function without `self`:
+    /// what it says of what it makes is known of `list`.
+    fn learn_made(&mut self, def: DefId, value: Id<Expr>) {
+        if !matches!(self.ast.exprs[value], Expr::Call { .. }) {
+            return;
+        }
+        let Some(made) = self.names.expr(value) else {
+            return;
+        };
+        let som_resolve::DefKind::Func(func) = self.names.def(made).kind else {
+            return;
+        };
+        let takes_self = (self.ast.funcs[func].params.first())
+            .is_some_and(|p| &*p.name.name == som_lang::SELF_VALUE);
+        if takes_self {
+            return;
+        }
+        for after in &self.ast.funcs[func].after {
+            let som_ast::AfterChange::Set(n) = after.change else {
+                continue;
+            };
+            let place = Place::Path { root: def, path: vec![after.prop.name.clone()] };
+            self.facts.unsigned(place.clone());
+            self.facts.assume(&Cond::compare(&Value::place(place), Compare::Equal, &Value::number(n)));
+        }
+    }
+
     fn learn_let(&mut self, def: DefId, value: Id<Expr>) {
         if self.is_integer(value)
             && let Some((known, needs)) = self.value_of(value, &as_is)
@@ -129,6 +156,7 @@ impl Prover<'_> {
             }
         }
         self.learn_fields(def, Vec::new(), value);
+        self.learn_made(def, value);
         if let Expr::Array(values) = &self.ast.exprs[value]
             && matches!(self.typed.ty(self.typed.local(def)), Ty::Ref { to, .. }
                 if matches!(self.typed.ty(*to), Ty::Slice(_)))
@@ -360,9 +388,7 @@ impl Prover<'_> {
                 if let Some(func) = self.method(id) {
                     self.check_call(id, func, 1, Some(*receiver), args);
                     if self.takes_mut_self(func) {
-                        for changed in self.changed_by_call(func, *receiver) {
-                            self.facts.forget(|p| p.within(&changed) || changed.within(p));
-                        }
+                        self.call_changes(func, *receiver);
                     }
                 }
             }

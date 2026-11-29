@@ -218,7 +218,7 @@ impl Prover<'_> {
     }
 
     /// For a method implementing a trait's: the trait's, from it or a trait it builds on.
-    fn trait_declaration(&self, func: Id<Func>) -> Option<Id<Func>> {
+    pub(crate) fn trait_declaration(&self, func: Id<Func>) -> Option<Id<Func>> {
         let block = self.names.impl_of(func)?;
         let trait_ = self.names.impls[block].trait_?;
         let DefKind::Trait(t) = self.names.def(trait_).kind else {

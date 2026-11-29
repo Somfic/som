@@ -15,6 +15,7 @@ impl Parser<'_> {
         let super::attrs::Attrs {
             doc,
             requires,
+            after,
             listens,
             test,
             stage,
@@ -56,6 +57,7 @@ impl Parser<'_> {
             variadic,
             prop,
             requires,
+            after,
             listens,
             test,
             stage,

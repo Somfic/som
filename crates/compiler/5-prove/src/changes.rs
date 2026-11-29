@@ -3,7 +3,7 @@
 use som_ast::{BinOp, Child, Expr, Flow, Id, Stmt};
 use som_typeck::Typed;
 
-use crate::facts::Term;
+use crate::facts::{Compare, Cond, Term, Value};
 use crate::{Place, Prover};
 
 impl Prover<'_> {
@@ -29,6 +29,59 @@ impl Prover<'_> {
             },
             Expr::Deref(inner) => self.place_of(*inner),
             _ => None,
+        }
+    }
+
+    /// After `receiver.method(…)` taking `&mut self`: what's known of `receiver` is forgotten,
+    /// but the properties its `@after`s say: `@after len + 1` keeps what was known of
+    /// `list.len`, one more.
+    pub(crate) fn call_changes(&mut self, func: Id<som_ast::Func>, receiver: Id<Expr>) {
+        let kept: Vec<(Place, som_ast::AfterChange)> = match self.place_of(receiver) {
+            Some(Place::Path { root, path }) => (self.afters_of(func).iter())
+                .map(|after| {
+                    let mut path = path.clone();
+                    path.push(after.prop.name.clone());
+                    (Place::Path { root, path }, after.change)
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        // `- 1` of what isn't known to be at least 1, `pop` of what may be empty: unknown.
+        let kept: Vec<_> = (kept.into_iter())
+            .filter(|(place, change)| match *change {
+                som_ast::AfterChange::Add(n) if n < 0 => {
+                    let value = Value::place(place.clone());
+                    self.facts.holds(&Cond::compare(&value, Compare::GreaterOrEqual, &Value::number(-n)))
+                }
+                _ => true,
+            })
+            .collect();
+        for changed in self.changed_by_call(func, receiver) {
+            self.facts.forget(|p| {
+                (p.within(&changed) || changed.within(p)) && !kept.iter().any(|(k, _)| k == p)
+            });
+        }
+        for (place, change) in kept {
+            match change {
+                som_ast::AfterChange::Add(n) => self.facts.shift(&place, n),
+                som_ast::AfterChange::Set(n) => {
+                    self.facts.forget(|p| *p == place);
+                    let value = Value::place(place.clone());
+                    self.facts.assume(&Cond::compare(&value, Compare::Equal, &Value::number(n)));
+                }
+            }
+        }
+    }
+
+    /// `func`'s `@after`s: its own, or for an implementation of a trait's method, the trait's.
+    fn afters_of(&self, func: Id<som_ast::Func>) -> &[som_ast::After] {
+        let own = &self.ast.funcs[func].after;
+        if !own.is_empty() {
+            return own;
+        }
+        match self.trait_declaration(func) {
+            Some(declared) => &self.ast.funcs[declared].after,
+            None => own,
         }
     }
 

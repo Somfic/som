@@ -10,20 +10,24 @@ impl<T> List<T> {
     prop capacity = .mem.capacity;
     prop is_full = .len == .capacity;
 
+    @after len = 0
     pub fn empty() -> Self {
         List { mem: Alloc::empty(), len: 0 }
     }
 
+    @after len = 0
     pub fn with_capacity(capacity: usize) -> Self {
         List { mem: Alloc::with_capacity(capacity), len: 0 }
     }
 
+    @after len + 1
     pub fn push(&mut self, value: T) {
         if .is_full self.mem.grow();
         .mem.put_at(.len, value);
         .len = .len + 1;
     }
 
+    @after len - 1
     pub fn pop(&mut self) -> T? {
         if .len == 0 {
             return none;
@@ -42,6 +46,7 @@ impl<T> List<T> {
         .mem.slice_mut(.len)
     }
 
+    @after len = 0
     pub fn clear(&mut self) {
         for i in 0..self.len {
             drop(.mem.take_at(i));
