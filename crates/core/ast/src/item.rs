@@ -1,6 +1,7 @@
 use crate::{Expr, Id, Ident, Path, Span, TypeExpr};
 use std::path::PathBuf;
 
+#[derive(Clone)]
 pub enum Item {
     Func(Id<Func>),
     Struct(Id<Struct>),
@@ -14,6 +15,7 @@ pub enum Item {
 
 /// Its value is made of literals, operators, casts, other constants and arrays or structs of
 /// those; each use stands for it.
+#[derive(Clone)]
 pub struct Const {
     pub doc: Option<String>,
     pub visibility: Visibility,
@@ -43,6 +45,7 @@ pub enum Visibility {
     Public,
 }
 
+#[derive(Clone)]
 pub struct Alias {
     pub doc: Option<String>,
     pub visibility: Visibility,
@@ -56,11 +59,13 @@ pub struct Alias {
 }
 
 /// `pub use Vec3::{mix, clamp};` among an impl block's members.
+#[derive(Clone)]
 pub struct MethodUse {
     pub from: Path,
     pub names: Vec<Ident>,
 }
 
+#[derive(Clone)]
 pub struct Use {
     pub path: Path,
     /// `pub use som::collections;`: whoever sees this module sees what it uses too, as if
@@ -69,6 +74,7 @@ pub struct Use {
 }
 
 /// Linked from `library`, or from libc when no library is named.
+#[derive(Clone)]
 pub struct Extern {
     /// From `extern` to the closing `}` or `;`, not counting a `use` before it.
     pub span: Span,
@@ -83,6 +89,7 @@ pub struct Extern {
     pub funcs: Vec<Id<Func>>,
 }
 
+#[derive(Clone)]
 pub struct Impl {
     pub target: Path,
     pub target_args: Vec<Id<TypeExpr>>,
@@ -102,6 +109,7 @@ pub struct Impl {
     pub close: som_base::Span,
 }
 
+#[derive(Clone)]
 pub struct Trait {
     pub doc: Option<String>,
     pub visibility: Visibility,
@@ -118,17 +126,20 @@ pub struct Trait {
     pub methods: Vec<Id<Func>>,
 }
 
+#[derive(Clone)]
 pub struct AssocType {
     pub doc: Option<String>,
     pub name: Ident,
 }
 
+#[derive(Clone)]
 pub struct TraitAlias {
     pub doc: Option<String>,
     pub name: Ident,
     pub ty: Id<TypeExpr>,
 }
 
+#[derive(Clone)]
 pub struct Func {
     pub doc: Option<String>,
     /// A trait's methods, and its implementations', are as visible as the trait.
@@ -257,6 +268,7 @@ impl Bound {
     }
 }
 
+#[derive(Clone)]
 pub struct Param {
     pub name: Ident,
     pub ty: Option<Id<TypeExpr>>,
@@ -266,6 +278,7 @@ pub struct Param {
     pub mutable: bool,
 }
 
+#[derive(Clone)]
 pub struct Struct {
     pub doc: Option<String>,
     pub visibility: Visibility,
@@ -319,6 +332,7 @@ impl Struct {
     }
 }
 
+#[derive(Clone)]
 pub struct Variant {
     pub doc: Option<String>,
     pub name: Ident,
@@ -337,6 +351,7 @@ pub enum VariantKind {
     Named,
 }
 
+#[derive(Clone)]
 pub struct Field {
     pub doc: Option<String>,
     /// A variant's fields are as visible as the enum.

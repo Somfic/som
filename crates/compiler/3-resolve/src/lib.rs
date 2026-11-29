@@ -22,25 +22,71 @@ pub use consts::const_runs_code;
 pub use error::ResolveError;
 pub use names::{Def, DefId, DefKind, ImplDef, Names};
 
-use som_ast::{Ast, Ident, Item};
+use som_ast::{Ast, Ident, Item, Mark};
 use som_base::message::{self, Part};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 pub fn resolve(ast: &Ast) -> (Names, Vec<ResolveError>) {
-    let mut resolver = Resolver {
-        ast,
-        names: Names::new(ast),
-        errors: Vec::new(),
-        modules: Modules::new(ast),
-        cx: Context::default(),
-        through_alias: Cell::new(None),
-    };
-    resolver.collect_modules();
-    resolver.collect_items();
-    resolver.collect_methods();
-    resolver.resolve_bodies();
-    (resolver.names, resolver.errors)
+    let (resolved, errors) = resolve_unit(ast);
+    (resolved.names, errors)
+}
+
+/// Name resolution kept, for a program loaded after it to continue from
+/// ([`resolve_after`]): the standard library's, done once.
+#[derive(Clone)]
+pub struct Resolved {
+    pub names: Names,
+    modules: Modules,
+    /// Where it ends.
+    mark: Mark,
+}
+
+/// Resolves every name in `ast`, keeping what's needed to resolve more after it.
+pub fn resolve_unit(ast: &Ast) -> (Resolved, Vec<ResolveError>) {
+    let resolver = Resolver::new(ast, Names::new(ast), Modules::default(), Mark::default());
+    resolver.run(None)
+}
+
+/// Resolves what `ast` has past `base`'s nodes, which are `base`'s unit's: the same nodes,
+/// numbered the same, resolved the same, so only the program's own are resolved now.
+pub fn resolve_after(ast: &Ast, base: &Resolved) -> (Names, Vec<ResolveError>) {
+    let mut names = base.names.clone();
+    names.grow(ast);
+    let resolver = Resolver::new(ast, names, base.modules.clone(), base.mark);
+    let (resolved, errors) = resolver.run(Some(base));
+    (resolved.names, errors)
+}
+
+impl<'a> Resolver<'a> {
+    fn new(ast: &'a Ast, names: Names, mut modules: Modules, from: Mark) -> Self {
+        modules.grow(ast, from.modules);
+        Resolver {
+            ast,
+            names,
+            errors: Vec::new(),
+            modules,
+            cx: Context::default(),
+            through_alias: Cell::new(None),
+            from,
+        }
+    }
+
+    fn run(mut self, base: Option<&Resolved>) -> (Resolved, Vec<ResolveError>) {
+        self.collect_modules();
+        self.collect_items();
+        self.collect_methods();
+        self.resolve_bodies();
+        if let Some(base) = base {
+            self.replay_copies(base);
+        }
+        let resolved = Resolved {
+            names: self.names,
+            modules: self.modules,
+            mark: self.ast.mark(),
+        };
+        (resolved, self.errors)
+    }
 }
 
 /// What kind of thing a path is expected to name. Decides where to look and which error to report.
@@ -65,25 +111,27 @@ impl Expect {
     }
 }
 
-/// What's known about each module, by index into `ast.modules`.
-struct Modules<'a> {
-    by_name: HashMap<&'a str, usize>,
+/// What's known about each module, by index into `ast.modules`. Owned, so it's kept with
+/// [`Resolved`] for a program resolved after the standard library.
+#[derive(Clone, Default)]
+struct Modules {
+    by_name: HashMap<Box<str>, usize>,
     /// Its functions, structs, traits, aliases and constants, by name.
-    items: Vec<HashMap<&'a str, DefId>>,
+    items: Vec<HashMap<Box<str>, DefId>>,
     /// The modules it `use`s, in order.
     imports: Vec<Vec<usize>>,
     /// The modules it `pub use`s: seen, wherever it is, as if their items were its own.
     reexports: Vec<Vec<usize>>,
     /// Its enums' variant names. A bare name in a pattern that's one of those, here or in a
     /// module this one uses, is that variant rather than a new binding.
-    variant_names: Vec<HashSet<&'a str>>,
+    variant_names: Vec<HashSet<Box<str>>>,
     /// Libraries' modules → the library: `c` for `c::puts`.
-    libraries: HashMap<usize, &'a str>,
+    libraries: HashMap<usize, Box<str>>,
     /// The libraries' modules it has an `extern` for, which it can name.
     declared: Vec<HashSet<usize>>,
 }
 
-impl<'a> Modules<'a> {
+impl Modules {
     /// `modules`, each followed by what it passes on through `pub use`, and what those pass
     /// on, each once: a module passing on one that passes it back stops there.
     fn with_reexports(&self, modules: impl Iterator<Item = usize>) -> Vec<usize> {
@@ -100,29 +148,25 @@ impl<'a> Modules<'a> {
         seen
     }
 
-    fn new(ast: &'a Ast) -> Self {
+    /// Room for the modules from `from` on, which it now knows the libraries of.
+    fn grow(&mut self, ast: &Ast, from: usize) {
         let count = ast.modules.len();
-        let mut modules = Modules {
-            by_name: HashMap::new(),
-            items: vec![HashMap::new(); count],
-            imports: vec![Vec::new(); count],
-            reexports: vec![Vec::new(); count],
-            variant_names: vec![HashSet::new(); count],
-            libraries: HashMap::new(),
-            declared: vec![HashSet::new(); count],
-        };
+        self.items.resize(count, HashMap::new());
+        self.imports.resize(count, Vec::new());
+        self.reexports.resize(count, Vec::new());
+        self.variant_names.resize(count, HashSet::new());
+        self.declared.resize(count, HashSet::new());
         // A library's module, `c`, is named only where its `extern "c"` is written.
-        for (m, module) in ast.modules.iter().enumerate() {
+        for (m, module) in ast.modules.iter().enumerate().skip(from) {
             for item in &module.items {
                 if let Item::Extern(block) = item
                     && let (Some(library), Some(lib)) = (&block.library, block.module)
                 {
-                    modules.libraries.insert(lib, library.as_str());
-                    modules.declared[m].insert(lib);
+                    self.libraries.insert(lib, library.as_str().into());
+                    self.declared[m].insert(lib);
                 }
             }
         }
-        modules
     }
 }
 
@@ -149,14 +193,19 @@ struct Context<'a> {
     /// The anonymous functions being resolved, innermost last, each with how many scopes were
     /// open where it starts: a variable from one of those, it captures.
     closures: Vec<(som_ast::Id<som_ast::Expr>, usize)>,
+    /// The item being resolved has a `@for` over a generic `T`: its copies were resolved.
+    copied: bool,
 }
 
 struct Resolver<'a> {
     ast: &'a Ast,
     names: Names,
     errors: Vec<ResolveError>,
-    modules: Modules<'a>,
+    modules: Modules,
     cx: Context<'a>,
+    /// Where what's resolved now starts: what's below was resolved before, as a unit of
+    /// its own.
+    from: Mark,
     /// The alias the last path looked up named its struct through, if it did.
     through_alias: Cell<Option<DefId>>,
 }

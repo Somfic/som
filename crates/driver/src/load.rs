@@ -169,63 +169,102 @@ pub fn load_with(
     let program = generated_for(path);
     let path = program.as_deref().unwrap_or(path);
 
-    let mut loader = Loader {
-        toolchain: toolchain.clone(),
-        overlay: overlay.clone(),
-        ..Loader::default()
-    };
-    loader.ast.system = Some(targets::system_condition(toolchain.target.os()));
+    let mut loader = Loader::new(toolchain, overlay);
     // A file in the standard library is checked as part of it: the program is the standard
     // library itself, loaded once, as `som`, around an empty program in its folder (where
     // imported headers are cached, in `.build/imports/`).
     let in_std = stdlib::contains(path).then(stdlib::root).flatten();
     loader.root = in_std.map_or_else(|| folder_of(path), Path::to_path_buf);
-
-    // The standard library first, so it's the same nodes, numbered the same, in every
-    // program: it's always there by its full name, `som::io::printf`, without a `use`;
-    // `use som::io;` is for naming what's in it unqualified. Its `@for`s are written out
-    // before the program is loaded, its nodes all before the program's.
-    let std = som_ast::STD_UNIT;
-    let root_folder = loader.root.clone();
-    loader.load_module(som_lang::PRELUDE_MODULE.into(), &root_folder, nowhere(), std);
-    let errors = som_parser::expand_reflected(&mut loader.ast);
-    loader.errors.extend(errors.into_iter().map(LoadError::Parse));
-    let std_structs = loader.ast.structs.len();
-
-    let root = loader.ast.add_module("", loader.root.clone());
-    if in_std.is_some() {
-        loader.ast.modules[root].unit = std.into();
-    }
-    if in_std.is_none() {
-        if path.is_dir() {
-            loader.load_dir(root, path);
-        } else {
-            loader.load_file(root, path);
-        }
-        loader.import_headers(root);
-        loader.load_uses(root);
-        // The open file's module, named after its folder within the program: `help`.
-        if let Some(file) = opened
-            && let Some(folder) = file.parent()
-            && let Ok(within) = folder.strip_prefix(folder_of(path))
-            && !within.as_os_str().is_empty()
-        {
-            let name: Vec<String> = (within.components())
-                .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                .collect();
-            let unit = loader.ast.modules[root].unit.clone();
-            loader.load_module(name.join("::"), folder, nowhere(), &unit);
-        }
-    }
-    // The standard library's `@for` over a generic `T`, for the program's structs too; then
-    // the program's own `@for v in Kind { … }`, now that every module, and `Kind`, is loaded.
-    let errors = som_parser::expand_for_new_structs(&mut loader.ast, std_structs);
-    loader.errors.extend(errors.into_iter().map(LoadError::Parse));
-    let errors = som_parser::expand_reflected(&mut loader.ast);
-    loader.errors.extend(errors.into_iter().map(LoadError::Parse));
-    targets::decide(&mut loader.ast, toolchain.target.os());
-
+    let std_structs = loader.load_std();
+    loader.load_program(path, opened, in_std.is_some(), std_structs);
     (loader.ast, loader.errors)
+}
+
+/// The standard library on its own, for `toolchain`'s system: what a program is loaded
+/// after, by [`load_on`], the same in every program.
+pub fn load_std(toolchain: &Toolchain) -> (Ast, Vec<LoadError>) {
+    let mut loader = Loader::new(toolchain, &HashMap::new());
+    loader.root = stdlib::root().map_or_else(PathBuf::new, Path::to_path_buf);
+    loader.load_std();
+    (loader.ast, loader.errors)
+}
+
+/// The program at `path` loaded after `std`, which [`load_std`] loaded for the same system:
+/// as [`load`] would, without loading the standard library again.
+pub fn load_on(std: &Ast, path: &Path, toolchain: &Toolchain) -> (Ast, Vec<LoadError>) {
+    let program = generated_for(path);
+    let path = program.as_deref().unwrap_or(path);
+    let mut loader = Loader::new(toolchain, &HashMap::new());
+    loader.ast = std.clone();
+    loader.loaded = std.modules.iter().map(|m| m.name.to_string()).collect();
+    loader.root = folder_of(path);
+    let std_structs = std.structs.len();
+    loader.load_program(path, None, false, std_structs);
+    (loader.ast, loader.errors)
+}
+
+impl Loader {
+    fn new(toolchain: &Toolchain, overlay: &HashMap<PathBuf, String>) -> Loader {
+        let mut loader = Loader {
+            toolchain: toolchain.clone(),
+            overlay: overlay.clone(),
+            ..Loader::default()
+        };
+        loader.ast.system = Some(targets::system_condition(toolchain.target.os()));
+        loader
+    }
+
+    /// The standard library first, so it's the same nodes, numbered the same, in every
+    /// program: it's always there by its full name, `som::io::printf`, without a `use`;
+    /// `use som::io;` is for naming what's in it unqualified. Its `@for`s are written out
+    /// before the program is loaded, its nodes all before the program's. Gives how many
+    /// structs it has.
+    fn load_std(&mut self) -> usize {
+        let root_folder = self.root.clone();
+        let std = som_ast::STD_UNIT;
+        self.load_module(som_lang::PRELUDE_MODULE.into(), &root_folder, nowhere(), std);
+        let errors = som_parser::expand_reflected(&mut self.ast);
+        self.errors.extend(errors.into_iter().map(LoadError::Parse));
+        targets::decide(&mut self.ast, self.toolchain.target.os());
+        self.ast.structs.len()
+    }
+
+    /// The program at `path`, after the standard library (with `std_structs` structs); or
+    /// with `in_std`, an empty one in its folder, as the standard library is the program.
+    fn load_program(&mut self, path: &Path, opened: Option<&Path>, in_std: bool, std_structs: usize) {
+        let root = self.ast.add_module("", self.root.clone());
+        if in_std {
+            self.ast.modules[root].unit = som_ast::STD_UNIT.into();
+        } else {
+            if path.is_dir() {
+                self.load_dir(root, path);
+            } else {
+                self.load_file(root, path);
+            }
+            self.import_headers(root);
+            self.load_uses(root);
+            // The open file's module, named after its folder within the program: `help`.
+            if let Some(file) = opened
+                && let Some(folder) = file.parent()
+                && let Ok(within) = folder.strip_prefix(folder_of(path))
+                && !within.as_os_str().is_empty()
+            {
+                let name: Vec<String> = (within.components())
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                let unit = self.ast.modules[root].unit.clone();
+                self.load_module(name.join("::"), folder, nowhere(), &unit);
+            }
+        }
+        // The standard library's `@for` over a generic `T`, for the program's structs too;
+        // then the program's own `@for v in Kind { … }`, now that every module, and `Kind`,
+        // is loaded.
+        let errors = som_parser::expand_for_new_structs(&mut self.ast, std_structs);
+        self.errors.extend(errors.into_iter().map(LoadError::Parse));
+        let errors = som_parser::expand_reflected(&mut self.ast);
+        self.errors.extend(errors.into_iter().map(LoadError::Parse));
+        targets::decide(&mut self.ast, self.toolchain.target.os());
+    }
 }
 
 /// The program a `.build/imports/` folder (`.build/<triple>/imports/` for another system), or

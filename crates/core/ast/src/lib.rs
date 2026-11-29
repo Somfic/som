@@ -28,7 +28,7 @@ use std::sync::Arc;
 /// See [`Ast::system`].
 pub type SystemCondition = Arc<dyn Fn(&Ast, Id<Expr>) -> Option<bool> + Send + Sync>;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Ast {
     pub modules: Vec<Module>,
     pub funcs: Nodes<Func>,
@@ -82,6 +82,7 @@ pub struct Ast {
     pub constructs_of: std::collections::HashMap<Id<Expr>, Id<Struct>>,
 }
 
+#[derive(Clone)]
 pub struct PerType {
     pub of: Path,
     pub arms: Vec<(Id<Struct>, Id<Expr>)>,
@@ -124,6 +125,7 @@ pub enum ReflectedInto {
 
 /// The `.som` files in one directory, named by the `use` path that loaded it. A program
 /// parsed from a single source has one module with an empty name.
+#[derive(Clone)]
 pub struct Module {
     pub name: Box<str>,
     pub path: PathBuf,
@@ -134,6 +136,21 @@ pub struct Module {
     /// What it's compiled as part of: [`STD_UNIT`] for the standard library, a library's
     /// name for one of its modules, and empty for the program's own.
     pub unit: Box<str>,
+}
+
+/// How far each of an [`Ast`]'s arenas reached at some point: what was there then has ids
+/// below these. The standard library's nodes, loaded first, are those below its mark.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mark {
+    pub modules: usize,
+    pub funcs: usize,
+    pub structs: usize,
+    pub exprs: usize,
+    pub stmts: usize,
+    pub types: usize,
+    pub patterns: usize,
+    pub traits: usize,
+    pub consts: usize,
 }
 
 /// The [`Module::unit`] of the standard library's modules, and of the built-in types.
@@ -214,6 +231,21 @@ impl Ast {
             unit: "".into(),
         });
         self.modules.len() - 1
+    }
+
+    /// Where each arena reaches now.
+    pub fn mark(&self) -> Mark {
+        Mark {
+            modules: self.modules.len(),
+            funcs: self.funcs.len(),
+            structs: self.structs.len(),
+            exprs: self.exprs.len(),
+            stmts: self.stmts.len(),
+            types: self.types.len(),
+            patterns: self.patterns.len(),
+            traits: self.traits.len(),
+            consts: self.consts.len(),
+        }
     }
 
     /// The program's own top module: the one with no name. The standard library is loaded

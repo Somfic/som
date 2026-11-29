@@ -138,6 +138,7 @@ pub struct Def {
 }
 
 /// An `impl` block, by its index in `Names::impls`.
+#[derive(Clone)]
 pub struct ImplDef {
     pub module: usize,
     pub trait_: Option<DefId>,
@@ -157,7 +158,7 @@ pub struct ImplDef {
 }
 
 /// The traits, structs and functions the language uses, where the standard library defines them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct LangItems {
     traits: HashMap<LangTrait, DefId>,
     structs: HashMap<LangStruct, DefId>,
@@ -167,6 +168,7 @@ struct LangItems {
 /// The result of name resolution: what every name in the program refers to.
 ///
 /// Side tables are indexed by the AST's own ids, so the AST itself stays untouched.
+#[derive(Clone)]
 pub struct Names {
     pub defs: Arena<Def>,
     /// `Expr::Var`, `Expr::Call` and `Expr::Construct` → what their path names.
@@ -243,6 +245,24 @@ pub struct Names {
     patterns: Vec<Option<DefId>>,
     /// Built-in types with methods of their own, from `impl i32 { … }`.
     primitives: HashMap<som_ast::Primitive, DefId>,
+    /// Items with a `@for` over a generic `T`, whose copies for a later unit's structs are
+    /// resolved by that unit, resolving the item again ([`Replay`]).
+    pub(crate) replays: Vec<Replay>,
+    /// While an item is resolved again: the definitions it made the first time, handed out
+    /// again in the order it made them, so what's named stays the same. `fresh` counts the
+    /// copies being resolved for the first time, which make new ones.
+    replaying: Option<std::ops::Range<usize>>,
+    pub(crate) fresh: usize,
+}
+
+/// An item resolved again for each unit after its own: where it is, which impl block it is
+/// if it's one, and the definitions resolving it made.
+#[derive(Clone)]
+pub(crate) struct Replay {
+    pub module: usize,
+    pub item: usize,
+    pub impl_index: Option<usize>,
+    pub defs: std::ops::Range<usize>,
 }
 
 impl Names {
@@ -290,7 +310,45 @@ impl Names {
             tests: Vec::new(),
             patterns: vec![None; ast.patterns.len()],
             primitives: HashMap::new(),
+            replays: Vec::new(),
+            replaying: None,
+            fresh: 0,
         }
+    }
+
+    /// Room for what `ast` has more of than when these were made: a program's nodes, after
+    /// the standard library's.
+    pub(crate) fn grow(&mut self, ast: &Ast) {
+        self.exprs.resize(ast.exprs.len(), None);
+        self.types.resize(ast.types.len(), None);
+        self.lets.resize(ast.stmts.len(), None);
+        self.loop_targets.resize(ast.stmts.len(), None);
+        self.funcs.resize(ast.funcs.len(), None);
+        self.params.resize(ast.funcs.len(), Vec::new());
+        self.type_params.resize(ast.funcs.len(), Vec::new());
+        self.consts.resize(ast.consts.len(), None);
+        self.struct_params.resize(ast.structs.len(), Vec::new());
+        self.structs.resize(ast.structs.len(), None);
+        self.variants.resize(ast.structs.len(), Vec::new());
+        self.traits.resize(ast.traits.len(), None);
+        self.trait_types.resize(ast.traits.len(), Vec::new());
+        self.trait_params.resize(ast.traits.len(), Vec::new());
+        self.supers.resize(ast.traits.len(), Vec::new());
+        self.patterns.resize(ast.patterns.len(), None);
+    }
+
+    /// Hands out `defs` again, in order, for definitions made from now on, until
+    /// [`Names::stop_replaying`].
+    pub(crate) fn replay(&mut self, defs: std::ops::Range<usize>) {
+        self.replaying = Some(defs);
+    }
+
+    pub(crate) fn stop_replaying(&mut self) {
+        let left = self.replaying.take();
+        debug_assert!(
+            left.as_ref().is_none_or(|r| r.is_empty()),
+            "an item resolved again made fewer definitions than before"
+        );
     }
 
     pub(crate) fn set_trait(&mut self, t: Id<Trait>, def: DefId, types: Vec<DefId>) {
@@ -402,6 +460,13 @@ impl Names {
     }
 
     pub(crate) fn define(&mut self, name: &str, kind: DefKind, span: Span, module: usize) -> DefId {
+        if self.fresh == 0
+            && let Some(defs) = &mut self.replaying
+        {
+            let id = defs.next().expect("an item resolved again makes what it made before");
+            debug_assert_eq!(&*self.defs[Id::new(id)].name, name);
+            return Id::new(id);
+        }
         self.defs.alloc(Def {
             name: name.into(),
             kind,
@@ -430,12 +495,20 @@ impl Names {
         self.lets[stmt.id] = Some(def);
     }
 
+    /// Pushed once: an item resolved again for a later unit's copies names the same.
     pub(crate) fn push_param(&mut self, func: Id<Func>, def: DefId) {
-        self.params[func.id].push(def);
+        let list = &mut self.params[func.id];
+        if !list.contains(&def) {
+            list.push(def);
+        }
     }
 
+    /// Pushed once: an item resolved again for a later unit's copies names the same.
     pub(crate) fn push_type_param(&mut self, func: Id<Func>, def: DefId) {
-        self.type_params[func.id].push(def);
+        let list = &mut self.type_params[func.id];
+        if !list.contains(&def) {
+            list.push(def);
+        }
     }
 
     pub(crate) fn add_alias(&mut self, def: DefId, params: Vec<DefId>) {
@@ -505,8 +578,12 @@ impl Names {
         self.expr_aliases.get(&expr).copied()
     }
 
+    /// Pushed once: an item resolved again for a later unit's copies names the same.
     pub(crate) fn push_struct_param(&mut self, s: Id<Struct>, def: DefId) {
-        self.struct_params[s.id].push(def);
+        let list = &mut self.struct_params[s.id];
+        if !list.contains(&def) {
+            list.push(def);
+        }
     }
 
     /// Returns the existing method if one with this name is already defined.
