@@ -247,6 +247,26 @@ impl<P: Clone + PartialEq> Facts<P> {
         self.facts.is_empty()
     }
 
+    /// After two branches, one ending with these facts and the other with `other`'s: what
+    /// holds either way. A fact of one is kept where the other knows it too, as it is or
+    /// more: `i <= 3` of one and `i <= 2` of the other is `i <= 3`.
+    pub fn join(&mut self, other: &Facts<P>) {
+        let kept: Vec<Fact<P>> = (self.facts.iter())
+            .filter(|f| {
+                let cond = match &f.kind {
+                    FactKind::Le(a, b, d) => Cond::Le(a.clone(), b.clone(), *d),
+                    FactKind::Ne(a, b, d) => Cond::Ne(a.clone(), b.clone(), *d),
+                    FactKind::Is(p, truth) => Cond::Is(p.clone(), *truth),
+                };
+                other.holds(&cond)
+            })
+            .cloned()
+            .collect();
+        self.facts = kept;
+        self.unsigned.retain(|p| other.unsigned.contains(p));
+        self.learned = self.learned.max(other.learned);
+    }
+
     /// Where a scope starts: what's learned after it is forgotten by `forget_since`.
     pub fn mark(&self) -> usize {
         self.learned
@@ -297,6 +317,19 @@ impl<P: Clone + PartialEq> Facts<P> {
             },
             FactKind::Is(..) => true,
         });
+    }
+
+    /// `place` has had at least `n` added to it, how much more not known: what's known of how
+    /// small it is moves by `n`, and what's known of how large it is is forgotten.
+    pub fn raise(&mut self, place: &P, n: i128) {
+        let is = |t: &Term<P>| matches!(t, Term::Place(p) if p == place);
+        // `place - x <= c` and `place - x != c` bound it from above: no longer known.
+        self.facts.retain(|f| match &f.kind {
+            FactKind::Le(a, _, _) => !is(a),
+            FactKind::Ne(a, b, _) => !is(a) && !is(b),
+            FactKind::Is(..) => true,
+        });
+        self.shift(place, n);
     }
 
     /// `place` is never below 0, whatever's learned or forgotten.
@@ -366,7 +399,20 @@ impl<P: Clone + PartialEq> Facts<P> {
         match cond {
             Cond::All(all) => all.iter().all(|c| self.holds(c)),
             Cond::Any(any) => any.iter().any(|c| self.holds(c)),
-            Cond::Le(a, b, c) => self.least(a, b).is_none_or(|d| d <= *c),
+            Cond::Le(a, b, c) => {
+                let least = self.least(a, b);
+                // `len <= capacity` and `len != capacity`: `len < capacity`.
+                let just_above = c.checked_add(1).is_some_and(|above| {
+                    least == Some(above)
+                        && self.facts.iter().any(|f| match &f.kind {
+                            FactKind::Ne(x, y, d) => {
+                                (x == a && y == b && *d == above) || (x == b && y == a && *d == -above)
+                            }
+                            _ => false,
+                        })
+                });
+                least.is_none_or(|d| d <= *c) || just_above
+            }
             Cond::Is(p, value) => (self.facts.iter())
                 .any(|f| matches!(&f.kind, FactKind::Is(q, v) if q == p && v == value)),
             // Known as it is, either way round, or one side of it known.

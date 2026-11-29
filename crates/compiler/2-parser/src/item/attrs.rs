@@ -14,7 +14,9 @@ use crate::report::RecoveryLevel;
 impl Parser<'_> {
     pub(crate) fn at_where(&self) -> bool {
         self.at_builtin(Builtin::Where)
-            || self.at_builtin(Builtin::After)
+            || self.at_builtin(Builtin::Effect)
+            || self.at_builtin(Builtin::Unchanged)
+            || self.at_builtin(Builtin::Always)
             || self.at_builtin(Builtin::On)
             || self.at_builtin(Builtin::Test)
             || Stage::ALL.iter().any(|s| self.at_builtin(s.builtin()))
@@ -30,8 +32,17 @@ impl Parser<'_> {
         while self.at_where() {
             let read = if self.at_builtin(Builtin::On) {
                 self.parse_on()
-            } else if self.at_builtin(Builtin::After) {
-                self.parse_after()
+            } else if self.at_builtin(Builtin::Effect) {
+                self.parse_effect()
+            } else if self.at_builtin(Builtin::Unchanged) {
+                self.parse_unchanged()
+            } else if self.at_builtin(Builtin::Always) {
+                self.advance();
+                // Read as a method of the struct's: `.len` is its `self.len`.
+                let was = std::mem::replace(&mut self.ctx.impl_block, true);
+                let condition = self.parse_expr();
+                self.ctx.impl_block = was;
+                condition.map(|condition| self.wheres.always.push(condition))
             } else if self.at_builtin(Builtin::Test) {
                 self.advance();
                 self.wheres.test = true;
@@ -48,6 +59,26 @@ impl Parser<'_> {
                 return;
             }
         }
+        // `@always` alone is a struct's.
+        let only_always = !self.wheres.always.is_empty()
+            && self.wheres.conditions.is_empty()
+            && self.wheres.effects.is_empty()
+            && self.wheres.listens.is_empty()
+            && !self.wheres.test
+            && self.wheres.stage.is_none();
+        if only_always && self.at_struct() {
+            return;
+        }
+        if !self.wheres.always.is_empty() {
+            let span = (self.wheres.start.take()).unwrap_or_else(|| self.current_span());
+            self.wheres = Default::default();
+            self.error_at(
+                span,
+                msg![code("@always"), " is for a struct"],
+                msg!["put it on the line above a ", code("struct"), ", alone"],
+            );
+            return;
+        }
         if !self.at_function() {
             let span = (self.wheres.start.take()).unwrap_or_else(|| self.current_span());
             self.wheres = Default::default();
@@ -56,7 +87,9 @@ impl Parser<'_> {
                 msg![
                     code("@where"),
                     ", ",
-                    code("@after"),
+                    code("@effect"),
+                    ", ",
+                    code("@unchanged"),
                     ", ",
                     code("@on"),
                     ", ",
@@ -84,39 +117,72 @@ impl Parser<'_> {
         Some(())
     }
 
-    /// `@after len + 1`, `@after len - 1`, `@after len = 0`: a property of `self`, and what it
-    /// is after a call. `@after is_open = false`: whether it holds. `@after len` alone: as it
-    /// was.
-    fn parse_after(&mut self) -> Option<()> {
+    /// `.len`: a property of `self`, as `@effect` and `@unchanged` name one.
+    fn effect_prop(&mut self) -> Option<som_ast::Ident> {
+        if !self.eat(TokenKind::Dot) {
+            self.error_at(
+                self.current_span(),
+                msg!["expected a property of ", code("self"), ", like ", code(".len")],
+                msg!["as in the method: ", code(".len += 1")],
+            );
+            return None;
+        }
+        self.parse_ident("a property of `self`, like `.len`")
+    }
+
+    /// `@effect .len += 1`, `.len -= 1`, `.len = 0`, `.is_open = false`, `.capacity += 1 or
+    /// more`: how a property of `self` changes when the method's called.
+    fn parse_effect(&mut self) -> Option<()> {
         self.advance();
-        let prop = self.parse_ident("a property of `self`, like `len`")?;
+        let prop = self.effect_prop()?;
         let sign = match self.peek() {
-            TokenKind::Plus => 1,
-            TokenKind::Minus => -1,
+            TokenKind::PlusEquals => 1,
+            TokenKind::MinusEquals => -1,
             TokenKind::Equals => 0,
             _ => {
-                let change = som_ast::AfterChange::Add(0);
-                self.wheres.after.push(som_ast::After { prop, change });
-                return Some(());
+                self.error_at(
+                    self.current_span(),
+                    msg!["expected ", code("+="), ", ", code("-="), " or ", code("=")],
+                    msg!["like ", code("@effect .len += 1"), ", or for what stays as it was, ", code("@unchanged .len")],
+                );
+                return None;
             }
         };
         self.advance();
-        // `@after is_open = false`.
+        // `@effect .is_open = false`.
         if sign == 0 && (self.at(TokenKind::True) || self.at(TokenKind::False)) {
             let truth = self.at(TokenKind::True);
             self.advance();
-            self.wheres.after.push(som_ast::After { prop, change: som_ast::AfterChange::Is(truth) });
+            self.wheres.effects.push(som_ast::Effect { prop, change: som_ast::EffectChange::Is(truth) });
             return Some(());
         }
         let at = self.current_span();
         self.expect(TokenKind::Int, "a number, or `true` or `false`")?;
         let n: i128 = at.get_text().replace('_', "").parse().ok()?;
+        // `.capacity += 1 or more`: at least as much more.
+        let or_more = sign == 1 && self.at(TokenKind::Or) && self.ident_ahead(1) == Some("more");
+        if or_more {
+            self.advance_by(2);
+        }
         let change = match sign {
-            0 => som_ast::AfterChange::Set(n),
-            _ => som_ast::AfterChange::Add(sign * n),
+            0 => som_ast::EffectChange::Set(n),
+            _ if or_more => som_ast::EffectChange::AtLeast(n),
+            _ => som_ast::EffectChange::Add(sign * n),
         };
-        self.wheres.after.push(som_ast::After { prop, change });
+        self.wheres.effects.push(som_ast::Effect { prop, change });
         Some(())
+    }
+
+    /// `@unchanged .len, .capacity`: properties of `self` the method leaves as they were.
+    fn parse_unchanged(&mut self) -> Option<()> {
+        self.advance();
+        loop {
+            let prop = self.effect_prop()?;
+            self.wheres.effects.push(som_ast::Effect { prop, change: som_ast::EffectChange::Add(0) });
+            if !self.eat(TokenKind::Comma) {
+                return Some(());
+            }
+        }
     }
 
     /// `@where condition`, and after a `,`, what it means, for error messages.
@@ -133,6 +199,14 @@ impl Parser<'_> {
         };
         self.wheres.conditions.push(Where { condition, reason });
         Some(())
+    }
+
+    fn at_struct(&self) -> bool {
+        let mut at = 0;
+        while VISIBILITY.contains(&self.peek_nth(at)) {
+            at += 1;
+        }
+        self.peek_nth(at) == TokenKind::Struct
     }
 
     fn at_function(&self) -> bool {
@@ -155,7 +229,7 @@ impl Parser<'_> {
         Attrs {
             doc,
             requires: wheres.conditions,
-            after: wheres.after,
+            effects: wheres.effects,
             listens: wheres.listens,
             test: wheres.test,
             stage: wheres.stage,
@@ -167,7 +241,7 @@ impl Parser<'_> {
 pub(crate) struct Attrs {
     pub doc: Option<String>,
     pub requires: Vec<Where>,
-    pub after: Vec<som_ast::After>,
+    pub effects: Vec<som_ast::Effect>,
     pub listens: Vec<Ident>,
     pub test: bool,
     pub stage: Option<Stage>,

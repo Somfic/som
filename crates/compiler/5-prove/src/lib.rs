@@ -13,6 +13,7 @@ mod changes;
 pub mod error;
 pub mod facts;
 mod index;
+mod invariants;
 mod values;
 mod walk;
 mod writes;
@@ -42,8 +43,13 @@ pub fn prove(ast: &Ast, names: &Names, typed: &Typed) -> Vec<ProveError> {
         if let Some(body) = func.body {
             prover.facts = Facts::default();
             prover.impl_block = names.impl_of(id);
+            prover.proving = Some(id);
             prover.assume_requires(id);
             prover.expr(body);
+            // A body that's a value, not a block: `fn add(&mut self, v: T) = self.push(v);`.
+            if !matches!(ast.exprs[body], Expr::Block { .. }) {
+                prover.check_invariants_at_end(id, &ast.funcs[id].name.span);
+            }
         }
     }
     // A constant's value, worked out while compiling: its calls' `@where`s too, `at(5)` of
@@ -72,6 +78,7 @@ pub fn prove_instance(
     let mut prover = Prover::new(ast, names, typed, values.iter().copied().collect());
     prover.impl_block = names.impl_of(func);
     if let Some(body) = ast.funcs[func].body {
+        prover.proving = Some(func);
         prover.assume_requires(func);
         prover.expr(body);
     }
@@ -164,6 +171,8 @@ struct Prover<'a> {
     impl_block: Option<usize>,
     /// How many properties' bodies are being read through, one inside another.
     prop_depth: usize,
+    /// The function being proven: where it ends, its `self`'s `@always`s are checked.
+    proving: Option<Id<Func>>,
     /// Each `&mut self` method's fields of `self` it may change, as `writes` finds them.
     writes: RefCell<HashMap<Id<Func>, Option<Rc<[Box<str>]>>>>,
 }
@@ -188,6 +197,7 @@ impl<'a> Prover<'a> {
             bound,
             impl_block: None,
             prop_depth: 0,
+            proving: None,
             writes: RefCell::default(),
         }
     }

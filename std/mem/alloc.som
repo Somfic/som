@@ -9,6 +9,7 @@ impl<T> Alloc<T> {
     pub prop capacity = .capacity;
     pub prop is_empty = .capacity == 0;
 
+    @effect .capacity = 0
     pub fn empty() -> Self {
         Alloc { ptr: null<T>(), capacity: 0 }
     }
@@ -19,23 +20,26 @@ impl<T> Alloc<T> {
         Alloc { ptr, capacity }
     }
 
-    // Doubles capacity
+    /// Doubles its capacity, to at least 4.
+    @effect .capacity += 1 or more
     pub fn grow(&mut self) {
         .resize(usize::max(4, .capacity * 2));
     }
 
-    // Resizes capacity
+    /// Room for `capacity` `T`s, what was in the first of them kept.
     pub fn resize(&mut self, capacity: usize) {
         self.ptr.resize(capacity);
         self.capacity = capacity;
     }
 
     /// Moves `value` into an empty slot. Whatever was there isn't dropped.
+    @unchanged .capacity
     pub fn put_at(&mut self, index: usize, value: T) {
         self.ptr.put(index, value);
     }
 
     /// Moves the value out, leaving the slot empty.
+    @unchanged .capacity
     pub fn take_at(&mut self, index: usize) -> T {
         self.ptr.take(index)
     }
@@ -45,6 +49,7 @@ impl<T> Alloc<T> {
         self.ptr.at(index)
     }
 
+    @unchanged .capacity
     pub fn at_mut(&mut self, index: usize) -> &mut T {
         self.ptr.at_mut(index)
     }
@@ -54,6 +59,7 @@ impl<T> Alloc<T> {
         self.ptr.view(len)
     }
 
+    @unchanged .capacity
     pub fn slice_mut(&mut self, len: usize) -> &mut [T] {
         self.ptr.view_mut(len)
     }
@@ -72,6 +78,7 @@ impl<T: Copy> Alloc<T> {
         alloc
     }
 
+    @unchanged .capacity
     pub fn fill(&mut self, value: T) {
         for i in 0..self.capacity {
             .put_at(i, value);

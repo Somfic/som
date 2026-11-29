@@ -1,0 +1,26 @@
+// expect: error InvariantBroken
+
+/// `Counter { count: 5, limit: 3 }` isn't one.
+@always .count <= .limit
+struct Counter { count: i32, limit: i32 }
+
+impl Counter {
+    @where 0 <= limit, "a limit not below 0"
+    fn new(limit: i32) -> Counter = Counter { count: 5, limit: 3 };
+
+    fn add(&mut self) {
+        if .count < .limit {
+            .count = .count + 1;
+        }
+    }
+
+    fn left(&self) -> i32 = .limit - .count;
+}
+
+fn main() -> i32 {
+    let mut c = Counter::new(2);
+    c.add();
+    c.add();
+    c.add();
+    c.left()
+}

@@ -1,6 +1,6 @@
 // expect: exit 3
 
-/// `@after` with `true` and `false`: a state the compiler follows. `walk_through` needs an open
+/// `@effect` with `true` and `false`: a state the compiler follows. `walk_through` needs an open
 /// door, `close` and `open` say what it is after, `opened` what it makes; `is_open` reads a
 /// field, which is what's followed.
 struct Door { open: bool, passed: i32 }
@@ -8,17 +8,17 @@ struct Door { open: bool, passed: i32 }
 impl Door {
     pub prop is_open = .open;
 
-    @after is_open = true
+    @effect .is_open = true
     pub fn opened() -> Door = Door { open: true, passed: 0 };
 
     @where self.is_open, "an open door"
-    @after is_open
+    @unchanged .is_open
     pub fn walk_through(&mut self) { .passed = .passed + 1; }
 
-    @after is_open = false
+    @effect .is_open = false
     pub fn close(&mut self) { .open = false; }
 
-    @after is_open = true
+    @effect .is_open = true
     pub fn open(&mut self) { .open = true; }
 }
 

@@ -17,6 +17,13 @@ impl Prover<'_> {
             },
             Expr::Not(inner) => self.cond(inner, !truth, subst),
             Expr::Binary { op, lhs, rhs } => self.binary_cond(op, lhs, rhs, truth, subst),
+            // `list.is_full` of `prop is_full = .len == .capacity`: what its body says of it.
+            Expr::Field { object, .. }
+                if self.is_bool(expr)
+                    && let Some(cond) = self.prop_cond(expr, object, truth, subst) =>
+            {
+                cond
+            }
             Expr::Var(_) | Expr::Field { .. } if self.is_bool(expr) => {
                 match self
                     .value_of(expr, subst)
@@ -247,6 +254,29 @@ impl Prover<'_> {
         Some(value?.0)
     }
 
+    /// What a `bool` property's body says of what it's read on, if it says something:
+    /// `.len == .capacity`, not a field it reads.
+    fn prop_cond(&mut self, expr: Id<Expr>, object: Id<Expr>, truth: bool, subst: Subst) -> Option<Cond<Place>> {
+        const DEEPEST: usize = 8;
+        let DefKind::Func(prop) = self.names.def(self.typed.method(expr)?).kind else {
+            return None;
+        };
+        if !self.ast.funcs[prop].prop || self.ast.funcs[prop].in_trait || self.prop_depth >= DEEPEST {
+            return None;
+        }
+        let body = self.ast.funcs[prop].body?;
+        if !matches!(self.ast.exprs[body], Expr::Binary { .. } | Expr::Not(_)) {
+            return None;
+        }
+        let this = *self.names.params(prop).first()?;
+        let (base, _) = self.value_of(object, subst)?;
+        let through = move |def: DefId| (def == this).then(|| base.clone());
+        self.prop_depth += 1;
+        let cond = self.cond(body, truth, &through);
+        self.prop_depth -= 1;
+        Some(cond)
+    }
+
     /// `a + b` or `a - b`, of a number and a value, or of two values.
     fn sum_value(
         &mut self,
@@ -313,7 +343,7 @@ impl Prover<'_> {
         }
     }
 
-    /// Property `prop` of a `ty` that's at `base`, as `@after` names it: the place its body
+    /// Property `prop` of a `ty` that's at `base`, as `@effect` names it: the place its body
     /// reads, `file.open` of `prop is_open = .open`, or else what's at that name.
     pub(crate) fn property_place(&mut self, base: Value<Place>, mut ty: som_typeck::TypeId, prop: &str) -> Option<Place> {
         while let Ty::Ref { to, .. } = *self.typed.ty(ty) {

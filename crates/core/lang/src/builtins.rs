@@ -10,7 +10,9 @@ named_enum! {
         If = "@if",
         Const = "@const",
         Where = "@where",
-        After = "@after",
+        Effect = "@effect",
+        Unchanged = "@unchanged",
+        Always = "@always",
         Vertex = "@vertex",
         Fragment = "@fragment",
         Compute = "@compute",
@@ -103,11 +105,22 @@ impl Builtin {
                  `a` is `x` and `b` is `y`; names, numbers and text joined. \
                  `@for (i, a) in [x, y] { pub prop @ident(a, a) = … }`."
             }
-            Builtin::After => {
+            Builtin::Effect => {
                 "On a line above a method: how a property of `self` changes when it's called, \
-                 for what the compiler knows of it. `@after len + 1` on `push`: what was \
-                 known of `len` before is known of `len - 1` after, so `list.push(x); \
-                 list.at(0)` needs no check where `list.len` was known."
+                 for what the compiler knows of it. `@effect .len += 1` on `push`: what was \
+                 known of `len` is known of it one more, so `list.push(x); list.at(0)` needs no \
+                 check where `list.len` was known. Also `-= 1`, `= 0`, `= false`, and \
+                 `+= 1 or more` where how much more isn't known."
+            }
+            Builtin::Unchanged => {
+                "On a line above a method changing `self`: properties of it the method leaves as \
+                 they were, which the compiler would otherwise forget. `@unchanged .len` on \
+                 `swap`."
+            }
+            Builtin::Always => {
+                "On a line above a struct: what always holds of each one, as seen from outside \
+                 its own methods. `@always .len <= .mem.capacity`: known wherever one is given, \
+                 and checked where one is made and at the end of each method that changes it."
             }
             Builtin::Where => return None,
         })
