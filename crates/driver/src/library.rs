@@ -7,6 +7,7 @@ use som_base::sources;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use crate::{Error, Failed, Options, load, pipeline, stdlib, targets, timings, toolchain};
 
@@ -59,6 +60,25 @@ impl Library {
             typeck: typeck.expect("kept"),
             toolchain: options.toolchain.clone(),
         })
+    }
+
+    /// The standard library for `options`' system, kept in memory for whatever else this
+    /// process checks (an editor's), as long as its files and the compiler stay as they are:
+    /// read or checked again when they don't. `None` if it can't be found, or has errors.
+    pub fn shared(options: &Options) -> Option<Arc<Library>> {
+        static SHARED: Mutex<Vec<(String, Arc<Library>)>> = Mutex::new(Vec::new());
+        let root = stdlib::root()?;
+        let stamp = stamp(root, &options.toolchain);
+        let mut shared = SHARED.lock().ok()?;
+        if let Some((_, library)) = shared.iter().find(|(s, _)| *s == stamp) {
+            return Some(library.clone());
+        }
+        let library = Arc::new(Library::saved_or_check(options)?.ok()?);
+        // One per system: an older one of the same is out of date.
+        let target = format!("{:?}", options.toolchain.target);
+        shared.retain(|(_, l)| format!("{:?}", l.toolchain.target) != target);
+        shared.push((stamp, library.clone()));
+        Some(library)
     }
 
     /// The standard library for `options`' system: as it was saved, if that was for this

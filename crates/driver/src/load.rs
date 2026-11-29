@@ -192,14 +192,25 @@ pub fn load_std(toolchain: &Toolchain) -> (Ast, Vec<LoadError>) {
 /// The program at `path` loaded after `std`, which [`load_std`] loaded for the same system:
 /// as [`load`] would, without loading the standard library again.
 pub fn load_on(std: &Ast, path: &Path, toolchain: &Toolchain) -> (Ast, Vec<LoadError>) {
+    load_on_with(std, path, toolchain, &HashMap::new(), None)
+}
+
+/// [`load_on`], as [`load_with`] is to [`load`].
+pub fn load_on_with(
+    std: &Ast,
+    path: &Path,
+    toolchain: &Toolchain,
+    overlay: &HashMap<PathBuf, String>,
+    opened: Option<&Path>,
+) -> (Ast, Vec<LoadError>) {
     let program = generated_for(path);
     let path = program.as_deref().unwrap_or(path);
-    let mut loader = Loader::new(toolchain, &HashMap::new());
+    let mut loader = Loader::new(toolchain, overlay);
     loader.ast = std.clone();
     loader.loaded = std.modules.iter().map(|m| m.name.to_string()).collect();
     loader.root = folder_of(path);
     let std_structs = std.structs.len();
-    loader.load_program(path, None, false, std_structs);
+    loader.load_program(path, opened, false, std_structs);
     (loader.ast, loader.errors)
 }
 

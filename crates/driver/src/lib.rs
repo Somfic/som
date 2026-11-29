@@ -229,13 +229,29 @@ pub struct Analysis {
 /// Loads `path` and runs as many passes as possible. Loading, name resolution and
 /// type checking always run; lowering and borrow checking only if they found nothing.
 pub fn analyze(path: &Path, options: &Options) -> Analysis {
-    let (ast, load_errors) = load::load_with(
-        path,
-        &options.toolchain,
-        &options.overlay,
-        options.opened.as_deref(),
-    );
+    // The standard library, checked once, unless it's the program or one of its files has
+    // unsaved changes: then it's checked with the program, which says what's wrong in it.
+    let editing_std = options.overlay.keys().any(|file| stdlib::contains(file));
+    let library = (!stdlib::contains(path) && !editing_std)
+        .then(|| Library::shared(options))
+        .flatten();
+    let (ast, load_errors) = match &library {
+        Some(library) => load::load_on_with(
+            &library.ast,
+            path,
+            &options.toolchain,
+            &options.overlay,
+            options.opened.as_deref(),
+        ),
+        None => load::load_with(
+            path,
+            &options.toolchain,
+            &options.overlay,
+            options.opened.as_deref(),
+        ),
+    };
     let mut passes = Passes::new(options, OnError::Continue);
+    passes.library = library.as_deref();
     let continuing = "the pipeline doesn't stop when continuing past errors";
     let _ = passes.report(load_errors.into_iter().map(Error::Load));
     let Ok(mut front) = passes.front(ast) else {
