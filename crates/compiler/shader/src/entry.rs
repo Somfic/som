@@ -103,22 +103,31 @@ impl Translator<'_> {
                 code("Fragment"),
                 " or what its vertex shader gives, may take a ",
                 code("&"),
-                " to a struct of uniforms, and gives a ",
+                " to a struct of uniforms, and gives the pixel's colour: a ",
+                code("Color"),
+                ", fully opaque, or a ",
+                code("Color<Translucent>"),
+                " or ",
                 code("Vector<4, f32>"),
-                ": the pixel's colour"
+                ", blended by its alpha"
             ])
         };
 
-        if self.vector(func.ret) != Some((Scalar::Float, 4)) {
-            return Err(problem(
-                msg![
-                    "a fragment shader gives the pixel's colour, not a ",
-                    self.ty_part(func.ret)
-                ],
-                msg!["it returns a ", self.ty_part(func.ret)],
-                shape(),
-            ));
-        }
+        // Three numbers, an opaque colour: given its alpha, 1, where it's written out.
+        let opaque = match self.vector(func.ret) {
+            Some((Scalar::Float, 4)) => false,
+            Some((Scalar::Float, 3)) => true,
+            _ => {
+                return Err(problem(
+                    msg![
+                        "a fragment shader gives the pixel's colour, not a ",
+                        self.ty_part(func.ret)
+                    ],
+                    msg!["it returns a ", self.ty_part(func.ret)],
+                    shape(),
+                ));
+            }
+        };
         let mut params = Vec::new();
         let mut uniforms = None;
         let mut input = false;
@@ -204,16 +213,19 @@ impl Translator<'_> {
         }
 
         let shader = self.func_name(self.entry, &self.entry_bound.clone());
+        let call = format!("{shader}({})", args.join(", "));
+        let colour = match opaque {
+            true => format!("vec4<f32>({call}, 1.0)"),
+            false => call,
+        };
         let main = match varyings {
             Some(_) => format!(
-                "@fragment\nfn fs_main(v: {}) -> @location(0) vec4<f32> {{\n    return {shader}({});\n}}\n",
+                "@fragment\nfn fs_main(v: {}) -> @location(0) vec4<f32> {{\n    return {colour};\n}}\n",
                 crate::vertex::VARYINGS,
-                args.join(", "),
             ),
             // Over a rectangle: the vertex shader is its own.
             None => format!(
-                "{VERTEX}\n@fragment\nfn fs_main(v: SomVertex) -> @location(0) vec4<f32> {{\n    return {shader}({});\n}}\n",
-                args.join(", "),
+                "{VERTEX}\n@fragment\nfn fs_main(v: SomVertex) -> @location(0) vec4<f32> {{\n    return {colour};\n}}\n",
             ),
         };
         Ok(Main {

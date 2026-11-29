@@ -1,0 +1,15 @@
+// expect: exit 0
+
+/// A fragment shader can give an opaque `Color`: drawn with an alpha of 1, covering what's
+/// there.
+use som::gpu;
+
+@fragment
+fn flat(frag: Fragment) -> Color = rgb(frag.uv.x, 0.5, 0.25);
+
+fn main() -> i32 {
+    let wgsl = gpu::shader(flat);
+    let alpha_one = ", 1.0);";
+    if !wgsl.contains(&alpha_one) { return 1; }
+    0
+}
