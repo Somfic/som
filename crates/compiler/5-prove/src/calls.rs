@@ -194,7 +194,7 @@ impl Prover<'_> {
 
     /// What a generic value argument is to the prover: a number, or a value parameter of the
     /// function it's in.
-    fn generic_value(&mut self, arg: TypeId) -> Option<Value<Place>> {
+    pub(crate) fn generic_value(&mut self, arg: TypeId) -> Option<Value<Place>> {
         match *self.typed.ty(arg) {
             Ty::Value(som_typeck::Value::Int(n)) => Some(Value::number(n as i128)),
             Ty::Param(def) => Some(match self.bound.get(&def) {

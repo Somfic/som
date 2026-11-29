@@ -162,6 +162,13 @@ impl Checker<'_> {
             for clause in &func.requires {
                 self.expect(clause.condition, bool, None);
             }
+            // `@effect .len = N`: a whole number.
+            for effect in &func.effects {
+                if let som_ast::EffectChange::SetTo(value) | som_ast::EffectChange::AddBy(value) = effect.change {
+                    let number = self.u.fresh(VarKind::Integer);
+                    self.expect(value, number, None);
+                }
+            }
         }
         self.current_func = None;
     }

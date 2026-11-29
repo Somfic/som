@@ -1,6 +1,7 @@
 //! What may change a place, so what's known about it is forgotten.
 
 use som_ast::{BinOp, Child, Expr, Flow, Id, Stmt};
+use som_resolve::DefId;
 use som_typeck::Typed;
 
 use crate::facts::{Compare, Cond, Term, Value};
@@ -33,24 +34,28 @@ impl Prover<'_> {
     }
 
     /// After `receiver.method(…)` taking `&mut self`: what's known of `receiver` is forgotten,
-    /// but the properties its `@effect`s and `@unchanged`s say: `@effect .len += 1` keeps what was known of
-    /// `list.len`, one more.
-    pub(crate) fn call_changes(&mut self, func: Id<som_ast::Func>, receiver: Id<Expr>) {
-        let afters = self.effects_of(func).to_vec();
+    /// but the properties its `@effect`s and `@unchanged`s say: `@effect .len += 1` keeps
+    /// what was known of `list.len`, one more.
+    pub(crate) fn call_changes(&mut self, call: Id<Expr>, func: Id<som_ast::Func>, receiver: Id<Expr>, args: &[Id<Expr>]) {
+        let (owner, effects) = self.effects_of(func);
         let base = self.value_of(receiver, &crate::as_is).map(|(base, _)| base);
+        let mut given = vec![base.clone()];
+        given.extend(args.iter().map(|&a| self.value_of(a, &crate::as_is).map(|(v, _)| v)));
+        let binds = self.effect_binds(owner, given, call);
         let ty = self.typed.expr(receiver);
-        let kept: Vec<(Place, som_ast::EffectChange)> = match base {
-            Some(base) => (afters.iter())
+        let kept: Vec<(Place, Change)> = match &base {
+            Some(base) => (effects.iter())
                 .filter_map(|effect| {
-                    Some((self.property_place(base.clone(), ty, &effect.prop.name)?, effect.change))
+                    let place = self.property_place(base.clone(), ty, &effect.prop.name)?;
+                    Some((place, self.change(effect.change, &binds)?))
                 })
                 .collect(),
             None => Vec::new(),
         };
         // `- 1` of what isn't known to be at least 1, `pop` of what may be empty: unknown.
         let kept: Vec<_> = (kept.into_iter())
-            .filter(|(place, change)| match *change {
-                som_ast::EffectChange::Add(n) if n < 0 => {
+            .filter(|(place, change)| match change {
+                Change::Shift(n) if *n < 0 => {
                     let value = Value::place(place.clone());
                     self.facts.holds(&Cond::compare(&value, Compare::GreaterOrEqual, &Value::number(-n)))
                 }
@@ -63,36 +68,83 @@ impl Prover<'_> {
             });
         }
         for (place, change) in kept {
-            match change {
-                som_ast::EffectChange::Add(n) => self.facts.shift(&place, n),
-                som_ast::EffectChange::Set(n) => {
-                    self.facts.forget(|p| *p == place);
-                    let value = Value::place(place.clone());
-                    self.facts.assume(&Cond::compare(&value, Compare::Equal, &Value::number(n)));
-                }
-                som_ast::EffectChange::Is(truth) => {
-                    self.facts.forget(|p| *p == place);
-                    self.facts.assume(&Cond::Is(place, truth));
-                }
-                som_ast::EffectChange::AtLeast(n) => self.facts.raise(&place, n),
-            }
+            self.apply(place, change);
         }
         // What's always so of it holds again, after what it says changed: the method
         // changing it ends with it so, and nothing outside its own can change what it's about.
-        if let Some(base) = self.value_of(receiver, &crate::as_is).map(|(base, _)| base) {
+        if let Some(base) = base {
             self.reassume_invariants(self.typed.expr(receiver), base);
         }
     }
 
-    /// `func`'s `@effect`s and `@unchanged`s: its own, or for an implementation of a trait's method, the trait's.
-    fn effects_of(&self, func: Id<som_ast::Func>) -> &[som_ast::Effect] {
+    /// `func`'s `@effect`s and `@unchanged`s, with the function whose parameters they name:
+    /// its own, or for an implementation of a trait's method, the trait's.
+    pub(crate) fn effects_of(&self, func: Id<som_ast::Func>) -> (Id<som_ast::Func>, Vec<som_ast::Effect>) {
         let own = &self.ast.funcs[func].effects;
         if !own.is_empty() {
-            return own;
+            return (func, own.clone());
         }
         match self.trait_declaration(func) {
-            Some(declared) => &self.ast.funcs[declared].effects,
-            None => own,
+            Some(declared) => (declared, self.ast.funcs[declared].effects.clone()),
+            None => (func, Vec::new()),
+        }
+    }
+
+    /// What `owner`'s parameters are at a call, given in order, and its generic values, from
+    /// `call`'s type arguments: what its `@effect .len = N` is in.
+    pub(crate) fn effect_binds(&mut self, owner: Id<som_ast::Func>, given: Vec<Option<Value<Place>>>, call: Id<Expr>) -> Vec<(DefId, Value<Place>)> {
+        let type_args = self.typed.type_args(call).to_vec();
+        self.binds_with(owner, given, &type_args)
+    }
+
+    pub(crate) fn binds_with(&mut self, owner: Id<som_ast::Func>, given: Vec<Option<Value<Place>>>, type_args: &[som_typeck::TypeId]) -> Vec<(DefId, Value<Place>)> {
+        let mut binds: Vec<(DefId, Value<Place>)> = (self.names.params(owner).iter().copied())
+            .zip(given)
+            .filter_map(|(def, value)| Some((def, value?)))
+            .collect();
+        let params = self.names.type_params(owner).to_vec();
+        for (param, &arg) in params.iter().zip(type_args) {
+            if let Some(value) = self.generic_value(arg) {
+                binds.push((*param, value));
+            }
+        }
+        binds
+    }
+
+    /// What `change` does, with its expressions worked out from `binds`; `None` if one can't
+    /// be, so the property is forgotten.
+    pub(crate) fn change(&mut self, change: som_ast::EffectChange, binds: &[(DefId, Value<Place>)]) -> Option<Change> {
+        let binds = binds.to_vec();
+        let subst = move |def: DefId| binds.iter().find(|(d, _)| *d == def).map(|(_, v)| v.clone());
+        Some(match change {
+            som_ast::EffectChange::Add(n) => Change::Shift(n),
+            som_ast::EffectChange::Set(n) => Change::Set(Value::number(n)),
+            som_ast::EffectChange::Is(truth) => Change::Is(truth),
+            som_ast::EffectChange::AtLeast(n) => Change::Raise(n),
+            som_ast::EffectChange::SetTo(value) => Change::Set(self.value_of(value, &subst)?.0),
+            som_ast::EffectChange::AddBy(value) => {
+                let value = self.value_of(value, &subst)?.0;
+                match value.is_number() {
+                    true => Change::Shift(value.offset),
+                    false => return None,
+                }
+            }
+        })
+    }
+
+    /// Makes what's known of `place` what `change` says.
+    pub(crate) fn apply(&mut self, place: Place, change: Change) {
+        match change {
+            Change::Shift(n) => self.facts.shift(&place, n),
+            Change::Set(value) => {
+                self.facts.forget(|p| *p == place);
+                self.facts.assume(&Cond::compare(&Value::place(place), Compare::Equal, &value));
+            }
+            Change::Is(truth) => {
+                self.facts.forget(|p| *p == place);
+                self.facts.assume(&Cond::Is(place, truth));
+            }
+            Change::Raise(n) => self.facts.raise(&place, n),
         }
     }
 
@@ -373,4 +425,12 @@ impl Prover<'_> {
             settled: self.typed,
         }
     }
+}
+
+/// What an `@effect` does to what's known of a property, its expressions worked out.
+pub(crate) enum Change {
+    Shift(i128),
+    Set(Value<Place>),
+    Is(bool),
+    Raise(i128),
 }
