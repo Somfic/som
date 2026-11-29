@@ -39,6 +39,7 @@ impl Checker<'_> {
         self.check_trait_overloads();
         self.check_called();
         self.check_dyns();
+        self.check_assoc_equal();
         self.check_obligations();
         self.check_deferred();
     }

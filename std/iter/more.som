@@ -117,3 +117,24 @@ impl<I: Iterator> Iterator for WithIndex<I> {
         Indexed { index, value }
     }
 }
+
+pub struct Chain<A: Iterator, B: Iterator<Item = A::Item>> {
+    mod a: A,
+    mod b: B,
+    mod first_done: bool,
+}
+
+impl<A: Iterator, B: Iterator<Item = A::Item>> Iterator for Chain<A, B> {
+    type Item = A::Item;
+
+    fn next(&mut self) -> A::Item? {
+        if !.first_done {
+            let item = .a.next();
+            if item {
+                return item;
+            }
+            .first_done = true;
+        }
+        .b.next()
+    }
+}

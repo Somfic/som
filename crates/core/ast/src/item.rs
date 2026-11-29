@@ -190,6 +190,8 @@ pub struct Bound {
     pub trait_: Path,
     /// What's left out is the trait's default.
     pub args: Vec<Id<TypeExpr>>,
+    /// `Iterator<Item = T>`: what the trait's associated types have to be.
+    pub assoc: Vec<(Ident, Id<TypeExpr>)>,
     /// The trait and its arguments, `>` included.
     pub span: Span,
     /// `T: @fields Eq`: of each of `T`'s fields, not `T` itself.
@@ -216,6 +218,7 @@ impl Bound {
         Bound {
             trait_,
             args: Vec::new(),
+            assoc: Vec::new(),
             span,
             on: BoundOn::Type,
             as_type: None,

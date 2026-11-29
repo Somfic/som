@@ -64,6 +64,9 @@ pub trait Adapters: Iterator {
     /// `other` is an iterator, or what gives one up: an array, a list.
     pub fn zip<J: IterOwned>(self, other: J) -> Zip<Self, J::Iter>;
 
+    /// Its values, then those of `other`, which gives the same: `numbers.chain(more)`.
+    pub fn chain<J: Iterator<Item = Self::Item>>(self, other: J) -> Chain<Self, J>;
+
     /// Its values with their places, as `Indexed`s: `.index` from 0, and `.value`.
     pub fn with_index(self) -> WithIndex<Self>;
 
@@ -163,6 +166,7 @@ impl<I: Iterator> Adapters for I {
     fn take_while<P: Predicate<&I::Item>>(self, predicate: P) -> TakeWhile<I, P> = TakeWhile { inner: self, predicate, done: false };
     fn skip_while<P: Predicate<&I::Item>>(self, predicate: P) -> SkipWhile<I, P> = SkipWhile { inner: self, predicate, skipping: true };
     fn zip<J: IterOwned>(self, other: J) -> Zip<I, J::Iter> = Zip { a: self, b: other.into_iter() };
+    fn chain<J: Iterator<Item = I::Item>>(self, other: J) -> Chain<I, J> = Chain { a: self, b: other, first_done: false };
     fn with_index(self) -> WithIndex<I> = WithIndex { inner: self, index: 0 };
     fn position<P: Predicate<&I::Item>>(self, predicate: P) -> usize? {
         let mut place: usize = 0;

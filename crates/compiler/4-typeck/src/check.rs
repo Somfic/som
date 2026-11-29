@@ -104,6 +104,9 @@ pub(crate) struct Checker<'a> {
     /// `P: Call<&I::Item, bool>` → `[&I::Item, bool]` for `P` and `Call`, the trait's
     /// defaults filled in. Lowered once, before any instance binds the parameters.
     bound_args: HashMap<(DefId, DefId), Vec<TypeId>>,
+    /// `I: Iterator<Item = T>` → for `(I, Iterator)`, `[(0, T)]`: the trait's associated
+    /// types the bound says, by place.
+    assoc_bounds: HashMap<(DefId, DefId), Vec<(usize, TypeId)>>,
     /// `F: fn(&T) -> bool` → `fn(&T) -> bool`, for `F`. Lowered with `bound_args`.
     signatures: HashMap<DefId, TypeId>,
     /// A type parameter's variable in a call → how what's given for it is called, so an
@@ -147,11 +150,14 @@ struct Deferred {
     /// expected came from.
     conversions: Vec<(Id<Expr>, TypeId, TypeId, Option<Span>)>,
     /// A type that has to implement a trait, with the trait's arguments if it has to for
-    /// those: `IsEven` and `Test<i32>`. None given is any.
-    /// A type that has to implement a trait with arguments, and the function whose bound says so.
+    /// those, `IsEven` and `Test<i32>`, none given being any; and the function whose bound
+    /// says so.
     obligations: Vec<(TypeId, DefId, Vec<TypeId>, Span, Option<Id<Func>>)>,
     /// A type that has to be called as a `fn(…) -> …`: what's given for `F: fn(&T) -> bool`.
     called: Vec<(TypeId, TypeId, Span)>,
+    /// An associated type that has to be a type: `J::Item` the `i32` a bound
+    /// `J: Iterator<Item = i32>` says.
+    assoc_equal: Vec<(TypeId, TypeId, Span)>,
     /// `Collect::start()`: a trait's method called by the trait's name, with its type
     /// arguments, `Self` first. What `Self` is can be learned from what the call gives, after
     /// it's checked; the trait's own arguments are settled once it's known.
@@ -205,6 +211,7 @@ impl<'a> Checker<'a> {
             distinct_params: HashMap::new(),
             delegating: None,
             bound_args: HashMap::new(),
+            assoc_bounds: HashMap::new(),
             signatures: HashMap::new(),
             expected_calls: HashMap::new(),
             open_closures: Vec::new(),
