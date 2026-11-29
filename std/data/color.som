@@ -12,6 +12,44 @@ pub fn rgb(hex: u32) -> Color = vec3(((hex >> 16) & 255) as f32 / 255.0, ((hex >
 pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color<4> = vec4(r, g, b, a) as Color<4>;
 pub fn rgba(color: Color, a: f32) -> Color<4> = color.with_alpha(a);
 
+/// A colour from its hue, how saturated it is and how bright. `hue` is in turns: 0 is red, a
+/// third green, two thirds blue, and 1 red again, so a hue that keeps counting up goes round
+/// and round: `hsv(t, 1.0, 1.0)` goes through every hue as `t` does. `saturation` and `value`
+/// are from 0 to 1: no saturation is a grey, no value black.
+pub fn hsv(hue: f32, saturation: f32, value: f32) -> Color {
+    let pure = rgb(hue_channel(hue, 0.0), hue_channel(hue, 2.0 / 3.0), hue_channel(hue, 1.0 / 3.0));
+    Color::WHITE.mix(pure, saturation) * value
+}
+
+/// How much of one channel a hue has: all of it within a sixth of a turn of the channel's
+/// own hue, none of it beyond a third, and a ramp between.
+fn hue_channel(hue: f32, offset: f32) -> f32 = (((hue + offset).fract() * 6.0 - 3.0).abs() - 1.0).clamp(0.0, 1.0);
+
+/// A colour by how light it looks, how colourful it is and its hue, in OKLCH. `lightness` is
+/// from 0, black, to 1, white; `chroma` from 0, a grey, to about 0.3 for the most colourful the
+/// screen shows; `hue` in turns, as `hsv`'s. Unlike `hsv`'s, its hues at one lightness all look
+/// as light as each other, so going round them doesn't brighten at yellow and darken at blue.
+/// What the screen can't show is clipped to what it can.
+pub fn oklch(lightness: f32, chroma: f32, hue: f32) -> Color {
+    let angle = hue * 2.0 * f32::PI;
+    let a = chroma * angle.cos();
+    let b = chroma * angle.sin();
+    // OKLab to linear light, by Björn Ottosson's matrices: to the cone responses, cubed, then
+    // to red, green and blue.
+    let l = lightness + 0.3963377774 * a + 0.2158037573 * b;
+    let m = lightness - 0.1055613458 * a - 0.0638541728 * b;
+    let s = lightness - 0.0894841775 * a - 1.2914855480 * b;
+    let l = l * l * l;
+    let m = m * m * m;
+    let s = s * s * s;
+    let light = rgb(
+        4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+    );
+    light.min(1.0).to_screen()
+}
+
 impl Color {
     pub @const BLACK: Color = rgb(0.0, 0.0, 0.0);
     pub @const WHITE: Color = rgb(1.0, 1.0, 1.0);

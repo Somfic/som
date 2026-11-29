@@ -1,0 +1,24 @@
+// expect: exit 0
+
+/// `hsv`: a hue in turns, red at 0, green at a third, blue at two thirds, red again at 1 and
+/// round again past it; no saturation a grey, and value scales it. `oklch`: no chroma a grey
+/// of that lightness, and red where OKLCH puts it.
+fn near(a: Color, b: Color) -> bool = (a.r - b.r).abs() < 0.005 && (a.g - b.g).abs() < 0.005 && (a.b - b.b).abs() < 0.005;
+
+fn main() -> i32 {
+    if !near(hsv(0.0, 1.0, 1.0), rgb(1.0, 0.0, 0.0)) { return 1; }
+    if !near(hsv(1.0 / 3.0, 1.0, 1.0), rgb(0.0, 1.0, 0.0)) { return 2; }
+    if !near(hsv(2.0 / 3.0, 1.0, 1.0), rgb(0.0, 0.0, 1.0)) { return 3; }
+    if !near(hsv(1.0 / 6.0, 1.0, 1.0), rgb(1.0, 1.0, 0.0)) { return 4; }
+    if !near(hsv(1.0, 1.0, 1.0), hsv(0.0, 1.0, 1.0)) { return 5; }
+    if !near(hsv(2.25, 1.0, 1.0), hsv(0.25, 1.0, 1.0)) { return 6; }
+    if !near(hsv(0.4, 0.0, 0.5), rgb(0.5, 0.5, 0.5)) { return 7; }
+    if !near(hsv(0.0, 0.5, 1.0), rgb(1.0, 0.5, 0.5)) { return 8; }
+    if !near(oklch(1.0, 0.0, 0.3), Color::WHITE) { return 9; }
+    if !near(oklch(0.0, 0.0, 0.3), Color::BLACK) { return 10; }
+    // Lightness 0.5 is an eighth of the light, cubed back, shown on the screen.
+    let grey: f32 = 0.125.pow(1.0 / 2.2);
+    if !near(oklch(0.5, 0.0, 0.7), rgb(grey, grey, grey)) { return 11; }
+    if !near(oklch(0.62796, 0.25768, 29.2339 / 360.0), rgb(1.0, 0.0, 0.0)) { return 12; }
+    0
+}
