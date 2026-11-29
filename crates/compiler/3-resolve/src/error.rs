@@ -5,6 +5,20 @@ use som_base::{Diagnostic, Fix, Label, Span, msg};
 pub enum ResolveError {
     /// `impl [i32; 3] { … }`: methods for a type that's neither a struct nor a built-in one.
     MethodsOnType { ty: String, span: Span },
+    /// `impl i32 { … }` in a program: only the standard library (or library) a type is
+    /// from gives it methods of its own. `unit` is where it's from.
+    MethodsOnForeignType {
+        ty: String,
+        unit: String,
+        span: Span,
+    },
+    /// `impl Display for List<i32>` in a program: an implementation needs the trait or the
+    /// type to be its own, so a library checked once means the same to every program.
+    ForeignImpl {
+        trait_: String,
+        ty: String,
+        span: Span,
+    },
     /// A function, struct, alias or trait used where it can't be seen: private to another
     /// file or type, or only visible in another module.
     NotVisible {
@@ -132,6 +146,30 @@ impl ResolveError {
                     ))
                     .with_hint("a trait can still be implemented for it");
             }
+            ResolveError::MethodsOnForeignType { ty, unit, span } => {
+                return Diagnostic::error(msg!["cannot add methods to ", code(ty.clone())])
+                    .with_label(Label::primary(
+                        span.clone(),
+                        format!("it's from {}, which alone gives it methods", unit_name(unit)),
+                    ))
+                    .with_hint("a trait of your own can still be implemented for it");
+            }
+            ResolveError::ForeignImpl { trait_, ty, span } => {
+                return Diagnostic::error(msg![
+                    "cannot implement ",
+                    code(trait_.clone()),
+                    " for ",
+                    code(ty.clone())
+                ])
+                .with_label(Label::primary(
+                    span.clone(),
+                    "neither the trait nor the type is this program's own",
+                ))
+                .with_hint(
+                    "implement it for a struct of your own holding the value, \
+                     or implement a trait of your own for it",
+                );
+            }
             ResolveError::DuplicateDefinition {
                 name,
                 span,
@@ -254,5 +292,14 @@ impl ResolveError {
             diagnostic = diagnostic.with_fix(fix.clone());
         }
         diagnostic
+    }
+}
+
+/// How a unit is named in a message: "the standard library", or a library by name.
+fn unit_name(unit: &str) -> String {
+    match unit {
+        som_ast::STD_UNIT => "the standard library".into(),
+        "" => "the program".into(),
+        library => format!("the library `{library}`"),
     }
 }

@@ -889,7 +889,7 @@ built `string` into a literal (count `usize::MAX`) in the program. **Done.**
 
 **Step 7. Constants inside impl blocks and functions.** `step_07_scopes.som`
 ```rust
-impl f32 {
+impl Circle {
     pub @const TAU = f32::PI * 2.0;
 }
 

@@ -126,7 +126,13 @@ pub struct Module {
     pub files: Vec<Arc<Source>>,
     /// Loaded like its own `use`s.
     pub block_uses: Vec<Path>,
+    /// What it's compiled as part of: [`STD_UNIT`] for the standard library, a library's
+    /// name for one of its modules, and empty for the program's own.
+    pub unit: Box<str>,
 }
+
+/// The [`Module::unit`] of the standard library's modules, and of the built-in types.
+pub const STD_UNIT: &str = "som";
 
 impl Ast {
     /// `S: FileState` where `FileState` is an enum whose variants hold nothing, not a trait:
@@ -200,6 +206,7 @@ impl Ast {
             items: Vec::new(),
             files: Vec::new(),
             block_uses: Vec::new(),
+            unit: "".into(),
         });
         self.modules.len() - 1
     }

@@ -1,5 +1,6 @@
-// expect: exit 9
+// expect: error MethodsOnForeignType
 
+/// A property is a method of the type's own, which a program can't add to `i32`.
 impl i32 {
     prop squared: i32 { self * self }
 }

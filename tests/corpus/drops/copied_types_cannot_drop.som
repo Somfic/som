@@ -1,7 +1,12 @@
 // expect: error DropOnCopy
 
-impl Drop for i32 {
-    fn drop(self: &mut i32) {}
+/// A copied value would be dropped once for each copy.
+struct Point { x: i32, y: i32 }
+
+impl Copy for Point {}
+
+impl Drop for Point {
+    fn drop(self: &mut Point) {}
 }
 
 fn main() -> i32 { 0 }

@@ -1,0 +1,10 @@
+// expect: error ForeignImpl
+
+/// An implementation for every type is only for a trait of the program's own.
+trait Named {}
+
+impl<T: Named> Display for T {
+    fn fmt(&self, f: &mut Formatter) { }
+}
+
+fn main() -> i32 { 0 }

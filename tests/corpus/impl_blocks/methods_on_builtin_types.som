@@ -1,32 +1,9 @@
-// expect: exit 36
+// expect: error MethodsOnForeignType
 
-/// Built-in types have methods of their own too: `impl i32 { … }`. Called on a value, or by
-/// the type's name when there's no `self`.
+/// Built-in types are the standard library's: only it gives them methods of their own. A
+/// trait of the program's own can still be implemented for them.
 impl i32 {
-    pub fn hello() -> i32 { 7 }
     pub fn double(self: i32) -> i32 { self * 2 }
-    pub fn bump(self: &mut i32) { *self = *self + 1; }
-    pub fn clamp(self: &i32, low: i32, high: i32) -> i32 {
-        if *self < low { low } else if *self > high { high } else { *self }
-    }
 }
 
-impl bool {
-    pub fn to_int(self: bool) -> i32 { if self { 1 } else { 0 } }
-}
-
-impl string {
-    pub fn first_len(self: string) -> usize { self.len }
-}
-
-pub fn main() -> i32 {
-    let mut x = 5;
-    x.bump();
-    let a = x.double();
-    let b = i32::hello();
-    let c = 50.clamp(0, 10);
-    let d = true.to_int();
-    let e = "hey".first_len() as i32;
-    let f = "hey".len as i32;
-    a + b + c + d + e + f
-}
+pub fn main() -> i32 { 5.double() }

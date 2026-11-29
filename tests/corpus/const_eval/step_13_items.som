@@ -11,10 +11,14 @@ trait Size {
     }
 }
 
-impl u8 { fn count_bits(self) -> i32 = 8; }
-impl u16 { fn count_bits(self) -> i32 = 16; }
-impl u32 { fn count_bits(self) -> i32 = 32; }
-impl i64 { fn count_bits(self) -> i32 = 64; }
+trait Bits {
+    pub fn count_bits(self) -> i32;
+}
+
+impl Bits for u8 { fn count_bits(self) -> i32 = 8; }
+impl Bits for u16 { fn count_bits(self) -> i32 = 16; }
+impl Bits for u32 { fn count_bits(self) -> i32 = 32; }
+impl Bits for i64 { fn count_bits(self) -> i32 = 64; }
 
 /// Over numbers too: here, one `impl` for each length of array.
 @for N in 1..4 {

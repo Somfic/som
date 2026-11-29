@@ -1,0 +1,18 @@
+// expect: exit 3
+
+/// A trait of the program's own can be implemented for the standard library's types.
+trait Size {
+    pub fn size(&self) -> i32;
+}
+
+impl Size for List<i32> {
+    fn size(&self) -> i32 = self.len as i32;
+}
+
+fn main() -> i32 {
+    let mut l: List<i32> = List::default();
+    l.push(1);
+    l.push(2);
+    l.push(3);
+    l.size()
+}

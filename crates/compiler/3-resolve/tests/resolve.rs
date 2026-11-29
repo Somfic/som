@@ -26,6 +26,8 @@ fn help(error: &ResolveError) -> Option<String> {
         ResolveError::DuplicateDefinition { .. }
         | ResolveError::NotALoop { .. }
         | ResolveError::MethodsOnType { .. }
+        | ResolveError::MethodsOnForeignType { .. }
+        | ResolveError::ForeignImpl { .. }
         | ResolveError::PropNamedLikeField { .. }
         | ResolveError::PropGenerics { .. }
         | ResolveError::NotVisible { .. }
