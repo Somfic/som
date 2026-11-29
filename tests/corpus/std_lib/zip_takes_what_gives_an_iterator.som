@@ -1,0 +1,14 @@
+// expect: exit 79
+
+/// `zip` takes what gives up an iterator: an array, a list, or an iterator itself.
+fn main() -> i32 {
+    let numbers = [5, 1];
+    let other: [i32; 2] = [10, 20];
+    let mut t = 0;
+    for p in numbers.zip(other) { t += p.first * p.second; }
+    let mut l: List<i32> = List::empty();
+    l.push(3);
+    for p in numbers.zip(l) { t += p.second; }
+    for p in numbers.zip([1, 2].map(x => x * 2)) { t += p.second; }
+    t
+}
