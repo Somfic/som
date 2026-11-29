@@ -141,6 +141,9 @@ impl Prover<'_> {
                     let cond = p.cond(condition, true, &as_is);
                     p.facts.assume(&cond);
                 });
+                // What holds each time round holds where the condition is worked out too:
+                // `while *slots.at(slot) != 0` with `slot < slots.capacity` kept by the body.
+                held.iter().for_each(|cond| self.facts.assume(cond));
                 self.expr(condition);
                 let mut breaks = Vec::new();
                 self.branch(condition, true, |p| {
@@ -290,28 +293,31 @@ impl Prover<'_> {
     }
 
     /// `slot = hash % capacity`: below `capacity`, which the check of its divisor has said
-    /// isn't 0.
+    /// isn't 0. `slot = hash & mask`: at most `mask`, whose bits are all it can have.
     pub(crate) fn learn_remainder(&mut self, place: Place, value: Id<Expr>) {
-        let Expr::Binary {
-            op: BinOp::Modulo,
-            rhs,
-            ..
-        } = self.ast.exprs[value]
-        else {
+        let Expr::Binary { op, lhs, rhs } = self.ast.exprs[value] else {
             return;
         };
-        if !self.is_unsigned(value) {
+        if !matches!(op, BinOp::Modulo | BinOp::BitAnd) || !self.is_unsigned(value) {
             return;
         }
-        if let Some((divisor, needs)) = self.value_of(rhs, &as_is)
-            && needs.is_empty()
-        {
-            self.facts.unsigned(place.clone());
-            self.facts.assume(&Cond::compare(
-                &Value::place(place),
-                Compare::Less,
-                &divisor,
-            ));
+        self.facts.unsigned(place.clone());
+        let bound = match op {
+            BinOp::Modulo => Compare::Less,
+            _ => Compare::LessOrEqual,
+        };
+        // Either side of an `&` bounds it: `mask & hash` as well as `hash & mask`.
+        let sides: &[Id<Expr>] = match op {
+            BinOp::Modulo => &[rhs],
+            _ => &[rhs, lhs],
+        };
+        for &side in sides {
+            if let Some((limit, needs)) = self.value_of(side, &as_is)
+                && needs.is_empty()
+            {
+                self.facts
+                    .assume(&Cond::compare(&Value::place(place.clone()), bound, &limit));
+            }
         }
     }
 
@@ -801,10 +807,11 @@ impl Prover<'_> {
         if let Some(Place::Path { root, path }) = self.place_of(target) {
             self.learn_made(root, path, value);
         }
-        // `slot = (slot + 1) % capacity`: below `capacity`.
+        // `slot = (slot + 1) % capacity`: below `capacity`. `slot = (slot + 1) & mask`: at
+        // most `mask`.
         if let Some(place) = self.place_of(target)
             && let Expr::Binary {
-                op: BinOp::Modulo,
+                op: BinOp::Modulo | BinOp::BitAnd,
                 rhs,
                 ..
             } = self.ast.exprs[value]

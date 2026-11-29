@@ -1,0 +1,63 @@
+// expect: exit 0
+
+/// Sorting moves the values themselves: alike ones keep their order, owned ones like
+/// `string`s are moved rather than copied, and a `Queue` that has wrapped round its room
+/// sorts like any other.
+struct Point { key: i32, id: i32 }
+
+fn main() -> i32 {
+    // More than one run's worth, with many alike keys.
+    let mut points: List<Point> = List::empty();
+    let mut x: u32 = 7;
+    for i in 0..1000 {
+        x = x * 1103515245 + 12345;
+        points.push(Point { key: ((x >> 16) % 10) as i32, id: i });
+    }
+    points.sort(p => p.key);
+    for i in 1..points.len {
+        let a = points.get(i - 1) else return 9;
+        let b = points.get(i) else return 9;
+        if a.key > b.key {
+            return 1;
+        }
+        if a.key == b.key && a.id > b.id {
+            return 2;
+        }
+    }
+
+    let mut words: List<string> = List::empty();
+    for w in ["pear", "kiwi", "fig", "apple", "date", "cherry", "banana", "lime", "mango",
+              "elder", "grape", "quince", "nectarine", "orange", "papaya", "honeydew", "yam",
+              "raspberry", "tangerine", "ugli", "vanilla", "watermelon", "xigua", "zucchini",
+              "strawberry", "avocado", "apple"] {
+        words.push(string::from(w));
+    }
+    words.sort();
+    let first = words.get(0) else return 9;
+    let second = words.get(1) else return 9;
+    let last = words.get(words.len - 1) else return 9;
+    if *first != "apple" || *second != "apple" || *last != "zucchini" {
+        return 3;
+    }
+
+    let mut queue: Queue<i32> = Queue::empty();
+    for i in 0..60 {
+        queue.enqueue(i);
+    }
+    for _ in 0..50 {
+        queue.dequeue();
+    }
+    for i in 0..100 {
+        queue.enqueue((i * 37) % 101);
+    }
+    queue.sort();
+    let mut previous = -1;
+    for i in 0..queue.len {
+        let value = *(queue.get(i) else &0);
+        if value < previous {
+            return 4;
+        }
+        previous = value;
+    }
+    0
+}

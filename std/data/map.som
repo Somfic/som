@@ -3,8 +3,16 @@ pub struct Pair<K, V> {
     value: V
 }
 
+/// A slot's low 32 bits: its entry's index + 1, or 0 for an empty slot.
+@const INDEX: u64 = 0xffff_ffff;
+/// A slot's high 32 bits: the top of its key's hash, so most keys that aren't it are told
+/// apart without looking at the entry.
+@const TAG: u64 = 0xffff_ffff_0000_0000;
+
+/// Keys to values, in the order they were first given. The entries are in a list; an open
+/// table of slots, a power of two of them, finds one by its key's hash.
 pub struct Map<K, V> {
-    keys: Alloc<usize?>,
+    slots: Alloc<u64>,
     entries: List<Pair<K, V>>,
 }
 
@@ -13,37 +21,32 @@ impl<K: Eq + Hash, V> Map<K, V> {
         Self::with_capacity(0)
     }
 
+    /// Room for `size` entries before it grows.
     pub fn with_capacity(size: usize) -> Self {
-        // min/starting capacity is 16
-        let size = usize::max(16, size);
-
-        let mut keys = Alloc::filled(size, none);
-
-        let entries = List::with_capacity(size);
-
-        Self { keys, entries }
+        // At least 16 slots, at most three quarters full.
+        let mut slots: usize = 16;
+        while slots - slots / 4 < size {
+            slots = slots * 2;
+        }
+        Self { slots: Alloc::filled(slots, 0), entries: List::with_capacity(size) }
     }
 
     pub fn get_pair(&self, key: &K) -> &Pair<K, V>? {
-        let slot = .find_slot(key);
-        let entry_index = *.keys.at(slot);
-
-        if entry_index {
-            .entries.get(entry_index)
-        } else {
-            none
+        let slot = .find_slot(key, hash_of(key));
+        let held = *.slots.at(slot) & INDEX;
+        if held == 0 {
+            return none;
         }
+        .entries.get((held - 1) as usize)
     }
 
     pub fn get_pair_mut(&mut self, key: &K) -> &mut Pair<K, V>? {
-        let slot = .find_slot(key);
-        let entry_index = *.keys.at(slot);
-
-        if entry_index {
-            .entries.get_mut(entry_index)
-        } else {
-            none
+        let slot = .find_slot(key, hash_of(key));
+        let held = *.slots.at(slot) & INDEX;
+        if held == 0 {
+            return none;
         }
+        .entries.get_mut((held - 1) as usize)
     }
 
     pub fn get(&self, key: &K) -> &V? {
@@ -64,65 +67,77 @@ impl<K: Eq + Hash, V> Map<K, V> {
         }
     }
 
+    /// `size` slots, a power of two, each entry put back in one.
     fn grow(&mut self, size: usize) {
-        // grow keys
-        .keys = Alloc::filled(size, none);
-
-        // rehash existing entries
-        for entry_index in 0..self.entries.len {
-            let entry = .entries.get(entry_index) else @unreachable;
-            let slot = .find_slot(&entry.key);
-            .keys.put_at(slot, entry_index);
+        .slots = Alloc::filled(size, 0);
+        for i in 0..self.entries.len {
+            let hash = {
+                let entry = .entries.get(i) else @unreachable;
+                hash_of(&entry.key)
+            };
+            let slot = .empty_slot(hash);
+            .slots.put_at(slot, (hash & TAG) | (i + 1) as u64);
         }
     }
 
     pub fn insert(&mut self, key: K, value: V) {
-        // grow if needed
-        let rehash_treshold = (.keys.capacity as f32 * 0.75) as usize;
-        if .entries.len > rehash_treshold {
-            .grow(.keys.capacity * 2);
+        if .entries.len >= .slots.capacity - .slots.capacity / 4 {
+            .grow(.slots.capacity * 2);
         }
-
-        // find the existing entry
-        let slot = .find_slot(&key);
-        let entry_index = *.keys.at(slot);
-
-        if entry_index {
-            // overwrite the existing entry
-            let entry = .entries.get_mut(entry_index) else @unreachable;
+        let hash = hash_of(&key);
+        let slot = .find_slot(&key, hash);
+        let held = *.slots.at(slot) & INDEX;
+        if held != 0 {
+            // Overwrite the existing entry.
+            let entry = .entries.get_mut((held - 1) as usize) else @unreachable;
             entry.value = value;
         } else {
-            // make a new entry
             .entries.push(Pair { key, value });
-            .keys.put_at(slot, .entries.len - 1);
+            .slots.put_at(slot, (hash & TAG) | .entries.len as u64);
         }
     }
 
     /// The slot `key` is in, or the empty one it goes in: from where its hash says, on to
     /// the next while another key's there.
-    @fact result < .keys.capacity, "a slot in it"
-    fn find_slot(&self, key: &K) -> usize {
-        let mut hasher = Hasher::new();
-        Hash::hash(key, &mut hasher);
-
+    @fact result < .slots.capacity, "a slot in it"
+    fn find_slot(&self, key: &K, hash: u64) -> usize {
         // with_capacity makes at least 16 slots
-        if .keys.capacity == 0 @unreachable;
-        let mut slot = hasher.finish as usize % .keys.capacity;
-
+        if .slots.capacity == 0 @unreachable;
+        let mask = .slots.capacity - 1;
+        let mut slot = hash as usize & mask;
         loop {
-            let entry_index = *.keys.at(slot) else return slot;
-            let entry = .entries.get(entry_index) else @unreachable;
-            if entry.key != *key {
-                // collision!
-                slot = (slot + 1) % .keys.capacity;
-                continue;
+            let held = *.slots.at(slot);
+            if held == 0 {
+                return slot;
             }
-
-            break;
+            if held & TAG == hash & TAG {
+                let entry = .entries.get((held & INDEX) as usize - 1) else @unreachable;
+                if entry.key == *key {
+                    return slot;
+                }
+            }
+            slot = (slot + 1) & mask;
         }
+    }
 
+    /// The first empty slot from where `hash` says: where a key not in it goes.
+    @fact result < .slots.capacity, "a slot in it"
+    fn empty_slot(&self, hash: u64) -> usize {
+        if .slots.capacity == 0 @unreachable;
+        let mask = .slots.capacity - 1;
+        let mut slot = hash as usize & mask;
+        while *.slots.at(slot) != 0 {
+            slot = (slot + 1) & mask;
+        }
         slot
     }
+}
+
+/// `key`'s hash, as the map places it.
+fn hash_of<K: Hash>(key: &K) -> u64 {
+    let mut hasher = Hasher::new();
+    Hash::hash(key, &mut hasher);
+    hasher.finish
 }
 
 impl<K, V> Sized for Map<K, V> {

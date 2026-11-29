@@ -25,10 +25,10 @@ impl Hasher {
         }
     }
 
-     pub fn write(&mut self, n: u64) {
-        for i in 0..8 {
-            self.write((n >> (i * 8)) as u8);
-        }
+    /// All 8 bytes at once: rotated, mixed in and multiplied, as FxHash does. `finish`
+    /// mixes the bits well enough after.
+    pub fn write(&mut self, n: u64) {
+        .state = (((.state << 5) | (.state >> 59)) ^ n) * 0x517c_c1b7_2722_0a95;
     }
 }
 

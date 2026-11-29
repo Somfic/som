@@ -430,7 +430,12 @@ impl Prover<'_> {
             Expr::Binary { op, lhs, rhs }
                 if matches!(
                     op,
-                    BinOp::Add | BinOp::Subtract | BinOp::Multiply | BinOp::Divide | BinOp::Modulo
+                    BinOp::Add
+                        | BinOp::Subtract
+                        | BinOp::Multiply
+                        | BinOp::Divide
+                        | BinOp::Modulo
+                        | BinOp::BitAnd
                 ) =>
             {
                 let (a, b) = (self.range_of(lhs)?, self.range_of(rhs)?);
@@ -588,6 +593,10 @@ fn arithmetic_range(op: BinOp, a: (i128, i128), b: (i128, i128)) -> Option<(i128
         // What's left over is below the divisor, and of something not below 0, not below 0
         // either.
         BinOp::Modulo if a.0 >= 0 && b.0 > 0 => Some((0, a.1.min(b.1 - 1))),
+        // Only bits both have: of a side not below 0, from 0 to at most it. `i & 3`.
+        BinOp::BitAnd if a.0 >= 0 && b.0 >= 0 => Some((0, a.1.min(b.1))),
+        BinOp::BitAnd if a.0 >= 0 => Some((0, a.1)),
+        BinOp::BitAnd if b.0 >= 0 => Some((0, b.1)),
         _ => None,
     }
 }

@@ -1,0 +1,36 @@
+// expect: exit 20
+
+/// `n & mask` of an unsigned `n` is at most `mask`, on either side of the `&`: with
+/// `mask = len - 1` of a `len` that isn't 0, below `len`. `n & 3` is from 0 to 3. What holds
+/// each time round a `while` holds where its condition is worked out too:
+/// `while arr[slot] != 0`.
+fn pick(arr: &[i32], n: usize) -> i32 {
+    if arr.len == 0 {
+        return 0;
+    }
+    let mask = arr.len - 1;
+    let a = n & mask;
+    let b = mask & (n + 1);
+    arr[a] + arr[b]
+}
+
+@const CORNERS: [i32; 4] = [1, 2, 3, 4];
+
+fn first_empty(arr: &[i32], start: usize) -> usize {
+    if arr.len == 0 {
+        return 0;
+    }
+    let mask = arr.len - 1;
+    let mut slot = start & mask;
+    while arr[slot] != 0 {
+        slot = (slot + 1) & mask;
+    }
+    slot
+}
+
+fn main() -> i32 {
+    let arr: &[i32] = [5, 0, 7, 9];
+    // arr[2] + arr[3], then from 2 on round to the 0 at 1, then CORNERS[2].
+    let n: usize = 6;
+    pick(arr, n) + first_empty(arr, n) as i32 + CORNERS[n & 3]
+}
