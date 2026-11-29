@@ -51,7 +51,7 @@ fn only_called_externs_stay() {
 fn functions_used_as_values_stay() {
     let mir = shaken(
         "fn one() -> i32 { 1 } fn unused() -> i32 { 2 }
-         fn main() -> i32 { let f = one; 0 }",
+         fn main() -> i32 { let f = one; f() }",
     );
     assert_eq!(funcs(&mir), ["one", "main"]);
 }
