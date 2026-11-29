@@ -473,26 +473,33 @@ pub(super) fn prop_items(
     }
 }
 
-/// The functions of struct `s` that make one, giving a `Self` or a `Self?` and taking no
-/// `self`: `File::open`. With each one's name and definition.
+/// Whether `ty` is a `owner`, or one that might not be: an `owner?`, or an `owner!` that can fail.
+fn makes(a: &Analysis, owner: DefId, ty: TypeId) -> bool {
+    match a.typed.ty(ty) {
+        Ty::Struct(def, args) if a.names.lang_struct(som_lang::LangStruct::Outcome) == Some(*def) => {
+            matches!(args[..], [ok] if makes(a, owner, ok))
+        }
+        Ty::Struct(def, _) => *def == owner,
+        Ty::Optional(inner) => makes(a, owner, *inner),
+        _ => false,
+    }
+}
+
+/// The functions of struct `s` that make one, giving a `Self`, a `Self?` or a `Self!` and
+/// taking no `self`: `File::open`. With each one's name and definition.
 pub(crate) fn constructors<'a>(
     a: &'a Analysis,
     s: Id<Struct>,
     visible: &dyn Fn(DefId) -> bool,
 ) -> Vec<(&'a str, Id<Func>, DefId)> {
     let owner = a.names.strukt(s);
-    let makes = |ty: TypeId| match a.typed.ty(ty) {
-        Ty::Struct(def, _) => *def == owner,
-        Ty::Optional(inner) => matches!(a.typed.ty(*inner), Ty::Struct(def, _) if *def == owner),
-        _ => false,
-    };
     (a.names.methods_of(owner).into_iter())
         .filter(|&(_, method)| visible(method))
         .filter_map(|(name, method)| match a.names.def(method).kind {
             DefKind::Func(f) => Some((name, f, method)),
             _ => None,
         })
-        .filter(|&(_, f, _)| !takes_self(a, f) && makes(a.typed.func(f).ret))
+        .filter(|&(_, f, _)| !takes_self(a, f) && makes(a, owner, a.typed.func(f).ret))
         .collect()
 }
 
@@ -864,17 +871,17 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("main.som"),
-            "extern \"c\";\nfn main() -> i32 = c::abs(-1);\n",
+            "use som::c;\nfn main() -> i32 = c::abs(-1);\n",
         )
         .unwrap();
         std::fs::write(
             dir.join("more.som"),
-            "extern \"c\";\nfn other() -> i32 = c::abs(2);\n",
+            "use som::c;\nfn other() -> i32 = c::abs(2);\n",
         )
         .unwrap();
         let a = som_driver::analyze(&dir, &som_driver::Options::default());
         std::fs::remove_dir_all(&dir).unwrap();
-        let c = a.ast.modules.iter().position(|m| &*m.name == "c").unwrap();
+        let c = a.ast.modules.iter().position(|m| &*m.name == "som::c").unwrap();
         let labels: Vec<String> = (module_items(&a, c, Some("c"), VALUE).into_iter())
             .map(|i| i.label)
             .filter(|l| l == "c::abs")
