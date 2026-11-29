@@ -17,7 +17,7 @@ use std::sync::LazyLock;
 
 #[derive(Parser)]
 #[command(name = "som", version, about = "The som compiler", styles = STYLES)]
-#[command(after_help = "A <PATH> is a .som file, or a directory of them.")]
+#[command(after_help = "A <PATH> is a .som file, or a directory of them: the current one if left out.")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -48,6 +48,7 @@ enum Command {
     /// (`--target web`) runs in a browser: its page is served on this machine, and opened
     Run {
         /// The program: a .som file, or a directory of them
+        #[arg(default_value = ".")]
         path: PathBuf,
         #[command(flatten)]
         build: BuildArgs,
@@ -58,6 +59,7 @@ enum Command {
     /// Run a program's `@test` functions, each in a process of its own
     Test {
         /// The program: a .som file, or a directory of them
+        #[arg(default_value = ".")]
         path: PathBuf,
         #[command(flatten)]
         build: BuildArgs,
@@ -65,6 +67,7 @@ enum Command {
     /// Compile a program to an executable
     Build {
         /// The program: a .som file, or a directory of them
+        #[arg(default_value = ".")]
         path: PathBuf,
         /// Where to write the executable [default: .build/<NAME> next to the program, .build/<TRIPLE>/<NAME> for another system]
         #[arg(short, long, value_name = "FILE")]
@@ -75,13 +78,14 @@ enum Command {
     /// Check a program for errors without compiling it
     Check {
         /// The program: a .som file, or a directory of them
+        #[arg(default_value = ".")]
         path: PathBuf,
         #[command(flatten)]
         check: CheckArgs,
     },
     /// Print what a program or library lets others use, with what each function that can
     /// fail fails with spelled out. `save` saves it, and `check` compares it with what was saved
-    #[command(args_conflicts_with_subcommands = true, arg_required_else_help = true)]
+    #[command(args_conflicts_with_subcommands = true)]
     Api {
         /// The program or library: a .som file, or a directory of them
         path: Option<PathBuf>,
@@ -126,6 +130,7 @@ struct BuildArgs {
 #[derive(Args)]
 struct ApiArgs {
     /// The program or library: a .som file, or a directory of them
+    #[arg(default_value = ".")]
     path: PathBuf,
     /// Where its API is saved [default: `api.txt` in PATH, beside it for a file]
     #[arg(long, value_name = "FILE")]
@@ -445,11 +450,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
         } => match (command, path) {
             (Some(ApiCommand::Save { api }), _) => api_save(&api),
             (Some(ApiCommand::Check { api, base }), _) => api_check(&api, base.base.as_deref()),
-            (None, Some(path)) => api_print(&path, &args),
-            (None, None) => {
-                ui::error(msg!["give a path: som api PATH"]);
-                ExitCode::FAILURE
-            }
+            (None, path) => api_print(&path.unwrap_or_else(|| PathBuf::from(".")), &args),
         },
         Command::Release { command } => match command {
             ReleaseCommand::Version { api, base } => release_version(&api, base.base.as_deref()),
