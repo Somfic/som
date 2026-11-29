@@ -75,6 +75,8 @@ impl BuildError {
 pub struct BuildOptions {
     /// Called with the C compiler command line before it runs, to show it.
     pub on_command: Option<fn(&str)>,
+    /// How much the C compiler optimizes.
+    pub opt_level: toolchain::OptLevel,
 }
 
 pub fn emit_c(checked: &Checked) -> Result<String, BuildError> {
@@ -175,6 +177,7 @@ pub fn build(
     let output = toolchain.target.executable(output);
     let mut cmd = toolchain.c_command();
     cmd.args(toolchain::C_FLAGS)
+        .arg(options.opt_level.flag())
         .arg("-o")
         .arg(&output)
         .arg(&c_file);

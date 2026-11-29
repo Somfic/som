@@ -8,7 +8,7 @@ use som_base::diagnostics::{BLUE, MAUVE, PEACH, RED, Rgb, SUBTEXT0, TEAL, YELLOW
 use som_base::message;
 use som_base::message::Message;
 use som_base::{Diagnostic, msg};
-use som_driver::toolchain::{self, C_COMPILER_VAR, Target, Toolchain, Triple};
+use som_driver::toolchain::{self, C_COMPILER_VAR, OptLevel, Target, Toolchain, Triple};
 use som_driver::{BuildOptions, Checked, Error, Failed, Options};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -124,6 +124,26 @@ struct BuildArgs {
     /// Print the C compiler command before running it
     #[arg(short, long)]
     verbose: bool,
+
+    /// How much the C compiler optimizes: 0 (none), 1, 2, 3 (most), s (small), z (smallest)
+    #[arg(short = 'O', long = "optimization", value_name = "LEVEL", default_value = "1")]
+    optimization: OptLevelArg,
+}
+
+/// An `-O` level, as the C compiler's flags name them.
+#[derive(Clone, Copy)]
+struct OptLevelArg(OptLevel);
+
+impl ValueEnum for OptLevelArg {
+    fn value_variants<'a>() -> &'a [Self] {
+        static ALL: LazyLock<Vec<OptLevelArg>> =
+            LazyLock::new(|| OptLevel::ALL.into_iter().map(OptLevelArg).collect());
+        &ALL
+    }
+
+    fn to_possible_value(&self) -> Option<PossibleValue> {
+        Some(PossibleValue::new(self.0.name()))
+    }
 }
 
 /// What `som api` and `som release` work on: a program, and where its API was saved.
@@ -259,13 +279,6 @@ struct CheckArgs {
     /// each: `main.stripes.wgsl`. `wgsl=DIR` puts them in DIR; `wgsl=-` prints them all.
     #[arg(long, value_name = "STAGES", value_delimiter = ',', value_parser = EmitParser)]
     emit: Vec<Emit>,
-
-    /// Skip the optimizer: no constant folding, and unused functions are kept.
-    ///
-    /// With `--emit mir,c`, to see the program as lowering made it. Constants are still
-    /// worked out while compiling.
-    #[arg(long)]
-    no_optimize: bool,
 }
 
 /// A `--target`: one of the systems som can compile for, by name or another spelling.
@@ -922,7 +935,6 @@ fn compile(
 
     let options = Options {
         toolchain,
-        no_optimize: args.no_optimize,
         test,
         ..Options::default()
     };
@@ -1099,6 +1111,7 @@ fn build_to(checked: &Checked, output: &Path, args: &BuildArgs) -> Option<PathBu
         on_command: args
             .verbose
             .then_some(|command: &str| ui::success("running", message::command(command))),
+        opt_level: args.optimization.0,
     };
     som_driver::build(checked, output, &options)
         .map_err(|e| ui::diagnostic(&e.to_diagnostic()))

@@ -823,21 +823,28 @@ pub extern struct StackT;
 
 extern "c" from "c.h" {
     /// Remove file FILENAME.
+    @c_type("int (const char *)")
     pub fn remove(__filename: cstr) -> i32;
     /// Rename file OLD to NEW.
+    @c_type("int (const char *, const char *)")
     pub fn rename(__old: cstr, __new: cstr) -> i32;
     /// Rename file OLD relative to OLDFD to NEW relative to NEWFD.
+    @c_type("int (int, const char *, int, const char *)")
     pub fn renameat(__oldfd: i32, __old: cstr, __newfd: i32, __new: cstr) -> i32;
     /// Close STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (struct _IO_FILE *)")
     pub fn fclose(__stream: *) -> i32;
+    @c_type("struct _IO_FILE * (void)")
     pub fn tmpfile() -> *;
     /// Generate a temporary filename.
+    @c_type("char * (char *)")
     pub fn tmpnam(arg0: &mut i8) -> *;
     /// This is the reentrant variant of `tmpnam'.  The only difference is
     /// that it does not allow S to be NULL.
+    @c_type("char * (char *)")
     pub fn tmpnam_r(__s: &mut i8) -> *;
     /// Generate a unique temporary filename using up to five characters of PFX
     /// if it is not NULL.  The directory to put this file in is searched for
@@ -846,11 +853,13 @@ extern "c" from "c.h" {
     /// If not and if DIR is not NULL, that value is checked.  If that fails,
     /// P_tmpdir is tried and finally "/tmp".  The storage for the filename
     /// is allocated by `malloc'.
+    @c_type("char * (const char *, const char *)")
     pub fn tempnam(__dir: cstr, __pfx: cstr) -> *;
     /// Flush STREAM, or all streams if STREAM is NULL.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (struct _IO_FILE *)")
     pub fn fflush(__stream: *) -> i32;
     /// Faster versions when locking is not required.
     ///
@@ -858,114 +867,147 @@ extern "c" from "c.h" {
     /// cancellation point.  But due to similarity with an POSIX interface
     /// or due to the implementation it is a cancellation point and
     /// therefore not marked with __THROW.
+    @c_type("int (struct _IO_FILE *)")
     pub fn fflush_unlocked(__stream: *) -> i32;
     /// Open a file and create a new stream for it.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("struct _IO_FILE * (const char *, const char *)")
     pub fn fopen(__filename: cstr, __modes: cstr) -> *;
     /// Open a file, replacing an existing stream with it.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("struct _IO_FILE * (const char *, const char *, struct _IO_FILE *)")
     pub fn freopen(__filename: cstr, __modes: cstr, __stream: *) -> *;
     /// Create a new stream that refers to an existing system file descriptor.
+    @c_type("struct _IO_FILE * (int, const char *)")
     pub fn fdopen(__fd: i32, __modes: cstr) -> *;
     /// Create a new stream that refers to the given magic cookie,
     /// and uses the given functions for input and output.
     pub fn fopencookie(__magic_cookie: *, __modes: cstr, __io_funcs: IOCookieIoFunctionsT) -> *;
     /// Create a new stream that refers to a memory buffer.
+    @c_type("struct _IO_FILE * (void *, unsigned long, const char *)")
     pub fn fmemopen(__s: *, __len: usize, __modes: cstr) -> *;
     /// Open a stream that writes into a malloc'd buffer that is expanded as
     /// necessary.  *BUFLOC and *SIZELOC are updated with the buffer's location
     /// and the number of characters written on fflush or fclose.
+    @c_type("struct _IO_FILE * (char **, unsigned long *)")
     pub fn open_memstream(__bufloc: &mut *, __sizeloc: &mut usize) -> *;
     /// If BUF is NULL, make STREAM unbuffered.
     /// Else make it use buffer BUF, of size BUFSIZ.
+    @c_type("void (struct _IO_FILE *, char *)")
     pub fn setbuf(__stream: *, __buf: &mut i8);
     /// Make STREAM use buffering mode MODE.
     /// If BUF is not NULL, use N bytes of it for buffering;
     /// else allocate an internal buffer N bytes long.
+    @c_type("int (struct _IO_FILE *, char *, int, unsigned long)")
     pub fn setvbuf(__stream: *, __buf: &mut i8, __modes: i32, __n: usize) -> i32;
     /// If BUF is NULL, make STREAM unbuffered.
     /// Else make it use SIZE bytes of BUF for buffering.
+    @c_type("void (struct _IO_FILE *, char *, unsigned long)")
     pub fn setbuffer(__stream: *, __buf: &mut i8, __size: usize);
     /// Make STREAM line-buffered.
+    @c_type("void (struct _IO_FILE *)")
     pub fn setlinebuf(__stream: *);
     /// Write formatted output to STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (struct _IO_FILE *, const char *, ...)")
     pub fn fprintf(__stream: *, __format: cstr, ...) -> i32;
     /// Write formatted output to stdout.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (const char *, ...)")
     pub fn printf(__format: cstr, ...) -> i32;
     /// Write formatted output to S.
+    @c_type("int (char *, const char *, ...)")
     pub fn sprintf(__s: &mut i8, __format: cstr, ...) -> i32;
     /// Write formatted output to S from argument list ARG.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (struct _IO_FILE *, const char *, struct __va_list_tag *)")
     pub fn vfprintf(__s: *, __format: cstr, __arg: *) -> i32;
     /// Write formatted output to stdout from argument list ARG.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (const char *, struct __va_list_tag *)")
     pub fn vprintf(__format: cstr, __arg: *) -> i32;
     /// Write formatted output to S from argument list ARG.
+    @c_type("int (char *, const char *, struct __va_list_tag *)")
     pub fn vsprintf(__s: &mut i8, __format: cstr, __arg: *) -> i32;
     /// Maximum chars of output to write in MAXLEN.
+    @c_type("int (char *, unsigned long, const char *, ...)")
     pub fn snprintf(__s: &mut i8, __maxlen: usize, __format: cstr, ...) -> i32;
+    @c_type("int (char *, unsigned long, const char *, struct __va_list_tag *)")
     pub fn vsnprintf(__s: &mut i8, __maxlen: usize, __format: cstr, __arg: *) -> i32;
     /// Write formatted output to a string dynamically allocated with `malloc'.
     /// Store the address of the string in *PTR.
+    @c_type("int (char **, const char *, struct __va_list_tag *)")
     pub fn vasprintf(__ptr: &mut *, __f: cstr, __arg: *) -> i32;
+    @c_type("int (char **, const char *, ...)")
     pub fn asprintf(__ptr: &mut *, __fmt: cstr, ...) -> i32;
     /// Write formatted output to a file descriptor.
+    @c_type("int (int, const char *, struct __va_list_tag *)")
     pub fn vdprintf(__fd: i32, __fmt: cstr, __arg: *) -> i32;
+    @c_type("int (int, const char *, ...)")
     pub fn dprintf(__fd: i32, __fmt: cstr, ...) -> i32;
     /// Read formatted input from STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (struct _IO_FILE *, const char *, ...)")
     pub fn fscanf(__stream: *, __format: cstr, ...) -> i32;
     /// Read formatted input from stdin.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (const char *, ...)")
     pub fn scanf(__format: cstr, ...) -> i32;
     /// Read formatted input from S.
+    @c_type("int (const char *, const char *, ...)")
     pub fn sscanf(__s: cstr, __format: cstr, ...) -> i32;
     /// Read formatted input from S into argument list ARG.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (struct _IO_FILE *, const char *, struct __va_list_tag *)")
     pub fn vfscanf(__s: *, __format: cstr, __arg: *) -> i32;
     /// Read formatted input from stdin into argument list ARG.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (const char *, struct __va_list_tag *)")
     pub fn vscanf(__format: cstr, __arg: *) -> i32;
     /// Read formatted input from S into argument list ARG.
+    @c_type("int (const char *, const char *, struct __va_list_tag *)")
     pub fn vsscanf(__s: cstr, __format: cstr, __arg: *) -> i32;
     /// Read a character from STREAM.
     ///
     /// These functions are possible cancellation points and therefore not
     /// marked with __THROW.
+    @c_type("int (struct _IO_FILE *)")
     pub fn fgetc(__stream: *) -> i32;
+    @c_type("int (struct _IO_FILE *)")
     pub fn getc(__stream: *) -> i32;
     /// Read a character from stdin.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (void)")
     pub fn getchar() -> i32;
     /// These are defined in POSIX.1:1996.
     ///
     /// These functions are possible cancellation points and therefore not
     /// marked with __THROW.
+    @c_type("int (struct _IO_FILE *)")
     pub fn getc_unlocked(__stream: *) -> i32;
+    @c_type("int (void)")
     pub fn getchar_unlocked() -> i32;
     /// Faster version when locking is not necessary.
     ///
@@ -973,17 +1015,21 @@ extern "c" from "c.h" {
     /// cancellation point.  But due to similarity with an POSIX interface
     /// or due to the implementation it is a cancellation point and
     /// therefore not marked with __THROW.
+    @c_type("int (struct _IO_FILE *)")
     pub fn fgetc_unlocked(__stream: *) -> i32;
     /// Write a character to STREAM.
     ///
     /// These functions are possible cancellation points and therefore not
     /// marked with __THROW.
+    @c_type("int (int, struct _IO_FILE *)")
     pub fn fputc(__c: i32, __stream: *) -> i32;
+    @c_type("int (int, struct _IO_FILE *)")
     pub fn putc(__c: i32, __stream: *) -> i32;
     /// Write a character to stdout.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (int)")
     pub fn putchar(__c: i32) -> i32;
     /// Faster version when locking is not necessary.
     ///
@@ -991,49 +1037,62 @@ extern "c" from "c.h" {
     /// cancellation point.  But due to similarity with an POSIX interface
     /// or due to the implementation it is a cancellation point and
     /// therefore not marked with __THROW.
+    @c_type("int (int, struct _IO_FILE *)")
     pub fn fputc_unlocked(__c: i32, __stream: *) -> i32;
     /// These are defined in POSIX.1:1996.
     ///
     /// These functions are possible cancellation points and therefore not
     /// marked with __THROW.
+    @c_type("int (int, struct _IO_FILE *)")
     pub fn putc_unlocked(__c: i32, __stream: *) -> i32;
+    @c_type("int (int)")
     pub fn putchar_unlocked(__c: i32) -> i32;
     /// Get a word (int) from STREAM.
+    @c_type("int (struct _IO_FILE *)")
     pub fn getw(__stream: *) -> i32;
     /// Write a word (int) to STREAM.
+    @c_type("int (int, struct _IO_FILE *)")
     pub fn putw(__w: i32, __stream: *) -> i32;
     /// Get a newline-terminated string of finite length from STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("char * (char *, int, struct _IO_FILE *)")
     pub fn fgets(__s: &mut i8, __n: i32, __stream: *) -> *;
+    @c_type("long (char **, unsigned long *, int, struct _IO_FILE *)")
     pub fn getdelim(__lineptr: &mut *, __n: &mut usize, __delimiter: i32, __stream: *) -> isize;
     /// Like `getdelim', but reads up to a newline.
+    @c_type("long (char **, unsigned long *, struct _IO_FILE *)")
     pub fn getline(__lineptr: &mut *, __n: &mut usize, __stream: *) -> isize;
     /// Write a string to STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (const char *, struct _IO_FILE *)")
     pub fn fputs(__s: cstr, __stream: *) -> i32;
     /// Write a string, followed by a newline, to stdout.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (const char *)")
     pub fn puts(__s: cstr) -> i32;
     /// Push a character back onto the input buffer of STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (int, struct _IO_FILE *)")
     pub fn ungetc(__c: i32, __stream: *) -> i32;
     /// Read chunks of generic data from STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("unsigned long (void *, unsigned long, unsigned long, struct _IO_FILE *)")
     pub fn fread(__ptr: *, __size: usize, __n: usize, __stream: *) -> usize;
     /// Write chunks of generic data to STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("unsigned long (const void *, unsigned long, unsigned long, struct _IO_FILE *)")
     pub fn fwrite(__ptr: *, __size: usize, __n: usize, __s: *) -> usize;
     /// Faster versions when locking is not necessary.
     ///
@@ -1041,277 +1100,388 @@ extern "c" from "c.h" {
     /// cancellation point.  But due to similarity with an POSIX interface
     /// or due to the implementation they are cancellation points and
     /// therefore not marked with __THROW.
+    @c_type("unsigned long (void *, unsigned long, unsigned long, struct _IO_FILE *)")
     pub fn fread_unlocked(__ptr: *, __size: usize, __n: usize, __stream: *) -> usize;
+    @c_type("unsigned long (const void *, unsigned long, unsigned long, struct _IO_FILE *)")
     pub fn fwrite_unlocked(__ptr: *, __size: usize, __n: usize, __stream: *) -> usize;
     /// Seek to a certain position on STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (struct _IO_FILE *, long, int)")
     pub fn fseek(__stream: *, __off: i64, __whence: i32) -> i32;
     /// Return the current position of STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("long (struct _IO_FILE *)")
     pub fn ftell(__stream: *) -> i64;
     /// Rewind to the beginning of STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("void (struct _IO_FILE *)")
     pub fn rewind(__stream: *);
     /// Seek to a certain position on STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (struct _IO_FILE *, long, int)")
     pub fn fseeko(__stream: *, __off: i64, __whence: i32) -> i32;
     /// Return the current position of STREAM.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("long (struct _IO_FILE *)")
     pub fn ftello(__stream: *) -> i64;
     /// Get STREAM's position.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (struct _IO_FILE *, struct _G_fpos_t *)")
     pub fn fgetpos(__stream: *, __pos: *) -> i32;
     /// Set STREAM's position.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (struct _IO_FILE *, const struct _G_fpos_t *)")
     pub fn fsetpos(__stream: *, __pos: *) -> i32;
     /// Clear the error and EOF indicators for STREAM.
+    @c_type("void (struct _IO_FILE *)")
     pub fn clearerr(__stream: *);
     /// Return the EOF indicator for STREAM.
+    @c_type("int (struct _IO_FILE *)")
     pub fn feof(__stream: *) -> i32;
     /// Return the error indicator for STREAM.
+    @c_type("int (struct _IO_FILE *)")
     pub fn ferror(__stream: *) -> i32;
     /// Faster versions when locking is not required.
+    @c_type("void (struct _IO_FILE *)")
     pub fn clearerr_unlocked(__stream: *);
+    @c_type("int (struct _IO_FILE *)")
     pub fn feof_unlocked(__stream: *) -> i32;
+    @c_type("int (struct _IO_FILE *)")
     pub fn ferror_unlocked(__stream: *) -> i32;
     /// Print a message describing the meaning of the value of errno.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("void (const char *)")
     pub fn perror(__s: cstr);
     /// Return the system file descriptor for STREAM.
+    @c_type("int (struct _IO_FILE *)")
     pub fn fileno(__stream: *) -> i32;
     /// Faster version when locking is not required.
+    @c_type("int (struct _IO_FILE *)")
     pub fn fileno_unlocked(__stream: *) -> i32;
     /// Close a stream opened by popen and return the status of its child.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (struct _IO_FILE *)")
     pub fn pclose(__stream: *) -> i32;
     /// Create a new stream connected to a pipe running the given command.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("struct _IO_FILE * (const char *, const char *)")
     pub fn popen(__command: cstr, __modes: cstr) -> *;
     /// Return the name of the controlling terminal.
+    @c_type("char * (char *)")
     pub fn ctermid(__s: &mut i8) -> *;
     /// Acquire ownership of STREAM.
+    @c_type("void (struct _IO_FILE *)")
     pub fn flockfile(__stream: *);
     /// Try to acquire ownership of STREAM but do not block if it is not
     /// possible.
+    @c_type("int (struct _IO_FILE *)")
     pub fn ftrylockfile(__stream: *) -> i32;
     /// Relinquish the ownership granted for STREAM.
+    @c_type("void (struct _IO_FILE *)")
     pub fn funlockfile(__stream: *);
     /// Convert a string to a floating-point number.
+    @c_type("double (const char *)")
     pub fn atof(__nptr: cstr) -> f64;
     /// Convert a string to an integer.
+    @c_type("int (const char *)")
     pub fn atoi(__nptr: cstr) -> i32;
     /// Convert a string to a long integer.
+    @c_type("long (const char *)")
     pub fn atol(__nptr: cstr) -> i64;
     /// Convert a string to a long long integer.
+    @c_type("long long (const char *)")
     pub fn atoll(__nptr: cstr) -> i64;
     /// Convert a string to a floating-point number.
+    @c_type("double (const char *, char **)")
     pub fn strtod(__nptr: cstr, __endptr: &mut *) -> f64;
     /// Likewise for `float' and `long double' sizes of floating-point numbers.
+    @c_type("float (const char *, char **)")
     pub fn strtof(__nptr: cstr, __endptr: &mut *) -> f32;
     /// Convert a string to a long integer.
+    @c_type("long (const char *, char **, int)")
     pub fn strtol(__nptr: cstr, __endptr: &mut *, __base: i32) -> i64;
     /// Convert a string to an unsigned long integer.
+    @c_type("unsigned long (const char *, char **, int)")
     pub fn strtoul(__nptr: cstr, __endptr: &mut *, __base: i32) -> u64;
+    @c_type("long long (const char *, char **, int)")
     pub fn strtoq(__nptr: cstr, __endptr: &mut *, __base: i32) -> i64;
+    @c_type("unsigned long long (const char *, char **, int)")
     pub fn strtouq(__nptr: cstr, __endptr: &mut *, __base: i32) -> u64;
+    @c_type("long long (const char *, char **, int)")
     pub fn strtoll(__nptr: cstr, __endptr: &mut *, __base: i32) -> i64;
+    @c_type("unsigned long long (const char *, char **, int)")
     pub fn strtoull(__nptr: cstr, __endptr: &mut *, __base: i32) -> u64;
     /// Convert N to base 64 using the digits "./0-9A-Za-z", least-significant
     /// digit first.  Returns a pointer to static storage overwritten by the
     /// next call.
+    @c_type("char * (long)")
     pub fn l64a(__n: i64) -> *;
     /// Read a number from a string S in base 64 as above.
+    @c_type("long (const char *)")
     pub fn a64l(__s: cstr) -> i64;
+    @c_type("int (int, struct fd_set *, struct fd_set *, struct fd_set *, struct timeval *)")
     pub fn select(__nfds: i32, __readfds: FdSet, __writefds: FdSet, __exceptfds: FdSet, __timeout: &mut Timeval) -> i32;
+    @c_type("int (int, struct fd_set *, struct fd_set *, struct fd_set *, const struct timespec *, const struct __sigset_t *)")
     pub fn pselect(__nfds: i32, __readfds: FdSet, __writefds: FdSet, __exceptfds: FdSet, __timeout: &Timespec, __sigmask: *) -> i32;
     /// Return a random long integer between 0 and 2^31-1 inclusive.
+    @c_type("long (void)")
     pub fn random() -> i64;
     /// Seed the random number generator with the given number.
+    @c_type("void (unsigned int)")
     pub fn srandom(__seed: u32);
     /// Initialize the random number generator to use state buffer STATEBUF,
     /// of length STATELEN, and seed it with SEED.  Optimal lengths are 8, 16,
     /// 32, 64, 128 and 256, the bigger the better; values less than 8 will
     /// cause an error and values greater than 256 will be rounded down.
+    @c_type("char * (unsigned int, char *, unsigned long)")
     pub fn initstate(__seed: u32, __statebuf: &mut i8, __statelen: usize) -> *;
     /// Switch the random number generator to state buffer STATEBUF,
     /// which should have been previously initialized by `initstate'.
+    @c_type("char * (char *)")
     pub fn setstate(__statebuf: &mut i8) -> *;
+    @c_type("int (struct random_data *, int *)")
     pub fn random_r(__buf: &mut RandomData, __result: &mut i32) -> i32;
+    @c_type("int (unsigned int, struct random_data *)")
     pub fn srandom_r(__seed: u32, __buf: &mut RandomData) -> i32;
+    @c_type("int (unsigned int, char *, unsigned long, struct random_data *)")
     pub fn initstate_r(__seed: u32, __statebuf: &mut i8, __statelen: usize, __buf: &mut RandomData) -> i32;
+    @c_type("int (char *, struct random_data *)")
     pub fn setstate_r(__statebuf: &mut i8, __buf: &mut RandomData) -> i32;
     /// Return a random integer between 0 and RAND_MAX inclusive.
+    @c_type("int (void)")
     pub fn rand() -> i32;
     /// Seed the random number generator with the given number.
+    @c_type("void (unsigned int)")
     pub fn srand(__seed: u32);
     /// Reentrant interface according to POSIX.1.
+    @c_type("int (unsigned int *)")
     pub fn rand_r(__seed: &mut u32) -> i32;
     /// Return non-negative, double-precision floating-point value in [0.0,1.0).
+    @c_type("double (void)")
     pub fn drand48() -> f64;
+    @c_type("double (unsigned short *)")
     pub fn erand48(__xsubi: &mut u16) -> f64;
     /// Return non-negative, long integer in [0,2^31).
+    @c_type("long (void)")
     pub fn lrand48() -> i64;
+    @c_type("long (unsigned short *)")
     pub fn nrand48(__xsubi: &mut u16) -> i64;
     /// Return signed, long integers in [-2^31,2^31).
+    @c_type("long (void)")
     pub fn mrand48() -> i64;
+    @c_type("long (unsigned short *)")
     pub fn jrand48(__xsubi: &mut u16) -> i64;
     /// Seed random number generator.
+    @c_type("void (long)")
     pub fn srand48(__seedval: i64);
+    @c_type("unsigned short * (unsigned short *)")
     pub fn seed48(__seed16v: &mut u16) -> *;
+    @c_type("void (unsigned short *)")
     pub fn lcong48(__param: &mut u16);
     /// Return non-negative, double-precision floating-point value in [0.0,1.0).
+    @c_type("int (struct drand48_data *, double *)")
     pub fn drand48_r(__buffer: *, __result: &mut f64) -> i32;
+    @c_type("int (unsigned short *, struct drand48_data *, double *)")
     pub fn erand48_r(__xsubi: &mut u16, __buffer: *, __result: &mut f64) -> i32;
     /// Return non-negative, long integer in [0,2^31).
+    @c_type("int (struct drand48_data *, long *)")
     pub fn lrand48_r(__buffer: *, __result: &mut i64) -> i32;
+    @c_type("int (unsigned short *, struct drand48_data *, long *)")
     pub fn nrand48_r(__xsubi: &mut u16, __buffer: *, __result: &mut i64) -> i32;
     /// Return signed, long integers in [-2^31,2^31).
+    @c_type("int (struct drand48_data *, long *)")
     pub fn mrand48_r(__buffer: *, __result: &mut i64) -> i32;
+    @c_type("int (unsigned short *, struct drand48_data *, long *)")
     pub fn jrand48_r(__xsubi: &mut u16, __buffer: *, __result: &mut i64) -> i32;
     /// Seed random number generator.
+    @c_type("int (long, struct drand48_data *)")
     pub fn srand48_r(__seedval: i64, __buffer: *) -> i32;
+    @c_type("int (unsigned short *, struct drand48_data *)")
     pub fn seed48_r(__seed16v: &mut u16, __buffer: *) -> i32;
+    @c_type("int (unsigned short *, struct drand48_data *)")
     pub fn lcong48_r(__param: &mut u16, __buffer: *) -> i32;
     /// Allocate SIZE bytes of memory.
+    @c_type("void * (unsigned long)")
     pub fn malloc(__size: usize) -> *;
     /// Allocate NMEMB elements of SIZE bytes each, all initialized to 0.
+    @c_type("void * (unsigned long, unsigned long)")
     pub fn calloc(__nmemb: usize, __size: usize) -> *;
     /// __attribute_malloc__ is not used, because if realloc returns
     /// the same pointer that was passed to it, aliasing needs to be allowed
     /// between objects pointed by the old and new pointers.
+    @c_type("void * (void *, unsigned long)")
     pub fn realloc(__ptr: *, __size: usize) -> *;
     /// Free a block allocated by `malloc', `realloc' or `calloc'.
+    @c_type("void (void *)")
     pub fn free(__ptr: *);
     /// __attribute_malloc__ is not used, because if reallocarray returns
     /// the same pointer that was passed to it, aliasing needs to be allowed
     /// between objects pointed by the old and new pointers.
+    @c_type("void * (void *, unsigned long, unsigned long)")
     pub fn reallocarray(__ptr: *, __nmemb: usize, __size: usize) -> *;
     /// Allocate a block that will be freed when the calling function exits.
+    @c_type("void * (unsigned long)")
     pub fn alloca(__size: usize) -> *;
     /// Allocate SIZE bytes on a page boundary.  The storage cannot be freed.
+    @c_type("void * (unsigned long)")
     pub fn valloc(__size: usize) -> *;
     /// Allocate memory of SIZE bytes with an alignment of ALIGNMENT.
+    @c_type("int (void **, unsigned long, unsigned long)")
     pub fn posix_memalign(__memptr: &mut *, __alignment: usize, __size: usize) -> i32;
     /// ISO C variant of aligned allocation.
+    @c_type("void * (unsigned long, unsigned long)")
     pub fn aligned_alloc(__alignment: usize, __size: usize) -> *;
     /// Abort execution and generate a core-dump.
+    @c_type("void (void)")
     pub fn abort();
     /// Register a function to be called when `exit' is called.
-    pub fn atexit(__func: *) -> i32;
-    pub fn at_quick_exit(__func: *) -> i32;
+    @c_type("int (void (*)(void))")
+    pub fn atexit(__func: fn()) -> i32;
+    @c_type("int (void (*)(void))")
+    pub fn at_quick_exit(__func: fn()) -> i32;
     /// Register a function to be called with the status
     /// given to `exit' and the given argument.
-    pub fn on_exit(__func: *, __arg: *) -> i32;
+    @c_type("int (void (*)(int, void *), void *)")
+    pub fn on_exit(__func: fn(i32, *), __arg: *) -> i32;
     /// Call all functions registered with `atexit' and `on_exit',
     /// in the reverse of the order in which they were registered,
     /// perform stdio cleanup, and terminate program execution with STATUS.
+    @c_type("void (int)")
     pub fn exit(__status: i32);
     /// Call all functions registered with `at_quick_exit' in the reverse
     /// of the order in which they were registered and terminate program
     /// execution with STATUS.
+    @c_type("void (int)")
     pub fn quick_exit(__status: i32);
     /// Return the value of envariable NAME, or NULL if it doesn't exist.
+    @c_type("char * (const char *)")
     pub fn getenv(__name: cstr) -> *;
     /// Put STRING, which is of the form "NAME=VALUE", in the environment.
     /// If there is no `=', remove NAME from the environment.
+    @c_type("int (char *)")
     pub fn putenv(__string: &mut i8) -> i32;
     /// Set NAME to VALUE in the environment.
     /// If REPLACE is nonzero, overwrite an existing value.
+    @c_type("int (const char *, const char *, int)")
     pub fn setenv(__name: cstr, __value: cstr, __replace: i32) -> i32;
     /// Remove the variable NAME from the environment.
+    @c_type("int (const char *)")
     pub fn unsetenv(__name: cstr) -> i32;
     /// The `clearenv' was planned to be added to POSIX.1 but probably
     /// never made it.  Nevertheless the POSIX.9 standard (POSIX bindings
     /// for Fortran 77) requires this function.
+    @c_type("int (void)")
     pub fn clearenv() -> i32;
     /// Generate a unique temporary file name from TEMPLATE.
     /// The last six characters of TEMPLATE must be "XXXXXX";
     /// they are replaced with a string that makes the file name unique.
     /// Always returns TEMPLATE, it's either a temporary file name or a null
     /// string if it cannot get a unique file name.
+    @c_type("char * (char *)")
     pub fn mktemp(__template: &mut i8) -> *;
+    @c_type("int (char *)")
     pub fn mkstemp(__template: &mut i8) -> i32;
+    @c_type("int (char *, int)")
     pub fn mkstemps(__template: &mut i8, __suffixlen: i32) -> i32;
     /// Create a unique temporary directory from TEMPLATE.
     /// The last six characters of TEMPLATE must be "XXXXXX";
     /// they are replaced with a string that makes the directory name unique.
     /// Returns TEMPLATE, or a null pointer if it cannot get a unique name.
     /// The directory is created mode 700.
+    @c_type("char * (char *)")
     pub fn mkdtemp(__template: &mut i8) -> *;
     /// Execute the given line as a shell command.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("int (const char *)")
     pub fn system(__command: cstr) -> i32;
     /// Return the canonical absolute name of file NAME.  If RESOLVED is
     /// null, the result is malloc'd; otherwise, if the canonical name is
     /// PATH_MAX chars or more, returns null with `errno' set to
     /// ENAMETOOLONG; if the name fits in fewer than PATH_MAX chars,
     /// returns the name in RESOLVED.
+    @c_type("char * (const char *, char *)")
     pub fn realpath(__name: cstr, __resolved: &mut i8) -> *;
     /// Do a binary search for KEY in BASE, which consists of NMEMB elements
     /// of SIZE bytes each, using COMPAR to perform the comparisons.
-    pub fn bsearch(__key: *, __base: *, __nmemb: usize, __size: usize, __compar: *) -> *;
+    @c_type("void * (const void *, const void *, unsigned long, unsigned long, int (*)(const void *, const void *))")
+    pub fn bsearch(__key: *, __base: *, __nmemb: usize, __size: usize, __compar: fn(*, *) -> i32) -> *;
     /// Sort NMEMB elements of BASE, of SIZE bytes each,
     /// using COMPAR to perform the comparisons.
-    pub fn qsort(__base: *, __nmemb: usize, __size: usize, __compar: *);
+    @c_type("void (void *, unsigned long, unsigned long, int (*)(const void *, const void *))")
+    pub fn qsort(__base: *, __nmemb: usize, __size: usize, __compar: fn(*, *) -> i32);
     /// Return the absolute value of X.
+    @c_type("int (int)")
     pub fn abs(__x: i32) -> i32;
+    @c_type("long (long)")
     pub fn labs(__x: i64) -> i64;
+    @c_type("long long (long long)")
     pub fn llabs(__x: i64) -> i64;
     /// Convert VALUE to a string with NDIGIT digits and return a pointer to
     /// this.  Set *DECPT with the position of the decimal character and *SIGN
     /// with the sign of the number.
+    @c_type("char * (double, int, int *, int *)")
     pub fn ecvt(__value: f64, __ndigit: i32, __decpt: &mut i32, __sign: &mut i32) -> *;
     /// Convert VALUE to a string rounded to NDIGIT decimal digits.  Set *DECPT
     /// with the position of the decimal character and *SIGN with the sign of
     /// the number.
+    @c_type("char * (double, int, int *, int *)")
     pub fn fcvt(__value: f64, __ndigit: i32, __decpt: &mut i32, __sign: &mut i32) -> *;
     /// If possible convert VALUE to a string with NDIGIT significant digits.
     /// Otherwise use exponential representation.  The resulting string will
     /// be written to BUF.
+    @c_type("char * (double, int, char *)")
     pub fn gcvt(__value: f64, __ndigit: i32, __buf: &mut i8) -> *;
     /// Reentrant version of the functions above which provide their own
     /// buffers.
+    @c_type("int (double, int, int *, int *, char *, unsigned long)")
     pub fn ecvt_r(__value: f64, __ndigit: i32, __decpt: &mut i32, __sign: &mut i32, __buf: &mut i8, __len: usize) -> i32;
+    @c_type("int (double, int, int *, int *, char *, unsigned long)")
     pub fn fcvt_r(__value: f64, __ndigit: i32, __decpt: &mut i32, __sign: &mut i32, __buf: &mut i8, __len: usize) -> i32;
     /// Return the length of the multibyte character
     /// in S, which is no longer than N.
+    @c_type("int (const char *, unsigned long)")
     pub fn mblen(__s: cstr, __n: usize) -> i32;
     /// Return the length of the given multibyte character,
     /// putting its `wchar_t' representation in *PWC.
+    @c_type("int (int *, const char *, unsigned long)")
     pub fn mbtowc(__pwc: &mut i32, __s: cstr, __n: usize) -> i32;
     /// Put the multibyte character represented
     /// by WCHAR in S, returning its length.
+    @c_type("int (char *, int)")
     pub fn wctomb(__s: &mut i8, __wchar: i32) -> i32;
     /// Convert a multibyte string to a wide char string.
+    @c_type("unsigned long (int *, const char *, unsigned long)")
     pub fn mbstowcs(__pwcs: &mut i32, __s: cstr, __n: usize) -> usize;
     /// Convert a wide char string to multibyte string.
+    @c_type("unsigned long (char *, const int *, unsigned long)")
     pub fn wcstombs(__s: &mut i8, __pwcs: &i32, __n: usize) -> usize;
     /// Determine whether the string value of RESPONSE matches the affirmation
     /// or negative response expression as specified by the LC_MESSAGES category
     /// in the program's current locale.  Returns 1 if affirmative, 0 if
     /// negative, and -1 if not matching.
+    @c_type("int (const char *)")
     pub fn rpmatch(__response: cstr) -> i32;
     /// Parse comma separated suboption from *OPTIONP and match against
     /// strings in TOKENS.  If found return index and set *VALUEP to
@@ -1319,386 +1489,648 @@ extern "c" from "c.h" {
     /// not part of TOKENS return in *VALUEP beginning of unknown
     /// suboption.  On exit *OPTIONP is set to the beginning of the next
     /// token or at the terminating NUL character.
+    @c_type("int (char **, char *const *, char **)")
     pub fn getsubopt(__optionp: &mut *, __tokens: *, __valuep: &mut *) -> i32;
     /// Put the 1 minute, 5 minute and 15 minute load averages into the first
     /// NELEM elements of LOADAVG.  Return the number written (never more than
     /// three, but may be less than NELEM), or -1 if an error occurred.
+    @c_type("int (double *, int)")
     pub fn getloadavg(__loadavg: &mut f64, __nelem: i32) -> i32;
     /// Copy N bytes of SRC to DEST.
+    @c_type("void * (void *, const void *, unsigned long)")
     pub fn memcpy(__dest: *, __src: *, __n: usize) -> *;
     /// Copy N bytes of SRC to DEST, guaranteeing
     /// correct behavior for overlapping strings.
+    @c_type("void * (void *, const void *, unsigned long)")
     pub fn memmove(__dest: *, __src: *, __n: usize) -> *;
+    @c_type("void * (void *, const void *, int, unsigned long)")
     pub fn memccpy(__dest: *, __src: *, __c: i32, __n: usize) -> *;
     /// Set N bytes of S to C.
+    @c_type("void * (void *, int, unsigned long)")
     pub fn memset(__s: *, __c: i32, __n: usize) -> *;
     /// Like memset, but the compiler will not delete a call to this
     /// function, even if S is dead after the call.
+    @c_type("void * (void *, int, unsigned long)")
     pub fn memset_explicit(__s: *, __c: i32, __n: usize) -> *;
     /// Compare N bytes of S1 and S2.
+    @c_type("int (const void *, const void *, unsigned long)")
     pub fn memcmp(__s1: *, __s2: *, __n: usize) -> i32;
+    @c_type("void * (const void *, int, unsigned long)")
     pub fn memchr(__s: *, __c: i32, __n: usize) -> *;
     /// Copy SRC to DEST.
+    @c_type("char * (char *, const char *)")
     pub fn strcpy(__dest: &mut i8, __src: cstr) -> *;
     /// Copy no more than N characters of SRC to DEST.
+    @c_type("char * (char *, const char *, unsigned long)")
     pub fn strncpy(__dest: &mut i8, __src: cstr, __n: usize) -> *;
     /// Append SRC onto DEST.
+    @c_type("char * (char *, const char *)")
     pub fn strcat(__dest: &mut i8, __src: cstr) -> *;
     /// Append no more than N characters from SRC onto DEST.
+    @c_type("char * (char *, const char *, unsigned long)")
     pub fn strncat(__dest: &mut i8, __src: cstr, __n: usize) -> *;
     /// Compare S1 and S2.
+    @c_type("int (const char *, const char *)")
     pub fn strcmp(__s1: cstr, __s2: cstr) -> i32;
     /// Compare N characters of S1 and S2.
+    @c_type("int (const char *, const char *, unsigned long)")
     pub fn strncmp(__s1: cstr, __s2: cstr, __n: usize) -> i32;
     /// Compare the collated forms of S1 and S2.
+    @c_type("int (const char *, const char *)")
     pub fn strcoll(__s1: cstr, __s2: cstr) -> i32;
     /// Put a transformation of SRC into no more than N bytes of DEST.
+    @c_type("unsigned long (char *, const char *, unsigned long)")
     pub fn strxfrm(__dest: &mut i8, __src: cstr, __n: usize) -> usize;
     /// Compare the collated forms of S1 and S2, using sorting rules from L.
+    @c_type("int (const char *, const char *, struct __locale_struct *)")
     pub fn strcoll_l(__s1: cstr, __s2: cstr, __l: *) -> i32;
     /// Put a transformation of SRC into no more than N bytes of DEST,
     /// using sorting rules from L.
+    @c_type("unsigned long (char *, const char *, unsigned long, struct __locale_struct *)")
     pub fn strxfrm_l(__dest: &mut i8, __src: cstr, __n: usize, __l: *) -> usize;
     /// Duplicate S, returning an identical malloc'd string.
+    @c_type("char * (const char *)")
     pub fn strdup(__s: cstr) -> *;
+    @c_type("char * (const char *, unsigned long)")
     pub fn strndup(__string: cstr, __n: usize) -> *;
+    @c_type("char * (const char *, int)")
     pub fn strchr(__s: cstr, __c: i32) -> *;
+    @c_type("char * (const char *, int)")
     pub fn strrchr(__s: cstr, __c: i32) -> *;
+    @c_type("char * (const char *, int)")
     pub fn strchrnul(__s: cstr, __c: i32) -> *;
     /// Return the length of the initial segment of S which
     /// consists entirely of characters not in REJECT.
+    @c_type("unsigned long (const char *, const char *)")
     pub fn strcspn(__s: cstr, __reject: cstr) -> usize;
     /// Return the length of the initial segment of S which
     /// consists entirely of characters in ACCEPT.
+    @c_type("unsigned long (const char *, const char *)")
     pub fn strspn(__s: cstr, __accept: cstr) -> usize;
+    @c_type("char * (const char *, const char *)")
     pub fn strpbrk(__s: cstr, __accept: cstr) -> *;
+    @c_type("char * (const char *, const char *)")
     pub fn strstr(__haystack: cstr, __needle: cstr) -> *;
     /// Divide S into tokens separated by characters in DELIM.
+    @c_type("char * (char *, const char *)")
     pub fn strtok(__s: &mut i8, __delim: cstr) -> *;
+    @c_type("char * (char *, const char *, char **)")
     pub fn strtok_r(__s: &mut i8, __delim: cstr, __save_ptr: &mut *) -> *;
+    @c_type("char * (const char *, const char *)")
     pub fn strcasestr(__haystack: cstr, __needle: cstr) -> *;
     /// Find the first occurrence of NEEDLE in HAYSTACK.
     /// NEEDLE is NEEDLELEN bytes long;
     /// HAYSTACK is HAYSTACKLEN bytes long.
+    @c_type("void * (const void *, unsigned long, const void *, unsigned long)")
     pub fn memmem(__haystack: *, __haystacklen: usize, __needle: *, __needlelen: usize) -> *;
+    @c_type("void * (void *, const void *, unsigned long)")
     pub fn mempcpy(__dest: *, __src: *, __n: usize) -> *;
     /// Return the length of S.
+    @c_type("unsigned long (const char *)")
     pub fn strlen(__s: cstr) -> usize;
     /// Find the length of STRING, but scan at most MAXLEN characters.
     /// If no '\0' terminator is found in that many characters, return MAXLEN.
+    @c_type("unsigned long (const char *, unsigned long)")
     pub fn strnlen(__string: cstr, __maxlen: usize) -> usize;
     /// Return a string describing the meaning of the `errno' code in ERRNUM.
+    @c_type("char * (int)")
     pub fn strerror(__errnum: i32) -> *;
+    @c_type("int (int, char *, unsigned long)")
     pub fn strerror_r(__errnum: i32, __buf: &mut i8, __buflen: usize) -> i32;
     /// Translate error number to string according to the locale L.
+    @c_type("char * (int, struct __locale_struct *)")
     pub fn strerror_l(__errnum: i32, __l: *) -> *;
     /// Compare N bytes of S1 and S2 (same as memcmp).
+    @c_type("int (const void *, const void *, unsigned long)")
     pub fn bcmp(__s1: *, __s2: *, __n: usize) -> i32;
     /// Copy N bytes of SRC to DEST (like memmove, but args reversed).
+    @c_type("void (const void *, void *, unsigned long)")
     pub fn bcopy(__src: *, __dest: *, __n: usize);
     /// Set N bytes of S to 0.
+    @c_type("void (void *, unsigned long)")
     pub fn bzero(__s: *, __n: usize);
+    @c_type("char * (const char *, int)")
     pub fn index(__s: cstr, __c: i32) -> *;
+    @c_type("char * (const char *, int)")
     pub fn rindex(__s: cstr, __c: i32) -> *;
     /// Return the position of the first bit set in I, or 0 if none are set.
     /// The least-significant bit is position 1, the most-significant 32.
+    @c_type("int (int)")
     pub fn ffs(__i: i32) -> i32;
+    @c_type("int (long)")
     pub fn ffsl(__l: i64) -> i32;
+    @c_type("int (long long)")
     pub fn ffsll(__ll: i64) -> i32;
     /// Compare S1 and S2, ignoring case.
+    @c_type("int (const char *, const char *)")
     pub fn strcasecmp(__s1: cstr, __s2: cstr) -> i32;
     /// Compare no more than N chars of S1 and S2, ignoring case.
+    @c_type("int (const char *, const char *, unsigned long)")
     pub fn strncasecmp(__s1: cstr, __s2: cstr, __n: usize) -> i32;
     /// Compare S1 and S2, ignoring case, using collation rules from LOC.
+    @c_type("int (const char *, const char *, struct __locale_struct *)")
     pub fn strcasecmp_l(__s1: cstr, __s2: cstr, __loc: *) -> i32;
     /// Compare no more than N chars of S1 and S2, ignoring case, using
     /// collation rules from LOC.
+    @c_type("int (const char *, const char *, unsigned long, struct __locale_struct *)")
     pub fn strncasecmp_l(__s1: cstr, __s2: cstr, __n: usize, __loc: *) -> i32;
     /// Set N bytes of S to 0.  The compiler will not delete a call to this
     /// function, even if S is dead after the call.
+    @c_type("void (void *, unsigned long)")
     pub fn explicit_bzero(__s: *, __n: usize);
     /// Return the next DELIM-delimited token from *STRINGP,
     /// terminating it with a '\0', and update *STRINGP to point past it.
+    @c_type("char * (char **, const char *)")
     pub fn strsep(__stringp: &mut *, __delim: cstr) -> *;
     /// Return a string describing the meaning of the signal number in SIG.
+    @c_type("char * (int)")
     pub fn strsignal(__sig: i32) -> *;
+    @c_type("char * (char *, const char *)")
     pub fn stpcpy(__dest: &mut i8, __src: cstr) -> *;
+    @c_type("char * (char *, const char *, unsigned long)")
     pub fn stpncpy(__dest: &mut i8, __src: cstr, __n: usize) -> *;
+    @c_type("double (double)")
     pub fn acos(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn asin(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn atan(__x: f64) -> f64;
+    @c_type("double (double, double)")
     pub fn atan2(__y: f64, __x: f64) -> f64;
+    @c_type("double (double)")
     pub fn cos(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn sin(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn tan(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn cosh(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn sinh(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn tanh(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn acosh(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn asinh(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn atanh(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn exp(__x: f64) -> f64;
+    @c_type("double (double, int *)")
     pub fn frexp(__x: f64, __exponent: &mut i32) -> f64;
+    @c_type("double (double, int)")
     pub fn ldexp(__x: f64, __exponent: i32) -> f64;
+    @c_type("double (double)")
     pub fn log(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn log10(__x: f64) -> f64;
+    @c_type("double (double, double *)")
     pub fn modf(__x: f64, __iptr: &mut f64) -> f64;
+    @c_type("double (double)")
     pub fn expm1(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn log1p(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn logb(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn exp2(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn log2(__x: f64) -> f64;
+    @c_type("double (double, double)")
     pub fn pow(__x: f64, __y: f64) -> f64;
+    @c_type("double (double)")
     pub fn sqrt(__x: f64) -> f64;
+    @c_type("double (double, double)")
     pub fn hypot(__x: f64, __y: f64) -> f64;
+    @c_type("double (double)")
     pub fn cbrt(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn ceil(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn fabs(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn floor(__x: f64) -> f64;
+    @c_type("double (double, double)")
     pub fn fmod(__x: f64, __y: f64) -> f64;
     /// Return 0 if VALUE is finite or NaN, +1 if it
     /// is +Infinity, -1 if it is -Infinity.
+    @c_type("int (double)")
     pub fn isinf(__value: f64) -> i32;
     /// Return nonzero if VALUE is finite and not NaN.
+    @c_type("int (double)")
     pub fn finite(__value: f64) -> i32;
+    @c_type("double (double, double)")
     pub fn drem(__x: f64, __y: f64) -> f64;
+    @c_type("double (double)")
     pub fn significand(__x: f64) -> f64;
+    @c_type("double (double, double)")
     pub fn copysign(__x: f64, __y: f64) -> f64;
+    @c_type("double (const char *)")
     pub fn nan(__tagb: cstr) -> f64;
     /// Return nonzero if VALUE is not a number.
+    @c_type("int (double)")
     pub fn isnan(__value: f64) -> i32;
+    @c_type("double (double)")
     pub fn j0(arg0: f64) -> f64;
+    @c_type("double (double)")
     pub fn j1(arg0: f64) -> f64;
+    @c_type("double (int, double)")
     pub fn jn(arg0: i32, arg1: f64) -> f64;
+    @c_type("double (double)")
     pub fn y0(arg0: f64) -> f64;
+    @c_type("double (double)")
     pub fn y1(arg0: f64) -> f64;
+    @c_type("double (int, double)")
     pub fn yn(arg0: i32, arg1: f64) -> f64;
+    @c_type("double (double)")
     pub fn erf(arg0: f64) -> f64;
+    @c_type("double (double)")
     pub fn erfc(arg0: f64) -> f64;
+    @c_type("double (double)")
     pub fn lgamma(arg0: f64) -> f64;
+    @c_type("double (double)")
     pub fn tgamma(arg0: f64) -> f64;
+    @c_type("double (double)")
     pub fn gamma(arg0: f64) -> f64;
+    @c_type("double (double, int *)")
     pub fn lgamma_r(arg0: f64, __signgamp: &mut i32) -> f64;
+    @c_type("double (double)")
     pub fn rint(__x: f64) -> f64;
+    @c_type("double (double, double)")
     pub fn nextafter(__x: f64, __y: f64) -> f64;
+    @c_type("double (double, double)")
     pub fn remainder(__x: f64, __y: f64) -> f64;
+    @c_type("double (double, int)")
     pub fn scalbn(__x: f64, __n: i32) -> f64;
+    @c_type("int (double)")
     pub fn ilogb(__x: f64) -> i32;
+    @c_type("double (double, long)")
     pub fn scalbln(__x: f64, __n: i64) -> f64;
+    @c_type("double (double)")
     pub fn nearbyint(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn round(__x: f64) -> f64;
+    @c_type("double (double)")
     pub fn trunc(__x: f64) -> f64;
+    @c_type("double (double, double, int *)")
     pub fn remquo(__x: f64, __y: f64, __quo: &mut i32) -> f64;
+    @c_type("long (double)")
     pub fn lrint(__x: f64) -> i64;
+    @c_type("long long (double)")
     pub fn llrint(__x: f64) -> i64;
+    @c_type("long (double)")
     pub fn lround(__x: f64) -> i64;
+    @c_type("long long (double)")
     pub fn llround(__x: f64) -> i64;
+    @c_type("double (double, double)")
     pub fn fdim(__x: f64, __y: f64) -> f64;
+    @c_type("double (double, double)")
     pub fn fmax(__x: f64, __y: f64) -> f64;
+    @c_type("double (double, double)")
     pub fn fmin(__x: f64, __y: f64) -> f64;
+    @c_type("double (double, double, double)")
     pub fn fma(__x: f64, __y: f64, __z: f64) -> f64;
+    @c_type("double (double, double)")
     pub fn scalb(__x: f64, __n: f64) -> f64;
+    @c_type("float (float)")
     pub fn acosf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn asinf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn atanf(__x: f32) -> f32;
+    @c_type("float (float, float)")
     pub fn atan2f(__y: f32, __x: f32) -> f32;
+    @c_type("float (float)")
     pub fn cosf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn sinf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn tanf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn coshf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn sinhf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn tanhf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn acoshf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn asinhf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn atanhf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn expf(__x: f32) -> f32;
+    @c_type("float (float, int *)")
     pub fn frexpf(__x: f32, __exponent: &mut i32) -> f32;
+    @c_type("float (float, int)")
     pub fn ldexpf(__x: f32, __exponent: i32) -> f32;
+    @c_type("float (float)")
     pub fn logf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn log10f(__x: f32) -> f32;
+    @c_type("float (float, float *)")
     pub fn modff(__x: f32, __iptr: &mut f32) -> f32;
+    @c_type("float (float)")
     pub fn expm1f(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn log1pf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn logbf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn exp2f(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn log2f(__x: f32) -> f32;
+    @c_type("float (float, float)")
     pub fn powf(__x: f32, __y: f32) -> f32;
+    @c_type("float (float)")
     pub fn sqrtf(__x: f32) -> f32;
+    @c_type("float (float, float)")
     pub fn hypotf(__x: f32, __y: f32) -> f32;
+    @c_type("float (float)")
     pub fn cbrtf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn ceilf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn fabsf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn floorf(__x: f32) -> f32;
+    @c_type("float (float, float)")
     pub fn fmodf(__x: f32, __y: f32) -> f32;
+    @c_type("int (float)")
     pub fn isinff(__value: f32) -> i32;
+    @c_type("int (float)")
     pub fn finitef(__value: f32) -> i32;
+    @c_type("float (float, float)")
     pub fn dremf(__x: f32, __y: f32) -> f32;
+    @c_type("float (float)")
     pub fn significandf(__x: f32) -> f32;
+    @c_type("float (float, float)")
     pub fn copysignf(__x: f32, __y: f32) -> f32;
+    @c_type("float (const char *)")
     pub fn nanf(__tagb: cstr) -> f32;
+    @c_type("int (float)")
     pub fn isnanf(__value: f32) -> i32;
+    @c_type("float (float)")
     pub fn j0f(arg0: f32) -> f32;
+    @c_type("float (float)")
     pub fn j1f(arg0: f32) -> f32;
+    @c_type("float (int, float)")
     pub fn jnf(arg0: i32, arg1: f32) -> f32;
+    @c_type("float (float)")
     pub fn y0f(arg0: f32) -> f32;
+    @c_type("float (float)")
     pub fn y1f(arg0: f32) -> f32;
+    @c_type("float (int, float)")
     pub fn ynf(arg0: i32, arg1: f32) -> f32;
+    @c_type("float (float)")
     pub fn erff(arg0: f32) -> f32;
+    @c_type("float (float)")
     pub fn erfcf(arg0: f32) -> f32;
+    @c_type("float (float)")
     pub fn lgammaf(arg0: f32) -> f32;
+    @c_type("float (float)")
     pub fn tgammaf(arg0: f32) -> f32;
+    @c_type("float (float)")
     pub fn gammaf(arg0: f32) -> f32;
+    @c_type("float (float, int *)")
     pub fn lgammaf_r(arg0: f32, __signgamp: &mut i32) -> f32;
+    @c_type("float (float)")
     pub fn rintf(__x: f32) -> f32;
+    @c_type("float (float, float)")
     pub fn nextafterf(__x: f32, __y: f32) -> f32;
+    @c_type("float (float, float)")
     pub fn remainderf(__x: f32, __y: f32) -> f32;
+    @c_type("float (float, int)")
     pub fn scalbnf(__x: f32, __n: i32) -> f32;
+    @c_type("int (float)")
     pub fn ilogbf(__x: f32) -> i32;
+    @c_type("float (float, long)")
     pub fn scalblnf(__x: f32, __n: i64) -> f32;
+    @c_type("float (float)")
     pub fn nearbyintf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn roundf(__x: f32) -> f32;
+    @c_type("float (float)")
     pub fn truncf(__x: f32) -> f32;
+    @c_type("float (float, float, int *)")
     pub fn remquof(__x: f32, __y: f32, __quo: &mut i32) -> f32;
+    @c_type("long (float)")
     pub fn lrintf(__x: f32) -> i64;
+    @c_type("long long (float)")
     pub fn llrintf(__x: f32) -> i64;
+    @c_type("long (float)")
     pub fn lroundf(__x: f32) -> i64;
+    @c_type("long long (float)")
     pub fn llroundf(__x: f32) -> i64;
+    @c_type("float (float, float)")
     pub fn fdimf(__x: f32, __y: f32) -> f32;
+    @c_type("float (float, float)")
     pub fn fmaxf(__x: f32, __y: f32) -> f32;
+    @c_type("float (float, float)")
     pub fn fminf(__x: f32, __y: f32) -> f32;
+    @c_type("float (float, float, float)")
     pub fn fmaf(__x: f32, __y: f32, __z: f32) -> f32;
+    @c_type("float (float, float)")
     pub fn scalbf(__x: f32, __n: f32) -> f32;
+    @c_type("int (int)")
     pub fn isalnum(arg0: i32) -> i32;
+    @c_type("int (int)")
     pub fn isalpha(arg0: i32) -> i32;
+    @c_type("int (int)")
     pub fn iscntrl(arg0: i32) -> i32;
+    @c_type("int (int)")
     pub fn isdigit(arg0: i32) -> i32;
+    @c_type("int (int)")
     pub fn islower(arg0: i32) -> i32;
+    @c_type("int (int)")
     pub fn isgraph(arg0: i32) -> i32;
+    @c_type("int (int)")
     pub fn isprint(arg0: i32) -> i32;
+    @c_type("int (int)")
     pub fn ispunct(arg0: i32) -> i32;
+    @c_type("int (int)")
     pub fn isspace(arg0: i32) -> i32;
+    @c_type("int (int)")
     pub fn isupper(arg0: i32) -> i32;
+    @c_type("int (int)")
     pub fn isxdigit(arg0: i32) -> i32;
     /// Return the lowercase version of C.
+    @c_type("int (int)")
     pub fn tolower(__c: i32) -> i32;
     /// Return the uppercase version of C.
+    @c_type("int (int)")
     pub fn toupper(__c: i32) -> i32;
+    @c_type("int (int)")
     pub fn isblank(arg0: i32) -> i32;
     /// Return nonzero iff C is in the ASCII set
     /// (i.e., is no more than 7 bits wide).
+    @c_type("int (int)")
     pub fn isascii(__c: i32) -> i32;
     /// Return the part of C that is in the ASCII set
     /// (i.e., the low-order 7 bits of C).
+    @c_type("int (int)")
     pub fn toascii(__c: i32) -> i32;
+    @c_type("int (int, struct __locale_struct *)")
     pub fn isalnum_l(arg0: i32, arg1: *) -> i32;
+    @c_type("int (int, struct __locale_struct *)")
     pub fn isalpha_l(arg0: i32, arg1: *) -> i32;
+    @c_type("int (int, struct __locale_struct *)")
     pub fn iscntrl_l(arg0: i32, arg1: *) -> i32;
+    @c_type("int (int, struct __locale_struct *)")
     pub fn isdigit_l(arg0: i32, arg1: *) -> i32;
+    @c_type("int (int, struct __locale_struct *)")
     pub fn islower_l(arg0: i32, arg1: *) -> i32;
+    @c_type("int (int, struct __locale_struct *)")
     pub fn isgraph_l(arg0: i32, arg1: *) -> i32;
+    @c_type("int (int, struct __locale_struct *)")
     pub fn isprint_l(arg0: i32, arg1: *) -> i32;
+    @c_type("int (int, struct __locale_struct *)")
     pub fn ispunct_l(arg0: i32, arg1: *) -> i32;
+    @c_type("int (int, struct __locale_struct *)")
     pub fn isspace_l(arg0: i32, arg1: *) -> i32;
+    @c_type("int (int, struct __locale_struct *)")
     pub fn isupper_l(arg0: i32, arg1: *) -> i32;
+    @c_type("int (int, struct __locale_struct *)")
     pub fn isxdigit_l(arg0: i32, arg1: *) -> i32;
+    @c_type("int (int, struct __locale_struct *)")
     pub fn isblank_l(arg0: i32, arg1: *) -> i32;
+    @c_type("int (int, struct __locale_struct *)")
     pub fn tolower_l(__c: i32, __l: *) -> i32;
+    @c_type("int (int, struct __locale_struct *)")
     pub fn toupper_l(__c: i32, __l: *) -> i32;
     /// Time used by the program so far (user time + system time).
     /// The result / CLOCKS_PER_SEC is program time in seconds.
+    @c_type("long (void)")
     pub fn clock() -> i64;
     /// Return the current time and put it in *TIMER if TIMER is not NULL.
+    @c_type("long (long *)")
     pub fn time(__timer: &mut i64) -> i64;
     /// Return the difference between TIME1 and TIME0.
+    @c_type("double (long, long)")
     pub fn difftime(__time1: i64, __time0: i64) -> f64;
     /// Return the `time_t' representation of TP and normalize TP.
+    @c_type("long (struct tm *)")
     pub fn mktime(__tp: &mut Tm) -> i64;
     /// Format TP into S according to FORMAT.
     /// Write no more than MAXSIZE characters and return the number
     /// of characters written, or 0 if it would exceed MAXSIZE.
+    @c_type("unsigned long (char *, unsigned long, const char *, const struct tm *)")
     pub fn strftime(__s: &mut i8, __maxsize: usize, __format: cstr, __tp: &Tm) -> usize;
     /// Similar to the two functions above but take the information from
     /// the provided locale and not the global locale.
+    @c_type("unsigned long (char *, unsigned long, const char *, const struct tm *, struct __locale_struct *)")
     pub fn strftime_l(__s: &mut i8, __maxsize: usize, __format: cstr, __tp: &Tm, __loc: *) -> usize;
     /// Return the `struct tm' representation of *TIMER
     /// in Universal Coordinated Time (aka Greenwich Mean Time).
+    @c_type("struct tm * (const long *)")
     pub fn gmtime(__timer: &i64) -> *;
     /// Return the `struct tm' representation
     /// of *TIMER in the local timezone.
+    @c_type("struct tm * (const long *)")
     pub fn localtime(__timer: &i64) -> *;
     /// Return the `struct tm' representation of *TIMER in UTC,
     /// using *TP to store the result.
+    @c_type("struct tm * (const long *, struct tm *)")
     pub fn gmtime_r(__timer: &i64, __tp: &mut Tm) -> *;
     /// Return the `struct tm' representation of *TIMER in local time,
     /// using *TP to store the result.
+    @c_type("struct tm * (const long *, struct tm *)")
     pub fn localtime_r(__timer: &i64, __tp: &mut Tm) -> *;
     /// Return a string of the form "Day Mon dd hh:mm:ss yyyy\n"
     /// that is the representation of TP in this format.
+    @c_type("char * (const struct tm *)")
     pub fn asctime(__tp: &Tm) -> *;
+    @c_type("char * (const long *)")
     pub fn ctime(__timer: &i64) -> *;
     /// Return in BUF a string of the form "Day Mon dd hh:mm:ss yyyy\n"
     /// that is the representation of TP in this format.
+    @c_type("char * (const struct tm *, char *)")
     pub fn asctime_r(__tp: &Tm, __buf: &mut i8) -> *;
+    @c_type("char * (const long *, char *)")
     pub fn ctime_r(__timer: &i64, __buf: &mut i8) -> *;
     /// Set time conversion information from the TZ environment variable.
     /// If TZ is not defined, a locale-dependent default is used.
+    @c_type("void (void)")
     pub fn tzset();
     /// Like `mktime', but for TP represents Universal Time, not local time.
+    @c_type("long (struct tm *)")
     pub fn timegm(__tp: &mut Tm) -> i64;
     /// Another name for `mktime'.
+    @c_type("long (struct tm *)")
     pub fn timelocal(__tp: &mut Tm) -> i64;
     /// Return the number of days in YEAR.
+    @c_type("int (int)")
     pub fn dysize(__year: i32) -> i32;
     /// Pause execution for a number of nanoseconds.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("int (const struct timespec *, struct timespec *)")
     pub fn nanosleep(__requested_time: &Timespec, __remaining: &mut Timespec) -> i32;
     /// Get resolution of clock CLOCK_ID.
+    @c_type("int (int, struct timespec *)")
     pub fn clock_getres(__clock_id: i32, __res: &mut Timespec) -> i32;
     /// Get current value of clock CLOCK_ID and store it in TP.
+    @c_type("int (int, struct timespec *)")
     pub fn clock_gettime(__clock_id: i32, __tp: &mut Timespec) -> i32;
     /// Set clock CLOCK_ID to value TP.
+    @c_type("int (int, const struct timespec *)")
     pub fn clock_settime(__clock_id: i32, __tp: &Timespec) -> i32;
+    @c_type("int (int, int, const struct timespec *, struct timespec *)")
     pub fn clock_nanosleep(__clock_id: i32, __flags: i32, __req: &Timespec, __rem: &mut Timespec) -> i32;
     /// Return clock ID for CPU-time clock.
+    @c_type("int (int, int *)")
     pub fn clock_getcpuclockid(__pid: i32, __clock_id: &mut i32) -> i32;
     /// Create new per-process timer using CLOCK_ID.
+    @c_type("int (int, struct sigevent *, void * *)")
     pub fn timer_create(__clock_id: i32, __evp: *, __timerid: &mut *) -> i32;
     /// Delete timer TIMERID.
+    @c_type("int (void *)")
     pub fn timer_delete(__timerid: *) -> i32;
+    @c_type("int (void *, int, const struct itimerspec *, struct itimerspec *)")
     pub fn timer_settime(__timerid: *, __flags: i32, __value: &Itimerspec, __ovalue: &mut Itimerspec) -> i32;
     /// Get current value of timer TIMERID and store it in VALUE.
+    @c_type("int (void *, struct itimerspec *)")
     pub fn timer_gettime(__timerid: *, __value: &mut Itimerspec) -> i32;
     /// Get expiration overrun for timer TIMERID.
+    @c_type("int (void *)")
     pub fn timer_getoverrun(__timerid: *) -> i32;
     /// Set TS to calendar time based in time base BASE.
+    @c_type("int (struct timespec *, int)")
     pub fn timespec_get(__ts: &mut Timespec, __base: i32) -> i32;
     /// Test for access to NAME using the real UID and real GID.
+    @c_type("int (const char *, int)")
     pub fn access(__name: cstr, __type: i32) -> i32;
     /// Test for access to FILE relative to the directory FD is open on.
     /// If AT_EACCESS is set in FLAG, then use effective IDs like `eaccess',
     /// otherwise use real IDs like `access'.
+    @c_type("int (int, const char *, int, int)")
     pub fn faccessat(__fd: i32, __file: cstr, __type: i32, __flag: i32) -> i32;
+    @c_type("long (int, long, int)")
     pub fn lseek(__fd: i32, __offset: i64, __whence: i32) -> i64;
     /// Close the file descriptor FD.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("int (int)")
     pub fn close(__fd: i32) -> i32;
     /// Close all open file descriptors greater than or equal to LOWFD.
     /// Negative LOWFD is clamped to 0.
+    @c_type("void (int)")
     pub fn closefrom(__lowfd: i32);
     /// Read NBYTES into BUF from FD.  Return the
     /// number read, -1 for errors or 0 for EOF.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("long (int, void *, unsigned long)")
     pub fn read(__fd: i32, __buf: *, __nbytes: usize) -> isize;
     /// Write N bytes of BUF to FD.  Return the number written, or -1.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("long (int, const void *, unsigned long)")
     pub fn write(__fd: i32, __buf: *, __n: usize) -> isize;
     /// Read NBYTES into BUF from FD at the given position OFFSET without
     /// changing the file pointer.  Return the number read, -1 for errors
@@ -1706,17 +2138,20 @@ extern "c" from "c.h" {
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("long (int, void *, unsigned long, long)")
     pub fn pread(__fd: i32, __buf: *, __nbytes: usize, __offset: i64) -> isize;
     /// Write N bytes of BUF to FD at the given position OFFSET without
     /// changing the file pointer.  Return the number written, or -1.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("long (int, const void *, unsigned long, long)")
     pub fn pwrite(__fd: i32, __buf: *, __n: usize, __offset: i64) -> isize;
     /// Create a one-way communication channel (pipe).
     /// If successful, two file descriptors are stored in PIPEDES;
     /// bytes written on PIPEDES[1] can be read from PIPEDES[0].
     /// Returns 0 if successful, -1 if not.
+    @c_type("int (int *)")
     pub fn pipe(__pipedes: &mut i32) -> i32;
     /// Schedule an alarm.  In SECONDS seconds, the process will get a SIGALRM.
     /// If SECONDS is zero, any currently scheduled alarm will be cancelled.
@@ -1725,6 +2160,7 @@ extern "c" from "c.h" {
     /// There is no return value to indicate an error, but you can set `errno'
     /// to 0 and check its value after calling `alarm', and this might tell you.
     /// The signal may come late due to processor scheduling.
+    @c_type("unsigned int (unsigned int)")
     pub fn alarm(__seconds: u32) -> u32;
     /// Make the process sleep for SECONDS seconds, or until a signal arrives
     /// and is not ignored.  The function returns the number of seconds less
@@ -1736,37 +2172,47 @@ extern "c" from "c.h" {
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("unsigned int (unsigned int)")
     pub fn sleep(__seconds: u32) -> u32;
     /// Set an alarm to go off (generating a SIGALRM signal) in VALUE
     /// microseconds.  If INTERVAL is nonzero, when the alarm goes off, the
     /// timer is reset to go off every INTERVAL microseconds thereafter.
     /// Returns the number of microseconds remaining before the alarm.
+    @c_type("unsigned int (unsigned int, unsigned int)")
     pub fn ualarm(__value: u32, __interval: u32) -> u32;
     /// Sleep USECONDS microseconds, or until a signal arrives that is not blocked
     /// or ignored.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("int (unsigned int)")
     pub fn usleep(__useconds: u32) -> i32;
     /// Suspend the process until a signal arrives.
     /// This always returns -1 and sets `errno' to EINTR.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("int (void)")
     pub fn pause() -> i32;
     /// Change the owner and group of FILE.
+    @c_type("int (const char *, unsigned int, unsigned int)")
     pub fn chown(__file: cstr, __owner: u32, __group: u32) -> i32;
     /// Change the owner and group of the file that FD is open on.
+    @c_type("int (int, unsigned int, unsigned int)")
     pub fn fchown(__fd: i32, __owner: u32, __group: u32) -> i32;
     /// Change owner and group of FILE, if it is a symbolic
     /// link the ownership of the symbolic link is changed.
+    @c_type("int (const char *, unsigned int, unsigned int)")
     pub fn lchown(__file: cstr, __owner: u32, __group: u32) -> i32;
     /// Change the owner and group of FILE relative to the directory FD is open
     /// on.
+    @c_type("int (int, const char *, unsigned int, unsigned int, int)")
     pub fn fchownat(__fd: i32, __file: cstr, __owner: u32, __group: u32, __flag: i32) -> i32;
     /// Change the process's working directory to PATH.
+    @c_type("int (const char *)")
     pub fn chdir(__path: cstr) -> i32;
     /// Change the process's working directory to the one FD is open on.
+    @c_type("int (int)")
     pub fn fchdir(__fd: i32) -> i32;
     /// Get the pathname of the current working directory,
     /// and put it in SIZE bytes of BUF.  Returns NULL if the
@@ -1775,148 +2221,201 @@ extern "c" from "c.h" {
     /// an array is allocated with `malloc'; the array is SIZE
     /// bytes long, unless SIZE == 0, in which case it is as
     /// big as necessary.
+    @c_type("char * (char *, unsigned long)")
     pub fn getcwd(__buf: &mut i8, __size: usize) -> *;
     /// Put the absolute pathname of the current working directory in BUF.
     /// If successful, return BUF.  If not, put an error message in
     /// BUF and return NULL.  BUF should be at least PATH_MAX bytes long.
+    @c_type("char * (char *)")
     pub fn getwd(__buf: &mut i8) -> *;
     /// Duplicate FD, returning a new file descriptor on the same file.
+    @c_type("int (int)")
     pub fn dup(__fd: i32) -> i32;
     /// Duplicate FD to FD2, closing FD2 and making it open on the same file.
+    @c_type("int (int, int)")
     pub fn dup2(__fd: i32, __fd2: i32) -> i32;
     /// Replace the current process, executing PATH with arguments ARGV and
     /// environment ENVP.  ARGV and ENVP are terminated by NULL pointers.
+    @c_type("int (const char *, char *const *, char *const *)")
     pub fn execve(__path: cstr, __argv: *, __envp: *) -> i32;
     /// Execute the file FD refers to, overlaying the running program image.
     /// ARGV and ENVP are passed to the new program, as for `execve'.
+    @c_type("int (int, char *const *, char *const *)")
     pub fn fexecve(__fd: i32, __argv: *, __envp: *) -> i32;
     /// Execute PATH with arguments ARGV and environment from `environ'.
+    @c_type("int (const char *, char *const *)")
     pub fn execv(__path: cstr, __argv: *) -> i32;
     /// Execute PATH with all arguments after PATH until a NULL pointer,
     /// and the argument after that for environment.
+    @c_type("int (const char *, const char *, ...)")
     pub fn execle(__path: cstr, __arg: cstr, ...) -> i32;
     /// Execute PATH with all arguments after PATH until
     /// a NULL pointer and environment from `environ'.
+    @c_type("int (const char *, const char *, ...)")
     pub fn execl(__path: cstr, __arg: cstr, ...) -> i32;
     /// Execute FILE, searching in the `PATH' environment variable if it contains
     /// no slashes, with arguments ARGV and environment from `environ'.
+    @c_type("int (const char *, char *const *)")
     pub fn execvp(__file: cstr, __argv: *) -> i32;
     /// Execute FILE, searching in the `PATH' environment variable if
     /// it contains no slashes, with all arguments after FILE until a
     /// NULL pointer and environment from `environ'.
+    @c_type("int (const char *, const char *, ...)")
     pub fn execlp(__file: cstr, __arg: cstr, ...) -> i32;
     /// Add INC to priority of the current process.
+    @c_type("int (int)")
     pub fn nice(__inc: i32) -> i32;
     /// Get file-specific configuration information about PATH.
+    @c_type("long (const char *, int)")
     pub fn pathconf(__path: cstr, __name: i32) -> i64;
     /// Get file-specific configuration about descriptor FD.
+    @c_type("long (int, int)")
     pub fn fpathconf(__fd: i32, __name: i32) -> i64;
     /// Get the value of the system variable NAME.
+    @c_type("long (int)")
     pub fn sysconf(__name: i32) -> i64;
     /// Get the value of the string-valued system variable NAME.
+    @c_type("unsigned long (int, char *, unsigned long)")
     pub fn confstr(__name: i32, __buf: &mut i8, __len: usize) -> usize;
     /// Get the process ID of the calling process.
+    @c_type("int (void)")
     pub fn getpid() -> i32;
     /// Get the process ID of the calling process's parent.
+    @c_type("int (void)")
     pub fn getppid() -> i32;
     /// Get the process group ID of the calling process.
+    @c_type("int (void)")
     pub fn getpgrp() -> i32;
+    @c_type("int (int)")
     pub fn getpgid(__pid: i32) -> i32;
     /// Set the process group ID of the process matching PID to PGID.
     /// If PID is zero, the current process's process group ID is set.
     /// If PGID is zero, the process ID of the process is used.
+    @c_type("int (int, int)")
     pub fn setpgid(__pid: i32, __pgid: i32) -> i32;
     /// Set the process group ID of the calling process to its own PID.
     /// This is exactly the same as `setpgid (0, 0)'.
+    @c_type("int (void)")
     pub fn setpgrp() -> i32;
     /// Create a new session with the calling process as its leader.
     /// The process group IDs of the session and the calling process
     /// are set to the process ID of the calling process, which is returned.
+    @c_type("int (void)")
     pub fn setsid() -> i32;
     /// Return the session ID of the given process.
+    @c_type("int (int)")
     pub fn getsid(__pid: i32) -> i32;
     /// Get the real user ID of the calling process.
+    @c_type("unsigned int (void)")
     pub fn getuid() -> u32;
     /// Get the effective user ID of the calling process.
+    @c_type("unsigned int (void)")
     pub fn geteuid() -> u32;
     /// Get the real group ID of the calling process.
+    @c_type("unsigned int (void)")
     pub fn getgid() -> u32;
     /// Get the effective group ID of the calling process.
+    @c_type("unsigned int (void)")
     pub fn getegid() -> u32;
     /// If SIZE is zero, return the number of supplementary groups
     /// the calling process is in.  Otherwise, fill in the group IDs
     /// of its supplementary groups in LIST and return the number written.
+    @c_type("int (int, unsigned int *)")
     pub fn getgroups(__size: i32, __list: &mut u32) -> i32;
     /// Set the user ID of the calling process to UID.
     /// If the calling process is the super-user, set the real
     /// and effective user IDs, and the saved set-user-ID to UID;
     /// if not, the effective user ID is set to UID.
+    @c_type("int (unsigned int)")
     pub fn setuid(__uid: u32) -> i32;
     /// Set the real user ID of the calling process to RUID,
     /// and the effective user ID of the calling process to EUID.
+    @c_type("int (unsigned int, unsigned int)")
     pub fn setreuid(__ruid: u32, __euid: u32) -> i32;
     /// Set the effective user ID of the calling process to UID.
+    @c_type("int (unsigned int)")
     pub fn seteuid(__uid: u32) -> i32;
     /// Set the group ID of the calling process to GID.
     /// If the calling process is the super-user, set the real
     /// and effective group IDs, and the saved set-group-ID to GID;
     /// if not, the effective group ID is set to GID.
+    @c_type("int (unsigned int)")
     pub fn setgid(__gid: u32) -> i32;
     /// Set the real group ID of the calling process to RGID,
     /// and the effective group ID of the calling process to EGID.
+    @c_type("int (unsigned int, unsigned int)")
     pub fn setregid(__rgid: u32, __egid: u32) -> i32;
     /// Set the effective group ID of the calling process to GID.
+    @c_type("int (unsigned int)")
     pub fn setegid(__gid: u32) -> i32;
     /// Clone the calling process, creating an exact copy.
     /// Return -1 for errors, 0 to the new process,
     /// and the process ID of the new process to the old process.
+    @c_type("int (void)")
     pub fn fork() -> i32;
     /// Clone the calling process, but without copying the whole address space.
     /// The calling process is suspended until the new process exits or is
     /// replaced by a call to `execve'.  Return -1 for errors, 0 to the new process,
     /// and the process ID of the new process to the old process.
+    @c_type("int (void)")
     pub fn vfork() -> i32;
     /// Return the pathname of the terminal FD is open on, or NULL on errors.
     /// The returned storage is good only until the next call to this function.
+    @c_type("char * (int)")
     pub fn ttyname(__fd: i32) -> *;
     /// Store at most BUFLEN characters of the pathname of the terminal FD is
     /// open on in BUF.  Return 0 on success, otherwise an error number.
+    @c_type("int (int, char *, unsigned long)")
     pub fn ttyname_r(__fd: i32, __buf: &mut i8, __buflen: usize) -> i32;
     /// Return 1 if FD is a valid descriptor associated
     /// with a terminal, zero if not.
+    @c_type("int (int)")
     pub fn isatty(__fd: i32) -> i32;
     /// Return the index into the active-logins file (utmp) for
     /// the controlling terminal.
+    @c_type("int (void)")
     pub fn ttyslot() -> i32;
     /// Make a link to FROM named TO.
+    @c_type("int (const char *, const char *)")
     pub fn link(__from: cstr, __to: cstr) -> i32;
     /// Like link but relative paths in TO and FROM are interpreted relative
     /// to FROMFD and TOFD respectively.
+    @c_type("int (int, const char *, int, const char *, int)")
     pub fn linkat(__fromfd: i32, __from: cstr, __tofd: i32, __to: cstr, __flags: i32) -> i32;
     /// Make a symbolic link to FROM named TO.
+    @c_type("int (const char *, const char *)")
     pub fn symlink(__from: cstr, __to: cstr) -> i32;
     /// Read the contents of the symbolic link PATH into no more than
     /// LEN bytes of BUF.  The contents are not null-terminated.
     /// Returns the number of characters read, or -1 for errors.
+    @c_type("long (const char *, char *, unsigned long)")
     pub fn readlink(__path: cstr, __buf: &mut i8, __len: usize) -> isize;
     /// Like symlink but a relative path in TO is interpreted relative to TOFD.
+    @c_type("int (const char *, int, const char *)")
     pub fn symlinkat(__from: cstr, __tofd: i32, __to: cstr) -> i32;
     /// Like readlink but a relative PATH is interpreted relative to FD.
+    @c_type("long (int, const char *, char *, unsigned long)")
     pub fn readlinkat(__fd: i32, __path: cstr, __buf: &mut i8, __len: usize) -> isize;
     /// Remove the link NAME.
+    @c_type("int (const char *)")
     pub fn unlink(__name: cstr) -> i32;
     /// Remove the link NAME relative to FD.
+    @c_type("int (int, const char *, int)")
     pub fn unlinkat(__fd: i32, __name: cstr, __flag: i32) -> i32;
     /// Remove the directory PATH.
+    @c_type("int (const char *)")
     pub fn rmdir(__path: cstr) -> i32;
     /// Return the foreground process group ID of FD.
+    @c_type("int (int)")
     pub fn tcgetpgrp(__fd: i32) -> i32;
     /// Set the foreground process group ID of FD set PGRP_ID.
+    @c_type("int (int, int)")
     pub fn tcsetpgrp(__fd: i32, __pgrp_id: i32) -> i32;
     /// Return the login name of the user.
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("char * (void)")
     pub fn getlogin() -> *;
     /// Return at most NAME_LEN characters of the login name of the user in NAME.
     /// If it cannot be determined or some other error occurred, return the error
@@ -1924,8 +2423,10 @@ extern "c" from "c.h" {
     ///
     /// This function is a possible cancellation point and therefore not
     /// marked with __THROW.
+    @c_type("int (char *, unsigned long)")
     pub fn getlogin_r(__name: &mut i8, __name_len: usize) -> i32;
     /// Set the login name returned by `getlogin'.
+    @c_type("int (const char *)")
     pub fn setlogin(__name: cstr) -> i32;
     /// Get definitions and prototypes for functions to process the
     /// arguments in ARGV (ARGC of them, minus the program name) for
@@ -1956,78 +2457,103 @@ extern "c" from "c.h" {
     /// char *const *, but this is inaccurate; if argument permutation is
     /// enabled, the argv array (not the strings it points to) must be
     /// writable.
+    @c_type("int (int, char *const *, const char *)")
     pub fn getopt(___argc: i32, ___argv: *, __shortopts: cstr) -> i32;
     /// Put the name of the current host in no more than LEN bytes of NAME.
     /// The result is null-terminated if LEN is large enough for the full
     /// name and the terminator.
+    @c_type("int (char *, unsigned long)")
     pub fn gethostname(__name: &mut i8, __len: usize) -> i32;
     /// Set the name of the current host to NAME, which is LEN bytes long.
     /// This call is restricted to the super-user.
+    @c_type("int (const char *, unsigned long)")
     pub fn sethostname(__name: cstr, __len: usize) -> i32;
     /// Set the current machine's Internet number to ID.
     /// This call is restricted to the super-user.
+    @c_type("int (long)")
     pub fn sethostid(__id: i64) -> i32;
     /// Get and set the NIS (aka YP) domain name, if any.
     /// Called just like `gethostname' and `sethostname'.
     /// The NIS domain name is usually the empty string when not using NIS.
+    @c_type("int (char *, unsigned long)")
     pub fn getdomainname(__name: &mut i8, __len: usize) -> i32;
+    @c_type("int (const char *, unsigned long)")
     pub fn setdomainname(__name: cstr, __len: usize) -> i32;
     /// Revoke access permissions to all processes currently communicating
     /// with the control terminal, and then send a SIGHUP signal to the process
     /// group of the control terminal.
+    @c_type("int (void)")
     pub fn vhangup() -> i32;
     /// Revoke the access of all descriptors currently open on FILE.
+    @c_type("int (const char *)")
     pub fn revoke(__file: cstr) -> i32;
     /// Enable statistical profiling, writing samples of the PC into at most
     /// SIZE bytes of SAMPLE_BUFFER; every processor clock tick while profiling
     /// is enabled, the system examines the user PC and increments
     /// SAMPLE_BUFFER[((PC - OFFSET) / 2) * SCALE / 65536].  If SCALE is zero,
     /// disable profiling.  Returns zero on success, -1 on error.
+    @c_type("int (unsigned short *, unsigned long, unsigned long, unsigned int)")
     pub fn profil(__sample_buffer: &mut u16, __size: usize, __offset: usize, __scale: u32) -> i32;
     /// Turn accounting on if NAME is an existing file.  The system will then write
     /// a record for each process as it terminates, to this file.  If NAME is NULL,
     /// turn accounting off.  This call is restricted to the super-user.
+    @c_type("int (const char *)")
     pub fn acct(__name: cstr) -> i32;
     /// Successive calls return the shells listed in `/etc/shells'.
+    @c_type("char * (void)")
     pub fn getusershell() -> *;
     /// Discard cached info.
+    @c_type("void (void)")
     pub fn endusershell();
     /// Rewind and re-read the file.
+    @c_type("void (void)")
     pub fn setusershell();
     /// Put the program in the background, and dissociate from the controlling
     /// terminal.  If NOCHDIR is zero, do `chdir ("/")'.  If NOCLOSE is zero,
     /// redirects stdin, stdout, and stderr to /dev/null.
+    @c_type("int (int, int)")
     pub fn daemon(__nochdir: i32, __noclose: i32) -> i32;
     /// Make PATH be the root directory (the starting point for absolute paths).
     /// This call is restricted to the super-user.
+    @c_type("int (const char *)")
     pub fn chroot(__path: cstr) -> i32;
     /// Prompt with PROMPT and read a string from the terminal without echoing.
     /// Uses /dev/tty if possible; otherwise stderr and stdin.
+    @c_type("char * (const char *)")
     pub fn getpass(__prompt: cstr) -> *;
     /// Make all changes done to FD actually appear on disk.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("int (int)")
     pub fn fsync(__fd: i32) -> i32;
     /// Return identifier for the current host.
+    @c_type("long (void)")
     pub fn gethostid() -> i64;
     /// Make all changes done to all files actually appear on disk.
+    @c_type("void (void)")
     pub fn sync();
     /// Return the number of bytes in a page.  This is the system's page size,
     /// which is not necessarily the same as the hardware page size.
+    @c_type("int (void)")
     pub fn getpagesize() -> i32;
     /// Return the maximum number of file descriptors
     /// the current process could possibly have.
+    @c_type("int (void)")
     pub fn getdtablesize() -> i32;
+    @c_type("int (const char *, long)")
     pub fn truncate(__file: cstr, __length: i64) -> i32;
+    @c_type("int (int, long)")
     pub fn ftruncate(__fd: i32, __length: i64) -> i32;
     /// Set the end of accessible data space (aka "the break") to ADDR.
     /// Returns zero on success and -1 for errors (with errno set).
+    @c_type("int (void *)")
     pub fn brk(__addr: *) -> i32;
     /// Increase or decrease the end of accessible data space by DELTA bytes.
     /// If successful, returns the address the previous end of data space
     /// (i.e. the beginning of the new space, if DELTA > 0);
     /// returns (void *) -1 for errors (with errno set).
+    @c_type("void * (long)")
     pub fn sbrk(__delta: isize) -> *;
     /// Invoke `system call' number SYSNO, passing it the remaining arguments.
     /// This is completely system-dependent, and not often useful.
@@ -2039,10 +2565,13 @@ extern "c" from "c.h" {
     ///
     /// In Mach, all system calls take normal arguments and always return an
     /// error code (zero for success).
+    @c_type("long (long, ...)")
     pub fn syscall(__sysno: i64, ...) -> i64;
+    @c_type("int (int, int, long)")
     pub fn lockf(__fd: i32, __cmd: i32, __len: i64) -> i32;
     /// Synchronize at least the data part of a file with the underlying
     /// media.
+    @c_type("int (int)")
     pub fn fdatasync(__fildes: i32) -> i32;
     /// One-way hash PHRASE, returning a string suitable for storage in the
     /// user database.  SALT selects the one-way function to use, and
@@ -2052,93 +2581,129 @@ extern "c" from "c.h" {
     ///
     /// This declaration is deprecated; applications should include
     /// <crypt.h> instead.
+    @c_type("char * (const char *, const char *)")
     pub fn crypt(__key: cstr, __salt: cstr) -> *;
     /// Write LENGTH bytes of randomness starting at BUFFER.  Return 0 on
     /// success or -1 on error.
+    @c_type("int (void *, unsigned long)")
     pub fn getentropy(__buffer: *, __length: usize) -> i32;
+    @c_type("int (int, int, ...)")
     pub fn fcntl(__fd: i32, __cmd: i32, ...) -> i32;
+    @c_type("int (const char *, int, ...)")
     pub fn open(__file: cstr, __oflag: i32, ...) -> i32;
+    @c_type("int (int, const char *, int, ...)")
     pub fn openat(__fd: i32, __file: cstr, __oflag: i32, ...) -> i32;
+    @c_type("int (const char *, unsigned int)")
     pub fn creat(__file: cstr, __mode: u32) -> i32;
+    @c_type("int (int, long, long, int)")
     pub fn posix_fadvise(__fd: i32, __offset: i64, __len: i64, __advise: i32) -> i32;
+    @c_type("int (int, long, long)")
     pub fn posix_fallocate(__fd: i32, __offset: i64, __len: i64) -> i32;
-    pub fn signal(__sig: i32, __handler: *) -> *;
+    pub fn signal(__sig: i32, __handler: fn(i32)) -> fn(i32);
+    @c_type("int (int, int)")
     pub fn kill(__pid: i32, __sig: i32) -> i32;
     /// Send SIG to all processes in process group PGRP.
     /// If PGRP is zero, send SIG to all processes in
     /// the current process's process group.
+    @c_type("int (int, int)")
     pub fn killpg(__pgrp: i32, __sig: i32) -> i32;
     /// Raise signal SIG, i.e., send SIG to yourself.
+    @c_type("int (int)")
     pub fn raise(__sig: i32) -> i32;
     /// SVID names for the same things.
-    pub fn ssignal(__sig: i32, __handler: *) -> *;
+    pub fn ssignal(__sig: i32, __handler: fn(i32)) -> fn(i32);
+    @c_type("int (int)")
     pub fn gsignal(__sig: i32) -> i32;
     /// Print a message describing the meaning of the given signal number.
+    @c_type("void (int, const char *)")
     pub fn psignal(__sig: i32, __s: cstr);
     /// Print a message describing the meaning of the given signal information.
+    @c_type("void (const struct siginfo_t *, const char *)")
     pub fn psiginfo(__pinfo: SiginfoT, __s: cstr);
     /// Block signals in MASK, returning the old mask.
+    @c_type("int (int)")
     pub fn sigblock(__mask: i32) -> i32;
     /// Set the mask of blocked signals to MASK, returning the old mask.
+    @c_type("int (int)")
     pub fn sigsetmask(__mask: i32) -> i32;
     /// Return currently selected signal mask.
+    @c_type("int (void)")
     pub fn siggetmask() -> i32;
     /// Clear all signals from SET.
+    @c_type("int (struct __sigset_t *)")
     pub fn sigemptyset(__set: *) -> i32;
     /// Set all signals in SET.
+    @c_type("int (struct __sigset_t *)")
     pub fn sigfillset(__set: *) -> i32;
     /// Add SIGNO to SET.
+    @c_type("int (struct __sigset_t *, int)")
     pub fn sigaddset(__set: *, __signo: i32) -> i32;
     /// Remove SIGNO from SET.
+    @c_type("int (struct __sigset_t *, int)")
     pub fn sigdelset(__set: *, __signo: i32) -> i32;
     /// Return 1 if SIGNO is in SET, 0 if not.
+    @c_type("int (const struct __sigset_t *, int)")
     pub fn sigismember(__set: *, __signo: i32) -> i32;
     /// Get and/or change the set of blocked signals.
+    @c_type("int (int, const struct __sigset_t *, struct __sigset_t *)")
     pub fn sigprocmask(__how: i32, __set: *, __oset: *) -> i32;
     /// Change the set of blocked signals to SET,
     /// wait until a signal arrives, and restore the set of blocked signals.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("int (const struct __sigset_t *)")
     pub fn sigsuspend(__set: *) -> i32;
     /// Get and/or set the action for signal SIG.
+    @c_type("int (int, const struct sigaction *, struct sigaction *)")
     pub fn sigaction(__sig: i32, __act: *, __oact: *) -> i32;
     /// Put in SET all signals that are blocked and waiting to be delivered.
+    @c_type("int (struct __sigset_t *)")
     pub fn sigpending(__set: *) -> i32;
     /// Select any of pending signals from SET or wait for any to arrive.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("int (const struct __sigset_t *, int *)")
     pub fn sigwait(__set: *, __sig: &mut i32) -> i32;
     /// Select any of pending signals from SET and place information in INFO.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("int (const struct __sigset_t *, struct siginfo_t *)")
     pub fn sigwaitinfo(__set: *, __info: SiginfoT) -> i32;
+    @c_type("int (const struct __sigset_t *, struct siginfo_t *, const struct timespec *)")
     pub fn sigtimedwait(__set: *, __info: SiginfoT, __timeout: &Timespec) -> i32;
     /// Restore the state saved in SCP.
+    @c_type("int (struct sigcontext *)")
     pub fn sigreturn(__scp: *) -> i32;
     /// If INTERRUPT is nonzero, make signal SIG interrupt system calls
     /// (causing them to fail with EINTR); if INTERRUPT is zero, make system
     /// calls be restarted after signal SIG.
+    @c_type("int (int, int)")
     pub fn siginterrupt(__sig: i32, __interrupt: i32) -> i32;
     /// Alternate signal handler stack interface.
     /// This interface should always be preferred over `sigstack'.
+    @c_type("int (const struct stack_t *, struct stack_t *)")
     pub fn sigaltstack(__ss: StackT, __oss: StackT) -> i32;
     /// Run signals handlers on the stack specified by SS (if not NULL).
     /// If OSS is not NULL, it is filled in with the old signal stack status.
     /// This interface is obsolete and on many platform not implemented.
+    @c_type("int (struct sigstack *, struct sigstack *)")
     pub fn sigstack(__ss: &mut Sigstack, __oss: &mut Sigstack) -> i32;
     /// Modify the signal mask for the calling thread.  The arguments have
     /// the same meaning as for sigprocmask(2).
+    @c_type("int (int, const struct __sigset_t *, struct __sigset_t *)")
     pub fn pthread_sigmask(__how: i32, __newmask: *, __oldmask: *) -> i32;
     /// Send signal SIGNO to the given thread.
+    @c_type("int (unsigned long, int)")
     pub fn pthread_kill(__threadid: u64, __signo: i32) -> i32;
     /// Wait for a child to die.  When one does, put its status in *STAT_LOC
     /// and return its process ID.  For errors, return (pid_t) -1.
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("int (int *)")
     pub fn wait(__stat_loc: &mut i32) -> i32;
     /// Wait for a child matching PID to die.
     /// If PID is greater than 0, match any process whose process ID is PID.
@@ -2155,6 +2720,7 @@ extern "c" from "c.h" {
     ///
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
+    @c_type("int (int, int *, int)")
     pub fn waitpid(__pid: i32, __stat_loc: &mut i32, __options: i32) -> i32;
     /// Wait for a childing matching IDTYPE and ID to change the status and
     /// place appropriate information in *INFOP.
@@ -2168,9 +2734,12 @@ extern "c" from "c.h" {
     /// This function is a cancellation point and therefore not marked with
     /// __THROW.
     pub fn waitid(__idtype: i32, __id: u32, __infop: SiginfoT, __options: i32) -> i32;
+    @c_type("int (int *, int, struct rusage *)")
     pub fn wait3(__stat_loc: &mut i32, __options: i32, __usage: Rusage) -> i32;
     /// PID is like waitpid.  Other args are like wait3.
+    @c_type("int (int, int *, int, struct rusage *)")
     pub fn wait4(__pid: i32, __stat_loc: &mut i32, __options: i32, __usage: Rusage) -> i32;
     /// The error code set by various library functions.
+    @c_type("int * (void)")
     pub fn __errno_location() -> *;
 }

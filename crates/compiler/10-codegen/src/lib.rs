@@ -39,7 +39,7 @@ mod types;
 use names::Names;
 use som_mir::*;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CodegenError {
@@ -61,11 +61,20 @@ pub fn emit_c(mir: &Mir) -> Result<String, CodegenError> {
         .find(|(_, f)| f.is_entry)
         .ok_or(CodegenError::NoEntryPoint)?;
     let names = Names::new(mir);
+    // A C function declared in several places, some without its `@c_type`, is still one
+    // function, declared once: each declaration gets the type one of them records.
+    let mut c_types = HashMap::new();
+    for func in mir.funcs.iter() {
+        if let (Some(link), Some(c_type)) = (&func.link_name, &func.c_type) {
+            c_types.entry(link.clone()).or_insert_with(|| c_type.clone());
+        }
+    }
     let mut c = Emitter {
         mir,
         names,
         out: String::new(),
         helpers: RefCell::new(BTreeMap::new()),
+        c_types,
     };
     c.prelude();
     c.structs();
@@ -92,6 +101,8 @@ struct Emitter<'a> {
     /// Definitions the code needs besides the program's, by name: shift helpers and the
     /// blocks of `string` literals.
     helpers: RefCell<BTreeMap<String, String>>,
+    /// Each C function's type as C declares it, `@c_type`, by its symbol.
+    c_types: HashMap<String, String>,
 }
 
 impl<'a> Emitter<'a> {
@@ -111,7 +122,26 @@ impl<'a> Emitter<'a> {
         &self.names.funcs[&id]
     }
 
+    /// An extern's type as C declares it, if it has one that fits its som signature.
+    pub(crate) fn c_type(&self, func: &Function) -> Option<som_lang::CFunctionType<'_>> {
+        let c = som_lang::c_function_type(self.c_types.get(func.link_name.as_ref()?)?)?;
+        (c.params.len() == func.params.len() && c.variadic == func.variadic).then_some(c)
+    }
+
     fn signature(&self, id: FuncId, func: &Function, params: Option<&[String]>) -> String {
+        // The C library's own prototype, so the C compiler knows the function for what it is.
+        if params.is_none()
+            && let Some(c) = self.c_type(func)
+        {
+            let mut params = match c.params.is_empty() {
+                true => "void".to_string(),
+                false => c.params.join(", "),
+            };
+            if c.variadic {
+                params.push_str(", ...");
+            }
+            return format!("{} {}({params})", c.returns, self.func_name(id));
+        }
         let params: Vec<String> = func
             .params
             .iter()
@@ -158,6 +188,18 @@ impl<'a> Emitter<'a> {
     fn declarations(&mut self) {
         let mut externs = HashSet::new();
         let mut any = false;
+        // The structs C prototypes point to, declared first so each names the same one.
+        let mut tags = std::collections::BTreeSet::new();
+        for (_, func) in self.cpu_funcs() {
+            if let Some(c) = self.c_type(func) {
+                for ty in c.params.iter().chain([&c.returns]) {
+                    tags.extend(som_lang::c_struct_tags(ty).map(str::to_string));
+                }
+            }
+        }
+        for tag in &tags {
+            self.line(format!("struct {tag};"));
+        }
         for (id, func) in self.cpu_funcs() {
             // Two modules can declare the same C function; declare it once.
             if let Some(link) = &func.link_name

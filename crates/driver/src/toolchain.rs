@@ -40,8 +40,56 @@ fn on_path(program: &str) -> bool {
     std::env::split_paths(&path).any(|dir| dir.join(&file).is_file())
 }
 
-/// som integers wrap on overflow, and som's extern declarations are the only ones that count.
-pub const C_FLAGS: &[&str] = &["-std=c11", "-O1", "-w", "-fwrapv", "-fno-builtin"];
+/// som integers wrap on overflow. The C library's functions are declared with its own types
+/// (`@c_type`), so the C compiler knows `sqrt` and `memcpy` for what they are. How much the
+/// C compiler optimizes is an [`OptLevel`].
+pub const C_FLAGS: &[&str] = &["-std=c11", "-w", "-fwrapv"];
+
+/// How much the C compiler optimizes: `som build -O3`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OptLevel {
+    /// None: the quickest to compile, and the easiest to debug.
+    O0,
+    /// The simple optimizations, which cost little to compile.
+    #[default]
+    O1,
+    /// Nearly all of them.
+    O2,
+    /// All of them, trading size for speed: loops unrolled and vectorized.
+    O3,
+    /// Small code: `-O2`, leaving out what makes it bigger.
+    Os,
+    /// The smallest code, even where it's slower.
+    Oz,
+}
+
+impl OptLevel {
+    pub const ALL: [OptLevel; 6] = [
+        OptLevel::O0,
+        OptLevel::O1,
+        OptLevel::O2,
+        OptLevel::O3,
+        OptLevel::Os,
+        OptLevel::Oz,
+    ];
+
+    /// What comes after `-O`: `3`, `s`.
+    pub fn name(self) -> &'static str {
+        match self {
+            OptLevel::O0 => "0",
+            OptLevel::O1 => "1",
+            OptLevel::O2 => "2",
+            OptLevel::O3 => "3",
+            OptLevel::Os => "s",
+            OptLevel::Oz => "z",
+        }
+    }
+
+    /// The C compiler's flag: `-O3`.
+    pub fn flag(self) -> String {
+        format!("-O{}", self.name())
+    }
+}
 
 pub const LIBRARY_PREFIX: &str = "lib";
 

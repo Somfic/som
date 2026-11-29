@@ -467,605 +467,1189 @@ pub extern struct Threadlocaleinfostruct;
 pub extern struct Threadmbcinfostruct;
 
 extern "c" from "c.h" {
+    @c_type("void (void)")
     pub fn _invalid_parameter_noinfo();
+    @c_type("void (void)")
     pub fn _invalid_parameter_noinfo_noreturn();
+    @c_type("void (const unsigned short *, const unsigned short *, const unsigned short *, unsigned int, unsigned long long)")
     pub fn _invoke_watson(expression: &u16, function_name: &u16, file_name: &u16, line_number: u32, reserved: u64);
+    @c_type("int (struct _iobuf *, const char *, ...)")
     pub fn fprintf(_file: *, _format: cstr, ...) -> i32;
+    @c_type("int (const char *, ...)")
     pub fn printf(_format: cstr, ...) -> i32;
+    @c_type("int (char *, const char *, ...)")
     pub fn sprintf(_dest: &mut i8, _format: cstr, ...) -> i32;
+    @c_type("int (struct _iobuf *, const char *, char *)")
     pub fn vfprintf(_file: *, _format: cstr, _arg_list: &mut i8) -> i32;
+    @c_type("int (const char *, char *)")
     pub fn vprintf(_format: cstr, _arg_list: &mut i8) -> i32;
+    @c_type("int (char *, const char *, char *)")
     pub fn vsprintf(_dest: &mut i8, _format: cstr, _args: &mut i8) -> i32;
+    @c_type("int (struct _iobuf *, const char *, ...)")
     pub fn fscanf(_file: *, _format: cstr, ...) -> i32;
+    @c_type("int (const char *, ...)")
     pub fn scanf(_format: cstr, ...) -> i32;
+    @c_type("int (const char *, const char *, ...)")
     pub fn sscanf(_src: cstr, _format: cstr, ...) -> i32;
+    @c_type("int (struct _iobuf *, const char *, char *)")
     pub fn vfscanf(__stream: *, __format: cstr, __local_argv: &mut i8) -> i32;
+    @c_type("int (const char *, const char *, char *)")
     pub fn vsscanf(__source: cstr, __format: cstr, __local_argv: &mut i8) -> i32;
+    @c_type("int (const char *, char *)")
     pub fn vscanf(__format: cstr, __local_argv: &mut i8) -> i32;
+    @c_type("int (struct _iobuf *)")
     pub fn _filbuf(_file: *) -> i32;
+    @c_type("int (int, struct _iobuf *)")
     pub fn _flsbuf(_ch: i32, _file: *) -> i32;
+    @c_type("struct _iobuf * (const char *, const char *, int)")
     pub fn _fsopen(_filename: cstr, _mode: cstr, _sh_flag: i32) -> *;
+    @c_type("void (struct _iobuf *)")
     pub fn clearerr(_file: *);
+    @c_type("int (struct _iobuf *)")
     pub fn fclose(_file: *) -> i32;
+    @c_type("int (void)")
     pub fn _fcloseall() -> i32;
+    @c_type("struct _iobuf * (int, const char *)")
     pub fn _fdopen(_file_handle: i32, _mode: cstr) -> *;
+    @c_type("int (struct _iobuf *)")
     pub fn feof(_file: *) -> i32;
+    @c_type("int (struct _iobuf *)")
     pub fn ferror(_file: *) -> i32;
+    @c_type("int (struct _iobuf *)")
     pub fn fflush(_file: *) -> i32;
+    @c_type("int (struct _iobuf *)")
     pub fn fgetc(_file: *) -> i32;
+    @c_type("int (void)")
     pub fn _fgetchar() -> i32;
     /// 64bit only, no 32bit version
+    @c_type("int (struct _iobuf *, long long *)")
     pub fn fgetpos(_file: *, _pos: &mut i64) -> i32;
     /// fgetpos already 64bit
+    @c_type("int (struct _iobuf *, long long *)")
     pub fn fgetpos64(_file: *, _pos: &mut i64) -> i32;
+    @c_type("char * (char *, int, struct _iobuf *)")
     pub fn fgets(_buf: &mut i8, _max_count: i32, _file: *) -> *;
+    @c_type("int (struct _iobuf *)")
     pub fn _fileno(_file: *) -> i32;
+    @c_type("char * (const char *, const char *)")
     pub fn _tempnam(_dir_name: cstr, _file_prefix: cstr) -> *;
+    @c_type("int (void)")
     pub fn _flushall() -> i32;
+    @c_type("struct _iobuf * (const char *, const char *)")
     pub fn fopen(_filename: cstr, _mode: cstr) -> *;
+    @c_type("struct _iobuf * (const char *, const char *)")
     pub fn fopen64(filename: cstr, mode: cstr) -> *;
+    @c_type("int (int, struct _iobuf *)")
     pub fn fputc(_ch: i32, _file: *) -> i32;
+    @c_type("int (int)")
     pub fn _fputchar(_ch: i32) -> i32;
+    @c_type("int (const char *, struct _iobuf *)")
     pub fn fputs(_str: cstr, _file: *) -> i32;
+    @c_type("unsigned long long (void *, unsigned long long, unsigned long long, struct _iobuf *)")
     pub fn fread(_dst_buf: *, _element_size: usize, _count: usize, _file: *) -> usize;
+    @c_type("struct _iobuf * (const char *, const char *, struct _iobuf *)")
     pub fn freopen(_filename: cstr, _mode: cstr, _file: *) -> *;
+    @c_type("struct _iobuf * (const char *, const char *, struct _iobuf *)")
     pub fn freopen64(_filename: cstr, _mode: cstr, _file: *) -> *;
+    @c_type("int (struct _iobuf *, const long long *)")
     pub fn fsetpos(_file: *, _pos: &i64) -> i32;
     /// fsetpos already 64bit
+    @c_type("int (struct _iobuf *, const long long *)")
     pub fn fsetpos64(_file: *, _pos: &i64) -> i32;
+    @c_type("int (struct _iobuf *, long, int)")
     pub fn fseek(_file: *, _offset: i32, _origin: i32) -> i32;
+    @c_type("long (struct _iobuf *)")
     pub fn ftell(_file: *) -> i32;
+    @c_type("int (struct _iobuf *, long long, int)")
     pub fn _fseeki64(_file: *, _offset: i64, _origin: i32) -> i32;
+    @c_type("long long (struct _iobuf *)")
     pub fn _ftelli64(_file: *) -> i64;
+    @c_type("int (struct _iobuf *, long, int)")
     pub fn fseeko(_file: *, _offset: i32, _origin: i32) -> i32;
+    @c_type("int (struct _iobuf *, long long, int)")
     pub fn fseeko64(_file: *, _offset: i64, _origin: i32) -> i32;
+    @c_type("long (struct _iobuf *)")
     pub fn ftello(_file: *) -> i32;
+    @c_type("long long (struct _iobuf *)")
     pub fn ftello64(_file: *) -> i64;
+    @c_type("unsigned long long (const void *, unsigned long long, unsigned long long, struct _iobuf *)")
     pub fn fwrite(_str: *, _size: usize, _count: usize, _file: *) -> usize;
+    @c_type("int (struct _iobuf *)")
     pub fn getc(_file: *) -> i32;
+    @c_type("int (void)")
     pub fn getchar() -> i32;
+    @c_type("int (void)")
     pub fn _getmaxstdio() -> i32;
+    @c_type("char * (char *)")
     pub fn gets(_buffer: &mut i8) -> *;
+    @c_type("int (struct _iobuf *)")
     pub fn _getw(_file: *) -> i32;
+    @c_type("void (const char *)")
     pub fn perror(_err_msg: cstr);
+    @c_type("int (struct _iobuf *)")
     pub fn _pclose(_file: *) -> i32;
+    @c_type("struct _iobuf * (const char *, const char *)")
     pub fn _popen(_command: cstr, _mode: cstr) -> *;
+    @c_type("int (int, struct _iobuf *)")
     pub fn putc(_ch: i32, _file: *) -> i32;
+    @c_type("int (int)")
     pub fn putchar(_ch: i32) -> i32;
+    @c_type("int (const char *)")
     pub fn puts(_str: cstr) -> i32;
+    @c_type("int (int, struct _iobuf *)")
     pub fn _putw(_word: i32, _file: *) -> i32;
+    @c_type("int (const char *)")
     pub fn remove(_filename: cstr) -> i32;
+    @c_type("int (const char *, const char *)")
     pub fn rename(_old_filename: cstr, _new_filename: cstr) -> i32;
+    @c_type("int (const char *)")
     pub fn _unlink(_filename: cstr) -> i32;
+    @c_type("int (const char *)")
     pub fn unlink(_filename: cstr) -> i32;
+    @c_type("void (struct _iobuf *)")
     pub fn rewind(_file: *);
+    @c_type("int (void)")
     pub fn _rmtmp() -> i32;
+    @c_type("void (struct _iobuf *, char *)")
     pub fn setbuf(_file: *, _buffer: &mut i8);
+    @c_type("int (int)")
     pub fn _setmaxstdio(_max: i32) -> i32;
+    @c_type("unsigned int (unsigned int)")
     pub fn _set_output_format(_format: u32) -> u32;
+    @c_type("unsigned int (void)")
     pub fn _get_output_format() -> u32;
+    @c_type("int (struct _iobuf *, char *, int, unsigned long long)")
     pub fn setvbuf(_file: *, _buf: &mut i8, _mode: i32, _size: usize) -> i32;
+    @c_type("int (const char *, ...)")
     pub fn _scprintf(_format: cstr, ...) -> i32;
+    @c_type("int (const char *, unsigned long long, const char *, ...)")
     pub fn _snscanf(_src: cstr, _max_count: usize, _format: cstr, ...) -> i32;
+    @c_type("int (const char *, char *)")
     pub fn _vscprintf(_format: cstr, _arg_list: &mut i8) -> i32;
+    @c_type("struct _iobuf * (void)")
     pub fn tmpfile() -> *;
+    @c_type("struct _iobuf * (void)")
     pub fn tmpfile64() -> *;
+    @c_type("char * (char *)")
     pub fn tmpnam(_buffer: &mut i8) -> *;
+    @c_type("int (int, struct _iobuf *)")
     pub fn ungetc(_ch: i32, _file: *) -> i32;
+    @c_type("int (char *, unsigned long long, const char *, char *)")
     pub fn _vsnprintf(_dest: &mut i8, _count: usize, _format: cstr, _args: &mut i8) -> i32;
+    @c_type("int (char *, unsigned long long, const char *, ...)")
     pub fn _snprintf(_dest: &mut i8, _count: usize, _format: cstr, ...) -> i32;
+    @c_type("int (char *, unsigned long long, const char *, char *)")
     pub fn vsnprintf(__stream: &mut i8, __n: usize, __format: cstr, __local_argv: &mut i8) -> i32;
+    @c_type("int (char *, unsigned long long, const char *, ...)")
     pub fn snprintf(__stream: &mut i8, __n: usize, __format: cstr, ...) -> i32;
+    @c_type("int (int)")
     pub fn _set_printf_count_output(_value: i32) -> i32;
+    @c_type("int (void)")
     pub fn _get_printf_count_output() -> i32;
+    @c_type("int (struct _iobuf *, const unsigned short *, ...)")
     pub fn fwscanf(_file: *, _format: &u16, ...) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *, ...)")
     pub fn swscanf(_src: &u16, _format: &u16, ...) -> i32;
+    @c_type("int (const unsigned short *, ...)")
     pub fn wscanf(_format: &u16, ...) -> i32;
+    @c_type("int (struct _iobuf *, const unsigned short *, char *)")
     pub fn vfwscanf(__stream: *, __format: &u16, __local_argv: &mut i8) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *, char *)")
     pub fn vswscanf(__source: &u16, __format: &u16, __local_argv: &mut i8) -> i32;
+    @c_type("int (const unsigned short *, char *)")
     pub fn vwscanf(__format: &u16, __local_argv: &mut i8) -> i32;
+    @c_type("int (struct _iobuf *, const unsigned short *, ...)")
     pub fn fwprintf(_file: *, _format: &u16, ...) -> i32;
+    @c_type("int (const unsigned short *, ...)")
     pub fn wprintf(_format: &u16, ...) -> i32;
+    @c_type("int (struct _iobuf *, const unsigned short *, char *)")
     pub fn vfwprintf(_file: *, _format: &u16, _arg_list: &mut i8) -> i32;
+    @c_type("int (const unsigned short *, char *)")
     pub fn vwprintf(_format: &u16, _arg_list: &mut i8) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, const unsigned short *, ...)")
     pub fn swprintf(_dest: &mut u16, _count: usize, _format: &u16, ...) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, const unsigned short *, char *)")
     pub fn vswprintf(_dest: &mut u16, _count: usize, _format: &u16, _args: &mut i8) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, const unsigned short *, ...)")
     pub fn snwprintf(s: &mut u16, n: usize, format: &u16, ...) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, const unsigned short *, char *)")
     pub fn vsnwprintf(s: &mut u16, n: usize, format: &u16, arg: &mut i8) -> i32;
+    @c_type("struct _iobuf * (const unsigned short *, const unsigned short *, int)")
     pub fn _wfsopen(_filename: &u16, _mode: &u16, _sh_flag: i32) -> *;
+    @c_type("unsigned short (struct _iobuf *)")
     pub fn fgetwc(_file: *) -> u16;
+    @c_type("unsigned short (void)")
     pub fn _fgetwchar() -> u16;
+    @c_type("unsigned short (unsigned short, struct _iobuf *)")
     pub fn fputwc(_ch: u16, _file: *) -> u16;
+    @c_type("unsigned short (unsigned short)")
     pub fn _fputwchar(_ch: u16) -> u16;
+    @c_type("unsigned short (struct _iobuf *)")
     pub fn getwc(_file: *) -> u16;
+    @c_type("unsigned short (void)")
     pub fn getwchar() -> u16;
+    @c_type("unsigned short (unsigned short, struct _iobuf *)")
     pub fn putwc(_ch: u16, _file: *) -> u16;
+    @c_type("unsigned short (unsigned short)")
     pub fn putwchar(_ch: u16) -> u16;
+    @c_type("unsigned short (unsigned short, struct _iobuf *)")
     pub fn ungetwc(_ch: u16, _file: *) -> u16;
+    @c_type("unsigned short * (unsigned short *, int, struct _iobuf *)")
     pub fn fgetws(_dst: &mut u16, _size_in_words: i32, _file: *) -> *;
+    @c_type("int (const unsigned short *, struct _iobuf *)")
     pub fn fputws(_str: &u16, _file: *) -> i32;
+    @c_type("unsigned short * (unsigned short *)")
     pub fn _getws(_string: &mut u16) -> *;
+    @c_type("int (const unsigned short *)")
     pub fn _putws(_str: &u16) -> i32;
+    @c_type("int (const unsigned short *, ...)")
     pub fn _scwprintf(_format: &u16, ...) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, const unsigned short *, ...)")
     pub fn _snwprintf(_dest: &mut u16, _count: usize, _format: &u16, ...) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, const unsigned short *, char *)")
     pub fn _vsnwprintf(_dest: &mut u16, _count: usize, _format: &u16, _args: &mut i8) -> i32;
+    @c_type("int (const unsigned short *, char *)")
     pub fn _vscwprintf(_format: &u16, _arg_list: &mut i8) -> i32;
+    @c_type("int (unsigned short *, const unsigned short *, ...)")
     pub fn _swprintf(_dest: &mut u16, _format: &u16, ...) -> i32;
+    @c_type("int (unsigned short *, const unsigned short *, char *)")
     pub fn _vswprintf(_dest: &mut u16, _format: &u16, _args: &mut i8) -> i32;
+    @c_type("unsigned short * (const unsigned short *, const unsigned short *)")
     pub fn _wtempnam(_directory: &u16, _file_prefix: &u16) -> *;
+    @c_type("int (const unsigned short *, unsigned long long, const unsigned short *, ...)")
     pub fn _snwscanf(_src: &u16, _max_count: usize, _format: &u16, ...) -> i32;
+    @c_type("struct _iobuf * (int, const unsigned short *)")
     pub fn _wfdopen(_file_handle: i32, _mode: &u16) -> *;
+    @c_type("struct _iobuf * (const unsigned short *, const unsigned short *)")
     pub fn _wfopen(_filename: &u16, _mode: &u16) -> *;
+    @c_type("struct _iobuf * (const unsigned short *, const unsigned short *, struct _iobuf *)")
     pub fn _wfreopen(_filename: &u16, _mode: &u16, _old_file: *) -> *;
+    @c_type("void (const unsigned short *)")
     pub fn _wperror(_err_msg: &u16);
+    @c_type("struct _iobuf * (const unsigned short *, const unsigned short *)")
     pub fn _wpopen(_command: &u16, _mode: &u16) -> *;
+    @c_type("int (const unsigned short *)")
     pub fn _wremove(_filename: &u16) -> i32;
+    @c_type("unsigned short * (unsigned short *)")
     pub fn _wtmpnam(_buffer: &mut u16) -> *;
+    @c_type("unsigned short (struct _iobuf *)")
     pub fn _fgetwc_nolock(_file: *) -> u16;
+    @c_type("unsigned short (unsigned short, struct _iobuf *)")
     pub fn _fputwc_nolock(_ch: u16, _file: *) -> u16;
+    @c_type("unsigned short (unsigned short, struct _iobuf *)")
     pub fn _ungetwc_nolock(_ch: u16, _file: *) -> u16;
+    @c_type("int (struct _iobuf *)")
     pub fn _fgetc_nolock(_file: *) -> i32;
+    @c_type("int (int, struct _iobuf *)")
     pub fn _fputc_nolock(_char: i32, _file: *) -> i32;
+    @c_type("int (struct _iobuf *)")
     pub fn _getc_nolock(_file: *) -> i32;
+    @c_type("int (int, struct _iobuf *)")
     pub fn _putc_nolock(_char: i32, _file: *) -> i32;
+    @c_type("void (struct _iobuf *)")
     pub fn _lock_file(_file: *);
+    @c_type("void (struct _iobuf *)")
     pub fn _unlock_file(_file: *);
+    @c_type("int (struct _iobuf *)")
     pub fn _fclose_nolock(_file: *) -> i32;
+    @c_type("int (struct _iobuf *)")
     pub fn _fflush_nolock(_file: *) -> i32;
+    @c_type("unsigned long long (void *, unsigned long long, unsigned long long, struct _iobuf *)")
     pub fn _fread_nolock(_dst_buf: *, _element_size: usize, _count: usize, _file: *) -> usize;
+    @c_type("int (struct _iobuf *, long, int)")
     pub fn _fseek_nolock(_file: *, _offset: i32, _origin: i32) -> i32;
+    @c_type("long (struct _iobuf *)")
     pub fn _ftell_nolock(_file: *) -> i32;
+    @c_type("int (struct _iobuf *, long long, int)")
     pub fn _fseeki64_nolock(_file: *, _offset: i64, _origin: i32) -> i32;
+    @c_type("long long (struct _iobuf *)")
     pub fn _ftelli64_nolock(_file: *) -> i64;
+    @c_type("unsigned long long (const void *, unsigned long long, unsigned long long, struct _iobuf *)")
     pub fn _fwrite_nolock(_dst_buf: *, _size: usize, _count: usize, _file: *) -> usize;
+    @c_type("int (int, struct _iobuf *)")
     pub fn _ungetc_nolock(_ch: i32, _file: *) -> i32;
+    @c_type("char * (const char *, const char *)")
     pub fn tempnam(_directory: cstr, _file_prefix: cstr) -> *;
+    @c_type("int (void)")
     pub fn fcloseall() -> i32;
+    @c_type("struct _iobuf * (int, const char *)")
     pub fn fdopen(_file_handle: i32, _format: cstr) -> *;
+    @c_type("int (void)")
     pub fn fgetchar() -> i32;
+    @c_type("int (struct _iobuf *)")
     pub fn fileno(_file: *) -> i32;
+    @c_type("int (void)")
     pub fn flushall() -> i32;
+    @c_type("int (int)")
     pub fn fputchar(_ch: i32) -> i32;
+    @c_type("int (struct _iobuf *)")
     pub fn getw(_file: *) -> i32;
+    @c_type("int (int, struct _iobuf *)")
     pub fn putw(_ch: i32, _file: *) -> i32;
+    @c_type("int (void)")
     pub fn rmtmp() -> i32;
+    @c_type("long long (int, const unsigned short *, const unsigned short *, ...)")
     pub fn _wspawnl(_mode: i32, _filename: &u16, _arg_list: &u16, ...) -> isize;
+    @c_type("long long (int, const unsigned short *, const unsigned short *, ...)")
     pub fn _wspawnle(_mode: i32, _filename: &u16, _arg_list: &u16, ...) -> isize;
+    @c_type("long long (int, const unsigned short *, const unsigned short *, ...)")
     pub fn _wspawnlp(_mode: i32, _filename: &u16, _arg_list: &u16, ...) -> isize;
+    @c_type("long long (int, const unsigned short *, const unsigned short *, ...)")
     pub fn _wspawnlpe(_mode: i32, _filename: &u16, _arg_list: &u16, ...) -> isize;
+    @c_type("long long (int, const unsigned short *, const unsigned short *const *)")
     pub fn _wspawnv(_mode: i32, _filename: &u16, _arg_list: *) -> isize;
+    @c_type("long long (int, const unsigned short *, const unsigned short *const *, const unsigned short *const *)")
     pub fn _wspawnve(_mode: i32, _filename: &u16, _arg_list: *, _env: *) -> isize;
+    @c_type("long long (int, const unsigned short *, const unsigned short *const *)")
     pub fn _wspawnvp(_mode: i32, _filename: &u16, _arg_list: *) -> isize;
+    @c_type("long long (int, const unsigned short *, const unsigned short *const *, const unsigned short *const *)")
     pub fn _wspawnvpe(_mode: i32, _filename: &u16, _arg_list: *, _env: *) -> isize;
+    @c_type("long long (int, const char *, const char *const *)")
     pub fn _spawnv(_mode: i32, _filename: cstr, _arg_list: *) -> isize;
+    @c_type("long long (int, const char *, const char *const *, const char *const *)")
     pub fn _spawnve(_mode: i32, _filename: cstr, _arg_list: *, _env: *) -> isize;
+    @c_type("long long (int, const char *, const char *const *)")
     pub fn _spawnvp(_mode: i32, _filename: cstr, _arg_list: *) -> isize;
+    @c_type("long long (int, const char *, const char *const *, const char *const *)")
     pub fn _spawnvpe(_mode: i32, _filename: cstr, _arg_list: *, _env: *) -> isize;
+    @c_type("int (struct _iobuf *)")
     pub fn clearerr_s(_file: *) -> i32;
+    @c_type("unsigned long long (void *, unsigned long long, unsigned long long, unsigned long long, struct _iobuf *)")
     pub fn fread_s(_dst_buf: *, _dst_size: usize, _element_size: usize, _count: usize, _file: *) -> usize;
+    @c_type("int (struct _iobuf **, const char *, const char *)")
     pub fn fopen_s(_file: &mut *, _filename: cstr, _mode: cstr) -> i32;
+    @c_type("int (struct _iobuf **, const char *, const char *, struct _iobuf *)")
     pub fn freopen_s(_file: &mut *, _filename: cstr, _mode: cstr, _stream: *) -> i32;
+    @c_type("char * (char *, unsigned long long)")
     pub fn gets_s(arg0: &mut i8, arg1: usize) -> *;
+    @c_type("int (struct _iobuf **)")
     pub fn tmpfile_s(_file: &mut *) -> i32;
+    @c_type("int (char *, unsigned long long)")
     pub fn tmpnam_s(arg0: &mut i8, arg1: usize) -> i32;
+    @c_type("unsigned short * (unsigned short *, unsigned long long)")
     pub fn _getws_s(_str: &mut u16, _size_in_words: usize) -> *;
+    @c_type("int (struct _iobuf **, const unsigned short *, const unsigned short *)")
     pub fn _wfopen_s(_file: &mut *, _filename: &u16, _mode: &u16) -> i32;
+    @c_type("int (struct _iobuf **, const unsigned short *, const unsigned short *, struct _iobuf *)")
     pub fn _wfreopen_s(_file: &mut *, _filename: &u16, _mode: &u16, _old_file: *) -> i32;
+    @c_type("int (unsigned short *, unsigned long long)")
     pub fn _wtmpnam_s(_dst_buf: &mut u16, _size_in_words: usize) -> i32;
+    @c_type("unsigned long long (void *, unsigned long long, unsigned long long, unsigned long long, struct _iobuf *)")
     pub fn _fread_nolock_s(_dst_buf: *, _dst_size: usize, _element_size: usize, _count: usize, _file: *) -> usize;
+    @c_type("int (unsigned short **, unsigned long long *, const unsigned short *)")
     pub fn _wdupenv_s(_buffer: &mut *, _buffer_size_in_words: &mut usize, _var_name: &u16) -> i32;
+    @c_type("int (int, unsigned short *, unsigned long long, int)")
     pub fn _itow_s(_val: i32, _dst_buf: &mut u16, _size_in_words: usize, _radix: i32) -> i32;
+    @c_type("int (long, unsigned short *, unsigned long long, int)")
     pub fn _ltow_s(_val: i32, _dst_buf: &mut u16, _size_in_words: usize, _radix: i32) -> i32;
+    @c_type("int (unsigned long, unsigned short *, unsigned long long, int)")
     pub fn _ultow_s(_val: u32, _dst_buf: &mut u16, _size_in_words: usize, _radix: i32) -> i32;
+    @c_type("int (unsigned long long *, unsigned short *, unsigned long long, const unsigned short *)")
     pub fn _wgetenv_s(_return_size: &mut usize, _dst_buf: &mut u16, _dst_size_in_words: usize, _var_name: &u16) -> i32;
+    @c_type("int (long long, unsigned short *, unsigned long long, int)")
     pub fn _i64tow_s(_val: i64, _dst_buf: &mut u16, _size_in_words: usize, _radix: i32) -> i32;
+    @c_type("int (unsigned long long, unsigned short *, unsigned long long, int)")
     pub fn _ui64tow_s(_val: u64, _dst_buf: &mut u16, _size_in_words: usize, _radix: i32) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, const unsigned short *, const unsigned short *, const unsigned short *, const unsigned short *)")
     pub fn _wmakepath_s(_path_result: &mut u16, _size_in_words: usize, _drive: &u16, _dir: &u16, _filename: &u16, _ext: &u16) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *)")
     pub fn _wputenv_s(_name: &u16, _value: &u16) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *, unsigned short *, unsigned long long)")
     pub fn _wsearchenv_s(_filename: &u16, _env_var: &u16, _result_path: &mut u16, _size_in_words: usize) -> i32;
+    @c_type("int (const unsigned short *, unsigned short *, unsigned long long, unsigned short *, unsigned long long, unsigned short *, unsigned long long, unsigned short *, unsigned long long)")
     pub fn _wsplitpath_s(_full_path: &u16, _drive: &mut u16, _drive_size_in_words: usize, _dir: &mut u16, _dir_size_in_words: usize, _filename: &mut u16, _filename_size_in_words: usize, _ext: &mut u16, _ext_size_in_words: usize) -> i32;
-    pub fn _set_purecall_handler(_handler: *) -> *;
-    pub fn _get_purecall_handler() -> *;
-    pub fn _set_invalid_parameter_handler(_handler: *) -> *;
-    pub fn _get_invalid_parameter_handler() -> *;
+    pub fn _set_purecall_handler(_handler: fn(*)) -> fn(*);
+    pub fn _get_purecall_handler() -> fn(*);
+    pub fn _set_invalid_parameter_handler(_handler: fn(*, *, *, u32, *)) -> fn(*, *, *, u32, *);
+    pub fn _get_invalid_parameter_handler() -> fn(*, *, *, u32, *);
+    @c_type("int * (void)")
     pub fn _errno() -> *;
+    @c_type("int (int)")
     pub fn _set_errno(_value: i32) -> i32;
+    @c_type("int (int *)")
     pub fn _get_errno(_value: &mut i32) -> i32;
+    @c_type("int (unsigned long)")
     pub fn _set_doserrno(_value: u32) -> i32;
+    @c_type("int (unsigned long *)")
     pub fn _get_doserrno(_value: &mut u32) -> i32;
+    @c_type("int (char **)")
     pub fn _get_pgmptr(_value: &mut *) -> i32;
+    @c_type("int (unsigned short **)")
     pub fn _get_wpgmptr(_value: &mut *) -> i32;
+    @c_type("int (int)")
     pub fn _set_fmode(_mode: i32) -> i32;
+    @c_type("int (int *)")
     pub fn _get_fmode(_p_mode: &mut i32) -> i32;
+    @c_type("int (unsigned int *)")
     pub fn _get_osplatform(_value: &mut u32) -> i32;
+    @c_type("int (unsigned int *)")
     pub fn _get_osver(_value: &mut u32) -> i32;
+    @c_type("int (unsigned int *)")
     pub fn _get_winver(_value: &mut u32) -> i32;
+    @c_type("int (unsigned int *)")
     pub fn _get_winmajor(_value: &mut u32) -> i32;
+    @c_type("int (unsigned int *)")
     pub fn _get_winminor(_value: &mut u32) -> i32;
+    @c_type("void (int)")
     pub fn exit(_code: i32);
+    @c_type("void (int)")
     pub fn _exit(_code: i32);
+    @c_type("void (int)")
     pub fn quick_exit(_code: i32);
+    @c_type("void (void)")
     pub fn abort();
+    @c_type("unsigned int (unsigned int, unsigned int)")
     pub fn _set_abort_behavior(_flags: u32, _mask: u32) -> u32;
+    @c_type("int (int)")
     pub fn abs(_x: i32) -> i32;
+    @c_type("long (long)")
     pub fn labs(_x: i32) -> i32;
+    @c_type("long long (long long)")
     pub fn _abs64(arg0: i64) -> i64;
+    @c_type("double (const char *)")
     pub fn atof(_string: cstr) -> f64;
+    @c_type("double (const char *, struct localeinfo_struct *)")
     pub fn _atof_l(_string: cstr, _locale: &mut LocaleinfoStruct) -> f64;
+    @c_type("int (const char *)")
     pub fn atoi(_str: cstr) -> i32;
+    @c_type("int (const char *, struct localeinfo_struct *)")
     pub fn _atoi_l(_str: cstr, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("long (const char *)")
     pub fn atol(_str: cstr) -> i32;
+    @c_type("long (const char *, struct localeinfo_struct *)")
     pub fn _atol_l(_str: cstr, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("unsigned short (unsigned short)")
     pub fn _byteswap_ushort(_short: u16) -> u16;
+    @c_type("unsigned long (unsigned long)")
     pub fn _byteswap_ulong(_long: u32) -> u32;
+    @c_type("unsigned long long (unsigned long long)")
     pub fn _byteswap_uint64(_int64: u64) -> u64;
     pub fn div(_numerator: i32, _denominator: i32) -> DivT;
+    @c_type("char * (const char *)")
     pub fn getenv(_var_name: cstr) -> *;
+    @c_type("char * (int, char *, int)")
     pub fn _itoa(_value: i32, _dest: &mut i8, _radix: i32) -> *;
+    @c_type("char * (long long, char *, int)")
     pub fn _i64toa(_val: i64, _dst_buf: &mut i8, _radix: i32) -> *;
+    @c_type("char * (unsigned long long, char *, int)")
     pub fn _ui64toa(_val: u64, _dst_buf: &mut i8, _radix: i32) -> *;
+    @c_type("long long (const char *)")
     pub fn _atoi64(_string: cstr) -> i64;
+    @c_type("long long (const char *, struct localeinfo_struct *)")
     pub fn _atoi64_l(_string: cstr, _locale: &mut LocaleinfoStruct) -> i64;
+    @c_type("long long (const char *, char **, int)")
     pub fn _strtoi64(_string: cstr, _end_ptr: &mut *, _radix: i32) -> i64;
+    @c_type("long long (const char *, char **, int, struct localeinfo_struct *)")
     pub fn _strtoi64_l(_string: cstr, _end_ptr: &mut *, _radix: i32, _locale: &mut LocaleinfoStruct) -> i64;
+    @c_type("unsigned long long (const char *, char **, int)")
     pub fn _strtoui64(_string: cstr, _end_ptr: &mut *, _radix: i32) -> u64;
+    @c_type("unsigned long long (const char *, char **, int, struct localeinfo_struct *)")
     pub fn _strtoui64_l(_string: cstr, _end_ptr: &mut *, _radix: i32, _locale: &mut LocaleinfoStruct) -> u64;
     pub fn ldiv(_numerator: i32, _denominator: i32) -> LdivT;
+    @c_type("char * (long, char *, int)")
     pub fn _ltoa(_value: i32, _dest: &mut i8, _radix: i32) -> *;
+    @c_type("int (const char *, unsigned long long)")
     pub fn mblen(_ch: cstr, _max_count: usize) -> i32;
+    @c_type("int (const char *, unsigned long long, struct localeinfo_struct *)")
     pub fn _mblen_l(_ch: cstr, _max_count: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("unsigned long long (const char *)")
     pub fn _mbstrlen(_str: cstr) -> usize;
+    @c_type("unsigned long long (const char *, struct localeinfo_struct *)")
     pub fn _mbstrlen_l(_str: cstr, _locale: &mut LocaleinfoStruct) -> usize;
+    @c_type("unsigned long long (const char *, unsigned long long)")
     pub fn _mbstrnlen(_str: cstr, _max_count: usize) -> usize;
+    @c_type("unsigned long long (const char *, unsigned long long, struct localeinfo_struct *)")
     pub fn _mbstrnlen_l(_str: cstr, _max_count: usize, _locale: &mut LocaleinfoStruct) -> usize;
+    @c_type("int (unsigned short *, const char *, unsigned long long)")
     pub fn mbtowc(_dst_ch: &mut u16, _src_ch: cstr, _src_size_in_bytes: usize) -> i32;
+    @c_type("int (unsigned short *, const char *, unsigned long long, struct localeinfo_struct *)")
     pub fn _mbtowc_l(_dst_ch: &mut u16, _src_ch: cstr, _src_size_in_bytes: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("unsigned long long (unsigned short *, const char *, unsigned long long)")
     pub fn mbstowcs(_dest: &mut u16, _source: cstr, _max_count: usize) -> usize;
+    @c_type("unsigned long long (unsigned short *, const char *, unsigned long long, struct localeinfo_struct *)")
     pub fn _mbstowcs_l(_dest: &mut u16, _source: cstr, _max_count: usize, _locale: &mut LocaleinfoStruct) -> usize;
+    @c_type("int (char *)")
     pub fn mkstemp(_template_name: &mut i8) -> i32;
+    @c_type("char * (char *)")
     pub fn mkdtemp(_template_name: &mut i8) -> *;
+    @c_type("int (void)")
     pub fn rand() -> i32;
+    @c_type("int (int)")
     pub fn _set_error_mode(_mode: i32) -> i32;
+    @c_type("void (unsigned int)")
     pub fn srand(_seed: u32);
+    @c_type("double (const char *, char **)")
     pub fn strtod(_str: cstr, _end_ptr: &mut *) -> f64;
+    @c_type("float (const char *, char **)")
     pub fn strtof(nptr: cstr, endptr: &mut *) -> f32;
+    @c_type("float (const char *, char **, struct localeinfo_struct *)")
     pub fn _strtof_l(_str: cstr, _end_ptr: &mut *, _locale: &mut LocaleinfoStruct) -> f32;
+    @c_type("double (const char *, char **, struct localeinfo_struct *)")
     pub fn _strtod_l(_str: cstr, _end_ptr: &mut *, _locale: &mut LocaleinfoStruct) -> f64;
+    @c_type("long (const char *, char **, int)")
     pub fn strtol(_str: cstr, _end_ptr: &mut *, _radix: i32) -> i32;
+    @c_type("long (const char *, char **, int, struct localeinfo_struct *)")
     pub fn _strtol_l(_str: cstr, _end_ptr: &mut *, _radix: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("unsigned long (const char *, char **, int)")
     pub fn strtoul(_str: cstr, _end_ptr: &mut *, _radix: i32) -> u32;
+    @c_type("unsigned long (const char *, char **, int, struct localeinfo_struct *)")
     pub fn _strtoul_l(_str: cstr, _end_ptr: &mut *, _radix: i32, _locale: &mut LocaleinfoStruct) -> u32;
+    @c_type("int (const char *)")
     pub fn system(_command: cstr) -> i32;
+    @c_type("char * (unsigned long, char *, int)")
     pub fn _ultoa(_value: u32, _dest: &mut i8, _radix: i32) -> *;
+    @c_type("int (char *, unsigned short)")
     pub fn wctomb(_mb_ch: &mut i8, _w_ch: u16) -> i32;
+    @c_type("int (char *, unsigned short, struct localeinfo_struct *)")
     pub fn _wctomb_l(_mb_ch: &mut i8, _w_ch: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("unsigned long long (char *, const unsigned short *, unsigned long long)")
     pub fn wcstombs(_dest: &mut i8, _source: &u16, _max_count: usize) -> usize;
+    @c_type("unsigned long long (char *, const unsigned short *, unsigned long long, struct localeinfo_struct *)")
     pub fn _wcstombs_l(_dest: &mut i8, _source: &u16, _max_count: usize, _locale: &mut LocaleinfoStruct) -> usize;
+    @c_type("void * (unsigned long long, unsigned long long)")
     pub fn calloc(_num_of_elements: usize, _size_of_elements: usize) -> *;
+    @c_type("void (void *)")
     pub fn free(_memory: *);
+    @c_type("void * (unsigned long long)")
     pub fn malloc(_size: usize) -> *;
+    @c_type("void * (void *, unsigned long long)")
     pub fn realloc(_memory: *, _new_size: usize) -> *;
+    @c_type("void (void *)")
     pub fn _aligned_free(_memory: *);
+    @c_type("void * (unsigned long long, unsigned long long)")
     pub fn _aligned_malloc(_size: usize, _alignment: usize) -> *;
+    @c_type("void * (unsigned long long, unsigned long long, unsigned long long)")
     pub fn _aligned_offset_malloc(_size: usize, _alignment: usize, _offset: usize) -> *;
+    @c_type("void * (void *, unsigned long long, unsigned long long)")
     pub fn _aligned_realloc(_memory: *, _size: usize, _alignment: usize) -> *;
+    @c_type("void * (void *, unsigned long long, unsigned long long, unsigned long long)")
     pub fn _aligned_offset_realloc(_memory: *, _size: usize, _alignment: usize, _offset: usize) -> *;
+    @c_type("void * (void *, unsigned long long, unsigned long long)")
     pub fn _recalloc(_memory: *, _count: usize, _size: usize) -> *;
+    @c_type("void * (void *, unsigned long long, unsigned long long, unsigned long long)")
     pub fn _aligned_recalloc(_memory: *, _count: usize, _size: usize, _alignment: usize) -> *;
+    @c_type("void * (void *, unsigned long long, unsigned long long, unsigned long long, unsigned long long)")
     pub fn _aligned_offset_recalloc(_memory: *, _count: usize, _size: usize, _alignment: usize, _offset: usize) -> *;
+    @c_type("unsigned long long (void *, unsigned long long, unsigned long long)")
     pub fn _aligned_msize(_memory: *, _alignment: usize, _offset: usize) -> usize;
+    @c_type("unsigned short * (int, unsigned short *, int)")
     pub fn _itow(_value: i32, _dest: &mut u16, _radix: i32) -> *;
+    @c_type("unsigned short * (long, unsigned short *, int)")
     pub fn _ltow(_value: i32, _dest: &mut u16, _radix: i32) -> *;
+    @c_type("unsigned short * (unsigned long, unsigned short *, int)")
     pub fn _ultow(_value: u32, _dest: &mut u16, _radix: i32) -> *;
+    @c_type("double (const unsigned short *, unsigned short **)")
     pub fn wcstod(_str: &u16, _end_ptr: &mut *) -> f64;
+    @c_type("float (const unsigned short *, unsigned short **)")
     pub fn wcstof(nptr: &u16, endptr: &mut *) -> f32;
+    @c_type("double (const unsigned short *, unsigned short **, struct localeinfo_struct *)")
     pub fn _wcstod_l(_str: &u16, _end_ptr: &mut *, _locale: &mut LocaleinfoStruct) -> f64;
+    @c_type("float (const unsigned short *, unsigned short **, struct localeinfo_struct *)")
     pub fn _wcstof_l(_str: &u16, _end_ptr: &mut *, _locale: &mut LocaleinfoStruct) -> f32;
+    @c_type("long (const unsigned short *, unsigned short **, int)")
     pub fn wcstol(_str: &u16, _end_ptr: &mut *, _radix: i32) -> i32;
+    @c_type("long (const unsigned short *, unsigned short **, int, struct localeinfo_struct *)")
     pub fn _wcstol_l(_str: &u16, _end_ptr: &mut *, _radix: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("unsigned long (const unsigned short *, unsigned short **, int)")
     pub fn wcstoul(_str: &u16, _end_ptr: &mut *, _radix: i32) -> u32;
+    @c_type("unsigned long (const unsigned short *, unsigned short **, int, struct localeinfo_struct *)")
     pub fn _wcstoul_l(_str: &u16, _end_ptr: &mut *, _radix: i32, _locale: &mut LocaleinfoStruct) -> u32;
+    @c_type("unsigned short * (const unsigned short *)")
     pub fn _wgetenv(_var_name: &u16) -> *;
+    @c_type("int (const unsigned short *)")
     pub fn _wsystem(_command: &u16) -> i32;
+    @c_type("double (const unsigned short *)")
     pub fn _wtof(_str: &u16) -> f64;
+    @c_type("double (const unsigned short *, struct localeinfo_struct *)")
     pub fn _wtof_l(_str: &u16, _locale: &mut LocaleinfoStruct) -> f64;
+    @c_type("int (const unsigned short *)")
     pub fn _wtoi(_str: &u16) -> i32;
+    @c_type("int (const unsigned short *, struct localeinfo_struct *)")
     pub fn _wtoi_l(_str: &u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("long (const unsigned short *)")
     pub fn _wtol(_str: &u16) -> i32;
+    @c_type("long (const unsigned short *, struct localeinfo_struct *)")
     pub fn _wtol_l(_str: &u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("unsigned short * (long long, unsigned short *, int)")
     pub fn _i64tow(_val: i64, _dst_buf: &mut u16, _radix: i32) -> *;
+    @c_type("unsigned short * (unsigned long long, unsigned short *, int)")
     pub fn _ui64tow(_val: u64, _dst_buf: &mut u16, _radix: i32) -> *;
+    @c_type("long long (const unsigned short *)")
     pub fn _wtoi64(_str: &u16) -> i64;
+    @c_type("long long (const unsigned short *, struct localeinfo_struct *)")
     pub fn _wtoi64_l(_str: &u16, _locale: &mut LocaleinfoStruct) -> i64;
+    @c_type("long long (const unsigned short *, unsigned short **, int)")
     pub fn _wcstoi64(_str: &u16, _end_ptr: &mut *, _radix: i32) -> i64;
+    @c_type("long long (const unsigned short *, unsigned short **, int, struct localeinfo_struct *)")
     pub fn _wcstoi64_l(_str: &u16, _end_ptr: &mut *, _radix: i32, _locale: &mut LocaleinfoStruct) -> i64;
+    @c_type("unsigned long long (const unsigned short *, unsigned short **, int)")
     pub fn _wcstoui64(_str: &u16, _end_ptr: &mut *, _radix: i32) -> u64;
+    @c_type("unsigned long long (const unsigned short *, unsigned short **, int, struct localeinfo_struct *)")
     pub fn _wcstoui64_l(_str: &u16, _end_ptr: &mut *, _radix: i32, _locale: &mut LocaleinfoStruct) -> u64;
+    @c_type("int (const char *)")
     pub fn _putenv(_env_string: cstr) -> i32;
+    @c_type("int (const unsigned short *)")
     pub fn _wputenv(_env_string: &u16) -> i32;
+    @c_type("char * (char *, const char *, unsigned long long)")
     pub fn _fullpath(_full_path: &mut i8, _path: cstr, _size_in_bytes: usize) -> *;
+    @c_type("char * (double, int, int *, int *)")
     pub fn _ecvt(_val: f64, _num_of_digits: i32, _pt_dec: &mut i32, _pt_sign: &mut i32) -> *;
+    @c_type("char * (double, int, int *, int *)")
     pub fn _fcvt(_val: f64, _num_of_dec: i32, _pt_dec: &mut i32, _pt_sign: &mut i32) -> *;
+    @c_type("char * (double, int, char *)")
     pub fn _gcvt(_val: f64, _num_of_digits: i32, _dst_buf: &mut i8) -> *;
+    @c_type("int (struct _CRT_DOUBLE *, char *)")
     pub fn _atodbl(_result: *, _str: &mut i8) -> i32;
+    @c_type("int (struct _LDOUBLE *, char *)")
     pub fn _atoldbl(_result: *, _str: &mut i8) -> i32;
+    @c_type("int (struct _CRT_FLOAT *, char *)")
     pub fn _atoflt(_result: *, _str: &mut i8) -> i32;
+    @c_type("int (struct _CRT_DOUBLE *, char *, struct localeinfo_struct *)")
     pub fn _atodbl_l(_result: *, _str: &mut i8, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (struct _LDOUBLE *, char *, struct localeinfo_struct *)")
     pub fn _atoldbl_l(_result: *, _str: &mut i8, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (struct _CRT_FLOAT *, char *, struct localeinfo_struct *)")
     pub fn _atoflt_l(_result: *, _str: &mut i8, _locale: &mut LocaleinfoStruct) -> i32;
     /// These prototypes work for x86, x64 (native Windows), and cyginwin64.
+    @c_type("unsigned long (unsigned long, int)")
     pub fn _lrotl(arg0: u32, arg1: i32) -> u32;
+    @c_type("unsigned long (unsigned long, int)")
     pub fn _lrotr(arg0: u32, arg1: i32) -> u32;
+    @c_type("void (char *, const char *, const char *, const char *, const char *)")
     pub fn _makepath(_path: &mut i8, _drive: cstr, _dir: cstr, _filename: cstr, _ext: cstr);
-    pub fn _onexit(_func: *) -> *;
+    pub fn _onexit(_func: fn(*) -> i32) -> fn(*) -> i32;
+    @c_type("unsigned long long (unsigned long long, int)")
     pub fn _rotl64(_val: u64, _shift: i32) -> u64;
+    @c_type("unsigned long long (unsigned long long, int)")
     pub fn _rotr64(value: u64, shift: i32) -> u64;
+    @c_type("unsigned int (unsigned int, int)")
     pub fn _rotr(_val: u32, _shift: i32) -> u32;
+    @c_type("unsigned int (unsigned int, int)")
     pub fn _rotl(_val: u32, _shift: i32) -> u32;
+    @c_type("void (const char *, const char *, char *)")
     pub fn _searchenv(_filename: cstr, _env_var: cstr, _result_path: &mut i8);
+    @c_type("void (const char *, char *, char *, char *, char *)")
     pub fn _splitpath(_full_path: cstr, _drive: &mut i8, _dir: &mut i8, _filename: &mut i8, _ext: &mut i8);
+    @c_type("void (char *, char *, int)")
     pub fn _swab(_buf1: &mut i8, _buf2: &mut i8, _size_in_bytes: i32);
+    @c_type("unsigned short * (unsigned short *, const unsigned short *, unsigned long long)")
     pub fn _wfullpath(_full_path: &mut u16, _path: &u16, _size_in_words: usize) -> *;
+    @c_type("void (unsigned short *, const unsigned short *, const unsigned short *, const unsigned short *, const unsigned short *)")
     pub fn _wmakepath(_result_path: &mut u16, _drive: &u16, _dir: &u16, _filename: &u16, _ext: &u16);
+    @c_type("void (const unsigned short *, const unsigned short *, unsigned short *)")
     pub fn _wsearchenv(_filename: &u16, _env_var: &u16, _result_path: &mut u16);
+    @c_type("void (const unsigned short *, unsigned short *, unsigned short *, unsigned short *, unsigned short *)")
     pub fn _wsplitpath(_full_path: &u16, _drive: &mut u16, _dir: &mut u16, _filename: &mut u16, _ext: &mut u16);
+    @c_type("char * (double, int, int *, int *)")
     pub fn ecvt(_val: f64, _num_of_digits: i32, _pt_dec: &mut i32, _pt_sign: &mut i32) -> *;
+    @c_type("char * (double, int, int *, int *)")
     pub fn fcvt(_val: f64, _num_of_dec: i32, _pt_dec: &mut i32, _pt_sign: &mut i32) -> *;
+    @c_type("char * (double, int, char *)")
     pub fn gcvt(_val: f64, _num_of_digits: i32, _dst_buf: &mut i8) -> *;
+    @c_type("char * (int, char *, int)")
     pub fn itoa(_val: i32, _dst_buf: &mut i8, _radix: i32) -> *;
+    @c_type("char * (long, char *, int)")
     pub fn ltoa(_val: i32, _dst_buf: &mut i8, _radix: i32) -> *;
+    @c_type("int (const char *)")
     pub fn putenv(_env_string: cstr) -> i32;
+    @c_type("void (char *, char *, int)")
     pub fn swab(_buf1: &mut i8, _buf2: &mut i8, _size_in_bytes: i32);
+    @c_type("char * (unsigned long, char *, int)")
     pub fn ultoa(_val: u32, _dstbuf: &mut i8, _radix: i32) -> *;
-    pub fn onexit(_func: *) -> *;
+    pub fn onexit(_func: fn(*) -> i32) -> fn(*) -> i32;
+    @c_type("long long (long long)")
     pub fn llabs(arg0: i64) -> i64;
+    @c_type("long long (const char *, char **, int)")
     pub fn strtoll(arg0: cstr, arg1: &mut *, arg2: i32) -> i64;
+    @c_type("unsigned long long (const char *, char **, int)")
     pub fn strtoull(arg0: cstr, arg1: &mut *, arg2: i32) -> u64;
     /// these are stubs for MS _i64 versions
+    @c_type("long long (const char *)")
     pub fn atoll(arg0: cstr) -> i64;
+    @c_type("long long (const unsigned short *)")
     pub fn wtoll(arg0: &u16) -> i64;
+    @c_type("char * (long long, char *, int)")
     pub fn lltoa(arg0: i64, arg1: &mut i8, arg2: i32) -> *;
+    @c_type("char * (unsigned long long, char *, int)")
     pub fn ulltoa(arg0: u64, arg1: &mut i8, arg2: i32) -> *;
+    @c_type("unsigned short * (long long, unsigned short *, int)")
     pub fn lltow(arg0: i64, arg1: &mut u16, arg2: i32) -> *;
+    @c_type("unsigned short * (unsigned long long, unsigned short *, int)")
     pub fn ulltow(arg0: u64, arg1: &mut u16, arg2: i32) -> *;
+    @c_type("int (char **, unsigned long long *, const char *)")
     pub fn _dupenv_s(_p_buffer: &mut *, _p_buffer_size_in_bytes: &mut usize, _var_name: cstr) -> i32;
+    @c_type("int (unsigned long long *, char *, unsigned long long, const char *)")
     pub fn getenv_s(_return_size: &mut usize, _dst_buf: &mut i8, _dst_size: usize, _var_name: cstr) -> i32;
+    @c_type("int (int, char *, unsigned long long, int)")
     pub fn _itoa_s(_value: i32, _dst_buf: &mut i8, _size: usize, _radix: i32) -> i32;
+    @c_type("int (long long, char *, unsigned long long, int)")
     pub fn _i64toa_s(_val: i64, _dst_buf: &mut i8, _size: usize, _radix: i32) -> i32;
+    @c_type("int (unsigned long long, char *, unsigned long long, int)")
     pub fn _ui64toa_s(_val: u64, _dst_buf: &mut i8, _size: usize, _radix: i32) -> i32;
+    @c_type("int (long, char *, unsigned long long, int)")
     pub fn _ltoa_s(_val: i32, _dst_buf: &mut i8, _size: usize, _radix: i32) -> i32;
+    @c_type("int (unsigned long long *, unsigned short *, unsigned long long, const char *, unsigned long long)")
     pub fn mbstowcs_s(_pt_num_of_char_converted: &mut usize, _dst_buf: &mut u16, _size_in_words: usize, _src_buf: cstr, _max_count: usize) -> i32;
+    @c_type("int (unsigned long long *, unsigned short *, unsigned long long, const char *, unsigned long long, struct localeinfo_struct *)")
     pub fn _mbstowcs_s_l(_pt_num_of_char_converted: &mut usize, _dst_buf: &mut u16, _size_in_words: usize, _src_buf: cstr, _max_count: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned long, char *, unsigned long long, int)")
     pub fn _ultoa_s(_val: u32, _dst_buf: &mut i8, _size: usize, _radix: i32) -> i32;
+    @c_type("int (int *, char *, unsigned long long, unsigned short)")
     pub fn wctomb_s(_size_converted: &mut i32, _mb_ch: &mut i8, _size_in_bytes: usize, _w_ch: u16) -> i32;
+    @c_type("int (int *, char *, unsigned long long, unsigned short, struct localeinfo_struct *)")
     pub fn _wctomb_s_l(_size_converted: &mut i32, _mb_ch: &mut i8, _size_in_bytes: usize, _w_ch: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned long long *, char *, unsigned long long, const unsigned short *, unsigned long long)")
     pub fn wcstombs_s(_pt_num_of_char_converted: &mut usize, _dst: &mut i8, _dst_size_in_bytes: usize, _src: &u16, _max_count_in_bytes: usize) -> i32;
+    @c_type("int (unsigned long long *, char *, unsigned long long, const unsigned short *, unsigned long long, struct localeinfo_struct *)")
     pub fn _wcstombs_s_l(_pt_num_of_char_converted: &mut usize, _dst: &mut i8, _dst_size_in_bytes: usize, _src: &u16, _max_count_in_bytes: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (char *, unsigned long long, double, int, int *, int *)")
     pub fn _ecvt_s(_dst_buf: &mut i8, _size: usize, _val: f64, _num_of_dights: i32, _pt_dec: &mut i32, _pt_sign: &mut i32) -> i32;
+    @c_type("int (char *, unsigned long long, double, int, int *, int *)")
     pub fn _fcvt_s(_dst_buf: &mut i8, _size: usize, _val: f64, _num_of_dec: i32, _pt_dec: &mut i32, _pt_sign: &mut i32) -> i32;
+    @c_type("int (char *, unsigned long long, double, int)")
     pub fn _gcvt_s(_dst_buf: &mut i8, _size: usize, _val: f64, _num_of_digits: i32) -> i32;
+    @c_type("int (char *, unsigned long long, const char *, const char *, const char *, const char *)")
     pub fn _makepath_s(_path_result: &mut i8, _size: usize, _drive: cstr, _dir: cstr, _filename: cstr, _ext: cstr) -> i32;
+    @c_type("int (const char *, const char *)")
     pub fn _putenv_s(_name: cstr, _value: cstr) -> i32;
+    @c_type("int (const char *, const char *, char *, unsigned long long)")
     pub fn _searchenv_s(_filename: cstr, _env_var: cstr, _result_path: &mut i8, _size_in_bytes: usize) -> i32;
+    @c_type("int (const char *, char *, unsigned long long, char *, unsigned long long, char *, unsigned long long, char *, unsigned long long)")
     pub fn _splitpath_s(_full_path: cstr, _drive: &mut i8, _drive_size: usize, _dir: &mut i8, _dir_size: usize, _filename: &mut i8, _filename_size: usize, _ext: &mut i8, _ext_size: usize) -> i32;
+    @c_type("int (void)")
     pub fn _resetstkoflw() -> i32;
+    @c_type("unsigned long (unsigned long)")
     pub fn _set_malloc_crt_max_wait(_new_value: u32) -> u32;
+    @c_type("void * (void *, unsigned long long)")
     pub fn _expand(_memory: *, _new_size: usize) -> *;
+    @c_type("unsigned long long (void *)")
     pub fn _msize(_memory: *) -> usize;
+    @c_type("unsigned long long (void)")
     pub fn _get_sbh_threshold() -> usize;
+    @c_type("int (unsigned long long)")
     pub fn _set_sbh_threshold(_new_value: usize) -> i32;
+    @c_type("int (unsigned long long)")
     pub fn _set_amblksiz(_value: usize) -> i32;
+    @c_type("int (unsigned long long *)")
     pub fn _get_amblksiz(_value: &mut usize) -> i32;
+    @c_type("int (void *, unsigned long long)")
     pub fn _heapadd(_memory: *, _size: usize) -> i32;
+    @c_type("int (void)")
     pub fn _heapchk() -> i32;
+    @c_type("int (void)")
     pub fn _heapmin() -> i32;
+    @c_type("int (unsigned int)")
     pub fn _heapset(_fill: u32) -> i32;
+    @c_type("int (struct _heapinfo *)")
     pub fn _heapwalk(_entry_info: *) -> i32;
+    @c_type("unsigned long long (unsigned long long *, unsigned long long *)")
     pub fn _heapused(_used: &mut usize, _commit: &mut usize) -> usize;
+    @c_type("long long (void)")
     pub fn _get_heap_handle() -> isize;
+    @c_type("void * (void *, const void *, int, unsigned long long)")
     pub fn _memccpy(_dst: *, _src: *, _val: i32, _max_count: usize) -> *;
+    @c_type("void * (void *, const void *, int, unsigned long long)")
     pub fn memccpy(_dst: *, _src: *, _val: i32, _size: usize) -> *;
+    @c_type("void * (const void *, int, unsigned long long)")
     pub fn memchr(_buf: *, _val: i32, _max_count: usize) -> *;
+    @c_type("int (const void *, const void *, unsigned long long)")
     pub fn _memicmp(_buf1: *, _buf2: *, _size: usize) -> i32;
+    @c_type("int (const void *, const void *, unsigned long long, struct localeinfo_struct *)")
     pub fn _memicmp_l(_buf1: *, _buf2: *, _size: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (const void *, const void *, unsigned long long)")
     pub fn memcmp(_buf1: *, _buf2: *, _size: usize) -> i32;
+    @c_type("void * (void *, const void *, unsigned long long)")
     pub fn memcpy(_dst: *, _src: *, _size: usize) -> *;
+    @c_type("int (void *, unsigned long long, const void *, unsigned long long)")
     pub fn memcpy_s(_dest: *, _number_of_elements: usize, _src: *, _count: usize) -> i32;
+    @c_type("void * (void *, const void *, unsigned long long)")
     pub fn mempcpy(_dst: *, _src: *, _size: usize) -> *;
+    @c_type("void * (void *, int, unsigned long long)")
     pub fn memset(_dst: *, _val: i32, _size: usize) -> *;
+    @c_type("void * (void *, int, unsigned long long)")
     pub fn memset_explicit(_dst: *, _val: i32, _size: usize) -> *;
+    @c_type("int (const void *, const void *, unsigned long long)")
     pub fn memicmp(_buf1: *, _buf2: *, _size: usize) -> i32;
+    @c_type("char * (char *, int)")
     pub fn _strset(_str: &mut i8, _val: i32) -> *;
+    @c_type("char * (char *, int, struct localeinfo_struct *)")
     pub fn _strset_l(_str: &mut i8, _val: i32, _locale: &mut LocaleinfoStruct) -> *;
+    @c_type("char * (char *, const char *)")
     pub fn strcpy(_dest: &mut i8, _source: cstr) -> *;
+    @c_type("char * (char *, const char *)")
     pub fn strcat(_dest: &mut i8, _source: cstr) -> *;
+    @c_type("int (const char *, const char *)")
     pub fn strcmp(_str1: cstr, _str2: cstr) -> i32;
+    @c_type("unsigned long long (const char *)")
     pub fn strlen(_str: cstr) -> usize;
+    @c_type("unsigned long long (const char *, unsigned long long)")
     pub fn strnlen(_str: cstr, _max_count: usize) -> usize;
+    @c_type("void * (void *, const void *, unsigned long long)")
     pub fn memmove(_dst: *, _src: *, _size: usize) -> *;
+    @c_type("char * (const char *)")
     pub fn _strdup(_src: cstr) -> *;
+    @c_type("char * (const char *)")
     pub fn strdup(_src: cstr) -> *;
+    @c_type("char * (const char *, unsigned long long)")
     pub fn strndup(_src: cstr, _max_count: usize) -> *;
+    @c_type("char * (const char *, int)")
     pub fn strchr(_str: cstr, _val: i32) -> *;
+    @c_type("int (const char *, const char *)")
     pub fn _stricmp(_str1: cstr, _str2: cstr) -> i32;
+    @c_type("int (const char *, const char *)")
     pub fn _strcmpi(_str1: cstr, _str2: cstr) -> i32;
+    @c_type("int (const char *, const char *, struct localeinfo_struct *)")
     pub fn _stricmp_l(_str1: cstr, _str2: cstr, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (const char *, const char *)")
     pub fn strcoll(_str1: cstr, _str2: cstr) -> i32;
+    @c_type("int (const char *, const char *, struct localeinfo_struct *)")
     pub fn _strcoll_l(_str1: cstr, _str2: cstr, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (const char *, const char *)")
     pub fn _stricoll(_str1: cstr, _str2: cstr) -> i32;
+    @c_type("int (const char *, const char *, struct localeinfo_struct *)")
     pub fn _stricoll_l(_str1: cstr, _str2: cstr, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (const char *, const char *, unsigned long long)")
     pub fn _strncoll(_str1: cstr, _str2: cstr, _max_count: usize) -> i32;
+    @c_type("int (const char *, const char *, unsigned long long, struct localeinfo_struct *)")
     pub fn _strncoll_l(_str1: cstr, _str2: cstr, _max_count: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (const char *, const char *, unsigned long long)")
     pub fn _strnicoll(_str1: cstr, _str2: cstr, _max_count: usize) -> i32;
+    @c_type("int (const char *, const char *, unsigned long long, struct localeinfo_struct *)")
     pub fn _strnicoll_l(_str1: cstr, _str2: cstr, _max_count: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("unsigned long long (const char *, const char *)")
     pub fn strcspn(_str: cstr, _control: cstr) -> usize;
+    @c_type("char * (const char *)")
     pub fn _strerror(_err_msg: cstr) -> *;
+    @c_type("char * (int)")
     pub fn strerror(arg0: i32) -> *;
+    @c_type("char * (char *)")
     pub fn _strlwr(_string: &mut i8) -> *;
+    @c_type("char * (char *, struct localeinfo_struct *)")
     pub fn strlwr_l(_string: &mut i8, _locale: &mut LocaleinfoStruct) -> *;
+    @c_type("char * (char *, const char *, unsigned long long)")
     pub fn strncat(_dest: &mut i8, _source: cstr, _count: usize) -> *;
+    @c_type("int (const char *, const char *, unsigned long long)")
     pub fn strncmp(_str1: cstr, _str2: cstr, _max_count: usize) -> i32;
+    @c_type("int (const char *, const char *, unsigned long long)")
     pub fn _strnicmp(_str1: cstr, _str2: cstr, _max_count: usize) -> i32;
+    @c_type("int (const char *, const char *, unsigned long long, struct localeinfo_struct *)")
     pub fn _strnicmp_l(_str1: cstr, _str2: cstr, _max_count: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("char * (char *, const char *, unsigned long long)")
     pub fn strncpy(_dest: &mut i8, _source: cstr, _count: usize) -> *;
+    @c_type("char * (char *, int, unsigned long long)")
     pub fn _strnset(_str: &mut i8, _val: i32, _max_count: usize) -> *;
+    @c_type("char * (char *, int, unsigned long long, struct localeinfo_struct *)")
     pub fn _strnset_l(str_: &mut i8, c: i32, count: usize, _locale: &mut LocaleinfoStruct) -> *;
+    @c_type("char * (const char *, const char *)")
     pub fn strpbrk(_str: cstr, _control: cstr) -> *;
+    @c_type("char * (const char *, int)")
     pub fn strrchr(_str: cstr, _ch: i32) -> *;
+    @c_type("char * (char *)")
     pub fn _strrev(_str: &mut i8) -> *;
+    @c_type("unsigned long long (const char *, const char *)")
     pub fn strspn(_str: cstr, _control: cstr) -> usize;
+    @c_type("char * (const char *, const char *)")
     pub fn strstr(_str: cstr, _sub_str: cstr) -> *;
+    @c_type("char * (char *, const char *)")
     pub fn strtok(_str: &mut i8, _delim: cstr) -> *;
+    @c_type("char * (char *, const char *, char **)")
     pub fn strtok_r(_str: &mut i8, _delim: cstr, __last: &mut *) -> *;
+    @c_type("char * (char *)")
     pub fn _strupr(_string: &mut i8) -> *;
+    @c_type("char * (char *, struct localeinfo_struct *)")
     pub fn _strupr_l(_string: &mut i8, _locale: &mut LocaleinfoStruct) -> *;
+    @c_type("unsigned long long (char *, const char *, unsigned long long)")
     pub fn strxfrm(_dst: &mut i8, _src: cstr, _max_count: usize) -> usize;
+    @c_type("unsigned long long (char *, const char *, unsigned long long, struct localeinfo_struct *)")
     pub fn _strxfrm_l(_dst: &mut i8, _src: cstr, _max_count: usize, _locale: &mut LocaleinfoStruct) -> usize;
+    @c_type("int (const char *, const char *)")
     pub fn strcmpi(_str1: cstr, _str2: cstr) -> i32;
+    @c_type("int (const char *, const char *)")
     pub fn stricmp(_str1: cstr, _str2: cstr) -> i32;
+    @c_type("char * (char *)")
     pub fn strlwr(_str: &mut i8) -> *;
+    @c_type("int (const char *, const char *, unsigned long long)")
     pub fn strnicmp(_str1: cstr, _str: cstr, _max_count: usize) -> i32;
+    @c_type("int (const char *, const char *, unsigned long long)")
     pub fn strncasecmp(arg0: cstr, arg1: cstr, arg2: usize) -> i32;
+    @c_type("int (const char *, const char *)")
     pub fn strcasecmp(arg0: cstr, arg1: cstr) -> i32;
+    @c_type("char * (char *, int, unsigned long long)")
     pub fn strnset(_str: &mut i8, _val: i32, _max_count: usize) -> *;
+    @c_type("char * (char *)")
     pub fn strrev(_str: &mut i8) -> *;
+    @c_type("char * (char *, int)")
     pub fn strset(_str: &mut i8, _val: i32) -> *;
+    @c_type("char * (char *)")
     pub fn strupr(_str: &mut i8) -> *;
+    @c_type("unsigned short * (const unsigned short *)")
     pub fn _wcsdup(_str: &u16) -> *;
+    @c_type("unsigned short * (unsigned short *, const unsigned short *)")
     pub fn wcscat(_dest: &mut u16, _source: &u16) -> *;
+    @c_type("unsigned short * (const unsigned short *, unsigned short)")
     pub fn wcschr(_str: &u16, _ch: u16) -> *;
+    @c_type("int (const unsigned short *, const unsigned short *)")
     pub fn wcscmp(_str1: &u16, _str2: &u16) -> i32;
+    @c_type("unsigned short * (unsigned short *, const unsigned short *)")
     pub fn wcscpy(_dest: &mut u16, _source: &u16) -> *;
+    @c_type("unsigned long long (const unsigned short *, const unsigned short *)")
     pub fn wcscspn(_str: &u16, _control: &u16) -> usize;
+    @c_type("unsigned long long (const unsigned short *)")
     pub fn wcslen(_str: &u16) -> usize;
+    @c_type("unsigned long long (const unsigned short *, unsigned long long)")
     pub fn wcsnlen(_src: &u16, _max_count: usize) -> usize;
+    @c_type("unsigned short * (unsigned short *, const unsigned short *, unsigned long long)")
     pub fn wcsncat(_dest: &mut u16, _source: &u16, _count: usize) -> *;
+    @c_type("int (const unsigned short *, const unsigned short *, unsigned long long)")
     pub fn wcsncmp(_str1: &u16, _str2: &u16, _max_count: usize) -> i32;
+    @c_type("unsigned short * (unsigned short *, const unsigned short *, unsigned long long)")
     pub fn wcsncpy(_dest: &mut u16, _source: &u16, _count: usize) -> *;
+    @c_type("unsigned short * (unsigned short *, const unsigned short *, unsigned long long, struct localeinfo_struct *)")
     pub fn _wcsncpy_l(_dest: &mut u16, _source: &u16, _count: usize, _locale: &mut LocaleinfoStruct) -> *;
+    @c_type("unsigned short * (const unsigned short *, const unsigned short *)")
     pub fn wcspbrk(_str: &u16, _control: &u16) -> *;
+    @c_type("unsigned short * (const unsigned short *, unsigned short)")
     pub fn wcsrchr(_str: &u16, _ch: u16) -> *;
+    @c_type("unsigned long long (const unsigned short *, const unsigned short *)")
     pub fn wcsspn(_str: &u16, _control: &u16) -> usize;
+    @c_type("unsigned short * (const unsigned short *, const unsigned short *)")
     pub fn wcsstr(_str: &u16, _sub_str: &u16) -> *;
+    @c_type("unsigned short * (unsigned short *, const unsigned short *, unsigned short **)")
     pub fn wcstok(_str: &mut u16, _delim: &u16, _ptr: &mut *) -> *;
+    @c_type("unsigned short * (unsigned short *, const unsigned short *)")
     pub fn _wcstok(_str: &mut u16, _delim: &u16) -> *;
+    @c_type("unsigned short * (int)")
     pub fn _wcserror(_err_num: i32) -> *;
+    @c_type("int (const unsigned short *, const unsigned short *)")
     pub fn _wcsicmp(_str1: &u16, _str2: &u16) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *, struct localeinfo_struct *)")
     pub fn _wcsicmp_l(_str1: &u16, _str2: &u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *, unsigned long long)")
     pub fn _wcsnicmp(_str1: &u16, _str2: &u16, _max_count: usize) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *, unsigned long long, struct localeinfo_struct *)")
     pub fn _wcsnicmp_l(_str1: &u16, _str2: &u16, _max_count: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("unsigned short * (unsigned short *, unsigned short, unsigned long long)")
     pub fn _wcsnset(_str: &mut u16, _val: u16, _max_count: usize) -> *;
+    @c_type("unsigned short * (unsigned short *)")
     pub fn _wcsrev(_str: &mut u16) -> *;
+    @c_type("unsigned short * (unsigned short *, unsigned short)")
     pub fn _wcsset(_str: &mut u16, _val: u16) -> *;
+    @c_type("unsigned short * (unsigned short *)")
     pub fn _wcslwr(_string: &mut u16) -> *;
+    @c_type("unsigned short * (unsigned short *, struct localeinfo_struct *)")
     pub fn _wcslwr_l(_string: &mut u16, _locale: &mut LocaleinfoStruct) -> *;
+    @c_type("unsigned short * (unsigned short *)")
     pub fn _wcsupr(_string: &mut u16) -> *;
+    @c_type("unsigned short * (unsigned short *, struct localeinfo_struct *)")
     pub fn _wcsupr_l(_string: &mut u16, _locale: &mut LocaleinfoStruct) -> *;
+    @c_type("unsigned long long (unsigned short *, const unsigned short *, unsigned long long)")
     pub fn wcsxfrm(_dst: &mut u16, _src: &u16, _max_count: usize) -> usize;
+    @c_type("unsigned long long (unsigned short *, const unsigned short *, unsigned long long, struct localeinfo_struct *)")
     pub fn _wcsxfrm_l(_dst: &mut u16, _src: &u16, _max_count: usize, _locale: &mut LocaleinfoStruct) -> usize;
+    @c_type("int (const unsigned short *, const unsigned short *)")
     pub fn wcscoll(_str1: &u16, _str2: &u16) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *, struct localeinfo_struct *)")
     pub fn _wcscoll_l(_str1: &u16, _str2: &u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *)")
     pub fn _wcsicoll(_str1: &u16, _str2: &u16) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *, struct localeinfo_struct *)")
     pub fn _wcsicoll_l(_str1: &u16, _str2: &u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *, unsigned long long)")
     pub fn _wcsncoll(_str1: &u16, _str2: &u16, _max_count: usize) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *, unsigned long long, struct localeinfo_struct *)")
     pub fn _wcsncoll_l(_str1: &u16, _str2: &u16, _max_count: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *, unsigned long long)")
     pub fn _wcsnicoll(_str1: &u16, _str2: &u16, _max_count: usize) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *, unsigned long long, struct localeinfo_struct *)")
     pub fn _wcsnicoll_l(_str1: &u16, _str2: &u16, _max_count: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("unsigned short * (const unsigned short *)")
     pub fn wcsdup(_str: &u16) -> *;
+    @c_type("int (const unsigned short *, const unsigned short *)")
     pub fn wcsicmp(_str1: &u16, _str2: &u16) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *, unsigned long long)")
     pub fn wcsnicmp(_str1: &u16, _str2: &u16, _max_count: usize) -> i32;
+    @c_type("unsigned short * (unsigned short *, unsigned short, unsigned long long)")
     pub fn wcsnset(_str: &mut u16, _val: u16, _max_count: usize) -> *;
+    @c_type("unsigned short * (unsigned short *)")
     pub fn wcsrev(_str: &mut u16) -> *;
+    @c_type("unsigned short * (unsigned short *, unsigned short)")
     pub fn wcsset(_str: &mut u16, _val: u16) -> *;
+    @c_type("unsigned short * (unsigned short *)")
     pub fn wcslwr(_str: &mut u16) -> *;
+    @c_type("unsigned short * (unsigned short *)")
     pub fn wcsupr(_str: &mut u16) -> *;
+    @c_type("int (const unsigned short *, const unsigned short *)")
     pub fn wcsicoll(_str1: &u16, _str2: &u16) -> i32;
+    @c_type("int (char *, unsigned long long, int)")
     pub fn _strset_s(_dst: &mut i8, _dst_size: usize, _value: i32) -> i32;
+    @c_type("int (char *, unsigned long long, const char *)")
     pub fn _strerror_s(_buf: &mut i8, _size_in_bytes: usize, _err_msg: cstr) -> i32;
+    @c_type("int (char *, unsigned long long, int)")
     pub fn strerror_s(_buf: &mut i8, _size_in_bytes: usize, _err_num: i32) -> i32;
+    @c_type("int (char *, unsigned long long)")
     pub fn _strlwr_s(_str: &mut i8, _size: usize) -> i32;
+    @c_type("int (char *, unsigned long long, struct localeinfo_struct *)")
     pub fn _strlwr_s_l(_str: &mut i8, _size: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (char *, unsigned long long, int, unsigned long long)")
     pub fn _strnset_s(_str: &mut i8, _size: usize, _val: i32, _max_count: usize) -> i32;
+    @c_type("int (char *, unsigned long long)")
     pub fn _strupr_s(_str: &mut i8, _size: usize) -> i32;
+    @c_type("int (char *, unsigned long long, struct localeinfo_struct *)")
     pub fn _strupr_s_l(_str: &mut i8, _size: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (char *, unsigned long long, const char *, unsigned long long)")
     pub fn strncat_s(_dst: &mut i8, _dst_size_in_chars: usize, _src: cstr, _max_count: usize) -> i32;
+    @c_type("int (char *, unsigned long long, const char *, unsigned long long, struct localeinfo_struct *)")
     pub fn _strncat_s_l(_dst: &mut i8, _dst_size_in_chars: usize, _src: cstr, _max_count: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (char *, unsigned long long, const char *)")
     pub fn strcpy_s(_dst: &mut i8, _size_in_bytes: usize, _src: cstr) -> i32;
+    @c_type("int (char *, unsigned long long, const char *, unsigned long long)")
     pub fn strncpy_s(_dst: &mut i8, _dst_size_in_chars: usize, _src: cstr, _max_count: usize) -> i32;
+    @c_type("int (char *, unsigned long long, const char *, unsigned long long, struct localeinfo_struct *)")
     pub fn _strncpy_s_l(_dst: &mut i8, _dst_size_in_chars: usize, _src: cstr, _max_count: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("char * (char *, const char *, char **)")
     pub fn strtok_s(_str: &mut i8, _delim: cstr, _context: &mut *) -> *;
+    @c_type("char * (char *, const char *, char **, struct localeinfo_struct *)")
     pub fn _strtok_s_l(_str: &mut i8, _delim: cstr, _context: &mut *, _locale: &mut LocaleinfoStruct) -> *;
+    @c_type("int (char *, unsigned long long, const char *)")
     pub fn strcat_s(_dst: &mut i8, _size_in_bytes: usize, _src: cstr) -> i32;
+    @c_type("unsigned long long (const char *, unsigned long long)")
     pub fn strnlen_s(_src: cstr, _count: usize) -> usize;
+    @c_type("int (void *, unsigned long long, const void *, unsigned long long)")
     pub fn memmove_s(_dest: *, _number_of_elements: usize, _src: *, _count: usize) -> i32;
+    @c_type("unsigned short * (unsigned short *, const unsigned short *, unsigned short **)")
     pub fn wcstok_s(_str: &mut u16, _delim: &u16, _context: &mut *) -> *;
+    @c_type("int (unsigned short *, unsigned long long, int)")
     pub fn _wcserror_s(_buf: &mut u16, _size_in_words: usize, _err_num: i32) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, unsigned short, unsigned long long)")
     pub fn _wcsnset_s(_dst: &mut u16, _dst_size_in_words: usize, _val: u16, _max_count: usize) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, unsigned short)")
     pub fn _wcsset_s(_str: &mut u16, _size_in_words: usize, _val: u16) -> i32;
+    @c_type("int (unsigned short *, unsigned long long)")
     pub fn _wcslwr_s(_str: &mut u16, _size_in_words: usize) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, struct localeinfo_struct *)")
     pub fn _wcslwr_s_l(_str: &mut u16, _size_in_words: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short *, unsigned long long)")
     pub fn _wcsupr_s(_str: &mut u16, _size: usize) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, struct localeinfo_struct *)")
     pub fn _wcsupr_s_l(_str: &mut u16, _size: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, const unsigned short *)")
     pub fn wcscpy_s(_dst: &mut u16, _size_in_words: usize, _src: &u16) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, const unsigned short *)")
     pub fn wcscat_s(_dst: &mut u16, _size_in_words: usize, _src: &u16) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, const unsigned short *, unsigned long long)")
     pub fn wcsncat_s(_dst: &mut u16, _dst_size_in_chars: usize, _src: &u16, _max_count: usize) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, const unsigned short *, unsigned long long, struct localeinfo_struct *)")
     pub fn _wcsncat_s_l(_dst: &mut u16, _dst_size_in_chars: usize, _src: &u16, _max_count: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, const unsigned short *, unsigned long long)")
     pub fn wcsncpy_s(_dst: &mut u16, _dst_size_in_chars: usize, _src: &u16, _max_count: usize) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, const unsigned short *, unsigned long long, struct localeinfo_struct *)")
     pub fn _wcsncpy_s_l(_dst: &mut u16, _dst_size_in_chars: usize, _src: &u16, _max_count: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("unsigned short * (unsigned short *, const unsigned short *, unsigned short **, struct localeinfo_struct *)")
     pub fn _wcstok_s_l(_str: &mut u16, _delim: &u16, _context: &mut *, _locale: &mut LocaleinfoStruct) -> *;
+    @c_type("int (unsigned short *, unsigned long long, unsigned short, struct localeinfo_struct *)")
     pub fn _wcsset_s_l(_str: &mut u16, _size_in_chars: usize, _val: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short *, unsigned long long, unsigned short, unsigned long long, struct localeinfo_struct *)")
     pub fn _wcsnset_s_l(_str: &mut u16, _size_in_chars: usize, _val: u16, _count: usize, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("unsigned long long (const unsigned short *, unsigned long long)")
     pub fn wcsnlen_s(_src: &u16, _count: usize) -> usize;
+    @c_type("double (double)")
     pub fn sin(_x: f64) -> f64;
+    @c_type("double (double)")
     pub fn cos(_x: f64) -> f64;
+    @c_type("double (double)")
     pub fn tan(_x: f64) -> f64;
+    @c_type("double (double)")
     pub fn sinh(_x: f64) -> f64;
+    @c_type("double (double)")
     pub fn cosh(_x: f64) -> f64;
+    @c_type("double (double)")
     pub fn tanh(_x: f64) -> f64;
+    @c_type("double (double)")
     pub fn asin(_x: f64) -> f64;
+    @c_type("double (double)")
     pub fn acos(_x: f64) -> f64;
+    @c_type("double (double)")
     pub fn atan(_x: f64) -> f64;
+    @c_type("double (double, double)")
     pub fn atan2(_y: f64, _x: f64) -> f64;
+    @c_type("double (double)")
     pub fn exp(_x: f64) -> f64;
+    @c_type("double (double)")
     pub fn log(_x: f64) -> f64;
+    @c_type("double (double)")
     pub fn log10(_x: f64) -> f64;
+    @c_type("double (double, double)")
     pub fn pow(_x: f64, _y: f64) -> f64;
+    @c_type("double (double)")
     pub fn sqrt(_x: f64) -> f64;
+    @c_type("double (double)")
     pub fn ceil(_x: f64) -> f64;
+    @c_type("double (double)")
     pub fn floor(_x: f64) -> f64;
     /// 7.12.7.2 The fabs functions: Double in C89
+    @c_type("float (float)")
     pub fn fabsf(x: f32) -> f32;
+    @c_type("double (double)")
     pub fn fabs(_x: f64) -> f64;
+    @c_type("double (double, int)")
     pub fn ldexp(_x: f64, _y: i32) -> f64;
+    @c_type("double (double, int *)")
     pub fn frexp(_x: f64, _y: &mut i32) -> f64;
+    @c_type("double (double, double *)")
     pub fn modf(_x: f64, _y: &mut f64) -> f64;
+    @c_type("double (double, double)")
     pub fn fmod(_x: f64, _y: f64) -> f64;
+    @c_type("void (double, double *, double *)")
     pub fn sincos(__x: f64, p_sin: &mut f64, p_cos: &mut f64);
+    @c_type("void (float, float *, float *)")
     pub fn sincosf(__x: f32, p_sin: &mut f32, p_cos: &mut f32);
     /// Overridden to use our cabs.
     pub fn _cabs(_complex_a: Complex) -> f64;
+    @c_type("double (double, double)")
     pub fn _hypot(_x: f64, _y: f64) -> f64;
+    @c_type("double (double)")
     pub fn _j0(_x: f64) -> f64;
+    @c_type("double (double)")
     pub fn _j1(_x: f64) -> f64;
+    @c_type("double (int, double)")
     pub fn _jn(_x: i32, _y: f64) -> f64;
+    @c_type("double (double)")
     pub fn _y0(_x: f64) -> f64;
+    @c_type("double (double)")
     pub fn _y1(_x: f64) -> f64;
+    @c_type("double (int, double)")
     pub fn _yn(_x: i32, _y: f64) -> f64;
+    @c_type("int (struct _exception *)")
     pub fn _matherr(arg0: &mut Exception) -> i32;
+    @c_type("double (double)")
     pub fn _chgsign(_x: f64) -> f64;
+    @c_type("double (double, double)")
     pub fn _copysign(_number: f64, _sign: f64) -> f64;
+    @c_type("double (double)")
     pub fn _logb(arg0: f64) -> f64;
+    @c_type("double (double, double)")
     pub fn _nextafter(arg0: f64, arg1: f64) -> f64;
+    @c_type("double (double, long)")
     pub fn _scalb(arg0: f64, arg1: i32) -> f64;
+    @c_type("int (double)")
     pub fn _finite(arg0: f64) -> i32;
+    @c_type("int (double)")
     pub fn _fpclass(arg0: f64) -> i32;
+    @c_type("int (double)")
     pub fn _isnan(arg0: f64) -> i32;
+    @c_type("double (double)")
     pub fn j0(arg0: f64) -> f64;
+    @c_type("double (double)")
     pub fn j1(arg0: f64) -> f64;
+    @c_type("double (int, double)")
     pub fn jn(arg0: i32, arg1: f64) -> f64;
+    @c_type("double (double)")
     pub fn y0(arg0: f64) -> f64;
+    @c_type("double (double)")
     pub fn y1(arg0: f64) -> f64;
+    @c_type("double (int, double)")
     pub fn yn(arg0: i32, arg1: f64) -> f64;
+    @c_type("double (double)")
     pub fn chgsign(arg0: f64) -> f64;
     ///  * scalb() is a GCC built-in.
     ///  * Exclude this _scalb() stub; the semantics are incompatible
@@ -1073,466 +1657,857 @@ extern "c" from "c.h" {
     ///  *
     /// _CRTIMP double __cdecl scalb (double, long);
     ///  *
+    @c_type("int (double)")
     pub fn finite(arg0: f64) -> i32;
+    @c_type("int (double)")
     pub fn fpclass(arg0: f64) -> i32;
     /// 7.12.4 Trigonometric functions: Double in C89
+    @c_type("float (float)")
     pub fn sinf(_x: f32) -> f32;
+    @c_type("float (float)")
     pub fn cosf(_x: f32) -> f32;
+    @c_type("float (float)")
     pub fn tanf(_x: f32) -> f32;
+    @c_type("float (float)")
     pub fn asinf(_x: f32) -> f32;
+    @c_type("float (float)")
     pub fn acosf(arg0: f32) -> f32;
+    @c_type("float (float)")
     pub fn atanf(arg0: f32) -> f32;
+    @c_type("float (float, float)")
     pub fn atan2f(arg0: f32, arg1: f32) -> f32;
     /// 7.12.5 Hyperbolic functions: Double in C89
+    @c_type("float (float)")
     pub fn sinhf(_x: f32) -> f32;
+    @c_type("float (float)")
     pub fn coshf(_x: f32) -> f32;
+    @c_type("float (float)")
     pub fn tanhf(_x: f32) -> f32;
     /// Inverse hyperbolic trig functions
     /// 7.12.5.1
+    @c_type("double (double)")
     pub fn acosh(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn acoshf(arg0: f32) -> f32;
     /// 7.12.5.2
+    @c_type("double (double)")
     pub fn asinh(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn asinhf(arg0: f32) -> f32;
     /// 7.12.5.3
+    @c_type("double (double)")
     pub fn atanh(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn atanhf(arg0: f32) -> f32;
     /// Exponentials and logarithms
     /// 7.12.6.1 Double in C89
+    @c_type("float (float)")
     pub fn expf(_x: f32) -> f32;
     /// 7.12.6.2
+    @c_type("double (double)")
     pub fn exp2(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn exp2f(arg0: f32) -> f32;
     /// 7.12.6.3 The expm1 functions
     /// TODO: These could be inlined
+    @c_type("double (double)")
     pub fn expm1(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn expm1f(arg0: f32) -> f32;
     /// 7.12.6.4 Double in C89
+    @c_type("float (float, int *)")
     pub fn frexpf(_x: f32, _y: &mut i32) -> f32;
+    @c_type("int (double)")
     pub fn ilogb(arg0: f64) -> i32;
+    @c_type("int (float)")
     pub fn ilogbf(arg0: f32) -> i32;
     /// 7.12.6.6  Double in C89
+    @c_type("float (float, int)")
     pub fn ldexpf(_x: f32, _y: i32) -> f32;
     /// 7.12.6.7 Double in C89
+    @c_type("float (float)")
     pub fn logf(arg0: f32) -> f32;
     /// 7.12.6.8 Double in C89
+    @c_type("float (float)")
     pub fn log10f(arg0: f32) -> f32;
     /// 7.12.6.9
+    @c_type("double (double)")
     pub fn log1p(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn log1pf(arg0: f32) -> f32;
     /// 7.12.6.10
+    @c_type("double (double)")
     pub fn log2(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn log2f(arg0: f32) -> f32;
     /// 7.12.6.11
+    @c_type("double (double)")
     pub fn logb(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn logbf(arg0: f32) -> f32;
     /// 7.12.6.12  Double in C89
+    @c_type("float (float, float *)")
     pub fn modff(arg0: f32, arg1: &mut f32) -> f32;
     /// 7.12.6.13
+    @c_type("double (double, int)")
     pub fn scalbn(arg0: f64, arg1: i32) -> f64;
+    @c_type("float (float, int)")
     pub fn scalbnf(arg0: f32, arg1: i32) -> f32;
+    @c_type("double (double, long)")
     pub fn scalbln(arg0: f64, arg1: i32) -> f64;
+    @c_type("float (float, long)")
     pub fn scalblnf(arg0: f32, arg1: i32) -> f32;
     /// 7.12.7.1
     /// Implementations adapted from Cephes versions
+    @c_type("double (double)")
     pub fn cbrt(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn cbrtf(arg0: f32) -> f32;
     /// __MINGW_ATTRIB_DEPRECATED_MSVC2005; /* in libmoldname.a
+    @c_type("double (double, double)")
     pub fn hypot(arg0: f64, arg1: f64) -> f64;
+    @c_type("float (float, float)")
     pub fn hypotf(x: f32, y: f32) -> f32;
     /// 7.12.7.4 The pow functions. Double in C89
+    @c_type("float (float, float)")
     pub fn powf(_x: f32, _y: f32) -> f32;
     /// 7.12.7.5 The sqrt functions. Double in C89.
+    @c_type("float (float)")
     pub fn sqrtf(arg0: f32) -> f32;
     /// 7.12.8.1 The erf functions
+    @c_type("double (double)")
     pub fn erf(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn erff(arg0: f32) -> f32;
     /// 7.12.8.2 The erfc functions
+    @c_type("double (double)")
     pub fn erfc(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn erfcf(arg0: f32) -> f32;
     /// 7.12.8.3 The lgamma functions
+    @c_type("double (double)")
     pub fn lgamma(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn lgammaf(arg0: f32) -> f32;
     /// 7.12.8.4 The tgamma functions
+    @c_type("double (double)")
     pub fn tgamma(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn tgammaf(arg0: f32) -> f32;
     /// 7.12.9.1 Double in C89
+    @c_type("float (float)")
     pub fn ceilf(arg0: f32) -> f32;
     /// 7.12.9.2 Double in C89
+    @c_type("float (float)")
     pub fn floorf(arg0: f32) -> f32;
     /// 7.12.9.3
+    @c_type("double (double)")
     pub fn nearbyint(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn nearbyintf(arg0: f32) -> f32;
     /// 7.12.9.4
     /// round, using fpu control word settings
+    @c_type("double (double)")
     pub fn rint(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn rintf(arg0: f32) -> f32;
     /// 7.12.9.5
+    @c_type("long (double)")
     pub fn lrint(arg0: f64) -> i32;
+    @c_type("long (float)")
     pub fn lrintf(arg0: f32) -> i32;
+    @c_type("long long (double)")
     pub fn llrint(arg0: f64) -> i64;
+    @c_type("long long (float)")
     pub fn llrintf(arg0: f32) -> i64;
     /// 7.12.9.6
     /// round away from zero, regardless of fpu control word settings
+    @c_type("double (double)")
     pub fn round(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn roundf(arg0: f32) -> f32;
     /// 7.12.9.7
+    @c_type("long (double)")
     pub fn lround(arg0: f64) -> i32;
+    @c_type("long (float)")
     pub fn lroundf(arg0: f32) -> i32;
+    @c_type("long long (double)")
     pub fn llround(arg0: f64) -> i64;
+    @c_type("long long (float)")
     pub fn llroundf(arg0: f32) -> i64;
     /// 7.12.9.8
     /// round towards zero, regardless of fpu control word settings
+    @c_type("double (double)")
     pub fn trunc(arg0: f64) -> f64;
+    @c_type("float (float)")
     pub fn truncf(arg0: f32) -> f32;
     /// 7.12.10.1 Double in C89
+    @c_type("float (float, float)")
     pub fn fmodf(arg0: f32, arg1: f32) -> f32;
     /// 7.12.10.2
+    @c_type("double (double, double)")
     pub fn remainder(arg0: f64, arg1: f64) -> f64;
+    @c_type("float (float, float)")
     pub fn remainderf(arg0: f32, arg1: f32) -> f32;
     /// 7.12.10.3
+    @c_type("double (double, double, int *)")
     pub fn remquo(arg0: f64, arg1: f64, arg2: &mut i32) -> f64;
+    @c_type("float (float, float, int *)")
     pub fn remquof(arg0: f32, arg1: f32, arg2: &mut i32) -> f32;
     /// in libmoldname.a
+    @c_type("double (double, double)")
     pub fn copysign(arg0: f64, arg1: f64) -> f64;
+    @c_type("float (float, float)")
     pub fn copysignf(arg0: f32, arg1: f32) -> f32;
     /// 7.12.11.2 Return a NaN
+    @c_type("double (const char *)")
     pub fn nan(tagp: cstr) -> f64;
+    @c_type("float (const char *)")
     pub fn nanf(tagp: cstr) -> f32;
     /// in libmoldname.a
+    @c_type("double (double, double)")
     pub fn nextafter(arg0: f64, arg1: f64) -> f64;
+    @c_type("float (float, float)")
     pub fn nextafterf(arg0: f32, arg1: f32) -> f32;
     /// 7.12.12.1
     /// x > y ? (x - y) : 0.0
+    @c_type("double (double, double)")
     pub fn fdim(x: f64, y: f64) -> f64;
+    @c_type("float (float, float)")
     pub fn fdimf(x: f32, y: f32) -> f32;
     /// 7.12.12.2
+    @c_type("double (double, double)")
     pub fn fmax(arg0: f64, arg1: f64) -> f64;
+    @c_type("float (float, float)")
     pub fn fmaxf(arg0: f32, arg1: f32) -> f32;
     /// 7.12.12.3
+    @c_type("double (double, double)")
     pub fn fmin(arg0: f64, arg1: f64) -> f64;
+    @c_type("float (float, float)")
     pub fn fminf(arg0: f32, arg1: f32) -> f32;
     /// 7.12.13.1
     /// return x * y + z as a ternary op
+    @c_type("double (double, double, double)")
     pub fn fma(arg0: f64, arg1: f64, arg2: f64) -> f64;
+    @c_type("float (float, float, float)")
     pub fn fmaf(arg0: f32, arg1: f32, arg2: f32) -> f32;
+    @c_type("float (float, float)")
     pub fn _copysignf(_number: f32, _sign: f32) -> f32;
+    @c_type("float (float)")
     pub fn _chgsignf(_x: f32) -> f32;
+    @c_type("float (float)")
     pub fn _logbf(_x: f32) -> f32;
+    @c_type("float (float, float)")
     pub fn _nextafterf(_x: f32, _y: f32) -> f32;
+    @c_type("int (float)")
     pub fn _finitef(_x: f32) -> i32;
+    @c_type("int (float)")
     pub fn _isnanf(_x: f32) -> i32;
+    @c_type("int (float)")
     pub fn _fpclassf(_x: f32) -> i32;
     /// Standard C functions.
+    @c_type("int (unsigned short, unsigned short)")
     pub fn iswctype(_c: u16, _type: u16) -> i32;
+    @c_type("int (unsigned short)")
     pub fn iswalnum(_c: u16) -> i32;
+    @c_type("int (unsigned short)")
     pub fn iswalpha(_c: u16) -> i32;
+    @c_type("int (unsigned short)")
     pub fn iswblank(_c: u16) -> i32;
+    @c_type("int (unsigned short)")
     pub fn iswcntrl(_c: u16) -> i32;
+    @c_type("int (unsigned short)")
     pub fn iswdigit(_c: u16) -> i32;
+    @c_type("int (unsigned short)")
     pub fn iswgraph(_c: u16) -> i32;
+    @c_type("int (unsigned short)")
     pub fn iswlower(_c: u16) -> i32;
+    @c_type("int (unsigned short)")
     pub fn iswprint(_c: u16) -> i32;
+    @c_type("int (unsigned short)")
     pub fn iswpunct(_c: u16) -> i32;
+    @c_type("int (unsigned short)")
     pub fn iswspace(_c: u16) -> i32;
+    @c_type("int (unsigned short)")
     pub fn iswupper(_c: u16) -> i32;
+    @c_type("int (unsigned short)")
     pub fn iswxdigit(_c: u16) -> i32;
+    @c_type("unsigned short (unsigned short)")
     pub fn towlower(_c: u16) -> u16;
+    @c_type("unsigned short (unsigned short)")
     pub fn towupper(_c: u16) -> u16;
+    @c_type("int (unsigned short, unsigned short, struct localeinfo_struct *)")
     pub fn _iswctype_l(_c: u16, _type: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iswalnum_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iswalpha_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iswblank_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iswcntrl_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iswdigit_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iswgraph_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iswlower_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iswprint_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iswpunct_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iswspace_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iswupper_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iswxdigit_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("unsigned short (unsigned short, struct localeinfo_struct *)")
     pub fn _towlower_l(_c: u16, _locale: &mut LocaleinfoStruct) -> u16;
+    @c_type("unsigned short (unsigned short, struct localeinfo_struct *)")
     pub fn _towupper_l(_c: u16, _locale: &mut LocaleinfoStruct) -> u16;
+    @c_type("int (unsigned short)")
     pub fn iswascii(_c: u16) -> i32;
+    @c_type("int (unsigned short, unsigned short)")
     pub fn is_wctype(_c: u16, _type: u16) -> i32;
+    @c_type("int (int)")
     pub fn isleadbyte(_c: i32) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iswcsym_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iswcsymf_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _isleadbyte_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
     /// Standard C functions.
+    @c_type("int (int)")
     pub fn isalnum(_c: i32) -> i32;
+    @c_type("int (int)")
     pub fn isalpha(_c: i32) -> i32;
+    @c_type("int (int)")
     pub fn isblank(_c: i32) -> i32;
+    @c_type("int (int)")
     pub fn iscntrl(_c: i32) -> i32;
+    @c_type("int (int)")
     pub fn isdigit(_c: i32) -> i32;
+    @c_type("int (int)")
     pub fn isgraph(_c: i32) -> i32;
+    @c_type("int (int)")
     pub fn islower(_c: i32) -> i32;
+    @c_type("int (int)")
     pub fn isprint(_c: i32) -> i32;
+    @c_type("int (int)")
     pub fn ispunct(_c: i32) -> i32;
+    @c_type("int (int)")
     pub fn isspace(_c: i32) -> i32;
+    @c_type("int (int)")
     pub fn isupper(_c: i32) -> i32;
+    @c_type("int (int)")
     pub fn isxdigit(_c: i32) -> i32;
+    @c_type("int (int)")
     pub fn tolower(_c: i32) -> i32;
+    @c_type("int (int)")
     pub fn toupper(_c: i32) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _isalnum_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _isalpha_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _isblank_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _iscntrl_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _isdigit_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _isgraph_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _islower_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _isprint_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _ispunct_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _isspace_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _isupper_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _isxdigit_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _tolower_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, struct localeinfo_struct *)")
     pub fn _toupper_l(_c: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int)")
     pub fn _tolower(_c: i32) -> i32;
+    @c_type("int (int)")
     pub fn _toupper(_c: i32) -> i32;
     /// Microsoft-specific functions.
+    @c_type("int (int, int)")
     pub fn _isctype(_c: i32, _type: i32) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iscsym_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (unsigned short, struct localeinfo_struct *)")
     pub fn _iscsymf_l(_c: u16, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("int (int, int, struct localeinfo_struct *)")
     pub fn _isctype_l(_c: i32, _type: i32, _locale: &mut LocaleinfoStruct) -> i32;
+    @c_type("void (struct __timeb64 *)")
     pub fn _ftime64(_time: &mut Timeb64);
+    @c_type("void (struct __timeb32 *)")
     pub fn _ftime32(_time: &mut Timeb32);
+    @c_type("int (struct timeb *)")
     pub fn ftime(arg0: &mut Timeb) -> i32;
+    @c_type("int (struct __timeb32 *)")
     pub fn _ftime32_s(_time: &mut Timeb32) -> i32;
+    @c_type("int (struct __timeb64 *)")
     pub fn _ftime64_s(_time: &mut Timeb64) -> i32;
+    @c_type("int (int *)")
     pub fn _get_daylight(_daylight: &mut i32) -> i32;
+    @c_type("int (long *)")
     pub fn _get_dstbias(_daylight_savings_bias: &mut i32) -> i32;
+    @c_type("int (long *)")
     pub fn _get_timezone(_timezone: &mut i32) -> i32;
+    @c_type("int (unsigned long long *, char *, unsigned long long, int)")
     pub fn _get_tzname(_return_value: &mut usize, _buffer: &mut i8, _size_in_bytes: usize, _index: i32) -> i32;
+    @c_type("char * (const struct tm *)")
     pub fn asctime(_tm: &Tm) -> *;
+    @c_type("int (char *, unsigned long long, const struct tm *)")
     pub fn asctime_s(_buf: &mut i8, _size_in_words: usize, _tm: &Tm) -> i32;
+    @c_type("char * (const long *)")
     pub fn _ctime32(_time: &i32) -> *;
+    @c_type("int (char *, unsigned long long, const long *)")
     pub fn _ctime32_s(_buf: &mut i8, _size_in_bytes: usize, _time: &i32) -> i32;
+    @c_type("long (void)")
     pub fn clock() -> i32;
+    @c_type("double (long, long)")
     pub fn _difftime32(_time1: i32, _time2: i32) -> f64;
+    @c_type("struct tm * (const long *)")
     pub fn _gmtime32(_time: &i32) -> *;
+    @c_type("int (struct tm *, const long *)")
     pub fn _gmtime32_s(_tm: &mut Tm, _time: &i32) -> i32;
+    @c_type("struct tm * (const long *)")
     pub fn _localtime32(_time: &i32) -> *;
+    @c_type("int (struct tm *, const long *)")
     pub fn _localtime32_s(_tm: &mut Tm, _time: &i32) -> i32;
+    @c_type("unsigned long long (char *, unsigned long long, const char *, const struct tm *)")
     pub fn strftime(_buf: &mut i8, _size_in_bytes: usize, _format: cstr, _tm: &Tm) -> usize;
+    @c_type("unsigned long long (char *, unsigned long long, const char *, const struct tm *, struct localeinfo_struct *)")
     pub fn _strftime_l(_buf: &mut i8, _max_size: usize, _format: cstr, _tm: &Tm, _locale: &mut LocaleinfoStruct) -> usize;
+    @c_type("char * (char *)")
     pub fn _strdate(_buffer: &mut i8) -> *;
+    @c_type("int (char *, unsigned long long)")
     pub fn _strdate_s(_buf: &mut i8, _size_in_bytes: usize) -> i32;
+    @c_type("char * (char *)")
     pub fn _strtime(_buffer: &mut i8) -> *;
+    @c_type("int (char *, unsigned long long)")
     pub fn _strtime_s(_buf: &mut i8, _size_in_bytes: usize) -> i32;
+    @c_type("long (long *)")
     pub fn _time32(_time: &mut i32) -> i32;
+    @c_type("int (struct _timespec32 *, int)")
     pub fn _timespec32_get(_ts: &mut Timespec32, _base: i32) -> i32;
+    @c_type("long (struct tm *)")
     pub fn _mktime32(_tm: &mut Tm) -> i32;
+    @c_type("long (struct tm *)")
     pub fn _mkgmtime32(_tm: &mut Tm) -> i32;
+    @c_type("void (void)")
     pub fn tzset();
+    @c_type("void (void)")
     pub fn _tzset();
+    @c_type("double (long long, long long)")
     pub fn _difftime64(_time1: i64, _time2: i64) -> f64;
+    @c_type("char * (const long long *)")
     pub fn _ctime64(_time: &i64) -> *;
+    @c_type("int (char *, unsigned long long, const long long *)")
     pub fn _ctime64_s(_buf: &mut i8, _size_in_bytes: usize, _time: &i64) -> i32;
+    @c_type("struct tm * (const long long *)")
     pub fn _gmtime64(_time: &i64) -> *;
+    @c_type("int (struct tm *, const long long *)")
     pub fn _gmtime64_s(_tm: &mut Tm, _time: &i64) -> i32;
+    @c_type("struct tm * (const long long *)")
     pub fn _localtime64(_time: &i64) -> *;
+    @c_type("int (struct tm *, const long long *)")
     pub fn _localtime64_s(_tm: &mut Tm, _time: &i64) -> i32;
+    @c_type("long long (struct tm *)")
     pub fn _mktime64(_tm: &mut Tm) -> i64;
+    @c_type("long long (struct tm *)")
     pub fn _mkgmtime64(_tm: &mut Tm) -> i64;
+    @c_type("long long (long long *)")
     pub fn _time64(_time: &mut i64) -> i64;
+    @c_type("int (struct _timespec64 *, int)")
     pub fn _timespec64_get(_ts: &mut Timespec64, _base: i32) -> i32;
+    @c_type("unsigned int (struct tm *)")
     pub fn _getsystime(_tm: &mut Tm) -> u32;
+    @c_type("unsigned int (struct tm *, unsigned int)")
     pub fn _setsystime(_tm: &mut Tm, _milli_sec: u32) -> u32;
+    @c_type("unsigned short * (const struct tm *)")
     pub fn _wasctime(_tm: &Tm) -> *;
+    @c_type("int (unsigned short *, unsigned long long, const struct tm *)")
     pub fn _wasctime_s(_buf: &mut u16, _size_in_words: usize, _tm: &Tm) -> i32;
+    @c_type("unsigned short * (const long *)")
     pub fn _wctime32(_time: &i32) -> *;
+    @c_type("int (unsigned short *, unsigned long long, const long *)")
     pub fn _wctime32_s(_buf: &mut u16, _size_in_words: usize, _time: &i32) -> i32;
+    @c_type("unsigned long long (unsigned short *, unsigned long long, const unsigned short *, const struct tm *)")
     pub fn wcsftime(_buf: &mut u16, _size_in_words: usize, _format: &u16, _tm: &Tm) -> usize;
+    @c_type("unsigned long long (unsigned short *, unsigned long long, const unsigned short *, const struct tm *, struct localeinfo_struct *)")
     pub fn _wcsftime_l(_buf: &mut u16, _size_in_words: usize, _format: &u16, _tm: &Tm, _locale: &mut LocaleinfoStruct) -> usize;
+    @c_type("unsigned short * (unsigned short *)")
     pub fn _wstrdate(_buffer: &mut u16) -> *;
+    @c_type("int (unsigned short *, unsigned long long)")
     pub fn _wstrdate_s(_buf: &mut u16, _size_in_words: usize) -> i32;
+    @c_type("unsigned short * (unsigned short *)")
     pub fn _wstrtime(_buffer: &mut u16) -> *;
+    @c_type("int (unsigned short *, unsigned long long)")
     pub fn _wstrtime_s(_buf: &mut u16, _size_in_words: usize) -> i32;
+    @c_type("unsigned short * (const long long *)")
     pub fn _wctime64(_time: &i64) -> *;
+    @c_type("int (unsigned short *, unsigned long long, const long long *)")
     pub fn _wctime64_s(_buf: &mut u16, _size_in_words: usize, _time: &i64) -> i32;
+    @c_type("unsigned short * (const long long *)")
     pub fn _wctime(_time: &i64) -> *;
+    @c_type("int (unsigned short *, unsigned long long, const long long *)")
     pub fn _wctime_s(_buffer: &mut u16, _size_in_words: usize, _time: &i64) -> i32;
+    @c_type("long long (long long *)")
     pub fn time(_time: &mut i64) -> i64;
+    @c_type("int (struct timespec *, int)")
     pub fn timespec_get(_ts: &mut Timespec, _base: i32) -> i32;
+    @c_type("double (long long, long long)")
     pub fn difftime(_time1: i64, _time2: i64) -> f64;
+    @c_type("struct tm * (const long long *)")
     pub fn localtime(_time: &i64) -> *;
+    @c_type("int (struct tm *, const long long *)")
     pub fn localtime_s(_tm: &mut Tm, _time: &i64) -> i32;
+    @c_type("struct tm * (const long long *)")
     pub fn gmtime(_time: &i64) -> *;
+    @c_type("int (struct tm *, const long long *)")
     pub fn gmtime_s(_tm: &mut Tm, _time: &i64) -> i32;
+    @c_type("char * (const long long *)")
     pub fn ctime(_time: &i64) -> *;
+    @c_type("int (char *, unsigned long long, const long long *)")
     pub fn ctime_s(_buf: &mut i8, _size_in_bytes: usize, _time: &i64) -> i32;
+    @c_type("long long (struct tm *)")
     pub fn mktime(_tm: &mut Tm) -> i64;
+    @c_type("long long (struct tm *)")
     pub fn _mkgmtime(_tm: &mut Tm) -> i64;
+    @c_type("int (struct timeval *, struct timezone *)")
     pub fn mingw_gettimeofday(p: &mut Timeval, z: &mut Timezone) -> i32;
+    @c_type("int (const struct _timespec32 *, struct _timespec32 *)")
     pub fn nanosleep32(request: &Timespec32, remain: &mut Timespec32) -> i32;
+    @c_type("int (const struct _timespec64 *, struct _timespec64 *)")
     pub fn nanosleep64(request: &Timespec64, remain: &mut Timespec64) -> i32;
+    @c_type("int (int, int, const struct _timespec32 *, struct _timespec32 *)")
     pub fn clock_nanosleep32(clock_id: i32, flags: i32, request: &Timespec32, remain: &mut Timespec32) -> i32;
+    @c_type("int (int, int, const struct _timespec64 *, struct _timespec64 *)")
     pub fn clock_nanosleep64(clock_id: i32, flags: i32, request: &Timespec64, remain: &mut Timespec64) -> i32;
+    @c_type("int (int, struct _timespec32 *)")
     pub fn clock_getres32(clock_id: i32, res: &mut Timespec32) -> i32;
+    @c_type("int (int, struct _timespec64 *)")
     pub fn clock_getres64(clock_id: i32, res: &mut Timespec64) -> i32;
+    @c_type("int (int, struct _timespec32 *)")
     pub fn clock_gettime32(clock_id: i32, tp: &mut Timespec32) -> i32;
+    @c_type("int (int, struct _timespec64 *)")
     pub fn clock_gettime64(clock_id: i32, tp: &mut Timespec64) -> i32;
+    @c_type("int (int, const struct _timespec32 *)")
     pub fn clock_settime32(clock_id: i32, tp: &Timespec32) -> i32;
+    @c_type("int (int, const struct _timespec64 *)")
     pub fn clock_settime64(clock_id: i32, tp: &Timespec64) -> i32;
+    @c_type("char * (char *, int)")
     pub fn _getcwd(arg0: &mut i8, arg1: i32) -> *;
+    @c_type("int (const char *, int)")
     pub fn _access(_filename: cstr, _access_mode: i32) -> i32;
+    @c_type("int (const char *, int)")
     pub fn _access_s(_filename: cstr, _access_mode: i32) -> i32;
+    @c_type("int (const char *, int)")
     pub fn _chmod(_filename: cstr, _mode: i32) -> i32;
+    @c_type("int (int, long)")
     pub fn _chsize(_file_handle: i32, _size: i32) -> i32;
+    @c_type("int (int, long long)")
     pub fn _chsize_s(_file_handle: i32, _size: i64) -> i32;
+    @c_type("int (int)")
     pub fn _close(_file_handle: i32) -> i32;
+    @c_type("int (int)")
     pub fn _commit(_file_handle: i32) -> i32;
+    @c_type("int (const char *, int)")
     pub fn _creat(_filename: cstr, _permission_mode: i32) -> i32;
+    @c_type("int (int)")
     pub fn _dup(_file_handle: i32) -> i32;
+    @c_type("int (int, int)")
     pub fn _dup2(_file_handle_src: i32, _file_handle_dst: i32) -> i32;
+    @c_type("int (int)")
     pub fn _eof(_file_handle: i32) -> i32;
+    @c_type("long (int)")
     pub fn _filelength(_file_handle: i32) -> i32;
+    @c_type("long long (const char *, struct _finddata32_t *)")
     pub fn _findfirst32(_filename: cstr, _find_data: *) -> isize;
+    @c_type("int (long long, struct _finddata32_t *)")
     pub fn _findnext32(_find_handle: isize, _find_data: *) -> i32;
+    @c_type("int (long long)")
     pub fn _findclose(_find_handle: isize) -> i32;
+    @c_type("int (int)")
     pub fn _isatty(_file_handle: i32) -> i32;
+    @c_type("int (int, int, long)")
     pub fn _locking(_file_handle: i32, _lock_mode: i32, _num_of_bytes: i32) -> i32;
+    @c_type("long (int, long, int)")
     pub fn _lseek(_file_handle: i32, _offset: i32, _origin: i32) -> i32;
+    @c_type("long long (int, long long, int)")
     pub fn lseek64(fd: i32, offset: i64, whence: i32) -> i64;
+    @c_type("char * (char *)")
     pub fn _mktemp(_template_name: &mut i8) -> *;
+    @c_type("int (char *, unsigned long long)")
     pub fn _mktemp_s(_template_name: &mut i8, _size: usize) -> i32;
+    @c_type("int (int *, unsigned int, int)")
     pub fn _pipe(_pt_handles: &mut i32, _pipe_size: u32, _text_mode: i32) -> i32;
+    @c_type("int (int, void *, unsigned int)")
     pub fn _read(_file_handle: i32, _dst_buf: *, _max_char_count: u32) -> i32;
+    @c_type("int (int, int)")
     pub fn _setmode(_file_handle: i32, _mode: i32) -> i32;
+    @c_type("long (int)")
     pub fn _tell(_file_handle: i32) -> i32;
+    @c_type("int (int)")
     pub fn _umask(_mode: i32) -> i32;
+    @c_type("int (int, int *)")
     pub fn _umask_s(_new_mode: i32, _old_mode: &mut i32) -> i32;
+    @c_type("int (int, const void *, unsigned int)")
     pub fn _write(_file_handle: i32, _buf: *, _max_char_count: u32) -> i32;
+    @c_type("long long (int)")
     pub fn _filelengthi64(_file_handle: i32) -> i64;
+    @c_type("long long (const char *, struct _finddata32i64_t *)")
     pub fn _findfirst32i64(_filename: cstr, _find_data: *) -> isize;
+    @c_type("long long (const char *, struct __finddata64_t *)")
     pub fn _findfirst64(_filename: cstr, _find_data: *) -> isize;
+    @c_type("long long (const char *, struct _finddata64i32_t *)")
     pub fn _findfirst64i32(_filename: cstr, _find_data: *) -> isize;
+    @c_type("int (long long, struct _finddata32i64_t *)")
     pub fn _findnext32i64(_find_handle: isize, _find_data: *) -> i32;
+    @c_type("int (long long, struct __finddata64_t *)")
     pub fn _findnext64(_find_handle: isize, _find_data: *) -> i32;
+    @c_type("int (long long, struct _finddata64i32_t *)")
     pub fn _findnext64i32(_find_handle: isize, _find_data: *) -> i32;
+    @c_type("long long (int, long long, int)")
     pub fn _lseeki64(_file_handle: i32, _offset: i64, _origin: i32) -> i64;
+    @c_type("long long (int)")
     pub fn _telli64(_file_handle: i32) -> i64;
+    @c_type("int (const char *)")
     pub fn chdir(arg0: cstr) -> i32;
+    @c_type("char * (char *, int)")
     pub fn getcwd(arg0: &mut i8, arg1: i32) -> *;
+    @c_type("int (const char *)")
     pub fn mkdir(arg0: cstr) -> i32;
+    @c_type("char * (char *)")
     pub fn mktemp(arg0: &mut i8) -> *;
+    @c_type("int (const char *)")
     pub fn rmdir(arg0: cstr) -> i32;
+    @c_type("int (const char *, int)")
     pub fn chmod(arg0: cstr, arg1: i32) -> i32;
+    @c_type("int (int *, const char *, int, int, int)")
     pub fn _sopen_s(_file_handle: &mut i32, _filename: cstr, _open_flag: i32, _share_flag: i32, _permission_mode: i32) -> i32;
+    @c_type("int (const char *, int, ...)")
     pub fn _open(_filename: cstr, _open_flag: i32, ...) -> i32;
+    @c_type("int (const char *, int, int, ...)")
     pub fn _sopen(_filename: cstr, _open_flag: i32, _share_flag: i32, ...) -> i32;
+    @c_type("int (const unsigned short *, int)")
     pub fn _waccess(_filename: &u16, _access_mode: i32) -> i32;
+    @c_type("int (const unsigned short *, int)")
     pub fn _waccess_s(_filename: &u16, _access_mode: i32) -> i32;
+    @c_type("int (const unsigned short *, int)")
     pub fn _wchmod(_filename: &u16, _mode: i32) -> i32;
+    @c_type("int (const unsigned short *, int)")
     pub fn _wcreat(_filename: &u16, _permission_mode: i32) -> i32;
+    @c_type("long long (const unsigned short *, struct _wfinddata32_t *)")
     pub fn _wfindfirst32(_filename: &u16, _find_data: *) -> isize;
+    @c_type("int (long long, struct _wfinddata32_t *)")
     pub fn _wfindnext32(_find_handle: isize, _find_data: *) -> i32;
+    @c_type("int (const unsigned short *)")
     pub fn _wunlink(_filename: &u16) -> i32;
+    @c_type("int (const unsigned short *, const unsigned short *)")
     pub fn _wrename(_old_filename: &u16, _new_filename: &u16) -> i32;
+    @c_type("unsigned short * (unsigned short *)")
     pub fn _wmktemp(_template_name: &mut u16) -> *;
+    @c_type("int (unsigned short *, unsigned long long)")
     pub fn _wmktemp_s(_template_name: &mut u16, _size_in_words: usize) -> i32;
+    @c_type("long long (const unsigned short *, struct _wfinddata32i64_t *)")
     pub fn _wfindfirst32i64(_filename: &u16, _find_data: *) -> isize;
+    @c_type("long long (const unsigned short *, struct _wfinddata64i32_t *)")
     pub fn _wfindfirst64i32(_filename: &u16, _find_data: *) -> isize;
+    @c_type("long long (const unsigned short *, struct _wfinddata64_t *)")
     pub fn _wfindfirst64(_filename: &u16, _find_data: *) -> isize;
+    @c_type("int (long long, struct _wfinddata32i64_t *)")
     pub fn _wfindnext32i64(_find_handle: isize, _find_data: *) -> i32;
+    @c_type("int (long long, struct _wfinddata64i32_t *)")
     pub fn _wfindnext64i32(_find_handle: isize, _find_data: *) -> i32;
+    @c_type("int (long long, struct _wfinddata64_t *)")
     pub fn _wfindnext64(_find_handle: isize, _find_data: *) -> i32;
+    @c_type("int (int *, const unsigned short *, int, int, int)")
     pub fn _wsopen_s(_file_handle: &mut i32, _filename: &u16, _open_flag: i32, _share_flag: i32, _permission_flag: i32) -> i32;
+    @c_type("int (const unsigned short *, int, ...)")
     pub fn _wopen(_filename: &u16, _open_flag: i32, ...) -> i32;
+    @c_type("int (const unsigned short *, int, int, ...)")
     pub fn _wsopen(_filename: &u16, _open_flag: i32, _share_flag: i32, ...) -> i32;
+    @c_type("void (int)")
     pub fn _unlock_fhandle(_filehandle: i32);
+    @c_type("long long (int)")
     pub fn _get_osfhandle(_file_handle: i32) -> isize;
+    @c_type("int (long long, int)")
     pub fn _open_osfhandle(_os_file_handle: isize, _flags: i32) -> i32;
+    @c_type("int (const char *, int)")
     pub fn access(_filename: cstr, _access_mode: i32) -> i32;
+    @c_type("int (int, long)")
     pub fn chsize(_file_handle: i32, _size: i32) -> i32;
+    @c_type("int (int)")
     pub fn close(_file_handle: i32) -> i32;
+    @c_type("int (const char *, int)")
     pub fn creat(_filename: cstr, _permission_mode: i32) -> i32;
+    @c_type("int (const char *, int)")
     pub fn creat64(_filename: cstr, _permission_mode: i32) -> i32;
+    @c_type("int (int)")
     pub fn dup(_file_handle: i32) -> i32;
+    @c_type("int (int, int)")
     pub fn dup2(_file_handle_src: i32, _file_handle_dst: i32) -> i32;
+    @c_type("int (int)")
     pub fn eof(_file_handle: i32) -> i32;
+    @c_type("long (int)")
     pub fn filelength(_file_handle: i32) -> i32;
+    @c_type("int (int)")
     pub fn isatty(_file_handle: i32) -> i32;
+    @c_type("int (int, int, long)")
     pub fn locking(_file_handle: i32, _lock_mode: i32, _num_of_bytes: i32) -> i32;
+    @c_type("long (int, long, int)")
     pub fn lseek(_file_handle: i32, _offset: i32, _origin: i32) -> i32;
+    @c_type("int (const char *, int, ...)")
     pub fn open(_filename: cstr, _open_flag: i32, ...) -> i32;
+    @c_type("int (const char *, int, ...)")
     pub fn open64(_filename: cstr, _open_flag: i32, ...) -> i32;
+    @c_type("int (int, void *, unsigned int)")
     pub fn read(_file_handle: i32, _dst_buf: *, _max_char_count: u32) -> i32;
+    @c_type("int (int, int)")
     pub fn setmode(_file_handle: i32, _mode: i32) -> i32;
+    @c_type("int (const char *, int, int, ...)")
     pub fn sopen(_filename: cstr, _open_flag: i32, _share_flag: i32, ...) -> i32;
+    @c_type("long (int)")
     pub fn tell(_file_handle: i32) -> i32;
+    @c_type("int (int)")
     pub fn umask(_mode: i32) -> i32;
+    @c_type("int (int, const void *, unsigned int)")
     pub fn write(_filehandle: i32, _buf: *, _max_char_count: u32) -> i32;
     pub fn _query_app_type() -> i32;
     pub fn _set_app_type(_type: i32);
     pub fn _configure_narrow_argv(mode: i32) -> i32;
     pub fn _configure_wide_argv(mode: i32) -> i32;
+    @c_type("int (void)")
     pub fn _initialize_narrow_environment() -> i32;
+    @c_type("int (void)")
     pub fn _initialize_wide_environment() -> i32;
+    @c_type("char ** (void)")
     pub fn _get_initial_narrow_environment() -> *;
+    @c_type("unsigned short ** (void)")
     pub fn _get_initial_wide_environment() -> *;
+    @c_type("char * (void)")
     pub fn _get_narrow_winmain_command_line() -> *;
+    @c_type("unsigned short * (void)")
     pub fn _get_wide_winmain_command_line() -> *;
-    pub fn _initterm(_first: &mut *, _last: &mut *);
-    pub fn _initterm_e(_first: &mut *, _last: &mut *) -> i32;
+    pub fn _initterm(_first: &mut fn(*), _last: &mut fn(*));
+    pub fn _initterm_e(_first: &mut fn(*) -> i32, _last: &mut fn(*) -> i32) -> i32;
+    @c_type("int (struct _onexit_table_t *)")
     pub fn _initialize_onexit_table(arg0: *) -> i32;
-    pub fn _register_onexit_function(arg0: *, arg1: *) -> i32;
+    pub fn _register_onexit_function(arg0: *, arg1: fn(*) -> i32) -> i32;
+    @c_type("int (struct _onexit_table_t *)")
     pub fn _execute_onexit_table(arg0: *) -> i32;
-    pub fn _crt_atexit(func: *) -> i32;
-    pub fn _crt_at_quick_exit(func: *) -> i32;
-    pub fn _beginthread(_start_address: *, _stack_size: u32, _arg_list: *) -> usize;
+    pub fn _crt_atexit(func: fn(*)) -> i32;
+    pub fn _crt_at_quick_exit(func: fn(*)) -> i32;
+    pub fn _beginthread(_start_address: fn(*), _stack_size: u32, _arg_list: *) -> usize;
+    @c_type("void (void)")
     pub fn _endthread();
-    pub fn _beginthreadex(_security: *, _stack_size: u32, _start_address: *, _arg_list: *, _init_flag: u32, _thrd_addr: &mut u32) -> usize;
+    pub fn _beginthreadex(_security: *, _stack_size: u32, _start_address: fn(*) -> u32, _arg_list: *, _init_flag: u32, _thrd_addr: &mut u32) -> usize;
+    @c_type("void (unsigned int)")
     pub fn _endthreadex(_retval: u32);
-    pub fn _register_thread_local_exe_atexit_callback(callback: *);
+    pub fn _register_thread_local_exe_atexit_callback(callback: fn(*, u32, *));
+    @c_type("void (void)")
     pub fn _cexit();
+    @c_type("void (void)")
     pub fn _c_exit();
+    @c_type("int (void)")
     pub fn _getpid() -> i32;
+    @c_type("long long (int *, long long, int)")
     pub fn _cwait(_term_stat: &mut i32, _proc_handle: isize, _action: i32) -> isize;
+    @c_type("long long (const char *, const char *, ...)")
     pub fn _execl(_filename: cstr, _arg_list: cstr, ...) -> isize;
+    @c_type("long long (const char *, const char *, ...)")
     pub fn _execle(_filename: cstr, _arg_list: cstr, ...) -> isize;
+    @c_type("long long (const char *, const char *, ...)")
     pub fn _execlp(_filename: cstr, _arg_list: cstr, ...) -> isize;
+    @c_type("long long (const char *, const char *, ...)")
     pub fn _execlpe(_filename: cstr, _arg_list: cstr, ...) -> isize;
+    @c_type("long long (const char *, const char *const *)")
     pub fn _execv(_filename: cstr, _arg_list: *) -> isize;
+    @c_type("long long (const char *, const char *const *, const char *const *)")
     pub fn _execve(_filename: cstr, _arg_list: *, _env: *) -> isize;
+    @c_type("long long (const char *, const char *const *)")
     pub fn _execvp(_filename: cstr, _arg_list: *) -> isize;
+    @c_type("long long (const char *, const char *const *, const char *const *)")
     pub fn _execvpe(_filename: cstr, _arg_list: *, _env: *) -> isize;
+    @c_type("long long (int, const char *, const char *, ...)")
     pub fn _spawnl(_mode: i32, _filename: cstr, _arg_list: cstr, ...) -> isize;
+    @c_type("long long (int, const char *, const char *, ...)")
     pub fn _spawnle(_mode: i32, _filename: cstr, _arg_list: cstr, ...) -> isize;
+    @c_type("long long (int, const char *, const char *, ...)")
     pub fn _spawnlp(_mode: i32, _filename: cstr, _arg_list: cstr, ...) -> isize;
+    @c_type("long long (int, const char *, const char *, ...)")
     pub fn _spawnlpe(_mode: i32, _filename: cstr, _arg_list: cstr, ...) -> isize;
+    @c_type("long long (const unsigned short *, const unsigned short *, ...)")
     pub fn _wexecl(_filename: &u16, _arg_list: &u16, ...) -> isize;
+    @c_type("long long (const unsigned short *, const unsigned short *, ...)")
     pub fn _wexecle(_filename: &u16, _arg_list: &u16, ...) -> isize;
+    @c_type("long long (const unsigned short *, const unsigned short *, ...)")
     pub fn _wexeclp(_filename: &u16, _arg_list: &u16, ...) -> isize;
+    @c_type("long long (const unsigned short *, const unsigned short *, ...)")
     pub fn _wexeclpe(_filename: &u16, _arg_list: &u16, ...) -> isize;
+    @c_type("long long (const unsigned short *, const unsigned short *const *)")
     pub fn _wexecv(_filename: &u16, _arg_list: *) -> isize;
+    @c_type("long long (const unsigned short *, const unsigned short *const *, const unsigned short *const *)")
     pub fn _wexecve(_filename: &u16, _arg_list: *, _env: *) -> isize;
+    @c_type("long long (const unsigned short *, const unsigned short *const *)")
     pub fn _wexecvp(_filename: &u16, _arg_list: *) -> isize;
+    @c_type("long long (const unsigned short *, const unsigned short *const *, const unsigned short *const *)")
     pub fn _wexecvpe(_filename: &u16, _arg_list: *, _env: *) -> isize;
+    @c_type("long long (char *)")
     pub fn _loaddll(_filename: &mut i8) -> isize;
+    @c_type("int (long long)")
     pub fn _unloaddll(_handle: isize) -> i32;
+    @c_type("int (void)")
     pub fn getpid() -> i32;
+    @c_type("long long (int *, long long, int)")
     pub fn cwait(_term_stat: &mut i32, _proc_handle: isize, _action: i32) -> isize;
+    @c_type("int (const char *, const char *, ...)")
     pub fn execl(_filename: cstr, _arg_list: cstr, ...) -> i32;
+    @c_type("int (const char *, const char *, ...)")
     pub fn execle(_filename: cstr, _arg_list: cstr, ...) -> i32;
+    @c_type("int (const char *, const char *, ...)")
     pub fn execlp(_filename: cstr, _arg_list: cstr, ...) -> i32;
+    @c_type("int (const char *, const char *, ...)")
     pub fn execlpe(_filename: cstr, _arg_list: cstr, ...) -> i32;
+    @c_type("long long (int, const char *, const char *, ...)")
     pub fn spawnl(arg0: i32, _filename: cstr, _arg_list: cstr, ...) -> isize;
+    @c_type("long long (int, const char *, const char *, ...)")
     pub fn spawnle(arg0: i32, _filename: cstr, _arg_list: cstr, ...) -> isize;
+    @c_type("long long (int, const char *, const char *, ...)")
     pub fn spawnlp(arg0: i32, _filename: cstr, _arg_list: cstr, ...) -> isize;
+    @c_type("long long (int, const char *, const char *, ...)")
     pub fn spawnlpe(arg0: i32, _filename: cstr, _arg_list: cstr, ...) -> isize;
     /// Those methods are predefined by gcc builtins to return int. So to prevent
     /// stupid warnings, define them in POSIX way.  This is save, because those
     /// methods do not return in success case, so that the return value is not
     /// really dependent to its scalar width.
+    @c_type("int (const char *, char *const *)")
     pub fn execv(_filename: cstr, _arg_list: *) -> i32;
+    @c_type("int (const char *, char *const *, char *const *)")
     pub fn execve(_filename: cstr, _arg_list: *, _env: *) -> i32;
+    @c_type("int (const char *, char *const *)")
     pub fn execvp(_filename: cstr, _arg_list: *) -> i32;
+    @c_type("int (const char *, char *const *, char *const *)")
     pub fn execvpe(_filename: cstr, _arg_list: *, _env: *) -> i32;
+    @c_type("long long (int, const char *, char *const *)")
     pub fn spawnv(arg0: i32, _filename: cstr, _arg_list: *) -> isize;
+    @c_type("long long (int, const char *, char *const *, char *const *)")
     pub fn spawnve(arg0: i32, _filename: cstr, _arg_list: *, _env: *) -> isize;
+    @c_type("long long (int, const char *, char *const *)")
     pub fn spawnvp(arg0: i32, _filename: cstr, _arg_list: *) -> isize;
+    @c_type("long long (int, const char *, char *const *, char *const *)")
     pub fn spawnvpe(arg0: i32, _filename: cstr, _arg_list: *, _env: *) -> isize;
 }

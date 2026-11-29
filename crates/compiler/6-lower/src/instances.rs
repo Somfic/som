@@ -189,6 +189,9 @@ impl<'a> Lowerer<'a> {
                     .unwrap_or(&ast_func.name.name)
                     .to_string()
             }),
+            c_type: (ast_func.body.is_none())
+                .then(|| ast_func.c_type.as_deref().map(str::to_string))
+                .flatten(),
             library: ast_func.library.clone(),
             is_entry,
             variadic: ast_func.variadic,
@@ -415,6 +418,7 @@ pub(super) fn internal_function(
         span,
         body: None,
         link_name: None,
+        c_type: None,
         library: None,
         is_entry: false,
         variadic: false,

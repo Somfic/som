@@ -377,15 +377,16 @@ fn declared(ast: &Ast, module: usize) -> Vec<(&str, Span)> {
     out
 }
 
-/// `text` with the whole lines of each span, and the doc comments above them, turned to
-/// spaces: lines and offsets stay where they were.
+/// `text` with the whole lines of each span, and the doc comments and `@c_type` above
+/// them, turned to spaces: lines and offsets stay where they were.
 fn blank(text: &str, spans: &[Span]) -> String {
     let mut bytes = text.as_bytes().to_vec();
     for span in spans {
         let mut start = text[..span.start_offset].rfind('\n').map_or(0, |i| i + 1);
         while start > 0 {
             let above = text[..start - 1].rfind('\n').map_or(0, |i| i + 1);
-            if !text[above..start].trim_start().starts_with("///") {
+            let line = text[above..start].trim_start();
+            if !line.starts_with("///") && !line.starts_with(som_lang::Builtin::CType.name()) {
                 break;
             }
             start = above;

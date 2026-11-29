@@ -64,6 +64,9 @@ impl Emitter<'_> {
 
     /// The C return type of a function. Externs returning `()` return `void`.
     pub(crate) fn ret_ty(&self, func: &Function) -> String {
+        if let Some(c) = self.c_type(func) {
+            return c.returns.to_string();
+        }
         if func.link_name.is_some() && self.is_unit(func.ret) {
             "void".into()
         } else {
