@@ -66,10 +66,8 @@ impl string {
         if part.len > .len {
             return false;
         }
-        for start in 0..(.len - part.len + 1) {
-            if c::memcmp((.data as *u8).at(start) as *, part.data as *, part.len) == 0 {
-                return true;
-            }
+        for start in 0..(.len - part.len + 1) if c::memcmp((.data as *u8).at(start) as *, part.data as *, part.len) == 0 {
+            return true;
         }
         false
     }

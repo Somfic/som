@@ -7,11 +7,9 @@ fn main() -> i32 {
     let n: usize = 5;
     let mut entries: [i32; 12] = [0; 12];
     let mut count: usize = 2;
-    for k in 0..8 {
-        if k < n {
-            entries[count] = k as i32;
-            count = count + 1;
-        }
+    for k in 0..8 if k < n {
+        entries[count] = k as i32;
+        count = count + 1;
     }
     count += 0;
     for k in 0..2 {

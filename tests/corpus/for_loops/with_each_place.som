@@ -20,11 +20,9 @@ fn main() -> i32 {
     }
     if pairs != 152 { return 2; }
     let mut found: usize = 99;
-    for x, i in xs {
-        if x == 30 {
-            found = i;
-            break;
-        }
+    for x, i in xs if x == 30 {
+        found = i;
+        break;
     }
     if found != 2 { return 3; }
     let mut names: List<string> = List::empty();

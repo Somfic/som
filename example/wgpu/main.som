@@ -67,10 +67,8 @@ fn main() {
             let y = (frag.uv.y * 4.0) as i32;
             let kind = map.cell(x, y);
             let mut colour = colours[0];
-            for i in 0..4 {
-                if i == kind {
-                    colour = colours[i];
-                }
+            for i in 0..4 if i == kind {
+                colour = colours[i];
             }
             (colour * pulse).with_alpha(1.0)
         });
@@ -100,10 +98,8 @@ fn checked(gpu: &mut wgpu::Gpu) {
     gpu.fill(&mut output, (i) => input.get(i) * 2.0 + 1.0);
     let mut back: [f32; 1000] = [0.0; 1000];
     gpu.read(&output, &mut back);
-    for i in 0..back.len {
-        if back[i] != i as f32 * 2.0 + 1.0 {
-            @fail("the GPU's sums are wrong");
-        }
+    for i in 0..back.len if back[i] != i as f32 * 2.0 + 1.0 {
+        @fail("the GPU's sums are wrong");
     }
     gpu.say("compute: 1000 items worked out on the GPU, all right");
 }

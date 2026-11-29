@@ -12,8 +12,6 @@ fn main() -> i32 {
     let mut log = 0;
     let at = &mut log as *i32;
     let items = [Noisy { id: 1, log: at }, Noisy { id: 2, log: at }, Noisy { id: 3, log: at }];
-    for item in items {
-        if item.id == 1 { break; }
-    }
+    for item in items if item.id == 1 { break; }
     log
 }

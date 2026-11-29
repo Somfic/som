@@ -10,10 +10,8 @@ struct Uniforms { pub map: gpu::Texture }
 /// How many of the cells in row `y`, up to column `width`, are walls.
 fn walls<M: gpu::Cells>(map: &M, y: i32, width: i32) -> i32 {
     let mut n = 0;
-    for x in 0..width {
-        if map.cell(x, y) != 0 {
-            n += 1;
-        }
+    for x in 0..width if map.cell(x, y) != 0 {
+        n += 1;
     }
     n
 }

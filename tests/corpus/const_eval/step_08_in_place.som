@@ -5,7 +5,7 @@ fn first_primes() -> [i32; 8] {
     let mut n = 2;
     while found.len < 8 {
         let mut prime = true;
-        for p in &found { if p != 0 && n % p == 0 { prime = false; } }
+        for p in &found if p != 0 && n % p == 0 { prime = false; }
         if prime { found.push(n); }
         n = n + 1;
     }
@@ -16,7 +16,7 @@ fn first_primes() -> [i32; 8] {
 
 /// `@const` as an expression: worked out while compiling, where it's written.
 fn is_prime_small(n: i32) -> bool {
-    for p in &@const first_primes() { if p == n { return true; } }
+    for p in &@const first_primes() if p == n { return true; }
     false
 }
 
@@ -33,6 +33,6 @@ fn main() -> i32 {
         a + 1
     };
     let mut primes = 0;
-    for i in 0..20 { if is_prime_small(i) { primes = primes + 1; } }
+    for i in 0..20 if is_prime_small(i) { primes = primes + 1; }
     return seventeen + small as i32 + total + primes - 3;
 }

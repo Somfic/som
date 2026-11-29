@@ -96,14 +96,12 @@ fn main() {
             gpu.fill(&mut next, (p) => {
                 let mut around = 0;
                 for dy in 0..3 {
-                    for dx in 0..3 {
-                        if dx != 1 || dy != 1 {
-                            // Round the edges: the board wraps.
-                            let x = (p.x + dx - 1 + W) % W;
-                            let y = (p.y + dy - 1 + H) % H;
-                            if now.get(x, y) > 0 {
-                                around += 1;
-                            }
+                    for dx in 0..3 if dx != 1 || dy != 1 {
+                        // Round the edges: the board wraps.
+                        let x = (p.x + dx - 1 + W) % W;
+                        let y = (p.y + dy - 1 + H) % H;
+                        if now.get(x, y) > 0 {
+                            around += 1;
                         }
                     }
                 }
@@ -164,10 +162,8 @@ fn main() {
 
         if gpu.take(&mut reading, board.as_slice_mut()) {
             population = 0;
-            for cell in board.as_slice() {
-                if cell > 0 {
-                    population += 1;
-                }
+            for cell in board.as_slice() if cell > 0 {
+                population += 1;
             }
             reading = gpu.read_later(&now);
         }

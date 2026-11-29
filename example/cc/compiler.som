@@ -130,10 +130,8 @@ impl Compiler {
 
     mod fn declare(&mut self, name: string) -> i64 {
         let start = match self.scopes.get(self.scopes.len - 1) { none => 0, s => *s };
-        for i in start..self.locals.len {
-            if self.locals[i].name == name {
-                compile_error(self.line(), "`" + name + "` is already declared in this block");
-            }
+        for i in start..self.locals.len if self.locals[i].name == name {
+            compile_error(self.line(), "`" + name + "` is already declared in this block");
         }
         self.frame = self.frame + 8;
         self.locals.push(Local { name, offset: self.frame });
@@ -143,10 +141,8 @@ impl Compiler {
     mod fn offset(&self, name: &string) -> i64 {
         // The innermost declaration is the last one.
         let mut found: i64 = 0;
-        for i in 0..self.locals.len {
-            if self.locals[i].name == *name {
-                found = self.locals[i].offset;
-            }
+        for i in 0..self.locals.len if self.locals[i].name == *name {
+            found = self.locals[i].offset;
         }
         if found == 0 {
             compile_error(self.line(), "`" + name.share() + "` is not declared");

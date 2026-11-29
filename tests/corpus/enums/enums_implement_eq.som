@@ -24,10 +24,8 @@ impl<T: Copy> Copy for Pair<T> {}
 
 fn count<T: Eq + Copy>(items: [T; 4], wanted: T) -> i32 {
     let mut n = 0;
-    for item in items {
-        if item == wanted {
-            n = n + 1;
-        }
+    for item in items if item == wanted {
+        n = n + 1;
     }
     n
 }

@@ -5,10 +5,8 @@ fn is_even(n: &i32) -> bool = *n % 2 == 0;
 
 fn count(values: &[i32], test: fn(&i32) -> bool) -> i32 {
     let mut n = 0;
-    for v in values {
-        if test(&v) {
-            n = n + 1;
-        }
+    for v in values if test(&v) {
+        n = n + 1;
     }
     n
 }

@@ -18,10 +18,8 @@ fn main() -> i32 {
     let smalls = [Small { v: 1.0 }, Small { v: 2.0 }, Small { v: 3.0 }];
     let read = (i: usize) => spheres[i % 2].radius + smalls[i % 3].v;
     let source = gpu::kernel(&read);
-    for wanted in ["array<Sphere, 2>", "array<Small, 3>", "@align(16)", "@size(16) v: f32"] {
-        if !source.contains(&string::from(wanted)) {
-            return 1;
-        }
+    for wanted in ["array<Sphere, 2>", "array<Small, 3>", "@align(16)", "@size(16) v: f32"] if !source.contains(&string::from(wanted)) {
+        return 1;
     }
     0
 }

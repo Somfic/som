@@ -21,9 +21,7 @@ fn main() -> i32 {
     if weight != 1.0 || sum != 2.25 { return 4; }
     // Off the right edge, half of it.
     let mut seen = 0.0;
-    for corner in area.around(vec2(3.5, 0.0)) {
-        if corner.index != none { seen = seen + corner.weight; }
-    }
+    for corner in area.around(vec2(3.5, 0.0)) if corner.index != none { seen = seen + corner.weight; }
     if seen != 0.5 { return 5; }
     0
 }
