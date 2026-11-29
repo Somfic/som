@@ -1,0 +1,15 @@
+// expect: exit 39
+
+/// Vectors and square matrices multiply together too: a vector's `One` is one in each
+/// component, a matrix's the identity; a matrix's `Default` is zero.
+fn main() -> i32 {
+    let scaled = [ vec2i(2, 3), vec2i(4, 5) ].product();
+    let empty: &[Vec2i] = [];
+    let ones: Vec2i = empty.product();
+    let m = mat2(uv(2.0, 0.0), uv(0.0, 3.0));
+    let squared = [m, m].product();
+    let added = [m, m].sum();
+    let nothing: &[Mat2] = [];
+    let identity: Mat2 = nothing.product();
+    scaled.x + scaled.y + ones.x + ones.y + squared.at(1, 1) as i32 + added.at(0, 0) as i32 + identity.at(1, 1) as i32
+}

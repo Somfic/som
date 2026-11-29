@@ -39,11 +39,17 @@ pub fn missing(ast: &Ast, names: &Names, index: usize, block: &Impl) -> Vec<Stub
         .flat_map(|(_, args)| args)
         .map(|&a| ast.type_text(a))
         .collect();
-    let written = |name: &str, is_type: bool| match is_type {
-        true => block.types.iter().any(|(n, _)| &*n.name == name),
-        false => (block.methods.iter()).any(|&m| &*ast.funcs[m].name.name == name),
+    let written = |member: Member| match member {
+        Member::Type(name) => block.types.iter().any(|(n, _)| &*n.name == name),
+        Member::Method(method) => (block.methods.iter()).any(|&m| ast.same_method(m, method)),
     };
     stubs(ast, t, &target, &trait_args, &written)
+}
+
+/// A trait's item an implementation might write.
+pub enum Member<'a> {
+    Type(&'a str),
+    Method(Id<Func>),
 }
 
 /// Leaves out the items `written` says it has.
@@ -52,7 +58,7 @@ pub fn stubs(
     t: Id<som_ast::Trait>,
     target: &str,
     trait_args: &[String],
-    written: &dyn Fn(&str, bool) -> bool,
+    written: &dyn Fn(Member) -> bool,
 ) -> Vec<Stub> {
     let tr = &ast.traits[t];
     // What the trait's names stand for here: `Self` the target, its parameters what the
@@ -70,7 +76,7 @@ pub fn stubs(
     let mut stubs = Vec::new();
     for assoc in &tr.types {
         let name = assoc.name.name.to_string();
-        if written(&name, true) {
+        if written(Member::Type(&name)) {
             continue;
         }
         stubs.push(Stub {
@@ -83,7 +89,7 @@ pub fn stubs(
     }
     for &method in &tr.methods {
         let func: &Func = &ast.funcs[method];
-        if written(&func.name.name, false) || func.body.is_some() {
+        if written(Member::Method(method)) || func.body.is_some() {
             continue;
         }
         let name = func.name.name.to_string();

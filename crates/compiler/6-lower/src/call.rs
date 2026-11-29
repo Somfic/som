@@ -159,7 +159,27 @@ impl FnBuilder<'_, '_> {
             args: vec![lent],
         };
         let value = self.temp_read(made, call, span.clone());
-        (value, made, span)
+        if !self.typed.is_auto_copies(receiver) {
+            return (value, made, span);
+        }
+        // Wrapped to give copies: `copies(numbers.iter())`, of what its `next` lends.
+        let next = self.l.lang_method(som_lang::LangTrait::Iterator);
+        let next = self.l.instance(next, vec![made]);
+        let Ty::Optional(lent) = *self.l.mir.types.get(self.l.mir.funcs[next].ret) else {
+            unreachable!("checked: `next` gives an optional")
+        };
+        let Ty::Ref { to: element, .. } = *self.l.mir.types.get(lent) else {
+            unreachable!("checked: what it lends is a reference")
+        };
+        let def = (self.l.names.lang_func(som_lang::LangFunc::Copies)).expect("checked: std has it");
+        let DefKind::Func(copies) = self.l.names.def(def).kind else {
+            unreachable!("a function")
+        };
+        let func = self.l.instance(copies, vec![made, element]);
+        let wrapped = self.l.mir.funcs[func].ret;
+        let call = Rvalue::Call { func, args: vec![value] };
+        let value = self.temp_read(wrapped, call, span.clone());
+        (value, wrapped, span)
     }
 
     /// Passes a `&mut` variable on as `&mut *x` rather than moving it, so it's usable again

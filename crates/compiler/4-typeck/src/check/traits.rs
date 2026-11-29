@@ -44,6 +44,11 @@ impl Checker<'_> {
                 self.impls.lang.insert(def, lang);
             }
         }
+        for (s, strukt) in self.ast.structs.iter() {
+            if strukt.copy {
+                self.impls.copy_structs.insert(self.names.strukt(s));
+            }
+        }
         // A `@fields` bound is only for the parameter an implementation for every type is for.
         let blanket: Vec<DefId> = self.names.impls.iter().filter_map(|i| i.blanket).collect();
         // Each method's copy of it too: its own first parameters are its impl block's.
@@ -281,10 +286,7 @@ impl Checker<'_> {
             let wanted = self.ast.traits[t].methods.clone();
             let written = self.impls[index].methods.clone();
             for &method in &wanted {
-                let name = &self.ast.funcs[method].name.name;
-                let found = written
-                    .iter()
-                    .find(|&&m| self.ast.funcs[m].name.name == *name);
+                let found = written.iter().find(|&&m| self.ast.same_method(method, m));
                 if let Some(&m) = found {
                     self.check_impl_method(index, method, m);
                 }
@@ -292,10 +294,7 @@ impl Checker<'_> {
             self.report_missing(index, &trait_name);
             for &m in &written {
                 let name = &self.ast.funcs[m].name;
-                if !wanted
-                    .iter()
-                    .any(|&w| self.ast.funcs[w].name.name == name.name)
-                {
+                if !wanted.iter().any(|&w| self.ast.same_method(w, m)) {
                     self.errors.push(TypeError::NotInTrait {
                         what: "method",
                         name: name.name.to_string(),
@@ -549,7 +548,9 @@ impl Checker<'_> {
         }
         match self.u.get(ty) {
             Ty::Error => true,
-            Ty::Param(def) => self.bound_has(*def, trait_),
+            Ty::Param(def) => {
+                self.bound_has(*def, trait_) || self.blanket_traits_of(*def).contains(&trait_)
+            }
             // A `dyn Display` is `Display`, through the methods it holds.
             Ty::Dyn(def, given) => {
                 *def == trait_
@@ -580,6 +581,19 @@ impl Checker<'_> {
         found
     }
 
+    /// The traits blanket implementations give type parameter `param`, its bounds meeting
+    /// theirs: `Adapters` for `I: Iterator`, through `impl<I: Iterator> Adapters for I`.
+    fn blanket_traits_of(&self, param: DefId) -> Vec<DefId> {
+        (self.impls.iter())
+            .filter(|info| info.fields.is_empty())
+            .filter_map(|info| {
+                let bounds = info.blanket.as_ref()?;
+                let trait_ = info.trait_?;
+                bounds.iter().all(|&b| self.bound_has(param, b)).then_some(trait_)
+            })
+            .collect()
+    }
+
     pub(super) fn bound_has(&self, param: DefId, trait_: DefId) -> bool {
         let mut traits = self.names.bounds(param).to_vec();
         let mut seen = Vec::new();
@@ -606,8 +620,29 @@ impl Checker<'_> {
         for (&param, &arg) in params.iter().zip(args) {
             for &trait_ in names.bounds(param) {
                 let given = self.bound_args.get(&(param, trait_)).cloned().unwrap_or_default();
-                let given = given.into_iter().map(|ty| self.substitute(ty, &subst)).collect();
-                self.deferred.obligations.push((arg, trait_, given, span.clone()));
+                let given: Vec<TypeId> = given.into_iter().map(|ty| self.substitute(ty, &subst)).collect();
+                // Decided now, if it can be, for the rest of the body to use: `list.sum() as i32`.
+                // Only what the result alone decides: the arguments, not checked yet, decide the
+                // others.
+                let in_params = self.sigs[func.id].params.iter().any(|&p| self.mentions(p, param));
+                let known = !in_params && given.iter().all(|&g| {
+                    let g = self.normalize_assoc(g);
+                    !self.has_unknowns(g)
+                });
+                if known && self.u.var_kind(self.u.shallow(arg)) == Some(VarKind::Any) {
+                    match self.implementers(trait_, &given) {
+                        Implementers::One(only) => {
+                            let _ = self.u.unify(arg, only);
+                        }
+                        Implementers::None(near) => {
+                            self.nothing_implements(trait_, &given, near, Some(func), span.clone());
+                            self.u.poison(arg);
+                            continue;
+                        }
+                        Implementers::Many => {}
+                    }
+                }
+                self.deferred.obligations.push((arg, trait_, given, span.clone(), Some(func)));
             }
             if let Some(&signature) = self.signatures.get(&param) {
                 let signature = self.substitute(signature, &subst);
@@ -732,8 +767,22 @@ impl Checker<'_> {
     }
 
     pub(super) fn check_obligations(&mut self) {
-        for (ty, trait_, given, span) in std::mem::take(&mut self.deferred.obligations) {
+        for (ty, trait_, given, span, needed_by) in std::mem::take(&mut self.deferred.obligations) {
             let ty = self.normalize_assoc(ty);
+            if self.u.var_kind(ty) == Some(VarKind::Any) {
+                match self.implementers(trait_, &given) {
+                    Implementers::One(only) => {
+                        let _ = self.u.unify(ty, only);
+                    }
+                    Implementers::None(near) => {
+                        self.nothing_implements(trait_, &given, near, needed_by, span);
+                        // Already reported: not also that its type can't be inferred.
+                        self.u.poison(ty);
+                        continue;
+                    }
+                    Implementers::Many => {}
+                }
+            }
             let Some(ty) = self.as_decided(ty) else {
                 continue;
             };
@@ -763,6 +812,97 @@ impl Checker<'_> {
                 span,
             });
         }
+    }
+
+    /// `let a = [1, 2, 3].product();`: the types implementing `trait_<given>`, for a type
+    /// nothing else decides. `Product<&i32>` only `impl<T: Multiply + One> Product<&T> for T`
+    /// gives, for `i32`.
+    fn implementers(&mut self, trait_: DefId, given: &[TypeId]) -> Implementers {
+        // Without arguments nothing narrows it; a language trait numbers have built in, which
+        // no implementation here shows.
+        if given.is_empty() || self.names.lang_of(trait_).is_some() {
+            return Implementers::Many;
+        }
+        let mut args = Vec::new();
+        for &arg in given {
+            let arg = self.normalize_assoc(arg);
+            let Some(arg) = self.as_decided(arg) else {
+                return Implementers::Many;
+            };
+            args.push(arg);
+        }
+        let mut found = None;
+        let mut near: Option<(TypeId, Vec<String>)> = None;
+        for index in 0..self.impls.len() {
+            let info = &self.impls[index];
+            let Some(target) = info.target.filter(|_| info.trait_ == Some(trait_)) else {
+                continue;
+            };
+            if info.trait_args.len() != args.len() {
+                continue;
+            }
+            let mut bound = vec![None; info.params.len()];
+            let u = &self.u;
+            let fits = (info.trait_args.iter().zip(&args)).all(|(&pattern, &arg)| {
+                impls::match_type(&u.table, pattern, arg, &info.params, &mut bound, &|t| u.shallow(t))
+            });
+            if !fits {
+                continue;
+            }
+            // `impl<T> Test<i32> for T`: any type is one.
+            let Some(bound) = bound.into_iter().collect::<Option<Vec<TypeId>>>() else {
+                return Implementers::Many;
+            };
+            let subst = self.impls[index].subst(&bound);
+            let ty = impls::substitute(&mut self.u.table, target, &subst);
+            if !self.implements_given(ty, trait_, &args) {
+                let missing: Vec<String> = (self.impls[index].blanket.clone().unwrap_or_default().into_iter())
+                    .filter(|&b| !self.implements(ty, b))
+                    .map(|b| self.names.def(b).name.to_string())
+                    .collect();
+                // The nearest: the one lacking least; of two alike, a value over a reference.
+                let is_ref = |c: &Self, t: TypeId| matches!(c.u.get(t), Ty::Ref { .. });
+                let nearer = near.as_ref().is_none_or(|&(t, ref m)| {
+                    missing.len() < m.len() || (missing.len() == m.len() && is_ref(self, t) && !is_ref(self, ty))
+                });
+                if nearer {
+                    near = Some((ty, missing));
+                }
+                continue;
+            }
+            if found.is_some_and(|f| f != ty) {
+                return Implementers::Many;
+            }
+            found = Some(ty);
+        }
+        match found {
+            Some(ty) => Implementers::One(ty),
+            None => Implementers::None(near),
+        }
+    }
+
+    fn nothing_implements(
+        &mut self,
+        trait_: DefId,
+        given: &[TypeId],
+        near: Option<(TypeId, Vec<String>)>,
+        needed_by: Option<Id<Func>>,
+        span: Span,
+    ) {
+        // The first sentence of the trait's documentation: what it's for.
+        let about = match self.names.def(trait_).kind {
+            DefKind::Trait(t) => self.ast.traits[t].doc.as_ref().map(|doc| {
+                let doc = doc.split_whitespace().collect::<Vec<_>>().join(" ");
+                let end = doc.find(". ").map_or(doc.len(), |i| i + 1);
+                doc[..end].to_string()
+            }),
+            _ => None,
+        };
+        let args: Vec<String> = (given.iter()).map(|&a| self.u.display(a, self.names)).collect();
+        let trait_ = format!("{}<{}>", self.names.def(trait_).name, args.join(", "));
+        let near = near.map(|(ty, missing)| (self.describe(ty), missing));
+        let needed_by = needed_by.map(|f| self.ast.funcs[f].name.name.to_string());
+        self.errors.push(TypeError::NothingImplements { trait_, near, needed_by, about, span });
     }
 
     /// `ty` as what nothing else decides makes it: a number an `i32` or `f64`, text a
@@ -860,6 +1000,18 @@ impl Checker<'_> {
             .find(|&m| !self.ast.funcs[m].prop && &*self.ast.funcs[m].name.name == name)
     }
 
+    /// Trait `trait_`'s method `name` taking `count` parameters: of its overloads, the one
+    /// fitting a call.
+    fn trait_method_taking(&self, trait_: DefId, name: &str, count: usize) -> Option<Id<Func>> {
+        let DefKind::Trait(t) = self.names.def(trait_).kind else {
+            return None;
+        };
+        (self.ast.traits[t].methods.iter().copied()).find(|&m| {
+            let f = &self.ast.funcs[m];
+            !f.prop && &*f.name.name == name && f.params.len() == count
+        })
+    }
+
     pub(super) fn assoc_index(&self, trait_: DefId, name: &str) -> Option<usize> {
         let DefKind::Trait(t) = self.names.def(trait_).kind else {
             return None;
@@ -886,7 +1038,11 @@ impl Checker<'_> {
                 .collect()
         };
         let traits: Vec<DefId> = match self.u.get(base).clone() {
-            Ty::Param(def) => self.names.bounds(def).to_vec(),
+            Ty::Param(def) => {
+                let mut traits = self.names.bounds(def).to_vec();
+                traits.extend(self.blanket_traits_of(def));
+                traits
+            }
             Ty::Dyn(def, _) => vec![def],
             Ty::Struct(owner, _) if self.names.method(owner, &method.name).is_none() => {
                 implemented(self)
@@ -919,9 +1075,11 @@ impl Checker<'_> {
                 traits
             }
         };
-        let func = traits
-            .iter()
-            .find_map(|&t| self.trait_method(t, &method.name))?;
+        // Of a trait's overloads, the one taking as many as are given, `self` among them.
+        let given = args.len() + 1;
+        let func = (traits.iter())
+            .find_map(|&t| self.trait_method_taking(t, &method.name, given))
+            .or_else(|| traits.iter().find_map(|&t| self.trait_method(t, &method.name)))?;
         let (sig, type_args) = self.instantiate(func);
         let _ = self.u.unify(type_args[0], base);
         let params: Vec<TypeId> = sig
@@ -944,7 +1102,8 @@ impl Checker<'_> {
                 if let Some(trait_) = traits
                     .iter()
                     .copied()
-                    .find(|&t| self.trait_method(t, &method.name) == Some(func))
+                    .find(|&t| self.trait_method_taking(t, &method.name, given) == Some(func)
+                        || self.trait_method(t, &method.name) == Some(func))
                 {
                     self.settle_trait_args(trait_, base, &type_args);
                 }
@@ -976,9 +1135,10 @@ impl Checker<'_> {
         if let Ty::Ref { to, .. } = *self.u.get(base) {
             base = self.u.shallow(to);
         }
-        // `[1, 2, 3].map(…)`: a collection nothing else decides is an array.
+        // `[1, 2, 3].map(…)` or `.iter()`: a collection nothing else decides is an array, its
+        // methods not built in being an array's.
         if let Some(VarKind::Collection { element, len }) = self.u.var_kind(base)
-            && self.consumes_iterator(iterator, name)
+            && crate::ArrayMethod::from_name(name).is_none()
         {
             let array = self.u.intern(Ty::Array { element, len });
             let _ = self.u.unify(base, array);
@@ -1009,7 +1169,38 @@ impl Checker<'_> {
             index,
         });
         self.records.auto_iter.insert(receiver);
-        self.normalize_assoc(assoc)
+        let made = self.normalize_assoc(assoc);
+        match self.copies_of(made) {
+            Some(copies) => {
+                self.records.auto_copies.insert(receiver);
+                copies
+            }
+            None => made,
+        }
+    }
+
+    /// `numbers.iter()` wrapped to give copies, if what it lends copies: `Copies<…, i32>` for
+    /// a list of `i32`s, as a `for` over `&numbers` gives copies.
+    fn copies_of(&mut self, made: TypeId) -> Option<TypeId> {
+        let iterator = self.names.lang(LangTrait::Iterator)?;
+        let def = self.names.lang_func(som_lang::LangFunc::Copies)?;
+        let DefKind::Func(copies) = self.names.def(def).kind else {
+            return None;
+        };
+        let index = self.assoc_index(iterator, "Item")?;
+        let item = self.u.intern(Ty::Assoc { base: made, trait_: iterator, index });
+        let item = self.normalize_assoc(item);
+        let Ty::Ref { mutable: false, to } = *self.u.shallow_ty(item) else {
+            return None;
+        };
+        // Still unknown, it might be anything: only what's known to copy.
+        if self.u.var_kind(self.u.shallow(to)) == Some(VarKind::Any) || !self.is_copy(to) {
+            return None;
+        }
+        let (sig, type_args) = self.instantiate(copies);
+        let _ = self.u.unify(type_args[0], made);
+        let _ = self.u.unify(type_args[1], to);
+        Some(sig.ret)
     }
 
     /// Whether `name` is a method values call on any `Iterator`, taking it by value: `where`
@@ -1128,4 +1319,12 @@ fn impl_block(ast: &som_ast::Ast, index: usize) -> &som_ast::Impl {
     impl_blocks(ast)
         .nth(index)
         .expect("an impl block for each index")
+}
+
+/// The types implementing a trait with given arguments, as far as its implementations tell.
+enum Implementers {
+    One(TypeId),
+    /// None, with a type that would be one, and the bounds it doesn't meet.
+    None(Option<(TypeId, Vec<String>)>),
+    Many,
 }

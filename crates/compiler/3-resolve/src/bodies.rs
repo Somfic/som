@@ -590,7 +590,11 @@ impl<'a> Resolver<'a> {
                 type_args,
                 args,
             } => {
-                if !self.foreign_call(id, callee, args) {
+                if let Some((param, method)) = self.param_method(callee) {
+                    self.names.set_expr(id, method);
+                    self.names.set_called_through(id, param);
+                    (owner_args.iter().chain(type_args)).for_each(|&t| self.resolve_type(t));
+                } else if !self.foreign_call(id, callee, args) {
                     // `test(x)`, `test` a variable holding a function: called through it.
                     let local = match &callee.segments[..] {
                         [name] => self.local(&name.name),
@@ -814,6 +818,39 @@ impl<'a> Resolver<'a> {
                 self.names.add_capture(closure, def);
             }
         }
+    }
+
+    /// `O::default`, `O` a type parameter: the method of that name its bounds, or the traits
+    /// they require, declare.
+    fn param_method(&self, callee: &Path) -> Option<(DefId, DefId)> {
+        let [param, name] = &callee.segments[..] else {
+            return None;
+        };
+        let param = self.lookup(&param.name, Expect::Type)?;
+        if !matches!(
+            self.names.def(param).kind,
+            DefKind::TypeParam { .. } | DefKind::ImplParam { .. } | DefKind::StructParam { .. } | DefKind::TraitParam { .. }
+        ) {
+            return None;
+        }
+        let mut traits = self.names.bounds(param).to_vec();
+        let mut seen = Vec::new();
+        while let Some(t) = traits.pop() {
+            let DefKind::Trait(id) = self.names.def(t).kind else {
+                continue;
+            };
+            if seen.contains(&t) {
+                continue;
+            }
+            seen.push(t);
+            let found = (self.ast.traits[id].methods.iter())
+                .find(|&&m| self.ast.funcs[m].name.name == name.name);
+            if let Some(&m) = found {
+                return Some((param, self.names.func(m)));
+            }
+            traits.extend(self.names.supers(id));
+        }
+        None
     }
 
     fn bind_expr(&mut self, id: Id<Expr>, path: &Path, expect: Expect) {

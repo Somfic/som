@@ -155,6 +155,8 @@ named_enum! {
         TestSummary = "test_summary",
         /// What `let all: List<i32> = numbers.where(…)` calls to collect the values.
         CollectInto = "collect_into",
+        /// What `numbers.where(…)` of values that copy wraps `numbers.iter()` in: copies.
+        Copies = "copies",
         /// `gpu::shader(f)`: a fragment shader's source in WGSL, made while compiling.
         Shader = "shader",
         /// `gpu::each_uniform(&u, set)`: written by the compiler for each type of uniforms,

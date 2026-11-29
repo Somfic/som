@@ -1,0 +1,41 @@
+/// What the least or greatest of `Item`s is: an `Item` that compares, or a copy of what a
+/// reference to one refers to. What `.min()` and `.max()` need of what they give.
+pub trait Comparable<Item>: Compare {
+    fn of(item: Item) -> Self;
+}
+
+impl<T: Compare> Comparable<T> for T {
+    fn of(item: T) -> T = item;
+}
+
+impl<T: Compare + Copy> Comparable<&T> for T {
+    fn of(item: &T) -> T = *item;
+}
+
+/// `Item`s that are `bool`s or optionals, or references to them: what `.any()` and `.all()`
+/// without a test need of what they're given. An optional is `true` holding a value.
+pub trait Truth<Item> {
+    fn truth(item: &Item) -> bool;
+}
+
+impl Truth<bool> for bool {
+    fn truth(item: &bool) -> bool = *item;
+}
+
+impl Truth<&bool> for bool {
+    fn truth(item: & &bool) -> bool = **item;
+}
+
+impl<T> Truth<T?> for bool {
+    fn truth(item: &(T?)) -> bool {
+        let _held = item else return false;
+        true
+    }
+}
+
+impl<T> Truth<&(T?)> for bool {
+    fn truth(item: & &(T?)) -> bool {
+        let _held = *item else return false;
+        true
+    }
+}

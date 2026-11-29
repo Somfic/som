@@ -148,7 +148,8 @@ struct Deferred {
     conversions: Vec<(Id<Expr>, TypeId, TypeId, Option<Span>)>,
     /// A type that has to implement a trait, with the trait's arguments if it has to for
     /// those: `IsEven` and `Test<i32>`. None given is any.
-    obligations: Vec<(TypeId, DefId, Vec<TypeId>, Span)>,
+    /// A type that has to implement a trait with arguments, and the function whose bound says so.
+    obligations: Vec<(TypeId, DefId, Vec<TypeId>, Span, Option<Id<Func>>)>,
     /// A type that has to be called as a `fn(…) -> …`: what's given for `F: fn(&T) -> bool`.
     called: Vec<(TypeId, TypeId, Span)>,
     /// `Collect::start()`: a trait's method called by the trait's name, with its type

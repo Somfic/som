@@ -549,7 +549,7 @@ pub(super) fn trait_methods_of(a: &Analysis, t: TypeId) -> Vec<(Id<Func>, String
     let shown = ty(a, t);
     let mut methods = Vec::new();
     for (tr, args) in traits {
-        let stubs = som_typeck::stubs::stubs(&a.ast, tr, &shown, &args, &|_, _| false);
+        let stubs = som_typeck::stubs::stubs(&a.ast, tr, &shown, &args, &|_| false);
         // Only those values call: the trait's `pub` ones.
         for &method in &a.ast.traits[tr].methods {
             if !a.ast.funcs[method].on_values {
@@ -608,7 +608,7 @@ pub(super) fn auto_iter_methods_of(a: &Analysis, t: TypeId) -> Vec<(Id<Func>, St
         let DefKind::Trait(tr) = a.names.def(trait_).kind else {
             continue;
         };
-        let stubs = som_typeck::stubs::stubs(&a.ast, tr, &shown, &[], &|_, _| false);
+        let stubs = som_typeck::stubs::stubs(&a.ast, tr, &shown, &[], &|_| false);
         for &method in &a.ast.traits[tr].methods {
             let f = &a.ast.funcs[method];
             let by_value = (f.params.first()).is_some_and(|p| {

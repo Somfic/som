@@ -126,6 +126,10 @@ impl Multiply<usize> for string {
     }
 }
 
+impl Default for string {
+    fn default() -> string = "";
+}
+
 impl Eq for string {
     fn eq(&self, other: &Self) -> bool {
         .len == other.len && c::memcmp(.data as *, other.data as *, .len) == 0

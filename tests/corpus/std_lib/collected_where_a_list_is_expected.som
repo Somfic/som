@@ -11,7 +11,7 @@ fn main() -> i32 {
     let mut numbers: List<i32> = List::empty();
     numbers.push(1); numbers.push(2); numbers.push(3); numbers.push(4);
     let big: List<i32> = numbers.where(x => x > 3);
-    let lazy = numbers.where(x => x > 1);
+    let lazy = numbers.iter().where(x => x > 1);
     let lent: List<&i32> = lazy;
     big.len as i32 * 100 + evens(&numbers).len as i32 * 10 + count(numbers.where(x => x > 3)) + lent.len as i32 - 1
 }

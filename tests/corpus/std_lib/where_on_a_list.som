@@ -8,11 +8,11 @@ fn main() -> i32 {
     numbers.push(10); numbers.push(15); numbers.push(20);
     let mut total = 0;
     for n in numbers.where(x => x % 2 == 0) {
-        total = total + *n;
+        total = total + n;
     }
     let slice: &[i32] = [1, 2, 3];
     for n in slice.where(x => x > 1) {
-        total = total + *n;
+        total = total + n;
     }
     total + numbers.len as i32 - 3 - 3
 }

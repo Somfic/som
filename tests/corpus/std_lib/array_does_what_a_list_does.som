@@ -10,8 +10,8 @@ fn main() -> i32 {
     a.push(1); a.push(2); a.push(3);
     let mut total = 0;
     for x in a.map(x => x * 2) { total += x; }
-    for x in a.where(x => *x > 1) { total += *x; }
-    let copies: Array<i32, 4> = a.where(x => *x != 2).collect();
+    for x in a.where(x => x > 1) { total += x; }
+    let copies: Array<i32, 4> = a.where(x => x != 2).collect();
     total += copies.len as i32;
     let from_values: Array<i32, 4> = Array::from([5, 6]);
     let slice: &[i32] = [7, 8];

@@ -68,6 +68,38 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 Label::primary(span.clone(), msg![code(trait_), " is needed here"]),
             )
         }
+        // `[true].product()`: `bool` has no `Multiply` or `One`. Said as what's missing, with
+        // the trait it's needed for as the reason.
+        TypeError::NothingImplements { trait_, near, needed_by, about, span } => match near {
+            Some((ty, missing)) if !missing.is_empty() => {
+                let names = |joint: &str| {
+                    missing.iter().map(|m| format!("`{m}`")).collect::<Vec<_>>().join(joint)
+                };
+                Diagnostic::error(msg![ty.clone(), " doesn't implement ", names(" or ")])
+                    .with_label(Label::primary(span.clone(), msg!["needed for what this gives"]))
+                    .with_hint(msg![
+                        "this gives a ",
+                        code(trait_),
+                        ", and ",
+                        ty.clone(),
+                        " is only one with ",
+                        names(" and "),
+                    ])
+            }
+            // `[1, 2].any()`: `any` without a test is only of `bool`s, which the trait says.
+            _ => {
+                let title = match needed_by {
+                    Some(name) => msg![code(name), " can't be used here: it needs a ", code(trait_), ", and nothing is one"],
+                    None => msg!["nothing is a ", code(trait_), ", which this needs"],
+                };
+                let diagnostic = Diagnostic::error(title)
+                    .with_label(Label::primary(span.clone(), msg![code(trait_), " is needed here"]));
+                match about {
+                    Some(about) => diagnostic.with_hint(msg![code(trait_.split('<').next().unwrap_or(trait_)), ": ", about.clone()]),
+                    None => diagnostic,
+                }
+            }
+        },
         TypeError::MissingSuperImpl {
             ty,
             trait_,

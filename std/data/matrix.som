@@ -67,6 +67,15 @@ impl<N: usize> Matrix<N, N> {
     }
 }
 
+impl<C: usize, R: usize> Default for Matrix<C, R> {
+    fn default() -> Self = Matrix::zero();
+}
+
+/// The identity: a square matrix multiplied by it stays as it is.
+impl<N: usize> One for Matrix<N, N> {
+    fn one() -> Self = Matrix::identity();
+}
+
 /// A matrix times a vector of as many numbers as it has columns: each column times its
 /// number, added up.
 impl<C: usize, R: usize> Multiply<Vector<C, f32>, Vector<R, f32>> for Matrix<C, R> {

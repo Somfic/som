@@ -7,6 +7,47 @@ pub trait Adapters: Iterator {
     /// How many of the values it gives pass: `numbers.count(x => x > 2)`.
     pub fn count<P: Predicate<&Self::Item>>(self, predicate: P) -> usize;
 
+    /// Each value it gives, folded into `initial` one after another:
+    /// `numbers.reduce(0, (total, x) => total + x)`.
+    pub fn reduce<O, F: fn(O, Self::Item) -> O>(self, initial: O, combine: F) -> O;
+
+    /// Folded into `O`'s default: `let total: i32 = numbers.reduce((a, b) => a + x)`.
+    pub fn reduce<O: Default, F: fn(O, Self::Item) -> O>(self, combine: F) -> O;
+
+    /// Its values added up: `let total: i32 = numbers.sum()`.
+    pub fn sum<S: Sum<Self::Item>>(self) -> S;
+
+    /// Its values multiplied together: `let all: i32 = numbers.product()`.
+    pub fn product<P: Product<Self::Item>>(self) -> P;
+
+    /// The least of its values, `none` if it gives none: `numbers.min()`.
+    pub fn min<M: Comparable<Self::Item>>(self) -> M?;
+
+    /// The greatest of its values, `none` if it gives none: `numbers.max()`.
+    pub fn max<M: Comparable<Self::Item>>(self) -> M?;
+
+    /// Whether any of its values pass: `numbers.any(x => x > 2)`. `false` if it gives none.
+    pub fn any<P: Predicate<&Self::Item>>(self, predicate: P) -> bool;
+
+    /// Whether all of its values pass: `numbers.all(x => x > 2)`. `true` if it gives none.
+    pub fn all<P: Predicate<&Self::Item>>(self, predicate: P) -> bool;
+
+    /// Whether any of its `bool`s is `true`, or of its optionals holds a value: `flags.any()`.
+    pub fn any<B: Truth<Self::Item>>(self) -> bool;
+
+    /// Whether all of its `bool`s are `true`, or its optionals hold values: `flags.all()`.
+    /// `true` if it gives none.
+    pub fn all<B: Truth<Self::Item>>(self) -> bool;
+
+    /// The first value it gives, `none` if it gives none.
+    pub fn first(self) -> Self::Item?;
+
+    /// The first of its values that passes: `numbers.first(x => x > 2)`.
+    pub fn first<P: Predicate<&Self::Item>>(self, predicate: P) -> Self::Item?;
+
+    /// The value at place `n`, counting from 0: `numbers.nth(2)` is the third.
+    pub fn nth(self, n: usize) -> Self::Item?;
+
     /// Each value it gives, added to what it's expected to be:
     /// `let all: List<i32> = numbers.collect();`.
     pub fn collect<C: Collect<Self::Item>>(self) -> C;
@@ -19,6 +60,72 @@ impl<I: Iterator> Adapters for I {
         let mut n: usize = 0;
         for value in self if predicate(&value) { n += 1; }
         n
+    }
+    fn reduce<O, F: fn(O, I::Item) -> O>(self, initial: O, combine: F) -> O {
+        let mut result = initial;
+        for value in self { result = combine(result, value); }
+        result
+    }
+    fn reduce<O: Default, F: fn(O, I::Item) -> O>(self, combine: F) -> O {
+        self.reduce(O::default(), combine)
+    }
+    fn sum<S: Sum<I::Item>>(self) -> S {
+        let mut total: S = Sum::start();
+        for value in self { total = Sum::plus(&total, &value); }
+        total
+    }
+    fn product<P: Product<I::Item>>(self) -> P {
+        let mut total: P = Product::start();
+        for value in self { total = Product::times(&total, &value); }
+        total
+    }
+    fn min<M: Comparable<I::Item>>(self) -> M? {
+        let mut least: M? = none;
+        for value in self {
+            let candidate: M = Comparable::of(value);
+            if !least || candidate < least { least = candidate; }
+        }
+        least
+    }
+    fn max<M: Comparable<I::Item>>(self) -> M? {
+        let mut greatest: M? = none;
+        for value in self {
+            let candidate: M = Comparable::of(value);
+            if !greatest || candidate > greatest { greatest = candidate; }
+        }
+        greatest
+    }
+    fn any<P: Predicate<&I::Item>>(self, predicate: P) -> bool {
+        for value in self if predicate(&value) { return true; }
+        false
+    }
+    fn all<P: Predicate<&I::Item>>(self, predicate: P) -> bool {
+        for value in self if !predicate(&value) { return false; }
+        true
+    }
+    fn any<B: Truth<I::Item>>(self) -> bool {
+        for value in self if B::truth(&value) { return true; }
+        false
+    }
+    fn all<B: Truth<I::Item>>(self) -> bool {
+        for value in self if !B::truth(&value) { return false; }
+        true
+    }
+    fn first(self) -> I::Item? {
+        for value in self { return value; }
+        none
+    }
+    fn first<P: Predicate<&I::Item>>(self, predicate: P) -> I::Item? {
+        for value in self if predicate(&value) { return value; }
+        none
+    }
+    fn nth(self, n: usize) -> I::Item? {
+        let mut place: usize = 0;
+        for value in self {
+            if place == n { return value; }
+            place += 1;
+        }
+        none
     }
     fn collect<C: Collect<I::Item>>(self) -> C = collect_into(self);
 }

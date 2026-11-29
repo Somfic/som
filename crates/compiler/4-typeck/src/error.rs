@@ -396,6 +396,16 @@ pub enum TypeError {
         trait_: String,
         span: Span,
     },
+    /// `[vec2i(1, 1)].sum()` with no `Default` for vectors: what it gives has to be a
+    /// `Sum<&Vec2i>`, and nothing is. `near` is a type that would be, and what it lacks.
+    NothingImplements {
+        trait_: String,
+        near: Option<(Message, Vec<String>)>,
+        /// The function called, and what the trait's documentation says it's for.
+        needed_by: Option<String>,
+        about: Option<String>,
+        span: Span,
+    },
     /// `impl Index for [T]` without `impl Sized for [T]`, which `Index` builds on.
     MissingSuperImpl {
         ty: Message,
@@ -790,6 +800,7 @@ impl TypeError {
             | TypeError::NotInTrait { .. }
             | TypeError::ImplSignatureMismatch { .. }
             | TypeError::DoesNotImplement { .. }
+            | TypeError::NothingImplements { .. }
             | TypeError::NotCalledSo { .. }
             | TypeError::MissingSuperImpl { .. }
             | TypeError::TraitOnly { .. }

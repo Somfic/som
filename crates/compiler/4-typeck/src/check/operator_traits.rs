@@ -117,7 +117,7 @@ impl Checker<'_> {
             for &bound in self.names.bounds(param) {
                 self.deferred
                     .obligations
-                    .push((fresh, bound, Vec::new(), self.span(expr)));
+                    .push((fresh, bound, Vec::new(), self.span(expr), None));
             }
         }
         if self.u.unify(target, base).is_err() || self.u.unify(other, rhs).is_err() {
@@ -284,7 +284,7 @@ impl Checker<'_> {
                     None if self.operator_generics(lang) => vec![target.clone(), target.clone()],
                     None => Vec::new(),
                 };
-                let stubs = crate::stubs::stubs(self.ast, t, &target, &trait_args, &|_, _| false);
+                let stubs = crate::stubs::stubs(self.ast, t, &target, &trait_args, &|_| false);
                 let body: String = stubs.iter().map(|s| s.text.as_str()).collect();
                 let written = match &other {
                     Some(other) => format!("{trait_name}<{other}>"),

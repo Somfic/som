@@ -1,8 +1,1 @@
-let arr = [ -3, -2, 0, 1, 12, 3 ];
-
-let res = usize::max(
-    arr.count(x => x > 0),
-    arr.count(x => x < 0)
-);
-
-som::io::println("{res}");
+let a = [ "" ].any();
