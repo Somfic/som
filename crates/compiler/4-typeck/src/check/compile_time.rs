@@ -242,7 +242,7 @@ impl Checker<'_> {
         Some(match &self.ast.exprs[expr] {
             Expr::Var(_) => match self.bound_value(expr)? {
                 Value::Int(n) => n as i128,
-                Value::Bool(_) => return None,
+                Value::Bool(_) | Value::Variant(_) => return None,
             },
             Expr::Neg(inner) => self.number(*inner)?.checked_neg()?,
             Expr::Cast { value, .. } => self.number(*value)?,

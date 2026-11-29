@@ -70,7 +70,12 @@ impl Checker<'_> {
         };
         let char_code = (character(self, found) && integer(self, target))
             || (integer(self, found) && character(self, target));
-        let built_in = plain_enum || pointers || c_text || char_code || (number(self, found) && number(self, target));
+        let built_in = plain_enum
+            || pointers
+            || c_text
+            || char_code
+            || self.restate(found, target)
+            || (number(self, found) && number(self, target));
         // Anything else converts as the target's `From` says: `v as Vec2i`.
         if !built_in && !self.from_conversion(value, target, found) {
             self.errors.push(TypeError::InvalidCast {
@@ -338,7 +343,32 @@ impl Checker<'_> {
     }
 
     /// Variants holding nothing: a number, really, which can be compared and converted to one.
-    fn is_plain_enum(&self, ty: &Ty) -> bool {
+    /// `self as File<Closed>` of a `File<Open>`: the same struct, given other values only for
+    /// parameters none of its fields use, so it's the same fields, moved.
+    fn restate(&mut self, found: TypeId, target: TypeId) -> bool {
+        let (Ty::Struct(a, from), Ty::Struct(b, to)) = (self.u.shallow_ty(found).clone(), self.u.shallow_ty(target).clone()) else {
+            return false;
+        };
+        let DefKind::Struct(s) = self.names.def(a).kind else {
+            return false;
+        };
+        if a != b || from.len() != to.len() || self.ast.structs[s].is_enum() {
+            return false;
+        }
+        let params = self.names.struct_params(s).to_vec();
+        let fields = self.records.structs[s.id].clone();
+        for ((&f, &t), &param) in from.iter().zip(&to).zip(&params) {
+            if self.u.normalize(f) == self.u.normalize(t) {
+                continue;
+            }
+            if fields.iter().any(|&field| self.mentions(field, param)) {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub(super) fn is_plain_enum(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Struct(def, _) => match self.names.def(*def).kind {
                 DefKind::Struct(s) => {

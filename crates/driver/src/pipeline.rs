@@ -77,6 +77,7 @@ impl<'a> Passes<'a> {
         let left_out = targets::check_left_out(&ast, checking);
         self.warnings
             .extend(left_out.into_iter().map(Warning::Unavailable));
+        ast.settle_enum_value_params();
         let (names, mut resolve_errors) = som_resolve::resolve(&ast);
         suggest_imports(&ast, &mut resolve_errors, self.options);
         let inferred = targets::infer(&ast, &names);

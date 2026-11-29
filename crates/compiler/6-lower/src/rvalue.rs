@@ -299,6 +299,19 @@ impl FnBuilder<'_, '_> {
             let operand = self.address_of(value);
             return Rvalue::Cast { operand, ty };
         }
+        // `self as File<Closed>`: the same fields, moved into the struct with the other values.
+        if let (Ty::Struct(a, from_args), Ty::Struct(b, _)) = (self.l.mir.types.get(from).clone(), self.l.mir.types.get(ty).clone())
+            && a == b
+            && from != ty
+            && let DefKind::Struct(s) = self.l.names.def(a).kind
+            && !self.l.ast.structs[s].is_enum()
+        {
+            let count = self.l.mir.struct_def(a, &from_args).fields.len();
+            let operand = self.operand(value);
+            let place = self.into_place(operand, value);
+            let fields = (0..count).map(|i| Operand::Move(place.clone().project(Projection::Field(i)))).collect();
+            return Rvalue::Struct { ty, variant: None, fields };
+        }
         let operand = self.number(value);
         if let Ty::Struct(def, _) = *self.l.mir.types.get(from)
             && let DefKind::Struct(s) = self.l.names.def(def).kind

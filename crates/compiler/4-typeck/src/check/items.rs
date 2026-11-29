@@ -70,7 +70,9 @@ impl Checker<'_> {
         for (generic, &def) in generics.collect::<Vec<_>>() {
             if let Some(ty) = generic.ty {
                 let lowered = self.lower(ty);
-                if !matches!(self.u.get(lowered), Ty::Int(_) | Ty::Bool | Ty::Error) {
+                // `S: FileState`: an enum whose variants hold nothing, one of them as the value.
+                let plain_enum = self.is_plain_enum(&self.u.get(lowered).clone());
+                if !matches!(self.u.get(lowered), Ty::Int(_) | Ty::Bool | Ty::Error) && !plain_enum {
                     self.errors.push(TypeError::InvalidValueParamType {
                         ty: self.describe(lowered),
                         span: self.ast.types.span(ty).clone(),

@@ -916,6 +916,34 @@ impl<'a> Resolver<'a> {
                 .is_some_and(|at| at < depth)
     }
 
+    /// The variant `path` names where a type is written, if it names no type.
+    fn variant_arg(&self, path: &Path) -> Option<DefId> {
+        let found = match &path.segments[..] {
+            [name] => {
+                if self.lookup(&name.name, Expect::Type).is_some() {
+                    return None;
+                }
+                // `Open` alone: of the enums in scope, the one variant of that name.
+                let mut found = (self.visible_modules().collect::<Vec<_>>().into_iter())
+                    .flat_map(|m| self.modules.items[m].values().copied().collect::<Vec<_>>())
+                    .filter_map(|def| self.names.variant(def, &name.name))
+                    .collect::<Vec<_>>();
+                found.dedup();
+                match found[..] {
+                    [variant] => Some(variant),
+                    _ => None,
+                }
+            }
+            _ => {
+                if self.lookup_qualified(path, Expect::Type).is_some() {
+                    return None;
+                }
+                self.lookup_qualified(path, Expect::Struct)
+            }
+        }?;
+        matches!(self.names.def(found).kind, DefKind::Variant { .. }).then_some(found)
+    }
+
     fn resolve_type(&mut self, id: Id<TypeExpr>) {
         match &self.ast.types[id] {
             // `T::Item`, `Self::Item`: an associated type of a type parameter's trait.
@@ -929,6 +957,10 @@ impl<'a> Resolver<'a> {
                     self.names.set_projection_base(id, base);
                 }
                 args.iter().for_each(|&arg| self.resolve_type(arg));
+            }
+            // `Open` in `File<Open>`: not a type, but one of an enum's variants, a value.
+            TypeExpr::Named { path, args } if args.is_empty() && let Some(variant) = self.variant_arg(path) => {
+                self.names.set_type(id, variant);
             }
             TypeExpr::Named { path, args } => {
                 if let Some(def) = self.resolve_path(path, Expect::Type) {

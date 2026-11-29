@@ -353,6 +353,14 @@ impl FnBuilder<'_, '_> {
                 let kind = match self.value_param(def) {
                     Value::Int(n) => ConstKind::Int(n as i128),
                     Value::Bool(b) => ConstKind::Bool(b),
+                    // `S` of `File<S: FileState>`: the variant it is, made as a variant is.
+                    Value::Variant(variant) => {
+                        let DefKind::Variant { index, .. } = self.l.names.def(variant).kind else {
+                            unreachable!("a variant's definition")
+                        };
+                        let value = Rvalue::Struct { ty, variant: Some(index), fields: Vec::new() };
+                        return self.temp_read(ty, value, span);
+                    }
                 };
                 self.constant(kind, ty)
             }
