@@ -86,7 +86,14 @@ impl<'a> Lowerer<'a> {
         if args.is_empty() {
             return name;
         }
-        let shown: Vec<String> = args.iter().map(|&a| self.mir.display_ty(a)).collect();
+        // `File<Open>`: a variant as the type argument is shown by its name, which only the
+        // names know.
+        let shown: Vec<String> = (args.iter())
+            .map(|&a| match *self.mir.types.get(a) {
+                Ty::Value(som_typeck::Value::Variant(variant)) => self.names.def(variant).name.to_string(),
+                _ => self.mir.display_ty(a),
+            })
+            .collect();
         format!("{name}<{}>", shown.join(", "))
     }
 

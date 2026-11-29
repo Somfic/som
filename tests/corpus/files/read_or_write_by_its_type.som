@@ -1,0 +1,20 @@
+// expect: exit 6
+
+/// A file is opened to read, `File<Read>`, or to write, `File<Write>`: a function says which
+/// it takes, and `close` says if closing failed.
+use som::io;
+use som::c;
+
+fn save(to: &mut io::File<io::Write>, text: string) -> ! = to.write(text);
+
+fn main() -> i32 {
+    let path = "/tmp/som-modes-{c::getpid()}.txt";
+    let mut file = io::File::create(path) else return 1;
+    save(&mut file, "one\ntwo") else return 2;
+    file.close() else return 3;
+    let mut back = io::File::open(path) else return 4;
+    let mut count = 0;
+    for line in back.lines() { count += line.len as i32; }
+    c::unlink(path.c_str);
+    count
+}

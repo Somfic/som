@@ -1,0 +1,11 @@
+// expect: error NotOnImplTarget
+
+/// `File::open` gives a `File<Read>`: it has no `write`, so writing to it is an error while
+/// compiling, not a failure as it runs.
+use som::io;
+
+fn main() -> i32 {
+    let mut file = io::File::open("notes.txt") else return 1;
+    file.write("no") else return 2;
+    0
+}
