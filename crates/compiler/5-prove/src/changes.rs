@@ -148,6 +148,44 @@ impl Prover<'_> {
         }
     }
 
+    /// Before a loop: what holds each time round it. What its body may change is forgotten,
+    /// but what's known of it that the body keeps: tried by going through the body once with
+    /// all of it assumed, keeping what still holds where a time round ends, at its end and at
+    /// each `continue`, until what's kept all holds. `enter` assumes what's known at the start
+    /// of each time round, a `while`'s condition. `slot < cap` before a loop doing
+    /// `slot = (slot + 1) % cap` holds in it.
+    pub(crate) fn loop_invariants(&mut self, body: &[Id<Stmt>], enter: &dyn Fn(&mut Self)) -> Vec<Cond<Place>> {
+        let before = self.facts.clone();
+        self.forget_changed_in(body);
+        let base = self.facts.clone();
+        let mut kept = before.missing_from(&base);
+        while !kept.is_empty() {
+            let errors = self.errors.len();
+            for cond in &kept {
+                self.facts.assume(cond);
+            }
+            enter(self);
+            self.loops.push(crate::LoopExits::default());
+            self.stmts(body, false);
+            let mut ends = self.loops.pop().unwrap_or_default().continues;
+            if !self.flow().leaves(body) {
+                ends.push(self.facts.clone());
+            }
+            // Only trying: what's wrong is found when it's gone through for real.
+            self.errors.truncate(errors);
+            self.facts = base.clone();
+            let holding: Vec<_> = (kept.iter())
+                .filter(|cond| ends.iter().all(|end| end.holds(cond)))
+                .cloned()
+                .collect();
+            if holding.len() == kept.len() {
+                break;
+            }
+            kept = holding;
+        }
+        kept
+    }
+
     /// Before a loop: forgets what its body may change, since a later time round sees it.
     pub(crate) fn forget_changed_in(&mut self, body: &[Id<Stmt>]) {
         if self.facts.is_empty() {

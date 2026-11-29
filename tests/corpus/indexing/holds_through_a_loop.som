@@ -1,0 +1,51 @@
+// expect: exit 35
+
+/// What holds each time round a loop, found by going through it: `slot < arr.len` before a loop
+/// doing `slot = (slot + 1) % arr.len` holds in it, at its `continue`s, and after its `break`s.
+fn probe(arr: &[i32], start: usize) -> i32 {
+    if arr.len == 0 {
+        return 0;
+    }
+    let mut slot = start % arr.len;
+    let mut seen = 0;
+    loop {
+        if arr[slot] == 7 || seen > 20 {
+            break;
+        }
+        slot = (slot + 1) % arr.len;
+        seen += 1;
+    }
+    arr[slot]
+}
+
+fn walk(arr: &[i32]) -> i32 {
+    let mut i: usize = 0;
+    let mut total = 0;
+    while i < arr.len {
+        total = total + arr[i];
+        i = i + 1;
+    }
+    total
+}
+
+fn skip(arr: &[i32]) -> i32 {
+    if arr.len == 0 {
+        return 0;
+    }
+    let mut at = 0 % arr.len;
+    let mut total = 0;
+    for n in 0..5 {
+        total = total + arr[at];
+        if n % 2 == 0 {
+            at = (at + 1) % arr.len;
+            continue;
+        }
+        at = (at + 2) % arr.len;
+    }
+    total
+}
+
+fn main() -> i32 {
+    let arr: &[i32] = [1, 7, 3];
+    probe(arr, 5) + walk(arr) + skip(arr)
+}

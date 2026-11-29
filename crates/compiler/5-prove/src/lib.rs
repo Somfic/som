@@ -174,8 +174,18 @@ struct Prover<'a> {
     prop_depth: usize,
     /// The function being proven: where it ends, its `self`'s `@fact`s are checked.
     proving: Option<Id<Func>>,
+    /// For each loop being gone through, innermost last: what's known at each `continue`
+    /// and each `break`.
+    loops: Vec<LoopExits>,
     /// Each `&mut self` method's fields of `self` it may change, as `writes` finds them.
     writes: RefCell<HashMap<Id<Func>, Option<Rc<[Box<str>]>>>>,
+}
+
+/// What's known where a loop's time round ends early, `continue`, and where it's left, `break`.
+#[derive(Default)]
+pub(crate) struct LoopExits {
+    pub continues: Vec<Facts<Place>>,
+    pub breaks: Vec<Facts<Place>>,
 }
 
 /// A statement being gone through, with the rest of its block after it, and whether the
@@ -199,6 +209,7 @@ impl<'a> Prover<'a> {
             impl_block: None,
             prop_depth: 0,
             proving: None,
+            loops: Vec::new(),
             writes: RefCell::default(),
         }
     }
