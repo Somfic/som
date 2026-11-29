@@ -1080,8 +1080,10 @@ impl Checker<'_> {
                 .collect()
         };
         let traits: Vec<DefId> = match self.u.get(base).clone() {
+            // Its bounds, what they require, `IndexMut`'s `Index`, and what blanket
+            // implementations give it.
             Ty::Param(def) => {
-                let mut traits = self.names.bounds(def).to_vec();
+                let mut traits = self.bound_traits(def);
                 traits.extend(self.blanket_traits_of(def));
                 traits
             }

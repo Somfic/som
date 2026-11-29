@@ -6,7 +6,7 @@ use som_base::msg;
 use som_resolve::{DefId, DefKind};
 use som_typeck::{Ty, TypeId};
 
-use crate::facts::{Cond, Term, Value};
+use crate::facts::{Compare, Cond, Term, Value};
 use crate::{Place, ProveError, Prover, as_is};
 
 /// Stands for an argument that isn't followed, so what's said of it is never known.
@@ -92,6 +92,11 @@ impl Prover<'_> {
             given[0] = receiver;
         }
         given.extend(args.iter().map(|&a| Some(a)));
+        // `pair.swap(0, 1)` of a `[i32; 2]`: read through the callee's `self.len`, its
+        // length is what its type says.
+        for &arg in given.iter().flatten() {
+            self.assume_array_len(arg);
+        }
         let mut values = Vec::new();
         let mut needs = Vec::new();
         for arg in &given {
@@ -172,6 +177,19 @@ impl Prover<'_> {
                 _ => None,
             });
         args.chain(own).collect()
+    }
+
+    /// That `.len` of what `arg` is, a `[T; N]`, is `N`.
+    fn assume_array_len(&mut self, arg: Id<Expr>) {
+        let Some(len) = self.array_len(arg) else {
+            return;
+        };
+        let Some((root, mut path)) = self.value_of(arg, &as_is).and_then(|(base, _)| base.into_path()) else {
+            return;
+        };
+        path.push(som_lang::LEN.into());
+        let place = Value::place(Place::Path { root, path });
+        self.facts.assume(&Cond::compare(&place, Compare::Equal, &len));
     }
 
     /// What a generic value argument is to the prover: a number, or a value parameter of the
