@@ -83,9 +83,9 @@
           "match": "\\bSelf\\b"
         },
         {
-          "comment": "A built-in, like @unreachable: coloured like a type",
+          "comment": "A built-in, like @unreachable: coloured like a type. A path after it, @som::io::println, is the call's name",
           "name": "entity.name.type.struct.som",
-          "match": "@[A-Za-z_][A-Za-z0-9_]*"
+          "match": "@[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*"
         },
         {
           "comment": "Raw pointer type after -> or :",

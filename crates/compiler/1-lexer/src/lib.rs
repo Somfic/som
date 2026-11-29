@@ -370,6 +370,19 @@ impl TokenKind {
         next == Some(TokenKind::Ident) && !prev.is_some_and(TokenKind::ends_value)
     }
 
+    /// Whether the name at `at` in `kinds` (whitespace and comments left out) is part of a
+    /// path that starts with a built-in: `io` and `println` in `@som::io::println(`.
+    pub fn follows_builtin_path(kinds: &[TokenKind], at: usize) -> bool {
+        let mut at = at;
+        while at >= 2 && kinds[at] == TokenKind::Ident && kinds[at - 1] == TokenKind::DoubleColon {
+            at -= 2;
+            if kinds[at] == TokenKind::Builtin {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Literal tokens (`fn`, `;`) as code, the rest (identifier, end of file) as words.
     pub fn part(self) -> Part {
         match self {

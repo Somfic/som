@@ -162,6 +162,10 @@ pub fn highlight(line: &str) -> String {
             if token.kind == TokenKind::Dot && TokenKind::is_self_dot(prev, next) {
                 color = token_color(TokenKind::SelfValue);
             }
+            // The whole path of `@som::io::println(` is the call's name, coloured like `@som`.
+            if token.kind == TokenKind::Ident && TokenKind::follows_builtin_path(&visible, seen) {
+                color = TYPE;
+            }
             // A constant is coloured like the value it is.
             if token.kind == TokenKind::Ident && is_constant_name(&token.text) {
                 color = token_color(TokenKind::Int);
