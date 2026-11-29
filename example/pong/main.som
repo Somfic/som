@@ -1,5 +1,5 @@
 use som::io;
-use c;
+use som::c;
 
 extern {
     fn usleep(us: u32) -> i32;
