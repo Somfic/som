@@ -1,7 +1,7 @@
 // expect: exit 0
 
 /// A shader written as a closure that takes a `Fragment`: what it captures are its uniforms,
-/// by their names. `Shader::closure` compiles it; `each` gives each capture's value, from
+/// by their names. `Compiled::closure` compiles it; `each` gives each capture's value, from
 /// any value of that closure. It runs on the CPU too, as the closure it is.
 use som::gpu;
 
@@ -18,7 +18,7 @@ fn main() -> i32 {
     let light = Light { at: vec2(0.5, 0.5), color: vec3(1.0, 0.5, 0.0) };
     let strength = 2.0;
     let shade = (frag: Fragment) => glow(frag, &light, strength);
-    let shader = gpu::Shader::closure(&shade);
+    let shader = gpu::Compiled::closure(&shade);
     if shader.wgsl.len == 0 { return 1; }
 
     let names = ["light.at", "light.color", "strength"];

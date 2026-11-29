@@ -80,24 +80,24 @@ pub fn each_uniform<U, F: fn(usize, cstr, Uniform)>(uniforms: &U, set: F) -> () 
 
 /// A shader compiled for the GPU, and the uniforms it takes: `U`'s fields, or for a shader
 /// written as a closure, its captures. Made from the shader itself,
-/// `Shader::fragment(stripes)` or `Shader::closure(&c)`; the host loads `wgsl` and sets each
+/// `Compiled::fragment(stripes)` or `Compiled::closure(&c)`; the host loads `wgsl` and sets each
 /// uniform, in order, from `each`.
-pub struct Shader<U> {
+pub struct Compiled<U> {
     /// Its source in WGSL.
     pub wgsl: string,
 }
 
-impl<U> Shader<U> {
+impl<U> Compiled<U> {
     /// Fragment shader `entry`, which takes a `Fragment` and its uniforms.
-    pub fn fragment<P: Pixel, F: fn(Fragment, &U) -> P>(entry: F) -> Shader<U> {
-        Shader { wgsl: shader(entry) }
+    pub fn fragment<P: Pixel, F: fn(Fragment, &U) -> P>(entry: F) -> Compiled<U> {
+        Compiled { wgsl: shader(entry) }
     }
 
     /// Fragment shader `entry`, written as a closure that takes a `Fragment`: what it
     /// captures are its uniforms, `(frag: Fragment) => vec4(tint.rgb * time, 1.0)`. Each
     /// closure written out is its own shader; its uniforms are set from each value of it.
-    pub fn closure(entry: &U) -> Shader<U> {
-        Shader { wgsl: shader(entry) }
+    pub fn closure(entry: &U) -> Compiled<U> {
+        Compiled { wgsl: shader(entry) }
     }
 
     /// Calls `set` with each uniform's index, name and value, from `uniforms`.

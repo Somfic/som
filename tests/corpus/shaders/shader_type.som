@@ -1,6 +1,6 @@
 // expect: exit 0
 
-/// `gpu::Shader::fragment(shader)`: the shader's WGSL, worked out from the shader; `each`
+/// `gpu::Compiled::fragment(shader)`: the shader's WGSL, worked out from the shader; `each`
 /// gives each uniform's index, name and value, for the host to set.
 use som::gpu;
 
@@ -16,7 +16,7 @@ fn tinted(frag: Fragment, u: &Uniforms) -> Vector<4, f32> {
 }
 
 fn main() -> i32 {
-    let compiled = gpu::Shader::fragment(tinted);
+    let compiled = gpu::Compiled::fragment(tinted);
     if compiled.wgsl != gpu::shader(tinted) { return 1; }
 
     // Each uniform, with its index and name: written out per field, no list.
