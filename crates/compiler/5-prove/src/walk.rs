@@ -5,13 +5,13 @@ use som_base::{Fix, Message, Span};
 use som_resolve::DefId;
 use som_typeck::Ty;
 
-use crate::facts::{Compare, Cond, Term, Value};
+use crate::facts::{Compare, Cond, Facts, Term, Value};
 use crate::{Place, Prover, Within, as_is};
 
 impl Prover<'_> {
     /// Statements, in the scope of whoever goes through them: what an early `return` in
     /// them teaches lasts as long as that scope.
-    fn stmts(&mut self, stmts: &[Id<Stmt>], tail: bool) {
+    pub(crate) fn stmts(&mut self, stmts: &[Id<Stmt>], tail: bool) {
         for (i, &stmt) in stmts.iter().enumerate() {
             self.within.push(Within {
                 stmt,
@@ -40,7 +40,25 @@ impl Prover<'_> {
     fn stmt(&mut self, id: Id<Stmt>) {
         match &self.ast.stmts[id] {
             // A constant's value isn't proven here, wherever it's written.
-            Stmt::Use(_) | Stmt::Const(_) | Stmt::Break(_) | Stmt::Continue(_) => {}
+            Stmt::Use(_) | Stmt::Const(_) => {}
+            // What's known where a time round ends early, for what holds each time round, and
+            // where the loop's left, for after it. A labelled one may be any loop's around it.
+            Stmt::Continue(label) => {
+                let facts = self.facts.clone();
+                let frames = match label {
+                    None => self.loops.len().saturating_sub(1)..self.loops.len(),
+                    Some(_) => 0..self.loops.len(),
+                };
+                self.loops[frames].iter_mut().for_each(|frame| frame.continues.push(facts.clone()));
+            }
+            Stmt::Break(label) => {
+                let facts = self.facts.clone();
+                let frames = match label {
+                    None => self.loops.len().saturating_sub(1)..self.loops.len(),
+                    Some(_) => 0..self.loops.len(),
+                };
+                self.loops[frames].iter_mut().for_each(|frame| frame.breaks.push(facts.clone()));
+            }
             Stmt::Let { value, .. } => {
                 self.expr(*value);
                 if let Some(def) = self.names.local(id) {
@@ -102,32 +120,54 @@ impl Prover<'_> {
                     _ => {}
                 }
             }
+            // What holds each time round holds in it; after it, only where it ends at the top of
+            // a time round, without a `break` in the middle.
             Stmt::Loop { body } => {
-                self.forget_changed_in(body);
+                let held = self.loop_invariants(body, &|_| {});
                 let mark = self.facts.mark();
-                self.stmts(body, false);
+                held.iter().for_each(|cond| self.facts.assume(cond));
+                let breaks = self.loop_body(body);
                 self.facts.forget_since(mark);
+                // Left only at a `break`: what holds at each.
+                self.after_breaks(breaks, None);
             }
             Stmt::While { condition, body } => {
-                self.forget_changed_in(body);
-                self.expr(*condition);
-                self.branch(*condition, true, |p| p.stmts(body, false));
-                // `while i < n { … }` ends with `i >= n`, unless a `break` leaves it sooner.
-                if !self.flow().breaks(body) {
-                    let cond = self.cond(*condition, false, &as_is);
-                    self.facts.assume(&cond);
-                }
+                let condition = *condition;
+                let held = self.loop_invariants(body, &|p| {
+                    let cond = p.cond(condition, true, &as_is);
+                    p.facts.assume(&cond);
+                });
+                self.expr(condition);
+                let mut breaks = Vec::new();
+                self.branch(condition, true, |p| {
+                    held.iter().for_each(|cond| p.facts.assume(cond));
+                    breaks = p.loop_body(body);
+                });
+                // `while i < n { … }` ends with `i >= n`, or where a `break` leaves it sooner.
+                let cond = self.cond(condition, false, &as_is);
+                let mut ended = self.facts.clone();
+                ended.assume(&cond);
+                held.iter().for_each(|cond| ended.assume(cond));
+                self.after_breaks(breaks, Some(ended));
             }
             Stmt::For { iterable, body, .. } => {
+                let iterable = *iterable;
                 let counters = self.counters(body);
-                self.forget_changed_in(body);
-                self.expr(*iterable);
+                let held = self.loop_invariants(body, &|p| {
+                    p.assume_range(id, iterable);
+                    p.assume_counted(id, iterable, &counters);
+                });
+                self.expr(iterable);
                 let mark = self.facts.mark();
-                self.assume_range(id, *iterable);
-                self.assume_counted(id, *iterable, &counters);
-                self.stmts(body, false);
+                self.assume_range(id, iterable);
+                self.assume_counted(id, iterable, &counters);
+                held.iter().for_each(|cond| self.facts.assume(cond));
+                let breaks = self.loop_body(body);
                 self.facts.forget_since(mark);
-                self.assume_counted_after(id, *iterable, body, &counters);
+                self.assume_counted_after(id, iterable, body, &counters);
+                let mut ended = self.facts.clone();
+                held.iter().for_each(|cond| ended.assume(cond));
+                self.after_breaks(breaks, Some(ended));
             }
         }
     }
@@ -322,6 +362,27 @@ impl Prover<'_> {
             }
         }
         self.facts.forget_since(mark);
+    }
+
+    /// A loop's body, gone through for real: its `continue`s and `break`s are its own. Gives
+    /// what's known at each `break`.
+    fn loop_body(&mut self, body: &[Id<Stmt>]) -> Vec<Facts<Place>> {
+        self.loops.push(crate::LoopExits::default());
+        self.stmts(body, false);
+        self.loops.pop().unwrap_or_default().breaks
+    }
+
+    /// After a loop: what holds wherever it's left, at each `break` and, for one that can end
+    /// at the top of a time round, as it does then (`ended`).
+    fn after_breaks(&mut self, breaks: Vec<Facts<Place>>, ended: Option<Facts<Place>>) {
+        let mut exits = breaks.into_iter().chain(ended);
+        let Some(mut after) = exits.next() else {
+            return;
+        };
+        for exit in exits {
+            after.join(&exit);
+        }
+        self.facts = after;
     }
 
     /// Runs `f` where `condition` is `truth`.

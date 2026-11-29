@@ -199,7 +199,7 @@ struct Fact<P> {
     kind: FactKind<P>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum FactKind<P> {
     Le(Term<P>, Term<P>, i128),
     Ne(Term<P>, Term<P>, i128),
@@ -245,6 +245,19 @@ impl<P> Default for Facts<P> {
 impl<P: Clone + PartialEq> Facts<P> {
     pub fn is_empty(&self) -> bool {
         self.facts.is_empty()
+    }
+
+    /// What these facts say that `other` doesn't, each as a condition: what a loop's changes
+    /// forgot, to try as what holds each time round it.
+    pub fn missing_from(&self, other: &Facts<P>) -> Vec<Cond<P>> {
+        (self.facts.iter())
+            .filter(|f| !other.facts.iter().any(|g| g.kind == f.kind))
+            .map(|f| match &f.kind {
+                FactKind::Le(a, b, d) => Cond::Le(a.clone(), b.clone(), *d),
+                FactKind::Ne(a, b, d) => Cond::Ne(a.clone(), b.clone(), *d),
+                FactKind::Is(p, truth) => Cond::Is(p.clone(), *truth),
+            })
+            .collect()
     }
 
     /// After two branches, one ending with these facts and the other with `other`'s: what

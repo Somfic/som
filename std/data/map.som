@@ -107,18 +107,21 @@ impl<K: Eq + Hash, V> Map<K, V> {
 
         // with_capacity makes at least 16 slots
         if .keys.capacity == 0 @unreachable;
-        let mut probe = hasher.finish as usize;
+        let mut slot = hasher.finish as usize % .keys.capacity;
 
         loop {
-            let slot = probe % .keys.capacity;
             let entry_index = *.keys.at(slot) else return slot;
             let entry = .entries.get(entry_index) else @unreachable;
-            if entry.key == *key {
-                return slot;
+            if entry.key != *key {
+                // collision!
+                slot = (slot + 1) % .keys.capacity;
+                continue;
             }
-            // collision!
-            probe = probe + 1;
+
+            break;
         }
+
+        slot
     }
 }
 
