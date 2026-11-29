@@ -276,7 +276,10 @@ impl<'a> Resolver<'a> {
             for bound in &generic.bounds {
                 // `P: Predicate`, an alias of a function's type: called that way.
                 if let Some(signature) = self.signature_alias(bound) {
-                    aliased.push((def, signature));
+                    match bound.args.is_empty() {
+                        true => aliased.push((def, signature)),
+                        false => called.push((def, signature)),
+                    }
                     continue;
                 }
                 let Some(trait_) = self.resolve_path(&bound.trait_, Expect::Trait) else {
@@ -312,19 +315,24 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    /// For a bound naming an alias of a function's type, `P: Predicate`: that type.
+    /// For a bound naming an alias of a function's type, `P: Predicate`: that type; given
+    /// arguments, `P: Predicate<&T>`, the bound itself read as a type, the alias expanded with
+    /// them when lowered.
     fn signature_alias(&self, bound: &som_ast::Bound) -> Option<Id<TypeExpr>> {
         let [name] = &bound.trait_.segments[..] else {
             return None;
         };
-        if !bound.args.is_empty() {
-            return None;
-        }
         let def = self.lookup(&name.name, Expect::Type)?;
         let DefKind::Alias { ty } = self.names.def(def).kind else {
             return None;
         };
-        matches!(self.ast.types[ty], TypeExpr::Fn { .. }).then_some(ty)
+        if !matches!(self.ast.types[ty], TypeExpr::Fn { .. }) {
+            return None;
+        }
+        match bound.args.is_empty() {
+            true => Some(ty),
+            false => bound.as_type,
+        }
     }
 
     fn resolve_func(&mut self, id: Id<Func>) {

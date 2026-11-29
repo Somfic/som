@@ -194,6 +194,8 @@ pub struct Bound {
     pub span: Span,
     /// `T: @fields Eq`: of each of `T`'s fields, not `T` itself.
     pub on: BoundOn,
+    /// The bound read as a type, for `P: Predicate<&T>` naming an alias of a function's type.
+    pub as_type: Option<Id<TypeExpr>>,
 }
 
 /// What a bound is on: the parameter itself, `T: Eq`, or each of its fields.
@@ -216,6 +218,7 @@ impl Bound {
             args: Vec::new(),
             span,
             on: BoundOn::Type,
+            as_type: None,
         }
     }
 }
