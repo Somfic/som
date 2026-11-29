@@ -2972,3 +2972,9 @@
  }
 ```
 
+## v0.5.1
+
+### Changed files
+
+- `gpu/gpu.som`
+

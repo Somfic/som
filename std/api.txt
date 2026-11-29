@@ -1,4 +1,4 @@
-version 0.5.0
+version 0.5.1
 source builtins.som 844dcabd8c95d184
 source data/array.som 224d5fa7904f7a1e
 source data/char.som 6c299e76435850be
@@ -12,7 +12,7 @@ source data/sort.som 09bc7ef3b235933f
 source data/string.som 6e526eb99c38138a
 source data/vector.som 1defd91a2d0bd88b
 source error.som b608834a831da17f
-source gpu/gpu.som 9aa85fa2634152d6
+source gpu/gpu.som 2e5449f4c81edb8c
 source hash.som 3c6f6c95d303bfde
 source io/env.som 509c896fdc6f6aef
 source io/error.som b3743865a8827f57
