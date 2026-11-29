@@ -450,9 +450,12 @@ mod tests {
         assert_eq!(find_struct(&a, "io::File", &file, 0), whole);
         assert_eq!(find_struct(&a, "nope::File", &file, 0), None);
         // `som::io::File { ` can't be written here, its field being private: `open`, `create`
-        // and `append` make one, each giving a `File!` that can fail.
+        // and `append` make one, each giving a `File!` that can fail. Only those seen from
+        // here: not its private ones.
+        let viewer = viewer_at(&a, &file, 0);
+        let seen = |def| som_resolve::visibility::can_see(&a.ast, &a.names, def, viewer);
         let mut made: Vec<&str> =
-            (crate::handlers::completion::items::constructors(&a, whole.unwrap(), &|_| true)
+            (crate::handlers::completion::items::constructors(&a, whole.unwrap(), &seen)
                 .into_iter())
             .map(|(name, _, _)| name)
             .collect();
