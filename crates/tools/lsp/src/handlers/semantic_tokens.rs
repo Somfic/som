@@ -128,7 +128,10 @@ fn token_type(visible: &[&Token], i: usize) -> Option<u32> {
     let token = visible[i];
     let next = visible.get(i + 1).map(|t| t.kind);
     let prev = i.checked_sub(1).map(|p| visible[p].kind);
+    let kinds: Vec<TokenKind> = visible.iter().map(|t| t.kind).collect();
     Some(match token.kind {
+        // The whole path of `@som::io::println(` is the call's name, coloured like `@som`.
+        TokenKind::Ident if TokenKind::follows_builtin_path(&kinds, i) => STRUCT,
         // `.len`, short for `self.len`: the dot is coloured like `self`.
         TokenKind::Dot if TokenKind::is_self_dot(prev, next) => KEYWORD,
         TokenKind::Ident
@@ -235,6 +238,17 @@ mod tests {
         .map(|t| t.token_modifiers_bitset)
         .collect();
         assert_eq!(readonly, [0, 1, 0, 0, 0, 1, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_path_after_a_builtin_is_coloured_like_it() {
+        let source = Arc::new(Source::from_raw("@som::io::println(x); io::f(y);"));
+        let types: Vec<u32> = semantic_tokens(source)
+            .iter()
+            .map(|t| t.token_type)
+            .collect();
+        // @som io println x io f y   (`::`, `(`, `)`, `;` aren't highlighted)
+        assert_eq!(types, [8, 8, 8, 1, 1, 7, 1]);
     }
 
     #[test]
