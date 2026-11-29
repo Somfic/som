@@ -1,0 +1,8 @@
+// expect: error MemberNotHere
+
+/// An opaque colour has no alpha to read.
+fn main() -> i32 {
+    let solid = rgb(0.25, 0.5, 0.75);
+    let a = solid.a;
+    0
+}

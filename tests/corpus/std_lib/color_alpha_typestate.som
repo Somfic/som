@@ -1,0 +1,18 @@
+// expect: exit 0
+
+/// Whether a colour has an alpha is part of its type: an opaque `Color` is three numbers, a
+/// `Color<Translucent>` four; `with_alpha` gives one, `rgb` of it leaves it out, and its
+/// swizzles that name `a` are only a translucent one's.
+use som::mem;
+
+fn main() -> i32 {
+    if size_of<Color>() != 12 { return 1; }
+    if size_of<Color<Translucent>>() != 16 { return 2; }
+    let solid = rgb(0.25, 0.5, 0.75);
+    let glass: Color<Translucent> = solid.with_alpha(0.5);
+    if glass.a != 0.5 || glass.g != 0.5 { return 3; }
+    let back: Color = glass.rgb;
+    if back.b != 0.75 { return 4; }
+    if glass.argb.r != 0.5 || glass.bgra.a != 0.5 { return 5; }
+    0
+}

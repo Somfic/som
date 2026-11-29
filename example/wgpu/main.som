@@ -9,12 +9,12 @@ use wgpu;
 /// What `stripes` is told each frame: each field a uniform.
 struct Stripes {
     pub time: f32,
-    pub tint: Color<4>,
+    pub tint: Color<Translucent>,
     pub image: gpu::Texture,
 }
 
 /// `image` at `uv`, rippling with `time`.
-fn ripple(image: &gpu::Texture, uv: Vec2, time: f32) -> Color<4> {
+fn ripple(image: &gpu::Texture, uv: Vec2, time: f32) -> Color<Translucent> {
     let offset = vec2(0.0, 0.02 * (uv.x * 20.0 + time * 3.0).sin());
     image.sample(uv + offset)
 }
@@ -22,7 +22,7 @@ fn ripple(image: &gpu::Texture, uv: Vec2, time: f32) -> Color<4> {
 /// Runs on the GPU for each pixel of what's drawn with it: a checkerboard, rippling, and lit
 /// by stripes that move with `time`. An ordinary function too, which the CPU can call.
 @fragment
-fn stripes(frag: Fragment, u: &Stripes) -> Color<4> {
+fn stripes(frag: Fragment, u: &Stripes) -> Color<Translucent> {
     let k = 0.6 + 0.4 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin();
     let c = ripple(&u.image, frag.uv, u.time);
     (c.rgb * u.tint.rgb * k).with_alpha(1.0)

@@ -5,16 +5,16 @@
 /// a helper given the struct, reads the uniform: `material.image`.
 use som::gpu;
 
-struct Material { pub image: gpu::Texture, pub tint: Color<4> }
+struct Material { pub image: gpu::Texture, pub tint: Color<Translucent> }
 
 struct Uniforms { pub material: Material, pub time: f32 }
 
-fn shade(m: &Material, uv: Vec2) -> Color<4> {
+fn shade(m: &Material, uv: Vec2) -> Color<Translucent> {
     m.image.sample(uv) * m.tint
 }
 
 @fragment
-fn painted(frag: Fragment, u: &Uniforms) -> Color<4> {
+fn painted(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
     shade(&u.material, frag.uv) * u.time
 }
 

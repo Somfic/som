@@ -5,7 +5,7 @@ pub struct Fragment {
     /// Where on the texture being drawn, each from 0 to 1.
     pub uv: Vector<2, f32>,
     /// The colour of what's drawn there, from its corners.
-    pub color: Color<4>,
+    pub color: Color<Translucent>,
     /// Where on the screen, in pixels.
     pub position: Vector<4, f32>,
     /// How many pixels across and down what's drawn is: the window, for a shader over all of
@@ -28,12 +28,12 @@ impl Fragment {
     pub prop centered: Vec2 = vec2((.uv.x * 2.0 - 1.0) * .size.x / .size.y, 1.0 - .uv.y * 2.0);
 }
 
-/// What a fragment shader gives: the pixel's colour, a `Color<4>`, or a `Vec4` of its red,
-/// green, blue and alpha. On the GPU the two are the same.
+/// What a fragment shader gives: the pixel's colour, a `Color<Translucent>`, or a `Vec4` of its
+/// red, green, blue and alpha. On the GPU the two are the same.
 pub trait Pixel {}
 
 impl Pixel for Vector<4, f32> {}
-impl Pixel for Color<4> {}
+impl Pixel for Color<Translucent> {}
 
 /// What a `@vertex` shader gives for each corner of what's drawn: where it lands on the
 /// screen, and `passed`, a struct of the program's own that the `@fragment` shader drawn with it
@@ -459,9 +459,9 @@ impl Copy for Texture {}
 impl Texture {
     /// Its colour at `uv`, each from 0 to 1 across it. Only on the GPU: on the CPU there are
     /// no pixels to read.
-    pub fn sample(&self, uv: Vec2) -> Color<4> {
+    pub fn sample(&self, uv: Vec2) -> Color<Translucent> {
         @if GPU {
-            return wgsl::textureSample(self, uv) as Color<4>;
+            return wgsl::textureSample(self, uv) as Color<Translucent>;
         } else {
             @fail("a texture is only sampled on the GPU");
         }

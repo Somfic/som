@@ -656,7 +656,7 @@ impl Gpu {
 
     /// A texture `width` by `height` of `pixels`, a row at a time: a shader's uniform. Each
     /// channel is kept as a byte, so from 0 to 1 in 255 steps.
-    pub fn texture(&mut self, width: i32, height: i32, pixels: &[Color<4>]) -> gpu::Texture {
+    pub fn texture(&mut self, width: i32, height: i32, pixels: &[Color<Translucent>]) -> gpu::Texture {
         let count = (width * height) as usize;
         let mut bytes: List<u32> = List::with_capacity(count);
         for i in 0..count {
@@ -668,7 +668,7 @@ impl Gpu {
 
     /// A texture `width` by `height`, each pixel's colour what `pixel` gives at its column and
     /// row: `gpu.texture(64, 64, (x, y) => if (x / 8 + y / 8) % 2 == 0 { light } else { dark })`.
-    pub fn texture<F: fn(i32, i32) -> Color<4>>(&mut self, width: i32, height: i32, pixel: F) -> gpu::Texture {
+    pub fn texture<F: fn(i32, i32) -> Color<Translucent>>(&mut self, width: i32, height: i32, pixel: F) -> gpu::Texture {
         let mut bytes: List<u32> = List::with_capacity((width * height) as usize);
         for y in 0..height {
             for x in 0..width {
@@ -1304,7 +1304,7 @@ impl Packing {
 }
 
 /// `c` as a texture's pixel: red, green, blue and alpha, a byte each, in that order.
-fn rgba_bytes(c: Color<4>) -> u32 {
+fn rgba_bytes(c: Color<Translucent>) -> u32 {
     let byte = (v: f32) => ((v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32);
     byte(c.r) | (byte(c.g) << 8) | (byte(c.b) << 16) | (byte(c.a) << 24)
 }
@@ -1695,7 +1695,7 @@ impl Attribute for Color {
     fn bytes(&self) -> u64 = 12;
 }
 
-impl Attribute for Color<4> {
+impl Attribute for Color<Translucent> {
     fn format(&self) -> WGPUVertexFormat = WGPUVertexFormat::Float32x4;
     fn bytes(&self) -> u64 = 16;
 }
@@ -2127,7 +2127,7 @@ impl<T, F> Kernel<T, F> {
 struct Shape {
     /// `RECT`, `CIRCLE` or `TEXT`.
     pub kind: i32,
-    pub colour: Color<4>,
+    pub colour: Color<Translucent>,
     /// The text's characters, `count` of them, by their codes.
     pub glyphs: [i32; MAX_GLYPHS],
     pub count: i32,
@@ -2146,7 +2146,7 @@ struct Shape {
 @const GLYPHS: usize = 95;
 
 @fragment
-fn painted(frag: gpu::Fragment, s: &Shape) -> Color<4> {
+fn painted(frag: gpu::Fragment, s: &Shape) -> Color<Translucent> {
     let clear = Color::TRANSPARENT;
     if s.kind == CIRCLE {
         let d = frag.uv - vec2(0.5, 0.5);
@@ -2194,25 +2194,25 @@ impl Painter {
         Painter { shader: Shader::fragment(painted), font }
     }
 
-    fn shape(&mut self, gpu: &mut Gpu, x: f32, y: f32, width: f32, height: f32, kind: i32, colour: Color<4>) {
+    fn shape(&mut self, gpu: &mut Gpu, x: f32, y: f32, width: f32, height: f32, kind: i32, colour: Color<Translucent>) {
         let shape = Shape { kind, colour, glyphs: [0; MAX_GLYPHS], count: 0, font: self.font };
         let k = gpu.scale;
         self.shader.draw(gpu, x * k, y * k, width * k, height * k, shape);
     }
 
     /// A rectangle `width` by `height` at `x`, `y`.
-    pub fn rect(&mut self, gpu: &mut Gpu, x: f32, y: f32, width: f32, height: f32, colour: Color<4>) {
+    pub fn rect(&mut self, gpu: &mut Gpu, x: f32, y: f32, width: f32, height: f32, colour: Color<Translucent>) {
         self.shape(gpu, x, y, width, height, RECT, colour);
     }
 
     /// A circle of `radius` around `x`, `y`.
-    pub fn circle(&mut self, gpu: &mut Gpu, x: f32, y: f32, radius: f32, colour: Color<4>) {
+    pub fn circle(&mut self, gpu: &mut Gpu, x: f32, y: f32, radius: f32, colour: Color<Translucent>) {
         self.shape(gpu, x - radius, y - radius, radius * 2.0, radius * 2.0, CIRCLE, colour);
     }
 
     /// `text` with its top left at `x`, `y`, `size` pixels high: the first 64 characters, of
     /// those from space to `~`.
-    pub fn text(&mut self, gpu: &mut Gpu, x: f32, y: f32, size: f32, text: string, colour: Color<4>) {
+    pub fn text(&mut self, gpu: &mut Gpu, x: f32, y: f32, size: f32, text: string, colour: Color<Translucent>) {
         let mut glyphs = [0; MAX_GLYPHS];
         let count = if text.len < MAX_GLYPHS { text.len } else { MAX_GLYPHS };
         for i in 0..glyphs.len {
