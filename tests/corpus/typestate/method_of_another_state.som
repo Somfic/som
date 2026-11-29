@@ -1,0 +1,32 @@
+// expect: error NotOnImplTarget
+
+/// A `File<Closed>` has no `read`: that's `File<Open>`'s.
+enum FileState { Open, Closed }
+
+struct File<S: FileState> { fd: i32 }
+
+impl<S: FileState> File<S> {
+    fn fd(&self) -> i32 = .fd;
+    fn state(&self) -> FileState = S;
+}
+
+impl File<Open> {
+    fn open(fd: i32) -> File<Open> = File { fd };
+    fn read(&mut self) -> i32 = .fd * 10;
+    fn close(self) -> File<Closed> = File { fd: self.fd };
+}
+
+impl File<FileState::Closed> {
+    fn reopen(self) -> File<Open> = File { fd: self.fd };
+}
+
+fn read_all(file: &mut File<Open>) -> i32 = file.read();
+
+fn main() -> i32 {
+    let mut file = File::open(4);
+    let a = read_all(&mut file);
+    let closed = file.close();
+    let shut = if closed.state() == FileState::Closed { 1 } else { 0 };
+    let mut closed = closed;
+    closed.read() + shut
+}

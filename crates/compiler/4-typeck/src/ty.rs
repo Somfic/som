@@ -83,6 +83,9 @@ pub enum Ty {
 pub enum Value {
     Int(u128),
     Bool(bool),
+    /// `Open` in `File<Open>`: one of an enum's variants, which hold nothing, by its
+    /// definition.
+    Variant(DefId),
 }
 
 impl std::fmt::Display for Value {
@@ -90,6 +93,7 @@ impl std::fmt::Display for Value {
         match self {
             Value::Int(n) => write!(f, "{n}"),
             Value::Bool(b) => write!(f, "{b}"),
+            Value::Variant(def) => write!(f, "variant {def:?}"),
         }
     }
 }
@@ -485,6 +489,7 @@ impl TypeTable {
                 _ => format!("{}?", show(*inner)),
             },
             Ty::Array { element, len } => format!("[{}; {}]", show(*element), show(*len)),
+            Ty::Value(Value::Variant(def)) => names.def(*def).name.to_string(),
             Ty::Value(value) => value.to_string(),
             Ty::Add(a, b) => format!("{} + {}", show(*a), show(*b)),
             Ty::Mul(a, b) => {

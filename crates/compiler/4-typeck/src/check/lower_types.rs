@@ -502,6 +502,15 @@ impl Checker<'_> {
             {
                 (Ty::Param(def), ty)
             }
+            // `File<Open>` of `S: FileState`: one of an enum's variants, which is of the enum.
+            TypeExpr::Named { ref args, .. }
+                if args.is_empty()
+                    && let Some(def) = self.names.ty(id)
+                    && let DefKind::Variant { strukt, .. } = self.names.def(def).kind =>
+            {
+                let enum_ = self.u.intern(Ty::Struct(self.names.strukt(strukt), Vec::new()));
+                (Ty::Value(Value::Variant(def)), enum_)
+            }
             // Already reported by the resolver.
             TypeExpr::Named { .. } if self.names.ty(id).is_none() => return error,
             _ => {

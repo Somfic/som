@@ -1,0 +1,9 @@
+// expect: error InvalidCast
+
+/// `as` changes only what no field uses: `Box<i32>` holds an `i32`, so it isn't a `Box<f32>`.
+struct Box<T> { value: T }
+fn main() -> i32 {
+    let b = Box { value: 3 };
+    let c = b as Box<f32>;
+    0
+}

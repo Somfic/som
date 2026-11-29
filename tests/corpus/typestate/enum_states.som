@@ -1,0 +1,34 @@
+// expect: exit 45
+
+/// Typestate with an enum: `S: FileState` is a value parameter whose value is a variant, so
+/// `File<Open>` and `File<Closed>` are types of their own, with methods of their own. Methods
+/// for any state are generic over `S`, which is a value too.
+enum FileState { Open, Closed }
+
+struct File<S: FileState> { fd: i32 }
+
+impl<S: FileState> File<S> {
+    fn fd(&self) -> i32 = .fd;
+    fn state(&self) -> FileState = S;
+}
+
+impl File<Open> {
+    fn open(fd: i32) -> File<Open> = File { fd };
+    fn read(&mut self) -> i32 = .fd * 10;
+    fn close(self) -> File<Closed> = File { fd: self.fd };
+}
+
+impl File<FileState::Closed> {
+    fn reopen(self) -> File<Open> = File { fd: self.fd };
+}
+
+fn read_all(file: &mut File<Open>) -> i32 = file.read();
+
+fn main() -> i32 {
+    let mut file = File::open(4);
+    let a = read_all(&mut file);
+    let closed = file.close();
+    let shut = if closed.state() == FileState::Closed { 1 } else { 0 };
+    let mut again = closed.reopen();
+    a + again.fd() + shut
+}
