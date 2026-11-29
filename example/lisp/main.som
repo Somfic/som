@@ -112,8 +112,8 @@ impl Lisp {
     /// A symbol's or string's text.
     fn text(&self, x: usize) -> string {
         match self.at(x) {
-            Cell::Sym(s) => s.share(),
-            Cell::Str(s) => s.share(),
+            Cell::Sym(s) => Share::share(s),
+            Cell::Str(s) => Share::share(s),
             _ => "",
         }
     }
@@ -212,7 +212,7 @@ impl Lisp {
     fn read(&mut self, tokens: &List<string>, pos: &mut usize) -> usize {
         let token = match tokens.get(*pos) {
             none => { return self.give_up("unexpected end of input"); }
-            t => t.share(),
+            t => Share::share(t),
         };
         *pos = *pos + 1;
         if token == "(" {
@@ -220,7 +220,7 @@ impl Lisp {
             loop {
                 let next = match tokens.get(*pos) {
                     none => { return self.give_up("missing `)`"); }
-                    t => t.share(),
+                    t => Share::share(t),
                 };
                 if next == ")" {
                     *pos = *pos + 1;
@@ -230,7 +230,7 @@ impl Lisp {
                 if next == "." {
                     *pos = *pos + 1;
                     let tail = self.read(tokens, pos);
-                    let close = match tokens.get(*pos) { none => "", t => t.share() };
+                    let close = match tokens.get(*pos) { none => "", t => Share::share(t) };
                     if close != ")" {
                         return self.give_up("expected `)` after the `.` part of a list");
                     }
@@ -265,7 +265,7 @@ impl Lisp {
         }
         if token == "#t" { return TRUE; }
         if token == "#f" || token == "nil" { return NIL; }
-        match i64::parse(token.share()) {
+        match i64::parse(Share::share(&token)) {
             none => self.alloc(Cell::Sym(token)),
             n => self.num(n),
         }
@@ -516,8 +516,8 @@ impl Lisp {
             Cell::Nil => "()",
             Cell::True => "#t",
             Cell::Num(n) => n.to_string(),
-            Cell::Sym(s) => s.share(),
-            Cell::Str(s) => "\"" + s.share() + "\"",
+            Cell::Sym(s) => Share::share(s),
+            Cell::Str(s) => "\"" + Share::share(s) + "\"",
             Cell::Builtin(op) => "<builtin " + string::from_c(BUILTINS[op % BUILTINS.len]) + ">",
             Cell::Lambda(_, _, _) => "<lambda>",
             Cell::Cons(_, _) => {
