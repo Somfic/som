@@ -2236,3 +2236,9 @@
  }
 ```
 
+## v0.4.1
+
+### Changed files
+
+- `error.som`
+
