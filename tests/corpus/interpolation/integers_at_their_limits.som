@@ -1,0 +1,20 @@
+// expect: exit 0
+
+/// Integers shown as text, their digits written out by the standard library: 0, negatives,
+/// and the widest of each, `i64::MIN` too, which has no positive `i64` of its own.
+fn main() -> i32 {
+    let a: i64 = 0;
+    let b: i64 = -7;
+    let c: i64 = 9223372036854775807;
+    let d: i64 = -9223372036854775807 - 1;
+    let e: u64 = 18446744073709551615;
+    let f: u8 = 255;
+    let g: i8 = -128;
+    let h: i32 = 1000000;
+    let i: usize = 10;
+    let text = "{a}|{b}|{c}|{d}|{e}|{f}|{g}|{h}|{i}|{9}|{-10}|{1.5}";
+    if text != "0|-7|9223372036854775807|-9223372036854775808|18446744073709551615|255|-128|1000000|10|9|-10|1.5" {
+        return 1;
+    }
+    0
+}
