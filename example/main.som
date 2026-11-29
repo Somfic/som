@@ -1,0 +1,8 @@
+let arr: List = [ -3, -2, 0, 1, 12, 34 ];
+
+let arr = arr.map(x -> x * 2);
+
+for x in arr if x < 2 {
+
+}
+

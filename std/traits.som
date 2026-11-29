@@ -119,10 +119,8 @@ impl<T: @fields Eq> Eq for T {
 /// Two arrays are equal if each item is.
 impl<T: Eq, N: usize> Eq for [T; N] {
     fn eq(&self, other: &[T; N]) -> bool {
-        for i in 0..N {
-            if self[i] != other[i] {
-                return false;
-            }
+        for i in 0..N if self[i] != other[i] {
+            return false;
         }
         true
     }

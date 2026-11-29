@@ -1,0 +1,9 @@
+// expect: exit 5
+
+fn main() -> i32 {
+    let mut numbers = [-3, -2, 0, 1, 12, 34];
+    for n in &mut numbers if *n > 0 { *n = 0; }
+    let mut total = 0;
+    for n in &numbers { total = total + n; }
+    0 - total
+}

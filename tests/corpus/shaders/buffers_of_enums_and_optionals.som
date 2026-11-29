@@ -33,10 +33,8 @@ fn main() -> i32 {
         Item { alive: !item.alive, pull, glow, ..item }
     };
     let source = gpu::kernel(&step);
-    for wanted in ["extractBits(", "insertBits(", "== 1u)", "== 2u)"] {
-        if !source.contains(&string::from(wanted)) {
-            return 1;
-        }
+    for wanted in ["extractBits(", "insertBits(", "== 1u)", "== 2u)"] if !source.contains(&string::from(wanted)) {
+        return 1;
     }
     0
 }

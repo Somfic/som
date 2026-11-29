@@ -20,10 +20,8 @@ fn main() -> i32 {
     let light = Light { sums: gpu::Atomic { id: 1, len: 5 }, hits: gpu::Atomic { id: 2, len: 1 } };
     let add = (i: usize) => shine(&light, i);
     let source = gpu::kernel(&add);
-    for wanted in ["array<atomic<u32>>", "atomicCompareExchangeWeak(&", "bitcast<f32>", "atomicAdd(&"] {
-        if !source.contains(&string::from(wanted)) {
-            return 1;
-        }
+    for wanted in ["array<atomic<u32>>", "atomicCompareExchangeWeak(&", "bitcast<f32>", "atomicAdd(&"] if !source.contains(&string::from(wanted)) {
+        return 1;
     }
     0
 }

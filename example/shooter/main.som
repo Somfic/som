@@ -258,9 +258,7 @@ fn hud(g: &Game, gpu: &mut wgpu::Gpu, p: &mut wgpu::Painter) {
     p.rect(gpu, 22.0, H - 38.0, health as f32 * 2.0, 20.0, color(200, 30, 30, 255));
     p.text(gpu, 232.0, H - 38.0, 20.0, "{health}", white);
     let mut left = 0;
-    for i in 0..MONSTERS {
-        if alive(&g.enemies[i]) { left += 1; }
-    }
+    for i in 0..MONSTERS if alive(&g.enemies[i]) { left += 1; }
     let count = "monsters: {left}";
     p.text(gpu, W - 20.0 - p.text_width(count, 20.0), H - 38.0, 20.0, count, white);
     p.text(gpu, 10.0, 10.0, 16.0, "{gpu.fps()} fps", color(120, 255, 120, 255));

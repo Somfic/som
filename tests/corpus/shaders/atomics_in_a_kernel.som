@@ -16,10 +16,8 @@ fn main() -> i32 {
         }
     };
     let source = gpu::kernel(&tally);
-    for wanted in ["array<atomic<u32>>", "array<atomic<i32>>", "atomicAdd(&", "atomicMin(&", "atomicLoad(&", "atomicStore(&", "som_count"] {
-        if !source.contains(&string::from(wanted)) {
-            return 1;
-        }
+    for wanted in ["array<atomic<u32>>", "array<atomic<i32>>", "atomicAdd(&", "atomicMin(&", "atomicLoad(&", "atomicStore(&", "som_count"] if !source.contains(&string::from(wanted)) {
+        return 1;
     }
     if source.contains(&string::from("som_out")) {
         return 2;

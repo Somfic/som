@@ -450,14 +450,22 @@ impl Parser<'_> {
         name: som_ast::Ident,
         iterable: Id<Expr>,
     ) -> Option<Id<Stmt>> {
+        let guard = match self.eat(TokenKind::If) {
+            true => Some(self.parse_condition()?),
+            false => None,
+        };
         // `for line in file` with its body not written yet: reported, and kept as a loop with
         // none, so what it loops over is still checked and `file.` can be completed.
         let from = self.pos;
-        let body = match self.parse_stmt_block("the for body") {
+        let mut body = match self.parse_stmt_block("the for body") {
             Some(body) => body,
             None if self.pos == from => Vec::new(),
             None => return None,
         };
+        if let Some(guard) = guard {
+            self.reject_guarded_else();
+            body.insert(0, self.skip_unless(guard));
+        }
         let span = self.span_from(&start);
         Some(self.ast.stmts.alloc(
             Stmt::For {
@@ -468,6 +476,29 @@ impl Parser<'_> {
             },
             span,
         ))
+    }
+
+    /// `if guard {} else { continue; }`: a `for x in xs if guard` loop's first statement. Empty
+    /// `then` rather than a negated guard, so an optional guard is checked as `if` checks it.
+    fn skip_unless(&mut self, guard: Id<Expr>) -> Id<Stmt> {
+        let span = self.ast.exprs.span(guard).clone();
+        let skip = self.ast.stmts.alloc(Stmt::Continue(None), span.clone());
+        self.ast.stmts.alloc(Stmt::If { condition: guard, then: Vec::new(), otherwise: Some(vec![skip]) }, span)
+    }
+
+    /// `for x in xs if c { … } else { … }`: whether the `else` runs for the skipped values or
+    /// for an empty loop is a guess either way, so neither is read.
+    fn reject_guarded_else(&mut self) {
+        let start = self.current_span();
+        if !self.eat(TokenKind::Else) {
+            return;
+        }
+        let _ = self.parse_stmt_block("the else body");
+        self.error_at(
+            self.span_from(&start),
+            msg!["a ", code("for … if"), " loop has no ", code("else")],
+            msg!["for the values it skips, put an ", code("if … else"), " inside the loop instead"],
+        );
     }
 
     /// `if condition { … } else …`, before it's known whether it's a statement or gives a

@@ -16,8 +16,6 @@ fn main() -> i32 {
     list.push(Noisy { id: 1, log: at });
     list.push(Noisy { id: 2, log: at });
     list.push(Noisy { id: 3, log: at });
-    for item in list {
-        if item.id == 1 { break; }
-    }
+    for item in list if item.id == 1 { break; }
     log
 }

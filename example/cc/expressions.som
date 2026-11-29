@@ -19,17 +19,15 @@ impl Compiler {
                 self.store(&name);
                 return;
             }
-            for op in ["+=", "-=", "*=", "/=", "%="] {
-                if self.next_is(op) {
-                    self.pos = self.pos + 2;
-                    self.load(&name);
-                    self.push();
-                    self.assign();
-                    self.pop("x1");
-                    self.arithmetic(piece(&op, 0, 1));
-                    self.store(&name);
-                    return;
-                }
+            for op in ["+=", "-=", "*=", "/=", "%="] if self.next_is(op) {
+                self.pos = self.pos + 2;
+                self.load(&name);
+                self.push();
+                self.assign();
+                self.pop("x1");
+                self.arithmetic(piece(&op, 0, 1));
+                self.store(&name);
+                return;
             }
         }
         self.ternary();
@@ -232,10 +230,8 @@ impl Compiler {
         }
 
         let mut fixed = count;
-        for v in 0..VARIADIC.len {
-            if name == string::from_c(VARIADIC[v]) && FIXED[v] < count {
-                fixed = FIXED[v];
-            }
+        for v in 0..VARIADIC.len if name == string::from_c(VARIADIC[v]) && FIXED[v] < count {
+            fixed = FIXED[v];
         }
         let extra = (count - fixed) * 8;
         let space = (extra + 15) / 16 * 16;

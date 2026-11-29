@@ -87,7 +87,10 @@ impl Parser<'_> {
             }
             // `then if condition else otherwise`, on one line: an `if` starting a line is a
             // statement of its own, after a forgotten `;`.
-            TokenKind::If if !binds(Bp::CONDITIONAL.left) || self.on_new_line() => Some(Step::Stop),
+            // In a condition, `if` is a `for` loop's guard: `for x in xs if x > 0 { … }`.
+            TokenKind::If if !binds(Bp::CONDITIONAL.left) || self.on_new_line() || self.ctx.condition => {
+                Some(Step::Stop)
+            }
             TokenKind::If => self.parse_conditional(lhs, start),
             // In a body without braces, an `else` starting a line continues the `if`.
             TokenKind::Else if self.ctx.foreign_depth > 0 && self.on_new_line() => Some(Step::Stop),

@@ -290,10 +290,8 @@ fn main() {
 
         // Input: mouse.
         if raylib::is_mouse_button_pressed(MouseButton::Left as i32) {
-            for i in 0..btns.len {
-                if raylib::check_collision_point_rec(mouse, btn_rect(i as i32)) {
-                    press(&mut c, btns[i].key);
-                }
+            for i in 0..btns.len if raylib::check_collision_point_rec(mouse, btn_rect(i as i32)) {
+                press(&mut c, btns[i].key);
             }
         }
         // Input: typed characters.

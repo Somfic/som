@@ -6,7 +6,7 @@ fn first_primes() -> [i32; 8] {
     let mut n = 2;
     while found.len < 8 {
         let mut prime = true;
-        for p in &found { if p != 0 && n % p == 0 { prime = false; } }
+        for p in &found if p != 0 && n % p == 0 { prime = false; }
         if prime { found.push(n); }
         n = n + 1;
     }

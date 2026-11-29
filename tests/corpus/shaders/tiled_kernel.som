@@ -18,10 +18,8 @@ fn main() -> i32 {
         gpu::tiled(&bodies, mass, vec2(0.0), (sum: Vec2, j: usize, other: Mass) => sum + (other.at - me.pos) * other.mass)
     };
     let source = gpu::kernel(&pull);
-    for wanted in ["var<workgroup>", "workgroupBarrier()", "arrayLength(&"] {
-        if !source.contains(&string::from(wanted)) {
-            return 1;
-        }
+    for wanted in ["var<workgroup>", "workgroupBarrier()", "arrayLength(&"] if !source.contains(&string::from(wanted)) {
+        return 1;
     }
     0
 }

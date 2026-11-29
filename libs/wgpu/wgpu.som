@@ -400,10 +400,8 @@ impl Gpu {
         wgpu_surface_get_capabilities(surface, adapter, &mut capabilities);
         let formats = capabilities.formats as *WGPUTextureFormat;
         let mut format = *formats.at(0);
-        for i in 0..capabilities.format_count {
-            if *formats.at(i) == WGPUTextureFormat::BGRA8Unorm {
-                format = WGPUTextureFormat::BGRA8Unorm;
-            }
+        for i in 0..capabilities.format_count if *formats.at(i) == WGPUTextureFormat::BGRA8Unorm {
+            format = WGPUTextureFormat::BGRA8Unorm;
         }
         let mut gpu = Gpu { window, windowed: true, surface, format, ..Gpu::on(instance, adapter, device) };
         gpu.fit();
@@ -1171,42 +1169,34 @@ impl Gpu {
     /// The kernel whose source is `wgsl`, as far as it's been loaded.
     fn kernel_state(&self, wgsl: string) -> KernelState {
         let source = wgsl.c_str as *;
-        for cached in self.kernels.as_slice() {
-            if cached.source == source {
-                return cached.state;
-            }
+        for cached in self.kernels.as_slice() if cached.source == source {
+            return cached.state;
         }
         KernelState { loaded: false, pipeline: zeroed(), bindings: zeroed(), timed: false, queries: zeroed(), resolved: zeroed() }
     }
 
     fn keep_kernel(&mut self, wgsl: string, state: KernelState) {
         let source = wgsl.c_str as *;
-        for cached in self.kernels.as_slice_mut() {
-            if cached.source == source {
-                cached.state = state;
-                return;
-            }
+        for cached in self.kernels.as_slice_mut() if cached.source == source {
+            cached.state = state;
+            return;
         }
         self.kernels.push(Cached { source, state });
     }
 
     fn shader_state(&self, wgsl: string) -> ShaderState {
         let source = wgsl.c_str as *;
-        for cached in self.shaders.as_slice() {
-            if cached.source == source {
-                return cached.state;
-            }
+        for cached in self.shaders.as_slice() if cached.source == source {
+            return cached.state;
         }
         ShaderState { loaded: false, pipeline: zeroed(), bindings: zeroed() }
     }
 
     fn keep_shader(&mut self, wgsl: string, state: ShaderState) {
         let source = wgsl.c_str as *;
-        for cached in self.shaders.as_slice_mut() {
-            if cached.source == source {
-                cached.state = state;
-                return;
-            }
+        for cached in self.shaders.as_slice_mut() if cached.source == source {
+            cached.state = state;
+            return;
         }
         self.shaders.push(Cached { source, state });
     }
@@ -1469,10 +1459,8 @@ impl Bindings {
         let mut wanted: [u32; 11] = [0; 11];
         wanted[0] = fills;
         let bound = packing.bound.as_slice();
-        for k in 0..bound.len {
-            if k + 1 < 9 {
-                wanted[k + 1] = bound[k];
-            }
+        for k in 0..bound.len if k + 1 < 9 {
+            wanted[k + 1] = bound[k];
         }
         wanted[9] = bound.len as u32;
         wanted[10] = gpu.remade;
@@ -2197,10 +2185,8 @@ impl Painter {
         for code in 0..GLYPHS {
             for row in 0..GLYPH_H {
                 let bits = FONT[code * GLYPH_H + row];
-                for column in 0..GLYPH_W {
-                    if bits & (16 >> column as u8) != 0 {
-                        pixels[row * width + code * GLYPH_W + column] = 4294967295;
-                    }
+                for column in 0..GLYPH_W if bits & (16 >> column as u8) != 0 {
+                    pixels[row * width + code * GLYPH_W + column] = 4294967295;
                 }
             }
         }

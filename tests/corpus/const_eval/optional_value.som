@@ -1,9 +1,7 @@
 // expect: exit 42
 
 fn first_over(limit: i32) -> i32? {
-    for i in 0..100 {
-        if i * i > limit { return i; }
-    }
+    for i in 0..100 if i * i > limit { return i; }
     return none;
 }
 

@@ -13,10 +13,8 @@ fn corner(uv: Vec2) -> Vec4 {
 }
 
 fn first_band(uv: Vec2) -> f32 {
-    for i in 0..4 {
-        if uv.x < (i + 1) as f32 * 0.25 {
-            return i as f32;
-        }
+    for i in 0..4 if uv.x < (i + 1) as f32 * 0.25 {
+        return i as f32;
     }
     4.0
 }

@@ -4,10 +4,8 @@
 fn count(values: [i32; 4], over: i32) -> i32 {
     let is_over = (n: i32) => n > over;
     let mut found = 0;
-    for v in values {
-        if is_over(v) {
-            found = found + 1;
-        }
+    for v in values if is_over(v) {
+        found = found + 1;
     }
     found
 }
