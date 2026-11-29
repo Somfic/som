@@ -313,6 +313,36 @@ impl Prover<'_> {
         }
     }
 
+    /// Property `prop` of a `ty` that's at `base`, as `@after` names it: the place its body
+    /// reads, `file.open` of `prop is_open = .open`, or else what's at that name.
+    pub(crate) fn property_place(&mut self, base: Value<Place>, mut ty: som_typeck::TypeId, prop: &str) -> Option<Place> {
+        while let Ty::Ref { to, .. } = *self.typed.ty(ty) {
+            ty = to;
+        }
+        let named = base.clone().into_path().map(|(root, mut path)| {
+            path.push(prop.into());
+            Place::Path { root, path }
+        });
+        let Ty::Struct(owner, _) = *self.typed.ty(ty) else {
+            return named;
+        };
+        let read = self.names.props(owner, prop).first().and_then(|&def| match self.names.def(def).kind {
+            DefKind::Func(func) => Some(func),
+            _ => None,
+        });
+        let Some(func) = read else {
+            return named;
+        };
+        let (Some(body), Some(&this)) = (self.ast.funcs[func].body, self.names.params(func).first()) else {
+            return named;
+        };
+        let through = move |def: DefId| (def == this).then(|| base.clone());
+        match self.value_of(body, &through).and_then(|(value, _)| into_place(value)) {
+            Some(place) => Some(place),
+            None => named,
+        }
+    }
+
     /// The length of what `object` is: an array's, or `.len` of the variable or field it is.
     pub(crate) fn len_of(&mut self, object: Id<Expr>) -> Option<Value<Place>> {
         if let Some(len) = self.array_len(object) {

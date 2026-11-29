@@ -186,6 +186,8 @@ pub enum AfterChange {
     Add(i128),
     /// `len = 0`.
     Set(i128),
+    /// `is_open = false`.
+    Is(bool),
 }
 
 /// `T`, `T: Hash + Eq`, or a value parameter, `N: usize`.

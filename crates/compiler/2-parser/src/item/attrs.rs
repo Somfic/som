@@ -85,7 +85,8 @@ impl Parser<'_> {
     }
 
     /// `@after len + 1`, `@after len - 1`, `@after len = 0`: a property of `self`, and what it
-    /// is after a call. `@after len` alone: as it was.
+    /// is after a call. `@after is_open = false`: whether it holds. `@after len` alone: as it
+    /// was.
     fn parse_after(&mut self) -> Option<()> {
         self.advance();
         let prop = self.parse_ident("a property of `self`, like `len`")?;
@@ -100,8 +101,15 @@ impl Parser<'_> {
             }
         };
         self.advance();
+        // `@after is_open = false`.
+        if sign == 0 && (self.at(TokenKind::True) || self.at(TokenKind::False)) {
+            let truth = self.at(TokenKind::True);
+            self.advance();
+            self.wheres.after.push(som_ast::After { prop, change: som_ast::AfterChange::Is(truth) });
+            return Some(());
+        }
         let at = self.current_span();
-        self.expect(TokenKind::Int, "a number")?;
+        self.expect(TokenKind::Int, "a number, or `true` or `false`")?;
         let n: i128 = at.get_text().replace('_', "").parse().ok()?;
         let change = match sign {
             0 => som_ast::AfterChange::Set(n),
