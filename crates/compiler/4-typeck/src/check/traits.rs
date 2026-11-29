@@ -1148,11 +1148,19 @@ impl Checker<'_> {
         if let Ty::Ref { to, .. } = *self.u.get(base) {
             base = self.u.shallow(to);
         }
+        // Only the traits with a method of this name: asking whether `base` implements each
+        // of the others would be a search of every impl for each of them.
         let implemented = |c: &Self| -> Vec<DefId> {
-            (c.impls.iter())
-                .filter_map(|info| info.trait_)
-                .filter(|&t| c.implements(base, t))
-                .collect()
+            let mut traits: Vec<DefId> = Vec::new();
+            for t in c.impls.iter().filter_map(|info| info.trait_) {
+                if !traits.contains(&t)
+                    && c.trait_method(t, &method.name).is_some()
+                    && c.implements(base, t)
+                {
+                    traits.push(t);
+                }
+            }
+            traits
         };
         let traits: Vec<DefId> = match self.u.get(base).clone() {
             // Its bounds, what they require, `IndexMut`'s `Index`, and what blanket
