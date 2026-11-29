@@ -18,6 +18,7 @@ pub use api_diff::{
 };
 pub mod targets;
 mod tests;
+mod timings;
 mod tokens;
 pub mod toolchain;
 
@@ -136,7 +137,7 @@ fn check_passes(ast: Ast, options: &Options, passes: &mut Passes) -> Result<Chec
     let mut front = passes.front(ast)?;
     let mut mir = passes.back(&mut front)?.expect("no errors, so lowered");
     // Before the optimizer shakes out the shaders nothing uses.
-    let shaders = passes.shaders(&mut mir)?;
+    let shaders = timings::time("shaders", || passes.shaders(&mut mir))?;
     if options.test
         && let Some(tests) = mir.tests
     {
@@ -146,7 +147,7 @@ fn check_passes(ast: Ast, options: &Options, passes: &mut Passes) -> Result<Chec
         mir.funcs[tests].is_entry = true;
     }
     if !options.no_optimize {
-        som_optimize::optimize(&mut mir);
+        timings::time("optimize", || som_optimize::optimize(&mut mir));
     }
     // Tree shaking may have removed every function a library was declared for.
     let used: HashSet<&PathBuf> = mir
