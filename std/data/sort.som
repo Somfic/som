@@ -1,0 +1,132 @@
+/// `Item`s that can be put in order: any that compare. What `.sort()` needs of what it's
+/// given.
+pub trait Ordered<Item> {
+    fn less(a: &Item, b: &Item) -> bool;
+}
+
+impl<T: Compare> Ordered<T> for T {
+    fn less(a: &T, b: &T) -> bool = Compare::compare(a, b) == Ordering::Less;
+}
+
+/// Putting what's in a list, an array or a slice in order, in place. Stable: values alike
+/// keep the order they had.
+pub trait Sort: IndexMut {
+    /// Least first: `numbers.sort()`.
+    pub fn sort<O: Ordered<Self::Item>>(&mut self);
+
+    /// By what `key` says of each, least first: `people.sort(p => p.age)`. Each value's key
+    /// is worked out once.
+    pub fn sort<K: Compare, F: fn(&Self::Item) -> K>(&mut self, key: F);
+
+    /// Swaps the values at places `i` and `j`.
+    @where i < self.len && j < self.len, "places in it"
+    pub fn swap(&mut self, i: usize, j: usize);
+}
+
+impl<C: IndexMut> Sort for C {
+    fn sort<O: Ordered<C::Item>>(&mut self) {
+        let order = sorted_places(self.len, (a, b) => {
+            let x = self.get(a) else return false;
+            let y = self.get(b) else return false;
+            O::less(x, y)
+        });
+        put_in_order(self, &order);
+    }
+
+    fn sort<K: Compare, F: fn(&C::Item) -> K>(&mut self, key: F) {
+        let mut keys: List<K> = List::with_capacity(self.len);
+        for i in 0..self.len {
+            let value = self.get(i) else return;
+            keys.push(key(value));
+        }
+        let order = sorted_places(keys.len, (a, b) => {
+            let x = keys.get(a) else return false;
+            let y = keys.get(b) else return false;
+            Compare::compare(x, y) == Ordering::Less
+        });
+        put_in_order(self, &order);
+    }
+
+    fn swap(&mut self, i: usize, j: usize) = swap_places(self, i, j);
+}
+
+/// Swaps the values at places `i` and `j` of `values`, if both are in it.
+fn swap_places<C: IndexMut>(values: &mut C, i: usize, j: usize) {
+    if i == j {
+        return;
+    }
+    let a = values.get_mut(i) else return;
+    let a = a as *C::Item;
+    let b = values.get_mut(j) else return;
+    let b = b as *C::Item;
+    let held = a.take(0);
+    a.put(0, b.take(0));
+    b.put(0, held);
+}
+
+/// The place `i` of `places` holds, `0` past its end.
+fn place(places: &List<usize>, i: usize) -> usize = *(places.get(i) else &0);
+
+/// The places `0..count` in order by `less`, alike ones as they were: a merge sort, bottom
+/// up, of the places alone.
+fn sorted_places<F: fn(usize, usize) -> bool>(count: usize, less: F) -> List<usize> {
+    let mut order: List<usize> = List::with_capacity(count);
+    let mut merged: List<usize> = List::with_capacity(count);
+    for i in 0..count {
+        order.push(i);
+        merged.push(i);
+    }
+    let mut width: usize = 1;
+    while width < count {
+        let mut start: usize = 0;
+        while start < count {
+            let middle = (start + width).min(count);
+            let end = (start + 2 * width).min(count);
+            let (mut left, mut right, mut next) = (start, middle, start);
+            while next < end {
+                // From the right only if it's less: alike ones keep the left's first.
+                let take_right = left >= middle
+                    || (right < end && less(place(&order, right), place(&order, left)));
+                let slot = merged.get_mut(next) else return order;
+                if take_right {
+                    *slot = place(&order, right);
+                    right = right + 1;
+                } else {
+                    *slot = place(&order, left);
+                    left = left + 1;
+                }
+                next = next + 1;
+            }
+            start = end;
+        }
+        mem::swap(&mut order, &mut merged);
+        width = width * 2;
+    }
+    order
+}
+
+/// Moves `values`' values so place `k` holds what was at `order[k]`: each cycle of the
+/// order followed once, by swaps, so nothing is copied.
+fn put_in_order<C: IndexMut>(values: &mut C, order: &List<usize>) {
+    let mut done: List<bool> = List::with_capacity(order.len);
+    for _ in 0..order.len {
+        done.push(false);
+    }
+    for start in 0..order.len {
+        let first = done.get_mut(start) else return;
+        if *first {
+            continue;
+        }
+        let mut at = start;
+        loop {
+            let seen = done.get_mut(at) else return;
+            *seen = true;
+            let from = place(order, at);
+            if from == start {
+                break;
+            }
+            swap_places(values, at, from);
+            at = from;
+        }
+    }
+}

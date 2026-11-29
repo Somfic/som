@@ -168,6 +168,22 @@ impl Eq for string {
     }
 }
 
+/// Byte by byte, which for UTF-8 is by the characters' numbers; a text before any longer
+/// one it starts: `"app" < "apple"`.
+impl Compare for string {
+    fn compare(&self, other: &Self) -> Ordering {
+        let shared = .len.min(other.len);
+        let bytes = c::memcmp(.data as *, other.data as *, shared);
+        if bytes < 0 {
+            return Ordering::Less;
+        }
+        if bytes > 0 {
+            return Ordering::Greater;
+        }
+        if .len < other.len { Ordering::Less } else if .len > other.len { Ordering::Greater } else { Ordering::Equal }
+    }
+}
+
 /// C's text as som's: a copy. It's what lets `failure.at.function == "pick"` compare them.
 impl From<cstr> for string {
     fn from(text: cstr) -> Self = string::from_c(text);

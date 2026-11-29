@@ -1,0 +1,8 @@
+// expect: error Unproven
+
+/// `swap`'s places have to be known to be in it: of a `[i32; 2]`, `2` isn't.
+fn main() -> i32 {
+    let mut pair = [1, 2];
+    pair.swap(0, 2);
+    0
+}
