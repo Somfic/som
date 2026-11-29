@@ -4,7 +4,7 @@
 use som_ast::{Ast, Func, Id, Impl, TypeExpr};
 use som_resolve::{DefKind, Names};
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Stub {
     pub name: String,
     pub is_type: bool,

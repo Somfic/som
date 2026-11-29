@@ -5,7 +5,7 @@
 
 use crate::ty::TypeId;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub(crate) enum Ctor {
     Variant(usize),
     Bool(bool),
@@ -19,7 +19,7 @@ pub(crate) enum Ctor {
 }
 
 /// A pattern reduced to what decides which values it matches.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub(crate) enum Pat {
     /// `_`, or a name that binds.
     Wild,

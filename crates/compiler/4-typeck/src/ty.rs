@@ -8,7 +8,7 @@ use crate::unify::Unifier;
 /// Interned: equal types have equal ids.
 pub type TypeId = Id<Ty>;
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Ty {
     /// Unifies with anything, so one mistake doesn't cascade into more errors.
     Error,
@@ -83,7 +83,7 @@ pub enum Ty {
     Var(u32),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Value {
     Int(u128),
     Bool(bool),
@@ -94,7 +94,7 @@ pub enum Value {
 
 /// A call in a type with its arguments known, `channels(Alpha::Translucent)`: run while
 /// compiling for the value it stands for. Equal calls give the same value.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TypeCall {
     pub func: DefId,
     pub args: Vec<Value>,
@@ -236,7 +236,7 @@ impl Ty {
 /// added. The empty product is the constant.
 pub type Polynomial = std::collections::BTreeMap<Vec<TypeId>, u128>;
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct TypeTable {
     tys: Arena<Ty>,
     ids: HashMap<Ty, TypeId>,

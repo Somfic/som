@@ -11,7 +11,7 @@ use crate::{ArrayMethod, PointerMethod};
 
 /// How much a method call's receiver changes to be the method's `self`: of the methods
 /// sharing a name, the one changing it least is chosen.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum ReceiverCost {
     AsItIs,
     /// Borrowed as a `&`, or copied out of a reference.

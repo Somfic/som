@@ -5,7 +5,7 @@ use som_resolve::{DefKind, Names};
 
 use crate::ty::{TypeCall, Value};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
 pub enum ConstValue {
     Int(i128),
     Bool(bool),
@@ -14,7 +14,7 @@ pub enum ConstValue {
 }
 
 /// What's been worked out by running code while compiling.
-#[derive(Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 pub struct ConstValues {
     pub consts: HashMap<Id<som_ast::Const>, ConstValue>,
     /// What each call in a type gives: `4` for `@channels(Alpha::Translucent)`.

@@ -34,7 +34,7 @@ pub fn resolve(ast: &Ast) -> (Names, Vec<ResolveError>) {
 
 /// Name resolution kept, for a program loaded after it to continue from
 /// ([`resolve_after`]): the standard library's, done once.
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Resolved {
     pub names: Names,
     modules: Modules,
@@ -90,7 +90,7 @@ impl<'a> Resolver<'a> {
 }
 
 /// What kind of thing a path is expected to name. Decides where to look and which error to report.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq)]
 enum Expect {
     Value,
     Func,
@@ -113,7 +113,7 @@ impl Expect {
 
 /// What's known about each module, by index into `ast.modules`. Owned, so it's kept with
 /// [`Resolved`] for a program resolved after the standard library.
-#[derive(Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
 struct Modules {
     by_name: HashMap<Box<str>, usize>,
     /// Its functions, structs, traits, aliases and constants, by name.

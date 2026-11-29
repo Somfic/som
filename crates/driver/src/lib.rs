@@ -7,6 +7,7 @@ mod error;
 mod headers;
 mod imports;
 mod libraries;
+mod library;
 mod load;
 mod pipeline;
 pub mod stdlib;
@@ -29,6 +30,7 @@ pub use error::{Error, Warning};
 pub use headers::{libc_bindings, origins};
 pub use imports::{Importable, importable, locate};
 pub use libraries::{LibraryError, LibraryWarning, SameAsHeader};
+pub use library::Library;
 pub use load::{LoadError, load};
 pub use som_lexer::highlight;
 pub use tests::{FailedAt, Failure, Outcome, TestResult, TestRun, TestRunError, run_tests};
@@ -118,57 +120,34 @@ pub fn check(path: &Path, options: &Options) -> Result<Checked, Failed> {
     check_loaded(ast, options)
 }
 
-/// The standard library, loaded and checked once for a system, for programs to be checked
-/// after it ([`check_on`]) without checking it again.
-pub struct Library {
-    ast: som_ast::Ast,
-    resolved: som_resolve::Resolved,
-    typeck: som_typeck::Base,
-    toolchain: toolchain::Toolchain,
-}
-
-impl Library {
-    /// The standard library for `options`' system.
-    pub fn check(options: &Options) -> Result<Library, Failed> {
-        let failed = |errors: Vec<Error>| Failed {
-            errors,
-            warnings: Vec::new(),
-        };
-        let (mut ast, errors) = timings::time("load std", || load::load_std(&options.toolchain));
-        if !errors.is_empty() {
-            return Err(failed(errors.into_iter().map(Error::Load).collect()));
-        }
-        ast.settle_enum_value_params();
-        let (resolved, errors) = timings::time("resolve std", || som_resolve::resolve_unit(&ast));
-        if !errors.is_empty() {
-            return Err(failed(errors.into_iter().map(Error::Resolve).collect()));
-        }
-        let pointer_bytes = options.toolchain.target.pointer_bytes();
-        let (_, errors, typeck) = timings::time("typecheck std", || {
-            pipeline::typecheck_unit_rounds(&ast, &resolved.names, pointer_bytes, pipeline::Rounds::Keep)
-        });
-        if !errors.is_empty() {
-            return Err(failed(errors));
-        }
-        Ok(Library {
-            ast,
-            resolved,
-            typeck: typeck.expect("kept"),
-            toolchain: options.toolchain.clone(),
-        })
-    }
-}
-
 /// Like [`check`], with the standard library from `library`, checked for the same system.
 pub fn check_on(path: &Path, options: &Options, library: &Library) -> Result<Checked, Failed> {
-    debug_assert_eq!(library.toolchain.target, options.toolchain.target);
-    let (ast, errors) = timings::time("load", || load::load_on(&library.ast, path, &options.toolchain));
+    let (ast, errors) = load_on_library(library, path, &options.toolchain);
     if !errors.is_empty() {
         return Err(Failed {
             errors: errors.into_iter().map(Error::Load).collect(),
             warnings: Vec::new(),
         });
     }
+    check_loaded_on(ast, options, library)
+}
+
+/// Loads the program at `path` after `library`'s standard library, as [`load`] would load it.
+pub fn load_on_library(
+    library: &Library,
+    path: &Path,
+    toolchain: &toolchain::Toolchain,
+) -> (som_ast::Ast, Vec<LoadError>) {
+    debug_assert_eq!(library.toolchain.target, toolchain.target);
+    timings::time("load", || load::load_on(&library.ast, path, toolchain))
+}
+
+/// Like [`check_loaded`], for a program loaded by [`load_on_library`].
+pub fn check_loaded_on(
+    ast: som_ast::Ast,
+    options: &Options,
+    library: &Library,
+) -> Result<Checked, Failed> {
     let mut passes = Passes::new(options, OnError::Stop);
     passes.library = Some(library);
     match check_passes(ast, options, &mut passes) {

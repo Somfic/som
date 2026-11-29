@@ -145,7 +145,7 @@ pub fn member_holds(
     checker.member_holds_in(typed.impls.clone(), func, receiver)
 }
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Signature {
     pub params: Vec<TypeId>,
     pub ret: TypeId,
@@ -153,7 +153,7 @@ pub struct Signature {
 
 /// What an anonymous function takes and gives, and what it captures of the variables around
 /// it: all in terms of the type parameters of `owner`, the function it's in.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct ClosureSig {
     pub owner: Option<Id<som_ast::Func>>,
     pub params: Vec<TypeId>,
@@ -167,7 +167,7 @@ pub struct ClosureSig {
 /// What a closure captures: a variable, or the part of one it reads, `g.camera`, when the
 /// variable doesn't copy and the part does (or is all it reads). Copied if it copies, and
 /// lent otherwise.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Capture {
     pub def: DefId,
     /// The fields from the variable to what's captured: none for the variable itself.
@@ -178,6 +178,7 @@ pub struct Capture {
     pub expr: Option<Id<Expr>>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Typed {
     pub table: TypeTable,
     exprs: Vec<TypeId>,
@@ -210,7 +211,7 @@ pub struct Typed {
 }
 
 /// Holds no inference variables, so it moves into `Typed` as is.
-#[derive(Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
 pub(crate) struct Records {
     /// Each value parameter of a plain enum's type → its first variant: what lowering stands
     /// in for it, generic code being lowered once with stand-ins for the borrow checker.
@@ -278,14 +279,14 @@ pub(crate) struct Records {
 
 /// A field every variant of an enum has, by the same name and type. It's reached without a
 /// `match` and stored outside the variants, in the same place for all.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct CommonField {
     pub name: Box<str>,
     /// Where it is in each variant's fields, as an index into the enum's payload.
     pub payload: Vec<usize>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Receiver {
     /// `a.len()` for `fn len(self: &List)` is `(&a).len()`.
     Borrow { mutable: bool },
@@ -297,7 +298,7 @@ pub enum Receiver {
 
 /// The `fail …` arms of a `match` on a `T!`: what's covered, for checking once what it can
 /// fail with is worked out.
-#[derive(Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 pub struct FailureArms {
     /// An arm matching any failure: `fail e`, `fail _`, `_`.
     pub catch_all: bool,
@@ -309,7 +310,7 @@ pub struct FailureArms {
 }
 
 /// What a `fail …` pattern matches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failed {
     /// `fail e`: any failure, `e` the `Error`.
     Any,
@@ -318,7 +319,7 @@ pub enum Failed {
     Of(DefId),
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 pub struct PatternInfo {
     /// Matched against a `T!`, it matches the `T` held: `5` against an `i32!`. Before
     /// `unwraps`, as a `T?!` holds an optional.
@@ -336,7 +337,7 @@ pub struct PatternInfo {
     pub by_ref: Option<bool>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Loop {
     Range,
     Elements {
@@ -350,7 +351,7 @@ pub enum Loop {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Take {
     /// Of an array it owns whose elements copy, or of one it borrows.
     Copy,
@@ -360,7 +361,7 @@ pub enum Take {
     RefMut,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Start {
     /// `for x in list.iter()`.
     Itself,

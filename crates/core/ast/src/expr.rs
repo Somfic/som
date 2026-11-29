@@ -1,6 +1,6 @@
 use crate::{Id, Ident, Path, TypeExpr};
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub enum Expr {
     Hole,
     /// `f32` in `@if T == f32`. Only a primitive: a name, `T` or `Point`, is an
@@ -128,20 +128,20 @@ pub enum Expr {
     },
 }
 
-#[derive(Clone, Copy)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy)]
 pub enum Part {
     /// An `Expr::Str`.
     Text(Id<Expr>),
     Value(Id<Expr>),
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Arm {
     pub pattern: Id<Pattern>,
     pub body: Id<Expr>,
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub enum Pattern {
     Wildcard,
     /// A bare name that's one of an enum's variants, like `Empty`, is that variant instead;
@@ -165,7 +165,7 @@ pub enum Pattern {
     },
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub enum PatternFields {
     Unit,
     Tuple(Vec<Id<Pattern>>),
@@ -176,7 +176,7 @@ pub enum PatternFields {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BinOp {
     Add,
     Subtract,
@@ -200,7 +200,7 @@ pub enum BinOp {
     ShiftRight,
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub enum Stmt {
     Use(crate::Use),
     /// Its value can't name the function's locals.

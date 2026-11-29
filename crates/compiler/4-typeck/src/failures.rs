@@ -23,7 +23,7 @@ use crate::ty::{Ty, TypeId};
 
 /// What something can fail with: values of these structs and enums, or with `anything`,
 /// values of types not known here too.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct FailSet {
     pub kinds: BTreeSet<DefId>,
     pub anything: bool,
@@ -59,7 +59,7 @@ impl FailSet {
 }
 
 /// What each function giving a `T!` fails with: what it says, or what was worked out.
-#[derive(Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 pub struct Failures {
     pub sets: HashMap<Id<Func>, FailSet>,
     /// The functions saying what they fail with.

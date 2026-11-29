@@ -2,7 +2,7 @@ use std::ops::Index;
 
 use som_base::{Arena, Id, Span};
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Nodes<T> {
     nodes: Arena<T>,
     spans: Vec<Span>,

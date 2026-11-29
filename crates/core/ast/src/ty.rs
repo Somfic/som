@@ -1,6 +1,6 @@
 use crate::{BinOp, Id, Ident, Path};
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub enum TypeExpr {
     Unit,
     Primitive(Primitive),

@@ -5,4 +5,5 @@ edition = "2024"
 description = "Shared infrastructure: sources, spans, arenas, diagnostics"
 
 [dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
 owo-colors = "4.2.3"

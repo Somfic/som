@@ -12,7 +12,7 @@ use som_base::diagnostics::closest_match;
 use som_base::message::{Message, code};
 use som_base::{Diagnostic, Fix, Label, Span, msg};
 
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub enum Unused {
     /// `x == 5;`, with the statement as an assignment: `x = 5`.
     Comparison(String),
@@ -21,7 +21,7 @@ pub enum Unused {
     Failure,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotForC {
     Optional,
     Reference,

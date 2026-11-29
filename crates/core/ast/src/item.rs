@@ -1,7 +1,7 @@
 use crate::{Expr, Id, Ident, Path, Span, TypeExpr};
 use std::path::PathBuf;
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub enum Item {
     Func(Id<Func>),
     Struct(Id<Struct>),
@@ -15,7 +15,7 @@ pub enum Item {
 
 /// Its value is made of literals, operators, casts, other constants and arrays or structs of
 /// those; each use stands for it.
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Const {
     pub doc: Option<String>,
     pub visibility: Visibility,
@@ -37,7 +37,7 @@ impl Const {
 
 /// `mod`: its module, the folder it's in. Private: its own file, and for a field, method or
 /// property also its type's `impl` blocks, wherever they are.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Visibility {
     #[default]
     Private,
@@ -45,7 +45,7 @@ pub enum Visibility {
     Public,
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Alias {
     pub doc: Option<String>,
     pub visibility: Visibility,
@@ -59,13 +59,13 @@ pub struct Alias {
 }
 
 /// `pub use Vec3::{mix, clamp};` among an impl block's members.
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct MethodUse {
     pub from: Path,
     pub names: Vec<Ident>,
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Use {
     pub path: Path,
     /// `pub use som::collections;`: whoever sees this module sees what it uses too, as if
@@ -74,7 +74,7 @@ pub struct Use {
 }
 
 /// Linked from `library`, or from libc when no library is named.
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Extern {
     /// From `extern` to the closing `}` or `;`, not counting a `use` before it.
     pub span: Span,
@@ -89,7 +89,7 @@ pub struct Extern {
     pub funcs: Vec<Id<Func>>,
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Impl {
     pub target: Path,
     pub target_args: Vec<Id<TypeExpr>>,
@@ -109,7 +109,7 @@ pub struct Impl {
     pub close: som_base::Span,
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Trait {
     pub doc: Option<String>,
     pub visibility: Visibility,
@@ -126,20 +126,20 @@ pub struct Trait {
     pub methods: Vec<Id<Func>>,
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct AssocType {
     pub doc: Option<String>,
     pub name: Ident,
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct TraitAlias {
     pub doc: Option<String>,
     pub name: Ident,
     pub ty: Id<TypeExpr>,
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Func {
     pub doc: Option<String>,
     /// A trait's methods, and its implementations', are as visible as the trait.
@@ -183,20 +183,20 @@ pub struct Func {
 }
 
 /// `@require i < self.len, "a position in it"`: the reason is for error messages.
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Where {
     pub condition: Id<Expr>,
     pub reason: Option<Box<str>>,
 }
 
 /// `@effect .len += 1` on `push`: what a property of `self` is after a call, from what it was.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Effect {
     pub prop: Ident,
     pub change: EffectChange,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EffectChange {
     /// `len + 1`, `len - 1`: as much more. `len` alone, as it was, is 0 more.
     Add(i128),
@@ -214,7 +214,7 @@ pub enum EffectChange {
 }
 
 /// `T`, `T: Hash + Eq`, or a value parameter, `N: usize`.
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Generic {
     pub name: Ident,
     pub ty: Option<Id<TypeExpr>>,
@@ -227,7 +227,7 @@ pub struct Generic {
 }
 
 /// A trait a generic parameter has to implement: `Hash`, or `Call<&I::Item, bool>`.
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Bound {
     pub trait_: Path,
     /// What's left out is the trait's default.
@@ -243,7 +243,7 @@ pub struct Bound {
 }
 
 /// What a bound is on: the parameter itself, `T: Eq`, or each of its fields.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BoundOn {
     #[default]
     Type,
@@ -268,7 +268,7 @@ impl Bound {
     }
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Param {
     pub name: Ident,
     pub ty: Option<Id<TypeExpr>>,
@@ -278,7 +278,7 @@ pub struct Param {
     pub mutable: bool,
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Struct {
     pub doc: Option<String>,
     pub visibility: Visibility,
@@ -332,7 +332,7 @@ impl Struct {
     }
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Variant {
     pub doc: Option<String>,
     pub name: Ident,
@@ -344,14 +344,14 @@ pub struct Variant {
     pub fields: Vec<Field>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VariantKind {
     Unit,
     Tuple,
     Named,
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Field {
     pub doc: Option<String>,
     /// A variant's fields are as visible as the enum.
