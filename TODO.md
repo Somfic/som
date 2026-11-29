@@ -263,3 +263,24 @@ Found making `Color<N, S: ColorSpace>`, with `LinearColor` for light; each worke
 - [ ] A name two `use`s bring in is picked silently: with `use som::gpu;` and `use wgpu;`,
       `Shader::empty()` went to `som::gpu`'s (then named `Shader`, now `Compiled`) and said
       "cannot find function `Shader::empty`". Say it's ambiguous, and where each comes from.
+
+## Calls in types (2026-11-29, see docs/compile-time-code.md §4.4b)
+
+`Vector<@channels(A), f32>`, `[T; @f(N)]`: done, and `Color<Translucent>` is built on it.
+- [ ] The prover doesn't know what a call in a type gives: in generic code, `cells[0]` of an
+      `[i32; @double(N)]` is unproven ("the array's length, `@double(N)`, isn't known here"),
+      though `@double(N) >= 1` always. Use the function's `@fact result >= …`, or what it gives
+      for each variant of an enum argument. `Color` works around it by writing each channel in
+      a per-instance region.
+- [ ] A condition with a call isn't settled where a member is used: a member under
+      `@if i < channels(A)` is "can't tell `rgb` is there" even for a known `A`. Only
+      comparisons settle now; `Color` writes `(i < 3) || A == Alpha::Translucent`.
+- [ ] A constant in a generic impl block, `@const N = channels(A);`, isn't allowed ("one value
+      for every `A`"); one worked out per instance would read better than repeating the call.
+- [ ] Calls can't be given type arguments (`@f<T>(…)`), and a generic function can't be called
+      in a type.
+- [ ] An error while a call in a type runs uses a constant's wording ("this constant …"), with
+      the call only in the trace.
+- [ ] The editor knows nothing of them: no completion or hover on `@f(…)` in a type.
+- [ ] MIR's display has `Ty::Call` as unreachable, and lowering takes one as not concrete: fine
+      while every call is worked out before lowering, but an unexplained panic if one isn't.
