@@ -1,19 +1,19 @@
-version 0.2.0
+version 0.3.0
 source builtins.som 844dcabd8c95d184
 source data/array.som 224d5fa7904f7a1e
 source data/char.som 6c299e76435850be
 source data/color.som ed959bbe41a84968
 source data/list.som a26322cbb3505e9c
-source data/map.som 25cf2513f967832f
+source data/map.som 5725ef1b670c607a
 source data/matrix.som a6f2fb702170592b
 source data/queue.som b8963868ae8f56a5
 source data/set.som 5df5b3864267ba86
-source data/sort.som e13d4a5fb4c03393
-source data/string.som 8a2a6b398b5fb8b1
+source data/sort.som 09bc7ef3b235933f
+source data/string.som 6e526eb99c38138a
 source data/vector.som 1defd91a2d0bd88b
 source error.som 3c1e85188573dd47
-source gpu/gpu.som 100d08c746ee8a0c
-source hash.som 3ca8487ac5f6c8f2
+source gpu/gpu.som 5633090055f3cbd8
+source hash.som 1e31cf495dcd001c
 source io/env.som 509c896fdc6f6aef
 source io/error.som b3743865a8827f57
 source io/file.som c2dcda6534457a92
@@ -36,7 +36,7 @@ source parse.som d4b7aa77eeeb67fa
 source prelude.som 84cd0e0d7bc1c583
 source random.som aecf969be6e57628
 source testing.som 5f822c9b50ff8926
-source traits.som 878f5cd21c8e0639
+source traits.som a42ec6f8ecccb612
 source wgsl/wgsl.som 5d55088bf47ca43d
 mod som
 pub enum Os { Linux, MacOs, Windows, Web }
@@ -339,6 +339,9 @@ pub trait One {
 pub trait Add<Other, Output> {
     pub fn add<Self: Add, Other, Output>(self: &Self, other: &Other) -> Output
 }
+pub trait AddTo<Other> {
+    pub fn add_to<Self: AddTo, Other>(self: &mut Self, other: &Other)
+}
 pub trait Subtract<Other, Output> {
     pub fn subtract<Self: Subtract, Other, Output>(self: &Self, other: &Other) -> Output
 }
@@ -420,11 +423,11 @@ pub struct Vertex<S> { pub position: Vector<4, f32>, pub passed: S }
 pub fn shader<F>(entry: F) -> string
 pub fn kernel<F>(entry: F) -> string
 pub fn each_uniform<U, F: fn(usize, cstr, Uniform)>(uniforms: &U, set: F)
-pub struct Shader<U> { pub wgsl: string }
-impl Shader {
-    pub fn fragment<U, P: Pixel, F: fn(Fragment, &U) -> P>(entry: F) -> Shader<U>
-    pub fn closure<U>(entry: &U) -> Shader<U>
-    pub fn each<U, F: fn(usize, cstr, Uniform)>(self: &Shader<U>, uniforms: &U, set: F)
+pub struct Compiled<U> { pub wgsl: string }
+impl Compiled {
+    pub fn fragment<U, P: Pixel, F: fn(Fragment, &U) -> P>(entry: F) -> Compiled<U>
+    pub fn closure<U>(entry: &U) -> Compiled<U>
+    pub fn each<U, F: fn(usize, cstr, Uniform)>(self: &Compiled<U>, uniforms: &U, set: F)
 }
 pub struct Buffer<T> { pub id: u32, pub len: usize }
 pub struct Reading<T> { pub id: u32, pub len: usize, pub taken: bool }
