@@ -1488,3 +1488,30 @@
  }
 ```
 
+## v0.3.0
+
+### `som::gpu`
+
+```diff
+- pub struct Shader<U> { pub wgsl: string }
++ pub struct Compiled<U> { pub wgsl: string }
+-impl Shader {
+-    pub fn fragment<U, P: Pixel, F: fn(Fragment, &U) -> P>(entry: F) -> Shader<U>
+-    pub fn closure<U>(entry: &U) -> Shader<U>
+-    pub fn each<U, F: fn(usize, cstr, Uniform)>(self: &Shader<U>, uniforms: &U, set: F)
+-}
++impl Compiled {
++    pub fn fragment<U, P: Pixel, F: fn(Fragment, &U) -> P>(entry: F) -> Compiled<U>
++    pub fn closure<U>(entry: &U) -> Compiled<U>
++    pub fn each<U, F: fn(usize, cstr, Uniform)>(self: &Compiled<U>, uniforms: &U, set: F)
++}
+```
+
+### `som`
+
+```diff
++pub trait AddTo<Other> {
++    pub fn add_to<Self: AddTo, Other>(self: &mut Self, other: &Other)
++}
+```
+
