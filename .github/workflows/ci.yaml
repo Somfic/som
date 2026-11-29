@@ -29,6 +29,94 @@ jobs:
 
       - run: cargo test
 
+  # What a pull request changes in what std lets others use, compared with the code of the
+  # branch it's into, as a comment on it and in the job summary.
+  api:
+    name: api changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      API: std
+      BASE: ${{ github.base_ref }}
+      PR: ${{ github.event.pull_request.number }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the base branch has to be there
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: debug
+          save-if: false
+
+      - run: cargo build -p som-cli
+
+      - name: Work out what changed
+        run: |
+          som=./target/debug/som
+          out="$RUNNER_TEMP"
+
+          # The base branch's API, written by this som, so both are written the same way.
+          git worktree add "$out/base" "origin/$BASE"
+          "$som" api "$out/base/$API" > "$out/base-api.txt"
+
+          "$som" release changelog "$API" --file "$out/base-api.txt" > "$out/changes.md"
+
+          # Version 1.0.0 so that removing or changing something is a major bump, not a minor one.
+          next=$("$som" release bump "$API" --file "$out/base-api.txt" --dry --from 1.0.0)
+          case "$next" in
+            2.*) kind="**Breaking:** something that others use was removed or changed." ;;
+            *) kind="Adds to what others use." ;;
+          esac
+
+          {
+            echo "<!-- som-api-changes -->"
+            echo "## API changes"
+            echo
+            echo "$kind"
+            echo
+            cat "$out/changes.md"
+          } > "$out/comment.md"
+
+          if [ -s "$out/changes.md" ]; then
+            cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No changes to the API." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Fork pull requests can't write to the repository, and have the summary instead.
+      - name: Comment
+        continue-on-error: true
+        run: |
+          out="$RUNNER_TEMP"
+          marker="<!-- som-api-changes -->"
+          comments="repos/$GITHUB_REPOSITORY/issues"
+
+          # The comment from an earlier push, so there's one and it's the latest.
+          id=$(gh api "$comments/$PR/comments" --paginate \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
+
+          if [ -s "$out/changes.md" ]; then
+            body="$out/comment.md"
+          elif [ -n "$id" ]; then
+            printf '%s\n## API changes\n\nNone any more.\n' "$marker" > "$out/none.md"
+            body="$out/none.md"
+          else
+            exit 0
+          fi
+
+          if [ -n "$id" ]; then
+            gh api -X PATCH "$comments/comments/$id" -F body=@"$body" > /dev/null
+          else
+            gh api "$comments/$PR/comments" -F body=@"$body" > /dev/null
+          fi
+
   # `main` releases stable versions, `dev` releases alphas of the next one, with no binaries
   # attached. See ./action.
   release:
