@@ -1,0 +1,18 @@
+// expect: exit 42
+
+/// `trim`, `trim_start` and `trim_end`: without the spaces, tabs and line breaks at either
+/// end; text of only those trims to nothing, and text without them stays as it is.
+fn main() -> i32 {
+    let padded = "  \thello world \n";
+    if padded.trim() != "hello world" { return 1; }
+    if padded.trim_start() != "hello world \n" { return 2; }
+    if padded.trim_end() != "  \thello world" { return 3; }
+    if "   ".trim() != "" { return 4; }
+    if "".trim() != "" { return 5; }
+    let clean = "as is";
+    if clean.trim() != clean { return 6; }
+    if " é ".trim() != "é" { return 7; }
+    let lines = ["  a ", "b", "\n"];
+    let kept = lines.count(l => l.trim().len > 0);
+    kept as i32 + 40
+}

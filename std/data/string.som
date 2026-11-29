@@ -60,7 +60,6 @@ impl string {
         .data.take(index)
     }
 
-    /// The bytes from `start` up to `end`, copied; `none` if they aren't all there.
     /// Its characters, read from its UTF-8 bytes: `text.chars().count(c => c.is_digit())`.
     pub fn chars(&self) -> Chars = Chars { text: Share::share(self), at: 0 };
 
@@ -75,6 +74,7 @@ impl string {
         false
     }
 
+    /// The bytes from `start` up to `end`, copied; `none` if they aren't all there.
     pub fn slice(&self, start: usize, end: usize) -> Self? {
         if start > end || end > .len {
             return none;
@@ -82,6 +82,35 @@ impl string {
         let copy = string::with_len(end - start);
         c::memcpy(copy.data as *, .data.at(start) as *u8 as *, end - start);
         copy
+    }
+
+    /// Without the spaces, tabs and line breaks at its start and end: `"  hi\n".trim()` is
+    /// `"hi"`. The same text, shared, not copied, if there are none.
+    pub fn trim(&self) -> Self = self.trimmed(true, true);
+
+    /// Without the spaces, tabs and line breaks at its start.
+    pub fn trim_start(&self) -> Self = self.trimmed(true, false);
+
+    /// Without the spaces, tabs and line breaks at its end.
+    pub fn trim_end(&self) -> Self = self.trimmed(false, true);
+
+    fn trimmed(&self, start: bool, end: bool) -> Self {
+        let mut from: usize = 0;
+        let mut to = .len;
+        if start {
+            while from < to && .data.take(from).is_whitespace() {
+                from = from + 1;
+            }
+        }
+        if end {
+            while to > from && .data.take(to - 1).is_whitespace() {
+                to = to - 1;
+            }
+        }
+        if from == 0 && to == .len {
+            return Share::share(self);
+        }
+        self.slice(from, to) else string::with_len(0)
     }
 }
 
