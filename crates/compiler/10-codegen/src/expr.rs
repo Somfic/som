@@ -84,8 +84,32 @@ impl Emitter<'_> {
                 ty,
             } => self.intrinsic(f, *intrinsic, args, *ty),
             Rvalue::Call { func, args } => {
-                let args: Vec<String> = args.iter().map(|a| self.operand(f, a).text).collect();
-                Expr::atom(format!("{}({})", self.func_name(*func), args.join(", ")))
+                let callee = self.mir.func(*func);
+                let Some(c) = self.c_type(callee) else {
+                    let args: Vec<String> = args.iter().map(|a| self.operand(f, a).text).collect();
+                    return Expr::atom(format!("{}({})", self.func_name(*func), args.join(", ")));
+                };
+                // A pointer argument as the type C declares, and a pointer result back as
+                // som's: a `cstr` is C's `const char *`, a `*` its `const void *` or `FILE *`.
+                // C converts numbers to and from the prototype's types itself.
+                let args: Vec<String> = (args.iter().enumerate())
+                    .map(|(i, a)| {
+                        let ty = self.ty(self.operand_ty(f, a));
+                        let value = self.operand(f, a);
+                        match c.params.get(i) {
+                            Some(&param) if !same_pointer(param, &ty) => {
+                                format!("({param}){}", value.operand())
+                            }
+                            _ => value.text,
+                        }
+                    })
+                    .collect();
+                let call = format!("{}({})", self.func_name(*func), args.join(", "));
+                let ty = self.ty(callee.ret);
+                match self.is_unit(callee.ret) || same_pointer(c.returns, &ty) {
+                    true => Expr::atom(call),
+                    false => Expr::compound(format!("({ty}){call}")),
+                }
             }
             // An address is a `void*`: called as a pointer to a function of its type.
             Rvalue::CallIndirect { callee, args } => {
@@ -408,4 +432,11 @@ impl Emitter<'_> {
             _ => unreachable!("fields belong to structs and optionals"),
         }
     }
+}
+
+/// Whether a value of C type `som` goes as `c` without a cast: it isn't a pointer, which C
+/// converts itself, or it's the same pointer type.
+fn same_pointer(c: &str, som: &str) -> bool {
+    let bare = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    !c.contains('*') || bare(c) == bare(som)
 }

@@ -4,10 +4,12 @@
 #[macro_use]
 mod items;
 mod builtins;
+mod c_type;
 mod names;
 mod primitives;
 
 pub use builtins::{Builtin, Stage};
+pub use c_type::{CFunctionType, c_function_type, c_struct_tags};
 pub use items::{FailureField, LangFunc, LangStruct, LangTrait, LocationField};
 pub use names::*;
 pub use primitives::{FloatTy, IntTy, Primitive};

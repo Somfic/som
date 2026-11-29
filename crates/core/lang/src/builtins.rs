@@ -21,6 +21,7 @@ named_enum! {
         Fields = "@fields",
         PubFields = "@pub_fields",
         Ident = "@ident",
+        CType = "@c_type",
     }
 }
 
@@ -123,6 +124,11 @@ impl Builtin {
                  changing one ends. Above a function, of what it gives, `result`: \
                  `@fact result < .capacity`, checked at each `return`, known where what it \
                  gives is put in a variable."
+            }
+            Builtin::CType => {
+                "On a line above an extern function: its type as C declares it, \
+                 `@c_type(\"void *(void *, const void *, unsigned long)\")`, so the prototype \
+                 the C compiler sees is the C library's own. Written by the header importer."
             }
             Builtin::Requires => return None,
         })

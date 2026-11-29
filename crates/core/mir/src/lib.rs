@@ -222,6 +222,9 @@ pub struct Function {
     /// `None` for extern declarations.
     pub body: Option<Body>,
     pub link_name: Option<String>,
+    /// An extern's type as C declares it, `@c_type`: its prototype, and what each argument
+    /// and its result are cast to and from.
+    pub c_type: Option<String>,
     pub library: Option<PathBuf>,
     pub is_entry: bool,
     pub variadic: bool,

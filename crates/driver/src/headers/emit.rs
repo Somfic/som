@@ -267,6 +267,9 @@ impl<'a> Emitter<'a> {
                 Ok(text) => {
                     let doc = self.docs.write(&self.docs.of_member(decl), "    ");
                     functions.text.push_str(&doc);
+                    if let Some(c_type) = c.c_type(decl) {
+                        let _ = writeln!(functions.text, "    @c_type(\"{c_type}\")");
+                    }
                     self.note_origin(&som_name, decl);
                     let _ = writeln!(functions.text, "    {text}");
                 }

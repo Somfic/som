@@ -1,6 +1,7 @@
 use som_ast::{Extern, Func, Id, Span};
 use som_base::message::code;
 use som_base::msg;
+use som_lang::Builtin;
 use som_lexer::TokenKind;
 
 use super::signature;
@@ -53,6 +54,17 @@ impl Parser<'_> {
         )?;
         let mut funcs = Vec::new();
         while !self.at(TokenKind::CloseBrace) && !self.at_eof() {
+            let doc = self.doc_comment();
+            let c_type = match self.at_builtin(Builtin::CType) {
+                true => match self.parse_c_type() {
+                    Some(c_type) => Some(c_type),
+                    None => {
+                        self.recover(RecoveryLevel::Declaration);
+                        continue;
+                    }
+                },
+                false => None,
+            };
             self.visibility = self.parse_visibility();
             if !self.at_fn() {
                 self.error_missing(
@@ -62,7 +74,7 @@ impl Parser<'_> {
                 self.recover(RecoveryLevel::Declaration);
                 continue;
             }
-            match self.parse_extern_func() {
+            match self.parse_extern_func(doc, c_type) {
                 Some(id) => funcs.push(id),
                 None => self.recover(RecoveryLevel::Declaration),
             }
@@ -120,9 +132,42 @@ impl Parser<'_> {
         Some(self.parse_quoted())
     }
 
-    /// `fn name(params) -> Ret;`
-    fn parse_extern_func(&mut self) -> Option<Id<Func>> {
-        let doc = self.doc_comment();
+    /// `@c_type("int (const char *, ...)")`: the type C declares the function below with.
+    fn parse_c_type(&mut self) -> Option<Box<str>> {
+        let start = self.current_span();
+        self.advance();
+        self.expect(TokenKind::OpenParen, "`(` and the function's C type")?;
+        if !self.at(TokenKind::Text) {
+            self.error_expected(&[TokenKind::Text], "the function's C type, in quotes");
+            return None;
+        }
+        let (text, span) = self.parse_quoted();
+        self.expect(TokenKind::CloseParen, "`)` after the C type")?;
+        if som_lang::c_function_type(&text).is_none() {
+            self.error_at(
+                span,
+                msg!["not a C function type: ", code(&text)],
+                msg![
+                    "write what it returns, then its parameters' types, like ",
+                    code("int (const char *, ...)")
+                ],
+            );
+            return None;
+        }
+        if !self.at_fn() && !matches!(self.peek(), TokenKind::Pub) {
+            self.error_at(
+                self.span_from(&start),
+                msg![code("@c_type"), " is for an extern function"],
+                msg!["put it on the line above its ", code("fn")],
+            );
+            return None;
+        }
+        Some(text.into())
+    }
+
+    /// `fn name(params) -> Ret;`, with what's said above it.
+    fn parse_extern_func(&mut self, doc: Option<String>, c_type: Option<Box<str>>) -> Option<Id<Func>> {
+        let doc = doc.or_else(|| self.doc_comment());
         let visibility = std::mem::take(&mut self.visibility);
         let start = self.current_span();
         self.expect_fn("a function declaration")?;
@@ -144,6 +189,7 @@ impl Parser<'_> {
             params,
             returns,
             variadic,
+            c_type,
             ..signature(doc, visibility, name)
         };
         Some(self.ast.funcs.alloc(func, span))

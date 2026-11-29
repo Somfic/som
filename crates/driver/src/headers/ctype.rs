@@ -221,6 +221,84 @@ impl Converter {
         })
     }
 
+    /// The function's type as C declares it, with no typedefs left, so it can be declared
+    /// without the header: `void *(void *, const void *, unsigned long)`. `None` where a
+    /// prototype needs more than the C types themselves: a struct, union or enum passed by
+    /// value, an array, a function pointer behind a typedef.
+    pub fn c_type(&self, decl: &Value) -> Option<String> {
+        let signature = decl["type"]["qualType"].as_str()?;
+        let returns = self.c_spelling(return_type(signature)?)?;
+        let mut params = Vec::new();
+        for param in decl["inner"].as_array().into_iter().flatten() {
+            if param["kind"] == "ParmVarDecl" {
+                params.push(self.c_spelling(param["type"]["qualType"].as_str()?)?);
+            }
+        }
+        if decl["variadic"] == true {
+            params.push("...".into());
+        }
+        let params = match params.is_empty() {
+            true => "void".into(),
+            false => params.join(", "),
+        };
+        let text = format!("{returns} ({params})");
+        som_lang::c_function_type(&text).is_some().then_some(text)
+    }
+
+    /// `text` with each typedef replaced by what it names: `FILE *` is `struct __sFILE *`.
+    fn c_spelling(&self, text: &str) -> Option<String> {
+        const WORDS: &[&str] = &[
+            "const", "volatile", "signed", "unsigned", "char", "short", "int", "long", "float",
+            "double", "void", "_Bool", "struct", "__int128", "__builtin_va_list",
+        ];
+        const NULLABILITY: &[&str] =
+            &["_Nonnull", "_Nullable", "_Nullable_result", "_Null_unspecified"];
+        let mut text = without_restrict(text);
+        for _ in 0..32 {
+            let mut changed = false;
+            let mut out = String::new();
+            let mut rest = text.as_str();
+            while let Some(start) = rest.find(|c: char| c.is_ascii_alphabetic() || c == '_') {
+                out.push_str(&rest[..start]);
+                let word_len = rest[start..]
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .unwrap_or(rest.len() - start);
+                let word = &rest[start..start + word_len];
+                let after_struct = out.trim_end().ends_with("struct");
+                // Apple's nullability, which doesn't change the type.
+                if NULLABILITY.contains(&word) {
+                    rest = &rest[start + word_len..];
+                    continue;
+                }
+                match self.typedefs.get(word).filter(|u| *u != word) {
+                    Some(underlying) if !after_struct => {
+                        // A typedef of a function pointer or an array only reads right whole.
+                        if (underlying.contains('(') || underlying.contains('['))
+                            && text.trim() != word
+                        {
+                            return None;
+                        }
+                        out.push_str(&without_restrict(underlying));
+                        changed = true;
+                    }
+                    _ if after_struct || WORDS.contains(&word) => out.push_str(word),
+                    _ => return None,
+                }
+                rest = &rest[start + word_len..];
+            }
+            out.push_str(rest);
+            text = out;
+            if !changed {
+                break;
+            }
+        }
+        // A struct is only declared, `struct tag;`: C can point to it, not pass it.
+        let by_value = text.contains("struct ") && !text.contains('*');
+        let unsure = text.contains('[') || text.contains("union ") || text.contains("enum ");
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!by_value && !unsure).then(|| text.replace("( ", "(").replace(" )", ")"))
+    }
+
     /// `pub fn name(a: i32, b: &str) -> f32;`
     pub fn function(&mut self, decl: &Value, name: &str) -> Result<String, String> {
         // Everything a header declares is there to be used: `pub`.

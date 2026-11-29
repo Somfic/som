@@ -142,6 +142,8 @@ pub struct Func {
     /// The extern symbol, when that isn't its name: som's `init_window` is raylib's
     /// `InitWindow`. Worked out while checking.
     pub link_name: Option<Box<str>>,
+    /// `@c_type("int (const char *, ...)")` on an extern: its type as C declares it.
+    pub c_type: Option<Box<str>>,
     /// Worked out while checking.
     pub library: Option<PathBuf>,
     /// A signature implementations follow, not a function of its own.

@@ -82,7 +82,8 @@ pub struct Options {
     /// so the file is checked as part of the program.
     pub opened: Option<PathBuf>,
     /// Leave the MIR as lowering made it, once constants are worked out: no folding, and
-    /// nothing unused removed. To see what the program is before the optimizer changes it.
+    /// nothing unused removed. The corpus runs this way with `SOM_NO_OPTIMIZE` set, to show
+    /// the optimizer changes no program's behaviour.
     pub no_optimize: bool,
     /// Check for every system, as warnings, the way an editor shows a program; otherwise
     /// only for the toolchain's target, where what it can't do is an error.
