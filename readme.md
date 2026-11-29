@@ -137,11 +137,11 @@ print(describe(&Point { x: 1, y: 2 }));   // x: 1
 Shaders are written in som and compiled to WGSL while compiling. A closure can be a shader:
 what it captures becomes its uniforms.
 
-```som
+```som live
 use wgpu;
 
-let mut gpu = wgpu::Gpu::open("waves", 800, 450);
-let mut background = wgpu::Shader::empty();
+let mut gpu = Gpu::open("waves", 800, 450);
+let mut background = Shader::empty();
 while gpu.frame() {
     let time = gpu.time();
     // Runs on the GPU, once per pixel; `time` is sent along each frame.
