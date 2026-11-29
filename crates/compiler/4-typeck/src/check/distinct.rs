@@ -41,7 +41,9 @@ impl Checker<'_> {
 
     fn replaced(&mut self, ty: TypeId, from: TypeId, to: TypeId) -> TypeId {
         let ty = self.u.normalize(ty);
-        if ty == from {
+        // Alike rather than equal: what it's made like can have a call in a type not worked
+        // out yet, `Vector<@channels(A), f32>`, so not be known in full this round.
+        if ty == from || self.alike(ty, from) {
             return to;
         }
         let replaced = match self.u.get(ty).clone() {
@@ -108,7 +110,8 @@ impl Checker<'_> {
         let result = self.binary(id, op, l, r);
         let inner_norm = self.u.normalize(inner);
         let result_norm = self.u.normalize(result);
-        Some(if result_norm == inner_norm {
+        // Alike, as in `replaced`: the type it's made like may not be known in full this round.
+        Some(if result_norm == inner_norm || self.alike(result_norm, inner_norm) {
             ty
         } else {
             result
@@ -123,7 +126,7 @@ impl Checker<'_> {
             _ => self.negate_impl(id, inner).unwrap_or(self.u.table.error),
         };
         let (a, b) = (self.u.normalize(negated), self.u.normalize(inner));
-        Some(if a == b { distinct } else { negated })
+        Some(if a == b || self.alike(a, b) { distinct } else { negated })
     }
 
     /// Whether `from as to` converts between a distinct type and the type it's made like, or

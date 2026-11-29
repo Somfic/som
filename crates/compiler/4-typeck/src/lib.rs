@@ -183,6 +183,9 @@ pub struct Typed {
 /// Holds no inference variables, so it moves into `Typed` as is.
 #[derive(Default)]
 pub(crate) struct Records {
+    /// Each value parameter of a plain enum's type → its first variant: what lowering stands
+    /// in for it, generic code being lowered once with stand-ins for the borrow checker.
+    pub(crate) first_variants: HashMap<DefId, DefId>,
     /// Field types of each struct; for an enum, every variant's fields, one after another.
     pub(crate) structs: Vec<Vec<TypeId>>,
     pub(crate) common: Vec<Vec<CommonField>>,
@@ -581,6 +584,12 @@ impl Typed {
     /// struct, a block.
     pub fn chosen_arm(&self, stmt: Id<Stmt>) -> Option<Id<Expr>> {
         self.records.chosen_arms.get(&stmt).copied()
+    }
+
+    /// Value parameter `param`'s first variant, if its type is a plain enum: `Opaque` of
+    /// `A: Alpha`.
+    pub fn first_variant(&self, param: DefId) -> Option<DefId> {
+        self.records.first_variants.get(&param).copied()
     }
 
     pub fn is_per_instance(&self, func: Id<Func>) -> bool {

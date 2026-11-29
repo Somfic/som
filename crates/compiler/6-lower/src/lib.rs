@@ -255,10 +255,15 @@ impl<'a> Lowerer<'a> {
     }
 
     /// A struct of its own with nothing in it, copied only if `param` has to be `Copy`; for a
-    /// value parameter, `1`.
+    /// value parameter, `1`, or of an enum's type its first variant, so a call in a type given
+    /// it can be worked out, `@channels(A)`.
     fn stand_in(&mut self, param: DefId) -> TypeId {
         if self.names.is_value_param(param) {
-            return self.mir.types.intern(Ty::Value(Value::Int(1)));
+            let value = match self.typed.first_variant(param) {
+                Some(variant) => Value::Variant(variant),
+                None => Value::Int(1),
+            };
+            return self.mir.types.intern(Ty::Value(value));
         }
         let ty = self.mir.types.intern(Ty::Struct(param, Vec::new()));
         if !self.mir.has_struct(param, &[]) {
