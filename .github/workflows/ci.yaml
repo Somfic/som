@@ -35,7 +35,7 @@ jobs:
 
       # What each corpus program exited with, by its generated C (see tests/src/cache.rs), so
       # one whose C hasn't changed isn't compiled and run again. The latest run's is restored.
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/som-corpus-cache
           key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
@@ -51,7 +51,7 @@ jobs:
         if: always()
         run: find "$RUNNER_TEMP/som-corpus-cache" -type f -mtime +14 -delete 2>/dev/null || true
 
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         if: always()
         with:
           path: ${{ runner.temp }}/som-corpus-cache
