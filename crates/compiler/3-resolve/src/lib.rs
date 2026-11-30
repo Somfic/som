@@ -57,11 +57,79 @@ pub fn resolve_after(ast: &Ast, base: &Resolved) -> (Names, Vec<ResolveError>) {
 
 /// [`resolve_after`], keeping what's needed to resolve more after this unit too: a library's,
 /// after the standard library and the libraries it uses.
-pub fn resolve_unit_after(ast: &Ast, base: &Resolved) -> (Resolved, Vec<ResolveError>) {
+pub fn resolve_unit_after<'a>(ast: &'a Ast, base: &'a Resolved) -> (Resolved, Vec<ResolveError>) {
     let mut names = base.names.clone();
     names.grow(ast);
     let resolver = Resolver::new(ast, names, base.modules.clone(), base.mark);
     resolver.run(Some(base))
+}
+
+/// A `@for` over a generic `T`, and what's seen where it's written, as names: what a unit
+/// loaded later resolves the copies for its own structs in.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+pub(crate) struct Site {
+    pub of: SiteOf,
+    module: usize,
+    scopes: Vec<Vec<(Box<str>, DefId)>>,
+    block_imports: Vec<(usize, usize)>,
+    type_params: Vec<(Box<str>, DefId)>,
+    block_types: Vec<(Box<str>, DefId)>,
+    owner: Option<DefId>,
+    const_depth: Option<usize>,
+    closures: Vec<(som_ast::Id<som_ast::Expr>, usize)>,
+}
+
+/// Where a `@for` over a generic `T` is written, which says where its copies are.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy)]
+pub(crate) enum SiteOf {
+    /// Among statements: `Ast::per_type`.
+    Stmts(som_ast::Id<som_ast::Stmt>),
+    /// Among a constructor's fields: `Ast::per_type_constructs`.
+    Fields(som_ast::Id<som_ast::Expr>),
+    /// Among a `match`'s arms: `Ast::per_type_matches`.
+    Arms(som_ast::Id<som_ast::Expr>),
+}
+
+impl<'a> Context<'a> {
+    /// What's seen here, as a [`Site`] for `of`.
+    fn site(&self, of: SiteOf) -> Site {
+        let owned = |names: &[(&str, DefId)]| -> Vec<(Box<str>, DefId)> {
+            names.iter().map(|&(n, d)| (n.into(), d)).collect()
+        };
+        Site {
+            of,
+            module: self.module,
+            scopes: (self.scopes.iter())
+                .map(|scope| scope.iter().map(|(&n, &d)| (n.into(), d)).collect())
+                .collect(),
+            block_imports: self.block_imports.clone(),
+            type_params: owned(&self.type_params),
+            block_types: owned(&self.block_types),
+            owner: self.owner,
+            const_depth: self.const_depth,
+            closures: self.closures.clone(),
+        }
+    }
+
+    /// Where `site` was written, as it was seen there.
+    fn at(site: &'a Site) -> Context<'a> {
+        let borrowed = |names: &'a [(Box<str>, DefId)]| -> Vec<(&'a str, DefId)> {
+            names.iter().map(|(n, d)| (&**n, *d)).collect()
+        };
+        Context {
+            module: site.module,
+            scopes: (site.scopes.iter())
+                .map(|scope| scope.iter().map(|(n, d)| (&**n, *d)).collect())
+                .collect(),
+            block_imports: site.block_imports.clone(),
+            type_params: borrowed(&site.type_params),
+            block_types: borrowed(&site.block_types),
+            owner: site.owner,
+            const_depth: site.const_depth,
+            closures: site.closures.clone(),
+            ..Context::default()
+        }
+    }
 }
 
 impl<'a> Resolver<'a> {
@@ -78,13 +146,13 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    fn run(mut self, base: Option<&Resolved>) -> (Resolved, Vec<ResolveError>) {
+    fn run(mut self, base: Option<&'a Resolved>) -> (Resolved, Vec<ResolveError>) {
         self.collect_modules();
         self.collect_items();
         self.collect_methods();
         self.resolve_bodies();
         if let Some(base) = base {
-            self.replay_copies(base);
+            self.resolve_new_copies(base);
         }
         let resolved = Resolved {
             names: self.names,
@@ -199,8 +267,6 @@ struct Context<'a> {
     /// The anonymous functions being resolved, innermost last, each with how many scopes were
     /// open where it starts: a variable from one of those, it captures.
     closures: Vec<(som_ast::Id<som_ast::Expr>, usize)>,
-    /// The item being resolved has a `@for` over a generic `T`: its copies were resolved.
-    copied: bool,
 }
 
 struct Resolver<'a> {
