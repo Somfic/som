@@ -2987,3 +2987,12 @@
 + pub fn print_failure(failure: &Failure)
 ```
 
+## v0.6.1
+
+### Changed files
+
+- `builtins.som`
+- `data/color.som`
+- `data/string.som`
+- `parse.som`
+
