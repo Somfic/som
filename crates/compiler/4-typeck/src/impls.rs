@@ -3,13 +3,14 @@
 
 use som_ast::{Func, Id};
 use som_lang::LangTrait;
-use som_resolve::DefId;
+use som_base::PerId;
+use som_resolve::{DefId, ImplDef, ImplId};
 use std::collections::{HashMap, HashSet};
 
 use crate::ty::{Ty, TypeId, TypeTable};
 
-/// Indexed like `Names::impls`.
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+/// An impl block, by its id in `Names::impls`.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 pub struct ImplInfo {
     pub trait_: Option<DefId>,
     /// What `target` and `types` are written in terms of, as `Ty::Param`s.
@@ -57,10 +58,10 @@ impl Seen {
     }
 }
 
-/// Every `impl` block, indexed like `Names::impls`, and what a `@fields` bound looks at.
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
+/// Every `impl` block, by its id in `Names::impls`, and what a `@fields` bound looks at.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
 pub struct Impls {
-    pub list: Vec<ImplInfo>,
+    pub list: PerId<ImplDef, ImplInfo>,
     /// Each struct's and enum's fields, as `Fields` says.
     pub fields: HashMap<DefId, Fields>,
     /// The language's traits, by definition: what numbers have built in, like `Eq`.
@@ -82,16 +83,37 @@ pub struct Fields {
     pub is_enum: bool,
 }
 
-impl std::ops::Deref for Impls {
-    type Target = Vec<ImplInfo>;
-    fn deref(&self) -> &Vec<ImplInfo> {
-        &self.list
+impl Impls {
+    /// Every unit's impl blocks, the earliest unit's first.
+    pub fn iter(&self) -> impl Iterator<Item = &ImplInfo> {
+        self.list.iter().map(|(_, info)| info)
+    }
+
+    /// Every unit's impl blocks with their ids, the earliest unit's first.
+    pub fn with_ids(&self) -> impl Iterator<Item = (ImplId, &ImplInfo)> {
+        self.list.iter()
+    }
+
+    pub fn get(&self, id: ImplId) -> Option<&ImplInfo> {
+        self.list.get(id)
+    }
+
+    /// Every unit's impl blocks' ids.
+    pub fn ids(&self) -> Vec<ImplId> {
+        self.list.iter().map(|(id, _)| id).collect()
     }
 }
 
-impl std::ops::DerefMut for Impls {
-    fn deref_mut(&mut self) -> &mut Vec<ImplInfo> {
-        &mut self.list
+impl std::ops::Index<ImplId> for Impls {
+    type Output = ImplInfo;
+    fn index(&self, id: ImplId) -> &ImplInfo {
+        &self.list[id]
+    }
+}
+
+impl std::ops::IndexMut<ImplId> for Impls {
+    fn index_mut(&mut self, id: ImplId) -> &mut ImplInfo {
+        &mut self.list[id]
     }
 }
 
@@ -155,7 +177,7 @@ pub fn find_impl(
     ty: TypeId,
     trait_args: &[TypeId],
     resolve: &dyn Fn(TypeId) -> TypeId,
-) -> Option<(usize, Vec<TypeId>)> {
+) -> Option<(ImplId, Vec<TypeId>)> {
     find_impl_within(impls, table, trait_, ty, trait_args, resolve, 0)
 }
 
@@ -171,8 +193,8 @@ fn find_impl_within(
     trait_args: &[TypeId],
     resolve: &dyn Fn(TypeId) -> TypeId,
     depth: usize,
-) -> Option<(usize, Vec<TypeId>)> {
-    let fitting = |i: usize, info: &ImplInfo| {
+) -> Option<(ImplId, Vec<TypeId>)> {
+    let fitting = |i: ImplId, info: &ImplInfo| {
         let target = info.target.filter(|_| info.trait_ == Some(trait_))?;
         let mut bound = vec![None; info.params.len()];
         let fits = match_type(table, target, ty, &info.params, &mut bound, resolve)
@@ -187,7 +209,7 @@ fn find_impl_within(
             (i, args)
         })
     };
-    let own = (impls.iter().enumerate())
+    let own = impls.with_ids()
         .filter(|(_, info)| info.blanket.is_none())
         .find_map(|(i, info)| fitting(i, info));
     if own.is_some() {
@@ -201,7 +223,7 @@ fn find_impl_within(
     if !known || depth >= DEEPEST_BLANKET {
         return None;
     }
-    (impls.iter().enumerate()).find_map(|(i, info)| {
+    impls.with_ids().find_map(|(i, info)| {
         let bounds = info.blanket.as_ref()?;
         let found = fitting(i, info)?;
         // `impl<T: Add + Default> Sum<T> for T`: a number's `Add` is built in, not written, as
@@ -432,7 +454,7 @@ pub fn primitive_of(ty: &Ty) -> Option<som_ast::Primitive> {
 pub fn declared_in_trait(
     ast: &som_ast::Ast,
     names: &som_resolve::Names,
-    impls: &[ImplInfo],
+    impls: &Impls,
     func: som_ast::Id<som_ast::Func>,
 ) -> Option<(DefId, som_ast::Id<som_ast::Func>)> {
     let f = &ast.funcs[func];
@@ -452,7 +474,7 @@ pub fn declared_in_trait(
 pub fn on_values(
     ast: &som_ast::Ast,
     names: &som_resolve::Names,
-    impls: &[ImplInfo],
+    impls: &Impls,
     func: som_ast::Id<som_ast::Func>,
 ) -> bool {
     declared_in_trait(ast, names, impls, func)

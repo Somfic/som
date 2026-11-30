@@ -8,7 +8,7 @@ use som_base::message::code;
 use som_base::msg;
 use std::collections::HashMap;
 
-use crate::names::{DefId, DefKind};
+use crate::names::{DefId, DefKind, ImplId};
 use crate::{Expect, ResolveError, Resolver};
 
 impl<'a> Resolver<'a> {
@@ -16,22 +16,22 @@ impl<'a> Resolver<'a> {
         let ast = self.ast;
         self.resolve_aliases();
         self.resolve_supers();
-        // Impl blocks, counted in the order `collect_methods` saw them.
-        let mut impl_index = self.count_before(|item| matches!(item, Item::Impl(_)));
+        // Impl blocks, numbered in the order `collect_methods` saw them.
         let from = self.from.unit;
+        let mut impls = 0;
         for (m, module) in ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             self.cx.module = m;
             for item in &module.items {
-                let index = matches!(item, Item::Impl(_)).then_some(impl_index);
+                let index = matches!(item, Item::Impl(_)).then(|| Id::in_unit(from, impls));
                 self.resolve_item(item, index);
-                impl_index += index.is_some() as usize;
+                impls += index.is_some() as usize;
             }
         }
         self.check_consts();
         self.check_test_calls();
     }
 
-    fn resolve_item(&mut self, item: &'a Item, impl_index: Option<usize>) {
+    fn resolve_item(&mut self, item: &'a Item, impl_index: Option<ImplId>) {
         let ast = self.ast;
         match item {
             Item::Func(id) => self.resolve_func(*id),
@@ -47,16 +47,6 @@ impl<'a> Resolver<'a> {
             }
             Item::Alias(_) | Item::Use(_) => {}
         }
-    }
-
-    /// How many of the items before this unit's are `which`: where its own are counted from.
-    fn count_before(&self, which: impl Fn(&Item) -> bool) -> usize {
-        (self.ast.modules.iter_with_ids())
-            .filter(|(m, _)| m.unit() < self.from.unit)
-            .map(|(_, m)| m)
-            .flat_map(|m| &m.items)
-            .filter(|&item| which(item))
-            .count()
     }
 
     /// The copies of the earlier units' `@for`s over a generic `T` for this unit's structs,
@@ -181,15 +171,16 @@ impl<'a> Resolver<'a> {
     fn resolve_aliases(&mut self) {
         let ast = self.ast;
         // In the order `collect_items` saw them.
-        let mut alias_index = self.count_before(|item| matches!(item, Item::Alias(_)));
         let from = self.from.unit;
+        let own: Vec<DefId> = (self.names.aliases().iter()).filter(|d| d.unit() >= from).copied().collect();
+        let mut alias_index = 0;
         for (m, module) in ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             self.cx.module = m;
             for item in &module.items {
                 let Item::Alias(alias) = item else {
                     continue;
                 };
-                let def = self.names.aliases()[alias_index];
+                let def = own[alias_index];
                 alias_index += 1;
                 let params = self.names.alias_params(def).to_vec();
                 self.cx.type_params.clear();
@@ -205,7 +196,7 @@ impl<'a> Resolver<'a> {
 
     /// An impl block's target, trait and associated types, in terms of its parameters; then
     /// its members, which can name `Self` and the associated types.
-    fn resolve_impl(&mut self, index: usize, block: &'a Impl) {
+    fn resolve_impl(&mut self, index: ImplId, block: &'a Impl) {
         let params = self.names.impls[index].params.clone();
         self.cx.type_params = (block.generics.iter().zip(&params))
             .map(|(g, &def)| (&*g.name.name, def))

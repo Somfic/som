@@ -93,7 +93,7 @@ impl Checker<'_> {
             return None;
         }
         let mut fitting = Vec::new();
-        for index in 0..self.impls.len() {
+        for index in self.impls.ids() {
             let info = &self.impls[index];
             let (Some(target), &[other, output]) = (info.target, &info.trait_args[..]) else {
                 continue;
@@ -319,7 +319,7 @@ impl Checker<'_> {
         };
         let ty = self.u.shallow(ty);
         let mut takes = Vec::new();
-        for i in 0..self.impls.len() {
+        for i in self.impls.ids() {
             let info = &self.impls[i];
             let (Some(target), Some(&other)) = (info.target, info.trait_args.first()) else {
                 continue;

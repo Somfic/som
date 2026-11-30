@@ -175,7 +175,7 @@ struct Prover<'a> {
     bound: HashMap<DefId, i128>,
     /// The impl block of the method being proven: whose properties its trait's `@require`s
     /// read, `self.len` of `Index`'s being the block's own `len`.
-    impl_block: Option<usize>,
+    impl_block: Option<som_resolve::ImplId>,
     /// How many properties' bodies are being read through, one inside another.
     prop_depth: usize,
     /// The function being proven: where it ends, its `self`'s `@fact`s are checked.

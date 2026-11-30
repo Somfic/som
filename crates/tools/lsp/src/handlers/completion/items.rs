@@ -529,7 +529,7 @@ pub(super) fn trait_methods_of(a: &Analysis, t: TypeId) -> Vec<(Id<Func>, String
             add(def, Vec::new());
         }
     }
-    for (i, info) in a.typed.impls.iter().enumerate() {
+    for (i, info) in a.typed.impls.with_ids() {
         let Some(trait_) = info.trait_ else { continue };
         // A blanket one, `impl<I: Iterator> Adapters for I`, is `t`'s if `t` meets its
         // bounds, which other impls say: it's looked for among all of them.
@@ -540,10 +540,8 @@ pub(super) fn trait_methods_of(a: &Analysis, t: TypeId) -> Vec<(Id<Func>, String
                     .filter(|&(found, _)| found == i)
             }
             None => {
-                let this = som_typeck::traits::Impls {
-                    list: vec![a.typed.impls[i].clone()],
-                    ..Default::default()
-                };
+                let mut this = som_typeck::traits::Impls::default();
+                this[i] = a.typed.impls[i].clone();
                 som_typeck::traits::find_impl(&this, &a.typed.table, trait_, t, &[], &|x| x)
             }
         };

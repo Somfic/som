@@ -7,6 +7,9 @@ use std::collections::HashMap;
 /// A definition: anything a name can refer to.
 pub type DefId = Id<Def>;
 
+/// An `impl` block: which unit's, and which of its blocks it is.
+pub type ImplId = Id<ImplDef>;
+
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub enum DefKind {
     Func(Id<Func>),
@@ -43,7 +46,7 @@ pub enum DefKind {
     /// The `index`th generic parameter of impl block `impl_` (see `Names::impls`), as its
     /// target and associated types are written: `T` in `impl<T> Iterator for ListIntoIter<T>`.
     ImplParam {
-        impl_: usize,
+        impl_: ImplId,
         index: usize,
         value: bool,
     },
@@ -55,11 +58,11 @@ pub enum DefKind {
     },
     /// `Self` inside impl block `impl_`: its target type.
     SelfType {
-        impl_: usize,
+        impl_: ImplId,
     },
     /// The `index`th associated type impl block `impl_` says: `Item` in `type Item = &T;`.
     ImplType {
-        impl_: usize,
+        impl_: ImplId,
         index: usize,
     },
     Param {
@@ -138,10 +141,12 @@ pub struct Def {
     pub module: ModuleId,
 }
 
-/// An `impl` block, by its index in `Names::impls`.
+/// An `impl` block, in `Names::impls`.
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct ImplDef {
     pub module: ModuleId,
+    /// Which of its module's items it is.
+    pub item: usize,
     pub trait_: Option<DefId>,
     pub owner: Option<DefId>,
     /// Its generic parameters, as its target and associated types use them: `ImplParam`s.
@@ -202,7 +207,7 @@ pub struct Names {
     /// read without parentheses, named apart from methods. Impl blocks for different types of
     /// a generic struct can each have one, `x` of `Vector<2, T>` and of `Vector<3, T>`; the
     /// type checker picks the one whose block the value's type is for.
-    props: HashMap<(DefId, Box<str>), Vec<(usize, DefId)>>,
+    props: HashMap<(DefId, Box<str>), Vec<(ImplId, DefId)>>,
     variants: PerId<Struct, Vec<DefId>>,
     /// Functions sharing a name in a module: the first one's definition → all of them, in
     /// order. A call names the first; the type checker picks the one that fits.
@@ -214,8 +219,8 @@ pub struct Names {
     /// `trait IndexMut: Index` → the traits it builds on.
     supers: PerId<Trait, Vec<DefId>>,
     /// Every `impl` block, in the order they're written, module by module.
-    pub impls: Vec<ImplDef>,
-    impl_of: HashMap<Id<Func>, usize>,
+    pub impls: Arena<ImplDef>,
+    impl_of: HashMap<Id<Func>, ImplId>,
     bounds: HashMap<DefId, Vec<DefId>>,
     field_bounds: HashMap<DefId, Vec<(DefId, bool)>>,
     /// `P: Call<&I::Item, bool>` → the arguments given trait `Call`, for `P`.
@@ -278,7 +283,7 @@ impl Names {
             trait_types: PerId::default(),
             trait_params: PerId::default(),
             supers: PerId::default(),
-            impls: Vec::new(),
+            impls: Arena::new(),
             impl_of: HashMap::new(),
             bounds: HashMap::new(),
             field_bounds: HashMap::new(),
@@ -306,6 +311,7 @@ impl Names {
     /// earlier units' are only read. Their definitions are unit `from`'s.
     pub(crate) fn grow(&mut self, ast: &Ast, from: UnitId) {
         self.defs.start_unit(from);
+        self.impls.start_unit(from);
         for unit in from..=ast.unit {
             self.exprs.grow(unit, ast.exprs.slots(unit));
             self.types.grow(unit, ast.types.slots(unit));
@@ -331,11 +337,12 @@ impl Names {
         *self.trait_types.get_mut(t) = types;
     }
 
-    pub(crate) fn add_impl(&mut self, def: ImplDef) {
+    pub(crate) fn add_impl(&mut self, def: ImplDef) -> ImplId {
+        let id = self.impls.next_id();
         for &method in &def.methods {
-            self.impl_of.insert(method, self.impls.len());
+            self.impl_of.insert(method, id);
         }
-        self.impls.push(def);
+        self.impls.alloc(def)
     }
 
     pub(crate) fn set_bounds(&mut self, param: DefId, traits: Vec<DefId>) {
@@ -559,7 +566,7 @@ impl Names {
         &mut self,
         owner: DefId,
         name: &str,
-        block: usize,
+        block: ImplId,
         prop: DefId,
         conditional: impl Fn(&DefKind) -> bool,
     ) -> Option<DefId> {
@@ -693,7 +700,7 @@ impl Names {
         *self.supers.get_mut(t) = supers;
     }
 
-    pub fn impl_of(&self, func: Id<Func>) -> Option<usize> {
+    pub fn impl_of(&self, func: Id<Func>) -> Option<ImplId> {
         self.impl_of.get(&func).copied()
     }
 

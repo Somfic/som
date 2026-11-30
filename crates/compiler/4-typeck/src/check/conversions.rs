@@ -99,7 +99,7 @@ impl Checker<'_> {
     /// it isn't clear which.
     fn collected_into(&mut self, collect: DefId, expected: TypeId, item: TypeId) -> Option<TypeId> {
         let mut fitting = Vec::new();
-        for index in 0..self.impls.len() {
+        for index in self.impls.ids() {
             let info = self.impls[index].clone();
             let (true, Some(target), Some(&arg)) = (
                 info.trait_ == Some(collect),
@@ -220,7 +220,7 @@ impl Checker<'_> {
             _ => shallow,
         };
         let mut fitting = Vec::new();
-        for index in 0..self.impls.len() {
+        for index in self.impls.ids() {
             let info = &self.impls[index];
             if info.trait_ != Some(from) {
                 continue;

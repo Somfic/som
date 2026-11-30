@@ -1,6 +1,6 @@
 use som_ast::{Ast, BinOp, Expr, Func, Id, Settled, Span, Stmt};
 use som_base::PerId;
-use som_resolve::{DefId, Names};
+use som_resolve::{DefId, ImplId, Names};
 use std::collections::{HashMap, HashSet};
 
 use crate::error::TypeError;
@@ -125,13 +125,10 @@ pub(crate) struct Checker<'a> {
     from: From,
 }
 
-/// What.s checked now: the units from `unit` on, and the impl blocks and aliases past the
-/// earlier units'.
+/// What's checked now: the units from `unit` on.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Default)]
 pub(crate) struct From {
     pub unit: som_ast::UnitId,
-    pub impls: usize,
-    pub aliases: usize,
 }
 
 /// What checking a unit (the standard library) left, for a program checked after it to go on
@@ -303,8 +300,6 @@ impl<'a> Checker<'a> {
             expected_calls: self.expected_calls.clone(),
             from: From {
                 unit: self.ast.unit + 1,
-                impls: self.names.impls.len(),
-                aliases: self.names.aliases().len(),
             },
         }
     }
@@ -394,6 +389,30 @@ impl<'a> Checker<'a> {
     fn own_consts(&self) -> impl Iterator<Item = (Id<som_ast::Const>, &'a som_ast::Const)> + 'a {
         let from = self.from.unit;
         self.ast.consts.iter().filter(move |(id, _)| id.unit() >= from)
+    }
+
+    /// The impl blocks of the units checked now, with their ids.
+    fn own_impls(&self) -> Vec<(ImplId, &'a som_ast::Impl)> {
+        let (ast, from) = (self.ast, self.from.unit);
+        (self.names.impls.iter_with_ids())
+            .filter(|(id, _)| id.unit() >= from)
+            .map(|(id, def)| (id, traits::impl_block(ast, def)))
+            .collect()
+    }
+
+    /// The type aliases of the units checked now, with their definitions, in the order
+    /// they're written.
+    fn own_aliases(&self) -> Vec<(&'a som_ast::Alias, DefId)> {
+        let from = self.from.unit;
+        let items = (self.ast.modules.iter_with_ids())
+            .filter(|(m, _)| m.unit() >= from)
+            .flat_map(|(_, m)| &m.items)
+            .filter_map(|item| match item {
+                som_ast::Item::Alias(alias) => Some(alias),
+                _ => None,
+            });
+        let defs = self.names.aliases().iter().filter(|d| d.unit() >= from).copied();
+        items.zip(defs).collect()
     }
 
     /// Whether `def` is this unit's, not an earlier one's.

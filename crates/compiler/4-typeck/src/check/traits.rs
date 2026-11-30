@@ -1,6 +1,6 @@
 use som_ast::{Expr, Func, Id, Item, Span};
 use som_lang::LangTrait;
-use som_resolve::{DefId, DefKind};
+use som_resolve::{DefId, DefKind, ImplId};
 
 use super::Checker;
 use crate::Start;
@@ -13,7 +13,6 @@ impl Checker<'_> {
     /// Lowers every impl block's target and associated types, before any signature uses
     /// `Self` or `Item`.
     pub(super) fn build_impls(&mut self) {
-        let ast = self.ast;
         // What `@fields` bounds look at: each struct's fields, and the language's traits.
         for (id, s) in self.own_structs() {
             if s.handle {
@@ -78,17 +77,7 @@ impl Checker<'_> {
             let traits = self.bound_traits(param);
             self.impls.param_bounds.insert(param, traits);
         }
-        // Each impl block's module, in the order `impl_blocks` gives them.
-        let modules: Vec<som_ast::ModuleId> = (ast.modules.iter_with_ids())
-            .flat_map(|(m, module)| {
-                module
-                    .items
-                    .iter()
-                    .filter(|i| matches!(i, Item::Impl(_)))
-                    .map(move |_| m)
-            })
-            .collect();
-        for (index, block) in impl_blocks(ast).enumerate().skip(self.from.impls) {
+        for (index, block) in self.own_impls() {
             let def = &self.names.impls[index];
             let params = def.params.clone();
             let trait_ = def.trait_;
@@ -173,7 +162,7 @@ impl Checker<'_> {
                     }
                 }
             }
-            self.impls.push(ImplInfo {
+            self.impls[index] = ImplInfo {
                 trait_,
                 params,
                 target,
@@ -190,10 +179,10 @@ impl Checker<'_> {
                 seen_from: blanket
                     .filter(|&param| self.names.field_bounds(param).iter().any(|&(_, seen)| seen))
                     .map(|_| impls::Seer {
-                        module: modules[index],
+                        module: self.names.impls[index].module,
                         file: block.close.source.identifier().to_string(),
                     }),
-            });
+            };
         }
     }
 
@@ -222,7 +211,7 @@ impl Checker<'_> {
     }
 
     pub(super) fn check_impls(&mut self) {
-        for index in self.from.impls..self.impls.len() {
+        for (index, _) in self.own_impls() {
             let Some(trait_) = self.impls[index].trait_ else {
                 continue;
             };
@@ -237,7 +226,7 @@ impl Checker<'_> {
                     if self.implements(target, missing) {
                         continue;
                     }
-                    let block = impl_block(self.ast, index);
+                    let block = impl_block(self.ast, &self.names.impls[index]);
                     let span = match &block.trait_ {
                         Some((path, _)) => path.span(),
                         None => block.target.span(),
@@ -328,8 +317,8 @@ impl Checker<'_> {
     }
 
     /// Reports what impl block `index` leaves out, with a fix writing it in.
-    fn report_missing(&mut self, index: usize, trait_name: &str) {
-        let block = impl_block(self.ast, index);
+    fn report_missing(&mut self, index: ImplId, trait_name: &str) {
+        let block = impl_block(self.ast, &self.names.impls[index]);
         let missing = crate::stubs::missing(self.ast, self.names, index, block);
         if missing.is_empty() {
             return;
@@ -350,8 +339,8 @@ impl Checker<'_> {
         });
     }
 
-    pub(super) fn impl_target_span(&self, index: usize) -> Span {
-        let block = impl_block(self.ast, index);
+    pub(super) fn impl_target_span(&self, index: ImplId) -> Span {
+        let block = impl_block(self.ast, &self.names.impls[index]);
         let target = block.target.span();
         // With its arguments: `Vector<T, 1>`.
         let Some(&last) = block.target_args.last() else {
@@ -364,7 +353,7 @@ impl Checker<'_> {
         Span::from_range(target.start_offset..close, target.source.clone())
     }
 
-    fn check_impl_method(&mut self, index: usize, wanted: Id<Func>, written: Id<Func>) {
+    fn check_impl_method(&mut self, index: ImplId, wanted: Id<Func>, written: Id<Func>) {
         let outer = self.current_func.replace(written);
         let (sig, type_args) = self.instantiate(wanted);
         let mut own_target = None;
@@ -413,7 +402,7 @@ impl Checker<'_> {
 
     /// `ty`, in terms of impl block `index`'s parameters, in terms of the checked method's own
     /// copies of them, if it's one of that block's.
-    fn in_method_terms(&mut self, index: usize, ty: TypeId) -> TypeId {
+    fn in_method_terms(&mut self, index: ImplId, ty: TypeId) -> TypeId {
         let Some(func) = self.current_func else {
             return ty;
         };
@@ -435,14 +424,14 @@ impl Checker<'_> {
         impls::substitute(&mut self.u.table, ty, &subst)
     }
 
-    pub(super) fn self_type(&mut self, index: usize) -> TypeId {
-        match self.impls.get(index).and_then(|i| i.target) {
+    pub(super) fn self_type(&mut self, index: ImplId) -> TypeId {
+        match self.impls.list.get(index).and_then(|i| i.target) {
             Some(target) => self.in_method_terms(index, target),
             None => self.u.table.error,
         }
     }
 
-    pub(super) fn impl_type(&mut self, index: usize, written: usize) -> TypeId {
+    pub(super) fn impl_type(&mut self, index: ImplId, written: usize) -> TypeId {
         match self
             .impls
             .get(index)
@@ -489,7 +478,7 @@ impl Checker<'_> {
     /// `ty` with the associated types of blanket impl `index`'s own trait, of its parameter
     /// `target`, as it says them: `C::Iter` in `impl<C: Index> IterRef for C`'s methods is
     /// its `type Iter`. Nothing else knows them: `C` could be any type.
-    fn own_assoc(&mut self, index: usize, target: TypeId, ty: TypeId) -> TypeId {
+    fn own_assoc(&mut self, index: ImplId, target: TypeId, ty: TypeId) -> TypeId {
         let ty = self.u.shallow(ty);
         let t = self.u.get(ty).clone();
         if let Ty::Assoc {
@@ -940,7 +929,7 @@ impl Checker<'_> {
         }
         let mut found = None;
         let mut near: Option<(TypeId, Vec<String>)> = None;
-        for index in 0..self.impls.len() {
+        for index in self.impls.ids() {
             let info = &self.impls[index];
             let Some(target) = info.target.filter(|_| info.trait_ == Some(trait_)) else {
                 continue;
@@ -1452,20 +1441,12 @@ impl Checker<'_> {
     }
 }
 
-/// Every impl block, in every module in order, as `Names::impls` counts them.
-pub(super) fn impl_blocks(ast: &som_ast::Ast) -> impl Iterator<Item = &som_ast::Impl> {
-    (ast.modules.iter())
-        .flat_map(|m| &m.items)
-        .filter_map(|item| match item {
-            Item::Impl(block) => Some(block),
-            _ => None,
-        })
-}
-
-fn impl_block(ast: &som_ast::Ast, index: usize) -> &som_ast::Impl {
-    impl_blocks(ast)
-        .nth(index)
-        .expect("an impl block for each index")
+/// The impl block `def` is: an item of its module.
+pub(super) fn impl_block<'a>(ast: &'a som_ast::Ast, def: &som_resolve::ImplDef) -> &'a som_ast::Impl {
+    match &ast.modules[def.module].items[def.item] {
+        Item::Impl(block) => block,
+        _ => unreachable!("an impl block's item is one"),
+    }
 }
 
 /// The types implementing a trait with given arguments, as far as its implementations tell.

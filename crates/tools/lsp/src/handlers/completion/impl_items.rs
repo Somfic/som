@@ -55,13 +55,13 @@ fn missing_items(
         "fn" | "type" => line_start + indent,
         _ => return None,
     };
-    let blocks = (a.ast.modules.iter())
-        .flat_map(|m| &m.items)
-        .filter_map(|item| match item {
-            Item::Impl(block) => Some(block),
+    let blocks = (a.names.impls.iter_with_ids()).filter_map(|(index, def)| {
+        match &a.ast.modules[def.module].items[def.item] {
+            Item::Impl(block) => Some((index, block)),
             _ => None,
-        });
-    for (index, block) in blocks.enumerate() {
+        }
+    });
+    for (index, block) in blocks {
         let header = block.target.span();
         if block.trait_.is_none()
             || block.close.source.identifier() != file
