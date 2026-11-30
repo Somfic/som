@@ -20,21 +20,9 @@ impl<'a> Resolver<'a> {
         let mut impl_index = self.count_before(|item| matches!(item, Item::Impl(_)));
         for (m, module) in ast.modules.iter().enumerate().skip(self.from.modules) {
             self.cx.module = m;
-            for (i, item) in module.items.iter().enumerate() {
+            for item in &module.items {
                 let index = matches!(item, Item::Impl(_)).then_some(impl_index);
-                // An item with a `@for` over a generic `T` is resolved again by a unit loaded
-                // after this one, for its structs' copies, naming what it named now.
-                let defs = self.names.defs.slots();
-                self.cx.copied = false;
                 self.resolve_item(item, index);
-                if self.cx.copied {
-                    self.names.replays.push(crate::names::Replay {
-                        module: m,
-                        item: i,
-                        impl_index: index,
-                        defs: vec![defs..self.names.defs.slots()],
-                    });
-                }
                 impl_index += index.is_some() as usize;
             }
         }
@@ -68,20 +56,56 @@ impl<'a> Resolver<'a> {
             .count()
     }
 
-    /// The earlier units' items with a `@for` over a generic `T`, resolved again for the
-    /// copies of this unit's structs: what was defined before is handed out again, in order,
-    /// and only the new copies define anything new, which a unit after this one is handed.
-    pub(crate) fn replay_copies(&mut self, base: &crate::Resolved) {
+    /// The copies of the earlier units' `@for`s over a generic `T` for this unit's structs,
+    /// each resolved where its `@for` is written, as it was seen there. What else is in a
+    /// copy, the `match`'s own arms or the constructor's own fields, is the earlier unit's,
+    /// resolved with it.
+    pub(crate) fn resolve_new_copies(&mut self, base: &'a crate::Resolved) {
         let ast = self.ast;
-        // This unit's names start as `base`'s: its replays first, in the same order.
-        for (r, replay) in base.names.replays.iter().enumerate() {
-            self.cx.module = replay.module;
-            self.names.replay(&replay.defs);
+        let from = self.from.exprs;
+        let new = move |e: Id<Expr>| e.id >= from;
+        for site in &base.names.sites {
+            let outer = std::mem::replace(&mut self.cx, crate::Context::at(site));
+            // Every copy is the same text: what's wrong was said when the unit was resolved.
             let errors = self.errors.len();
-            self.resolve_item(&ast.modules[replay.module].items[replay.item], replay.impl_index);
-            // Said, if at all, when the unit was resolved.
+            match site.of {
+                crate::SiteOf::Stmts(stmt) => {
+                    for &(_, copy) in ast.per_type[&stmt].arms.iter().filter(|(_, c)| new(*c)) {
+                        self.resolve_expr(copy);
+                    }
+                }
+                crate::SiteOf::Fields(expr) => {
+                    for &(s, copy) in (ast.per_type_constructs[&expr].arms.iter())
+                        .filter(|(_, c)| new(*c))
+                    {
+                        let def = self.names.strukt(s);
+                        self.names.set_expr(copy, def);
+                        let Expr::Construct { fields, .. } = &ast.exprs[copy] else {
+                            continue;
+                        };
+                        for &(_, value) in fields.iter().filter(|(_, v)| new(*v)) {
+                            self.resolve_expr(value);
+                        }
+                    }
+                }
+                crate::SiteOf::Arms(expr) => {
+                    for &(_, copy) in (ast.per_type_matches[&expr].arms.iter())
+                        .filter(|(_, c)| new(*c))
+                    {
+                        let Expr::Match { arms, .. } = &ast.exprs[copy] else {
+                            continue;
+                        };
+                        for arm in arms.iter().filter(|arm| new(arm.body)) {
+                            self.in_scope(|r| {
+                                r.resolve_pattern(arm.pattern);
+                                r.resolve_expr(arm.body);
+                            });
+                        }
+                    }
+                }
+            }
             self.errors.truncate(errors);
-            self.names.replays[r].defs = self.names.stop_replaying();
+            self.cx = outer;
         }
     }
 
@@ -505,7 +529,7 @@ impl<'a> Resolver<'a> {
             }
             // `@for f in T`, over a generic type: each struct's copy, where it's written.
             Stmt::Expr(_) if let Some(per_type) = self.ast.per_type.get(&id) => {
-                self.resolve_copies(&per_type.arms);
+                self.resolve_copies(crate::SiteOf::Stmts(id), &per_type.arms);
             }
             Stmt::Expr(expr) => self.resolve_expr(*expr),
             Stmt::Loop { body } => self.resolve_stmts(body),
@@ -556,16 +580,13 @@ impl<'a> Resolver<'a> {
     }
 
     /// The copies made for each type of a generic one are the same text: what's wrong is
-    /// said for the first.
-    fn resolve_copies(&mut self, copies: &[(Id<som_ast::Struct>, Id<Expr>)]) {
-        self.cx.copied = true;
-        for (k, &(strukt, copy)) in copies.iter().enumerate() {
+    /// said for the first. What's seen here is kept, for a unit loaded later to resolve the
+    /// copies for its own structs ([`Resolver::resolve_new_copies`]).
+    fn resolve_copies(&mut self, of: crate::SiteOf, copies: &[(Id<som_ast::Struct>, Id<Expr>)]) {
+        self.names.sites.push(self.cx.site(of));
+        for (k, &(_, copy)) in copies.iter().enumerate() {
             let before = self.errors.len();
-            // A later unit's struct's copy: new, where the rest is resolved again.
-            let fresh = strukt.id >= self.from.structs && self.from.structs > 0;
-            self.names.fresh += fresh as usize;
             self.resolve_expr(copy);
-            self.names.fresh -= fresh as usize;
             if k > 0 {
                 self.errors.truncate(before);
             }
@@ -735,7 +756,7 @@ impl<'a> Resolver<'a> {
                 if let Some(per_type) = self.ast.per_type_constructs.get(&id) =>
             {
                 args.iter().for_each(|&arg| self.resolve_type(arg));
-                self.resolve_copies(&per_type.arms);
+                self.resolve_copies(crate::SiteOf::Fields(id), &per_type.arms);
             }
             // A copy of one: the struct it's written for, whatever its name says here.
             Expr::Construct {
@@ -782,7 +803,7 @@ impl<'a> Resolver<'a> {
                 if let Some(per_type) = self.ast.per_type_matches.get(&id) =>
             {
                 self.resolve_expr(*scrutinee);
-                self.resolve_copies(&per_type.arms);
+                self.resolve_copies(crate::SiteOf::Arms(id), &per_type.arms);
             }
             // `else e => …`: `e` is only seen in what comes after the `=>`.
             Expr::Recover {
