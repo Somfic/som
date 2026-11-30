@@ -205,12 +205,65 @@ pub fn load_on_with(
 ) -> (Ast, Vec<LoadError>) {
     let program = generated_for(path);
     let path = program.as_deref().unwrap_or(path);
-    let mut loader = Loader::new(toolchain, overlay);
-    loader.ast = std.clone();
-    loader.loaded = std.modules.iter().map(|m| m.name.to_string()).collect();
+    let mut loader = Loader::after(std, toolchain, overlay);
     loader.root = folder_of(path);
-    let std_structs = std.structs.len();
-    loader.load_program(path, opened, false, std_structs);
+    loader.load_program(path, opened, false, std.structs.len());
+    (loader.ast, loader.errors)
+}
+
+/// The libraries the program at `path` uses, which aren't the program's own modules: each by
+/// its name and folder (`wgpu`, `libs/wgpu`), in the order they're first used. What else is
+/// wrong with it is found when it's loaded.
+pub fn libraries_used(
+    path: &Path,
+    toolchain: &Toolchain,
+    overlay: &HashMap<PathBuf, String>,
+) -> Vec<(String, PathBuf)> {
+    let program = generated_for(path);
+    let path = program.as_deref().unwrap_or(path);
+    let mut loader = Loader::new(toolchain, overlay);
+    loader.root = folder_of(path);
+    loader.libraries = Some(Vec::new());
+    let root = loader.ast.add_module("", loader.root.clone());
+    match path.is_dir() {
+        true => loader.load_dir(root, path),
+        false => loader.load_file(root, path),
+    }
+    loader.import_headers(root);
+    loader.load_uses(root);
+    loader.libraries.unwrap_or_default()
+}
+
+/// The libraries library `folder` uses, as [`libraries_used`] gives a program's.
+pub fn library_uses(
+    name: &str,
+    folder: &Path,
+    root: &Path,
+    toolchain: &Toolchain,
+) -> Vec<(String, PathBuf)> {
+    let mut loader = Loader::new(toolchain, &HashMap::new());
+    loader.root = root.to_path_buf();
+    loader.libraries = Some(Vec::new());
+    loader.load_module(name.to_string(), folder, nowhere(), name);
+    let mut used = loader.libraries.unwrap_or_default();
+    used.retain(|(n, _)| n != name);
+    used
+}
+
+/// Library `name`, in `folder`, loaded after `base`: the standard library and the libraries
+/// it uses, loaded and checked for the same system. Headers are imported for the program in
+/// `root`, which it's loaded for.
+pub fn load_library_on(
+    base: &Ast,
+    name: &str,
+    folder: &Path,
+    root: &Path,
+    toolchain: &Toolchain,
+) -> (Ast, Vec<LoadError>) {
+    let mut loader = Loader::after(base, toolchain, &HashMap::new());
+    loader.root = root.to_path_buf();
+    loader.load_module(name.to_string(), folder, nowhere(), name);
+    loader.expand(base.structs.len());
     (loader.ast, loader.errors)
 }
 
@@ -222,6 +275,17 @@ impl Loader {
             ..Loader::default()
         };
         loader.ast.system = Some(targets::system_condition(toolchain.target.os()));
+        loader
+    }
+
+    /// One that goes on after `base`, the units checked before: its modules are loaded, and
+    /// so are the headers imported into them.
+    fn after(base: &Ast, toolchain: &Toolchain, overlay: &HashMap<PathBuf, String>) -> Loader {
+        let mut loader = Loader::new(toolchain, overlay);
+        loader.ast = base.clone();
+        loader.ast.precompiled = base.modules.len();
+        loader.loaded = base.modules.iter().map(|m| m.name.to_string()).collect();
+        loader.imported = loader.loaded.clone();
         loader
     }
 
@@ -267,10 +331,14 @@ impl Loader {
                 self.load_module(name.join("::"), folder, nowhere(), &unit);
             }
         }
-        // The standard library's `@for` over a generic `T`, for the program's structs too;
-        // then the program's own `@for v in Kind { … }`, now that every module, and `Kind`,
-        // is loaded.
-        let errors = som_parser::expand_for_new_structs(&mut self.ast, std_structs);
+        self.expand(std_structs);
+    }
+
+    /// The earlier units' `@for` over a generic `T`, for the structs past the first
+    /// `structs` too; then this unit's own `@for v in Kind { … }`, now that every module, and
+    /// `Kind`, is loaded.
+    fn expand(&mut self, structs: usize) {
+        let errors = som_parser::expand_for_new_structs(&mut self.ast, structs);
         self.errors.extend(errors.into_iter().map(LoadError::Parse));
         let errors = som_parser::expand_reflected(&mut self.ast);
         self.errors.extend(errors.into_iter().map(LoadError::Parse));
@@ -290,6 +358,13 @@ fn generated_for(path: &Path) -> Option<PathBuf> {
             .is_some_and(|name| name == toolchain::BUILD_DIR)
     })?;
     build.parent().map(Path::to_path_buf)
+}
+
+/// The folder of the program at `path`, as loading it takes it: where its headers are
+/// imported, and what it builds goes.
+pub(crate) fn program_folder(path: &Path) -> PathBuf {
+    let program = generated_for(path);
+    folder_of(program.as_deref().unwrap_or(path))
 }
 
 /// Where a module no `use` asked for is used from.
@@ -317,6 +392,9 @@ struct Loader {
     overlay: HashMap<PathBuf, String>,
     /// The program's folder, where imported headers are cached.
     root: PathBuf,
+    /// Only finding which libraries are used ([`libraries_used`]): they're put here instead of
+    /// loaded, and the standard library isn't loaded at all.
+    libraries: Option<Vec<(String, PathBuf)>>,
 }
 
 impl Loader {
@@ -410,6 +488,18 @@ impl Loader {
     /// of it.
     fn load_module(&mut self, name: String, folder: &Path, span: Span, unit: &str) {
         if self.loaded.contains(&name) {
+            return;
+        }
+        if let Some(libraries) = &mut self.libraries
+            && (stdlib::is_std_module(&name) || !folder.is_dir())
+        {
+            let library = name.split("::").next().unwrap_or(&name);
+            if !stdlib::is_std_module(&name)
+                && !libraries.iter().any(|(l, _)| l == library)
+                && let Some(folder) = stdlib::library_folder(library)
+            {
+                libraries.push((library.to_string(), folder));
+            }
             return;
         }
         if self.loading.contains(&name) {

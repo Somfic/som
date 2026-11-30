@@ -62,6 +62,10 @@ pub struct Ast {
     /// Not written with the rest: made again for the system when it's read.
     #[serde(skip)]
     pub system: Option<SystemCondition>,
+    /// How many of its first modules were checked as units of their own before the program
+    /// was loaded after them: the standard library's and the libraries'. See
+    /// [`Ast::is_precompiled`].
+    pub precompiled: usize,
     /// Written out once every module is loaded (`som_parser::expand_reflected`).
     pub reflected: Vec<Reflected>,
     /// Those over a generic `T`, kept once written out: a unit loaded later adds its own
@@ -260,11 +264,13 @@ impl Ast {
     }
 
     /// Whether `module` is part of a unit checked before the program, on its own: the
-    /// standard library, unless it's the program. Only what the program reaches of it is
-    /// lowered, and none of it proven or borrow-checked again.
+    /// standard library, unless it's the program, and the libraries the program was loaded
+    /// after. Only what the program reaches of it is lowered, and none of it proven or
+    /// borrow-checked again.
     pub fn is_precompiled(&self, module: usize) -> bool {
-        *self.modules[module].unit == *STD_UNIT
-            && *self.modules[self.root_module()].unit != *STD_UNIT
+        module < self.precompiled
+            || (*self.modules[module].unit == *STD_UNIT
+                && *self.modules[self.root_module()].unit != *STD_UNIT)
     }
 
     /// And whether any block links libc.

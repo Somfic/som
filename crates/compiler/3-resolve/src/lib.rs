@@ -51,11 +51,17 @@ pub fn resolve_unit(ast: &Ast) -> (Resolved, Vec<ResolveError>) {
 /// Resolves what `ast` has past `base`'s nodes, which are `base`'s unit's: the same nodes,
 /// numbered the same, resolved the same, so only the program's own are resolved now.
 pub fn resolve_after(ast: &Ast, base: &Resolved) -> (Names, Vec<ResolveError>) {
+    let (resolved, errors) = resolve_unit_after(ast, base);
+    (resolved.names, errors)
+}
+
+/// [`resolve_after`], keeping what's needed to resolve more after this unit too: a library's,
+/// after the standard library and the libraries it uses.
+pub fn resolve_unit_after(ast: &Ast, base: &Resolved) -> (Resolved, Vec<ResolveError>) {
     let mut names = base.names.clone();
     names.grow(ast);
     let resolver = Resolver::new(ast, names, base.modules.clone(), base.mark);
-    let (resolved, errors) = resolver.run(Some(base));
-    (resolved.names, errors)
+    resolver.run(Some(base))
 }
 
 impl<'a> Resolver<'a> {

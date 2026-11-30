@@ -918,12 +918,12 @@ fn compile(
         test,
         ..Options::default()
     };
-    // The standard library as saved, unless it's the program, or has errors of its own: then
-    // it's checked with the program, which says what they are where they are.
+    // The standard library and the program's libraries as saved, unless it's the program, or
+    // has errors of its own: then it's checked with the program, which says what they are
+    // where they are.
     let library = (!som_driver::stdlib::contains(path))
-        .then(|| som_driver::Library::saved_or_check(&options))
-        .flatten()
-        .and_then(Result::ok);
+        .then(|| som_driver::Library::saved_or_check(path, &options))
+        .flatten();
     let (ast, errors) = match &library {
         Some(library) => som_driver::load_on_library(library, path, &options.toolchain),
         None => som_driver::load(path, &options.toolchain),

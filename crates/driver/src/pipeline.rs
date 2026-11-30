@@ -256,12 +256,16 @@ pub(crate) enum Rounds<'a> {
     Whole,
     /// The standard library, keeping what's checked for programs after it.
     Keep,
-    /// A program after the standard library, checked before.
+    /// A program after the units checked before it.
     After(&'a som_typeck::Base),
+    /// A library after the units checked before it, keeping what's checked as [`Rounds::Keep`]
+    /// does.
+    KeepAfter(&'a som_typeck::Base),
 }
 
 /// Type checks in rounds, working out the constants and calls in types that need code run
-/// between them. With [`Rounds::Keep`], also gives the last round's checker, for later units.
+/// between them. With [`Rounds::Keep`] or [`Rounds::KeepAfter`], also gives the last round's
+/// checker, for later units.
 pub(crate) fn typecheck_unit_rounds(
     ast: &Ast,
     names: &Names,
@@ -279,6 +283,10 @@ pub(crate) fn typecheck_unit_rounds(
                 (checked, Some(base))
             }
             Rounds::After(base) => (som_typeck::check_after(ast, names, &known, base), None),
+            Rounds::KeepAfter(base) => {
+                let (checked, kept) = som_typeck::check_unit_after(ast, names, &known, base);
+                (checked, Some(kept))
+            }
         };
         waiting.retain(|call| !known.calls.contains_key(call));
         let mut calls = checked.needed_calls.clone();
