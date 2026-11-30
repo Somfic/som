@@ -5,5 +5,5 @@ use som::mem;
 fn main() -> i32 {
     let p: *i32 = null();
     let q = null();
-    1 if p.is_null() else 0
+    if p.is_null() 1 else 0
 }

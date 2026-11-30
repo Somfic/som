@@ -6,5 +6,5 @@ extern "c";
 fn main() -> i32 {
     c::usleep(1);
     let pid = c::getpid();
-    0 if pid > 0 else 1
+    if pid > 0 0 else 1
 }

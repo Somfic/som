@@ -9,5 +9,5 @@ impl<T> Box<T> {
 fn main() -> i32 {
     let b = Box { value: 41 };
     let c = b.replace(true);
-    1 if c.value else 0
+    if c.value 1 else 0
 }

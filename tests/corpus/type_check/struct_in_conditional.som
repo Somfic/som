@@ -1,4 +1,4 @@
 // expect: ok
 
 struct P { x: i32 }
-fn test(b: bool) -> P { P { x: 1 } if b else P { x: 2 } }
+fn test(b: bool) -> P { if b P { x: 1 } else P { x: 2 } }

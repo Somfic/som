@@ -15,7 +15,7 @@ impl<T> Test<T> {
 }
 fn make() -> Counter { Counter { n: 40 } }
 enum Level { Low, High }
-impl Level { fn score(self: Level) -> i32 { 10 if self == Level::High else 1 } }
+impl Level { fn score(self: Level) -> i32 { if self == Level::High 10 else 1 } }
 fn through(c: &Counter, l: &Level) -> i32 { l.score() + c.get() }
 fn main() -> i32 {
     let mut c = Counter { n: 1 };

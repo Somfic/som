@@ -2,6 +2,6 @@
 
 fn test(b: bool) {
     let x = 10;
-    let y = x if b else 20;
+    let y = if b x else 20;
     let z = x;
 }

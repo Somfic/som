@@ -23,7 +23,7 @@ fn main() -> i32 {
     while n < 3 { n = n + 1; }
     if !false { loop { } } else { std::exit(*&n); }
     let p = P { x: 1, r: &mut q };
-    p.get() if true else 1.5
+    if true p.get() else 1.5
 }
 "#;
     assert_eq!(

@@ -24,7 +24,7 @@ fn known(s: Shape) -> bool = match s {
 
 fn main() -> i32 {
     let blue = Kind::Blue;
-    let round = 0 if known(Shape::Empty) else 10;
+    let round = if known(Shape::Empty) 0 else 10;
     // 2 + 10 + 20 + 10
     return blue.index() as i32 + number(Shape::Rect { w: 1.0, h: 2.0 }) + number(Shape::Empty) + round;
 }

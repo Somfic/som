@@ -40,7 +40,7 @@ fn main() -> i32 {
     let a = total_area(&squares);
     let b = Square { side: 2 }.double();
     let c = Rect { w: 1, h: 1 }.double();
-    let same = 1 if Square { side: 4 } == Square { side: 4 } else 0;
-    let differ = 1 if Square { side: 4 } != Square { side: 5 } else 0;
+    let same = if (Square { side: 4 } == Square { side: 4 }) 1 else 0;
+    let differ = if (Square { side: 4 } != Square { side: 5 }) 1 else 0;
     a + b + c + same + differ
 }

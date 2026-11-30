@@ -10,4 +10,4 @@ fn banner() -> string = "som v{MAJOR}.{MINOR}";
 
 @const BANNER = banner();
 
-fn main() -> i32 = 0 if BANNER == "som v0.3" else 1;
+fn main() -> i32 = if BANNER == "som v0.3" 0 else 1;

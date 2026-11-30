@@ -3,5 +3,5 @@
 fn test(b: bool) {
     let x = 10;
     let y = 20;
-    let z = x if b else y;
+    let z = if b x else y;
 }

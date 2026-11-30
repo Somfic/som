@@ -4,11 +4,11 @@ struct Point { x: i32, y: i32 }
 
 /// The first of `a` and `b` that's positive, if either is.
 fn first_positive(a: i32, b: i32) -> i32? {
-    a if a > 0 else (b if b > 0 else none)
+    if a > 0 a else (if b > 0 b else none)
 }
 
 fn find_point(want: bool) -> Point? {
-    Point { x: 3, y: 4 } if want else none
+    if want Point { x: 3, y: 4 } else none
 }
 
 fn main() -> i32 {

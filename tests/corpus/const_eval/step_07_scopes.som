@@ -12,7 +12,7 @@ impl Circle {
 fn wrap(i: usize) -> usize {
     @const SIZE = kilobytes(1) as usize;
     // The prover runs before constants are worked out: it doesn't know `SIZE` isn't 0.
-    i % SIZE if SIZE != 0 else 0
+    if SIZE != 0 i % SIZE else 0
 }
 
 fn main() -> i32 {

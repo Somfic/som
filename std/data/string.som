@@ -264,10 +264,10 @@ fn write_decimal(n: u64, to: *u8, start: usize, len: usize) {
 }
 
 /// How far `n` is from 0, as a `u64`: `i64::MIN`'s too, which no `i64` holds.
-fn magnitude(n: i64) -> u64 = (0 as u64) - (n as u64) if n < 0 else n as u64;
+fn magnitude(n: i64) -> u64 = if n < 0 { (0 as u64) - (n as u64) } else n as u64;
 
 impl Display for i64 {
-    prop display_len: usize = decimal_len(magnitude(*self)) + (1 if *self < 0 else 0);
+    prop display_len: usize = decimal_len(magnitude(*self)) + (if *self < 0 1 else 0);
 
     fn display(&self, to: *u8) {
         let digits = decimal_len(magnitude(*self));
@@ -333,9 +333,9 @@ impl Display for f32 {
 }
 
 impl Display for bool {
-    prop display_len: usize = 4 if *self else 5;
+    prop display_len: usize = if *self 4 else 5;
     fn display(&self, to: *u8) {
-        let text = "true" if *self else "false";
+        let text = if *self "true" else "false";
         text.display(to);
     }
 }

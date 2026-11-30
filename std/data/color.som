@@ -25,7 +25,7 @@ pub enum Alpha {
 }
 
 /// How many numbers a colour is: three, and the alpha.
-pub fn channels(alpha: Alpha) -> usize = 4 if alpha == Alpha::Translucent else 3;
+pub fn channels(alpha: Alpha) -> usize = if alpha == Alpha::Translucent 4 else 3;
 
 /// How a colour's amounts are meant.
 pub enum ColorSpace {

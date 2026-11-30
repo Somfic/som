@@ -12,5 +12,5 @@ fn open(door: Door<false>) -> Door<true> { Door { id: door.id } }
 fn main() -> i32 {
     let closed = Door<false> { id: 1 };
     let opened = open(closed);
-    1 if (&opened).is_open() else 0
+    if (&opened).is_open() 1 else 0
 }

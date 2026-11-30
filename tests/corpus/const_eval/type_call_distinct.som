@@ -5,7 +5,7 @@
 /// only that one has `a`.
 pub enum Alpha { Opaque, Translucent }
 
-fn channels(alpha: Alpha) -> usize = 4 if alpha == Alpha::Translucent else 3;
+fn channels(alpha: Alpha) -> usize = if alpha == Alpha::Translucent 4 else 3;
 
 pub type Color<A: Alpha = Alpha::Opaque> = distinct Vector<@channels(A), f32>;
 

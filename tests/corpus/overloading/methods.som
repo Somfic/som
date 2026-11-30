@@ -8,7 +8,7 @@ impl Cell {
     fn get(self: &Cell) -> &i32 { &self.value }
     fn get_mut(self: &mut Cell) -> &mut i32 { &mut self.value }
     fn add(self: &Cell, n: i32) -> i32 { self.value + n }
-    fn add(self: &Cell, n: bool) -> i32 { self.value + (1 if n else 0) }
+    fn add(self: &Cell, n: bool) -> i32 { self.value + (if n 1 else 0) }
 }
 fn read(c: &Cell) -> i32 { *c.get() }
 fn bump(c: &mut Cell) { let r = c.get_mut(); *r = *r + 1; }

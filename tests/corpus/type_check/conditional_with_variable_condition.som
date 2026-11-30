@@ -1,5 +1,5 @@
 // expect: ok
 
 fn test(b: bool) -> i32 {
-    10 if b else 20
+    if b 10 else 20
 }

@@ -1,6 +1,6 @@
 // expect: exit 68
 
-fn maybe(n: i32, present: bool) -> i32? { n if present else none }
+fn maybe(n: i32, present: bool) -> i32? { if present n else none }
 
 fn main() -> i32 {
     let five = maybe(5, true);

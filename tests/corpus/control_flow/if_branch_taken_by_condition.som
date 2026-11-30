@@ -1,0 +1,6 @@
+// expect: error Parse
+
+/// `if negative -1 else 1`: the condition reads on, `negative - 1`, leaving no branch.
+fn sign(negative: i32) -> i32 = if negative -1 else 1;
+
+fn main() -> i32 { sign(1) }

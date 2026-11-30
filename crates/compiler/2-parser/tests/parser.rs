@@ -36,59 +36,59 @@ fn test_parse_function_call() {
 
 #[test]
 fn test_parse_conditional_basic() {
-    let (_, errors) = test_parse("fn test() -> i32 { 1 if true else 2 }");
+    let (_, errors) = test_parse("fn test() -> i32 { if true 1 else 2 }");
     assert!(errors.is_empty(), "Errors: {:?}", errors);
 }
 
 #[test]
 fn test_parse_conditional_with_expressions() {
-    let (_, errors) = test_parse("fn test() -> i32 { 1 + 2 if true else 3 + 4 }");
+    let (_, errors) = test_parse("fn test() -> i32 { if true 1 + 2 else 3 + 4 }");
     assert!(errors.is_empty(), "Errors: {:?}", errors);
 }
 
 #[test]
 fn test_parse_conditional_nested() {
-    let (_, errors) = test_parse("fn test() -> i32 { 1 if true else (2 if false else 3) }");
+    let (_, errors) = test_parse("fn test() -> i32 { if true 1 else (if false 2 else 3) }");
     assert!(errors.is_empty(), "Errors: {:?}", errors);
 }
 
 #[test]
 fn test_parse_conditional_in_let() {
-    let (_, errors) = test_parse("fn test() { let x = 1 if true else 2; }");
+    let (_, errors) = test_parse("fn test() { let x = if true 1 else 2; }");
     assert!(errors.is_empty(), "Errors: {:?}", errors);
 }
 
 #[test]
 fn test_parse_conditional_with_comparison() {
-    let (_, errors) = test_parse("fn test(x: i32) -> i32 { 1 if x > 0 else 2 }");
+    let (_, errors) = test_parse("fn test(x: i32) -> i32 { if x > 0 1 else 2 }");
     assert!(errors.is_empty(), "Errors: {:?}", errors);
 }
 
 #[test]
 fn test_parse_conditional_precedence_addition() {
-    // Should parse as (1 + 2) if true else (3 + 4), not 1 + (2 if true else 3) + 4
-    let (_, errors) = test_parse("fn test() -> i32 { 1 + 2 if true else 3 + 4 }");
+    // The branches are `1 + 2` and `3 + 4`.
+    let (_, errors) = test_parse("fn test() -> i32 { if true 1 + 2 else 3 + 4 }");
     assert!(errors.is_empty(), "Errors: {:?}", errors);
 }
 
 #[test]
 fn test_parse_conditional_precedence_multiply() {
-    // Should parse as (2 * 3) if true else (4 * 5)
-    let (_, errors) = test_parse("fn test() -> i32 { 2 * 3 if true else 4 * 5 }");
+    // The branches are `2 * 3` and `4 * 5`.
+    let (_, errors) = test_parse("fn test() -> i32 { if true 2 * 3 else 4 * 5 }");
     assert!(errors.is_empty(), "Errors: {:?}", errors);
 }
 
 #[test]
 fn test_parse_conditional_precedence_mixed() {
-    // Should parse as (1 + 2 * 3) if (x > 0) else (4 - 5)
-    let (_, errors) = test_parse("fn test(x: i32) -> i32 { 1 + 2 * 3 if x > 0 else 4 - 5 }");
+    // The condition is `x > 0`, the branches `1 + 2 * 3` and `4 - 5`.
+    let (_, errors) = test_parse("fn test(x: i32) -> i32 { if x > 0 1 + 2 * 3 else 4 - 5 }");
     assert!(errors.is_empty(), "Errors: {:?}", errors);
 }
 
 #[test]
 fn test_parse_conditional_chained() {
-    // a if b else c if d else e should parse as a if b else (c if d else e)
-    let (_, errors) = test_parse("fn test(x: bool, y: bool) -> i32 { 1 if x else 2 if y else 3 }");
+    // `if x 1 else if y 2 else 3`: the second `if` is the first one's `else`.
+    let (_, errors) = test_parse("fn test(x: bool, y: bool) -> i32 { if x 1 else if y 2 else 3 }");
     assert!(errors.is_empty(), "Errors: {:?}", errors);
 }
 
@@ -144,7 +144,7 @@ fn test_parse_block_expression() {
 #[test]
 fn test_parse_nested_conditionals() {
     let (_, errors) = test_parse(
-        "fn test(a: bool, b: bool, c: bool) -> i32 { 1 if a else (2 if b else (3 if c else 4)) }",
+        "fn test(a: bool, b: bool, c: bool) -> i32 { if a 1 else (if b 2 else (if c 3 else 4)) }",
     );
     assert!(errors.is_empty(), "Errors: {:?}", errors);
 }

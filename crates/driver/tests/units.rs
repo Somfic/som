@@ -107,7 +107,7 @@ fn a_program_after_two_libraries_that_use_a_third_checks_and_runs() {
              pub trait Left { pub fn left_weight(&self) -> i32; }\n\
              impl Left for diamond_base::Counter {\n    fn left_weight(&self) -> i32 = .n * 2;\n}\n\
              pub fn line(n: i32) -> diamond_base::Shape { diamond_base::Shape::Line(n) }\n\
-             pub fn double(x: bool) -> i32 = 2 if x else 0;\n",
+             pub fn double(x: bool) -> i32 = if x 2 else 0;\n",
         )],
     );
     library(

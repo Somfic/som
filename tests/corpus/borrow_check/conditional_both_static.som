@@ -3,5 +3,5 @@
 fn test(b: bool) -> string {
     let a = "yes";
     let b2 = "no";
-    a if b else b2
+    if b a else b2
 }

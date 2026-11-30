@@ -12,7 +12,7 @@ impl Node {
 
 fn total(node: #Node) -> i32 {
     let rest = node.next;
-    node.value + (total(rest) if rest else 0)
+    node.value + (if rest total(rest) else 0)
 }
 
 fn make() -> #Node = Rc::new(Node { value: 9, next: none });
@@ -22,5 +22,5 @@ fn main() -> i32 {
     let first = Rc::new(Node { value: 3, next: last });
     let made = make().value;
     // 3 + 4, and 6 doubled, if `make()` and `count` read right.
-    total(first) + first.doubled() + (0 if made == 9 && first.count == 1 else 100)
+    total(first) + first.doubled() + (if made == 9 && first.count == 1 0 else 100)
 }

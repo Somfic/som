@@ -98,7 +98,7 @@ impl Parser<'_> {
             TokenKind::OpenBrace => return self.nested(|p| p.parse_block()),
             TokenKind::Match => return self.parse_match(),
             TokenKind::If => {
-                let parts = self.parse_if_parts()?;
+                let parts = self.parse_if_parts(true)?;
                 return Some(self.if_expr(parts));
             }
             // `@if T == f32`: a type, compared with another.
@@ -221,18 +221,37 @@ impl Parser<'_> {
         let kind = self.peek();
         self.advance();
         let stmt = match kind {
-            TokenKind::Return => Stmt::Return(match self.can_start_expr() {
+            TokenKind::Return => Stmt::Return(match self.can_start_expr() && !self.at(TokenKind::If) {
                 true => Some(self.parse_expr()?),
                 false => None,
             }),
             TokenKind::Break => Stmt::Break(self.parse_loop_target()?),
             _ => Stmt::Continue(self.parse_loop_target()?),
         };
+        self.reject_leave_guard(start);
         let stmt = self.ast.stmts.alloc(stmt, self.span_from(start));
         Some(Expr::Block {
             stmts: vec![stmt],
             value: None,
         })
+    }
+
+    /// `get(i) else return none if c`: already behind an `else`, a second condition on the
+    /// way out reads badly, so it's reported and read past.
+    fn reject_leave_guard(&mut self, start: &Span) {
+        if !self.at(TokenKind::If) || self.on_new_line() {
+            return;
+        }
+        self.advance();
+        let _ = self.parse_condition();
+        self.error_at(
+            self.span_from(start),
+            msg!["a jump after ", code("else"), " can't have its own ", code("if")],
+            msg![
+                "write the condition out: ",
+                code("if c { return x; }")
+            ],
+        );
     }
 
     /// `@unreachable` and `@fail(message)`, the built-ins that are values.

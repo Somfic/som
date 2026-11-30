@@ -10,5 +10,5 @@ fn main() -> i32 {
     let right = "{r}" == "5" && "ref: {r}" == "ref: 5"
         && "{xs.get(1)}" == "20" && "{xs.get(9)}" == "none"
         && "maybe: {missing}" == "maybe: none";
-    5 if right else 0
+    if right 5 else 0
 }

@@ -4,7 +4,7 @@ struct S { x: i32 }
 
 impl S {
     fn abs(self: S) -> i32 {
-        self.x if self.x > 0 else 0 - self.x
+        if self.x > 0 self.x else 0 - self.x
     }
 }
 

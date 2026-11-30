@@ -5,5 +5,5 @@ extern {
 }
 
 fn main() -> i32 {
-    abs(0 - 1) if true else 0
+    if true abs(0 - 1) else 0
 }

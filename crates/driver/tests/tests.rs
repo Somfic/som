@@ -75,7 +75,7 @@ fn an_assert_fails_where_it_was_called() {
 #[test]
 fn an_unreachable_reached_is_a_failure() {
     let dir = program(
-        "fn pick(n: i32) -> i32 = n if n > 0 else @unreachable;\n\n\
+        "fn pick(n: i32) -> i32 = if n > 0 n else @unreachable;\n\n\
          @test\nfn picks() {\n    pick(0);\n}\n",
     );
     let run = run_tests(dir.path(), &Options::default(), Duration::from_secs(30))

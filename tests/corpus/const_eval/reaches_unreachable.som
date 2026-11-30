@@ -1,6 +1,6 @@
 // expect: error ConstReachedUnreachable
 
-fn pick(n: i32) -> i32 = n if n > 0 else @unreachable;
+fn pick(n: i32) -> i32 = if n > 0 n else @unreachable;
 
 @const X = pick(0);
 

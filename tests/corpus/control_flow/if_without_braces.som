@@ -1,0 +1,24 @@
+// expect: exit 77
+
+/// `if c x else y`: an `if`'s branches can be values without braces.
+/// A branch starting with `-` is braced: the condition would read on into it.
+fn sign(n: i32) -> i32 = if n < 0 { -1 } else if n == 0 0 else 1;
+
+/// At the end of a block, an `if` without braces gives its value too.
+fn larger(a: i32, b: i32) -> i32 {
+    if a > b a else b
+}
+
+/// In a branch without braces, `else` starts the other branch; in braces, it's a fallback.
+fn first(xs: &[i32], want: bool) -> i32 = if want { xs.get(0) else 0 } else 5;
+
+fn main() -> i32 {
+    let a = if true 10 else 20;                       // 10
+    let b = (if false 1 else 2) * 10;                 // 20
+    let c = sign(-3) + sign(0) + sign(9);             // -1 + 0 + 1 = 0
+    let d = larger(3, 30) + larger(7, 2);             // 37
+    let e = first([], true) + first([1], true) + first([], false);  // 0 + 1 + 5 = 6
+    let mut f = 0;
+    if a == 10 f = 4; else f = 100;                   // statements still take their `;`
+    a + b + c + d + e + f                             // 10 + 20 + 0 + 37 + 6 + 4
+}

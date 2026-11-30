@@ -3,7 +3,7 @@
 struct P { x: i32 }
 
 fn make(b: bool) -> P {
-    P { x: 1 } if b else P { x: 2 }
+    if b P { x: 1 } else P { x: 2 }
 }
 
 fn main() -> i32 {

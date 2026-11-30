@@ -3,5 +3,5 @@
 struct S { flag: bool }
 fn main() -> i32 {
     let s = S { flag: true };
-    1 if s.flag else 0
+    if s.flag 1 else 0
 }

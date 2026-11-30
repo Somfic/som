@@ -3,5 +3,5 @@
 fn test(b: bool) {
     let mut x = 42;
     let r = &mut x;
-    let y = x if b else 99;
+    let y = if b x else 99;
 }

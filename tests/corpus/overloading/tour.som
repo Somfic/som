@@ -9,6 +9,6 @@ fn pick(x: i32) -> i32 { 20 }
 fn main() -> i32 {
     let p: *i32 = null();
     let q = null();
-    let both = 100 if p.is_null() else 0;
+    let both = if p.is_null() 100 else 0;
     describe(5) + describe(true) + describe(1, 2) + pick(1) + pick(true) + both
 }

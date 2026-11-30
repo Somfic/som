@@ -7,5 +7,5 @@ fn grow(n: i8) -> i8 = n + 100;
 
 fn main() -> i32 {
     let at_run_time = grow(100);
-    return 0 if WRAPPED == at_run_time && WRAPPED == -56 else 1;
+    return if WRAPPED == at_run_time && WRAPPED == -56 0 else 1;
 }

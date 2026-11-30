@@ -19,10 +19,10 @@ fn main() -> i32 {
     let a = Struct { hello: true, bye: 4 };
     let b = Struct { hello: true, bye: 4 };
     let c = Struct { hello: false, bye: 4 };
-    let same = 20 if fields_eq(&a, &b) else 0;
-    let different = 0 if fields_eq(&a, &c) else 20;
+    let same = if fields_eq(&a, &b) 20 else 0;
+    let different = if fields_eq(&a, &c) 0 else 20;
     let x = Other { x: 1 };
     let y = Other { x: 2 };
-    let others = 0 if fields_eq(&x, &y) else 2;
+    let others = if fields_eq(&x, &y) 0 else 2;
     return same + different + others;
 }

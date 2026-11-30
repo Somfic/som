@@ -21,5 +21,5 @@ pub fn main() -> i32 {
     // Without a `(` right after the `>`, these are comparisons.
     let lt = a < b;
     let p = (a < b) == (b > c);
-    w.value + x + y + (1 if lt else 0) + (1 if p else 0)
+    w.value + x + y + (if lt 1 else 0) + (if p 1 else 0)
 }

@@ -1,5 +1,5 @@
 // expect: ok
 
 fn test(b: bool) -> string {
-    "yes" if b else "no"
+    if b "yes" else "no"
 }

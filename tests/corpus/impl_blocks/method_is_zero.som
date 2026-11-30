@@ -10,5 +10,5 @@ impl S {
 
 fn main() -> i32 {
     let s = S { x: 0 };
-    1 if s.is_zero() else 0
+    if s.is_zero() 1 else 0
 }

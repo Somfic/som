@@ -16,7 +16,7 @@ fn digits(text: &string) -> Digits? {
     // `-` and `+`.
     let negative = bytes.len > 0 && bytes[0] == 45;
     let signed = negative || bytes.len > 0 && bytes[0] == 43;
-    let first: usize = 1 if signed else 0;
+    let first: usize = if signed 1 else 0;
     if first >= bytes.len return none;
     let mut size: u64 = 0;
     for i in first..bytes.len {

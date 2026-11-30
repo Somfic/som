@@ -1,6 +1,6 @@
 // expect: exit 30
 
-fn find(n: &mut i32, want: bool) -> &mut i32? { n if want else none }
+fn find(n: &mut i32, want: bool) -> &mut i32? { if want n else none }
 
 fn main() -> i32 {
     let mut n = 3;

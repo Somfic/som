@@ -23,5 +23,5 @@ fn main() -> i32 {
         a[i] += 1;
     }
     // 52 + 3 + 42 - 3
-    total + c.n + (xs[1] if xs.len > 1 else 0) - a[1]
+    total + c.n + (if xs.len > 1 xs[1] else 0) - a[1]
 }

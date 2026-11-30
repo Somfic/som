@@ -85,18 +85,12 @@ impl Parser<'_> {
                 self.advance();
                 Some(Step::Next(self.alloc_expr(Expr::Propagate(lhs), start)))
             }
-            // `then if condition else otherwise`, on one line: an `if` starting a line is a
-            // statement of its own, after a forgotten `;`.
-            // In a condition, `if` is a `for` loop's guard: `for x in xs if x > 0 { … }`.
-            TokenKind::If
-                if !binds(Bp::CONDITIONAL.left) || self.on_new_line() || self.ctx.condition =>
-            {
-                Some(Step::Stop)
-            }
-            TokenKind::If => self.parse_conditional(lhs, start),
+            // `if` ends an expression: a `for` loop's guard, `for x in xs if x > 0 { … }`, or a
+            // jump's, `return 0 if n < 3;`.
+            TokenKind::If => Some(Step::Stop),
             // In a body without braces, an `else` starting a line continues the `if`.
             TokenKind::Else if self.ctx.foreign_depth > 0 && self.on_new_line() => Some(Step::Stop),
-            TokenKind::Else if !binds(Bp::FALLBACK.left) => Some(Step::Stop),
+            TokenKind::Else if !binds(Bp::FALLBACK.left) || self.ctx.branch => Some(Step::Stop),
             // `parse(text) else e => …`: what to do with why it failed.
             TokenKind::Else
                 if self.peek_nth(1) == TokenKind::Ident
@@ -206,19 +200,8 @@ impl Parser<'_> {
         })
     }
 
-    fn parse_conditional(&mut self, then: Id<Expr>, start: &Span) -> Option<Step> {
-        self.advance();
-        let condition = self.parse_expr_bp(Bp::CONDITION)?;
-        self.expect(TokenKind::Else, "an else branch")?;
-        let otherwise = self.parse_expr()?;
-        let expr = Expr::Conditional {
-            condition,
-            then,
-            otherwise,
-        };
-        Some(Step::Next(self.alloc_expr(expr, start)))
-    }
-
+    /// `then if condition else otherwise`, Python's: reported, with the fix of writing it as
+    /// som's `if condition then else otherwise`, and read as that.
     fn parse_assignment(&mut self, target: Id<Expr>, start: &Span) -> Option<Step> {
         // `if n = 0`: a comparison, surely, not an assignment.
         if self.ctx.condition {
@@ -307,7 +290,7 @@ impl Parser<'_> {
         }
     }
 
-    fn can_start_expr(&self) -> bool {
+    pub(crate) fn can_start_expr(&self) -> bool {
         !self.at_any(grammar::ENDS_EXPR)
     }
 

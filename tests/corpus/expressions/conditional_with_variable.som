@@ -2,5 +2,5 @@
 
 fn main() -> i32 {
     let x = 5;
-    (x * 2) if x > 3 else (x + 1)
+    if x > 3 { x * 2 } else (x + 1)
 }

@@ -192,7 +192,7 @@ fn constructor_fields_are_checked() {
 
 #[test]
 fn conditional_branches_must_agree() {
-    let errs = errors("fn f() -> i32 { 1 if true else false }");
+    let errs = errors("fn f() -> i32 { if true 1 else false }");
     assert!(matches!(errs[..], [TypeError::Mismatch { .. }]), "{errs:?}");
 }
 

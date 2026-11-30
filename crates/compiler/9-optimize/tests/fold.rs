@@ -93,7 +93,7 @@ fn constant_branches_become_jumps_and_dead_blocks_go() {
         "the else block should be gone:\n{mir}"
     );
     assert!(!mir.contains("branch"), "{mir}");
-    assert_returns("fn main() -> i32 { 10 if 1 < 2 else 20 }", "const 10_i32");
+    assert_returns("fn main() -> i32 { if 1 < 2 10 else 20 }", "const 10_i32");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 // expect: ok
 
 fn test(b: bool) -> i32 {
-    let x = 5 if b else 10;
+    let x = if b 5 else 10;
     x
 }

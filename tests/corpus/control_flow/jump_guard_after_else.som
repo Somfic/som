@@ -1,0 +1,11 @@
+// expect: error Parse
+
+/// Already behind an `else`, a jump takes no second condition.
+fn first(xs: &[i32], strict: bool) -> i32 {
+    let x = xs.get(0) else return -1 if strict;
+    *x
+}
+
+fn main() -> i32 {
+    first([1], true)
+}

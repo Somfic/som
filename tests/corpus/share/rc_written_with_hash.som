@@ -7,7 +7,7 @@ struct Node { value: i32, next: #Node? }
 
 fn total(node: #Node) -> i32 {
     let rest = node.get().next;
-    node.get().value + (total(rest) if rest else 0)
+    node.get().value + (if rest total(rest) else 0)
 }
 
 fn main() -> i32 {

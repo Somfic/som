@@ -10,5 +10,5 @@ fn main() -> i32 {
     let q = p + 8;
     let different = q != p;
     free(p);
-    1 if different else 0
+    if different 1 else 0
 }

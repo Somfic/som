@@ -2,5 +2,5 @@
 
 fn test(x: &i32, b: bool) -> &i32 {
     let y = 10;
-    x if b else &y
+    if b x else &y
 }

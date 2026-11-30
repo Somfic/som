@@ -61,7 +61,7 @@ impl Parser<'_> {
 
     /// An `if` ending a block, each branch ending in a value, gives that value.
     fn parse_if_stmt(&mut self) -> StmtOrExpr {
-        let Some(parts) = self.parse_if_parts() else {
+        let Some(parts) = self.parse_if_parts(false) else {
             return StmtOrExpr::Error;
         };
         if self.ends_block() && parts.gives_value() {
@@ -295,35 +295,85 @@ impl Parser<'_> {
         let start = self.current_span();
         self.expect(TokenKind::Break, "a break statement")?;
         let target = self.parse_loop_target()?;
+        let guard = self.parse_jump_guard()?;
         self.expect(TokenKind::Semicolon, "a semicolon after break")?;
-        let span = self.span_from(&start);
-        Some(self.ast.stmts.alloc(Stmt::Break(target), span))
+        Some(self.guarded_jump(Stmt::Break(target), guard, &start))
     }
 
     fn parse_return(&mut self) -> Option<Id<Stmt>> {
         let start = self.current_span();
         self.expect(TokenKind::Return, "a return statement")?;
-        let value = if self.at(TokenKind::Semicolon) {
-            None
-        } else {
-            Some(self.parse_expr()?)
+        // `return if done;` guards a bare return; `return if a { 1 } else { 2 };` returns a value.
+        let value = match self.at(TokenKind::Semicolon) || self.at_bare_guard() {
+            true => None,
+            false => Some(self.parse_expr()?),
         };
+        let guard = self.parse_jump_guard()?;
         // Without its `;` (still being typed), it's reported but kept, like a `let`: an editor
         // still knows what's returned, `self.` while typing a field.
         if !self.eat(TokenKind::Semicolon) {
             self.error_expected(&[TokenKind::Semicolon], "a semicolon after return");
         }
-        let span = self.span_from(&start);
-        Some(self.ast.stmts.alloc(Stmt::Return(value), span))
+        Some(self.guarded_jump(Stmt::Return(value), guard, &start))
     }
 
     fn parse_continue(&mut self) -> Option<Id<Stmt>> {
         let start = self.current_span();
         self.expect(TokenKind::Continue, "a continue statement")?;
         let target = self.parse_loop_target()?;
+        let guard = self.parse_jump_guard()?;
         self.expect(TokenKind::Semicolon, "a semicolon after continue")?;
-        let span = self.span_from(&start);
-        Some(self.ast.stmts.alloc(Stmt::Continue(target), span))
+        Some(self.guarded_jump(Stmt::Continue(target), guard, &start))
+    }
+
+    /// The `if n < 3` in `return 0 if n < 3;`, on the jump's own line: an `if` starting the
+    /// next line is a statement after a forgotten `;`.
+    fn parse_jump_guard(&mut self) -> Option<Option<Id<Expr>>> {
+        if !self.at(TokenKind::If) || self.on_new_line() {
+            return Some(None);
+        }
+        self.advance();
+        Some(Some(self.parse_condition()?))
+    }
+
+    /// Whether the `if` after a `return` is its guard, `return if done;`, rather than an `if`
+    /// giving its value, `return if c 1 else 2;`: the guard reaches its `;` before any `{` of a
+    /// body or `else`.
+    fn at_bare_guard(&self) -> bool {
+        if !self.at(TokenKind::If) || self.on_new_line() {
+            return false;
+        }
+        let mut depth = 0usize;
+        for n in 1.. {
+            match self.peek_nth(n) {
+                TokenKind::OpenParen | TokenKind::OpenBracket => depth += 1,
+                TokenKind::CloseParen | TokenKind::CloseBracket => {
+                    depth = depth.saturating_sub(1)
+                }
+                TokenKind::OpenBrace | TokenKind::Else if depth == 0 => return false,
+                TokenKind::Semicolon if depth == 0 => return true,
+                TokenKind::Eof => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// `jump`, run only when `guard` holds: `if guard { jump; }`.
+    fn guarded_jump(&mut self, jump: Stmt, guard: Option<Id<Expr>>, start: &Span) -> Id<Stmt> {
+        let span = self.span_from(start);
+        let jump = self.ast.stmts.alloc(jump, span.clone());
+        let Some(condition) = guard else {
+            return jump;
+        };
+        self.ast.stmts.alloc(
+            Stmt::If {
+                condition,
+                then: vec![jump],
+                otherwise: None,
+            },
+            span,
+        )
     }
 
     /// The `x` in `break x;` or `continue x;`: which `for` loop, by its variable.
@@ -581,35 +631,35 @@ impl Parser<'_> {
     }
 
     /// `if condition { … } else …`, before it's known whether it's a statement or gives a
-    /// value.
-    pub(crate) fn parse_if_parts(&mut self) -> Option<IfParts> {
+    /// value. Where a value is expected (`value`), a branch without braces is one.
+    pub(crate) fn parse_if_parts(&mut self, value: bool) -> Option<IfParts> {
         let start = self.current_span();
         self.expect(TokenKind::If, "an if")?;
-        self.parse_if_rest(start)
+        self.parse_if_rest(start, value)
     }
 
     /// An `if` after its `if` (or another language's `elif`), which started at `start`.
-    fn parse_if_rest(&mut self, start: Span) -> Option<IfParts> {
+    fn parse_if_rest(&mut self, start: Span, value: bool) -> Option<IfParts> {
         let condition = match self.at(TokenKind::Let) {
             true => self.if_let(&start)?,
             false => self.parse_condition()?,
         };
-        let then = self.parse_branch("the if body")?;
+        let then = self.parse_branch("the if body", value)?;
         // `elif c`, `elseif c`: another language's `else if`, reported and read as it.
         let otherwise = if self.eat_foreign_else_if() {
             Some(Else::If(Box::new(
-                self.parse_if_rest(self.previous_span())?,
+                self.parse_if_rest(self.previous_span(), value)?,
             )))
         } else if !self.eat(TokenKind::Else) {
             None
         } else if self.at(TokenKind::If) {
-            Some(Else::If(Box::new(self.parse_if_parts()?)))
+            Some(Else::If(Box::new(self.parse_if_parts(value)?)))
         } else if self.eat_foreign_else_if() {
             Some(Else::If(Box::new(
-                self.parse_if_rest(self.previous_span())?,
+                self.parse_if_rest(self.previous_span(), value)?,
             )))
         } else {
-            Some(Else::Block(self.parse_branch("the else body")?))
+            Some(Else::Block(self.parse_branch("the else body", value)?))
         };
         Some(IfParts {
             condition,
@@ -725,9 +775,9 @@ impl Parser<'_> {
 
     /// An `if` that gives a value: `then if condition else otherwise`, with blocks.
     pub(crate) fn if_expr(&mut self, parts: IfParts) -> Id<Expr> {
-        let then = self.block_expr(parts.then);
+        let then = self.branch_expr(parts.then);
         let otherwise = match parts.otherwise {
-            Some(Else::Block(block)) => self.block_expr(block),
+            Some(Else::Block(block)) => self.branch_expr(block),
             Some(Else::If(inner)) => self.if_expr(*inner),
             None => {
                 let end = parts.span.after();
@@ -757,6 +807,14 @@ impl Parser<'_> {
             stmts.push(stmt);
         }
         stmts
+    }
+
+    /// An `if`'s branch as its value: a bare one is the value itself.
+    fn branch_expr(&mut self, block: BlockParts) -> Id<Expr> {
+        match (block.bare, block.value) {
+            (true, Some(value)) => value,
+            _ => self.block_expr(block),
+        }
     }
 
     pub(crate) fn block_expr(&mut self, block: BlockParts) -> Id<Expr> {
@@ -791,9 +849,11 @@ impl Parser<'_> {
         Some(self.block_stmts(block))
     }
 
-    /// An `if`'s or `else`'s body: a block, or one statement without braces,
-    /// `if n == 0 return 1;`, `if .keys.size == 0 @unreachable;`.
-    fn parse_branch(&mut self, what: &str) -> Option<BlockParts> {
+    /// An `if`'s or `else`'s body: a block, or without braces one statement,
+    /// `if n == 0 return 1;`, or a value, `if signed 1 else 0`. Where a value is expected
+    /// (`value`), it's always a value; at the start of a statement, it's one when an `else` or
+    /// the block's end follows it.
+    fn parse_branch(&mut self, what: &str, value: bool) -> Option<BlockParts> {
         if self.at(TokenKind::OpenBrace) {
             return self.parse_block_parts(what);
         }
@@ -801,12 +861,23 @@ impl Parser<'_> {
         if let Some(parts) = self.foreign_body() {
             return Some(parts);
         }
+        if !self.can_start_expr() {
+            self.branch_taken_by_condition();
+            return None;
+        }
         let start = self.current_span();
-        match self.parse_stmt_or_expr() {
+        if value {
+            let expr = self.with_flag(|c| &mut c.branch, true, |p| p.parse_expr())?;
+            return Some(BlockParts::value(expr, self.span_from(&start)));
+        }
+        match self.with_flag(|c| &mut c.branch, true, |p| p.parse_stmt_or_expr()) {
             StmtOrExpr::Stmt(stmt) => {
                 let mut stmts = vec![stmt];
                 stmts.append(&mut self.following);
                 Some(BlockParts::new(stmts, self.span_from(&start)))
+            }
+            StmtOrExpr::Expr(expr) if self.at(TokenKind::Else) || self.ends_block() => {
+                Some(BlockParts::value(expr, self.span_from(&start)))
             }
             StmtOrExpr::Expr(_) => {
                 self.error_missing("expected `;` after the if's statement", "a semicolon");
@@ -816,8 +887,31 @@ impl Parser<'_> {
         }
     }
 
+    /// `if negative -1 else 1`: the condition read on into the branch, `negative - 1 else 1`
+    /// with `else` its fallback, and nothing is left for the branch.
+    fn branch_taken_by_condition(&mut self) {
+        self.error_at(
+            self.current_span(),
+            msg!["this ", code("if"), " has no branch"],
+            msg![
+                "a branch starting with ",
+                code("-"),
+                ", ",
+                code("("),
+                " or ",
+                code("["),
+                " is read as part of the condition: put it in braces, ",
+                code("if c { -1 } else 1")
+            ],
+        );
+    }
+
     /// `{ stmt; stmt; value }`: the statements, and the value it ends with if it does.
     pub(crate) fn parse_block_parts(&mut self, what: &str) -> Option<BlockParts> {
+        self.nested(|p| p.parse_block_parts_inside(what))
+    }
+
+    fn parse_block_parts_inside(&mut self, what: &str) -> Option<BlockParts> {
         // `then … end`, Python's `:`: a body as another language writes it.
         if !self.at(TokenKind::OpenBrace)
             && let Some(parts) = self.foreign_body()
@@ -860,6 +954,7 @@ impl Parser<'_> {
             stmts,
             value,
             span: self.span_from(&start),
+            bare: false,
         })
     }
 }
@@ -868,6 +963,8 @@ pub(crate) struct BlockParts {
     stmts: Vec<Id<Stmt>>,
     value: Option<Id<Expr>>,
     span: Span,
+    /// Written without braces, `1` in `if signed 1 else 0`: the value, with no block around it.
+    bare: bool,
 }
 
 impl BlockParts {
@@ -876,6 +973,17 @@ impl BlockParts {
             stmts,
             value: None,
             span,
+            bare: false,
+        }
+    }
+
+    /// A branch that's only a value, `1` in `if signed 1 else 0`.
+    fn value(value: Id<Expr>, span: Span) -> Self {
+        BlockParts {
+            stmts: Vec::new(),
+            value: Some(value),
+            span,
+            bare: true,
         }
     }
 }

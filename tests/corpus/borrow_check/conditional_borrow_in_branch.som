@@ -2,5 +2,5 @@
 
 fn test(b: bool) {
     let x = 10;
-    let r = &x if b else &x;
+    let r = if b { &x } else &x;
 }

@@ -130,16 +130,17 @@ println(describe(true));
 
 ## 5. Control flow
 
-`if` is an expression. `for` goes over ranges and anything iterable, and can take a condition after what it goes over.
+`if` is an expression. `for` goes over ranges and anything iterable, and can take a condition after what it goes over. `return`, `break` and `continue` can take one too: `return 0 if numbers.len < 3;`.
 
 ```som
 use som::io;
 
 let n = 7;
 
-// `if` gives a value, as a block or on one line.
+// `if` gives a value, with or without braces. A branch starting with `-`, `(` or `[` needs
+// them: `if n < 0 { -1 } else 1`, or the condition reads on into it.
 let size = if n > 5 { "big" } else { "small" };
-let parity = "even" if n % 2 == 0 else "odd";
+let parity = if n % 2 == 0 "even" else "odd";
 println("{size} and {parity}");
 
 // `for` over a range: 0, 1, 2, 3, 4.
@@ -155,7 +156,7 @@ while x < 100 { x = x * 2; }
 let mut tries = 0;
 loop {
     tries += 1;
-    if tries == 3 { break; }
+    break if tries == 3;
 }
 println("{sum} {x} {tries}");   // 10 128 3
 ```
@@ -441,7 +442,7 @@ struct Node { value: i32, next: #Node? }
 
 fn total(node: #Node) -> i32 {
     let rest = node.get().next;
-    node.get().value + (total(rest) if rest else 0)
+    node.get().value + (if rest total(rest) else 0)
 }
 
 let last: #Node = Rc::new(Node { value: 4, next: none });
@@ -481,7 +482,7 @@ fn sum<N: usize>(numbers: [i32; N]) -> i32 {
     total
 }
 
-fn largest<T: Compare + Copy>(a: T, b: T) -> T = a if a > b else b;
+fn largest<T: Compare + Copy>(a: T, b: T) -> T = if a > b a else b;
 
 let mut stack: Stack<string> = Stack::new();
 stack.push("a");
@@ -760,7 +761,7 @@ Som has no macros. Ordinary functions can run while compiling. `@` marks what th
 use som::io;
 
 /// An ordinary function.
-fn fib(n: i64) -> i64 = n if n <= 1 else fib(n - 1) + fib(n - 2);
+fn fib(n: i64) -> i64 = if n <= 1 n else fib(n - 1) + fib(n - 2);
 
 /// `@const` runs it while compiling: only the number ends up in the program.
 @const FIB_19 = fib(19);
@@ -918,7 +919,7 @@ loop {
         println("You Win!");
         break;
     }
-    println("Too Small" if guess < secret else "Too Large");
+    println(if guess < secret "Too Small" else "Too Large");
     tries = tries - 1;
     if tries == 0 {
         println("Game Over - the number was {secret}");

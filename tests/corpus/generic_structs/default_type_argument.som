@@ -7,5 +7,5 @@ struct Pair<A, B = A> { a: A, b: B }
 fn main() -> i32 {
     let same: Pair<i32> = Pair { a: 1, b: 2 };
     let mixed: Pair<i32, bool> = Pair { a: 4, b: true };
-    same.a + same.b + (mixed.a if mixed.b else 0)
+    same.a + same.b + (if mixed.b mixed.a else 0)
 }

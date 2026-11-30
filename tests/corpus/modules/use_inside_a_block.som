@@ -4,7 +4,7 @@
 fn test() -> i32 {
     use som::mem;
     let p: *i32 = null<i32>();
-    1 if p.is_null() else 0
+    if p.is_null() 1 else 0
 }
 
 fn main() -> i32 { test() }

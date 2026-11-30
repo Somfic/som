@@ -1,6 +1,6 @@
 // expect: exit 30
 
-fn maybe(n: i32) -> i32? { n if n > 0 else none }
+fn maybe(n: i32) -> i32? { if n > 0 n else none }
 
 fn tripled(n: i32) -> i32 {
     let v = maybe(n);

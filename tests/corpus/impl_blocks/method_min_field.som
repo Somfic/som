@@ -4,7 +4,7 @@ struct P { x: i32, y: i32 }
 
 impl P {
     fn min(self: P) -> i32 {
-        self.x if self.x < self.y else self.y
+        if self.x < self.y self.x else self.y
     }
 }
 

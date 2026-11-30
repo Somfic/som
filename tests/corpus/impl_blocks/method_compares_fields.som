@@ -10,5 +10,5 @@ impl R {
 
 fn main() -> i32 {
     let r = R { w: 5, h: 5 };
-    1 if r.is_square() else 0
+    if r.is_square() 1 else 0
 }

@@ -1,3 +1,3 @@
 // expect: ok
 
-fn check(b: bool) -> i32 { 1 if b else 0 }
+fn check(b: bool) -> i32 { if b 1 else 0 }

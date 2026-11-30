@@ -1,5 +1,5 @@
 // expect: exit 10
 
 fn main() -> i32 {
-    10 if 5 > 3 else 20
+    if 5 > 3 10 else 20
 }

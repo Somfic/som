@@ -377,7 +377,7 @@ so what a type is made of can follow from its value parameters:
 
 ```som
 pub enum Alpha { Opaque, Translucent }
-fn channels(alpha: Alpha) -> usize = 4 if alpha == Alpha::Translucent else 3;
+fn channels(alpha: Alpha) -> usize = if alpha == Alpha::Translucent 4 else 3;
 pub type Color<A: Alpha = Alpha::Opaque> = distinct Vector<@channels(A), f32>;
 
 let solid = vec3(0.1, 0.2, 0.3) as Color;                          // a Vector<3, f32>

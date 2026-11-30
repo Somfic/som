@@ -4,8 +4,8 @@
 /// a `none` and a value not, and two values with `T`'s own `==`.
 fn same<T: Eq>(a: T, b: T) -> bool = a == b;
 
-fn pick(n: i32) -> string? = "x" if n > 0 else none;
-fn count(n: i32) -> i32? = n if n > 0 else none;
+fn pick(n: i32) -> string? = if n > 0 "x" else none;
+fn count(n: i32) -> i32? = if n > 0 n else none;
 
 fn main() -> i32 {
     // How many are wrong.

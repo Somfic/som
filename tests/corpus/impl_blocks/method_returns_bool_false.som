@@ -10,5 +10,5 @@ impl S {
 
 fn main() -> i32 {
     let s = S { x: 5 };
-    1 if s.is_large() else 0
+    if s.is_large() 1 else 0
 }

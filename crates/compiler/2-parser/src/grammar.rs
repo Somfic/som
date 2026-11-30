@@ -65,11 +65,8 @@ impl Bp {
     }
 
     pub const ASSIGN: Bp = Bp::right_assoc(Precedence::ASSIGNMENT);
-    pub const CONDITIONAL: Bp = Bp::ASSIGN;
     /// `a else b else c` tries `a`, then `b`, then takes `c`.
     pub const FALLBACK: Bp = Bp::right_assoc(Precedence::FALLBACK);
-    /// A conditional's condition stops before the `else` that belongs to it.
-    pub const CONDITION: u8 = Bp::FALLBACK.left + 1;
     pub const RANGE: Bp = Bp::left_assoc(Precedence::RANGE);
     pub const SHIFT: Bp = Bp::left_assoc(Precedence::SHIFT);
     pub const AS: u8 = Bp::left_assoc(Precedence::AS).left;

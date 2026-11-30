@@ -1,5 +1,5 @@
 // expect: exit 7
 
 fn main() -> i32 {
-    (1 + 2) if false else (3 + 4)
+    if false { 1 + 2 } else (3 + 4)
 }

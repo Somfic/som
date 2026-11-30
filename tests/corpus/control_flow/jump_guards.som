@@ -1,0 +1,45 @@
+// expect: exit 111
+
+/// `return 0 if n < 3;`: a jump behind a guard on its own line, as `if n < 3 { return 0; }`.
+fn sum_of_three(numbers: &[i32]) -> i32 {
+    return 0 if numbers.len < 3;
+    numbers[0] + numbers[1] + numbers[2]
+}
+
+/// `return if done;`: a bare return's guard, read to its `;`.
+fn bump(n: &mut i32, done: bool) {
+    return if done;
+    *n = *n + 1;
+}
+
+/// `return if c a else b;` returns a value: the `else` makes it an `if`, not a guard.
+fn pick(c: bool) -> i32 {
+    return if c 10 else 20;
+}
+
+/// `return if … { } else { };` is still an `if` giving the value.
+fn sign(n: i32) -> i32 {
+    return if n < 0 { 1 } else { 2 };
+}
+
+fn main() -> i32 {
+    let mut total = sum_of_three([1, 2]) + sum_of_three([1, 2, 3, 4]);   // 0 + 6
+    let mut n = 0;
+    bump(&mut n, true);
+    bump(&mut n, false);                                                  // 1
+    total = total + n + pick(true) + pick(false) + sign(-5) + sign(5);    // 6 + 1 + 30 + 3 = 40
+    let mut odd = 0;
+    for i in 0..10 {
+        continue if i % 2 == 0;
+        break if i > 7;
+        odd = odd + i;                                                    // 1 + 3 + 5 + 7 = 16
+    }
+    let mut steps = 0;
+    for outer in 0..5 {
+        for inner in 0..5 {
+            continue outer if inner == 1;
+            steps = steps + 1;                                            // 5
+        }
+    }
+    total + odd + steps + 50                                              // 40 + 16 + 5 + 50
+}

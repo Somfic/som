@@ -23,5 +23,5 @@ fn main() -> i32 {
     let k: usize = 2;
     let third = if k < a.len { a[k] } else { 0 };
     // 11 + 21 + 31 + 41, then 31 and 21 more.
-    sum(a) + third + (a[1] if k < 3 else 0)
+    sum(a) + third + (if k < 3 a[1] else 0)
 }

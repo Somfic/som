@@ -17,5 +17,5 @@ impl Divide<Cents, f64> for Cents {
 fn main() -> i32 {
     let v = Vector { x: 1, y: 2 } * 2;
     let ratio: f64 = Cents { n: 3 } / Cents { n: 4 };
-    v.x + v.y + (3 if ratio == 0.75 else 0)
+    v.x + v.y + (if ratio == 0.75 3 else 0)
 }

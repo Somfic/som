@@ -6,5 +6,5 @@ fn make() -> bool { true }
 fn main() -> i32 {
     let n: i32 = make();
     let b: bool = make();
-    n + (4 if b else 0)
+    n + (if b 4 else 0)
 }

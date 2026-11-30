@@ -14,5 +14,5 @@ fn main() -> i32 {
     // 4 + 2 + 3 + 3 + 4 + 1 bytes, and 25 more if they all read right.
     let right = a == "1234" && b == "-5" && c == "2.5" && d == "255" && e == "true"
         && f == "7";
-    (a.len + b.len + c.len + d.len + e.len + f.len) as i32 + (25 if right else 0)
+    (a.len + b.len + c.len + d.len + e.len + f.len) as i32 + (if right 25 else 0)
 }

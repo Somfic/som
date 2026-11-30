@@ -8,5 +8,5 @@ fn main() -> i32 {
     let text = "abc";
     let bytes = text.bytes;
     // 3 + 5 bytes; the first byte of "abc" is 97.
-    count(bytes) + count("hello".bytes) + (1 if first(bytes) == 97 else 0)
+    count(bytes) + count("hello".bytes) + (if first(bytes) == 97 1 else 0)
 }

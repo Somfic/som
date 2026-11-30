@@ -11,6 +11,6 @@ fn main() -> i32 {
     let r = divide(10, 2);
     let s: Result<i32, bool> = divide(1, 0);
     let x = match r { Ok(v) => v, Err(_) => 100 };
-    let y = match s { Ok(v) => v, Err(e) => 7 if e else 8 };
+    let y = match s { Ok(v) => v, Err(e) => if e 7 else 8 };
     x + y
 }

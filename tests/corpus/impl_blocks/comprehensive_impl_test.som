@@ -31,6 +31,6 @@ pub fn main() -> i32 {
     let v4 = add_vecs(v2, v3);
     let result = v4.sum();
     let origin = Vec2::new(0, 0);
-    let bonus = 0 if origin.is_origin() else 100;
+    let bonus = if origin.is_origin() 0 else 100;
     result + bonus
 }

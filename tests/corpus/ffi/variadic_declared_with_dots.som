@@ -10,5 +10,5 @@ extern {
 fn main() -> i32 {
     // `F_GETFD` of standard input: not below 0.
     let flags = fcntl(0, 1);
-    0 if flags >= 0 else 1
+    if flags >= 0 0 else 1
 }

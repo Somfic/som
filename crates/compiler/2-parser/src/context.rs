@@ -10,6 +10,9 @@ pub(crate) struct Context {
     pub condition: bool,
     /// In an `@if`'s condition, where a type can be compared with another: `T == f32`.
     pub settled: bool,
+    /// In an `if`'s branch written without braces, `if c x else y`, where `else` starts the
+    /// other branch, not a fallback. Cleared again inside parentheses and blocks.
+    pub branch: bool,
     /// In an `impl` or `trait` block, where methods can take `self`.
     pub impl_block: bool,
     /// In an implementation whose parameters these are bound with `@pub_fields`: an `@for`
@@ -89,7 +92,7 @@ impl Parser<'_> {
 
     /// Outside any condition: inside parentheses, brackets and blocks.
     pub(crate) fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        self.with_condition(false, f)
+        self.with_flag(|c| &mut c.branch, false, |p| p.with_condition(false, f))
     }
 
     /// Runs `f` inside a body written without braces.
