@@ -1,7 +1,7 @@
 //! The first phase: every module's items and every impl block's members, defined before any
 //! code is resolved, so items can be used before they're written.
 
-use som_ast::{Alias, Func, Id, Ident, Impl, Item, Struct, Trait, TypeExpr};
+use som_ast::{Alias, Func, Id, Ident, Impl, Item, ModuleId, Struct, Trait, TypeExpr};
 use som_lang::{LangFunc, LangStruct, LangTrait};
 use std::collections::HashSet;
 
@@ -10,11 +10,11 @@ use crate::{Expect, ResolveError, Resolver};
 
 impl<'a> Resolver<'a> {
     pub(crate) fn collect_modules(&mut self) {
-        let from = self.from.modules;
-        for (index, module) in self.ast.modules.iter().enumerate().skip(from) {
+        let from = self.from.unit;
+        for (index, module) in self.ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             self.modules.by_name.insert(module.name.clone(), index);
         }
-        for (index, module) in self.ast.modules.iter().enumerate().skip(from) {
+        for (index, module) in self.ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             for item in &module.items {
                 let Item::Use(u) = item else { continue };
                 let Some(&used) = self.modules.by_name.get(u.path.to_string().as_str()) else {
@@ -32,7 +32,8 @@ impl<'a> Resolver<'a> {
 
     pub(crate) fn collect_items(&mut self) {
         let ast = self.ast;
-        for (m, module) in ast.modules.iter().enumerate().skip(self.from.modules) {
+        let from = self.from.unit;
+        for (m, module) in ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             for item in &module.items {
                 match item {
                     Item::Func(id) => self.define_func(*id, m, true),
@@ -58,14 +59,14 @@ impl<'a> Resolver<'a> {
             }
         }
         // The language's items are the standard library's, bound when it was resolved.
-        if self.from.modules == 0 {
+        if self.from.unit == 0 {
             self.bind_lang_items();
         }
         self.collect_listeners();
         self.collect_tests();
     }
 
-    fn collect_struct(&mut self, id: Id<Struct>, m: usize) {
+    fn collect_struct(&mut self, id: Id<Struct>, m: ModuleId) {
         let s = &self.ast.structs[id];
         let def = self.define_at(&s.name, DefKind::Struct(id), m);
         self.names.set_struct(id, def);
@@ -78,7 +79,7 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    fn collect_trait(&mut self, id: Id<Trait>, m: usize) {
+    fn collect_trait(&mut self, id: Id<Trait>, m: ModuleId) {
         let t = &self.ast.traits[id];
         let def = self.define_at(&t.name, DefKind::Trait(id), m);
         let types = (t.types.iter().enumerate())
@@ -94,7 +95,7 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    fn collect_alias(&mut self, alias: &'a Alias, m: usize) {
+    fn collect_alias(&mut self, alias: &'a Alias, m: ModuleId) {
         let kind = match alias.distinct {
             true => DefKind::Distinct { ty: alias.ty },
             false => DefKind::Alias { ty: alias.ty },
@@ -110,7 +111,7 @@ impl<'a> Resolver<'a> {
         self.add_item(m, &alias.name, def);
     }
 
-    fn collect_const(&mut self, id: Id<som_ast::Const>, m: usize) {
+    fn collect_const(&mut self, id: Id<som_ast::Const>, m: ModuleId) {
         let c = &self.ast.consts[id];
         let def = self.define_at(&c.name, DefKind::Const(id), m);
         self.names.set_const(id, def);
@@ -127,7 +128,7 @@ impl<'a> Resolver<'a> {
         // `som` and what it `pub use`s: `pub use som::iter` brings in `Iterator`. Then the
         // rest of the standard library: `#T` is `som::mem::Rc<T>` without a `use`.
         let mut scope = self.modules.with_reexports(std::iter::once(root));
-        let rest: Vec<usize> = (self.ast.modules.iter().enumerate())
+        let rest: Vec<ModuleId> = (self.ast.modules.iter_with_ids())
             .filter(|(m, module)| som_lang::is_std_module(&module.name) && !scope.contains(m))
             .map(|(m, _)| m)
             .collect();
@@ -223,7 +224,7 @@ impl<'a> Resolver<'a> {
         self.names.set_tests(tests);
     }
 
-    fn define_func(&mut self, id: Id<Func>, module: usize, visible: bool) {
+    fn define_func(&mut self, id: Id<Func>, module: ModuleId, visible: bool) {
         let func = &self.ast.funcs[id];
         let is_extern = func.body.is_none();
 
@@ -245,7 +246,7 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    fn add_item(&mut self, module: usize, name: &'a Ident, def: DefId) {
+    fn add_item(&mut self, module: ModuleId, name: &'a Ident, def: DefId) {
         let Some(&previous) = self.modules.items[module].get(&*name.name) else {
             self.modules.items[module].insert(name.name.clone(), def);
             return;
@@ -262,7 +263,8 @@ impl<'a> Resolver<'a> {
 
     pub(crate) fn collect_methods(&mut self) {
         let ast = self.ast;
-        for (m, module) in ast.modules.iter().enumerate().skip(self.from.modules) {
+        let from = self.from.unit;
+        for (m, module) in ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             self.cx.module = m;
             for item in &module.items {
                 if let Item::Impl(block) = item {

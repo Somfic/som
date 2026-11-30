@@ -288,7 +288,7 @@ impl Loader {
         let mut loader = Loader::new(toolchain, overlay);
         loader.ast = base.clone();
         loader.ast.start_unit();
-        loader.ast.precompiled = base.modules.len();
+        loader.ast.precompiled = loader.ast.unit;
         loader.loaded = base.modules.iter().map(|m| m.name.to_string()).collect();
         loader.imported = loader.loaded.clone();
         loader
@@ -403,7 +403,7 @@ struct Loader {
 }
 
 impl Loader {
-    fn load_dir(&mut self, module: usize, folder: &Path) {
+    fn load_dir(&mut self, module: som_ast::ModuleId, folder: &Path) {
         let mut files: Vec<PathBuf> = match std::fs::read_dir(folder) {
             Ok(entries) => entries
                 .flatten()
@@ -424,7 +424,7 @@ impl Loader {
         }
     }
 
-    fn load_file(&mut self, module: usize, file: &Path) {
+    fn load_file(&mut self, module: som_ast::ModuleId, file: &Path) {
         if let Some(text) = self.overlay.get(file) {
             let source = Source::from_raw_at(text.as_str(), file);
             return self.parse(module, source);
@@ -438,12 +438,12 @@ impl Loader {
         }
     }
 
-    fn parse(&mut self, module: usize, source: Source) {
+    fn parse(&mut self, module: som_ast::ModuleId, source: Source) {
         let errors = parse_file(Arc::new(source), &mut self.ast, module);
         self.errors.extend(errors.into_iter().map(LoadError::Parse));
     }
 
-    fn load_uses(&mut self, module: usize) {
+    fn load_uses(&mut self, module: som_ast::ModuleId) {
         let folder = self.ast.modules[module].path.clone();
         let uses: Vec<(String, PathBuf, Span)> = self.ast.modules[module]
             .items
@@ -476,7 +476,7 @@ impl Loader {
 
     /// Imports the C headers `module` names, before its `use`s are followed, so `use raylib;`
     /// finds the imported module.
-    fn import_headers(&mut self, module: usize) {
+    fn import_headers(&mut self, module: som_ast::ModuleId) {
         let (ast, toolchain, imported, errors) = (
             &mut self.ast,
             &self.toolchain,

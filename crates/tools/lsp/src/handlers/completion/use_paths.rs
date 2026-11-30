@@ -14,7 +14,7 @@ pub(super) fn complete(request: &Request) -> Option<Vec<CompletionItem>> {
     let used: HashSet<String> = (in_scope.iter())
         .map(|&m| a.ast.modules[m].name.to_string())
         .collect();
-    let names: Vec<String> = (a.ast.modules.iter().enumerate())
+    let names: Vec<String> = (a.ast.modules.iter_with_ids())
         .filter(|&(m, module)| m != here && !module.name.is_empty())
         .map(|(_, module)| module.name.to_string())
         .chain(request.importable.modules.iter().cloned())

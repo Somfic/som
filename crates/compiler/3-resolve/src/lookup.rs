@@ -1,6 +1,6 @@
 //! Finding what a name or path refers to from where it's written.
 
-use som_ast::{Ident, Path};
+use som_ast::{Ident, ModuleId, Path};
 use som_base::message::code;
 use som_base::{Fix, msg};
 
@@ -34,7 +34,7 @@ impl<'a> Resolver<'a> {
         // Found, but not to be seen from here: `pub` or `mod` would let it be.
         let span = path.span();
         let viewer = visibility::Viewer {
-            module: self.cx.module,
+            module: Some(self.cx.module),
             file: span.source.identifier(),
             owner: self.cx.owner,
         };
@@ -93,7 +93,7 @@ impl<'a> Resolver<'a> {
     /// The modules whose items are named without a qualifier here, nearest first: this one,
     /// those `use`d in enclosing blocks, those it `use`s, and the standard library's root
     /// module, `som`, where the traits the language uses are; each with what it `pub use`s.
-    pub(crate) fn visible_modules(&self) -> impl Iterator<Item = usize> + '_ {
+    pub(crate) fn visible_modules(&self) -> impl Iterator<Item = ModuleId> + '_ {
         let prelude = self.modules.by_name.get(som_lang::PRELUDE_MODULE).copied();
         let direct = std::iter::once(self.cx.module)
             .chain(self.cx.block_imports.iter().rev().map(|&(_, m)| m))
@@ -110,7 +110,7 @@ impl<'a> Resolver<'a> {
 
     /// The longest prefix of `segments` naming a module, with its length. Module names can
     /// contain `::`.
-    fn module_prefix(&self, segments: &[Ident]) -> Option<(usize, usize)> {
+    fn module_prefix(&self, segments: &[Ident]) -> Option<(ModuleId, usize)> {
         (1..segments.len()).rev().find_map(|len| {
             let name: Vec<&str> = segments[..len].iter().map(|s| &*s.name).collect();
             (self.modules.by_name.get(name.join("::").as_str())).map(|&m| (m, len))

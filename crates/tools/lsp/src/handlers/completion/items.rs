@@ -359,7 +359,7 @@ fn const_item(a: &Analysis, def: DefId, label: String) -> CompletionItem {
 /// module is given.
 pub(crate) fn module_items(
     a: &Analysis,
-    m: usize,
+    m: som_ast::ModuleId,
     module: Option<&str>,
     insert: Insert,
 ) -> Vec<CompletionItem> {
@@ -370,7 +370,7 @@ pub(crate) fn module_items(
 /// where `som::c` isn't imported.
 pub(crate) fn module_items_with(
     a: &Analysis,
-    m: usize,
+    m: som_ast::ModuleId,
     module: Option<&str>,
     insert: Insert,
     externs: bool,
@@ -407,7 +407,7 @@ pub(crate) fn module_items_with(
         }
     }
     // Hand-written `extern "raylib" { … }` blocks elsewhere put their functions here too.
-    for (index, other) in a.ast.modules.iter().enumerate() {
+    for (index, other) in a.ast.modules.iter_with_ids() {
         if index == m {
             continue;
         }
@@ -885,7 +885,7 @@ mod tests {
         .unwrap();
         let a = som_driver::analyze(&dir, &som_driver::Options::default());
         std::fs::remove_dir_all(&dir).unwrap();
-        let c = a.ast.modules.iter().position(|m| &*m.name == "som::c").unwrap();
+        let c = a.ast.module_where(|m| &*m.name == "som::c").unwrap();
         let labels: Vec<String> = (module_items(&a, c, Some("c"), VALUE).into_iter())
             .map(|i| i.label)
             .filter(|l| l == "c::abs")

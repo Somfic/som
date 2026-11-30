@@ -412,3 +412,9 @@ impl<T> Default for Id<T> {
         Id::new(0)
     }
 }
+
+impl<K, V: Clone + Default> IndexMut<Id<K>> for PerId<K, V> {
+    fn index_mut(&mut self, id: Id<K>) -> &mut V {
+        self.get_mut(id)
+    }
+}

@@ -10,9 +10,9 @@ use crate::ty::{Ty, TypeId};
 impl Checker<'_> {
     pub(super) fn viewer<'s>(&self, at: &'s Span) -> Viewer<'s> {
         let file = at.source.identifier();
-        let module = (self.ast.modules.iter())
-            .position(|m| m.files.iter().any(|f| f.identifier() == file))
-            .unwrap_or(usize::MAX);
+        let module = (self.ast.modules.iter_with_ids())
+            .find(|(_, m)| m.files.iter().any(|f| f.identifier() == file))
+            .map(|(id, _)| id);
         let owner = (self.current_func)
             .and_then(|f| self.names.impl_of(f))
             .and_then(|i| self.names.impls[i].owner);

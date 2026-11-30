@@ -18,7 +18,8 @@ impl<'a> Resolver<'a> {
         self.resolve_supers();
         // Impl blocks, counted in the order `collect_methods` saw them.
         let mut impl_index = self.count_before(|item| matches!(item, Item::Impl(_)));
-        for (m, module) in ast.modules.iter().enumerate().skip(self.from.modules) {
+        let from = self.from.unit;
+        for (m, module) in ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             self.cx.module = m;
             for item in &module.items {
                 let index = matches!(item, Item::Impl(_)).then_some(impl_index);
@@ -50,7 +51,9 @@ impl<'a> Resolver<'a> {
 
     /// How many of the items before this unit's are `which`: where its own are counted from.
     fn count_before(&self, which: impl Fn(&Item) -> bool) -> usize {
-        (self.ast.modules[..self.from.modules].iter())
+        (self.ast.modules.iter_with_ids())
+            .filter(|(m, _)| m.unit() < self.from.unit)
+            .map(|(_, m)| m)
             .flat_map(|m| &m.items)
             .filter(|&item| which(item))
             .count()
@@ -179,7 +182,8 @@ impl<'a> Resolver<'a> {
         let ast = self.ast;
         // In the order `collect_items` saw them.
         let mut alias_index = self.count_before(|item| matches!(item, Item::Alias(_)));
-        for (m, module) in ast.modules.iter().enumerate().skip(self.from.modules) {
+        let from = self.from.unit;
+        for (m, module) in ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             self.cx.module = m;
             for item in &module.items {
                 let Item::Alias(alias) = item else {
@@ -269,7 +273,8 @@ impl<'a> Resolver<'a> {
     /// `C::Item` of a `C: IndexMut` is `Index`'s, wherever the two are written.
     fn resolve_supers(&mut self) {
         let ast = self.ast;
-        for (m, module) in ast.modules.iter().enumerate().skip(self.from.modules) {
+        let from = self.from.unit;
+        for (m, module) in ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             self.cx.module = m;
             for item in &module.items {
                 if let Item::Trait(id) = item {

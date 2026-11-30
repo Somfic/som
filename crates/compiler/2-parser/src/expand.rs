@@ -476,7 +476,7 @@ pub fn expand_for_new_structs(ast: &mut Ast) -> Vec<ParseError> {
 /// by that name.
 fn reflected_type(ast: &Ast, r: &Reflected) -> Option<Id<Struct>> {
     let name = &r.of.name().name;
-    let found: Vec<(usize, Id<Struct>)> = (ast.modules.iter().enumerate())
+    let found: Vec<(som_ast::ModuleId, Id<Struct>)> = ast.modules.iter_with_ids()
         .flat_map(|(m, module)| module.items.iter().map(move |item| (m, item)))
         .filter_map(|(m, item)| match item {
             som_ast::Item::Struct(s) if ast.structs[*s].name.name == *name => Some((m, *s)),
@@ -600,7 +600,7 @@ fn expand_per_type_stmts(
 }
 
 /// `tokens` parsed as a `match`'s arms.
-fn parse_arms(ast: &mut Ast, module: usize, tokens: Vec<Token>) -> (Vec<Arm>, Vec<ParseError>) {
+fn parse_arms(ast: &mut Ast, module: som_ast::ModuleId, tokens: Vec<Token>) -> (Vec<Arm>, Vec<ParseError>) {
     let mut parser = Parser::new(tokens, ast, module);
     parser.skip_trivia();
     let mut arms = Vec::new();
@@ -620,7 +620,7 @@ fn parse_arms(ast: &mut Ast, module: usize, tokens: Vec<Token>) -> (Vec<Arm>, Ve
 /// `tokens` parsed as a constructor's fields, `x: 1, y: 2,`.
 fn parse_fields(
     ast: &mut Ast,
-    module: usize,
+    module: som_ast::ModuleId,
     tokens: Vec<Token>,
 ) -> (Vec<(Ident, Id<Expr>)>, Vec<ParseError>) {
     let mut parser = Parser::new(tokens, ast, module);
@@ -721,7 +721,7 @@ fn expand_per_type_construct(
 /// `tokens` parsed as statements: a block of them.
 fn parse_block(
     ast: &mut Ast,
-    module: usize,
+    module: som_ast::ModuleId,
     tokens: Vec<Token>,
     span: Span,
 ) -> (Id<Expr>, Vec<ParseError>) {
@@ -882,7 +882,7 @@ fn own_struct(ast: &Ast, within: Id<Struct>, ty: Id<TypeExpr>) -> Option<Id<Stru
         .collect();
     let qualifier = qualifier.join("::");
     let module_of = |s: Id<Struct>| {
-        (ast.modules.iter().enumerate())
+        ast.modules.iter_with_ids()
             .find(|(_, m)| {
                 m.items
                     .iter()
@@ -890,7 +890,7 @@ fn own_struct(ast: &Ast, within: Id<Struct>, ty: Id<TypeExpr>) -> Option<Id<Stru
             })
             .map(|(k, _)| k)
     };
-    let found: Vec<(usize, Id<Struct>)> = (ast.modules.iter().enumerate())
+    let found: Vec<(som_ast::ModuleId, Id<Struct>)> = ast.modules.iter_with_ids()
         .filter(|(_, m)| {
             qualifier.is_empty()
                 || *m.name == *qualifier

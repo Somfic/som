@@ -39,7 +39,7 @@ fn module_completions(request: &Request) -> Vec<CompletionItem> {
     let a = request.a;
     let (here, in_scope) = modules_in_scope(a, request.file, request.offset);
     let mut items = Vec::new();
-    for (m, module) in a.ast.modules.iter().enumerate() {
+    for (m, module) in a.ast.modules.iter_with_ids() {
         if undeclared_library(a, here, m) {
             continue;
         }

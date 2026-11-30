@@ -110,7 +110,7 @@ fn test_parse_impl_block() {
     let (ast, errors) =
         test_parse("struct S { v: i32 } impl S { fn get(self: S) -> i32 { self.v } } fn main() {}");
     assert!(errors.is_empty(), "Errors: {:?}", errors);
-    let methods = ast.modules[0].items.iter().find_map(|item| match item {
+    let methods = ast.modules[som_ast::Id::new(0)].items.iter().find_map(|item| match item {
         Item::Impl(block) => Some(
             block
                 .methods
@@ -443,7 +443,7 @@ fn an_item_for_writes_out_one_copy_for_each_element() {
     let text = "@for T in [u8, u16] {\n    impl Size for T {}\n}\n@for N in 0..3 {\n    impl Size for [u8; N] {}\n}\n";
     let (ast, errors) = som_parser::parse(std::sync::Arc::new(som_base::Source::from_raw(text)));
     assert!(errors.is_empty(), "{errors:?}");
-    let impls = (ast.modules[0].items.iter())
+    let impls = (ast.modules[som_ast::Id::new(0)].items.iter())
         .filter(|item| matches!(item, som_ast::Item::Impl(_)))
         .count();
     assert_eq!(impls, 5);

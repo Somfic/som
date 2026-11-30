@@ -108,9 +108,7 @@ pub(crate) fn locals_at(a: &Analysis, file: &str, offset: usize) -> Vec<DefId> {
 /// Who's looking from `offset` in `file`: its module, the file, and the type whose impl
 /// block it's in, if any.
 pub(crate) fn viewer_at<'f>(a: &Analysis, file: &'f str, offset: usize) -> Viewer<'f> {
-    let module = (a.ast.modules.iter())
-        .position(|m| m.files.iter().any(|f| f.identifier() == file))
-        .unwrap_or(usize::MAX);
+    let module = a.ast.module_where(|m| m.files.iter().any(|f| f.identifier() == file));
     let owner = (a.ast.funcs.iter())
         .filter(|&(f, _)| covers(a.ast.funcs.span(f), file, offset))
         .find_map(|(f, _)| a.names.impl_of(f))
@@ -124,14 +122,10 @@ pub(crate) fn viewer_at<'f>(a: &Analysis, file: &'f str, offset: usize) -> Viewe
 
 /// The module `file` is in, and the modules whose names it can use bare: its own, the ones it
 /// `use`s, and the standard library's root.
-pub(crate) fn modules_in_scope(a: &Analysis, file: &str, offset: usize) -> (usize, Vec<usize>) {
-    let module_named = |name: &str| a.ast.modules.iter().position(|m| *m.name == *name);
-    let here = a
-        .ast
-        .modules
-        .iter()
-        .position(|m| m.files.iter().any(|f| f.identifier() == file))
-        .unwrap_or(0);
+pub(crate) fn modules_in_scope(a: &Analysis, file: &str, offset: usize) -> (som_ast::ModuleId, Vec<som_ast::ModuleId>) {
+    let module_named = |name: &str| a.ast.module_where(|m| *m.name == *name);
+    let here = (a.ast.module_where(|m| m.files.iter().any(|f| f.identifier() == file)))
+        .unwrap_or_default();
     let mut in_scope = vec![here];
     for item in &a.ast.modules[here].items {
         if let Item::Use(u) = item
@@ -184,8 +178,8 @@ pub(crate) fn modules_in_scope(a: &Analysis, file: &str, offset: usize) -> (usiz
 
 /// The module `path` names from `offset` in `file`: by its whole name, `som::io`, or by how
 /// it ends, for one in scope there: `io` after `use som::io;`.
-pub(crate) fn module_named(a: &Analysis, path: &str, file: &str, offset: usize) -> Option<usize> {
-    (a.ast.modules.iter().position(|m| *m.name == *path)).or_else(|| {
+pub(crate) fn module_named(a: &Analysis, path: &str, file: &str, offset: usize) -> Option<som_ast::ModuleId> {
+    a.ast.module_where(|m| *m.name == *path).or_else(|| {
         let tail = format!("::{path}");
         (modules_in_scope(a, file, offset).1.into_iter())
             .find(|&m| a.ast.modules[m].name.ends_with(&*tail))
@@ -194,19 +188,19 @@ pub(crate) fn module_named(a: &Analysis, path: &str, file: &str, offset: usize) 
 
 /// Whether module `m` is a library's that module `here` has no `extern` for, so what's in it
 /// can't be named there.
-pub(crate) fn undeclared_library(a: &Analysis, here: usize, m: usize) -> bool {
+pub(crate) fn undeclared_library(a: &Analysis, here: som_ast::ModuleId, m: som_ast::ModuleId) -> bool {
     let is_library =
-        (0..a.ast.modules.len()).any(|module| library_modules(a, module).any(|l| l == m));
+        (a.ast.modules.iter_with_ids()).any(|(module, _)| library_modules(a, module).any(|l| l == m));
     is_library && !declares_library(a, here, m)
 }
 
 /// Whether module `here` has an `extern` for library module `m`: `extern "c";`.
-pub(crate) fn declares_library(a: &Analysis, here: usize, m: usize) -> bool {
+pub(crate) fn declares_library(a: &Analysis, here: som_ast::ModuleId, m: som_ast::ModuleId) -> bool {
     library_modules(a, here).any(|l| l == m)
 }
 
 /// The library modules module `module` has an `extern` for.
-fn library_modules(a: &Analysis, module: usize) -> impl Iterator<Item = usize> + '_ {
+fn library_modules(a: &Analysis, module: som_ast::ModuleId) -> impl Iterator<Item = som_ast::ModuleId> + '_ {
     a.ast.modules[module]
         .items
         .iter()

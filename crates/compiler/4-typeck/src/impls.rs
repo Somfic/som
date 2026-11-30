@@ -35,7 +35,7 @@ pub struct ImplInfo {
 /// Where something is written, for what it sees: its module and its file.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Seer {
-    pub module: usize,
+    pub module: som_ast::ModuleId,
     pub file: String,
 }
 
@@ -43,7 +43,7 @@ pub struct Seer {
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub enum Seen {
     Everywhere,
-    InModule(usize),
+    InModule(som_ast::ModuleId),
     InFile(String),
 }
 

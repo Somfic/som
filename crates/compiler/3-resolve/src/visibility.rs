@@ -4,7 +4,7 @@
 //! of its fields, so each has to be visible, as in Rust. A trait's methods, and those of its implementations, are
 //! as visible as the trait. What isn't an item (a variable, a type parameter) is always seen.
 
-use som_ast::{Ast, Id, Item, Struct, Visibility};
+use som_ast::{Ast, Id, Item, ModuleId, Struct, Visibility};
 use som_base::message::code;
 use som_base::{Fix, Span, msg};
 
@@ -13,7 +13,8 @@ use crate::names::{DefId, DefKind, Names};
 /// Where a name is used: its module, its file, and the type whose impl block it's in, if any.
 #[derive(Clone, Copy)]
 pub struct Viewer<'a> {
-    pub module: usize,
+    /// `None` where no module has the file.
+    pub module: Option<ModuleId>,
     pub file: &'a str,
     pub owner: Option<DefId>,
 }
@@ -138,7 +139,7 @@ fn check(
     ast: &Ast,
     names: &Names,
     access: Access,
-    module: usize,
+    module: ModuleId,
     defined_at: &Span,
     item: Option<&Span>,
     viewer: Viewer,
@@ -146,7 +147,7 @@ fn check(
     let file = defined_at.source.identifier();
     let limit = match (access.visibility, access.owner) {
         (Visibility::Public, _) => return None,
-        (Visibility::Module, _) if module == viewer.module => return None,
+        (Visibility::Module, _) if Some(module) == viewer.module => return None,
         (Visibility::Private, _) if file == viewer.file => return None,
         (Visibility::Private, Some(owner)) if viewer.owner == Some(owner) => return None,
         (Visibility::Module, _) => Limit::Module(ast.modules[module].name.to_string()),
@@ -163,7 +164,7 @@ fn check(
     Some(Hidden {
         limit,
         defined_at: defined_at.clone(),
-        fix: item.map(|item| fix(item, module == viewer.module)),
+        fix: item.map(|item| fix(item, Some(module) == viewer.module)),
     })
 }
 

@@ -16,7 +16,7 @@ pub(super) fn complete(request: &Request) -> Option<Vec<CompletionItem>> {
     let wants_traits = slot != TypeSlot::Type;
     let wants_types = slot != TypeSlot::Trait;
     let mut items = Vec::new();
-    for (m, module) in a.ast.modules.iter().enumerate() {
+    for (m, module) in a.ast.modules.iter_with_ids() {
         let qualify = (!in_scope.contains(&m) && m != here && !module.name.is_empty())
             .then_some(&*module.name);
         let name = |n: &str| match qualify {

@@ -111,7 +111,7 @@ fn methods_resolve_through_their_struct() {
         .find(|(_, e)| matches!(e, Expr::Call { .. }))
         .unwrap()
         .0;
-    let method = match &ast.modules[0].items[1] {
+    let method = match &ast.modules[som_ast::Id::new(0)].items[1] {
         Item::Impl(block) => block.methods[0],
         _ => unreachable!(),
     };
