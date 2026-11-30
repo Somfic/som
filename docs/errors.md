@@ -133,7 +133,7 @@ Opening, reading and writing files (`som::io`) fail with an `IoError`: its `kind
 use som::io;
 
 fn load(path: string) -> Config! {
-    let text = io::read_file(path) else fail "loading the config";
+    let text = io::File::read(path) else fail "loading the config";
     …
 }
 
@@ -147,7 +147,7 @@ match io::File::open(path) {
 `File::open` (to read), `File::create` (emptied first) and `File::append` give a `File!`;
 `read_all`, `write` and `lines` work on it, and it's closed when dropped. `write` flushes,
 so what it wrote is in the file when it returns, and a failure to write is its own.
-`io::read_file` and `io::write_file` do it all at once.
+`io::File::read` and `io::File::write` do it all at once.
 
 ## How it's built
 

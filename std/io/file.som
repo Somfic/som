@@ -94,16 +94,18 @@ impl<M: FileMode> Drop for File<M> {
     }
 }
 
-/// Everything in the file at `path`.
-pub fn read_file(path: string) -> string! {
-    let mut file = File::open(path)?;
-    file.read_all()
-}
+impl File {
+    /// Everything in the file at `path`.
+    pub fn read(path: string) -> string! {
+        let mut file = File::open(path)?;
+        file.read_all()
+    }
 
-/// Makes the file at `path` hold `value`, as text, and only that.
-pub fn write_file<T: Display>(path: string, value: T) -> ! {
-    let mut file = File::create(path)?;
-    file.write(value)
+    /// Makes the file at `path` hold `value`, as text, and only that.
+    pub fn write<T: Display>(path: string, value: T) -> ! {
+        let mut file = File::create(path)?;
+        file.write(value)
+    }
 }
 
 struct Lines {

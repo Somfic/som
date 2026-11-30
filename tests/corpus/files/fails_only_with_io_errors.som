@@ -5,6 +5,6 @@
 use som::io;
 
 fn copy(from: string, to: string) -> !io::IoError {
-    let text = io::read_file(from)?;
-    io::write_file(to, text)
+    let text = io::File::read(from)?;
+    io::File::write(to, text)
 }

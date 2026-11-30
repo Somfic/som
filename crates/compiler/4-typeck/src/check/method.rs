@@ -120,9 +120,15 @@ impl Checker<'_> {
             return error;
         };
         let name = format!("{}::{}", self.names.def(owner).name, method.name);
-        if self.names.overloads(def).len() > 1 {
+        // `file.write(…)` is only ever a method: `File::write(path, text)`, which takes no
+        // `self`, isn't one of its candidates.
+        let methods: Vec<DefId> = (self.names.overloads(def).into_iter())
+            .filter(|&d| self.takes_self(d))
+            .collect();
+        if methods.len() > 1 {
             return self.overloaded_method(id, &name, def, receiver, receiver_ty, args, expected);
         }
+        let def = methods.first().copied().unwrap_or(def);
         self.call_method(id, def, &name, receiver, receiver_ty, method, args)
     }
 
@@ -517,6 +523,16 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether function `def` takes a `self`, written or, for a property, not: whether it can
+    /// be called as `value.name(…)`.
+    fn takes_self(&self, def: DefId) -> bool {
+        let DefKind::Func(f) = self.names.def(def).kind else {
+            return false;
+        };
+        let func = &self.ast.funcs[f];
+        func.prop || func.params.first().is_some_and(|p| &*p.name.name == "self")
+    }
+
     /// A method call `receiver.name(args)` where several methods have that name: the one
     /// whose `self` takes the receiver, whose other parameters fit the arguments and whose
     /// result fits `expected`. Of several, the one taking the receiver as it is, then by `&`,
@@ -566,6 +582,9 @@ impl Checker<'_> {
                     let DefKind::Func(func) = self.names.def(def).kind else {
                         continue;
                     };
+                    if !self.takes_self(def) {
+                        continue;
+                    }
                     if self.member_holds(func, receiver_ty) == Some(false) {
                         not_here.get_or_insert(func);
                         continue;
@@ -658,7 +677,12 @@ impl Checker<'_> {
                         .chain(found.iter().copied())
                         .map(|t| self.describe(t))
                         .collect(),
-                    candidates: candidates(self, self.names.overloads(first)),
+                    candidates: candidates(
+                        self,
+                        (self.names.overloads(first).into_iter())
+                            .filter(|&d| self.takes_self(d))
+                            .collect(),
+                    ),
                     span: self.span(call),
                 },
                 false => TypeError::AmbiguousCall {

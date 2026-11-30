@@ -5,7 +5,7 @@
 use som::io;
 
 fn load() -> string! {
-    io::read_file("/no/such/notes.txt") else fail "loading notes"
+    io::File::read("/no/such/notes.txt") else fail "loading notes"
 }
 
 fn main() -> ! {

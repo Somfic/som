@@ -11,12 +11,12 @@ source data/set.som 5df5b3864267ba86
 source data/sort.som 09bc7ef3b235933f
 source data/string.som f75c225e2bd40a24
 source data/vector.som 1defd91a2d0bd88b
-source error.som b608834a831da17f
+source error.som 83cfeeb7336e6e90
 source gpu/gpu.som 2e5449f4c81edb8c
 source hash.som 3c6f6c95d303bfde
 source io/env.som 509c896fdc6f6aef
 source io/error.som b3743865a8827f57
-source io/file.som c2dcda6534457a92
+source io/file.som aee3219e71d58e6e
 source io/std.som 1b5988ec1bffea7d
 source iter/adapter.som 2a5f2fdd4301e35e
 source iter/collect.som a3396bcaddd95313
@@ -1543,8 +1543,10 @@ impl File {
     pub fn path<M: FileMode>(self: &File<M>) -> &string
     pub fn close<M: FileMode>(self: File<M>) -> !IoError
 }
-pub fn read_file(path: string) -> string!IoError
-pub fn write_file<T: Display>(path: string, value: T) -> !IoError
+impl File {
+    pub fn read(path: string) -> string!IoError
+    pub fn write<T: Display>(path: string, value: T) -> !IoError
+}
 pub fn println<T: Display>(value: T)
 pub fn print<T: Display>(value: T)
 pub fn exit(code: i32)

@@ -5,7 +5,7 @@
 use som::io;
 
 fn main() -> i32 {
-    match io::read_file("/tmp/") {
+    match io::File::read("/tmp/") {
         text => 1,
         fail io::IoError { kind: io::IoErrorKind::IsFolder, .. } => 5,
         fail e => 2,
