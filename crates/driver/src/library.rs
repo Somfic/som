@@ -36,6 +36,8 @@ pub struct Library {
     pub(crate) toolchain: toolchain::Toolchain,
     /// Its units' names, by number: the standard library's first.
     units: Vec<String>,
+    /// How many types the standard library has: what every session's types begin with.
+    std_types: usize,
 }
 
 /// What's written of the standard library's [`Library`]: all but what's made again for the
@@ -86,10 +88,12 @@ impl Library {
         if !errors.is_empty() {
             return Err(failed(errors));
         }
+        let typeck = typeck.expect("kept");
         Ok(Library {
+            std_types: typeck.table().count(),
             ast,
             resolved,
-            typeck: typeck.expect("kept"),
+            typeck,
             toolchain: options.toolchain.clone(),
             units: vec![som_ast::STD_UNIT.to_string()],
         })
@@ -128,6 +132,7 @@ impl Library {
             typeck: typeck.expect("kept"),
             toolchain: toolchain.clone(),
             units,
+            std_types: self.std_types,
         })
     }
 
@@ -179,7 +184,8 @@ impl Library {
                 || codec.deserialize_from(&mut rest),
             )
             .ok()?;
-            renumbered.ids_of(self.typeck.table_mut().take_in(&types));
+            let same = self.std_types;
+            renumbered.ids_of(self.typeck.table_mut().take_in(&types, same));
             let part: Part = renumbering::reading(renumbered, || codec.deserialize_from(&mut rest)).ok()?;
             self.ast.absorb(part.ast);
             self.resolved.absorb(part.resolved);
@@ -477,6 +483,7 @@ fn read(path: &Path, stamp: &str, options: &Options) -> Option<Library> {
     let mut ast = saved.ast;
     ast.system = Some(targets::system_condition(options.toolchain.target.os()));
     Some(Library {
+        std_types: saved.typeck.table().count(),
         ast,
         resolved: saved.resolved,
         typeck: saved.typeck,
