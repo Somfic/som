@@ -92,9 +92,10 @@ fn compiler_version(toolchain: &Toolchain) -> String {
             .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
             .unwrap_or_default()
     };
+    // `zig cc --version` leaves an empty `a.o` wherever it runs.
     let mut version = output({
         let mut cmd = toolchain.c_command();
-        cmd.arg("--version");
+        cmd.arg("--version").current_dir(std::env::temp_dir());
         cmd
     });
     let program = toolchain.cc.split_whitespace().next().unwrap_or_default();
