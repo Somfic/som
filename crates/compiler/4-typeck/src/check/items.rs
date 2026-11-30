@@ -669,7 +669,10 @@ impl Checker<'_> {
                 let _ = self.u.unify(ty, unit);
             }
         }
-        let base = keep.then(|| self.to_base());
+        let base = keep.then(|| {
+            self.u.settle_defaults();
+            self.to_base()
+        });
 
         let mut exprs = Vec::with_capacity(self.exprs.len());
         for (index, ty) in std::mem::take(&mut self.exprs).into_iter().enumerate() {

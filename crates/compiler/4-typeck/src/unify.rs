@@ -409,6 +409,17 @@ impl Unifier {
         }
     }
 
+    /// Every unbound variable with a default bound to it, as [`Unifier::finish`] would: what a
+    /// unit kept for later ones is settled, so nothing checked after it can decide its types.
+    pub fn settle_defaults(&mut self) {
+        for v in 0..self.vars.len() {
+            if self.vars[v].bound.is_none() && self.vars[v].kind != VarKind::Any {
+                let var = self.intern(Ty::Var(v as u32));
+                self.finish(var, &mut None);
+            }
+        }
+    }
+
     pub fn display(&self, id: TypeId, names: &Names) -> String {
         self.table.render(id, names, &[], Some(self))
     }
