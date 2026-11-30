@@ -83,13 +83,16 @@ pub enum Ty {
     Var(u32),
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Value {
     Int(u128),
     Bool(bool),
     /// `Open` in `File<Open>`: one of an enum's variants, which hold nothing, by its
     /// definition.
     Variant(DefId),
+    /// `"roms/pong.ch8"` in `embed("roms/pong.ch8")`, of `fn embed(path: string) -> [u8;
+    /// @file_size(path)]`: text, known while compiling.
+    Text(Box<str>),
 }
 
 /// A call in a type with its arguments known, `channels(Alpha::Translucent)`: run while
@@ -125,6 +128,7 @@ impl std::fmt::Display for Value {
             Value::Int(n) => write!(f, "{n}"),
             Value::Bool(b) => write!(f, "{b}"),
             Value::Variant(def) => write!(f, "variant {def:?}"),
+            Value::Text(text) => write!(f, "{text:?}"),
         }
     }
 }
@@ -540,7 +544,7 @@ impl TypeTable {
         };
         let args = (args.iter())
             .map(|&a| match self.get(a) {
-                Ty::Value(value) => Some(*value),
+                Ty::Value(value) => Some(value.clone()),
                 _ => None,
             })
             .collect::<Option<_>>()?;
@@ -550,7 +554,7 @@ impl TypeTable {
     /// The value `call` gives; until it's worked out, the error type, and it's noted as
     /// needed (see [`TypeTable::unknown_calls`]).
     fn call_value(&mut self, call: TypeCall) -> TypeId {
-        if let Some(&value) = self.calls.get(&call) {
+        if let Some(value) = self.calls.get(&call).cloned() {
             return self.intern(Ty::Value(value));
         }
         if !self.unknown_calls.contains(&call) {
@@ -561,7 +565,7 @@ impl TypeTable {
 
     /// What `call` gives, if it's been worked out.
     pub fn call_known(&self, call: &TypeCall) -> Option<Value> {
-        self.calls.get(call).copied()
+        self.calls.get(call).cloned()
     }
 
     /// Says what `call` gives, worked out by running it.

@@ -736,7 +736,7 @@ impl Checker<'_> {
 
     /// Says what the calls in types worked out so far give.
     pub(crate) fn know_calls(&mut self, calls: &HashMap<TypeCall, Value>) {
-        for (call, &value) in calls {
+        for (call, value) in calls.iter().map(|(c, v)| (c, v.clone())) {
             self.u.table.know_call(call.clone(), value);
         }
     }

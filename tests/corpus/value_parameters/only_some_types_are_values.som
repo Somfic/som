@@ -1,0 +1,6 @@
+// expect: error InvalidValueParamType
+
+/// A value parameter is a whole number, a `bool`, text or an enum's variant: not a float.
+struct Scaled<FACTOR: f32> { id: i32 }
+
+fn main() -> i32 { 0 }

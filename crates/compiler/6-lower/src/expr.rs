@@ -363,6 +363,8 @@ impl FnBuilder<'_, '_> {
                 let kind = match self.value_param(def) {
                     Value::Int(n) => ConstKind::Int(n as i128),
                     Value::Bool(b) => ConstKind::Bool(b),
+                    // `path` of `fn embed(path: string)`, named in its type: the text.
+                    Value::Text(text) => ConstKind::Str(text.into()),
                     // `S` of `File<S: FileState>`: the variant it is, made as a variant is.
                     Value::Variant(variant) => {
                         let DefKind::Variant { index, .. } = self.l.names.def(variant).kind else {

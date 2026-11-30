@@ -494,7 +494,7 @@ impl Checker<'_> {
 
     pub(super) fn signature_text(&self, func: Id<Func>) -> String {
         let f = &self.ast.funcs[func];
-        let generics: Vec<&str> = f.generics.iter().map(|g| &*g.name.name).collect();
+        let generics: Vec<&str> = f.written_generics().map(|g| &*g.name.name).collect();
         let generics = match generics.is_empty() {
             true => String::new(),
             false => format!("<{}>", generics.join(", ")),

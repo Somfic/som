@@ -101,7 +101,7 @@ fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>) -> String {
     let params: Vec<String> = (func.params.iter().zip(&sig.params))
         .map(|(p, &t)| format!("{}: {}", p.name, typed.table.display(t, names)))
         .collect();
-    let generics: Vec<String> = (func.generics.iter())
+    let generics: Vec<String> = (func.written_generics())
         .map(|g| generic_text(ast, g))
         .collect();
     let generics = match generics.is_empty() {

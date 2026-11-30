@@ -149,6 +149,10 @@ pub struct Func {
     pub name: Ident,
     pub generics: Vec<Generic>,
     pub params: Vec<Param>,
+    /// `fn embed(path: string) -> [u8; @file_size(path)]`: a parameter its types name is also
+    /// a value parameter, which the types mean, given the argument, known while compiling.
+    /// Each as the generic it is, then the parameter it's from.
+    pub from_params: Vec<(usize, usize)>,
     pub returns: Option<Id<TypeExpr>>,
     pub body: Option<Id<Expr>>,
     pub variadic: bool,
@@ -225,6 +229,20 @@ pub struct Generic {
     pub signature: Option<Id<TypeExpr>>,
     /// `Self` in `trait Add<Other = Self>`. Only a struct's or a trait's parameters have one.
     pub default: Option<Id<TypeExpr>>,
+}
+
+impl Func {
+    /// Whether generic `i` is written in `<…>`: not one made for a parameter its types name.
+    pub fn is_written_generic(&self, i: usize) -> bool {
+        !self.from_params.iter().any(|&(g, _)| g == i)
+    }
+
+    /// The generics written in `<…>`, without those made for parameters its types name.
+    pub fn written_generics(&self) -> impl Iterator<Item = &Generic> {
+        (self.generics.iter().enumerate())
+            .filter(|&(i, _)| self.is_written_generic(i))
+            .map(|(_, g)| g)
+    }
 }
 
 /// A trait a generic parameter has to implement: `Hash`, or `Call<&I::Item, bool>`.

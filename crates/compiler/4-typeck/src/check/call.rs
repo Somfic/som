@@ -43,7 +43,7 @@ impl Checker<'_> {
         match self.names.expr(id).map(|def| &self.names.def(def).kind) {
             Some(DefKind::Func(func)) => {
                 let func = *func;
-                let (sig, type_args) = self.instantiate(func);
+                let (mut sig, type_args) = self.instantiate(func);
                 if let Some(param) = self.names.called_through(id)
                     && let Some(&this) = type_args.first()
                 {
@@ -59,6 +59,21 @@ impl Checker<'_> {
                 }
                 if !owner_args.is_empty() {
                     self.fit_owner_args(id, callee, func, &type_args, owner_args);
+                }
+                // What its types name now known, `[u8; @File::size("a.ch8")]` is worked out.
+                let bound = self.bind_from_params(func, &type_args, args);
+                if bound == Some(false) {
+                    self.check_args(id, &callee.to_string(), func, &sig.params, args);
+                    return error;
+                }
+                if bound == Some(true) {
+                    let before = self.u.table.unknown_calls().len();
+                    sig.ret = self.u.normalize(sig.ret);
+                    // Needed here: a relative path in it is from this file.
+                    let needed = self.u.table.unknown_calls()[before..].to_vec();
+                    for call in needed {
+                        self.u.table.note_call(call, self.span(id));
+                    }
                 }
                 self.require_bounds(func, &type_args, self.span(id));
                 if let Some(trait_) = self.trait_of(func) {
@@ -492,6 +507,75 @@ impl Checker<'_> {
 
     /// Records that `call` calls `func` (`def`) and checks its arguments, of types `found`.
     #[allow(clippy::too_many_arguments)]
+    /// `embed("roms/a.ch8")` of `fn embed(path: string) -> [u8; @file_size(path)]`: the value
+    /// parameter `path` its types name is the argument, which has to be known while compiling.
+    /// `None` if it has none; else whether each was.
+    fn bind_from_params(
+        &mut self,
+        func: Id<Func>,
+        type_args: &[TypeId],
+        args: &[Id<Expr>],
+    ) -> Option<bool> {
+        let from = self.ast.funcs[func].from_params.clone();
+        if from.is_empty() {
+            return None;
+        }
+        let mut known = true;
+        let own = self.own_type_params(func);
+        let inherited = type_args.len() - own.len();
+        for (generic, param) in from {
+            let (Some(&arg), Some(&var), Some(&def)) =
+                (args.get(param), type_args.get(inherited + generic), own.get(generic))
+            else {
+                continue;
+            };
+            let expected = self.value_params.get(&def).copied();
+            match self.known_value(arg, expected) {
+                Some(value) => {
+                    let _ = self.u.unify(var, value);
+                }
+                None => {
+                    known = false;
+                    let declared = &self.ast.funcs[func].params[param];
+                    self.errors.push(TypeError::ArgNotKnown {
+                        param: declared.name.name.to_string(),
+                        func: self.ast.funcs[func].name.name.to_string(),
+                        span: self.span(arg),
+                        declared: declared.name.span.clone(),
+                    });
+                }
+            }
+        }
+        Some(known)
+    }
+
+    /// `expr` as a value in a type, if it's known while compiling: text, a number or `true`
+    /// written out, a constant of one, a value parameter, or an enum's variant.
+    fn known_value(&mut self, expr: Id<Expr>, expected: Option<TypeId>) -> Option<TypeId> {
+        use crate::ty::Value;
+        let value = match &self.ast.exprs[expr] {
+            Expr::Str(text) => Value::Text(text.clone()),
+            Expr::Bool(b) => Value::Bool(*b),
+            &Expr::Int(n) => return Some(self.lower_number(n as u128, expected, self.span(expr))),
+            Expr::Var(_) => {
+                let def = self.names.expr(expr)?;
+                if let Some(&bound) = self.bound.get(&def) {
+                    return Some(bound);
+                }
+                match self.names.def(def).kind {
+                    DefKind::Const(c) => return self.known_value(self.ast.consts[c].value, expected),
+                    DefKind::Variant { .. } => Value::Variant(def),
+                    _ if self.value_params.contains_key(&def) => {
+                        return Some(self.u.intern(Ty::Param(def)));
+                    }
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        Some(self.u.intern(Ty::Value(value)))
+    }
+
     fn finish_call(
         &mut self,
         call: Id<Expr>,
@@ -503,6 +587,7 @@ impl Checker<'_> {
         found: &[TypeId],
     ) {
         self.records.callees.insert(call, def);
+        let _ = self.bind_from_params(func, &type_args, args);
         self.require_bounds(func, &type_args, self.span(call));
         if !type_args.is_empty() {
             self.type_args.insert(call, type_args);

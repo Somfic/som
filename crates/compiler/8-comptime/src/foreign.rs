@@ -351,7 +351,8 @@ impl Machine<'_, '_> {
         };
         let mir = self.state.mir;
         let started = self.frames.first().map_or(span, |f| &mir.funcs[f.func].span);
-        let dir = started.source.path().and_then(|file| file.parent());
+        let file = self.state.origin.as_deref().or(started.source.path());
+        let dir = file.and_then(|file| file.parent());
         Ok(match dir {
             Some(dir) if Path::new(path).is_relative() => {
                 CString::new(dir.join(path).into_os_string().into_encoded_bytes()).ok()

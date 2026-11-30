@@ -239,7 +239,7 @@ impl Checker<'_> {
     fn bound_value(&self, expr: Id<Expr>) -> Option<Value> {
         let def = self.names.expr(expr)?;
         match self.u.table.get(*self.bound.get(&def)?) {
-            Ty::Value(value) => Some(*value),
+            Ty::Value(value) => Some(value.clone()),
             _ => None,
         }
     }
@@ -261,7 +261,7 @@ impl Checker<'_> {
         Some(match &self.ast.exprs[expr] {
             Expr::Var(_) => match self.bound_value(expr)? {
                 Value::Int(n) => n as i128,
-                Value::Bool(_) | Value::Variant(_) => return None,
+                Value::Bool(_) | Value::Variant(_) | Value::Text(_) => return None,
             },
             Expr::Neg(inner) => self.number(*inner)?.checked_neg()?,
             Expr::Cast { value, .. } => self.number(*value)?,

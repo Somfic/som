@@ -1,0 +1,9 @@
+// expect: exit 230
+
+use som::io;
+
+/// `File::embed` keeps a file's bytes in the program, as a `[u8; N]` of its size: indexing it
+/// needs no check. The path is from this file.
+@const ROM = io::File::embed("roms/tiny.ch8");
+
+fn main() -> i32 = ROM.len as i32 + ROM[1] as i32;

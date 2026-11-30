@@ -220,6 +220,15 @@ pub enum TypeError {
         gives: Message,
         span: Span,
     },
+    /// `embed(path)` of `fn embed(path: string) -> [u8; @file_size(path)]`, `path` a variable:
+    /// its type needs the argument, which isn't known while compiling.
+    ArgNotKnown {
+        param: String,
+        func: String,
+        span: Span,
+        /// Where the parameter is, which its function's types name.
+        declared: Span,
+    },
     /// `@f(1)` in a type, where what working it out runs needs its value.
     TypeCallCycle {
         call: String,
@@ -863,6 +872,7 @@ impl TypeError {
             | TypeError::ConstCycle { .. }
             | TypeError::TypeCallNotFunction { .. }
             | TypeError::TypeCallNotValue { .. }
+            | TypeError::ArgNotKnown { .. }
             | TypeError::TypeCallCycle { .. }
             | TypeError::MemberNotHere { .. }
             | TypeError::MemberMaybeNotHere { .. } => consts::diagnostic(self),

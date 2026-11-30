@@ -78,6 +78,8 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     msg![
                         "not an integer, ",
                         code("bool"),
+                        ", ",
+                        code("string"),
                         ", or an enum whose variants hold nothing"
                     ],
                 ),

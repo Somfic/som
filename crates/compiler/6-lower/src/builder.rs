@@ -316,8 +316,8 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
     pub(super) fn value_param(&mut self, def: DefId) -> Value {
         let param = self.l.mir.types.intern(Ty::Param(def));
         let value = self.value_of(param);
-        match *self.l.mir.types.get(value) {
-            Ty::Value(value) => value,
+        match self.l.mir.types.get(value) {
+            Ty::Value(value) => value.clone(),
             _ => unreachable!("value parameters stand for values"),
         }
     }

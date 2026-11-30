@@ -1,0 +1,8 @@
+// expect: error ConstFailed
+
+use som::io;
+
+/// A file that can't be read stops compiling, saying why.
+@const ROM = io::File::embed("roms/missing.ch8");
+
+fn main() -> i32 = ROM.len as i32;

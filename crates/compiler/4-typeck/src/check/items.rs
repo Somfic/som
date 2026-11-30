@@ -65,7 +65,11 @@ impl Checker<'_> {
                 let lowered = self.lower(ty);
                 // `S: FileState`: an enum whose variants hold nothing, one of them as the value.
                 let plain_enum = self.is_plain_enum(&self.u.get(lowered).clone());
-                if !matches!(self.u.get(lowered), Ty::Int(_) | Ty::Bool | Ty::Error) && !plain_enum
+                // `path: string`, named in a type: text known while compiling.
+                let text = lowered == self.u.table.text;
+                if !matches!(self.u.get(lowered), Ty::Int(_) | Ty::Bool | Ty::Error)
+                    && !plain_enum
+                    && !text
                 {
                     self.errors.push(TypeError::InvalidValueParamType {
                         ty: self.describe(lowered),

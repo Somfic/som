@@ -106,6 +106,25 @@ impl File {
         let mut file = File::create(path)?;
         file.write(value)
     }
+
+    /// How many bytes the file at `path` has. Worked out while compiling, as in a type, a file
+    /// that can't be read stops it, saying why.
+    pub fn size(path: string) -> usize {
+        let text = File::read(path) else e => @fail("{e}");
+        text.len
+    }
+
+    /// The bytes of the file at `path`, read while compiling and kept in the program:
+    /// `@const ROM = File::embed("roms/pong.ch8");`. A relative path is from the file
+    /// that calls it; a file that can't be read stops compiling, saying why.
+    pub fn embed(path: string) -> [u8; @File::size(path)] {
+        let text = File::read(path) else e => @fail("{e}");
+        let mut bytes = [0 as u8; @File::size(path)];
+        for i in 0..bytes.len {
+            bytes[i] = text.bytes.get(i) else 0;
+        }
+        bytes
+    }
 }
 
 struct Lines {

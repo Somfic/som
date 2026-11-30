@@ -410,6 +410,23 @@ and other calls. Written without its `@`, `f(3)` is an error whose fix adds it.
 The prover doesn't know what a call gives in generic code: `cells[0]` of an
 `[i32; @double(N)]` there is `Unproven`.
 
+**Parameters named in types.** A parameter a function's types name is a value parameter too,
+of its type, given by the argument rather than in `<…>`:
+
+```som
+pub fn embed(path: string) -> [u8; @File::size(path)] { … }   // std: som::io::File
+@const ROM = File::embed("roms/pong.ch8");                    // a [u8; 132]
+```
+
+- *Parser.* `Func::from_params` notes each such parameter and the generic of the same name
+  added for it; the types mean the generic, the body still has the parameter.
+- *Typeck.* At a call, the argument has to be known while compiling: text, a number or `true`
+  written out, a constant of one, a value parameter or a variant (`ArgNotKnown` otherwise).
+  It's bound to the generic, and the return type normalized again, so the call in it is
+  worked out. Text is `Value::Text`; a value parameter can be a `string`.
+- *Paths.* A relative path used while compiling is from the file being worked out; for a call
+  in a type needed by such a call, from the call's file (`note_call` with its span).
+
 ### 4.5 `@for` and `@if` inside function bodies
 
 The body of an `@for` is **checked once per iteration**, with the loop variable bound as a

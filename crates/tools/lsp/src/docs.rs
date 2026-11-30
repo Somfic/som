@@ -216,8 +216,10 @@ pub(crate) fn signature(a: &Analysis, f: Id<Func>) -> String {
 pub(crate) fn signature_with(a: &Analysis, f: Id<Func>, subst: &[(DefId, TypeId)]) -> String {
     let func = &a.ast.funcs[f];
     let sig = a.typed.func(f);
-    let open: Vec<String> = (func.generics.iter())
+    let open: Vec<String> = (func.generics.iter().enumerate())
         .zip(a.names.type_params(f))
+        .filter(|((i, _), _)| func.is_written_generic(*i))
+        .map(|((_, p), def)| (p, def))
         .filter(|(_, def)| !subst.iter().any(|(d, _)| d == *def))
         .map(|(p, _)| match p.ty {
             Some(ty) => format!("{}: {}", p.name.name, a.ast.type_text(ty)),

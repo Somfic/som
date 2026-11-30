@@ -1,0 +1,13 @@
+// expect: error ArgNotKnown
+
+/// The argument a type is worked out from has to be known while compiling, not only as the
+/// program runs.
+fn zeros(n: usize) -> [u8; n] {
+    let made = [0 as u8; n];
+    made
+}
+
+fn main() -> i32 {
+    let n: usize = 4;
+    zeros(n).len as i32
+}

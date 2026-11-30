@@ -332,6 +332,7 @@ fn signature(doc: Option<String>, visibility: Visibility, name: Ident) -> Func {
         name,
         generics: Vec::new(),
         params: Vec::new(),
+        from_params: Vec::new(),
         returns: None,
         body: None,
         variadic: false,

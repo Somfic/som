@@ -35,7 +35,7 @@ impl Parser<'_> {
             self.expect_fn("a function declaration")?;
         }
         let name = self.parse_ident("a function name")?;
-        let generics = self.parse_generics(false)?;
+        let mut generics = self.parse_generics(false)?;
         let (params, variadic) = match prop {
             true => (self.prop_params(&name)?, false),
             false => self.parse_params(false)?,
@@ -47,11 +47,13 @@ impl Parser<'_> {
             }
             None => self.parse_returns(prop, &name)?,
         };
+        let from_params = self.values_from_params(&mut generics, &params, returns);
         let body = Some(self.parse_body(if prop { "property" } else { "function" })?);
         let span = self.span_from(&start);
         let func = Func {
             generics,
             params,
+            from_params,
             returns,
             body,
             variadic,
@@ -65,6 +67,83 @@ impl Parser<'_> {
             ..signature(doc, visibility, name)
         };
         Some(self.ast.funcs.alloc(func, span))
+    }
+
+    /// `fn embed(path: string) -> [u8; @file_size(path)]`: each parameter its types name
+    /// becomes a value parameter of the same name too, of its type, for the types to mean.
+    /// The body still has the parameter. Which generic each became, and from which parameter.
+    fn values_from_params(
+        &mut self,
+        generics: &mut Vec<Generic>,
+        params: &[Param],
+        returns: Option<Id<TypeExpr>>,
+    ) -> Vec<(usize, usize)> {
+        let mut named = Vec::new();
+        for ty in params.iter().filter_map(|p| p.ty).chain(returns) {
+            self.names_in_type(ty, &mut named);
+        }
+        let mut from = Vec::new();
+        for (i, param) in params.iter().enumerate() {
+            let name = &param.name.name;
+            let Some(ty) = param.ty else { continue };
+            if &**name == "self"
+                || !named.contains(name)
+                || generics.iter().any(|g| g.name.name == *name)
+            {
+                continue;
+            }
+            // A type of its own, as each place a type is written has.
+            let copy = self.ast.types[ty].clone();
+            let span = self.ast.types.span(ty).clone();
+            from.push((generics.len(), i));
+            generics.push(Generic {
+                name: param.name.clone(),
+                ty: Some(self.ast.types.alloc(copy, span)),
+                bounds: Vec::new(),
+                signature: None,
+                default: None,
+            });
+        }
+        from
+    }
+
+    /// The plain names a type is made of: `path` in `[u8; @file_size(path)]`.
+    fn names_in_type(&self, ty: Id<TypeExpr>, out: &mut Vec<Box<str>>) {
+        let mut each = |types: &[Id<TypeExpr>], out: &mut Vec<Box<str>>| {
+            for &t in types {
+                self.names_in_type(t, out);
+            }
+        };
+        match &self.ast.types[ty] {
+            TypeExpr::Named { path, args } => {
+                if path.segments.len() == 1 && args.is_empty() {
+                    out.push(path.name().name.clone());
+                }
+                each(args, out);
+            }
+            TypeExpr::Call { args, .. } | TypeExpr::Dyn { args, .. } => each(args, out),
+            TypeExpr::Array { element, len } => each(&[*element, *len], out),
+            TypeExpr::Binary { lhs, rhs, .. } => each(&[*lhs, *rhs], out),
+            TypeExpr::PointerTo(to)
+            | TypeExpr::Optional(to)
+            | TypeExpr::Shared(to)
+            | TypeExpr::Elements(to)
+            | TypeExpr::Reference { to, .. }
+            | TypeExpr::Slice { element: to, .. } => each(&[*to], out),
+            TypeExpr::Failable { ok, errors } => {
+                each(&[*ok], out);
+                each(errors.as_deref().unwrap_or_default(), out);
+            }
+            TypeExpr::Fn { params, returns } => {
+                each(params, out);
+                each(returns.as_slice(), out);
+            }
+            TypeExpr::Unit
+            | TypeExpr::Primitive(_)
+            | TypeExpr::Pointer
+            | TypeExpr::Int(_)
+            | TypeExpr::Bool(_) => {}
+        }
     }
 
     /// `int sum(…)`, its return type at `ty_span`: reported, and read as the

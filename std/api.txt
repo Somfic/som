@@ -16,7 +16,7 @@ source gpu/gpu.som 2e5449f4c81edb8c
 source hash.som 3c6f6c95d303bfde
 source io/env.som 509c896fdc6f6aef
 source io/error.som b3743865a8827f57
-source io/file.som aee3219e71d58e6e
+source io/file.som be4586ac20e5e749
 source io/std.som 1b5988ec1bffea7d
 source iter/adapter.som 2a5f2fdd4301e35e
 source iter/collect.som a3396bcaddd95313
@@ -1546,6 +1546,8 @@ impl File {
 impl File {
     pub fn read(path: string) -> string!IoError
     pub fn write<T: Display>(path: string, value: T) -> !IoError
+    pub fn size(path: string) -> usize
+    pub fn embed(path: string) -> [u8; @size(path)]
 }
 pub fn println<T: Display>(value: T)
 pub fn print<T: Display>(value: T)

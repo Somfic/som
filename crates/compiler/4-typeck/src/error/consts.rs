@@ -83,6 +83,26 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     ", or one of an enum's variants"
                 ])
         }
+        TypeError::ArgNotKnown {
+            param,
+            func,
+            span,
+            declared,
+        } => Diagnostic::error(msg![
+            code(func.clone()),
+            "'s ",
+            var(param.clone()),
+            " has to be known while compiling"
+        ])
+        .with_label(Label::primary(span.clone(), "only known as the program runs"))
+        .with_label(Label::secondary(
+            declared.clone(),
+            msg!["its type is worked out from ", var(param.clone())],
+        ))
+        .with_hint(msg![
+            "give it text, a number or a constant written out, as in ",
+            code(format!("{func}(\"…\")"))
+        ]),
         TypeError::TypeCallCycle { call, span } => Diagnostic::error(msg![
             code(format!("@{call}")),
             " is needed to work itself out"

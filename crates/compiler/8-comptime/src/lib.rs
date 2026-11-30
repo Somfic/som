@@ -51,6 +51,7 @@ pub fn call(
     span: &Span,
 ) -> (Option<ConstKind>, Vec<ComptimeError>) {
     let mut state = State::new(mir);
+    state.origin = span.source.path().map(std::path::Path::to_path_buf);
     let value = state.call(func, args, call, span);
     (value, deduplicated(state.errors))
 }
@@ -178,6 +179,9 @@ struct State<'m> {
     /// The initializers being worked out, outermost first.
     running: Vec<FuncId>,
     errors: Vec<ComptimeError>,
+    /// The file a relative path is from, when it isn't the one whose code is worked out: a
+    /// call in a type, `[u8; @File::size("a.ch8")]`, is from where it's needed.
+    origin: Option<std::path::PathBuf>,
 }
 
 impl<'m> State<'m> {
@@ -187,6 +191,7 @@ impl<'m> State<'m> {
             results: HashMap::new(),
             running: Vec::new(),
             errors: Vec::new(),
+            origin: None,
         }
     }
 

@@ -420,7 +420,7 @@ fn work_out_calls(
         let text = call.text(names);
         let function = &mir.funcs[id];
         let args: Vec<som_mir::Const> = (call.args.iter().zip(&function.params))
-            .map(|(&value, &ty)| arg_const(&mir, names, value, ty))
+            .map(|(value, &ty)| arg_const(&mir, names, value.clone(), ty))
             .collect();
         let (value, errors) = som_comptime::call(&mir, id, &args, &format!("@{text}"), &span);
         if !errors.is_empty() {
@@ -449,6 +449,7 @@ fn arg_const(mir: &Mir, names: &Names, value: Value, ty: som_mir::TypeId) -> som
     let kind = match value {
         Value::Int(n) => ConstKind::Int(n as i128),
         Value::Bool(b) => ConstKind::Bool(b),
+        Value::Text(text) => ConstKind::Str(text.into()),
         // An enum's tag, first, says which variant it is: its place among them.
         Value::Variant(variant) => {
             let som_resolve::DefKind::Variant { index, .. } = names.def(variant).kind else {

@@ -1,0 +1,12 @@
+// expect: exit 7
+
+/// A parameter a function's types name is a value parameter too: the argument, known while
+/// compiling, decides the type.
+fn zeros(n: usize) -> [u8; n] {
+    let made = [0 as u8; n];
+    made
+}
+
+@const THREE = 3;
+
+fn main() -> i32 = zeros(4).len as i32 + zeros(THREE).len as i32;
