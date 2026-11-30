@@ -2978,3 +2978,12 @@
 
 - `gpu/gpu.som`
 
+## v0.6.0
+
+### `som`
+
+```diff
+- pub fn on_fail(failure: &Failure)
++ pub fn print_failure(failure: &Failure)
+```
+
