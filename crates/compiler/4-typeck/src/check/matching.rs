@@ -33,7 +33,7 @@ impl Checker<'_> {
         let count = ast_struct.variants()[index].fields.len();
         let subst = self.struct_subst(s, args);
         (start..start + count)
-            .map(|i| self.substitute(self.records.structs[s.id][i], &subst))
+            .map(|i| self.substitute(self.records.structs[s][i], &subst))
             .collect()
     }
 
@@ -83,7 +83,7 @@ impl Checker<'_> {
         let Some(first) = s.variants().first() else {
             return Vec::new();
         };
-        let payload = &self.records.structs[id.id];
+        let payload = &self.records.structs[id];
         let mut common = Vec::new();
         for (k, field) in first.fields.iter().enumerate() {
             let ty = payload[s.payload_start(0) + k];
@@ -117,12 +117,12 @@ impl Checker<'_> {
         args: &[TypeId],
         field: &Ident,
     ) -> TypeId {
-        let common = &self.records.common[s.id];
+        let common = &self.records.common[s];
         if let Some(k) = common.iter().position(|c| c.name == field.name) {
             self.records.fields.insert(expr, k);
             let at = common[k].payload[0];
             let subst = self.struct_subst(s, args);
-            return self.substitute(self.records.structs[s.id][at], &subst);
+            return self.substitute(self.records.structs[s][at], &subst);
         }
         let ast_struct = &self.ast.structs[s];
         let without: Vec<String> = (ast_struct.variants().iter())
@@ -902,7 +902,7 @@ impl Checker<'_> {
         }
         let subst = self.struct_subst(s, &args);
         let field_tys: Vec<TypeId> = (0..strukt.fields.len())
-            .map(|i| self.substitute(self.records.structs[s.id][i], &subst))
+            .map(|i| self.substitute(self.records.structs[s][i], &subst))
             .collect();
         let PatternFields::Named {
             fields: given,

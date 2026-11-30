@@ -202,7 +202,7 @@ impl Checker<'_> {
         let index = (strukt.fields.iter()).position(|f| f.name.name == method.name)?;
         let (_, struct_args) = self.struct_of(receiver_ty, receiver)?;
         let subst = self.struct_subst(s, &struct_args);
-        let declared = self.records.structs[s.id][index];
+        let declared = self.records.structs[s][index];
         let ty = crate::impls::substitute(&mut self.u.table, declared, &subst);
         if !self.is_callable(ty) {
             return None;
@@ -434,7 +434,7 @@ impl Checker<'_> {
                     for &bound in start.iter().chain(end) {
                         self.expect(bound, int, None);
                     }
-                    self.exprs[args[0].id] = Some(range);
+                    *self.exprs.get_mut(args[0]) = Some(range);
                 }
                 _ => self.expect(args[0], range, None),
             }

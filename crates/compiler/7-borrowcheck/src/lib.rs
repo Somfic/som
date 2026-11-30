@@ -55,7 +55,7 @@ fn fixpoint_then_report<S: Clone>(
     join: impl FnMut(&mut S, &S) -> bool,
     mut block: impl FnMut(usize, &mut S, bool),
 ) {
-    let entry = dataflow::forward(body, start, |b, state| block(b.id, state, false), join);
+    let entry = dataflow::forward(body, start, |b, state| block(b.index(), state, false), join);
     for (b, state) in entry.into_iter().enumerate() {
         if let Some(mut state) = state {
             block(b, &mut state, true);
@@ -104,13 +104,13 @@ impl State {
     }
 
     fn release(&mut self, local: Local) {
-        self.holds[local.id].clear();
+        self.holds[local.index()].clear();
         self.moved.retain(|place, _| place.local != local);
     }
 
     fn held_by_other_than(&self, loan: LoanId, local: Local) -> bool {
         (self.holds.iter().enumerate())
-            .any(|(holder, loans)| holder != local.id && loans.contains(&loan))
+            .any(|(holder, loans)| holder != local.index() && loans.contains(&loan))
     }
 
     /// So it's reported once, not again at every later use.
@@ -216,7 +216,7 @@ impl<'a> FnChecker<'a> {
                 StatementKind::Assign(place, rvalue) => {
                     let flows = self.rvalue(state, (b, s), rvalue, &stmt.reads, &stmt.span);
                     self.write(state, place, &stmt.span);
-                    let holds = &mut state.holds[place.local.id];
+                    let holds = &mut state.holds[place.local.index()];
                     if place.projection.is_empty() {
                         holds.clear();
                     }
@@ -315,7 +315,7 @@ impl<'a> FnChecker<'a> {
         if moving {
             self.move_out(state, place, span);
         }
-        let holds = &mut state.holds[place.local.id];
+        let holds = &mut state.holds[place.local.index()];
         if self.is_temp(place.local) {
             std::mem::take(holds)
         } else {
@@ -381,7 +381,7 @@ impl<'a> FnChecker<'a> {
         // Reborrowing through a reference (`&*r`) keeps the original loan alive too. A
         // temporary is used once, as when it's read: its loans move to the reborrow.
         if place.projection.contains(&Projection::Deref) {
-            let holds = &mut state.holds[place.local.id];
+            let holds = &mut state.holds[place.local.index()];
             if self.is_temp(place.local) {
                 flows.extend(std::mem::take(holds));
             } else {
@@ -403,7 +403,7 @@ impl<'a> FnChecker<'a> {
             let conflict = state.active().into_iter().find(|&other| {
                 other != id
                     && overlaps(&self.loans[other].place, &loan.place)
-                    && !(state.holds[holder.id].contains(&other))
+                    && !(state.holds[holder.index()].contains(&other))
             });
             if let Some(other) = conflict {
                 let existing = &self.loans[other];
@@ -437,7 +437,7 @@ impl<'a> FnChecker<'a> {
         });
         // A temporary is used once: `*at_mut(&mut xs, i) = v` is done with its loan.
         if self.is_temp(place.local) && place.projection.contains(&Projection::Deref) {
-            state.holds[place.local.id].clear();
+            state.holds[place.local.index()].clear();
         }
     }
 

@@ -1,5 +1,5 @@
-use som_ast::{Ast, Expr, Func, Id, Pattern, Span, Stmt, Struct, Trait, TypeExpr};
-use som_base::Arena;
+use som_ast::{Ast, Expr, Func, Id, Pattern, Span, Stmt, Struct, Trait, TypeExpr, UnitId};
+use som_base::{Arena, PerId};
 use som_lang::{LangFunc, LangStruct, LangTrait};
 use std::collections::HashMap;
 
@@ -172,19 +172,19 @@ struct LangItems {
 pub struct Names {
     pub defs: Arena<Def>,
     /// `Expr::Var`, `Expr::Call` and `Expr::Construct` → what their path names.
-    exprs: Vec<Option<DefId>>,
+    exprs: PerId<Expr, Option<DefId>>,
     /// `TypeExpr::Named` → the struct or type parameter it names; `TypeExpr::Call` → the
     /// function it calls.
-    types: Vec<Option<DefId>>,
+    types: PerId<TypeExpr, Option<DefId>>,
     /// `Stmt::Let` → the local it introduces.
-    lets: Vec<Option<DefId>>,
+    lets: PerId<Stmt, Option<DefId>>,
     /// `break x;` and `continue x;` → the variable of the `for` loop they name.
-    loop_targets: Vec<Option<DefId>>,
-    funcs: Vec<Option<DefId>>,
-    params: Vec<Vec<DefId>>,
-    type_params: Vec<Vec<DefId>>,
+    loop_targets: PerId<Stmt, Option<DefId>>,
+    funcs: PerId<Func, Option<DefId>>,
+    params: PerId<Func, Vec<DefId>>,
+    type_params: PerId<Func, Vec<DefId>>,
     aliases: Vec<DefId>,
-    consts: Vec<Option<DefId>>,
+    consts: PerId<som_ast::Const, Option<DefId>>,
     /// Constants in impl blocks, by the type they're for and their name: `f32::PI`.
     assoc_consts: HashMap<(DefId, Box<str>), DefId>,
     /// The type each constant in an impl block is for.
@@ -193,8 +193,8 @@ pub struct Names {
     /// `Vector3::zero()`, `Vector3 { … }`: expressions whose path names a struct through an
     /// alias → the alias, whose type the struct's value has.
     expr_aliases: HashMap<Id<Expr>, DefId>,
-    struct_params: Vec<Vec<DefId>>,
-    structs: Vec<Option<DefId>>,
+    struct_params: PerId<Struct, Vec<DefId>>,
+    structs: PerId<Struct, Option<DefId>>,
     /// `(struct, method name)` → the method, for `impl` blocks.
     methods: HashMap<(DefId, Box<str>), DefId>,
     /// `(struct, property name)` → the properties, with the impl block each is in: methods
@@ -202,16 +202,16 @@ pub struct Names {
     /// a generic struct can each have one, `x` of `Vector<2, T>` and of `Vector<3, T>`; the
     /// type checker picks the one whose block the value's type is for.
     props: HashMap<(DefId, Box<str>), Vec<(usize, DefId)>>,
-    variants: Vec<Vec<DefId>>,
+    variants: PerId<Struct, Vec<DefId>>,
     /// Functions sharing a name in a module: the first one's definition → all of them, in
     /// order. A call names the first; the type checker picks the one that fits.
     overloads: HashMap<DefId, Vec<DefId>>,
-    traits: Vec<Option<DefId>>,
-    trait_types: Vec<Vec<DefId>>,
+    traits: PerId<Trait, Option<DefId>>,
+    trait_types: PerId<Trait, Vec<DefId>>,
     /// Each trait's `Self`, then its generic parameters: what its defaults are written in.
-    trait_params: Vec<Vec<DefId>>,
+    trait_params: PerId<Trait, Vec<DefId>>,
     /// `trait IndexMut: Index` → the traits it builds on.
-    supers: Vec<Vec<DefId>>,
+    supers: PerId<Trait, Vec<DefId>>,
     /// Every `impl` block, in the order they're written, module by module.
     pub impls: Vec<ImplDef>,
     impl_of: HashMap<Id<Func>, usize>,
@@ -242,7 +242,7 @@ pub struct Names {
     tests: Vec<Id<Func>>,
     /// Patterns → the name they bind, or the variant a qualified one names. A bare variant
     /// name (`Circle(r)`, `Empty`) has none: the type matched decides which enum's it is.
-    patterns: Vec<Option<DefId>>,
+    patterns: PerId<Pattern, Option<DefId>>,
     /// Built-in types with methods of their own, from `impl i32 { … }`.
     primitives: HashMap<som_ast::Primitive, DefId>,
     /// Each `@for` over a generic `T`, with what's seen where it's written: a unit loaded
@@ -251,32 +251,32 @@ pub struct Names {
 }
 
 impl Names {
-    pub(crate) fn new(ast: &Ast) -> Names {
-        Names {
+    pub(crate) fn new(ast: &Ast, from: UnitId) -> Names {
+        let mut names = Names {
             defs: Arena::new(),
-            exprs: vec![None; ast.exprs.len()],
-            types: vec![None; ast.types.len()],
-            lets: vec![None; ast.stmts.len()],
-            loop_targets: vec![None; ast.stmts.len()],
-            funcs: vec![None; ast.funcs.len()],
-            params: vec![Vec::new(); ast.funcs.len()],
-            type_params: vec![Vec::new(); ast.funcs.len()],
+            exprs: PerId::default(),
+            types: PerId::default(),
+            lets: PerId::default(),
+            loop_targets: PerId::default(),
+            funcs: PerId::default(),
+            params: PerId::default(),
+            type_params: PerId::default(),
             aliases: Vec::new(),
-            consts: vec![None; ast.consts.len()],
+            consts: PerId::default(),
             assoc_consts: HashMap::new(),
             const_owners: HashMap::new(),
             alias_params: HashMap::new(),
             expr_aliases: HashMap::new(),
-            struct_params: vec![Vec::new(); ast.structs.len()],
-            structs: vec![None; ast.structs.len()],
+            struct_params: PerId::default(),
+            structs: PerId::default(),
             methods: HashMap::new(),
             props: HashMap::new(),
-            variants: vec![Vec::new(); ast.structs.len()],
+            variants: PerId::default(),
             overloads: HashMap::new(),
-            traits: vec![None; ast.traits.len()],
-            trait_types: vec![Vec::new(); ast.traits.len()],
-            trait_params: vec![Vec::new(); ast.traits.len()],
-            supers: vec![Vec::new(); ast.traits.len()],
+            traits: PerId::default(),
+            trait_types: PerId::default(),
+            trait_params: PerId::default(),
+            supers: PerId::default(),
             impls: Vec::new(),
             impl_of: HashMap::new(),
             bounds: HashMap::new(),
@@ -293,36 +293,41 @@ impl Names {
             lang: LangItems::default(),
             fail_listeners: Vec::new(),
             tests: Vec::new(),
-            patterns: vec![None; ast.patterns.len()],
+            patterns: PerId::default(),
             primitives: HashMap::new(),
             sites: Vec::new(),
+        };
+        names.grow(ast, from);
+        names
+    }
+
+    /// Room for the nodes of the units `ast` has from `from` on, which are resolved now; the
+    /// earlier units' are only read. Their definitions are unit `from`'s.
+    pub(crate) fn grow(&mut self, ast: &Ast, from: UnitId) {
+        self.defs.start_unit(from);
+        for unit in from..=ast.unit {
+            self.exprs.grow(unit, ast.exprs.slots(unit));
+            self.types.grow(unit, ast.types.slots(unit));
+            self.lets.grow(unit, ast.stmts.slots(unit));
+            self.loop_targets.grow(unit, ast.stmts.slots(unit));
+            self.funcs.grow(unit, ast.funcs.slots(unit));
+            self.params.grow(unit, ast.funcs.slots(unit));
+            self.type_params.grow(unit, ast.funcs.slots(unit));
+            self.consts.grow(unit, ast.consts.slots(unit));
+            self.struct_params.grow(unit, ast.structs.slots(unit));
+            self.structs.grow(unit, ast.structs.slots(unit));
+            self.variants.grow(unit, ast.structs.slots(unit));
+            self.traits.grow(unit, ast.traits.slots(unit));
+            self.trait_types.grow(unit, ast.traits.slots(unit));
+            self.trait_params.grow(unit, ast.traits.slots(unit));
+            self.supers.grow(unit, ast.traits.slots(unit));
+            self.patterns.grow(unit, ast.patterns.slots(unit));
         }
     }
 
-    /// Room for what `ast` has more of than when these were made: a program's nodes, after
-    /// the standard library's.
-    pub(crate) fn grow(&mut self, ast: &Ast) {
-        self.exprs.resize(ast.exprs.len(), None);
-        self.types.resize(ast.types.len(), None);
-        self.lets.resize(ast.stmts.len(), None);
-        self.loop_targets.resize(ast.stmts.len(), None);
-        self.funcs.resize(ast.funcs.len(), None);
-        self.params.resize(ast.funcs.len(), Vec::new());
-        self.type_params.resize(ast.funcs.len(), Vec::new());
-        self.consts.resize(ast.consts.len(), None);
-        self.struct_params.resize(ast.structs.len(), Vec::new());
-        self.structs.resize(ast.structs.len(), None);
-        self.variants.resize(ast.structs.len(), Vec::new());
-        self.traits.resize(ast.traits.len(), None);
-        self.trait_types.resize(ast.traits.len(), Vec::new());
-        self.trait_params.resize(ast.traits.len(), Vec::new());
-        self.supers.resize(ast.traits.len(), Vec::new());
-        self.patterns.resize(ast.patterns.len(), None);
-    }
-
     pub(crate) fn set_trait(&mut self, t: Id<Trait>, def: DefId, types: Vec<DefId>) {
-        self.traits[t.id] = Some(def);
-        self.trait_types[t.id] = types;
+        *self.traits.get_mut(t) = Some(def);
+        *self.trait_types.get_mut(t) = types;
     }
 
     pub(crate) fn add_impl(&mut self, def: ImplDef) {
@@ -421,11 +426,11 @@ impl Names {
     }
 
     pub(crate) fn push_variant(&mut self, s: Id<Struct>, def: DefId) {
-        self.variants[s.id].push(def);
+        self.variants.get_mut(s).push(def);
     }
 
     pub(crate) fn set_pattern(&mut self, pattern: Id<Pattern>, def: DefId) {
-        self.patterns[pattern.id] = Some(def);
+        *self.patterns.get_mut(pattern) = Some(def);
     }
 
     pub(crate) fn define(&mut self, name: &str, kind: DefKind, span: Span, module: usize) -> DefId {
@@ -438,31 +443,31 @@ impl Names {
     }
 
     pub(crate) fn set_func(&mut self, func: Id<Func>, def: DefId) {
-        self.funcs[func.id] = Some(def);
+        *self.funcs.get_mut(func) = Some(def);
     }
 
     pub(crate) fn set_struct(&mut self, s: Id<Struct>, def: DefId) {
-        self.structs[s.id] = Some(def);
+        *self.structs.get_mut(s) = Some(def);
     }
 
     pub(crate) fn set_expr(&mut self, expr: Id<Expr>, def: DefId) {
-        self.exprs[expr.id] = Some(def);
+        *self.exprs.get_mut(expr) = Some(def);
     }
 
     pub(crate) fn set_type(&mut self, ty: Id<TypeExpr>, def: DefId) {
-        self.types[ty.id] = Some(def);
+        *self.types.get_mut(ty) = Some(def);
     }
 
     pub(crate) fn set_let(&mut self, stmt: Id<Stmt>, def: DefId) {
-        self.lets[stmt.id] = Some(def);
+        *self.lets.get_mut(stmt) = Some(def);
     }
 
     pub(crate) fn push_param(&mut self, func: Id<Func>, def: DefId) {
-        self.params[func.id].push(def);
+        self.params.get_mut(func).push(def);
     }
 
     pub(crate) fn push_type_param(&mut self, func: Id<Func>, def: DefId) {
-        self.type_params[func.id].push(def);
+        self.type_params.get_mut(func).push(def);
     }
 
     pub(crate) fn add_alias(&mut self, def: DefId, params: Vec<DefId>) {
@@ -471,7 +476,7 @@ impl Names {
     }
 
     pub(crate) fn set_const(&mut self, c: Id<som_ast::Const>, def: DefId) {
-        self.consts[c.id] = Some(def);
+        *self.consts.get_mut(c) = Some(def);
     }
 
     /// Adds constant `c`, `def`, to the type `owner`; the one already called that, if there is.
@@ -511,7 +516,7 @@ impl Names {
     }
 
     pub fn const_def(&self, c: Id<som_ast::Const>) -> DefId {
-        self.consts[c.id].expect("every constant is defined")
+        self.consts[c].expect("every constant is defined")
     }
 
     pub fn aliases(&self) -> &[DefId] {
@@ -533,7 +538,7 @@ impl Names {
     }
 
     pub(crate) fn push_struct_param(&mut self, s: Id<Struct>, def: DefId) {
-        self.struct_params[s.id].push(def);
+        self.struct_params.get_mut(s).push(def);
     }
 
     /// Returns the existing method if one with this name is already defined.
@@ -588,56 +593,56 @@ impl Names {
 
     /// What a `Var`, `Call` or `Construct` expression refers to. `None` if it failed to resolve.
     pub fn expr(&self, expr: Id<Expr>) -> Option<DefId> {
-        self.exprs[expr.id]
+        self.exprs[expr]
     }
 
     /// What a `TypeExpr::Named` refers to, or the function a `TypeExpr::Call` calls. `None`
     /// if it failed to resolve.
     pub fn ty(&self, ty: Id<TypeExpr>) -> Option<DefId> {
-        self.types[ty.id]
+        self.types[ty]
     }
 
     pub fn local(&self, stmt: Id<Stmt>) -> Option<DefId> {
-        self.lets[stmt.id]
+        self.lets[stmt]
     }
 
     pub(crate) fn set_loop_target(&mut self, stmt: Id<Stmt>, def: DefId) {
-        self.loop_targets[stmt.id] = Some(def);
+        *self.loop_targets.get_mut(stmt) = Some(def);
     }
 
     /// The `for` loop variable `break x;` or `continue x;` names.
     pub fn loop_target(&self, stmt: Id<Stmt>) -> Option<DefId> {
-        self.loop_targets[stmt.id]
+        self.loop_targets[stmt]
     }
 
     /// The definition of a function. Every function in the AST has one.
     pub fn func(&self, func: Id<Func>) -> DefId {
-        self.funcs[func.id].expect("every function is defined")
+        self.funcs[func].expect("every function is defined")
     }
 
     /// The definition of a function, if it got one: one the parser gave up on part way, like
     /// `fn n` while it's typed, didn't.
     pub fn try_func(&self, func: Id<Func>) -> Option<DefId> {
-        self.funcs[func.id]
+        self.funcs[func]
     }
 
     pub fn params(&self, func: Id<Func>) -> &[DefId] {
-        &self.params[func.id]
+        &self.params[func]
     }
 
     /// The generic parameters of a function, types and values, in declaration order.
     pub fn type_params(&self, func: Id<Func>) -> &[DefId] {
-        &self.type_params[func.id]
+        &self.type_params[func]
     }
 
     /// The generic parameters of a struct, types and values, in declaration order.
     pub fn struct_params(&self, s: Id<Struct>) -> &[DefId] {
-        &self.struct_params[s.id]
+        &self.struct_params[s]
     }
 
     /// The definition of a struct. Every struct in the AST has one.
     pub fn strukt(&self, s: Id<Struct>) -> DefId {
-        self.structs[s.id].expect("every struct is defined")
+        self.structs[s].expect("every struct is defined")
     }
 
     pub fn methods_of(&self, owner: DefId) -> Vec<(&str, DefId)> {
@@ -661,30 +666,30 @@ impl Names {
     }
 
     pub fn trait_def(&self, t: Id<Trait>) -> DefId {
-        self.traits[t.id].expect("every trait is defined")
+        self.traits[t].expect("every trait is defined")
     }
 
     pub fn trait_types(&self, t: Id<Trait>) -> &[DefId] {
-        &self.trait_types[t.id]
+        &self.trait_types[t]
     }
 
     /// Trait `t`'s `Self`, then its generic parameters, as its parameters' defaults name
     /// them.
     pub fn trait_params(&self, t: Id<Trait>) -> &[DefId] {
-        &self.trait_params[t.id]
+        &self.trait_params[t]
     }
 
     pub(crate) fn set_trait_params(&mut self, t: Id<Trait>, params: Vec<DefId>) {
-        self.trait_params[t.id] = params;
+        *self.trait_params.get_mut(t) = params;
     }
 
     /// The traits trait `t` builds on: `Index` for `trait IndexMut: Index`.
     pub fn supers(&self, t: Id<Trait>) -> &[DefId] {
-        &self.supers[t.id]
+        &self.supers[t]
     }
 
     pub(crate) fn set_supers(&mut self, t: Id<Trait>, supers: Vec<DefId>) {
-        self.supers[t.id] = supers;
+        *self.supers.get_mut(t) = supers;
     }
 
     pub fn impl_of(&self, func: Id<Func>) -> Option<usize> {
@@ -833,7 +838,7 @@ impl Names {
 
     /// An enum's variants, in order. Empty for a struct.
     pub fn variants(&self, s: Id<Struct>) -> &[DefId] {
-        &self.variants[s.id]
+        &self.variants[s]
     }
 
     /// Enum `owner`'s variant called `name`.
@@ -841,12 +846,12 @@ impl Names {
         let DefKind::Struct(s) = self.defs[owner].kind else {
             return None;
         };
-        (self.variants[s.id].iter().copied()).find(|&v| &*self.defs[v].name == name)
+        (self.variants[s].iter().copied()).find(|&v| &*self.defs[v].name == name)
     }
 
     /// What pattern `pattern` binds, or the variant it names if it's qualified: see `patterns`.
     pub fn pattern(&self, pattern: Id<Pattern>) -> Option<DefId> {
-        self.patterns[pattern.id]
+        self.patterns[pattern]
     }
 
     pub fn method(&self, owner: DefId, name: &str) -> Option<DefId> {

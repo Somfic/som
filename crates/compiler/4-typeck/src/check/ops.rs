@@ -12,7 +12,7 @@ impl Checker<'_> {
         for operand in [lhs, rhs] {
             match self.type_operand(operand) {
                 Some(ty) => {
-                    self.exprs[operand.id] = Some(ty);
+                    *self.exprs.get_mut(operand) = Some(ty);
                 }
                 None => self.errors.push(TypeError::TypeNotCompared {
                     span: self.span(if self.is_type_operand(lhs) { lhs } else { rhs }),
@@ -137,7 +137,7 @@ impl Checker<'_> {
                     span: self.span(optional),
                 });
                 // Already reported: don't also say the `none` can't be inferred.
-                self.exprs[none.id] = Some(error);
+                *self.exprs.get_mut(none) = Some(error);
             }
             return bool;
         }
@@ -309,7 +309,7 @@ impl Checker<'_> {
                 matches!(c.u.get(ty), Ty::Struct(..)) && c.self_operator(ty, lang).is_some()
             };
             // As the operand is, before being read through: `r` of a `&i32` as a `&i32`.
-            let own = |c: &Self, side: Id<Expr>, ty: TypeId| c.exprs[side.id].unwrap_or(ty);
+            let own = |c: &Self, side: Id<Expr>, ty: TypeId| c.exprs[side].unwrap_or(ty);
             let (left_own, right_own) = (own(self, left, lhs), own(self, right, rhs));
             if has_op(self, lhs) && self.from_conversion(right, lhs, right_own) {
                 rhs = lhs;
@@ -374,7 +374,7 @@ impl Checker<'_> {
             return false;
         }
         let params = self.names.struct_params(s).to_vec();
-        let fields = self.records.structs[s.id].clone();
+        let fields = self.records.structs[s].clone();
         for ((&f, &t), &param) in from.iter().zip(&to).zip(&params) {
             if self.u.normalize(f) == self.u.normalize(t) {
                 continue;

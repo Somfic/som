@@ -237,7 +237,7 @@ fn known_locals(body: &Body) -> HashMap<Local, Const> {
         let mut learned = false;
         for (&local, &operand) in &set_to {
             if known.contains_key(&local)
-                || local.id <= body.arg_count
+                || local.index() <= body.arg_count
                 || sets.get(&local) != Some(&1)
                 || changed.contains(&local)
             {
@@ -312,16 +312,16 @@ fn loops(body: &Body) -> bool {
         Done,
     }
     fn visit(body: &Body, block: BlockId, state: &mut Vec<Visit>) -> bool {
-        state[block.id] = Visit::OnTheWay;
+        state[block.index()] = Visit::OnTheWay;
         for next in body.blocks[block].terminator.kind.successors() {
-            let seen = state[next.id];
+            let seen = state[next.index()];
             match seen {
                 Visit::OnTheWay => return true,
                 Visit::NotSeen if visit(body, next, state) => return true,
                 _ => {}
             }
         }
-        state[block.id] = Visit::Done;
+        state[block.index()] = Visit::Done;
         false
     }
     let count = body.blocks.iter().count();

@@ -144,7 +144,7 @@ impl Checker<'_> {
 
     /// Whether `expr` is a `&mut` reference, a `&` one, or not a reference.
     fn reference(&self, expr: Id<Expr>) -> Option<bool> {
-        let ty = self.exprs[expr.id]?;
+        let ty = self.exprs[expr]?;
         match self.u.shallow_ty(ty) {
             Ty::Ref { mutable, .. } => Some(*mutable),
             _ => None,

@@ -21,6 +21,7 @@ pub use error::{NotForC, TypeError, Unused};
 pub use ty::{FloatTy, IntTy, Ty, TypeCall, TypeId, TypeTable, Value};
 
 use som_ast::{Ast, Expr, Func, Id, Pattern, Stmt, Struct};
+use som_base::PerId;
 use som_resolve::{DefId, Names};
 use std::collections::{HashMap, HashSet};
 
@@ -157,7 +158,7 @@ pub fn member_holds(
     checker.member_holds_in(typed.impls.clone(), func, receiver)
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
 pub struct Signature {
     pub params: Vec<TypeId>,
     pub ret: TypeId,
@@ -193,9 +194,9 @@ pub struct Capture {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Typed {
     pub table: TypeTable,
-    exprs: Vec<TypeId>,
+    exprs: PerId<Expr, TypeId>,
     locals: HashMap<DefId, TypeId>,
-    funcs: Vec<Signature>,
+    funcs: PerId<Func, Signature>,
     /// Values that become a struct → `From`'s `from` and its type arguments.
     conversions: HashMap<Id<Expr>, (DefId, Vec<TypeId>)>,
     /// Generic calls (`Call`, `MethodCall`, or a `Var` naming one) → their type arguments.
@@ -229,8 +230,8 @@ pub(crate) struct Records {
     /// in for it, generic code being lowered once with stand-ins for the borrow checker.
     pub(crate) first_variants: HashMap<DefId, DefId>,
     /// Field types of each struct; for an enum, every variant's fields, one after another.
-    pub(crate) structs: Vec<Vec<TypeId>>,
-    pub(crate) common: Vec<Vec<CommonField>>,
+    pub(crate) structs: PerId<Struct, Vec<TypeId>>,
+    pub(crate) common: PerId<Struct, Vec<CommonField>>,
     pub(crate) patterns: HashMap<Id<Pattern>, PatternInfo>,
     pub(crate) receivers: HashMap<Id<Expr>, Receiver>,
     /// Calls and function values naming an overloaded function → the one they name.
@@ -479,7 +480,7 @@ impl Typed {
     }
 
     pub fn expr(&self, expr: Id<Expr>) -> TypeId {
-        self.exprs[expr.id]
+        self.exprs[expr]
     }
 
     /// False in an `@if` checked for each instance, or where checking failed.
@@ -497,22 +498,22 @@ impl Typed {
     }
 
     pub fn func(&self, func: Id<Func>) -> &Signature {
-        &self.funcs[func.id]
+        &self.funcs[func]
     }
 
     /// For an enum, its payload: every variant's fields, one after another.
     pub fn fields(&self, s: Id<Struct>) -> &[TypeId] {
-        &self.records.structs[s.id]
+        &self.records.structs[s]
     }
 
     /// In the order the first variant declares them. A `Field` on an enum reads the one at its
     /// `field` index.
     pub fn common_fields(&self, s: Id<Struct>) -> &[CommonField] {
-        &self.records.common[s.id]
+        &self.records.common[s]
     }
 
     pub fn is_common(&self, s: Id<Struct>, index: usize) -> bool {
-        self.records.common[s.id]
+        self.records.common[s]
             .iter()
             .any(|c| c.payload.contains(&index))
     }

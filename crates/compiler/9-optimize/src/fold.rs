@@ -262,7 +262,7 @@ fn propagate(body: &mut Body) -> bool {
             continue;
         };
         if dest.projection.is_empty() {
-            assigned[dest.local.id].push(rvalue);
+            assigned[dest.local.index()].push(rvalue);
         } else {
             pinned.insert(dest.local);
         }
@@ -291,7 +291,7 @@ fn propagate(body: &mut Body) -> bool {
     let mut replace = |op: &mut Operand| {
         if let Operand::Copy(place) | Operand::Move(place) = op
             && place.projection.is_empty()
-            && let Some(c) = &constants[place.local.id]
+            && let Some(c) = &constants[place.local.index()]
         {
             *op = Operand::Const(c.clone());
             changed = true;

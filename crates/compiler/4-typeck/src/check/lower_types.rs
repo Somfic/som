@@ -762,7 +762,7 @@ impl Checker<'_> {
         if self.ast.funcs[func].returns.is_none() || self.ast.funcs[func].prop {
             self.check_func(func);
         }
-        let mut sig = self.sigs[func.id].clone();
+        let mut sig = self.sigs[func].clone();
         let type_params = self.names.type_params(func);
         if type_params.is_empty() {
             return (sig, Vec::new());

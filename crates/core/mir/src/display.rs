@@ -36,7 +36,7 @@ impl Mir {
                 format!("fn({}) -> {}", params.join(", "), self.display_ty(*ret))
             }
             // A function's own type, holding nothing: MIR has no names for definitions.
-            Ty::FnItem(def, _) => format!("{{fn {}}}", def.id),
+            Ty::FnItem(def, _) => format!("{{fn {}}}", def.index()),
             Ty::Error => "{unknown}".into(),
             Ty::Unit => "()".into(),
             Ty::Bool => "bool".into(),

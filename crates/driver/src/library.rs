@@ -51,7 +51,7 @@ impl Library {
         if !errors.is_empty() {
             return Err(failed(errors.into_iter().map(Error::Load).collect()));
         }
-        ast.settle_enum_value_params();
+        ast.settle_enum_value_params(0);
         let (resolved, errors) = timings::time("resolve std", || som_resolve::resolve_unit(&ast));
         if !errors.is_empty() {
             return Err(failed(errors.into_iter().map(Error::Resolve).collect()));
@@ -82,7 +82,7 @@ impl Library {
         if !errors.is_empty() {
             return Err(failed(errors.into_iter().map(Error::Load).collect()));
         }
-        ast.settle_enum_value_params();
+        ast.settle_enum_value_params(ast.unit);
         let (resolved, errors) = timings::time(&format!("resolve {name}"), || {
             som_resolve::resolve_unit_after(&ast, &self.resolved)
         });

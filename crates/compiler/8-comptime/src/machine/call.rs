@@ -100,7 +100,7 @@ impl Machine<'_, '_> {
                 },
                 TerminatorKind::Return => {
                     let frame = self.frames.pop().expect("a frame");
-                    let value = frame.locals[RETURN.id].clone();
+                    let value = frame.locals[RETURN.index()].clone();
                     match frame.dest {
                         _ if self.frames.is_empty() => return Ok(value),
                         Some((dest, ty)) => self.write(&dest, ty, value, span)?,
@@ -209,12 +209,12 @@ impl Machine<'_, '_> {
                 self.write(&dest, ty, value, span)
             }
             StatementKind::StorageLive(local) | StatementKind::StorageDead(local) => {
-                self.frames[top].locals[local.id] = Value::Uninit;
+                self.frames[top].locals[local.index()] = Value::Uninit;
                 Ok(())
             }
             StatementKind::Drop { place, glue, flag } => {
                 if let Some(flag) = flag
-                    && !matches!(self.frames[top].locals[flag.id], Value::Bool(true))
+                    && !matches!(self.frames[top].locals[flag.index()], Value::Bool(true))
                 {
                     return Ok(());
                 }

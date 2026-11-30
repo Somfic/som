@@ -1,4 +1,5 @@
 use som_ast::{Ast, BinOp, Expr, Func, Id, Settled, Span, Stmt};
+use som_base::PerId;
 use som_resolve::{DefId, Names};
 use std::collections::{HashMap, HashSet};
 
@@ -50,9 +51,9 @@ pub(crate) struct Checker<'a> {
     names: &'a Names,
     u: Unifier,
     errors: Vec<TypeError>,
-    exprs: Vec<Option<TypeId>>,
+    exprs: PerId<Expr, Option<TypeId>>,
     locals: HashMap<DefId, TypeId>,
-    sigs: Vec<Signature>,
+    sigs: PerId<Func, Signature>,
     type_args: HashMap<Id<Expr>, Vec<TypeId>>,
     sliced: HashMap<Id<Expr>, TypeId>,
     /// Values made a `dyn Trait` where used → that type.
@@ -119,17 +120,16 @@ pub(crate) struct Checker<'a> {
     /// Each `dyn Trait` written, and where: whether the trait can be one is checked once
     /// every signature is known.
     dyns: Vec<(DefId, Span)>,
-    /// Where this unit starts: what's before was checked with an earlier one, the standard
-    /// library, and is only read now.
+    /// Where what.s checked now starts: what.s before was checked with the units before, and
+    /// is only read now.
     from: From,
 }
 
-/// Where a unit's own items start: past the earlier unit's in each arena, its definitions,
-/// impl blocks and aliases.
+/// What.s checked now: the units from `unit` on, and the impl blocks and aliases past the
+/// earlier units'.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Default)]
 pub(crate) struct From {
-    pub mark: som_ast::Mark,
-    pub defs: usize,
+    pub unit: som_ast::UnitId,
     pub impls: usize,
     pub aliases: usize,
 }
@@ -139,9 +139,9 @@ pub(crate) struct From {
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Base {
     u: Unifier,
-    exprs: Vec<Option<TypeId>>,
+    exprs: PerId<Expr, Option<TypeId>>,
     locals: HashMap<DefId, TypeId>,
-    sigs: Vec<Signature>,
+    sigs: PerId<Func, Signature>,
     type_args: HashMap<Id<Expr>, Vec<TypeId>>,
     sliced: HashMap<Id<Expr>, TypeId>,
     made_dyn: HashMap<Id<Expr>, TypeId>,
@@ -226,9 +226,9 @@ impl<'a> Checker<'a> {
             names,
             u: Unifier::with_table(table),
             errors: Vec::new(),
-            exprs: vec![None; ast.exprs.len()],
+            exprs: PerId::default(),
             locals: HashMap::new(),
-            sigs: Vec::new(),
+            sigs: PerId::default(),
             type_args: HashMap::new(),
             sliced: HashMap::new(),
             made_dyn: HashMap::new(),
@@ -268,6 +268,7 @@ impl<'a> Checker<'a> {
         if let Some(def) = names.lang_struct(som_lang::LangStruct::String) {
             checker.u.table.text = checker.u.table.intern(Ty::Struct(def, Vec::new()));
         }
+        checker.grow();
         checker
     }
 
@@ -301,8 +302,7 @@ impl<'a> Checker<'a> {
             signatures: self.signatures.clone(),
             expected_calls: self.expected_calls.clone(),
             from: From {
-                mark: self.ast.mark(),
-                defs: self.names.defs.slots(),
+                unit: self.ast.unit + 1,
                 impls: self.names.impls.len(),
                 aliases: self.names.aliases().len(),
             },
@@ -340,8 +340,6 @@ impl<'a> Checker<'a> {
             expected_calls,
             from,
         } = base;
-        let mut exprs = exprs;
-        exprs.resize(ast.exprs.len(), None);
         checker.u = u;
         checker.exprs = exprs;
         checker.locals = locals;
@@ -367,25 +365,40 @@ impl<'a> Checker<'a> {
         checker.signatures = signatures;
         checker.expected_calls = expected_calls;
         checker.from = from;
+        checker.grow();
         checker
+    }
+
+    /// Room for what the units checked now have.
+    fn grow(&mut self) {
+        let ast = self.ast;
+        for unit in self.from.unit..=ast.unit {
+            self.exprs.grow(unit, ast.exprs.slots(unit));
+            self.sigs.grow(unit, ast.funcs.slots(unit));
+            self.records.structs.grow(unit, ast.structs.slots(unit));
+            self.records.common.grow(unit, ast.structs.slots(unit));
+        }
     }
 
     /// The structs, functions and constants this unit has of its own.
     fn own_structs(&self) -> impl Iterator<Item = (Id<som_ast::Struct>, &'a som_ast::Struct)> + 'a {
-        self.ast.structs.iter().skip(self.from.mark.structs)
+        let from = self.from.unit;
+        self.ast.structs.iter().filter(move |(id, _)| id.unit() >= from)
     }
 
     fn own_funcs(&self) -> impl Iterator<Item = (Id<Func>, &'a Func)> + 'a {
-        self.ast.funcs.iter().skip(self.from.mark.funcs)
+        let from = self.from.unit;
+        self.ast.funcs.iter().filter(move |(id, _)| id.unit() >= from)
     }
 
     fn own_consts(&self) -> impl Iterator<Item = (Id<som_ast::Const>, &'a som_ast::Const)> + 'a {
-        self.ast.consts.iter().skip(self.from.mark.consts)
+        let from = self.from.unit;
+        self.ast.consts.iter().filter(move |(id, _)| id.unit() >= from)
     }
 
     /// Whether `def` is this unit's, not an earlier one's.
     fn is_own(&self, def: DefId) -> bool {
-        def.id >= self.from.defs
+        def.unit() >= self.from.unit
     }
 
     /// With `keep`, also what's been checked, for a later unit to go on from.

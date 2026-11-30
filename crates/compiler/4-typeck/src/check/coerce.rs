@@ -119,7 +119,7 @@ impl Checker<'_> {
         } = self.ast.exprs[expr]
             && self.records.narrowed_reads.contains(&borrowed)
         {
-            let value = self.exprs[borrowed.id].unwrap_or(self.u.table.error);
+            let value = self.exprs[borrowed].unwrap_or(self.u.table.error);
             let optional = self.u.intern(Ty::Optional(value));
             let reference = self.u.intern(Ty::Ref {
                 mutable,
@@ -127,8 +127,8 @@ impl Checker<'_> {
             });
             if self.u.unify(expected, reference).is_ok() {
                 self.records.narrowed_reads.remove(&borrowed);
-                self.exprs[borrowed.id] = Some(optional);
-                self.exprs[expr.id] = Some(reference);
+                *self.exprs.get_mut(borrowed) = Some(optional);
+                *self.exprs.get_mut(expr) = Some(reference);
                 // Through `&mut` of the optional, it can be made `none`.
                 if mutable && let Some(borrowed) = self.key(borrowed) {
                     self.forget(|key| key.within(&borrowed));
@@ -148,7 +148,7 @@ impl Checker<'_> {
         let subst: Vec<(DefId, TypeId)> = (self.names.type_params(func).iter().copied())
             .zip(args.iter().copied())
             .collect();
-        let sig = &self.sigs[func.id];
+        let sig = &self.sigs[func];
         let (params, ret) = (sig.params.clone(), sig.ret);
         let params = params
             .into_iter()

@@ -70,7 +70,7 @@ impl<'a> Emitter<'a> {
             if !mentioned.get(&id).is_some_and(|&n| n > 0) {
                 continue;
             }
-            let (ty, name) = (self.ty(local.ty), &f.locals[id.id]);
+            let (ty, name) = (self.ty(local.ty), &f.locals[id.index()]);
             let assign = format!("    {name} = ");
             if let Some(&line) = first.get(&id)
                 && code.get(line).is_some_and(|l| l.starts_with(&assign))
@@ -122,7 +122,7 @@ impl<'a> Emitter<'a> {
         code.push(match flag {
             Some(flag) => {
                 f.mention(flag);
-                format!("    if ({}) {call};", f.locals[flag.id])
+                format!("    if ({}) {call};", f.locals[flag.index()])
             }
             None => format!("    {call};"),
         });
@@ -164,11 +164,11 @@ impl<'a> Emitter<'a> {
         let is_temp = local != RETURN && f.body.local(local).name.is_none();
         if is_temp && dest.projection.is_empty() {
             let narrow = self.is_narrow(f.body.local(local).ty);
-            let (assigns, reads) = (f.usage.assigns[local.id], f.usage.reads[local.id]);
+            let (assigns, reads) = (f.usage.assigns[local.index()], f.usage.reads[local.index()]);
             if assigns == 1
                 && reads == 1
                 && !void
-                && f.usage.read_as[local.id].allows(rvalue, narrow)
+                && f.usage.read_as[local.index()].allows(rvalue, narrow)
             {
                 let pending = self.pending(f, rvalue, value);
                 f.pending.borrow_mut().insert(local, pending);
@@ -314,7 +314,7 @@ impl<'a> Emitter<'a> {
             let value = f.pending.borrow_mut().remove(&local).expect("pending");
             f.line.set(code.len());
             f.mention(local);
-            code.push(format!("    {} = {};", f.locals[local.id], value.expr.text));
+            code.push(format!("    {} = {};", f.locals[local.index()], value.expr.text));
         }
     }
 }

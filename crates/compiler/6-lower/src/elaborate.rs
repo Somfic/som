@@ -123,7 +123,7 @@ impl FnBuilder<'_, '_> {
     /// given: that's what it's for.
     pub(super) fn end_local(&mut self, local: Local, span: Span) {
         let params = self.param_count();
-        if !(self.is_forget() && (1..=params).contains(&local.id)) {
+        if !(self.is_forget() && (1..=params).contains(&local.index())) {
             self.drop_local(local, span.clone());
         }
         self.push(StatementKind::StorageDead(local), span);
@@ -158,7 +158,7 @@ impl FnBuilder<'_, '_> {
         let mut flags = Flags::new();
         let ids: Vec<BlockId> = body.blocks.iter_with_ids().map(|(id, _)| id).collect();
         for &id in &ids {
-            match entry[id.id].clone() {
+            match entry[id.index()].clone() {
                 Some(state) => self.elaborate_block(body, id, state, &mut flags),
                 // Never reached: nothing to drop.
                 None => (body.blocks[id].stmts)
@@ -174,7 +174,7 @@ impl FnBuilder<'_, '_> {
     /// condition, say, which no statement ends.
     fn drop_temps_at_returns(&mut self, body: &mut Body) {
         let temps: Vec<Local> = (body.locals.iter_with_ids())
-            .filter(|(id, decl)| *id != RETURN && id.id > body.arg_count && decl.name.is_none())
+            .filter(|(id, decl)| *id != RETURN && id.index() > body.arg_count && decl.name.is_none())
             .map(|(id, _)| id)
             .collect();
         let returns: Vec<BlockId> = (body.blocks.iter_with_ids())

@@ -110,7 +110,7 @@ impl Checker<'_> {
                 self.check_field_visible(s, index, &field.span);
                 // Written in terms of the struct's type parameters: fill in its arguments.
                 let subst = self.struct_subst(s, &args);
-                self.substitute(self.records.structs[s.id][index], &subst)
+                self.substitute(self.records.structs[s][index], &subst)
             }
             None if self.names.method(owner, &field.name).is_some() => {
                 self.errors.push(TypeError::FieldIsMethod {
@@ -343,14 +343,14 @@ impl Checker<'_> {
         if Some(&*self.ast.funcs[func].name.name) != LangTrait::Index.method() {
             return true;
         }
-        let Some(object_ty) = self.exprs[object.id] else {
+        let Some(object_ty) = self.exprs[object] else {
             return true;
         };
         let mut base = self.u.shallow(object_ty);
         if let Ty::Ref { to, .. } = *self.u.get(base) {
             base = self.u.shallow(to);
         }
-        let read = self.exprs[expr.id];
+        let read = self.exprs[expr];
         // How `at` took `xs` doesn't count: `at_mut` takes it its own way.
         self.records.receivers.remove(&object);
         let changed = self.index_call(expr, object, object_ty, base, index, LangTrait::IndexMut);

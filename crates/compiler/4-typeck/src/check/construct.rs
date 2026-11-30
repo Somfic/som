@@ -97,7 +97,7 @@ impl Checker<'_> {
             ),
             None => {
                 let tys = (0..ast_struct.fields.len())
-                    .map(|i| self.substitute(self.records.structs[s.id][i], &subst))
+                    .map(|i| self.substitute(self.records.structs[s][i], &subst))
                     .collect();
                 (
                     self.names.def(def).name.to_string(),

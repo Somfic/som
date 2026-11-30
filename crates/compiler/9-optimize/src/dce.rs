@@ -41,8 +41,8 @@ fn remove_unused(body: &mut Body) -> bool {
     for block in body.blocks.iter_mut() {
         let before = block.stmts.len();
         block.stmts.retain(|stmt| match &stmt.kind {
-            StatementKind::Assign(dest, rvalue) => used[dest.local.id] || has_effect(dest, rvalue),
-            StatementKind::StorageLive(l) | StatementKind::StorageDead(l) => used[l.id],
+            StatementKind::Assign(dest, rvalue) => used[dest.local.index()] || has_effect(dest, rvalue),
+            StatementKind::StorageLive(l) | StatementKind::StorageDead(l) => used[l.index()],
             StatementKind::Drop { .. } => true,
         });
         changed |= block.stmts.len() != before;
@@ -53,17 +53,17 @@ fn remove_unused(body: &mut Body) -> bool {
 /// Which locals something with an effect depends on, indexed by id.
 fn used_locals(body: &Body) -> Vec<bool> {
     let mut used = vec![false; body.locals.slots()];
-    used[RETURN.id] = true;
+    used[RETURN.index()] = true;
     for local in &body.outs {
-        used[local.id] = true;
+        used[local.index()] = true;
     }
     for block in body.blocks.iter() {
         if let TerminatorKind::Branch { condition, .. } = &block.terminator.kind {
-            read_operand(condition, |l| used[l.id] = true);
+            read_operand(condition, |l| used[l.index()] = true);
         }
     }
     for local in dropped_locals(body) {
-        used[local.id] = true;
+        used[local.index()] = true;
     }
     // Each round, a newly used local makes the assignments to it used, and so the
     // locals those read.
@@ -73,10 +73,10 @@ fn used_locals(body: &Body) -> Vec<bool> {
             let StatementKind::Assign(dest, rvalue) = &stmt.kind else {
                 continue;
             };
-            if used[dest.local.id] || has_effect(dest, rvalue) {
+            if used[dest.local.index()] || has_effect(dest, rvalue) {
                 reads(dest, rvalue, |l| {
-                    changed |= !used[l.id];
-                    used[l.id] = true;
+                    changed |= !used[l.index()];
+                    used[l.index()] = true;
                 });
             }
         }
@@ -92,15 +92,15 @@ fn remove_dead_stores(body: &mut Body) -> bool {
     let n = body.locals.slots();
     // Writes to a borrowed local can be read through the borrow, which this doesn't follow.
     let mut kept = vec![false; n];
-    kept[RETURN.id] = true;
+    kept[RETURN.index()] = true;
     for stmt in body.blocks.iter().flat_map(|b| &b.stmts) {
         if let StatementKind::Assign(_, Rvalue::Ref { place, .. }) = &stmt.kind {
-            kept[place.local.id] = true;
+            kept[place.local.index()] = true;
         }
     }
     // What's dropped is read by the drop, which this doesn't follow either.
     for local in dropped_locals(body) {
-        kept[local.id] = true;
+        kept[local.index()] = true;
     }
 
     // Which locals are live on entry to each block: read before they're overwritten.
@@ -116,8 +116,8 @@ fn remove_dead_stores(body: &mut Body) -> bool {
                     transfer(dest, rvalue, &mut live);
                 }
             }
-            if live != live_in[id.id] {
-                live_in[id.id] = live;
+            if live != live_in[id.index()] {
+                live_in[id.index()] = live;
                 changed = true;
             }
         }
@@ -154,12 +154,12 @@ fn remove_dead_stores(body: &mut Body) -> bool {
 fn live_out(block: &Block, live_in: &[Vec<bool>], n: usize) -> Vec<bool> {
     let mut live = vec![false; n];
     match &block.terminator.kind {
-        TerminatorKind::Return => live[RETURN.id] = true,
-        TerminatorKind::Branch { condition, .. } => read_operand(condition, |l| live[l.id] = true),
+        TerminatorKind::Return => live[RETURN.index()] = true,
+        TerminatorKind::Branch { condition, .. } => read_operand(condition, |l| live[l.index()] = true),
         TerminatorKind::Goto(_) | TerminatorKind::Unreachable => {}
     }
     for next in block.terminator.kind.successors() {
-        for (l, &on_entry) in live.iter_mut().zip(&live_in[next.id]) {
+        for (l, &on_entry) in live.iter_mut().zip(&live_in[next.index()]) {
             *l |= on_entry;
         }
     }
@@ -167,45 +167,45 @@ fn live_out(block: &Block, live_in: &[Vec<bool>], n: usize) -> Vec<bool> {
 }
 
 fn is_dead_store(dest: &Place, rvalue: &Rvalue, live: &[bool], kept: &[bool]) -> bool {
-    !live[dest.local.id] && !kept[dest.local.id] && !has_effect(dest, rvalue)
+    !live[dest.local.index()] && !kept[dest.local.index()] && !has_effect(dest, rvalue)
 }
 
 /// Updates `live` from after a kept assignment to before it.
 fn transfer(dest: &Place, rvalue: &Rvalue, live: &mut [bool]) {
     // Assigning the whole local overwrites what it held; a field leaves the rest.
     if dest.projection.is_empty() {
-        live[dest.local.id] = false;
+        live[dest.local.index()] = false;
     }
-    reads(dest, rvalue, |l| live[l.id] = true);
+    reads(dest, rvalue, |l| live[l.index()] = true);
 }
 
 /// Removes the locals no statement mentions any more, other than `_0` and parameters.
 fn remove_unmentioned_locals(body: &mut Body) {
     let mut mentioned = vec![false; body.locals.slots()];
     for local in body.args().chain([RETURN]).chain(body.outs.iter().copied()) {
-        mentioned[local.id] = true;
+        mentioned[local.index()] = true;
     }
     for block in body.blocks.iter() {
         for stmt in &block.stmts {
             match &stmt.kind {
                 StatementKind::Assign(dest, rvalue) => {
-                    mentioned[dest.local.id] = true;
-                    reads(dest, rvalue, |l| mentioned[l.id] = true);
+                    mentioned[dest.local.index()] = true;
+                    reads(dest, rvalue, |l| mentioned[l.index()] = true);
                 }
                 StatementKind::StorageLive(l) | StatementKind::StorageDead(l) => {
-                    mentioned[l.id] = true;
+                    mentioned[l.index()] = true;
                 }
                 StatementKind::Drop { .. } => {}
             }
         }
         if let TerminatorKind::Branch { condition, .. } = &block.terminator.kind {
-            read_operand(condition, |l| mentioned[l.id] = true);
+            read_operand(condition, |l| mentioned[l.index()] = true);
         }
     }
     for local in dropped_locals(body) {
-        mentioned[local.id] = true;
+        mentioned[local.index()] = true;
     }
-    body.locals.retain(|id, _| mentioned[id.id]);
+    body.locals.retain(|id, _| mentioned[id.index()]);
 }
 
 /// The locals drops read: what they drop, the indexes into it, and their flags.

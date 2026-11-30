@@ -2,17 +2,29 @@ use std::fmt::{Debug, Display};
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::ops::{Index, IndexMut};
+use std::sync::Arc;
 
-/// Items stored by id. Removing one leaves its slot empty, so every other id stays valid.
+/// A unit compiled on its own: the standard library, a library, a program. What a unit's
+/// arenas hold is numbered from 0 within it, and its id says which unit it's of, so a unit's
+/// ids mean the same whatever was compiled before it. Numbered within a session, in the order
+/// units are added: the units a unit uses come before it.
+pub type UnitId = u32;
+
+/// Items stored by id, unit by unit: each unit's are added to its own part, and only the last
+/// unit's, the one being compiled, can be added to or changed. The earlier units' parts are
+/// shared, not copied, by a clone. Removing an item leaves its slot empty, so every other id
+/// stays valid.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Arena<T> {
-    items: Vec<Option<T>>,
+    units: Vec<Arc<Vec<Option<T>>>>,
     live: usize,
 }
 
+/// An item in an [`Arena`]: which unit's, and where among that unit's.
 pub struct Id<T> {
     _marker: PhantomData<T>,
-    pub id: usize,
+    unit: UnitId,
+    index: u32,
 }
 
 // MIR locals as `_3`, blocks as `bb3`.
@@ -22,13 +34,16 @@ pub trait IdPrefix {
 
 impl<T: IdPrefix> Display for Id<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}{}", T::PREFIX, self.id)
+        write!(f, "{}{}", T::PREFIX, self.index)
     }
 }
 
 impl<T> Debug for Id<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Id({})", self.id)
+        match self.unit {
+            0 => write!(f, "Id({})", self.index),
+            unit => write!(f, "Id({unit}:{})", self.index),
+        }
     }
 }
 
@@ -42,20 +57,21 @@ impl<T> Copy for Id<T> {}
 
 impl<T> serde::Serialize for Id<T> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_u64(self.id as u64)
+        serializer.serialize_u64(((self.unit as u64) << 32) | self.index as u64)
     }
 }
 
 impl<'de, T> serde::Deserialize<'de> for Id<T> {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        u64::deserialize(deserializer).map(|id| Id::new(id as usize))
+        u64::deserialize(deserializer).map(|id| Id::in_unit((id >> 32) as UnitId, id as u32 as usize))
     }
 }
+
 impl<T> Eq for Id<T> {}
 
 impl<T> PartialEq for Id<T> {
     fn eq(&self, other: &Self) -> bool {
-        self._marker == other._marker && self.id == other.id
+        self.unit == other.unit && self.index == other.index
     }
 }
 
@@ -65,24 +81,41 @@ impl<T> PartialOrd for Id<T> {
     }
 }
 
+/// An earlier unit's first, then by where it is in its unit: the order things were added in.
 impl<T> Ord for Id<T> {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.id.cmp(&other.id)
+        (self.unit, self.index).cmp(&(other.unit, other.index))
     }
 }
 
 impl<T> Hash for Id<T> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.id.hash(state);
+        ((self.unit as u64) << 32 | self.index as u64).hash(state);
     }
 }
 
 impl<T> Id<T> {
-    pub const fn new(id: usize) -> Self {
+    /// Item `index` of unit 0: what's in an arena that's only ever one unit's, a function's
+    /// locals.
+    pub const fn new(index: usize) -> Self {
+        Self::in_unit(0, index)
+    }
+
+    pub const fn in_unit(unit: UnitId, index: usize) -> Self {
         Self {
             _marker: PhantomData,
-            id,
+            unit,
+            index: index as u32,
         }
+    }
+
+    /// Where it is among its unit's items: what a table of that unit's is indexed by.
+    pub const fn index(self) -> usize {
+        self.index as usize
+    }
+
+    pub const fn unit(self) -> UnitId {
+        self.unit
     }
 }
 
@@ -93,62 +126,110 @@ impl<T> Default for Arena<T> {
 }
 
 impl<T> Arena<T> {
+    /// One with room for unit 0's items.
     pub fn new() -> Self {
         Self {
-            items: vec![],
+            units: vec![Arc::new(Vec::new())],
             live: 0,
         }
     }
 
+    /// The unit items are added to now: the last.
+    pub fn unit(&self) -> UnitId {
+        (self.units.len() - 1) as UnitId
+    }
+
+    /// Adds unit `unit`, which items are added to from now on; units are added in order, and
+    /// one with nothing yet in it is taken over.
+    pub fn start_unit(&mut self, unit: UnitId) {
+        while self.units.len() <= unit as usize {
+            self.units.push(Arc::new(Vec::new()));
+        }
+        debug_assert_eq!(self.unit(), unit, "units are added in order");
+    }
+
+    fn own(&mut self) -> &mut Vec<Option<T>> {
+        Arc::get_mut(self.units.last_mut().expect("a unit")).expect(
+            "only the unit being compiled is changed, and its items are its arena's alone",
+        )
+    }
+
     pub fn alloc(&mut self, item: T) -> Id<T> {
-        let id = Id::new(self.items.len());
-        self.items.push(Some(item));
+        let unit = self.unit();
+        let own = self.own();
+        let id = Id::in_unit(unit, own.len());
+        own.push(Some(item));
         self.live += 1;
         id
     }
 
     pub fn get(&self, id: Id<T>) -> Option<&T> {
-        self.items.get(id.id)?.as_ref()
+        self.units.get(id.unit as usize)?.get(id.index())?.as_ref()
     }
 
+    /// Only a unit whose items are this arena's alone can be changed: an earlier unit's,
+    /// shared with what was compiled before, is only read.
     pub fn get_mut(&mut self, id: Id<T>) -> Option<&mut T> {
-        self.items.get_mut(id.id)?.as_mut()
+        let unit = self.units.get_mut(id.unit as usize)?;
+        let items = Arc::get_mut(unit)
+            .unwrap_or_else(|| panic!("an earlier unit's item is only read: {id:?}"));
+        items.get_mut(id.index())?.as_mut()
     }
 
-    /// `a`'s item is `b`'s, and `b`'s `a`'s.
+    /// `a`'s item is `b`'s, and `b`'s `a`'s: both the unit being compiled's.
     pub fn swap(&mut self, a: Id<T>, b: Id<T>) {
-        self.items.swap(a.id, b.id);
+        debug_assert!(a.unit == self.unit() && b.unit == self.unit());
+        self.own().swap(a.index(), b.index());
     }
 
     // The id isn't reused.
     pub fn remove(&mut self, id: Id<T>) -> Option<T> {
-        let item = self.items.get_mut(id.id)?.take()?;
+        if id.unit != self.unit() {
+            return None;
+        }
+        let item = self.own().get_mut(id.index())?.take()?;
         self.live -= 1;
         Some(item)
     }
 
+    /// Keeps the unit being compiled's items that `keep` says to.
     pub fn retain(&mut self, mut keep: impl FnMut(Id<T>, &T) -> bool) {
-        for (i, slot) in self.items.iter_mut().enumerate() {
-            if slot.as_ref().is_some_and(|item| !keep(Id::new(i), item)) {
+        let unit = self.unit();
+        let mut removed = 0;
+        for (i, slot) in self.own().iter_mut().enumerate() {
+            if slot.as_ref().is_some_and(|item| !keep(Id::in_unit(unit, i), item)) {
                 *slot = None;
-                self.live -= 1;
+                removed += 1;
             }
         }
+        self.live -= removed;
     }
 
+    /// Every unit's items, the earliest unit's first.
     pub fn iter(&self) -> impl Iterator<Item = &T> {
-        self.items.iter().flatten()
+        self.units.iter().flat_map(|unit| unit.iter().flatten())
     }
 
+    /// Every unit's items, which have to be this arena's alone.
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
-        self.items.iter_mut().flatten()
+        (self.units.iter_mut())
+            .flat_map(|unit| Arc::get_mut(unit).expect("only read: an earlier unit's").iter_mut().flatten())
     }
 
+    /// Every unit's items with their ids, the earliest unit's first.
     pub fn iter_with_ids(&self) -> impl Iterator<Item = (Id<T>, &T)> {
-        self.items
-            .iter()
-            .enumerate()
-            .filter_map(|(i, item)| Some((Id::new(i), item.as_ref()?)))
+        (self.units.iter().enumerate()).flat_map(|(u, items)| {
+            (items.iter().enumerate())
+                .filter_map(move |(i, item)| Some((Id::in_unit(u as UnitId, i), item.as_ref()?)))
+        })
+    }
+
+    /// Unit `unit`'s items with their ids.
+    pub fn unit_with_ids(&self, unit: UnitId) -> impl Iterator<Item = (Id<T>, &T)> {
+        (self.units.get(unit as usize).into_iter()).flat_map(move |items| {
+            (items.iter().enumerate())
+                .filter_map(move |(i, item)| Some((Id::in_unit(unit, i), item.as_ref()?)))
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -159,9 +240,19 @@ impl<T> Arena<T> {
         self.live == 0
     }
 
-    // Counting removed items: the length for a `Vec` indexed by id.
+    /// How many units it has room for.
+    pub fn units(&self) -> usize {
+        self.units.len()
+    }
+
+    // Counting removed items: the length for a `Vec` of the last unit's, indexed by id.
     pub fn slots(&self) -> usize {
-        self.items.len()
+        self.slots_of(self.unit())
+    }
+
+    // Counting removed items: the length for a `Vec` of unit `unit`'s, indexed by id.
+    pub fn slots_of(&self, unit: UnitId) -> usize {
+        self.units.get(unit as usize).map_or(0, |items| items.len())
     }
 }
 
@@ -179,21 +270,24 @@ impl<T> IndexMut<Id<T>> for Arena<T> {
     }
 }
 
-impl<T> IntoIterator for Arena<T> {
+impl<T: Clone> IntoIterator for Arena<T> {
     type Item = T;
-    type IntoIter = std::iter::Flatten<std::vec::IntoIter<Option<T>>>;
+    type IntoIter = std::vec::IntoIter<T>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.items.into_iter().flatten()
+        let all: Vec<T> = (self.units.into_iter())
+            .flat_map(|unit| Arc::unwrap_or_clone(unit).into_iter().flatten())
+            .collect();
+        all.into_iter()
     }
 }
 
 impl<'a, T> IntoIterator for &'a Arena<T> {
     type Item = &'a T;
-    type IntoIter = std::iter::Flatten<std::slice::Iter<'a, Option<T>>>;
+    type IntoIter = Box<dyn Iterator<Item = &'a T> + 'a>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.items.iter().flatten()
+        Box::new(self.iter())
     }
 }
 
@@ -202,15 +296,119 @@ impl<'a, T> IntoIterator for &'a mut Arena<T> {
     type IntoIter = std::iter::Flatten<std::slice::IterMut<'a, Option<T>>>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.items.iter_mut().flatten()
+        self.own().iter_mut().flatten()
     }
 }
 
+/// The earlier units' parts are shared with the clone; the last unit's is copied, so either
+/// can go on changing its own.
 impl<T: Clone> Clone for Arena<T> {
     fn clone(&self) -> Self {
+        let mut units = self.units.clone();
+        if let Some(last) = units.last_mut() {
+            *last = Arc::new(last.as_ref().clone());
+        }
         Self {
-            items: self.items.clone(),
+            units,
             live: self.live,
         }
+    }
+}
+
+/// A value for each id of an arena's, kept unit by unit as the arena is: what a pass works
+/// out about a unit's items, `None` until it has.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct PerId<K, V> {
+    units: Vec<Arc<Vec<V>>>,
+    _marker: PhantomData<K>,
+}
+
+impl<K, V> Default for PerId<K, V> {
+    fn default() -> Self {
+        Self {
+            units: Vec::new(),
+            _marker: PhantomData,
+        }
+    }
+}
+
+impl<K, V: Clone> Clone for PerId<K, V> {
+    fn clone(&self) -> Self {
+        let mut units = self.units.clone();
+        if let Some(last) = units.last_mut() {
+            *last = Arc::new(last.as_ref().clone());
+        }
+        Self {
+            units,
+            _marker: PhantomData,
+        }
+    }
+}
+
+impl<K, V: Clone + Default> PerId<K, V> {
+    /// Room for unit `unit`'s `len` ids, which values are set for from now on: the units
+    /// before it, read only, and room for them if they have none yet.
+    pub fn grow(&mut self, unit: UnitId, len: usize) {
+        while self.units.len() <= unit as usize {
+            self.units.push(Arc::new(Vec::new()));
+        }
+        let own = Arc::make_mut(&mut self.units[unit as usize]);
+        if own.len() < len {
+            own.resize(len, V::default());
+        }
+    }
+
+    pub fn get(&self, id: Id<K>) -> Option<&V> {
+        self.units.get(id.unit as usize)?.get(id.index())
+    }
+
+    /// The value for `id`: a unit's values shared with what was compiled before are copied
+    /// first, so what's worked out now doesn't change theirs.
+    pub fn get_mut(&mut self, id: Id<K>) -> &mut V {
+        while self.units.len() <= id.unit as usize {
+            self.units.push(Arc::new(Vec::new()));
+        }
+        let own = Arc::make_mut(&mut self.units[id.unit as usize]);
+        if own.len() <= id.index() {
+            own.resize(id.index() + 1, V::default());
+        }
+        &mut own[id.index()]
+    }
+
+    /// Unit `unit`'s values, by index.
+    pub fn unit(&self, unit: UnitId) -> &[V] {
+        self.units.get(unit as usize).map_or(&[], |values| values.as_slice())
+    }
+
+    /// Every value with its id, the earliest unit's first.
+    pub fn iter(&self) -> impl Iterator<Item = (Id<K>, &V)> {
+        (self.units.iter().enumerate()).flat_map(|(u, values)| {
+            (values.iter().enumerate()).map(move |(i, v)| (Id::in_unit(u as UnitId, i), v))
+        })
+    }
+
+    pub fn map<W: Clone + Default>(self, mut f: impl FnMut(V) -> W) -> PerId<K, W> {
+        PerId {
+            units: (self.units.into_iter())
+                .map(|values| Arc::new(Arc::unwrap_or_clone(values).into_iter().map(&mut f).collect()))
+                .collect(),
+            _marker: PhantomData,
+        }
+    }
+}
+
+impl<K, V: Clone + Default> Index<Id<K>> for PerId<K, V> {
+    type Output = V;
+
+    fn index(&self, id: Id<K>) -> &V {
+        self.get(id).expect("no value for this id")
+    }
+}
+
+/// The first item of unit 0: what a table of ids is filled with before it's set. A type
+/// table's is its error type.
+impl<T> Default for Id<T> {
+    fn default() -> Self {
+        Id::new(0)
     }
 }

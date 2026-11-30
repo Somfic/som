@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use som_ast::{BinOp, Expr, Func, Id};
+use som_base::PerId;
 use som_lang::{IntTy, LangTrait};
 use som_resolve::DefKind;
 
@@ -106,16 +107,16 @@ impl Checker<'_> {
     }
 
     fn lower_structs(&mut self) {
-        for (_, s) in self.own_structs() {
+        for (id, s) in self.own_structs() {
             // An enum's payload: every variant's fields, one variant after another.
             let fields = (s.fields.iter().chain(s.payload()))
                 .map(|f| self.lower(f.ty))
                 .collect();
-            self.records.structs.push(fields);
+            *self.records.structs.get_mut(id) = fields;
         }
         for (id, s) in self.own_structs() {
             let common = self.common_fields(id, s);
-            self.records.common.push(common);
+            *self.records.common.get_mut(id) = common;
         }
     }
 
@@ -153,9 +154,9 @@ impl Checker<'_> {
                 (None, None) => self.u.table.unit,
                 (None, Some(_)) => self.u.fresh(VarKind::Any),
             };
-            self.sigs.push(Signature { params, ret });
+            *self.sigs.get_mut(id) = Signature { params, ret };
             for (i, &def) in self.names.params(id).iter().enumerate() {
-                self.locals.insert(def, self.sigs[id.id].params[i]);
+                self.locals.insert(def, self.sigs[id].params[i]);
             }
         }
         self.current_func = None;
@@ -171,7 +172,7 @@ impl Checker<'_> {
             }
             // `@fact result < .capacity`: `result` is what it gives.
             if let Some(result) = self.names.result_of(id) {
-                self.locals.insert(result, self.sigs[id.id].ret);
+                self.locals.insert(result, self.sigs[id].ret);
                 for clause in &func.ensures {
                     self.expect(clause.condition, bool, None);
                 }
@@ -197,7 +198,7 @@ impl Checker<'_> {
         if func.when.is_empty() || func.returns.is_some() || !self.bound.is_empty() {
             return;
         }
-        let ret = self.u.shallow(self.sigs[id.id].ret);
+        let ret = self.u.shallow(self.sigs[id].ret);
         if matches!(self.u.var_kind(ret), Some(VarKind::Any)) {
             self.errors.push(TypeError::MemberTypeUnwritten {
                 name: func.name.name.to_string(),
@@ -305,7 +306,7 @@ impl Checker<'_> {
         // Its conditions, each once: a `bool` worked out while compiling, `N >= 3` or `T == f32`.
         if quiet {
             for &condition in &func.when {
-                if self.exprs[condition.id].is_none() {
+                if self.exprs[condition].is_none() {
                     let bool = self.u.table.bool;
                     self.expect(condition, bool, None);
                 }
@@ -333,7 +334,7 @@ impl Checker<'_> {
     fn check_listeners(&mut self) {
         let failure = self.names.lang_struct(som_lang::LangStruct::Failure);
         for &id in self.names.fail_listeners() {
-            let sig = &self.sigs[id.id];
+            let sig = &self.sigs[id];
             let takes = matches!(&sig.params[..], [param] if matches!(
                 self.u.table.get(*param),
                 Ty::Ref { mutable: false, to }
@@ -354,7 +355,7 @@ impl Checker<'_> {
     /// and a failure is what fails it.
     fn check_tests(&mut self) {
         for &id in self.names.tests() {
-            let sig = &self.sigs[id.id];
+            let sig = &self.sigs[id];
             let ret = self.u.shallow(sig.ret);
             // Still unknown: its body never gets to the end, like `@unreachable;`.
             let gives = matches!(self.u.table.get(ret), Ty::Unit | Ty::Var(_));
@@ -438,7 +439,7 @@ impl Checker<'_> {
             return;
         }
         // A literal it ends in: text is a `string`, a number what it would be anyway.
-        let ret = self.sigs[id.id].ret;
+        let ret = self.sigs[id].ret;
         self.text_as_string(ret);
         if self.u.var_kind(ret) == Some(VarKind::Float) {
             self.default_numbers(ret);
@@ -499,7 +500,7 @@ impl Checker<'_> {
     }
 
     fn check_body(&mut self, id: Id<Func>, func: &Func, body: Id<Expr>) {
-        let ret = self.sigs[id.id].ret;
+        let ret = self.sigs[id].ret;
         let from = func.returns.map(|t| self.ast.types.span(t).clone());
         self.returns = Some((ret, from.clone()));
         // What it returns is what its value is expected to be: it can choose an overload.
@@ -545,7 +546,7 @@ impl Checker<'_> {
 
     /// A property is read like a field, so it has to give a value.
     fn check_prop(&mut self, id: Id<Func>, func: &Func) {
-        let ret = self.sigs[id.id].ret;
+        let ret = self.sigs[id].ret;
         if matches!(self.u.shallow_ty(ret), Ty::Unit) {
             let span = match func.returns {
                 Some(ty) => self.ast.types.span(ty).clone(),
@@ -595,7 +596,7 @@ impl Checker<'_> {
 
     /// Reports integer literals too big for the type they ended up with: `let x: u8 = 300;`.
     /// Wrapping one silently is almost always a mistake; `as` asks for it.
-    fn check_literals_fit(&mut self, types: &[TypeId]) {
+    fn check_literals_fit(&mut self, types: &PerId<Expr, TypeId>) {
         for (id, expr) in self.ast.exprs.iter() {
             // A whole number written out, or a use of an untyped constant that is one.
             let n = match expr {
@@ -607,7 +608,7 @@ impl Checker<'_> {
                 _ => continue,
             };
             let n = &n;
-            let int = match *self.u.table.get(types[id.id]) {
+            let int = match *self.u.table.get(types[id]) {
                 Ty::Int(int) => int,
                 // As a float: only one it's exactly.
                 Ty::Float(float) => {
@@ -674,8 +675,9 @@ impl Checker<'_> {
             self.to_base()
         });
 
-        let mut exprs = Vec::with_capacity(self.exprs.len());
-        for (index, ty) in std::mem::take(&mut self.exprs).into_iter().enumerate() {
+        let checked = std::mem::take(&mut self.exprs);
+        let mut exprs = PerId::default();
+        for (id, &ty) in checked.iter() {
             let mut unresolved = None;
             let ty = match ty {
                 Some(ty) => self.u.finish(ty, &mut unresolved),
@@ -684,15 +686,16 @@ impl Checker<'_> {
             if let Some(var) = unresolved
                 && reported.insert(var)
             {
-                let span = self.ast.exprs.span(Id::new(index)).clone();
+                let span = self.ast.exprs.span(id).clone();
                 self.errors.push(TypeError::CannotInfer { span });
             }
-            exprs.push(ty);
+            *exprs.get_mut(id) = ty;
         }
 
         // Parameters that nothing constrains, like an unannotated, unused `x` in `fn f(x) {}`.
-        for (func, sig) in self.ast.funcs.iter().zip(&self.sigs) {
-            for (param, &ty) in func.1.params.iter().zip(&sig.params) {
+        for (id, func) in self.ast.funcs.iter() {
+            let params = self.sigs.get(id).map(|sig| sig.params.clone()).unwrap_or_default();
+            for (param, &ty) in func.params.iter().zip(&params) {
                 let mut unresolved = None;
                 self.u.finish(ty, &mut unresolved);
                 if let Some(var) = unresolved
@@ -711,17 +714,14 @@ impl Checker<'_> {
             .into_iter()
             .map(|(def, ty)| (def, self.u.finish(ty, &mut ignore)))
             .collect();
-        let funcs = std::mem::take(&mut self.sigs)
-            .into_iter()
-            .map(|sig| Signature {
+        let funcs = std::mem::take(&mut self.sigs).map(|sig| Signature {
                 params: sig
                     .params
                     .into_iter()
                     .map(|p| self.u.finish(p, &mut ignore))
                     .collect(),
                 ret: self.u.finish(sig.ret, &mut ignore),
-            })
-            .collect();
+            });
         let conversions = std::mem::take(&mut self.conversions)
             .into_iter()
             .map(|(expr, (def, args))| {
