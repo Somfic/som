@@ -1,0 +1,31 @@
+use som::io;
+
+@const ROM = File::embed("roms/ibm logo.rom");
+
+enum Instruction {
+  ClearScreen
+}
+
+
+let mut bytes = ROM.into_iter();
+
+fn nibble_to_char(nibble: u8) -> char {
+  if nibble < 10 { ('0' as u8 + nibble) as char } else { ('a' as u8 + nibble - 10) as char }
+}
+
+loop {
+  let byte1 = bytes.next();
+  break if byte1 == none;
+
+  let byte2 = bytes.next();
+  break if byte2 == none;
+
+  let nibbles = [ byte1 >> 4, byte1 & 0b1111, byte2 >> 4, byte2 & 0b1111 ];
+
+  for nibble in nibbles {
+    print(nibble_to_char(nibble));
+  }
+
+  print(" ");
+}   
+
