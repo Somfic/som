@@ -132,7 +132,8 @@ pub fn check_on(path: &Path, options: &Options, library: &Library) -> Result<Che
     check_loaded_on(ast, options, library)
 }
 
-/// Loads the program at `path` after `library`'s standard library, as [`load`] would load it.
+/// Loads the program at `path` after `library`'s standard library and libraries, as [`load`]
+/// would load it.
 pub fn load_on_library(
     library: &Library,
     path: &Path,
@@ -229,11 +230,12 @@ pub struct Analysis {
 /// Loads `path` and runs as many passes as possible. Loading, name resolution and
 /// type checking always run; lowering and borrow checking only if they found nothing.
 pub fn analyze(path: &Path, options: &Options) -> Analysis {
-    // The standard library, checked once, unless it's the program or one of its files has
-    // unsaved changes: then it's checked with the program, which says what's wrong in it.
+    // The standard library and the program's libraries, checked once, unless it's the program
+    // or one of its files has unsaved changes: then it's checked with the program, which says
+    // what's wrong in it. So is a library with unsaved changes.
     let editing_std = options.overlay.keys().any(|file| stdlib::contains(file));
     let library = (!stdlib::contains(path) && !editing_std)
-        .then(|| Library::shared(options))
+        .then(|| Library::shared(path, options))
         .flatten();
     let (ast, load_errors) = match &library {
         Some(library) => load::load_on_with(

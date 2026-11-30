@@ -51,6 +51,18 @@ pub fn check_after(ast: &Ast, names: &Names, known: &ConstValues, base: &Base) -
     check_from(ast, names, known, Some(base), false).0
 }
 
+/// [`check_after`], keeping what's been checked as [`check_unit`] does: a library's, after the
+/// standard library and the libraries it uses.
+pub fn check_unit_after(
+    ast: &Ast,
+    names: &Names,
+    known: &ConstValues,
+    base: &Base,
+) -> (Checked, Base) {
+    let (checked, kept) = check_from(ast, names, known, Some(base), true);
+    (checked, kept.expect("kept"))
+}
+
 fn check_from(
     ast: &Ast,
     names: &Names,

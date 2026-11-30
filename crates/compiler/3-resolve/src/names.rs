@@ -248,21 +248,23 @@ pub struct Names {
     /// Items with a `@for` over a generic `T`, whose copies for a later unit's structs are
     /// resolved by that unit, resolving the item again ([`Replay`]).
     pub(crate) replays: Vec<Replay>,
-    /// While an item is resolved again: the definitions it made the first time, handed out
-    /// again in the order it made them, so what's named stays the same. `fresh` counts the
-    /// copies being resolved for the first time, which make new ones.
-    replaying: Option<std::ops::Range<usize>>,
+    /// While an item is resolved again: the definitions it made before, handed out again in
+    /// the order it made them, so what's named stays the same; and each one it's handed or
+    /// makes now, in order, for a unit after this one. `fresh` counts the copies being
+    /// resolved for the first time, which make new ones.
+    replaying: Option<(std::collections::VecDeque<usize>, Vec<usize>)>,
     pub(crate) fresh: usize,
 }
 
 /// An item resolved again for each unit after its own: where it is, which impl block it is
-/// if it's one, and the definitions resolving it made.
+/// if it's one, and the definitions resolving it made, in order: its own unit's, and those
+/// for each later unit's copies since.
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub(crate) struct Replay {
     pub module: usize,
     pub item: usize,
     pub impl_index: Option<usize>,
-    pub defs: std::ops::Range<usize>,
+    pub defs: Vec<std::ops::Range<usize>>,
 }
 
 impl Names {
@@ -339,16 +341,25 @@ impl Names {
 
     /// Hands out `defs` again, in order, for definitions made from now on, until
     /// [`Names::stop_replaying`].
-    pub(crate) fn replay(&mut self, defs: std::ops::Range<usize>) {
-        self.replaying = Some(defs);
+    pub(crate) fn replay(&mut self, defs: &[std::ops::Range<usize>]) {
+        self.replaying = Some((defs.iter().cloned().flatten().collect(), Vec::new()));
     }
 
-    pub(crate) fn stop_replaying(&mut self) {
-        let left = self.replaying.take();
+    /// Every definition handed out or made since [`Names::replay`], in order.
+    pub(crate) fn stop_replaying(&mut self) -> Vec<std::ops::Range<usize>> {
+        let (left, handed) = self.replaying.take().unwrap_or_default();
         debug_assert!(
-            left.as_ref().is_none_or(|r| r.is_empty()),
+            left.is_empty(),
             "an item resolved again made fewer definitions than before"
         );
+        let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
+        for id in handed {
+            match runs.last_mut() {
+                Some(run) if run.end == id => run.end += 1,
+                _ => runs.push(id..id + 1),
+            }
+        }
+        runs
     }
 
     pub(crate) fn set_trait(&mut self, t: Id<Trait>, def: DefId, types: Vec<DefId>) {
@@ -461,18 +472,23 @@ impl Names {
 
     pub(crate) fn define(&mut self, name: &str, kind: DefKind, span: Span, module: usize) -> DefId {
         if self.fresh == 0
-            && let Some(defs) = &mut self.replaying
+            && let Some((defs, handed)) = &mut self.replaying
         {
-            let id = defs.next().expect("an item resolved again makes what it made before");
+            let id = (defs.pop_front()).expect("an item resolved again makes what it made before");
             debug_assert_eq!(&*self.defs[Id::new(id)].name, name);
+            handed.push(id);
             return Id::new(id);
         }
-        self.defs.alloc(Def {
+        let def = self.defs.alloc(Def {
             name: name.into(),
             kind,
             span,
             module,
-        })
+        });
+        if let Some((_, handed)) = &mut self.replaying {
+            handed.push(def.id);
+        }
+        def
     }
 
     pub(crate) fn set_func(&mut self, func: Id<Func>, def: DefId) {

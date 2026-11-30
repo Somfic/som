@@ -32,7 +32,7 @@ impl<'a> Resolver<'a> {
                         module: m,
                         item: i,
                         impl_index: index,
-                        defs: defs..self.names.defs.slots(),
+                        defs: vec![defs..self.names.defs.slots()],
                     });
                 }
                 impl_index += index.is_some() as usize;
@@ -68,19 +68,20 @@ impl<'a> Resolver<'a> {
             .count()
     }
 
-    /// The earlier unit's items with a `@for` over a generic `T`, resolved again for the
+    /// The earlier units' items with a `@for` over a generic `T`, resolved again for the
     /// copies of this unit's structs: what was defined before is handed out again, in order,
-    /// and only the new copies define anything new.
+    /// and only the new copies define anything new, which a unit after this one is handed.
     pub(crate) fn replay_copies(&mut self, base: &crate::Resolved) {
         let ast = self.ast;
-        for replay in &base.names.replays {
+        // This unit's names start as `base`'s: its replays first, in the same order.
+        for (r, replay) in base.names.replays.iter().enumerate() {
             self.cx.module = replay.module;
-            self.names.replay(replay.defs.clone());
+            self.names.replay(&replay.defs);
             let errors = self.errors.len();
             self.resolve_item(&ast.modules[replay.module].items[replay.item], replay.impl_index);
             // Said, if at all, when the unit was resolved.
             self.errors.truncate(errors);
-            self.names.stop_replaying();
+            self.names.replays[r].defs = self.names.stop_replaying();
         }
     }
 
