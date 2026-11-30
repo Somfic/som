@@ -162,6 +162,26 @@ pub struct Base {
     from: From,
 }
 
+impl Base {
+    /// With every type holding an inference variable the type it's settled as: what a later
+    /// unit checks against is finished, and holds no variable that unit could decide, nor one
+    /// numbered like its own.
+    fn finished(mut self) -> Base {
+        let finished = self.u.finished();
+        self.expected_calls.clear();
+        // The table's own types stay as they are: only what's said of the unit's code is read
+        // as what it's settled as.
+        let table = std::mem::take(&mut self.u.table);
+        let mut renumbering = som_base::renumbering::Renumbering::default();
+        renumbering.ids_of(finished);
+        let bytes = bincode::serialize(&self).expect("a checker's state is written");
+        let mut base: Base = som_base::renumbering::reading(renumbering, || bincode::deserialize(&bytes))
+            .expect("and read back");
+        base.u.table = table;
+        base
+    }
+}
+
 /// What the expression about to be inferred is to its caller: set just before `infer`, which
 /// takes them.
 #[derive(Default)]

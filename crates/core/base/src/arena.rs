@@ -61,9 +61,65 @@ impl<T> serde::Serialize for Id<T> {
     }
 }
 
+/// Read as [`renumbering`] says, while it says anything.
 impl<'de, T> serde::Deserialize<'de> for Id<T> {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        u64::deserialize(deserializer).map(|id| Id::in_unit((id >> 32) as UnitId, id as u32 as usize))
+        let id = u64::deserialize(deserializer)?;
+        Ok(renumbering::id(Id::in_unit((id >> 32) as UnitId, id as u32 as usize)))
+    }
+}
+
+/// What ids are read as: a unit's, saved where the units it uses were numbered otherwise,
+/// read with those units numbered as they are now; and the ids of a kind that's made again
+/// when it's read (a type, interned again), each read as what it is now.
+pub mod renumbering {
+    use super::{Id, UnitId};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    /// How ids are read: each unit as which, and the ids of each kind, by its name, as which.
+    #[derive(Default)]
+    pub struct Renumbering {
+        pub units: HashMap<UnitId, UnitId>,
+        pub ids: HashMap<&'static str, HashMap<(UnitId, u32), (UnitId, u32)>>,
+    }
+
+    impl Renumbering {
+        /// Ids of kind `T` read as `map` says: what it doesn't have, as it is.
+        pub fn ids_of<T>(&mut self, map: impl IntoIterator<Item = (Id<T>, Id<T>)>) {
+            let map = map.into_iter().map(|(from, to)| ((from.unit, from.index), (to.unit, to.index)));
+            self.ids.entry(std::any::type_name::<T>()).or_default().extend(map);
+        }
+    }
+
+    thread_local! {
+        static NOW: RefCell<Option<Renumbering>> = const { RefCell::new(None) };
+    }
+
+    /// Runs `read`, reading ids as `renumbering` says.
+    pub fn reading<R>(renumbering: Renumbering, read: impl FnOnce() -> R) -> R {
+        let outer = NOW.with(|now| now.replace(Some(renumbering)));
+        let result = read();
+        NOW.with(|now| *now.borrow_mut() = outer);
+        result
+    }
+
+    pub(super) fn id<T>(id: Id<T>) -> Id<T> {
+        NOW.with(|now| {
+            let now = now.borrow();
+            let Some(now) = now.as_ref() else {
+                return id;
+            };
+            if let Some(&(unit, index)) = (now.ids.get(std::any::type_name::<T>()))
+                .and_then(|ids| ids.get(&(id.unit, id.index)))
+            {
+                return Id::in_unit(unit, index as usize);
+            }
+            match now.units.get(&id.unit) {
+                Some(&unit) => Id::in_unit(unit, id.index()),
+                None => id,
+            }
+        })
     }
 }
 

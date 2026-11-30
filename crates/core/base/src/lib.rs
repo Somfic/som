@@ -4,7 +4,7 @@ pub mod foreign;
 pub mod message;
 mod span;
 
-pub use arena::{Arena, Id, IdPrefix, PerId, UnitId};
+pub use arena::{Arena, Id, IdPrefix, PerId, UnitId, renumbering};
 pub use diagnostics::{Diagnostic, Fix, Label, Severity};
 pub use message::Message;
 pub use span::{Position, Source, Span, sources};

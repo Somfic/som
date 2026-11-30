@@ -1255,6 +1255,7 @@ dependencies = [
 name = "som_typeck"
 version = "0.1.0"
 dependencies = [
+ "bincode",
  "serde",
  "som_ast",
  "som_base",

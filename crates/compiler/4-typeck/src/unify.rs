@@ -409,6 +409,26 @@ impl Unifier {
         }
     }
 
+    /// Each type that holds an inference variable, and the type it is once that's settled, as
+    /// [`Unifier::finish`] gives it; then no variables, nor what waits on them: what's kept for
+    /// later units holds none, the types it's given by this map instead.
+    pub fn finished(&mut self) -> Vec<(TypeId, TypeId)> {
+        let mut finished = Vec::new();
+        for id in self.table.ids() {
+            // An earlier unit's, whose variables it settled itself.
+            if self.mentions_unknown_var(id, 0) {
+                continue;
+            }
+            let done = self.finish(id, &mut None);
+            if done != id {
+                finished.push((id, done));
+            }
+        }
+        self.vars.clear();
+        self.deferred.clear();
+        finished
+    }
+
     /// Every unbound variable with a default bound to it, as [`Unifier::finish`] would: what a
     /// unit kept for later ones is settled, so nothing checked after it can decide its types.
     pub fn settle_defaults(&mut self) {
@@ -418,6 +438,15 @@ impl Unifier {
                 self.finish(var, &mut None);
             }
         }
+    }
+
+    /// Whether `id` holds a variable this unifier doesn't have.
+    fn mentions_unknown_var(&self, id: TypeId, depth: usize) -> bool {
+        depth < 32
+            && match self.table.get(id) {
+                Ty::Var(v) => *v as usize >= self.vars.len(),
+                ty => (ty.children().into_iter()).any(|c| self.mentions_unknown_var(c, depth + 1)),
+            }
     }
 
     pub fn display(&self, id: TypeId, names: &Names) -> String {
