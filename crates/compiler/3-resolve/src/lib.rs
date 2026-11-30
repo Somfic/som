@@ -35,12 +35,20 @@ pub fn resolve(ast: &Ast) -> (Names, Vec<ResolveError>) {
 
 /// Name resolution kept, for a program loaded after it to continue from
 /// ([`resolve_after`]): the standard library's, done once.
-#[derive(serde::Serialize, serde::Deserialize, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, som_base::units::Units)]
 pub struct Resolved {
     pub names: Names,
     modules: Modules,
+    #[units(keep)]
     /// What's after it: the next unit.
     next: From,
+}
+
+impl Resolved {
+    /// Resolves what's loaded after it from unit `unit` on: after units taken in.
+    pub fn continue_at(&mut self, unit: UnitId) {
+        self.next.unit = unit;
+    }
 }
 
 /// What's resolved now: the units from `unit` on. What's before was resolved before, unit by
@@ -198,8 +206,9 @@ impl Expect {
 
 /// What's known about each module, kept unit by unit. Owned, so it's kept with [`Resolved`] for
 /// a unit resolved after it.
-#[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default, som_base::units::Units)]
 struct Modules {
+    #[units(by_value)]
     by_name: HashMap<Box<str>, ModuleId>,
     /// Its functions, structs, traits, aliases and constants, by name.
     items: PerId<Module, HashMap<Box<str>, DefId>>,
@@ -329,5 +338,15 @@ impl<'a> Resolver<'a> {
         self.cx.scopes.pop();
         let depth = self.cx.scopes.len();
         self.cx.block_imports.retain(|&(d, _)| d <= depth);
+    }
+}
+
+/// Where it's written.
+impl som_base::units::InUnit for Site {
+    fn in_unit(&self) -> UnitId {
+        match self.of {
+            SiteOf::Stmts(id) => id.unit(),
+            SiteOf::Fields(id) | SiteOf::Arms(id) => id.unit(),
+        }
     }
 }

@@ -74,3 +74,17 @@ impl<T> Index<Id<T>> for Nodes<T> {
         &self.nodes[id]
     }
 }
+
+impl<T: Clone> som_base::units::Units for Nodes<T> {
+    fn part(&self, unit: UnitId) -> Self {
+        Self {
+            nodes: self.nodes.part(unit),
+            spans: self.spans.part(unit),
+        }
+    }
+
+    fn absorb(&mut self, other: Self) {
+        self.nodes.absorb(other.nodes);
+        self.spans.absorb(other.spans);
+    }
+}

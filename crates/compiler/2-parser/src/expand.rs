@@ -387,7 +387,7 @@ pub fn expand_reflected(ast: &mut Ast) -> Vec<ParseError> {
         ReflectedInto::Stmts { stmt } => std::cmp::Reverse((1, stmt.unit(), stmt.index(), 0)),
     });
     for r in reflected {
-        ast.reflected_bodies.push(r.body.clone());
+        ast.reflected_bodies.push((r.module, r.body.clone()));
         let found = reflected_type(ast, &r);
         let generic = found.is_none() && r.of.segments.len() == 1;
         if generic {

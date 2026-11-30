@@ -3,6 +3,7 @@ pub mod diagnostics;
 pub mod foreign;
 pub mod message;
 mod span;
+pub mod units;
 
 pub use arena::{Arena, Id, IdPrefix, PerId, UnitId, renumbering};
 pub use diagnostics::{Diagnostic, Fix, Label, Severity};

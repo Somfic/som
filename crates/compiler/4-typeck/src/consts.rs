@@ -14,10 +14,11 @@ pub enum ConstValue {
 }
 
 /// What's been worked out by running code while compiling.
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, som_base::units::Units)]
 pub struct ConstValues {
     pub consts: HashMap<Id<som_ast::Const>, ConstValue>,
     /// What each call in a type gives: `4` for `@channels(Alpha::Translucent)`.
+    #[units(all)]
     pub calls: HashMap<TypeCall, Value>,
 }
 

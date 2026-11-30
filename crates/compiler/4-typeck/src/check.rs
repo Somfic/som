@@ -133,8 +133,10 @@ pub(crate) struct From {
 
 /// What checking a unit (the standard library) left, for a program checked after it to go on
 /// from ([`Checker::from_base`]) rather than check it again.
-#[derive(serde::Serialize, serde::Deserialize, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, som_base::units::Units)]
 pub struct Base {
+    /// The session's: a unit's types are interned in it as the unit's read.
+    #[units(keep)]
     u: Unifier,
     exprs: PerId<Expr, Option<TypeId>>,
     locals: HashMap<DefId, TypeId>,
@@ -146,6 +148,7 @@ pub struct Base {
     records: Records,
     impls: crate::impls::Impls,
     value_params: HashMap<DefId, TypeId>,
+    #[units(keep)]
     next_narrowing: usize,
     pub(crate) known: crate::ConstValues,
     cyclic: HashSet<DefId>,
@@ -159,10 +162,25 @@ pub struct Base {
     assoc_bounds: HashMap<(DefId, DefId), Vec<(usize, TypeId)>>,
     signatures: HashMap<DefId, TypeId>,
     expected_calls: HashMap<TypeId, TypeId>,
+    #[units(keep)]
     from: From,
 }
 
 impl Base {
+    /// Checks what's loaded after it from unit `unit` on: after units taken in.
+    pub fn continue_at(&mut self, unit: som_ast::UnitId) {
+        self.from.unit = unit;
+    }
+
+    /// The session's types, which each unit's are read as.
+    pub fn table(&self) -> &crate::TypeTable {
+        &self.u.table
+    }
+
+    pub fn table_mut(&mut self) -> &mut crate::TypeTable {
+        &mut self.u.table
+    }
+
     /// With every type holding an inference variable the type it's settled as: what a later
     /// unit checks against is finished, and holds no variable that unit could decide, nor one
     /// numbered like its own.

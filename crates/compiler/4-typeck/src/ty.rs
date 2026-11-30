@@ -312,6 +312,35 @@ impl Default for TypeTable {
 }
 
 impl TypeTable {
+    /// `other`'s types made here too, and the calls it worked out: each of its types' ids and
+    /// the id it has here. A unit's, read into a session that numbers its types otherwise.
+    pub fn take_in(&mut self, other: &TypeTable) -> Vec<(TypeId, TypeId)> {
+        let mut here: HashMap<TypeId, TypeId> = HashMap::new();
+        // In the order they were made: what a type holds was made before it.
+        for (id, ty) in other.tys.iter_with_ids() {
+            // A variable the unit settled, which nothing it kept still holds.
+            if matches!(ty, Ty::Var(_)) {
+                here.insert(id, self.error);
+                continue;
+            }
+            let ty = ty.map_children(|child| here.get(&child).copied().unwrap_or(self.error));
+            let arithmetic = ty.is_arithmetic();
+            let mut made = self.intern(ty);
+            // Its terms in this table's order.
+            if arithmetic {
+                made = self.normalize(made);
+            }
+            here.insert(id, made);
+        }
+        for (call, value) in &other.calls {
+            self.calls.entry(call.clone()).or_insert(value.clone());
+        }
+        for (call, span) in &other.call_spans {
+            self.call_spans.entry(call.clone()).or_insert(span.clone());
+        }
+        here.into_iter().collect()
+    }
+
     /// Every type it has, by id, in the order they were made.
     pub fn ids(&self) -> Vec<TypeId> {
         self.tys.iter_with_ids().map(|(id, _)| id).collect()

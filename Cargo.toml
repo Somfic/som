@@ -6,6 +6,7 @@ members = [
     "crates/core/ast",
     "crates/core/mir",
     "crates/core/lang",
+    "crates/core/units-derive",
 
     # the compiler passes, in pipeline order
     "crates/compiler/1-lexer",

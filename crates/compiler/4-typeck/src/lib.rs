@@ -224,7 +224,7 @@ pub struct Typed {
 }
 
 /// Holds no inference variables, so it moves into `Typed` as is.
-#[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default, som_base::units::Units)]
 pub(crate) struct Records {
     /// Each value parameter of a plain enum's type → its first variant: what lowering stands
     /// in for it, generic code being lowered once with stand-ins for the borrow checker.
