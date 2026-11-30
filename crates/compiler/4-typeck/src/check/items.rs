@@ -47,23 +47,13 @@ impl Checker<'_> {
 
     /// The types of value parameters, which the types of fields and parameters can use.
     fn lower_value_params(&mut self) {
-        let ast = self.ast;
-        let aliases = (ast.modules.iter())
-            .flat_map(|m| &m.items)
-            .filter_map(|item| match item {
-                som_ast::Item::Alias(alias) => Some(alias),
-                _ => None,
-            })
-            .zip(self.names.aliases())
-            .skip(self.from.aliases)
-            .flat_map(|(alias, &def)| alias.generics.iter().zip(self.names.alias_params(def)));
+        let aliases = (self.own_aliases().into_iter())
+            .flat_map(|(alias, def)| alias.generics.iter().zip(self.names.alias_params(def)));
         let generics = (self.own_structs())
             .flat_map(|(id, s)| s.generics.iter().zip(self.names.struct_params(id)))
             .chain(
-                super::traits::impl_blocks(ast)
-                    .zip(&self.names.impls)
-                    .skip(self.from.impls)
-                    .flat_map(|(block, def)| block.generics.iter().zip(&def.params)),
+                (self.own_impls().into_iter())
+                    .flat_map(|(id, block)| block.generics.iter().zip(&self.names.impls[id].params)),
             )
             .chain(
                 (self.own_funcs())
@@ -97,7 +87,7 @@ impl Checker<'_> {
     fn check_aliases(&mut self) {
         // Every type alias, used or not, so one that refers to itself is reported.
         // Its parameters stand for themselves.
-        for def in self.names.aliases()[self.from.aliases..].to_vec() {
+        for (_, def) in self.own_aliases() {
             if let DefKind::Alias { ty } = self.names.def(def).kind {
                 self.expanding.push(def);
                 self.lower(ty);

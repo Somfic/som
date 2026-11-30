@@ -18,7 +18,7 @@ pub struct Stub {
 
 /// Associated types first, then methods, in the trait's order. A method with a body in the
 /// trait isn't missing.
-pub fn missing(ast: &Ast, names: &Names, index: usize, block: &Impl) -> Vec<Stub> {
+pub fn missing(ast: &Ast, names: &Names, index: som_resolve::ImplId, block: &Impl) -> Vec<Stub> {
     let Some(trait_def) = names.impls.get(index).and_then(|i| i.trait_) else {
         return Vec::new();
     };

@@ -117,14 +117,12 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
             add(Symbol::Def(def), &last.span, false, false);
         }
     }
-    // `impl Hash for Point`: the trait and the type, in the order the resolver numbered them.
-    let blocks = (ast.modules.iter())
-        .flat_map(|m| &m.items)
-        .filter_map(|item| match item {
-            Item::Impl(block) => Some(block),
-            _ => None,
-        });
-    for (block, info) in blocks.zip(&names.impls) {
+    // `impl Hash for Point`: the trait and the type.
+    let blocks = (names.impls.iter()).filter_map(|info| match &ast.modules[info.module].items[info.item] {
+        Item::Impl(block) => Some((block, info)),
+        _ => None,
+    });
+    for (block, info) in blocks {
         if block.target_ty.is_none()
             && let (Some(owner), Some(last)) = (info.owner, block.target.segments.last())
         {

@@ -247,7 +247,7 @@ impl Checker<'_> {
     /// The type `func`'s impl block is for; the block's parameters are the first of `type_args`.
     pub(super) fn owner_type(&mut self, func: Id<Func>, type_args: &[TypeId]) -> Option<TypeId> {
         let index = self.names.impl_of(func)?;
-        let info = self.impls.get(index)?;
+        let info = self.impls.list.get(index)?;
         let target = info.target?;
         let args = type_args.get(..info.params.len())?;
         let subst = info.subst(args);

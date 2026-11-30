@@ -190,16 +190,7 @@ impl Checker<'_> {
     /// Each distinct type's parameters and their defaults, before any type naming one is
     /// lowered.
     pub(super) fn note_distinct_params(&mut self) {
-        let ast = self.ast;
-        let aliases = (ast.modules.iter())
-            .flat_map(|m| &m.items)
-            .filter_map(|item| match item {
-                som_ast::Item::Alias(alias) => Some(alias),
-                _ => None,
-            })
-            .zip(self.names.aliases())
-            .skip(self.from.aliases);
-        for (alias, &def) in aliases {
+        for (alias, def) in self.own_aliases() {
             if alias.distinct && !alias.generics.is_empty() {
                 let params = self.names.alias_params(def).to_vec();
                 let defaults = alias.generics.iter().map(|g| g.default).collect();
@@ -227,7 +218,7 @@ impl Checker<'_> {
     /// Each distinct type's inner type, worked out before any use of it; and the methods its
     /// impl blocks `use`, each one the type it's made like has.
     pub(super) fn check_distinct_types(&mut self) {
-        for def in self.names.aliases()[self.from.aliases..].to_vec() {
+        for (_, def) in self.own_aliases() {
             if let DefKind::Distinct { ty } = self.names.def(def).kind {
                 self.expanding.push(def);
                 let inner = self.lower(ty);
@@ -235,7 +226,8 @@ impl Checker<'_> {
                 self.distinct.insert(def, inner);
             }
         }
-        let impls: Vec<_> = (self.names.impls.iter().skip(self.from.impls))
+        let impls: Vec<_> = (self.own_impls().into_iter())
+            .map(|(id, _)| &self.names.impls[id])
             .filter_map(|i| Some((i.owner?, i.uses.clone())))
             .filter(|(_, uses)| !uses.is_empty())
             .collect();

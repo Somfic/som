@@ -20,7 +20,7 @@ pub mod visibility;
 
 pub use consts::const_runs_code;
 pub use error::ResolveError;
-pub use names::{Def, DefId, DefKind, ImplDef, Names};
+pub use names::{Def, DefId, DefKind, ImplDef, ImplId, Names};
 
 use som_ast::{Ast, Ident, Item, Module, ModuleId, UnitId};
 use som_base::PerId;

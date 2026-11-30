@@ -266,16 +266,17 @@ impl<'a> Resolver<'a> {
         let from = self.from.unit;
         for (m, module) in ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             self.cx.module = m;
-            for item in &module.items {
+            for (i, item) in module.items.iter().enumerate() {
                 if let Item::Impl(block) = item {
-                    self.collect_impl(block);
+                    self.collect_impl(block, i);
                 }
             }
         }
     }
 
-    fn collect_impl(&mut self, block: &'a Impl) {
-        let index = self.names.impls.len();
+    /// Impl block `block`, item `item` of the module being collected.
+    fn collect_impl(&mut self, block: &'a Impl, item: usize) {
+        let index = self.names.impls.next_id();
         // `for C`, one of its own parameters: for whatever meets its bounds.
         let blanket_at = (block.trait_.is_some() && block.target_ty.is_none())
             .then(|| match &block.target.segments[..] {
@@ -314,6 +315,7 @@ impl<'a> Resolver<'a> {
         self.check_orphan(block, owner, trait_, blanket.is_some());
         self.names.add_impl(ImplDef {
             module: self.cx.module,
+            item,
             trait_,
             owner,
             params,

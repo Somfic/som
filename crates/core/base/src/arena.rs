@@ -418,3 +418,10 @@ impl<K, V: Clone + Default> IndexMut<Id<K>> for PerId<K, V> {
         self.get_mut(id)
     }
 }
+
+impl<T> Arena<T> {
+    /// The id the next item added will have.
+    pub fn next_id(&self) -> Id<T> {
+        Id::in_unit(self.unit(), self.slots())
+    }
+}
