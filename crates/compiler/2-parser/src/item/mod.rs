@@ -307,8 +307,20 @@ impl Parser<'_> {
                 Some(Fix::change_to(span, fixed)),
             );
         }
+        // `use wgpu from "../libs/wgpu";`: a library, and where it is.
+        let from = match self.ident_ahead(0) == Some("from") {
+            true => {
+                self.advance();
+                if !self.at(TokenKind::Text) {
+                    self.error_expected(&[TokenKind::Text], "where the library is, in quotes");
+                    return None;
+                }
+                Some(self.parse_quoted())
+            }
+            false => None,
+        };
         self.expect(TokenKind::Semicolon, "a semicolon after the use statement")?;
-        Some(Use { path, public })
+        Some(Use { path, public, from })
     }
 }
 

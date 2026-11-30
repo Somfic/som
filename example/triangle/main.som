@@ -1,5 +1,5 @@
 use som::gpu;
-use wgpu;
+use wgpu from "../../libs/wgpu";
 
 // The "hello world" of the GPU: one triangle, a colour at each corner, and every pixel
 // between them a blend of the three.

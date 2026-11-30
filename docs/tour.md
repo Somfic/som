@@ -669,6 +669,14 @@ impl Rect {
 }
 ```
 
+A library is a module somewhere else, a folder of `.som` files, and the program says where it is. At the root of the program, in `main.som` or any file beside it:
+
+```som
+use wgpu from "../../libs/wgpu";
+```
+
+After that every file in the program, and the modules in its folders, say `use wgpu;`. The name is the library's, whatever its folder is called: `use gpu from "../../libs/wgpu";` makes it `gpu::Gpu`. A library says where the ones it uses are the same way, in its own folder, and a name is one library in a program: two folders under one name, or one folder under two, are errors. Nothing is looked for: a library that isn't declared isn't found. The path is a folder, from the file that writes it; a git repository will be one too, later.
+
 ## 19. Contracts
 
 Contracts are proven while compiling, not checked as the program runs. `@require` is what a function needs from its callers. `@fact` is what a function gives back, or what always holds for a struct. The same prover checks every `[i]`.
@@ -854,7 +862,7 @@ close_window();
 Shaders are written in som. A `@fragment` function, or a closure given where a shader is expected, is compiled to WGSL while compiling, along with everything it calls, and runs through WebGPU with the `wgpu` library that comes with som. `som build --emit wgsl` writes the WGSL out. `@vertex` shaders, meshes and compute kernels are in [shaders.md](shaders.md).
 
 ```som live
-use wgpu;
+use wgpu from "../../libs/wgpu";
 
 /// Uniforms: what the program hands a shader each frame.
 struct Waves { pub time: f32 }

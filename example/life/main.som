@@ -1,6 +1,6 @@
 use som::gpu;
 use som::mem;
-use wgpu;
+use wgpu from "../../libs/wgpu";
 
 // Conway's Game of Life, worked out and drawn on the GPU: kernels step the board, seed it
 // and paint on it, and a shader draws it, all reading buffers that never leave the GPU. Only

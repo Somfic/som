@@ -1,5 +1,5 @@
 use som::gpu;
-use wgpu;
+use wgpu from "../../libs/wgpu";
 
 // Physically based shading of a mesh: a `@vertex` shader places each corner of a sphere, and
 // a `@fragment` shader lights each pixel by Cook-Torrance (GGX, Smith, Schlick), given what

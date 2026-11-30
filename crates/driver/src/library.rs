@@ -118,8 +118,15 @@ impl Library {
         }
         let pointer_bytes = toolchain.target.pointer_bytes();
         let rounds = pipeline::Rounds::KeepAfter(&self.typeck);
-        let (_, errors, typeck) = timings::time(&format!("typecheck {name}"), || {
+        let (mut typed, errors, typeck) = timings::time(&format!("typecheck {name}"), || {
             pipeline::typecheck_unit_rounds(&ast, &resolved.names, pointer_bytes, rounds)
+        });
+        if !errors.is_empty() {
+            return Err(failed(errors));
+        }
+        // Its own functions' bodies, once, here: not in every program that uses it.
+        let errors = timings::time(&format!("check {name}"), || {
+            pipeline::check_bodies(&ast, &resolved.names, &mut typed, pointer_bytes)
         });
         if !errors.is_empty() {
             return Err(failed(errors));
@@ -205,7 +212,7 @@ impl Library {
     pub fn shared(path: &Path, options: &Options) -> Option<Arc<Library>> {
         static SHARED: Mutex<Vec<(String, Arc<Library>)>> = Mutex::new(Vec::new());
         let chain = Chain::of(path, options)?;
-        let stamp = chain.stamp();
+        let stamp = chain.stamp(options);
         let mut shared = SHARED.lock().ok()?;
         if let Some((_, library)) = shared.iter().find(|(s, _)| *s == stamp) {
             return Some(library.clone());
@@ -286,12 +293,20 @@ impl Chain {
         })
     }
 
+    /// The libraries that are checked, and kept, before the program: those before the first
+    /// with unsaved changes, which is checked with the program, as the ones after it are.
+    fn kept(&self, options: &Options) -> &[Member] {
+        let edited = (self.libraries.iter())
+            .position(|l| options.overlay.keys().any(|file| file.starts_with(&l.unit.1)));
+        &self.libraries[..edited.unwrap_or(self.libraries.len())]
+    }
+
     /// What it all has to be as saved: the last library's stamp says what came before it only
-    /// through the libraries it uses, so every one's.
-    fn stamp(&self) -> String {
+    /// through the libraries it uses, so every one's, of those that are kept.
+    fn stamp(&self, options: &Options) -> String {
         let mut h = DefaultHasher::new();
         self.std.1.hash(&mut h);
-        for library in &self.libraries {
+        for library in self.kept(options) {
             library.stamp.hash(&mut h);
         }
         format!("{:016x}", h.finish())
@@ -311,12 +326,9 @@ impl Chain {
         let mut session = std.clone();
         // Each library's part, as it's taken in.
         let mut parts: HashMap<String, Vec<u8>> = HashMap::new();
-        for library in &self.libraries {
-            let (name, folder) = &library.unit;
-            // Being edited: checked with the program, which says what's wrong in it as it is.
-            if options.overlay.keys().any(|file| file.starts_with(folder)) {
-                break;
-            }
+        // Those before one being edited, which is checked with the program, as it is.
+        for library in self.kept(options) {
+            let (name, _) = &library.unit;
             let saved = timings::time(&format!("read {name}"), || read_part(&library.path, &library.stamp));
             let part = match saved {
                 Some(part) => part,
@@ -342,8 +354,8 @@ impl Chain {
 }
 
 /// The libraries the program at `path` uses, each after the ones it uses, with the libraries
-/// it uses itself. None if some use each other in a circle: then they're all loaded with the
-/// program, which says so.
+/// it uses itself. None if some use each other in a circle, or one name is two folders, or one
+/// folder two names: then they're all loaded with the program, which says so.
 fn order(path: &Path, root: &Path, options: &Options) -> Vec<(Unit, Vec<String>)> {
     let toolchain = &options.toolchain;
     let mut order = Vec::new();
@@ -365,6 +377,11 @@ fn visit(
     order: &mut Vec<(Unit, Vec<String>)>,
     using: &mut Vec<String>,
 ) -> bool {
+    // A name is one library, and a library one name: otherwise they're loaded with the
+    // program, which says so.
+    if order.iter().any(|((name, folder), _)| (*name == unit.0) != (*folder == unit.1)) {
+        return false;
+    }
     if order.iter().any(|((name, _), _)| *name == unit.0) {
         return true;
     }

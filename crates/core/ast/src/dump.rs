@@ -63,7 +63,10 @@ impl Dumper<'_> {
         match item {
             Item::Func(id) => self.func(*id),
             Item::Struct(id) => self.struct_(*id),
-            Item::Use(u) => self.line(format!("use {}", u.path)),
+            Item::Use(u) => match &u.from {
+                Some((from, _)) => self.line(format!("use {} from {from:?}", u.path)),
+                None => self.line(format!("use {}", u.path)),
+            },
             Item::Alias(a) => self.alias(a),
             Item::Const(id) => {
                 let c = &self.ast.consts[*id];

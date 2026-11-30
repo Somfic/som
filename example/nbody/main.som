@@ -1,5 +1,5 @@
 use som::gpu;
-use wgpu;
+use wgpu from "../../libs/wgpu";
 use som::mem;
 
 // A disk of dust round a star, simulated on the GPU: every grain pulled by the star and by

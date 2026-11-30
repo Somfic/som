@@ -646,3 +646,35 @@ fn borrow_errors(ast: &Ast, names: &Names, typed: &Typed, mir: &Mir) -> Vec<Borr
     });
     errors
 }
+
+/// What's wrong in a library's own functions, found when it's checked: proven, lowered with
+/// each instance checked, borrow-checked, and what it runs while compiling run, as a
+/// program's are. What it uses was checked when it was, and what it uses of that is lowered
+/// where it's reached.
+pub(crate) fn check_bodies(
+    ast: &Ast,
+    names: &Names,
+    typed: &mut Typed,
+    pointer_bytes: usize,
+) -> Vec<Error> {
+    let proved: Vec<Error> = (som_prove::prove(ast, names, typed).into_iter())
+        .map(Error::Prove)
+        .collect();
+    if !proved.is_empty() {
+        return proved;
+    }
+    match lower_rounds(ast, names, typed, pointer_bytes) {
+        Err(errors) => errors,
+        Ok(mut mir) => {
+            let mut errors: Vec<Error> = (borrow_errors(ast, names, typed, &mir).into_iter())
+                .map(Error::Borrow)
+                .collect();
+            // What's worked out while compiling, `@assert(…)` among it.
+            if errors.is_empty() {
+                mir.pointer_bytes = pointer_bytes;
+                errors.extend(som_comptime::run(&mut mir).into_iter().map(Error::Comptime));
+            }
+            errors
+        }
+    }
+}

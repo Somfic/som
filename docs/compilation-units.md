@@ -36,22 +36,32 @@ What's given up is inlining and tree shaking across libraries. Unused library fu
 
 ## Smaller parts
 
-wgpu's part is 9.3 MB, against 3.5 MB for all of std. Most of it is wgpu's own: its imported headers (`webgpu.h`, SDL3) are 65k expressions and 1,580 functions. About 1.9 MB is source text, some of it std's, written again because `@for` copies made for wgpu's structs carry spans into std's files.
+wgpu's part is 9.3 MB, against 3.5 MB for all of std, and taking it in is about 57 ms: 40 ms reading the AST, resolver and type checker's parts, under 1 ms for the types, 5 ms for taking them in. Measured (2026-11-30), the bytes are:
 
-- [ ] Write a source the session already has (std's files) as a reference by its identifier, and resolve it from the session when reading (`som_base::sources`).
-- [ ] Write only the types past std's in a part's type table. Every session's table begins with std's, and `take_in` already skips them on reading.
-- [ ] Consider caching header bindings once per header and system, rather than per program's `.build/imports`.
+| | bytes |
+|---|---|
+| AST | 5.3 MB |
+| source text | 1.9 MB (SDL3's generated bindings are 1.6 MB of it; std's files 9 KB) |
+| resolver | 1.1 MB |
+| type checker | 0.6 MB |
+| type table | 0.35 MB |
+
+About 400,000 spans are written, 14 bytes or so each, most of the AST, resolver and type checker's parts. Writing std's sources by reference or only the types past std's would save well under 5%, so neither is worth doing. What would is less to read:
+
+- [ ] Write a span in fewer bytes. Its line and column are 4 of its 6 numbers, and could be worked out from its offset, but doing that when reading costs about what reading the bytes does. A span that's read lazily would need `Span`'s fields not to be public.
+- [ ] Import only the functions and types of a header that are used, or write each header's bindings once per header and system (`.build/imports`), not into every library's part. SDL3 and webgpu are 65k expressions and 1,580 functions, nearly all of it unused.
 
 ## Tested
 
-`crates/driver/tests/units.rs` checks programs after libraries, found through `$SOM_PATH`.
+`crates/driver/tests/units.rs` checks programs after libraries, each declared with `use name from "…";`.
 
 - [x] **Arithmetic in types across siblings.** A type like `N * M` is kept in a normal form whose terms are sorted by type id. When two sibling libraries' types meet in one session, `take_in` puts them in normal form again. Two libraries that don't use each other write `A * B` over their own parameters, and the program has them meet.
 - [x] **Writes to an earlier unit** are found only at run time: an arena panics when an earlier unit's shared part is written. A program is checked after two libraries that use a third, and again with every part read as saved, so a pass that still writes into an earlier unit (as `settle_enum_value_params` did) fails in CI, not in a user's build.
 
 ## Follow-ups
 
-- [ ] **Take-in cost.** Reading wgpu's part into a session takes about 60 ms, almost all of it reading the 9.3 MB part. Smaller parts (above) should bring that down.
-- [ ] **Proving and borrow-checking libraries.** Like std, a library unit is only loaded, resolved and type checked. Its bodies are proven and borrow-checked only when it's checked as a program (`som check libs/wgpu`). Run those passes when a library's part is made, so a dependency's errors are found once, where they are.
-- [ ] **Library errors in the editor.** A library with errors, or one being edited, falls back to being loaded with the program, which reports them in place. Check this through the LSP, not only `som check`.
-- [ ] **Project dependencies.** Libraries are found through `SOM_PATH` and `libs/`. A project manifest naming its dependencies and their versions would replace that. A cycle should then be an error naming both libraries, as Cargo's is, rather than "module `x` uses itself".
+- [x] **Proving and borrow-checking libraries.** Done when a library's part is made (`pipeline::check_bodies`): its own functions are proven, lowered with each instance checked, and borrow-checked, once, and a program using it is told what's wrong where it is. wgpu takes 225 ms to check cold, 8 ms to save, then it's read as saved.
+- [x] **Library errors in the editor.** Tested through `som_driver::analyze`, which the LSP calls. This found that an editor's in-memory session was kept by what the files were on disk, so a library edited after being analyzed showed no errors: it's kept only by the libraries before the one being edited now (`Chain::kept`).
+- [x] **Project dependencies.** A library is declared where it's used, at the root of the program or library that uses it: `use wgpu from "../../libs/wgpu";`, the path a folder from the file that writes it. Nothing is looked for any more: `$SOM_PATH` and `libs/` are gone. A name is one library and a folder one name, a cycle names who uses whom, and a library is declared nowhere else, std not at all.
+- [ ] **Git sources.** `use wgpu from "https://…#<commit>";`: fetched into a cache folder, then a folder like any other (what's downstream doesn't change). The commit is in the string, so there's no lockfile. Now it's an error saying it isn't supported.
+- [ ] **Versions, platforms.** If they're wanted, a `som.toml` could hold them; a program's `use … from` stays for a folder. Bumping a revision means editing a source file, which is what a file for tools would be for.

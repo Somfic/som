@@ -1,5 +1,5 @@
 use som::gpu;
-use wgpu;
+use wgpu from "../../libs/wgpu";
 
 // som on the GPU: shaders and compute kernels written in som, compiled to WGSL while
 // compiling, drawn and run with `som::wgpu`. A shader is a closure written where it's drawn,

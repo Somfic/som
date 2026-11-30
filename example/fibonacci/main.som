@@ -1,6 +1,6 @@
 use som::gpu;
 use som::io;
-use wgpu;
+use wgpu from "../../libs/wgpu";
 
 // Fibonacci numbers on the GPU: a kernel fills a buffer, each of its threads working out
 // one number on its own. Each number is the two before it added, which looks like it has

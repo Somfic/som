@@ -1,5 +1,5 @@
 use som::gpu;
-use wgpu;
+use wgpu from "../../libs/wgpu";
 
 // A path tracer on the GPU. Each frame a kernel follows a path through every pixel, bouncing
 // at random off what it meets, and adds the light it brings to the pixel's running sum; a

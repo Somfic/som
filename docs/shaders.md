@@ -26,13 +26,13 @@ everything it calls with it, and it still runs (and can be tested) on the CPU.
 - **`wgpu`** (`libs/wgpu`, not std): a host. A window and its input (SDL3) and the GPU
   (wgpu-native), both imported from their headers; `Shader` and `Kernel` load the WGSL and
   pack the uniforms; `Painter` draws flat shapes and text. It's a library that comes with
-  som, found by `use wgpu;` (see below), and opinionated: std has no native libraries to
+  som, declared with `use wgpu from "…";` (see below), and opinionated: std has no native libraries to
   need. Any other host could be written against `som::gpu` the same way.
 
 ## A closure: what it captures are its uniforms
 
 ```som
-use wgpu;
+use wgpu from "../../libs/wgpu";
 
 let mut gpu = wgpu::Gpu::open("demo", 800, 450);
 let mut background = wgpu::Shader::empty();
@@ -360,9 +360,10 @@ lays `T` out at: as C does.
 
 ## The `wgpu` library
 
-`use wgpu;` finds it in `libs/`, beside the standard library: after a program's own folders,
-`use name;` looks in each folder of `$SOM_PATH` (separated by `:`), then in `libs/`. A
-library is a folder of `.som` files, as a program's own module is.
+It's a folder, `libs/wgpu` in the som repository, and a program says where it is, at its root:
+`use wgpu from "../../libs/wgpu";` (the path is from the file that writes it), and then
+`use wgpu;` anywhere in the program. A library is a folder of `.som` files, as a program's own
+module is.
 
 `wgpu::Gpu::open(title, width, height)` opens a window (`brew install wgpu-native sdl3`) and
 the GPU. Each frame is `gpu.frame()` (false once it's closed, or Escape is pressed), drawing,

@@ -91,6 +91,7 @@ pub fn import(
                     .collect();
                 ast.modules[module].items.push(Item::Use(Use {
                     path: SomPath { segments },
+                    from: None,
                     public: false,
                 }));
             }
@@ -124,6 +125,7 @@ pub fn import(
             };
             ast.modules[module].items.push(Item::Use(Use {
                 path,
+                from: None,
                 public: false,
             }));
         }

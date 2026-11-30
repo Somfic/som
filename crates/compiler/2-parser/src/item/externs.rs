@@ -115,7 +115,7 @@ impl Parser<'_> {
     }
 
     /// A text literal's text, and where it is.
-    fn parse_quoted(&mut self) -> (String, Span) {
+    pub(super) fn parse_quoted(&mut self) -> (String, Span) {
         let token = self.peek_token();
         let quoted = (unquoted(&token.text).to_string(), token.span.clone());
         self.advance();

@@ -35,6 +35,35 @@ pub enum LoadError {
     },
     CircularDependency {
         name: String,
+        /// The modules from `name` round to `name` again, each using the next.
+        cycle: Vec<String>,
+        span: Span,
+    },
+    /// `use wgpu from "…";` where a library can't be declared: not at the root of the
+    /// program or library that uses it, or in the standard library.
+    LibraryNotDeclaredHere {
+        name: String,
+        in_std: bool,
+        span: Span,
+    },
+    /// A library is `use name from "path";`: one name, and a folder on this machine.
+    BadLibrarySource {
+        from: String,
+        message: String,
+        span: Span,
+    },
+    /// One name for two folders: in one program, a name is one library.
+    LibraryConflict {
+        name: String,
+        first: PathBuf,
+        second: PathBuf,
+        span: Span,
+    },
+    /// One folder under two names: it would be two libraries, with types of their own.
+    LibraryTwice {
+        folder: PathBuf,
+        first: String,
+        second: String,
         span: Span,
     },
     NoStandardLibrary {
@@ -85,6 +114,13 @@ impl LoadError {
                     }
                     d = d.with_hint(hint);
                 }
+                // Libraries aren't looked for: where one is is said, once, at the root.
+                if !stdlib::is_std_module(name) && !name.contains("::") {
+                    d = d.with_hint(msg![
+                        "a library is declared at the root of the program with ",
+                        m::code(format!("use {name} from \"path\";"))
+                    ]);
+                }
                 // What people look for in the standard library is at its root, for everyone.
                 if stdlib::is_std_module(name) {
                     d = d.with_hint(msg![
@@ -116,9 +152,60 @@ impl LoadError {
                         " to its folder"
                     ])
             }
-            LoadError::CircularDependency { name, span } => {
-                Diagnostic::error(msg!["module ", m::module(name), " uses itself"])
-                    .with_label(Label::primary(span.clone(), "this completes a cycle"))
+            LoadError::CircularDependency { name, cycle, span } => {
+                let mut ring = msg![];
+                for (i, module) in cycle.iter().enumerate() {
+                    ring.push(if i == 0 { "" } else { ", which uses " });
+                    ring.push(m::module(module));
+                }
+                ring.push(", which uses ");
+                ring.push(m::module(name));
+                let d = Diagnostic::error(msg!["module ", m::module(name), " uses itself"])
+                    .with_label(Label::primary(span.clone(), "this completes a cycle"));
+                match cycle.len() > 1 {
+                    true => d.with_hint(ring),
+                    false => d,
+                }
+            }
+            LoadError::LibraryNotDeclaredHere { name, in_std, span } => {
+                let d = Diagnostic::error(match in_std {
+                    true => msg!["the standard library doesn't use libraries"],
+                    false => msg![m::module(name), " is declared at the root of what uses it"],
+                });
+                d.with_label(Label::primary(span.clone(), "not here"))
+                    .with_hint(match in_std {
+                        true => msg!["libraries come after the standard library, which is checked first"],
+                        false => msg![
+                            "write ",
+                            m::code(format!("use {name} from \"…\";")),
+                            " in a file in the folder of the program or library, where all of it can use ",
+                            m::module(name)
+                        ],
+                    })
+            }
+            LoadError::BadLibrarySource { from, message, span } => {
+                Diagnostic::error(msg!["cannot use a library from ", m::path(from)])
+                    .with_label(Label::primary(span.clone(), message.clone()))
+            }
+            LoadError::LibraryConflict { name, first, second, span } => {
+                Diagnostic::error(msg!["library ", m::module(name), " is two different folders"])
+                    .with_label(Label::primary(span.clone(), msg!["here, ", m::path(second.display())]))
+                    .with_hint(msg![
+                        "it was ",
+                        m::path(first.display()),
+                        " before: in a program, a name is one library"
+                    ])
+            }
+            LoadError::LibraryTwice { folder, first, second, span } => {
+                Diagnostic::error(msg![
+                    m::path(folder.display()),
+                    " is used as ",
+                    m::module(first),
+                    " and as ",
+                    m::module(second)
+                ])
+                .with_label(Label::primary(span.clone(), "a second name for it"))
+                .with_hint("a library is used by one name in a program, or it would be two with types of their own")
             }
             LoadError::Io { path, message } => Diagnostic::error(msg![
                 "could not read ",
@@ -233,6 +320,7 @@ pub fn libraries_used(
         true => loader.load_dir(root, path),
         false => loader.load_file(root, path),
     }
+    loader.declare(root);
     loader.import_headers(root);
     loader.load_uses(root);
     loader.libraries.unwrap_or_default()
@@ -248,7 +336,7 @@ pub fn library_uses(
     let mut loader = Loader::new(toolchain, &HashMap::new());
     loader.root = root.to_path_buf();
     loader.libraries = Some(Vec::new());
-    loader.load_module(name.to_string(), folder, nowhere(), name);
+    loader.load_module_as(name.to_string(), folder, nowhere(), name, true, false);
     let mut used = loader.libraries.unwrap_or_default();
     used.retain(|(n, _)| n != name);
     used
@@ -266,7 +354,7 @@ pub fn load_library_on(
 ) -> (Ast, Vec<LoadError>) {
     let mut loader = Loader::after(base, toolchain, &HashMap::new());
     loader.root = root.to_path_buf();
-    loader.load_module(name.to_string(), folder, nowhere(), name);
+    loader.load_module_as(name.to_string(), folder, nowhere(), name, true, false);
     loader.expand(true);
     (loader.ast, loader.errors)
 }
@@ -301,7 +389,7 @@ impl Loader {
     fn load_std(&mut self) {
         let root_folder = self.root.clone();
         let std = som_ast::STD_UNIT;
-        self.load_module(som_lang::PRELUDE_MODULE.into(), &root_folder, nowhere(), std);
+        self.load_module(som_lang::PRELUDE_MODULE.into(), &root_folder, nowhere(), std, false);
         let errors = som_parser::expand_reflected(&mut self.ast);
         self.errors.extend(errors.into_iter().map(LoadError::Parse));
         targets::decide(&mut self.ast, self.toolchain.target.os());
@@ -319,6 +407,7 @@ impl Loader {
             } else {
                 self.load_file(root, path);
             }
+            self.declare(root);
             self.import_headers(root);
             self.load_uses(root);
             // The open file's module, named after its folder within the program: `help`.
@@ -331,7 +420,7 @@ impl Loader {
                     .map(|c| c.as_os_str().to_string_lossy().into_owned())
                     .collect();
                 let unit = self.ast.modules[root].unit.clone();
-                self.load_module(name.join("::"), folder, nowhere(), &unit);
+                self.load_module(name.join("::"), folder, nowhere(), &unit, false);
             }
         }
         self.expand(!in_std);
@@ -390,7 +479,13 @@ struct Loader {
     ast: Ast,
     errors: Vec<LoadError>,
     loaded: HashSet<String>,
-    loading: HashSet<String>,
+    /// The modules whose `use`s are being followed, each in the one before.
+    loading: Vec<String>,
+    /// Where each unit says its libraries are (`use wgpu from "…";`, at its root), by the
+    /// unit: empty for the program.
+    declared: HashMap<String, HashMap<String, PathBuf>>,
+    /// The modules that are the root of their unit: where libraries are declared.
+    roots: HashSet<som_ast::ModuleId>,
     toolchain: Toolchain,
     /// Library modules whose header has been imported.
     imported: HashSet<String>,
@@ -443,35 +538,149 @@ impl Loader {
         self.errors.extend(errors.into_iter().map(LoadError::Parse));
     }
 
+    /// Loads what the `use`s of `module` name. A library is where its unit declares it:
+    /// `use wgpu from "…";` at the root of the program or library, and then `use wgpu;`
+    /// anywhere in it, and `use wgpu::text;` for a module inside it.
     fn load_uses(&mut self, module: som_ast::ModuleId) {
         let folder = self.ast.modules[module].path.clone();
-        let uses: Vec<(String, PathBuf, Span)> = self.ast.modules[module]
-            .items
-            .iter()
+        let unit = self.ast.modules[module].unit.clone();
+        let mut uses: Vec<(String, PathBuf, Span, bool)> = Vec::new();
+        let mut paths: Vec<(&som_ast::Path, bool)> = Vec::new();
+        for item in &self.ast.modules[module].items {
+            if let Item::Use(u) = item {
+                paths.push((&u.path, u.from.is_some()));
+            }
+        }
+        paths.extend(self.ast.modules[module].block_uses.iter().map(|path| (path, false)));
+        let mut errors = Vec::new();
+        for (path, from) in paths {
+            // Said anywhere but the root, it's a library the rest of its unit can't see.
+            if from && !self.roots.contains(&module) {
+                errors.push(LoadError::LibraryNotDeclaredHere {
+                    name: path.to_string(),
+                    in_std: *unit == *som_ast::STD_UNIT,
+                    span: path.span(),
+                });
+                continue;
+            }
+            let (target, declared) = self.resolve(&unit, path, &folder);
+            uses.push((path.to_string(), target, path.span(), declared));
+        }
+        self.errors.extend(errors);
+        for (name, path, span, declared) in uses {
+            self.load_module(name, &path, span, &unit, declared);
+        }
+    }
+
+    /// Where the module `path` names is, from a `use` in a module of `unit` in `folder`, and
+    /// whether it's in a library the unit declares: the first part of the path names it.
+    fn resolve(&self, unit: &str, path: &som_ast::Path, folder: &Path) -> (PathBuf, bool) {
+        let mut segments = path.segments.iter();
+        let library = path.segments.first().and_then(|first| {
+            self.declared.get(unit).and_then(|libraries| libraries.get(&*first.name))
+        });
+        match library {
+            Some(root) => {
+                segments.next();
+                (segments.fold(root.clone(), |p, s| p.join(&*s.name)), true)
+            }
+            None => (segments.fold(folder.to_path_buf(), |p, s| p.join(&*s.name)), false),
+        }
+    }
+
+    /// The libraries `module`, the root of its unit, declares with `use name from "…";`: the
+    /// rest of the unit uses them by name.
+    fn declare(&mut self, module: som_ast::ModuleId) {
+        self.roots.insert(module);
+        let unit = self.ast.modules[module].unit.to_string();
+        let folder = self.ast.modules[module].path.clone();
+        let declarations: Vec<(String, usize, String, Span, Span)> = (self.ast.modules[module].items.iter())
             .filter_map(|item| match item {
-                Item::Use(u) => {
-                    let path = u
-                        .path
-                        .segments
-                        .iter()
-                        .fold(folder.clone(), |p, s| p.join(&*s.name));
-                    Some((u.path.to_string(), path, u.path.span()))
-                }
+                Item::Use(u) => u.from.as_ref().map(|(from, from_span)| {
+                    (u.path.to_string(), u.path.segments.len(), from.clone(), from_span.clone(), u.path.span())
+                }),
                 _ => None,
             })
-            .chain(self.ast.modules[module].block_uses.iter().map(|path| {
-                let folder = path
-                    .segments
-                    .iter()
-                    .fold(folder.clone(), |p, s| p.join(&*s.name));
-                (path.to_string(), folder, path.span())
-            }))
             .collect();
-
-        let unit = self.ast.modules[module].unit.clone();
-        for (name, path, span) in uses {
-            self.load_module(name, &path, span, &unit);
+        for (name, words, from, from_span, span) in declarations {
+            if words != 1 {
+                self.errors.push(LoadError::BadLibrarySource {
+                    from,
+                    message: "a library is named by one word, as in `use wgpu from \"…\";`".into(),
+                    span: from_span,
+                });
+                continue;
+            }
+            let Some(source) = self.source(&from, &from_span, &folder) else {
+                continue;
+            };
+            let declared = self.declared.entry(unit.clone()).or_default();
+            match declared.get(&name) {
+                Some(first) if *first != source => self.errors.push(LoadError::LibraryConflict {
+                    name,
+                    first: first.clone(),
+                    second: source,
+                    span,
+                }),
+                Some(_) => {}
+                None => {
+                    declared.insert(name, source);
+                }
+            }
         }
+    }
+
+    /// The folder `from` says, written in a file in `folder`.
+    fn source(&mut self, from: &str, span: &Span, folder: &Path) -> Option<PathBuf> {
+        let bad = |errors: &mut Vec<LoadError>, message: &str| {
+            errors.push(LoadError::BadLibrarySource {
+                from: from.to_string(),
+                message: message.to_string(),
+                span: span.clone(),
+            });
+        };
+        if from.contains("://") || from.starts_with("git@") {
+            bad(&mut self.errors, "a library from a git repository isn't supported yet: use a folder");
+            return None;
+        }
+        let source = tidy(&folder.join(from));
+        if !source.is_dir() {
+            bad(&mut self.errors, "there's no folder there");
+            return None;
+        }
+        Some(source)
+    }
+
+    /// Whether library `name`, at `folder`, is another's: the same name for another folder, or
+    /// the same folder under another name. Of the libraries loaded, and found when finding
+    /// which are used.
+    fn clash(&self, name: &str, folder: &Path, span: &Span) -> Option<LoadError> {
+        if name.contains("::") {
+            return None;
+        }
+        let loaded = (self.ast.modules.iter())
+            .filter(|m| *m.name == *m.unit && !m.unit.is_empty() && *m.unit != *som_ast::STD_UNIT)
+            .map(|m| (m.name.to_string(), m.path.clone()));
+        let found = self.libraries.iter().flatten().cloned();
+        for (other, path) in loaded.chain(found) {
+            if other == name && path != folder {
+                return Some(LoadError::LibraryConflict {
+                    name: name.to_string(),
+                    first: path,
+                    second: folder.to_path_buf(),
+                    span: span.clone(),
+                });
+            }
+            if other != name && path == folder {
+                return Some(LoadError::LibraryTwice {
+                    folder: path,
+                    first: other,
+                    second: name.to_string(),
+                    span: span.clone(),
+                });
+            }
+        }
+        None
     }
 
     /// Imports the C headers `module` names, before its `use`s are followed, so `use raylib;`
@@ -490,30 +699,48 @@ impl Loader {
     }
 
     /// `unit` is the one of the module whose `use` it is: a module of its own folder is part
-    /// of it.
-    fn load_module(&mut self, name: String, folder: &Path, span: Span, unit: &str) {
+    /// of it. `declared` if it's in a library that unit declares.
+    fn load_module(&mut self, name: String, folder: &Path, span: Span, unit: &str, declared: bool) {
+        let record = self.libraries.is_some();
+        self.load_module_as(name, folder, span, unit, declared, record);
+    }
+
+    /// With `record`, a library is put in the libraries found instead of loaded.
+    fn load_module_as(
+        &mut self,
+        name: String,
+        folder: &Path,
+        span: Span,
+        unit: &str,
+        declared: bool,
+        record: bool,
+    ) {
+        if declared && let Some(clash) = self.clash(&name, folder, &span) {
+            self.errors.push(clash);
+            return;
+        }
         if self.loaded.contains(&name) {
             return;
         }
-        if let Some(libraries) = &mut self.libraries
-            && (stdlib::is_std_module(&name) || !folder.is_dir())
-        {
+        if record && (stdlib::is_std_module(&name) || declared) {
             let library = name.split("::").next().unwrap_or(&name);
-            if !stdlib::is_std_module(&name)
+            if declared
+                && let Some(root) = self.declared.get(unit).and_then(|d| d.get(library))
+                && let Some(libraries) = &mut self.libraries
                 && !libraries.iter().any(|(l, _)| l == library)
-                && let Some(folder) = stdlib::library_folder(library)
             {
-                libraries.push((library.to_string(), folder));
+                libraries.push((library.to_string(), root.clone()));
             }
             return;
         }
-        if self.loading.contains(&name) {
+        if let Some(at) = self.loading.iter().position(|loading| *loading == name) {
             // The standard library's modules use each other; names resolve whatever the order.
             if stdlib::is_std_module(&name) {
                 return;
             }
+            let cycle = self.loading[at..].to_vec();
             self.errors
-                .push(LoadError::CircularDependency { name, span });
+                .push(LoadError::CircularDependency { name, cycle, span });
             return;
         }
 
@@ -539,17 +766,20 @@ impl Loader {
                 span,
             });
             return;
+        } else if declared && folder.is_dir() {
+            // A library its unit declares, `use wgpu from "…";`, or a module inside it.
+            let library = name.split("::").next().unwrap_or(&name);
+            let module = self.ast.add_module(name.as_str(), folder.to_path_buf());
+            self.ast.modules[module].unit = library.into();
+            self.load_dir(module, folder);
+            if name == library {
+                self.declare(module);
+            }
+            module
         } else if folder.is_dir() {
             let module = self.ast.add_module(name.as_str(), folder.to_path_buf());
             self.ast.modules[module].unit = unit.into();
             self.load_dir(module, folder);
-            module
-        } else if let Some(library) = stdlib::library_folder(&name) {
-            // Not one of the program's own: a library, `use wgpu;`.
-            let module = self.ast.add_module(name.as_str(), library.clone());
-            let library_name = name.split("::").next().unwrap_or(&name);
-            self.ast.modules[module].unit = library_name.into();
-            self.load_dir(module, &library);
             module
         } else {
             let nearby = nearby_modules(&name, folder);
@@ -562,17 +792,35 @@ impl Loader {
             return;
         };
 
-        self.loading.insert(name.clone());
+        self.loading.push(name.clone());
         self.import_headers(module);
         self.load_uses(module);
-        self.loading.remove(&name);
+        self.loading.pop();
         self.loaded.insert(name.clone());
         // A standard library module comes with the ones inside it: `use som;` gives
         // `som::data::String`.
         for child in stdlib::submodules(&name) {
-            self.load_module(child, folder, span.clone(), unit);
+            self.load_module(child, folder, span.clone(), unit, false);
         }
     }
+}
+
+/// `path` as an absolute one, with its `.` and `..` taken out, without asking the file system
+/// (a link isn't followed): where a library is, however it's written.
+fn tidy(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut tidy = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                tidy.pop();
+            }
+            other => tidy.push(other),
+        }
+    }
+    tidy
 }
 
 /// The modules next to `name`, which was looked for in `folder`, as a `use` writes them: the
