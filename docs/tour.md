@@ -137,8 +137,8 @@ use som::io;
 
 let n = 7;
 
-// `if` gives a value, with or without braces. A branch starting with `-`, `(` or `[` needs
-// them: `if n < 0 { -1 } else 1`, or the condition reads on into it.
+// `if` gives a value, with or without braces. A branch starting with `-`, `(` or `[` is set
+// apart from the condition by a space: `if n < 0 -1 else 1`, `if n < 10 (n * 2) else 0`.
 let size = if n > 5 { "big" } else { "small" };
 let parity = if n % 2 == 0 "even" else "odd";
 println("{size} and {parity}");

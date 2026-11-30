@@ -1,0 +1,18 @@
+// expect: exit 52
+
+/// In a condition, `(`, `[` or `-` set apart by a space starts the branch, rather than
+/// calling, indexing or subtracting: `if n < 10 (…)`, `if negative -1 else 1`.
+fn digit(n: u8) -> u8 = if n < 10 ('0' as u8 + n) else ('A' as u8 + n - 10);
+
+fn sign(negative: bool) -> i32 = if negative -1 else 1;
+
+fn first(xs: [i32; 2], from_end: bool) -> i32 = if from_end [xs[1], 0][0] else xs[0];
+
+fn main() -> i32 {
+    // Without a space, they're a call and an index as anywhere else.
+    let xs = [3, 4];
+    if xs[0] > 2 && digit(14) == 'E' as u8 {
+        return digit(5) as i32 + sign(true) * 2 + first(xs, true) + first(xs, false) - 6;
+    }
+    0
+}

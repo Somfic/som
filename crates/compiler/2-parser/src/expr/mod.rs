@@ -69,6 +69,18 @@ impl Parser<'_> {
             {
                 Some(Step::Stop)
             }
+            // In a condition, what's set apart by a space starts the branch, not a call, an
+            // index or a subtraction: `if n < 10 (n as char) else …`, `if negative -1 else 1`.
+            TokenKind::OpenBracket | TokenKind::OpenParen
+                if self.ctx.condition && self.spaced_before() =>
+            {
+                Some(Step::Stop)
+            }
+            TokenKind::Minus
+                if self.ctx.condition && self.spaced_before() && !self.spaced_after() =>
+            {
+                Some(Step::Stop)
+            }
             TokenKind::Dot => self.parse_member(lhs, start),
             TokenKind::OpenBracket => {
                 self.advance();

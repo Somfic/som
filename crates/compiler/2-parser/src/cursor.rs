@@ -83,6 +83,18 @@ impl Parser<'_> {
         self.current_span().start.line > self.previous_span().end.line
     }
 
+    /// Whether there's whitespace before the current token: `10 (` rather than `f(`.
+    pub(crate) fn spaced_before(&self) -> bool {
+        let (previous, current) = (self.previous_span(), self.current_span());
+        current.start_offset > previous.start_offset + previous.length
+    }
+
+    /// Whether there's whitespace after the current token: `- 1` rather than `-1`.
+    pub(crate) fn spaced_after(&self) -> bool {
+        let current = self.current_span();
+        (self.ahead(1)).is_none_or(|t| t.span.start_offset > current.start_offset + current.length)
+    }
+
     pub(crate) fn current_span(&self) -> Span {
         self.peek_token().span.clone()
     }

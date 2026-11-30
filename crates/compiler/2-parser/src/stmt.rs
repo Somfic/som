@@ -644,9 +644,18 @@ impl Parser<'_> {
             true => self.if_let(&start)?,
             false => self.parse_condition()?,
         };
-        let then = self.parse_branch("the if body", value)?;
+        let errors = self.errors.len();
+        let then = self.parse_branch("the if body", value, Some(condition))?;
+        // No branch, the condition having read on through the `else`: said already.
+        let taken = then.stmts.is_empty()
+            && then.value.is_some_and(|v| matches!(self.ast.exprs[v], Expr::Hole))
+            && self.errors.len() > errors;
+        let otherwise = if taken && !self.at(TokenKind::Else) {
+            let at = self.current_span();
+            let hole = self.ast.exprs.alloc(Expr::Hole, at.clone());
+            Some(Else::Block(BlockParts::value(hole, at)))
         // `elif c`, `elseif c`: another language's `else if`, reported and read as it.
-        let otherwise = if self.eat_foreign_else_if() {
+        } else if self.eat_foreign_else_if() {
             Some(Else::If(Box::new(
                 self.parse_if_rest(self.previous_span(), value)?,
             )))
@@ -659,7 +668,7 @@ impl Parser<'_> {
                 self.parse_if_rest(self.previous_span(), value)?,
             )))
         } else {
-            Some(Else::Block(self.parse_branch("the else body", value)?))
+            Some(Else::Block(self.parse_branch("the else body", value, None)?))
         };
         Some(IfParts {
             condition,
@@ -853,7 +862,12 @@ impl Parser<'_> {
     /// `if n == 0 return 1;`, or a value, `if signed 1 else 0`. Where a value is expected
     /// (`value`), it's always a value; at the start of a statement, it's one when an `else` or
     /// the block's end follows it.
-    fn parse_branch(&mut self, what: &str, value: bool) -> Option<BlockParts> {
+    fn parse_branch(
+        &mut self,
+        what: &str,
+        value: bool,
+        condition: Option<Id<Expr>>,
+    ) -> Option<BlockParts> {
         if self.at(TokenKind::OpenBrace) {
             return self.parse_block_parts(what);
         }
@@ -861,9 +875,17 @@ impl Parser<'_> {
         if let Some(parts) = self.foreign_body() {
             return Some(parts);
         }
-        if !self.can_start_expr() {
-            self.branch_taken_by_condition();
-            return None;
+        if !self.can_start_expr()
+            && let Some(condition) = condition
+        {
+            // Reported once: the branch is a hole, so what follows reads on as it is.
+            self.branch_taken_by_condition(condition);
+            let at = self.current_span();
+            let hole = self.ast.exprs.alloc(Expr::Hole, at.clone());
+            return Some(match value {
+                true => BlockParts::value(hole, at),
+                false => BlockParts::new(Vec::new(), at),
+            });
         }
         let start = self.current_span();
         if value {
@@ -887,21 +909,23 @@ impl Parser<'_> {
         }
     }
 
-    /// `if negative -1 else 1`: the condition read on into the branch, `negative - 1 else 1`
-    /// with `else` its fallback, and nothing is left for the branch.
-    fn branch_taken_by_condition(&mut self) {
+    /// `if n - 1 else 2`: the condition read on into what was meant as the branch, and
+    /// nothing is left for it.
+    fn branch_taken_by_condition(&mut self, condition: Id<Expr>) {
+        let read = self.ast.exprs.span(condition).clone();
+        let text = read.get_text().to_string();
         self.error_at(
-            self.current_span(),
+            read,
             msg!["this ", code("if"), " has no branch"],
             msg![
-                "a branch starting with ",
-                code("-"),
-                ", ",
-                code("("),
+                "all of ",
+                code(text),
+                " is read as its condition: set the branch apart with a space, ",
+                code("if c (x) else y"),
                 " or ",
-                code("["),
-                " is read as part of the condition: put it in braces, ",
-                code("if c { -1 } else 1")
+                code("if c -1 else 1"),
+                ", or put it in braces, ",
+                code("if c { x } else y")
             ],
         );
     }
