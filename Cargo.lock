@@ -1065,6 +1065,7 @@ version = "0.1.0"
 dependencies = [
  "owo-colors",
  "serde",
+ "som_units_derive",
 ]
 
 [[package]]
@@ -1262,6 +1263,15 @@ dependencies = [
  "som_lang",
  "som_parser",
  "som_resolve",
+]
+
+[[package]]
+name = "som_units_derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.115",
 ]
 
 [[package]]

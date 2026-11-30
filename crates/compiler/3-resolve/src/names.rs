@@ -174,7 +174,7 @@ struct LangItems {
 /// The result of name resolution: what every name in the program refers to.
 ///
 /// Side tables are indexed by the AST's own ids, so the AST itself stays untouched.
-#[derive(serde::Serialize, serde::Deserialize, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, som_base::units::Units)]
 pub struct Names {
     pub defs: Arena<Def>,
     /// `Expr::Var`, `Expr::Call` and `Expr::Construct` → what their path names.
@@ -192,6 +192,7 @@ pub struct Names {
     aliases: Vec<DefId>,
     consts: PerId<som_ast::Const, Option<DefId>>,
     /// Constants in impl blocks, by the type they're for and their name: `f32::PI`.
+    #[units(by_value)]
     assoc_consts: HashMap<(DefId, Box<str>), DefId>,
     /// The type each constant in an impl block is for.
     const_owners: HashMap<Id<som_ast::Const>, DefId>,
@@ -202,15 +203,18 @@ pub struct Names {
     struct_params: PerId<Struct, Vec<DefId>>,
     structs: PerId<Struct, Option<DefId>>,
     /// `(struct, method name)` → the method, for `impl` blocks.
+    #[units(by_value)]
     methods: HashMap<(DefId, Box<str>), DefId>,
     /// `(struct, property name)` → the properties, with the impl block each is in: methods
     /// read without parentheses, named apart from methods. Impl blocks for different types of
     /// a generic struct can each have one, `x` of `Vector<2, T>` and of `Vector<3, T>`; the
     /// type checker picks the one whose block the value's type is for.
+    #[units(elements)]
     props: HashMap<(DefId, Box<str>), Vec<(ImplId, DefId)>>,
     variants: PerId<Struct, Vec<DefId>>,
     /// Functions sharing a name in a module: the first one's definition → all of them, in
     /// order. A call names the first; the type checker picks the one that fits.
+    #[units(elements)]
     overloads: HashMap<DefId, Vec<DefId>>,
     traits: PerId<Trait, Option<DefId>>,
     trait_types: PerId<Trait, Vec<DefId>>,
@@ -234,6 +238,7 @@ pub struct Names {
     /// they read, in the order first read.
     closures: HashMap<Id<Expr>, DefId>,
     closure_params: HashMap<Id<Expr>, Vec<DefId>>,
+    #[units(elements)]
     captures: HashMap<Id<Expr>, Vec<DefId>>,
     /// `F: fn(&T) -> bool` → how an `F` is called, for `F`.
     signatures: HashMap<DefId, Id<TypeExpr>>,
@@ -241,6 +246,7 @@ pub struct Names {
     projection_bases: HashMap<Id<TypeExpr>, DefId>,
     /// `O::default()` → `O`: a call of its bound's method, with `Self` the parameter.
     called_through: HashMap<Id<Expr>, DefId>,
+    #[units(keep)]
     lang: LangItems,
     /// The functions called when the program fails (see `fail_listeners`).
     fail_listeners: Vec<Id<Func>>,
@@ -250,6 +256,7 @@ pub struct Names {
     /// name (`Circle(r)`, `Empty`) has none: the type matched decides which enum's it is.
     patterns: PerId<Pattern, Option<DefId>>,
     /// Built-in types with methods of their own, from `impl i32 { … }`.
+    #[units(by_value)]
     primitives: HashMap<som_ast::Primitive, DefId>,
     /// Each `@for` over a generic `T`, with what's seen where it's written: a unit loaded
     /// later resolves the copies for its structs there.

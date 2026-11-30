@@ -28,10 +28,11 @@ use std::sync::Arc;
 /// See [`Ast::system`].
 pub type SystemCondition = Arc<dyn Fn(&Ast, Id<Expr>) -> Option<bool> + Send + Sync>;
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default, som_base::units::Units)]
 pub struct Ast {
     /// The unit being compiled: the nodes added now are its, numbered within it. The earlier
     /// units' are only read.
+    #[units(keep)]
     pub unit: UnitId,
     pub modules: Arena<Module>,
     pub funcs: Nodes<Func>,
@@ -64,26 +65,32 @@ pub struct Ast {
     /// leaves out is never parsed.
     /// Not written with the rest: made again for the system when it's read.
     #[serde(skip)]
+    #[units(keep)]
     pub system: Option<SystemCondition>,
     /// The units before this one were checked on their own before the program was loaded after
     /// them: the standard library and the libraries. See [`Ast::is_precompiled`].
+    #[units(keep)]
     pub precompiled: UnitId,
     /// Written out once every module is loaded (`som_parser::expand_reflected`).
+    #[units(keep)]
     pub reflected: Vec<Reflected>,
     /// Those over a generic `T`, kept once written out: a unit loaded later adds its own
     /// structs' copies (`som_parser::expand_for_new_structs`).
     pub generic_reflected: Vec<Reflected>,
-    /// The bodies of those written out: an arm in one, written for every type, may be one
-    /// some types never reach.
-    pub reflected_bodies: Vec<som_base::Span>,
+    /// The bodies of those written out, with the module each is written in: an arm in one,
+    /// written for every type, may be one some types never reach.
+    pub reflected_bodies: Vec<(ModuleId, som_base::Span)>,
     /// `@for f in T { … }` over a generic `T`, among statements: written out for every
     /// struct, each instance of the function picking its copy.
+    #[units(elements)]
     pub per_type: std::collections::HashMap<Id<Stmt>, PerType>,
     /// `match v { @for (i, k) in T { k => i, } }` over a generic `T`: the whole `match`
     /// written out for every enum, each instance picking its copy.
+    #[units(elements)]
     pub per_type_matches: std::collections::HashMap<Id<Expr>, PerType>,
     /// `T { @for f in T { f: …, } }` over a generic `T`: the constructor written out for every
     /// struct, each instance picking its copy.
+    #[units(elements)]
     pub per_type_constructs: std::collections::HashMap<Id<Expr>, PerType>,
     /// Each of those copies, and the struct it makes: found by itself, not by its name, which
     /// where it's written may not see.
@@ -356,5 +363,28 @@ impl Display for Path {
             f.write_str(&segment.name)?;
         }
         Ok(())
+    }
+}
+
+/// A copy is the unit's its expression is: a unit loaded later writes out an earlier unit's
+/// `@for` for its own structs.
+impl som_base::units::UnitList for PerType {
+    fn part(&self, unit: UnitId) -> Option<Self> {
+        let arms: Vec<_> = self.arms.iter().filter(|(_, e)| e.unit() == unit).copied().collect();
+        (!arms.is_empty()).then(|| PerType {
+            of: self.of.clone(),
+            arms,
+        })
+    }
+
+    fn append(&mut self, other: Self) {
+        self.arms.extend(other.arms);
+    }
+}
+
+/// Where it's written.
+impl som_base::units::InUnit for Reflected {
+    fn in_unit(&self) -> UnitId {
+        self.module.unit()
     }
 }

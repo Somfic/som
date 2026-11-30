@@ -1,0 +1,13 @@
+[package]
+name = "som_units_derive"
+version = "0.1.0"
+edition = "2024"
+description = "#[derive(Units)]: what of a struct is one unit's, and taking a unit's in"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn = "2.0.115"
+quote = "1.0.44"
+proc-macro2 = "1.0.106"

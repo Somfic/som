@@ -59,7 +59,7 @@ impl Seen {
 }
 
 /// Every `impl` block, by its id in `Names::impls`, and what a `@fields` bound looks at.
-#[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default, som_base::units::Units)]
 pub struct Impls {
     pub list: PerId<ImplDef, ImplInfo>,
     /// Each struct's and enum's fields, as `Fields` says.

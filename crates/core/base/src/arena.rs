@@ -14,7 +14,7 @@ pub type UnitId = u32;
 /// unit's, the one being compiled, can be added to or changed. The earlier units' parts are
 /// shared, not copied, by a clone. Removing an item leaves its slot empty, so every other id
 /// stays valid.
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(serde::Serialize)]
 pub struct Arena<T> {
     units: Vec<Arc<Vec<Option<T>>>>,
     live: usize,
@@ -102,6 +102,39 @@ pub mod renumbering {
         let result = read();
         NOW.with(|now| *now.borrow_mut() = outer);
         result
+    }
+
+    /// `units`, each unit's part, each where its unit is now: what's not moved stays.
+    pub(super) fn place<P: Default + IsEmpty>(units: Vec<P>) -> Vec<P> {
+        NOW.with(|now| {
+            let now = now.borrow();
+            let Some(now) = now.as_ref().filter(|now| !now.units.is_empty()) else {
+                return units;
+            };
+            let mut placed: Vec<P> = Vec::new();
+            for (u, part) in units.into_iter().enumerate() {
+                if part.is_empty() {
+                    continue;
+                }
+                let at = now.units.get(&(u as UnitId)).copied().unwrap_or(u as UnitId) as usize;
+                while placed.len() <= at {
+                    placed.push(P::default());
+                }
+                placed[at] = part;
+            }
+            placed
+        })
+    }
+
+    /// A unit's part with nothing in it.
+    pub trait IsEmpty {
+        fn is_empty(&self) -> bool;
+    }
+
+    impl<T> IsEmpty for std::sync::Arc<Vec<T>> {
+        fn is_empty(&self) -> bool {
+            self.as_ref().is_empty()
+        }
     }
 
     pub(super) fn id<T>(id: Id<T>) -> Id<T> {
@@ -373,7 +406,7 @@ impl<T: Clone> Clone for Arena<T> {
 
 /// A value for each id of an arena's, kept unit by unit as the arena is: what a pass works
 /// out about a unit's items, `None` until it has.
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(serde::Serialize)]
 pub struct PerId<K, V> {
     units: Vec<Arc<Vec<V>>>,
     _marker: PhantomData<K>,
@@ -479,5 +512,86 @@ impl<T> Arena<T> {
     /// The id the next item added will have.
     pub fn next_id(&self) -> Id<T> {
         Id::in_unit(self.unit(), self.slots())
+    }
+}
+
+impl<T: Clone> crate::units::Units for Arena<T> {
+    /// Only unit `unit`'s items, where they are; the other units' parts empty.
+    fn part(&self, unit: UnitId) -> Self {
+        let mut units: Vec<Arc<Vec<Option<T>>>> =
+            (0..=unit).map(|_| Arc::new(Vec::new())).collect();
+        let own = self.units.get(unit as usize).cloned().unwrap_or_default();
+        let live = own.iter().flatten().count();
+        units[unit as usize] = own;
+        Self { units, live }
+    }
+
+    /// Each unit `other` has items of, as `other` has them.
+    fn absorb(&mut self, other: Self) {
+        for (u, items) in other.units.into_iter().enumerate() {
+            if items.is_empty() {
+                continue;
+            }
+            while self.units.len() <= u {
+                self.units.push(Arc::new(Vec::new()));
+            }
+            let before = self.units[u].iter().flatten().count();
+            self.live = self.live - before + items.iter().flatten().count();
+            self.units[u] = items;
+        }
+    }
+}
+
+impl<K, V: Clone> crate::units::Units for PerId<K, V> {
+    fn part(&self, unit: UnitId) -> Self {
+        let mut units: Vec<Arc<Vec<V>>> = (0..=unit).map(|_| Arc::new(Vec::new())).collect();
+        units[unit as usize] = self.units.get(unit as usize).cloned().unwrap_or_default();
+        Self {
+            units,
+            _marker: PhantomData,
+        }
+    }
+
+    fn absorb(&mut self, other: Self) {
+        for (u, values) in other.units.into_iter().enumerate() {
+            if values.is_empty() {
+                continue;
+            }
+            while self.units.len() <= u {
+                self.units.push(Arc::new(Vec::new()));
+            }
+            self.units[u] = values;
+        }
+    }
+}
+
+/// Each unit's part where [`renumbering`] says that unit is now.
+impl<'de, T: serde::Deserialize<'de>> serde::Deserialize<'de> for Arena<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct Written<T> {
+            units: Vec<Arc<Vec<Option<T>>>>,
+            live: usize,
+        }
+        let written = Written::deserialize(deserializer)?;
+        Ok(Arena {
+            units: renumbering::place(written.units),
+            live: written.live,
+        })
+    }
+}
+
+impl<'de, K, V: serde::Deserialize<'de>> serde::Deserialize<'de> for PerId<K, V> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct Written<K, V> {
+            units: Vec<Arc<Vec<V>>>,
+            _marker: PhantomData<K>,
+        }
+        let written = Written::<K, V>::deserialize(deserializer)?;
+        Ok(PerId {
+            units: renumbering::place(written.units),
+            _marker: PhantomData,
+        })
     }
 }

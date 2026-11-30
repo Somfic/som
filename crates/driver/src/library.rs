@@ -2,15 +2,19 @@
 //! which checks many programs, and in `std/.build/[<triple>/]std.somlib` for `som` itself,
 //! which would otherwise check it again for every program.
 //!
-//! A library a program uses (`use wgpu;`) is a unit of its own too, checked after the
-//! standard library and the libraries it uses, and kept in the program's
-//! `.build/[<triple>/]<library>.somlib`: what's checked before the program is a chain of
-//! units, each loaded, resolved and type checked on the one before, so only the program is
-//! checked again when only it changes. Libraries can't use each other in a circle: a unit
-//! has to be checked before the units that use it.
+//! A library a program uses (`use wgpu;`) is a unit of its own too. It's checked after the
+//! standard library and the libraries it uses, and nothing else, and only its own part is
+//! kept, in the program's `.build/[<triple>/]<library>.somlib`: what it is depends on its
+//! files and those units alone, so it's checked again only when they change. What a program
+//! is checked after is a session of units, each taken in from its part in turn
+//! ([`som_base::units`]), wherever the session numbers it. Libraries can't use each other in
+//! a circle: a unit is checked after the units it uses.
 
-use som_ast::Ast;
+use som_ast::{Ast, UnitId};
+use som_base::renumbering::{self, Renumbering};
 use som_base::sources;
+use som_base::units::Units;
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -19,26 +23,45 @@ use std::sync::{Arc, Mutex};
 use crate::{Error, Failed, Options, load, pipeline, stdlib, targets, timings, toolchain};
 
 /// Changed whenever what's written changes in a way the compiler's own stamp wouldn't show.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
-/// The standard library, and the libraries after it, loaded and checked once for a system,
-/// for programs checked after them ([`crate::check_on`]) without checking them again.
+/// The standard library, and libraries after it, loaded and checked for a system: a session
+/// of units, for programs checked after them ([`crate::check_on`]) without checking them
+/// again.
+#[derive(Clone)]
 pub struct Library {
     pub(crate) ast: Ast,
     pub(crate) resolved: som_resolve::Resolved,
     pub(crate) typeck: som_typeck::Base,
     pub(crate) toolchain: toolchain::Toolchain,
-    /// The libraries checked after the standard library, in order.
-    libraries: Vec<String>,
+    /// Its units' names, by number: the standard library's first.
+    units: Vec<String>,
 }
 
-/// What's written of a [`Library`]: all but what's made again for the system.
+/// What's written of the standard library's [`Library`]: all but what's made again for the
+/// system.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Saved {
     ast: Ast,
     resolved: som_resolve::Resolved,
     typeck: som_typeck::Base,
-    libraries: Vec<String>,
+}
+
+/// [`Saved`], borrowed, for writing.
+#[derive(serde::Serialize)]
+struct SavedRef<'a> {
+    ast: &'a Ast,
+    resolved: &'a som_resolve::Resolved,
+    typeck: &'a som_typeck::Base,
+}
+
+/// A unit's part of a session, as it's written: after the session's units' names, which it
+/// numbers units by, and the session's types, which its types are ids of.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Part {
+    ast: Ast,
+    resolved: som_resolve::Resolved,
+    typeck: som_typeck::Base,
 }
 
 /// A library, by its name and folder: `wgpu`, `libs/wgpu`.
@@ -68,12 +91,12 @@ impl Library {
             resolved,
             typeck: typeck.expect("kept"),
             toolchain: options.toolchain.clone(),
-            libraries: Vec::new(),
+            units: vec![som_ast::STD_UNIT.to_string()],
         })
     }
 
     /// These units, and library `name` in `folder` checked now after them, for the program in
-    /// `root`.
+    /// `root`: the last unit.
     fn then(&self, (name, folder): &Unit, root: &Path, options: &Options) -> Result<Library, Failed> {
         let toolchain = &options.toolchain;
         let (mut ast, errors) = timings::time(&format!("load {name}"), || {
@@ -97,14 +120,75 @@ impl Library {
         if !errors.is_empty() {
             return Err(failed(errors));
         }
-        let mut libraries = self.libraries.clone();
-        libraries.push(name.clone());
+        let mut units = self.units.clone();
+        units.push(name.clone());
         Ok(Library {
             ast,
             resolved,
             typeck: typeck.expect("kept"),
             toolchain: toolchain.clone(),
-            libraries,
+            units,
+        })
+    }
+
+    /// The last unit's part, written: what [`Library::take_in`] reads.
+    fn part(&self) -> Vec<u8> {
+        use bincode::Options as _;
+        let codec = bincode::DefaultOptions::new();
+        let unit = self.ast.unit;
+        let part = Part {
+            ast: self.ast.part(unit),
+            resolved: self.resolved.part(unit),
+            typeck: self.typeck.part(unit),
+        };
+        let (body, table) = sources::writing(|| {
+            let mut body = codec.serialize(&self.units)?;
+            body.extend(codec.serialize(self.typeck.table())?);
+            body.extend(codec.serialize(&part)?);
+            Ok::<_, bincode::Error>(body)
+        });
+        let mut bytes = codec.serialize(&table).expect("a table of sources is written");
+        bytes.extend(body.expect("a unit's part is written"));
+        bytes
+    }
+
+    /// Takes in a unit's part, as [`Library::part`] wrote it, numbering it after these units.
+    /// `None` if it can't be read, or names a unit this session doesn't have.
+    fn take_in(&mut self, bytes: &[u8]) -> Option<()> {
+        use bincode::Options as _;
+        let codec = bincode::DefaultOptions::new();
+        let mut rest = bytes;
+        let table: Vec<sources::Written> = codec.deserialize_from(&mut rest).ok()?;
+        sources::reading(table, || {
+            let names: Vec<String> = codec.deserialize_from(&mut rest).ok()?;
+            let (own, uses) = names.split_last()?;
+            // Each unit it names as this session numbers it, and its own after them.
+            let unit = self.units.len() as UnitId;
+            let mut renumbered = Renumbering::default();
+            for (number, name) in uses.iter().enumerate() {
+                let here = self.units.iter().position(|u| u == name)?;
+                renumbered.units.insert(number as UnitId, here as UnitId);
+            }
+            renumbered.units.insert(uses.len() as UnitId, unit);
+            let units = renumbered.units.clone();
+            let types: som_typeck::TypeTable = renumbering::reading(
+                Renumbering {
+                    units: units.clone(),
+                    ..Renumbering::default()
+                },
+                || codec.deserialize_from(&mut rest),
+            )
+            .ok()?;
+            renumbered.ids_of(self.typeck.table_mut().take_in(&types));
+            let part: Part = renumbering::reading(renumbered, || codec.deserialize_from(&mut rest)).ok()?;
+            self.ast.absorb(part.ast);
+            self.resolved.absorb(part.resolved);
+            self.typeck.absorb(part.typeck);
+            self.ast.unit = unit;
+            self.resolved.continue_at(unit + 1);
+            self.typeck.continue_at(unit + 1);
+            self.units.push(own.clone());
+            Some(())
         })
     }
 
@@ -115,7 +199,7 @@ impl Library {
     pub fn shared(path: &Path, options: &Options) -> Option<Arc<Library>> {
         static SHARED: Mutex<Vec<(String, Arc<Library>)>> = Mutex::new(Vec::new());
         let chain = Chain::of(path, options)?;
-        let stamp = chain.stamps.last().expect("the standard library's, at least").clone();
+        let stamp = chain.stamp();
         let mut shared = SHARED.lock().ok()?;
         if let Some((_, library)) = shared.iter().find(|(s, _)| *s == stamp) {
             return Some(library.clone());
@@ -124,7 +208,7 @@ impl Library {
         // One per system and libraries: an older one of the same is out of date.
         let same = |l: &Library| {
             format!("{:?}", l.toolchain.target) == format!("{:?}", library.toolchain.target)
-                && l.libraries == library.libraries
+                && l.units == library.units
         };
         shared.retain(|(_, l)| !same(l));
         shared.push((stamp, library.clone()));
@@ -132,10 +216,10 @@ impl Library {
     }
 
     /// What the program at `path` is checked after: the standard library, and each library it
-    /// uses after those that library uses, as saved, if that was for this compiler and their
-    /// files as they are now, or else checked now and saved. A library with errors, and those
-    /// after it, are left for the program to load, which says what's wrong where it is. `None`
-    /// if there's no standard library to be found, or it has errors.
+    /// uses after those that library uses, each as saved, if that was for this compiler and
+    /// its files and units as they are now, or else checked now and saved. A library with
+    /// errors, and those after it, are left for the program to load, which says what's wrong
+    /// where it is. `None` if there's no standard library to be found, or it has errors.
     pub fn saved_or_check(path: &Path, options: &Options) -> Option<Library> {
         Chain::of(path, options)?.saved_or_check(options)
     }
@@ -148,14 +232,22 @@ fn failed(errors: Vec<Error>) -> Failed {
     }
 }
 
-/// The units a program is checked after, the standard library first, with where each is
-/// saved and what it has to have been saved with.
+/// The units a program is checked after, the standard library first and each library after
+/// the ones it uses, with where each is saved and what it has to have been saved with.
 struct Chain {
     /// The program's folder.
     root: PathBuf,
-    libraries: Vec<Unit>,
-    paths: Vec<PathBuf>,
-    stamps: Vec<String>,
+    std: (PathBuf, String),
+    libraries: Vec<Member>,
+}
+
+/// A library in a [`Chain`].
+struct Member {
+    unit: Unit,
+    /// The libraries it uses, itself among none of them.
+    uses: Vec<String>,
+    path: PathBuf,
+    stamp: String,
 }
 
 impl Chain {
@@ -163,57 +255,90 @@ impl Chain {
         let std = stdlib::root()?;
         let root = load::program_folder(path);
         let toolchain = &options.toolchain;
-        let libraries = timings::time("libraries", || order(path, &root, options));
-        let mut paths = vec![toolchain::build_dir(std, &toolchain.target).join("std.somlib")];
-        let mut stamps = vec![timings::time("stamp std", || stamp(std, toolchain))];
-        for (name, folder) in &libraries {
-            let build = toolchain::build_dir(&root, &toolchain.target);
-            paths.push(build.join(format!("{name}.somlib")));
-            stamps.push(library_stamp(stamps.last().expect("std's"), name, folder));
+        let ordered = timings::time("libraries", || order(path, &root, options));
+        let std_stamp = timings::time("stamp std", || stamp(std, toolchain));
+        let build = toolchain::build_dir(&root, &toolchain.target);
+        let mut libraries: Vec<Member> = Vec::new();
+        for (unit, uses) in ordered {
+            let used: Vec<&str> = (libraries.iter())
+                .filter(|l| uses.contains(&l.unit.0))
+                .map(|l| l.stamp.as_str())
+                .collect();
+            let stamp = library_stamp(&std_stamp, &used, &unit.0, &unit.1);
+            libraries.push(Member {
+                path: build.join(format!("{}.somlib", unit.0)),
+                unit,
+                uses,
+                stamp,
+            });
         }
+        let std_path = toolchain::build_dir(std, &toolchain.target).join("std.somlib");
         Some(Chain {
             root,
+            std: (std_path, std_stamp),
             libraries,
-            paths,
-            stamps,
         })
     }
 
+    /// What it all has to be as saved: the last library's stamp says what came before it only
+    /// through the libraries it uses, so every one's.
+    fn stamp(&self) -> String {
+        let mut h = DefaultHasher::new();
+        self.std.1.hash(&mut h);
+        for library in &self.libraries {
+            library.stamp.hash(&mut h);
+        }
+        format!("{:016x}", h.finish())
+    }
+
     fn saved_or_check(self, options: &Options) -> Option<Library> {
-        // The last unit saved as it is now: the ones before it are in it.
-        let saved = (0..self.paths.len()).rev().find_map(|i| {
-            let read = timings::time("read units", || read(&self.paths[i], &self.stamps[i], options));
-            read.map(|library| (i, library))
-        });
-        let (mut at, mut library) = match saved {
-            Some(saved) => saved,
+        let std = match timings::time("read std", || read(&self.std.0, &self.std.1, options)) {
+            Some(std) => std,
             None => {
-                let library = Library::check(options).ok()?;
+                let std = Library::check(options).ok()?;
                 // Not being able to save it, in a folder that can't be written to, only means
                 // checking it again next time.
-                let _ = timings::time("write std", || write(&self.paths[0], &self.stamps[0], &library));
-                (0, library)
+                let _ = timings::time("write std", || write(&self.std.0, &self.std.1, &std));
+                std
             }
         };
-        while let Some(unit) = self.libraries.get(at) {
+        let mut session = std.clone();
+        // Each library's part, as it's taken in.
+        let mut parts: HashMap<String, Vec<u8>> = HashMap::new();
+        for library in &self.libraries {
+            let (name, folder) = &library.unit;
             // Being edited: checked with the program, which says what's wrong in it as it is.
-            if options.overlay.keys().any(|file| file.starts_with(&unit.1)) {
+            if options.overlay.keys().any(|file| file.starts_with(folder)) {
                 break;
             }
-            let Ok(next) = library.then(unit, &self.root, options) else {
-                break;
+            let saved = timings::time(&format!("read {name}"), || read_part(&library.path, &library.stamp));
+            let part = match saved {
+                Some(part) => part,
+                None => {
+                    // Checked after only what it uses.
+                    let mut own = std.clone();
+                    for used in &library.uses {
+                        own.take_in(parts.get(used)?)?;
+                    }
+                    let Ok(checked) = own.then(&library.unit, &self.root, options) else {
+                        break;
+                    };
+                    let part = checked.part();
+                    let _ = timings::time("write units", || write_part(&library.path, &library.stamp, &part));
+                    part
+                }
             };
-            at += 1;
-            let _ = timings::time("write units", || write(&self.paths[at], &self.stamps[at], &next));
-            library = next;
+            timings::time(&format!("take in {name}"), || session.take_in(&part))?;
+            parts.insert(name.clone(), part);
         }
-        Some(library)
+        Some(session)
     }
 }
 
-/// The libraries the program at `path` uses, each after the ones it uses. None if some use
-/// each other in a circle: then they're all loaded with the program, which says so.
-fn order(path: &Path, root: &Path, options: &Options) -> Vec<Unit> {
+/// The libraries the program at `path` uses, each after the ones it uses, with the libraries
+/// it uses itself. None if some use each other in a circle: then they're all loaded with the
+/// program, which says so.
+fn order(path: &Path, root: &Path, options: &Options) -> Vec<(Unit, Vec<String>)> {
     let toolchain = &options.toolchain;
     let mut order = Vec::new();
     let mut using = Vec::new();
@@ -231,23 +356,38 @@ fn visit(
     unit: Unit,
     root: &Path,
     toolchain: &toolchain::Toolchain,
-    order: &mut Vec<Unit>,
+    order: &mut Vec<(Unit, Vec<String>)>,
     using: &mut Vec<String>,
 ) -> bool {
-    if order.iter().any(|(name, _)| *name == unit.0) {
+    if order.iter().any(|((name, _), _)| *name == unit.0) {
         return true;
     }
     if using.contains(&unit.0) {
         return false;
     }
     using.push(unit.0.clone());
+    let mut uses = Vec::new();
     for used in load::library_uses(&unit.0, &unit.1, root, toolchain) {
+        uses.push(used.0.clone());
         if !visit(used, root, toolchain, order, using) {
             return false;
         }
     }
+    // What it uses, and what those use: what it's checked after.
+    let mut all = uses.clone();
+    for used in &uses {
+        if let Some((_, theirs)) = order.iter().find(|((name, _), _)| name == used) {
+            for t in theirs {
+                if !all.contains(t) {
+                    all.push(t.clone());
+                }
+            }
+        }
+    }
+    // In the order they're checked.
+    all.sort_by_key(|n| order.iter().position(|((name, _), _)| name == n));
     using.pop();
-    order.push(unit);
+    order.push((unit, all));
     true
 }
 
@@ -271,11 +411,13 @@ fn stamp(root: &Path, toolchain: &toolchain::Toolchain) -> String {
     format!("// som std v{FORMAT} {:016x}", h.finish())
 }
 
-/// What library `name` in `folder`, checked after the unit stamped `before`, has to have been
-/// saved with: that, and every file of the library's, its headers and scripts too.
-fn library_stamp(before: &str, name: &str, folder: &Path) -> String {
+/// What library `name` in `folder` has to have been saved with: the standard library's
+/// stamp `std`, the stamps of the libraries it uses, `used`, and every file of the library's,
+/// its headers and scripts too.
+fn library_stamp(std: &str, used: &[&str], name: &str, folder: &Path) -> String {
     let mut h = DefaultHasher::new();
-    before.hash(&mut h);
+    std.hash(&mut h);
+    used.hash(&mut h);
     name.hash(&mut h);
     hash_files(folder, |_| true, &mut h);
     format!("// som {name} v{FORMAT} {:016x}", h.finish())
@@ -309,8 +451,8 @@ fn collect_files(dir: &Path, wanted: &impl Fn(&Path) -> bool, files: &mut Vec<Pa
     }
 }
 
-/// The library saved at `path`, if it was saved with `stamp`.
-fn read(path: &Path, stamp: &str, options: &Options) -> Option<Library> {
+/// What's in the file at `path` after its stamp, if it was saved with `stamp`.
+fn stamped(path: &Path, stamp: &str) -> Option<Vec<u8>> {
     use std::io::{BufRead, Read};
     let mut file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
     // Only the stamp, of one that's out of date.
@@ -321,6 +463,12 @@ fn read(path: &Path, stamp: &str, options: &Options) -> Option<Library> {
     }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
+/// The standard library saved at `path`, if it was saved with `stamp`.
+fn read(path: &Path, stamp: &str, options: &Options) -> Option<Library> {
+    let bytes = stamped(path, stamp)?;
     let mut rest = &bytes[..];
     let codec = bincode::DefaultOptions::new();
     use bincode::Options as _;
@@ -333,11 +481,16 @@ fn read(path: &Path, stamp: &str, options: &Options) -> Option<Library> {
         resolved: saved.resolved,
         typeck: saved.typeck,
         toolchain: options.toolchain.clone(),
-        libraries: saved.libraries,
+        units: vec![som_ast::STD_UNIT.to_string()],
     })
 }
 
-/// Writes `library` to `path`, whole or not at all.
+/// The library part saved at `path`, if it was saved with `stamp`.
+fn read_part(path: &Path, stamp: &str) -> Option<Vec<u8>> {
+    stamped(path, stamp)
+}
+
+/// Writes the standard library's `library` to `path`, whole or not at all.
 fn write(path: &Path, stamp: &str, library: &Library) -> std::io::Result<()> {
     use bincode::Options as _;
     let codec = bincode::DefaultOptions::new();
@@ -345,28 +498,23 @@ fn write(path: &Path, stamp: &str, library: &Library) -> std::io::Result<()> {
         ast: &library.ast,
         resolved: &library.resolved,
         typeck: &library.typeck,
-        libraries: &library.libraries,
     };
     let (body, table) = sources::writing(|| codec.serialize(&saved));
     let body = body.map_err(std::io::Error::other)?;
-    let table = codec.serialize(&table).map_err(std::io::Error::other)?;
+    let mut bytes = codec.serialize(&table).map_err(std::io::Error::other)?;
+    bytes.extend(body);
+    write_part(path, stamp, &bytes)
+}
+
+/// Writes `bytes` to `path` after `stamp`, whole or not at all.
+fn write_part(path: &Path, stamp: &str, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let temp = path.with_extension(format!("somlib.{}", std::process::id()));
     let mut file = std::fs::File::create(&temp)?;
     writeln!(file, "{stamp}")?;
-    file.write_all(&table)?;
-    file.write_all(&body)?;
+    file.write_all(bytes)?;
     drop(file);
     std::fs::rename(&temp, path)
-}
-
-/// [`Saved`], borrowed, for writing.
-#[derive(serde::Serialize)]
-struct SavedRef<'a> {
-    ast: &'a Ast,
-    resolved: &'a som_resolve::Resolved,
-    typeck: &'a som_typeck::Base,
-    libraries: &'a [String],
 }
