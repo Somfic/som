@@ -60,6 +60,9 @@ fn error_caused<E: Display>(cause: Error, value: E) -> Error {
     error
 }
 
+/// `value?` or `fail value` in a `@const`, failing: what compiling stops with.
+fn error_text(error: Error) -> string = error.text();
+
 /// What `fn main() -> !` exits with: 0, or 1 having said why it failed.
 fn main_exit(outcome: Outcome<()>) -> i32 {
     match outcome {

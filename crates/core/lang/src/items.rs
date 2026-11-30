@@ -178,6 +178,8 @@ named_enum! {
         ErrorCaused = "error_caused",
         /// What `fn main() -> !` exits with.
         MainExit = "main_exit",
+        /// A failure as text: what `value?` in a `@const` stops compiling with.
+        ErrorText = "error_text",
     }
 }
 

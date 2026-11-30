@@ -1,0 +1,11 @@
+// expect: error ConstFailed
+
+/// `value?` in a `@const` that fails: compiling stops, saying why.
+fn half(n: i32) -> i32! {
+    if n % 2 != 0 { fail "{n} is odd"; }
+    n / 2
+}
+
+@const ANSWER = half(7)?;
+
+fn main() -> i32 = ANSWER;

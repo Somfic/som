@@ -438,7 +438,7 @@ impl Translator<'_> {
             ConstKind::Unit => Ok(String::new()),
             ConstKind::Zeroed => self.zero(c.ty),
             ConstKind::Aggregate(parts) => self.aggregate(c.ty, parts),
-            ConstKind::Str(_) => Err(NoGpu::new("text", None)),
+            ConstKind::Str(_) | ConstKind::Bytes(_) => Err(NoGpu::new("text", None)),
             ConstKind::Func(_) => Err(NoGpu::new(
                 "function values",
                 Some("call the function by its name".into()),

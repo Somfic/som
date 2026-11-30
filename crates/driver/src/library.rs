@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::{Error, Failed, Options, load, pipeline, stdlib, targets, timings, toolchain};
 
@@ -414,19 +414,26 @@ fn visit(
     true
 }
 
+/// Which build of the compiler this process is: its executable's path, size and time, read
+/// once. Read again later, a rebuild since would be mistaken for this one, and a running
+/// `som lsp` would save what its older code checked as the new build's.
+pub fn this_build() -> &'static Option<(PathBuf, u64, Option<std::time::SystemTime>)> {
+    static BUILD: OnceLock<Option<(PathBuf, u64, Option<std::time::SystemTime>)>> =
+        OnceLock::new();
+    BUILD.get_or_init(|| {
+        let exe = std::env::current_exe().ok()?;
+        let meta = std::fs::metadata(&exe).ok()?;
+        Some((exe, meta.len(), meta.modified().ok()))
+    })
+}
+
 /// What a saved library has to have been saved with: this format, this compiler, this
 /// system, and the standard library's files as they are.
 fn stamp(root: &Path, toolchain: &toolchain::Toolchain) -> String {
     let mut h = DefaultHasher::new();
     FORMAT.hash(&mut h);
-    // The compiler: which build of it, by its executable.
-    if let Ok(exe) = std::env::current_exe()
-        && let Ok(meta) = std::fs::metadata(&exe)
-    {
-        exe.hash(&mut h);
-        meta.len().hash(&mut h);
-        meta.modified().ok().hash(&mut h);
-    }
+    // The compiler: which build of it, by its executable as it was when this process started.
+    this_build().hash(&mut h);
     env!("CARGO_PKG_VERSION").hash(&mut h);
     format!("{:?}", toolchain.target).hash(&mut h);
     // The standard library's files, every one.

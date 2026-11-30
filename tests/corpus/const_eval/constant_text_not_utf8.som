@@ -1,0 +1,6 @@
+// expect: exit 3
+
+/// Text that isn't UTF-8 is kept in the program as it is: a file's bytes, say.
+@const RAW = string::from_bytes([255, 0, 1]);
+
+fn main() -> i32 = RAW.len as i32 + (RAW.bytes.get(0) else 0) as i32 - 255;

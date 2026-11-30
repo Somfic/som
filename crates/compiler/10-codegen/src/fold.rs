@@ -329,6 +329,7 @@ pub(crate) fn is_zero(op: &Operand) -> bool {
             ConstKind::Bool(b) => !b,
             ConstKind::Unit | ConstKind::Zeroed => true,
             ConstKind::Str(_)
+            | ConstKind::Bytes(_)
             | ConstKind::Func(_)
             | ConstKind::Pending(_)
             | ConstKind::Aggregate(_) => false,

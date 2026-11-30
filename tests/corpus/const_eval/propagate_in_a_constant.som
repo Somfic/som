@@ -1,0 +1,11 @@
+// expect: exit 42
+
+/// `value?` in a `@const`: the value it holds, worked out while compiling.
+fn half(n: i32) -> i32! {
+    if n % 2 != 0 { fail "{n} is odd"; }
+    n / 2
+}
+
+@const ANSWER = half(84)?;
+
+fn main() -> i32 = ANSWER;

@@ -43,9 +43,9 @@ impl Emitter<'_> {
     /// The name of the static block holding literal `text`, for a `string`: its count, its
     /// length, its capacity (the length), and its bytes with a zero byte after. Emitted once for each literal, however
     /// often it's used.
-    pub(crate) fn text_block(&self, text: &str) -> String {
+    pub(crate) fn text_block(&self, text: &[u8]) -> String {
         // FNV-1a: a name from the bytes, so the same literal shares one block.
-        let hash = (text.bytes()).fold(FNV_OFFSET, |h, b| (h ^ b as u64).wrapping_mul(FNV_PRIME));
+        let hash = (text.iter()).fold(FNV_OFFSET, |h, &b| (h ^ b as u64).wrapping_mul(FNV_PRIME));
         let name = format!("som_text_{hash:016x}");
         let block = format!(
             "static struct {{ uintptr_t count; uintptr_t len; uintptr_t capacity; uint8_t bytes[{}]; }} {name} = {{{STATIC_COUNT}, {}, {}, {}}};\n",
@@ -93,9 +93,9 @@ impl Emitter<'_> {
 }
 
 /// A C string literal with the same bytes as `s`.
-pub(crate) fn c_string(s: &str) -> String {
+pub(crate) fn c_string(s: &[u8]) -> String {
     let mut out = String::from("\"");
-    for byte in s.bytes() {
+    for &byte in s {
         match byte {
             b'"' | b'\\' => write!(out, "\\{}", byte as char).unwrap(),
             0x20..=0x7e => out.push(byte as char),

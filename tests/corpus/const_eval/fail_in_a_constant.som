@@ -1,0 +1,6 @@
+// expect: error ConstFailed
+
+/// `fail` in a `@const`, in no function: compiling stops, saying why.
+@const SIZE: i32 = if true fail "no size" else 4;
+
+fn main() -> i32 = SIZE;

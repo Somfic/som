@@ -28,6 +28,12 @@ impl Machine<'_, '_> {
     }
 
     pub(crate) fn string(&self, value: &Value, span: &Span) -> Result<String, Stop> {
+        let bytes = self.string_bytes(value, span)?;
+        String::from_utf8(bytes).or_else(|_| unsupported("text that isn't UTF-8", span))
+    }
+
+    /// The bytes a `string` holds, whether or not they're UTF-8.
+    fn string_bytes(&self, value: &Value, span: &Span) -> Result<Vec<u8>, Stop> {
         let Value::Agg(parts) = value else {
             return unsupported("this text", span);
         };
@@ -44,8 +50,7 @@ impl Machine<'_, '_> {
         word[..pointer].copy_from_slice(&block[pointer..2 * pointer]);
         let len = u128::from_le_bytes(word) as usize;
         let start = offset + STRING_HEADER_WORDS * pointer;
-        let bytes = self.data(&Loc::heap(alloc, start), len, span)?;
-        String::from_utf8(bytes).or_else(|_| unsupported("text that isn't UTF-8", span))
+        self.data(&Loc::heap(alloc, start), len, span)
     }
 
     /// What intrinsic `intrinsic` gives, given its arguments: a pointer to `element`s, then
@@ -135,7 +140,8 @@ impl Machine<'_, '_> {
             }),
             ConstKind::Float(x) => Value::Float(*x),
             ConstKind::Bool(b) => Value::Bool(*b),
-            ConstKind::Str(s) => self.text(s, c.ty, span)?,
+            ConstKind::Str(s) => self.text(s.as_bytes(), c.ty, span)?,
+            ConstKind::Bytes(b) => self.text(b, c.ty, span)?,
             ConstKind::Unit => Value::Unit,
             ConstKind::Func(f) => Value::Func(*f),
             ConstKind::Zeroed => self.zero(c.ty, span)?,
@@ -158,13 +164,13 @@ impl Machine<'_, '_> {
     /// A text literal of type `ty`, in memory as the program would have it: a `cstr`'s bytes
     /// and a zero byte; a `str`'s bytes; or a `string`'s block, with the count that says it's
     /// part of the program, its length, its bytes, and a zero byte.
-    pub(crate) fn text(&mut self, text: &str, ty: TypeId, span: &Span) -> Result<Value, Stop> {
+    pub(crate) fn text(&mut self, text: &[u8], ty: TypeId, span: &Span) -> Result<Value, Stop> {
         let types = &self.mir().types;
         let (cstr, string) = (ty == types.cstr, ty == types.text);
         let str_ref =
             matches!(types.get(ty), Ty::Ref { to, .. } if matches!(types.get(*to), Ty::Str));
         let string = string && matches!(types.get(ty), Ty::Struct(..));
-        let bytes: Vec<Byte> = text.bytes().map(Byte::Data).collect();
+        let bytes: Vec<Byte> = text.iter().copied().map(Byte::Data).collect();
         let zero = [Byte::Data(0)];
         if cstr {
             return Ok(Value::Ref(self.allocate([&bytes[..], &zero].concat())));
@@ -496,17 +502,14 @@ impl Machine<'_, '_> {
                 Vec::new(),
             )
         };
-        // Text: its bytes, kept as a literal.
+        // Text: its bytes, kept as a literal, UTF-8 or not.
         let literal = |bytes: Result<Vec<u8>, Stop>| match bytes.ok().map(String::from_utf8) {
             Some(Ok(text)) => Ok(ConstKind::Str(text)),
-            Some(Err(_)) => Err(("text that isn't UTF-8", Vec::new())),
+            Some(Err(e)) => Ok(ConstKind::Bytes(e.into_bytes())),
             None => Err(memory()),
         };
         if ty == types.text && matches!(types.get(ty), Ty::Struct(..)) {
-            return match self.string(value, span) {
-                Ok(text) => Ok(ConstKind::Str(text)),
-                Err(_) => Err(memory()),
-            };
+            return literal(self.string_bytes(value, span));
         }
         match (value, types.get(ty)) {
             (Value::Ref(loc), Ty::CStr) => return literal(self.c_text(loc, span)),

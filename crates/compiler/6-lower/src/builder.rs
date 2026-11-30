@@ -62,8 +62,11 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
         let span = self.span.clone();
         let ret = self.expr_ty(value);
         self.new_local(ret, None, false, span.clone());
-        let value = self.operand(value);
-        self.assign(Place::local(RETURN), Rvalue::Use(value), span.clone());
+        // In a scope of its own, as a function's body is: `total(&[1, 2])` declares the array.
+        self.in_scope(span.clone(), |b| {
+            let value = b.operand(value);
+            b.assign(Place::local(RETURN), Rvalue::Use(value), span.clone());
+        });
         self.terminate(TerminatorKind::Return, span);
         self.take_body(0, Vec::new())
     }

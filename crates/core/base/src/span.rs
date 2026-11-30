@@ -43,6 +43,11 @@ impl Source {
         &self.content
     }
 
+    /// The file it was read from, if it was.
+    pub fn path(&self) -> Option<&std::path::Path> {
+        self.path.as_deref()
+    }
+
     pub fn identifier(&self) -> &str {
         match &self.path {
             None => "<input>",

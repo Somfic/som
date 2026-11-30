@@ -1,0 +1,8 @@
+// expect: exit 5
+
+use som::io;
+
+/// A relative path used while compiling is from this file, not from where the compiler runs.
+@const THERE = io::File::exists("data/greeting.txt");
+
+fn main() -> i32 = if THERE 5 else 1;

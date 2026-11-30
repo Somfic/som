@@ -40,12 +40,9 @@ impl Checker<'_> {
     }
 
     /// What the function `fail` or `?` is in gives, if it can fail: its `T`. A closure's not
-    /// said yet becomes one that can.
+    /// said yet becomes one that can. In a `@const`, in no function, failing stops compiling.
     fn failing_function(&mut self, at: Id<Expr>, what: &'static str) -> Option<TypeId> {
-        let (ret, from) = self
-            .returns
-            .clone()
-            .expect("expressions are inside a function");
+        let (ret, from) = self.returns.clone()?;
         if let Some(ok) = self.outcome_inner(ret) {
             return Some(ok);
         }

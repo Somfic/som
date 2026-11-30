@@ -403,6 +403,8 @@ fn emits_apart(args: &CheckArgs, targets: &[Target]) -> bool {
 
 /// `args` includes the program name.
 pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
+    // Before anything can take long enough for the executable to be rebuilt underneath it.
+    som_driver::this_build();
     let cli = match Cli::try_parse_from(args) {
         Ok(cli) => cli,
         Err(e) => {

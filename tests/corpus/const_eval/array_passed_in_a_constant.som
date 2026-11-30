@@ -1,0 +1,8 @@
+// expect: exit 6
+
+/// An array literal given by reference in a `@const`, which holds it while it's worked out.
+fn total(xs: &[i32]) -> i32 { let mut t = 0; for x in xs { t += x; } t }
+
+@const T = total([1, 2, 3]);
+
+fn main() -> i32 = T;

@@ -24,7 +24,7 @@ use som_base::Span;
 use som_mir::layout;
 use som_mir::*;
 use std::collections::HashMap;
-use std::ffi::c_void;
+use std::ffi::{CString, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -141,6 +141,16 @@ fn symbol(name: &str, library: Option<&Path>) -> Result<*mut c_void, Missing> {
 
 /// Whether a `ty` is the same in C on every system: no pointers or `usize` in it, which
 /// are the compiler's width in C here, but the target's in the interpreter.
+/// Whether C function `name`'s argument `i` is a path: one a relative path is made from.
+fn takes_path(name: &str, i: usize) -> bool {
+    match name {
+        "fopen" | "freopen" | "open" | "access" | "stat" | "lstat" | "opendir" | "remove"
+        | "unlink" | "mkdir" | "rmdir" | "realpath" | "truncate" => i == 0,
+        "rename" | "link" | "symlink" => i < 2,
+        _ => false,
+    }
+}
+
 fn width_free(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {
         Ty::Unit | Ty::Bool | Ty::Char | Ty::Float(_) => true,
@@ -249,12 +259,23 @@ impl Machine<'_, '_> {
             },
         };
 
+        // A relative path is from the file being worked out, not from wherever the compiler
+        // runs: `read_file("roms/a.ch8")` beside `main.som` finds it from anywhere.
+        let mut paths = Vec::new();
+        for (i, (ty, value)) in values.iter().enumerate() {
+            paths.push(match (takes_path(&name, i), mir.types.get(*ty), value) {
+                (true, Ty::CStr, Value::Ref(loc)) => self.from_source(loc, span)?,
+                _ => None,
+            });
+        }
+
         // What's passed: each value's bytes, pointers as real addresses. A pointer to a local
         // is to a copy of what it points to.
         let mut buffers = Vec::new();
         let mut locals: Vec<(Loc, TypeId, Vec<u64>)> = Vec::new();
-        for (ty, value) in &values {
+        for (i, (ty, value)) in values.iter().enumerate() {
             let bytes = match value {
+                _ if let Some(path) = &paths[i] => (path.as_ptr() as usize).to_le_bytes().to_vec(),
                 Value::Ref(
                     loc @ Loc {
                         root: Root::Local { .. },
@@ -319,6 +340,24 @@ impl Machine<'_, '_> {
         let bytes = unsafe { std::slice::from_raw_parts(result.as_ptr().cast::<u8>(), size) };
         let bytes: Vec<Byte> = bytes.iter().map(|&b| Byte::Data(b)).collect();
         decode(mir, &bytes, ret).or_else(|_| unsupported("a value of this type from C", span))
+    }
+
+    /// The C text at `loc`, a relative path, made one from the directory of the file whose
+    /// code is being worked out. `None` for an absolute path, or with no file to go from.
+    fn from_source(&self, loc: &Loc, span: &Span) -> Result<Option<CString>, Stop> {
+        let text = self.c_text(loc, span)?;
+        let Ok(path) = std::str::from_utf8(&text) else {
+            return Ok(None);
+        };
+        let mir = self.state.mir;
+        let started = self.frames.first().map_or(span, |f| &mir.funcs[f.func].span);
+        let dir = started.source.path().and_then(|file| file.parent());
+        Ok(match dir {
+            Some(dir) if Path::new(path).is_relative() => {
+                CString::new(dir.join(path).into_os_string().into_encoded_bytes()).ok()
+            }
+            _ => None,
+        })
     }
 
     /// Bytes `bytes` as C sees them: a pointer's as the real address it's at, pinning the

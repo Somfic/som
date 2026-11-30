@@ -245,7 +245,7 @@ impl Machine<'_, '_> {
         let source = som_shader::wgsl_with(mir, shader, &mut |init| state.init(init).ok());
         match source {
             Ok(source) => {
-                let value = self.text(&source, ty, span)?;
+                let value = self.text(source.as_bytes(), ty, span)?;
                 self.write(&dest, ty, value, span)
             }
             Err(errors) => {

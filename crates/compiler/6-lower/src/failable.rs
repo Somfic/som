@@ -96,6 +96,18 @@ impl FnBuilder<'_, '_> {
     /// Returns a failure of `error`, an `Error`, from the function.
     fn return_failure(&mut self, error: Operand, span: Span) {
         let ret = self.locals[RETURN].ty;
+        // A `@const`'s initializer gives a plain value: failing there stops compiling, as
+        // `@fail` does, saying why.
+        if self.outcome_inner(ret).is_none() {
+            let string = (self.l.names.lang_struct(LangStruct::String))
+                .map(|s| self.l.mir.types.intern(Ty::Struct(s, Vec::new())));
+            let message = string.map(|string| {
+                let text = self.call_lang(LangFunc::ErrorText, Vec::new(), vec![error], string, &span);
+                Operand::Move(Place::local(text))
+            });
+            self.fail(message, span);
+            return;
+        }
         let failed = Rvalue::Struct {
             ty: ret,
             variant: Some(FAILED),

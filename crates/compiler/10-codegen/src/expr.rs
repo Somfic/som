@@ -312,21 +312,8 @@ impl Emitter<'_> {
                 }
             }
             ConstKind::Bool(b) => (if *b { "true" } else { "false" }).into(),
-            // A `cstr` is the literal; a `str` is where it starts, and how many bytes it has.
-            ConstKind::Str(s) if c.ty == self.mir.types.cstr => {
-                format!("(uint8_t*){}", c_string(s))
-            }
-            // A `string`: its block is part of the program, counted as never freed.
-            ConstKind::Str(s) if matches!(self.mir.types.get(c.ty), Ty::Struct(..)) => {
-                let block = self.text_block(s);
-                format!("({}){{(void*)&{block}}}", self.ty(c.ty))
-            }
-            ConstKind::Str(s) => format!(
-                "({}){{(uint8_t*){}, {}}}",
-                self.ty(c.ty),
-                c_string(s),
-                s.len()
-            ),
+            ConstKind::Str(s) => self.text_const(s.as_bytes(), c.ty),
+            ConstKind::Bytes(b) => self.text_const(b, c.ty),
             ConstKind::Unit => "0".into(),
             ConstKind::Func(id) => format!("(void*)&{}", self.func_name(*id)),
             ConstKind::Pending(_) => unreachable!("som_comptime works out every constant"),
@@ -334,6 +321,19 @@ impl Emitter<'_> {
             ConstKind::Zeroed => format!("({}){{0}}", self.ty(c.ty)),
             ConstKind::Aggregate(parts) => self.aggregate(c.ty, parts),
         }
+    }
+
+    /// Text of type `ty`. A `cstr` is the literal; a `string`'s block is part of the program,
+    /// counted as never freed; a `str` is where it starts, and how many bytes it has.
+    fn text_const(&self, text: &[u8], ty: TypeId) -> String {
+        if ty == self.mir.types.cstr {
+            return format!("(uint8_t*){}", c_string(text));
+        }
+        if matches!(self.mir.types.get(ty), Ty::Struct(..)) {
+            let block = self.text_block(text);
+            return format!("({}){{(void*)&{block}}}", self.ty(ty));
+        }
+        format!("({}){{(uint8_t*){}, {}}}", self.ty(ty), c_string(text), text.len())
     }
 
     /// A struct, enum, array, optional or range made while compiling, as a compound literal.

@@ -661,6 +661,8 @@ pub enum ConstKind {
     Float(f64),
     Bool(bool),
     Str(String),
+    /// Text that isn't UTF-8, worked out while compiling: a file's bytes, kept as they are.
+    Bytes(Vec<u8>),
     Unit,
     Func(FuncId),
     /// Every byte zero: `0`, `false`, a null pointer, or a struct of those.

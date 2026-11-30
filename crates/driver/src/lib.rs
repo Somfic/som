@@ -30,7 +30,7 @@ pub use error::{Error, Warning};
 pub use headers::{libc_bindings, origins};
 pub use imports::{Importable, importable, locate};
 pub use libraries::{LibraryError, LibraryWarning, SameAsHeader};
-pub use library::Library;
+pub use library::{Library, this_build};
 pub use load::{LoadError, load};
 pub use som_lexer::highlight;
 pub use tests::{FailedAt, Failure, Outcome, TestResult, TestRun, TestRunError, run_tests};
