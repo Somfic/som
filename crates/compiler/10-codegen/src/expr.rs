@@ -368,7 +368,7 @@ impl Emitter<'_> {
     /// A place as a C lvalue: `x`, `p.x`, `self->x`, `(*r)`.
     pub(crate) fn place(&self, f: &FnState, place: &Place) -> String {
         f.mention(place.local);
-        let mut s = f.locals[place.local.id].clone();
+        let mut s = f.locals[place.local.index()].clone();
         let mut ty = f.body.local(place.local).ty;
         let mut projections = place.projection.iter().peekable();
         while let Some(&projection) = projections.next() {
@@ -415,7 +415,7 @@ impl Emitter<'_> {
             Some(expr) => expr.text,
             None => {
                 f.mention(index);
-                f.locals[index.id].clone()
+                f.locals[index.index()].clone()
             }
         }
     }

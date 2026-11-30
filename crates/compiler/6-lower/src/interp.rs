@@ -40,7 +40,7 @@ impl FnBuilder<'_, '_> {
                 }
                 Part::Value(value) => {
                     let place = self.place(value);
-                    if place.local.id >= first_new && self.locals[place.local].name.is_none() {
+                    if place.local.index() >= first_new && self.locals[place.local].name.is_none() {
                         fresh.push(place.local);
                     }
                     shown.push(self.measure(value, place, &span));

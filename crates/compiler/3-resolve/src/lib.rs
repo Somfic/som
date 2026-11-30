@@ -22,7 +22,7 @@ pub use consts::const_runs_code;
 pub use error::ResolveError;
 pub use names::{Def, DefId, DefKind, ImplDef, Names};
 
-use som_ast::{Ast, Ident, Item, Mark};
+use som_ast::{Ast, Ident, Item, UnitId};
 use som_base::message::{self, Part};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -38,13 +38,22 @@ pub fn resolve(ast: &Ast) -> (Names, Vec<ResolveError>) {
 pub struct Resolved {
     pub names: Names,
     modules: Modules,
-    /// Where it ends.
-    mark: Mark,
+    /// What's after it: the next unit, and the next module.
+    next: From,
+}
+
+/// What's resolved now: the units from `unit` on, and the modules from `modules` on. What's
+/// before was resolved before, unit by unit.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Default)]
+struct From {
+    unit: UnitId,
+    modules: usize,
 }
 
 /// Resolves every name in `ast`, keeping what's needed to resolve more after it.
 pub fn resolve_unit(ast: &Ast) -> (Resolved, Vec<ResolveError>) {
-    let resolver = Resolver::new(ast, Names::new(ast), Modules::default(), Mark::default());
+    let from = From::default();
+    let resolver = Resolver::new(ast, Names::new(ast, from.unit), Modules::default(), from);
     resolver.run(None)
 }
 
@@ -59,8 +68,8 @@ pub fn resolve_after(ast: &Ast, base: &Resolved) -> (Names, Vec<ResolveError>) {
 /// after the standard library and the libraries it uses.
 pub fn resolve_unit_after<'a>(ast: &'a Ast, base: &'a Resolved) -> (Resolved, Vec<ResolveError>) {
     let mut names = base.names.clone();
-    names.grow(ast);
-    let resolver = Resolver::new(ast, names, base.modules.clone(), base.mark);
+    names.grow(ast, base.next.unit);
+    let resolver = Resolver::new(ast, names, base.modules.clone(), base.next);
     resolver.run(Some(base))
 }
 
@@ -133,7 +142,7 @@ impl<'a> Context<'a> {
 }
 
 impl<'a> Resolver<'a> {
-    fn new(ast: &'a Ast, names: Names, mut modules: Modules, from: Mark) -> Self {
+    fn new(ast: &'a Ast, names: Names, mut modules: Modules, from: From) -> Self {
         modules.grow(ast, from.modules);
         Resolver {
             ast,
@@ -157,7 +166,10 @@ impl<'a> Resolver<'a> {
         let resolved = Resolved {
             names: self.names,
             modules: self.modules,
-            mark: self.ast.mark(),
+            next: From {
+                unit: self.ast.unit + 1,
+                modules: self.ast.modules.len(),
+            },
         };
         (resolved, self.errors)
     }
@@ -275,9 +287,7 @@ struct Resolver<'a> {
     errors: Vec<ResolveError>,
     modules: Modules,
     cx: Context<'a>,
-    /// Where what's resolved now starts: what's below was resolved before, as a unit of
-    /// its own.
-    from: Mark,
+    from: From,
     /// The alias the last path looked up named its struct through, if it did.
     through_alias: Cell<Option<DefId>>,
 }

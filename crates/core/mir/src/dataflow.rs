@@ -14,10 +14,10 @@ pub fn forward<S: Clone>(
     entry[0] = Some(start);
     let mut queue = VecDeque::from([BlockId::new(0)]);
     while let Some(block) = queue.pop_front() {
-        let mut state = entry[block.id].clone().expect("queued blocks have a state");
+        let mut state = entry[block.index()].clone().expect("queued blocks have a state");
         transfer(block, &mut state);
         for next in body.blocks[block].terminator.kind.successors() {
-            let changed = match &mut entry[next.id] {
+            let changed = match &mut entry[next.index()] {
                 Some(existing) => join(existing, &state),
                 slot @ None => {
                     *slot = Some(state.clone());

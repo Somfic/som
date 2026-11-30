@@ -18,7 +18,7 @@ pub use nodes::Nodes;
 pub use ty::*;
 pub use walk::Child;
 
-pub use som_base::{Id, Source, Span};
+pub use som_base::{Id, Source, Span, UnitId};
 
 use std::collections::HashSet;
 use std::fmt::Display;
@@ -30,6 +30,9 @@ pub type SystemCondition = Arc<dyn Fn(&Ast, Id<Expr>) -> Option<bool> + Send + S
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
 pub struct Ast {
+    /// The unit being compiled: the nodes added now are its, numbered within it. The earlier
+    /// units' are only read.
+    pub unit: UnitId,
     pub modules: Vec<Module>,
     pub funcs: Nodes<Func>,
     pub structs: Nodes<Struct>,
@@ -143,6 +146,8 @@ pub struct Module {
     /// What it's compiled as part of: [`STD_UNIT`] for the standard library, a library's
     /// name for one of its modules, and empty for the program's own.
     pub unit: Box<str>,
+    /// The unit it was loaded in, which its items are numbered in.
+    pub loaded_in: UnitId,
 }
 
 /// How far each of an [`Ast`]'s arenas reached at some point: what was there then has ids
@@ -167,7 +172,7 @@ impl Ast {
     /// `S: FileState` where `FileState` is an enum whose variants hold nothing, not a trait:
     /// a value parameter of that type, as `N: usize` is, whose value is one of its variants,
     /// `File<Open>`. Settled once, before names are resolved, by the names declared.
-    pub fn settle_enum_value_params(&mut self) {
+    pub fn settle_enum_value_params(&mut self, from: UnitId) {
         let plain_enums: HashSet<Box<str>> = (self.structs.iter())
             .filter(|(_, s)| s.is_enum() && s.payload().next().is_none())
             .map(|(_, s)| s.name.name.clone())
@@ -199,19 +204,30 @@ impl Ast {
                 }
             }
         };
-        let structs: Vec<Id<Struct>> = self.structs.iter().map(|(id, _)| id).collect();
+        // The units checked before are settled already, and only read.
+        let structs: Vec<Id<Struct>> = (self.structs.iter())
+            .filter(|(id, _)| id.unit() >= from)
+            .map(|(id, _)| id)
+            .collect();
         for id in structs {
             settle(&mut self.structs.get_mut(id).generics);
         }
-        let funcs: Vec<Id<Func>> = self.funcs.iter().map(|(id, _)| id).collect();
+        let funcs: Vec<Id<Func>> = (self.funcs.iter())
+            .filter(|(id, _)| id.unit() >= from)
+            .map(|(id, _)| id)
+            .collect();
         for id in funcs {
             settle(&mut self.funcs.get_mut(id).generics);
         }
-        let traits: Vec<Id<Trait>> = self.traits.iter().map(|(id, _)| id).collect();
+        let traits: Vec<Id<Trait>> = (self.traits.iter())
+            .filter(|(id, _)| id.unit() >= from)
+            .map(|(id, _)| id)
+            .collect();
         for id in traits {
             settle(&mut self.traits.get_mut(id).generics);
         }
-        for item in self.modules.iter_mut().flat_map(|m| &mut m.items) {
+        let modules = self.modules.iter_mut().filter(|m| m.loaded_in >= from);
+        for item in modules.flat_map(|m| &mut m.items) {
             match item {
                 Item::Impl(block) => settle(&mut block.generics),
                 Item::Alias(alias) => settle(&mut alias.generics),
@@ -236,8 +252,29 @@ impl Ast {
             files: Vec::new(),
             block_uses: Vec::new(),
             unit: "".into(),
+            loaded_in: self.unit,
         });
         self.modules.len() - 1
+    }
+
+    /// Starts the next unit, after the ones it has: the nodes added from now on are its.
+    pub fn start_unit(&mut self) -> UnitId {
+        let unit = self.funcs_units() as UnitId;
+        self.unit = unit;
+        self.funcs.start_unit(unit);
+        self.structs.start_unit(unit);
+        self.exprs.start_unit(unit);
+        self.stmts.start_unit(unit);
+        self.types.start_unit(unit);
+        self.patterns.start_unit(unit);
+        self.traits.start_unit(unit);
+        self.consts.start_unit(unit);
+        unit
+    }
+
+    /// How many units it has nodes of, the one being compiled among them.
+    fn funcs_units(&self) -> usize {
+        self.unit as usize + 1
     }
 
     /// Where each arena reaches now.

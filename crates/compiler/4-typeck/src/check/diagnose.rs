@@ -133,7 +133,7 @@ impl Checker<'_> {
                 expected_from,
             });
             // Reported: not also that its type can't be inferred.
-            self.exprs[expr.id] = Some(self.u.table.error);
+            *self.exprs.get_mut(expr) = Some(self.u.table.error);
             return;
         }
         // `parse(text)` where an `i32` goes: say how to get the value out.
@@ -499,10 +499,10 @@ impl Checker<'_> {
             true => String::new(),
             false => format!("<{}>", generics.join(", ")),
         };
-        let params: Vec<String> = (f.params.iter().zip(&self.sigs[func.id].params))
+        let params: Vec<String> = (f.params.iter().zip(&self.sigs[func].params))
             .map(|(p, &t)| format!("{}: {}", p.name, self.u.display(t, self.names)))
             .collect();
-        let ret = self.sigs[func.id].ret;
+        let ret = self.sigs[func].ret;
         let ret = match self.u.shallow_ty(ret) {
             Ty::Unit => String::new(),
             _ => format!(" -> {}", self.u.display(ret, self.names)),

@@ -354,7 +354,7 @@ impl Validator<'_> {
 
     fn call_ty(&mut self, func: FuncId, args: &[Operand]) -> Option<TypeId> {
         let Some(callee) = self.mir.funcs.get(func) else {
-            self.problem(format!("calls missing function {}", func.id));
+            self.problem(format!("calls missing function {}", func.index()));
             return None;
         };
         // A variadic extern's extra arguments can be anything.

@@ -57,7 +57,7 @@ impl Checker<'_> {
             }
             _ => return self.check_condition_operand(condition),
         };
-        self.exprs[condition.id] = Some(bool);
+        *self.exprs.get_mut(condition) = Some(bool);
         facts
     }
 
@@ -103,7 +103,7 @@ impl Checker<'_> {
         // Equal to `none` means it holds nothing; equal to a value means it holds one.
         let holds_value = equals != against_none;
         let is_optional = |c: &Self, e: Id<Expr>| {
-            c.exprs[e.id].is_some_and(|ty| matches!(c.u.shallow_ty(ty), Ty::Optional(_)))
+            c.exprs[e].is_some_and(|ty| matches!(c.u.shallow_ty(ty), Ty::Optional(_)))
         };
         let optional = match (&self.ast.exprs[*lhs], &self.ast.exprs[*rhs]) {
             (_, Expr::None) => *lhs,
@@ -116,7 +116,7 @@ impl Checker<'_> {
                 _ => return None,
             },
         };
-        let ty = self.exprs[optional.id]?;
+        let ty = self.exprs[optional]?;
         let Ty::Optional(inner) = *self.u.shallow_ty(ty) else {
             return None;
         };

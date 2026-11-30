@@ -82,7 +82,10 @@ impl<'a> Passes<'a> {
         let left_out = targets::check_left_out(&ast, checking);
         self.warnings
             .extend(left_out.into_iter().map(Warning::Unavailable));
-        ast.settle_enum_value_params();
+        // What's checked now: the program, and the standard library with it unless it was
+        // checked before.
+        let from = self.library.map_or(0, |_| ast.unit);
+        ast.settle_enum_value_params(from);
         let (names, mut resolve_errors) = time("resolve", || match self.library {
             Some(library) => som_resolve::resolve_after(&ast, &library.resolved),
             None => som_resolve::resolve(&ast),

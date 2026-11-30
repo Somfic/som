@@ -139,7 +139,7 @@ impl Checker<'_> {
                 while let Some(&up) = parent.get(&at) {
                     path.push(field_name(self, up));
                     at = up;
-                    if self.exprs[up.id].is_some_and(|ty| self.is_copy(ty)) {
+                    if self.exprs[up].is_some_and(|ty| self.is_copy(ty)) {
                         break;
                     }
                 }
@@ -158,9 +158,9 @@ impl Checker<'_> {
                 }
             }
             // Then in the order they're written.
-            kept.sort_by_key(|(_, expr)| expr.id);
+            kept.sort_by_key(|(_, expr)| *expr);
             for (path, expr) in kept {
-                let ty = self.exprs[expr.id].unwrap_or(self.u.table.error);
+                let ty = self.exprs[expr].unwrap_or(self.u.table.error);
                 captures.push(Capture {
                     def,
                     path,
@@ -211,7 +211,7 @@ impl Checker<'_> {
         {
             return false;
         }
-        let Some(mut ty) = self.exprs[object.id] else {
+        let Some(mut ty) = self.exprs[object] else {
             return false;
         };
         if let Ty::Ref { to, .. } = *self.u.shallow_ty(ty) {

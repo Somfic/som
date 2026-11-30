@@ -175,8 +175,12 @@ pub fn load_with(
     // imported headers are cached, in `.build/imports/`).
     let in_std = stdlib::contains(path).then(stdlib::root).flatten();
     loader.root = in_std.map_or_else(|| folder_of(path), Path::to_path_buf);
-    let std_structs = loader.load_std();
-    loader.load_program(path, opened, in_std.is_some(), std_structs);
+    loader.load_std();
+    // The program is a unit of its own, after the standard library's.
+    if in_std.is_none() {
+        loader.ast.start_unit();
+    }
+    loader.load_program(path, opened, in_std.is_some());
     (loader.ast, loader.errors)
 }
 
@@ -207,7 +211,7 @@ pub fn load_on_with(
     let path = program.as_deref().unwrap_or(path);
     let mut loader = Loader::after(std, toolchain, overlay);
     loader.root = folder_of(path);
-    loader.load_program(path, opened, false, std.structs.len());
+    loader.load_program(path, opened, false);
     (loader.ast, loader.errors)
 }
 
@@ -263,7 +267,7 @@ pub fn load_library_on(
     let mut loader = Loader::after(base, toolchain, &HashMap::new());
     loader.root = root.to_path_buf();
     loader.load_module(name.to_string(), folder, nowhere(), name);
-    loader.expand(base.structs.len());
+    loader.expand(true);
     (loader.ast, loader.errors)
 }
 
@@ -283,6 +287,7 @@ impl Loader {
     fn after(base: &Ast, toolchain: &Toolchain, overlay: &HashMap<PathBuf, String>) -> Loader {
         let mut loader = Loader::new(toolchain, overlay);
         loader.ast = base.clone();
+        loader.ast.start_unit();
         loader.ast.precompiled = base.modules.len();
         loader.loaded = base.modules.iter().map(|m| m.name.to_string()).collect();
         loader.imported = loader.loaded.clone();
@@ -292,21 +297,19 @@ impl Loader {
     /// The standard library first, so it's the same nodes, numbered the same, in every
     /// program: it's always there by its full name, `som::io::printf`, without a `use`;
     /// `use som::io;` is for naming what's in it unqualified. Its `@for`s are written out
-    /// before the program is loaded, its nodes all before the program's. Gives how many
-    /// structs it has.
-    fn load_std(&mut self) -> usize {
+    /// before the program is loaded: unit 0, before the program's.
+    fn load_std(&mut self) {
         let root_folder = self.root.clone();
         let std = som_ast::STD_UNIT;
         self.load_module(som_lang::PRELUDE_MODULE.into(), &root_folder, nowhere(), std);
         let errors = som_parser::expand_reflected(&mut self.ast);
         self.errors.extend(errors.into_iter().map(LoadError::Parse));
         targets::decide(&mut self.ast, self.toolchain.target.os());
-        self.ast.structs.len()
     }
 
-    /// The program at `path`, after the standard library (with `std_structs` structs); or
-    /// with `in_std`, an empty one in its folder, as the standard library is the program.
-    fn load_program(&mut self, path: &Path, opened: Option<&Path>, in_std: bool, std_structs: usize) {
+    /// The program at `path`, in the unit started for it after the standard library; or with
+    /// `in_std`, an empty one in its folder, as the standard library is the program.
+    fn load_program(&mut self, path: &Path, opened: Option<&Path>, in_std: bool) {
         let root = self.ast.add_module("", self.root.clone());
         if in_std {
             self.ast.modules[root].unit = som_ast::STD_UNIT.into();
@@ -331,15 +334,17 @@ impl Loader {
                 self.load_module(name.join("::"), folder, nowhere(), &unit);
             }
         }
-        self.expand(std_structs);
+        self.expand(!in_std);
     }
 
-    /// The earlier units' `@for` over a generic `T`, for the structs past the first
-    /// `structs` too; then this unit's own `@for v in Kind { … }`, now that every module, and
-    /// `Kind`, is loaded.
-    fn expand(&mut self, structs: usize) {
-        let errors = som_parser::expand_for_new_structs(&mut self.ast, structs);
-        self.errors.extend(errors.into_iter().map(LoadError::Parse));
+    /// With `new_unit`, the earlier units' `@for` over a generic `T`, for this unit's structs
+    /// too; then this unit's own `@for v in Kind { … }`, now that every module, and `Kind`,
+    /// is loaded.
+    fn expand(&mut self, new_unit: bool) {
+        if new_unit {
+            let errors = som_parser::expand_for_new_structs(&mut self.ast);
+            self.errors.extend(errors.into_iter().map(LoadError::Parse));
+        }
         let errors = som_parser::expand_reflected(&mut self.ast);
         self.errors.extend(errors.into_iter().map(LoadError::Parse));
         targets::decide(&mut self.ast, self.toolchain.target.os());

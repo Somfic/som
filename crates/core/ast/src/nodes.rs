@@ -1,43 +1,61 @@
 use std::ops::Index;
 
-use som_base::{Arena, Id, Span};
+use som_base::{Arena, Id, Span, UnitId};
 
+/// A kind of node, unit by unit as an [`Arena`] keeps them, each with where it's written.
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Nodes<T> {
     nodes: Arena<T>,
-    spans: Vec<Span>,
+    spans: Arena<Span>,
 }
 
 impl<T> Default for Nodes<T> {
     fn default() -> Self {
         Self {
             nodes: Arena::new(),
-            spans: Vec::new(),
+            spans: Arena::new(),
         }
     }
 }
 
 impl<T> Nodes<T> {
     pub fn alloc(&mut self, node: T, span: Span) -> Id<T> {
-        self.spans.push(span);
+        self.spans.alloc(span);
         self.nodes.alloc(node)
     }
 
     pub fn span(&self, id: Id<T>) -> &Span {
-        &self.spans[id.id]
+        &self.spans[Id::in_unit(id.unit(), id.index())]
     }
 
     pub fn replace(&mut self, id: Id<T>, node: T, span: Span) {
         self.nodes[id] = node;
-        self.spans[id.id] = span;
+        self.spans[Id::in_unit(id.unit(), id.index())] = span;
     }
 
     pub fn get_mut(&mut self, id: Id<T>) -> &mut T {
         &mut self.nodes[id]
     }
 
+    /// Every unit's, the earliest unit's first.
     pub fn iter(&self) -> impl Iterator<Item = (Id<T>, &T)> {
         self.nodes.iter_with_ids()
+    }
+
+    /// Unit `unit`'s own.
+    pub fn of_unit(&self, unit: UnitId) -> impl Iterator<Item = (Id<T>, &T)> {
+        self.nodes.unit_with_ids(unit)
+    }
+
+    /// Adds unit `unit`, which nodes are added to from now on.
+    pub fn start_unit(&mut self, unit: UnitId) {
+        self.nodes.start_unit(unit);
+        self.spans.start_unit(unit);
+    }
+
+    /// How many unit `unit` has: the length of a table of its, indexed by id.
+    pub fn slots(&self, unit: UnitId) -> usize {
+        self.nodes.slots_of(unit)
     }
 
     pub fn len(&self) -> usize {

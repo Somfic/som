@@ -280,16 +280,16 @@ pub(crate) fn local_names(mir: &Mir, body: &Body, functions: &HashSet<String>) -
     let mut names = vec![String::new(); body.locals.slots()];
     for (id, local) in body.locals.iter_with_ids() {
         if id == RETURN || temp(id, local) && !callees.contains_key(&id) {
-            names[id.id] = format!("_{}", id.id);
-            taken.insert(names[id.id].clone());
+            names[id.index()] = format!("_{}", id.index());
+            taken.insert(names[id.index()].clone());
         }
     }
     let reserved = |n: &str| functions.contains(n) || n.starts_with("som_");
     for (id, local) in body.locals.iter_with_ids() {
         if let Some(source) = &local.name
-            && names[id.id].is_empty()
+            && names[id.index()].is_empty()
         {
-            names[id.id] = unique(source, "v", &mut taken, reserved);
+            names[id.index()] = unique(source, "v", &mut taken, reserved);
         }
     }
     for (id, local) in body.locals.iter_with_ids() {
@@ -299,7 +299,7 @@ pub(crate) fn local_names(mir: &Mir, body: &Body, functions: &HashSet<String>) -
             // `som::data::Vector::x<f64>` is `x`.
             let callee = callee.split('<').next().unwrap_or(callee);
             let callee = callee.rsplit("::").next().unwrap_or(callee);
-            names[id.id] = unique(&identifier(callee), "v", &mut taken, reserved);
+            names[id.index()] = unique(&identifier(callee), "v", &mut taken, reserved);
         }
     }
     names

@@ -83,7 +83,7 @@ impl Usage {
 
     fn assign(&mut self, mir: &Mir, dest: &Place, rvalue: &Rvalue) {
         if dest.projection.is_empty() {
-            self.assigns[dest.local.id] += 1;
+            self.assigns[dest.local.index()] += 1;
         } else {
             self.read(dest.local, Use::Other);
         }
@@ -155,8 +155,8 @@ impl Usage {
     }
 
     fn read(&mut self, local: Local, as_: Use) {
-        self.reads[local.id] += 1;
-        self.read_as[local.id] = as_;
+        self.reads[local.index()] += 1;
+        self.read_as[local.index()] = as_;
     }
 }
 

@@ -33,7 +33,7 @@ impl Checker<'_> {
                 .collect();
             let fields = impls::Fields {
                 params: self.names.struct_params(id).to_vec(),
-                types: self.records.structs[id.id].clone(),
+                types: self.records.structs[id].clone(),
                 seen,
                 is_enum: s.is_enum(),
             };
@@ -257,7 +257,7 @@ impl Checker<'_> {
                 && let DefKind::Struct(s) = self.names.def(def).kind
             {
                 let subst = self.struct_subst(s, &args);
-                let types = self.records.structs[s.id].clone();
+                let types = self.records.structs[s].clone();
                 for (field, &ty) in self.ast.structs[s].fields.iter().zip(&types) {
                     let ty = impls::substitute(&mut self.u.table, ty, &subst);
                     if !self.is_copy(ty) && !matches!(self.u.get(ty), Ty::Param(_)) {
@@ -388,7 +388,7 @@ impl Checker<'_> {
         };
         let params: Vec<TypeId> = sig.params.iter().map(|&p| normalize(self, p)).collect();
         let ret = normalize(self, sig.ret);
-        let actual = self.sigs[written.id].clone();
+        let actual = self.sigs[written].clone();
         let fits = params.len() == actual.params.len()
             && (params.iter().zip(&actual.params)).all(|(&p, &a)| self.u.unify(p, a).is_ok())
             && self.u.unify(ret, actual.ret).is_ok();
@@ -672,7 +672,7 @@ impl Checker<'_> {
                 // Decided now, if it can be, for the rest of the body to use: `list.sum() as i32`.
                 // Only what the result alone decides: the arguments, not checked yet, decide the
                 // others.
-                let in_params = self.sigs[func.id]
+                let in_params = self.sigs[func]
                     .params
                     .iter()
                     .any(|&p| self.mentions(p, param));

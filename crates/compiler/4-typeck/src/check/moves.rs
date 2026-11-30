@@ -40,7 +40,7 @@ impl Checker<'_> {
             Expr::Var(_) => {
                 if by_value
                     && let Some(def) = self.captured_root(id)
-                    && let Some(ty) = self.exprs[id.id]
+                    && let Some(ty) = self.exprs[id]
                     && !self.is_copy(ty)
                 {
                     self.errors.push(TypeError::CaptureChanged {
@@ -130,7 +130,7 @@ impl Checker<'_> {
                 let takes_self = (self.records.methods.get(&id).copied())
                     .and_then(|def| match self.names.def(def).kind {
                         som_resolve::DefKind::Func(func) => {
-                            self.sigs[func.id].params.first().copied()
+                            self.sigs[func].params.first().copied()
                         }
                         _ => None,
                     })
@@ -251,13 +251,13 @@ impl Checker<'_> {
     }
 
     fn is_reference(&self, id: Id<Expr>) -> bool {
-        self.exprs[id.id].is_some_and(|ty| matches!(self.u.shallow_ty(ty), Ty::Ref { .. }))
+        self.exprs[id].is_some_and(|ty| matches!(self.u.shallow_ty(ty), Ty::Ref { .. }))
     }
 
     /// Only for types that may move because of a type parameter: the borrow checker sees the
     /// rest as they are.
     fn check_move_out(&mut self, id: Id<Expr>) {
-        let Some(ty) = self.exprs[id.id] else {
+        let Some(ty) = self.exprs[id] else {
             return;
         };
         if self.is_copy(ty) || !self.has_type_param(ty) {

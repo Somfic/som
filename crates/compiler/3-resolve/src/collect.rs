@@ -167,7 +167,8 @@ impl<'a> Resolver<'a> {
             .flatten()
             .collect();
         let (mut own, mut std) = (Vec::new(), Vec::new());
-        for (id, func) in ast.funcs.iter().skip(self.from.funcs) {
+        let from = self.from.unit;
+        for (id, func) in ast.funcs.iter().filter(|(id, _)| id.unit() >= from) {
             for event in &func.listens {
                 if &*event.name != som_lang::FAIL_EVENT {
                     self.errors.push(ResolveError::UnknownEvent {
@@ -191,7 +192,7 @@ impl<'a> Resolver<'a> {
             }
         }
         // After the standard library, its listeners are there already.
-        if !own.is_empty() || self.from.funcs == 0 {
+        if !own.is_empty() || self.from.unit == 0 {
             self.names
                 .set_fail_listeners(if own.is_empty() { std } else { own });
         }
@@ -210,7 +211,8 @@ impl<'a> Resolver<'a> {
             .flatten()
             .collect();
         let mut tests = self.names.tests().to_vec();
-        for (id, func) in (ast.funcs.iter().skip(self.from.funcs)).filter(|(_, func)| func.test) {
+        let from = self.from.unit;
+        for (id, func) in (ast.funcs.iter()).filter(|(id, func)| id.unit() >= from && func.test) {
             match methods.contains(&id) || func.in_trait {
                 true => self.errors.push(ResolveError::TestIsMethod {
                     span: func.name.span.clone(),

@@ -63,7 +63,7 @@ impl Checker<'_> {
                 continue;
             }
             // A `Self`, or a `Self?`: `File::open` makes one if it can.
-            let mut ret = self.u.shallow(self.sigs[f.id].ret);
+            let mut ret = self.u.shallow(self.sigs[f].ret);
             if let Ty::Optional(inner) = *self.u.get(ret) {
                 ret = self.u.shallow(inner);
             }

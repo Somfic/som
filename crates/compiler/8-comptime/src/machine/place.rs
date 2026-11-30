@@ -23,7 +23,7 @@ impl Machine<'_, '_> {
             match projection {
                 Projection::Field(i) => loc = self.part(loc, ty, i, span)?,
                 Projection::Index(local) => {
-                    let i = count(&self.frames[frame].locals[local.id], span)?;
+                    let i = count(&self.frames[frame].locals[local.index()], span)?;
                     loc = match in_slice {
                         true => self.step(&loc, i, projected, span)?,
                         false => self.part(loc, ty, i, span)?,
@@ -122,7 +122,7 @@ impl Machine<'_, '_> {
                     .or_else(|_| unsupported("memory holding a value of this type", span))
             }
             Root::Local { frame, local } => {
-                let value = &self.frames[*frame].locals[local.id];
+                let value = &self.frames[*frame].locals[local.index()];
                 let read = self.read_part(value, &loc.path, ty, span)?;
                 // A `*` slot read as something else, holding what came in as a pointer's
                 // bytes: a small value a `dyn` keeps, copied from the heap.
@@ -183,7 +183,7 @@ impl Machine<'_, '_> {
                     _ => value,
                 };
                 let mir = self.mir();
-                let slot = &mut self.frames[frame].locals[local.id];
+                let slot = &mut self.frames[frame].locals[local.index()];
                 write_part(mir, slot, &loc.path, value, span)
             }
             &Root::Heap { alloc, offset } => {

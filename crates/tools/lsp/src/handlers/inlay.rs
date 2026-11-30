@@ -114,7 +114,7 @@ fn optional_condition_hints(a: &Analysis, file: &str) -> Vec<InlayHint> {
             _ => {}
         }
     }
-    conditions.sort_by_key(|e| e.id);
+    conditions.sort_by_key(|e| *e);
     conditions.dedup();
     let mut hints = Vec::new();
     for condition in conditions {

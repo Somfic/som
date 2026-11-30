@@ -294,7 +294,7 @@ impl Checker<'_> {
     /// Reports statement `expr` if its value is thrown away and computing it does nothing
     /// else: `x == 5;`, `a + b;`. A function's result isn't: calling it may be the point.
     fn check_unused(&mut self, expr: Id<Expr>) {
-        let ty = self.exprs[expr.id].map(|t| self.u.shallow(t));
+        let ty = self.exprs[expr].map(|t| self.u.shallow(t));
         if ty.is_none_or(|t| matches!(self.u.get(t), Ty::Unit | Ty::Error)) {
             return;
         }

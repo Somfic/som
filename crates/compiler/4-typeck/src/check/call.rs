@@ -569,7 +569,8 @@ impl Checker<'_> {
     /// Reports a trait's methods sharing a name and taking as many parameters: an
     /// implementation's is matched to the trait's by those alone.
     pub(super) fn check_trait_overloads(&mut self) {
-        for (_, t) in self.ast.traits.iter().skip(self.from.mark.traits) {
+        let from = self.from.unit;
+        for (_, t) in self.ast.traits.iter().filter(|(id, _)| id.unit() >= from) {
             for (i, &m) in t.methods.iter().enumerate() {
                 let Some(&previous) = t.methods[..i].iter().find(|&&p| self.ast.same_method(p, m))
                 else {
@@ -606,7 +607,7 @@ impl Checker<'_> {
                 let alike =
                     |c: &Self, x: TypeId, y: TypeId| c.u.could_fit(x, y) && c.u.could_fit(y, x);
                 let same = funcs[..i].iter().find(|(g, _)| {
-                    let (fs, gs) = (&self.sigs[f.id], &self.sigs[g.id]);
+                    let (fs, gs) = (&self.sigs[*f], &self.sigs[*g]);
                     self.names.type_params(*f).is_empty()
                         && self.names.type_params(*g).is_empty()
                         && fs.params.len() == gs.params.len()
@@ -624,7 +625,7 @@ impl Checker<'_> {
                 // `view(&self)` and `view(&mut self)`: which is called would depend on whether
                 // the caller has a `&mut`, so the one that changes is named apart.
                 let only_mut_differs = funcs[..i].iter().find_map(|&(g, ref previous)| {
-                    let (fs, gs) = (&self.sigs[f.id], &self.sigs[g.id]);
+                    let (fs, gs) = (&self.sigs[*f], &self.sigs[g]);
                     let comparable = self.names.type_params(*f).is_empty()
                         && self.names.type_params(g).is_empty()
                         && fs.params.len() == gs.params.len();

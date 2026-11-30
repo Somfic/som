@@ -45,10 +45,10 @@ impl Translator<'_> {
 fn local_names(body: &som_mir::Body) -> Vec<String> {
     let mut names = vec![String::new(); body.locals.slots()];
     for (local, decl) in body.locals.iter_with_ids() {
-        names[local.id] = match (&decl.name, local == RETURN) {
+        names[local.index()] = match (&decl.name, local == RETURN) {
             (_, true) => "ret".into(),
-            (Some(name), _) => format!("{}_{}", ident(name), local.id),
-            (None, _) => format!("t{}", local.id),
+            (Some(name), _) => format!("{}_{}", ident(name), local.index()),
+            (None, _) => format!("t{}", local.index()),
         };
     }
     names
@@ -80,7 +80,7 @@ impl Body<'_> {
     }
 
     fn name(&self, local: Local) -> &str {
-        &self.names[local.id]
+        &self.names[local.index()]
     }
 
     fn no_gpu(&self, no: NoGpu, what: Option<Message>) -> Problem {
@@ -95,7 +95,7 @@ impl Body<'_> {
         // Locals, each declared once at the top: WGSL has no `StorageLive`.
         let mut lines = Vec::new();
         for (local, decl) in self.body.locals.iter_with_ids() {
-            let is_param = (1..=self.body.arg_count).contains(&local.id);
+            let is_param = (1..=self.body.arg_count).contains(&local.index());
             if is_param
                 || self.aliases.contains_key(&local)
                 || self.constants.contains_key(&local)
@@ -199,7 +199,7 @@ impl Body<'_> {
             lines.push("    for (;;) {".into());
             lines.push(format!("        switch ({NEXT}) {{"));
             for head in heads {
-                lines.push(format!("        case {}u: {{", head.id));
+                lines.push(format!("        case {}u: {{", head.index()));
                 self.chain(t, head, &joined, &ret, &mut lines, "            ")?;
                 lines.push("        }".into());
             }
@@ -332,7 +332,7 @@ impl Body<'_> {
         ret: &Option<String>,
     ) -> Result<String, Problem> {
         Ok(match kind {
-            TerminatorKind::Goto(to) => format!("{NEXT} = {}u; break;", to.id),
+            TerminatorKind::Goto(to) => format!("{NEXT} = {}u; break;", to.index()),
             TerminatorKind::Branch {
                 condition,
                 then,
@@ -341,7 +341,7 @@ impl Body<'_> {
                 let condition = self.operand(t, condition)?;
                 format!(
                     "{NEXT} = select({}u, {}u, {condition}); break;",
-                    otherwise.id, then.id
+                    otherwise.index(), then.index()
                 )
             }
             TerminatorKind::Return => match ret {
@@ -381,7 +381,7 @@ impl Body<'_> {
                     if !matches!(t.mir.types.get(*to), Ty::Slice(_) | Ty::Str) =>
                 {
                     // A `&mut` is a pointer, read through.
-                    let name = &self.names[local.id];
+                    let name = &self.names[local.index()];
                     let alias = match *mutable {
                         true => format!("(*{name})"),
                         false => name.clone(),
@@ -479,7 +479,7 @@ impl Body<'_> {
                     let local = place.local;
                     if !place.projection.is_empty()
                         || !is_ref(t, local)
-                        || (1..=body.arg_count).contains(&local.id)
+                        || (1..=body.arg_count).contains(&local.index())
                     {
                         continue;
                     }
@@ -584,7 +584,7 @@ impl Body<'_> {
             }
         }
         for (local, values) in given {
-            let param = (1..=body.arg_count).contains(&local.id);
+            let param = (1..=body.arg_count).contains(&local.index());
             if local == RETURN || param || changed.contains(&local) {
                 continue;
             }
@@ -746,7 +746,7 @@ impl Body<'_> {
         match snapshot {
             Some(reference) => {
                 let copies = self.snapshots.entry(reference).or_default();
-                let name = format!("{}_i{}", self.names[reference.id], copies.len());
+                let name = format!("{}_i{}", self.names[reference.index()], copies.len());
                 copies.push((name.clone(), index));
                 name
             }

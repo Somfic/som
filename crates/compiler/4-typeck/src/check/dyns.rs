@@ -75,7 +75,7 @@ impl Checker<'_> {
             };
             let name = func.name.name.to_string();
             let at = Some(func.name.span.clone());
-            let sig = &self.sigs[m.id];
+            let sig = &self.sigs[m];
             let receiver = sig.params.first().map(|&p| self.u.get(p).clone());
             let lent =
                 matches!(receiver, Some(Ty::Ref { to, .. }) if *self.u.get(to) == Ty::Param(this));

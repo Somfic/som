@@ -21,7 +21,7 @@ impl Checker<'_> {
             self.records.narrowed_reads.insert(id);
             ty = inner;
         }
-        self.exprs[id.id] = Some(ty);
+        *self.exprs.get_mut(id) = Some(ty);
         ty
     }
 
@@ -84,7 +84,7 @@ impl Checker<'_> {
         }
         if depth > 0 {
             self.records.derefs.insert(object, depth);
-            self.exprs[object.id] = Some(ty);
+            *self.exprs.get_mut(object) = Some(ty);
         }
         ty
     }
@@ -445,7 +445,7 @@ impl Checker<'_> {
         if let Expr::Field { object, field } = &self.ast.exprs[target]
             && self.is_prop(target)
         {
-            let object_ty = self.exprs[object.id].unwrap_or(self.u.table.error);
+            let object_ty = self.exprs[*object].unwrap_or(self.u.table.error);
             self.errors.push(TypeError::AssignToProp {
                 name: field.name.to_string(),
                 span: self.span(target),

@@ -62,8 +62,8 @@ impl<'a> Resolver<'a> {
     /// resolved with it.
     pub(crate) fn resolve_new_copies(&mut self, base: &'a crate::Resolved) {
         let ast = self.ast;
-        let from = self.from.exprs;
-        let new = move |e: Id<Expr>| e.id >= from;
+        let from = self.from.unit;
+        let new = move |e: Id<Expr>| e.unit() >= from;
         for site in &base.names.sites {
             let outer = std::mem::replace(&mut self.cx, crate::Context::at(site));
             // Every copy is the same text: what's wrong was said when the unit was resolved.
@@ -112,7 +112,8 @@ impl<'a> Resolver<'a> {
     /// Nothing names a `@test`: the test runner is what calls it.
     fn check_test_calls(&mut self) {
         let ast = self.ast;
-        for (id, _) in ast.exprs.iter().skip(self.from.exprs) {
+        let from = self.from.unit;
+        for (id, _) in ast.exprs.iter().filter(|(id, _)| id.unit() >= from) {
             let Some(def) = self.names.expr(id) else {
                 continue;
             };
