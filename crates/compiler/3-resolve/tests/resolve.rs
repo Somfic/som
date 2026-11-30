@@ -34,8 +34,6 @@ fn help(error: &ResolveError) -> Option<String> {
         | ResolveError::LibraryNotDeclared { .. }
         | ResolveError::ConstNotKnown { .. }
         | ResolveError::ConstCycle { .. }
-        | ResolveError::UnknownEvent { .. }
-        | ResolveError::ListenerIsMethod { .. }
         | ResolveError::TestIsMethod { .. }
         | ResolveError::TestCalled { .. } => None,
     }

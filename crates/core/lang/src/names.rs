@@ -4,7 +4,6 @@ pub const SELF_VALUE: &str = "self";
 /// What a function gives, as its `@fact` name it.
 pub const RESULT: &str = "result";
 pub const SELF_TYPE: &str = "Self";
-pub const FAIL_EVENT: &str = "fail";
 
 pub const MEM_MODULE: &str = "som::mem";
 /// Next to a program's `main.som`: what building it makes, executables and all.

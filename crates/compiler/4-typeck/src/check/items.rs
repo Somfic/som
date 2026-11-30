@@ -218,7 +218,6 @@ impl Checker<'_> {
         }
         // Once bodies are checked: what a function gives can be what its body is.
         if only.is_none() {
-            self.check_listeners();
             self.check_tests();
         }
         self.current_func = None;
@@ -318,27 +317,6 @@ impl Checker<'_> {
         self.returns = returns;
         self.narrowed = narrowed;
         (self.current_func, self.loop_depth, self.hints) = outer;
-    }
-
-    /// Each `@on fail` function is called with a `&Failure`, and gives nothing back.
-    fn check_listeners(&mut self) {
-        let failure = self.names.lang_struct(som_lang::LangStruct::Failure);
-        for &id in self.names.fail_listeners() {
-            let sig = &self.sigs[id];
-            let takes = matches!(&sig.params[..], [param] if matches!(
-                self.u.table.get(*param),
-                Ty::Ref { mutable: false, to }
-                    if matches!(self.u.table.get(*to), Ty::Struct(def, _) if Some(*def) == failure)
-            ));
-            let ret = self.u.shallow(sig.ret);
-            let gives = matches!(self.u.table.get(ret), Ty::Unit);
-            let func = &self.ast.funcs[id];
-            if !takes || !gives || !func.generics.is_empty() {
-                self.errors.push(TypeError::ListenerSignature {
-                    span: func.name.span.clone(),
-                });
-            }
-        }
     }
 
     /// Each `@test` takes nothing and gives nothing back: the runner calls it with nothing,

@@ -62,7 +62,6 @@ impl<'a> Resolver<'a> {
         if self.from.unit == 0 {
             self.bind_lang_items();
         }
-        self.collect_listeners();
         self.collect_tests();
     }
 
@@ -152,50 +151,6 @@ impl<'a> Resolver<'a> {
             if let Some(def) = find(self, lang.name(), |k| matches!(k, DefKind::Func(_))) {
                 self.names.set_lang_func(lang, def);
             }
-        }
-    }
-
-    /// The functions `@on fail` says are called when the program fails: the program's own,
-    /// in order, or if it has none, the standard library's.
-    fn collect_listeners(&mut self) {
-        let ast = self.ast;
-        let methods: HashSet<Id<Func>> = (ast.modules.iter())
-            .flat_map(|module| &module.items)
-            .filter_map(|item| match item {
-                Item::Impl(block) => Some(block.methods.iter().copied()),
-                _ => None,
-            })
-            .flatten()
-            .collect();
-        let (mut own, mut std) = (Vec::new(), Vec::new());
-        let from = self.from.unit;
-        for (id, func) in ast.funcs.iter().filter(|(id, _)| id.unit() >= from) {
-            for event in &func.listens {
-                if &*event.name != som_lang::FAIL_EVENT {
-                    self.errors.push(ResolveError::UnknownEvent {
-                        name: event.name.to_string(),
-                        span: event.span.clone(),
-                    });
-                    continue;
-                }
-                // Called with what failed, by the program: a function of its own.
-                if methods.contains(&id) || func.in_trait {
-                    self.errors.push(ResolveError::ListenerIsMethod {
-                        span: func.name.span.clone(),
-                    });
-                    continue;
-                }
-                let module = &ast.modules[self.names.def(self.names.func(id)).module].name;
-                match som_lang::is_std_module(module) {
-                    true => std.push(id),
-                    false => own.push(id),
-                }
-            }
-        }
-        // After the standard library, its listeners are there already.
-        if !own.is_empty() || self.from.unit == 0 {
-            self.names
-                .set_fail_listeners(if own.is_empty() { std } else { own });
         }
     }
 

@@ -1,7 +1,7 @@
 //! Building a program's tests, running them, and reading what the runner
 //! (`std/testing.som`) prints: `ok      name` or `FAILED  name (file:line)` for each,
 //! after what the test printed itself. A failure's own line is the standard library's
-//! `on_fail`'s: `failed at main.som:9:5 in subtracts: off by one`, or `reached @unreachable
+//! `print_failure`'s: `failed at main.som:9:5 in subtracts: off by one`, or `reached @unreachable
 //! at main.som:9:5 in pick`.
 
 use std::io::Read;
@@ -16,7 +16,7 @@ use crate::{BuildError, BuildOptions, Failed, Options};
 const PASSED: &str = "ok      ";
 const FAILED: &str = "FAILED  ";
 
-/// What `on_fail` starts a failure's line with.
+/// What `print_failure` starts a failure's line with.
 const FAILED_AT: &str = "failed at ";
 const UNREACHABLE_AT: &str = "reached @unreachable at ";
 
@@ -31,13 +31,13 @@ pub struct Failure {
     /// Everything the test printed, its failure's line among it.
     pub printed: String,
     /// Why, as the failure's line says it: `off by one`. All of its last line when that
-    /// isn't one, as when its own `@on fail` printed something else.
+    /// isn't one.
     pub why: String,
     /// Where, when the failure's line says.
     pub at: Option<FailedAt>,
 }
 
-/// A place in the program, as `on_fail` writes it: the file's name, not its path.
+/// A place in the program, as `print_failure` writes it: the file's name, not its path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FailedAt {
     pub file: String,

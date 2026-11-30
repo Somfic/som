@@ -358,7 +358,7 @@ condition. **Done** (step 15), in rounds (`typecheck_rounds` in the driver):
 2. If nothing's needed, or there are real errors, that's the result.
 3. Otherwise each needed constant is worked out: `som_lower::lower_inits` lowers its
    initializer and only what it runs (lowering's worklist finds methods through traits, drop
-   glue, `@on fail` functions), the borrow checker checks that, and `som_comptime::evaluate`
+   glue), the borrow checker checks that, and `som_comptime::evaluate`
    runs it. If what it runs has a type that isn't known yet (made of another constant still
    to be worked out), it waits for a later round.
 4. Then typeck checks the program again, with them known. A round that works nothing new
@@ -367,7 +367,7 @@ condition. **Done** (step 15), in rounds (`typecheck_rounds` in the driver):
 The prover and lowering use the values worked out (`Typed::const_value`). Rounds were chosen
 over evaluating on demand inside typeck (how Zig and rustc's queries do it): what a
 constant runs is decided by lowering, not typeck, so a typeck-side "what it calls" would miss
-dispatch, drop glue and listeners; and a constant's value feeds back into the whole program's
+dispatch and drop glue; and a constant's value feeds back into the whole program's
 types anyway. A program that needs no computed constant in a type is checked once.
 
 ### 4.4b Calls in types
@@ -695,7 +695,7 @@ parameter is an error (`FieldsBoundMisplaced`).
 - **What macros do that this doesn't** (compile-time code instead of a macro system, like
   Zig): names made from an element (`@ident`, below); calls with any number of arguments
   (`println!`'s; tuples or variadics); new syntax (`html!`, `sql!`: not planned); embedding
-  files (`@embed`, step 9); attributes on items beyond `@on fail` and `@test`.
+  files (`@embed`, step 9); attributes on items beyond `@test`.
 
 - **Where a failure is, when the program runs.** While compiling, an error in the standard
   library is said where the program called into it. When the program runs, `assert`'s
@@ -723,7 +723,6 @@ New entries in `som_lexer::BUILTINS`, so the editor offers them:
 | `@const` | See above | 1 |
 | `@for`, `@if` | See above | 2 |
 | `@fail("why")` | Stops with a message: when the program runs, it says what failed and where; in a `@const`, an error while compiling (`ConstFailed`). Stands for a value of any type, like `@unreachable` | 1 |
-| `@on fail` | On a line above a `fn`: called with a `&Failure` (`message`, `at: Location`, `unreachable`) when the program fails, at `@fail` or `@unreachable`. The program's own listeners are called, in order, instead of the standard library's `print_failure`; it can call that itself. Not called while compiling, where a failure is an error | 1 |
 | `@embed("path")` | A file's bytes (`[u8; _]`) or text (`string`), relative to the source file | 1 |
 | `@variants(E)` | An enum's variants, each with `.name` and `.index` | 3 |
 | `@fields(T)` | A struct's fields, each with `.name` and `.type` | 3 |

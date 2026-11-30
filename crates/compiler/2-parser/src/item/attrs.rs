@@ -1,6 +1,6 @@
-//! `@require`, `@on`, `@test`, `@vertex` and `@fragment`, said of the function below them.
+//! `@require`, `@test`, `@vertex` and `@fragment`, said of the function below them.
 
-use som_ast::{Ident, Where};
+use som_ast::Where;
 use som_base::message::code;
 use som_base::msg;
 use som_lang::{Builtin, Stage};
@@ -17,12 +17,11 @@ impl Parser<'_> {
             || self.at_builtin(Builtin::Effect)
             || self.at_builtin(Builtin::Fact)
             || self.at_builtin(Builtin::Unchanged)
-            || self.at_builtin(Builtin::On)
             || self.at_builtin(Builtin::Test)
             || Stage::ALL.iter().any(|s| self.at_builtin(s.builtin()))
     }
 
-    /// `@require i < self.len`, `@on fail`, `@test`, each line of them: kept for the function
+    /// `@require i < self.len`, `@test`, each line of them: kept for the function
     /// after them, with the `///` comment above them.
     pub(crate) fn parse_wheres(&mut self) {
         if self.wheres.is_empty() {
@@ -30,9 +29,7 @@ impl Parser<'_> {
             self.wheres.start = Some(self.current_span());
         }
         while self.at_where() {
-            let read = if self.at_builtin(Builtin::On) {
-                self.parse_on()
-            } else if self.at_builtin(Builtin::Fact) {
+            let read = if self.at_builtin(Builtin::Fact) {
                 self.parse_fact()
             } else if self.at_builtin(Builtin::Effect) {
                 self.parse_effect()
@@ -58,7 +55,6 @@ impl Parser<'_> {
         if self.at_struct() {
             let only_facts = self.wheres.conditions.is_empty()
                 && self.wheres.effects.is_empty()
-                && self.wheres.listens.is_empty()
                 && !self.wheres.test
                 && self.wheres.stage.is_none();
             if only_facts {
@@ -92,33 +88,12 @@ impl Parser<'_> {
                     ", ",
                     code("@unchanged"),
                     ", ",
-                    code("@on"),
-                    ", ",
                     code("@test"),
                     " and shader stages are for a function"
                 ],
                 msg!["put it on the line above a ", code("fn")],
             );
         }
-    }
-
-    /// `@on fail`: the event's name.
-    fn parse_on(&mut self) -> Option<()> {
-        self.advance();
-        // `fail` is a keyword, and an event's name.
-        let event = match self.at(TokenKind::Fail) {
-            true => {
-                let span = self.current_span();
-                self.advance();
-                Ident {
-                    name: som_lang::FAIL_EVENT.into(),
-                    span,
-                }
-            }
-            false => self.parse_ident("an event, like `fail`")?,
-        };
-        self.wheres.listens.push(event);
-        Some(())
     }
 
     /// `.len`: a property of `self`, as `@effect` and `@unchanged` name one.
@@ -269,7 +244,7 @@ impl Parser<'_> {
         matches!(self.peek_nth(at), TokenKind::Fn | TokenKind::Prop)
     }
 
-    /// The `///` comment, `@require` conditions, `@on` events and `@test` of the function
+    /// The `///` comment, `@require` conditions and `@test` of the function
     /// starting here.
     pub(crate) fn take_wheres(&mut self) -> Attrs {
         let wheres = std::mem::take(&mut self.wheres);
@@ -283,7 +258,6 @@ impl Parser<'_> {
             requires: wheres.conditions,
             ensures: wheres.ensures,
             effects: wheres.effects,
-            listens: wheres.listens,
             test: wheres.test,
             stage: wheres.stage,
         }
@@ -296,7 +270,6 @@ pub(crate) struct Attrs {
     pub requires: Vec<Where>,
     pub ensures: Vec<Where>,
     pub effects: Vec<som_ast::Effect>,
-    pub listens: Vec<Ident>,
     pub test: bool,
     pub stage: Option<Stage>,
 }

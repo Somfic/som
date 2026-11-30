@@ -1,4 +1,4 @@
-use som_ast::{Expr, Id, Ident, Span, Where};
+use som_ast::{Expr, Id, Span, Where};
 
 use crate::Parser;
 
@@ -26,7 +26,7 @@ pub(crate) struct Context {
     pub foreign_semicolons: Vec<Span>,
 }
 
-/// `@require` conditions, `@on` events and `@test` read, for the function after them, with the
+/// `@require` conditions and `@test` read, for the function after them, with the
 /// `///` comment above them and where they start.
 #[derive(Default)]
 pub(crate) struct PendingWheres {
@@ -36,7 +36,6 @@ pub(crate) struct PendingWheres {
     pub effects: Vec<som_ast::Effect>,
     /// `@fact .len <= .mem.capacity`, above a struct.
     pub always: Vec<Id<Expr>>,
-    pub listens: Vec<Ident>,
     pub test: bool,
     /// `@vertex` or `@fragment`.
     pub stage: Option<som_lang::Stage>,
@@ -50,7 +49,6 @@ impl PendingWheres {
             && self.effects.is_empty()
             && self.ensures.is_empty()
             && self.always.is_empty()
-            && self.listens.is_empty()
             && !self.test
             && self.stage.is_none()
     }

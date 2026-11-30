@@ -172,7 +172,6 @@ pub struct Func {
     /// `@effect .len += 1`, `@unchanged .len`: how its `self`'s properties change, for what's
     /// known of them.
     pub effects: Vec<Effect>,
-    pub listens: Vec<Ident>,
     /// `@test`: run by `som test`, and otherwise reached from nothing.
     pub test: bool,
     /// `@vertex`, `@fragment` or `@compute`: a shader, also compiled for the GPU by `gpu::shader(name)`.

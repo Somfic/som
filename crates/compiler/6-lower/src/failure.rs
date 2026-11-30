@@ -9,8 +9,8 @@ use super::{FnBuilder, Lowerer};
 const FAILED: &str = "som::failed";
 
 impl Lowerer<'_> {
-    /// What `@fail` and `@unreachable` call with a `Failure`: each of the program's `@on fail`
-    /// functions, in order, then the standard library's `halt`.
+    /// What `@fail` and `@unreachable` call with a `Failure`: the standard library's
+    /// `print_failure`, then its `halt`.
     pub(super) fn failed(&mut self) -> Option<FuncId> {
         if let Some(failed) = self.failed {
             return failed;
@@ -22,6 +22,9 @@ impl Lowerer<'_> {
 
     fn make_failed(&mut self) -> Option<FuncId> {
         let def = self.names.lang_struct(LangStruct::Failure)?;
+        let DefKind::Func(print) = self.names.def(self.names.lang_func(LangFunc::PrintFailure)?).kind else {
+            return None;
+        };
         let DefKind::Func(halt) = self.names.def(self.names.lang_func(LangFunc::Halt)?).kind else {
             return None;
         };
@@ -35,20 +38,18 @@ impl Lowerer<'_> {
         let function = internal_function(FAILED.into(), vec![failure], unit, span.clone());
         let id = self.mir.funcs.alloc(function);
         self.mir.fail = Some(id);
-        let listeners: Vec<FuncId> = (self.names.fail_listeners().to_vec().into_iter())
-            .map(|listener| self.instance(listener, Vec::new()))
-            .collect();
+        let print = self.instance(print, Vec::new());
         let halt = self.instance(halt, Vec::new());
-        let body = failed_body([unit, failure, by_ref], &listeners, halt, span);
+        let body = failed_body([unit, failure, by_ref], print, halt, span);
         self.mir.funcs[id].body = Some(body);
         Some(id)
     }
 }
 
-/// `listener(&failure)` for each listener, then `halt()`.
+/// `print(&failure)`, then `halt()`.
 fn failed_body(
     [unit, failure, by_ref]: [TypeId; 3],
-    listeners: &[FuncId],
+    print: FuncId,
     halt: FuncId,
     span: Span,
 ) -> Body {
@@ -69,24 +70,22 @@ fn failed_body(
         reads: Vec::new(),
     };
     let mut stmts = Vec::new();
-    for &listener in listeners {
-        let reference = local(&mut locals, by_ref, None);
-        stmts.push(statement(StatementKind::Assign(
-            Place::local(reference),
-            Rvalue::Ref {
-                mutable: false,
-                place: Place::local(param),
-            },
-        )));
-        let called = local(&mut locals, unit, None);
-        stmts.push(statement(StatementKind::Assign(
-            Place::local(called),
-            Rvalue::Call {
-                func: listener,
-                args: vec![Operand::Copy(Place::local(reference))],
-            },
-        )));
-    }
+    let reference = local(&mut locals, by_ref, None);
+    stmts.push(statement(StatementKind::Assign(
+        Place::local(reference),
+        Rvalue::Ref {
+            mutable: false,
+            place: Place::local(param),
+        },
+    )));
+    let called = local(&mut locals, unit, None);
+    stmts.push(statement(StatementKind::Assign(
+        Place::local(called),
+        Rvalue::Call {
+            func: print,
+            args: vec![Operand::Copy(Place::local(reference))],
+        },
+    )));
     let halted = local(&mut locals, unit, None);
     stmts.push(statement(StatementKind::Assign(
         Place::local(halted),
@@ -117,7 +116,7 @@ fn constant(kind: ConstKind, ty: TypeId) -> Operand {
 }
 
 impl FnBuilder<'_, '_> {
-    /// Tells the program's `@on fail` functions what failed, `message` (`None` for
+    /// Tells `print_failure` what failed, `message` (`None` for
     /// `@unreachable`), and where, then stops the program.
     pub(super) fn fail(&mut self, message: Option<Operand>, span: Span) {
         if let Some(failed) = self.l.failed()

@@ -18,7 +18,7 @@ pub struct Location {
 
 impl Copy for Location {}
 
-@on fail pub fn on_fail(failure: &Failure) {
+pub fn print_failure(failure: &Failure) {
     let at = "{failure.at.file}:{failure.at.line}:{failure.at.column} in {failure.at.function}";
     let text = "reached @unreachable at {at}" if failure.unreachable else "failed at {at}: {failure.message}";
     c::printf("%s\n", text.c_str);
