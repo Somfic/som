@@ -1,5 +1,5 @@
-version 0.5.1
-source builtins.som 844dcabd8c95d184
+version 0.6.0
+source builtins.som 3c54fbe56965cda1
 source data/array.som 224d5fa7904f7a1e
 source data/char.som 6c299e76435850be
 source data/color.som 012a0a7ab493d82a
@@ -48,7 +48,7 @@ pub const WEB: bool
 pub const GPU: bool
 pub struct Failure { pub message: string, pub at: Location, pub unreachable: bool }
 pub struct Location { pub file: cstr, pub line: u32, pub column: u32, pub function: cstr }
-pub fn on_fail(failure: &Failure)
+pub fn print_failure(failure: &Failure)
 pub fn assert_eq<T: Eq>(actual: T, expected: T)
 pub fn assert_eq<T: Eq>(actual: T, expected: T, error_message: string)
 pub fn assert(predicate: bool)
