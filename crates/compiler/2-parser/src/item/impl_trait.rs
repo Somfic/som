@@ -348,7 +348,6 @@ impl Parser<'_> {
             requires,
             ensures,
             effects,
-            listens,
             test,
             stage,
         } = self.take_wheres();
@@ -427,7 +426,6 @@ impl Parser<'_> {
             requires,
             ensures,
             effects,
-            listens,
             test,
             stage,
             when: self.when.conditions.clone(),

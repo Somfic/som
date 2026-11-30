@@ -151,6 +151,8 @@ named_enum! {
 named_enum! {
     pub enum LangFunc {
         Halt = "halt",
+        /// Says what failed and where, when the program fails: before it halts.
+        PrintFailure = "print_failure",
         ShareOptional = "share_optional",
         TestStart = "test_start",
         TestPassed = "test_passed",

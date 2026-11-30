@@ -276,14 +276,6 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 ])
                 .with_fix(Fix::replace(msg!["take nothing"], span.clone(), ""))
         }
-        TypeError::ListenerSignature { span } => {
-            Diagnostic::error(msg!["an ", code("@on fail"), " function takes what failed"])
-                .with_label(Label::primary(
-                    span.clone(),
-                    "called when the program fails",
-                ))
-                .with_hint(msg!["write it ", code("fn name(failure: &Failure)")])
-        }
         TypeError::TestSignature { span } => Diagnostic::error(msg![
             "a ",
             code("@test"),

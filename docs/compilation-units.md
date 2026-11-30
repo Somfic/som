@@ -42,13 +42,12 @@ wgpu's part is 9.3 MB, against 3.5 MB for all of std. Most of it is wgpu's own: 
 - [ ] Write only the types past std's in a part's type table. Every session's table begins with std's, and `take_in` already skips them on reading.
 - [ ] Consider caching header bindings once per header and system, rather than per program's `.build/imports`.
 
-## Behaviour to settle
+## Tested
 
-Three cases changed or are untested. None shows up in the corpus or the examples.
+`crates/driver/tests/units.rs` checks programs after libraries, found through `$SOM_PATH`.
 
-- [ ] **Fail listeners.** A library's fail listeners are now added to std's, where before the last unit with any replaced them. Decide which is meant, and test a library that defines one.
-- [ ] **Arithmetic in types across siblings.** A type like `N * M` is kept in a normal form whose terms are sorted by type id. When two sibling libraries' types meet in one session, `take_in` puts them in normal form again. Add a corpus case where two libraries' value-parameter arithmetic meets in the program.
-- [ ] **Writes to an earlier unit** are found only at run time: an arena panics when an earlier unit's shared part is written. Add a test checking a program after two libraries, so a pass that still writes into an earlier unit (as `settle_enum_value_params` did) fails in CI, not in a user's build.
+- [x] **Arithmetic in types across siblings.** A type like `N * M` is kept in a normal form whose terms are sorted by type id. When two sibling libraries' types meet in one session, `take_in` puts them in normal form again. Two libraries that don't use each other write `A * B` over their own parameters, and the program has them meet.
+- [x] **Writes to an earlier unit** are found only at run time: an arena panics when an earlier unit's shared part is written. A program is checked after two libraries that use a third, and again with every part read as saved, so a pass that still writes into an earlier unit (as `settle_enum_value_params` did) fails in CI, not in a user's build.
 
 ## Follow-ups
 

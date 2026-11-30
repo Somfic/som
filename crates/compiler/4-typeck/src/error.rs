@@ -196,10 +196,6 @@ pub enum TypeError {
     TypeNotCompared {
         span: Span,
     },
-    /// A listener takes a `&Failure` and gives nothing back.
-    ListenerSignature {
-        span: Span,
-    },
     /// A `@test` takes nothing, gives nothing back, and isn't generic.
     TestSignature {
         span: Span,
@@ -820,7 +816,6 @@ impl TypeError {
             | TypeError::NeedsOut { .. }
             | TypeError::MainReturns { .. }
             | TypeError::MainParams { .. }
-            | TypeError::ListenerSignature { .. }
             | TypeError::TestSignature { .. }
             | TypeError::ConstructHandle { .. }
             | TypeError::NotInEveryVariant { .. } => calls::diagnostic(self),

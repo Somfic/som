@@ -4,7 +4,6 @@ named_enum! {
     pub enum Builtin {
         Unreachable = "@unreachable",
         Fail = "@fail",
-        On = "@on",
         Test = "@test",
         For = "@for",
         If = "@if",
@@ -38,12 +37,6 @@ impl Builtin {
                 "Stops with a message: `@fail(\"no room\")`. When the program runs, it says what \
                  failed and where, then stops it; in a `@const`, it's an error while compiling. \
                  Like `@unreachable`, it stands for a value of whatever type is expected there."
-            }
-            Builtin::On => {
-                "On a line above a function: an event it's called on. `@on fail`: when the \
-                 program fails, at `@fail` or `@unreachable`, with a `&Failure` saying what and \
-                 where. The program's own listeners are called instead of the standard \
-                 library's printer."
             }
             Builtin::Test => {
                 "On a line above a function: a test, run by `som test` and left out of the \

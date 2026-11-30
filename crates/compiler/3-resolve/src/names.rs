@@ -248,8 +248,6 @@ pub struct Names {
     called_through: HashMap<Id<Expr>, DefId>,
     #[units(keep)]
     lang: LangItems,
-    /// The functions called when the program fails (see `fail_listeners`).
-    fail_listeners: Vec<Id<Func>>,
     /// The `@test` functions, in the order they're written.
     tests: Vec<Id<Func>>,
     /// Patterns → the name they bind, or the variant a qualified one names. A bare variant
@@ -304,7 +302,6 @@ impl Names {
             projection_bases: HashMap::new(),
             called_through: HashMap::new(),
             lang: LangItems::default(),
-            fail_listeners: Vec::new(),
             tests: Vec::new(),
             patterns: PerId::default(),
             primitives: HashMap::new(),
@@ -422,10 +419,6 @@ impl Names {
 
     pub(crate) fn set_lang_func(&mut self, lang: LangFunc, def: DefId) {
         self.lang.funcs.insert(lang, def);
-    }
-
-    pub(crate) fn set_fail_listeners(&mut self, listeners: Vec<Id<Func>>) {
-        self.fail_listeners = listeners;
     }
 
     pub(crate) fn set_tests(&mut self, tests: Vec<Id<Func>>) {
@@ -806,12 +799,6 @@ impl Names {
 
     pub fn lang_func(&self, lang: LangFunc) -> Option<DefId> {
         self.lang.funcs.get(&lang).copied()
-    }
-
-    /// What's called, in order, when the program fails: its own `@on fail` functions, or if
-    /// it has none, the standard library's.
-    pub fn fail_listeners(&self) -> &[Id<Func>] {
-        &self.fail_listeners
     }
 
     /// Every `@test` function, the standard library's too, in the order they're written.
