@@ -662,7 +662,7 @@ impl Checker<'_> {
         }
         let base = keep.then(|| {
             self.u.settle_defaults();
-            self.to_base()
+            self.to_base().finished()
         });
 
         let checked = std::mem::take(&mut self.exprs);

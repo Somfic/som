@@ -312,6 +312,11 @@ impl Default for TypeTable {
 }
 
 impl TypeTable {
+    /// Every type it has, by id, in the order they were made.
+    pub fn ids(&self) -> Vec<TypeId> {
+        self.tys.iter_with_ids().map(|(id, _)| id).collect()
+    }
+
     /// The id of `ty`, if it's been made.
     pub fn find(&self, ty: &Ty) -> Option<TypeId> {
         self.ids.get(ty).copied()
