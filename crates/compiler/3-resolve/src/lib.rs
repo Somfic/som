@@ -22,7 +22,8 @@ pub use consts::const_runs_code;
 pub use error::ResolveError;
 pub use names::{Def, DefId, DefKind, ImplDef, Names};
 
-use som_ast::{Ast, Ident, Item, UnitId};
+use som_ast::{Ast, Ident, Item, Module, ModuleId, UnitId};
+use som_base::PerId;
 use som_base::message::{self, Part};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -38,16 +39,15 @@ pub fn resolve(ast: &Ast) -> (Names, Vec<ResolveError>) {
 pub struct Resolved {
     pub names: Names,
     modules: Modules,
-    /// What's after it: the next unit, and the next module.
+    /// What's after it: the next unit.
     next: From,
 }
 
-/// What's resolved now: the units from `unit` on, and the modules from `modules` on. What's
-/// before was resolved before, unit by unit.
+/// What's resolved now: the units from `unit` on. What's before was resolved before, unit by
+/// unit.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Default)]
 struct From {
     unit: UnitId,
-    modules: usize,
 }
 
 /// Resolves every name in `ast`, keeping what's needed to resolve more after it.
@@ -78,9 +78,9 @@ pub fn resolve_unit_after<'a>(ast: &'a Ast, base: &'a Resolved) -> (Resolved, Ve
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub(crate) struct Site {
     pub of: SiteOf,
-    module: usize,
+    module: ModuleId,
     scopes: Vec<Vec<(Box<str>, DefId)>>,
-    block_imports: Vec<(usize, usize)>,
+    block_imports: Vec<(usize, ModuleId)>,
     type_params: Vec<(Box<str>, DefId)>,
     block_types: Vec<(Box<str>, DefId)>,
     owner: Option<DefId>,
@@ -143,7 +143,7 @@ impl<'a> Context<'a> {
 
 impl<'a> Resolver<'a> {
     fn new(ast: &'a Ast, names: Names, mut modules: Modules, from: From) -> Self {
-        modules.grow(ast, from.modules);
+        modules.grow(ast, from.unit);
         Resolver {
             ast,
             names,
@@ -168,7 +168,6 @@ impl<'a> Resolver<'a> {
             modules: self.modules,
             next: From {
                 unit: self.ast.unit + 1,
-                modules: self.ast.modules.len(),
             },
         };
         (resolved, self.errors)
@@ -197,32 +196,32 @@ impl Expect {
     }
 }
 
-/// What's known about each module, by index into `ast.modules`. Owned, so it's kept with
-/// [`Resolved`] for a program resolved after the standard library.
+/// What's known about each module, kept unit by unit. Owned, so it's kept with [`Resolved`] for
+/// a unit resolved after it.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
 struct Modules {
-    by_name: HashMap<Box<str>, usize>,
+    by_name: HashMap<Box<str>, ModuleId>,
     /// Its functions, structs, traits, aliases and constants, by name.
-    items: Vec<HashMap<Box<str>, DefId>>,
+    items: PerId<Module, HashMap<Box<str>, DefId>>,
     /// The modules it `use`s, in order.
-    imports: Vec<Vec<usize>>,
+    imports: PerId<Module, Vec<ModuleId>>,
     /// The modules it `pub use`s: seen, wherever it is, as if their items were its own.
-    reexports: Vec<Vec<usize>>,
+    reexports: PerId<Module, Vec<ModuleId>>,
     /// Its enums' variant names. A bare name in a pattern that's one of those, here or in a
     /// module this one uses, is that variant rather than a new binding.
-    variant_names: Vec<HashSet<Box<str>>>,
+    variant_names: PerId<Module, HashSet<Box<str>>>,
     /// Libraries' modules → the library: `c` for `c::puts`.
-    libraries: HashMap<usize, Box<str>>,
+    libraries: HashMap<ModuleId, Box<str>>,
     /// The libraries' modules it has an `extern` for, which it can name.
-    declared: Vec<HashSet<usize>>,
+    declared: PerId<Module, HashSet<ModuleId>>,
 }
 
 impl Modules {
     /// `modules`, each followed by what it passes on through `pub use`, and what those pass
     /// on, each once: a module passing on one that passes it back stops there.
-    fn with_reexports(&self, modules: impl Iterator<Item = usize>) -> Vec<usize> {
+    fn with_reexports(&self, modules: impl Iterator<Item = ModuleId>) -> Vec<ModuleId> {
         let mut seen = Vec::new();
-        let mut todo: Vec<usize> = modules.collect();
+        let mut todo: Vec<ModuleId> = modules.collect();
         todo.reverse();
         while let Some(m) = todo.pop() {
             if seen.contains(&m) {
@@ -234,16 +233,19 @@ impl Modules {
         seen
     }
 
-    /// Room for the modules from `from` on, which it now knows the libraries of.
-    fn grow(&mut self, ast: &Ast, from: usize) {
-        let count = ast.modules.len();
-        self.items.resize(count, HashMap::new());
-        self.imports.resize(count, Vec::new());
-        self.reexports.resize(count, Vec::new());
-        self.variant_names.resize(count, HashSet::new());
-        self.declared.resize(count, HashSet::new());
+    /// Room for the modules of the units from `from` on, which it now knows the libraries of.
+    fn grow(&mut self, ast: &Ast, from: UnitId) {
+        for unit in from..=ast.unit {
+            let count = ast.modules.slots_of(unit);
+            self.items.grow(unit, count);
+            self.imports.grow(unit, count);
+            self.reexports.grow(unit, count);
+            self.variant_names.grow(unit, count);
+            self.declared.grow(unit, count);
+        }
         // A library's module, `c`, is named only where its `extern "c"` is written.
-        for (m, module) in ast.modules.iter().enumerate().skip(from) {
+        let modules = ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from);
+        for (m, module) in modules {
             for item in &module.items {
                 if let Item::Extern(block) = item
                     && let (Some(library), Some(lib)) = (&block.library, block.module)
@@ -259,12 +261,12 @@ impl Modules {
 /// Where the code being resolved is: what's in scope there.
 #[derive(Default)]
 struct Context<'a> {
-    module: usize,
+    module: ModuleId,
     /// Local scopes of the function being resolved, innermost last.
     scopes: Vec<HashMap<&'a str, DefId>>,
     /// The modules `use`d inside the blocks being resolved, with how many scopes deep each
     /// `use` is: gone when its block ends.
-    block_imports: Vec<(usize, usize)>,
+    block_imports: Vec<(usize, ModuleId)>,
     type_params: Vec<(&'a str, DefId)>,
     /// Types named inside a trait or impl block besides its parameters: `Self`, and its
     /// associated types.
@@ -293,7 +295,7 @@ struct Resolver<'a> {
 }
 
 impl<'a> Resolver<'a> {
-    fn define_at(&mut self, name: &Ident, kind: DefKind, module: usize) -> DefId {
+    fn define_at(&mut self, name: &Ident, kind: DefKind, module: ModuleId) -> DefId {
         self.names
             .define(&name.name, kind, name.span.clone(), module)
     }

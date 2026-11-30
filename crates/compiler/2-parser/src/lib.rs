@@ -33,7 +33,7 @@ pub fn parse(source: Arc<Source>) -> (Ast, Vec<ParseError>) {
 }
 
 /// Parses one source file, adding its items to an existing module of `ast`.
-pub fn parse_file(source: Arc<Source>, ast: &mut Ast, module: usize) -> Vec<ParseError> {
+pub fn parse_file(source: Arc<Source>, ast: &mut Ast, module: som_ast::ModuleId) -> Vec<ParseError> {
     ast.modules[module].files.push(source.clone());
     let mut parser = Parser::new(lex(source), ast, module);
     parser.report_foreign_comments();
@@ -46,7 +46,7 @@ struct Parser<'a> {
     tokens: Vec<Token>,
     pos: usize,
     ast: &'a mut Ast,
-    module: usize,
+    module: som_ast::ModuleId,
     errors: Vec<ParseError>,
     /// After an error, until a token is taken as expected: what's wrong meanwhile is likely
     /// the first error's echo, so it isn't reported.
@@ -65,7 +65,7 @@ struct Parser<'a> {
 
 impl<'a> Parser<'a> {
     /// `tokens` end in an `Eof`.
-    fn new(tokens: Vec<Token>, ast: &'a mut Ast, module: usize) -> Self {
+    fn new(tokens: Vec<Token>, ast: &'a mut Ast, module: som_ast::ModuleId) -> Self {
         Parser {
             tokens,
             pos: 0,

@@ -85,7 +85,7 @@ pub struct Extern {
     pub use_module: bool,
     /// Set while loading, when it's not the one the block is written in: a library's
     /// functions go in a module named after it (`raylib::InitWindow`).
-    pub module: Option<usize>,
+    pub module: Option<crate::ModuleId>,
     pub funcs: Vec<Id<Func>>,
 }
 

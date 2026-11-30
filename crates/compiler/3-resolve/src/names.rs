@@ -1,4 +1,5 @@
 use som_ast::{Ast, Expr, Func, Id, Pattern, Span, Stmt, Struct, Trait, TypeExpr, UnitId};
+use som_ast::ModuleId;
 use som_base::{Arena, PerId};
 use som_lang::{LangFunc, LangStruct, LangTrait};
 use std::collections::HashMap;
@@ -134,13 +135,13 @@ pub struct Def {
     pub kind: DefKind,
     pub span: Span,
     /// Index into `Ast::modules` of the module this is defined in.
-    pub module: usize,
+    pub module: ModuleId,
 }
 
 /// An `impl` block, by its index in `Names::impls`.
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct ImplDef {
-    pub module: usize,
+    pub module: ModuleId,
     pub trait_: Option<DefId>,
     pub owner: Option<DefId>,
     /// Its generic parameters, as its target and associated types use them: `ImplParam`s.
@@ -433,7 +434,7 @@ impl Names {
         *self.patterns.get_mut(pattern) = Some(def);
     }
 
-    pub(crate) fn define(&mut self, name: &str, kind: DefKind, span: Span, module: usize) -> DefId {
+    pub(crate) fn define(&mut self, name: &str, kind: DefKind, span: Span, module: ModuleId) -> DefId {
         self.defs.alloc(Def {
             name: name.into(),
             kind,
@@ -892,7 +893,7 @@ impl Names {
         &mut self,
         primitive: som_ast::Primitive,
         span: som_base::Span,
-        module: usize,
+        module: ModuleId,
     ) -> DefId {
         if let Some(&def) = self.primitives.get(&primitive) {
             return def;

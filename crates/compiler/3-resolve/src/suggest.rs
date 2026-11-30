@@ -1,7 +1,7 @@
 //! What's said when a name isn't found: a close match, a `use`, or som's way of writing what
 //! another language's name was for.
 
-use som_ast::{Expr, Id, Ident, Path};
+use som_ast::{Expr, Id, Ident, ModuleId, Path};
 use som_base::diagnostics::{closest_match, snake_case};
 use som_base::foreign;
 use som_base::message::{self, Message, code};
@@ -169,8 +169,9 @@ impl Resolver<'_> {
     ) -> Option<Hint> {
         let snake = snake_case(name);
         // Those named here already, the prelude's among them, aren't ones to import.
-        let visible: Vec<usize> = self.visible_modules().collect();
-        let (module, found) = (self.ast.modules.iter().zip(&self.modules.items).enumerate())
+        let visible: Vec<ModuleId> = self.visible_modules().collect();
+        let (module, found) = (self.ast.modules.iter_with_ids())
+            .map(|(index, module)| (index, (module, &self.modules.items[index])))
             .filter(|&(index, (module, _))| !module.name.is_empty() && !visible.contains(&index))
             .find_map(|(index, (module, items))| {
                 [name, snake.as_str()]
@@ -206,7 +207,7 @@ impl Resolver<'_> {
     /// hasn't asked for it: anything of `som::c` or a library's module, or an `extern`
     /// function. C's `printf` or `EOF` isn't what's meant where `som::c` isn't imported, nor
     /// WGSL's `sin` by `sin`.
-    fn hidden_foreign(&self, def: DefId, module: usize) -> bool {
+    fn hidden_foreign(&self, def: DefId, module: ModuleId) -> bool {
         if self.modules.declared[self.cx.module].contains(&module) {
             return false;
         }
@@ -337,7 +338,7 @@ impl Resolver<'_> {
         if self.lookup(name, Expect::Func).is_some() {
             return None;
         }
-        let m = (self.modules.items.iter().enumerate())
+        let m = (self.modules.items.iter())
             .find(|(m, items)| {
                 *m != self.cx.module && items.get(name).is_some_and(|&d| self.fits(d, Expect::Func))
             })

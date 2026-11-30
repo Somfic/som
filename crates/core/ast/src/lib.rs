@@ -18,7 +18,7 @@ pub use nodes::Nodes;
 pub use ty::*;
 pub use walk::Child;
 
-pub use som_base::{Id, Source, Span, UnitId};
+pub use som_base::{Arena, Id, Source, Span, UnitId};
 
 use std::collections::HashSet;
 use std::fmt::Display;
@@ -33,7 +33,7 @@ pub struct Ast {
     /// The unit being compiled: the nodes added now are its, numbered within it. The earlier
     /// units' are only read.
     pub unit: UnitId,
-    pub modules: Vec<Module>,
+    pub modules: Arena<Module>,
     pub funcs: Nodes<Func>,
     pub structs: Nodes<Struct>,
     pub exprs: Nodes<Expr>,
@@ -65,10 +65,9 @@ pub struct Ast {
     /// Not written with the rest: made again for the system when it's read.
     #[serde(skip)]
     pub system: Option<SystemCondition>,
-    /// How many of its first modules were checked as units of their own before the program
-    /// was loaded after them: the standard library's and the libraries'. See
-    /// [`Ast::is_precompiled`].
-    pub precompiled: usize,
+    /// The units before this one were checked on their own before the program was loaded after
+    /// them: the standard library and the libraries. See [`Ast::is_precompiled`].
+    pub precompiled: UnitId,
     /// Written out once every module is loaded (`som_parser::expand_reflected`).
     pub reflected: Vec<Reflected>,
     /// Those over a generic `T`, kept once written out: a unit loaded later adds its own
@@ -101,7 +100,7 @@ pub struct PerType {
 /// a struct's fields.
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Reflected {
-    pub module: usize,
+    pub module: ModuleId,
     /// `v`, or `(i, v)`.
     pub names: Vec<Ident>,
     pub of: Path,
@@ -146,24 +145,10 @@ pub struct Module {
     /// What it's compiled as part of: [`STD_UNIT`] for the standard library, a library's
     /// name for one of its modules, and empty for the program's own.
     pub unit: Box<str>,
-    /// The unit it was loaded in, which its items are numbered in.
-    pub loaded_in: UnitId,
 }
 
-/// How far each of an [`Ast`]'s arenas reached at some point: what was there then has ids
-/// below these. The standard library's nodes, loaded first, are those below its mark.
-#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Mark {
-    pub modules: usize,
-    pub funcs: usize,
-    pub structs: usize,
-    pub exprs: usize,
-    pub stmts: usize,
-    pub types: usize,
-    pub patterns: usize,
-    pub traits: usize,
-    pub consts: usize,
-}
+/// A module: which unit loaded it, and which of its modules it is.
+pub type ModuleId = Id<Module>;
 
 /// The [`Module::unit`] of the standard library's modules, and of the built-in types.
 pub const STD_UNIT: &str = "som";
@@ -226,12 +211,17 @@ impl Ast {
         for id in traits {
             settle(&mut self.traits.get_mut(id).generics);
         }
-        let modules = self.modules.iter_mut().filter(|m| m.loaded_in >= from);
-        for item in modules.flat_map(|m| &mut m.items) {
-            match item {
-                Item::Impl(block) => settle(&mut block.generics),
-                Item::Alias(alias) => settle(&mut alias.generics),
-                _ => {}
+        let modules: Vec<ModuleId> = (self.modules.iter_with_ids())
+            .filter(|(id, _)| id.unit() >= from)
+            .map(|(id, _)| id)
+            .collect();
+        for id in modules {
+            for item in &mut self.modules[id].items {
+                match item {
+                    Item::Impl(block) => settle(&mut block.generics),
+                    Item::Alias(alias) => settle(&mut alias.generics),
+                    _ => {}
+                }
             }
         }
     }
@@ -244,22 +234,20 @@ impl Ast {
         a.name.name == b.name.name && a.prop == b.prop && a.params.len() == b.params.len()
     }
 
-    pub fn add_module(&mut self, name: impl Into<Box<str>>, path: PathBuf) -> usize {
-        self.modules.push(Module {
+    pub fn add_module(&mut self, name: impl Into<Box<str>>, path: PathBuf) -> ModuleId {
+        self.modules.alloc(Module {
             name: name.into(),
             path,
             items: Vec::new(),
             files: Vec::new(),
             block_uses: Vec::new(),
             unit: "".into(),
-            loaded_in: self.unit,
-        });
-        self.modules.len() - 1
+        })
     }
 
     /// Starts the next unit, after the ones it has: the nodes added from now on are its.
     pub fn start_unit(&mut self) -> UnitId {
-        let unit = self.funcs_units() as UnitId;
+        let unit = self.unit + 1;
         self.unit = unit;
         self.funcs.start_unit(unit);
         self.structs.start_unit(unit);
@@ -269,43 +257,29 @@ impl Ast {
         self.patterns.start_unit(unit);
         self.traits.start_unit(unit);
         self.consts.start_unit(unit);
+        self.modules.start_unit(unit);
         unit
     }
 
-    /// How many units it has nodes of, the one being compiled among them.
-    fn funcs_units(&self) -> usize {
-        self.unit as usize + 1
-    }
-
-    /// Where each arena reaches now.
-    pub fn mark(&self) -> Mark {
-        Mark {
-            modules: self.modules.len(),
-            funcs: self.funcs.len(),
-            structs: self.structs.len(),
-            exprs: self.exprs.len(),
-            stmts: self.stmts.len(),
-            types: self.types.len(),
-            patterns: self.patterns.len(),
-            traits: self.traits.len(),
-            consts: self.consts.len(),
-        }
+    /// The first module `which` holds for.
+    pub fn module_where(&self, which: impl Fn(&Module) -> bool) -> Option<ModuleId> {
+        (self.modules.iter_with_ids()).find_map(|(id, m)| which(m).then_some(id))
     }
 
     /// The program's own top module: the one with no name. The standard library is loaded
     /// before it, so it isn't the first.
-    pub fn root_module(&self) -> usize {
-        (self.modules.iter())
-            .position(|m| m.name.is_empty())
-            .unwrap_or(0)
+    pub fn root_module(&self) -> ModuleId {
+        (self.modules.iter_with_ids())
+            .find(|(_, m)| m.name.is_empty())
+            .map_or(Id::new(0), |(id, _)| id)
     }
 
     /// Whether `module` is part of a unit checked before the program, on its own: the
     /// standard library, unless it's the program, and the libraries the program was loaded
     /// after. Only what the program reaches of it is lowered, and none of it proven or
     /// borrow-checked again.
-    pub fn is_precompiled(&self, module: usize) -> bool {
-        module < self.precompiled
+    pub fn is_precompiled(&self, module: ModuleId) -> bool {
+        module.unit() < self.precompiled
             || (*self.modules[module].unit == *STD_UNIT
                 && *self.modules[self.root_module()].unit != *STD_UNIT)
     }

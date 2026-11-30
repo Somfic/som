@@ -79,7 +79,7 @@ impl Checker<'_> {
             self.impls.param_bounds.insert(param, traits);
         }
         // Each impl block's module, in the order `impl_blocks` gives them.
-        let modules: Vec<usize> = (ast.modules.iter().enumerate())
+        let modules: Vec<som_ast::ModuleId> = (ast.modules.iter_with_ids())
             .flat_map(|(m, module)| {
                 module
                     .items

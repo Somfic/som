@@ -357,7 +357,7 @@ pub fn libc_sources(os: Os) -> Vec<Source> {
 }
 
 /// The names `module` declares, and where.
-fn declared(ast: &Ast, module: usize) -> Vec<(&str, Span)> {
+fn declared(ast: &Ast, module: som_ast::ModuleId) -> Vec<(&str, Span)> {
     let mut out = Vec::new();
     for item in &ast.modules[module].items {
         match item {

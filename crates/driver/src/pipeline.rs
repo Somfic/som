@@ -617,7 +617,7 @@ fn lower_instances(ast: &Ast, names: &Names, typed: &Typed) -> Result<Mir, Vec<E
 fn borrow_errors(ast: &Ast, names: &Names, typed: &Typed, mir: &Mir) -> Vec<BorrowError> {
     // The standard library's functions, and their instances, were checked with it: generic
     // ones with stand-ins, as `lower_generic` does here for the program's.
-    let precompiled: HashSet<&str> = (ast.modules.iter().enumerate())
+    let precompiled: HashSet<&str> = (ast.modules.iter_with_ids())
         .filter(|&(m, _)| ast.is_precompiled(m))
         .flat_map(|(_, module)| module.files.iter().map(|f| f.identifier()))
         .collect();

@@ -42,7 +42,7 @@ pub(crate) const LIBC: &str = "c";
 /// imported once each, tracked in `imported`. Returns the names of the modules created.
 pub fn import(
     ast: &mut Ast,
-    module: usize,
+    module: som_ast::ModuleId,
     root: &Path,
     toolchain: &Toolchain,
     imported: &mut HashSet<String>,
@@ -102,7 +102,8 @@ pub fn import(
         }
         let name = module_name(library.as_deref(), header.as_ref().map_or("", |(h, _)| h));
 
-        let target = match ast.modules.iter().position(|m| *m.name == name) {
+        let existing = (ast.modules.iter_with_ids()).find(|(_, m)| *m.name == name);
+        let target = match existing.map(|(id, _)| id) {
             Some(existing) => existing,
             None => {
                 created.push(name.clone());
@@ -165,7 +166,7 @@ struct HeaderImport<'a> {
 
 impl HeaderImport<'_> {
     /// Parses the header's declarations, as som, into `module`.
-    fn into_module(self, ast: &mut Ast, module: usize, errors: &mut Vec<LoadError>) {
+    fn into_module(self, ast: &mut Ast, module: som_ast::ModuleId, errors: &mut Vec<LoadError>) {
         let (text, path) = match self.import(&ast.modules[module].name) {
             Ok(loaded) => loaded,
             Err(error) => {

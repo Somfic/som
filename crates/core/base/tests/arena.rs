@@ -32,7 +32,7 @@ fn retain_skips_removed_items_when_iterating() {
         arena.alloc(i);
     }
     arena.retain(|_, &n| n % 2 == 0);
-    let kept: Vec<(usize, i32)> = arena.iter_with_ids().map(|(id, &n)| (id.id, n)).collect();
+    let kept: Vec<(usize, i32)> = arena.iter_with_ids().map(|(id, &n)| (id.index(), n)).collect();
     assert_eq!(kept, [(0, 0), (2, 2), (4, 4)]);
     assert_eq!(arena.len(), 3);
 }
