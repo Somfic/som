@@ -1,7 +1,7 @@
-version 0.6.1
+version 0.6.2
 source builtins.som d50fda76251eb177
 source data/array.som 224d5fa7904f7a1e
-source data/char.som 6c299e76435850be
+source data/char.som 159df00874abf770
 source data/color.som 9bab1f216b01f8e2
 source data/list.som a26322cbb3505e9c
 source data/map.som 5725ef1b670c607a
@@ -9,7 +9,7 @@ source data/matrix.som a6f2fb702170592b
 source data/queue.som 1bf0f993cf9f5f3f
 source data/set.som 5df5b3864267ba86
 source data/sort.som 09bc7ef3b235933f
-source data/string.som a85ba714c746e3d0
+source data/string.som abb970c1275ed5d7
 source data/vector.som 1defd91a2d0bd88b
 source error.som 83cfeeb7336e6e90
 source gpu/gpu.som bfa92cc4723bbf09
@@ -547,6 +547,7 @@ impl char {
     pub fn is_lower(self: char) -> bool
     pub fn to_upper(self: char) -> char
     pub fn to_lower(self: char) -> char
+    pub fn from_hex(digit: u4) -> char
     pub fn len_utf8(self: char) -> usize
 }
 pub enum Alpha { Opaque, Translucent }

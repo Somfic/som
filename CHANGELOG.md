@@ -2996,3 +2996,13 @@
 - `data/string.som`
 - `parse.som`
 
+## v0.6.2
+
+### `som::data`
+
+```diff
+ impl char {
++    pub fn from_hex(digit: u4) -> char
+ }
+```
+
