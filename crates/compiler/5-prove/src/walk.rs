@@ -13,7 +13,7 @@ impl Prover<'_> {
     /// them teaches lasts as long as that scope.
     pub(crate) fn stmts(&mut self, stmts: &[Id<Stmt>], tail: bool) {
         for (i, &stmt) in stmts.iter().enumerate() {
-            self.within.push(Within {
+            self.within.push(Within::Stmt {
                 stmt,
                 rest: stmts[i + 1..].to_vec(),
                 tail,
@@ -739,7 +739,18 @@ impl Prover<'_> {
                 self.expr(*scrutinee);
                 for arm in arms {
                     let mark = self.facts.mark();
+                    let block = matches!(self.ast.exprs[arm.body], Expr::Block { .. });
+                    if !block {
+                        let unit = matches!(self.typed.ty(self.typed.expr(arm.body)), Ty::Unit);
+                        self.within.push(Within::Arm {
+                            body: arm.body,
+                            unit,
+                        });
+                    }
                     self.expr(arm.body);
+                    if !block {
+                        self.within.pop();
+                    }
                     self.facts.forget_since(mark);
                 }
             }
@@ -849,13 +860,22 @@ impl Prover<'_> {
     /// rest of its block, for a `let`, whose variable that uses. Not for a `return`, after
     /// which the function would need another, nor a `let` in a block ending in a value.
     pub(crate) fn check_fix(&self, check: &str, title: Message) -> Option<Fix> {
-        let within = self.within.last()?;
-        let last = match self.ast.stmts[within.stmt] {
-            Stmt::Expr(_) => within.stmt,
-            Stmt::Let { .. } if !within.tail => *within.rest.last().unwrap_or(&within.stmt),
+        let (stmt, rest, tail) = match self.within.last()? {
+            Within::Stmt { stmt, rest, tail } => (*stmt, rest, *tail),
+            // `Some(r) => xs[r] = 1,`: `Some(r) => { if r < xs.len { xs[r] = 1 } },`.
+            Within::Arm { body, unit: true } => {
+                let span = self.ast.exprs.span(*body).clone();
+                let wrapped = format!("{{ if {check} {{ {} }} }}", span.get_text());
+                return Some(Fix::replace(title, span, wrapped));
+            }
+            Within::Arm { unit: false, .. } => return None,
+        };
+        let last = match self.ast.stmts[stmt] {
+            Stmt::Expr(_) => stmt,
+            Stmt::Let { .. } if !tail => *rest.last().unwrap_or(&stmt),
             _ => return None,
         };
-        let first = self.ast.stmts.span(within.stmt);
+        let first = self.ast.stmts.span(stmt);
         let end = self.ast.stmts.span(last);
         let mut end_offset = end.start_offset + end.length;
         // With the last one's `;`, which goes inside.

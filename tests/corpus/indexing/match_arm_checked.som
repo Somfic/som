@@ -1,0 +1,17 @@
+// expect: exit 7
+
+/// Checked in the arm that binds it, a variant's value can index an array.
+enum Op {
+    Set(register: u8, value: u8),
+    Nothing,
+}
+
+fn main() -> i32 {
+    let mut registers = [0 as u8; 16];
+    let op = Op::Set(3, 7);
+    match op {
+        Set(register, value) => { if register < registers.len { registers[register] = value } },
+        Nothing => {},
+    }
+    registers[3] as i32
+}

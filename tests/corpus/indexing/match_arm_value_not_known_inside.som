@@ -1,0 +1,18 @@
+// expect: error MaybeOutOfBounds
+
+/// A value a variant holds is only known to be what its type can be: a `u8` can be up to
+/// 255, past the end of an array of 16.
+enum Op {
+    Set(register: u8, value: u8),
+    Nothing,
+}
+
+fn main() -> i32 {
+    let mut registers = [0 as u8; 16];
+    let op = Op::Set(3, 7);
+    match op {
+        Set(register, value) => registers[register] = value,
+        Nothing => {},
+    }
+    registers[3] as i32
+}

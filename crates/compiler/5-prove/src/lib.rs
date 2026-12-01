@@ -194,12 +194,18 @@ pub(crate) struct LoopExits {
     pub breaks: Vec<Facts<Place>>,
 }
 
-/// A statement being gone through, with the rest of its block after it, and whether the
-/// block ends in a value.
-struct Within {
-    stmt: Id<Stmt>,
-    rest: Vec<Id<Stmt>>,
-    tail: bool,
+/// What's being gone through, for where a check would go.
+enum Within {
+    /// A statement, with the rest of its block after it, and whether the block ends in a
+    /// value.
+    Stmt {
+        stmt: Id<Stmt>,
+        rest: Vec<Id<Stmt>>,
+        tail: bool,
+    },
+    /// A match arm's body that's no block: what the arm binds is only known there, so a
+    /// check goes around it, where it gives no value.
+    Arm { body: Id<Expr>, unit: bool },
 }
 
 impl<'a> Prover<'a> {

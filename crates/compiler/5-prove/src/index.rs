@@ -6,6 +6,7 @@ use som_base::{Fix, Message, msg};
 
 use crate::facts::{Compare, Cond, Term, Value};
 use crate::{Place, ProveError, Prover, as_is};
+use som_typeck::Ty;
 
 /// The least and most something is known to be, where either is.
 type Known = (Option<i128>, Option<i128>);
@@ -151,6 +152,22 @@ impl Prover<'_> {
                 code(index_text.to_string()),
                 " is only known to be at most ",
                 code(limit)
+            ];
+        }
+        // `registry[r]`, `r: u8`: all that's known is what a `u8` can be.
+        if at_range == (None, None)
+            && let Some(ty) = self.expr_ty(index)
+            && let Ty::Int(int) = *self.typed.ty(self.through_ref(ty))
+            && int.max() <= u32::MAX as u128
+        {
+            return msg![
+                code(index_text.to_string()),
+                " is a ",
+                code(int.name()),
+                ", which can be up to ",
+                code(int.max().to_string()),
+                ", and ",
+                len_known
             ];
         }
         msg![describe(index_text, at_range), ", and ", len_known]
