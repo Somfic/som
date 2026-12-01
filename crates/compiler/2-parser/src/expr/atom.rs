@@ -327,6 +327,17 @@ impl Parser<'_> {
     /// the dot, which is where an editor finds it while the name is typed.
     fn parse_self_dot(&mut self) -> Option<Id<Expr>> {
         let dot = self.current_span();
+        // `@fact .register < 16` above `Set(register: u8, value: u8)`: the field, which the
+        // fact's function takes.
+        if self.ctx.variant_fact {
+            self.advance();
+            let name = self.parse_ident("a field name")?;
+            let span = dot.merge(&name.span);
+            let path = Path {
+                segments: vec![name],
+            };
+            return Some(self.ast.exprs.alloc(Expr::Var(path), span));
+        }
         if !self.ctx.impl_block {
             self.error_at(
                 dot.clone(),

@@ -1,0 +1,25 @@
+// expect: exit 9
+
+/// Made and matched by the fields' names, the fact is about the same fields. Facts can
+/// compare fields: `.from <= .to`.
+enum Span {
+    @fact .from <= .to
+    @fact .to < 8
+    Some(from: u8, to: u8),
+    Nothing,
+}
+
+fn main() -> i32 {
+    let marks = [1, 1, 1, 1, 1, 1, 1, 1];
+    let span = Span::Some(from: 2, to: 5);
+    let mut total = 0;
+    match span {
+        Span::Some(to: end, ..) => total = total + marks[end],
+        Nothing => {},
+    }
+    match span {
+        Some(from, to) => total = total + marks[to] + (to - from) as i32 * 2 + marks[from],
+        Nothing => {},
+    }
+    total
+}

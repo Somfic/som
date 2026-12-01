@@ -1,0 +1,12 @@
+// expect: error InvariantBroken
+
+/// A whole byte can be up to 255: not below 16.
+enum Op {
+    @fact .register < 16
+    Load(register: u8, value: u8),
+    Nothing,
+}
+
+fn make(byte: u8) -> Op = Op::Load(byte, 0);
+
+fn main() -> i32 = match make(3) { Load(r, _) => r as i32, Nothing => 0 };

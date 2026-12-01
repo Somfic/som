@@ -15,6 +15,8 @@ pub(crate) struct Context {
     pub branch: bool,
     /// In an `impl` or `trait` block, where methods can take `self`.
     pub impl_block: bool,
+    /// In an `@fact` above a variant, where `.register` is the variant's field `register`.
+    pub variant_fact: bool,
     /// In an implementation whose parameters these are bound with `@pub_fields`: an `@for`
     /// over one goes through the fields seen from there.
     pub seen_fields_of: Vec<Box<str>>,

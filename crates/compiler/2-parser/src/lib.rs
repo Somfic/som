@@ -62,6 +62,8 @@ struct Parser<'a> {
     /// Statements that follow the one just read, in the same block: the rest of a
     /// `let (a, b) = (1, 2);`.
     following: Vec<som_ast::Id<som_ast::Stmt>>,
+    /// The `@fact`s above each variant of the enum being read.
+    variant_facts: Vec<Vec<som_ast::Id<som_ast::Expr>>>,
 }
 
 impl<'a> Parser<'a> {
@@ -80,6 +82,7 @@ impl<'a> Parser<'a> {
             when: MemberConditions::default(),
             trait_supers: Vec::new(),
             following: Vec::new(),
+            variant_facts: Vec::new(),
         }
     }
 

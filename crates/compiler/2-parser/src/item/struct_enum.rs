@@ -324,7 +324,10 @@ impl Parser<'_> {
         let name = self.parse_ident("an enum name")?;
         let generics = self.parse_generics(true)?;
         self.expect(TokenKind::OpenBrace, "a list of enum variants")?;
-        let variants = self.parse_comma_list(TokenKind::CloseBrace, |p| p.parse_variant())?;
+        let outer_facts = std::mem::take(&mut self.variant_facts);
+        let variants = self.parse_comma_list(TokenKind::CloseBrace, |p| p.parse_variant());
+        let facts = std::mem::replace(&mut self.variant_facts, outer_facts);
+        let variants = variants?;
         self.expect(TokenKind::CloseBrace, "a closing brace after the variants")?;
         // Variants that hold nothing are just a number.
         let copy = variants.iter().all(|v| v.fields.is_empty());
@@ -339,12 +342,96 @@ impl Parser<'_> {
             copy,
             handle: false,
         };
-        Some(self.ast.structs.alloc(s, span))
+        let close = span.clone();
+        let id = self.ast.structs.alloc(s, span);
+        if facts.iter().any(|f| !f.is_empty()) {
+            self.variant_facts_impl(id, facts, close);
+        }
+        Some(id)
+    }
+
+    /// `@fact .register < 16` above `Set(register: u8, value: u8)`: each condition as a
+    /// function of the enum's, which nothing can name, `@fact.Set.0(register: u8, value:
+    /// u8) -> bool`, in an `impl` with the enum's generics.
+    fn variant_facts_impl(
+        &mut self,
+        id: Id<Struct>,
+        facts: Vec<Vec<Id<som_ast::Expr>>>,
+        close: Span,
+    ) {
+        let name = self.ast.structs[id].name.clone();
+        let generics = self.ast.structs[id].generics.clone();
+        if !generics.is_empty() {
+            let span = self.ast.exprs.span(facts.iter().flatten().next().copied().unwrap()).clone();
+            self.error_at(
+                span,
+                msg![code("@fact"), " above a variant isn't for a generic enum yet"],
+                msg!["only an enum with no type parameters"],
+            );
+            return;
+        }
+        let variants = self.ast.structs[id].variants().to_vec();
+        let mut methods = Vec::new();
+        for (variant, conditions) in variants.iter().zip(facts) {
+            for (i, condition) in conditions.into_iter().enumerate() {
+                let span = self.ast.exprs.span(condition).clone();
+                let ident = Ident {
+                    name: variant.fact_name(i).into(),
+                    span: span.clone(),
+                };
+                let bool = self.ast.types.alloc(
+                    som_ast::TypeExpr::Primitive(som_lang::Primitive::Bool),
+                    span.clone(),
+                );
+                let mut func = super::signature(None, Visibility::Private, ident);
+                func.params = (variant.fields.iter())
+                    .map(|field| som_ast::Param {
+                        name: field.name.clone(),
+                        ty: Some(field.ty),
+                        out: false,
+                        mutable: false,
+                    })
+                    .collect();
+                func.returns = Some(bool);
+                func.body = Some(condition);
+                methods.push(self.ast.funcs.alloc(func, span));
+            }
+        }
+        self.add_item(som_ast::Item::Impl(som_ast::Impl {
+            target: som_ast::Path {
+                segments: vec![name],
+            },
+            target_args: Vec::new(),
+            target_ty: None,
+            trait_: None,
+            types: Vec::new(),
+            generics,
+            methods,
+            consts: Vec::new(),
+            uses: Vec::new(),
+            close,
+        }));
+    }
+
+    /// `@fact .register < 16`, each line of them, above a variant: what's always so of what
+    /// it holds.
+    fn parse_variant_facts(&mut self) -> Option<Vec<Id<som_ast::Expr>>> {
+        let mut facts = Vec::new();
+        while self.at_builtin(som_lang::Builtin::Fact) {
+            self.advance();
+            let was = std::mem::replace(&mut self.ctx.variant_fact, true);
+            let fact = self.parse_expr();
+            self.ctx.variant_fact = was;
+            facts.push(fact?);
+        }
+        Some(facts)
     }
 
     /// `Empty`, `Circle(f32)` or `Rect { w: f32, h: f32 }`, and the number it converts to.
     fn parse_variant(&mut self) -> Option<Variant> {
         let doc = self.doc_comment();
+        let facts = self.parse_variant_facts()?;
+        self.variant_facts.push(facts);
         let name = self.parse_ident("a variant name")?;
         let (kind, fields) = if self.eat(TokenKind::OpenParen) {
             (VariantKind::Tuple, self.parse_tuple_fields()?)

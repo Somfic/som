@@ -1,0 +1,24 @@
+// expect: exit 7
+
+/// `@fact` above a variant: checked where one is made, known in an arm that matches it.
+/// `byte & 0xF` is from 0 to 15, so `register` can index an array of 16.
+enum Op {
+    @fact .register < 16
+    Load(register: u8, value: u8),
+    Nothing,
+}
+
+fn decode(byte1: u8, byte2: u8) -> Op =
+    match byte1 >> 4 {
+        6 => Op::Load(byte1 & 0xF, byte2),
+        _ => Op::Nothing,
+    };
+
+fn main() -> i32 {
+    let mut registers = [0 as u8; 16];
+    match decode(0x63, 7) {
+        Load(register, value) => registers[register] = value,
+        Nothing => {},
+    }
+    registers[3] as i32
+}

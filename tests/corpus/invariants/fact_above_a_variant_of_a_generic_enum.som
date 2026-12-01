@@ -1,0 +1,10 @@
+// expect: error Parse
+
+/// Not for an enum with type parameters, yet.
+enum Maybe<T> {
+    @fact .count < 4
+    Some(value: T, count: u8),
+    Nothing,
+}
+
+fn main() -> i32 = 0;

@@ -464,31 +464,32 @@ impl Prover<'_> {
             inner.push(name.name.clone());
             // `mem: Alloc::empty()`: what `empty` says of what it makes.
             self.learn_made(root, inner.clone(), *field);
-            if self.is_integer(*field)
-                && let Some(known) = self.known_value(*field)
-            {
-                let place = Value::place(Place::Path {
-                    root,
-                    path: inner.clone(),
-                });
-                if self.is_unsigned(*field) {
-                    self.facts.unsigned(place.term_place().clone());
-                }
-                self.facts
-                    .assume(&Cond::compare(&place, Compare::Equal, &known));
-            }
-            // `index: byte & 0xF`: from 0 to 15.
-            if let Some((least, most)) = self.range_of(*field) {
-                let place = Value::place(Place::Path {
-                    root,
-                    path: inner.clone(),
-                });
-                let at_least = Cond::compare(&place, Compare::GreaterOrEqual, &Value::number(least));
-                let at_most = Cond::compare(&place, Compare::LessOrEqual, &Value::number(most));
-                self.facts.assume(&at_least);
-                self.facts.assume(&at_most);
-            }
+            let place = Value::place(Place::Path {
+                root,
+                path: inner.clone(),
+            });
+            self.learn_field(place, *field);
             self.learn_fields(root, inner, *field);
+        }
+    }
+
+    /// The integer at `place` is made with `value`: what's known of it, exactly, or
+    /// `byte & 0xF`, from 0 to 15.
+    pub(crate) fn learn_field(&mut self, place: Value<Place>, value: Id<Expr>) {
+        if self.is_integer(value)
+            && let Some(known) = self.known_value(value)
+        {
+            if self.is_unsigned(value) {
+                self.facts.unsigned(place.term_place().clone());
+            }
+            self.facts
+                .assume(&Cond::compare(&place, Compare::Equal, &known));
+        }
+        if let Some((least, most)) = self.range_of(value) {
+            let at_least = Cond::compare(&place, Compare::GreaterOrEqual, &Value::number(least));
+            let at_most = Cond::compare(&place, Compare::LessOrEqual, &Value::number(most));
+            self.facts.assume(&at_least);
+            self.facts.assume(&at_most);
         }
     }
 
@@ -685,6 +686,7 @@ impl Prover<'_> {
                 if let Some(func) = self.callee(id) {
                     self.check_call(id, func, 0, None, args);
                 }
+                self.check_variant_facts_made(id);
                 lent.into_iter().for_each(|expr| self.changed(expr));
             }
             // Its body runs later, called with values nothing's known of. What's known around it
@@ -731,6 +733,7 @@ impl Prover<'_> {
                 if let Some(root) = self.made_root(id) {
                     self.check_invariants_made(id, root);
                 }
+                self.check_variant_facts_made(id);
             }
             Expr::Conditional {
                 condition,
@@ -751,6 +754,7 @@ impl Prover<'_> {
                 for arm in arms {
                     let mark = self.facts.mark();
                     self.assume_invariants_bound(arm.pattern);
+                    self.assume_variant_facts(*scrutinee, arm.pattern);
                     let block = matches!(self.ast.exprs[arm.body], Expr::Block { .. });
                     if !block {
                         let unit = matches!(self.typed.ty(self.typed.expr(arm.body)), Ty::Unit);

@@ -300,3 +300,15 @@ matched to parameters by their enum: `Color<Linear>`.)
       would end both the limit and the copies.
 - [ ] A struct given where `T: enum` is needed says "`Point` doesn't implement `Enum`"; it
       would read better as "`Point` isn't an enum".
+
+## Facts above variants (2026-12-01)
+
+- [ ] `@fact` above a variant of a generic enum is a parse error: its function would take
+      the fields' types, which name the enum's parameters, not the `impl`'s.
+- [ ] A fact above a variant is known in a `match` arm, not in `if let`-style tests or
+      `let` destructuring of a variant, if those come.
+- [ ] An unqualified pattern `Set(register: r, value: v)` resolves to std's `Set` struct,
+      not the matched enum's `Set` variant ("`Set { … }` can't match `Op`"); positional
+      `Set(r, v)` and `Op::Set(register: r, …)` work. The scrutinee's enum should win.
+- [ ] `u4`, `u12`, …: integers of any width, Zig's `u1`..`u64`, stored in the next C
+      width and wrapped at theirs. A `u4` register indexes 16 registers with no fact.

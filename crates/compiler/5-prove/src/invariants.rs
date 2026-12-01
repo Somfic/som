@@ -1,7 +1,7 @@
 //! `@fact .len <= .mem.capacity` above a struct: known of every one given, and checked
 //! where one is made and at the end of each method that changes one.
 
-use som_ast::{Expr, Func, Id, Pattern, PatternFields};
+use som_ast::{Expr, Func, Id, Pattern, PatternFields, Struct};
 use som_resolve::{DefId, DefKind};
 use som_typeck::{Ty, TypeId};
 
@@ -169,5 +169,142 @@ impl Prover<'_> {
             span,
             declared,
         });
+    }
+}
+
+impl Prover<'_> {
+    /// `@fact .register < 16` above variant `index` of enum `strukt`: its functions, taking
+    /// the variant's fields.
+    fn variant_facts(&self, strukt: Id<Struct>, index: usize) -> Vec<Id<Func>> {
+        let variant = &self.ast.structs[strukt].variants()[index];
+        let owner = self.names.strukt(strukt);
+        (0..)
+            .map_while(|i| self.names.method(owner, &variant.fact_name(i)))
+            .map_while(|def| match self.names.def(def).kind {
+                DefKind::Func(func) => Some(func),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// What fact `fact` says, with each of its variant's fields at `fields`.
+    fn variant_fact_at(&mut self, fact: Id<Func>, fields: &[Value<Place>]) -> Option<Cond<Place>> {
+        let body = self.ast.funcs[fact].body?;
+        let params = self.names.params(fact).to_vec();
+        let fields = fields.to_vec();
+        let through = move |def: DefId| {
+            let at = params.iter().position(|&p| p == def)?;
+            fields.get(at).cloned()
+        };
+        Some(self.cond(body, true, &through))
+    }
+
+    /// `Op::Set(byte & 0xF, value)`, or `Op::Set(register: r, value: v)`: the `@fact`s
+    /// above the variant have to hold of what it's made with.
+    pub(crate) fn check_variant_facts_made(&mut self, made: Id<Expr>) {
+        let Some(def) = self.names.expr(made) else {
+            return;
+        };
+        let DefKind::Variant { strukt, index } = self.names.def(def).kind else {
+            return;
+        };
+        let facts = self.variant_facts(strukt, index);
+        if facts.is_empty() {
+            return;
+        }
+        let variant = &self.ast.structs[strukt].variants()[index];
+        let names: Vec<Box<str>> = variant.fields.iter().map(|f| f.name.name.clone()).collect();
+        let values: Vec<Option<Id<Expr>>> = match &self.ast.exprs[made] {
+            Expr::Call { args, .. } => args.iter().map(|&a| Some(a)).collect(),
+            Expr::Construct { fields, .. } => (names.iter())
+                .map(|name| (fields.iter()).find(|(f, _)| f.name == *name).map(|&(_, v)| v))
+                .collect(),
+            _ => return,
+        };
+        let mark = self.facts.mark();
+        // Each field at a place of its own, the variant's, known to be what it's made with.
+        let fields: Vec<Value<Place>> = (names.iter().zip(&values))
+            .map(|(name, value)| {
+                let place = Value::place(Place::Path {
+                    root: def,
+                    path: vec![name.clone()],
+                });
+                if let Some(value) = value {
+                    self.learn_field(place.clone(), *value);
+                }
+                place
+            })
+            .collect();
+        for fact in facts {
+            let Some(cond) = self.variant_fact_at(fact, &fields) else {
+                continue;
+            };
+            if !self.facts.holds(&cond) {
+                let never = self.facts.refuted(&cond);
+                self.broken(fact, self.ast.exprs.span(made).clone(), never, true);
+            }
+        }
+        self.facts.forget_since(mark);
+    }
+
+    /// In the arm of a match on `scrutinee` whose pattern is `pattern`: what the `@fact`s
+    /// above its variant say of what it binds, `Set(register, value)`'s `register`.
+    pub(crate) fn assume_variant_facts(&mut self, scrutinee: Id<Expr>, pattern: Id<Pattern>) {
+        let Pattern::Variant { path, fields } = &self.ast.patterns[pattern] else {
+            return;
+        };
+        let mut ty = self.typed.expr(scrutinee);
+        while let Ty::Ref { to, .. } = *self.typed.ty(ty) {
+            ty = to;
+        }
+        let Ty::Struct(owner, _) = *self.typed.ty(ty) else {
+            return;
+        };
+        let DefKind::Struct(strukt) = self.names.def(owner).kind else {
+            return;
+        };
+        let Some(variants) = &self.ast.structs[strukt].variants else {
+            return;
+        };
+        let Some(last) = path.segments.last() else {
+            return;
+        };
+        let Some(index) = variants.iter().position(|v| v.name.name == last.name) else {
+            return;
+        };
+        let facts = self.variant_facts(strukt, index);
+        if facts.is_empty() {
+            return;
+        }
+        let variant = &variants[index];
+        let bound: Vec<Option<Id<Pattern>>> = match fields {
+            PatternFields::Unit => vec![None; variant.fields.len()],
+            PatternFields::Tuple(patterns) => (0..variant.fields.len())
+                .map(|i| patterns.get(i).copied())
+                .collect(),
+            PatternFields::Named { fields, .. } => (variant.fields.iter())
+                .map(|f| (fields.iter()).find(|(n, _)| n.name == f.name.name).map(|&(_, p)| p))
+                .collect(),
+        };
+        // A field bound by name is that variable; any other, a place of its own.
+        let fields: Vec<Value<Place>> = (variant.fields.iter().zip(bound))
+            .map(|(field, pattern)| {
+                let local = pattern
+                    .filter(|&p| matches!(self.ast.patterns[p], Pattern::Binding { .. }))
+                    .and_then(|p| self.names.pattern(p));
+                match local {
+                    Some(local) => Value::place(Place::var(local)),
+                    None => Value::place(Place::Path {
+                        root: owner,
+                        path: vec![field.name.name.clone()],
+                    }),
+                }
+            })
+            .collect();
+        for fact in facts {
+            if let Some(cond) = self.variant_fact_at(fact, &fields) {
+                self.facts.assume(&cond);
+            }
+        }
     }
 }

@@ -371,6 +371,12 @@ impl Variant {
             && (self.fields.first()).is_some_and(|f| !f.name.name.starts_with(|c: char| c.is_ascii_digit()))
     }
 
+    /// The `i`th `@fact` written above it: a function of the enum's, which nothing can name,
+    /// taking its fields.
+    pub fn fact_name(&self, i: usize) -> String {
+        format!("@fact.{}.{i}", self.name.name)
+    }
+
     /// Whether it's made and matched by its fields' names: `Draw { x, y }`, `Jump(address: a)`.
     pub fn has_names(&self) -> bool {
         self.kind == VariantKind::Named || self.named_by_position()
