@@ -58,6 +58,9 @@ pub struct Mir {
     pub dyns: HashSet<TypeId>,
     /// Each type made a `dyn`, by the number a `dyn` holds to say it's that type, less one.
     pub dyn_types: Vec<TypeId>,
+    /// Of each type of a shader's uniforms, those `each_uniform` can't give the host, with no
+    /// `From<&T> for Uniform`: by name, `width`, or `camera.pos`, and type. The shader says so.
+    pub unset_uniforms: HashMap<TypeId, Vec<(String, TypeId)>>,
     struct_index: HashMap<(DefId, Vec<TypeId>), usize>,
 }
 
@@ -81,6 +84,7 @@ impl Mir {
             pointer_bytes: std::mem::size_of::<usize>(),
             dyns: HashSet::new(),
             dyn_types: Vec::new(),
+            unset_uniforms: HashMap::new(),
             struct_index: HashMap::new(),
         }
     }

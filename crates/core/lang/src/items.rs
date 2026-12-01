@@ -148,6 +148,9 @@ named_enum! {
         Atomic = "Atomic",
         /// Memory a group of a kernel's threads shares: a `var<workgroup>` array.
         Shared = "Shared",
+        /// Items kept on both sides, an array on the CPU and its copy on the GPU: in a shader, a
+        /// `Buffer`.
+        Synced = "Synced",
         /// What `T!` is: `Ok(T)`, or `Failed(Error)`.
         Outcome = "Outcome",
         /// Why a `T!` failed: the value `fail` was given, whatever its type.

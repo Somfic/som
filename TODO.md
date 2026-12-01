@@ -336,3 +336,11 @@ matched to parameters by their enum: `Color<Linear>`.)
       `byte % SIZE.width` is "can't apply `%` to `u8` and `i32`", where `@const W = 64`
       takes the type it's used as. A tuple of untyped numbers could too: a fresh number per
       value at each use, the value made again there, as a plain constant is.
+- [ ] `1.0.mix(dot, t)` of `f32`s: the literal is decided `f64` from its own method before
+      its arguments are seen ("expected `f64`, found `f32`"), and `(1.0 as f32)` is still an
+      `f64` literal converted, which a shader can't have. A method on a literal could take
+      its type from the arguments, as `1.0 + x` does.
+- [ ] A constant worked out while compiling wraps without a word: `@const PIXELS =
+      SIZE.width * SIZE.height` of two `u8`s is 0, where `[0; SIZE.width * SIZE.height]`
+      counts 2048. Arithmetic on constants that wraps could be an error, with the fix
+      converting first, as a shift past the width is.

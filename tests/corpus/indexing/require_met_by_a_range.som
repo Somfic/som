@@ -1,0 +1,12 @@
+// expect: exit 14
+
+/// `get(i % 8)` is no sum of places, but it's from 0 to 7: enough for `@require i < N`, `N`
+/// the receiver's 8, in a closure too.
+use som::gpu;
+
+fn main() -> i32 {
+    let s = gpu::Synced::new(1, [7 as i32; 8]);
+    let i: usize = 13;
+    let f = () => s.get(i % 8);
+    s.get(i % 8) + f()
+}

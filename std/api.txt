@@ -12,7 +12,7 @@ source data/sort.som 09bc7ef3b235933f
 source data/string.som a85ba714c746e3d0
 source data/vector.som 1defd91a2d0bd88b
 source error.som 83cfeeb7336e6e90
-source gpu/gpu.som 2e5449f4c81edb8c
+source gpu/gpu.som bfa92cc4723bbf09
 source hash.som 78771e9b1e389307
 source io/env.som 509c896fdc6f6aef
 source io/error.som b3743865a8827f57
@@ -444,6 +444,12 @@ pub struct Reading<T> { pub id: u32, pub len: usize, pub taken: bool }
 impl Buffer {
     pub fn get<T>(self: &Buffer<T>, i: usize) -> T
 }
+pub struct Synced<T, N: usize> { .. }
+impl Synced {
+    pub fn new<T: Copy, N: usize>(id: u32, items: [T; N]) -> Synced<T, N>
+    pub fn get<T: Copy, N: usize>(self: &Synced<T, N>, i: usize) -> T @require i < N, "a position in it"
+}
+pub struct Sending { pub id: u32, pub items: *, pub size: usize, pub version: u32 }
 pub struct Atomic<T> { pub id: u32, pub len: usize }
 impl Atomic {
     pub fn plain<T>(self: &Atomic<T>) -> Buffer<T>
@@ -492,7 +498,7 @@ pub struct Texture { pub id: u32, pub width: i32, pub height: i32 }
 impl Texture {
     pub fn sample(self: &Texture, uv: Vector<2, f32>) -> Color<Translucent, Screen>
 }
-pub enum Uniform { Float(f32), Int(i32), Uint(u32), Bool(bool), Vec2([f32; 2]), Vec3([f32; 3]), Vec4([f32; 4]), Texture(Texture), Numbers(Numbers), Buffer(u32), Image(u32, u32), Atomic(u32), Matrix(Numbers), Pad }
+pub enum Uniform { Float(f32), Int(i32), Uint(u32), Bool(bool), Vec2([f32; 2]), Vec3([f32; 3]), Vec4([f32; 4]), Texture(Texture), Numbers(Numbers), Buffer(u32), Synced(Sending), Image(u32, u32), Atomic(u32), Matrix(Numbers), Pad }
 pub struct Numbers { pub size: i32, pub ints: bool, pub count: i32, pub data: * }
 pub trait Cells {
     pub fn cell<Self: Cells>(self: &Self, x: i32, y: i32) -> i32

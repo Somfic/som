@@ -176,6 +176,9 @@ struct Prover<'a> {
     /// The impl block of the method being proven: whose properties its trait's `@require`s
     /// read, `self.len` of `Index`'s being the block's own `len`.
     impl_block: Option<som_resolve::ImplId>,
+    /// At a call whose `@require`s are being checked, what it's called on's type: the numbers
+    /// in it, `2048` of a `Synced<i32, 2048>`, are what its `self`'s type's parameters stand for.
+    receiver_ty: Option<TypeId>,
     /// How many properties' bodies are being read through, one inside another.
     prop_depth: usize,
     /// The function being proven: where it ends, its `self`'s `@fact`s are checked.
@@ -203,9 +206,10 @@ enum Within {
         rest: Vec<Id<Stmt>>,
         tail: bool,
     },
-    /// A match arm's body that's no block: what the arm binds is only known there, so a
-    /// check goes around it, where it gives no value.
-    Arm { body: Id<Expr>, unit: bool },
+    /// A value that's no block and no statement: a match arm's body, or a block's last value.
+    /// What the arm binds, or the block's `let`s, are only known there, so a check goes
+    /// around it, where it gives no value.
+    Value { body: Id<Expr>, unit: bool },
 }
 
 impl<'a> Prover<'a> {
@@ -219,6 +223,7 @@ impl<'a> Prover<'a> {
             within: Vec::new(),
             bound,
             impl_block: None,
+            receiver_ty: None,
             prop_depth: 0,
             proving: None,
             loops: Vec::new(),

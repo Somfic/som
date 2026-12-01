@@ -510,6 +510,33 @@ impl Body<'_> {
                                 None => continue,
                             }
                         }
+                        // `display[i]` of a `Synced`: the item read from its buffer, which is
+                        // what reading through the reference reads.
+                        Rvalue::Call { func, args }
+                            if t.mir.funcs[*func].name.starts_with("som::gpu::Synced::at<") =>
+                        {
+                            let made = |op: &Operand| match op {
+                                Operand::Copy(p) | Operand::Move(p) => {
+                                    !is_ref(t, p.local)
+                                        || self.aliases.contains_key(&p.local)
+                                        || self.uniform.contains_key(&p.local)
+                                }
+                                Operand::Const(_) => true,
+                            };
+                            if !args.iter().all(made) {
+                                continue;
+                            }
+                            let Ty::Ref { to, .. } = *t.mir.types.get(t.mir.funcs[*func].ret) else {
+                                unreachable!("`at` gives a reference")
+                            };
+                            let texts = (args.iter())
+                                .map(|op| self.operand(t, op))
+                                .collect::<Result<Vec<_>, _>>()?;
+                            let [buffer, index] = &texts[..] else {
+                                unreachable!("`at` takes the `Synced` and an index")
+                            };
+                            t.buffer_get(to, buffer, index).map_err(|no| self.no_gpu(no, None))?
+                        }
                         Rvalue::Call { func, .. } => {
                             let name = crate::short_fn(&t.mir.funcs[*func].name);
                             return Err(Problem {
@@ -1243,7 +1270,9 @@ impl Body<'_> {
             call.push(')');
             return Ok(call);
         }
-        if callee.name.starts_with("som::gpu::Buffer::get<") {
+        if callee.name.starts_with("som::gpu::Buffer::get<")
+            || callee.name.starts_with("som::gpu::Synced::get<")
+        {
             let ret = callee.ret;
             let texts = (args.iter())
                 .map(|op| self.operand(t, op))

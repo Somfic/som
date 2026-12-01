@@ -147,6 +147,84 @@ impl<T> From<&Buffer<T>> for Uniform {
     fn from(value: &Buffer<T>) -> Uniform = Uniform::Buffer(value.id);
 }
 
+/// `N` `T`s kept on both sides: an array the CPU reads and changes as any other, `pixels[i]`,
+/// and a copy on the GPU, a buffer that a shader or kernel capturing it reads the same way,
+/// or with `get`. Changed on the CPU, it's sent before the next draw that captures it: once,
+/// however many changes there were, and not at all while nothing changes. Made by the
+/// graphics library, `gpu.synced([0; 2048])`; its items are laid out as a `Buffer`'s.
+///
+/// ```
+/// let mut display = gpu.synced([0 as i32; 2048]);
+/// display[at] = 1;
+/// gpu.fullscreen((frag) => if display[i] == 1 { white } else { black });
+/// ```
+pub struct Synced<T, N: usize> {
+    items: [T; N],
+    /// Which buffer the GPU's copy is, the graphics library's.
+    id: u32,
+    /// Counts the changes, from 1: the library sends the items where it isn't what it sent
+    /// last.
+    version: u32,
+}
+
+impl<T: Copy, N: usize> Synced<T, N> {
+    /// `items`, whose copy on the GPU is in buffer `id`, not sent yet: for the graphics
+    /// library, which makes the buffer.
+    pub fn new(id: u32, items: [T; N]) -> Synced<T, N> = Synced { items, id, version: 1 };
+
+    /// Item `i`: on the GPU, from its copy there.
+    @require i < N, "a position in it"
+    pub fn get(&self, i: usize) -> T {
+        // On the GPU the compiler reads the buffer instead: this is never run there.
+        @if GPU {
+            return som::mem::zeroed();
+        } else {
+            return self.items[i];
+        }
+    }
+}
+
+impl<T, N: usize> Sized for Synced<T, N> {
+    prop len: usize = N;
+}
+
+impl<T, N: usize> Index for Synced<T, N> {
+    type Item = T;
+
+    fn at(&self, i: usize) -> &T = &self.items[i];
+}
+
+/// Changing an item, or anything that could, counts as a change.
+impl<T, N: usize> IndexMut for Synced<T, N> {
+    fn at_mut(&mut self, i: usize) -> &mut T {
+        self.version = self.version + 1;
+        &mut self.items[i]
+    }
+}
+
+/// Its buffer, and its items with how many times they've changed, for the library to send
+/// them where that's not what it sent last.
+impl<T, N: usize> From<&Synced<T, N>> for Uniform {
+    fn from(value: &Synced<T, N>) -> Uniform = Uniform::Synced(Sending {
+        id: value.id,
+        items: &value.items as *,
+        size: N * som::mem::size_of<T>(),
+        version: value.version,
+    });
+}
+
+/// A `Synced`'s items as the library is given them: where they are on the CPU, how many
+/// bytes, and how many times they've changed. Read only while `each` is calling back.
+pub struct Sending {
+    /// Which buffer the GPU's copy is.
+    pub id: u32,
+    pub items: *,
+    pub size: usize,
+    pub version: u32,
+}
+
+impl Copy for Sending {}
+
 /// `len` 32-bit numbers on the GPU, `u32`s, `i32`s or `f32`s, that many threads of a kernel
 /// can change at once: added to, kept the most of, swapped. Each change is made whole, so none
 /// is lost to another made at the same moment, as it would be in a `Buffer`. What each gives
@@ -484,6 +562,8 @@ pub enum Uniform {
     Numbers(Numbers),
     /// A `Buffer`, by its `id`: bound as a texture is, on WebGPU.
     Buffer(u32),
+    /// A `Synced`: bound as a `Buffer` is, after its items are sent if they've changed.
+    Synced(Sending),
     /// An `Image`, by its `id`, bound as a `Buffer` is; and its width, a `u32` uniform.
     Image(u32, u32),
     /// An `Atomic`, by its `id`: bound as a `Buffer` is, that it changes.
@@ -520,6 +600,11 @@ impl From<&i32> for Uniform {
 
 impl From<&u32> for Uniform {
     fn from(value: &u32) -> Uniform = Uniform::Uint(*value);
+}
+
+/// On the GPU a `usize` is a `u32`: one past what that holds wraps there.
+impl From<&usize> for Uniform {
+    fn from(value: &usize) -> Uniform = Uniform::Uint(*value as u32);
 }
 
 impl From<&bool> for Uniform {
@@ -589,6 +674,18 @@ impl<N: usize> From<&[i32; N]> for Uniform {
             return Uniform::Numbers(Numbers { size: 1, ints: true, count: N as i32, data: value as * });
         }
     }
+}
+
+/// A vector of `i32`s, `Vec2i`: a `vec2<i32>`, its components one after another.
+impl<N: usize> From<&Vector<N, i32>> for Uniform {
+    fn from(value: &Vector<N, i32>) -> Uniform =
+        Uniform::Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * });
+}
+
+/// A vector of `u32`s: a `vec2<u32>`, its components one after another.
+impl<N: usize> From<&Vector<N, u32>> for Uniform {
+    fn from(value: &Vector<N, u32>) -> Uniform =
+        Uniform::Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * });
 }
 
 /// What a shader can look cells up in, by column `x` and row `y`: a `Grid` on the CPU, the

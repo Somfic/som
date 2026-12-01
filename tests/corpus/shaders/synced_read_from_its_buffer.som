@@ -1,0 +1,31 @@
+// expect: exit 0
+
+/// A `Synced` is an array on the CPU and a buffer on the GPU: a shader that captures one
+/// reads its buffer, `pixels[x]` or `get`, and the host is given its items, how many bytes
+/// and how many times they've changed, to send them where that's not what it sent last.
+use som::gpu;
+
+fn main() -> i32 {
+    let mut pixels = gpu::Synced::new(1, [0 as i32; 64]);
+    pixels[3] = 1;
+    let draw = (frag: gpu::Fragment) => {
+        let x = (frag.uv.x * 64.0) as usize % 64;
+        if pixels[x] == 1 && pixels.get(x) == 1 { rgba(1.0, 1.0, 1.0, 1.0) } else { rgba(0.0, 0.0, 0.0, 1.0) }
+    };
+    let source = gpu::shader(&draw);
+    if !source.contains(&"buf_pixels") {
+        return 1;
+    }
+    gpu::each_uniform(&draw, (i, name, value) => {
+        match value {
+            gpu::Uniform::Synced(s) => {
+                assert(s.id == 1 && s.size == 256);
+                // Made at 1, changed once.
+                assert(s.version == 2);
+            },
+            _ => assert(false),
+        }
+    });
+    if pixels.get(3) != 1 || pixels[3] != 1 { return 2; }
+    0
+}

@@ -1,0 +1,22 @@
+// expect: exit 3
+
+/// A `usize` is a `u32` on the GPU, and a `Vec2i` a `vec2<i32>`: the host sets both.
+use som::gpu;
+
+fn main() -> i32 {
+    let width: usize = 64;
+    let at = Vec2i::new([3, 4]);
+    let draw = (frag: gpu::Fragment) => rgba(at.x as f32 / width as f32, 0.0, 0.0, 1.0);
+    let shader = gpu::shader(&draw);
+    let mut seen = [0; 2];
+    let into = &mut seen as *i32;
+    gpu::each_uniform(&draw, (i, name, value) => {
+        match value {
+            gpu::Uniform::Uint(n) => into.put(0, n as i32),
+            gpu::Uniform::Numbers(n) => into.put(1, n.size),
+            _ => {},
+        }
+    });
+    if seen[0] != 64 { return 1; }
+    shader.len as i32 * 0 + seen[1] + 1
+}

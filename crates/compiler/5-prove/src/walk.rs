@@ -769,7 +769,7 @@ impl Prover<'_> {
                     let block = matches!(self.ast.exprs[arm.body], Expr::Block { .. });
                     if !block {
                         let unit = matches!(self.typed.ty(self.typed.expr(arm.body)), Ty::Unit);
-                        self.within.push(Within::Arm {
+                        self.within.push(Within::Value {
                             body: arm.body,
                             unit,
                         });
@@ -785,7 +785,10 @@ impl Prover<'_> {
                 let mark = self.facts.mark();
                 self.stmts(stmts, value.is_some());
                 if let Some(value) = value {
+                    let unit = matches!(self.typed.ty(self.typed.expr(*value)), Ty::Unit);
+                    self.within.push(Within::Value { body: *value, unit });
                     self.expr(*value);
+                    self.within.pop();
                 }
                 // The function's own body ends here: what's learned in it still known.
                 if let Some(func) = self.proving
@@ -890,12 +893,12 @@ impl Prover<'_> {
         let (stmt, rest, tail) = match self.within.last()? {
             Within::Stmt { stmt, rest, tail } => (*stmt, rest, *tail),
             // `Some(r) => xs[r] = 1,`: `Some(r) => { if r < xs.len { xs[r] = 1 } },`.
-            Within::Arm { body, unit: true } => {
+            Within::Value { body, unit: true } => {
                 let span = self.ast.exprs.span(*body).clone();
                 let wrapped = format!("{{ if {check} {{ {} }} }}", span.get_text());
                 return Some(Fix::replace(title, span, wrapped));
             }
-            Within::Arm { unit: false, .. } => return None,
+            Within::Value { unit: false, .. } => return None,
         };
         let last = match self.ast.stmts[stmt] {
             Stmt::Expr(_) => stmt,

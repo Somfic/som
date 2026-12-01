@@ -106,7 +106,10 @@ impl Lowerer<'_> {
                         },
                     )));
                 } else {
+                    // Left out here, and said by the shader that declares it.
                     if !fits {
+                        let unset = self.mir.unset_uniforms.entry(uniforms).or_default();
+                        unset.push((leaf.name.clone(), leaf.ty));
                         continue;
                     }
                     let convert = self.instance(from, vec![uniform, lent_ty]);

@@ -244,7 +244,15 @@ impl Prover<'_> {
             return None;
         }
         if self.ast.funcs[prop].in_trait {
-            let owner = self.names.impls[self.impl_block?].owner?;
+            // Inside an implementation, its type's; at a call, `s.len` in `Index`'s
+            // `@require`, the type of what it's read on.
+            let owner = match self.impl_block {
+                Some(block) => self.names.impls[block].owner?,
+                None => match *self.typed.ty(self.through_ref(self.expr_ty(object)?)) {
+                    Ty::Struct(owner, _) => owner,
+                    _ => return None,
+                },
+            };
             let name = &self.ast.funcs[prop].name.name;
             let own = *self.names.props(owner, name).first()?;
             let DefKind::Func(own) = self.names.def(own).kind else {
@@ -254,12 +262,53 @@ impl Prover<'_> {
         }
         let body = self.ast.funcs[prop].body?;
         let this = *self.names.params(prop).first()?;
+        // `prop len = N` of a `Synced<i32, 2048>`: the number it's made with.
+        if let Some(value) = self.type_arg_number(body, this, object) {
+            return Some(value);
+        }
         let (base, _) = self.value_of(object, subst)?;
         let through = move |def: DefId| (def == this).then(|| base.clone());
         self.prop_depth += 1;
         let value = self.value_of(body, &through);
         self.prop_depth -= 1;
         Some(value?.0)
+    }
+
+    /// `N`, `body`, a value parameter of its `self`'s type, `this`'s: what `object`'s type has
+    /// in its place, `2048` of a `Synced<i32, 2048>`, or the `N` it stands for, which a field
+    /// `[T; N]` is as long as.
+    fn type_arg_number(&mut self, body: Id<Expr>, this: DefId, object: Id<Expr>) -> Option<Value<Place>> {
+        let Expr::Var(_) = self.ast.exprs[body] else {
+            return None;
+        };
+        let param = self.names.expr(body)?;
+        let declared = self.through_ref(self.typed.local(this));
+        let Ty::Struct(owner, ref params) = *self.typed.ty(declared) else {
+            return None;
+        };
+        let at = (params.iter()).position(|&p| matches!(*self.typed.ty(p), Ty::Param(d) if d == param))?;
+        let mut given = self.through_ref(self.expr_ty(object)?);
+        // `self.len` in a trait's `@require`, `self` a `Self`: the type at the call.
+        if matches!(*self.typed.ty(given), Ty::Param(_))
+            && let Some(receiver) = self.receiver_ty
+        {
+            given = self.through_ref(receiver);
+        }
+        // Or proving a method of the type: its own `self`'s, whose `N` its fields have too.
+        if matches!(*self.typed.ty(given), Ty::Param(_))
+            && let Some(func) = self.proving
+            && let Some(&own) = self.names.params(func).first()
+        {
+            given = self.through_ref(self.typed.local(own));
+        }
+        let Ty::Struct(of, ref args) = *self.typed.ty(given) else {
+            return None;
+        };
+        if of != owner {
+            return None;
+        }
+        let arg = *args.get(at)?;
+        self.generic_value(arg)
     }
 
     /// What a `bool` property's body says of what it's read on, if it says something:

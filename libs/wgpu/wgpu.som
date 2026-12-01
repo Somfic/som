@@ -201,6 +201,9 @@ pub struct Gpu {
     buffers: [WGPUBufferImpl; MAX_LOADED],
     buffer_sizes: [u64; MAX_LOADED],
     buffer_count: usize,
+    /// Of each buffer that's a `gpu::Synced`'s copy, which of its changes was sent last: 0 for
+    /// none yet.
+    sent_versions: [u32; MAX_LOADED],
     /// Readings on their way back, `MAX_READINGS` slots made at the start and never moved:
     /// wgpu's callback says where each has got to through a pointer to its slot.
     readings: List<ReadSlot>,
@@ -381,13 +384,13 @@ fn window_surface(instance: WGPUInstanceImpl, window: SDLWindow) -> WGPUSurfaceI
 impl Gpu {
     /// Opens a window `width` by `height` (in points: more pixels on a high density
     /// screen) titled `title`, and the GPU to draw to it.
-    pub fn open(title: cstr, width: i32, height: i32) -> Gpu {
+    pub fn open(title: cstr, width: u32, height: u32) -> Gpu {
         sdl_init(SDL_INIT_VIDEO);
         let mut flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
         @if MACOS {
             flags = flags | SDL_WINDOW_METAL;
         }
-        let window = sdl_create_window(title, width, height, flags);
+        let window = sdl_create_window(title, width as i32, height as i32, flags);
         sdl_raise_window(window);
 
         let instance = wgpu_create_instance(&WGPUInstanceDescriptor::INIT);
@@ -450,6 +453,7 @@ impl Gpu {
             buffers: zeroed(),
             buffer_sizes: zeroed(),
             buffer_count: 0,
+            sent_versions: zeroed(),
             readings: free_readings(),
             start: sdl_get_ticks(),
             depth: zeroed(),
@@ -694,6 +698,27 @@ impl Gpu {
             }
         }
         grid.texture = self.load_texture(grid.width, grid.height, &pixels as *);
+    }
+
+    /// `items` on both sides: as they are on the CPU, and a buffer on the GPU they're sent
+    /// to before what's drawn with them, whenever they've changed.
+    pub fn synced<T: Copy, N: usize>(&mut self, items: [T; N]) -> gpu::Synced<T, N> {
+        let id = self.storage((N * size_of<T>()) as u64);
+        gpu::Synced::new(id, items)
+    }
+
+    /// Sends each of `sending`, a `gpu::Synced`'s items, to its buffer, where it's changed
+    /// since it was sent last: after what's recorded, which may read what it held before.
+    fn send_changed(&mut self, sending: &[gpu::Sending]) {
+        for s in sending {
+            let at = (s.id - 1) as usize;
+            if at >= self.sent_versions.len || self.sent_versions[at] == s.version {
+                continue;
+            }
+            self.send();
+            wgpu_queue_write_buffer(self.queue, self.storage_buffer(s.id), 0, s.items, s.size);
+            self.sent_versions[at] = s.version;
+        }
     }
 
     /// `len` `T`s on the GPU, each with every byte 0: for a kernel to fill.
@@ -1228,10 +1253,12 @@ struct Packing {
     words: [u32; UNIFORM_WORDS],
     /// Each texture's and buffer's `id`, in order: a buffer's with `BUFFER_ID` set.
     bound: Array<u32, MAX_BOUND>,
+    /// Each `gpu::Synced` among them: sent before what's drawn with them, where changed.
+    sending: Array<gpu::Sending, MAX_BOUND>,
 }
 
 impl Packing {
-    fn new() -> Packing = Packing { at: 0, words: zeroed(), bound: Array::empty() };
+    fn new() -> Packing = Packing { at: 0, words: zeroed(), bound: Array::empty(), sending: Array::empty() };
 
     fn align(&mut self, to: usize) {
         if to == 0 {
@@ -1350,6 +1377,12 @@ fn pack(into: *, value: gpu::Uniform) {
         gpu::Uniform::Matrix(n) => p.columns(n),
         gpu::Uniform::Texture(t) => p.bind(t.id),
         gpu::Uniform::Buffer(id) => p.bind(BUFFER_ID | id),
+        gpu::Uniform::Synced(sending) => {
+            p.bind(BUFFER_ID | sending.id);
+            if !p.sending.is_full {
+                p.sending.push(sending);
+            }
+        }
         gpu::Uniform::Atomic(id) => p.bind(BUFFER_ID | ATOMIC_ID | id),
         gpu::Uniform::Image(id, width) => {
             p.bind(BUFFER_ID | id);
@@ -1456,6 +1489,7 @@ impl Bindings {
     /// Binds a slice of the uniform ring, what `packing` binds, and `fills`, a buffer's `id`,
     /// if it's not 0: the bind group made last, if it binds the same.
     fn group(&mut self, gpu: &mut Gpu, packing: &Packing, fills: u32) -> WGPUBindGroupImpl {
+        gpu.send_changed(packing.sending.as_slice());
         let mut wanted: [u32; 11] = [0; 11];
         wanted[0] = fills;
         let bound = packing.bound.as_slice();

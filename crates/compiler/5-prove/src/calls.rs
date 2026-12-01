@@ -109,10 +109,16 @@ impl Prover<'_> {
             }
         }
         // `N` of `first<N>`, at this call: 3, or the caller's own `M`.
-        let generics: Vec<(DefId, Value<Place>)> = (self.names.type_params(func).iter())
+        let mut generics: Vec<(DefId, Value<Place>)> = (self.names.type_params(func).iter())
             .zip(self.typed.type_args(call))
             .filter_map(|(&param, &arg)| Some((param, self.generic_value(arg)?)))
             .collect();
+        // `N` of `impl<T, N: usize> Synced<T, N>`, called on a `Synced<i32, 2048>`: 2048.
+        if first == 1
+            && let Some(receiver) = receiver
+        {
+            generics.extend(self.receiver_generics(func, receiver));
+        }
         let mut failed = Vec::new();
         for (clause, declared) in self.requires_of(func) {
             let condition = clause.condition;
@@ -138,10 +144,34 @@ impl Prover<'_> {
             };
             // A trait's `@require` reads the callee's implementation's properties.
             let caller_block = std::mem::replace(&mut self.impl_block, self.names.impl_of(func));
+            let receiver_ty = receiver.and_then(|r| self.expr_ty(r));
+            let caller_receiver = std::mem::replace(&mut self.receiver_ty, receiver_ty);
             let cond = self.cond(condition, true, &subst);
             self.impl_block = caller_block;
+            self.receiver_ty = caller_receiver;
             let all = Cond::All(needs.iter().cloned().chain([cond]).collect());
-            if self.facts.holds(&all) {
+            // `get(i % 8)`: no sum of places, but from 0 to 7, which may be enough.
+            let mark = self.facts.mark();
+            for (index, arg) in given.iter().enumerate() {
+                if values.get(index).is_some_and(Option::is_some) {
+                    continue;
+                }
+                let (Some(arg), Some(&param)) = (*arg, params.get(index)) else {
+                    continue;
+                };
+                let Some((least, most)) = self.range_of(arg) else {
+                    continue;
+                };
+                let at = Value::place(Place::Path {
+                    root: param,
+                    path: vec![UNFOLLOWED.into()],
+                });
+                self.facts.assume(&Cond::compare(&at, Compare::GreaterOrEqual, &Value::number(least)));
+                self.facts.assume(&Cond::compare(&at, Compare::LessOrEqual, &Value::number(most)));
+            }
+            let holds = self.facts.holds(&all);
+            self.facts.forget_since(mark);
+            if holds {
                 continue;
             }
             let written = self.written_args(&params, &given, &generics);
@@ -198,6 +228,29 @@ impl Prover<'_> {
 
     /// What a generic value argument is to the prover: a number, or a value parameter of the
     /// function it's in.
+    /// What the parameters of method `func`'s `self` type stand for, called on `receiver`:
+    /// each value parameter of its impl, by where it is in the type.
+    fn receiver_generics(&mut self, func: Id<Func>, receiver: Id<Expr>) -> Vec<(DefId, Value<Place>)> {
+        let Some(&this) = self.names.params(func).first() else {
+            return Vec::new();
+        };
+        let declared = self.through_ref(self.typed.local(this));
+        let Some(given) = self.expr_ty(receiver).map(|t| self.through_ref(t)) else {
+            return Vec::new();
+        };
+        let (Ty::Struct(_, params), Ty::Struct(_, args)) =
+            (self.typed.ty(declared).clone(), self.typed.ty(given).clone())
+        else {
+            return Vec::new();
+        };
+        (params.iter().zip(&args))
+            .filter_map(|(&param, &arg)| match *self.typed.ty(param) {
+                Ty::Param(def) => Some((def, self.generic_value(arg)?)),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(crate) fn generic_value(&mut self, arg: TypeId) -> Option<Value<Place>> {
         match *self.typed.ty(arg) {
             Ty::Value(som_typeck::Value::Int(n)) => Some(Value::number(n as i128)),

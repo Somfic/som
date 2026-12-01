@@ -1,0 +1,16 @@
+// expect: error Shader
+
+/// A uniform the host has no way to give the GPU, with no `From<&T> for Uniform`, is an
+/// error: left out, the shader would read 0 there.
+use som::gpu;
+
+struct Pair<T> { pub a: T, pub b: T }
+impl<T: Copy> Copy for Pair<T> {}
+
+fn main() -> i32 {
+    let p = Pair { a: 0.5, b: 0.25 };
+    let draw = (frag: gpu::Fragment) => rgba(p.a, p.b, 0.0, 1.0);
+    let shader = gpu::shader(&draw);
+    gpu::each_uniform(&draw, (i, name, value) => {});
+    shader.len as i32
+}

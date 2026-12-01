@@ -1,0 +1,12 @@
+// expect: exit 12
+
+/// `prop len = N` of a type made with `N` 8: its `len` is 8 where it's indexed, so `s[3]`
+/// is inside it, through `Index`'s `@require index < self.len`.
+use som::gpu;
+
+fn main() -> i32 {
+    let mut s = gpu::Synced::new(1, [0 as i32; 8]);
+    s[3] = 5;
+    s[3] += 1;
+    s.get(3) + s[3]
+}

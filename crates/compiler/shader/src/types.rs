@@ -117,6 +117,7 @@ impl Translator<'_> {
         // WGSL can't pass a pointer to a buffer to a function (naga doesn't take
         // `unrestricted_pointer_parameters` yet): each buffer is read where it's named.
         if self.is_lang(ty, LangStruct::Buffer)
+            || self.is_lang(ty, LangStruct::Synced)
             || self.is_lang(ty, LangStruct::Image)
             || self.is_lang(ty, LangStruct::Atomic)
             || self.is_lang(ty, LangStruct::Shared)

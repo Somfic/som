@@ -62,7 +62,10 @@ fn always_varies(name: &str) -> bool {
 
 /// A buffer's or image's item, which varies where its index does.
 fn is_item_read(name: &str) -> bool {
-    name.starts_with("som::gpu::Buffer::get<") || name.starts_with("som::gpu::Image::get<")
+    name.starts_with("som::gpu::Buffer::get<")
+        || name.starts_with("som::gpu::Synced::get<")
+        || name.starts_with("som::gpu::Synced::at<")
+        || name.starts_with("som::gpu::Image::get<")
 }
 
 impl Check<'_> {

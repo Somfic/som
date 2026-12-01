@@ -272,6 +272,22 @@ impl Translator<'_> {
                         field(format!("{struct_name}.{name}"))
                     ],
                 };
+                // What the host has no way to set, as there's no `From<&T> for Uniform`: the
+                // shader would read nothing there, a 0.
+                let unset = (self.mir.unset_uniforms.get(&ty).into_iter().flatten())
+                    .find(|(path, _)| path == name || path.starts_with(&format!("{name}.")))
+                    .cloned();
+                if let Some((path, unset_ty)) = unset {
+                    return Err(problem(
+                        msg!["the host can't give the GPU ", code(path), ", a ", self.ty_part(unset_ty)],
+                        what(),
+                        Some(msg![
+                            "a uniform's type needs an ",
+                            code(format!("impl From<&{}> for gpu::Uniform", self.display(unset_ty))),
+                            ", which says how it's set"
+                        ]),
+                    ));
+                }
                 // A buffer captured without copying: bound as it would be if it copied.
                 if self.is_handle(member_ty) {
                     continue;
@@ -346,6 +362,7 @@ impl Translator<'_> {
         };
         self.is_lang(ty, LangStruct::Texture)
             || self.is_lang(ty, LangStruct::Buffer)
+            || self.is_lang(ty, LangStruct::Synced)
             || self.is_lang(ty, LangStruct::Image)
             || self.is_lang(ty, LangStruct::Atomic)
             || self.is_lang(ty, LangStruct::Shared)
@@ -371,6 +388,7 @@ impl Translator<'_> {
             let held = matches!(self.mir.types.get(field), Ty::Struct(..))
                 && (self.is_lang(field, LangStruct::Texture)
                     || self.is_lang(field, LangStruct::Buffer)
+                    || self.is_lang(field, LangStruct::Synced)
                     || self.is_lang(field, LangStruct::Image)
                     || self.is_lang(field, LangStruct::Atomic)
                     || self.holds_only_handles(field, depth + 1));
@@ -556,8 +574,8 @@ impl Translator<'_> {
             self.uniform_node(path, ty, name, UniformKind::Member);
             return Ok(None);
         }
-        // A storage buffer: used through a pointer to it.
-        if self.is_lang(ty, LangStruct::Buffer) {
+        // A storage buffer, or a `Synced`'s copy on the GPU: used through a pointer to it.
+        if self.is_lang(ty, LangStruct::Buffer) || self.is_lang(ty, LangStruct::Synced) {
             let name = self.unique(format!("buf_{}", ident(path)));
             self.textures.insert(path.to_string(), name.clone());
             w.bound
