@@ -195,6 +195,16 @@ mod tests {
     }
 
     #[test]
+    fn a_tuple_offers_its_values_names() {
+        let source = "@const SIZE = (width: 64, height: 32);\n\
+                      fn main() -> i32 = SIZE.width;\n";
+        let labels = labels_after(source, "SIZE.width");
+        assert!(labels.iter().any(|l| l == "width"), "{labels:?}");
+        assert!(labels.iter().any(|l| l == "height"), "{labels:?}");
+        assert!(!labels.iter().any(|l| l == "0"), "{labels:?}");
+    }
+
+    #[test]
     fn tests_are_not_offered() {
         let source = "@test\nfn adds_up() {}\n\nfn adds() {}\n\nfn main() -> i32 {\n    add";
         let labels: Vec<String> = items_at_end(source).into_iter().map(|i| i.label).collect();

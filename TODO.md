@@ -332,3 +332,7 @@ matched to parameters by their enum: `Color<Linear>`.)
 - [ ] `T: Integer` lets generic code convert with `as`; not yet arithmetic on `T` itself,
       `a + b` of two `T`s, without `T: Add`.
 - [ ] A user type named `u4` can't be named: the width wins.
+- [ ] `@const SIZE = (width: 64, height: 32)` fixes its numbers as `i32` where it's defined:
+      `byte % SIZE.width` is "can't apply `%` to `u8` and `i32`", where `@const W = 64`
+      takes the type it's used as. A tuple of untyped numbers could too: a fresh number per
+      value at each use, the value made again there, as a plain constant is.

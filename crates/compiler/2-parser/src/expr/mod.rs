@@ -82,6 +82,36 @@ impl Parser<'_> {
                 Some(Step::Stop)
             }
             TokenKind::Dot => self.parse_member(lhs, start),
+            // `pair.0`, read as the number `.0`: a tuple's values are `pair[0]`.
+            TokenKind::Float
+                if self.peek_token().text.strip_prefix('.').is_some_and(|digits| {
+                    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+                }) && {
+                    let before = self.previous_span();
+                    before.start_offset + before.length == self.current_span().start_offset
+                } =>
+            {
+                let token = self.peek_token().clone();
+                let digits = token.text[1..].to_string();
+                let object = self.ast.exprs.span(lhs).get_text().to_string();
+                let fix = Fix::replace(
+                    msg!["change to ", code(format!("{object}[{digits}]"))],
+                    token.span.clone(),
+                    format!("[{digits}]"),
+                );
+                self.error(
+                    token.span.clone(),
+                    msg!["a tuple's values are ", code(format!("{object}[{digits}]"))],
+                    msg![code(format!(".{digits}")), " is read as a number here"],
+                    Some(fix),
+                );
+                self.advance();
+                let n = digits.parse().unwrap_or(0);
+                let index = self.alloc_expr(Expr::Int(n), &token.span);
+                Some(Step::Next(
+                    self.alloc_expr(Expr::Index { object: lhs, index }, start),
+                ))
+            }
             TokenKind::OpenBracket => {
                 self.advance();
                 let index = self.parse_expr()?;

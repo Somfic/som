@@ -136,7 +136,29 @@ fn struct_members(
     let enum_ = a.ast.structs[s].is_enum();
     let mut items = Vec::new();
     let mut fields_here = HashSet::new();
+    // `size.` of `(w: u32, h: u32)`: its values by name. Ones without are `pair[0]`, not
+    // reached after a dot.
+    if a.names.is_tuple(owner)
+        && let Ty::Struct(_, args) = a.typed.ty(unref(a, receiver_ty))
+    {
+        let (names, values) = args.split_at(args.len() / 2);
+        for (&name, &value) in names.iter().zip(values) {
+            let Ty::Value(som_typeck::Value::Text(name)) = a.typed.ty(name) else {
+                continue;
+            };
+            fields_here.insert(name.to_string());
+            items.push(CompletionItem {
+                label: name.to_string(),
+                kind: Some(CompletionItemKind::FIELD),
+                detail: Some(a.typed.table.display_with(value, &a.names, &subst)),
+                ..Default::default()
+            });
+        }
+    }
     for (i, (field, t)) in readable_fields(a, s).into_iter().enumerate() {
+        if a.names.is_tuple(owner) {
+            break;
+        }
         // An enum's common fields are as visible as it.
         if !enum_ && visibility::hidden_field(&a.ast, &a.names, s, i, request.viewer).is_some() {
             continue;

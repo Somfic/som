@@ -1,0 +1,7 @@
+// expect: error Parse
+
+/// `pair.0` reads `.0` as a number: a tuple's values are `pair[0]`, or by name.
+fn main() -> i32 {
+    let pair = (3, 4);
+    pair.0
+}

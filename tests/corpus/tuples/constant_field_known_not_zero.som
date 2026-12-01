@@ -1,0 +1,9 @@
+// expect: exit 8
+
+/// A field of a constant made with numbers written out is that number: `% SIZE.width`
+/// divides by 64, known not to be 0.
+@const SIZE: (width: u8, height: u8) = (64, 32);
+
+fn wrap(x: u8, y: u8) -> u8 = x % SIZE.width + y % SIZE[1];
+
+fn main() -> i32 = wrap(70, 34) as i32;

@@ -507,6 +507,29 @@ impl Prover<'_> {
                     None => self.const_int(self.ast.consts[c].value)?,
                 }
             }
+            // `SIZE.width` or `SIZE[0]` of `@const SIZE = (width: 64, height: 32)`: the
+            // field's value, where the constant is made with them written out.
+            Expr::Field { object, .. } | Expr::Index { object, .. }
+                if let Some(at) = self.typed.field(expr) =>
+            {
+                let def = self.names.expr(object)?;
+                let DefKind::Const(c) = self.names.def(def).kind else {
+                    return None;
+                };
+                let made = self.ast.consts[c].value;
+                let Expr::Construct { ref fields, .. } = self.ast.exprs[made] else {
+                    return None;
+                };
+                let Ty::Struct(owner, _) = *self.typed.ty(self.typed.expr(made)) else {
+                    return None;
+                };
+                let DefKind::Struct(s) = self.names.def(owner).kind else {
+                    return None;
+                };
+                let name = &self.ast.structs[s].fields.get(at)?.name.name;
+                let &(_, value) = fields.iter().find(|(field, _)| field.name == *name)?;
+                self.const_int(value)?
+            }
             Expr::Binary { op, lhs, rhs } => {
                 let (a, b) = (self.const_int(lhs)?, self.const_int(rhs)?);
                 match op {
