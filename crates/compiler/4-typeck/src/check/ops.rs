@@ -48,8 +48,14 @@ impl Checker<'_> {
             let _ = self.u.unify(found, i128);
         }
         // The value converts at run time: `300 as u8` is the `i32` 300, wrapped to 44.
+        // `T: Integer`: whichever integer type it is.
+        let integer_param = |c: &Self, ty: TypeId| match c.u.shallow_ty(ty) {
+            Ty::Param(def) => (c.names.lang(som_lang::LangTrait::Integer)).is_some_and(|t| c.bound_has(*def, t)),
+            _ => false,
+        };
         let number = |c: &Self, ty: TypeId| {
-            matches!(c.u.shallow_ty(ty), Ty::Int(_) | Ty::Float(_) | Ty::Error)
+            integer_param(c, ty)
+                || matches!(c.u.shallow_ty(ty), Ty::Int(_) | Ty::Float(_) | Ty::Error)
                 || matches!(
                     c.u.var_kind(ty),
                     Some(VarKind::Int | VarKind::Integer | VarKind::Float)
@@ -367,7 +373,7 @@ impl Checker<'_> {
         // `x <<= 8` is `x = x << 8`: there's no `x` of its own to convert.
         let compound = span.get_text().contains("<<=") || span.get_text().contains(">>=");
         let wider = (IntTy::ALL.iter().copied())
-            .filter(|w| w.is_signed() == int.is_signed() && !matches!(w, IntTy::ISize | IntTy::USize))
+            .filter(|w| w.is_signed() == int.is_signed() && !w.is_pointer_sized())
             .filter(|w| w.bits() as i128 > n)
             .min_by_key(|w| w.bits());
         let fix = wider.filter(|_| left && !compound).map(|wide| {

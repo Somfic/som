@@ -708,6 +708,26 @@ impl Names {
         self.bounds.get(&param).map(Vec::as_slice).unwrap_or(&[])
     }
 
+    /// Whether type parameter `param`'s bounds give it `trait_`: one of them is it, or has it
+    /// as a supertrait, as `Integer` has `Copy`.
+    pub fn bound_has(&self, param: DefId, trait_: DefId) -> bool {
+        let mut traits = self.bounds(param).to_vec();
+        let mut seen = Vec::new();
+        while let Some(t) = traits.pop() {
+            if t == trait_ {
+                return true;
+            }
+            let DefKind::Trait(id) = self.def(t).kind else {
+                continue;
+            };
+            if !seen.contains(&t) {
+                seen.push(t);
+                traits.extend(self.supers(id));
+            }
+        }
+        false
+    }
+
     /// Every type parameter given bounds, and those traits.
     pub fn all_bounds(&self) -> impl Iterator<Item = (DefId, &[DefId])> {
         self.bounds.iter().map(|(&p, b)| (p, b.as_slice()))
@@ -905,7 +925,7 @@ impl Names {
             return def;
         }
         let def = self.define(
-            primitive.name(),
+            &primitive.name(),
             DefKind::Primitive(primitive),
             span,
             module,

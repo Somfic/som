@@ -154,7 +154,7 @@ fn takes_path(name: &str, i: usize) -> bool {
 fn width_free(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {
         Ty::Unit | Ty::Bool | Ty::Char | Ty::Float(_) => true,
-        Ty::Int(int) => !matches!(int, IntTy::ISize | IntTy::USize),
+        Ty::Int(int) => !int.is_pointer_sized(),
         _ => false,
     }
 }
@@ -165,7 +165,7 @@ fn ffi_type(mir: &Mir, ty: TypeId) -> Option<Type> {
     Some(match types.get(ty) {
         Ty::Bool => Type::u8(),
         Ty::Char => Type::u32(),
-        Ty::Int(int) => match int {
+        Ty::Int(int) => match int.storage() {
             IntTy::I8 => Type::i8(),
             IntTy::U8 => Type::u8(),
             IntTy::I16 => Type::i16(),
@@ -174,7 +174,7 @@ fn ffi_type(mir: &Mir, ty: TypeId) -> Option<Type> {
             IntTy::U32 => Type::u32(),
             IntTy::I64 | IntTy::ISize => Type::i64(),
             IntTy::U64 | IntTy::USize => Type::u64(),
-            IntTy::I128 | IntTy::U128 => return None,
+            _ => return None,
         },
         Ty::Float(FloatTy::F32) => Type::f32(),
         Ty::Float(FloatTy::F64) => Type::f64(),

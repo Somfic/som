@@ -44,6 +44,9 @@ named_enum! {
         Collect = "Collect",
         /// What `T: enum` bounds by: every enum has it, built in, and nothing else does.
         Enum = "Enum",
+        /// What `T: Integer` bounds by: every integer type has it, built in, `u8` to `u12`,
+        /// and nothing else does.
+        Integer = "Integer",
     }
 }
 
@@ -69,7 +72,9 @@ impl LangTrait {
             LangTrait::Index => "at",
             LangTrait::IndexMut => "at_mut",
             LangTrait::Display => "display",
-            LangTrait::Copy | LangTrait::Collect | LangTrait::Enum => return None,
+            LangTrait::Copy | LangTrait::Collect | LangTrait::Enum | LangTrait::Integer => {
+                return None;
+            }
         })
     }
 

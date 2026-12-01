@@ -277,7 +277,7 @@ impl<'a> Lowerer<'a> {
             // Only functions and their addresses are called, and they copy.
             let copy = self.names.signature(param).is_some()
                 || (self.names.lang(LangTrait::Copy))
-                    .is_some_and(|copy| self.names.bounds(param).contains(&copy));
+                    .is_some_and(|copy| self.names.bound_has(param, copy));
             self.mir.add_struct(StructDef {
                 def: param,
                 args: Vec::new(),

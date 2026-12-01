@@ -257,6 +257,15 @@ impl Parser<'_> {
                 let args = self.parse_type_args()?;
                 TypeExpr::Dyn { path, args }
             }
+            // `u4`, `i12`: an integer that wide, the name read as a type only here. Nothing
+            // after it is its arguments: `x as u4 << 2` shifts.
+            TokenKind::Ident
+                if self.peek_nth(1) != TokenKind::DoubleColon
+                    && let Some(int) = som_lang::IntTy::from_name(&self.peek_token().text) =>
+            {
+                self.advance();
+                TypeExpr::Primitive(som_lang::Primitive::Int(int))
+            }
             TokenKind::Ident | TokenKind::SelfType => {
                 let path = self.parse_path("a type name")?;
                 let args = self.parse_type_args()?;

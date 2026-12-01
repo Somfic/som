@@ -165,6 +165,19 @@ impl<T: @fields Eq> Eq for T {
 /// What `T: enum` bounds by: every enum has it, built in, and nothing else does.
 pub trait Enum {}
 
+/// What `T: Integer` bounds by: every integer type has it, built in, `u8` and `u12` alike,
+/// and nothing else does. Its type converts with `as` to and from any number.
+pub trait Integer: Copy {}
+
+// The widths not listed one by one above: `u4`, `i12`.
+impl<T: Integer> Default for T {
+    fn default() -> T = 0 as T;
+}
+
+impl<T: Integer> One for T {
+    fn one() -> T = 1 as T;
+}
+
 /// An enum is shown as its variant's name, `ClearScreen`; what the variant holds isn't. One
 /// that implements `Display` itself is shown its own way.
 impl<T: enum> Display for T {

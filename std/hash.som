@@ -117,3 +117,8 @@ impl Hash for u64 { fn hash(&self, hasher: &mut Hasher) { hasher.write(*self); }
 impl Hash for bool {
     fn hash(&self, hasher: &mut Hasher) { hasher.write(if *self { 1 as u8 } else { 0 as u8 }); }
 }
+
+// The widths not listed one by one: `u4`, `i12`. Their low 64 bits.
+impl<T: Integer> Hash for T {
+    fn hash(&self, hasher: &mut Hasher) { hasher.write(*self as u64); }
+}

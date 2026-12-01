@@ -297,7 +297,7 @@ impl Checker<'_> {
             Ty::Param(def) => {
                 self.signatures.contains_key(&def)
                     || (self.names.lang(som_lang::LangTrait::Copy))
-                        .is_some_and(|copy| self.names.bounds(def).contains(&copy))
+                        .is_some_and(|copy| self.bound_has(def, copy))
             }
             _ => true,
         }

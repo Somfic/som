@@ -630,21 +630,7 @@ impl Checker<'_> {
     }
 
     pub(super) fn bound_has(&self, param: DefId, trait_: DefId) -> bool {
-        let mut traits = self.names.bounds(param).to_vec();
-        let mut seen = Vec::new();
-        while let Some(t) = traits.pop() {
-            if t == trait_ {
-                return true;
-            }
-            let DefKind::Trait(id) = self.names.def(t).kind else {
-                continue;
-            };
-            if !seen.contains(&t) {
-                seen.push(t);
-                traits.extend(self.names.supers(id));
-            }
-        }
-        false
+        self.names.bound_has(param, trait_)
     }
 
     /// `func`'s type arguments `args` have to meet their bounds: checked once they're known.

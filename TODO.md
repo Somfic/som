@@ -310,5 +310,25 @@ matched to parameters by their enum: `Color<Linear>`.)
 - [ ] An unqualified pattern `Set(register: r, value: v)` resolves to std's `Set` struct,
       not the matched enum's `Set` variant ("`Set { … }` can't match `Op`"); positional
       `Set(r, v)` and `Op::Set(register: r, …)` work. The scrutinee's enum should win.
-- [ ] `u4`, `u12`, …: integers of any width, Zig's `u1`..`u64`, stored in the next C
-      width and wrapped at theirs. A `u4` register indexes 16 registers with no fact.
+
+## Layout optimizations (2026-12-01)
+
+- [ ] Struct layout: fields kept in the order written, so `{ a: u8, b: u64, c: u8 }` is 24
+      bytes where `{ b, a, c }` would be 16. Reorder by alignment where C never sees the
+      struct (not `extern`, not `@c_type`), keeping written order for what's printed.
+- [ ] Spare bits as a niche: `u31` fits in 4 bytes with a bit to spare, so `u31?` could be 4
+      bytes, the spare bit saying "none", where `u32?` needs 8. The same for an enum's tag
+      in a field's spare bits, and `bool?`, `char?` (above 0x10FFFF).
+- [ ] Packing: `u4`s side by side, `{ hi: u4, lo: u4 }` in one byte, as a bit-field, where
+      nothing takes a field's address.
+
+## Integers of any width (2026-12-01)
+
+- [ ] `impl u8 { … }`'s methods, `min`, `max`, `pow`, `gcd`, `abs`, are written per width
+      (`@for T in [u8, …]`): a `u4` has none. An `impl<T: Integer> T { … }` would give
+      every width them, if inherent blanket impls existed.
+- [ ] `u4::parse` and the like: `parse.som` has `i32`, `u8` and `usize` only.
+- [ ] A `u4` is shown through `i128`: dividing by 10 at 128 bits, slower than it needs.
+- [ ] `T: Integer` lets generic code convert with `as`; not yet arithmetic on `T` itself,
+      `a + b` of two `T`s, without `T: Add`.
+- [ ] A user type named `u4` can't be named: the width wins.

@@ -187,13 +187,10 @@ fn binary(types: &TypeTable, op: BinOp, lhs: &Const, rhs: &Const) -> Option<Cons
 /// depends on the target and matters.
 fn shift(op: BinOp, a: i128, n: i128, int: IntTy) -> Option<i128> {
     let bits: i128 = match int {
-        IntTy::I8 | IntTy::U8 => 8,
-        IntTy::I16 | IntTy::U16 => 16,
-        IntTy::I32 | IntTy::U32 => 32,
-        IntTy::I64 | IntTy::U64 => 64,
         // At least 32 bits: below that, the same everywhere.
         IntTy::ISize | IntTy::USize if (0..32).contains(&n) => 32,
         IntTy::ISize | IntTy::USize | IntTy::I128 | IntTy::U128 => return None,
+        _ => int.bits().into(),
     };
     if !(0..bits).contains(&n) {
         return Some(if op == BinOp::ShiftRight && a < 0 {
@@ -220,10 +217,9 @@ fn value(n: i128, int: IntTy) -> Option<i128> {
 /// `i8` and `i16` first, so they don't there, but other backends may not.
 fn traps(a: i128, b: i128, int: IntTy) -> bool {
     let min = match int {
-        IntTy::I8 => i8::MIN.into(),
-        IntTy::I16 => i16::MIN.into(),
-        IntTy::I32 | IntTy::ISize => i32::MIN.into(),
-        IntTy::I64 => i64::MIN.into(),
+        IntTy::ISize => i32::MIN.into(),
+        IntTy::I128 => return false,
+        _ if int.is_signed() => int.min(),
         _ => return false,
     };
     a == min && b == -1
@@ -232,23 +228,13 @@ fn traps(a: i128, b: i128, int: IntTy) -> bool {
 /// `n` as a value of type `int`, wrapped to its width; `None` for the 128-bit types, which
 /// are left to C, and anything the narrowest pointer width can't hold.
 fn wrap(n: i128, int: IntTy) -> Option<i128> {
-    let (bits, signed) = match int {
-        IntTy::I8 => (8, true),
-        IntTy::I16 => (16, true),
-        IntTy::I32 => (32, true),
-        IntTy::I64 => (64, true),
-        IntTy::U8 => (8, false),
-        IntTy::U16 => (16, false),
-        IntTy::U32 => (32, false),
-        IntTy::U64 => (64, false),
+    match int {
         // Their width depends on the target: only fold what fits in the narrowest.
-        IntTy::ISize => return i32::try_from(n).ok().map(i128::from),
-        IntTy::USize => return u32::try_from(n).ok().map(i128::from),
-        IntTy::I128 | IntTy::U128 => return None,
-    };
-    let modulus = 1i128 << bits;
-    let min = if signed { -modulus / 2 } else { 0 };
-    Some(n.wrapping_sub(min).rem_euclid(modulus) + min)
+        IntTy::ISize => i32::try_from(n).ok().map(i128::from),
+        IntTy::USize => u32::try_from(n).ok().map(i128::from),
+        IntTy::I128 | IntTy::U128 => None,
+        _ => Some(int.wrap(n)),
+    }
 }
 
 /// Replaces reads of locals that only ever hold one constant with that constant.

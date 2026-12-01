@@ -263,6 +263,58 @@ fn write_decimal(n: u64, to: *u8, start: usize, len: usize) {
     }
 }
 
+/// How many digits `n` has, in base 10: as `decimal_len`, for the 128-bit types, whose
+/// division is slower.
+fn wide_decimal_len(n: u128) -> usize {
+    let mut len: usize = 1;
+    let mut rest = n;
+    while rest >= 10 {
+        rest = rest / 10;
+        len = len + 1;
+    }
+    len
+}
+
+/// Writes `n`'s `len` digits at `to`, from byte `start` on, as `write_decimal`.
+fn write_wide_decimal(n: u128, to: *u8, start: usize, len: usize) {
+    let mut rest = n;
+    let mut at = start + len;
+    while at > start {
+        at = at - 1;
+        to.put(at, (48 + rest % 10) as u8);
+        rest = rest / 10;
+    }
+}
+
+/// How far `n` is from 0, as a `u128`: `i128::MIN`'s too.
+fn wide_magnitude(n: i128) -> u128 = if n < 0 { (0 as u128) - (n as u128) } else n as u128;
+
+impl Display for u128 {
+    prop display_len: usize = wide_decimal_len(*self);
+    fn display(&self, to: *u8) { write_wide_decimal(*self, to, 0, wide_decimal_len(*self)); }
+}
+
+impl Display for i128 {
+    prop display_len: usize = wide_decimal_len(wide_magnitude(*self)) + (if *self < 0 1 else 0);
+
+    fn display(&self, to: *u8) {
+        let digits = wide_decimal_len(wide_magnitude(*self));
+        if *self < 0 {
+            to.put(0, 45);
+            write_wide_decimal(wide_magnitude(*self), to, 1, digits);
+        } else {
+            write_wide_decimal(wide_magnitude(*self), to, 0, digits);
+        }
+    }
+}
+
+/// The widths not listed one by one: `u4`, `i12`, as the number they are. Every one up to
+/// `u127` fits in an `i128`.
+impl<T: Integer> Display for T {
+    prop display_len: usize = (*self as i128).display_len;
+    fn display(&self, to: *u8) { (*self as i128).display(to); }
+}
+
 /// How far `n` is from 0, as a `u64`: `i64::MIN`'s too, which no `i64` holds.
 fn magnitude(n: i64) -> u64 = if n < 0 { (0 as u64) - (n as u64) } else n as u64;
 

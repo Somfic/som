@@ -9,11 +9,11 @@ source data/matrix.som a6f2fb702170592b
 source data/queue.som 1bf0f993cf9f5f3f
 source data/set.som 5df5b3864267ba86
 source data/sort.som 09bc7ef3b235933f
-source data/string.som 68785d7e9bc2f2b0
+source data/string.som a85ba714c746e3d0
 source data/vector.som 1defd91a2d0bd88b
 source error.som 83cfeeb7336e6e90
 source gpu/gpu.som 2e5449f4c81edb8c
-source hash.som 3c6f6c95d303bfde
+source hash.som 78771e9b1e389307
 source io/env.som 509c896fdc6f6aef
 source io/error.som b3743865a8827f57
 source io/file.som be4586ac20e5e749
@@ -36,7 +36,7 @@ source parse.som ecdf9cd1a6f259c2
 source prelude.som 84cd0e0d7bc1c583
 source random.som aecf969be6e57628
 source testing.som 5f822c9b50ff8926
-source traits.som 6e7f06bcdf00dc4b
+source traits.som 80f3748b8d1a898e
 source tuple.som 7dad59f93d998da1
 source wgsl/wgsl.som 5d55088bf47ca43d
 mod som
@@ -380,6 +380,7 @@ pub trait Eq {
     pub fn eq<Self: Eq>(self: &Self, other: &Self) -> bool
 }
 pub trait Enum
+pub trait Integer: Copy
 pub struct Tuple2<N0, N1, A, B> { pub 0: A, pub 1: B }
 pub struct Tuple3<N0, N1, N2, A, B, C> { pub 0: A, pub 1: B, pub 2: C }
 pub struct Tuple4<N0, N1, N2, N3, A, B, C, D> { pub 0: A, pub 1: B, pub 2: C, pub 3: D }

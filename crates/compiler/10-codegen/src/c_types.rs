@@ -9,7 +9,8 @@ pub(crate) struct CInt {
 }
 
 pub(crate) fn c_int(int: IntTy) -> CInt {
-    let (name, unsigned, limits) = match int {
+    // `u12` is kept in a `uint16_t`.
+    let (name, unsigned, limits) = match int.storage() {
         IntTy::I8 => ("int8_t", "uint8_t", Some(("INT8_MIN", "INT8_MAX"))),
         IntTy::I16 => ("int16_t", "uint16_t", Some(("INT16_MIN", "INT16_MAX"))),
         IntTy::I32 => ("int32_t", "uint32_t", Some(("INT32_MIN", "INT32_MAX"))),
@@ -22,6 +23,7 @@ pub(crate) fn c_int(int: IntTy) -> CInt {
         IntTy::U64 => ("uint64_t", "uint64_t", Some(("0", "UINT64_MAX"))),
         IntTy::U128 => ("unsigned __int128", "unsigned __int128", None),
         IntTy::USize => ("uintptr_t", "uintptr_t", Some(("0", "UINTPTR_MAX"))),
+        _ => unreachable!("every integer is kept in one C has"),
     };
     CInt {
         name,

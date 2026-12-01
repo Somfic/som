@@ -1,0 +1,7 @@
+// expect: error
+
+/// The largest `u4` is 15.
+fn main() -> i32 {
+    let a: u4 = 16;
+    a as i32
+}

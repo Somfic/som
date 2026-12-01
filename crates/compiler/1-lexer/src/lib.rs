@@ -19,7 +19,7 @@ pub const KEYWORDS: &[&str] = &[
 ];
 
 pub fn is_reserved(word: &str) -> bool {
-    KEYWORDS.contains(&word) || Primitive::from_name(word).is_some()
+    KEYWORDS.contains(&word) || keyword_primitive(word).is_some()
 }
 
 #[derive(Logos, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -434,7 +434,7 @@ fn lex_without_end(source: &Arc<Source>, range: std::ops::Range<usize>) -> Vec<T
         let text = lexer.slice();
         let kind = match result {
             Ok(TokenKind::Ident) => {
-                Primitive::from_name(text).map_or(TokenKind::Ident, TokenKind::Primitive)
+                keyword_primitive(text).map_or(TokenKind::Ident, TokenKind::Primitive)
             }
             Ok(kind) => kind,
             Err(()) => TokenKind::Error,
@@ -580,4 +580,10 @@ fn foreign_comments(tokens: &mut Vec<Token>, input: &str) {
         );
         i += 1;
     }
+}
+
+/// The built-in type a word always names: `u8`, `bool`. `u4` and `i12` aren't among them:
+/// they're names like any other, `i1` a variable's, except where a type is read.
+fn keyword_primitive(word: &str) -> Option<Primitive> {
+    Primitive::from_name(word).filter(|p| p.int().is_none_or(|int| int.is_standard()))
 }

@@ -21,7 +21,7 @@ use super::identifier;
 
 pub(super) const UNIT: &str = "()";
 pub(super) const POINTER: &str = "*";
-pub(super) const CSTR: &str = Primitive::CStr.name();
+pub(super) const CSTR: &str = "cstr";
 
 /// C's arithmetic types, each as clang spells it.
 const PRIMITIVES: &[(Primitive, &[&str])] = &[

@@ -51,14 +51,9 @@ pub fn layout(mir: &Mir, ty: TypeId) -> Option<Layout> {
         // A function's own type holds nothing, like `()`.
         Ty::Unit | Ty::FnItem(..) | Ty::Bool => scalar(1),
         Ty::Char => scalar(4),
-        Ty::Int(int) => scalar(match int {
-            IntTy::I8 | IntTy::U8 => 1,
-            IntTy::I16 | IntTy::U16 => 2,
-            IntTy::I32 | IntTy::U32 => 4,
-            IntTy::I64 | IntTy::U64 => 8,
-            IntTy::I128 | IntTy::U128 => 16,
-            IntTy::ISize | IntTy::USize => mir.pointer_bytes,
-        }),
+        // `u12` is kept in a `u16`.
+        Ty::Int(int) if int.is_pointer_sized() => scalar(mir.pointer_bytes),
+        Ty::Int(int) => scalar(int.storage().bits() as usize / 8),
         Ty::Float(FloatTy::F32) => scalar(4),
         Ty::Float(FloatTy::F64) => scalar(8),
         // A slice's reference: where its elements start, and how many.

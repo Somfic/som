@@ -1,0 +1,19 @@
+// expect: exit 4
+
+/// `as` into a narrower width keeps its low bits; into a signed one, the top of those is
+/// its sign. A width's own name is free to name a variable: `i1` is only a type where one
+/// is read.
+fn low(a: u8) -> u4 = a as u4;
+fn signed(a: u8) -> i4 = a as i4;
+fn wider(a: i4) -> i32 = a as i32;
+
+fn main() -> i32 {
+    let i1 = 1;
+    let mut held = 0;
+    if low(0x1F) == 15 { held = held + i1; }
+    if signed(0xF) == -1 { held = held + 1; }
+    if wider(-3) == -3 { held = held + 1; }
+    let big: u100 = 1 as u100 << 99;
+    if big >> 98 == 2 { held = held + 1; }
+    held
+}

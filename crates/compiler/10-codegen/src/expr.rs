@@ -17,7 +17,10 @@ impl Emitter<'_> {
                 Expr::atom("(&som_unit_place)".to_string())
             }
             Rvalue::Ref { place, .. } => Expr::compound(format!("&{}", self.place(f, place))),
-            Rvalue::Not(op) => self.not(f, op),
+            Rvalue::Not(op) => {
+                let value = self.not(f, op);
+                self.wrap_width(value, self.operand_ty(f, op))
+            }
             Rvalue::Array { ty, items } => {
                 let items: Vec<String> = items.iter().map(|op| self.operand(f, op).text).collect();
                 let items = if items.is_empty() {
@@ -40,7 +43,10 @@ impl Emitter<'_> {
                 let (start, len) = (self.operand(f, start).text, self.operand(f, len).text);
                 Expr::atom(format!("({}){{{start}, {len}}}", self.ty(*ty)))
             }
-            Rvalue::Cast { operand, ty } => self.cast(f, operand, *ty),
+            Rvalue::Cast { operand, ty } => {
+                let value = self.cast(f, operand, *ty);
+                self.wrap_width(value, *ty)
+            }
             Rvalue::Some(op) => {
                 let ty = self.operand_ty(f, op);
                 let optional = (self.mir.types.lookup(&Ty::Optional(ty)))
@@ -48,7 +54,19 @@ impl Emitter<'_> {
                 let value = self.operand(f, op).text;
                 Expr::atom(format!("({}){{true, {value}}}", self.ty(optional)))
             }
-            Rvalue::Binary { op, lhs, rhs } => self.binary(f, *op, lhs, rhs),
+            Rvalue::Binary { op, lhs, rhs } => {
+                let value = self.binary(f, *op, lhs, rhs);
+                // What a `u4` comes to past its width: `&`, `|`, `^` and `>>` stay inside it.
+                match op {
+                    BinOp::Add
+                    | BinOp::Subtract
+                    | BinOp::Multiply
+                    | BinOp::Divide
+                    | BinOp::Modulo
+                    | BinOp::ShiftLeft => self.wrap_width(value, self.operand_ty(f, lhs)),
+                    _ => value,
+                }
+            }
             Rvalue::Struct {
                 ty,
                 variant: Some(variant),

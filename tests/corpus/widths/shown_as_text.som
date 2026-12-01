@@ -1,0 +1,17 @@
+// expect: exit 0
+
+/// Every width can be written into text, through `impl<T: Integer> Display for T`; and is
+/// `Default` and `Hash`, as `u8` is.
+use som::io;
+
+fn main() -> i32 {
+    let a: u4 = 9;
+    let b: i12 = -2000;
+    let zero: u4 = Default::default();
+    let mut seen = Set::empty<u12>();
+    seen.insert(7);
+    seen.insert(7);
+    println("{a} {b} {zero} {[a, a]} {seen.len}");
+    let text = "{b}";
+    if text.len == 5 { 0 } else { 1 }
+}

@@ -100,3 +100,34 @@ impl Emitter<'_> {
         )
     }
 }
+
+impl Emitter<'_> {
+    /// `value`, of type `ty`, wrapped to its width where C keeps it in a wider one: a `u4` in
+    /// a `uint8_t` keeps its low 4 bits, an `i4` is sign-extended from its 4th.
+    pub(crate) fn wrap_width(&self, value: Expr, ty: TypeId) -> Expr {
+        let Ty::Int(int) = *self.mir.types.get(ty) else {
+            return value;
+        };
+        if int.is_standard() {
+            return value;
+        }
+        let c = c_int(int);
+        let (stored, unsigned) = (c.name, c.unsigned);
+        let bits = int.bits();
+        let text = match int.is_signed() {
+            // Up to the top of the wider type, then back down, bringing the sign along.
+            true => {
+                let shift = int.storage().bits() - bits;
+                format!(
+                    "({stored})(({stored})(({unsigned})({}) << {shift}) >> {shift})",
+                    value.text
+                )
+            }
+            false => format!(
+                "({stored})(({}) & ((({stored})1 << {bits}) - 1))",
+                value.text
+            ),
+        };
+        Expr::compound(text)
+    }
+}
