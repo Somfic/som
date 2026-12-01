@@ -1191,6 +1191,22 @@ impl Gpu {
         self.keep_shader(wgsl, s.state());
     }
 
+    /// Draws fragment shader `shader`, a closure taking a `Fragment`, as large as fits in the
+    /// window in the shape of `width` by `height`, in its middle: a 64 by 32 screen in a
+    /// window of any shape, with bars of what's there already beside it or above and below,
+    /// black at the start of a frame. Its `frag.uv` and `frag.size` are of what it's drawn
+    /// in, not the window.
+    pub fn fitted<P: gpu::Pixel, U: fn(gpu::Fragment) -> P>(&mut self, width: f32, height: f32, shader: U) {
+        let scale = (self.width as f32 / width).min(self.height as f32 / height);
+        let (w, h) = (width * scale, height * scale);
+        let x = (self.width as f32 - w) / 2.0;
+        let y = (self.height as f32 - h) / 2.0;
+        let wgsl = gpu::shader(&shader);
+        let mut s: Shader<U> = Shader::of(self.shader_state(wgsl), wgsl);
+        s.draw(self, x, y, w, h, shader);
+        self.keep_shader(wgsl, s.state());
+    }
+
     /// The kernel whose source is `wgsl`, as far as it's been loaded.
     fn kernel_state(&self, wgsl: string) -> KernelState {
         let source = wgsl.c_str as *;
