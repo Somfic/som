@@ -350,7 +350,7 @@ impl Parser<'_> {
 
     /// A copy of place `expr`, to read it as well as assign it: the `x` in `x = x + 1` that
     /// `x += 1` is. `None` for what could do something twice: only a variable, a field, a
-    /// dereference or an element whose index is a variable or number is copied.
+    /// dereference or an element whose index does nothing but compute ([`Self::copy_pure`]).
     fn copy_place(&mut self, expr: Id<Expr>) -> Option<Id<Expr>> {
         let span = self.ast.exprs.span(expr).clone();
         let copy = match &self.ast.exprs[expr] {
@@ -369,12 +369,68 @@ impl Parser<'_> {
             }
             Expr::Index { object, index } => {
                 let (object, index) = (*object, *index);
-                if !matches!(self.ast.exprs[index], Expr::Var(_) | Expr::Int(_)) {
-                    return None;
-                }
                 Expr::Index {
                     object: self.copy_place(object)?,
-                    index: self.copy_place(index)?,
+                    index: self.copy_pure(index)?,
+                }
+            }
+            _ => return None,
+        };
+        Some(self.ast.exprs.alloc(copy, span))
+    }
+
+    /// A copy of `expr` if reading it twice is the same as reading it once: `i as usize`,
+    /// `row * width + column`, `p.x`. `None` for anything with a call in it.
+    fn copy_pure(&mut self, expr: Id<Expr>) -> Option<Id<Expr>> {
+        let span = self.ast.exprs.span(expr).clone();
+        let copy = match &self.ast.exprs[expr] {
+            Expr::Var(path) => Expr::Var(path.clone()),
+            Expr::Int(n) => Expr::Int(*n),
+            Expr::Bool(b) => Expr::Bool(*b),
+            Expr::Char(c) => Expr::Char(*c),
+            Expr::Cast { value, ty } => {
+                let (value, ty) = (*value, *ty);
+                Expr::Cast {
+                    value: self.copy_pure(value)?,
+                    ty,
+                }
+            }
+            Expr::Binary { op, lhs, rhs } => {
+                let (op, lhs, rhs) = (*op, *lhs, *rhs);
+                Expr::Binary {
+                    op,
+                    lhs: self.copy_pure(lhs)?,
+                    rhs: self.copy_pure(rhs)?,
+                }
+            }
+            Expr::Not(inner) => {
+                let inner = *inner;
+                Expr::Not(self.copy_pure(inner)?)
+            }
+            Expr::Neg(inner) => {
+                let inner = *inner;
+                Expr::Neg(self.copy_pure(inner)?)
+            }
+            Expr::BitNot(inner) => {
+                let inner = *inner;
+                Expr::BitNot(self.copy_pure(inner)?)
+            }
+            Expr::Deref(inner) => {
+                let inner = *inner;
+                Expr::Deref(self.copy_pure(inner)?)
+            }
+            Expr::Field { object, field } => {
+                let (object, field) = (*object, field.clone());
+                Expr::Field {
+                    object: self.copy_pure(object)?,
+                    field,
+                }
+            }
+            Expr::Index { object, index } => {
+                let (object, index) = (*object, *index);
+                Expr::Index {
+                    object: self.copy_pure(object)?,
+                    index: self.copy_pure(index)?,
                 }
             }
             _ => return None,
