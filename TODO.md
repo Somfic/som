@@ -289,3 +289,14 @@ matched to parameters by their enum: `Color<Linear>`.)
 - [ ] The editor knows nothing of them: no completion or hover on `@f(…)` in a type.
 - [ ] MIR's display has `Ty::Call` as unreachable, and lowering takes one as not concrete: fine
       while every call is worked out before lowering, but an unexplained panic if one isn't.
+
+## Tuples and enums shown by name (2026-12-01)
+
+- [ ] A tuple has no `Display`: `"{pair}"` is "can't be written into text". It would show as
+      `(1, true)`; needs an impl per arity, as `Copy` has in `std/tuple.som`.
+- [ ] `for (i, v) in …` doesn't take a tuple apart: only `let (a, b) = …` does.
+- [ ] Tuples go up to 8 values (`Tuple2` to `Tuple8`, written out by hand). An `@for N in 2..9`
+      around items that can write a struct's generics and fields N times, or variadic generics,
+      would end both the limit and the copies.
+- [ ] A struct given where `T: enum` is needed says "`Point` doesn't implement `Enum`"; it
+      would read better as "`Point` isn't an enum".
