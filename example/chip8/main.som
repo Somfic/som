@@ -2,8 +2,22 @@ use som::io;
 use som::gpu;
 use wgpu from "../../libs/wgpu";
 
-@const ROM = File::embed("roms/october.rom");
-mod @const DISPLAY_DIMENSIONS = (width: 64 as u8, height: 32 as u8);
+// The program to run: on the web, the one the page gives (`cartridge.js`); elsewhere, one
+// kept in the executable.
+@if WEB {
+  extern "cartridge.js" {
+    fn rom_len() -> u32;
+    fn rom_byte(at: u32) -> u8;
+  }
+} else {
+  @const ROM = File::embed("roms/dvn8.rom");
+}
+/// The display at its largest, SUPER-CHIP's high resolution. CHIP-8's own, low resolution is
+/// the top left quarter of it: see `columns` and `rows`.
+mod @const DISPLAY_DIMENSIONS = (width: 128 as u8, height: 64 as u8);
+/// Where the fonts are in memory: the small one at 0x050, as is usual, and the big one after.
+@const FONT_AT: usize = 0x050;
+@const BIG_FONT_AT: usize = FONT_AT + FONT.len;
 @const STEPS_PER_FRAME = 700 / 60; // 700 a second @ 60fps
 // 8XY6/8XYE: COSMAC VIP copies VY into VX before shifting; CHIP-48/SUPER-CHIP shift VX in place.
 @const SHIFT_COPIES_Y = true;
@@ -36,6 +50,8 @@ enum ShiftOp {
 
 enum Instruction {
   ClearScreen,
+  /// SUPER-CHIP: 00FF turns high resolution on, 00FE off.
+  Resolution(high: bool),
   Jump(address: MemoryAddress),
   EnterSubroutine(address: MemoryAddress),
   LeaveSubroutine,
@@ -56,6 +72,10 @@ enum Instruction {
   SetDelayTimer(registry: RegistryAddress),
   SetSoundTimer(registry: RegistryAddress),
   AddToIndex(registry: RegistryAddress),
+  /// I to the font's sprite of the digit in VX.
+  FontCharacter(registry: RegistryAddress),
+  /// SUPER-CHIP: I to the big font's sprite of the digit in VX.
+  BigFontCharacter(registry: RegistryAddress),
   StoreDecimal(registry: RegistryAddress),
   Store(last: RegistryAddress),
   Load(last: RegistryAddress)
@@ -72,18 +92,32 @@ let mut delay_timer = 0 as u8;
 let mut sound_timer = 0 as u8;
 
 // load program into memory
-for i in 0..ROM.len {
-  memory[0x200 + i] = ROM[i];
+@if WEB {
+  // one too big for memory is cut off
+  for i in 0..cartridge::rom_len() as usize {
+    if 0x200 + i < memory.len {
+      memory[0x200 + i] = cartridge::rom_byte(i as u32);
+    }
+  }
+} else {
+  for i in 0..ROM.len {
+    memory[0x200 + i] = ROM[i];
+  }
 }
 
 // load font into memory
 for i in 0..FONT.len {
-  memory[0x050 + i] = FONT[i];
+  memory[FONT_AT + i] = FONT[i];
+}
+// and SUPER-CHIP's big one, right after it
+for i in 0..BIG_FONT.len {
+  memory[BIG_FONT_AT + i] = BIG_FONT[i];
 }
 
-let mut window = wgpu::Gpu::open("chip8", DISPLAY_DIMENSIONS.width as u32 * 10, DISPLAY_DIMENSIONS.height as u32 * 10);
+let mut window = wgpu::Gpu::open("chip8", DISPLAY_DIMENSIONS.width as u32 * 5, DISPLAY_DIMENSIONS.height as u32 * 5);
 let mut display = window.synced([0 as i32; DISPLAY_DIMENSIONS.width * DISPLAY_DIMENSIONS.height]);
 let mut screen = Screen::new(&mut window);
+let mut hires = false;
 
 while window.frame() {
   if delay_timer > 0 {
@@ -110,6 +144,8 @@ while window.frame() {
       (0x1, ..) => Instruction::Jump(nnn),
       (0x2, ..) => Instruction::EnterSubroutine(nnn),
       (0x0, 0x0, 0xE, 0xE) => Instruction::LeaveSubroutine,
+      (0x0, 0x0, 0xF, 0xE) => Instruction::Resolution(false),
+      (0x0, 0x0, 0xF, 0xF) => Instruction::Resolution(true),
       (0x6, ..) => Instruction::Set(x, nn),
       (0x7, ..) => Instruction::AddValue(x, nn),
       (0xA, ..) => Instruction::SetIndex(nnn),
@@ -134,6 +170,8 @@ while window.frame() {
       (0xF, _, 0x1, 0x5) => Instruction::SetDelayTimer(x),
       (0xF, _, 0x1, 0x8) => Instruction::SetSoundTimer(x),
       (0xF, _, 0x1, 0xE) => Instruction::AddToIndex(x),
+      (0xF, _, 0x2, 0x9) => Instruction::FontCharacter(x),
+      (0xF, _, 0x3, 0x0) => Instruction::BigFontCharacter(x),
       (0xF, _, 0x3, 0x3) => Instruction::StoreDecimal(x),
       (0xF, _, 0x5, 0x5) => Instruction::Store(x),
       (0xF, _, 0x6, 0x5) => Instruction::Load(x),
@@ -142,6 +180,13 @@ while window.frame() {
 
     match instruction {
       Instruction::ClearScreen => {
+        for i in 0..display.len {
+          display[i] = 0;
+        }
+      },
+      // The picture's laid out differently in the other resolution: it starts blank.
+      Resolution(high) => {
+        hires = high;
         for i in 0..display.len {
           display[i] = 0;
         }
@@ -162,24 +207,34 @@ while window.frame() {
       AddValue(address, value) => variable_registry[address] += value,
       SetIndex(address) => index_register = address,
       Draw(address_x, address_y, height) => {
-        let screen_width = DISPLAY_DIMENSIONS.width as usize;
-        let screen_height = DISPLAY_DIMENSIONS.height as usize;
-        let x = (variable_registry[address_x] as u8 % DISPLAY_DIMENSIONS.width) as usize;
-        let y = (variable_registry[address_y] as u8 % DISPLAY_DIMENSIONS.height) as usize;
+        let screen_width = columns(hires);
+        let screen_height = rows(hires);
+        let x = variable_registry[address_x] as usize % screen_width;
+        let y = variable_registry[address_y] as usize % screen_height;
 
         variable_registry[0xF] = 0 as Value;
 
-        for row in 0..height as usize {
+        // SUPER-CHIP: DXY0 is a 16 by 16 sprite, two bytes a row; otherwise 8 wide, N tall.
+        let big = height as u8 == 0;
+        let (sprite_width, sprite_height) = if big { (16, 16) } else { (8, height as usize) };
+
+        for row in 0..sprite_height {
           let pixel_y = y + row;
           break if pixel_y >= screen_height;
 
-          let sprite = memory[index_register as u12 + row as u12];
-          for column in 0..8 {
+          // the row's bits, leftmost highest, in a u16 either way
+          let sprite = if big {
+            let at = index_register as u12 + (row * 2) as u12;
+            ((memory[at] as u16) << 8) | memory[at + 1] as u16
+          } else {
+            (memory[index_register as u12 + row as u12] as u16) << 8
+          };
+          for column in 0..sprite_width {
             let pixel_x = x + column;
             break if pixel_x >= screen_width;
-            continue if sprite & (0x80 >> column) == 0;
+            continue if sprite & (0x8000 >> column) == 0;
 
-            let at = pixel_y * screen_width + pixel_x;
+            let at = pixel_y * STRIDE + pixel_x;
             if display[at] == 1 {
               variable_registry[0xF] = 1 as Value;
             }
@@ -256,6 +311,14 @@ while window.frame() {
           variable_registry[0xF] = 1 as Value;
         }
       },
+      FontCharacter(registry) => {
+        let digit = variable_registry[registry] as u8 % 16;
+        index_register = (FONT_AT + digit as usize * 5) as MemoryAddress;
+      },
+      BigFontCharacter(registry) => {
+        let digit = variable_registry[registry] as u8 % 16;
+        index_register = (BIG_FONT_AT + digit as usize * 10) as MemoryAddress;
+      },
       StoreDecimal(registry) => {
         let value = variable_registry[registry] as u8;
         let at = index_register as u12;
@@ -282,6 +345,6 @@ while window.frame() {
     }
   }
 
-  screen.draw(&mut window, &display);
+  screen.draw(&mut window, &display, hires);
   window.present();
 }

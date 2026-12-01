@@ -3,6 +3,21 @@ use wgpu from "../../libs/wgpu";
 
 /// How many pixels the display has.
 @const PIXELS = DISPLAY_DIMENSIONS.width as usize * DISPLAY_DIMENSIONS.height as usize;
+/// How far apart the display's rows are: always its widest, whichever resolution it's in.
+mod @const STRIDE = DISPLAY_DIMENSIONS.width as usize;
+
+/// How many pixels across the display shows: all of it in SUPER-CHIP's high resolution, half
+/// in CHIP-8's own, which is the display's top left quarter.
+@fact result > 0 && result <= STRIDE
+mod fn columns(hires: bool) -> usize = if hires { STRIDE } else { STRIDE / 2 };
+
+/// How many pixels down the display shows: as `columns`.
+@fact result > 0 && result <= DISPLAY_DIMENSIONS.height as usize
+mod fn rows(hires: bool) -> usize {
+  let height = DISPLAY_DIMENSIONS.height as usize;
+  if hires { height } else { height / 2 }
+}
+
 /// How far a pixel goes toward what it's becoming each frame, on an LCD.
 @const RESPONSE = 0.35;
 /// On a CRT, phosphor lights almost at once, and fades out slowly.
@@ -35,7 +50,7 @@ impl Screen {
   };
 
   /// Draws `display`, 1 for a pixel that's on and 0 for one that's off, over the whole window.
-  mod fn draw(&mut self, window: &mut wgpu::Gpu, display: &gpu::Synced<i32, PIXELS>) {
+  mod fn draw(&mut self, window: &mut wgpu::Gpu, display: &gpu::Synced<i32, PIXELS>, hires: bool) {
     if window.pressed(wgpu::Key::Tab) {
       self.look = match self.look {
         Look::Crt => Look::GameBoy,
@@ -56,9 +71,9 @@ impl Screen {
       }
     }
     match self.look {
-      Look::Crt => self.crt(window),
-      Look::GameBoy => self.gameboy_lcd(window),
-      Look::Leds => leds(window, display),
+      Look::Crt => self.crt(window, hires),
+      Look::GameBoy => self.gameboy_lcd(window, hires),
+      Look::Leds => leds(window, display, hires),
     }
   }
 
@@ -66,10 +81,9 @@ impl Screen {
   /// of light, brightest in its middle, whose glow spills into the glass around it (bloom);
   /// the rows between pixels are darker (scanlines); the glass bulges a little, so the picture
   /// bends and darkens toward its corners; and the dark glass itself isn't quite black.
-  fn crt(&self, window: &mut wgpu::Gpu) {
-    // The GPU has no `u8`s: the sizes as `usize`s.
-    let width = DISPLAY_DIMENSIONS.width as usize;
-    let height = DISPLAY_DIMENSIONS.height as usize;
+  fn crt(&self, window: &mut wgpu::Gpu, hires: bool) {
+    let width = columns(hires);
+    let height = rows(hires);
     let glow = &self.glow;
     // P1 phosphor's green, and the white-green its brightest middles burn to.
     let phosphor = rgb(0.2, 1.0, 0.35);
@@ -116,7 +130,7 @@ impl Screen {
           let ny = y + dy as i32 - 2;
           let on_display = nx >= 0 && nx < width as i32 && ny >= 0 && ny < height as i32;
           // (the `%`s change nothing on the display; they let the bound be proven)
-          let at = (ny as usize % height) * width + nx as usize % width;
+          let at = (ny as usize * STRIDE + nx as usize) % PIXELS;
           let lit = if on_display { glow[at] } else { 0.0 };
           if lit > 0.0 {
             // Its middle, where this is from it.
@@ -149,10 +163,9 @@ impl Screen {
   /// After the Game Boy shaders at ivanskodje.com/gameboy-shaders: each pixel one of four
   /// greens by how bright it is, and a grid between the pixels, the cells a little brighter
   /// than the lines.
-  fn gameboy_lcd(&self, window: &mut wgpu::Gpu) {
-    // The GPU has no `u8`s: the sizes as `usize`s.
-    let width = DISPLAY_DIMENSIONS.width as usize;
-    let height = DISPLAY_DIMENSIONS.height as usize;
+  fn gameboy_lcd(&self, window: &mut wgpu::Gpu, hires: bool) {
+    let width = columns(hires);
+    let height = rows(hires);
     let glow = &self.glow;
     let color_1 = rgb(0.565, 0.604, 0.0); // #909a00, the brightest
     let color_2 = rgb(0.522, 0.584, 0.008); // #859502
@@ -170,7 +183,7 @@ impl Screen {
       let x = cell_x as usize % width;
       let y = cell_y as usize % height;
       // How bright the LCD is here: bare, an unlit pixel, is the palest; a lit one the darkest.
-      let lit = 1.0 - glow[y * width + x];
+      let lit = 1.0 - glow[(y * STRIDE + x) % PIXELS];
       let mut colour = color_4;
       if lit > offset * 0.5 {
         colour = color_3;
@@ -189,10 +202,9 @@ impl Screen {
 /// Each display pixel an LED, after a Godot shader that tiles a pattern of dots over the screen
 /// and hard-mixes it with what's under it: a lit pixel is a bright dot, an unlit one a faint
 /// one, the gaps between them the background.
-fn leds(window: &mut wgpu::Gpu, display: &gpu::Synced<i32, PIXELS>) {
-  // The GPU has no `u8`s: the sizes as `usize`s.
-  let width = DISPLAY_DIMENSIONS.width as usize;
-  let height = DISPLAY_DIMENSIONS.height as usize;
+fn leds(window: &mut wgpu::Gpu, display: &gpu::Synced<i32, PIXELS>, hires: bool) {
+  let width = columns(hires);
+    let height = rows(hires);
   // A lit dot's colour, and what's between and behind the dots.
   let pixel_colors = rgb(0.45, 1.0, 0.55);
   let background_color = rgb(0.015, 0.04, 0.025);
@@ -208,7 +220,7 @@ fn leds(window: &mut wgpu::Gpu, display: &gpu::Synced<i32, PIXELS>) {
     let cell_y = frag.uv.y * height as f32;
     let x = cell_x as usize % width;
     let y = cell_y as usize % height;
-    let lit = display[y * width + x] as f32;
+    let lit = display[(y * STRIDE + x) % PIXELS] as f32;
 
     // The tile: 1 in the middle of the cell, falling to 0 at its edge (Godot's `tiledtexture`,
     // made here rather than loaded). Measured in the cell's width, so a dot stays round in a

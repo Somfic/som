@@ -563,6 +563,20 @@ impl Prover<'_> {
                     None => self.const_int(self.ast.consts[c].value)?,
                 }
             }
+            // `FONT.len` of `@const FONT: [u8; 80]`: an array's length is in its type.
+            Expr::Field { object, ref field } if &*field.name == som_lang::LEN => {
+                let mut ty = self.typed.expr(object);
+                if let Ty::Ref { to, .. } = *self.typed.ty(ty) {
+                    ty = to;
+                }
+                let Ty::Array { len, .. } = *self.typed.ty(ty) else {
+                    return None;
+                };
+                let Ty::Value(som_typeck::Value::Int(n)) = *self.typed.ty(len) else {
+                    return None;
+                };
+                n as i128
+            }
             // `SIZE.width` or `SIZE[0]` of `@const SIZE = (width: 64, height: 32)`: the
             // field's value, where the constant is made with them written out.
             Expr::Field { object, .. } | Expr::Index { object, .. }

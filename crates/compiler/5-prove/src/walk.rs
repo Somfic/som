@@ -381,6 +381,24 @@ impl Prover<'_> {
         let Some(result) = self.names.result_of(func) else {
             return;
         };
+        // `if hires { 128 } else { 64 }`: each side gives it, where its condition is so.
+        match value.map(|v| &self.ast.exprs[v]) {
+            Some(&Expr::Conditional {
+                condition,
+                then,
+                otherwise,
+            }) => {
+                self.branch(condition, true, |p| p.check_ensures(func, Some(then), span));
+                self.branch(condition, false, |p| {
+                    p.check_ensures(func, Some(otherwise), span)
+                });
+                return;
+            }
+            Some(Expr::Block { stmts, value: Some(inner) }) if stmts.is_empty() => {
+                return self.check_ensures(func, Some(*inner), span);
+            }
+            _ => {}
+        }
         let stand_in = self.names.func(func);
         let mark = self.facts.mark();
         // `return mem`: what's known of `mem` is what's known of what's given. Otherwise a

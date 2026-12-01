@@ -1,0 +1,14 @@
+// expect: exit 9
+
+/// A constant made of another array's `.len` is a number the prover knows: its length is in
+/// its type. `AT + i` is at most 8 + 3, inside 16.
+@const FONT: [u8; 4] = [1, 2, 3, 4];
+@const AT: usize = 4 + FONT.len;
+
+fn main() -> i32 {
+    let mut memory = [0 as u8; 16];
+    for i in 0..FONT.len {
+        memory[AT + i] = FONT[i];
+    }
+    (memory[8] + memory[11] + memory[9] + memory[10] - 1) as i32
+}

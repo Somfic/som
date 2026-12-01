@@ -1,0 +1,18 @@
+// expect: exit 70
+
+/// What an `if` gives is what one of its sides gives: the `@fact` holds of each, where its
+/// condition is so.
+@fact result > 0 && result <= 64
+fn rows(hires: bool) -> usize = if hires { 64 } else { 64 / 2 };
+
+@fact result > 0
+fn at_least_one(n: usize) -> usize {
+    let more = n + 1;
+    if n > 5 { more } else { 1 }
+}
+
+fn main() -> i32 {
+    // Known not to be 0, so it divides.
+    let r = rows(false);
+    (64 / r + rows(true) + at_least_one(3)) as i32 + 3
+}
