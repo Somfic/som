@@ -50,6 +50,11 @@ impl char {
     /// `'É'` as `'é'`; anything but an uppercase letter as it is.
     pub fn to_lower(self) -> char = if self.is_upper() { (self as u32 + 32) as char } else { self };
 
+    /// `0` to `9` as `'0'` to `'9'`, `10` to `15` as `'A'` to `'F'`.
+    pub fn from_hex(digit: u4) -> char {
+        if digit < 10 { ('0' as u8 + digit as u8) as char } else { ('A' as u8 + digit as u8 - 10) as char }
+    }
+
     /// How many bytes it takes in UTF-8: 1 to 4.
     pub fn len_utf8(self) -> usize {
         let code = self as u32;

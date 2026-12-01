@@ -64,6 +64,7 @@ impl Checker<'_> {
         ) else {
             return false;
         };
+        self.infer_from_called();
         let (expected, found) = (self.u.shallow(expected), self.u.shallow(found));
         let unknown = |ty: &Ty| matches!(ty, Ty::Var(_) | Ty::Error | Ty::Param(_));
         if unknown(self.u.get(expected))

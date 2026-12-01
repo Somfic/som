@@ -771,6 +771,23 @@ impl Checker<'_> {
         }
     }
 
+    /// What each function given for an `F: fn(&T) -> O` gives, for `O`: told before
+    /// `check_called` does, as a closure's is, so `let text: string = numbers.map(to_char)`
+    /// knows what it collects. Left to `check_called` to report what doesn't fit.
+    pub(super) fn infer_from_called(&mut self) {
+        for (ty, signature, _) in self.deferred.called.clone() {
+            let ty = self.u.shallow(ty);
+            if !matches!(self.u.get(ty), Ty::FnItem(..)) {
+                continue;
+            }
+            if let Some(found) = self.signature_of(ty) {
+                let (signature, found) =
+                    (self.normalize_assoc(signature), self.normalize_assoc(found));
+                let _ = self.u.unify(signature, found);
+            }
+        }
+    }
+
     /// What's given for `F: fn(&T) -> bool` has to be called so: a function that is, its
     /// address, or a parameter called so too. Working that out can decide a generic
     /// function's type arguments: `to_text` given for an `F: fn(i32) -> string`.

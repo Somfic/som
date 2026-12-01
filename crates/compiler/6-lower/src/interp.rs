@@ -39,7 +39,13 @@ impl FnBuilder<'_, '_> {
                     }
                 }
                 Part::Value(value) => {
-                    let place = self.place(value);
+                    // `"{letters.map(f)}"`: what the iterator collects into, held while it's
+                    // written.
+                    let place = match self.operand_if_converted(value) {
+                        Some(Operand::Move(place) | Operand::Copy(place)) => place,
+                        Some(Operand::Const(_)) => unreachable!("a call's result is in a local"),
+                        None => self.place(value),
+                    };
                     if place.local.index() >= first_new && self.locals[place.local].name.is_none() {
                         fresh.push(place.local);
                     }
@@ -59,6 +65,12 @@ impl FnBuilder<'_, '_> {
         Rvalue::Use(Operand::Move(Place::local(out)))
     }
 
+    /// `value` as converted where it's used, if it is.
+    fn operand_if_converted(&mut self, value: Id<Expr>) -> Option<Operand> {
+        self.typed.conversion(value)?;
+        Some(self.operand(value))
+    }
+
     fn string_method(&self, name: &str) -> Id<Func> {
         let names = self.l.names;
         let text = (names.lang_struct(LangStruct::String))
@@ -73,7 +85,10 @@ impl FnBuilder<'_, '_> {
     /// `value`, at `place`, borrowed through any references to what they refer to.
     fn measure(&mut self, value: Id<Expr>, mut place: Place, span: &Span) -> Shown {
         let display_len = self.l.lang_property(LangTrait::Display);
-        let mut ty = self.expr_ty(value);
+        let mut ty = match self.typed.conversion(value).is_some() {
+            true => self.place_ty(&place),
+            false => self.expr_ty(value),
+        };
         while let Ty::Ref { to, .. } = *self.l.mir.types.get(ty) {
             place = place.project(Projection::Deref);
             ty = to;

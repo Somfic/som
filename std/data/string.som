@@ -197,6 +197,14 @@ impl Default for string {
     fn default() -> string = "";
 }
 
+/// What `let text: string = letters.map(…);` collects characters with: each written on the
+/// end, as its UTF-8 bytes.
+impl Collect<char> for string {
+    fn init() -> Self = "";
+
+    fn add(&mut self, value: char) { *self += "{value}"; }
+}
+
 impl Eq for string {
     fn eq(&self, other: &Self) -> bool {
         .len == other.len && c::memcmp(.data as *, other.data as *, .len) == 0

@@ -263,6 +263,12 @@ impl Checker<'_> {
                     let _ = self.u.unify(shown, array);
                     self.default_numbers(element);
                 }
+                // `"{nibbles.map(char::from_hex)}"`: an iterator of what a string collects
+                // is written as that string.
+                let text = self.u.table.text;
+                if !self.implements(shown, display) && self.collect_conversion(expr, text, shown) {
+                    continue;
+                }
                 if !self.implements(shown, display) {
                     self.errors.push(TypeError::NotDisplay {
                         ty: self.describe(ty),

@@ -2,7 +2,7 @@ use som::io;
 use som::gpu;
 use wgpu from "../../libs/wgpu";
 
-@const ROM = File::embed("roms/ibm logo.rom");
+@const ROM = File::embed("roms/opcodes.rom");
 mod @const DISPLAY_DIMENSIONS = (width: 64 as u8, height: 32 as u8);
 @const STEPS_PER_FRAME = 700 / 60; // 700 a second @ 60fps
 
@@ -61,7 +61,7 @@ while window.frame() {
       (0x7, ..) => Instruction::Add(x, nn),
       (0xA, ..) => Instruction::SetIndex(nnn),
       (0xD, ..) => Instruction::Draw(x, y, n),
-      _ => @fail "{nibbles} cannot be matched"
+      _ => @fail "opcode {nibbles.map(char::from_hex)} cannot be matched"
     };
 
     match instruction {
