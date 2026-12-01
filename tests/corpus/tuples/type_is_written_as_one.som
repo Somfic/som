@@ -1,0 +1,7 @@
+// expect: error Mismatch
+
+/// A tuple's type is said as it's written, `(i32, bool)`.
+fn main() -> i32 {
+    let p: (i32, bool) = (4, true);
+    p
+}

@@ -13,6 +13,8 @@ pub(crate) enum Ctor {
     Str(Box<str>),
     None,
     Some,
+    /// `(a, b)`: the one way of making a tuple, holding each of its values.
+    Tuple,
     /// A failure with a value of this struct or enum: `fail NotFound { .. }`. There's no
     /// listing every type something can fail with, so these never cover all failures.
     Kind(som_resolve::DefId),

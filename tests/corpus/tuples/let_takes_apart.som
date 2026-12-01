@@ -1,0 +1,15 @@
+// expect: exit 0
+
+/// `let (a, b) = pair;` names each of a tuple's values, any tuple's: `_` names none, and
+/// `(b, c)` takes one apart in turn. `let (a, b) = (b, a);` swaps them.
+fn named() -> (string, (i32, bool)) = ("ada", (36, true));
+
+fn main() -> i32 {
+    let (name, (age, _)) = named();
+    if name != "ada" || age != 36 { return 1; }
+    let mut (x, y) = (1, 2);
+    x = x + 10;
+    let (x, y) = (y, x);
+    if x != 2 || y != 11 { return 2; }
+    0
+}

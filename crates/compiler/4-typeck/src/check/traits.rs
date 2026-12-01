@@ -1423,16 +1423,12 @@ impl Checker<'_> {
         som_lang::is_std_module(&self.ast.modules[self.names.def(def).module].name)
     }
 
-    /// Whether struct `def` implements `Copy`, for any type arguments.
-    pub(super) fn implements_copy(&self, def: DefId) -> bool {
-        let Some(copy) = self.names.lang(LangTrait::Copy) else {
-            return false;
-        };
-        (self.impls.iter()).any(|info| {
-            info.trait_ == Some(copy)
-                && info
-                    .target
-                    .is_some_and(|t| matches!(self.u.get(t), Ty::Struct(d, _) if *d == def))
+    /// Whether struct type `ty` implements `Copy`: with an `impl Copy` whose bounds its type
+    /// arguments meet. A type argument not known yet is taken to.
+    pub(super) fn implements_copy(&self, ty: TypeId) -> bool {
+        let u = &self.u;
+        impls::impl_copies(&self.impls, &u.table, ty, &|t| u.shallow(t), &mut |arg| {
+            self.is_copy(arg)
         })
     }
 

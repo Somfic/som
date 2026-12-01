@@ -1,0 +1,6 @@
+// expect: error Mismatch
+
+/// `let (a, b) = …` takes apart a tuple of as many values as there are names.
+fn main() {
+    let (a, b) = (1, 2, 3);
+}

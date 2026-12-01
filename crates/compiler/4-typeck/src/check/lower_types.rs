@@ -22,6 +22,7 @@ impl Checker<'_> {
             }
             TypeExpr::Primitive(p) => Ty::from_primitive(*p),
             TypeExpr::Pointer => Ty::Pointer,
+            TypeExpr::Infer => return self.u.fresh(VarKind::Any),
             TypeExpr::Dyn { path, args } => self.lower_dyn(id, path, args),
             TypeExpr::PointerTo(to) => Ty::Ptr(self.lower(*to)),
             TypeExpr::Named { args, .. } => match self
@@ -111,6 +112,16 @@ impl Checker<'_> {
                 let inner = self.lower(*inner);
                 match self.names.lang_struct(som_lang::LangStruct::Rc) {
                     Some(rc) => Ty::Struct(rc, vec![inner]),
+                    None => Ty::Error,
+                }
+            }
+            // `(A, B)` is the standard library's `Tuple2<A, B>`.
+            TypeExpr::Tuple(elements) => {
+                let elements: Vec<TypeId> = elements.iter().map(|&e| self.lower(e)).collect();
+                let tuple = som_lang::LangStruct::tuple(elements.len())
+                    .and_then(|lang| self.names.lang_struct(lang));
+                match tuple {
+                    Some(tuple) => Ty::Struct(tuple, elements),
                     None => Ty::Error,
                 }
             }

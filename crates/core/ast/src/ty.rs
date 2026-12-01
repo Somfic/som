@@ -60,6 +60,11 @@ pub enum TypeExpr {
     /// `[T]`, only what an `impl` is for: `impl Index<usize> for [T]`, whose `&self` is the
     /// slice.
     Elements(Id<TypeExpr>),
+    /// `(A, B)`: the standard library's `Tuple2<A, B>`, and so on.
+    Tuple(Vec<Id<TypeExpr>>),
+    /// Whatever the value given makes it: what `let (a, b) = pair;` says of each of `pair`'s
+    /// values. Never written.
+    Infer,
     Fn {
         params: Vec<Id<TypeExpr>>,
         returns: Option<Id<TypeExpr>>,

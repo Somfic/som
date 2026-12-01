@@ -1,0 +1,10 @@
+// expect: exit 3
+
+/// Arms for each combination of values cover a tuple: no `_` arm is needed.
+fn both(p: (bool, bool)) -> i32 = match p {
+    (true, true) => 3,
+    (true, false) => 2,
+    (false, _) => 0,
+};
+
+fn main() -> i32 { both((true, true)) + both((false, true)) }

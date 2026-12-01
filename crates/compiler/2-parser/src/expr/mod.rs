@@ -1,7 +1,7 @@
 //! Expressions: a Pratt parser over the operators, with prefixes and atoms below it.
 
 mod atom;
-mod pattern;
+pub(crate) mod pattern;
 mod prefix;
 mod text;
 

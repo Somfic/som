@@ -1,0 +1,12 @@
+// expect: error UseAfterMove
+
+struct Pair<A> { a: A, b: A }
+impl<A: Copy> Copy for Pair<A> {}
+
+fn take(p: Pair<string>) {}
+
+fn main() {
+    let p = Pair { a: "x", b: "y" };
+    take(p);
+    take(p);
+}

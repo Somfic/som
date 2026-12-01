@@ -429,12 +429,12 @@ impl<'a> Lowerer<'a> {
         self.pass_caller_locations();
     }
 
-    /// Like `Mir::is_copy`, but before the copies of generic structs exist: copying is the
-    /// struct's, whatever its type arguments.
+    /// Like `Mir::is_copy`, but before the copies of generic structs exist: worked out from
+    /// the struct and its type arguments.
     fn is_copy(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Ty::Struct(def, args) => match self.names.def(*def).kind {
-                DefKind::Struct(s) => self.ast.structs[s].copy || self.implements_copy(*def),
+                DefKind::Struct(s) => self.ast.structs[s].copy || self.implements_copy(ty),
                 // A type parameter's stand-in, in `lower_generic`.
                 _ if self.mir.has_struct(*def, args) => self.mir.struct_def(*def, args).copy,
                 _ => true,
@@ -460,15 +460,11 @@ impl<'a> Lowerer<'a> {
         Some(self.instance(method, args))
     }
 
-    fn implements_copy(&self, def: DefId) -> bool {
-        let Some(copy) = self.names.lang(LangTrait::Copy) else {
-            return false;
-        };
-        (self.typed.impls.iter()).any(|info| {
-            info.trait_ == Some(copy)
-                && info
-                    .target
-                    .is_some_and(|t| matches!(self.mir.types.get(t), Ty::Struct(d, _) if *d == def))
+    /// Whether struct type `ty` implements `Copy`: with an `impl Copy` whose bounds its type
+    /// arguments meet.
+    fn implements_copy(&self, ty: TypeId) -> bool {
+        som_typeck::traits::impl_copies(&self.typed.impls, &self.mir.types, ty, &|t| t, &mut |arg| {
+            self.is_copy(arg)
         })
     }
 

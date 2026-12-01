@@ -165,86 +165,25 @@ impl Parser<'_> {
         self.parse_let_value(start, mutable, name, ty)
     }
 
-    /// `let (a, mut b) = (x, y);`, at its `(`: a variable for each value, as many as there
-    /// are names. Each value is worked out before any is named, so `let (a, b) = (b, a);`
-    /// swaps them. The first `let` is given back; the rest follow it.
+    /// `let (a, mut b) = pair;`, at its `(`: a variable for each of a tuple's values, as many
+    /// as it holds. `_` names none, and `(b, c)` takes one apart in turn. The tuple is worked
+    /// out before any is named, so `let (a, b) = (b, a);` swaps them. The first `let` is given
+    /// back; the rest follow it.
     fn parse_lets(&mut self, start: Span, all_mutable: bool) -> Option<Id<Stmt>> {
-        self.expect(TokenKind::OpenParen, "the names")?;
-        let names = self.parse_comma_list(TokenKind::CloseParen, |p| {
-            let mutable = p.eat(TokenKind::Mut);
-            Some((p.parse_ident("a variable name")?, mutable))
-        })?;
-        self.expect(TokenKind::CloseParen, "`)` after the names")?;
-        self.expect(TokenKind::Equals, "the values")?;
-        if !self.at(TokenKind::OpenParen) {
-            self.error_missing(
-                msg![
-                    "expected the values, as many as the names: ",
-                    code("(x, y)")
-                ],
-                "a value for each name: som has no tuples",
-            );
+        let names = self.parse_let_names(all_mutable)?;
+        self.expect(TokenKind::Equals, "the tuple to take apart")?;
+        let Some(value) = self.parse_expr() else {
+            self.error_missing("missing expression", "an expression after `=`");
             return None;
-        }
-        let values_start = self.current_span();
-        self.advance();
-        let values = self.parse_comma_list(TokenKind::CloseParen, |p| p.parse_expr())?;
-        self.expect(TokenKind::CloseParen, "`)` after the values")?;
+        };
         if !self.eat(TokenKind::Semicolon) {
             self.error_expected(
                 &[TokenKind::Semicolon],
                 "a semicolon at the end of the variable declaration",
             );
         }
-        let span = self.span_from(&start);
-        if values.len() != names.len() {
-            self.error_at(
-                self.span_from(&values_start),
-                msg![format!(
-                    "{} names, but {} values",
-                    names.len(),
-                    values.len()
-                )],
-                "each name takes the value in its place",
-            );
-            return None;
-        }
-        // Each value first, in a variable no code can name; then each name, from its own.
         let mut stmts = Vec::new();
-        let mut held = Vec::new();
-        for (i, &value) in values.iter().enumerate() {
-            let value_span = self.ast.exprs.span(value).clone();
-            let hidden = som_ast::Ident {
-                name: format!(" let{i}").into(),
-                span: value_span.clone(),
-            };
-            held.push(hidden.clone());
-            stmts.push(self.ast.stmts.alloc(
-                Stmt::Let {
-                    name: hidden,
-                    mutable: false,
-                    ty: None,
-                    value,
-                },
-                value_span,
-            ));
-        }
-        for ((name, mutable), hidden) in names.into_iter().zip(held) {
-            let path = som_ast::Path {
-                segments: vec![hidden.clone()],
-            };
-            let value = self.ast.exprs.alloc(Expr::Var(path), name.span.clone());
-            let mutable = mutable || all_mutable;
-            stmts.push(self.ast.stmts.alloc(
-                Stmt::Let {
-                    name,
-                    mutable,
-                    ty: None,
-                    value,
-                },
-                span.clone(),
-            ));
-        }
+        self.destructure(names, value, &self.span_from(&start), &mut stmts);
         let first = stmts.remove(0);
         self.following.extend(stmts);
         Some(first)

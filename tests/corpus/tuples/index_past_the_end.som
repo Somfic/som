@@ -1,0 +1,6 @@
+// expect: error TupleIndex
+
+fn main() -> i32 {
+    let p = (3, 4);
+    p[2]
+}

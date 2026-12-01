@@ -1,0 +1,13 @@
+// expect: exit 0
+
+/// `pair[0]` is the first value, of its own type; on a `mut` tuple, it can be changed.
+fn split(b: u8) -> (u8, u8) = (b >> 4, b & 15);
+
+fn main() -> i32 {
+    let nibbles = split(0xe0);
+    if nibbles[0] != 14 || nibbles[1] != 0 { return 1; }
+    let mut p = (3, true);
+    p[0] = p[0] + 1;
+    if p[0] != 4 || !p[1] { return 2; }
+    0
+}

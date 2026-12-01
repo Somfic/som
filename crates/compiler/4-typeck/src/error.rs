@@ -598,6 +598,13 @@ pub enum TypeError {
         len: u128,
         span: Span,
     },
+    /// `pair[i]` of a tuple: `i` has to be written out, below how many values it holds; `index`
+    /// is `None` if it isn't written out.
+    TupleIndex {
+        index: Option<i128>,
+        len: usize,
+        span: Span,
+    },
     /// `N` isn't known here, so it might be 0.
     IndexUnknownLength {
         len: String,
@@ -792,6 +799,7 @@ impl TypeError {
             | TypeError::ClosureParamCount { .. }
             | TypeError::IndexNotArray { .. }
             | TypeError::IndexOutOfBounds { .. }
+            | TypeError::TupleIndex { .. }
             | TypeError::IndexUnknownLength { .. }
             | TypeError::UnusedValue { .. }
             | TypeError::BreakOutsideLoop { .. } => mismatch::diagnostic(self),

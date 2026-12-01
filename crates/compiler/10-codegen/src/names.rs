@@ -126,7 +126,12 @@ impl Names {
                 None => {
                     let mut taken = HashSet::new();
                     (s.fields.iter())
-                        .map(|(name, _)| unique(name, "f", &mut taken, |_| false))
+                        .map(|(name, _)| match name.parse::<usize>() {
+                            // A tuple's position, `_0`, as a variant's: it can't clash with a
+                            // name.
+                            Ok(n) => format!("_{n}"),
+                            Err(_) => unique(name, "f", &mut taken, |_| false),
+                        })
                         .collect()
                 }
                 Some(variants) => enum_field_names(s, variants),

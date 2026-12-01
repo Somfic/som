@@ -66,6 +66,10 @@ impl FnBuilder<'_, '_> {
             Expr::Field { object, .. } if !self.is_prop(expr) => {
                 return self.field_place(expr, *object);
             }
+            // `pair[0]` of a tuple: its field.
+            Expr::Index { object, .. } if let Some(field) = self.typed.field(expr) => {
+                return self.field_place_at(*object, field);
+            }
             // `values[i]` of a slice or struct: what its `at` lends, or `at_mut` where it's
             // changed. The prover checked `i` is below its `len`.
             Expr::Index { object, index } if let Some(def) = self.typed.method(expr) => {

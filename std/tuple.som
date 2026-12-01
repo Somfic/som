@@ -1,0 +1,24 @@
+/// What `(a, b)` makes: values side by side, of any types, read by their position as `pair[0]`
+/// and taken apart with `let (a, b) = pair;` or a pattern, `(0, b) => …`. Written with
+/// parentheses, never by these names.
+pub struct Tuple2<A, B> { pub 0: A, pub 1: B }
+pub struct Tuple3<A, B, C> { pub 0: A, pub 1: B, pub 2: C }
+pub struct Tuple4<A, B, C, D> { pub 0: A, pub 1: B, pub 2: C, pub 3: D }
+pub struct Tuple5<A, B, C, D, E> { pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E }
+pub struct Tuple6<A, B, C, D, E, F> { pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F }
+pub struct Tuple7<A, B, C, D, E, F, G> {
+    pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F, pub 6: G
+}
+pub struct Tuple8<A, B, C, D, E, F, G, H> {
+    pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F, pub 6: G, pub 7: H
+}
+
+impl<A: Copy, B: Copy> Copy for Tuple2<A, B> {}
+impl<A: Copy, B: Copy, C: Copy> Copy for Tuple3<A, B, C> {}
+impl<A: Copy, B: Copy, C: Copy, D: Copy> Copy for Tuple4<A, B, C, D> {}
+impl<A: Copy, B: Copy, C: Copy, D: Copy, E: Copy> Copy for Tuple5<A, B, C, D, E> {}
+impl<A: Copy, B: Copy, C: Copy, D: Copy, E: Copy, F: Copy> Copy for Tuple6<A, B, C, D, E, F> {}
+impl<A: Copy, B: Copy, C: Copy, D: Copy, E: Copy, F: Copy, G: Copy> Copy
+    for Tuple7<A, B, C, D, E, F, G> {}
+impl<A: Copy, B: Copy, C: Copy, D: Copy, E: Copy, F: Copy, G: Copy, H: Copy> Copy
+    for Tuple8<A, B, C, D, E, F, G, H> {}

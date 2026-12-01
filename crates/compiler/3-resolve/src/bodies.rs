@@ -1127,6 +1127,7 @@ impl<'a> Resolver<'a> {
                 self.resolve_type(*lhs);
                 self.resolve_type(*rhs);
             }
+            TypeExpr::Tuple(elements) => elements.iter().for_each(|&e| self.resolve_type(e)),
             TypeExpr::Fn { params, returns } => {
                 params.iter().for_each(|&p| self.resolve_type(p));
                 if let Some(returns) = returns {
@@ -1140,6 +1141,7 @@ impl<'a> Resolver<'a> {
             TypeExpr::Unit
             | TypeExpr::Primitive(_)
             | TypeExpr::Pointer
+            | TypeExpr::Infer
             | TypeExpr::Int(_)
             | TypeExpr::Bool(_) => {}
         }

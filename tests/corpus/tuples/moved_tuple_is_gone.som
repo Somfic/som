@@ -1,0 +1,10 @@
+// expect: error UseAfterMove
+
+/// A tuple holding a `string` isn't copied: given away, it's gone.
+fn take(p: (string, i32)) {}
+
+fn main() {
+    let p = ("a", 1);
+    take(p);
+    take(p);
+}

@@ -145,6 +145,31 @@ named_enum! {
         Outcome = "Outcome",
         /// Why a `T!` failed: the value `fail` was given, whatever its type.
         Error = "Error",
+        /// `(A, B)`, and so on to eight values: fields `0`, `1`, …, read as `pair[0]`.
+        Tuple2 = "Tuple2",
+        Tuple3 = "Tuple3",
+        Tuple4 = "Tuple4",
+        Tuple5 = "Tuple5",
+        Tuple6 = "Tuple6",
+        Tuple7 = "Tuple7",
+        Tuple8 = "Tuple8",
+    }
+}
+
+impl LangStruct {
+    pub const TUPLES: [LangStruct; 7] = [
+        LangStruct::Tuple2,
+        LangStruct::Tuple3,
+        LangStruct::Tuple4,
+        LangStruct::Tuple5,
+        LangStruct::Tuple6,
+        LangStruct::Tuple7,
+        LangStruct::Tuple8,
+    ];
+
+    /// The tuple of `len` values, if there's one that long.
+    pub fn tuple(len: usize) -> Option<LangStruct> {
+        Self::TUPLES.get(len.checked_sub(2)?).copied()
     }
 }
 

@@ -11,6 +11,7 @@ mod grammar;
 mod item;
 mod report;
 mod stmt;
+mod tuple;
 mod ty;
 
 pub use error::ParseError;

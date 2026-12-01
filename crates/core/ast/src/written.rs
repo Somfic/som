@@ -19,8 +19,13 @@ impl Ast {
                 format!("dyn {path}<{}>", args.join(", "))
             }
             TypeExpr::Pointer => "*".into(),
+            TypeExpr::Infer => "_".into(),
             TypeExpr::PointerTo(to) => format!("*{}", self.type_text(*to)),
             TypeExpr::Shared(to) => format!("#{}", self.type_text(*to)),
+            TypeExpr::Tuple(elements) => {
+                let elements: Vec<String> = elements.iter().map(|&e| self.type_text(e)).collect();
+                format!("({})", elements.join(", "))
+            }
             TypeExpr::Elements(element) => format!("[{}]", self.type_text(*element)),
             TypeExpr::Reference {
                 mutable,

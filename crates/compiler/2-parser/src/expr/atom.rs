@@ -92,8 +92,16 @@ impl Parser<'_> {
             TokenKind::OpenParen => {
                 self.advance();
                 let inner = self.nested(|p| p.parse_expr())?;
-                self.expect(TokenKind::CloseParen, "closing parenthesis")?;
-                return Some(inner);
+                // `(a, b)`: a tuple. `(a)` is `a`.
+                if !self.eat(TokenKind::Comma) {
+                    self.expect(TokenKind::CloseParen, "closing parenthesis")?;
+                    return Some(inner);
+                }
+                let rest = self.nested(|p| p.parse_comma_list(TokenKind::CloseParen, |p| p.parse_expr()))?;
+                self.expect(TokenKind::CloseParen, "a closing parenthesis for the tuple")?;
+                let values: Vec<_> = std::iter::once(inner).chain(rest).collect();
+                self.check_tuple_len(values.len(), &start)?;
+                self.tuple_expr(values, &self.span_from(&start))
             }
             TokenKind::OpenBrace => return self.nested(|p| p.parse_block()),
             TokenKind::Match => return self.parse_match(),

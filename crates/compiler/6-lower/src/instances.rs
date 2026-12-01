@@ -28,13 +28,15 @@ impl<'a> Lowerer<'a> {
         let variants = (ast_struct.is_enum()).then(|| self.enum_layout(s, &subst, &mut fields));
         let name = self.qualified(def, &ast_struct.name.name);
         let name = self.with_type_args(name, &args);
+        let ty = self.mir.types.intern(Ty::Struct(def, args.clone()));
+        let copy = ast_struct.copy || self.implements_copy(ty);
         self.mir.add_struct(StructDef {
             def,
             args,
             name,
             fields,
             variants,
-            copy: ast_struct.copy || self.implements_copy(def),
+            copy,
             handle: ast_struct.handle,
         });
     }

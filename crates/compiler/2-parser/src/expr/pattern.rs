@@ -6,7 +6,7 @@ use som_lexer::TokenKind;
 
 use crate::Parser;
 
-const WILDCARD: &str = "_";
+pub(crate) const WILDCARD: &str = "_";
 
 impl Parser<'_> {
     /// `match scrutinee { pattern => value, … }`.
@@ -117,6 +117,21 @@ impl Parser<'_> {
             TokenKind::Ident => {
                 let path = self.parse_path("a pattern")?;
                 self.parse_path_pattern(path)?
+            }
+            // `(0, b)`: a tuple's values. `(p)` is `p`.
+            TokenKind::OpenParen => {
+                self.advance();
+                let pats = self.parse_comma_list(TokenKind::CloseParen, |p| p.parse_pattern())?;
+                self.expect(TokenKind::CloseParen, "a closing parenthesis")?;
+                if let [only] = pats[..] {
+                    return Some(only);
+                }
+                if pats.is_empty() {
+                    self.error_missing("expected a pattern", "a pattern");
+                    return None;
+                }
+                self.check_tuple_len(pats.len(), &start)?;
+                self.tuple_pattern(pats, &self.span_from(&start))
             }
             _ => {
                 self.error_missing("expected a pattern", "a pattern");

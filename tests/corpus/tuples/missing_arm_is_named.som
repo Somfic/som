@@ -1,0 +1,9 @@
+// expect: error NonExhaustiveMatch
+
+/// The combination no arm matches is the one said to be missing: `(true, false)`.
+fn both(p: (bool, bool)) -> i32 = match p {
+    (true, true) => 3,
+    (false, _) => 0,
+};
+
+fn main() -> i32 { both((true, true)) }

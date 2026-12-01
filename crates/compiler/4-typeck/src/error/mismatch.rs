@@ -508,6 +508,33 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     ),
                 ))
         }
+        TypeError::TupleIndex {
+            index: Some(index),
+            len,
+            span,
+        } => Diagnostic::error(msg!["index ", code(index.to_string()), " is out of bounds"])
+            .with_label(Label::primary(
+                span.clone(),
+                format!("the tuple holds {len} values"),
+            ))
+            .with_hint(msg![
+                "its values are ",
+                code("[0]"),
+                " to ",
+                code(format!("[{}]", len - 1))
+            ]),
+        TypeError::TupleIndex {
+            index: None, span, ..
+        } => Diagnostic::error("a tuple's index has to be a number written out")
+            .with_label(Label::primary(
+                span.clone(),
+                "each of its values can have a type of its own",
+            ))
+            .with_hint(msg![
+                "write which one, ",
+                code("[0]"),
+                ", or use an array, whose values all have one type"
+            ]),
         TypeError::IndexUnknownLength { len, span, get } => {
             Diagnostic::error("cannot tell this index is in bounds")
                 .with_label(Label::primary(

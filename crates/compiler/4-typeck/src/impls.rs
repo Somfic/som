@@ -383,6 +383,28 @@ fn always_copied(
     }
 }
 
+/// Whether an `impl Copy` makes `ty` copy: one for it whose parameters bound by `Copy` are
+/// given types that copy, as `copies` says. `impl<T: Copy> Copy for Pair<T>` is `Pair<i32>`'s,
+/// not `Pair<string>`'s.
+pub fn impl_copies(
+    impls: &Impls,
+    table: &TypeTable,
+    ty: TypeId,
+    resolve: &dyn Fn(TypeId) -> TypeId,
+    copies: &mut dyn FnMut(TypeId) -> bool,
+) -> bool {
+    let Some(copy) = copy_trait(impls) else {
+        return false;
+    };
+    let Some((index, args)) = find_impl(impls, table, copy, ty, &[], resolve) else {
+        return false;
+    };
+    (impls.list[index].params.iter().zip(args)).all(|(param, arg)| {
+        let bounds = impls.param_bounds.get(param).map(Vec::as_slice).unwrap_or(&[]);
+        !bounds.contains(&copy) || copies(arg)
+    })
+}
+
 /// The language's `Copy`, if the standard library is loaded.
 fn copy_trait(impls: &Impls) -> Option<DefId> {
     impls

@@ -1,0 +1,18 @@
+// expect: exit 0
+
+/// A tuple of values that move moves too, and drops each of them once.
+
+fn pair() -> (string, string) = ("left {1}", "right {2}");
+
+fn main() -> i32 {
+    let (a, b) = pair();
+    let p = pair();
+    let c = p[1];
+    let joined = match (c, a) {
+        (x, "left 1") => x,
+        _ => return 2,
+    };
+    if joined != "right 2" { return 1; }
+    if b != "right 2" { return 3; }
+    0
+}

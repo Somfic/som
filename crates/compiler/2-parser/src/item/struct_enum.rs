@@ -175,7 +175,18 @@ impl Parser<'_> {
                 TokenKind::Semicolon | TokenKind::Comma | TokenKind::CloseBrace
             );
         if !type_first {
-            let name = self.parse_ident("a struct field name")?;
+            // `0: A`: a field by its position, as a tuple's are.
+            let name = match self.at(TokenKind::Int) {
+                true => {
+                    let token = self.peek_token().clone();
+                    self.advance();
+                    Ident {
+                        name: token.text.clone(),
+                        span: token.span,
+                    }
+                }
+                false => self.parse_ident("a struct field name")?,
+            };
             self.expect(TokenKind::Colon, "a struct field type")?;
             let ty = self.parse_type()?;
             let field = Field {

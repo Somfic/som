@@ -797,6 +797,11 @@ impl Names {
         self.lang.structs.get(&lang).copied()
     }
 
+    /// Whether `def` is one of the structs `(a, b)` makes: `Tuple2`, `Tuple3`, ….
+    pub fn is_tuple(&self, def: DefId) -> bool {
+        (LangStruct::TUPLES.iter()).any(|&lang| self.lang_struct(lang) == Some(def))
+    }
+
     pub fn lang_func(&self, lang: LangFunc) -> Option<DefId> {
         self.lang.funcs.get(&lang).copied()
     }

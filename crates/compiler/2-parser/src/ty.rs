@@ -264,12 +264,21 @@ impl Parser<'_> {
             }
             TokenKind::OpenParen => {
                 self.advance();
-                if !self.eat(TokenKind::CloseParen) {
+                if self.eat(TokenKind::CloseParen) {
+                    TypeExpr::Unit
+                } else {
                     let inner = self.parse_type()?;
-                    self.expect(TokenKind::CloseParen, "a closing parenthesis for the type")?;
-                    return Some(inner);
+                    // `(A, B)`: a tuple. `(A)` is `A`.
+                    if !self.eat(TokenKind::Comma) {
+                        self.expect(TokenKind::CloseParen, "a closing parenthesis for the type")?;
+                        return Some(inner);
+                    }
+                    let rest = self.parse_comma_list(TokenKind::CloseParen, |p| p.parse_type())?;
+                    self.expect(TokenKind::CloseParen, "a closing parenthesis for the tuple")?;
+                    let elements: Vec<_> = std::iter::once(inner).chain(rest).collect();
+                    self.check_tuple_len(elements.len(), &start)?;
+                    TypeExpr::Tuple(elements)
                 }
-                TypeExpr::Unit
             }
             kind => match primitive(kind) {
                 Some(primitive) => {

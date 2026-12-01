@@ -428,6 +428,7 @@ impl Checker<'_> {
                 (Ctor::Bool(true), vec![]),
             ]),
             Ty::Optional(inner) => Some(vec![(Ctor::None, vec![]), (Ctor::Some, vec![inner])]),
+            Ty::Struct(def, args) if self.names.is_tuple(def) => Some(vec![(Ctor::Tuple, args)]),
             _ => {
                 let (s, args) = self.enum_of(ty)?;
                 let count = self.ast.structs[s].variants().len();
@@ -447,6 +448,15 @@ impl Checker<'_> {
             Pat::Ctor(Ctor::Int(n), _) => n.to_string(),
             Pat::Ctor(Ctor::Str(s), _) => format!("{s:?}"),
             Pat::Ctor(Ctor::None, _) => "none".into(),
+            Pat::Ctor(Ctor::Tuple, values) => {
+                let Ty::Struct(_, tys) = self.u.shallow_ty(ty).clone() else {
+                    return "_".into();
+                };
+                let values: Vec<String> = (values.iter().zip(tys))
+                    .map(|(v, ty)| self.render(v, ty))
+                    .collect();
+                format!("({})", values.join(", "))
+            }
             Pat::Ctor(Ctor::Kind(def), _) => format!("{} {{ .. }}", self.names.def(*def).name),
             // A `T!`'s: a pattern for the `T`, or `fail …`.
             Pat::Ctor(Ctor::Variant(0), inner) if let Some(ok) = self.outcome_inner(ty) => {
@@ -922,12 +932,14 @@ impl Checker<'_> {
         };
         let mut seen = vec![false; field_tys.len()];
         let mut refutable = false;
+        let mut subs = vec![Pat::Wild; field_tys.len()];
         for (field, pat) in given {
             match strukt.fields.iter().position(|f| f.name.name == field.name) {
                 Some(i) if !seen[i] => {
                     seen[i] = true;
                     let sub = self.check_pattern(*pat, field_tys[i], by_ref, false);
                     refutable |= !matches!(sub, Pat::Wild);
+                    subs[i] = sub;
                     info.fields.push(i);
                 }
                 found => {
@@ -962,6 +974,10 @@ impl Checker<'_> {
                 fields: missing,
                 span: self.ast.patterns.span(id).clone(),
             });
+        }
+        // A tuple is told apart by each of its values.
+        if self.names.is_tuple(def) {
+            return Pat::Ctor(Ctor::Tuple, subs);
         }
         // Names for its fields match any; anything more might not, which isn't followed
         // further: it's taken to leave some values.

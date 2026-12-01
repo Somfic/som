@@ -122,6 +122,7 @@ impl Parser<'_> {
                 each(args, out);
             }
             TypeExpr::Call { args, .. } | TypeExpr::Dyn { args, .. } => each(args, out),
+            TypeExpr::Tuple(elements) => each(elements, out),
             TypeExpr::Array { element, len } => each(&[*element, *len], out),
             TypeExpr::Binary { lhs, rhs, .. } => each(&[*lhs, *rhs], out),
             TypeExpr::PointerTo(to)
@@ -141,6 +142,7 @@ impl Parser<'_> {
             TypeExpr::Unit
             | TypeExpr::Primitive(_)
             | TypeExpr::Pointer
+            | TypeExpr::Infer
             | TypeExpr::Int(_)
             | TypeExpr::Bool(_) => {}
         }

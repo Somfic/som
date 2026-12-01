@@ -1,0 +1,8 @@
+// expect: error TupleIndex
+
+/// Each value can have a type of its own, so which one has to be known while compiling.
+fn main() -> i32 {
+    let p = (3, true);
+    let i = 0;
+    p[i]
+}

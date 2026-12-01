@@ -183,6 +183,30 @@ impl Checker<'_> {
         }
     }
 
+    /// `pair[0]` of a tuple holding `values`: the field it's in, recorded as `pair.0`'s would
+    /// be. Which one has to be written out, as each can be of another type.
+    fn tuple_index(&mut self, id: Id<Expr>, index: Id<Expr>, values: &[TypeId]) -> TypeId {
+        let usize = self.u.table.usize;
+        self.expect(index, usize, None);
+        let at = match self.ast.exprs[index] {
+            Expr::Int(at) => usize::try_from(at).ok().filter(|&at| at < values.len()),
+            _ => None,
+        };
+        let Some(at) = at else {
+            self.errors.push(TypeError::TupleIndex {
+                index: match self.ast.exprs[index] {
+                    Expr::Int(at) => Some(at),
+                    _ => None,
+                },
+                len: values.len(),
+                span: self.span(index),
+            });
+            return self.u.table.error;
+        };
+        self.records.fields.insert(id, at);
+        values[at]
+    }
+
     /// `values[i]`: a struct or slice through its `Index`; an array directly, a written-out
     /// index checked against its length here and any other left to the prover.
     pub(super) fn index(&mut self, id: Id<Expr>, object: Id<Expr>, index: Id<Expr>) -> TypeId {
@@ -193,6 +217,12 @@ impl Checker<'_> {
         let mut base = self.u.shallow(object_ty);
         if let Ty::Ref { to, .. } = *self.u.get(base) {
             base = self.u.shallow(to);
+        }
+        // `pair[0]`: a tuple's value, read as a field is.
+        if let Ty::Struct(def, args) = self.u.get(base).clone()
+            && self.names.is_tuple(def)
+        {
+            return self.tuple_index(id, index, &args);
         }
         let is_slice = matches!(self.u.get(base), Ty::Slice(_));
         if is_slice || matches!(self.u.get(base), Ty::Struct(..)) {

@@ -142,6 +142,9 @@ impl Checker<'_> {
                 self.hints.omitted_args_ok = false;
                 let from = self.ast.types.span(annotation).clone();
                 self.expect(value, expected, Some(from));
+                if let Some(found) = self.exprs[value] {
+                    self.give_up_on_tuple(expected, found);
+                }
                 expected
             }
             // `let a = "bob"`: a `string`, whatever it's used as later. Only text
@@ -159,6 +162,26 @@ impl Checker<'_> {
                 path: Vec::new(),
             };
             self.narrow_if_assigned_a_value(Some(key), ty, value);
+        }
+    }
+
+    /// `let (a, b) = triple;`: where the value given isn't a tuple as long as the names say,
+    /// the names' types, which only it would decide, are errors, already said, rather than
+    /// said to need annotating. Through nested tuples.
+    fn give_up_on_tuple(&mut self, expected: TypeId, found: TypeId) {
+        let Ty::Struct(def, values) = self.u.shallow_ty(expected).clone() else {
+            return;
+        };
+        if !self.names.is_tuple(def) {
+            return;
+        }
+        match self.u.shallow_ty(found).clone() {
+            Ty::Struct(found_def, found_values) if found_def == def => {
+                for (value, found) in values.into_iter().zip(found_values) {
+                    self.give_up_on_tuple(value, found);
+                }
+            }
+            _ => self.u.poison(expected),
         }
     }
 

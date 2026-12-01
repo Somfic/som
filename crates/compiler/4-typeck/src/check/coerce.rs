@@ -282,7 +282,7 @@ impl Checker<'_> {
     pub(super) fn is_copy(&self, ty: TypeId) -> bool {
         match *self.u.shallow_ty(ty) {
             Ty::Struct(def, _) => match self.names.def(def).kind {
-                DefKind::Struct(s) => self.ast.structs[s].copy || self.implements_copy(def),
+                DefKind::Struct(s) => self.ast.structs[s].copy || self.implements_copy(ty),
                 // As the type it's made like does.
                 DefKind::Distinct { .. } => self
                     .distinct

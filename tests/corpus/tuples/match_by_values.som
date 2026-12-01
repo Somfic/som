@@ -1,0 +1,18 @@
+// expect: exit 0
+
+/// A tuple's pattern matches each value with a pattern of its own: a number, a name that
+/// binds it, or `_`.
+fn kind(n: (u8, u8, u8, u8)) -> i32 = match n {
+    (0, 0, 14, 0) => 1,
+    (1, a, b, c) => (a + b + c) as i32,
+    (0, _, _, _) => 100,
+    _ => 200,
+};
+
+fn main() -> i32 {
+    if kind((0, 0, 14, 0)) != 1 { return 1; }
+    if kind((1, 2, 3, 4)) != 9 { return 2; }
+    if kind((0, 5, 5, 5)) != 100 { return 3; }
+    if kind((9, 9, 9, 9)) != 200 { return 4; }
+    0
+}
