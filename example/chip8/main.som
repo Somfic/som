@@ -6,11 +6,18 @@ use wgpu from "../../libs/wgpu";
 mod @const DISPLAY_DIMENSIONS = (width: 64 as u8, height: 32 as u8);
 @const STEPS_PER_FRAME = 700 / 60; // 700 a second @ 60fps
 
+type RegistryAddress = distinct u4;
+type MemoryAddress = distinct u12;
+
 enum Instruction {
   ClearScreen,
-  Jump(address: u12),
-  EnterSubroutine(address: u12),
+  Jump(address: MemoryAddress),
+  EnterSubroutine(address: MemoryAddress),
   LeaveSubroutine,
+  SkipIfRegistriesEqual(a: RegistryAddress, b: RegistryAddress),
+  SkipIfRegistriesNotEqual(a: RegistryAddress, b: RegistryAddress),
+  SkipIfEqual(registry: RegistryAddress, b: u8),
+  SkipIfNotEqual(registry: RegistryAddress, b: u8),
   Set(address: u4, value: u8),
   Add(address: u4, value: u8),
   SetIndex(value: u12),
