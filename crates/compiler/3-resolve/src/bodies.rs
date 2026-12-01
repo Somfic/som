@@ -773,7 +773,22 @@ impl<'a> Resolver<'a> {
                 fields,
                 base,
             } => {
-                self.bind_expr(id, ty, Expect::Struct);
+                // `f(x: 1)`: a function, given its arguments by name as only a variant is.
+                let func = match self.ast.named_calls.contains(&id) {
+                    true if ty.segments.len() == 1 => self.lookup(&ty.name().name, Expect::Func),
+                    true => self.lookup_qualified(ty, Expect::Func),
+                    false => None,
+                };
+                if let Some(func) = func
+                    && let DefKind::Func(_) = self.names.def(func).kind
+                {
+                    self.errors.push(ResolveError::NamedArguments {
+                        name: ty.to_string(),
+                        span: self.ast.exprs.span(id).clone(),
+                    });
+                } else {
+                    self.bind_expr(id, ty, Expect::Struct);
+                }
                 args.iter().for_each(|&arg| self.resolve_type(arg));
                 fields
                     .iter()

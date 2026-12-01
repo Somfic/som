@@ -222,8 +222,13 @@ fn struct_line(ast: &Ast, s: Id<Struct>) -> String {
                     None => v.name.to_string(),
                 },
                 VariantKind::Tuple => {
-                    let types: Vec<String> =
-                        (v.fields.iter()).map(|f| ast.type_text(f.ty)).collect();
+                    // `Jump(address: u16)`: with its fields' names, if they have them.
+                    let types: Vec<String> = (v.fields.iter())
+                        .map(|f| match v.named_by_position() {
+                            true => format!("{}: {}", f.name, ast.type_text(f.ty)),
+                            false => ast.type_text(f.ty),
+                        })
+                        .collect();
                     format!("{}({})", v.name, types.join(", "))
                 }
                 VariantKind::Named => format!("{} {{ {} }}", v.name, named_fields(ast, &v.fields)),

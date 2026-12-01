@@ -1,0 +1,6 @@
+// expect: error NamedArguments
+
+/// Only a variant's values are given by name: a function's arguments go by position.
+fn double(x: i32) -> i32 = x * 2;
+
+fn main() -> i32 = double(x: 2);

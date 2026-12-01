@@ -363,6 +363,20 @@ pub struct Variant {
     pub fields: Vec<Field>,
 }
 
+impl Variant {
+    /// `Jump(address: u16)`: values by position whose fields have names, so it's made and
+    /// matched by them too, `Jump(address: 16)`.
+    pub fn named_by_position(&self) -> bool {
+        self.kind == VariantKind::Tuple
+            && (self.fields.first()).is_some_and(|f| !f.name.name.starts_with(|c: char| c.is_ascii_digit()))
+    }
+
+    /// Whether it's made and matched by its fields' names: `Draw { x, y }`, `Jump(address: a)`.
+    pub fn has_names(&self) -> bool {
+        self.kind == VariantKind::Named || self.named_by_position()
+    }
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VariantKind {
     Unit,

@@ -57,6 +57,8 @@ pub enum ResolveError {
         help: Option<Message>,
         fixes: Vec<Fix>,
     },
+    /// `f(x: 1)`: only a variant's values are given by name; a function's go by position.
+    NamedArguments { name: String, span: Span },
     DuplicateDefinition {
         name: String,
         span: Span,
@@ -208,6 +210,14 @@ impl ResolveError {
                         ],
                     ))
                     .with_fix(fix.clone());
+            }
+            ResolveError::NamedArguments { name, span } => {
+                return Diagnostic::error(msg![func(name), " takes its arguments by position"])
+                    .with_label(Label::primary(
+                        span.clone(),
+                        "only a variant's values are given by name",
+                    ))
+                    .with_hint(msg!["leave out the names: ", code(format!("{name}(…)"))]);
             }
             ResolveError::ConstNotKnown { span } => {
                 return Diagnostic::error("a constant's value has to be known while compiling")

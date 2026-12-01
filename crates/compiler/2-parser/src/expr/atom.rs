@@ -533,6 +533,30 @@ impl Parser<'_> {
 
     /// `foo(..)` or `math::add(..)`, by name; or what an expression gives, `ops[0](..)`.
     pub(super) fn parse_call(&mut self, callee: Id<Expr>, start: &Span) -> Option<Id<Expr>> {
+        // `Jump(address: 16)`: a variant made by its fields' names, as `Draw { x: 1 }` is.
+        if let Expr::Var(path) = &self.ast.exprs[callee]
+            && self.peek_nth(1) == TokenKind::Ident
+            && self.peek_nth(2) == TokenKind::Colon
+        {
+            let path = path.clone();
+            self.advance();
+            let fields = self.parse_comma_list(TokenKind::CloseParen, |p| {
+                let name = p.parse_ident("a field name")?;
+                p.expect(TokenKind::Colon, "`:` and the field's value")?;
+                Some((name, p.parse_expr()?))
+            })?;
+            self.expect(TokenKind::CloseParen, "a closing parenthesis after the fields")?;
+            let expr = Expr::Construct {
+                ty: path,
+                args: Vec::new(),
+                fields,
+                base: None,
+            };
+            let span = self.span_from(start);
+            self.ast.exprs.replace(callee, expr, span);
+            self.ast.named_calls.insert(callee);
+            return Some(callee);
+        }
         let args = self.parse_args()?;
         let expr = match &self.ast.exprs[callee] {
             Expr::Var(path) => Expr::Call {

@@ -95,6 +95,9 @@ pub struct Ast {
     /// Each of those copies, and the struct it makes: found by itself, not by its name, which
     /// where it's written may not see.
     pub constructs_of: std::collections::HashMap<Id<Expr>, Id<Struct>>,
+    /// `Jump(address: 16)`: a variant made by its fields' names, written as a call is. Only a
+    /// variant is, not a function.
+    pub named_calls: std::collections::HashSet<Id<Expr>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]

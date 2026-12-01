@@ -1,4 +1,4 @@
-use som_ast::{Expr, Id, TypeExpr, VariantKind};
+use som_ast::{Expr, Id, TypeExpr};
 use som_resolve::visibility;
 use som_resolve::{DefId, DefKind};
 
@@ -206,7 +206,7 @@ impl Checker<'_> {
                 });
                 true
             }
-            Some(index) if ast_struct.variants()[index].kind != VariantKind::Named => {
+            Some(index) if !ast_struct.variants()[index].has_names() => {
                 self.errors.push(TypeError::WrongVariantForm {
                     name: self.variant_name(s, index),
                     holds: holds(ast_struct.variants()[index].kind),

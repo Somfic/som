@@ -366,21 +366,42 @@ impl Parser<'_> {
         })
     }
 
-    /// `(f32, f32)`, after its `(`: fields named by their position.
+    /// `(f32, f32)`, after its `(`: fields named by their position. Or `(address: u16)`: by
+    /// position, with names too, for every field or none.
     fn parse_tuple_fields(&mut self) -> Option<Vec<Field>> {
-        let types = self.parse_comma_list(TokenKind::CloseParen, |p| p.parse_type())?;
+        let start = self.current_span();
+        let fields = self.parse_comma_list(TokenKind::CloseParen, |p| {
+            let name = match p.at(TokenKind::Ident) && p.peek_nth(1) == TokenKind::Colon {
+                true => {
+                    let name = p.parse_ident("a field name")?;
+                    p.advance();
+                    Some(name)
+                }
+                false => None,
+            };
+            Some((name, p.parse_type()?))
+        })?;
         self.expect(
             TokenKind::CloseParen,
             "a closing parenthesis after the fields",
         )?;
-        let fields = (types.into_iter().enumerate())
-            .map(|(i, ty)| Field {
+        let named = fields.iter().filter(|(name, _)| name.is_some()).count();
+        let all_named = named == fields.len();
+        if named != 0 && !all_named {
+            self.error_at(
+                self.span_from(&start),
+                "either every field has a name or none does",
+                msg!["give each one a name, ", code("address: u16"), ", or leave them all out"],
+            );
+        }
+        let fields = (fields.into_iter().enumerate())
+            .map(|(i, (name, ty))| Field {
                 doc: None,
                 visibility: Visibility::Public,
-                name: Ident {
+                name: name.filter(|_| all_named).unwrap_or_else(|| Ident {
                     name: i.to_string().into(),
                     span: self.ast.types.span(ty).clone(),
-                },
+                }),
                 ty,
             })
             .collect();

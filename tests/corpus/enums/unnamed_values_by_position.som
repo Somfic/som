@@ -1,0 +1,8 @@
+// expect: error WrongVariantForm
+
+/// A variant whose values have no names is only made by position.
+enum Shape { Circle(f32) }
+
+fn main() {
+    let c = Shape::Circle(r: 1.0);
+}

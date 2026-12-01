@@ -178,6 +178,15 @@ impl Parser<'_> {
 
     /// After a pattern's `path`: a variant and what it holds, `_`, or a name to bind.
     fn parse_path_pattern(&mut self, path: Path) -> Option<Pattern> {
+        // `Jump(address: a, ..)`: by the fields' names, as `Draw { x, .. }` is.
+        if self.at(TokenKind::OpenParen)
+            && self.peek_nth(1) == TokenKind::Ident
+            && self.peek_nth(2) == TokenKind::Colon
+        {
+            self.advance();
+            let fields = self.parse_named_field_patterns(TokenKind::CloseParen)?;
+            return Some(Pattern::Variant { path, fields });
+        }
         if self.eat(TokenKind::OpenParen) {
             let fields = self.parse_comma_list(TokenKind::CloseParen, |p| p.parse_pattern())?;
             self.expect(TokenKind::CloseParen, "a closing parenthesis")?;
@@ -187,7 +196,7 @@ impl Parser<'_> {
             });
         }
         if self.eat(TokenKind::OpenBrace) {
-            let fields = self.parse_named_field_patterns()?;
+            let fields = self.parse_named_field_patterns(TokenKind::CloseBrace)?;
             return Some(Pattern::Variant { path, fields });
         }
         if path.segments.len() > 1 {
@@ -210,11 +219,12 @@ impl Parser<'_> {
         })
     }
 
-    /// `w, h: height, .. }` after the `{` of a variant pattern. `w` is short for `w: w`.
-    fn parse_named_field_patterns(&mut self) -> Option<PatternFields> {
+    /// `w, h: height, .. }` after the `{` of a variant pattern, or the `(` of one whose values
+    /// have names, to `close`. `w` is short for `w: w`.
+    fn parse_named_field_patterns(&mut self, close: TokenKind) -> Option<PatternFields> {
         let mut fields = Vec::new();
         let mut rest = false;
-        while !self.at(TokenKind::CloseBrace) && !self.at_eof() {
+        while !self.at(close) && !self.at_eof() {
             if self.eat(TokenKind::DotDot) {
                 rest = true;
                 break;
@@ -230,11 +240,15 @@ impl Parser<'_> {
                 self.ast.patterns.alloc(binding, name.span.clone())
             };
             fields.push((name, pattern));
-            if !self.list_continues(TokenKind::CloseBrace) {
+            if !self.list_continues(close) {
                 break;
             }
         }
-        self.expect(TokenKind::CloseBrace, "a closing brace after the fields")?;
+        let closing = match close {
+            TokenKind::CloseParen => "a closing parenthesis after the fields",
+            _ => "a closing brace after the fields",
+        };
+        self.expect(close, closing)?;
         Some(PatternFields::Named { fields, rest })
     }
 }

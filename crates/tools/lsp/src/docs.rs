@@ -279,7 +279,12 @@ pub(crate) fn variant_text(a: &Analysis, s: Id<Struct>, index: usize) -> String 
     match variant.kind {
         som_ast::VariantKind::Unit => variant.name.to_string(),
         som_ast::VariantKind::Tuple => {
-            let types: Vec<String> = types.iter().map(|&t| ty(a, t)).collect();
+            let types: Vec<String> = (variant.fields.iter().zip(types))
+                .map(|(f, &t)| match variant.named_by_position() {
+                    true => format!("{}: {}", f.name, ty(a, t)),
+                    false => ty(a, t),
+                })
+                .collect();
             format!("{}({})", variant.name, types.join(", "))
         }
         som_ast::VariantKind::Named => {

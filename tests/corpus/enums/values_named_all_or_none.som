@@ -1,0 +1,6 @@
+// expect: error Parse
+
+/// Either every value of a variant has a name, or none does.
+enum Instruction { Mixed(a: u8, u16) }
+
+fn main() {}

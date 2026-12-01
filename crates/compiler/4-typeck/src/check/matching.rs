@@ -708,7 +708,12 @@ impl Checker<'_> {
         let variant = &self.ast.structs[s].variants()[index];
         let field_tys = self.variant_fields(s, index, &args);
         let mut subs = vec![Pat::Wild; field_tys.len()];
-        match (fields, variant.kind) {
+        // `Jump(address: a)`: by name, as a variant with named fields is.
+        let kind = match fields {
+            PatternFields::Named { .. } if variant.named_by_position() => VariantKind::Named,
+            _ => variant.kind,
+        };
+        match (fields, kind) {
             (PatternFields::Unit, VariantKind::Unit) => {}
             (PatternFields::Tuple(pats), VariantKind::Tuple) => {
                 if pats.len() != field_tys.len() {

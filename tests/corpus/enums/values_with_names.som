@@ -1,0 +1,25 @@
+// expect: exit 0
+
+/// A variant holding values by position can name them, `Jump(address: u16)`. It's made and
+/// matched by position, `Jump(16)` and `Jump(a)`, or by name, in any order, leaving out the
+/// rest with `..`.
+enum Instruction {
+    ClearScreen,
+    Jump(address: u16),
+    SetRegister(register: u8, value: u8),
+}
+
+fn run(i: Instruction) -> i32 = match i {
+    Instruction::ClearScreen => 1,
+    Instruction::Jump(a) => a as i32,
+    Instruction::SetRegister(value: v, register: 2) => v as i32 * 1000,
+    Instruction::SetRegister(register: r, ..) => r as i32 * 100,
+};
+
+fn main() -> i32 {
+    if run(Instruction::Jump(16)) != 16 { return 1; }
+    if run(Instruction::Jump(address: 7)) != 7 { return 2; }
+    if run(Instruction::SetRegister(3, 9)) != 300 { return 3; }
+    if run(Instruction::SetRegister(value: 4, register: 2)) != 4000 { return 4; }
+    0
+}

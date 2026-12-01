@@ -1,0 +1,7 @@
+// expect: error UnknownField
+
+enum Instruction { Jump(address: u16) }
+
+fn main() {
+    let j = Instruction::Jump(adress: 16);
+}

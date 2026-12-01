@@ -1,0 +1,8 @@
+// expect: error MissingField
+
+/// Made by name, every value is given.
+enum Instruction { SetRegister(register: u8, value: u8) }
+
+fn main() {
+    let s = Instruction::SetRegister(register: 1);
+}
