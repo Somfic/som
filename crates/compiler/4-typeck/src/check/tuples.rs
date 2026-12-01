@@ -2,7 +2,8 @@
 //! a value, as text, or `()` for none: `(w: u32, h: u32)` is `Tuple2<"w", "h", u32, u32>`, and
 //! `(u32, u32)` is `Tuple2<(), (), u32, u32>`.
 
-use som_ast::{Expr, Id, Ident, TupleNames};
+use som_ast::{Expr, Id, Ident, TupleNames, TypeExpr};
+use som_resolve::DefKind;
 
 use super::Checker;
 use crate::ty::{Ty, TypeId, Value};
@@ -66,5 +67,28 @@ impl Checker<'_> {
     /// `size.w`: the position of the value of tuple `parts` named `field`, if one is.
     pub(super) fn tuple_field(&self, parts: &TupleParts, field: &Ident) -> Option<usize> {
         (parts.names.iter()).position(|&name| self.tuple_name(name).as_deref() == Some(&*field.name))
+    }
+}
+
+impl Checker<'_> {
+    /// `SIZE.width` of `@const SIZE = (width: 64, height: 32)`, in a count: the number that
+    /// field is made with, where the constant is made with them written out.
+    pub(super) fn const_field_number(&mut self, object: Id<TypeExpr>, field: &Ident) -> Option<i128> {
+        let def = self.names.ty(object)?;
+        let DefKind::Const(c) = self.names.def(def).kind else {
+            return None;
+        };
+        let ty = self.check_const(c);
+        let made = self.ast.consts[c].value;
+        let Expr::Construct { ref fields, .. } = self.ast.exprs[made] else {
+            return None;
+        };
+        // A tuple's values are made as `0`, `1`, … whatever names its type gives them.
+        let name: Box<str> = match self.tuple_parts(ty) {
+            Some(parts) => self.tuple_field(&parts, field)?.to_string().into(),
+            None => field.name.clone(),
+        };
+        let &(_, value) = fields.iter().find(|(f, _)| f.name == name)?;
+        self.const_number(value)
     }
 }

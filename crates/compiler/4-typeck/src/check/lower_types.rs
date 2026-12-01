@@ -133,7 +133,8 @@ impl Checker<'_> {
             TypeExpr::Int(_)
             | TypeExpr::Bool(_)
             | TypeExpr::Binary { .. }
-            | TypeExpr::Call { .. } => {
+            | TypeExpr::Call { .. }
+            | TypeExpr::ConstField { .. } => {
                 self.errors.push(TypeError::ValueAsType {
                     what: message::code(self.ast.type_text(id)).into(),
                     span: self.ast.types.span(id).clone(),
@@ -562,6 +563,21 @@ impl Checker<'_> {
             }
             TypeExpr::Bool(b) => (Ty::Value(Value::Bool(b)), self.u.table.bool),
             TypeExpr::Call { ref args, .. } => return self.lower_call(id, args, expected),
+            TypeExpr::ConstField { object, ref field } => {
+                return match self.const_field_number(object, field) {
+                    Some(n) if n >= 0 => self.lower_number(n as u128, expected, span),
+                    _ => {
+                        self.errors.push(TypeError::ConstNotCount {
+                            name: self.ast.type_text(id),
+                            span,
+                            defined_at: (self.names.ty(object))
+                                .map(|def| self.names.def(def).span.clone())
+                                .unwrap_or_else(|| self.ast.types.span(object).clone()),
+                        });
+                        error
+                    }
+                };
+            }
             TypeExpr::Binary { op, lhs, rhs } => {
                 if let Some(ty) = expected
                     && !matches!(self.u.get(ty), Ty::Int(_) | Ty::Error)

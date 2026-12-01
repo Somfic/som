@@ -54,6 +54,9 @@ impl Ast {
             }
             TypeExpr::Int(n) => n.to_string(),
             TypeExpr::Bool(b) => b.to_string(),
+            TypeExpr::ConstField { object, field } => {
+                format!("{}.{}", self.type_text(*object), field.name)
+            }
             TypeExpr::Binary { op, lhs, rhs } => {
                 // A sum inside a product keeps its parentheses.
                 let side = |id: Id<TypeExpr>| match (&self.types[id], op) {

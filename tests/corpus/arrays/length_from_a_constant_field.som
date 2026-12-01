@@ -1,0 +1,16 @@
+// expect: exit 11
+
+/// A field of a constant made with numbers written out counts as an array's length:
+/// `[false; SIZE.width * SIZE.height]`, of a tuple by name or a struct.
+@const SIZE: (width: u8, height: u8) = (64, 32);
+@const PLAIN = (width: 4, height: 2);
+struct Screen { w: usize }
+@const SCREEN = Screen { w: 5 };
+fn main() -> i32 {
+    let a = [false; SIZE.width * SIZE.height];
+    let b = [0; PLAIN.width + PLAIN.height];
+    let c = [0; SCREEN.w];
+    let mut d: [bool; SIZE.width] = [false; 64];
+    d[63] = true;
+    (a.len + b.len + c.len) as i32
+}

@@ -46,6 +46,12 @@ pub enum TypeExpr {
         lhs: Id<TypeExpr>,
         rhs: Id<TypeExpr>,
     },
+    /// `SIZE.width` in `[false; SIZE.width * SIZE.height]`: a field of a constant, `object`
+    /// a `Named` naming it.
+    ConstField {
+        object: Id<TypeExpr>,
+        field: Ident,
+    },
     /// `@channels(A)` in `Vector<@channels(A), f32>`: a function called while compiling,
     /// with values written as a type argument's are. What it gives is the value.
     Call {

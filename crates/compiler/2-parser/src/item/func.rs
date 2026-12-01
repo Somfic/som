@@ -123,6 +123,7 @@ impl Parser<'_> {
             }
             TypeExpr::Call { args, .. } | TypeExpr::Dyn { args, .. } => each(args, out),
             TypeExpr::Tuple { elements, .. } => each(elements, out),
+            TypeExpr::ConstField { object, .. } => each(&[*object], out),
             TypeExpr::Array { element, len } => each(&[*element, *len], out),
             TypeExpr::Binary { lhs, rhs, .. } => each(&[*lhs, *rhs], out),
             TypeExpr::PointerTo(to)

@@ -1,0 +1,8 @@
+// expect: error ConstNotCount
+
+/// `SIZE` has no `depth`.
+@const SIZE = (width: 64, height: 32);
+fn main() -> i32 {
+    let a = [false; SIZE.depth];
+    a.len as i32
+}

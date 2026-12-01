@@ -161,6 +161,17 @@ impl Parser<'_> {
                         let args = self.parse_type_call_args()?;
                         TypeExpr::Call { callee: path, args }
                     }
+                    // `SIZE.width`: a field of a constant.
+                    false if self.at(TokenKind::Dot) && self.peek_nth(1) == TokenKind::Ident => {
+                        let named = TypeExpr::Named {
+                            path,
+                            args: Vec::new(),
+                        };
+                        let object = self.ast.types.alloc(named, self.span_from(&start));
+                        self.advance();
+                        let field = self.parse_ident("a field name")?;
+                        TypeExpr::ConstField { object, field }
+                    }
                     false => TypeExpr::Named {
                         path,
                         args: Vec::new(),
