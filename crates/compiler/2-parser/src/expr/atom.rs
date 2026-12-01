@@ -281,12 +281,8 @@ impl Parser<'_> {
                 }
                 Some(Expr::Hole)
             }
-            Some(Builtin::Fail) => {
-                self.expect(TokenKind::OpenParen, "`(` and the message")?;
-                let message = self.parse_expr()?;
-                self.expect(TokenKind::CloseParen, "`)` after the message")?;
-                Some(Expr::Fail(message))
-            }
+            // `@fail "why"`, as `fail` is written; `@fail("why")` is that too.
+            Some(Builtin::Fail) => Some(Expr::Fail(self.parse_expr()?)),
             _ => {
                 self.error_unknown_builtin(start.clone(), &text);
                 Some(Expr::Hole)

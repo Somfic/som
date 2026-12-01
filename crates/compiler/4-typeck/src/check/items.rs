@@ -257,6 +257,12 @@ impl Checker<'_> {
                 while let Ty::Ref { to, .. } = *self.u.get(shown) {
                     shown = self.u.shallow(to);
                 }
+                // `"{[1, 2]}"`: a collection nothing else decides is an array.
+                if let Some(VarKind::Collection { element, len }) = self.u.var_kind(shown) {
+                    let array = self.u.intern(Ty::Array { element, len });
+                    let _ = self.u.unify(shown, array);
+                    self.default_numbers(element);
+                }
                 if !self.implements(shown, display) {
                     self.errors.push(TypeError::NotDisplay {
                         ty: self.describe(ty),

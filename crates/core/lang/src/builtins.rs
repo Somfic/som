@@ -34,7 +34,7 @@ impl Builtin {
                  where, then stops the program."
             }
             Builtin::Fail => {
-                "Stops with a message: `@fail(\"no room\")`. When the program runs, it says what \
+                "Stops with a message: `@fail \"no room\"`. When the program runs, it says what \
                  failed and where, then stops it; in a `@const`, it's an error while compiling. \
                  Like `@unreachable`, it stands for a value of whatever type is expected there."
             }

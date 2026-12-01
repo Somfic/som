@@ -356,6 +356,33 @@ impl<T: Display> Display for &T {
     fn display(&self, to: *u8) { (*self).display(to); }
 }
 
+/// Each value, between brackets: `[1, 2, 3]`.
+impl<T: Display, N: usize> Display for [T; N] {
+    prop display_len: usize {
+        let mut len: usize = 2;
+        for i in 0..N {
+            if i > 0 { len += 2; }
+            len += self[i].display_len;
+        }
+        len
+    }
+
+    fn display(&self, to: *u8) {
+        to.put(0, 91);
+        let mut at: usize = 1;
+        for i in 0..N {
+            if i > 0 {
+                to.put(at, 44);
+                to.put(at + 1, 32);
+                at += 2;
+            }
+            Display::display(&self[i], to.at(at) as *u8);
+            at += self[i].display_len;
+        }
+        to.put(at, 93);
+    }
+}
+
 /// What an optional holds, or `none`.
 impl<T: Display> Display for T? {
     prop display_len: usize = match self {

@@ -1,0 +1,16 @@
+// expect: exit 0
+
+/// An array is shown as each value, between brackets: `[1, 2, 3]`. One nothing else decides
+/// the kind of is an array here too.
+use som::io;
+
+fn main() -> i32 {
+    println([1, 2, 3]);
+    let nibbles: [u8; 4] = [0, 0, 14, 0];
+    if "{nibbles}" != "[0, 0, 14, 0]" { return 1; }
+    let words = ["a", "bc"];
+    if "{words}" != "[a, bc]" { return 2; }
+    let empty: [i32; 0] = [];
+    if "{empty}" != "[]" { return 3; }
+    0
+}
