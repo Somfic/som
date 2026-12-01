@@ -1,0 +1,11 @@
+// expect: exit 3
+
+/// `index + n` of a `u12` wraps around at 4096: it's never past what a `u12` holds, so it
+/// indexes 4096 bytes.
+fn read(memory: &[u8; 4096], index: u12, n: u8) -> u8 = memory[index + n as u12];
+
+fn main() -> i32 {
+    let mut memory = [0 as u8; 4096];
+    memory[4095] = 3;
+    read(&memory, 4090, 5) as i32
+}

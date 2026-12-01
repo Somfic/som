@@ -438,8 +438,11 @@ impl Prover<'_> {
                         | BinOp::BitAnd
                 ) =>
             {
-                let (a, b) = (self.range_of(lhs)?, self.range_of(rhs)?);
-                arithmetic_range(op, a, b)?
+                // `index + n` of a `u12`: whatever the parts are, never past what a `u12` holds.
+                let (Some(a), Some(b)) = (self.range_of(lhs), self.range_of(rhs)) else {
+                    return self.int_limits(expr);
+                };
+                arithmetic_range(op, a, b).unwrap_or(self.int_limits(expr)?)
             }
             // `(h % 4) as usize`: the same number, where every value it can be fits.
             Expr::Cast { value, .. } if self.is_integer(value) => {
@@ -474,7 +477,11 @@ impl Prover<'_> {
             }
         };
         let (min, max) = self.int_limits(expr)?;
-        (min <= least && most <= max).then_some((least, most))
+        // Past what its type holds, it wrapped around: anything the type holds, but no more.
+        match min <= least && most <= max {
+            true => Some((least, most)),
+            false => Some((min, max)),
+        }
     }
 
     /// The least and most a value of `expr`'s integer type can be.

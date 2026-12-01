@@ -289,6 +289,13 @@ impl Prover<'_> {
             }
             return;
         }
+        // `let at = y * 64 + x`, no sum of what it's made of: from what's known of each.
+        if let Some((least, most)) = self.range_of(value) {
+            let at_least = Cond::compare(&local, Compare::GreaterOrEqual, &Value::number(least));
+            let at_most = Cond::compare(&local, Compare::LessOrEqual, &Value::number(most));
+            self.facts.assume(&at_least);
+            self.facts.assume(&at_most);
+        }
         self.learn_remainder(Place::var(def), value);
     }
 

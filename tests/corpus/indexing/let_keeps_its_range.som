@@ -1,0 +1,15 @@
+// expect: exit 1
+
+/// `let at = y * 64 + x` keeps what's known of `y` and `x`: below 2048.
+fn set(grid: &mut [bool; 2048], y: usize, x: usize) {
+    if y < 32 && x < 64 {
+        let at = y * 64 + x;
+        grid[at] = true;
+    }
+}
+
+fn main() -> i32 {
+    let mut grid = [false; 2048];
+    set(&mut grid, 31, 63);
+    if grid[2047] { 1 } else { 0 }
+}
