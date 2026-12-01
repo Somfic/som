@@ -1,0 +1,27 @@
+// expect: exit 7
+
+/// What's always so of a struct is known of one a match arm binds: `register.index` is
+/// below 16, so it can index an array of 16. `byte & 0xF` is from 0 to 15, so making one
+/// with it keeps the fact.
+@fact .index < 16
+struct Register { index: u8 }
+
+enum Op {
+    Set(register: Register, value: u8),
+    Nothing,
+}
+
+fn decode(byte1: u8, byte2: u8) -> Op =
+    match byte1 >> 4 {
+        6 => Op::Set(Register { index: byte1 & 0xF }, byte2),
+        _ => Op::Nothing,
+    };
+
+fn main() -> i32 {
+    let mut registers = [0 as u8; 16];
+    match decode(0x63, 7) {
+        Set(register, value) => registers[register.index] = value,
+        Nothing => {},
+    }
+    registers[3] as i32
+}

@@ -477,6 +477,17 @@ impl Prover<'_> {
                 self.facts
                     .assume(&Cond::compare(&place, Compare::Equal, &known));
             }
+            // `index: byte & 0xF`: from 0 to 15.
+            if let Some((least, most)) = self.range_of(*field) {
+                let place = Value::place(Place::Path {
+                    root,
+                    path: inner.clone(),
+                });
+                let at_least = Cond::compare(&place, Compare::GreaterOrEqual, &Value::number(least));
+                let at_most = Cond::compare(&place, Compare::LessOrEqual, &Value::number(most));
+                self.facts.assume(&at_least);
+                self.facts.assume(&at_most);
+            }
             self.learn_fields(root, inner, *field);
         }
     }
@@ -739,6 +750,7 @@ impl Prover<'_> {
                 self.expr(*scrutinee);
                 for arm in arms {
                     let mark = self.facts.mark();
+                    self.assume_invariants_bound(arm.pattern);
                     let block = matches!(self.ast.exprs[arm.body], Expr::Block { .. });
                     if !block {
                         let unit = matches!(self.typed.ty(self.typed.expr(arm.body)), Ty::Unit);

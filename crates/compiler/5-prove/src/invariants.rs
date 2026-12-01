@@ -1,7 +1,7 @@
 //! `@fact .len <= .mem.capacity` above a struct: known of every one given, and checked
 //! where one is made and at the end of each method that changes one.
 
-use som_ast::{Expr, Func, Id};
+use som_ast::{Expr, Func, Id, Pattern, PatternFields};
 use som_resolve::{DefId, DefKind};
 use som_typeck::{Ty, TypeId};
 
@@ -48,6 +48,32 @@ impl Prover<'_> {
         for &param in self.names.params(func) {
             let ty = self.typed.local(param);
             self.assume_held(ty, Value::place(Place::var(param)), 0);
+        }
+    }
+
+    /// In the arm of a match whose pattern is `pattern`: what's always so of what it binds,
+    /// `Set(register, value)`'s `register`.
+    pub(crate) fn assume_invariants_bound(&mut self, pattern: Id<Pattern>) {
+        match &self.ast.patterns[pattern] {
+            Pattern::Binding { .. } => {
+                if let Some(def) = self.names.pattern(pattern)
+                    && let Some(ty) = self.typed.try_local(def)
+                {
+                    self.assume_held(ty, Value::place(Place::var(def)), 0);
+                }
+            }
+            Pattern::Failed(inner) => self.assume_invariants_bound(*inner),
+            Pattern::Variant { fields, .. } => {
+                let inner: Vec<Id<Pattern>> = match fields {
+                    PatternFields::Unit => Vec::new(),
+                    PatternFields::Tuple(fields) => fields.clone(),
+                    PatternFields::Named { fields, .. } => fields.iter().map(|(_, p)| *p).collect(),
+                };
+                for p in inner {
+                    self.assume_invariants_bound(p);
+                }
+            }
+            _ => {}
         }
     }
 
