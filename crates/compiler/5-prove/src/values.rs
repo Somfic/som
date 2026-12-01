@@ -144,7 +144,7 @@ impl Prover<'_> {
     fn widens(&self, from: Id<Expr>, to: Id<Expr>) -> bool {
         let int = |expr| match self
             .expr_ty(expr)
-            .map(|ty| self.typed.ty(self.through_ref(ty)))
+            .map(|ty| self.typed.ty(self.as_int(ty)))
         {
             Some(&Ty::Int(int)) => Some(int),
             _ => None,
@@ -535,7 +535,7 @@ impl Prover<'_> {
 
     /// The least and most a value of `expr`'s integer type can be.
     pub(crate) fn int_limits(&self, expr: Id<Expr>) -> Option<(i128, i128)> {
-        let ty = self.through_ref(self.expr_ty(expr)?);
+        let ty = self.as_int(self.expr_ty(expr)?);
         let Ty::Int(int) = *self.typed.ty(ty) else {
             return None;
         };

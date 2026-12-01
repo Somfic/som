@@ -1,0 +1,19 @@
+// expect: exit 0
+
+/// A distinct type made like an integer is an index as that integer is: a `Register` that's
+/// a `u4` is below 16, so `registers[r]` needs no check, and `+=` on it works too.
+type Register = distinct u4;
+type Address = distinct u12;
+
+fn main() -> i32 {
+    let mut registers = [0 as u8; 16];
+    let mut memory = [0 as u8; 4096];
+    let r = 3 as Register;
+    let at = 0x200 as Address;
+    registers[r] = 7;
+    registers[r] += 2;
+    memory[at] = registers[r];
+    memory[at + 1] = 1;
+    if memory[0x200] != 9 || memory[0x201] != 1 { return 1; }
+    0
+}

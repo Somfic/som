@@ -74,6 +74,22 @@ pub(crate) fn locals_at(a: &Analysis, file: &str, offset: usize) -> Vec<DefId> {
         Some(if is_body { func_span } else { innermost })
     };
 
+    // A name a pattern binds is seen in the body of its arm, or of its `else e =>`.
+    let pattern_scopes: Vec<(&Span, &Span)> = (a.ast.exprs.iter())
+        .flat_map(|(_, e)| match e {
+            Expr::Match { arms, .. } => arms.iter().map(|arm| (arm.pattern, arm.body)).collect(),
+            Expr::Recover { error, body, .. } => vec![(*error, *body)],
+            _ => Vec::new(),
+        })
+        .map(|(pattern, body)| (a.ast.patterns.span(pattern), a.ast.exprs.span(body)))
+        .collect();
+    let binding_scope = |declared: &Span| {
+        (pattern_scopes.iter())
+            .filter(|(pattern, _)| within(declared, pattern))
+            .min_by_key(|(pattern, _)| pattern.length)
+            .map(|&(_, body)| body)
+    };
+
     let mut found: Vec<(usize, DefId)> = a
         .names
         .params(func)
@@ -87,9 +103,15 @@ pub(crate) fn locals_at(a: &Analysis, file: &str, offset: usize) -> Vec<DefId> {
             }
             DefKind::Local(stmt) => scope_of(a.ast.stmts.span(stmt)),
             DefKind::Out(expr) => scope_of(a.ast.exprs.span(expr)),
+            DefKind::Binding(_) => binding_scope(&d.span),
             _ => continue,
         };
-        let declared_before = d.span.source.identifier() == file && d.span.start_offset < offset;
+        // `let n = match n…`: a variable isn't seen in its own value.
+        let own_value = matches!(d.kind, DefKind::Local(stmt)
+            if matches!(a.ast.stmts[stmt], Stmt::Let { .. }) && contains(a.ast.stmts.span(stmt)));
+        let declared_before = d.span.source.identifier() == file
+            && d.span.start_offset < offset
+            && !own_value;
         let in_function =
             func_span.start_offset <= d.span.start_offset && d.span.start_offset <= end(func_span);
         if declared_before && in_function && scope.is_some_and(contains) {
@@ -469,5 +491,28 @@ mod tests {
         let receiver = receiver_before(&a, &file, text, dot).unwrap();
         let owner = struct_of(&a, a.typed.expr(receiver)).unwrap();
         assert_eq!(&*a.names.def(owner).name, "File");
+    }
+
+    #[test]
+    fn match_bindings_are_in_scope_in_their_arm_only_and_lets_after_themselves() {
+        let source = "enum Op { Skip(a: i32, b: u8), Halt }\n\
+                      fn parse() -> i32! = 1;\n\
+                      fn run(op: Op) -> i32 {\n    \
+                      let n = match op {\n        Skip(a, b) => { 1 },\n        Halt => { 0 },\n    };\n    \
+                      let m = parse() else e => { 0 };\n    n + m\n}\n";
+        let (_dir, file, a) = crate::test_support::analyzed(source);
+        let names = |at: &str| -> Vec<String> {
+            let offset = source.find(at).unwrap() + at.len() - 1;
+            let mut names: Vec<String> = (locals_at(&a, &file, offset).into_iter())
+                .map(|def| a.names.def(def).name.to_string())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names("=> { "), ["a", "b", "op"]);
+        assert_eq!(names("Halt => { "), ["op"]);
+        assert_eq!(names("e => { "), ["e", "n", "op"]);
+        // Each `let` is seen after it, not in its own value.
+        assert_eq!(names("n + "), ["m", "n", "op"]);
     }
 }

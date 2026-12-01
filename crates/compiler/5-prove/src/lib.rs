@@ -264,7 +264,7 @@ impl Prover<'_> {
 
     fn is_integer(&self, expr: Id<Expr>) -> bool {
         self.expr_ty(expr)
-            .is_some_and(|ty| matches!(self.typed.ty(self.through_ref(ty)), Ty::Int(_)))
+            .is_some_and(|ty| matches!(self.typed.ty(self.as_int(ty)), Ty::Int(_)))
     }
 
     fn is_unsigned(&self, expr: Id<Expr>) -> bool {
@@ -272,7 +272,17 @@ impl Prover<'_> {
     }
 
     fn is_unsigned_ty(&self, ty: TypeId) -> bool {
-        matches!(self.typed.ty(self.through_ref(ty)), Ty::Int(int) if !int.is_signed())
+        matches!(self.typed.ty(self.as_int(ty)), Ty::Int(int) if !int.is_signed())
+    }
+
+    /// `ty` read as a number: through a reference, and a distinct type as what it's made
+    /// like, so an `Address` that's a `u4` is known to be below 16.
+    fn as_int(&self, ty: TypeId) -> TypeId {
+        let ty = self.through_ref(ty);
+        match self.typed.ty(ty) {
+            Ty::Struct(def, args) if args.is_empty() => self.typed.distinct_inner(*def).unwrap_or(ty),
+            _ => ty,
+        }
     }
 
     fn through_ref(&self, ty: TypeId) -> TypeId {

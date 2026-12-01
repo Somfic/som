@@ -117,8 +117,12 @@ impl Validator<'_> {
     }
 
     /// An error type from an earlier pass matches anything.
+    /// Equal ids, or ids holding the same type: an erased distinct type keeps its own id,
+    /// made like what it was made like (`TypeTable::make_like`), so `at + 1` of an `Address`
+    /// that's a `u12` adds two ids that are both `u12`.
     fn same(&self, a: TypeId, b: TypeId) -> bool {
-        a == b || a == self.mir.types.error || b == self.mir.types.error
+        let types = &self.mir.types;
+        a == b || a == types.error || b == types.error || types.get(a) == types.get(b)
     }
 
     fn local_ty(&mut self, local: Local) -> Option<TypeId> {

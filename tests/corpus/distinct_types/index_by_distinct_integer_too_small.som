@@ -1,0 +1,8 @@
+// expect: error MaybeOutOfBounds
+
+/// A `Register` that's a `u4` can be up to 15: past the end of 8.
+type Register = distinct u4;
+
+fn get(small: [u8; 8], r: Register) -> u8 = small[r];
+
+fn main() -> i32 = get([0; 8], 1 as Register) as i32;

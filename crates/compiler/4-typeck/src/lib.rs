@@ -343,6 +343,8 @@ pub struct PatternInfo {
     pub unwraps: bool,
     /// For a variant pattern or a bare name naming one.
     pub variant: Option<usize>,
+    /// The enum `variant` is one of.
+    pub strukt: Option<Id<Struct>>,
     /// For a variant pattern: the field each of its patterns matches, in the order written.
     pub fields: Vec<usize>,
     /// A binding matched through a reference borrows instead of copying or moving: whether

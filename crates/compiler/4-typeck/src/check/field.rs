@@ -256,14 +256,22 @@ impl Checker<'_> {
             self.infer(index);
             return error;
         }
-        // A number written out is a position; a variable can be any integer type.
+        // A number written out is a position; a variable can be any integer type, or a
+        // distinct type made like one: `registers[address]`, an `Address` that's a `u4`.
         let written = matches!(self.ast.exprs[index], Expr::Int(_));
-        let index_ty = if written {
-            self.u.table.usize
+        if written {
+            self.expect(index, self.u.table.usize, None);
         } else {
-            self.u.fresh(VarKind::Integer)
-        };
-        self.expect(index, index_ty, None);
+            let index_ty = self.u.fresh(VarKind::Integer);
+            self.hints.expected = Some(index_ty);
+            let found = self.infer(index);
+            let distinct_integer = self
+                .distinct_of(found)
+                .is_some_and(|(_, _, inner)| matches!(self.u.shallow_ty(inner), Ty::Int(_)));
+            if !distinct_integer && !self.coerce(index, index_ty, found) {
+                self.mismatch_at(index, index_ty, found, None);
+            }
+        }
         // `[1, 2, 3][0]`: a collection nothing else decides is an array.
         if let Some(VarKind::Collection { element, len }) = self.u.var_kind(object_ty) {
             let array = self.u.intern(Ty::Array { element, len });

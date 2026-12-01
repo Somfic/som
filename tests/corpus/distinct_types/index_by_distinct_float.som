@@ -1,0 +1,9 @@
+// expect: error Mismatch
+
+/// Only a distinct type made like an integer is an index.
+type Meters = distinct f32;
+
+fn main() -> i32 {
+    let a = [1, 2, 3];
+    a[1.0 as Meters]
+}

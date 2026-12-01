@@ -86,8 +86,11 @@ impl Screen {
     let spread = 1.0;
     // How much of a spot's light spills into the glass.
     let bloom = 0.22;
+    // Glass around the display, in pixels, for the outermost pixels' glow to spill into: as
+    // far as a pixel's light reaches, 2 pixels.
+    let pad = 2.0;
     let time = window.time();
-    window.fitted(width as f32, height as f32, (frag) => {
+    window.fitted(width as f32 + pad * 2.0, height as f32 + pad * 2.0, (frag) => {
       // The bulge: from the middle, each point pushed out by how far it is already.
       let cx = frag.uv.x * 2.0 - 1.0;
       let cy = frag.uv.y * 2.0 - 1.0;
@@ -98,24 +101,27 @@ impl Screen {
         return rgb(0.0, 0.0, 0.0);
       }
 
-      // Where this is among the pixels, in pixels.
-      let px = u * width as f32;
-      let py = v * height as f32;
-      let x = px as usize % width;
-      let y = py as usize % height;
+      // Where this is among the pixels, in pixels: in the padding, off the display's edges.
+      let px = u * (width as f32 + pad * 2.0) - pad;
+      let py = v * (height as f32 + pad * 2.0) - pad;
+      let x = px.floor() as i32;
+      let y = py.floor() as i32;
 
-      // The light here: from each pixel around it, by how far its middle is.
+      // The light here: from each pixel around it on the display, by how far its middle is.
       let mut light = 0.0;
       let mut halo = 0.0;
       for dy in 0..5 {
         for dx in 0..5 {
-          let nx = (x + width + dx - 2) % width;
-          let ny = (y + height + dy - 2) % height;
-          let lit = glow[ny * width + nx];
+          let nx = x + dx as i32 - 2;
+          let ny = y + dy as i32 - 2;
+          let on_display = nx >= 0 && nx < width as i32 && ny >= 0 && ny < height as i32;
+          // (the `%`s change nothing on the display; they let the bound be proven)
+          let at = (ny as usize % height) * width + nx as usize % width;
+          let lit = if on_display { glow[at] } else { 0.0 };
           if lit > 0.0 {
             // Its middle, where this is from it.
-            let ox = px - (x as f32 + dx as f32 - 2.0 + 0.5);
-            let oy = py - (y as f32 + dy as f32 - 2.0 + 0.5);
+            let ox = px - (nx as f32 + 0.5);
+            let oy = py - (ny as f32 + 0.5);
             let d = ox * ox + oy * oy;
             light += lit * (-(ox * ox) / (spot_x * spot_x) - (oy * oy) / (spot_y * spot_y)).exp();
             halo += lit * (-d / (spread * spread)).exp();

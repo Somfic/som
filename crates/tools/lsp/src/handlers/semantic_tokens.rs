@@ -134,17 +134,25 @@ fn token_type(visible: &[&Token], i: usize) -> Option<u32> {
         TokenKind::Ident if TokenKind::follows_builtin_path(&kinds, i) => STRUCT,
         // `.len`, short for `self.len`: the dot is coloured like `self`.
         TokenKind::Dot if TokenKind::is_self_dot(prev, next) => KEYWORD,
+        TokenKind::Ident if prev == Some(TokenKind::Fn) => FUNCTION,
+        // `Jump(address)` is a variant with a payload, coloured like `ClearScreen`, not a call.
         TokenKind::Ident
-            if next == Some(TokenKind::OpenParen)
-                || prev == Some(TokenKind::Fn)
-                || generic_call(visible, i) =>
+            if (next == Some(TokenKind::OpenParen) || generic_call(visible, i))
+                && token.text.starts_with(char::is_uppercase) =>
         {
+            STRUCT
+        }
+        TokenKind::Ident if next == Some(TokenKind::OpenParen) || generic_call(visible, i) => {
             FUNCTION
         }
+        // `_`, the wildcard in `(0x5, _, _, 0x0)`, isn't a name.
+        TokenKind::Ident if &*token.text == "_" => KEYWORD,
         TokenKind::Ident if is_constant_name(&token.text) => VARIABLE,
         TokenKind::Ident if token.text.starts_with(char::is_uppercase) => STRUCT,
         // `string` is the standard library's, but it's text: coloured as a type, like `i32`.
         TokenKind::Ident if &*token.text == "string" => TYPE,
+        // `u4` and `u12` are names to the lexer, so they aren't reserved, but they're integers.
+        TokenKind::Ident if som_lang::Primitive::from_name(&token.text).is_some() => TYPE,
         // `Self` is the struct an impl block is for. A built-in, `@unreachable`, is coloured
         // the same.
         TokenKind::SelfType | TokenKind::Builtin => STRUCT,
@@ -241,6 +249,22 @@ mod tests {
     }
 
     #[test]
+    fn variants_with_a_payload_are_coloured_like_unit_ones() {
+        let source = Arc::new(Source::from_raw(
+            "enum I { A, B(x: u4) } match (n, m) { (0x1, _) => I::B(x), _ => I::A }",
+        ));
+        let types: Vec<u32> = semantic_tokens(source)
+            .iter()
+            .map(|t| t.token_type)
+            .collect();
+        // enum I A B x u4 match n m 0x1 _ I B x _ I A
+        assert_eq!(
+            types,
+            [0, 8, 8, 8, 1, 4, 0, 1, 1, 2, 0, 8, 8, 1, 0, 8, 8]
+        );
+    }
+
+    #[test]
     fn a_path_after_a_builtin_is_coloured_like_it() {
         let source = Arc::new(Source::from_raw("@som::io::println(x); io::f(y);"));
         let types: Vec<u32> = semantic_tokens(source)
@@ -287,3 +311,4 @@ mod tests {
         );
     }
 }
+

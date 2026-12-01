@@ -1,0 +1,17 @@
+// expect: exit 0
+
+/// `a[i as usize] += 1`: an index that only computes is read twice, as `a[i] = a[i] + 1`.
+struct At { x: usize }
+
+fn main() -> i32 {
+    let mut a = [0 as u8; 16];
+    let i = 1 as u16;
+    a[i as usize] += 5;
+    a[i as usize] -= 2;
+    let p = At { x: 3 };
+    a[p.x * 2 - 1] += 7;
+    let mut grid = [[0 as u8; 16]; 16];
+    grid[i as usize][(i as usize) * 2] += 9;
+    if a[1] != 3 || a[5] != 7 || grid[1][2] != 9 { return 1; }
+    0
+}

@@ -709,6 +709,7 @@ impl Checker<'_> {
             return Pat::Wild;
         };
         info.variant = Some(index);
+        info.strukt = Some(s);
 
         let variant = &self.ast.structs[s].variants()[index];
         let field_tys = self.variant_fields(s, index, &args);

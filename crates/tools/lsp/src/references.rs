@@ -3,15 +3,15 @@
 
 use std::collections::HashSet;
 
-use som_ast::{Expr, Item, Pattern, TypeExpr};
+use som_ast::{Expr, Item, Pattern, PatternFields, TypeExpr};
 use som_base::Span;
 use som_driver::Analysis;
 use som_resolve::{DefId, DefKind};
 
 use crate::types::struct_of;
 
-/// Something a name can name: a definition, or a struct's field, by its struct and index,
-/// which isn't a definition of its own.
+/// Something a name can name: a definition, or a field, by its struct or enum variant and
+/// index, which isn't a definition of its own.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Symbol {
     Def(DefId),
@@ -26,6 +26,9 @@ pub struct Occurrence {
     pub definition: bool,
     /// `Point { x }`: the field `x` given the variable `x`, both named once.
     pub shorthand: bool,
+    /// A field used by its position rather than named: `v` in `Set(a, v) =>`, `2` in
+    /// `Set(1, 2)`. Found, but not renamed.
+    pub positional: bool,
 }
 
 /// Every place a symbol is named in `a`'s program, each once. Only where the text there is
@@ -33,12 +36,24 @@ pub struct Occurrence {
 pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
     let (ast, names, typed) = (&a.ast, &a.names, &a.typed);
     let mut found = Vec::new();
+    let mut positional = Vec::new();
     let mut add = |symbol: Symbol, span: &Span, definition: bool, shorthand: bool| {
         found.push(Occurrence {
             symbol,
             span: span.clone(),
             definition,
             shorthand,
+            positional: false,
+        });
+    };
+    // Added last, so a name used as a field, like `a` in `Set(a, v)`, is first itself.
+    let mut add_positional = |symbol: Symbol, span: &Span| {
+        positional.push(Occurrence {
+            symbol,
+            span: span.clone(),
+            definition: false,
+            shorthand: false,
+            positional: true,
         });
     };
 
@@ -52,6 +67,11 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
                 add(Symbol::Field(def, i), &field.name.span, true, false);
             }
         }
+        for (variant, def) in strukt.variants().iter().zip(names.variants(s)) {
+            for (i, field) in variant.fields.iter().enumerate() {
+                add(Symbol::Field(*def, i), &field.name.span, true, false);
+            }
+        }
     }
 
     for (id, expr) in ast.exprs.iter() {
@@ -61,10 +81,18 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
                     add(Symbol::Def(def), &last.span, false, false);
                 }
             }
-            Expr::Call { callee, .. } => {
+            Expr::Call { callee, args, .. } => {
                 let def = typed.callee(id, names).or_else(|| names.expr(id));
                 if let (Some(def), Some(last)) = (def, callee.segments.last()) {
                     add(Symbol::Def(def), &last.span, false, false);
+                }
+                // `Set(1, 2)`: each argument is the variant's field in its place.
+                if let Some(def) = def
+                    && let DefKind::Variant { .. } = names.def(def).kind
+                {
+                    for (i, arg) in args.iter().enumerate() {
+                        add_positional(Symbol::Field(def, i), ast.exprs.span(*arg));
+                    }
                 }
             }
             Expr::Construct { ty, fields, .. } => {
@@ -72,11 +100,12 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
                 if let Some(last) = ty.segments.last() {
                     add(Symbol::Def(def), &last.span, false, false);
                 }
-                let DefKind::Struct(s) = names.def(def).kind else {
-                    continue;
+                let declared = match names.def(def).kind {
+                    DefKind::Struct(s) => &ast.structs[s].fields,
+                    DefKind::Variant { strukt, index } => &ast.structs[strukt].variants()[index].fields,
+                    _ => continue,
                 };
                 for (name, value) in fields {
-                    let declared = &ast.structs[s].fields;
                     if let Some(i) = declared.iter().position(|f| f.name.name == name.name) {
                         // `Point { x }`: the field and the variable it's given, named once.
                         let shorthand =
@@ -111,10 +140,49 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
         }
     }
     for (id, pattern) in ast.patterns.iter() {
-        if let Pattern::Variant { path, .. } = pattern
-            && let (Some(def), Some(last)) = (names.pattern(id), path.segments.last())
-        {
-            add(Symbol::Def(def), &last.span, false, false);
+        let name = match pattern {
+            Pattern::Variant { path, .. } => path.name(),
+            // `Empty`, a bare name that's a variant.
+            Pattern::Binding { name, .. } => name,
+            _ => continue,
+        };
+        // A bare `Circle(r)` is found from the type matched, so only the checker knows it.
+        let variant = typed.pattern(id).and_then(|info| {
+            Some(names.variants(info.strukt?)[info.variant?])
+        });
+        let def = match pattern {
+            Pattern::Binding { .. } => variant,
+            _ => names.pattern(id).or(variant),
+        };
+        let Some(def) = def else { continue };
+        add(Symbol::Def(def), &name.span, false, false);
+        let (Pattern::Variant { fields, .. }, &DefKind::Variant { strukt, index }) =
+            (pattern, &names.def(def).kind)
+        else {
+            continue;
+        };
+        let declared = &ast.structs[strukt].variants()[index].fields;
+        match fields {
+            PatternFields::Unit => {}
+            // `Set(a, v)`: each pattern is the field it matches.
+            PatternFields::Tuple(patterns) => {
+                let matched = typed.pattern(id).map(|info| info.fields.as_slice());
+                for (k, &sub) in patterns.iter().enumerate() {
+                    let i = matched.and_then(|m| m.get(k).copied()).unwrap_or(k);
+                    if !matches!(ast.patterns[sub], Pattern::Wildcard) {
+                        add_positional(Symbol::Field(def, i), ast.patterns.span(sub));
+                    }
+                }
+            }
+            PatternFields::Named { fields, .. } => {
+                for (name, sub) in fields {
+                    if let Some(i) = declared.iter().position(|f| f.name.name == name.name) {
+                        let shorthand =
+                            ast.patterns.span(*sub).start_offset == name.span.start_offset;
+                        add(Symbol::Field(def, i), &name.span, false, shorthand);
+                    }
+                }
+            }
         }
     }
     // `impl Hash for Point`: the trait and the type.
@@ -135,12 +203,13 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
         }
     }
 
+    found.append(&mut positional);
     let mut seen = HashSet::new();
     found.retain(|o| {
         let name = name_of(a, o.symbol);
         o.span.length > 0
             && !o.span.source.identifier().starts_with('<')
-            && *o.span.get_text() == *name
+            && (o.positional || *o.span.get_text() == *name)
             && seen.insert((
                 o.symbol,
                 o.span.source.identifier().to_string(),
@@ -155,6 +224,11 @@ pub fn name_of(a: &Analysis, symbol: Symbol) -> String {
         Symbol::Def(def) => a.names.def(def).name.to_string(),
         Symbol::Field(owner, i) => match a.names.def(owner).kind {
             DefKind::Struct(s) => (a.ast.structs[s].fields.get(i))
+                .map(|f| f.name.name.to_string())
+                .unwrap_or_default(),
+            DefKind::Variant { strukt, index } => (a.ast.structs[strukt].variants())
+                .get(index)
+                .and_then(|v| v.fields.get(i))
                 .map(|f| f.name.name.to_string())
                 .unwrap_or_default(),
             _ => String::new(),

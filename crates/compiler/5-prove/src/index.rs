@@ -157,7 +157,7 @@ impl Prover<'_> {
         // `registry[r]`, `r: u8`: all that's known is what a `u8` can be.
         if at_range == (None, None)
             && let Some(ty) = self.expr_ty(index)
-            && let Ty::Int(int) = *self.typed.ty(self.through_ref(ty))
+            && let Ty::Int(int) = *self.typed.ty(self.as_int(ty))
             && int.max() <= u32::MAX as u128
         {
             return msg![

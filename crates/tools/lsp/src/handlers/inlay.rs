@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use som_ast::{BinOp, Expr, Id, Span, Stmt, TypeExpr};
+use som_ast::{BinOp, Expr, Id, Pattern, Span, Stmt, TypeExpr};
 use som_driver::Analysis;
 use som_resolve::{DefId, DefKind};
 use som_typeck::{Ty, TypeId};
@@ -15,6 +15,7 @@ use crate::types::is_self;
 pub(crate) fn inlay_hints(a: &Analysis, file: &str) -> Vec<InlayHint> {
     let mut hints = variable_type_hints(a, file);
     hints.extend(closure_param_hints(a, file));
+    hints.extend(binding_type_hints(a, file));
     hints.extend(return_type_hints(a, file));
     hints.extend(annotation_hints(a, file));
     hints.extend(optional_condition_hints(a, file));
@@ -86,6 +87,33 @@ fn closure_param_hints(a: &Analysis, file: &str) -> Vec<InlayHint> {
             if !matches!(a.typed.ty(t), Ty::Error) {
                 hints.push(type_hint(&param.name.span, ty(a, t)));
             }
+        }
+    }
+    hints
+}
+
+/// The type of each name a pattern binds: `Jump(address: MemoryAddress) =>`.
+fn binding_type_hints(a: &Analysis, file: &str) -> Vec<InlayHint> {
+    let mut hints = Vec::new();
+    for (id, pattern) in a.ast.patterns.iter() {
+        let Pattern::Binding { name, .. } = pattern else {
+            continue;
+        };
+        if name.span.source.identifier() != file {
+            continue;
+        }
+        // A bare name can be a variant, `Empty`, rather than a binding.
+        let Some(def) = a.names.pattern(id) else {
+            continue;
+        };
+        if !matches!(a.names.def(def).kind, DefKind::Binding(_)) {
+            continue;
+        }
+        let Some(t) = a.typed.try_local(def) else {
+            continue;
+        };
+        if !matches!(a.typed.ty(t), Ty::Unit | Ty::Error) {
+            hints.push(type_hint(&name.span, ty(a, t)));
         }
     }
     hints
@@ -472,6 +500,20 @@ mod tests {
         assert_eq!(
             labels(closure_param_hints(&analysis, &file)),
             [(3, 28, ": &&i32".to_string()), (4, 12, ": i32".to_string()),]
+        );
+    }
+
+    #[test]
+    fn match_bindings_are_hinted_with_their_types() {
+        let source = "type Reg = distinct u4;\n\
+                      enum Op { Skip(a: Reg, b: u8), Halt }\n\
+                      fn run(op: Op) -> i32 {\n    match op {\n        \
+                      Skip(a, b) => 1,\n        Halt => 0,\n    }\n}\n";
+        let (_dir, file, a) = crate::test_support::analyzed(source);
+        // Not `Halt`, a variant rather than a name.
+        assert_eq!(
+            labels(binding_type_hints(&a, &file)),
+            [(4, 14, ": Reg".to_string()), (4, 17, ": u8".to_string())]
         );
     }
 

@@ -28,10 +28,18 @@ pub(crate) fn definition(a: &Analysis, cursor: &Cursor) -> Option<GotoDefinition
         });
     }
     // On a definition's own name, itself: the editor then shows its references instead.
-    if let Some(uses) = uses_at(a, file, offset)
+    let uses = uses_at(a, file, offset);
+    if let Some(uses) = &uses
         && uses.at.definition
     {
         return convert::location(&uses.at.span).map(GotoDefinitionResponse::Scalar);
+    }
+    // A variant in a pattern, `Set(a, v) =>`: patterns aren't in the index.
+    if let Some(uses) = &uses
+        && let Some(definition) = (uses.matching.iter()).find(|o| o.definition)
+        && in_pattern(a, &uses.at.span)
+    {
+        return convert::location(&definition.span).map(GotoDefinitionResponse::Scalar);
     }
     let target: Span = match AstIndex::build(&a.ast).find_at(file, offset)? {
         NodeRef::Expr(id) => expr_definition(a, id)?,
@@ -65,6 +73,16 @@ fn expr_definition(a: &Analysis, id: Id<Expr>) -> Option<Span> {
         _ => return None,
     };
     Some(a.names.def(def).span.clone())
+}
+
+/// Whether `span` is within one of the program's patterns.
+fn in_pattern(a: &Analysis, span: &Span) -> bool {
+    (a.ast.patterns.iter()).any(|(id, _)| {
+        let pattern = a.ast.patterns.span(id);
+        pattern.source.identifier() == span.source.identifier()
+            && pattern.start_offset <= span.start_offset
+            && span.start_offset + span.length <= pattern.start_offset + pattern.length
+    })
 }
 
 /// From all of `break x` to the loop it leaves, so the editor underlines all of it.
@@ -145,4 +163,38 @@ fn relative(path: &Path, file: &str) -> String {
         .unwrap_or(path)
         .display()
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::analyzed;
+
+    const ENUM: &str = "enum I { Clear, Set(a: i32, v: i32) }\n\
+                        fn run(i: I) -> i32 = match i { Clear => 0, Set(a, v) => a + v, I::Set(a, _) => a };\n\
+                        fn main() -> i32 = run(I::Set(1, 2)) + run(I::Clear);\n";
+
+    /// Where go to definition from the `nth` `name` in `ENUM` lands, as an offset.
+    fn target(name: &str, nth: usize) -> Option<usize> {
+        let (_dir, file, a) = analyzed(ENUM);
+        let offset = ENUM.match_indices(name).nth(nth).unwrap().0 + 1;
+        let cursor = Cursor { file, text: ENUM.to_string(), offset };
+        match definition(&a, &cursor)? {
+            GotoDefinitionResponse::Scalar(l) => {
+                let line = l.range.start.line as usize;
+                let before: usize = ENUM.lines().take(line).map(|l| l.len() + 1).sum();
+                Some(before + l.range.start.character as usize)
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_variant_goes_to_its_definition() {
+        let set = ENUM.find("Set").unwrap();
+        let clear = ENUM.find("Clear").unwrap();
+        let sets: Vec<_> = (1..4).map(|nth| target("Set", nth)).collect();
+        let clears: Vec<_> = (1..3).map(|nth| target("Clear", nth)).collect();
+        assert_eq!((sets, clears), (vec![Some(set); 3], vec![Some(clear); 2]));
+    }
 }

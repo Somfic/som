@@ -129,7 +129,8 @@ pub(crate) fn valid_name(name: &str) -> Result<(), String> {
 /// variable are named once: renaming one writes both, `Point { y: x }` or `Point { x: y }`.
 pub(crate) fn rename_edit(uses: &Uses, new: &str) -> WorkspaceEdit {
     let mut changes: HashMap<Url, Vec<TextEdit>> = HashMap::new();
-    for o in &uses.matching {
+    // A field used by position isn't named there: `v` in `Set(a, v)` stays.
+    for o in uses.matching.iter().filter(|o| !o.positional) {
         let Ok(uri) = Url::from_file_path(o.span.source.identifier()) else {
             continue;
         };
@@ -212,6 +213,28 @@ mod tests {
             renamed.contains("fn make(n: i32) -> Point { Point { x: n, y: 1 } }"),
             "{renamed}"
         );
+    }
+
+    #[test]
+    fn a_variants_field_is_found_where_its_matched_and_given() {
+        let source = "enum I { Clear, Set(address: i32, v: i32) }\n\
+                      fn run(i: I) -> i32 = match i { Set(address, value) => address + value, \
+                      I::Set(at, _) => at, Clear => 0 };\n\
+                      fn main() -> i32 = run(I::Set(1, 2));\n";
+        let (_dir, file, a) = analyzed(source);
+        let field = uses_at(&a, &file, source.find("address:").unwrap()).unwrap();
+        let places = places(source, &field.matching);
+        let starts: Vec<&str> = places.iter().map(|p| &p[..p.find([',', ':', ')']).unwrap()]).collect();
+        assert_eq!(starts, ["address", "address", "at", "1"], "{places:?}");
+        // Only where it's named is renamed: `Set(address, value)` binds a variable.
+        let renamed = applied(source, &rename_edit(&field, "target"));
+        assert!(renamed.contains("Set(target: i32, v: i32)"), "{renamed}");
+        assert!(renamed.contains("Set(address, value) => address + value"), "{renamed}");
+        assert!(renamed.contains("I::Set(1, 2)"), "{renamed}");
+        // On the binding, the binding: not the field it matches.
+        let binding = uses_at(&a, &file, source.find("address, value").unwrap()).unwrap();
+        assert!(binding.at.definition && !binding.at.positional);
+        assert_eq!(binding.matching.len(), 2);
     }
 
     #[test]
