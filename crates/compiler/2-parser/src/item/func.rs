@@ -109,7 +109,7 @@ impl Parser<'_> {
 
     /// The plain names a type is made of: `path` in `[u8; @file_size(path)]`.
     fn names_in_type(&self, ty: Id<TypeExpr>, out: &mut Vec<Box<str>>) {
-        let mut each = |types: &[Id<TypeExpr>], out: &mut Vec<Box<str>>| {
+        let each = |types: &[Id<TypeExpr>], out: &mut Vec<Box<str>>| {
             for &t in types {
                 self.names_in_type(t, out);
             }
