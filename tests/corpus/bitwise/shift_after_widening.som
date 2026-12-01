@@ -1,0 +1,10 @@
+// expect: exit 0
+
+/// Converted first, the bits have room: `NNN` of a chip8 instruction from its nibbles.
+fn main() -> i32 {
+    let nibbles: [u8; 4] = [0x1, 0x2, 0x2, 0xA];
+    let nnn = ((nibbles[1] as u16) << 8) | ((nibbles[2] as u16) << 4) | (nibbles[3] as u16);
+    let high = nibbles[3] << 4;
+    if nnn != 0x22A || high != 0xA0 { return 1; }
+    0
+}

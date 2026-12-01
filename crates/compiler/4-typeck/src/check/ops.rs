@@ -3,6 +3,8 @@ use som_resolve::DefKind;
 
 use super::Checker;
 use crate::error::TypeError;
+use som_base::message::code;
+use som_base::{Fix, msg};
 use crate::ty::{IntTy, Ty, TypeId};
 use crate::unify::VarKind;
 
@@ -268,6 +270,7 @@ impl Checker<'_> {
                 self.invalid_operands(id, op, lhs, rhs);
                 return error;
             }
+            self.check_shift_width(id, op, lhs);
             match self.operand_ok(op, lhs) {
                 Some(true) => {}
                 Some(false) => self.invalid_operands(id, op, lhs, rhs),
@@ -338,6 +341,48 @@ impl Checker<'_> {
             None => self.deferred.ops.push((id, op, lhs, rhs)),
         }
         result
+    }
+
+    /// `n << 8` of a `u8`: by a number written out, as many bits as `n`'s type has or more,
+    /// so none are left. For `<<`, the fix converts `n` to a type wide enough first.
+    fn check_shift_width(&mut self, id: Id<Expr>, op: BinOp, lhs: TypeId) {
+        let Expr::Binary {
+            lhs: value,
+            rhs: amount,
+            ..
+        } = self.ast.exprs[id]
+        else {
+            return;
+        };
+        let (Expr::Int(n), Ty::Int(int)) = (&self.ast.exprs[amount], self.u.shallow_ty(lhs)) else {
+            return;
+        };
+        let (n, int) = (*n, *int);
+        let bits = int.bits();
+        if n < bits as i128 {
+            return;
+        }
+        let left = op == BinOp::ShiftLeft;
+        let span = self.span(id);
+        // `x <<= 8` is `x = x << 8`: there's no `x` of its own to convert.
+        let compound = span.get_text().contains("<<=") || span.get_text().contains(">>=");
+        let wider = (IntTy::ALL.iter().copied())
+            .filter(|w| w.is_signed() == int.is_signed() && !matches!(w, IntTy::ISize | IntTy::USize))
+            .filter(|w| w.bits() as i128 > n)
+            .min_by_key(|w| w.bits());
+        let fix = wider.filter(|_| left && !compound).map(|wide| {
+            let at = self.span(value);
+            let converted = format!("({} as {})", at.get_text(), wide.name());
+            Fix::replace(msg!["convert it to a ", code(wide.name()), " first"], at, converted)
+        });
+        self.errors.push(TypeError::ShiftPastWidth {
+            ty: int.name().to_string(),
+            bits,
+            amount: n,
+            left,
+            span,
+            fix,
+        });
     }
 
     /// A reference to a number, `bool` or struct is read through, however many there are: so

@@ -365,6 +365,31 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             Diagnostic::error(msg!["cannot flip the bits of ", ty.clone()])
                 .with_label(Label::primary(span.clone(), "only integers have a `~`"))
         }
+        TypeError::ShiftPastWidth {
+            ty,
+            bits,
+            amount,
+            left,
+            span,
+            fix,
+        } => {
+            let diagnostic = Diagnostic::error(msg![
+                "shifting a ",
+                code(ty.clone()),
+                format!(" by {amount} leaves none of its bits")
+            ])
+            .with_label(Label::primary(
+                span.clone(),
+                msg!["a ", code(ty.clone()), format!(" has {bits} bits")],
+            ));
+            match (left, fix) {
+                (true, Some(fix)) => diagnostic.with_fix(fix.clone()),
+                (true, None) => diagnostic.with_hint("no integer type is wide enough for that"),
+                (false, _) => {
+                    diagnostic.with_hint(format!("shift it by less than {bits}: by more, what's left is all 0s, or all 1s for a negative number"))
+                }
+            }
+        }
         TypeError::InvalidCast { from, to, span } => {
             Diagnostic::error(msg!["cannot convert ", from.clone(), " to ", to.clone()]).with_label(
                 Label::primary(span.clone(), "only numbers convert with `as`"),

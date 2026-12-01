@@ -1,0 +1,6 @@
+// expect: error ShiftPastWidth
+
+fn main() -> u8 {
+    let byte: u8 = 0xFF;
+    byte >> 8
+}

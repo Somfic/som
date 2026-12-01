@@ -1,0 +1,8 @@
+// expect: error ShiftPastWidth
+
+/// A `u8` shifted left by 8 or more has none of its bits left: always 0. The fix converts it
+/// to a type with room first, `(nibble as u16) << 8`.
+fn main() -> u16 {
+    let nibble: u8 = 0xA;
+    nibble << 8
+}

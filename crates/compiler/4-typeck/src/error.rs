@@ -670,6 +670,16 @@ pub enum TypeError {
         ty: Message,
         span: Span,
     },
+    /// `n << 8` of a `u8`: shifted by its width or more, no bits are left. `fix` converts it to
+    /// a type wide enough first, for `<<`.
+    ShiftPastWidth {
+        ty: String,
+        bits: u32,
+        amount: i128,
+        left: bool,
+        span: Span,
+        fix: Option<Fix>,
+    },
     InvalidCast {
         from: Message,
         to: Message,
@@ -787,6 +797,7 @@ impl TypeError {
             | TypeError::UnitTail { .. }
             | TypeError::CannotNegate { .. }
             | TypeError::CannotFlipBits { .. }
+            | TypeError::ShiftPastWidth { .. }
             | TypeError::InvalidCast { .. }
             | TypeError::NotIterable { .. }
             | TypeError::OpenRange { .. }
