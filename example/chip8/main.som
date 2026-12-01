@@ -10,7 +10,7 @@ use wgpu from "../../libs/wgpu";
     fn rom_byte(at: u32) -> u8;
   }
 } else {
-  @const ROM = File::embed("roms/dvn8.rom");
+  @const ROM = File::embed("roms/som.rom");
 }
 /// The display at its largest, SUPER-CHIP's high resolution. CHIP-8's own, low resolution is
 /// the top left quarter of it: see `columns` and `rows`.
@@ -18,11 +18,15 @@ mod @const DISPLAY_DIMENSIONS = (width: 128 as u8, height: 64 as u8);
 /// Where the fonts are in memory: the small one at 0x050, as is usual, and the big one after.
 @const FONT_AT: usize = 0x050;
 @const BIG_FONT_AT: usize = FONT_AT + FONT.len;
-@const STEPS_PER_FRAME = 700 / 60; // 700 a second @ 60fps
+@const STEPS_PER_FRAME = 70000 / 60; // 700 a second @ 60fps
 // 8XY6/8XYE: COSMAC VIP copies VY into VX before shifting; CHIP-48/SUPER-CHIP shift VX in place.
 @const SHIFT_COPIES_Y = true;
 // FX55/FX65: COSMAC VIP left I at I + X + 1; CHIP-48/SUPER-CHIP (and the test ROMs) leave I unchanged.
-@const STORE_LOAD_INCREMENTS_INDEX = false;
+// Octo's default, and what most Octo games (danm8ku among them) count on, is to leave I past
+// them; the SUPER-CHIP test ROMs want it unchanged.
+@const STORE_LOAD_INCREMENTS_INDEX = true;
+// BNNN: COSMAC VIP jumps to NNN + V0; CHIP-48/SUPER-CHIP read it as BXNN, to XNN + VX.
+@const JUMP_OFFSET_USES_X = false;
 // the hex keypad on the left of a QWERTY keyboard, as it is laid out:
 //   1 2 3 C    1 2 3 4
 //   4 5 6 D    Q W E R
@@ -53,11 +57,15 @@ enum Instruction {
   /// SUPER-CHIP: 00FF turns high resolution on, 00FE off.
   Resolution(high: bool),
   Jump(address: MemoryAddress),
+  /// To `address` plus what's in `registry`.
+  JumpWithOffset(address: MemoryAddress, registry: RegistryAddress),
   EnterSubroutine(address: MemoryAddress),
   LeaveSubroutine,
   SkipIf(registry: RegistryAddress, v: Value, equal: bool),
   SkipIfRegistries(a: RegistryAddress, b: RegistryAddress, equal: bool),
   SkipIfKey(registry: RegistryAddress, pressed: bool),
+  /// Waits for a key to be pressed, and puts which in `registry`.
+  WaitForKey(registry: RegistryAddress),
   Set(address: RegistryAddress, v: Value),
   SetRegistry(address: RegistryAddress, v: RegistryAddress),
   AddValue(address: RegistryAddress, v: Value),
@@ -142,6 +150,7 @@ while window.frame() {
     let instruction = match (nibbles[0], nibbles[1], nibbles[2], nibbles[3]) {
       (0x0, 0x0, 0xE, 0x0) => Instruction::ClearScreen,
       (0x1, ..) => Instruction::Jump(nnn),
+      (0xB, ..) => Instruction::JumpWithOffset(nnn, if JUMP_OFFSET_USES_X { x } else { 0 as RegistryAddress }),
       (0x2, ..) => Instruction::EnterSubroutine(nnn),
       (0x0, 0x0, 0xE, 0xE) => Instruction::LeaveSubroutine,
       (0x0, 0x0, 0xF, 0xE) => Instruction::Resolution(false),
@@ -166,6 +175,7 @@ while window.frame() {
       (0xC, ..) => Instruction::Random(x, nn),
       (0xE, _, 0x9, 0xE) => Instruction::SkipIfKey(x, true),
       (0xE, _, 0xA, 0x1) => Instruction::SkipIfKey(x, false),
+      (0xF, _, 0x0, 0xA) => Instruction::WaitForKey(x),
       (0xF, _, 0x0, 0x7) => Instruction::GetDelayTimer(x),
       (0xF, _, 0x1, 0x5) => Instruction::SetDelayTimer(x),
       (0xF, _, 0x1, 0x8) => Instruction::SetSoundTimer(x),
@@ -192,6 +202,9 @@ while window.frame() {
         }
       },
       Jump(address) => counter = address,
+      JumpWithOffset(address, registry) => {
+        counter = address + variable_registry[registry] as u8 as MemoryAddress;
+      },
       EnterSubroutine(address) => {
         stack.push(counter);
         counter = address;
@@ -256,6 +269,19 @@ while window.frame() {
         let key = KEYPAD[(variable_registry[registry] as u8 % 16) as usize];
         if window.held(key) == pressed {
           counter += 2;
+        }
+      },
+      // Nothing pressed since the frame before: this again, until something is.
+      WaitForKey(registry) => {
+        let mut found = false;
+        for key in 0..KEYPAD.len {
+          if !found && window.pressed(KEYPAD[key]) {
+            variable_registry[registry] = key as Value;
+            found = true;
+          }
+        }
+        if !found {
+          counter -= 2;
         }
       },
       Logic(a, b, op) => {
