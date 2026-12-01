@@ -379,7 +379,23 @@ impl Parser<'_> {
         if on != BoundOn::Type {
             self.advance();
         }
-        let trait_ = self.parse_path("a trait")?;
+        // `T: enum`: the standard library's `Enum`, which every enum has, by its full name.
+        let trait_ = if on == BoundOn::Type && self.at(TokenKind::Enum) {
+            let span = self.current_span();
+            self.advance();
+            let segment = |name: &str| Ident {
+                name: name.into(),
+                span: span.clone(),
+            };
+            Path {
+                segments: vec![
+                    segment(som_lang::PRELUDE_MODULE),
+                    segment(som_lang::LangTrait::Enum.name()),
+                ],
+            }
+        } else {
+            self.parse_path("a trait")?
+        };
         let (args, assoc) = self.parse_bound_args()?;
         let span = self.span_from(&start);
         let as_type = (on == BoundOn::Type).then(|| {

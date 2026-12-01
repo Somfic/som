@@ -1,0 +1,8 @@
+// expect: exit 5
+
+/// `T: enum` takes any enum.
+enum Kind { Red, Green }
+
+fn named<T: enum>(value: T) -> usize = "{value}".len;
+
+fn main() -> i32 = named(Kind::Green) as i32;

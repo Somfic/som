@@ -233,6 +233,7 @@ fn find_impl_within(
                 let ty = table.get(resolve(ty));
                 builtin_operator(ty, lang)
                     || (lang == LangTrait::Copy && always_copied(impls, table, ty, resolve))
+                    || (lang == LangTrait::Enum && is_enum(impls, ty))
             }) || find_impl_within(impls, table, b, ty, &[], resolve, depth + 1).is_some()
         };
         let meets = bounds.iter().all(|&b| has(b))
@@ -414,6 +415,11 @@ fn copy_trait(impls: &Impls) -> Option<DefId> {
         .map(|(&d, _)| d)
 }
 
+/// Whether `ty` is an enum: what `T: enum` asks of it.
+pub fn is_enum(impls: &Impls, ty: &Ty) -> bool {
+    matches!(ty, Ty::Struct(def, _) if impls.fields.get(def).is_some_and(|f| f.is_enum))
+}
+
 pub fn builtin_operator(ty: &Ty, lang: LangTrait) -> bool {
     match lang {
         LangTrait::Add | LangTrait::Subtract | LangTrait::Multiply | LangTrait::Divide => {
@@ -439,7 +445,8 @@ pub fn builtin_operator(ty: &Ty, lang: LangTrait) -> bool {
         | LangTrait::Index
         | LangTrait::IndexMut
         | LangTrait::Display
-        | LangTrait::Collect => false,
+        | LangTrait::Collect
+        | LangTrait::Enum => false,
     }
 }
 

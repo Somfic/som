@@ -1,0 +1,8 @@
+// expect: error DoesNotImplement
+
+/// `T: enum` takes only an enum: a struct isn't one.
+struct Point { x: i32 }
+
+fn named<T: enum>(value: T) -> usize = 0;
+
+fn main() { named(Point { x: 1 }); }

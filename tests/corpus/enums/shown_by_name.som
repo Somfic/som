@@ -1,0 +1,24 @@
+// expect: exit 0
+
+/// An enum is shown as its variant's name, whatever the variant holds; one that implements
+/// `Display` itself is shown its own way. `impl<T: enum> Display for T` in the standard
+/// library.
+enum Instruction { ClearScreen, Jump(u16), Draw { x: u8, y: u8 } }
+
+enum Own { A }
+
+impl Display for Own {
+    prop display_len: usize = 3;
+    fn display(&self, to: *u8) { "own".display(to); }
+}
+
+fn main() -> i32 {
+    let clear = Instruction::ClearScreen;
+    let jump = Instruction::Jump(0x200);
+    let draw = Instruction::Draw { x: 1, y: 2 };
+    if "{clear} {jump} {draw}" != "ClearScreen Jump Draw" { return 1; }
+    if "{Own::A}" != "own" { return 2; }
+    let all = [Instruction::ClearScreen, Instruction::Jump(1)];
+    if "{all}" != "[ClearScreen, Jump]" { return 3; }
+    0
+}

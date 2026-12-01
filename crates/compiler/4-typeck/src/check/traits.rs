@@ -571,6 +571,12 @@ impl Checker<'_> {
         {
             return self.is_copy(ty);
         }
+        // `T: enum`: every enum is one, and nothing else.
+        if self.names.lang_of(trait_) == Some(LangTrait::Enum)
+            && !matches!(self.u.get(ty), Ty::Param(_) | Ty::Error)
+        {
+            return impls::is_enum(&self.impls, self.u.get(ty));
+        }
         match self.u.get(ty) {
             Ty::Error => true,
             Ty::Param(def) => {

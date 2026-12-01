@@ -42,6 +42,8 @@ named_enum! {
         IndexMut = "IndexMut",
         Display = "Display",
         Collect = "Collect",
+        /// What `T: enum` bounds by: every enum has it, built in, and nothing else does.
+        Enum = "Enum",
     }
 }
 
@@ -67,7 +69,7 @@ impl LangTrait {
             LangTrait::Index => "at",
             LangTrait::IndexMut => "at_mut",
             LangTrait::Display => "display",
-            LangTrait::Copy | LangTrait::Collect => return None,
+            LangTrait::Copy | LangTrait::Collect | LangTrait::Enum => return None,
         })
     }
 

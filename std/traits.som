@@ -162,6 +162,16 @@ impl<T: @fields Eq> Eq for T {
     };
 }
 
+/// What `T: enum` bounds by: every enum has it, built in, and nothing else does.
+pub trait Enum {}
+
+/// An enum is shown as its variant's name, `ClearScreen`; what the variant holds isn't. One
+/// that implements `Display` itself is shown its own way.
+impl<T: enum> Display for T {
+    prop display_len: usize = match self { @for v in T { v => @name(v).len, } };
+    fn display(&self, to: *u8) = match self { @for v in T { v => @name(v).display(to), } };
+}
+
 /// Two arrays are equal if each item is.
 impl<T: Eq, N: usize> Eq for [T; N] {
     fn eq(&self, other: &[T; N]) -> bool {

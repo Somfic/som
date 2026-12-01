@@ -1,0 +1,11 @@
+// expect: error NotDisplay
+
+/// Only an enum is shown by its name: a struct implements `Display` itself to be shown.
+use som::io;
+
+struct Point { x: i32 }
+
+fn main() {
+    let p = Point { x: 1 };
+    println("{p}");
+}
