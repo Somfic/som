@@ -1,0 +1,5 @@
+// expect: error Parse
+
+fn main() {
+    let t = (w: 1, w: 2);
+}

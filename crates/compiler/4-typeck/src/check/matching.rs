@@ -1,4 +1,4 @@
-use som_ast::{Arm, Expr, Id, Ident, Pattern, PatternFields, Struct, VariantKind};
+use som_ast::{Arm, Expr, Id, Ident, Pattern, PatternFields, Struct, TupleNames, VariantKind};
 use som_base::message::code;
 use som_base::{Fix, Span, msg};
 use som_resolve::{DefId, DefKind};
@@ -428,7 +428,9 @@ impl Checker<'_> {
                 (Ctor::Bool(true), vec![]),
             ]),
             Ty::Optional(inner) => Some(vec![(Ctor::None, vec![]), (Ctor::Some, vec![inner])]),
-            Ty::Struct(def, args) if self.names.is_tuple(def) => Some(vec![(Ctor::Tuple, args)]),
+            Ty::Struct(..) if let Some(parts) = self.tuple_parts(ty) => {
+                Some(vec![(Ctor::Tuple, parts.values)])
+            }
             _ => {
                 let (s, args) = self.enum_of(ty)?;
                 let count = self.ast.structs[s].variants().len();
@@ -449,11 +451,14 @@ impl Checker<'_> {
             Pat::Ctor(Ctor::Str(s), _) => format!("{s:?}"),
             Pat::Ctor(Ctor::None, _) => "none".into(),
             Pat::Ctor(Ctor::Tuple, values) => {
-                let Ty::Struct(_, tys) = self.u.shallow_ty(ty).clone() else {
+                let Some(parts) = self.tuple_parts(ty) else {
                     return "_".into();
                 };
-                let values: Vec<String> = (values.iter().zip(tys))
-                    .map(|(v, ty)| self.render(v, ty))
+                let values: Vec<String> = (values.iter().zip(parts.values).zip(parts.names))
+                    .map(|((v, ty), name)| match self.tuple_name(name) {
+                        Some(name) => format!("{name}: {}", self.render(v, ty)),
+                        None => self.render(v, ty),
+                    })
                     .collect();
                 format!("({})", values.join(", "))
             }
@@ -902,8 +907,11 @@ impl Checker<'_> {
         by_ref: Option<bool>,
         info: &mut PatternInfo,
     ) -> Pat {
-        let error = self.u.table.error;
         let def = self.names.strukt(s);
+        if self.names.is_tuple(def) {
+            return self.tuple_pattern(id, ty, s, fields, by_ref, info);
+        }
+        let error = self.u.table.error;
         let strukt = &self.ast.structs[s];
         // Its type arguments, whatever `ty` says they are.
         let args: Vec<TypeId> = (0..strukt.generics.len())
@@ -937,14 +945,12 @@ impl Checker<'_> {
         };
         let mut seen = vec![false; field_tys.len()];
         let mut refutable = false;
-        let mut subs = vec![Pat::Wild; field_tys.len()];
         for (field, pat) in given {
             match strukt.fields.iter().position(|f| f.name.name == field.name) {
                 Some(i) if !seen[i] => {
                     seen[i] = true;
                     let sub = self.check_pattern(*pat, field_tys[i], by_ref, false);
                     refutable |= !matches!(sub, Pat::Wild);
-                    subs[i] = sub;
                     info.fields.push(i);
                 }
                 found => {
@@ -980,16 +986,100 @@ impl Checker<'_> {
                 span: self.ast.patterns.span(id).clone(),
             });
         }
-        // A tuple is told apart by each of its values.
-        if self.names.is_tuple(def) {
-            return Pat::Ctor(Ctor::Tuple, subs);
-        }
         // Names for its fields match any; anything more might not, which isn't followed
         // further: it's taken to leave some values.
         match refutable {
             false => Pat::Wild,
             true => Pat::Ctor(Ctor::Kind(def), Vec::new()),
         }
+    }
+
+    /// `(0, b)` or `(w: 0, ..)` against `ty`: each field of the pattern is named as the value
+    /// it matches, by its position or its name. `s` is the tuple the pattern's path says, as
+    /// long as the pattern; with `..`, only the tuple matched says how long it is.
+    fn tuple_pattern(
+        &mut self,
+        id: Id<Pattern>,
+        ty: TypeId,
+        s: Id<Struct>,
+        fields: &PatternFields,
+        by_ref: Option<bool>,
+        info: &mut PatternInfo,
+    ) -> Pat {
+        let error = self.u.table.error;
+        let PatternFields::Named {
+            fields: given,
+            rest,
+        } = fields
+        else {
+            unreachable!("a tuple's pattern names its fields")
+        };
+        let by_position = (given.iter()).all(|(f, _)| f.name.starts_with(|c: char| c.is_ascii_digit()));
+        // Not known to be a tuple yet: the one the pattern says, with its names if it has them.
+        if self.tuple_parts(ty).is_none() && !rest {
+            let def = self.names.strukt(s);
+            let names = match by_position {
+                true => TupleNames::Any,
+                false => TupleNames::Named(given.iter().map(|(f, _)| f.clone()).collect()),
+            };
+            let names = self.tuple_name_types(&names, given.len());
+            let values: Vec<TypeId> = (0..given.len()).map(|_| self.u.fresh(VarKind::Any)).collect();
+            let wanted = self.u.intern(Ty::Struct(def, names.into_iter().chain(values).collect()));
+            let _ = self.u.unify(ty, wanted);
+        }
+        let Some(parts) = self.tuple_parts(ty) else {
+            self.pattern_mismatch(id, ty);
+            self.bind_fields(fields, error);
+            return Pat::Wild;
+        };
+        let shown = self.u.display(ty, self.names);
+        if !rest && given.len() != parts.values.len() {
+            self.errors.push(TypeError::PatternFieldCount {
+                variant: shown,
+                expected: parts.values.len(),
+                found: given.len(),
+                span: self.ast.patterns.span(id).clone(),
+            });
+            self.bind_fields(fields, error);
+            return Pat::Wild;
+        }
+        let mut subs = vec![Pat::Wild; parts.values.len()];
+        let mut seen = vec![false; parts.values.len()];
+        for (field, pat) in given {
+            let at = match by_position {
+                true => field.name.parse::<usize>().ok().filter(|&i| i < parts.values.len()),
+                false => self.tuple_field(&parts, field),
+            };
+            match at {
+                Some(i) if !seen[i] => {
+                    seen[i] = true;
+                    subs[i] = self.check_pattern(*pat, parts.values[i], by_ref, false);
+                    info.fields.push(i);
+                }
+                found => {
+                    match found {
+                        Some(_) => self.errors.push(TypeError::DuplicateField {
+                            field: field.name.to_string(),
+                            span: field.span.clone(),
+                        }),
+                        None => self.errors.push(TypeError::UnknownField {
+                            ty: shown.clone(),
+                            field: field.name.to_string(),
+                            available: (parts.names.iter())
+                                .filter_map(|&n| self.tuple_name(n))
+                                .map(|n| n.to_string())
+                                .collect(),
+                            props: Vec::new(),
+                            methods: Vec::new(),
+                            span: field.span.clone(),
+                        }),
+                    }
+                    self.bind_all(*pat, error);
+                    info.fields.push(usize::MAX);
+                }
+            }
+        }
+        Pat::Ctor(Ctor::Tuple, subs)
     }
 }
 

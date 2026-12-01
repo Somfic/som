@@ -60,8 +60,11 @@ pub enum TypeExpr {
     /// `[T]`, only what an `impl` is for: `impl Index<usize> for [T]`, whose `&self` is the
     /// slice.
     Elements(Id<TypeExpr>),
-    /// `(A, B)`: the standard library's `Tuple2<A, B>`, and so on.
-    Tuple(Vec<Id<TypeExpr>>),
+    /// `(A, B)` or `(w: A, h: B)`: the standard library's `Tuple2`, and so on.
+    Tuple {
+        elements: Vec<Id<TypeExpr>>,
+        names: TupleNames,
+    },
     /// Whatever the value given makes it: what `let (a, b) = pair;` says of each of `pair`'s
     /// values. Never written.
     Infer,
@@ -72,3 +75,14 @@ pub enum TypeExpr {
 }
 
 pub use som_lang::{FloatTy, IntTy, Primitive};
+
+/// What a tuple type says of its values' names.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+pub enum TupleNames {
+    /// `(A, B)`.
+    None,
+    /// `(w: A, h: B)`.
+    Named(Vec<crate::Ident>),
+    /// Whatever the value given has: what `let (a, b) = size;` says of `size`. Never written.
+    Any,
+}

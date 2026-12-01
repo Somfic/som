@@ -300,3 +300,6 @@ matched to parameters by their enum: `Color<Linear>`.)
       would end both the limit and the copies.
 - [ ] A struct given where `T: enum` is needed says "`Point` doesn't implement `Enum`"; it
       would read better as "`Point` isn't an enum".
+- [ ] Shifting a `u8` by a literal 8 or more always gives 0 (`n << 8`, `n >> 8`), which is
+      surely a mistake: say so, with the fix of converting first, `(n as u16) << 8`. Found
+      writing chip8's `NNN`.

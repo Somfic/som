@@ -1,0 +1,5 @@
+// expect: error UnknownField
+
+fn size() -> (w: u32, h: u32) = (w: 640, h: 480);
+
+fn main() -> u32 = size().width;

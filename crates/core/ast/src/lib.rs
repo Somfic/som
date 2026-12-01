@@ -98,6 +98,8 @@ pub struct Ast {
     /// `Jump(address: 16)`: a variant made by its fields' names, written as a call is. Only a
     /// variant is, not a function.
     pub named_calls: std::collections::HashSet<Id<Expr>>,
+    /// `(w: 640, h: 480)`: a tuple made with names for its values, those names.
+    pub tuple_names: std::collections::HashMap<Id<Expr>, Vec<Ident>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]

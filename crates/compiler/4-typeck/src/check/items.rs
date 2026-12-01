@@ -275,6 +275,12 @@ impl Checker<'_> {
             if self.trait_op(expr, op, lhs).is_some() {
                 continue;
             }
+            // `P { a: 1 } == P { a: 1 }`: with a number nothing else decides, as it ends up.
+            if (self.default_numbers(lhs) | self.default_numbers(rhs))
+                && self.trait_op(expr, op, lhs).is_some()
+            {
+                continue;
+            }
             if self.operand_ok(op, lhs) == Some(false) || self.u.var_kind(lhs) == Some(VarKind::Any)
             {
                 self.invalid_operands(expr, op, lhs, rhs);
@@ -641,6 +647,13 @@ impl Checker<'_> {
     ) -> (Typed, Vec<TypeError>, Option<super::Base>) {
         let mut reported = HashSet::new();
         let error = self.u.table.error;
+        // `(640, 480)` used as nothing with names: its values have none.
+        for ty in std::mem::take(&mut self.deferred.tuple_names) {
+            if self.u.var_kind(ty).is_some() {
+                let unit = self.u.table.unit;
+                let _ = self.u.unify(ty, unit);
+            }
+        }
         // `@unreachable` where nothing decided a type: as a statement, it's `()`.
         for ty in std::mem::take(&mut self.deferred.unreachables) {
             if self.u.var_kind(ty) == Some(VarKind::Any) {

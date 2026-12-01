@@ -1,0 +1,18 @@
+// expect: exit 0
+
+/// A tuple's values can have names, `(w: 640, h: 480)`, read as `size.w` or by position,
+/// `size[1]`. Made without names where a named one is expected, `(640, 480)`, it takes them.
+fn size() -> (w: u32, h: u32) = (w: 640, h: 480);
+fn plain() -> (w: u32, h: u32) = (640, 480);
+
+fn main() -> i32 {
+    let s = size();
+    if s.w != 640 || s[1] != 480 { return 1; }
+    if plain().h != 480 { return 2; }
+    let t: (w: u32, h: u32) = (1, 2);
+    if t.w + t.h != 3 { return 3; }
+    if s != plain() { return 4; }
+    let copied = s;
+    if copied.w != s.w { return 5; }
+    0
+}

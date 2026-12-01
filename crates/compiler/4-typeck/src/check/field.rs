@@ -65,6 +65,26 @@ impl Checker<'_> {
             });
             return error;
         }
+        // `size.w`: the tuple's value named `w`.
+        if let Some(parts) = self.tuple_parts(viewed) {
+            if let Some(at) = self.tuple_field(&parts, field) {
+                self.records.fields.insert(id, at);
+                return parts.values[at];
+            }
+            let names: Vec<String> = (parts.names.iter())
+                .filter_map(|&name| self.tuple_name(name))
+                .map(|name| name.to_string())
+                .collect();
+            self.errors.push(TypeError::UnknownField {
+                ty: self.u.display(viewed, self.names),
+                field: field.name.to_string(),
+                available: names,
+                props: Vec::new(),
+                methods: Vec::new(),
+                span: field.span.clone(),
+            });
+            return error;
+        }
         if let Ty::Range(int) = *self.u.get(viewed) {
             let index = match &*field.name {
                 som_lang::RANGE_START => 0,
@@ -219,10 +239,8 @@ impl Checker<'_> {
             base = self.u.shallow(to);
         }
         // `pair[0]`: a tuple's value, read as a field is.
-        if let Ty::Struct(def, args) = self.u.get(base).clone()
-            && self.names.is_tuple(def)
-        {
-            return self.tuple_index(id, index, &args);
+        if let Some(parts) = self.tuple_parts(base) {
+            return self.tuple_index(id, index, &parts.values);
         }
         let is_slice = matches!(self.u.get(base), Ty::Slice(_));
         if is_slice || matches!(self.u.get(base), Ty::Struct(..)) {

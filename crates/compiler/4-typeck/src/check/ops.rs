@@ -328,6 +328,12 @@ impl Checker<'_> {
         }
         match self.operand_ok(op, lhs) {
             Some(true) => {}
+            // `P { a: 1 } == P { a: 1 }`: whether it's `Eq` waits for what `1` is.
+            Some(false)
+                if matches!(self.u.shallow_ty(lhs), Ty::Struct(..)) && self.u.has_var(lhs) =>
+            {
+                self.deferred.ops.push((id, op, lhs, rhs))
+            }
             Some(false) => self.invalid_operands(id, op, lhs, rhs),
             None => self.deferred.ops.push((id, op, lhs, rhs)),
         }

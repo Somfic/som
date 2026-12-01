@@ -1,10 +1,13 @@
-//! `(a, b)`: values side by side, each of its own type. A tuple is the standard library's
-//! `Tuple2<A, B>` (to `Tuple8`), whose fields are numbered: `(a, b)` is made as
-//! `som::Tuple2 { 0: a, 1: b }`, and `(x, 0)` matches as `som::Tuple2 { 0: x, 1: 0 }`.
+//! `(a, b)`: values side by side, each of its own type, maybe with names, `(w: 640, h: 480)`.
+//! A tuple is the standard library's `Tuple2` (to `Tuple8`), whose fields are numbered:
+//! `(a, b)` is made as `som::Tuple2 { 0: a, 1: b }`, its names kept beside it, and `(x, 0)`
+//! matches as `som::Tuple2 { 0: x, 1: 0 }`. What the names are, the type checker works out.
 
-use som_ast::{Expr, Id, Ident, Path, Pattern, PatternFields, Span, Stmt, TypeExpr};
-use som_lexer::TokenKind;
+use som_ast::{
+    Expr, Id, Ident, Path, Pattern, PatternFields, Span, Stmt, TupleNames, TypeExpr,
+};
 use som_lang::{LangStruct, PRELUDE_MODULE};
+use som_lexer::TokenKind;
 
 use crate::Parser;
 use crate::expr::pattern::WILDCARD;
@@ -31,6 +34,19 @@ impl Parser<'_> {
         None
     }
 
+    /// Reports each name another of a tuple's values has too. What's after it is still read.
+    pub(crate) fn check_tuple_names(&mut self, names: &[Ident]) {
+        for (i, name) in names.iter().enumerate() {
+            if names[..i].iter().any(|n| n.name == name.name) {
+                self.error_at(
+                    name.span.clone(),
+                    format!("two of the tuple's values are named `{}`", name.name),
+                    "give each value a name of its own",
+                );
+            }
+        }
+    }
+
     /// `(a, b)`, its values parsed.
     pub(crate) fn tuple_expr(&self, values: Vec<Id<Expr>>, span: &Span) -> Expr {
         Expr::Construct {
@@ -41,15 +57,66 @@ impl Parser<'_> {
         }
     }
 
-    /// `(a, 0)`, its patterns parsed.
-    pub(crate) fn tuple_pattern(&self, pats: Vec<Id<Pattern>>, span: &Span) -> Pattern {
-        Pattern::Variant {
-            path: tuple_path(pats.len(), span),
-            fields: PatternFields::Named {
-                fields: numbered(pats, |&p| self.ast.patterns.span(p).clone()),
-                rest: false,
-            },
+    /// `(0, b)`, `(w: 0, ..)`, at its `(`: by position or by name, the rest left out with
+    /// `..`. Each field of the pattern is named as the value it matches, by its position or
+    /// its name. `(p)` is `p`.
+    pub(crate) fn parse_tuple_pattern(&mut self, start: &Span) -> Option<Id<Pattern>> {
+        self.expect(TokenKind::OpenParen, "a tuple pattern")?;
+        let named = self.at(TokenKind::Ident) && self.peek_nth(1) == TokenKind::Colon;
+        let mut fields = Vec::new();
+        let mut rest = false;
+        while !self.at(TokenKind::CloseParen) && !self.at_eof() {
+            if self.eat(TokenKind::DotDot) {
+                rest = true;
+                break;
+            }
+            // By name, `h` is short for `h: h`.
+            if named && self.at(TokenKind::Ident) && self.peek_nth(1) != TokenKind::Colon {
+                let name = self.parse_ident("a value's name")?;
+                let binding = Pattern::Binding {
+                    name: name.clone(),
+                    mutable: false,
+                };
+                let pattern = self.ast.patterns.alloc(binding, name.span.clone());
+                fields.push((name, pattern));
+            } else {
+                let field = match named {
+                    true => {
+                        let name = self.parse_ident("a value's name")?;
+                        self.expect(TokenKind::Colon, "`:` and the value's pattern")?;
+                        name
+                    }
+                    false => Ident {
+                        name: fields.len().to_string().into(),
+                        span: self.current_span(),
+                    },
+                };
+                fields.push((field, self.parse_pattern()?));
+            }
+            if !self.list_continues(TokenKind::CloseParen) {
+                break;
+            }
         }
+        self.expect(TokenKind::CloseParen, "a closing parenthesis")?;
+        if let [(_, only)] = fields[..]
+            && !named
+            && !rest
+        {
+            return Some(only);
+        }
+        if !rest {
+            self.check_tuple_len(fields.len(), start)?;
+        }
+        let names: Vec<Ident> = fields.iter().map(|(name, _)| name.clone()).collect();
+        self.check_tuple_names(&names);
+        let span = self.span_from(start);
+        // With `..`, as long as the tuple matched: a `Tuple2` until that's known.
+        let path = tuple_path(fields.len().clamp(2, MAX_TUPLE), &span);
+        let pattern = Pattern::Variant {
+            path,
+            fields: PatternFields::Named { fields, rest },
+        };
+        Some(self.ast.patterns.alloc(pattern, span))
     }
 }
 
@@ -79,31 +146,57 @@ fn numbered<T>(items: Vec<T>, span: impl Fn(&T) -> Span) -> Vec<(Ident, T)> {
 }
 
 /// What `let (a, mut b, _, (c, d)) = …` names: a variable, nothing, or the values of a tuple
-/// in turn.
+/// in turn, by position or, `(w: width, ..)`, by name.
 pub(crate) enum LetNames {
     Name { name: Ident, mutable: bool },
     Skip,
-    Tuple { names: Vec<LetNames>, span: Span },
+    Tuple {
+        names: Vec<(Option<Ident>, LetNames)>,
+        span: Span,
+    },
 }
 
 impl Parser<'_> {
-    /// `(a, mut b, _, (c, d))`, at its `(`. With `all_mutable`, `let mut (…)`, every name is.
+    /// `(a, mut b, _, (c, d))` or `(w: width, h: _)`, at its `(`. With `all_mutable`,
+    /// `let mut (…)`, every name is.
     pub(crate) fn parse_let_names(&mut self, all_mutable: bool) -> Option<LetNames> {
         let start = self.current_span();
         self.expect(TokenKind::OpenParen, "the names")?;
-        let names = self.parse_comma_list(TokenKind::CloseParen, |p| {
-            if p.at(TokenKind::OpenParen) {
-                return p.parse_let_names(all_mutable);
+        let named = self.at(TokenKind::Ident) && self.peek_nth(1) == TokenKind::Colon;
+        let mut names = Vec::new();
+        while !self.at(TokenKind::CloseParen) && !self.at_eof() {
+            // `(w: width, ..)`: the values not named are left as they are.
+            if named && self.eat(TokenKind::DotDot) {
+                break;
             }
-            let mutable = p.eat(TokenKind::Mut) || all_mutable;
-            let name = p.parse_ident("a variable name")?;
-            Some(match &*name.name {
-                WILDCARD => LetNames::Skip,
-                _ => LetNames::Name { name, mutable },
-            })
-        })?;
+            let field = match named {
+                true => {
+                    let field = self.parse_ident("a value's name")?;
+                    self.expect(TokenKind::Colon, "`:` and the variable's name")?;
+                    Some(field)
+                }
+                false => None,
+            };
+            let name = match self.at(TokenKind::OpenParen) {
+                true => self.parse_let_names(all_mutable)?,
+                false => {
+                    let mutable = self.eat(TokenKind::Mut) || all_mutable;
+                    let name = self.parse_ident("a variable name")?;
+                    match &*name.name {
+                        WILDCARD => LetNames::Skip,
+                        _ => LetNames::Name { name, mutable },
+                    }
+                }
+            };
+            names.push((field, name));
+            if !self.list_continues(TokenKind::CloseParen) {
+                break;
+            }
+        }
         self.expect(TokenKind::CloseParen, "`)` after the names")?;
-        self.check_tuple_len(names.len(), &start)?;
+        if !named {
+            self.check_tuple_len(names.len(), &start)?;
+        }
         Some(LetNames::Tuple {
             names,
             span: self.span_from(&start),
@@ -111,8 +204,8 @@ impl Parser<'_> {
     }
 
     /// The `let`s taking `value` apart as `names` says, after `stmts`: the tuple first, in a
-    /// variable no code can name, typed as a tuple of as many values as there are names; then
-    /// each name, from its value.
+    /// variable no code can name; then each name, from its value. By position, the tuple is
+    /// typed as one of as many values as there are names, whatever their names.
     pub(crate) fn destructure(
         &mut self,
         names: LetNames,
@@ -136,24 +229,38 @@ impl Parser<'_> {
                     name: format!(" let{}", stmts.len()).into(),
                     span: at.clone(),
                 };
-                let values = (names.iter())
-                    .map(|_| self.ast.types.alloc(TypeExpr::Infer, at.clone()))
-                    .collect();
-                let ty = self.ast.types.alloc(TypeExpr::Tuple(values), at.clone());
+                let by_position = names.iter().all(|(field, _)| field.is_none());
+                let ty = by_position.then(|| {
+                    let elements = (names.iter())
+                        .map(|_| self.ast.types.alloc(TypeExpr::Infer, at.clone()))
+                        .collect();
+                    let tuple = TypeExpr::Tuple {
+                        elements,
+                        names: TupleNames::Any,
+                    };
+                    self.ast.types.alloc(tuple, at.clone())
+                });
                 let stmt = Stmt::Let {
                     name: hidden.clone(),
                     mutable: false,
-                    ty: Some(ty),
+                    ty,
                     value,
                 };
                 stmts.push(self.ast.stmts.alloc(stmt, span.clone()));
-                for (i, names) in names.into_iter().enumerate() {
+                for (i, (field, names)) in names.into_iter().enumerate() {
                     let object = Expr::Var(Path {
                         segments: vec![hidden.clone()],
                     });
                     let object = self.ast.exprs.alloc(object, at.clone());
-                    let index = self.ast.exprs.alloc(Expr::Int(i as i128), at.clone());
-                    let value = Expr::Index { object, index };
+                    let value = match field {
+                        // `size.w`.
+                        Some(field) => Expr::Field { object, field },
+                        // `pair[0]`.
+                        None => {
+                            let index = self.ast.exprs.alloc(Expr::Int(i as i128), at.clone());
+                            Expr::Index { object, index }
+                        }
+                    };
                     let value = self.ast.exprs.alloc(value, at.clone());
                     self.destructure(names, value, span, stmts);
                 }

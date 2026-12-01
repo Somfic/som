@@ -1,0 +1,10 @@
+// expect: exit 0
+
+/// `P { a: 1 } == P { a: 1 }`: whether `P<T>` compares waits for what `1` turns out to be.
+struct P<A> { a: A }
+
+fn main() -> i32 {
+    let same = P { a: 1 } == P { a: 1 };
+    let other = P { a: 1.5 } != P { a: 2.5 };
+    if same && other { 0 } else { 1 }
+}

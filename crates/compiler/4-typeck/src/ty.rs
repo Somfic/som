@@ -681,10 +681,16 @@ impl TypeTable {
                     _ => format!("{}!", show(ok)),
                 }
             }
-            // `(A, B)`, as it's written.
+            // `(A, B)` or `(w: A, h: B)`, as it's written.
             Ty::Struct(def, args) if names.is_tuple(*def) => {
-                let args: Vec<String> = args.iter().map(|&a| show(a)).collect();
-                format!("({})", args.join(", "))
+                let (value_names, values) = args.split_at(args.len() / 2);
+                let values: Vec<String> = (value_names.iter().zip(values))
+                    .map(|(&name, &value)| match get(name) {
+                        Ty::Value(Value::Text(name)) => format!("{name}: {}", show(value)),
+                        _ => show(value),
+                    })
+                    .collect();
+                format!("({})", values.join(", "))
             }
             Ty::Struct(def, args) if !args.is_empty() => {
                 let args: Vec<String> = args.iter().map(|&a| show(a)).collect();

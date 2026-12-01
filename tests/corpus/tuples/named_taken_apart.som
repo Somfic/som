@@ -1,0 +1,23 @@
+// expect: exit 0
+
+/// A named tuple is taken apart by name, `let (w: width, ..) = size;`, or by position. Its
+/// patterns match by name too, in any order, `h` short for `h: h`, the rest left out with `..`.
+fn size() -> (w: u32, h: u32) = (w: 640, h: 480);
+
+fn main() -> i32 {
+    let (w: width, h: height) = size();
+    if width != 640 || height != 480 { return 1; }
+    let (a, b) = size();
+    if a + b != 1120 { return 2; }
+    let (h: only, ..) = size();
+    if only != 480 { return 3; }
+    let found = match size() {
+        (h: 0, ..) => 0,
+        (w: 640, h) => h as i32,
+        _ => 1,
+    };
+    if found != 480 { return 4; }
+    let first = match (1, true) { (0, ..) => 0, (n, true) => n, _ => 9 };
+    if first != 1 { return 5; }
+    0
+}

@@ -69,6 +69,9 @@ impl Checker<'_> {
         };
         let def = self.names.strukt(s);
         let args = self.construct_args(id, path, s, def, written);
+        if self.names.is_tuple(def) {
+            self.name_tuple(id, &args[..args.len() / 2]);
+        }
         let subst = self.struct_subst(s, &args);
         let ty = self.u.intern(Ty::Struct(def, args.clone()));
         let ast_struct = &self.ast.structs[s];

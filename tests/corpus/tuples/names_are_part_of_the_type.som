@@ -1,0 +1,8 @@
+// expect: error Mismatch
+
+/// `(x: u32, y: u32)` is a type of its own: not `(w: u32, h: u32)`, nor `(u32, u32)`.
+fn size() -> (w: u32, h: u32) = (w: 640, h: 480);
+
+fn main() {
+    let at: (x: u32, y: u32) = size();
+}

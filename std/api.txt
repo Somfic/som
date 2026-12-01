@@ -37,7 +37,7 @@ source prelude.som 84cd0e0d7bc1c583
 source random.som aecf969be6e57628
 source testing.som 5f822c9b50ff8926
 source traits.som 6e7f06bcdf00dc4b
-source tuple.som e8fba9a7ee6ddbc9
+source tuple.som 7dad59f93d998da1
 source wgsl/wgsl.som 5d55088bf47ca43d
 mod som
 pub enum Os { Linux, MacOs, Windows, Web }
@@ -380,13 +380,13 @@ pub trait Eq {
     pub fn eq<Self: Eq>(self: &Self, other: &Self) -> bool
 }
 pub trait Enum
-pub struct Tuple2<A, B> { pub 0: A, pub 1: B }
-pub struct Tuple3<A, B, C> { pub 0: A, pub 1: B, pub 2: C }
-pub struct Tuple4<A, B, C, D> { pub 0: A, pub 1: B, pub 2: C, pub 3: D }
-pub struct Tuple5<A, B, C, D, E> { pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E }
-pub struct Tuple6<A, B, C, D, E, F> { pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F }
-pub struct Tuple7<A, B, C, D, E, F, G> { pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F, pub 6: G }
-pub struct Tuple8<A, B, C, D, E, F, G, H> { pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F, pub 6: G, pub 7: H }
+pub struct Tuple2<N0, N1, A, B> { pub 0: A, pub 1: B }
+pub struct Tuple3<N0, N1, N2, A, B, C> { pub 0: A, pub 1: B, pub 2: C }
+pub struct Tuple4<N0, N1, N2, N3, A, B, C, D> { pub 0: A, pub 1: B, pub 2: C, pub 3: D }
+pub struct Tuple5<N0, N1, N2, N3, N4, A, B, C, D, E> { pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E }
+pub struct Tuple6<N0, N1, N2, N3, N4, N5, A, B, C, D, E, F> { pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F }
+pub struct Tuple7<N0, N1, N2, N3, N4, N5, N6, A, B, C, D, E, F, G> { pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F, pub 6: G }
+pub struct Tuple8<N0, N1, N2, N3, N4, N5, N6, N7, A, B, C, D, E, F, G, H> { pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F, pub 6: G, pub 7: H }
 mod som::mem
 pub struct Alloc<T> { .. }
 impl Alloc {

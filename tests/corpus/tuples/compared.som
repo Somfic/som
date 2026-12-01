@@ -1,0 +1,14 @@
+// expect: exit 0
+
+/// Tuples compare value by value, as any struct whose fields compare does.
+fn size() -> (w: u32, h: u32) = (640, 480);
+
+fn main() -> i32 {
+    if (1, 2) != (1, 2) { return 1; }
+    if (1, 2) == (2, 1) { return 2; }
+    if (w: 1, h: true) == (w: 1, h: false) { return 3; }
+    if size() != (w: 640, h: 480) { return 4; }
+    let a: (string, i32) = ("x", 1);
+    if a != ("x", 1) { return 5; }
+    0
+}

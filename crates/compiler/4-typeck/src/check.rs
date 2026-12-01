@@ -32,6 +32,7 @@ mod ops;
 mod privacy;
 mod stmt;
 mod traits;
+mod tuples;
 
 use call::PendingCall;
 use narrow::Narrowing;
@@ -245,6 +246,9 @@ struct Deferred {
     trait_calls: Vec<(DefId, Vec<TypeId>)>,
     /// The types of the `@unreachable`s: what they're used as, or `()`.
     unreachables: Vec<TypeId>,
+    /// The names of the values of tuples made without, `(640, 480)`: those of the tuple
+    /// it's used as, `(w: u32, h: u32)`, or none, `()`.
+    tuple_names: Vec<TypeId>,
     /// Calls that more than one function fits.
     calls: Vec<PendingCall>,
 }

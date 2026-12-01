@@ -115,13 +115,14 @@ impl Checker<'_> {
                     None => Ty::Error,
                 }
             }
-            // `(A, B)` is the standard library's `Tuple2<A, B>`.
-            TypeExpr::Tuple(elements) => {
+            // `(w: A, h: B)` is the standard library's `Tuple2<"w", "h", A, B>`.
+            TypeExpr::Tuple { elements, names } => {
                 let elements: Vec<TypeId> = elements.iter().map(|&e| self.lower(e)).collect();
+                let names = self.tuple_name_types(names, elements.len());
                 let tuple = som_lang::LangStruct::tuple(elements.len())
                     .and_then(|lang| self.names.lang_struct(lang));
                 match tuple {
-                    Some(tuple) => Ty::Struct(tuple, elements),
+                    Some(tuple) => Ty::Struct(tuple, names.into_iter().chain(elements).collect()),
                     None => Ty::Error,
                 }
             }

@@ -1,4 +1,4 @@
-use som_ast::{BinOp, Id, Ident, Path, Primitive, Span, TypeExpr};
+use som_ast::{BinOp, Id, Ident, Path, Primitive, Span, TupleNames, TypeExpr};
 use som_base::message::code;
 use som_base::{Fix, msg};
 use som_lexer::TokenKind;
@@ -266,6 +266,21 @@ impl Parser<'_> {
                 self.advance();
                 if self.eat(TokenKind::CloseParen) {
                     TypeExpr::Unit
+                } else if self.at(TokenKind::Ident) && self.peek_nth(1) == TokenKind::Colon {
+                    // `(w: A, h: B)`: a tuple whose values have names.
+                    let fields = self.parse_comma_list(TokenKind::CloseParen, |p| {
+                        let name = p.parse_ident("a value's name")?;
+                        p.expect(TokenKind::Colon, "`:` and the value's type")?;
+                        Some((name, p.parse_type()?))
+                    })?;
+                    self.expect(TokenKind::CloseParen, "a closing parenthesis for the tuple")?;
+                    self.check_tuple_len(fields.len(), &start)?;
+                    let (names, elements): (Vec<Ident>, Vec<_>) = fields.into_iter().unzip();
+                    self.check_tuple_names(&names);
+                    TypeExpr::Tuple {
+                        elements,
+                        names: TupleNames::Named(names),
+                    }
                 } else {
                     let inner = self.parse_type()?;
                     // `(A, B)`: a tuple. `(A)` is `A`.
@@ -277,7 +292,10 @@ impl Parser<'_> {
                     self.expect(TokenKind::CloseParen, "a closing parenthesis for the tuple")?;
                     let elements: Vec<_> = std::iter::once(inner).chain(rest).collect();
                     self.check_tuple_len(elements.len(), &start)?;
-                    TypeExpr::Tuple(elements)
+                    TypeExpr::Tuple {
+                        elements,
+                        names: TupleNames::None,
+                    }
                 }
             }
             kind => match primitive(kind) {

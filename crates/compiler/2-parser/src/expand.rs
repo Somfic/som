@@ -994,7 +994,7 @@ impl Shape {
     fn field_of(&self, binder: &str, field: &str) -> String {
         match self.variant {
             Some(_) => format!("{binder}__{field}"),
-            None => format!("{binder}.{field}"),
+            None => member(binder, field),
         }
     }
 }
@@ -1091,7 +1091,7 @@ fn field_copy(
         {
             let text = match binders.iter().any(|b| **b == *t.text) {
                 true => shape.field_of(&t.text, name),
-                false => format!("{}.{name}", t.text),
+                false => member(&t.text, name),
             };
             out.extend(retokened(&text, &t.span));
             k = f + 1;
@@ -1282,4 +1282,13 @@ fn write_copies(
         span: r.body.clone(),
     });
     Ok(written)
+}
+
+/// `object.field`, or for a tuple's value, numbered, `object[0]`: `object.0` would be read as
+/// a number.
+fn member(object: &str, field: &str) -> String {
+    match field.starts_with(|c: char| c.is_ascii_digit()) {
+        true => format!("{object}[{field}]"),
+        false => format!("{object}.{field}"),
+    }
 }

@@ -1,0 +1,5 @@
+// expect: error PatternFieldCount
+
+fn main() -> i32 = match (1, 2) {
+    (a, b, c) => a,
+};

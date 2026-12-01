@@ -296,7 +296,7 @@ impl Unifier {
     }
 
     /// Whether `ty` has a variable in it still unbound: `@f(?N)`.
-    fn has_var(&self, ty: TypeId) -> bool {
+    pub fn has_var(&self, ty: TypeId) -> bool {
         let ty = self.shallow(ty);
         match self.table.get(ty) {
             Ty::Var(_) => true,

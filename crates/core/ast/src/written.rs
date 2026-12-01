@@ -22,8 +22,13 @@ impl Ast {
             TypeExpr::Infer => "_".into(),
             TypeExpr::PointerTo(to) => format!("*{}", self.type_text(*to)),
             TypeExpr::Shared(to) => format!("#{}", self.type_text(*to)),
-            TypeExpr::Tuple(elements) => {
-                let elements: Vec<String> = elements.iter().map(|&e| self.type_text(e)).collect();
+            TypeExpr::Tuple { elements, names } => {
+                let elements: Vec<String> = (elements.iter().enumerate())
+                    .map(|(i, &e)| match names {
+                        TupleNames::Named(names) => format!("{}: {}", names[i], self.type_text(e)),
+                        TupleNames::None | TupleNames::Any => self.type_text(e),
+                    })
+                    .collect();
                 format!("({})", elements.join(", "))
             }
             TypeExpr::Elements(element) => format!("[{}]", self.type_text(*element)),
@@ -118,13 +123,24 @@ impl Ast {
                     format!("{path}({})", fields.join(", "))
                 }
                 PatternFields::Named { fields, rest } => {
+                    // `(a, b)` or `(w: a, ..)`: a tuple's, its fields numbered or named.
+                    let tuple = path.segments.len() == 2
+                        && *path.segments[0].name == *som_lang::PRELUDE_MODULE
+                        && som_lang::LangStruct::from_name(&path.segments[1].name)
+                            .is_some_and(|l| som_lang::LangStruct::TUPLES.contains(&l));
                     let mut parts: Vec<String> = (fields.iter())
-                        .map(|(name, p)| format!("{name}: {}", self.pattern_text(*p)))
+                        .map(|(name, p)| match tuple && name.name.starts_with(|c: char| c.is_ascii_digit()) {
+                            true => self.pattern_text(*p),
+                            false => format!("{name}: {}", self.pattern_text(*p)),
+                        })
                         .collect();
                     if *rest {
                         parts.push("..".into());
                     }
-                    format!("{path} {{ {} }}", parts.join(", "))
+                    match tuple {
+                        true => format!("({})", parts.join(", ")),
+                        false => format!("{path} {{ {} }}", parts.join(", ")),
+                    }
                 }
             },
         }

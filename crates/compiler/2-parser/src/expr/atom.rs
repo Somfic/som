@@ -89,6 +89,27 @@ impl Parser<'_> {
                     value: None,
                 }
             }
+            // `(w: 640, h: 480)`: a tuple whose values have names.
+            TokenKind::OpenParen
+                if self.peek_nth(1) == TokenKind::Ident && self.peek_nth(2) == TokenKind::Colon =>
+            {
+                self.advance();
+                let fields = self.nested(|p| {
+                    p.parse_comma_list(TokenKind::CloseParen, |p| {
+                        let name = p.parse_ident("a value's name")?;
+                        p.expect(TokenKind::Colon, "`:` and the value")?;
+                        Some((name, p.parse_expr()?))
+                    })
+                })?;
+                self.expect(TokenKind::CloseParen, "a closing parenthesis for the tuple")?;
+                self.check_tuple_len(fields.len(), &start)?;
+                let (names, values): (Vec<_>, Vec<_>) = fields.into_iter().unzip();
+                self.check_tuple_names(&names);
+                let tuple = self.tuple_expr(values, &self.span_from(&start));
+                let id = self.alloc_expr(tuple, &start);
+                self.ast.tuple_names.insert(id, names);
+                return Some(id);
+            }
             TokenKind::OpenParen => {
                 self.advance();
                 let inner = self.nested(|p| p.parse_expr())?;
