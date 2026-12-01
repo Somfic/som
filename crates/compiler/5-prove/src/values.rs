@@ -485,7 +485,7 @@ impl Prover<'_> {
     }
 
     /// The least and most a value of `expr`'s integer type can be.
-    fn int_limits(&self, expr: Id<Expr>) -> Option<(i128, i128)> {
+    pub(crate) fn int_limits(&self, expr: Id<Expr>) -> Option<(i128, i128)> {
         let ty = self.through_ref(self.expr_ty(expr)?);
         let Ty::Int(int) = *self.typed.ty(ty) else {
             return None;

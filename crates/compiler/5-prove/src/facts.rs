@@ -154,11 +154,15 @@ impl<P: Clone + PartialEq> Cond<P> {
                 vec![a.term.clone(), b.minus.clone()],
                 vec![a.minus.clone(), b.term.clone()],
             )
-            .map(|(plus, minus)| (plus, minus, b.offset - a.offset))
+            .and_then(|(plus, minus)| Some((plus, minus, b.offset.checked_sub(a.offset)?)))
         };
         // `a <= b` is `a.term - b.term <= b.offset - a.offset`; `<` one less.
         let le = |a: &Value<P>, b: &Value<P>, strict: bool| match terms(a, b) {
-            Some((plus, minus, c)) => Cond::Le(plus, minus, c - strict as i128),
+            // Past what an `i128` holds, at the ends of the widest types: nothing followed.
+            Some((plus, minus, c)) => match c.checked_sub(strict as i128) {
+                Some(c) => Cond::Le(plus, minus, c),
+                None => Cond::Unknown,
+            },
             None => Cond::Unknown,
         };
         match op {
