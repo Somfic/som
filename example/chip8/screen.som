@@ -107,7 +107,7 @@ impl Screen {
       for x in 0..width {
         let mut sum = 0.0;
         for k in 0..9 {
-          let sx = x + k as i32 - 4;
+          let sx = x + k - 4;
           if sx >= 0 && sx < width {
             sum += self.glow[(y as usize * STRIDE + sx as usize) % PIXELS] * weights[k];
           }
@@ -119,7 +119,7 @@ impl Screen {
       for x in 0..width {
         let mut sum = 0.0;
         for k in 0..9 {
-          let sy = y + k as i32 - 4;
+          let sy = y + k - 4;
           if sy >= 0 && sy < height {
             sum += self.across[(sy as usize * STRIDE + x as usize) % PIXELS] * weights[k];
           }
@@ -212,8 +212,8 @@ impl Screen {
       let mut ghost = 0.0;
       for dy in 0..5 {
         for dx in 0..5 {
-          let nx = x + dx as i32 - 2;
-          let ny = y + dy as i32 - 2;
+          let nx = x + dx - 2;
+          let ny = y + dy - 2;
           let on_display = nx >= 0 && nx < width as i32 && ny >= 0 && ny < height as i32;
           let at = (ny as usize * STRIDE + nx as usize) % PIXELS;
           let glowing = if on_display { glow[at] } else { 0.0 };

@@ -44,7 +44,7 @@ mod @const DISPLAY_DIMENSIONS = (width: 128 as u8, height: 64 as u8);
 ];
 
 type HalfValue = distinct u4;
-type Value = distinct u8;
+type Value = u8;
 type RegistryAddress = distinct u4;
 type MemoryAddress = distinct u12;
 
@@ -120,7 +120,7 @@ for i in 0..BIG_FONT.len {
   memory[BIG_FONT_AT + i] = BIG_FONT[i];
 }
 
-let mut window = wgpu::Gpu::open("chip8", DISPLAY_DIMENSIONS.width as u32 * 5, DISPLAY_DIMENSIONS.height as u32 * 5);
+let mut window = wgpu::Gpu::open("chip8", DISPLAY_DIMENSIONS.width * 5, DISPLAY_DIMENSIONS.height * 5);
 let mut display = window.synced([0 as i32; DISPLAY_DIMENSIONS.width * DISPLAY_DIMENSIONS.height]);
 let mut screen = Screen::new(&mut window);
 let mut hires = false;
@@ -134,8 +134,8 @@ while window.frame() {
   }
 
   for _ in 0..STEPS_PER_FRAME {
-    let byte1 = memory[counter as u12];
-    let byte2 = memory[(counter + 1) as u12];
+    let byte1 = memory[counter];
+    let byte2 = memory[counter + 1];
     counter += 2;
 
     let nibbles = [ (byte1 >> 4) as u4, byte1 as u4, (byte2 >> 4) as u4, byte2 as u4 ];
@@ -143,12 +143,12 @@ while window.frame() {
     let y = nibbles[2] as RegistryAddress;
     let n = nibbles[3] as HalfValue;
     let nn = byte2 as Value;
-    let nnn = (((byte1 as u12) << 8) | (byte2 as u12)) as MemoryAddress;
+    let nnn = (byte1 as u16 << 8 | byte2) as MemoryAddress;
 
     let instruction = match (nibbles[0], nibbles[1], nibbles[2], nibbles[3]) {
       (0x0, 0x0, 0xE, 0x0) => Instruction::ClearScreen,
       (0x1, ..) => Instruction::Jump(nnn),
-      (0xB, ..) => Instruction::JumpWithOffset(nnn, if JUMP_OFFSET_USES_X { x } else { 0 as RegistryAddress }),
+      (0xB, ..) => Instruction::JumpWithOffset(nnn, if JUMP_OFFSET_USES_X { x } else { 0 }),
       (0x2, ..) => Instruction::EnterSubroutine(nnn),
       (0x0, 0x0, 0xE, 0xE) => Instruction::LeaveSubroutine,
       (0x0, 0x0, 0xF, 0xE) => Instruction::Resolution(false),
@@ -200,7 +200,7 @@ while window.frame() {
       },
       Jump(address) => counter = address,
       JumpWithOffset(address, registry) => {
-        counter = address + variable_registry[registry] as u8 as MemoryAddress;
+        counter = address + variable_registry[registry];
       },
       EnterSubroutine(address) => {
         stack.push(counter);
@@ -219,10 +219,10 @@ while window.frame() {
       Draw(address_x, address_y, height) => {
         let screen_width = columns(hires);
         let screen_height = rows(hires);
-        let x = variable_registry[address_x] as usize % screen_width;
-        let y = variable_registry[address_y] as usize % screen_height;
+        let x = variable_registry[address_x] % screen_width;
+        let y = variable_registry[address_y] % screen_height;
 
-        variable_registry[0xF] = 0 as Value;
+        variable_registry[0xF] = 0;
 
         let big = height as u8 == 0;
         let (sprite_width, sprite_height) = if big { (16, 16) } else { (8, height as usize) };
@@ -232,19 +232,19 @@ while window.frame() {
           break if pixel_y >= screen_height;
 
           let sprite = if big {
-            let at = index_register as u12 + (row * 2) as u12;
-            ((memory[at] as u16) << 8) | memory[at + 1] as u16
+            let at = index_register + (row * 2) as u12;
+            memory[at] as u16 << 8 | memory[at + 1]
           } else {
-            (memory[index_register as u12 + row as u12] as u16) << 8
+            memory[index_register + row as u12] as u16 << 8
           };
           for column in 0..sprite_width {
             let pixel_x = x + column;
             break if pixel_x >= screen_width;
-            continue if sprite & (0x8000 >> column) == 0;
+            continue if sprite & 0x8000 >> column == 0;
 
             let at = pixel_y * STRIDE + pixel_x;
             if display[at] == 1 {
-              variable_registry[0xF] = 1 as Value;
+              variable_registry[0xF] = 1;
             }
             display[at] = display[at] ^ 1;
           }
@@ -261,7 +261,7 @@ while window.frame() {
         }
       },
       SkipIfKey(registry, pressed) => {
-        let key = KEYPAD[(variable_registry[registry] as u8 % 16) as usize];
+        let key = KEYPAD[variable_registry[registry] % 16];
         if window.held(key) == pressed {
           counter += 2;
         }
@@ -270,7 +270,7 @@ while window.frame() {
         let mut found = false;
         for key in 0..KEYPAD.len {
           if !found && window.pressed(KEYPAD[key]) {
-            variable_registry[registry] = key as Value;
+            variable_registry[registry] = key;
             found = true;
           }
         }
@@ -289,73 +289,72 @@ while window.frame() {
         }
       },
       Add(address, b) => {
-        let a = variable_registry[address] as u16;
-        let b = variable_registry[b] as u16;
+        let a: u16 = variable_registry[address];
+        let b: u16 = variable_registry[b];
 
         let result = a + b;
 
-        variable_registry[address] = (result % 256) as Value;
-        variable_registry[0xF] = (if result > 255 1 else 0) as Value; // carry
+        variable_registry[address] = result % 256;
+        variable_registry[0xF] = if result > 255 1 else 0; // carry
       },
       Subtract(address, b, aMinB) => {
-          let a = variable_registry[address] as u16;
-          let b = variable_registry[b] as u16;
+          let a: u16 = variable_registry[address];
+          let b: u16 = variable_registry[b];
 
           let (minuend, subtrahend) = if aMinB (a, b) else (b, a);
-          variable_registry[address] = ((minuend + 256 - subtrahend) % 256) as Value;
-          variable_registry[0xF] = (if minuend >= subtrahend 1 else 0) as Value; // no borrow
+          variable_registry[address] = (minuend + 256 - subtrahend) % 256;
+          variable_registry[0xF] = if minuend >= subtrahend 1 else 0; // no borrow
       },
       Shift(address, b, op) => {
-        let value = variable_registry[if SHIFT_COPIES_Y b else address] as u8;
+        let value = variable_registry[if SHIFT_COPIES_Y b else address];
         let shifted_out = match op {
           Left => value >> 7,
           Right => value & 1,
         };
-        variable_registry[address] = (match op {
+        variable_registry[address] = match op {
           Left => value << 1,
           Right => value >> 1,
-        }) as Value;
-        variable_registry[0xF] = shifted_out as Value;
+        };
+        variable_registry[0xF] = shifted_out;
       },
       Random(registry, mask) => {
-        variable_registry[registry] = (random.next_u32() as u8 as Value) & mask;
+        variable_registry[registry] = random.next_u32() as u8 & mask;
       },
-      GetDelayTimer(registry) => variable_registry[registry] = delay_timer as Value,
-      SetDelayTimer(registry) => delay_timer = variable_registry[registry] as u8,
-      SetSoundTimer(registry) => sound_timer = variable_registry[registry] as u8,
+      GetDelayTimer(registry) => variable_registry[registry] = delay_timer,
+      SetDelayTimer(registry) => delay_timer = variable_registry[registry],
+      SetSoundTimer(registry) => sound_timer = variable_registry[registry],
       AddToIndex(registry) => {
-        let result = index_register as u16 + variable_registry[registry] as u16;
+        let result = index_register as u16 + variable_registry[registry];
         index_register = (result % 0x1000) as MemoryAddress;
         if result > 0xFFF {
-          variable_registry[0xF] = 1 as Value;
+          variable_registry[0xF] = 1;
         }
       },
       FontCharacter(registry) => {
-        let digit = variable_registry[registry] as u8 % 16;
+        let digit = variable_registry[registry] % 16;
         index_register = (FONT_AT + digit as usize * 5) as MemoryAddress;
       },
       BigFontCharacter(registry) => {
-        let digit = variable_registry[registry] as u8 % 16;
+        let digit = variable_registry[registry] % 16;
         index_register = (BIG_FONT_AT + digit as usize * 10) as MemoryAddress;
       },
       StoreDecimal(registry) => {
-        let value = variable_registry[registry] as u8;
-        let at = index_register as u12;
-        memory[at] = value / 100;
-        memory[at + 1] = value / 10 % 10;
-        memory[at + 2] = value % 10;
+        let value = variable_registry[registry];
+        memory[index_register] = value / 100;
+        memory[index_register + 1] = value / 10 % 10;
+        memory[index_register + 2] = value % 10;
       },
       Store(last) => {
-        for i in 0..last as usize + 1 {
-          memory[index_register as u12 + i as u12] = variable_registry[i as RegistryAddress] as u8;
+        for i in 0..=last {
+          memory[index_register + i as u12] = variable_registry[i];
         }
         if STORE_LOAD_INCREMENTS_INDEX {
           index_register += last as MemoryAddress + 1;
         }
       },
       Load(last) => {
-        for i in 0..last as usize + 1 {
-          variable_registry[i as RegistryAddress] = memory[index_register as u12 + i as u12] as Value;
+        for i in 0..=last {
+          variable_registry[i] = memory[index_register + i as u12];
         }
         if STORE_LOAD_INCREMENTS_INDEX {
           index_register += last as MemoryAddress + 1;
