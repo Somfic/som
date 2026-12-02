@@ -117,11 +117,11 @@ fn loops() {
     );
     becomes(
         "for (let i = 0; i <= n; i++) { f(i); }",
-        "for i in 0..n + 1 { f(i); }",
+        "for i in 0..=n { f(i); }",
     );
     becomes(
         "for i = 1, n do\n    f(i);\nend",
-        "for i in 1..n + 1 {\n    f(i);\n}",
+        "for i in 1..=n {\n    f(i);\n}",
     );
 }
 

@@ -85,25 +85,6 @@ impl Checker<'_> {
             });
             return error;
         }
-        if let Ty::Range(int) = *self.u.get(viewed) {
-            let index = match &*field.name {
-                som_lang::RANGE_START => 0,
-                som_lang::RANGE_END => 1,
-                _ => {
-                    self.errors.push(TypeError::UnknownField {
-                        ty: self.u.display(viewed, self.names),
-                        field: field.name.to_string(),
-                        available: vec![som_lang::RANGE_START.into(), som_lang::RANGE_END.into()],
-                        props: Vec::new(),
-                        methods: Vec::new(),
-                        span: field.span.clone(),
-                    });
-                    return error;
-                }
-            };
-            self.records.fields.insert(id, index);
-            return int;
-        }
         let Some((owner, args)) = self.struct_of(object_ty, object) else {
             return error;
         };

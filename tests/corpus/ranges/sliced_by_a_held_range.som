@@ -1,0 +1,15 @@
+// expect: exit 45
+
+/// A range given to `slice` from a variable: up to and including its end when it says so.
+fn main() -> i32 {
+    let xs = [10, 20, 30, 40, 50];
+    let inclusive = 1..=2;
+    let exclusive = 1..2;
+    let a = xs.slice(inclusive) else return 90;
+    let b = xs.slice(exclusive) else return 91;
+    let c = xs.slice(3..=4) else return 92;
+    if xs.slice(4..=5) != none { return 93; }
+    let one = xs.slice(0..=0) else return 94;
+    if one.len != 1 { return 95; }
+    (a.len * 10 + b.len * 1 + c.len * 10) as i32 + 4
+}

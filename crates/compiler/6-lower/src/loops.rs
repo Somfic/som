@@ -148,35 +148,25 @@ impl FnBuilder<'_, '_> {
         });
     }
 
+    /// `a..b` or `a..=b`, written out: counted from `a`.
     fn range_bounds(&mut self, range: Id<Expr>) -> Counted {
+        let &Expr::Range {
+            start: Some(start),
+            end: Some(end),
+            inclusive,
+        } = &self.l.ast.exprs[range]
+        else {
+            unreachable!("checked: only a range written out is counted")
+        };
         let range_ty = self.expr_ty(range);
-        let Ty::Range(int) = *self.l.mir.types.get(range_ty) else {
-            unreachable!("checked: ranges are looped over as ranges")
+        let Ty::Struct(_, args) = self.l.mir.types.get(range_ty) else {
+            unreachable!("checked: a range is a `Range`")
         };
-        let (first, limit, inclusive) = match &self.l.ast.exprs[range] {
-            // `a..=b`: up to `b`, not `b + 1`.
-            &Expr::Range {
-                start: Some(start),
-                end: Some(end),
-            } if self.l.ast.inclusive_ends.contains(&end)
-                && let Expr::Binary { lhs: last, .. } = self.l.ast.exprs[end] =>
-            {
-                (self.operand(start), self.operand(last), true)
-            }
-            Expr::Range {
-                start: Some(start),
-                end: Some(end),
-            } => (self.operand(*start), self.operand(*end), false),
-            _ => {
-                let place = self.place(range);
-                let field = |i| Operand::Copy(place.clone().project(Projection::Field(i)));
-                (field(0), field(1), false)
-            }
-        };
+        let int = args[0];
         Counted {
             ty: int,
-            first,
-            limit,
+            first: self.operand(start),
+            limit: self.operand(end),
             inclusive,
             elements: None,
         }
@@ -320,12 +310,15 @@ impl FnBuilder<'_, '_> {
         let (def, value_ty) = self.loop_variable(stmt);
         // Each copy's value: a number of the range, or an element written out.
         let values: Vec<Result<i128, Id<Expr>>> = match &self.l.ast.exprs[iterable] {
-            Expr::Range {
+            &Expr::Range {
                 start: Some(start),
                 end: Some(end),
-            } => (self.settled_int(*start)..self.settled_int(*end))
-                .map(Ok)
-                .collect(),
+                inclusive,
+            } => {
+                let (first, last) = (self.settled_int(start), self.settled_int(end));
+                let stop = last + inclusive as i128;
+                (first..stop).map(Ok).collect()
+            }
             Expr::Array(items) => items.iter().map(|&item| Err(item)).collect(),
             _ => unreachable!("checked: an `@for` loops over a range or an array written out"),
         };

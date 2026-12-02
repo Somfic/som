@@ -21,8 +21,13 @@ impl Parser<'_> {
         match self.peek() {
             TokenKind::AndAnd => self.parse_double_borrow(&start),
             TokenKind::DotDot | TokenKind::DotDotEquals => {
-                let end = self.parse_range_end()?;
-                Some(self.alloc_expr(Expr::Range { start: None, end }, &start))
+                let (end, inclusive) = self.parse_range_end()?;
+                let range = Expr::Range {
+                    start: None,
+                    end,
+                    inclusive,
+                };
+                Some(self.alloc_expr(range, &start))
             }
             _ if self.at_comptime_call(0) => self.parse_comptime_call(&start),
             _ if self.at_builtin(Builtin::Const) => self.parse_const_expr(&start),

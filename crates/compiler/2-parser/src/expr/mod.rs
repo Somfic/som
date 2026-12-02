@@ -196,10 +196,11 @@ impl Parser<'_> {
                 Some(Step::Stop)
             }
             TokenKind::DotDot | TokenKind::DotDotEquals => {
-                let end = self.parse_range_end()?;
+                let (end, inclusive) = self.parse_range_end()?;
                 let expr = Expr::Range {
                     start: Some(lhs),
                     end,
+                    inclusive,
                 };
                 Some(Step::Next(self.alloc_expr(expr, start)))
             }
@@ -317,37 +318,19 @@ impl Parser<'_> {
         ))
     }
 
-    /// After `..` or `..=`, at it: the range's end, if it has one. `..=end` goes up to and
-    /// including `end`, which is `..end + 1`.
-    fn parse_range_end(&mut self) -> Option<Option<Id<Expr>>> {
+    /// After `..` or `..=`, at it: the range's end, if it has one, and whether the range
+    /// includes it.
+    fn parse_range_end(&mut self) -> Option<(Option<Id<Expr>>, bool)> {
         let inclusive = self.at(TokenKind::DotDotEquals);
         self.advance();
-        if inclusive {
-            let end = self.parse_expr_bp(Bp::RANGE.right)?;
-            return Some(Some(self.past(end)));
+        if inclusive || self.can_start_expr() {
+            return Some((Some(self.parse_expr_bp(Bp::RANGE.right)?), inclusive));
         }
-        match self.can_start_expr() {
-            true => Some(Some(self.parse_expr_bp(Bp::RANGE.right)?)),
-            false => Some(None),
-        }
+        Some((None, false))
     }
 
     pub(crate) fn can_start_expr(&self) -> bool {
         !self.at_any(grammar::ENDS_EXPR)
-    }
-
-    /// `end + 1`: where an inclusive range's end makes it stop, as a range's end does.
-    fn past(&mut self, end: Id<Expr>) -> Id<Expr> {
-        let span = self.ast.exprs.span(end).clone();
-        let one = self.ast.exprs.alloc(Expr::Int(1), span.clone());
-        let sum = Expr::Binary {
-            op: BinOp::Add,
-            lhs: end,
-            rhs: one,
-        };
-        let past = self.ast.exprs.alloc(sum, span);
-        self.ast.inclusive_ends.insert(past);
-        past
     }
 
     /// A copy of place `expr`, to read it as well as assign it: the `x` in `x = x + 1` that

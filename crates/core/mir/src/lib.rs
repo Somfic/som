@@ -135,7 +135,6 @@ impl Mir {
                 Some(*element)
             }
             (Projection::Index(_), Ty::Str) => Some(self.types.u8),
-            (Projection::Field(0 | 1), Ty::Range(int)) => Some(*int),
             (Projection::Field(0), Ty::Ref { to, .. })
                 if matches!(self.types.get(*to), Ty::Slice(_) | Ty::Str) =>
             {
@@ -488,11 +487,6 @@ pub enum Rvalue {
         ty: TypeId,
         operand: Operand,
     },
-    Range {
-        ty: TypeId,
-        start: Operand,
-        end: Operand,
-    },
     MakeSlice {
         ty: TypeId,
         start: Operand,
@@ -541,11 +535,6 @@ impl Rvalue {
             | Rvalue::Repeat { operand: op, .. }
             | Rvalue::Cast { operand: op, .. } => vec![op],
             Rvalue::Binary { lhs, rhs, .. }
-            | Rvalue::Range {
-                start: lhs,
-                end: rhs,
-                ..
-            }
             | Rvalue::MakeSlice {
                 start: lhs,
                 len: rhs,
@@ -568,11 +557,6 @@ impl Rvalue {
             | Rvalue::Repeat { operand: op, .. }
             | Rvalue::Cast { operand: op, .. } => vec![op],
             Rvalue::Binary { lhs, rhs, .. }
-            | Rvalue::Range {
-                start: lhs,
-                end: rhs,
-                ..
-            }
             | Rvalue::MakeSlice {
                 start: lhs,
                 len: rhs,

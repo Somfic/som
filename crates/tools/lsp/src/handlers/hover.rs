@@ -78,7 +78,7 @@ fn hover_node(a: &Analysis, node: NodeRef) -> NodeRef {
     a.ast
         .exprs
         .iter()
-        .find(|(_, e)| matches!(e, Expr::Range { start, end } if *start == Some(id) || *end == Some(id)))
+        .find(|(_, e)| matches!(e, Expr::Range { start, end, .. } if *start == Some(id) || *end == Some(id)))
         .map_or(node, |(range, _)| NodeRef::Expr(range))
 }
 

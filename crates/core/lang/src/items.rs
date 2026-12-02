@@ -125,6 +125,8 @@ named_enum! {
         String = "string",
         Failure = "Failure",
         Location = "Location",
+        /// `a..b` and `a..=b`: an iterator over the integers in it.
+        Range = "Range",
         /// `[T; N]` as one value: on the GPU, a `vec2`, `vec3` or `vec4`.
         Vector = "Vector",
         /// `C` columns of `R`-number `Vector`s: as a uniform, its columns 16 bytes apart.

@@ -412,11 +412,19 @@ impl Checker<'_> {
             let _ = self.u.unify(viewed, array);
         }
         let viewed = self.u.shallow(viewed);
+        // `for i in a..b`, written out: counted, rather than stepped through `Range`'s
+        // iterator.
+        if let Expr::Range {
+            start: Some(_),
+            end: Some(_),
+            ..
+        } = self.ast.exprs[iterable]
+            && let Some(int) = self.range_int(shallow)
+        {
+            self.records.loops.insert(stmt, Loop::Range);
+            return int;
+        }
         let element = match *self.u.get(shallow) {
-            Ty::Range(int) => {
-                self.records.loops.insert(stmt, Loop::Range);
-                return int;
-            }
             Ty::Error => return error,
             _ => match self.u.get(viewed).clone() {
                 // An array it owns, of values that move: given up, through its iterator.

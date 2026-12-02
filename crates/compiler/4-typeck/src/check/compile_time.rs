@@ -145,6 +145,7 @@ impl Checker<'_> {
             Expr::Range {
                 start: Some(start),
                 end: Some(end),
+                ..
             } => self.settled_int(*start) && self.settled_int(*end),
             Expr::Array(_) => true,
             _ => false,
@@ -390,7 +391,7 @@ impl Checker<'_> {
                 Expr::Not(inner) | Expr::Neg(inner) | Expr::Cast { value: inner, .. } => {
                     todo.push(*inner)
                 }
-                Expr::Range { start, end } => todo.extend(start.iter().chain(end)),
+                Expr::Range { start, end, .. } => todo.extend(start.iter().chain(end)),
                 _ => {}
             }
         }

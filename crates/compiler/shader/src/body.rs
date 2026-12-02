@@ -970,14 +970,6 @@ impl Body<'_> {
                 let item = self.operand(t, operand)?;
                 format!("{name}({})", vec![item; n].join(", "))
             }
-            Rvalue::Range { start, end, .. } => {
-                let name = t.ty(ty).map_err(|no| self.no_gpu(no, None))?;
-                format!(
-                    "{name}({}, {})",
-                    self.operand(t, start)?,
-                    self.operand(t, end)?
-                )
-            }
             Rvalue::MakeSlice { .. } => {
                 return Err(NoGpu::new("slices", None).at(&self.span, "made here".into()));
             }

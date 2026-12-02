@@ -1,0 +1,11 @@
+// expect: exit 42
+
+/// A range in a variable copies, as its numbers do: looping over it leaves it as it was.
+fn main() -> i32 {
+    let r = 2..=4;
+    let mut total = 0;
+    for i in r { total += i; }
+    for i in r { total += i * 2; }
+    let doubled: i32 = r.map(x => x).sum();
+    total + doubled + r.start + r.end
+}

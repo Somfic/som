@@ -29,8 +29,6 @@ pub const FORGET: &str = "forget";
 
 pub const LEN: &str = "len";
 pub const BYTES: &str = "bytes";
-pub const RANGE_START: &str = "start";
-pub const RANGE_END: &str = "end";
 
 pub fn is_std_module(name: &str) -> bool {
     name == PRELUDE_MODULE

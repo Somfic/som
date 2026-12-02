@@ -80,10 +80,17 @@ impl FnBuilder<'_, '_> {
             Expr::Range {
                 start: Some(start),
                 end: Some(end),
+                inclusive,
             } => {
                 let ty = self.expr_ty(expr);
-                let (start, end) = (self.operand(*start), self.operand(*end));
-                Rvalue::Range { ty, start, end }
+                let bool = self.l.mir.types.bool;
+                let inclusive = self.constant(ConstKind::Bool(*inclusive), bool);
+                let fields = vec![self.operand(*start), self.operand(*end), inclusive];
+                Rvalue::Struct {
+                    ty,
+                    variant: None,
+                    fields,
+                }
             }
             Expr::ArrayRepeat { value, .. } => {
                 let operand = self.operand(*value);

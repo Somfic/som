@@ -417,6 +417,24 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 d
             }
         }
+        TypeError::ArrayOfOneRange {
+            span,
+            range,
+            including,
+        } => {
+            let d = Diagnostic::error(msg![
+                code(format!("[{range}]")),
+                " is an array of one range, not the numbers in it"
+            ])
+            .with_label(Label::primary(span.clone(), "one value: a range"))
+            .with_fix(Fix::change_to(span.clone(), format!("({range})")));
+            match including {
+                Some(including) => {
+                    d.with_hint(msg!["up to and including its end: ", code(format!("({including})"))])
+                }
+                None => d,
+            }
+        }
         TypeError::OpenRange { span } => Diagnostic::error("this range needs both ends")
             .with_label(Label::primary(
                 span.clone(),

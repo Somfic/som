@@ -37,7 +37,7 @@ impl Expr {
             Expr::Array(items) | Expr::Call { args: items, .. } => {
                 items.iter().for_each(|&e| expr(e))
             }
-            Expr::Range { start, end } => start.iter().chain(end).for_each(|&e| expr(e)),
+            Expr::Range { start, end, .. } => start.iter().chain(end).for_each(|&e| expr(e)),
             Expr::Binary { lhs: a, rhs: b, .. }
             | Expr::Assign {
                 target: a,

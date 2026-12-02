@@ -230,7 +230,6 @@ fn generated_name(mir: &Mir, ty: TypeId) -> String {
         ),
         Ty::Slice(element) => format!("som_slice_{}", identifier(&mir.display_ty(*element))),
         Ty::Str => "som_str".to_string(),
-        Ty::Range(int) => format!("som_range_{}", identifier(&mir.display_ty(*int))),
         _ => unreachable!("used_generated returns optionals, arrays, slices and text"),
     }
 }
@@ -257,7 +256,7 @@ fn used_generated(mir: &Mir) -> Vec<TypeId> {
         let t = mir.types.get(ty);
         if matches!(
             t,
-            Ty::Optional(_) | Ty::Array { .. } | Ty::Slice(_) | Ty::Str | Ty::Range(_)
+            Ty::Optional(_) | Ty::Array { .. } | Ty::Slice(_) | Ty::Str
         ) {
             found.push(ty);
         }

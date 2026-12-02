@@ -699,7 +699,7 @@ impl<'a> Resolver<'a> {
                     }
                 }
             }
-            Expr::Range { start, end } => {
+            Expr::Range { start, end, .. } => {
                 start.iter().chain(end).for_each(|&e| self.resolve_expr(e));
             }
             Expr::Cast { value, ty } => {

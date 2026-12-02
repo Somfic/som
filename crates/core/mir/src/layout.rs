@@ -165,15 +165,6 @@ pub fn layout(mir: &Mir, ty: TypeId) -> Option<Layout> {
                     .collect(),
             })
         }
-        // `{ T start; T end; }`
-        Ty::Range(int) => {
-            let size = layout(mir, *int)?.size;
-            Some(Layout {
-                size: 2 * size,
-                align: size,
-                parts: vec![(*int, 0), (*int, size)],
-            })
-        }
         _ => None,
     }
 }

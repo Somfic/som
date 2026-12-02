@@ -27,6 +27,24 @@ impl Checker<'_> {
 
     /// For `==` with an optional on either side, the types whose values are compared: what each
     /// optional holds. `None` if neither side is optional.
+    /// `Range<int>`: what `a..b` of `int`s is, the standard library's. Without one, the
+    /// error type.
+    pub(super) fn range_of(&mut self, int: TypeId) -> TypeId {
+        match self.names.lang_struct(som_lang::LangStruct::Range) {
+            Some(range) => self.u.intern(Ty::Struct(range, vec![int])),
+            None => self.u.intern(Ty::Error),
+        }
+    }
+
+    /// The integer type of range type `ty`, if it's one.
+    pub(super) fn range_int(&mut self, ty: TypeId) -> Option<TypeId> {
+        let range = self.names.lang_struct(som_lang::LangStruct::Range)?;
+        match self.u.get(self.u.shallow(ty)) {
+            Ty::Struct(def, args) if *def == range => args.first().copied(),
+            _ => None,
+        }
+    }
+
     pub(super) fn optional_operands(&self, lhs: TypeId, rhs: TypeId) -> Option<(TypeId, TypeId)> {
         let inner = |ty: TypeId| match *self.u.shallow_ty(ty) {
             Ty::Optional(inner) => Some(inner),
@@ -155,7 +173,7 @@ impl Checker<'_> {
             // A collection: an array, or a slice where one is expected.
             Expr::Array(items) => self.infer_array(items),
             Expr::Cast { value, ty } => self.infer_cast(id, *value, *ty),
-            Expr::Range { start, end } => {
+            Expr::Range { start, end, .. } => {
                 let mut int = self.u.fresh(VarKind::Integer);
                 // `0..=last` of a distinct integer `last`: a range of that type, the `0` one
                 // too. A bound that isn't a number written out is checked first, to say so.
@@ -187,7 +205,7 @@ impl Checker<'_> {
                         span: self.span(id),
                     });
                 }
-                self.u.intern(Ty::Range(int))
+                self.range_of(int)
             }
             Expr::ArrayRepeat { value, count } => {
                 let element = self.infer(*value);

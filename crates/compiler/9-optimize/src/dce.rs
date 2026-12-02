@@ -269,7 +269,6 @@ fn has_effect(dest: &Place, rvalue: &Rvalue) -> bool {
         Rvalue::Array { .. }
         | Rvalue::Repeat { .. }
         | Rvalue::Cast { .. }
-        | Rvalue::Range { .. }
         | Rvalue::MakeSlice { .. } => false,
         Rvalue::Use(_)
         | Rvalue::Not(_)

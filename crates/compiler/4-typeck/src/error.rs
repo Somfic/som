@@ -689,6 +689,14 @@ pub enum TypeError {
     OpenRange {
         span: Span,
     },
+    /// `[1..n].product()`: an iterator's method on an array holding one range, rather than
+    /// on the range. `range` is how it's written, `including` the same up to and including
+    /// its end, if it stops before it.
+    ArrayOfOneRange {
+        span: Span,
+        range: String,
+        including: Option<String>,
+    },
     /// What a slice views has no fixed size, so it can't be a value of its own.
     DerefSlice {
         span: Span,
@@ -801,6 +809,7 @@ impl TypeError {
             | TypeError::InvalidCast { .. }
             | TypeError::NotIterable { .. }
             | TypeError::OpenRange { .. }
+            | TypeError::ArrayOfOneRange { .. }
             | TypeError::DerefSlice { .. }
             | TypeError::NotCopyable { .. }
             | TypeError::OptionalBoolCondition { .. }

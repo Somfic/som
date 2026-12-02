@@ -35,10 +35,6 @@ impl Emitter<'_> {
                 debug_assert!(is_zero(operand), "only zeroes repeat in an expression");
                 Expr::atom(format!("({}){{0}}", self.ty(*ty)))
             }
-            Rvalue::Range { ty, start, end } => {
-                let (start, end) = (self.operand(f, start).text, self.operand(f, end).text);
-                Expr::atom(format!("({}){{{start}, {end}}}", self.ty(*ty)))
-            }
             Rvalue::MakeSlice { ty, start, len } => {
                 let (start, len) = (self.operand(f, start).text, self.operand(f, len).text);
                 Expr::atom(format!("({}){{{start}, {len}}}", self.ty(*ty)))
@@ -443,8 +439,6 @@ impl Emitter<'_> {
             Ty::Struct(def, _) => &self.names.fields[def][index],
             Ty::Optional(_) if index == 0 => "some",
             Ty::Optional(_) => "value",
-            Ty::Range(_) if index == 0 => "start",
-            Ty::Range(_) => "end",
             Ty::Ref { .. } if index == 0 => "ptr",
             Ty::Ref { .. } => "len",
             _ => unreachable!("fields belong to structs and optionals"),

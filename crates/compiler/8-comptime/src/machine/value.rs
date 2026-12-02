@@ -212,7 +212,7 @@ impl Machine<'_, '_> {
             }
             Ty::Pointer | Ty::Ptr(_) | Ty::CStr | Ty::Ref { .. } | Ty::Fn { .. } => Value::Null,
             Ty::Struct(def, args) if mir.struct_def(*def, args).handle => Value::Null,
-            Ty::Struct(..) | Ty::Optional(_) | Ty::Array { .. } | Ty::Range(_) => {
+            Ty::Struct(..) | Ty::Optional(_) | Ty::Array { .. } => {
                 let Some(layout) = layout(mir, ty) else {
                     return unsupported("a value of this type", span);
                 };
@@ -275,9 +275,6 @@ impl Machine<'_, '_> {
                     _ => return unsupported("an array of this length", span),
                 };
                 Value::Agg(vec![value; len])
-            }
-            Rvalue::Range { start, end, .. } => {
-                Value::Agg(vec![self.operand(start, span)?, self.operand(end, span)?])
             }
             Rvalue::Cast { operand, ty } => {
                 let from = self.operand_ty(operand);
@@ -565,10 +562,6 @@ impl Machine<'_, '_> {
                         .map(|(i, v)| (v, *element, format!("[{i}]")))
                         .collect(),
                 )?,
-                Ty::Range(int) => parts(vec![
-                    (nth(values, 0), *int, ".start".into()),
-                    (nth(values, 1), *int, ".end".into()),
-                ])?,
                 _ => return Err(("a kind of value that can't be kept yet", Vec::new())),
             },
             Value::Ref(_) | Value::Slice { .. } => return Err(memory()),

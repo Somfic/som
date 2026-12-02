@@ -218,9 +218,10 @@ impl FnBuilder<'_, '_> {
     ) -> Operand {
         let usize = self.l.mir.types.usize;
         let range_ty = self.expr_ty(range);
-        let Ty::Range(int_ty) = *self.l.mir.types.get(range_ty) else {
+        let Ty::Struct(_, args) = self.l.mir.types.get(range_ty) else {
             unreachable!("checked: slices take ranges")
         };
+        let int_ty = args[0];
         let Ty::Int(int) = *self.l.mir.types.get(int_ty) else {
             unreachable!("checked: ranges are of integers")
         };
@@ -230,38 +231,51 @@ impl FnBuilder<'_, '_> {
             Length::Held(count) => count,
         };
         let first = self.to_usize(start.clone(), int_ty, &span);
-        let stop = match &end {
-            Some(end) => self.to_usize(end.clone(), int_ty, &span),
-            None => len.clone(),
-        };
 
         let mut checks = Vec::new();
         if int.is_signed() {
             let zero = self.constant(ConstKind::Int(0), int_ty);
-            checks.push(Rvalue::Binary {
-                op: BinOp::GreaterThanOrEqual,
-                lhs: start.clone(),
-                rhs: zero,
-            });
-        }
-        if let Some(end) = &end {
-            checks.push(Rvalue::Binary {
-                op: BinOp::LessThanOrEqual,
-                lhs: start,
-                rhs: end.clone(),
-            });
+            for bound in std::iter::once(&start).chain(end.as_ref().map(|(end, _)| end)) {
+                checks.push(Rvalue::Binary {
+                    op: BinOp::GreaterThanOrEqual,
+                    lhs: bound.clone(),
+                    rhs: zero.clone(),
+                });
+            }
         }
         // Compared as `usize`s, which the checks above make exact. (A 128-bit range past
         // what a `usize` holds is the one case that isn't.)
-        let last = match &end {
-            Some(_) => stop.clone(),
-            None => first.clone(),
+        let stop = match end {
+            Some((end, inclusive)) => {
+                let last = self.to_usize(end, int_ty, &span);
+                let stop = self.past(last.clone(), inclusive, &span);
+                // `..=` the largest `usize`, which `stop` wrapped past.
+                checks.push(Rvalue::Binary {
+                    op: BinOp::LessThanOrEqual,
+                    lhs: last,
+                    rhs: stop.clone(),
+                });
+                checks.push(Rvalue::Binary {
+                    op: BinOp::LessThanOrEqual,
+                    lhs: first.clone(),
+                    rhs: stop.clone(),
+                });
+                checks.push(Rvalue::Binary {
+                    op: BinOp::LessThanOrEqual,
+                    lhs: stop.clone(),
+                    rhs: len,
+                });
+                stop
+            }
+            None => {
+                checks.push(Rvalue::Binary {
+                    op: BinOp::LessThanOrEqual,
+                    lhs: first.clone(),
+                    rhs: len.clone(),
+                });
+                len
+            }
         };
-        checks.push(Rvalue::Binary {
-            op: BinOp::LessThanOrEqual,
-            lhs: last,
-            rhs: len,
-        });
         let in_bounds = (self.all(checks, &span)).expect("there's always an upper bound");
 
         let mutable = method == ArrayMethod::SliceMut;
@@ -274,22 +288,65 @@ impl FnBuilder<'_, '_> {
         })
     }
 
-    /// Where a range starts, and where it ends, if it says.
-    fn range_ends(&mut self, range: Id<Expr>, int_ty: TypeId) -> (Operand, Option<Operand>) {
+    /// Where a range starts, and where it ends, if it says, with whether it includes its end:
+    /// a `bool`.
+    fn range_ends(
+        &mut self,
+        range: Id<Expr>,
+        int_ty: TypeId,
+    ) -> (Operand, Option<(Operand, Operand)>) {
+        let bool = self.l.mir.types.bool;
         match &self.l.ast.exprs[range] {
-            Expr::Range { start, end } if start.is_none() || end.is_none() => {
+            Expr::Range {
+                start,
+                end,
+                inclusive,
+            } => {
                 let start = match start {
                     Some(start) => self.operand(*start),
                     None => self.constant(ConstKind::Int(0), int_ty),
                 };
-                (start, end.map(|end| self.operand(end)))
+                let inclusive = self.constant(ConstKind::Bool(*inclusive), bool);
+                (start, end.map(|end| (self.operand(end), inclusive)))
             }
             _ => {
                 let place = self.place(range);
                 let field = |i| Operand::Copy(place.clone().project(Projection::Field(i)));
-                (field(0), Some(field(1)))
+                (field(0), Some((field(1), field(2))))
             }
         }
+    }
+
+    /// `last`, a `usize`, or one past it if `inclusive`.
+    fn past(&mut self, last: Operand, inclusive: Operand, span: &Span) -> Operand {
+        let usize = self.l.mir.types.usize;
+        if let Operand::Const(c) = &inclusive
+            && c.kind == ConstKind::Bool(false)
+        {
+            return last;
+        }
+        let stop = self.temp(usize, span.clone());
+        self.assign(Place::local(stop), Rvalue::Use(last), span.clone());
+        let (add, join) = (self.new_block(), self.new_block());
+        self.terminate(
+            TerminatorKind::Branch {
+                condition: inclusive,
+                then: add,
+                otherwise: join,
+            },
+            span.clone(),
+        );
+        self.current = add;
+        let one = self.constant(ConstKind::Int(1), usize);
+        let next = Rvalue::Binary {
+            op: BinOp::Add,
+            lhs: Operand::Copy(Place::local(stop)),
+            rhs: one,
+        };
+        self.assign(Place::local(stop), next, span.clone());
+        self.terminate(TerminatorKind::Goto(join), span.clone());
+        self.current = join;
+        Operand::Copy(Place::local(stop))
     }
 
     /// A slice of `elements` from `first` (one past the last, for an empty one) up to `stop`.

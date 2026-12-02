@@ -285,7 +285,11 @@ impl Dumper<'_> {
                 let ty = self.ast.type_text(*ty);
                 self.node(format!("as {ty}"), |d| d.expr(*value))
             }
-            Expr::Range { start, end } => self.node("range", |d| {
+            Expr::Range {
+                start,
+                end,
+                inclusive,
+            } => self.node(if *inclusive { "range inclusive" } else { "range" }, |d| {
                 match start {
                     Some(start) => d.node("start", |d| d.expr(*start)),
                     None => d.line("start open"),

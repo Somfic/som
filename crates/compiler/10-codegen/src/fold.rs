@@ -103,10 +103,6 @@ impl Usage {
             Rvalue::Array { items, .. } => {
                 items.iter().for_each(|item| self.operand(item, Use::Field))
             }
-            Rvalue::Range { start, end, .. } => {
-                self.operand(start, Use::Field);
-                self.operand(end, Use::Field);
-            }
             Rvalue::MakeSlice { start, len, .. } => {
                 self.operand(start, Use::Field);
                 self.operand(len, Use::Field);

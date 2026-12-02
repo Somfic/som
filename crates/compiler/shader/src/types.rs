@@ -138,7 +138,7 @@ impl Translator<'_> {
         }
         match self.mir.types.get(ty).clone() {
             Ty::Unit => Ok("void".into()),
-            Ty::Struct(..) | Ty::Optional(_) | Ty::Range(_) => self.struct_ty(ty),
+            Ty::Struct(..) | Ty::Optional(_) => self.struct_ty(ty),
             Ty::Array { element, len } => {
                 let n = self.mir.types.len(len);
                 if n == 0 {
@@ -191,7 +191,6 @@ impl Translator<'_> {
             Ty::Optional(inner) => {
                 vec![("has".into(), self.mir.types.bool), ("value".into(), inner)]
             }
-            Ty::Range(int) => vec![("start".into(), int), ("end".into(), int)],
             other => unreachable!("only structs have members: {other:?}"),
         };
         // The uniforms' textures and buffers are globals of their own.
@@ -240,7 +239,6 @@ impl Translator<'_> {
         let base = match self.mir.types.get(ty).clone() {
             Ty::Struct(def, args) => ident(&self.mir.struct_def(def, &args).name),
             Ty::Optional(inner) => format!("Optional_{}", ident(&self.ty(inner)?)),
-            Ty::Range(int) => format!("Range_{}", ident(&self.ty(int)?)),
             _ => unreachable!("only these are structs"),
         };
         if self.is_lang(ty, LangStruct::String) {

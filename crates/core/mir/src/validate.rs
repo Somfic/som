@@ -203,14 +203,6 @@ impl Validator<'_> {
                 self.check_operands("array", &[element], std::slice::from_ref(operand));
                 Some(*ty)
             }
-            Rvalue::Range { ty, start, end } => {
-                let Ty::Range(int) = *self.mir.types.get(*ty) else {
-                    self.problem("range of a type that isn't a range".into());
-                    return None;
-                };
-                self.check_operands("range", &[int, int], &[start.clone(), end.clone()]);
-                Some(*ty)
-            }
             Rvalue::MakeSlice { ty, start, len } => self.make_slice_ty(*ty, start, len),
             Rvalue::Cast { operand, ty } => self.cast_ty(operand, *ty),
             Rvalue::Some(op) => {

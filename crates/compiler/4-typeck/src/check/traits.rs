@@ -1256,6 +1256,31 @@ impl Checker<'_> {
         Some(ret)
     }
 
+    /// `[1..n]`, written where `(1..n)` was meant: an array holding one range.
+    fn array_of_one_range(&self, receiver: Id<Expr>) -> Option<TypeError> {
+        let Expr::Array(items) = &self.ast.exprs[receiver] else {
+            return None;
+        };
+        let [only] = items[..] else {
+            return None;
+        };
+        let Expr::Range {
+            start: Some(start),
+            end: Some(end),
+            inclusive,
+        } = self.ast.exprs[only]
+        else {
+            return None;
+        };
+        let text = |e: Id<Expr>| self.ast.exprs.span(e).get_text().to_string();
+        let (start, end) = (text(start), text(end));
+        Some(TypeError::ArrayOfOneRange {
+            span: self.span(receiver),
+            range: self.span(only).get_text().to_string(),
+            including: (!inclusive).then(|| format!("{start}..={end}")),
+        })
+    }
+
     /// `numbers.where(…)` of a `List`: a method taking an iterator by value, called on what
     /// isn't one but makes one with `iter`, is called on what `numbers.iter()` makes. Gives
     /// that iterator's type, or `ty` if it isn't such a call.
@@ -1296,6 +1321,10 @@ impl Checker<'_> {
             || !self.implements(base, iter_ref)
         {
             return ty;
+        }
+        if let Some(error) = self.array_of_one_range(receiver) {
+            self.errors.push(error);
+            return self.u.intern(Ty::Error);
         }
         let Some(index) =
             self.assoc_index(iter_ref, LangTrait::IterRef.assoc_type().unwrap_or("Iter"))

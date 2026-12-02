@@ -522,13 +522,18 @@ impl Prover<'_> {
         }
     }
 
-    /// `for i in a..b`: `a <= i` and `i < b`, each time round. Not of a `mut` variable,
-    /// which the body can change.
+    /// `for i in a..b`: `a <= i` and `i < b`, each time round; `i <= b` for `a..=b`. Not of
+    /// a `mut` variable, which the body can change.
     fn assume_range(&mut self, stmt: Id<Stmt>, iterable: Id<Expr>) {
         let Stmt::For { mutable: false, .. } = self.ast.stmts[stmt] else {
             return;
         };
-        let Expr::Range { start, end } = self.ast.exprs[iterable] else {
+        let Expr::Range {
+            start,
+            end,
+            inclusive,
+        } = self.ast.exprs[iterable]
+        else {
             return;
         };
         let Some(def) = self.names.local(stmt) else {
@@ -549,7 +554,11 @@ impl Prover<'_> {
         if let Some(end) = end
             && let Some(end) = self.known_value(end)
         {
-            self.facts.assume(&Cond::compare(&var, Compare::Less, &end));
+            let below = match inclusive {
+                true => Compare::LessOrEqual,
+                false => Compare::Less,
+            };
+            self.facts.assume(&Cond::compare(&var, below, &end));
         }
     }
 
@@ -590,7 +599,8 @@ impl Prover<'_> {
     }
 
     /// After `for i in a..b`, each of `counters` is at most what it was and how many times
-    /// it went round, `b - a`, whether it ran them all or left sooner.
+    /// it went round, `b - a` (`b - a + 1` for `a..=b`), whether it ran them all or left
+    /// sooner.
     fn assume_counted_after(
         &mut self,
         stmt: Id<Stmt>,
@@ -604,6 +614,7 @@ impl Prover<'_> {
         let Expr::Range {
             start,
             end: Some(end),
+            inclusive,
         } = self.ast.exprs[iterable]
         else {
             return;
@@ -637,6 +648,7 @@ impl Prover<'_> {
         for (counter, most) in counters {
             let Some(bound) = most
                 .checked_sub(start)
+                .and_then(|d| d.checked_add(inclusive as i128))
                 .and_then(|d| end.plus(&Value::number(d)))
             else {
                 continue;
@@ -686,7 +698,7 @@ impl Prover<'_> {
                     }
                 }
             }
-            Expr::Range { start, end } => {
+            Expr::Range { start, end, .. } => {
                 start.iter().chain(end).for_each(|&e| self.expr(e));
             }
             Expr::Cast { value: inner, .. }

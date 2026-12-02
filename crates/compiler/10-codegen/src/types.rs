@@ -25,7 +25,7 @@ impl Emitter<'_> {
                 format!("{}*", self.struct_name(*def, args))
             }
             Ty::Struct(def, args) => self.struct_name(*def, args),
-            Ty::Optional(_) | Ty::Array { .. } | Ty::Slice(_) | Ty::Range(_) => {
+            Ty::Optional(_) | Ty::Array { .. } | Ty::Slice(_) => {
                 format!("struct {}", self.names.generated[&ty])
             }
             Ty::Error
@@ -110,7 +110,7 @@ impl Emitter<'_> {
             Ty::Struct(def, args) => (self.mir.struct_def(*def, args).fields.iter())
                 .map(|f| f.1)
                 .collect(),
-            Ty::Optional(inner) | Ty::Array { element: inner, .. } | Ty::Range(inner) => {
+            Ty::Optional(inner) | Ty::Array { element: inner, .. } => {
                 vec![*inner]
             }
             // Its elements are behind a pointer, so they don't have to come first.
@@ -138,10 +138,6 @@ impl Emitter<'_> {
             Ty::Optional(inner) => format!("bool some; {} value;", self.ty(inner)),
             Ty::Slice(element) => format!("{}* ptr; uintptr_t len;", self.ty(element)),
             Ty::Str => "uint8_t* ptr; uintptr_t len;".to_string(),
-            Ty::Range(int) => {
-                let int = self.ty(int);
-                format!("{int} start; {int} end;")
-            }
             // C has no empty arrays; one that's never read stands in.
             Ty::Array { element, len } => {
                 let len = self.mir.types.len(len).max(1);

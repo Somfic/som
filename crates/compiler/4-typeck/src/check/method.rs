@@ -433,10 +433,10 @@ impl Checker<'_> {
         // A range of any integer type, or any integer, says which elements.
         if matches!(kind, ArrayMethod::Slice | ArrayMethod::SliceMut) {
             let int = self.u.fresh(VarKind::Integer);
-            let range = self.u.intern(Ty::Range(int));
+            let range = self.range_of(int);
             match &self.ast.exprs[args[0]] {
                 // `1..` and `..2`: the ends left out are the slice's own.
-                Expr::Range { start, end } if start.is_none() || end.is_none() => {
+                Expr::Range { start, end, .. } if start.is_none() || end.is_none() => {
                     for &bound in start.iter().chain(end) {
                         self.expect(bound, int, None);
                     }

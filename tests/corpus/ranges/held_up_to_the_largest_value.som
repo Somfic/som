@@ -1,0 +1,10 @@
+// expect: exit 56
+
+/// Stepping a held `..=` range up to its type's largest value stops there, rather than
+/// wrapping around to 0 and going on.
+fn main() -> i32 {
+    let all = 0 as u8..=255;
+    let mut count = 0;
+    for _ in all { count += 1; }
+    count - 200
+}

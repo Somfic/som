@@ -103,9 +103,6 @@ pub struct Ast {
     /// `(a + b)`: the parentheses around an expression, which leave no node of their own.
     /// Innermost first: `((x))` has two.
     pub parens: std::collections::HashMap<Id<Expr>, Vec<Span>>,
-    /// `end + 1` that `..=end` is: a loop up to and including `end` stops at `end` rather
-    /// than working out `end + 1`, which past the largest value of its type wraps around.
-    pub inclusive_ends: std::collections::HashSet<Id<Expr>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]

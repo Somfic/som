@@ -255,10 +255,6 @@ impl Translator<'_> {
             Ty::Array { element, .. } | Ty::Optional(element) => {
                 self.fits_buffer(element, depth + 1)
             }
-            Ty::Range(int) => match self.mir.types.get(int) {
-                Ty::Int(IntTy::I32 | IntTy::U32) => Ok(()),
-                _ => Err(not()),
-            },
             Ty::Struct(def, args) => {
                 let s = self.mir.struct_def(def, &args);
                 if s.handle || self.is_handle(ty) || self.is_lang(ty, LangStruct::String) {
@@ -311,7 +307,7 @@ impl Translator<'_> {
                 return self.read_words(array, b, byte);
             }
             // An enum's every field, wherever it is, of which only its variant's mean anything.
-            Ty::Struct(..) | Ty::Optional(_) | Ty::Range(_) => {
+            Ty::Struct(..) | Ty::Optional(_) => {
                 for (_, member_ty, i) in self.members(ty)? {
                     parts.push(self.read_words(member_ty, b, byte + offsets[i])?);
                 }
@@ -410,7 +406,7 @@ impl Translator<'_> {
                     lines.push("    }".into());
                 }
             }
-            Ty::Struct(..) | Ty::Optional(_) | Ty::Range(_) => {
+            Ty::Struct(..) | Ty::Optional(_) => {
                 for (name, member_ty, i) in self.members(ty)? {
                     self.write_words(
                         member_ty,

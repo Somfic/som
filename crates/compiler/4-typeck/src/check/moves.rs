@@ -102,7 +102,7 @@ impl Checker<'_> {
             Expr::Not(inner) | Expr::Neg(inner) | Expr::BitNot(inner) => {
                 self.moves_in(*inner, true)
             }
-            Expr::Range { start, end } => {
+            Expr::Range { start, end, .. } => {
                 for &bound in start.iter().chain(end) {
                     self.moves_in(bound, true);
                 }

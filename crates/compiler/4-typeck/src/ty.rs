@@ -52,7 +52,6 @@ pub enum Ty {
     /// Some number of `T`s, known at run time. Only ever behind a reference, which holds where
     /// they start and how many there are: som's `[T]` is `&` of this, and `[mut T]` `&mut`.
     Slice(TypeId),
-    Range(TypeId),
     /// A type parameter, inside the generic function that declares it.
     Param(DefId),
     /// An associated type of `base`'s implementation of trait `trait_`, the `index`th it
@@ -144,8 +143,7 @@ impl Ty {
             | Ty::Assoc { base: inner, .. }
             | Ty::Ptr(inner)
             | Ty::Optional(inner)
-            | Ty::Slice(inner)
-            | Ty::Range(inner) => vec![*inner],
+            | Ty::Slice(inner) => vec![*inner],
             Ty::Array { element, len } => vec![*element, *len],
             Ty::Add(a, b) | Ty::Mul(a, b) => vec![*a, *b],
             Ty::Fn { params, ret } => params.iter().chain([ret]).copied().collect(),
@@ -187,7 +185,6 @@ impl Ty {
                 index: *index,
             },
             Ty::Slice(element) => Ty::Slice(f(*element)),
-            Ty::Range(int) => Ty::Range(f(*int)),
             Ty::Array { element, len } => Ty::Array {
                 element: f(*element),
                 len: f(*len),
@@ -669,7 +666,6 @@ impl TypeTable {
             }
             // Only reached on its own for a dereferenced slice, which is an error.
             Ty::Slice(element) => format!("[{}]", show(*element)),
-            Ty::Range(int) => format!("Range<{}>", show(*int)),
             // `T!`, as it's written.
             Ty::Struct(def, args)
                 if names.lang_struct(som_lang::LangStruct::Outcome) == Some(*def)

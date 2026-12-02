@@ -31,6 +31,8 @@ pub enum Expr {
     Range {
         start: Option<Id<Expr>>,
         end: Option<Id<Expr>>,
+        /// `a..=b`: up to and including `b`.
+        inclusive: bool,
     },
     ArrayRepeat {
         value: Id<Expr>,

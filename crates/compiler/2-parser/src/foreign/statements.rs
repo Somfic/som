@@ -200,7 +200,7 @@ impl Parser<'_> {
             let a = self.ast.exprs.span(from).get_text();
             let b = self.ast.exprs.span(to).get_text();
             let range = match inclusive {
-                true => format!("{a}..{b} + 1"),
+                true => format!("{a}..={b}"),
                 false => format!("{a}..{b}"),
             };
             Fix::change_to(span.clone(), format!("{} in {range}", name.name))
@@ -209,6 +209,7 @@ impl Parser<'_> {
         let range = Expr::Range {
             start: Some(from),
             end: Some(to),
+            inclusive,
         };
         Some((name, self.ast.exprs.alloc(range, span)))
     }
@@ -235,7 +236,7 @@ impl Parser<'_> {
     }
 
     /// Lua's `for i = 1, n do`, at the `=` after the name: reported, changed to
-    /// `for i in 1..n + 1`. What it loops over, read as that range.
+    /// `for i in 1..=n`. What it loops over, read as that range.
     pub(crate) fn lua_for(&mut self, name: &Ident) -> Option<Id<Expr>> {
         let found = foreign::BLOCK.find("do")?;
         let start = name.span.clone();
@@ -246,13 +247,14 @@ impl Parser<'_> {
         let span = self.span_from(&start);
         let a = self.ast.exprs.span(from).get_text();
         let b = self.ast.exprs.span(to).get_text();
-        let fixed = format!("{} in {a}..{b} + 1", name.name);
-        let message = msg!["som loops over a range: ", code("for i in 1..n + 1")];
+        let fixed = format!("{} in {a}..={b}", name.name);
+        let message = msg!["som loops over a range: ", code("for i in 1..=n")];
         let fix = Fix::change_to(span.clone(), fixed);
         self.report_foreign(span.clone(), message, found, Some(fix));
         let range = Expr::Range {
             start: Some(from),
             end: Some(to),
+            inclusive: true,
         };
         Some(self.ast.exprs.alloc(range, span))
     }
