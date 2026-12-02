@@ -18,10 +18,11 @@ author: Somfic
 #         path: src
 #         prerelease-branch: dev
 #
-# A push to the stable branch releases `vX.Y.Z`: the changelog and the API it compared with
-# are committed to the branch, so the next release compares with this one. A push to the
-# prerelease branch releases `vX.Y.Z-alpha.N`, of the version the stable branch would release
-# next, compared with what the stable branch saved. It saves nothing, and makes no commit.
+# A push to the stable branch releases `vX.Y.Z`: it's tagged, and the API it was is saved as a
+# git note on that commit (`refs/notes/som-api`), so the next release compares with this one.
+# Nothing is committed to the branch unless a changelog is kept. A push to the prerelease
+# branch releases `vX.Y.Z-alpha.N`, of the version the stable branch would release next,
+# compared with what the stable branch's last release saved. It saves nothing.
 # Nothing changed since the last release is no release. Other branches, and pull requests,
 # release nothing.
 #
@@ -41,12 +42,14 @@ inputs:
     description: What the prereleases are called, `alpha` in `1.2.0-alpha.3`
     default: alpha
   changelog-file:
-    description: The changelog stable releases are added to. Leave empty to keep none
-    default: CHANGELOG.md
+    description: >-
+      A changelog stable releases are added to, committed to the stable branch. Leave empty to
+      keep none: the GitHub release says what changed
+    default: ""
   create-release:
     description: >-
-      Tag and publish a GitHub release. Set to `false` to do that yourself, with the outputs,
-      for one that has files attached
+      Publish a GitHub release. Set to `false` to do that yourself, with the outputs, for one
+      that has files attached. A stable release is tagged either way
     default: "true"
   draft:
     description: >-
@@ -55,7 +58,7 @@ inputs:
       tags there are
     default: "false"
   token:
-    description: Used to push the stable branch and to publish the release
+    description: Used to push the tag, the saved API and any changelog, and to publish the release
     default: ${{ github.token }}
   som-path:
     description: >-
@@ -85,7 +88,7 @@ outputs:
     description: What changed, as markdown
     value: ${{ steps.release.outputs.changelog }}
   ref:
-    description: The commit it's of. For a stable release that's the one that saved it
+    description: The commit it's of. With a changelog kept, that's the one that added to it
     value: ${{ steps.release.outputs.ref }}
 
 runs:
@@ -138,19 +141,17 @@ runs:
       run: |
         som="$SOM"
         api="$API_PATH"
-        notes="$RUNNER_TEMP/som-release-notes.md"
+        changes="$RUNNER_TEMP/som-release-notes.md"
         branch="$GITHUB_REF_NAME"
         remote="https://x-access-token:$TOKEN@${GITHUB_SERVER_URL#https://}/$GITHUB_REPOSITORY.git"
 
         if [ "$branch" = "$STABLE_BRANCH" ]; then
           prerelease=false
-          against=()
           channel=()
         elif [ -n "$PRERELEASE_BRANCH" ] && [ "$branch" = "$PRERELEASE_BRANCH" ]; then
           # A prerelease is compared with what the stable branch saved, not with a baseline of
           # its own, and numbered after the ones of that version already tagged.
           prerelease=true
-          against=(--base "origin/$STABLE_BRANCH")
           channel=(--prerelease "$PRERELEASE_LABEL")
         else
           echo "$branch isn't a branch to release from: nothing to release"
@@ -163,6 +164,27 @@ runs:
           exit 1
         fi
 
+        # What each stable release saved of the API is a git note on its commit, in a ref of
+        # its own: no pull request can change it, and a clone doesn't fetch it.
+        notes=refs/notes/som-api
+        git fetch --quiet origin "+$notes:$notes" 2> /dev/null || true
+
+        # Compared with what the last stable release saved: the nearest one to this branch, or
+        # for a prerelease to the stable branch. Releases from before the notes saved it in
+        # the branch, as api.txt.
+        if [ -d "$api" ]; then saved_file="$api/api.txt"; else saved_file="${api%.*}.api.txt"; fi
+        base="$RUNNER_TEMP/som-api-base.txt"
+        rm -f "$base"
+        if [ "$prerelease" = true ]; then from="origin/$STABLE_BRANCH"; else from=HEAD; fi
+        last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "$from" 2> /dev/null || true)
+        if [ -n "$last" ]; then
+          git notes --ref=som-api show "$last^{commit}" > "$base" 2> /dev/null \
+            || git show "$last:./$saved_file" > "$base" 2> /dev/null \
+            || rm -f "$base"
+        fi
+        against=(--file "$base")
+        echo "Compared with: ${last:-nothing, a first release}"
+
         # Nothing saved yet reads as 0.0.0, and the first release is 0.1.0.
         saved=$("$som" release version "$api" "${against[@]}")
         version=$("$som" release bump "$api" "${against[@]}" "${channel[@]}" --dry)
@@ -174,25 +196,18 @@ runs:
           exit 0
         fi
 
-        # Comes before `bump`, which saves what this is compared with.
-        "$som" release changelog "$api" "${against[@]}" > "$notes"
-        if [ ! -s "$notes" ]; then
-          echo "No changes to the API." > "$notes"
+        "$som" release changelog "$api" "${against[@]}" > "$changes"
+        if [ ! -s "$changes" ]; then
+          echo "No changes to the API." > "$changes"
         fi
 
-        # Prereleases save nothing and make no commit: only a stable release does.
-        if [ "$prerelease" = false ]; then
-          if [ -d "$api" ]; then saved_file="$api/api.txt"; else saved_file="${api%.*}.api.txt"; fi
-          files=("$saved_file")
-          if [ -n "$CHANGELOG_FILE" ]; then
-            { echo "## v$version"; echo; cat "$notes"; echo; } >> "$CHANGELOG_FILE"
-            files+=("$CHANGELOG_FILE")
-          fi
-          "$som" release bump "$api" > /dev/null
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "${files[@]}"
+        # Only a kept changelog makes a commit, and only a stable release keeps one.
+        if [ "$prerelease" = false ] && [ -n "$CHANGELOG_FILE" ]; then
+          { echo "## v$version"; echo; cat "$changes"; echo; } >> "$CHANGELOG_FILE"
+          git add "$CHANGELOG_FILE"
           git commit -m "release v$version [skip ci]"
           git push "$remote" "HEAD:refs/heads/$STABLE_BRANCH"
         fi
@@ -200,20 +215,29 @@ runs:
         tag="v$version"
         ref=$(git rev-parse HEAD)
 
+        # A stable release is tagged here, whether it's published or not: the next one finds
+        # what this saved by the tag. The tag and the note go together or not at all.
+        if [ "$prerelease" = false ]; then
+          now="$RUNNER_TEMP/som-api-now.txt"
+          "$som" release bump "$api" --file "$now" --at "$version" > /dev/null
+          git notes --ref=som-api add -f -F "$now" "$ref"
+          git tag "$tag" "$ref"
+          git push --atomic "$remote" "refs/tags/$tag" "$notes"
+        elif [ "$DRAFT" = true ] && [ "$CREATE_RELEASE" = true ]; then
+          # A draft has no tag until it's published, so tag it now: the next prerelease is
+          # numbered after the tags there are.
+          git tag "$tag" "$ref"
+          git push "$remote" "refs/tags/$tag"
+        fi
+
         if [ "$CREATE_RELEASE" = true ]; then
           flag=()
           target=(--target "$ref")
           if [ "$prerelease" = true ]; then flag+=(--prerelease); fi
-          if [ "$DRAFT" = true ]; then
-            # A draft has no tag until it's published, so tag it now: the next prerelease is
-            # numbered after the tags there are.
-            git tag "$tag" "$ref"
-            git push "$remote" "refs/tags/$tag"
-            flag+=(--draft)
-            target=(--verify-tag)
-          fi
+          if [ "$DRAFT" = true ]; then flag+=(--draft); fi
+          if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then target=(--verify-tag); fi
           GH_TOKEN="$TOKEN" gh release create "$tag" "${target[@]}" --title "$tag" \
-            --notes-file "$notes" "${flag[@]}"
+            --notes-file "$changes" "${flag[@]}"
         fi
 
         echo "released=true" >> "$GITHUB_OUTPUT"
@@ -222,8 +246,8 @@ runs:
         echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
         echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
-        { echo "## Version: $version"; echo; cat "$notes"; } >> "$GITHUB_STEP_SUMMARY"
+        { echo "## Version: $version"; echo; cat "$changes"; } >> "$GITHUB_STEP_SUMMARY"
 
         # Use a delimiter for the multiline output
         EOF=$(dd if=/dev/urandom bs=15 count=1 status=none | base64)
-        { echo "changelog<<$EOF"; cat "$notes"; echo "$EOF"; } >> "$GITHUB_OUTPUT"
+        { echo "changelog<<$EOF"; cat "$changes"; echo "$EOF"; } >> "$GITHUB_OUTPUT"

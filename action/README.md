@@ -26,12 +26,11 @@ jobs:
           prerelease-branch: dev
 ```
 
-- A push to `main` releases `vX.Y.Z`. The changelog (`CHANGELOG.md`) and the saved API
-  (`api.txt` in `path`) are committed to the branch, so the next release is compared with this
-  one.
+- A push to `main` releases `vX.Y.Z`. It's tagged, and the API it was is saved as a git note on
+  that commit (`refs/notes/som-api`), so the next release is compared with this one. It isn't
+  committed: no pull request can change what's compared with, and a clone doesn't fetch it.
 - A push to `dev` releases `vX.Y.Z-alpha.N`, a prerelease of the version `main` would release
-  next, compared with what `main` saved. It saves nothing and makes no commit, so merging `dev`
-  into `main` has nothing to conflict on.
+  next, compared with what `main`'s last release saved. It saves nothing.
 - Nothing changed since the last release is no release. Other branches and pull requests release
   nothing.
 - The first release is `0.1.0`.
@@ -44,10 +43,10 @@ jobs:
 | `stable-branch` | `main` | Pushes to it release stable versions |
 | `prerelease-branch` | | Pushes to it release prereleases. Empty releases none |
 | `prerelease-label` | `alpha` | `alpha` in `1.2.0-alpha.3` |
-| `changelog-file` | `CHANGELOG.md` | Added to on stable releases. Empty keeps none |
-| `create-release` | `true` | Tag and publish a GitHub release. `false` leaves that to you |
+| `changelog-file` | | Added to on stable releases, and committed to `main`. Empty keeps none |
+| `create-release` | `true` | Publish a GitHub release. `false` leaves that to you; stable releases are tagged anyway |
 | `draft` | `false` | Make the release a draft to look over and publish yourself. It's tagged right away |
-| `token` | `github.token` | Pushes the stable branch, publishes the release |
+| `token` | `github.token` | Pushes the tag, the saved API and any changelog, publishes the release |
 | `som-path` | | The som to use. Needed while there are no binaries to install |
 | `som-version` | `latest` | A tag of the `Somfic/som` release to install, when it has binaries |
 
@@ -78,11 +77,13 @@ outputs, after building at `ref`.
 
 ## Things to know
 
-- If the stable branch is protected, the push of the release commit is refused unless the token
-  may bypass the protection.
-- Pushes made with `github.token` don't start other workflows, and the commit says `[skip ci]`.
-- Cancelling a stable release part way can leave the API saved without a tag, and the next run
-  then finds nothing to release. Don't cancel in-progress runs on the release branches.
+- A stable release's tag and saved API are pushed together, or neither is. Cancelling it after
+  that and before the GitHub release is published leaves the tag: publish one from it yourself.
+- With a changelog kept, it's committed to the stable branch, saying `[skip ci]`. If the branch
+  is protected, that push is refused unless the token may bypass the protection.
+- Releases from before the API was saved as a note saved it as `api.txt` in `path`: for one of
+  those, that file at its tag is what's compared with.
+- Pushes made with `github.token` don't start other workflows.
 - The publishing uses the `gh` command, which GitHub's own runners have.
 - A program that imports C headers (`extern "lib" from "lib.h"`) needs clang on the runner, which
   `som` reads them with: set `SOM_CC=clang`, as `gcc` can't. Nothing else here needs it.

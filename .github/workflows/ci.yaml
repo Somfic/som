@@ -7,8 +7,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # A release saves what it compared with before it finishes, so one that is cut short
-  # can't be worked out again. Only pull requests are replaced by a newer push.
+  # A release pushes its tag before it publishes, so one that is cut short is left half done.
+  # Only pull requests are replaced by a newer push.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
