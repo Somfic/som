@@ -4,7 +4,8 @@
 //! only gets a flag saying whether it's still there, and of a struct with some fields moved
 //! out only the rest are dropped. It also drops what an assignment replaces.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use som_base::Span;
 use som_mir::*;
@@ -20,16 +21,27 @@ enum Init {
 }
 
 /// For each place that's a variable or a field of one, whether it's there. A place without
-/// an entry is as the nearest place around it with one.
-#[derive(Clone, PartialEq, Debug)]
-struct State(BTreeMap<Place, Init>);
+/// an entry is as the nearest place around it with one. Only the locals in `dropped` are
+/// followed: those of a type something has to be done to drop. Nothing asks of the others.
+#[derive(Clone, Debug)]
+struct State {
+    places: BTreeMap<Place, Init>,
+    dropped: Rc<HashSet<Local>>,
+}
 
 impl State {
+    fn new(dropped: Rc<HashSet<Local>>) -> Self {
+        State {
+            places: BTreeMap::new(),
+            dropped,
+        }
+    }
+
     fn get(&self, place: &Place) -> Init {
         (0..=place.projection.len())
             .rev()
             .find_map(|len| {
-                self.0.get(&Place {
+                self.places.get(&Place {
                     local: place.local,
                     projection: place.projection[..len].to_vec(),
                 })
@@ -39,26 +51,29 @@ impl State {
     }
 
     fn set(&mut self, place: &Place, init: Init) {
-        self.0
+        if !self.dropped.contains(&place.local) {
+            return;
+        }
+        self.places
             .retain(|p, _| !(p.local == place.local && within(p, place) && p != place));
-        self.0.insert(place.clone(), init);
+        self.places.insert(place.clone(), init);
     }
 
     /// Whether some place inside `place` isn't as `place` is: a field moved out of it.
     fn partly(&self, place: &Place) -> bool {
         let whole = self.get(place);
-        (self.0.iter()).any(|(p, &init)| p != place && within(p, place) && init != whole)
+        (self.places.iter()).any(|(p, &init)| p != place && within(p, place) && init != whole)
     }
 
     fn join(&mut self, other: &State) -> bool {
-        let keys: Vec<Place> = self.0.keys().chain(other.0.keys()).cloned().collect();
+        let keys: Vec<Place> = self.places.keys().chain(other.places.keys()).cloned().collect();
         let mut joined = BTreeMap::new();
         for key in keys {
             let (a, b) = (self.get(&key), other.get(&key));
             joined.insert(key, if a == b { a } else { Init::Maybe });
         }
-        let changed = joined != self.0;
-        self.0 = joined;
+        let changed = joined != self.places;
+        self.places = joined;
         changed
     }
 
@@ -140,8 +155,12 @@ impl FnBuilder<'_, '_> {
 
     pub(super) fn elaborate_drops(&mut self, body: &mut Body) {
         self.drop_temps_at_returns(body);
+        let dropped = (body.locals.iter_with_ids())
+            .filter(|(_, decl)| self.l.drop_glue(decl.ty).is_some())
+            .map(|(id, _)| id)
+            .collect();
         // Parameters are there on entry, and nothing else.
-        let mut start = State(BTreeMap::new());
+        let mut start = State::new(Rc::new(dropped));
         for arg in body.args() {
             start.set(&Place::local(arg), Init::Yes);
         }
