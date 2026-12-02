@@ -6,7 +6,7 @@ use som_base::{Fix, Message, msg};
 
 use crate::facts::{Compare, Cond, Term, Value};
 use crate::{Place, ProveError, Prover, as_is};
-use som_typeck::Ty;
+use som_typeck::{CastSite, Ty};
 
 /// The least and most something is known to be, where either is.
 type Known = (Option<i128>, Option<i128>);
@@ -213,6 +213,102 @@ impl Prover<'_> {
             span: self.ast.exprs.span(divisor).clone(),
             fix,
         });
+    }
+
+    /// `expr`, an integer used as another integer type, fits in it: every value it can be
+    /// is one of that type too.
+    pub(crate) fn check_int_conversion(&mut self, expr: Id<Expr>) {
+        let Some(to) = self.typed.int_conversion(expr) else {
+            return;
+        };
+        let Ty::Int(int) = *self.typed.ty(to) else {
+            return;
+        };
+        // As narrow as a pointer can be, so it fits on every target.
+        let (min, max) = match int.is_pointer_sized() {
+            true if int.is_signed() => (i32::MIN as i128, i32::MAX as i128),
+            true => (0, u32::MAX as i128),
+            false => (int.min(), int.max().min(i128::MAX as u128) as i128),
+        };
+        let Some((least, most)) = self.range_of(expr) else {
+            return;
+        };
+        if min <= least && most <= max {
+            return;
+        }
+        let text = self.ast.exprs.span(expr).get_text().to_string();
+        let ty = int.name().to_string();
+        let simple = text.chars().all(|c| c.is_alphanumeric() || "_.".contains(c));
+        let converted = match simple {
+            true => format!("{text} as {ty}"),
+            false => format!("({text}) as {ty}"),
+        };
+        let span = self.ast.exprs.span(expr).clone();
+        self.errors.push(ProveError::MaybeDoesNotFit {
+            value: text,
+            ty: ty.clone(),
+            least,
+            most,
+            never: most < min || least > max,
+            fix: Fix::replace(
+                msg!["convert it with ", code(format!("as {ty}")), ", which wraps"],
+                span.clone(),
+                converted,
+            ),
+            span,
+        });
+    }
+
+    /// Whether `as` conversion `cast`, where its type is expected anyway, converts nothing
+    /// that wouldn't be without it: of the same type already, or of an integer that would be
+    /// converted there. Into a distinct type, only a number written out or an operand is.
+    pub(crate) fn note_needless_cast(&mut self, cast: Id<Expr>) {
+        let Some(site) = self.typed.cast_site(cast) else {
+            return;
+        };
+        let Expr::Cast { value, .. } = self.ast.exprs[cast] else {
+            return;
+        };
+        let needless = self.converts_nothing(cast, value, site);
+        *self.needless_casts.entry(cast).or_insert(true) &= needless;
+    }
+
+    fn converts_nothing(&mut self, cast: Id<Expr>, value: Id<Expr>, site: CastSite) -> bool {
+        let (to, from) = (self.typed.expr(cast), self.typed.expr(value));
+        if to == from {
+            return true;
+        }
+        let (to_int, from_int) = (self.as_int(to), self.as_int(from));
+        let (&Ty::Int(int), &Ty::Int(from_ty)) = (self.typed.ty(to_int), self.typed.ty(from_int))
+        else {
+            return false;
+        };
+        let written = match self.ast.exprs[value] {
+            Expr::Int(_) => true,
+            Expr::Neg(inner) => matches!(self.ast.exprs[inner], Expr::Int(_)),
+            _ => false,
+        };
+        let from_distinct = from_int != from;
+        let into_distinct = to_int != to;
+        match site {
+            CastSite::Index => {}
+            // Operands are widened, never narrowed: the type has to say it fits.
+            CastSite::Operand if !written => return !from_distinct && from_ty.widens_to(int),
+            CastSite::Operand => {}
+            CastSite::Expected if written => {}
+            CastSite::Expected => {
+                if from_distinct || into_distinct {
+                    return false;
+                }
+            }
+        }
+        let (min, max) = match int.is_pointer_sized() {
+            true if int.is_signed() => (i32::MIN as i128, i32::MAX as i128),
+            true => (0, u32::MAX as i128),
+            false => (int.min(), int.max().min(i128::MAX as u128) as i128),
+        };
+        self.range_of(value)
+            .is_some_and(|(least, most)| min <= least && most <= max)
     }
 
     /// Whether `expr` is known not to be 0. Of `a if c else b`, each where it's chosen: `a`

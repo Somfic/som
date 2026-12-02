@@ -128,7 +128,11 @@ fn warnings(main: &Path) -> Vec<String> {
             Warning::Library(LibraryWarning::StructInHeader { name, imported, .. }) => {
                 format!("{} {name} as {imported}", w.kind())
             }
-            Warning::CouldBeConst(_) | Warning::Unavailable(_) | Warning::CantRun(_) => w.kind(),
+            Warning::CouldBeConst(_)
+            | Warning::Unavailable(_)
+            | Warning::CantRun(_)
+            | Warning::NeedlessCast(_)
+            | Warning::NeedlessParens(_) => w.kind(),
         })
         .collect()
 }

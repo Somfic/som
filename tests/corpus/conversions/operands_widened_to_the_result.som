@@ -1,0 +1,12 @@
+// expect: exit 52
+
+/// Arithmetic whose result is expected to be a wider type is done at that width: the bits a
+/// `u8` would lose aren't lost.
+fn main() -> i32 {
+    let high: u8 = 0x12;
+    let low: u8 = 0x34;
+    let address: u16 = high << 8 | low;
+    let sum: u16 = high + 0xFF;
+    // 0x1234 and 0x111
+    (address - 0x1200 + sum - 0x111) as i32
+}

@@ -187,6 +187,21 @@ impl IntTy {
         self.bits as u32
     }
 
+    /// Whether every value of this type is one of `to` too, on every target: `usize` counts as
+    /// 32 bits when converted to and 64 when converted from.
+    pub fn widens_to(self, to: IntTy) -> bool {
+        if self == to {
+            return true;
+        }
+        let from_bits = self.bits();
+        let to_bits = if to.pointer { 32 } else { to.bits() };
+        match (self.signed, to.signed) {
+            (false, false) | (true, true) => to_bits >= from_bits,
+            (false, true) => to_bits > from_bits,
+            (true, false) => false,
+        }
+    }
+
     /// Whether it's `usize` or `isize`, as wide as a pointer.
     pub fn is_pointer_sized(self) -> bool {
         self.pointer

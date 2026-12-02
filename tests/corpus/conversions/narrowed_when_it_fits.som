@@ -1,0 +1,16 @@
+// expect: exit 35
+
+/// An integer converts to a narrower type where every value it can be there fits.
+fn digit(n: u32) -> u8 = n % 10;
+
+fn main() -> i32 {
+    let total: u16 = 300;
+    let wrapped: u8 = total % 256;
+    let carry: u8 = if total > 255 1 else 0;
+    let keys = [0; 16];
+    let mut last: u4 = 0;
+    for i in 0 as usize..keys.len {
+        last = i;
+    }
+    (wrapped + carry + digit(1234) - last + 1) as i32
+}

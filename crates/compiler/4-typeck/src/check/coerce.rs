@@ -11,7 +11,7 @@ impl Checker<'_> {
     pub(super) fn expect(&mut self, expr: Id<Expr>, expected: TypeId, expected_from: Option<Span>) {
         self.hints.expected = Some(expected);
         let found = self.infer(expr);
-        if self.coerce(expr, expected, found) {
+        if self.coerce_declared(expr, expected, found) {
             return;
         }
         // A `string` where C needs a `cstr`: say why they differ.
@@ -41,6 +41,9 @@ impl Checker<'_> {
             return true;
         }
         let expected = self.u.shallow(expected);
+        if self.widens(expr, expected, found) {
+            return true;
+        }
         // A `&mut T` where a `&T` is expected: lent as `&*r`, which leaves `r` to use after.
         if let Ty::Ref {
             mutable: false,
@@ -137,6 +140,60 @@ impl Checker<'_> {
             }
         }
         false
+    }
+
+    /// `coerce`, and where a type is asked for (a `let`'s, a parameter's, what a function
+    /// gives), an integer of any other type, which the prover shows fits.
+    pub(super) fn coerce_declared(
+        &mut self,
+        expr: Id<Expr>,
+        expected: TypeId,
+        found: TypeId,
+    ) -> bool {
+        if matches!(self.ast.exprs[expr], Expr::Cast { .. })
+            && !matches!(self.u.shallow_ty(expected), Ty::Var(_))
+            && self.u.unify(expected, found).is_ok()
+        {
+            self.records.cast_sites.insert(expr, crate::CastSite::Expected);
+            return true;
+        }
+        if self.coerce(expr, expected, found) {
+            return true;
+        }
+        let expected = self.u.shallow(expected);
+        let ints = matches!(
+            (self.u.get(expected), self.u.shallow_ty(found)),
+            (Ty::Int(_), Ty::Int(_))
+        );
+        if ints {
+            self.records.int_conversions.insert(expr, expected);
+        }
+        ints
+    }
+
+    /// An integer where a wider integer type is expected, converted to it: every value fits.
+    /// A number written out takes a distinct type made like a number, as it would the type
+    /// itself: `let v: Value = 0`.
+    fn widens(&mut self, expr: Id<Expr>, expected: TypeId, found: TypeId) -> bool {
+        let literal = matches!(
+            self.u.var_kind(found),
+            Some(VarKind::Int | VarKind::Integer | VarKind::Float)
+        );
+        if literal
+            && let Some((_, _, inner)) = self.distinct_of(expected)
+            && matches!(self.u.shallow_ty(inner), Ty::Int(_) | Ty::Float(_))
+        {
+            return self.u.unify(found, inner).is_ok();
+        }
+        let (&Ty::Int(to), &Ty::Int(from)) = (self.u.get(expected), self.u.shallow_ty(found))
+        else {
+            return false;
+        };
+        if !from.widens_to(to) {
+            return false;
+        }
+        self.records.int_conversions.insert(expr, expected);
+        true
     }
 
     /// What function `def` takes and gives, with type arguments `args`: `fn(&i32) -> bool`.

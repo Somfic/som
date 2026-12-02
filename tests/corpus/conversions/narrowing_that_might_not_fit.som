@@ -1,0 +1,9 @@
+// expect: error MaybeDoesNotFit
+
+/// A narrower type than the value can need is an error: nothing's checked as the program
+/// runs. `as u8` wraps instead.
+fn main() -> i32 {
+    let total: u16 = 300;
+    let byte: u8 = total;
+    byte as i32
+}

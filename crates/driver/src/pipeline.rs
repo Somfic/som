@@ -82,6 +82,9 @@ impl<'a> Passes<'a> {
         let left_out = targets::check_left_out(&ast, checking);
         self.warnings
             .extend(left_out.into_iter().map(Warning::Unavailable));
+        let parens = som_parser::needless_parens(&ast);
+        self.warnings
+            .extend(parens.into_iter().map(Warning::NeedlessParens));
         // What's checked now: the program, and the standard library with it unless it was
         // checked before.
         let from = self.library.map_or(0, |_| ast.unit);
@@ -131,7 +134,8 @@ impl<'a> Passes<'a> {
         let Front {
             ast, names, typed, ..
         } = front;
-        let proved = time("prove", || som_prove::prove(ast, names, typed));
+        let (proved, needless) = time("prove", || som_prove::prove_with_casts(ast, names, typed));
+        self.warnings.extend(needless.into_iter().map(Warning::NeedlessCast));
         self.report(proved.into_iter().map(Error::Prove))?;
         if !self.errors.is_empty() {
             return Ok(None);

@@ -16,6 +16,10 @@ impl FnBuilder<'_, '_> {
             let ty = self.used_ty(expr);
             return self.temp_read(ty, rvalue, self.span(expr));
         }
+        if let Some(to) = typed.int_conversion(expr) {
+            let value = self.operand_unwrapped(expr);
+            return self.int_converted(expr, value, to);
+        }
         if let Some((method, type_args)) = typed.conversion(expr) {
             return self.convert(expr, method, type_args.to_vec());
         }
@@ -85,7 +89,11 @@ impl FnBuilder<'_, '_> {
                 };
                 (place, to) = (place.project(Projection::Deref), inner);
             }
-            return self.read(place, to);
+            let value = self.read(place, to);
+            return match self.typed.int_conversion(expr) {
+                Some(int) => self.int_converted(expr, value, int),
+                None => value,
+            };
         }
         if !self.is_enum(ty) {
             return self.operand(expr);
@@ -94,6 +102,13 @@ impl FnBuilder<'_, '_> {
         // Makes sure the enum's copy, and so its tag, exists.
         self.place_ty(&tag);
         Operand::Copy(tag)
+    }
+
+    /// Integer `value` of `expr` as the wider or narrower integer type `to` it's used as.
+    fn int_converted(&mut self, expr: Id<Expr>, value: Operand, to: som_typeck::TypeId) -> Operand {
+        let ty = self.ty(to);
+        let cast = Rvalue::Cast { operand: value, ty };
+        self.temp_read(ty, cast, self.span(expr))
     }
 
     pub(super) fn is_enum(&self, ty: TypeId) -> bool {
@@ -119,7 +134,8 @@ impl FnBuilder<'_, '_> {
 
     fn rvalue_not_ok_wrapped(&mut self, expr: Id<Expr>) -> Rvalue {
         let typed = self.typed.clone();
-        if typed.conversion(expr).is_some()
+        if typed.int_conversion(expr).is_some()
+            || typed.conversion(expr).is_some()
             || typed.is_fn_pointer(expr)
             || typed.made_dyn(expr).is_some()
         {
@@ -177,6 +193,10 @@ impl FnBuilder<'_, '_> {
     /// `expr`'s operand as made where it's used, but not held in a `T!`.
     fn operand_not_ok_wrapped(&mut self, expr: Id<Expr>) -> Operand {
         let typed = self.typed.clone();
+        if let Some(to) = typed.int_conversion(expr) {
+            let value = self.operand_unwrapped(expr);
+            return self.int_converted(expr, value, to);
+        }
         if let Some((method, type_args)) = typed.conversion(expr) {
             return self.convert(expr, method, type_args.to_vec());
         }
@@ -212,6 +232,9 @@ impl FnBuilder<'_, '_> {
         }
         if let Some(dyn_ty) = self.typed.made_dyn(expr) {
             return self.ty(dyn_ty);
+        }
+        if let Some(int) = self.typed.int_conversion(expr) {
+            return self.ty(int);
         }
         let ty = match self.typed.sliced_to(expr) {
             Some(slice) => self.ty(slice),

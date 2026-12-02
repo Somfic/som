@@ -49,6 +49,19 @@ pub enum ProveError {
         span: Span,
         fix: Option<Fix>,
     },
+    /// An integer used as a narrower integer type, `let b: u8 = n`, that isn't known to fit.
+    MaybeDoesNotFit {
+        /// It as written, and the type it's used as.
+        value: String,
+        ty: String,
+        /// The least and most it's known to be.
+        least: i128,
+        most: i128,
+        /// No value it can be fits, rather than not every one known to.
+        never: bool,
+        span: Span,
+        fix: Fix,
+    },
     /// `@fact .len <= .mem.capacity` not known to hold where a method changing one ends, or
     /// of one being `made`.
     InvariantBroken {
@@ -85,6 +98,7 @@ impl ProveError {
             | ProveError::InvariantBroken { span, .. }
             | ProveError::EnsuresUnmet { span, .. }
             | ProveError::MaybeZeroDivisor { span, .. }
+            | ProveError::MaybeDoesNotFit { span, .. }
             | ProveError::UnfollowedWhere { span }
             | ProveError::WhereOnImpl { span, .. } => span,
         }
@@ -198,6 +212,32 @@ impl ProveError {
                     ]),
                 }
             }
+            ProveError::MaybeDoesNotFit {
+                value,
+                ty,
+                least,
+                most,
+                never,
+                span,
+                fix,
+            } => Diagnostic::error(match never {
+                true => msg![code(value.clone()), " never fits in a ", code(ty.clone())],
+                false => msg![code(value.clone()), " might not fit in a ", code(ty.clone())],
+            })
+            .with_label(Label::primary(
+                span.clone(),
+                match least == most {
+                    true => msg!["this is ", least.to_string()],
+                    false => msg!["this is from ", least.to_string(), " to ", most.to_string()],
+                },
+            ))
+            .with_hint(msg![
+                "it's used as a ",
+                code(ty.clone()),
+                " here, and nothing is checked as the program runs, so every value it can be \
+                 has to fit"
+            ])
+            .with_fix(fix.clone()),
             ProveError::EnsuresUnmet {
                 condition,
                 reason,

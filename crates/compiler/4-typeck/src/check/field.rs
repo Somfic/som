@@ -265,6 +265,9 @@ impl Checker<'_> {
             let index_ty = self.u.fresh(VarKind::Integer);
             self.hints.expected = Some(index_ty);
             let found = self.infer(index);
+            if matches!(self.ast.exprs[index], Expr::Cast { .. }) {
+                self.records.cast_sites.insert(index, crate::CastSite::Index);
+            }
             let distinct_integer = self
                 .distinct_of(found)
                 .is_some_and(|(_, _, inner)| matches!(self.u.shallow_ty(inner), Ty::Int(_)));

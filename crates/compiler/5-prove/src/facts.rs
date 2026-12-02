@@ -234,6 +234,9 @@ pub struct Facts<P> {
     learned: usize,
     /// Places never below 0: unsigned integers.
     unsigned: Vec<P>,
+    /// Places never past the least and most their integer type holds: a `u4` is never above
+    /// 15, whatever's learned or forgotten.
+    limits: Vec<(P, i128, i128)>,
 }
 
 impl<P> Default for Facts<P> {
@@ -242,6 +245,7 @@ impl<P> Default for Facts<P> {
             facts: Vec::new(),
             learned: 0,
             unsigned: Vec::new(),
+            limits: Vec::new(),
         }
     }
 }
@@ -281,6 +285,7 @@ impl<P: Clone + PartialEq> Facts<P> {
             .collect();
         self.facts = kept;
         self.unsigned.retain(|p| other.unsigned.contains(p));
+        self.limits.retain(|l| other.limits.contains(l));
         self.learned = self.learned.max(other.learned);
     }
 
@@ -366,6 +371,13 @@ impl<P: Clone + PartialEq> Facts<P> {
     pub fn unsigned(&mut self, place: P) {
         if !self.unsigned.contains(&place) {
             self.unsigned.push(place);
+        }
+    }
+
+    /// `place` is never below `min` nor above `max`, whatever's learned or forgotten.
+    pub fn limits(&mut self, place: P, min: i128, max: i128) {
+        if !self.limits.iter().any(|(p, ..)| *p == place) {
+            self.limits.push((place, min, max));
         }
     }
 
@@ -512,6 +524,12 @@ impl<P: Clone + PartialEq> Facts<P> {
             };
             if at_least_zero {
                 edges.push((zero, i, 0));
+            }
+            if let Term::Place(p) = t
+                && let Some(&(_, min, max)) = self.limits.iter().find(|(l, ..)| l == p)
+            {
+                edges.push((i, zero, max));
+                edges.push((zero, i, -min));
             }
         }
         // Shortest chains from `a`, by Bellman-Ford: still shortening after a round per

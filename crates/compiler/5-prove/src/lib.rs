@@ -31,6 +31,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 pub fn prove(ast: &Ast, names: &Names, typed: &Typed) -> Vec<ProveError> {
+    prove_with_casts(ast, names, typed).0
+}
+
+/// `prove`, and where each `as` conversion is that converts nothing that wouldn't be
+/// without it: ` as u16` of `let wide: u16 = byte as u16`.
+pub fn prove_with_casts(ast: &Ast, names: &Names, typed: &Typed) -> (Vec<ProveError>, Vec<Span>) {
     let mut prover = Prover::new(ast, names, typed, HashMap::new());
     // The standard library was proven when it was checked on its own.
     let own = |id: Id<Func>| !ast.is_precompiled(names.def(names.func(id)).module);
@@ -67,7 +73,20 @@ pub fn prove(ast: &Ast, names: &Names, typed: &Typed) -> Vec<ProveError> {
             prover.expr(constant.value);
         }
     }
-    prover.errors
+    let mut needless: Vec<Span> = (prover.needless_casts.iter())
+        .filter(|&(_, &needless)| needless)
+        .filter_map(|(&cast, _)| as_part(ast.exprs.span(cast)))
+        .collect();
+    needless.sort_by_key(|span| (span.source.identifier().to_string(), span.start_offset));
+    (prover.errors, needless)
+}
+
+/// The ` as T` of conversion `cast`.
+fn as_part(cast: &Span) -> Option<Span> {
+    let at = cast.get_text().rfind(" as ")?;
+    let start = cast.start_offset + at;
+    let end = cast.start_offset + cast.length;
+    Some(Span::from_range(start..end, cast.source.clone()))
 }
 
 /// Proves one instance of function `func`, checked for that instance (`typed`), its generic
@@ -169,6 +188,8 @@ struct Prover<'a> {
     typed: &'a Typed,
     facts: Facts<Place>,
     errors: Vec<ProveError>,
+    /// Each `as` conversion gone through → whether it converted nothing, every time it was.
+    needless_casts: HashMap<Id<Expr>, bool>,
     /// The statements being gone through, innermost last: where a fix puts a check.
     within: Vec<Within>,
     /// Proving one instance: the numbers its generic value parameters stand for.
@@ -220,6 +241,7 @@ impl<'a> Prover<'a> {
             typed,
             facts: Facts::default(),
             errors: Vec::new(),
+            needless_casts: HashMap::new(),
             within: Vec::new(),
             bound,
             impl_block: None,

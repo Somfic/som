@@ -264,6 +264,12 @@ pub(crate) struct Records {
     /// Operands read through the references they are, with how many: `self * self` of a
     /// `&i32` through one, `x % 2` of a `&&i32` through two.
     pub(crate) read_through: HashMap<Id<Expr>, usize>,
+    /// Integers used where another integer type is expected → that type: `a` in
+    /// `let b: u16 = a` of a `u8`. One that may not fit is for the prover to show does.
+    pub(crate) int_conversions: HashMap<Id<Expr>, TypeId>,
+    /// `as` conversions where what they convert to is what's expected anyway → where. The
+    /// prover says which convert nothing that wouldn't be without them.
+    pub(crate) cast_sites: HashMap<Id<Expr>, CastSite>,
     /// `#T`s read through to what they share: `node` in `node.value`, a `&T` from its `get`.
     pub(crate) shared: HashSet<Id<Expr>>,
     /// Places read through extra references for a field or method: `n` in `n.len` of a
@@ -288,6 +294,20 @@ pub(crate) struct Records {
     pub(crate) chosen_matches: HashMap<Id<Expr>, Id<Expr>>,
     pub(crate) array_methods: HashMap<Id<Expr>, ArrayMethod>,
     pub(crate) pointer_methods: HashMap<Id<Expr>, PointerMethod>,
+}
+
+/// Where an `as` conversion is whose type is expected there anyway, which says what it
+/// could be left out of.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Debug)]
+pub enum CastSite {
+    /// Where a type is asked for: a `let`'s, a parameter's, what a function gives. An
+    /// integer that fits would be converted.
+    Expected,
+    /// An index, which any integer that fits would do as, a distinct one too.
+    Index,
+    /// An operand of arithmetic, whose other operand is of its type: an integer of a type
+    /// whose every value is one of it would be widened.
+    Operand,
 }
 
 /// A field every variant of an enum has, by the same name and type. It's reached without a
@@ -713,6 +733,16 @@ impl Typed {
     /// How many references operand `expr` is read through: 0 if it's used as it is.
     pub fn read_through(&self, expr: Id<Expr>) -> usize {
         self.records.read_through.get(&expr).copied().unwrap_or(0)
+    }
+
+    /// Where `as` conversion `expr` is, if its type is expected there anyway.
+    pub fn cast_site(&self, expr: Id<Expr>) -> Option<CastSite> {
+        self.records.cast_sites.get(&expr).copied()
+    }
+
+    /// The integer type `expr` is converted to where it's used, if another than its own.
+    pub fn int_conversion(&self, expr: Id<Expr>) -> Option<TypeId> {
+        self.records.int_conversions.get(&expr).copied()
     }
 
     /// `expr`, a `#T`, is read through to what it shares (`node` in `node.value`), as the

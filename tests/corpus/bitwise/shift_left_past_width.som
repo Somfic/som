@@ -4,5 +4,6 @@
 /// to a type with room first, `(nibble as u16) << 8`.
 fn main() -> u16 {
     let nibble: u8 = 0xA;
-    nibble << 8
+    let shifted = nibble << 8;
+    shifted as u16
 }

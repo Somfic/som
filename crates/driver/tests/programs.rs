@@ -93,6 +93,66 @@ fn an_editor_works_out_constants_used_in_types() {
     assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
 }
 
+/// The ` as T`s an editor shows faded: each converts nothing that wouldn't be without it.
+fn needless_casts(source: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.som");
+    std::fs::write(&file, source).unwrap();
+    let analysis = analyze(&program_root(&file), &Options::default());
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    (analysis.warnings.iter())
+        .filter_map(|w| match w {
+            som_driver::Warning::NeedlessCast(span) => {
+                let line = span.start.line;
+                Some(format!("{line}:{}", span.get_text()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn casts_that_convert_nothing_are_needless() {
+    let casts = needless_casts(
+        "type Value = distinct u8;\n\
+         fn take(n: u16) -> u16 = n;\n\
+         fn main() -> i32 {\n\
+             let byte: u8 = 200;\n\
+             let total: u16 = 300;\n\
+             let mut registers = [0 as Value; 4];\n\
+             registers[1] = 3 as Value;\n\
+             let wide: u16 = byte as u16;\n\
+             let sum: u16 = byte as u16 + byte as u16;\n\
+             let low: u8 = (total % 256) as u8;\n\
+             let kept = byte as u16;\n\
+             let wrapped: u8 = total as u8;\n\
+             let index = 2 as u4;\n\
+             let value = registers[index as usize];\n\
+             take(byte as u16) as i32 + wide as i32 + sum as i32 + low as i32 + kept as i32 + wrapped as i32 + value as u8 as i32\n\
+         }\n",
+    );
+    assert_eq!(
+        casts,
+        [
+            "7: as Value",
+            "8: as u16",
+            "9: as u16",
+            "9: as u16",
+            "10: as u8",
+            "14: as usize",
+            "15: as u16",
+            // Each widened to the `i32` the function gives anyway.
+            "15: as i32",
+            "15: as i32",
+            "15: as i32",
+            "15: as i32",
+            "15: as i32",
+            "15: as i32",
+            "15: as i32",
+        ]
+    );
+}
+
 /// The hints an editor gets for calls that could be worked out while compiling.
 fn could_be_const(source: &str) -> Vec<(String, Option<String>, String)> {
     let dir = tempfile::tempdir().unwrap();
@@ -166,4 +226,54 @@ fn calls_that_change_little_or_arent_known_are_not_hinted() {
          return count_primes(5) + count_primes(n) + of(3);\n}}\n"
     ));
     assert_eq!(hints, []);
+}
+
+/// The parentheses an editor shows faded, each group as written.
+fn needless_parens(source: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.som");
+    std::fs::write(&file, source).unwrap();
+    let analysis = analyze(&program_root(&file), &Options::default());
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    (analysis.warnings.iter())
+        .filter_map(|w| match w {
+            som_driver::Warning::NeedlessParens(group) => Some(group.get_text().to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn parentheses_that_change_nothing_are_needless() {
+    let parens = needless_parens(
+        "struct P { x: i32 }\n\
+         fn main() -> i32 {\n\
+             let a = 6;\n\
+             let b = 7;\n\
+             let byte: u8 = 3;\n\
+             let p = P { x: 1 };\n\
+             let sum = (a * b) + (a);\n\
+             let kept = (a + b) * 2 - (a - b) - -(-a);\n\
+             let shifted = (byte as u16) << 8 | (byte as u16);\n\
+             let wrapped = (sum % 256) as u8;\n\
+             let doubled = ((a));\n\
+             if (a < b) { return (p.x); }\n\
+             if (P { x: 1 }).x == 1 { return (5).abs(); }\n\
+             (sum + kept + shifted as i32 + wrapped as i32 + doubled)\n\
+         }\n",
+    );
+    assert_eq!(
+        parens,
+        [
+            "(a * b)",
+            "(a)",
+            "(byte as u16)",
+            "(byte as u16)",
+            "((a))",
+            "(a)",
+            "(a < b)",
+            "(p.x)",
+            "(sum + kept + shifted as i32 + wrapped as i32 + doubled)",
+        ]
+    );
 }

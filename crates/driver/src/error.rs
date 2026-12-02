@@ -89,6 +89,12 @@ pub enum Warning {
     /// What only stops it running on some other system than the one it's compiled for.
     Unavailable(crate::targets::Unavailable),
     CantRun(crate::targets::CantRun),
+    /// ` as u16` of `let wide: u16 = byte as u16`: it would be converted without it. Shown
+    /// faded in an editor, not said when compiling.
+    NeedlessCast(som_base::Span),
+    /// `(a * b) + c`: parentheses, the whole group, that change nothing about how it reads.
+    /// Likewise only shown faded.
+    NeedlessParens(som_base::Span),
 }
 
 impl Warning {
@@ -99,6 +105,8 @@ impl Warning {
             Warning::CouldBeConst(w) => format!("{w:?}"),
             Warning::Unavailable(w) => format!("{w:?}"),
             Warning::CantRun(w) => format!("{w:?}"),
+            Warning::NeedlessCast(_) => "NeedlessCast".to_string(),
+            Warning::NeedlessParens(_) => "NeedlessParens".to_string(),
         };
         variant_name(&debug)
     }
@@ -109,8 +117,56 @@ impl Warning {
             Warning::CouldBeConst(w) => could_be_const_diagnostic(w),
             Warning::Unavailable(w) => as_warning(w.to_diagnostic()),
             Warning::CantRun(w) => as_warning(w.to_diagnostic()),
+            Warning::NeedlessCast(span) => Diagnostic::hint("this conversion isn't needed")
+                .with_label(Label::primary(
+                    span.clone(),
+                    "it's converted without it, and every value it can be fits",
+                ))
+                .with_fix(Fix::replace(
+                    msg!["remove ", code(span.get_text().trim().to_string())],
+                    span.clone(),
+                    String::new(),
+                )),
+            Warning::NeedlessParens(group) => {
+                let (open, close) = parens_of(group);
+                Diagnostic::hint("these parentheses aren't needed")
+                    .with_label(Label::primary(open.clone(), "it reads the same without them"))
+                    .with_label(Label::secondary(close.clone(), ""))
+                    .with_fix(Fix {
+                        title: msg!["remove the parentheses"],
+                        edits: vec![(open, String::new()), (close, String::new())],
+                    })
+            }
         }
     }
+
+    /// What an editor shows faded: the ` as T` of a cast, or both parentheses.
+    pub fn faded(&self) -> Vec<som_base::Span> {
+        match self {
+            Warning::NeedlessCast(span) => vec![span.clone()],
+            Warning::NeedlessParens(group) => {
+                let (open, close) = parens_of(group);
+                vec![open, close]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Only an editor shows it, as code that does nothing.
+    pub fn is_needless(&self) -> bool {
+        matches!(self, Warning::NeedlessCast(_) | Warning::NeedlessParens(_))
+    }
+}
+
+/// The `(` and `)` of `group`.
+fn parens_of(group: &som_base::Span) -> (som_base::Span, som_base::Span) {
+    let start = group.start_offset;
+    let end = start + group.length;
+    let source = group.source.clone();
+    (
+        som_base::Span::from_range(start..start + 1, source.clone()),
+        som_base::Span::from_range(end - 1..end, source),
+    )
 }
 
 fn as_warning(mut diagnostic: Diagnostic) -> Diagnostic {

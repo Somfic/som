@@ -521,7 +521,7 @@ impl Checker<'_> {
                 return;
             }
         }
-        if !self.coerce(body, ret, body_ty) {
+        if !self.coerce_declared(body, ret, body_ty) {
             // Point at the value the body produces, not the whole block.
             let at = match &self.ast.exprs[body] {
                 Expr::Block {

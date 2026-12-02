@@ -960,7 +960,7 @@ fn compile(
             return None;
         }
     };
-    for warning in &checked.warnings {
+    for warning in checked.warnings.iter().filter(|w| !w.is_needless()) {
         ui::diagnostic(&warning.to_diagnostic());
     }
     for e in emits {
@@ -1066,7 +1066,7 @@ fn write(emit: &Emit, output: &Path, contents: &str) -> bool {
 /// A program's errors, then a summary like rustc's.
 fn report(path: &Path, failed: Failed) {
     let Failed { errors, warnings } = failed;
-    for warning in &warnings {
+    for warning in warnings.iter().filter(|w| !w.is_needless()) {
         ui::diagnostic(&warning.to_diagnostic());
     }
     for error in &errors {

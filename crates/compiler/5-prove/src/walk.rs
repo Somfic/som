@@ -648,6 +648,12 @@ impl Prover<'_> {
     }
 
     pub(crate) fn expr(&mut self, id: Id<Expr>) {
+        self.expr_unconverted(id);
+        self.check_int_conversion(id);
+        self.note_needless_cast(id);
+    }
+
+    fn expr_unconverted(&mut self, id: Id<Expr>) {
         match &self.ast.exprs[id] {
             Expr::Fail(message) | Expr::Raise(message) | Expr::Propagate(message) => {
                 self.expr(*message)

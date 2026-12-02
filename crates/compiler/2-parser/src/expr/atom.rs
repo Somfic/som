@@ -116,6 +116,8 @@ impl Parser<'_> {
                 // `(a, b)`: a tuple. `(a)` is `a`.
                 if !self.eat(TokenKind::Comma) {
                     self.expect(TokenKind::CloseParen, "closing parenthesis")?;
+                    let group = self.span_from(&start);
+                    self.ast.parens.entry(inner).or_default().push(group);
                     return Some(inner);
                 }
                 let rest = self.nested(|p| p.parse_comma_list(TokenKind::CloseParen, |p| p.parse_expr()))?;

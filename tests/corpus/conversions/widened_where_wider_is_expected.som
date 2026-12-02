@@ -1,0 +1,15 @@
+// expect: exit 44
+
+/// An integer converts where a type holding every value it can be is expected: a `u8` to a
+/// `u16`, an `i32`, a `usize`.
+fn twice(n: i32) -> i32 { n * 2 }
+
+fn main() -> i32 {
+    let byte: u8 = 200;
+    let wide: u16 = byte;
+    let at: usize = byte;
+    let count = twice(byte);
+    // Of two integer types, the narrower is made the wider.
+    let sum = wide + byte;
+    (count - sum as i32 + at as i32 - 156) as i32
+}

@@ -129,11 +129,18 @@ impl Prover<'_> {
             }
             _ => return None,
         };
-        if self.is_unsigned(expr)
-            && value.minus == Term::Zero
+        if value.minus == Term::Zero
             && let Term::Place(place) = &value.term
         {
-            self.facts.unsigned(place.clone());
+            if self.is_unsigned(expr) {
+                self.facts.unsigned(place.clone());
+            }
+            // Narrow enough that knowing it says something: `u4`, `u8`, `i16`.
+            if let Some((min, max)) = self.int_limits(expr)
+                && max < u32::MAX as i128
+            {
+                self.facts.limits(place.clone(), min, max);
+            }
         }
         Some((value, Vec::new()))
     }

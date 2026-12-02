@@ -112,6 +112,9 @@ impl Checker<'_> {
     ) -> TypeId {
         let error = self.u.table.error;
         let bool = self.u.table.bool;
+        let widen_to = self.hints.expected_here.filter(|&ty| {
+            op.is_arithmetic() && matches!(self.u.shallow_ty(ty), Ty::Int(_))
+        });
         // `x == none` and `x != none` ask whether `x` holds a value.
         let against_none = matches!(op, BinOp::Equals | BinOp::NotEquals)
             && (matches!(self.ast.exprs[lhs], Expr::None)
@@ -119,7 +122,10 @@ impl Checker<'_> {
         let (lhs_ty, rhs_ty) = if against_none {
             (self.infer_optional(lhs), self.infer_optional(rhs))
         } else {
-            (self.infer(lhs), self.infer(rhs))
+            let shift = matches!(op, BinOp::ShiftLeft | BinOp::ShiftRight);
+            let lhs_ty = self.infer_widened(lhs, widen_to);
+            let rhs_ty = self.infer_widened(rhs, widen_to.filter(|_| !shift));
+            (lhs_ty, rhs_ty)
         };
         // `name + "!"`: text in quotes is a `string`, with its operators.
         self.text_as_string(lhs_ty);
@@ -166,7 +172,84 @@ impl Checker<'_> {
         }
         let lhs_ty = self.through_reference(lhs, lhs_ty);
         let rhs_ty = self.through_reference(rhs, rhs_ty);
+        let (lhs_ty, rhs_ty) = self.widen_operands(op, (lhs, lhs_ty), (rhs, rhs_ty), widen_to);
         self.binary(id, op, lhs_ty, rhs_ty)
+    }
+
+    /// Operand `expr` of arithmetic whose result is expected to be `widen_to`: arithmetic
+    /// inside it is done at that width too, so `byte << 8 | low` of `u8`s, where a `u16` is
+    /// expected, keeps the bits shifted out of a `u8`.
+    fn infer_widened(&mut self, expr: Id<Expr>, widen_to: Option<TypeId>) -> TypeId {
+        if let Expr::Binary { op, .. } = self.ast.exprs[expr]
+            && op.is_arithmetic()
+        {
+            self.hints.expected = widen_to;
+        }
+        self.infer(expr)
+    }
+
+    /// `a + b as u16` of a `u16` `a`: a conversion of one operand to the other's type, which
+    /// widening might make needless. Not of both: without both, neither would be widened.
+    pub(super) fn note_operand_casts(
+        &mut self,
+        lhs: Id<Expr>,
+        lhs_ty: TypeId,
+        rhs: Id<Expr>,
+        rhs_ty: TypeId,
+    ) {
+        let cast = |c: &Self, e: Id<Expr>| matches!(c.ast.exprs[e], Expr::Cast { .. });
+        if cast(self, lhs) == cast(self, rhs) || self.u.shallow(lhs_ty) != self.u.shallow(rhs_ty) {
+            return;
+        }
+        let side = if cast(self, lhs) { lhs } else { rhs };
+        self.records.cast_sites.insert(side, crate::CastSite::Operand);
+    }
+
+    /// Integer operands of other types made one: each made `widen_to`, what the result is
+    /// expected to be, where it's wider; then the narrower of the two made the wider. The
+    /// amount a value is shifted by stays as it is.
+    fn widen_operands(
+        &mut self,
+        op: BinOp,
+        (lhs, mut lhs_ty): (Id<Expr>, TypeId),
+        (rhs, mut rhs_ty): (Id<Expr>, TypeId),
+        widen_to: Option<TypeId>,
+    ) -> (TypeId, TypeId) {
+        let int = |c: &Self, ty: TypeId| match c.u.shallow_ty(ty) {
+            Ty::Int(int) => Some(*int),
+            _ => None,
+        };
+        let shift = matches!(op, BinOp::ShiftLeft | BinOp::ShiftRight);
+        let widen = |c: &mut Self, expr: Id<Expr>, ty: &mut TypeId, to: TypeId| {
+            if let (Some(from), Some(wide)) = (int(c, *ty), int(c, to))
+                && from != wide
+                && from.widens_to(wide)
+            {
+                let to = c.u.shallow(to);
+                c.records.int_conversions.insert(expr, to);
+                *ty = to;
+            }
+        };
+        if let Some(to) = widen_to {
+            for (side, ty) in [(lhs, lhs_ty), (rhs, rhs_ty)].into_iter().take(if shift { 1 } else { 2 }) {
+                if matches!(self.ast.exprs[side], Expr::Cast { .. })
+                    && self.u.shallow(ty) == self.u.shallow(to)
+                {
+                    self.records.cast_sites.insert(side, crate::CastSite::Operand);
+                }
+            }
+            widen(self, lhs, &mut lhs_ty, to);
+            if !shift {
+                widen(self, rhs, &mut rhs_ty, to);
+            }
+        }
+        if !shift && !matches!(op, BinOp::And | BinOp::Or) {
+            self.note_operand_casts(lhs, lhs_ty, rhs, rhs_ty);
+            let (l, r) = (lhs_ty, rhs_ty);
+            widen(self, lhs, &mut lhs_ty, r);
+            widen(self, rhs, &mut rhs_ty, l);
+        }
+        (lhs_ty, rhs_ty)
     }
 
     pub(super) fn infer_bit_not(&mut self, id: Id<Expr>, inner: Id<Expr>) -> TypeId {

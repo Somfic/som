@@ -103,10 +103,38 @@ impl Checker<'_> {
                     None => None,
                 }
             };
-        let (Some(l), Some(r)) = (as_inner(self, lhs, left), as_inner(self, rhs, right)) else {
+        let (Some(mut l), Some(mut r)) = (as_inner(self, lhs, left), as_inner(self, rhs, right))
+        else {
             self.invalid_operands(id, op, lhs, rhs);
             return Some(self.u.table.error);
         };
+        // `address + offset` of a `u12` address and a `u8` offset: the offset widened.
+        if let Expr::Binary {
+            lhs: left_expr,
+            rhs: right_expr,
+            ..
+        } = self.ast.exprs[id]
+            && !matches!(op, BinOp::ShiftLeft | BinOp::ShiftRight)
+        {
+            self.note_operand_casts(left_expr, lhs, right_expr, rhs);
+            let int = |c: &Self, t: TypeId| match c.u.shallow_ty(t) {
+                Ty::Int(int) => Some(*int),
+                _ => None,
+            };
+            if let (Some(a), Some(b)) = (int(self, l), int(self, r))
+                && a != b
+            {
+                if a.widens_to(b) {
+                    let to = self.u.shallow(r);
+                    self.records.int_conversions.insert(left_expr, to);
+                    l = to;
+                } else if b.widens_to(a) {
+                    let to = self.u.shallow(l);
+                    self.records.int_conversions.insert(right_expr, to);
+                    r = to;
+                }
+            }
+        }
         let result = self.binary(id, op, l, r);
         let inner_norm = self.u.normalize(inner);
         let result_norm = self.u.normalize(result);

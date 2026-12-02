@@ -717,7 +717,7 @@ impl Checker<'_> {
                 self.expect(arg, param, from);
                 continue;
             }
-            if !self.coerce(arg, param, ty) {
+            if !self.coerce_declared(arg, param, ty) {
                 let declared = &self.ast.funcs[func].params[i + 1];
                 let from = declared.ty.map(|t| self.ast.types.span(t).clone());
                 self.mismatch_at(arg, param, ty, from);

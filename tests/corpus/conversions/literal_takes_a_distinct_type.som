@@ -1,0 +1,12 @@
+// expect: exit 7
+
+/// A number written out takes a distinct type made like a number, as it would that type.
+type Value = distinct u8;
+
+fn main() -> i32 {
+    let mut registers = [0 as Value; 4];
+    registers[1] = 3;
+    let four: Value = 4;
+    registers[2] = four;
+    (registers[1] + registers[2]) as u8 as i32
+}

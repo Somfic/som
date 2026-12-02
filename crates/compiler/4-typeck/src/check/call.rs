@@ -608,7 +608,7 @@ impl Checker<'_> {
                 self.expect(arg, param, from);
                 continue;
             }
-            if !self.coerce(arg, param, ty) {
+            if !self.coerce_declared(arg, param, ty) {
                 self.mismatch_at(arg, param, ty, from);
             }
         }

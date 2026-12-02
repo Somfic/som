@@ -397,10 +397,23 @@ fn diagnostics_by_file(
 ) -> HashMap<String, Vec<Diagnostic>> {
     let mut by_file: HashMap<String, Vec<Diagnostic>> =
         files.iter().map(|f| (f.clone(), Vec::new())).collect();
-    let diagnostics = (analysis.warnings.iter().map(|w| w.to_diagnostic()))
-        .chain(analysis.errors.iter().map(|e| e.to_diagnostic()));
-    for diagnostic in diagnostics {
+    let diagnostics = (analysis.warnings.iter().map(|w| (w.to_diagnostic(), w.faded())))
+        .chain(analysis.errors.iter().map(|e| (e.to_diagnostic(), Vec::new())));
+    for (diagnostic, faded) in diagnostics {
         match convert::som_diagnostic_to_lsp(&diagnostic) {
+            // Shown faded, as code that does nothing: the diagnostic alone, without its hints,
+            // on each part that does nothing.
+            Some((file, diagnostics)) if !faded.is_empty() => {
+                let first = diagnostics.into_iter().next();
+                let parts = first.into_iter().flat_map(|d| {
+                    faded.iter().map(move |span| Diagnostic {
+                        range: convert::span_to_range(span),
+                        tags: Some(vec![DiagnosticTag::UNNECESSARY]),
+                        ..d.clone()
+                    })
+                });
+                by_file.entry(file).or_default().extend(parts);
+            }
             Some((file, diagnostics)) => by_file.entry(file).or_default().extend(diagnostics),
             // Errors without a place, like an unreadable file, go on the file that was opened.
             None => by_file
