@@ -21,13 +21,13 @@ mod fn rows(hires: bool) -> usize {
 /// Phosphor lights almost at once, and fades out slowly: how far a pixel goes toward what
 /// it's becoming each frame.
 @const PHOSPHOR_RISE = 0.8;
-@const PHOSPHOR_FADE = 0.1;
+@const PHOSPHOR_FADE = 0.2;
 
 /// Burn-in: what's lit long enough leaves a mark that stays a while after it's gone. Worked
 /// out every `BURN_EVERY` frames: how far `burn` goes toward what's lit then, while it's
 /// burning in (a minute or so for a pixel that stays lit) and while it's fading (a few).
 @const BURN_EVERY = 15;
-@const BURN_IN = 0.004;
+@const BURN_IN = 0.0025;
 @const BURN_OUT = 0.0012;
 
 /// The display, drawn as a green phosphor monitor.
@@ -49,13 +49,17 @@ mod struct Screen {
 }
 
 impl Screen {
-  mod fn new(window: &mut wgpu::Gpu) -> Screen = Screen {
-    glow: window.synced([0.0 as f32; PIXELS]),
-    haze: window.synced([0.0 as f32; PIXELS]),
-    across: [0.0 as f32; PIXELS],
-    burn: window.synced([0.0 as f32; PIXELS]),
-    frames: 0,
-  };
+  mod fn new(window: &mut wgpu::Gpu) -> Screen {
+    // On the web, black is the page showing through.
+    window.see_through();
+    Screen {
+      glow: window.synced([0.0 as f32; PIXELS]),
+      haze: window.synced([0.0 as f32; PIXELS]),
+      across: [0.0 as f32; PIXELS],
+      burn: window.synced([0.0 as f32; PIXELS]),
+      frames: 0,
+    }
+  }
 
   /// Draws `display`, 1 for a pixel that's on and 0 for one that's off, over the whole window.
   mod fn draw(&mut self, window: &mut wgpu::Gpu, display: &gpu::Synced<i32, PIXELS>, hires: bool) {
@@ -85,34 +89,42 @@ impl Screen {
     self.crt(window, hires);
   }
 
-  /// `haze` from `glow`: blurred with a tent 4 pixels out across, then 3 down.
+  /// `haze` from `glow`: blurred across, then down, with the same Gaussian, 4 pixels out
+  /// each way. A Gaussian's the one blur that's round done a way at a time: anything else
+  /// done so, a tent say, leaves its glow square.
   fn blur(&mut self, hires: bool) {
     let width = columns(hires) as i32;
     let height = rows(hires) as i32;
+    // the weights, falling off to almost nothing at the ends, and what they add up to
+    let mut weights = [0.0 as f32; 9];
+    let mut total = 0.0;
+    for k in 0..9 {
+      let d = (k as i32 - 4) as f32;
+      weights[k] = (-(d * d) / (2.0 * 1.4 * 1.4)).exp();
+      total += weights[k];
+    }
     for y in 0..height {
       for x in 0..width {
         let mut sum = 0.0;
         for k in 0..9 {
-          let sx = x + k - 4;
+          let sx = x + k as i32 - 4;
           if sx >= 0 && sx < width {
-            let weight = (5 - (k - 4).abs()) as f32;
-            sum += self.glow[(y as usize * STRIDE + sx as usize) % PIXELS] * weight;
+            sum += self.glow[(y as usize * STRIDE + sx as usize) % PIXELS] * weights[k];
           }
         }
-        self.across[(y as usize * STRIDE + x as usize) % PIXELS] = sum / 25.0;
+        self.across[(y as usize * STRIDE + x as usize) % PIXELS] = sum / total;
       }
     }
     for y in 0..height {
       for x in 0..width {
         let mut sum = 0.0;
-        for k in 0..7 {
-          let sy = y + k - 3;
+        for k in 0..9 {
+          let sy = y + k as i32 - 4;
           if sy >= 0 && sy < height {
-            let weight = (4 - (k - 3).abs()) as f32;
-            sum += self.across[(sy as usize * STRIDE + x as usize) % PIXELS] * weight;
+            sum += self.across[(sy as usize * STRIDE + x as usize) % PIXELS] * weights[k];
           }
         }
-        self.haze[(y as usize * STRIDE + x as usize) % PIXELS] = sum / 16.0;
+        self.haze[(y as usize * STRIDE + x as usize) % PIXELS] = sum / total;
       }
     }
   }
@@ -134,12 +146,13 @@ impl Screen {
     let hazed = &self.haze;
     let burned = &self.burn;
     // How bright a fully burned-in pixel still is, when it's off.
-    let scar = 0.18;
+    let scar = 0.1;
     // P1 phosphor's green, the white-green its brightest middles burn to, and the unlit glass:
-    // almost black. In linear light, where they add up.
+    // black: see-through on the web, where only the light's drawn. In linear light, where they
+    // add up.
     let phosphor = rgb(0.1, 1.0, 0.25).to_linear();
     let hot = rgb(0.8, 1.0, 0.85).to_linear();
-    let glass = rgb(0.012, 0.016, 0.013).to_linear();
+    let glass = rgb(0.0, 0.0, 0.0).to_linear();
     // How bright a lit spot is, before it's eased in: above 1, its middle burns.
     let exposure = 0.95;
     // How much the glass bulges, and how round its corners are, of its height.
@@ -147,7 +160,7 @@ impl Screen {
     let corner = 0.12;
     // How wide and tall a spot is, and how far its glow spreads, in pixels.
     let spot_x = 0.6;
-    let spot_y = 0.36;
+    let spot_y = 0.46;
     let spread = 1.3;
     // How much of a spot's light spills into the glass, of the spot's own: the halo's added
     // up over the pixels around, so it's divided by how much a lit field of them gives.
@@ -177,7 +190,7 @@ impl Screen {
       let pixel = 2.0 / frag.size.y;
       let covered = 1.0 - edge.smoothstep(-pixel, pixel);
       if covered <= 0.0 {
-        return rgb(0.0, 0.0, 0.0);
+        return rgba(0.0, 0.0, 0.0, 0.0);
       }
 
       // Where this is among the pixels, in pixels: in the padding, off the display's edges.
@@ -256,23 +269,22 @@ impl Screen {
       let lit_colour = phosphor * energy + hot * (energy - 1.0).max(0.0) * 0.5;
       let mut colour = (glass + lit_colour + phosphor * (halo * bloom + haze * 0.1)).aces().to_screen();
 
-      // Darker toward the rim of the glass and its corners; a faint reflection up and left; a
-      // band of brighter light rolling slowly down; grain; and a faint flicker over it all.
+      // Darker toward the rim of the glass and its corners; a band of brighter light rolling
+      // slowly down; grain in the light; and a faint flicker over it all.
       let rim = (-edge).smoothstep(0.0, 0.25);
       let vignette = (1.0 - 0.18 * (cx * cx / (aspect * aspect) + cy * cy)) * (0.55 + 0.45 * rim);
-      let rx = gx / aspect + 0.55;
-      let ry = gy + 0.65;
-      let reflection = 0.045 * (-(rx * rx + ry * ry) * 5.0).exp();
       // The refresh bar: a sharp lower edge, as it comes down, fading out above it.
       let band_at = (time * 0.12).fract() * 3.0 - 1.5;
       let behind = band_at - gy;
       let edge_in = (behind / pixel).clamp(0.0, 1.0);
       let band = 1.0 + 0.045 * edge_in * (1.0 - behind / 0.3).max(0.0);
       let seed = frag.position.x * 12.9898 + frag.position.y * 78.233 + time * 37.0;
-      let grain = ((seed.sin() * 43758.547).fract() - 0.5) * 0.03;
+      let grain = 1.0 + ((seed.sin() * 43758.547).fract() - 0.5) * 0.12;
       let flicker = 0.994 + 0.006 * (time * 60.0).sin();
-      colour = colour * (vignette * band * flicker) + (reflection + grain);
-      colour * covered
+      colour = colour * (vignette * band * flicker * grain) * covered;
+      // As much there as it's bright: black is see-through, light laid over what's behind.
+      let alpha = colour.max_component().clamp(0.0, 1.0);
+      (colour / alpha.max(0.0001)).with_alpha(alpha)
     });
   }
 }

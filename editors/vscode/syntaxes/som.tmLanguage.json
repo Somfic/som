@@ -8,6 +8,7 @@
     { "include": "#keywords" },
     { "include": "#types" },
     { "include": "#function-definition" },
+    { "include": "#function-call" },
     { "include": "#struct-definition" },
     { "include": "#numbers" },
     { "include": "#operators" },
@@ -25,9 +26,11 @@
     "strings": {
       "patterns": [
         {
-          "name": "string.quoted.double.som",
+          "name": "meta.string.som",
           "begin": "\"",
           "end": "\"",
+          "beginCaptures": { "0": { "name": "string.quoted.double.som punctuation.definition.string.begin.som" } },
+          "endCaptures": { "0": { "name": "string.quoted.double.som punctuation.definition.string.end.som" } },
           "patterns": [
             {
               "name": "constant.character.escape.som",
@@ -45,7 +48,9 @@
               "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.som" } },
               "contentName": "meta.embedded.line.som",
               "patterns": [{ "include": "$self" }]
-            }
+            },
+            { "name": "string.quoted.double.som", "match": "[^\"\\\\{}]+" },
+            { "name": "string.quoted.double.som", "match": "\\}" }
           ]
         }
       ]
@@ -102,6 +107,14 @@
             "1": { "name": "keyword.other.som" },
             "2": { "name": "entity.name.function.som" }
           }
+        }
+      ]
+    },
+    "function-call": {
+      "patterns": [
+        {
+          "name": "entity.name.function.som",
+          "match": "\\b[a-z_][a-zA-Z0-9_]*(?=\\s*\\()"
         }
       ]
     },

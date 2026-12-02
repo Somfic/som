@@ -214,6 +214,8 @@ pub struct Gpu {
     depth_view: WGPUTextureViewImpl,
     has_depth: bool,
     depth_cleared: bool,
+    /// Whether what isn't drawn, or is drawn see-through, shows what's behind: `see_through`.
+    transparent: bool,
     /// When this frame started, and how long after the one before, in seconds.
     now: u64,
     frame_time: f32,
@@ -460,6 +462,7 @@ impl Gpu {
             depth_view: zeroed(),
             has_depth: false,
             depth_cleared: false,
+            transparent: false,
             now: sdl_get_ticks(),
             frame_time: 0.0,
             pressed: [false; KEYS],
@@ -467,6 +470,17 @@ impl Gpu {
             timing: wgpu_device_has_feature(device, WGPUFeatureName::TimestampQuery) != 0,
             kernels: List::empty(),
             shaders: List::empty(),
+        }
+    }
+
+    /// What isn't drawn, and what's drawn see-through, shows what's behind: on the web, the
+    /// page under the canvas. A native window stays as it was, black where nothing's drawn:
+    /// most can't be seen through.
+    pub fn see_through(&mut self) {
+        @if WEB {
+            self.transparent = true;
+            // configured again, see-through, at the next frame
+            self.width = 0;
         }
     }
 
@@ -490,7 +504,7 @@ impl Gpu {
             usage: WGPUTextureUsage::RenderAttachment,
             width: width as u32,
             height: height as u32,
-            alpha_mode: WGPUCompositeAlphaMode::Auto,
+            alpha_mode: if self.transparent { WGPUCompositeAlphaMode::Premultiplied } else { WGPUCompositeAlphaMode::Auto },
             present_mode: WGPUPresentMode::Fifo,
             ..WGPUSurfaceConfiguration::INIT
         };
@@ -1600,7 +1614,7 @@ fn frame_attachment(gpu: &mut Gpu) -> WGPURenderPassColorAttachment {
         view: gpu.view,
         load_op,
         store_op: WGPUStoreOp::Store,
-        clear_value: WGPUColor { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
+        clear_value: WGPUColor { r: 0.0, g: 0.0, b: 0.0, a: if gpu.transparent { 0.0 } else { 1.0 } },
         ..WGPURenderPassColorAttachment::INIT
     }
 }

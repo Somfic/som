@@ -1,0 +1,676 @@
+// Writes ../chip8/roms/som.rom, the CHIP-8 program the docs' header runs: SUPER-CHIP's
+// 128 by 64, "som" fading in a pixel at a time, a sparkle by it now and then, and under it
+// what som is, typed out a line at a time.
+//
+//     cd example/chip8-rom && som run .
+//
+// (It writes to ../chip8/roms from where it's run.)
+
+use som::io;
+
+/// The lines under the logo, typed one after another, round and round. A line starting with
+/// the same words as the one before keeps them: only the rest is deleted and typed again.
+/// Capitals, spaces and `-_.,'` only; at most 31 letters, as wide as the screen.
+@const PHRASES = [
+    "CATCH BUGS AT COMPILE TIME",
+    "MEMORY SAFE",
+    "NO GARBAGE COLLECTOR",
+    "NO NULL POINTERS",
+    "ERRORS AS VALUES",
+    "STATICALLY TYPED",
+    "RUNS ON THE CPU",
+    "RUNS ON THE GPU",
+    "RUNS ON THE WEB",
+    "RUNS EVERYWHERE",
+    "THIS IS RUNNING IN SOM, BTW",
+];
+
+/// The subtitle's letters, 3 by 5: each `GLYPHS` letter's rows in `GLYPH_ROWS`.
+@const GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ -_.,'";
+@const GLYPH_ROWS = [
+    ".#. #.# ### #.# #.#", "##. #.# ##. #.# ##.", ".## #.. #.. #.. .##", "##. #.# #.# #.# ##.",
+    "### #.. ##. #.. ###", "### #.. ##. #.. #..", ".## #.. #.# #.# .##", "#.# #.# ### #.# #.#",
+    "### .#. .#. .#. ###", "..# ..# ..# #.# .#.", "#.# #.# ##. #.# #.#", "#.. #.. #.. #.. ###",
+    "#.# ### ### #.# #.#", "##. #.# #.# #.# #.#", ".#. #.# #.# #.# .#.", "##. #.# ##. #.. #..",
+    ".#. #.# #.# ##. .##", "##. #.# ##. #.# #.#", ".## #.. .#. ..# ##.", "### .#. .#. .#. .#.",
+    "#.# #.# #.# #.# ###", "#.# #.# #.# #.# .#.", "#.# #.# ### ### #.#", "#.# #.# .#. #.# #.#",
+    "#.# #.# .#. .#. .#.", "### ..# .#. #.. ###", "... ... ... ... ...", "... ... ### ... ...",
+    "... ... ... ... ###", "... ... ... ... .#.", "... ... ... .#. #..", ".#. .#. ... ... ...",
+];
+
+/// Where the logo's top is, and the subtitle's.
+@const LOGO_Y = 6;
+@const SUB_Y = 50;
+/// Lit pixels a frame, as the logo fades in.
+@const PER_FRAME = 14;
+
+// ---- The logo: "som" in chrome, an 80s logo's letters, leaning, stripes through them ----
+
+/// The letters' height; how square their curves are (2 round, higher squarer); how thick
+/// their strokes are, up and down and across; how far they lean; how close they stand.
+@const H = 26.0;
+@const POWER = 4.5;
+@const THICK = 7.0;
+@const THIN = 6.0;
+@const LEAN = 0.3;
+@const CLOSE = 3;
+/// The rows the stripes cut, from the letters' top.
+@const STRIPES = [14, 18, 21, 23];
+
+/// Inside a squircle ring at `cx`, `cy`: `rx`, `ry` across its outside, `THICK` thick at its
+/// sides and `THIN` at its top and bottom.
+fn ring(x: f64, y: f64, cx: f64, cy: f64, rx: f64, ry: f64) -> bool {
+    let outside = ((x - cx).abs() / rx).pow(POWER) + ((y - cy).abs() / ry).pow(POWER);
+    let ix = rx - THICK;
+    let iy = ry - THIN;
+    let inside = if ix > 0.0 && iy > 0.0 {
+        ((x - cx).abs() / ix).pow(POWER) + ((y - cy).abs() / iy).pow(POWER)
+    } else {
+        2.0
+    };
+    outside <= 1.0 && inside > 1.0
+}
+
+/// Two bowls sharing the middle stroke: the top's right side only along the top, the
+/// bottom's left only along the bottom.
+fn letter_s(x: f64, y: f64) -> bool {
+    let cx = 11.5;
+    let ry = (H + THIN) / 4.0;
+    let top = ring(x, y, cx, ry, 12.0, ry) && !(x > cx && y > THIN + 1.0);
+    let bottom = ring(x, y, cx, H - ry, 12.0, ry) && !(x < cx && y < H - THIN - 1.0);
+    top || bottom
+}
+
+fn letter_o(x: f64, y: f64) -> bool = ring(x, y, 12.5, H / 2.0 - 0.5, 13.0, H / 2.0);
+
+/// Three stems, and an arch from each one's outside to the next's, so the arches' insides
+/// carry on the stems' straight edges.
+fn letter_m(x: f64, y: f64) -> bool {
+    let w = 40.0;
+    let middle = w / 2.0 - THICK / 2.0;
+    if y >= H / 2.0 && ((x >= 0.0 && x < THICK) || (x >= middle && x < middle + THICK) || (x >= w - THICK && x < w)) {
+        return true;
+    }
+    let r = (w / 2.0 + THICK / 2.0) / 2.0;
+    y < H / 2.0 + 1.0 && (ring(x, y, r, H / 2.0, r, H / 2.0) || ring(x, y, w - r, H / 2.0, r, H / 2.0))
+}
+
+/// How wide each letter is, before it leans.
+@const WIDTHS = [25, 26, 40];
+
+fn letter(k: usize, x: f64, y: f64) -> bool {
+    if y < 0.0 || y >= H {
+        return false;
+    }
+    if k == 0 { letter_s(x, y) } else if k == 1 { letter_o(x, y) } else { letter_m(x, y) }
+}
+
+/// Pixels in rows, each lit or not.
+struct Bitmap {
+    width: i32,
+    height: i32,
+    lit: List<bool>,
+}
+
+impl Bitmap {
+    fn blank(width: i32, height: i32) -> Bitmap {
+        let mut lit = List::empty();
+        for _ in 0..width * height {
+            lit.push(false);
+        }
+        Bitmap { width, height, lit }
+    }
+
+    /// Whether `x`, `y` is lit: not, off its edges.
+    fn at(&self, x: i32, y: i32) -> bool {
+        if x < 0 || y < 0 || x >= self.width || y >= self.height {
+            return false;
+        }
+        *(self.lit.get((y * self.width + x) as usize) else &false)
+    }
+
+    fn set(&mut self, x: i32, y: i32, on: bool) {
+        if x < 0 || y < 0 || x >= self.width || y >= self.height {
+            return;
+        }
+        let at = (y * self.width + x) as usize;
+        if at < self.lit.len {
+            self.lit[at] = on;
+        }
+    }
+}
+
+/// The logo: the letters side by side, leaning, cut by the stripes, cropped to what's lit,
+/// with a shadow down and to the right, every other pixel, a pixel clear of the letters.
+fn logo() -> Bitmap {
+    let room = (H * LEAN).ceil() as i32 + 1;
+    let mut width = 0;
+    for w in WIDTHS {
+        width += w + room;
+    }
+    width -= CLOSE * 2;
+    let height = H as i32 + 6;
+    let mut letters = Bitmap::blank(width, height);
+    let mut x0 = 0;
+    for k in 0..3 {
+        let w = WIDTHS[k];
+        for y in 0..height {
+            let v = y as f64 - 3.0 + 0.5;
+            for x in 0..w + room {
+                let u = x as f64 + 0.5 - LEAN * (H - v);
+                if letter(k, u, v) {
+                    letters.set(x0 + x, y, true);
+                }
+            }
+        }
+        x0 += w + room - CLOSE;
+    }
+    // the stripes, from the letters' top
+    let mut top = height;
+    for y in 0..height {
+        for x in 0..width {
+            if top == height && letters.at(x, y) { top = y; }
+        }
+    }
+    for cut in STRIPES {
+        for x in 0..width {
+            letters.set(x, top + cut, false);
+        }
+    }
+    // cropped to what's lit
+    let mut left = width;
+    let mut right = 0;
+    let mut bottom = 0;
+    for y in 0..height {
+        for x in 0..width {
+            if letters.at(x, y) {
+                left = left.min(x);
+                right = right.max(x);
+                bottom = y;
+            }
+        }
+    }
+    let shadow = 3;
+    let mut made = Bitmap::blank(right - left + 1 + shadow, bottom - top + 1 + shadow);
+    for y in 0..made.height {
+        for x in 0..made.width {
+            let on = letters.at(left + x, top + y);
+            let mut near = false;
+            for dy in -1..2 {
+                for dx in -1..2 {
+                    near = near || letters.at(left + x + dx, top + y + dy);
+                }
+            }
+            let shade = letters.at(left + x - shadow, top + y - shadow) && (x + y) % 2 == 0 && !near;
+            made.set(x, y, on || shade);
+        }
+    }
+    made
+}
+
+// ---- A CHIP-8 program, put together: instructions, labels, and data after them ----
+
+struct Fixup {
+    at: usize,
+    label: usize,
+}
+
+struct Blob {
+    label: usize,
+    bytes: List<u8>,
+}
+
+struct Rom {
+    code: List<i32>,
+    /// Each label's address: -1 until it's placed.
+    labels: List<i32>,
+    fixups: List<Fixup>,
+    blobs: List<Blob>,
+}
+
+impl Rom {
+    fn new() -> Rom = Rom { code: List::empty(), labels: List::empty(), fixups: List::empty(), blobs: List::empty() };
+
+    fn op(&mut self, word: i32) {
+        self.code.push(word);
+    }
+
+    fn ops(&mut self, words: &[i32]) {
+        for word in words {
+            self.code.push(word);
+        }
+    }
+
+    /// A label, placed later with `mark`.
+    fn new_label(&mut self) -> usize {
+        self.labels.push(-1);
+        self.labels.len - 1
+    }
+
+    /// `label` is here, the next instruction's address.
+    fn mark(&mut self, label: usize) {
+        let here = 0x200 + 2 * self.code.len as i32;
+        if label < self.labels.len {
+            self.labels[label] = here;
+        }
+    }
+
+    /// A label here.
+    fn here(&mut self) -> usize {
+        let label = self.new_label();
+        self.mark(label);
+        label
+    }
+
+    /// `opcode` with `label`'s address in its low 12 bits.
+    fn refer(&mut self, opcode: i32, label: usize) {
+        self.fixups.push(Fixup { at: self.code.len, label });
+        self.code.push(opcode);
+    }
+
+    fn jump(&mut self, label: usize) { self.refer(0x1000, label); }
+    fn call(&mut self, label: usize) { self.refer(0x2000, label); }
+    fn index(&mut self, label: usize) { self.refer(0xA000, label); }
+
+    /// `bytes`, after the instructions: the label of where they are.
+    fn data(&mut self, bytes: List<u8>) -> usize {
+        let label = self.new_label();
+        self.blobs.push(Blob { label, bytes });
+        label
+    }
+
+    /// The program's bytes, from 0x200.
+    fn build(&mut self) -> List<u8> {
+        let mut made: List<u8> = List::empty();
+        for word in self.code.as_slice() {
+            made.push((word >> 8) as u8);
+            made.push(word as u8);
+        }
+        for blob in self.blobs.as_slice() {
+            if blob.label < self.labels.len {
+                self.labels[blob.label] = 0x200 + made.len as i32;
+            }
+            for byte in blob.bytes.as_slice() {
+                made.push(byte);
+            }
+        }
+        for fixup in self.fixups.as_slice() {
+            let word = ((*(self.code.get(fixup.at) else &0)) & 0xF000) | (*(self.labels.get(fixup.label) else &0));
+            let at = 2 * fixup.at;
+            if at + 1 < made.len {
+                made[at] = (word >> 8) as u8;
+                made[at + 1] = word as u8;
+            }
+        }
+        made
+    }
+}
+
+/// The 3 bits of a row of `.` and `#`, from the top bit.
+fn bits(row: &[u8]) -> u8 {
+    let mut b = 0 as u8;
+    let mut k = 0 as u8;
+    for c in row {
+        if c == '#' as u8 { b = b | (0x80 as u8 >> k); }
+        k += 1;
+    }
+    b
+}
+
+/// Where `c` is in `GLYPHS`.
+fn glyph(c: u8) -> u8 {
+    let mut k = 0 as u8;
+    for g in GLYPHS.bytes {
+        if g == c { return k; }
+        k += 1;
+    }
+    @fail "no letter `{c as char}` in the subtitle's font"
+}
+
+/// How many letters `a` and `b` start with alike, as whole words: what's kept of `a` when
+/// `b` follows.
+fn shared(a: &string, b: &string) -> usize {
+    let mut n = 0;
+    while n < a.len && n < b.len && (a.get(n) else 0) == (b.get(n) else 1) {
+        n += 1;
+    }
+    if n == a.len {
+        return n;
+    }
+    // back to the last space, and past it
+    while n > 0 && (a.get(n - 1) else 0) != ' ' as u8 {
+        n -= 1;
+    }
+    n
+}
+
+let logo = logo();
+let x0 = (128 - logo.width) / 2;
+let mut r = Rom::new();
+let mut random = Random::new(2026);
+
+// The logo in 4x4 blocks, those with anything in them: x, y, and their 4 rows.
+let mut blocks: List<u8> = List::empty();
+let mut block_count = 0;
+let mut by = 0;
+while by < logo.height {
+    let mut bx = 0;
+    while bx < logo.width {
+        let mut rows = [0 as u8; 4];
+        let mut any = false;
+        for row in 0..4 {
+            for k in 0..4 {
+                if logo.at(bx + k, by + row) {
+                    rows[row] = rows[row] | (0x80 as u8 >> k as u8);
+                    any = true;
+                }
+            }
+        }
+        if any {
+            blocks.push((x0 + bx) as u8);
+            blocks.push((LOGO_Y + by) as u8);
+            for row in rows { blocks.push(row); }
+            block_count += 1;
+        }
+        bx += 4;
+    }
+    by += 4;
+}
+if block_count > 255 { @fail "the logo has {block_count} blocks: at most 255 fit" }
+let block_table = r.data(blocks);
+// Every pixel of every block, once, in an order that looks random: 16 passes, each lighting
+// one pixel of every block, the blocks in the order an 8-bit LFSR counts (1..255, those past
+// the last block skipped), and which pixel from a shuffled 16, moved on by the block's number.
+let mut order: List<u8> = List::empty();
+for k in 0..16 { order.push(k as u8); }
+for k in 0..15 {
+    let other = k + random.below((16 - k) as u32) as usize;
+    let a = *(order.get(k) else &0);
+    let b = *(order.get(other) else &0);
+    if k < order.len && other < order.len { order[k] = b; order[other] = a; }
+}
+let shuffled = r.data(order);
+let mut dot_bytes: List<u8> = List::empty();
+dot_bytes.push(0x80);
+let dot = r.data(dot_bytes);
+
+// Sparkles: now and then a twinkle by the word, a dot growing to a star and back, where it
+// touches neither the word nor the subtitle. Each stage a 7x7 sprite, centred alike.
+let stages = [
+    [".......", ".......", ".......", "...#...", ".......", ".......", "......."],
+    [".......", ".......", "...#...", "..###..", "...#...", ".......", "......."],
+    ["...#...", ".......", "...#...", "#.###.#", "...#...", ".......", "...#..."],
+];
+let mut sparkle_bytes: List<u8> = List::empty();
+for stage in [0 as usize, 1, 2, 1, 0] {
+    for row in stages[stage % stages.len] { sparkle_bytes.push(bits(row.bytes)); }
+}
+let sparkle = r.data(sparkle_bytes);
+let lit_at = (x: i32, y: i32) => logo.at(x - x0, y - LOGO_Y);
+let mut spots: List<i32> = List::empty();
+for cy in 3..SUB_Y - 6 {
+    for cx in 3..125 {
+        let mut clear = true;
+        let mut near = false;
+        for dy in -7..8 {
+            for dx in -7..8 {
+                if lit_at(cx + dx, cy + dy) {
+                    near = true;
+                    if dx >= -4 && dx <= 4 && dy >= -4 && dy <= 4 { clear = false; }
+                }
+            }
+        }
+        if clear && near { spots.push(cy * 128 + cx); }
+    }
+}
+let mut chosen: List<i32> = List::empty();
+let mut tries = 0;
+while chosen.len < 16 && tries < 4000 && spots.len > 0 {
+    let spot = *(spots.get(random.below(spots.len as u32) as usize) else &0);
+    let mut apart = true;
+    for other in chosen.as_slice() {
+        if (spot % 128 - other % 128).abs() + (spot / 128 - other / 128).abs() < 14 { apart = false; }
+    }
+    if apart { chosen.push(spot); }
+    tries += 1;
+}
+if chosen.len < 8 { @fail "only {chosen.len} places for sparkles" }
+let mut places_bytes: List<u8> = List::empty();
+for k in 0..16 {
+    let spot = *(chosen.get(k % chosen.len) else &0);
+    places_bytes.push((spot % 128 - 3) as u8);
+    places_bytes.push((spot / 128 - 3) as u8);
+}
+let places = r.data(places_bytes);
+let mut font_bytes: List<u8> = List::empty();
+for rows in GLYPH_ROWS {
+    let mut row: List<u8> = List::empty();
+    for c in rows.bytes {
+        if c == ' ' as u8 {
+            font_bytes.push(bits(row.as_slice()));
+            row = List::empty();
+        } else {
+            row.push(c);
+        }
+    }
+    font_bytes.push(bits(row.as_slice()));
+}
+let font = r.data(font_bytes);
+
+// Each phrase: how many bytes it takes, how many letters, where it starts (centred), how many
+// to leave for the next (the whole words they start with alike), and each letter's sprite's
+// offset. One that leaves some has where the line starts after each backspace too: it slides
+// a step at a time, so that when the next has been typed, it's centred as well. In two pages,
+// each under 256 bytes (a register says where in one), each ending with a 0; the second
+// starts 255 bytes after the first.
+let count = PHRASES.len;
+let centred = (len: usize) => (128 - 4 * len as i32 + 1) / 2;
+let mut texts: List<u8> = List::empty();
+let mut page = 0;
+let mut in_page = 0;
+for k in 0..count {
+    let phrase = PHRASES[k];
+    let next = PHRASES[(k + 1) % count];
+    if 4 * phrase.len as i32 - 1 > 128 { @fail "`{phrase}` is too long for the screen" }
+    let kept = shared(&phrase, &next);
+    let deleted = if kept > 0 { phrase.len - kept } else { 0 };
+    let size = 4 + phrase.len + deleted;
+    if in_page + size + 1 > 255 {
+        if page == 1 { @fail "the lines don't fit: at most two pages of 255 bytes" }
+        texts.push(0);
+        while texts.len < 255 { texts.push(0); }
+        page = 1;
+        in_page = 0;
+    }
+    let from = centred(phrase.len);
+    let to = centred(next.len);
+    texts.push(size as u8);
+    texts.push(phrase.len as u8);
+    texts.push(from as u8);
+    texts.push(kept as u8);
+    for c in phrase.bytes { texts.push(glyph(c) * 5); }
+    let steps = deleted as i32;
+    for step in 1..deleted + 1 {
+        // a share of the way, rounded to the nearest pixel
+        let moved = (to - from) * step as i32;
+        if steps != 0 {
+            let shift = if moved >= 0 { (moved + steps / 2) / steps } else { -((steps / 2 - moved) / steps) };
+            texts.push((from + shift) as u8);
+        }
+    }
+    in_page += size;
+}
+texts.push(0);
+let text = r.data(texts);
+let mut page_byte: List<u8> = List::empty();
+page_byte.push(0);
+let which_page = r.data(page_byte);
+let cursor = glyph('_' as u8) as i32 * 5;
+
+let tick = r.new_label();
+let wait = r.new_label();
+let stage = r.new_label();
+let placed = r.new_label();
+let sparkle_at = r.new_label();
+let letter_at = r.new_label();
+let cursor_at = r.new_label();
+let line_at = r.new_label();
+let phrase = r.new_label();
+let unlit = r.new_label();
+let faded = r.new_label();
+
+/// I at the phrase vB bytes into the page there is (v0 used), or `with`'s register more.
+let text_at = (r: &mut Rom, with: i32) => {
+    r.index(which_page);
+    r.ops(&[0xF065, 0x3000, 0x60FF]);                 // v0: 0, or 255 for the second page
+    r.index(text);
+    r.ops(&[0xF01E, 0xF01E | with << 8]);
+};
+/// n frames go by.
+let frames = (r: &mut Rom, n: i32) => {
+    r.op(0x6E00 | n);
+    let top = r.here();
+    r.call(tick);
+    r.ops(&[0x7EFF, 0x3E00]);
+    r.jump(top);
+};
+
+// Start: high resolution; the word fading in a pixel at a time.
+// vA: the pass; vB: the LFSR; v6: lit pixels drawn since the last frame.
+r.ops(&[0x00FF, 0x00E0, 0x6A00, 0x6B01, 0x6600]);
+let step = r.here();
+let same = r.new_label();
+let no_xor = r.new_label();
+r.ops(&[0x8BB6, 0x3F01]); r.jump(no_xor); r.ops(&[0x67B8, 0x8B73]);   // the LFSR's next
+r.mark(no_xor);
+r.op(0x3B01); r.jump(same);                           // back at 1: a pass done
+r.ops(&[0x7A01, 0x4A10]); r.jump(faded);
+r.mark(same);
+r.ops(&[0x84B0, 0x74FF, 0x8D40, 0x6700 | block_count, 0x8D75]);    // v4 the block; VF: past the last
+r.op(0x3F00); r.jump(unlit);
+r.ops(&[0x8840, 0x888E, 0x888E, 0x888E, 0x8845, 0x88A4, 0x670F, 0x8872]);   // (block * 7 + pass) & 15
+r.index(shuffled); r.ops(&[0xF81E, 0xF065, 0x8800]);  // v8: the pixel in the block
+r.ops(&[0x8980, 0x8996, 0x8996]);                     // v9: its row
+r.ops(&[0x8D80, 0x6703, 0x8D72]);                     // vD: its column
+let entry = (r: &mut Rom) => {
+    r.index(block_table);
+    for _ in 0..6 { r.op(0xF41E); }
+};
+entry(&mut r); r.ops(&[0x8790, 0x7702, 0xF71E, 0xF065]);   // v0: the row's bits
+r.op(0x87D0);                                         // shifted left by the column
+let shift = r.here();
+let shifted = r.new_label();
+let do_shift = r.new_label();
+r.op(0x3700); r.jump(do_shift); r.jump(shifted);
+r.mark(do_shift); r.ops(&[0x800E, 0x77FF]); r.jump(shift);
+r.mark(shifted);
+r.ops(&[0x800E, 0x3F01]); r.jump(unlit);              // the top bit: lit?
+entry(&mut r); r.ops(&[0xF165, 0x80D4, 0x8194]);      // x + column, y + row
+r.index(dot); r.op(0xD011);
+r.ops(&[0x7601, 0x3600 | PER_FRAME]); r.jump(unlit);
+r.op(0x6600); r.call(tick);
+r.mark(unlit);
+r.jump(step);
+r.mark(faded);
+r.ops(&[0x6B00, 0x6800, 0x6900 | SUB_Y]);             // vB: the phrase's place; v8: no letters yet
+r.op(0x6A00 | centred(PHRASES[0].len)); r.call(cursor_at);   // the cursor, where the first starts
+r.jump(phrase);
+
+// A frame of the sparkle (v5 its stage, 0 for none; vC frames left of it; v2, v3 where), then
+// waiting for the next frame.
+r.mark(tick);
+r.ops(&[0x7CFF, 0x3C00]); r.jump(wait);
+r.op(0x3500); r.call(sparkle_at);                     // the stage there was, gone
+r.ops(&[0x7501, 0x3506]); r.jump(stage);
+r.ops(&[0x6500, 0xCC7F, 0x7C3C]); r.jump(wait);       // done: a while, 1 to 3 seconds
+r.mark(stage);
+r.op(0x4501); r.jump(placed);                         // the first stage: somewhere new
+r.ops(&[0xC00F, 0x8004]); r.index(places); r.ops(&[0xF01E, 0xF165, 0x8200, 0x8310]);
+r.mark(placed);
+r.call(sparkle_at); r.op(0x6C04);                     // each stage 4 frames
+r.mark(wait);
+r.ops(&[0x6701, 0xF715]);
+let waiting = r.here();
+r.ops(&[0xF707, 0x3700]); r.jump(waiting);
+r.op(0x00EE);
+// The sparkle's stage v5, drawn (or drawn again, to go) at v2, v3.
+r.mark(sparkle_at);
+r.ops(&[0x8050, 0x70FF, 0x8100, 0x800E, 0x800E, 0x800E, 0x8015]);   // (v5 - 1) * 7
+r.index(sparkle); r.ops(&[0xF01E, 0xD237]);
+r.op(0x00EE);
+
+// The letter v1 of the phrase at vB: drawn (or drawn again, to go) at vA.
+r.mark(letter_at);
+r.ops(&[0x8DB0, 0x7D04, 0x8D14]); text_at(&mut r, 0xD); r.op(0xF065);
+r.index(font); r.ops(&[0xF01E, 0xDA95]);
+r.op(0x00EE);
+r.mark(cursor_at);
+r.op(0x6000 | cursor); r.index(font); r.ops(&[0xF01E, 0xDA95]);
+r.op(0x00EE);
+// The line: its v8 letters from vA and the cursor after them; drawn (or drawn again, to go).
+// vA's left at the cursor.
+r.mark(line_at);
+r.op(0x6100);
+let each = r.here();
+let all = r.new_label();
+r.op(0x9180); r.jump(all);                            // v1 == v8: every letter
+r.call(letter_at); r.ops(&[0x7A04, 0x7101]); r.jump(each);
+r.mark(all);
+r.call(cursor_at);
+r.op(0x00EE);
+
+// A phrase: typed a letter at a time behind the cursor, held with it blinking, deleted down
+// to what the next one starts with. What's kept of the one before (v8 letters) is there
+// already, where this one starts.
+r.mark(phrase);
+text_at(&mut r, 0xB); r.ops(&[0x6001, 0xF01E, 0xF165, 0x8600, 0x8D10]);   // v6 letters, vD where it starts
+text_at(&mut r, 0xB); r.ops(&[0x6003, 0xF01E, 0xF065, 0x8400]);           // v4 to leave for the next
+let placed_cursor = r.new_label();
+r.op(0x3800); r.jump(placed_cursor);                  // nothing kept: the cursor to where it starts
+r.call(cursor_at); r.op(0x8AD0); r.call(cursor_at);
+r.mark(placed_cursor);
+frames(&mut r, 20);
+let typing = r.here();
+let typed = r.new_label();
+r.op(0x9860); r.jump(typed);                          // all typed
+r.call(cursor_at); r.ops(&[0x8180]); r.call(letter_at); r.ops(&[0x7A04, 0x7801]); r.call(cursor_at);
+// a while before the next, 2 to 9 frames, as a hand types: never quite steady
+r.ops(&[0xCE07, 0x7E02]);
+let pause = r.here();
+r.call(tick); r.ops(&[0x7EFF, 0x3E00]); r.jump(pause);
+r.jump(typing);
+r.mark(typed);
+for _ in 0..4 {
+    r.call(cursor_at); frames(&mut r, 18); r.call(cursor_at); frames(&mut r, 14);
+}
+let deleting = r.here();
+let deleted = r.new_label();
+let delete = r.new_label();
+let slide = r.new_label();
+r.op(0x5840); r.jump(delete); r.jump(deleted);        // down to v4 letters
+r.mark(delete);
+r.op(0x3400); r.jump(slide);                          // some kept: the line slides
+r.call(cursor_at); r.ops(&[0x7AFC, 0x78FF, 0x8180]); r.call(letter_at); r.call(cursor_at);
+frames(&mut r, 3);
+r.jump(deleting);
+// A letter less, and the line drawn again from where it starts now, a step nearer the next's.
+r.mark(slide);
+r.ops(&[0x8080, 0x800E, 0x800E, 0x8A05]);             // vA back to the line's start
+r.call(line_at); r.op(0x78FF);                        // gone, a letter less
+text_at(&mut r, 0xB); r.ops(&[0x8060, 0x7004, 0xF01E, 0x8D60, 0x8D85, 0x7DFF, 0xFD1E, 0xF065, 0x8A00]);   // past the 4 bytes before the letters, and them
+r.call(line_at);                                      // drawn there: vA = start after (v6 - v8) backspaces
+frames(&mut r, 3);
+r.jump(deleting);
+r.mark(deleted);
+frames(&mut r, 16);
+// On to the next phrase; after the page's last, the other page's first.
+text_at(&mut r, 0xB); r.ops(&[0xF065, 0x8B04]); text_at(&mut r, 0xB); r.ops(&[0xF065, 0x3000]); r.jump(phrase);
+r.index(which_page); r.ops(&[0xF065, 0x6100, 0x4000, 0x6101, 0x8010]);   // v0: 1 - page
+r.index(which_page); r.ops(&[0xF055, 0x6B00]); r.jump(phrase);
+
+let rom = r.build();
+if rom.len > 0xE00 { @fail "{rom.len} bytes: more than fit" }
+let path = "../chip8/roms/som.rom";
+let mut file = File::create(path) else e => @fail "{e}";
+file.write(string::from_bytes(rom.as_slice())) else e => @fail "{e}";
+println("{path}: {rom.len} bytes");
