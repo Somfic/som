@@ -1471,7 +1471,7 @@ impl Checker<'_> {
     }
 
     pub(super) fn has_builtin(&self, ty: TypeId, lang: LangTrait) -> bool {
-        impls::builtin_operator(self.u.shallow_ty(ty), lang)
+        impls::builtin_operator(self.impls.builtin_view(self.u.shallow_ty(ty)), lang)
     }
 }
 

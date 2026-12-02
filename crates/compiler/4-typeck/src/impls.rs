@@ -71,6 +71,9 @@ pub struct Impls {
     pub param_bounds: HashMap<DefId, Vec<DefId>>,
     /// The structs marked `copy`, which copy without an `impl Copy`.
     pub copy_structs: HashSet<DefId>,
+    /// Each distinct type made like a number, `bool` or `char`, and that type: it has what
+    /// that type has built in, `Add` to `Integer`, as its operators are its own.
+    pub distinct_primitives: HashMap<DefId, Ty>,
 }
 
 /// A struct's fields (an enum's: its every variant's), written in terms of its `params`.
@@ -84,6 +87,17 @@ pub struct Fields {
 }
 
 impl Impls {
+    /// `ty`, or what it's made like if it's a distinct type made like a primitive: what
+    /// decides what it has built in.
+    pub fn builtin_view<'t>(&'t self, ty: &'t Ty) -> &'t Ty {
+        match ty {
+            Ty::Struct(def, args) if args.is_empty() => {
+                self.distinct_primitives.get(def).unwrap_or(ty)
+            }
+            _ => ty,
+        }
+    }
+
     /// Every unit's impl blocks, the earliest unit's first.
     pub fn iter(&self) -> impl Iterator<Item = &ImplInfo> {
         self.list.iter().map(|(_, info)| info)
@@ -231,7 +245,7 @@ fn find_impl_within(
         let has = |b: DefId| {
             impls.lang.get(&b).is_some_and(|&lang| {
                 let ty = table.get(resolve(ty));
-                builtin_operator(ty, lang)
+                builtin_operator(impls.builtin_view(ty), lang)
                     || (lang == LangTrait::Copy && always_copied(impls, table, ty, resolve))
                     || (lang == LangTrait::Enum && is_enum(impls, ty))
             }) || find_impl_within(impls, table, b, ty, &[], resolve, depth + 1).is_some()
@@ -308,7 +322,7 @@ fn field_has(
         Ty::Optional(inner) if lang == Some(LangTrait::Eq) => {
             field_has(impls, table, trait_, *inner, resolve, depth)
         }
-        t if lang.is_some_and(|l| builtin_operator(t, l)) => true,
+        t if lang.is_some_and(|l| builtin_operator(impls.builtin_view(t), l)) => true,
         _ => find_impl_within(impls, table, trait_, ty, &[], resolve, depth).is_some(),
     }
 }

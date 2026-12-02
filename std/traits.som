@@ -166,7 +166,7 @@ impl<T: @fields Eq> Eq for T {
 pub trait Enum {}
 
 /// What `T: Integer` bounds by: every integer type has it, built in, `u8` and `u12` alike,
-/// and nothing else does. Its type converts with `as` to and from any number, and compares
+/// and each distinct type made like one; nothing else does. Its type converts with `as` to and from any number, and compares
 /// and adds: generic code over it can use `<`, `==` and `+`.
 pub trait Integer: Copy + Compare + Eq + Add {}
 

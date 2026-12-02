@@ -1,0 +1,22 @@
+// expect: exit 20
+
+/// A distinct type made like an integer is an `Integer` too, as its operators and `as` are
+/// the integer's: generic integer code takes it, and so does what the standard library gives
+/// every integer, `Default` and `One`, which `sum` and `product` start from.
+type Score = distinct u8;
+
+fn largest_plus<T: Integer>(a: T, b: T, extra: T) -> T {
+    let larger = if a < b { b } else { a };
+    larger + extra
+}
+
+fn main() -> i32 {
+    let best = largest_plus(5 as Score, 2 as Score, 3 as Score);
+    let scores = [4 as Score, 6 as Score, 2 as Score];
+    let total: Score = scores.sum();
+    let product: Score = scores.product();
+    let all = 0 as Score..=3;
+    let mut steps = 0;
+    for _ in all { steps += 1; }
+    (best as u8 + total as u8) as i32 + product as u8 as i32 - 48 + steps - 4
+}
