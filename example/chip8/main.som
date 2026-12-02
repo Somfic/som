@@ -2,8 +2,6 @@ use som::io;
 use som::gpu;
 use wgpu from "../../libs/wgpu";
 
-// The program to run: on the web, the one the page gives (`cartridge.js`); elsewhere, one
-// kept in the executable.
 @if WEB {
   extern "cartridge.js" {
     fn rom_len() -> u32;
@@ -12,21 +10,27 @@ use wgpu from "../../libs/wgpu";
 } else {
   @const ROM = File::embed("roms/som.rom");
 }
+
 /// The display at its largest, SUPER-CHIP's high resolution. CHIP-8's own, low resolution is
 /// the top left quarter of it: see `columns` and `rows`.
 mod @const DISPLAY_DIMENSIONS = (width: 128 as u8, height: 64 as u8);
+
 /// Where the fonts are in memory: the small one at 0x050, as is usual, and the big one after.
 @const FONT_AT: usize = 0x050;
 @const BIG_FONT_AT: usize = FONT_AT + FONT.len;
 @const STEPS_PER_FRAME = 70000 / 60; // 700 a second @ 60fps
+
 // 8XY6/8XYE: COSMAC VIP copies VY into VX before shifting; CHIP-48/SUPER-CHIP shift VX in place.
 @const SHIFT_COPIES_Y = true;
+
 // FX55/FX65: COSMAC VIP left I at I + X + 1; CHIP-48/SUPER-CHIP (and the test ROMs) leave I unchanged.
 // Octo's default, and what most Octo games (danm8ku among them) count on, is to leave I past
 // them; the SUPER-CHIP test ROMs want it unchanged.
 @const STORE_LOAD_INCREMENTS_INDEX = true;
+
 // BNNN: COSMAC VIP jumps to NNN + V0; CHIP-48/SUPER-CHIP read it as BXNN, to XNN + VX.
 @const JUMP_OFFSET_USES_X = false;
+
 // the hex keypad on the left of a QWERTY keyboard, as it is laid out:
 //   1 2 3 C    1 2 3 4
 //   4 5 6 D    Q W E R
@@ -54,17 +58,14 @@ enum ShiftOp {
 
 enum Instruction {
   ClearScreen,
-  /// SUPER-CHIP: 00FF turns high resolution on, 00FE off.
   Resolution(high: bool),
   Jump(address: MemoryAddress),
-  /// To `address` plus what's in `registry`.
   JumpWithOffset(address: MemoryAddress, registry: RegistryAddress),
   EnterSubroutine(address: MemoryAddress),
   LeaveSubroutine,
   SkipIf(registry: RegistryAddress, v: Value, equal: bool),
   SkipIfRegistries(a: RegistryAddress, b: RegistryAddress, equal: bool),
   SkipIfKey(registry: RegistryAddress, pressed: bool),
-  /// Waits for a key to be pressed, and puts which in `registry`.
   WaitForKey(registry: RegistryAddress),
   Set(address: RegistryAddress, v: Value),
   SetRegistry(address: RegistryAddress, v: RegistryAddress),
@@ -80,9 +81,7 @@ enum Instruction {
   SetDelayTimer(registry: RegistryAddress),
   SetSoundTimer(registry: RegistryAddress),
   AddToIndex(registry: RegistryAddress),
-  /// I to the font's sprite of the digit in VX.
   FontCharacter(registry: RegistryAddress),
-  /// SUPER-CHIP: I to the big font's sprite of the digit in VX.
   BigFontCharacter(registry: RegistryAddress),
   StoreDecimal(registry: RegistryAddress),
   Store(last: RegistryAddress),
@@ -95,7 +94,7 @@ let mut index_register = 0 as MemoryAddress;
 let mut stack = List::empty<MemoryAddress>();
 let mut variable_registry = [0 as Value; 16];
 let mut random = Random::new(0xC8);
-// both count down at 60 Hz, once a frame; the sound timer beeps while above 0
+// both count down at 60 Hz
 let mut delay_timer = 0 as u8;
 let mut sound_timer = 0 as u8;
 
@@ -117,7 +116,6 @@ let mut sound_timer = 0 as u8;
 for i in 0..FONT.len {
   memory[FONT_AT + i] = FONT[i];
 }
-// and SUPER-CHIP's big one, right after it
 for i in 0..BIG_FONT.len {
   memory[BIG_FONT_AT + i] = BIG_FONT[i];
 }
@@ -194,7 +192,6 @@ while window.frame() {
           display[i] = 0;
         }
       },
-      // The picture's laid out differently in the other resolution: it starts blank.
       Resolution(high) => {
         hires = high;
         for i in 0..display.len {
@@ -227,7 +224,6 @@ while window.frame() {
 
         variable_registry[0xF] = 0 as Value;
 
-        // SUPER-CHIP: DXY0 is a 16 by 16 sprite, two bytes a row; otherwise 8 wide, N tall.
         let big = height as u8 == 0;
         let (sprite_width, sprite_height) = if big { (16, 16) } else { (8, height as usize) };
 
@@ -235,7 +231,6 @@ while window.frame() {
           let pixel_y = y + row;
           break if pixel_y >= screen_height;
 
-          // the row's bits, leftmost highest, in a u16 either way
           let sprite = if big {
             let at = index_register as u12 + (row * 2) as u12;
             ((memory[at] as u16) << 8) | memory[at + 1] as u16
@@ -271,7 +266,6 @@ while window.frame() {
           counter += 2;
         }
       },
-      // Nothing pressed since the frame before: this again, until something is.
       WaitForKey(registry) => {
         let mut found = false;
         for key in 0..KEYPAD.len {
@@ -332,7 +326,6 @@ while window.frame() {
       AddToIndex(registry) => {
         let result = index_register as u16 + variable_registry[registry] as u16;
         index_register = (result % 0x1000) as MemoryAddress;
-        // Amiga quirk (Spacefight 2091! relies on it); the COSMAC VIP left VF alone
         if result > 0xFFF {
           variable_registry[0xF] = 1 as Value;
         }
