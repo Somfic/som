@@ -112,6 +112,13 @@ fn in_condition(group: &Span) -> Needs {
 fn needs(ast: &Ast, parent: Id<Expr>, child: Id<Expr>) -> Needs {
     let at_least = Needs::AtLeast;
     match &ast.exprs[parent] {
+        // `(a == b) == equal`: a comparison of a comparison reads clearer kept apart.
+        Expr::Binary { op, .. }
+            if op.is_comparison()
+                && matches!(ast.exprs[child], Expr::Binary { op, .. } if op.is_comparison()) =>
+        {
+            Needs::Kept
+        }
         Expr::Binary { op, lhs, .. } => {
             let level = level(*op);
             let comparison = op.is_comparison() && !matches!(op, BinOp::Equals | BinOp::NotEquals);

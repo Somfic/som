@@ -278,6 +278,7 @@ fn parentheses_that_change_nothing_are_needless() {
              let doubled = ((a));\n\
              if (a < b) { return (p.x); }\n\
              if (P { x: 1 }).x == 1 { return (5).abs(); }\n\
+             if (a == b) == (b < a) { return 0; }\n\
              (sum + kept + shifted as i32 + wrapped as i32 + doubled)\n\
          }\n",
     );
