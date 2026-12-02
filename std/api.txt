@@ -26,7 +26,7 @@ source iter/indexing.som 3a90bf3858cad2d0
 source iter/iter.som 8b6499676bfb4200
 source iter/map.som 33d5f0d9dad49fc9
 source iter/more.som 6cdadc00d11c46fa
-source iter/range.som 7d1ee9bed942ffd7
+source iter/range.som 084b586491335af4
 source iter/totals.som c021a51584c18655
 source iter/where.som 98186553160e6a6d
 source math.som 0f8b8d4808a35595
@@ -37,7 +37,7 @@ source parse.som ecdf9cd1a6f259c2
 source prelude.som 84cd0e0d7bc1c583
 source random.som aecf969be6e57628
 source testing.som 5f822c9b50ff8926
-source traits.som 80f3748b8d1a898e
+source traits.som 2508103cafd67e7b
 source tuple.som 7dad59f93d998da1
 source wgsl/wgsl.som 5d55088bf47ca43d
 mod som
@@ -381,7 +381,7 @@ pub trait Eq {
     pub fn eq<Self: Eq>(self: &Self, other: &Self) -> bool
 }
 pub trait Enum
-pub trait Integer: Copy
+pub trait Integer: Copy + Compare + Eq + Add
 pub struct Tuple2<N0, N1, A, B> { pub 0: A, pub 1: B }
 pub struct Tuple3<N0, N1, N2, A, B, C> { pub 0: A, pub 1: B, pub 2: C }
 pub struct Tuple4<N0, N1, N2, N3, A, B, C, D> { pub 0: A, pub 1: B, pub 2: C, pub 3: D }

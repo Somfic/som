@@ -11,7 +11,7 @@ pub struct Range<T: Integer> {
 /// Copies, as the integers in it do: looping over a range leaves it as it was.
 impl<T: Integer> Copy for Range<T> {}
 
-impl<T: Integer + Compare + Eq + Add> Iterator for Range<T> {
+impl<T: Integer> Iterator for Range<T> {
     type Item = T;
 
     fn next(&mut self) -> T? {

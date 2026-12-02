@@ -1,0 +1,15 @@
+// expect: exit 13
+
+/// `T: Integer` is enough to compare, test for equality and add: `Integer` requires
+/// `Compare`, `Eq` and `Add`.
+fn largest_plus<T: Integer>(a: T, b: T, extra: T) -> T {
+    if a == b { return a; }
+    let larger = if a < b { b } else { a };
+    larger + extra
+}
+
+fn main() -> i32 {
+    let n = largest_plus(3, 9, 4);
+    let same = largest_plus(2 as u4, 2, 7);
+    n + same as i32 - 2
+}

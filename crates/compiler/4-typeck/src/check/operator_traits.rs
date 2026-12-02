@@ -53,8 +53,9 @@ impl Checker<'_> {
             return self.implements(ty, trait_).then_some(ty);
         }
         match self.u.get(ty) {
-            // `T: Add` is `T: Add<T, T>`.
-            Ty::Param(def) => self.names.bounds(*def).contains(&trait_).then_some(ty),
+            // `T: Add` is `T: Add<T, T>`, required directly or by another of its bounds:
+            // `T: Integer`.
+            Ty::Param(def) => self.bound_has(*def, trait_).then_some(ty),
             _ => {
                 let u = &self.u;
                 let (index, args) =
