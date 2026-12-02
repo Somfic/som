@@ -228,6 +228,25 @@ fn calls_that_change_little_or_arent_known_are_not_hinted() {
     assert_eq!(hints, []);
 }
 
+#[test]
+fn a_distinct_value_unwrapped_in_an_index_sum_is_needless() {
+    let casts = needless_casts(
+        "type RegistryAddress = distinct u4;\n\
+         type MemoryAddress = distinct u12;\n\
+         fn main() -> i32 {\n\
+             let last = 15 as RegistryAddress;\n\
+             let index_register = 0x200 as MemoryAddress;\n\
+             let mut memory = [0 as u8; 4096];\n\
+             let registers = [7 as u8; 16];\n\
+             for i in 0..=last {\n\
+                 memory[index_register as u12 + i as u12] = registers[i];\n\
+             }\n\
+             memory[0x200] as i32\n\
+         }\n",
+    );
+    assert_eq!(casts, ["9: as u12"]);
+}
+
 /// The parentheses an editor shows faded, each group as written.
 fn needless_parens(source: &str) -> Vec<String> {
     let dir = tempfile::tempdir().unwrap();

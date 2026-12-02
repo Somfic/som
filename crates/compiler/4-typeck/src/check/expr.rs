@@ -156,9 +156,30 @@ impl Checker<'_> {
             Expr::Array(items) => self.infer_array(items),
             Expr::Cast { value, ty } => self.infer_cast(id, *value, *ty),
             Expr::Range { start, end } => {
-                let int = self.u.fresh(VarKind::Integer);
-                for &bound in start.iter().chain(end) {
-                    self.expect(bound, int, None);
+                let mut int = self.u.fresh(VarKind::Integer);
+                // `0..=last` of a distinct integer `last`: a range of that type, the `0` one
+                // too. A bound that isn't a number written out is checked first, to say so.
+                let written = |c: &Self, e: Id<Expr>| match c.ast.exprs[e] {
+                    Expr::Int(_) => true,
+                    Expr::Neg(inner) => matches!(c.ast.exprs[inner], Expr::Int(_)),
+                    _ => false,
+                };
+                let mut bounds: Vec<Id<Expr>> = start.iter().chain(end).copied().collect();
+                bounds.sort_by_key(|&b| written(self, b));
+                for (i, &bound) in bounds.iter().enumerate() {
+                    if i > 0 {
+                        self.expect(bound, int, None);
+                        continue;
+                    }
+                    self.hints.expected = Some(int);
+                    let found = self.infer(bound);
+                    let distinct_integer = (self.distinct_of(found))
+                        .is_some_and(|(_, _, inner)| matches!(self.u.shallow_ty(inner), Ty::Int(_)));
+                    if distinct_integer {
+                        int = found;
+                    } else if !self.coerce_declared(bound, int, found) {
+                        self.mismatch_at(bound, int, found, None);
+                    }
                 }
                 // Only `slice` knows where an open range ends; it checks those itself.
                 if start.is_none() || end.is_none() {

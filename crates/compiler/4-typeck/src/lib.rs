@@ -308,6 +308,10 @@ pub enum CastSite {
     /// An operand of arithmetic, whose other operand is of its type: an integer of a type
     /// whose every value is one of it would be widened.
     Operand,
+    /// A distinct integer converted to the type it's made like, in arithmetic with another
+    /// of that type that's an index: `address as u12 + i as u12`. Without it the sum is the
+    /// distinct type, worked out the same, which does as an index.
+    Unwrap,
 }
 
 /// A field every variant of an enum has, by the same name and type. It's reached without a

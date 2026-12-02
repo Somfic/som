@@ -205,6 +205,38 @@ impl Checker<'_> {
         self.records.cast_sites.insert(side, crate::CastSite::Operand);
     }
 
+    /// `address as u12 + i as u12` as an index: the conversion of the distinct `address` to
+    /// what it's made like, needless there, as `address + i as u12` is worked out the same.
+    pub(super) fn note_unwrapped_in_index(&mut self, index: Id<Expr>) {
+        let Expr::Binary { op, lhs, rhs } = self.ast.exprs[index] else {
+            return;
+        };
+        if !op.is_arithmetic() || matches!(op, BinOp::ShiftLeft | BinOp::ShiftRight) {
+            return;
+        }
+        let cast_of = |c: &Self, e: Id<Expr>| match c.ast.exprs[e] {
+            Expr::Cast { value, .. } => c.exprs[e].zip(c.exprs[value]),
+            _ => None,
+        };
+        let (Some((left, _)), Some((right, _))) = (cast_of(self, lhs), cast_of(self, rhs)) else {
+            return;
+        };
+        if self.u.shallow(left) != self.u.shallow(right) {
+            return;
+        }
+        for side in [lhs, rhs] {
+            let Some((to, from)) = cast_of(self, side) else {
+                continue;
+            };
+            if let Some((_, _, inner)) = self.distinct_of(from)
+                && self.u.shallow(inner) == self.u.shallow(to)
+            {
+                self.records.cast_sites.insert(side, crate::CastSite::Unwrap);
+                return;
+            }
+        }
+    }
+
     /// Integer operands of other types made one: each made `widen_to`, what the result is
     /// expected to be, where it's wider; then the narrower of the two made the wider. The
     /// amount a value is shifted by stays as it is.

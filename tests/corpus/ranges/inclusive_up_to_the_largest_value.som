@@ -1,0 +1,12 @@
+// expect: exit 16
+
+/// `..=` up to the largest value of its type stops there: `last + 1` would wrap around to 0.
+fn main() -> i32 {
+    let last: u4 = 15;
+    let mut count = 0;
+    for i in 0..=last {
+        count += 1;
+        if i == 15 { continue; }
+    }
+    count
+}

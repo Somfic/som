@@ -291,6 +291,7 @@ impl Prover<'_> {
         let from_distinct = from_int != from;
         let into_distinct = to_int != to;
         match site {
+            CastSite::Unwrap => return from_distinct && from_int == to,
             CastSite::Index => {}
             // Operands are widened, never narrowed: the type has to say it fits.
             CastSite::Operand if !written => return !from_distinct && from_ty.widens_to(int),

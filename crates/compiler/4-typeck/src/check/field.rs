@@ -268,6 +268,7 @@ impl Checker<'_> {
             if matches!(self.ast.exprs[index], Expr::Cast { .. }) {
                 self.records.cast_sites.insert(index, crate::CastSite::Index);
             }
+            self.note_unwrapped_in_index(index);
             let distinct_integer = self
                 .distinct_of(found)
                 .is_some_and(|(_, _, inner)| matches!(self.u.shallow_ty(inner), Ty::Int(_)));

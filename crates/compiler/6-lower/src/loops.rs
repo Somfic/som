@@ -14,6 +14,8 @@ struct Counted {
     ty: TypeId,
     first: Operand,
     limit: Operand,
+    /// Up to and including `limit`, which it stops at rather than going past.
+    inclusive: bool,
     elements: Option<Place>,
 }
 
@@ -151,21 +153,31 @@ impl FnBuilder<'_, '_> {
         let Ty::Range(int) = *self.l.mir.types.get(range_ty) else {
             unreachable!("checked: ranges are looped over as ranges")
         };
-        let (first, limit) = match &self.l.ast.exprs[range] {
+        let (first, limit, inclusive) = match &self.l.ast.exprs[range] {
+            // `a..=b`: up to `b`, not `b + 1`.
+            &Expr::Range {
+                start: Some(start),
+                end: Some(end),
+            } if self.l.ast.inclusive_ends.contains(&end)
+                && let Expr::Binary { lhs: last, .. } = self.l.ast.exprs[end] =>
+            {
+                (self.operand(start), self.operand(last), true)
+            }
             Expr::Range {
                 start: Some(start),
                 end: Some(end),
-            } => (self.operand(*start), self.operand(*end)),
+            } => (self.operand(*start), self.operand(*end), false),
             _ => {
                 let place = self.place(range);
                 let field = |i| Operand::Copy(place.clone().project(Projection::Field(i)));
-                (field(0), field(1))
+                (field(0), field(1), false)
             }
         };
         Counted {
             ty: int,
             first,
             limit,
+            inclusive,
             elements: None,
         }
     }
@@ -211,6 +223,7 @@ impl FnBuilder<'_, '_> {
             ty: usize,
             first: self.constant(ConstKind::Int(0), usize),
             limit,
+            inclusive: false,
             elements: Some(Place::local(view).project(Projection::Deref)),
         }
     }
@@ -239,7 +252,11 @@ impl FnBuilder<'_, '_> {
         self.current = header;
         let more = self.temp(self.l.mir.types.bool, span.clone());
         let compare = Rvalue::Binary {
-            op: BinOp::LessThan,
+            op: if counted.inclusive {
+                BinOp::LessThanOrEqual
+            } else {
+                BinOp::LessThan
+            },
             lhs: Operand::Copy(Place::local(counter)),
             rhs: Operand::Copy(Place::local(stop)),
         };
@@ -258,6 +275,26 @@ impl FnBuilder<'_, '_> {
         self.terminate(TerminatorKind::Goto(step), span.clone());
 
         self.current = step;
+        // Up to and including the limit: it stops there, as one past it may wrap around.
+        if counted.inclusive {
+            let last = self.temp(self.l.mir.types.bool, span.clone());
+            let at_limit = Rvalue::Binary {
+                op: BinOp::Equals,
+                lhs: Operand::Copy(Place::local(counter)),
+                rhs: Operand::Copy(Place::local(stop)),
+            };
+            self.assign(Place::local(last), at_limit, span.clone());
+            let next = self.new_block();
+            self.terminate(
+                TerminatorKind::Branch {
+                    condition: Operand::Copy(Place::local(last)),
+                    then: exit,
+                    otherwise: next,
+                },
+                span.clone(),
+            );
+            self.current = next;
+        }
         let one = self.constant(ConstKind::Int(1), counted.ty);
         let next = Rvalue::Binary {
             op: BinOp::Add,

@@ -345,7 +345,9 @@ impl Parser<'_> {
             lhs: end,
             rhs: one,
         };
-        self.ast.exprs.alloc(sum, span)
+        let past = self.ast.exprs.alloc(sum, span);
+        self.ast.inclusive_ends.insert(past);
+        past
     }
 
     /// A copy of place `expr`, to read it as well as assign it: the `x` in `x = x + 1` that
