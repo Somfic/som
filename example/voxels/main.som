@@ -12,6 +12,8 @@ use wgpu from "../../libs/wgpu"
 @const SPEED = 12.0
 @const MOUSE_TURN = 0.003
 @const SUN: Vec3 = vec3(0.5, 0.8, 0.3).normalized
+/// Higher than any hill: a ray up here that isn't going down meets nothing more.
+@const TOP = 14.0
 
 /// Where the eye is and which way it looks.
 @Copy
@@ -59,6 +61,9 @@ fn march(origin: Vec3, dir: Vec3) -> Hit? {
     for _ in 0..STEPS {
         if block(cell) != Air {
             return Hit { t, cell, normal }
+        }
+        if cell.y >= TOP && dir.y >= 0.0 {
+            return none
         }
         // 1 on the axis whose boundary comes first, 0 on the others.
         let mask = side.yzx.step(side) * side.zxy.step(side)

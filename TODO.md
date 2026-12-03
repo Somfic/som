@@ -357,7 +357,7 @@ matched to parameters by their enum: `Color<Linear>`.)
 - [ ] The repo's own `.som` (std, libs, tests, example) still ends its lines with `;`, which the
       editor now shows faded everywhere. Strip them, keeping the ones between two statements on
       a line.
-- [ ] The docs (`docs/tour.md` and the rest) still write `;` and say a block body decides a
+- [x] The docs (`docs/tour.md` and the rest) still write `;` and say a block body decides a
       function's return type; now only `= value` does, and a script gives nothing (`io::exit`).
 - [ ] `Ast::unterminated` is only written now (the `UnitTail` check that read it is gone):
       remove it, or `keep_unterminated`'s use of it.

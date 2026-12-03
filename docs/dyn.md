@@ -9,21 +9,21 @@ program runs. A list of them holds circles and squares; a function can give eith
 
 ```som
 trait Shape {
-    pub fn area(&self) -> f64;
+    pub fn area(&self) -> f64
 }
 
 fn pick(round: bool) -> dyn Shape {
     if round {
-        return Circle { r: 1.0 };
+        return Circle { r: 1.0 }
     }
     Square { side: 2.0 }
 }
 
-let mut shapes: List<dyn Shape> = List::empty();
-shapes.push(Circle { r: 1.0 });
-shapes.push(Square { side: 2.0 });
+let mut shapes: List<dyn Shape> = List::empty()
+shapes.push(Circle { r: 1.0 })
+shapes.push(Square { side: 2.0 })
 for s in &shapes {
-    println("{s.area()}");
+    println("{s.area()}")
 }
 ```
 

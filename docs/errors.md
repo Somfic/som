@@ -12,19 +12,19 @@ libraries just add up, with nothing to convert.
 ```som
 fn read(path: string) -> string! {
     if !File::exists(path) {
-        fail NotFound { path };
+        fail NotFound { path }
     }
     …
 }
 
 fn load(path: string) -> Config! {
-    let text = read(path)?;                              // passes a failure on
-    let port = parse(text) else fail "reading the port"; // says what was being done
+    let text = read(path)?                              // passes a failure on
+    let port = parse(text) else fail "reading the port" // says what was being done
     Config { port }
 }
 
 fn main() -> ! {
-    let config = load("app.conf")?;
+    let config = load("app.conf")?
     …
 }
 ```
@@ -46,9 +46,9 @@ exits with 1.
   `else return 0`, `else fail …`).
 - **`value else e => …`** names why it failed: `e` is an `Error`, shown as the whole story.
 - **A `T` where a `T!` is expected is held by it**: `5` in `fn f() -> i32! { 5 }`, and a
-  `-> !` function that gets to its end, or a bare `return;`, gives `()`.
+  `-> !` function that gets to its end, or a bare `return`, gives `()`.
 
-A `T!` can't be used as its `T`, and dropping one on the floor (`save(path);`) is an error:
+A `T!` can't be used as its `T`, and dropping one on the floor (`save(path)`) is an error:
 a failure would go unseen. Both errors suggest `?`.
 
 ## Context: `else fail "…"`
@@ -130,10 +130,10 @@ Opening, reading and writing files (`som::io`) fail with an `IoError`: its `kind
 `errno` as `code`, and the `path`. It's shown as `notes.txt: no such file`.
 
 ```som
-use som::io;
+use som::io
 
 fn load(path: string) -> Config! {
-    let text = io::File::read(path) else fail "loading the config";
+    let text = io::File::read(path) else fail "loading the config"
     …
 }
 

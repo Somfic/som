@@ -26,20 +26,20 @@ everything it calls with it, and it still runs (and can be tested) on the CPU.
 - **`wgpu`** (`libs/wgpu`, not std): a host. A window and its input (SDL3) and the GPU
   (wgpu-native), both imported from their headers; `Shader` and `Kernel` load the WGSL and
   pack the uniforms; `Painter` draws flat shapes and text. It's a library that comes with
-  som, declared with `use wgpu from "…";` (see below), and opinionated: std has no native libraries to
+  som, declared with `use wgpu from "…"` (see below), and opinionated: std has no native libraries to
   need. Any other host could be written against `som::gpu` the same way.
 
 ## A closure: what it captures are its uniforms
 
 ```som
-use wgpu from "../../libs/wgpu";
+use wgpu from "../../libs/wgpu"
 
-let mut gpu = wgpu::Gpu::open("demo", 800, 450);
-let mut background = wgpu::Shader::empty();
+let mut gpu = wgpu::Gpu::open("demo", 800, 450)
+let mut background = wgpu::Shader::empty()
 while gpu.frame() {
-    let time = gpu.time();
-    background.fullscreen(&mut gpu, (frag) => vec4(frag.uv.x, 0.5 + 0.5 * time.sin(), 0.0, 1.0));
-    gpu.present();
+    let time = gpu.time()
+    background.fullscreen(&mut gpu, (frag) => vec4(frag.uv.x, 0.5 + 0.5 * time.sin(), 0.0, 1.0))
+    gpu.present()
 }
 ```
 
@@ -64,12 +64,12 @@ struct Stripes { pub time: f32, pub tint: Vec4, pub image: gpu::Texture }
 
 @fragment
 fn stripes(frag: Fragment, u: &Stripes) -> Vec4 {
-    let k = 0.6 + 0.4 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin();
+    let k = 0.6 + 0.4 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin()
     vec4(u.image.sample(frag.uv).rgb * u.tint.rgb * k, 1.0)
 }
 
-let mut striped: wgpu::Shader<Stripes> = wgpu::Shader::fragment(stripes);
-striped.fullscreen(&mut gpu, Stripes { time, tint, image });
+let mut striped: wgpu::Shader<Stripes> = wgpu::Shader::fragment(stripes)
+striped.fullscreen(&mut gpu, Stripes { time, tint, image })
 ```
 
 Every `@fragment` function is compiled for the GPU, used or not, so `som check` reports a
@@ -130,16 +130,16 @@ struct Surface { pub world: Vec3, pub normal: Vec3 }
 
 @vertex
 fn place(c: Corner, s: &Scene) -> gpu::Vertex<Surface> {
-    let world = s.model * vec4(c.pos, 1.0);
+    let world = s.model * vec4(c.pos, 1.0)
     gpu::Vertex { position: s.view_projection * world, passed: Surface { world: world.xyz, normal: … } }
 }
 
 @fragment
 fn shade(surface: Surface, s: &Scene) -> Vec4 { … }
 
-let ball: wgpu::Mesh<Corner> = gpu.mesh(corners.as_slice(), indices.as_slice());
-let mut material = wgpu::Material::new(place, shade);
-material.draw(&mut gpu, &ball, Scene { … });
+let ball: wgpu::Mesh<Corner> = gpu.mesh(corners.as_slice(), indices.as_slice())
+let mut material = wgpu::Material::new(place, shade)
+material.draw(&mut gpu, &ball, Scene { … })
 ```
 
 `Material::new` is bounded so that the `S` the vertex shader gives is the one the fragment
@@ -168,11 +168,11 @@ buffer it fills, giving that item. What it captures are its uniforms, as a shade
 a `gpu::Buffer<T>` among them is read with `get`:
 
 ```som
-let input = gpu.upload(&numbers);                 // a gpu::Buffer<f32>
-let mut output: gpu::Buffer<f32> = gpu.buffer(1000);
-let mut double = wgpu::Kernel::empty();
-double.fill(&mut gpu, &mut output, (i) => input.get(i) * 2.0 + 1.0);
-gpu.read(&output, &mut back);
+let input = gpu.upload(&numbers)                 // a gpu::Buffer<f32>
+let mut output: gpu::Buffer<f32> = gpu.buffer(1000)
+let mut double = wgpu::Kernel::empty()
+double.fill(&mut gpu, &mut output, (i) => input.get(i) * 2.0 + 1.0)
+gpu.read(&output, &mut back)
 ```
 
 `gpu.fill(&mut output, (i) => …)` does the same without a `Kernel` to hold: the `Gpu` keeps
@@ -189,7 +189,7 @@ saying whether it was. What's taken is a frame or so old, and later work doesn't
 ```som
 if gpu.take(&mut reading, &mut back) {
     // `back` as the buffer was when the reading started.
-    reading = gpu.read_later(&particles);
+    reading = gpu.read_later(&particles)
 }
 ```
 
@@ -207,11 +207,11 @@ kernel or shader captures is read with `get(p)` or `get(x, y)`, or at a fragment
 `uv` is in, and `image.uv(p)` where a pixel's middle is:
 
 ```som
-let mut now: gpu::Image<i32> = gpu.image(W, H);
+let mut now: gpu::Image<i32> = gpu.image(W, H)
 step.fill(&mut gpu, &mut next, (p) => {
-    let left = now.get((p.x + W as i32 - 1) % W as i32, p.y);
+    let left = now.get((p.x + W as i32 - 1) % W as i32, p.y)
     …
-});
+})
 ```
 
 Which `fill` is meant is chosen by the buffer's type: a closure whose parameters aren't
@@ -230,17 +230,17 @@ would be in a `Buffer`: `add`, `sub`, `min`, `max`, `and_bits`, `or_bits`, `xor_
 gives nothing, and is run a number of times with `each`:
 
 ```som
-let counts: gpu::Atomic<u32> = gpu.atomics(256);
-let mut tally = wgpu::Kernel::empty();
-tally.each(&mut gpu, pixels.len, (i) => { counts.add(brightness(pixels.get(i)), 1); });
-gpu.read(&counts.plain(), &mut histogram);
-gpu.clear(&mut counts);
+let counts: gpu::Atomic<u32> = gpu.atomics(256)
+let mut tally = wgpu::Kernel::empty()
+tally.each(&mut gpu, pixels.len, (i) => { counts.add(brightness(pixels.get(i)), 1) })
+gpu.read(&counts.plain(), &mut histogram)
+gpu.clear(&mut counts)
 ```
 
 `gpu.clear` takes a `Buffer`, an `Atomic`, or a struct of them (`wgpu::Clear`, by `@fields`),
 and `gpu.room(len)` makes any of those, each part `len` long (`wgpu::Room`): so a struct of
-named atomics is made and cleared in one go, `let mut cells: Cells = gpu.room(MAX_CELLS);`,
-`gpu.clear(&mut cells);`.
+named atomics is made and cleared in one go, `let mut cells: Cells = gpu.room(MAX_CELLS)`,
+`gpu.clear(&mut cells)`.
 
 In WGSL it's a `var<storage, read_write>` of `array<atomic<T>>`, and its methods WGSL's
 `atomicAdd(&a[i], v)` and the rest. A kernel or a fragment shader can capture one; a vertex
@@ -266,10 +266,10 @@ struct Cells {
 }
 
 fn splat(cells: &Cells, i: usize, light: f32) {
-    cells.light.add(i, light);
+    cells.light.add(i, light)
 }
 
-gpu.each(BODIES, (i) => splat(&cells, place(i), 0.5));
+gpu.each(BODIES, (i) => splat(&cells, place(i), 0.5))
 ```
 
 ### Groups: shared memory and barriers
@@ -283,16 +283,16 @@ all of it, rather than every thread reading every item from the buffer:
 
 ```som
 step.fill(&mut gpu, &mut next, (i) => {
-    let tile: gpu::Shared<Vec2, 64> = gpu::shared();
-    let mut pull = vec2(0.0, 0.0);
+    let tile: gpu::Shared<Vec2, 64> = gpu::shared()
+    let mut pull = vec2(0.0, 0.0)
     for t in 0..(BODIES / gpu::GROUP) {
-        tile.set(gpu::lane(), bodies.get(t * gpu::GROUP + gpu::lane()).pos);
-        gpu::barrier();
-        for j in 0..gpu::GROUP { pull = pull + pulled_by(me, tile.get(j)); }
-        gpu::barrier();
+        tile.set(gpu::lane(), bodies.get(t * gpu::GROUP + gpu::lane()).pos)
+        gpu::barrier()
+        for j in 0..gpu::GROUP { pull = pull + pulled_by(me, tile.get(j)) }
+        gpu::barrier()
     }
     …
-});
+})
 ```
 
 Each `gpu::shared()` is a `var<workgroup>` array of its own; a function given a `&` to one is
@@ -317,8 +317,8 @@ and it's faster than its hand-written tiles were (2.6 ms against 2.9 for 8192 bo
 thread of the group has to call it, as it waits at barriers.
 
 ```som
-let mass = (b: Body) => Mass { at: b.pos, mass: b.mass };
-let pull = gpu::tiled(&bodies, mass, vec2(0.0), (pull: Vec2, j: usize, other: Mass) => pull + pulled_by(me, other));
+let mass = (b: Body) => Mass { at: b.pos, mass: b.mass }
+let pull = gpu::tiled(&bodies, mass, vec2(0.0), (pull: Vec2, j: usize, other: Mass) => pull + pulled_by(me, other))
 ```
 
 `kernel.time_ms(&mut gpu)` is how long a recent run took on the GPU, in milliseconds, from
@@ -361,8 +361,8 @@ lays `T` out at: as C does.
 ## The `wgpu` library
 
 It's a folder, `libs/wgpu` in the som repository, and a program says where it is, at its root:
-`use wgpu from "../../libs/wgpu";` (the path is from the file that writes it), and then
-`use wgpu;` anywhere in the program. A library is a folder of `.som` files, as a program's own
+`use wgpu from "../../libs/wgpu"` (the path is from the file that writes it), and then
+`use wgpu` anywhere in the program. A library is a folder of `.som` files, as a program's own
 module is.
 
 `wgpu::Gpu::open(title, width, height)` opens a window (`brew install wgpu-native sdl3`) and
@@ -454,10 +454,10 @@ edge; `area.around(p)` the four items round a point, where item `(x, y)`'s middl
 them. So a bilinear read is a loop:
 
 ```som
-let mut sum = vec3(0.0);
+let mut sum = vec3(0.0)
 for corner in grid.area.around(at) {
-    let i = corner.index else continue;
-    sum = sum + vec3(cells.light.get(i), cells.tinted.get(i), cells.shadow.get(i)) * corner.weight;
+    let i = corner.index else continue
+    sum = sum + vec3(cells.light.get(i), cells.tinted.get(i), cells.shadow.get(i)) * corner.weight
 }
 ```
 
@@ -521,7 +521,7 @@ the OSes. Code picks with `@if GPU`:
 
 ```som
 pub fn sin(rads: f32) -> f32 {
-    @if GPU { return wgsl::sin(rads); } else { return c::sinf(rads); }
+    @if GPU { return wgsl::sin(rads) } else { return c::sinf(rads) }
 }
 ```
 
@@ -563,7 +563,7 @@ The translation is MIR → WGSL, function by function:
 | struct / enum / optional / range | struct (an enum's tag is a `u32`; its members most aligned first, since its layout is the GPU's own) |
 | `Vector<N, T>`, `[T; 2..4]` | WGSL's own `vecN<T>`; std's `+ - * /` (of two vectors, or a vector and a number either way round), `.x`/`.xy`…, `magnitude`, `normalized` are WGSL's operators, swizzles, `length` and `normalize`; `vec3(0.5)` is `vec3<f32>(0.5)`; `dot`, `cross`, `mix`, `clamp`, `min`, `max`, `abs`, `pow`, `sqrt`, `floor`, `ceil`, `fract`, `exp`, `sin` and `cos` are WGSL's functions, given vectors for a number where WGSL wants them |
 | `[T; N]` | `array<T, N>` |
-| a `@const` | a struct or array one: a WGSL `const` of the same name, declared once (`const BALLS: array<Ball, 3> = …;`), or a `var<private>` if it has padding before a packed `vec3`, which naga's Metal backend writes as a constant Metal refuses (`validate::metal_breaks`), and a variable only ever holding it read as it (`BALLS[i]`, not a copy first); a number or vector one: its value, written where it's used. One `@shader(f)` needs while constants are still being worked out is worked out first |
+| a `@const` | a struct or array one: a WGSL `const` of the same name, declared once (`const BALLS: array<Ball, 3> = …`), or a `var<private>` if it has padding before a packed `vec3`, which naga's Metal backend writes as a constant Metal refuses (`validate::metal_breaks`), and a variable only ever holding it read as it (`BALLS[i]`, not a copy first); a number or vector one: its value, written where it's used. One `@shader(f)` needs while constants are still being worked out is worked out first |
 | `&T` param | `T` (a copy: nothing changes it during the call) |
 | `&mut T` param | `ptr<function, T>`, given `&place` and read through `(*p)` |
 | local reference | the place it refers to, written out; indexes it reads are copied where it's made |

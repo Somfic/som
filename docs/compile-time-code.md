@@ -25,15 +25,15 @@ There are four things, and each has a single meaning:
 
 | Written | Means | Runs |
 |---|---|---|
-| `@const X = expr;` | A named constant. `expr` can now call functions | While compiling |
+| `@const X = expr` | A named constant. `expr` can now call functions | While compiling |
 | `@const expr` / `@const { … }` | This value, worked out where it's written | While compiling |
-| `@f(args)` / `@a::f(args)` | A call of an ordinary `fn`, the same as `@const f(args)`. On its own at the top level, a check: `@assert(…);`. A built-in's name (`@fail`, `@embed`, …) always means the built-in | While compiling |
+| `@f(args)` / `@a::f(args)` | A call of an ordinary `fn`, the same as `@const f(args)`. On its own at the top level, a check: `@assert(…)`. A built-in's name (`@fail`, `@embed`, …) always means the built-in | While compiling |
 | `@for x in xs { … }` | One copy of the body for each `x` | The loop while compiling, the copies at run time |
 | `@if cond { … } else { … }` | Only the branch `cond` picks exists | The choice while compiling, the branch at run time |
 
 The rule: **`@` marks the parts of the program the compiler settles statically.** That
 includes named constants, so the plain `const` keyword goes away: every constant is
-`@const X = …`, from `@const CELLS = COLS * ROWS;` to `@const SHAPES = all_rotations();`.
+`@const X = …`, from `@const CELLS = COLS * ROWS` to `@const SHAPES = all_rotations()`.
 There's one spelling, and reading any line tells you what's settled while compiling.
 
 `@const` evaluates. `@for` and `@if` don't run their bodies while compiling: they decide which
@@ -58,7 +58,7 @@ stmt  := …
 
 A declaration and an expression both start with `@const`. In a function body the parser
 tells them apart by what follows: a name and then `:` or `=` is a declaration
-(`@const LIMIT = 10;`), and anything else is an expression (`@const f(x)`).
+(`@const LIMIT = 10`), and anything else is an expression (`@const f(x)`).
 
 `@const` binds like a prefix operator, so `@const f(x) + 1` is `(@const f(x)) + 1`. To cover
 more, use a block or parentheses. This keeps it from silently swallowing the rest of a line.
@@ -87,17 +87,17 @@ associated constants: `pub const PI = …` becomes `pub @const PI = …`. There'
 ### Constants without a type: numbers
 
 A whole number written out is whatever number type it's used as, a float too where that float
-holds it exactly (`let x: f32 = 640;`; `16777217` as an `f32` is `LiteralNotExact`), and an
+holds it exactly (`let x: f32 = 640`; `16777217` as an `f32` is `LiteralNotExact`), and an
 `i32` where nothing decides. In a bit operation (`~`, `&`, `|`, `^`, `<<`, `>>`) it's an
 integer. A float written out is any float type, an `f64` where nothing decides.
 
 A constant without a written type whose value is a number written out, or arithmetic of
-those and of other such constants, is the same at each use: `@const W = 640;` is a `usize`
+those and of other such constants, is the same at each use: `@const W = 640` is a `usize`
 counting, a `u32` hashing and an `f32` in float maths, as `640` written there would be. Its
 value is worked out once, by its initializer, as one that runs code is (4.3), and made the
 type of each use there (`ConstKind::as_number_of`); each use is checked to fit, as a literal
 is. `W / H` of two used as `f32`s is float division, as `640.0 / 360.0` is. A constant with a
-written type, `@const W: usize = 640;`, or one whose value runs code, is that one type.
+written type, `@const W: usize = 640`, or one whose value runs code, is that one type.
 
 ---
 
@@ -111,12 +111,12 @@ pieces and lets the compiler rotate them:
 ```rust
 /// Turns a 4x4 mask a quarter clockwise, inside its top-left `size`×`size` box.
 fn rotate(mask: i32, size: i32) -> i32 {
-    let mut turned = 0;
+    let mut turned = 0
     for y in 0..size {
         for x in 0..size {
             if filled(mask, x, y) {
                 // (x, y) moves to (size - 1 - y, x)
-                turned = turned | (0x8000 >> (x * 4 + (size - 1 - y)));
+                turned = turned | (0x8000 >> (x * 4 + (size - 1 - y)))
             }
         }
     }
@@ -124,21 +124,21 @@ fn rotate(mask: i32, size: i32) -> i32 {
 }
 
 fn all_rotations() -> [i32; 28] {
-    let bases = [0x0F00, 0x44C0, 0x4460, 0xCC00, 0x06C0, 0x0E40, 0x0C60]; // I J L O S T Z
-    let boxes = [4, 3, 3, 2, 3, 3, 3];
-    let mut masks = [0; 28];
+    let bases = [0x0F00, 0x44C0, 0x4460, 0xCC00, 0x06C0, 0x0E40, 0x0C60] // I J L O S T Z
+    let boxes = [4, 3, 3, 2, 3, 3, 3]
+    let mut masks = [0; 28]
     for k in 0..7 {
-        let mut mask = bases[k];
+        let mut mask = bases[k]
         for r in 0..4 {
-            masks[k * 4 + r] = mask;
-            mask = rotate(mask, boxes[k]);
+            masks[k * 4 + r] = mask
+            mask = rotate(mask, boxes[k])
         }
     }
     masks
 }
 
 /// Worked out while compiling: the program only has the 28 numbers.
-@const SHAPES: [i32; 28] = all_rotations();
+@const SHAPES: [i32; 28] = all_rotations()
 ```
 
 This gives exactly the hand-written table (checked). `rotate` is an ordinary function, and
@@ -148,7 +148,7 @@ the game could call it at run time as well.
 
 ```rust
 fn crc32(bytes: &[u8]) -> u32 {
-    let table = @const crc_table();      // [u32; 256], baked into the program
+    let table = @const crc_table()      // [u32; 256], baked into the program
     …
 }
 ```
@@ -158,8 +158,8 @@ fn crc32(bytes: &[u8]) -> u32 {
 ```rust
 impl<N: usize> Vector<N, f32> {
     pub prop magnitude {
-        let mut sum = 0.0;
-        @for i in 0..N { sum = sum + .components[i] * .components[i]; }
+        let mut sum = 0.0
+        @for i in 0..N { sum = sum + .components[i] * .components[i] }
         f32::sqrt(sum)
     }
 }
@@ -172,7 +172,7 @@ Each copy has `i` as a known number, so `.components[i]` needs nothing from the 
 ```rust
 impl<N: usize, T: Copy> Vector<N, T> {
     @if N >= 3 {
-        pub prop z = .components[2];
+        pub prop z = .components[2]
     }
 }
 ```
@@ -187,7 +187,7 @@ For `Vector<2, _>` there is no `z` at all. This replaces the separate `impl Vect
 // std/hash.som: ten impls become one loop.
 @for T in [u8, u16, u32, usize, i8, i16, i32, i64, isize] {
     impl Hash for T {
-        fn hash(&self, hasher: &mut Hasher) { hasher.write(*self as u64); }
+        fn hash(&self, hasher: &mut Hasher) { hasher.write(*self as u64) }
     }
 }
 
@@ -195,13 +195,13 @@ For `Vector<2, _>` there is no `z` at all. This replaces the separate `impl Vect
 impl Kind {
     pub fn index(self) -> usize = match self {
         @for (i, v) in @variants(Kind) { v => i, }
-    };
+    }
 }
 
 // Field-by-field equality for any struct.
 pub fn fields_eq<T>(a: &T, b: &T) -> bool {
     @for f in @fields(T) {
-        if a.@field(f) != b.@field(f) { return false; }
+        if a.@field(f) != b.@field(f) { return false }
     }
     true
 }
@@ -267,7 +267,7 @@ every check. It never has to deal with a broken program.
 Lowering is monomorphized, so an `@const` inside a generic function is run once for each
 instance, and `@const f(N)` uses that instance's `N`.
 
-Plain constants (`@const COLS = 10;`) keep working as they do now. `const_number` and
+Plain constants (`@const COLS = 10`) keep working as they do now. `const_number` and
 `const_int` still handle them, and lowering still inlines them. Only constants that need code
 run become initializers.
 
@@ -377,11 +377,11 @@ so what a type is made of can follow from its value parameters:
 
 ```som
 pub enum Alpha { Opaque, Translucent }
-fn channels(alpha: Alpha) -> usize = if alpha == Alpha::Translucent 4 else 3;
-pub type Color<A: Alpha = Alpha::Opaque> = distinct Vector<@channels(A), f32>;
+fn channels(alpha: Alpha) -> usize = if alpha == Alpha::Translucent 4 else 3
+pub type Color<A: Alpha = Alpha::Opaque> = distinct Vector<@channels(A), f32>
 
-let solid = vec3(0.1, 0.2, 0.3) as Color;                          // a Vector<3, f32>
-let glass = vec4(0.1, 0.2, 0.3, 0.5) as Color<Alpha::Translucent>; // a Vector<4, f32>
+let solid = vec3(0.1, 0.2, 0.3) as Color                          // a Vector<3, f32>
+let glass = vec4(0.1, 0.2, 0.3, 0.5) as Color<Alpha::Translucent> // a Vector<4, f32>
 ```
 
 Also `[f32; @channels(A)]`, `struct Buf<N: usize> { b: [u8; @double(N)] }`,
@@ -415,7 +415,7 @@ of its type, given by the argument rather than in `<…>`:
 
 ```som
 pub fn embed(path: string) -> [u8; @File::size(path)] { … }   // std: som::io::File
-@const ROM = File::embed("roms/pong.ch8");                    // a [u8; 132]
+@const ROM = File::embed("roms/pong.ch8")                    // a [u8; 132]
 ```
 
 - *Parser.* `Func::from_params` notes each such parameter and the generic of the same name
@@ -546,17 +546,17 @@ resolved in the function's scope, and only then checked and proven as above.
 ```
 impl<N: usize> Row<N> {
     @if N >= 3 {
-        pub prop third = .cells[2];
-        pub fn sum3(&self) -> i32 = .cells[0] + .cells[1] + .cells[2];
+        pub prop third = .cells[2]
+        pub fn sum3(&self) -> i32 = .cells[0] + .cells[1] + .cells[2]
     } else @if N == 2 {
-        pub prop third = .cells[1] * 10;
+        pub prop third = .cells[1] * 10
     } else {
-        pub prop third = 0;
+        pub prop third = 0
     }
 }
 
 impl<T> Pair<T> {
-    @if T == i32 { pub fn sum(&self) -> i32 = .a + .b; }
+    @if T == i32 { pub fn sum(&self) -> i32 = .a + .b }
 }
 ```
 
@@ -626,7 +626,7 @@ work. The standard library's swizzles are written so, every one a prop an editor
 ```som
 @for (i0, p0) in [x, y, z, w] {
     @for (i1, p1) in [x, y, z, w] {
-        pub prop @ident(p0, p1): Vector<2, T> = Vector { components: [.components[i0], .components[i1]] };
+        pub prop @ident(p0, p1): Vector<2, T> = Vector { components: [.components[i0], .components[i1]] }
         …
     }
 }
@@ -653,13 +653,13 @@ impl<T: @fields Eq> Eq for T {
         @for v in T {
             v(mine) => match other {
                 v(theirs) => {
-                    @for f in v { if mine.f != theirs.f { return false; } }
+                    @for f in v { if mine.f != theirs.f { return false } }
                     true
                 },
                 _ => false,
             },
         }
-    };
+    }
 }
 ```
 
@@ -742,8 +742,9 @@ parameter is an error (`FieldsBoundMisplaced`).
   generic code or not: it's a statement, so each branch `return`s.
 - **The editor runs constants on every check**: one that runs for the step limit (10 million
   steps) takes a few seconds in a debug build. The editor could use a lower limit.
-- **Types on functions** (from the same discussion, not compile-time code): no `->` meaning
-  `()` rather than inferring the return type, and properties with a `: type`, like Rust.
+- **Types on functions** (from the same discussion, not compile-time code): properties with
+  a `: type`, like Rust. A function's block body without a `->` gives `()` now, whatever its
+  last line is; only `= value` has its return type worked out.
 
 ---
 
@@ -765,7 +766,7 @@ New entries in `som_lexer::BUILTINS`, so the editor offers them:
 
 `assert(ok, "why")` isn't a built-in: it's an ordinary function in the standard library,
 built on `@fail`. Called when the program runs, it checks then; called with `@`
-(`@assert(SIZE % 8 == 0, "…");`, which can stand on its own at the top level), it checks
+(`@assert(SIZE % 8 == 0, "…")`, which can stand on its own at the top level), it checks
 while compiling. Anyone can write their own checks the same way. While compiling, an
 error in the standard library is said where the program called into it, not inside it.
 
@@ -836,9 +837,9 @@ step is done. Build them in this order.
 
 **Step 0. Constant arithmetic, spelled `@const`.** `step_00_arithmetic.som`, `exit 200`
 ```rust
-@const COLS = 10;
-@const ROWS = 20;
-@const CELLS = COLS * ROWS;
+@const COLS = 10
+@const ROWS = 20
+@const CELLS = COLS * ROWS
 ```
 *Needs:* the parser to accept `@const` declarations, and `std/`, `example/` and
 `tests/corpus/` migrated from `const`. No interpreter yet. This is a good first commit on
@@ -846,9 +847,9 @@ its own. **Done.**
 
 **Step 1. Call a simple function.** `step_01_call.som`, `exit 4`
 ```rust
-fn kilobytes(n: i32) -> i32 = n * 1024;
-@const BUFFER = kilobytes(4);
-fn main() -> i32 = BUFFER / 1024;
+fn kilobytes(n: i32) -> i32 = n * 1024
+@const BUFFER = kilobytes(4)
+fn main() -> i32 = BUFFER / 1024
 ```
 *Needs:* calls allowed in `check_const_expr`, initializers and `Pending` in lowering, the
 `som_comptime` crate with call frames, integer arithmetic and `return`, and baking a single
@@ -856,8 +857,8 @@ number. This step runs the whole pipeline end to end. **Done.**
 
 **Step 2. Branches and recursion.** `step_02_recursion.som`
 ```rust
-fn fib(n: i32) -> i32 = n if n < 2 else fib(n - 1) + fib(n - 2);
-@const FIB_20 = fib(20);
+fn fib(n: i32) -> i32 = n if n < 2 else fib(n - 1) + fib(n - 2)
+@const FIB_20 = fib(20)
 ```
 *Needs:* the interpreter to follow branches and recursive calls, and the step limit
 (`ConstTooLong`). **Done.**
@@ -865,11 +866,11 @@ fn fib(n: i32) -> i32 = n if n < 2 else fib(n - 1) + fib(n - 2);
 **Step 3. Loops, changing locals, and an array as the result.** `step_03_array.som`
 ```rust
 fn squares() -> [i32; 10] {
-    let mut table = [0; 10];
-    for i in 0..10 { table[i] = i * i; }
+    let mut table = [0; 10]
+    for i in 0..10 { table[i] = i * i }
     table
 }
-@const SQUARES = squares();
+@const SQUARES = squares()
 ```
 *Needs:* places and indexing in the interpreter, range iterators (`IterOwned`/`next`
 calls), and `ConstKind::Aggregate` in MIR and codegen. **Done.**
@@ -883,8 +884,8 @@ fn pure(c: Channel) -> Rgb = match c {
     Red   => Rgb { r: 255, g: 0, b: 0 },
     Green => Rgb { r: 0, g: 255, b: 0 },
     Blue  => Rgb { r: 0, g: 0, b: 255 },
-};
-@const RED = pure(Channel::Red);
+}
+@const RED = pure(Channel::Red)
 ```
 *Needs:* variants and `match` (a switch on the variant) in the interpreter, and struct
 aggregates in codegen. **Done.**
@@ -892,29 +893,29 @@ aggregates in codegen. **Done.**
 **Step 5. Heap memory while running, with a result that has none.** `step_05_heap.som`
 ```rust
 fn first_primes() -> [i32; 8] {
-    let mut found: List<i32> = List::empty();
-    let mut n = 2;
+    let mut found: List<i32> = List::empty()
+    let mut n = 2
     while found.len < 8 {
-        let mut prime = true;
-        for p in &found { if p != 0 && n % p == 0 { prime = false; } }
-        if prime { found.push(n); }
-        n = n + 1;
+        let mut prime = true
+        for p in &found { if p != 0 && n % p == 0 { prime = false } }
+        if prime { found.push(n) }
+        n = n + 1
     }
-    let mut table = [0; 8];
-    for i in 0..8 { table[i] = *found.at(i); }
+    let mut table = [0; 8]
+    for i in 0..8 { table[i] = *found.at(i) }
     table
 }
-@const PRIMES = first_primes();
+@const PRIMES = first_primes()
 ```
 *Needs:* the interpreter heap for the `Alloc` intrinsics, references, and `Drop`. Returning
 `found` itself is `ConstHoldsMemory` (`keeps_a_list.som`). **Done.**
 
 **Step 6. Text built while compiling.** `step_06_text.som`
 ```rust
-@const MAJOR = 0;
-@const MINOR = 3;
-fn banner() -> string = "som v{MAJOR}.{MINOR}";
-@const BANNER = banner();
+@const MAJOR = 0
+@const MINOR = 3
+fn banner() -> string = "som v{MAJOR}.{MINOR}"
+@const BANNER = banner()
 ```
 *Needs:* `Display` and `display_len` writing through raw `*u8` pointers, and turning the
 built `string` into a literal (count `usize::MAX`) in the program. **Done.**
@@ -922,11 +923,11 @@ built `string` into a literal (count `usize::MAX`) in the program. **Done.**
 **Step 7. Constants inside impl blocks and functions.** `step_07_scopes.som`
 ```rust
 impl Circle {
-    pub @const TAU = f32::PI * 2.0;
+    pub @const TAU = f32::PI * 2.0
 }
 
 fn wrap(i: usize) -> usize {
-    @const SIZE = kilobytes(1) as usize;
+    @const SIZE = kilobytes(1) as usize
     i % SIZE if SIZE != 0 else 0
 }
 ```
@@ -936,7 +937,7 @@ tells a declaration (a name, then `:` or `=`) from an expression. **Done.**
 **Step 8. `@const` as an expression.** `step_08_in_place.som`
 ```rust
 fn is_prime_small(n: i32) -> bool {
-    for p in &@const first_primes() { if p == n { return true; } }
+    for p in &@const first_primes() { if p == n { return true } }
     false
 }
 ```
@@ -945,8 +946,8 @@ for a name, and `ConstNotKnown` when it names a local such as `n` (`local_named.
 
 **Step 9. Checks and files while compiling.** `step_09_assert_embed.som`
 ```rust
-@assert(PRIMES[0] == 2, "the first prime is 2");
-@const HELP: string = @embed("help.txt");
+@assert(PRIMES[0] == 2, "the first prime is 2")
+@const HELP: string = @embed("help.txt")
 ```
 *Needs:* `@fail` and the standard library's `assert` (**done**: `const_eval/assert*.som`,
 `fail_in_a_function.som`), and the `@embed` built-in, with paths relative to the source
@@ -956,7 +957,7 @@ file. Phase 1 is done.
 
 **Step 10. `@const` once per generic instance.** `step_10_per_instance.som`
 ```rust
-fn identity<N: usize>() -> [[i32; N]; N] = @const make_identity<N>();
+fn identity<N: usize>() -> [[i32; N]; N] = @const make_identity<N>()
 ```
 *Needs:* `N` to count as statically known in monomorphized code, with one initializer per
 instance. (This only needs phase 1's machinery, but it's the first step that touches
@@ -966,13 +967,13 @@ the function instance it's in, and builds it with that instance's arguments.
 **Step 11. `@for` and `@if` over fixed values.** `step_11_unroll.som`
 ```rust
 fn sum4(v: [i32; 4]) -> i32 {
-    let mut s = 0;
-    @for i in 0..4 { s = s + v[i]; }
+    let mut s = 0
+    @for i in 0..4 { s = s + v[i] }
     s
 }
 
-@const DEBUG = false;
-fn log(msg: string) { @if DEBUG { print(msg); } }
+@const DEBUG = false
+fn log(msg: string) { @if DEBUG { print(msg) } }
 ```
 *Needs:* the body checked once per iteration with `i` known, the loop unrolled in lowering,
 and the untaken `@if` branch never type-checked. Phase 2 is done. **Done**, with the body checked
@@ -987,8 +988,8 @@ constants, and only the branch picked is checked and lowered.
 ```rust
 impl<N: usize> Vector<N, f32> {
     pub prop magnitude {
-        let mut sum = 0.0;
-        @for i in 0..N { sum = sum + .components[i] * .components[i]; }
+        let mut sum = 0.0
+        @for i in 0..N { sum = sum + .components[i] * .components[i] }
         f32::sqrt(sum)
     }
 }
@@ -1003,11 +1004,11 @@ one term less another and a number (`N - 1 - i < N` is `0 - i <= 0`).
 **Step 13. Generating items.** `step_13_items.som`
 ```rust
 impl<N: usize, T: Copy> Vector<N, T> {
-    @if N >= 3 { pub prop z = .components[2]; }
+    @if N >= 3 { pub prop z = .components[2] }
 }
 
 @for T in [u8, u16, u32, i32, i64] {
-    impl Hash for T { fn hash(&self, h: &mut Hasher) { h.write(*self as u64); } }
+    impl Hash for T { fn hash(&self, h: &mut Hasher) { h.write(*self as u64) } }
 }
 ```
 *Needs:* `@for` and `@if` at item level, types as values, and the generated items registered
@@ -1025,11 +1026,11 @@ and names made from the element (`fn twice_{N}`), which is `@ident`.
 impl Kind {
     pub fn index(self) -> usize = match self {
         @for (i, v) in @variants(Kind) { v => i, }
-    };
+    }
 }
 
 pub fn fields_eq<T>(a: &T, b: &T) -> bool {
-    @for f in @fields(T) { if a.@field(f) != b.@field(f) { return false; } }
+    @for f in @fields(T) { if a.@field(f) != b.@field(f) { return false } }
     true
 }
 ```
@@ -1058,7 +1059,7 @@ element everywhere it's written, so a local called the same is written over too.
 
 **Step 15. A computed constant as a type.** `step_15_in_types.som`
 ```rust
-@const SIZE = next_power_of_two(100);
+@const SIZE = next_power_of_two(100)
 struct Ring { slots: [i32; SIZE] }
 ```
 *Needs:* evaluating during typeck, with cycle detection through types. **Done**, in rounds
@@ -1076,20 +1077,20 @@ they're listed here so every error kind has a test:
 
 | File | Expect |
 |---|---|
-| `calls_a_function.som`: `@const W = width();` | `exit 60` |
-| `table.som`: `@const SHAPES = all_rotations();`, sums them | `exit …` |
+| `calls_a_function.som`: `@const W = width()` | `exit 60` |
+| `table.som`: `@const SHAPES = all_rotations()`, sums them | `exit …` |
 | `with_a_list.som`: builds a `List` while compiling, returns an array | `exit …` |
 | `string_built.som`: concatenates while compiling | `exit …` |
 | `in_place.som`: `@const` in a function body | `exit …` |
 | `per_instance.som`: `@const f(N)` in a generic | `exit …` |
 | `local_named.som`: `@const f(n)` with `n` a local | `error ConstNotKnown` |
-| `calls_c.som`: `@const X = c::rand();` | `error ConstCallsExtern` |
+| `calls_c.som`: `@const X = c::rand()` | `error ConstCallsExtern` |
 | `reaches_unreachable.som` | `error ConstReachedUnreachable` |
 | `divides_by_zero.som` | `error ConstDividedByZero` |
 | `forever.som`: `loop {}` | `error ConstTooLong` |
 | `keeps_a_list.som`: returns a `List` | `error ConstHoldsMemory` |
 | `array_length.som`: `[i32; computed()]` | `exit 0` (was `error ConstNeededTooEarly`) |
-| `calls_itself.som`: `@const A = f(); fn f() = A;` | `error ConstCycle` |
+| `calls_itself.som`: `@const A = f(); fn f() = A` | `error ConstCycle` |
 | `assert.som`: `@assert(SIZE % 8 == 0, "…")` with `SIZE` 12 | `error ConstFailed` |
 | `wraps.som`: `i8` overflow while compiling equals run time | `exit …` |
 

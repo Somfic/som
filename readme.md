@@ -7,7 +7,7 @@ and its shaders to WGSL, for the GPU.
 
 ## A look at som
 
-The snippets leave out `use som::io;`, which `println` comes from.
+The snippets leave out `use som::io`, which `println` comes from.
 
 ### Errors are values
 
@@ -16,20 +16,20 @@ has to be passed on with `?` or handled with `else`.
 
 ```som
 fn parse_age(text: string) -> u32! {
-    let age = u32::parse(text) else fail "`{text}` is not a number";
-    if age > 150 { fail "{age} is too old"; }
+    let age = u32::parse(text) else fail "`{text}` is not a number"
+    if age > 150 { fail "{age} is too old" }
     age
 }
 
 /// `?` passes a failure on to the caller.
-fn total_age(a: string, b: string) -> u32! = parse_age(a)? + parse_age(b)?;
+fn total_age(a: string, b: string) -> u32! = parse_age(a)? + parse_age(b)?
 
-let age = parse_age("old") else 0;          // a fallback: 0
+let age = parse_age("old") else 0          // a fallback: 0
 
 let total = total_age("30", "200") else e => {
-    println("error: {e}");                  // error: 200 is too old
+    println("error: {e}")                  // error: 200 is too old
     0
-};
+}
 ```
 
 ### Indexing is proven, not checked
@@ -39,16 +39,16 @@ to fail as the program runs.
 
 ```som
 fn third(numbers: &[i32]) -> i32 {
-    if numbers.len < 3 { return 0; }
+    if numbers.len < 3 { return 0 }
     numbers[2]              // fine: the `if` above proves 2 < numbers.len
 }
 
-fn at(numbers: &[i32], i: usize) -> i32 = numbers[i];
+fn at(numbers: &[i32], i: usize) -> i32 = numbers[i]
 ```
 
 ```text
 error: index `i` is possibly out of bounds
-   6 │ fn at(numbers: &[i32], i: usize) -> i32 = numbers[i];
+   6 │ fn at(numbers: &[i32], i: usize) -> i32 = numbers[i]
      │                                                   ━ nothing is known about `i` here
      ▪ use `numbers.get(i)`, which gives an optional
 ```
@@ -59,15 +59,15 @@ error: index `i` is possibly out of bounds
 
 ```som
 @require numbers.len > 0, "there's a last one"
-fn last(numbers: &[i32]) -> i32 = numbers[numbers.len - 1];
+fn last(numbers: &[i32]) -> i32 = numbers[numbers.len - 1]
 
-let empty: [i32; 0] = [];
-let x = last(&empty);
+let empty: [i32; 0] = []
+let x = last(&empty)
 ```
 
 ```text
 error: `(&empty).len > 0` is false here
-   5 │ let x = last(&empty);
+   5 │ let x = last(&empty)
      │         ━━━━━━━━━━━━ `last` needs it: there's a last one
 ```
 
@@ -78,16 +78,16 @@ Each value has one owner. Passing it moves it, and `&` lends it instead.
 ```som
 fn total(numbers: List<i32>) -> i32 { … }
 
-let numbers: List<i32> = [1, 2, 3];
-let sum = total(numbers);
-let again = total(numbers);
+let numbers: List<i32> = [1, 2, 3]
+let sum = total(numbers)
+let again = total(numbers)
 ```
 
 ```text
 error: `numbers` is used after it was consumed
-   3 │ let sum = total(numbers);
+   3 │ let sum = total(numbers)
      │                 ─────── consumed here, gone after this point
-   4 │ let again = total(numbers);
+   4 │ let again = total(numbers)
      │                   ━━━━━━━ tried to use here, but it's gone
 ```
 
@@ -104,9 +104,9 @@ enum Shape {
 fn area(shape: Shape) -> f64 = match shape {
     Circle(r) => 3.14 * r * r,
     Rect { w, h } => w * h,
-};
+}
 
-println(area(Shape::Rect { w: 2.0, h: 3.0 }));   // 6
+println(area(Shape::Rect { w: 2.0, h: 3.0 }))   // 6
 ```
 
 ### Code that runs while compiling
@@ -115,20 +115,20 @@ Any function can run while compiling. `@for` writes code out once per field, var
 number, which covers what other languages use macros for.
 
 ```som
-fn fib(n: i64) -> i64 = n if n <= 1 else fib(n - 1) + fib(n - 2);
+fn fib(n: i64) -> i64 = n if n <= 1 else fib(n - 1) + fib(n - 2)
 
-@const FIB_30 = fib(30);   // worked out while compiling: the program only holds 832040
+@const FIB_30 = fib(30)   // worked out while compiling: the program only holds 832040
 
 struct Point { x: i32, y: i32 }
 
 /// Works for any struct.
 fn describe<T>(value: &T) -> string {
-    let mut text = "";
-    @for f in T { text = text + "{@name(f)}: {value.f}\n"; }
+    let mut text = ""
+    @for f in T { text = text + "{@name(f)}: {value.f}\n" }
     text
 }
 
-print(describe(&Point { x: 1, y: 2 }));   // x: 1
+print(describe(&Point { x: 1, y: 2 }))   // x: 1
                                           // y: 2
 ```
 
@@ -138,14 +138,14 @@ Shaders are written in som and compiled to WGSL while compiling. A closure can b
 what it captures becomes its uniforms.
 
 ```som live
-use wgpu from "../../libs/wgpu";
+use wgpu from "../../libs/wgpu"
 
-let mut gpu = Gpu::open("waves", 800, 450);
+let mut gpu = Gpu::open("waves", 800, 450)
 while gpu.frame() {
-    let time = gpu.time();
+    let time = gpu.time()
     // Runs on the GPU, once per pixel; `time` is sent along each frame.
-    gpu.fullscreen((frag) => vec4(frag.uv.x, 0.5 + 0.5 * time.sin(), frag.uv.y, 1.0));
-    gpu.present();
+    gpu.fullscreen((frag) => vec4(frag.uv.x, 0.5 + 0.5 * time.sin(), frag.uv.y, 1.0))
+    gpu.present()
 }
 ```
 
@@ -157,26 +157,26 @@ struct Waves { pub time: f32 }
 
 @fragment
 fn stripes(frag: Fragment, u: &Waves) -> Vec4 {
-    let k = 0.5 + 0.5 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin();
+    let k = 0.5 + 0.5 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin()
     vec4(k, k * 0.5, 1.0 - k, 1.0)
 }
 ```
 
 ### C libraries, straight from their headers
 
-`use extern "raylib";` reads `raylib.h`, and links the library. Nothing is written by hand.
+`use extern "raylib"` reads `raylib.h`, and links the library. Nothing is written by hand.
 
 ```som
-use extern "raylib";
+use extern "raylib"
 
-init_window(800, 450, "hello");
+init_window(800, 450, "hello")
 while !window_should_close() {
-    begin_drawing();
-    clear_background(Color::RAYWHITE);
-    draw_text("Hello from som", 300, 200, 20, Color::DARKGRAY);
-    end_drawing();
+    begin_drawing()
+    clear_background(Color::RAYWHITE)
+    draw_text("Hello from som", 300, 200, 20, Color::DARKGRAY)
+    end_drawing()
 }
-close_window();
+close_window()
 ```
 
 ## Getting started

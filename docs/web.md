@@ -64,9 +64,9 @@ have.
 
 ```som
 @if WEB {
-    use extern "webgpu.js" from "webgpu.h";
+    use extern "webgpu.js" from "webgpu.h"
 } else {
-    use extern "wgpu_native" from "webgpu.h";
+    use extern "wgpu_native" from "webgpu.h"
 }
 ```
 
@@ -78,13 +78,13 @@ program when it's built; the page (or node) loads it.
 
 ```som
 extern "page.js" {
-    fn set_title(text: cstr);
-    fn now() -> f64;
+    fn set_title(text: cstr)
+    fn now() -> f64
 }
 
 fn main() {
     @if WEB {
-        page::set_title("hello");
+        page::set_title("hello")
     }
 }
 ```
