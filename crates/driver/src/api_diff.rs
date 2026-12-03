@@ -104,6 +104,7 @@ fn adds_to_existing_trait(change: &Change, changes: &[Change]) -> bool {
         return false;
     };
     entry.in_trait()
+        && !entry.line.ends_with(" = …")
         && !changes.iter().any(|other| {
             matches!(other, Change::Added(t) if t.owner.is_none()
                 && t.module == entry.module
@@ -112,9 +113,14 @@ fn adds_to_existing_trait(change: &Change, changes: &[Change]) -> bool {
 }
 
 /// What a line lists, before its generics, parameters or fields: `pub fn push` for
-/// `pub fn push<T>(…)`, `pub struct Point` for `pub struct Point { … }`.
+/// `pub fn push<T>(…)`, `pub struct Point` for `pub struct Point { … }`. A trait's
+/// implementation is the whole of its line: `impl Add<Meters> for Meters` isn't
+/// `impl Add<Seconds> for Meters`.
 fn item_name(line: &str) -> &str {
     let line = line.trim_start();
+    if line.starts_with("impl") || line.starts_with("pub use") || line.starts_with("dyn ") {
+        return line.trim_end();
+    }
     let end = line
         .find(['(', '<', '{', ':', '@', '='])
         .unwrap_or(line.len());
@@ -582,6 +588,33 @@ pub trait Show {
             plain_diff(&api_changes(before, after)),
             "program\n pub trait Show<T>: Base {\n+    pub fn hide(self: &Self)\n }\n"
         );
+    }
+
+    #[test]
+    fn a_trait_gone_from_a_type_is_breaking_and_one_added_is_not() {
+        let one = "pub struct P { pub x: i32 }\nimpl Eq for P\n";
+        let two = "pub struct P { pub x: i32 }\nimpl Eq for P\nimpl Copy for P\n";
+        assert_eq!(next_version("1.2.3", &api_changes(one, two)).as_deref(), Some("1.3.0"));
+        assert_eq!(next_version("1.2.3", &api_changes(two, one)).as_deref(), Some("2.0.0"));
+        let add = |of: &str| format!("impl Add<{of}> for Meters\n");
+        let changes = api_changes(&add("Meters"), &add("Seconds"));
+        assert!(matches!(&changes[..], [Change::Removed(_), Change::Added(_)]));
+    }
+
+    #[test]
+    fn a_method_added_to_a_trait_with_a_body_is_not_breaking() {
+        let before = "pub trait Show {\n    pub fn show(self: &Self)\n}\n";
+        let with = |line: &str| format!("pub trait Show {{\n    pub fn show(self: &Self)\n    {line}\n}}\n");
+        let defaulted = api_changes(before, &with("pub fn hide(self: &Self) = …"));
+        assert_eq!(next_version("1.2.3", &defaulted).as_deref(), Some("1.3.0"));
+        let required = api_changes(before, &with("pub fn hide(self: &Self)"));
+        assert_eq!(next_version("1.2.3", &required).as_deref(), Some("2.0.0"));
+    }
+
+    #[test]
+    fn a_trait_that_can_no_longer_be_dyn_is_breaking() {
+        let changes = api_changes("dyn Show\npub use som::data\n", "pub use som::data\n");
+        assert_eq!(next_version("1.2.3", &changes).as_deref(), Some("2.0.0"));
     }
 
     #[test]

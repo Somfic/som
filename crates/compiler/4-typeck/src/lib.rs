@@ -250,6 +250,8 @@ pub(crate) struct Records {
     /// Functions used where a `fn(…)` is expected, `is_even` in `count(xs, is_even)`: each
     /// gives its address.
     pub(crate) fn_pointers: HashSet<Id<Expr>>,
+    /// The traits that can be a `dyn Trait`: each method callable without knowing the type.
+    pub(crate) dyn_traits: HashSet<DefId>,
     /// `.on_click(event)` → the field `on_click` is, holding the function called.
     pub(crate) field_calls: HashMap<Id<Expr>, usize>,
     /// Expressions that become an optional where used: `5` in `let x: i32? = 5`.
@@ -567,6 +569,11 @@ impl Typed {
     /// `Eq` for `==` on a struct implementing it, `Add` for `+`.
     pub fn operator_trait(&self, expr: Id<Expr>) -> Option<som_lang::LangTrait> {
         self.records.trait_ops.get(&expr).copied()
+    }
+
+    /// Whether `trait_` can be a `dyn Trait`.
+    pub fn can_be_dyn(&self, trait_: DefId) -> bool {
+        self.records.dyn_traits.contains(&trait_)
     }
 
     /// `From`'s `from`, which `expr` goes through to become the struct expected where it's

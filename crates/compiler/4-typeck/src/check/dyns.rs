@@ -28,8 +28,19 @@ impl Checker<'_> {
         Ty::Dyn(def, args)
     }
 
-    /// Reports each `dyn` of a trait with a method that can't be called through one.
+    /// Reports each `dyn` of a trait with a method that can't be called through one, and
+    /// notes which of its own traits can be one, for what it lets others use.
     pub(super) fn check_dyns(&mut self) {
+        let from = self.from.unit;
+        let own: Vec<DefId> = (self.ast.traits.iter())
+            .filter(|(id, _)| id.unit() >= from)
+            .map(|(id, _)| self.names.trait_def(id))
+            .collect();
+        for trait_ in own {
+            if self.not_dyn(trait_).is_none() {
+                self.records.dyn_traits.insert(trait_);
+            }
+        }
         let mut seen: Vec<(DefId, Span)> = Vec::new();
         for (trait_, span) in std::mem::take(&mut self.dyns) {
             if seen.contains(&(trait_, span.clone())) {
