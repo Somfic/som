@@ -229,6 +229,38 @@ pub struct Gpu {
     /// found again by its source.
     kernels: List<Cached<KernelState>>,
     shaders: List<Cached<ShaderState>>,
+    /// With `--profile`, each pass timed on the GPU.
+    profile: GpuProfile,
+}
+
+/// With `--profile`: each pass recorded is timed on the GPU, and once the GPU says how long
+/// it took, told to the profiler by its shader, whose WGSL starts with where it's written.
+/// Nothing of it is made or used without.
+struct GpuProfile {
+    /// Whether the GPU can say: not every one can.
+    can: bool,
+    /// Two timestamps for each pass, at its start and end, and where they're resolved to.
+    queries: WGPUQuerySetImpl,
+    resolved: WGPUBufferImpl,
+    /// Each pass recorded since the last `send`, by its shader's WGSL.
+    shaders: [cstr; MAX_PASSES],
+    count: u32,
+    /// Those on their way back, a frame's or so each: while the GPU's still drawing one, the
+    /// next is recorded.
+    readings: [ProfileReading; PROFILE_READINGS],
+}
+
+/// How many sendings' timestamps can be on their way back at once: when every one is, the
+/// next sending's go untold.
+@const PROFILE_READINGS: usize = 3;
+
+/// A sending's timestamps on their way back: its passes' shaders, how many, the reading's
+/// slot (one more, 0 for none), and when it was sent, by the profiler's clock.
+struct ProfileReading {
+    shaders: [cstr; MAX_PASSES],
+    count: u32,
+    slot: usize,
+    sent: u64,
 }
 
 /// What a kernel or shader keeps once it's loaded, by its WGSL: the same closure's is the
@@ -470,7 +502,133 @@ impl Gpu {
             timing: wgpu_device_has_feature(device, WGPUFeatureName::TimestampQuery) != 0,
             kernels: List::empty(),
             shaders: List::empty(),
+            profile: zeroed(),
+        }.profiled()
+    }
+
+    /// With `--profile`, ready to time each pass, if the GPU can.
+    fn profiled(mut self) -> Gpu {
+        @if PROFILING {
+            if self.timing {
+                let q = WGPUQuerySetDescriptor { type_: WGPUQueryType::Timestamp, count: 2 * MAX_PASSES, ..WGPUQuerySetDescriptor::INIT };
+                self.profile.queries = wgpu_device_create_query_set(self.device, &q);
+                let resolved = WGPUBufferDescriptor {
+                    size: 16 * MAX_PASSES as u64,
+                    usage: WGPUBufferUsage::QueryResolve | WGPUBufferUsage::CopySrc,
+                    ..WGPUBufferDescriptor::INIT
+                };
+                self.profile.resolved = wgpu_device_create_buffer(self.device, &resolved);
+                self.profile.can = true;
+            }
         }
+        self
+    }
+
+    /// With `--profile`: `writes` set to time the next pass, of the shader whose WGSL is
+    /// `wgsl`, if the GPU can and there's room. Whether it was.
+    fn profile_pass(&mut self, writes: &mut WGPUPassTimestampWrites, wgsl: cstr) -> bool {
+        if !self.profile.can || self.profile.count >= MAX_PASSES {
+            return false;
+        }
+        let i = self.profile.count;
+        self.profile.shaders[i as usize] = wgsl;
+        self.profile.count += 1;
+        *writes = WGPUPassTimestampWrites {
+            query_set: self.profile.queries,
+            beginning_of_pass_write_index: 2 * i,
+            end_of_pass_write_index: 2 * i + 1,
+            ..WGPUPassTimestampWrites::INIT
+        };
+        true
+    }
+
+    /// With `--profile`, before what's recorded is sent: its passes' timestamps read back, unless
+    /// those sent before still are on their way, when these go untold.
+    fn profile_send(&mut self) {
+        let count = self.profile.count;
+        self.profile.count = 0;
+        if count == 0 {
+            return;
+        }
+        let mut free = PROFILE_READINGS;
+        for r in 0..PROFILE_READINGS {
+            if self.profile.readings[r].slot == 0 {
+                free = r;
+                break;
+            }
+        }
+        if free >= PROFILE_READINGS {
+            return;
+        }
+        // Resolved and copied out in this sending, before the next uses the queries again.
+        let encoder = self.pending;
+        wgpu_command_encoder_resolve_query_set(encoder, self.profile.queries, 0, 2 * count, self.profile.resolved, 0);
+        let at = self.start_reading(self.profile.resolved, 16 * count as usize);
+        if at >= MAX_READINGS {
+            return;
+        }
+        self.profile.readings[free] = ProfileReading {
+            shaders: self.profile.shaders,
+            count,
+            slot: at + 1,
+            sent: som::profile::now(),
+        };
+    }
+
+    /// With `--profile`: the passes read back, if they are, told to the profiler.
+    fn profile_read(&mut self) {
+        for r in 0..PROFILE_READINGS {
+            let slot = self.profile.readings[r].slot;
+            if slot == 0 {
+                continue;
+            }
+            let count = self.profile.readings[r].count;
+            let mut ticks: [u64; 2 * MAX_PASSES] = zeroed();
+            if !self.finish_reading(slot - 1, &mut ticks as *, 16 * count as usize) {
+                continue;
+            }
+            self.profile.readings[r].slot = 0;
+            let period = wgpuQueueGetTimestampPeriod(self.queue) as f64;
+            let ns = (t: u64) => (t as f64 * period) as u64;
+            let first = ns(ticks[0]);
+            let sent = self.profile.readings[r].sent;
+            for i in 0..MAX_PASSES as usize {
+                if i >= count as usize {
+                    break;
+                }
+                som::profile::gpu_pass(self.profile.readings[r].shaders[i], sent, first, ns(ticks[2 * i]), ns(ticks[2 * i + 1]));
+            }
+        }
+    }
+
+    /// Begins a render pass, of the shader whose WGSL is `wgsl`: with `--profile`, timed.
+    fn render_pass(&mut self, encoder: WGPUCommandEncoderImpl, descriptor: &mut WGPURenderPassDescriptor, wgsl: cstr) -> WGPURenderPassEncoderImpl {
+        let mut writes = WGPUPassTimestampWrites::INIT;
+        @if PROFILING {
+            if self.profile_pass(&mut writes, wgsl) {
+                descriptor.timestamp_writes = &writes as *;
+            }
+        }
+        wgpu_command_encoder_begin_render_pass(encoder, descriptor)
+    }
+
+    /// The compute pass a dispatch of the kernel whose WGSL is `wgsl` is recorded into: with
+    /// `--profile`, one of its own, timed, so each kernel's time is its own.
+    fn compute_pass_of(&mut self, wgsl: cstr) -> WGPUComputePassEncoderImpl {
+        @if PROFILING {
+            if self.profile.can {
+                let encoder = self.encoder();
+                let mut writes = WGPUPassTimestampWrites::INIT;
+                let mut d = WGPUComputePassDescriptor::INIT;
+                if self.profile_pass(&mut writes, wgsl) {
+                    d.timestamp_writes = &writes as *;
+                }
+                self.computing = wgpu_command_encoder_begin_compute_pass(encoder, &d);
+                self.has_computing = true;
+                return self.computing;
+            }
+        }
+        self.compute_pass()
     }
 
     /// What isn't drawn, and what's drawn see-through, shows what's behind: on the web, the
@@ -529,6 +687,9 @@ impl Gpu {
 
     /// Starts a frame: `false` once the window is closed (or Escape pressed).
     pub fn frame(&mut self) -> bool {
+        @if PROFILING {
+            self.profile_read();
+        }
         let mut event: [u32; 32] = zeroed();
         self.pressed = [false; KEYS];
         while sdl_poll_event(&mut event as *) {
@@ -574,6 +735,9 @@ impl Gpu {
     /// Shows what's been drawn this frame.
     pub fn present(&mut self) {
         self.send();
+        @if PROFILING {
+            self.profile_read();
+        }
         if !self.drawing {
             sdl_delay(16);
             return;
@@ -864,6 +1028,11 @@ impl Gpu {
         memcpy(into as *, wgpu_buffer_get_const_mapped_range(staging, 0, size), size);
         wgpu_buffer_unmap(staging);
         wgpu_buffer_release(staging);
+        // The GPU's done with all that was sent: a program on the GPU alone, without frames,
+        // hears its passes' times here.
+        @if PROFILING {
+            self.profile_read();
+        }
     }
 
     /// Starts reading `buffer` back, after the work given so far, without waiting for it:
@@ -1058,6 +1227,10 @@ impl Gpu {
             return;
         }
         self.end_computing();
+        @if PROFILING {
+            self.profile_send();
+            self.end_computing();
+        }
         self.has_pending = false;
         self.passes = 0;
         let commands = wgpu_command_encoder_finish(self.pending, &WGPUCommandBufferDescriptor::INIT);
@@ -1692,12 +1865,12 @@ impl<U> Shader<U> {
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize);
         let encoder = gpu.encoder();
         let attachment = frame_attachment(gpu);
-        let pass_descriptor = WGPURenderPassDescriptor {
+        let mut pass_descriptor = WGPURenderPassDescriptor {
             color_attachment_count: 1,
             color_attachments: &attachment as *,
             ..WGPURenderPassDescriptor::INIT
         };
-        let pass = wgpu_command_encoder_begin_render_pass(encoder, &pass_descriptor);
+        let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.shader.wgsl.c_str);
         wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
         wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
         wgpu_render_pass_encoder_set_viewport(pass, left, top, right - left, bottom - top, 0.0, 1.0);
@@ -1898,13 +2071,13 @@ impl<A, U> Material<A, U> {
             ..WGPURenderPassDepthStencilAttachment::INIT
         };
         gpu.depth_cleared = true;
-        let pass_descriptor = WGPURenderPassDescriptor {
+        let mut pass_descriptor = WGPURenderPassDescriptor {
             color_attachment_count: 1,
             color_attachments: &attachment as *,
             depth_stencil_attachment: &depth as *,
             ..WGPURenderPassDescriptor::INIT
         };
-        let pass = wgpu_command_encoder_begin_render_pass(encoder, &pass_descriptor);
+        let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.fragment.c_str);
         wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
         wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
         wgpu_render_pass_encoder_set_vertex_buffer(pass, 0, mesh.vertices, 0, mesh.vertex_bytes);
@@ -2112,7 +2285,7 @@ impl<T, F> Kernel<T, F> {
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize);
         let groups = (len + 63) / 64;
         if !self.timed {
-            let pass = gpu.compute_pass();
+            let pass = gpu.compute_pass_of(self.shader.wgsl.c_str);
             wgpu_compute_pass_encoder_set_pipeline(pass, self.pipeline);
             wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
             wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups as u32, 1, 1);

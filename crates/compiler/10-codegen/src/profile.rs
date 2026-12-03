@@ -1,0 +1,349 @@
+//! `--profile`: each function of the program, the standard library's too, timed. Its body is
+//! emitted as `f__body`, and `f` is a wrapper that tells the runtime below when it starts and
+//! ends, so every way out of the body is counted, and the C compiler can still inline the
+//! body into it. Nothing of this is emitted without `--profile`.
+//!
+//! At exit, the runtime prints the functions that took longest, by their own time, and
+//! writes a trace of the calls that took a while, for <https://ui.perfetto.dev>: to
+//! `$SOM_PROFILE_TRACE`, or `profile.json`.
+
+use crate::Emitter;
+use som_mir::{FuncId, Function};
+
+/// The runtime: no headers, as the program declares C's functions its own way; what it
+/// calls is declared under names of its own, bound to the C library's symbols.
+const RUNTIME: &str = r#"
+#define SOM_PROFILE_STR2(x) #x
+#define SOM_PROFILE_STR(x) SOM_PROFILE_STR2(x)
+#define SOM_PROFILE_SYMBOL(name) SOM_PROFILE_STR(__USER_LABEL_PREFIX__) name
+extern int som_profile_atexit(void (*)(void)) __asm__(SOM_PROFILE_SYMBOL("atexit"));
+extern int som_profile_snprintf(char*, unsigned long, const char*, ...) __asm__(SOM_PROFILE_SYMBOL("snprintf"));
+extern char* som_profile_getenv(const char*) __asm__(SOM_PROFILE_SYMBOL("getenv"));
+extern void* som_profile_fopen(const char*, const char*) __asm__(SOM_PROFILE_SYMBOL("fopen"));
+extern int som_profile_fputs(const char*, void*) __asm__(SOM_PROFILE_SYMBOL("fputs"));
+extern int som_profile_fclose(void*) __asm__(SOM_PROFILE_SYMBOL("fclose"));
+extern int som_profile_fflush(void*) __asm__(SOM_PROFILE_SYMBOL("fflush"));
+#ifdef _WIN32
+extern int som_profile_write(int, const void*, unsigned int) __asm__(SOM_PROFILE_SYMBOL("_write"));
+extern int som_profile_qpc(long long*) __asm__(SOM_PROFILE_SYMBOL("QueryPerformanceCounter"));
+extern int som_profile_qpf(long long*) __asm__(SOM_PROFILE_SYMBOL("QueryPerformanceFrequency"));
+uint64_t som_profile_now(void) {
+    static long long frequency;
+    long long count;
+    if (!frequency) som_profile_qpf(&frequency);
+    som_profile_qpc(&count);
+    return (uint64_t)((__int128)count * 1000000000 / frequency);
+}
+#else
+extern long som_profile_write(int, const void*, unsigned long) __asm__(SOM_PROFILE_SYMBOL("write"));
+struct som_profile_timespec { long long seconds; long nanoseconds; };
+#ifdef __wasi__
+extern const char som_profile_monotonic __asm__("_CLOCK_MONOTONIC");
+extern int som_profile_clock_gettime(const void*, struct som_profile_timespec*) __asm__("clock_gettime");
+#define SOM_PROFILE_MONOTONIC ((const void*)&som_profile_monotonic)
+#else
+extern int som_profile_clock_gettime(long, struct som_profile_timespec*) __asm__(SOM_PROFILE_SYMBOL("clock_gettime"));
+#ifdef __APPLE__
+// `CLOCK_UPTIME_RAW`: to the nanosecond, where `CLOCK_MONOTONIC` is to the microsecond.
+#define SOM_PROFILE_MONOTONIC 8
+#else
+#define SOM_PROFILE_MONOTONIC 1
+#endif
+#endif
+uint64_t som_profile_now(void) {
+    struct som_profile_timespec t;
+    som_profile_clock_gettime(SOM_PROFILE_MONOTONIC, &t);
+    return (uint64_t)t.seconds * 1000000000u + (uint64_t)t.nanoseconds;
+}
+#endif
+
+typedef struct { uint64_t calls, self, total; uint32_t active; } som_profile_site;
+/// A call going on: since when, how long the calls it made took, and how many calls were made
+/// under it, each of which cost it the timing's own time.
+typedef struct { uint32_t site; uint64_t start, children, below; } som_profile_frame;
+/// A call, or with `SOM_PROFILE_GPU` in its site, a pass on the GPU.
+typedef struct { uint32_t site, depth; uint64_t start, length; } som_profile_event;
+#define SOM_PROFILE_GPU 0x80000000u
+#define SOM_PROFILE_MAX_GPU 64
+/// A shader's passes: named by where it's written.
+typedef struct { char* name; uint64_t passes, total; } som_profile_pass;
+static som_profile_pass som_profile_passes[SOM_PROFILE_MAX_GPU];
+static uint32_t som_profile_pass_count;
+
+/// Calls that take at least this long, in nanoseconds, go into the trace.
+#define SOM_PROFILE_TRACED 20000
+#define SOM_PROFILE_MAX_EVENTS 2000000
+#define SOM_PROFILE_MAX_DEPTH 4096
+
+static uint32_t som_profile_count;
+static const char* const* som_profile_names;
+static const char* const* som_profile_places;
+static som_profile_site* som_profile_sites;
+static som_profile_frame som_profile_stack[SOM_PROFILE_MAX_DEPTH];
+static uint32_t som_profile_depth;
+static som_profile_event* som_profile_events;
+static uint32_t som_profile_event_count;
+static uint64_t som_profile_began;
+/// What timing a call adds to the call itself, and to the one making it: taken off each.
+static uint64_t som_profile_cost_inside, som_profile_cost_outside;
+
+static void som_profile_enter(uint32_t site) {
+    uint32_t depth = som_profile_depth++;
+    if (depth >= SOM_PROFILE_MAX_DEPTH) return;
+    som_profile_sites[site].active++;
+    som_profile_stack[depth] = (som_profile_frame){ site, som_profile_now(), 0, 0 };
+}
+
+static void som_profile_leave(uint32_t site) {
+    uint64_t now = som_profile_now();
+    uint32_t depth = --som_profile_depth;
+    if (depth >= SOM_PROFILE_MAX_DEPTH) return;
+    som_profile_frame* frame = &som_profile_stack[depth];
+    uint64_t raw = now - frame->start;
+    uint64_t timing = som_profile_cost_inside + frame->below * som_profile_cost_outside;
+    uint64_t length = raw > timing ? raw - timing : 0;
+    if (length < frame->children) length = frame->children;
+    som_profile_site* s = &som_profile_sites[site];
+    s->calls++;
+    s->self += length - frame->children;
+    // A function called within itself: its total is the outermost call's.
+    if (--s->active == 0) s->total += length;
+    if (depth > 0) {
+        som_profile_stack[depth - 1].children += length;
+        som_profile_stack[depth - 1].below += frame->below + 1;
+    }
+    // The trace is as it happened, timing and all, so calls stay inside the one that made them.
+    if (raw >= SOM_PROFILE_TRACED && som_profile_event_count < SOM_PROFILE_MAX_EVENTS) {
+        som_profile_events[som_profile_event_count++] =
+            (som_profile_event){ site, depth, frame->start - som_profile_began, raw };
+    }
+}
+
+/// A pass of the shader whose WGSL is `wgsl`, from `start` to `end` by the GPU's clock: `first`
+/// by it is `sent` by this one.
+void som_profile_gpu(uint8_t* wgsl, uint64_t sent, uint64_t first, uint64_t start, uint64_t end) {
+    // Its name: its first line, `// main.som:144`, without the `// `.
+    const char* line = (const char*)wgsl;
+    if (line[0] == '/' && line[1] == '/') line += 2;
+    while (*line == ' ') line++;
+    unsigned long n = 0;
+    while (line[n] && line[n] != '\n') n++;
+    uint32_t at = 0;
+    for (; at < som_profile_pass_count; at++) {
+        const char* name = som_profile_passes[at].name;
+        unsigned long i = 0;
+        while (i < n && name[i] == line[i]) i++;
+        if (i == n && name[n] == 0) break;
+    }
+    if (at == som_profile_pass_count) {
+        if (at >= SOM_PROFILE_MAX_GPU) return;
+        char* name = __builtin_malloc(n + 1);
+        for (unsigned long i = 0; i < n; i++) name[i] = line[i];
+        name[n] = 0;
+        som_profile_passes[som_profile_pass_count++] = (som_profile_pass){ name, 0, 0 };
+    }
+    uint64_t length = end > start ? end - start : 0;
+    som_profile_passes[at].passes++;
+    som_profile_passes[at].total += length;
+    if (som_profile_event_count < SOM_PROFILE_MAX_EVENTS && sent >= som_profile_began) {
+        uint64_t when = sent - som_profile_began + (start > first ? start - first : 0);
+        som_profile_events[som_profile_event_count++] =
+            (som_profile_event){ at | SOM_PROFILE_GPU, 0, when, length };
+    }
+}
+
+static void som_profile_print(const char* text) {
+    unsigned long n = 0;
+    while (text[n]) n++;
+    som_profile_write(2, text, n);
+}
+
+/// `text` in a JSON string, quoted.
+static void som_profile_json(void* file, const char* text) {
+    char one[2] = { 0, 0 };
+    som_profile_fputs("\"", file);
+    for (; *text; text++) {
+        if (*text == '"' || *text == '\\') som_profile_fputs("\\", file);
+        one[0] = *text;
+        som_profile_fputs(one, file);
+    }
+    som_profile_fputs("\"", file);
+}
+
+static void som_profile_trace(void) {
+    const char* path = som_profile_getenv("SOM_PROFILE_TRACE");
+    if (!path || !*path) path = "profile.json";
+    void* file = som_profile_fopen(path, "w");
+    if (!file) return;
+    char line[160];
+    som_profile_fputs("{\"displayTimeUnit\":\"ms\",\"traceEvents\":[\n", file);
+    // The program's calls on a track of their own: the GPU's passes get another.
+    som_profile_fputs("{\"name\":\"process_name\",\"ph\":\"M\",\"pid\":1,\"args\":{\"name\":\"program\"}},\n", file);
+    som_profile_fputs("{\"name\":\"thread_name\",\"ph\":\"M\",\"pid\":1,\"tid\":1,\"args\":{\"name\":\"CPU\"}}", file);
+    if (som_profile_pass_count > 0) {
+        som_profile_fputs(",\n{\"name\":\"thread_name\",\"ph\":\"M\",\"pid\":1,\"tid\":2,\"args\":{\"name\":\"GPU\"}}", file);
+    }
+    for (uint32_t i = 0; i < som_profile_event_count; i++) {
+        som_profile_event* e = &som_profile_events[i];
+        int gpu = (e->site & SOM_PROFILE_GPU) != 0;
+        uint32_t site = e->site & ~SOM_PROFILE_GPU;
+        som_profile_fputs(",\n{\"name\":", file);
+        if (gpu) {
+            som_profile_json(file, som_profile_passes[site].name);
+            som_profile_fputs(",\"cat\":\"gpu\"", file);
+        } else {
+            som_profile_json(file, som_profile_names[site]);
+            som_profile_fputs(",\"cat\":\"cpu\",\"args\":{\"at\":", file);
+            som_profile_json(file, som_profile_places[site]);
+            som_profile_fputs("}", file);
+        }
+        som_profile_snprintf(line, sizeof line,
+            ",\"ph\":\"X\",\"pid\":1,\"tid\":%d,\"ts\":%.3f,\"dur\":%.3f}",
+            gpu ? 2 : 1, e->start / 1000.0, e->length / 1000.0);
+        som_profile_fputs(line, file);
+    }
+    som_profile_fputs("\n]}\n", file);
+    som_profile_fclose(file);
+    char said[512];
+    som_profile_snprintf(said, sizeof said, "\ntrace: %s (open it in https://ui.perfetto.dev)\n", path);
+    som_profile_print(said);
+}
+
+/// The functions that took longest, by their own time, and the trace.
+static void som_profile_report(void) {
+    uint64_t whole = som_profile_now() - som_profile_began;
+    // What the program printed first, then this.
+    som_profile_fflush(0);
+    uint32_t* order = __builtin_malloc(sizeof(uint32_t) * (som_profile_count + 1));
+    uint32_t shown = 0;
+    for (uint32_t i = 0; i < som_profile_count; i++) {
+        if (som_profile_sites[i].calls == 0) continue;
+        // Insertion, by own time: few functions are ever called.
+        uint32_t at = shown++;
+        while (at > 0 && som_profile_sites[order[at - 1]].self < som_profile_sites[i].self) {
+            order[at] = order[at - 1];
+            at--;
+        }
+        order[at] = i;
+    }
+    uint64_t calls = 0;
+    for (uint32_t i = 0; i < som_profile_count; i++) calls += som_profile_sites[i].calls;
+    // Each call's timing makes the program slower by about this; the times below are without it.
+    uint64_t timing = calls * som_profile_cost_outside;
+    uint64_t work = whole > timing ? whole - timing : 0;
+    char line[512];
+    som_profile_snprintf(line, sizeof line,
+        "\nprofile: %.1f ms in all, about %.1f ms of it timing %llu calls of %u functions\n\n",
+        whole / 1e6, timing / 1e6, (unsigned long long)calls, shown);
+    som_profile_print(line);
+    som_profile_print("     own ms    own %   total ms        calls  function\n");
+    for (uint32_t r = 0; r < shown && r < 30; r++) {
+        som_profile_site* s = &som_profile_sites[order[r]];
+        som_profile_snprintf(line, sizeof line, "%11.2f %7.1f%% %10.2f %12llu  %s  %s\n",
+            s->self / 1e6, work ? 100.0 * s->self / work : 0.0, s->total / 1e6,
+            (unsigned long long)s->calls, som_profile_names[order[r]], som_profile_places[order[r]]);
+        som_profile_print(line);
+    }
+    if (shown > 30) {
+        som_profile_snprintf(line, sizeof line, "  … and %u more\n", shown - 30);
+        som_profile_print(line);
+    }
+    if (som_profile_pass_count > 0) {
+        som_profile_print("\n     gpu ms   per pass       passes  shader\n");
+        // By time, as the functions are; the trace still names them by where they are.
+        uint32_t by_time[SOM_PROFILE_MAX_GPU];
+        for (uint32_t a = 0; a < som_profile_pass_count; a++) {
+            uint32_t b = a;
+            while (b > 0 && som_profile_passes[by_time[b - 1]].total < som_profile_passes[a].total) {
+                by_time[b] = by_time[b - 1];
+                b--;
+            }
+            by_time[b] = a;
+        }
+        for (uint32_t a = 0; a < som_profile_pass_count; a++) {
+            som_profile_pass* p = &som_profile_passes[by_time[a]];
+            som_profile_snprintf(line, sizeof line, "%11.2f %10.3f %12llu  %s\n",
+                p->total / 1e6, p->passes ? p->total / 1e6 / p->passes : 0.0,
+                (unsigned long long)p->passes, p->name);
+            som_profile_print(line);
+        }
+    }
+    som_profile_trace();
+}
+
+static void som_profile_start(uint32_t count, const char* const* names, const char* const* places) {
+    som_profile_count = count;
+    som_profile_names = names;
+    som_profile_places = places;
+    // One more, uncounted, for measuring what timing costs.
+    som_profile_sites = __builtin_calloc(count + 1, sizeof(som_profile_site));
+    som_profile_events = __builtin_malloc(sizeof(som_profile_event) * SOM_PROFILE_MAX_EVENTS);
+    // A call of nothing, timed many times: what each call is longer for being timed, and
+    // what the one around it is.
+    enum { TIMES = 20000 };
+    som_profile_enter(count);
+    for (int i = 0; i < TIMES; i++) {
+        som_profile_enter(count);
+        som_profile_leave(count);
+    }
+    uint64_t inside = som_profile_sites[count].self;
+    som_profile_stack[0].children = 0;
+    som_profile_stack[0].below = 0;
+    uint64_t before = som_profile_stack[0].start;
+    uint64_t after = som_profile_now();
+    som_profile_depth = 0;
+    som_profile_sites[count] = (som_profile_site){ 0 };
+    som_profile_event_count = 0;
+    som_profile_cost_inside = inside / TIMES;
+    som_profile_cost_outside = (after - before) / TIMES;
+    som_profile_began = som_profile_now();
+    som_profile_atexit(som_profile_report);
+}
+"#;
+
+/// What the body of a function is emitted as, when its name goes to the wrapper.
+pub(crate) const BODY_SUFFIX: &str = "__body";
+
+impl Emitter<'_> {
+    pub(crate) fn profile_runtime(&mut self) {
+        self.line(RUNTIME);
+    }
+
+    /// `f`, timing `f__body`: called with the same arguments, giving back what it gives.
+    pub(crate) fn profile_wrapper(&mut self, id: FuncId, func: &Function, signature: &str, params: &[String]) {
+        let site = self.profile_sites.len();
+        let file = std::path::Path::new(func.span.source.identifier())
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.profile_sites.push((func.name.clone(), format!("{file}:{}", func.span.start.line)));
+        let name = self.func_name(id).to_string();
+        let args = params.join(", ");
+        self.line(format!("{signature} {{"));
+        self.line(format!("    som_profile_enter({site});"));
+        self.line(format!("    {} som_result = {name}{BODY_SUFFIX}({args});", self.ret_ty(func)));
+        self.line(format!("    som_profile_leave({site});"));
+        self.line("    return som_result;");
+        self.line("}");
+        self.line("");
+    }
+
+    /// The names and places of the functions timed, and the call that starts timing, for `main`.
+    pub(crate) fn profile_start(&mut self) {
+        let quote = |s: &str| crate::runtime::c_string(s.as_bytes());
+        let names: Vec<String> = self.profile_sites.iter().map(|(n, _)| quote(n)).collect();
+        let places: Vec<String> = self.profile_sites.iter().map(|(_, p)| quote(p)).collect();
+        let count = self.profile_sites.len();
+        self.line(format!(
+            "static const char* const som_profile_site_names[] = {{ {} }};",
+            if names.is_empty() { "0".into() } else { names.join(", ") }
+        ));
+        self.line(format!(
+            "static const char* const som_profile_site_places[] = {{ {} }};",
+            if places.is_empty() { "0".into() } else { places.join(", ") }
+        ));
+        self.line(format!(
+            "static void som_profile_begin(void) {{ som_profile_start({count}, som_profile_site_names, som_profile_site_places); }}"
+        ));
+    }
+}

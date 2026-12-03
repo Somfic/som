@@ -43,14 +43,27 @@ impl<'a> Emitter<'a> {
         }
 
         let signature = self.signature(id, func, Some(&f.locals));
+        // Timed: the body under a name of its own, and a wrapper with the function's.
+        let body_signature = match self.profiling {
+            true => {
+                let name = self.func_name(id);
+                let suffix = crate::profile::BODY_SUFFIX;
+                signature.replacen(&format!(" {name}("), &format!(" {name}{suffix}("), 1)
+            }
+            false => signature.clone(),
+        };
         self.line(format!("// {}", func.name));
-        self.line(format!("{signature} {{"));
+        self.line(format!("{body_signature} {{"));
         self.declare_locals(&f, &mut code);
         for line in code {
             self.line(line);
         }
         self.line("}");
         self.line("");
+        if self.profiling {
+            let params = f.locals[1..=func.params.len()].to_vec();
+            self.profile_wrapper(id, func, &signature, &params);
+        }
     }
 
     /// A local is declared where it's first assigned, if that's the first time it's

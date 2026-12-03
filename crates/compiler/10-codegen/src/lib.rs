@@ -33,6 +33,7 @@ mod c_types;
 mod expr;
 mod fold;
 mod names;
+mod profile;
 mod runtime;
 mod types;
 
@@ -55,6 +56,11 @@ impl std::fmt::Display for CodegenError {
 }
 
 pub fn emit_c(mir: &Mir) -> Result<String, CodegenError> {
+    emit_c_with(mir, false)
+}
+
+/// [`emit_c`], with each function timed if `profiling` (see `profile.rs`).
+pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
     let (entry, _) = mir
         .funcs
         .iter_with_ids()
@@ -75,8 +81,13 @@ pub fn emit_c(mir: &Mir) -> Result<String, CodegenError> {
         out: String::new(),
         helpers: RefCell::new(BTreeMap::new()),
         c_types,
+        profiling,
+        profile_sites: Vec::new(),
     };
     c.prelude();
+    if profiling {
+        c.profile_runtime();
+    }
     c.structs();
     c.declarations();
     // The helpers the functions use go before them, once they're known.
@@ -85,6 +96,9 @@ pub fn emit_c(mir: &Mir) -> Result<String, CodegenError> {
         if let Some(body) = &func.body {
             c.function(id, func, body);
         }
+    }
+    if profiling {
+        c.profile_start();
     }
     c.main(entry);
     let helpers: String = c.helpers.borrow().values().cloned().collect();
@@ -103,6 +117,10 @@ struct Emitter<'a> {
     helpers: RefCell<BTreeMap<String, String>>,
     /// Each C function's type as C declares it, `@c_type`, by its symbol.
     c_types: HashMap<String, String>,
+    /// Whether each function is timed: `--profile`.
+    profiling: bool,
+    /// Each function timed, by its number there: its name, and where it is.
+    profile_sites: Vec<(String, String)>,
 }
 
 impl<'a> Emitter<'a> {
@@ -233,6 +251,9 @@ impl<'a> Emitter<'a> {
         self.line("int main(int argc, char** argv) {");
         self.line("    som_argc = argc;");
         self.line("    som_argv = argv;");
+        if self.profiling {
+            self.line("    som_profile_begin();");
+        }
         // WASI starts a program in `/`: relative paths are from where it was started, as
         // elsewhere, once it's moved to `$PWD`. Declared under names of their own, so they
         // don't clash with the program's own declarations of them.

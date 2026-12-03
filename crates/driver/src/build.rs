@@ -80,7 +80,8 @@ pub struct BuildOptions {
 }
 
 pub fn emit_c(checked: &Checked) -> Result<String, BuildError> {
-    let mut c = som_codegen::emit_c(&checked.mir).map_err(|e| match e {
+    let profiling = checked.toolchain.profiling;
+    let mut c = som_codegen::emit_c_with(&checked.mir, profiling).map_err(|e| match e {
         CodegenError::NoEntryPoint => BuildError::NoMain {
             end: program_file(checked).map(|file| {
                 let end = file.content().len();
@@ -260,6 +261,25 @@ pub fn web_page(wasm: &Path) -> std::io::Result<PathBuf> {
     Ok(index)
 }
 
+/// Where a program built with `--profile` writes its trace, and what it's called by default.
+const PROFILE_TRACE_VAR: &str = "SOM_PROFILE_TRACE";
+const PROFILE_TRACE_FILE: &str = "profile.json";
+
+/// Where a profiled program writes its trace: its `.build/`, which `som run` keeps, unlike
+/// the folder it builds in.
+fn profile_trace(checked: &Checked, executable: &Path) -> PathBuf {
+    let program = program_file(checked);
+    let dir = program.as_ref().and_then(|file| Path::new(file.identifier()).parent());
+    match dir {
+        Some(dir) => {
+            let build = toolchain::build_dir(dir, &checked.toolchain.target);
+            let _ = std::fs::create_dir_all(&build);
+            build.join(PROFILE_TRACE_FILE)
+        }
+        None => executable.with_file_name(PROFILE_TRACE_FILE),
+    }
+}
+
 /// What runs a program built for the web outside a browser.
 pub const WASM_RUNNER: &str = "node";
 
@@ -285,6 +305,10 @@ pub fn command(checked: &Checked, executable: &Path, args: &[String]) -> Command
     }
     let mut cmd = Command::new(executable);
     cmd.args(args);
+    // A profiled program's trace goes beside it, in `.build/`, not where it's run from.
+    if checked.toolchain.profiling && std::env::var_os(PROFILE_TRACE_VAR).is_none() {
+        cmd.env(PROFILE_TRACE_VAR, profile_trace(checked, executable));
+    }
     let dirs: Vec<PathBuf> = checked
         .libraries
         .iter()

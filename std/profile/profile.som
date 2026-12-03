@@ -1,0 +1,19 @@
+//! Where a program built with `--profile` spends its time. The compiler times each of its
+//! functions; what's timed elsewhere, like the GPU's passes, is told to the profiler here.
+//! Only call these in `@if PROFILING { … }`: without `--profile` there's no profiler.
+
+extern {
+    fn som_profile_now() -> u64;
+    fn som_profile_gpu(wgsl: cstr, sent: u64, first: u64, start: u64, end: u64);
+}
+
+/// Now, by the profiler's clock, in nanoseconds.
+pub fn now() -> u64 = som_profile_now()
+
+/// A pass the GPU ran, of the shader whose WGSL is `wgsl`: named by its first line, where the
+/// compiler says the shader is written. `start` and `end` are by the GPU's clock, in
+/// nanoseconds, as is `first`, the start of the first pass sent with it, at `sent` by the
+/// profiler's clock: so it's shown beside what the program was doing then.
+pub fn gpu_pass(wgsl: cstr, sent: u64, first: u64, start: u64, end: u64) {
+    som_profile_gpu(wgsl, sent, first, start, end)
+}

@@ -60,6 +60,14 @@ pub struct Ast {
     /// checked; a function compiled for the GPU (for a shader) takes the GPU's, and the
     /// program on the CPU the other.
     pub gpu_ifs: std::collections::HashMap<Id<Stmt>, bool>,
+    /// `@if PROFILING`s: whether the first branch is the one for `--profile`. Both are
+    /// resolved and checked, so the standard library is checked once for both; lowering
+    /// takes one, as [`Ast::profiling`] says.
+    pub profiling_ifs: std::collections::HashMap<Id<Stmt>, bool>,
+    /// Whether the program is built with `--profile`: set by whoever loads it.
+    #[serde(skip)]
+    #[units(keep)]
+    pub profiling: bool,
     /// Whether a top-level `@if`'s condition holds on the system the program is built for,
     /// or `None` if it asks anything else: set by whoever loads the program. The branch it
     /// leaves out is never parsed.

@@ -51,6 +51,12 @@ pub fn target_source(target: &Target) -> Source {
          with `@if {gpu} {{ … }}`, whose branches are both checked.\npub @const {gpu}: bool = false;\n",
         gpu = som_lang::GPU_CONST,
     ));
+    text.push_str(&format!(
+        "\n/// Whether the program is built with `--profile`, timing it. Ask it with \
+         `@if {profiling} {{ … }}`, whose branches are both checked, so code only there costs \
+         nothing otherwise.\npub @const {profiling}: bool = false;\n",
+        profiling = som_lang::PROFILING_CONST,
+    ));
     Source::from_raw_at(text, "<target>")
 }
 
@@ -178,6 +184,15 @@ fn gpu_condition(ast: &Ast, condition: Id<Expr>) -> Option<bool> {
     }
 }
 
+/// For `@if PROFILING` and `@if !PROFILING`: whether the first branch is `--profile`'s.
+fn profiling_condition(ast: &Ast, condition: Id<Expr>) -> Option<bool> {
+    match &ast.exprs[condition] {
+        Expr::Not(inner) => Some(!profiling_condition(ast, *inner)?),
+        Expr::Var(path) => (in_som(path) == [som_lang::PROFILING_CONST]).then_some(true),
+        _ => None,
+    }
+}
+
 /// The names of a path, without the `som::` in front.
 fn in_som(path: &Path) -> Vec<&str> {
     let names: Vec<&str> = path.segments.iter().map(|s| &*s.name).collect();
@@ -222,6 +237,15 @@ pub fn decide(ast: &mut Ast, os: Os) {
         })
         .collect();
     ast.gpu_ifs.extend(gpu_ifs);
+    let profiling_ifs: Vec<(Id<Stmt>, bool)> = (ast.stmts.iter())
+        .filter_map(|(id, stmt)| match stmt {
+            Stmt::If { condition, .. } if ast.settled.contains(&id) => {
+                Some((id, profiling_condition(ast, *condition)?))
+            }
+            _ => None,
+        })
+        .collect();
+    ast.profiling_ifs.extend(profiling_ifs);
     let decided: Vec<(Id<Stmt>, bool)> = (ast.stmts.iter())
         .filter_map(|(id, stmt)| match stmt {
             Stmt::If { condition, .. } if ast.settled.contains(&id) => {

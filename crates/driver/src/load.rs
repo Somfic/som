@@ -367,6 +367,7 @@ impl Loader {
             ..Loader::default()
         };
         loader.ast.system = Some(targets::system_condition(toolchain.target.os()));
+        loader.ast.profiling = toolchain.profiling;
         loader
     }
 
@@ -375,6 +376,7 @@ impl Loader {
     fn after(base: &Ast, toolchain: &Toolchain, overlay: &HashMap<PathBuf, String>) -> Loader {
         let mut loader = Loader::new(toolchain, overlay);
         loader.ast = base.clone();
+        loader.ast.profiling = toolchain.profiling;
         loader.ast.start_unit();
         loader.ast.precompiled = loader.ast.unit;
         loader.loaded = base.modules.iter().map(|m| m.name.to_string()).collect();

@@ -74,6 +74,19 @@ impl FnBuilder<'_, '_> {
                     self.stmts(branch, span);
                 }
             }
+            // `@if PROFILING`: the first branch with `--profile`, the other without.
+            Stmt::If {
+                then, otherwise, ..
+            } if let Some(&then_profiling) = ast.profiling_ifs.get(&id) => {
+                let branch = if ast.profiling == then_profiling {
+                    Some(then)
+                } else {
+                    otherwise.as_ref()
+                };
+                if let Some(branch) = branch {
+                    self.stmts(branch, span);
+                }
+            }
             // `@if`: only the branch it picks.
             Stmt::If {
                 then, otherwise, ..

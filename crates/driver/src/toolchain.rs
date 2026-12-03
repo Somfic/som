@@ -127,6 +127,9 @@ pub struct Toolchain {
     pub target: Target,
     /// Looked in before the system's directories (`-L`).
     pub library_dirs: Vec<PathBuf>,
+    /// `--profile`: each function timed, and `@if PROFILING` taking its first branch. Only
+    /// lowering and code generation look at it, so the standard library is checked once.
+    pub profiling: bool,
 }
 
 impl Default for Toolchain {
@@ -135,6 +138,7 @@ impl Default for Toolchain {
             cc: c_compiler(),
             target: Target::host(),
             library_dirs: Vec::new(),
+            profiling: false,
         }
     }
 }

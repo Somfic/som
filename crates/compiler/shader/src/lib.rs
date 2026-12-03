@@ -164,7 +164,22 @@ pub fn wgsl_with(
             calls: Vec::new(),
         }]);
     }
-    Ok(source)
+    Ok(format!("{}\n{source}", label(&mir.funcs[entry])))
+}
+
+/// The line a shader's WGSL starts with: where its entry is written, `// main.som:144`, and
+/// what it's called. What a profile names its passes by.
+fn label(entry: &som_mir::Function) -> String {
+    let file = std::path::Path::new(entry.span.source.identifier())
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let at = format!("// {file}:{}", entry.span.start.line);
+    // A closure's name is only where it is again.
+    match short_fn(&entry.name) {
+        name if name.starts_with("closure") => at,
+        name => format!("{at} {name}"),
+    }
 }
 
 struct Translated<'a> {

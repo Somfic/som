@@ -247,6 +247,11 @@ enum ReleaseCommand {
 
 #[derive(Args)]
 struct CheckArgs {
+    /// Time every function, and print where the time went when the program ends, with a
+    /// trace of it for https://ui.perfetto.dev. `@if PROFILING { … }` is code for this alone
+    #[arg(long)]
+    profile: bool,
+
     /// Also look for libraries in DIR, before the system's directories (repeatable)
     #[arg(short = 'L', long = "library-path", value_name = "DIR")]
     library_dirs: Vec<PathBuf>,
@@ -914,6 +919,7 @@ fn compile(
         cc: args.cc.clone().unwrap_or_else(toolchain::c_compiler),
         target: target.clone(),
         library_dirs: args.library_dirs.clone(),
+        profiling: args.profile,
     };
     let options = Options {
         toolchain,
@@ -1274,6 +1280,7 @@ fn generate_libc(cc: String) -> ExitCode {
             cc: cc.clone(),
             target,
             library_dirs: Vec::new(),
+            profiling: false,
         };
         let path = dir.join(format!("{}.{}", os.name(), toolchain::SOURCE_EXTENSION));
         let written = som_driver::libc_bindings(&scratch, &toolchain)

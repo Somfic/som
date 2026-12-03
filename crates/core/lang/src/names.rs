@@ -25,6 +25,8 @@ pub fn is_js_module(library: &str) -> bool {
 }
 /// `som::GPU`: whether the code is compiled for the GPU, in `@if GPU { … }`.
 pub const GPU_CONST: &str = "GPU";
+/// `som::PROFILING`: whether the program is built with `--profile`, in `@if PROFILING { … }`.
+pub const PROFILING_CONST: &str = "PROFILING";
 pub const FORGET: &str = "forget";
 
 pub const LEN: &str = "len";
