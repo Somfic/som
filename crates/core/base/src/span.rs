@@ -224,6 +224,13 @@ impl Span {
         }
     }
 
+    /// Where the line it starts on starts: for something to go on a line of its own above it.
+    pub fn line_before(&self) -> Span {
+        let content = self.source.content();
+        let start = content[..self.start_offset].rfind('\n').map_or(0, |i| i + 1);
+        Span::from_range(start..start, self.source.clone())
+    }
+
     pub fn after(&self) -> Span {
         Span {
             start: self.end,

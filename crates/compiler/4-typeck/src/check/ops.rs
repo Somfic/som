@@ -596,10 +596,7 @@ impl Checker<'_> {
                 matches!(ty, Ty::Int(_) | Ty::Float(_) | Ty::Char)
             }
             BinOp::Equals | BinOp::NotEquals => {
-                matches!(
-                    ty,
-                    Ty::Int(_) | Ty::Float(_) | Ty::Char | Ty::Bool | Ty::Pointer
-                ) || self.is_plain_enum(ty)
+                matches!(ty, Ty::Int(_) | Ty::Float(_) | Ty::Char | Ty::Bool | Ty::Pointer)
             }
             BinOp::And | BinOp::Or => matches!(ty, Ty::Bool),
             BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::ShiftLeft | BinOp::ShiftRight => {

@@ -3,6 +3,7 @@
 /// Typestate with an enum: `S: FileState` is a value parameter whose value is a variant, so
 /// `File<Open>` and `File<Closed>` are types of their own, with methods of their own. Methods
 /// for any state are generic over `S`, which is a value too.
+@Eq
 enum FileState { Open, Closed }
 
 struct File<S: FileState> { fd: i32 }

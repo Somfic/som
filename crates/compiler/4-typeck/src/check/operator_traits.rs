@@ -213,6 +213,11 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether `trait_` has an implementation from fields, so a type can take it by `@Trait`.
+    pub(super) fn derivable(&self, trait_: DefId) -> bool {
+        (self.impls.list.iter()).any(|(_, info)| info.trait_ == Some(trait_) && !info.fields.is_empty())
+    }
+
     /// For an operator values of `ty` don't have: a fix giving it them, through trait `lang`.
     /// For a struct, an implementation after it; for a type parameter, the bound.
     /// With `other`, what's on the right of the operator, when it's not `ty` itself: the
@@ -259,6 +264,25 @@ impl Checker<'_> {
                     return None;
                 }
                 let st = &self.ast.structs[s];
+                // A trait it can take from its fields: mark it, `@Eq` above it.
+                if other.is_none_or(|o| self.u.shallow(o) == self.u.shallow(ty))
+                    && self.derivable(trait_)
+                {
+                    let line = span.line_before();
+                    let indent: String = (line.source.content()[line.start_offset..].chars())
+                        .take_while(|c| *c == ' ' || *c == '\t')
+                        .collect();
+                    let title = msg![
+                        "mark ",
+                        som_base::message::code(st.name.name.to_string()),
+                        " ",
+                        som_base::message::code(format!("@{trait_name}"))
+                    ];
+                    return Some(som_base::Fix {
+                        title,
+                        edits: vec![(span.line_before(), format!("{indent}@{trait_name}\n"))],
+                    });
+                }
                 let params: Vec<&str> = st.generics.iter().map(|g| &*g.name.name).collect();
                 let (generics, target) = match params.is_empty() {
                     true => (String::new(), st.name.name.to_string()),

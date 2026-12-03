@@ -76,7 +76,9 @@ pub enum TypeError {
         /// The trait the operands' type could implement to have the operator: `Add` for `+`;
         /// with the type parameter's name if it's one, which can require it instead.
         implement: Option<(&'static str, Option<String>)>,
-        /// Writing the implementation, or the bound.
+        /// The trait comes from fields, so marking the type `@Eq` gives it.
+        derivable: bool,
+        /// Writing the implementation, the mark, or the bound.
         fix: Option<Fix>,
         /// What the left operand's type does take on the right, through its implementations:
         /// `usize` for `"ab" * 1.5`.

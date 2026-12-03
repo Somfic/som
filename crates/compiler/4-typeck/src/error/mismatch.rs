@@ -69,6 +69,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             span,
             optional,
             implement,
+            derivable,
             fix,
             takes,
         } => {
@@ -102,6 +103,15 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                             code(op),
                             ", require it: ",
                             code(format!("{param}: {trait_}"))
+                        ]),
+                        None if *derivable => d.with_hint(msg![
+                            "to give it ",
+                            code(op),
+                            " from its fields, mark it ",
+                            code(format!("@{trait_}")),
+                            ", or implement ",
+                            code(*trait_),
+                            " for it"
                         ]),
                         None => d.with_hint(msg![
                             "to give it ",

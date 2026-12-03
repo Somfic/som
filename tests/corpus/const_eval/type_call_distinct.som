@@ -3,6 +3,7 @@
 /// A distinct type's representation worked out from its value parameter by a call while
 /// compiling: an opaque `Color` is three channels underneath, a translucent one four, and
 /// only that one has `a`.
+@Eq
 pub enum Alpha { Opaque, Translucent }
 
 fn channels(alpha: Alpha) -> usize = if alpha == Alpha::Translucent 4 else 3;

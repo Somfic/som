@@ -668,8 +668,9 @@ impl<T: @fields Eq> Eq for T {
   starts copying or comparing because of what's in it. A mark is checked where it's written:
   a trait with no such implementation is `NoDerive`, and a field that doesn't have the trait
   is `DeriveUnmet` (fields of a type parameter are left to each use). A mark goes above a
-  struct or an enum, nothing else. A fieldless enum still compares with `==` unmarked, but
-  meets `T: Eq` only marked. Parsed into `Struct::derives`, resolved to traits
+  struct or an enum, nothing else. An enum whose variants hold nothing is no different:
+  `==` on it needs `@Eq` (it still copies unmarked). Using `==` on an unmarked type says to
+  mark it, with a fix that does. Parsed into `Struct::derives`, resolved to traits
   (`Names::derives`), checked in `check_derives`, kept in `Impls::fields`.
 - **The bound.** `T: @fields Trait` is on `T`'s fields, not `T`: the implementation is a
   marked struct's or enum's (every variant's fields) when each field's type has `Trait`, counting

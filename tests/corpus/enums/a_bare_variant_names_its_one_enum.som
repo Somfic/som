@@ -2,7 +2,9 @@
 
 /// `Green` alone is `Colour::Green`, the one variant of that name in scope; a variable of
 /// the same name still comes first.
+@Eq
 enum Colour { Red, Green }
+@Eq
 enum Size { Small, Large }
 
 fn size_of(c: Colour) -> Size = match c {

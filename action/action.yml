@@ -242,8 +242,23 @@ runs:
           if [ "$prerelease" = true ]; then flag+=(--prerelease); fi
           if [ "$DRAFT" = true ]; then flag+=(--draft); fi
           if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then target=(--verify-tag); fi
+
+          # A release's notes hold at most 125000 characters. Longer ones are cut at a line,
+          # any diff left open is closed, and the whole changelog is attached as a file.
+          notes="$changes"
+          files=()
+          if [ "$(wc -m < "$changes")" -gt 120000 ]; then
+            notes="$RUNNER_TEMP/som-release-notes-short.md"
+            full="$RUNNER_TEMP/changelog-$tag.md"
+            cp "$changes" "$full"
+            files=("$full")
+            awk '{ n += length($0) + 1; if (n > 115000) exit; print }' "$changes" > "$notes"
+            if [ $(( $(grep -c '^```' "$notes") % 2 )) = 1 ]; then echo '```' >> "$notes"; fi
+            { echo; echo "*The rest is cut: the whole changelog is attached, \`changelog-$tag.md\`.*"; } >> "$notes"
+          fi
+
           GH_TOKEN="$TOKEN" gh release create "$tag" "${target[@]}" --title "$tag" \
-            --notes-file "$changes" "${flag[@]}"
+            --notes-file "$notes" "${flag[@]}" "${files[@]}"
         fi
 
         echo "released=true" >> "$GITHUB_OUTPUT"

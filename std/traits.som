@@ -89,6 +89,7 @@ pub trait Negate<Output = Self> {
 }
 
 /// Which of two values comes first. The language relies on the variants' order.
+@Copy @Eq @Hash
 pub enum Ordering { Less, Equal, Greater }
 
 /// Can be compared with `<`, `>`, `<=` and `>=`: `a < b` is `a.compare(&b) == Less`.

@@ -22,6 +22,7 @@ enum Cell {
 }
 
 /// What a cell is, without what it holds: matching on this borrows nothing.
+@Eq
 enum Kind { Nil, True, Num, Sym, Str, Cons, Builtin, Lambda }
 
 struct Env {

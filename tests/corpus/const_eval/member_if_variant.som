@@ -1,5 +1,6 @@
 // expect: exit 42
 
+@Eq
 pub enum Alpha { Opaque, Translucent }
 
 struct Paint<A: Alpha> {

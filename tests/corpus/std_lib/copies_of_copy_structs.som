@@ -6,6 +6,7 @@ struct Point { x: i32, y: i32 }
 
 impl Copy for Point {}
 
+@Eq
 enum Side { Left, Right }
 
 fn main() -> i32 {

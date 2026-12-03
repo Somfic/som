@@ -3,7 +3,9 @@
 /// A type argument naming an enum's variant goes to the parameter of that enum's type,
 /// wherever it's written; the rest keep their defaults. `Paint<Raw>` is `Paint<Solid,
 /// Raw>`, and `Paint<Raw, Clear>` the same as `Paint<Clear, Raw>`.
+@Eq
 enum Alpha { Solid, Clear }
+@Eq
 enum Space { Raw, Shown }
 
 type Paint<A: Alpha = Alpha::Solid, S: Space = Space::Shown> = distinct Vector<3, f32>;

@@ -3,6 +3,7 @@
 /// A variant holding nothing can say the number it converts to with `as`, as C's enums do:
 /// `W = 87`. One that doesn't is one more than the variant before it, and the first is 0.
 /// Matching and comparing are by variant, whatever their numbers.
+@Eq
 enum Key { Null, W = 87, S = 83, Up = 265, Down, Gone = -1 }
 
 fn name(k: Key) -> i32 {

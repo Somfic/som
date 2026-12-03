@@ -36,6 +36,7 @@ fn height(x: f32, z: f32) -> f32 {
     (4.0 + hills + bumps).floor()
 }
 
+@Eq
 enum Block { Air, Water, Ground }
 
 /// What's in the cell at `c`, whole numbers.

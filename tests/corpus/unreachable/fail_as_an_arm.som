@@ -2,6 +2,7 @@
 
 /// `@fail "why"` is written as `fail` is, without parentheses; `@fail("why")` is the same.
 /// Like `@unreachable`, it stands for a value of whatever type is expected: here, an arm's.
+@Eq
 enum Instruction { ClearScreen, Return }
 
 fn decode(nibbles: [u8; 4]) -> Instruction = match (nibbles[0], nibbles[1], nibbles[2], nibbles[3]) {

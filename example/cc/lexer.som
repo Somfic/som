@@ -1,5 +1,6 @@
 //! Splits C source into tokens.
 
+@Eq
 mod enum Kind { Num, Ident, Str, Punct, End }
 
 mod struct Token {

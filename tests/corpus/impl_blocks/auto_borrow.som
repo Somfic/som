@@ -14,6 +14,7 @@ impl<T> Test<T> {
     fn common(self: &Test<T>) -> i32 { self.base }
 }
 fn make() -> Counter { Counter { n: 40 } }
+@Eq
 enum Level { Low, High }
 impl Level { fn score(self: Level) -> i32 { if self == Level::High 10 else 1 } }
 fn through(c: &Counter, l: &Level) -> i32 { l.score() + c.get() }

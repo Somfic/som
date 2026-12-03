@@ -17,6 +17,7 @@ pub type Color<A: Alpha = Alpha::Opaque, S: ColorSpace = ColorSpace::Screen> =
     distinct Vector<@channels(A), f32>;
 
 /// Whether a colour says how opaque it is.
+@Copy @Eq @Hash
 pub enum Alpha {
     /// Red, green and blue: drawn over whatever is there.
     Opaque,
