@@ -107,14 +107,6 @@ impl Checker<'_> {
                     None => Ty::Error,
                 }
             }
-            // `#T` is the standard library's `Rc<T>`; without it loaded, there's nothing it is.
-            TypeExpr::Shared(inner) => {
-                let inner = self.lower(*inner);
-                match self.names.lang_struct(som_lang::LangStruct::Rc) {
-                    Some(rc) => Ty::Struct(rc, vec![inner]),
-                    None => Ty::Error,
-                }
-            }
             // `(w: A, h: B)` is the standard library's `Tuple2<"w", "h", A, B>`.
             TypeExpr::Tuple { elements, names } => {
                 let elements: Vec<TypeId> = elements.iter().map(|&e| self.lower(e)).collect();

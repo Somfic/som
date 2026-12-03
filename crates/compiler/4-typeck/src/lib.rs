@@ -270,7 +270,7 @@ pub(crate) struct Records {
     /// `as` conversions where what they convert to is what's expected anyway → where. The
     /// prover says which convert nothing that wouldn't be without them.
     pub(crate) cast_sites: HashMap<Id<Expr>, CastSite>,
-    /// `#T`s read through to what they share: `node` in `node.value`, a `&T` from its `get`.
+    /// `Rc<T>`s read through to what they share: `node` in `node.value`, a `&T` from its `get`.
     pub(crate) shared: HashSet<Id<Expr>>,
     /// Places read through extra references for a field or method: `n` in `n.len` of a
     /// `&&string` → how many, for it to be a `&string`.
@@ -749,7 +749,7 @@ impl Typed {
         self.records.int_conversions.get(&expr).copied()
     }
 
-    /// `expr`, a `#T`, is read through to what it shares (`node` in `node.value`), as the
+    /// `expr`, an `Rc<T>`, is read through to what it shares (`node` in `node.value`), as the
     /// `&T` its `get` gives.
     pub fn is_shared_read(&self, expr: Id<Expr>) -> bool {
         self.records.shared.contains(&expr)

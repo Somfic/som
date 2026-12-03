@@ -128,7 +128,6 @@ impl Parser<'_> {
             TypeExpr::Binary { lhs, rhs, .. } => each(&[*lhs, *rhs], out),
             TypeExpr::PointerTo(to)
             | TypeExpr::Optional(to)
-            | TypeExpr::Shared(to)
             | TypeExpr::Elements(to)
             | TypeExpr::Reference { to, .. }
             | TypeExpr::Slice { element: to, .. } => each(&[*to], out),

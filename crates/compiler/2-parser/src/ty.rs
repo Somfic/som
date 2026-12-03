@@ -255,11 +255,6 @@ impl Parser<'_> {
             TokenKind::Ampersand => self.parse_reference_type()?,
             TokenKind::Fn => self.parse_fn_type()?,
             TokenKind::Star => self.parse_pointer_type()?,
-            // `#T`: shared by its copies, counted.
-            TokenKind::Hash => {
-                self.advance();
-                TypeExpr::Shared(self.parse_type_without_optional()?)
-            }
             TokenKind::OpenBracket => self.parse_bracket_type(&start)?,
             // `dyn Display`: any type implementing it.
             TokenKind::Dyn => {

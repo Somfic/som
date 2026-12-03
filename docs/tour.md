@@ -431,21 +431,21 @@ let b = Say { text: "b" };
 
 ## 12. Shared values
 
-When a value really needs several owners, `#T` (`Rc<T>`) counts its copies and drops the value with the last one.
+When a value really needs several owners, `Rc<T>` counts its copies and drops the value with the last one.
 
 ```som
 use som::io;
 use som::mem;
 
-/// `#T` is a value shared by its copies, and dropped with the last one.
-struct Node { value: i32, next: #Node? }
+/// `Rc<T>` is a value shared by its copies, and dropped with the last one.
+struct Node { value: i32, next: Rc<Node>? }
 
-fn total(node: #Node) -> i32 {
+fn total(node: Rc<Node>) -> i32 {
     let rest = node.get().next;
     node.get().value + (if rest total(rest) else 0)
 }
 
-let last: #Node = Rc::new(Node { value: 4, next: none });
+let last: Rc<Node> = Rc::new(Node { value: 4, next: none });
 let first = Rc::new(Node { value: 3, next: last });
 let also = Rc::new(Node { value: 1, next: last });   // `last` is shared, not moved
 println("{total(first)} {total(also)}");            // 7 5

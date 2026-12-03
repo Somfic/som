@@ -295,7 +295,7 @@ pub enum TypeError {
     MainParams {
         span: Span,
     },
-    /// Changing what a `#T` shares, `node.value = 5`: every copy sees it.
+    /// Changing what an `Rc<T>` shares, `node.value = 5`: every copy sees it.
     SharedChanged {
         span: Span,
         borrow: bool,

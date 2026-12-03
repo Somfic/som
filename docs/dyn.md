@@ -29,7 +29,7 @@ for s in &shapes {
 
 - **It owns what it holds**, on the heap: moved, not copied, and dropping it drops that.
   It's a value of its own, so it goes anywhere a type does: `List<dyn Shape>`, a field,
-  `&dyn Shape`, `&mut dyn Shape`, `#dyn Shape`.
+  `&dyn Shape`, `&mut dyn Shape`, `Rc<dyn Shape>`.
 - **It's made where one is expected**: a `Circle` passed for a `dyn Shape`. Numbers and
   text nothing's decided the type of are their usual types: `let d: dyn Display = 42` holds
   an `i32`.

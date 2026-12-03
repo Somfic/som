@@ -224,7 +224,7 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
 
 ## dyn (2026-11-24, see docs/dyn.md)
 
-- [ ] `Rc::new(Five {})` where a `#dyn Size` is expected: the expected type doesn't reach a
+- [ ] `Rc::new(Five {})` where a `Rc<dyn Size>` is expected: the expected type doesn't reach a
       generic call's arguments, so `T` is `Five`. Written in two steps for now.
 - [ ] `value as dyn Trait`, to make one where nothing expects it.
 - [ ] Traits building on others with methods (`trait IndexMut: Index`), and with associated

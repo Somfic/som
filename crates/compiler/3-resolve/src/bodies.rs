@@ -1131,7 +1131,6 @@ impl<'a> Resolver<'a> {
             TypeExpr::Reference { to, .. }
             | TypeExpr::PointerTo(to)
             | TypeExpr::Optional(to)
-            | TypeExpr::Shared(to)
             | TypeExpr::Elements(to)
             | TypeExpr::Slice { element: to, .. } => self.resolve_type(*to),
             TypeExpr::Array {

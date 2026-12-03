@@ -30,8 +30,6 @@ pub enum TypeExpr {
         path: Path,
         args: Vec<Id<TypeExpr>>,
     },
-    /// `#T`: the standard library's `Rc<T>`.
-    Shared(Id<TypeExpr>),
     Array {
         element: Id<TypeExpr>,
         len: Id<TypeExpr>,

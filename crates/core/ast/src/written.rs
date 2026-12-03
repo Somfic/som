@@ -21,7 +21,6 @@ impl Ast {
             TypeExpr::Pointer => "*".into(),
             TypeExpr::Infer => "_".into(),
             TypeExpr::PointerTo(to) => format!("*{}", self.type_text(*to)),
-            TypeExpr::Shared(to) => format!("#{}", self.type_text(*to)),
             TypeExpr::Tuple { elements, names } => {
                 let elements: Vec<String> = (elements.iter().enumerate())
                     .map(|(i, &e)| match names {

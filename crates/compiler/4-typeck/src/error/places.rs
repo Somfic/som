@@ -110,9 +110,9 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         }
         TypeError::SharedChanged { span, borrow } => {
             let what = if *borrow {
-                "cannot borrow what a `#T` shares as mutable"
+                "cannot borrow what an `Rc<T>` shares as mutable"
             } else {
-                "cannot change what a `#T` shares"
+                "cannot change what an `Rc<T>` shares"
             };
             Diagnostic::error(what)
                 .with_label(Label::primary(span.clone(), "every copy of it sees this"))

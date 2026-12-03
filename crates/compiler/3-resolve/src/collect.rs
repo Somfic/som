@@ -125,7 +125,7 @@ impl<'a> Resolver<'a> {
             return;
         };
         // `som` and what it `pub use`s: `pub use som::iter` brings in `Iterator`. Then the
-        // rest of the standard library: `#T` is `som::mem::Rc<T>` without a `use`.
+        // rest of the standard library: `som::mem::Rc` is known without a `use`.
         let mut scope = self.modules.with_reexports(std::iter::once(root));
         let rest: Vec<ModuleId> = (self.ast.modules.iter_with_ids())
             .filter(|(m, module)| som_lang::is_std_module(&module.name) && !scope.contains(m))

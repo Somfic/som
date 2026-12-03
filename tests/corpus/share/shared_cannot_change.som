@@ -2,7 +2,7 @@
 
 use som::mem;
 
-/// What a `#T` shares is seen by every copy of it: it's never changed through one.
+/// What an `Rc<T>` shares is seen by every copy of it: it's never changed through one.
 struct N { v: i32 }
 
 fn main() -> i32 {

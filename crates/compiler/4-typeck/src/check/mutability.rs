@@ -10,7 +10,7 @@ pub(super) enum Immutable {
     Variable(DefId),
     Const(DefId),
     BehindSharedReference,
-    /// What a `#T` shares: every copy sees it, so nothing changes it.
+    /// What an `Rc<T>` shares: every copy sees it, so nothing changes it.
     Shared,
 }
 
@@ -101,7 +101,7 @@ impl Checker<'_> {
                 (!mutable).then_some(Immutable::Variable(def))
             }
             Expr::Field { .. } if self.is_prop(expr) => None,
-            // What a `#T` shares is lent by its `get`: shared, never changed.
+            // What an `Rc<T>` shares is lent by its `get`: shared, never changed.
             Expr::Field { object, .. } | Expr::Index { object, .. }
                 if self.records.shared.contains(object) =>
             {

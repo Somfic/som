@@ -101,10 +101,10 @@ impl FnBuilder<'_, '_> {
         self.field_place_at(object, index)
     }
 
-    /// Field `index` of `object`, through one reference or a `#T`.
+    /// Field `index` of `object`, through one reference or an `Rc<T>`.
     pub(super) fn field_place_at(&mut self, object: Id<Expr>, index: usize) -> Place {
         let mut object_ty = self.expr_ty(object);
-        // `node.value` of a `#Node`: through the `&Node` its `get` lends.
+        // `node.value` of a `Rc<Node>`: through the `&Node` its `get` lends.
         let mut place = if self.typed.is_shared_read(object) {
             let lent = self.shared_get(object);
             object_ty = self.body_local_ty(lent);

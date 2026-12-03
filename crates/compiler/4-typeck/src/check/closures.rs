@@ -202,7 +202,7 @@ impl Checker<'_> {
     }
 
     /// Whether field read `e` of `object` reads a field of the struct `object` is (through a
-    /// reference, as fields are): not a prop, a `len`, an enum's field or what a `#T` shares.
+    /// reference, as fields are): not a prop, a `len`, an enum's field or what an `Rc<T>` shares.
     fn path_step(&self, e: Id<Expr>, object: Id<Expr>) -> bool {
         if !self.records.fields.contains_key(&e)
             || self.records.methods.contains_key(&e)

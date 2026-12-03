@@ -19,7 +19,7 @@ impl Checker<'_> {
         let error = self.u.table.error;
         let object_ty = self.infer_object(object);
         let object_ty = self.through_references(object, object_ty);
-        // `node.value` of a `#Node`: what it shares.
+        // `node.value` of a `Rc<Node>`: what it shares.
         let object_ty = self.through_shared(object, object_ty, &field.name);
         // `"abc".len`: text in quotes is a `string`, with its props.
         self.text_as_string(object_ty);
@@ -303,7 +303,7 @@ impl Checker<'_> {
         element
     }
 
-    /// `object`, of type `ty`, read through to what it shares when it's a `#T` without a
+    /// `object`, of type `ty`, read through to what it shares when it's an `Rc<T>` without a
     /// member called `name` of its own: `node.value` is `node.get().value`. Gives the type
     /// it's read as: the `&T` its `get` lends, which can't change what it refers to.
     pub(super) fn through_shared(&mut self, object: Id<Expr>, ty: TypeId, name: &str) -> TypeId {

@@ -185,7 +185,7 @@ pub enum TokenKind {
     Comment,
     /// Another language's comment, `# note` or `-- note`, on a line of its own.
     ForeignComment,
-    /// `#T`: shared by its copies, counted.
+    /// `#`: in som, only the start of another language's comment.
     #[token("#")]
     Hash,
 
@@ -539,7 +539,7 @@ impl Cursor {
 }
 
 /// `# note` and `-- note`, only where nothing comes before them on their line: elsewhere
-/// `#` starts a type, `#Node`, and `--` is two minuses, `a--b`.
+/// `#` is an unexpected token, and `--` is two minuses, `a--b`.
 fn foreign_comments(tokens: &mut Vec<Token>, input: &str) {
     let mut i = 0;
     while i < tokens.len() {

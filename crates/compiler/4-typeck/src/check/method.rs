@@ -74,7 +74,7 @@ impl Checker<'_> {
         {
             let _ = self.u.unify(receiver_ty, wanted);
         }
-        // `node.total()` of a `#Node`: what it shares.
+        // `node.total()` of a `Rc<Node>`: what it shares.
         let receiver_ty = self.through_shared(receiver, receiver_ty, &method.name);
         // `"abc".len()`: text in quotes is a `string`, with its methods.
         self.text_as_string(receiver_ty);

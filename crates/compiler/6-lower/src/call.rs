@@ -86,7 +86,7 @@ impl FnBuilder<'_, '_> {
     /// out of the reference it is.
     pub(super) fn receiver(&mut self, receiver: Id<Expr>) -> (Operand, TypeId, Span) {
         let span = self.span(receiver);
-        // `node.total()` of a `#Node`: called on the `&Node` its `get` lends.
+        // `node.total()` of a `Rc<Node>`: called on the `&Node` its `get` lends.
         if self.typed.is_shared_read(receiver) {
             let lent = self.shared_get(receiver);
             let lent_ty = self.body_local_ty(lent);
@@ -211,12 +211,12 @@ impl FnBuilder<'_, '_> {
         Operand::Move(Place::local(temp))
     }
 
-    /// The `&T` that `#T` `expr`'s `get` lends, in a temporary.
+    /// The `&T` that `Rc<T>` `expr`'s `get` lends, in a temporary.
     pub(super) fn shared_get(&mut self, expr: Id<Expr>) -> Local {
         let span = self.span(expr);
         let rc_ty = self.expr_ty(expr);
         let Ty::Struct(rc, ref args) = *self.l.mir.types.get(rc_ty) else {
-            unreachable!("checked: only a `#T` is read through")
+            unreachable!("checked: only an `Rc<T>` is read through")
         };
         let inner = args[0];
         let get = (self.l.names.method(rc, RC_GET)).expect("the standard library's `Rc` has `get`");
