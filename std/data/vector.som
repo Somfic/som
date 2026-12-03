@@ -27,7 +27,7 @@ pub struct Vector<N: usize, T> {
 }
 
 impl<N: usize, T> Vector<N, T> {
-    pub fn new(components: [T; N]) {
+    pub fn new(components: [T; N]) -> Self {
         Vector { components }
     }
 
@@ -57,7 +57,7 @@ impl<N: usize, T: Copy> Vector<N, T> {
         }
     }
 
-    pub fn empty(empty: T) {
+    pub fn empty(empty: T) -> Self {
         Vector { components: [empty; N] }
     }
 }
@@ -73,19 +73,19 @@ impl<T: Copy> Vector<2, T> {
 }
 
 impl Vector<2, i32> {
-    pub fn zero() {
+    pub fn zero() -> Self {
         Self { components: [ 0, 0 ]}
     }
 }
 
 impl Vector<2, i64> {
-    pub fn zero() {
+    pub fn zero() -> Self {
         Self { components: [ 0, 0 ]}
     }
 }
 
 impl Vector<2, f32> {
-    pub fn zero() {
+    pub fn zero() -> Self {
         Self { components: [ 0.0, 0.0 ]}
     }
 }
@@ -96,25 +96,25 @@ impl Vector<2, f64> {
         Self { components: [ .x / .magnitude, .y / .magnitude ] }
     }
 
-    pub fn zero() {
+    pub fn zero() -> Self {
         Self { components: [ 0.0, 0.0 ]}
     }
 }
 
 impl Vector<3, i32> {
-    pub fn zero() {
+    pub fn zero() -> Self {
         Self { components: [ 0, 0, 0 ]}
     }
 }
 
 impl Vector<3, i64> {
-    pub fn zero() {
+    pub fn zero() -> Self {
         Self { components: [ 0, 0, 0 ]}
     }
 }
 
 impl Vector<3, f32> {
-    pub fn zero() {
+    pub fn zero() -> Self {
         Self { components: [ 0.0, 0.0, 0.0 ]}
     }
 
@@ -133,7 +133,7 @@ impl Vector<3, f64> {
         Self { components: [ .x / .magnitude, .y / .magnitude, .z / .magnitude ] }
     }
 
-    pub fn zero() {
+    pub fn zero() -> Self {
         Self { components: [ 0.0, 0.0, 0.0 ]}
     }
 }

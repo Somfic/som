@@ -1109,6 +1109,7 @@ dependencies = [
 name = "som_corpus"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "naga",
  "som_driver",
  "tempfile",

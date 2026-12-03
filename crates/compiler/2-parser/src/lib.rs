@@ -22,10 +22,19 @@ pub use expand::{expand_for_new_structs, expand_reflected};
 use som_ast::{Ast, Item, Visibility};
 use som_base::Source;
 use som_lexer::{Token, lex};
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use context::{Context, MemberConditions, PendingWheres};
+
+/// The `;`s of the program's own code, not its libraries', that could be left out.
+pub fn needless_semicolons(ast: &Ast) -> Vec<som_base::Span> {
+    (ast.needless_semicolons.iter())
+        .filter(|s| s.unit == ast.unit)
+        .map(|s| s.span.clone())
+        .collect()
+}
 
 /// Parses a single source as the root module of a new program.
 pub fn parse(source: Arc<Source>) -> (Ast, Vec<ParseError>) {
@@ -45,9 +54,15 @@ pub fn parse_file(source: Arc<Source>, ast: &mut Ast, module: som_ast::ModuleId)
     parser.errors
 }
 
+/// How many times the parser can look at a token without taking one: past it, it's stuck in a
+/// loop, and stops at once rather than filling memory.
+const FUEL: u32 = 10_000;
+
 struct Parser<'a> {
     tokens: Vec<Token>,
     pos: usize,
+    /// Looks left before the parser counts as stuck, refilled by taking a token.
+    fuel: Cell<u32>,
     ast: &'a mut Ast,
     module: som_ast::ModuleId,
     errors: Vec<ParseError>,
@@ -74,6 +89,7 @@ impl<'a> Parser<'a> {
         Parser {
             tokens,
             pos: 0,
+            fuel: Cell::new(FUEL),
             ast,
             module,
             errors: Vec::new(),

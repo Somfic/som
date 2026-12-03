@@ -81,17 +81,21 @@ impl Parser<'_> {
             return StmtOrExpr::Error;
         };
         let ends_block = self.ends_block();
-        if !self.eat(TokenKind::Semicolon) && ends_block {
+        if !self.eat_semicolon() && ends_block {
             return StmtOrExpr::Expr(expr);
         }
         StmtOrExpr::Stmt(self.expr_stmt(expr))
     }
 
     fn parse_expr_stmt(&mut self) -> StmtOrExpr {
+        let start = self.pos;
         let Some(expr) = self.parse_expr() else {
             return StmtOrExpr::Error;
         };
-        if !self.eat(TokenKind::Semicolon) {
+        // A new line ends it only once something's been read: an expression that took nothing
+        // (an error, `out`) is left to the block, which reads past it.
+        let ended = self.pos > start && self.on_new_line() && !self.ends_block();
+        if !self.eat_semicolon() && !ended {
             return StmtOrExpr::Expr(expr);
         }
         StmtOrExpr::Stmt(self.expr_stmt(expr))
@@ -176,7 +180,7 @@ impl Parser<'_> {
             self.error_missing("missing expression", "an expression after `=`");
             return None;
         };
-        if !self.eat(TokenKind::Semicolon) {
+        if !self.eat_terminator() {
             self.error_expected(
                 &[TokenKind::Semicolon],
                 "a semicolon at the end of the variable declaration",
@@ -203,7 +207,7 @@ impl Parser<'_> {
         };
         // Without its `;` (still being typed), it's reported but kept: what's known about
         // it, like its type, stays available to an editor.
-        if !self.eat(TokenKind::Semicolon) {
+        if !self.eat_terminator() {
             self.error_expected(
                 &[TokenKind::Semicolon],
                 "a semicolon at the end of the variable declaration",
@@ -235,7 +239,7 @@ impl Parser<'_> {
         self.expect(TokenKind::Break, "a break statement")?;
         let target = self.parse_loop_target()?;
         let guard = self.parse_jump_guard()?;
-        self.expect(TokenKind::Semicolon, "a semicolon after break")?;
+        self.expect_terminator("a semicolon after break")?;
         Some(self.guarded_jump(Stmt::Break(target), guard, &start))
     }
 
@@ -243,14 +247,18 @@ impl Parser<'_> {
         let start = self.current_span();
         self.expect(TokenKind::Return, "a return statement")?;
         // `return if done;` guards a bare return; `return if a { 1 } else { 2 };` returns a value.
-        let value = match self.at(TokenKind::Semicolon) || self.at_bare_guard() {
+        let value = match self.at(TokenKind::Semicolon)
+            || self.on_new_line()
+            || self.ends_block()
+            || self.at_bare_guard()
+        {
             true => None,
             false => Some(self.parse_expr()?),
         };
         let guard = self.parse_jump_guard()?;
         // Without its `;` (still being typed), it's reported but kept, like a `let`: an editor
         // still knows what's returned, `self.` while typing a field.
-        if !self.eat(TokenKind::Semicolon) {
+        if !self.eat_terminator() {
             self.error_expected(&[TokenKind::Semicolon], "a semicolon after return");
         }
         Some(self.guarded_jump(Stmt::Return(value), guard, &start))
@@ -261,7 +269,7 @@ impl Parser<'_> {
         self.expect(TokenKind::Continue, "a continue statement")?;
         let target = self.parse_loop_target()?;
         let guard = self.parse_jump_guard()?;
-        self.expect(TokenKind::Semicolon, "a semicolon after continue")?;
+        self.expect_terminator("a semicolon after continue")?;
         Some(self.guarded_jump(Stmt::Continue(target), guard, &start))
     }
 
@@ -283,7 +291,11 @@ impl Parser<'_> {
             return false;
         }
         let mut depth = 0usize;
+        let line = self.current_span().start.line;
         for n in 1.. {
+            if depth == 0 && self.span_ahead(n).start.line > line {
+                return true;
+            }
             match self.peek_nth(n) {
                 TokenKind::OpenParen | TokenKind::OpenBracket => depth += 1,
                 TokenKind::CloseParen | TokenKind::CloseBracket => {
@@ -317,7 +329,7 @@ impl Parser<'_> {
 
     /// The `x` in `break x;` or `continue x;`: which `for` loop, by its variable.
     pub(crate) fn parse_loop_target(&mut self) -> Option<Option<som_ast::Ident>> {
-        if !self.at(TokenKind::Ident) {
+        if !self.at(TokenKind::Ident) || self.on_new_line() {
             return Some(None);
         }
         Some(Some(self.parse_ident("which loop")?))
@@ -659,7 +671,7 @@ impl Parser<'_> {
         // `hit() else { … }` reads as a fallback.
         let value = self.parse_expr()?;
         let end = self.current_span();
-        self.expect(TokenKind::Semicolon, "a semicolon after the `else` block")?;
+        self.expect_terminator("a semicolon after the `else` block")?;
         let span = self.span_from(&start);
         let n = &name.name;
         let fix = match &self.ast.exprs[value] {

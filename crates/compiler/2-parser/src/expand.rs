@@ -87,13 +87,18 @@ impl Parser<'_> {
             for token in &body {
                 let is = |n: &Ident| token.kind == TokenKind::Ident && *token.text == *n.name;
                 if is(&name) {
-                    written.extend(element.iter().cloned());
+                    // Laid out at the name it stands for, so the body's lines are where it's written.
+                    written.extend(element.iter().map(|t| Token {
+                        layout: Some(token.laid_out().clone()),
+                        ..t.clone()
+                    }));
                 } else if index.as_ref().is_some_and(is) {
                     // `(i, v)`: the element's place in the list.
                     written.push(Token {
                         kind: TokenKind::Int,
                         text: i.to_string().into(),
                         span: token.span.clone(),
+                        layout: token.layout.clone(),
                     });
                 } else {
                     written.push(token.clone());
@@ -296,6 +301,7 @@ impl Parser<'_> {
             kind: TokenKind::Int,
             text: n.to_string().into(),
             span: first.span.clone(),
+            layout: first.layout.clone(),
         };
         Some((from..to).map(|n| vec![token(n)]).collect())
     }
@@ -341,6 +347,7 @@ fn fold_idents(tokens: Vec<Token>) -> Vec<Token> {
                         kind: TokenKind::Ident,
                         text: name.into(),
                         span: t.span.clone(),
+                        layout: t.layout.clone(),
                     });
                     k = close + 1;
                     continue;
@@ -848,6 +855,7 @@ fn text_copy(
     Some(Token {
         kind: TokenKind::Text,
         span: Span::from_range(0..text.len(), source),
+        layout: None,
         text: text.into(),
     })
 }
@@ -1110,6 +1118,7 @@ fn field_copy(
                 kind: TokenKind::Text,
                 text: format!("\"{name}\"").into(),
                 span: t.span.clone(),
+                layout: t.layout.clone(),
             });
             k = close + 1;
             continue;
@@ -1241,6 +1250,7 @@ fn write_copies(
                     kind: TokenKind::Text,
                     text: format!("\"{}\"", names[i]).into(),
                     span: token.span.clone(),
+                    layout: token.layout.clone(),
                 });
                 at = close + 1;
                 continue;
@@ -1259,6 +1269,7 @@ fn write_copies(
                     kind: TokenKind::Int,
                     text: i.to_string().into(),
                     span: token.span.clone(),
+                    layout: token.layout.clone(),
                 });
             } else if is(element) {
                 // Said to be where `v` is.
@@ -1268,6 +1279,7 @@ fn write_copies(
                         .filter(|t| t.kind != TokenKind::Eof)
                         .map(|t| Token {
                             span: token.span.clone(),
+                            layout: token.layout.clone(),
                             ..t
                         }),
                 );
@@ -1280,6 +1292,7 @@ fn write_copies(
         kind: TokenKind::Eof,
         text: "".into(),
         span: r.body.clone(),
+        layout: None,
     });
     Ok(written)
 }

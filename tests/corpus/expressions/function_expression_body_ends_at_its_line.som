@@ -1,0 +1,5 @@
+// expect: exit 3
+
+/// A function's `= value` ends at its line, as a statement does.
+fn add(a: i32, b: i32) = a + b
+fn main() -> i32 = add(1, 2)

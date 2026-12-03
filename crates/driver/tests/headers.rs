@@ -115,6 +115,8 @@ fn kinds(result: Result<som_driver::Checked, Failed>) -> Vec<String> {
 fn warnings(main: &Path) -> Vec<String> {
     let checked = check(main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     (checked.warnings.iter())
+        // What only an editor shows, faded, isn't what these are about.
+        .filter(|w| !w.is_needless())
         .map(|w| match w {
             Warning::Library(LibraryWarning::DeclaredInHeader { functions, all, .. }) => {
                 let names: Vec<&str> = functions.iter().map(|f| f.name.as_str()).collect();
@@ -132,7 +134,8 @@ fn warnings(main: &Path) -> Vec<String> {
             | Warning::Unavailable(_)
             | Warning::CantRun(_)
             | Warning::NeedlessCast(_)
-            | Warning::NeedlessParens(_) => w.kind(),
+            | Warning::NeedlessParens(_)
+            | Warning::NeedlessSemicolon(_) => w.kind(),
         })
         .collect()
 }
@@ -673,10 +676,9 @@ fn declarations_the_header_already_has_are_warned_about() {
             "DeclaredInHeader demo_add demo_pair AddNumbers (all)",
         ]
     );
-    let block = check(&main, &Options::default())
-        .unwrap()
-        .warnings
-        .pop()
+    let block = (check(&main, &Options::default()).unwrap().warnings.into_iter())
+        .filter(|w| !w.is_needless())
+        .last()
         .unwrap();
     assert!(
         (block.to_diagnostic().hints.iter()).any(|h| h.plain()
@@ -718,6 +720,7 @@ fn declarations_that_say_more_than_the_header_are_not_warned_about() {
 fn fixed(main: &Path) -> String {
     let checked = check(main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let mut edits: Vec<(std::ops::Range<usize>, String)> = (checked.warnings.iter())
+        .filter(|w| !w.is_needless())
         .flat_map(|w| w.to_diagnostic().fixes.into_iter().take(1))
         .flat_map(|fix| fix.edits)
         .map(|(span, text)| (span.start_offset..span.start_offset + span.length, text))

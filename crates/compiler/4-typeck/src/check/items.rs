@@ -146,6 +146,11 @@ impl Checker<'_> {
                 }
                 (Some(ty), _) => self.lower(ty),
                 (None, None) => self.u.table.unit,
+                // `fn draw() { line(a, b) }`: a block gives nothing without a `->`, whatever its
+                // last line gives. Only `= value` decides the type.
+                (None, Some(body)) if !func.prop && matches!(self.ast.exprs[body], Expr::Block { .. }) => {
+                    self.u.table.unit
+                }
                 (None, Some(_)) => self.u.fresh(VarKind::Any),
             };
             *self.sigs.get_mut(id) = Signature { params, ret };
@@ -239,15 +244,6 @@ impl Checker<'_> {
             self.mismatch_at(expr, expected, found, from);
         }
 
-        // `{ draw(); end() }`: a call giving nothing ends with a `;`, as a statement; only a
-        // value is left without one.
-        for (call, ty) in std::mem::take(&mut self.deferred.tail_calls) {
-            if matches!(self.u.shallow_ty(ty), Ty::Unit) {
-                self.errors.push(TypeError::UnitTail {
-                    span: self.span(call),
-                });
-            }
-        }
         // `"total: {n}"`: what's written in has to be shown as text. Through references.
         if let Some(display) = self.names.lang(LangTrait::Display) {
             for (expr, ty) in std::mem::take(&mut self.deferred.displayed) {
@@ -493,6 +489,18 @@ impl Checker<'_> {
         let ret = self.sigs[id].ret;
         let from = func.returns.map(|t| self.ast.types.span(t).clone());
         self.returns = Some((ret, from.clone()));
+        // Giving nothing, what the block ends with is dropped, as a statement of its own.
+        if let Expr::Block { value: Some(value), .. } = self.ast.exprs[body]
+            && matches!(self.u.shallow_ty(ret), Ty::Unit)
+        {
+            self.hints.expected = Some(ret);
+            // A `match` or `if` whose type nothing else decides gives nothing too.
+            let ty = self.infer(body);
+            if self.u.unify(ty, ret).is_err() {
+                self.check_unused(value);
+            }
+            return;
+        }
         // What it returns is what its value is expected to be: it can choose an overload.
         self.hints.expected = Some(ret);
         let body_ty = self.infer(body);

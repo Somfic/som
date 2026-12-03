@@ -64,7 +64,7 @@ fn integer_literal_is_not_a_bool() {
 
 #[test]
 fn return_types_are_inferred_across_functions() {
-    ok("fn two() { 2 } fn main() -> i32 { two() + 1 }");
+    ok("fn two() = 2; fn main() -> i32 { two() + 1 }");
 }
 
 #[test]

@@ -41,7 +41,7 @@ impl Parser<'_> {
             false => None,
         };
         // `extern "raylib";` is short for `extern "raylib" from "raylib.h";`.
-        if (header.is_some() || library.is_some()) && self.eat(TokenKind::Semicolon) {
+        if (header.is_some() || library.is_some()) && self.eat_terminator() {
             let header = header.or_else(|| {
                 let (name, span) = library.clone().expect("a library or a header");
                 Some((format!("{name}{HEADER_EXTENSION}"), span))
@@ -180,10 +180,7 @@ impl Parser<'_> {
         } else {
             None
         };
-        self.expect(
-            TokenKind::Semicolon,
-            "a semicolon after extern function declaration",
-        )?;
+        self.expect_terminator("a semicolon after extern function declaration")?;
         let span = self.span_from(&start);
         let func = Func {
             params,

@@ -252,7 +252,10 @@ impl Parser<'_> {
         let kind = self.peek();
         self.advance();
         let stmt = match kind {
-            TokenKind::Return => Stmt::Return(match self.can_start_expr() && !self.at(TokenKind::If) {
+            TokenKind::Return => Stmt::Return(match self.can_start_expr()
+                && !self.at(TokenKind::If)
+                && !self.on_new_line()
+            {
                 true => Some(self.parse_expr()?),
                 false => None,
             }),

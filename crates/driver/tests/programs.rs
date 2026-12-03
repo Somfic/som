@@ -297,3 +297,34 @@ fn parentheses_that_change_nothing_are_needless() {
         ]
     );
 }
+
+/// The `;`s an editor shows faded, each as the line it's on.
+fn needless_semicolons(source: &str) -> Vec<usize> {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.som");
+    std::fs::write(&file, source).unwrap();
+    let analysis = analyze(&program_root(&file), &Options::default());
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    (analysis.warnings.iter())
+        .filter_map(|w| match w {
+            som_driver::Warning::NeedlessSemicolon(at) => Some(at.start.line),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn semicolons_a_line_or_brace_ends_anyway_are_needless() {
+    let semicolons = needless_semicolons(
+        "fn main() -> i32 {\n\
+             let a = 6;\n\
+             let b = a\n\
+                 + 1;\n\
+             let c = a; let d = b;\n\
+             if c > d { return 1; }\n\
+             -c\n\
+         }\n",
+    );
+    // Not the first on line 5: `let d` would read on as part of `let c`'s line.
+    assert_eq!(semicolons, [2, 4, 5, 6]);
+}

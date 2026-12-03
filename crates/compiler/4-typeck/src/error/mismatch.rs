@@ -349,12 +349,6 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 .with_label(Label::primary(span.clone(), msg!["the nearest ", code(ty), " is ", code(nearest)]))
                 .with_hint(msg!["to round it on purpose, write it as a float: ", code(format!("{value}.0"))])
         }
-        TypeError::UnitTail { span } => Diagnostic::error("expected `;`")
-            .with_label(Label::primary(
-                span.after(),
-                "expected a semicolon after the call",
-            ))
-            .with_fix(Fix::replace(msg!["add the ", code(";")], span.after(), ";")),
         TypeError::CannotNegate { ty, span } => {
             Diagnostic::error(msg!["cannot negate ", ty.clone()]).with_label(Label::primary(
                 span.clone(),

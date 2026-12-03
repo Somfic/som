@@ -129,23 +129,23 @@ fn loops() {
 fn bodies() {
     becomes(
         "fn f(x: i32) -> i32 {\n    if x > 1 then\n        return 1\n    elseif x > 0 then\n        return 2\n    else\n        return 3\n    end\n}",
-        "fn f(x: i32) -> i32 {\n    if x > 1 {\n        return 1;\n    } else if x > 0 {\n        return 2;\n    } else {\n        return 3;\n    }\n}",
+        "fn f(x: i32) -> i32 {\n    if x > 1 {\n        return 1\n    } else if x > 0 {\n        return 2\n    } else {\n        return 3\n    }\n}",
     );
     becomes(
         "def area(w, h):\n    let a = w * h\n    return a\n\nlet z = 1;",
-        "fn area(w, h) {\n    let a = w * h;\n    return a;\n}\n\nlet z = 1;",
+        "fn area(w, h) {\n    let a = w * h\n    return a\n}\n\nlet z = 1;",
     );
     becomes(
         "fn f(x: i32) -> i32 {\n    if x > 1:\n        return 1\n    elif x > 0:\n        return 2\n    else:\n        return 3\n    return 0;\n}",
-        "fn f(x: i32) -> i32 {\n    if x > 1 {\n        return 1;\n    }\n    else if x > 0 {\n        return 2;\n    }\n    else {\n        return 3;\n    }\n    return 0;\n}",
+        "fn f(x: i32) -> i32 {\n    if x > 1 {\n        return 1\n    }\n    else if x > 0 {\n        return 2\n    }\n    else {\n        return 3\n    }\n    return 0;\n}",
     );
     becomes(
         "while x > 0 do\n    x = x - 1\nend",
-        "while x > 0 {\n    x = x - 1;\n}",
+        "while x > 0 {\n    x = x - 1\n}",
     );
     becomes(
         "def area(w, h)\n    w * h\nend",
-        "fn area(w, h) {\n    w * h;\n}",
+        "fn area(w, h) {\n    w * h\n}",
     );
 }
 

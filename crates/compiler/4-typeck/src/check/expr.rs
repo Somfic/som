@@ -616,14 +616,7 @@ impl Checker<'_> {
         let ty = match value {
             Some(value) => {
                 self.hints.expected = expected;
-                let ty = self.infer(value);
-                if matches!(
-                    self.ast.exprs[value],
-                    Expr::Call { .. } | Expr::MethodCall { .. }
-                ) {
-                    self.deferred.tail_calls.push((value, ty));
-                }
-                ty
+                self.infer(value)
             }
             // `{ return x; }` never ends with a value: like `@unreachable`, it fits
             // whatever's expected, as in `get(i) else { return none; }`.

@@ -40,7 +40,7 @@ impl Checker<'_> {
             Stmt::Expr(_) if let Some(per_type) = self.ast.per_type.get(&id) => {
                 self.check_per_type(id, per_type)
             }
-            Stmt::Expr(expr) => self.check_expr_stmt(id, *expr),
+            Stmt::Expr(expr) => self.check_expr_stmt(*expr),
             Stmt::Loop { body } => self.check_loop(body),
             Stmt::While { condition, body } => {
                 // The condition runs again after the body.
@@ -224,20 +224,11 @@ impl Checker<'_> {
         }
     }
 
-    fn check_expr_stmt(&mut self, id: Id<Stmt>, expr: Id<Expr>) {
+    fn check_expr_stmt(&mut self, expr: Id<Expr>) {
         // A `match` whose value isn't used can have arms of different types.
         self.hints.discarding = matches!(self.ast.exprs[expr], Expr::Match { .. });
         let before = self.errors.len();
-        let ty = self.infer(expr);
-        // `{ begin(); end() }` of a loop or `if`: the last call, without its `;`.
-        if self.ast.unterminated.contains(&id)
-            && matches!(
-                self.ast.exprs[expr],
-                Expr::Call { .. } | Expr::MethodCall { .. }
-            )
-        {
-            self.deferred.tail_calls.push((expr, ty));
-        }
+        self.infer(expr);
         self.hints.discarding = false;
         // Once what's wrong with it is fixed, it may not be what's meant either.
         if self.errors.len() == before {
@@ -316,7 +307,7 @@ impl Checker<'_> {
 
     /// Reports statement `expr` if its value is thrown away and computing it does nothing
     /// else: `x == 5;`, `a + b;`. A function's result isn't: calling it may be the point.
-    fn check_unused(&mut self, expr: Id<Expr>) {
+    pub(super) fn check_unused(&mut self, expr: Id<Expr>) {
         let ty = self.exprs[expr].map(|t| self.u.shallow(t));
         if ty.is_none_or(|t| matches!(self.u.get(t), Ty::Unit | Ty::Error)) {
             return;

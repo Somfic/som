@@ -3,11 +3,11 @@
 pub struct Vector<N: usize, T> { values: [T; N] }
 
 impl<T: Copy> Vector<2, T> {
-    pub fn of(a: T) { Self { values: [a, a] } }
+    pub fn of(a: T) -> Self { Self { values: [a, a] } }
     pub fn first(self: &Self) -> &T { &self.values[0] }
 }
-impl Vector<2, i32> { pub fn zero() { Self { values: [0, 0] } } }
-impl Vector<3, i32> { pub fn zero() { Self { values: [1, 1, 1] } } }
+impl Vector<2, i32> { pub fn zero() -> Self { Self { values: [0, 0] } } }
+impl Vector<3, i32> { pub fn zero() -> Self { Self { values: [1, 1, 1] } } }
 
 pub enum Shape<T> { Empty, Circle(T), Rect { w: T, h: T } }
 

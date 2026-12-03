@@ -85,6 +85,9 @@ impl<'a> Passes<'a> {
         let parens = som_parser::needless_parens(&ast);
         self.warnings
             .extend(parens.into_iter().map(Warning::NeedlessParens));
+        let semicolons = som_parser::needless_semicolons(&ast);
+        self.warnings
+            .extend(semicolons.into_iter().map(Warning::NeedlessSemicolon));
         // What's checked now: the program, and the standard library with it unless it was
         // checked before.
         let from = self.library.map_or(0, |_| ast.unit);

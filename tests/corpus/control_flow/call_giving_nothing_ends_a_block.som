@@ -1,0 +1,13 @@
+// expect: ok
+
+/// A block's last line can be a call giving nothing, as any other line can.
+fn draw() {}
+
+fn main() {
+    let mut i = 0
+    while i < 2 {
+        draw()
+        i = i + 1
+        draw()
+    }
+}

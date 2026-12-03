@@ -1,14 +1,16 @@
 // expect: exit 2
 
+use som::io;
+
 /// Nothing says which at the call; adding 1 to the result does.
-fn hello(i: i32) {
+fn hello(i: i32) -> i32 {
     1
 }
 
-fn hello(i: i32) {
+fn hello(i: i32) -> bool {
     true
 }
 
 let a = hello(12);
 let a = a + 1;
-a
+io::exit(a);

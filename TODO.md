@@ -344,3 +344,20 @@ matched to parameters by their enum: `Color<Linear>`.)
       SIZE.width * SIZE.height` of two `u8`s is 0, where `[0; SIZE.width * SIZE.height]`
       counts 2048. Arithmetic on constants that wraps could be an error, with the fix
       converting first, as a shift past the width is.
+
+## Semicolons optional (2026-12-03)
+
+- [ ] A new line inside `( … )` or `[ … ]` still ends an expression: `(a⏎ - b)` reads `- b` as
+      a statement of its own and the `)` is missing. Line breaks should count only outside
+      brackets (a `Context` flag cleared in `nested` for parentheses and brackets, not blocks).
+- [ ] A closure with a block body still takes its return type from its last line, as functions
+      no longer do: `(x) => { f(x) }` gives what `f` gives, `(x) => { f(x); }` gives `()`, so
+      dropping a `;` can change its type. Decide whether it gives `()` too, without a written
+      return type.
+- [ ] The repo's own `.som` (std, libs, tests, example) still ends its lines with `;`, which the
+      editor now shows faded everywhere. Strip them, keeping the ones between two statements on
+      a line.
+- [ ] The docs (`docs/tour.md` and the rest) still write `;` and say a block body decides a
+      function's return type; now only `= value` does, and a script gives nothing (`io::exit`).
+- [ ] `Ast::unterminated` is only written now (the `UnitTail` check that read it is gone):
+      remove it, or `keep_unterminated`'s use of it.

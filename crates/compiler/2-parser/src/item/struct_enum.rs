@@ -30,7 +30,7 @@ impl Parser<'_> {
         let generics = self.parse_generics(true)?;
         let fields = match handle {
             true => {
-                self.expect(TokenKind::Semicolon, "a semicolon after an extern struct")?;
+                self.expect_terminator("a semicolon after an extern struct")?;
                 Vec::new()
             }
             false => self.parse_struct_fields(&name.name)?,

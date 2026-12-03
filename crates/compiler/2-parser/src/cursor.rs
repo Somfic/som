@@ -6,6 +6,19 @@ use crate::Parser;
 
 impl Parser<'_> {
     pub(crate) fn peek(&self) -> TokenKind {
+        let fuel = self.fuel.get();
+        if fuel == 0 {
+            let at = self.current_span();
+            let file = at.source.path().map(|p| p.display().to_string());
+            panic!(
+                "the parser is stuck: it keeps looking at `{}` at {}:{}:{} without taking it",
+                at.get_text(),
+                file.as_deref().unwrap_or("<source>"),
+                at.start.line,
+                at.start.col
+            );
+        }
+        self.fuel.set(fuel - 1);
         self.tokens
             .get(self.pos)
             .map(|t| t.kind)
@@ -78,9 +91,11 @@ impl Parser<'_> {
         self.at(TokenKind::Builtin) && Builtin::from_name(&self.peek_token().text) == Some(builtin)
     }
 
-    /// Whether the current token starts a later line than the one before it ends on.
+    /// Whether the current token starts a later line than the one before it ends on. One from
+    /// earlier in the file does too: an `@for`'s body written out again, from its start.
     pub(crate) fn on_new_line(&self) -> bool {
-        self.current_span().start.line > self.previous_span().end.line
+        let (current, previous) = (self.peek_token().laid_out(), self.previous_token().laid_out());
+        current.start.line > previous.end.line || current.start_offset < previous.start_offset
     }
 
     /// Whether there's whitespace before the current token: `10 (` rather than `f(`.
@@ -100,11 +115,15 @@ impl Parser<'_> {
     }
 
     pub(crate) fn previous_span(&self) -> Span {
+        self.previous_token().span.clone()
+    }
+
+    fn previous_token(&self) -> &Token {
         let mut pos = self.pos.saturating_sub(1);
         while pos > 0 && self.tokens[pos].kind.is_trivia() {
             pos -= 1;
         }
-        self.tokens[pos].span.clone()
+        &self.tokens[pos]
     }
 
     /// From `start` up to the end of the last token taken.
@@ -115,6 +134,7 @@ impl Parser<'_> {
     pub(crate) fn advance(&mut self) {
         if !self.at_eof() {
             self.pos += 1;
+            self.fuel.set(crate::FUEL);
         }
         self.skip_trivia();
     }
@@ -138,6 +158,37 @@ impl Parser<'_> {
         self.advance();
         self.in_recovery = false;
         true
+    }
+
+    /// A statement's `;`, noted as needless if what's after it would end the statement anyway.
+    pub(crate) fn eat_semicolon(&mut self) -> bool {
+        let span = self.current_span();
+        if !self.eat(TokenKind::Semicolon) {
+            return false;
+        }
+        let ended = self.at(TokenKind::CloseBrace)
+            || self.at_eof()
+            || self.on_new_line() && !crate::grammar::continues_expr(self.peek());
+        if ended {
+            let unit = self.ast.unit;
+            (self.ast.needless_semicolons).push(som_ast::Semicolon { unit, span });
+        }
+        true
+    }
+
+    /// A statement's end: its `;`, or a new line, a `}` or the end of the file after it.
+    pub(crate) fn eat_terminator(&mut self) -> bool {
+        self.eat_semicolon()
+            || self.on_new_line()
+            || self.at(TokenKind::CloseBrace)
+            || self.at_eof()
+    }
+
+    pub(crate) fn expect_terminator(&mut self, expected: impl Into<String>) -> Option<()> {
+        if self.eat_terminator() {
+            return Some(());
+        }
+        self.expect(TokenKind::Semicolon, expected).map(|_| ())
     }
 
     pub(crate) fn expect(&mut self, kind: TokenKind, expected: impl Into<String>) -> Option<Span> {

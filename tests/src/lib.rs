@@ -10,7 +10,29 @@ use som_driver::toolchain::{Target, Toolchain, Triple};
 use som_driver::{Error, Failed};
 use std::path::Path;
 
+/// How much memory the run (and what it starts) can take, in GB, unless `SOM_CORPUS_MEMORY_GB`
+/// says otherwise: a case the compiler loops on then fails, rather than filling the machine.
+const MEMORY_GB: u64 = 16;
+
+fn cap_memory() {
+    static CAPPED: std::sync::Once = std::sync::Once::new();
+    CAPPED.call_once(|| {
+        let gb = std::env::var("SOM_CORPUS_MEMORY_GB")
+            .ok()
+            .and_then(|gb| gb.parse().ok())
+            .unwrap_or(MEMORY_GB);
+        // The heap rather than the address space: node reserves far more of that than it uses.
+        let bytes = gb << 30;
+        let limit = libc::rlimit {
+            rlim_cur: bytes,
+            rlim_max: bytes,
+        };
+        unsafe { libc::setrlimit(libc::RLIMIT_DATA, &limit) };
+    });
+}
+
 pub fn run_case(path: &str) {
+    cap_memory();
     let path = Path::new(path);
     let main = if path.is_dir() {
         path.join("main.som")
@@ -91,7 +113,9 @@ pub fn run_case(path: &str) {
 
 /// The standard library for the cases' system, checked once.
 fn library(options: &som_driver::Options) -> Option<&'static som_driver::Library> {
-    static LIBRARY: std::sync::OnceLock<Option<som_driver::Library>> = std::sync::OnceLock::new();
+    // Its errors are kept too, so each case fails at once rather than checking it again.
+    static LIBRARY: std::sync::OnceLock<Result<som_driver::Library, String>> =
+        std::sync::OnceLock::new();
     if std::env::var_os("SOM_CORPUS_WHOLE").is_some() {
         return None;
     }
@@ -100,12 +124,12 @@ fn library(options: &som_driver::Options) -> Option<&'static som_driver::Library
             toolchain: options.toolchain.clone(),
             ..Default::default()
         };
-        match som_driver::Library::check(&options) {
-            Ok(library) => Some(library),
-            Err(Failed { errors, .. }) => panic!("the standard library has errors:\n{}", describe(&errors)),
-        }
+        som_driver::Library::check(&options).map_err(|Failed { errors, .. }| describe(&errors))
     });
-    library.as_ref()
+    match library {
+        Ok(library) => Some(library),
+        Err(errors) => panic!("the standard library has errors:\n{errors}"),
+    }
 }
 
 /// Builds the program from its C and runs it: what it exited with.

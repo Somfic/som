@@ -547,7 +547,7 @@ mod tests {
                     fn nothing() { }\n\
                     impl Rect {\n    prop half = self.w / 2;\n    prop pair: Pair = Pair { a: self.w };\n}\n\
                     struct Pair<T> { a: T }\n\
-                    impl<T> Pair<T> {\n    fn of(a: T) { Pair { a: a } }\n    fn other(self) { Pair { a: 1 } }\n}\n\
+                    impl<T> Pair<T> {\n    fn of(a: T) = Pair { a: a };\n    fn other(self) = Pair { a: 1 };\n}\n\
                     fn main() -> i32 { double(Rect { w: 1 }.area) }\n";
         std::fs::write(&main, text).unwrap();
         let analysis = som_driver::analyze(&dir, &som_driver::Options::default());

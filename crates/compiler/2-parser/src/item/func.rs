@@ -213,10 +213,7 @@ impl Parser<'_> {
             return self.parse_block();
         }
         let value = self.parse_expr()?;
-        self.expect(
-            TokenKind::Semicolon,
-            format!("a semicolon after the {what}'s value"),
-        )?;
+        self.expect_terminator(format!("a semicolon after the {what}'s value"))?;
         Some(value)
     }
 

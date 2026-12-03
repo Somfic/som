@@ -105,8 +105,13 @@ impl FnBuilder<'_, '_> {
     }
 
     fn expr_stmt(&mut self, expr: Id<Expr>, span: Span) {
-        // The result is unused: a temporary holding it dies with the statement.
-        if let Operand::Copy(place) | Operand::Move(place) = self.operand(expr)
+        let value = self.operand(expr);
+        self.drop_unused(value, span);
+    }
+
+    /// A value nothing uses: a temporary holding it dies with the statement.
+    pub(super) fn drop_unused(&mut self, value: Operand, span: Span) {
+        if let Operand::Copy(place) | Operand::Move(place) = value
             && place.projection.is_empty()
             && place.local != RETURN
             && self.locals[place.local].name.is_none()

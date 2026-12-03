@@ -579,9 +579,6 @@ pub enum TypeError {
         span: Span,
         get: String,
     },
-    UnitTail {
-        span: Span,
-    },
     NotDisplay {
         ty: Message,
         span: Span,
@@ -802,7 +799,6 @@ impl TypeError {
             | TypeError::UsesWithoutDistinct { .. }
             | TypeError::FieldsBoundMisplaced { .. }
             | TypeError::MemberTypeUnwritten { .. }
-            | TypeError::UnitTail { .. }
             | TypeError::CannotNegate { .. }
             | TypeError::CannotFlipBits { .. }
             | TypeError::ShiftPastWidth { .. }

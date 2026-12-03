@@ -114,6 +114,25 @@ pub(crate) fn shift_op(kind: TokenKind) -> Option<BinOp> {
     }
 }
 
+/// Whether a line starting with `kind` goes on with the expression the line before ends with,
+/// `&& done` or `else 0`, rather than starting a statement of its own: only what can't start
+/// one does. `-x`, `(a, b)` and `.field` each start their own.
+pub(crate) fn continues_expr(kind: TokenKind) -> bool {
+    match kind {
+        TokenKind::Else
+        | TokenKind::As
+        | TokenKind::Equals
+        | TokenKind::PlusEquals
+        | TokenKind::MinusEquals
+        | TokenKind::StarEquals
+        | TokenKind::SlashEquals
+        | TokenKind::PercentageEquals => true,
+        // `&&x` borrows a borrow, but a statement of only that would do nothing.
+        TokenKind::AndAnd => true,
+        _ => infix_op(kind).is_some() && !is_prefix_op(kind),
+    }
+}
+
 pub(crate) fn is_prefix_op(kind: TokenKind) -> bool {
     PREFIX_OPS.contains(&kind)
 }

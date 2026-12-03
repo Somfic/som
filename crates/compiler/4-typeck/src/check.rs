@@ -226,8 +226,6 @@ struct Deferred {
     ops: Vec<(Id<Expr>, BinOp, TypeId, TypeId)>,
     /// Values written into text, `n` in `"total: {n}"`: whether they implement `Display`.
     displayed: Vec<(Id<Expr>, TypeId)>,
-    /// Calls ending a block without a `;`: one giving nothing needs it.
-    tail_calls: Vec<(Id<Expr>, TypeId)>,
     /// `From` conversions whose types weren't known well enough to choose one, with where what's
     /// expected came from.
     conversions: Vec<(Id<Expr>, TypeId, TypeId, Option<Span>)>,

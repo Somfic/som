@@ -1,4 +1,4 @@
-// expect: error MainReturns
+// expect: error UnusedValue
 
-/// A script ending in text: its last value would be its exit code.
+/// A script ending in a value: a script gives nothing, so it's unused.
 "hello"

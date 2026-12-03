@@ -2,8 +2,8 @@
 
 pub struct Vector<N: usize> { values: [i32; N] }
 
-impl Vector<2> { pub fn zero() { Self { values: [0, 0] } } }
-impl Vector<3> { pub fn zero() { Self { values: [1, 1, 1] } } }
+impl Vector<2> { pub fn zero() -> Self { Self { values: [0, 0] } } }
+impl Vector<3> { pub fn zero() -> Self { Self { values: [1, 1, 1] } } }
 
 pub type Vector3 = Vector<3>;
 

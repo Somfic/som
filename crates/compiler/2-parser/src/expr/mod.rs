@@ -63,6 +63,10 @@ impl Parser<'_> {
 
     fn parse_operator(&mut self, lhs: Id<Expr>, start: &Span, min_bp: u8) -> Option<Step> {
         let binds = |left: u8| left >= min_bp;
+        // A new line ends the expression, unless it starts with what only goes on with one.
+        if self.on_new_line() && !grammar::continues_expr(self.peek()) {
+            return Some(Step::Stop);
+        }
         match self.peek() {
             TokenKind::Dot | TokenKind::OpenBracket | TokenKind::OpenParen
                 if !binds(Bp::POSTFIX) =>
@@ -323,7 +327,8 @@ impl Parser<'_> {
     fn parse_range_end(&mut self) -> Option<(Option<Id<Expr>>, bool)> {
         let inclusive = self.at(TokenKind::DotDotEquals);
         self.advance();
-        if inclusive || self.can_start_expr() {
+        // `1..` ending a line has no end: the next line is a statement of its own.
+        if inclusive || self.can_start_expr() && !self.on_new_line() {
             return Some((Some(self.parse_expr_bp(Bp::RANGE.right)?), inclusive));
         }
         Some((None, false))

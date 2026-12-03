@@ -95,6 +95,9 @@ pub enum Warning {
     /// `(a * b) + c`: parentheses, the whole group, that change nothing about how it reads.
     /// Likewise only shown faded.
     NeedlessParens(som_base::Span),
+    /// `let n = 1;`: a `;` the line already ends the statement without. Likewise only shown
+    /// faded.
+    NeedlessSemicolon(som_base::Span),
 }
 
 impl Warning {
@@ -107,6 +110,7 @@ impl Warning {
             Warning::CantRun(w) => format!("{w:?}"),
             Warning::NeedlessCast(_) => "NeedlessCast".to_string(),
             Warning::NeedlessParens(_) => "NeedlessParens".to_string(),
+            Warning::NeedlessSemicolon(_) => "NeedlessSemicolon".to_string(),
         };
         variant_name(&debug)
     }
@@ -127,6 +131,9 @@ impl Warning {
                     span.clone(),
                     String::new(),
                 )),
+            Warning::NeedlessSemicolon(span) => Diagnostic::hint("this `;` isn't needed")
+                .with_label(Label::primary(span.clone(), "the statement ends here without it"))
+                .with_fix(Fix::replace(msg!["remove the `;`"], span.clone(), String::new())),
             Warning::NeedlessParens(group) => {
                 let (open, close) = parens_of(group);
                 Diagnostic::hint("these parentheses aren't needed")
@@ -140,10 +147,10 @@ impl Warning {
         }
     }
 
-    /// What an editor shows faded: the ` as T` of a cast, or both parentheses.
+    /// What an editor shows faded: the ` as T` of a cast, both parentheses, or a `;`.
     pub fn faded(&self) -> Vec<som_base::Span> {
         match self {
-            Warning::NeedlessCast(span) => vec![span.clone()],
+            Warning::NeedlessCast(span) | Warning::NeedlessSemicolon(span) => vec![span.clone()],
             Warning::NeedlessParens(group) => {
                 let (open, close) = parens_of(group);
                 vec![open, close]
@@ -154,7 +161,10 @@ impl Warning {
 
     /// Only an editor shows it, as code that does nothing.
     pub fn is_needless(&self) -> bool {
-        matches!(self, Warning::NeedlessCast(_) | Warning::NeedlessParens(_))
+        matches!(
+            self,
+            Warning::NeedlessCast(_) | Warning::NeedlessParens(_) | Warning::NeedlessSemicolon(_)
+        )
     }
 }
 

@@ -203,7 +203,7 @@ impl Parser<'_> {
             let names =
                 self.parse_comma_list(TokenKind::CloseBrace, |p| p.parse_ident("a method"))?;
             self.expect(TokenKind::CloseBrace, "`}` after the methods")?;
-            self.expect(TokenKind::Semicolon, "a semicolon after the methods")?;
+            self.expect_terminator("a semicolon after the methods")?;
             members.uses.push(som_ast::MethodUse {
                 from: som_ast::Path { segments },
                 names,
@@ -218,7 +218,7 @@ impl Parser<'_> {
             };
             self.expect(TokenKind::Equals, "`=` and the type")?;
             let ty = self.parse_type()?;
-            self.expect(TokenKind::Semicolon, "a semicolon after the type")?;
+            self.expect_terminator("a semicolon after the type")?;
             members.types.push((name, ty));
         } else if self.at_const(0) {
             match self.parse_const() {
@@ -295,11 +295,11 @@ impl Parser<'_> {
                 // `type Predicate = fn(&Self::Item) -> bool;`: the trait's own name for a type.
                 if self.eat(TokenKind::Equals) {
                     let ty = self.parse_type()?;
-                    self.expect(TokenKind::Semicolon, "a semicolon after the type")?;
+                    self.expect_terminator("a semicolon after the type")?;
                     aliases.push(TraitAlias { doc, name, ty });
                     continue;
                 }
-                self.expect(TokenKind::Semicolon, "a semicolon after the type")?;
+                self.expect_terminator("a semicolon after the type")?;
                 types.push(AssocType { doc, name });
             } else if self.at_where() {
                 self.parse_wheres();
@@ -386,7 +386,7 @@ impl Parser<'_> {
         } else {
             None
         };
-        let body = match self.eat(TokenKind::Semicolon) {
+        let body = match self.eat(TokenKind::Semicolon) || !self.at_any(&[TokenKind::OpenBrace, TokenKind::Equals]) {
             true => None,
             false => Some(self.parse_body("method")?),
         };

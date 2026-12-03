@@ -5,13 +5,13 @@ pub struct Hasher {
 }
 
 impl Hasher {
-    pub fn new() {
+    pub fn new() -> Self {
         Hasher { state: 0xcbf2_9ce4_8422_2325 }
     }
 
     pub prop finish: u64 = mix(.state);
 
-    pub fn new(seed: u64) {
+    pub fn new(seed: u64) -> Self {
         let mut hasher = Hasher::new();
         hasher.write(seed);
         hasher

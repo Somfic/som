@@ -407,6 +407,15 @@ pub struct Token {
     pub kind: TokenKind,
     pub text: Box<str>,
     pub span: Span,
+    /// Where it's laid out, when that isn't where it's from: an `@for`'s element, written into
+    /// its body. Lines are counted there, while what's wrong with it is said at `span`.
+    pub layout: Option<Span>,
+}
+
+impl Token {
+    pub fn laid_out(&self) -> &Span {
+        self.layout.as_ref().unwrap_or(&self.span)
+    }
 }
 
 pub fn lex(source: Arc<Source>) -> Vec<Token> {
@@ -455,6 +464,7 @@ fn lex_without_end(source: &Arc<Source>, range: std::ops::Range<usize>) -> Vec<T
                 at.len(),
                 source.clone(),
             ),
+            layout: None,
         });
     }
     tokens
@@ -466,6 +476,7 @@ fn end_of(source: &Arc<Source>, offset: usize) -> Token {
         kind: TokenKind::Eof,
         text: "".into(),
         span: Span::new(line, col, line, col, offset, 0, source.clone()),
+        layout: None,
     }
 }
 
@@ -480,6 +491,7 @@ pub fn split_text(token: &Token) -> Vec<Token> {
         kind,
         text: text[range.clone()].into(),
         span: Span::from_range(start + range.start..start + range.end, source.clone()),
+        layout: None,
     };
     let mut tokens = Vec::new();
     let mut from = 0;
@@ -576,6 +588,7 @@ fn foreign_comments(tokens: &mut Vec<Token>, input: &str) {
                 kind: TokenKind::ForeignComment,
                 text,
                 span,
+                layout: None,
             }],
         );
         i += 1;

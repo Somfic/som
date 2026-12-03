@@ -369,9 +369,9 @@ fn a_dot_without_a_name_keeps_what_is_before_it() {
 }
 
 #[test]
-fn a_let_without_its_semicolon_is_reported_and_kept() {
+fn a_let_ends_at_its_line() {
     let (ast, errors) = test_parse("fn main() { let a = 1\n let b = 2; }");
-    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors.is_empty(), "{errors:?}");
     let lets = ast
         .stmts
         .iter()
@@ -423,10 +423,10 @@ fn a_missing_closing_bracket_is_put_in() {
 }
 
 #[test]
-fn an_if_on_its_own_line_is_a_statement_after_a_missing_semicolon() {
+fn an_if_on_its_own_line_is_a_statement_of_its_own() {
     // Not `get() if x { … }`, a conditional missing its `else`.
     let errors = insertions("fn f() { let a = get()\n    if a { } }");
-    assert_eq!(errors, vec![Some(";".to_string())]);
+    assert!(errors.is_empty(), "{errors:?}");
 }
 
 #[test]

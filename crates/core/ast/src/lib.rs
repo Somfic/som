@@ -103,6 +103,22 @@ pub struct Ast {
     /// `(a + b)`: the parentheses around an expression, which leave no node of their own.
     /// Innermost first: `((x))` has two.
     pub parens: std::collections::HashMap<Id<Expr>, Vec<Span>>,
+    /// The `;`s that change nothing: what's after it starts a statement anyway, on a line of
+    /// its own or as the `}`.
+    pub needless_semicolons: Vec<Semicolon>,
+}
+
+/// A `;`, and which unit's code it's in.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+pub struct Semicolon {
+    pub unit: UnitId,
+    pub span: Span,
+}
+
+impl som_base::units::InUnit for Semicolon {
+    fn in_unit(&self) -> UnitId {
+        self.unit
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]

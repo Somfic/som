@@ -1,5 +1,6 @@
-// expect: error
+// expect: ok
 
+/// A property's `= value` ends at its line, with or without a `;`.
 struct Rect { w: i32 }
 
 impl Rect {

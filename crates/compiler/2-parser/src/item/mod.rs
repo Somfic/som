@@ -181,7 +181,7 @@ impl Parser<'_> {
         self.expect(TokenKind::Equals, "`=` and the type")?;
         let distinct = self.eat(TokenKind::Distinct);
         let ty = self.parse_type()?;
-        self.expect(TokenKind::Semicolon, "a semicolon after the type alias")?;
+        self.expect_terminator("a semicolon after the type alias")?;
         Some(Alias {
             doc,
             visibility: std::mem::take(&mut self.visibility),
@@ -225,7 +225,7 @@ impl Parser<'_> {
             self.advance();
         }
         let value = self.parse_expr()?;
-        self.expect(TokenKind::Semicolon, "a semicolon after it")?;
+        self.expect_terminator("a semicolon after it")?;
         let span = self.span_from(&start);
         let name = Ident {
             name: Const::UNNAMED.into(),
@@ -268,7 +268,7 @@ impl Parser<'_> {
         };
         self.expect(TokenKind::Equals, "`=` and the constant's value")?;
         let value = self.parse_expr()?;
-        self.expect(TokenKind::Semicolon, "a semicolon after the constant")?;
+        self.expect_terminator("a semicolon after the constant")?;
         let span = self.span_from(&start);
         let c = Const {
             doc,
@@ -319,7 +319,7 @@ impl Parser<'_> {
             }
             false => None,
         };
-        self.expect(TokenKind::Semicolon, "a semicolon after the use statement")?;
+        self.expect_terminator("a semicolon after the use statement")?;
         Some(Use { path, public, from })
     }
 }
