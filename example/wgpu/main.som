@@ -1,5 +1,5 @@
-use som::gpu;
-use wgpu from "../../libs/wgpu";
+use som::gpu
+use wgpu from "../../libs/wgpu"
 
 // som on the GPU: shaders and compute kernels written in som, compiled to WGSL while
 // compiling, drawn and run with `som::wgpu`. A shader is a closure written where it's drawn,
@@ -15,7 +15,7 @@ struct Stripes {
 
 /// `image` at `uv`, rippling with `time`.
 fn ripple(image: &gpu::Texture, uv: Vec2, time: f32) -> Color<Translucent> {
-    let offset = vec2(0.0, 0.02 * (uv.x * 20.0 + time * 3.0).sin());
+    let offset = vec2(0.0, 0.02 * (uv.x * 20.0 + time * 3.0).sin())
     image.sample(uv + offset)
 }
 
@@ -23,14 +23,14 @@ fn ripple(image: &gpu::Texture, uv: Vec2, time: f32) -> Color<Translucent> {
 /// by stripes that move with `time`. An ordinary function too, which the CPU can call.
 @fragment
 fn stripes(frag: Fragment, u: &Stripes) -> Color<Translucent> {
-    let k = 0.6 + 0.4 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin();
-    let c = ripple(&u.image, frag.uv, u.time);
+    let k = 0.6 + 0.4 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin()
+    let c = ripple(&u.image, frag.uv, u.time)
     (c.rgb * u.tint.rgb * k).with_alpha(1.0)
 }
 
 fn main() {
-    let mut gpu = wgpu::Gpu::open("wgpu", 960, 540);
-    checked(&mut gpu);
+    let mut gpu = wgpu::Gpu::open("wgpu", 960, 540)
+    checked(&mut gpu)
 
     // A grid of cell kinds, and a checkerboard: textures the shaders sample.
     let mut grid = gpu::Grid::of(4, 4, &[
@@ -38,68 +38,68 @@ fn main() {
         0, 3, 0, 0,
         0, 0, 3, 0,
         2, 0, 0, 1,
-    ]);
-    gpu.load_grid(&mut grid);
+    ])
+    gpu.load_grid(&mut grid)
     let checks = gpu.texture(64, 64, (x: i32, y: i32) => {
         if (x / 8 + y / 8) % 2 == 0 { rgba(1.0, 1.0, 1.0, 1.0) } else { rgba(0.16, 0.16, 0.16, 1.0) }
-    });
+    })
 
-    let mut tiles = wgpu::Shader::empty();
-    let mut striped: wgpu::Shader<Stripes> = wgpu::Shader::fragment(stripes);
-    let mut labels = wgpu::Painter::new(&mut gpu);
+    let mut tiles = wgpu::Shader::empty()
+    let mut striped: wgpu::Shader<Stripes> = wgpu::Shader::fragment(stripes)
+    let mut labels = wgpu::Painter::new(&mut gpu)
     while gpu.frame() {
-        let time = gpu.time();
+        let time = gpu.time()
         // A matrix among the captures: the gradient, turning.
-        let turn = mat2(vec2(time.cos(), time.sin()), vec2(-time.sin(), time.cos()));
+        let turn = mat2(vec2(time.cos(), time.sin()), vec2(-time.sin(), time.cos()))
         gpu.fullscreen((frag) => {
-            let p = turn * (frag.uv - vec2(0.5));
-            let t = 0.5 + 0.5 * p.y;
+            let p = turn * (frag.uv - vec2(0.5))
+            let t = 0.5 + 0.5 * p.y
             rgba(0.2 + 0.4 * p.x, t * 0.3, 0.4 - t * 0.2, 1.0)
-        });
+        })
 
         // A texture and an array among the captures: the grid's cells, each kind its colour.
-        let map = grid.texture;
-        let colours = [rgb(0.1, 0.1, 0.1), rgb(0.9, 0.3, 0.2), rgb(0.2, 0.8, 0.3), rgb(0.95, 0.9, 0.3)];
-        let pulse = 0.75 + 0.25 * (time * 3.0).sin();
-        let k = gpu.scale;
+        let map = grid.texture
+        let colours = [rgb(0.1, 0.1, 0.1), rgb(0.9, 0.3, 0.2), rgb(0.2, 0.8, 0.3), rgb(0.95, 0.9, 0.3)]
+        let pulse = 0.75 + 0.25 * (time * 3.0).sin()
+        let k = gpu.scale
         tiles.draw(&mut gpu, 40.0 * k, 80.0 * k, 400.0 * k, 400.0 * k, (frag) => {
-            let x = (frag.uv.x * 4.0) as i32;
-            let y = (frag.uv.y * 4.0) as i32;
-            let kind = map.cell(x, y);
-            let mut colour = colours[0];
+            let x = (frag.uv.x * 4.0) as i32
+            let y = (frag.uv.y * 4.0) as i32
+            let kind = map.cell(x, y)
+            let mut colour = colours[0]
             for i in 0..4 if i == kind {
-                colour = colours[i];
+                colour = colours[i]
             }
             (colour * pulse).with_alpha(1.0)
-        });
+        })
 
         // A `@fragment` function, given its struct of uniforms.
         striped.draw(&mut gpu, 520.0 * k, 80.0 * k, 400.0 * k, 400.0 * k, Stripes {
             time,
             tint: rgba(0.4, 0.8, 1.0, 1.0),
             image: checks,
-        });
+        })
 
-        let white = rgba(1.0, 1.0, 1.0, 1.0);
-        labels.text(&mut gpu, 40.0, 40.0, 24.0, "a closure", white);
-        labels.text(&mut gpu, 520.0, 40.0, 24.0, "@fragment fn stripes", white);
-        gpu.present();
+        let white = rgba(1.0, 1.0, 1.0, 1.0)
+        labels.text(&mut gpu, 40.0, 40.0, 24.0, "a closure", white)
+        labels.text(&mut gpu, 520.0, 40.0, 24.0, "@fragment fn stripes", white)
+        gpu.present()
     }
 }
 
 /// A kernel worked out on the GPU and read back: each item twice its input, plus one.
 fn checked(gpu: &mut wgpu::Gpu) {
-    let mut numbers: [f32; 1000] = [0.0; 1000];
+    let mut numbers: [f32; 1000] = [0.0; 1000]
     for i in 0..numbers.len {
-        numbers[i] = i as f32;
+        numbers[i] = i as f32
     }
-    let input = gpu.upload(&numbers);
-    let mut output: gpu::Buffer<f32> = gpu.buffer(1000);
-    gpu.fill(&mut output, (i) => input.get(i) * 2.0 + 1.0);
-    let mut back: [f32; 1000] = [0.0; 1000];
-    gpu.read(&output, &mut back);
+    let input = gpu.upload(&numbers)
+    let mut output: gpu::Buffer<f32> = gpu.buffer(1000)
+    gpu.fill(&mut output, (i) => input.get(i) * 2.0 + 1.0)
+    let mut back: [f32; 1000] = [0.0; 1000]
+    gpu.read(&output, &mut back)
     for i in 0..back.len if back[i] != i as f32 * 2.0 + 1.0 {
-        @fail("the GPU's sums are wrong");
+        @fail("the GPU's sums are wrong")
     }
-    gpu.say("compute: 1000 items worked out on the GPU, all right");
+    gpu.say("compute: 1000 items worked out on the GPU, all right")
 }

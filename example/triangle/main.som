@@ -1,5 +1,5 @@
-use som::gpu;
-use wgpu from "../../libs/wgpu";
+use som::gpu
+use wgpu from "../../libs/wgpu"
 
 // The "hello world" of the GPU: one triangle, a colour at each corner, and every pixel
 // between them a blend of the three.
@@ -11,17 +11,17 @@ struct Point {
 }
 
 fn main() {
-    let mut gpu = wgpu::Gpu::open("triangle", 800, 600);
+    let mut gpu = wgpu::Gpu::open("triangle", 800, 600)
     let corners = [
         Point { pos: vec2(0.0, 0.6), colour: Color::RED },
         Point { pos: vec2(-0.6, -0.6), colour: Color::GREEN },
         Point { pos: vec2(0.6, -0.6), colour: Color::BLUE },
-    ];
-    let triangle = gpu.mesh(&corners, &[0, 1, 2]);
-    let mut material = wgpu::Material::plain(vertex, fragment);
+    ]
+    let triangle = gpu.mesh(&corners, &[0, 1, 2])
+    let mut material = wgpu::Material::plain(vertex, fragment)
     while gpu.frame() {
-        material.draw(&mut gpu, &triangle, ());
-        gpu.present();
+        material.draw(&mut gpu, &triangle, ())
+        gpu.present()
     }
 }
 
@@ -32,4 +32,4 @@ fn vertex(c: Point) -> gpu::Vertex<Color> {
 }
 
 @fragment
-fn fragment(colour: Color) -> Color<Translucent> = colour.with_alpha(1.0);
+fn fragment(colour: Color) -> Color<Translucent> = colour.with_alpha(1.0)

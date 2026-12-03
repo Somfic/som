@@ -13,25 +13,25 @@
 // leaves its value in `x0`, and the left operand of a binary operator waits on the stack
 // while the right one is computed.
 
-use som::io;
+use som::io
 
 extern {
-    fn write(fd: i32, buf: cstr, count: usize) -> isize;
+    fn write(fd: i32, buf: cstr, count: usize) -> isize
 }
 
 /// Reports an error on standard error, so it doesn't end up in the assembly, and stops.
 mod fn compile_error(line: i64, message: string) {
-    let text = "error: line " + line.to_string() + ": " + message + "\n";
-    write(2, text.c_str, text.len);
-    exit(1);
+    let text = "error: line " + line.to_string() + ": " + message + "\n"
+    write(2, text.c_str, text.len)
+    exit(1)
 }
 
 fn main() {
-    let mut source: string = "";
+    let mut source: string = ""
     loop {
-        let line = read_line();
-        if line == none { break; }
-        source = source + line + "\n";
+        let line = read_line()
+        if line == none { break }
+        source = source + line + "\n"
     }
 
     let mut c = Compiler {
@@ -48,15 +48,15 @@ fn main() {
         function: "",
         breaks: List::empty(),
         continues: List::empty(),
-    };
-    c.program();
-
-    println("    .section __TEXT,__cstring");
-    for i in 0..c.strings.len {
-        println("Lstr" + i.to_string() + ":");
-        println("    .asciz \"" + c.strings[i].share() + "\"");
     }
-    println("");
-    println("    .text");
-    for line in &c.text { println(line.share()); }
+    c.program()
+
+    println("    .section __TEXT,__cstring")
+    for i in 0..c.strings.len {
+        println("Lstr" + i.to_string() + ":")
+        println("    .asciz \"" + c.strings[i].share() + "\"")
+    }
+    println("")
+    println("    .text")
+    for line in &c.text { println(line.share()) }
 }
