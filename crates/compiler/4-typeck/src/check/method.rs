@@ -576,6 +576,9 @@ impl Checker<'_> {
                 }
                 fitting.clear();
             }
+            // Ones the arguments fit but whose result isn't what's expected: chosen if nothing
+            // else fits, so what's wrong is said of the result, not the arguments.
+            let mut fit_args = Vec::new();
             // Ones the arguments fit as they are; only if there are none, ones they fit converted.
             for converting in [false, true] {
                 for def in self.names.overloads(first) {
@@ -629,15 +632,23 @@ impl Checker<'_> {
                         });
                     let fits = rest.len() == found.len()
                         && closures_fit
-                        && self.args_fit(rest, &found, converting)
-                        && expected.is_none_or(|e| self.u.could_fit(e, sig.ret));
-                    if fits {
+                        && self.args_fit(rest, &found, converting);
+                    if fits && expected.is_none_or(|e| self.u.could_fit(e, sig.ret)) {
                         fitting.push((cost, def, func, sig, type_args));
+                    } else if fits {
+                        fit_args.push((converting, (cost, def, func, sig, type_args)));
                     }
                 }
                 if !fitting.is_empty() {
                     break;
                 }
+            }
+            if fitting.is_empty() {
+                let as_they_are = fit_args.iter().any(|(converting, _)| !converting);
+                fitting = (fit_args.into_iter())
+                    .filter(|(converting, _)| !(as_they_are && *converting))
+                    .map(|(_, f)| f)
+                    .collect();
             }
             if let Some(cheapest) = fitting.iter().map(|f| f.0).min() {
                 fitting.retain(|f| f.0 == cheapest);

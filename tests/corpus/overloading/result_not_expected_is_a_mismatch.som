@@ -1,0 +1,22 @@
+// expect: error Mismatch
+
+/// When the arguments fit one overload but what it gives isn't what's expected, that's the
+/// error: `get(1, 2)` is an `f32`, where `max` of an `f64` wants an `f64`. Not "no `get`
+/// fits this call", which blames the arguments.
+struct Grid {}
+
+impl Grid {
+    fn get(&self, p: [i32; 2]) -> f32 = 1.0
+    fn get(&self, x: i32, y: i32) -> f32 = 2.0
+}
+
+fn pick(x: i32) -> f32 = 1.0
+fn pick(x: bool) -> f32 = 2.0
+
+fn main() -> i32 {
+    let g = Grid {}
+    let top = 3.0
+    let a: f64 = top.max(g.get(1, 2))
+    let b: f64 = pick(1)
+    0
+}

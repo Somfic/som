@@ -2,8 +2,10 @@ use som::gpu
 use wgpu from "../../libs/wgpu"
 
 // A voxel world, drawn by a fragment shader: each pixel's ray walks the grid one cell at a
-// time (Amanatides & Woo's DDA) until it meets a solid one. The world is a formula, not
-// stored: a cell is solid below the terrain's height there, or water below the sea.
+// time (Amanatides & Woo's DDA) until it meets a solid one. A cell is solid below the
+// terrain's height there, or water below the sea. The heights are a formula, worked out once
+// a frame for the columns around the eye into an image the rays read, rather than at every
+// step of every ray.
 //
 // WASD flies, the mouse looks, Space and Shift go up and down.
 
@@ -14,21 +16,29 @@ use wgpu from "../../libs/wgpu"
 @const SUN: Vec3 = vec3(0.5, 0.8, 0.3).normalized
 /// Higher than any hill: a ray up here that isn't going down meets nothing more.
 @const TOP = 14.0
+/// How many columns across the heights kept are, around the eye: more than a ray gets to.
+@const AREA = 2 * STEPS + 64
+/// How many columns across a block of them is, whose highest point is kept too: a ray above
+/// it crosses the block in one go.
+@const BLOCK = 8
 
-/// Where the eye is and which way it looks.
+/// Where the eye is and which way it looks; and the column the heights kept start at.
 @Copy
 struct View {
     eye: Vec3,
     forward: Vec3,
     right: Vec3,
     up: Vec3,
+    corner: Vec2i,
 }
 
-/// What a ray met: how far, which cell, and which way the face it went in by faces.
+/// What a ray met: how far, which cell, which way the face it went in by faces, and how high
+/// the ground is in that column.
 struct Hit {
     t: f32,
     cell: Vec3,
     normal: Vec3,
+    ground: f32,
 }
 
 /// The terrain's height at column (`x`, `z`): rolling hills, a few waves on top of each other.
@@ -41,15 +51,21 @@ fn height(x: f32, z: f32) -> f32 {
 @Eq
 enum Block { Air, Water, Ground }
 
-/// What's in the cell at `c`, whole numbers.
-fn block(c: Vec3) -> Block {
-    if c.y < height(c.x, c.z) { return Ground }
+/// What's in the cell at `c`, whole numbers, in a column with ground up to `ground`.
+fn block(c: Vec3, ground: f32) -> Block {
+    if c.y < ground { return Ground }
     if c.y < SEA { return Water }
     Air
 }
 
-/// The first cell `dir` meets from `origin` that isn't empty, within `STEPS` cells.
-fn march(origin: Vec3, dir: Vec3) -> Hit? {
+/// The heights kept: each column's, and each block of columns' highest, from column `corner`.
+struct Land {
+    heights: gpu::Image<f32>,
+    tops: gpu::Image<f32>,
+}
+
+/// The first cell `dir` meets from `origin` that isn't empty, within `STEPS` of it.
+fn march(origin: Vec3, dir: Vec3, land: &Land, corner: Vec2i) -> Hit? {
     let step = dir.sign()
     // How far along the ray one cell is, across each axis.
     let delta = (1.0 / dir).abs()
@@ -59,11 +75,33 @@ fn march(origin: Vec3, dir: Vec3) -> Hit? {
     let mut t = 0.0
     let mut normal = vec3(0, 1, 0)
     for _ in 0..STEPS {
-        if block(cell) != Air {
-            return Hit { t, cell, normal }
+        let column = vec2i(cell.x as i32, cell.z as i32) - corner
+        let ground = land.heights.get(column)
+        if block(cell, ground) != Air {
+            return Hit { t, cell, normal, ground }
         }
-        if cell.y >= TOP && dir.y >= 0.0 {
+        if t > STEPS || cell.y >= TOP && dir.y >= 0.0 {
             return none
+        }
+        let top = land.tops.get(column / BLOCK)
+        if cell.y >= top {
+            // Above everything in this block of columns: on to where the ray leaves it, or
+            // comes down to its highest point, whichever is first.
+            let low = (column / BLOCK * BLOCK + corner) as Vec2
+            let edge = low + (step.xz + 1.0) * (0.5 * BLOCK)
+            let across = ((edge - origin.xz) / dir.xz).abs()
+            let down = if dir.y < 0.0 { (top - origin.y) / dir.y } else { STEPS * 2.0 }
+            t = across.min_component().min(down)
+            normal = if t == down {
+                vec3(0, 1, 0)
+            } else if across.x < across.y {
+                vec3(-step.x, 0.0, 0.0)
+            } else {
+                vec3(0.0, 0.0, -step.z)
+            }
+            cell = (origin + dir * (t + 0.001)).floor()
+            side = (step * (cell - origin) + step * 0.5 + 0.5) * delta
+            continue
         }
         // 1 on the axis whose boundary comes first, 0 on the others.
         let mask = side.yzx.step(side) * side.zxy.step(side)
@@ -80,15 +118,15 @@ fn sky(dir: Vec3) -> Color<Linear> = linear(0.85, 0.9, 1.0).mix(linear(0.35, 0.5
 /// A number from 0 to 1 that looks random, the same each time for the same cell.
 fn noise(c: Vec3) -> f32 = ((c.x * 12.9898 + c.y * 78.233 + c.z * 37.719).sin() * 43758.547).fract()
 
-/// The colour of `cell`, seen on its face facing `normal`.
-fn material(c: Vec3, normal: Vec3) -> Color<Linear> {
-    if block(c) == Water { return linear(0.1, 0.3, 0.6) }
-    let top = height(c.x, c.z) - 1.0
+/// The colour of the cell `h` met, seen on the face it met.
+fn material(h: &Hit) -> Color<Linear> {
+    let c = h.cell
+    if block(c, h.ground) == Water { return linear(0.1, 0.3, 0.6) }
     let base = if c.y >= 9.0 {
         linear(0.95, 0.95, 0.97)
     } else if c.y < SEA {
         linear(0.8, 0.75, 0.5)
-    } else if c.y == top && normal.y > 0.5 {
+    } else if c.y == h.ground - 1.0 && h.normal.y > 0.5 {
         linear(0.25, 0.6, 0.2)
     } else {
         linear(0.45, 0.32, 0.2)
@@ -96,26 +134,31 @@ fn material(c: Vec3, normal: Vec3) -> Color<Linear> {
     base * (0.85 + 0.3 * noise(c))
 }
 
-fn trace(frag: gpu::Fragment, v: &View) -> Color {
+fn trace(frag: gpu::Fragment, v: &View, land: &Land) -> Color {
     let at = frag.centered * 0.8
     let dir = (v.forward + v.right * at.x + v.up * at.y).normalized
-    let h = march(v.eye, dir)
+    let h = march(v.eye, dir, land, v.corner)
     if !h {
         return sky(dir).to_screen()
     }
     let point = v.eye + dir * h.t
-    // Sunlit unless another cell is between it and the sun.
-    let shadow = march(point + h.normal * 0.001, SUN)
-    let lit = if shadow { 0.0 } else { h.normal.dot(SUN).max(0.0) }
+    // Sunlit if it faces the sun, and no other cell is between it and the sun.
+    let facing = h.normal.dot(SUN)
+    let lit = if facing <= 0.0 || march(point + h.normal * 0.001, SUN, land, v.corner) {
+        0.0
+    } else {
+        facing
+    }
     // Faces of each axis a little different, so edges show even in shade.
     let face = 0.8 + 0.2 * h.normal.y.abs() - 0.1 * h.normal.z.abs()
-    let colour = material(h.cell, h.normal) * ((0.25 + 0.75 * lit) * face)
+    let colour = material(&h) * ((0.25 + 0.75 * lit) * face)
     let fog = (h.t / STEPS).pow(2.0).min(1.0)
     colour.mix(sky(dir), fog).to_screen()
 }
 
 fn main() {
     let mut gpu = wgpu::Gpu::open("voxels", 1280, 720)
+    let mut land = Land { heights: gpu.image(AREA, AREA), tops: gpu.image(AREA / BLOCK, AREA / BLOCK) }
     gpu.grab_mouse()
     let mut eye = vec3(0.0, 14.0, 0.0)
     let mut yaw = 0.6
@@ -140,8 +183,20 @@ fn main() {
             eye += fly.normalized * (SPEED * dt)
         }
 
-        let view = View { eye, forward, right, up }
-        gpu.fullscreen((frag) => trace(frag, &view))
+        let corner = vec2i(eye.x.floor() as i32 - AREA / 2, eye.z.floor() as i32 - AREA / 2)
+        gpu.fill(&mut land.heights, (p) => height((p.x + corner.x) as f32, (p.y + corner.y) as f32))
+        let heights = &land.heights
+        gpu.fill(&mut land.tops, (p) => {
+            let mut top: f32 = SEA
+            for dz in 0..BLOCK {
+                for dx in 0..BLOCK {
+                    top = top.max(heights.get(p.x * BLOCK + dx, p.y * BLOCK + dz))
+                }
+            }
+            top
+        })
+        let view = View { eye, forward, right, up, corner }
+        gpu.fullscreen((frag) => trace(frag, &view, &land))
         gpu.present()
     }
 }
