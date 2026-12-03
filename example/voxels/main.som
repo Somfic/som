@@ -1,0 +1,157 @@
+use som::gpu
+use wgpu from "../../libs/wgpu"
+
+// A voxel world, drawn by a fragment shader: each pixel's ray walks the grid one cell at a
+// time (Amanatides & Woo's DDA) until it meets a solid one. The world is a formula, not
+// stored: a cell is solid below the terrain's height there, or water below the sea.
+//
+// WASD flies, the mouse looks, Space and Shift go up and down.
+
+@const STEPS: i32 = 160
+@const SEA: f32 = 3.0
+@const SPEED: f32 = 12.0
+@const MOUSE_TURN: f32 = 0.003
+
+/// Where the eye is and which way it looks.
+struct View {
+    pub eye: Vec3,
+    pub forward: Vec3,
+    pub right: Vec3,
+    pub up: Vec3,
+    pub sun: Vec3,
+}
+
+impl Copy for View {}
+
+/// What a ray met: how far, which cell, and which way the face it went in by faces.
+struct Hit {
+    t: f32,
+    cell: Vec3,
+    normal: Vec3,
+}
+
+impl Copy for Hit {}
+
+/// The terrain's height at column (`x`, `z`): rolling hills, a few waves on top of each other.
+fn height(x: f32, z: f32) -> f32 {
+    let hills = 5.0 * (x * 0.07).sin() * (z * 0.06).cos() + 3.0 * ((x + z) * 0.045).sin()
+    let bumps = 1.2 * (x * 0.31 + 1.7).sin() * (z * 0.27).sin()
+    (4.0 + hills + bumps).floor()
+}
+
+/// Whether the cell at `c`, whole numbers, is ground, water or nothing: 2, 1 or 0.
+fn cell(c: Vec3) -> i32 {
+    if c.y < height(c.x, c.z) { return 2 }
+    if c.y < SEA { return 1 }
+    0
+}
+
+fn sign(x: f32) -> f32 = if x < 0.0 { -1.0 } else { 1.0 }
+
+/// The first cell `dir` meets from `origin` that isn't empty, within `STEPS` cells.
+fn march(origin: Vec3, dir: Vec3) -> Hit? {
+    let (sx, sy, sz) = (sign(dir.x), sign(dir.y), sign(dir.z))
+    // How far along the ray one cell is, across each axis.
+    let (dx, dy, dz) = ((1.0 / dir.x).abs(), (1.0 / dir.y).abs(), (1.0 / dir.z).abs())
+    let (mut cx, mut cy, mut cz) = (origin.x.floor(), origin.y.floor(), origin.z.floor())
+    // How far along the ray the next cell boundary is, across each axis.
+    let mut nx = (sx * (cx - origin.x) + sx * 0.5 + 0.5) * dx
+    let mut ny = (sy * (cy - origin.y) + sy * 0.5 + 0.5) * dy
+    let mut nz = (sz * (cz - origin.z) + sz * 0.5 + 0.5) * dz
+    let mut t = 0.0
+    let mut normal = vec3(0.0, 1.0, 0.0)
+    for _ in 0..STEPS {
+        let c = vec3(cx, cy, cz)
+        if cell(c) != 0 {
+            return Hit { t, cell: c, normal }
+        }
+        if nx < ny && nx < nz {
+            t = nx
+            nx = nx + dx
+            cx = cx + sx
+            normal = vec3(-sx, 0.0, 0.0)
+        } else if ny < nz {
+            t = ny
+            ny = ny + dy
+            cy = cy + sy
+            normal = vec3(0.0, -sy, 0.0)
+        } else {
+            t = nz
+            nz = nz + dz
+            cz = cz + sz
+            normal = vec3(0.0, 0.0, -sz)
+        }
+    }
+    none
+}
+
+fn sky(dir: Vec3) -> Color<Linear> = linear(0.85, 0.9, 1.0).mix(linear(0.35, 0.55, 0.95), dir.y.max(0.0))
+
+/// A number from 0 to 1 that looks random, the same each time for the same cell.
+fn noise(c: Vec3) -> f32 = ((c.x * 12.9898 + c.y * 78.233 + c.z * 37.719).sin() * 43758.547).fract()
+
+/// The colour of `cell`, seen on its face facing `normal`.
+fn material(c: Vec3, normal: Vec3) -> Color<Linear> {
+    if cell(c) == 1 { return linear(0.1, 0.3, 0.6) }
+    let top = height(c.x, c.z) - 1.0
+    let base = if c.y >= 9.0 {
+        linear(0.95, 0.95, 0.97)
+    } else if c.y < SEA {
+        linear(0.8, 0.75, 0.5)
+    } else if c.y == top && normal.y > 0.5 {
+        linear(0.25, 0.6, 0.2)
+    } else {
+        linear(0.45, 0.32, 0.2)
+    }
+    base * (0.85 + 0.3 * noise(c))
+}
+
+fn trace(frag: gpu::Fragment, v: &View) -> Color<Translucent> {
+    let at = frag.centered * 0.8
+    let dir = (v.forward + v.right * at.x + v.up * at.y).normalized
+    let h = march(v.eye, dir)
+    if !h {
+        return sky(dir).to_screen().with_alpha(1.0)
+    }
+    let point = v.eye + dir * h.t
+    // Sunlit unless another cell is between it and the sun.
+    let shadow = march(point + h.normal * 0.001, v.sun)
+    let lit = if shadow { 0.0 } else { h.normal.dot(v.sun).max(0.0) }
+    // Faces of each axis a little different, so edges show even in shade.
+    let face = 0.8 + 0.2 * h.normal.y.abs() - 0.1 * h.normal.z.abs()
+    let colour = material(h.cell, h.normal) * ((0.25 + 0.75 * lit) * face)
+    let fog = (h.t / STEPS as f32).pow(2.0).min(1.0)
+    colour.mix(sky(dir), fog).to_screen().with_alpha(1.0)
+}
+
+fn main() {
+    let mut gpu = wgpu::Gpu::open("voxels", 1280, 720)
+    gpu.grab_mouse()
+    let mut eye = vec3(0.0, 14.0, 0.0)
+    let mut yaw = 0.6
+    let mut pitch = -0.3
+    while gpu.frame() {
+        let dt = gpu.frame_time()
+        let turned = gpu.mouse_moved() * MOUSE_TURN
+        yaw = yaw + turned.x
+        pitch = (pitch - turned.y).clamp(-1.5, 1.5)
+
+        let forward = vec3(pitch.cos() * yaw.sin(), pitch.sin(), -pitch.cos() * yaw.cos())
+        let right = vec3(yaw.cos(), 0.0, yaw.sin())
+        let up = right.cross(forward)
+        let mut fly = vec3(0.0)
+        if gpu.held(wgpu::Key::W) { fly = fly + forward }
+        if gpu.held(wgpu::Key::S) { fly = fly - forward }
+        if gpu.held(wgpu::Key::D) { fly = fly + right }
+        if gpu.held(wgpu::Key::A) { fly = fly - right }
+        if gpu.held(wgpu::Key::Space) { fly = fly + vec3(0.0, 1.0, 0.0) }
+        if gpu.held(wgpu::Key::LeftShift) { fly = fly - vec3(0.0, 1.0, 0.0) }
+        if fly.length > 0.0 {
+            eye = eye + fly.normalized * (SPEED * dt)
+        }
+
+        let view = View { eye, forward, right, up, sun: vec3(0.5, 0.8, 0.3).normalized }
+        gpu.fullscreen((frag) => trace(frag, &view))
+        gpu.present()
+    }
+}

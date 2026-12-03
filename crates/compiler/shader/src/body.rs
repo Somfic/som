@@ -1461,7 +1461,7 @@ fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
         ("v", []) => format!("{a}.y"),
         ("magnitude" | "length", []) => format!("length({a})"),
         ("normalized", []) => format!("normalize({a})"),
-        ("abs" | "sqrt" | "floor" | "ceil" | "fract" | "exp" | "sin" | "cos" | "round", []) => {
+        ("abs" | "sign" | "sqrt" | "floor" | "ceil" | "fract" | "exp" | "sin" | "cos" | "round", []) => {
             format!("{op}({a})")
         }
         // WGSL's `pow` takes a power of the vector's own type.
@@ -1479,6 +1479,8 @@ fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
         // A number or a vector: WGSL's takes the vector's own type, which spreads a number.
         ("min" | "max", [b]) => format!("{op}({a}, {}({b}))", scalar.vector(n)),
         ("mix", [b, c]) => format!("mix({a}, {b}, {c})"),
+        // WGSL's `step` takes the edge first, and of the vector's own type.
+        ("step", [edge]) => format!("step({}({edge}), {a})", scalar.vector(n)),
         // WGSL's `clamp` takes bounds of the vector's own type.
         ("clamp", [low, high]) => {
             let ty = scalar.vector(n);

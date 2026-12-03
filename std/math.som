@@ -68,6 +68,11 @@ impl f32 {
         @if GPU { return wgsl::abs(self); } else { return c::fabsf(self); }
     }
 
+    /// -1 below zero, 1 above it, and 0 at it.
+    pub fn sign(self) -> f32 {
+        @if GPU { return wgsl::sign(self); } else { return if self > 0.0 { 1.0 } else if self < 0.0 { -1.0 } else { self }; }
+    }
+
     /// The nearest whole number at or below it.
     pub fn floor(self) -> f32 {
         @if GPU { return wgsl::floor(self); } else { return c::floorf(self); }
@@ -142,6 +147,8 @@ impl f64 {
     }
 
     pub fn abs(self) -> f64 = c::fabs(self);
+    /// -1 below zero, 1 above it, and 0 at it.
+    pub fn sign(self) -> f64 = if self > 0.0 { 1.0 } else if self < 0.0 { -1.0 } else { self };
     pub fn floor(self) -> f64 = c::floor(self);
     pub fn ceil(self) -> f64 = c::ceil(self);
     pub fn round(self) -> f64 = c::round(self);

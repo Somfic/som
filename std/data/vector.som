@@ -324,6 +324,27 @@ impl<N: usize> Vector<N, f32> {
         Vector { components: c }
     }
 
+    /// Each component's sign: -1 below zero, 1 above it, and 0 at it.
+    pub fn sign(&self) -> Self {
+        let mut c = self.components;
+        @for i in 0..N { c[i] = c[i].sign(); }
+        Vector { components: c }
+    }
+
+    /// For each component, 0 below the same component of `edge`, 1 from it on.
+    pub fn step(&self, edge: Self) -> Self {
+        let mut c = self.components;
+        @for i in 0..N { c[i] = c[i].step(edge.components[i]); }
+        Vector { components: c }
+    }
+
+    /// For each component, 0 below `edge`, 1 from it on.
+    pub fn step(&self, edge: f32) -> Self {
+        let mut c = self.components;
+        @for i in 0..N { c[i] = c[i].step(edge); }
+        Vector { components: c }
+    }
+
     /// The smaller of each pair of components.
     pub fn min(&self, other: Self) -> Self {
         let mut c = self.components;
