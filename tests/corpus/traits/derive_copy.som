@@ -1,0 +1,21 @@
+// expect: exit 0
+
+/// `@Copy` above a struct or enum: it copies, by the standard library's
+/// `impl<T: @fields Copy> Copy for T {}`, since everything in it does: numbers, arrays and
+/// optionals of them, and other types that copy.
+@Copy
+struct Hit { t: f32, at: [i32; 2], normal: Vec3, near: i32? }
+
+@Copy
+enum Shape { Circle(f32), Square(f32) }
+
+fn main() -> i32 {
+    let a = Hit { t: 1.5, at: [1, 2], normal: vec3(0, 1, 0), near: none }
+    let b = a
+    let c = a
+    let s = Circle(1.0)
+    let t = s
+    let u = s
+    if b.t != c.t || a.at[1] != 2 { return 1 }
+    0
+}

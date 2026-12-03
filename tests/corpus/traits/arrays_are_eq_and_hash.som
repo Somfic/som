@@ -3,9 +3,10 @@
 /// Arrays are `Eq` and `Hash` when their items are, so structs holding them are too, `Vector`
 /// among them: `vec3(…) == vec3(…)`. A collection written out nothing else decides is compared
 /// as an array.
+@Eq
 struct Board { cells: [i32; 3], name: string }
+@Copy @Eq @Hash
 struct Tag { code: [u8; 2] }
-impl Copy for Tag {}
 
 fn main() -> i32 {
     let a = [1, 2, 3];

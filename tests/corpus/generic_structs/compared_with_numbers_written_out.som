@@ -1,6 +1,7 @@
 // expect: exit 0
 
 /// `P { a: 1 } == P { a: 1 }`: whether `P<T>` compares waits for what `1` turns out to be.
+@Eq
 struct P<A> { a: A }
 
 fn main() -> i32 {

@@ -409,6 +409,22 @@ pub enum TypeError {
         /// Naming it `…_mut`.
         fix: Fix,
     },
+    /// `@Display` above a struct, where nothing says how to make one from fields.
+    NoDerive {
+        trait_: String,
+        ty: String,
+        span: Span,
+    },
+    /// `@Eq` above a struct with a field that isn't `Eq`.
+    DeriveUnmet {
+        trait_: String,
+        /// What its fields need: the trait, or what its `@fields` implementation asks.
+        needs: String,
+        field: String,
+        field_ty: Message,
+        span: Span,
+        field_span: Span,
+    },
     MissingTraitItem {
         /// Each item missing, as it's declared: `fn eq(self: &Hello, other: &Hello) -> bool`.
         missing: Vec<String>,
@@ -866,6 +882,8 @@ impl TypeError {
             | TypeError::TypeAsValue { .. }
             | TypeError::InvalidValueParamType { .. } => types::diagnostic(self),
             TypeError::MissingTraitItem { .. }
+            | TypeError::NoDerive { .. }
+            | TypeError::DeriveUnmet { .. }
             | TypeError::NotInTrait { .. }
             | TypeError::ImplSignatureMismatch { .. }
             | TypeError::DoesNotImplement { .. }

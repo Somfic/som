@@ -4,34 +4,27 @@
 ///
 /// The values can have names, `(w: 640, h: 480)`, read as `size.w` too: each `N` is its
 /// value's name, as text, or `()` for none. `(w: u32, h: u32)` is a type of its own, not
-/// `(u32, u32)` or `(x: u32, y: u32)`.
+/// `(u32, u32)` or `(x: u32, y: u32)`. Each copies, compares and hashes as its values do.
+@Copy @Eq @Hash
 pub struct Tuple2<N0, N1, A, B> { pub 0: A, pub 1: B }
+@Copy @Eq @Hash
 pub struct Tuple3<N0, N1, N2, A, B, C> { pub 0: A, pub 1: B, pub 2: C }
+@Copy @Eq @Hash
 pub struct Tuple4<N0, N1, N2, N3, A, B, C, D> { pub 0: A, pub 1: B, pub 2: C, pub 3: D }
+@Copy @Eq @Hash
 pub struct Tuple5<N0, N1, N2, N3, N4, A, B, C, D, E> {
     pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E
 }
+@Copy @Eq @Hash
 pub struct Tuple6<N0, N1, N2, N3, N4, N5, A, B, C, D, E, F> {
     pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F
 }
+@Copy @Eq @Hash
 pub struct Tuple7<N0, N1, N2, N3, N4, N5, N6, A, B, C, D, E, F, G> {
     pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F, pub 6: G
 }
+@Copy @Eq @Hash
 pub struct Tuple8<N0, N1, N2, N3, N4, N5, N6, N7, A, B, C, D, E, F, G, H> {
     pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F, pub 6: G, pub 7: H
 }
 
-impl<N0, N1, A: Copy, B: Copy> Copy for Tuple2<N0, N1, A, B> {}
-impl<N0, N1, N2, A: Copy, B: Copy, C: Copy> Copy for Tuple3<N0, N1, N2, A, B, C> {}
-impl<N0, N1, N2, N3, A: Copy, B: Copy, C: Copy, D: Copy> Copy
-    for Tuple4<N0, N1, N2, N3, A, B, C, D> {}
-impl<N0, N1, N2, N3, N4, A: Copy, B: Copy, C: Copy, D: Copy, E: Copy> Copy
-    for Tuple5<N0, N1, N2, N3, N4, A, B, C, D, E> {}
-impl<N0, N1, N2, N3, N4, N5, A: Copy, B: Copy, C: Copy, D: Copy, E: Copy, F: Copy> Copy
-    for Tuple6<N0, N1, N2, N3, N4, N5, A, B, C, D, E, F> {}
-impl<N0, N1, N2, N3, N4, N5, N6, A: Copy, B: Copy, C: Copy, D: Copy, E: Copy, F: Copy, G: Copy>
-    Copy for Tuple7<N0, N1, N2, N3, N4, N5, N6, A, B, C, D, E, F, G> {}
-impl<
-    N0, N1, N2, N3, N4, N5, N6, N7,
-    A: Copy, B: Copy, C: Copy, D: Copy, E: Copy, F: Copy, G: Copy, H: Copy,
-> Copy for Tuple8<N0, N1, N2, N3, N4, N5, N6, N7, A, B, C, D, E, F, G, H> {}

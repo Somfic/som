@@ -24,7 +24,11 @@ impl<'a> Resolver<'a> {
         let found = if let [only] = &path.segments[..] {
             // `W` alone, for `Key::W`: of the enums in scope, the one variant of that name.
             (self.lookup(&only.name, expect))
-                .or_else(|| (expect == Expect::Value).then(|| self.only_variant(&only.name)).flatten())
+                .or_else(|| {
+                    matches!(expect, Expect::Value | Expect::Func)
+                        .then(|| self.only_variant(&only.name))
+                        .flatten()
+                })
         } else {
             self.lookup_qualified(path, expect)
         };

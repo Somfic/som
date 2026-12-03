@@ -86,13 +86,12 @@ impl Copy for Body {}
 
 /// What's nearest a body: as the last step found, the one it may merge with; once it's
 /// merged, the one it slides into, or the star, which swallowed it.
+@Copy @Eq
 enum Near {
     Nothing,
     Body(u32),
     Star,
 }
-
-impl Copy for Near {}
 
 impl Near {
     /// The body it is, if it's one.
@@ -276,6 +275,7 @@ fn advanced(index: usize, me: Body, partner: Body, pulled: Vec2, nearest: Near, 
 /// The grid's cells, an item of each for each: how bright, how bright times its tint, how
 /// shadowed, and the strongest planet's lens there, how far and which way it moves the dust
 /// seen there in one word, for the atomic max to keep the two together.
+@Room @Clear
 struct Cells {
     pub light: gpu::Atomic<f32>,
     pub tinted: gpu::Atomic<f32>,

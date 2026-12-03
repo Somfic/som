@@ -14,6 +14,7 @@ use wgpu from "../../libs/wgpu"
 @const SUN: Vec3 = vec3(0.5, 0.8, 0.3).normalized
 
 /// Where the eye is and which way it looks.
+@Copy
 struct View {
     eye: Vec3,
     forward: Vec3,
@@ -21,16 +22,12 @@ struct View {
     up: Vec3,
 }
 
-impl Copy for View {}
-
 /// What a ray met: how far, which cell, and which way the face it went in by faces.
 struct Hit {
     t: f32,
     cell: Vec3,
     normal: Vec3,
 }
-
-impl Copy for Hit {}
 
 /// The terrain's height at column (`x`, `z`): rolling hills, a few waves on top of each other.
 fn height(x: f32, z: f32) -> f32 {
@@ -40,8 +37,6 @@ fn height(x: f32, z: f32) -> f32 {
 }
 
 enum Block { Air, Water, Ground }
-
-impl Copy for Block {}
 
 /// What's in the cell at `c`, whole numbers.
 fn block(c: Vec3) -> Block {

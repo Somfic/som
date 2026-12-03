@@ -201,6 +201,8 @@ pub struct Names {
     /// alias → the alias, whose type the struct's value has.
     expr_aliases: HashMap<Id<Expr>, DefId>,
     struct_params: PerId<Struct, Vec<DefId>>,
+    /// `@Copy @Eq` above a struct or enum: the traits it's marked with.
+    derives: PerId<Struct, Vec<DefId>>,
     structs: PerId<Struct, Option<DefId>>,
     /// `(struct, method name)` → the method, for `impl` blocks.
     #[units(by_value)]
@@ -279,6 +281,7 @@ impl Names {
             alias_params: HashMap::new(),
             expr_aliases: HashMap::new(),
             struct_params: PerId::default(),
+            derives: PerId::default(),
             structs: PerId::default(),
             methods: HashMap::new(),
             props: HashMap::new(),
@@ -326,6 +329,7 @@ impl Names {
             self.type_params.grow(unit, ast.funcs.slots(unit));
             self.consts.grow(unit, ast.consts.slots(unit));
             self.struct_params.grow(unit, ast.structs.slots(unit));
+            self.derives.grow(unit, ast.structs.slots(unit));
             self.structs.grow(unit, ast.structs.slots(unit));
             self.variants.grow(unit, ast.structs.slots(unit));
             self.traits.grow(unit, ast.traits.slots(unit));
@@ -543,6 +547,16 @@ impl Names {
     /// `Vector3::zero()` or `Vector3 { … }`.
     pub fn expr_alias(&self, expr: Id<Expr>) -> Option<DefId> {
         self.expr_aliases.get(&expr).copied()
+    }
+
+    pub(crate) fn push_derive(&mut self, s: Id<Struct>, def: DefId) {
+        self.derives.get_mut(s).push(def);
+    }
+
+    /// The traits a struct or enum is marked with, `@Copy @Eq`: taken from their `@fields`
+    /// implementations.
+    pub fn derives(&self, s: Id<Struct>) -> &[DefId] {
+        &self.derives[s]
     }
 
     pub(crate) fn push_struct_param(&mut self, s: Id<Struct>, def: DefId) {

@@ -10,6 +10,67 @@ use crate::ty::{Ty, TypeId};
 use crate::unify::VarKind;
 
 impl Checker<'_> {
+    /// `@Eq` above a struct: there's a `@fields` implementation of `Eq`, and each field has
+    /// what it asks of fields. A field written in terms of the type's parameters is only
+    /// known where the type is used, and checked there.
+    pub(super) fn check_derives(&mut self) {
+        for (id, s) in self.own_structs() {
+            for name in &s.derives {
+                let Some(&trait_) = (self.names.derives(id).iter())
+                    .find(|&&t| self.names.def(t).name == name.name)
+                else {
+                    continue;
+                };
+                let trait_name = self.names.def(trait_).name.to_string();
+                let derive = (self.impls.list.iter())
+                    .map(|(_, info)| info)
+                    .find(|info| info.trait_ == Some(trait_) && !info.fields.is_empty())
+                    .cloned();
+                let Some(derive) = derive else {
+                    self.errors.push(TypeError::NoDerive {
+                        trait_: trait_name,
+                        ty: s.name.name.to_string(),
+                        span: name.span.clone(),
+                    });
+                    continue;
+                };
+                let seen = (self.impls.fields.get(&self.names.strukt(id)))
+                    .map(|f| f.seen.clone())
+                    .unwrap_or_default();
+                let fields = s.fields.iter().chain(s.payload());
+                for (i, (field, &field_ty)) in fields.zip(&self.records.structs[id]).enumerate() {
+                    // With `@pub_fields`, a field it doesn't see doesn't count.
+                    let unseen = (derive.seen_from.as_ref())
+                        .is_some_and(|seer| seen.get(i).is_some_and(|s| !s.by(seer)));
+                    if unseen || self.mentions_param(field_ty) {
+                        continue;
+                    }
+                    let lacking = (derive.fields.iter())
+                        .find(|&&t| !impls::field_has_trait(&self.impls, &self.u.table, t, field_ty));
+                    if let Some(&lacking) = lacking {
+                        self.errors.push(TypeError::DeriveUnmet {
+                            trait_: trait_name.clone(),
+                            needs: self.names.def(lacking).name.to_string(),
+                            field: field.name.name.to_string(),
+                            field_ty: self.describe(field_ty),
+                            span: name.span.clone(),
+                            field_span: self.ast.types.span(field.ty).clone(),
+                        });
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether `ty` is written in terms of a type parameter anywhere inside it.
+    fn mentions_param(&self, ty: TypeId) -> bool {
+        match self.u.table.get(ty) {
+            Ty::Param(_) => true,
+            other => other.children().into_iter().any(|c| self.mentions_param(c)),
+        }
+    }
+
     /// Lowers every impl block's target and associated types, before any signature uses
     /// `Self` or `Item`.
     pub(super) fn build_impls(&mut self) {
@@ -35,6 +96,7 @@ impl Checker<'_> {
                 types: self.records.structs[id].clone(),
                 seen,
                 is_enum: s.is_enum(),
+                derives: self.names.derives(id).to_vec(),
             };
             self.impls.fields.insert(self.names.strukt(id), fields);
         }

@@ -2,11 +2,11 @@
 
 /// In a function where `T: Eq`, a `Pair<T>` or `Maybe<T>` is `Eq` by its fields too: a field of
 /// a type parameter has what the parameter's bounds give it.
+@Copy @Eq
 struct Pair<T> { first: T, second: T }
-impl<T: Copy> Copy for Pair<T> {}
 
+@Copy @Eq
 enum Maybe<T> { Nothing, Just(T) }
-impl<T: Copy> Copy for Maybe<T> {}
 
 /// `Pair<T>` is `Eq` here because `T` is.
 fn same_pair<T: Eq + Copy>(a: Pair<T>, b: Pair<T>) -> bool = a == b;

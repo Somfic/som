@@ -636,9 +636,16 @@ The loops' own names have to be ones the elements aren't: `[r, g, b, a]` holds `
 
 ### 4.7c Implementations from fields: `@fields` and `@pub_fields`
 
-**Done.** A trait can say it applies to every struct and enum made of things that have it,
-with a body written once, in som, by reflection. The standard library's `Eq` and `Hash` are
-the first:
+**Done.** A trait can say how a struct or enum gets it from its fields, with a body written
+once, in som, by reflection, and a type takes it by naming the trait above itself, as Rust's
+`#[derive(…)]`:
+
+```som
+@Copy @Eq @Hash
+struct Point { x: i32, y: i32 }
+```
+
+The standard library's `Copy` (an empty body), `Eq` and `Hash` are written this way:
 
 ```som
 impl<T: @fields Eq> Eq for T {
@@ -656,8 +663,16 @@ impl<T: @fields Eq> Eq for T {
 }
 ```
 
+- **Marked, not automatic.** The implementation is only a type's if `@Trait` is above it,
+  named as the trait is (`@Copy`, `@Count`), one rule for every trait, so a struct never
+  starts copying or comparing because of what's in it. A mark is checked where it's written:
+  a trait with no such implementation is `NoDerive`, and a field that doesn't have the trait
+  is `DeriveUnmet` (fields of a type parameter are left to each use). A mark goes above a
+  struct or an enum, nothing else. A fieldless enum still compares with `==` unmarked, but
+  meets `T: Eq` only marked. Parsed into `Struct::derives`, resolved to traits
+  (`Names::derives`), checked in `check_derives`, kept in `Impls::fields`.
 - **The bound.** `T: @fields Trait` is on `T`'s fields, not `T`: the implementation is a
-  struct's or enum's (every variant's fields) when each field's type has `Trait`, counting
+  marked struct's or enum's (every variant's fields) when each field's type has `Trait`, counting
   this implementation itself, a field's type parameters read as the type gives them
   (`Pair<i32>`'s `T` is `i32`). The numbers' built-in operators count (`i32` is `Eq`), and
   `T?` is `Eq` as `T` is. A raw pointer, a reference or a function never counts: a type
@@ -681,8 +696,8 @@ impl<T: @fields Eq> Eq for T {
 - **Hash** hashes the variant's index, then each field; `impl<T: Hash> Hash for &T` hashes
   what a reference refers to, since a binding of a field that doesn't copy is one.
 
-Anyone can write their own: `impl<T: @fields Count> Count for T { … }`
-(`traits/fields_bound_for_a_trait_of_your_own.som`).
+Anyone can write their own: `impl<T: @fields Count> Count for T { … }`, then `@Count` above
+a type (`traits/fields_bound_for_a_trait_of_your_own.som`).
 
 - **Making one.** Among a constructor's fields, `T { @for f in T { f: …, } }` writes `f: …,`
   for each field (a field given by name comes first, the reflection leaving it out). Over a

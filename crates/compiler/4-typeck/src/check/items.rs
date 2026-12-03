@@ -31,6 +31,7 @@ impl Checker<'_> {
         self.lower_bound_args();
         self.lower_signatures();
         self.check_impls();
+        self.check_derives();
         self.check_requires();
         self.check_bodies(only);
         self.settle_trait_calls();

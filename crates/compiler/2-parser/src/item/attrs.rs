@@ -19,6 +19,16 @@ impl Parser<'_> {
             || self.at_builtin(Builtin::Unchanged)
             || self.at_builtin(Builtin::Test)
             || Stage::ALL.iter().any(|s| self.at_builtin(s.builtin()))
+            || self.at_derive()
+    }
+
+    /// `@Copy`: a trait's name, capitalised as types are, which the struct or enum below
+    /// takes from the trait's `@fields` implementation.
+    pub(crate) fn at_derive(&self) -> bool {
+        self.at(TokenKind::Builtin)
+            && self.peek_nth(1) != TokenKind::DoubleColon
+            && (self.peek_token().text.strip_prefix('@'))
+                .is_some_and(|name| name.starts_with(|c: char| c.is_ascii_uppercase()))
     }
 
     /// `@require i < self.len`, `@test`, each line of them: kept for the function
@@ -39,6 +49,13 @@ impl Parser<'_> {
                 self.advance();
                 self.wheres.test = true;
                 Some(())
+            } else if self.at_derive() {
+                let token = self.peek_token().clone();
+                let span = self.current_span();
+                self.advance();
+                let name = token.text.strip_prefix('@').unwrap_or(&token.text);
+                self.wheres.derives.push(som_ast::Ident { name: name.into(), span });
+                Some(())
             } else if let Some(&stage) = Stage::ALL.iter().find(|s| self.at_builtin(s.builtin())) {
                 self.advance();
                 self.wheres.stage = Some(stage);
@@ -50,6 +67,25 @@ impl Parser<'_> {
                 self.recover(RecoveryLevel::Member);
                 return;
             }
+        }
+        // `@Copy` above an enum: what it takes from its fields.
+        if self.at_enum() {
+            let only_derives = self.wheres.conditions.is_empty()
+                && self.wheres.effects.is_empty()
+                && self.wheres.ensures.is_empty()
+                && !self.wheres.test
+                && self.wheres.stage.is_none();
+            if only_derives {
+                return;
+            }
+            let span = (self.wheres.start.take()).unwrap_or_else(|| self.current_span());
+            self.wheres = Default::default();
+            self.error_at(
+                span,
+                msg!["only a trait's name, like ", code("@Copy"), ", is for an enum"],
+                msg!["the others are said of a function: put them above a ", code("fn")],
+            );
+            return;
         }
         // `@fact` above a struct: what's always so of each one.
         if self.at_struct() {
@@ -66,13 +102,21 @@ impl Parser<'_> {
             self.wheres = Default::default();
             self.error_at(
                 span,
-                msg!["only ", code("@fact"), " is for a struct"],
+                msg!["only ", code("@fact"), " and a trait's name, like ", code("@Copy"), ", are for a struct"],
                 msg![
                     "the others are said of a function: put them above a ",
                     code("fn")
                 ],
             );
             return;
+        }
+        if let Some(first) = self.wheres.derives.first().cloned() {
+            self.wheres.derives.clear();
+            self.error_at(
+                first.span,
+                msg![code(format!("@{}", first.name)), " is for a struct or an enum"],
+                msg!["a trait's name above a type gives it that trait, from the type's fields"],
+            );
         }
         if !self.at_function() {
             let span = (self.wheres.start.take()).unwrap_or_else(|| self.current_span());
@@ -234,6 +278,14 @@ impl Parser<'_> {
             at += 1;
         }
         self.peek_nth(at) == TokenKind::Struct
+    }
+
+    fn at_enum(&self) -> bool {
+        let mut at = 0;
+        while VISIBILITY.contains(&self.peek_nth(at)) {
+            at += 1;
+        }
+        self.peek_nth(at) == TokenKind::Enum
     }
 
     fn at_function(&self) -> bool {

@@ -100,6 +100,9 @@ pub trait Compare {
 /// `&` references are; a struct is if it implements this, and everything in it is too.
 pub trait Copy {}
 
+/// `@Copy` above a struct or enum: it copies, if everything in it does.
+impl<T: @fields Copy> Copy for T {}
+
 pub trait Sized {
     pub prop len: usize;
     pub prop is_empty = .len == 0;

@@ -84,6 +84,8 @@ pub struct Fields {
     /// Where each of `types` is seen from.
     pub seen: Vec<Seen>,
     pub is_enum: bool,
+    /// The traits it's marked with, `@Copy @Eq`: the only `@fields` implementations it has.
+    pub derives: Vec<DefId>,
 }
 
 impl Impls {
@@ -252,7 +254,7 @@ fn find_impl_within(
         };
         let meets = bounds.iter().all(|&b| has(b))
             && (info.fields.is_empty()
-                || fields_have(
+                || marked(impls, table, info.trait_, ty, resolve) && fields_have(
                     impls,
                     table,
                     &info.fields,
@@ -263,6 +265,21 @@ fn find_impl_within(
                 ));
         meets.then_some(found)
     })
+}
+
+/// Whether `ty`, a struct or an enum, is marked with `trait_`, `@Eq`: what a `@fields`
+/// implementation of it needs.
+fn marked(
+    impls: &Impls,
+    table: &TypeTable,
+    trait_: Option<DefId>,
+    ty: TypeId,
+    resolve: &dyn Fn(TypeId) -> TypeId,
+) -> bool {
+    let Ty::Struct(def, _) = table.get(resolve(ty)) else {
+        return false;
+    };
+    trait_.is_some_and(|t| impls.fields.get(def).is_some_and(|f| f.derives.contains(&t)))
 }
 
 /// Whether every field of `ty`, a struct or an enum (its every variant's), has each of `traits`: a field's
@@ -300,6 +317,11 @@ fn fields_have(
         })
 }
 
+/// Whether a field of type `ty`, written out, has `trait_`: as a `@fields` bound asks.
+pub fn field_has_trait(impls: &Impls, table: &TypeTable, trait_: DefId, ty: TypeId) -> bool {
+    field_has(impls, table, trait_, ty, &|t| t, 0)
+}
+
 /// Whether field type `ty` has `trait_`.
 fn field_has(
     impls: &Impls,
@@ -323,6 +345,8 @@ fn field_has(
             field_has(impls, table, trait_, *inner, resolve, depth)
         }
         t if lang.is_some_and(|l| builtin_operator(impls.builtin_view(t), l)) => true,
+        // Numbers, `bool`, `&T`, plain enums: copied without an `impl Copy`.
+        t if lang == Some(LangTrait::Copy) && always_copied(impls, table, t, resolve) => true,
         _ => find_impl_within(impls, table, trait_, ty, &[], resolve, depth).is_some(),
     }
 }

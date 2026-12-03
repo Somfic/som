@@ -44,6 +44,8 @@ pub(crate) struct PendingWheres {
     pub test: bool,
     /// `@vertex` or `@fragment`.
     pub stage: Option<som_lang::Stage>,
+    /// `@Copy`, `@Eq`, above a struct or enum.
+    pub derives: Vec<som_ast::Ident>,
     pub doc: Option<String>,
     pub start: Option<Span>,
 }
@@ -56,6 +58,7 @@ impl PendingWheres {
             && self.always.is_empty()
             && !self.test
             && self.stage.is_none()
+            && self.derives.is_empty()
     }
 }
 

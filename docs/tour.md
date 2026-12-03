@@ -246,6 +246,17 @@ let thin = Rect { w, h };
 println("{thin.area()}");
 ```
 
+A struct moves and doesn't compare until it says so: a trait's name above it gives it that trait from its fields, if each of them has it. A trait can be given this way when it has an `impl<T: @fields Trait> Trait for T` that goes through the fields, which anyone can write.
+
+```som
+@Copy @Eq @Hash
+struct Point { x: i32, y: i32 }
+
+let a = Point { x: 1, y: 2 };
+let b = a;                 // a copy: `a` is still usable
+println("{a == b}");       // true
+```
+
 ## 8. Enums and match
 
 An enum is one of its variants, and each variant can hold its own values. A `match` must handle every variant, and gives a value. A variant can be named without its enum, `Empty` for `Shape::Empty`, where no other enum in scope has one of that name.

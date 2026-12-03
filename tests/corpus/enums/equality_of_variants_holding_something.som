@@ -1,8 +1,9 @@
 // expect: exit 0
 
-/// Enums compare with `==` when every field they hold does, by the standard library's
-/// `@fields` implementation of `Eq`: the same variant, holding the same. A field compares as
+/// Enums marked `@Eq` compare with `==` when every field they hold does, by the standard
+/// library's `@fields` implementation of `Eq`: the same variant, holding the same. A field compares as
 /// its type does, a `string` with its own `eq`.
+@Copy @Eq
 enum Near {
     Nothing,
     Body(u32),
@@ -10,16 +11,14 @@ enum Near {
     Point { x: f32, y: f32 },
 }
 
-impl Copy for Near {}
-
+@Copy @Eq
 enum Hold {
     Empty,
     Inner(Near),
     Maybe(i32?),
 }
 
-impl Copy for Hold {}
-
+@Eq
 enum Message {
     Quit,
     Text(string),

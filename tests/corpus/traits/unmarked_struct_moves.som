@@ -1,0 +1,11 @@
+// expect: error
+
+/// Without `@Copy`, a struct moves, however plain what's in it is.
+struct Hit { t: f32 }
+
+fn main() -> i32 {
+    let a = Hit { t: 1.5 }
+    let b = a
+    let c = a
+    0
+}

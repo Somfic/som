@@ -5,8 +5,11 @@
 /// is shown as nothing. A private field doesn't need to have the trait: `Opaque`'s `handle`.
 use show;
 
+@Shown
 struct Login { pub user: string, password: string }
+@Shown
 struct Secret { key: string }
+@Shown
 struct Opaque { pub n: i32, handle: * }
 
 fn main() -> i32 {

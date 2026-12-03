@@ -67,7 +67,11 @@ impl Resolver<'_> {
             _ => None,
         };
         foreign
-            .or_else(|| (expect == Expect::Value).then(|| self.variant_of_several(name, &change_to)).flatten())
+            .or_else(|| {
+                matches!(expect, Expect::Value | Expect::Func)
+                    .then(|| self.variant_of_several(name, &change_to))
+                    .flatten()
+            })
             .or_else(|| self.method_hint(name, expect))
             .or_else(|| self.suggest_visible(name, expect, &change_to))
             .or_else(|| self.suggest_import(name, &span, expect, &change_to))

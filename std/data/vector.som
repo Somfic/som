@@ -22,6 +22,7 @@ pub fn vec2(v: f32) -> Vec2 = Vector { components: [v, v] };
 pub fn vec3(v: f32) -> Vec3 = Vector { components: [v, v, v] };
 pub fn vec4(v: f32) -> Vec4 = Vector { components: [v, v, v, v] };
 
+@Eq @Hash
 pub struct Vector<N: usize, T> {
     mod components: [T; N]
 }

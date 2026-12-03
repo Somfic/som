@@ -315,6 +315,8 @@ pub struct Struct {
     /// `extern struct Sqlite3;`: only C sees inside. Its values are pointers to one, which
     /// som can pass around but not look into or create.
     pub handle: bool,
+    /// `@Copy @Eq` above it: the traits it takes from their `@fields` implementations.
+    pub derives: Vec<Ident>,
 }
 
 impl Struct {

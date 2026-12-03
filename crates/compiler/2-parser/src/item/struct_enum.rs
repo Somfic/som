@@ -46,6 +46,7 @@ impl Parser<'_> {
             // A handle is just a pointer, so copying it copies nothing C owns.
             copy: handle,
             handle,
+            derives: wheres.derives,
         };
         let close = span.clone();
         let id = self.ast.structs.alloc(s, span);
@@ -317,7 +318,8 @@ impl Parser<'_> {
 
     /// `enum Shape { Circle(f32), Rect { w: f32, h: f32 }, Empty }`.
     pub(super) fn parse_enum(&mut self) -> Option<Id<Struct>> {
-        let doc = self.doc_comment();
+        let wheres = std::mem::take(&mut self.wheres);
+        let doc = wheres.doc.or_else(|| self.doc_comment());
         let visibility = std::mem::take(&mut self.visibility);
         let start = self.current_span();
         self.expect(TokenKind::Enum, "an enum declaration")?;
@@ -341,6 +343,7 @@ impl Parser<'_> {
             variants: Some(variants),
             copy,
             handle: false,
+            derives: wheres.derives,
         };
         let close = span.clone();
         let id = self.ast.structs.alloc(s, span);

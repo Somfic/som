@@ -1,6 +1,7 @@
 /// `start..end`, the integers from `start` up to `end`; or `start..=end`, `end` too. An
 /// iterator: `(1..=n).product()`. Stepping never goes past `end`, so `0..=255` of `u8`s
 /// stops at `255` rather than wrapping around.
+@Eq
 pub struct Range<T: Integer> {
     pub start: T,
     pub end: T,

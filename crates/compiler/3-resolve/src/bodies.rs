@@ -144,6 +144,13 @@ impl<'a> Resolver<'a> {
             self.resolve_type(field.ty);
         }
         self.cx.type_params.clear();
+        // `@Copy`: the trait of that name.
+        for name in &strukt.derives {
+            let path = som_ast::Path { segments: vec![name.clone()] };
+            if let Some(def) = self.resolve_path(&path, Expect::Trait) {
+                self.names.push_derive(id, def);
+            }
+        }
     }
 
     /// A constant outside a function: its type and its value.

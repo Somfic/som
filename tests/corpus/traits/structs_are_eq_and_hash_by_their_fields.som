@@ -1,17 +1,19 @@
 // expect: exit 0
 
-/// A struct whose fields are all `Eq` is `Eq`, and all `Hash`, `Hash`: by the standard
-/// library's `@fields` implementations, field by field, private fields too. A field compares
+/// A struct marked `@Eq` whose fields are all `Eq` is `Eq`, and marked `@Hash` with all
+/// `Hash`, `Hash`: by the standard library's `@fields` implementations, field by field, private fields too. A field compares
 /// with its own `Eq`, as `string` does, and a type with its own implementation keeps it.
+@Copy @Eq @Hash
 struct Point { x: i32, y: i32 }
-impl Copy for Point {}
 
+@Eq
 struct Named { name: string, at: Point, tag: u32? }
 
 /// Compared by `id` alone.
 struct Ticket { id: u32, note: string }
 impl Eq for Ticket { fn eq(&self, other: &Ticket) -> bool = .id == other.id; }
 
+@Eq
 struct Holds { ticket: Ticket, n: i32 }
 
 fn same<T: Eq>(a: &T, b: &T) -> bool = Eq::eq(a, b);

@@ -2,6 +2,7 @@
 /// of four, a column at a time in memory. Multiplying needs the columns on the left to match
 /// the rows on the right, which the types check: a `Matrix<K, R>` times a `Matrix<C, K>` is a
 /// `Matrix<C, R>`, so `Matrix<2, 4> * Matrix<4, 4>` (2 columns against 4 rows) has no `*`.
+@Eq @Hash
 pub struct Matrix<C: usize, R: usize> {
     pub columns: [Vector<R, f32>; C],
 }
