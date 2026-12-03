@@ -613,6 +613,11 @@ pub enum TypeError {
         name: String,
         span: Span,
     },
+    /// `prop mut c = .a + .b`: a writable property's value isn't a place inside `self`.
+    PropMutNotPlace {
+        name: String,
+        span: Span,
+    },
     /// A method or property only some of the struct's types have: `x` in
     /// `impl<T> Vector<T, 1>`.
     NotOnImplTarget {
@@ -845,6 +850,7 @@ impl TypeError {
             | TypeError::FieldIsMethod { .. }
             | TypeError::MethodIsProp { .. }
             | TypeError::PropReturnsNothing { .. }
+            | TypeError::PropMutNotPlace { .. }
             | TypeError::NotOnImplTarget { .. }
             | TypeError::NeedsOut { .. }
             | TypeError::MainReturns { .. }

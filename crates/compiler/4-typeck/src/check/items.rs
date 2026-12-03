@@ -544,6 +544,16 @@ impl Checker<'_> {
 
     /// A property is read like a field, so it has to give a value.
     fn check_prop(&mut self, id: Id<Func>, func: &Func) {
+        if func.writable && self.prop_path(id).is_none() {
+            let span = match func.body {
+                Some(body) => self.span(body),
+                None => func.name.span.clone(),
+            };
+            self.errors.push(TypeError::PropMutNotPlace {
+                name: func.name.name.to_string(),
+                span,
+            });
+        }
         let ret = self.sigs[id].ret;
         if matches!(self.u.shallow_ty(ret), Ty::Unit) {
             let span = match func.returns {

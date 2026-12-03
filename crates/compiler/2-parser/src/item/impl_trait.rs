@@ -370,6 +370,14 @@ impl Parser<'_> {
             self.advance();
         }
         let prop = self.eat(TokenKind::Prop);
+        if prop && self.at(TokenKind::Mut) {
+            self.error_at(
+                self.current_span(),
+                msg![code("prop mut"), " in a trait"],
+                msg!["a trait's property is only read: what it names is up to each implementation"],
+            );
+            self.advance();
+        }
         if !prop {
             self.expect_fn("a method declaration")?;
         }

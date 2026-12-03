@@ -133,7 +133,7 @@ impl Checker<'_> {
                 *self.exprs.get_mut(borrowed) = Some(optional);
                 *self.exprs.get_mut(expr) = Some(reference);
                 // Through `&mut` of the optional, it can be made `none`.
-                if mutable && let Some(borrowed) = self.key(borrowed) {
+                if mutable && let Some(borrowed) = self.changed_key(borrowed) {
                     self.forget(|key| key.within(&borrowed));
                 }
                 return true;
@@ -291,7 +291,7 @@ impl Checker<'_> {
                 }
                 // Like `&mut a`: it can change anything inside `a`, and `a` has to allow that.
                 if mutable {
-                    if let Some(borrowed) = self.key(receiver) {
+                    if let Some(borrowed) = self.changed_key(receiver) {
                         self.forget(|key| key.within(&borrowed) && !key.same(&borrowed));
                     }
                     self.check_mutable(receiver, true);

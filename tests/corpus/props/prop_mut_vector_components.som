@@ -1,0 +1,17 @@
+// expect: exit 0
+
+/// A vector's `x`, `y`, `z` and `w` are `prop mut`s: each can be assigned to.
+fn bump(x: &mut f32) { *x += 1.0 }
+
+fn main() -> i32 {
+    let mut v = vec3(1.0, 2.0, 3.0)
+    v.x = 5.0
+    v.y += 1.0
+    bump(&mut v.z)
+    if v.x != 5.0 || v.y != 3.0 || v.z != 4.0 { return 1 }
+    let mut uv = vec2(0.0, 0.0)
+    uv.u = 0.5
+    uv.v = uv.u * 2.0
+    if uv.x != 0.5 || uv.y != 1.0 { return 2 }
+    0
+}

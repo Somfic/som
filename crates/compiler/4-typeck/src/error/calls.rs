@@ -205,6 +205,28 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     code(format!("fn {name}"))
                 ])
         }
+        TypeError::PropMutNotPlace { name, span } => Diagnostic::error(msg![
+            "property ",
+            func(name.clone()),
+            " is ",
+            code("mut"),
+            " but doesn't name a place"
+        ])
+        .with_label(Label::primary(
+            span.clone(),
+            msg!["this is worked out when read; there's nowhere to assign to"],
+        ))
+        .with_hint(msg![
+            "a ",
+            code("prop mut"),
+            " names fields and whole-number indexes of ",
+            code("self"),
+            ", like ",
+            code(".items[0]"),
+            "; leave out ",
+            code("mut"),
+            " for one that's only read"
+        ]),
         TypeError::NotOnImplTarget {
             ty,
             what,

@@ -4,6 +4,7 @@ use som_ast::{BinOp, Child, Expr, Id, Stmt};
 use som_resolve::DefId;
 
 use super::Checker;
+use crate::AliasStep;
 use crate::error::TypeError;
 use crate::ty::{Ty, TypeId};
 
@@ -195,6 +196,8 @@ pub(super) struct Key {
 #[derive(Clone, PartialEq)]
 pub(super) enum Step {
     Field(Box<str>),
+    /// An array's element, at an index written out: what a `prop mut` can name.
+    Element(u64),
     Deref,
 }
 
@@ -202,7 +205,7 @@ impl Key {
     /// The fields, without the dereferences between them: `p.x` and `(*p).x` are the same
     /// memory, since a field is reached through a reference without writing the `*`.
     fn fields(&self) -> impl Iterator<Item = &Step> {
-        self.path.iter().filter(|s| matches!(s, Step::Field(_)))
+        self.path.iter().filter(|s| matches!(s, Step::Field(_) | Step::Element(_)))
     }
 
     /// How many dereferences end the path: `*r` is what `r` points to, not `r` itself.
@@ -240,6 +243,15 @@ impl Checker<'_> {
                 })
             }
             Expr::Field { .. } if self.is_prop(expr) => None,
+            // `v.x` of a `prop mut`: the place it names, `v.components[0]`.
+            Expr::Field { object, .. } if let Some(steps) = self.records.aliases.get(&expr) => {
+                let mut key = self.key(*object)?;
+                key.path.extend(steps.iter().map(|step| match step {
+                    AliasStep::Field(_, name) => Step::Field(name.clone()),
+                    AliasStep::Index(n) => Step::Element(*n),
+                }));
+                Some(key)
+            }
             Expr::Field { object, field } => {
                 let mut key = self.key(*object)?;
                 key.path.push(Step::Field(field.name.clone()));
@@ -251,6 +263,15 @@ impl Checker<'_> {
                 Some(key)
             }
             _ => None,
+        }
+    }
+
+    /// The place changing `expr` may change: its own, or for an element, `xs[i]`, all of
+    /// `xs`, as which element isn't known.
+    pub(super) fn changed_key(&self, expr: Id<Expr>) -> Option<Key> {
+        match &self.ast.exprs[expr] {
+            Expr::Index { object, .. } => self.changed_key(*object),
+            _ => self.key(expr),
         }
     }
 
@@ -316,13 +337,13 @@ impl Checker<'_> {
                 self.forget_changed_by(*index, false);
             }
             Expr::Borrow { mutable, expr } => {
-                if *mutable && let Some(borrowed) = self.key(*expr) {
+                if *mutable && let Some(borrowed) = self.changed_key(*expr) {
                     self.forget(|key| key.within(&borrowed) && !key.same(&borrowed));
                 }
                 self.forget_changed_by(*expr, false);
             }
             Expr::Assign { target, value } => {
-                if let Some(assigned) = self.key(*target) {
+                if let Some(assigned) = self.changed_key(*target) {
                     self.forget(|key| key.within(&assigned));
                 }
                 self.forget_changed_by(*target, true);

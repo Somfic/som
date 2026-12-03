@@ -171,6 +171,9 @@ pub struct Func {
     /// `prop len: usize`, read as `list.len`, taking an unwritten `&self`. Properties are
     /// named apart from methods, so a type can have a `len` of each.
     pub prop: bool,
+    /// `prop mut x = .components[0]`: a property that names a place inside its `self`,
+    /// fields and indexes written out, so it can be assigned to and lent as `&mut` too.
+    pub writable: bool,
     /// `@require i < self.len`: known to hold wherever it's called.
     pub requires: Vec<Where>,
     /// `@fact result < .capacity`: what's so of what it gives, `result`.

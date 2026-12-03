@@ -63,12 +63,12 @@ impl<N: usize, T: Copy> Vector<N, T> {
 }
 
 impl<T: Copy> Vector<2, T> {
-    pub prop x = .components[0];
-    pub prop y = .components[1];
+    pub prop mut x = .components[0];
+    pub prop mut y = .components[1];
 
     /// As a `uv`: across, and down.
-    pub prop u = .components[0];
-    pub prop v = .components[1];
+    pub prop mut u = .components[0];
+    pub prop mut v = .components[1];
 
 }
 
@@ -139,16 +139,16 @@ impl Vector<3, f64> {
 }
 
 impl<T: Copy> Vector<3, T> {
-    pub prop x = .components[0];
-    pub prop y = .components[1];
-    pub prop z = .components[2];
+    pub prop mut x = .components[0];
+    pub prop mut y = .components[1];
+    pub prop mut z = .components[2];
 }
 
 impl<T: Copy> Vector<4, T> {
-    pub prop x = .components[0];
-    pub prop y = .components[1];
-    pub prop z = .components[2];
-    pub prop w = .components[3];
+    pub prop mut x = .components[0];
+    pub prop mut y = .components[1];
+    pub prop mut z = .components[2];
+    pub prop mut w = .components[3];
 
 
 

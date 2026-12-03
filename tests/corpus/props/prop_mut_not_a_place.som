@@ -1,0 +1,10 @@
+// expect: error PropMutNotPlace
+
+/// `a + b` is worked out when read: there's nothing to assign to.
+struct Pair { a: i32, b: i32 }
+
+impl Pair {
+    pub prop mut sum = .a + .b
+}
+
+fn main() -> i32 = 0

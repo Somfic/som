@@ -1,0 +1,14 @@
+// expect: error BehindSharedReference
+
+struct Pair { a: i32 }
+
+impl Pair {
+    pub prop mut first = .a
+}
+
+fn main() -> i32 {
+    let p = Pair { a: 1 }
+    let r = &p
+    r.first = 2
+    0
+}

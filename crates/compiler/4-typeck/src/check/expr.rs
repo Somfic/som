@@ -427,7 +427,7 @@ impl Checker<'_> {
     fn infer_borrow(&mut self, mutable: bool, expr: Id<Expr>) -> TypeId {
         // `&mut p` can change anything inside `p`, other than through what's narrowed:
         // `&mut x` of a narrowed `x` borrows the value it holds.
-        if mutable && let Some(borrowed) = self.key(expr) {
+        if mutable && let Some(borrowed) = self.changed_key(expr) {
             self.forget(|key| key.within(&borrowed) && !key.same(&borrowed));
         }
         let to = self.infer(expr);
@@ -472,14 +472,23 @@ impl Checker<'_> {
     fn infer_assign(&mut self, target: Id<Expr>, value: Id<Expr>) -> TypeId {
         let unit = self.u.table.unit;
         // The target is the optional itself, not the value it held: `x = none` is fine.
-        let assigned = self.key(target);
+        let mut assigned = self.key(target);
         let (lifted, kept) = std::mem::take(&mut self.narrowed)
             .into_iter()
             .partition(|n| assigned.as_ref().is_some_and(|a| n.key.same(a)));
         self.narrowed = kept;
         let outer = std::mem::replace(&mut self.hints.assigning, true);
-        let target_ty = self.infer(target);
+        let mut target_ty = self.infer(target);
         self.hints.assigning = outer;
+        // A `prop mut`'s place is only known once inferred, `p.first` as `p.seen[0]`: its
+        // narrowing wasn't lifted above, so it's undone here.
+        if self.records.aliases.contains_key(&target) {
+            assigned = self.key(target);
+            if self.records.narrowed_reads.remove(&target) {
+                target_ty = self.u.intern(Ty::Optional(target_ty));
+                *self.exprs.get_mut(target) = Some(target_ty);
+            }
+        }
         // After inferring it: whether `p.x` is a field or a property depends on `p`.
         if let Expr::Field { object, field } = &self.ast.exprs[target]
             && self.is_prop(target)
@@ -501,8 +510,8 @@ impl Checker<'_> {
         self.narrowed.extend::<Vec<Narrowing>>(lifted);
         let from = self.span(target);
         self.expect(value, target_ty, Some(from));
-        if let Some(assigned) = &assigned {
-            self.forget(|key| key.within(assigned));
+        if let Some(changed) = self.changed_key(target) {
+            self.forget(|key| key.within(&changed));
         }
         self.narrow_if_assigned_a_value(assigned, target_ty, value);
         unit

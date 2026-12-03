@@ -1,0 +1,8 @@
+// expect: error
+
+/// What a trait's property names is up to each implementation, so it's only read.
+trait Sized2 {
+    prop mut width: i32
+}
+
+fn main() -> i32 = 0

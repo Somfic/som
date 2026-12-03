@@ -103,6 +103,12 @@ impl Prover<'_> {
             Expr::Var(_) if self.names.expr(expr) == Some(this) => Root::Whole,
             Expr::Deref(inner) | Expr::Index { object: inner, .. } => self.root(*inner, this),
             Expr::Field { object, field } => match self.root(*object, this) {
+                // A `prop mut`: the field its place is in.
+                Root::Whole if let Some([som_typeck::AliasStep::Field(_, name), ..]) =
+                    self.typed.alias(expr) =>
+                {
+                    Root::Field(name.clone())
+                }
                 Root::Whole => Root::Field(field.name.clone()),
                 root => root,
             },
@@ -114,7 +120,8 @@ impl Prover<'_> {
     /// of it the method changes, or all of it.
     pub(crate) fn changed_by_call(&self, func: Id<Func>, receiver: Id<Expr>) -> Vec<Place> {
         let Some(place) = self.place_of(receiver) else {
-            return Vec::new();
+            // Inside a `prop mut`'s place, `v.x.push(…)`: all of `v`.
+            return self.changed_place(receiver).into_iter().collect();
         };
         let (Some(fields), Place::Path { root, path }) = (self.writes(func), &place) else {
             return vec![place];

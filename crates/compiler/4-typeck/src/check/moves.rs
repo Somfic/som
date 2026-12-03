@@ -72,7 +72,8 @@ impl Checker<'_> {
             }
             Expr::Field { object, .. } => {
                 // A property is a call, giving a value of its own; its object is borrowed.
-                let place = self.records.methods.get(&id).is_none()
+                let place = (self.records.methods.get(&id).is_none()
+                    || self.records.aliases.contains_key(&id))
                     && self.records.array_methods.get(&id).is_none();
                 if by_value && place && self.behind_reference(id) {
                     self.check_move_out(id);

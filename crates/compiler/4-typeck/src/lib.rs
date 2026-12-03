@@ -243,6 +243,8 @@ pub(crate) struct Records {
     pub(crate) counts: HashMap<Id<Expr>, TypeId>,
     pub(crate) methods: HashMap<Id<Expr>, DefId>,
     pub(crate) fields: HashMap<Id<Expr>, usize>,
+    /// Reads of a `prop mut`, `v.x` → the place inside the value it names, `.components[0]`.
+    pub(crate) aliases: HashMap<Id<Expr>, Vec<AliasStep>>,
     /// Anonymous functions → what each takes, gives and captures.
     pub(crate) closures: HashMap<Id<Expr>, ClosureSig>,
     /// Functions used where a `fn(…)` is expected, `is_even` in `count(xs, is_even)`: each
@@ -331,6 +333,15 @@ pub enum Receiver {
     Deref,
     /// A `&mut self` lent to a `&self` method: `(&*self).get()`.
     Share,
+}
+
+/// A step from a value to the place a `prop mut` names inside it.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub enum AliasStep {
+    /// The struct's field at this index, with its name.
+    Field(usize, Box<str>),
+    /// The array's element at this index, written out.
+    Index(u64),
 }
 
 /// The `fail …` arms of a `match` on a `T!`: what's covered, for checking once what it can
@@ -589,6 +600,11 @@ impl Typed {
 
     pub fn field(&self, expr: Id<Expr>) -> Option<usize> {
         self.records.fields.get(&expr).copied()
+    }
+
+    /// For a read of a `prop mut`, `v.x`: the place inside `v` it names, `.components[0]`.
+    pub fn alias(&self, expr: Id<Expr>) -> Option<&[AliasStep]> {
+        self.records.aliases.get(&expr).map(Vec::as_slice)
     }
 
     /// For a method call that calls a field's function, `.on_click(event)`: the field.

@@ -1,0 +1,19 @@
+// expect: error Mismatch
+
+/// Inside `if s.first`, `s.first = none` is the optional again, as a field would be; and so
+/// is `s.first` after `s.slots[0]` is changed, the place it names.
+struct Slots { slots: [i32?; 2] }
+
+impl Slots {
+    pub prop mut first = .slots[0]
+}
+
+fn main() -> i32 {
+    let mut s = Slots { slots: [1, none] }
+    if s.first {
+        s.slots[0] = none
+        let n: i32 = s.first
+        return n
+    }
+    0
+}

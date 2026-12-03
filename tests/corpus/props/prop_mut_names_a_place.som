@@ -1,0 +1,29 @@
+// expect: exit 0
+
+/// A `prop mut` names a place inside its `self`, fields and written-out indexes, so it's
+/// assigned to, added to and lent as `&mut` as a field is.
+struct Inner { at: [i32; 3] }
+
+struct Outer { inner: Inner, tag: i32 }
+
+impl Outer {
+    pub prop mut middle = .inner.at[1]
+    pub prop mut tag_too = .tag
+}
+
+fn bump(x: &mut i32) { *x += 1 }
+
+fn main() -> i32 {
+    let mut o = Outer { inner: Inner { at: [1, 2, 3] }, tag: 0 }
+    o.middle = 10
+    o.middle += 5
+    bump(&mut o.middle)
+    o.tag_too = o.middle * 2
+    if o.inner.at[1] != 16 || o.middle != 16 || o.tag != 32 { return 1 }
+    {
+        let r = &mut o
+        r.middle = 4
+    }
+    if o.inner.at[1] != 4 { return 2 }
+    0
+}

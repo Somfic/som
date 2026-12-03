@@ -1,0 +1,19 @@
+// expect: exit 2
+
+struct Slots { slots: [i32?; 2] }
+
+impl Slots {
+    pub prop mut first = .slots[0]
+    pub prop mut second = .slots[1]
+}
+
+fn main() -> i32 {
+    let mut s = Slots { slots: [1, none] }
+    if s.first {
+        let n: i32 = s.first
+        s.second = n + 1
+        s.first = none
+    }
+    if s.first { return 1 }
+    s.second else 0
+}

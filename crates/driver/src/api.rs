@@ -113,7 +113,11 @@ fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>) -> String {
         "()" => String::new(),
         _ => format!(" -> {ret}"),
     };
-    let keyword = if func.prop { "prop" } else { "fn" };
+    let keyword = match (func.prop, func.writable) {
+        (true, true) => "prop mut",
+        (true, false) => "prop",
+        _ => "fn",
+    };
     let mut line = format!(
         "pub {keyword} {}{generics}({}){ret}",
         func.name,

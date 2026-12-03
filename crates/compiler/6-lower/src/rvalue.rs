@@ -132,7 +132,10 @@ impl FnBuilder<'_, '_> {
                 Rvalue::Use(self.array_method(expr, method, *object, &[]))
             }
             // `list.len`: property `len`, called with `list` as its `self`.
-            Expr::Field { object, .. } if let Some(def) = self.typed.method(expr) => {
+            Expr::Field { object, .. }
+                if let Some(def) = self.typed.method(expr)
+                    && self.typed.alias(expr).is_none() =>
+            {
                 let DefKind::Func(func) = self.l.names.def(def).kind else {
                     unreachable!("properties are functions")
                 };
@@ -398,7 +401,8 @@ impl FnBuilder<'_, '_> {
     pub(super) fn is_prop(&self, expr: Id<Expr>) -> bool {
         match self.l.ast.exprs[expr] {
             Expr::Field { .. } => {
-                self.typed.method(expr).is_some() || self.typed.array_method(expr).is_some()
+                (self.typed.method(expr).is_some() && self.typed.alias(expr).is_none())
+                    || self.typed.array_method(expr).is_some()
             }
             _ => false,
         }

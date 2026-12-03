@@ -3,7 +3,7 @@ use som_lang::LangTrait;
 use som_resolve::{DefId, DefKind};
 
 use super::Checker;
-use crate::ArrayMethod;
+use crate::{AliasStep, ArrayMethod};
 use crate::error::TypeError;
 use crate::impls::find_impl;
 use crate::ty::{Ty, TypeId, Value};
@@ -439,9 +439,78 @@ impl Checker<'_> {
     }
 
     /// Whether `expr` reads a property, `list.len`, rather than a field; known once inferred.
+    /// A `prop mut`'s is a place, as a field is.
     pub(super) fn is_prop(&self, expr: Id<Expr>) -> bool {
         matches!(self.ast.exprs[expr], Expr::Field { .. })
             && self.records.methods.contains_key(&expr)
+            && !self.records.aliases.contains_key(&expr)
+    }
+
+    /// The fields and indexes a `prop mut`'s value is written as, from `self` on:
+    /// `.components[0]` as `components`, `0`. `None` if it's anything else.
+    pub(super) fn prop_path(&self, func: Id<Func>) -> Option<Vec<PathPart>> {
+        let mut expr = self.ast.funcs[func].body?;
+        let mut parts = Vec::new();
+        loop {
+            match &self.ast.exprs[expr] {
+                Expr::Field { object, field } => {
+                    parts.push(PathPart::Field(field.name.clone()));
+                    expr = *object;
+                }
+                Expr::Index { object, index } => match self.ast.exprs[*index] {
+                    Expr::Int(n) if n >= 0 => {
+                        parts.push(PathPart::Index(n as u64));
+                        expr = *object;
+                    }
+                    _ => return None,
+                },
+                Expr::Var(path)
+                    if path.segments.len() == 1
+                        && &*path.segments[0].name == som_lang::SELF_VALUE =>
+                {
+                    break;
+                }
+                _ => return None,
+            }
+        }
+        parts.reverse();
+        (!parts.is_empty()).then_some(parts)
+    }
+
+    /// The place `prop mut` `func` names inside a `owner`: each field found by its name.
+    fn alias_steps(&self, func: Id<Func>, owner: DefId) -> Option<Vec<AliasStep>> {
+        let mut at: Option<TypeId> = None;
+        let mut steps = Vec::new();
+        for part in self.prop_path(func)? {
+            match part {
+                PathPart::Field(name) => {
+                    let def = match at {
+                        None => owner,
+                        Some(ty) => match *self.u.shallow_ty(ty) {
+                            Ty::Struct(def, _) => def,
+                            _ => return None,
+                        },
+                    };
+                    let DefKind::Struct(s) = self.names.def(def).kind else {
+                        return None;
+                    };
+                    if self.ast.structs[s].is_enum() {
+                        return None;
+                    }
+                    let index = (self.ast.structs[s].fields.iter()).position(|f| f.name.name == name)?;
+                    at = Some(self.records.structs[s][index]);
+                    steps.push(AliasStep::Field(index, name));
+                }
+                PathPart::Index(n) => {
+                    let Ty::Array { element, .. } = *self.u.shallow_ty(at?) else {
+                        return None;
+                    };
+                    at = Some(element);
+                    steps.push(AliasStep::Index(n));
+                }
+            }
+        }
+        Some(steps)
     }
 
     /// `list.len` of a property, `prop len: usize`: a call of it, without
@@ -517,6 +586,12 @@ impl Checker<'_> {
             return Some(self.u.table.error);
         }
         self.records.methods.insert(id, def);
+        if self.ast.funcs[func].writable
+            && let Some(owner) = self.names.impl_of(func).and_then(|b| self.names.impls[b].owner)
+            && let Some(steps) = self.alias_steps(func, owner)
+        {
+            self.records.aliases.insert(id, steps);
+        }
         self.check_visible(def, &field.span);
         self.check_on_values(func, object, object_ty, field, None);
         self.require_bounds(func, &type_args, self.span(id));
@@ -580,4 +655,10 @@ impl Checker<'_> {
         }
         Some(self.normalize_assoc(sig.ret))
     }
+}
+
+/// A part of a `prop mut`'s value, as written: a field's name, or an index.
+pub(super) enum PathPart {
+    Field(Box<str>),
+    Index(u64),
 }

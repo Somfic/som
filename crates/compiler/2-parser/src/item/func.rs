@@ -23,6 +23,7 @@ impl Parser<'_> {
         let visibility = std::mem::take(&mut self.visibility);
         let start = self.current_span();
         let prop = self.eat(TokenKind::Prop);
+        let writable = prop && self.eat(TokenKind::Mut);
         // `int sum()`: another language's function, its return type first.
         let c_return = if !prop && self.c_style_fn(0) {
             let ty_start = self.current_span();
@@ -58,6 +59,7 @@ impl Parser<'_> {
             body,
             variadic,
             prop,
+            writable,
             requires,
             ensures,
             effects,

@@ -97,8 +97,39 @@ impl FnBuilder<'_, '_> {
     }
 
     fn field_place(&mut self, expr: Id<Expr>, object: Id<Expr>) -> Place {
+        if let Some(steps) = self.typed.alias(expr) {
+            return self.alias_place(object, steps.to_vec());
+        }
         let index = self.typed.field(expr).expect("checked fields are resolved");
         self.field_place_at(object, index)
+    }
+
+    /// `v.x` of a `prop mut x = .components[0]`: `v.components[0]`.
+    fn alias_place(&mut self, object: Id<Expr>, steps: Vec<som_typeck::AliasStep>) -> Place {
+        use som_typeck::AliasStep;
+        let mut steps = steps.into_iter();
+        let Some(AliasStep::Field(first, _)) = steps.next() else {
+            unreachable!("a `prop mut`'s place starts with a field of `self`")
+        };
+        let mut place = self.field_place_at(object, first);
+        for step in steps {
+            place = match step {
+                AliasStep::Field(index, _) => place.project(Projection::Field(index)),
+                // The prover showed it's in bounds where the property is defined.
+                AliasStep::Index(n) => {
+                    let usize = self.l.mir.types.usize;
+                    let span = self.span(object);
+                    let position = self.temp(usize, span.clone());
+                    let at = Operand::Const(Const {
+                        kind: ConstKind::Int(n as i128),
+                        ty: usize,
+                    });
+                    self.assign(Place::local(position), Rvalue::Use(at), span);
+                    place.project(Projection::Index(position))
+                }
+            };
+        }
+        place
     }
 
     /// Field `index` of `object`, through one reference or an `Rc<T>`.

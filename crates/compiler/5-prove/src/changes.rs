@@ -11,9 +11,25 @@ impl Prover<'_> {
     /// `place` may have changed: what's known about it, and inside it, is forgotten. An
     /// element, `xs[i]`, changes on its own: `at_mut` lends it without changing `xs`.
     pub(crate) fn changed(&mut self, place: Id<Expr>) {
-        if let Some(changed) = self.place_of(place) {
+        if let Some(changed) = self.changed_place(place) {
             self.facts
                 .forget(|p| p.within(&changed) || changed.within(p));
+        }
+    }
+
+    /// What changing place `expr` may change: its own place, or for a `prop mut`, `v.x`, all
+    /// of `v`, as what's known of `v`'s properties is in terms of `v`.
+    pub(crate) fn changed_place(&self, expr: Id<Expr>) -> Option<Place> {
+        match &self.ast.exprs[expr] {
+            Expr::Field { object, .. } if self.typed.alias(expr).is_some() => {
+                self.changed_place(*object)
+            }
+            Expr::Field { object, .. } | Expr::Deref(object)
+                if self.place_of(expr).is_none() =>
+            {
+                self.changed_place(*object)
+            }
+            _ => self.place_of(expr),
         }
     }
 
@@ -21,6 +37,8 @@ impl Prover<'_> {
     pub(crate) fn place_of(&self, expr: Id<Expr>) -> Option<Place> {
         match &self.ast.exprs[expr] {
             Expr::Var(_) => Some(Place::var(self.names.expr(expr)?)),
+            // A `prop mut`'s, `v.x`: nothing's learned of it; see `changed_place`.
+            Expr::Field { .. } if self.typed.alias(expr).is_some() => None,
             Expr::Field { object, field } => match self.place_of(*object)? {
                 Place::Path { root, mut path } => {
                     path.push(field.name.clone());
@@ -466,7 +484,7 @@ impl Prover<'_> {
             }
             _ => None,
         };
-        if let Some(place) = target.and_then(|t| self.place_of(t)) {
+        if let Some(place) = target.and_then(|t| self.changed_place(t)) {
             changed.push(place);
         }
     }
