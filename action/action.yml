@@ -177,6 +177,12 @@ runs:
         rm -f "$base"
         if [ "$prerelease" = true ]; then from="origin/$STABLE_BRANCH"; else from=HEAD; fi
         last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "$from" 2> /dev/null || true)
+        if [ -z "$last" ] && [ -n "$(git tag -l 'v[0-9]*' --no-contains "$from" | grep -v -e '-' | head -n 1)" ]; then
+          # Releases were tagged, but none of them is on this branch: its history was
+          # rewritten, and a first release would clash with the tags there are.
+          echo "::error::there are release tags, but none of them is on $from: if its history was rewritten, move the tags (and the som-api notes) to the rewritten commits"
+          exit 1
+        fi
         if [ -n "$last" ]; then
           git notes --ref=som-api show "$last^{commit}" > "$base" 2> /dev/null \
             || git show "$last:./$saved_file" > "$base" 2> /dev/null \
