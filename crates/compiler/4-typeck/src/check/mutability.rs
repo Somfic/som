@@ -27,6 +27,9 @@ impl Checker<'_> {
             });
             return;
         }
+        if let Some(def) = self.changed_variable(expr) {
+            self.records.changed.insert(def);
+        }
         // `xs[i].x = 1`: through `at_mut`, which checks `xs` can change.
         let mut place = expr;
         loop {
@@ -120,6 +123,22 @@ impl Checker<'_> {
                 Some(false) => Some(Immutable::BehindSharedReference),
                 _ => None,
             },
+            _ => None,
+        }
+    }
+
+    /// The variable changing place `expr` changes, if it's one: `xs` of `xs[i].x`, but none for
+    /// what's changed through a reference, `r.x` of a `&mut Point`.
+    fn changed_variable(&self, expr: Id<Expr>) -> Option<DefId> {
+        match &self.ast.exprs[expr] {
+            Expr::Var(_) => self.names.expr(expr),
+            Expr::Field { .. } if self.is_prop(expr) => None,
+            Expr::Field { object, .. } | Expr::Index { object, .. } => {
+                match self.reference(*object) {
+                    Some(_) => None,
+                    None => self.changed_variable(*object),
+                }
+            }
             _ => None,
         }
     }

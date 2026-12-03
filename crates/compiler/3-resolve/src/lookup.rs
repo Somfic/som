@@ -37,6 +37,7 @@ impl<'a> Resolver<'a> {
             self.errors.push(error);
             return None;
         };
+        self.note_import(self.names.def(def).module);
         // Found, but not to be seen from here: `pub` or `mod` would let it be.
         let span = path.span();
         let viewer = visibility::Viewer {
@@ -106,6 +107,33 @@ impl<'a> Resolver<'a> {
             .chain(self.modules.imports[self.cx.module].iter().copied())
             .chain(prelude);
         self.modules.with_reexports(direct).into_iter()
+    }
+
+    /// Notes the program's `use`s that `module`'s items are seen through here, as used.
+    pub(crate) fn note_import(&mut self, module: ModuleId) {
+        if self.cx.module.unit() != self.ast.unit {
+            return;
+        }
+        for i in self.modules.imports[self.cx.module].clone() {
+            if self.modules.with_reexports(std::iter::once(i)).contains(&module) {
+                self.names.used_imports.insert((self.cx.module, i));
+            }
+        }
+    }
+
+    /// Notes the program's `use`s whose enums make `name` a variant here, as used: `Empty` in
+    /// a pattern, found from the type matched.
+    pub(crate) fn note_variant_import(&mut self, name: &str) {
+        if self.cx.module.unit() != self.ast.unit {
+            return;
+        }
+        for i in self.modules.imports[self.cx.module].clone() {
+            let names_it = (self.modules.with_reexports(std::iter::once(i)).into_iter())
+                .any(|m| self.modules.variant_names[m].contains(name));
+            if names_it {
+                self.names.used_imports.insert((self.cx.module, i));
+            }
+        }
     }
 
     /// The variant `name` is of the one enum in scope that has one of that name: `W` of

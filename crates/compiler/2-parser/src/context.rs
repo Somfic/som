@@ -13,6 +13,9 @@ pub(crate) struct Context {
     /// In an `if`'s branch written without braces, `if c x else y`, where `else` starts the
     /// other branch, not a fallback. Cleared again inside parentheses and blocks.
     pub branch: bool,
+    /// Inside `( … )` or `[ … ]`, where a new line doesn't end an expression: `(a⏎ - b)`.
+    /// Cleared again inside blocks.
+    pub bracketed: bool,
     /// In an `impl` or `trait` block, where methods can take `self`.
     pub impl_block: bool,
     /// In an `@fact` above a variant, where `.register` is the variant's field `register`.
@@ -97,7 +100,14 @@ impl Parser<'_> {
 
     /// Outside any condition: inside parentheses, brackets and blocks.
     pub(crate) fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        self.with_flag(|c| &mut c.branch, false, |p| p.with_condition(false, f))
+        self.with_flag(|c| &mut c.bracketed, false, |p| {
+            p.with_flag(|c| &mut c.branch, false, |p| p.with_condition(false, f))
+        })
+    }
+
+    /// Inside parentheses or brackets, where new lines don't end what's in them.
+    pub(crate) fn bracketed<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.nested(|p| p.with_flag(|c| &mut c.bracketed, true, f))
     }
 
     /// Runs `f` inside a body written without braces.

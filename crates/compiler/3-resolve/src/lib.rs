@@ -164,6 +164,8 @@ impl<'a> Resolver<'a> {
     }
 
     fn run(mut self, base: Option<&'a Resolved>) -> (Resolved, Vec<ResolveError>) {
+        // A library resolved before this program had its own.
+        self.names.qualifiers.clear();
         self.collect_modules();
         self.collect_items();
         self.collect_methods();

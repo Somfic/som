@@ -21,6 +21,7 @@ pub mod targets;
 mod tests;
 mod timings;
 mod tokens;
+pub mod unused;
 pub mod toolchain;
 
 pub use build::{

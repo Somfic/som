@@ -98,6 +98,13 @@ pub enum Warning {
     /// `let n = 1;`: a `;` the line already ends the statement without. Likewise only shown
     /// faded.
     NeedlessSemicolon(som_base::Span),
+    /// `Key::` of `Key::W`, where `W` alone names the same variant: the only enum in scope
+    /// with one of that name, or the type matched decides. Likewise only shown faded.
+    NeedlessQualifier(som_base::Span),
+    /// Code that does nothing: a variable nothing reads, a needless `mut`, an unused `use` or
+    /// private item, code never reached, a needless `else`, `== true`. Likewise only shown
+    /// faded.
+    Unused(crate::unused::Unused),
 }
 
 impl Warning {
@@ -111,6 +118,8 @@ impl Warning {
             Warning::NeedlessCast(_) => "NeedlessCast".to_string(),
             Warning::NeedlessParens(_) => "NeedlessParens".to_string(),
             Warning::NeedlessSemicolon(_) => "NeedlessSemicolon".to_string(),
+            Warning::NeedlessQualifier(_) => "NeedlessQualifier".to_string(),
+            Warning::Unused(u) => format!("{:?}", u.kind),
         };
         variant_name(&debug)
     }
@@ -134,6 +143,13 @@ impl Warning {
             Warning::NeedlessSemicolon(span) => Diagnostic::hint("this `;` isn't needed")
                 .with_label(Label::primary(span.clone(), "the statement ends here without it"))
                 .with_fix(Fix::replace(msg!["remove the `;`"], span.clone(), String::new())),
+            Warning::Unused(u) => u.to_diagnostic(),
+            Warning::NeedlessQualifier(span) => {
+                let written = span.get_text().to_string();
+                Diagnostic::hint(msg![code(written.clone()), " isn't needed"])
+                    .with_label(Label::primary(span.clone(), "the variant's name alone names it"))
+                    .with_fix(Fix::replace(msg!["remove ", code(written)], span.clone(), String::new()))
+            }
             Warning::NeedlessParens(group) => {
                 let (open, close) = parens_of(group);
                 Diagnostic::hint("these parentheses aren't needed")
@@ -147,10 +163,14 @@ impl Warning {
         }
     }
 
-    /// What an editor shows faded: the ` as T` of a cast, both parentheses, or a `;`.
+    /// What an editor shows faded: the ` as T` of a cast, both parentheses, a `;`, or an
+    /// enum's `Key::`.
     pub fn faded(&self) -> Vec<som_base::Span> {
         match self {
-            Warning::NeedlessCast(span) | Warning::NeedlessSemicolon(span) => vec![span.clone()],
+            Warning::NeedlessCast(span)
+            | Warning::NeedlessSemicolon(span)
+            | Warning::NeedlessQualifier(span) => vec![span.clone()],
+            Warning::Unused(u) => u.faded.clone(),
             Warning::NeedlessParens(group) => {
                 let (open, close) = parens_of(group);
                 vec![open, close]
@@ -163,7 +183,11 @@ impl Warning {
     pub fn is_needless(&self) -> bool {
         matches!(
             self,
-            Warning::NeedlessCast(_) | Warning::NeedlessParens(_) | Warning::NeedlessSemicolon(_)
+            Warning::NeedlessCast(_)
+                | Warning::NeedlessParens(_)
+                | Warning::NeedlessSemicolon(_)
+                | Warning::NeedlessQualifier(_)
+                | Warning::Unused(_)
         )
     }
 }

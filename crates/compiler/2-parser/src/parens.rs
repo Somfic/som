@@ -80,7 +80,9 @@ pub fn needless_parens(ast: &Ast) -> Vec<Span> {
             Some(Parent::Condition) => Needs::Nothing,
             None => Needs::Nothing,
         };
-        let innermost_needless = match needs {
+        // `(a⏎ - b)`: without them, the line would end it.
+        let multiline = groups[0].get_text().contains('\n');
+        let innermost_needless = !multiline && match needs {
             Needs::Nothing => true,
             Needs::AtLeast(level) => binds(ast, id) >= level,
             Needs::Kept => false,

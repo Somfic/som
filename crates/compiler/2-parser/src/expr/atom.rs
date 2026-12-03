@@ -94,7 +94,7 @@ impl Parser<'_> {
                 if self.peek_nth(1) == TokenKind::Ident && self.peek_nth(2) == TokenKind::Colon =>
             {
                 self.advance();
-                let fields = self.nested(|p| {
+                let fields = self.bracketed(|p| {
                     p.parse_comma_list(TokenKind::CloseParen, |p| {
                         let name = p.parse_ident("a value's name")?;
                         p.expect(TokenKind::Colon, "`:` and the value")?;
@@ -112,7 +112,7 @@ impl Parser<'_> {
             }
             TokenKind::OpenParen => {
                 self.advance();
-                let inner = self.nested(|p| p.parse_expr())?;
+                let inner = self.bracketed(|p| p.parse_expr())?;
                 // `(a, b)`: a tuple. `(a)` is `a`.
                 if !self.eat(TokenKind::Comma) {
                     self.expect(TokenKind::CloseParen, "closing parenthesis")?;
@@ -120,7 +120,7 @@ impl Parser<'_> {
                     self.ast.parens.entry(inner).or_default().push(group);
                     return Some(inner);
                 }
-                let rest = self.nested(|p| p.parse_comma_list(TokenKind::CloseParen, |p| p.parse_expr()))?;
+                let rest = self.bracketed(|p| p.parse_comma_list(TokenKind::CloseParen, |p| p.parse_expr()))?;
                 self.expect(TokenKind::CloseParen, "a closing parenthesis for the tuple")?;
                 let values: Vec<_> = std::iter::once(inner).chain(rest).collect();
                 self.check_tuple_len(values.len(), &start)?;
@@ -193,13 +193,13 @@ impl Parser<'_> {
         if self.eat(TokenKind::CloseBracket) {
             return Some(Expr::Array(Vec::new()));
         }
-        let first = self.nested(|p| p.parse_expr())?;
+        let first = self.bracketed(|p| p.parse_expr())?;
         if self.at(TokenKind::Semicolon) {
             return self.parse_array_repeat(first);
         }
         let mut items = vec![first];
         while self.list_continues(TokenKind::CloseBracket) && !self.at(TokenKind::CloseBracket) {
-            items.push(self.nested(|p| p.parse_expr())?);
+            items.push(self.bracketed(|p| p.parse_expr())?);
         }
         self.expect(
             TokenKind::CloseBracket,
@@ -556,7 +556,7 @@ impl Parser<'_> {
     /// `(a, b, c)`
     pub(super) fn parse_args(&mut self) -> Option<Vec<Id<Expr>>> {
         self.expect(TokenKind::OpenParen, "a list of arguments")?;
-        let args = self.nested(|p| p.parse_comma_list(TokenKind::CloseParen, |p| p.parse_arg()))?;
+        let args = self.bracketed(|p| p.parse_comma_list(TokenKind::CloseParen, |p| p.parse_arg()))?;
         // `free(alloc(10).` while typing: report the missing `)`, but keep the call and its
         // arguments, so an editor still knows them.
         if !self.eat(TokenKind::CloseParen) {

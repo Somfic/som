@@ -96,6 +96,8 @@ impl<'a> Passes<'a> {
             Some(library) => som_resolve::resolve_after(&ast, &library.resolved),
             None => som_resolve::resolve(&ast),
         });
+        self.warnings
+            .extend(names.needless_qualifiers().into_iter().map(Warning::NeedlessQualifier));
         suggest_imports(&ast, &mut resolve_errors, self.options);
         let inferred = targets::infer(&ast, &names);
         let cant_run = targets::check_entries(&ast, &names, &inferred, checking);
@@ -118,6 +120,11 @@ impl<'a> Passes<'a> {
         let (typed, type_errors, _) =
             time("typecheck", || typecheck_unit_rounds(&ast, &names, pointer_bytes, rounds));
         self.report(type_errors)?;
+        // Only of a program without errors: one with them may not have been checked through.
+        if self.errors.is_empty() {
+            let unused = crate::unused::find(&ast, &names, &typed);
+            self.warnings.extend(unused.into_iter().map(Warning::Unused));
+        }
 
         Ok(Front {
             ast,

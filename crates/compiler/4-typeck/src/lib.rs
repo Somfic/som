@@ -243,6 +243,9 @@ pub(crate) struct Records {
     pub(crate) counts: HashMap<Id<Expr>, TypeId>,
     pub(crate) methods: HashMap<Id<Expr>, DefId>,
     pub(crate) fields: HashMap<Id<Expr>, usize>,
+    /// Variables something changes: assigned to, lent `&mut`, or changed in place. A `mut`
+    /// on one not among them is needless.
+    pub(crate) changed: HashSet<DefId>,
     /// Reads of a `prop mut`, `v.x` → the place inside the value it names, `.components[0]`.
     pub(crate) aliases: HashMap<Id<Expr>, Vec<AliasStep>>,
     /// Anonymous functions → what each takes, gives and captures.
@@ -599,6 +602,11 @@ impl Typed {
     /// `N` of `[value; N]`, in terms of the enclosing function's value parameters if any.
     pub fn count(&self, expr: Id<Expr>) -> TypeId {
         self.records.counts[&expr]
+    }
+
+    /// Whether something changes variable `def`: assigned to, lent `&mut`, or changed in place.
+    pub fn changed(&self, def: DefId) -> bool {
+        self.records.changed.contains(&def)
     }
 
     pub fn method(&self, expr: Id<Expr>) -> Option<DefId> {

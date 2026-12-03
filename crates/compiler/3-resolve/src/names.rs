@@ -2,7 +2,7 @@ use som_ast::{Ast, Expr, Func, Id, Pattern, Span, Stmt, Struct, Trait, TypeExpr,
 use som_ast::ModuleId;
 use som_base::{Arena, PerId};
 use som_lang::{LangFunc, LangStruct, LangTrait};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A definition: anything a name can refer to.
 pub type DefId = Id<Def>;
@@ -261,9 +261,64 @@ pub struct Names {
     /// Each `@for` over a generic `T`, with what's seen where it's written: a unit loaded
     /// later resolves the copies for its structs there.
     pub(crate) sites: Vec<crate::Site>,
+    /// The program's own `Key::` of `Key::W`, where `W` alone names the same variant, and
+    /// whether it does in every copy the path is resolved in (an `@for`'s body is resolved
+    /// once per copy). Only the program being resolved now has them.
+    #[serde(skip)]
+    #[units(keep)]
+    pub(crate) qualifiers: Vec<(Span, bool)>,
+    /// The program's modules' `use`s something is named through: (the module, the one it
+    /// uses).
+    #[serde(skip)]
+    #[units(keep)]
+    pub(crate) used_imports: HashSet<(som_ast::ModuleId, som_ast::ModuleId)>,
 }
 
 impl Names {
+    /// The program's own `use som::io` lines nothing is named through, each from `use` to the
+    /// end of what it names. Not a `pub use`, which passes it on.
+    pub fn unused_imports(&self, ast: &Ast) -> Vec<Span> {
+        let mut unused = Vec::new();
+        for (m, module) in ast.modules.iter_with_ids().filter(|(m, _)| m.unit() == ast.unit) {
+            for item in &module.items {
+                let som_ast::Item::Use(u) = item else { continue };
+                let name = u.path.to_string();
+                let Some((used, _)) = ast.modules.iter_with_ids().find(|(_, m)| *m.name == *name)
+                else {
+                    continue;
+                };
+                if u.public || self.used_imports.contains(&(m, used)) {
+                    continue;
+                }
+                let path = u.path.span();
+                let end = match &u.from {
+                    Some((_, from)) => from.start_offset + from.length,
+                    None => path.start_offset + path.length,
+                };
+                let text = path.source.content();
+                let start = text[..path.start_offset].trim_end().strip_suffix("use");
+                let Some(start) = start.map(str::len) else { continue };
+                unused.push(Span::from_range(start..end, path.source.clone()));
+            }
+        }
+        unused
+    }
+
+    /// The `Key::`s of the program's own code that could be left out: `Key::W` where `W` alone
+    /// names the same variant.
+    pub fn needless_qualifiers(&self) -> Vec<Span> {
+        let mut needed: HashMap<(Box<str>, usize), (Span, bool)> = HashMap::new();
+        for (span, needless) in &self.qualifiers {
+            let key = (span.source.identifier().into(), span.start_offset);
+            needed.entry(key).or_insert((span.clone(), true)).1 &= needless;
+        }
+        let mut spans: Vec<Span> = (needed.into_values())
+            .filter_map(|(span, needless)| needless.then_some(span))
+            .collect();
+        spans.sort_by_key(|s| (s.source.identifier().to_string(), s.start_offset));
+        spans
+    }
+
     pub(crate) fn new(ast: &Ast, from: UnitId) -> Names {
         let mut names = Names {
             defs: Arena::new(),
@@ -309,6 +364,8 @@ impl Names {
             patterns: PerId::default(),
             primitives: HashMap::new(),
             sites: Vec::new(),
+            qualifiers: Vec::new(),
+            used_imports: HashSet::new(),
         };
         names.grow(ast, from);
         names

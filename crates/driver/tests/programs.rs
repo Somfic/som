@@ -328,3 +328,171 @@ fn semicolons_a_line_or_brace_ends_anyway_are_needless() {
     // Not the first on line 5: `let d` would read on as part of `let c`'s line.
     assert_eq!(semicolons, [2, 4, 5, 6]);
 }
+
+/// The `Enum::`s an editor shows faded, as written.
+fn needless_qualifiers(source: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.som");
+    std::fs::write(&file, source).unwrap();
+    let analysis = analyze(&program_root(&file), &Options::default());
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    (analysis.warnings.iter())
+        .filter_map(|w| match w {
+            som_driver::Warning::NeedlessQualifier(at) => Some(at.get_text().to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_enum_named_where_its_variant_alone_would_do_is_needless() {
+    let qualifiers = needless_qualifiers(
+        "enum Shape { Circle(r: i32), Square(side: i32), Empty }\n\
+         enum Light { Red, Green }\n\
+         enum Paint { Red, Blue }\n\
+         struct Square { side: i32 }\n\
+         fn area(s: Shape) -> i32 = match s {\n\
+             Shape::Circle(r) => r * r * 3,\n\
+             Shape::Square { side } => side * side,\n\
+             Shape::Empty => 0,\n\
+         }\n\
+         fn main() -> i32 {\n\
+             let Empty = 1\n\
+             let a = area(Shape::Circle(2))\n\
+             let b = Shape::Empty\n\
+             let red = Light::Red\n\
+             let blue = Paint::Blue\n\
+             a + Empty\n\
+         }\n",
+    );
+    // Not `Shape::Square { side }`: `Square { side }` would be the struct. Not `Shape::Empty`
+    // in `main`, where `Empty` is a local, nor `Light::Red`, which `Paint` has too.
+    assert_eq!(qualifiers, ["Shape::", "Shape::", "Shape::", "Paint::"]);
+}
+
+/// What's faded as doing nothing, each as its kind and the text faded.
+fn unused(files: &[(&str, &str)]) -> Vec<(String, String)> {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, source) in files {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, source).unwrap();
+    }
+    let analysis = analyze(&program_root(&dir.path().join("main.som")), &Options::default());
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    (analysis.warnings.iter())
+        .filter_map(|w| match w {
+            som_driver::Warning::Unused(u) => {
+                Some((format!("{:?}", u.kind), u.faded[0].get_text().to_string()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn kinds(found: &[(String, String)], kind: &str) -> Vec<String> {
+    (found.iter()).filter(|(k, _)| k == kind).map(|(_, text)| text.clone()).collect()
+}
+
+#[test]
+fn variables_nothing_reads_and_muts_nothing_needs_are_unused() {
+    let found = unused(&[(
+        "main.som",
+        "enum Shape { Circle(r: i32), Square { side: i32 } }\n\
+         fn area(s: Shape, scale: i32, _ignored: i32) -> i32 = match s {\n\
+             Circle(r) => 3,\n\
+             Square { side } => side * side,\n\
+         }\n\
+         fn main() -> i32 {\n\
+             let mut total = 0\n\
+             let mut kept = 1\n\
+             let spare = 2\n\
+             for i in 0..3 { total += 1 }\n\
+             for outer in 0..2 { for j in 0..2 { break outer } }\n\
+             let mut xs = [1, 2]\n\
+             xs[0] = kept\n\
+             total + area(Shape::Square { side: 2 }, 1, 0) + xs[0]\n\
+         }\n",
+    )]);
+    // Not `_ignored`, nor `outer`, the target of a `break`.
+    assert_eq!(kinds(&found, "UnusedVariable"), ["scale", "r", "spare", "i", "j"]);
+    // `kept` is only read; `total` and `xs` are changed.
+    assert_eq!(kinds(&found, "NeedlessMut"), ["mut "]);
+}
+
+#[test]
+fn private_items_nothing_names_are_unused() {
+    let found = unused(&[(
+        "main.som",
+        "struct Point { x: i32 }\n\
+         struct Unseen { y: i32 }\n\
+         enum Dir { Up, Down, Left }\n\
+         impl Dir { @const COUNT = 2 }\n\
+         enum Only { A, B }\n\
+         impl Point { fn new() -> Point = Point { x: 1 }\n fn spare(&self) -> i32 = 0 }\n\
+         @const USED = 1\n\
+         @const SPARE = 2\n\
+         fn helper() -> i32 = 1\n\
+         pub fn api() -> i32 = 2\n\
+         fn main() -> i32 {\n\
+             let d = Dir::Up\n\
+             let o = Only::A\n\
+             let p = Point::new()\n\
+             let a = match o { A => 0, B => 1 }\n\
+             let b = match d { Up => 0, _ => 1 }\n\
+             a + b + Dir::COUNT + USED + p.x\n\
+         }\n",
+    )]);
+    let items: Vec<(String, String)> = (found.into_iter())
+        .filter(|(k, _)| k.starts_with("Unused") && k != "UnusedVariable")
+        .collect();
+    let expected = [
+        ("UnusedStruct", "Unseen"),
+        ("UnusedVariant", "Down"),
+        ("UnusedVariant", "Left"),
+        ("UnusedMethod", "spare"),
+        ("UnusedConstant", "SPARE"),
+        ("UnusedFunction", "helper"),
+    ];
+    let expected: Vec<(String, String)> =
+        (expected.iter()).map(|(k, t)| (k.to_string(), t.to_string())).collect();
+    // `Dir` is named only through its constant and variants, `Point` through `new`. `B` is
+    // matched, not made, which counts. Not `api`: it's `pub`.
+    assert_eq!(items, expected);
+}
+
+#[test]
+fn a_use_nothing_is_named_through_is_unused() {
+    let found = unused(&[
+        (
+            "main.som",
+            "use som::io\nuse som::gpu\nuse shapes\nfn main() { println(\"{shapes::area()}\") }\n",
+        ),
+        ("shapes/lib.som", "pub fn area() -> i32 = 1\n"),
+    ]);
+    assert_eq!(kinds(&found, "UnusedImport"), ["use som::gpu"]);
+}
+
+#[test]
+fn code_after_a_jump_an_else_after_one_and_true_comparisons_are_needless() {
+    let found = unused(&[(
+        "main.som",
+        "fn sign(n: i32, done: bool, maybe: bool?) -> i32 {\n\
+             let mut t = n\n\
+             if done == true { return 0 } else { t += 1 }\n\
+             if maybe == true { return 2 }\n\
+             if n < 0 {\n\
+                 return -1\n\
+             } else if n == 0 {\n\
+                 return 0\n\
+             }\n\
+             return t\n\
+             n + 1\n\
+         }\n\
+         fn main() -> i32 = sign(1, false, none)\n",
+    )]);
+    // Not `maybe == true`: of a `bool?`, it says it holds `true`.
+    assert_eq!(kinds(&found, "NeedlessComparison"), [" == true"]);
+    assert_eq!(kinds(&found, "NeedlessElse"), ["else {", "else"]);
+    assert_eq!(kinds(&found, "Unreachable"), ["n + 1"]);
+}

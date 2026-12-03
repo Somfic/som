@@ -1,0 +1,35 @@
+// expect: exit 0
+
+fn add(a: i32, b: i32) -> i32 = a + b
+
+/// A new line inside `( … )` or `[ … ]` doesn't end the expression: `- b` on the next line
+/// subtracts, where on its own line it would be a statement. A block inside them still ends
+/// its statements at new lines.
+fn main() -> i32 {
+  let a = 10
+  let b = 3
+  let grouped = (a
+    - b)
+  let items = [a
+    - b, 1
+    + 1]
+  let called = add(a
+    - b,
+    1)
+  let indexed = items[1
+    - 1]
+  let tuple = (a
+    - b, 2)
+  let blocked = ({
+    let c = a
+    -c
+  })
+  let mut wrong = 0
+  if grouped != 7 { wrong += 1 }
+  if items[0] != 7 || items[1] != 2 { wrong += 2 }
+  if called != 8 { wrong += 4 }
+  if indexed != 7 { wrong += 8 }
+  if tuple[0] != 7 { wrong += 16 }
+  if blocked != -10 { wrong += 32 }
+  wrong
+}

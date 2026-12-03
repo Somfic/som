@@ -63,8 +63,9 @@ impl Parser<'_> {
 
     fn parse_operator(&mut self, lhs: Id<Expr>, start: &Span, min_bp: u8) -> Option<Step> {
         let binds = |left: u8| left >= min_bp;
-        // A new line ends the expression, unless it starts with what only goes on with one.
-        if self.on_new_line() && !grammar::continues_expr(self.peek()) {
+        // A new line ends the expression, unless it starts with what only goes on with one, or
+        // the expression is inside parentheses or brackets.
+        if self.on_new_line() && !self.ctx.bracketed && !grammar::continues_expr(self.peek()) {
             return Some(Step::Stop);
         }
         match self.peek() {
@@ -118,7 +119,7 @@ impl Parser<'_> {
             }
             TokenKind::OpenBracket => {
                 self.advance();
-                let index = self.parse_expr()?;
+                let index = self.bracketed(|p| p.parse_expr())?;
                 self.expect(TokenKind::CloseBracket, "a closing bracket after the index")?;
                 Some(Step::Next(
                     self.alloc_expr(Expr::Index { object: lhs, index }, start),
@@ -328,7 +329,7 @@ impl Parser<'_> {
         let inclusive = self.at(TokenKind::DotDotEquals);
         self.advance();
         // `1..` ending a line has no end: the next line is a statement of its own.
-        if inclusive || self.can_start_expr() && !self.on_new_line() {
+        if inclusive || self.can_start_expr() && (self.ctx.bracketed || !self.on_new_line()) {
             return Some((Some(self.parse_expr_bp(Bp::RANGE.right)?), inclusive));
         }
         Some((None, false))

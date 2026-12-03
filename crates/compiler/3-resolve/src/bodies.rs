@@ -875,6 +875,7 @@ impl<'a> Resolver<'a> {
             // decides whose.
             Pattern::Binding { name, mutable } => {
                 if !*mutable && self.is_variant_name(&name.name) {
+                    self.note_variant_import(&name.name);
                     return;
                 }
                 let def = self.define(name, DefKind::Binding(id));
@@ -889,7 +890,17 @@ impl<'a> Resolver<'a> {
                 {
                     self.names.set_pattern(*inner, def);
                 }
+                // What failed has no one type to find a bare variant from: its path is kept.
+                let noted = self.names.qualifiers.len();
                 self.resolve_pattern(*inner);
+                if let Pattern::Variant { path, .. } = &self.ast.patterns[*inner]
+                    && path.segments.len() > 1
+                {
+                    let start = path.span().start_offset;
+                    (self.names.qualifiers[noted..].iter_mut())
+                        .filter(|(span, _)| span.start_offset == start)
+                        .for_each(|(_, needless)| *needless = false);
+                }
             }
             Pattern::Variant { path, fields } => {
                 let named = matches!(fields, PatternFields::Named { .. });
@@ -908,6 +919,17 @@ impl<'a> Resolver<'a> {
                     && let Some(def) = self.resolve_path(path, Expect::Value)
                 {
                     self.names.set_pattern(id, def);
+                    // `Circle(r)` alone is found from the type matched; `Circle { r }` alone
+                    // is a struct of that name, if there is one.
+                    let a_struct_too = named
+                        && (self.lookup(&path.name().name, Expect::Type))
+                            .is_some_and(|d| a_struct(self, d));
+                    self.note_qualifier(id.unit(), path, def, !a_struct_too);
+                }
+                if let [only] = &path.segments[..]
+                    && self.names.pattern(id).is_none()
+                {
+                    self.note_variant_import(&only.name);
                 }
                 // `Point { x, y }`: a struct's fields, if a struct in scope has that name.
                 if let [only] = &path.segments[..]
@@ -1016,6 +1038,11 @@ impl<'a> Resolver<'a> {
         let Some(def) = self.resolve_path(path, expect) else {
             return;
         };
+        if matches!(expect, Expect::Value | Expect::Func) && self.through_alias.get().is_none() {
+            let bare = (self.lookup(&path.name().name, expect))
+                .or_else(|| self.only_variant(&path.name().name));
+            self.note_qualifier(id.unit(), path, def, bare == Some(def));
+        }
         self.note_capture(def);
         if self.local_outside_const(def) {
             self.errors.push(ResolveError::ConstNotKnown {
@@ -1026,6 +1053,23 @@ impl<'a> Resolver<'a> {
         if let Some(alias) = self.through_alias.take() {
             self.names.set_expr_alias(id, alias);
         }
+    }
+
+    /// Notes `path`'s qualifier, `Key::` of `Key::W`, if it names a variant in the program's own
+    /// code: needless if `W` alone would name the same one.
+    fn note_qualifier(&mut self, unit: som_ast::UnitId, path: &Path, def: DefId, needless: bool) {
+        if path.segments.len() < 2
+            || unit != self.ast.unit
+            || !matches!(self.names.def(def).kind, DefKind::Variant { .. })
+        {
+            return;
+        }
+        let start = path.span();
+        let qualifier = som_base::Span::from_range(
+            start.start_offset..path.name().span.start_offset,
+            start.source.clone(),
+        );
+        self.names.qualifiers.push((qualifier, needless));
     }
 
     /// Whether `def` is a local from outside the constant being resolved. A generic
@@ -1107,6 +1151,7 @@ impl<'a> Resolver<'a> {
                     && let Some(variant) = self.variant_arg(path) =>
             {
                 self.names.set_type(id, variant);
+                self.note_import(self.names.def(variant).module);
             }
             TypeExpr::Named { path, args } => {
                 if let Some(def) = self.resolve_path(path, Expect::Type) {

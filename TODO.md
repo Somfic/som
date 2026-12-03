@@ -63,7 +63,6 @@ Infinite loops (10M-step budget, points at the running line), constant cycles (`
 
 ### Bugs
 
-- [ ] **Calling a function value doesn't work.** `f: fn(i64) -> i64` is accepted as a parameter type, but `f(x)` says "cannot find function `f`"; `(f)(x)` and `f.call(x)` fail too. Meanwhile the no-closures error tells you to "declare one with a name and pass that".
 - [ ] **Indexing a string literal contradicts indexing a string variable.** `s[1]` works on `let s = "abc"`, but `" "[0]` says "cannot index a string with `[]` … doesn't implement `Index`".
 - [ ] **A `}` inside interpolation ends it.** `"{@total(Sq { s: 4 })}"` fails, and the suggested fix (`{ s: 4} }`) is wrong.
 - [ ] **The suggested fix for a match guard is invalid.** `x if x == PLUS => …` suggests `x => if x == PLUS => …`, and causes 3 follow-on errors.
@@ -83,6 +82,13 @@ Rust users hit these first; give them the same treatment as `const` → `@const`
 - [ ] Match guards (`pat if cond`): no explanation that they don't exist.
 - [ ] `Vec::new` doesn't get the `List` hint that `Vec<T>` gets.
 - [ ] A string literal inside `"{…}"` ends the outer string; the error talks about braces instead of the quote. Suggest binding it to a variable.
+
+### Faded hints
+
+- [ ] The needless-cast hint is wrong in `example/life` (`main.som:66`): removing the faded ` as u32`
+      leaves `Random::new` with no overload that fits. A cast that picks an overload is needed.
+- [ ] Unused variants count being matched as used; Rust counts only being made. A variant only
+      matched is dead too, unless made by `as` from a number or by reflection.
 
 ### Diagnostic wording
 
@@ -347,7 +353,7 @@ matched to parameters by their enum: `Color<Linear>`.)
 
 ## Semicolons optional (2026-12-03)
 
-- [ ] A new line inside `( … )` or `[ … ]` still ends an expression: `(a⏎ - b)` reads `- b` as
+- [x] A new line inside `( … )` or `[ … ]` still ends an expression: `(a⏎ - b)` reads `- b` as
       a statement of its own and the `)` is missing. Line breaks should count only outside
       brackets (a `Context` flag cleared in `nested` for parentheses and brackets, not blocks).
 - [ ] A closure with a block body still takes its return type from its last line, as functions
