@@ -1,0 +1,19 @@
+// expect: exit 7
+
+/// `Green` alone is `Colour::Green`, the one variant of that name in scope; a variable of
+/// the same name still comes first.
+enum Colour { Red, Green }
+enum Size { Small, Large }
+
+fn size_of(c: Colour) -> Size = match c {
+    Red => Small,
+    Green => Large,
+}
+
+fn main() -> i32 {
+    let c = Green
+    let s = size_of(Red)
+    if c != Green || s != Small { return 1 }
+    let Large = 7
+    Large
+}

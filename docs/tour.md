@@ -248,7 +248,7 @@ println("{thin.area()}");
 
 ## 8. Enums and match
 
-An enum is one of its variants, and each variant can hold its own values. A `match` must handle every variant, and gives a value.
+An enum is one of its variants, and each variant can hold its own values. A `match` must handle every variant, and gives a value. A variant can be named without its enum, `Empty` for `Shape::Empty`, where no other enum in scope has one of that name.
 
 ```som
 use som::io;

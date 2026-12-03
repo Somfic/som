@@ -21,8 +21,10 @@ impl<'a> Resolver<'a> {
             });
             return None;
         }
-        let found = if path.segments.len() == 1 {
-            self.lookup(&path.segments[0].name, expect)
+        let found = if let [only] = &path.segments[..] {
+            // `W` alone, for `Key::W`: of the enums in scope, the one variant of that name.
+            (self.lookup(&only.name, expect))
+                .or_else(|| (expect == Expect::Value).then(|| self.only_variant(&only.name)).flatten())
         } else {
             self.lookup_qualified(path, expect)
         };
@@ -100,6 +102,24 @@ impl<'a> Resolver<'a> {
             .chain(self.modules.imports[self.cx.module].iter().copied())
             .chain(prelude);
         self.modules.with_reexports(direct).into_iter()
+    }
+
+    /// The variant `name` is of the one enum in scope that has one of that name: `W` of
+    /// `Key`. `None` if none has, or several do.
+    pub(crate) fn only_variant(&self, name: &str) -> Option<DefId> {
+        if !self.is_variant_name(name) {
+            return None;
+        }
+        let mut found = (self.visible_modules().collect::<Vec<_>>().into_iter())
+            .flat_map(|m| self.modules.items[m].values().copied().collect::<Vec<_>>())
+            .filter_map(|def| self.names.variant(def, name))
+            .collect::<Vec<_>>();
+        found.sort_unstable();
+        found.dedup();
+        match found[..] {
+            [variant] => Some(variant),
+            _ => None,
+        }
     }
 
     /// Whether `name` is a variant of an enum in a module visible here: `Less` of `Ordering`.

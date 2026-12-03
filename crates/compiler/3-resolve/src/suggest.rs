@@ -67,9 +67,37 @@ impl Resolver<'_> {
             _ => None,
         };
         foreign
+            .or_else(|| (expect == Expect::Value).then(|| self.variant_of_several(name, &change_to)).flatten())
             .or_else(|| self.method_hint(name, expect))
             .or_else(|| self.suggest_visible(name, expect, &change_to))
             .or_else(|| self.suggest_import(name, &span, expect, &change_to))
+    }
+
+    /// `Red` alone, where more than one enum in scope has a variant of that name: which.
+    fn variant_of_several(&self, name: &str, change_to: &dyn Fn(String) -> Vec<Fix>) -> Option<Hint> {
+        if !self.is_variant_name(name) {
+            return None;
+        }
+        let mut enums: Vec<String> = (self.visible_modules().collect::<Vec<_>>().into_iter())
+            .flat_map(|m| self.modules.items[m].values().copied().collect::<Vec<_>>())
+            .filter(|&def| self.names.variant(def, name).is_some())
+            .map(|def| self.names.def(def).name.to_string())
+            .collect();
+        enums.sort();
+        enums.dedup();
+        if enums.len() < 2 {
+            return None;
+        }
+        let written: Vec<String> = enums.iter().map(|e| format!("{e}::{name}")).collect();
+        let mut help = msg!["more than one enum has a variant ", code(name), ": "];
+        for (i, w) in written.iter().enumerate() {
+            if i > 0 {
+                help = msg![help, if i + 1 == written.len() { " or " } else { ", " }];
+            }
+            help = msg![help, code(w)];
+        }
+        let fixes = written.into_iter().flat_map(change_to).collect();
+        Some((help, fixes))
     }
 
     /// A close match among what the qualifier names: a module's items, or a struct's variants

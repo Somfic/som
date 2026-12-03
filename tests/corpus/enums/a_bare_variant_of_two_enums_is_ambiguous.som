@@ -1,0 +1,10 @@
+// expect: error UnboundVariable
+
+/// `Red` alone could be either enum's: it has to say which.
+enum Colour { Red, Green }
+enum Signal { Red, Go }
+
+fn main() -> i32 {
+    let c = Red
+    0
+}

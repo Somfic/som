@@ -1043,15 +1043,7 @@ impl<'a> Resolver<'a> {
                     return None;
                 }
                 // `Open` alone: of the enums in scope, the one variant of that name.
-                let mut found = (self.visible_modules().collect::<Vec<_>>().into_iter())
-                    .flat_map(|m| self.modules.items[m].values().copied().collect::<Vec<_>>())
-                    .filter_map(|def| self.names.variant(def, &name.name))
-                    .collect::<Vec<_>>();
-                found.dedup();
-                match found[..] {
-                    [variant] => Some(variant),
-                    _ => None,
-                }
+                self.only_variant(&name.name)
             }
             _ => {
                 if self.lookup_qualified(path, Expect::Type).is_some() {

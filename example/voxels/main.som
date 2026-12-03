@@ -7,18 +7,18 @@ use wgpu from "../../libs/wgpu"
 //
 // WASD flies, the mouse looks, Space and Shift go up and down.
 
-@const STEPS: i32 = 160
-@const SEA: f32 = 3.0
-@const SPEED: f32 = 12.0
-@const MOUSE_TURN: f32 = 0.003
+@const STEPS = 160
+@const SEA = 3.0
+@const SPEED = 12.0
+@const MOUSE_TURN = 0.003
+@const SUN: Vec3 = vec3(0.5, 0.8, 0.3).normalized
 
 /// Where the eye is and which way it looks.
 struct View {
-    pub eye: Vec3,
-    pub forward: Vec3,
-    pub right: Vec3,
-    pub up: Vec3,
-    pub sun: Vec3,
+    eye: Vec3,
+    forward: Vec3,
+    right: Vec3,
+    up: Vec3,
 }
 
 impl Copy for View {}
@@ -39,11 +39,15 @@ fn height(x: f32, z: f32) -> f32 {
     (4.0 + hills + bumps).floor()
 }
 
-/// Whether the cell at `c`, whole numbers, is ground, water or nothing: 2, 1 or 0.
-fn block(c: Vec3) -> i32 {
-    if c.y < height(c.x, c.z) { return 2 }
-    if c.y < SEA { return 1 }
-    0
+enum Block { Air, Water, Ground }
+
+impl Copy for Block {}
+
+/// What's in the cell at `c`, whole numbers.
+fn block(c: Vec3) -> Block {
+    if c.y < height(c.x, c.z) { return Ground }
+    if c.y < SEA { return Water }
+    Air
 }
 
 /// The first cell `dir` meets from `origin` that isn't empty, within `STEPS` cells.
@@ -55,9 +59,9 @@ fn march(origin: Vec3, dir: Vec3) -> Hit? {
     // How far along the ray the next cell boundary is, across each axis.
     let mut side = (step * (cell - origin) + step * 0.5 + 0.5) * delta
     let mut t = 0.0
-    let mut normal = vec3(0.0, 1.0, 0.0)
+    let mut normal = vec3(0, 1, 0)
     for _ in 0..STEPS {
-        if block(cell) != 0 {
+        if block(cell) != Air {
             return Hit { t, cell, normal }
         }
         // 1 on the axis whose boundary comes first, 0 on the others.
@@ -77,7 +81,7 @@ fn noise(c: Vec3) -> f32 = ((c.x * 12.9898 + c.y * 78.233 + c.z * 37.719).sin() 
 
 /// The colour of `cell`, seen on its face facing `normal`.
 fn material(c: Vec3, normal: Vec3) -> Color<Linear> {
-    if block(c) == 1 { return linear(0.1, 0.3, 0.6) }
+    if block(c) == Water { return linear(0.1, 0.3, 0.6) }
     let top = height(c.x, c.z) - 1.0
     let base = if c.y >= 9.0 {
         linear(0.95, 0.95, 0.97)
@@ -91,22 +95,22 @@ fn material(c: Vec3, normal: Vec3) -> Color<Linear> {
     base * (0.85 + 0.3 * noise(c))
 }
 
-fn trace(frag: gpu::Fragment, v: &View) -> Color<Translucent> {
+fn trace(frag: gpu::Fragment, v: &View) -> Color {
     let at = frag.centered * 0.8
     let dir = (v.forward + v.right * at.x + v.up * at.y).normalized
     let h = march(v.eye, dir)
     if !h {
-        return sky(dir).to_screen().with_alpha(1.0)
+        return sky(dir).to_screen()
     }
     let point = v.eye + dir * h.t
     // Sunlit unless another cell is between it and the sun.
-    let shadow = march(point + h.normal * 0.001, v.sun)
-    let lit = if shadow { 0.0 } else { h.normal.dot(v.sun).max(0.0) }
+    let shadow = march(point + h.normal * 0.001, SUN)
+    let lit = if shadow { 0.0 } else { h.normal.dot(SUN).max(0.0) }
     // Faces of each axis a little different, so edges show even in shade.
     let face = 0.8 + 0.2 * h.normal.y.abs() - 0.1 * h.normal.z.abs()
     let colour = material(h.cell, h.normal) * ((0.25 + 0.75 * lit) * face)
-    let fog = (h.t / STEPS as f32).pow(2.0).min(1.0)
-    colour.mix(sky(dir), fog).to_screen().with_alpha(1.0)
+    let fog = (h.t / STEPS).pow(2.0).min(1.0)
+    colour.mix(sky(dir), fog).to_screen()
 }
 
 fn main() {
@@ -118,24 +122,24 @@ fn main() {
     while gpu.frame() {
         let dt = gpu.frame_time()
         let turned = gpu.mouse_moved() * MOUSE_TURN
-        yaw = yaw + turned.x
+        yaw += turned.x
         pitch = (pitch - turned.y).clamp(-1.5, 1.5)
 
         let forward = vec3(pitch.cos() * yaw.sin(), pitch.sin(), -pitch.cos() * yaw.cos())
         let right = vec3(yaw.cos(), 0.0, yaw.sin())
         let up = right.cross(forward)
         let mut fly = vec3(0.0)
-        if gpu.held(wgpu::Key::W) { fly = fly + forward }
-        if gpu.held(wgpu::Key::S) { fly = fly - forward }
-        if gpu.held(wgpu::Key::D) { fly = fly + right }
-        if gpu.held(wgpu::Key::A) { fly = fly - right }
-        if gpu.held(wgpu::Key::Space) { fly = fly + vec3(0.0, 1.0, 0.0) }
-        if gpu.held(wgpu::Key::LeftShift) { fly = fly - vec3(0.0, 1.0, 0.0) }
+        if gpu.held(W) { fly += forward }
+        if gpu.held(S) { fly -= forward }
+        if gpu.held(D) { fly += right }
+        if gpu.held(A) { fly -= right }
+        if gpu.held(Space) { fly += vec3(0, 1, 0) }
+        if gpu.held(LeftShift) { fly -= vec3(0, 1, 0) }
         if fly.length > 0.0 {
-            eye = eye + fly.normalized * (SPEED * dt)
+            eye += fly.normalized * (SPEED * dt)
         }
 
-        let view = View { eye, forward, right, up, sun: vec3(0.5, 0.8, 0.3).normalized }
+        let view = View { eye, forward, right, up }
         gpu.fullscreen((frag) => trace(frag, &view))
         gpu.present()
     }
