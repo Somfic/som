@@ -1,0 +1,129 @@
+# Package registry
+
+*Status (2026-12-03): an idea, nothing built. Builds on `som api` and on separate
+compilation (`docs/compilation-units.md`).*
+
+Every package on the registry follows semver, and not because its author promises to:
+the version is computed from the package's API, and the registry checks it. Hosting is
+git repos and CI, no server of our own.
+
+## Versions are computed, not chosen
+
+`som release` diffs the public API of the new code against the last published version,
+as `som api` prints it, and picks the bump:
+
+- **patch**: the API is identical.
+- **minor**: the old API is contained in the new one; only additions.
+- **major**: anything else.
+
+An author may ask for a bigger bump than computed, never a smaller one. A version number
+is then a fact about the API: a patch means the API is byte-identical. Every package starts
+at 1.0.0; 0.x exists for APIs their authors don't trust, and with the bump computed it has
+nothing left to do.
+
+The registry recomputes the bump itself and refuses one that's too small: a client could
+be patched to lie.
+
+### What `som api` must show
+
+Anything a dependent can observe is part of the API, the inferred included, or a change
+to it slips through as a patch:
+
+- **Inferred error sets.** A new error breaks a caller matching every error: major.
+- **Contracts.** A stronger `@require`, or a weaker `@fact` or `@effect`, is major; the
+  other way round is minor. No other registry can check behaviour this far.
+- **Derives.** Dropping `@Copy` or `@Eq` is major.
+- **Enum variants.** A new one breaks exhaustive matches: major, unless the enum is
+  marked as open to new variants (something like `@nonexhaustive`).
+- **Trait methods.** A new one without a default is major.
+- **Blanket impls.** A new one upstream can collide with an impl downstream (orphan rule):
+  major.
+- Whether a function can run while compiling, and size or layout where those can be seen.
+
+### Additions must not break
+
+"Minor is additions only" holds only if adding something can never break a dependent.
+Rust accepts some breakage here, from glob imports and method ambiguity. som can rule it
+out in the language: no glob imports (or local names always win), and a fixed rule for
+an inherent method and a trait method with the same name.
+
+### What still slips through
+
+A behaviour change behind an unchanged API. Contracts catch part of it. The registry can
+also run the previous release's tests against the new code and, if they fail, suggest a
+major bump: a hint, not a proof.
+
+## Hosting: git repos all the way down
+
+Close to Julia's General registry, with ideas from Go modules.
+
+1. **Packages live in their authors' own git repos.** A version is a tag, but the
+   registry records the commit and a hash of the source tree, never just the tag: tags
+   can be moved or deleted.
+2. **The index is one git repo**, one append-only file per package. Each line has the
+   version, repo url, commit, tree hash, API hash and dependencies. Its history is an
+   audit log of every publish; signed commits make it tamper-evident, most of what Go's
+   checksum database gives.
+3. **Publishing is a pull request to the index**, opened by `som release`. CI on the
+   index repo checks it: clone at the commit and check the tree hash, run the front end
+   with the pinned compiler, diff the API against the previous version, check the bump,
+   names, licence and that the dependencies resolve. If it all passes, CI merges it.
+4. **Sources are mirrored**, so a deleted repo breaks nothing: on merge, CI pushes the
+   commit to a repo the registry owns (one per package, or a store of tarballs keyed by
+   tree hash). Clients fetch from the mirror and fall back to the author's repo. Versions
+   are yanked (no longer picked for new resolutions), never deleted.
+5. **Later: precompiled `.somlib`s per version and target**, built by the same CI. The API
+   hash can double as the interface key for separate compilation.
+
+### Resolving dependencies
+
+With semver guaranteed, minimal version selection (Go) is enough: take the lowest
+version every constraint allows. It's deterministic and needs no solver. Majors are
+separate packages and can be in one build together. The lock file records commit, tree
+hash and API hash.
+
+## It doesn't rebuild the world
+
+A publish costs about two front-end runs of one package; the packages depending on it
+are not touched.
+
+- **Only the front end.** `som api` needs parsing, name resolution and type checking; no
+  code generation, no C compiler.
+- **Dependencies come in as stored interfaces.** CI checks the package against the
+  interfaces its dependencies already have in the index, taking the lowest version each
+  constraint allows so the result doesn't depend on the day.
+- **A release never re-checks its dependents.** If B goes from 1.3 to 1.4, the registry
+  has shown its API only grew; everything that used 1.3 still checks.
+
+For that last one, **an API names other packages' items, never copies them in**: if A
+gives out `B::Foo`, A's API says "`Foo` from `b` ^1", not Foo's fields. The same for an
+error set holding B's errors: it says `B::Error`. Otherwise a minor release of B changes
+A's API without A publishing anything, and every release has to re-check everything
+downstream. This rule fixes the format of `som api`: decide it before anything else.
+
+Rough load: 1000 packages releasing weekly is about 150 publishes a day, each a clone
+and a few seconds of front end. Free CI minutes cover it.
+
+### What does grow
+
+- **The index repo.** A big git index gets slow to clone (crates.io moved away from
+  it). Git stays the source of truth; clients fetch single index files over plain HTTP,
+  only for the packages they resolve.
+- **Publishes at the same time.** One file per package means they rarely conflict; a
+  merge queue takes care of the rest. Two releases of one package: the second rebases
+  and diffs again.
+- **A new compiler changing the API format.** Each API is stored with its format
+  version. On a package's next publish its previous version's API is computed again,
+  once, with the new compiler; nothing is recomputed all at once.
+- **The expensive checks**, `.somlib`s for every target and running the previous
+  release's tests, run after the merge, never in the way of a publish. A failure marks
+  the version with a warning, or yanks it.
+
+## Open questions
+
+- Package names: flat (`chip8-core`) or under an owner (`lucas/chip8-core`)?
+- How `som api` is written down and versioned: text to diff, or a structured format with
+  its own diff?
+- Whether a breaking change can be marked to prompt a migration (Elm shows the diff when
+  the major bump is computed).
+- Pre-releases: are they allowed, and is their bump checked too?
