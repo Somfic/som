@@ -27,6 +27,7 @@ impl Parser<'_> {
     pub(super) fn parse_impl(&mut self) -> Option<Impl> {
         self.expect(TokenKind::Impl, "an impl block")?;
         let generics = self.parse_generics(false)?;
+        let generics = self.attribute_for_generics(generics);
         // `impl i32 { … }`: methods for a built-in type.
         if !self.at(TokenKind::Ident) {
             let ty = self.parse_type()?;
@@ -66,12 +67,15 @@ impl Parser<'_> {
     /// An impl block's `{ … }`, after its header.
     fn parse_impl_body(
         &mut self,
-        generics: Vec<Generic>,
+        mut generics: Vec<Generic>,
         trait_: Option<TraitRef>,
         target: Path,
         target_args: Vec<Id<TypeExpr>>,
         target_ty: Option<Id<TypeExpr>>,
     ) -> Option<Impl> {
+        self.check_attribute_impl(trait_.is_some() && target_ty.is_none(), &target);
+        self.parse_where_clause(&mut generics)?;
+        let (attribute, optional) = self.attribute_of_impl();
         self.expect(TokenKind::OpenBrace, "an impl block")?;
         let mut members = Members::default();
         self.ctx.impl_block = true;
@@ -133,6 +137,8 @@ impl Parser<'_> {
             consts: members.consts,
             uses: members.uses,
             close,
+            attribute,
+            optional,
         })
     }
 

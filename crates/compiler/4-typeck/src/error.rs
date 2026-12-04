@@ -76,8 +76,8 @@ pub enum TypeError {
         /// The trait the operands' type could implement to have the operator: `Add` for `+`;
         /// with the type parameter's name if it's one, which can require it instead.
         implement: Option<(&'static str, Option<String>)>,
-        /// The trait comes from fields, so marking the type `@Eq` gives it.
-        derivable: bool,
+        /// The attribute whose impls give the trait: marking the type `@Eq` gives it.
+        attribute: Option<String>,
         /// Writing the implementation, the mark, or the bound.
         fix: Option<Fix>,
         /// What the left operand's type does take on the right, through its implementations:
@@ -411,14 +411,9 @@ pub enum TypeError {
         /// Naming it `…_mut`.
         fix: Fix,
     },
-    /// `@Display` above a struct, where nothing says how to make one from fields.
-    NoDerive {
-        trait_: String,
-        ty: String,
-        span: Span,
-    },
-    /// `@Eq` above a struct with a field that isn't `Eq`.
+    /// `@Eq` above a struct with a field that isn't `Eq`, for an impl the attribute gives.
     DeriveUnmet {
+        attribute: String,
         trait_: String,
         /// What its fields need: the trait, or what its `@fields` implementation asks.
         needs: String,
@@ -884,7 +879,6 @@ impl TypeError {
             | TypeError::TypeAsValue { .. }
             | TypeError::InvalidValueParamType { .. } => types::diagnostic(self),
             TypeError::MissingTraitItem { .. }
-            | TypeError::NoDerive { .. }
             | TypeError::DeriveUnmet { .. }
             | TypeError::NotInTrait { .. }
             | TypeError::ImplSignatureMismatch { .. }

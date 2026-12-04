@@ -82,6 +82,7 @@ pub fn items_in_file<'a>(ast: &'a Ast, file: &str) -> Vec<&'a Item> {
             Item::Trait(id) => in_file(ast.traits.span(*id)),
             Item::Use(u) => in_file(&u.path.span()),
             Item::Alias(alias) => in_file(&alias.name.span),
+            Item::Attribute(a) => in_file(&a.name.span),
             Item::Const(id) => in_file(ast.consts.span(*id)),
         })
         .collect()

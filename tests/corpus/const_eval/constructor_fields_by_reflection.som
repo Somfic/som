@@ -10,9 +10,13 @@ trait Make {
 impl Make for i32 { fn make(n: i32) -> i32 = n; }
 impl Make for f32 { fn make(n: i32) -> f32 = n as f32 * 0.5; }
 
+attribute Make
+
 /// A struct marked `@Make`, of what's made from a number, is made from one: each field from it.
-impl<T: @fields Make> Make for T {
-    fn make(n: i32) -> T = T { @for f in T { f: Make::make(n), } };
+@for T in @attribute(Make) {
+    impl Make for T where T: @fields Make {
+        fn make(n: i32) -> T = T { @for f in T { f: Make::make(n), } };
+    }
 }
 
 @Make

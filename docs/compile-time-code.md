@@ -634,11 +634,14 @@ work. The standard library's swizzles are written so, every one a prop an editor
 
 The loops' own names have to be ones the elements aren't: `[r, g, b, a]` holds `a`.
 
-### 4.7c Implementations from fields: `@fields` and `@pub_fields`
+### 4.7c Attributes: impls for every marked type, `@fields` and `@pub_fields`
 
-**Done.** A trait can say how a struct or enum gets it from its fields, with a body written
-once, in som, by reflection, and a type takes it by naming the trait above itself, as Rust's
-`#[derive(…)]`:
+**Done.** An attribute is a name declared on its own, `attribute Eq`, which marks structs and
+enums, `@Eq` above one, as Java's annotations or Rust's `#[derive(…)]` do. An
+`@for T in @attribute(Eq) { … }` holds impls, each for every type marked with it: bodies written
+once, in som, by reflection. Attributes are kept apart from types and traits (a module's
+items hold `@Eq`), so `attribute Eq` and `trait Eq` share a name; one attribute can give
+several impls, or none (a plain marker), and anyone can declare their own.
 
 ```som
 @Copy @Eq @Hash
@@ -648,30 +651,42 @@ struct Point { x: i32, y: i32 }
 The standard library's `Copy` (an empty body), `Eq` and `Hash` are written this way:
 
 ```som
-impl<T: @fields Eq> Eq for T {
-    fn eq(&self, other: &T) -> bool = match self {
-        @for v in T {
-            v(mine) => match other {
-                v(theirs) => {
-                    @for f in v { if mine.f != theirs.f { return false } }
-                    true
+pub attribute Eq
+
+@for T in @attribute(Eq) {
+    impl Eq for T where T: @fields Eq {
+        fn eq(&self, other: &T) -> bool = match self {
+            @for v in T {
+                v(mine) => match other {
+                    v(theirs) => {
+                        @for f in v { if mine.f != theirs.f { return false } }
+                        true
+                    },
+                    _ => false,
                 },
-                _ => false,
-            },
+            }
         }
     }
 }
 ```
 
-- **Marked, not automatic.** The implementation is only a type's if `@Trait` is above it,
-  named as the trait is (`@Copy`, `@Count`), one rule for every trait, so a struct never
-  starts copying or comparing because of what's in it. A mark is checked where it's written:
-  a trait with no such implementation is `NoDerive`, and a field that doesn't have the trait
-  is `DeriveUnmet` (fields of a type parameter are left to each use). A mark goes above a
-  struct or an enum, nothing else. An enum whose variants hold nothing is no different:
-  `==` on it needs `@Eq` (it still copies unmarked). Using `==` on an unmarked type says to
-  mark it, with a fix that does. Parsed into `Struct::derives`, resolved to traits
-  (`Names::derives`), checked in `check_derives`, kept in `Impls::fields`.
+- **What's inside.** Only impls of a trait, for `T`, for now (free functions and constants
+  per type would need `@ident`, and a list of every marked type the whole program, see 4.8).
+  The parser makes each a blanket impl over `T` (`Impl::attribute`), its `where` bounds on
+  `T`; `where` also bounds an ordinary impl's parameters.
+- **Required or optional.** An impl whose `where` a marked type's fields can't meet, whatever
+  its type arguments, is an error at the mark, `DeriveUnmet` (fields of a type parameter are
+  left to each use, where `Pair<fn()>` simply isn't `Eq`). Inside `@if T: @fields Hash { … }`
+  the impls are optional (`Impl::optional`): bounded by the `@if`'s condition, and left out
+  for a type that doesn't meet it, rather than an error.
+- **Marked, not automatic.** A struct never starts copying or comparing because of what's in
+  it. A mark goes above a struct or an enum, nothing else, and names a declared attribute
+  (`UnknownAttribute` otherwise). An enum whose variants hold nothing is no different: `==` on
+  it needs `@Eq` (it still copies unmarked). Using `==` on an unmarked type says to mark it,
+  with the attribute whose required impl gives `Eq`, and a fix that does. Parsed into
+  `Struct::attributes`, resolved by `resolve_attribute` (`Names::attributes`,
+  `ImplDef::attribute`), checked in `check_derives`, kept in `Impls::fields` and
+  `ImplInfo::attribute`.
 - **The bound.** `T: @fields Trait` is on `T`'s fields, not `T`: the implementation is a
   marked struct's or enum's (every variant's fields) when each field's type has `Trait`, counting
   this implementation itself, a field's type parameters read as the type gives them
@@ -697,8 +712,9 @@ impl<T: @fields Eq> Eq for T {
 - **Hash** hashes the variant's index, then each field; `impl<T: Hash> Hash for &T` hashes
   what a reference refers to, since a binding of a field that doesn't copy is one.
 
-Anyone can write their own: `impl<T: @fields Count> Count for T { … }`, then `@Count` above
-a type (`traits/fields_bound_for_a_trait_of_your_own.som`).
+Anyone can write their own: `attribute Count` and `@for T in @attribute(Count) { impl Count
+for T where T: @fields Count { … } }`, then `@Count` above a type
+(`traits/fields_bound_for_a_trait_of_your_own.som`, `traits/attribute_gives_several_impls.som`).
 
 - **Making one.** Among a constructor's fields, `T { @for f in T { f: …, } }` writes `f: …,`
   for each field (a field given by name comes first, the reflection leaving it out). Over a
@@ -711,8 +727,9 @@ a type (`traits/fields_bound_for_a_trait_of_your_own.som`).
 A field of a type parameter has what the parameter's bounds give it (`Impls::param_bounds`),
 so in a function where `T: Eq`, a `Pair<T>` is `Eq` too. Arrays are `Eq` and `Hash` when their
 items are (the standard library's `impl<T: Eq, N: usize> Eq for [T; N]`), so a struct holding
-one is, `Vector` among them. A `@fields` bound anywhere but an implementation for every type's
-parameter is an error (`FieldsBoundMisplaced`).
+one is, `Vector` among them. A `@fields` bound anywhere but on the `T` of an impl inside an
+`@for … in @attribute(…)` is an error (`FieldsBoundMisplaced`), `impl<T: @fields Eq> Eq for T`
+written on its own among them.
 
 ### 4.8 Other things left for later
 

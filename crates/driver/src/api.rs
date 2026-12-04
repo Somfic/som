@@ -40,8 +40,8 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                     if ast.structs[*s].visibility == Visibility::Public
                         && !from_header(ast.structs.span(*s)) =>
                 {
+                    lines.extend(attribute_line(ast, *s));
                     lines.push(struct_line(ast, names, *s));
-                    lines.extend(derive_lines(ast, *s));
                 }
                 Item::Trait(t) if ast.traits[*t].visibility == Visibility::Public => {
                     lines.push(trait_text(ast, names, typed, *t));
@@ -54,6 +54,9 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                 }
                 Item::Alias(alias) if alias.visibility == Visibility::Public => {
                     lines.push(alias_line(ast, alias));
+                }
+                Item::Attribute(a) if a.visibility == Visibility::Public => {
+                    lines.push(format!("pub attribute {}", a.name));
                 }
                 Item::Use(used) if used.public => lines.push(format!("pub use {}", used.path)),
                 Item::Const(c)
@@ -120,8 +123,8 @@ fn seen_outside(ast: &Ast, names: &Names, def: Option<DefId>) -> bool {
 }
 
 /// `impl Eq for Point`, `impl Iterator<Item = u64> for Fib`, `impl Speak for Door<Open>`,
-/// `impl<T: @fields Eq> Eq for T`: a type has a trait, with what it needs of its parameters
-/// for it.
+/// `@for T in @attribute(Eq) { impl Eq for T where T: @fields Eq }`: a type has a trait, with
+/// what it needs of its parameters for it.
 fn impl_line(ast: &Ast, block: &som_ast::Impl) -> String {
     let Some((trait_, args)) = &block.trait_ else {
         unreachable!("only a trait's implementation is listed as a line")
@@ -134,6 +137,19 @@ fn impl_line(ast: &Ast, block: &som_ast::Impl) -> String {
         false => format!("{trait_}<{}>", args.join(", ")),
     };
     let target = target_text(ast, block, true);
+    if let Some(attribute) = &block.attribute
+        && let [param, ..] = &block.generics[..]
+    {
+        // `<T: @fields Eq>` read as `where T: @fields Eq`.
+        let bounded = generic_text(ast, param);
+        let bounds = (bounded.split_once(": ")).map(|(_, b)| format!(" where {}: {b}", param.name));
+        let generics = generics_text(ast, &block.generics[1..]);
+        return format!(
+            "@for {} in @attribute({attribute}) {{ impl{generics} {trait_} for {target}{} }}",
+            param.name,
+            bounds.unwrap_or_default()
+        );
+    }
     format!("impl{} {trait_} for {target}", generics_text(ast, &block.generics))
 }
 
@@ -175,12 +191,12 @@ fn alias_line(ast: &Ast, alias: &Alias) -> String {
     )
 }
 
-/// `@Copy @Eq` above a struct: `impl Copy for Tuple2<N0, N1, A, B>`, which its parameters
-/// have to meet as its fields do.
-fn derive_lines(ast: &Ast, s: Id<Struct>) -> impl Iterator<Item = String> + '_ {
-    let strukt = &ast.structs[s];
-    let target = format!("{}{}", strukt.name, param_names(&strukt.generics));
-    (strukt.derives.iter()).map(move |d| format!("impl {} for {target}", d.name))
+/// `@Copy @Eq`, above a struct marked with them: what its attributes' impls give it.
+fn attribute_line(ast: &Ast, s: Id<Struct>) -> Option<String> {
+    let marks: Vec<String> = (ast.structs[s].attributes.iter())
+        .map(|a| format!("@{}", a.name))
+        .collect();
+    (!marks.is_empty()).then(|| marks.join(" "))
 }
 
 /// Whether an item was read from a C header, `extern "c" from "stdio.h"`: C's, not the code's

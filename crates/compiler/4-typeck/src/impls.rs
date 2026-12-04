@@ -26,9 +26,13 @@ pub struct ImplInfo {
     /// `impl<C: Index> IterRef for C`: the traits a type has to have for it to be the
     /// type's. `None` for one written for a type.
     pub blanket: Option<Vec<DefId>>,
-    /// `impl<T: @fields Eq> Eq for T`: the traits each of a type's fields has to have, for a
-    /// struct's or enum's to be it.
+    /// `impl Eq for T where T: @fields Eq`: the traits each of a type's fields has to have,
+    /// for a struct's or enum's to be it.
     pub fields: Vec<DefId>,
+    /// In `@for T in @attribute(Eq)`: it's only for types marked with the attribute.
+    pub attribute: Option<DefId>,
+    /// Inside an `@if` there: a marked type whose fields don't meet `fields` goes without.
+    pub optional: bool,
     /// With `@pub_fields`: where it's written, from which only the fields seen count.
     pub seen_from: Option<Seer>,
 }
@@ -84,8 +88,8 @@ pub struct Fields {
     /// Where each of `types` is seen from.
     pub seen: Vec<Seen>,
     pub is_enum: bool,
-    /// The traits it's marked with, `@Copy @Eq`: the only `@fields` implementations it has.
-    pub derives: Vec<DefId>,
+    /// The attributes it's marked with, `@Copy @Eq`: the only `@for`s whose impls it has.
+    pub attributes: Vec<DefId>,
 }
 
 impl Impls {
@@ -252,34 +256,40 @@ fn find_impl_within(
                     || (lang == LangTrait::Enum && is_enum(impls, ty))
             }) || find_impl_within(impls, table, b, ty, &[], resolve, depth + 1).is_some()
         };
-        let meets = bounds.iter().all(|&b| has(b))
-            && (info.fields.is_empty()
-                || marked(impls, table, info.trait_, ty, resolve) && fields_have(
-                    impls,
-                    table,
-                    &info.fields,
-                    info.seen_from.as_ref(),
-                    ty,
-                    resolve,
-                    depth,
-                ));
+        // One for a marked type is for nothing else; a `@fields` bound outside an `@for` over an
+        // attribute is an error, and gives nothing.
+        let for_this = match info.attribute {
+            Some(attribute) => {
+                marked(impls, table, attribute, ty, resolve)
+                    && fields_have(
+                        impls,
+                        table,
+                        &info.fields,
+                        info.seen_from.as_ref(),
+                        ty,
+                        resolve,
+                        depth,
+                    )
+            }
+            None => info.fields.is_empty(),
+        };
+        let meets = for_this && bounds.iter().all(|&b| has(b));
         meets.then_some(found)
     })
 }
 
-/// Whether `ty`, a struct or an enum, is marked with `trait_`, `@Eq`: what a `@fields`
-/// implementation of it needs.
+/// Whether `ty`, a struct or an enum, is marked with `attribute`, `@Eq`.
 fn marked(
     impls: &Impls,
     table: &TypeTable,
-    trait_: Option<DefId>,
+    attribute: DefId,
     ty: TypeId,
     resolve: &dyn Fn(TypeId) -> TypeId,
 ) -> bool {
     let Ty::Struct(def, _) = table.get(resolve(ty)) else {
         return false;
     };
-    trait_.is_some_and(|t| impls.fields.get(def).is_some_and(|f| f.derives.contains(&t)))
+    (impls.fields.get(def)).is_some_and(|f| f.attributes.contains(&attribute))
 }
 
 /// Whether every field of `ty`, a struct or an enum (its every variant's), has each of `traits`: a field's

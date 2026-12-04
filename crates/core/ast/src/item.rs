@@ -11,6 +11,16 @@ pub enum Item {
     Trait(Id<Trait>),
     Alias(Alias),
     Const(Id<Const>),
+    Attribute(Attribute),
+}
+
+/// `attribute Eq`: a name to mark structs and enums with, `@Eq`, which the impls of an
+/// `@for T in @attribute(Eq)` are for. Named apart from types and traits.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+pub struct Attribute {
+    pub doc: Option<String>,
+    pub visibility: Visibility,
+    pub name: Ident,
 }
 
 /// Its value is made of literals, operators, casts, other constants and arrays or structs of
@@ -109,6 +119,11 @@ pub struct Impl {
     pub uses: Vec<MethodUse>,
     /// Where missing methods go.
     pub close: som_base::Span,
+    /// In `@for T in @attribute(Eq) { … }`: the attribute whose marked types it's for.
+    pub attribute: Option<Ident>,
+    /// Inside an `@if` there: left out for a type whose fields don't meet its bounds, rather
+    /// than an error.
+    pub optional: bool,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
@@ -315,8 +330,8 @@ pub struct Struct {
     /// `extern struct Sqlite3;`: only C sees inside. Its values are pointers to one, which
     /// som can pass around but not look into or create.
     pub handle: bool,
-    /// `@Copy @Eq` above it: the traits it takes from their `@fields` implementations.
-    pub derives: Vec<Ident>,
+    /// `@Copy @Eq` above it: the attributes it's marked with.
+    pub attributes: Vec<Ident>,
 }
 
 impl Struct {

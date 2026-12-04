@@ -1,0 +1,11 @@
+// expect: error UnknownAttribute
+
+/// `@Shown` names an attribute, declared `attribute Shown`, not the trait `Shown`.
+trait Shown {
+    fn shown(&self) -> i32;
+}
+
+@Shown
+struct Point { x: i32 }
+
+fn main() -> i32 = 0

@@ -423,10 +423,11 @@ impl Checker<'_> {
             .lang_trait()
             .map(|lang| self.operator_takes(lhs, lang))
             .unwrap_or_default();
-        let derivable = matches!(implement, Some((_, None)))
-            && (op.lang_trait())
-                .and_then(|lang| self.names.lang(lang))
-                .is_some_and(|t| self.derivable(t));
+        let attribute = (op.lang_trait())
+            .filter(|_| matches!(implement, Some((_, None))))
+            .and_then(|lang| self.names.lang(lang))
+            .and_then(|t| self.attribute_giving(t))
+            .map(|a| self.names.def(a).name.to_string());
         self.errors.push(TypeError::InvalidOperands {
             op: op.symbol().into(),
             lhs: self.describe(lhs),
@@ -434,7 +435,7 @@ impl Checker<'_> {
             span: self.ast.exprs.span(expr).clone(),
             optional,
             implement,
-            derivable,
+            attribute,
             fix,
             takes,
         });

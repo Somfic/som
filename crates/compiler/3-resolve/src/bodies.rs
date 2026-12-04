@@ -45,7 +45,7 @@ impl<'a> Resolver<'a> {
                 self.cx.type_params.clear();
                 self.resolve_const(&ast.consts[*id]);
             }
-            Item::Alias(_) | Item::Use(_) => {}
+            Item::Alias(_) | Item::Use(_) | Item::Attribute(_) => {}
         }
     }
 
@@ -144,11 +144,9 @@ impl<'a> Resolver<'a> {
             self.resolve_type(field.ty);
         }
         self.cx.type_params.clear();
-        // `@Copy`: the trait of that name.
-        for name in &strukt.derives {
-            let path = som_ast::Path { segments: vec![name.clone()] };
-            if let Some(def) = self.resolve_path(&path, Expect::Trait) {
-                self.names.push_derive(id, def);
+        for name in &strukt.attributes {
+            if let Some(def) = self.resolve_attribute(name) {
+                self.names.push_attribute(id, def);
             }
         }
     }

@@ -10,11 +10,15 @@ trait Count {
 impl Count for i32 { fn count(&self) -> i32 = 1; }
 impl Count for f32 { fn count(&self) -> i32 = 1; }
 
-impl<T: @fields Count> Count for T {
-    fn count(&self) -> i32 {
-        let mut n = 0;
-        @for f in T { n = n + self.f.count(); }
-        n
+attribute Count
+
+@for T in @attribute(Count) {
+    impl Count for T where T: @fields Count {
+        fn count(&self) -> i32 {
+            let mut n = 0;
+            @for f in T { n = n + self.f.count(); }
+            n
+        }
     }
 }
 

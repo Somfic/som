@@ -149,7 +149,7 @@ impl Checker<'_> {
             && self
                 .impls
                 .get(i)
-                .is_some_and(|info| !info.fields.is_empty())
+                .is_some_and(|info| info.attribute.is_some())
         {
             return;
         }

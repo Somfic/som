@@ -54,6 +54,7 @@ impl<'a> Resolver<'a> {
                     }
                     Item::Alias(alias) => self.collect_alias(alias, m),
                     Item::Const(id) => self.collect_const(*id, m),
+                    Item::Attribute(a) => self.collect_attribute(a, m),
                     Item::Use(_) => {}
                 }
             }
@@ -108,6 +109,19 @@ impl<'a> Resolver<'a> {
             .collect();
         self.names.add_alias(def, params);
         self.add_item(m, &alias.name, def);
+    }
+
+    /// Kept as `@Eq` among the module's items, apart from the trait `Eq`.
+    fn collect_attribute(&mut self, a: &'a som_ast::Attribute, m: ModuleId) {
+        let kind = DefKind::Attribute { visibility: a.visibility };
+        let def = self.define_at(&a.name, kind, m);
+        let key = som_lang::attribute_key(&a.name.name);
+        match self.modules.items[m].get(&key).copied() {
+            Some(previous) => self.duplicate(&a.name, previous),
+            None => {
+                self.modules.items[m].insert(key, def);
+            }
+        }
     }
 
     fn collect_const(&mut self, id: Id<som_ast::Const>, m: ModuleId) {
@@ -268,6 +282,7 @@ impl<'a> Resolver<'a> {
             .collect();
         let blanket = blanket_at.map(|at| params[at]);
         self.check_orphan(block, owner, trait_, blanket.is_some());
+        let attribute = (block.attribute.as_ref()).and_then(|a| self.resolve_attribute(a));
         self.names.add_impl(ImplDef {
             module: self.cx.module,
             item,
@@ -277,6 +292,8 @@ impl<'a> Resolver<'a> {
             methods: block.methods.clone(),
             types,
             blanket,
+            attribute,
+            optional: block.optional,
             uses: (block.uses.iter())
                 .flat_map(|u| u.names.iter().cloned())
                 .collect(),

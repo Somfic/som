@@ -1,0 +1,49 @@
+// expect: exit 0
+
+/// One attribute, several impls: `@Data` gives `Count` to a type whose fields all have it, and
+/// `Shown` too where they have that; inside the `@if`, a type whose fields don't is left
+/// without it rather than an error.
+trait Count {
+    pub fn count(&self) -> i32;
+}
+trait Shown {
+    pub fn shown(&self) -> i32;
+}
+
+impl Count for i32 { fn count(&self) -> i32 = 1; }
+impl Count for f32 { fn count(&self) -> i32 = 1; }
+impl Shown for i32 { fn shown(&self) -> i32 = 10; }
+
+attribute Data
+
+@for T in @attribute(Data) {
+    impl Count for T where T: @fields Count {
+        fn count(&self) -> i32 {
+            let mut n = 0;
+            @for f in T { n = n + self.f.count(); }
+            n
+        }
+    }
+    @if T: @fields Shown {
+        impl Shown for T {
+            fn shown(&self) -> i32 {
+                let mut n = 0;
+                @for f in T { n = n + self.f.shown(); }
+                n
+            }
+        }
+    }
+}
+
+@Data
+struct Ints { a: i32, b: i32 }
+@Data
+struct Mixed { a: i32, b: f32 }
+
+fn main() -> i32 {
+    let ints = Ints { a: 1, b: 2 };
+    if ints.count() != 2 || ints.shown() != 20 { return 1; }
+    let mixed = Mixed { a: 1, b: 2.0 };
+    if mixed.count() != 2 { return 2; }
+    0
+}

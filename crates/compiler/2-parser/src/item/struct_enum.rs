@@ -46,7 +46,7 @@ impl Parser<'_> {
             // A handle is just a pointer, so copying it copies nothing C owns.
             copy: handle,
             handle,
-            derives: wheres.derives,
+            attributes: wheres.attributes,
         };
         let close = span.clone();
         let id = self.ast.structs.alloc(s, span);
@@ -122,6 +122,8 @@ impl Parser<'_> {
             consts: Vec::new(),
             uses: Vec::new(),
             close,
+            attribute: None,
+            optional: false,
         }));
     }
 
@@ -343,7 +345,7 @@ impl Parser<'_> {
             variants: Some(variants),
             copy,
             handle: false,
-            derives: wheres.derives,
+            attributes: wheres.attributes,
         };
         let close = span.clone();
         let id = self.ast.structs.alloc(s, span);
@@ -413,6 +415,8 @@ impl Parser<'_> {
             consts: Vec::new(),
             uses: Vec::new(),
             close,
+            attribute: None,
+            optional: false,
         }));
     }
 

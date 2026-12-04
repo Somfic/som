@@ -101,8 +101,12 @@ pub trait Compare {
 /// `&` references are; a struct is if it implements this, and everything in it is too.
 pub trait Copy {}
 
+pub attribute Copy
+
 /// `@Copy` above a struct or enum: it copies, if everything in it does.
-impl<T: @fields Copy> Copy for T {}
+@for T in @attribute(Copy) {
+    impl Copy for T where T: @fields Copy {}
+}
 
 pub trait Sized {
     pub prop len: usize;
@@ -146,24 +150,28 @@ pub trait Eq {
     fn eq(self: &Self, other: &Self) -> bool;
 }
 
+pub attribute Eq
+
 /// A struct or enum whose fields can all be compared can be too: equal if it's the same
 /// variant, and each field is. A type that implements `Eq` itself is compared its own way.
-impl<T: @fields Eq> Eq for T {
-    fn eq(&self, other: &T) -> bool = match self {
-        @for v in T {
-            v(mine) => match other {
-                v(theirs) => {
-                    @for f in v {
-                        if mine.f != theirs.f {
-                            return false;
+@for T in @attribute(Eq) {
+    impl Eq for T where T: @fields Eq {
+        fn eq(&self, other: &T) -> bool = match self {
+            @for v in T {
+                v(mine) => match other {
+                    v(theirs) => {
+                        @for f in v {
+                            if mine.f != theirs.f {
+                                return false;
+                            }
                         }
-                    }
-                    true
+                        true
+                    },
+                    _ => false,
                 },
-                _ => false,
-            },
-        }
-    };
+            }
+        };
+    }
 }
 
 /// What `T: enum` bounds by: every enum has it, built in, and nothing else does.

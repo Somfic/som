@@ -57,6 +57,13 @@ pub enum ResolveError {
         help: Option<Message>,
         fixes: Vec<Fix>,
     },
+    /// `@Eqq` above a struct, or `@attribute(Eqq)`: no `attribute Eqq` is in scope.
+    UnknownAttribute {
+        name: String,
+        span: Span,
+        help: Option<Message>,
+        fixes: Vec<Fix>,
+    },
     /// `f(x: 1)`: only a variant's values are given by name; a function's go by position.
     NamedArguments { name: String, span: Span },
     DuplicateDefinition {
@@ -133,6 +140,12 @@ impl ResolveError {
                 help,
                 fixes,
             } => ("trait", ty(name), span, help, fixes),
+            ResolveError::UnknownAttribute {
+                name,
+                span,
+                help,
+                fixes,
+            } => ("attribute", code(format!("@{name}")), span, help, fixes),
             ResolveError::NotVisible { name, span, hidden } => {
                 return crate::visibility::diagnostic(name, span, hidden);
             }

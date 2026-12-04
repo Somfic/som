@@ -79,6 +79,7 @@ impl Dumper<'_> {
             Item::Extern(block) => self.extern_block(block),
             Item::Impl(block) => self.impl_block(block),
             Item::Trait(id) => self.trait_(*id),
+            Item::Attribute(a) => self.line(format!("attribute {}", a.name)),
         }
     }
 
@@ -129,6 +130,10 @@ impl Dumper<'_> {
         let header = match &block.trait_ {
             Some((name, _)) => format!("impl {name} for {}", block.target),
             None => format!("impl {}", block.target),
+        };
+        let header = match &block.attribute {
+            Some(attribute) => format!("{header} (each @{attribute})"),
+            None => header,
         };
         self.node(header, |d| {
             for (name, ty) in &block.types {

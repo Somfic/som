@@ -367,7 +367,7 @@ impl Parser<'_> {
     }
 
     /// `Hash`, or a trait given arguments: `Call<&I::Item, bool>`.
-    fn parse_bound(&mut self) -> Option<Bound> {
+    pub(super) fn parse_bound(&mut self) -> Option<Bound> {
         let start = self.current_span();
         // `@fields Eq`: a bound on each field.
         let on = match () {

@@ -1,0 +1,24 @@
+// expect: error
+
+/// An impl inside `@if T: @fields Shown` is left out for a type whose fields aren't all
+/// `Shown`: the type doesn't have it.
+trait Shown {
+    pub fn shown(&self) -> i32;
+}
+
+impl Shown for i32 { fn shown(&self) -> i32 = 10; }
+
+attribute Data
+
+@for T in @attribute(Data) {
+    @if T: @fields Shown {
+        impl Shown for T {
+            fn shown(&self) -> i32 = 0;
+        }
+    }
+}
+
+@Data
+struct Mixed { a: i32, b: f32 }
+
+fn main() -> i32 = Mixed { a: 1, b: 2.0 }.shown()

@@ -19,6 +19,7 @@ named_enum! {
         Leaves = "@leaves",
         Fields = "@fields",
         PubFields = "@pub_fields",
+        Attribute = "@attribute",
         Ident = "@ident",
         CType = "@c_type",
     }
@@ -84,10 +85,17 @@ impl Builtin {
                  `@name(f)` is `\"camera.pos\"`. What a shader's uniforms are set from."
             }
             Builtin::Fields => {
-                "In an implementation for every type, `impl<T: @fields Eq> Eq for T`: a bound on \
-                 `T`'s fields. It's a struct's or enum's implementation when every field's type \
-                 has the trait (a raw pointer or a reference never does), unless the type has \
-                 one of its own. The body goes through the fields with `@for f in T`."
+                "In `@for T in @attribute(Eq) { impl Eq for T where T: @fields Eq { … } }`: \
+                 a bound on `T`'s fields. It's a marked struct's or enum's implementation when \
+                 every field's type has the trait (a raw pointer or a reference never does), \
+                 unless the type has one of its own. The body goes through the fields with \
+                 `@for f in T`."
+            }
+            Builtin::Attribute => {
+                "`@for T in @attribute(Eq) { impl Eq for T { … } }`: the impls inside are \
+                 for each struct or enum marked `@Eq`, wherever it's written. One whose `where` \
+                 its fields can't meet is an error at the mark; inside `@if T: @fields Hash { … }` \
+                 it's left out instead."
             }
             Builtin::PubFields => {
                 "Like `@fields`, but only the fields seen from where the implementation is \

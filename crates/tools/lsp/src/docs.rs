@@ -50,6 +50,7 @@ pub(crate) fn describe(a: &Analysis, def: DefId) -> String {
             format!("type parameter {}", d.name)
         }
         DefKind::Trait(t) => trait_text(a, *t),
+        DefKind::Attribute { .. } => format!("attribute {}", d.name),
         DefKind::AssocType { .. } | DefKind::ImplType { .. } => format!("type {}", d.name),
         DefKind::Alias { ty } => {
             let params: Vec<&str> = (a.names.alias_params(def).iter())

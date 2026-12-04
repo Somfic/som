@@ -1,0 +1,13 @@
+// expect: error FieldsBoundMisplaced
+
+/// A `@fields` bound is for the impls of an `@for` over an attribute's types; an impl for
+/// every type written on its own has no marked types to be for.
+trait Count {
+    fn count(&self) -> i32;
+}
+
+impl<T: @fields Count> Count for T {
+    fn count(&self) -> i32 = 0;
+}
+
+fn main() {}

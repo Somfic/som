@@ -1,5 +1,6 @@
 //! Items: what a file declares, and the loose statements of an implicit `fn main()`.
 
+mod attribute;
 mod attrs;
 mod externs;
 mod func;
@@ -28,6 +29,7 @@ impl Parser<'_> {
         self.at_where()
             || ITEM_KEYWORDS.contains(&self.peek_nth(at))
             || self.at_const(at)
+            || self.at_attribute(at)
             || self.at_check(at)
             || self.foreign_fn(at)
             || self.c_style_fn(at)
@@ -38,7 +40,9 @@ impl Parser<'_> {
     /// of an implicit `fn main()`.
     pub(crate) fn parse_program(&mut self) {
         while !self.at_eof() {
-            if self.at_item_for(false) {
+            if self.at_attribute_for() {
+                self.parse_attribute_for();
+            } else if self.at_item_for(false) {
                 self.expand_for();
             } else if self.at_item_if() {
                 self.parse_item_if();
@@ -84,6 +88,9 @@ impl Parser<'_> {
                 self.parse_const().map(Item::Const)
             }
             TokenKind::Builtin if self.at_check(0) => self.parse_check().map(Item::Const),
+            TokenKind::Ident if self.at_attribute(0) => {
+                self.parse_attribute().map(Item::Attribute)
+            }
             _ => unreachable!("caller checks at_item"),
         };
         match item {
@@ -126,6 +133,10 @@ impl Parser<'_> {
         let mut value = None;
         while !self.at_eof() {
             // Items may be interleaved with the statements.
+            if self.at_attribute_for() {
+                self.parse_attribute_for();
+                continue;
+            }
             if self.at_item_for(false) {
                 self.expand_for();
                 continue;

@@ -55,6 +55,7 @@ pub fn access(ast: &Ast, names: &Names, def: DefId) -> Option<Access> {
         // As visible as the enum.
         DefKind::Variant { strukt, .. } => item(ast.structs[strukt].visibility),
         DefKind::Trait(t) => item(ast.traits[t].visibility),
+        DefKind::Attribute { visibility } => item(visibility),
         DefKind::Const(c) => Some(Access {
             visibility: ast.consts[c].visibility,
             // One in an impl block is its type's, as a method is.

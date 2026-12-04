@@ -145,7 +145,7 @@ while window.frame() {
     let nn = byte2 as Value
     let nnn = (byte1 as u16 << 8 | byte2) as MemoryAddress
 
-    let instruction = match (nibbles[0], nibbles[1], nibbles[2], nibbles[3]) {
+    let instruction: Instruction = match (nibbles[0], nibbles[1], nibbles[2], nibbles[3]) {
       (0x0, 0x0, 0xE, 0x0) => Instruction::ClearScreen,
       (0x1, ..) => Instruction::Jump(nnn),
       (0xB, ..) => Instruction::JumpWithOffset(nnn, if JUMP_OFFSET_USES_X { x } else { 0 }),

@@ -10,57 +10,65 @@ use crate::ty::{Ty, TypeId};
 use crate::unify::VarKind;
 
 impl Checker<'_> {
-    /// `@Eq` above a struct: there's a `@fields` implementation of `Eq`, and each field has
-    /// what it asks of fields. A field written in terms of the type's parameters is only
-    /// known where the type is used, and checked there.
+    /// `@Eq` above a struct: each field has what the attribute's impls ask of fields, those
+    /// inside an `@if` aside. A field written in terms of the type's parameters is only known
+    /// where the type is used, and checked there.
     pub(super) fn check_derives(&mut self) {
         for (id, s) in self.own_structs() {
-            for name in &s.derives {
-                let Some(&trait_) = (self.names.derives(id).iter())
-                    .find(|&&t| self.names.def(t).name == name.name)
-                else {
+            for &attribute in self.names.attributes(id) {
+                let attribute_name = &self.names.def(attribute).name;
+                let Some(name) = s.attributes.iter().find(|a| a.name == *attribute_name) else {
                     continue;
                 };
-                let trait_name = self.names.def(trait_).name.to_string();
-                let derive = (self.impls.list.iter())
-                    .map(|(_, info)| info)
-                    .find(|info| info.trait_ == Some(trait_) && !info.fields.is_empty())
-                    .cloned();
-                let Some(derive) = derive else {
-                    self.errors.push(TypeError::NoDerive {
-                        trait_: trait_name,
-                        ty: s.name.name.to_string(),
-                        span: name.span.clone(),
-                    });
-                    continue;
-                };
-                let seen = (self.impls.fields.get(&self.names.strukt(id)))
-                    .map(|f| f.seen.clone())
-                    .unwrap_or_default();
-                let fields = s.fields.iter().chain(s.payload());
-                for (i, (field, &field_ty)) in fields.zip(&self.records.structs[id]).enumerate() {
-                    // With `@pub_fields`, a field it doesn't see doesn't count.
-                    let unseen = (derive.seen_from.as_ref())
-                        .is_some_and(|seer| seen.get(i).is_some_and(|s| !s.by(seer)));
-                    if unseen || self.mentions_param(field_ty) {
-                        continue;
-                    }
-                    let lacking = (derive.fields.iter())
-                        .find(|&&t| !impls::field_has_trait(&self.impls, &self.u.table, t, field_ty));
-                    if let Some(&lacking) = lacking {
-                        self.errors.push(TypeError::DeriveUnmet {
-                            trait_: trait_name.clone(),
-                            needs: self.names.def(lacking).name.to_string(),
-                            field: field.name.name.to_string(),
-                            field_ty: self.describe(field_ty),
-                            span: name.span.clone(),
-                            field_span: self.ast.types.span(field.ty).clone(),
-                        });
+                let required: Vec<ImplInfo> = (self.impls.iter())
+                    .filter(|info| info.attribute == Some(attribute) && !info.optional)
+                    .cloned()
+                    .collect();
+                for derive in required {
+                    if self.check_derive(id, s, name, &derive) {
                         break;
                     }
                 }
             }
         }
+    }
+
+    /// Whether a field of struct `id` lacks what `derive` asks of fields, said at the mark.
+    fn check_derive(
+        &mut self,
+        id: Id<som_ast::Struct>,
+        s: &som_ast::Struct,
+        name: &som_ast::Ident,
+        derive: &ImplInfo,
+    ) -> bool {
+        let seen = (self.impls.fields.get(&self.names.strukt(id)))
+            .map(|f| f.seen.clone())
+            .unwrap_or_default();
+        let fields = s.fields.iter().chain(s.payload());
+        for (i, (field, &field_ty)) in fields.zip(&self.records.structs[id]).enumerate() {
+            // With `@pub_fields`, a field it doesn't see doesn't count.
+            let unseen = (derive.seen_from.as_ref())
+                .is_some_and(|seer| seen.get(i).is_some_and(|s| !s.by(seer)));
+            if unseen || self.mentions_param(field_ty) {
+                continue;
+            }
+            let lacking = (derive.fields.iter())
+                .find(|&&t| !impls::field_has_trait(&self.impls, &self.u.table, t, field_ty));
+            if let Some(&lacking) = lacking {
+                let trait_ = derive.trait_.map(|t| self.names.def(t).name.to_string());
+                self.errors.push(TypeError::DeriveUnmet {
+                    attribute: name.name.to_string(),
+                    trait_: trait_.unwrap_or_default(),
+                    needs: self.names.def(lacking).name.to_string(),
+                    field: field.name.name.to_string(),
+                    field_ty: self.describe(field_ty),
+                    span: name.span.clone(),
+                    field_span: self.ast.types.span(field.ty).clone(),
+                });
+                return true;
+            }
+        }
+        false
     }
 
     /// Whether `ty` is written in terms of a type parameter anywhere inside it.
@@ -96,7 +104,7 @@ impl Checker<'_> {
                 types: self.records.structs[id].clone(),
                 seen,
                 is_enum: s.is_enum(),
-                derives: self.names.derives(id).to_vec(),
+                attributes: self.names.attributes(id).to_vec(),
             };
             self.impls.fields.insert(self.names.strukt(id), fields);
         }
@@ -110,13 +118,17 @@ impl Checker<'_> {
                 self.impls.copy_structs.insert(self.names.strukt(s));
             }
         }
-        // A `@fields` bound is only for the parameter an implementation for every type is for.
-        let blanket: Vec<DefId> = self.names.impls.iter().filter_map(|i| i.blanket).collect();
+        // A `@fields` bound is only for the type an `@for` over an attribute's impls are for.
+        let blanket: Vec<DefId> = (self.names.impls.iter())
+            .filter(|i| i.attribute.is_some())
+            .filter_map(|i| i.blanket)
+            .collect();
         // Each method's copy of it too: its own first parameters are its impl block's.
         let names = self.names;
         let copy_of_blanket = |param: DefId| match names.def(param).kind {
             DefKind::TypeParam { func, .. } => names
                 .impl_of(func)
+                .filter(|&i| names.impls[i].attribute.is_some())
                 .and_then(|i| names.impls[i].blanket)
                 .is_some_and(|b| names.def(b).name == names.def(param).name),
             _ => false,
@@ -244,6 +256,8 @@ impl Checker<'_> {
                         module: self.names.impls[index].module,
                         file: block.close.source.identifier().to_string(),
                     }),
+                attribute: self.names.impls[index].attribute,
+                optional: self.names.impls[index].optional,
             };
         }
     }
@@ -679,7 +693,7 @@ impl Checker<'_> {
     /// theirs: `Adapters` for `I: Iterator`, through `impl<I: Iterator> Adapters for I`.
     fn blanket_traits_of(&self, param: DefId) -> Vec<DefId> {
         (self.impls.iter())
-            .filter(|info| info.fields.is_empty())
+            .filter(|info| info.attribute.is_none())
             .filter_map(|info| {
                 let bounds = info.blanket.as_ref()?;
                 let trait_ = info.trait_?;

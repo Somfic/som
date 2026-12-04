@@ -32,6 +32,16 @@ pub(crate) struct Context {
     /// a line's missing `;` is noted in `foreign_semicolons`, for the body's fix.
     pub foreign_depth: usize,
     pub foreign_semicolons: Vec<Span>,
+    /// In `@for T in @attribute(Eq) { … }`: what its impls are for.
+    pub attribute_for: Option<AttributeFor>,
+}
+
+/// `@for T in @attribute(Eq)`, and inside an `@if T: @fields Hash` there, its bounds.
+#[derive(Clone)]
+pub(crate) struct AttributeFor {
+    pub param: som_ast::Ident,
+    pub attribute: som_ast::Ident,
+    pub optional: Option<Vec<som_ast::Bound>>,
 }
 
 /// `@require` conditions and `@test` read, for the function after them, with the
@@ -48,7 +58,7 @@ pub(crate) struct PendingWheres {
     /// `@vertex` or `@fragment`.
     pub stage: Option<som_lang::Stage>,
     /// `@Copy`, `@Eq`, above a struct or enum.
-    pub derives: Vec<som_ast::Ident>,
+    pub attributes: Vec<som_ast::Ident>,
     pub doc: Option<String>,
     pub start: Option<Span>,
 }
@@ -61,7 +71,7 @@ impl PendingWheres {
             && self.always.is_empty()
             && !self.test
             && self.stage.is_none()
-            && self.derives.is_empty()
+            && self.attributes.is_empty()
     }
 }
 

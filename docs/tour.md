@@ -249,7 +249,7 @@ let thin = Rect { w, h }
 println("{thin.area()}")
 ```
 
-A struct moves and doesn't compare until it says so: a trait's name above it gives it that trait from its fields, if each of them has it. A trait can be given this way when it has an `impl<T: @fields Trait> Trait for T` that goes through the fields, which anyone can write.
+A struct moves and doesn't compare until it says so: an attribute above it, `@Eq`, gives it the impls written for every type marked with that attribute, here `Eq` from its fields, if each of them has it. Anyone can declare an attribute, `attribute Count`, and write its impls in an `@for T in @attribute(Count) { impl Count for T where T: @fields Count { … } }` that goes through the fields.
 
 ```som
 @Copy @Eq @Hash

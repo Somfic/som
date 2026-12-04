@@ -72,6 +72,8 @@ pub enum DefKind {
     Local(Id<Stmt>),
     /// `@const W = 60;`: a value known while compiling.
     Const(Id<som_ast::Const>),
+    /// `attribute Eq`: a name structs and enums are marked with, `@Eq`.
+    Attribute { visibility: som_ast::Visibility },
     /// A variable declared by an `out name` argument.
     Out(Id<Expr>),
     /// `result` in function `func`'s `@fact`: what it gives.
@@ -158,6 +160,10 @@ pub struct ImplDef {
     /// `impl<C: Index> IterRef for C`: the parameter it's for, any type meeting its bounds.
     /// A type's own implementation of the trait comes before it.
     pub blanket: Option<DefId>,
+    /// In `@for T in @attribute(Eq)`: the attribute; it's only for types marked with it.
+    pub attribute: Option<DefId>,
+    /// Inside an `@if` there: left out where its bounds aren't met, rather than an error.
+    pub optional: bool,
     /// A distinct type's `pub use Vec3::{mix, clamp};`: the methods it has of the type it's
     /// made like.
     pub uses: Vec<som_ast::Ident>,
@@ -202,7 +208,7 @@ pub struct Names {
     expr_aliases: HashMap<Id<Expr>, DefId>,
     struct_params: PerId<Struct, Vec<DefId>>,
     /// `@Copy @Eq` above a struct or enum: the traits it's marked with.
-    derives: PerId<Struct, Vec<DefId>>,
+    attributes: PerId<Struct, Vec<DefId>>,
     structs: PerId<Struct, Option<DefId>>,
     /// `(struct, method name)` → the method, for `impl` blocks.
     #[units(by_value)]
@@ -336,7 +342,7 @@ impl Names {
             alias_params: HashMap::new(),
             expr_aliases: HashMap::new(),
             struct_params: PerId::default(),
-            derives: PerId::default(),
+            attributes: PerId::default(),
             structs: PerId::default(),
             methods: HashMap::new(),
             props: HashMap::new(),
@@ -386,7 +392,7 @@ impl Names {
             self.type_params.grow(unit, ast.funcs.slots(unit));
             self.consts.grow(unit, ast.consts.slots(unit));
             self.struct_params.grow(unit, ast.structs.slots(unit));
-            self.derives.grow(unit, ast.structs.slots(unit));
+            self.attributes.grow(unit, ast.structs.slots(unit));
             self.structs.grow(unit, ast.structs.slots(unit));
             self.variants.grow(unit, ast.structs.slots(unit));
             self.traits.grow(unit, ast.traits.slots(unit));
@@ -606,14 +612,14 @@ impl Names {
         self.expr_aliases.get(&expr).copied()
     }
 
-    pub(crate) fn push_derive(&mut self, s: Id<Struct>, def: DefId) {
-        self.derives.get_mut(s).push(def);
+    pub(crate) fn push_attribute(&mut self, s: Id<Struct>, def: DefId) {
+        self.attributes.get_mut(s).push(def);
     }
 
-    /// The traits a struct or enum is marked with, `@Copy @Eq`: taken from their `@fields`
-    /// implementations.
-    pub fn derives(&self, s: Id<Struct>) -> &[DefId] {
-        &self.derives[s]
+    /// The attributes a struct or enum is marked with, `@Copy @Eq`: the impls of an `@for`
+    /// over each are its.
+    pub fn attributes(&self, s: Id<Struct>) -> &[DefId] {
+        &self.attributes[s]
     }
 
     pub(crate) fn push_struct_param(&mut self, s: Id<Struct>, def: DefId) {

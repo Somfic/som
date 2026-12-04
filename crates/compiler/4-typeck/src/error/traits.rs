@@ -6,34 +6,30 @@ use super::TypeError;
 
 pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
     match error {
-        TypeError::NoDerive { trait_, ty, span } => Diagnostic::error(msg![
-            code(format!("@{trait_}")),
-            " needs a way to make one from fields"
-        ])
-        .with_label(Label::primary(span.clone(), msg![code(trait_.clone()), " has no ", code("@fields"), " implementation"]))
-        .with_hint(msg![
-            "write ",
-            code(format!("impl {trait_} for {ty}")),
-            ", or one for every type marked with it: ",
-            code(format!("impl<T: @fields {trait_}> {trait_} for T {{ … }}"))
-        ]),
         TypeError::DeriveUnmet {
+            attribute,
             trait_,
             needs,
             field,
             field_ty,
             span,
             field_span,
-        } => Diagnostic::error(msg![
-            code(format!("@{trait_}")),
-            " needs every field to be ",
-            code(needs.clone())
-        ])
-        .with_label(Label::primary(span.clone(), msg!["asked for here"]))
-        .with_label(Label::secondary(
-            field_span.clone(),
-            msg![code(field.clone()), " is ", field_ty.clone(), ", which isn't"],
-        )),
+        } => {
+            let d = Diagnostic::error(msg![
+                code(format!("@{attribute}")),
+                " needs every field to be ",
+                code(needs.clone())
+            ])
+            .with_label(Label::primary(span.clone(), msg!["asked for here"]))
+            .with_label(Label::secondary(
+                field_span.clone(),
+                msg![code(field.clone()), " is ", field_ty.clone(), ", which isn't"],
+            ));
+            match attribute == trait_ {
+                true => d,
+                false => d.with_hint(msg!["for its ", code(format!("impl {trait_}"))]),
+            }
+        }
         TypeError::MissingTraitItem {
             missing,
             trait_,

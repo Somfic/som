@@ -69,7 +69,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             span,
             optional,
             implement,
-            derivable,
+            attribute,
             fix,
             takes,
         } => {
@@ -104,11 +104,11 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                             ", require it: ",
                             code(format!("{param}: {trait_}"))
                         ]),
-                        None if *derivable => d.with_hint(msg![
+                        None if let Some(attribute) = attribute => d.with_hint(msg![
                             "to give it ",
                             code(op),
                             " from its fields, mark it ",
-                            code(format!("@{trait_}")),
+                            code(format!("@{attribute}")),
                             ", or implement ",
                             code(*trait_),
                             " for it"
@@ -321,12 +321,12 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         TypeError::FieldsBoundMisplaced { name, span } => Diagnostic::error(msg![
             "a bound on ",
             code(name),
-            "'s fields is only for an implementation for every type"
+            "'s fields is only for the impls of an attribute's types"
         ])
         .with_label(Label::primary(span.clone(), "bound here"))
         .with_hint(msg![
-            "write it on the parameter the implementation is for: ",
-            code("impl<T: @fields Eq> Eq for T"),
+            "write the impl for each type marked with an attribute: ",
+            code("@for T in @attribute(Eq) { impl Eq for T where T: @fields Eq { … } }"),
             "; elsewhere, bound the type itself, ",
             code(format!("{name}: Eq"))
         ]),

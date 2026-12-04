@@ -22,7 +22,8 @@ fn help(error: &ResolveError) -> Option<String> {
         | ResolveError::UnknownFunction { help, .. }
         | ResolveError::UnknownStruct { help, .. }
         | ResolveError::UnknownType { help, .. }
-        | ResolveError::UnknownTrait { help, .. } => help.as_ref().map(|h| h.plain()),
+        | ResolveError::UnknownTrait { help, .. }
+        | ResolveError::UnknownAttribute { help, .. } => help.as_ref().map(|h| h.plain()),
         ResolveError::DuplicateDefinition { .. }
         | ResolveError::NotALoop { .. }
         | ResolveError::MethodsOnType { .. }

@@ -55,6 +55,35 @@ impl<'a> Resolver<'a> {
         Some(def)
     }
 
+    /// The attribute `@name` names here, reporting an error if there's none.
+    pub(crate) fn resolve_attribute(&mut self, name: &Ident) -> Option<DefId> {
+        let key = som_lang::attribute_key(&name.name);
+        let found = (self.visible_modules()).find_map(|m| self.modules.items[m].get(&key).copied());
+        let Some(def) = found else {
+            self.errors.push(ResolveError::UnknownAttribute {
+                name: name.name.to_string(),
+                span: name.span.clone(),
+                help: Some(msg!["an attribute is declared ", code(format!("attribute {}", name.name))]),
+                fixes: Vec::new(),
+            });
+            return None;
+        };
+        self.note_import(self.names.def(def).module);
+        let viewer = visibility::Viewer {
+            module: Some(self.cx.module),
+            file: name.span.source.identifier(),
+            owner: self.cx.owner,
+        };
+        if let Some(hidden) = visibility::hidden(self.ast, &self.names, def, viewer) {
+            self.errors.push(ResolveError::NotVisible {
+                name: format!("@{}", name.name),
+                span: name.span.clone(),
+                hidden,
+            });
+        }
+        Some(def)
+    }
+
     /// The variable `name` names here, innermost first: a local, parameter or binding.
     pub(crate) fn local(&self, name: &str) -> Option<DefId> {
         (self.cx.scopes.iter().rev()).find_map(|scope| scope.get(name).copied())

@@ -40,6 +40,14 @@ pub(crate) fn document_symbols(a: &Analysis, file: &str) -> Vec<DocumentSymbol> 
                     Some(methods),
                 ));
             }
+            Item::Attribute(attribute) => symbols.push(symbol(
+                format!("@{}", attribute.name.name),
+                None,
+                SymbolKind::KEY,
+                &attribute.name.span,
+                &attribute.name.span,
+                None,
+            )),
             Item::Alias(alias) => {
                 let span = alias.name.span.merge(ast.types.span(alias.ty));
                 symbols.push(symbol(

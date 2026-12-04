@@ -121,9 +121,13 @@ impl<T> Room for gpu::Atomic<T> {
     fn room(gpu: &mut Gpu, len: usize) -> gpu::Atomic<T> = gpu.atomics(len);
 }
 
+pub attribute Room
+
 /// A struct of buffers and atomics marked `@Room`: each field made as its type is.
-impl<T: @fields Room> Room for T {
-    fn room(gpu: &mut Gpu, len: usize) -> T = T { @for f in T { f: Room::room(gpu, len), } };
+@for T in @attribute(Room) {
+    impl Room for T where T: @fields Room {
+        fn room(gpu: &mut Gpu, len: usize) -> T = T { @for f in T { f: Room::room(gpu, len), } };
+    }
 }
 
 /// What `gpu.clear(&mut what)` makes 0 again: a `Buffer` or an `Atomic`, or a struct of them.
@@ -143,11 +147,15 @@ impl<T> Clear for gpu::Atomic<T> {
     }
 }
 
+pub attribute Clear
+
 /// A struct of buffers and atomics marked `@Clear`: each field.
-impl<T: @fields Clear> Clear for T {
-    fn clear(&mut self, gpu: &mut Gpu) {
-        @for f in T {
-            self.f.clear(gpu);
+@for T in @attribute(Clear) {
+    impl Clear for T where T: @fields Clear {
+        fn clear(&mut self, gpu: &mut Gpu) {
+            @for f in T {
+                self.f.clear(gpu);
+            }
         }
     }
 }

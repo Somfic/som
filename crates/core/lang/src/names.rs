@@ -38,3 +38,12 @@ pub fn is_std_module(name: &str) -> bool {
             .strip_prefix(PRELUDE_MODULE)
             .is_some_and(|rest| rest.starts_with("::"))
 }
+/// `attribute Eq`: read as a keyword only where an item starts and a name follows.
+pub const ATTRIBUTE_KEYWORD: &str = "attribute";
+/// `impl Eq for T where T: @fields Eq`: read as a keyword only after an impl's target.
+pub const WHERE_KEYWORD: &str = "where";
+/// What a name is kept under among a module's items when it names an attribute, apart
+/// from types and traits: `@Eq`.
+pub fn attribute_key(name: &str) -> Box<str> {
+    format!("@{name}").into()
+}

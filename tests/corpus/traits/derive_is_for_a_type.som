@@ -1,6 +1,6 @@
 // expect: error
 
-/// A trait's name above a function says nothing: it's for a struct or an enum.
+/// An attribute above a function says nothing: it marks a struct or an enum.
 @Copy
 fn f() {}
 
