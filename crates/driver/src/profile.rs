@@ -12,6 +12,10 @@ pub struct Profile {
     pub timing: u64,
     /// Where the trace for <https://ui.perfetto.dev> went.
     pub trace: Option<PathBuf>,
+    /// The frames the program showed, if it said, and from the end of the first to the end of
+    /// the last.
+    pub frames: u64,
+    pub frames_took: u64,
     pub functions: Vec<Function>,
     /// The call tree: each function as called by way of one path of calls, parents first.
     pub nodes: Vec<Node>,
@@ -46,10 +50,33 @@ pub struct Node {
 pub struct Pass {
     /// Where its shader is written: `main.som:12`, and its name if it isn't a closure.
     pub name: String,
+    /// Those timed, how long they took in all, and the threads that ran them, those whose
+    /// number is known.
     pub passes: u64,
     pub total: u64,
-    /// That ran them all, those whose number is known.
     pub threads: u64,
+    /// All it ran, timed or not (not every pass's time comes back), and their threads.
+    pub ran: u64,
+    pub all_threads: u64,
+    /// What each of its threads is: `pixel`, `element`, or just `thread` if it's not known.
+    pub each: String,
+    /// What kind of shader it is: `fragment`, `compute`, `vertex`, or just `shader` if it's not
+    /// known.
+    pub stage: String,
+    /// What its shader counted it ran, in them all: calls and loops.
+    pub tallies: Vec<Tally>,
+}
+
+/// How many times a shader ran a function, or went round a loop.
+#[derive(Debug)]
+pub struct Tally {
+    /// A loop, not a call.
+    pub looped: bool,
+    /// The function, or the one the loop is in.
+    pub function: String,
+    /// Where it is: `main.som:12`.
+    pub place: String,
+    pub count: u64,
 }
 
 impl Profile {
@@ -66,6 +93,7 @@ impl Profile {
             match fields[0] {
                 "whole" => (profile.whole, profile.timing) = (n(1)?, n(2)?),
                 "trace" => profile.trace = Some(PathBuf::from(fields.get(1)?)),
+                "frames" => (profile.frames, profile.frames_took) = (n(1)?, n(2)?),
                 "site" => profile.functions.push(Function {
                     calls: n(1)?,
                     own: n(2)?,
@@ -85,8 +113,26 @@ impl Profile {
                     passes: n(1)?,
                     total: n(2)?,
                     threads: n(3)?,
-                    name: fields.get(4)?.to_string(),
+                    ran: n(4)?,
+                    all_threads: n(5)?,
+                    each: fields.get(6)?.to_string(),
+                    stage: fields.get(7)?.to_string(),
+                    name: fields.get(8)?.to_string(),
+                    tallies: Vec::new(),
                 }),
+                // `fn radiance main.som:150`, or `loop radiance main.som:160`: the shader's before.
+                "count" => {
+                    let words: Vec<&str> = fields.get(2)?.split(' ').collect();
+                    let [kind, function @ .., place] = &words[..] else {
+                        return None;
+                    };
+                    profile.passes.last_mut()?.tallies.push(Tally {
+                        looped: *kind == "loop",
+                        function: function.join(" "),
+                        place: place.to_string(),
+                        count: n(1)?,
+                    });
+                }
                 _ => {}
             }
         }
@@ -109,6 +155,11 @@ impl Profile {
             0 => self.whole.saturating_sub(self.timing),
             calls => calls,
         }
+    }
+
+    /// How long a frame took, on average: if the program showed two or more.
+    pub fn frame_time(&self) -> Option<u64> {
+        (self.frames >= 2).then(|| self.frames_took / (self.frames - 1))
     }
 
     /// Each node's children, by node.
@@ -156,18 +207,27 @@ mod tests {
 
     #[test]
     fn parses_and_folds() {
-        let text = "whole\t5000000\t1000\ntrace\t/tmp/profile.json\n\
+        let text = "whole\t5000000\t1000\ntrace\t/tmp/profile.json\nframes\t5\t4000000\n\
                     site\t1\t1000000\t5000000\tsom\tmain\tmain.som:1\n\
                     site\t3\t4000000\t4000000\tc\tdraw\tmain.som:9\n\
                     node\t0\t0\t1\t1000000\t5000000\n\
                     node\t1\t1\t3\t4000000\t4000000\n\
-                    gpu\t2\t300\t2048\tmain.som:20\n";
+                    gpu\t2\t300\t2048\t3\t3072\tpixel\tfragment\tmain.som:20\n\
+                    count\t2048\tfn shade main.som:20\n\
+                    count\t9000\tloop Map::get<u32, f32> map.som:7\n";
         let profile = Profile::parse(text).unwrap();
         assert_eq!(profile.work(), 5000000);
+        assert_eq!(profile.frame_time(), Some(1000000));
         assert_eq!(profile.roots(), vec![0]);
         assert_eq!(profile.children()[0], vec![1]);
         assert_eq!(profile.passes[0].name, "main.som:20");
         assert_eq!(profile.passes[0].threads, 2048);
+        assert_eq!((profile.passes[0].ran, profile.passes[0].all_threads), (3, 3072));
+        assert_eq!(profile.passes[0].each, "pixel");
+        assert_eq!(profile.passes[0].stage, "fragment");
+        let tallies = &profile.passes[0].tallies;
+        assert!(!tallies[0].looped && tallies[0].function == "shade" && tallies[0].count == 2048);
+        assert!(tallies[1].looped && tallies[1].function == "Map::get<u32, f32>" && tallies[1].place == "map.som:7");
         assert!(!profile.functions[0].c && profile.functions[1].c);
         assert_eq!(profile.folded(), "main 1000\nmain;draw 4000\n");
     }

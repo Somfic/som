@@ -197,6 +197,7 @@ impl<'a> Lowerer<'a> {
             library: ast_func.library.clone(),
             is_entry,
             variadic: ast_func.variadic,
+            prop: ast_func.prop,
         });
         let each_uniform = self.names.lang_func(som_lang::LangFunc::EachUniform) == Some(def);
         if let (true, [uniforms, set]) = (each_uniform, &type_args[..]) {
@@ -424,6 +425,7 @@ pub(super) fn internal_function(
         library: None,
         is_entry: false,
         variadic: false,
+        prop: false,
     }
 }
 

@@ -30,3 +30,4 @@ som_shader = { path = "../compiler/shader" }
 
 [dev-dependencies]
 tempfile = "3"
+som_term = { path = "../tools/term" }

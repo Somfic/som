@@ -74,7 +74,7 @@ pub fn run_case(path: &str) {
         (Expect::Ok, Ok(_)) => {}
         (Expect::Exit(expected), Ok(checked)) => {
             let c = som_driver::emit_c(&checked)
-                .unwrap_or_else(|e| panic!("build failed:\n{}", e.to_diagnostic()));
+                .unwrap_or_else(|e| panic!("build failed:\n{}", som_term::plain(&e.to_diagnostic())));
             let cache = cache::Cache::open();
             let key = cache.as_ref().map(|_| cache::key(&checked, &c));
             let cached = (cache.as_ref().zip(key.as_deref())).and_then(|(cache, key)| cache.get(key));
@@ -136,7 +136,7 @@ fn library(options: &som_driver::Options) -> Option<&'static som_driver::Library
 fn build_and_run(checked: &som_driver::Checked, c: String) -> i32 {
     let dir = tempfile::tempdir().unwrap();
     let exe = som_driver::build_c(checked, c, &dir.path().join("program"), &Default::default())
-        .unwrap_or_else(|e| panic!("build failed:\n{}", e.to_diagnostic()));
+        .unwrap_or_else(|e| panic!("build failed:\n{}", som_term::plain(&e.to_diagnostic())));
     let status = som_driver::run(checked, &exe, &[]).expect("could not start the program");
     status.code().expect("program was killed by a signal")
 }
@@ -144,7 +144,7 @@ fn build_and_run(checked: &som_driver::Checked, c: String) -> i32 {
 fn describe(errors: &[Error]) -> String {
     errors
         .iter()
-        .map(|e| format!("{}", e.to_diagnostic()))
+        .map(|e| som_term::plain(&e.to_diagnostic()))
         .collect::<Vec<_>>()
         .join("\n")
 }

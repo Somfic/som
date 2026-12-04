@@ -70,7 +70,7 @@ fn an_unknown_built_in_in_an_at_for_is_the_only_error() {
     let analysis = analyze(&program_root(&file), &Options::default());
     assert_eq!(analysis.errors.len(), 1, "{:?}", analysis.errors);
     assert!(
-        format!("{}", analysis.errors[0].to_diagnostic()).contains("unknown built-in"),
+        analysis.errors[0].to_diagnostic().message.plain().contains("unknown built-in"),
         "{:?}",
         analysis.errors
     );

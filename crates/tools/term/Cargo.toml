@@ -1,0 +1,10 @@
+[package]
+name = "som_term"
+version = "0.1.0"
+edition = "2024"
+description = "What the tools show in a terminal: diagnostics, tables and bars, in the theme's colours"
+
+[dependencies]
+som_base = { path = "../../core/base" }
+owo-colors = "4.2.3"
+terminal_size = "0.4"

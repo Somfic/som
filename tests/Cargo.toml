@@ -7,6 +7,7 @@ description = "Runs every program in tests/corpus through the compiler"
 
 [dependencies]
 som_driver = { path = "../crates/driver" }
+som_term = { path = "../crates/tools/term" }
 tempfile = "3"
 # To cap the run's memory, `setrlimit`.
 libc = "0.2"

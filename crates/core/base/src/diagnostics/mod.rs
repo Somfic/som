@@ -1,4 +1,3 @@
-use owo_colors::OwoColorize;
 use std::fmt::Display;
 use std::sync::Arc;
 
@@ -6,12 +5,10 @@ use crate::message::Message;
 use crate::{Source, Span};
 
 mod palette;
-mod render;
 mod text;
 
 pub use palette::*;
-pub use render::{Highlighter, RenderOptions};
-pub use text::{closest_match, edit_distance, pascal_case, snake_case, strip_ansi};
+pub use text::{closest_match, edit_distance, pascal_case, snake_case};
 
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
@@ -121,32 +118,21 @@ pub enum Severity {
 }
 
 impl Severity {
-    fn color(&self) -> Rgb {
+    /// `error`, `warning`, or what happened, `built`.
+    pub fn name(&self) -> &'static str {
         match self {
-            Severity::Error => RED,
-            Severity::Warning => YELLOW,
-            Severity::Note | Severity::Hint => BLUE,
-            Severity::Success(_) => GREEN,
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+            Severity::Note => "note",
+            Severity::Hint => "hint",
+            Severity::Success(what) => what,
         }
     }
 }
 
 impl Display for Severity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let c = self.color();
-        write!(
-            f,
-            "{}",
-            match self {
-                Severity::Error => "error",
-                Severity::Warning => "warning",
-                Severity::Note => "note",
-                Severity::Hint => "hint",
-                Severity::Success(what) => what,
-            }
-            .truecolor(c.0, c.1, c.2)
-            .bold()
-        )
+        f.write_str(self.name())
     }
 }
 

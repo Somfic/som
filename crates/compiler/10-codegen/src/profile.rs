@@ -71,8 +71,13 @@ typedef struct { uint32_t site, parent, child, sibling, active; uint64_t calls, 
 typedef struct { uint32_t site, depth; uint64_t start, length; } som_profile_event;
 #define SOM_PROFILE_GPU 0x80000000u
 #define SOM_PROFILE_MAX_GPU 64
-/// A shader's passes: named by where it's written.
-typedef struct { char* name; uint64_t passes, total, threads; } som_profile_pass;
+/// A shader's passes: named by where it's written. Those timed, how long they took and by how
+/// many threads, what each thread is (`pixel`, `element`) and what kind of shader it is (`fragment`,
+/// `compute`); and all it ran, timed or not, by how
+/// many. With what it counted, if it did:
+/// the calls and loops it ran, and what each counter counts.
+typedef struct { char* name; const char* each; const char* stage; uint64_t passes, total, threads, ran, all_threads; uint64_t* tallies; char** tallied; uint32_t tally_count; } som_profile_pass;
+#define SOM_PROFILE_MAX_TALLIES 64
 static som_profile_pass som_profile_passes[SOM_PROFILE_MAX_GPU];
 static uint32_t som_profile_pass_count;
 
@@ -94,6 +99,9 @@ static uint32_t som_profile_depth;
 static som_profile_event* som_profile_events;
 static uint32_t som_profile_event_count;
 static uint64_t som_profile_began;
+/// The frames the program showed, if it says (see `som_profile_frame_shown`), and when the
+/// first and last ended.
+static uint64_t som_profile_frames, som_profile_first_frame, som_profile_last_frame;
 /// What timing a call adds to the call itself, and to the one making it: taken off each.
 static uint64_t som_profile_cost_inside, som_profile_cost_outside;
 
@@ -147,10 +155,16 @@ static void som_profile_leave(uint32_t site) {
     }
 }
 
-/// A pass of the shader whose WGSL is `wgsl`, run by `threads` threads (0 if it isn't known),
-/// from `start` to `end` by the GPU's clock: `first` by it is `sent` by this one.
-void som_profile_gpu(uint8_t* wgsl, uint64_t threads, uint64_t sent, uint64_t first, uint64_t start, uint64_t end) {
-    // Its name: its first line, `// main.som:144`, without the `// `.
+/// A frame of the program's shown: its passes on the GPU are told per frame too.
+void som_profile_frame_shown(void) {
+    uint64_t now = som_profile_now();
+    if (som_profile_frames++ == 0) som_profile_first_frame = now;
+    som_profile_last_frame = now;
+}
+
+/// The shader whose WGSL is `wgsl`, by its number among those seen: its name is its first
+/// line, `// main.som:144`, without the `// `. `SOM_PROFILE_MAX_GPU` once there's no room.
+static uint32_t som_profile_pass_of(uint8_t* wgsl) {
     const char* line = (const char*)wgsl;
     if (line[0] == '/' && line[1] == '/') line += 2;
     while (*line == ' ') line++;
@@ -161,24 +175,96 @@ void som_profile_gpu(uint8_t* wgsl, uint64_t threads, uint64_t sent, uint64_t fi
         const char* name = som_profile_passes[at].name;
         unsigned long i = 0;
         while (i < n && name[i] == line[i]) i++;
-        if (i == n && name[n] == 0) break;
+        if (i == n && name[n] == 0) return at;
     }
-    if (at == som_profile_pass_count) {
-        if (at >= SOM_PROFILE_MAX_GPU) return;
-        char* name = __builtin_malloc(n + 1);
-        for (unsigned long i = 0; i < n; i++) name[i] = line[i];
-        name[n] = 0;
-        som_profile_passes[som_profile_pass_count++] = (som_profile_pass){ name, 0, 0, 0 };
+    if (at >= SOM_PROFILE_MAX_GPU) return SOM_PROFILE_MAX_GPU;
+    char* name = __builtin_malloc(n + 1);
+    for (unsigned long i = 0; i < n; i++) name[i] = line[i];
+    name[n] = 0;
+    // What each of its threads is, `// each: pixel`, and what kind of shader it is,
+    // `// stage: fragment`, among the comments at the top.
+    const char* each = "thread";
+    const char* stage = "shader";
+    for (const char* at = (const char*)wgsl; at[0] == '/' && at[1] == '/';) {
+        static const char said[] = "// each: ";
+        unsigned long i = 0;
+        while (said[i] && at[i] == said[i]) i++;
+        if (!said[i]) {
+            if (at[i] == 'p') each = "pixel";
+            else if (at[i] == 'e') each = "element";
+        }
+        static const char staged[] = "// stage: ";
+        i = 0;
+        while (staged[i] && at[i] == staged[i]) i++;
+        if (!staged[i]) {
+            if (at[i] == 'f') stage = "fragment";
+            else if (at[i] == 'c') stage = "compute";
+            else if (at[i] == 'v') stage = "vertex";
+        }
+        while (*at && *at != '\n') at++;
+        if (*at) at++;
     }
+    som_profile_passes[som_profile_pass_count++] = (som_profile_pass){ name, each, stage, 0, 0, 0, 0, 0, 0, 0, 0 };
+    return at;
+}
+
+/// A pass of the shader whose WGSL is `wgsl`, run by `threads` threads (0 if it isn't known),
+/// from `start` to `end` by the GPU's clock: `first` by it is `sent` by this one.
+void som_profile_gpu(uint8_t* wgsl, uint64_t threads, uint64_t sent, uint64_t first, uint64_t start, uint64_t end) {
+    uint32_t at = som_profile_pass_of(wgsl);
+    if (at == SOM_PROFILE_MAX_GPU) return;
     uint64_t length = end > start ? end - start : 0;
     som_profile_passes[at].passes++;
     som_profile_passes[at].total += length;
     som_profile_passes[at].threads += threads;
+    som_profile_passes[at].ran++;
+    som_profile_passes[at].all_threads += threads;
     if (som_profile_event_count < SOM_PROFILE_MAX_EVENTS && sent >= som_profile_began) {
         uint64_t when = sent - som_profile_began + (start > first ? start - first : 0);
         som_profile_events[som_profile_event_count++] =
             (som_profile_event){ at | SOM_PROFILE_GPU, 0, when, length };
     }
+}
+
+/// A pass of the shader whose WGSL is `wgsl`, by `threads` threads, that wasn't timed: counted
+/// still, so what one takes is told per frame.
+void som_profile_gpu_untimed(uint8_t* wgsl, uint64_t threads) {
+    uint32_t at = som_profile_pass_of(wgsl);
+    if (at == SOM_PROFILE_MAX_GPU) return;
+    som_profile_passes[at].ran++;
+    som_profile_passes[at].all_threads += threads;
+}
+
+/// What the shader whose WGSL is `wgsl` counted since it last said, from `tallies[at]` on:
+/// the calls and loops it ran, each counter's said at the top of its WGSL, a line for each,
+/// `// count: fn radiance main.som:150`.
+void som_profile_gpu_tallies(uint8_t* wgsl, void* counted, uint64_t at) {
+    uint32_t* tallies = counted;
+    uint32_t pass = som_profile_pass_of(wgsl);
+    if (pass == SOM_PROFILE_MAX_GPU) return;
+    som_profile_pass* p = &som_profile_passes[pass];
+    if (!p->tallies) {
+        p->tallies = __builtin_calloc(SOM_PROFILE_MAX_TALLIES, sizeof(uint64_t));
+        p->tallied = __builtin_calloc(SOM_PROFILE_MAX_TALLIES, sizeof(char*));
+        static const char said[] = "// count: ";
+        const unsigned long prefix = sizeof said - 1;
+        // The comments at the top, until the code.
+        for (const char* line = (const char*)wgsl; line[0] == '/' && line[1] == '/';) {
+            unsigned long n = 0;
+            while (line[n] && line[n] != '\n') n++;
+            unsigned long i = 0;
+            while (i < prefix && i < n && line[i] == said[i]) i++;
+            if (i == prefix && p->tally_count < SOM_PROFILE_MAX_TALLIES) {
+                char* label = __builtin_malloc(n - prefix + 1);
+                for (unsigned long j = prefix; j < n; j++) label[j - prefix] = line[j];
+                label[n - prefix] = 0;
+                p->tallied[p->tally_count++] = label;
+            }
+            line += n;
+            if (*line) line++;
+        }
+    }
+    for (uint32_t k = 0; k < p->tally_count; k++) p->tallies[k] += tallies[at + k];
 }
 
 static void som_profile_print(const char* text) {
@@ -239,7 +325,7 @@ static const char* som_profile_trace(void) {
 
 /// What was measured, for `som run` to show, to `path`: a line for each thing, its fields
 /// apart by tabs, names last. Nodes are numbered from 1 in the order they're in, and a parent
-/// of 0 is the root.
+/// of 0 is the root. What a shader counted follows the shader, a line for each counter.
 static int som_profile_write_report(const char* path, uint64_t whole, uint64_t timing, const char* trace) {
     void* file = som_profile_fopen(path, "w");
     if (!file) return 0;
@@ -247,6 +333,11 @@ static int som_profile_write_report(const char* path, uint64_t whole, uint64_t t
     som_profile_snprintf(line, sizeof line, "whole\t%llu\t%llu\n",
         (unsigned long long)whole, (unsigned long long)timing);
     som_profile_fputs(line, file);
+    if (som_profile_frames > 0) {
+        som_profile_snprintf(line, sizeof line, "frames\t%llu\t%llu\n", (unsigned long long)som_profile_frames,
+            (unsigned long long)(som_profile_last_frame - som_profile_first_frame));
+        som_profile_fputs(line, file);
+    }
     if (trace) {
         som_profile_fputs("trace\t", file);
         som_profile_fputs(trace, file);
@@ -272,11 +363,18 @@ static int som_profile_write_report(const char* path, uint64_t whole, uint64_t t
     }
     for (uint32_t i = 0; i < som_profile_pass_count; i++) {
         som_profile_pass* p = &som_profile_passes[i];
-        som_profile_snprintf(line, sizeof line, "gpu\t%llu\t%llu\t%llu\t",
-            (unsigned long long)p->passes, (unsigned long long)p->total, (unsigned long long)p->threads);
+        som_profile_snprintf(line, sizeof line, "gpu\t%llu\t%llu\t%llu\t%llu\t%llu\t%s\t%s\t",
+            (unsigned long long)p->passes, (unsigned long long)p->total, (unsigned long long)p->threads,
+            (unsigned long long)p->ran, (unsigned long long)p->all_threads, p->each, p->stage);
         som_profile_fputs(line, file);
         som_profile_fputs(p->name, file);
         som_profile_fputs("\n", file);
+        for (uint32_t k = 0; k < p->tally_count; k++) {
+            som_profile_snprintf(line, sizeof line, "count\t%llu\t", (unsigned long long)p->tallies[k]);
+            som_profile_fputs(line, file);
+            som_profile_fputs(p->tallied[k], file);
+            som_profile_fputs("\n", file);
+        }
     }
     som_profile_fclose(file);
     return 1;
@@ -386,6 +484,10 @@ static void som_profile_start(uint32_t count, uint32_t c_count, const char* cons
 }
 "#;
 
+/// What every name of the runtime starts with: no function of the program's is given one that
+/// does, though `som::profile::frame` would be `som_profile_frame` otherwise.
+pub(crate) const PREFIX: &str = "som_profile_";
+
 /// What the body of a function is emitted as, when its name goes to the wrapper.
 pub(crate) const BODY_SUFFIX: &str = "__body";
 
@@ -416,7 +518,7 @@ impl Emitter<'_> {
         let mut sites: HashMap<String, usize> = HashMap::new();
         for (id, func) in self.cpu_funcs() {
             let Some(link) = &func.link_name else { continue };
-            if func.variadic || link.starts_with("som_profile_") {
+            if func.variadic || link.starts_with(PREFIX) {
                 continue;
             }
             let symbol = self.func_name(id).to_string();

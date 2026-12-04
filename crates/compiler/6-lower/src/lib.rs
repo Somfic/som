@@ -179,11 +179,13 @@ struct Lowerer<'a> {
 
 impl<'a> Lowerer<'a> {
     fn new(ast: &'a Ast, names: &'a Names, typed: &'a Typed) -> Self {
+        let mut mir = Mir::new(typed.lowering_table());
+        mir.profiling = ast.profiling;
         Lowerer {
             ast,
             names,
             typed,
-            mir: Mir::new(typed.lowering_table()),
+            mir,
             instances: HashMap::new(),
             gpu: false,
             other_instances: HashMap::new(),

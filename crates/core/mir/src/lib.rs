@@ -61,6 +61,8 @@ pub struct Mir {
     /// Of each type of a shader's uniforms, those `each_uniform` can't give the host, with no
     /// `From<&T> for Uniform`: by name, `width`, or `camera.pos`, and type. The shader says so.
     pub unset_uniforms: HashMap<TypeId, Vec<(String, TypeId)>>,
+    /// Built with `--profile`: shaders count the calls and loops they run too.
+    pub profiling: bool,
     struct_index: HashMap<(DefId, Vec<TypeId>), usize>,
 }
 
@@ -85,6 +87,7 @@ impl Mir {
             dyns: HashSet::new(),
             dyn_types: Vec::new(),
             unset_uniforms: HashMap::new(),
+            profiling: false,
             struct_index: HashMap::new(),
         }
     }
@@ -237,6 +240,8 @@ pub struct Function {
     pub library: Option<PathBuf>,
     pub is_entry: bool,
     pub variadic: bool,
+    /// `prop len: usize`, read as `list.len`: in a shader, not counted as a call with `--profile`.
+    pub prop: bool,
 }
 
 pub struct Body {

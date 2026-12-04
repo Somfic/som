@@ -1137,6 +1137,7 @@ dependencies = [
  "som_driver",
  "som_lang",
  "som_lsp",
+ "som_term",
  "tempfile",
 ]
 
@@ -1202,6 +1203,7 @@ dependencies = [
  "libc",
  "naga",
  "som_driver",
+ "som_term",
  "tempfile",
 ]
 
@@ -1227,6 +1229,7 @@ dependencies = [
  "som_prove",
  "som_resolve",
  "som_shader",
+ "som_term",
  "som_typeck",
  "tempfile",
 ]
@@ -1341,6 +1344,15 @@ dependencies = [
  "som_base",
  "som_lang",
  "som_mir",
+]
+
+[[package]]
+name = "som_term"
+version = "0.1.0"
+dependencies = [
+ "owo-colors",
+ "som_base",
+ "terminal_size",
 ]
 
 [[package]]

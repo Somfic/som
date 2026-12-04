@@ -19,7 +19,7 @@ use som_base::msg;
 use som_lang::LangStruct;
 use som_mir::*;
 
-use crate::Translator;
+use crate::{TALLIED, TALLIED_LEN, TALLIES, Translator};
 use crate::entry::Main;
 use crate::error::{NoGpu, Problem};
 use crate::names::ident;
@@ -158,12 +158,26 @@ impl Translator<'_> {
              @builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) group: vec3<u32>) {{\n    \
              {LANE} = lane;\n    {GROUP} = group.x;\n    let i = id.x;\n"
         );
+        // With `--profile`, its group's counters added to the host's at its end: once every
+        // thread's done, so none returns before.
+        let tallied = match self.counting {
+            true => format!(
+                "    workgroupBarrier();\n    for (var k = lane; k < {TALLIED_LEN}; k += {WORKGROUP}u) {{\n        \
+                 atomicAdd(&{TALLIES}[k], atomicLoad(&{TALLIED}[k]));\n    }}\n"
+            ),
+            false => String::new(),
+        };
         if !gives {
-            let main = format!(
-                "{head}    if (i >= som_u.{COUNT}) {{\n        return;\n    }}\n    {kernel}({args});\n}}\n"
-            );
+            let main = match self.counting {
+                true => format!(
+                    "{head}    if (i < som_u.{COUNT}) {{\n        {kernel}({args});\n    }}\n{tallied}}}\n"
+                ),
+                false => format!(
+                    "{head}    if (i >= som_u.{COUNT}) {{\n        return;\n    }}\n    {kernel}({args});\n}}\n"
+                ),
+            };
             // Waiting at a barrier: each thread of the last group too, so all reach it.
-            let waiting = format!("{head}    {kernel}({args});\n}}\n");
+            let waiting = format!("{head}    {kernel}({args});\n{tallied}}}\n");
             return Ok(Main {
                 globals,
                 main,
@@ -174,11 +188,16 @@ impl Translator<'_> {
             .store(ret)
             .map_err(|no| no.at(&span, msg!["it gives a ", self.ty_part(ret)]))?;
         let len = format!("arrayLength(&{OUT}) / {item}u");
-        let main = format!(
-            "{head}    if (i >= {len}) {{\n        return;\n    }}\n    {store}(i * {item}u, {kernel}({args}));\n}}\n"
-        );
+        let main = match self.counting {
+            true => format!(
+                "{head}    if (i < {len}) {{\n        {store}(i * {item}u, {kernel}({args}));\n    }}\n{tallied}}}\n"
+            ),
+            false => format!(
+                "{head}    if (i >= {len}) {{\n        return;\n    }}\n    {store}(i * {item}u, {kernel}({args}));\n}}\n"
+            ),
+        };
         let waiting = format!(
-            "{head}    let item = {kernel}({args});\n    if (i < {len}) {{\n        {store}(i * {item}u, item);\n    }}\n}}\n"
+            "{head}    let item = {kernel}({args});\n    if (i < {len}) {{\n        {store}(i * {item}u, item);\n    }}\n{tallied}}}\n"
         );
         Ok(Main {
             globals,

@@ -1,12 +1,16 @@
+//! A diagnostic as the terminal shows it: its message, the lines it points at, its hints, and
+//! its fixes as a diff.
+
 use std::collections::BTreeSet;
 use std::fmt::Display;
 
 use owo_colors::OwoColorize;
+use som_base::diagnostics::*;
+use som_base::{Diagnostic, Fix, Label, Severity, Span};
 
-use super::palette::*;
-use super::text::strip_ansi;
-use super::{Diagnostic, Fix, Label, Severity};
-use crate::Span;
+use crate::style::*;
+use crate::text::strip_ansi;
+use crate::{message, severity, severity_color};
 
 pub type Highlighter = fn(&str) -> String;
 
@@ -26,26 +30,23 @@ impl RenderOptions {
     }
 }
 
-impl Diagnostic {
-    pub fn render(&self, color: bool) -> String {
-        self.render_with(RenderOptions {
-            color,
-            highlight: None,
-        })
+/// `diagnostic` as the terminal shows it, in colour if `options` say so.
+pub fn render(diagnostic: &Diagnostic, options: RenderOptions) -> String {
+    let text = Rendered {
+        diagnostic,
+        options,
     }
+    .to_string();
+    if options.color {
+        text
+    } else {
+        strip_ansi(&text)
+    }
+}
 
-    pub fn render_with(&self, options: RenderOptions) -> String {
-        let text = Rendered {
-            diagnostic: self,
-            options,
-        }
-        .to_string();
-        if options.color {
-            text
-        } else {
-            strip_ansi(&text)
-        }
-    }
+/// `diagnostic` without colours: for a log, or a test that failed.
+pub fn plain(diagnostic: &Diagnostic) -> String {
+    render(diagnostic, RenderOptions::default())
 }
 
 const GUTTER: &str = "     ";
@@ -78,7 +79,7 @@ fn fmt_label_group(
                 .collect();
             let number = match on_line.is_empty() {
                 true => margin(format!("{:>4}", line_num)),
-                false => line_number(line_num, severity.color()),
+                false => line_number(line_num, severity_color(severity)),
             };
             writeln!(
                 f,
@@ -106,7 +107,7 @@ fn fmt_label_group(
         "{}{}{}",
         GUTTER,
         surface(" ".repeat(LOCATION_WIDTH.saturating_sub(location.len()))),
-        subtext(&location),
+        dim(&location),
     )
 }
 
@@ -136,7 +137,7 @@ fn fmt_underline(
         line_text.len()
     };
     let width = col_end.saturating_sub(col_start).max(1);
-    let sc = severity.color();
+    let sc = severity_color(severity);
     let underline = if label.is_primary {
         let line = "━".repeat(width);
         format!("{}", line.truecolor(sc.0, sc.1, sc.2).bold())
@@ -151,7 +152,7 @@ fn fmt_underline(
         surface("│"),
         " ".repeat(col_start),
         underline,
-        label.message.render_with(*options)
+        message(&label.message, *options)
     )
 }
 
@@ -361,12 +362,6 @@ fn group_labels_by_source(labels: &[Label]) -> Vec<Vec<&Label>> {
     groups
 }
 
-impl Display for Diagnostic {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.render(false))
-    }
-}
-
 struct Rendered<'a> {
     diagnostic: &'a Diagnostic,
     options: RenderOptions,
@@ -375,7 +370,7 @@ struct Rendered<'a> {
 impl Display for Rendered<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let d = self.diagnostic;
-        writeln!(f, "{}: {}", d.severity, d.message.render_with(self.options))?;
+        writeln!(f, "{}: {}", severity(&d.severity), message(&d.message, self.options))?;
 
         // Code snippets and hints get some room from the message; a diagnostic with neither
         // stays one line.
@@ -392,7 +387,7 @@ impl Display for Rendered<'_> {
         }
 
         for hint in &d.hints {
-            let hint = styled(&hint.render_with(self.options), ITALIC, self.options.color);
+            let hint = styled(&message(hint, self.options), ITALIC, self.options.color);
             writeln!(f, "{}{} {}", GUTTER, teal("┆"), hint)?;
         }
 
@@ -403,13 +398,13 @@ impl Display for Rendered<'_> {
                 "{}{} {}",
                 GUTTER,
                 teal("▪"),
-                fix.title.render_with(self.options)
+                message(&fix.title, self.options)
             )?;
             fmt_fix(f, fix, &self.options)?;
         }
 
         for trace in &d.trace {
-            writeln!(f, "{}{} {}", GUTTER, subtext("!"), trace)?;
+            writeln!(f, "{}{} {}", GUTTER, dim("!"), trace)?;
         }
 
         Ok(())

@@ -1,10 +1,7 @@
 //! A diagnostic's text: plain words mixed with tagged parts of the program, each shown in
 //! its theme colour in a terminal, or between backticks without colour.
 
-use owo_colors::{OwoColorize, Style};
 use std::fmt::Display;
-
-use crate::diagnostics::*;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Message(pub Vec<Part>);
@@ -129,40 +126,17 @@ impl Message {
         self.0.extend(more.into().0);
     }
 
+    /// Without colour: each tagged part between backticks. `som_term` shows it in colour.
     pub fn plain(&self) -> String {
-        self.render(false)
-    }
-
-    pub fn render(&self, color: bool) -> String {
-        self.render_with(RenderOptions {
-            color,
-            highlight: None,
-        })
-    }
-
-    pub fn render_with(&self, options: RenderOptions) -> String {
-        let color = options.color;
         let mut out = String::new();
         for part in &self.0 {
             match part {
                 Part::Text(s) => out.push_str(s),
-                _ if !color => {
+                _ => {
                     out.push('`');
                     out.push_str(part.content());
                     out.push('`');
                 }
-                Part::Code(s) => out.push_str(&options.highlight(s)),
-                Part::Type(s) => out.push_str(&paint(s, YELLOW, Style::new())),
-                Part::Path(s) => out.push_str(&paint(s, LAVENDER, Style::new())),
-                Part::Command(s) => out.push_str(&paint(s, SKY, Style::new())),
-                Part::Name(kind, s) => out.push_str(&match kind {
-                    Kind::Var => paint(s, TEXT, Style::new().bold()),
-                    Kind::Func => paint(s, BLUE, Style::new()),
-                    Kind::Struct => paint(s, PEACH, Style::new()),
-                    Kind::Field => paint(s, TEAL, Style::new()),
-                    Kind::Keyword => paint(s, MAUVE, Style::new().italic()),
-                    Kind::Module => paint(s, GREEN, Style::new()),
-                }),
             }
         }
         out
@@ -198,11 +172,6 @@ impl Part {
             | Part::Name(_, s) => s,
         }
     }
-}
-
-fn paint(s: &str, color: Rgb, style: Style) -> String {
-    s.style(style.truecolor(color.0, color.1, color.2))
-        .to_string()
 }
 
 impl Display for Message {

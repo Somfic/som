@@ -3,14 +3,16 @@
 //! the program, and the GPU's passes; with a flame graph of it beside the trace.
 
 use owo_colors::OwoColorize;
-use som_base::diagnostics::{
-    GREEN, PEACH, RED, Rgb, SKY, SUBTEXT0, SURFACE2, TEAL, TEXT, YELLOW, strip_ansi,
-};
+use som_base::diagnostics::{BLUE, GREEN, PEACH, RED, Rgb, SKY, SUBTEXT0, TEAL, TEXT, YELLOW};
 use som_base::{message, msg};
 use som_driver::Checked;
-use som_driver::profile::{Function, Profile};
+use som_driver::profile::{Function, Pass, Profile, Tally};
 use std::fmt::Write;
 use std::path::Path;
+
+use som_term::style::{dim, paint, surface};
+use som_term::text::{strip_ansi, wrap};
+use som_term::{Align, Cell, Column, RenderOptions, Table};
 
 use crate::ui;
 
@@ -23,9 +25,10 @@ const SMALLEST_CALL: f64 = 0.01;
 /// How deep the tree is drawn: deeper calls are drawn as deep as this.
 const DEEPEST: usize = 24;
 const BAR_WIDTH: usize = 20;
-/// The call tree's bars: wider, as its calls are told apart by less.
-const TREE_WIDTH: usize = 32;
 const LONGEST_NAME: usize = 40;
+/// Narrower than this, a bar isn't drawn; and a name isn't made narrower than this to fit.
+const NARROWEST_BAR: usize = 6;
+const NARROWEST_NAME: usize = 16;
 const FLAME_GRAPH_FILE: &str = "profile.svg";
 /// Busy this much of the time, the GPU is what the program waits on.
 const BUSY_GPU: f64 = 0.8;
@@ -43,65 +46,173 @@ pub fn show(path: &Path, checked: &Checked) {
     };
     let graph = path.with_file_name(FLAME_GRAPH_FILE);
     let graph = flame_graph(&profile, &graph).then_some(graph);
-    let text = render(&profile, graph.as_deref(), &|at| source_line(checked, at));
+    let width = som_term::terminal_width();
+    let text = render(&profile, graph.as_deref(), &|at| source_line(checked, at), width);
+    let text = match width {
+        Some(width) => text.lines().map(|line| som_term::text::clip(line, width) + "\n").collect(),
+        None => text,
+    };
     eprint!("{}", if ui::color() { text } else { strip_ansi(&text) });
 }
 
 /// `line` gives the line of the program at `main.som:12`, to show beside what's there.
-fn render(profile: &Profile, graph: Option<&Path>, line: &dyn Fn(&str) -> Option<String>) -> String {
+/// It fits in `width`, if there's one, but for what's cut.
+fn render(
+    profile: &Profile,
+    graph: Option<&Path>,
+    line: &dyn Fn(&str) -> Option<String>,
+    width: Option<usize>,
+) -> String {
     let work = profile.work().max(1) as f64;
     let calls: u64 = profile.functions.iter().map(|f| f.calls).sum();
     let called = profile.functions.iter().filter(|f| f.calls > 0).count();
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "\n{}: {} in all, {} calls of {} functions {}\n",
+        "\n{}: {} over the whole run{}, {} calls of {} functions {}",
         "profiled".truecolor(GREEN.0, GREEN.1, GREEN.2).bold(),
-        ms(profile.work()).color(TEXT).bold(),
+        time(profile.work()).color(TEXT).bold(),
+        match profile.frame_time() {
+            Some(frame) => format!(", {} frames of {}", thousands(profile.frames), time(frame).color(TEXT).bold()),
+            None => String::new(),
+        },
         thousands(calls),
         called,
         dim(format!(
             "(timing them took about {} more)",
-            ms(profile.whole.saturating_sub(profile.work()))
+            time(profile.whole.saturating_sub(profile.work()))
         )),
     );
+    let mut tables = vec![functions(profile, work)];
+    tables.extend(call_tree(profile, work));
+    let frames = profile.frame_time().map(|_| profile.frames);
+    let mut passes: Vec<_> = profile.passes.iter().collect();
+    passes.sort_by_key(|p| std::cmp::Reverse(took(p)));
+    tables.extend(passes.iter().map(|p| shader(p, work, frames, line)));
+    out += &som_term::table::render(&tables, width);
 
-    // The functions, by their own time.
+    // Whether the GPU is what the program waits on, or what waits.
+    if !profile.passes.is_empty() {
+        let busy: u64 = profile.passes.iter().map(took).sum();
+        // And of each frame, if it showed them.
+        let of_frame = match (frames, profile.frame_time()) {
+            (Some(frames), Some(frame)) => format!(", {} of each {} frame", time(busy / frames), time(frame)),
+            _ => String::new(),
+        };
+        let busy = busy as f64 / work;
+        let shown = match busy * 100.0 {
+            busy if busy < 1.0 => format!("{busy:.1}%"),
+            busy => format!("{busy:.0}%"),
+        };
+        let verdict = match busy >= BUSY_GPU {
+            true => format!(
+                "the GPU was busy {shown} of the time{of_frame}: its passes are what the program waits on"
+            ),
+            false => format!(
+                "the GPU was busy {shown} of the time{of_frame}: the program waits on the CPU, or on the screen \
+                 showing a frame, more than on the GPU"
+            ),
+        };
+        out.push('\n');
+        for line in wrap(&verdict, width.map(|w| w.saturating_sub(GUTTER.len() + 2))) {
+            let _ = writeln!(out, "{GUTTER}{} {}", paint("┆", TEAL), dim(line));
+        }
+    }
+
+    out.push('\n');
+    if let Some(graph) = graph {
+        let _ = writeln!(
+            out,
+            "{GUTTER}{} {}",
+            surface("┆"),
+            file("flame graph", graph)
+        );
+    }
+    if let Some(trace) = &profile.trace {
+        let _ = writeln!(
+            out,
+            "{GUTTER}{} {}",
+            surface("┆"),
+            file("trace", trace)
+        );
+    }
+    out
+}
+
+/// The column every table starts with: its time, or how many times.
+fn first(header: &str) -> Column {
+    Column::new("first", header, Align::Right).min(10)
+}
+
+fn share_column() -> Column {
+    Column::new("share", "", Align::Right).min(7).gap(1)
+}
+
+fn bar_column() -> Column {
+    Column::new("bar", "", Align::Left).grows(NARROWEST_BAR, BAR_WIDTH, 1)
+}
+
+/// The names of functions: of the CPU's, `key` "name", or of what a shader counted.
+fn names(key: &'static str, header: &str) -> Column {
+    Column::new(key, header, Align::Left).grows(NARROWEST_NAME, LONGEST_NAME, 2)
+}
+
+/// A bar of `total` with `own` of it drawn hot, as wide as its column.
+fn bar_cell(total: f64, own: f64) -> Cell {
+    Cell::fit(usize::MAX, move |width| som_term::bar(total, own, width, heat(own)))
+}
+
+/// `name` after `prefix`, the branches of a tree, in `color`: shortened to fit its column.
+fn name_cell(prefix: &str, name: &str, color: Rgb) -> Cell {
+    let (prefix, name) = (prefix.to_string(), unqualified(name));
+    let natural = prefix.chars().count() + name.chars().count();
+    Cell::fit(natural, move |width| {
+        let left = width.saturating_sub(prefix.chars().count());
+        format!("{}{}", surface(&prefix), func(&name, left, color))
+    })
+}
+
+/// The `… and 12 more` after a table's last row.
+fn more(said: String) -> Vec<Cell> {
+    vec![Cell::text(dim("…")), Cell::Rest(dim(said))]
+}
+
+/// The functions, by their own time.
+fn functions(profile: &Profile, work: f64) -> Table {
     let mut functions: Vec<_> = profile.functions.iter().filter(|f| f.calls > 0).collect();
     functions.sort_by_key(|f| std::cmp::Reverse(f.own));
-    let shown = functions.iter().take(MOST_FUNCTIONS);
-    let names = name_width(shown.map(|f| unqualified(&f.name).chars().count()));
-    let _ = writeln!(
-        out,
-        "{GUTTER}{}",
-        dim(format!(
-            "{:>10} {:>7}  {:BAR_WIDTH$}  {:>11}  {:names$}  ",
-            "own", "", "", "calls", "function"
-        ))
-    );
-    for f in functions.iter().take(MOST_FUNCTIONS) {
-        let share = f.own as f64 / work;
-        let _ = writeln!(
-            out,
-            "{GUTTER}{:>10} {}  {}  {:>11}  {}  {}",
-            ms(f.own),
-            percent(share),
-            bar(share, share, BAR_WIDTH),
-            thousands(f.calls),
-            func(&f.name, names, heat(share)),
-            place_of(f),
-        );
-    }
+    let mut rows: Vec<Vec<Cell>> = (functions.iter().take(MOST_FUNCTIONS))
+        .map(|f| {
+            let share = f.own as f64 / work;
+            vec![
+                Cell::text(time(f.own)),
+                Cell::text(percent(share)),
+                bar_cell(share, share),
+                Cell::text(count(f.calls)),
+                name_cell("", &f.name, heat(share)),
+                Cell::text(place_of(f)),
+            ]
+        })
+        .collect();
     if functions.len() > MOST_FUNCTIONS {
-        let more = functions.len() - MOST_FUNCTIONS;
-        let _ = writeln!(
-            out,
-            "{GUTTER}{}",
-            dim(format!("{:>10} and {more} more", "…"))
-        );
+        rows.push(more(format!("and {} more", functions.len() - MOST_FUNCTIONS)));
     }
+    Table {
+        title: heading("functions"),
+        columns: vec![
+            first("own"),
+            share_column(),
+            bar_column(),
+            Column::new("calls", "calls", Align::Right).min(11),
+            names("name", "function"),
+            Column::new("place", "", Align::Left),
+        ],
+        rows,
+    }
+}
 
-    // The call tree, each call by its total time: the flame graph, on its side.
+/// The call tree, each call by its total time: the flame graph, on its side.
+fn call_tree(profile: &Profile, work: f64) -> Option<Table> {
     let children = profile.children();
     let share = |node: usize| {
         let n = &profile.nodes[node];
@@ -131,7 +242,17 @@ fn render(profile: &Profile, graph: Option<&Path>, line: &dyn Fn(&str) -> Option
             (Some(_), true) => "└─ ",
             (Some(_), false) => "├─ ",
         };
-        rows.push((node, format!("{prefix}{branch}")));
+        let n = &profile.nodes[node];
+        let f = &profile.functions[n.function];
+        let (total, own) = share(node);
+        rows.push(vec![
+            Cell::text(time(n.total)),
+            Cell::text(percent_in(total, heat(own))),
+            bar_cell(total, own),
+            Cell::text(count(n.calls)),
+            name_cell(&format!("{prefix}{branch}"), &f.name, heat(own)),
+            Cell::text(place_of(f)),
+        ]);
         let below = match (parent, depth >= DEEPEST) {
             (None, _) | (_, true) => prefix.clone(),
             (Some(_), false) => format!("{prefix}{}", if last { "   " } else { "│  " }),
@@ -141,125 +262,194 @@ fn render(profile: &Profile, graph: Option<&Path>, line: &dyn Fn(&str) -> Option
         hidden += small.len();
         stack.extend(stacked(next, &below));
     }
-    let names = name_width(rows.iter().map(|(node, prefix)| {
-        prefix.chars().count()
-            + unqualified(&profile.functions[profile.nodes[*node].function].name).chars().count()
-    }));
-    if !rows.is_empty() {
-        // What the bars' two parts are.
-        let legend = format!(
-            "{} {}  {} {}",
-            paint("█", PEACH),
-            dim("own"),
-            surface("█"),
-            dim("in what it calls")
-        );
-        let pad = TREE_WIDTH.saturating_sub(strip_ansi(&legend).chars().count());
-        let _ = writeln!(
-            out,
-            "\n{GUTTER}{}  {legend}{}{}",
-            dim(format!("{:>10} {:>7}", "total", "")),
-            " ".repeat(pad),
-            dim(format!("  {:>11}  {:names$}  ", "calls", "call tree")),
-        );
-    }
-    for (node, prefix) in &rows {
-        let n = &profile.nodes[*node];
-        let f = &profile.functions[n.function];
-        let (total, own) = share(*node);
-        let width = names.saturating_sub(prefix.chars().count());
-        let _ = writeln!(
-            out,
-            "{GUTTER}{:>10} {}  {}  {:>11}  {}{}  {}",
-            ms(n.total),
-            percent(total),
-            bar(total, own, TREE_WIDTH),
-            thousands(n.calls),
-            surface(prefix),
-            func(&f.name, width, heat(total)),
-            place_of(f),
-        );
+    if rows.is_empty() {
+        return None;
     }
     if hidden > 0 {
-        let _ = writeln!(
-            out,
-            "{GUTTER}{}",
-            dim(format!(
-                "{:>10} and {hidden} more calls, each under {}% of the time",
-                "…",
-                SMALLEST_CALL * 100.0
-            ))
-        );
+        rows.push(more(format!(
+            "and {hidden} more calls, each under {}% of the time",
+            SMALLEST_CALL * 100.0
+        )));
     }
+    Some(Table {
+        title: heading("calls"),
+        columns: vec![
+            first("total"),
+            share_column(),
+            bar_column(),
+            Column::new("calls", "calls", Align::Right).min(11),
+            names("name", "call tree"),
+            Column::new("place", "", Align::Left),
+        ],
+        rows,
+    })
+}
 
-    // The GPU's passes, by the shader each ran, with the line it's written on.
-    if !profile.passes.is_empty() {
-        let mut passes: Vec<_> = profile.passes.iter().collect();
-        passes.sort_by_key(|p| std::cmp::Reverse(p.total));
-        let _ = writeln!(
-            out,
-            "\n{GUTTER}{}",
-            dim(format!(
-                "{:>10} {:>7}  {:BAR_WIDTH$}  {:>10}  {:>10}  {:>11}  shader",
-                "gpu", "", "", "per pass", "per thread", "passes"
-            ))
-        );
-        let places = name_width(passes.iter().map(|p| shader_place(&p.name).chars().count()));
-        for p in &passes {
-            let share = p.total as f64 / work;
-            let per_thread = match p.threads {
-                0 => dim(format!("{:>10}", "–")),
-                threads => format!("{:>10}", nanoseconds(p.total as f64 / threads as f64)),
+/// A GPU pass's shader, under its name, `fragment`, or a closure, which has none, under its line.
+/// Run as many times in every frame, it's by the frame alone, as the CPU's functions are by their
+/// own time: a total is only that times how many frames there were, and how many times it ran in
+/// each only said if it's more than once. Any other is in all, and by the pass.
+fn shader(p: &Pass, work: f64, frames: Option<u64>, line: &dyn Fn(&str) -> Option<String>) -> Table {
+    let at = shader_place(&p.name);
+    // And what kind of shader it is: `crt  fragment shader  screen.som:175`.
+    let kind = dim(match p.stage.as_str() {
+        "shader" => "shader".to_string(),
+        stage => format!("{stage} shader"),
+    });
+    let title = match shader_name(&p.name) {
+        Some(name) => format!("{}  {kind}  {}", heading(&unqualified(name)), place(at)),
+        None => format!("{}  {kind}  {}", heading(at), line(at).unwrap_or_default()),
+    };
+    // Each shader by what its threads are.
+    let per_thread = match p.each.as_str() {
+        "pixel" => "per pixel",
+        "element" => "per element",
+        _ => "per thread",
+    };
+    let ran = p.ran.max(p.passes);
+    let every = frames.and_then(|frames| every_frame(ran, frames).map(|each| (frames, each)));
+    let by_pass = every.is_none();
+    let ran_column = match every {
+        Some((_, 1)) => None,
+        Some(_) => Some("per frame"),
+        None => Some("passes"),
+    };
+    let mut columns = vec![first(if by_pass { "total" } else { "per frame" }), share_column(), bar_column()];
+    if by_pass {
+        columns.push(Column::new("per pass", "per pass", Align::Right).min(10));
+    }
+    columns.push(Column::new("per thread", per_thread, Align::Right).min(11));
+    if let Some(header) = ran_column {
+        columns.push(Column::new("ran", header, Align::Right).min(11));
+    }
+    columns.push(names("counted", "").gap(2 + INDENT.len()));
+    columns.push(Column::new("counted place", "", Align::Left));
+    // The line it's on, in what's left: cut if there's not enough.
+    columns.push(Column::new("line", "", Align::Left).grows(0, usize::MAX, 0));
+
+    let share = took(p) as f64 / work;
+    let (first, ran) = match every {
+        Some((frames, each)) => (took(p) / frames.max(1), format!("{each}×")),
+        None => (took(p), count(ran)),
+    };
+    let mut row = vec![Cell::text(time(first)), Cell::text(percent(share)), bar_cell(share, share)];
+    if by_pass {
+        row.push(Cell::text(time(p.total / p.passes.max(1))));
+    }
+    row.push(Cell::text(match thread_took(p) {
+        None => dim("–"),
+        Some(took) => nanoseconds(took),
+    }));
+    if ran_column.is_some() {
+        row.push(Cell::text(ran));
+    }
+    let mut rows = vec![row];
+    rows.extend(tallies(p, line, every.map(|(frames, _)| frames), ran_column.is_some()));
+    Table { title, columns, rows }
+}
+
+/// What `pass`'s shader counted it ran, under it: each function and loop, most first, by how
+/// many times in all, in a pass and in a thread, `33×`. How often isn't how long, but what runs most
+/// is where to look. Not the shader itself, nor the functions that ran just as often, once in each
+/// thread, which says nothing the shader's own row doesn't. By the frame, if there are `frames`,
+/// or in all and by the pass; with an empty cell where the shader says how many times it ran, if
+/// it says.
+fn tallies(
+    pass: &Pass,
+    line: &dyn Fn(&str) -> Option<String>,
+    frames: Option<u64>,
+    ran: bool,
+) -> Vec<Vec<Cell>> {
+    let entry = entry(pass);
+    let once = entry.map_or(threads(pass), |entry| entry.count);
+    let mut tallies: Vec<_> = (pass.tallies.iter())
+        .filter(|t| !entry.is_some_and(|entry| std::ptr::eq(*t, entry)))
+        .filter(|t| t.looped || once == 0 || t.count != once)
+        .collect();
+    tallies.sort_by_key(|t| std::cmp::Reverse(t.count));
+    let most = tallies.first().map_or(1.0, |t| t.count.max(1) as f64);
+    (tallies.iter())
+        .map(|t| {
+            let share = t.count as f64 / most;
+            let per = |n: u64| format!("{}×", ratio(t.count as f64 / n.max(1) as f64));
+            let named = match t.looped {
+                true => format!("loop in {}", t.function),
+                false => t.function.clone(),
             };
-            let at = shader_place(&p.name);
-            let _ = writeln!(
-                out,
-                "{GUTTER}{:>10} {}  {}  {:>10}  {per_thread}  {:>11}  {}{}  {}",
-                ms(p.total),
-                percent(share),
-                bar(share, share, BAR_WIDTH),
-                ms(p.total / p.passes.max(1)),
-                thousands(p.passes),
-                place(at),
-                " ".repeat(places.saturating_sub(at.chars().count())),
-                line(at).unwrap_or_default(),
-            );
-        }
-        // Whether the GPU is what the program waits on, or what waits.
-        let busy: u64 = profile.passes.iter().map(|p| p.total).sum();
-        let busy = busy as f64 / work;
-        let shown = match busy * 100.0 {
-            busy if busy < 1.0 => format!("{busy:.1}%"),
-            busy => format!("{busy:.0}%"),
-        };
-        let verdict = match busy >= BUSY_GPU {
-            true => format!("the GPU was busy {shown} of the time: its passes are what the program waits on"),
-            false => format!(
-                "the GPU was busy {shown} of the time: the program waits on the CPU, or on the screen \
-                 showing a frame, more than on the GPU"
-            ),
-        };
-        let _ = writeln!(out, "\n{GUTTER}{} {}", paint("┆", TEAL), dim(verdict));
-    }
+            let mut row = match frames {
+                Some(frames) => vec![Cell::text(per(frames)), Cell::text(""), bar_cell(share, share)],
+                None => vec![
+                    Cell::text(format!("{}×", count(t.count))),
+                    Cell::text(""),
+                    bar_cell(share, share),
+                    Cell::text(per(pass.ran.max(pass.passes))),
+                ],
+            };
+            row.push(Cell::text(match threads(pass) {
+                0 => dim("–"),
+                threads => per(threads),
+            }));
+            if ran {
+                row.push(Cell::text(""));
+            }
+            row.push(name_cell("", &named, heat(share)));
+            row.push(Cell::text(place(&t.place)));
+            row.push(Cell::text(line(&t.place).unwrap_or_default()));
+            row
+        })
+        .collect()
+}
 
-    out.push('\n');
-    if let Some(graph) = graph {
-        let _ = writeln!(
-            out,
-            "{GUTTER}{} {}",
-            surface("┆"),
-            file("flame graph", graph, "open it in a browser")
-        );
+/// How far what a shader counted is in from the shader, under the name.
+const INDENT: &str = "  ";
+
+/// The count of `pass`'s shader itself: the function the shader is, run once in each thread.
+fn entry(pass: &Pass) -> Option<&Tally> {
+    let at = shader_place(&pass.name);
+    pass.tallies.iter().find(|t| !t.looped && t.place == at)
+}
+
+/// How long all of `pass`'s passes took: those timed, and as long as they took on average for
+/// each that wasn't.
+fn took(pass: &Pass) -> u64 {
+    let ran = pass.ran.max(pass.passes);
+    (pass.total as f64 * ran as f64 / pass.passes.max(1) as f64) as u64
+}
+
+/// How long a thread of `pass` took, in nanoseconds, if the number of threads is known.
+fn thread_took(pass: &Pass) -> Option<f64> {
+    let timed = match pass.threads {
+        // Those of the passes timed, from all it ran, as its shader counted them.
+        0 => threads(pass) as f64 * pass.passes as f64 / pass.ran.max(1) as f64,
+        threads => threads as f64,
+    };
+    (timed > 0.0).then(|| pass.total as f64 / timed)
+}
+
+/// How many threads ran all of `pass`'s passes: as the host said, or as its shader counted, if
+/// it didn't.
+fn threads(pass: &Pass) -> u64 {
+    match (pass.all_threads, entry(pass)) {
+        (0, Some(entry)) => entry.count,
+        (threads, _) => threads,
     }
-    if let Some(trace) = &profile.trace {
-        let _ = writeln!(
-            out,
-            "{GUTTER}{} {}",
-            surface("┆"),
-            file("trace", trace, "open it in https://ui.perfetto.dev")
-        );
+}
+
+/// How many times something ran for each of something else: `33.5`, or `48` if it's whole.
+fn ratio(ratio: f64) -> String {
+    match ratio {
+        r if r >= 1000.0 || (r - r.round()).abs() < 0.005 => count(r.round() as u64),
+        r if r >= 100.0 => format!("{r:.0}"),
+        r if r >= 10.0 => format!("{r:.1}"),
+        r => format!("{r:.2}"),
     }
-    out
+}
+
+/// How many times a shader that ran `passes` times ran in each of `frames`, if it ran as many
+/// in every one: but for a couple at the start or the end, before the first was shown.
+fn every_frame(passes: u64, frames: u64) -> Option<u64> {
+    let each = (passes as f64 / frames.max(1) as f64).round() as u64;
+    (frames > 0 && each > 0 && passes.abs_diff(each * frames) <= 2 * each).then_some(each)
 }
 
 /// Draws the call tree as a flame graph, to `path`.
@@ -278,16 +468,9 @@ fn flame_graph(profile: &Profile, path: &Path) -> bool {
         .is_ok()
 }
 
-fn paint(text: impl std::fmt::Display, color: Rgb) -> String {
-    text.to_string().color(color).to_string()
-}
-
-fn dim(text: impl std::fmt::Display) -> String {
-    text.to_string().color(SUBTEXT0).italic().to_string()
-}
-
-fn surface(text: impl std::fmt::Display) -> String {
-    paint(text, SURFACE2).to_string()
+/// A table's name, on its top edge.
+fn heading(name: &str) -> String {
+    som_term::style::bold(name, BLUE)
 }
 
 /// Hotter the more of the program it is.
@@ -301,30 +484,14 @@ fn heat(share: f64) -> Rgb {
 }
 
 fn percent(share: f64) -> String {
-    paint(format!("{:>6.1}%", share * 100.0), heat(share)).to_string()
+    percent_in(share, heat(share))
 }
 
-/// `total` of `width` cells: first the part that's `own`, in its heat's colour, in whole cells
-/// so the rest starts on a cell of its own, at least one if it's any; then the rest, faint.
-fn bar(total: f64, own: f64, width: usize) -> String {
-    const EIGHTHS: [&str; 8] = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
-    let eighths = |share: f64| (share.clamp(0.0, 1.0) * (width * 8) as f64).round() as usize;
-    let all = eighths(total).max(1);
-    let solid = match eighths(own) {
-        0 => 0,
-        own => (own / 8).max(1),
-    }
-    .min(all / 8);
-    let rest = all - solid * 8;
-    let rest = "█".repeat(rest / 8) + EIGHTHS[rest % 8];
-    let drawn = solid + rest.chars().count();
-    format!(
-        "{}{}{}",
-        paint("█".repeat(solid), heat(own)),
-        surface(rest),
-        " ".repeat(width.saturating_sub(drawn))
-    )
+/// `share`, in `color`: a call's whole share in the heat of its own, as its name is.
+fn percent_in(share: f64, color: Rgb) -> String {
+    paint(format!("{:>6.1}%", share * 100.0), color).to_string()
 }
+
 
 /// In `color`: its percentage's, so the ones that matter stand out.
 fn func(name: &str, width: usize, color: Rgb) -> String {
@@ -350,15 +517,24 @@ fn shader_place(name: &str) -> &str {
     name.split(' ').next().unwrap_or(name)
 }
 
-/// The line at `at`, `main.som:12`, of the program's, highlighted as code is: the first
-/// function written in a file of that name tells which.
+/// The name of the function a shader is, `fragment` of `main.som:35 fragment`, if it has one.
+fn shader_name(name: &str) -> Option<&str> {
+    name.split_once(' ').map(|(_, name)| name.trim()).filter(|name| !name.is_empty())
+}
+
+/// The line at `at`, `main.som:12`, of the program's or a library's, highlighted as code is: the
+/// first file of that name.
 fn source_line(checked: &Checked, at: &str) -> Option<String> {
     let (file, line) = at.rsplit_once(':')?;
     let line: usize = line.parse().ok()?;
-    let source = (checked.mir.funcs.iter())
-        .map(|func| &func.span.source)
+    let source = (checked.ast.modules.iter())
+        .flat_map(|module| &module.files)
         .find(|source| Path::new(source.identifier()).file_name().is_some_and(|name| name == file))?;
+    // Without the `{` it opens a block with: `while bit > 0`; and without `pub`, which says
+    // nothing about how long it takes: `fn min(self, other: f32) -> f32`.
     let text = source.content().lines().nth(line.checked_sub(1)?)?.trim();
+    let text = text.strip_suffix('{').unwrap_or(text).trim_end();
+    let text = text.strip_prefix("pub ").unwrap_or(text);
     Some(match ui::color() {
         true => som_driver::highlight(text),
         false => text.to_string(),
@@ -366,8 +542,9 @@ fn source_line(checked: &Checked, at: &str) -> Option<String> {
 }
 
 /// `path`, which in a terminal is a link to it, to click on.
-fn file(what: &str, path: &Path, how: &str) -> String {
-    let shown = msg![message::path(path.display())].render(ui::color());
+fn file(what: &str, path: &Path) -> String {
+    let options = RenderOptions { color: ui::color(), highlight: None };
+    let shown = som_term::message(&msg![message::path(path.display())], options);
     let shown = match (ui::color(), std::path::absolute(path)) {
         (true, Ok(absolute)) => {
             let url = format!("file://{}", absolute.display()).replace(' ', "%20");
@@ -375,11 +552,7 @@ fn file(what: &str, path: &Path, how: &str) -> String {
         }
         _ => shown,
     };
-    format!("{what}: {shown} {}", dim(format!("({how})")))
-}
-
-fn name_width(lengths: impl Iterator<Item = usize>) -> usize {
-    lengths.max().unwrap_or(0).min(LONGEST_NAME)
+    format!("{what}: {shown}")
 }
 
 /// `name` without the modules it's in: `som::mem::Alloc::grow` is `Alloc::grow`, and
@@ -435,13 +608,36 @@ fn nanoseconds(nanoseconds: f64) -> String {
     }
 }
 
-fn ms(nanoseconds: u64) -> String {
+/// How long `nanoseconds` is, in the unit that suits it: `56 µs`, `12.3 ms`, `10.1 s`, `2m 05s`, `1h 02m`.
+fn time(nanoseconds: u64) -> String {
     let ms = nanoseconds as f64 / 1e6;
+    let seconds = nanoseconds / 1_000_000_000;
     match ms {
+        _ if seconds >= 3600 => format!("{}h {:02}m", seconds / 3600, seconds % 3600 / 60),
+        _ if seconds >= 60 => format!("{}m {:02}s", seconds / 60, seconds % 60),
+        ms if ms >= 1000.0 => format!("{:.1} s", ms / 1e3),
         ms if ms >= 100.0 => format!("{ms:.0} ms"),
         ms if ms >= 1.0 => format!("{ms:.1} ms"),
         ms if ms >= 0.01 => format!("{:.0} µs", ms * 1e3),
         _ => format!("{:.1} µs", ms * 1e3),
+    }
+}
+
+/// `n`, in a column: exactly up to a million, `999,999`; then to three figures, `16.6M`, `6.57B`,
+/// so it fits.
+fn count(n: u64) -> String {
+    if n < 1_000_000 {
+        return thousands(n);
+    }
+    let (n, unit) = match n as f64 {
+        n if n >= 1e12 => (n / 1e12, "T"),
+        n if n >= 1e9 => (n / 1e9, "B"),
+        n => (n / 1e6, "M"),
+    };
+    match n {
+        n if n >= 100.0 => format!("{n:.0}{unit}"),
+        n if n >= 10.0 => format!("{n:.1}{unit}"),
+        n => format!("{n:.2}{unit}"),
     }
 }
 
@@ -465,10 +661,21 @@ mod tests {
     fn numbers() {
         assert_eq!(thousands(1234567), "1,234,567");
         assert_eq!(thousands(12), "12");
-        assert_eq!(ms(812_400_000), "812 ms");
-        assert_eq!(ms(12_340_000), "12.3 ms");
-        assert_eq!(ms(56_000), "56 µs");
-        assert_eq!(ms(400), "0.4 µs");
+        assert_eq!(count(999_999), "999,999");
+        assert_eq!(count(16_557_266), "16.6M");
+        assert_eq!(count(6_573_234_651), "6.57B");
+        assert_eq!(count(316_000_000), "316M");
+        assert_eq!(time(7_384_000_000_000), "2h 03m");
+        assert_eq!(time(125_000_000_000), "2m 05s");
+        assert_eq!(time(10_121_000_000), "10.1 s");
+        assert_eq!(time(1_000_000_000), "1.0 s");
+        assert_eq!(time(812_400_000), "812 ms");
+        assert_eq!(time(12_340_000), "12.3 ms");
+        assert_eq!(time(56_000), "56 µs");
+        assert_eq!(time(400), "0.4 µs");
+        assert_eq!(ratio(48.0), "48");
+        assert_eq!(ratio(33.5), "33.5");
+        assert_eq!(ratio(0.25), "0.25");
     }
 
     #[test]
@@ -490,10 +697,21 @@ mod tests {
     }
 
     #[test]
-    fn bars_are_as_wide_as_they_say() {
-        for (total, own) in [(1.0, 0.3), (0.5, 0.5), (0.0, 0.0), (0.33, 0.01)] {
-            let drawn = strip_ansi(&bar(total, own, BAR_WIDTH));
-            assert_eq!(drawn.chars().count(), BAR_WIDTH, "{total} {own}: {drawn:?}");
-        }
+    fn shader_names() {
+        assert_eq!(shader_name("main.som:35 fragment"), Some("fragment"));
+        assert_eq!(shader_name("main.som:40"), None);
+        assert_eq!(shader_place("main.som:35 fragment"), "main.som:35");
+    }
+
+    #[test]
+    fn every_frames() {
+        assert_eq!(every_frame(600, 600), Some(1));
+        assert_eq!(every_frame(601, 600), Some(1));
+        assert_eq!(every_frame(598, 600), Some(1));
+        assert_eq!(every_frame(1797, 600), Some(3));
+        assert_eq!(every_frame(1, 600), None);
+        assert_eq!(every_frame(300, 600), None);
+        assert_eq!(every_frame(650, 600), None);
+        assert_eq!(every_frame(5, 0), None);
     }
 }

@@ -21,6 +21,7 @@ som_base = { path = "../../core/base" }
 som_driver = { path = "../../driver" }
 som_lang = { path = "../../core/lang" }
 som_lsp = { path = "../lsp" }
+som_term = { path = "../term" }
 # The flame graph `som run --profile` draws.
 inferno = { version = "0.12", default-features = false }
 owo-colors = "4.2.3"

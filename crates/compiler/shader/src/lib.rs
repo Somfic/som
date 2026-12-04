@@ -32,6 +32,19 @@ mod vertex;
 pub use compute::WORKGROUP;
 pub use error::ShaderError;
 
+/// With `--profile`, how many calls and loops each shader counts at most: the host reads back
+/// this many counters for each, from `@group(1) @binding(0)`.
+pub const TALLIES_COUNTED: usize = 64;
+
+/// Adds one to a counter: `som_tally(3u)`.
+pub(crate) const TALLY: &str = "som_tally";
+/// The counters, where the host reads them back.
+pub(crate) const TALLIES: &str = "som_tallies";
+/// A kernel's group's own counters, added to [`TALLIES`] once at its end, as the same
+/// counter added to by every thread at once would hold them all up; and how many there are.
+pub(crate) const TALLIED: &str = "som_tallied";
+pub(crate) const TALLIED_LEN: &str = "som_tallied_len";
+
 use error::Problem;
 use som_base::Span;
 use som_base::message::code;
@@ -170,16 +183,21 @@ pub fn wgsl_with(
 /// The line a shader's WGSL starts with: where its entry is written, `// main.som:144`, and
 /// what it's called. What a profile names its passes by.
 fn label(entry: &som_mir::Function) -> String {
-    let file = std::path::Path::new(entry.span.source.identifier())
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let at = format!("// {file}:{}", entry.span.start.line);
+    let at = format!("// {}", place(&entry.span));
     // A closure's name is only where it is again.
     match short_fn(&entry.name) {
         name if name.starts_with("closure") => at,
         name => format!("{at} {name}"),
     }
+}
+
+/// Where `span` starts: `main.som:144`.
+pub(crate) fn place(span: &Span) -> String {
+    let file = std::path::Path::new(span.source.identifier())
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    format!("{file}:{}", span.start.line)
 }
 
 struct Translated<'a> {
@@ -230,6 +248,10 @@ fn translate<'a>(
             "vs_main",
             "fs_main",
             "cs_main",
+            TALLY,
+            TALLIES,
+            TALLIED,
+            TALLIED_LEN,
         ]
         .map(String::from)
         .into(),
@@ -240,6 +262,8 @@ fn translate<'a>(
         calls: Vec::new(),
         functions: Vec::new(),
         errors: Vec::new(),
+        counting: mir.profiling && mir.stages.get(&entry) != Some(&Stage::Vertex),
+        tallies: Vec::new(),
     };
     let source = translator.run();
     Translated { translator, source }
@@ -347,6 +371,12 @@ pub(crate) struct Translator<'a> {
     /// Each function's prototype and definition.
     functions: Vec<(String, String)>,
     errors: Vec<ShaderError>,
+    /// With `--profile`, it counts the calls and loops it runs, for the host to read back: not
+    /// a vertex shader, which can't write to a buffer.
+    pub counting: bool,
+    /// What each counter counts, by its number: `fn radiance main.som:150`, `loop radiance
+    /// main.som:160`.
+    tallies: Vec<String>,
 }
 
 impl Translator<'_> {
@@ -394,8 +424,31 @@ impl Translator<'_> {
         }
         self.recursion();
 
-        // Structs first: a uniform can be one.
+        // What each counter counts first, where the profiler reads it; then structs: a uniform
+        // can be one.
         let mut out = String::new();
+        let (said, tallies) = match self.counting {
+            true => self.tallies(),
+            false => Default::default(),
+        };
+        // With `--profile`, what each of its threads is, for the profile to tell its time by, and
+        // what kind of shader it is.
+        if self.mir.profiling {
+            let each = match self.mir.stages.get(&self.entry) {
+                Some(Stage::Fragment) => "pixel",
+                Some(Stage::Compute) if self.position_width => "pixel",
+                Some(Stage::Compute) => "element",
+                _ => "vertex",
+            };
+            out.push_str(&format!("// each: {each}\n"));
+            let stage = match self.mir.stages.get(&self.entry) {
+                Some(Stage::Fragment) => "fragment",
+                Some(Stage::Compute) => "compute",
+                _ => "vertex",
+            };
+            out.push_str(&format!("// stage: {stage}\n"));
+        }
+        out.push_str(&said);
         for s in &self.structs {
             out.push_str(s);
             out.push('\n');
@@ -408,6 +461,7 @@ impl Translator<'_> {
             out.push('\n');
         }
         out.push_str(&main.globals);
+        out.push_str(&tallies);
         for shared in &self.workgroup {
             out.push_str(shared);
             out.push('\n');
@@ -423,6 +477,46 @@ impl Translator<'_> {
             _ => out.push_str(&main.main),
         }
         out
+    }
+
+    /// With `--profile`, the statement adding one to the counter of what `label` says ran,
+    /// `fn radiance main.som:150`: `None` without, or once every counter counts something.
+    pub(crate) fn tally(&mut self, label: String) -> Option<String> {
+        if !self.counting {
+            return None;
+        }
+        let k = match self.tallies.iter().position(|l| *l == label) {
+            Some(k) => k,
+            None if self.tallies.len() < TALLIES_COUNTED => {
+                self.tallies.push(label);
+                self.tallies.len() - 1
+            }
+            None => return None,
+        };
+        Some(format!("{TALLY}({k}u);"))
+    }
+
+    /// With `--profile`, what each counter counts, said at the top for the profiler, and the
+    /// counters: a kernel's group adds to its own, and to the host's at its end (see
+    /// `compute.rs`).
+    fn tallies(&self) -> (String, String) {
+        let said: String = self.tallies.iter().map(|l| format!("// count: {l}\n")).collect();
+        let mut globals =
+            format!("@group(1) @binding(0) var<storage, read_write> {TALLIES}: array<atomic<u32>>;\n");
+        let counted = match self.mir.stages.get(&self.entry) {
+            Some(Stage::Compute) => {
+                globals.push_str(&format!(
+                    "const {TALLIED_LEN} = {}u;\nvar<workgroup> {TALLIED}: array<atomic<u32>, {TALLIED_LEN}>;\n",
+                    self.tallies.len().max(1)
+                ));
+                TALLIED
+            }
+            _ => TALLIES,
+        };
+        globals.push_str(&format!(
+            "fn {TALLY}(k: u32) {{\n    atomicAdd(&{counted}[k], 1u);\n}}\n"
+        ));
+        (said, globals)
     }
 
     /// `base`, or with a number after it if that's taken.

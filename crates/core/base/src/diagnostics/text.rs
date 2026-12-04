@@ -76,21 +76,3 @@ pub fn closest_match<'a>(
         .min_by_key(|(_, d)| *d)
         .map(|(c, _)| c)
 }
-
-pub fn strip_ansi(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            // An escape sequence ends in a letter.
-            for c in chars.by_ref() {
-                if c.is_ascii_alphabetic() {
-                    break;
-                }
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}

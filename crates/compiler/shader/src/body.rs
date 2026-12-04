@@ -137,6 +137,15 @@ impl Body<'_> {
             }
         }
 
+        // With `--profile`, each call counted: but not a property's, which only reads a part.
+        let mir = t.mir;
+        let function = &mir.funcs[self.func];
+        let name = crate::short_fn(&function.name);
+        let label = (!function.prop).then(|| format!("fn {name} {}", crate::place(&function.span)));
+        if let Some(tally) = label.and_then(|label| t.tally(label)) {
+            lines.push(format!("    {tally}"));
+        }
+
         let ret = self.ret(t)?;
         let body = self.body;
         // A block only a `goto` from one other block reaches runs as the end of that one.
@@ -216,6 +225,19 @@ impl Body<'_> {
         Ok((prototype, definition))
     }
 
+    /// Where a loop of `body` starts: its first block's first statement, or what it ends with.
+    fn loop_span(&self, body: &[crate::structure::Node]) -> Option<Span> {
+        let first = body.iter().find_map(|node| match node {
+            crate::structure::Node::Block(id) => Some(*id),
+            _ => None,
+        })?;
+        let block = &self.body.blocks[first];
+        Some(match block.stmts.first() {
+            Some(statement) => statement.span.clone(),
+            None => block.terminator.span.clone(),
+        })
+    }
+
     /// Structured control flow, `depth` levels in.
     fn nodes(
         &mut self,
@@ -269,6 +291,15 @@ impl Body<'_> {
                 }
                 Node::Loop(body) => {
                     lines.push(format!("{indent}for (;;) {{"));
+                    // With `--profile`, each time round counted, by where the loop starts.
+                    if let Some(span) = self.loop_span(body) {
+                        let mir = t.mir;
+                        let name = crate::short_fn(&mir.funcs[self.func].name);
+                        let label = format!("loop {name} {}", crate::place(&span));
+                        if let Some(tally) = t.tally(label) {
+                            lines.push(format!("{indent}    {tally}"));
+                        }
+                    }
                     self.nodes(t, body, ret, lines, depth + 1)?;
                     lines.push(format!("{indent}}}"));
                 }

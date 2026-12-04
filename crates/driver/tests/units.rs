@@ -47,7 +47,7 @@ fn program(source: &str) -> (tempfile::TempDir, PathBuf) {
 fn describe(errors: &[Error]) -> String {
     errors
         .iter()
-        .map(|e| format!("{}", e.to_diagnostic()))
+        .map(|e| som_term::plain(&e.to_diagnostic()))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -67,7 +67,7 @@ fn exit_code(main: &Path) -> i32 {
         .unwrap_or_else(|Failed { errors, .. }| panic!("errors:\n{}", describe(&errors)));
     let dir = tempfile::tempdir().unwrap();
     let exe = som_driver::build(&checked, &dir.path().join("program"), &Default::default())
-        .unwrap_or_else(|e| panic!("build failed:\n{}", e.to_diagnostic()));
+        .unwrap_or_else(|e| panic!("build failed:\n{}", som_term::plain(&e.to_diagnostic())));
     let status = som_driver::run(&checked, &exe, &[]).expect("could not start the program");
     status.code().expect("program was killed by a signal")
 }
@@ -199,7 +199,7 @@ fn analyzed(main: &Path, overlay: &[(PathBuf, &str)]) -> som_driver::Analysis {
 
 /// The errors' kinds, each with where it is.
 fn found(analysis: &som_driver::Analysis) -> Vec<String> {
-    analysis.errors.iter().map(|e| format!("{} {}", e.kind(), e.to_diagnostic())).collect()
+    analysis.errors.iter().map(|e| format!("{} {}", e.kind(), som_term::plain(&e.to_diagnostic()))).collect()
 }
 
 fn library_file(name: &str) -> PathBuf {
