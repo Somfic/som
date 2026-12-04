@@ -27,6 +27,7 @@ impl Expr {
             | Expr::Raise(e)
             | Expr::Propagate(e)
             | Expr::Not(e)
+            | Expr::Each(e)
             | Expr::Neg(e)
             | Expr::BitNot(e)
             | Expr::Deref(e)

@@ -687,6 +687,7 @@ impl<'a> Resolver<'a> {
                 self.resolve_expr(*rhs);
             }
             Expr::Not(inner)
+            | Expr::Each(inner)
             | Expr::Neg(inner)
             | Expr::BitNot(inner)
             | Expr::Deref(inner)

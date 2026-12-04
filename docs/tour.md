@@ -738,6 +738,8 @@ println("{sum(&numbers)} {last(&numbers)} {table[at]} {c.count}")   // 14 5 0 1
 // `last` of an empty array doesn't compile: "`(&empty).len > 0` is false here".
 ```
 
+`each` in a `@contract` says something of every element: `@contract each .sparse < .dense.len` holds of every position in `sparse`, skipping `none`s. Reading `.sparse[i]` gives what it says; writing a value there has to keep it true by the end of the method. Any other method that changes the list forgets it, unless it's marked `@unchanged each` (as `push`, `pop`, `clear` and `swap` are), which says it adds only what it's given.
+
 ## 20. Typestate
 
 An enum value can be a type parameter, so a state can be part of a type. Each state has its own methods, and changing state consumes the old value, so a stale state can't be used.

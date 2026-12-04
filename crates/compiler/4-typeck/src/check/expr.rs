@@ -303,6 +303,8 @@ impl Checker<'_> {
 
             Expr::Index { object, index } => self.index(id, *object, *index),
 
+            Expr::Each(object) => self.each(*object),
+
             // `T { @for f in T { … } }` over a generic `T`: checked for each instance.
             Expr::Construct { .. }
                 if let Some(per_type) = self.ast.per_type_constructs.get(&id) =>

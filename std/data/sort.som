@@ -22,7 +22,7 @@ pub trait Sort: IndexMut {
 
     /// Swaps the values at places `i` and `j`.
     @require i < self.len && j < self.len, "places in it"
-    @unchanged .len
+    @unchanged .len, each
     pub fn swap(&mut self, i: usize, j: usize);
 }
 

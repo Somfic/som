@@ -1,4 +1,5 @@
 @contract .dense.len == .values.len
+@contract each .sparse < .dense.len
 pub struct Sparse<K, V> {
     sparse: List<usize?>
     dense: List<K>
@@ -9,22 +10,26 @@ pub struct Sparse<K, V> {
 // dense:  [5, 2]
 // values: [A, B]
 
-impl<K: Cast<usize>, V> Sparse<K, V> {
-    pub fn insert(&mut self, index: K, value: V) {
-        let index = index as usize;
+impl<K: Copy + Cast<usize>, V> Sparse<K, V> {
+    pub fn empty() -> Self {
+        Sparse { sparse: List::empty(), dense: List::empty(), values: List::empty() }
+    }
 
-        while .sparse.len < index as usize + 1 {
+    pub fn insert(&mut self, key: K, value: V) {
+        let index = key as usize
+
+        while .sparse.len < index + 1 {
             .sparse.push(none)
         }
 
-        let p = .sparse[index];
+        let p = .sparse[index]
         if p {
             .values[p] = value
             return
         }
 
-        .sparse.push(.dense.len)
-        .dense.push(index as K)
+        .sparse[index] = .dense.len
+        .dense.push(key)
         .values.push(value)
     }
 }

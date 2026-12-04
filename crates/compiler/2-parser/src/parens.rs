@@ -132,7 +132,7 @@ fn needs(ast: &Ast, parent: Id<Expr>, child: Id<Expr>) -> Needs {
         }
         Expr::Cast { .. } | Expr::TryCast { .. } => at_least(Precedence::AS),
         // `-(-x)` isn't `--x`.
-        Expr::Not(_) | Expr::Neg(_) | Expr::BitNot(_) | Expr::Borrow { .. } | Expr::Deref(_) => {
+        Expr::Not(_) | Expr::Each(_) | Expr::Neg(_) | Expr::BitNot(_) | Expr::Borrow { .. } | Expr::Deref(_) => {
             at_least(ATOM)
         }
         // `(5).abs()` isn't `5.abs()`, which starts a number.
@@ -167,7 +167,7 @@ fn binds(ast: &Ast, expr: Id<Expr>) -> u8 {
     match &ast.exprs[expr] {
         Expr::Binary { op, .. } => level(*op),
         Expr::Cast { .. } | Expr::TryCast { .. } => Precedence::AS,
-        Expr::Not(_) | Expr::Neg(_) | Expr::BitNot(_) | Expr::Borrow { .. } | Expr::Deref(_) => {
+        Expr::Not(_) | Expr::Each(_) | Expr::Neg(_) | Expr::BitNot(_) | Expr::Borrow { .. } | Expr::Deref(_) => {
             Precedence::UNARY
         }
         Expr::Range { .. } => Precedence::RANGE,

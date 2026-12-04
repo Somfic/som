@@ -49,6 +49,8 @@ impl FnBuilder<'_, '_> {
             // `~x`: `Not` of an integer flips its bits.
             Expr::BitNot(inner) => Rvalue::Not(self.number(*inner)),
             Expr::Unreachable => self.failing(expr, None),
+            // Only in a `@contract`, which the prover reads and nothing calls.
+            Expr::Each(_) => self.failing(expr, None),
             Expr::Fail(message) => self.failing(expr, Some(*message)),
             Expr::Raise(value) => self.raise(expr, *value),
             Expr::Neg(inner) => self.negated(expr, *inner),

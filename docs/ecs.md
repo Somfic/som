@@ -79,6 +79,23 @@ Read these first; the ECS leans on all of them.
 - Test: `tests/corpus/conversions/as_through_cast.som`.
 - Not done: numbers don't implement `Cast`, so `T: Cast<u32>` doesn't accept an `i32`.
 
+**`each` in contracts** (tests `tests/corpus/invariants/each_*`)
+
+- `@contract each .sparse < .dense.len` above a struct: said of every element, `none`s
+  skipped. `Expr::Each`, parsed only inside a `@contract` (`ctx.contract`), so `each` stays a
+  name everywhere else. Its type is the element type, unwrapped (`each` in
+  `crates/compiler/4-typeck/src/check/field.rs`).
+- The prover keeps it as facts about a place of its own, `sparse.[]`
+  (`crates/compiler/5-prove/src/elements.rs`). `let p = .sparse[i]` copies them to `p`;
+  `.sparse[i] = v` loosens them just enough to hold of `v`; a list known to be empty holds
+  every one.
+- `@unchanged each` on a method (`EffectChange::Elements`) keeps them: what it's given of a
+  generic type (`value: T`) may be added, nothing else. `push`, `pop`, `clear` and `swap`
+  have it. Any other `&mut` call, `&mut xs[i]`, or `xs[i].push(…)` forgets them. The mark is
+  trusted, not checked against the body, as `@effect` is.
+- Not done: `each` in `@require` or a function's `@contract` isn't tried; `.iter().all(…)`
+  as another spelling needs optionals narrowed through references first.
+
 ## What's missing for the ECS
 
 Ordered by how likely each is to block the library. Where I say "unverified" I haven't tried

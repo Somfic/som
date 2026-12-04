@@ -431,6 +431,7 @@ fn effect_text(ast: &Ast, e: &Effect) -> String {
         text.split_whitespace().collect::<Vec<_>>().join(" ")
     };
     match e.change {
+        EffectChange::Elements => "@unchanged each".to_string(),
         EffectChange::Add(0) => format!("@unchanged .{prop}"),
         EffectChange::Add(n) if n < 0 => format!("@effect .{prop} -= {}", -n),
         EffectChange::Add(n) => format!("@effect .{prop} += {n}"),

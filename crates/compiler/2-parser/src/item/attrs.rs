@@ -227,9 +227,21 @@ impl Parser<'_> {
     }
 
     /// `@unchanged .len, .capacity`: properties of `self` the method leaves as they were.
+    /// `each` among them: its elements, but for what it's given of their type.
     fn parse_unchanged(&mut self) -> Option<()> {
         self.advance();
         loop {
+            if self.ident_ahead(0) == Some(som_lang::EACH) {
+                let span = self.current_span();
+                self.advance();
+                let prop = som_ast::Ident { name: som_lang::EACH.into(), span };
+                let change = som_ast::EffectChange::Elements;
+                self.wheres.effects.push(som_ast::Effect { prop, change });
+                if !self.eat(TokenKind::Comma) {
+                    return Some(());
+                }
+                continue;
+            }
             let prop = self.effect_prop()?;
             self.wheres.effects.push(som_ast::Effect {
                 prop,
@@ -247,8 +259,10 @@ impl Parser<'_> {
     fn parse_fact(&mut self) -> Option<()> {
         let at = self.wheres.conditions.len();
         let was = std::mem::replace(&mut self.ctx.impl_block, true);
+        let was_contract = std::mem::replace(&mut self.ctx.contract, true);
         let read = self.parse_where();
         self.ctx.impl_block = was;
+        self.ctx.contract = was_contract;
         read?;
         let clause = self.wheres.conditions.remove(at);
         self.wheres.ensures.push(clause);

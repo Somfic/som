@@ -592,6 +592,11 @@ pub enum TypeError {
         span: Span,
         get: String,
     },
+    /// `each .count` in a `@contract`, of what has no elements to say something of.
+    EachNotList {
+        ty: Message,
+        span: Span,
+    },
     NotDisplay {
         ty: Message,
         span: Span,
@@ -840,6 +845,7 @@ impl TypeError {
             | TypeError::CannotInfer { .. }
             | TypeError::ClosureParamCount { .. }
             | TypeError::IndexNotArray { .. }
+            | TypeError::EachNotList { .. }
             | TypeError::IndexOutOfBounds { .. }
             | TypeError::TupleIndex { .. }
             | TypeError::IndexUnknownLength { .. }

@@ -317,6 +317,7 @@ impl Dumper<'_> {
                 d.exprs(&[*lhs, *rhs])
             }),
             Expr::Not(e) => self.node("not", |d| d.expr(*e)),
+            Expr::Each(e) => self.node("each", |d| d.expr(*e)),
             Expr::Neg(e) => self.node("neg", |d| d.expr(*e)),
             Expr::BitNot(e) => self.node("bitnot", |d| d.expr(*e)),
             Expr::Unreachable => self.line("unreachable"),

@@ -1,0 +1,20 @@
+// expect: error InvariantBroken
+
+/// `as_slice_mut` isn't `@unchanged each`: what it lends could be written anything, so what
+/// was known of every element is forgotten.
+@contract each .slots < .count
+struct Slots {
+    slots: List<usize>
+    count: usize
+}
+
+impl Slots {
+    fn touch(&mut self) {
+        let all = .slots.as_slice_mut()
+    }
+}
+
+fn main() {
+    let mut s = Slots { slots: List::empty(), count: 0 }
+    s.touch()
+}

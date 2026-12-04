@@ -114,6 +114,12 @@ impl Prover<'_> {
             }
             Expr::Field { object, ref field } => self.field_value(expr, object, field, subst)?,
             Expr::Deref(inner) => return self.value_of(inner, subst),
+            // `each .places`: the place standing for any one of them.
+            Expr::Each(list) => {
+                let (base, _) = self.value_of(list, subst)?;
+                let (root, path) = base.into_path()?;
+                Value::place(Place::Path { root, path }.elements()?)
+            }
             // `&mut mem`, given to a function: what it refers to, as `mem` is read.
             Expr::Borrow { expr: inner, .. } => return self.value_of(inner, subst),
             // `width()` of `fn width() -> i32 = 60;`.

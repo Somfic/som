@@ -27,6 +27,9 @@ pub enum Expr {
         value: Id<Expr>,
         ty: Id<TypeExpr>,
     },
+    /// `each .sparse`, only in a `@contract`: any one of what's in it, unwrapped where it's
+    /// an optional, so `each .sparse < .dense.len` is said of every place that has a value.
+    Each(Id<Expr>),
     /// `value as? ty`: a `ty?`, with the value if it is one. What `Downcast` says.
     TryCast {
         value: Id<Expr>,

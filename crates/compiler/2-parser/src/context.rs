@@ -22,6 +22,8 @@ pub(crate) struct Context {
     pub listed: bool,
     /// In an `impl` or `trait` block, where methods can take `self`.
     pub impl_block: bool,
+    /// In a `@contract`, where `each .places` is said of every element of `.places`.
+    pub contract: bool,
     /// In a `@contract` above a variant, where `.register` is the variant's field `register`.
     pub variant_fact: bool,
     /// In an implementation whose parameters these are bound with `@pub_fields`: an `@for`

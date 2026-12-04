@@ -1,0 +1,9 @@
+// expect: error EachNotList
+
+/// `each` is said of what has elements: an array, a slice, or what implements `Index`.
+@contract each .count < 3
+struct Counter {
+    count: usize
+}
+
+fn main() {}

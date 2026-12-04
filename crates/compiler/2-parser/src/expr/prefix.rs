@@ -32,8 +32,23 @@ impl Parser<'_> {
             _ if self.at_comptime_call(0) => self.parse_comptime_call(&start),
             _ if self.at_builtin(Builtin::Const) => self.parse_const_expr(&start),
             kind if is_prefix_op(kind) => self.parse_unary(kind, &start),
+            _ if self.at_each() => {
+                self.advance();
+                let expr = self.parse_expr_bp(Bp::PREFIX)?;
+                Some(self.alloc_expr(Expr::Each(expr), &start))
+            }
             _ => self.parse_atom(),
         }
+    }
+
+    /// At `each .places`, in a `@contract`. Elsewhere, or not before a place, `each` is a name.
+    fn at_each(&self) -> bool {
+        self.ctx.contract
+            && self.ident_ahead(0) == Some(som_lang::EACH)
+            && matches!(
+                self.peek_nth(1),
+                TokenKind::Dot | TokenKind::Ident | TokenKind::SelfValue | TokenKind::OpenParen
+            )
     }
 
     /// How far ahead the `=>` of an anonymous function starting here is: `x =>`, or `(…) =>`.

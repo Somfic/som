@@ -1,0 +1,56 @@
+// expect: exit 40
+
+/// `each .sparse < .dense.len`: every position `sparse` holds is one in `values`, so
+/// `values[p]` needs no check. `push` and `swap` are `@unchanged each`; writing `.dense.len`
+/// before the push that makes it a position is loosened, then holds again after it.
+@contract .dense.len == .values.len
+@contract each .sparse < .dense.len
+struct Sparse {
+    sparse: List<usize?>
+    dense: List<usize>
+    values: List<i32>
+}
+
+impl Sparse {
+    fn empty() -> Sparse = Sparse { sparse: List::empty(), dense: List::empty(), values: List::empty() }
+
+    fn insert(&mut self, key: usize, value: i32) {
+        while .sparse.len < key + 1 {
+            .sparse.push(none)
+        }
+        let p = .sparse[key]
+        if p {
+            .values[p] = value
+            return
+        }
+        .sparse[key] = .dense.len
+        .dense.push(key)
+        .values.push(value)
+    }
+
+    fn get(&self, key: usize) -> i32? {
+        if key >= .sparse.len {
+            return none
+        }
+        let p = .sparse[key]
+        if p {
+            return .values[p]
+        }
+        none
+    }
+
+    fn reorder(&mut self) {
+        if .sparse.len >= 2 {
+            .sparse.swap(0, 1)
+        }
+    }
+}
+
+fn main() -> i32 {
+    let mut s = Sparse::empty()
+    s.insert(5, 100)
+    s.insert(2, 40)
+    s.insert(5, 101)
+    s.reorder()
+    s.get(2) else 0
+}

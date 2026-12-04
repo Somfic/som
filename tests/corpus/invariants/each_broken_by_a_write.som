@@ -1,0 +1,24 @@
+// expect: error InvariantBroken
+
+/// `.dense.len + 1` is past every position, so `each .sparse < .dense.len` doesn't hold
+/// again after the push.
+@contract each .sparse < .dense.len
+struct Sparse {
+    sparse: List<usize?>
+    dense: List<usize>
+}
+
+impl Sparse {
+    fn insert(&mut self, key: usize) {
+        while .sparse.len < key + 1 {
+            .sparse.push(none)
+        }
+        .sparse[key] = .dense.len + 1
+        .dense.push(key)
+    }
+}
+
+fn main() {
+    let mut s = Sparse { sparse: List::empty(), dense: List::empty() }
+    s.insert(3)
+}

@@ -330,6 +330,60 @@ impl Checker<'_> {
 
     /// `values[i]` of type `base`: a call of `method`, `at` from its `impl Index` or
     /// `at_mut` from its `impl IndexMut`, giving what it lends. `None` if it has none.
+    /// `each .sparse`: any one of what's in it, as `[i]` would read it, unwrapped where
+    /// it's an optional: a `usize` of a `List<usize?>`.
+    pub(super) fn each(&mut self, object: Id<Expr>) -> TypeId {
+        let error = self.u.table.error;
+        let object_ty = self.infer_object(object);
+        let mut base = self.u.shallow(object_ty);
+        if let Ty::Ref { to, .. } = *self.u.get(base) {
+            base = self.u.shallow(to);
+        }
+        let element = match *self.u.get(base) {
+            Ty::Array { element, .. } | Ty::Slice(element) => Some(element),
+            Ty::Error => return error,
+            Ty::Struct(..) => self.index_item(base),
+            _ => None,
+        };
+        let Some(element) = element else {
+            self.errors.push(TypeError::EachNotList {
+                ty: self.describe(object_ty),
+                span: self.span(object),
+            });
+            return error;
+        };
+        match *self.u.shallow_ty(element) {
+            Ty::Optional(inner) => inner,
+            _ => element,
+        }
+    }
+
+    /// What `Index::at` of the struct type `base` lends: its `Item`.
+    fn index_item(&mut self, base: TypeId) -> Option<TypeId> {
+        let method = LangTrait::Index.method()?;
+        let index_trait = self.names.lang(LangTrait::Index)?;
+        let (at, _) = {
+            let u = &self.u;
+            find_impl(&self.impls, &u.table, index_trait, base, &[], &|t| {
+                u.shallow(t)
+            })?
+        };
+        let func = (self.impls[at].methods.iter().copied())
+            .find(|&m| &*self.ast.funcs[m].name.name == method)?;
+        let (sig, _) = self.instantiate(func);
+        let &self_ty = sig.params.first()?;
+        let mut taken = self.u.shallow(self_ty);
+        if let Ty::Ref { to, .. } = *self.u.get(taken) {
+            taken = to;
+        }
+        self.u.unify(taken, base).ok()?;
+        let ret = self.normalize_assoc(sig.ret);
+        Some(match *self.u.shallow_ty(ret) {
+            Ty::Ref { to, .. } => to,
+            _ => ret,
+        })
+    }
+
     fn index_call(
         &mut self,
         id: Id<Expr>,

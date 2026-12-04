@@ -130,6 +130,7 @@ impl Prover<'_> {
             let Some(cond) = self.invariant_at(invariant, Value::place(Place::var(this))) else {
                 continue;
             };
+            let cond = self.without_empty(cond);
             if !self.facts.holds(&cond) {
                 let never = self.facts.refuted(&cond);
                 self.broken(invariant, span.clone(), never, false);
@@ -149,6 +150,7 @@ impl Prover<'_> {
             let Some(cond) = self.invariant_at(invariant, Value::place(Place::var(root))) else {
                 continue;
             };
+            let cond = self.without_empty(cond);
             if !self.facts.holds(&cond) {
                 let never = self.facts.refuted(&cond);
                 self.broken(invariant, self.ast.exprs.span(made).clone(), never, true);

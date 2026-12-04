@@ -367,6 +367,60 @@ impl<P: Clone + PartialEq> Facts<P> {
         self.shift(place, n);
     }
 
+    /// `place` may now also be `value`, as one of several it stands for any of: what's known
+    /// of it is loosened as far as it has to be to hold of `value` too. `e - n <= -1` and a
+    /// `value` of `n` give `e - n <= 0`. What can't be loosened is forgotten.
+    pub fn widen(&mut self, place: &P, value: &Value<P>) {
+        let is = |t: &Term<P>| matches!(t, Term::Place(p) if p == place);
+        if value.minus != Term::Zero || is(&value.term) {
+            self.facts.retain(|f| !f.kind.places().contains(&place));
+            return;
+        }
+        let before = self.clone();
+        let (term, offset) = (&value.term, value.offset);
+        self.facts.retain_mut(|f| match &mut f.kind {
+            // `place - b <= d`: `value - b` is `term - b + offset`.
+            FactKind::Le(a, b, d) if is(a) && !is(b) => {
+                match before.bound(term, b).and_then(|e| e.checked_add(offset)) {
+                    Some(e) => {
+                        *d = (*d).max(e);
+                        true
+                    }
+                    None => false,
+                }
+            }
+            // `a - place <= d`: `a - value` is `a - term - offset`.
+            FactKind::Le(a, b, d) if is(b) && !is(a) => {
+                match before.bound(a, term).and_then(|e| e.checked_sub(offset)) {
+                    Some(e) => {
+                        *d = (*d).max(e);
+                        true
+                    }
+                    None => false,
+                }
+            }
+            kind => !kind.places().contains(&place),
+        });
+    }
+
+    /// What's known of `from` is known of `to` too: `let p = xs[i]` is one of what `xs.[]`
+    /// stands for.
+    pub fn copy(&mut self, from: &P, to: &P) {
+        let is = |t: &Term<P>| matches!(t, Term::Place(p) if p == from);
+        let swap = |t: &Term<P>| match is(t) {
+            true => Term::Place(to.clone()),
+            false => t.clone(),
+        };
+        let copies: Vec<FactKind<P>> = (self.facts.iter())
+            .filter_map(|f| match &f.kind {
+                FactKind::Le(a, b, d) if is(a) != is(b) => Some(FactKind::Le(swap(a), swap(b), *d)),
+                FactKind::Ne(a, b, d) if is(a) != is(b) => Some(FactKind::Ne(swap(a), swap(b), *d)),
+                _ => None,
+            })
+            .collect();
+        copies.into_iter().for_each(|kind| self.learn(kind));
+    }
+
     /// `place` is never below 0, whatever's learned or forgotten.
     pub fn unsigned(&mut self, place: P) {
         if !self.unsigned.contains(&place) {
@@ -562,6 +616,30 @@ mod tests {
 
     fn v(p: &'static str) -> Value<&'static str> {
         Value::place(p)
+    }
+
+    #[test]
+    fn widened_to_cover_another() {
+        let mut facts = Facts::default();
+        // Every element below `n`; then `n` itself is put among them.
+        facts.assume(&Cond::compare(&v("e"), Compare::Less, &v("n")));
+        facts.widen(&"e", &v("n"));
+        assert!(!facts.holds(&Cond::compare(&v("e"), Compare::Less, &v("n"))));
+        assert!(facts.holds(&Cond::compare(&v("e"), Compare::LessOrEqual, &v("n"))));
+        // `n` goes up by one: below it again.
+        facts.shift(&"n", 1);
+        assert!(facts.holds(&Cond::compare(&v("e"), Compare::Less, &v("n"))));
+        // Something nothing's known of: forgotten.
+        facts.widen(&"e", &v("x"));
+        assert!(!facts.holds(&Cond::compare(&v("e"), Compare::LessOrEqual, &v("n"))));
+    }
+
+    #[test]
+    fn copied_to_one_of_them() {
+        let mut facts = Facts::default();
+        facts.assume(&Cond::compare(&v("e"), Compare::Less, &v("n")));
+        facts.copy(&"e", &"p");
+        assert!(facts.holds(&Cond::compare(&v("p"), Compare::Less, &v("n"))));
     }
 
     #[test]

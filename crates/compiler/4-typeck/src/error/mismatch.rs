@@ -556,6 +556,21 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 ))
                 .with_hint(msg!["use ", code(get.clone()), ", which gives an optional"])
         }
+        TypeError::EachNotList { ty, span } => {
+            Diagnostic::error(msg![code("each"), " of ", ty.clone(), ", which has no elements"])
+                .with_label(Label::primary(
+                    span.clone(),
+                    msg![
+                        "not an array or slice, and it doesn't implement ",
+                        code(LangTrait::Index.name())
+                    ],
+                ))
+                .with_hint(msg![
+                    code("each"),
+                    " says something of every element: ",
+                    code("@contract each .places < .len")
+                ])
+        }
         TypeError::IndexOutOfBounds { index, len, span } => {
             Diagnostic::error(msg!["index ", code(index.to_string()), " is out of bounds"])
                 .with_label(Label::primary(

@@ -254,6 +254,7 @@ impl Prover<'_> {
 
     fn learn_let(&mut self, def: DefId, value: Id<Expr>) {
         self.learn_value(def, self.typed.local(def), value);
+        self.learn_element(Place::var(def), value);
         self.learn_ensured(def, value);
         self.learn_fields(def, Vec::new(), value);
         self.learn_made(def, Vec::new(), value);
@@ -705,6 +706,7 @@ impl Prover<'_> {
             | Expr::TryCast { value: inner, .. }
             | Expr::ArrayRepeat { value: inner, .. }
             | Expr::Not(inner)
+            | Expr::Each(inner)
             | Expr::Neg(inner)
             | Expr::BitNot(inner)
             | Expr::Deref(inner) => self.expr(*inner),
@@ -713,6 +715,7 @@ impl Prover<'_> {
                 self.expr(*expr);
                 if *mutable {
                     self.changed(*expr);
+                    self.element_written(*expr, None);
                 }
             }
             Expr::Assign { target, value } => self.assign(*target, *value),
@@ -735,7 +738,10 @@ impl Prover<'_> {
                     self.check_call(id, func, 0, None, args);
                 }
                 self.check_variant_facts_made(id);
-                lent.into_iter().for_each(|expr| self.changed(expr));
+                for expr in lent {
+                    self.changed(expr);
+                    self.element_written(expr, None);
+                }
             }
             // Its body runs later, called with values nothing's known of. What's known around it
             // still holds there: it only reads what it captures, copied or lent.
@@ -858,6 +864,7 @@ impl Prover<'_> {
     fn assign(&mut self, target: Id<Expr>, value: Id<Expr>) {
         self.expr(value);
         self.target(target);
+        self.element_written(target, Some(value));
         // `i = i + 1`, `.count = .count + 1`: what's known of it is moved by 1, rather than
         // forgotten.
         if let Some(place) = self.place_of(target)

@@ -3,6 +3,9 @@ pub const ENTRY_POINT: &str = "main";
 pub const SELF_VALUE: &str = "self";
 /// What a function gives, as its `@contract` name it.
 pub const RESULT: &str = "result";
+/// `each .places` in a `@contract`, and `@unchanged each`: said of every element. Only a word
+/// there: a variable can be called `each`.
+pub const EACH: &str = "each";
 pub const SELF_TYPE: &str = "Self";
 
 pub const MEM_MODULE: &str = "som::mem";

@@ -93,11 +93,16 @@ impl Prover<'_> {
                 _ => true,
             })
             .collect();
+        // A method marked `@unchanged each` keeps what's known of every element.
+        let kept_elements = self.kept_elements(func, receiver);
         for changed in self.changed_by_call(func, receiver) {
             self.facts.forget(|p| {
-                (p.within(&changed) || changed.within(p)) && !kept.iter().any(|(k, _)| k == p)
+                (p.within(&changed) || changed.within(p))
+                    && !kept.iter().any(|(k, _)| k == p)
+                    && !kept_elements.as_ref().is_some_and(|e| p.within(e))
             });
         }
+        self.call_changes_elements(func, receiver, args);
         for (place, change) in kept {
             self.apply(place, change);
         }
@@ -170,6 +175,8 @@ impl Prover<'_> {
                 .map(|(_, v)| v.clone())
         };
         Some(match change {
+            // Of its elements, not a property: see `call_changes`.
+            som_ast::EffectChange::Elements => return None,
             som_ast::EffectChange::Add(n) => Change::Shift(n),
             som_ast::EffectChange::Set(n) => Change::Set(Value::number(n)),
             som_ast::EffectChange::Is(truth) => Change::Is(truth),
@@ -492,6 +499,7 @@ impl Prover<'_> {
     /// The places `expr`, or anything inside it, may change.
     fn changes_in(&self, expr: Id<Expr>, changed: &mut Vec<Place>) {
         self.changes_here(expr, changed);
+        self.elements_changed(expr, changed);
         self.each_child(expr, &mut |child| self.changes_in(child, changed));
     }
 

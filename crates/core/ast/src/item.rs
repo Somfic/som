@@ -234,6 +234,10 @@ pub enum EffectChange {
     SetTo(Id<Expr>),
     /// `.len += other.len`.
     AddBy(Id<Expr>),
+    /// `@unchanged each`: its elements stay among those it had, but what it's given of their
+    /// type, a `T` or `T?`, which may be added: `push`, `pop`, `swap`. What's known of every
+    /// one of them, from an `each` in a `@contract`, is kept. Its `prop` is the `each`.
+    Elements,
 }
 
 /// `T`, `T: Hash + Eq`, or a value parameter, `N: usize`.
