@@ -2,7 +2,8 @@
 
 /// A tree of cubes, each smaller than the last and nearer the corner, which splitting by the
 /// best place peels off one at a time, biggest first, is still less deep than a walk's stack,
-/// 32: past a point it's halved instead. And walking it finds the nearest cube.
+/// 32: past a point it's halved instead. And walking it finds the nearest cube. A tree built
+/// to go less deep than that, as a scene's is, holds more in each leaf once it has to.
 use som::gpu::ray
 
 /// How deep the tree goes under node `at`: 0 for a leaf.
@@ -39,6 +40,30 @@ fn main() -> i32 {
             ray::Hit { t, placed: 0, tag: item, triangle: item, weights: vec2(0.0), front: true }
         }) else return 4
         if hit.tag != i as u32 { return 5 }
+    }
+
+    // Too many for leaves of 4 within 6 levels: its leaves hold 32, and it's 5 deep at most,
+    // and a walk with a stack of 6 finds the nearest as well.
+    let mut row: List<ray::Bounds> = List::empty()
+    for i in 0..1000 {
+        let x = i as f32 * 2.0
+        row.push(ray::Bounds::empty().grow(vec3(x, 0.0, 0.0)).grow(vec3(x + 1.0, 1.0, 1.0)))
+    }
+    let shallow = ray::Tree::build_within(row.as_slice(), 6)
+    if depth(&shallow, 0) >= 6 { return 6 }
+    let mut biggest: u32 = 0
+    for node in &shallow.nodes { if node.count > biggest { biggest = node.count } }
+    if biggest <= 4 || biggest > 32 { return 7 }
+    for i in 0..1000 {
+        let b = row.get(i) else return 8
+        let ray = ray::Ray::new(vec3(b.low.x - 0.5, 0.5, 0.5), vec3(1.0, 0.0, 0.0))
+        let six: ray::Stack<6> = ray::Stack {}
+        let hit = ray::walk(&shallow, 0, ray, six, (tree, item, far) => {
+            let b = row.get(item as usize) else return none
+            let t = b.entered(ray, ray::inverse(ray.dir), far) else return none
+            ray::Hit { t, placed: 0, tag: item, triangle: item, weights: vec2(0.0), front: true }
+        }) else return 9
+        if hit.tag != i as u32 { return 10 }
     }
     0
 }

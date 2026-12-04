@@ -24,16 +24,28 @@ pub @const FAR: f32 = 1.0e30;
 /// How many slices of a box splitting it looks at, to find where to split.
 @const BINS = 12;
 
-/// How many boxes a walk can put off, the size of its stack: a tree is never deeper than one
-/// less, which is room enough for any number of items a `u32` counts. On the GPU a bigger stack
-/// is slower to keep, by far: 64 took three times as long as 16 to trace a frame.
-@const DEPTH = 32;
+/// How many boxes a walk through a mesh can put off, the size of its stack: a tree is never
+/// deeper than one less, which is room enough for any number of triangles a `u32` counts. On
+/// the GPU a bigger stack is slower to keep, by far: on an Apple GPU 64 took three times as
+/// long as 16 to trace a frame (an NVIDIA one hardly minds).
+pub @const DEPTH = 32;
 
-/// How many times `n` items are halved, by count, before each half fits a leaf.
-fn halvings(n: usize) -> usize {
+/// The stack of a walk through a scene's own tree, over what's placed: a scene's trees are kept
+/// shallower, their leaves holding more once that's needed, past 131,072 placed. A ray walks
+/// through the scene and on into meshes, so its first stack is as costly as the second.
+pub @const SCENE_DEPTH = 16;
+
+/// How deep a walk's stack is, `N`, and nothing else: `let deep: Stack<DEPTH> = Stack {}`. The
+/// walk makes its own stack, as one handed over to it would be copied, which costs on the GPU.
+pub struct Stack<N: usize> {}
+
+impl<N: usize> Copy for Stack<N> {}
+
+/// How many times `n` items are halved, by count, before each half fits a leaf of `leaf`.
+fn halvings(n: usize, leaf: usize) -> usize {
     let mut levels: usize = 0;
     let mut left = n;
-    while left > LEAF {
+    while left > leaf {
         left = (left + 1) / 2;
         levels += 1;
     }
@@ -180,6 +192,14 @@ impl Node {
 
 /// A tree of boxes over items, each item known by its box. The first node is the box around
 /// everything, and each branch's first box comes right after it, so the tree is a list.
+/// How deep a tree may go, the stack it's walked with, and how many items its leaves hold.
+struct Shape {
+    depth: usize,
+    leaf: usize,
+}
+
+impl Copy for Shape {}
+
 pub struct Tree {
     pub nodes: List<Node>,
     /// The items, each by its place among the boxes the tree was built from, in the order
@@ -190,8 +210,17 @@ pub struct Tree {
 impl Tree {
     /// The tree over items with these boxes. Each split is where the boxes on the two sides,
     /// by their areas and how many items they hold, take the least work to trace through (the
-    /// surface area heuristic), among `BINS` slices of the longest side.
-    pub fn build(boxes: &[Bounds]) -> Tree {
+    /// surface area heuristic), among `BINS` slices of the longest side. Walked with a stack of
+    /// `DEPTH`.
+    pub fn build(boxes: &[Bounds]) -> Tree = Tree::build_within(boxes, DEPTH);
+
+    /// The tree over items with these boxes, less deep than `depth`, the stack it's walked
+    /// with: its leaves hold `LEAF` items, or more where there are too many for that.
+    pub fn build_within(boxes: &[Bounds], depth: usize) -> Tree {
+        // Leaves big enough that halving the items fits within the depth, however the best
+        // splits go: `LEAF`, unless there are too many for that.
+        let mut leaf: usize = LEAF;
+        while halvings(boxes.len, leaf) >= depth && leaf < boxes.len { leaf *= 2; }
         let mut tree = Tree { nodes: List::with_capacity(boxes.len * 2), order: List::with_capacity(boxes.len) };
         let mut centres: List<Vec3> = List::with_capacity(boxes.len);
         for i in 0..boxes.len {
@@ -199,7 +228,7 @@ impl Tree {
             centres.push(boxes[i].centre);
         }
         if boxes.len > 0 {
-            tree.split(boxes, &centres, 0, boxes.len, 0);
+            tree.split(boxes, &centres, Shape { depth, leaf }, 0, boxes.len, 0);
         }
         tree
     }
@@ -210,8 +239,8 @@ impl Tree {
         root.bounds
     }
 
-    /// Adds the node for the items at `order[start..end]`, and the ones under it.
-    fn split(&mut self, boxes: &[Bounds], centres: &List<Vec3>, start: usize, end: usize, depth: usize) {
+    /// Adds the node for the items at `order[start..end]`, `depth` down, and the ones under it.
+    fn split(&mut self, boxes: &[Bounds], centres: &List<Vec3>, shape: Shape, start: usize, end: usize, depth: usize) {
         let mut bounds = Bounds::empty();
         let mut middles = Bounds::empty();
         for i in start..end {
@@ -223,7 +252,7 @@ impl Tree {
         }
         let at = .nodes.len;
         .nodes.push(Node { low: bounds.low, start: start as u32, high: bounds.high, count: (end - start) as u32 });
-        if end - start <= LEAF {
+        if end - start <= shape.leaf {
             return;
         }
         let extent = middles.high - middles.low;
@@ -233,8 +262,8 @@ impl Tree {
             return;
         }
         // Split by the best place while that leaves room to halve what's left, however
-        // lopsided it is: then the tree is never deeper than `DEPTH - 1`.
-        let roomy = depth + 1 + halvings(end - start) < DEPTH;
+        // lopsided it is: then the tree is never deeper than `shape.depth - 1`.
+        let roomy = depth + 1 + halvings(end - start, shape.leaf) < shape.depth;
         let mut middle = if roomy { self.best_split(boxes, centres, start, end, axis, middles) } else { none };
         if middle == none {
             middle = self.halve(centres, start, end, axis);
@@ -244,11 +273,11 @@ impl Tree {
         // A branch: its first box is the node after it, its second where that one's ends.
         let node = .nodes.get_mut(at) else return;
         node.count = 0;
-        self.split(boxes, centres, start, middle, depth + 1);
+        self.split(boxes, centres, shape, start, middle, depth + 1);
         let second = .nodes.len as u32;
         let node = .nodes.get_mut(at) else return;
         node.start = second;
-        self.split(boxes, centres, middle, end, depth + 1);
+        self.split(boxes, centres, shape, middle, end, depth + 1);
     }
 
     /// Puts the items at `order[start..end]` in two, by the best of `BINS` places along
@@ -331,10 +360,16 @@ impl Tree {
 
     /// The nearest item `ray` meets: `meet` says where along it an item is met, given an item
     /// and how far the nearest hit so far is, if it's nearer than that.
-    pub fn walk<F: fn(u32, f32) -> Hit?>(&self, ray: Ray, meet: F) -> Hit? = walk(self, 0, ray, (tree, item, far) => meet(item, far));
+    pub fn walk<F: fn(u32, f32) -> Hit?>(&self, ray: Ray, meet: F) -> Hit? {
+        let deep: Stack<DEPTH> = Stack {};
+        walk(self, 0, ray, deep, (tree, item, far) => meet(item, far))
+    }
 
     /// Whether `ray` meets any item at all: `meets` says whether it meets an item.
-    pub fn any<F: fn(u32) -> bool>(&self, ray: Ray, meets: F) -> bool = any(self, 0, ray, (tree, item) => meets(item));
+    pub fn any<F: fn(u32) -> bool>(&self, ray: Ray, meets: F) -> bool {
+        let deep: Stack<DEPTH> = Stack {};
+        any(self, 0, ray, deep, (tree, item) => meets(item))
+    }
 }
 
 /// A tree's nodes, and the items its leaves hold in order, read by their place: lists on the
@@ -362,7 +397,7 @@ impl Nodes for Tree {
 /// hit so far is, if it's nearer than that: the tree is passed, not captured, as a shader
 /// can't keep a reference to a buffer. Goes into the nearer of each two boxes first, and skips
 /// any box further than the nearest hit.
-pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?>(tree: &S, root: u32, ray: Ray, meet: F) -> Hit? {
+pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?, N: usize>(tree: &S, root: u32, ray: Ray, size: Stack<N>, meet: F) -> Hit? {
     let inverse = inverse(ray.dir);
     let mut node = tree.node(root) else return none;
     if !entered_root(node, ray, inverse) {
@@ -370,8 +405,8 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?>(tree: &S, root: u32, ray: Ray
     }
     let mut best: Hit? = none;
     let mut far = ray.far;
-    // The boxes still to go into: the further of each two, put off.
-    let mut stack: [u32; DEPTH] = [0; DEPTH];
+    // The boxes still to go into: the further of each two, put off. As deep as the tree may go.
+    let mut stack: [u32; N] = [0; N];
     let mut waiting: usize = 0;
     // Each node is read once: a branch reads both its boxes, and goes on with the one it goes
     // into, as it is.
@@ -396,7 +431,7 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?>(tree: &S, root: u32, ray: Ray
             if a && b {
                 let further = if a <= b { second } else { first };
                 // Never full: the tree is less deep than the stack.
-                if waiting < DEPTH {
+                if waiting < stack.len {
                     stack[waiting] = further;
                     waiting += 1;
                 }
@@ -424,7 +459,7 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?>(tree: &S, root: u32, ray: Ray
         let mut found = false;
         while waiting > 0 {
             waiting -= 1;
-            if waiting < DEPTH {
+            if waiting < stack.len {
                 let waited = stack[waiting];
                 let next = tree.node(waited) else break;
                 if next.bounds.entered(ray, inverse, far) {
@@ -443,14 +478,14 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?>(tree: &S, root: u32, ray: Ray
 /// Whether `ray` meets any item at all in the tree whose box around everything is node `root`:
 /// `meets` says whether it meets an item, given the tree and the item. Stops at the first it
 /// meets, so it's cheaper than `walk`: for a shadow, whether anything's in the way.
-pub fn any<S: Nodes, F: fn(&S, u32) -> bool>(tree: &S, root: u32, ray: Ray, meets: F) -> bool {
+pub fn any<S: Nodes, F: fn(&S, u32) -> bool, N: usize>(tree: &S, root: u32, ray: Ray, size: Stack<N>, meets: F) -> bool {
     let inverse = inverse(ray.dir);
     let mut node = tree.node(root) else return false;
     if !entered_root(node, ray, inverse) {
         return false;
     }
     // As `walk` goes, into either box first, as any item met will do.
-    let mut stack: [u32; DEPTH] = [0; DEPTH];
+    let mut stack: [u32; N] = [0; N];
     let mut waiting: usize = 0;
     let mut at = root;
     loop {
@@ -467,7 +502,7 @@ pub fn any<S: Nodes, F: fn(&S, u32) -> bool>(tree: &S, root: u32, ray: Ray, meet
             let a = left.bounds.entered(ray, inverse, ray.far) != none;
             let b = right.bounds.entered(ray, inverse, ray.far) != none;
             if a {
-                if b && waiting < DEPTH {
+                if b && waiting < stack.len {
                     stack[waiting] = second;
                     waiting += 1;
                 }
@@ -484,7 +519,7 @@ pub fn any<S: Nodes, F: fn(&S, u32) -> bool>(tree: &S, root: u32, ray: Ray, meet
         // Boxes put off were gone into when they were put off: nothing nearer has changed that.
         if waiting == 0 { break; }
         waiting -= 1;
-        if waiting >= DEPTH { break; }
+        if waiting >= stack.len { break; }
         at = stack[waiting];
         node = tree.node(at) else break;
     }
@@ -617,7 +652,7 @@ impl Scene {
             let mesh = .meshes.get(p.mesh as usize) else { boxes.push(Bounds::empty()); continue };
             boxes.push(mesh.bounds.moved(p.transform));
         }
-        .tree = Tree::build(boxes.as_slice());
+        .tree = Tree::build_within(boxes.as_slice(), SCENE_DEPTH);
     }
 
     /// The nearest triangle `ray` meets, if any.
@@ -863,24 +898,32 @@ impl Layout for Traced {
 
 /// The nearest triangle `ray` meets in a laid out scene: the scene's tree finds the placed
 /// meshes it goes near, and each one's tree, in its own space, the triangles.
-fn trace<S: Layout>(scene: &S, ray: Ray) -> Hit? = walk(scene, 0, ray, (scene, p, far) => {
-    let instance = scene.instance(p) else return none;
-    let mut local = ray.moved(instance.inverse);
-    local.far = far;
-    let hit = walk(scene, instance.root, local, (scene, t, far) => {
-        let corners = scene.triangle(instance.first + t) else return none;
-        let hit = triangle(local, corners.a, corners.b, corners.c, far) else return none;
-        Hit { t: hit.t, placed: 0, tag: 0, triangle: t, weights: hit.weights, front: hit.front }
-    }) else return none;
-    Hit { t: hit.t, placed: p, tag: instance.tag, triangle: hit.triangle, weights: hit.weights, front: hit.front }
-});
+fn trace<S: Layout>(scene: &S, ray: Ray) -> Hit? {
+    let shallow: Stack<SCENE_DEPTH> = Stack {};
+    walk(scene, 0, ray, shallow, (scene, p, far) => {
+        let instance = scene.instance(p) else return none;
+        let mut local = ray.moved(instance.inverse);
+        local.far = far;
+        let deep: Stack<DEPTH> = Stack {};
+        let hit = walk(scene, instance.root, local, deep, (scene, t, far) => {
+            let corners = scene.triangle(instance.first + t) else return none;
+            let hit = triangle(local, corners.a, corners.b, corners.c, far) else return none;
+            Hit { t: hit.t, placed: 0, tag: 0, triangle: t, weights: hit.weights, front: hit.front }
+        }) else return none;
+        Hit { t: hit.t, placed: p, tag: instance.tag, triangle: hit.triangle, weights: hit.weights, front: hit.front }
+    })
+}
 
 /// Whether `ray` meets any triangle at all in a laid out scene.
-fn blocked<S: Layout>(scene: &S, ray: Ray) -> bool = any(scene, 0, ray, (scene, p) => {
-    let instance = scene.instance(p) else return false;
-    let local = ray.moved(instance.inverse);
-    any(scene, instance.root, local, (scene, t) => {
-        let corners = scene.triangle(instance.first + t) else return false;
-        triangle(local, corners.a, corners.b, corners.c, local.far) != none
+fn blocked<S: Layout>(scene: &S, ray: Ray) -> bool {
+    let shallow: Stack<SCENE_DEPTH> = Stack {};
+    any(scene, 0, ray, shallow, (scene, p) => {
+        let instance = scene.instance(p) else return false;
+        let local = ray.moved(instance.inverse);
+        let deep: Stack<DEPTH> = Stack {};
+        any(scene, instance.root, local, deep, (scene, t) => {
+            let corners = scene.triangle(instance.first + t) else return false;
+            triangle(local, corners.a, corners.b, corners.c, local.far) != none
+        })
     })
-});
+}

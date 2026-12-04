@@ -172,6 +172,8 @@ pub struct Gpu {
     queue: WGPUQueueImpl,
     /// The surface's pixel format.
     format: WGPUTextureFormat,
+    /// How frames are shown: in step with the screen, unless `SOM_VSYNC=0`.
+    present: WGPUPresentMode,
     /// Its size, in pixels.
     pub width: i32,
     pub height: i32,
@@ -468,7 +470,20 @@ impl Gpu {
         for i in 0..capabilities.format_count if *formats.at(i) == WGPUTextureFormat::BGRA8Unorm {
             format = WGPUTextureFormat::BGRA8Unorm;
         }
-        let mut gpu = Gpu { window, windowed: true, surface, format, ..Gpu::on(instance, adapter, device) };
+        // `SOM_VSYNC=0` shows each frame as soon as it's drawn, without waiting for the screen:
+        // to time frames, which otherwise take a refresh at least.
+        let mut present = WGPUPresentMode::Fifo;
+        let vsync: string? = io::get_env("SOM_VSYNC");
+        if vsync == "0" {
+            let modes = capabilities.present_modes as *WGPUPresentMode;
+            for i in 0..capabilities.present_mode_count {
+                let mode = *modes.at(i);
+                if mode == WGPUPresentMode::Immediate || (mode == WGPUPresentMode::Mailbox && present == WGPUPresentMode::Fifo) {
+                    present = mode;
+                }
+            }
+        }
+        let mut gpu = Gpu { window, windowed: true, surface, format, present, ..Gpu::on(instance, adapter, device) };
         gpu.fit();
         gpu
     }
@@ -493,6 +508,7 @@ impl Gpu {
             device,
             queue: wgpu_device_get_queue(device),
             format: WGPUTextureFormat::Undefined,
+            present: WGPUPresentMode::Fifo,
             width: 0,
             height: 0,
             scale: 1.0,
@@ -757,7 +773,7 @@ impl Gpu {
             width: width as u32,
             height: height as u32,
             alpha_mode: if self.transparent { WGPUCompositeAlphaMode::Premultiplied } else { WGPUCompositeAlphaMode::Auto },
-            present_mode: WGPUPresentMode::Fifo,
+            present_mode: self.present,
             ..WGPUSurfaceConfiguration::INIT
         };
         wgpu_surface_configure(self.surface, &config);

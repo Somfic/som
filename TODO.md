@@ -101,6 +101,8 @@ Rust users hit these first; give them the same treatment as `const` → `@const`
 - [ ] Identical errors aren't collapsed (7× `const` → `@const`).
 - [ ] The "expected a type" list says `str`; the type is `string` everywhere else.
 - [ ] Bounds proof can't see that a string literal's length is known (`let s = "abc"; s[1]`).
+- [ ] Prover: `1 << k` isn't known to be at least 1 (for `k` below the width), so dividing by it asks for an `if … != 0` guard. Shifts of a nonzero constant should carry their range.
+- [ ] Explicit generic arguments must all be given: `size<16>(x, f)` for `fn size<N: usize, T, F>` fails with "`16` is a value, not a type" before "takes 3 type arguments, but 1 was given". Allow giving the leading ones and inferring the rest, or at least say that first.
 - [ ] `first += mesh.triangles` (a `u32` plus a `usize`) suggests `(first += mesh.triangles) as u32`, a cast of the assignment: it should suggest `first += mesh.triangles as u32`.
 
 ### Ergonomics
