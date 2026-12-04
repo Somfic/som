@@ -315,7 +315,7 @@ impl Parser<'_> {
                 } else {
                     let inner = self.parse_type()?;
                     // `(A, B)`: a tuple. `(A)` is `A`.
-                    if !self.eat(TokenKind::Comma) {
+                    if self.at(TokenKind::CloseParen) || !self.list_continues(TokenKind::CloseParen) {
                         self.expect(TokenKind::CloseParen, "a closing parenthesis for the type")?;
                         return Some(inner);
                     }

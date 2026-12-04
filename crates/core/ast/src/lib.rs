@@ -114,8 +114,8 @@ pub struct Ast {
     /// The `;`s that change nothing: what's after it starts a statement anyway, on a line of
     /// its own or as the `}`.
     pub needless_semicolons: Vec<Semicolon>,
-    /// The `,`s between a struct's fields that change nothing: the next field starts on a
-    /// line of its own, or the `}` comes next.
+    /// The `,`s in a list that change nothing: the next item starts on a line of its own, or
+    /// the list's closing bracket comes next.
     pub needless_commas: Vec<Semicolon>,
 }
 

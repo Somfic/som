@@ -112,9 +112,9 @@ impl Parser<'_> {
             }
             TokenKind::OpenParen => {
                 self.advance();
-                let inner = self.bracketed(|p| p.parse_expr())?;
-                // `(a, b)`: a tuple. `(a)` is `a`.
-                if !self.eat(TokenKind::Comma) {
+                let inner = self.bracketed(|p| p.list_item(|p| p.parse_expr()))?;
+                // `(a, b)`: a tuple, as is `(a⏎ b)`. `(a)` is `a`.
+                if self.at(TokenKind::CloseParen) || !self.list_continues(TokenKind::CloseParen) {
                     self.expect(TokenKind::CloseParen, "closing parenthesis")?;
                     let group = self.span_from(&start);
                     self.ast.parens.entry(inner).or_default().push(group);
@@ -193,13 +193,13 @@ impl Parser<'_> {
         if self.eat(TokenKind::CloseBracket) {
             return Some(Expr::Array(Vec::new()));
         }
-        let first = self.bracketed(|p| p.parse_expr())?;
+        let first = self.bracketed(|p| p.list_item(|p| p.parse_expr()))?;
         if self.at(TokenKind::Semicolon) {
             return self.parse_array_repeat(first);
         }
         let mut items = vec![first];
         while self.list_continues(TokenKind::CloseBracket) && !self.at(TokenKind::CloseBracket) {
-            items.push(self.bracketed(|p| p.parse_expr())?);
+            items.push(self.bracketed(|p| p.list_item(|p| p.parse_expr()))?);
         }
         self.expect(
             TokenKind::CloseBracket,

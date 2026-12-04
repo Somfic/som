@@ -36,7 +36,7 @@ pub fn needless_semicolons(ast: &Ast) -> Vec<som_base::Span> {
         .collect()
 }
 
-/// The `,`s between struct fields of the program's own code that could be left out.
+/// The `,`s in lists of the program's own code, not its libraries', that could be left out.
 pub fn needless_commas(ast: &Ast) -> Vec<som_base::Span> {
     (ast.needless_commas.iter())
         .filter(|s| s.unit == ast.unit)
@@ -89,6 +89,9 @@ struct Parser<'a> {
     following: Vec<som_ast::Id<som_ast::Stmt>>,
     /// The `@fact`s above each variant of the enum being read.
     variant_facts: Vec<Vec<som_ast::Id<som_ast::Expr>>>,
+    /// Reading a copy an `@for` wrote out: its needless `;`s and `,`s were noted where it's
+    /// written, maybe in another unit.
+    written_out: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -109,6 +112,7 @@ impl<'a> Parser<'a> {
             trait_supers: Vec::new(),
             following: Vec::new(),
             variant_facts: Vec::new(),
+            written_out: false,
         }
     }
 

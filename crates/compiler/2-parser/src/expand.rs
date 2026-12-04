@@ -609,6 +609,7 @@ fn expand_per_type_stmts(
 /// `tokens` parsed as a `match`'s arms.
 fn parse_arms(ast: &mut Ast, module: som_ast::ModuleId, tokens: Vec<Token>) -> (Vec<Arm>, Vec<ParseError>) {
     let mut parser = Parser::new(tokens, ast, module);
+    parser.written_out = true;
     parser.skip_trivia();
     let mut arms = Vec::new();
     while !parser.at_eof() {
@@ -631,6 +632,7 @@ fn parse_fields(
     tokens: Vec<Token>,
 ) -> (Vec<(Ident, Id<Expr>)>, Vec<ParseError>) {
     let mut parser = Parser::new(tokens, ast, module);
+    parser.written_out = true;
     parser.skip_trivia();
     let mut fields = Vec::new();
     while !parser.at_eof() {
@@ -733,6 +735,7 @@ fn parse_block(
     span: Span,
 ) -> (Id<Expr>, Vec<ParseError>) {
     let mut parser = Parser::new(tokens, ast, module);
+    parser.written_out = true;
     parser.skip_trivia();
     let mut stmts = Vec::new();
     while !parser.at_eof() {

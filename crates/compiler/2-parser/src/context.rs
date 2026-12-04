@@ -16,6 +16,10 @@ pub(crate) struct Context {
     /// Inside `( … )` or `[ … ]`, where a new line doesn't end an expression: `(a⏎ - b)`.
     /// Cleared again inside blocks.
     pub bracketed: bool,
+    /// In an item of a list, which a new line ends unless the line goes on with it, `&& b`, or
+    /// starts with an operator set apart by a space, `- b`, where `-b` starts the next item.
+    /// Cleared again inside parentheses and blocks.
+    pub listed: bool,
     /// In an `impl` or `trait` block, where methods can take `self`.
     pub impl_block: bool,
     /// In an `@fact` above a variant, where `.register` is the variant's field `register`.
@@ -111,7 +115,9 @@ impl Parser<'_> {
     /// Outside any condition: inside parentheses, brackets and blocks.
     pub(crate) fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         self.with_flag(|c| &mut c.bracketed, false, |p| {
-            p.with_flag(|c| &mut c.branch, false, |p| p.with_condition(false, f))
+            p.with_flag(|c| &mut c.listed, false, |p| {
+                p.with_flag(|c| &mut c.branch, false, |p| p.with_condition(false, f))
+            })
         })
     }
 

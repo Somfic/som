@@ -169,9 +169,23 @@ impl Parser<'_> {
         let ended = self.at(TokenKind::CloseBrace)
             || self.at_eof()
             || self.on_new_line() && !crate::grammar::continues_expr(self.peek());
-        if ended {
+        if ended && !self.written_out {
             let unit = self.ast.unit;
             (self.ast.needless_semicolons).push(som_ast::Semicolon { unit, span });
+        }
+        true
+    }
+
+    /// A list's `,`, noted as needless if the next item starts on a new line, or `close` comes
+    /// next.
+    pub(crate) fn eat_comma(&mut self, close: TokenKind) -> bool {
+        let span = self.current_span();
+        if !self.eat(TokenKind::Comma) {
+            return false;
+        }
+        if !self.written_out && (self.at(close) || self.at_eof() || self.on_new_line()) {
+            let unit = self.ast.unit;
+            (self.ast.needless_commas).push(som_ast::Semicolon { unit, span });
         }
         true
     }
@@ -288,7 +302,8 @@ impl Parser<'_> {
         Some(Path { segments })
     }
 
-    /// `item, item, item` up to (not including) `close`, allowing a trailing comma.
+    /// `item, item, item` up to (not including) `close`, allowing a trailing comma. Items on
+    /// lines of their own need no comma.
     pub(crate) fn parse_comma_list<T>(
         &mut self,
         close: TokenKind,
@@ -297,7 +312,7 @@ impl Parser<'_> {
         let mut items = Vec::new();
         while !self.at(close) && !self.at_eof() {
             let before = self.pos;
-            items.push(parse_item(self)?);
+            items.push(self.list_item(&mut parse_item)?);
             // An item that took nothing (an error, reported) would be read again, forever:
             // `foo(i32)`, whose `i32` can start a list item but not an expression.
             if self.pos == before {
@@ -308,6 +323,14 @@ impl Parser<'_> {
             }
         }
         Some(items)
+    }
+
+    /// A list's item, which a new line ends, as it does a statement: the next item can start
+    /// there without a `,`.
+    pub(crate) fn list_item<T>(&mut self, parse_item: impl FnOnce(&mut Self) -> T) -> T {
+        self.with_flag(|c| &mut c.bracketed, false, |p| {
+            p.with_flag(|c| &mut c.listed, true, parse_item)
+        })
     }
 
     /// Skips from an opening bracket `open` to its `close`, with what's nested in between.

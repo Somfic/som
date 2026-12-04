@@ -98,8 +98,8 @@ pub enum Warning {
     /// `let n = 1;`: a `;` the line already ends the statement without. Likewise only shown
     /// faded.
     NeedlessSemicolon(som_base::Span),
-    /// `x: i32,` with the next field on a line of its own: a `,` the line already separates
-    /// the fields without. Likewise only shown faded.
+    /// `x: i32,` with the next item on a line of its own, or the list's end next: a `,` that
+    /// separates nothing the line doesn't already. Likewise only shown faded.
     NeedlessComma(som_base::Span),
     /// `Key::` of `Key::W`, where `W` alone names the same variant: the only enum in scope
     /// with one of that name, or the type matched decides. Likewise only shown faded.
@@ -148,7 +148,7 @@ impl Warning {
                 .with_label(Label::primary(span.clone(), "the statement ends here without it"))
                 .with_fix(Fix::replace(msg!["remove the `;`"], span.clone(), String::new())),
             Warning::NeedlessComma(span) => Diagnostic::hint("this `,` isn't needed")
-                .with_label(Label::primary(span.clone(), "the field ends here without it"))
+                .with_label(Label::primary(span.clone(), "it reads the same without it"))
                 .with_fix(Fix::replace(msg!["remove the `,`"], span.clone(), String::new())),
             Warning::Unused(u) => u.to_diagnostic(),
             Warning::NeedlessQualifier(span) => {

@@ -64,8 +64,14 @@ impl Parser<'_> {
     fn parse_operator(&mut self, lhs: Id<Expr>, start: &Span, min_bp: u8) -> Option<Step> {
         let binds = |left: u8| left >= min_bp;
         // A new line ends the expression, unless it starts with what only goes on with one, or
-        // the expression is inside parentheses or brackets.
-        if self.on_new_line() && !self.ctx.bracketed && !grammar::continues_expr(self.peek()) {
+        // the expression is inside parentheses or brackets. In a list's item, `- b` goes on with
+        // it too, where `-b` is the next item.
+        let spaced_op = self.ctx.listed && grammar::infix_op(self.peek()).is_some() && self.spaced_after();
+        if self.on_new_line()
+            && !self.ctx.bracketed
+            && !grammar::continues_expr(self.peek())
+            && !spaced_op
+        {
             return Some(Step::Stop);
         }
         match self.peek() {

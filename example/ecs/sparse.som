@@ -1,0 +1,26 @@
+@fact .dense.len == .values.len
+pub struct Sparse<V> {
+    sparse: List<usize?>
+    dense: List<usize>
+    values: List<V>
+}
+
+// sparse: [_, _, 1, _, _, 0]
+// dense:  [5, 2]
+// values: [A, B]
+
+impl<V> Sparse<V> {
+    pub fn insert(&mut self, index: usize, value: V) {
+        while .sparse.len < index + 1 {
+            .sparse.push(none)
+        }
+
+        let p = .sparse[index];
+        if p {
+            .values[p] = value
+            return
+        }
+
+
+    }
+}

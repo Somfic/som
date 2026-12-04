@@ -345,7 +345,7 @@ fn needless_commas(source: &str) -> Vec<usize> {
 }
 
 #[test]
-fn commas_a_line_or_brace_separates_fields_without_are_needless() {
+fn commas_a_line_or_closing_bracket_separates_items_without_are_needless() {
     let commas = needless_commas(
         "struct A {\n\
              x: i32,\n\
@@ -353,14 +353,24 @@ fn commas_a_line_or_brace_separates_fields_without_are_needless() {
              z: i32,\n\
          }\n\
          struct B { x: i32, y: i32, }\n\
+         fn add(a: i32, b: i32,) -> i32 = a + b\n\
          fn main() -> i32 {\n\
              let a = A { x: 1, y: 2, z: 3 }\n\
-             let b = B { x: 4, y: 5 }\n\
-             a.x + a.y + a.z + b.x + b.y - 15\n\
+             let b = B {\n\
+                 x: 4,\n\
+                 y: 5\n\
+             }\n\
+             let c = add(\n\
+                 1,\n\
+                 2,\n\
+             )\n\
+             let d = match c { 3 => 0, _ => 1, }\n\
+             a.x + a.y + a.z + b.x + b.y + d - 15\n\
          }\n",
     );
-    // Not the first on line 6: `y` would read on as part of `x`'s line.
-    assert_eq!(commas, [2, 4, 6]);
+    // Not the first on line 6, nor `add`'s first: what follows would read on as part of the
+    // line's item before.
+    assert_eq!(commas, [2, 4, 6, 7, 11, 15, 16, 18]);
 }
 
 /// The `Enum::`s an editor shows faded, as written.

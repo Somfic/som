@@ -189,8 +189,10 @@ impl Parser<'_> {
     /// After an item of a list ending in `close`: whether another follows, past its `,`. One
     /// that starts without the `,` before it, `[1, 2 3]`, is reported, with a fix putting the
     /// `,` in, and read as the next item.
+    /// Past the separator after a list's item: its `,`, or the new line the next item starts
+    /// on. Whether another item can follow.
     pub(crate) fn list_continues(&mut self, close: TokenKind) -> bool {
-        if self.eat(TokenKind::Comma) {
+        if self.eat_comma(close) {
             return true;
         }
         // `{ a: i32; b: i32 }`: another language's separator, changed and read as `,`.
@@ -210,6 +212,10 @@ impl Parser<'_> {
         }
         if self.at(close) || !can_start_item(self.peek()) {
             return false;
+        }
+        // `x: i32⏎ y: i32`: a new line separates the items as a `,` does.
+        if self.on_new_line() {
+            return true;
         }
         self.error_missing_token(
             msg!["missing ", TokenKind::Comma.part()],

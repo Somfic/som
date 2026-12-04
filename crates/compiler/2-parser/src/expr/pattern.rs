@@ -79,10 +79,10 @@ impl Parser<'_> {
     }
 
     /// Past the `,` after `arm`, if there is one: whether another arm can follow. An arm whose
-    /// value is a block needs no comma.
+    /// value is a block, or the next on a line of its own, needs no comma.
     pub(crate) fn arm_continues(&mut self, arm: &Arm) -> bool {
         let ends_in_block = matches!(self.ast.exprs[arm.body], Expr::Block { .. });
-        self.eat(TokenKind::Comma) || ends_in_block
+        self.eat_comma(TokenKind::CloseBrace) || ends_in_block || self.on_new_line()
     }
 
     /// `_`, `name`, `3`, `true`, `"yes"`, `none`, `Circle(r)`, `Rect { w, h }`,
