@@ -16,6 +16,15 @@ use som_base::{IdPrefix, Span};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+/// What an instance of one of `mem`'s functions about a type tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Measure {
+    SizeOf,
+    AlignOf,
+    TypeId,
+    TypeName,
+}
+
 pub struct Mir {
     pub types: TypeTable,
     pub funcs: Arena<Function>,
@@ -36,9 +45,9 @@ pub struct Mir {
     /// compiling, and the shader it's for: `None` if what it's given isn't a function named
     /// where it's passed.
     pub wgsl: HashMap<FuncId, Option<FuncId>>,
-    /// Each instance of `mem::size_of`, and the type it measures: given its body by the
-    /// compile-time pass, which lays types out as C does.
-    pub size_of: HashMap<FuncId, TypeId>,
+    /// Each instance of `mem::size_of`, `align_of`, `type_id` and `type_name`, and the type it
+    /// is about: given its body by the compile-time pass, which lays types out as C does.
+    pub measures: HashMap<FuncId, (Measure, TypeId)>,
     /// The copies of functions compiled for the GPU, and WGSL's own functions: only shaders
     /// use them, never the program on the CPU.
     pub gpu: HashSet<FuncId>,
@@ -78,7 +87,7 @@ impl Mir {
             tests: None,
             stages: HashMap::new(),
             wgsl: HashMap::new(),
-            size_of: HashMap::new(),
+            measures: HashMap::new(),
             lang_structs: HashMap::new(),
             gpu: HashSet::new(),
             main_exit: None,

@@ -23,6 +23,26 @@ pub fn size_of<T>() -> usize {
     0
 }
 
+/// The multiple of bytes a `T` is placed at, as C lays it out.
+pub fn align_of<T>() -> usize {
+    // The compiler gives each use the alignment instead.
+    0
+}
+
+/// A number for `T`: the same for the same type, a different one for each other type. It
+/// is the same while compiling as in the program, so it can be a `@const`, but it can change
+/// whenever the program does: don't save it.
+pub fn type_id<T>() -> u64 {
+    // The compiler gives each use the number instead.
+    0
+}
+
+/// `T` as it's written, with its module in front: `game::Position`, `som::data::List<i32>`.
+pub fn type_name<T>() -> string {
+    // The compiler gives each use the name instead.
+    ""
+}
+
 pub fn forget<T>(value: T) {}
 
 /// Swaps what `a` and `b` hold: each takes the other's value, neither dropped.

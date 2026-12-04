@@ -8,31 +8,57 @@ use crate::*;
 impl Mir {
     /// As it would be written in som.
     pub fn display_ty(&self, ty: TypeId) -> String {
+        self.show_ty(ty, false)
+    }
+
+    /// What `mem::type_id` is made of: `display_ty`, with each struct's definition told apart
+    /// too, since two closures are both `closure`. It has no `TypeId` in it, since those differ
+    /// from one lowering to the next, so the same type gives the same text in the program and in
+    /// the code run while compiling.
+    pub fn type_key(&self, ty: TypeId) -> String {
+        self.show_ty(ty, true)
+    }
+
+    /// `type_key` as a number: FNV-1a, 64 bits. Two types could share one, but it takes about
+    /// four billion types for that to be likely.
+    pub fn type_id(&self, ty: TypeId) -> u64 {
+        (self.type_key(ty).bytes()).fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
+    fn show_ty(&self, ty: TypeId, unique: bool) -> String {
         match self.types.get(ty) {
+            Ty::Struct(def, args) if unique => {
+                let s = self.struct_def(*def, args);
+                let name = s.name.split('<').next().unwrap_or(&s.name);
+                let args: Vec<String> = args.iter().map(|&a| self.show_ty(a, true)).collect();
+                format!("{name}#{}<{}>", def.index(), args.join(", "))
+            }
             Ty::Struct(def, args) => self.struct_def(*def, args).name.clone(),
             Ty::Ref { mutable, to } => {
                 let mutability = if *mutable { "mut " } else { "" };
                 // `&i32?` is an optional reference.
                 match self.types.get(*to) {
                     Ty::Str => "str".into(),
-                    Ty::Optional(_) => format!("&{mutability}({})", self.display_ty(*to)),
-                    Ty::Slice(element) => format!("&{mutability}[{}]", self.display_ty(*element)),
-                    _ => format!("&{mutability}{}", self.display_ty(*to)),
+                    Ty::Optional(_) => format!("&{mutability}({})", self.show_ty(*to, unique)),
+                    Ty::Slice(element) => format!("&{mutability}[{}]", self.show_ty(*element, unique)),
+                    _ => format!("&{mutability}{}", self.show_ty(*to, unique)),
                 }
             }
             // `fn() -> i32?` returns an optional.
             Ty::Optional(inner) => match self.types.get(*inner) {
-                Ty::Fn { .. } => format!("({})?", self.display_ty(*inner)),
-                _ => format!("{}?", self.display_ty(*inner)),
+                Ty::Fn { .. } => format!("({})?", self.show_ty(*inner, unique)),
+                _ => format!("{}?", self.show_ty(*inner, unique)),
             },
             Ty::Array { element, len } => {
-                format!("[{}; {}]", self.display_ty(*element), self.types.len(*len))
+                format!("[{}; {}]", self.show_ty(*element, unique), self.types.len(*len))
             }
             Ty::Value(value) => value.to_string(),
-            Ty::Slice(element) => format!("[{}]", self.display_ty(*element)),
+            Ty::Slice(element) => format!("[{}]", self.show_ty(*element, unique)),
             Ty::Fn { params, ret } => {
-                let params: Vec<String> = params.iter().map(|&p| self.display_ty(p)).collect();
-                format!("fn({}) -> {}", params.join(", "), self.display_ty(*ret))
+                let params: Vec<String> = params.iter().map(|&p| self.show_ty(p, unique)).collect();
+                format!("fn({}) -> {}", params.join(", "), self.show_ty(*ret, unique))
             }
             // A function's own type, holding nothing: MIR has no names for definitions.
             Ty::FnItem(def, _) => format!("{{fn {}}}", def.index()),
@@ -45,10 +71,10 @@ impl Mir {
             Ty::Int(int) => int.name().to_string(),
             Ty::Float(float) => float.name().to_string(),
             Ty::Pointer => "*".into(),
-            Ty::Ptr(to) => format!("*{}", self.display_ty(*to)),
+            Ty::Ptr(to) => format!("*{}", self.show_ty(*to, unique)),
             // Only where a generic function is lowered with stand-ins for the borrow checker:
             // `I::Item` of `I`'s stand-in, which implements nothing.
-            Ty::Assoc { base, index, .. } => format!("{}::{index}", self.display_ty(*base)),
+            Ty::Assoc { base, index, .. } => format!("{}::{index}", self.show_ty(*base, unique)),
             // A closure's type is a struct in MIR.
             Ty::Param(_)
             | Ty::Var(_)

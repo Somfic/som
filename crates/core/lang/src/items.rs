@@ -205,6 +205,12 @@ named_enum! {
         EachUniform = "each_uniform",
         /// `mem::size_of<T>()`: how many bytes a `T` takes, as C lays it out.
         SizeOf = "size_of",
+        /// `mem::align_of<T>()`: the multiple of bytes a `T` is placed at, as C lays it out.
+        AlignOf = "align_of",
+        /// `mem::type_id<T>()`: a number for `T`, the same for the same type.
+        TypeId = "type_id",
+        /// `mem::type_name<T>()`: `T` as it is written.
+        TypeName = "type_name",
         /// `gpu::kernel(f)`: a compute kernel's source in WGSL, made while compiling.
         Kernel = "kernel",
         /// `fail value`: `value` made an `Error`.

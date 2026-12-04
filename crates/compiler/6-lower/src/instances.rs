@@ -216,10 +216,16 @@ impl<'a> Lowerer<'a> {
         {
             self.mir.gpu.insert(id);
         }
-        if self.names.lang_func(som_lang::LangFunc::SizeOf) == Some(def)
-            && let Some(&ty) = type_args.first()
-        {
-            self.mir.size_of.insert(id, ty);
+        let measure = [
+            (som_lang::LangFunc::SizeOf, Measure::SizeOf),
+            (som_lang::LangFunc::AlignOf, Measure::AlignOf),
+            (som_lang::LangFunc::TypeId, Measure::TypeId),
+            (som_lang::LangFunc::TypeName, Measure::TypeName),
+        ]
+        .into_iter()
+        .find(|&(lang, _)| self.names.lang_func(lang) == Some(def));
+        if let (Some((_, measure)), Some(&ty)) = (measure, type_args.first()) {
+            self.mir.measures.insert(id, (measure, ty));
         }
         let shader = self.names.lang_func(som_lang::LangFunc::Shader) == Some(def);
         let kernel = self.names.lang_func(som_lang::LangFunc::Kernel) == Some(def);

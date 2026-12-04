@@ -1,0 +1,43 @@
+// expect: exit 0
+
+/// `type_id<T>()` is a number for `T`, `align_of<T>()` the multiple of bytes it's placed at,
+/// and `type_name<T>()` how it's written.
+use som::mem;
+
+struct Position { x: f32, y: f32 }
+struct Velocity { x: f32, y: f32 }
+struct Wrapper<T> { value: T }
+struct Mixed { flag: bool, n: i64 }
+
+/// Found while compiling, and the same as the program's own.
+@const POSITION: u64 = type_id<Position>();
+
+fn main() -> i32 {
+    if type_id<Position>() != type_id<Position>() { return 1; }
+    // The same fields, but not the same type.
+    if type_id<Position>() == type_id<Velocity>() { return 2; }
+    if type_id<i32>() == type_id<u32>() { return 3; }
+    if type_id<Wrapper<i32>>() == type_id<Wrapper<u32>>() { return 4; }
+    if type_id<Wrapper<i32>>() != type_id<Wrapper<i32>>() { return 5; }
+    if type_id<&i32>() == type_id<&mut i32>() { return 6; }
+    if POSITION != type_id<Position>() { return 7; }
+
+    // Two closures are different types.
+    let a = (x: i32) => x + 1;
+    let b = (x: i32) => x + 1;
+    if type_id_of(&a) == type_id_of(&b) { return 8; }
+    if type_id_of(&a) != type_id_of(&a) { return 9; }
+
+    if align_of<u8>() != 1 { return 10; }
+    if align_of<i32>() != 4 { return 11; }
+    if align_of<Mixed>() != 8 { return 12; }
+    if align_of<[u16; 5]>() != 2 { return 13; }
+
+    if type_name<i32>() != "i32" { return 14; }
+    if type_name<Wrapper<i32>>() != "Wrapper<i32>" { return 15; }
+    if type_name<&[u8]>() != "&[u8]" { return 16; }
+    if type_name<Position>() != "Position" { return 17; }
+    0
+}
+
+fn type_id_of<T>(value: &T) -> u64 = type_id<T>()

@@ -56,19 +56,28 @@ pub fn call(
     (value, deduplicated(state.errors))
 }
 
-/// Works out every initializer the program uses, and puts their values in its place. If
-/// one can't be worked out, says why, and leaves the program as it was.
-/// Each `mem::size_of<T>()` gives `T`'s size, as C lays it out.
-fn sizes(mir: &mut Mir) {
-    let measured: Vec<(FuncId, usize)> = (mir.size_of.iter())
-        .filter_map(|(&f, &ty)| Some((f, som_mir::layout(mir, ty)?.size)))
+/// Each `mem::size_of<T>()` gives `T`'s size, as C lays it out, `align_of` its alignment,
+/// `type_id` a number for it and `type_name` its name.
+fn measures(mir: &mut Mir) {
+    let measured: Vec<(FuncId, ConstKind)> = (mir.measures.iter())
+        .filter_map(|(&f, &(measure, ty))| {
+            Some((
+                f,
+                match measure {
+                    Measure::SizeOf => ConstKind::Int(som_mir::layout(mir, ty)?.size as i128),
+                    Measure::AlignOf => ConstKind::Int(som_mir::layout(mir, ty)?.align as i128),
+                    Measure::TypeId => ConstKind::Int(i128::from(mir.type_id(ty))),
+                    Measure::TypeName => ConstKind::Str(mir.display_ty(ty)),
+                },
+            ))
+        })
         .collect();
-    for (func, size) in measured {
+    for (func, kind) in measured {
         let span = mir.funcs[func].span.clone();
-        let usize = mir.types.usize;
+        let ret = mir.funcs[func].ret;
         let mut locals = Arena::new();
         locals.alloc(LocalDecl {
-            ty: usize,
+            ty: ret,
             name: None,
             mutable: false,
             span: span.clone(),
@@ -82,10 +91,7 @@ fn sizes(mir: &mut Mir) {
                 span: span.clone(),
             });
         }
-        let value = Const {
-            kind: ConstKind::Int(size as i128),
-            ty: usize,
-        };
+        let value = Const { kind, ty: ret };
         let mut blocks = Arena::new();
         blocks.alloc(Block {
             stmts: vec![Statement {
@@ -111,8 +117,10 @@ fn sizes(mir: &mut Mir) {
     }
 }
 
+/// Works out every initializer the program uses, and puts their values in its place. If
+/// one can't be worked out, says why, and leaves the program as it was.
 pub fn run(mir: &mut Mir) -> Vec<ComptimeError> {
-    sizes(mir);
+    measures(mir);
     // `@const assert(…);`, each run for what it checks; then each constant something uses.
     let mut wanted = mir.checks.clone();
     for func in mir.funcs.iter() {

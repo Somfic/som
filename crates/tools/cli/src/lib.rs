@@ -1122,6 +1122,9 @@ fn report(path: &Path, failed: Failed) {
 /// Builds the program or library at `path` for `target`, the program to `output` if it's
 /// given: whether it could.
 fn build_one(path: &Path, output: Option<&Path>, build: &BuildArgs, target: &Target) -> bool {
+    if som_driver::stdlib::root().is_some_and(|root| path.canonicalize().is_ok_and(|p| p == root)) {
+        return build_std(path, &build.check, target);
+    }
     if is_library(path) {
         return build_library(path, &build.check, target);
     }
@@ -1165,6 +1168,25 @@ fn is_library(path: &Path) -> bool {
     path.is_dir()
         && !path.join(toolchain::MAIN_FILE).exists()
         && std::fs::read_dir(path).is_ok_and(|mut entries| entries.any(|e| e.is_ok_and(som)))
+}
+
+/// Checks the standard library on its own, as it's the program and not a library after
+/// itself, and saves it in its `.build` as `std.somlib`: whether it could. Where it has
+/// errors, it's checked as a program is, which says what they are.
+fn build_std(folder: &Path, args: &CheckArgs, target: &Target) -> bool {
+    let options = options(args, target, false);
+    let output = toolchain::build_dir(folder, target).join("std");
+    progress::start("building std".to_string(), &output);
+    let built = som_driver::Library::saved_or_check(folder, &options);
+    let took = progress::finish(built.is_some());
+    if built.is_none() {
+        compile(folder, args, target, &output, false);
+        return false;
+    }
+    let saved = toolchain::build_dir(folder, target).join("std.somlib");
+    let took = took.map(|took| shown(&took)).unwrap_or_default();
+    ui::success("built", msg![message::path(saved.display()), took]);
+    true
 }
 
 /// Checks the library in `folder` after what it uses, and saves it in its own `.build`, for
