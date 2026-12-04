@@ -36,6 +36,14 @@ pub fn needless_semicolons(ast: &Ast) -> Vec<som_base::Span> {
         .collect()
 }
 
+/// The `,`s between struct fields of the program's own code that could be left out.
+pub fn needless_commas(ast: &Ast) -> Vec<som_base::Span> {
+    (ast.needless_commas.iter())
+        .filter(|s| s.unit == ast.unit)
+        .map(|s| s.span.clone())
+        .collect()
+}
+
 /// Parses a single source as the root module of a new program.
 pub fn parse(source: Arc<Source>) -> (Ast, Vec<ParseError>) {
     let mut ast = Ast::default();

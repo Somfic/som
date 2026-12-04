@@ -114,9 +114,12 @@ pub struct Ast {
     /// The `;`s that change nothing: what's after it starts a statement anyway, on a line of
     /// its own or as the `}`.
     pub needless_semicolons: Vec<Semicolon>,
+    /// The `,`s between a struct's fields that change nothing: the next field starts on a
+    /// line of its own, or the `}` comes next.
+    pub needless_commas: Vec<Semicolon>,
 }
 
-/// A `;`, and which unit's code it's in.
+/// A `;` or `,`, and which unit's code it's in.
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Semicolon {
     pub unit: UnitId,

@@ -1,0 +1,19 @@
+pub type Entity = distinct u64
+
+struct World {
+    components: Map<u64, any Component>
+}
+
+@Component
+struct Transform {
+    pub position: Vec3
+    pub velocity: Vec3
+}
+
+
+
+trait Component { }
+pub attribute Component
+@for T in @attribute(Component) {
+    impl Component for T where T: @fields Copy {}
+}

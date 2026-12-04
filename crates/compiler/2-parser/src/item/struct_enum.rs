@@ -154,7 +154,10 @@ impl Parser<'_> {
             if self.pos == before {
                 return None;
             }
-            if !separated && !self.list_continues(TokenKind::CloseBrace) {
+            if separated || self.eat_field_comma() || self.on_new_line() {
+                continue;
+            }
+            if !self.list_continues(TokenKind::CloseBrace) {
                 break;
             }
         }
@@ -164,6 +167,19 @@ impl Parser<'_> {
             self.methods_in_struct(name, &methods, constructor, &close);
         }
         Some(fields)
+    }
+
+    /// The `,` after a struct field, noted as needless if a new line or the `}` comes after it.
+    fn eat_field_comma(&mut self) -> bool {
+        let span = self.current_span();
+        if !self.eat(TokenKind::Comma) {
+            return false;
+        }
+        if self.at(TokenKind::CloseBrace) || self.at_eof() || self.on_new_line() {
+            let unit = self.ast.unit;
+            (self.ast.needless_commas).push(som_ast::Semicolon { unit, span });
+        }
+        true
     }
 
     /// A struct field, `name: Type`, or another language's `Type name;`, reported and read as

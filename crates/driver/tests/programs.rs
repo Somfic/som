@@ -329,6 +329,40 @@ fn semicolons_a_line_or_brace_ends_anyway_are_needless() {
     assert_eq!(semicolons, [2, 4, 5, 6]);
 }
 
+/// The `,`s between struct fields an editor shows faded, each as the line it's on.
+fn needless_commas(source: &str) -> Vec<usize> {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.som");
+    std::fs::write(&file, source).unwrap();
+    let analysis = analyze(&program_root(&file), &Options::default());
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    (analysis.warnings.iter())
+        .filter_map(|w| match w {
+            som_driver::Warning::NeedlessComma(at) => Some(at.start.line),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn commas_a_line_or_brace_separates_fields_without_are_needless() {
+    let commas = needless_commas(
+        "struct A {\n\
+             x: i32,\n\
+             y: i32\n\
+             z: i32,\n\
+         }\n\
+         struct B { x: i32, y: i32, }\n\
+         fn main() -> i32 {\n\
+             let a = A { x: 1, y: 2, z: 3 }\n\
+             let b = B { x: 4, y: 5 }\n\
+             a.x + a.y + a.z + b.x + b.y - 15\n\
+         }\n",
+    );
+    // Not the first on line 6: `y` would read on as part of `x`'s line.
+    assert_eq!(commas, [2, 4, 6]);
+}
+
 /// The `Enum::`s an editor shows faded, as written.
 fn needless_qualifiers(source: &str) -> Vec<String> {
     let dir = tempfile::tempdir().unwrap();
