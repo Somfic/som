@@ -515,6 +515,15 @@ impl<T> Arena<T> {
     }
 }
 
+impl<T: Clone> Arena<T> {
+    /// The item for `id`, even an earlier unit's: a unit shared with what was compiled before
+    /// is copied first, so the change is this arena's alone.
+    pub fn copied_mut(&mut self, id: Id<T>) -> Option<&mut T> {
+        let unit = self.units.get_mut(id.unit as usize)?;
+        Arc::make_mut(unit).get_mut(id.index())?.as_mut()
+    }
+}
+
 impl<T: Clone> crate::units::Units for Arena<T> {
     /// Only unit `unit`'s items, where they are; the other units' parts empty.
     fn part(&self, unit: UnitId) -> Self {

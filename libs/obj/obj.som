@@ -1,0 +1,213 @@
+//! Wavefront OBJ models: their points, and the faces between them as triangles, in the named
+//! parts the file splits them into (`o` and `g`). Only their shape: materials, texture
+//! coordinates, normals, lines and curves are read past.
+//!
+//! ```
+//! use obj from "../../libs/obj"
+//! let model = obj::Model::read("sponza.obj")?
+//! for part in &model.parts { scene.add(ray::Mesh::new(part.positions.as_slice(), part.indices.as_slice())) }
+//! ```
+
+use som::io
+
+/// A named part of a model: its own points, and three of them for each triangle, by their
+/// places among them.
+pub struct Part {
+    pub name: string,
+    pub positions: List<Vec3>,
+    pub indices: List<u32>,
+}
+
+/// A model's parts, each with the triangles of its faces.
+pub struct Model {
+    pub parts: List<Part>,
+}
+
+impl Model {
+    /// The model in the file at `path`.
+    pub fn read(path: string) -> Model! {
+        let text = io::File::read(path)?
+        Model::parse(&text)
+    }
+
+    /// The model `text` writes out as OBJ. A face of more than three corners is a fan of
+    /// triangles from its first. Corners counted back from the end, `-1` the last point so far,
+    /// are as good as counted from the start. Faces before any `o` or `g` are a part named
+    /// `""`. A corner that isn't a point is left out, with the triangles it's in.
+    pub fn parse(text: &string) -> Model {
+        let bytes = text.bytes
+        let mut model = Model { parts: List::empty() }
+        // Every point of the model, and the current part's triangles by them.
+        let mut points: List<Vec3> = List::empty()
+        let mut name = string::from("")
+        let mut corners: List<u32> = List::empty()
+        // Where each of `points` is among the part's own, while making it: `NONE` for one it
+        // doesn't have yet.
+        let mut own: List<u32> = List::empty()
+        let mut face: List<u32> = List::empty()
+        let mut at: usize = 0
+        while at < bytes.len {
+            let end = line_end(bytes, at)
+            let mut i = skip_spaces(bytes, at, end)
+            let word = word_end(bytes, i, end)
+            // What the line is, by its first word: one letter for each it reads.
+            let letter: u8 = if word - i == 1 && i < bytes.len { bytes[i] } else { 0 }
+            if letter == 118 {
+                // `v x y z`
+                i = word
+                let x = number(bytes, &mut i, end)
+                let y = number(bytes, &mut i, end)
+                let z = number(bytes, &mut i, end)
+                points.push(vec3(x, y, z))
+                own.push(NONE)
+            } else if letter == 102 {
+                // `f a b c …`, each corner `p`, `p/t`, `p/t/n` or `p//n`.
+                i = word
+                face.clear()
+                let mut whole = true
+                loop {
+                    i = skip_spaces(bytes, i, end)
+                    if i >= end { break }
+                    let corner = word_end(bytes, i, end)
+                    let p = index(bytes, i, corner, points.len) else { whole = false; i = corner; continue }
+                    face.push(p)
+                    i = corner
+                }
+                if whole {
+                    for k in 1..face.len {
+                        if k + 1 < face.len {
+                            corners.push(face[0])
+                            corners.push(face[k])
+                            corners.push(face[k + 1])
+                        }
+                    }
+                }
+            } else if letter == 111 || letter == 103 {
+                // `o name` or `g name`: a new part.
+                model.add(name, &corners, &points, &mut own)
+                corners.clear()
+                let from = skip_spaces(bytes, word, end)
+                let mut to = end
+                while to > from && to <= bytes.len && bytes[to - 1] <= 32 { to -= 1 }
+                name = text.slice(from, to) else string::from("")
+            }
+            at = end + 1
+        }
+        model.add(name, &corners, &points, &mut own)
+        model
+    }
+
+    /// Adds the part `name`, of the triangles `corners` makes of `points`, with only the points
+    /// it uses: none if it has no triangles. `own` is `NONE` for each point, and is again after.
+    fn add(&mut self, name: string, corners: &List<u32>, points: &List<Vec3>, own: &mut List<u32>) {
+        if corners.is_empty { return }
+        let mut part = Part { name, positions: List::empty(), indices: List::with_capacity(corners.len) }
+        for p in corners {
+            let slot = own.get_mut(p as usize) else return
+            if *slot == NONE {
+                *slot = part.positions.len as u32
+                let point = points.get(p as usize) else return
+                part.positions.push(*point)
+            }
+            part.indices.push(*slot)
+        }
+        // As it was, for the next part.
+        for p in corners {
+            let slot = own.get_mut(p as usize) else return
+            *slot = NONE
+        }
+        self.parts.push(part)
+    }
+
+    /// How many triangles all its parts have.
+    pub prop triangles: usize {
+        let mut count: usize = 0
+        for part in &.parts { count += part.indices.len / 3 }
+        count
+    }
+}
+
+/// Not yet among a part's points.
+@const NONE: u32 = 4294967295
+
+/// Where the line from `at` ends: its `\n`, or the end.
+fn line_end(bytes: &[u8], at: usize) -> usize {
+    let mut i = at
+    while i < bytes.len && bytes[i] != 10 { i += 1 }
+    i
+}
+
+/// The first byte from `at` that isn't a space, a tab or a `\r`, before `end`.
+fn skip_spaces(bytes: &[u8], at: usize, end: usize) -> usize {
+    let mut i = at
+    while i < end && i < bytes.len && bytes[i] <= 32 { i += 1 }
+    i
+}
+
+/// Where the word from `at` ends: at a space, or `end`.
+fn word_end(bytes: &[u8], at: usize, end: usize) -> usize {
+    let mut i = at
+    while i < end && i < bytes.len && bytes[i] > 32 { i += 1 }
+    i
+}
+
+/// The point a face's corner from `at` to `end` names, `p` of `p/t/n`, counted from 0: the
+/// file counts from 1, or back from `count`, the points so far. `none` if it's no point.
+fn index(bytes: &[u8], at: usize, end: usize, count: usize) -> u32? {
+    let mut i = at
+    let negative = i < end && i < bytes.len && bytes[i] == 45
+    if negative { i += 1 }
+    let mut n: usize = 0
+    let mut digits = 0
+    while i < end && i < bytes.len && bytes[i] >= 48 && bytes[i] <= 57 {
+        n = n * 10 + (bytes[i] - 48) as usize
+        digits += 1
+        i += 1
+    }
+    if digits == 0 || n == 0 || n > count { return none }
+    if negative { (count - n) as u32 } else { (n - 1) as u32 }
+}
+
+/// The number written from `at`, `-1.5e3` say, moving `at` past it: 0 if there's none.
+fn number(bytes: &[u8], at: &mut usize, end: usize) -> f32 {
+    let mut i = skip_spaces(bytes, *at, end)
+    let negative = i < end && i < bytes.len && bytes[i] == 45
+    if i < end && i < bytes.len && (bytes[i] == 45 || bytes[i] == 43) { i += 1 }
+    let mut value: f64 = 0.0
+    while i < end && i < bytes.len && bytes[i] >= 48 && bytes[i] <= 57 {
+        value = value * 10.0 + (bytes[i] - 48) as f64
+        i += 1
+    }
+    let mut scale: i32 = 0
+    if i < end && i < bytes.len && bytes[i] == 46 {
+        i += 1
+        while i < end && i < bytes.len && bytes[i] >= 48 && bytes[i] <= 57 {
+            value = value * 10.0 + (bytes[i] - 48) as f64
+            scale -= 1
+            i += 1
+        }
+    }
+    // `e`, `E`
+    if i < end && i < bytes.len && (bytes[i] == 101 || bytes[i] == 69) {
+        i += 1
+        let down = i < end && i < bytes.len && bytes[i] == 45
+        if i < end && i < bytes.len && (bytes[i] == 45 || bytes[i] == 43) { i += 1 }
+        let mut power: i32 = 0
+        while i < end && i < bytes.len && bytes[i] >= 48 && bytes[i] <= 57 {
+            if power < 1000 { power = power * 10 + (bytes[i] - 48) as i32 }
+            i += 1
+        }
+        scale += if down { -power } else { power }
+    }
+    while scale > 0 {
+        value *= 10.0
+        scale -= 1
+    }
+    while scale < 0 {
+        value /= 10.0
+        scale += 1
+    }
+    *at = word_end(bytes, i, end)
+    let made = value as f32
+    if negative { -made } else { made }
+}

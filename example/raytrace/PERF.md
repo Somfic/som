@@ -33,6 +33,29 @@ On the Mac the same: 24.5, 20.7–21.7, 20.5–21.3 and about 20 ms.
 
 Kept: scene stack 16, mesh stack 32, which the RTX runs at 4.0 ms.
 
+## Heavy scene: Crytek Sponza (`example/sponza`)
+
+262,267 triangles in 381 parts, nothing moving, the same sun-shadowed shading. Frames 20–120 timed,
+the GPU's picture checked against the CPU's (14,399 of 14,400 pixels agree on the Mac, 14,398 on
+the RTX). Short stacks with restarts (Laine's restart trail: the stack keeps only the newest
+entries, and when it runs dry the walk starts again from the root, skipping what it's done) against
+the full stacks kept above, 2026-12-05:
+
+| walk, scene stack / mesh stack | Apple GPU (Metal) | RTX 5070 Ti (Vulkan) |
+|--------------------------------|-------------------|----------------------|
+| full stacks 16 / 32 (kept)     | 168 ms            | 6.41 ms              |
+| restart trail 16 / 32          | 207 ms            | 6.75 ms              |
+| restart trail 16 / 8           | 211 ms            | 4.69 ms              |
+| restart trail 16 / 4           | 195 ms            | 4.81 ms              |
+| restart trail 8 / 4            | 186.5 ms          | 4.67 ms              |
+| restart trail 4 / 4            | 187 ms            | 4.71 ms              |
+
+On the small scene above the trail made no difference on the RTX (3.7–4.1 ms) and cost the Mac
+about 2 ms.
+
+Kept: the full stacks. The trail walk is on branch `ray-trail`, to come back as a variant the
+host picks per GPU once tracing shaders are compiled more than one way (the hardware tier).
+
 ## Tried and dropped
 
 - **Not zeroing the walk's stack** (2026-12-04): leaving out `stack = array<u32, 32>(0u, …)`,

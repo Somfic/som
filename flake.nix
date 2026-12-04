@@ -19,6 +19,19 @@
         rustToolchain = pkgs.rust-bin.stable.latest.default.override {
           extensions = [ "rust-src" "rust-analyzer" "clippy" ];
         };
+
+        # wgpu-native with ray tracing acceleration structures in its C API, which no release
+        # has yet: Somfic/wgpu-native's `ray-tracing` branch, v29.0.1.1 and one commit. Its
+        # Cargo.lock is the release's, so nixpkgs' vendored crates still fit.
+        wgpu-native = pkgs.wgpu-native.overrideAttrs (_: {
+          src = pkgs.fetchFromGitHub {
+            owner = "Somfic";
+            repo = "wgpu-native";
+            rev = "16b370047e3237a0eac1ac73340aae980930db3c";
+            fetchSubmodules = true;
+            hash = "sha256-DPHTpbcv0fjSbBiL9cXBlWm+gYZR3JZHZ0ImhShkdFU=";
+          };
+        });
       in {
         # som reads C headers with `cc -Xclang -ast-dump=json`, so `cc` must be clang.
         devShells.default = pkgs.mkShell.override { stdenv = pkgs.clangStdenv; } {
@@ -52,7 +65,7 @@
           '';
 
           # libs/wgpu includes `webgpu.h` bare, as Homebrew installs it; Nix keeps it in include/webgpu.
-          CPATH = "${pkgs.wgpu-native.dev}/include/webgpu";
+          CPATH = "${wgpu-native.dev}/include/webgpu";
           # wgpu loads Vulkan at runtime rather than linking it.
           LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [ pkgs.vulkan-loader ];
 

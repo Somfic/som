@@ -16,3 +16,6 @@ coverage-html/
 # `example/big/generate.sh` writes these
 /example/big/program/
 /example/big/library/
+
+# `example/sponza/download.sh` puts Crytek Sponza here, not in the repo
+/example/sponza/model/

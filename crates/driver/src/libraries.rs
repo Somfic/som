@@ -424,11 +424,12 @@ pub fn check(ast: &mut Ast, toolchain: &Toolchain) -> (Vec<PathBuf>, Vec<Library
         }
     }
 
+    // A library's own blocks too, which may be an earlier unit's: the program's copy is set.
     for (func, symbol) in link_names {
-        ast.funcs.get_mut(func).link_name = Some(symbol.into());
+        ast.funcs.copied_mut(func).link_name = Some(symbol.into());
     }
     for (func, path) in linked_from {
-        ast.funcs.get_mut(func).library = Some(path);
+        ast.funcs.copied_mut(func).library = Some(path);
     }
     (found, errors)
 }

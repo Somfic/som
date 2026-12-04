@@ -4,6 +4,13 @@ Found by writing programs blind (only `som --help` and compiler output), 2026-11
 
 ## Compile-time evaluation
 
+- [ ] Loading a model while compiling, `@obj::Model::read("sponza.obj")` (2026-12-04, from
+  `example/sponza`): today it can't be. A result can't hold a `List` (`ConstHoldsMemory`): bake
+  lists into the program as static arrays. The interpreter would take minutes over a 30 MB file
+  (the step limit is 10 million, a few seconds' worth), and the editor runs constants on every
+  check: cache a constant's result by the files it read. And `File::embed` of a big file writes
+  a C array literal: embed the bytes as they are (`.incbin`, or a linked object) instead.
+
 ### Bugs
 
 - [ ] **The could-be-const hint can crash the compiler on ordinary code (no `@`).** No memory limit while evaluating; an allocation failure aborts the compiler process.
@@ -101,6 +108,7 @@ Rust users hit these first; give them the same treatment as `const` → `@const`
 - [ ] Identical errors aren't collapsed (7× `const` → `@const`).
 - [ ] The "expected a type" list says `str`; the type is `string` everywhere else.
 - [ ] Bounds proof can't see that a string literal's length is known (`let s = "abc"; s[1]`).
+- [ ] No `|=`, `&=`, `^=`, `<<=`, `>>=`: `trail |= bit` is "expected an expression" at the `=`. Add them, or at least say `trail = trail | bit`.
 - [ ] Prover: `1 << k` isn't known to be at least 1 (for `k` below the width), so dividing by it asks for an `if … != 0` guard. Shifts of a nonzero constant should carry their range.
 - [ ] Explicit generic arguments must all be given: `size<16>(x, f)` for `fn size<N: usize, T, F>` fails with "`16` is a value, not a type" before "takes 3 type arguments, but 1 was given". Allow giving the leading ones and inferring the rest, or at least say that first.
 - [ ] `first += mesh.triangles` (a `u32` plus a `usize`) suggests `(first += mesh.triangles) as u32`, a cast of the assignment: it should suggest `first += mesh.triangles as u32`.

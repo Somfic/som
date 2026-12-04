@@ -1,0 +1,27 @@
+// expect: exit 0
+
+/// `libs/obj` reads a model's points and faces: a triangle, a square made two triangles, corners
+/// written `p/t/n` and `p//n` and counted back from the end, numbers in each way OBJ writes
+/// them; each `o` and `g` a part with only the points it uses; and lines it doesn't use read
+/// past.
+use obj from "../../../libs/obj"
+
+fn main() -> i32 {
+    let text = string::from("# a comment\nmtllib scene.mtl\nv 0 0 0\nv 1.5 0 0\nv 0 -2.5e1 0\nv +1 1 .5\no first\nusemtl stone\nvt 0 0\nvn 0 0 1\nf 1 2 3\ng second\nf 1/1/1 2//1 4/1 -2\n\r\ng empty\n")
+    let model = obj::Model::parse(&text)
+    if model.parts.len != 2 { return 1 }
+    if model.triangles != 3 { return 2 }
+    let first = model.parts.get(0) else return 3
+    if first.name != "first" || first.positions.len != 3 || first.indices.len != 3 { return 4 }
+    let low = first.positions.get(2) else return 5
+    if low.y != -25.0 { return 6 }
+    let second = model.parts.get(1) else return 7
+    // Points 1, 2, 4 and 3 (`-2`, counted back from the fourth), as its own 0 to 3.
+    if second.name != "second" || second.positions.len != 4 || second.indices.len != 6 { return 8 }
+    let corner = second.positions.get(2) else return 9
+    if corner.x != 1.0 || corner.z != 0.5 { return 10 }
+    let fan = second.indices.as_slice()
+    if fan.len != 6 { return 12 }
+    if fan[0] != 0 || fan[1] != 1 || fan[2] != 2 || fan[3] != 0 || fan[4] != 2 || fan[5] != 3 { return 11 }
+    0
+}

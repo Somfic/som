@@ -1,0 +1,136 @@
+use som::io
+use som::gpu
+use som::gpu::ray
+use wgpu from "../../libs/wgpu"
+use obj from "../../libs/obj"
+
+// Crytek Sponza (Frank Meinl, Crytek; CC BY 3.0), traced on the GPU: a quarter of a million
+// triangles of columns, arches and curtains, each pixel's ray finding the nearest, then one
+// towards the sun for its shadow. The heavy scene the ray tracer is timed on, beside
+// `example/raytrace`: nothing moves, so each frame takes as long. Run `download.sh` first.
+
+/// Towards the sun, in through the open roof.
+@const SUN: Vec3 = vec3(0.3, 1.0, 0.15)
+
+@const WIDTH: usize = 160
+@const HEIGHT: usize = 90
+
+/// Where the model is: beside this file, when run from the repository or from here.
+fn model_path() -> string? {
+    for path in ["example/sponza/model/sponza.obj", "model/sponza.obj"] {
+        if io::File::exists(string::from(path)) { return string::from(path) }
+    }
+    none
+}
+
+/// A colour for part `tag`: pale, and different from its neighbours'.
+fn tint(tag: u32) -> Color<Linear> {
+    let mut random = Random::new(tag)
+    linear(0.45 + 0.4 * random.next(), 0.45 + 0.4 * random.next(), 0.45 + 0.4 * random.next())
+}
+
+/// A camera, for a picture of `Camera::ray`s.
+struct Camera {
+    eye: Vec3,
+    forward: Vec3,
+    right: Vec3,
+    up: Vec3,
+}
+
+impl Copy for Camera {}
+
+impl Camera {
+    /// From `eye`, looking at `at`.
+    fn looking(eye: Vec3, at: Vec3) -> Camera {
+        let forward = (at - eye).normalized
+        let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized
+        Camera { eye, forward, right, up: right.cross(forward) }
+    }
+
+    /// The ray through `p`, from -1 to 1 up the picture and as far across as keeps it square.
+    fn ray(&self, p: Vec2) -> ray::Ray = ray::Ray::new(.eye, (.forward * 1.2 + .right * p.x + .up * p.y).normalized)
+}
+
+/// What a hit is, in four numbers the GPU and the CPU can compare: how far, which part, which
+/// triangle, and 0 for a miss.
+fn summary(hit: ray::Hit?) -> Vec4 {
+    let hit = hit else return vec4(0.0)
+    vec4(hit.t, hit.placed as f32, hit.triangle as f32, 1.0)
+}
+
+/// The colour of what `r` meets in `scene`: lit by the sun, unless something's in the way.
+fn shade(scene: &ray::Traced, r: ray::Ray) -> Color<Linear> {
+    let sky = linear(0.55, 0.65, 0.85)
+    let hit = scene.trace(r) else return sky
+    let instance = scene.instance(hit.placed) else return sky
+    let corners = scene.triangle(instance.first + hit.triangle) else return sky
+    let mut normal = (corners.b - corners.a).cross(corners.c - corners.a).normalized
+    if normal.dot(r.dir) > 0.0 { normal = -normal }
+    let point = r.at(hit.t) + normal * (0.0005 * hit.t)
+    let sun = SUN.normalized
+    let facing = normal.dot(sun).max(0.0)
+    let lit = if facing > 0.0 && scene.blocked(ray::Ray::new(point, sun)) { 0.0 } else { facing }
+    tint(hit.tag) * (0.2 + 0.8 * lit)
+}
+
+/// The ray through pixel `x`, `y` of a `WIDTH` × `HEIGHT` picture.
+fn pixel(camera: Camera, x: f32, y: f32) -> ray::Ray {
+    let w = WIDTH as f32
+    let h = HEIGHT as f32
+    camera.ray(vec2((x / w * 2.0 - 1.0) * w / h, 1.0 - y / h * 2.0))
+}
+
+/// Says how many pixels of the picture the GPU traced, `seen`, the CPU agrees with.
+fn check(seen: &List<Vec4>, scene: &ray::Scene, camera: Camera) {
+    let packed = scene.packed()
+    let mut agree = 0
+    let mut hits = 0
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let want = summary(packed.trace(pixel(camera, x as f32, y as f32)))
+            let got = seen.get(y * WIDTH + x) else continue
+            if want.w == 1.0 { hits += 1 }
+            let same = want.w == got.w && want.y == got.y && want.z == got.z && (want.x - got.x).abs() <= 0.001 * want.x.max(1.0)
+            if same { agree += 1 }
+        }
+    }
+    println("GPU and CPU agree on {agree} of {WIDTH * HEIGHT} pixels ({hits} hit something)")
+}
+
+fn main() {
+    let path = model_path() else {
+        println("no model: run `example/sponza/download.sh` first")
+        return
+    }
+    let model = obj::Model::read(path) else {
+        println("couldn't read the model")
+        return
+    }
+    let mut scene = ray::Scene::empty()
+    let mut tag: u32 = 0
+    for part in &model.parts {
+        let mesh = scene.add(ray::Mesh::new(part.positions.as_slice(), part.indices.as_slice()))
+        scene.place(mesh, Mat4::identity(), tag)
+        tag += 1
+    }
+    scene.build()
+    println("{model.triangles} triangles in {model.parts.len} parts")
+    // Inside the hall, near its west end (its walls are at x = -1375 and 1250), looking down
+    // its middle and a little up, at the arches and the open roof.
+    let camera = Camera::looking(vec3(-1100.0, 180.0, -40.0), vec3(1200.0, 450.0, -40.0))
+
+    let mut gpu = wgpu::Gpu::open("sponza", 1280, 720)
+    let traced = gpu.upload(&scene)
+    // One picture traced on the GPU, checked against the CPU.
+    let mut picture: gpu::Image<Vec4> = gpu.image(WIDTH, HEIGHT)
+    gpu.fill(&mut picture, (p) => summary(traced.trace(pixel(camera, p.x as f32, p.y as f32))))
+    let mut seen: List<Vec4> = List::empty()
+    for _ in 0..WIDTH * HEIGHT { seen.push(vec4(0.0)) }
+    gpu.read(&picture, seen.as_slice_mut())
+    check(&seen, &scene, camera)
+
+    while gpu.frame() {
+        gpu.fullscreen((frag) => rgba(shade(&traced, camera.ray(frag.centered)).aces().to_screen(), 1.0))
+        gpu.present()
+    }
+}

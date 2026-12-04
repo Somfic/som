@@ -75,6 +75,14 @@ impl<T> Index<Id<T>> for Nodes<T> {
     }
 }
 
+impl<T: Clone> Nodes<T> {
+    /// The node for `id`, even an earlier unit's: copied first if it's shared with what was
+    /// compiled before.
+    pub fn copied_mut(&mut self, id: Id<T>) -> &mut T {
+        self.nodes.copied_mut(id).expect("a node")
+    }
+}
+
 impl<T: Clone> som_base::units::Units for Nodes<T> {
     fn part(&self, unit: UnitId) -> Self {
         Self {

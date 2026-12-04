@@ -47,3 +47,19 @@ impl IdPrefix for Block {
 fn ids_are_written_with_their_prefix() {
     assert_eq!(Id::<Block>::new(3).to_string(), "bb3");
 }
+
+/// An earlier unit shared with a clone, as a library's is with each program built on it:
+/// changing it changes the copy only.
+#[test]
+fn copied_mut_leaves_a_shared_unit_alone() {
+    let mut base: Arena<u32> = Arena::new();
+    let first = base.alloc(1);
+    base.start_unit(1);
+    base.alloc(2);
+    // A unit after it, so the first is shared and not copied by `clone`.
+    let mut program = base.clone();
+    program.start_unit(2);
+    *program.copied_mut(first).expect("there") = 10;
+    assert_eq!(program.get(first), Some(&10));
+    assert_eq!(base.get(first), Some(&1));
+}
