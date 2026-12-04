@@ -121,8 +121,8 @@ impl<'a> Lowerer<'a> {
     }
 
     pub(super) fn instance(&mut self, func: Id<Func>, type_args: Vec<TypeId>) -> FuncId {
-        // A trait's method, for a `dyn`: through the function it holds for it.
-        if let Some(id) = self.dyn_call(func, &type_args) {
+        // A trait's method, for an `any`: through the function it holds for it.
+        if let Some(id) = self.any_call(func, &type_args) {
             return id;
         }
         // A trait's method, for a known `Self`: the method its implementation has.
@@ -436,15 +436,15 @@ pub(super) fn internal_function(
 }
 
 /// `ty` with each closure's type the struct it is in MIR, one holding its captures, and each
-/// `dyn Trait` the struct it is, one holding its value's methods.
+/// `any Trait` the struct it is, one holding its value's methods.
 fn closures_as_structs(types: &mut TypeTable, ty: TypeId) -> TypeId {
     let t = types.get(ty).clone();
-    if t.children().is_empty() && !matches!(t, Ty::Closure(..) | Ty::Dyn(..)) {
+    if t.children().is_empty() && !matches!(t, Ty::Closure(..) | Ty::Any(..)) {
         return ty;
     }
     let inner = t.map_children(|child| closures_as_structs(types, child));
     let inner = match inner {
-        Ty::Closure(def, args) | Ty::Dyn(def, args) => Ty::Struct(def, args),
+        Ty::Closure(def, args) | Ty::Any(def, args) => Ty::Struct(def, args),
         other => other,
     };
     types.intern(inner)

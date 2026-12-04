@@ -125,7 +125,7 @@ impl Machine<'_, '_> {
                 let value = &self.frames[*frame].locals[local.index()];
                 let read = self.read_part(value, &loc.path, ty, span)?;
                 // A `*` slot read as something else, holding what came in as a pointer's
-                // bytes: a small value a `dyn` keeps, copied from the heap.
+                // bytes: a small value an `any` keeps, copied from the heap.
                 let pointer = self.mir().types.pointer;
                 let own = self.local_part_ty(*frame, *local, &loc.path);
                 let raw = matches!(stored(value, &loc.path), Some(Value::Raw(..)));
@@ -172,7 +172,7 @@ impl Machine<'_, '_> {
             }
             Root::Local { frame, local } => {
                 let (frame, local) = (*frame, *local);
-                // A small value a `dyn` keeps where a pointer would be: its bytes.
+                // A small value an `any` keeps where a pointer would be: its bytes.
                 let value = match self.local_part_ty(frame, local, &loc.path) {
                     Some(own) if own == self.mir().types.pointer && !is_pointer(self.mir(), ty) => {
                         match encode(self.mir(), &value, ty) {

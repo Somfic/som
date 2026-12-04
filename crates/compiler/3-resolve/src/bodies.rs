@@ -1164,7 +1164,7 @@ impl<'a> Resolver<'a> {
                 }
                 args.iter().for_each(|&arg| self.resolve_type(arg));
             }
-            TypeExpr::Dyn { path, args } => {
+            TypeExpr::Any { path, args } => {
                 if let Some(def) = self.resolve_path(path, Expect::Trait) {
                     self.names.set_type(id, def);
                 }

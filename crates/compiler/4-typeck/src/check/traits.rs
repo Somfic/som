@@ -658,8 +658,8 @@ impl Checker<'_> {
             Ty::Param(def) => {
                 self.bound_has(*def, trait_) || self.blanket_traits_of(*def).contains(&trait_)
             }
-            // A `dyn Display` is `Display`, through the methods it holds.
-            Ty::Dyn(def, given) => {
+            // An `any Display` is `Display`, through the methods it holds.
+            Ty::Any(def, given) => {
                 *def == trait_
                     && (given.iter().zip(args))
                         .all(|(&g, &a)| self.u.shallow(g) == self.u.shallow(a))
@@ -1252,7 +1252,7 @@ impl Checker<'_> {
                 traits.extend(self.blanket_traits_of(def));
                 traits
             }
-            Ty::Dyn(def, _) => vec![def],
+            Ty::Any(def, _) => vec![def],
             Ty::Struct(owner, _) if self.names.method(owner, &method.name).is_none() => {
                 implemented(self)
             }

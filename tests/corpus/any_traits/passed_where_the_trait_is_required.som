@@ -1,6 +1,6 @@
 // expect: exit 7
 
-/// A `dyn Trait` implements the trait, so a generic function requiring it takes one.
+/// An `any Trait` implements the trait, so a generic function requiring it takes one.
 trait Score {
     pub fn score(&self) -> i32;
 }
@@ -14,6 +14,6 @@ impl Score for Seven {
 fn twice<T: Score>(x: &T) -> i32 = x.score() + x.score();
 
 fn main() -> i32 {
-    let s: dyn Score = Seven {};
+    let s: any Score = Seven {};
     twice(&s) - s.score()
 }

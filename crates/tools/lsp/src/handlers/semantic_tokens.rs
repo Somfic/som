@@ -192,6 +192,7 @@ fn token_type(visible: &[&Token], i: usize) -> Option<u32> {
         | TokenKind::AndAnd
         | TokenKind::PipePipe => OPERATOR,
         // The rest of the keywords: a keyword's token is its text.
+        TokenKind::Any | TokenKind::Out => KEYWORD,
         _ if som_lexer::KEYWORDS.contains(&&*token.text) => KEYWORD,
         _ => return None,
     })

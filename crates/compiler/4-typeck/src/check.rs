@@ -16,7 +16,7 @@ mod construct;
 mod conversions;
 mod diagnose;
 mod distinct;
-mod dyns;
+mod any;
 mod expr;
 mod failing;
 mod field;
@@ -57,8 +57,8 @@ pub(crate) struct Checker<'a> {
     sigs: PerId<Func, Signature>,
     type_args: HashMap<Id<Expr>, Vec<TypeId>>,
     sliced: HashMap<Id<Expr>, TypeId>,
-    /// Values made a `dyn Trait` where used → that type.
-    made_dyn: HashMap<Id<Expr>, TypeId>,
+    /// Values made an `any Trait` where used → that type.
+    made_any: HashMap<Id<Expr>, TypeId>,
     /// Values that become a struct through its `From`: the trait's `from` and its type arguments.
     conversions: HashMap<Id<Expr>, (DefId, Vec<TypeId>)>,
     records: Records,
@@ -118,9 +118,9 @@ pub(crate) struct Checker<'a> {
     expected_calls: HashMap<TypeId, TypeId>,
     /// The anonymous functions whose bodies are being checked, innermost last.
     open_closures: Vec<Id<Expr>>,
-    /// Each `dyn Trait` written, and where: whether the trait can be one is checked once
+    /// Each `any Trait` written, and where: whether the trait can be one is checked once
     /// every signature is known.
-    dyns: Vec<(DefId, Span)>,
+    anys: Vec<(DefId, Span)>,
     /// Where what.s checked now starts: what.s before was checked with the units before, and
     /// is only read now.
     from: From,
@@ -144,7 +144,7 @@ pub struct Base {
     sigs: PerId<Func, Signature>,
     type_args: HashMap<Id<Expr>, Vec<TypeId>>,
     sliced: HashMap<Id<Expr>, TypeId>,
-    made_dyn: HashMap<Id<Expr>, TypeId>,
+    made_any: HashMap<Id<Expr>, TypeId>,
     conversions: HashMap<Id<Expr>, (DefId, Vec<TypeId>)>,
     records: Records,
     impls: crate::impls::Impls,
@@ -268,7 +268,7 @@ impl<'a> Checker<'a> {
             sigs: PerId::default(),
             type_args: HashMap::new(),
             sliced: HashMap::new(),
-            made_dyn: HashMap::new(),
+            made_any: HashMap::new(),
             conversions: HashMap::new(),
             records: Records::default(),
             impls: crate::impls::Impls::default(),
@@ -299,7 +299,7 @@ impl<'a> Checker<'a> {
             signatures: HashMap::new(),
             expected_calls: HashMap::new(),
             open_closures: Vec::new(),
-            dyns: Vec::new(),
+            anys: Vec::new(),
             from: From::default(),
         };
         if let Some(def) = names.lang_struct(som_lang::LangStruct::String) {
@@ -320,7 +320,7 @@ impl<'a> Checker<'a> {
             sigs: self.sigs.clone(),
             type_args: self.type_args.clone(),
             sliced: self.sliced.clone(),
-            made_dyn: self.made_dyn.clone(),
+            made_any: self.made_any.clone(),
             conversions: self.conversions.clone(),
             records: self.records.clone(),
             impls: self.impls.clone(),
@@ -355,7 +355,7 @@ impl<'a> Checker<'a> {
             sigs,
             type_args,
             sliced,
-            made_dyn,
+            made_any,
             conversions,
             records,
             impls,
@@ -381,7 +381,7 @@ impl<'a> Checker<'a> {
         checker.sigs = sigs;
         checker.type_args = type_args;
         checker.sliced = sliced;
-        checker.made_dyn = made_dyn;
+        checker.made_any = made_any;
         checker.conversions = conversions;
         checker.records = records;
         checker.impls = impls;

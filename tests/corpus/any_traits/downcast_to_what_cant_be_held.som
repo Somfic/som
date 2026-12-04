@@ -10,7 +10,7 @@ struct Rock {}
 impl Animal for Dog { fn name(&self) -> string = "dog" }
 
 fn main() {
-    let animal: dyn Animal = Dog {};
-    // A `Rock` isn't an `Animal`, so a `dyn Animal` never holds one.
+    let animal: any Animal = Dog {};
+    // A `Rock` isn't an `Animal`, so an `any Animal` never holds one.
     let rock = &animal as? &Rock;
 }

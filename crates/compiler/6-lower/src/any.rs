@@ -1,9 +1,9 @@
-//! `dyn Trait`: in MIR, a struct holding the value, a number saying which type it is, and a
+//! `any Trait`: in MIR, a struct holding the value, a number saying which type it is, and a
 //! function for dropping it and for each of the trait's methods. A value that fits where a
-//! pointer would is kept in the `dyn` itself; a bigger one on the heap, the `dyn` holding
-//! where. Made from a value of a type implementing the trait, where a `dyn` is expected; a
+//! pointer would is kept in the `any` itself; a bigger one on the heap, the `any` holding
+//! where. Made from a value of a type implementing the trait, where an `any` is expected; a
 //! call of one of its methods is a call through the function it holds, given where the
-//! `dyn` keeps the value, which only that type's functions know how to read.
+//! `any` keeps the value, which only that type's functions know how to read.
 
 use som_ast::{Expr, Func, Id, Span};
 use som_mir::*;
@@ -19,8 +19,8 @@ const DROP: usize = 2;
 const METHODS: usize = 3;
 
 impl Lowerer<'_> {
-    /// For the type a `dyn` is in MIR: the trait, and the trait's arguments.
-    pub(super) fn dyn_of(&self, ty: TypeId) -> Option<(DefId, Vec<TypeId>)> {
+    /// For the type an `any` is in MIR: the trait, and the trait's arguments.
+    pub(super) fn any_of(&self, ty: TypeId) -> Option<(DefId, Vec<TypeId>)> {
         match self.mir.types.get(ty) {
             Ty::Struct(def, args) if matches!(self.names.def(*def).kind, DefKind::Trait(_)) => {
                 Some((*def, args.clone()))
@@ -29,11 +29,11 @@ impl Lowerer<'_> {
         }
     }
 
-    /// The trait's methods a `dyn` holds: those its implementations write. The others, with
-    /// a body of their own, are called with `Self` the `dyn`.
-    fn dyn_methods(&self, trait_: DefId) -> Vec<Id<Func>> {
+    /// The trait's methods an `any` holds: those its implementations write. The others, with
+    /// a body of their own, are called with `Self` the `any`.
+    fn any_methods(&self, trait_: DefId) -> Vec<Id<Func>> {
         let DefKind::Trait(t) = self.names.def(trait_).kind else {
-            unreachable!("a dyn's trait")
+            unreachable!("an any's trait")
         };
         (self.ast.traits[t].methods.iter().copied())
             .filter(|&m| self.ast.funcs[m].body.is_none())
@@ -52,8 +52,8 @@ impl Lowerer<'_> {
         (params, ret)
     }
 
-    /// The struct `dyn trait_<args>` is.
-    pub(super) fn dyn_struct(&mut self, trait_: DefId, args: Vec<TypeId>) {
+    /// The struct `any trait_<args>` is.
+    pub(super) fn any_struct(&mut self, trait_: DefId, args: Vec<TypeId>) {
         let pointer = self.mir.types.pointer;
         let unit = self.mir.types.unit;
         let number = self.mir.types.intern(Ty::Int(IntTy::U64));
@@ -69,7 +69,7 @@ impl Lowerer<'_> {
         // Registered before its methods' types are worked out, which can name it.
         let ty = self.mir.types.intern(Ty::Struct(trait_, args.clone()));
         let this: Vec<TypeId> = std::iter::once(ty).chain(args.iter().copied()).collect();
-        for method in self.dyn_methods(trait_) {
+        for method in self.any_methods(trait_) {
             let (params, ret) = self.method_sig(method, &this);
             let params = std::iter::once(pointer)
                 .chain(params.into_iter().skip(1))
@@ -77,7 +77,7 @@ impl Lowerer<'_> {
             let ty = self.mir.types.intern(Ty::Fn { params, ret });
             fields.push((self.ast.funcs[method].name.name.to_string(), ty));
         }
-        let name = format!("dyn {}", self.names.def(trait_).name);
+        let name = format!("any {}", self.names.def(trait_).name);
         self.mir.add_struct(StructDef {
             def: trait_,
             args,
@@ -88,25 +88,25 @@ impl Lowerer<'_> {
             handle: false,
         });
         self.mir.drop_types.insert(ty);
-        self.mir.dyns.insert(ty);
+        self.mir.anys.insert(ty);
     }
 
-    /// For trait method `func` with `Self` a `dyn`, `type_args[0]`: a function calling the
-    /// one the `dyn` holds for it. `None` if `Self` isn't one, or the method has a body of
+    /// For trait method `func` with `Self` an `any`, `type_args[0]`: a function calling the
+    /// one the `any` holds for it. `None` if `Self` isn't one, or the method has a body of
     /// its own, which is lowered as any other.
-    pub(super) fn dyn_call(&mut self, func: Id<Func>, type_args: &[TypeId]) -> Option<FuncId> {
+    pub(super) fn any_call(&mut self, func: Id<Func>, type_args: &[TypeId]) -> Option<FuncId> {
         let &this = type_args.first()?;
-        let (trait_, _) = self.dyn_of(this)?;
-        let index = self.dyn_methods(trait_).iter().position(|&m| m == func)?;
+        let (trait_, _) = self.any_of(this)?;
+        let index = self.any_methods(trait_).iter().position(|&m| m == func)?;
         let key = (func, type_args.to_vec());
-        if let Some(&id) = self.dyn_calls.get(&key) {
+        if let Some(&id) = self.any_calls.get(&key) {
             return Some(id);
         }
         self.make_structs_in(this);
         let (params, ret) = self.method_sig(func, type_args);
         let span = self.ast.funcs.span(func).clone();
         let mut b = Shim::new(span.clone(), ret, &params);
-        // `self` is a reference to the `dyn`.
+        // `self` is a reference to the `any`.
         let held = Place::local(Id::new(1)).project(Projection::Deref);
         let callee = Operand::Copy(held.clone().project(Projection::Field(METHODS + index)));
         let value = b.address(held.project(Projection::Field(VALUE)), &mut self.mir.types);
@@ -115,23 +115,23 @@ impl Lowerer<'_> {
             .collect();
         b.assign(Place::local(RETURN), Rvalue::CallIndirect { callee, args });
         let name = format!(
-            "dyn {}::{}",
+            "any {}::{}",
             self.names.def(trait_).name,
             self.ast.funcs[func].name.name
         );
         let id = self.alloc_func(b.finish(name, params, ret));
-        self.dyn_calls.insert(key, id);
+        self.any_calls.insert(key, id);
         Some(id)
     }
 
-    /// For a value of type `ty` made a `dyn` of type `dyn_ty`: the functions it holds, after
-    /// its value and type. Each takes where the `dyn` keeps the value, as a `*`.
-    fn dyn_functions(&mut self, ty: TypeId, dyn_ty: TypeId) -> Vec<Operand> {
-        let (trait_, args) = self.dyn_of(dyn_ty).expect("a dyn");
-        let mut functions = vec![self.dyn_drop(ty)];
+    /// For a value of type `ty` made an `any` of type `any_ty`: the functions it holds, after
+    /// its value and type. Each takes where the `any` keeps the value, as a `*`.
+    fn any_functions(&mut self, ty: TypeId, any_ty: TypeId) -> Vec<Operand> {
+        let (trait_, args) = self.any_of(any_ty).expect("an any");
+        let mut functions = vec![self.any_drop(ty)];
         let this: Vec<TypeId> = std::iter::once(ty).chain(args.iter().copied()).collect();
-        for method in self.dyn_methods(trait_) {
-            functions.push(self.dyn_method(method, &this, dyn_ty));
+        for method in self.any_methods(trait_) {
+            functions.push(self.any_method(method, &this, any_ty));
         }
         let fields = self.mir.struct_def(trait_, &args).fields.clone();
         (functions.into_iter().zip(&fields[DROP..]))
@@ -144,15 +144,15 @@ impl Lowerer<'_> {
             .collect()
     }
 
-    /// Drops the `ty` a `dyn` keeps, and gives back its memory if it's on the heap.
-    fn dyn_drop(&mut self, ty: TypeId) -> FuncId {
-        if let Some(&id) = self.dyn_drops.get(&ty) {
+    /// Drops the `ty` an `any` keeps, and gives back its memory if it's on the heap.
+    fn any_drop(&mut self, ty: TypeId) -> FuncId {
+        if let Some(&id) = self.any_drops.get(&ty) {
             return id;
         }
         let pointer = self.mir.types.pointer;
         let unit = self.mir.types.unit;
         let span = self.span_of(ty);
-        let inline = self.dyn_inline(ty);
+        let inline = self.any_inline(ty);
         let mut b = Shim::new(span, unit, &[pointer]);
         let at = b.value_at(ty, inline, &mut self.mir.types);
         let usize = self.mir.types.usize;
@@ -180,16 +180,16 @@ impl Lowerer<'_> {
             );
         }
         b.assign(Place::local(RETURN), Rvalue::Use(unit_value(unit)));
-        let name = format!("dyn drop<{}>", self.mir.display_ty(ty));
+        let name = format!("any drop<{}>", self.mir.display_ty(ty));
         let id = self.alloc_func(b.finish(name, vec![pointer], unit));
-        self.dyn_drops.insert(ty, id);
+        self.any_drops.insert(ty, id);
         id
     }
 
-    /// Calls `method` of `this[0]`, given where the `dyn` keeps the value, as a `*`.
-    fn dyn_method(&mut self, method: Id<Func>, this: &[TypeId], dyn_ty: TypeId) -> FuncId {
+    /// Calls `method` of `this[0]`, given where the `any` keeps the value, as a `*`.
+    fn any_method(&mut self, method: Id<Func>, this: &[TypeId], any_ty: TypeId) -> FuncId {
         let key = (method, this.to_vec());
-        if let Some(&id) = self.dyn_methods_of.get(&key) {
+        if let Some(&id) = self.any_methods_of.get(&key) {
             return id;
         }
         let ty = this[0];
@@ -200,7 +200,7 @@ impl Lowerer<'_> {
             .chain(params[1..].iter().copied())
             .collect();
         let span = self.ast.funcs.span(method).clone();
-        let inline = self.dyn_inline(ty);
+        let inline = self.any_inline(ty);
         let mut b = Shim::new(span, ret, &shim_params);
         let at = b.value_at(ty, inline, &mut self.mir.types);
         let usize = self.mir.types.usize;
@@ -221,16 +221,16 @@ impl Lowerer<'_> {
         let name = format!(
             "{} as {}::{}",
             self.mir.display_ty(ty),
-            self.mir.display_ty(dyn_ty),
+            self.mir.display_ty(any_ty),
             self.ast.funcs[method].name.name
         );
         let id = self.alloc_func(b.finish(name, shim_params, ret));
-        self.dyn_methods_of.insert(key, id);
+        self.any_methods_of.insert(key, id);
         id
     }
 
-    /// What a `dyn`'s drop glue does itself: calls the function it holds for it.
-    pub(super) fn dyn_glue(&mut self, ty: TypeId) -> FuncId {
+    /// What an `any`'s drop glue does itself: calls the function it holds for it.
+    pub(super) fn any_glue(&mut self, ty: TypeId) -> FuncId {
         let unit = self.mir.types.unit;
         let reference = self.mir.types.intern(Ty::Ref {
             mutable: true,
@@ -252,19 +252,19 @@ impl Lowerer<'_> {
         self.alloc_func(b.finish(name, vec![reference], unit))
     }
 
-    /// Whether a `ty` made a `dyn` is kept in the `dyn` itself, where a pointer to it would
-    /// otherwise be: it fits there, so making the `dyn` needs no memory of its own.
-    pub(super) fn dyn_inline(&mut self, ty: TypeId) -> bool {
+    /// Whether a `ty` made an `any` is kept in the `any` itself, where a pointer to it would
+    /// otherwise be: it fits there, so making the `any` needs no memory of its own.
+    pub(super) fn any_inline(&mut self, ty: TypeId) -> bool {
         self.make_structs_in(ty);
-        som_mir::kept_in_dyn(&self.mir, ty)
+        som_mir::kept_in_any(&self.mir, ty)
     }
 
-    /// The number a `dyn` holds to say it's a `ty`: `mem::type_id<ty>()`, so a `dyn`'s can be
+    /// The number an `any` holds to say it's a `ty`: `mem::type_id<ty>()`, so an `any`'s can be
     /// compared with one, and is the same while compiling as in the program.
     fn type_number(&mut self, ty: TypeId) -> i128 {
         self.make_structs_in(ty);
         let n = self.mir.type_id(ty);
-        self.mir.dyn_types.insert(n, ty);
+        self.mir.any_types.insert(n, ty);
         i128::from(n)
     }
 
@@ -280,25 +280,25 @@ impl Lowerer<'_> {
 }
 
 impl FnBuilder<'_, '_> {
-    /// `value` of type `ty`, made a `dyn_ty`, with its type's functions: kept in the `dyn` if
+    /// `value` of type `ty`, made a `any_ty`, with its type's functions: kept in the `any` if
     /// it fits, or else moved to the heap.
-    pub(super) fn make_dyn(
+    pub(super) fn make_any(
         &mut self,
         value: Operand,
         ty: TypeId,
-        dyn_ty: TypeId,
+        any_ty: TypeId,
         span: Span,
     ) -> Operand {
-        self.l.make_structs_in(dyn_ty);
+        self.l.make_structs_in(any_ty);
         let at_ty = self.l.mir.types.intern(Ty::Ptr(ty));
         let usize = self.l.mir.types.usize;
         let unit = self.l.mir.types.unit;
         let pointer = self.l.mir.types.pointer;
         let number = self.l.mir.types.intern(Ty::Int(IntTy::U64));
         let which = int(self.l.type_number(ty), number);
-        let inline = self.l.dyn_inline(ty);
+        let inline = self.l.any_inline(ty);
         let held = if inline {
-            // Filled in below, once the `dyn` is made.
+            // Filled in below, once the `any` is made.
             self.constant(ConstKind::Zeroed, pointer)
         } else {
             let at = self.temp(at_ty, span.clone());
@@ -324,31 +324,31 @@ impl FnBuilder<'_, '_> {
         };
         let fields = [held, which]
             .into_iter()
-            .chain(self.l.dyn_functions(ty, dyn_ty))
+            .chain(self.l.any_functions(ty, any_ty))
             .collect();
         let made = Rvalue::Struct {
-            ty: dyn_ty,
+            ty: any_ty,
             variant: None,
             fields,
         };
         if !inline {
-            return self.temp_read(dyn_ty, made, span);
+            return self.temp_read(any_ty, made, span);
         }
-        let dyn_local = self.temp(dyn_ty, span.clone());
-        self.assign(Place::local(dyn_local), made, span.clone());
-        let at = self.value_address(Place::local(dyn_local), ty, span.clone());
+        let any_local = self.temp(any_ty, span.clone());
+        self.assign(Place::local(any_local), made, span.clone());
+        let at = self.value_address(Place::local(any_local), ty, span.clone());
         let put = Rvalue::Intrinsic {
             intrinsic: Intrinsic::Put,
             args: vec![at, int(0, usize), value],
             ty: unit,
         };
         self.temp_read(unit, put, span.clone());
-        self.read(Place::local(dyn_local), dyn_ty)
+        self.read(Place::local(any_local), any_ty)
     }
 
-    /// Where the value a `dyn` keeps in itself is, as a `*ty`: its `value` field, which the
+    /// Where the value an `any` keeps in itself is, as a `*ty`: its `value` field, which the
     /// value fills.
-    fn value_address(&mut self, dyn_place: Place, ty: TypeId, span: Span) -> Operand {
+    fn value_address(&mut self, any_place: Place, ty: TypeId, span: Span) -> Operand {
         let pointer = self.l.mir.types.pointer;
         let slot_ref = self.l.mir.types.intern(Ty::Ref {
             mutable: true,
@@ -357,7 +357,7 @@ impl FnBuilder<'_, '_> {
         let slot = self.temp(slot_ref, span.clone());
         let borrow = Rvalue::Ref {
             mutable: true,
-            place: dyn_place.project(Projection::Field(VALUE)),
+            place: any_place.project(Projection::Field(VALUE)),
         };
         self.assign(Place::local(slot), borrow, span.clone());
         let at_ty = self.l.mir.types.intern(Ty::Ptr(ty));
@@ -368,17 +368,17 @@ impl FnBuilder<'_, '_> {
         self.temp_read(at_ty, at, span)
     }
 
-    /// `expr`, which the checker said becomes a `dyn` where it's used.
-    pub(super) fn made_dyn(&mut self, expr: Id<Expr>, value: Operand) -> Operand {
+    /// `expr`, which the checker said becomes an `any` where it's used.
+    pub(super) fn made_any(&mut self, expr: Id<Expr>, value: Operand) -> Operand {
         let ty = self.expr_ty(expr);
-        let dyn_ty = self.typed.made_dyn(expr).expect("made a dyn");
-        let dyn_ty = self.ty(dyn_ty);
-        self.make_dyn(value, ty, dyn_ty, self.span(expr))
+        let any_ty = self.typed.made_any(expr).expect("made an any");
+        let any_ty = self.ty(any_ty);
+        self.make_any(value, ty, any_ty, self.span(expr))
     }
 
-    /// Whether the `dyn` at `place`, of type `dyn_ty`, holds a `ty`, branching to `otherwise`
+    /// Whether the `any` at `place`, of type `any_ty`, holds a `ty`, branching to `otherwise`
     /// if not; and a reference to it, if it does.
-    pub(super) fn dyn_holds(
+    pub(super) fn any_holds(
         &mut self,
         place: Place,
         ty: TypeId,
@@ -399,10 +399,10 @@ impl FnBuilder<'_, '_> {
         Place::local(reference).project(Projection::Deref)
     }
 
-    /// A reference to the `ty` the `dyn` at `place` holds, wherever it keeps it. Only where it
+    /// A reference to the `ty` the `any` at `place` holds, wherever it keeps it. Only where it
     /// is known to hold one.
     fn held_reference(&mut self, place: Place, ty: TypeId, mutable: bool, span: Span) -> Local {
-        let at = if self.l.dyn_inline(ty) {
+        let at = if self.l.any_inline(ty) {
             self.value_address(place, ty, span.clone())
         } else {
             let at_ty = self.l.mir.types.intern(Ty::Ptr(ty));
@@ -424,14 +424,14 @@ impl FnBuilder<'_, '_> {
         reference
     }
 
-    /// `value as? &T`, of a reference to a `dyn`: a reference to the `T` it holds if it holds
+    /// `value as? &T`, of a reference to an `any`: a reference to the `T` it holds if it holds
     /// one, else `none`. `optional` is the type it gives, `&T?` or `&mut T?`.
-    pub(super) fn downcast_dyn(&mut self, value: Id<Expr>, optional: TypeId) -> Operand {
+    pub(super) fn downcast_any(&mut self, value: Id<Expr>, optional: TypeId) -> Operand {
         let Ty::Optional(reference) = *self.l.mir.types.get(optional) else {
             unreachable!("checked: `as?` gives an optional")
         };
         let Ty::Ref { mutable, to: held } = *self.l.mir.types.get(reference) else {
-            unreachable!("checked: a `dyn` is downcast to a reference")
+            unreachable!("checked: an `any` is downcast to a reference")
         };
         let span = self.span(value);
         let operand = self.operand(value);
@@ -523,7 +523,7 @@ impl Shim {
         });
     }
 
-    /// Where the `ty` is, given where a `dyn` keeps it as the first parameter: that same
+    /// Where the `ty` is, given where an `any` keeps it as the first parameter: that same
     /// place if it's kept `inline`, or else the pointer to it kept there.
     fn value_at(&mut self, ty: TypeId, inline: bool, types: &mut TypeTable) -> Local {
         if inline {

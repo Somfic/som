@@ -309,7 +309,7 @@ impl FnBuilder<'_, '_> {
         }
     }
 
-    /// `value as? T`: a reference to a `dyn` is asked what it holds; anything else, its `Downcast`.
+    /// `value as? T`: a reference to an `any` is asked what it holds; anything else, its `Downcast`.
     fn try_cast(&mut self, expr: Id<Expr>, value: Id<Expr>) -> Rvalue {
         let ty = self.expr_ty(expr);
         let from = self.expr_ty(value);
@@ -317,9 +317,9 @@ impl FnBuilder<'_, '_> {
             unreachable!("checked: `as?` gives an optional")
         };
         if let Ty::Ref { to, .. } = *self.l.mir.types.get(from)
-            && self.l.dyn_of(to).is_some()
+            && self.l.any_of(to).is_some()
         {
-            return Rvalue::Use(self.downcast_dyn(value, ty));
+            return Rvalue::Use(self.downcast_any(value, ty));
         }
         let method = self.l.lang_method(som_lang::LangTrait::Downcast);
         let func = self.l.instance(method, vec![from, target]);

@@ -45,11 +45,11 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                 }
                 Item::Trait(t) if ast.traits[*t].visibility == Visibility::Public => {
                     lines.push(trait_text(ast, names, typed, *t));
-                    // A marker, `Copy`, has nothing to call through a `dyn`.
+                    // A marker, `Copy`, has nothing to call through an `any`.
                     let callable = !ast.traits[*t].methods.is_empty();
-                    if callable && typed.can_be_dyn(names.trait_def(*t)) {
+                    if callable && typed.can_be_any(names.trait_def(*t)) {
                         let tr = &ast.traits[*t];
-                        lines.push(format!("dyn {}{}", tr.name, param_names(&tr.generics)));
+                        lines.push(format!("any {}{}", tr.name, param_names(&tr.generics)));
                     }
                 }
                 Item::Alias(alias) if alias.visibility == Visibility::Public => {

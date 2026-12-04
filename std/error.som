@@ -15,7 +15,7 @@ pub struct Error {
 /// What an `Error` points to.
 struct ErrorData {
     /// What it failed with.
-    what: dyn Display,
+    what: any Display,
     /// What was being done, innermost first: `else fail "reading the port"` adds a line.
     context: List<string>,
     /// The failure this one took the place of, when a `fail` in its `else` gave another.

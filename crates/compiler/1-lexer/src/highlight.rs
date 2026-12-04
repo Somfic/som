@@ -31,7 +31,7 @@ fn token_color(kind: TokenKind) -> Rgb {
         | TokenKind::Continue
         | TokenKind::Return
         | TokenKind::Fail
-        | TokenKind::Dyn
+        | TokenKind::Any
         | TokenKind::Distinct
         | TokenKind::For
         | TokenKind::In

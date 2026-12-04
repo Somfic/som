@@ -1,6 +1,6 @@
 // expect: exit 3
 
-/// A `dyn` owns what it holds: dropping it drops that, with its own `Drop`.
+/// An `any` owns what it holds: dropping it drops that, with its own `Drop`.
 use som::mem;
 
 trait Named {
@@ -20,18 +20,18 @@ impl Drop for Loud {
     }
 }
 
-struct Holder { named: dyn Named }
+struct Holder { named: any Named }
 
 fn main() -> i32 {
     let mut drops = mem::null<i32>();
     drops.resize(1);
     drops.put(0, 0);
     {
-        let a: dyn Named = Loud { drops };
+        let a: any Named = Loud { drops };
         let b = Holder { named: Loud { drops } };
         let moved = b;
     }
-    let c: dyn Named = Loud { drops };
+    let c: any Named = Loud { drops };
     drop(c);
     let n = *drops.at(0);
     drops.free();

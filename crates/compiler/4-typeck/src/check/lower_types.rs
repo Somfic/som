@@ -23,7 +23,7 @@ impl Checker<'_> {
             TypeExpr::Primitive(p) => Ty::from_primitive(*p),
             TypeExpr::Pointer => Ty::Pointer,
             TypeExpr::Infer => return self.u.fresh(VarKind::Any),
-            TypeExpr::Dyn { path, args } => self.lower_dyn(id, path, args),
+            TypeExpr::Any { path, args } => self.lower_any(id, path, args),
             TypeExpr::PointerTo(to) => Ty::Ptr(self.lower(*to)),
             TypeExpr::Named { args, .. } => match self
                 .names

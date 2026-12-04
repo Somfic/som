@@ -1,0 +1,23 @@
+// expect: exit 0
+
+/// `any` and `out` are keywords only before a name: `any Shape`, `f(out total)`. Anywhere else
+/// they're names, and `any` is still the iterator's method.
+trait Shape {
+    pub fn sides(&self) -> i32
+}
+struct Square {}
+impl Shape for Square { fn sides(&self) -> i32 = 4 }
+
+fn count(shape: &any Shape) -> i32 = shape.sides()
+
+fn main() -> i32 {
+    let any = 3;
+    let out = any + 1;
+    let flags = [false, true];
+    if !flags.any() { return 1; }
+    if ![1, 2, 3].any(x => x > 2) { return 2; }
+    if out != 4 { return 3; }
+    let square: any Shape = Square {};
+    if count(&square) != 4 { return 4; }
+    0
+}

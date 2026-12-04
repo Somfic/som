@@ -1,6 +1,6 @@
 // expect: exit 33
 
-/// A `dyn Shape` holds a value of any type implementing `Shape`: a list of them can hold
+/// An `any Shape` holds a value of any type implementing `Shape`: a list of them can hold
 /// circles and squares, each answering with its own method.
 trait Shape {
     pub fn area(&self) -> i32;
@@ -18,7 +18,7 @@ impl Shape for Square {
 }
 
 fn main() -> i32 {
-    let mut shapes: List<dyn Shape> = List::empty();
+    let mut shapes: List<any Shape> = List::empty();
     shapes.push(Circle { r: 2 });
     shapes.push(Square { side: 3 });
     shapes.push(Circle { r: 1 });

@@ -153,8 +153,8 @@ so what it wrote is in the file when it returns, and a failure to write is its o
 
 - **`T!` is `Outcome<T>`** (`std/error.som`), an ordinary enum, `Ok(T)` or
   `Failed(Error)`, so moves, drops, borrows and code generation needed nothing new.
-- **`Error`** holds what it failed with as a `dyn Display` ([dyn.md](dyn.md)), with the
-  context lines and the cause. A `fail NotFound { .. }` arm tests which type the `dyn`
+- **`Error`** holds what it failed with as an `any Display` ([any.md](any.md)), with the
+  context lines and the cause. A `fail NotFound { .. }` arm tests which type the `any`
   holds. `error_of`, `error_context` and `error_caused` are what the compiler calls;
   `main_exit` is what C's `main` calls for a `fn main() -> !`.
 - **Sets are only in the checker.** At run time any failure is an `Error`; passing one on
@@ -166,7 +166,7 @@ so what it wrote is in the file when it returns, and a failure to write is its o
   both are "anything" for now.
 - A `fail` arm for a generic error type, `fail Wrapper<i32> { .. }`.
 - Taking the value out of a failure in a `fail` arm, rather than lending it.
-- `e.is<T>()` and friends on `Error`, or on any `dyn`: method calls with type arguments
+- `e.is<T>()` and friends on `Error`, or on any `any`: method calls with type arguments
   don't parse yet.
 - Writing `Display` for an error type is two members (`display_len`, `display`); a
   shorthand for "shown as this string" would help.

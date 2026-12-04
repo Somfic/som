@@ -118,7 +118,7 @@ fn adds_to_existing_trait(change: &Change, changes: &[Change]) -> bool {
 /// `impl Add<Seconds> for Meters`.
 fn item_name(line: &str) -> &str {
     let line = line.trim_start();
-    if line.starts_with("impl") || line.starts_with("pub use") || line.starts_with("dyn ") {
+    if line.starts_with("impl") || line.starts_with("pub use") || line.starts_with("any ") {
         return line.trim_end();
     }
     let end = line
@@ -612,8 +612,8 @@ pub trait Show {
     }
 
     #[test]
-    fn a_trait_that_can_no_longer_be_dyn_is_breaking() {
-        let changes = api_changes("dyn Show\npub use som::data\n", "pub use som::data\n");
+    fn a_trait_that_can_no_longer_be_any_is_breaking() {
+        let changes = api_changes("any Show\npub use som::data\n", "pub use som::data\n");
         assert_eq!(next_version("1.2.3", &changes).as_deref(), Some("2.0.0"));
     }
 

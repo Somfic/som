@@ -256,12 +256,28 @@ impl Parser<'_> {
             TokenKind::Fn => self.parse_fn_type()?,
             TokenKind::Star => self.parse_pointer_type()?,
             TokenKind::OpenBracket => self.parse_bracket_type(&start)?,
-            // `dyn Display`: any type implementing it.
-            TokenKind::Dyn => {
+            // `any Display`: any type implementing it.
+            TokenKind::Any => {
                 self.advance();
                 let path = self.parse_path("a trait's name")?;
                 let args = self.parse_type_args()?;
-                TypeExpr::Dyn { path, args }
+                TypeExpr::Any { path, args }
+            }
+            // `dyn Display`, as Rust writes it: read as `any Display`.
+            TokenKind::Ident
+                if &*self.peek_token().text == "dyn" && self.peek_nth(1) == TokenKind::Ident =>
+            {
+                let span = self.current_span();
+                self.report(
+                    span.clone(),
+                    msg![code("dyn"), " is written ", code("any")],
+                    msg![code("any Display"), " is a value of any type implementing ", code("Display")],
+                    Some(Fix::change_to(span, "any")),
+                );
+                self.advance();
+                let path = self.parse_path("a trait's name")?;
+                let args = self.parse_type_args()?;
+                TypeExpr::Any { path, args }
             }
             // `u4`, `i12`: an integer that wide, the name read as a type only here. Nothing
             // after it is its arguments: `x as u4 << 2` shifts.
@@ -387,7 +403,7 @@ impl Parser<'_> {
             self.peek(),
             TokenKind::Ident
                 | TokenKind::SelfType
-                | TokenKind::Dyn
+                | TokenKind::Any
                 | TokenKind::Star
                 | TokenKind::Ampersand
                 | TokenKind::OpenBracket

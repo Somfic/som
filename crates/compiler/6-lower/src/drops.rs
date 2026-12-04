@@ -117,10 +117,10 @@ impl Lowerer<'_> {
 
     fn struct_shape(&mut self, ty: TypeId, def: DefId, args: &[TypeId]) -> Option<Shape> {
         self.make_structs_in(ty);
-        // A `dyn` drops its value through the function it holds for it.
-        if self.dyn_of(ty).is_some() {
+        // An `any` drops its value through the function it holds for it.
+        if self.any_of(ty).is_some() {
             return Some(Shape::Struct {
-                own: Some(self.dyn_glue(ty)),
+                own: Some(self.any_glue(ty)),
                 common: Vec::new(),
                 variants: Vec::new(),
             });

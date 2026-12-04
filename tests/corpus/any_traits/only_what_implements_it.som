@@ -8,5 +8,5 @@ trait Shape {
 struct Line {}
 
 fn main() {
-    let s: dyn Shape = Line {};
+    let s: any Shape = Line {};
 }

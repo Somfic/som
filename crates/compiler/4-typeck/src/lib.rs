@@ -204,9 +204,9 @@ pub struct Typed {
     /// References to arrays used where a slice is expected (`&numbers` for a `[i32]`), and
     /// `[mut T]`s used where a `[T]` is.
     sliced: HashMap<Id<Expr>, TypeId>,
-    /// Values made a `dyn Trait` where used, `NotFound { .. }` passed for a `dyn Display` →
+    /// Values made an `any Trait` where used, `NotFound { .. }` passed for an `any Display` →
     /// that type. Made after whatever else they become but a `T!`.
-    made_dyn: HashMap<Id<Expr>, TypeId>,
+    made_any: HashMap<Id<Expr>, TypeId>,
     /// Every `impl` block, indexed like `Names::impls`.
     pub impls: impls::Impls,
     /// The constant values it was checked with.
@@ -253,8 +253,8 @@ pub(crate) struct Records {
     /// Functions used where a `fn(…)` is expected, `is_even` in `count(xs, is_even)`: each
     /// gives its address.
     pub(crate) fn_pointers: HashSet<Id<Expr>>,
-    /// The traits that can be a `dyn Trait`: each method callable without knowing the type.
-    pub(crate) dyn_traits: HashSet<DefId>,
+    /// The traits that can be an `any Trait`: each method callable without knowing the type.
+    pub(crate) any_traits: HashSet<DefId>,
     /// `.on_click(event)` → the field `on_click` is, holding the function called.
     pub(crate) field_calls: HashMap<Id<Expr>, usize>,
     /// Expressions that become an optional where used: `5` in `let x: i32? = 5`.
@@ -577,9 +577,9 @@ impl Typed {
         self.records.trait_ops.get(&expr).copied()
     }
 
-    /// Whether `trait_` can be a `dyn Trait`.
-    pub fn can_be_dyn(&self, trait_: DefId) -> bool {
-        self.records.dyn_traits.contains(&trait_)
+    /// Whether `trait_` can be an `any Trait`.
+    pub fn can_be_any(&self, trait_: DefId) -> bool {
+        self.records.any_traits.contains(&trait_)
     }
 
     /// `From`'s `from`, which `expr` goes through to become the struct expected where it's
@@ -642,8 +642,8 @@ impl Typed {
 
     /// The slice type `expr` becomes where it's used, if it does: a reference to an array, or
     /// a `[mut T]` where a `[T]` is expected.
-    pub fn made_dyn(&self, expr: Id<Expr>) -> Option<TypeId> {
-        self.made_dyn.get(&expr).copied()
+    pub fn made_any(&self, expr: Id<Expr>) -> Option<TypeId> {
+        self.made_any.get(&expr).copied()
     }
 
     pub fn sliced_to(&self, expr: Id<Expr>) -> Option<TypeId> {

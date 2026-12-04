@@ -24,9 +24,9 @@ pub enum TypeExpr {
         ok: Id<TypeExpr>,
         errors: Option<Vec<Id<TypeExpr>>>,
     },
-    /// `dyn Display`: a value of any type implementing the trait, which one known only as the
+    /// `any Display`: a value of any type implementing the trait, which one known only as the
     /// program runs. It owns the value, on the heap, with that type's methods for the trait.
-    Dyn {
+    Any {
         path: Path,
         args: Vec<Id<TypeExpr>>,
     },

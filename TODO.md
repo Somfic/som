@@ -67,7 +67,7 @@ Infinite loops (10M-step budget, points at the running line), constant cycles (`
 - [ ] **A `}` inside interpolation ends it.** `"{@total(Sq { s: 4 })}"` fails, and the suggested fix (`{ s: 4} }`) is wrong.
 - [ ] **The suggested fix for a match guard is invalid.** `x if x == PLUS => …` suggests `x => if x == PLUS => …`, and causes 3 follow-on errors.
 - [ ] **A bound a type doesn't meet crashes lowering.** `fn square<T: Multiply>(x: T) -> T = x * x;` called with `square("hello")` passes the checker, then panics in `6-lower/src/instances.rs:142`: "no implementation of trait method `multiply` for <string, string, string>". It should be an error at the call (2026-11-29).
-- [ ] **A list literal can't make a `List<dyn Trait>` of different types.** `let names: List<dyn MyName> = [3, Bob { x: 1 }];` checks the elements as integers ("expected an integer, found `Bob`"); pushing them one by one works (2026-11-29).
+- [ ] **A list literal can't make a `List<any Trait>` of different types.** `let names: List<any MyName> = [3, Bob { x: 1 }];` checks the elements as integers ("expected an integer, found `Bob`"); pushing them one by one works (2026-11-29).
 - [ ] **A reference to a temporary doesn't live long enough for a lookup.** `ages.get(&"Ada")` on a `Map<string, i32>` is an error: the text has to be put in a variable first (2026-11-29).
 - [ ] **The prover misses two things a reader sees.** An index `i + k` in a `@for k in 0..8` inside `while i + 8 <= from.len` isn't proven below `from.len`; and `@fact result < 10000` of `foo * 10` with `@require foo < 1000` isn't proven, though `+` is (2026-11-29).
 - [ ] **A plain `extern { … }` declaration of a C library function isn't checked against it.** `extern { fn puts(s: cstr); }` (C's returns `int`) or `fn qsort(…, count: u64, …)` (C's is `size_t`) compile silently. Natively it happens to work; on the web a function's type must match exactly, so the call traps or the module is invalid ("expected 1 elements on the stack for fallthru"). Check them against `som::c`'s declarations, as `extern "lib" from "x.h"` ones are checked against their header.
@@ -206,7 +206,7 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
 
 - [ ] What closures fail with: "anything" for now. Track a closure's set like a function's,
       and a generic function's over what its function parameters fail with.
-- [ ] `fail Wrapper<i32> { .. }`: a `fail` arm for a generic error type. The `dyn` it's
+- [ ] `fail Wrapper<i32> { .. }`: a `fail` arm for a generic error type. The `any` it's
       held in can tell them apart now; the checker's sets key kinds by struct only.
 - [ ] Taking the value out of a failure in a `fail` arm; it's lent now.
 - [ ] `e.is<T>()` on `Error`: method calls with type arguments don't parse.
@@ -228,17 +228,17 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
 - [ ] `read_all` copies byte by byte through a `List<u8>`: read straight into the string's
       memory.
 
-## dyn (2026-11-24, see docs/dyn.md)
+## any (2026-11-24, see docs/any.md)
 
-- [ ] `Rc::new(Five {})` where a `Rc<dyn Size>` is expected: the expected type doesn't reach a
+- [ ] `Rc::new(Five {})` where a `Rc<any Size>` is expected: the expected type doesn't reach a
       generic call's arguments, so `T` is `Five`. Written in two steps for now.
-- [ ] `value as dyn Trait`, to make one where nothing expects it.
+- [ ] `value as any Trait`, to make one where nothing expects it.
 - [ ] Traits building on others with methods (`trait IndexMut: Index`), and with associated
       types (`dyn Iterator<Item = i32>`): not allowed yet.
 - [ ] Methods taking `self` by value: could take the value off the heap; not allowed yet.
-- [ ] Asking which type a `dyn` holds (`d.is<T>()`, a `match` on it): only `fail T` arms do.
-- [ ] Calling straight to the method where only one type ever reaches a `dyn`.
-- [ ] A `T` where a `dyn Trait?` is expected isn't made one.
+- [ ] Asking which type an `any` holds (`d.is<T>()`, a `match` on it): only `fail T` arms do.
+- [ ] Calling straight to the method where only one type ever reaches an `any`.
+- [ ] A `T` where an `any Trait?` is expected isn't made one.
 
 Found along the way, not from this work:
 - [ ] `example/lisp` doesn't compile: 8× "`share` is only called through `Share`".

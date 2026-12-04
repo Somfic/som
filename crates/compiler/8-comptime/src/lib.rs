@@ -353,7 +353,7 @@ enum Value {
         start: Option<Loc>,
         len: usize,
     },
-    /// A local's part written as a type other than its own, as a `dyn` keeps a small value
+    /// A local's part written as a type other than its own, as an `any` keeps a small value
     /// where a pointer would be: the bytes it was written as, and that type. Read as
     /// whatever type is asked for.
     Raw(Vec<memory::Byte>, TypeId),

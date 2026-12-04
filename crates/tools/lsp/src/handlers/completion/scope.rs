@@ -25,7 +25,8 @@ pub(super) fn complete(request: &Request) -> Vec<CompletionItem> {
         .collect();
     items.extend(module_completions(request));
     items.extend(import_completions(request));
-    items.extend(som_lexer::KEYWORDS.iter().map(|keyword| CompletionItem {
+    let keywords = som_lexer::KEYWORDS.iter().chain(som_lexer::CONTEXTUAL_KEYWORDS);
+    items.extend(keywords.map(|keyword| CompletionItem {
         label: keyword.to_string(),
         kind: Some(CompletionItemKind::KEYWORD),
         ..Default::default()

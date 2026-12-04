@@ -1,6 +1,6 @@
 // expect: exit 6
 
-/// `dyn` works in code run while compiling.
+/// `any` works in code run while compiling.
 trait Weight {
     pub fn weight(&self) -> i32;
 }
@@ -17,7 +17,7 @@ impl Weight for Heavy {
 }
 
 fn total() -> i32 {
-    let mut all: List<dyn Weight> = List::empty();
+    let mut all: List<any Weight> = List::empty();
     all.push(Light {});
     all.push(Heavy {});
     let mut sum = 0;

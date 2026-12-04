@@ -120,7 +120,7 @@ impl Checker<'_> {
         true
     }
 
-    /// `value as? Type`: a `Type?`. A reference to a `dyn` gives a reference to what it holds,
+    /// `value as? Type`: a `Type?`. A reference to an `any` gives a reference to what it holds,
     /// if that's what's asked for; anything else, as its `Downcast` says.
     pub(super) fn infer_try_cast(&mut self, id: Id<Expr>, value: Id<Expr>, ty: Id<TypeExpr>) -> TypeId {
         let target = self.lower(ty);
@@ -130,7 +130,7 @@ impl Checker<'_> {
             return optional;
         }
         let downcast = self.names.lang(som_lang::LangTrait::Downcast);
-        let fits = self.holds_dyn(found, target)
+        let fits = self.holds_any(found, target)
             || downcast.is_some_and(|d| self.implements_given(found, d, &[target]));
         if !fits {
             let why = self.try_cast_why(found, target);
@@ -144,21 +144,21 @@ impl Checker<'_> {
         optional
     }
 
-    /// What would make `found as? target` work, if it's a `dyn` being asked.
+    /// What would make `found as? target` work, if it's an `any` being asked.
     fn try_cast_why(&self, found: TypeId, target: TypeId) -> Option<Message> {
         let found = self.u.shallow_ty(found).clone();
         let target = self.u.shallow_ty(target).clone();
         match (found, target) {
-            // `animal as? Dog`: a `dyn` is asked by reference.
-            (Ty::Dyn(..), _) => Some(msg!["ask it by reference: ", code("&value as? &T")]),
+            // `animal as? Dog`: an `any` is asked by reference.
+            (Ty::Any(..), _) => Some(msg!["ask it by reference: ", code("&value as? &T")]),
             (Ty::Ref { mutable, to }, Ty::Ref { mutable: asked, to: held }) => {
-                let Ty::Dyn(trait_, _) = self.u.shallow_ty(to).clone() else {
+                let Ty::Any(trait_, _) = self.u.shallow_ty(to).clone() else {
                     return None;
                 };
                 let name = self.names.def(trait_).name.to_string();
                 match (mutable == asked, self.u.shallow_ty(held)) {
                     (false, _) => Some(msg!["ask for the same kind of reference: ", code("&mut"), " for ", code("&mut")]),
-                    (_, Ty::Dyn(..)) => Some(msg!["ask for the type it holds, not another ", code("dyn")]),
+                    (_, Ty::Any(..)) => Some(msg!["ask for the type it holds, not another ", code("any")]),
                     (true, _) => Some(msg![self.describe(held), " doesn't implement ", code(name), ", so it's never what one holds"]),
                 }
             }
@@ -166,19 +166,19 @@ impl Checker<'_> {
         }
     }
 
-    /// Whether `found` is a reference to a `dyn` and `target` a reference, as mutable, to a type
+    /// Whether `found` is a reference to an `any` and `target` a reference, as mutable, to a type
     /// that could be what it holds: one implementing its trait.
-    pub(super) fn holds_dyn(&self, found: TypeId, target: TypeId) -> bool {
+    pub(super) fn holds_any(&self, found: TypeId, target: TypeId) -> bool {
         let (Ty::Ref { mutable, to: held }, Ty::Ref { mutable: asked, to }) =
             (self.u.shallow_ty(found).clone(), self.u.shallow_ty(target).clone())
         else {
             return false;
         };
-        let Ty::Dyn(trait_, args) = self.u.shallow_ty(held).clone() else {
+        let Ty::Any(trait_, args) = self.u.shallow_ty(held).clone() else {
             return false;
         };
         mutable == asked
-            && !matches!(self.u.shallow_ty(to), Ty::Dyn(..) | Ty::Var(_) | Ty::Error)
+            && !matches!(self.u.shallow_ty(to), Ty::Any(..) | Ty::Var(_) | Ty::Error)
             && self.implements_given(to, trait_, &args)
     }
 

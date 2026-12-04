@@ -403,7 +403,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             let d = Diagnostic::error(msg!["cannot ask ", from.clone(), " for ", to.clone()])
                 .with_label(Label::primary(
                     span.clone(),
-                    msg![code("as?"), " asks a reference to a ", code("dyn"), " what it holds, and a type with ", code(LangTrait::Downcast.name()), " what it is"],
+                    msg![code("as?"), " asks a reference to a ", code("any"), " what it holds, and a type with ", code(LangTrait::Downcast.name()), " what it is"],
                 ));
             match why {
                 Some(why) => d.with_hint(why.clone()),

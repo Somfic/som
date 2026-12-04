@@ -783,9 +783,9 @@ pub enum TypeError {
     FailedPatternNotAType {
         span: Span,
     },
-    /// `dyn Clone`: a trait some of whose methods can't be called on a value whose type isn't
+    /// `any Clone`: a trait some of whose methods can't be called on a value whose type isn't
     /// known, `why` saying what of it.
-    NotDyn {
+    NotAny {
         trait_: String,
         why: Message,
         span: Span,
@@ -900,7 +900,7 @@ impl TypeError {
             | TypeError::DropOnCopy { .. }
             | TypeError::ShareOnCopy { .. }
             | TypeError::BuiltinImpl { .. }
-            | TypeError::NotDyn { .. } => traits::diagnostic(self),
+            | TypeError::NotAny { .. } => traits::diagnostic(self),
             TypeError::UnknownVariant { .. }
             | TypeError::RustOptionalPattern { .. }
             | TypeError::PatternMismatch { .. }

@@ -36,7 +36,7 @@ impl Emitter<'_> {
             | Ty::Mul(..)
             | Ty::Call(..)
             | Ty::Closure(..)
-            | Ty::Dyn(..)
+            | Ty::Any(..)
             | Ty::Assoc { .. } => {
                 unreachable!(
                     "codegen only sees checked, concrete types: {:?}",

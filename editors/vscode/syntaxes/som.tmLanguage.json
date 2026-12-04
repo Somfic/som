@@ -63,7 +63,12 @@
         },
         {
           "name": "keyword.other.som",
-          "match": "\\b(fn|prop|extern|struct|enum|impl|trait|type|distinct|dyn|let|mut|out|self|pub|mod)\\b"
+          "match": "\\b(fn|prop|extern|struct|enum|impl|trait|type|distinct|let|mut|self|pub|mod)\\b"
+        },
+        {
+          "comment": "Keywords only before a name on the same line: `any Shape`, `out total`; `numbers.any(…)` is a method",
+          "name": "keyword.other.som",
+          "match": "(?<![.\\w])(any|out)(?=[ \\t]+(?!(?:and|or|as|in|else)\\b)[A-Za-z_])"
         },
         {
           "name": "constant.language.boolean.som",

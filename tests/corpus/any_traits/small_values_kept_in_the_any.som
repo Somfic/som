@@ -1,6 +1,6 @@
 // expect: exit 0
 
-/// A value that fits where a pointer would is kept in the `dyn` itself, with no memory of
+/// A value that fits where a pointer would is kept in the `any` itself, with no memory of
 /// its own; a bigger one on the heap. Either way it's called, changed, taken apart by a
 /// `match` on a failure and dropped as it would be, while compiling too.
 trait Counter {
@@ -39,7 +39,7 @@ fn half(n: i32) -> i32! {
 }
 
 fn total() -> i64 {
-    let mut counters: List<dyn Counter> = List::empty();
+    let mut counters: List<any Counter> = List::empty();
     counters.push(Small { n: 1 });
     counters.push(Big { a: 1, b: 2, c: 3 });
     counters.push(Named { name: string::from("ab") });

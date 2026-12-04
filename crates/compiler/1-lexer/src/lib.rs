@@ -13,10 +13,14 @@ pub use text::{TextPart, text_parts};
 // in step with them.
 pub const KEYWORDS: &[&str] = &[
     "fn", "let", "mut", "if", "else", "struct", "impl", "extern", "loop", "while", "break",
-    "continue", "return", "fail", "dyn", "distinct", "for", "in", "use", "out", "true", "false",
+    "continue", "return", "fail", "distinct", "for", "in", "use", "true", "false",
     "none", "enum", "match", "trait", "type", "prop", "pub", "mod", "and", "or", "as", "self",
     "Self",
 ];
+
+/// Words that are keywords only where they can't be names: `out` before the name of an argument
+/// or parameter, `any` before the trait of a type. Anywhere else they are names, as `.any(…)` is.
+pub const CONTEXTUAL_KEYWORDS: &[&str] = &["any", "out"];
 
 pub fn is_reserved(word: &str) -> bool {
     KEYWORDS.contains(&word) || keyword_primitive(word).is_some()
@@ -58,7 +62,7 @@ pub enum TokenKind {
     Else,
     #[token("mut")]
     Mut,
-    #[token("out")]
+    /// `out`, where it's a keyword: see [`CONTEXTUAL_KEYWORDS`].
     Out,
     #[token("use")]
     Use,
@@ -218,8 +222,8 @@ pub enum TokenKind {
     Return,
     #[token("fail")]
     Fail,
-    #[token("dyn")]
-    Dyn,
+    /// `any`, where it's a keyword: see [`CONTEXTUAL_KEYWORDS`].
+    Any,
     #[token("distinct")]
     Distinct,
     #[token("for")]
@@ -260,7 +264,7 @@ impl std::fmt::Display for TokenKind {
             TokenKind::Continue => write!(f, "continue"),
             TokenKind::Return => write!(f, "return"),
             TokenKind::Fail => write!(f, "fail"),
-            TokenKind::Dyn => write!(f, "dyn"),
+            TokenKind::Any => write!(f, "any"),
             TokenKind::Distinct => write!(f, "distinct"),
             TokenKind::For => write!(f, "for"),
             TokenKind::In => write!(f, "in"),
@@ -467,7 +471,36 @@ fn lex_without_end(source: &Arc<Source>, range: std::ops::Range<usize>) -> Vec<T
             layout: None,
         });
     }
+    contextual_keywords(&mut tokens);
     tokens
+}
+
+/// Makes the names `out` and `any` keywords where a name follows on the same line: `out total`,
+/// `any Shape`. Two names side by side mean nothing else, so a variable or method called `any`
+/// is still one: `numbers.any(…)`, `let out = 1`. Done here, so everything that reads tokens
+/// (the parser, the editor's colours) agrees.
+fn contextual_keywords(tokens: &mut [Token]) {
+    for at in 0..tokens.len() {
+        let kind = match &*tokens[at].text {
+            "out" => TokenKind::Out,
+            "any" => TokenKind::Any,
+            _ => continue,
+        };
+        if tokens[at].kind != TokenKind::Ident {
+            continue;
+        }
+        let before = tokens[..at].iter().rev().find(|t| !t.kind.is_trivia());
+        if before.is_some_and(|t| matches!(t.kind, TokenKind::Dot | TokenKind::Fn | TokenKind::Prop)) {
+            continue;
+        }
+        // Only spaces between, not a new line: `any` ending a line is a name.
+        let after = tokens[at + 1..]
+            .iter()
+            .find(|t| !(t.kind == TokenKind::Whitespace && !t.text.contains('\n')));
+        if after.is_some_and(|t| t.kind == TokenKind::Ident) {
+            tokens[at].kind = kind;
+        }
+    }
 }
 
 fn end_of(source: &Arc<Source>, offset: usize) -> Token {

@@ -26,9 +26,9 @@ impl FnBuilder<'_, '_> {
         if typed.is_fn_pointer(expr) {
             return self.address_of(expr);
         }
-        if typed.made_dyn(expr).is_some() {
+        if typed.made_any(expr).is_some() {
             let value = self.operand_unwrapped(expr);
-            return self.made_dyn(expr, value);
+            return self.made_any(expr, value);
         }
         if !typed.is_wrapped(expr) && typed.sliced_to(expr).is_none() && !typed.is_downgraded(expr)
         {
@@ -137,7 +137,7 @@ impl FnBuilder<'_, '_> {
         if typed.int_conversion(expr).is_some()
             || typed.conversion(expr).is_some()
             || typed.is_fn_pointer(expr)
-            || typed.made_dyn(expr).is_some()
+            || typed.made_any(expr).is_some()
         {
             return Rvalue::Use(self.operand_not_ok_wrapped(expr));
         }
@@ -203,9 +203,9 @@ impl FnBuilder<'_, '_> {
         if typed.is_fn_pointer(expr) {
             return self.address_of(expr);
         }
-        if typed.made_dyn(expr).is_some() {
+        if typed.made_any(expr).is_some() {
             let value = self.operand_unwrapped(expr);
-            return self.made_dyn(expr, value);
+            return self.made_any(expr, value);
         }
         if !typed.is_wrapped(expr) && typed.sliced_to(expr).is_none() && !typed.is_downgraded(expr)
         {
@@ -230,8 +230,8 @@ impl FnBuilder<'_, '_> {
             };
             return self.l.mir.types.intern(ty);
         }
-        if let Some(dyn_ty) = self.typed.made_dyn(expr) {
-            return self.ty(dyn_ty);
+        if let Some(any_ty) = self.typed.made_any(expr) {
+            return self.ty(any_ty);
         }
         if let Some(int) = self.typed.int_conversion(expr) {
             return self.ty(int);

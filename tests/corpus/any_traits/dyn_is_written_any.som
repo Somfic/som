@@ -1,0 +1,10 @@
+// expect: error
+
+trait Shape {
+    pub fn sides(&self) -> i32
+}
+
+// Rust's `dyn Shape` is `any Shape` here.
+fn count(shape: &dyn Shape) -> i32 = shape.sides()
+
+fn main() {}

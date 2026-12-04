@@ -21,7 +21,7 @@ Som from the start, one feature at a time. Each section is a whole program, and 
   - [13. Generics](#13-generics)
   - [14. Traits](#14-traits)
   - [15. Closures and function values](#15-closures-and-function-values)
-  - [16. dyn](#16-dyn)
+  - [16. any](#16-any)
   - [17. Aliases and distinct types](#17-aliases-and-distinct-types)
   - [18. Modules](#18-modules)
   - [19. Contracts](#19-contracts)
@@ -603,9 +603,9 @@ let button = Button { clicks: 0, on_click: double }
 println("{button.on_click(21)}")                    // 42
 ```
 
-## 16. dyn
+## 16. any
 
-Generics pick the type while compiling. A `dyn Trait` picks it as the program runs, so one list can hold several types. It owns its value, on the heap.
+Generics pick the type while compiling. An `any Trait` picks it as the program runs, so one list can hold several types. It owns its value, on the heap.
 
 ```som
 use som::io
@@ -620,13 +620,13 @@ struct Robot { id: i32 }
 impl Speak for Dog { fn speak(&self) -> string = "Woof" }
 impl Speak for Robot { fn speak(&self) -> string = "Beep {.id}" }
 
-/// A `dyn Speak` is any value implementing `Speak`: which one is known only as it runs.
-fn pick(friendly: bool) -> dyn Speak {
+/// An `any Speak` is any value implementing `Speak`: which one is known only as it runs.
+fn pick(friendly: bool) -> any Speak {
     if friendly { return Dog {} }
     Robot { id: 7 }
 }
 
-let mut voices: List<dyn Speak> = List::empty()
+let mut voices: List<any Speak> = List::empty()
 voices.push(Dog {})
 voices.push(Robot { id: 1 })
 voices.push(pick(false))

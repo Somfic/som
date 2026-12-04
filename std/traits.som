@@ -21,7 +21,7 @@ pub trait Cast<T> {
     fn cast(self) -> T;
 }
 
-/// `value as? T`: a `T` if `value` is one, and `none` if it isn't. A reference to a `dyn` can be
+/// `value as? T`: a `T` if `value` is one, and `none` if it isn't. A reference to an `any` can be
 /// asked for a reference to what it holds, `animal as? &Dog`, and has this built in; a type of
 /// your own can say what it is `as?` of, a `Shape` of a `Circle`.
 pub trait Downcast<T> {

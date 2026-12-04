@@ -40,7 +40,7 @@ impl Checker<'_> {
         self.check_overloads();
         self.check_trait_overloads();
         self.check_called();
-        self.check_dyns();
+        self.check_anys();
         self.check_assoc_equal();
         self.check_obligations();
         self.check_deferred();
@@ -763,7 +763,7 @@ impl Checker<'_> {
             .into_iter()
             .map(|(expr, ty)| (expr, self.u.finish(ty, &mut ignore)))
             .collect();
-        let made_dyn = std::mem::take(&mut self.made_dyn)
+        let made_any = std::mem::take(&mut self.made_any)
             .into_iter()
             .map(|(expr, ty)| (expr, self.u.finish(ty, &mut ignore)))
             .collect();
@@ -788,7 +788,7 @@ impl Checker<'_> {
             conversions,
             type_args,
             sliced,
-            made_dyn,
+            made_any,
             impls: self.impls,
             const_values: self.known,
             untyped: self.untyped.keys().copied().collect(),

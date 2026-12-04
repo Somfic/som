@@ -9,6 +9,6 @@ struct Dog {}
 impl Animal for Dog { fn name(&self) -> string = "dog" }
 
 fn main() {
-    let animal: dyn Animal = Dog {};
+    let animal: any Animal = Dog {};
     let dog = animal as? Dog;
 }

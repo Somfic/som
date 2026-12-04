@@ -9,7 +9,7 @@ mod call;
 mod caller;
 mod closures;
 mod drops;
-mod dyns;
+mod any;
 mod elaborate;
 mod expr;
 mod failable;
@@ -157,14 +157,14 @@ struct Lowerer<'a> {
     trait_methods: HashMap<Id<Func>, (DefId, usize)>,
     /// `None` for a type with nothing to drop.
     drop_glues: HashMap<TypeId, Option<FuncId>>,
-    /// A `dyn`'s method, by the method and its type arguments, `Self` the `dyn`: calls the
-    /// function the `dyn` holds for it.
-    dyn_calls: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
-    /// Each type's function a `dyn` holds for dropping it, by the type.
-    dyn_drops: HashMap<TypeId, FuncId>,
-    /// Each type's functions a `dyn` holds for the trait's methods, by the method and its
+    /// An `any`'s method, by the method and its type arguments, `Self` the `any`: calls the
+    /// function the `any` holds for it.
+    any_calls: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
+    /// Each type's function an `any` holds for dropping it, by the type.
+    any_drops: HashMap<TypeId, FuncId>,
+    /// Each type's functions an `any` holds for the trait's methods, by the method and its
     /// type arguments, `Self` the type.
-    dyn_methods_of: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
+    any_methods_of: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
     /// Each closure's body, by the closure and its function's type arguments.
     closure_instances: HashMap<(Id<som_ast::Expr>, Vec<TypeId>), FuncId>,
     /// The body of each closure used as a function (see `closure_function`), by the closure,
@@ -199,9 +199,9 @@ impl<'a> Lowerer<'a> {
             owners: HashMap::new(),
             trait_methods: HashMap::new(),
             drop_glues: HashMap::new(),
-            dyn_calls: HashMap::new(),
-            dyn_drops: HashMap::new(),
-            dyn_methods_of: HashMap::new(),
+            any_calls: HashMap::new(),
+            any_drops: HashMap::new(),
+            any_methods_of: HashMap::new(),
             closure_instances: HashMap::new(),
             closure_functions: HashMap::new(),
             stand_ins: false,
@@ -397,7 +397,7 @@ impl<'a> Lowerer<'a> {
         }
 
         // A copy's fields can use more generic structs, so until there are no new ones. A
-        // `dyn` too: a field's, of a struct whose functions nothing lowered names it (the
+        // `any` too: a field's, of a struct whose functions nothing lowered names it (the
         // standard library's, lowered only where the program reaches it).
         loop {
             let types = &self.mir.types;
@@ -423,7 +423,7 @@ impl<'a> Lowerer<'a> {
                 match self.names.def(def).kind {
                     DefKind::Struct(s) => self.struct_instance(s, args),
                     DefKind::Closure(_) => self.closure_struct(def, args),
-                    DefKind::Trait(_) => self.dyn_struct(def, args),
+                    DefKind::Trait(_) => self.any_struct(def, args),
                     _ => unreachable!("struct types name structs and closures"),
                 }
             }
@@ -488,7 +488,7 @@ impl<'a> Lowerer<'a> {
             && concrete(&self.mir.types, ty)
             && !self.mir.has_struct(*def, args)
         {
-            self.dyn_struct(*def, args.clone());
+            self.any_struct(*def, args.clone());
         }
         if let Ty::Struct(def, args) = t
             && !args.is_empty()
@@ -576,7 +576,7 @@ fn concrete(types: &TypeTable, ty: TypeId) -> bool {
     match types.get(ty) {
         // A closure's type is the type checker's: in MIR, it's the struct it becomes. A call
         // in a type is the value it gives, once it's worked out.
-        Ty::Param(_) | Ty::Var(_) | Ty::Error | Ty::Closure(..) | Ty::Dyn(..) | Ty::Call(..) => {
+        Ty::Param(_) | Ty::Var(_) | Ty::Error | Ty::Closure(..) | Ty::Any(..) | Ty::Call(..) => {
             false
         }
         t => t.children().into_iter().all(|child| concrete(types, child)),

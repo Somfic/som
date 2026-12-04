@@ -73,12 +73,12 @@ impl Checker<'_> {
                 return true;
             }
         }
-        // A value where a `dyn Trait` is expected, of a type implementing it: put on the heap
+        // A value where an `any Trait` is expected, of a type implementing it: put on the heap
         // with its type's methods.
-        if let Ty::Dyn(trait_, args) = self.u.get(expected).clone()
-            && self.makes_dyn(found, trait_, &args)
+        if let Ty::Any(trait_, args) = self.u.get(expected).clone()
+            && self.makes_any(found, trait_, &args)
         {
-            self.made_dyn.insert(expr, expected);
+            self.made_any.insert(expr, expected);
             return true;
         }
         // A value where a `T!` is expected: it holds it. Whatever else makes it a `T` first.
@@ -347,7 +347,7 @@ impl Checker<'_> {
                     .is_none_or(|&inner| self.is_copy(inner)),
                 _ => true,
             },
-            Ty::Ref { mutable: true, .. } | Ty::Dyn(..) => false,
+            Ty::Ref { mutable: true, .. } | Ty::Any(..) => false,
             Ty::Optional(inner) | Ty::Array { element: inner, .. } => self.is_copy(inner),
             // Whatever it stands for might move: only copied if it's required to be `Copy`, or
             // called, as only functions and their addresses are.

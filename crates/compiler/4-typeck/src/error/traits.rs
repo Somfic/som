@@ -281,13 +281,13 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             Diagnostic::error(msg![ty.clone(), " can't implement ", code(trait_)])
                 .with_label(Label::primary(span.clone(), "its operators are built in"))
         }
-        TypeError::NotDyn {
+        TypeError::NotAny {
             trait_,
             why,
             span,
             member,
         } => {
-            let d = Diagnostic::error(msg![code(format!("dyn {trait_}")), " can't be a type"])
+            let d = Diagnostic::error(msg![code(format!("any {trait_}")), " can't be a type"])
                 .with_label(Label::primary(span.clone(), why.clone()));
             let d = match member {
                 Some(at) => d.with_label(Label::secondary(at.clone(), "this is why")),
@@ -295,7 +295,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             };
             d.with_hint(msg![
                 "a ",
-                code("dyn"),
+                code("any"),
                 "'s type is known only as the program runs, so each of the trait's methods has to take ",
                 code("&self"),
                 " or ",

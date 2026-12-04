@@ -145,9 +145,9 @@ pub(crate) fn decode(mir: &Mir, bytes: &[Byte], ty: TypeId) -> Result<Value, Unr
             }
         }
         _ if layout.parts.is_empty() => pointer(bytes)?,
-        // A `dyn`: what it keeps where a pointer would be is the value itself, if it's of a
+        // An `any`: what it keeps where a pointer would be is the value itself, if it's of a
         // type small enough, which the number after it says.
-        _ if mir.dyns.contains(&ty) => {
+        _ if mir.anys.contains(&ty) => {
             let mut parts = Vec::new();
             for (i, &(part, offset)) in layout.parts.iter().enumerate() {
                 parts.push(match i {
@@ -171,15 +171,15 @@ pub(crate) fn decode(mir: &Mir, bytes: &[Byte], ty: TypeId) -> Result<Value, Unr
     })
 }
 
-/// The type of the value the `dyn` in `bytes` keeps in itself, if it does: by the number
+/// The type of the value the `any` in `bytes` keeps in itself, if it does: by the number
 /// it holds after it.
 fn kept(mir: &Mir, bytes: &[Byte], layout: &Layout) -> Option<TypeId> {
     let &(number_ty, offset) = layout.parts.get(1)?;
     let Ok(Value::Int(n)) = decode(mir, &bytes[offset..], number_ty) else {
         return None;
     };
-    let ty = *mir.dyn_types.get(&u64::try_from(n).ok()?)?;
-    kept_in_dyn(mir, ty).then_some(ty)
+    let ty = *mir.any_types.get(&u64::try_from(n).ok()?)?;
+    kept_in_any(mir, ty).then_some(ty)
 }
 
 /// The pointer `bytes` hold: all of one, or all zeroes for null.

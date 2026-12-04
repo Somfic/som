@@ -1,6 +1,6 @@
 // expect: exit 5
 
-/// `Rc<dyn Trait>`: one value, shared by its copies.
+/// `Rc<any Trait>`: one value, shared by its copies.
 use som::mem;
 trait Size {
     pub fn size(&self) -> i32;
@@ -13,8 +13,8 @@ impl Size for Five {
 }
 
 fn main() -> i32 {
-    let five: dyn Size = Five {};
-    let a: Rc<dyn Size> = mem::Rc::new(five);
+    let five: any Size = Five {};
+    let a: Rc<any Size> = mem::Rc::new(five);
     let b = a;
     b.size()
 }

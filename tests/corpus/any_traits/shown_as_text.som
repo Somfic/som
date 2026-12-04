@@ -1,6 +1,6 @@
 // expect: exit 0
 
-/// `dyn Display` is `Display`: written into text, it's shown as what it holds is. Numbers
+/// `any Display` is `Display`: written into text, it's shown as what it holds is. Numbers
 /// and text are what they'd usually be.
 struct Point { x: i32, y: i32 }
 
@@ -10,7 +10,7 @@ impl Display for Point {
 }
 
 fn main() -> i32 {
-    let mut things: List<dyn Display> = List::empty();
+    let mut things: List<any Display> = List::empty();
     things.push(Point { x: 1, y: 2 });
     things.push(42);
     things.push("text");

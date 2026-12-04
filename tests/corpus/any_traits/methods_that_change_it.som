@@ -1,6 +1,6 @@
 // expect: exit 15
 
-/// A method taking `&mut self` changes the value the `dyn` holds.
+/// A method taking `&mut self` changes the value the `any` holds.
 trait Counter {
     pub fn add(&mut self, n: i32);
     pub fn total(&self) -> i32;
@@ -19,14 +19,14 @@ impl Counter for Doubling {
     fn total(&self) -> i32 = self.n;
 }
 
-fn bump(c: &mut dyn Counter) {
+fn bump(c: &mut any Counter) {
     c.add(1);
     c.add(2);
 }
 
 fn main() -> i32 {
-    let mut a: dyn Counter = Plain { n: 0 };
-    let mut b: dyn Counter = Doubling { n: 6 };
+    let mut a: any Counter = Plain { n: 0 };
+    let mut b: any Counter = Doubling { n: 6 };
     bump(&mut a);
     bump(&mut b);
     // 3 + 12

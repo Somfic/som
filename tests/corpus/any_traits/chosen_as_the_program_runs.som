@@ -1,6 +1,6 @@
 // expect: exit 42
 
-/// Which type a `dyn` holds can depend on what happens as the program runs: a function can
+/// Which type an `any` holds can depend on what happens as the program runs: a function can
 /// give either.
 trait Greeting {
     pub fn code(&self) -> i32;
@@ -17,7 +17,7 @@ impl Greeting for Bye {
     fn code(&self) -> i32 = 10 * self.times;
 }
 
-fn pick(formal: bool) -> dyn Greeting {
+fn pick(formal: bool) -> any Greeting {
     if formal {
         return Bye { times: 4 };
     }

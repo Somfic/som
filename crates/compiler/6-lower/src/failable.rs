@@ -280,7 +280,7 @@ impl FnBuilder<'_, '_> {
         span: Span,
     ) -> (Place, TypeId) {
         let error_ty = self.error_ty();
-        // Through the pointer an `Error` is, to its `dyn Display` holding the value.
+        // Through the pointer an `Error` is, to its `any Display` holding the value.
         let (data, data_ty) = self.field_named(error_ty, ERROR_DATA);
         let Ty::Ptr(data_ty) = *self.l.mir.types.get(data_ty) else {
             unreachable!("the standard library's `Error` points to what it holds")
@@ -291,7 +291,7 @@ impl FnBuilder<'_, '_> {
             .project(Projection::Deref)
             .project(Projection::Field(what));
         let kind = self.l.mir.types.intern(Ty::Struct(def, Vec::new()));
-        let held = self.dyn_holds(what, kind, fail, span);
+        let held = self.any_holds(what, kind, fail, span);
         (held, kind)
     }
 

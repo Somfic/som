@@ -199,7 +199,7 @@ som run --target web hello
   to compile-time code
 - [Errors](docs/errors.md): `T!`, `fail`, `?` and `else`
 - [Compile-time code](docs/compile-time-code.md): `@const`, `@for`, `@if` and reflection
-- [dyn](docs/dyn.md): values whose type is known only as the program runs
+- [any](docs/any.md): values whose type is known only as the program runs
 - [The web](docs/web.md): building for the browser
 - [Shaders](docs/shaders.md): vertex and fragment shaders and compute kernels, written in som
 - [example/](example): bigger programs, from tetris to a path tracer

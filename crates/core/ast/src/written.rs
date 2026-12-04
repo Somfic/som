@@ -13,10 +13,10 @@ impl Ast {
                 let args: Vec<String> = args.iter().map(|&a| self.type_text(a)).collect();
                 format!("{path}<{}>", args.join(", "))
             }
-            TypeExpr::Dyn { path, args } if args.is_empty() => format!("dyn {path}"),
-            TypeExpr::Dyn { path, args } => {
+            TypeExpr::Any { path, args } if args.is_empty() => format!("any {path}"),
+            TypeExpr::Any { path, args } => {
                 let args: Vec<String> = args.iter().map(|&a| self.type_text(a)).collect();
-                format!("dyn {path}<{}>", args.join(", "))
+                format!("any {path}<{}>", args.join(", "))
             }
             TypeExpr::Pointer => "*".into(),
             TypeExpr::Infer => "_".into(),

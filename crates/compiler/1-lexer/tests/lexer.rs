@@ -245,3 +245,42 @@ fn keywords_are_tokens() {
         assert_eq!(&*tokens[0].text, keyword);
     }
 }
+
+fn kinds_of(source: &str) -> Vec<(som_lexer::TokenKind, String)> {
+    let tokens = som_lexer::lex(std::sync::Arc::new(som_base::Source::from_raw(source)));
+    (tokens.iter())
+        .filter(|t| !t.kind.is_trivia() && t.kind != som_lexer::TokenKind::Whitespace)
+        .map(|t| (t.kind, t.text.to_string()))
+        .collect()
+}
+
+fn is_keyword(source: &str, word: &str) -> bool {
+    use som_lexer::TokenKind::{Any, Out};
+    let found = kinds_of(source);
+    let (kind, _) = found.iter().find(|(_, text)| text == word).expect("the word is there");
+    matches!(kind, Any | Out)
+}
+
+#[test]
+fn any_and_out_are_keywords_before_a_name() {
+    assert!(is_keyword("let x: any Shape = y", "any"));
+    assert!(is_keyword("fn f(shape: &any Shape) {}", "any"));
+    assert!(is_keyword("f(out total)", "out"));
+    assert!(is_keyword("fn f(out total: i32) {}", "out"));
+}
+
+#[test]
+fn any_and_out_are_names_elsewhere() {
+    assert!(!is_keyword("let any = 1", "any"));
+    assert!(!is_keyword("numbers.any(x => x > 2)", "any"));
+    assert!(!is_keyword("flags.any()", "any"));
+    assert!(!is_keyword("pub fn any<P>(self) {}", "any"));
+    assert!(!is_keyword("let out = 1", "out"));
+    assert!(!is_keyword("f(out)", "out"));
+    assert!(!is_keyword("f(out, x)", "out"));
+    assert!(!is_keyword("x = out + 1", "out"));
+    // At the end of a line, so the name on the next one is a statement of its own.
+    assert!(!is_keyword("let y = any\nfoo()", "any"));
+    // `and`, `or` and the like are keywords, not names.
+    assert!(!is_keyword("a.any and b", "any"));
+}
