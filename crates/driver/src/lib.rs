@@ -40,7 +40,7 @@ pub use tokens::dump_tokens;
 use pipeline::{OnError, Passes, Stopped};
 use som_ast::Ast;
 use som_mir::Mir;
-use som_resolve::Names;
+use som_resolve::{Names, Scopes};
 use som_typeck::Typed;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -221,6 +221,8 @@ fn check_passes(ast: Ast, options: &Options, passes: &mut Passes) -> Result<Chec
 pub struct Analysis {
     pub ast: Ast,
     pub names: Names,
+    /// What each module sees by name: what completion offers.
+    pub scopes: Scopes,
     pub typed: Typed,
     /// Only present when every check before lowering passed.
     pub mir: Option<Mir>,
@@ -275,6 +277,7 @@ pub fn analyze(path: &Path, options: &Options) -> Analysis {
     Analysis {
         ast: front.ast,
         names: front.names,
+        scopes: front.scopes,
         typed: front.typed,
         mir,
         errors: passes.errors,

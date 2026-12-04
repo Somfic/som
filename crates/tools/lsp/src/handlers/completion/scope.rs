@@ -39,12 +39,13 @@ fn module_completions(request: &Request) -> Vec<CompletionItem> {
     let a = request.a;
     let (here, in_scope) = modules_in_scope(a, request.file, request.offset);
     let mut items = Vec::new();
+    let visible = |def| request.visible(def);
     for (m, module) in a.ast.modules.iter_with_ids() {
         if undeclared_library(a, here, m) {
             continue;
         }
         if in_scope.contains(&m) {
-            items.extend(module_items(a, m, None, request.insert));
+            items.extend(module_items(a, m, None, request.insert, &visible));
         }
         if m != here && !module.name.is_empty() {
             items.push(CompletionItem {
@@ -63,6 +64,7 @@ fn module_completions(request: &Request) -> Vec<CompletionItem> {
                     Some(&module.name),
                     request.insert,
                     declared,
+                    &visible,
                 ));
             }
         }

@@ -49,6 +49,34 @@ impl Resolved {
     pub fn continue_at(&mut self, unit: UnitId) {
         self.next.unit = unit;
     }
+
+    /// Its names, and what each module sees by name.
+    pub fn into_parts(self) -> (Names, Scopes) {
+        (self.names, Scopes { modules: self.modules })
+    }
+}
+
+/// What each module names, as name resolution found it: for the editor to offer what a
+/// name written there could be.
+#[derive(Clone, Default)]
+pub struct Scopes {
+    modules: Modules,
+}
+
+impl Scopes {
+    /// The modules whose items are named without a qualifier in `module`, nearest first,
+    /// with `block_imports` the modules `use`d in the blocks around, innermost first.
+    pub fn visible(&self, module: ModuleId, block_imports: &[ModuleId]) -> Vec<ModuleId> {
+        self.modules.visible(module, block_imports.iter().copied())
+    }
+
+    /// What `module` declares by name, in the order it's declared: one of several functions
+    /// sharing a name stands for them all (`Names::overloads`).
+    pub fn items(&self, module: ModuleId) -> Vec<DefId> {
+        let mut items: Vec<DefId> = self.modules.items[module].values().copied().collect();
+        items.sort();
+        items
+    }
 }
 
 /// What's resolved now: the units from `unit` on. What's before was resolved before, unit by
@@ -228,6 +256,22 @@ struct Modules {
 }
 
 impl Modules {
+    /// The modules whose items `module` names without a qualifier, nearest first: itself,
+    /// `block_imports` (innermost first), those it `use`s, and the standard library's root
+    /// module; each with what it `pub use`s.
+    fn visible(
+        &self,
+        module: ModuleId,
+        block_imports: impl Iterator<Item = ModuleId>,
+    ) -> Vec<ModuleId> {
+        let prelude = self.by_name.get(som_lang::PRELUDE_MODULE).copied();
+        let direct = std::iter::once(module)
+            .chain(block_imports)
+            .chain(self.imports[module].iter().copied())
+            .chain(prelude);
+        self.with_reexports(direct)
+    }
+
     /// `modules`, each followed by what it passes on through `pub use`, and what those pass
     /// on, each once: a module passing on one that passes it back stops there.
     fn with_reexports(&self, modules: impl Iterator<Item = ModuleId>) -> Vec<ModuleId> {

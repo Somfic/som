@@ -4,7 +4,7 @@
 use som_ast::Ast;
 use som_borrowcheck::BorrowError;
 use som_mir::Mir;
-use som_resolve::Names;
+use som_resolve::{Names, Scopes};
 use som_typeck::{TypeCall, TypeError, Typed, Value};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -35,6 +35,8 @@ pub(crate) struct Passes<'a> {
 pub(crate) struct Front {
     pub ast: Ast,
     pub names: Names,
+    /// What each module sees by name, for the editor.
+    pub scopes: Scopes,
     pub typed: Typed,
     /// The library files its `extern "…"` blocks link.
     pub libraries: Vec<PathBuf>,
@@ -92,10 +94,11 @@ impl<'a> Passes<'a> {
         // checked before.
         let from = self.library.map_or(0, |_| ast.unit);
         ast.settle_enum_value_params(from);
-        let (names, mut resolve_errors) = time("resolve", || match self.library {
-            Some(library) => som_resolve::resolve_after(&ast, &library.resolved),
-            None => som_resolve::resolve(&ast),
+        let (resolved, mut resolve_errors) = time("resolve", || match self.library {
+            Some(library) => som_resolve::resolve_unit_after(&ast, &library.resolved),
+            None => som_resolve::resolve_unit(&ast),
         });
+        let (names, scopes) = resolved.into_parts();
         self.warnings
             .extend(names.needless_qualifiers().into_iter().map(Warning::NeedlessQualifier));
         suggest_imports(&ast, &mut resolve_errors, self.options);
@@ -129,6 +132,7 @@ impl<'a> Passes<'a> {
         Ok(Front {
             ast,
             names,
+            scopes,
             typed,
             libraries,
         })

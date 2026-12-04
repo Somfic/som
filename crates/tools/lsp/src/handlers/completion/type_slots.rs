@@ -1,8 +1,9 @@
-use som_ast::{Item, TypeExpr};
+use som_ast::TypeExpr;
+use som_resolve::DefKind;
 use tower_lsp::lsp_types::CompletionItem;
 
 use super::Request;
-use super::items::{alias_items, trait_item, type_item};
+use super::items::{Insert, def_items, module_defs};
 use crate::lookup::modules_in_scope;
 use crate::text_scan::{TypeSlot, type_slot};
 
@@ -23,21 +24,19 @@ pub(super) fn complete(request: &Request) -> Option<Vec<CompletionItem>> {
             Some(module) => format!("{module}::{n}"),
             None => n.to_string(),
         };
-        for item in &module.items {
-            match item {
-                Item::Trait(t) if wants_traits => {
-                    items.push(trait_item(a, *t, name(&a.ast.traits[*t].name.name)));
-                }
-                Item::Struct(s) if wants_types => {
-                    items.push(type_item(a, *s, name(&a.ast.structs[*s].name.name)));
-                }
+        for def in module_defs(a, m) {
+            let d = a.names.def(def);
+            let fits = match d.kind {
+                DefKind::Trait(_) => wants_traits,
+                DefKind::Struct(_) | DefKind::Distinct { .. } => wants_types,
                 // `P: Predicate`: an alias of a function's type is a bound too.
-                Item::Alias(alias)
-                    if wants_types || matches!(a.ast.types[alias.ty], TypeExpr::Fn { .. }) =>
-                {
-                    items.extend(alias_items(a, alias, name(&alias.name.name), None));
+                DefKind::Alias { ty } => {
+                    wants_types || matches!(a.ast.types[ty], TypeExpr::Fn { .. })
                 }
-                _ => {}
+                _ => false,
+            };
+            if fits && request.visible(def) {
+                items.extend(def_items(a, def, name(&d.name), Insert::TYPE));
             }
         }
     }

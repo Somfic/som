@@ -1,1 +1,8 @@
-som::io::print("Hello world!");
+@Copy @Hash
+struct Apple {
+  pear: Pears
+}
+
+struct Pears {
+
+}

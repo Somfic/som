@@ -2,6 +2,7 @@ use std::path::Path;
 
 use som_ast::{Expr, Id, Span, Stmt};
 use som_driver::Analysis;
+use som_resolve::DefKind;
 use tower_lsp::lsp_types::{
     DocumentLink, GotoDefinitionResponse, Location, LocationLink, Range, Url,
     request::GotoDeclarationResponse,
@@ -13,6 +14,7 @@ use crate::convert;
 use crate::index::{AstIndex, NodeRef};
 use crate::lookup::{extern_links, field_definition, jump_span, loop_header, loop_of};
 use crate::origin;
+use crate::references::Symbol;
 
 pub(crate) fn definition(a: &Analysis, cursor: &Cursor) -> Option<GotoDefinitionResponse> {
     let (file, offset) = (&cursor.file, cursor.offset);
@@ -34,10 +36,11 @@ pub(crate) fn definition(a: &Analysis, cursor: &Cursor) -> Option<GotoDefinition
     {
         return convert::location(&uses.at.span).map(GotoDefinitionResponse::Scalar);
     }
-    // A variant in a pattern, `Set(a, v) =>`: patterns aren't in the index.
+    // A variant in a pattern, `Set(a, v) =>`, or an attribute, `@Copy`: patterns and
+    // attributes aren't in the index.
     if let Some(uses) = &uses
         && let Some(definition) = (uses.matching.iter()).find(|o| o.definition)
-        && in_pattern(a, &uses.at.span)
+        && (in_pattern(a, &uses.at.span) || is_attribute(a, uses.at.symbol))
     {
         return convert::location(&definition.span).map(GotoDefinitionResponse::Scalar);
     }
@@ -73,6 +76,10 @@ fn expr_definition(a: &Analysis, id: Id<Expr>) -> Option<Span> {
         _ => return None,
     };
     Some(a.names.def(def).span.clone())
+}
+
+fn is_attribute(a: &Analysis, symbol: Symbol) -> bool {
+    matches!(symbol, Symbol::Def(def) if matches!(a.names.def(def).kind, DefKind::Attribute { .. }))
 }
 
 /// Whether `span` is within one of the program's patterns.
@@ -174,19 +181,23 @@ mod tests {
                         fn run(i: I) -> i32 = match i { Clear => 0, Set(a, v) => a + v, I::Set(a, _) => a };\n\
                         fn main() -> i32 = run(I::Set(1, 2)) + run(I::Clear);\n";
 
-    /// Where go to definition from the `nth` `name` in `ENUM` lands, as an offset.
-    fn target(name: &str, nth: usize) -> Option<usize> {
-        let (_dir, file, a) = analyzed(ENUM);
-        let offset = ENUM.match_indices(name).nth(nth).unwrap().0 + 1;
-        let cursor = Cursor { file, text: ENUM.to_string(), offset };
+    /// Where go to definition from the `nth` `name` in `source` lands, as an offset.
+    fn target_in(source: &str, name: &str, nth: usize) -> Option<usize> {
+        let (_dir, file, a) = analyzed(source);
+        let offset = source.match_indices(name).nth(nth).unwrap().0 + 1;
+        let cursor = Cursor { file, text: source.to_string(), offset };
         match definition(&a, &cursor)? {
             GotoDefinitionResponse::Scalar(l) => {
                 let line = l.range.start.line as usize;
-                let before: usize = ENUM.lines().take(line).map(|l| l.len() + 1).sum();
+                let before: usize = source.lines().take(line).map(|l| l.len() + 1).sum();
                 Some(before + l.range.start.character as usize)
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    fn target(name: &str, nth: usize) -> Option<usize> {
+        target_in(ENUM, name, nth)
     }
 
     #[test]
@@ -196,5 +207,18 @@ mod tests {
         let sets: Vec<_> = (1..4).map(|nth| target("Set", nth)).collect();
         let clears: Vec<_> = (1..3).map(|nth| target("Clear", nth)).collect();
         assert_eq!((sets, clears), (vec![Some(set); 3], vec![Some(clear); 2]));
+    }
+
+    #[test]
+    fn an_attribute_goes_to_its_declaration() {
+        let source = "attribute Shiny;\n\
+                      trait Mark {}\n\
+                      @for T in @attribute(Shiny) {\n    impl Mark for T {}\n}\n\
+                      @Shiny\nstruct Point { x: i32 }\n\
+                      fn main() -> i32 = 0;\n";
+        let declared = source.find("Shiny").unwrap();
+        // Above the struct, and in the `@for`.
+        let uses: Vec<_> = (1..3).map(|nth| target_in(source, "Shiny", nth)).collect();
+        assert_eq!(uses, vec![Some(declared); 2]);
     }
 }

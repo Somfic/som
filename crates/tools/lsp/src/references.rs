@@ -201,6 +201,19 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
         {
             add(Symbol::Def(trait_), &last.span, false, false);
         }
+        // `@for T in @attribute(Eq)`: the attribute.
+        if let (Some(name), Some(attribute)) = (&block.attribute, info.attribute) {
+            add(Symbol::Def(attribute), &name.span, false, false);
+        }
+    }
+    // `@Copy` above a struct or enum: the attribute, by its name after the `@`.
+    for (s, strukt) in ast.structs.iter() {
+        for name in &strukt.attributes {
+            let def = (names.attributes(s).iter()).find(|&&d| names.def(d).name == name.name);
+            if let Some(&def) = def {
+                add(Symbol::Def(def), &after_at(&name.span), false, false);
+            }
+        }
     }
 
     found.append(&mut positional);
@@ -217,6 +230,14 @@ pub fn occurrences(a: &Analysis) -> Vec<Occurrence> {
             ))
     });
     found
+}
+
+/// `Copy` in `@Copy`: what's named, without the `@` in front.
+fn after_at(span: &Span) -> Span {
+    match span.get_text().starts_with('@') {
+        true => Span::from_range(span.start_offset + 1..span.start_offset + span.length, span.source.clone()),
+        false => span.clone(),
+    }
 }
 
 pub fn name_of(a: &Analysis, symbol: Symbol) -> String {

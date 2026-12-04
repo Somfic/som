@@ -142,21 +142,20 @@ pub(crate) fn viewer_at<'f>(a: &Analysis, file: &'f str, offset: usize) -> Viewe
     }
 }
 
-/// The module `file` is in, and the modules whose names it can use bare: its own, the ones it
-/// `use`s, and the standard library's root.
+/// The module `file` is in, and the modules whose names it can use bare at `offset`, nearest
+/// first, as name resolution sees them: its own, the ones `use`d in blocks around it, the
+/// ones it `use`s, and the standard library's root; each with what it `pub use`s.
 pub(crate) fn modules_in_scope(a: &Analysis, file: &str, offset: usize) -> (som_ast::ModuleId, Vec<som_ast::ModuleId>) {
-    let module_named = |name: &str| a.ast.module_where(|m| *m.name == *name);
     let here = (a.ast.module_where(|m| m.files.iter().any(|f| f.identifier() == file)))
         .unwrap_or_default();
-    let mut in_scope = vec![here];
-    for item in &a.ast.modules[here].items {
-        if let Item::Use(u) = item
-            && let Some(m) = module_named(&u.path.to_string())
-        {
-            in_scope.push(m);
-        }
-    }
-    // A `use` inside a block is in scope for the rest of it.
+    (here, a.scopes.visible(here, &block_imports(a, file, offset)))
+}
+
+/// The modules `use`d in the blocks around `offset` in `file` before it, innermost first: a
+/// `use` inside a block is in scope for the rest of it.
+fn block_imports(a: &Analysis, file: &str, offset: usize) -> Vec<som_ast::ModuleId> {
+    let module_named = |name: &str| a.ast.module_where(|m| *m.name == *name);
+    let mut in_scope = Vec::new();
     for (id, stmt) in a.ast.stmts.iter() {
         let Stmt::Use(u) = stmt else { continue };
         let at = a.ast.stmts.span(id);
@@ -176,26 +175,9 @@ pub(crate) fn modules_in_scope(a: &Analysis, file: &str, offset: usize) -> (som_
             in_scope.push(m);
         }
     }
-    if let Some(prelude) = module_named(som_lang::PRELUDE_MODULE)
-        && !in_scope.contains(&prelude)
-    {
-        in_scope.push(prelude);
-    }
-    // Each with what it passes on through `pub use`, and what those pass on.
-    let mut at = 0;
-    while at < in_scope.len() {
-        for item in &a.ast.modules[in_scope[at]].items {
-            if let Item::Use(u) = item
-                && u.public
-                && let Some(m) = module_named(&u.path.to_string())
-                && !in_scope.contains(&m)
-            {
-                in_scope.push(m);
-            }
-        }
-        at += 1;
-    }
-    (here, in_scope)
+    // Statements come in the order they're written, so the innermost `use` is last.
+    in_scope.reverse();
+    in_scope
 }
 
 /// The module `path` names from `offset` in `file`: by its whole name, `som::io`, or by how

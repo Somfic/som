@@ -1,6 +1,6 @@
 //! Completion items for the things a program declares.
 
-use som_ast::{Func, Id, Item, Struct, Trait};
+use som_ast::{Func, Id, Item, ModuleId, Struct, Trait};
 use som_driver::Analysis;
 use som_lang::LangTrait;
 use som_resolve::visibility::{self, Viewer};
@@ -29,6 +29,12 @@ pub(crate) struct Insert {
 }
 
 impl Insert {
+    /// Where a type goes: a name alone.
+    pub(crate) const TYPE: Insert = Insert {
+        value: false,
+        call_follows: false,
+    };
+
     pub(crate) fn at(text: &str, offset: usize) -> Insert {
         let after = text[offset..].trim_start_matches(is_word);
         Insert {
@@ -290,17 +296,6 @@ pub(super) fn struct_items(
     items
 }
 
-/// A struct or enum by its name alone, as a type.
-pub(super) fn type_item(a: &Analysis, s: Id<Struct>, label: String) -> CompletionItem {
-    let st = &a.ast.structs[s];
-    CompletionItem {
-        label,
-        kind: Some(struct_kind(st)),
-        documentation: markdown(st.doc.clone()),
-        ..Default::default()
-    }
-}
-
 /// Type alias `alias`, called `label`. Where a value goes (`insert`), one for a struct also
 /// completes to the struct's literal, `Vector3 { values: … }`.
 pub(super) fn alias_items(
@@ -355,78 +350,114 @@ fn const_item(a: &Analysis, def: DefId, label: String) -> CompletionItem {
     }
 }
 
-/// The functions, types, traits and constants in module `m`, named `module::name` when a
-/// module is given.
+/// What module `m` names, as name resolution found it, each of several functions sharing a
+/// name on its own. A library's functions are its module's, wherever they're declared.
+pub(crate) fn module_defs(a: &Analysis, m: ModuleId) -> Vec<DefId> {
+    (a.scopes.items(m).into_iter())
+        .flat_map(|def| a.names.overloads(def))
+        .collect()
+}
+
+/// What completes to `def`, one of a module's items, called `label`. Every kind of definition
+/// is named here, so a new one has to say what it completes to.
+pub(crate) fn def_items(a: &Analysis, def: DefId, label: String, insert: Insert) -> Vec<CompletionItem> {
+    let d = a.names.def(def);
+    match d.kind {
+        DefKind::Func(f) => vec![func_item(a, f, label, insert)],
+        DefKind::Struct(s) => struct_items(a, s, label, insert),
+        DefKind::Trait(t) => vec![trait_item(a, t, label)],
+        DefKind::Alias { ty } | DefKind::Distinct { ty } => (a.ast.modules[d.module].items.iter())
+            .find_map(|item| match item {
+                Item::Alias(alias) if alias.ty == ty => Some(alias),
+                _ => None,
+            })
+            .map(|alias| alias_items(a, alias, label, Some(insert)))
+            .unwrap_or_default(),
+        DefKind::Const(_) => vec![const_item(a, def, label)],
+        DefKind::Attribute { .. } => vec![attribute_item(a, def, label)],
+        // Not among a module's items: built in, inside a function, type or trait, or reached
+        // through a type, `Shape::Circle`.
+        DefKind::Primitive(_)
+        | DefKind::Variant { .. }
+        | DefKind::Binding(_)
+        | DefKind::AliasParam { .. }
+        | DefKind::AssocType { .. }
+        | DefKind::ImplParam { .. }
+        | DefKind::TraitParam { .. }
+        | DefKind::SelfType { .. }
+        | DefKind::ImplType { .. }
+        | DefKind::Param { .. }
+        | DefKind::Local(_)
+        | DefKind::Out(_)
+        | DefKind::Result(_)
+        | DefKind::TypeParam { .. }
+        | DefKind::StructParam { .. }
+        | DefKind::Closure(_)
+        | DefKind::ClosureParam { .. } => Vec::new(),
+    }
+}
+
+/// `@Eq`, above a struct or enum.
+fn attribute_item(a: &Analysis, def: DefId, label: String) -> CompletionItem {
+    let d = a.names.def(def);
+    let doc = (a.ast.modules[d.module].items.iter()).find_map(|item| match item {
+        Item::Attribute(attribute) if attribute.name.name == d.name => attribute.doc.clone(),
+        _ => None,
+    });
+    CompletionItem {
+        label,
+        kind: Some(CompletionItemKind::INTERFACE),
+        detail: Some(describe(a, def)),
+        documentation: markdown(doc),
+        ..Default::default()
+    }
+}
+
+/// The functions, types, traits and constants in module `m` that `visible` lets be seen,
+/// named `module::name` when a module is given.
 pub(crate) fn module_items(
     a: &Analysis,
-    m: som_ast::ModuleId,
+    m: ModuleId,
     module: Option<&str>,
     insert: Insert,
+    visible: &dyn Fn(DefId) -> bool,
 ) -> Vec<CompletionItem> {
-    module_items_with(a, m, module, insert, true)
+    module_items_with(a, m, module, insert, true, visible)
 }
 
 /// `module_items`, with its `extern` functions only if `externs`: C's `printf` isn't offered
 /// where `som::c` isn't imported.
 pub(crate) fn module_items_with(
     a: &Analysis,
-    m: som_ast::ModuleId,
+    m: ModuleId,
     module: Option<&str>,
     insert: Insert,
     externs: bool,
+    visible: &dyn Fn(DefId) -> bool,
 ) -> Vec<CompletionItem> {
     let name = |n: &str| match module {
         Some(module) => format!("{module}::{n}"),
         None => n.to_string(),
     };
-    let mut funcs: Vec<Id<Func>> = Vec::new();
     let mut items = Vec::new();
-    for item in &a.ast.modules[m].items {
-        match item {
-            Item::Func(id) => funcs.push(*id),
-            Item::Extern(block) if externs && block.module.is_none_or(|b| b == m) => {
-                funcs.extend(&block.funcs)
+    for def in module_defs(a, m) {
+        let d = a.names.def(def);
+        let offered = match d.kind {
+            DefKind::Func(f) => {
+                let func = &a.ast.funcs[f];
+                let entry = *func.name.name == *som_lang::ENTRY_POINT
+                    && module.is_none()
+                    && m == a.ast.root_module();
+                // Nothing calls `main`, or a `@test`: the runner does.
+                (externs || func.body.is_some()) && !entry && !func.test
             }
-            Item::Struct(id) => items.extend(struct_items(
-                a,
-                *id,
-                name(&a.ast.structs[*id].name.name),
-                insert,
-            )),
-            Item::Trait(id) => items.push(trait_item(a, *id, name(&a.ast.traits[*id].name.name))),
-            Item::Alias(alias) => {
-                items.extend(alias_items(a, alias, name(&alias.name.name), Some(insert)))
-            }
-            // `@assert(…);` on its own has no name to complete.
-            Item::Const(id) if !a.ast.consts[*id].is_named() => {}
-            Item::Const(id) => {
-                let def = a.names.const_def(*id);
-                items.push(const_item(a, def, name(&a.ast.consts[*id].name.name)));
-            }
-            _ => {}
+            // Only after `@`, above a struct or enum.
+            DefKind::Attribute { .. } => false,
+            _ => true,
+        };
+        if offered && visible(def) {
+            items.extend(def_items(a, def, name(&d.name), insert));
         }
-    }
-    // Hand-written `extern "raylib" { … }` blocks elsewhere put their functions here too.
-    for (index, other) in a.ast.modules.iter_with_ids() {
-        if index == m {
-            continue;
-        }
-        for item in &other.items {
-            if let Item::Extern(block) = item
-                && externs
-                && block.module == Some(m)
-            {
-                funcs.extend(&block.funcs);
-            }
-        }
-    }
-    for f in funcs {
-        let func = &a.ast.funcs[f];
-        // Nothing calls `main`, or a `@test`: the runner does.
-        if *func.name.name == *som_lang::ENTRY_POINT && module.is_none() && m == a.ast.root_module() || func.test {
-            continue;
-        }
-        items.push(func_item(a, f, name(&func.name.name), insert));
     }
     items
 }
@@ -786,7 +817,7 @@ mod tests {
         let a = som_driver::analyze(&dir, &som_driver::Options::default());
         let file = main.to_string_lossy().to_string();
         let shown: Vec<(String, Option<String>, Option<String>)> =
-            (module_items(&a, a.ast.root_module(), None, VALUE).into_iter())
+            (module_items(&a, a.ast.root_module(), None, VALUE, &|_| true).into_iter())
                 .filter(|i| !i.label.starts_with("Vector "))
                 .map(|i| (i.label, i.detail, i.insert_text))
                 .collect();
@@ -838,7 +869,7 @@ mod tests {
         let a = som_driver::analyze(&dir, &som_driver::Options::default());
         std::fs::remove_dir_all(&dir).unwrap();
         let shown: Vec<(String, Option<CompletionItemKind>, Option<String>, bool)> =
-            (module_items(&a, a.ast.root_module(), None, VALUE).into_iter())
+            (module_items(&a, a.ast.root_module(), None, VALUE, &|_| true).into_iter())
                 .map(|i| (i.label, i.kind, i.detail, i.documentation.is_some()))
                 .collect();
         let constant = Some(CompletionItemKind::CONSTANT);
@@ -884,7 +915,7 @@ mod tests {
         let a = som_driver::analyze(&dir, &som_driver::Options::default());
         std::fs::remove_dir_all(&dir).unwrap();
         let c = a.ast.module_where(|m| &*m.name == "som::c").unwrap();
-        let labels: Vec<String> = (module_items(&a, c, Some("c"), VALUE).into_iter())
+        let labels: Vec<String> = (module_items(&a, c, Some("c"), VALUE, &|_| true).into_iter())
             .map(|i| i.label)
             .filter(|l| l == "c::abs")
             .collect();

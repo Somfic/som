@@ -32,7 +32,7 @@ pub(super) fn complete(request: &Request) -> Answer {
         if undeclared_library(a, here, m) {
             return Answer::Nothing;
         }
-        let mut items = module_items(a, m, None, request.insert);
+        let mut items = module_items(a, m, None, request.insert, &|def| request.visible(def));
         if *a.ast.modules[m].name == *som_lang::LIBC_MODULE {
             let others = other_systems_libc(&items);
             items.extend(others);

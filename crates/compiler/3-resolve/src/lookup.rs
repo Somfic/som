@@ -130,12 +130,8 @@ impl<'a> Resolver<'a> {
     /// those `use`d in enclosing blocks, those it `use`s, and the standard library's root
     /// module, `som`, where the traits the language uses are; each with what it `pub use`s.
     pub(crate) fn visible_modules(&self) -> impl Iterator<Item = ModuleId> + '_ {
-        let prelude = self.modules.by_name.get(som_lang::PRELUDE_MODULE).copied();
-        let direct = std::iter::once(self.cx.module)
-            .chain(self.cx.block_imports.iter().rev().map(|&(_, m)| m))
-            .chain(self.modules.imports[self.cx.module].iter().copied())
-            .chain(prelude);
-        self.modules.with_reexports(direct).into_iter()
+        let block_imports = self.cx.block_imports.iter().rev().map(|&(_, m)| m);
+        self.modules.visible(self.cx.module, block_imports).into_iter()
     }
 
     /// Notes the program's `use`s that `module`'s items are seen through here, as used.

@@ -102,7 +102,7 @@ pub(crate) fn complete(request: &Request, trigger: Option<&str>) -> Option<Vec<C
 mod tests {
     use super::*;
     use crate::test_support::analyzed;
-    use tower_lsp::lsp_types::CompletionItemKind;
+    use tower_lsp::lsp_types::{CompletionItemKind, CompletionTextEdit};
 
     /// The items completed at the end of `source`.
     fn items_at_end(source: &str) -> Vec<CompletionItem> {
@@ -356,8 +356,20 @@ mod tests {
 
     #[test]
     fn attributes_complete_above_a_struct() {
-        let labels = labels_at_end("attribute Shiny;\n\nfn main() -> i32 = 0;\n\n@");
-        assert!(labels.iter().any(|l| l == "Shiny"), "{labels:?}");
-        assert!(labels.iter().any(|l| l == "Copy"), "{labels:?}");
+        let items = items_at_end("attribute Shiny;\n\nfn main() -> i32 = 0;\n\n@");
+        let text_of = |label: &str| {
+            items.iter().find(|i| i.label == label).and_then(|i| match &i.text_edit {
+                Some(CompletionTextEdit::Edit(edit)) => Some(edit.new_text.clone()),
+                _ => None,
+            })
+        };
+        assert_eq!(text_of("@Shiny").as_deref(), Some("@Shiny"));
+        assert_eq!(text_of("@Copy").as_deref(), Some("@Copy"));
+    }
+
+    #[test]
+    fn attributes_are_not_offered_as_names() {
+        let labels = labels_at_end("attribute Shiny;\n\nfn main() -> i32 {\n    Shi");
+        assert!(!labels.iter().any(|l| l.contains("Shiny")), "{labels:?}");
     }
 }
