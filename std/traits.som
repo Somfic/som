@@ -13,6 +13,21 @@ pub trait From<T> {
     fn from(value: T) -> Self;
 }
 
+/// `value as T` of what the language doesn't convert itself, as numbers are: a type of your
+/// own says what it is `as` of a `Meters`, and `as` calls it. It's said out loud where `From`
+/// converts on its own, so it's for conversions that shouldn't happen unasked, like losing
+/// something. Where a type has both, `as` is its `Cast`.
+pub trait Cast<T> {
+    fn cast(self) -> T;
+}
+
+/// `value as? T`: a `T` if `value` is one, and `none` if it isn't. A reference to a `dyn` can be
+/// asked for a reference to what it holds, `animal as? &Dog`, and has this built in; a type of
+/// your own can say what it is `as?` of, a `Shape` of a `Circle`.
+pub trait Downcast<T> {
+    fn downcast(self) -> T?;
+}
+
 /// What a value starts as when none is given: `0`, `false`, empty text, an empty list.
 pub trait Default {
     fn default() -> Self;

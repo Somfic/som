@@ -192,10 +192,14 @@ impl Parser<'_> {
             TokenKind::As if !binds(Bp::AS) => Some(Step::Stop),
             TokenKind::As => {
                 self.advance();
+                // `value as? Type`: `as` with a `?` after it, which no type starts with.
+                let fallible = self.eat(TokenKind::Question);
                 let ty = self.parse_type()?;
-                Some(Step::Next(
-                    self.alloc_expr(Expr::Cast { value: lhs, ty }, start),
-                ))
+                let expr = match fallible {
+                    true => Expr::TryCast { value: lhs, ty },
+                    false => Expr::Cast { value: lhs, ty },
+                };
+                Some(Step::Next(self.alloc_expr(expr, start)))
             }
             TokenKind::DotDot | TokenKind::DotDotEquals if !binds(Bp::RANGE.left) => {
                 Some(Step::Stop)

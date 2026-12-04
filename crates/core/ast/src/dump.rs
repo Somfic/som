@@ -290,6 +290,10 @@ impl Dumper<'_> {
                 let ty = self.ast.type_text(*ty);
                 self.node(format!("as {ty}"), |d| d.expr(*value))
             }
+            Expr::TryCast { value, ty } => {
+                let ty = self.ast.type_text(*ty);
+                self.node(format!("as? {ty}"), |d| d.expr(*value))
+            }
             Expr::Range {
                 start,
                 end,

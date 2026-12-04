@@ -700,6 +700,13 @@ pub enum TypeError {
         to: Message,
         span: Span,
     },
+    /// `value as? to`, of a `from` that has no `Downcast` of it. `why` says what would.
+    InvalidTryCast {
+        from: Message,
+        to: Message,
+        span: Span,
+        why: Option<Message>,
+    },
     /// Outside `slice`, nothing says where it ends.
     OpenRange {
         span: Span,
@@ -821,6 +828,7 @@ impl TypeError {
             | TypeError::CannotFlipBits { .. }
             | TypeError::ShiftPastWidth { .. }
             | TypeError::InvalidCast { .. }
+            | TypeError::InvalidTryCast { .. }
             | TypeError::NotIterable { .. }
             | TypeError::OpenRange { .. }
             | TypeError::ArrayOfOneRange { .. }

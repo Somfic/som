@@ -277,6 +277,9 @@ pub(crate) struct Records {
     /// `as` conversions where what they convert to is what's expected anyway → where. The
     /// prover says which convert nothing that wouldn't be without them.
     pub(crate) cast_sites: HashMap<Id<Expr>, CastSite>,
+    /// `as` of a type with a `Cast` for what it's converted to → `Cast`'s `cast`, and its type
+    /// arguments: the type converted, then the one it's converted to.
+    pub(crate) casts: HashMap<Id<Expr>, (DefId, Vec<TypeId>)>,
     /// `Rc<T>`s read through to what they share: `node` in `node.value`, a `&T` from its `get`.
     pub(crate) shared: HashSet<Id<Expr>>,
     /// Places read through extra references for a field or method: `n` in `n.len` of a
@@ -585,6 +588,12 @@ impl Typed {
         self.conversions
             .get(&expr)
             .map(|(d, args)| (*d, args.as_slice()))
+    }
+
+    /// `Cast`'s `cast`, which `expr`, an `as`, calls, with its type arguments: the type it
+    /// converts, then the one it converts to.
+    pub fn cast(&self, expr: Id<Expr>) -> Option<(DefId, &[TypeId])> {
+        (self.records.casts.get(&expr)).map(|(d, args)| (*d, args.as_slice()))
     }
 
     pub fn receiver(&self, expr: Id<Expr>) -> Option<Receiver> {

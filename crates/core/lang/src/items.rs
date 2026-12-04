@@ -47,6 +47,12 @@ named_enum! {
         /// What `T: Integer` bounds by: every integer type has it, built in, `u8` to `u12`,
         /// and nothing else does.
         Integer = "Integer",
+        /// `value as? T`: `T` if `value` is one, as its `downcast` says. A reference to a `dyn`
+        /// has it built in, for a reference to any type the `dyn` can hold.
+        Downcast = "Downcast",
+        /// `value as T` of types the language doesn't convert itself: `T` from a `value`, as its
+        /// `cast` says.
+        Cast = "Cast",
     }
 }
 
@@ -72,6 +78,8 @@ impl LangTrait {
             LangTrait::Index => "at",
             LangTrait::IndexMut => "at_mut",
             LangTrait::Display => "display",
+            LangTrait::Downcast => "downcast",
+            LangTrait::Cast => "cast",
             LangTrait::Copy | LangTrait::Collect | LangTrait::Enum | LangTrait::Integer => {
                 return None;
             }

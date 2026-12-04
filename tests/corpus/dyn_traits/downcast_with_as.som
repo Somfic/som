@@ -1,0 +1,38 @@
+// expect: exit 0
+
+/// `animal as? &Dog` is a reference to the `Dog` a `dyn Animal` holds, or `none` if it holds
+/// something else. `as? &mut` borrows it to change it.
+trait Animal {
+    pub fn name(&self) -> string
+}
+
+struct Dog { tricks: i32 }
+struct Cat { lives: i32, mood: [i64; 4] }
+
+impl Animal for Dog { fn name(&self) -> string = "dog" }
+impl Animal for Cat { fn name(&self) -> string = "cat" }
+
+fn tricks(animal: &dyn Animal) -> i32 {
+    let dog = animal as? &Dog else { return -1 };
+    dog.tricks
+}
+
+fn main() -> i32 {
+    let mut animals: List<dyn Animal> = List::empty();
+    animals.push(Dog { tricks: 3 });
+    // Too big to be kept in the `dyn` itself.
+    animals.push(Cat { lives: 9, mood: [1, 2, 3, 4] });
+
+    if tricks(&animals[0]) != 3 { return 1; }
+    if tricks(&animals[1]) != -1 { return 2; }
+
+    let cat = &animals[1] as? &Cat else { return 3 };
+    if cat.lives != 9 || cat.mood[3] != 4 { return 4; }
+    if (&animals[0] as? &Cat) != none { return 5; }
+
+    // Changed where it is.
+    let dog = &mut animals[0] as? &mut Dog else { return 6 };
+    dog.tricks = 10;
+    if tricks(&animals[0]) != 10 { return 7; }
+    0
+}

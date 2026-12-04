@@ -27,6 +27,11 @@ pub enum Expr {
         value: Id<Expr>,
         ty: Id<TypeExpr>,
     },
+    /// `value as? ty`: a `ty?`, with the value if it is one. What `Downcast` says.
+    TryCast {
+        value: Id<Expr>,
+        ty: Id<TypeExpr>,
+    },
     /// Either end can be left out where something else knows it: `s.slice(1..)`.
     Range {
         start: Option<Id<Expr>>,

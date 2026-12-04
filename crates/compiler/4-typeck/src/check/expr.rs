@@ -173,6 +173,7 @@ impl Checker<'_> {
             // A collection: an array, or a slice where one is expected.
             Expr::Array(items) => self.infer_array(items),
             Expr::Cast { value, ty } => self.infer_cast(id, *value, *ty),
+            Expr::TryCast { value, ty } => self.infer_try_cast(id, *value, *ty),
             Expr::Range { start, end, .. } => {
                 let mut int = self.u.fresh(VarKind::Integer);
                 // `0..=last` of a distinct integer `last`: a range of that type, the `0` one

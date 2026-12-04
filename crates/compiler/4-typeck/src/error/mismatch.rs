@@ -396,8 +396,19 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         }
         TypeError::InvalidCast { from, to, span } => {
             Diagnostic::error(msg!["cannot convert ", from.clone(), " to ", to.clone()]).with_label(
-                Label::primary(span.clone(), "only numbers convert with `as`"),
+                Label::primary(span.clone(), msg!["numbers convert with ", code("as"), ", and so do types with a ", code(LangTrait::Cast.name()), " or a ", code(LangTrait::From.name())]),
             )
+        }
+        TypeError::InvalidTryCast { from, to, span, why } => {
+            let d = Diagnostic::error(msg!["cannot ask ", from.clone(), " for ", to.clone()])
+                .with_label(Label::primary(
+                    span.clone(),
+                    msg![code("as?"), " asks a reference to a ", code("dyn"), " what it holds, and a type with ", code(LangTrait::Downcast.name()), " what it is"],
+                ));
+            match why {
+                Some(why) => d.with_hint(why.clone()),
+                None => d,
+            }
         }
         TypeError::NotIterable { ty, span, text } => {
             let d = Diagnostic::error(msg!["cannot loop over ", ty.clone()]).with_label(

@@ -174,7 +174,7 @@ impl FnBuilder<'_, '_> {
     }
 
     /// `if condition { inside } else { missing }`, as a `ty`.
-    fn checked(
+    pub(super) fn checked(
         &mut self,
         condition: Operand,
         ty: TypeId,

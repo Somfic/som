@@ -32,6 +32,7 @@ impl Expr {
             | Expr::Deref(e)
             | Expr::Borrow { expr: e, .. }
             | Expr::Cast { value: e, .. }
+            | Expr::TryCast { value: e, .. }
             | Expr::ArrayRepeat { value: e, .. }
             | Expr::Field { object: e, .. } => expr(*e),
             Expr::Array(items) | Expr::Call { args: items, .. } => {

@@ -77,6 +77,7 @@ impl FnBuilder<'_, '_> {
                 self.collection(expr, len, |ty| Rvalue::Array { ty, items })
             }
             Expr::Cast { value, .. } => self.cast(expr, *value),
+            Expr::TryCast { value, .. } => self.try_cast(expr, *value),
             Expr::Range {
                 start: Some(start),
                 end: Some(end),
@@ -308,7 +309,36 @@ impl FnBuilder<'_, '_> {
         }
     }
 
+    /// `value as? T`: a reference to a `dyn` is asked what it holds; anything else, its `Downcast`.
+    fn try_cast(&mut self, expr: Id<Expr>, value: Id<Expr>) -> Rvalue {
+        let ty = self.expr_ty(expr);
+        let from = self.expr_ty(value);
+        let Ty::Optional(target) = *self.l.mir.types.get(ty) else {
+            unreachable!("checked: `as?` gives an optional")
+        };
+        if let Ty::Ref { to, .. } = *self.l.mir.types.get(from)
+            && self.l.dyn_of(to).is_some()
+        {
+            return Rvalue::Use(self.downcast_dyn(value, ty));
+        }
+        let method = self.l.lang_method(som_lang::LangTrait::Downcast);
+        let func = self.l.instance(method, vec![from, target]);
+        let operand = self.operand(value);
+        Rvalue::Call { func, args: vec![operand] }
+    }
+
     fn cast(&mut self, expr: Id<Expr>, value: Id<Expr>) -> Rvalue {
+        // Through its `Cast`: what the type says `as` makes.
+        let typed = self.typed.clone();
+        if let Some((method, type_args)) = typed.cast(expr) {
+            let DefKind::Func(func) = self.l.names.def(method).kind else {
+                unreachable!("methods are functions")
+            };
+            let type_args = type_args.iter().map(|&t| self.ty(t)).collect();
+            let func = self.l.instance(func, type_args);
+            let operand = self.operand(value);
+            return Rvalue::Call { func, args: vec![operand] };
+        }
         // Through the target's `From`: the value, converted.
         if self.typed.conversion(value).is_some() {
             return Rvalue::Use(self.operand(value));

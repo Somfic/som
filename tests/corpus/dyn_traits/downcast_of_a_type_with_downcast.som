@@ -1,0 +1,23 @@
+// expect: exit 0
+
+/// A type of your own can say what it is `as?` of, by implementing `Downcast`.
+enum Shape {
+    Circle(f64),
+    Square(f64),
+}
+
+struct Circle { r: f64 }
+
+impl Downcast<Circle> for Shape {
+    fn downcast(self) -> Circle? = match self {
+        Circle(r) => Circle { r },
+        Square(side) => none,
+    }
+}
+
+fn main() -> i32 {
+    let round = Shape::Circle(2.0) as? Circle else { return 1 };
+    if round.r != 2.0 { return 2; }
+    if (Shape::Square(1.0) as? Circle) != none { return 3; }
+    0
+}

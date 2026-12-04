@@ -97,7 +97,7 @@ impl Checker<'_> {
                     self.moves_in(item, true);
                 }
             }
-            Expr::Cast { value, .. } | Expr::ArrayRepeat { value, .. } => {
+            Expr::Cast { value, .. } | Expr::TryCast { value, .. } | Expr::ArrayRepeat { value, .. } => {
                 self.moves_in(*value, true)
             }
             Expr::Not(inner) | Expr::Neg(inner) | Expr::BitNot(inner) => {

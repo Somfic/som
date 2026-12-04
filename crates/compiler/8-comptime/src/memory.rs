@@ -178,7 +178,7 @@ fn kept(mir: &Mir, bytes: &[Byte], layout: &Layout) -> Option<TypeId> {
     let Ok(Value::Int(n)) = decode(mir, &bytes[offset..], number_ty) else {
         return None;
     };
-    let ty = *mir.dyn_types.get(usize::try_from(n).ok()?.checked_sub(1)?)?;
+    let ty = *mir.dyn_types.get(&u64::try_from(n).ok()?)?;
     kept_in_dyn(mir, ty).then_some(ty)
 }
 

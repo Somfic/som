@@ -445,6 +445,10 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
                 ]);
                 return ExitCode::FAILURE;
             }
+            if !path.exists() {
+                ui::diagnostic(&missing_program(&path));
+                return ExitCode::FAILURE;
+            }
             let found = buildable(&path);
             if found.is_empty() {
                 ui::error(msg![

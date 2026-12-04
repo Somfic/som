@@ -259,15 +259,13 @@ impl Lowerer<'_> {
         som_mir::kept_in_dyn(&self.mir, ty)
     }
 
-    /// A number for each type a `dyn` is made of, saying which it is.
+    /// The number a `dyn` holds to say it's a `ty`: `mem::type_id<ty>()`, so a `dyn`'s can be
+    /// compared with one, and is the same while compiling as in the program.
     fn type_number(&mut self, ty: TypeId) -> i128 {
-        if let Some(&n) = self.type_numbers.get(&ty) {
-            return n;
-        }
-        self.mir.dyn_types.push(ty);
-        let n = self.mir.dyn_types.len() as i128;
-        self.type_numbers.insert(ty, n);
-        n
+        self.make_structs_in(ty);
+        let n = self.mir.type_id(ty);
+        self.mir.dyn_types.insert(n, ty);
+        i128::from(n)
     }
 
     fn span_of(&self, ty: TypeId) -> Span {
@@ -397,6 +395,13 @@ impl FnBuilder<'_, '_> {
         };
         let is = self.temp_copy(bool, is, span.clone());
         self.test(is, otherwise, span.clone());
+        let reference = self.held_reference(place, ty, false, span);
+        Place::local(reference).project(Projection::Deref)
+    }
+
+    /// A reference to the `ty` the `dyn` at `place` holds, wherever it keeps it. Only where it
+    /// is known to hold one.
+    fn held_reference(&mut self, place: Place, ty: TypeId, mutable: bool, span: Span) -> Local {
         let at = if self.l.dyn_inline(ty) {
             self.value_address(place, ty, span.clone())
         } else {
@@ -408,10 +413,7 @@ impl FnBuilder<'_, '_> {
             self.temp_read(at_ty, at, span.clone())
         };
         let usize = self.l.mir.types.usize;
-        let to = self.l.mir.types.intern(Ty::Ref {
-            mutable: false,
-            to: ty,
-        });
+        let to = self.l.mir.types.intern(Ty::Ref { mutable, to: ty });
         let lent = Rvalue::Intrinsic {
             intrinsic: Intrinsic::Offset,
             args: vec![at, int(0, usize)],
@@ -419,7 +421,34 @@ impl FnBuilder<'_, '_> {
         };
         let reference = self.temp(to, span.clone());
         self.assign(Place::local(reference), lent, span);
-        Place::local(reference).project(Projection::Deref)
+        reference
+    }
+
+    /// `value as? &T`, of a reference to a `dyn`: a reference to the `T` it holds if it holds
+    /// one, else `none`. `optional` is the type it gives, `&T?` or `&mut T?`.
+    pub(super) fn downcast_dyn(&mut self, value: Id<Expr>, optional: TypeId) -> Operand {
+        let Ty::Optional(reference) = *self.l.mir.types.get(optional) else {
+            unreachable!("checked: `as?` gives an optional")
+        };
+        let Ty::Ref { mutable, to: held } = *self.l.mir.types.get(reference) else {
+            unreachable!("checked: a `dyn` is downcast to a reference")
+        };
+        let span = self.span(value);
+        let operand = self.operand(value);
+        let place = self.into_place(operand, value).project(Projection::Deref);
+        let number = self.l.mir.types.intern(Ty::Int(IntTy::U64));
+        let which = int(self.l.type_number(held), number);
+        let bool = self.l.mir.types.bool;
+        let is = Rvalue::Binary {
+            op: BinOp::Equals,
+            lhs: Operand::Copy(place.clone().project(Projection::Field(TYPE))),
+            rhs: which,
+        };
+        let is = self.temp_copy(bool, is, span.clone());
+        self.checked(is, optional, ConstKind::Zeroed, span.clone(), |b| {
+            let lent = b.held_reference(place, held, mutable, span);
+            Rvalue::Some(Operand::Move(Place::local(lent)))
+        })
     }
 }
 

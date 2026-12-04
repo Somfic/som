@@ -494,7 +494,9 @@ pub fn builtin_operator(ty: &Ty, lang: LangTrait) -> bool {
         | LangTrait::IndexMut
         | LangTrait::Display
         | LangTrait::Collect
-        | LangTrait::Enum => false,
+        | LangTrait::Enum
+        | LangTrait::Downcast
+        | LangTrait::Cast => false,
         LangTrait::Integer => matches!(ty, Ty::Int(_)),
     }
 }

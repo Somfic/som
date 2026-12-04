@@ -130,7 +130,7 @@ fn needs(ast: &Ast, parent: Id<Expr>, child: Id<Expr>) -> Needs {
                 false => at_least(level + 1),
             }
         }
-        Expr::Cast { .. } => at_least(Precedence::AS),
+        Expr::Cast { .. } | Expr::TryCast { .. } => at_least(Precedence::AS),
         // `-(-x)` isn't `--x`.
         Expr::Not(_) | Expr::Neg(_) | Expr::BitNot(_) | Expr::Borrow { .. } | Expr::Deref(_) => {
             at_least(ATOM)
@@ -166,7 +166,7 @@ fn needs(ast: &Ast, parent: Id<Expr>, child: Id<Expr>) -> Needs {
 fn binds(ast: &Ast, expr: Id<Expr>) -> u8 {
     match &ast.exprs[expr] {
         Expr::Binary { op, .. } => level(*op),
-        Expr::Cast { .. } => Precedence::AS,
+        Expr::Cast { .. } | Expr::TryCast { .. } => Precedence::AS,
         Expr::Not(_) | Expr::Neg(_) | Expr::BitNot(_) | Expr::Borrow { .. } | Expr::Deref(_) => {
             Precedence::UNARY
         }

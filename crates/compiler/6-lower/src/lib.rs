@@ -165,8 +165,6 @@ struct Lowerer<'a> {
     /// Each type's functions a `dyn` holds for the trait's methods, by the method and its
     /// type arguments, `Self` the type.
     dyn_methods_of: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
-    /// The number a `dyn` holds for each type it's made of.
-    type_numbers: HashMap<TypeId, i128>,
     /// Each closure's body, by the closure and its function's type arguments.
     closure_instances: HashMap<(Id<som_ast::Expr>, Vec<TypeId>), FuncId>,
     /// The body of each closure used as a function (see `closure_function`), by the closure,
@@ -204,7 +202,6 @@ impl<'a> Lowerer<'a> {
             dyn_calls: HashMap::new(),
             dyn_drops: HashMap::new(),
             dyn_methods_of: HashMap::new(),
-            type_numbers: HashMap::new(),
             closure_instances: HashMap::new(),
             closure_functions: HashMap::new(),
             stand_ins: false,

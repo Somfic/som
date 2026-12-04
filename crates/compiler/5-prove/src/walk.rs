@@ -702,6 +702,7 @@ impl Prover<'_> {
                 start.iter().chain(end).for_each(|&e| self.expr(e));
             }
             Expr::Cast { value: inner, .. }
+            | Expr::TryCast { value: inner, .. }
             | Expr::ArrayRepeat { value: inner, .. }
             | Expr::Not(inner)
             | Expr::Neg(inner)

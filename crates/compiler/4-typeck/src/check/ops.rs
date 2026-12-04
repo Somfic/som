@@ -3,7 +3,7 @@ use som_resolve::DefKind;
 
 use super::Checker;
 use crate::error::TypeError;
-use som_base::message::code;
+use som_base::message::{Message, code};
 use som_base::{Fix, msg};
 use crate::ty::{IntTy, Ty, TypeId};
 use crate::unify::VarKind;
@@ -92,8 +92,8 @@ impl Checker<'_> {
             || char_code
             || self.restate(found, target)
             || (number(self, found) && number(self, target));
-        // Anything else converts as the target's `From` says: `v as Vec2i`.
-        if !built_in && !self.from_conversion(value, target, found) {
+        // Anything else converts as its type's `Cast` says, or the target's `From`: `v as Vec2i`.
+        if !built_in && !self.cast_conversion(id, found, target) && !self.from_conversion(value, target, found) {
             self.errors.push(TypeError::InvalidCast {
                 from: self.describe(found),
                 to: self.describe(target),
@@ -101,6 +101,85 @@ impl Checker<'_> {
             });
         }
         target
+    }
+
+    /// Whether `found` has a `Cast` to `target`, which `as` then calls: records it if so.
+    fn cast_conversion(&mut self, expr: Id<Expr>, found: TypeId, target: TypeId) -> bool {
+        let Some(cast) = self.names.lang(som_lang::LangTrait::Cast) else {
+            return false;
+        };
+        let known = |c: &Self, ty: TypeId| !matches!(c.u.shallow_ty(ty), Ty::Var(_) | Ty::Error);
+        if !known(self, found) || !known(self, target) || !self.implements_given(found, cast, &[target]) {
+            return false;
+        }
+        let Some(method) = self.trait_method(cast, som_lang::LangTrait::Cast.method().expect("Cast has a method")) else {
+            return false;
+        };
+        let (found, target) = (self.u.shallow(found), self.u.shallow(target));
+        self.records.casts.insert(expr, (self.names.func(method), vec![found, target]));
+        true
+    }
+
+    /// `value as? Type`: a `Type?`. A reference to a `dyn` gives a reference to what it holds,
+    /// if that's what's asked for; anything else, as its `Downcast` says.
+    pub(super) fn infer_try_cast(&mut self, id: Id<Expr>, value: Id<Expr>, ty: Id<TypeExpr>) -> TypeId {
+        let target = self.lower(ty);
+        let found = self.infer(value);
+        let optional = self.u.intern(Ty::Optional(target));
+        if matches!(self.u.shallow_ty(found), Ty::Error) || matches!(self.u.shallow_ty(target), Ty::Error) {
+            return optional;
+        }
+        let downcast = self.names.lang(som_lang::LangTrait::Downcast);
+        let fits = self.holds_dyn(found, target)
+            || downcast.is_some_and(|d| self.implements_given(found, d, &[target]));
+        if !fits {
+            let why = self.try_cast_why(found, target);
+            self.errors.push(TypeError::InvalidTryCast {
+                from: self.describe(found),
+                to: self.describe(target),
+                span: self.span(id),
+                why,
+            });
+        }
+        optional
+    }
+
+    /// What would make `found as? target` work, if it's a `dyn` being asked.
+    fn try_cast_why(&self, found: TypeId, target: TypeId) -> Option<Message> {
+        let found = self.u.shallow_ty(found).clone();
+        let target = self.u.shallow_ty(target).clone();
+        match (found, target) {
+            // `animal as? Dog`: a `dyn` is asked by reference.
+            (Ty::Dyn(..), _) => Some(msg!["ask it by reference: ", code("&value as? &T")]),
+            (Ty::Ref { mutable, to }, Ty::Ref { mutable: asked, to: held }) => {
+                let Ty::Dyn(trait_, _) = self.u.shallow_ty(to).clone() else {
+                    return None;
+                };
+                let name = self.names.def(trait_).name.to_string();
+                match (mutable == asked, self.u.shallow_ty(held)) {
+                    (false, _) => Some(msg!["ask for the same kind of reference: ", code("&mut"), " for ", code("&mut")]),
+                    (_, Ty::Dyn(..)) => Some(msg!["ask for the type it holds, not another ", code("dyn")]),
+                    (true, _) => Some(msg![self.describe(held), " doesn't implement ", code(name), ", so it's never what one holds"]),
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `found` is a reference to a `dyn` and `target` a reference, as mutable, to a type
+    /// that could be what it holds: one implementing its trait.
+    pub(super) fn holds_dyn(&self, found: TypeId, target: TypeId) -> bool {
+        let (Ty::Ref { mutable, to: held }, Ty::Ref { mutable: asked, to }) =
+            (self.u.shallow_ty(found).clone(), self.u.shallow_ty(target).clone())
+        else {
+            return false;
+        };
+        let Ty::Dyn(trait_, args) = self.u.shallow_ty(held).clone() else {
+            return false;
+        };
+        mutable == asked
+            && !matches!(self.u.shallow_ty(to), Ty::Dyn(..) | Ty::Var(_) | Ty::Error)
+            && self.implements_given(to, trait_, &args)
     }
 
     pub(super) fn infer_binary(

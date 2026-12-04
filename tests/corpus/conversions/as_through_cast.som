@@ -1,0 +1,37 @@
+// expect: exit 0
+
+/// A type with a `Cast` is what `as` calls for it, where numbers aren't both sides.
+struct Meters { value: f64 }
+struct Feet { value: f64 }
+
+impl Cast<Feet> for Meters {
+    fn cast(self) -> Feet = Feet { value: self.value * 3.28084 }
+}
+
+/// With a `From` too, `as` is the `Cast`.
+struct Celsius { degrees: f64 }
+struct Kelvin { degrees: f64 }
+
+impl From<Celsius> for Kelvin {
+    fn from(c: Celsius) -> Kelvin = Kelvin { degrees: 0.0 }
+}
+impl Cast<Kelvin> for Celsius {
+    fn cast(self) -> Kelvin = Kelvin { degrees: self.degrees + 273.15 }
+}
+
+/// A bound on `Cast` takes what has one.
+fn in_feet<T: Cast<Feet>>(length: T) -> f64 {
+    let feet = length as Feet;
+    feet.value
+}
+
+fn main() -> i32 {
+    let feet = Meters { value: 100.0 } as Feet;
+    if feet.value < 328.0 || feet.value > 328.1 { return 1; }
+    let kelvin = Celsius { degrees: 0.0 } as Kelvin;
+    if kelvin.degrees != 273.15 { return 2; }
+    if in_feet(Meters { value: 1.0 }) < 3.28 { return 3; }
+    // Numbers are still converted by the language.
+    if (300 as u8) != 44 { return 4; }
+    0
+}
