@@ -65,6 +65,22 @@ pub fn wrap(text: &str, width: Option<usize>) -> Vec<String> {
     lines
 }
 
+/// How long `nanoseconds` is, in the unit that suits it: `56 µs`, `12.3 ms`, `10.1 s`, `2m 05s`,
+/// `1h 02m`. Never wider than 10.
+pub fn time(nanoseconds: u64) -> String {
+    let ms = nanoseconds as f64 / 1e6;
+    let seconds = nanoseconds / 1_000_000_000;
+    match ms {
+        _ if seconds >= 3600 => format!("{}h {:02}m", seconds / 3600, seconds % 3600 / 60),
+        _ if seconds >= 60 => format!("{}m {:02}s", seconds / 60, seconds % 60),
+        ms if ms >= 1000.0 => format!("{:.1} s", ms / 1e3),
+        ms if ms >= 100.0 => format!("{ms:.0} ms"),
+        ms if ms >= 1.0 => format!("{ms:.1} ms"),
+        ms if ms >= 0.01 => format!("{:.0} µs", ms * 1e3),
+        _ => format!("{:.1} µs", ms * 1e3),
+    }
+}
+
 /// Each character of `line`, and each escape sequence whole, with whether it's one: a colour,
 /// `ESC [ … m`, or a link, `ESC ] … ESC \\`.
 fn escapes(line: &str, each: &mut dyn FnMut(&str, bool)) {
@@ -110,6 +126,18 @@ mod tests {
     fn sentences_wrap_between_words() {
         assert_eq!(wrap("a bb ccc dddd", Some(6)), ["a bb", "ccc", "dddd"]);
         assert_eq!(wrap("a bb", None), ["a bb"]);
+    }
+
+    #[test]
+    fn times_in_the_unit_that_suits_them() {
+        assert_eq!(time(7_384_000_000_000), "2h 03m");
+        assert_eq!(time(125_000_000_000), "2m 05s");
+        assert_eq!(time(10_121_000_000), "10.1 s");
+        assert_eq!(time(1_000_000_000), "1.0 s");
+        assert_eq!(time(812_400_000), "812 ms");
+        assert_eq!(time(12_340_000), "12.3 ms");
+        assert_eq!(time(56_000), "56 µs");
+        assert_eq!(time(400), "0.4 µs");
     }
 
     #[test]

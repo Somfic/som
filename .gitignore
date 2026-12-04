@@ -12,3 +12,7 @@ coverage-html/
 # What building a program makes: executables, `--emit` output, imported C headers
 .build/
 .som
+
+# `example/big/generate.sh` writes these
+/example/big/program/
+/example/big/library/

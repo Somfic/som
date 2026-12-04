@@ -32,10 +32,66 @@ struct Var {
     kind: VarKind,
 }
 
+/// A unit's inference variables, numbered on from those of the units before it: their types
+/// are still in the table, so a variable numbered like one of theirs would be the same type,
+/// and what's worked out for it would be taken as worked out for theirs.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
+struct Vars {
+    first: u32,
+    list: Vec<Var>,
+}
+
+impl Vars {
+    /// Numbered after every variable in `table`.
+    fn after(table: &TypeTable) -> Vars {
+        let first = (table.ids().into_iter())
+            .filter_map(|id| match table.get(id) {
+                Ty::Var(v) => Some(v + 1),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        Vars { first, list: Vec::new() }
+    }
+
+    fn push(&mut self, var: Var) -> u32 {
+        self.list.push(var);
+        self.first + self.list.len() as u32 - 1
+    }
+
+    /// Whether `v` is one of these, not an earlier unit's.
+    fn owns(&self, v: u32) -> bool {
+        v >= self.first && ((v - self.first) as usize) < self.list.len()
+    }
+
+    fn numbers(&self) -> std::ops::Range<u32> {
+        self.first..self.first + self.list.len() as u32
+    }
+
+    /// None, and the next numbered after these.
+    fn clear(&mut self) {
+        self.first += self.list.len() as u32;
+        self.list.clear();
+    }
+}
+
+impl std::ops::Index<u32> for Vars {
+    type Output = Var;
+    fn index(&self, v: u32) -> &Var {
+        &self.list[(v - self.first) as usize]
+    }
+}
+
+impl std::ops::IndexMut<u32> for Vars {
+    fn index_mut(&mut self, v: u32) -> &mut Var {
+        &mut self.list[(v - self.first) as usize]
+    }
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Unifier {
     pub table: TypeTable,
-    vars: Vec<Var>,
+    vars: Vars,
     /// Arithmetic that can't be decided yet, like `?R * ?C` against `R * C`, to check again
     /// once more of its variables are known. See [`Unifier::settle`].
     deferred: Vec<(TypeId, TypeId)>,
@@ -52,15 +108,14 @@ impl Unifier {
     /// The types already in `table` keep their ids.
     pub fn with_table(table: TypeTable) -> Self {
         Unifier {
+            vars: Vars::after(&table),
             table,
-            vars: Vec::new(),
             deferred: Vec::new(),
         }
     }
 
     pub fn fresh(&mut self, kind: VarKind) -> TypeId {
-        let var = self.vars.len() as u32;
-        self.vars.push(Var { bound: None, kind });
+        let var = self.vars.push(Var { bound: None, kind });
         self.table.intern(Ty::Var(var))
     }
 
@@ -74,7 +129,7 @@ impl Unifier {
 
     pub fn shallow(&self, mut id: TypeId) -> TypeId {
         while let Ty::Var(v) = self.table.get(id)
-            && let Some(bound) = self.vars[*v as usize].bound
+            && let Some(bound) = self.vars[*v].bound
         {
             id = bound;
         }
@@ -87,7 +142,7 @@ impl Unifier {
 
     pub fn var_kind(&self, id: TypeId) -> Option<VarKind> {
         match self.table.get(self.shallow(id)) {
-            Ty::Var(v) => Some(self.vars[*v as usize].kind),
+            Ty::Var(v) => Some(self.vars[*v].kind),
             _ => None,
         }
     }
@@ -105,17 +160,17 @@ impl Unifier {
                 if let (
                     VarKind::Collection { element: x, len: n },
                     VarKind::Collection { element: y, len: m },
-                ) = (self.vars[v as usize].kind, self.vars[w as usize].kind)
+                ) = (self.vars[v].kind, self.vars[w].kind)
                 {
                     self.unify(n, m)?;
                     self.unify(x, y)?;
-                    self.vars[v as usize].bound = Some(b);
+                    self.vars[v].bound = Some(b);
                     return Ok(());
                 }
                 let kind =
-                    merge(self.vars[v as usize].kind, self.vars[w as usize].kind).ok_or(())?;
-                self.vars[w as usize].kind = kind;
-                self.vars[v as usize].bound = Some(b);
+                    merge(self.vars[v].kind, self.vars[w].kind).ok_or(())?;
+                self.vars[w].kind = kind;
+                self.vars[v].bound = Some(b);
                 Ok(())
             }
             (Ty::Var(v), _) => self.bind(v, b),
@@ -142,8 +197,8 @@ impl Unifier {
         let (wanted, given) = (self.table.get(e), self.table.get(f));
         match (wanted, given) {
             (Ty::Error, _) | (_, Ty::Error) => true,
-            (Ty::Var(v), _) => self.kind_allows(self.vars[*v as usize].kind, f),
-            (_, Ty::Var(w)) => self.kind_allows(self.vars[*w as usize].kind, e),
+            (Ty::Var(v), _) => self.kind_allows(self.vars[*v].kind, f),
+            (_, Ty::Var(w)) => self.kind_allows(self.vars[*w].kind, e),
             (x, y) if x.is_arithmetic() || y.is_arithmetic() => true,
             (Ty::Call(..), _) | (_, Ty::Call(..)) => true,
             (Ty::Optional(inner), given) if !matches!(given, Ty::Optional(_)) => {
@@ -196,9 +251,9 @@ impl Unifier {
     pub fn require_integer(&mut self, ty: TypeId) {
         let ty = self.shallow(ty);
         if let Ty::Var(v) = *self.table.get(ty)
-            && self.vars[v as usize].kind == VarKind::Int
+            && self.vars[v].kind == VarKind::Int
         {
-            self.vars[v as usize].kind = VarKind::Integer;
+            self.vars[v].kind = VarKind::Integer;
         }
     }
 
@@ -309,7 +364,7 @@ impl Unifier {
     pub fn poison(&mut self, ty: TypeId) {
         let ty = self.shallow(ty);
         match self.table.get(ty).clone() {
-            Ty::Var(v) => self.vars[v as usize].bound = Some(self.table.error),
+            Ty::Var(v) => self.vars[v].bound = Some(self.table.error),
             other => other
                 .children()
                 .into_iter()
@@ -318,7 +373,7 @@ impl Unifier {
     }
 
     fn bind(&mut self, var: u32, ty: TypeId) -> Result<(), ()> {
-        let fits = match self.vars[var as usize].kind {
+        let fits = match self.vars[var].kind {
             VarKind::Any => true,
             VarKind::Int => matches!(self.table.get(ty), Ty::Int(_) | Ty::Float(_)),
             VarKind::Integer => matches!(self.table.get(ty), Ty::Int(_)),
@@ -344,14 +399,14 @@ impl Unifier {
         if !fits || self.occurs(var, ty) {
             return Err(());
         }
-        self.vars[var as usize].bound = Some(ty);
+        self.vars[var].bound = Some(ty);
         Ok(())
     }
 
     fn occurs(&self, var: u32, ty: TypeId) -> bool {
         match self.table.get(self.shallow(ty)) {
             Ty::Var(v) if *v == var => true,
-            Ty::Var(v) => match self.vars[*v as usize].kind {
+            Ty::Var(v) => match self.vars[*v].kind {
                 VarKind::Collection { element, len } => {
                     self.occurs(var, element) || self.occurs(var, len)
                 }
@@ -369,13 +424,13 @@ impl Unifier {
     pub fn finish(&mut self, id: TypeId, unresolved: &mut Option<TypeId>) -> TypeId {
         let id = self.shallow(id);
         match self.table.get(id).clone() {
-            Ty::Var(v) => match self.vars[v as usize].kind {
+            Ty::Var(v) => match self.vars[v].kind {
                 VarKind::Int | VarKind::Integer => {
-                    self.vars[v as usize].bound = Some(self.table.i32);
+                    self.vars[v].bound = Some(self.table.i32);
                     self.table.i32
                 }
                 VarKind::Float => {
-                    self.vars[v as usize].bound = Some(self.table.f64);
+                    self.vars[v].bound = Some(self.table.f64);
                     self.table.f64
                 }
                 VarKind::Any => {
@@ -383,18 +438,18 @@ impl Unifier {
                     self.table.error
                 }
                 VarKind::Text => {
-                    self.vars[v as usize].bound = Some(self.table.text);
+                    self.vars[v].bound = Some(self.table.text);
                     self.table.text
                 }
                 VarKind::Character { .. } => {
-                    self.vars[v as usize].bound = Some(self.table.char);
+                    self.vars[v].bound = Some(self.table.char);
                     self.table.char
                 }
                 VarKind::Collection { element, len } => {
                     let element = self.finish(element, unresolved);
                     let len = self.finish(len, unresolved);
                     let array = self.intern(Ty::Array { element, len });
-                    self.vars[v as usize].bound = Some(array);
+                    self.vars[v].bound = Some(array);
                     array
                 }
             },
@@ -432,9 +487,9 @@ impl Unifier {
     /// Every unbound variable with a default bound to it, as [`Unifier::finish`] would: what a
     /// unit kept for later ones is settled, so nothing checked after it can decide its types.
     pub fn settle_defaults(&mut self) {
-        for v in 0..self.vars.len() {
+        for v in self.vars.numbers() {
             if self.vars[v].bound.is_none() && self.vars[v].kind != VarKind::Any {
-                let var = self.intern(Ty::Var(v as u32));
+                let var = self.intern(Ty::Var(v));
                 self.finish(var, &mut None);
             }
         }
@@ -444,7 +499,7 @@ impl Unifier {
     fn mentions_unknown_var(&self, id: TypeId, depth: usize) -> bool {
         depth < 32
             && match self.table.get(id) {
-                Ty::Var(v) => *v as usize >= self.vars.len(),
+                Ty::Var(v) => !self.vars.owns(*v),
                 ty => (ty.children().into_iter()).any(|c| self.mentions_unknown_var(c, depth + 1)),
             }
     }
@@ -456,7 +511,7 @@ impl Unifier {
     /// On its own, the checker describes an unbound variable in words; inside a type, like
     /// `&_`, it's shown here. A literal's is shown as its default: `maybe(1)` is an `i32?`.
     pub(crate) fn display_var(&self, var: u32, names: &Names) -> String {
-        match self.vars[var as usize].kind {
+        match self.vars[var].kind {
             VarKind::Int | VarKind::Integer => "i32".into(),
             VarKind::Float => "f64".into(),
             VarKind::Any => "_".into(),

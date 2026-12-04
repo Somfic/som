@@ -159,7 +159,8 @@ pub fn build(
     output: &Path,
     options: &BuildOptions,
 ) -> Result<PathBuf, BuildError> {
-    build_c(checked, emit_c(checked)?, output, options)
+    let c = crate::timings::time_in(Some("C"), "emit", || emit_c(checked))?;
+    build_c(checked, c, output, options)
 }
 
 /// [`build`], from the C that [`emit_c`] gave for `checked`.
@@ -203,7 +204,7 @@ pub fn build_c(
         let words: Vec<String> = words.map(|a| a.to_string_lossy().into_owned()).collect();
         show(&words.join(" "));
     }
-    let result = cmd.output().map_err(|e| BuildError::NoCompiler {
+    let result = crate::timings::time_in(Some("C"), "compile", || cmd.output()).map_err(|e| BuildError::NoCompiler {
         compiler: compiler.clone(),
         message: e.to_string(),
     })?;

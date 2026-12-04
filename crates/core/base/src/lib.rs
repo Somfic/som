@@ -2,6 +2,7 @@ pub mod arena;
 pub mod diagnostics;
 pub mod foreign;
 pub mod message;
+pub mod progress;
 mod span;
 pub mod units;
 

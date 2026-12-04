@@ -239,7 +239,7 @@ impl LoadError {
 
 /// Loads the program at `path` (a file or a directory) and everything it uses.
 pub fn load(path: &Path, toolchain: &Toolchain) -> (Ast, Vec<LoadError>) {
-    crate::timings::time("load", || load_with(path, toolchain, &HashMap::new(), None))
+    crate::timings::time("parse", || load_with(path, toolchain, &HashMap::new(), None))
 }
 
 /// Like [`load`], reading files in `overlay` from there instead of from disk: an

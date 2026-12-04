@@ -95,10 +95,12 @@ pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
     c.declarations();
     // The helpers the functions use go before them, once they're known.
     let helpers_at = c.out.len();
-    for (id, func) in c.cpu_funcs() {
+    let bodies = c.cpu_funcs().filter(|(_, func)| func.body.is_some()).count();
+    for (i, (id, func)) in c.cpu_funcs().filter(|(_, func)| func.body.is_some()).enumerate() {
         if let Some(body) = &func.body {
             c.function(id, func, body);
         }
+        som_base::progress::done(i + 1, bodies);
     }
     if profiling {
         c.profile_start();

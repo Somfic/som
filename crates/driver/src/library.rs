@@ -72,17 +72,17 @@ type Unit = (String, PathBuf);
 impl Library {
     /// The standard library for `options`' system, checked now.
     pub fn check(options: &Options) -> Result<Library, Failed> {
-        let (mut ast, errors) = timings::time("load std", || load::load_std(&options.toolchain));
+        let (mut ast, errors) = timings::time_in(Some("std"), "parse", || load::load_std(&options.toolchain));
         if !errors.is_empty() {
             return Err(failed(errors.into_iter().map(Error::Load).collect()));
         }
         ast.settle_enum_value_params(0);
-        let (resolved, errors) = timings::time("resolve std", || som_resolve::resolve_unit(&ast));
+        let (resolved, errors) = timings::time_in(Some("std"), "resolve", || som_resolve::resolve_unit(&ast));
         if !errors.is_empty() {
             return Err(failed(errors.into_iter().map(Error::Resolve).collect()));
         }
         let pointer_bytes = options.toolchain.target.pointer_bytes();
-        let (_, errors, typeck) = timings::time("typecheck std", || {
+        let (_, errors, typeck) = timings::time_in(Some("std"), "typecheck", || {
             pipeline::typecheck_unit_rounds(&ast, &resolved.names, pointer_bytes, pipeline::Rounds::Keep)
         });
         if !errors.is_empty() {
@@ -103,14 +103,14 @@ impl Library {
     /// `root`: the last unit.
     fn then(&self, (name, folder): &Unit, root: &Path, options: &Options) -> Result<Library, Failed> {
         let toolchain = &options.toolchain;
-        let (mut ast, errors) = timings::time(&format!("load {name}"), || {
+        let (mut ast, errors) = timings::time_in(Some(name), "parse", || {
             load::load_library_on(&self.ast, name, folder, root, toolchain)
         });
         if !errors.is_empty() {
             return Err(failed(errors.into_iter().map(Error::Load).collect()));
         }
         ast.settle_enum_value_params(ast.unit);
-        let (resolved, errors) = timings::time(&format!("resolve {name}"), || {
+        let (resolved, errors) = timings::time_in(Some(name), "resolve", || {
             som_resolve::resolve_unit_after(&ast, &self.resolved)
         });
         if !errors.is_empty() {
@@ -118,14 +118,14 @@ impl Library {
         }
         let pointer_bytes = toolchain.target.pointer_bytes();
         let rounds = pipeline::Rounds::KeepAfter(&self.typeck);
-        let (mut typed, errors, typeck) = timings::time(&format!("typecheck {name}"), || {
+        let (mut typed, errors, typeck) = timings::time_in(Some(name), "typecheck", || {
             pipeline::typecheck_unit_rounds(&ast, &resolved.names, pointer_bytes, rounds)
         });
         if !errors.is_empty() {
             return Err(failed(errors));
         }
         // Its own functions' bodies, once, here: not in every program that uses it.
-        let errors = timings::time(&format!("check {name}"), || {
+        let errors = timings::time_in(Some(name), "bodies", || {
             pipeline::check_bodies(&ast, &resolved.names, &mut typed, pointer_bytes)
         });
         if !errors.is_empty() {
@@ -236,6 +236,45 @@ impl Library {
     pub fn saved_or_check(path: &Path, options: &Options) -> Option<Library> {
         Chain::of(path, options)?.saved_or_check(options)
     }
+
+    /// The library in `folder`, on its own: checked after the standard library and the
+    /// libraries it uses, as saved or checked now, and saved in its own `.build` as
+    /// `<name>.somlib`. `None` if there's no standard library to be found, or it has errors, for
+    /// the library to be checked as a program instead, which says what's wrong.
+    pub fn build(given: &Path, options: &Options) -> Option<Built> {
+        let folder = given.canonicalize().unwrap_or_else(|_| given.to_path_buf());
+        let name = folder.file_name()?.to_string_lossy().into_owned();
+        let chain = Chain::of(&folder, options)?;
+        let used: Vec<String> = chain.libraries.iter().map(|l| l.stamp.clone()).collect();
+        let used: Vec<&str> = used.iter().map(String::as_str).collect();
+        let stamp = library_stamp(&chain.std.1, &used, &name, &folder);
+        let root = chain.root.clone();
+        let before = chain.saved_or_check(options)?;
+        let unit = (name.clone(), folder.clone());
+        let checked = match before.then(&unit, &root, options) {
+            Ok(checked) => checked,
+            Err(failed) => return Some(Built::Failed(failed)),
+        };
+        // Where it was asked for, as it was named: shown so.
+        let path = toolchain::build_dir(given, &options.toolchain.target).join(format!("{name}.somlib"));
+        let written = timings::time_in(Some(&name), "save", || {
+            std::fs::create_dir_all(path.parent().unwrap_or(&folder))?;
+            write_part(&path, &stamp, &checked.part())
+        });
+        Some(match written {
+            Ok(()) => Built::Saved(path),
+            Err(e) => Built::Unwritten(path, e),
+        })
+    }
+}
+
+/// What came of [`Library::build`].
+pub enum Built {
+    /// Saved there.
+    Saved(PathBuf),
+    Failed(Failed),
+    /// Checked, but it couldn't be written there.
+    Unwritten(PathBuf, std::io::Error),
 }
 
 fn failed(errors: Vec<Error>) -> Failed {
@@ -268,8 +307,9 @@ impl Chain {
         let std = stdlib::root()?;
         let root = load::program_folder(path);
         let toolchain = &options.toolchain;
-        let ordered = timings::time("libraries", || order(path, &root, options));
-        let std_stamp = timings::time("stamp std", || stamp(std, toolchain));
+        let ordered = timings::time("dependencies", || order(path, &root, options));
+        // Part of reading it: whether what's saved is still what it is.
+        let std_stamp = timings::time_in(Some("std"), "read", || stamp(std, toolchain));
         let build = toolchain::build_dir(&root, &toolchain.target);
         let mut libraries: Vec<Member> = Vec::new();
         for (unit, uses) in ordered {
@@ -313,13 +353,15 @@ impl Chain {
     }
 
     fn saved_or_check(self, options: &Options) -> Option<Library> {
-        let std = match timings::time("read std", || read(&self.std.0, &self.std.1, options)) {
+        let std = match timings::time_in(Some("std"), "read", || {
+            (!options.no_cache).then(|| read(&self.std.0, &self.std.1, options)).flatten()
+        }) {
             Some(std) => std,
             None => {
                 let std = Library::check(options).ok()?;
                 // Not being able to save it, in a folder that can't be written to, only means
                 // checking it again next time.
-                let _ = timings::time("write std", || write(&self.std.0, &self.std.1, &std));
+                let _ = timings::time_in(Some("std"), "save", || write(&self.std.0, &self.std.1, &std));
                 std
             }
         };
@@ -329,7 +371,9 @@ impl Chain {
         // Those before one being edited, which is checked with the program, as it is.
         for library in self.kept(options) {
             let (name, _) = &library.unit;
-            let saved = timings::time(&format!("read {name}"), || read_part(&library.path, &library.stamp));
+            let saved = timings::time_in(Some(name), "read", || {
+                (!options.no_cache).then(|| read_part(&library.path, &library.stamp)).flatten()
+            });
             let part = match saved {
                 Some(part) => part,
                 None => {
@@ -342,11 +386,11 @@ impl Chain {
                         break;
                     };
                     let part = checked.part();
-                    let _ = timings::time("write units", || write_part(&library.path, &library.stamp, &part));
+                    let _ = timings::time_in(Some(name), "save", || write_part(&library.path, &library.stamp, &part));
                     part
                 }
             };
-            timings::time(&format!("take in {name}"), || session.take_in(&part))?;
+            timings::time_in(Some(name), "merge", || session.take_in(&part))?;
             parts.insert(name.clone(), part);
         }
         Some(session)

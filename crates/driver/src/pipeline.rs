@@ -65,9 +65,9 @@ impl<'a> Passes<'a> {
     pub fn front(&mut self, mut ast: Ast) -> Result<Front, Stopped> {
         let toolchain = &self.options.toolchain;
         // Missing functions and mismatched ones are reported together.
-        let (libraries, library_errors) = time("libraries", || libraries::check(&mut ast, toolchain));
+        let (libraries, library_errors) = time("c libraries", || libraries::check(&mut ast, toolchain));
         let (header_errors, header_warnings) =
-            time("headers", || headers::check_declarations(&ast, toolchain));
+            time("c headers", || headers::check_declarations(&ast, toolchain));
         self.warnings
             .extend(header_warnings.into_iter().map(Warning::Library));
         self.report(

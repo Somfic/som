@@ -373,6 +373,9 @@ impl<'a> Lowerer<'a> {
 
     fn finish(&mut self) {
         while let Some((func_id, job)) = self.queue.pop() {
+            // Of those found so far: what's lowered finds more.
+            let found = self.mir.funcs.len();
+            som_base::progress::done(found.saturating_sub(self.queue.len() + 1), found);
             // A `@const`'s initializer runs while compiling, on the CPU.
             let gpu = self.mir.gpu.contains(&func_id) && !matches!(job, Job::Init(..));
             self.set_gpu(gpu);

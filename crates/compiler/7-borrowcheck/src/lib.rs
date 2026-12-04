@@ -26,7 +26,9 @@ pub fn check(mir: &Mir) -> Vec<BorrowError> {
 /// own before.
 pub fn check_where(mir: &Mir, wanted: impl Fn(&Function) -> bool) -> Vec<BorrowError> {
     let mut errors = Vec::new();
-    for (id, func) in mir.funcs.iter_with_ids() {
+    let of = mir.funcs.len();
+    for (i, (id, func)) in mir.funcs.iter_with_ids().enumerate() {
+        som_base::progress::done(i, of);
         if !wanted(func) {
             continue;
         }

@@ -20,7 +20,7 @@ pub use api_diff::{
 pub mod profile;
 pub mod targets;
 mod tests;
-mod timings;
+pub mod timings;
 mod tokens;
 pub mod unused;
 pub mod toolchain;
@@ -33,7 +33,7 @@ pub use error::{Error, Warning};
 pub use headers::{libc_bindings, origins};
 pub use imports::{Importable, importable, locate};
 pub use libraries::{LibraryError, LibraryWarning, SameAsHeader};
-pub use library::{Library, this_build};
+pub use library::{Built, Library, this_build};
 pub use load::{LoadError, load};
 pub use som_lexer::highlight;
 pub use tests::{FailedAt, Failure, Outcome, TestResult, TestRun, TestRunError, run_tests};
@@ -99,6 +99,9 @@ pub struct Options {
     /// Build the program's tests: it starts at `som::run_tests`, which runs each `@test`,
     /// instead of at `main`.
     pub test: bool,
+    /// Check the standard library and the program's libraries again, rather than reading them
+    /// as they were saved: and save them anew.
+    pub no_cache: bool,
 }
 
 /// The folder of the program `file` belongs to: the nearest one around it, its own
@@ -143,7 +146,7 @@ pub fn load_on_library(
     toolchain: &toolchain::Toolchain,
 ) -> (som_ast::Ast, Vec<LoadError>) {
     debug_assert_eq!(library.toolchain.target, toolchain.target);
-    timings::time("load", || load::load_on(&library.ast, path, toolchain))
+    timings::time("parse", || load::load_on(&library.ast, path, toolchain))
 }
 
 /// Like [`check_loaded`], for a program loaded by [`load_on_library`].

@@ -1,9 +1,0 @@
-@Eq @Copy @Hash
-struct Apple {
-  numbers: i32
-}
-
-let test = Apple { numbers: 12 }
-
-let mut map = Map::empty()
-map.insert(test, "abc")

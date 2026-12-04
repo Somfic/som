@@ -12,6 +12,8 @@ pub fn success(what: &'static str, subject: impl Into<Message>) {
 }
 
 pub fn diagnostic(diagnostic: &Diagnostic) {
+    // Not under a build going on, but after it.
+    crate::progress::hide();
     som_term::print_diagnostic(diagnostic, Some(som_driver::highlight));
 }
 

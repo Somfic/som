@@ -1,20 +1,66 @@
-//! `SOM_TIMINGS=1`: how long each pass takes, written to stderr as it finishes.
+//! How long each pass takes: told, as each starts and finishes, to whoever [`listen`]s (`som
+//! build` shows them as they go); and with `SOM_TIMINGS=1`, written to stderr as each finishes.
 
-use std::sync::OnceLock;
-use std::time::Instant;
+use std::sync::{OnceLock, RwLock};
+use std::time::{Duration, Instant};
+
+/// A pass of the build: `typecheck`, or a library's, `check` of `wgpu`.
+#[derive(Debug, Clone, Copy)]
+pub struct Pass<'a> {
+    /// The library it's of, if it's one's.
+    pub group: Option<&'a str>,
+    pub step: &'a str,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Event<'a> {
+    Started(Pass<'a>),
+    Finished(Pass<'a>, Duration),
+}
+
+type Listener = Box<dyn Fn(Event) + Send + Sync>;
+
+static LISTENER: RwLock<Option<Listener>> = RwLock::new(None);
+
+/// Tells `listener` of each pass from now on, on the thread that runs it; or, with `None`, no
+/// one any more.
+pub fn listen(listener: Option<Listener>) {
+    *LISTENER.write().unwrap_or_else(|e| e.into_inner()) = listener;
+}
+
+fn tell(event: Event) {
+    if let Some(listener) = &*LISTENER.read().unwrap_or_else(|e| e.into_inner()) {
+        listener(event);
+    }
+}
 
 fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("SOM_TIMINGS").is_some_and(|v| !v.is_empty() && v != "0"))
 }
 
-/// Runs `pass`, saying how long it took when timings are on.
-pub(crate) fn time<T>(name: &str, pass: impl FnOnce() -> T) -> T {
-    if !on() {
-        return pass();
-    }
+/// Runs pass `step`, saying how long it took.
+pub(crate) fn time<T>(step: &str, pass: impl FnOnce() -> T) -> T {
+    time_in(None, step, pass)
+}
+
+/// Runs `step` of library `group`'s passes, `check` of `wgpu`, saying how long it took.
+pub(crate) fn time_in<T>(group: Option<&str>, step: &str, pass: impl FnOnce() -> T) -> T {
+    let named = Pass { group, step };
+    // How far along it is, as it says: not as the pass before it said.
+    som_base::progress::clear();
+    tell(Event::Started(named));
     let start = Instant::now();
     let result = pass();
-    eprintln!("{name:>12} {:>8.1} ms", start.elapsed().as_secs_f64() * 1000.0);
+    let took = start.elapsed();
+    som_base::progress::clear();
+    tell(Event::Finished(named, took));
+    if on() {
+        let name = match group {
+            Some(group) => format!("{step} {group}"),
+            None => step.to_string(),
+        };
+        eprintln!("{name:>12} {:>8.1} ms", took.as_secs_f64() * 1000.0);
+    }
     result
 }

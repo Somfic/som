@@ -11,7 +11,7 @@ use std::fmt::Write;
 use std::path::Path;
 
 use som_term::style::{dim, paint, surface};
-use som_term::text::{strip_ansi, wrap};
+use som_term::text::{strip_ansi, time, wrap};
 use som_term::{Align, Cell, Column, RenderOptions, Table};
 
 use crate::ui;
@@ -608,21 +608,6 @@ fn nanoseconds(nanoseconds: f64) -> String {
     }
 }
 
-/// How long `nanoseconds` is, in the unit that suits it: `56 µs`, `12.3 ms`, `10.1 s`, `2m 05s`, `1h 02m`.
-fn time(nanoseconds: u64) -> String {
-    let ms = nanoseconds as f64 / 1e6;
-    let seconds = nanoseconds / 1_000_000_000;
-    match ms {
-        _ if seconds >= 3600 => format!("{}h {:02}m", seconds / 3600, seconds % 3600 / 60),
-        _ if seconds >= 60 => format!("{}m {:02}s", seconds / 60, seconds % 60),
-        ms if ms >= 1000.0 => format!("{:.1} s", ms / 1e3),
-        ms if ms >= 100.0 => format!("{ms:.0} ms"),
-        ms if ms >= 1.0 => format!("{ms:.1} ms"),
-        ms if ms >= 0.01 => format!("{:.0} µs", ms * 1e3),
-        _ => format!("{:.1} µs", ms * 1e3),
-    }
-}
-
 /// `n`, in a column: exactly up to a million, `999,999`; then to three figures, `16.6M`, `6.57B`,
 /// so it fits.
 fn count(n: u64) -> String {
@@ -665,14 +650,6 @@ mod tests {
         assert_eq!(count(16_557_266), "16.6M");
         assert_eq!(count(6_573_234_651), "6.57B");
         assert_eq!(count(316_000_000), "316M");
-        assert_eq!(time(7_384_000_000_000), "2h 03m");
-        assert_eq!(time(125_000_000_000), "2m 05s");
-        assert_eq!(time(10_121_000_000), "10.1 s");
-        assert_eq!(time(1_000_000_000), "1.0 s");
-        assert_eq!(time(812_400_000), "812 ms");
-        assert_eq!(time(12_340_000), "12.3 ms");
-        assert_eq!(time(56_000), "56 µs");
-        assert_eq!(time(400), "0.4 µs");
         assert_eq!(ratio(48.0), "48");
         assert_eq!(ratio(33.5), "33.5");
         assert_eq!(ratio(0.25), "0.25");

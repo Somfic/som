@@ -1,4 +1,5 @@
 mod profile;
+mod progress;
 mod serve;
 mod ui;
 
@@ -253,6 +254,11 @@ struct CheckArgs {
     #[arg(long)]
     profile: bool,
 
+    /// Check the standard library and the program's libraries again, rather than reusing them as
+    /// they were saved in `.build` (they're saved anew)
+    #[arg(long)]
+    no_cache: bool,
+
     /// Also look for libraries in DIR, before the system's directories (repeatable)
     #[arg(short = 'L', long = "library-path", value_name = "DIR")]
     library_dirs: Vec<PathBuf>,
@@ -439,19 +445,30 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
                 ]);
                 return ExitCode::FAILURE;
             }
+            let found = buildable(&path);
+            if found.is_empty() {
+                ui::error(msg![
+                    "there's no program or library to build in ",
+                    message::path(path.display()),
+                    ": no ",
+                    message::path(".som"),
+                    " files",
+                ]);
+                return ExitCode::FAILURE;
+            }
+            if output.is_some() && found.len() > 1 {
+                ui::error(msg![
+                    message::command("-o"),
+                    " names one file, but ",
+                    message::path(path.display()),
+                    format!(" has {} programs and libraries to build", found.len()),
+                ]);
+                return ExitCode::FAILURE;
+            }
             let mut ok = true;
             for target in &targets {
-                let output = (output.clone()).unwrap_or_else(|| default_output(&path, target));
-                let built = compile(&path, &build.check, target, &output, false)
-                    .and_then(|checked| build_to(&checked, &output, &build));
-                match built {
-                    Some(exe) => {
-                        ui::success("built", message::path(exe.display()));
-                        if target.os() == toolchain::Os::Web {
-                            ok &= page(&exe).is_some();
-                        }
-                    }
-                    None => ok = false,
+                for path in &found {
+                    ok &= build_one(path, output.as_deref(), &build, target);
                 }
             }
             if ok {
@@ -506,8 +523,14 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
             let mut ok = true;
             for target in &targets {
                 let output = default_output(&path, target);
-                match compile(&path, &check, target, &output, false) {
-                    Some(_) => ui::success("checked", program_for(&path, target)),
+                progress::start(format!("checking {}", program_name(&output)), &output);
+                let checked = compile(&path, &check, target, &output, false);
+                let took = progress::finish(checked.is_some());
+                match checked {
+                    Some(_) => {
+                        let took = took.map(|took| shown(&took)).unwrap_or_default();
+                        ui::success("checked", msg![program_for(&path, target), took]);
+                    }
                     None => ok = false,
                 }
             }
@@ -899,6 +922,22 @@ fn release_changelog(api: &ApiArgs, base: Option<&str>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// What `args` say to check for `target` with: its tests, with `test`.
+fn options(args: &CheckArgs, target: &Target, test: bool) -> Options {
+    let toolchain = Toolchain {
+        cc: args.cc.clone().unwrap_or_else(toolchain::c_compiler),
+        target: target.clone(),
+        library_dirs: args.library_dirs.clone(),
+        profiling: args.profile,
+    };
+    Options {
+        toolchain,
+        test,
+        no_cache: args.no_cache,
+        ..Options::default()
+    }
+}
+
 /// Loads and checks a program, writing whichever requested stages it gets to and
 /// printing its errors. `None` if there were any. Tokens and the AST are written even
 /// when later checks fail, which is when they're most useful. With `test`, the program is
@@ -916,17 +955,7 @@ fn compile(
         return None;
     }
 
-    let toolchain = Toolchain {
-        cc: args.cc.clone().unwrap_or_else(toolchain::c_compiler),
-        target: target.clone(),
-        library_dirs: args.library_dirs.clone(),
-        profiling: args.profile,
-    };
-    let options = Options {
-        toolchain,
-        test,
-        ..Options::default()
-    };
+    let options = options(args, target, test);
     // The standard library and the program's libraries as saved, unless it's the program, or
     // has errors of its own: then it's checked with the program, which says what they are
     // where they are.
@@ -1090,6 +1119,99 @@ fn report(path: &Path, failed: Failed) {
 /// Where a program's executable goes by default: in the build folder next to its
 /// `main.som`, named after it: `example/build/example` for the directory `example`,
 /// `.build/hello` for `hello.som`. Another system's go in `.build/<triple>/`.
+/// Builds the program or library at `path` for `target`, the program to `output` if it's
+/// given: whether it could.
+fn build_one(path: &Path, output: Option<&Path>, build: &BuildArgs, target: &Target) -> bool {
+    if is_library(path) {
+        return build_library(path, &build.check, target);
+    }
+    let output = output.map_or_else(|| default_output(path, target), Path::to_path_buf);
+    progress::start(format!("building {}", program_name(&output)), &output);
+    let built = compile(path, &build.check, target, &output, false)
+        .and_then(|checked| build_to(&checked, &output, build));
+    let took = progress::finish(built.is_some());
+    let Some(exe) = built else {
+        return false;
+    };
+    let took = took.map(|took| shown(&took)).unwrap_or_default();
+    ui::success("built", msg![message::path(exe.display()), took]);
+    target.os() != toolchain::Os::Web || page(&exe).is_some()
+}
+
+/// What there is to build at `path`: the program or library it is, or else those in the
+/// folders in it, the libraries first, as programs may use them. Not in a `.build`, or a
+/// folder hidden with a `.`; and not in a program or library, whose folders are its own.
+fn buildable(path: &Path) -> Vec<PathBuf> {
+    if !path.is_dir() || path.join(toolchain::MAIN_FILE).exists() || is_library(path) {
+        return match path.exists() {
+            true => vec![path.to_path_buf()],
+            false => Vec::new(),
+        };
+    }
+    let mut folders: Vec<PathBuf> = (std::fs::read_dir(path).into_iter().flatten().flatten())
+        .map(|entry| entry.path())
+        .filter(|p| p.is_dir() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
+        .collect();
+    folders.sort();
+    let (libraries, programs): (Vec<PathBuf>, Vec<PathBuf>) =
+        folders.iter().flat_map(|folder| buildable(folder)).partition(|p| is_library(p));
+    libraries.into_iter().chain(programs).collect()
+}
+
+/// Whether `path` is a library, rather than a program: a folder of `.som` files with no
+/// `main.som` to start at.
+fn is_library(path: &Path) -> bool {
+    let som = |entry: std::fs::DirEntry| entry.path().extension().is_some_and(|e| e == "som");
+    path.is_dir()
+        && !path.join(toolchain::MAIN_FILE).exists()
+        && std::fs::read_dir(path).is_ok_and(|mut entries| entries.any(|e| e.is_ok_and(som)))
+}
+
+/// Checks the library in `folder` after what it uses, and saves it in its own `.build`, for
+/// `target`: whether it could. Where there's nothing to check it after, it's checked as a
+/// program is, which says why.
+fn build_library(folder: &Path, args: &CheckArgs, target: &Target) -> bool {
+    let options = options(args, target, false);
+    let name = program_name(&folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf()));
+    let output = toolchain::build_dir(folder, target).join(&name);
+    progress::start(format!("building {name}"), &output);
+    let built = som_driver::Library::build(folder, &options);
+    let took = progress::finish(matches!(built, Some(som_driver::Built::Saved(_))));
+    match built {
+        Some(som_driver::Built::Saved(saved)) => {
+            let took = took.map(|took| shown(&took)).unwrap_or_default();
+            ui::success("built", msg![message::path(saved.display()), took]);
+            true
+        }
+        Some(som_driver::Built::Failed(failed)) => {
+            report(folder, failed);
+            false
+        }
+        Some(som_driver::Built::Unwritten(path, e)) => {
+            ui::error(msg!["could not write ", message::path(path.display()), format!(": {e}")]);
+            false
+        }
+        None => {
+            compile(folder, args, target, &output, false);
+            false
+        }
+    }
+}
+
+/// What a program built to `output` is called: `chip8`.
+fn program_name(output: &Path) -> String {
+    output.file_name().map_or("program".into(), |name| name.to_string_lossy().into_owned())
+}
+
+/// How long building took, to say after what it built: ` in 3.8 s (usually 3.6 s)`. How long each
+/// pass took is shown first, if it took much longer than usual.
+fn shown(took: &progress::Took) -> String {
+    if let Some(passes) = &took.passes {
+        eprint!("{passes}");
+    }
+    took.said()
+}
+
 fn default_output(path: &Path, target: &Target) -> PathBuf {
     let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let (root, name) = if canonical.is_dir() {
@@ -1211,11 +1333,14 @@ fn run(path: &Path, build: &BuildArgs, args: &[String], test: bool) -> ExitCode 
         return ExitCode::FAILURE;
     };
     let output = default_output(path, target);
+    progress::start(format!("building {}", program_name(&output)), &output);
     let Some(checked) = compile(path, &build.check, target, &output, test) else {
+        progress::finish(false);
         return ExitCode::FAILURE;
     };
     // Its tests print their results here, run by node.
     if target.os() == toolchain::Os::Web && !test {
+        progress::finish(true);
         return serve(&checked, &output, build, args);
     }
     let dir = std::env::temp_dir().join(format!("som-run-{}", std::process::id()));
@@ -1234,8 +1359,13 @@ fn run(path: &Path, build: &BuildArgs, args: &[String], test: bool) -> ExitCode 
 
 fn run_in(checked: &Checked, dir: &Path, build: &BuildArgs, args: &[String]) -> ExitCode {
     let Some(exe) = build_to(checked, &dir.join("program"), build) else {
+        progress::finish(false);
         return ExitCode::FAILURE;
     };
+    // Gone before the program says anything; still there if it took much longer than usual.
+    if let Some(took) = progress::finish(true) {
+        shown(&took);
+    }
     // Not last time's, if it ends before it writes this time's.
     let report = (checked.toolchain.profiling).then(|| som_driver::profile_report(checked, &exe));
     if let Some(report) = &report {

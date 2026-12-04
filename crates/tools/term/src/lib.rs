@@ -3,6 +3,7 @@
 //! pipe, the same without escape codes.
 
 pub mod diagnostic;
+pub mod live;
 pub mod style;
 pub mod table;
 pub mod text;

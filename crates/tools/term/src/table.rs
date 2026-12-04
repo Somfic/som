@@ -111,47 +111,53 @@ pub fn render(tables: &[Table], width: Option<usize>) -> String {
         let header = dim(row(&table.columns, &widths, &header).trim_end());
         let rows: Vec<String> =
             (table.rows.iter()).map(|cells| row(&table.columns, &widths, cells).trim_end().to_string()).collect();
-        let inner = inner.unwrap_or_else(|| {
-            (rows.iter())
-                .chain([&header])
-                .map(|row| self::width(row))
-                .chain([self::width(&table.title) + 2])
-                .max()
-                .unwrap_or(0)
-        });
-        let across = |n: usize| surface("─".repeat(n));
-        let title = match table.title.is_empty() {
-            true => String::new(),
-            false => format!(" {} ", table.title),
-        };
-        // The title on the left, a dash in from the corner.
-        let lead = usize::from(!title.is_empty());
-        let rule = (inner + 2).saturating_sub(self::width(&title) + lead);
-        let _ = writeln!(
-            out,
-            "\n{GUTTER}{}{}{title}{}{}",
-            surface("╭"),
-            across(lead),
-            across(rule),
-            surface("╮")
-        );
-        let line = |out: &mut String, row: &str| {
-            let row = clip(row, inner);
-            let pad = inner.saturating_sub(self::width(&row));
-            let _ = writeln!(out, "{GUTTER}{} {row}{} {}", surface("│"), " ".repeat(pad), surface("│"));
-        };
-        line(&mut out, &header);
         // The header apart from the rows.
-        if !rows.is_empty() {
-            let _ = writeln!(out, "{GUTTER}{}{}{}", surface("├"), across(inner + 2), surface("┤"));
-        }
-        for row in &rows {
-            line(&mut out, row);
-        }
-        let _ = writeln!(out, "{GUTTER}{}{}{}", surface("╰"), across(inner + 2), surface("╯"));
+        let parts = match rows.is_empty() {
+            true => vec![vec![header]],
+            false => vec![vec![header], rows],
+        };
+        out.push('\n');
+        out += &boxed(&table.title, &parts, "", width);
     }
     out
 }
+
+/// `parts`, each a run of lines, in a box with a line between each, as wide as `width` if
+/// there's one, or as its widest line: with `title` on the left of its top edge and `footer` on
+/// the left of its bottom edge, if they're not empty. Lines too wide for it are cut.
+pub fn boxed(title: &str, parts: &[Vec<String>], footer: &str, width: Option<usize>) -> String {
+    let inner = width.map(|width| width.saturating_sub(GUTTER.len() + BORDER)).unwrap_or_else(|| {
+        (parts.iter().flatten())
+            .map(|line| self::width(line))
+            .chain([self::width(title) + 2, self::width(footer) + 2])
+            .max()
+            .unwrap_or(0)
+    });
+    let across = |n: usize| surface("─".repeat(n));
+    // A title or footer on the left, a dash in from the corner.
+    let edge = |left: &str, said: &str, right: &str| {
+        let said = match said.is_empty() {
+            true => String::new(),
+            false => format!(" {} ", clip(said, inner.saturating_sub(2))),
+        };
+        let lead = usize::from(!said.is_empty());
+        let rule = (inner + 2).saturating_sub(self::width(&said) + lead);
+        format!("{GUTTER}{}{}{said}{}{}\n", surface(left), across(lead), across(rule), surface(right))
+    };
+    let mut out = edge("╭", title, "╮");
+    for (i, part) in parts.iter().enumerate() {
+        if i > 0 {
+            let _ = writeln!(out, "{GUTTER}{}{}{}", surface("├"), across(inner + 2), surface("┤"));
+        }
+        for line in part {
+            let line = clip(line, inner);
+            let pad = inner.saturating_sub(self::width(&line));
+            let _ = writeln!(out, "{GUTTER}{} {line}{} {}", surface("│"), " ".repeat(pad), surface("│"));
+        }
+    }
+    out + &edge("╰", footer, "╯")
+}
+
 
 /// How wide each column of each table is, in `width`, if there's one.
 fn layout(tables: &[Table], width: Option<usize>) -> HashMap<&'static str, usize> {
