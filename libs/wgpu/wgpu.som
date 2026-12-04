@@ -924,6 +924,7 @@ impl Gpu {
         // After what's recorded is sent: the texture written then.
         self.send();
         wgpu_queue_write_texture(self.queue, &to, pixels, (width * height * 4) as usize, &layout, &size);
+        @if PROFILING { som::profile::sent("textures", (width * height * 4) as usize); }
         let at = self.loaded;
         self.textures[at] = texture;
         self.views[at] = wgpu_texture_create_view(texture, &WHOLE_TEXTURE);
@@ -990,6 +991,7 @@ impl Gpu {
             }
             self.send();
             wgpu_queue_write_buffer(self.queue, self.storage_buffer(s.id), 0, s.items, s.size);
+            @if PROFILING { som::profile::sent("synced arrays", s.size as usize); }
             self.sent_versions[at] = s.version;
         }
     }
@@ -1131,6 +1133,7 @@ impl Gpu {
         // After what's recorded, which may read what it held before.
         self.send();
         wgpu_queue_write_buffer(self.queue, self.storage_buffer(buffer.id), 0, items as *, size);
+        @if PROFILING { som::profile::sent("buffers", size); }
     }
 
     /// Copies `buffer`'s items back into `into`, as many as fit: waiting for the GPU to
@@ -1156,6 +1159,7 @@ impl Gpu {
         memcpy(into as *, wgpu_buffer_get_const_mapped_range(staging, 0, size), size);
         wgpu_buffer_unmap(staging);
         wgpu_buffer_release(staging);
+        @if PROFILING { som::profile::read_back("buffers (waited for)", size); }
         // The GPU's done with all that was sent: a program on the GPU alone, without frames,
         // hears its passes' times here.
         @if PROFILING {
@@ -1191,6 +1195,7 @@ impl Gpu {
         if !self.finish_reading(reading.id as usize, into as *, count * size_of<T>()) {
             return false;
         }
+        @if PROFILING { som::profile::read_back("buffers (taken later)", count * size_of<T>()); }
         reading.taken = true;
         true
     }
@@ -1349,6 +1354,7 @@ impl Gpu {
     pub fn send(&mut self) {
         if self.ring_used > 0 {
             wgpu_queue_write_buffer(self.queue, self.ring, 0, self.ring_data.as_slice() as *, self.ring_used);
+            @if PROFILING { som::profile::sent("uniforms", self.ring_used); }
             self.ring_used = 0;
         }
         if !self.has_pending {
@@ -2181,6 +2187,7 @@ impl Gpu {
         };
         let index_buffer = wgpu_device_create_buffer(self.device, &index_descriptor);
         wgpu_queue_write_buffer(self.queue, index_buffer, 0, indices as *, index_bytes as usize);
+        @if PROFILING { som::profile::sent("meshes", (vertex_bytes + index_bytes) as usize); }
         Mesh { vertices: vertex_buffer, vertex_bytes, indices: index_buffer, index_count: indices.len as u32 }
     }
 }

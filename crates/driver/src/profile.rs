@@ -20,6 +20,21 @@ pub struct Profile {
     /// The call tree: each function as called by way of one path of calls, parents first.
     pub nodes: Vec<Node>,
     pub passes: Vec<Pass>,
+    /// What was copied to the GPU and back, by what it was.
+    pub transfers: Vec<Transfer>,
+}
+
+/// Bytes copied between the program and the GPU, of one kind, `buffers` or `uniforms`, by one
+/// call.
+#[derive(Debug)]
+pub struct Transfer {
+    pub what: String,
+    /// Read back from the GPU, rather than sent to it.
+    pub back: bool,
+    pub bytes: u64,
+    pub times: u64,
+    /// The call that copied them, into [`Profile::nodes`]: `None` outside any.
+    pub node: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -120,6 +135,13 @@ impl Profile {
                     name: fields.get(8)?.to_string(),
                     tallies: Vec::new(),
                 }),
+                "transfer" => profile.transfers.push(Transfer {
+                    back: n(1)? == 1,
+                    bytes: n(2)?,
+                    times: n(3)?,
+                    node: n(4)?.checked_sub(1).map(|p| p as usize),
+                    what: fields.get(5)?.to_string(),
+                }),
                 // `fn radiance main.som:150`, or `loop radiance main.som:160`: the shader's before.
                 "count" => {
                     let words: Vec<&str> = fields.get(2)?.split(' ').collect();
@@ -136,6 +158,8 @@ impl Profile {
                 _ => {}
             }
         }
+        let nodes = profile.nodes.len();
+        profile.transfers.retain(|t| t.node.is_none_or(|n| n < nodes));
         let valid = |&i: &usize| i < profile.functions.len();
         let parents_first = (profile.nodes.iter().enumerate())
             .all(|(i, node)| node.parent.is_none_or(|p| p < i) && valid(&node.function));

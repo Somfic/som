@@ -8,6 +8,18 @@ extern {
     fn som_profile_gpu_tallies(wgsl: cstr, tallies: *, at: u64);
     fn som_profile_frame_shown();
     fn som_profile_gpu_untimed(wgsl: cstr, threads: u64);
+    fn som_profile_transfer(what: cstr, back: u32, bytes: u64);
+}
+
+/// `bytes` of `what`, `"buffers"` or `"uniforms"`, copied to the GPU: the profile tells how
+/// much of each a frame.
+pub fn sent(what: cstr, bytes: usize) {
+    som_profile_transfer(what, 0, bytes as u64)
+}
+
+/// `bytes` of `what` copied back from the GPU.
+pub fn read_back(what: cstr, bytes: usize) {
+    som_profile_transfer(what, 1, bytes as u64)
 }
 
 /// A frame shown: the profile tells the GPU's passes per frame, and how long one took.

@@ -89,6 +89,8 @@ fn render(
     let mut passes: Vec<_> = profile.passes.iter().collect();
     passes.sort_by_key(|p| std::cmp::Reverse(took(p)));
     tables.extend(passes.iter().map(|p| shader(p, work, frames, line)));
+    tables.extend(copies(profile, false, frames));
+    tables.extend(copies(profile, true, frames));
     out += &som_term::table::render(&tables, width);
 
     // Whether the GPU is what the program waits on, or what waits.
@@ -137,6 +139,137 @@ fn render(
         );
     }
     out
+}
+
+/// What was copied to the GPU, or back from it if `back`, as the call tree is drawn: each call
+/// that copied, under the calls that led to it, by the bytes it and those it made copied, and
+/// what it copied itself. Of a frame, if it showed `frames` of them, as what's sent each frame
+/// is the cost.
+fn copies(profile: &Profile, back: bool, frames: Option<u64>) -> Option<Table> {
+    let copied: Vec<_> = profile.transfers.iter().filter(|t| t.back == back).collect();
+    let all: u64 = copied.iter().map(|t| t.bytes).sum();
+    if copied.is_empty() || all == 0 {
+        return None;
+    }
+    // A frame's, only if there's a copy or more each frame: what's copied once is in all.
+    let copies: u64 = copied.iter().map(|t| t.times).sum();
+    let frames = frames.filter(|&f| copies >= f);
+    let each = frames.unwrap_or(1).max(1);
+    // By call: what it and those under it copied, and what it copied itself, by kind.
+    let n = profile.nodes.len();
+    let mut under = vec![(0u64, 0u64); n];
+    let mut own: Vec<Vec<&str>> = vec![Vec::new(); n];
+    let mut own_bytes = vec![0u64; n];
+    let mut outside = (0u64, 0u64);
+    for t in &copied {
+        let Some(node) = t.node else {
+            outside.0 += t.bytes;
+            outside.1 += t.times;
+            continue;
+        };
+        own_bytes[node] += t.bytes;
+        if !own[node].contains(&t.what.as_str()) {
+            own[node].push(&t.what);
+        }
+        let mut at = Some(node);
+        while let Some(i) = at {
+            under[i].0 += t.bytes;
+            under[i].1 += t.times;
+            at = profile.nodes[i].parent;
+        }
+    }
+    let share = |bytes: u64| bytes as f64 / all as f64;
+    let shown = |&node: &usize| under[node].0 > 0 && share(under[node].0) >= SMALLEST_CALL;
+    let children = profile.children();
+    let stacked = |mut calls: Vec<usize>, prefix: &str| {
+        calls.sort_by_key(|&node| under[node].0);
+        (calls.iter().enumerate())
+            .map(|(i, &node)| (node, prefix.to_string(), i == 0))
+            .collect::<Vec<_>>()
+    };
+    let row = |bytes: u64, times: u64, own: u64, name: Cell, what: String, place: String| {
+        let (total, mine) = (share(bytes), share(own));
+        vec![
+            Cell::text(size(bytes / each)),
+            Cell::text(percent_in(total, heat(mine))),
+            bar_cell(total, mine),
+            Cell::text(per_frame(times, each)),
+            name,
+            Cell::text(dim(what)),
+            Cell::text(place),
+        ]
+    };
+    let mut rows = Vec::new();
+    let mut hidden = 0;
+    let (roots, small): (Vec<usize>, Vec<usize>) = profile.roots().into_iter().partition(shown);
+    hidden += small.iter().filter(|&&r| under[r].0 > 0).count();
+    let mut stack = stacked(roots, "");
+    while let Some((node, prefix, last)) = stack.pop() {
+        if rows.len() >= MOST_CALLS {
+            hidden += 1;
+            continue;
+        }
+        let depth = prefix.chars().count() / 3;
+        let parent = profile.nodes[node].parent;
+        let branch = match (parent, last) {
+            (None, _) => "",
+            (Some(_), true) => "└─ ",
+            (Some(_), false) => "├─ ",
+        };
+        let f = &profile.functions[profile.nodes[node].function];
+        let (bytes, times) = under[node];
+        let name = name_cell(&format!("{prefix}{branch}"), &f.name, heat(share(own_bytes[node])));
+        rows.push(row(bytes, times, own_bytes[node], name, own[node].join(", "), place_of(f)));
+        let below = match (parent, depth >= DEEPEST) {
+            (None, _) | (_, true) => prefix.clone(),
+            (Some(_), false) => format!("{prefix}{}", if last { "   " } else { "│  " }),
+        };
+        let (next, small): (Vec<usize>, Vec<usize>) = children[node].iter().copied().partition(shown);
+        hidden += small.iter().filter(|&&c| under[c].0 > 0).count();
+        stack.extend(stacked(next, &below));
+    }
+    if outside.0 > 0 {
+        let name = Cell::text(dim("outside any call"));
+        rows.push(row(outside.0, outside.1, outside.0, name, String::new(), String::new()));
+    }
+    if hidden > 0 {
+        rows.push(more(format!("and {hidden} more calls, each under {}% of it", SMALLEST_CALL * 100.0)));
+    }
+    let of = if frames.is_some() { "a frame" } else { "in all" };
+    Some(Table {
+        title: heading(if back { "read back from the GPU" } else { "sent to the GPU" }),
+        columns: vec![
+            first(of),
+            share_column(),
+            bar_column(),
+            Column::new("copies", "copies", Align::Right).min(8),
+            names("name", "call tree"),
+            Column::new("what", "", Align::Left),
+            Column::new("place", "", Align::Left),
+        ],
+        rows,
+    })
+}
+
+/// `bytes` as a size to read: `12.3 MB`.
+fn size(bytes: u64) -> String {
+    let b = bytes as f64;
+    match b {
+        b if b >= 1e9 => format!("{:.2} GB", b / 1e9),
+        b if b >= 1e6 => format!("{:.2} MB", b / 1e6),
+        b if b >= 1e3 => format!("{:.1} kB", b / 1e3),
+        b => format!("{b:.0} B"),
+    }
+}
+
+/// `count` copies over `each` frames: whole where it's whole, and under one a frame as a share.
+fn per_frame(count: u64, each: u64) -> String {
+    let per = count as f64 / each as f64;
+    match per {
+        per if per.fract() == 0.0 => format!("{per:.0}"),
+        per if per < 0.1 => format!("{per:.3}"),
+        per => format!("{per:.1}"),
+    }
 }
 
 /// The column every table starts with: its time, or how many times.

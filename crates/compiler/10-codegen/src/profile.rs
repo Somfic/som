@@ -235,6 +235,44 @@ void som_profile_gpu_untimed(uint8_t* wgsl, uint64_t threads) {
     som_profile_passes[at].all_threads += threads;
 }
 
+/// Bytes copied between the program and the GPU: by what they were, `buffers` or `uniforms`,
+/// sent or read back, and the call that copied them, a node of the call tree. Each kind is
+/// named by a string that lives as long as the program.
+typedef struct { const char* what; uint32_t back, node; uint64_t bytes, times; } som_profile_transfer_kind;
+#define SOM_PROFILE_MAX_TRANSFERS 256
+static som_profile_transfer_kind som_profile_transfers[SOM_PROFILE_MAX_TRANSFERS];
+static uint32_t som_profile_transfer_count;
+
+/// `bytes` of `what` copied to the GPU, or back from it if `back`, by the call that called
+/// `som::profile::sent` or `read_back`, which call this.
+void som_profile_transfer(uint8_t* what, uint32_t back, uint64_t bytes) {
+    const char* name = (const char*)what;
+    uint32_t depth = som_profile_depth < SOM_PROFILE_MAX_DEPTH ? som_profile_depth : SOM_PROFILE_MAX_DEPTH;
+    uint32_t node = depth > 1 ? som_profile_stack[depth - 2].node : 0;
+    uint32_t at = 0;
+    for (; at < som_profile_transfer_count; at++) {
+        som_profile_transfer_kind* k = &som_profile_transfers[at];
+        if (k->back != back || k->node != node) continue;
+        unsigned long i = 0;
+        while (k->what[i] && k->what[i] == name[i]) i++;
+        if (k->what[i] == name[i]) break;
+    }
+    if (at == som_profile_transfer_count) {
+        if (at >= SOM_PROFILE_MAX_TRANSFERS) return;
+        som_profile_transfers[som_profile_transfer_count++] = (som_profile_transfer_kind){ name, back, node, 0, 0 };
+    }
+    som_profile_transfers[at].bytes += bytes;
+    som_profile_transfers[at].times++;
+}
+
+/// `bytes` as a size to read: `12.3 MB`.
+static void som_profile_size(char* into, unsigned long room, double bytes) {
+    if (bytes >= 1e9) som_profile_snprintf(into, room, "%.2f GB", bytes / 1e9);
+    else if (bytes >= 1e6) som_profile_snprintf(into, room, "%.2f MB", bytes / 1e6);
+    else if (bytes >= 1e3) som_profile_snprintf(into, room, "%.1f kB", bytes / 1e3);
+    else som_profile_snprintf(into, room, "%.0f B", bytes);
+}
+
 /// What the shader whose WGSL is `wgsl` counted since it last said, from `tallies[at]` on:
 /// the calls and loops it ran, each counter's said at the top of its WGSL, a line for each,
 /// `// count: fn radiance main.som:150`.
@@ -361,6 +399,12 @@ static int som_profile_write_report(const char* path, uint64_t whole, uint64_t t
             (unsigned long long)n->total);
         som_profile_fputs(line, file);
     }
+    for (uint32_t i = 0; i < som_profile_transfer_count; i++) {
+        som_profile_transfer_kind* k = &som_profile_transfers[i];
+        som_profile_snprintf(line, sizeof line, "transfer\t%u\t%llu\t%llu\t%u\t%s\n", k->back,
+            (unsigned long long)k->bytes, (unsigned long long)k->times, k->node, k->what);
+        som_profile_fputs(line, file);
+    }
     for (uint32_t i = 0; i < som_profile_pass_count; i++) {
         som_profile_pass* p = &som_profile_passes[i];
         som_profile_snprintf(line, sizeof line, "gpu\t%llu\t%llu\t%llu\t%llu\t%llu\t%s\t%s\t",
@@ -440,6 +484,22 @@ static void som_profile_report(void) {
             som_profile_snprintf(line, sizeof line, "%11.2f %10.3f %12llu  %s\n",
                 p->total / 1e6, p->passes ? p->total / 1e6 / p->passes : 0.0,
                 (unsigned long long)p->passes, p->name);
+            som_profile_print(line);
+        }
+    }
+    if (som_profile_transfer_count > 0) {
+        // Per frame, if it showed them, as that's what's sent again and again.
+        uint64_t frames = som_profile_frames > 1 ? som_profile_frames : 1;
+        som_profile_print(som_profile_frames > 1
+            ? "\n   per frame      times  copied\n" : "\n      bytes      times  copied\n");
+        for (uint32_t i = 0; i < som_profile_transfer_count; i++) {
+            som_profile_transfer_kind* k = &som_profile_transfers[i];
+            char size[32];
+            som_profile_size(size, sizeof size, (double)k->bytes / frames);
+            uint32_t site = som_profile_nodes[k->node].site;
+            const char* by = k->node ? som_profile_names[site] : "the program";
+            som_profile_snprintf(line, sizeof line, "%11s %10.1f  %s %s, by %s\n", size,
+                (double)k->times / frames, k->back ? "back from the GPU:" : "to the GPU:", k->what, by);
             som_profile_print(line);
         }
     }
