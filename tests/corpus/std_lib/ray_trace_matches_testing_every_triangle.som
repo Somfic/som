@@ -46,6 +46,13 @@ fn random_ray(random: &mut Random, i: u32) -> ray::Ray {
     ray::Ray::new(origin, dir)
 }
 
+/// `from` over the start of `into`.
+fn copy<T: Copy>(into: &mut [T], from: &[T]) {
+    for i in 0..from.len {
+        if i < into.len { into[i] = from[i]; }
+    }
+}
+
 fn main() -> i32 {
     let mut random = Random::new(7);
     let mesh = soup(&mut random, 2000);
@@ -76,8 +83,17 @@ fn main() -> i32 {
     let left = Mat4::translation(vec3(-1.5, 0.0, 0.0));
     let right = Mat4::translation(vec3(1.5, 0.0, 0.0)) * Mat4::rotation_y(0.7) * Mat4::scaling(vec3(0.5));
     scene.place(shape, left, 10);
+    scene.build();
+    // Laid out with room for more placed, then only the scene's own tree copied over its
+    // start once the second is placed, as each frame does on the GPU.
+    let mut roomy = scene.packed_with_room(4);
     scene.place(shape, right, 20);
     scene.build();
+    if !scene.fits(4) || scene.fits(1) { return 15; }
+    let top = scene.top(4);
+    copy(roomy.nodes.as_slice_mut(), top.nodes.as_slice());
+    copy(roomy.order.as_slice_mut(), top.order.as_slice());
+    copy(roomy.placed.as_slice_mut(), top.placed.as_slice());
     let packed = scene.packed();
     let mesh = scene.meshes.get(0) else return 6;
     let undo_left = Mat4::translation(vec3(1.5, 0.0, 0.0));
@@ -99,6 +115,7 @@ fn main() -> i32 {
         // Laid out for the GPU, and traced by the code the GPU runs.
         if !same(packed.trace(ray), got) { return 12; }
         if packed.blocked(ray) != (got != none) { return 13; }
+        if !same(roomy.trace(ray), got) || roomy.blocked(ray) != (got != none) { return 16; }
     }
     if placed_hits < 300 { return 10; }
 

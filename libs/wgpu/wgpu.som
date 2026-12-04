@@ -1085,7 +1085,7 @@ impl Gpu {
     /// `scene`, laid out for the GPU and copied onto it, for shaders and kernels to trace rays
     /// through: `traced.trace(ray)`. Its tree built first, `scene.build()`.
     pub fn upload(&mut self, scene: &ray::Scene) -> ray::Traced {
-        let packed = scene.packed();
+        let packed = scene.packed_with_room(scene.room());
         ray::Traced {
             nodes: self.upload(packed.nodes.as_slice()),
             order: self.upload(packed.order.as_slice()),
@@ -1097,8 +1097,17 @@ impl Gpu {
     /// Copies `scene` into `traced` again, once what's placed has moved and its tree is built
     /// again: each frame, for a scene that moves. A buffer it no longer fits is made bigger, in
     /// the same place, so what traces it goes on reading it.
+    /// Only the scene's own tree is copied while the meshes are the same and what's placed fits
+    /// the room it was laid out with.
     pub fn write(&mut self, traced: &mut ray::Traced, scene: &ray::Scene) {
-        let packed = scene.packed();
+        if traced.takes_top(scene) {
+            let top = scene.top(traced.room());
+            self.write(&mut traced.nodes, top.nodes.as_slice());
+            self.write(&mut traced.order, top.order.as_slice());
+            self.write(&mut traced.placed, top.placed.as_slice());
+            return;
+        }
+        let packed = scene.packed_with_room(scene.room());
         self.write_growing(&mut traced.nodes, packed.nodes.as_slice());
         self.write_growing(&mut traced.order, packed.order.as_slice());
         self.write_growing(&mut traced.placed, packed.placed.as_slice());
