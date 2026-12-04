@@ -24,10 +24,21 @@ pub @const FAR: f32 = 1.0e30;
 /// How many slices of a box splitting it looks at, to find where to split.
 @const BINS = 12;
 
-/// How deep a tree goes, at most: the walk keeps a stack this deep. Splitting by the best place
-/// stops halfway there, and from then on splits in half by count, which takes 32 more levels
-/// at most for up to 2^32 items.
-@const DEPTH = 64;
+/// How many boxes a walk can put off, the size of its stack: a tree is never deeper than one
+/// less, which is room enough for any number of items a `u32` counts. On the GPU a bigger stack
+/// is slower to keep, by far: 64 took three times as long as 16 to trace a frame.
+@const DEPTH = 32;
+
+/// How many times `n` items are halved, by count, before each half fits a leaf.
+fn halvings(n: usize) -> usize {
+    let mut levels: usize = 0;
+    let mut left = n;
+    while left > LEAF {
+        left = (left + 1) / 2;
+        levels += 1;
+    }
+    levels
+}
 
 /// A ray: from `origin` along `dir`, from `near` to `far` along it, counted in lengths of `dir`.
 pub struct Ray {
@@ -221,7 +232,10 @@ impl Tree {
             // Their middles are all at one point: no split tells them apart.
             return;
         }
-        let mut middle = if depth < DEPTH / 2 { self.best_split(boxes, centres, start, end, axis, middles) } else { none };
+        // Split by the best place while that leaves room to halve what's left, however
+        // lopsided it is: then the tree is never deeper than `DEPTH - 1`.
+        let roomy = depth + 1 + halvings(end - start) < DEPTH;
+        let mut middle = if roomy { self.best_split(boxes, centres, start, end, axis, middles) } else { none };
         if middle == none {
             middle = self.halve(centres, start, end, axis);
         }
@@ -268,14 +282,14 @@ impl Tree {
 
         // The place where both sides together take the least, split after bin `best`.
         let mut best: usize? = none;
-        let mut least = FAR;
+        let mut least: f32 = 0.0;
         size = Bounds::empty();
         count = 0;
         for b in 0..BINS - 1 {
             size = size.join(sizes[b]);
             count += counts[b];
             let work = size.area * count as f32 + after[b + 1];
-            if count > 0 && count < end - start && work < least {
+            if count > 0 && count < end - start && (best == none || work < least) {
                 least = work;
                 best = b;
             }
@@ -377,7 +391,7 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?>(tree: &S, root: u32, ray: Ray
             let b = enters(tree, second, ray, inverse, far);
             if a && b {
                 let (near, further) = if a <= b { (first, second) } else { (second, first) };
-                // Never full: the tree is never deeper than the stack.
+                // Never full: the tree is less deep than the stack.
                 if waiting < DEPTH {
                     stack[waiting] = further;
                     waiting += 1;

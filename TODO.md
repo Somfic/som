@@ -101,6 +101,7 @@ Rust users hit these first; give them the same treatment as `const` → `@const`
 - [ ] Identical errors aren't collapsed (7× `const` → `@const`).
 - [ ] The "expected a type" list says `str`; the type is `string` everywhere else.
 - [ ] Bounds proof can't see that a string literal's length is known (`let s = "abc"; s[1]`).
+- [ ] `first += mesh.triangles` (a `u32` plus a `usize`) suggests `(first += mesh.triangles) as u32`, a cast of the assignment: it should suggest `first += mesh.triangles as u32`.
 
 ### Ergonomics
 
@@ -206,6 +207,18 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
 
 - [ ] **Web shaders may be invalid after `append to a string in place`.** Built with that change (then uncommitted), every web build's shader failed in Chrome: "Invalid ShaderModule", with an empty log, `example/life` too; built without it, the same programs ran. Check that WGSL text made by appending is whole.
 - [ ] `Gpu` draws a closure over the whole window, `gpu.fullscreen(closure)`, with nothing to keep; over part of it, or a `@fragment` function with a struct of uniforms, still needs a `Shader` and `shader.draw(&mut gpu, …)`. A `gpu.draw(x, y, width, height, closure)` would make those as simple.
+
+### Sending only what changed (2026-12-04)
+
+- [ ] `gpu.write_at(buffer, offset, items)`: copy `items` into a buffer from item `offset`, not
+  only from its start. Then any program can keep data that doesn't change at fixed places and
+  re-send only the part that does, as `ray::Traced` does: a scene's own tree goes in room kept
+  ahead of the meshes, and `gpu.write(&mut traced, &scene)` re-sends only that each frame
+  (384 kB down to 0.9 kB).
+- [ ] Have a data structure do it on its own: `gpu::Synced` sends the whole array whenever its
+  `version` changed. Have it, or a growable `gpu::Mirrored<T>` like a `List`, note which items
+  changed since the last send (a range, or a few) and send only those through `write_at`.
+  A `ray::Scene` could then keep its meshes' part as it is and send only the top.
 
 ## Errors (2026-11-24, see docs/errors.md)
 

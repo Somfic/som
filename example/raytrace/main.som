@@ -161,15 +161,7 @@ fn main() {
     gpu.read(&picture, seen.as_slice_mut())
     check(&seen, &scene)
 
-    let mut frames = 0
-    let mut start = 0.0
     while gpu.frame() {
-        frames += 1
-        if frames == 20 { start = gpu.time() }
-        if frames == 120 {
-            println("bench: {(gpu.time() - start) * 1000.0 / 100.0} ms a frame")
-            break
-        }
         place(&mut scene, gpu.time(), meshes)
         gpu.write(&mut traced, &scene)
         gpu.fullscreen((frag) => {

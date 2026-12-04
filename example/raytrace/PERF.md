@@ -13,3 +13,4 @@ Each optimisation's effect on `example/raytrace`: a 1280 × 720 window, 6402 tri
 | baseline: structurer fix, no switch    | 67–72 ms | 98.3 ms  | 383.8 kB  | 57.8                           |
 | `Matrix` ops as WGSL `matCxR<f32>`    | 62–64 ms | 71.9 ms  | 383.8 kB  | 0                              |
 | scene tree only re-sent each frame     | 63–64 ms | 71.3 ms  | 0.9 kB    | 0                              |
+| stack 64 → 32, depth kept by the build | 24–26 ms | 58.9 ms  | 0.9 kB    | 0                              |

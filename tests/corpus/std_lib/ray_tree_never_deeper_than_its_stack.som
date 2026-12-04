@@ -1,0 +1,44 @@
+// expect: exit 0
+
+/// A tree of cubes, each smaller than the last and nearer the corner, which splitting by the
+/// best place peels off one at a time, biggest first, is still less deep than a walk's stack,
+/// 32: past a point it's halved instead. And walking it finds the nearest cube.
+use som::gpu::ray
+
+/// How deep the tree goes under node `at`: 0 for a leaf.
+fn depth(tree: &ray::Tree, at: usize) -> usize {
+    let node = tree.nodes.get(at) else return 0
+    if node.is_leaf { return 0 }
+    let first = depth(tree, at + 1)
+    let second = depth(tree, node.start as usize)
+    1 + first.max(second)
+}
+
+fn main() -> i32 {
+    let mut boxes: List<ray::Bounds> = List::empty()
+    let mut x: f32 = 1.0
+    for i in 0..150 {
+        boxes.push(ray::Bounds::empty().grow(vec3(x)).grow(vec3(x * 2.0)))
+        x = x / 1.5
+    }
+    let tree = ray::Tree::build(boxes.as_slice())
+    let deep = depth(&tree, 0)
+    if deep >= 32 { return 1 }
+    // Lopsided all the same: deeper than halving alone would go.
+    if deep < 20 { return 2 }
+
+    // Along x into each cube, above the next smaller one and below the next bigger: the
+    // nearest is that cube.
+    for i in 0..150 {
+        let b = boxes.get(i) else return 3
+        let size = b.high.x - b.low.x
+        let ray = ray::Ray::new(vec3(b.low.x - 0.25 * size, b.low.x * 1.4, b.low.x * 1.4), vec3(1.0, 0.0, 0.0))
+        let hit = tree.walk(ray, (item, far) => {
+            let b = boxes.get(item as usize) else return none
+            let t = b.entered(ray, ray::inverse(ray.dir), far) else return none
+            ray::Hit { t, placed: 0, tag: item, triangle: item, weights: vec2(0.0), front: true }
+        }) else return 4
+        if hit.tag != i as u32 { return 5 }
+    }
+    0
+}
