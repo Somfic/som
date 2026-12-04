@@ -364,7 +364,8 @@ impl Nodes for Tree {
 /// any box further than the nearest hit.
 pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?>(tree: &S, root: u32, ray: Ray, meet: F) -> Hit? {
     let inverse = inverse(ray.dir);
-    if !entered_root(tree, root, ray, inverse) {
+    let mut node = tree.node(root) else return none;
+    if !entered_root(node, ray, inverse) {
         return none;
     }
     let mut best: Hit? = none;
@@ -372,9 +373,10 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?>(tree: &S, root: u32, ray: Ray
     // The boxes still to go into: the further of each two, put off.
     let mut stack: [u32; DEPTH] = [0; DEPTH];
     let mut waiting: usize = 0;
+    // Each node is read once: a branch reads both its boxes, and goes on with the one it goes
+    // into, as it is.
     let mut at = root;
     loop {
-        let node = tree.node(at) else break;
         if node.is_leaf {
             for i in node.start..node.start + node.count {
                 let item = tree.item(i) else break;
@@ -387,40 +389,53 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?>(tree: &S, root: u32, ray: Ray
         } else {
             let first = at + 1;
             let second = node.start;
-            let a = enters(tree, first, ray, inverse, far);
-            let b = enters(tree, second, ray, inverse, far);
+            let left = tree.node(first) else break;
+            let right = tree.node(second) else break;
+            let a = left.bounds.entered(ray, inverse, far);
+            let b = right.bounds.entered(ray, inverse, far);
             if a && b {
-                let (near, further) = if a <= b { (first, second) } else { (second, first) };
+                let further = if a <= b { second } else { first };
                 // Never full: the tree is less deep than the stack.
                 if waiting < DEPTH {
                     stack[waiting] = further;
                     waiting += 1;
                 }
-                at = near;
+                if a <= b {
+                    at = first;
+                    node = left;
+                } else {
+                    at = second;
+                    node = right;
+                }
                 continue;
             }
             if a {
                 at = first;
+                node = left;
                 continue;
             }
             if b {
                 at = second;
+                node = right;
                 continue;
             }
         }
         // The next box put off that's still nearer than the nearest hit.
-        let mut next: u32? = none;
+        let mut found = false;
         while waiting > 0 {
             waiting -= 1;
             if waiting < DEPTH {
                 let waited = stack[waiting];
-                if enters(tree, waited, ray, inverse, far) {
-                    next = waited;
+                let next = tree.node(waited) else break;
+                if next.bounds.entered(ray, inverse, far) {
+                    at = waited;
+                    node = next;
+                    found = true;
                     break;
                 }
             }
         }
-        at = next else break;
+        if !found { break; }
     }
     best
 }
@@ -430,48 +445,55 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?>(tree: &S, root: u32, ray: Ray
 /// meets, so it's cheaper than `walk`: for a shadow, whether anything's in the way.
 pub fn any<S: Nodes, F: fn(&S, u32) -> bool>(tree: &S, root: u32, ray: Ray, meets: F) -> bool {
     let inverse = inverse(ray.dir);
+    let mut node = tree.node(root) else return false;
+    if !entered_root(node, ray, inverse) {
+        return false;
+    }
+    // As `walk` goes, into either box first, as any item met will do.
     let mut stack: [u32; DEPTH] = [0; DEPTH];
     let mut waiting: usize = 0;
-    if entered_root(tree, root, ray, inverse) {
-        stack[0] = root;
-        waiting = 1;
-    }
-    while waiting > 0 {
-        waiting -= 1;
-        if waiting >= DEPTH { break; }
-        let at = stack[waiting];
-        let node = tree.node(at) else break;
+    let mut at = root;
+    loop {
         if node.is_leaf {
             for i in node.start..node.start + node.count {
                 let item = tree.item(i) else break;
                 if meets(tree, item) { return true; }
             }
         } else {
-            if enters(tree, at + 1, ray, inverse, ray.far) && waiting < DEPTH {
-                stack[waiting] = at + 1;
-                waiting += 1;
+            let first = at + 1;
+            let second = node.start;
+            let left = tree.node(first) else break;
+            let right = tree.node(second) else break;
+            let a = left.bounds.entered(ray, inverse, ray.far) != none;
+            let b = right.bounds.entered(ray, inverse, ray.far) != none;
+            if a {
+                if b && waiting < DEPTH {
+                    stack[waiting] = second;
+                    waiting += 1;
+                }
+                at = first;
+                node = left;
+                continue;
             }
-            if enters(tree, node.start, ray, inverse, ray.far) && waiting < DEPTH {
-                stack[waiting] = node.start;
-                waiting += 1;
+            if b {
+                at = second;
+                node = right;
+                continue;
             }
         }
+        // Boxes put off were gone into when they were put off: nothing nearer has changed that.
+        if waiting == 0 { break; }
+        waiting -= 1;
+        if waiting >= DEPTH { break; }
+        at = stack[waiting];
+        node = tree.node(at) else break;
     }
     false
 }
 
-/// Whether `ray` goes into the box around a whole tree. An empty one, from `FAR` down to
+/// Whether `ray` goes into `root`, the box around a whole tree. An empty one, from `FAR` down to
 /// `-FAR`, isn't gone into, though the slab test says it is. The boxes under it hold something.
-fn entered_root<S: Nodes>(tree: &S, root: u32, ray: Ray, inverse: Vec3) -> bool {
-    let node = tree.node(root) else return false;
-    node.low.x <= node.high.x && node.bounds.entered(ray, inverse, ray.far) != none
-}
-
-/// Where `ray` goes into node `at`'s box, if it does before `far`.
-fn enters<S: Nodes>(tree: &S, at: u32, ray: Ray, inverse: Vec3, far: f32) -> f32? {
-    let node = tree.node(at) else return none;
-    node.bounds.entered(ray, inverse, far)
-}
+fn entered_root(root: Node, ray: Ray, inverse: Vec3) -> bool = root.low.x <= root.high.x && root.bounds.entered(ray, inverse, ray.far) != none;
 
 /// A shape's triangles, and the tree over them.
 pub struct Mesh {

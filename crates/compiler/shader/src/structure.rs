@@ -329,8 +329,10 @@ impl Graph {
             }
             // Several `break`s, each going through blocks of its own to the same block after
             // the loop, `let v = f() else break; … if done { break }`: those blocks are the
-            // loop's, and the one they all reach its way out.
-            if exits.len() > 1 {
+            // loop's, and the one they all reach its way out. A `return` from inside, a dead
+            // end, isn't one of them: it's written where it is.
+            let breaks: Vec<usize> = exits.iter().copied().filter(|&e| !dead[e]).collect();
+            if breaks.len() > 1 {
                 let landing = |e: usize| -> (usize, Vec<usize>) {
                     let mut run = Vec::new();
                     let mut at = e;
@@ -341,7 +343,7 @@ impl Graph {
                     }
                     (at, run)
                 };
-                let landings: Vec<(usize, Vec<usize>)> = exits.iter().map(|&e| landing(e)).collect();
+                let landings: Vec<(usize, Vec<usize>)> = breaks.iter().map(|&e| landing(e)).collect();
                 let target = landings[0].0;
                 if !body.contains(&target) && landings.iter().all(|(t, _)| *t == target) {
                     for (_, run) in landings {
@@ -410,11 +412,17 @@ impl Graph {
                 let living: HashSet<usize> = (exits.iter().copied())
                     .filter(|&e| !dead[e] && !only_returns(e, &body))
                     .collect();
+                // All of them return: the header's is the way out, `for … { … return x; } y`;
+                // or, in a `loop` with none, the one more than a dead end leads to, where its
+                // `break`s land, `loop { … break … } return false`.
+                let own: HashSet<usize> = (exits.iter().copied())
+                    .filter(|e| succs[header].contains(e))
+                    .take(1)
+                    .collect();
+                let shared: HashSet<usize> = (exits.iter().copied()).filter(|&e| !dead[e]).collect();
                 exits = match living.len() {
-                    0 => (exits.iter().copied())
-                        .filter(|e| succs[header].contains(e))
-                        .take(1)
-                        .collect(),
+                    0 if own.is_empty() && shared.len() == 1 => shared,
+                    0 => own,
                     _ => living,
                 };
             }
@@ -518,8 +526,11 @@ impl Graph {
         let ipdom = (0..n)
             .map(|b| {
                 let merge = all[b].or(living[b]);
-                // A header's other side is the loop's way out: laid out as it was.
-                let Some(header) = innermost[b].filter(|&h| h != b) else {
+                // A header's other side is the loop's way out, `while go { … }`: laid out as it
+                // was. Unless both stay in the loop, `loop { if leaf { … } else { … } … }`: then
+                // it's a branch like any other in it.
+                let stays = |h: usize| succs[b].iter().all(|s| loops[&h].body.contains(s));
+                let Some(header) = innermost[b].filter(|&h| h != b || stays(h)) else {
                     return merge;
                 };
                 let body = &loops[&header].body;
