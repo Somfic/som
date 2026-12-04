@@ -1,8 +1,8 @@
 // expect: exit 0
 
-/// `@fact .count <= .limit`: known at the start of each method, and proven where one
+/// `@contract .count <= .limit`: known at the start of each method, and proven where one
 /// changing it ends, here through an `if` that only adds while there's room.
-@fact .count <= .limit
+@contract .count <= .limit
 struct Counter { count: i32, limit: i32 }
 
 impl Counter {

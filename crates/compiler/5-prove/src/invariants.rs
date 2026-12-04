@@ -1,4 +1,4 @@
-//! `@fact .len <= .mem.capacity` above a struct: known of every one given, and checked
+//! `@contract .len <= .mem.capacity` above a struct: known of every one given, and checked
 //! where one is made and at the end of each method that changes one.
 
 use som_ast::{Expr, Func, Id, Pattern, PatternFields, Struct};
@@ -9,7 +9,7 @@ use crate::facts::{Cond, Value};
 use crate::{Place, ProveError, Prover};
 
 impl Prover<'_> {
-    /// The properties `@fact` makes of the struct `ty` is, or refers to: `@fact0`, … .
+    /// The properties `@contract` makes of the struct `ty` is, or refers to: `@contract0`, … .
     fn invariants_of(&self, mut ty: TypeId) -> Vec<Id<Func>> {
         while let Ty::Ref { to, .. } = *self.typed.ty(ty) {
             ty = to;
@@ -19,7 +19,7 @@ impl Prover<'_> {
         };
         let mut found = Vec::new();
         loop {
-            let name = format!("{}{}", som_lang::Builtin::Fact.name(), found.len());
+            let name = format!("{}{}", som_lang::Builtin::Contract.name(), found.len());
             let Some(&def) = self.names.props(owner, &name).first() else {
                 return found;
             };
@@ -116,7 +116,7 @@ impl Prover<'_> {
         }
     }
 
-    /// Where `func`, a method changing its `self`, ends, at `span`: its `@fact`s have to
+    /// Where `func`, a method changing its `self`, ends, at `span`: its `@contract`s have to
     /// hold again.
     pub(crate) fn check_invariants_at_end(&mut self, func: Id<Func>, span: &som_base::Span) {
         if !self.takes_mut_self(func) {
@@ -137,7 +137,7 @@ impl Prover<'_> {
         }
     }
 
-    /// `List { mem, len: 0 }`: its `@fact`s have to hold of what it's made with.
+    /// `List { mem, len: 0 }`: its `@contract`s have to hold of what it's made with.
     pub(crate) fn check_invariants_made(&mut self, made: Id<Expr>, root: DefId) {
         let invariants = self.invariants_of(self.typed.expr(made));
         if invariants.is_empty() {
@@ -173,7 +173,7 @@ impl Prover<'_> {
 }
 
 impl Prover<'_> {
-    /// `@fact .register < 16` above variant `index` of enum `strukt`: its functions, taking
+    /// `@contract .register < 16` above variant `index` of enum `strukt`: its functions, taking
     /// the variant's fields.
     fn variant_facts(&self, strukt: Id<Struct>, index: usize) -> Vec<Id<Func>> {
         let variant = &self.ast.structs[strukt].variants()[index];
@@ -199,7 +199,7 @@ impl Prover<'_> {
         Some(self.cond(body, true, &through))
     }
 
-    /// `Op::Set(byte & 0xF, value)`, or `Op::Set(register: r, value: v)`: the `@fact`s
+    /// `Op::Set(byte & 0xF, value)`, or `Op::Set(register: r, value: v)`: the `@contract`s
     /// above the variant have to hold of what it's made with.
     pub(crate) fn check_variant_facts_made(&mut self, made: Id<Expr>) {
         let Some(def) = self.names.expr(made) else {
@@ -247,7 +247,7 @@ impl Prover<'_> {
         self.facts.forget_since(mark);
     }
 
-    /// In the arm of a match on `scrutinee` whose pattern is `pattern`: what the `@fact`s
+    /// In the arm of a match on `scrutinee` whose pattern is `pattern`: what the `@contract`s
     /// above its variant say of what it binds, `Set(register, value)`'s `register`.
     pub(crate) fn assume_variant_facts(&mut self, scrutinee: Id<Expr>, pattern: Id<Pattern>) {
         let Pattern::Variant { path, fields } = &self.ast.patterns[pattern] else {

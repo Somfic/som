@@ -251,7 +251,7 @@ fn keyword_before(at: &Span, keyword: &str) -> Option<Span> {
 
 fn items(ast: &Ast, names: &Names, used: &HashSet<DefId>, found: &mut Vec<Unused>) {
     let mut add = |kind, name: &som_ast::Ident| {
-        // Not what the compiler wrote, like the method an invariant `@fact` becomes.
+        // Not what the compiler wrote, like the method an invariant `@contract` becomes.
         if *name.span.get_text() != *name.name {
             return;
         }

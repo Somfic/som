@@ -3,7 +3,7 @@
 /// What's always so of a struct is known of one a match arm binds: `register.index` is
 /// below 16, so it can index an array of 16. `byte & 0xF` is from 0 to 15, so making one
 /// with it keeps the fact.
-@fact .index < 16
+@contract .index < 16
 struct Register { index: u8 }
 
 enum Op {

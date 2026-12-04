@@ -1,6 +1,6 @@
 //! `som api`: what a program or library lets others use, one line each, with what each
 //! function giving a `T!` fails with spelled out, worked out or not, and what it
-//! `@require`s, `@fact`s and `@effect`s. Kept next to the code, a change to it shows in
+//! `@require`s, `@contract`s and `@effect`s. Kept next to the code, a change to it shows in
 //! review, even one made deep inside that no signature shows.
 
 use som_ast::{
@@ -273,7 +273,7 @@ fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>) -> String {
         line.push_str(&format!(" @require {}", where_text(ast, w)));
     }
     for w in &func.ensures {
-        line.push_str(&format!(" @fact {}", where_text(ast, w)));
+        line.push_str(&format!(" @contract {}", where_text(ast, w)));
     }
     for e in &func.effects {
         line.push_str(&format!(" {}", effect_text(ast, e)));
@@ -461,13 +461,13 @@ fn struct_line(ast: &Ast, names: &Names, s: Id<Struct>) -> String {
     let fact = |def: DefId| match names.def(def).kind {
         DefKind::Func(f) => (ast.funcs[f].body).map(|body| {
             let text = ast.exprs.span(body).get_text();
-            format!(" @fact {}", text.split_whitespace().collect::<Vec<_>>().join(" "))
+            format!(" @contract {}", text.split_whitespace().collect::<Vec<_>>().join(" "))
         }),
         _ => None,
     };
     let facts: String = (0..)
         .map_while(|i| {
-            let name = format!("{}{i}", som_lang::Builtin::Fact.name());
+            let name = format!("{}{i}", som_lang::Builtin::Contract.name());
             names.props(owner, &name).first().copied()
         })
         .filter_map(fact)

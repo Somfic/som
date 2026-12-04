@@ -1,7 +1,7 @@
 // expect: error InvariantBroken
 
 /// A whole byte can be up to 255: not below 16.
-@fact .index < 16
+@contract .index < 16
 struct Register { index: u8 }
 
 fn make(byte: u8) -> Register = Register { index: byte };

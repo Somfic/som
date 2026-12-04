@@ -99,7 +99,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
 
     /// The slot `key` is in, or the empty one it goes in: from where its hash says, on to
     /// the next while another key's there.
-    @fact result < .slots.capacity, "a slot in it"
+    @contract result < .slots.capacity, "a slot in it"
     fn find_slot(&self, key: &K, hash: u64) -> usize {
         // with_capacity makes at least 16 slots
         if .slots.capacity == 0 @unreachable;
@@ -121,7 +121,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
     }
 
     /// The first empty slot from where `hash` says: where a key not in it goes.
-    @fact result < .slots.capacity, "a slot in it"
+    @contract result < .slots.capacity, "a slot in it"
     fn empty_slot(&self, hash: u64) -> usize {
         if .slots.capacity == 0 @unreachable;
         let mask = .slots.capacity - 1;

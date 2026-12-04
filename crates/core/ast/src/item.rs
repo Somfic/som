@@ -191,7 +191,7 @@ pub struct Func {
     pub writable: bool,
     /// `@require i < self.len`: known to hold wherever it's called.
     pub requires: Vec<Where>,
-    /// `@fact result < .capacity`: what's so of what it gives, `result`.
+    /// `@contract result < .capacity`: what's so of what it gives, `result`.
     pub ensures: Vec<Where>,
     /// `@effect .len += 1`, `@unchanged .len`: how its `self`'s properties change, for what's
     /// known of them.
@@ -391,10 +391,10 @@ impl Variant {
             && (self.fields.first()).is_some_and(|f| !f.name.name.starts_with(|c: char| c.is_ascii_digit()))
     }
 
-    /// The `i`th `@fact` written above it: a function of the enum's, which nothing can name,
+    /// The `i`th `@contract` written above it: a function of the enum's, which nothing can name,
     /// taking its fields.
     pub fn fact_name(&self, i: usize) -> String {
-        format!("@fact.{}.{i}", self.name.name)
+        format!("@contract.{}.{i}", self.name.name)
     }
 
     /// Whether it's made and matched by its fields' names: `Draw { x, y }`, `Jump(address: a)`.

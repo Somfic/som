@@ -87,7 +87,7 @@ struct Parser<'a> {
     /// Statements that follow the one just read, in the same block: the rest of a
     /// `let (a, b) = (1, 2);`.
     following: Vec<som_ast::Id<som_ast::Stmt>>,
-    /// The `@fact`s above each variant of the enum being read.
+    /// The `@contract`s above each variant of the enum being read.
     variant_facts: Vec<Vec<som_ast::Id<som_ast::Expr>>>,
     /// Reading a copy an `@for` wrote out: its needless `;`s and `,`s were noted where it's
     /// written, maybe in another unit.

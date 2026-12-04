@@ -1,7 +1,7 @@
 // expect: error InvariantBroken
 
 /// `add` without its check could leave `count` past `limit`.
-@fact .count <= .limit
+@contract .count <= .limit
 struct Counter { count: i32, limit: i32 }
 
 impl Counter {

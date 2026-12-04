@@ -62,7 +62,7 @@ pub enum ProveError {
         span: Span,
         fix: Fix,
     },
-    /// `@fact .len <= .mem.capacity` not known to hold where a method changing one ends, or
+    /// `@contract .len <= .mem.capacity` not known to hold where a method changing one ends, or
     /// of one being `made`.
     InvariantBroken {
         condition: String,
@@ -71,7 +71,7 @@ pub enum ProveError {
         span: Span,
         declared: Span,
     },
-    /// `@fact result < .capacity` not known to hold of what's given back here.
+    /// `@contract result < .capacity` not known to hold of what's given back here.
     EnsuresUnmet {
         condition: String,
         reason: Option<String>,

@@ -22,7 +22,7 @@ pub(crate) struct Context {
     pub listed: bool,
     /// In an `impl` or `trait` block, where methods can take `self`.
     pub impl_block: bool,
-    /// In an `@fact` above a variant, where `.register` is the variant's field `register`.
+    /// In a `@contract` above a variant, where `.register` is the variant's field `register`.
     pub variant_fact: bool,
     /// In an implementation whose parameters these are bound with `@pub_fields`: an `@for`
     /// over one goes through the fields seen from there.
@@ -53,10 +53,10 @@ pub(crate) struct AttributeFor {
 #[derive(Default)]
 pub(crate) struct PendingWheres {
     pub conditions: Vec<Where>,
-    /// `@fact result < .capacity`.
+    /// `@contract result < .capacity`.
     pub ensures: Vec<Where>,
     pub effects: Vec<som_ast::Effect>,
-    /// `@fact .len <= .mem.capacity`, above a struct.
+    /// `@contract .len <= .mem.capacity`, above a struct.
     pub always: Vec<Id<Expr>>,
     pub test: bool,
     /// `@vertex` or `@fragment`.

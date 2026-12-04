@@ -19,7 +19,7 @@ impl Parser<'_> {
     /// `struct Point { x: i32, y: i32 }`, or `extern struct Sqlite3;`: a struct only C
     /// sees inside, used through handles to one.
     pub(super) fn parse_struct(&mut self) -> Option<Id<Struct>> {
-        // Its `@fact`s, with the `///` comment above them.
+        // Its `@contract`s, with the `///` comment above them.
         let wheres = std::mem::take(&mut self.wheres);
         let doc = wheres.doc.or_else(|| self.doc_comment());
         let visibility = std::mem::take(&mut self.visibility);
@@ -56,8 +56,8 @@ impl Parser<'_> {
         Some(id)
     }
 
-    /// `@fact .len <= .mem.capacity` above `struct List<T>`: each condition as a property
-    /// of its own, which nothing can name, `@fact0`, in an `impl` with the struct's generics.
+    /// `@contract .len <= .mem.capacity` above `struct List<T>`: each condition as a property
+    /// of its own, which nothing can name, `@contract0`, in an `impl` with the struct's generics.
     fn always_impl(
         &mut self,
         id: Id<Struct>,
@@ -84,7 +84,7 @@ impl Parser<'_> {
         for (i, condition) in conditions.into_iter().enumerate() {
             let span = self.ast.exprs.span(condition).clone();
             let ident = som_ast::Ident {
-                name: format!("{}{i}", som_lang::Builtin::Fact.name()).into(),
+                name: format!("{}{i}", som_lang::Builtin::Contract.name()).into(),
                 span: span.clone(),
             };
             let this = self.self_type_in(Some(false), span.clone());
@@ -355,8 +355,8 @@ impl Parser<'_> {
         Some(id)
     }
 
-    /// `@fact .register < 16` above `Set(register: u8, value: u8)`: each condition as a
-    /// function of the enum's, which nothing can name, `@fact.Set.0(register: u8, value:
+    /// `@contract .register < 16` above `Set(register: u8, value: u8)`: each condition as a
+    /// function of the enum's, which nothing can name, `@contract.Set.0(register: u8, value:
     /// u8) -> bool`, in an `impl` with the enum's generics.
     fn variant_facts_impl(
         &mut self,
@@ -370,7 +370,7 @@ impl Parser<'_> {
             let span = self.ast.exprs.span(facts.iter().flatten().next().copied().unwrap()).clone();
             self.error_at(
                 span,
-                msg![code("@fact"), " above a variant isn't for a generic enum yet"],
+                msg![code("@contract"), " above a variant isn't for a generic enum yet"],
                 msg!["only an enum with no type parameters"],
             );
             return;
@@ -420,11 +420,11 @@ impl Parser<'_> {
         }));
     }
 
-    /// `@fact .register < 16`, each line of them, above a variant: what's always so of what
+    /// `@contract .register < 16`, each line of them, above a variant: what's always so of what
     /// it holds.
     fn parse_variant_facts(&mut self) -> Option<Vec<Id<som_ast::Expr>>> {
         let mut facts = Vec::new();
-        while self.at_builtin(som_lang::Builtin::Fact) {
+        while self.at_builtin(som_lang::Builtin::Contract) {
             self.advance();
             let was = std::mem::replace(&mut self.ctx.variant_fact, true);
             let fact = self.parse_expr();

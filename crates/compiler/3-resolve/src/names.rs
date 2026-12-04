@@ -76,7 +76,7 @@ pub enum DefKind {
     Attribute { visibility: som_ast::Visibility },
     /// A variable declared by an `out name` argument.
     Out(Id<Expr>),
-    /// `result` in function `func`'s `@fact`: what it gives.
+    /// `result` in function `func`'s `@contract`: what it gives.
     Result(Id<Func>),
     /// The `index`th generic parameter of `func`, as in `fn id<T>(x: T) -> T`. A `value`
     /// parameter, `N` in `fn sum<N: usize>(xs: [i32; N])`, stands for a value, not a type.
@@ -237,7 +237,7 @@ pub struct Names {
     field_bounds: HashMap<DefId, Vec<(DefId, bool)>>,
     /// `P: Call<&I::Item, bool>` → the arguments given trait `Call`, for `P`.
     bound_args: HashMap<(DefId, DefId), Vec<Id<TypeExpr>>>,
-    /// Functions with `@fact` → their `result`.
+    /// Functions with `@contract` → their `result`.
     results: HashMap<Id<Func>, DefId>,
     /// `I: Iterator<Item = T>` → for `(I, Iterator)`, what its associated types are: their
     /// places among the trait's, and the types written.
@@ -458,7 +458,7 @@ impl Names {
         self.results.insert(func, def);
     }
 
-    /// `result` in `func`'s `@fact`, if it has any.
+    /// `result` in `func`'s `@contract`, if it has any.
     pub fn result_of(&self, func: Id<Func>) -> Option<DefId> {
         self.results.get(&func).copied()
     }

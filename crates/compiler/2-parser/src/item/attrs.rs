@@ -15,7 +15,7 @@ impl Parser<'_> {
     pub(crate) fn at_where(&self) -> bool {
         self.at_builtin(Builtin::Requires)
             || self.at_builtin(Builtin::Effect)
-            || self.at_builtin(Builtin::Fact)
+            || self.at_builtin(Builtin::Contract)
             || self.at_builtin(Builtin::Unchanged)
             || self.at_builtin(Builtin::Test)
             || Stage::ALL.iter().any(|s| self.at_builtin(s.builtin()))
@@ -38,7 +38,7 @@ impl Parser<'_> {
             self.wheres.start = Some(self.current_span());
         }
         while self.at_where() {
-            let read = if self.at_builtin(Builtin::Fact) {
+            let read = if self.at_builtin(Builtin::Contract) {
                 self.parse_fact()
             } else if self.at_builtin(Builtin::Effect) {
                 self.parse_effect()
@@ -86,7 +86,7 @@ impl Parser<'_> {
             );
             return;
         }
-        // `@fact` above a struct: what's always so of each one.
+        // `@contract` above a struct: what's always so of each one.
         if self.at_struct() {
             let only_facts = self.wheres.conditions.is_empty()
                 && self.wheres.effects.is_empty()
@@ -101,7 +101,7 @@ impl Parser<'_> {
             self.wheres = Default::default();
             self.error_at(
                 span,
-                msg!["only ", code("@fact"), " and an attribute, like ", code("@Copy"), ", are for a struct"],
+                msg!["only ", code("@contract"), " and an attribute, like ", code("@Copy"), ", are for a struct"],
                 msg![
                     "the others are said of a function: put them above a ",
                     code("fn")
@@ -127,7 +127,7 @@ impl Parser<'_> {
                     ", ",
                     code("@effect"),
                     ", ",
-                    code("@fact"),
+                    code("@contract"),
                     ", ",
                     code("@unchanged"),
                     ", ",
@@ -241,7 +241,7 @@ impl Parser<'_> {
         }
     }
 
-    /// `@fact result < .capacity` above a function, of what it gives; `@fact .len <=
+    /// `@contract result < .capacity` above a function, of what it gives; `@contract .len <=
     /// .mem.capacity` above a struct, of each one. After a `,`, what it means. Read as in a
     /// method: `.len` is `self.len`.
     fn parse_fact(&mut self) -> Option<()> {

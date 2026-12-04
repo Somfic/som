@@ -202,7 +202,7 @@ struct Prover<'a> {
     receiver_ty: Option<TypeId>,
     /// How many properties' bodies are being read through, one inside another.
     prop_depth: usize,
-    /// The function being proven: where it ends, its `self`'s `@fact`s are checked.
+    /// The function being proven: where it ends, its `self`'s `@contract`s are checked.
     proving: Option<Id<Func>>,
     /// For each loop being gone through, innermost last: what's known at each `continue`
     /// and each `break`.

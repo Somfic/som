@@ -5,7 +5,7 @@ use som;
 
 struct Buffer { mem: som::mem::Alloc<u8>, used: usize }
 
-@fact result.mem.capacity == size
+@contract result.mem.capacity == size
 fn make(size: usize) -> Buffer {
     Buffer { mem: som::mem::Alloc::with_capacity(size), used: 0 }
 }

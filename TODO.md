@@ -69,7 +69,7 @@ Infinite loops (10M-step budget, points at the running line), constant cycles (`
 - [ ] **A bound a type doesn't meet crashes lowering.** `fn square<T: Multiply>(x: T) -> T = x * x;` called with `square("hello")` passes the checker, then panics in `6-lower/src/instances.rs:142`: "no implementation of trait method `multiply` for <string, string, string>". It should be an error at the call (2026-11-29).
 - [ ] **A list literal can't make a `List<any Trait>` of different types.** `let names: List<any MyName> = [3, Bob { x: 1 }];` checks the elements as integers ("expected an integer, found `Bob`"); pushing them one by one works (2026-11-29).
 - [ ] **A reference to a temporary doesn't live long enough for a lookup.** `ages.get(&"Ada")` on a `Map<string, i32>` is an error: the text has to be put in a variable first (2026-11-29).
-- [ ] **The prover misses two things a reader sees.** An index `i + k` in a `@for k in 0..8` inside `while i + 8 <= from.len` isn't proven below `from.len`; and `@fact result < 10000` of `foo * 10` with `@require foo < 1000` isn't proven, though `+` is (2026-11-29).
+- [ ] **The prover misses two things a reader sees.** An index `i + k` in a `@for k in 0..8` inside `while i + 8 <= from.len` isn't proven below `from.len`; and `@contract result < 10000` of `foo * 10` with `@require foo < 1000` isn't proven, though `+` is (2026-11-29).
 - [ ] **A plain `extern { … }` declaration of a C library function isn't checked against it.** `extern { fn puts(s: cstr); }` (C's returns `int`) or `fn qsort(…, count: u64, …)` (C's is `size_t`) compile silently. Natively it happens to work; on the web a function's type must match exactly, so the call traps or the module is invalid ("expected 1 elements on the stack for fallthru"). Check them against `som::c`'s declarations, as `extern "lib" from "x.h"` ones are checked against their header.
 
 ### Missing "som does it like this" hints
@@ -280,7 +280,7 @@ matched to parameters by their enum: `Color<Linear>`.)
 `Vector<@channels(A), f32>`, `[T; @f(N)]`: done, and `Color<Translucent>` is built on it.
 - [ ] The prover doesn't know what a call in a type gives: in generic code, `cells[0]` of an
       `[i32; @double(N)]` is unproven ("the array's length, `@double(N)`, isn't known here"),
-      though `@double(N) >= 1` always. Use the function's `@fact result >= …`, or what it gives
+      though `@double(N) >= 1` always. Use the function's `@contract result >= …`, or what it gives
       for each variant of an enum argument. `Color` works around it by writing each channel in
       a per-instance region.
 - [ ] A condition with a call isn't settled where a member is used: a member under
@@ -309,7 +309,7 @@ matched to parameters by their enum: `Color<Linear>`.)
 
 ## Facts above variants (2026-12-01)
 
-- [ ] `@fact` above a variant of a generic enum is a parse error: its function would take
+- [ ] `@contract` above a variant of a generic enum is a parse error: its function would take
       the fields' types, which name the enum's parameters, not the `impl`'s.
 - [ ] A fact above a variant is known in a `match` arm, not in `if let`-style tests or
       `let` destructuring of a variant, if those come.

@@ -1,7 +1,7 @@
 pub const PRELUDE_MODULE: &str = "som";
 pub const ENTRY_POINT: &str = "main";
 pub const SELF_VALUE: &str = "self";
-/// What a function gives, as its `@fact` name it.
+/// What a function gives, as its `@contract` name it.
 pub const RESULT: &str = "result";
 pub const SELF_TYPE: &str = "Self";
 

@@ -330,7 +330,7 @@ impl Prover<'_> {
         }
     }
 
-    /// `let slot = .find_slot(key)` of `@fact result < .keys.capacity`: what it ensures,
+    /// `let slot = .find_slot(key)` of `@contract result < .keys.capacity`: what it ensures,
     /// of `slot`.
     fn learn_ensured(&mut self, def: DefId, value: Id<Expr>) {
         let (func, given) = match &self.ast.exprs[value] {
@@ -375,7 +375,7 @@ impl Prover<'_> {
         }
     }
 
-    /// Where function `func` gives `value`, at `span`: what its `@fact` say of it has to
+    /// Where function `func` gives `value`, at `span`: what its `@contract` say of it has to
     /// hold. Learned of a place standing for it, named by the function's definition.
     pub(crate) fn check_ensures(&mut self, func: Id<Func>, value: Option<Id<Expr>>, span: &Span) {
         let Some(result) = self.names.result_of(func) else {

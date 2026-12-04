@@ -467,7 +467,7 @@ impl<'a> Resolver<'a> {
         for clause in &func.requires {
             self.resolve_expr(clause.condition);
         }
-        // `@fact result < .capacity`: `result` is what it gives.
+        // `@contract result < .capacity`: `result` is what it gives.
         if !func.ensures.is_empty() {
             let ident = Ident {
                 name: som_lang::RESULT.into(),

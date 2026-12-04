@@ -1,11 +1,11 @@
 // expect: exit 70
 
-/// What an `if` gives is what one of its sides gives: the `@fact` holds of each, where its
+/// What an `if` gives is what one of its sides gives: the `@contract` holds of each, where its
 /// condition is so.
-@fact result > 0 && result <= 64
+@contract result > 0 && result <= 64
 fn rows(hires: bool) -> usize = if hires { 64 } else { 64 / 2 };
 
-@fact result > 0
+@contract result > 0
 fn at_least_one(n: usize) -> usize {
     let more = n + 1;
     if n > 5 { more } else { 1 }

@@ -9,7 +9,7 @@ named_enum! {
         If = "@if",
         Const = "@const",
         Requires = "@require",
-        Fact = "@fact",
+        Contract = "@contract",
         Effect = "@effect",
         Unchanged = "@unchanged",
         Vertex = "@vertex",
@@ -119,11 +119,11 @@ impl Builtin {
                  they were, which the compiler would otherwise forget. `@unchanged .len` on \
                  `swap`."
             }
-            Builtin::Fact => {
-                "What's always so. Above a struct, of each one: `@fact .len <= .mem.capacity`, \
+            Builtin::Contract => {
+                "What's always so. Above a struct, of each one: `@contract .len <= .mem.capacity`, \
                  known wherever one is given, checked where one is made and where a method \
                  changing one ends. Above a function, of what it gives, `result`: \
-                 `@fact result < .capacity`, checked at each `return`, known where what it \
+                 `@contract result < .capacity`, checked at each `return`, known where what it \
                  gives is put in a variable."
             }
             Builtin::CType => {

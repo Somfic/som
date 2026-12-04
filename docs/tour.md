@@ -694,7 +694,7 @@ After that every file in the program, and the modules in its folders, say `use w
 
 ## 19. Contracts
 
-Contracts are proven while compiling, not checked as the program runs. `@require` is what a function needs from its callers. `@fact` is what a function gives back, or what always holds for a struct. The same prover checks every `[i]`.
+Contracts are proven while compiling, not checked as the program runs. `@require` is what a function needs from its callers. `@contract` is what a function gives back, or what always holds for a struct. The same prover checks every `[i]`.
 
 ```som
 use som::io
@@ -710,13 +710,13 @@ fn sum(numbers: &[i32]) -> i32 {
 @require numbers.len > 0, "there's a last one"
 fn last(numbers: &[i32]) -> i32 = numbers[numbers.len - 1]
 
-/// `@fact` above a function: what's so of what it gives, `result`.
+/// `@contract` above a function: what's so of what it gives, `result`.
 @require size > 0, "room for one"
-@fact result < size
+@contract result < size
 fn slot(hash: usize, size: usize) -> usize = hash % size
 
-/// `@fact` above a struct: what's so of every one, kept by each method.
-@fact .count <= .limit
+/// `@contract` above a struct: what's so of every one, kept by each method.
+@contract .count <= .limit
 struct Counter { count: i32, limit: i32 }
 
 impl Counter {

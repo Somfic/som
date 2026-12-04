@@ -30,7 +30,7 @@ Anything a dependent can observe is part of the API, the inferred included, or a
 to it slips through as a patch:
 
 - **Inferred error sets.** A new error breaks a caller matching every error: major.
-- **Contracts.** A stronger `@require`, or a weaker `@fact` or `@effect`, is major; the
+- **Contracts.** A stronger `@require`, or a weaker `@contract` or `@effect`, is major; the
   other way round is minor. No other registry can check behaviour this far.
 - **Derives.** Dropping `@Copy` or `@Eq` is major.
 - **Enum variants.** A new one breaks exhaustive matches: major, unless the enum is

@@ -3,7 +3,7 @@
 /// Small functions make, fill and read an `Alloc` between them.
 use som;
 
-@fact result.capacity == size
+@contract result.capacity == size
 fn make(size: usize) -> som::mem::Alloc<i32> { som::mem::Alloc::with_capacity(size) }
 
 @require at < mem.capacity

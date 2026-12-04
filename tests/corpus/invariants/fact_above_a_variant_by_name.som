@@ -3,8 +3,8 @@
 /// Made and matched by the fields' names, the fact is about the same fields. Facts can
 /// compare fields: `.from <= .to`.
 enum Span {
-    @fact .from <= .to
-    @fact .to < 8
+    @contract .from <= .to
+    @contract .to < 8
     Some(from: u8, to: u8),
     Nothing,
 }

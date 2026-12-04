@@ -1,4 +1,4 @@
-@fact .len <= .mem.capacity
+@contract .len <= .mem.capacity
 pub struct Queue<T> {
     mem: Alloc<T>,
     head: usize,
@@ -67,7 +67,7 @@ impl<T> Queue {
     }
 
     /// Where its `index`th value is, from its head round.
-    @fact result < .mem.capacity, "a slot in it"
+    @contract result < .mem.capacity, "a slot in it"
     fn slot(&self, index: usize) -> usize {
         if .mem.capacity == 0 @unreachable;
         (.head + index) % .mem.capacity

@@ -8,11 +8,11 @@ mod @const STRIDE = DISPLAY_DIMENSIONS.width as usize
 
 /// How many pixels across the display shows: all of it in SUPER-CHIP's high resolution, half
 /// in CHIP-8's own, which is the display's top left quarter.
-@fact result > 0 && result <= STRIDE
+@contract result > 0 && result <= STRIDE
 mod fn columns(hires: bool) -> usize = if hires { STRIDE } else { STRIDE / 2 }
 
 /// How many pixels down the display shows: as `columns`.
-@fact result > 0 && result <= DISPLAY_DIMENSIONS.height as usize
+@contract result > 0 && result <= DISPLAY_DIMENSIONS.height as usize
 mod fn rows(hires: bool) -> usize {
   let height = DISPLAY_DIMENSIONS.height as usize
   if hires { height } else { height / 2 }

@@ -170,7 +170,7 @@ impl Checker<'_> {
             for clause in &func.requires {
                 self.expect(clause.condition, bool, None);
             }
-            // `@fact result < .capacity`: `result` is what it gives.
+            // `@contract result < .capacity`: `result` is what it gives.
             if let Some(result) = self.names.result_of(id) {
                 self.locals.insert(result, self.sigs[id].ret);
                 for clause in &func.ensures {

@@ -1,6 +1,6 @@
 // expect: error EnsuresUnmet
 
-/// One side giving what the `@fact` says isn't so is enough.
-@fact result > 0
+/// One side giving what the `@contract` says isn't so is enough.
+@contract result > 0
 fn rows(hires: bool) -> usize = if hires { 64 } else { 0 };
 fn main() -> i32 = rows(true) as i32;
