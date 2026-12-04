@@ -185,6 +185,39 @@ impl Matrix<4, 4> {
         )
     }
 
+    /// What undoes it: `m.inverse() * m` is the identity. `none` if nothing does, as for one
+    /// that scales something down to nothing. Worked out from cross products of its columns,
+    /// as in Lengyel's "Foundations of Game Engine Development".
+    pub fn inverse(&self) -> Mat4? {
+        let a = self.columns[0].xyz;
+        let b = self.columns[1].xyz;
+        let c = self.columns[2].xyz;
+        let d = self.columns[3].xyz;
+        let x = self.columns[0].w;
+        let y = self.columns[1].w;
+        let z = self.columns[2].w;
+        let w = self.columns[3].w;
+        let mut s = a.cross(b);
+        let mut t = c.cross(d);
+        let mut u = a * y - b * x;
+        let mut v = c * w - d * z;
+        let det = s.dot(v) + t.dot(u);
+        if det == 0.0 { return none; }
+        let scale = 1.0 / det;
+        s = s * scale;
+        t = t * scale;
+        u = u * scale;
+        v = v * scale;
+        // Its rows: each a cross product and a number.
+        let rows = mat4(
+            vec4(b.cross(v) + t * y, -b.dot(t)),
+            vec4(v.cross(a) - t * x, a.dot(t)),
+            vec4(d.cross(u) + s * w, -d.dot(s)),
+            vec4(u.cross(c) - s * z, c.dot(s)),
+        );
+        rows.transposed()
+    }
+
     /// The view from `eye` looking at `target`, with `up` up.
     pub fn look_at(eye: Vec3, target: Vec3, up: Vec3) -> Mat4 {
         let forward = (target - eye).normalized;

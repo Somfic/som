@@ -1,0 +1,23 @@
+// expect: exit 57
+
+/// `for pair in &map` gives each key and value in the order they were first given; a key given
+/// again keeps its place. `for pair in &mut map` changes the values.
+fn main() -> i32 {
+    let mut map: Map<string, i32> = Map::empty()
+    map.insert("a", 1)
+    map.insert("b", 2)
+    map.insert("a", 5)
+    for pair in &mut map {
+        pair.value += 10
+    }
+    let mut order = ""
+    let mut total = 0
+    for pair in &map {
+        order = "{order}{pair.key}"
+        total += pair.value
+    }
+    if order != "ab" {
+        return 1
+    }
+    total + 30
+}

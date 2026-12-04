@@ -1,0 +1,32 @@
+// expect: exit 0
+
+/// `Mat4::inverse` undoes a matrix, either side of it, for a move, turn and scale and for a
+/// perspective projection; one that scales down to nothing has none.
+
+fn near_identity(m: Mat4) -> bool {
+    let one: Mat4 = Matrix::identity();
+    for c in 0..4 {
+        for r in 0..4 {
+            if (m.at(c, r) - one.at(c, r)).abs() > 0.0001 { return false; }
+        }
+    }
+    true
+}
+
+fn main() -> i32 {
+    let placed = Mat4::translation(vec3(1.0, -2.0, 3.0)) * Mat4::rotation_y(0.7) * Mat4::rotation_x(-0.3) * Mat4::scaling(vec3(2.0, 0.5, 1.5));
+    let undone = placed.inverse() else return 1;
+    if !near_identity(undone * placed) || !near_identity(placed * undone) { return 2; }
+
+    let projection = Mat4::perspective(1.0, 1.6, 0.1, 100.0);
+    let undone = projection.inverse() else return 3;
+    if !near_identity(undone * projection) || !near_identity(projection * undone) { return 4; }
+
+    // A point moved there and back.
+    let p = vec4(0.3, 0.2, -0.9, 1.0);
+    let back = undone * (projection * p);
+    if (back - p).length > 0.0001 { return 5; }
+
+    if Mat4::scaling(vec3(1.0, 0.0, 1.0)).inverse() != none { return 6; }
+    0
+}

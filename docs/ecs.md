@@ -93,6 +93,12 @@ Read these first; the ECS leans on all of them.
   generic type (`value: T`) may be added, nothing else. `push`, `pop`, `clear` and `swap`
   have it. Any other `&mut` call, `&mut xs[i]`, or `xs[i].push(…)` forgets them. The mark is
   trusted, not checked against the body, as `@effect` is.
+- The limit: a write can only loosen what's known of every element, never tighten it. A
+  sparse set's swap-remove needs tightening (every slot below `len - 1` after the pop, true
+  only because the one slot holding `last` is overwritten), which takes the invariant
+  `sparse[dense[i]] == i`, not something `each` can say. So `example/ecs/sparse.som` checks
+  `p < .values.len` instead, and `each` suits what only grows. A `@trust` statement was
+  considered and not added.
 - Not done: `each` in `@require` or a function's `@contract` isn't tried; `.iter().all(…)`
   as another spelling needs optionals narrowed through references first.
 

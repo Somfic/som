@@ -1,6 +1,11 @@
+/// A key and its value. The key is only read: changed in place, the map couldn't find it.
 pub struct Pair<K, V> {
     key: K,
-    value: V
+    pub value: V
+}
+
+impl<K, V> Pair<K, V> {
+    pub prop key = &.key;
 }
 
 /// A slot's low 32 bits: its entry's index + 1, or 0 for an empty slot.
@@ -142,4 +147,18 @@ fn hash_of<K: Hash>(key: &K) -> u64 {
 
 impl<K, V> Sized for Map<K, V> {
     prop len = .entries.len;
+}
+
+/// `for pair in &map`: each key and value, in the order they were first given.
+impl<K, V> IterRef for Map<K, V> {
+    type Iter = IndexIter<List<Pair<K, V>>>;
+
+    fn iter(&self) -> IndexIter<List<Pair<K, V>>> = IndexIter::of(&.entries);
+}
+
+/// `for pair in &mut map`: each value to change, `pair.value += 1`; the keys stay as they are.
+impl<K, V> IterMut for Map<K, V> {
+    type Iter = IndexIterMut<List<Pair<K, V>>>;
+
+    fn iter_mut(&mut self) -> IndexIterMut<List<Pair<K, V>>> = IndexIterMut::of(&mut .entries);
 }

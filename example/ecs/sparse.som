@@ -1,5 +1,4 @@
 @contract .dense.len == .values.len
-@contract each .sparse < .dense.len
 pub struct Sparse<K, V> {
     sparse: List<usize?>
     dense: List<K>
@@ -10,7 +9,7 @@ pub struct Sparse<K, V> {
 // dense:  [5, 2]
 // values: [A, B]
 
-impl<K: Copy + Cast<usize>, V> Sparse<K, V> {
+impl<K: Copy + Cast<usize> + Comparable, V> Sparse<K, V> {
     pub fn empty() -> Self {
         Sparse { sparse: List::empty(), dense: List::empty(), values: List::empty() }
     }
@@ -23,7 +22,7 @@ impl<K: Copy + Cast<usize>, V> Sparse<K, V> {
         }
 
         let p = .sparse[index]
-        if p {
+        if p && p < .values.len {
             .values[p] = value
             return
         }
@@ -31,5 +30,48 @@ impl<K: Copy + Cast<usize>, V> Sparse<K, V> {
         .sparse[index] = .dense.len
         .dense.push(key)
         .values.push(value)
+    }
+
+    pub fn get(&self, key: K) -> &V? {
+        let index = key as usize
+        if index >= .sparse.len {
+            return none
+        }
+
+        let p = .sparse[index]
+        if !p || p >= .values.len {
+            return none
+        }
+
+        &.values[p]
+    }
+
+    pub fn remove(&mut self, key: K) -> V? {
+        let index = key as usize
+        if index >= .sparse.len {
+            return none
+        }
+
+        let p = .sparse[index]
+        if !p || p >= .dense.len {
+            return none
+        }
+
+        // The last one moves into the gap, `p`.
+        let last = .dense.len - 1
+        let moved = .dense[last] as usize
+
+        .dense.swap(p, last)
+        .values.swap(p, last)
+        .dense.pop()
+        let value = .values.pop()
+
+        // In this order: when the one removed was the last, its slot ends up empty.
+        if moved < .sparse.len {
+            .sparse[moved] = p
+        }
+        .sparse[index] = none
+
+        value
     }
 }

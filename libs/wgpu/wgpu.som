@@ -44,6 +44,7 @@
 use som::mem;
 use som::io;
 use som::gpu;
+use som::gpu::ray;
 
 //! A window to draw to and a GPU to work things out on: SDL3 for the window and its input,
 //! wgpu (wgpu-native) for the GPU, both imported from their headers (`brew install
@@ -1077,6 +1078,39 @@ impl Gpu {
         let mut buffer: gpu::Buffer<T> = self.buffer(items.len);
         self.write(&mut buffer, items);
         buffer
+    }
+
+    /// `scene`, laid out for the GPU and copied onto it, for shaders and kernels to trace rays
+    /// through: `traced.trace(ray)`. Its tree built first, `scene.build()`.
+    pub fn upload(&mut self, scene: &ray::Scene) -> ray::Traced {
+        let packed = scene.packed();
+        ray::Traced {
+            nodes: self.upload(packed.nodes.as_slice()),
+            order: self.upload(packed.order.as_slice()),
+            placed: self.upload(packed.placed.as_slice()),
+            triangles: self.upload(packed.triangles.as_slice()),
+        }
+    }
+
+    /// Copies `scene` into `traced` again, once what's placed has moved and its tree is built
+    /// again: each frame, for a scene that moves. A buffer it no longer fits is made bigger, in
+    /// the same place, so what traces it goes on reading it.
+    pub fn write(&mut self, traced: &mut ray::Traced, scene: &ray::Scene) {
+        let packed = scene.packed();
+        self.write_growing(&mut traced.nodes, packed.nodes.as_slice());
+        self.write_growing(&mut traced.order, packed.order.as_slice());
+        self.write_growing(&mut traced.placed, packed.placed.as_slice());
+        self.write_growing(&mut traced.triangles, packed.triangles.as_slice());
+    }
+
+    /// Copies `items` into `buffer`, made as long as they are first if it's shorter.
+    fn write_growing<T>(&mut self, buffer: &mut gpu::Buffer<T>, items: &[T]) {
+        if items.len > buffer.len {
+            let mut rows: gpu::Image<T> = gpu::Image { id: buffer.id, width: buffer.len, height: 1 };
+            self.resize(&mut rows, items.len, 1);
+            buffer.len = items.len;
+        }
+        self.write(buffer, items);
     }
 
     /// Copies `items` into `image`, row after row from its top left.

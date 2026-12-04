@@ -1,0 +1,10 @@
+// expect: error AssignToProp
+
+/// A pair's key is only read: changed in place, the map couldn't find it again.
+fn main() {
+    let mut map: Map<string, i32> = Map::empty()
+    map.insert("a", 1)
+    for pair in &mut map {
+        pair.key = "z"
+    }
+}

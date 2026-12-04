@@ -327,6 +327,29 @@ impl Graph {
                     None => break,
                 }
             }
+            // Several `break`s, each going through blocks of its own to the same block after
+            // the loop, `let v = f() else break; … if done { break }`: those blocks are the
+            // loop's, and the one they all reach its way out.
+            if exits.len() > 1 {
+                let landing = |e: usize| -> (usize, Vec<usize>) {
+                    let mut run = Vec::new();
+                    let mut at = e;
+                    while preds[at].len() == 1 && !body.contains(&at) && !run.contains(&at) {
+                        let End::Goto(to) = kinds[at] else { break };
+                        run.push(at);
+                        at = to;
+                    }
+                    (at, run)
+                };
+                let landings: Vec<(usize, Vec<usize>)> = exits.iter().map(|&e| landing(e)).collect();
+                let target = landings[0].0;
+                if !body.contains(&target) && landings.iter().all(|(t, _)| *t == target) {
+                    for (_, run) in landings {
+                        body.extend(run);
+                    }
+                    exits = leaving(&body);
+                }
+            }
             // A `break` with work before it, `if a { if b { … } break; }`: the blocks from
             // where it leaves the loop to where the loop ends are the loop's, when they only
             // lead there and only the loop leads to them.
@@ -451,6 +474,47 @@ impl Graph {
                 }
             }
         }
+        // Where a branch's two sides join again inside a loop, when one of them can go round
+        // again first, `if leaf { … } else { if near { continue; } … } rest`: going round
+        // isn't a way the sides meet, so no block post-dominates the branch, but `rest` is
+        // where the blocks each side leads to meet, the one block in both their dominance
+        // frontiers. A side that's already that block, with no blocks of its own, is it.
+        let mut frontier: Vec<HashSet<usize>> = vec![HashSet::new(); n];
+        for b in 0..n {
+            if preds[b].len() < 2 {
+                continue;
+            }
+            let Some(up) = idom[b] else { continue };
+            for &p in &preds[b] {
+                let mut runner = p;
+                while runner != up && idom[runner].is_some() {
+                    if !frontier[runner].insert(b) {
+                        break;
+                    }
+                    match idom[runner] {
+                        Some(next) if next != runner => runner = next,
+                        _ => break,
+                    }
+                }
+            }
+        }
+        let joined = |b: usize| -> Option<usize> {
+            let End::Branch(then, otherwise) = kinds[b] else {
+                return None;
+            };
+            let reach = |side: usize| -> HashSet<usize> {
+                if idom[side] == Some(b) {
+                    frontier[side].clone()
+                } else {
+                    HashSet::from([side])
+                }
+            };
+            let both: Vec<usize> = reach(then).intersection(&reach(otherwise)).copied().collect();
+            let header = innermost[b]?;
+            let mut inside = both.into_iter().filter(|&m| m != header && loops[&header].body.contains(&m));
+            let m = inside.next()?;
+            inside.next().is_none().then_some(m)
+        };
         let ipdom = (0..n)
             .map(|b| {
                 let merge = all[b].or(living[b]);
@@ -459,9 +523,13 @@ impl Graph {
                     return merge;
                 };
                 let body = &loops[&header].body;
-                let inside = |m: Option<usize>| m.is_some_and(|m| body.contains(&m));
-                if !inside(merge) && inside(unbroken[b]) {
+                let inside = |m: Option<usize>| m.is_some_and(|m| body.contains(&m) && m != header);
+                if inside(merge) {
+                    merge
+                } else if inside(unbroken[b]) {
                     unbroken[b]
+                } else if let Some(m) = joined(b).filter(|&m| inside(Some(m))) {
+                    Some(m)
                 } else {
                     merge
                 }
