@@ -83,10 +83,13 @@ pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
         c_types,
         profiling,
         profile_sites: Vec::new(),
+        profile_c: HashMap::new(),
+        profile_c_count: 0,
     };
     c.prelude();
     if profiling {
         c.profile_runtime();
+        c.profile_c_sites();
     }
     c.structs();
     c.declarations();
@@ -121,6 +124,9 @@ struct Emitter<'a> {
     profiling: bool,
     /// Each function timed, by its number there: its name, and where it is.
     profile_sites: Vec<(String, String)>,
+    /// The C functions timed where they're called, by their sites: the first `profile_c_count`.
+    profile_c: HashMap<FuncId, usize>,
+    profile_c_count: usize,
 }
 
 impl<'a> Emitter<'a> {

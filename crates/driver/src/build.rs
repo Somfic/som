@@ -264,6 +264,15 @@ pub fn web_page(wasm: &Path) -> std::io::Result<PathBuf> {
 /// Where a program built with `--profile` writes its trace, and what it's called by default.
 const PROFILE_TRACE_VAR: &str = "SOM_PROFILE_TRACE";
 const PROFILE_TRACE_FILE: &str = "profile.json";
+/// Where it writes what it measured, for `som run` to show, rather than printing it.
+const PROFILE_REPORT_VAR: &str = "SOM_PROFILE_REPORT";
+const PROFILE_REPORT_FILE: &str = "profile.tsv";
+
+/// Where a program built with `--profile`, run by [`command`], writes what it measured: read
+/// with [`crate::profile::Profile::read`].
+pub fn profile_report(checked: &Checked, executable: &Path) -> PathBuf {
+    profile_trace(checked, executable).with_file_name(PROFILE_REPORT_FILE)
+}
 
 /// Where a profiled program writes its trace: its `.build/`, which `som run` keeps, unlike
 /// the folder it builds in.
@@ -308,6 +317,9 @@ pub fn command(checked: &Checked, executable: &Path, args: &[String]) -> Command
     // A profiled program's trace goes beside it, in `.build/`, not where it's run from.
     if checked.toolchain.profiling && std::env::var_os(PROFILE_TRACE_VAR).is_none() {
         cmd.env(PROFILE_TRACE_VAR, profile_trace(checked, executable));
+    }
+    if checked.toolchain.profiling {
+        cmd.env(PROFILE_REPORT_VAR, profile_report(checked, executable));
     }
     let dirs: Vec<PathBuf> = checked
         .libraries

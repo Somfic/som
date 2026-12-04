@@ -1,0 +1,180 @@
+//! What a program built with `--profile` measured, as it writes it for `som run` (see
+//! `som_codegen`'s `profile.rs`): its functions, how they called each other, and the GPU's
+//! passes. Times are in nanoseconds, without what timing them cost.
+
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Default)]
+pub struct Profile {
+    /// From the program's start to its end.
+    pub whole: u64,
+    /// Of that, about how long timing its calls took.
+    pub timing: u64,
+    /// Where the trace for <https://ui.perfetto.dev> went.
+    pub trace: Option<PathBuf>,
+    pub functions: Vec<Function>,
+    /// The call tree: each function as called by way of one path of calls, parents first.
+    pub nodes: Vec<Node>,
+    pub passes: Vec<Pass>,
+}
+
+#[derive(Debug)]
+pub struct Function {
+    pub name: String,
+    /// A C function, timed where the program calls it.
+    pub c: bool,
+    /// `file.som:line`.
+    pub place: String,
+    pub calls: u64,
+    /// In the function itself, not in what it calls.
+    pub own: u64,
+    pub total: u64,
+}
+
+#[derive(Debug)]
+pub struct Node {
+    /// Into [`Profile::nodes`]; `None` for the calls the program starts with.
+    pub parent: Option<usize>,
+    /// Into [`Profile::functions`].
+    pub function: usize,
+    pub calls: u64,
+    pub own: u64,
+    pub total: u64,
+}
+
+#[derive(Debug)]
+pub struct Pass {
+    /// Where its shader is written: `main.som:12`, and its name if it isn't a closure.
+    pub name: String,
+    pub passes: u64,
+    pub total: u64,
+    /// That ran them all, those whose number is known.
+    pub threads: u64,
+}
+
+impl Profile {
+    /// The profile at `path`, if the program got to write one.
+    pub fn read(path: &Path) -> Option<Profile> {
+        Profile::parse(&std::fs::read_to_string(path).ok()?)
+    }
+
+    pub fn parse(text: &str) -> Option<Profile> {
+        let mut profile = Profile::default();
+        for line in text.lines() {
+            let fields: Vec<&str> = line.split('\t').collect();
+            let n = |i: usize| fields.get(i)?.parse::<u64>().ok();
+            match fields[0] {
+                "whole" => (profile.whole, profile.timing) = (n(1)?, n(2)?),
+                "trace" => profile.trace = Some(PathBuf::from(fields.get(1)?)),
+                "site" => profile.functions.push(Function {
+                    calls: n(1)?,
+                    own: n(2)?,
+                    total: n(3)?,
+                    c: *fields.get(4)? == "c",
+                    name: fields.get(5)?.to_string(),
+                    place: fields.get(6)?.to_string(),
+                }),
+                "node" => profile.nodes.push(Node {
+                    parent: n(1)?.checked_sub(1).map(|p| p as usize),
+                    function: n(2)? as usize,
+                    calls: n(3)?,
+                    own: n(4)?,
+                    total: n(5)?,
+                }),
+                "gpu" => profile.passes.push(Pass {
+                    passes: n(1)?,
+                    total: n(2)?,
+                    threads: n(3)?,
+                    name: fields.get(4)?.to_string(),
+                }),
+                _ => {}
+            }
+        }
+        let valid = |&i: &usize| i < profile.functions.len();
+        let parents_first = (profile.nodes.iter().enumerate())
+            .all(|(i, node)| node.parent.is_none_or(|p| p < i) && valid(&node.function));
+        parents_first.then_some(profile)
+    }
+
+    /// The time the program spent on its own work: in the calls it starts with, as each call
+    /// is measured without its timing. Taking [`Profile::timing`], a guess, off the whole time
+    /// can take off more than there is.
+    pub fn work(&self) -> u64 {
+        let calls: u64 = self
+            .roots()
+            .iter()
+            .map(|&root| self.nodes[root].total)
+            .sum();
+        match calls {
+            0 => self.whole.saturating_sub(self.timing),
+            calls => calls,
+        }
+    }
+
+    /// Each node's children, by node.
+    pub fn children(&self) -> Vec<Vec<usize>> {
+        let mut children = vec![Vec::new(); self.nodes.len()];
+        for (i, node) in self.nodes.iter().enumerate() {
+            if let Some(parent) = node.parent {
+                children[parent].push(i);
+            }
+        }
+        children
+    }
+
+    /// The calls the program starts with: the roots of the call tree.
+    pub fn roots(&self) -> Vec<usize> {
+        (0..self.nodes.len())
+            .filter(|&i| self.nodes[i].parent.is_none())
+            .collect()
+    }
+
+    /// The call tree as folded stacks, `main;draw;quad 1234` for the time in `quad` itself
+    /// called that way, in microseconds: what flame graph tools read.
+    pub fn folded(&self) -> String {
+        let mut paths: Vec<String> = Vec::with_capacity(self.nodes.len());
+        let mut out = String::new();
+        for node in &self.nodes {
+            let name = &self.functions[node.function].name;
+            let path = match node.parent {
+                Some(parent) => format!("{};{name}", paths[parent]),
+                None => name.clone(),
+            };
+            let micros = node.own / 1000;
+            if micros > 0 {
+                out.push_str(&format!("{path} {micros}\n"));
+            }
+            paths.push(path);
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_and_folds() {
+        let text = "whole\t5000000\t1000\ntrace\t/tmp/profile.json\n\
+                    site\t1\t1000000\t5000000\tsom\tmain\tmain.som:1\n\
+                    site\t3\t4000000\t4000000\tc\tdraw\tmain.som:9\n\
+                    node\t0\t0\t1\t1000000\t5000000\n\
+                    node\t1\t1\t3\t4000000\t4000000\n\
+                    gpu\t2\t300\t2048\tmain.som:20\n";
+        let profile = Profile::parse(text).unwrap();
+        assert_eq!(profile.work(), 5000000);
+        assert_eq!(profile.roots(), vec![0]);
+        assert_eq!(profile.children()[0], vec![1]);
+        assert_eq!(profile.passes[0].name, "main.som:20");
+        assert_eq!(profile.passes[0].threads, 2048);
+        assert!(!profile.functions[0].c && profile.functions[1].c);
+        assert_eq!(profile.folded(), "main 1000\nmain;draw 4000\n");
+    }
+
+    #[test]
+    fn refuses_a_child_before_its_parent() {
+        let text = "site\t1\t1\t1\tsom\tf\tf.som:1\nnode\t2\t0\t1\t1\t1\n";
+        assert!(Profile::parse(text).is_none());
+    }
+}

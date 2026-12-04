@@ -250,8 +250,10 @@ struct GpuProfile {
     /// Two timestamps for each pass, at its start and end, and where they're resolved to.
     queries: WGPUQuerySetImpl,
     resolved: WGPUBufferImpl,
-    /// Each pass recorded since the last `send`, by its shader's WGSL.
+    /// Each pass recorded since the last `send`, by its shader's WGSL, and how many threads ran
+    /// it: 0 if that isn't known.
     shaders: [cstr; MAX_PASSES],
+    threads: [u64; MAX_PASSES],
     count: u32,
     /// Those on their way back, a frame's or so each: while the GPU's still drawing one, the
     /// next is recorded.
@@ -266,6 +268,7 @@ struct GpuProfile {
 /// slot (one more, 0 for none), and when it was sent, by the profiler's clock.
 struct ProfileReading {
     shaders: [cstr; MAX_PASSES],
+    threads: [u64; MAX_PASSES],
     count: u32,
     slot: usize,
     sent: u64,
@@ -534,12 +537,13 @@ impl Gpu {
 
     /// With `--profile`: `writes` set to time the next pass, of the shader whose WGSL is
     /// `wgsl`, if the GPU can and there's room. Whether it was.
-    fn profile_pass(&mut self, writes: &mut WGPUPassTimestampWrites, wgsl: cstr) -> bool {
+    fn profile_pass(&mut self, writes: &mut WGPUPassTimestampWrites, wgsl: cstr, threads: u64) -> bool {
         if !self.profile.can || self.profile.count >= MAX_PASSES {
             return false;
         }
         let i = self.profile.count;
         self.profile.shaders[i as usize] = wgsl;
+        self.profile.threads[i as usize] = threads;
         self.profile.count += 1;
         *writes = WGPUPassTimestampWrites {
             query_set: self.profile.queries,
@@ -577,6 +581,7 @@ impl Gpu {
         }
         self.profile.readings[free] = ProfileReading {
             shaders: self.profile.shaders,
+            threads: self.profile.threads,
             count,
             slot: at + 1,
             sent: som::profile::now(),
@@ -604,31 +609,32 @@ impl Gpu {
                 if i >= count as usize {
                     break;
                 }
-                som::profile::gpu_pass(self.profile.readings[r].shaders[i], sent, first, ns(ticks[2 * i]), ns(ticks[2 * i + 1]));
+                som::profile::gpu_pass(self.profile.readings[r].shaders[i], self.profile.readings[r].threads[i], sent, first, ns(ticks[2 * i]), ns(ticks[2 * i + 1]));
             }
         }
     }
 
-    /// Begins a render pass, of the shader whose WGSL is `wgsl`: with `--profile`, timed.
-    fn render_pass(&mut self, encoder: WGPUCommandEncoderImpl, descriptor: &mut WGPURenderPassDescriptor, wgsl: cstr) -> WGPURenderPassEncoderImpl {
+    /// Begins a render pass, of the shader whose WGSL is `wgsl`, run for `pixels` pixels (0 if
+    /// that isn't known): with `--profile`, timed.
+    fn render_pass(&mut self, encoder: WGPUCommandEncoderImpl, descriptor: &mut WGPURenderPassDescriptor, wgsl: cstr, pixels: u64) -> WGPURenderPassEncoderImpl {
         let mut writes = WGPUPassTimestampWrites::INIT;
         @if PROFILING {
-            if self.profile_pass(&mut writes, wgsl) {
+            if self.profile_pass(&mut writes, wgsl, pixels) {
                 descriptor.timestamp_writes = &writes as *;
             }
         }
         wgpu_command_encoder_begin_render_pass(encoder, descriptor)
     }
 
-    /// The compute pass a dispatch of the kernel whose WGSL is `wgsl` is recorded into: with
-    /// `--profile`, one of its own, timed, so each kernel's time is its own.
-    fn compute_pass_of(&mut self, wgsl: cstr) -> WGPUComputePassEncoderImpl {
+    /// The compute pass a dispatch of the kernel whose WGSL is `wgsl`, by `threads` threads, is
+    /// recorded into: with `--profile`, one of its own, timed, so each kernel's time is its own.
+    fn compute_pass_of(&mut self, wgsl: cstr, threads: u64) -> WGPUComputePassEncoderImpl {
         @if PROFILING {
             if self.profile.can {
                 let encoder = self.encoder();
                 let mut writes = WGPUPassTimestampWrites::INIT;
                 let mut d = WGPUComputePassDescriptor::INIT;
-                if self.profile_pass(&mut writes, wgsl) {
+                if self.profile_pass(&mut writes, wgsl, threads) {
                     d.timestamp_writes = &writes as *;
                 }
                 self.computing = wgpu_command_encoder_begin_compute_pass(encoder, &d);
@@ -1878,7 +1884,8 @@ impl<U> Shader<U> {
             color_attachments: &attachment as *,
             ..WGPURenderPassDescriptor::INIT
         };
-        let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.shader.wgsl.c_str);
+        let pixels = ((right - left) * (bottom - top)) as u64;
+        let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.shader.wgsl.c_str, pixels);
         wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
         wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
         wgpu_render_pass_encoder_set_viewport(pass, left, top, right - left, bottom - top, 0.0, 1.0);
@@ -2085,7 +2092,7 @@ impl<A, U> Material<A, U> {
             depth_stencil_attachment: &depth as *,
             ..WGPURenderPassDescriptor::INIT
         };
-        let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.fragment.c_str);
+        let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.fragment.c_str, 0);
         wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
         wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
         wgpu_render_pass_encoder_set_vertex_buffer(pass, 0, mesh.vertices, 0, mesh.vertex_bytes);
@@ -2293,7 +2300,7 @@ impl<T, F> Kernel<T, F> {
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize);
         let groups = (len + 63) / 64;
         if !self.timed {
-            let pass = gpu.compute_pass_of(self.shader.wgsl.c_str);
+            let pass = gpu.compute_pass_of(self.shader.wgsl.c_str, len as u64);
             wgpu_compute_pass_encoder_set_pipeline(pass, self.pipeline);
             wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
             wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups as u32, 1, 1);

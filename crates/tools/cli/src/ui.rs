@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 static COLOR: OnceLock<bool> = OnceLock::new();
 
-fn color() -> bool {
+pub fn color() -> bool {
     *COLOR.get_or_init(|| {
         std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
     })

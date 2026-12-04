@@ -1,3 +1,4 @@
+mod profile;
 mod serve;
 mod ui;
 
@@ -1235,9 +1236,19 @@ fn run_in(checked: &Checked, dir: &Path, build: &BuildArgs, args: &[String]) -> 
     let Some(exe) = build_to(checked, &dir.join("program"), build) else {
         return ExitCode::FAILURE;
     };
+    // Not last time's, if it ends before it writes this time's.
+    let report = (checked.toolchain.profiling).then(|| som_driver::profile_report(checked, &exe));
+    if let Some(report) = &report {
+        let _ = std::fs::remove_file(report);
+    }
     match som_driver::run(checked, &exe, args) {
         // Exit codes are a byte; a program killed by a signal has none.
-        Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
+        Ok(status) => {
+            if let Some(report) = &report {
+                profile::show(report, checked);
+            }
+            ExitCode::from(status.code().unwrap_or(1) as u8)
+        }
         Err(e)
             if e.kind() == std::io::ErrorKind::NotFound
                 && checked.toolchain.target.os() == toolchain::Os::Web =>

@@ -17,6 +17,7 @@ pub use api_diff::{
     file_changes, is_label, next_prerelease, next_version, nothing_to_release, plain_diff, release,
     sources_lines, with_build,
 };
+pub mod profile;
 pub mod targets;
 mod tests;
 mod timings;
@@ -25,7 +26,8 @@ pub mod unused;
 pub mod toolchain;
 
 pub use build::{
-    BuildError, BuildOptions, WASM_RUNNER, build, build_c, command, emit_c, run, web_page,
+    BuildError, BuildOptions, WASM_RUNNER, build, build_c, command, emit_c, profile_report, run,
+    web_page,
 };
 pub use error::{Error, Warning};
 pub use headers::{libc_bindings, origins};
