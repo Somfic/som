@@ -372,3 +372,9 @@ matched to parameters by their enum: `Color<Linear>`.)
       function's return type; now only `= value` does, and a script gives nothing (`io::exit`).
 - [ ] `Ast::unterminated` is only written now (the `UnitTail` check that read it is gone):
       remove it, or `keep_unterminated`'s use of it.
+
+## Benchmarking (2026-12-04)
+
+- [ ] `som bench`: run a program a set number of frames (or a `@bench` function a set number of
+  times), report mean, spread and change since the last run, and keep the history per target.
+  For now `example/raytrace/PERF.md` is kept by hand.

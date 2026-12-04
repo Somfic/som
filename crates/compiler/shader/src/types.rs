@@ -82,6 +82,51 @@ impl Translator<'_> {
         self.small_array(s.fields.first()?.1)
     }
 
+    /// `Matrix<C, R>`'s columns and rows, from 2 to 4 of each: what WGSL has a `matCxR<f32>` for.
+    pub(crate) fn matrix(&self, ty: TypeId) -> Option<(u64, u64)> {
+        let Ty::Struct(def, args) = self.mir.types.get(ty) else {
+            return None;
+        };
+        if self.mir.lang_structs.get(def) != Some(&LangStruct::Matrix) {
+            return None;
+        }
+        let s = self.mir.struct_def(*def, args);
+        let Ty::Array { element, len } = self.mir.types.get(s.fields.first()?.1) else {
+            return None;
+        };
+        let (scalar, rows) = self.native_vector(*element)?;
+        let columns = self.mir.types.len(*len);
+        (scalar == Scalar::Float && (2..=4).contains(&columns)).then_some((columns, rows))
+    }
+
+    /// The functions that make `Matrix` `ty`, which has a `matCxR<f32>`, WGSL's own matrix, and
+    /// back: declared the first time they're asked for.
+    pub(crate) fn matrix_fns(&mut self, ty: TypeId) -> Result<(String, String), NoGpu> {
+        if let Some(fns) = self.matrix_fns.get(&ty) {
+            return Ok(fns.clone());
+        }
+        let (columns, rows) = self.matrix(ty).expect("asked of a matrix");
+        let name = self.ty(ty)?;
+        let Ty::Struct(def, args) = self.mir.types.get(ty) else {
+            unreachable!("a matrix is a struct")
+        };
+        let field = member(&self.mir.struct_def(*def, args).fields[0].0);
+        let native = format!("mat{columns}x{rows}<f32>");
+        let to = self.unique(format!("{name}_native"));
+        let from = self.unique(format!("{name}_from"));
+        let each = |m: &str| -> Vec<String> { (0..columns).map(|k| format!("{m}[{k}]")).collect() };
+        let theirs = each(&format!("m.{field}"));
+        let ours = each("m");
+        self.structs.push(format!(
+            "fn {to}(m: {name}) -> {native} {{\n    return {native}({});\n}}\n\
+             fn {from}(m: {native}) -> {name} {{\n    return {name}(array<vec{rows}<f32>, {columns}>({}));\n}}\n",
+            theirs.join(", "),
+            ours.join(", ")
+        ));
+        self.matrix_fns.insert(ty, (to.clone(), from.clone()));
+        Ok((to, from))
+    }
+
     /// `[T; N]` with `N` from 2 to 4 and `T` a scalar.
     fn small_array(&self, ty: TypeId) -> Option<(Scalar, u64)> {
         let Ty::Array { element, len } = self.mir.types.get(ty) else {

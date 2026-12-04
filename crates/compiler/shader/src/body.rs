@@ -1391,6 +1391,11 @@ impl Body<'_> {
             Some(builtin) => wgsl_builtin(&builtin, &texts),
             None => match vector_op(t, func, &texts) {
                 Some(native) => native,
+                None if let Some(native) =
+                    matrix_op(t, func, &texts).map_err(|no| self.no_gpu(no, None))? =>
+                {
+                    native
+                }
                 None => {
                     // A `&` to part of the uniforms isn't passed: the copy of the function
                     // given it reads it where it is.
@@ -1519,6 +1524,53 @@ fn vector_op(t: &Translator, func: FuncId, args: &[String]) -> Option<String> {
         }
         _ => return None,
     })
+}
+
+/// A call of the standard library's `Matrix` operations, as WGSL's own matrices: `m * v` is
+/// `som_data_Matrix_4_4_native(m) * v`, with no loop going round the columns. A `Matrix` stays a struct of
+/// its columns, as buffers and uniforms lay it out, and is made WGSL's `matCxR<f32>` and back
+/// around each operation. `None` for any other function.
+fn matrix_op(t: &mut Translator, func: FuncId, args: &[String]) -> Result<Option<String>, NoGpu> {
+    let mir = t.mir;
+    let callee = &mir.funcs[func];
+    let Some(rest) = callee.name.strip_prefix("som::data::Matrix::") else {
+        return Ok(None);
+    };
+    let op = rest.split('<').next().unwrap_or_default();
+    let of = |ty: TypeId| match mir.types.get(ty) {
+        Ty::Ref { to, .. } => *to,
+        _ => ty,
+    };
+    let (Some(&first), Some(a)) = (callee.params.first(), args.first()) else {
+        return Ok(None);
+    };
+    let first = of(first);
+    if t.matrix(first).is_none() {
+        return Ok(None);
+    }
+    let native = |t: &mut Translator, ty: TypeId, m: &str| {
+        Ok::<_, NoGpu>(format!("{}({m})", t.matrix_fns(ty)?.0))
+    };
+    let back = |t: &mut Translator, text: String| {
+        Ok::<_, NoGpu>(format!("{}({text})", t.matrix_fns(callee.ret)?.1))
+    };
+    let mine = native(t, first, a)?;
+    let other = callee.params.get(1).map(|&p| of(p));
+    Ok(Some(match (op, args.get(1), other) {
+        ("multiply", Some(b), Some(by)) if t.vector(by).is_some() => format!("({mine} * {b})"),
+        ("multiply" | "add" | "subtract", Some(b), Some(by)) if t.matrix(by).is_some() => {
+            let symbol = match op {
+                "multiply" => "*",
+                "add" => "+",
+                _ => "-",
+            };
+            let theirs = native(t, by, b)?;
+            back(t, format!("{mine} {symbol} {theirs}"))?
+        }
+        ("multiply", Some(b), _) => back(t, format!("{mine} * {b}"))?,
+        ("transposed", None, _) => back(t, format!("transpose({mine})"))?,
+        _ => return Ok(None),
+    }))
 }
 
 /// Whether `name` is one to four of `xyzw`, or of `rgba`: a swizzle WGSL has.

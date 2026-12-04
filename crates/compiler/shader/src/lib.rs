@@ -233,6 +233,7 @@ fn translate<'a>(
         bindings: 0,
         structs: Vec::new(),
         struct_names: HashMap::new(),
+        matrix_fns: HashMap::new(),
         uniform_items: std::collections::HashSet::new(),
         func_names: HashMap::new(),
         entry_bound: Vec::new(),
@@ -343,6 +344,9 @@ pub(crate) struct Translator<'a> {
     /// Struct declarations, each after those it's made of.
     pub structs: Vec<String>,
     pub struct_names: HashMap<TypeId, String>,
+    /// Each `Matrix` struct's two functions, declared among the structs: to WGSL's own
+    /// `matCxR<f32>` and back.
+    pub matrix_fns: HashMap<TypeId, (String, String)>,
     /// Structs in an array among the uniforms, or in one of those: declared aligned to 16, as a
     /// uniform buffer lays out a struct.
     pub uniform_items: std::collections::HashSet<TypeId>,
