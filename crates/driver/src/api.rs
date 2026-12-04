@@ -40,8 +40,8 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                     if ast.structs[*s].visibility == Visibility::Public
                         && !from_header(ast.structs.span(*s)) =>
                 {
-                    lines.extend(attribute_line(ast, *s));
                     lines.push(struct_line(ast, names, *s));
+                    lines.extend(attribute_impl_lines(ast, names, typed, *s));
                 }
                 Item::Trait(t) if ast.traits[*t].visibility == Visibility::Public => {
                     lines.push(trait_text(ast, names, typed, *t));
@@ -66,7 +66,10 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                     lines.push(const_line(ast, names, typed, *c));
                 }
                 Item::Impl(block) => {
+                    // What an `@for` over an attribute gives is listed for each type marked with
+                    // it, not as the template it's written as.
                     if let Some(def) = impls.get(&(module_id, at))
+                        && def.attribute.is_none()
                         && def.trait_.is_some()
                         && seen_outside(ast, names, def.trait_)
                         && seen_outside(ast, names, def.owner)
@@ -122,35 +125,29 @@ fn seen_outside(ast: &Ast, names: &Names, def: Option<DefId>) -> bool {
     }
 }
 
-/// `impl Eq for Point`, `impl Iterator<Item = u64> for Fib`, `impl Speak for Door<Open>`,
-/// `@for T in @attribute(Eq) { impl Eq for T where T: @fields Eq }`: a type has a trait, with
-/// what it needs of its parameters for it.
+/// `impl Eq for Point`, `impl Iterator<Item = u64> for Fib`, `impl Speak for Door<Open>`: a type
+/// has a trait, with what it needs of its parameters for it.
 fn impl_line(ast: &Ast, block: &som_ast::Impl) -> String {
+    let target = target_text(ast, block, true);
+    format!(
+        "impl{} {} for {target}",
+        generics_text(ast, &block.generics),
+        trait_ref(ast, block)
+    )
+}
+
+/// `Eq`, `Iterator<Item = u64>`: the trait a block implements, with the arguments it gives it.
+fn trait_ref(ast: &Ast, block: &som_ast::Impl) -> String {
     let Some((trait_, args)) = &block.trait_ else {
         unreachable!("only a trait's implementation is listed as a line")
     };
     let args: Vec<String> = (args.iter().map(|&a| ast.type_text(a)))
         .chain((block.types.iter()).map(|(n, t)| format!("{} = {}", n.name, ast.type_text(*t))))
         .collect();
-    let trait_ = match args.is_empty() {
+    match args.is_empty() {
         true => trait_.to_string(),
         false => format!("{trait_}<{}>", args.join(", ")),
-    };
-    let target = target_text(ast, block, true);
-    if let Some(attribute) = &block.attribute
-        && let [param, ..] = &block.generics[..]
-    {
-        // `<T: @fields Eq>` read as `where T: @fields Eq`.
-        let bounded = generic_text(ast, param);
-        let bounds = (bounded.split_once(": ")).map(|(_, b)| format!(" where {}: {b}", param.name));
-        let generics = generics_text(ast, &block.generics[1..]);
-        return format!(
-            "@for {} in @attribute({attribute}) {{ impl{generics} {trait_} for {target}{} }}",
-            param.name,
-            bounds.unwrap_or_default()
-        );
     }
-    format!("impl{} {trait_} for {target}", generics_text(ast, &block.generics))
 }
 
 /// The type an impl block is for: `Door<Open>`, `Vector<N, f32>`. Its arguments are left out
@@ -191,12 +188,44 @@ fn alias_line(ast: &Ast, alias: &Alias) -> String {
     )
 }
 
-/// `@Copy @Eq`, above a struct marked with them: what its attributes' impls give it.
-fn attribute_line(ast: &Ast, s: Id<Struct>) -> Option<String> {
-    let marks: Vec<String> = (ast.structs[s].attributes.iter())
-        .map(|a| format!("@{}", a.name))
-        .collect();
-    (!marks.is_empty()).then(|| marks.join(" "))
+/// `impl Copy for Tuple2<N0, N1, A, B>`, `impl Eq for Tuple2<N0, N1, A, B>`: what a struct
+/// marked `@Copy @Eq` is given by the `@for`s over those attributes, a line each. One inside an
+/// `@if` is left out where the fields don't meet what it needs.
+fn attribute_impl_lines(ast: &Ast, names: &Names, typed: &Typed, s: Id<Struct>) -> Vec<String> {
+    let strukt = &ast.structs[s];
+    let target = format!("{}{}", strukt.name, param_names(&strukt.generics));
+    let def = names.strukt(s);
+    let mut lines = Vec::new();
+    for &attribute in names.attributes(s) {
+        for (id, given) in names.impls.iter_with_ids() {
+            if given.attribute != Some(attribute) || !seen_outside(ast, names, given.trait_) {
+                continue;
+            }
+            if given.optional && !fields_meet(typed, def, &typed.impls[id]) {
+                continue;
+            }
+            let Item::Impl(block) = &ast.modules[given.module].items[given.item] else {
+                continue;
+            };
+            lines.push(format!("impl {} for {target}", trait_ref(ast, block)));
+        }
+    }
+    lines
+}
+
+/// Whether every field of the struct `def`, written out, has what `info`, an impl inside an
+/// `@if`, needs of them; those it can't see, with `@pub_fields`, aren't asked.
+fn fields_meet(typed: &Typed, def: DefId, info: &som_typeck::traits::ImplInfo) -> bool {
+    let Some(fields) = typed.impls.fields.get(&def) else {
+        return false;
+    };
+    (fields.types.iter().zip(&fields.seen))
+        .filter(|(_, seen)| info.seen_from.as_ref().is_none_or(|seer| seen.by(seer)))
+        .all(|(&field, _)| {
+            (info.fields.iter()).all(|&t| {
+                som_typeck::traits::field_has_trait(&typed.impls, &typed.table, t, field)
+            })
+        })
 }
 
 /// Whether an item was read from a C header, `extern "c" from "stdio.h"`: C's, not the code's
