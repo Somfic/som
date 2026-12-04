@@ -353,4 +353,11 @@ mod tests {
         assert!(labels.iter().any(|l| l == "assert"), "{labels:?}");
         assert!(labels.iter().any(|l| l == "assert_eq"), "{labels:?}");
     }
+
+    #[test]
+    fn attributes_complete_above_a_struct() {
+        let labels = labels_at_end("attribute Shiny;\n\nfn main() -> i32 = 0;\n\n@");
+        assert!(labels.iter().any(|l| l == "Shiny"), "{labels:?}");
+        assert!(labels.iter().any(|l| l == "Copy"), "{labels:?}");
+    }
 }
