@@ -91,28 +91,90 @@ impl Camera {
 }
 
 /// What the G-buffer holds for each pixel: where the nearest surface is, which way it faces,
-/// what colour it is (in linear light), and which part of the model and which of its triangles it
-/// is. The part is one past, so that 0 is where there's nothing: the sky.
+/// what colour it is (in linear light), which part of the model and which of its triangles it is,
+/// and what it's made of: how metal, how rough, how much light reaches into its crevices, and what
+/// light it gives out. The part is one past, so that 0 is where there's nothing: the sky.
 ///
 /// `normal` is the way the surface faces as its triangles give it, which rays start from and
-/// filters go by. The way the material's bumps make it look to light is `shading_normal`, kept
-/// in a word: light is worked out with it, and rays are not sent by it, since the ray tracer has
-/// no bumps and a ray sent into the surface would find it at once.
+/// filters go by. The way the material's bumps make it look to light is `shading_normal`: light is
+/// worked out with it, and rays are not sent by it, since the ray tracer has no bumps and a ray
+/// sent into the surface would find it at once. Both are kept in a word each, and what it's made
+/// of in two, as the target's bytes are few.
 pub struct Surface {
     pub position: Vec3,
-    pub normal: Vec3,
     pub albedo: Color<ColorSpace::Linear>,
     pub part: u32,
     pub triangle: u32,
-    /// `shading_normal`, packed: not to be read as it is.
+    /// `normal`, packed: not to be read as it is.
+    pub facing: u32,
+    /// `shading_normal`, packed.
     pub shading: u32,
+    /// `metallic`, `roughness` and `occlusion`, a byte each, packed.
+    pub made: u32,
+    /// `glow`, packed.
+    pub shines: u32,
 }
 
 impl Copy for Surface {}
 
 impl Surface {
+    /// A pixel with nothing in it: part 0, and nothing else to say.
+    pub fn sky() -> Surface {
+        Surface { position: vec3(0.0, 0.0, 0.0), albedo: linear(0.0, 0.0, 0.0), part: 0, triangle: 0, facing: 0, shading: 0, made: 0, shines: 0 }
+    }
+
+    /// The way the triangle faces, which a ray leaves it by.
+    pub fn normal(&self) -> Vec3 = unpack_normal(.facing);
+
     /// The way the surface faces to light, its bumps taken in: `normal`, where it has none.
     pub fn shading_normal(&self) -> Vec3 = unpack_normal(.shading);
+
+    /// How much of a metal it is, from 0 for what's painted or plastic to 1.
+    pub fn metallic(&self) -> f32 = (.made & 255) as f32 / 255.0;
+
+    /// How rough it is, from 0 for a mirror to 1.
+    pub fn roughness(&self) -> f32 = ((.made >> 8) & 255) as f32 / 255.0;
+
+    /// How much of the light that's all round reaches it, from 0 in a crack to 1 in the open.
+    pub fn occlusion(&self) -> f32 = ((.made >> 16) & 255) as f32 / 255.0;
+
+    /// The light it gives out of itself, whatever lights it.
+    pub fn glow(&self) -> Color<ColorSpace::Linear> = unpack_glow(.shines);
+
+    /// What light it reflects, whichever way: its colour for what's matte, for a metal the colour
+    /// it shines with, and for the rest a little of every colour. What a filter divides by.
+    pub fn reflectance(&self) -> Color<ColorSpace::Linear> {
+        .albedo + linear(0.04, 0.04, 0.04) * (1.0 - .metallic())
+    }
+}
+
+/// `metallic`, `roughness` and `occlusion`, each from 0 to 1, in a word, a byte each.
+fn pack_made(metallic: f32, roughness: f32, occlusion: f32) -> u32 {
+    let m = (metallic.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
+    let r = (roughness.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
+    let o = (occlusion.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
+    m | (r << 8) | (o << 16)
+}
+
+/// `c`, light that can be well over 1, in a word: a byte of each colour as a fraction of a power
+/// of 2, and the power in the last.
+fn pack_glow(c: Vec3) -> u32 {
+    let most = c.x.max(c.y).max(c.z)
+    if most < 0.0001 { return 0 }
+    let power = most.log2().ceil().clamp(-8.0, 23.0)
+    let scale = 255.0 / (power * 0.6931472).exp()
+    let r = (c.x * scale + 0.5).clamp(0.0, 255.0) as u32
+    let g = (c.y * scale + 0.5).clamp(0.0, 255.0) as u32
+    let b = (c.z * scale + 0.5).clamp(0.0, 255.0) as u32
+    r | (g << 8) | (b << 16) | (((power + 8.0) as u32 + 1) << 24)
+}
+
+/// What `pack_glow` made `word` of.
+fn unpack_glow(word: u32) -> Color<ColorSpace::Linear> {
+    let power = (word >> 24) as f32
+    if power < 0.5 { return linear(0.0, 0.0, 0.0) }
+    let scale = ((power - 9.0) * 0.6931472).exp() / 255.0
+    linear((word & 255) as f32 * scale, ((word >> 8) & 255) as f32 * scale, ((word >> 16) & 255) as f32 * scale)
 }
 
 /// Which side of 0 `x` is, as 1 or -1.
@@ -192,6 +254,14 @@ struct Draw {
     pub texel: Vec2,
     pub strength: f32,
     pub kind: f32,
+    /// Green is how rough and blue how metal, as glTF has them.
+    pub metal_rough: gpu::Texture,
+    pub occluded: gpu::Texture,
+    pub glowing: gpu::Texture,
+    pub metallic: f32,
+    pub roughness: f32,
+    pub occlusion: f32,
+    pub glows: Color<ColorSpace::Linear>,
 }
 
 /// What the vertex shader passes to the fragment shader, blended between a triangle's corners.
@@ -235,9 +305,23 @@ fn surface(p: Passed, draw: &Draw) -> Surface {
     let here = draw.relief.sample_smooth(uv)
     let across = draw.relief.sample_smooth(uv + vec2(draw.texel.x, 0.0))
     let down = draw.relief.sample_smooth(uv + vec2(0.0, draw.texel.y))
+    let metal_rough = draw.metal_rough.sample_smooth(uv)
+    let occluded = draw.occluded.sample_smooth(uv)
+    let glowing = draw.glowing.sample_smooth(uv)
     // Where the mask says the surface isn't there, nothing is drawn.
     if mask.r < 0.5 { gpu::discard() }
-    Surface { position: p.position, normal: p.normal, albedo: texel.rgb.to_linear() * draw.tint, part: p.part, triangle: p.triangle, shading: pack_normal(bent(&p, draw, here, across, down)) }
+    let occlusion = 1.0 + draw.occlusion * (occluded.r - 1.0)
+    let glow = glowing.rgb.to_linear() * draw.glows
+    Surface {
+        position: p.position,
+        albedo: texel.rgb.to_linear() * draw.tint,
+        part: p.part,
+        triangle: p.triangle,
+        facing: pack_normal(p.normal.normalized),
+        shading: pack_normal(bent(&p, draw, here, across, down)),
+        made: pack_made(metal_rough.b * draw.metallic, metal_rough.g * draw.roughness, occlusion),
+        shines: pack_glow(glow as Vec3),
+    }
 }
 
 /// The normal at a pixel once the material's bumps have bent it. The way across the picture is
@@ -268,19 +352,46 @@ fn bent(p: &Passed, draw: &Draw, here: Color<Translucent>, across: Color<Translu
 pub struct Model {
     /// Its triangles for the ray tracer, built: a part's `tag` is its place among the model's.
     pub scene: ray::Scene,
-    /// What each part keeps of the light that reaches it, by its place: its picture's average
-    /// colour in linear light, times its `Kd`. For a bounce that doesn't look its picture up.
-    pub colours: List<Color<ColorSpace::Linear>>,
+    /// What each part is made of, by its place, as a bounce finds it, with no picture to look up:
+    /// the pictures' averages.
+    pub materials: List<Material>,
     pub triangles: usize,
     pub parts: usize,
-    /// A mesh for each material that has triangles, and its picture, mask and colour.
+    /// A mesh for each material that has triangles, and how it's drawn.
     meshes: List<wgpu::Mesh<Corner>>,
-    diffuse: List<gpu::Texture>,
-    masks: List<gpu::Texture>,
-    tints: List<Color<ColorSpace::Linear>>,
-    reliefs: List<Relief>,
+    skins: List<Skin>,
     drawn: wgpu::Material<Corner, Draw>,
 }
+
+/// What a part of a model is made of, as a ray that finds it sees it: no pictures, their averages.
+pub struct Material {
+    /// What it keeps of the light that reaches it: its picture's average colour in linear light,
+    /// times its base colour.
+    pub albedo: Color<ColorSpace::Linear>,
+    pub metallic: f32,
+    pub roughness: f32,
+    /// The light it gives out.
+    pub emissive: Color<ColorSpace::Linear>,
+}
+
+impl Copy for Material {}
+
+/// A material's pictures and numbers, as the rasteriser draws it with.
+struct Skin {
+    pub diffuse: gpu::Texture,
+    pub mask: gpu::Texture,
+    pub relief: Relief,
+    pub tint: Color<ColorSpace::Linear>,
+    pub metal_rough: gpu::Texture,
+    pub occluded: gpu::Texture,
+    pub glowing: gpu::Texture,
+    pub metallic: f32,
+    pub roughness: f32,
+    pub occlusion: f32,
+    pub glows: Color<ColorSpace::Linear>,
+}
+
+impl Copy for Skin {}
 
 /// A mesh of a model, whichever file it came from: where its corners are in the model's space, a
 /// normal and a texture coordinate for each (or none), its triangles as three indices each, and the
@@ -293,15 +404,37 @@ struct Piece {
     pub indices: List<u32>,
 }
 
-/// A material as it looks, its pictures on the GPU: what the rasteriser draws with, and the average
-/// colour of what it keeps of the light, which a bounce goes by.
+/// A material as it looks: how the rasteriser draws it, and what a bounce finds.
 struct Look {
     pub name: string,
-    pub tint: Color<ColorSpace::Linear>,
-    pub picture: gpu::Texture,
-    pub mask: gpu::Texture,
-    pub relief: Relief,
-    pub average: Color<ColorSpace::Linear>,
+    pub skin: Skin,
+    pub hit: Material,
+}
+
+impl Skin {
+    /// A material that's matte and white, with the plain white texture `white` for each picture.
+    fn plain(white: gpu::Texture) -> Skin {
+        Skin {
+            diffuse: white,
+            mask: white,
+            relief: Relief { texture: white, texel: vec2(0.0, 0.0), strength: 0.0, kind: 0.0 },
+            tint: linear(1.0, 1.0, 1.0),
+            metal_rough: white,
+            occluded: white,
+            glowing: white,
+            metallic: 0.0,
+            roughness: 1.0,
+            occlusion: 1.0,
+            glows: linear(0.0, 0.0, 0.0),
+        }
+    }
+}
+
+impl Material {
+    /// Matte, and of the colour `albedo`.
+    fn matte(albedo: Color<ColorSpace::Linear>) -> Material {
+        Material { albedo, metallic: 0.0, roughness: 1.0, emissive: linear(0.0, 0.0, 0.0) }
+    }
 }
 
 impl Model {
@@ -328,7 +461,7 @@ impl Model {
             corners.push(List::empty())
             indices.push(List::empty())
         }
-        let mut colours: List<Color<ColorSpace::Linear>> = List::empty()
+        let mut materials: List<Material> = List::empty()
         let mut part_number: u32 = 0
         let mut kept_triangles: usize = 0
         for piece in &pieces {
@@ -341,7 +474,7 @@ impl Model {
             if left_out { continue }
             let mesh = scene.add(ray::Mesh::new(piece.positions.as_slice(), piece.indices.as_slice()))
             scene.place(mesh, Mat4::identity(), part_number)
-            colours.push(look.average)
+            materials.push(look.hit)
             let list = corners.get_mut(piece.material) else continue
             let order = indices.get_mut(piece.material) else continue
             for t in 0..piece.indices.len / 3 {
@@ -367,31 +500,22 @@ impl Model {
         scene.build()
 
         let mut meshes: List<wgpu::Mesh<Corner>> = List::empty()
-        let mut diffuse: List<gpu::Texture> = List::empty()
-        let mut used_masks: List<gpu::Texture> = List::empty()
-        let mut tints: List<Color<ColorSpace::Linear>> = List::empty()
-        let mut reliefs: List<Relief> = List::empty()
+        let mut skins: List<Skin> = List::empty()
         for m in 0..looks.len {
             let look = looks.get(m) else continue
             let list = corners.get(m) else continue
             let order = indices.get(m) else continue
             if list.len == 0 { continue }
             meshes.push(gpu.mesh(list.as_slice(), order.as_slice()))
-            diffuse.push(look.picture)
-            used_masks.push(look.mask)
-            tints.push(look.tint)
-            reliefs.push(look.relief)
+            skins.push(look.skin)
         }
         Model {
             scene,
-            colours,
+            materials,
             triangles: kept_triangles,
             parts: part_number as usize,
             meshes,
-            diffuse,
-            masks: used_masks,
-            tints,
-            reliefs,
+            skins,
             drawn: wgpu::Material::targets(project, surface),
         }
     }
@@ -407,19 +531,32 @@ impl Model {
             aspect: width / height,
             jitter: vec2(jitter.x * 2.0 / width, -jitter.y * 2.0 / height),
         }
-        draw_meshes(gpu, &mut self.drawn, image, &self.meshes, &self.diffuse, &self.masks, &self.tints, &self.reliefs, view)
+        draw_meshes(gpu, &mut self.drawn, image, &self.meshes, &self.skins, view)
     }
 }
 
-/// Draws each of `meshes`, with its material's picture, mask and colour, into `image`.
-fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<Corner, Draw>, image: &mut gpu::Image<Surface>, meshes: &List<wgpu::Mesh<Corner>>, diffuse: &List<gpu::Texture>, masks: &List<gpu::Texture>, tints: &List<Color<ColorSpace::Linear>>, reliefs: &List<Relief>, view: View) {
+/// Draws each of `meshes`, as its `skins` say, into `image`.
+fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<Corner, Draw>, image: &mut gpu::Image<Surface>, meshes: &List<wgpu::Mesh<Corner>>, skins: &List<Skin>, view: View) {
     for i in 0..meshes.len {
         let mesh = meshes.get(i) else continue
-        let picture = diffuse.get(i) else continue
-        let mask = masks.get(i) else continue
-        let tint = tints.get(i) else continue
-        let relief = reliefs.get(i) else continue
-        material.draw_to(gpu, image, mesh, Draw { view, diffuse: *picture, mask: *mask, tint: *tint, relief: relief.texture, texel: relief.texel, strength: relief.strength, kind: relief.kind })
+        let skin = skins.get(i) else continue
+        material.draw_to(gpu, image, mesh, Draw {
+            view,
+            diffuse: skin.diffuse,
+            mask: skin.mask,
+            tint: skin.tint,
+            relief: skin.relief.texture,
+            texel: skin.relief.texel,
+            strength: skin.relief.strength,
+            kind: skin.relief.kind,
+            metal_rough: skin.metal_rough,
+            occluded: skin.occluded,
+            glowing: skin.glowing,
+            metallic: skin.metallic,
+            roughness: skin.roughness,
+            occlusion: skin.occlusion,
+            glows: skin.glows,
+        })
     }
 }
 
@@ -469,14 +606,12 @@ fn read_obj(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
                 relief = Relief { texture: loaded, texel: vec2(1.0 / loaded.width as f32, 1.0 / loaded.height as f32), strength: BUMP * material.bump_scale, kind: 1.0 }
             }
         }
-        looks.push(Look {
-            name: Share::share(&material.name),
-            tint: material.diffuse,
-            picture: texture,
-            mask,
-            relief,
-            average: average * material.diffuse,
-        })
+        let mut skin = Skin::plain(white)
+        skin.diffuse = texture
+        skin.mask = mask
+        skin.relief = relief
+        skin.tint = material.diffuse
+        looks.push(Look { name: Share::share(&material.name), skin, hit: Material::matte(average * material.diffuse) })
     }
 
     let mut pieces: List<Piece> = List::empty()
@@ -499,6 +634,8 @@ struct Kept {
     pub texture: gpu::Texture,
     pub texel: Vec2,
     pub average: Color<ColorSpace::Linear>,
+    /// The picture's pixels' average as they are, each channel from 0 to 1: for a picture of numbers.
+    pub raw: Vec4,
 }
 
 impl Copy for Kept {}
@@ -515,9 +652,24 @@ fn kept_picture(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, kept: &mut List<Kept>, te
     let image = doc.image(source) else return none
     let loaded = gpu.picture_of(&image)
     let texel = vec2(1.0 / image.width as f32, 1.0 / image.height as f32)
-    let made = Kept { image: source, texture: loaded.texture, texel, average: loaded.average }
+    let made = Kept { image: source, texture: loaded.texture, texel, average: loaded.average, raw: raw_average(&image) }
     kept.push(made)
     made
+}
+
+/// The average of `image`'s pixels, each channel from 0 to 1, as the bytes say.
+fn raw_average(image: &image::Image) -> Vec4 {
+    let count = (image.width * image.height) as usize
+    let bytes = image.bytes()
+    let mut sum = vec4(0.0, 0.0, 0.0, 0.0)
+    for i in 0..count {
+        let r = bytes.get(i * 4) else break
+        let g = bytes.get(i * 4 + 1) else break
+        let b = bytes.get(i * 4 + 2) else break
+        let a = bytes.get(i * 4 + 3) else break
+        sum += vec4(r as f32, g as f32, b as f32, a as f32)
+    }
+    sum / (255.0 * count.max(1) as f32)
 }
 
 /// The alpha of texture `texture`'s picture as a mask, red 0.5 where the alpha is `cutoff`: what
@@ -548,51 +700,75 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
     let doc = gltf::Gltf::load(path)?
     let scene = doc.scene else 0
     let white = gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0))
-    let plain = Relief { texture: white, texel: vec2(0.0, 0.0), strength: 0.0, kind: 0.0 }
 
     let mut kept: List<Kept> = List::empty()
     let mut looks: List<Look> = List::empty()
     for material in &doc.materials {
-        let mut texture = white
+        let mut skin = Skin::plain(white)
         let mut average = linear(1.0, 1.0, 1.0)
-        let mut mask = white
         let base = material.base_color_texture
         if base {
             let got = kept_picture(gpu, &doc, &mut kept, base.index)
             if got {
-                texture = got.texture
+                skin.diffuse = got.texture
                 average = got.average
             }
             if material.alpha_mode == AlphaMode::Mask {
-                mask = cutout(gpu, &doc, base.index, material.alpha_cutoff) else white
+                skin.mask = cutout(gpu, &doc, base.index, material.alpha_cutoff) else white
             }
         }
-        let mut relief = plain
         let bumps = material.normal_texture
         if bumps {
             let got = kept_picture(gpu, &doc, &mut kept, bumps.index)
             if got {
-                relief = Relief { texture: got.texture, texel: got.texel, strength: bumps.scale, kind: 2.0 }
+                skin.relief = Relief { texture: got.texture, texel: got.texel, strength: bumps.scale, kind: 2.0 }
             }
         }
-        let tint = linear(material.base_color_factor.x, material.base_color_factor.y, material.base_color_factor.z)
+        skin.tint = linear(material.base_color_factor.x, material.base_color_factor.y, material.base_color_factor.z)
+        skin.metallic = material.metallic_factor
+        skin.roughness = material.roughness_factor
+        // What a bounce finds is the pictures' averages times the factors, as the pixels would be.
+        let mut metal_average = 1.0
+        let mut rough_average = 1.0
+        let numbers = material.metallic_roughness_texture
+        if numbers {
+            let got = kept_picture(gpu, &doc, &mut kept, numbers.index)
+            if got {
+                skin.metal_rough = got.texture
+                rough_average = got.raw.y
+                metal_average = got.raw.z
+            }
+        }
+        let occluding = material.occlusion_texture
+        if occluding {
+            let got = kept_picture(gpu, &doc, &mut kept, occluding.index)
+            if got { skin.occluded = got.texture }
+            skin.occlusion = occluding.strength
+        }
+        let glow = material.emissive()
+        let mut glow_average = linear(1.0, 1.0, 1.0)
+        let shining = material.emissive_texture
+        if shining {
+            let got = kept_picture(gpu, &doc, &mut kept, shining.index)
+            if got {
+                skin.glowing = got.texture
+                glow_average = got.average
+            }
+        }
+        skin.glows = linear(glow.x, glow.y, glow.z)
+        let emissive = glow_average * skin.glows
         looks.push(Look {
             name: Share::share(&material.name),
-            tint,
-            picture: texture,
-            mask,
-            relief,
-            average: average * tint,
+            skin,
+            hit: Material {
+                albedo: average * skin.tint,
+                metallic: metal_average * skin.metallic,
+                roughness: rough_average * skin.roughness,
+                emissive,
+            },
         })
     }
-    looks.push(Look {
-        name: string::from(""),
-        tint: linear(1.0, 1.0, 1.0),
-        picture: white,
-        mask: white,
-        relief: plain,
-        average: linear(1.0, 1.0, 1.0),
-    })
+    looks.push(Look { name: string::from(""), skin: Skin::plain(white), hit: Material::matte(linear(1.0, 1.0, 1.0)) })
 
     let mut pieces: List<Piece> = List::empty()
     let instances = doc.instances(scene)?

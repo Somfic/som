@@ -220,9 +220,9 @@ impl Summed {
 fn same_surface(last: &gpu::Image<gbuffer::Surface>, here: gbuffer::Surface, q: Vec2i, depth: f32) -> bool {
     let there = last.get(q)
     if there.part == 0 { return false }
-    let normal = there.normal.normalized
+    let normal = there.normal().normalized
     let apart = here.position - there.position
-    here.normal.normalized.dot(normal) > SAME_WAY && normal.dot(apart).abs() < SAME_PLANE * depth + SAME_SLOPE * apart.length + 0.0001
+    here.normal().normalized.dot(normal) > SAME_WAY && normal.dot(apart).abs() < SAME_PLANE * depth + SAME_SLOPE * apart.length + 0.0001
 }
 
 /// The sums for the surface `here`, a pixel `p` of a picture the camera `from` took a frame before:
@@ -293,7 +293,7 @@ pub fn reprojected(history: &gpu::Image<Summed>, last: &gpu::Image<gbuffer::Surf
     let carried = Summed { light: light * scale, detail: detail * scale }
     if still || here.part == 0 { return carried }
     // The surface's own albedo, as many times as there are paths.
-    let a = (here.albedo as Vec3).max(LEAST_ALBEDO)
+    let a = (here.reflectance() as Vec3).max(LEAST_ALBEDO)
     let n = carried.light.w
     Summed { light: carried.light, detail: vec4(a.x * n, a.y * n, a.z * n, carried.detail.w) }
 }
@@ -431,10 +431,7 @@ fn filtered(light: &gpu::Image<Vec4>, guide: &gpu::Image<gbuffer::Surface>, came
     let here = guide.get(p)
     // The sky is as it is.
     if here.part == 0 { return middle }
-    // A surface with no direction or place that can be told is nothing to share light with.
-    let direction = here.normal.dot(here.normal)
-    if !(direction > 0.0) { return middle }
-    let normal = here.normal.normalized
+    let normal = here.normal().normalized
     let depth = (here.position - camera.eye).dot(camera.forward).abs()
     let allowed = PLANE_TOLERANCE * depth + 0.0001
     let own = brightness(middle.xyz)
@@ -450,8 +447,8 @@ fn filtered(light: &gpu::Image<Vec4>, guide: &gpu::Image<gbuffer::Surface>, came
             let sample = light.get(q)
             // One pixel that's NaN, which the comparison doesn't pass, would make every weight it
             // touches NaN, and at each step, a square of black.
-            if !(there.normal.dot(there.normal) > 0.0 && brightness(sample.xyz) < 1000000000.0) { continue }
-            let facing = normal.dot(there.normal.normalized).max(0.0).pow(NORMAL_POWER)
+            if !(there.part != 0 && brightness(sample.xyz) < 1000000000.0) { continue }
+            let facing = normal.dot(there.normal().normalized).max(0.0).pow(NORMAL_POWER)
             let off_plane = normal.dot(there.position - here.position).abs()
             let nearness = (-off_plane / allowed).exp()
             let alike = (-(brightness(sample.xyz) - own).abs() / noise).exp()

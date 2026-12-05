@@ -1,0 +1,138 @@
+//! How light bounces off a surface made the way glTF says surfaces are: a base colour, how
+//! metal it is, how rough. A `Brdf` is made of those, and answers the two questions a path
+//! tracer asks: how much of the light from the sun a surface sends to the eye (`lit_by`), and
+//! which way a path goes on from it and how much of its light it keeps (`sample`).
+//!
+//! ```
+//! let brdf = pbr::Brdf::new(albedo, metallic, roughness)
+//! found += through * brdf.lit_by(normal, to_eye, sun) * SUN_LIGHT
+//! let next = brdf.sample(normal, to_eye, &mut rng)
+//! through *= next.weight       // black where the path ends there
+//! ray = ray::Ray::new(point, next.dir)
+//! ```
+//!
+//! A dielectric reflects a little of every colour at a head-on angle (4%), a metal reflects its
+//! base colour; both reflect more of all of it the nearer the angle is to glancing (Schlick). What a
+//! dielectric doesn't reflect it scatters as a matte surface of its base colour. The shine is a
+//! GGX microfacet lobe, `roughness` squared its width.
+
+/// The least width the lobe has: a mirror has none, and a lobe of none can't be sampled.
+@const LEAST_ALPHA: f32 = 0.002
+/// What a dielectric reflects head-on, of every colour.
+@const DIELECTRIC: f32 = 0.04
+/// The least and the most often a path is sent along the shine instead of the matte, for a surface
+/// that has both: a highlight that's seldom sampled is noisy, but one that's always would starve the
+/// matte.
+@const LEAST_SHINE: f32 = 0.25
+@const MOST_SHINE: f32 = 0.9
+
+/// Which way a path goes on and how much of its light is kept: its colour, in the same light.
+/// Black where the path ends: it went into the surface.
+pub struct Bounce {
+    pub dir: Vec3,
+    pub weight: Color<ColorSpace::Linear>,
+}
+
+/// What a surface does to light.
+pub struct Brdf {
+    /// What the matte part keeps of each colour.
+    pub matte: Color<ColorSpace::Linear>,
+    /// What the shine reflects of each colour head-on.
+    pub shine: Color<ColorSpace::Linear>,
+    /// How wide the lobe is: `roughness` squared.
+    pub alpha: f32,
+}
+
+impl Copy for Bounce {}
+impl Copy for Brdf {}
+
+impl Brdf {
+    /// A surface of `albedo` that's `metallic` (0 to 1) and `roughness` (0, a mirror, to 1).
+    pub fn new(albedo: Color<ColorSpace::Linear>, metallic: f32, roughness: f32) -> Brdf {
+        let rough = roughness.clamp(0.0, 1.0)
+        let metal = metallic.clamp(0.0, 1.0)
+        Brdf {
+            matte: albedo * (1.0 - metal),
+            shine: linear(DIELECTRIC, DIELECTRIC, DIELECTRIC) * (1.0 - metal) + albedo * metal,
+            alpha: (rough * rough).max(LEAST_ALPHA),
+        }
+    }
+
+    /// How much of each colour of the light that reaches a surface at `cos` to its normal is
+    /// reflected by the shine.
+    fn fresnel(&self, cos: f32) -> Color<ColorSpace::Linear> {
+        let k = (1.0 - cos).clamp(0.0, 1.0).pow(5.0)
+        self.shine + (linear(1.0, 1.0, 1.0) - self.shine) * k
+    }
+
+    /// What of the light from `l` a surface facing `n` sends towards `v` (both away from it, of
+    /// a length of 1), as a matte surface of the same colour would send it if it kept that much
+    /// of each colour: the matte part's colour times the cosine, and the shine, which is as much
+    /// more as it's brighter than that.
+    pub fn lit_by(&self, n: Vec3, v: Vec3, l: Vec3) -> Color<ColorSpace::Linear> {
+        let cos_l = n.dot(l)
+        let cos_v = n.dot(v)
+        if cos_l <= 0.0 || cos_v <= 0.0 { return linear(0.0, 0.0, 0.0) }
+        let h = (v + l).normalized
+        let f = .fresnel(v.dot(h).max(0.0))
+        let a2 = .alpha * .alpha
+        let nh = n.dot(h).max(0.0)
+        let spread = nh * nh * (a2 - 1.0) + 1.0
+        let d = a2 / (f32::PI * spread * spread)
+        // The shine's share of the light it reflects: D F G / (4 cos_v), times pi for a matte
+        // surface's `colour * cos` not having its 1 / pi.
+        let shine = f * (d * smith(cos_l, a2) * smith(cos_v, a2) * f32::PI / (4.0 * cos_v))
+        (.matte * (linear(1.0, 1.0, 1.0) - f)) * cos_l + shine
+    }
+
+    /// A way for a path to go on from a surface facing `n` that it was seen from `v` (both
+    /// away from it): the matte or the shine, as often as `weight` makes up for, so an average
+    /// of many paths is what the surface does.
+    pub fn sample(&self, n: Vec3, v: Vec3, rng: &mut Random) -> Bounce {
+        let cos_v = n.dot(v)
+        let black = linear(0.0, 0.0, 0.0)
+        if cos_v <= 0.0 { return Bounce { dir: n, weight: black } }
+        let matte_light = luminance(.matte)
+        let shine_light = luminance(.shine)
+        let shines = if matte_light < 0.0001 { 1.0 } else { (shine_light / (shine_light + matte_light)).clamp(LEAST_SHINE, MOST_SHINE) }
+        if rng.next() >= shines {
+            // Spread about the normal, as a matte surface does.
+            let dir = (n + rng.direction()).normalized
+            let f = .fresnel(cos_v)
+            return Bounce { dir, weight: (.matte * (linear(1.0, 1.0, 1.0) - f)) / (1.0 - shines) }
+        }
+        // The shine: a facet's normal picked from those that face `v`.
+        let sign = if n.z >= 0.0 { 1.0 } else { -1.0 }
+        let a = -1.0 / (sign + n.z)
+        let b = n.x * n.y * a
+        let tangent = vec3(1.0 + sign * n.x * n.x * a, sign * b, -sign * n.x)
+        let bitangent = vec3(b, sign + n.y * n.y * a, -n.y)
+        let local = vec3(v.dot(tangent), v.dot(bitangent), cos_v)
+        let stretched = vec3(.alpha * local.x, .alpha * local.y, local.z).normalized
+        let across = stretched.x * stretched.x + stretched.y * stretched.y
+        let t1 = if across > 0.0 { vec3(-stretched.y, stretched.x, 0.0) / across.sqrt() } else { vec3(1.0, 0.0, 0.0) }
+        let t2 = stretched.cross(t1)
+        let radius = rng.next().sqrt()
+        let angle = 2.0 * f32::PI * rng.next()
+        let p1 = radius * angle.cos()
+        let s = 0.5 * (1.0 + stretched.z)
+        let p2 = (1.0 - s) * (1.0 - p1 * p1).max(0.0).sqrt() + s * radius * angle.sin()
+        let up = (1.0 - p1 * p1 - p2 * p2).max(0.0).sqrt()
+        let facet = t1 * p1 + t2 * p2 + stretched * up
+        let half = vec3(.alpha * facet.x, .alpha * facet.y, facet.z.max(0.0)).normalized
+        let h = tangent * half.x + bitangent * half.y + n * half.z
+        let dir = h * (2.0 * v.dot(h)) - v
+        let cos_l = n.dot(dir)
+        if cos_l <= 0.0 { return Bounce { dir: n, weight: black } }
+        let a2 = .alpha * .alpha
+        let f = .fresnel(v.dot(h).max(0.0))
+        Bounce { dir, weight: f * (smith(cos_l, a2) / shines) }
+    }
+}
+
+/// How much of a surface's microfacets, looked at from `cos` off its normal, aren't hidden behind
+/// others: the one-sided Smith term for GGX of width squared `a2`.
+fn smith(cos: f32, a2: f32) -> f32 = 2.0 * cos / (cos + (a2 + (1.0 - a2) * cos * cos).sqrt());
+
+/// How bright a colour looks: green counts most.
+fn luminance(c: Color<ColorSpace::Linear>) -> f32 = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;

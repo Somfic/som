@@ -4,6 +4,7 @@ use som::gpu
 use som::gpu::ray
 use wgpu from "../../libs/wgpu"
 use gbuffer from "../../libs/gbuffer"
+use pbr from "../../libs/pbr"
 use post from "../../libs/post"
 use pipeline from "../../libs/pipeline"
 use cui from "../../libs/cui"
@@ -217,7 +218,7 @@ fn place(places: &mut List<i32>, scene: usize, at: i32) {
 /// keeps of the light that reaches it.
 struct Uploaded {
     traced: ray::Traced,
-    colours: gpu::Buffer<Color<Linear>>,
+    materials: gpu::Buffer<gbuffer::Material>,
 }
 
 /// The light that comes back from `g`'s pixel: lit by the sun, unless something's in the way,
@@ -226,7 +227,7 @@ fn lit(scene: &ray::Traced, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3) -> Col
     let sky = linear(0.55, 0.65, 0.85)
     if g.part == 0 { return sky }
     let away = g.position - eye
-    let mut normal = g.normal.normalized
+    let mut normal = g.normal().normalized
     // What the material's bumps make of it: light goes by that, rays by the surface.
     let mut shading = g.shading_normal()
     if normal.dot(away) > 0.0 {
@@ -235,10 +236,11 @@ fn lit(scene: &ray::Traced, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3) -> Col
     }
     let point = g.position + normal * (0.0005 * away.length)
     let sun = sun_at.normalized
+    let brdf = pbr::Brdf::new(g.albedo, g.metallic(), g.roughness())
     let facing = shading.dot(sun).max(0.0)
     let shadowed = facing > 0.0 && scene.blocked(ray::Ray::new(point, sun))
-    let light = if shadowed { 0.0 } else { facing }
-    g.albedo * (0.2 + 0.8 * light)
+    let direct = if shadowed { linear(0.0, 0.0, 0.0) } else { brdf.lit_by(shading, -away.normalized, sun) }
+    g.reflectance() * (0.2 * g.occlusion()) + direct * 0.8 + g.glow()
 }
 
 /// What the picture shows, picked by the number keys: the lit scene, or one of what the
@@ -326,36 +328,41 @@ fn towards_sun(rng: &mut Random, sun_at: Vec3) -> Vec3 {
 }
 
 /// The light that comes back along the path that starts at the surface `g` the camera at `eye`
-/// sees, through `scene`: at each matte bounce the sun's light straight, then on in a direction
-/// picked at random, as likely as the surface sends light that way. The first surface keeps
-/// what its texture gives; a part found further on, `colours` of its place. Each ray starts
-/// `bias` off its surface, and more the further that is, as a float's steps grow.
-fn radiance(scene: &ray::Traced, colours: &gpu::Buffer<Color<Linear>>, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, rng: &mut Random) -> Color<Linear> {
+/// sees, through `scene`: at each bounce the sun's light straight, as the surface sends it to
+/// where the path came from, then on in a direction its material picks at random, as likely as it
+/// sends light that way (`pbr::Brdf`). The first surface is what its pictures give; a part found
+/// further on, its `materials` entry, and what it gives out. The first surface's own glow is
+/// left out, for the picture to add after the filter. Each ray starts `bias` off its surface, and
+/// more the further that is, as a float's steps grow.
+fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, rng: &mut Random) -> Color<Linear> {
     // Nothing there: the sky.
     if g.part == 0 { return SKY }
     let away = g.position - eye
-    let mut normal = g.normal.normalized
-    // The first surface's bumps count for the sun's light; the rays go by the surface itself, as
-    // they do from every one after.
+    let mut normal = g.normal().normalized
+    // The first surface's bumps count for the light and where it goes on; the rays start from the
+    // surface itself, as they do from every one after.
     let mut shading = g.shading_normal()
     if normal.dot(away) > 0.0 {
         normal = -normal
         shading = -shading
     }
     let mut point = g.position + normal * (bias + 0.0005 * away.length)
-    let mut kept = g.albedo
+    let mut brdf = pbr::Brdf::new(g.albedo, g.metallic(), g.roughness())
+    let mut to_eye = -away.normalized
     // How much of what's found further on reaches the eye.
     let mut through = linear(1.0, 1.0, 1.0)
     let mut found = linear(0.0, 0.0, 0.0)
     for bounce in 0..bounces {
         let sun = towards_sun(rng, sun_at)
-        let facing = shading.dot(sun)
-        if facing > 0.0 && !scene.blocked(ray::Ray::new(point, sun)) {
-            found += through * kept * SUN_LIGHT * facing
+        if shading.dot(sun) > 0.0 && !scene.blocked(ray::Ray::new(point, sun)) {
+            found += through * brdf.lit_by(shading, to_eye, sun) * SUN_LIGHT
         }
-        through *= kept
         if bounce + 1 == bounces { break }
-        let r = ray::Ray::new(point, (normal + rng.direction()).normalized)
+        let next = brdf.sample(shading, to_eye, rng)
+        through *= next.weight
+        // Into the surface, or absorbed: the path ends here.
+        if normal.dot(next.dir) <= 0.0 || next.weight.r + next.weight.g + next.weight.b <= 0.0 { break }
+        let r = ray::Ray::new(point, next.dir)
         let hit = scene.trace(r) else {
             found += through * SKY
             break
@@ -363,8 +370,11 @@ fn radiance(scene: &ray::Traced, colours: &gpu::Buffer<Color<Linear>>, eye: Vec3
         normal = hit.normal
         if normal.dot(r.dir) > 0.0 { normal = -normal }
         shading = normal
+        to_eye = -r.dir
         point = r.at(hit.t) + normal * (bias + 0.0005 * hit.t)
-        kept = colours.clamped(hit.tag as usize)
+        let found_here = materials.clamped(hit.tag as usize)
+        brdf = pbr::Brdf::new(found_here.albedo, found_here.metallic, found_here.roughness)
+        found += through * found_here.emissive
     }
     found
 }
@@ -385,16 +395,7 @@ fn halton(index: u32, base: u32) -> f32 {
 }
 
 /// A pixel with nothing in it, for a list to be read into.
-fn nothing() -> gbuffer::Surface {
-    gbuffer::Surface {
-        position: vec3(0.0, 0.0, 0.0),
-        normal: vec3(0.0, 0.0, 0.0),
-        albedo: linear(0.0, 0.0, 0.0),
-        part: 0,
-        triangle: 0,
-        shading: 0,
-    }
-}
+fn nothing() -> gbuffer::Surface = gbuffer::Surface::sky()
 
 /// What `view` is called, on the screen.
 fn mode_name(view: i32) -> string {
@@ -598,8 +599,8 @@ impl pipeline::Pass<Frame> for Trace {
         self.kernel.update(gpu, &mut frame.sums, (p, sum) => {
             let mut rng = Random::new(p.x as u32, p.y as u32, accumulated)
             let seen = surfaces.get(p)
-            let light = radiance(&on.traced, &on.colours, camera.eye, seen, sun, bias, bounces, &mut rng)
-            sum.plus(light as Vec3, seen.albedo as Vec3, seen.part == 0, MOST_LIGHT)
+            let light = radiance(&on.traced, &on.materials, camera.eye, seen, sun, bias, bounces, &mut rng)
+            sum.plus(light as Vec3, seen.reflectance() as Vec3, seen.part == 0, MOST_LIGHT)
         })
         frame.accumulated += 1
     }
@@ -631,17 +632,24 @@ impl pipeline::Pass<Frame> for Compose {
     fn runs(&self, frame: &Frame) -> bool = frame.view == PATHS
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let sums = &frame.sums
+        let surfaces = &frame.surfaces
         if frame.denoise {
             let clean = &frame.denoised
-            self.kernel.fill(gpu, &mut frame.raw, (p) => post::relit(clean.get(p), sums.get(p)))
+            self.kernel.fill(gpu, &mut frame.raw, (p) => glowing(post::relit(clean.get(p), sums.get(p)), surfaces.get(p)))
         } else {
-            self.kernel.fill(gpu, &mut frame.raw, (p) => post::lit(sums.get(p)))
+            self.kernel.fill(gpu, &mut frame.raw, (p) => glowing(post::lit(sums.get(p)), surfaces.get(p)))
         }
         // What is made is the picture, unless there is smoothing to do first: then it waits in
         // `raw`, and `picture` still holds the frame before's, for `Antialias` to go by.
         if !smoothing(frame) { mem::swap(&mut frame.picture, &mut frame.raw) }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}
+
+/// `light`, a pixel's picture, with what the surface `g` there gives out of itself added.
+fn glowing(light: Vec4, g: gbuffer::Surface) -> Vec4 {
+    let glow = g.glow() as Vec3
+    vec4(light.x + glow.x, light.y + glow.y, light.z + glow.z, light.w)
 }
 
 /// Blends the picture with where its surfaces were in the one before, when the camera has moved:
@@ -858,7 +866,7 @@ fn main() {
         return
     }
     println("{first.name}: {model.triangles} triangles in {model.parts} parts")
-    let uploaded = Uploaded { traced: gpu.upload(&model.scene), colours: gpu.upload(model.colours.as_slice()) }
+    let uploaded = Uploaded { traced: gpu.upload(&model.scene), materials: gpu.upload(model.materials.as_slice()) }
 
     // A small G-buffer, checked against the CPU.
     let mut small: gpu::Image<gbuffer::Surface> = gpu.image(WIDTH, HEIGHT)
@@ -936,6 +944,27 @@ fn main() {
     let mut counted_from = gpu.time()
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
+    // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=6` shows
+    // the paths, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
+    // frames, 150 if it isn't said, and quits.
+    let scene_text: string? = io::get_env("SOM_SCENE")
+    if scene_text {
+        let n: i32? = i32::parse(scene_text)
+        if n && n >= 0 && (n as usize) < all.len { wanted = n as usize }
+    }
+    let view_text: string? = io::get_env("SOM_VIEW")
+    if view_text {
+        let n: i32? = i32::parse(view_text)
+        if n { frame.view = n }
+    }
+    let shot: string? = io::get_env("SOM_SHOT")
+    let mut shot_after: i32 = 150
+    let frames_text: string? = io::get_env("SOM_FRAMES")
+    if frames_text {
+        let n: i32? = i32::parse(frames_text)
+        if n { shot_after = n }
+    }
+    let mut shown_frames: i32 = 0
     while gpu.frame() {
         counted += 1
         let now = gpu.time()
@@ -971,7 +1000,7 @@ fn main() {
                     continue
                 }
                 println("{asked.name}: {brought.triangles} triangles in {brought.parts} parts")
-                let up = Uploaded { traced: gpu.upload(&brought.scene), colours: gpu.upload(brought.colours.as_slice()) }
+                let up = Uploaded { traced: gpu.upload(&brought.scene), materials: gpu.upload(brought.materials.as_slice()) }
                 let at = frame.models.len as i32
                 frame.models.push(brought)
                 frame.uploads.push(up)
@@ -1046,6 +1075,11 @@ fn main() {
             println("saving {file}")
             gpu.screenshot(file)
         }
+        shown_frames += 1
+        // Asked for, then a few frames more: the first picture saved makes the window's frames
+        // copyable, which takes one.
+        if shot && shown_frames == shot_after && wanted == shown_scene { gpu.screenshot(shot) }
+        if shot && shown_frames >= shot_after + 3 { break }
         gpu.present()
     }
 }

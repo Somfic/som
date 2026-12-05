@@ -753,3 +753,11 @@ they may come from that.
   not found. Written `Color<ColorSpace::Linear>` in `libs/gbuffer` for now.
 - [ ] **The prover doesn't see that `3 * t + 2 < len` follows from `t < len / 3`:** indexing a list
   in a `for t in 0..order.len / 3` loop needs `get(..) else break` for each index.
+
+### Found adding PBR to the renderer (2026-12-05)
+
+- [ ] **`example/sponza` segfaults on exit after the big scenes** (sponza, sibenik, the glTF
+  Sponza), not the small ones: `SOM_SCENE=0 SOM_SHOT=x.png .build/sponza` saves the picture, then
+  `exit 139`. Probably the teardown of many textures or images (something dropped after the
+  device); no debugger on the machine yet, so not traced. Whether closing the window by hand
+  does it too isn't checked.
