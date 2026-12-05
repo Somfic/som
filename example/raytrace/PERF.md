@@ -167,6 +167,34 @@ Then, on the same kernel and GPU:
 
 ## Tried and dropped
 
+- **Getting the screen's texture late, so the GPU traces while the CPU waits for it**
+  (2026-12-05): `frame()` would stop asking for the texture, and the first draw to the screen
+  would send what's recorded before blocking. Timed on the RTX, the wait was in that call
+  (3.4 of a 3.7 ms frame) but the frame was the same with it as without: 4.0 ms either way,
+  over 3 runs of 200 frames each. The GPU's work already overlaps the wait. The path traced
+  Sponza's frame stays at 4.0 ms whether tracing takes 1.4 ms or, fullscreen at 2560 × 1440,
+  2.9 ms. An empty frame is 2.7–3.0 ms, one cheap shader 2.7 ms. Asking for 3 or 4 frames in
+  flight (`desiredMaximumFrameLatency`) changed nothing either. So on niri the RTX has about
+  4 ms of GPU time a frame to fill before the frame gets any longer.
+
+- **Four-wide trees** (2026-12-05): the binary tree, once built, collapsed into nodes of four
+  children each (two levels, then splitting the biggest branch to fill free slots). The walk
+  meets all four boxes at once, sorts them with a 5-compare network and pushes the far ones.
+  The stack bound still holds, since each node spans at least two binary levels. Timed in
+  software (`SOM_RAY_QUERIES=0` on the RTX; GPU and CPU agree throughout):
+
+  | layout | Mac, Sponza a frame | RTX, Sponza | RTX, raytrace | RTX, path traced Sponza |
+  |---|---|---|---|---|
+  | binary (kept) | 100 ms | 3.28 ms | 1.18 ms | 48 ms |
+  | 4-wide, 128 B nodes | 110 ms | 4.35 ms | 0.84 ms | 59 ms |
+  | 4-wide, 68 B nodes, child boxes as bytes | 138 ms | 3.03 ms | 1.91 ms | |
+
+  Only the small raytrace scene got faster with full boxes, and Sponza, the one that matters,
+  got slower on both GPUs. The 68-byte nodes (a power-of-two step per axis, each child's box
+  rounded outward to bytes) help the RTX's Sponza a little but cost the Mac 38%, and hurt
+  scenes with one big box (raytrace's floor) since the bytes grow coarse. Dropped; with
+  hardware ray queries the RTX doesn't walk our trees anyway.
+
 - **The GPU giving the hit triangle's corners** (2026-12-05), ray query vertex return
   (`getCommittedHitVertexPositions`, wgpu's `EXPERIMENTAL_RAY_HIT_VERTEX_RETURN`, patched into
   the wgpu-native fork as commit f3a02e5), so `Hit.normal` needn't read the triangle buffer: on
