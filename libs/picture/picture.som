@@ -92,10 +92,10 @@ impl Picture {
     }
 
     /// The pixels of `decoded`, kept.
-    fn from_decoded(decoded: &image::Decoded) -> Picture? {
+    fn from_decoded(decoded: &image::Image) -> Picture? {
         let count = (decoded.width * decoded.height) as usize;
         let mut pixels: List<u32> = List::with_capacity(count);
-        let from = decoded.pixels() as *u32;
+        let from = decoded.bytes() as * as *u32;
         for i in 0..count {
             pixels.push(from.take(i));
         }

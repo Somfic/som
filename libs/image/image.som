@@ -1,23 +1,31 @@
 //! Pictures from the bytes of a PNG, JPEG, BMP, TGA, GIF, PSD, PIC or PNM file, decoded by
 //! stb_image (`libs/image/c`, a C library of one header, built by `make -C libs/image` into
 //! `build/libstb_image.a`, which the flake's shell finds through `LIBRARY_PATH`). Whatever the file
-//! has, a picture comes out as 8-bit red, green, blue and alpha, as `gpu.load_texture` takes them.
+//! has, an `Image` is 8-bit red, green, blue and alpha, as `gpu.load_texture` takes them.
 //!
 //! ```
 //! use image from "../../libs/image"
-//! let picture = image::decode_file("wall.jpg")?
-//! let texture = gpu.load_texture(picture.width, picture.height, picture.pixels())
+//! let wall = image::decode_file("wall.jpg")?
+//! let texture = gpu.load_texture(wall.width, wall.height, wall.bytes() as *)
+//! let corner: Color<Translucent> = wall.get(0, 0) else rgba(0.0, 0.0, 0.0, 0.0)
 //! ```
 //!
+//! An `Image` is of colours or of data, which its type says, `Image` and `Image<Linear>`: the same
+//! bytes, read as they are by both, a byte over 255, but a colour is as a screen shows it (`to_linear`
+//! to light with it), and a height or normal map isn't one: it's `decode_data`, so that its numbers
+//! can't be taken for colours.
+//!
 //! A picture inside another file, a glb's, is decoded from its bytes where they are, with no file
-//! of its own: `image::decode(&buffer[start..end])`, as a slice.
+//! of its own: `image::decode(buffer.slice(start..end) else [])`, as a slice.
 
 use som::mem
 use extern "stb_image" from "stb_image.h"
 
-/// A picture decoded: `width` by `height` pixels of 4 bytes each, red first, a row after the
-/// row above it, the top row first. Its memory is given back when it's dropped.
-pub struct Decoded {
+/// A picture: `width` by `height` pixels, a row after the row above it, the top row first. `S` is
+/// what its numbers are: `Image` is of colours as a screen shows them, `Image<Linear>` of data, a
+/// bump or normal map, whose bytes are numbers and nothing more. Its memory is given back when it's
+/// dropped.
+pub struct Image<S: ColorSpace = ColorSpace::Screen> {
     pub width: i32,
     pub height: i32,
     /// How many channels the file had: 1 grey, 2 grey and alpha, 3 colour, 4 colour and alpha.
@@ -26,7 +34,7 @@ pub struct Decoded {
     data: *,
 }
 
-impl Drop for Decoded {
+impl<S: ColorSpace> Drop for Image<S> {
     fn drop(&mut self) {
         if self.data != null() {
             stbi_image_free(self.data);
@@ -34,18 +42,42 @@ impl Drop for Decoded {
     }
 }
 
-impl Decoded {
-    /// The pixels, `width * height` of them, for a texture: only as long as this is.
-    pub fn pixels(&self) -> * = .data;
+impl<S: ColorSpace> Image<S> {
+    /// The pixels as bytes, four each, red first, `width * height * 4` of them: as a texture has
+    /// them, without a copy.
+    pub fn bytes(&self) -> &[u8] = (.data as *u8).view((.width * .height * 4) as usize);
 
-    /// The pixel at (`x`, `y`) from the top left, red in its lowest byte and alpha in its
-    /// highest: none outside the picture.
-    pub fn get(&self, x: i32, y: i32) -> u32? {
+    /// The pixel at (`x`, `y`) from the top left, each channel from 0 to 1: none outside the
+    /// picture.
+    pub fn get(&self, x: i32, y: i32) -> Color<Translucent, S>? {
         if x < 0 || y < 0 || x >= .width || y >= .height {
             return none;
         }
-        (.data as *u32).take((y * .width + x) as usize)
+        color_at(.data as *u8, (y * .width + x) as usize)
     }
+
+    /// Every pixel, a row after the row above it, as colours: four numbers each, so four times the
+    /// memory of `bytes`. For a picture to work on in colours, where `bytes` is for sending it on.
+    pub fn pixels(&self) -> List<Color<Translucent, S>> {
+        let count = (.width * .height) as usize;
+        let from = .data as *u8;
+        let mut colours: List<Color<Translucent, S>> = List::with_capacity(count);
+        for i in 0..count {
+            colours.push(color_at(from, i));
+        }
+        colours
+    }
+}
+
+/// Pixel `index` of the bytes at `from`, each channel a byte over 255.
+fn color_at<S: ColorSpace>(from: *u8, index: usize) -> Color<Translucent, S> {
+    let at = index * 4;
+    vec4(
+        from.take(at) as f32 / 255.0,
+        from.take(at + 1) as f32 / 255.0,
+        from.take(at + 2) as f32 / 255.0,
+        from.take(at + 3) as f32 / 255.0,
+    ) as Color<Translucent, S>
 }
 
 /// What a file says of its picture, without decoding it.
@@ -55,9 +87,22 @@ pub struct Info {
     pub channels: i32,
 }
 
-/// The picture in `bytes`, which are a whole file. Fails, saying why, for bytes that aren't one of
-/// the kinds of picture, or are damaged.
-pub fn decode(bytes: &[u8]) -> Decoded! {
+/// The picture in `bytes`, which are a whole file, of colours. Fails, saying why, for bytes that
+/// aren't one of the kinds of picture, or are damaged.
+pub fn decode(bytes: &[u8]) -> Image! = load_bytes(bytes);
+
+/// `decode`, for a picture of data, a bump or normal map: an `Image<Linear>`, which `get` and
+/// `pixels` give `Color<Translucent, Linear>` of, as they are.
+pub fn decode_data(bytes: &[u8]) -> Image<Linear>! = load_bytes(bytes);
+
+/// The picture in the file at `path`, of colours. Fails if the file isn't there, or isn't a
+/// picture.
+pub fn decode_file(path: string) -> Image! = load_file(path);
+
+/// `decode_file`, for a picture of data.
+pub fn decode_file_data(path: string) -> Image<Linear>! = load_file(path);
+
+fn load_bytes<S: ColorSpace>(bytes: &[u8]) -> Image<S>! {
     let first = bytes.get_ref(0) else fail "no bytes to read a picture from"
     if bytes.len > 2147483647 {
         fail "a picture file of over 2 GB"
@@ -69,11 +114,10 @@ pub fn decode(bytes: &[u8]) -> Decoded! {
     if data == null() {
         fail "{reason()}"
     }
-    Decoded { width, height, channels, data }
+    Image { width, height, channels, data }
 }
 
-/// The picture in the file at `path`. Fails if the file isn't there, or isn't a picture.
-pub fn decode_file(path: string) -> Decoded! {
+fn load_file<S: ColorSpace>(path: string) -> Image<S>! {
     let mut width: i32 = 0
     let mut height: i32 = 0
     let mut channels: i32 = 0
@@ -81,7 +125,7 @@ pub fn decode_file(path: string) -> Decoded! {
     if data == null() {
         fail "{path}: {reason()}"
     }
-    Decoded { width, height, channels, data }
+    Image { width, height, channels, data }
 }
 
 /// How big the picture in `bytes` is and how many channels it has, read from its header alone:
@@ -118,19 +162,54 @@ fn solid_jpeg() -> [u8; 285] {
     [255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 255, 219, 0, 67, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 255, 219, 0, 67, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 255, 192, 0, 17, 8, 0, 8, 0, 8, 3, 1, 17, 0, 2, 17, 1, 3, 17, 1, 255, 196, 0, 20, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 255, 196, 0, 20, 16, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 196, 0, 20, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 255, 196, 0, 20, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 218, 0, 12, 3, 1, 0, 2, 17, 3, 17, 0, 63, 0, 62, 43, 205, 131, 255, 217]
 }
 
+/// A colour as the four bytes it comes from, red lowest: for comparing without fractions.
+fn packed(c: Color<Translucent>) -> u32 {
+    let byte = (v: f32) => (v * 255.0 + 0.5) as u32
+    byte(c.r) | (byte(c.g) << 8) | (byte(c.b) << 16) | (byte(c.a) << 24)
+}
+
 @test
 fn reads_a_png_with_alpha() {
     let bytes = rgba_png()
     let picture = decode(&bytes) else @fail("the png")
     assert_eq(picture.width, 2, "width")
     assert_eq(picture.height, 2, "height")
-    assert_eq(picture.get(0, 0), 0xFF0000FF, "red, opaque")
-    assert_eq(picture.get(1, 0), 0x8000FF00, "green, half clear")
-    assert_eq(picture.get(0, 1), 0xFFFF0000, "blue, opaque")
+    let red = picture.get(0, 0) else @fail("no pixel")
+    let green = picture.get(1, 0) else @fail("no pixel")
+    let blue = picture.get(0, 1) else @fail("no pixel")
     let clear = picture.get(1, 1) else @fail("no pixel")
-    assert_eq(clear >> 24, 0, "the last is clear")
-    assert_eq(picture.get(2, 0), none, "past the right edge")
-    assert_eq(picture.get(0, -1), none, "above the top")
+    assert_eq(packed(red), 0xFF0000FF, "red, opaque")
+    assert_eq(packed(green), 0x8000FF00, "green, half clear")
+    assert_eq(packed(blue), 0xFFFF0000, "blue, opaque")
+    assert_eq(packed(clear) >> 24, 0, "the last is clear")
+    assert_eq(picture.get(2, 0) == none, true, "past the right edge")
+    assert_eq(picture.get(0, -1) == none, true, "above the top")
+}
+
+@test
+fn gives_its_pixels_as_colours_and_its_bytes_as_they_are() {
+    let bytes = rgba_png()
+    let picture = decode(&bytes) else @fail("the png")
+    let colours = picture.pixels()
+    assert_eq(colours.len, 4, "a colour for each pixel")
+    let second = colours.get(1) else @fail("no second colour")
+    assert_eq(packed(*second), 0x8000FF00, "the second, as get has it")
+    let raw = picture.bytes()
+    assert_eq(raw.len, 16, "four bytes a pixel")
+    assert_eq(raw.get(0), 255, "red's red")
+    assert_eq(raw.get(5), 255, "green's green")
+}
+
+@test
+fn a_picture_of_data_keeps_its_numbers_and_says_so_in_its_type() {
+    let bytes = rgba_png()
+    let data = decode_data(&bytes) else @fail("the png")
+    // An `Image<Linear>` gives `Color<Translucent, Linear>`: the same numbers, not to be taken for
+    // a screen's.
+    let pixel: Color<Translucent, Linear> = data.get(1, 0) else @fail("no pixel")
+    assert_eq(pixel.g, 1.0, "green's green")
+    let colours: List<Color<Translucent, Linear>> = data.pixels()
+    assert_eq(colours.len, 4, "a colour for each pixel")
 }
 
 @test
@@ -138,8 +217,10 @@ fn grey_is_the_same_in_every_channel() {
     let bytes = grey_png()
     let picture = decode(&bytes) else @fail("the png")
     assert_eq(picture.channels, 1, "one channel in the file")
-    assert_eq(picture.get(0, 0), 0xFF000000, "black")
-    assert_eq(picture.get(1, 0), 0xFFC8C8C8, "200, opaque")
+    let black = picture.get(0, 0) else @fail("no pixel")
+    let grey = picture.get(1, 0) else @fail("no pixel")
+    assert_eq(packed(black), 0xFF000000, "black")
+    assert_eq(packed(grey), 0xFFC8C8C8, "200, opaque")
 }
 
 @test
@@ -150,10 +231,10 @@ fn reads_a_jpeg() {
     assert_eq(picture.channels, 3, "colour in the file")
     let pixel = picture.get(3, 3) else @fail("no pixel")
     // JPEG is lossy: close to (200, 100, 50), and opaque.
-    let red = (pixel & 255) as i32
-    let green = ((pixel >> 8) & 255) as i32
-    let blue = ((pixel >> 16) & 255) as i32
-    assert_eq(pixel >> 24, 255, "opaque")
+    let red = (pixel.r * 255.0 + 0.5) as i32
+    let green = (pixel.g * 255.0 + 0.5) as i32
+    let blue = (pixel.b * 255.0 + 0.5) as i32
+    assert_eq(pixel.a, 1.0, "opaque")
     assert_eq((red - 200).abs() < 4 && (green - 100).abs() < 4 && (blue - 50).abs() < 4, true, "its colour")
 }
 
@@ -166,7 +247,8 @@ fn reads_a_picture_inside_other_bytes() {
     for i in 0..bytes.len { buffer.push(bytes[i]) }
     for _ in 0..9 { buffer.push(7) }
     let picture = decode(buffer.as_slice().slice(13..13 + bytes.len) else []) else @fail("the png inside")
-    assert_eq(picture.get(0, 0), 0xFF0000FF, "red")
+    let red = picture.get(0, 0) else @fail("no pixel")
+    assert_eq(packed(red), 0xFF0000FF, "red")
 }
 
 @test
@@ -177,8 +259,10 @@ fn reads_a_ppm() {
     for v in [255, 0, 0, 10, 20, 30] { text.push(v) }
     let picture = decode(text.as_slice()) else @fail("the ppm")
     assert_eq(picture.width, 2, "width")
-    assert_eq(picture.get(0, 0), 0xFF0000FF, "red")
-    assert_eq(picture.get(1, 0), 0xFF1E140A, "10, 20, 30")
+    let red = picture.get(0, 0) else @fail("no pixel")
+    let other = picture.get(1, 0) else @fail("no pixel")
+    assert_eq(packed(red), 0xFF0000FF, "red")
+    assert_eq(packed(other), 0xFF1E140A, "10, 20, 30")
 }
 
 @test
