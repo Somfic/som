@@ -619,6 +619,10 @@ export default function ({ som, options }) {
         get(pass).setViewport(x, y, width, height, near, far);
     }
 
+    function wgpu_render_pass_encoder_set_scissor_rect(pass, x, y, width, height) {
+        get(pass).setScissorRect(x, y, width, height);
+    }
+
     function wgpu_render_pass_encoder_set_vertex_buffer(pass, slot, buffer, offset, size) {
         get(pass).setVertexBuffer(slot, get(buffer), Number(offset), size === WHOLE_SIZE ? undefined : Number(size));
     }
@@ -700,6 +704,7 @@ export default function ({ som, options }) {
         wgpu_render_pass_encoder_set_pipeline,
         wgpu_render_pass_encoder_set_bind_group,
         wgpu_render_pass_encoder_set_viewport,
+        wgpu_render_pass_encoder_set_scissor_rect,
         wgpu_render_pass_encoder_set_vertex_buffer,
         wgpu_render_pass_encoder_set_index_buffer,
         wgpu_render_pass_encoder_draw,

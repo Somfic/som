@@ -7,10 +7,26 @@
     }
     // What the SDL header gives elsewhere, as many as are used.
     extern struct SDLWindow;
+    extern struct SDLCursor;
+    pub struct SDLRect {
+        pub x: i32,
+        pub y: i32,
+        pub w: i32,
+        pub h: i32,
+    }
     pub type SDLEventType = distinct i32;
     impl SDLEventType {
         pub @const Quit: SDLEventType = 256 as SDLEventType;
+        pub @const WindowMouseLeave: SDLEventType = 525 as SDLEventType;
+        pub @const WindowFocusGained: SDLEventType = 526 as SDLEventType;
+        pub @const WindowFocusLost: SDLEventType = 527 as SDLEventType;
         pub @const KeyDown: SDLEventType = 768 as SDLEventType;
+        pub @const KeyUp: SDLEventType = 769 as SDLEventType;
+        pub @const TextInput: SDLEventType = 771 as SDLEventType;
+        pub @const MouseMotion: SDLEventType = 1024 as SDLEventType;
+        pub @const MouseButtonDown: SDLEventType = 1025 as SDLEventType;
+        pub @const MouseButtonUp: SDLEventType = 1026 as SDLEventType;
+        pub @const MouseWheel: SDLEventType = 1027 as SDLEventType;
     }
     @const SDL_INIT_VIDEO: u32 = 32;
     @const SDL_WINDOW_RESIZABLE: u64 = 32;
@@ -32,6 +48,14 @@
         fn sdl_set_window_relative_mouse_mode(window: SDLWindow, enabled: bool) -> bool;
         fn sdl_get_ticks() -> u64;
         fn sdl_delay(ms: u32);
+        fn sdl_start_text_input(window: SDLWindow) -> bool;
+        fn sdl_stop_text_input(window: SDLWindow) -> bool;
+        fn sdl_set_text_input_area(window: SDLWindow, rect: &SDLRect, cursor: i32) -> bool;
+        fn sdl_get_clipboard_text() -> *;
+        fn sdl_set_clipboard_text(text: cstr) -> bool;
+        fn sdl_free(memory: *);
+        /// The page's pointer over the canvas, as a `Cursor`'s number says.
+        fn sdl_set_cursor_shape(shape: i32);
     }
 } else {
     use extern "wgpu_native" from "webgpu.h";
@@ -139,6 +163,41 @@ pub enum Key {
 }
 
 impl Copy for Key {}
+
+/// A shape of the mouse pointer, for `Gpu::cursor`.
+@Eq
+pub enum Cursor { Arrow, Hand, Text, ResizeAcross, ResizeDown, Move, NotAllowed }
+
+impl Copy for Cursor {}
+
+/// How many shapes `Cursor` has.
+@const CURSORS: usize = 7;
+
+/// What an `Event` is.
+@Eq
+pub enum EventKind { MouseMove, MouseButton, Wheel, Key, Text, MouseLeave, FocusGained, FocusLost }
+
+impl Copy for EventKind {}
+
+/// One input the window got, kept for a host with input of its own, like `libs/cui`: see `listen`.
+/// Positions are in points, from the window's top left.
+pub struct Event {
+    pub kind: EventKind,
+    /// Where the mouse is (`MouseMove`, `MouseButton`), or how far the wheel turned across and
+    /// down, in notches (`Wheel`, down positive).
+    pub x: f32,
+    pub y: f32,
+    /// Which mouse button, 1 the left, 2 the middle, 3 the right (`MouseButton`), or which key,
+    /// as `Key` numbers them (`Key`).
+    pub code: u32,
+    /// Whether the button or key went down, not up, and whether the key is held down repeating.
+    pub down: bool,
+    pub repeat: bool,
+    /// The modifier keys held (SDL's `SDL_KMOD_*`: shift 3, control 192, alt 768, super 3072).
+    pub mods: u32,
+    /// What was typed (`Text`), as UTF-8.
+    pub text: string,
+}
 /// wgpu-native's `WGPUSurfaceGetCurrentTextureStatus_Occluded`, from `wgpu.h`: one `webgpu.h`
 /// doesn't list.
 @const OCCLUDED: WGPUSurfaceGetCurrentTextureStatus = 196609 as WGPUSurfaceGetCurrentTextureStatus;
@@ -338,6 +397,16 @@ pub struct Gpu {
     pressed: [bool; KEYS],
     /// How far the mouse moved since the frame before, in points.
     moved: Vec2,
+    /// The input events since the frame before, when `listen`ing.
+    pub events: List<Event>,
+    listening: bool,
+    /// The mouse pointer's shapes made so far, SDL's own, by `Cursor`, and which is showing: -1 until
+    /// one is set.
+    cursors: [SDLCursor; CURSORS],
+    cursor_made: [bool; CURSORS],
+    cursor_now: i32,
+    /// Whether text input is on: `text_input`.
+    typing: bool,
     /// Whether the GPU can say how long its work takes: `Kernel::time_ms`.
     timing: bool,
     /// The kernels and shaders `fill`, `update`, `each` and `fullscreen` have loaded, each
@@ -448,6 +517,24 @@ impl<T> Waiting<T> {
 fn say(message: WGPUStringView) {
     write(2, message.data, message.length);
     write(2, "\n", 1);
+}
+
+/// The text on the system's clipboard, `""` if it holds none. In a browser, the last text
+/// pasted into the page, or copied from the program: a page can't read the clipboard when it
+/// likes, only what it's pasted.
+pub fn clipboard_text() -> string {
+    let text = sdl_get_clipboard_text();
+    if text == null() {
+        return string::from("");
+    }
+    let copy = string::from_c(text as cstr);
+    sdl_free(text);
+    copy
+}
+
+/// Puts `text` on the system's clipboard.
+pub fn set_clipboard_text(text: string) {
+    sdl_set_clipboard_text(text.c_str);
 }
 
 extern {
@@ -695,6 +782,12 @@ impl Gpu {
             frame_time: 0.0,
             pressed: [false; KEYS],
             moved: vec2(0.0, 0.0),
+            events: List::empty(),
+            listening: false,
+            cursors: [zeroed(); CURSORS],
+            cursor_made: [false; CURSORS],
+            cursor_now: 0 - 1,
+            typing: false,
             timing: wgpu_device_has_feature(device, WGPUFeatureName::TimestampQuery) != 0,
             kernels: List::empty(),
             shaders: List::empty(),
@@ -977,16 +1070,26 @@ impl Gpu {
         }
         let mut event: [u32; 32] = zeroed();
         self.pressed = [false; KEYS];
+        self.events = List::empty();
         while sdl_poll_event(&mut event as *) {
             let kind = event[0] as i32 as SDLEventType;
             if kind == SDLEventType::Quit {
                 return false;
             }
-            if kind == SDLEventType::KeyDown && event[6] == Key::Escape as u32 {
+            // A host with its own input gets Escape too: a dialog closes with it.
+            if kind == SDLEventType::KeyDown && event[6] == Key::Escape as u32 && !self.listening {
                 return false;
             }
+            if self.listening {
+                self.keep(&event as *);
+            }
             let key = event[6] as usize;
-            if kind == SDLEventType::KeyDown && key < self.pressed.len {
+            // A key held down repeats; in a browser those aren't presses, as they've never been.
+            let mut repeating = false;
+            @if WEB {
+                repeating = (event[9] >> 8) & 255 != 0;
+            }
+            if kind == SDLEventType::KeyDown && key < self.pressed.len && !repeating {
                 self.pressed[key] = true;
             }
         }
@@ -1017,6 +1120,120 @@ impl Gpu {
         self.cleared = false;
         self.depth_cleared = false;
         true
+    }
+
+    /// Keeps the input the window gets as `events`, each `frame`'s, for a host that has input of
+    /// its own, like `libs/cui`'s. Escape then no longer closes the window: closing it does.
+    /// Typed text comes only while `text_input` is on.
+    pub fn listen(&mut self) {
+        self.listening = true;
+    }
+
+    /// Turns text input on or off: while it's on, what's typed comes as `Text` events, composed
+    /// first by the system's input method for a language that needs one, and a touch screen's
+    /// keyboard shows. Off while nothing takes text, so that keys stay keys.
+    pub fn text_input(&mut self, on: bool) {
+        if on == self.typing {
+            return;
+        }
+        self.typing = on;
+        if on {
+            sdl_start_text_input(self.window);
+        } else {
+            sdl_stop_text_input(self.window);
+        }
+    }
+
+    /// Whether SDL is taking text for the window: what `text_input` turned on, as SDL has it.
+    pub fn text_input_on(&self) -> bool {
+        let mut on = self.typing;
+        @if !WEB {
+            on = sdl_text_input_active(self.window);
+        }
+        on
+    }
+
+    /// Where text is being typed, a box in points from the window's top left, for the input
+    /// method's window of candidates to be put beside, not over it: the caret's.
+    pub fn text_area(&mut self, x: f32, y: f32, width: f32, height: f32) {
+        let area = SDLRect { x: x as i32, y: y as i32, w: width as i32, h: height as i32 };
+        sdl_set_text_input_area(self.window, &area, 0);
+    }
+
+    /// Shows the mouse pointer as `shape` over the window, until it's set again.
+    pub fn cursor(&mut self, shape: Cursor) {
+        let at = shape as usize;
+        if at >= CURSORS || at as i32 == self.cursor_now {
+            return;
+        }
+        @if WEB {
+            sdl_set_cursor_shape(at as i32);
+            self.cursor_now = at as i32;
+        } else {
+            if !self.cursor_made[at] {
+                let system = if shape == Cursor::Hand { SDLSystemCursor::Pointer }
+                    else if shape == Cursor::Text { SDLSystemCursor::Text }
+                    else if shape == Cursor::ResizeAcross { SDLSystemCursor::EwResize }
+                    else if shape == Cursor::ResizeDown { SDLSystemCursor::NsResize }
+                    else if shape == Cursor::Move { SDLSystemCursor::Move }
+                    else if shape == Cursor::NotAllowed { SDLSystemCursor::NotAllowed }
+                    else { SDLSystemCursor::Default };
+                self.cursors[at] = sdl_create_system_cursor(system);
+                self.cursor_made[at] = true;
+            }
+            sdl_set_cursor(self.cursors[at]);
+            self.cursor_now = at as i32;
+        }
+    }
+
+    /// `event`, SDL's, as an `Event`, if it's one of the kinds kept.
+    fn keep(&mut self, event: *) {
+        let words = event as *u32;
+        let numbers = event as *f32;
+        let kind = *words.at(0) as i32 as SDLEventType;
+        let mut made = Event {
+            kind: EventKind::MouseMove,
+            x: 0.0, y: 0.0, code: 0, down: false, repeat: false, mods: 0,
+            text: string::from(""),
+        };
+        if kind == SDLEventType::MouseMotion {
+            made.x = *numbers.at(7);
+            made.y = *numbers.at(8);
+        } else if kind == SDLEventType::MouseButtonDown || kind == SDLEventType::MouseButtonUp {
+            made.kind = EventKind::MouseButton;
+            made.code = *words.at(6) & 255;
+            made.down = kind == SDLEventType::MouseButtonDown;
+            made.x = *numbers.at(7);
+            made.y = *numbers.at(8);
+        } else if kind == SDLEventType::MouseWheel {
+            made.kind = EventKind::Wheel;
+            made.x = *numbers.at(6);
+            made.y = *numbers.at(7);
+        } else if kind == SDLEventType::KeyDown || kind == SDLEventType::KeyUp {
+            let state = *words.at(9);
+            made.kind = EventKind::Key;
+            made.code = *words.at(6);
+            made.mods = *words.at(8) & 65535;
+            made.down = state & 255 != 0;
+            made.repeat = (state >> 8) & 255 != 0;
+        } else if kind == SDLEventType::TextInput {
+            made.kind = EventKind::Text;
+            // A pointer, after the window's id: 8 bytes in, or 4 where pointers are 32 bits.
+            @if WEB {
+                made.text = string::from_c(*(event as *cstr).at(5));
+            } else {
+                made.text = string::from_c(*(event as *cstr).at(3));
+            }
+        } else if kind == SDLEventType::WindowMouseLeave {
+            made.kind = EventKind::MouseLeave;
+        } else if kind == SDLEventType::WindowFocusGained {
+            made.kind = EventKind::FocusGained;
+        } else if kind == SDLEventType::WindowFocusLost {
+            made.kind = EventKind::FocusLost;
+        } else {
+            return;
+        }
+        self.events.push(made);
     }
 
     /// Shows what's been drawn this frame.
@@ -1242,6 +1459,37 @@ impl Gpu {
         };
         wgpu_queue_write_texture(self.queue, &to, pixels, (width * height * 4) as usize, &layout, &size);
         @if PROFILING { som::profile::sent("textures", (width * height * 4) as usize); }
+    }
+
+    /// Writes `pixels` into `texture`, `width` by `height` of them, 4 bytes each, with rows
+    /// `stride` bytes apart, so that its top left is at (`x`, `y`) in the texture: part of a
+    /// picture changed, a texture that was loaded without mipmaps.
+    pub fn update_texture(&mut self, texture: gpu::Texture, x: i32, y: i32, width: i32, height: i32, pixels: *, stride: i32) {
+        if texture.id == 0 || width <= 0 || height <= 0 {
+            return;
+        }
+        let at = texture.id as usize - 1;
+        if at >= self.textures.len {
+            return;
+        }
+        // After what's recorded is sent, which may draw with it: the texture changes then.
+        self.send();
+        let size = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 };
+        let to = WGPUTexelCopyTextureInfo {
+            texture: self.textures[at],
+            mip_level: 0,
+            origin: WGPUOrigin3D { x: x as u32, y: y as u32, z: 0 },
+            aspect: WGPUTextureAspect::All,
+            ..WGPUTexelCopyTextureInfo::INIT
+        };
+        let layout = WGPUTexelCopyBufferLayout {
+            bytes_per_row: stride as u32,
+            rows_per_image: height as u32,
+            ..WGPUTexelCopyBufferLayout::INIT
+        };
+        let bytes = (stride * (height - 1) + width * 4) as usize;
+        wgpu_queue_write_texture(self.queue, &to, pixels, bytes, &layout, &size);
+        @if PROFILING { som::profile::sent("textures", bytes); }
     }
 
     /// A texture `width` by `height` of `pixels`, a row at a time: a shader's uniform. Each
@@ -2064,6 +2312,11 @@ impl Drop for Gpu {
             }
         }
         if self.windowed {
+            @if !WEB {
+                for i in 0..CURSORS if self.cursor_made[i] {
+                    sdl_destroy_cursor(self.cursors[i]);
+                }
+            }
             sdl_destroy_window(self.window);
             sdl_quit();
         }
@@ -2790,24 +3043,30 @@ impl Gpu {
     /// `vertices` and the triangles made of them, `indices` three to a triangle, copied onto
     /// the GPU to be drawn by a `Material`.
     pub fn mesh<T>(&mut self, vertices: &[T], indices: &[u32]) -> Mesh<T> {
-        let vertex_bytes = (vertices.len * size_of<T>()) as u64;
-        let index_bytes = (indices.len * 4) as u64;
+        self.mesh_raw(vertices as *, vertices.len, indices as *, indices.len)
+    }
+
+    /// `mesh` for corners and indices a C library gave: `vertex_count` `T`s at `vertices` and
+    /// `index_count` indices at `indices`.
+    pub fn mesh_raw<T>(&mut self, vertices: *, vertex_count: usize, indices: *, index_count: usize) -> Mesh<T> {
+        let vertex_bytes = (vertex_count * size_of<T>()) as u64;
+        let index_bytes = (index_count * 4) as u64;
         let vertex_descriptor = WGPUBufferDescriptor {
             usage: WGPUBufferUsage::Vertex | WGPUBufferUsage::CopyDst,
             size: if vertex_bytes < 4 { 4 } else { vertex_bytes },
             ..WGPUBufferDescriptor::INIT
         };
         let vertex_buffer = wgpu_device_create_buffer(self.device, &vertex_descriptor);
-        wgpu_queue_write_buffer(self.queue, vertex_buffer, 0, vertices as *, vertex_bytes as usize);
+        wgpu_queue_write_buffer(self.queue, vertex_buffer, 0, vertices, vertex_bytes as usize);
         let index_descriptor = WGPUBufferDescriptor {
             usage: WGPUBufferUsage::Index | WGPUBufferUsage::CopyDst,
             size: if index_bytes < 4 { 4 } else { index_bytes },
             ..WGPUBufferDescriptor::INIT
         };
         let index_buffer = wgpu_device_create_buffer(self.device, &index_descriptor);
-        wgpu_queue_write_buffer(self.queue, index_buffer, 0, indices as *, index_bytes as usize);
+        wgpu_queue_write_buffer(self.queue, index_buffer, 0, indices, index_bytes as usize);
         @if PROFILING { som::profile::sent("meshes", (vertex_bytes + index_bytes) as usize); }
-        Mesh { vertices: vertex_buffer, vertex_bytes, indices: index_buffer, index_count: indices.len as u32 }
+        Mesh { vertices: vertex_buffer, vertex_bytes, indices: index_buffer, index_count: index_count as u32 }
     }
 }
 
@@ -2830,6 +3089,8 @@ pub struct Material<A, U> {
     outputs: Array<Output, MOST_TARGETS>,
     item_bytes: usize,
     resolve: string,
+    /// Drawn with no depth test, each triangle over the ones before: `flat`.
+    flat: bool,
 }
 
 impl<A> Material<A, ()> {
@@ -2847,6 +3108,7 @@ impl<A> Material<A, ()> {
             outputs: Array::empty(),
             item_bytes: 0,
             resolve: "",
+            flat: false,
         }
     }
 
@@ -2865,6 +3127,7 @@ impl<A> Material<A, ()> {
             outputs,
             item_bytes: size_of<T>(),
             resolve: resolve_source(&outputs, size_of<T>() / 4),
+            flat: false,
         }
     }
 }
@@ -2884,6 +3147,7 @@ impl<A, U> Material<A, U> {
             outputs: Array::empty(),
             item_bytes: 0,
             resolve: "",
+            flat: false,
         }
     }
 
@@ -2907,15 +3171,30 @@ impl<A, U> Material<A, U> {
             outputs,
             item_bytes: size_of<T>(),
             resolve: resolve_source(&outputs, size_of<T>() / 4),
+            flat: false,
         }
+    }
+
+    /// Drawn with no depth test from now on, each triangle over those before it in the order
+    /// they're drawn, as a user interface's are: set before the first draw.
+    pub fn flat(&mut self) {
+        self.flat = true;
     }
 
     /// `mesh`'s triangles, with `uniforms`.
     pub fn draw(&mut self, gpu: &mut Gpu, mesh: &Mesh<A>, uniforms: U) {
+        let (width, height) = (gpu.width as u32, gpu.height as u32);
+        self.draw_clipped(gpu, mesh, uniforms, 0, mesh.index_count, 0, 0, width, height);
+    }
+
+    /// `count` of `mesh`'s indices from the `first`, with `uniforms`, only where the pixels
+    /// `width` across and `height` down from (`x`, `y`) are: one draw of a few, with the
+    /// scissor and the textures of each.
+    pub fn draw_clipped(&mut self, gpu: &mut Gpu, mesh: &Mesh<A>, uniforms: U, first: u32, count: u32, x: u32, y: u32, width: u32, height: u32) {
         if self.to_image {
             @fail("a material made by `Material::targets` is drawn with `draw_to`");
         }
-        if !gpu.drawing || mesh.index_count == 0 {
+        if !gpu.drawing || count == 0 || width == 0 || height == 0 {
             return;
         }
         let mut packing = Packing::new();
@@ -2948,9 +3227,10 @@ impl<A, U> Material<A, U> {
         @if PROFILING {
             wgpu_render_pass_encoder_set_bind_group(pass, 1, self.bindings.tallies_group, 0, &offset);
         }
+        wgpu_render_pass_encoder_set_scissor_rect(pass, x, y, width, height);
         wgpu_render_pass_encoder_set_vertex_buffer(pass, 0, mesh.vertices, 0, mesh.vertex_bytes);
         wgpu_render_pass_encoder_set_index_buffer(pass, mesh.indices, WGPUIndexFormat::Uint32, 0, mesh.index_count as u64 * 4);
-        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, 1, 0, 0, 0);
+        wgpu_render_pass_encoder_draw_indexed(pass, count, 1, first, 0, 0);
         wgpu_render_pass_encoder_end(pass);
         wgpu_render_pass_encoder_release(pass);
     }
@@ -3067,8 +3347,8 @@ impl<A, U> Material<A, U> {
         };
         let depth = WGPUDepthStencilState {
             format: WGPUTextureFormat::Depth32Float,
-            depth_write_enabled: WGPUOptionalBool::True,
-            depth_compare: WGPUCompareFunction::Less,
+            depth_write_enabled: if self.flat { WGPUOptionalBool::False } else { WGPUOptionalBool::True },
+            depth_compare: if self.flat { WGPUCompareFunction::Always } else { WGPUCompareFunction::Less },
             ..WGPUDepthStencilState::INIT
         };
         let d = WGPURenderPipelineDescriptor {

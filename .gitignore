@@ -19,3 +19,6 @@ coverage-html/
 
 # `example/sponza/download.sh` puts Crytek Sponza here, not in the repo
 /example/sponza/model/
+
+# libs/cui: `make -C libs/cui` builds CUI here
+/libs/cui/build/

@@ -483,3 +483,169 @@ and what they do instead. Where a fix wasn't tried, it says so.
   constant lower bound should give the proof of `>= bound`, as a comparison does. Found writing a
   scan of the G-buffer for NaN normals (a degenerate triangle's `flat` was NaN: one pixel on it for a
   frame turned a denoiser's weights NaN across a 125-pixel square; fixed in `libs/gbuffer`).
+
+## Found porting CUI (2026-12-05)
+
+Running a C UI library (`libs/cui`, `example/cui`) through `use extern "cui" from "cui/cui.h"` and
+drawing it with `libs/wgpu`. Each item below was reproduced on its own with a few lines, in a scratch
+folder, against `target/debug/som` built from the working tree that day.
+
+### Language
+
+- [ ] **`@if` as the last thing in a function isn't its value.**
+  ```som
+  fn f() -> bool {
+      @if WEB { true } else { false }
+  }
+  ```
+  → "this value is unused" on `false`, then "not every path returns `bool`". Both messages
+  blame the branches; neither says `@if` isn't an expression there. `@if` should give its
+  branch's value as `if` does, or the error should say to assign in each branch. Worked round with
+  `let mut on = …; @if !WEB { on = …; } on` (`Gpu::text_input_on`).
+- [ ] **A method call can't take type arguments.** `s.make<i32>()` (with `fn make<T>(&self)`) is
+  "expected a value, found type `i32`": the `<` is read as less-than. `size_of<T>()` as a free
+  function is fine. Found calling `gpu.mesh_raw<Corner>(…)`; with a different name in scope it
+  came out as "cannot find variable `Corner`, did you mean `corner`?", which is worse. Worked
+  round by typing the binding: `let mesh: wgpu::Mesh<Corner> = gpu.mesh_raw(…)`.
+- [ ] **Can't assign through a call that gives a `&mut`.**
+  ```som
+  fn get(s: &mut S) -> &mut S = s;
+  get(&mut s).n = 2        // cannot assign to this expression
+  ```
+  "expected a variable, field or dereference". Hit twice in `libs/cui`: `shared_of(user).cursor =
+  …` (`shared_of` turns a C callback's `userdata` into a `&mut`, so this is the usual shape) and
+  `slots.as_slice_mut().at_mut(i).live = false`. Both need `let r = …; r.field = …`.
+- [ ] **An `extern struct` handle can't be cast or compared.** With `extern struct Handle;` (what
+  SDL's `SDLCursor`, CUI's `CuiCtx`, wgpu's `…Impl` come out as): `h as *` is "cannot convert
+  `Handle` to `*`", `h == h` is "cannot apply `==`", and `h != null()` the same. The hint offers
+  to `implement Eq for Handle`, which has nothing to compare. Needed to tell which cursor SDL
+  was showing; worked round with `(&h as *usize).take(0)`. A handle is a pointer: let it `==`,
+  and `as usize`.
+- [ ] **A raw `*` can't become a `&T`, and the hint doesn't say how.** `let r = raw as &P` is
+  "numbers convert with `as`, and so do types with a `Cast` or a `From`". The way is
+  `(raw as *P).at(0)`, which `libs/wgpu` uses; the error should suggest it. It matters for C:
+  everything a C function returns by pointer is a `*` (see the importer items below).
+- [ ] **A library and an `extern` of the same name shadow each other, and the error blames the
+  wrong thing.**
+  ```som
+  use tiny from "tiny"                  // tiny/tiny.som: pub fn hello() -> i32
+  use extern "tiny" from "tiny.h"       // libtiny.a
+  fn main() { io::println("{tiny::hello()}") }   // cannot find function `tiny::hello`
+  ```
+  `example/cui` hit it as `use cui from "../../libs/cui"` + `use extern "cui"`: "cannot find
+  function `cui::Ui::new`, not found in this scope". Report the clash where the second
+  `use` is, or keep them apart. (Worked round by naming the library `host`.)
+- [ ] **A continuation line that starts with a binary operator is a new statement.**
+  ```som
+  let b = a.min(1.0)
+      * 3.0              // cannot dereference a float
+  ```
+  This is what breaks `example/nbody` (main.som:434 and 671: `let bend = (…).min(…)` then a line
+  starting `* (1.0 - …)`). Likely since c432e944 "remove semicolons from examples", which took away
+  what ended the first line. The item under "Semicolons optional" fixed it inside `( … )` and
+  `[ … ]`; outside them a line starting with `*`, `-` or `&` is still read as a prefix operator.
+  Either let a line that can't end there (it starts with an infix-only operator, `*` `/` `%`
+  `&&` `||` …, or follows `=`) go on, or make the error say "this line starts a new statement;
+  put the operator at the end of the line before".
+- [ ] **Proving `0 < capacity` is needed again after every `with_capacity(1)`.** A `mem::Alloc<T>`
+  made with `with_capacity(1)` and kept in a struct field needs `if self.shared.capacity == 0 {
+  return }` before each `self.shared.at_mut(0)`: the compiler can't carry the capacity through
+  the field. Slices and `Alloc` also have different methods for the same thing (`Alloc::at_mut`,
+  `put_at`; slices `get_mut`, `set`), so code that moves between them rewrites its accessors.
+- [ ] **Fieldless enums need `@Eq` to use `==`.** The error is clear and offers the fix, so this is
+  a question, not a bug: should `enum Cursor { Arrow, Hand }` compare without a mark, as the
+  `distinct i32` enums the header importer makes do?
+
+### Standard library
+
+- [ ] **`std/io/env.som` has two `get_env`s that differ only by return type** (`-> string?` at
+  line 3, `-> bool` at line 13, which reads `true`/`1`/`yes`). It works by inference, so
+  `if io::get_env("X") { … }` is the flag and `let v: string? = io::get_env("X")` the value, but
+  it's easy to land on by accident and a call with no expected type is ambiguous. The second
+  probably wants its own name (`env_flag`).
+- [ ] **The compiler doesn't notice it's older than `std`.** `std` is read from the checkout, so
+  a stale `target/release/som` (30 Nov) reported parse errors inside the library:
+  `std/builtins.som:23:111` "an `if` that gives a value needs an `else`" and `std/error.som:18`
+  `any Display` "missing `,`". Nothing says the binary is out of date. A stamp of the compiler
+  that wrote or last checked `std` would turn that into one line.
+
+### Header importer (`use extern "x" from "x.h"`)
+
+- [ ] **Pointers a C function returns are untyped `*`; the ones it takes are typed.**
+  `cui_get_draw_data -> *` and `cui_theme_get -> *` (`const struct X *`), while a parameter of the same
+  type is `&CuiCtxDesc`. Inside a function-pointer field `get_clipboard: fn(*) -> *` a `const
+  char *` is `*` where `cui_get_clipboard_text -> cstr` for the function. Returns of
+  `const struct X *` / `struct X *` could be `&X` / `&mut X`, or at least a `*X`, so the caller
+  doesn't cast (`(p as *CuiDrawData).at(0)`).
+- [ ] **`struct cui_theme` isn't in the bindings at all.** It's reached only through a pointer and
+  has fixed arrays as fields (`cui_color colors[CUI_TOKEN_COUNT]`, `cui_shadow shadow_resting[2]`);
+  `grep 'struct CuiTheme'` on `.build/imports/cui.som` finds nothing, though `CuiDrawData`, behind
+  the same kind of pointer, is there. Didn't find which of the two it is. Colours are set by
+  offset instead: `(cui_theme_get(ui) as *u32).put(token, rgba)`.
+- [ ] **A struct's field docs can end up on the wrong field.** `float width, height; /* default: fit
+  content */` documents `width` as "height; /* default: fit content", and `CuiDrawData.width_px` as
+  "/// height_px;   /* framebuffer size"; a section banner above the first struct of a group is
+  copied onto it twice (`CuiCheckOpts`). Cosmetic, but it shows up in hover text.
+- [ ] **Function-like macros are skipped silently.** CUI's API is mostly named-argument macros
+  (`cui_row(ui, .pad = 8) { … }`, `cui_button(ui, "x", .variant = …)`), none of which is
+  imported, so only the `_begin`/`_end`/`_ex` functions are there. Probably nothing to do but say
+  so: a header where most of the API is `#define`s could get a note that they were left out.
+
+### Examples that don't check (not from the CUI work)
+
+Both fail on a pristine copy of HEAD's examples too (checked in a throwaway worktree), but the
+binary was built from a tree with an uncommitted change in `crates/compiler/shader/src/body.rs`, so
+they may come from that.
+
+- [ ] `example/shooter`: "`W as i32` might not fit in a `u32`" at main.som:278, in
+  `wgpu::Gpu::open("…", W as i32, H as i32)` (`open` takes `u32`).
+- [ ] `example/nbody`: "cannot dereference `f32`" at main.som:434 and 671; see the line-leading
+  operator item above.
+
+### Found putting CUI on the web and chasing a crash (2026-12-05)
+
+- [ ] **No way to build with debug information, and a crash says nothing.** A program that
+  segfaults under `som run` ends with "exit 1" and no message (the shell would say 139); its
+  buffered output is lost, so nothing it printed before shows either. `som build` has `-O` but no
+  `-g`. What worked: `SOM_CC=<script that runs cc -g "$@">`, `som build -O 0 --emit c=out.c`, and
+  gdb on `.build/<name>` (`nix shell nixpkgs#gdb`), which gives `file.c:line` in the *generated* C
+  (a temp file; `--emit c=` writes the same text to read). That found the sponza crash below in a
+  few minutes. Wanted: `--debug` (adds `-g`, and `#line` back to the .som), and `som run` reporting
+  "crashed with SIGSEGV" instead of exit 1, and flushing stdout.
+- [ ] **Assigning to an element of a `zeroed()` array of `string`s drops the zero.**
+  ```som
+  let mut keys: [string; 6] = zeroed()
+  keys[0] = "{a}  {b}"        // drop_som_data_string(&keys.items[0]) on a null string: SIGSEGV
+  ```
+  This is `example/sponza` `panel` (main.som:695–697; the loop that fills `keys`), and it's why
+  `cargo som run` there exits at once: the first frame crashes. An assignment drops what was there,
+  and a zeroed `string` has no block to drop. `zeroed()` of anything with a destructor should be
+  refused (or give a value whose drop is a no-op), or an assignment into a `zeroed()` place should
+  not drop. Until then `[string::from(""); 6]` or a `List<string>` pushed in turn avoids it.
+- [ ] **A function that returns `()` can't be given to C as a `void` callback on WebAssembly.**
+  Every `()` function is C's `som_unit` (a byte). Called through a `void (*)(…)` pointer that works
+  on x86 and arm, and WebAssembly traps in `call_indirect` ("function signature mismatch")
+  because it checks the whole signature. Native C callers (CUI's `texture_update`, `set_cursor`,
+  …) hid it. Worked round in `libs/cui/c/host`: C trampolines call som functions that return
+  `i32`. The fix is for a function whose address is taken, or any function pointer type returning
+  `()`, to be `void` in C, at the call through a `fn(…)` too (a thunk only where the address is
+  taken would break som's own indirect calls the other way). The trampolines can go then.
+- [ ] **A WebAssembly library's symbols aren't read.** The driver's `object` has no `wasm`
+  feature (it needs `wasmparser`), so every member of a `.a` built for wasm32 failed to parse, the
+  error was swallowed, and an empty symbol set made the importer drop *every* function of the header:
+  `cannot find function cui_column_begin` with the symbols plainly in the archive. I made
+  `libraries::read_symbols` say so (`WASM_LIBRARY`) and `check` skip the symbol check for it, which
+  lets a header's declarations through and leaves the linker to report a missing one; a C name
+  that som snake_cases (`init_window` for `InitWindow`) isn't linked by its som name then. Better:
+  enable the feature and read them.
+- [ ] **A header import is cached by header and library only.** After the fix above, the web
+  build still saw no functions until `.build/wasm32-wasi/imports` was deleted: the cached bindings
+  were from the compiler that dropped them. Stamp the cache with the compiler's version.
+- [ ] **Importing enum constants works only for the header you name.** `use extern "x" from
+  "all.h"` where `all.h` just `#include`s `x.h` gives the functions and structs, and none of `x.h`'s
+  enum constants (`CuiThemeMode::Dark` is "not found"). Needed an `#include` appended to the
+  vendored `cui.h` instead of an umbrella header.
+- [ ] **A second `use extern "x" from "other.h"` for the same library is silently ignored.** Two
+  headers of one library can't both be imported; the first wins and the second's items are "not
+  found". (An app and a library importing the same library name share one import too, so the
+  app's header choice decides what the library sees.)

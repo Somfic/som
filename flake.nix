@@ -63,6 +63,11 @@
           shellHook = ''
             export PATH="$HOME/.cargo/bin:$PATH"
 
+            # libs/cui: `use extern "cui"` reads cui/cui.h and links libcui.a, which `make -C libs/cui` builds.
+            cui_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/libs/cui"
+            export CPATH="$cui_root/c/include:$cui_root/c/host:$CPATH"
+            export LIBRARY_PATH="$cui_root/build:$LIBRARY_PATH"
+
             # Install committer if not already installed
             if ! command -v committer &> /dev/null; then
               echo "Installing committer..."

@@ -1,0 +1,185 @@
+use som::io
+use som::mem
+use host from "../../libs/cui"
+use wgpu from "../../libs/wgpu"
+use extern "cui" from "cui/cui.h"
+
+// CUI, a C library of immediate-mode components, drawn by som's own GPU window in place of an
+// ImGui backend: `libs/cui` feeds the window's input to it and draws what it lays out. Build the
+// library first, `make -C libs/cui`. Every `cui_…` function in `cui/cui.h` is here to call; the
+// ones taking options take a struct, zeroed for the defaults.
+//
+// `CUI_SHOT=file.png` saves a frame and quits; `CUI_TEST=1` clicks and types by itself.
+//
+// Built for the web too: `make -C libs/cui web`, then
+// `som run --target web -L libs/cui/build/web/lib example/cui`.
+
+@if WEB {
+    /// The scripted input is for a program with SDL's own window.
+    fn script(frames: i32, gpu: &mut wgpu::Gpu) {}
+} else {
+    use extern "SDL3" from "SDL3/SDL.h"
+
+    /// Sends SDL a mouse button going down or up at (`x`, `y`), as if it was pressed.
+    fn click(x: f32, y: f32, down: bool) {
+        let mut raw: [u32; 32] = zeroed()
+        let event = SDLMouseButtonEvent {
+            type_: if down { SDLEventType::MouseButtonDown } else { SDLEventType::MouseButtonUp },
+            reserved: 0, timestamp: 0, window_id: 0, which: 0,
+            button: 1, down, clicks: 1, padding: 0, x, y,
+        }
+        (&mut raw as *SDLMouseButtonEvent).put(0, event)
+        sdl_push_event(&mut raw as *)
+    }
+
+    fn moved(x: f32, y: f32) {
+        let mut raw: [u32; 32] = zeroed()
+        let event = SDLMouseMotionEvent {
+            type_: SDLEventType::MouseMotion,
+            reserved: 0, timestamp: 0, window_id: 0, which: 0, state: 0, x, y, xrel: 0.0, yrel: 0.0,
+        }
+        (&mut raw as *SDLMouseMotionEvent).put(0, event)
+        sdl_push_event(&mut raw as *)
+    }
+
+    fn key(scancode: u32, mods: u16, down: bool) {
+        let mut raw: [u32; 32] = zeroed()
+        let event = SDLKeyboardEvent {
+            type_: if down { SDLEventType::KeyDown } else { SDLEventType::KeyUp },
+            reserved: 0, timestamp: 0, window_id: 0, which: 0, scancode: scancode as SDLScancode, key: 0,
+            mod_: mods, raw: 0, down, repeat: false,
+        }
+        (&mut raw as *SDLKeyboardEvent).put(0, event)
+        sdl_push_event(&mut raw as *)
+    }
+
+    /// Whether SDL is taking typed text for the window, and so an input method.
+    fn taking_text(gpu: &wgpu::Gpu) -> bool = gpu.text_input_on()
+
+    /// Which pointer SDL is showing: a handle, a different one for each shape.
+    fn shown() -> usize {
+        let cursor = sdl_get_cursor()
+        (&cursor as *usize).take(0)
+    }
+
+    fn typed(text: cstr) {
+        let mut raw: [u32; 32] = zeroed()
+        let event = SDLTextInputEvent { type_: SDLEventType::TextInput, reserved: 0, timestamp: 0, window_id: 0, text }
+        (&mut raw as *SDLTextInputEvent).put(0, event)
+        sdl_push_event(&mut raw as *)
+    }
+
+    /// What `CUI_TEST=1` does, a frame at a time: clicks, typing, a copy and a paste, saying what
+    /// SDL has made of the pointer, the text input and the clipboard.
+    fn script(frames: i32, gpu: &mut wgpu::Gpu) {
+        let k = gpu.scale
+        // Where things are, in pixels: a click each, then typing into the field.
+        if frames == 3 { moved(72.0 / k, 133.0 / k) }
+        if frames == 5 { click(72.0 / k, 133.0 / k, true) }
+        if frames == 7 { click(72.0 / k, 133.0 / k, false) }
+        if frames == 9 { click(41.0 / k, 212.0 / k, true) }
+        if frames == 11 { click(41.0 / k, 212.0 / k, false) }
+        if frames == 13 { click(900.0 / k, 295.0 / k, true) }
+        if frames == 15 { click(900.0 / k, 295.0 / k, false) }
+        if frames == 17 { click(400.0 / k, 354.0 / k, true) }
+        if frames == 19 { click(400.0 / k, 354.0 / k, false) }
+        if frames == 21 { typed("hello") }
+        if frames == 23 { typed(" som") }
+        // The pointer: an arrow over nothing, something else over the button and the field.
+        if frames == 2 { io::println("pointer over nothing: {shown()}") }
+        if frames == 4 { io::println("pointer over the button: {shown()}") }
+        if frames == 2 { io::println("text input before focusing the field: {taking_text(gpu)}") }
+        if frames == 22 { io::println("text input with the field focused: {taking_text(gpu)}") }
+        if frames == 22 { io::println("pointer over the field: {shown()}") }
+        // Select all, copy, and read the system clipboard; then paste it again.
+        if frames == 25 { key(4, 64, true) }
+        if frames == 26 { key(4, 64, false) }
+        if frames == 28 { key(6, 64, true) }
+        if frames == 29 { key(6, 64, false) }
+        if frames == 30 { key(79, 0, true) }
+        if frames == 31 { key(79, 0, false) }
+        if frames == 32 { io::println("clipboard: {wgpu::clipboard_text()}") }
+        if frames == 34 { key(25, 64, true) }
+        if frames == 35 { key(25, 64, false) }
+    }
+}
+
+fn main() {
+    let mut gpu = wgpu::Gpu::open("cui", 900, 600)
+    let dark = io::get_env("CUI_DARK")
+    let mut ui = host::Ui::themed(&mut gpu, if dark { CuiThemeMode::Dark } else { CuiThemeMode::Light })
+    // Our own font and colours: `CUI_FONT=file.ttf`, `CUI_PALETTE=1`.
+    let font: string? = io::get_env("CUI_FONT")
+    if font {
+        ui.font(0, font.c_str)
+        ui.font(1, font.c_str)
+    }
+    if io::get_env("CUI_PALETTE") {
+        ui.color(CuiToken::Background, 0.078, 0.086, 0.110, 1.0)
+        ui.color(CuiToken::Surface, 0.110, 0.122, 0.153, 1.0)
+        ui.color(CuiToken::SurfaceRaised, 0.141, 0.157, 0.200, 1.0)
+        ui.color(CuiToken::Foreground, 0.949, 0.910, 0.835, 1.0)
+        ui.color(CuiToken::TextSecondary, 0.725, 0.690, 0.627, 1.0)
+        ui.color(CuiToken::Border, 0.208, 0.227, 0.282, 1.0)
+        ui.color(CuiToken::Accent, 1.0, 0.541, 0.239, 1.0)
+        ui.color(CuiToken::ControlOn, 1.0, 0.541, 0.239, 1.0)
+        ui.color(CuiToken::ControlGlyph, 0.078, 0.086, 0.110, 1.0)
+    }
+    let ctx = ui.ctx
+    let mut clicks = 0
+    let mut frames = 0
+    let mut notifications = true
+    let mut agree = false
+    let mut volume: f32 = 40.0
+    let mut name: [i8; 64] = [0; 64]
+    let shot: string? = io::get_env("CUI_SHOT")
+    let test = io::get_env("CUI_TEST")
+    while gpu.frame() {
+        ui.begin(&mut gpu)
+
+        let mut page: CuiBox = zeroed()
+        page.pad = 32.0
+        page.gap = 16.0
+        cui_column_begin(ctx, &page)
+        cui_heading(ctx, "Hello from som", 2)
+        cui_secondary(ctx, "CUI's components, drawn by our own GPU window.")
+
+        let mut line: CuiBox = zeroed()
+        line.gap = 12.0
+        cui_row_begin(ctx, &line)
+        let button: CuiButtonOpts = zeroed()
+        if cui_button_ex(ctx, "Click me", &button) { clicks += 1 }
+        cui_textf(ctx, "Clicked %d times", clicks)
+        cui_box_end(ctx)
+
+        let check: CuiCheckOpts = zeroed()
+        cui_switch_ex(ctx, "Notifications", &mut notifications, &check)
+        cui_checkbox_ex(ctx, "I agree", &mut agree, &check)
+
+        let card: CuiCardOpts = zeroed()
+        cui_card_begin(ctx, &card)
+        let slider: CuiSliderOpts = zeroed()
+        cui_slider_ex(ctx, "Volume", &mut volume, 0.0, 100.0, &slider)
+        let progress: CuiProgressOpts = zeroed()
+        cui_progress_ex(ctx, volume / 100.0, &progress)
+        let input: CuiInputOpts = zeroed()
+        cui_input_ex(ctx, "name", &mut name[0], 64, &input)
+        let mut typed_bytes = 0
+        while typed_bytes < 63 && name[typed_bytes] != 0 {
+            typed_bytes += 1
+        }
+        cui_textf(ctx, "%d bytes typed", typed_bytes as i32)
+        cui_card_end(ctx)
+        cui_box_end(ctx)
+
+        ui.end(&mut gpu)
+        frames += 1
+
+        if test { script(frames, &mut gpu) }
+        if shot {
+            if frames == 40 { gpu.screenshot(shot) }
+            if frames == 42 { gpu.present(); break }
+        }
+        gpu.present()
+    }
+}

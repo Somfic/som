@@ -396,6 +396,7 @@ pub fn check(ast: &mut Ast, toolchain: &Toolchain) -> (Vec<PathBuf>, Vec<Library
             .or_insert_with(|| read_symbols(&path).map(Symbols::new))
         {
             Ok(exported) => exported,
+            Err(message) if message == WASM_LIBRARY => continue,
             Err(message) => {
                 errors.push(LibraryError::UnreadableLibrary {
                     path,
@@ -577,9 +578,33 @@ pub(crate) fn find(
     Err(dirs)
 }
 
+/// What `read_symbols` says of a WebAssembly library: nothing here reads those (the `object`
+/// crate does only with its `wasm` feature, which needs `wasmparser`), so what a header declares
+/// is taken to be there, and the linker says if it isn't. A name that C spells differently from
+/// som's snake_case isn't found by its snake_case name either.
+pub(crate) const WASM_LIBRARY: &str = "a WebAssembly library's symbols aren't read";
+
+/// Whether `data` is a WebAssembly object, or an archive of them.
+fn is_wasm(data: &[u8]) -> bool {
+    const MAGIC: &[u8] = b"\0asm";
+    if data.starts_with(MAGIC) {
+        return true;
+    }
+    matches!(FileKind::parse(data), Ok(FileKind::Archive))
+        && ArchiveFile::parse(data).is_ok_and(|archive| {
+            archive
+                .members()
+                .flatten()
+                .any(|member| member.data(data).is_ok_and(|bytes| bytes.starts_with(MAGIC)))
+        })
+}
+
 /// Sorted.
 pub(crate) fn read_symbols(path: &Path) -> Result<Vec<String>, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    if is_wasm(&data) {
+        return Err(WASM_LIBRARY.to_string());
+    }
     let mut names = HashSet::new();
     collect_symbols(&data, &mut names)?;
     let mut names: Vec<String> = names.into_iter().collect();

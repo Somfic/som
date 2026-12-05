@@ -1,0 +1,575 @@
+//! A user interface, immediate mode: CUI (`libs/cui/c`, a C library of some 200 components) laid out
+//! and handled by its own code and drawn by `libs/wgpu`, in the window `wgpu::Gpu` opens, with
+//! the window's input. What Dear ImGui's backends do, with som in place of C++: CUI turns each
+//! frame's calls into a list of triangles, `cui_get_draw_data`, which `Ui::end` draws.
+//!
+//! The library is C, built once, by `make -C libs/cui`, into `libs/cui/build/libcui.a`, which the
+//! flake's shell finds through `LIBRARY_PATH` (and `CPATH` for `cui/cui.h`). Everything in the
+//! header is there to call, as the functions `cui_button_ex(ui.ctx, "Click", &options)`, with
+//! the options each a struct, zeroed to take every default.
+//!
+//! ```
+//! use cui from "../../libs/cui"
+//! use wgpu from "../../libs/wgpu"
+//!
+//! let mut gpu = wgpu::Gpu::open("demo", 900, 600)
+//! let mut ui = cui::Ui::new(&mut gpu)
+//! while gpu.frame() {
+//!     ui.begin(&mut gpu)
+//!     // …calls on `ui.ctx`…
+//!     ui.end(&mut gpu)
+//!     gpu.present()
+//! }
+//! ```
+
+use som::mem
+use som::io
+use som::gpu
+use wgpu from "../wgpu"
+use extern "cui" from "cui/cui.h"
+
+/// A corner of what CUI draws, laid out as C's `cui_vertex`: 64 bytes, which `Mesh` reads as
+/// these attributes. Positions are in pixels from the top left.
+struct Corner {
+    pub pos: Vec2,
+    pub uv: Vec2,
+    /// Where the corner is from the middle of its shape, in pixels, and half the shape's size.
+    pub local: Vec2,
+    pub half: Vec2,
+    /// The radius of each of the shape's corners: top left, top right, bottom right, bottom left.
+    pub radii: Vec4,
+    /// The border's width (or a shadow's blur), and which way it's shaded, `CUI_SHADE_*`.
+    pub params: Vec2,
+    /// Fill and border colours, a byte each of red, green, blue and alpha.
+    pub fill: u32,
+    pub edge: u32,
+}
+
+/// What the vertex shader passes on to be blended between a triangle's corners.
+struct Shaded {
+    pub uv: Vec2,
+    pub local: Vec2,
+    pub half: Vec2,
+    pub radii: Vec4,
+    pub params: Vec2,
+    pub fill: Vec4,
+    pub edge: Vec4,
+}
+
+/// What each draw is given: the size of the window in pixels, and the texture it reads, which
+/// is the font's glyphs or a picture.
+struct Screen {
+    pub size: Vec2,
+    pub tex: gpu::Texture,
+}
+
+/// A colour of four bytes as four numbers from 0 to 1, red first.
+fn unpack(c: u32) -> Vec4 {
+    vec4(
+        (c & 255) as f32 / 255.0,
+        ((c >> 8) & 255) as f32 / 255.0,
+        ((c >> 16) & 255) as f32 / 255.0,
+        ((c >> 24) & 255) as f32 / 255.0,
+    )
+}
+
+@vertex
+fn corner(c: Corner, u: &Screen) -> gpu::Vertex<Shaded> {
+    gpu::Vertex {
+        position: vec4(c.pos.x / u.size.x * 2.0 - 1.0, 1.0 - c.pos.y / u.size.y * 2.0, 0.0, 1.0),
+        passed: Shaded {
+            uv: c.uv,
+            local: c.local,
+            half: c.half,
+            radii: c.radii,
+            params: c.params,
+            fill: unpack(c.fill),
+            edge: unpack(c.edge),
+        },
+    }
+}
+
+/// How far a point is from the edge of a rounded rectangle, negative inside it: `b` is half of
+/// its size and `r` the radius of each corner, top left first.
+fn distance(p: Vec2, b: Vec2, r: Vec4) -> f32 {
+    let mut radius = r.z;
+    if p.x < 0.0 {
+        radius = if p.y < 0.0 { r.x } else { r.w };
+    } else if p.y < 0.0 {
+        radius = r.y;
+    }
+    let rr = radius.min(b.x.min(b.y));
+    let qx = p.x.abs() - b.x + rr;
+    let qy = p.y.abs() - b.y + rr;
+    let ox = qx.max(0.0);
+    let oy = qy.max(0.0);
+    qx.max(qy).min(0.0) + (ox * ox + oy * oy).sqrt() - rr
+}
+
+/// The error function, Abramowitz and Stegun's 7.1.26: what a blurred edge is shaped by.
+fn erf(x: f32) -> f32 {
+    let s = x.sign();
+    let a = x.abs();
+    let t = 1.0 / (1.0 + 0.3275911 * a);
+    let poly = ((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592;
+    s * (1.0 - poly * t * (0.0 - a * a).exp())
+}
+
+/// The threshold of the dither's cell (`x`, `y`), from 0 to 1: an 8 by 8 Bayer matrix.
+fn bayer(x: f32, y: f32) -> f32 {
+    let qx = (x.floor() as i32) & 7;
+    let qy = (y.floor() as i32) & 7;
+    let a = qx ^ qy;
+    let m = ((a & 1) << 5) | ((qy & 1) << 4) | ((a & 2) << 2) | ((qy & 2) << 1) | ((a & 4) >> 1) | ((qy & 4) >> 2);
+    (m as f32 + 0.5) / 64.0
+}
+
+/// A pixel, shaded the way `CUI_SHADE_*` says (docs/rendering.md in CUI): text from the
+/// atlas, rounded rectangles with borders, shadows, pictures, flat colour and dither. Gives the
+/// colour as it is, not multiplied by its alpha, for the blend to do that.
+@fragment
+fn shade(s: Shaded, u: &Screen) -> Vec4 {
+    // Read before any branch: a texture is only sampled where every pixel goes the same way.
+    let t = u.tex.sample_smooth(s.uv);
+    let mode = (s.params.y + 0.5).floor();
+    let c = s.fill;
+    let b = s.edge;
+    let d = distance(s.local, s.half, s.radii);
+    let mut r = c.x;
+    let mut g = c.y;
+    let mut bl = c.z;
+    let mut a = c.w;
+    if mode == 0.0 {
+        a = c.w * t.r;
+    } else if mode == 1.0 {
+        let outer = (0.5 - d).clamp(0.0, 1.0);
+        let inner = if s.params.x > 0.0 { (0.5 - (d + s.params.x)).clamp(0.0, 1.0) } else { outer };
+        let fa = c.w * inner;
+        let ba = b.w * (outer - inner);
+        a = fa + ba;
+        let k = 1.0 / a.max(0.000001);
+        r = (c.x * fa + b.x * ba) * k;
+        g = (c.y * fa + b.y * ba) * k;
+        bl = (c.z * fa + b.z * ba) * k;
+    } else if mode == 2.0 {
+        a = c.w * 0.5 * (1.0 - erf(d / (s.params.x.max(0.01) * 1.41421356)));
+    } else if mode == 3.0 {
+        r = t.r * c.x;
+        g = t.g * c.y;
+        bl = t.b * c.z;
+        a = t.a * c.w * (0.5 - d).clamp(0.0, 1.0);
+    } else if mode == 5.0 {
+        let threshold = bayer(s.uv.x, s.uv.y);
+        r = b.x;
+        g = b.y;
+        bl = b.z;
+        a = if threshold >= s.params.x && threshold < c.w { b.w * (0.5 - d).clamp(0.0, 1.0) } else { 0.0 };
+    }
+    vec4(r, g, bl, a)
+}
+
+/// A texture CUI made, as C has it, and the same pixels here to send to the GPU: each as 4 bytes,
+/// the glyph atlas's one byte of coverage given to all four.
+struct Slot {
+    width: i32,
+    height: i32,
+    pixels: List<u32>,
+    texture: gpu::Texture,
+    /// Whether it's on the GPU yet.
+    made: bool,
+    live: bool,
+    /// Whether CUI gave it as one byte a pixel: the glyph atlas is.
+    r8: bool,
+    /// The part changed since it was sent: empty when `x1 <= x0`.
+    x0: i32,
+    y0: i32,
+    x1: i32,
+    y1: i32,
+}
+
+/// What CUI's callbacks share with `Ui`: the textures CUI has made, which it names by the number
+/// of its slot, from 1 (0 is the glyph atlas, to its draw commands), and what it asks of the
+/// window, which `Ui::end` does. Kept on the heap, `Ui::shared`: C is told where it is.
+struct Shared {
+    slots: List<Slot>,
+    /// The pointer CUI wants at the end of the frame, as `CuiCursor` numbers them.
+    cursor: i32,
+    /// Where it last said text is being typed, in points: the caret.
+    caret: CuiRect,
+    /// The clipboard's text, kept for as long as CUI may read what it gave.
+    pasted: string,
+}
+
+fn shared_of(user: *) -> &mut Shared = (user as *Shared).at_mut(0);
+
+// The callbacks of `cui_host` (libs/cui/c/host): each gives an `i32`, as C has them, where CUI's
+// own would give nothing. A function here that gave `()` would be called as a `void` one, and
+// WebAssembly stops a call that doesn't have the signature it was made with.
+
+/// A copy or cut puts text on the clipboard.
+fn set_clipboard(user: *, text: cstr) -> i32 {
+    wgpu::set_clipboard_text(string::from_c(text));
+    0
+}
+
+/// A paste reads it. The text stays until the next.
+fn get_clipboard(user: *) -> * {
+    let shared = shared_of(user);
+    shared.pasted = wgpu::clipboard_text();
+    shared.pasted.c_str as *
+}
+
+fn set_cursor(user: *, cursor: i32) -> i32 {
+    let shared = shared_of(user);
+    shared.cursor = cursor;
+    0
+}
+
+fn set_text_input_rect(user: *, x: f32, y: f32, width: f32, height: f32) -> i32 {
+    let shared = shared_of(user);
+    shared.caret = CuiRect { x, y, w: width, h: height };
+    0
+}
+
+/// Remembers the pixels of a texture CUI makes, which are sent to the GPU with the next draw.
+fn texture_create(user: *, width: i32, height: i32, format: i32, pixels: *) -> usize {
+    let textures = shared_of(user);
+    let r8 = format == CuiTextureFormat::R8 as i32;
+    let count = (width * height) as usize;
+    let mut copy: List<u32> = List::with_capacity(count);
+    for i in 0..count {
+        if pixels == null() {
+            copy.push(0);
+        } else if r8 {
+            let v = (pixels as *u8).take(i) as u32;
+            copy.push(v | (v << 8) | (v << 16) | (v << 24));
+        } else {
+            copy.push((pixels as *u32).take(i));
+        }
+    }
+    textures.slots.push(Slot {
+        width, height,
+        pixels: copy,
+        texture: zeroed(),
+        made: false,
+        live: true,
+        r8,
+        x0: 0, y0: 0, x1: 0, y1: 0,
+    });
+    textures.slots.len
+}
+
+/// The rectangle (`x`, `y`, `width`, `height`) of a texture is now `pixels`, rows `stride` bytes
+/// apart: kept, and marked to send.
+fn texture_update(user: *, handle: usize, x: i32, y: i32, width: i32, height: i32, pixels: *, stride: i32) -> i32 {
+    let textures = shared_of(user);
+    if handle == 0 || handle > textures.slots.len {
+        return 0;
+    }
+    let slot = textures.slots.as_slice_mut().get_mut(handle - 1) else return 0;
+    for row in 0..height {
+        for col in 0..width {
+            let to = ((y + row) * slot.width + x + col) as usize;
+            if to >= slot.pixels.len {
+                continue;
+            }
+            let from = (row * stride) as usize;
+            let v = if slot.r8 {
+                let v = (pixels as *u8).take(from + col as usize) as u32;
+                v | (v << 8) | (v << 16) | (v << 24)
+            } else {
+                (pixels as *u32).take(from / 4 + col as usize)
+            };
+            slot.pixels.as_slice_mut().set(to, v);
+        }
+    }
+    if slot.x1 <= slot.x0 {
+        slot.x0 = x; slot.y0 = y; slot.x1 = x + width; slot.y1 = y + height;
+    } else {
+        slot.x0 = slot.x0.min(x); slot.y0 = slot.y0.min(y);
+        slot.x1 = slot.x1.max(x + width); slot.y1 = slot.y1.max(y + height);
+    }
+    0
+}
+
+fn texture_destroy(user: *, handle: usize) -> i32 {
+    let textures = shared_of(user);
+    if handle == 0 || handle > textures.slots.len {
+        return 0;
+    }
+    let slot = textures.slots.as_slice_mut().get_mut(handle - 1) else return 0;
+    slot.live = false;
+    0
+}
+
+/// SDL's scancode (`wgpu::Key` numbers them) as the key CUI knows it: `CuiKey::None` for one it
+/// has no use for.
+fn key_of(code: u32) -> CuiKey {
+    let at = code as i32;
+    if at >= 4 && at <= 29 {
+        return (CuiKey::A as i32 + at - 4) as CuiKey;
+    }
+    if at >= 30 && at <= 38 {
+        return (CuiKey::_1 as i32 + at - 30) as CuiKey;
+    }
+    if at >= 58 && at <= 69 {
+        return (CuiKey::F1 as i32 + at - 58) as CuiKey;
+    }
+    if at == 39 { return CuiKey::_0; }
+    if at == 40 || at == 88 { return CuiKey::Enter; }
+    if at == 41 { return CuiKey::Escape; }
+    if at == 42 { return CuiKey::Backspace; }
+    if at == 43 { return CuiKey::Tab; }
+    if at == 44 { return CuiKey::Space; }
+    if at == 45 { return CuiKey::Minus; }
+    if at == 46 { return CuiKey::Equal; }
+    if at == 47 { return CuiKey::LeftBracket; }
+    if at == 48 { return CuiKey::RightBracket; }
+    if at == 49 { return CuiKey::Backslash; }
+    if at == 51 { return CuiKey::Semicolon; }
+    if at == 52 { return CuiKey::Apostrophe; }
+    if at == 53 { return CuiKey::Grave; }
+    if at == 54 { return CuiKey::Comma; }
+    if at == 55 { return CuiKey::Period; }
+    if at == 56 { return CuiKey::Slash; }
+    if at == 74 { return CuiKey::Home; }
+    if at == 75 { return CuiKey::PageUp; }
+    if at == 76 { return CuiKey::Delete; }
+    if at == 77 { return CuiKey::End; }
+    if at == 78 { return CuiKey::PageDown; }
+    if at == 79 { return CuiKey::Right; }
+    if at == 80 { return CuiKey::Left; }
+    if at == 81 { return CuiKey::Down; }
+    if at == 82 { return CuiKey::Up; }
+    CuiKey::None
+}
+
+/// SDL's modifier bits as CUI's: shift 1, control 2, alt 4, super 8.
+fn mods_of(sdl: u32) -> i32 {
+    let mut mods = 0;
+    if sdl & 3 != 0 { mods = mods | 1; }
+    if sdl & 192 != 0 { mods = mods | 2; }
+    if sdl & 768 != 0 { mods = mods | 4; }
+    if sdl & 3072 != 0 { mods = mods | 8; }
+    mods
+}
+
+/// CUI, drawn by a `wgpu::Gpu`: made with `Ui::new`, then each frame `begin`, the calls on `ctx`,
+/// and `end`.
+pub struct Ui {
+    /// What the `cui_…` functions take first.
+    pub ctx: CuiCtx,
+    material: wgpu::Material<Corner, Screen>,
+    /// Room for one `Shared`, on the heap, which CUI's callbacks are told where to find.
+    shared: mem::Alloc<Shared>,
+}
+
+impl Ui {
+    /// CUI in `gpu`'s window, which then gives its input to CUI, not to the program: Escape no
+    /// longer closes it.
+    pub fn new(gpu: &mut wgpu::Gpu) -> Ui = Ui::themed(gpu, CuiThemeMode::Light);
+
+    /// `new`, in the light or dark theme (`CuiThemeMode::Light`, `Dark`) from the first frame.
+    /// Changing it later, `cui_set_theme`, fades between them, and takes over the colours
+    /// `color` set.
+    pub fn themed(gpu: &mut wgpu::Gpu, mode: CuiThemeMode) -> Ui {
+        gpu.listen();
+        let mut shared: mem::Alloc<Shared> = mem::Alloc::with_capacity(1);
+        shared.put_at(0, Shared { slots: List::empty(), cursor: 0, caret: zeroed(), pasted: string::from("") });
+        let user = shared.at_mut(0) as *;
+        let mut desc: CuiCtxDesc = zeroed();
+        desc.theme = mode;
+        let ctx = cui_create(&desc);
+        // CUI draws, and asks the window for the pointer, the clipboard and where the input method
+        // puts its candidates, through these: `cui_host` calls them from C.
+        let host = CuiHost {
+            user,
+            texture_create,
+            texture_update,
+            texture_destroy,
+            set_clipboard,
+            get_clipboard,
+            set_cursor,
+            set_text_input_rect,
+        };
+        cui_host_install(ctx, &host);
+        let mut material = wgpu::Material::new(corner, shade);
+        material.flat();
+        Ui { ctx, material, shared }
+    }
+
+    /// The font in the TrueType file at `path` for what CUI sets in `role`: 0 the text of
+    /// components, 1 the medium weight of their labels, 2 headings, 3 code, 4 icons. Whether
+    /// it could be read; CUI keeps its own where not. A glyph the font lacks falls back to
+    /// CUI's.
+    pub fn font(&mut self, role: i32, path: cstr) -> bool {
+        let font = cui_font_load_file(self.ctx, path);
+        if font < 0 {
+            return false;
+        }
+        cui_font_set_role(self.ctx, role, font);
+        true
+    }
+
+    /// What CUI colours `token` (`CuiToken::Background`, `Foreground`, `Accent` …, each a part
+    /// of every component), with each channel from 0 to 1. Sticks until the theme or accent is
+    /// changed.
+    pub fn color(&mut self, token: CuiToken, red: f32, green: f32, blue: f32, alpha: f32) {
+        let at = token as i32 as usize;
+        if at == 0 || at >= CuiToken::Count as i32 as usize {
+            return;
+        }
+        let byte = (c: f32) => ((c.clamp(0.0, 1.0) * 255.0 + 0.5) as u32);
+        let packed = byte(red) | (byte(green) << 8) | (byte(blue) << 16) | (byte(alpha) << 24);
+        // `cui_theme`'s `colors`, one of four bytes for each token, are its first field.
+        (cui_theme_get(self.ctx) as *u32).put(at, packed);
+    }
+
+    /// Starts a frame: tells CUI the window's size and what the window got, since the last.
+    pub fn begin(&mut self, gpu: &mut wgpu::Gpu) {
+        let scale = gpu.scale;
+        cui_set_viewport(self.ctx, gpu.width as f32 / scale, gpu.height as f32 / scale, scale);
+        for e in gpu.events.as_slice() {
+            self.feed(e);
+        }
+        cui_begin_frame(self.ctx, gpu.frame_time());
+    }
+
+    fn feed(&mut self, e: &wgpu::Event) {
+        if e.kind == wgpu::EventKind::MouseMove {
+            cui_input_mouse_move(self.ctx, e.x, e.y);
+        } else if e.kind == wgpu::EventKind::MouseButton {
+            // SDL numbers them left, middle, right.
+            let button = if e.code == 3 { CuiMouseButton::Right } else if e.code == 2 { CuiMouseButton::Middle } else { CuiMouseButton::Left };
+            cui_input_mouse_move(self.ctx, e.x, e.y);
+            cui_input_mouse_button(self.ctx, button, e.down);
+        } else if e.kind == wgpu::EventKind::Wheel {
+            cui_input_scroll(self.ctx, e.x, e.y);
+        } else if e.kind == wgpu::EventKind::Key {
+            cui_input_key(self.ctx, key_of(e.code), e.down, mods_of(e.mods));
+        } else if e.kind == wgpu::EventKind::Text {
+            cui_input_text(self.ctx, e.text.c_str);
+        } else if e.kind == wgpu::EventKind::MouseLeave {
+            cui_input_mouse_leave(self.ctx);
+        } else if e.kind == wgpu::EventKind::FocusGained {
+            cui_input_focus(self.ctx, true);
+        } else if e.kind == wgpu::EventKind::FocusLost {
+            cui_input_focus(self.ctx, false);
+        }
+    }
+
+    /// Ends the frame: CUI works out what it drew, and it's drawn on the window.
+    pub fn end(&mut self, gpu: &mut wgpu::Gpu) {
+        self.finish(gpu, true);
+    }
+
+    /// `end`, over what's already on the window, as a heads-up display: without the theme's
+    /// background under it, so only what CUI draws covers the picture.
+    pub fn end_over(&mut self, gpu: &mut wgpu::Gpu) {
+        self.finish(gpu, false);
+    }
+
+    fn finish(&mut self, gpu: &mut wgpu::Gpu, background: bool) {
+        cui_end_frame(self.ctx);
+        self.window(gpu);
+        if !gpu.shown {
+            return;
+        }
+        let dd = (cui_get_draw_data(self.ctx) as *CuiDrawData).at(0);
+        self.upload(gpu);
+
+        // The theme's background, under it all.
+        if background {
+            let red = dd.clear_color.r as f32 / 255.0;
+            let green = dd.clear_color.g as f32 / 255.0;
+            let blue = dd.clear_color.b as f32 / 255.0;
+            gpu.fullscreen((frag) => vec4(red, green, blue, 1.0));
+        }
+
+        if dd.index_count == 0 {
+            return;
+        }
+        let mesh: wgpu::Mesh<Corner> = gpu.mesh_raw(dd.vertices, dd.vertex_count as usize, dd.indices, dd.index_count as usize);
+        let width = gpu.width;
+        let height = gpu.height;
+        let size = vec2(width as f32, height as f32);
+        if self.shared.capacity == 0 {
+            return;
+        }
+        let textures = self.shared.at_mut(0);
+        for i in 0..dd.command_count as usize {
+            let cmd = (dd.commands as *CuiDrawCmd).at(i);
+            let handle = if cmd.texture == 0 { dd.font_atlas } else { cmd.texture };
+            if handle == 0 || handle > textures.slots.len {
+                continue;
+            }
+            let slot = textures.slots.as_slice().get_ref(handle - 1) else continue;
+            let tex = slot.texture;
+            // The scissor, in whole pixels within the window.
+            let x0 = (cmd.clip.x.floor() as i32).max(0);
+            let y0 = (cmd.clip.y.floor() as i32).max(0);
+            let x1 = ((cmd.clip.x + cmd.clip.w).ceil() as i32).min(width);
+            let y1 = ((cmd.clip.y + cmd.clip.h).ceil() as i32).min(height);
+            if x1 <= x0 || y1 <= y0 {
+                continue;
+            }
+            self.material.draw_clipped(
+                gpu, &mesh, Screen { size, tex },
+                cmd.index_offset, cmd.index_count,
+                x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32,
+            );
+        }
+    }
+
+    /// Sends what CUI made or changed of its textures to the GPU.
+    fn upload(&mut self, gpu: &mut wgpu::Gpu) {
+        if self.shared.capacity == 0 {
+            return;
+        }
+        let textures = self.shared.at_mut(0);
+        for slot in textures.slots.as_slice_mut() {
+            if !slot.live {
+                continue;
+            }
+            if !slot.made {
+                slot.texture = gpu.load_texture(slot.width, slot.height, slot.pixels.as_slice() as *);
+                slot.made = true;
+                slot.x1 = slot.x0;
+            } else if slot.x1 > slot.x0 && slot.y1 > slot.y0 {
+                let first = (slot.y0 * slot.width + slot.x0) as usize;
+                let from = (slot.pixels.as_slice() as *u32).at(first) as *;
+                gpu.update_texture(slot.texture, slot.x0, slot.y0, slot.x1 - slot.x0, slot.y1 - slot.y0, from, slot.width * 4);
+                slot.x1 = slot.x0;
+            }
+        }
+    }
+}
+
+/// The pointer shape CUI numbers `n` (`CuiCursor`) as `wgpu` has it.
+fn cursor_of(n: i32) -> wgpu::Cursor {
+    if n == 1 { return wgpu::Cursor::Hand; }
+    if n == 2 { return wgpu::Cursor::Text; }
+    if n == 3 { return wgpu::Cursor::ResizeAcross; }
+    if n == 4 { return wgpu::Cursor::ResizeDown; }
+    if n == 5 { return wgpu::Cursor::Move; }
+    if n == 6 { return wgpu::Cursor::NotAllowed; }
+    wgpu::Cursor::Arrow
+}
+
+impl Ui {
+    /// What CUI asked of the window this frame: the pointer it wants, text input only while a
+    /// field takes text (so an input method, and a touch screen's keyboard, only come then), and
+    /// the input method's candidates beside the caret.
+    fn window(&mut self, gpu: &mut wgpu::Gpu) {
+        if self.shared.capacity == 0 {
+            return;
+        }
+        let shared = self.shared.at_mut(0);
+        gpu.cursor(cursor_of(shared.cursor));
+        let typing = cui_wants_keyboard(self.ctx);
+        gpu.text_input(typing);
+        if typing {
+            gpu.text_area(shared.caret.x, shared.caret.y, shared.caret.w, shared.caret.h);
+        }
+    }
+}
