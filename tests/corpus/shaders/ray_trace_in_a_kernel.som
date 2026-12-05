@@ -1,6 +1,6 @@
 // expect: exit 0
 
-/// A kernel traces rays through a scene on the GPU, `gpu::ray::Traced`: its four buffers are
+/// A kernel traces rays through a scene on the GPU, `gpu::ray::Traced`: its five buffers are
 /// bound, and the two trees are walked by the code the CPU walks them with. Its copy for a GPU
 /// with ray queries asks the acceleration structure instead, bound after the buffers.
 use som::gpu;
@@ -12,7 +12,8 @@ fn main() -> i32 {
         order: gpu::Buffer { id: 2, len: 1 },
         placed: gpu::Buffer { id: 3, len: 1 },
         triangles: gpu::Buffer { id: 4, len: 1 },
-        accelerated: gpu::Accelerated { id: 5 },
+        parts: gpu::Buffer { id: 5, len: 1 },
+        accelerated: gpu::Accelerated { id: 6 },
     };
     let step = (i: usize) => {
         let dir = vec3(i as f32 * 0.01, 0.0, -1.0);
@@ -25,6 +26,6 @@ fn main() -> i32 {
     if source.contains(&"ray_query") { return 2; }
     let rays = gpu::kernel_with_ray_queries(&step);
     if !rays.contains(&"acceleration_structure") || !rays.contains(&"rayQueryInitialize") { return 3; }
-    if !rays.contains(&"@binding(6) var scene_scene_accelerated: acceleration_structure") { return 4; }
+    if !rays.contains(&"@binding(7) var scene_scene_accelerated: acceleration_structure") { return 4; }
     0
 }

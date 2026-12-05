@@ -1242,6 +1242,7 @@ impl Gpu {
             order: self.upload(packed.order.as_slice()),
             placed: self.upload(packed.placed.as_slice()),
             triangles: self.upload(packed.triangles.as_slice()),
+            parts: self.upload(packed.parts.as_slice()),
             accelerated: gpu::Accelerated { id: 0 },
         };
         if self.ray_queries {
@@ -1264,6 +1265,7 @@ impl Gpu {
             self.write(&mut traced.nodes, top.nodes.as_slice());
             self.write(&mut traced.order, top.order.as_slice());
             self.write(&mut traced.placed, top.placed.as_slice());
+            self.write(&mut traced.parts, top.parts.as_slice());
             self.place(traced, scene);
             return;
         }
@@ -1272,14 +1274,15 @@ impl Gpu {
         self.write_growing(&mut traced.order, packed.order.as_slice());
         self.write_growing(&mut traced.placed, packed.placed.as_slice());
         self.write_growing(&mut traced.triangles, packed.triangles.as_slice());
+        self.write_growing(&mut traced.parts, packed.parts.as_slice());
         if traced.accelerated.id != 0 {
             self.build_meshes(traced, scene);
             self.place(traced, scene);
         }
     }
 
-    /// Builds a BLAS of each of `scene`'s meshes, from their triangles in `traced`, in place of
-    /// those built before. Each is built with the next `place`.
+    /// Builds a BLAS of each of `scene`'s meshes, from their triangles in `traced`, and one of
+    /// the meshes merged after them, in place of those built before.
     fn build_meshes(&mut self, traced: &ray::Traced, scene: &ray::Scene) {
         @if !WEB {
             let at = (traced.accelerated.id - 1) as usize;
@@ -1293,6 +1296,9 @@ impl Gpu {
                 let triangles = mesh.triangles as u32;
                 sizes.push(BlasGeometrySize { vertex_format: WGPUVertexFormat::Float32x3, vertex_count: triangles * 3, index_format: WGPUIndexFormat::Undefined, index_count: 0, flags: OPAQUE_GEOMETRY });
             }
+            // The meshes merged: their triangles, already one after another.
+            let merged = (scene.merged.triangles * 3) as u32;
+            sizes.push(BlasGeometrySize { vertex_format: WGPUVertexFormat::Float32x3, vertex_count: merged, index_format: WGPUIndexFormat::Undefined, index_count: 0, flags: OPAQUE_GEOMETRY });
             for size in sizes.as_slice() {
                 if size.vertex_count == 0 {
                     s.blases.push(null());
@@ -1307,10 +1313,14 @@ impl Gpu {
             let mut geometries: List<BlasTriangleGeometry> = List::with_capacity(sizes.len);
             let mut entries: List<BlasBuildEntry> = List::with_capacity(sizes.len);
             let mut first: u32 = 0;
-            for size in sizes.as_slice() {
+            let mut merged_first: u32 = 0;
+            for i in 0..scene.meshes.len {
+                let size = sizes.get(i) else continue;
+                if i == scene.merged.first as usize { merged_first = first; }
                 geometries.push(BlasTriangleGeometry { vertex_buffer: triangles, first_vertex: first, vertex_stride: stride, index_buffer: null(), first_index: 0 });
                 first += size.vertex_count;
             }
+            geometries.push(BlasTriangleGeometry { vertex_buffer: triangles, first_vertex: merged_first, vertex_stride: stride, index_buffer: null(), first_index: 0 });
             for i in 0..sizes.len {
                 let blas = *(s.blases.get(i) else continue);
                 let geometry = geometries.get(i) else continue;
@@ -1345,7 +1355,16 @@ impl Gpu {
                     wgpuTlasSetInstance(s.tlas, i, null(), null(), 0, 0);
                     continue
                 };
-                let blas = *(s.blases.get(placed.mesh as usize) else { wgpuTlasSetInstance(s.tlas, i, null(), null(), 0, 0); continue });
+                // The meshes merged are one instance, where the first of them is placed.
+                let mut mesh = placed.mesh as usize;
+                if scene.merged.has(placed.mesh) {
+                    if !scene.merged.stands_at(i) {
+                        wgpuTlasSetInstance(s.tlas, i, null(), null(), 0, 0);
+                        continue
+                    }
+                    mesh = scene.meshes.len;
+                }
+                let blas = *(s.blases.get(mesh) else { wgpuTlasSetInstance(s.tlas, i, null(), null(), 0, 0); continue });
                 let c = placed.transform.columns;
                 // The top three rows, row after row.
                 let rows: [f32; 12] = [c[0].x, c[1].x, c[2].x, c[3].x, c[0].y, c[1].y, c[2].y, c[3].y, c[0].z, c[1].z, c[2].z, c[3].z];

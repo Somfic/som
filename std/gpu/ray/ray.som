@@ -627,14 +627,52 @@ impl Copy for Placed {}
 /// Meshes placed in the world, each moved, turned and scaled, any number of times. Meshes are
 /// added once; what's placed is cleared and placed again as it moves, then `build` makes the
 /// tree over it, which is quick: a tree over the placed meshes, not their triangles.
+/// Meshes that are each placed once, as they are, are merged: see `Merged`.
 pub struct Scene {
     pub meshes: List<Mesh>,
     pub placed: List<Placed>,
     pub tree: Tree,
+    pub merged: Merged,
+}
+
+/// Meshes added one after another, each placed once by the identity: one tree over all their
+/// triangles stands for them, so a ray goes down it alone, not down each mesh's tree, which is
+/// far quicker where their boxes overlap, as the parts of a building's do. Each `Hit` on one
+/// still gives where it's placed, its tag and its own triangle. Made by `Scene::build` from
+/// the longest such run of two meshes or more, and made again only when that run changes.
+pub struct Merged {
+    /// The first mesh merged, by when it was added, and how many from it: 0 when none are.
+    pub first: u32,
+    pub count: u32,
+    /// Where each mesh merged starts among their triangles, all of them laid one after another.
+    pub starts: List<u32>,
+    /// For each of their triangles, which of the meshes merged has it: 0 for `first`.
+    pub owners: List<u32>,
+    /// Over all their triangles, each by where it is among them.
+    pub tree: Tree,
+    /// Which of the scene's placed meshes each mesh merged is, as of the last `build`. The first
+    /// one's place stands for all of them in the scene's tree; the others are left out of it.
+    pub parts: List<u32>,
+}
+
+impl Merged {
+    fn empty() -> Merged = Merged { first: 0, count: 0, starts: List::empty(), owners: List::empty(), tree: Tree { nodes: List::empty(), order: List::empty() }, parts: List::empty() };
+
+    /// Whether mesh `mesh` is one of those merged.
+    pub fn has(&self, mesh: u32) -> bool = mesh >= .first && mesh - .first < .count;
+
+    /// Whether the scene's `p`th placed mesh is the one whose place stands for them all.
+    pub fn stands_at(&self, p: u32) -> bool {
+        let first = .parts.get(0) else return false;
+        *first == p
+    }
+
+    /// How many triangles the meshes merged have.
+    pub prop triangles: usize = .owners.len;
 }
 
 impl Scene {
-    pub fn empty() -> Scene = Scene { meshes: List::empty(), placed: List::empty(), tree: Tree { nodes: List::empty(), order: List::empty() } };
+    pub fn empty() -> Scene = Scene { meshes: List::empty(), placed: List::empty(), tree: Tree { nodes: List::empty(), order: List::empty() }, merged: Merged::empty() };
 
     /// Adds a mesh to place, and gives its number.
     pub fn add(&mut self, mesh: Mesh) -> u32 {
@@ -653,14 +691,99 @@ impl Scene {
         .placed.push(Placed { mesh, tag, transform, inverse: transform.inverse() else Mat4::zero() });
     }
 
-    /// Builds the tree over what's placed.
+    /// Builds the tree over what's placed, merging the meshes it can first.
     pub fn build(&mut self) {
+        .merge();
+        // The meshes merged other than the first are left out: a leaf traces each of its own.
         let mut boxes: List<Bounds> = List::with_capacity(.placed.len);
-        for p in &.placed {
-            let mesh = .meshes.get(p.mesh as usize) else { boxes.push(Bounds::empty()); continue };
+        let mut kept: List<u32> = List::with_capacity(.placed.len);
+        for i in 0..self.placed.len {
+            let p = *(.placed.get(i) else continue);
+            if .merged.has(p.mesh) {
+                if .merged.stands_at(i as u32) {
+                    boxes.push(.merged.tree.bounds);
+                    kept.push(i as u32);
+                }
+                continue;
+            }
+            let mesh = .meshes.get(p.mesh as usize) else { boxes.push(Bounds::empty()); kept.push(i as u32); continue };
             boxes.push(mesh.bounds.moved(p.transform));
+            kept.push(i as u32);
         }
         .tree = Tree::build_within(boxes.as_slice(), SCENE_DEPTH);
+        // Each item by where it's placed, not where it is among those kept.
+        for item in .tree.order.as_slice_mut() {
+            *item = *(kept.get(*item as usize) else continue);
+        }
+    }
+
+    /// Finds the longest run of meshes, one after another, each placed once by the identity,
+    /// and merges them, if two or more: their tree is only built again when the run changes.
+    fn merge(&mut self) {
+        // How many times each mesh is placed, whether it's always by the identity, and where.
+        let mut times: List<u32> = List::with_capacity(.meshes.len);
+        let mut unmoved: List<bool> = List::with_capacity(.meshes.len);
+        let mut at: List<u32> = List::with_capacity(.meshes.len);
+        for _ in 0..self.meshes.len {
+            times.push(0);
+            unmoved.push(true);
+            at.push(0);
+        }
+        let identity: Mat4 = Mat4::identity();
+        for i in 0..self.placed.len {
+            let p = *(.placed.get(i) else continue);
+            let m = p.mesh as usize;
+            let n = times.get_mut(m) else continue;
+            *n += 1;
+            if p.transform != identity {
+                let still = unmoved.get_mut(m) else continue;
+                *still = false;
+            }
+            let where_ = at.get_mut(m) else continue;
+            *where_ = i as u32;
+        }
+        let mut best_first: usize = 0;
+        let mut best_count: usize = 0;
+        let mut run: usize = 0;
+        for m in 0..self.meshes.len {
+            let once = *(times.get(m) else continue) == 1 && *(unmoved.get(m) else continue);
+            let mesh = .meshes.get(m) else continue;
+            if once && mesh.triangles > 0 {
+                run += 1;
+                if run > best_count {
+                    best_count = run;
+                    best_first = m + 1 - run;
+                }
+            } else {
+                run = 0;
+            }
+        }
+        if best_count < 2 {
+            .merged = Merged::empty();
+            return;
+        }
+        if best_first as u32 != .merged.first || best_count as u32 != .merged.count {
+            let mut merged = Merged::empty();
+            merged.first = best_first as u32;
+            merged.count = best_count as u32;
+            let mut boxes: List<Bounds> = List::empty();
+            for k in 0..best_count {
+                let mesh = .meshes.get(best_first + k) else continue;
+                merged.starts.push(merged.owners.len as u32);
+                for t in 0..mesh.triangles {
+                    let corners = mesh.corners(t as u32) else { boxes.push(Bounds::empty()); merged.owners.push(k as u32); continue };
+                    boxes.push(Bounds::around(corners[0], corners[1], corners[2]));
+                    merged.owners.push(k as u32);
+                }
+            }
+            merged.tree = Tree::build(boxes.as_slice());
+            .merged = merged;
+        }
+        .merged.parts.clear();
+        for k in 0..best_count {
+            let p = *(at.get(best_first + k) else continue);
+            .merged.parts.push(p);
+        }
     }
 
     /// The nearest triangle `ray` meets, if any.
@@ -668,14 +791,34 @@ impl Scene {
 
     /// Whether `ray` meets any triangle at all.
     pub fn blocked(&self, ray: Ray) -> bool = .tree.any(ray, p => {
+        if .merged.stands_at(p) {
+            return .merged.tree.any(ray, r => self.meet_merged(r, ray, ray.far) != none);
+        }
         let placed = *(.placed.get(p as usize) else return false);
         let mesh = .meshes.get(placed.mesh as usize) else return false;
         mesh.blocked(ray.moved(placed.inverse))
     });
 
+    /// Where `ray` meets the meshes merged's `r`th triangle, if before `far`: placed by the
+    /// identity, so the world is their own space.
+    fn meet_merged(&self, r: u32, ray: Ray, far: f32) -> Hit? {
+        let k = *(.merged.owners.get(r as usize) else return none);
+        let start = *(.merged.starts.get(k as usize) else return none);
+        let p = *(.merged.parts.get(k as usize) else return none);
+        let placed = *(.placed.get(p as usize) else return none);
+        let mesh = .meshes.get(placed.mesh as usize) else return none;
+        let hit = mesh.meet(r - start, ray, far) else return none;
+        Hit { t: hit.t, placed: p, tag: placed.tag, triangle: hit.triangle, weights: hit.weights, front: hit.front, normal: hit.normal }
+    }
+
     /// Where `ray` meets the mesh placed `p`th, if before `far`: traced in the mesh's own space,
     /// where `t` along the ray is the same.
     fn meet(&self, p: u32, ray: Ray, far: f32) -> Hit? {
+        if .merged.stands_at(p) {
+            let mut nearer = ray;
+            nearer.far = far;
+            return .merged.tree.walk(nearer, (r, far) => self.meet_merged(r, nearer, far));
+        }
         let placed = *(.placed.get(p as usize) else return none);
         let mesh = .meshes.get(placed.mesh as usize) else return none;
         let mut local = ray.moved(placed.inverse);
@@ -701,7 +844,7 @@ impl Scene {
 
     /// The scene's tree, its order and what's placed, with the meshes laid out after `room`.
     fn top_in(&self, room: Room) -> Top {
-        let mut top = Top { nodes: List::from(.tree.nodes.as_slice()), order: List::from(.tree.order.as_slice()), placed: List::with_capacity(.placed.len) };
+        let mut top = Top { nodes: List::from(.tree.nodes.as_slice()), order: List::from(.tree.order.as_slice()), placed: List::with_capacity(.placed.len), parts: List::from(.merged.parts.as_slice()) };
         // With nothing placed, the first node's box is empty, so no ray goes into it.
         if top.nodes.is_empty { top.nodes.push(Node { low: vec3(FAR), start: 0, high: vec3(-FAR), count: 0 }); }
         let mut roots: List<u32> = List::with_capacity(.meshes.len);
@@ -714,10 +857,18 @@ impl Scene {
             root += mesh.tree.nodes.len as u32;
             first += mesh.triangles as u32;
         }
-        for p in &.placed {
+        let merged_root = root;
+        // The meshes merged have their tree after all the meshes', over their triangles.
+        let merged_first = *(firsts.get(.merged.first as usize) else &0);
+        for i in 0..self.placed.len {
+            let p = *(.placed.get(i) else continue);
             let root = *(roots.get(p.mesh as usize) else continue);
             let first = *(firsts.get(p.mesh as usize) else continue);
-            top.placed.push(Instance { inverse: p.inverse, root, first, tag: p.tag });
+            if .merged.stands_at(i as u32) {
+                top.placed.push(Instance { inverse: p.inverse, root: merged_root, first: merged_first, tag: p.tag, merged: .merged.count });
+                continue;
+            }
+            top.placed.push(Instance { inverse: p.inverse, root, first, tag: p.tag, merged: 0 });
         }
         top
     }
@@ -737,27 +888,24 @@ impl Scene {
     fn laid_out(&self, room: Room) -> Packed {
         let room = Room { nodes: room.nodes.max(1), order: room.order.max(1), placed: room.placed.max(1) };
         let top = .top_in(room);
-        let mut packed = Packed { nodes: top.nodes, order: top.order, placed: top.placed, triangles: List::empty() };
+        let mut packed = Packed { nodes: top.nodes, order: top.order, placed: top.placed, triangles: List::empty(), parts: top.parts };
         // Room that nothing reaches.
         while packed.nodes.len < room.nodes { packed.nodes.push(Node { low: vec3(FAR), start: 0, high: vec3(-FAR), count: 0 }); }
         while packed.order.len < room.order { packed.order.push(0); }
-        while packed.placed.len < room.placed { packed.placed.push(Instance { inverse: Mat4::zero(), root: 0, first: 0, tag: 0 }); }
+        while packed.placed.len < room.placed { packed.placed.push(Instance { inverse: Mat4::zero(), root: 0, first: 0, tag: 0, merged: 0 }); }
         for mesh in &.meshes {
-            let root = packed.nodes.len as u32;
-            let from = packed.order.len as u32;
-            for node in &mesh.tree.nodes {
-                let mut moved = node;
-                moved.start += if node.is_leaf { from } else { root };
-                packed.nodes.push(moved);
-            }
-            for item in &mesh.tree.order { packed.order.push(item); }
+            packed.add_tree(&mesh.tree);
             for t in 0..mesh.triangles {
                 let corners = mesh.corners(t as u32) else { packed.triangles.push(Triangle { a: vec3(0.0), b: vec3(0.0), c: vec3(0.0) }); continue };
                 packed.triangles.push(Triangle { a: corners[0], b: corners[1], c: corners[2] });
             }
         }
+        // The meshes merged: their tree, over the triangles already laid out, and whose each is.
+        packed.add_tree(&.merged.tree);
+        for k in &.merged.owners { packed.parts.push(k); }
         // A buffer can't be empty: one that nothing reaches.
         if packed.triangles.is_empty { packed.triangles.push(Triangle { a: vec3(0.0), b: vec3(0.0), c: vec3(0.0) }); }
+        if packed.parts.is_empty { packed.parts.push(0); }
         packed
     }
 }
@@ -778,11 +926,13 @@ impl Room {
     fn of(placed: usize) -> Room = Room { nodes: placed * 2, order: placed, placed };
 }
 
-/// The start of a `Packed`: a scene's own tree, its order and what's placed, from `Scene::top`.
+/// The start of a `Packed`: a scene's own tree, its order and what's placed, and where each
+/// mesh merged is placed, from `Scene::top`.
 pub struct Top {
     pub nodes: List<Node>,
     pub order: List<u32>,
     pub placed: List<Instance>,
+    pub parts: List<u32>,
 }
 
 /// A triangle's corners, as the GPU has them.
@@ -803,6 +953,10 @@ pub struct Instance {
     /// Where its triangles start among the triangles.
     pub first: u32,
     pub tag: u32,
+    /// 0, or how many meshes it stands for when it's where the meshes merged are placed: then a
+    /// triangle `t` of its is theirs, `parts[merged + t]` tells which, and `parts` of that which
+    /// of the placed it is.
+    pub merged: u32,
 }
 
 impl Copy for Instance {}
@@ -815,9 +969,24 @@ pub struct Packed {
     pub order: List<u32>,
     pub placed: List<Instance>,
     pub triangles: List<Triangle>,
+    /// For each mesh merged, which of the placed it is, then for each of their triangles,
+    /// which of them has it (`Scene::merged`).
+    pub parts: List<u32>,
 }
 
 impl Packed {
+    /// Adds `tree`'s nodes and order after those there, its places in each node moved to match.
+    fn add_tree(&mut self, tree: &Tree) {
+        let root = .nodes.len as u32;
+        let from = .order.len as u32;
+        for node in &tree.nodes {
+            let mut moved = node;
+            moved.start += if node.is_leaf { from } else { root };
+            .nodes.push(moved);
+        }
+        for item in &tree.order { .order.push(item); }
+    }
+
     /// The nearest triangle `ray` meets, if any.
     pub fn trace(&self, ray: Ray) -> Hit? = trace(self, ray);
 
@@ -834,6 +1003,7 @@ pub struct Traced {
     pub order: gpu::Buffer<u32>,
     pub placed: gpu::Buffer<Instance>,
     pub triangles: gpu::Buffer<Triangle>,
+    pub parts: gpu::Buffer<u32>,
     pub accelerated: gpu::Accelerated,
 }
 
@@ -856,7 +1026,10 @@ impl Traced {
             order += mesh.tree.order.len;
             triangles += mesh.triangles;
         }
-        .nodes.len == nodes && .order.len == order && .triangles.len == triangles.max(1)
+        nodes += scene.merged.tree.nodes.len;
+        order += scene.merged.tree.order.len;
+        let parts = scene.merged.parts.len + scene.merged.owners.len;
+        .nodes.len == nodes && .order.len == order && .triangles.len == triangles.max(1) && .parts.len == parts.max(1)
     }
 
     /// The nearest triangle `ray` meets, if any. Only on the GPU.
@@ -868,7 +1041,13 @@ impl Traced {
             // Out of the triangle's own corners: quicker than the GPU giving them, on an RTX.
             let corners = .triangles.get((instance.first + met.triangle) as usize);
             let normal = into_world(instance.inverse, (corners.b - corners.a).cross(corners.c - corners.a));
-            return Hit { t: met.t, placed: met.instance, tag: instance.tag, triangle: met.triangle, weights: met.weights, front: met.front, normal };
+            if instance.merged == 0 {
+                return Hit { t: met.t, placed: met.instance, tag: instance.tag, triangle: met.triangle, weights: met.weights, front: met.front, normal };
+            }
+            // One of the meshes merged: which, and where it's placed.
+            let p = .parts.get(.parts.get((instance.merged + met.triangle) as usize) as usize);
+            let part = .placed.get(p as usize);
+            return Hit { t: met.t, placed: p, tag: part.tag, triangle: instance.first + met.triangle - part.first, weights: met.weights, front: met.front, normal };
         } else {
             return trace(self, ray);
         }
@@ -889,6 +1068,7 @@ impl Traced {
 pub trait Layout: Nodes {
     pub fn instance(&self, i: u32) -> Instance?;
     pub fn triangle(&self, i: u32) -> Triangle?;
+    pub fn part(&self, i: u32) -> u32?;
 }
 
 impl Nodes for Packed {
@@ -913,6 +1093,11 @@ impl Layout for Packed {
         let triangle = .triangles.get(i as usize) else return none;
         *triangle
     }
+
+    fn part(&self, i: u32) -> u32? {
+        let part = .parts.get(i as usize) else return none;
+        *part
+    }
 }
 
 impl Nodes for Traced {
@@ -923,6 +1108,7 @@ impl Nodes for Traced {
 impl Layout for Traced {
     fn instance(&self, i: u32) -> Instance? = .placed.get(i as usize);
     fn triangle(&self, i: u32) -> Triangle? = .triangles.get(i as usize);
+    fn part(&self, i: u32) -> u32? = .parts.get(i as usize);
 }
 
 /// The nearest triangle `ray` meets in a laid out scene: the scene's tree finds the placed
@@ -939,7 +1125,15 @@ fn trace<S: Layout>(scene: &S, ray: Ray) -> Hit? {
             let hit = triangle(local, corners.a, corners.b, corners.c, far) else return none;
             Hit { t: hit.t, placed: 0, tag: 0, triangle: t, weights: hit.weights, front: hit.front, normal: hit.normal }
         }) else return none;
-        Hit { t: hit.t, placed: p, tag: instance.tag, triangle: hit.triangle, weights: hit.weights, front: hit.front, normal: into_world(instance.inverse, hit.normal) }
+        let normal = into_world(instance.inverse, hit.normal);
+        if instance.merged == 0 {
+            return Hit { t: hit.t, placed: p, tag: instance.tag, triangle: hit.triangle, weights: hit.weights, front: hit.front, normal };
+        }
+        // One of the meshes merged: which, and where it's placed.
+        let k = scene.part(instance.merged + hit.triangle) else return none;
+        let at = scene.part(k) else return none;
+        let part = scene.instance(at) else return none;
+        Hit { t: hit.t, placed: at, tag: part.tag, triangle: instance.first + hit.triangle - part.first, weights: hit.weights, front: hit.front, normal }
     })
 }
 

@@ -143,17 +143,25 @@ Then, on the same kernel and GPU:
 |------------------------------------------------------------|---------------|
 | ray queries, as above                                      | 2.48 ms       |
 | without wgpu tracking each ray query's state               | 2.15–2.2 ms   |
-| and Sponza's 381 parts merged into one mesh (scratch copy) | 1.26–1.39 ms  |
-| walking the trees, the parts merged                        | 46 ms (113.8) |
+| and Sponza's 381 parts merged into one tree, by `build`  | 1.34–1.38 ms  |
+| walking the trees, the parts merged                        | 48 ms (113.8) |
 
 - **Trusting the compiler's ray queries** (`wgpuDeviceCreateShaderModuleTrusted`, keeping the
   bounds checks and loop bounding): wgpu's naga otherwise wraps every ray query call in checks
   of the query's state, which only catch misuse, and the compiler only emits them in order.
   −0.3 ms, about 13%. Not on the web, which has no such call.
-- **One mesh for Sponza:** its parts overlap, each its own BLAS placed once, so a ray goes
-  down many trees where one would do. Merged, both tiers gain: 1.6–1.9× with ray queries,
-  2.5× walking the trees. A merged mesh loses each part's tag, so it's in a scratch copy only,
-  until `ray::Scene` can merge parts that don't move and keep what tags them.
+- **Merging meshes placed once, unmoved** (`ray::Merged`): Sponza's parts overlap, each its own
+  tree (and BLAS) placed once, so a ray goes down many trees where one would do. `Scene::build`
+  now merges the longest run of meshes, added one after another, that are each placed once by
+  the identity: one tree over their triangles, which are already side by side, so nothing is
+  copied, and built again only when the run changes. A hit on one still gives its own placed
+  mesh, tag and triangle, through a `parts` buffer: three reads more, on the hits in merged
+  meshes only. Both tiers gain: 1.6× with ray queries, 2.4× walking the trees; Sponza's
+  camera rays 0.56 → 0.25 ms (ray queries) and 5.15 → 3.28 ms (walking), and on the Mac
+  165 → 100 ms a frame. The parts other than the first must be left out of the scene's tree,
+  not given empty boxes: a leaf traces each of its items, box or not, which first cost the
+  Mac twice the time. The one loss: the Cornell box (`example/pathtracer2`), six walls of two
+  triangles, goes 1.32–1.37 → 1.38–1.44 ms, the lookup costing more than one tree saves.
 - **`Hit.normal`:** the hit triangle's normal in the world, given by `trace`, worked out of the
   triangle's corners. The examples no longer read the triangle themselves. It costs the same.
 
