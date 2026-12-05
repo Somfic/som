@@ -1,0 +1,52 @@
+// expect: exit 0
+
+/// The inverse trigonometric and hyperbolic functions, the roots, logarithms and remainders, and the constants
+/// that floats have: for both kinds, on the CPU.
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
+fn near64(a: f64, b: f64) -> bool = (a - b).abs() < 0.0000001
+
+fn single(x: f32) -> f32 = x
+fn double(x: f64) -> f64 = x
+
+fn main() -> i32 {
+    // Inverse trigonometry: π/6, π/3 and π/4.
+    if !near(single(0.5).asin(), 0.5235988) { return 1 }
+    if !near(single(0.5).acos(), 1.0471976) { return 2 }
+    if !near(single(1.0).atan(), 0.7853982) { return 3 }
+    // Inverse hyperbolics.
+    if !near(single(1.0).asinh(), 0.8813736) { return 4 }
+    if !near(single(2.0).acosh(), 1.3169579) { return 5 }
+    if !near(single(0.5).atanh(), 0.5493061) { return 6 }
+    // Angles.
+    if !near(single(180.0).to_radians(), f32::PI) { return 7 }
+    if !near(f32::PI.to_degrees(), 180.0) { return 8 }
+    // Roots, powers and logarithms.
+    if !near(single(3.0).hypot(4.0), 5.0) { return 9 }
+    if !near(single(-27.0).cbrt(), -3.0) { return 10 }
+    if !near(single(4.0).inverse_sqrt(), 0.5) { return 11 }
+    if !near(single(10.0).exp2(), 1024.0) { return 12 }
+    if !near(single(1000.0).log10(), 3.0) { return 13 }
+    // Remainders: with the sign of the number, and with the sign of what it's divided by.
+    if !near(single(-7.0).rem(3.0), -1.0) { return 14 }
+    if !near(single(-7.0).modulo(3.0), 2.0) { return 15 }
+    if !near(single(7.5).modulo(2.0), 1.5) { return 16 }
+    if !near(single(2.0).saturate(), 1.0) || !near(single(-1.0).saturate(), 0.0) || !near(single(0.25).saturate(), 0.25) { return 17 }
+    // Constants.
+    if !near(f32::TAU, 2.0 * f32::PI) || !near(f32::E.ln(), 1.0) || !near(f32::SQRT_2 * f32::SQRT_2, 2.0) { return 18 }
+    if !near(f32::LN_2.exp(), 2.0) || !near(f32::LN_10.exp(), 10.0) { return 19 }
+
+    // The same in double precision.
+    if !near64(double(0.5).asin(), 0.5235987755982989) { return 20 }
+    if !near64(double(0.5).acos(), 1.0471975511965979) { return 21 }
+    if !near64(double(1.0).atan(), 0.7853981633974483) { return 22 }
+    if !near64(f64::atan2(1.0, -1.0), 2.356194490192345) { return 23 }
+    if !near64(double(1.0).asinh(), 0.881373587019543) { return 24 }
+    if !near64(double(2.0).acosh(), 1.3169578969248166) { return 25 }
+    if !near64(double(0.5).atanh(), 0.5493061443340549) { return 26 }
+    if !near64(double(180.0).to_radians(), f64::PI) || !near64(f64::PI.to_degrees(), 180.0) { return 27 }
+    if !near64(double(3.0).hypot(4.0), 5.0) || !near64(double(-27.0).cbrt(), -3.0) { return 28 }
+    if !near64(double(10.0).exp2(), 1024.0) || !near64(double(1000.0).log10(), 3.0) { return 29 }
+    if !near64(double(-7.0).rem(3.0), -1.0) || !near64(double(-7.0).modulo(3.0), 2.0) { return 30 }
+    if !near64(f64::TAU, 2.0 * f64::PI) || !near64(f64::E.ln(), 1.0) || !near64(f64::LN_2.exp(), 2.0) { return 31 }
+    0
+}

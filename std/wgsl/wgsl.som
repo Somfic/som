@@ -51,6 +51,9 @@ extern "wgsl" {
     pub fn sinh(x: f32) -> f32;
     pub fn cosh(x: f32) -> f32;
     pub fn tanh(x: f32) -> f32;
+    pub fn asinh(x: f32) -> f32;
+    pub fn acosh(x: f32) -> f32;
+    pub fn atanh(x: f32) -> f32;
     pub fn pow(x: f32, y: f32) -> f32;
     pub fn exp(x: f32) -> f32;
     pub fn exp2(x: f32) -> f32;

@@ -4,7 +4,11 @@ use som::wgsl;
 /// Each is WGSL's own function in a shader (`@if GPU`), and C's everywhere else.
 impl f32 {
     pub @const PI: f32 = 3.14159265358979323846;
-    pub @const HALF_PI = PI / 2.0;
+    pub @const TAU: f32 = 6.28318530717958647692;
+    pub @const E: f32 = 2.71828182845904523536;
+    pub @const SQRT_2: f32 = 1.41421356237309504880;
+    pub @const LN_2: f32 = 0.69314718055994530942;
+    pub @const LN_10: f32 = 2.30258509299404568402;
 
     pub fn pow(self, power: f32) -> f32 {
         @if GPU { return wgsl::pow(self, power); } else { return c::powf(self, power); }
@@ -48,6 +52,77 @@ impl f32 {
     pub fn atan2(y: f32, x: f32) -> f32 {
         @if GPU { return wgsl::atan2(y, x); } else { return c::atan2f(y, x); }
     }
+
+    /// The angle whose sine is `self`, from -π/2 to π/2: not a number outside -1 to 1.
+    pub fn asin(self) -> f32 {
+        @if GPU { return wgsl::asin(self); } else { return c::asinf(self); }
+    }
+
+    /// The angle whose cosine is `self`, from 0 to π: not a number outside -1 to 1.
+    pub fn acos(self) -> f32 {
+        @if GPU { return wgsl::acos(self); } else { return c::acosf(self); }
+    }
+
+    /// The angle whose tangent is `self`, from -π/2 to π/2.
+    pub fn atan(self) -> f32 {
+        @if GPU { return wgsl::atan(self); } else { return c::atanf(self); }
+    }
+
+    /// The inverse of the hyperbolic sine.
+    pub fn asinh(self) -> f32 {
+        @if GPU { return wgsl::asinh(self); } else { return c::asinhf(self); }
+    }
+
+    /// The inverse of the hyperbolic cosine, for `self` from 1 up.
+    pub fn acosh(self) -> f32 {
+        @if GPU { return wgsl::acosh(self); } else { return c::acoshf(self); }
+    }
+
+    /// The inverse of the hyperbolic tangent, for `self` between -1 and 1.
+    pub fn atanh(self) -> f32 {
+        @if GPU { return wgsl::atanh(self); } else { return c::atanhf(self); }
+    }
+
+    /// Degrees, as radians.
+    pub fn to_radians(self) -> f32 = self * (PI / 180.0);
+
+    /// Radians, as degrees.
+    pub fn to_degrees(self) -> f32 = self * (180.0 / PI);
+
+    /// The square root of the squares of `self` and `other` added: the length of a right triangle's long side.
+    pub fn hypot(self, other: f32) -> f32 {
+        @if GPU { return (self * self + other * other).sqrt(); } else { return c::hypotf(self, other); }
+    }
+
+    /// The cube root, which a negative number has too.
+    pub fn cbrt(self) -> f32 {
+        @if GPU { return self.sign() * self.abs().pow(1.0 / 3.0); } else { return c::cbrtf(self); }
+    }
+
+    /// `1 / sqrt(self)`, which a GPU does faster.
+    pub fn inverse_sqrt(self) -> f32 {
+        @if GPU { return wgsl::inverseSqrt(self); } else { return 1.0 / c::sqrtf(self); }
+    }
+
+    /// 2 to the power of `self`.
+    pub fn exp2(self) -> f32 {
+        @if GPU { return wgsl::exp2(self); } else { return c::exp2f(self); }
+    }
+
+    /// The logarithm to the base 10.
+    pub fn log10(self) -> f32 = self.log2() * 0.30102999566398119521;
+
+    /// What's left of `self` once as many whole `other`s as fit are taken away, as C's `fmod`: it has `self`'s sign.
+    pub fn rem(self, other: f32) -> f32 {
+        @if GPU { return self - other * (self / other).trunc(); } else { return c::fmodf(self, other); }
+    }
+
+    /// What's left of `self` once as many whole `other`s as fit, rounded down, are taken away: it has `other`'s
+    /// sign, so an angle goes round, 0 up to `other`, however far below 0 it was.
+    pub fn modulo(self, other: f32) -> f32 = self - other * (self / other).floor();
+
+    /// Kept from 0 to 1.
+    pub fn saturate(self) -> f32 = self.max(0.0).min(1.0);
 
     /// e to the power of `self`.
     pub fn exp(self) -> f32 {
@@ -137,6 +212,11 @@ impl f32 {
 impl f64 {
     pub @const PI: f64 = 3.14159265358979323846;
     pub @const HALF_PI = PI / 2.0;
+    pub @const TAU: f64 = 6.28318530717958647692;
+    pub @const E: f64 = 2.71828182845904523536;
+    pub @const SQRT_2: f64 = 1.41421356237309504880;
+    pub @const LN_2: f64 = 0.69314718055994530942;
+    pub @const LN_10: f64 = 2.30258509299404568402;
 
     pub fn pow(self, power: f64) -> f64 {
         c::pow(self, power)
@@ -203,7 +283,55 @@ impl f64 {
         c::cosh(rads)
     }
 
-     // the trigonometric tangent
+     /// The angle whose sine is `self`, from -π/2 to π/2: not a number outside -1 to 1.
+    pub fn asin(self) -> f64 = c::asin(self);
+
+    /// The angle whose cosine is `self`, from 0 to π: not a number outside -1 to 1.
+    pub fn acos(self) -> f64 = c::acos(self);
+
+    /// The angle whose tangent is `self`, from -π/2 to π/2.
+    pub fn atan(self) -> f64 = c::atan(self);
+
+    /// The angle from the x axis to the point `(x, y)`, from -π to π.
+    pub fn atan2(y: f64, x: f64) -> f64 = c::atan2(y, x);
+
+    /// The inverse of the hyperbolic sine.
+    pub fn asinh(self) -> f64 = c::asinh(self);
+
+    /// The inverse of the hyperbolic cosine, for `self` from 1 up.
+    pub fn acosh(self) -> f64 = c::acosh(self);
+
+    /// The inverse of the hyperbolic tangent, for `self` between -1 and 1.
+    pub fn atanh(self) -> f64 = c::atanh(self);
+
+    /// Degrees, as radians.
+    pub fn to_radians(self) -> f64 = self * (PI / 180.0);
+
+    /// Radians, as degrees.
+    pub fn to_degrees(self) -> f64 = self * (180.0 / PI);
+
+    /// The square root of the squares of `self` and `other` added.
+    pub fn hypot(self, other: f64) -> f64 = c::hypot(self, other);
+
+    /// The cube root, which a negative number has too.
+    pub fn cbrt(self) -> f64 = c::cbrt(self);
+
+    /// 2 to the power of `self`.
+    pub fn exp2(self) -> f64 = c::exp2(self);
+
+    /// The logarithm to the base 10.
+    pub fn log10(self) -> f64 = c::log10(self);
+
+    /// What's left of `self` once as many whole `other`s as fit are taken away, as C's `fmod`: it has `self`'s sign.
+    pub fn rem(self, other: f64) -> f64 = c::fmod(self, other);
+
+    /// What's left of `self` once as many whole `other`s as fit, rounded down, are taken away: it has `other`'s sign.
+    pub fn modulo(self, other: f64) -> f64 = self - other * (self / other).floor();
+
+    /// Kept from 0 to 1.
+    pub fn saturate(self) -> f64 = self.max(0.0).min(1.0);
+
+    // the trigonometric tangent
     pub fn tan(rads: f64) -> f64 {
         c::tan(rads)
     }
