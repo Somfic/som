@@ -72,8 +72,14 @@ use extern "cui" from "cui/cui.h"
     /// What `CUI_TEST=1` does, a frame at a time: clicks, typing, a copy and a paste, saying what
     /// SDL has made of the pointer, the text input and the clipboard.
     fn script(frames: i32, gpu: &mut wgpu::Gpu) {
-        let k = gpu.scale
-        // Where things are, in pixels: a click each, then typing into the field.
+        // Where things are at zoom 1, in pixels: a zoom moves them.
+        let mut k = gpu.scale
+        let zoom: string? = io::get_env("CUI_ZOOM")
+        if zoom {
+            let percent: i32? = i32::parse(zoom)
+            if percent { k = k / (percent as f32 / 100.0) }
+        }
+        // The clicks, then typing into the field: a click each, then typing into the field.
         if frames == 3 { moved(72.0 / k, 133.0 / k) }
         if frames == 5 { click(72.0 / k, 133.0 / k, true) }
         if frames == 7 { click(72.0 / k, 133.0 / k, false) }
@@ -125,6 +131,12 @@ fn main() {
         ui.color(CuiToken::ControlOn, 1.0, 0.541, 0.239, 1.0)
         ui.color(CuiToken::ControlGlyph, 0.078, 0.086, 0.110, 1.0)
     }
+    // Bigger or smaller, all of it: `CUI_ZOOM=150` to begin with, and control with = and - after, 0 for 1.
+    let zoom: string? = io::get_env("CUI_ZOOM")
+    if zoom {
+        let percent: i32? = i32::parse(zoom)
+        if percent { ui.set_zoom(percent as f32 / 100.0) }
+    }
     let ctx = ui.ctx
     let mut clicks = 0
     let mut frames = 0
@@ -136,6 +148,9 @@ fn main() {
     let test = io::get_env("CUI_TEST")
     while gpu.frame() {
         ui.begin(&mut gpu)
+        if cui_shortcut(ctx, 2, CuiKey::Equal) { ui.set_zoom(ui.zoom() * 1.1) }
+        if cui_shortcut(ctx, 2, CuiKey::Minus) { ui.set_zoom(ui.zoom() / 1.1) }
+        if cui_shortcut(ctx, 2, CuiKey::_0) { ui.set_zoom(1.0) }
 
         let mut page: CuiBox = zeroed()
         page.pad = 32.0

@@ -6,6 +6,8 @@ use wgpu from "../../libs/wgpu"
 use gbuffer from "../../libs/gbuffer"
 use post from "../../libs/post"
 use pipeline from "../../libs/pipeline"
+use host from "../../libs/cui"
+use extern "cui" from "cui/cui.h"
 
 // Scenes drawn the way a game would: what each pixel sees, its position, which way it faces and
 // its colour from the model's textures, is rasterised into a G-buffer, and only the rays that
@@ -35,6 +37,9 @@ use pipeline from "../../libs/pipeline"
 // asked straight, with a shadow ray towards a point picked at random on it, so the shadows'
 // edges come out soft. A bounce further on keeps what its part's texture averages: the picture
 // can't be looked up where a ray lands.
+
+/// How many frames' times the panel's graph shows.
+@const TIMES: usize = 90
 
 /// How many surfaces a path lights, the first the G-buffer's, to begin with: the up and down
 /// arrows change it, from 1 to `MOST_BOUNCES`.
@@ -357,6 +362,8 @@ struct Frame {
     bounces: i32,
     /// How long the frame before took, in seconds.
     seconds: f32,
+    /// The last frames' times in milliseconds, the newest last: what the panel's graph shows.
+    times: [f32; TIMES],
     /// The scene shown: where the camera is, where the sun, how far off a surface a ray starts,
     /// and every scene that's loaded, `at` being the shown one's place among them.
     camera: gbuffer::Camera,
@@ -648,46 +655,129 @@ impl pipeline::Pass<Frame> for Display {
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
 }
 
-/// Writes over the window's top left how fast frames come, `ms` milliseconds each, and where
-/// the GPU spends them (each of the pipeline's `rows` that ran and was timed), then the scene and
-/// the keys that pick what's shown, the one that's picked in yellow; `frames` is how many the
-/// paths hold.
-fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string, view: i32, ms: f32, rows: &List<pipeline::Row>, bounces: i32, denoise: bool, flying: bool, frames: u32) {
-    let size = 14.0
-    let line = 18.0
-    let white = rgba(1.0, 1.0, 1.0, 1.0)
-    let grey = rgba(0.65, 0.65, 0.65, 1.0)
-    let yellow = rgba(1.0, 0.85, 0.2, 1.0)
-    let mut timed: usize = 0
-    for row in rows {
-        if row.ran && row.ms > 0.0 { timed += 1 }
+/// What the panel asks for this frame, which the keys ask for as well.
+struct Asked {
+    /// The scene to show, as its place in the list.
+    scene: usize,
+    screenshot: bool,
+    fly: bool,
+}
+
+/// The dev panel, in CUI over the picture's top left: how fast frames come, `ms` milliseconds
+/// each, and where the GPU spends them (each of the pipeline's `rows` that ran and was timed),
+/// then what's shown, which scene, how many bounces, and whether the paths are denoised, each a
+/// control that does what its key does. Changes `frame` where it's asked to; the rest it gives
+/// back.
+fn panel(ui: &mut host::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut Frame, ms: f32, rows: &List<pipeline::Row>) -> Asked {
+    let ctx = ui.ctx
+    let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false }
+
+    let mut root: CuiBox = zeroed()
+    root.pad = 8.0
+    root.align = CuiAlign::Start
+    cui_column_begin(ctx, &root)
+    let mut card: CuiCardOpts = zeroed()
+    card.width = CuiSize { kind: CuiSizeKind::Fixed, value: 260.0 }
+    card.gap = 8.0
+    card.pad = 12.0
+    cui_card_begin(ctx, &card)
+
+    // How fast: the frame's time, large, with the last frames' under it, a fall being good news.
+    for i in 0..TIMES - 1 {
+        frame.times[i] = frame.times[i + 1]
     }
-    painter.rect(gpu, 4.0, 4.0, 236.0, line * (13.0 + timed as f32) + 14.0, rgba(0.0, 0.0, 0.0, 0.55))
+    frame.times[TIMES - 1] = ms
     let fps = if ms > 0.0 { (1000.0 / ms + 0.5) as i32 } else { 0 }
-    let tenths = (ms * 10.0 + 0.5) as i32
-    let mut y = 10.0
-    painter.text(gpu, 10.0, y, size, "{fps} fps  {tenths / 10}.{tenths % 10} ms", white)
-    for row in rows {
-        if row.ran && row.ms > 0.0 {
-            y += line
-            painter.text(gpu, 10.0, y, size, "{row.name} {hundredths(row.ms)} ms", white)
+    let label = "{fps} fps"
+    let value = "{hundredths(ms)} ms"
+    let mut speed: CuiMetricOpts = zeroed()
+    speed.spark = (&frame.times[0] as *)
+    speed.spark_count = TIMES as i32
+    speed.lower_is_better = true
+    cui_metric_ex(ctx, label.c_str, value.c_str, &speed)
+
+    // Which scene: Tab goes to the next.
+    let mut names: [cstr; 8] = zeroed()
+    let mut count: usize = 0
+    for scene in all {
+        if count < 8 {
+            names[count] = scene.name.c_str
+            count += 1
         }
     }
-    y += line
-    painter.text(gpu, 10.0, y, size, "tab  {scene}", yellow)
-    for key in 1..7 {
-        y += line
-        let mut text = "{key} {mode_name(key)}"
-        if key == PATHS && view == PATHS { text = "{text}  {frames} frames" }
-        painter.text(gpu, 10.0, y, size, text, if key == view { yellow } else { grey })
+    let mut scene_at = shown_scene as i32
+    let choose: CuiSelectOpts = zeroed()
+    if cui_select_ex(ctx, "scene", &names[0] as *, count as i32, &mut scene_at, &choose) {
+        asked.scene = scene_at as usize
     }
-    painter.text(gpu, 10.0, y + line, size, "up/down  {bounces} bounces", if view == PATHS { yellow } else { grey })
-    let denoising = if denoise { "on" } else { "off" }
-    painter.text(gpu, 10.0, y + 2.0 * line, size, "n  denoise {denoising}", if view == PATHS && denoise { yellow } else { grey })
-    let flight = if flying { "on" } else { "off" }
-    painter.text(gpu, 10.0, y + 3.0 * line, size, "m  fly {flight}", if flying { yellow } else { grey })
-    painter.text(gpu, 10.0, y + 4.0 * line, size, "wasd space shift ctrl", if flying { yellow } else { grey })
-    painter.text(gpu, 10.0, y + 5.0 * line, size, "p screenshot", grey)
+
+    // What's shown: the keys 1 to 6.
+    let mut views: [cstr; 6] = zeroed()
+    // The labels are kept in a list: a zeroed array of strings can't be assigned into, which drops
+    // the zero.
+    let mut keys: List<string> = List::with_capacity(6)
+    for key in 1..7 {
+        keys.push("{key}  {mode_name(key)}")
+    }
+    for i in 0..6 {
+        let label = keys.as_slice().get_ref(i) else break
+        views[i] = label.c_str
+    }
+    let mut view_at = frame.view - 1
+    let pick: CuiSelectOpts = zeroed()
+    if cui_select_ex(ctx, "view", &views[0] as *, 6, &mut view_at, &pick) {
+        frame.view = view_at + 1
+    }
+
+    // The paths: more bounces, or fewer, are another picture, so they start again.
+    if frame.view == PATHS {
+        let mut bounces = frame.bounces as f32
+        let mut slider: CuiSliderOpts = zeroed()
+        slider.step = 1.0
+        slider.show_value = true
+        slider.format = "%.0f"
+        if cui_slider_ex(ctx, "Bounces", &mut bounces, 1.0, MOST_BOUNCES as f32, &slider) {
+            frame.bounces = (bounces + 0.5) as i32
+            frame.accumulated = 0
+        }
+        let check: CuiCheckOpts = zeroed()
+        cui_switch_ex(ctx, "Denoise (N)", &mut frame.denoise, &check)
+        cui_switch_ex(ctx, "Anti-alias (T)", &mut frame.antialias, &check)
+        cui_muted(ctx, "{frame.accumulated} frames".c_str)
+    }
+
+    let mut line: CuiBox = zeroed()
+    line.gap = 8.0
+    cui_row_begin(ctx, &line)
+    let button: CuiButtonOpts = zeroed()
+    let flight = if frame.flying { "Flying, M stops" } else { "Fly (M)" }
+    if cui_button_ex(ctx, flight.c_str, &button) { asked.fly = true }
+    if cui_button_ex(ctx, "Save (P)", &button) { asked.screenshot = true }
+    cui_box_end(ctx)
+
+    // Where the GPU spends the frame.
+    cui_separator(ctx)
+    let mut parts: [CuiMeterPart; 16] = zeroed()
+    let mut shown: usize = 0
+    for row in rows {
+        if row.ran && row.ms > 0.0 && shown < 16 {
+            parts[shown].name = row.name.c_str
+            parts[shown].value = row.ms
+            shown += 1
+        }
+    }
+    if shown > 0 {
+        let mut gpu_time: CuiPatternMeterOpts = zeroed()
+        gpu_time.label = "On the GPU"
+        gpu_time.unit = " ms"
+        gpu_time.format = "%.2f"
+        cui_pattern_meter_ex(ctx, "passes", &parts[0], shown as i32, &gpu_time)
+    }
+    if frame.flying { cui_muted(ctx, "wasd  space  shift  ctrl".c_str) }
+
+    cui_card_end(ctx)
+    cui_box_end(ctx)
+    asked
 }
 
 /// A frame that says `scene` is being loaded, which takes a moment, the window showing nothing
@@ -725,6 +815,7 @@ fn main() {
         view: LIT,
         bounces: BOUNCES,
         seconds: 0.0,
+        times: [0.0; TIMES],
         camera: first.camera,
         sun: first.sun,
         bias: first.bias,
@@ -779,6 +870,9 @@ fn main() {
     passes.add(Settle {})
 
     let mut painter = wgpu::Painter::new(&mut gpu)
+    // The dev panel, and whether its button asked for the mouse to be given to the camera.
+    let mut ui = host::Ui::themed(&mut gpu, CuiThemeMode::Dark)
+    let mut toggle_flight = false
     // How long a frame takes, averaged over half a second so the number can be read.
     let mut counted_from = gpu.time()
     let mut counted: u32 = 0
@@ -852,7 +946,8 @@ fn main() {
             frame.bounces -= 1
             frame.accumulated = 0
         }
-        if gpu.pressed(wgpu::Key::M) {
+        if gpu.pressed(wgpu::Key::M) || toggle_flight {
+            toggle_flight = false
             frame.flying = !frame.flying
             if frame.flying { gpu.grab_mouse() } else { gpu.release_mouse() }
         }
@@ -879,9 +974,15 @@ fn main() {
         // What the GPU's said of the frames just before: it takes a frame or so to say.
         let rows = passes.report(&mut gpu, &frame)
         let scene = all.get(shown_scene) else break
-        overlay(&mut painter, &mut gpu, &scene.name, frame.view, ms, &rows, frame.bounces, frame.denoise, frame.flying, frame.accumulated)
-        // The frame as it is shown, the overlay too, saved beside where this was run.
-        if gpu.pressed(wgpu::Key::P) {
+        // The mouse steers the camera while flying, so the panel gets no input then.
+        if frame.flying { gpu.events = List::empty() }
+        ui.begin(&mut gpu)
+        let asked = panel(&mut ui, &all, shown_scene, &mut frame, ms, &rows)
+        ui.end_over(&mut gpu)
+        if asked.scene != shown_scene { wanted = asked.scene }
+        if asked.fly { toggle_flight = true }
+        // The frame as it is shown, the panel too, saved beside where this was run.
+        if gpu.pressed(wgpu::Key::P) || asked.screenshot {
             let file = "{scene.name}.png"
             println("saving {file}")
             gpu.screenshot(file)

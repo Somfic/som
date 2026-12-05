@@ -362,6 +362,8 @@ pub struct Ui {
     material: wgpu::Material<Corner, Screen>,
     /// Room for one `Shared`, on the heap, which CUI's callbacks are told where to find.
     shared: mem::Alloc<Shared>,
+    /// How many times bigger than the screen's own scale everything is drawn: 1 to begin with.
+    zoom: f32,
 }
 
 impl Ui {
@@ -395,8 +397,17 @@ impl Ui {
         cui_host_install(ctx, &host);
         let mut material = wgpu::Material::new(corner, shade);
         material.flat();
-        Ui { ctx, material, shared }
+        Ui { ctx, material, shared, zoom: 1.0 }
     }
+
+    /// Makes everything `zoom` times as big as the screen's scale has it (1.25 for a quarter more,
+    /// 2 for twice): controls and spacing as well as text, as a browser's zoom does. From 0.5 to 4.
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.zoom = zoom.clamp(0.5, 4.0);
+    }
+
+    /// What `set_zoom` set.
+    pub fn zoom(&self) -> f32 = self.zoom;
 
     /// The font in the TrueType file at `path` for what CUI sets in `role`: 0 the text of
     /// components, 1 the medium weight of their labels, 2 headings, 3 code, 4 icons. Whether
@@ -427,7 +438,9 @@ impl Ui {
 
     /// Starts a frame: tells CUI the window's size and what the window got, since the last.
     pub fn begin(&mut self, gpu: &mut wgpu::Gpu) {
-        let scale = gpu.scale;
+        // CUI works in points of its own: with a zoom, fewer of them across the window, each more
+        // pixels.
+        let scale = gpu.scale * self.zoom;
         cui_set_viewport(self.ctx, gpu.width as f32 / scale, gpu.height as f32 / scale, scale);
         for e in gpu.events.as_slice() {
             self.feed(e);
@@ -437,11 +450,11 @@ impl Ui {
 
     fn feed(&mut self, e: &wgpu::Event) {
         if e.kind == wgpu::EventKind::MouseMove {
-            cui_input_mouse_move(self.ctx, e.x, e.y);
+            cui_input_mouse_move(self.ctx, e.x / self.zoom, e.y / self.zoom);
         } else if e.kind == wgpu::EventKind::MouseButton {
             // SDL numbers them left, middle, right.
             let button = if e.code == 3 { CuiMouseButton::Right } else if e.code == 2 { CuiMouseButton::Middle } else { CuiMouseButton::Left };
-            cui_input_mouse_move(self.ctx, e.x, e.y);
+            cui_input_mouse_move(self.ctx, e.x / self.zoom, e.y / self.zoom);
             cui_input_mouse_button(self.ctx, button, e.down);
         } else if e.kind == wgpu::EventKind::Wheel {
             cui_input_scroll(self.ctx, e.x, e.y);
@@ -569,7 +582,8 @@ impl Ui {
         let typing = cui_wants_keyboard(self.ctx);
         gpu.text_input(typing);
         if typing {
-            gpu.text_area(shared.caret.x, shared.caret.y, shared.caret.w, shared.caret.h);
+            let z = self.zoom;
+            gpu.text_area(shared.caret.x * z, shared.caret.y * z, shared.caret.w * z, shared.caret.h * z);
         }
     }
 }

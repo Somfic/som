@@ -649,3 +649,11 @@ they may come from that.
   headers of one library can't both be imported; the first wins and the second's items are "not
   found". (An app and a library importing the same library name share one import too, so the
   app's header choice decides what the library sees.)
+- [ ] **A bare `as *` at the end of a line takes the next line's first word as its type.**
+  ```som
+  speed.spark = &frame.times[0] as *
+  speed.spark_count = 90        // cannot find type `speed`
+  ```
+  Found in `example/sponza`'s panel. `as *f32` is "expected `*`, found `*f32`" for a field that
+  is the untyped `*`, so the only way is `(&x as *)`. The untyped `*` could end a type only where
+  nothing that can start one follows on the same line, or a `*` with no type could be refused.
