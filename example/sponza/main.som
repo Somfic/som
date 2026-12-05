@@ -182,10 +182,15 @@ fn lit(scene: &ray::Traced, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3) -> Col
     if g.part == 0 { return sky }
     let away = g.position - eye
     let mut normal = g.normal.normalized
-    if normal.dot(away) > 0.0 { normal = -normal }
+    // What the material's bumps make of it: light goes by that, rays by the surface.
+    let mut shading = g.shading_normal()
+    if normal.dot(away) > 0.0 {
+        normal = -normal
+        shading = -shading
+    }
     let point = g.position + normal * (0.0005 * away.length)
     let sun = sun_at.normalized
-    let facing = normal.dot(sun).max(0.0)
+    let facing = shading.dot(sun).max(0.0)
     let shadowed = facing > 0.0 && scene.blocked(ray::Ray::new(point, sun))
     let light = if shadowed { 0.0 } else { facing }
     g.albedo * (0.2 + 0.8 * light)
@@ -217,7 +222,7 @@ fn shown(scene: &ray::Traced, camera: gbuffer::Camera, g: gbuffer::Surface, view
     if view == ALBEDO { return vec4(g.albedo as Vec3, 1.0) }
     if view == NORMALS {
         // Each axis from -1 to 1 as a channel from 0 to 1, the normal as the model gives it.
-        let n = (g.normal.normalized + vec3(1.0, 1.0, 1.0)) * 0.5
+        let n = (g.shading_normal() + vec3(1.0, 1.0, 1.0)) * 0.5
         return vec4(rgb(n.x, n.y, n.z).to_linear() as Vec3, 1.0)
     }
     // A colour for each part, different from its neighbours'.
@@ -285,7 +290,13 @@ fn radiance(scene: &ray::Traced, colours: &gpu::Buffer<Color<Linear>>, eye: Vec3
     if g.part == 0 { return SKY }
     let away = g.position - eye
     let mut normal = g.normal.normalized
-    if normal.dot(away) > 0.0 { normal = -normal }
+    // The first surface's bumps count for the sun's light; the rays go by the surface itself, as
+    // they do from every one after.
+    let mut shading = g.shading_normal()
+    if normal.dot(away) > 0.0 {
+        normal = -normal
+        shading = -shading
+    }
     let mut point = g.position + normal * (bias + 0.0005 * away.length)
     let mut kept = g.albedo
     // How much of what's found further on reaches the eye.
@@ -293,7 +304,7 @@ fn radiance(scene: &ray::Traced, colours: &gpu::Buffer<Color<Linear>>, eye: Vec3
     let mut found = linear(0.0, 0.0, 0.0)
     for bounce in 0..bounces {
         let sun = towards_sun(rng, sun_at)
-        let facing = normal.dot(sun)
+        let facing = shading.dot(sun)
         if facing > 0.0 && !scene.blocked(ray::Ray::new(point, sun)) {
             found += through * kept * SUN_LIGHT * facing
         }
@@ -306,6 +317,7 @@ fn radiance(scene: &ray::Traced, colours: &gpu::Buffer<Color<Linear>>, eye: Vec3
         }
         normal = hit.normal
         if normal.dot(r.dir) > 0.0 { normal = -normal }
+        shading = normal
         point = r.at(hit.t) + normal * (bias + 0.0005 * hit.t)
         kept = colours.clamped(hit.tag as usize)
     }
@@ -335,6 +347,7 @@ fn nothing() -> gbuffer::Surface {
         albedo: linear(0.0, 0.0, 0.0),
         part: 0,
         triangle: 0,
+        shading: 0,
     }
 }
 

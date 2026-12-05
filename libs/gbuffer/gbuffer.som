@@ -18,6 +18,12 @@
 //! Each of the model's materials is drawn with its `map_Kd` picture, repeated past its edges and
 //! multiplied by its `Kd`, and with its `map_d` picture as a mask: where that's dark nothing is
 //! drawn. The ray tracer has no masks, so it sees a surface that's cut out as whole.
+//!
+//! A material's `map_bump` (or `bump`), a picture of heights, or its `norm` (or `map_Kn`), a normal
+//! map, bends the normal each pixel gets, so a flat wall has bricks and a floor its grain; a bump
+//! picture's `-bm` says how much. What bends is the surface's `shading_normal`, for light to be
+//! worked out with; its `normal` is the triangle's, which the ray tracer keeps: shadows and
+//! bounces start from the real surface.
 
 use som::gpu
 use som::gpu::ray
@@ -27,6 +33,10 @@ use obj from "../obj"
 /// The nearest and the farthest a camera draws.
 @const NEAR: f32 = 1.0
 @const FAR: f32 = 20000.0
+
+/// How steep a bump picture's slopes are made, as how many of its pixels tall white is above
+/// black, before the material's own `-bm`.
+@const BUMP: f32 = 4.0
 
 /// How far a camera's picture is from its eye: what `Camera::ray` goes by.
 @const FOCAL: f32 = 1.2
@@ -76,15 +86,58 @@ impl Camera {
 /// What the G-buffer holds for each pixel: where the nearest surface is, which way it faces,
 /// what colour it is (in linear light), and which part of the model and which of its triangles it
 /// is. The part is one past, so that 0 is where there's nothing: the sky.
+///
+/// `normal` is the way the surface faces as its triangles give it, which rays start from and
+/// filters go by. The way the material's bumps make it look to light is `shading_normal`, kept
+/// in a word: light is worked out with it, and rays are not sent by it, since the ray tracer has
+/// no bumps and a ray sent into the surface would find it at once.
 pub struct Surface {
     pub position: Vec3,
     pub normal: Vec3,
     pub albedo: Color<Linear>,
     pub part: u32,
     pub triangle: u32,
+    /// `shading_normal`, packed: not to be read as it is.
+    pub shading: u32,
 }
 
 impl Copy for Surface {}
+
+impl Surface {
+    /// The way the surface faces to light, its bumps taken in: `normal`, where it has none.
+    pub fn shading_normal(&self) -> Vec3 = unpack_normal(.shading);
+}
+
+/// Which side of 0 `x` is, as 1 or -1.
+fn side(x: f32) -> f32 = if x >= 0.0 { 1.0 } else { -1.0 };
+
+/// `n`, a length of 1, in a word: its octahedron's two coordinates, 16 bits each.
+fn pack_normal(n: Vec3) -> u32 {
+    let sum = n.x.abs() + n.y.abs() + n.z.abs()
+    let mut x = n.x / sum
+    let mut y = n.y / sum
+    if n.z < 0.0 {
+        let folded_x = (1.0 - y.abs()) * side(x)
+        let folded_y = (1.0 - x.abs()) * side(y)
+        x = folded_x
+        y = folded_y
+    }
+    let across = ((x * 0.5 + 0.5).clamp(0.0, 1.0) * 65535.0 + 0.5) as u32
+    let down = ((y * 0.5 + 0.5).clamp(0.0, 1.0) * 65535.0 + 0.5) as u32
+    across | (down << 16)
+}
+
+/// The normal `pack_normal` made `word` of.
+fn unpack_normal(word: u32) -> Vec3 {
+    let x = (word & 65535) as f32 / 65535.0 * 2.0 - 1.0
+    let y = (word >> 16) as f32 / 65535.0 * 2.0 - 1.0
+    let z = 1.0 - x.abs() - y.abs()
+    let mut n = vec3(x, y, z)
+    if z < 0.0 {
+        n = vec3((1.0 - y.abs()) * side(x), (1.0 - x.abs()) * side(y), z)
+    }
+    n.normalized
+}
 
 /// What the vertex shader takes: a corner of a triangle, where it is, which way it faces,
 /// where in its picture, and which part and triangle of the model that is.
@@ -94,6 +147,11 @@ struct Corner {
     pub uv: Vec2,
     pub part: u32,
     pub triangle: u32,
+    /// Which way its picture's across runs over the triangle, a length of 1, and whether down runs
+    /// with `normal` crossed with it (1) or against (-1): what a bumped surface bends its normal
+    /// along.
+    pub tangent: Vec3,
+    pub handed: f32,
 }
 
 /// Where the camera is, the shape of what it draws to, and how far its picture is moved, in
@@ -106,12 +164,27 @@ struct View {
 
 impl Copy for View {}
 
-/// What a draw takes: the view, and the picture, mask and colour of the material it draws.
+/// A material's bumps: a picture, how big one of its pixels is as a fraction of the whole, how
+/// much it bends the normal, and which kind it is: 0 none, 1 heights, 2 a normal map.
+pub struct Relief {
+    pub texture: gpu::Texture,
+    pub texel: Vec2,
+    pub strength: f32,
+    pub kind: f32,
+}
+
+impl Copy for Relief {}
+
+/// What a draw takes: the view, and the picture, mask, colour and bumps of the material it draws.
 struct Draw {
     pub view: View,
     pub diffuse: gpu::Texture,
     pub mask: gpu::Texture,
     pub tint: Color<Linear>,
+    pub relief: gpu::Texture,
+    pub texel: Vec2,
+    pub strength: f32,
+    pub kind: f32,
 }
 
 /// What the vertex shader passes to the fragment shader, blended between a triangle's corners.
@@ -121,6 +194,8 @@ struct Passed {
     pub uv: Vec2,
     pub part: u32,
     pub triangle: u32,
+    pub tangent: Vec3,
+    pub handed: f32,
 }
 
 /// A corner where the camera sees it: what `Camera::ray` goes through, the other way round.
@@ -136,7 +211,7 @@ fn project(c: Corner, draw: &Draw) -> gpu::Vertex<Passed> {
     gpu::Vertex {
         // Clip space's `x` and `y` are divided by `depth`, so the jitter is as much of it.
         position: vec4(FOCAL * across / view.aspect + view.jitter.x * depth, FOCAL * up + view.jitter.y * depth, slope * depth - slope * near, depth),
-        passed: Passed { position: c.position, normal: c.normal, uv: c.uv, part: c.part + 1, triangle: c.triangle },
+        passed: Passed { position: c.position, normal: c.normal, uv: c.uv, part: c.part + 1, triangle: c.triangle, tangent: c.tangent, handed: c.handed },
     }
 }
 
@@ -149,9 +224,37 @@ fn surface(p: Passed, draw: &Draw) -> Surface {
     // Both looked up before anything is thrown away: the level is judged from the pixels beside.
     let mask = draw.mask.sample_smooth(uv)
     let texel = draw.diffuse.sample_smooth(uv)
+    // The bumps' picture here, and a pixel across and down from it, for how it slopes.
+    let here = draw.relief.sample_smooth(uv)
+    let across = draw.relief.sample_smooth(uv + vec2(draw.texel.x, 0.0))
+    let down = draw.relief.sample_smooth(uv + vec2(0.0, draw.texel.y))
     // Where the mask says the surface isn't there, nothing is drawn.
     if mask.r < 0.5 { gpu::discard() }
-    Surface { position: p.position, normal: p.normal, albedo: texel.rgb.to_linear() * draw.tint, part: p.part, triangle: p.triangle }
+    Surface { position: p.position, normal: p.normal, albedo: texel.rgb.to_linear() * draw.tint, part: p.part, triangle: p.triangle, shading: pack_normal(bent(&p, draw, here, across, down)) }
+}
+
+/// The normal at a pixel once the material's bumps have bent it. The way across the picture is
+/// the tangent made square to the normal, and the way down, the third of the three; heights bend
+/// the normal back along their slope, a pixel's rise being how many pixels it's worth, and a normal
+/// map is read as it says, its green up the picture, which is against the way down.
+fn bent(p: &Passed, draw: &Draw, here: Color<Translucent>, across: Color<Translucent>, down: Color<Translucent>) -> Vec3 {
+    let n = p.normal.normalized
+    let tangent = p.tangent - n * n.dot(p.tangent)
+    let length = tangent.length
+    let t = if length > 0.00001 { tangent / length } else { p.tangent }
+    let b = n.cross(t) * p.handed
+    let mut bent = n
+    if draw.kind == 1.0 {
+        let slope_across = (across.r - here.r) * draw.strength
+        let slope_down = (down.r - here.r) * draw.strength
+        bent = (n - t * slope_across - b * slope_down).normalized
+    } else if draw.kind == 2.0 {
+        let x = (here.r * 2.0 - 1.0) * draw.strength
+        let up = (here.g * 2.0 - 1.0) * draw.strength
+        let out = here.b * 2.0 - 1.0
+        bent = (t * x - b * up + n * out).normalized
+    }
+    bent
 }
 
 /// A model loaded for the ray tracer and the rasteriser both.
@@ -168,6 +271,7 @@ pub struct Model {
     diffuse: List<gpu::Texture>,
     masks: List<gpu::Texture>,
     tints: List<Color<Linear>>,
+    reliefs: List<Relief>,
     drawn: wgpu::Material<Corner, Draw>,
 }
 
@@ -191,12 +295,15 @@ impl Model {
             diffuse_map: string::from(""),
             mask_map: string::from(""),
             bump_map: string::from(""),
+            normal_map: string::from(""),
+            bump_scale: 1.0,
         })
 
-        // Each material's picture, mask and colour, loaded.
+        // Each material's picture, mask, bumps and colour, loaded.
         let white = gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0))
         let mut pictures: List<gpu::Texture> = List::empty()
         let mut masks: List<gpu::Texture> = List::empty()
+        let mut relief_of: List<Relief> = List::empty()
         let mut averages: List<Color<Linear>> = List::empty()
         for material in &materials {
             let mut texture = white
@@ -212,8 +319,22 @@ impl Model {
             if material.mask_map != "" {
                 mask = gpu.texture_file(folder + material.mask_map) else white
             }
+            // Bumps: a normal map if it has one, else heights; one that can't be read isn't there.
+            let mut relief = Relief { texture: white, texel: vec2(0.0, 0.0), strength: 0.0, kind: 0.0 }
+            if material.normal_map != "" {
+                let loaded = gpu.texture_file(folder + material.normal_map) else white
+                if loaded.id != white.id {
+                    relief = Relief { texture: loaded, texel: vec2(1.0 / loaded.width as f32, 1.0 / loaded.height as f32), strength: material.bump_scale, kind: 2.0 }
+                }
+            } else if material.bump_map != "" {
+                let loaded = gpu.texture_file(folder + material.bump_map) else white
+                if loaded.id != white.id {
+                    relief = Relief { texture: loaded, texel: vec2(1.0 / loaded.width as f32, 1.0 / loaded.height as f32), strength: BUMP * material.bump_scale, kind: 1.0 }
+                }
+            }
             pictures.push(texture)
             masks.push(mask)
+            relief_of.push(relief)
             averages.push(average * material.diffuse)
         }
 
@@ -256,10 +377,11 @@ impl Model {
                 let b = part.positions.get(*ib as usize) else continue
                 let c = part.positions.get(*ic as usize) else continue
                 let flat = flat_normal(*a, *b, *c)
+                let (tangent, handed) = triangle_tangent(*a, *b, *c, uv_of(part, *ia as usize), uv_of(part, *ib as usize), uv_of(part, *ic as usize), flat)
                 let first = list.len as u32
-                list.push(corner_of(part, *ia, flat, part_number, t as u32))
-                list.push(corner_of(part, *ib, flat, part_number, t as u32))
-                list.push(corner_of(part, *ic, flat, part_number, t as u32))
+                list.push(corner_of(part, *ia, flat, part_number, t as u32, tangent, handed))
+                list.push(corner_of(part, *ib, flat, part_number, t as u32, tangent, handed))
+                list.push(corner_of(part, *ic, flat, part_number, t as u32, tangent, handed))
                 order.push(first)
                 order.push(first + 1)
                 order.push(first + 2)
@@ -273,17 +395,20 @@ impl Model {
         let mut diffuse: List<gpu::Texture> = List::empty()
         let mut used_masks: List<gpu::Texture> = List::empty()
         let mut tints: List<Color<Linear>> = List::empty()
+        let mut reliefs: List<Relief> = List::empty()
         for m in 0..materials.len {
             let material = materials.get(m) else continue
             let list = corners.get(m) else continue
             let order = indices.get(m) else continue
             let picture = pictures.get(m) else continue
             let mask = masks.get(m) else continue
+            let relief = relief_of.get(m) else continue
             if list.len == 0 { continue }
             meshes.push(gpu.mesh(list.as_slice(), order.as_slice()))
             diffuse.push(*picture)
             used_masks.push(*mask)
             tints.push(material.diffuse)
+            reliefs.push(*relief)
         }
         Model {
             scene,
@@ -294,6 +419,7 @@ impl Model {
             diffuse,
             masks: used_masks,
             tints,
+            reliefs,
             drawn: wgpu::Material::targets(project, surface),
         }
     }
@@ -309,18 +435,19 @@ impl Model {
             aspect: width / height,
             jitter: vec2(jitter.x * 2.0 / width, -jitter.y * 2.0 / height),
         }
-        draw_meshes(gpu, &mut self.drawn, image, &self.meshes, &self.diffuse, &self.masks, &self.tints, view)
+        draw_meshes(gpu, &mut self.drawn, image, &self.meshes, &self.diffuse, &self.masks, &self.tints, &self.reliefs, view)
     }
 }
 
 /// Draws each of `meshes`, with its material's picture, mask and colour, into `image`.
-fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<Corner, Draw>, image: &mut gpu::Image<Surface>, meshes: &List<wgpu::Mesh<Corner>>, diffuse: &List<gpu::Texture>, masks: &List<gpu::Texture>, tints: &List<Color<Linear>>, view: View) {
+fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<Corner, Draw>, image: &mut gpu::Image<Surface>, meshes: &List<wgpu::Mesh<Corner>>, diffuse: &List<gpu::Texture>, masks: &List<gpu::Texture>, tints: &List<Color<Linear>>, reliefs: &List<Relief>, view: View) {
     for i in 0..meshes.len {
         let mesh = meshes.get(i) else continue
         let picture = diffuse.get(i) else continue
         let mask = masks.get(i) else continue
         let tint = tints.get(i) else continue
-        material.draw_to(gpu, image, mesh, Draw { view, diffuse: *picture, mask: *mask, tint: *tint })
+        let relief = reliefs.get(i) else continue
+        material.draw_to(gpu, image, mesh, Draw { view, diffuse: *picture, mask: *mask, tint: *tint, relief: relief.texture, texel: relief.texel, strength: relief.strength, kind: relief.kind })
     }
 }
 
@@ -349,11 +476,37 @@ fn flat_normal(a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
 
 /// The corner of `part`'s vertex `index`, in triangle `triangle` of part number `part_number`:
 /// with the normal the model gives it if it does, else `flat`, its triangle's.
-fn corner_of(part: &obj::Part, index: u32, flat: Vec3, part_number: u32, triangle: u32) -> Corner {
+fn corner_of(part: &obj::Part, index: u32, flat: Vec3, part_number: u32, triangle: u32, tangent: Vec3, handed: f32) -> Corner {
     let at = index as usize
-    let nowhere = Corner { position: vec3(0.0, 0.0, 0.0), normal: flat, uv: vec2(0.0, 0.0), part: part_number, triangle }
+    let nowhere = Corner { position: vec3(0.0, 0.0, 0.0), normal: flat, uv: vec2(0.0, 0.0), part: part_number, triangle, tangent, handed }
     let position = part.positions.get(at) else return nowhere
-    Corner { position: *position, normal: normal_of(part, at, flat), uv: uv_of(part, at), part: part_number, triangle }
+    Corner { position: *position, normal: normal_of(part, at, flat), uv: uv_of(part, at), part: part_number, triangle, tangent, handed }
+}
+
+/// Which way across a triangle its picture's across runs, a length of 1, and whether its down
+/// runs with `flat` crossed with that (1) or against it (-1). Down is the way the pictures are
+/// looked up, `1 - v`. A triangle whose coordinates are a point or a line has no way: any way
+/// along it will do, as no picture is on it to bend anything.
+fn triangle_tangent(a: Vec3, b: Vec3, c: Vec3, uva: Vec2, uvb: Vec2, uvc: Vec2, flat: Vec3) -> (Vec3, f32) {
+    let one = b - a
+    let two = c - a
+    let across_one = uvb.x - uva.x
+    let across_two = uvc.x - uva.x
+    let down_one = uva.y - uvb.y
+    let down_two = uva.y - uvc.y
+    let area = across_one * down_two - across_two * down_one
+    if area.abs() > 0.0000000001 {
+        let along = (one * down_two - two * down_one) * (1.0 / area)
+        let beside = (two * across_one - one * across_two) * (1.0 / area)
+        let length = along.length
+        if length > 0.0 {
+            let tangent = along / length
+            let handed = if flat.cross(tangent).dot(beside) < 0.0 { -1.0 } else { 1.0 }
+            return (tangent, handed)
+        }
+    }
+    let axis = if flat.x.abs() < 0.9 { vec3(1.0, 0.0, 0.0) } else { vec3(0.0, 1.0, 0.0) }
+    (flat.cross(axis).normalized, 1.0)
 }
 
 /// The normal `part` gives vertex `at`, or `flat` if it gives none.

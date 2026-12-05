@@ -335,8 +335,15 @@ pub struct Material {
     /// `map_d`: a picture of where the surface is there, its white, and where it isn't: leaves
     /// and chains.
     pub mask_map: string,
-    /// `map_bump`, or `bump`: a picture of the surface's bumps.
+    /// `map_bump`, or `bump`: a picture of the surface's bumps, a height at each point: white
+    /// is high.
     pub bump_map: string,
+    /// `norm`, or `map_Kn`: a picture of which way the surface faces at each point, as a normal
+    /// map has it: red, green and blue the way across, up and out of it, from -1 to 1.
+    pub normal_map: string,
+    /// How much the surface's bumps matter, the `-bm` of the line that names their picture: 1 if
+    /// it has none.
+    pub bump_scale: f32,
 }
 
 /// The materials in the `.mtl` file at `path`, in the order it makes them.
@@ -364,6 +371,8 @@ pub fn parse_materials(text: &string) -> List<Material> {
                 diffuse_map: string::from(""),
                 mask_map: string::from(""),
                 bump_map: string::from(""),
+                normal_map: string::from(""),
+                bump_scale: 1.0,
             })
         } else if materials.len > 0 {
             let last = materials.get_mut(materials.len - 1)
@@ -378,14 +387,39 @@ pub fn parse_materials(text: &string) -> List<Material> {
                     last.diffuse_map = slashes(&rest(text, value, end))
                 } else if keyword == "map_d" {
                     last.mask_map = slashes(&rest(text, value, end))
-                } else if keyword == "map_bump" || keyword == "bump" {
-                    last.bump_map = slashes(&rest(text, value, end))
+                } else if keyword == "map_bump" || keyword == "map_Bump" || keyword == "bump" {
+                    let (file, scale) = map_line(text, value, end)
+                    last.bump_map = file
+                    last.bump_scale = scale
+                } else if keyword == "norm" || keyword == "map_Kn" {
+                    let (file, scale) = map_line(text, value, end)
+                    last.normal_map = file
+                    last.bump_scale = scale
                 }
             }
         }
         at = end + 1
     }
     materials
+}
+
+/// What a line naming a picture says: its file, and its `-bm`, how much it matters, 1 if it
+/// doesn't say: `-bm 0.5 wall.png`. Another option is read past by its word only, so one that
+/// takes numbers isn't understood.
+fn map_line(text: &string, from: usize, end: usize) -> (string, f32) {
+    let bytes = text.bytes
+    let mut at = skip_spaces(bytes, from, end)
+    let mut scale: f32 = 1.0
+    while at < end && at < bytes.len && bytes[at] == 45 {
+        let word = word_end(bytes, at, end)
+        let option = text.slice(at, word) else string::from("")
+        let mut after = word
+        if option == "-bm" {
+            scale = number(bytes, &mut after, end)
+        }
+        at = skip_spaces(bytes, after, end)
+    }
+    (slashes(&rest(text, at, end)), scale)
 }
 
 /// `name` with its backslashes made slashes, which is how Windows tools write paths.
