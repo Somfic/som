@@ -267,7 +267,7 @@ fn unpack_normal(word: u32) -> Vec3 {
 /// Where the camera is, the shape of what it draws to, and how far its picture is moved, in
 /// clip space: to look through somewhere else in each pixel.
 pub struct View {
-    pub camera: scene::Camera,
+    pub camera: gpu::Camera,
     pub aspect: f32,
     pub jitter: Vec2,
 }
@@ -338,7 +338,7 @@ pub fn project(c: scene::Corner, draw: &Draw) -> gpu::Vertex<Passed> {
     let slope = view.camera.far / (view.camera.far - near)
     gpu::Vertex {
         // Clip space's `x` and `y` are divided by `depth`, so the jitter is as much of it.
-        position: vec4(scene::FOCAL * across / view.aspect + view.jitter.x * depth, scene::FOCAL * up + view.jitter.y * depth, slope * depth - slope * near, depth),
+        position: vec4(gpu::Camera::FOCAL * across / view.aspect + view.jitter.x * depth, gpu::Camera::FOCAL * up + view.jitter.y * depth, slope * depth - slope * near, depth),
         passed: Passed { position: c.position, normal: c.normal, uv: c.uv, part: c.part + 1, triangle: c.triangle, tangent: c.tangent, handed: c.handed, uv1: c.uv1, color: c.color },
     }
 }
@@ -508,7 +508,7 @@ impl Rasteriser {
     /// Draws `model` into `image`, a `Surface` for each pixel, as `camera` sees it, with the
     /// picture moved `jitter` pixels right and down: through somewhere else in each pixel, for
     /// edges that come out smooth once many are averaged. Clears what was there first.
-    pub fn draw(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, image: &mut gpu::Image<Surface>, camera: scene::Camera, jitter: Vec2) {
+    pub fn draw(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, image: &mut gpu::Image<Surface>, camera: gpu::Camera, jitter: Vec2) {
         let width = image.width as f32
         let height = image.height as f32
         let view = View {

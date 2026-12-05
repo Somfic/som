@@ -45,19 +45,6 @@ fn a_place_picks_its_set_of_coordinates() {
 }
 
 
-@test
-fn the_way_through_a_pixel_is_found_from_the_camera() {
-    let camera = Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0))
-    // The middle of a picture looks straight ahead; its top, up; its right, to the camera's right.
-    let middle = camera.pixel_direction(49.5, 49.5, 100.0, 100.0)
-    assert(near(middle.z, -1.0) && near(middle.x, 0.0) && near(middle.y, 0.0), "middle {middle.x} {middle.y} {middle.z}")
-    let top = camera.pixel_direction(49.5, 0.0, 100.0, 100.0)
-    assert(top.y > 0.5 && top.z < 0.0, "top {top.x} {top.y} {top.z}")
-    let right = camera.pixel_direction(99.0, 49.5, 100.0, 100.0)
-    let to_the_right = camera.right
-    assert(right.dot(to_the_right) > 0.5, "right {right.x} {right.y} {right.z}")
-}
-
 fn sun_over(elevation: f32) -> Vec3 = vec3(elevation.cos(), elevation.sin(), 0.0);
 
 @test
@@ -166,14 +153,4 @@ fn the_sides_of_a_cube_meet_where_their_edges_do() {
     let c = Sky::face_direction(2, vec2(0.5, 0.0)).normalized
     let d = Sky::face_direction(5, vec2(0.5, 0.0)).normalized
     assert((c - d).length < 0.001, "+y and -z: {c.x} {c.y} {c.z} against {d.x} {d.y} {d.z}")
-}
-
-@test
-fn a_camera_that_has_not_moved_is_the_same_view() {
-    let a = Camera::looking(vec3(1.0, 2.0, 3.0), vec3(0.0, 0.0, 0.0))
-    let b = Camera::looking(vec3(1.0, 2.0, 3.0), vec3(0.0, 0.0, 0.0))
-    assert(a.same_view(&b), "the same")
-    let moved = Camera::looking(vec3(1.0, 2.0, 3.5), vec3(0.0, 0.0, 0.0))
-    let turned = Camera::looking(vec3(1.0, 2.0, 3.0), vec3(0.0, 0.1, 0.0))
-    assert(!a.same_view(&moved) && !a.same_view(&turned), "moved or turned")
 }

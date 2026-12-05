@@ -13,7 +13,7 @@
 //! use scene from "../../libs/scene"
 //! use pathtracer from "../../libs/pathtracer"
 //! let model = scene::Model::load(&mut gpu, "sponza.obj")?
-//! let camera = scene::Camera::looking(eye, at)
+//! let camera = gpu::Camera::looking(eye, at)
 //! let mut frame = pathtracer::Frame::new(&mut gpu, model, camera, sun, 0.02)
 //! let mut passes = pathtracer::Frame::passes(&mut gpu)
 //! while gpu.frame() {
@@ -263,7 +263,7 @@ pub struct Frame {
     pub seconds: f32,
     /// The scene shown: where the camera is, where the sun, how far off a surface a ray starts,
     /// and every scene that's loaded, `at` being the shown one's place among them.
-    pub camera: scene::Camera,
+    pub camera: gpu::Camera,
     pub sun: Vec3,
     pub bias: f32,
     /// The sky: what a ray that leaves the scene finds, and the sun's light (`scene::SkyMaker::sky`). Set before the passes run.
@@ -292,7 +292,7 @@ pub struct Frame {
     /// the other, and the light the denoiser took from round it would change with it.
     pub guide: gpu::Image<gbuffer::Surface>,
     pub history: gpu::Image<Summed>,
-    pub last_camera: scene::Camera,
+    pub last_camera: gpu::Camera,
     pub moved: bool,
     pub denoise: bool,
     pub denoised: gpu::Image<Vec4>,
@@ -544,7 +544,7 @@ impl Frame {
     /// A frame that shows `model`, seen from `camera`, lit from towards `sun`; a ray starts `bias` off
     /// a surface, which is more for a model in centimetres than one in metres. Shows the scene lit
     /// by the sun; `view` changes that.
-    pub fn new(gpu: &mut wgpu::Gpu, model: scene::Model, camera: scene::Camera, sun: Vec3, bias: f32) -> Frame {
+    pub fn new(gpu: &mut wgpu::Gpu, model: scene::Model, camera: gpu::Camera, sun: Vec3, bias: f32) -> Frame {
         let uploaded = Uploaded::of(gpu, &model)
         let cutouts = model.has_cutouts()
         let mut frame = Frame {
@@ -726,7 +726,7 @@ impl Summed {
 /// whole, without asking. Taking a mix of four, as a camera that has moved needs, would blur what
 /// was summed a little more each frame. And with the camera moved, the albedo isn't carried over, only
 /// the irradiance: the surface's own is as sharp as its texture, and a mix of four would not be.
-pub fn reprojected(history: &gpu::Image<Summed>, last: &gpu::Image<gbuffer::Surface>, from: scene::Camera, here: gbuffer::Surface, p: Vec2i, most: f32, still: bool) -> Summed {
+pub fn reprojected(history: &gpu::Image<Summed>, last: &gpu::Image<gbuffer::Surface>, from: gpu::Camera, here: gbuffer::Surface, p: Vec2i, most: f32, still: bool) -> Summed {
     let mut light = vec4(0.0, 0.0, 0.0, 0.0)
     let mut detail = vec4(0.0, 0.0, 0.0, 0.0)
     let mut shine = vec4(0.0, 0.0, 0.0, 0.0)
@@ -839,7 +839,7 @@ fn prepared(light: &gpu::Image<Summed>, p: Vec2i) -> Vec4 {
 /// Pixel `p` with the pixels round it, `step` apart, in five rows of five, shared between them
 /// by how like it each is: the same way round, the same plane, as bright as the noise allows.
 /// Its fourth number, the variance, is shared the same way.
-fn filtered(light: &gpu::Image<Vec4>, guide: &gpu::Image<gbuffer::Surface>, camera: scene::Camera, p: Vec2i, step: i32) -> Vec4 {
+fn filtered(light: &gpu::Image<Vec4>, guide: &gpu::Image<gbuffer::Surface>, camera: gpu::Camera, p: Vec2i, step: i32) -> Vec4 {
     let middle = light.get(p)
     let here = guide.get(p)
     // The sky is as it is.
@@ -912,7 +912,7 @@ impl Denoiser {
     /// Denoises `light`, a picture's sums, as `camera` sees it, which `guide` is the G-buffer of,
     /// into `output`: the irradiance of each pixel, its fourth number 1, made the size of `light`
     /// if it isn't. The kernels it runs are the GPU's, in order, and nothing comes back.
-    pub fn run(&mut self, gpu: &mut wgpu::Gpu, light: &gpu::Image<Summed>, guide: &gpu::Image<gbuffer::Surface>, camera: scene::Camera, output: &mut gpu::Image<Vec4>) {
+    pub fn run(&mut self, gpu: &mut wgpu::Gpu, light: &gpu::Image<Summed>, guide: &gpu::Image<gbuffer::Surface>, camera: gpu::Camera, output: &mut gpu::Image<Vec4>) {
         if light.width != self.a.width || light.height != self.a.height {
             gpu.resize(&mut self.a, light.width, light.height)
             gpu.resize(&mut self.b, light.width, light.height)

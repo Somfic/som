@@ -57,7 +57,7 @@ struct Scene {
     group: string,
     /// Its OBJ or glTF, below `model/`.
     file: string,
-    camera: scene::Camera,
+    camera: gpu::Camera,
     /// Towards the sun.
     sun: Vec3,
     /// How far off a surface a ray starts, to begin with: more for a scene in centimetres than
@@ -78,7 +78,7 @@ fn pbr_test(name: string, file: string, at: Vec3, distance: f32) -> Scene {
         name,
         group: string::from("PBR"),
         file: string::from("pbrtest/") + file + ".glb",
-        camera: scene::Camera::looking(at + vec3(0.0, 0.0, distance), at).range(distance * 0.01, distance * 40.0),
+        camera: gpu::Camera::looking(at + vec3(0.0, 0.0, distance), at).range(distance * 0.01, distance * 40.0),
         sun: vec3(0.3, 1.0, 0.6),
         bias: distance * 0.0005,
         glass: List::empty(),
@@ -95,7 +95,7 @@ fn uv_test(name: string, file: string, eye: Vec3, at: Vec3) -> Scene {
         name,
         group: string::from("Textures"),
         file: string::from("uvtest/") + file + ".glb",
-        camera: scene::Camera::looking(eye, at).range(distance * 0.01, distance * 40.0),
+        camera: gpu::Camera::looking(eye, at).range(distance * 0.01, distance * 40.0),
         sun: vec3(0.3, 1.0, 0.6),
         bias: distance * 0.0005,
         glass: List::empty(),
@@ -111,7 +111,7 @@ fn lit_test(name: string, file: string, at: Vec3, eye: Vec3) -> Scene {
         name: name,
         group: string::from("Lights"),
         file: string::from("lights/") + file + ".glb",
-        camera: scene::Camera::looking(eye, at).range(distance * 0.01, distance * 40.0),
+        camera: gpu::Camera::looking(eye, at).range(distance * 0.01, distance * 40.0),
         sun: vec3(0.3, 1.0, 0.6),
         bias: distance * 0.0005,
         glass: List::empty(),
@@ -129,7 +129,7 @@ fn scenes() -> List<Scene> {
         name: string::from("sponza"),
         group: string::from("Levels"),
         file: string::from("sponza.obj"),
-        camera: scene::Camera::looking(vec3(-1100.0, 180.0, -40.0), vec3(1200.0, 450.0, -40.0)),
+        camera: gpu::Camera::looking(vec3(-1100.0, 180.0, -40.0), vec3(1200.0, 450.0, -40.0)),
         sun: vec3(0.3, 1.0, 0.15),
         bias: 0.02,
         glass: List::empty(),
@@ -150,7 +150,7 @@ fn scenes() -> List<Scene> {
         name: string::from("sibenik"),
         group: string::from("Levels"),
         file: string::from("sibenik/sibenik.obj"),
-        camera: scene::Camera::looking(vec3(-1.0, -13.5, 0.0), vec3(-20.0, -4.0, 0.0)).range(0.05, 200.0),
+        camera: gpu::Camera::looking(vec3(-1.0, -13.5, 0.0), vec3(-20.0, -4.0, 0.0)).range(0.05, 200.0),
         sun: vec3(0.15, 0.7, 0.7),
         bias: 0.001,
         glass: panes,
@@ -163,7 +163,7 @@ fn scenes() -> List<Scene> {
         name: string::from("sponza (glTF)"),
         group: string::from("Levels"),
         file: string::from("khronos/Sponza.gltf"),
-        camera: scene::Camera::looking(vec3(-9.0, 1.5, 0.0), vec3(9.0, 3.0, 0.0)).range(0.01, 200.0),
+        camera: gpu::Camera::looking(vec3(-9.0, 1.5, 0.0), vec3(9.0, 3.0, 0.0)).range(0.01, 200.0),
         sun: vec3(0.3, 1.0, 0.15),
         bias: 0.001,
         glass: List::empty(),
@@ -178,7 +178,7 @@ fn scenes() -> List<Scene> {
         name: string::from("bistro"),
         group: string::from("Levels"),
         file: string::from("bistro/Bistro.gltf"),
-        camera: scene::Camera::looking(vec3(-3.0, 1.7, 5.1), vec3(-6.4, 1.9, -4.3)).range(0.05, 400.0),
+        camera: gpu::Camera::looking(vec3(-3.0, 1.7, 5.1), vec3(-6.4, 1.9, -4.3)).range(0.05, 400.0),
         sun: vec3(0.6, 0.8, -0.1),
         bias: 0.002,
         glass: List::empty(),
@@ -221,7 +221,7 @@ fn scenes() -> List<Scene> {
 
 /// Which way `camera` looks as the angle it's turned from the x axis about the way up, and how far
 /// up it's tipped: what the mouse changes.
-fn heading(camera: scene::Camera) -> Vec2 {
+fn heading(camera: gpu::Camera) -> Vec2 {
     let f = camera.forward
     vec2(f32::atan2(f.z, f.x), f32::atan2(f.y, (f.x * f.x + f.z * f.z).sqrt()))
 }
@@ -274,20 +274,20 @@ impl Controls {
 
 /// A camera and the way it looks, as `heading` says.
 struct Flight {
-    camera: scene::Camera,
+    camera: gpu::Camera,
     heading: Vec2,
 }
 
 /// `camera` after the mouse moved `turned` points and it flew `by`: across, up and ahead, as many
 /// of the model's units as the vector is long, ahead being the way it's turned to. It can't be
 /// tipped past nearly straight up or down, where "across" would have no meaning.
-fn flown(camera: scene::Camera, heading: Vec2, turned: Vec2, by: Vec3) -> Flight {
+fn flown(camera: gpu::Camera, heading: Vec2, turned: Vec2, by: Vec3) -> Flight {
     let yaw = heading.x + turned.x * MOUSE_TURN
     let pitch = (heading.y - turned.y * MOUSE_TURN).clamp(-1.5, 1.5)
     let forward = vec3(pitch.cos() * yaw.cos(), pitch.sin(), pitch.cos() * yaw.sin())
     let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized
     let eye = camera.eye + right * by.x + vec3(0.0, 1.0, 0.0) * by.y + forward * by.z
-    Flight { camera: scene::Camera::looking(eye, eye + forward).range(camera.near, camera.far), heading: vec2(yaw, pitch) }
+    Flight { camera: gpu::Camera::looking(eye, eye + forward).range(camera.near, camera.far), heading: vec2(yaw, pitch) }
 }
 
 /// Where `scene`'s model is: beside this file, when run from the repository or from here.
@@ -305,7 +305,7 @@ fn place(places: &mut List<i32>, scene: usize, at: i32) {
 }
 
 /// The ray through the middle of pixel `x`, `y` of a `WIDTH` × `HEIGHT` picture.
-fn pixel(camera: scene::Camera, x: usize, y: usize) -> ray::Ray {
+fn pixel(camera: gpu::Camera, x: usize, y: usize) -> ray::Ray {
     let w = WIDTH as f32
     let h = HEIGHT as f32
     camera.ray(vec2(((x as f32 + 0.5) / w * 2.0 - 1.0) * w / h, 1.0 - (y as f32 + 0.5) / h * 2.0))
@@ -326,7 +326,7 @@ fn agreement(got: gbuffer::Surface, hit: ray::Hit?, eye: Vec3) -> i32 {
 }
 
 /// Says how many pixels of the G-buffer, `seen`, the CPU's own rays agree with.
-fn check(seen: &List<gbuffer::Surface>, scene: &ray::Scene, camera: scene::Camera) {
+fn check(seen: &List<gbuffer::Surface>, scene: &ray::Scene, camera: gpu::Camera) {
     let packed = scene.packed()
     let mut agree = 0
     let mut triangles = 0

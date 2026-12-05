@@ -1,0 +1,30 @@
+// expect: exit 0
+
+use som::gpu
+
+/// A camera gives the way through a pixel and finds the pixel a point is in, which are the same thing the other way round; it
+/// knows when another is the same view.
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
+
+fn main() -> i32 {
+    let camera = gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0))
+    // The middle of a picture looks straight ahead; its top, up; its right, to the camera's right.
+    let middle = camera.pixel_direction(49.5, 49.5, 100.0, 100.0)
+    if !(near(middle.z, -1.0) && near(middle.x, 0.0) && near(middle.y, 0.0)) { return 1 }
+    let top = camera.pixel_direction(49.5, 0.0, 100.0, 100.0)
+    if !(top.y > 0.5 && top.z < 0.0) { return 2 }
+    let right = camera.pixel_direction(99.0, 49.5, 100.0, 100.0)
+    if !(right.dot(camera.right) > 0.5) { return 3 }
+    // A point along the way through a pixel is in that pixel.
+    let along = camera.eye + camera.pixel_direction(30.0, 70.0, 100.0, 100.0) * 50.0
+    let there = camera.project(along, 100.0, 100.0)
+    if !(there.x.floor() == 30.0 && there.y.floor() == 70.0 && there.z > 0.0) { return 4 }
+    // Behind the camera isn't in the picture.
+    if !(camera.project(vec3(0.0, 0.0, 5.0), 100.0, 100.0).z < 0.0) { return 5 }
+    // The same view, and not.
+    let same = gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0))
+    let moved = gpu::Camera::looking(vec3(0.0, 0.0, 0.5), vec3(0.0, 0.0, -1.0))
+    let turned = gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.1, 0.0, -1.0))
+    if !camera.same_view(&same) || camera.same_view(&moved) || camera.same_view(&turned) { return 6 }
+    0
+}

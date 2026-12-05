@@ -36,14 +36,14 @@ impl Reprojection {
     /// and at an edge that is a surface one frame and another the next (a picture looking through somewhere else in each pixel
     /// does that), asking would start it again each time. Where the camera has moved, the pixel is looked for where it
     /// was, and a surface that wasn't there is nowhere.
-    pub fn of(last: &gpu::Image<gbuffer::Surface>, from: scene::Camera, now: scene::Camera, here: gbuffer::Surface, p: Vec2i) -> Reprojection {
+    pub fn of(last: &gpu::Image<gbuffer::Surface>, from: gpu::Camera, now: gpu::Camera, here: gbuffer::Surface, p: Vec2i) -> Reprojection {
         if now.same_view(&from) { return Reprojection::exact(p) }
         Reprojection::find(last, from, here)
     }
 
     /// Where the surface `here` sees was in `last`, the G-buffer of the frame before, whose camera was `from`: its size is
     /// the picture's then. Anywhere, in a shader too.
-    pub fn find(last: &gpu::Image<gbuffer::Surface>, from: scene::Camera, here: gbuffer::Surface) -> Reprojection {
+    pub fn find(last: &gpu::Image<gbuffer::Surface>, from: gpu::Camera, here: gbuffer::Surface) -> Reprojection {
         let width = last.width as f32
         let height = last.height as f32
         let c = from.project(here.position, width, height)

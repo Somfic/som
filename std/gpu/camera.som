@@ -1,0 +1,68 @@
+//! A camera: where a picture is looked at from, and the picture it makes. Every renderer needs one, and so does what
+//! reads a picture back to the surface it shows (a ray through a pixel, the pixel a point is in), so it's here beside
+//! `Ray` and the matrices.
+
+use som::gpu::ray
+
+/// A camera, for a picture of `Camera::ray`s, which a rasteriser draws through the same way.
+pub struct Camera {
+    pub eye: Vec3,
+    pub forward: Vec3,
+    pub right: Vec3,
+    pub up: Vec3,
+    /// The nearest and the farthest it draws.
+    pub near: f32,
+    pub far: f32,
+}
+
+impl Copy for Camera {}
+
+impl Camera {
+    /// How far a camera's picture is from its eye: what `ray` and `project` go by.
+    pub @const FOCAL: f32 = 1.2;
+
+    /// The nearest and the farthest a camera draws, to begin with.
+    pub @const NEAR: f32 = 1.0;
+    pub @const FAR: f32 = 20000.0;
+
+    /// From `eye`, looking at `at`, drawing from 1 to 20000 away: a scene in centimetres.
+    pub fn looking(eye: Vec3, at: Vec3) -> Camera {
+        let forward = (at - eye).normalized;
+        let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized;
+        Camera { eye, forward, right, up: right.cross(forward), near: Camera::NEAR, far: Camera::FAR }
+    }
+
+    /// The same camera, drawing from `near` to `far` away: what a scene in metres needs, whose
+    /// walls are closer than 1.
+    pub fn range(&self, near: f32, far: f32) -> Camera = Camera { eye: .eye, forward: .forward, right: .right, up: .up, near, far };
+
+    /// The ray through `p`, from -1 to 1 up the picture and as far across as keeps it square.
+    pub fn ray(&self, p: Vec2) -> ray::Ray = ray::Ray::new(.eye, (.forward * Camera::FOCAL + .right * p.x + .up * p.y).normalized);
+
+    /// Whether `other` is where this camera is and looks the same way: a picture from one is the picture from the other.
+    pub fn same_view(&self, other: &Camera) -> bool {
+        .eye.x == other.eye.x && .eye.y == other.eye.y && .eye.z == other.eye.z
+            && .forward.x == other.forward.x && .forward.y == other.forward.y && .forward.z == other.forward.z
+    }
+
+    /// The way the ray through the middle of pixel `x`, `y` of a picture `width` by `height` pixels goes, a
+    /// length of 1.
+    pub fn pixel_direction(&self, x: f32, y: f32, width: f32, height: f32) -> Vec3 {
+        let across = ((x + 0.5) / width * 2.0 - 1.0) * width / height;
+        let up = 1.0 - (y + 0.5) / height * 2.0;
+        .ray(vec2(across, up)).dir
+    }
+
+    /// Where `position` is in this camera's picture of `width` by `height` pixels, which `ray` is
+    /// the way back from: across and down from the top left, in pixels (the pixel a point is in is
+    /// its whole number below), and how far ahead of the eye it is. Not in front of it, if that
+    /// isn't more than 0, and then the first two numbers mean nothing.
+    pub fn project(&self, position: Vec3, width: f32, height: f32) -> Vec3 {
+        let d = position - .eye;
+        let ahead = d.dot(.forward);
+        let scale = Camera::FOCAL / ahead;
+        let across = d.dot(.right) * scale;
+        let up = d.dot(.up) * scale;
+        vec3((across * height / width + 1.0) * 0.5 * width, (1.0 - up) * 0.5 * height, ahead)
+    }
+}

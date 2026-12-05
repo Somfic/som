@@ -38,7 +38,7 @@ pub @const MAPS: usize = 9
 @const DEPTH_SHOWN: f32 = 0.15
 
 /// `g`'s pixel, as the colour `map` shows it: white where nothing is drawn for depth, black for the rest.
-fn shown(camera: scene::Camera, g: gbuffer::Surface, map: i32) -> Vec4 {
+fn shown(camera: gpu::Camera, g: gbuffer::Surface, map: i32) -> Vec4 {
     if map == DEPTH {
         if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
         let depth = (g.position - camera.eye).dot(camera.forward)
@@ -99,7 +99,7 @@ impl Inspector {
     }
 
     /// Shows `map` of `model` as `camera` sees it, over the whole window.
-    pub fn show(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, camera: scene::Camera, map: i32) {
+    pub fn show(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, camera: gpu::Camera, map: i32) {
         gpu.fit(&mut self.surfaces)
         gpu.fit(&mut self.picture)
         self.rasteriser.draw(gpu, model, &mut self.surfaces, camera, vec2(0.0, 0.0))

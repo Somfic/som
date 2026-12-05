@@ -110,7 +110,7 @@ fn traced_occlusion(g: gbuffer::Surface, scene: &ray::Traced, eye: Vec3, lift: f
 /// taken from where it was in the frame before (`post::Reprojection::of`: the pixel itself if the camera hasn't moved). `x` is the average and `w` how many
 /// frames it's of, to `HISTORY`. Where there is nothing to take from (new to the picture, hidden before) or the
 /// history is gone (`fresh`), it's the sample alone.
-fn accumulated(raw: &gpu::Image<Vec4>, history: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>, here: gbuffer::Surface, last_camera: scene::Camera, camera: scene::Camera, p: Vec2i, fresh: bool) -> Vec4 {
+fn accumulated(raw: &gpu::Image<Vec4>, history: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>, here: gbuffer::Surface, last_camera: gpu::Camera, camera: gpu::Camera, p: Vec2i, fresh: bool) -> Vec4 {
     if here.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
     let sample = raw.get(p).x
     if fresh { return vec4(sample, sample, sample, 1.0) }
@@ -138,7 +138,7 @@ fn accumulated(raw: &gpu::Image<Vec4>, history: &gpu::Image<Vec4>, last: &gpu::I
 mod struct Accumulator {
     history: post::History<Vec4>,
     last: gpu::Image<gbuffer::Surface>,
-    camera: scene::Camera,
+    camera: gpu::Camera,
     seen: Fingerprint,
     average: wgpu::Kernel<Vec4>,
     copy: wgpu::Kernel<gbuffer::Surface>,
@@ -150,7 +150,7 @@ impl Accumulator {
         Accumulator {
             history: post::History::new(gpu),
             last: gpu.image(1, 1),
-            camera: scene::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
+            camera: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
             seen: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
             average: wgpu::Kernel::empty(),
             copy: wgpu::Kernel::empty(),
@@ -261,11 +261,11 @@ mod fn slice_arc(n_angle: f32, cos_n: f32, c0: f32, c1: f32) -> f32 {
 }
 
 /// `v`, a way in the world, as the camera sees it: across, up, and back (the camera looks along -z).
-fn in_view(camera: scene::Camera, v: Vec3) -> Vec3 = vec3(v.dot(camera.right), v.dot(camera.up), -v.dot(camera.forward));
+fn in_view(camera: gpu::Camera, v: Vec3) -> Vec3 = vec3(v.dot(camera.right), v.dot(camera.up), -v.dot(camera.forward));
 
 /// How much of the sky `g` can see by GTAO: for each of a few slices through the eye and the pixel, in pixels, the
 /// highest thing in the way along each side of it within `reach` of it, and what that leaves of the half circle open.
-fn ground_truth_occlusion(g: gbuffer::Surface, surfaces: &gpu::Image<gbuffer::Surface>, camera: scene::Camera, reach: f32, p: Vec2i, width: i32, height: i32, frame: u32) -> Vec4 {
+fn ground_truth_occlusion(g: gbuffer::Surface, surfaces: &gpu::Image<gbuffer::Surface>, camera: gpu::Camera, reach: f32, p: Vec2i, width: i32, height: i32, frame: u32) -> Vec4 {
     if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
     let eye = camera.eye
     let position = in_view(camera, g.position - eye)
@@ -273,7 +273,7 @@ fn ground_truth_occlusion(g: gbuffer::Surface, surfaces: &gpu::Image<gbuffer::Su
     let n = in_view(camera, facing(g, eye)).normalized
     // How many pixels `reach` is here: what's near is big on the screen.
     let depth = (-position.z).max(0.0001)
-    let pixels = (reach * scene::FOCAL * height as f32 * 0.5 / depth).clamp(GTAO_LEAST_PIXELS, GTAO_MOST_PIXELS)
+    let pixels = (reach * gpu::Camera::FOCAL * height as f32 * 0.5 / depth).clamp(GTAO_LEAST_PIXELS, GTAO_MOST_PIXELS)
     let mut rng = Random::new(p.x as u32, p.y as u32, frame)
     let turn = rng.next()
     let along = rng.next()

@@ -43,8 +43,8 @@ use pipeline from "../pipeline"
 /// How many pixels across and down the sun's shadow map is.
 pub @const SHADOW_SIZE: i32 = 4096
 
-/// The most lights a draw takes.
-pub @const MOST_LIGHTS: usize = 64
+/// The most lights a draw takes: every pixel is lit by each of them, with no culling yet. The Bistro has 71.
+pub @const MOST_LIGHTS: usize = 128
 
 /// The slots, and the alternatives in each: a place among them is what `Frame::picks` holds.
 pub @const OCCLUSION: usize = 0
@@ -80,7 +80,7 @@ mod @const PICTURE_SIZE: i32 = 256
 pub struct Frame {
     /// The scene drawn (`set_model`), and where it's seen from and by which lights. Set each frame, before the passes run.
     pub model: *scene::Model,
-    pub camera: scene::Camera,
+    pub camera: gpu::Camera,
     pub lights: List<scene::Light>,
     /// The sky: what's behind the model, and the light of everywhere else (`scene::SkyMaker::sky`). Set before the passes run.
     pub sky: scene::Sky,
@@ -125,7 +125,7 @@ impl Frame {
         let lit = target.colour
         Frame {
             model: mem::null(),
-            camera: scene::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
+            camera: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
             lights: List::empty(),
             sky: mem::zeroed(),
             seconds: 0.0,
