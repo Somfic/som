@@ -210,3 +210,34 @@ fn a_probes_rays_turn_another_way_each_frame() {
 fn the_probe_that_a_row_of_rays_is_of_follows_the_stride() {
     assert(looked_at(0, 4, 2) == 2 && looked_at(3, 4, 2) == 14 && looked_at(5, 1, 0) == 5, "{looked_at(3, 4, 2)}")
 }
+
+@test
+fn a_screen_probes_rays_are_unit_and_over_the_hemisphere_it_faces() {
+    let n = vec3(0.3, 0.8, -0.5).normalized
+    let mut mean: f32 = 0.0
+    for b in 0..SCREEN_RAYS {
+        for a in 0..SCREEN_RAYS {
+            let d = screen_direction(n, a, b, 0.5, 0.5)
+            assert((d.length - 1.0).abs() < 0.001, "ray {a} {b} is {d.length} long")
+            assert(d.dot(n) >= -0.001, "ray {a} {b} goes {d.dot(n)} along the normal")
+            mean += d.dot(n)
+        }
+    }
+    // A cosine weighted set of directions is 2/3 of the way along the normal on average.
+    mean = mean / (SCREEN_RAYS * SCREEN_RAYS) as f32
+    assert((mean - 0.6667).abs() < 0.05, "they average {mean} along the normal")
+}
+
+@test
+fn a_turned_screen_probe_still_faces_the_same_way() {
+    let n = vec3(0.0, 1.0, 0.0)
+    for k in 0..16 {
+        let d = screen_direction(n, 3, 4, (k % 4) as f32 / 4.0 + 0.1, (k / 4) as f32 / 4.0 + 0.1)
+        assert(d.y >= -0.001, "turned {k}: {d.y}")
+    }
+}
+
+@test
+fn tiles_cover_every_pixel() {
+    assert(tiles_for(1) == 1 && tiles_for(SCREEN_TILE) == 1 && tiles_for(SCREEN_TILE + 1) == 2 && tiles_for(1280) * SCREEN_TILE >= 1280, "{tiles_for(1280)}")
+}

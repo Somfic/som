@@ -625,7 +625,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_DIFFUSE=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_DIFFUSE=1` (light probes, `2` ray traced, `3` none) and `SOM_SPECULAR=1` and `SOM_OCCLUSION=2` and `SOM_DIRECT=1` and `SOM_ANTIALIASING=1` (none) pick the second way of lighting from everywhere else and the third of measuring
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_DIFFUSE=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_DIFFUSE=1` (light probes, `2` ray traced, `3` screen probes, `4` none) and `SOM_SPECULAR=1` and `SOM_OCCLUSION=2` and `SOM_DIRECT=1` and `SOM_ANTIALIASING=1` (none) pick the second way of lighting from everywhere else and the third of measuring
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")

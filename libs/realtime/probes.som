@@ -24,7 +24,7 @@ mod @const TILE: i32 = 8
 @const PROBE_EVERY: u32 = 4
 @const PROBE_LEAST: f32 = 0.03
 @const PROBE_RETUNED: f32 = 6.0
-@const PROBE_MOVED: f32 = 0.99995
+mod @const PROBE_MOVED: f32 = 0.99995
 @const PROBE_WARM: u32 = 8
 
 /// The brightest a sample is, over what a surface is lit by at most: a ray that finds a lamp or the sun's own surface is a
@@ -167,7 +167,7 @@ fn tile_sample(atlas: &gpu::Image<Vec4>, i: usize, dir: Vec3) -> Vec4 {
 /// The light, divided by pi, that comes to a surface at `point` facing `n`, from the probes round it, and in `w` how much they
 /// count for (0 if none can see it). A probe the surface faces counts for more than one behind it, and one that the depths say
 /// is behind something (Chebyshev's bound on how likely it is that a ray from it that way goes so far) for none.
-fn probe_irradiance(point: Vec3, n: Vec3, grid: Grid, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>) -> Vec4 {
+mod fn probe_irradiance(point: Vec3, n: Vec3, grid: Grid, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>) -> Vec4 {
     let cell = (point - grid.low) / grid.spacing
     let bx = (cell.x.floor() as i32).clamp(0, grid.across - 2)
     let by = (cell.y.floor() as i32).clamp(0, grid.up - 2)
@@ -326,7 +326,7 @@ impl ProbeUpdate {
 
 impl pipeline::Pass<Frame> for ProbeUpdate {
     fn name(&self) -> string = string::from("probes: update")
-    fn runs(&self, frame: &Frame) -> bool = frame.picked(DIFFUSE, DIFFUSE_PROBES)
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(DIFFUSE, DIFFUSE_PROBES) || frame.picked(DIFFUSE, DIFFUSE_SCREEN)
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         frame.ready_to_trace(gpu)

@@ -66,11 +66,12 @@ pub @const OCCLUSION_TRACED: usize = 1
 pub @const OCCLUSION_GTAO: usize = 2
 
 /// Diffuse: the sky's irradiance (`environment.som`); light probes, a grid of them through the model that trace rays to see what the
-/// model gives its own surfaces (`probes.som`); a ray for every pixel (`bounce.som`); or none at all.
+/// model gives its own surfaces (`probes.som`); a ray for every pixel (`bounce.som`); screen probes, a probe on the surface for each tile of pixels that keeps the light of each way as it is (`screen.som`); or none at all.
 pub @const DIFFUSE_SKY: usize = 0
 pub @const DIFFUSE_PROBES: usize = 1
 pub @const DIFFUSE_TRACED: usize = 2
-pub @const DIFFUSE_NONE: usize = 3
+pub @const DIFFUSE_SCREEN: usize = 3
+pub @const DIFFUSE_NONE: usize = 4
 
 /// Specular: the sky's filtered reflection, at the level a surface's roughness says (`environment.som`); or none at all.
 pub @const SPECULAR_SKY: usize = 0
@@ -218,6 +219,7 @@ impl Frame {
         diffuse.push(string::from("sky"))
         diffuse.push(string::from("light probes"))
         diffuse.push(string::from("ray traced"))
+        diffuse.push(string::from("screen probes"))
         diffuse.push(string::from("none"))
         slots.push(Slot { name: string::from("Indirect diffuse"), options: diffuse })
         let mut specular: List<string> = List::empty()
@@ -257,6 +259,7 @@ impl Frame {
         passes.add(SkyDiffuse::new(gpu))
         passes.add(ProbeUpdate::new())
         passes.add(ProbeLight::new(gpu))
+        passes.add(ScreenProbes::new(gpu))
         passes.add(TracedBounce::new(gpu))
         passes.add(NoDiffuse::new())
         passes.add(SkySpecular::new(gpu))

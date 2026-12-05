@@ -28,7 +28,7 @@ particular technique; a technique is wired to a *contract*, the image or texture
 | shadows | a `DepthMap` the sun's light is compared with, and one for the point and spot lights | one map (done), the lamps' maps (done), cascades |
 | G-buffer | `Image<Surface>`: what each pixel sees | the rasteriser (done) |
 | occlusion | `Image<Vec4>`, `x`: how much of the sky each pixel keeps, 0 to 1 | material maps only (done), ray traced (done), GTAO (done) |
-| indirect diffuse | `Image<Vec4>`: the light each pixel's matte part gets from everywhere else, already times what the surface keeps of it | sky (IBL, done, the default), light probes (dynamic, done), ray traced (a ray a pixel, done), none (done); baked probes, lightmaps, reflective shadow maps |
+| indirect diffuse | `Image<Vec4>`: the light each pixel's matte part gets from everywhere else, already times what the surface keeps of it | sky (IBL, done, the default), light probes (dynamic, done), ray traced (a ray a pixel, done), screen probes (done), none (done); baked probes, lightmaps, reflective shadow maps |
 | indirect specular | `Image<Vec4>`: the light its shine and coat get | sky (IBL, done, the default), none (done); reflection probes, SSR |
 | direct | `Image<Vec4>`: the lights' own light, shadowed, and what the surface gives out, its `w` how much of the pixel is drawn | deferred (done, the default), forward (done) |
 | antialiasing | `Image<Vec4>`: the picture, its edges smoothed | temporal (done, the default), none (done) |
@@ -58,6 +58,7 @@ said so here.
 | 2 | Ambient occlusion | Corners dark; reflections not glowing in them | a depth and normal prepass, or ray queries | ray traced and GTAO done; shaded areas darker than the path tracer (no bounce) |
 | 3 | Baked light probes | Bounce light, from the path tracer, for static scenes | probe grid, a bake pass, SH or octahedral storage | not done: dynamic probes (4) cover it |
 | 4 | Dynamic probes (DDGI) | The same, updated each frame, feeding each other, with depth per probe | `pathtracer::arriving`; the software BVH walk where there are no ray queries | done |
+| 4c | Screen probes (radiance, Lumen's final gather) | A probe on a surface for each 16 by 16 pixels, light kept by direction | the world probes of 4 to end its rays on | done |
 | 4b | Ray traced diffuse | A bounce for each pixel, from one ray | the same, and the occlusion's accumulator | done |
 | 5 | Lightmaps | The best look for static scenes | unique second UVs (read: `uv1`), a bake | |
 | 6 | Reflection probes and SSR | Shine that shows the room | box-projected cubes, a depth prepass | |
@@ -241,3 +242,15 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   probe in the light it holds. The cache is an irradiance cache: matte surfaces only. A radiance cache (the light unconvolved, per direction, to finish
   the rays of screen probes and to light glossy surfaces) is the next step. Tested: the octahedral mapping both ways, a step off a picture's edge,
   the rays covering the sphere, turned each frame.
+
+- Screen probes (`libs/realtime/screen.som`), the radiance step: one probe on a surface for each 16 by 16 pixels (the middle pixel's, or the first of four others
+  that isn't the sky), 8 by 8 rays over the hemisphere it faces (cosine weighted, each texel its own square of directions, turned a little each frame),
+  and the light of each ray kept as it is, by direction, in an atlas; each ray is one bounce (`pathtracer::arriving`) with what the world probes hold added at the surface it meets, so all the
+  bounces are in it. A pixel takes the 4 probes round it that are its own surface (bilinear, the way they face, how far off its plane) and finds the light that comes to its own
+  normal (each ray's light times its cosine to that normal over its cosine to the probe's: the cosine weighted samples undone), so a bumpy surface gets what its bumps face; with no probe,
+  the world probes' light. A probe's picture is averaged over frames from where its surface was in the frame before (`gpu::Reprojection::of`, the probes of the tiles it was in, if
+  they are the same surface), so a moving camera keeps it: without that the tiles showed as blotches. Sponza at 1280 by 720: 3.3 to 3.7 ms with the world probes' 0.54, against 4.9
+  for a ray a pixel. Error against the path tracer (RMSE of the same view, noon, the picture after the exposure): sky 0.166, world probes 0.091, ray traced 0.080, screen probes 0.082
+  (these include the direct light's and the exposure's differences, so the order is what counts). Seen: smoother than the ray traced in motion, a little more frame to frame change when still
+  (0.0055, the antialiasing alone 0.0032). Tested: the rays are unit, over the hemisphere, cosine weighted on average, and the tiles cover the picture. Not yet: importance sampling the rays by the
+  light the frame before found, a spatial filter between probes, adaptive placement (a probe at every tile on a flat wall is more than it needs), the gather's cost (most of the time), glossy surfaces reading the probes' radiance.

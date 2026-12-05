@@ -41,7 +41,7 @@ impl Fingerprint {
 }
 
 /// Which way a surface faces, as the camera at `eye` sees it: the way it's drawn, turned round if it's seen from behind.
-fn facing(g: gbuffer::Surface, eye: Vec3) -> Vec3 {
+mod fn facing(g: gbuffer::Surface, eye: Vec3) -> Vec3 {
     let away = g.position - eye
     let normal = g.normal().normalized
     if normal.dot(away) > 0.0 { -normal } else { normal }
