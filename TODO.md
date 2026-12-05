@@ -926,3 +926,17 @@ the model changes. What's left:
   slope bias and a normal offset tuned on Sponza (`LOCAL_NORMAL_OFFSET`, `bias(2, 2.0)`).
 - Lamps are ranked by their light at the camera, so two of nearly the same rank can swap as the camera moves, and the shadows
   are drawn again each time.
+
+### Temporal antialiasing in real time (2026-12-05)
+
+`libs/realtime/antialias.som`: the picture is blended with the frame before's (`post::antialiased`), and, while the camera is
+still, the frame looks through a different place in each pixel (16 Halton points, `Random::halton`), so a still picture's edges
+come to be smooth, as the path tracer's sums do. What's left:
+
+- A moving camera isn't jittered (so the frame before and this one are on the same grid, and the reprojection has nothing to
+  correct for): its edges are smoothed by the blend and the neighbourhood clamp alone, not supersampled, and shimmer a little on
+  thin things. Reprojecting with the last frame's jitter would let it jitter always.
+- The history is clamped to the 3 by 3 round the pixel in this frame's picture, so something thin that falls between pixels
+  one frame can flicker; no motion vectors, so what moves on its own (nothing does, yet) would ghost.
+- The blend is a fixed 0.1 still and 0.3 moving; a surface that changes brightness (the time of day) takes about ten frames to
+  settle.

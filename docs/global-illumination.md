@@ -31,6 +31,7 @@ particular technique; a technique is wired to a *contract*, the image or texture
 | indirect | `Image<Vec4>`: the light each pixel gets from everywhere else, already times what the surface keeps of it (matte and shine) | environment (IBL, done), none (done), baked probes, dynamic probes, lightmaps, reflective shadow maps |
 | reflections | `Image<Vec4>`, added to the indirect shine | none, reflection probes, SSR |
 | direct | `Image<Vec4>`: the lights' own light, shadowed, and what the surface gives out, its `w` how much of the pixel is drawn | deferred (done, the default), forward (done) |
+| antialiasing | `Image<Vec4>`: the picture, its edges smoothed | temporal (done, the default), none (done) |
 | combine | `Image<Vec4>` the exposure and the display read: direct + indirect, over the sky | one |
 
 What this buys:
@@ -168,6 +169,11 @@ spheres, so what the light is made of can be seen.
   (the floor is white). Tested: the GTAO integral (open, shut, 45 degree walls). Not yet: temporal accumulation of the
   rays, a hybrid that takes GTAO's detail and the rays' reach. With occlusion measured, the shaded parts are darker than the
   path tracer's, since occlusion removes sky light and nothing puts the bounced sun back: what probes are for.
+- Antialiasing as a slot (`libs/realtime/antialias.som`): **temporal** (the default) blends each frame with the one before's from where each
+  surface was (`post::antialiased`, over `gpu::Reprojection`), and while the camera is still looks through a different place in each
+  pixel each frame (16 Halton points, `Random::halton` in std now), so the edges of a still picture come to be smooth; **none** is the
+  picture as it is. It is what the G-buffer's one sample a pixel needs once direct light is deferred. 0.7 ms on Sponza at 1280 by 720.
+  Seen: the sun's shadow edge on the floor stair-steps with none and is smooth with temporal; a turning camera shows no ghosts.
 - Direct light as a slot of its own (`libs/realtime/direct.som`): **deferred** (the default)
   lights every pixel from the G-buffer with a kernel, so the model is drawn only the once, and **forward** draws the model lit into a
   4 sample target and resolves it. Both light a surface with the same function

@@ -64,7 +64,7 @@ impl pipeline::Pass<Frame> for Raster {
     fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
-        self.rasteriser.draw(gpu, model, &mut frame.surfaces, frame.camera, vec2(0.0, 0.0))
+        self.rasteriser.draw(gpu, model, &mut frame.surfaces, frame.camera, frame.jitter)
         gpu.pack(&frame.surfaces)
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = gpu.draw_ms(&frame.surfaces) + gpu.pack_ms(&frame.surfaces)
@@ -191,7 +191,7 @@ impl pipeline::Pass<Frame> for ForwardDirect {
         }
         let model = frame.model.at(0)
         let aspect = gpu.width as f32 / gpu.height as f32
-        let seen = gbuffer::View { camera: frame.camera, aspect, jitter: vec2(0.0, 0.0) }
+        let seen = gbuffer::View { camera: frame.camera, aspect, jitter: jitter_in_clip(frame.jitter, gpu.width as f32, gpu.height as f32) }
         self.time.begin(gpu)
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue

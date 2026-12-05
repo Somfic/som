@@ -101,3 +101,32 @@ fn a_spot_lights_view_is_square_and_looks_where_it_shines() {
         assert(near(axes.right.length, 1.0) && near(axes.up.length, 1.0), "way {i} isn't a length of 1")
     }
 }
+
+@test
+fn the_jitter_stays_inside_a_pixel_and_is_different_each_frame() {
+    for i in 0..16 {
+        let at = jitter_of(i as u32 + 1)
+        assert(at.x >= -0.5 && at.x <= 0.5 && at.y >= -0.5 && at.y <= 0.5, "frame {i}: {at.x} {at.y}")
+    }
+    let mut apart = 0
+    for i in 1..16 {
+        let a = jitter_of(i as u32)
+        let b = jitter_of(i as u32 + 1)
+        if (a.x - b.x).abs() + (a.y - b.y).abs() > 0.05 { apart += 1 }
+    }
+    assert(apart >= 14, "{apart} of 15 steps moved")
+}
+
+@test
+fn the_jitter_comes_round_every_sixteen_frames() {
+    let a = jitter_of(3)
+    let b = jitter_of(19)
+    assert(near(a.x, b.x) && near(a.y, b.y), "{a.x} {a.y} against {b.x} {b.y}")
+}
+
+@test
+fn a_jitter_in_pixels_is_a_jitter_in_clip_space_of_the_same_size() {
+    // A picture 100 across is 2 across in clip space, so a pixel is a fiftieth; down is the other way.
+    let clip = jitter_in_clip(vec2(0.5, 0.5), 100.0, 50.0)
+    assert(near(clip.x, 0.01) && near(clip.y, -0.02), "{clip.x} {clip.y}")
+}

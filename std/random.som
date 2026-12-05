@@ -44,6 +44,22 @@ impl Random {
     /// True as often as `p`: a quarter of the time for 0.25.
     pub fn chance(&mut self, p: f32) -> bool = self.next() < p;
 
+    /// Number `index` of the Halton sequence in `base`: 0 to 1, each a long way from those before, so many of them
+    /// cover it evenly: what a camera is moved by from frame to frame, to look through all of each pixel in time. Not random: the
+    /// same index gives the same number.
+    @require base > 1, "a base to count in"
+    pub fn halton(index: u32, base: u32) -> f32 {
+        let mut result: f32 = 0.0;
+        let mut step = 1.0 / base as f32;
+        let mut rest = index;
+        while rest > 0 {
+            result += step * (rest % base) as f32;
+            rest = rest / base;
+            step = step / base as f32;
+        }
+        result
+    }
+
     /// A direction picked evenly from all of them: a point on the sphere of radius 1.
     pub fn direction(&mut self) -> Vec3 {
         let z = self.next() * 2.0 - 1.0;

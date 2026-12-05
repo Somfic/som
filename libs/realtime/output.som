@@ -58,7 +58,7 @@ impl pipeline::Pass<Frame> for Display {
     fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let exposed = &frame.exposure
-        let picture = &frame.picture
+        let picture = &frame.finished
         let indirect = &frame.indirect
         let occlusion = &frame.occlusion
         if frame.view == SHOW_INDIRECT {

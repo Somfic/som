@@ -1,0 +1,24 @@
+// expect: exit 0
+
+/// The Halton sequence: base 2 halves the gaps (1/2, 1/4, 3/4, 1/8, ...), base 3 thirds them, the same index the same number, and
+/// a hundred of them in two bases fall in every tenth of the square.
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.00001
+
+fn main() -> i32 {
+    if !near(Random::halton(1, 2), 0.5) || !near(Random::halton(2, 2), 0.25) || !near(Random::halton(3, 2), 0.75) { return 1 }
+    if !near(Random::halton(1, 3), 1.0 / 3.0) || !near(Random::halton(2, 3), 2.0 / 3.0) || !near(Random::halton(4, 3), 4.0 / 9.0) { return 2 }
+    if !near(Random::halton(0, 2), 0.0) { return 3 }
+    // Every tenth of the unit interval has some of the first hundred, in either base.
+    let mut seen2 = [false; 10]
+    let mut seen3 = [false; 10]
+    for i in 1..101 {
+        let a = (Random::halton(i, 2) * 10.0) as usize
+        let b = (Random::halton(i, 3) * 10.0) as usize
+        if a < 10 { seen2[a] = true }
+        if b < 10 { seen3[b] = true }
+    }
+    for k in 0..10 {
+        if !seen2[k] || !seen3[k] { return 4 }
+    }
+    0
+}

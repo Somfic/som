@@ -320,21 +320,6 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps
     Paths { diffuse, shine }
 }
 
-/// Number `index` of the Halton sequence in `base`: 0 to 1, each a long way from those before,
-/// so many of them cover it evenly.
-@require base > 1, "a base to count in"
-fn halton(index: u32, base: u32) -> f32 {
-    let mut result: f32 = 0.0
-    let mut step = 1.0 / base as f32
-    let mut rest = index
-    while rest > 0 {
-        result += step * (rest % base) as f32
-        rest = rest / base
-        step = step / base as f32
-    }
-    result
-}
-
 /// Everything a frame's passes share: what's asked of it, the scene they draw, and the images
 /// between them.
 pub struct Frame {
@@ -415,7 +400,7 @@ impl pipeline::Pass<Frame> for Prepare {
         // A picture that is moving has nothing to smooth its edges over: the paths are carried on
         // through the move, but a surface that is the one side one frame and the other the next
         // only flickers. So it looks through the middle of each pixel.
-        frame.jitter = if frame.moved { vec2(0.0, 0.0) } else { vec2(halton(frame.accumulated + 1, 2) - 0.5, halton(frame.accumulated + 1, 3) - 0.5) }
+        frame.jitter = if frame.moved { vec2(0.0, 0.0) } else { vec2(Random::halton(frame.accumulated + 1, 2) - 0.5, Random::halton(frame.accumulated + 1, 3) - 0.5) }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
 }
@@ -562,12 +547,13 @@ impl pipeline::Pass<Frame> for Antialias {
     fn runs(&self, frame: &Frame) -> bool = smoothing(frame)
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let from = frame.last_camera
+        let camera = frame.camera
         {
             let raw = &frame.raw
             let history = &frame.picture
             let last = &frame.last_surfaces
             let surfaces = &frame.surfaces
-            self.kernel.fill(gpu, &mut frame.smoothed, (p) => post::antialiased(&*raw, &*history, &*last, from, surfaces.get(p), p, BLEND))
+            self.kernel.fill(gpu, &mut frame.smoothed, (p) => post::antialiased(&*raw, &*history, &*last, from, camera, surfaces.get(p), p, BLEND))
         }
         mem::swap(&mut frame.picture, &mut frame.smoothed)
     }

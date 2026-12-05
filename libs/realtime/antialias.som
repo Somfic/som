@@ -1,0 +1,93 @@
+// The slot that smooths the picture's edges: `frame.finished`, what's shown, made of `frame.picture`. Temporal antialiasing, which
+// looks through somewhere else in each pixel from frame to frame while the camera is still and blends each frame with the one
+// before's, from where each surface was; or nothing, the picture as it is. A G-buffer has a sample to a pixel, so what is lit from
+// it (the deferred direct light, the occlusion and the indirect light) has nothing of its own to smooth edges with.
+
+/// How much of this frame's picture there is in what temporal antialiasing makes of it, where the camera is still (the picture
+/// then is looked through somewhere else in each pixel, so the average of many is the edge smoothed) and where it has moved.
+@const BLEND_STILL: f32 = 0.1
+@const BLEND_MOVING: f32 = 0.3
+
+/// Where, in pixels from -0.5 to 0.5 right and down, frame `counter` looks through each pixel: a different place each time, spread
+/// evenly (Halton), 16 of them over and then round again.
+mod fn jitter_of(counter: u32) -> Vec2 {
+    let at = counter % 16 + 1
+    vec2(Random::halton(at, 2) - 0.5, Random::halton(at, 3) - 0.5)
+}
+
+/// How far, in the clip space a view is moved in, a jitter of `pixels` over a picture `width` by `height` is.
+mod fn jitter_in_clip(pixels: Vec2, width: f32, height: f32) -> Vec2 = vec2(pixels.x * 2.0 / width, -pixels.y * 2.0 / height);
+
+/// The picture, as it is.
+mod struct NoAntialias {
+    kernel: wgpu::Kernel<Vec4>,
+}
+
+impl NoAntialias {
+    mod fn new() -> NoAntialias = NoAntialias { kernel: wgpu::Kernel::empty() };
+}
+
+impl pipeline::Pass<Frame> for NoAntialias {
+    fn name(&self) -> string = string::from("antialiasing: none")
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(ANTIALIASING, ANTIALIASING_NONE)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let picture = &frame.picture
+        self.kernel.fill(gpu, &mut frame.finished, (p) => picture.get(p))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}
+
+/// Each frame blended with the one before's, a surface from where it was (`post::antialiased`), and, with the camera still, looking
+/// through a different place in each pixel each frame (`Frame::jitter`), so the edges come to be smooth.
+mod struct TemporalAntialias {
+    history: gpu::History<Vec4>,
+    last: gpu::Image<gbuffer::Surface>,
+    camera: gpu::Camera,
+    smooth: wgpu::Kernel<Vec4>,
+    copy: wgpu::Kernel<gbuffer::Surface>,
+    publish: wgpu::Kernel<Vec4>,
+}
+
+impl TemporalAntialias {
+    mod fn new(gpu: &mut wgpu::Gpu) -> TemporalAntialias {
+        TemporalAntialias {
+            history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1)),
+            last: gpu.image(1, 1),
+            camera: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
+            smooth: wgpu::Kernel::empty(),
+            copy: wgpu::Kernel::empty(),
+            publish: wgpu::Kernel::empty(),
+        }
+    }
+}
+
+impl pipeline::Pass<Frame> for TemporalAntialias {
+    fn name(&self) -> string = string::from("antialiasing: temporal")
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(ANTIALIASING, ANTIALIASING_TEMPORAL)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let history_gone = self.history.begin(frame.counter, (image) => gpu.fit(image))
+        let resized = gpu.fit(&mut self.last)
+        // With nothing to take from, the picture is all there is.
+        let blend = if history_gone || resized { 1.0 } else if frame.still { BLEND_STILL } else { BLEND_MOVING }
+        let camera = frame.camera
+        let last_camera = self.camera
+        {
+            let picture = &frame.picture
+            let before = &self.history.before
+            let last = &self.last
+            let surfaces = &frame.surfaces
+            self.smooth.fill(gpu, &mut self.history.now, (p) => post::antialiased(&*picture, &*before, &*last, last_camera, camera, surfaces.get(p), p, blend))
+        }
+        self.history.end(frame.counter)
+        {
+            let done = &self.history.before
+            self.publish.fill(gpu, &mut frame.finished, (p) => done.get(p))
+        }
+        {
+            let surfaces = &frame.surfaces
+            self.copy.fill(gpu, &mut self.last, (p) => surfaces.get(p))
+        }
+        self.camera = camera
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.smooth.time_ms(gpu) + self.publish.time_ms(gpu) + self.copy.time_ms(gpu)
+}
