@@ -1,0 +1,1535 @@
+// `som test libs/gltf` runs these. Models are made here, as glb files built byte by byte from JSON
+// written with `'` for `"` (which `quoted` turns back) and the `{{` and `}}` text has to double.
+
+use som::c
+use som::io
+
+/// `text` with its `'` made `"`.
+fn quoted(text: string) -> string {
+    let mut fixed: List<u8> = List::with_capacity(text.len)
+    for b in text.bytes { fixed.push(if b == 39 { 34 } else { b }) }
+    string::from_bytes(fixed.as_slice())
+}
+
+fn push_u32(out: &mut List<u8>, v: u32) {
+    out.push((v & 255) as u8)
+    out.push(((v >> 8) & 255) as u8)
+    out.push(((v >> 16) & 255) as u8)
+    out.push(((v >> 24) & 255) as u8)
+}
+
+fn push_u16(out: &mut List<u8>, v: u32) {
+    out.push((v & 255) as u8)
+    out.push(((v >> 8) & 255) as u8)
+}
+
+fn push_f32(out: &mut List<u8>, f: f32) {
+    let mut x = f
+    push_u32(out, (&mut x as *u32).take(0))
+}
+
+fn push_i16(out: &mut List<u8>, v: i32) {
+    push_u16(out, (v & 0xFFFF) as u32)
+}
+
+fn push_bytes(out: &mut List<u8>, bytes: &[u8]) {
+    for b in bytes { out.push(b) }
+}
+
+/// A chunk: its length, its kind, its data, padded to 4 with `pad`.
+fn push_chunk(out: &mut List<u8>, kind: u32, data: &[u8], pad: u8) {
+    let padded = (data.len + 3) / 4 * 4
+    push_u32(out, padded as u32)
+    push_u32(out, kind)
+    push_bytes(out, data)
+    for _ in data.len..padded { out.push(pad) }
+}
+
+/// A glb file: the header, a JSON chunk of `json` (with its `'` made `"`), and a BIN chunk of
+/// `bin` unless that's empty.
+fn glb(json: string, bin: &[u8]) -> List<u8> {
+    let text = quoted(json)
+    let mut body: List<u8> = List::empty()
+    push_chunk(&mut body, 0x4E4F534A, text.bytes, 32)
+    if bin.len > 0 {
+        push_chunk(&mut body, 0x004E4942, bin, 0)
+    }
+    let mut file: List<u8> = List::empty()
+    push_u32(&mut file, 0x46546C67)
+    push_u32(&mut file, 2)
+    push_u32(&mut file, (12 + body.len) as u32)
+    push_bytes(&mut file, body.as_slice())
+    file
+}
+
+/// A JSON document, `body` in its braces after the version.
+fn doc(body: string) -> string = "{{'asset': {{'version': '2.0'}}, {body}}}"
+
+/// `doc`, with a buffer of `size` bytes, the BIN chunk.
+fn doc_bin(body: string, size: usize) -> string = "{{'asset': {{'version': '2.0'}}, {body}, 'buffers': [{{'byteLength': {size}}}]}}"
+
+fn load(file: &List<u8>) -> Gltf {
+    Gltf::from_glb(file.as_slice()) else e => {
+        @fail("the glb didn't load: {e}")
+    }
+}
+
+/// The message `from_glb` fails with for `bytes`; the test fails if it succeeds.
+fn error_of(bytes: &[u8]) -> string {
+    match Gltf::from_glb(bytes) {
+        fail e => "{e}",
+        _ => @fail("this should have failed"),
+    }
+}
+
+fn mentions(text: &string, part: string) -> bool = text.contains(&part)
+
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.00001
+
+fn at2(list: &List<Vec2>, i: usize) -> Vec2 {
+    let found = list.get(i) else @fail("there is no element {i}")
+    *found
+}
+
+fn at3(list: &List<Vec3>, i: usize) -> Vec3 {
+    let found = list.get(i) else @fail("there is no element {i}")
+    *found
+}
+
+fn at4(list: &List<Vec4>, i: usize) -> Vec4 {
+    let found = list.get(i) else @fail("there is no element {i}")
+    *found
+}
+
+fn atf(list: &List<f64>, i: usize) -> f64 {
+    let found = list.get(i) else @fail("there is no element {i}")
+    *found
+}
+
+fn atb(list: &List<u8>, i: usize) -> u8 {
+    let found = list.get(i) else @fail("there is no element {i}")
+    *found
+}
+
+/// Sets byte `at` of `bytes`.
+fn poke(bytes: &mut List<u8>, at: usize, v: u8) {
+    let slot = bytes.get_mut(at) else @fail("there is no byte {at}")
+    *slot = v
+}
+
+fn atu(list: &List<u32>, i: usize) -> u32 {
+    let found = list.get(i) else @fail("there is no element {i}")
+    *found
+}
+
+/// A triangle: positions (0,0,0) (1,0,0) (0,1,0), normals up the z axis, uvs, and u16 indices.
+fn triangle_bin() -> List<u8> {
+    let mut bin: List<u8> = List::empty()
+    for v in [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] { push_f32(&mut bin, v) }
+    for v in [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0] { push_f32(&mut bin, v) }
+    for v in [0.0, 0.0, 1.0, 0.0, 0.0, 1.0] { push_f32(&mut bin, v) }
+    for v in [0, 1, 2] { push_u16(&mut bin, v) }
+    push_u16(&mut bin, 0)
+    bin
+}
+
+fn triangle_body() -> string {
+    "'scenes': [{{'nodes': [0]}}], 'nodes': [{{'mesh': 0}}],
+     'meshes': [{{'primitives': [{{'attributes': {{'POSITION': 0, 'NORMAL': 1, 'TEXCOORD_0': 2}}, 'indices': 3}}]}}],
+     'accessors': [
+        {{'bufferView': 0, 'componentType': 5126, 'count': 3, 'type': 'VEC3'}},
+        {{'bufferView': 1, 'componentType': 5126, 'count': 3, 'type': 'VEC3'}},
+        {{'bufferView': 2, 'componentType': 5126, 'count': 3, 'type': 'VEC2'}},
+        {{'bufferView': 3, 'componentType': 5123, 'count': 3, 'type': 'SCALAR'}}],
+     'bufferViews': [
+        {{'buffer': 0, 'byteOffset': 0, 'byteLength': 36}},
+        {{'buffer': 0, 'byteOffset': 36, 'byteLength': 36}},
+        {{'buffer': 0, 'byteOffset': 72, 'byteLength': 24}},
+        {{'buffer': 0, 'byteOffset': 96, 'byteLength': 6}}]"
+}
+
+fn triangle_glb() -> List<u8> {
+    let bin = triangle_bin()
+    glb(doc_bin(triangle_body(), bin.len), bin.as_slice())
+}
+
+/// The first primitive of the first mesh.
+fn first_primitive(gltf: &Gltf) -> Primitive {
+    let mesh = gltf.meshes.get(0) else @fail("no mesh")
+    let found = mesh.primitives.get(0) else @fail("no primitive")
+    *found
+}
+
+@test
+fn reads_a_triangle_back_exactly() {
+    let file = triangle_glb()
+    let gltf = load(&file)
+    assert_eq(gltf.version, "2.0", "version")
+    assert_eq(gltf.node_count(), 1, "nodes")
+    assert_eq(gltf.mesh_count(), 1, "meshes")
+    let primitive = first_primitive(&gltf)
+    assert_eq(gltf.vertex_count(&primitive) else 0, 3, "vertices")
+    assert_eq(gltf.triangle_count(&primitive), 1, "triangles")
+    let positions = gltf.positions(&primitive) else e => @fail("positions: {e}")
+    assert_eq(positions.len, 3, "three positions")
+    assert(at3(&positions, 1).x == 1.0 && at3(&positions, 1).y == 0.0 && at3(&positions, 2).y == 1.0, "positions")
+    let normals = gltf.normals(&primitive) else e => @fail("normals: {e}")
+    assert(normals.len == 3 && at3(&normals, 0).z == 1.0 && at3(&normals, 2).x == 0.0, "normals")
+    let uvs = gltf.uvs(&primitive, 0) else e => @fail("uvs: {e}")
+    assert(uvs.len == 3 && at2(&uvs, 1).x == 1.0 && at2(&uvs, 2).y == 1.0, "uvs")
+    let indices = gltf.indices(&primitive) else e => @fail("indices: {e}")
+    assert(indices.len == 3 && atu(&indices, 0) == 0 && atu(&indices, 1) == 1 && atu(&indices, 2) == 2, "indices")
+    // What the primitive doesn't have is empty.
+    let tangents = gltf.tangents(&primitive) else e => @fail("tangents: {e}")
+    assert_eq(tangents.len, 0, "no tangents")
+    let colors = gltf.colors(&primitive) else e => @fail("colors: {e}")
+    assert_eq(colors.len, 0, "no colours")
+    let second = gltf.uvs(&primitive, 1) else e => @fail("uvs 1: {e}")
+    assert_eq(second.len, 0, "no second uvs")
+    assert(mentions(&error_of_uvs(&gltf, &primitive), "TEXCOORD_0 and TEXCOORD_1"), "only two sets")
+}
+
+fn error_of_uvs(gltf: &Gltf, primitive: &Primitive) -> string {
+    match gltf.uvs(primitive, 2) {
+        fail e => "{e}",
+        _ => @fail("a third set should fail"),
+    }
+}
+
+/// A glb with `vertices` positions (x = the vertex number) and a primitive of `mode` with
+/// `indices` of component type `component` (5121, 5123 or 5125), or none if `indices` is empty.
+fn indexed_glb(component: u32, indices: &[u32], vertices: usize, mode: u32) -> List<u8> {
+    let mut bin: List<u8> = List::empty()
+    for i in 0..vertices {
+        push_f32(&mut bin, i as f32)
+        push_f32(&mut bin, 0.0)
+        push_f32(&mut bin, 0.0)
+    }
+    let positions = bin.len
+    for i in indices {
+        if component == 5121 { bin.push(i as u8) }
+        if component == 5123 { push_u16(&mut bin, i) }
+        if component == 5125 { push_u32(&mut bin, i) }
+    }
+    let used = bin.len
+    let given = if indices.len > 0 { "'indices': 1," } else { "" }
+    let body = "'meshes': [{{'primitives': [{{'attributes': {{'POSITION': 0}}, {given} 'mode': {mode}}}]}}],
+        'accessors': [
+            {{'bufferView': 0, 'componentType': 5126, 'count': {vertices}, 'type': 'VEC3'}},
+            {{'bufferView': 1, 'componentType': {component}, 'count': {indices.len}, 'type': 'SCALAR'}}],
+        'bufferViews': [
+            {{'buffer': 0, 'byteLength': {positions}}},
+            {{'buffer': 0, 'byteOffset': {positions}, 'byteLength': {used - positions}}}]"
+    glb(doc_bin(body, used), bin.as_slice())
+}
+
+fn indices_of(file: &List<u8>) -> List<u32> {
+    let gltf = load(file)
+    let primitive = first_primitive(&gltf)
+    gltf.indices(&primitive) else e => @fail("indices: {e}")
+}
+
+fn check_indices(got: &List<u32>, want: &[u32], what: string) {
+    assert_eq(got.len, want.len, "{what}: how many")
+    for i in 0..want.len {
+        let w = want.get(i) else @fail("no wanted {i}")
+        assert_eq(atu(got, i), w, "{what}: index {i}")
+    }
+}
+
+@test
+fn a_primitive_without_indices_uses_its_vertices_in_order() {
+    let file = indexed_glb(5123, [], 6, 4)
+    let gltf = load(&file)
+    let primitive = first_primitive(&gltf)
+    assert_eq(gltf.triangle_count(&primitive), 2, "two triangles")
+    check_indices(&indices_of(&file), [0, 1, 2, 3, 4, 5], "in order")
+    let positions = gltf.positions(&primitive) else e => @fail("positions: {e}")
+    assert_eq(at3(&positions, 5).x, 5.0, "the last position")
+}
+
+@test
+fn reads_u8_u16_and_u32_indices() {
+    check_indices(&indices_of(&indexed_glb(5121, [0, 1, 2, 2, 1, 3], 4, 4)), [0, 1, 2, 2, 1, 3], "u8")
+    check_indices(&indices_of(&indexed_glb(5123, [3, 2, 1], 4, 4)), [3, 2, 1], "u16")
+    check_indices(&indices_of(&indexed_glb(5125, [0, 70000, 1], 70001, 4)), [0, 70000, 1], "u32")
+}
+
+@test
+fn turns_strips_and_fans_into_triangle_lists() {
+    // Every other triangle of a strip turns over, so that they all face one way.
+    let strip = indexed_glb(5123, [0, 1, 2, 3, 4], 5, 5)
+    check_indices(&indices_of(&strip), [0, 1, 2, 2, 1, 3, 2, 3, 4], "strip")
+    let gltf = load(&strip)
+    assert_eq(gltf.triangle_count(&first_primitive(&gltf)), 3, "a strip of 5 has 3 triangles")
+    let fan = indexed_glb(5123, [0, 1, 2, 3], 4, 6)
+    check_indices(&indices_of(&fan), [0, 1, 2, 0, 2, 3], "fan")
+    // Fewer than 3 indices make none.
+    check_indices(&indices_of(&indexed_glb(5123, [0, 1], 4, 5)), [], "short strip")
+}
+
+@test
+fn refuses_points_and_lines_and_partial_triangles() {
+    let lines = load(&indexed_glb(5123, [0, 1], 2, 1))
+    let primitive = first_primitive(&lines)
+    assert_eq(lines.triangle_count(&primitive), 0, "no triangles")
+    assert(!primitive.is_triangles(), "not triangles")
+    let said = match lines.indices(&primitive) {
+        fail e => "{e}",
+        _ => @fail("lines should fail"),
+    }
+    assert(mentions(&said, "LINES") && mentions(&said, "only triangles"), "message: {said}")
+    let partial = load(&indexed_glb(5123, [0, 1, 2, 0], 4, 4))
+    let said2 = match partial.indices(&first_primitive(&partial)) {
+        fail e => "{e}",
+        _ => @fail("4 indices should fail"),
+    }
+    assert(mentions(&said2, "whole number of triangles"), "message: {said2}")
+}
+
+@test
+fn rejects_an_index_past_the_vertices() {
+    let gltf = load(&indexed_glb(5123, [0, 1, 3], 3, 4))
+    let said = match gltf.indices(&first_primitive(&gltf)) {
+        fail e => "{e}",
+        _ => @fail("index 3 of 3 vertices should fail"),
+    }
+    assert(mentions(&said, "accessor 1") && mentions(&said, "index 2 is 3") && mentions(&said, "3 vertices"), "message: {said}")
+}
+
+/// 3 vertices of position and uv, 20 bytes apart: the first 12 bytes of each are the position.
+fn interleaved_glb(stride: usize, count: usize) -> List<u8> {
+    let mut bin: List<u8> = List::empty()
+    for i in 0..3 {
+        push_f32(&mut bin, i as f32)
+        push_f32(&mut bin, i as f32 * 10.0)
+        push_f32(&mut bin, 0.5)
+        push_f32(&mut bin, i as f32 * 0.25)
+        push_f32(&mut bin, 1.0 - i as f32 * 0.25)
+    }
+    let body = "'meshes': [{{'primitives': [{{'attributes': {{'POSITION': 0, 'TEXCOORD_0': 1}}}}]}}],
+        'accessors': [
+            {{'bufferView': 0, 'componentType': 5126, 'count': {count}, 'type': 'VEC3'}},
+            {{'bufferView': 0, 'byteOffset': 12, 'componentType': 5126, 'count': {count}, 'type': 'VEC2'}}],
+        'bufferViews': [{{'buffer': 0, 'byteLength': 60, 'byteStride': {stride}}}]"
+    glb(doc_bin(body, bin.len), bin.as_slice())
+}
+
+@test
+fn reads_interleaved_attributes_through_the_stride() {
+    let file = interleaved_glb(20, 3)
+    let gltf = load(&file)
+    let primitive = first_primitive(&gltf)
+    let positions = gltf.positions(&primitive) else e => @fail("positions: {e}")
+    assert(near(at3(&positions, 1).x, 1.0) && near(at3(&positions, 1).y, 10.0) && near(at3(&positions, 2).y, 20.0), "positions")
+    assert(near(at3(&positions, 2).z, 0.5), "z")
+    let uvs = gltf.uvs(&primitive, 0) else e => @fail("uvs: {e}")
+    assert(near(at2(&uvs, 0).x, 0.0) && near(at2(&uvs, 0).y, 1.0), "the first uv")
+    assert(near(at2(&uvs, 2).x, 0.5) && near(at2(&uvs, 2).y, 0.5), "the last uv")
+}
+
+@test
+fn checks_the_stride_and_the_count_against_the_view() {
+    // A stride under the 12 bytes of an element.
+    let tight = load(&interleaved_glb(8, 3))
+    let said = match tight.positions(&first_primitive(&tight)) {
+        fail e => "{e}",
+        _ => @fail("a stride of 8 for 12 bytes should fail"),
+    }
+    assert(mentions(&said, "accessor 0") && mentions(&said, "byteStride 8"), "message: {said}")
+    // Four elements of stride 20 from offset 12 (uvs) end at byte 12 + 60 + 8, past 60.
+    let long = load(&interleaved_glb(20, 4))
+    let said2 = match long.positions(&first_primitive(&long)) {
+        fail e => "{e}",
+        _ => @fail("4 elements of a 3-element view should fail"),
+    }
+    assert(mentions(&said2, "accessor 0") && mentions(&said2, "bufferView 0") && mentions(&said2, "which has 60 bytes"), "message: {said2}")
+}
+
+/// A glb whose one accessor and one view are as `accessor` and `view` say (JSON members, with
+/// `'`), over `bin_len` bytes of buffer and `bin_len` of BIN.
+fn raw_accessor_glb(accessor: string, view: string, bin_len: usize) -> List<u8> {
+    let mut bin: List<u8> = List::empty()
+    for _ in 0..bin_len { bin.push(0) }
+    let body = "'meshes': [{{'primitives': [{{'attributes': {{'POSITION': 0}}}}]}}],
+        'accessors': [{{{accessor}}}], 'bufferViews': [{{{view}}}]"
+    glb(doc_bin(body, bin_len), bin.as_slice())
+}
+
+fn positions_error(file: &List<u8>) -> string {
+    let gltf = load(file)
+    match gltf.positions(&first_primitive(&gltf)) {
+        fail e => "{e}",
+        _ => @fail("this should fail"),
+    }
+}
+
+@test
+fn never_reads_outside_the_buffer() {
+    // A view past the end of its buffer.
+    let said = positions_error(&raw_accessor_glb("'bufferView': 0, 'componentType': 5126, 'count': 1, 'type': 'VEC3'", "'buffer': 0, 'byteOffset': 8, 'byteLength': 12", 16))
+    assert(mentions(&said, "bufferView 0") && mentions(&said, "reaches byte 20") && mentions(&said, "16 bytes"), "message: {said}")
+    // An accessor past the end of its view.
+    let said2 = positions_error(&raw_accessor_glb("'bufferView': 0, 'byteOffset': 4, 'componentType': 5126, 'count': 1, 'type': 'VEC3'", "'buffer': 0, 'byteLength': 12", 16))
+    assert(mentions(&said2, "accessor 0") && mentions(&said2, "up to byte 16") && mentions(&said2, "bufferView 0, which has 12"), "message: {said2}")
+    // No such buffer, no such view.
+    let said3 = positions_error(&raw_accessor_glb("'bufferView': 0, 'componentType': 5126, 'count': 1, 'type': 'VEC3'", "'buffer': 3, 'byteLength': 12", 16))
+    assert(mentions(&said3, "buffer 3"), "message: {said3}")
+    let said4 = positions_error(&raw_accessor_glb("'bufferView': 7, 'componentType': 5126, 'count': 1, 'type': 'VEC3'", "'buffer': 0, 'byteLength': 12", 16))
+    assert(mentions(&said4, "bufferView 7"), "message: {said4}")
+}
+
+@test
+fn count_times_stride_cannot_overflow() {
+    // 2^62 elements of 12 bytes is more than a usize.
+    let said = positions_error(&raw_accessor_glb("'bufferView': 0, 'componentType': 5126, 'count': 4611686018427387904, 'type': 'VEC3'", "'buffer': 0, 'byteLength': 12", 16))
+    assert(mentions(&said, "accessor 0") && mentions(&said, "too large"), "message: {said}")
+    // A byte offset and length that add up to more than a usize.
+    let said2 = positions_error(&raw_accessor_glb("'bufferView': 0, 'componentType': 5126, 'count': 1, 'type': 'VEC3'", "'buffer': 0, 'byteOffset': 18446744073709549568, 'byteLength': 4096", 16))
+    assert(mentions(&said2, "bufferView 0") && mentions(&said2, "too large"), "message: {said2}")
+    // Count and numbers per element together.
+    let said3 = positions_error(&raw_accessor_glb("'bufferView': 0, 'componentType': 5126, 'count': 9223372036854775808, 'type': 'VEC3'", "'buffer': 0, 'byteLength': 12", 16))
+    assert(mentions(&said3, "accessor 0") && mentions(&said3, "too large"), "message: {said3}")
+}
+
+@test
+fn a_view_of_zeros_has_a_limit() {
+    let said = positions_error(&raw_accessor_glb("'componentType': 5126, 'count': 100000000, 'type': 'VEC3'", "'buffer': 0, 'byteLength': 12", 16))
+    assert(mentions(&said, "accessor 0") && mentions(&said, "no bufferView"), "message: {said}")
+}
+
+/// Positions 2 vertices of i16 normalized, colours of u8 normalized, uvs of u16 normalized,
+/// normals of i8 normalized, and plain i16 numbers.
+fn quantized_glb() -> List<u8> {
+    let mut bin: List<u8> = List::empty()
+    for v in [32767, 0, -32768, 16384, -16384, 1] { push_i16(&mut bin, v) }
+    for v in [255, 0, 128, 255, 0, 255, 255, 0] { bin.push(v) }
+    for v in [65535, 0, 32768, 65535] { push_u16(&mut bin, v) }
+    for v in [127, 128, 0, 64, 129, 255] { bin.push(v) }
+    for v in [-2, 300] { push_i16(&mut bin, v) }
+    let body = "'meshes': [{{'primitives': [{{'attributes': {{'POSITION': 0, 'COLOR_0': 1, 'TEXCOORD_0': 2, 'NORMAL': 3}}}}]}}],
+        'accessors': [
+            {{'bufferView': 0, 'componentType': 5122, 'normalized': true, 'count': 2, 'type': 'VEC3'}},
+            {{'bufferView': 1, 'componentType': 5121, 'normalized': true, 'count': 2, 'type': 'VEC4'}},
+            {{'bufferView': 2, 'componentType': 5123, 'normalized': true, 'count': 2, 'type': 'VEC2'}},
+            {{'bufferView': 3, 'componentType': 5120, 'normalized': true, 'count': 2, 'type': 'VEC3'}},
+            {{'bufferView': 4, 'componentType': 5122, 'count': 2, 'type': 'SCALAR'}}],
+        'bufferViews': [
+            {{'buffer': 0, 'byteOffset': 0, 'byteLength': 12}},
+            {{'buffer': 0, 'byteOffset': 12, 'byteLength': 8}},
+            {{'buffer': 0, 'byteOffset': 20, 'byteLength': 8}},
+            {{'buffer': 0, 'byteOffset': 28, 'byteLength': 6}},
+            {{'buffer': 0, 'byteOffset': 34, 'byteLength': 4}}]"
+    glb(doc_bin(body, bin.len), bin.as_slice())
+}
+
+@test
+fn converts_normalized_integers_as_the_specification_says() {
+    let file = quantized_glb()
+    let gltf = load(&file)
+    let primitive = first_primitive(&gltf)
+    // i16: c / 32767, and -32768 is -1 rather than a little less.
+    let positions = gltf.positions(&primitive) else e => @fail("positions: {e}")
+    assert(at3(&positions, 0).x == 1.0 && at3(&positions, 0).y == 0.0 && at3(&positions, 0).z == -1.0, "i16 ends")
+    assert(near(at3(&positions, 1).x, 16384.0 / 32767.0) && near(at3(&positions, 1).y, -16384.0 / 32767.0), "i16 middle")
+    assert(near(at3(&positions, 1).z, 1.0 / 32767.0), "i16 one")
+    // u8 colours: c / 255.
+    let colors = gltf.colors(&primitive) else e => @fail("colors: {e}")
+    assert(colors.len == 2, "two colours")
+    assert(at4(&colors, 0).x == 1.0 && at4(&colors, 0).y == 0.0 && near(at4(&colors, 0).z, 128.0 / 255.0) && at4(&colors, 0).w == 1.0, "colour 0")
+    assert(at4(&colors, 1).x == 0.0 && at4(&colors, 1).y == 1.0 && at4(&colors, 1).w == 0.0, "colour 1")
+    // u16 uvs: c / 65535.
+    let uvs = gltf.uvs(&primitive, 0) else e => @fail("uvs: {e}")
+    assert(at2(&uvs, 0).x == 1.0 && at2(&uvs, 0).y == 0.0 && near(at2(&uvs, 1).x, 32768.0 / 65535.0), "u16")
+    // i8: max(c / 127, -1): 128 is -128, 129 is -127, 255 is -1.
+    let normals = gltf.normals(&primitive) else e => @fail("normals: {e}")
+    assert(at3(&normals, 0).x == 1.0 && at3(&normals, 0).y == -1.0 && at3(&normals, 0).z == 0.0, "i8 first")
+    assert(near(at3(&normals, 1).x, 64.0 / 127.0) && near(at3(&normals, 1).y, -127.0 / 127.0) && near(at3(&normals, 1).z, -1.0 / 127.0), "i8 second")
+    // Not normalized: the numbers themselves, sign included.
+    let raw = gltf.accessor_numbers(4) else e => @fail("raw: {e}")
+    assert(raw.len == 2 && raw[0] == -2.0 && raw[1] == 300.0, "plain i16")
+}
+
+@test
+fn colours_of_three_have_alpha_one() {
+    let mut bin: List<u8> = List::empty()
+    for v in [0.25, 0.5, 0.75, 1.0, 0.0, 0.5] { push_f32(&mut bin, v) }
+    for v in [0.0, 0.0, 0.0, 1.0, 0.0, 0.0] { push_f32(&mut bin, v) }
+    let body = "'meshes': [{{'primitives': [{{'attributes': {{'POSITION': 1, 'COLOR_0': 0}}}}]}}],
+        'accessors': [
+            {{'bufferView': 0, 'componentType': 5126, 'count': 2, 'type': 'VEC3'}},
+            {{'bufferView': 1, 'componentType': 5126, 'count': 2, 'type': 'VEC3'}}],
+        'bufferViews': [
+            {{'buffer': 0, 'byteOffset': 0, 'byteLength': 24}},
+            {{'buffer': 0, 'byteOffset': 24, 'byteLength': 24}}]"
+    let file = glb(doc_bin(body, bin.len), bin.as_slice())
+    let gltf = load(&file)
+    let colors = gltf.colors(&first_primitive(&gltf)) else e => @fail("colors: {e}")
+    assert(colors.len == 2 && at4(&colors, 0).x == 0.25 && at4(&colors, 0).w == 1.0 && at4(&colors, 1).z == 0.5 && at4(&colors, 1).w == 1.0, "colours")
+}
+
+@test
+fn an_accessor_without_a_buffer_view_is_zeros() {
+    let body = "'meshes': [{{'primitives': [{{'attributes': {{'POSITION': 0}}}}]}}],
+        'accessors': [{{'componentType': 5126, 'count': 4, 'type': 'VEC3'}}]"
+    let file = glb(doc(body), [])
+    let gltf = load(&file)
+    let numbers = gltf.accessor_numbers(0) else e => @fail("numbers: {e}")
+    assert_eq(numbers.len, 12, "4 elements of 3")
+    for n in &numbers { assert(n == 0.0, "zero") }
+    let positions = gltf.positions(&first_primitive(&gltf)) else e => @fail("positions: {e}")
+    assert(positions.len == 4 && at3(&positions, 3).z == 0.0, "positions of zero")
+}
+
+/// Floats 1 to 5, u8 indices (1, 3) and f32 values (20, 40) for a sparse accessor of them, and a
+/// sparse accessor on nothing with three-number values `sparse_index` can be set to.
+fn sparse_glb(second_index: u32) -> List<u8> {
+    let mut bin: List<u8> = List::empty()
+    for v in [1.0, 2.0, 3.0, 4.0, 5.0] { push_f32(&mut bin, v) }
+    bin.push(1)
+    bin.push(second_index as u8)
+    bin.push(0)
+    bin.push(0)
+    for v in [20.0, 40.0] { push_f32(&mut bin, v) }
+    for v in [7.0, 8.0, 9.0, 10.0, 11.0, 12.0] { push_f32(&mut bin, v) }
+    let body = "'accessors': [
+            {{'bufferView': 0, 'componentType': 5126, 'count': 5, 'type': 'SCALAR',
+              'sparse': {{'count': 2, 'indices': {{'bufferView': 1, 'componentType': 5121}}, 'values': {{'bufferView': 2}}}}}},
+            {{'componentType': 5126, 'count': 4, 'type': 'VEC3',
+              'sparse': {{'count': 2, 'indices': {{'bufferView': 1, 'componentType': 5121}}, 'values': {{'bufferView': 3}}}}}}],
+        'bufferViews': [
+            {{'buffer': 0, 'byteOffset': 0, 'byteLength': 20}},
+            {{'buffer': 0, 'byteOffset': 20, 'byteLength': 2}},
+            {{'buffer': 0, 'byteOffset': 24, 'byteLength': 8}},
+            {{'buffer': 0, 'byteOffset': 32, 'byteLength': 24}}]"
+    glb(doc_bin(body, bin.len), bin.as_slice())
+}
+
+@test
+fn reads_sparse_accessors() {
+    let file = sparse_glb(3)
+    let gltf = load(&file)
+    let based = gltf.accessor_numbers(0) else e => @fail("sparse on a view: {e}")
+    let want = [1.0, 20.0, 3.0, 40.0, 5.0]
+    assert_eq(based.len, 5, "five numbers")
+    for i in 0..want.len {
+        let w = want.get(i) else 0.0
+        assert_eq(atf(&based, i), w, "number {i}")
+    }
+    // On nothing: zeros but for elements 1 and 3, which are the vectors (7, 8, 9) and (10, 11, 12).
+    let bare = gltf.accessor_numbers(1) else e => @fail("sparse on nothing: {e}")
+    let want2 = [0.0, 0.0, 0.0, 7.0, 8.0, 9.0, 0.0, 0.0, 0.0, 10.0, 11.0, 12.0]
+    assert_eq(bare.len, 12, "twelve numbers")
+    for i in 0..want2.len {
+        let w = want2.get(i) else 0.0
+        assert_eq(atf(&bare, i), w, "number {i}")
+    }
+}
+
+@test
+fn rejects_a_sparse_index_past_the_accessor() {
+    let file = sparse_glb(9)
+    let gltf = load(&file)
+    let said = match gltf.accessor_numbers(0) {
+        fail e => "{e}",
+        _ => @fail("index 9 of 5 should fail"),
+    }
+    assert(mentions(&said, "accessor 0") && mentions(&said, "sparse element 1") && mentions(&said, "has 5"), "message: {said}")
+}
+
+/// A document of `nodes` (JSON text of the array's elements) with one scene of `roots` and one
+/// mesh, shown by the nodes that say `'mesh': 0`.
+fn scene_doc(nodes: string, roots: string) -> List<u8> {
+    let body = "'scenes': [{{'name': 'Main', 'nodes': [{roots}]}}], 'nodes': [{nodes}],
+        'meshes': [{{'name': 'Thing', 'primitives': [{{'attributes': {{'POSITION': 0}}}}]}}]"
+    glb(doc(body), [])
+}
+
+fn instances_error(file: &List<u8>) -> string {
+    let gltf = load(file)
+    match gltf.instances(0) {
+        fail e => "{e}",
+        _ => @fail("the scene should fail"),
+    }
+}
+
+/// Fails the test unless `m`, column by column, is `want`.
+fn check_matrix(m: &Mat4, want: [f32; 16], what: string) {
+    for c in 0..4 {
+        for r in 0..4 {
+            let w = want.get(c * 4 + r) else 0.0
+            assert(near(m.at(c, r), w), "{what}: column {c}, row {r} is {m.at(c, r)}, wanted {w}")
+        }
+    }
+}
+
+@test
+fn composes_translation_rotation_and_scale_as_t_r_s() {
+    // 90 degrees about z: x goes to y. Scaled first, so the columns have the scale in them.
+    let file = scene_doc("{{'mesh': 0, 'translation': [1, 2, 3], 'rotation': [0, 0, 0.70710678, 0.70710678], 'scale': [2, 3, 4]}}", "0")
+    let gltf = load(&file)
+    let node = gltf.nodes.get(0) else @fail("no node")
+    check_matrix(&node.local, [0.0, 2.0, 0.0, 0.0, -3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.0, 0.0, 1.0, 2.0, 3.0, 1.0], "z turn")
+    // The point (1, 0, 0) is scaled to (2, 0, 0), turned to (0, 2, 0), and moved.
+    let moved = node.local * vec4(1.0, 0.0, 0.0, 1.0)
+    assert(near(moved.x, 1.0) && near(moved.y, 4.0) && near(moved.z, 3.0) && near(moved.w, 1.0), "the point")
+    // 90 degrees about x: y goes to z, and z to -y.
+    let x_file = scene_doc("{{'rotation': [0.70710678, 0, 0, 0.70710678]}}", "0")
+    let x_gltf = load(&x_file)
+    let x_node = x_gltf.nodes.get(0) else @fail("no node")
+    check_matrix(&x_node.local, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "x turn")
+    // Nothing given is the identity; a quaternion that isn't of length 1 is made one.
+    let plain = load(&scene_doc("{{}}, {{'rotation': [0, 0, 1.4142136, 1.4142136]}}", "0, 1"))
+    let a = plain.nodes.get(0) else @fail("no node")
+    let b = plain.nodes.get(1) else @fail("no node")
+    check_matrix(&a.local, [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0], "identity")
+    check_matrix(&b.local, [0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0], "normalized")
+}
+
+@test
+fn reads_a_node_matrix_in_column_major_order() {
+    let file = scene_doc("{{'mesh': 0, 'matrix': [1,0,0,0, 0,2,0,0, 0,0,3,0, 5,6,7,1]}}", "0")
+    let gltf = load(&file)
+    let node = gltf.nodes.get(0) else @fail("no node")
+    check_matrix(&node.local, [1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 5.0, 6.0, 7.0, 1.0], "matrix")
+    assert(node.local.at(3, 0) == 5.0 && node.local.at(0, 3) == 0.0, "the translation is the last column")
+    // With both, the matrix is used.
+    let both = load(&scene_doc("{{'matrix': [1,0,0,0, 0,1,0,0, 0,0,1,0, 9,0,0,1], 'translation': [1, 1, 1]}}", "0"))
+    let n = both.nodes.get(0) else @fail("no node")
+    assert(n.local.at(3, 0) == 9.0 && n.local.at(3, 1) == 0.0, "matrix wins")
+    // Not 16 numbers, or not 3.
+    let said = match Gltf::from_glb(scene_doc("{{'matrix': [1, 2, 3]}}", "0").as_slice()) {
+        fail e => "{e}",
+        _ => @fail("3 numbers is no matrix"),
+    }
+    assert(mentions(&said, "node 0") && mentions(&said, "`matrix` has 3 numbers, not 16"), "message: {said}")
+    let said2 = error_of(scene_doc("{{'translation': [1, 'a', 3]}}", "0").as_slice())
+    assert(mentions(&said2, "node 0") && mentions(&said2, "translation"), "message: {said2}")
+}
+
+@test
+fn a_child_is_placed_by_its_parents_first() {
+    // The parent turns 90 degrees about z and moves 10 on x; the child is 1 further on x and twice as big.
+    let file = scene_doc("{{'mesh': 0, 'translation': [10, 0, 0], 'rotation': [0, 0, 0.70710678, 0.70710678], 'children': [1]}},
+        {{'mesh': 0, 'translation': [1, 0, 0], 'scale': [2, 2, 2]}}", "0")
+    let gltf = load(&file)
+    let placed = gltf.instances(0) else e => @fail("instances: {e}")
+    assert_eq(placed.len, 2, "two meshes shown")
+    let parent = placed.get(0) else @fail("no instance 0")
+    let child = placed.get(1) else @fail("no instance 1")
+    assert(parent.node == 0 && parent.mesh == 0 && child.node == 1 && child.mesh == 0, "the nodes, parent first")
+    check_matrix(&parent.world, [0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 10.0, 0.0, 0.0, 1.0], "parent")
+    // Parent times child: the child's (1, 0, 0) is turned to (0, 1, 0) before the move to (10, 1, 0).
+    check_matrix(&child.world, [0.0, 2.0, 0.0, 0.0, -2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 10.0, 1.0, 0.0, 1.0], "child")
+}
+
+@test
+fn a_mesh_can_be_shown_by_several_nodes_and_a_node_without_a_mesh_shows_none() {
+    let file = scene_doc("{{'mesh': 0, 'translation': [1, 0, 0]}}, {{'mesh': 0, 'translation': [2, 0, 0]}}, {{'translation': [5, 0, 0], 'children': [3]}}, {{'mesh': 0}}", "0, 1, 2")
+    let gltf = load(&file)
+    let placed = gltf.instances(0) else e => @fail("instances: {e}")
+    assert_eq(placed.len, 3, "three instances, from four nodes")
+    let first = placed.get(0) else @fail("no instance")
+    let second = placed.get(1) else @fail("no instance")
+    let third = placed.get(2) else @fail("no instance")
+    assert(first.mesh == 0 && second.mesh == 0 && third.mesh == 0, "one mesh")
+    assert(first.node == 0 && second.node == 1 && third.node == 3, "three nodes");
+    assert(first.world.at(3, 0) == 1.0 && second.world.at(3, 0) == 2.0 && third.world.at(3, 0) == 5.0, "each its own place")
+    assert_eq(gltf.default_scene() else 99, 0, "the first scene")
+}
+
+@test
+fn rejects_cycles_and_bad_references_among_the_nodes() {
+    let cycle = instances_error(&scene_doc("{{'children': [1]}}, {{'children': [0]}}", "0"))
+    assert(mentions(&cycle, "node 0") && mentions(&cycle, "own ancestor"), "message: {cycle}")
+    let itself = instances_error(&scene_doc("{{'children': [0]}}", "0"))
+    assert(mentions(&itself, "node 0") && mentions(&itself, "own ancestor"), "message: {itself}")
+    let bad_child = instances_error(&scene_doc("{{'children': [7]}}", "0"))
+    assert(mentions(&bad_child, "node 0 lists child 7") && mentions(&bad_child, "1 nodes"), "message: {bad_child}")
+    let bad_root = instances_error(&scene_doc("{{}}", "4"))
+    assert(mentions(&bad_root, "scene 0 lists node 4"), "message: {bad_root}")
+    let twice = instances_error(&scene_doc("{{'children': [2, 2]}}, {{}}, {{}}", "0"))
+    assert(mentions(&twice, "node 2") && mentions(&twice, "only one parent"), "message: {twice}")
+    let bad_mesh = instances_error(&scene_doc("{{'mesh': 3}}", "0"))
+    assert(mentions(&bad_mesh, "node 0 shows mesh 3"), "message: {bad_mesh}")
+    let gltf = load(&scene_doc("{{}}", "0"))
+    let no_scene = match gltf.instances(5) {
+        fail e => "{e}",
+        _ => @fail("scene 5 doesn't exist"),
+    }
+    assert(mentions(&no_scene, "no scene 5"), "message: {no_scene}")
+}
+
+@test
+fn limits_how_deep_the_nodes_go() {
+    // A chain of 1500 nodes, each the child of the one before.
+    let mut nodes: List<u8> = List::empty()
+    for i in 0..1500 {
+        let text = if i + 1 < 1500 { "{{'children': [{i + 1}]}}," } else { "{{}}" }
+        push_bytes(&mut nodes, text.bytes)
+    }
+    let said = instances_error(&scene_doc(string::from_bytes(nodes.as_slice()), "0"))
+    assert(mentions(&said, "nested more than 1000 deep"), "message: {said}")
+    // 500 is fine.
+    let mut shallow: List<u8> = List::empty()
+    for i in 0..500 {
+        let text = if i + 1 < 500 { "{{'mesh': 0, 'children': [{i + 1}]}}," } else { "{{'mesh': 0}}" }
+        push_bytes(&mut shallow, text.bytes)
+    }
+    let gltf = load(&scene_doc(string::from_bytes(shallow.as_slice()), "0"))
+    let placed = gltf.instances(0) else e => @fail("500 deep: {e}")
+    assert_eq(placed.len, 500, "all of them")
+}
+
+@test
+fn picks_the_default_scene() {
+    let none_given = load(&glb(doc("'scenes': [{{}}, {{}}]"), []))
+    assert_eq(none_given.default_scene() else 99, 0, "the first")
+    let named = load(&glb(doc("'scene': 1, 'scenes': [{{}}, {{}}]"), []))
+    assert_eq(named.default_scene() else 99, 1, "the named one")
+    let past = load(&glb(doc("'scene': 5, 'scenes': [{{}}, {{}}]"), []))
+    assert_eq(past.default_scene() else 99, 0, "a name that isn't a scene")
+    let no_scenes = load(&glb(doc("'nodes': [{{}}]"), []))
+    assert_eq(no_scenes.default_scene() else 99, 99, "no scene at all")
+    assert_eq(named.scene else 99, 1, "the field itself")
+}
+
+fn material_of(json: string) -> Material {
+    let file = glb(doc("'materials': [{json}]"), [])
+    let gltf = load(&file)
+    assert_eq(gltf.material_count(), 1, "one material")
+    let m = gltf.materials.get(0) else @fail("no material")
+    Material {
+        name: Share::share(&m.name),
+        base_color_factor: m.base_color_factor,
+        base_color_texture: m.base_color_texture,
+        metallic_factor: m.metallic_factor,
+        roughness_factor: m.roughness_factor,
+        metallic_roughness_texture: m.metallic_roughness_texture,
+        normal_texture: m.normal_texture,
+        occlusion_texture: m.occlusion_texture,
+        emissive_texture: m.emissive_texture,
+        emissive_factor: m.emissive_factor,
+        emissive_strength: m.emissive_strength,
+        alpha_mode: m.alpha_mode,
+        alpha_cutoff: m.alpha_cutoff,
+        double_sided: m.double_sided,
+        unlit: m.unlit,
+    }
+}
+
+@test
+fn materials_have_the_defaults_of_the_specification() {
+    let m = material_of("{{}}")
+    assert_eq(m.name, "", "no name")
+    assert(m.base_color_factor == vec4(1.0, 1.0, 1.0, 1.0), "white")
+    assert(m.base_color_texture == none && m.metallic_roughness_texture == none, "no textures")
+    assert(m.normal_texture == none && m.occlusion_texture == none && m.emissive_texture == none, "no maps")
+    assert_eq(m.metallic_factor, 1.0, "metallic 1")
+    assert_eq(m.roughness_factor, 1.0, "roughness 1")
+    assert(m.emissive_factor == vec3(0.0, 0.0, 0.0), "no glow")
+    assert_eq(m.emissive_strength, 1.0, "strength 1")
+    assert(m.alpha_mode == AlphaMode::Opaque, "opaque")
+    assert_eq(m.alpha_cutoff, 0.5, "cutoff 0.5")
+    assert(!m.double_sided && !m.unlit, "one side, lit")
+    let made = Material::new()
+    assert(made.base_color_factor == m.base_color_factor && made.metallic_factor == m.metallic_factor, "Material::new is the same")
+    // A material with only a pbrMetallicRoughness of {} has them too.
+    let empty_pbr = material_of("{{'pbrMetallicRoughness': {{}}}}")
+    assert(empty_pbr.base_color_factor == vec4(1.0, 1.0, 1.0, 1.0) && empty_pbr.metallic_factor == 1.0, "empty pbr")
+}
+
+@test
+fn reads_every_field_of_a_material() {
+    let m = material_of("{{
+        'name': 'Brass',
+        'pbrMetallicRoughness': {{
+            'baseColorFactor': [0.8, 0.6, 0.2, 0.5],
+            'baseColorTexture': {{'index': 2, 'texCoord': 1}},
+            'metallicFactor': 0.25,
+            'roughnessFactor': 0.75,
+            'metallicRoughnessTexture': {{'index': 3}}
+        }},
+        'normalTexture': {{'index': 4, 'texCoord': 1, 'scale': 0.5}},
+        'occlusionTexture': {{'index': 5, 'strength': 0.25}},
+        'emissiveTexture': {{'index': 6}},
+        'emissiveFactor': [1, 0.5, 0.25],
+        'alphaMode': 'BLEND',
+        'alphaCutoff': 0.3,
+        'doubleSided': true
+    }}")
+    assert_eq(m.name, "Brass", "name")
+    assert(m.base_color_factor == vec4(0.8, 0.6, 0.2, 0.5), "base colour")
+    let base = m.base_color_texture else @fail("no base colour texture")
+    assert(base.index == 2 && base.tex_coord == 1 && base.transform == none && base.uv_set() == 1, "base colour texture")
+    assert_eq(m.metallic_factor, 0.25, "metallic")
+    assert_eq(m.roughness_factor, 0.75, "roughness")
+    let rough = m.metallic_roughness_texture else @fail("no metallic roughness texture")
+    assert(rough.index == 3 && rough.tex_coord == 0, "metallic roughness texture")
+    let normal = m.normal_texture else @fail("no normal texture")
+    assert(normal.index == 4 && normal.tex_coord == 1 && normal.scale == 0.5, "normal texture")
+    let occlusion = m.occlusion_texture else @fail("no occlusion texture")
+    assert(occlusion.index == 5 && occlusion.tex_coord == 0 && occlusion.strength == 0.25, "occlusion texture")
+    let emissive = m.emissive_texture else @fail("no emissive texture")
+    assert_eq(emissive.index, 6, "emissive texture")
+    assert(m.emissive_factor == vec3(1.0, 0.5, 0.25), "emissive")
+    assert(m.alpha_mode == AlphaMode::Blend, "blend")
+    assert_eq(m.alpha_cutoff, 0.3, "cutoff")
+    assert(m.double_sided, "double sided")
+}
+
+@test
+fn normal_and_occlusion_maps_default_their_amounts() {
+    let m = material_of("{{'normalTexture': {{'index': 0}}, 'occlusionTexture': {{'index': 1}}}}")
+    let normal = m.normal_texture else @fail("no normal texture")
+    let occlusion = m.occlusion_texture else @fail("no occlusion texture")
+    assert(normal.scale == 1.0 && occlusion.strength == 1.0, "1 each")
+}
+
+@test
+fn reads_alpha_modes_and_the_cutoff_of_a_mask() {
+    let mask = material_of("{{'alphaMode': 'MASK', 'alphaCutoff': 0.8}}")
+    assert(mask.alpha_mode == AlphaMode::Mask && mask.alpha_cutoff == 0.8, "mask")
+    let plain_mask = material_of("{{'alphaMode': 'MASK'}}")
+    assert(plain_mask.alpha_mode == AlphaMode::Mask && plain_mask.alpha_cutoff == 0.5, "mask with the default cutoff")
+    let opaque = material_of("{{'alphaMode': 'OPAQUE'}}")
+    assert(opaque.alpha_mode == AlphaMode::Opaque, "opaque")
+    let said = error_of(glb(doc("'materials': [{{'alphaMode': 'SOMETIMES'}}]"), []).as_slice())
+    assert(mentions(&said, "material 0") && mentions(&said, "SOMETIMES"), "message: {said}")
+}
+
+@test
+fn reads_emissive_strength_unlit_and_texture_transform() {
+    let m = material_of("{{
+        'emissiveFactor': [0.5, 0.25, 1],
+        'extensions': {{
+            'KHR_materials_emissive_strength': {{'emissiveStrength': 4}},
+            'KHR_materials_unlit': {{}}
+        }},
+        'pbrMetallicRoughness': {{
+            'baseColorTexture': {{'index': 1, 'texCoord': 0, 'extensions': {{
+                'KHR_texture_transform': {{'offset': [0.5, 0.25], 'rotation': 1.5, 'scale': [2, 3], 'texCoord': 1}}
+            }}}}
+        }},
+        'normalTexture': {{'index': 2, 'extensions': {{'KHR_texture_transform': {{'scale': [4, 4]}}}}}}
+    }}")
+    assert_eq(m.emissive_strength, 4.0, "strength")
+    assert(m.emissive() == vec3(2.0, 1.0, 4.0), "the glow is the factor times the strength")
+    assert(m.unlit, "unlit")
+    let base = m.base_color_texture else @fail("no base colour texture")
+    let t = base.transform else @fail("no transform")
+    assert(t.offset == vec2(0.5, 0.25) && t.rotation == 1.5 && t.scale == vec2(2.0, 3.0), "the transform")
+    assert(t.tex_coord == 1 && base.tex_coord == 0 && base.uv_set() == 1, "the transform's set wins")
+    // Left out, a transform's parts are the identity's.
+    let normal = m.normal_texture else @fail("no normal texture")
+    let n = normal.transform else @fail("no transform on the normal map")
+    assert(n.offset == vec2(0.0, 0.0) && n.rotation == 0.0 && n.scale == vec2(4.0, 4.0) && n.tex_coord == none, "defaults")
+    assert(normal.index == 2 && normal.scale == 1.0, "the rest of the normal texture")
+    // The matrix for a quarter turn of a point (1, 0): to (0, 1).
+    let quarter = TextureTransform { offset: vec2(0.0, 0.0), rotation: 1.5707963, scale: vec2(1.0, 1.0), tex_coord: none }
+    let turned = quarter.matrix() * vec3(1.0, 0.0, 1.0)
+    assert(near(turned.x, 0.0) && near(turned.y, 1.0), "rotates counter-clockwise")
+    let moved = TextureTransform { offset: vec2(0.5, 0.25), rotation: 0.0, scale: vec2(2.0, 2.0), tex_coord: none }.matrix() * vec3(1.0, 1.0, 1.0)
+    assert(near(moved.x, 2.5) && near(moved.y, 2.25), "scales, then moves")
+    assert(TextureTransform::identity().matrix() == Mat3::identity(), "the identity")
+}
+
+@test
+fn reads_textures_samplers_and_images() {
+    let body = "'textures': [{{'source': 1, 'sampler': 0}}, {{'source': 0}}, {{}}],
+        'samplers': [{{'wrapS': 33071, 'wrapT': 33648, 'magFilter': 9728, 'minFilter': 9987}}, {{}}, {{'wrapS': 1, 'magFilter': 3}}],
+        'images': [{{'uri': 'a.png', 'name': 'first'}}, {{'bufferView': 0, 'mimeType': 'image/jpeg'}}]"
+    let gltf = load(&glb(doc(body), []))
+    assert_eq(gltf.texture_count(), 3, "textures")
+    let t0 = gltf.textures.get(0) else @fail("no texture 0")
+    let t1 = gltf.textures.get(1) else @fail("no texture 1")
+    let t2 = gltf.textures.get(2) else @fail("no texture 2")
+    assert(t0.source == 1 && t0.sampler == 0 && t1.source == 0 && t1.sampler == none && t2.source == none, "textures")
+    let s0 = gltf.samplers.get(0) else @fail("no sampler 0")
+    assert(s0.wrap_s == Wrap::ClampToEdge && s0.wrap_t == Wrap::MirroredRepeat, "wraps")
+    assert(s0.mag_filter == Filter::Nearest && s0.min_filter == Filter::LinearMipmapLinear, "filters")
+    assert(s0.wrap_s.value() == 33071 && (s0.min_filter else Filter::Nearest).value() == 9987, "the file's numbers")
+    let s1 = gltf.samplers.get(1) else @fail("no sampler 1")
+    assert(s1.wrap_s == Wrap::Repeat && s1.wrap_t == Wrap::Repeat && s1.mag_filter == none && s1.min_filter == none, "sampler defaults")
+    let s2 = gltf.samplers.get(2) else @fail("no sampler 2")
+    assert(s2.wrap_s == Wrap::Repeat && s2.mag_filter == none, "numbers that aren't the specification's")
+    let i0 = gltf.images.get(0) else @fail("no image 0")
+    let i1 = gltf.images.get(1) else @fail("no image 1")
+    assert(i0.name == "first" && i0.buffer_view == none && i0.mime_type == "", "image 0")
+    assert(i1.buffer_view == 0 && i1.uri == none && i1.mime_type == "image/jpeg", "image 1")
+    let said = error_of(glb(doc("'images': [{{'name': 'nothing'}}]"), []).as_slice())
+    assert(mentions(&said, "image 0") && mentions(&said, "neither"), "message: {said}")
+}
+
+@test
+fn reads_the_parts_of_the_document_a_loader_lists() {
+    let body = "'extensionsUsed': ['KHR_materials_unlit', 'VENDOR_made_up'],
+        'scene': 0, 'scenes': [{{'name': 'S', 'nodes': [0]}}],
+        'nodes': [{{'name': 'N', 'mesh': 0, 'children': [1]}}, {{'name': 'Kid'}}],
+        'meshes': [{{'name': 'M', 'primitives': [
+            {{'attributes': {{'POSITION': 0, 'NORMAL': 1, 'TANGENT': 2, 'TEXCOORD_0': 3, 'TEXCOORD_1': 4, 'COLOR_0': 5}}, 'indices': 6, 'material': 7, 'targets': [{{'POSITION': 8}}]}},
+            {{'attributes': {{}}, 'mode': 6}}]}}],
+        'accessors': [{{'name': 'pos', 'bufferView': 0, 'byteOffset': 4, 'componentType': 5126, 'count': 3, 'type': 'VEC3', 'min': [0, 0, 0], 'max': [1, 2, 3]}}],
+        'bufferViews': [{{'name': 'v', 'buffer': 0, 'byteOffset': 8, 'byteLength': 36, 'byteStride': 12, 'target': 34962}}],
+        'cameras': [{{}}], 'skins': [{{}}], 'animations': [{{}}]"
+    let gltf = Gltf::from_glb(glb(doc(body), []).as_slice()) else e => @fail("{e}")
+    assert(gltf.extensions_used.len == 2 && gltf.node_count() == 2 && gltf.accessor_count() == 1, "counts")
+    assert(gltf.scene == 0 && gltf.scenes.len == 1, "scene")
+    let scene = gltf.scenes.get(0) else @fail("no scene")
+    assert(scene.name == "S" && scene.nodes.len == 1, "the scene")
+    let node = gltf.nodes.get(0) else @fail("no node")
+    assert(node.name == "N" && node.mesh == 0 && node.children.len == 1, "the node")
+    let mesh = gltf.meshes.get(0) else @fail("no mesh")
+    assert(mesh.name == "M" && mesh.primitives.len == 2, "the mesh")
+    let first = mesh.primitives.get(0) else @fail("no primitive")
+    let a = first.attributes
+    assert(a.position == 0 && a.normal == 1 && a.tangent == 2 && a.texcoord_0 == 3 && a.texcoord_1 == 4 && a.color_0 == 5, "the attributes")
+    assert(first.indices == 6 && first.material == 7 && first.mode == PrimitiveMode::Triangles, "the rest of the primitive")
+    let second = mesh.primitives.get(1) else @fail("no primitive 1")
+    assert(second.indices == none && second.material == none && second.mode == PrimitiveMode::TriangleFan, "the second primitive")
+    assert(second.attributes.position == none, "no position")
+    let accessor = gltf.accessors.get(0) else @fail("no accessor")
+    assert(accessor.name == "pos" && accessor.buffer_view == 0 && accessor.byte_offset == 4 && accessor.count == 3, "the accessor")
+    assert(accessor.component_type == ComponentType::F32 && accessor.kind == AccessorKind::Vector3 && !accessor.normalized, "its types")
+    assert(accessor.min.len == 3 && accessor.max.len == 3 && accessor.max[2] == 3.0 && accessor.sparse == none, "its bounds")
+    assert(accessor.component_type.value() == 5126 && accessor.kind.name() == "VEC3", "their names")
+    let view = gltf.buffer_views.get(0) else @fail("no view")
+    assert(view.name == "v" && view.buffer == 0 && view.byte_offset == 8 && view.byte_length == 36, "the view")
+    assert(view.byte_stride == 12 && view.target == 34962, "its stride and target")
+    // A primitive that names accessors that aren't there reads as a failure, naming it.
+    let said = match gltf.positions(first) {
+        fail e => "{e}",
+        _ => @fail("accessor 0 has no buffer"),
+    }
+    assert(mentions(&said, "buffer 0"), "message: {said}")
+    let said2 = match gltf.normals(first) {
+        fail e => "{e}",
+        _ => @fail("accessor 1 isn't there"),
+    }
+    assert(mentions(&said2, "NORMAL") && mentions(&said2, "accessor 1"), "message: {said2}")
+    let said3 = match gltf.positions(second) {
+        fail e => "{e}",
+        _ => @fail("no position"),
+    }
+    assert(mentions(&said3, "no POSITION"), "message: {said3}")
+}
+
+@test
+fn checks_the_attributes_against_each_other_and_their_types() {
+    let mut bin: List<u8> = List::empty()
+    for _ in 0..12 { push_f32(&mut bin, 0.0) }
+    let body = "'meshes': [
+            {{'primitives': [{{'attributes': {{'POSITION': 0, 'NORMAL': 1}}}}]}},
+            {{'primitives': [{{'attributes': {{'POSITION': 0, 'NORMAL': 2}}}}]}},
+            {{'primitives': [{{'attributes': {{'POSITION': 0, 'COLOR_0': 3}}}}]}}],
+        'accessors': [
+            {{'bufferView': 0, 'componentType': 5126, 'count': 3, 'type': 'VEC3'}},
+            {{'bufferView': 0, 'componentType': 5126, 'count': 2, 'type': 'VEC3'}},
+            {{'bufferView': 0, 'componentType': 5126, 'count': 3, 'type': 'VEC2'}},
+            {{'bufferView': 0, 'componentType': 5126, 'count': 3, 'type': 'SCALAR'}}],
+        'bufferViews': [{{'buffer': 0, 'byteLength': 48}}]"
+    let gltf = load(&glb(doc_bin(body, bin.len), bin.as_slice()))
+    let a = gltf.meshes.get(0) else @fail("no mesh")
+    let b = gltf.meshes.get(1) else @fail("no mesh")
+    let c = gltf.meshes.get(2) else @fail("no mesh")
+    let pa = a.primitives.get(0) else @fail("no primitive")
+    let pb = b.primitives.get(0) else @fail("no primitive")
+    let pc = c.primitives.get(0) else @fail("no primitive")
+    let said = match gltf.normals(pa) {
+        fail e => "{e}",
+        _ => @fail("2 normals for 3 vertices"),
+    }
+    assert(mentions(&said, "accessor 1") && mentions(&said, "2 elements") && mentions(&said, "3 vertices"), "message: {said}")
+    let said2 = match gltf.normals(pb) {
+        fail e => "{e}",
+        _ => @fail("VEC2 normals"),
+    }
+    assert(mentions(&said2, "VEC2") && mentions(&said2, "VEC3"), "message: {said2}")
+    let said3 = match gltf.colors(pc) {
+        fail e => "{e}",
+        _ => @fail("scalar colours"),
+    }
+    assert(mentions(&said3, "COLOR_0") && mentions(&said3, "SCALAR"), "message: {said3}")
+}
+
+fn error_of_json(json: string) -> string {
+    let file = glb(json, [])
+    error_of(file.as_slice())
+}
+
+@test
+fn refuses_what_is_not_version_2() {
+    let one = error_of_json("{{'asset': {{'version': '1.0'}}}}")
+    assert(mentions(&one, "version 1.0") && mentions(&one, "only 2.x"), "message: {one}")
+    let three = error_of_json("{{'asset': {{'version': '3.1'}}}}")
+    assert(mentions(&three, "version 3.1"), "message: {three}")
+    let none_given = error_of_json("{{'asset': {{}}}}")
+    assert(mentions(&none_given, "asset.version"), "message: {none_given}")
+    let no_asset = error_of_json("{{'scenes': []}}")
+    assert(mentions(&no_asset, "no `asset`"), "message: {no_asset}")
+    let odd = error_of_json("{{'asset': {{'version': 'two'}}}}")
+    assert(mentions(&odd, "`two`"), "message: {odd}")
+    let newer = error_of_json("{{'asset': {{'version': '2.0', 'minVersion': '2.1'}}}}")
+    assert(mentions(&newer, "2.1"), "message: {newer}")
+    let array = error_of_json("[1]")
+    assert(mentions(&array, "array"), "message: {array}")
+    // 2.0, 2.1 and a minimum of 2.0 are all fine.
+    let ok = load(&glb("{{'asset': {{'version': '2.1', 'minVersion': '2.0', 'generator': 'a test'}}}}", []))
+    assert(ok.version == "2.1" && ok.generator == "a test", "2.1 is read")
+}
+
+@test
+fn refuses_a_required_extension_it_does_not_have_and_names_it() {
+    let said = error_of_json("{{'asset': {{'version': '2.0'}}, 'extensionsRequired': ['KHR_materials_unlit', 'KHR_draco_mesh_compression']}}")
+    assert(mentions(&said, "KHR_draco_mesh_compression") && mentions(&said, "requires"), "message: {said}")
+    assert(mentions(&said, "KHR_texture_transform"), "it says which it knows: {said}")
+    // The ones it has can be required, and any can be only used.
+    let ok = load(&glb("{{'asset': {{'version': '2.0'}}, 'extensionsRequired': ['KHR_materials_emissive_strength', 'KHR_materials_unlit', 'KHR_mesh_quantization', 'KHR_texture_transform'], 'extensionsUsed': ['KHR_draco_mesh_compression']}}", []))
+    assert(ok.extensions_used.len == 1, "the used one is listed")
+    assert(Gltf::understands(&"KHR_texture_transform") && !Gltf::understands(&"KHR_draco_mesh_compression"), "understands")
+}
+
+@test
+fn refuses_what_is_not_a_glb() {
+    let good = triangle_glb()
+    let mut bad_magic = triangle_glb()
+    poke(&mut bad_magic, 0, 71)
+    let said = error_of(bad_magic.as_slice())
+    assert(mentions(&said, "doesn't start with `glTF`") && mentions(&said, "byte 0"), "message: {said}")
+    let mut one = triangle_glb()
+    poke(&mut one, 4, 1)
+    let said2 = error_of(one.as_slice())
+    assert(mentions(&said2, "version 1") && mentions(&said2, "byte 4"), "message: {said2}")
+    let short = error_of(good.as_slice().slice(0..5) else [])
+    assert(mentions(&short, "cut short at byte 5") && mentions(&short, "12-byte header"), "message: {short}")
+    let empty = error_of([])
+    assert(mentions(&empty, "cut short at byte 0"), "message: {empty}")
+    // A header that says it is longer than the bytes given.
+    let cut = error_of(good.as_slice().slice(0..good.len - 10) else [])
+    assert(mentions(&cut, "cut short at byte {good.len - 10}") && mentions(&cut, "{good.len} bytes long"), "message: {cut}")
+    // A header that says it's shorter than itself.
+    let mut tiny = triangle_glb()
+    poke(&mut tiny, 8, 8)
+    poke(&mut tiny, 9, 0)
+    poke(&mut tiny, 10, 0)
+    poke(&mut tiny, 11, 0)
+    assert(mentions(&error_of(tiny.as_slice()), "less than its own header"), "tiny")
+}
+
+@test
+fn checks_the_chunks_of_a_glb() {
+    // A chunk that says it is longer than what's left: the JSON's length is at byte 12.
+    let mut long_chunk = triangle_glb()
+    poke(&mut long_chunk, 13, 255)
+    let said = error_of(long_chunk.as_slice())
+    assert(mentions(&said, "chunk at byte 12") && mentions(&said, "ends at byte {long_chunk.len}"), "message: {said}")
+    // Cut off in the middle of a chunk header: the length in the header is of a file that goes on.
+    let mut header_only: List<u8> = List::empty()
+    push_u32(&mut header_only, 0x46546C67)
+    push_u32(&mut header_only, 2)
+    push_u32(&mut header_only, 17)
+    push_bytes(&mut header_only, [1, 2, 3, 4, 5])
+    let said2 = error_of(header_only.as_slice())
+    assert(mentions(&said2, "chunk header") && mentions(&said2, "byte 12"), "message: {said2}")
+    // Only a header: no JSON chunk.
+    let mut nothing: List<u8> = List::empty()
+    push_u32(&mut nothing, 0x46546C67)
+    push_u32(&mut nothing, 2)
+    push_u32(&mut nothing, 12)
+    assert(mentions(&error_of(nothing.as_slice()), "no JSON chunk"), "no chunks")
+    // A BIN chunk first.
+    let mut bin_first: List<u8> = List::empty()
+    let mut body: List<u8> = List::empty()
+    push_chunk(&mut body, 0x004E4942, [1, 2, 3, 4], 0)
+    push_chunk(&mut body, 0x4E4F534A, "{{}}".bytes, 32)
+    push_u32(&mut bin_first, 0x46546C67)
+    push_u32(&mut bin_first, 2)
+    push_u32(&mut bin_first, (12 + body.len) as u32)
+    push_bytes(&mut bin_first, body.as_slice())
+    assert(mentions(&error_of(bin_first.as_slice()), "first chunk (byte 12) isn't JSON"), "BIN first")
+    // Two JSON chunks.
+    let mut twice: List<u8> = List::empty()
+    let mut both: List<u8> = List::empty()
+    push_chunk(&mut both, 0x4E4F534A, "{{}}".bytes, 32)
+    push_chunk(&mut both, 0x4E4F534A, "{{}}".bytes, 32)
+    push_u32(&mut twice, 0x46546C67)
+    push_u32(&mut twice, 2)
+    push_u32(&mut twice, (12 + both.len) as u32)
+    push_bytes(&mut twice, both.as_slice())
+    assert(mentions(&error_of(twice.as_slice()), "second JSON chunk"), "two JSONs")
+    // A chunk that isn't padded to 4, with another after it.
+    let mut unpadded: List<u8> = List::empty()
+    push_u32(&mut unpadded, 0x46546C67)
+    push_u32(&mut unpadded, 2)
+    push_u32(&mut unpadded, 12 + 8 + 5 + 3 + 8 + 4)
+    push_u32(&mut unpadded, 5)
+    push_u32(&mut unpadded, 0x4E4F534A)
+    push_bytes(&mut unpadded, "{{}}   ".bytes)
+    push_bytes(&mut unpadded, [32, 32, 32])
+    push_u32(&mut unpadded, 4)
+    push_u32(&mut unpadded, 0x004E4942)
+    push_bytes(&mut unpadded, [1, 2, 3, 4])
+    assert(mentions(&error_of(unpadded.as_slice()), "not a multiple of 4"), "unpadded")
+}
+
+@test
+fn skips_chunks_it_does_not_know_and_reports_the_json_as_an_offset_error() {
+    let mut body: List<u8> = List::empty()
+    let json = quoted(doc("'scenes': [{{'name': 'seen'}}]"))
+    push_chunk(&mut body, 0x4E4F534A, json.bytes, 32)
+    push_chunk(&mut body, 0x12345678, [9, 9, 9, 9, 9, 9, 9, 9], 0)
+    push_chunk(&mut body, 0x004E4942, [1, 2, 3, 4], 0)
+    let mut file: List<u8> = List::empty()
+    push_u32(&mut file, 0x46546C67)
+    push_u32(&mut file, 2)
+    push_u32(&mut file, (12 + body.len) as u32)
+    push_bytes(&mut file, body.as_slice())
+    let gltf = load(&file)
+    let scene = gltf.scenes.get(0) else @fail("no scene")
+    assert_eq(scene.name, "seen", "the scene")
+    // JSON that isn't.
+    let broken = error_of(glb("{{'asset': ", []).as_slice())
+    assert(mentions(&broken, "JSON chunk") && mentions(&broken, "byte"), "message: {broken}")
+    // A last chunk left without its padding is read.
+    let mut tight: List<u8> = List::empty()
+    let text = @quoted("{{'asset': {{'version': '2.0'}}}}")
+    push_u32(&mut tight, 0x46546C67)
+    push_u32(&mut tight, 2)
+    push_u32(&mut tight, (20 + text.len) as u32)
+    push_u32(&mut tight, text.len as u32)
+    push_u32(&mut tight, 0x4E4F534A)
+    push_bytes(&mut tight, text.bytes)
+    let read_tight = Gltf::from_glb(tight.as_slice()) else e => @fail("unpadded last chunk: {e}")
+    assert_eq(read_tight.node_count(), 0, "read")
+}
+
+@test
+fn reads_a_glb_that_is_part_of_a_bigger_buffer() {
+    let file = triangle_glb()
+    let mut big: List<u8> = List::empty()
+    for _ in 0..7 { big.push(0xAA) }
+    push_bytes(&mut big, file.as_slice())
+    for _ in 0..5 { big.push(0xBB) }
+    let part = big.as_slice().slice(7..7 + file.len) else []
+    let gltf = Gltf::from_glb(part) else e => @fail("{e}")
+    let primitive = first_primitive(&gltf)
+    let positions = gltf.positions(&primitive) else e => @fail("positions: {e}")
+    assert(positions.len == 3 && at3(&positions, 1).x == 1.0, "positions")
+    // Bytes after the glb's own length are ignored, but offsets in errors count from the slice.
+    let after = big.as_slice().slice(7..big.len) else []
+    let read_after = Gltf::from_glb(after) else e => @fail("{e}")
+    assert_eq(read_after.node_count(), 1, "with bytes after it")
+    let mut bad = big.as_slice().slice(7..big.len) else []
+    let said = error_of(bad.slice(0..bad.len - 20) else [])
+    assert(mentions(&said, "cut short"), "message: {said}")
+}
+
+fn base64_table() -> string = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+/// `bytes` as base64, with padding.
+fn base64_encode(bytes: &[u8]) -> string {
+    let mut out: List<u8> = List::empty()
+    let mut i: usize = 0
+    while i < bytes.len {
+        let a = (bytes.get(i) else 0) as u32
+        let b = (bytes.get(i + 1) else 0) as u32
+        let c = (bytes.get(i + 2) else 0) as u32
+        let group = (a << 16) | (b << 8) | c
+        out.push(base64_table().bytes.get(((group >> 18) & 63) as usize) else 63)
+        out.push(base64_table().bytes.get(((group >> 12) & 63) as usize) else 63)
+        out.push(if i + 1 < bytes.len { base64_table().bytes.get(((group >> 6) & 63) as usize) else 63 } else { 61 })
+        out.push(if i + 2 < bytes.len { base64_table().bytes.get((group & 63) as usize) else 63 } else { 61 })
+        i += 3
+    }
+    string::from_bytes(out.as_slice())
+}
+
+fn decoded(text: string) -> string {
+    let what = "test"
+    let bytes = base64_decode(text.bytes, &what) else e => @fail("{text}: {e}")
+    string::from_bytes(bytes.as_slice())
+}
+
+fn base64_error(text: string) -> string {
+    let what = "test"
+    match base64_decode(text.bytes, &what) {
+        fail e => "{e}",
+        _ => @fail("{text} should not decode"),
+    }
+}
+
+@test
+fn decodes_base64_with_or_without_padding_and_nothing_illegal() {
+    assert_eq(decoded("TWFu"), "Man", "no padding needed")
+    assert_eq(decoded("TWE="), "Ma", "one pad")
+    assert_eq(decoded("TQ=="), "M", "two pads")
+    assert_eq(decoded("TWE"), "Ma", "left off, 3 digits")
+    assert_eq(decoded("TQ"), "M", "left off, 2 digits")
+    assert_eq(decoded(""), "", "empty")
+    assert_eq(decoded("SGVsbG8sIHdvcmxkIQ=="), "Hello, world!", "a sentence")
+    // All 64 digits, and every byte value, round trip.
+    let mut every: List<u8> = List::empty()
+    for i in 0..256 { every.push(i as u8) }
+    let text = base64_encode(every.as_slice())
+    let again = base64_decode(text.bytes, &"every byte") else e => @fail("{e}")
+    assert_eq(again.len, 256, "256 bytes back")
+    for i in 0..256 { assert_eq(atb(&again, i), i as u8, "byte {i}") }
+    let said = base64_error("TW Fu")
+    assert(mentions(&said, "isn't a digit (32) at byte 2"), "space: {said}")
+    assert(mentions(&base64_error("TW-u"), "(45)") && mentions(&base64_error("TW_u"), "(95)"), "the url-safe digits")
+    assert(mentions(&base64_error("TWFu\n"), "(10)"), "a newline")
+    assert(mentions(&base64_error("T"), "cut short"), "one digit")
+    assert(mentions(&base64_error("TWFuT"), "cut short"), "five digits")
+    assert(mentions(&base64_error("TQ=A"), "after its padding"), "a digit after a pad")
+    assert(mentions(&base64_error("TWE=="), "padding"), "too much padding")
+    assert(mentions(&base64_error("TWFu="), "padding"), "padding that isn't needed")
+    assert(mentions(&base64_error("TQ="), "padding"), "too little padding")
+}
+
+/// A 2 by 2 PNG: red, green at half alpha, blue, and a clear pixel (from libs/image).
+fn rgba_png() -> [u8; 164] {
+    [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 2, 2, 3, 0, 0, 0, 15, 216, 229, 183, 0, 0, 0, 32, 99, 72, 82, 77, 0, 0, 122, 38, 0, 0, 128, 132, 0, 0, 250, 0, 0, 0, 128, 232, 0, 0, 117, 48, 0, 0, 234, 96, 0, 0, 58, 152, 0, 0, 23, 112, 156, 186, 81, 60, 0, 0, 0, 12, 80, 76, 84, 69, 255, 255, 255, 0, 255, 0, 255, 0, 0, 0, 0, 255, 23, 1, 64, 234, 0, 0, 0, 2, 116, 82, 78, 83, 0, 128, 155, 43, 78, 24, 0, 0, 0, 1, 98, 75, 71, 68, 0, 136, 5, 29, 72, 0, 0, 0, 12, 73, 68, 65, 84, 8, 215, 99, 152, 192, 112, 0, 0, 2, 116, 1, 81, 75, 1, 253, 164, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]
+}
+
+/// The pixels of the 2 by 2 picture, as bytes: failing the test if they aren't the PNG's.
+fn check_png_pixels(picture: &image::Image) {
+    assert(picture.width == 2 && picture.height == 2, "2 by 2")
+    let px = picture.bytes()
+    assert_eq(px.len, 16, "four bytes a pixel")
+    let want = [255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 255]
+    for i in 0..want.len {
+        assert_eq(px.get(i) else 7, want.get(i) else 8, "byte {i}")
+    }
+    assert_eq(px.get(15) else 7, 0, "the last pixel is clear")
+}
+
+@test
+fn decodes_a_picture_from_the_bin_chunk() {
+    let png = rgba_png()
+    let mut bin: List<u8> = List::empty()
+    for _ in 0..8 { bin.push(0) }
+    push_bytes(&mut bin, &png)
+    let body = "'images': [{{'bufferView': 0, 'mimeType': 'image/png'}}, {{'bufferView': 1}}],
+        'textures': [{{'source': 0}}],
+        'bufferViews': [
+            {{'buffer': 0, 'byteOffset': 8, 'byteLength': {png.len}}},
+            {{'buffer': 0, 'byteOffset': 0, 'byteLength': 8}}]"
+    let gltf = load(&glb(doc_bin(body, bin.len), bin.as_slice()))
+    assert_eq(gltf.image_count(), 2, "two images")
+    let picture = gltf.image(0) else e => @fail("image 0: {e}")
+    check_png_pixels(&picture)
+    // Bytes that aren't a picture say which image.
+    let said = match gltf.image(1) {
+        fail e => "{e}",
+        _ => @fail("zeros are no picture"),
+    }
+    assert(mentions(&said, "image 1") && mentions(&said, "bufferView 1"), "message: {said}")
+    let said2 = match gltf.image(5) {
+        fail e => "{e}",
+        _ => @fail("no image 5"),
+    }
+    assert(mentions(&said2, "no image 5") && mentions(&said2, "2"), "message: {said2}")
+}
+
+@test
+fn reads_data_uris_for_buffers_and_images() {
+    let bin = triangle_bin()
+    let png = rgba_png()
+    let buffer_uri = "data:application/octet-stream;base64,{base64_encode(bin.as_slice())}"
+    let image_uri = "data:image/png;base64,{base64_encode(&png)}"
+    let json = quoted("{{'asset': {{'version': '2.0'}}, {triangle_body()}, 'buffers': [{{'byteLength': {bin.len}, 'uri': '{buffer_uri}'}}],
+        'images': [{{'uri': '{image_uri}'}}]}}")
+    let gltf = Gltf::from_gltf(json.bytes) else e => @fail("{e}")
+    let primitive = first_primitive(&gltf)
+    let positions = gltf.positions(&primitive) else e => @fail("positions: {e}")
+    assert(positions.len == 3 && at3(&positions, 2).y == 1.0, "positions from a data URI")
+    let indices = gltf.indices(&primitive) else e => @fail("indices: {e}")
+    check_indices(&indices, [0, 1, 2], "indices")
+    let picture = gltf.image(0) else e => @fail("image: {e}")
+    check_png_pixels(&picture)
+    // A glb can have them too.
+    let in_glb = Gltf::from_glb(glb(json, []).as_slice()) else e => @fail("{e}")
+    let again = in_glb.positions(&first_primitive(&in_glb)) else e => @fail("{e}")
+    assert_eq(again.len, 3, "from a glb")
+}
+
+@test
+fn says_what_is_wrong_with_a_data_uri() {
+    let not_base64 = @quoted("{{'asset': {{'version': '2.0'}}, 'buffers': [{{'byteLength': 3, 'uri': 'data:text/plain,abc'}}]}}")
+    let said = match Gltf::from_gltf(not_base64.bytes) {
+        fail e => "{e}",
+        _ => @fail("not base64"),
+    }
+    assert(mentions(&said, "buffer 0") && mentions(&said, "base64"), "message: {said}")
+    let no_comma = @quoted("{{'asset': {{'version': '2.0'}}, 'buffers': [{{'byteLength': 3, 'uri': 'data:abc'}}]}}")
+    let said2 = match Gltf::from_gltf(no_comma.bytes) {
+        fail e => "{e}",
+        _ => @fail("no comma"),
+    }
+    assert(mentions(&said2, "buffer 0") && mentions(&said2, "`,`"), "message: {said2}")
+    let bad_digit = @quoted("{{'asset': {{'version': '2.0'}}, 'buffers': [{{'byteLength': 3, 'uri': 'data:;base64,AB!D'}}]}}")
+    let said3 = match Gltf::from_gltf(bad_digit.bytes) {
+        fail e => "{e}",
+        _ => @fail("bad digit"),
+    }
+    assert(mentions(&said3, "buffer 0") && mentions(&said3, "(33)"), "message: {said3}")
+    let too_short = @quoted("{{'asset': {{'version': '2.0'}}, 'buffers': [{{'byteLength': 9, 'uri': 'data:;base64,AAAA'}}]}}")
+    let said4 = match Gltf::from_gltf(too_short.bytes) {
+        fail e => "{e}",
+        _ => @fail("short"),
+    }
+    assert(mentions(&said4, "buffer 0") && mentions(&said4, "9 bytes") && mentions(&said4, "has 3"), "message: {said4}")
+}
+
+@test
+fn a_buffer_needs_its_bin_chunk_or_its_uri() {
+    let no_bin = error_of(glb(doc_bin("'scenes': []", 8), []).as_slice())
+    assert(mentions(&no_bin, "buffer 0") && mentions(&no_bin, "no BIN chunk"), "message: {no_bin}")
+    let too_long = error_of(glb(doc_bin("'scenes': []", 100), [1, 2, 3, 4]).as_slice())
+    assert(mentions(&too_long, "buffer 0") && mentions(&too_long, "100 bytes") && mentions(&too_long, "has 4"), "message: {too_long}")
+    let second = error_of(glb("{{'asset': {{'version': '2.0'}}, 'buffers': [{{'byteLength': 4}}, {{'byteLength': 4}}]}}", [1, 2, 3, 4]).as_slice())
+    assert(mentions(&second, "buffer 1") && mentions(&second, "only buffer 0"), "message: {second}")
+    let file = error_of(glb("{{'asset': {{'version': '2.0'}}, 'buffers': [{{'byteLength': 4, 'uri': 'a.bin'}}]}}", []).as_slice())
+    assert(mentions(&file, "buffer 0") && mentions(&file, "a.bin") && mentions(&file, "Gltf::load"), "message: {file}")
+}
+
+/// The folder to make files in, with a slash at the end: `$TMPDIR` or `/tmp`.
+fn temp_dir() -> string {
+    let tmp: string? = io::get_env("TMPDIR")
+    let base = tmp else "/tmp"
+    if base.len > 0 && (base.get(base.len - 1) else 0) == 47 { base } else { base + "/" }
+}
+
+/// What each of this test run's files is called, before its own name: the process makes it unique.
+fn temp_name() -> string = "gltf-test-{c::getpid()}-"
+
+fn write_file(path: &string, bytes: &[u8]) {
+    io::File::write(Share::share(path), string::from_bytes(bytes)) else e => @fail("writing {path}: {e}")
+}
+
+fn remove_file(path: &string) {
+    c::unlink(path.c_str)
+}
+
+@test
+fn loads_a_gltf_with_files_beside_it() {
+    let dir = temp_dir()
+    let name = temp_name()
+    let bin = triangle_bin()
+    let png = rgba_png()
+    let bin_path = "{dir}{name}my data.bin"
+    let png_path = "{dir}{name}pic.png"
+    let model_path = "{dir}{name}model.gltf"
+    write_file(&bin_path, bin.as_slice())
+    write_file(&png_path, &png)
+    // The space in the buffer's file name is `%20` in its URI.
+    let json = quoted("{{'asset': {{'version': '2.0'}}, {triangle_body()},
+        'buffers': [{{'byteLength': {bin.len}, 'uri': '{name}my%20data.bin'}}],
+        'images': [{{'uri': '{name}pic.png'}}]}}")
+    write_file(&model_path, json.bytes)
+    let loaded = Gltf::load(Share::share(&model_path))
+    remove_file(&bin_path)
+    remove_file(&png_path)
+    remove_file(&model_path)
+    let gltf = loaded else e => @fail("{e}")
+    let primitive = first_primitive(&gltf)
+    let positions = gltf.positions(&primitive) else e => @fail("positions: {e}")
+    assert(positions.len == 3 && at3(&positions, 1).x == 1.0 && at3(&positions, 2).y == 1.0, "positions from the .bin")
+    // The picture isn't read until it's asked for; the file's gone, so it's an error naming it.
+    let said = match gltf.image(0) {
+        fail e => "{e}",
+        _ => @fail("the picture's file was removed"),
+    }
+    assert(mentions(&said, "image 0") && mentions(&said, "pic.png"), "message: {said}")
+}
+
+@test
+fn reads_a_picture_from_a_file_beside_the_model() {
+    let dir = temp_dir()
+    let name = temp_name()
+    let png = rgba_png()
+    let png_path = "{dir}{name}my pic.png"
+    let model_path = "{dir}{name}pictures.gltf"
+    write_file(&png_path, &png)
+    let json = quoted("{{'asset': {{'version': '2.0'}}, 'images': [{{'uri': '{name}my%20pic.png'}}]}}")
+    write_file(&model_path, json.bytes)
+    let loaded = Gltf::load(Share::share(&model_path))
+    let gltf = loaded else e => @fail("{e}")
+    let picture = gltf.image(0)
+    remove_file(&png_path)
+    remove_file(&model_path)
+    let decoded = picture else e => @fail("the picture: {e}")
+    check_png_pixels(&decoded)
+}
+
+@test
+fn loads_a_glb_file_and_the_files_it_names() {
+    let dir = temp_dir()
+    let name = temp_name()
+    let png = rgba_png()
+    let bin = triangle_bin()
+    let glb_path = "{dir}{name}model.glb"
+    let png_path = "{dir}{name}outside.png"
+    // The picture is a file beside the glb, the triangle is in its BIN chunk.
+    let body = "{triangle_body()}, 'images': [{{'uri': '{name}outside.png'}}]"
+    write_file(&glb_path, glb(doc_bin(body, bin.len), bin.as_slice()).as_slice())
+    write_file(&png_path, &png)
+    let loaded = Gltf::load(Share::share(&glb_path))
+    let gltf = loaded else e => @fail("{e}")
+    let picture = gltf.image(0)
+    remove_file(&glb_path)
+    remove_file(&png_path)
+    let decoded = picture else e => @fail("the picture: {e}")
+    check_png_pixels(&decoded)
+    let positions = gltf.positions(&first_primitive(&gltf)) else e => @fail("positions: {e}")
+    assert_eq(positions.len, 3, "from the BIN chunk")
+    // From memory, the same glb can't reach the file.
+    let from_memory = Gltf::from_glb(glb(doc_bin(body, bin.len), bin.as_slice()).as_slice()) else e => @fail("{e}")
+    let said = match from_memory.image(0) {
+        fail e => "{e}",
+        _ => @fail("no folder to look in"),
+    }
+    assert(mentions(&said, "Gltf::load"), "message: {said}")
+}
+
+@test
+fn load_says_when_there_is_no_file() {
+    let path = "{temp_dir()}{temp_name()}missing.glb"
+    let said = match Gltf::load(Share::share(&path)) {
+        fail e => "{e}",
+        _ => @fail("there is no such file"),
+    }
+    assert(mentions(&said, "missing.glb") && mentions(&said, "no such file"), "message: {said}")
+}
+
+/// What loading a `.gltf` whose one buffer is the file `uri` says, and what its picture of `uri` does.
+fn uri_errors(uri: string) -> string {
+    let dir = temp_dir()
+    let name = temp_name()
+    let model_path = "{dir}{name}uri.gltf"
+    let json = quoted("{{'asset': {{'version': '2.0'}}, 'buffers': [{{'byteLength': 4, 'uri': '{uri}'}}]}}")
+    write_file(&model_path, json.bytes)
+    let loaded = Gltf::load(Share::share(&model_path))
+    let buffer_said = match loaded {
+        fail e => "{e}",
+        _ => "",
+    }
+    let pictures = quoted("{{'asset': {{'version': '2.0'}}, 'images': [{{'uri': '{uri}'}}]}}")
+    write_file(&model_path, pictures.bytes)
+    let again = Gltf::load(Share::share(&model_path))
+    remove_file(&model_path)
+    let gltf = again else e => @fail("{e}")
+    let image_said = match gltf.image(0) {
+        fail e => "{e}",
+        _ => "",
+    }
+    "{buffer_said} // {image_said}"
+}
+
+@test
+fn refuses_uris_that_leave_the_models_folder() {
+    let parent = uri_errors("../secret.bin")
+    assert(mentions(&parent, "has `..`") && mentions(&parent, "buffer 0") && mentions(&parent, "image 0"), "parent: {parent}")
+    let encoded = uri_errors("%2e%2e/secret.bin")
+    assert(mentions(&encoded, "has `..`"), "encoded: {encoded}")
+    let inside = uri_errors("a/../b.bin")
+    assert(mentions(&inside, "has `..`"), "even one that stays inside: {inside}")
+    let absolute = uri_errors("/etc/passwd")
+    assert(mentions(&absolute, "absolute path") && mentions(&absolute, "buffer 0") && mentions(&absolute, "image 0"), "absolute: {absolute}")
+    let scheme = uri_errors("http://example.com/a.bin")
+    assert(mentions(&scheme, "colon") && mentions(&scheme, "buffer 0") && mentions(&scheme, "image 0"), "scheme: {scheme}")
+    let drive = uri_errors("C:/a.bin")
+    assert(mentions(&drive, "colon"), "drive: {drive}")
+    let backslash = uri_errors("a\\\\b.bin")
+    assert(mentions(&backslash, "backslash"), "backslash: {backslash}")
+    let zero = uri_errors("a%00b.bin")
+    assert(mentions(&zero, "zero byte"), "zero: {zero}")
+    let bad_escape = uri_errors("a%zzb.bin")
+    assert(mentions(&bad_escape, "hexadecimal"), "escape: {bad_escape}")
+    let cut_escape = uri_errors("ab%2")
+    assert(mentions(&cut_escape, "ends inside"), "cut escape: {cut_escape}")
+    let empty = uri_errors("")
+    assert(mentions(&empty, "URI is empty"), "empty: {empty}")
+}
+
+fn resolved(folder: string, uri: string) -> string {
+    resolve(&folder, &uri, &"test") else e => @fail("{uri}: {e}")
+}
+
+@test
+fn works_out_file_paths_and_folders() {
+    assert_eq(resolved("dir/", "a.bin"), "dir/a.bin", "plain")
+    assert_eq(resolved("dir/", "a%20b.bin"), "dir/a b.bin", "a space")
+    assert_eq(resolved("", "sub/a%2Fb.bin"), "sub/a/b.bin", "an encoded slash is a slash")
+    assert_eq(resolved("/x/", "caf%C3%A9.png"), "/x/caf\u{e9}.png", "utf-8")
+    assert_eq(resolved("/x/", "a..b/..c/d..png"), "/x/a..b/..c/d..png", "dots in names are fine")
+    assert_eq(resolved("/x/", "./a.bin"), "/x/./a.bin", "this folder")
+    assert_eq(folder_of(&"a/b/c.gltf") else string::from("?"), "a/b/", "a path")
+    assert_eq(folder_of(&"c.gltf") else string::from("?"), "", "no folder")
+    assert_eq(folder_of(&"/c.glb") else string::from("?"), "/", "the root")
+    assert_eq(folder_of(&"a\\b\\c.glb") else string::from("?"), "a\\b\\", "windows")
+}
+
+/// Asks a model for everything it has, ignoring what fails: reading nothing out of bounds is the test.
+fn exercise(gltf: &Gltf) {
+    for mesh in &gltf.meshes {
+        for primitive in &mesh.primitives {
+            match gltf.positions(&primitive) { fail e => {}, _ => {} }
+            match gltf.normals(&primitive) { fail e => {}, _ => {} }
+            match gltf.tangents(&primitive) { fail e => {}, _ => {} }
+            match gltf.uvs(&primitive, 0) { fail e => {}, _ => {} }
+            match gltf.uvs(&primitive, 1) { fail e => {}, _ => {} }
+            match gltf.colors(&primitive) { fail e => {}, _ => {} }
+            match gltf.indices(&primitive) { fail e => {}, _ => {} }
+            gltf.triangle_count(&primitive)
+        }
+    }
+    for i in 0..gltf.accessor_count() {
+        match gltf.accessor_numbers(i) { fail e => {}, _ => {} }
+    }
+    for i in 0..gltf.scenes.len {
+        match gltf.instances(i) { fail e => {}, _ => {} }
+    }
+    for i in 0..gltf.image_count() {
+        match gltf.image(i) { fail e => {}, _ => {} }
+    }
+}
+
+fn damage_and_read(file: &List<u8>) {
+    // Every prefix of the file.
+    for n in 0..file.len {
+        let part = file.as_slice().slice(0..n) else []
+        match Gltf::from_glb(part) {
+            fail e => {},
+            gltf => exercise(&gltf),
+        }
+    }
+    // Every byte made something else, three ways.
+    for at in 0..file.len {
+        for change in [0xFF, 0x00, 0x20] {
+            let mut copy: List<u8> = List::with_capacity(file.len)
+            for i in 0..file.len {
+                let b = atb(file, i)
+                copy.push(if i == at { b ^ change } else { b })
+            }
+            match Gltf::from_glb(copy.as_slice()) {
+                fail e => {},
+                gltf => exercise(&gltf),
+            }
+        }
+    }
+}
+
+@test
+fn survives_damaged_files() {
+    damage_and_read(&triangle_glb())
+    damage_and_read(&sparse_glb(3))
+    damage_and_read(&quantized_glb())
+    damage_and_read(&interleaved_glb(20, 3))
+    damage_and_read(&indexed_glb(5123, [0, 1, 2, 3, 4], 5, 5))
+    let png = rgba_png()
+    let mut bin: List<u8> = List::empty()
+    push_bytes(&mut bin, &png)
+    let body = "'images': [{{'bufferView': 0}}], 'bufferViews': [{{'buffer': 0, 'byteLength': {png.len}}}]"
+    damage_and_read(&glb(doc_bin(body, bin.len), bin.as_slice()))
+}

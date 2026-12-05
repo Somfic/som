@@ -1,0 +1,2079 @@
+//! glTF 2.0 models, as a program is handed them: a `.glb` (binary) or a `.gltf` (JSON, with its
+//! data in files beside it or inside it) is read into a `Gltf`, which keeps the document as it
+//! was written (scenes, nodes, meshes, materials, textures, accessors) and the bytes it points
+//! into, and gives out what a renderer asks for: the vertices of a primitive as vectors, its
+//! triangles as indices, a texture's picture, and each mesh placed in the world.
+//!
+//! ```
+//! use gltf from "../../libs/gltf"
+//! let model = gltf::Gltf::load("helmet.glb")?
+//! let scene = model.default_scene() else fail "the file has no scene"
+//! let placed = model.instances(scene)?
+//! for item in &placed {
+//!     let mesh = model.meshes.get(item.mesh) else continue
+//!     for primitive in &mesh.primitives {
+//!         let positions = model.positions(&primitive)?      // List<Vec3>
+//!         let indices = model.indices(&primitive)?          // List<u32>, a triangle list
+//!         let slot = primitive.material
+//!         if slot {
+//!             let material = model.materials.get(slot) else continue
+//!             println("{material.name}: {material.metallic_factor}")
+//!         }
+//!         // item.world * vec4(position, 1.0) is where each point is.
+//!     }
+//! }
+//! let picture = model.image(0)?                             // image::Image, 8-bit RGBA
+//! ```
+//! ```
+//!
+//! What it reads, and what it doesn't:
+//!
+//! - Extensions it understands (`Gltf::understands`, kept in `SUPPORTED_EXTENSIONS`):
+//!   `KHR_materials_emissive_strength` (`Material::emissive` multiplies it in),
+//!   `KHR_materials_unlit` (`Material::unlit`), `KHR_texture_transform` (read and kept on each
+//!   `TextureRef`, `TextureTransform`: applying it is the renderer's job) and
+//!   `KHR_mesh_quantization` (integer and normalized vertex data are read as any accessor is).
+//!   A file that lists any other extension in `extensionsRequired` (Draco, meshopt, basis
+//!   textures) is refused, naming it; one only in `extensionsUsed` is read, its extension
+//!   data ignored.
+//! - Cameras, skins, animations, morph targets, lights and extras are ignored without error.
+//! - Only triangles are meshes: a triangle strip or fan is turned into a triangle list by
+//!   `indices`, and points and lines are an error there (`Primitive::is_triangles`).
+//! - Sparse accessors are read, as every accessor is, by `accessor_numbers`.
+//! - Files named by a URI are looked for beside the `.gltf` (or `.glb`) given to `Gltf::load`,
+//!   with `%20` and the like decoded. A URI that is an absolute path, has a scheme (`http:`), a
+//!   backslash, or a `..` in it is refused rather than followed out of that folder: a model
+//!   from the net shouldn't read files from anywhere else. `data:` URIs (base64) are decoded
+//!   wherever the document came from.
+//! - A reference from one part of the document to another (a node's mesh, a primitive's
+//!   accessor, a child) is checked where it is used, by the method that follows it, and
+//!   failing says what and where; loading checks the shape of each part and its numbers.
+//!
+//! Every method that reads bytes checks every offset, count and stride against the buffer first:
+//! a damaged or hostile file fails with a message naming the accessor or view, and never reads
+//! outside its buffers.
+
+use som::c
+use som::mem
+use som::io
+use json from "../json"
+use image from "../image"
+
+/// The extensions a file can list in `extensionsRequired` and still be read.
+@const SUPPORTED_EXTENSIONS: [string; 4] = [
+    "KHR_materials_emissive_strength",
+    "KHR_materials_unlit",
+    "KHR_mesh_quantization",
+    "KHR_texture_transform",
+]
+
+/// How many nodes deep a scene can go: deeper is an error, though a walk that keeps its own stack
+/// would cope, since no real model is.
+@const MAX_NODE_DEPTH: usize = 1000
+
+/// How many numbers an accessor with no `bufferView` (all zeros) may have, which no buffer
+/// bounds: a count of billions is an error rather than gigabytes of zeros.
+@const MAX_ZERO_NUMBERS: usize = 16777216
+
+// The document
+
+/// One of a file's scenes: the nodes it starts from.
+pub struct Scene {
+    /// The scene's name, `""` if it has none.
+    pub name: string,
+    /// The root nodes, indices into `Gltf::nodes`.
+    pub nodes: List<usize>,
+}
+
+/// A place in a scene's tree: where it is relative to its parent, and the mesh it shows.
+pub struct Node {
+    /// The node's name, `""` if it has none.
+    pub name: string,
+    /// Its children, indices into `Gltf::nodes`.
+    pub children: List<usize>,
+    /// The mesh it shows, an index into `Gltf::meshes`.
+    pub mesh: usize?,
+    /// Relative to the parent: the file's `matrix`, or its `translation`, `rotation` and `scale` as
+    /// the matrix `T * R * S` (the scale first, then the rotation). For points `vec4(p, 1.0)`.
+    pub local: Mat4,
+}
+
+/// A mesh: one or more primitives, each with one material.
+pub struct Mesh {
+    /// The mesh's name, `""` if it has none.
+    pub name: string,
+    /// What it is made of.
+    pub primitives: List<Primitive>,
+}
+
+/// How a primitive's vertices make shapes: the file's `mode`, 0 to 6.
+@Copy @Eq
+pub enum PrimitiveMode {
+    Points,
+    Lines,
+    LineLoop,
+    LineStrip,
+    Triangles,
+    TriangleStrip,
+    TriangleFan,
+}
+
+/// The accessors of the vertex data a primitive has, by index into `Gltf::accessors`: only these
+/// attributes are read.
+@Copy
+pub struct Attributes {
+    /// POSITION: a `VEC3` accessor.
+    pub position: usize?,
+    /// NORMAL: a `VEC3` accessor.
+    pub normal: usize?,
+    /// TANGENT: a `VEC4` accessor, the sign of the bitangent in w.
+    pub tangent: usize?,
+    /// TEXCOORD_0: a `VEC2` accessor.
+    pub texcoord_0: usize?,
+    /// TEXCOORD_1: a `VEC2` accessor.
+    pub texcoord_1: usize?,
+    /// COLOR_0: a `VEC3` or `VEC4` accessor.
+    pub color_0: usize?,
+}
+
+/// Shapes of one mesh made from the same vertex data and drawn with one material.
+@Copy
+pub struct Primitive {
+    /// How its vertices make shapes; `indices` only gives triangles.
+    pub mode: PrimitiveMode,
+    /// Its vertex data.
+    pub attributes: Attributes,
+    /// The accessor of its indices; without one the vertices are used in order.
+    pub indices: usize?,
+    /// Its material, an index into `Gltf::materials`; without one, `Material::new()` is what it
+    /// looks like.
+    pub material: usize?,
+}
+
+/// What each number of an accessor is stored as: the file's `componentType`.
+@Copy @Eq
+pub enum ComponentType {
+    I8,
+    U8,
+    I16,
+    U16,
+    I32,
+    U32,
+    F32,
+}
+
+/// How many numbers make one element of an accessor: the file's `type`.
+@Copy @Eq
+pub enum AccessorKind {
+    Scalar,
+    Vector2,
+    Vector3,
+    Vector4,
+    Matrix2,
+    Matrix3,
+    Matrix4,
+}
+
+/// The elements an accessor takes from somewhere else: what a sparse accessor changes in the
+/// numbers it starts with.
+@Copy
+pub struct Sparse {
+    /// How many elements it replaces.
+    pub count: usize,
+    /// The buffer view with the numbers of the elements it replaces.
+    pub indices_view: usize,
+    /// Where in that view they start, in bytes.
+    pub indices_offset: usize,
+    /// Of the unsigned kinds: `U8`, `U16` or `U32`.
+    pub indices_type: ComponentType,
+    /// The buffer view with the elements to put there, packed one after another.
+    pub values_view: usize,
+    /// Where in that view they start, in bytes.
+    pub values_offset: usize,
+}
+
+/// A run of numbers in a buffer view: `count` elements of `kind`, each number a `component_type`.
+/// `Gltf::accessor_numbers` reads it.
+pub struct Accessor {
+    /// The accessor's name, `""` if it has none.
+    pub name: string,
+    /// Where its bytes are; none for an accessor of zeros (which a sparse one starts from).
+    pub buffer_view: usize?,
+    /// Where its first element is in the buffer view, in bytes.
+    pub byte_offset: usize,
+    /// What each number is stored as.
+    pub component_type: ComponentType,
+    /// Whether whole numbers stand for 0 to 1 (or -1 to 1) rather than themselves.
+    pub normalized: bool,
+    /// How many elements it has.
+    pub count: usize,
+    /// How many numbers make an element.
+    pub kind: AccessorKind,
+    /// The least of each number, if the file says: for a position, its bounding box.
+    pub min: List<f64>,
+    /// The greatest of each number, if the file says.
+    pub max: List<f64>,
+    /// The elements it takes from somewhere else, if it is sparse.
+    pub sparse: Sparse?,
+}
+
+/// A part of a buffer.
+pub struct BufferView {
+    /// The view's name, `""` if it has none.
+    pub name: string,
+    /// The buffer it is a part of.
+    pub buffer: usize,
+    /// Where it starts in the buffer, in bytes.
+    pub byte_offset: usize,
+    /// How long it is, in bytes.
+    pub byte_length: usize,
+    /// How far apart its elements are, if they aren't packed one after another.
+    pub byte_stride: usize?,
+    /// What the file says it is for (34962 vertex data, 34963 indices), if it does.
+    pub target: u32?,
+}
+
+/// How a texture's coordinates are changed before it is sampled, from `KHR_texture_transform`:
+/// `uv' = offset + rotate(rotation) * (scale * uv)`, the rotation counter-clockwise, in radians.
+@Copy
+pub struct TextureTransform {
+    /// Added to the coordinates last. Default (0, 0).
+    pub offset: Vec2,
+    /// Counter-clockwise, in radians. Default 0.
+    pub rotation: f32,
+    /// Multiplies the coordinates first. Default (1, 1).
+    pub scale: Vec2,
+    /// The set of coordinates to use instead of the texture reference's, if it says one.
+    pub tex_coord: usize?,
+}
+
+/// A texture a material uses, and the set of coordinates (`TEXCOORD_n`) to sample it with.
+@Copy
+pub struct TextureRef {
+    /// Into `Gltf::textures`.
+    pub index: usize,
+    /// The `TEXCOORD_n` to sample with, unless `transform` has its own: `uv_set` is the one to use. Default 0.
+    pub tex_coord: usize,
+    /// From `KHR_texture_transform`, if the file has it.
+    pub transform: TextureTransform?,
+}
+
+/// A material's normal map: `scale` is how much its x and y count.
+@Copy
+pub struct NormalTexture {
+    /// Into `Gltf::textures`.
+    pub index: usize,
+    /// The `TEXCOORD_n` to sample with, unless `transform` has its own. Default 0.
+    pub tex_coord: usize,
+    /// Multiplies the normal's x and y. Default 1.
+    pub scale: f32,
+    /// From `KHR_texture_transform`, if the file has it.
+    pub transform: TextureTransform?,
+}
+
+/// A material's occlusion map (the red channel): `strength` is how much it darkens, from 0 to 1.
+@Copy
+pub struct OcclusionTexture {
+    /// Into `Gltf::textures`.
+    pub index: usize,
+    /// The `TEXCOORD_n` to sample with, unless `transform` has its own. Default 0.
+    pub tex_coord: usize,
+    /// How much the map darkens, from 0 to 1. Default 1.
+    pub strength: f32,
+    /// From `KHR_texture_transform`, if the file has it.
+    pub transform: TextureTransform?,
+}
+
+/// How a material's alpha is used.
+@Copy @Eq
+pub enum AlphaMode {
+    /// Alpha is ignored.
+    Opaque,
+    /// A pixel with an alpha under `alpha_cutoff` isn't drawn.
+    Mask,
+    /// Alpha blends the colour with what's behind.
+    Blend,
+}
+
+impl AlphaMode {
+    /// The name the file gives it: `"OPAQUE"`, `"MASK"` or `"BLEND"`.
+    pub fn name(self) -> string = match self {
+        Opaque => string::from("OPAQUE"),
+        Mask => string::from("MASK"),
+        Blend => string::from("BLEND"),
+    }
+}
+
+/// What a surface looks like, as the file says; each field a file leaves out is the default the
+/// specification gives.
+pub struct Material {
+    /// The material's name, `""` if it has none.
+    pub name: string,
+    /// Linear colour and alpha. Default (1, 1, 1, 1).
+    pub base_color_factor: Vec4,
+    /// Sampled in colour (sRGB), times `base_color_factor`.
+    pub base_color_texture: TextureRef?,
+    /// Default 1.
+    pub metallic_factor: f32,
+    /// Default 1.
+    pub roughness_factor: f32,
+    /// Roughness in green and metalness in blue.
+    pub metallic_roughness_texture: TextureRef?,
+    /// A tangent space normal map.
+    pub normal_texture: NormalTexture?,
+    /// Ambient occlusion, in the red channel.
+    pub occlusion_texture: OcclusionTexture?,
+    /// Light it gives off, in colour (sRGB), times `emissive_factor`.
+    pub emissive_texture: TextureRef?,
+    /// Default (0, 0, 0): `emissive_strength` has yet to multiply it, as `emissive` does.
+    pub emissive_factor: Vec3,
+    /// From `KHR_materials_emissive_strength`; default 1.
+    pub emissive_strength: f32,
+    /// How alpha is used. Default `Opaque`.
+    pub alpha_mode: AlphaMode,
+    /// Default 0.5.
+    pub alpha_cutoff: f32,
+    /// Whether the back of its triangles is drawn, and lit. Default false.
+    pub double_sided: bool,
+    /// From `KHR_materials_unlit`: shown as its base colour, with no lighting.
+    pub unlit: bool,
+}
+
+/// How a texture's coordinates outside 0 to 1 are made to be inside it: the file's number is
+/// `value()`.
+@Copy @Eq
+pub enum Wrap {
+    Repeat,
+    ClampToEdge,
+    MirroredRepeat,
+}
+
+/// How a texture is sampled when it is bigger or smaller than its pixels: the file's number is
+/// `value()`.
+@Copy @Eq
+pub enum Filter {
+    Nearest,
+    Linear,
+    NearestMipmapNearest,
+    LinearMipmapNearest,
+    NearestMipmapLinear,
+    LinearMipmapLinear,
+}
+
+/// How to sample a texture. A number the specification doesn't have is left as the default.
+@Copy
+pub struct Sampler {
+    /// Default `Repeat`.
+    pub wrap_s: Wrap,
+    /// Default `Repeat`.
+    pub wrap_t: Wrap,
+    /// None where the file leaves it to the renderer.
+    pub mag_filter: Filter?,
+    /// None where the file leaves it to the renderer.
+    pub min_filter: Filter?,
+}
+
+/// A picture with the way to sample it.
+@Copy
+pub struct Texture {
+    /// Into `Gltf::images`; none for a texture whose picture only an extension we don't read
+    /// names.
+    pub source: usize?,
+    /// Into `Gltf::samplers`; without one, repeat with any filtering.
+    pub sampler: usize?,
+}
+
+/// Where a picture's file is: inside a buffer view, or at a URI (a `data:` one, or a file name
+/// beside the model).
+pub struct ImageSource {
+    /// The image's name, `""` if it has none.
+    pub name: string,
+    /// The buffer view with the file's bytes, if it is inside the model.
+    pub buffer_view: usize?,
+    /// A `data:` URI, or a file's name beside the model, if it isn't in a buffer view.
+    pub uri: string?,
+    /// `image/png` or `image/jpeg`, `""` if the file doesn't say.
+    pub mime_type: string,
+}
+
+/// A mesh placed in the world: the node showing it, and where that node is, its own `local` after
+/// every ancestor's.
+@Copy
+pub struct Instance {
+    /// The node, an index into `Gltf::nodes`.
+    pub node: usize,
+    /// Its mesh, an index into `Gltf::meshes`.
+    pub mesh: usize,
+    /// Where it is: for points `vec4(p, 1.0)` of the mesh.
+    pub world: Mat4,
+}
+
+/// A glTF document and the bytes it points into. Everything but the bytes is public: the lists
+/// are what the file has, in its order, and every index in it counts from 0 in them.
+pub struct Gltf {
+    /// `asset.version`, such as `"2.0"`.
+    pub version: string,
+    /// `asset.generator`, `""` if it isn't there.
+    pub generator: string,
+    /// The `scene` the file says to show first; see `default_scene`.
+    pub scene: usize?,
+    /// The scenes, from 0.
+    pub scenes: List<Scene>,
+    /// The nodes, from 0.
+    pub nodes: List<Node>,
+    /// The meshes, from 0.
+    pub meshes: List<Mesh>,
+    /// The materials, from 0.
+    pub materials: List<Material>,
+    /// The textures, from 0.
+    pub textures: List<Texture>,
+    /// The samplers, from 0.
+    pub samplers: List<Sampler>,
+    /// The images, from 0: `image` decodes one.
+    pub images: List<ImageSource>,
+    /// The accessors, from 0.
+    pub accessors: List<Accessor>,
+    /// The buffer views, from 0.
+    pub buffer_views: List<BufferView>,
+    /// `extensionsUsed`: every name, understood or not.
+    pub extensions_used: List<string>,
+    // The bytes of each buffer, as the `byteLength` it has. A `string` holds any bytes, and
+    // reading a file gives one without a copy.
+    buffers: List<string>,
+    // The folder the model was loaded from, for the files it names: none if it came from memory.
+    folder: string?,
+}
+
+// Names
+
+impl PrimitiveMode {
+    /// The name of the mode as the specification has it: `"TRIANGLES"`.
+    pub fn name(self) -> string = match self {
+        Points => string::from("POINTS"),
+        Lines => string::from("LINES"),
+        LineLoop => string::from("LINE_LOOP"),
+        LineStrip => string::from("LINE_STRIP"),
+        Triangles => string::from("TRIANGLES"),
+        TriangleStrip => string::from("TRIANGLE_STRIP"),
+        TriangleFan => string::from("TRIANGLE_FAN"),
+    }
+
+    /// The mode the file's number is, 0 to 6.
+    pub fn from_value(value: u32) -> PrimitiveMode? = match value {
+        0 => PrimitiveMode::Points,
+        1 => PrimitiveMode::Lines,
+        2 => PrimitiveMode::LineLoop,
+        3 => PrimitiveMode::LineStrip,
+        4 => PrimitiveMode::Triangles,
+        5 => PrimitiveMode::TriangleStrip,
+        6 => PrimitiveMode::TriangleFan,
+        _ => none,
+    }
+}
+
+impl ComponentType {
+    /// The type the file's number (5120 to 5126) is. 5124, which the specification has no use
+    /// for, is read as a signed 32-bit number.
+    pub fn from_value(value: u32) -> ComponentType? = match value {
+        5120 => ComponentType::I8,
+        5121 => ComponentType::U8,
+        5122 => ComponentType::I16,
+        5123 => ComponentType::U16,
+        5124 => ComponentType::I32,
+        5125 => ComponentType::U32,
+        5126 => ComponentType::F32,
+        _ => none,
+    }
+
+    /// The file's number for it.
+    pub fn value(self) -> u32 = match self {
+        I8 => 5120,
+        U8 => 5121,
+        I16 => 5122,
+        U16 => 5123,
+        I32 => 5124,
+        U32 => 5125,
+        F32 => 5126,
+    }
+
+    /// What it is called here: `"U16"`.
+    pub fn name(self) -> string = match self {
+        I8 => string::from("I8"),
+        U8 => string::from("U8"),
+        I16 => string::from("I16"),
+        U16 => string::from("U16"),
+        I32 => string::from("I32"),
+        U32 => string::from("U32"),
+        F32 => string::from("F32"),
+    }
+
+    /// How many bytes one number takes.
+    pub fn size(self) -> usize = match self {
+        I8 => 1,
+        U8 => 1,
+        I16 => 2,
+        U16 => 2,
+        I32 => 4,
+        U32 => 4,
+        F32 => 4,
+    }
+}
+
+impl AccessorKind {
+    /// The kind the file's `type` (`"SCALAR"`, `"VEC3"`, `"MAT4"`, …) is.
+    pub fn from_name(name: &string) -> AccessorKind? {
+        if *name == "SCALAR" { return AccessorKind::Scalar }
+        if *name == "VEC2" { return AccessorKind::Vector2 }
+        if *name == "VEC3" { return AccessorKind::Vector3 }
+        if *name == "VEC4" { return AccessorKind::Vector4 }
+        if *name == "MAT2" { return AccessorKind::Matrix2 }
+        if *name == "MAT3" { return AccessorKind::Matrix3 }
+        if *name == "MAT4" { return AccessorKind::Matrix4 }
+        none
+    }
+
+    /// How many columns an element has: 1 unless it's a matrix.
+    pub fn columns(self) -> usize = match self {
+        Matrix2 => 2,
+        Matrix3 => 3,
+        Matrix4 => 4,
+        _ => 1,
+    }
+
+    /// How many numbers a column has: all of a vector's.
+    pub fn rows(self) -> usize = match self {
+        Scalar => 1,
+        Vector2 => 2,
+        Matrix2 => 2,
+        Vector3 => 3,
+        Matrix3 => 3,
+        Vector4 => 4,
+        Matrix4 => 4,
+    }
+
+    /// How many numbers an element has.
+    pub fn components(self) -> usize = self.columns() * self.rows()
+
+    /// How it's written in a file, `"VEC3"`.
+    pub fn name(self) -> string = match self {
+        Scalar => string::from("SCALAR"),
+        Vector2 => string::from("VEC2"),
+        Vector3 => string::from("VEC3"),
+        Vector4 => string::from("VEC4"),
+        Matrix2 => string::from("MAT2"),
+        Matrix3 => string::from("MAT3"),
+        Matrix4 => string::from("MAT4"),
+    }
+}
+
+impl Wrap {
+    /// The wrap the file's number is: 10497, 33071 or 33648.
+    pub fn from_value(value: u32) -> Wrap? = match value {
+        10497 => Wrap::Repeat,
+        33071 => Wrap::ClampToEdge,
+        33648 => Wrap::MirroredRepeat,
+        _ => none,
+    }
+
+    /// The file's number for it.
+    pub fn value(self) -> u32 = match self {
+        Repeat => 10497,
+        ClampToEdge => 33071,
+        MirroredRepeat => 33648,
+    }
+}
+
+impl Filter {
+    /// The filter the file's number is: 9728, 9729 or 9984 to 9987.
+    pub fn from_value(value: u32) -> Filter? = match value {
+        9728 => Filter::Nearest,
+        9729 => Filter::Linear,
+        9984 => Filter::NearestMipmapNearest,
+        9985 => Filter::LinearMipmapNearest,
+        9986 => Filter::NearestMipmapLinear,
+        9987 => Filter::LinearMipmapLinear,
+        _ => none,
+    }
+
+    /// The file's number for it.
+    pub fn value(self) -> u32 = match self {
+        Nearest => 9728,
+        Linear => 9729,
+        NearestMipmapNearest => 9984,
+        LinearMipmapNearest => 9985,
+        NearestMipmapLinear => 9986,
+        LinearMipmapLinear => 9987,
+    }
+}
+
+impl Primitive {
+    /// Whether `Gltf::indices` gives triangles for it: a list, a strip or a fan.
+    pub fn is_triangles(&self) -> bool = match self.mode {
+        Triangles => true,
+        TriangleStrip => true,
+        TriangleFan => true,
+        _ => false,
+    }
+}
+
+impl TextureRef {
+    /// The `TEXCOORD_n` to sample with: the transform's, if it names one, else `tex_coord`.
+    pub fn uv_set(&self) -> usize {
+        let t = self.transform else return self.tex_coord
+        t.tex_coord else self.tex_coord
+    }
+}
+
+impl TextureTransform {
+    /// Does nothing: no offset, no rotation, a scale of 1.
+    pub fn identity() -> TextureTransform {
+        TextureTransform { offset: vec2(0.0, 0.0), rotation: 0.0, scale: vec2(1.0, 1.0), tex_coord: none }
+    }
+
+    /// The transform as a 3 by 3 matrix of `vec3(uv, 1.0)`: the specification's
+    /// `translation * rotation * scale`.
+    pub fn matrix(&self) -> Mat3 {
+        let c = self.rotation.cos()
+        let s = self.rotation.sin()
+        mat3(
+            vec3(c * self.scale.x, s * self.scale.x, 0.0),
+            vec3(-s * self.scale.y, c * self.scale.y, 0.0),
+            vec3(self.offset.x, self.offset.y, 1.0),
+        )
+    }
+}
+
+impl Material {
+    /// A material with every default of the specification: opaque white, fully metallic and
+    /// rough, nothing glowing. What a primitive with no material looks like.
+    pub fn new() -> Material {
+        Material {
+            name: string::from(""),
+            base_color_factor: vec4(1.0, 1.0, 1.0, 1.0),
+            base_color_texture: none,
+            metallic_factor: 1.0,
+            roughness_factor: 1.0,
+            metallic_roughness_texture: none,
+            normal_texture: none,
+            occlusion_texture: none,
+            emissive_texture: none,
+            emissive_factor: vec3(0.0, 0.0, 0.0),
+            emissive_strength: 1.0,
+            alpha_mode: AlphaMode::Opaque,
+            alpha_cutoff: 0.5,
+            double_sided: false,
+            unlit: false,
+        }
+    }
+
+    /// The light it gives off before the emissive texture (if any) multiplies it: `emissive_factor`
+    /// times `emissive_strength`.
+    pub fn emissive(&self) -> Vec3 = self.emissive_factor * self.emissive_strength
+}
+
+// Loading
+
+impl Gltf {
+    /// The model in a `.glb` file's `bytes`: a 12-byte header, a JSON chunk, and perhaps a BIN
+    /// chunk, which is the first buffer. `bytes` is all of the file or a part of a larger buffer
+    /// (`file.slice(a..b) else []`), and offsets in an error count from its start. Chunks of
+    /// a kind it doesn't know are skipped. A buffer or image of the file that names a file of its
+    /// own can't be read from memory: `Gltf::load` does that.
+    pub fn from_glb(bytes: &[u8]) -> Gltf! = read_glb(bytes, none)
+
+    /// The model in a `.gltf` file's JSON `bytes`. Its buffers and images have to be inside it
+    /// (`data:` URIs); a file next to it needs `Gltf::load`.
+    pub fn from_gltf(bytes: &[u8]) -> Gltf! = read_gltf(bytes, none)
+
+    /// The model in the file at `path`, a `.glb` or a `.gltf` (told by what's inside, not by its
+    /// name). The files a `.gltf` names, `.bin` buffers and pictures, are read from its folder,
+    /// and so are those of a `.glb` that names any; see the top of this file for which names are
+    /// refused.
+    pub fn load(path: string) -> Gltf! {
+        let folder = folder_of(&path)
+        let text = io::File::read(path)?
+        let bytes = text.bytes
+        if is_glb(bytes) {
+            read_glb(bytes, folder)
+        } else {
+            read_gltf(bytes, folder)
+        }
+    }
+
+    /// Whether an extension, by name, is one a file can require and be read.
+    pub fn understands(name: &string) -> bool {
+        for known in SUPPORTED_EXTENSIONS {
+            if known == *name { return true }
+        }
+        false
+    }
+}
+
+/// Whether `bytes` start as a glb file does, with its magic `glTF`.
+fn is_glb(bytes: &[u8]) -> bool {
+    let a = bytes.get(0) else 0
+    let b = bytes.get(1) else 0
+    let c = bytes.get(2) else 0
+    let d = bytes.get(3) else 0
+    a == 103 && b == 108 && c == 84 && d == 70
+}
+
+/// The four bytes at `at`, as a little-endian number, if they are there.
+fn u32_at(bytes: &[u8], at: usize) -> u32? {
+    let a = bytes.get(at) else return none
+    let b = bytes.get(at + 1) else return none
+    let c = bytes.get(at + 2) else return none
+    let d = bytes.get(at + 3) else return none
+    (a as u32) | ((b as u32) << 8) | ((c as u32) << 16) | ((d as u32) << 24)
+}
+
+/// Where the chunks of a glb are, in its bytes: the JSON, and the BIN if it has one.
+struct Chunks {
+    json_at: usize,
+    json_len: usize,
+    has_bin: bool,
+    bin_at: usize,
+    bin_len: usize,
+}
+
+/// Round `n` up to a multiple of 4.
+fn align4(n: usize) -> usize = (n + 3) / 4 * 4
+
+/// Checks the header of a glb and finds its chunks.
+fn glb_chunks(bytes: &[u8]) -> Chunks! {
+    if bytes.len < 12 {
+        fail "not a glb: the file is cut short at byte {bytes.len}, inside its 12-byte header"
+    }
+    if !is_glb(bytes) {
+        fail "not a glb: the file doesn't start with `glTF` (byte 0)"
+    }
+    let version = u32_at(bytes, 4) else fail "the file is cut short at byte {bytes.len}"
+    if version != 2 {
+        fail "this glb is version {version} (byte 4), and only version 2 is read"
+    }
+    let total = u32_at(bytes, 8) else fail "the file is cut short at byte {bytes.len}"
+    let total = total as usize
+    if total < 12 {
+        fail "the glb's header (byte 8) says it is {total} bytes long, less than its own header"
+    }
+    if total > bytes.len {
+        fail "the file is cut short at byte {bytes.len}: its header (byte 8) says it is {total} bytes long"
+    }
+    let mut found = Chunks { json_at: 0, json_len: 0, has_bin: false, bin_at: 0, bin_len: 0 }
+    let mut has_json = false
+    let mut at: usize = 12
+    while at < total {
+        if total - at < 8 {
+            fail "the file is cut short at byte {total}: a chunk header (8 bytes) starts at byte {at}"
+        }
+        let length = u32_at(bytes, at) else fail "the file is cut short at byte {bytes.len}"
+        let kind = u32_at(bytes, at + 4) else fail "the file is cut short at byte {bytes.len}"
+        let length = length as usize
+        let start = at + 8
+        if length > total - start {
+            fail "the chunk at byte {at} says it has {length} bytes, but the file ends at byte {total}"
+        }
+        let end = start + length
+        let next = align4(end)
+        // The last chunk may leave off its padding; any other that does has no room for the next.
+        if length % 4 != 0 && next < total {
+            fail "the chunk at byte {at} is {length} bytes long, not a multiple of 4"
+        }
+        if kind == 0x4E4F534A {
+            if has_json {
+                fail "the glb has a second JSON chunk, at byte {at}"
+            }
+            has_json = true
+            found.json_at = start
+            found.json_len = length
+        } else if !has_json {
+            fail "the first chunk (byte {at}) isn't JSON"
+        } else if kind == 0x004E4942 && !found.has_bin {
+            found.has_bin = true
+            found.bin_at = start
+            found.bin_len = length
+        }
+        at = next
+    }
+    if !has_json {
+        fail "the glb has no JSON chunk"
+    }
+    found
+}
+
+fn read_glb(bytes: &[u8], folder: string?) -> Gltf! {
+    let chunks = glb_chunks(bytes)?
+    let json_bytes = bytes.slice(chunks.json_at..chunks.json_at + chunks.json_len) else fail "the JSON chunk is cut short"
+    let root = json::parse_bytes(json_bytes) else e => fail "the JSON chunk (from byte {chunks.json_at}): {e}"
+    let bin = bytes.slice(chunks.bin_at..chunks.bin_at + chunks.bin_len) else []
+    build(&root, bin, chunks.has_bin, folder)
+}
+
+fn read_gltf(bytes: &[u8], folder: string?) -> Gltf! {
+    let root = json::parse_bytes(bytes) else e => fail "the glTF JSON: {e}"
+    build(&root, [], false, folder)
+}
+
+/// The text in the member `key`, `""` if there isn't any.
+fn text(v: &json::Value, key: string) -> string {
+    let found = v.get_str(key) else return string::from("")
+    Share::share(found)
+}
+
+/// The number `n` of `list`, 0 if there is no such one.
+fn num(list: &List<f32>, i: usize) -> f32 {
+    let found = list.get(i) else return 0.0
+    *found
+}
+
+/// Fails if the member `key` is there and isn't an array.
+fn check_array(v: &json::Value, key: string) -> ! {
+    let found = v.get(key) else return
+    let items = found.items() else fail "`{key}` isn't an array"
+}
+
+/// The member `key` as a whole number, failing if it isn't there or isn't one.
+fn need_usize(v: &json::Value, key: string, what: &string) -> usize! {
+    let found = v.get(key) else fail "{what}: `{key}` is missing"
+    found.as_usize() else fail "{what}: `{key}` isn't a whole number: {found}"
+}
+
+/// The `n` numbers of the array member `key`: an empty list if it isn't there, a failure if it
+/// is and isn't `n` numbers.
+fn numbers(v: &json::Value, key: string, n: usize, what: &string) -> List<f32>! {
+    let mut out: List<f32> = List::empty()
+    let found = v.get(key) else return out
+    let items = found.items() else fail "{what}: `{key}` isn't an array of {n} numbers: {found}"
+    if items.len != n {
+        fail "{what}: `{key}` has {items.len} numbers, not {n}"
+    }
+    for item in items {
+        let x = item.as_f64() else fail "{what}: `{key}` has something that isn't a number: {item}"
+        out.push(x as f32)
+    }
+    out
+}
+
+fn vec2_of(v: &json::Value, key: string, fallback: Vec2, what: &string) -> Vec2! {
+    let n = numbers(v, key, 2, what)?
+    if n.len == 0 { return fallback }
+    vec2(num(&n, 0), num(&n, 1))
+}
+
+fn vec3_of(v: &json::Value, key: string, fallback: Vec3, what: &string) -> Vec3! {
+    let n = numbers(v, key, 3, what)?
+    if n.len == 0 { return fallback }
+    vec3(num(&n, 0), num(&n, 1), num(&n, 2))
+}
+
+fn vec4_of(v: &json::Value, key: string, fallback: Vec4, what: &string) -> Vec4! {
+    let n = numbers(v, key, 4, what)?
+    if n.len == 0 { return fallback }
+    vec4(num(&n, 0), num(&n, 1), num(&n, 2), num(&n, 3))
+}
+
+/// A number member, with the default of the specification.
+fn f32_of(v: &json::Value, key: string, fallback: f32, what: &string) -> f32! {
+    let found = v.get(key) else return fallback
+    let x = found.as_f64() else fail "{what}: `{key}` isn't a number: {found}"
+    x as f32
+}
+
+/// The major and minor of a version, `"2.0"`.
+@Copy
+struct Version {
+    major: u32,
+    minor: u32,
+}
+
+/// The numbers of `"2.0"`, `"2"`: none for anything else.
+fn parse_version(text: &string) -> Version? {
+    let mut major: u32 = 0
+    let mut minor: u32 = 0
+    let mut seen_dot = false
+    let mut digits: usize = 0
+    for b in text.bytes {
+        if b == 46 && !seen_dot && digits > 0 {
+            seen_dot = true
+            digits = 0
+        } else if b >= 48 && b <= 57 && digits < 6 {
+            let d = (b - 48) as u32
+            if seen_dot { minor = minor * 10 + d } else { major = major * 10 + d }
+            digits += 1
+        } else {
+            return none
+        }
+    }
+    if digits == 0 { return none }
+    Version { major, minor }
+}
+
+/// Builds the model from its document, the BIN chunk if there is one, and the folder its files
+/// are in if it was loaded from one.
+fn build(root: &json::Value, bin: &[u8], has_bin: bool, folder: string?) -> Gltf! {
+    if root.kind != "object" {
+        fail "the document is {root.kind}, not an object"
+    }
+    let asset = root.get("asset") else fail "the document has no `asset`"
+    let version = asset.get_str("version") else fail "`asset.version` is missing"
+    let parsed = parse_version(version) else fail "`asset.version` is `{version}`, not a version like 2.0"
+    if parsed.major != 2 {
+        fail "this is glTF version {version}, and only 2.x is read"
+    }
+    let min = asset.get_str("minVersion")
+    if min {
+        let wanted = parse_version(min) else fail "`asset.minVersion` is `{min}`, not a version like 2.0"
+        if wanted.major > 2 || (wanted.major == 2 && wanted.minor > 0) {
+            fail "the file needs glTF {min} at least, and this reads 2.0"
+        }
+    }
+    let mut extensions_used: List<string> = List::empty()
+    let used = root.get("extensionsUsed")
+    if used {
+        let names = used.items() else fail "`extensionsUsed` isn't an array"
+        for item in names {
+            let name = item.as_str() else fail "`extensionsUsed` has something that isn't a name: {item}"
+            extensions_used.push(Share::share(name))
+        }
+    }
+    let required = root.get("extensionsRequired")
+    if required {
+        let names = required.items() else fail "`extensionsRequired` isn't an array"
+        for item in names {
+            let name = item.as_str() else fail "`extensionsRequired` has something that isn't a name: {item}"
+            if !Gltf::understands(name) {
+                fail "the file requires the extension `{name}`, which this reader doesn't implement (it understands {understood()})"
+            }
+        }
+    }
+
+    let mut gltf = Gltf {
+        version: Share::share(version),
+        generator: string::from(""),
+        scene: none,
+        scenes: List::empty(),
+        nodes: List::empty(),
+        meshes: List::empty(),
+        materials: List::empty(),
+        textures: List::empty(),
+        samplers: List::empty(),
+        images: List::empty(),
+        accessors: List::empty(),
+        buffer_views: List::empty(),
+        extensions_used,
+        buffers: List::empty(),
+        folder,
+    }
+    gltf.generator = text(asset, "generator")
+    gltf.scene = root.get_usize("scene")
+
+    let scenes = root.get("scenes")
+    check_array(root, "scenes")?
+    if scenes {
+        for i in 0..scenes.len {
+            let item = scenes.at(i) else continue
+            let made = read_scene(item, i)?
+            gltf.scenes.push(made)
+        }
+    }
+    let nodes = root.get("nodes")
+    check_array(root, "nodes")?
+    if nodes {
+        for i in 0..nodes.len {
+            let item = nodes.at(i) else continue
+            let made = read_node(item, i)?
+            gltf.nodes.push(made)
+        }
+    }
+    let meshes = root.get("meshes")
+    check_array(root, "meshes")?
+    if meshes {
+        for i in 0..meshes.len {
+            let item = meshes.at(i) else continue
+            let made = read_mesh(item, i)?
+            gltf.meshes.push(made)
+        }
+    }
+    let materials = root.get("materials")
+    check_array(root, "materials")?
+    if materials {
+        for i in 0..materials.len {
+            let item = materials.at(i) else continue
+            let made = read_material(item, i)?
+            gltf.materials.push(made)
+        }
+    }
+    let textures = root.get("textures")
+    check_array(root, "textures")?
+    if textures {
+        for i in 0..textures.len {
+            let item = textures.at(i) else continue
+            gltf.textures.push(Texture { source: item.get_usize("source"), sampler: item.get_usize("sampler") })
+        }
+    }
+    let samplers = root.get("samplers")
+    check_array(root, "samplers")?
+    if samplers {
+        for i in 0..samplers.len {
+            let item = samplers.at(i) else continue
+            gltf.samplers.push(read_sampler(item))
+        }
+    }
+    let images = root.get("images")
+    check_array(root, "images")?
+    if images {
+        for i in 0..images.len {
+            let item = images.at(i) else continue
+            let made = read_image(item, i)?
+            gltf.images.push(made)
+        }
+    }
+    let views = root.get("bufferViews")
+    check_array(root, "bufferViews")?
+    if views {
+        for i in 0..views.len {
+            let item = views.at(i) else continue
+            let made = read_view(item, i)?
+            gltf.buffer_views.push(made)
+        }
+    }
+    let accessors = root.get("accessors")
+    check_array(root, "accessors")?
+    if accessors {
+        for i in 0..accessors.len {
+            let item = accessors.at(i) else continue
+            let made = read_accessor(item, i)?
+            gltf.accessors.push(made)
+        }
+    }
+    let buffers = root.get("buffers")
+    check_array(root, "buffers")?
+    if buffers {
+        for i in 0..buffers.len {
+            let item = buffers.at(i) else continue
+            let data = read_buffer(item, i, bin, has_bin, &gltf.folder)?
+            gltf.buffers.push(data)
+        }
+    }
+    gltf
+}
+
+/// The names of the extensions that can be required, for a message.
+fn understood() -> string {
+    let mut list = string::from("")
+    for name in SUPPORTED_EXTENSIONS {
+        if list.len > 0 { list = list + ", " }
+        list = list + name
+    }
+    list
+}
+
+fn read_scene(v: &json::Value, index: usize) -> Scene! {
+    let what = "scene {index}"
+    let mut nodes: List<usize> = List::empty()
+    let found = v.get("nodes")
+    if found {
+        let items = found.items() else fail "{what}: `nodes` isn't an array"
+        for item in items {
+            let n = item.as_usize() else fail "{what}: `nodes` has something that isn't a node index: {item}"
+            nodes.push(n)
+        }
+    }
+    Scene { name: text(v, "name"), nodes }
+}
+
+fn read_node(v: &json::Value, index: usize) -> Node! {
+    let what = "node {index}"
+    let mut children: List<usize> = List::empty()
+    let found = v.get("children")
+    if found {
+        let items = found.items() else fail "{what}: `children` isn't an array"
+        for item in items {
+            let c = item.as_usize() else fail "{what}: `children` has something that isn't a node index: {item}"
+            children.push(c)
+        }
+    }
+    let matrix = numbers(v, "matrix", 16, &what)?
+    let mut local = Mat4::identity()
+    if matrix.len == 16 {
+        local = mat4(
+            vec4(num(&matrix, 0), num(&matrix, 1), num(&matrix, 2), num(&matrix, 3)),
+            vec4(num(&matrix, 4), num(&matrix, 5), num(&matrix, 6), num(&matrix, 7)),
+            vec4(num(&matrix, 8), num(&matrix, 9), num(&matrix, 10), num(&matrix, 11)),
+            vec4(num(&matrix, 12), num(&matrix, 13), num(&matrix, 14), num(&matrix, 15)),
+        )
+    } else {
+        let translation = vec3_of(v, "translation", vec3(0.0, 0.0, 0.0), &what)?
+        let rotation = vec4_of(v, "rotation", vec4(0.0, 0.0, 0.0, 1.0), &what)?
+        let scale = vec3_of(v, "scale", vec3(1.0, 1.0, 1.0), &what)?
+        local = compose(translation, rotation, scale)
+    }
+    Node { name: text(v, "name"), children, mesh: v.get_usize("mesh"), local }
+}
+
+/// `T * R * S`: the scale, then the rotation by the quaternion `q` (x, y, z, w; made a unit
+/// quaternion if it's near enough), then the translation. Column-major as `Mat4` is, so the
+/// rotation's columns are scaled one by one.
+fn compose(t: Vec3, q: Vec4, s: Vec3) -> Mat4 {
+    let length = q.dot(q).sqrt()
+    let mut n = vec4(0.0, 0.0, 0.0, 1.0)
+    if length > 0.0 { n = q * (1.0 / length) }
+    let x = n.x
+    let y = n.y
+    let z = n.z
+    let w = n.w
+    mat4(
+        vec4(1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + z * w), 2.0 * (x * z - y * w), 0.0) * s.x,
+        vec4(2.0 * (x * y - z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + x * w), 0.0) * s.y,
+        vec4(2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y), 0.0) * s.z,
+        vec4(t.x, t.y, t.z, 1.0),
+    )
+}
+
+fn read_mesh(v: &json::Value, index: usize) -> Mesh! {
+    let what = "mesh {index}"
+    let mut primitives: List<Primitive> = List::empty()
+    let found = v.get("primitives") else fail "{what}: `primitives` is missing"
+    let items = found.items() else fail "{what}: `primitives` isn't an array"
+    for i in 0..items.len {
+        let item = items.get_ref(i) else continue
+        let place = "{what}, primitive {i}"
+        let value = item.get_u32("mode") else 4
+        let mode = PrimitiveMode::from_value(value) else fail "{place}: `mode` {value} isn't one of 0 to 6"
+        let mut attributes = Attributes {
+            position: none,
+            normal: none,
+            tangent: none,
+            texcoord_0: none,
+            texcoord_1: none,
+            color_0: none,
+        }
+        let a = item.get("attributes")
+        if a {
+            attributes.position = a.get_usize("POSITION")
+            attributes.normal = a.get_usize("NORMAL")
+            attributes.tangent = a.get_usize("TANGENT")
+            attributes.texcoord_0 = a.get_usize("TEXCOORD_0")
+            attributes.texcoord_1 = a.get_usize("TEXCOORD_1")
+            attributes.color_0 = a.get_usize("COLOR_0")
+        } else {
+            fail "{place}: `attributes` is missing"
+        }
+        primitives.push(Primitive {
+            mode,
+            attributes,
+            indices: item.get_usize("indices"),
+            material: item.get_usize("material"),
+        })
+    }
+    Mesh { name: text(v, "name"), primitives }
+}
+
+fn read_transform(v: &json::Value, what: &string) -> TextureTransform! {
+    TextureTransform {
+        offset: vec2_of(v, "offset", vec2(0.0, 0.0), what)?,
+        rotation: f32_of(v, "rotation", 0.0, what)?,
+        scale: vec2_of(v, "scale", vec2(1.0, 1.0), what)?,
+        tex_coord: v.get_usize("texCoord"),
+    }
+}
+
+/// A texture reference of a material, with the transform an extension gives it.
+fn read_texture_ref(v: &json::Value, what: &string) -> TextureRef! {
+    let index = need_usize(v, "index", what)?
+    let tex_coord = v.get_usize("texCoord") else 0
+    let mut transform: TextureTransform? = none
+    let extensions = v.get("extensions")
+    if extensions {
+        let t = extensions.get("KHR_texture_transform")
+        if t {
+            transform = read_transform(t, what)?
+        }
+    }
+    TextureRef { index, tex_coord, transform }
+}
+
+fn read_material(v: &json::Value, index: usize) -> Material! {
+    let what = "material {index}"
+    let mut m = Material::new()
+    m.name = text(v, "name")
+    let pbr = v.get("pbrMetallicRoughness")
+    if pbr {
+        m.base_color_factor = vec4_of(pbr, "baseColorFactor", vec4(1.0, 1.0, 1.0, 1.0), &what)?
+        m.metallic_factor = f32_of(pbr, "metallicFactor", 1.0, &what)?
+        m.roughness_factor = f32_of(pbr, "roughnessFactor", 1.0, &what)?
+        let base = pbr.get("baseColorTexture")
+        if base {
+            m.base_color_texture = read_texture_ref(base, &"{what}, baseColorTexture")?
+        }
+        let rough = pbr.get("metallicRoughnessTexture")
+        if rough {
+            m.metallic_roughness_texture = read_texture_ref(rough, &"{what}, metallicRoughnessTexture")?
+        }
+    }
+    let normal = v.get("normalTexture")
+    if normal {
+        let t = read_texture_ref(normal, &"{what}, normalTexture")?
+        let scale = f32_of(normal, "scale", 1.0, &what)?
+        m.normal_texture = NormalTexture { index: t.index, tex_coord: t.tex_coord, scale, transform: t.transform }
+    }
+    let occlusion = v.get("occlusionTexture")
+    if occlusion {
+        let t = read_texture_ref(occlusion, &"{what}, occlusionTexture")?
+        let strength = f32_of(occlusion, "strength", 1.0, &what)?
+        m.occlusion_texture = OcclusionTexture { index: t.index, tex_coord: t.tex_coord, strength, transform: t.transform }
+    }
+    let emissive = v.get("emissiveTexture")
+    if emissive {
+        m.emissive_texture = read_texture_ref(emissive, &"{what}, emissiveTexture")?
+    }
+    m.emissive_factor = vec3_of(v, "emissiveFactor", vec3(0.0, 0.0, 0.0), &what)?
+    let mode = v.get("alphaMode")
+    if mode {
+        let name = mode.as_str() else fail "{what}: `alphaMode` isn't text: {mode}"
+        if *name == "OPAQUE" {
+            m.alpha_mode = AlphaMode::Opaque
+        } else if *name == "MASK" {
+            m.alpha_mode = AlphaMode::Mask
+        } else if *name == "BLEND" {
+            m.alpha_mode = AlphaMode::Blend
+        } else {
+            fail "{what}: `alphaMode` is `{name}`, not OPAQUE, MASK or BLEND"
+        }
+    }
+    m.alpha_cutoff = f32_of(v, "alphaCutoff", 0.5, &what)?
+    m.double_sided = v.get_bool("doubleSided") else false
+    let extensions = v.get("extensions")
+    if extensions {
+        let strength = extensions.get("KHR_materials_emissive_strength")
+        if strength {
+            m.emissive_strength = f32_of(strength, "emissiveStrength", 1.0, &what)?
+        }
+        if extensions.has("KHR_materials_unlit") {
+            m.unlit = true
+        }
+    }
+    m
+}
+
+fn read_sampler(v: &json::Value) -> Sampler {
+    let wrap_s = v.get_u32("wrapS") else 10497
+    let wrap_t = v.get_u32("wrapT") else 10497
+    let mag = v.get_u32("magFilter")
+    let min = v.get_u32("minFilter")
+    let mut made = Sampler {
+        wrap_s: Wrap::from_value(wrap_s) else Wrap::Repeat,
+        wrap_t: Wrap::from_value(wrap_t) else Wrap::Repeat,
+        mag_filter: none,
+        min_filter: none,
+    }
+    if mag { made.mag_filter = Filter::from_value(mag) }
+    if min { made.min_filter = Filter::from_value(min) }
+    made
+}
+
+fn read_image(v: &json::Value, index: usize) -> ImageSource! {
+    let uri = v.get_str("uri")
+    let view = v.get_usize("bufferView")
+    if !uri && !view {
+        fail "image {index} has neither a `uri` nor a `bufferView`"
+    }
+    let mut made = ImageSource {
+        name: text(v, "name"),
+        buffer_view: view,
+        uri: none,
+        mime_type: text(v, "mimeType"),
+    }
+    if uri { made.uri = Share::share(uri) }
+    made
+}
+
+fn read_view(v: &json::Value, index: usize) -> BufferView! {
+    let what = "bufferView {index}"
+    BufferView {
+        name: text(v, "name"),
+        buffer: need_usize(v, "buffer", &what)?,
+        byte_offset: v.get_usize("byteOffset") else 0,
+        byte_length: need_usize(v, "byteLength", &what)?,
+        byte_stride: v.get_usize("byteStride"),
+        target: v.get_u32("target"),
+    }
+}
+
+fn read_accessor(v: &json::Value, index: usize) -> Accessor! {
+    let what = "accessor {index}"
+    let kind_name = v.get_str("type") else fail "{what}: `type` is missing"
+    let kind = AccessorKind::from_name(kind_name) else fail "{what}: `type` is `{kind_name}`, not SCALAR, VEC2 to VEC4 or MAT2 to MAT4"
+    let code = v.get_u32("componentType") else fail "{what}: `componentType` is missing"
+    let component_type = ComponentType::from_value(code) else fail "{what}: `componentType` {code} isn't one of 5120 to 5126"
+    let mut min: List<f64> = List::empty()
+    let mut max: List<f64> = List::empty()
+    let low = v.get("min")
+    if low { min = low.f64s() else List::empty() }
+    let high = v.get("max")
+    if high { max = high.f64s() else List::empty() }
+    let mut sparse: Sparse? = none
+    let found = v.get("sparse")
+    if found {
+        let indices = found.get("indices") else fail "{what}: `sparse.indices` is missing"
+        let values = found.get("values") else fail "{what}: `sparse.values` is missing"
+        let index_code = indices.get_u32("componentType") else fail "{what}: `sparse.indices.componentType` is missing"
+        let indices_type = ComponentType::from_value(index_code) else fail "{what}: `sparse.indices.componentType` {index_code} isn't one of 5120 to 5126"
+        if indices_type != ComponentType::U8 && indices_type != ComponentType::U16 && indices_type != ComponentType::U32 {
+            fail "{what}: sparse indices have to be unsigned bytes, shorts or ints, not {index_code}"
+        }
+        sparse = Sparse {
+            count: need_usize(found, "count", &what)?,
+            indices_view: need_usize(indices, "bufferView", &what)?,
+            indices_offset: indices.get_usize("byteOffset") else 0,
+            indices_type,
+            values_view: need_usize(values, "bufferView", &what)?,
+            values_offset: values.get_usize("byteOffset") else 0,
+        }
+    }
+    Accessor {
+        name: text(v, "name"),
+        buffer_view: v.get_usize("bufferView"),
+        byte_offset: v.get_usize("byteOffset") else 0,
+        component_type,
+        normalized: v.get_bool("normalized") else false,
+        count: need_usize(v, "count", &what)?,
+        kind,
+        min,
+        max,
+        sparse,
+    }
+}
+
+/// The bytes of a buffer: the BIN chunk, a `data:` URI's, or a file beside the model.
+fn read_buffer(v: &json::Value, index: usize, bin: &[u8], has_bin: bool, folder: &(string?)) -> string! {
+    let what = "buffer {index}"
+    let length = need_usize(v, "byteLength", &what)?
+    let uri = v.get_str("uri")
+    if !uri {
+        if !has_bin {
+            fail "{what} has no `uri` and the file has no BIN chunk"
+        }
+        if index != 0 {
+            fail "{what} has no `uri`, but only buffer 0 can be a glb's BIN chunk"
+        }
+        let part = bin.slice(0..length) else fail "{what} says it has {length} bytes, but the BIN chunk has {bin.len}"
+        return string::from_bytes(part)
+    }
+    if is_data_uri(uri) {
+        let decoded = decode_data_uri(uri, &what)?
+        let part = decoded.as_slice().slice(0..length) else fail "{what} says it has {length} bytes, but its data URI has {decoded.len}"
+        return string::from_bytes(part)
+    }
+    let base = folder else fail "{what} is the file `{uri}`, which can't be read from memory: load the model with Gltf::load"
+    let path = resolve(base, uri, &what)?
+    let file = io::File::read(path)?
+    let part = file.bytes.slice(0..length) else fail "{what} says it has {length} bytes, but the file `{uri}` has {file.len}"
+    if part.len == file.len {
+        return file
+    }
+    string::from_bytes(part)
+}
+
+// Files and URIs
+
+/// The folder `path` is in, up to and with its last slash: `""` for a file in the current folder.
+mod fn folder_of(path: &string) -> string? {
+    let bytes = path.bytes
+    let mut cut: usize = 0
+    for i in 0..bytes.len {
+        let b = bytes.get(i) else 0
+        if b == 47 || b == 92 { cut = i + 1 }
+    }
+    path.slice(0, cut) else string::from("")
+}
+
+fn starts_with(bytes: &[u8], prefix: &string) -> bool {
+    if bytes.len < prefix.len { return false }
+    for i in 0..prefix.len {
+        let a = bytes.get(i) else return false
+        let b = prefix.bytes.get(i) else return false
+        if a != b { return false }
+    }
+    true
+}
+
+fn is_data_uri(uri: &string) -> bool = starts_with(uri.bytes, &"data:")
+
+/// The value of a hexadecimal digit.
+fn hex_value(b: u8) -> u32? {
+    if b >= 48 && b <= 57 { return (b - 48) as u32 }
+    if b >= 65 && b <= 70 { return (b - 55) as u32 }
+    if b >= 97 && b <= 102 { return (b - 87) as u32 }
+    none
+}
+
+/// The bytes a URI's `%20` and the like stand for.
+mod fn percent_decode(uri: &string, what: &string) -> List<u8>! {
+    let bytes = uri.bytes
+    let mut out: List<u8> = List::with_capacity(bytes.len)
+    let mut i: usize = 0
+    while i < bytes.len {
+        let b = bytes.get(i) else 0
+        if b == 37 {
+            let high = bytes.get(i + 1) else fail "{what}: the URI `{uri}` ends inside a `%` escape"
+            let low = bytes.get(i + 2) else fail "{what}: the URI `{uri}` ends inside a `%` escape"
+            let h = hex_value(high) else fail "{what}: the URI `{uri}` has `%` without two hexadecimal digits at byte {i}"
+            let l = hex_value(low) else fail "{what}: the URI `{uri}` has `%` without two hexadecimal digits at byte {i}"
+            out.push((h * 16 + l) as u8)
+            i += 3
+        } else {
+            out.push(b)
+            i += 1
+        }
+    }
+    out
+}
+
+/// The path of the file a URI names, in `folder`. A URI that would reach outside it is refused:
+/// an absolute path, a scheme or drive (a colon), a backslash, a zero byte, or a `..`.
+mod fn resolve(folder: &string, uri: &string, what: &string) -> string! {
+    let raw = percent_decode(uri, what)?
+    if raw.len == 0 {
+        fail "{what}: the URI is empty"
+    }
+    let first = raw.get(0) else &0
+    if *first == 47 {
+        fail "{what}: the URI `{uri}` is an absolute path, and only files beside the model are read"
+    }
+    let mut segment: usize = 0
+    for i in 0..raw.len {
+        let b = raw.get(i) else continue
+        if *b == 0 {
+            fail "{what}: the URI `{uri}` has a zero byte in it"
+        }
+        if *b == 92 {
+            fail "{what}: the URI `{uri}` has a backslash, and only `/` separates folders"
+        }
+        if *b == 58 {
+            fail "{what}: the URI `{uri}` has a colon, so it names a scheme or a drive, and only files beside the model are read"
+        }
+        if *b == 47 || i + 1 == raw.len {
+            let end = if *b == 47 { i } else { i + 1 }
+            if end - segment == 2 {
+                let a = raw.get(segment) else continue
+                let c = raw.get(segment + 1) else continue
+                if *a == 46 && *c == 46 {
+                    fail "{what}: the URI `{uri}` has `..`, which could leave the model's folder"
+                }
+            }
+            segment = i + 1
+        }
+    }
+    folder + string::from_bytes(raw.as_slice())
+}
+
+/// The value of a base64 digit.
+fn base64_value(b: u8) -> u32? {
+    if b >= 65 && b <= 90 { return (b - 65) as u32 }
+    if b >= 97 && b <= 122 { return (b - 97 + 26) as u32 }
+    if b >= 48 && b <= 57 { return (b - 48 + 52) as u32 }
+    if b == 43 { return 62 }
+    if b == 47 { return 63 }
+    none
+}
+
+/// The bytes base64 `text` writes. Padding (`=`) is allowed and needn't be there, but if it is it
+/// has to be what the length needs and end the text; any other byte that isn't a digit is an
+/// error, whitespace too.
+mod fn base64_decode(text: &[u8], what: &string) -> List<u8>! {
+    let mut out: List<u8> = List::with_capacity(text.len / 4 * 3 + 3)
+    let mut acc: u32 = 0
+    let mut bits: u32 = 0
+    let mut digits: usize = 0
+    let mut padding: usize = 0
+    for i in 0..text.len {
+        let b = text.get(i) else 0
+        if b == 61 {
+            padding += 1
+            continue
+        }
+        if padding > 0 {
+            fail "{what}: base64 has a digit after its padding, at byte {i}"
+        }
+        let v = base64_value(b) else fail "{what}: base64 has a byte that isn't a digit ({b}) at byte {i}"
+        acc = ((acc << 6) | v) & 0xFFFFFF
+        bits += 6
+        digits += 1
+        if bits >= 8 {
+            bits -= 8
+            out.push(((acc >> bits) & 255) as u8)
+        }
+    }
+    let left = digits % 4
+    if left == 1 {
+        fail "{what}: base64 is cut short: {digits} digits is not a whole number of bytes"
+    }
+    let wanted = if left == 0 { 0 } else { 4 - left }
+    if padding != 0 && padding != wanted {
+        fail "{what}: base64 has {padding} `=` of padding, but {digits} digits need {wanted}"
+    }
+    out
+}
+
+/// The bytes of a `data:` URI, which has to be base64: `data:image/png;base64,iVBOR…`.
+fn decode_data_uri(uri: &string, what: &string) -> List<u8>! {
+    let bytes = uri.bytes
+    let mut comma: usize = bytes.len
+    for i in 0..bytes.len {
+        let b = bytes.get(i) else 0
+        if b == 44 {
+            comma = i
+            break
+        }
+    }
+    if comma >= bytes.len {
+        fail "{what}: the data URI has no `,` before its data"
+    }
+    let header = bytes.slice(0..comma) else fail "{what}: the data URI is cut short"
+    let want = ";base64"
+    if header.len < want.len || !starts_with(header.slice(header.len - want.len..header.len) else [], &want) {
+        fail "{what}: only base64 data URIs are read, and this one's header isn't `…;base64`"
+    }
+    let data = bytes.slice(comma + 1..bytes.len) else []
+    base64_decode(data, what)
+}
+
+// What the document has
+
+/// `a + b`, none if it doesn't fit.
+fn add(a: usize, b: usize) -> usize? {
+    if b > usize::MAX - a { return none }
+    a + b
+}
+
+/// `a * b`, none if it doesn't fit.
+fn mul(a: usize, b: usize) -> usize? {
+    if a != 0 && b > usize::MAX / a { return none }
+    a * b
+}
+
+/// How far from the start of an accessor's bytes its last element ends: `count` elements of
+/// `element` bytes, `stride` apart, from `offset`. None if that doesn't fit a `usize`.
+fn span(offset: usize, count: usize, stride: usize, element: usize) -> usize? {
+    if count == 0 { return offset }
+    let last = mul(count - 1, stride) else return none
+    let end = add(offset, last) else return none
+    add(end, element)
+}
+
+/// How many bytes a column of an element takes: a matrix's columns each start at a multiple of 4.
+fn column_bytes(kind: AccessorKind, ctype: ComponentType) -> usize {
+    let bytes = kind.rows() * ctype.size()
+    if kind.columns() > 1 { align4(bytes) } else { bytes }
+}
+
+/// `list[i]` as a `f32`, 0 if it isn't there.
+fn float_at(list: &List<f64>, i: usize) -> f32 {
+    let found = list.get(i) else return 0.0
+    *found as f32
+}
+
+/// The number whose bytes start at `at`, as the accessor says: whole numbers are 0 to 1 (or -1 to
+/// 1, from the most negative on) if `normalized`, with the formulas the specification gives.
+fn number_at(region: &[u8], at: usize, ctype: ComponentType, normalized: bool) -> f64 {
+    match ctype {
+        ComponentType::U8 => {
+            let v = (region.get(at) else 0) as f64
+            if normalized { v / 255.0 } else { v }
+        },
+        ComponentType::I8 => {
+            let b = (region.get(at) else 0) as f64
+            let v = if b >= 128.0 { b - 256.0 } else { b }
+            if normalized { (v / 127.0).max(-1.0) } else { v }
+        },
+        ComponentType::U16 => {
+            let lo = (region.get(at) else 0) as u32
+            let hi = (region.get(at + 1) else 0) as u32
+            let v = (lo | (hi << 8)) as f64
+            if normalized { v / 65535.0 } else { v }
+        },
+        ComponentType::I16 => {
+            let lo = (region.get(at) else 0) as u32
+            let hi = (region.get(at + 1) else 0) as u32
+            let b = (lo | (hi << 8)) as f64
+            let v = if b >= 32768.0 { b - 65536.0 } else { b }
+            if normalized { (v / 32767.0).max(-1.0) } else { v }
+        },
+        ComponentType::U32 => {
+            let v = (u32_at(region, at) else 0) as f64
+            if normalized { v / 4294967295.0 } else { v }
+        },
+        ComponentType::I32 => {
+            let b = (u32_at(region, at) else 0) as f64
+            let v = if b >= 2147483648.0 { b - 4294967296.0 } else { b }
+            if normalized { (v / 2147483647.0).max(-1.0) } else { v }
+        },
+        ComponentType::F32 => {
+            let mut bits = u32_at(region, at) else 0
+            (&mut bits as *f32).take(0) as f64
+        },
+    }
+}
+
+/// Appends the numbers of `count` elements to `out`, the first at byte `start` of `region` and
+/// each `stride` after the one before. The caller has checked that they are all inside.
+fn read_elements(
+    region: &[u8],
+    start: usize,
+    stride: usize,
+    count: usize,
+    kind: AccessorKind,
+    ctype: ComponentType,
+    normalized: bool,
+    out: &mut List<f64>,
+) {
+    let columns = kind.columns()
+    let rows = kind.rows()
+    let size = ctype.size()
+    let padded = column_bytes(kind, ctype)
+    for i in 0..count {
+        let base = start + i * stride
+        for column in 0..columns {
+            for row in 0..rows {
+                out.push(number_at(region, base + column * padded + row * size, ctype, normalized))
+            }
+        }
+    }
+}
+
+/// How the indices of a triangle strip make triangles, appended to `out`: each triangle after the
+/// first turns over, so that all face the same way.
+fn strip_triangles(index: &List<u32>, out: &mut List<u32>) {
+    for i in 2..index.len {
+        let a = index.get(i - 2) else break
+        let b = index.get(i - 1) else break
+        let c = index.get(i) else break
+        if i % 2 == 0 {
+            out.push(*a)
+            out.push(*b)
+            out.push(*c)
+        } else {
+            out.push(*b)
+            out.push(*a)
+            out.push(*c)
+        }
+    }
+}
+
+/// How the indices of a triangle fan make triangles, appended to `out`: all share the first.
+fn fan_triangles(index: &List<u32>, out: &mut List<u32>) {
+    let first = index.get(0) else return
+    for i in 2..index.len {
+        let b = index.get(i - 1) else break
+        let c = index.get(i) else break
+        out.push(*first)
+        out.push(*b)
+        out.push(*c)
+    }
+}
+
+/// One step of a walk down a scene: a node, how many of its children have been started, and where
+/// it is in the world.
+@Copy
+struct Frame {
+    node: usize,
+    next: usize,
+    world: Mat4,
+}
+
+impl Gltf {
+    /// How many nodes the file has.
+    pub fn node_count(&self) -> usize = self.nodes.len
+
+    /// How many meshes the file has.
+    pub fn mesh_count(&self) -> usize = self.meshes.len
+
+    /// How many materials the file has.
+    pub fn material_count(&self) -> usize = self.materials.len
+
+    /// How many images the file has.
+    pub fn image_count(&self) -> usize = self.images.len
+
+    /// How many textures the file has.
+    pub fn texture_count(&self) -> usize = self.textures.len
+
+    /// How many accessors the file has.
+    pub fn accessor_count(&self) -> usize = self.accessors.len
+
+    /// The scene to show: the file's own `scene` if it names one that's there, else the first,
+    /// none if the file has no scenes.
+    pub fn default_scene(&self) -> usize? {
+        let named = self.scene
+        if named {
+            if named < self.scenes.len { return named }
+        }
+        if self.scenes.len > 0 { return 0 }
+        none
+    }
+
+    /// The bytes of buffer `index`, none if there isn't one: as long as the file says it is.
+    pub fn buffer(&self, index: usize) -> &[u8]? {
+        let data = self.buffers.get(index) else return none
+        data.bytes
+    }
+
+    /// The bytes of buffer view `view`, checked to be inside its buffer.
+    pub fn view_bytes(&self, view: usize) -> &[u8]! {
+        let v = self.buffer_views.get(view) else fail "there is no bufferView {view} (the file has {self.buffer_views.len})"
+        let data = self.buffers.get(v.buffer) else fail "bufferView {view} is in buffer {v.buffer}, which isn't there (the file has {self.buffers.len})"
+        let end = add(v.byte_offset, v.byte_length) else fail "bufferView {view}: byteOffset {v.byte_offset} and byteLength {v.byte_length} are too large"
+        let part = data.bytes.slice(v.byte_offset..end) else fail "bufferView {view} reaches byte {end} of buffer {v.buffer}, which has {data.len} bytes"
+        part
+    }
+
+    /// The numbers of accessor `index`, `count` elements of `kind.components()` each, one after
+    /// the other, as `f64`s (which hold every kind of component exactly). Whole numbers are
+    /// converted to 0 to 1 or -1 to 1 if the accessor is `normalized`. Reads through the buffer
+    /// view's `byteStride`, an accessor with no buffer view is zeros, and a sparse accessor has its
+    /// elements replaced by its values. Fails, saying what's wrong, if anything it would read is
+    /// outside its buffer view, or a sparse index outside the accessor.
+    pub fn accessor_numbers(&self, index: usize) -> List<f64>! {
+        let a = self.accessors.get(index) else fail "there is no accessor {index} (the file has {self.accessors.len})"
+        let what = "accessor {index}"
+        let kind = a.kind
+        let ctype = a.component_type
+        let components = kind.components()
+        let element = kind.columns() * column_bytes(kind, ctype)
+        let total = mul(a.count, components) else fail "{what}: count {a.count} is too large"
+        let mut out: List<f64> = List::empty()
+        let found = a.buffer_view
+        if found {
+            let region = self.view_bytes(found) else fail "{what}"
+            let view = self.buffer_views.get(found) else fail "{what}: there is no bufferView {found}"
+            let declared = view.byte_stride else 0
+            let stride = if declared == 0 { element } else { declared }
+            if stride < element {
+                fail "{what}: bufferView {found} has byteStride {stride}, less than the {element} bytes of an element"
+            }
+            let end = span(a.byte_offset, a.count, stride, element) else fail "{what}: count {a.count} times byteStride {stride} is too large"
+            if end > region.len {
+                fail "{what} reads up to byte {end} of bufferView {found}, which has {region.len} bytes"
+            }
+            out = List::with_capacity(total)
+            read_elements(region, a.byte_offset, stride, a.count, kind, ctype, a.normalized, &mut out)
+        } else {
+            if total > MAX_ZERO_NUMBERS {
+                fail "{what} has no bufferView and {total} numbers, more than the {MAX_ZERO_NUMBERS} that are given as zeros"
+            }
+            out = List::with_capacity(total)
+            for _ in 0..total { out.push(0.0) }
+        }
+        let sparse = a.sparse
+        if sparse {
+            self.apply_sparse(&what, a, &sparse, &mut out)?
+        }
+        out
+    }
+
+    /// Replaces the elements a sparse accessor names, in `out`, which has the numbers the
+    /// accessor would have without it.
+    fn apply_sparse(&self, what: &string, a: &Accessor, sparse: &Sparse, out: &mut List<f64>) -> ! {
+        if sparse.count > a.count {
+            fail "{what}: sparse has {sparse.count} elements, more than the accessor's {a.count}"
+        }
+        let kind = a.kind
+        let ctype = a.component_type
+        let components = kind.components()
+        let element = kind.columns() * column_bytes(kind, ctype)
+        let index_size = sparse.indices_type.size()
+        let index_bytes = self.view_bytes(sparse.indices_view) else fail "{what}, sparse indices"
+        let index_end = span(sparse.indices_offset, sparse.count, index_size, index_size) else fail "{what}: sparse count {sparse.count} is too large"
+        if index_end > index_bytes.len {
+            fail "{what}: the sparse indices reach byte {index_end} of bufferView {sparse.indices_view}, which has {index_bytes.len} bytes"
+        }
+        let value_bytes = self.view_bytes(sparse.values_view) else fail "{what}, sparse values"
+        let value_end = span(sparse.values_offset, sparse.count, element, element) else fail "{what}: sparse count {sparse.count} is too large"
+        if value_end > value_bytes.len {
+            fail "{what}: the sparse values reach byte {value_end} of bufferView {sparse.values_view}, which has {value_bytes.len} bytes"
+        }
+        let mut values: List<f64> = List::with_capacity(sparse.count * components)
+        read_elements(value_bytes, sparse.values_offset, element, sparse.count, kind, ctype, a.normalized, &mut values)
+        for k in 0..sparse.count {
+            let at = number_at(index_bytes, sparse.indices_offset + k * index_size, sparse.indices_type, false)
+            if at >= a.count as f64 {
+                fail "{what}: sparse element {k} is for element {at}, but the accessor has {a.count}"
+            }
+            let target = at as usize * components
+            for j in 0..components {
+                let slot = out.get_mut(target + j) else fail "{what}: sparse element {k} is outside the accessor"
+                let v = values.get(k * components + j) else fail "{what}: sparse values are cut short"
+                *slot = *v
+            }
+        }
+    }
+
+    /// How many vertices a primitive has: its POSITION accessor's count.
+    pub fn vertex_count(&self, primitive: &Primitive) -> usize! {
+        let at = primitive.attributes.position else fail "the primitive has no POSITION"
+        let a = self.accessors.get(at) else fail "POSITION is accessor {at}, which isn't there (the file has {self.accessors.len})"
+        a.count
+    }
+
+    /// The numbers of an attribute's accessor, which has to be of `want`, and as many elements
+    /// as the primitive has vertices.
+    fn attribute(&self, index: usize, want: AccessorKind, name: &string, vertices: usize) -> List<f64>! {
+        let a = self.accessors.get(index) else fail "{name} is accessor {index}, which isn't there (the file has {self.accessors.len})"
+        if a.kind != want {
+            fail "accessor {index} ({name}) is {a.kind.name()}, not {want.name()}"
+        }
+        if a.count != vertices {
+            fail "accessor {index} ({name}) has {a.count} elements, but the primitive has {vertices} vertices"
+        }
+        self.accessor_numbers(index)
+    }
+
+    /// The vertices' places, from POSITION. Normalized or integer data (`KHR_mesh_quantization`)
+    /// comes as the floats it stands for, and the node's transform is what scales it back.
+    pub fn positions(&self, primitive: &Primitive) -> List<Vec3>! {
+        let count = self.vertex_count(primitive)?
+        let at = primitive.attributes.position else fail "the primitive has no POSITION"
+        let n = self.attribute(at, AccessorKind::Vector3, &"POSITION", count)?
+        let mut out: List<Vec3> = List::with_capacity(count)
+        for i in 0..count {
+            out.push(vec3(float_at(&n, i * 3), float_at(&n, i * 3 + 1), float_at(&n, i * 3 + 2)))
+        }
+        out
+    }
+
+    /// The vertices' normals, from NORMAL: empty if the primitive has none.
+    pub fn normals(&self, primitive: &Primitive) -> List<Vec3>! {
+        let mut out: List<Vec3> = List::empty()
+        let at = primitive.attributes.normal else return out
+        let count = self.vertex_count(primitive)?
+        let n = self.attribute(at, AccessorKind::Vector3, &"NORMAL", count)?
+        for i in 0..count {
+            out.push(vec3(float_at(&n, i * 3), float_at(&n, i * 3 + 1), float_at(&n, i * 3 + 2)))
+        }
+        out
+    }
+
+    /// The vertices' tangents, from TANGENT: x, y and z, and w, the sign of the bitangent. Empty
+    /// if the primitive has none.
+    pub fn tangents(&self, primitive: &Primitive) -> List<Vec4>! {
+        let mut out: List<Vec4> = List::empty()
+        let at = primitive.attributes.tangent else return out
+        let count = self.vertex_count(primitive)?
+        let n = self.attribute(at, AccessorKind::Vector4, &"TANGENT", count)?
+        for i in 0..count {
+            out.push(vec4(float_at(&n, i * 4), float_at(&n, i * 4 + 1), float_at(&n, i * 4 + 2), float_at(&n, i * 4 + 3)))
+        }
+        out
+    }
+
+    /// The vertices' texture coordinates of set `set`, from TEXCOORD_0 or TEXCOORD_1 (the only two
+    /// read): empty if the primitive has none. As the file has them: the origin is the picture's
+    /// top left corner, the first row of `Image::bytes`.
+    pub fn uvs(&self, primitive: &Primitive, set: usize) -> List<Vec2>! {
+        let mut out: List<Vec2> = List::empty()
+        let found = match set {
+            0 => primitive.attributes.texcoord_0,
+            1 => primitive.attributes.texcoord_1,
+            _ => fail "texture coordinates {set} aren't read, only TEXCOORD_0 and TEXCOORD_1",
+        }
+        let at = found else return out
+        let count = self.vertex_count(primitive)?
+        let name = "TEXCOORD_{set}"
+        let n = self.attribute(at, AccessorKind::Vector2, &name, count)?
+        for i in 0..count {
+            out.push(vec2(float_at(&n, i * 2), float_at(&n, i * 2 + 1)))
+        }
+        out
+    }
+
+    /// The vertices' colours, red, green, blue and alpha, from COLOR_0 (a vector of 3 has alpha 1):
+    /// empty if the primitive has none. Normalized bytes and shorts come as 0 to 1.
+    pub fn colors(&self, primitive: &Primitive) -> List<Vec4>! {
+        let mut out: List<Vec4> = List::empty()
+        let at = primitive.attributes.color_0 else return out
+        let count = self.vertex_count(primitive)?
+        let a = self.accessors.get(at) else fail "COLOR_0 is accessor {at}, which isn't there (the file has {self.accessors.len})"
+        let width = if a.kind == AccessorKind::Vector3 {
+            3
+        } else if a.kind == AccessorKind::Vector4 {
+            4
+        } else {
+            fail "accessor {at} (COLOR_0) is {a.kind.name()}, not VEC3 or VEC4"
+        }
+        let n = self.attribute(at, a.kind, &"COLOR_0", count)?
+        for i in 0..count {
+            let alpha = if width == 4 { float_at(&n, i * 4 + 3) } else { 1.0 }
+            out.push(vec4(float_at(&n, i * width), float_at(&n, i * width + 1), float_at(&n, i * width + 2), alpha))
+        }
+        out
+    }
+
+    /// The triangles of a primitive, three indices each into its vertices, as a list: three for
+    /// each. A primitive with no `indices` uses its vertices in order; a triangle strip or fan is
+    /// turned into the list of its triangles (a strip's every other triangle turned over to keep
+    /// its winding). Fails for points and lines, for an index that isn't a vertex, and for a
+    /// count that isn't a whole number of triangles.
+    pub fn indices(&self, primitive: &Primitive) -> List<u32>! {
+        if !primitive.is_triangles() {
+            fail "the primitive's mode is {primitive.mode.name()}, and only triangles are read"
+        }
+        let vertices = self.vertex_count(primitive)?
+        let mut index: List<u32> = List::empty()
+        let given = primitive.indices
+        if given {
+            let a = self.accessors.get(given) else fail "indices are accessor {given}, which isn't there (the file has {self.accessors.len})"
+            if a.kind != AccessorKind::Scalar {
+                fail "accessor {given} (indices) is {a.kind.name()}, not SCALAR"
+            }
+            if a.component_type != ComponentType::U8 && a.component_type != ComponentType::U16 && a.component_type != ComponentType::U32 {
+                fail "accessor {given} (indices) holds {a.component_type.name()}, and indices have to be unsigned bytes, shorts or ints"
+            }
+            let numbers = self.accessor_numbers(given)?
+            index = List::with_capacity(numbers.len)
+            for i in 0..numbers.len {
+                let v = numbers.get(i) else break
+                if *v >= vertices as f64 {
+                    fail "accessor {given} (indices): index {i} is {*v}, but the primitive has {vertices} vertices"
+                }
+                index.push(*v as u32)
+            }
+        } else {
+            if vertices > 4294967295 {
+                fail "the primitive has {vertices} vertices, more than 32-bit indices can name"
+            }
+            index = List::with_capacity(vertices)
+            for i in 0..vertices { index.push(i as u32) }
+        }
+        match primitive.mode {
+            PrimitiveMode::TriangleStrip => {
+                let mut out: List<u32> = List::with_capacity(index.len * 3)
+                strip_triangles(&index, &mut out)
+                return out
+            },
+            PrimitiveMode::TriangleFan => {
+                let mut out: List<u32> = List::with_capacity(index.len * 3)
+                fan_triangles(&index, &mut out)
+                return out
+            },
+            _ => {},
+        }
+        if index.len % 3 != 0 {
+            fail "the primitive has {index.len} indices, which isn't a whole number of triangles"
+        }
+        index
+    }
+
+    /// How many triangles a primitive has, from the counts of its accessors alone (nothing is
+    /// read); 0 if it isn't made of triangles or an accessor isn't there.
+    pub fn triangle_count(&self, primitive: &Primitive) -> usize {
+        if !primitive.is_triangles() { return 0 }
+        let mut n: usize = 0
+        let given = primitive.indices
+        if given {
+            let a = self.accessors.get(given) else return 0
+            n = a.count
+        } else {
+            let at = primitive.attributes.position else return 0
+            let a = self.accessors.get(at) else return 0
+            n = a.count
+        }
+        match primitive.mode {
+            PrimitiveMode::Triangles => n / 3,
+            _ => if n >= 2 { n - 2 } else { 0 },
+        }
+    }
+
+    /// The picture of image `index`, decoded to 8-bit RGBA: from its buffer view, its `data:`
+    /// URI, or the file it names beside the model.
+    pub fn image(&self, index: usize) -> image::Image! {
+        let source = self.images.get(index) else fail "there is no image {index} (the file has {self.images.len})"
+        let what = "image {index}"
+        let view = source.buffer_view
+        if view {
+            let bytes = self.view_bytes(view) else fail "{what}"
+            return image::Image::decode(bytes) else fail "{what} (bufferView {view})"
+        }
+        let uri = &source.uri else fail "{what} has no bufferView and no uri"
+        if is_data_uri(uri) {
+            let decoded = decode_data_uri(uri, &what)?
+            return image::Image::decode(decoded.as_slice()) else fail "{what} (a data URI)"
+        }
+        let folder = &self.folder else fail "{what} is the file `{uri}`, which can't be read from memory: load the model with Gltf::load"
+        let path = resolve(folder, uri, &what)?
+        image::Image::load(path) else fail "{what}"
+    }
+
+    /// Every mesh shown in scene `scene`, with where it is: the scene's nodes and their children,
+    /// each node before its children, the world matrix of each the product of its ancestors'
+    /// `local` matrices and its own, outermost on the left. Fails for a scene or a node that isn't
+    /// there, a mesh that isn't there, a node that is its own ancestor, a node with two parents
+    /// (the tree would be walked twice), and a tree deeper than 1000.
+    pub fn instances(&self, scene: usize) -> List<Instance>! {
+        let s = self.scenes.get(scene) else fail "there is no scene {scene} (the file has {self.scenes.len})"
+        let mut state: List<u8> = List::with_capacity(self.nodes.len)
+        for _ in 0..self.nodes.len { state.push(0) }
+        let mut out: List<Instance> = List::empty()
+        let mut stack: List<Frame> = List::empty()
+        for r in 0..s.nodes.len {
+            let root = s.nodes.get(r) else continue
+            self.enter(*root, none, scene, Mat4::identity(), &mut state, &mut out, &mut stack)?
+            while stack.len > 0 {
+                let top = stack.len - 1
+                let frame = stack.get(top) else break
+                let frame = *frame
+                let node = self.nodes.get(frame.node) else fail "node {frame.node} isn't there"
+                if frame.next >= node.children.len {
+                    let done = state.get_mut(frame.node) else fail "node {frame.node} isn't there"
+                    *done = 2
+                    stack.pop()
+                    continue
+                }
+                let step = stack.get_mut(top) else break
+                step.next += 1
+                let child = node.children.get(frame.next) else break
+                self.enter(*child, frame.node, scene, frame.world, &mut state, &mut out, &mut stack)?
+            }
+        }
+        out
+    }
+
+    /// Starts on node `node`, a root of scene `scene` or a child of `parent`: records its mesh,
+    /// and makes it the top of the stack.
+    fn enter(
+        &self,
+        node: usize,
+        parent: usize?,
+        scene: usize,
+        above: Mat4,
+        state: &mut List<u8>,
+        out: &mut List<Instance>,
+        stack: &mut List<Frame>,
+    ) -> ! {
+        let n = self.nodes.get(node) else {
+            if parent {
+                fail "node {parent} lists child {node}, but the file has {self.nodes.len} nodes"
+            }
+            fail "scene {scene} lists node {node}, but the file has {self.nodes.len} nodes"
+        }
+        let mark = state.get_mut(node) else fail "node {node} isn't there"
+        if *mark == 1 {
+            fail "node {node} is its own ancestor: the nodes have a cycle"
+        }
+        if *mark == 2 {
+            fail "node {node} is in the scene twice: a node can have only one parent"
+        }
+        if stack.len >= MAX_NODE_DEPTH {
+            fail "the nodes are nested more than {MAX_NODE_DEPTH} deep, at node {node}"
+        }
+        *mark = 1
+        let world = above * n.local
+        let shown = n.mesh
+        if shown {
+            if shown >= self.meshes.len {
+                fail "node {node} shows mesh {shown}, but the file has {self.meshes.len} meshes"
+            }
+            out.push(Instance { node, mesh: shown, world })
+        }
+        stack.push(Frame { node, next: 0, world })
+    }
+}

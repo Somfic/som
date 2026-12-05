@@ -707,3 +707,39 @@ they may come from that.
   ("a constant's value has to be known while compiling").
 - [ ] **`string::from(*s)` where `s: &string` picks `from(cstr)`** and says "C can't take a `string`".
   `Share::share(s)` is how a borrowed string is copied, which isn't written anywhere near.
+
+### Found writing libs/gltf (2026-12-05, by a subagent)
+
+- [ ] **Compiler panic: an array literal passed as a slice inside an expression-bodied function.**
+  `crates/compiler/6-lower/src/stmt.rs:232`, "declared inside a scope". `som check` doesn't see it;
+  `som run` and `som test` panic while lowering, even if nothing calls it. A block body works.
+  ```som
+  fn len_of(bytes: &[u8]) -> usize = bytes.len
+  fn three() -> usize = len_of([1, 2, 3])
+  fn main() { println("{three()}") }
+  ```
+- [ ] **The borrow checker rejects `?` inside the argument of a `&mut` method call.**
+  ```som
+  struct S { items: List<i32> }
+  fn make(i: i32) -> i32! { if i < 0 { fail "negative" } i }
+  fn build() -> S! {
+      let mut s = S { items: List::empty() }
+      s.items.push(make(1)?)   // reference to `s.items` outlives it
+      s
+  }
+  ```
+  Bind the argument first.
+- [ ] **`&string?` is `(&string)?`, not a reference to an optional,** so a `string?` field can't be
+  passed as `&string?`; the parameter has to be written `&(string?)`, and the error, "expected
+  `&string?`, found `&(string?)`", doesn't help.
+- [ ] **`for x in &list` gives copies for `@Copy` elements and references for the rest:**
+  `for p in &mesh.primitives` is a `Primitive` (call with `&p`), `for m in &materials` a `&Material`.
+  Not in the docs; easy to trip on.
+- [ ] **`get` on a `List<T>` gives `&T?`, on a slice `&[u8]` it gives `u8?`:** `list.get(i) else &0`,
+  `bytes.get(i) else 0`. `List`'s `get` and `get_mut` aren't in the "it has methods" hint, and it has
+  no `put`.
+- [ ] **Items are file-private, so `tests.som` in a library folder can't see its library's private
+  functions** (`mod fn` shares them). Probably meant; easy to miss.
+- [ ] **`std/io/file.som` has no bytes API:** `File::read` gives a string, used as bytes through
+  `.bytes`; `File::write` of one built with `from_bytes` writes binary data. There's no mkdir or
+  temp file either, so tests write flat files named with the pid into `$TMPDIR`.
