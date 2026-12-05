@@ -9,8 +9,10 @@
 #     its pictures.
 #   - The glTF-Sample-Assets' PBR test models, `model/pbrtest/*.glb`: the Compare* models, which each
 #     show one material property by a pair or a row of things differing in it, and ScatterTest.
+#   - Three of their models for texture coordinates and vertex colours, `model/uvtest/*.glb`:
+#     MultiUVTest (a second set of coordinates), VertexColorTest and TextureCoordinateTest.
 # Each once: it does nothing for a scene that's all there. Give a name, `sponza`, `sibenik` or
-# `khronos` or `pbrtest`, for just that one.
+# `khronos`, `pbrtest` or `uvtest`, for just that one.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 model="$here/model"
@@ -81,7 +83,20 @@ if [ "$wanted" = all ] || [ "$wanted" = pbrtest ]; then
     if [ "$fetched" = 1 ]; then echo "ready: $model/pbrtest"; else echo "already there: $model/pbrtest"; fi
 fi
 
+if [ "$wanted" = all ] || [ "$wanted" = uvtest ]; then
+    base=https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models
+    mkdir -p "$model/uvtest"
+    fetched=0
+    for name in MultiUVTest VertexColorTest TextureCoordinateTest; do
+        if [ ! -f "$model/uvtest/$name.glb" ]; then
+            curl -fsSL -o "$model/uvtest/$name.glb" "$base/$name/glTF-Binary/$name.glb"
+            fetched=1
+        fi
+    done
+    if [ "$fetched" = 1 ]; then echo "ready: $model/uvtest"; else echo "already there: $model/uvtest"; fi
+fi
+
 case "$wanted" in
-    all|sponza|sibenik|khronos|pbrtest) ;;
-    *) echo "no scene called $wanted: sponza, sibenik, khronos or pbrtest" >&2; exit 1 ;;
+    all|sponza|sibenik|khronos|pbrtest|uvtest) ;;
+    *) echo "no scene called $wanted: sponza, sibenik, khronos, pbrtest or uvtest" >&2; exit 1 ;;
 esac

@@ -805,3 +805,7 @@ they may come from that.
   (and the part's picture and uvs in the scene). The sponza example makes a ray go on through a part
   at random as often as its mask leaves it out (`gbuffer::Material::coverage`), which is right on
   average (a plant lets as much light through) but has no leaf-shaped shadows.
+
+- [ ] **Vertex colours multiply only the base colour's red, green and blue on the surface the camera
+  sees:** their alpha isn't used for a mask or blend, and a ray that finds the part further on sees
+  the picture's average without them (`gbuffer::Material`).

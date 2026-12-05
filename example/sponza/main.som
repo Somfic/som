@@ -95,6 +95,21 @@ fn pbr_test(name: string, file: string, at: Vec3, distance: f32) -> Scene {
     }
 }
 
+/// One of the Khronos Group's models for the texture coordinates and vertex colours a glTF can have,
+/// `file` below `model/uvtest/`, looked at from `eye` towards `at`.
+fn uv_test(name: string, file: string, eye: Vec3, at: Vec3) -> Scene {
+    let distance = (at - eye).length
+    Scene {
+        name: string::from("uv: ") + name,
+        file: string::from("uvtest/") + file + ".glb",
+        camera: gbuffer::Camera::looking(eye, at).range(distance * 0.01, distance * 40.0),
+        sun: vec3(0.3, 1.0, 0.6),
+        bias: distance * 0.0005,
+        glass: List::empty(),
+        speed: distance,
+    }
+}
+
 /// The scenes, in the order Tab goes through them.
 fn scenes() -> List<Scene> {
     let mut all: List<Scene> = List::empty()
@@ -158,6 +173,9 @@ fn scenes() -> List<Scene> {
     all.push(pbr_test(string::from("specular"), string::from("CompareSpecular"), vec3(0.0, 0.0, 0.0), 1.5))
     all.push(pbr_test(string::from("transmission"), string::from("CompareTransmission"), vec3(0.0, 0.0, 0.0), 1.9))
     all.push(pbr_test(string::from("volume"), string::from("CompareVolume"), vec3(0.0, 0.0, 0.0), 1.9))
+    all.push(uv_test(string::from("second coordinates"), string::from("MultiUVTest"), vec3(3.2, 2.4, 3.6), vec3(0.0, 0.0, 0.0)))
+    all.push(uv_test(string::from("vertex colours"), string::from("VertexColorTest"), vec3(0.0, -1.3, 3.2), vec3(0.0, 0.0, 0.0)))
+    all.push(uv_test(string::from("coordinates"), string::from("TextureCoordinateTest"), vec3(0.0, 0.0, 4.4), vec3(0.0, 0.0, 0.0)))
     all.push(pbr_test(string::from("scatter"), string::from("ScatterTest"), vec3(1.46, -1.57, 0.0), 5.5))
     all
 }

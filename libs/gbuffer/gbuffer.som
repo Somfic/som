@@ -341,6 +341,10 @@ struct Corner {
     /// along.
     pub tangent: Vec3,
     pub handed: f32,
+    /// The second set of texture coordinates (the first, `uv`, where a model has no second), and the
+    /// colour the model gives the corner (white where it gives none).
+    pub uv1: Vec2,
+    pub color: Vec3,
 }
 
 /// Where the camera is, the shape of what it draws to, and how far its picture is moved, in
@@ -354,21 +358,23 @@ struct View {
 impl Copy for View {}
 
 /// Where a picture is on the surface, as `KHR_texture_transform` moves it: the two rows of a 2 by 3
-/// matrix, of the coordinate `(u, v, 1)`.
+/// matrix, of the coordinate `(u, v, 1)`, and which set of texture coordinates it's of (0 or 1).
 pub struct Place {
     pub across: Vec3,
     pub down: Vec3,
+    pub set: f32,
 }
 
 impl Copy for Place {}
 
 impl Place {
     /// Where a picture is if nothing moves it.
-    pub fn identity() -> Place = Place { across: vec3(1.0, 0.0, 0.0), down: vec3(0.0, 1.0, 0.0) };
+    pub fn identity() -> Place = Place { across: vec3(1.0, 0.0, 0.0), down: vec3(0.0, 1.0, 0.0), set: 0.0 };
 
-    /// Where in the picture the coordinate `uv` of the surface is.
-    pub fn apply(&self, uv: Vec2) -> Vec2 {
-        let at = vec3(uv.x, uv.y, 1.0)
+    /// Where in the picture the surface is, where its first coordinate is `uv` and its second `uv1`.
+    pub fn apply(&self, uv: Vec2, uv1: Vec2) -> Vec2 {
+        let chosen = if .set > 0.5 { uv1 } else { uv }
+        let at = vec3(chosen.x, chosen.y, 1.0)
         vec2(.across.dot(at), .down.dot(at))
     }
 }
@@ -481,6 +487,8 @@ struct Passed {
     pub triangle: u32,
     pub tangent: Vec3,
     pub handed: f32,
+    pub uv1: Vec2,
+    pub color: Vec3,
 }
 
 /// A corner where the camera sees it: what `Camera::ray` goes through, the other way round.
@@ -496,7 +504,7 @@ fn project(c: Corner, draw: &Draw) -> gpu::Vertex<Passed> {
     gpu::Vertex {
         // Clip space's `x` and `y` are divided by `depth`, so the jitter is as much of it.
         position: vec4(FOCAL * across / view.aspect + view.jitter.x * depth, FOCAL * up + view.jitter.y * depth, slope * depth - slope * near, depth),
-        passed: Passed { position: c.position, normal: c.normal, uv: c.uv, part: c.part + 1, triangle: c.triangle, tangent: c.tangent, handed: c.handed },
+        passed: Passed { position: c.position, normal: c.normal, uv: c.uv, part: c.part + 1, triangle: c.triangle, tangent: c.tangent, handed: c.handed, uv1: c.uv1, color: c.color },
     }
 }
 
@@ -506,28 +514,29 @@ fn project(c: Corner, draw: &Draw) -> gpu::Vertex<Passed> {
 @fragment
 fn surface(p: Passed, draw: &Draw) -> Surface {
     let uv = vec2(p.uv.x, 1.0 - p.uv.y)
+    let uv1 = vec2(p.uv1.x, 1.0 - p.uv1.y)
     // Both looked up before anything is thrown away: the level is judged from the pixels beside.
-    let mask = draw.mask.sample_smooth(draw.places.mask.apply(uv))
-    let texel = draw.diffuse.sample_smooth(draw.places.diffuse.apply(uv))
+    let mask = draw.mask.sample_smooth(draw.places.mask.apply(uv, uv1))
+    let texel = draw.diffuse.sample_smooth(draw.places.diffuse.apply(uv, uv1))
     // The bumps' picture here, and a pixel across and down from it, for how it slopes.
-    let relief_at = draw.places.relief.apply(uv)
+    let relief_at = draw.places.relief.apply(uv, uv1)
     let here = draw.relief.sample_smooth(relief_at)
     let across = draw.relief.sample_smooth(relief_at + vec2(draw.texel.x, 0.0))
     let down = draw.relief.sample_smooth(relief_at + vec2(0.0, draw.texel.y))
-    let metal_rough = draw.metal_rough.sample_smooth(draw.places.metal_rough.apply(uv))
-    let occluded = draw.occluded.sample_smooth(draw.places.occluded.apply(uv))
-    let glowing = draw.glowing.sample_smooth(draw.places.glowing.apply(uv))
-    let specular = draw.specular.sample_smooth(draw.places.specular.apply(uv))
-    let specular_colour = draw.specular_colour.sample_smooth(draw.places.specular_colour.apply(uv))
-    let coat = draw.coat.sample_smooth(draw.places.coat.apply(uv))
-    let coat_roughness = draw.coat_roughness.sample_smooth(draw.places.coat_roughness.apply(uv))
-    let sheen_colour = draw.sheen_colour.sample_smooth(draw.places.sheen_colour.apply(uv))
-    let sheen_roughness = draw.sheen_roughness.sample_smooth(draw.places.sheen_roughness.apply(uv))
-    let film = draw.film.sample_smooth(draw.places.film.apply(uv))
-    let film_thickness = draw.film_thickness.sample_smooth(draw.places.film_thickness.apply(uv))
-    let transmission = draw.transmission.sample_smooth(draw.places.transmission.apply(uv))
-    let anisotropy = draw.anisotropy.sample_smooth(draw.places.anisotropy.apply(uv))
-    let scatter_colour = draw.scatter_colour.sample_smooth(draw.places.scatter_colour.apply(uv)).rgb.to_linear()
+    let metal_rough = draw.metal_rough.sample_smooth(draw.places.metal_rough.apply(uv, uv1))
+    let occluded = draw.occluded.sample_smooth(draw.places.occluded.apply(uv, uv1))
+    let glowing = draw.glowing.sample_smooth(draw.places.glowing.apply(uv, uv1))
+    let specular = draw.specular.sample_smooth(draw.places.specular.apply(uv, uv1))
+    let specular_colour = draw.specular_colour.sample_smooth(draw.places.specular_colour.apply(uv, uv1))
+    let coat = draw.coat.sample_smooth(draw.places.coat.apply(uv, uv1))
+    let coat_roughness = draw.coat_roughness.sample_smooth(draw.places.coat_roughness.apply(uv, uv1))
+    let sheen_colour = draw.sheen_colour.sample_smooth(draw.places.sheen_colour.apply(uv, uv1))
+    let sheen_roughness = draw.sheen_roughness.sample_smooth(draw.places.sheen_roughness.apply(uv, uv1))
+    let film = draw.film.sample_smooth(draw.places.film.apply(uv, uv1))
+    let film_thickness = draw.film_thickness.sample_smooth(draw.places.film_thickness.apply(uv, uv1))
+    let transmission = draw.transmission.sample_smooth(draw.places.transmission.apply(uv, uv1))
+    let anisotropy = draw.anisotropy.sample_smooth(draw.places.anisotropy.apply(uv, uv1))
+    let scatter_colour = draw.scatter_colour.sample_smooth(draw.places.scatter_colour.apply(uv, uv1)).rgb.to_linear()
     // Where the mask says the surface isn't there, nothing is drawn.
     if mask.r < 0.5 { gpu::discard() }
     // Which way the highlight stretches: the rotation about the normal, from the way across the
@@ -549,7 +558,7 @@ fn surface(p: Passed, draw: &Draw) -> Surface {
         part: p.part,
         triangle: p.triangle,
         first: words(
-            pack_colour((texel.rgb.to_linear() * draw.tint) as Vec3),
+            pack_colour((texel.rgb.to_linear() * draw.tint) as Vec3 * p.color),
             pack_normal(p.normal.normalized),
             pack_normal(bent(&p, draw, here, across, down)),
             pack_made(metal_rough.b * draw.metallic, metal_rough.g * draw.roughness, occlusion),
@@ -683,6 +692,9 @@ struct Piece {
     pub positions: List<Vec3>,
     pub normals: List<Vec3>,
     pub uvs: List<Vec2>,
+    /// The second set of coordinates, if the model has one, and a colour for each corner.
+    pub uvs1: List<Vec2>,
+    pub colors: List<Vec3>,
     pub indices: List<u32>,
 }
 
@@ -784,7 +796,9 @@ impl Model {
                 let b = piece.positions.get(*ib as usize) else continue
                 let c = piece.positions.get(*ic as usize) else continue
                 let flat = flat_normal(*a, *b, *c)
-                let (tangent, handed) = triangle_tangent(*a, *b, *c, uv_of(piece, *ia as usize), uv_of(piece, *ib as usize), uv_of(piece, *ic as usize), flat)
+                // The tangent runs along the picture the bumps are in, whichever set of coordinates that has.
+                let second = look.skin.places.relief.set > 0.5
+                let (tangent, handed) = triangle_tangent(*a, *b, *c, uv_in(piece, *ia as usize, second), uv_in(piece, *ib as usize, second), uv_in(piece, *ic as usize, second), flat)
                 let first = list.len as u32
                 list.push(corner_of(piece, *ia, flat, part_number, t as u32, tangent, handed))
                 list.push(corner_of(piece, *ib, flat, part_number, t as u32, tangent, handed))
@@ -940,7 +954,7 @@ fn read_obj(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             let look = looks.get(m) else continue
             if look.name == part.material { made = m }
         }
-        pieces.push(Piece { material: made, positions: part.positions, normals: part.normals, uvs: part.uvs, indices: part.indices })
+        pieces.push(Piece { material: made, positions: part.positions, normals: part.normals, uvs: part.uvs, uvs1: List::empty(), colors: List::empty(), indices: part.indices })
     }
     (pieces, looks)
 }
@@ -975,17 +989,28 @@ fn kept_picture(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, kept: &mut List<Kept>, te
     made
 }
 
-/// Where a picture is on the surface when its reference says `transform`, or nowhere special.
-fn place_of(transform: TextureTransform?) -> Place {
-    if !transform { return Place::identity() }
-    let m = transform.matrix()
-    Place { across: vec3(m.at(0, 0), m.at(1, 0), m.at(2, 0)), down: vec3(m.at(0, 1), m.at(1, 1), m.at(2, 1)) }
+/// Where a picture is on the surface when its reference says `transform` and `tex_coord`, or
+/// nowhere special.
+fn place_of(transform: TextureTransform?, tex_coord: usize) -> Place {
+    // Its own set, if the transform names one, else the reference's: the second only if it's 1.
+    let mut set = tex_coord
+    if transform {
+        let own = transform.tex_coord
+        if own { set = own }
+    }
+    let mut place = Place::identity()
+    if transform {
+        let m = transform.matrix()
+        place = Place { across: vec3(m.at(0, 0), m.at(1, 0), m.at(2, 0)), down: vec3(m.at(0, 1), m.at(1, 1), m.at(2, 1)), set: 0.0 }
+    }
+    place.set = if set == 1 { 1.0 } else { 0.0 }
+    place
 }
 
 /// `place_of` the transform of a texture reference, if there is one.
 fn layer_place(reference: TextureRef?) -> Place {
     if !reference { return Place::identity() }
-    place_of(reference.transform)
+    place_of(reference.transform, reference.tex_coord)
 }
 
 /// The texture of `reference`, if the material has one and its picture can be read, else `white`.
@@ -1075,7 +1100,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             let got = kept_picture(gpu, &doc, &mut kept, base.index)
             if got {
                 skin.diffuse = got.texture
-                skin.places.diffuse = place_of(base.transform)
+                skin.places.diffuse = place_of(base.transform, base.tex_coord)
                 skin.places.mask = skin.places.diffuse
                 average = got.average
             }
@@ -1092,7 +1117,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             let got = kept_picture(gpu, &doc, &mut kept, bumps.index)
             if got {
                 skin.relief = Relief { texture: got.texture, texel: got.texel, strength: bumps.scale, kind: 2.0 }
-                skin.places.relief = place_of(bumps.transform)
+                skin.places.relief = place_of(bumps.transform, bumps.tex_coord)
             }
         }
         skin.tint = linear(material.base_color_factor.x, material.base_color_factor.y, material.base_color_factor.z)
@@ -1106,7 +1131,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             let got = kept_picture(gpu, &doc, &mut kept, numbers.index)
             if got {
                 skin.metal_rough = got.texture
-                skin.places.metal_rough = place_of(numbers.transform)
+                skin.places.metal_rough = place_of(numbers.transform, numbers.tex_coord)
                 rough_average = got.raw.y
                 metal_average = got.raw.z
             }
@@ -1116,7 +1141,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             let got = kept_picture(gpu, &doc, &mut kept, occluding.index)
             if got {
                 skin.occluded = got.texture
-                skin.places.occluded = place_of(occluding.transform)
+                skin.places.occluded = place_of(occluding.transform, occluding.tex_coord)
             }
             skin.occlusion = occluding.strength
         }
@@ -1127,7 +1152,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             let got = kept_picture(gpu, &doc, &mut kept, shining.index)
             if got {
                 skin.glowing = got.texture
-                skin.places.glowing = place_of(shining.transform)
+                skin.places.glowing = place_of(shining.transform, shining.tex_coord)
                 glow_average = got.average
             }
         }
@@ -1196,7 +1221,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
                 let got = kept_picture(gpu, &doc, &mut kept, reference.index)
                 if got {
                     skin.layers.anisotropy = got.texture
-                    skin.places.anisotropy = place_of(reference.transform)
+                    skin.places.anisotropy = place_of(reference.transform, reference.tex_coord)
                     skin.aniso_textured = 1.0
                 }
             }
@@ -1234,12 +1259,18 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             let order = doc.indices(&primitive) else continue
             let normals = doc.normals(&primitive) else continue
             let uvs = doc.uvs(&primitive, 0) else continue
+            let uvs_two = doc.uvs(&primitive, 1) else continue
+            let colours = doc.colors(&primitive) else continue
             let mut positions: List<Vec3> = List::with_capacity(local.len)
             for p in &local { positions.push((world * vec4(p, 1.0)).xyz) }
             let mut moved: List<Vec3> = List::with_capacity(normals.len)
             for n in &normals { moved.push((normal_matrix * vec4(n, 0.0)).xyz.normalized) }
             let mut flipped: List<Vec2> = List::with_capacity(uvs.len)
             for uv in &uvs { flipped.push(vec2(uv.x, 1.0 - uv.y)) }
+            let mut flipped_two: List<Vec2> = List::with_capacity(uvs_two.len)
+            for uv in &uvs_two { flipped_two.push(vec2(uv.x, 1.0 - uv.y)) }
+            let mut tints: List<Vec3> = List::with_capacity(colours.len)
+            for colour in &colours { tints.push(vec3(colour.x, colour.y, colour.z)) }
             let mut indices: List<u32> = List::with_capacity(order.len)
             for t in 0..order.len / 3 {
                 let a = order.get(3 * t) else break
@@ -1250,7 +1281,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
                 indices.push(if flips { *b } else { *c })
             }
             let made = primitive.material else looks.len - 1
-            pieces.push(Piece { material: made, positions, normals: moved, uvs: flipped, indices })
+            pieces.push(Piece { material: made, positions, normals: moved, uvs: flipped, uvs1: flipped_two, colors: tints, indices })
         }
     }
     (pieces, looks)
@@ -1302,9 +1333,9 @@ fn flat_normal(a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
 /// with the normal the model gives it if it does, else `flat`, its triangle's.
 fn corner_of(part: &Piece, index: u32, flat: Vec3, part_number: u32, triangle: u32, tangent: Vec3, handed: f32) -> Corner {
     let at = index as usize
-    let nowhere = Corner { position: vec3(0.0, 0.0, 0.0), normal: flat, uv: vec2(0.0, 0.0), part: part_number, triangle, tangent, handed }
+    let nowhere = Corner { position: vec3(0.0, 0.0, 0.0), normal: flat, uv: vec2(0.0, 0.0), part: part_number, triangle, tangent, handed, uv1: vec2(0.0, 0.0), color: vec3(1.0, 1.0, 1.0) }
     let position = part.positions.get(at) else return nowhere
-    Corner { position: *position, normal: normal_of(part, at, flat), uv: uv_of(part, at), part: part_number, triangle, tangent, handed }
+    Corner { position: *position, normal: normal_of(part, at, flat), uv: uv_of(part, at), part: part_number, triangle, tangent, handed, uv1: uv1_of(part, at), color: color_of(part, at) }
 }
 
 /// Which way across a triangle its picture's across runs, a length of 1, and whether its down
@@ -1343,4 +1374,19 @@ fn normal_of(part: &Piece, at: usize, flat: Vec3) -> Vec3 {
 fn uv_of(part: &Piece, at: usize) -> Vec2 {
     let uv = part.uvs.get(at) else return vec2(0.0, 0.0)
     *uv
+}
+
+/// The second set of texture coordinates of corner `at`: the first's, where the model has no second.
+fn uv1_of(part: &Piece, at: usize) -> Vec2 {
+    let uv = part.uvs1.get(at) else return uv_of(part, at)
+    *uv
+}
+
+/// The first or the second set of texture coordinates of corner `at`.
+fn uv_in(part: &Piece, at: usize, second: bool) -> Vec2 = if second { uv1_of(part, at) } else { uv_of(part, at) };
+
+/// The colour the model gives corner `at`: white, where it gives none.
+fn color_of(part: &Piece, at: usize) -> Vec3 {
+    let color = part.colors.get(at) else return vec3(1.0, 1.0, 1.0)
+    *color
 }
