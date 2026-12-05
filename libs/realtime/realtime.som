@@ -27,8 +27,12 @@
 //! What each slot's pass makes:
 //!
 //! - occlusion: `frame.occlusion`, the share of the sky each pixel keeps, in `x`, 0 to 1.
-//! - indirect: `frame.indirect`, the light each pixel gets from everywhere else, already times what the
-//!   surface keeps of it, matte and shine (the pass reads `frame.occlusion` to darken it).
+//! - diffuse: `frame.diffuse`, the light each pixel's matte part gets from everywhere else (the sky, and the
+//!   light bounced off the model), already times what the surface keeps of it.
+//! - specular: `frame.specular`, the light its shine and coat get from the sky, the same way.
+//!
+//! The diffuse alternatives that look at the model itself (light probes, a ray for every pixel) trace rays with
+//! `pathtracer::incoming`, which finds light the way the path tracer does.
 
 use som::gpu
 use som::gpu::ray
@@ -37,6 +41,7 @@ use wgpu from "../wgpu"
 use scene from "../scene"
 use gbuffer from "../gbuffer"
 use pbr from "../pbr"
+use pathtracer from "../pathtracer"
 use post from "../post"
 use pipeline from "../pipeline"
 
@@ -48,10 +53,11 @@ pub @const MOST_LIGHTS: usize = 128
 
 /// The slots, and the alternatives in each: a place among them is what `Frame::picks` holds.
 pub @const OCCLUSION: usize = 0
-pub @const INDIRECT: usize = 1
-pub @const DIRECT: usize = 2
-pub @const ANTIALIASING: usize = 3
-pub @const SLOTS: usize = 4
+pub @const DIFFUSE: usize = 1
+pub @const SPECULAR: usize = 2
+pub @const DIRECT: usize = 3
+pub @const ANTIALIASING: usize = 4
+pub @const SLOTS: usize = 5
 
 /// Occlusion: only what the model's own occlusion pictures say; the sky's visibility measured with rays (`occlusion.som`); or
 /// estimated from the G-buffer by GTAO.
@@ -59,10 +65,16 @@ pub @const OCCLUSION_MATERIAL: usize = 0
 pub @const OCCLUSION_TRACED: usize = 1
 pub @const OCCLUSION_GTAO: usize = 2
 
-/// Indirect: the sky as an environment (`environment.som`): its irradiance for a matte surface, its filtered reflection for a
-/// shine; or none at all.
-pub @const INDIRECT_ENVIRONMENT: usize = 0
-pub @const INDIRECT_NONE: usize = 1
+/// Diffuse: the sky's irradiance (`environment.som`); light probes, a grid of them through the model that trace rays to see what the
+/// model gives its own surfaces (`probes.som`); a ray for every pixel (`bounce.som`); or none at all.
+pub @const DIFFUSE_SKY: usize = 0
+pub @const DIFFUSE_PROBES: usize = 1
+pub @const DIFFUSE_TRACED: usize = 2
+pub @const DIFFUSE_NONE: usize = 3
+
+/// Specular: the sky's filtered reflection, at the level a surface's roughness says (`environment.som`); or none at all.
+pub @const SPECULAR_SKY: usize = 0
+pub @const SPECULAR_NONE: usize = 1
 
 /// Direct: every pixel lit from the G-buffer by a kernel, the model drawn only the once (`direct.som`); or the model drawn lit, with 4
 /// samples a pixel.
@@ -107,11 +119,12 @@ pub struct Frame {
     pub view: i32,
     /// How much of the sky's light there is: the indirect passes' scale for it, 1 for as much as the path tracer's sky has.
     pub ambient: f32,
-    /// What each pixel sees, the share of the sky each keeps, the light each gets from everywhere else, and the
-    /// picture the exposure and the display read: all the window's size.
+    /// What each pixel sees, the share of the sky each keeps, the light its matte part and its shine get from everywhere
+    /// else, and the picture the exposure and the display read: all the window's size.
     pub surfaces: gpu::Image<gbuffer::Surface>,
     pub occlusion: gpu::Image<Vec4>,
-    pub indirect: gpu::Image<Vec4>,
+    pub diffuse: gpu::Image<Vec4>,
+    pub specular: gpu::Image<Vec4>,
     pub picture: gpu::Image<Vec4>,
     /// The light of the lights themselves on each pixel, as big as the window: its weight (`w`) is how much of the pixel is
     /// something drawn, 0 where there is only the sky. What the direct slot makes.
@@ -131,6 +144,13 @@ pub struct Frame {
     pub sun: u32,
     pub shadowed: bool,
     pub lights_on_gpu: gpu::Buffer<Caster>,
+    /// What the passes that trace rays go by: the model, what it is made of and its lamps, on the GPU (`Frame::ready_to_trace`).
+    pub rays: Rays,
+    /// The light probes (`probes.som`) and where they are.
+    pub probes: gpu::Buffer<scene::Harmonics>,
+    pub grid: Grid,
+    traced_for: Fingerprint,
+    traced_at: u32,
     /// The lights with where each one's shadow is, and the map the point and spot lights' shadows share.
     pub casters: List<Caster>,
     pub local: gpu::DepthMap,
@@ -155,7 +175,8 @@ impl Frame {
             ambient: 1.0,
             surfaces: gpu.image(1, 1),
             occlusion: gpu.image(1, 1),
-            indirect: gpu.image(1, 1),
+            diffuse: gpu.image(1, 1),
+            specular: gpu.image(1, 1),
             picture: gpu.image(1, 1),
             direct: gpu.image(1, 1),
             finished: gpu.image(1, 1),
@@ -168,6 +189,11 @@ impl Frame {
             sun: 0,
             shadowed: false,
             lights_on_gpu: gpu.buffer(MOST_LIGHTS),
+            rays: Rays { scene: gpu.upload(&ray::Scene::empty()), materials: gpu.buffer(1), lamps: gpu.buffer(MOST_LIGHTS) },
+            probes: gpu.buffer(MOST_PROBES),
+            grid: Grid::around(vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 1.0)),
+            traced_for: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
+            traced_at: 0,
             casters: List::empty(),
             local: gpu.depth_map(LOCAL_SIZE, LOCAL_SIZE, LOCAL_LAYERS),
             exposure: post::Exposure::new(gpu),
@@ -176,7 +202,7 @@ impl Frame {
         }
     }
 
-    /// The slots, and what can be picked for each, in the order of the `OCCLUSION` and `INDIRECT`
+    /// The slots, and what can be picked for each, in the order of the `OCCLUSION`, `DIFFUSE` and the other
     /// numbers: what a panel offers.
     pub fn slots() -> List<Slot> {
         let mut slots: List<Slot> = List::empty()
@@ -185,10 +211,16 @@ impl Frame {
         occlusion.push(string::from("ray traced"))
         occlusion.push(string::from("GTAO"))
         slots.push(Slot { name: string::from("Occlusion"), options: occlusion })
-        let mut indirect: List<string> = List::empty()
-        indirect.push(string::from("environment"))
-        indirect.push(string::from("none"))
-        slots.push(Slot { name: string::from("Indirect light"), options: indirect })
+        let mut diffuse: List<string> = List::empty()
+        diffuse.push(string::from("sky"))
+        diffuse.push(string::from("light probes"))
+        diffuse.push(string::from("ray traced"))
+        diffuse.push(string::from("none"))
+        slots.push(Slot { name: string::from("Indirect diffuse"), options: diffuse })
+        let mut specular: List<string> = List::empty()
+        specular.push(string::from("sky"))
+        specular.push(string::from("none"))
+        slots.push(Slot { name: string::from("Indirect specular"), options: specular })
         let mut direct: List<string> = List::empty()
         direct.push(string::from("deferred"))
         direct.push(string::from("forward"))
@@ -219,8 +251,13 @@ impl Frame {
         passes.add(MaterialOcclusion::new())
         passes.add(TracedOcclusion::new(gpu))
         passes.add(GroundTruthOcclusion::new(gpu))
-        passes.add(EnvironmentLight::new(gpu))
-        passes.add(NoIndirect::new())
+        passes.add(SkyDiffuse::new(gpu))
+        passes.add(ProbeUpdate::new())
+        passes.add(ProbeLight::new(gpu))
+        passes.add(TracedBounce::new(gpu))
+        passes.add(NoDiffuse::new())
+        passes.add(SkySpecular::new(gpu))
+        passes.add(NoSpecular::new())
         passes.add(ForwardDirect::new(gpu))
         passes.add(DeferredDirect::new(gpu))
         passes.add(ShadowPicture::new(gpu))
@@ -230,6 +267,38 @@ impl Frame {
         passes.add(Expose::new(gpu))
         passes.add(Display {})
         passes
+    }
+}
+
+/// What a kernel that traces rays is given besides images: a struct of handles alone, as a kernel captures. The model's
+/// triangles, what each part of it is made of, and the lamps (the lights that aren't the sun, which is the sky's).
+pub struct Rays {
+    pub scene: ray::Traced,
+    pub materials: gpu::Buffer<scene::Material>,
+    pub lamps: gpu::Buffer<scene::Light>,
+}
+
+impl Frame {
+    /// Puts on the GPU what the passes that trace rays go by (`rays`), for the frame: the model's triangles, when it is
+    /// another model than the last, and the lamps, which can be others each frame. Does it once a frame, whichever
+    /// pass asks.
+    mod fn ready_to_trace(&mut self, gpu: &mut wgpu::Gpu) {
+        if self.traced_at == self.counter { return }
+        self.traced_at = self.counter
+        let model = self.model.at(0)
+        let now = Fingerprint::of(model)
+        if !self.traced_for.is(&now) {
+            self.rays.scene = gpu.upload(&model.scene)
+            self.traced_for = now
+        }
+        self.rays.materials = handle(&model.material_buffer)
+        let mut lamps: List<scene::Light> = List::empty()
+        for lamp in &self.lights {
+            if lamp.kind != scene::DIRECTIONAL { lamps.push(lamp) }
+        }
+        // A buffer has at least one item: an unlit lamp that no ray picks.
+        if lamps.len == 0 { lamps.push(scene::Light::point(vec3(0.0, 0.0, 0.0), linear(0.0, 0.0, 0.0), 0.0, 0.0)) }
+        gpu.write(&mut self.rays.lamps, lamps.as_slice())
     }
 }
 
@@ -251,7 +320,8 @@ impl pipeline::Pass<Frame> for Prepare {
         frame.counter += 1
         gpu.fit(&mut frame.surfaces)
         gpu.fit(&mut frame.occlusion)
-        gpu.fit(&mut frame.indirect)
+        gpu.fit(&mut frame.diffuse)
+        gpu.fit(&mut frame.specular)
         gpu.fit(&mut frame.direct)
         gpu.fit(&mut frame.finished)
         // The camera that hasn't moved looks through somewhere else in each pixel if it's asked to smooth by it.

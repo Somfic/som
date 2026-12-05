@@ -1,21 +1,40 @@
-// The slot that works out the light from everywhere else, from the G-buffer: `frame.indirect`, the light each pixel
-// gets, already times what the surface keeps of it. Each alternative makes the same image, so any can be picked for the
-// slot; `environment.som` has the one that matters, and this the one that gives nothing.
+// The slots that work out the light from everywhere else, from the G-buffer: `frame.diffuse` and `frame.specular`, the
+// light each pixel's matte part and its shine get, already times what the surface keeps of it. Each alternative of a slot makes
+// the same image, so any can be picked; `environment.som` has the sky's, `probes.som` and `bounce.som` the ones that look at
+// the model, and this the ones that give nothing.
 
-/// The light of nothing: for seeing what the lights give alone, which every other alternative is added to.
-mod struct NoIndirect {
+/// No diffuse light from everywhere else: for seeing what the lights give alone, which every other alternative is added to.
+mod struct NoDiffuse {
     kernel: wgpu::Kernel<Vec4>,
 }
 
-impl NoIndirect {
-    mod fn new() -> NoIndirect = NoIndirect { kernel: wgpu::Kernel::empty() };
+impl NoDiffuse {
+    mod fn new() -> NoDiffuse = NoDiffuse { kernel: wgpu::Kernel::empty() };
 }
 
-impl pipeline::Pass<Frame> for NoIndirect {
-    fn name(&self) -> string = string::from("indirect: none")
-    fn runs(&self, frame: &Frame) -> bool = frame.picked(INDIRECT, INDIRECT_NONE)
+impl pipeline::Pass<Frame> for NoDiffuse {
+    fn name(&self) -> string = string::from("diffuse: none")
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(DIFFUSE, DIFFUSE_NONE)
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        self.kernel.fill(gpu, &mut frame.indirect, (p) => vec4(0.0, 0.0, 0.0, 0.0))
+        self.kernel.fill(gpu, &mut frame.diffuse, (p) => vec4(0.0, 0.0, 0.0, 0.0))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}
+
+/// No specular light from everywhere else.
+mod struct NoSpecular {
+    kernel: wgpu::Kernel<Vec4>,
+}
+
+impl NoSpecular {
+    mod fn new() -> NoSpecular = NoSpecular { kernel: wgpu::Kernel::empty() };
+}
+
+impl pipeline::Pass<Frame> for NoSpecular {
+    fn name(&self) -> string = string::from("specular: none")
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(SPECULAR, SPECULAR_NONE)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        self.kernel.fill(gpu, &mut frame.specular, (p) => vec4(0.0, 0.0, 0.0, 0.0))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }

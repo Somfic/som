@@ -28,11 +28,11 @@ particular technique; a technique is wired to a *contract*, the image or texture
 | shadows | a `DepthMap` the sun's light is compared with, and one for the point and spot lights | one map (done), the lamps' maps (done), cascades |
 | G-buffer | `Image<Surface>`: what each pixel sees | the rasteriser (done) |
 | occlusion | `Image<Vec4>`, `x`: how much of the sky each pixel keeps, 0 to 1 | material maps only (done), ray traced (done), GTAO (done) |
-| indirect | `Image<Vec4>`: the light each pixel gets from everywhere else, already times what the surface keeps of it (matte and shine) | environment (IBL, done), none (done), baked probes, dynamic probes, lightmaps, reflective shadow maps |
-| reflections | `Image<Vec4>`, added to the indirect shine | none, reflection probes, SSR |
+| indirect diffuse | `Image<Vec4>`: the light each pixel's matte part gets from everywhere else, already times what the surface keeps of it | sky (IBL, done, the default), light probes (dynamic, done), ray traced (a ray a pixel, done), none (done); baked probes, lightmaps, reflective shadow maps |
+| indirect specular | `Image<Vec4>`: the light its shine and coat get | sky (IBL, done, the default), none (done); reflection probes, SSR |
 | direct | `Image<Vec4>`: the lights' own light, shadowed, and what the surface gives out, its `w` how much of the pixel is drawn | deferred (done, the default), forward (done) |
 | antialiasing | `Image<Vec4>`: the picture, its edges smoothed | temporal (done, the default), none (done) |
-| combine | `Image<Vec4>` the exposure and the display read: direct + indirect, over the sky | one |
+| combine | `Image<Vec4>` the exposure and the display read: direct + indirect diffuse + indirect specular, over the sky | one |
 
 What this buys:
 
@@ -56,8 +56,9 @@ said so here.
 |---|---|---|---|---|
 | 1 | Image-based lighting (indirect) | Sky light on diffuse and shine, from an environment | a cube with mips (have), an HDR loader for real skies (not yet) | done; matches the path tracer on a metal sphere |
 | 2 | Ambient occlusion | Corners dark; reflections not glowing in them | a depth and normal prepass, or ray queries | ray traced and GTAO done; shaded areas darker than the path tracer (no bounce) |
-| 3 | Baked light probes | Bounce light, from the path tracer, for static scenes | probe grid, a bake pass, SH or octahedral storage | |
-| 4 | Dynamic probes (DDGI) | The same, updated each frame | ray queries; the baked grid as the fallback | |
+| 3 | Baked light probes | Bounce light, from the path tracer, for static scenes | probe grid, a bake pass, SH or octahedral storage | not done: dynamic probes (4) cover it |
+| 4 | Dynamic probes | The same, updated each frame | `pathtracer::incoming`; the software BVH walk where there are no ray queries | done, without DDGI's depth per probe (visibility by a ray) |
+| 4b | Ray traced diffuse | A bounce for each pixel, from one ray | the same, and the occlusion's accumulator | done |
 | 5 | Lightmaps | The best look for static scenes | unique second UVs (read: `uv1`), a bake | |
 | 6 | Reflection probes and SSR | Shine that shows the room | box-projected cubes, a depth prepass | |
 | 7 | Reflective shadow maps | One bounce of the sun | colour and normal beside the shadow map | |
@@ -107,7 +108,12 @@ sky can't reach: the inside of a hall, under an arcade.
 
 The same grid, each probe updated a few rays a frame with ray queries, the new light blended into the old
 (hysteresis), plus a depth for each probe so a wall hides what's behind it (DDGI). Behind
-`@if GPU_SUPPORTS_RAY_QUERIES`; without it the baked grid (3) is what's there.
+`@if GPU_SUPPORTS_RAY_QUERIES`; without it the baked grid (3) is what's there. As built: see "Done so far".
+
+### 4b. Ray traced diffuse
+
+No grid: one cosine-weighted ray for each pixel, the light that comes back along it, averaged over frames and blurred over the
+surface like the ray traced occlusion. Sharp where probes are soft, and the most it costs is in how many surfaces a ray follows.
 
 ### 5. Lightmaps
 
@@ -155,7 +161,7 @@ spheres, so what the light is made of can be seen.
 
 - The passes and slots (above): `realtime::Frame` and its passes (prepare, shadow, raster, occlusion, indirect,
   direct, combine, expose, display), a select for each slot and the passes' times in the sponza panel, `SHOW_INDIRECT`
-  and `SHOW_OCCLUSION` as maps. Alternatives so far: occlusion from the material maps, indirect from a flat sky.
+  and `SHOW_OCCLUSION` as maps. Alternatives so far: occlusion from the material maps, indirect from a flat sky (since split into diffuse and specular slots, below).
 - `pbr::Brdf::environment`: what a surface does to light from everywhere (the split sum, Karis' fit, energy
   compensated, with a clear coat), tested as a furnace. The first thing the IBL alternative is made of.
 - - Occlusion, two measured alternatives next to the model's own maps (`libs/realtime/occlusion.som`), all making `frame.occlusion`
@@ -203,3 +209,22 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   the path tracer's escaped rays and sky pixels find too), and the same reflection of it on a metal sphere; what real time
   lacks there is the other sphere in it. Without occlusion the shaded side of Sponza is too bright, as it would be with
   any sky.
+
+- Global illumination, the indirect slot split in two: **diffuse** (`frame.diffuse`) and **specular** (`frame.specular`), added by the combine
+  pass, so that what looks at the model replaces only the matte half; the sky's reflection stays the specular's. `realtime::Frame::ready_to_trace`
+  puts the model's triangles, its materials and the frame's lamps (everything but the sun, which is the sky's) on the GPU once a frame
+  for whichever pass asks (`Frame::rays`; the ray traced occlusion uses it too now). The light is found with
+  `pathtracer::incoming(ray)`, which is the path tracer's own loop (`radiance`, split into the setup from a G-buffer pixel and
+  `follow`, the path from a surface on) started at the first surface a ray meets: the sun and lamps with shadow rays, one more bounce
+  by the material's `pbr::Brdf` lobes, emission, the sky when it escapes. A surface it meets is its material's average colour,
+  not its picture. **Light probes** (`libs/realtime/probes.som`): a grid over the model (28 along the longest side, at most 8192),
+  each probe 9 SH coefficients (`scene::Harmonics`, which the sky uses too, with new `dark`/`with_light`/`convolved`/`towards`),
+  a quarter of them each frame sending 48 rays that cover the sphere (turned another way each frame), blended in by a quarter;
+  a pixel takes the 8 round it, trilinear, weighted by whether it faces the probe, and zero if the surface's own way to the
+  probe is blocked (what keeps light from leaking through walls). Sponza at 1280 by 720: update 2.4 ms, lookup 0.7 ms. **Ray traced**
+  (`bounce.som`): 5.0 ms, 3 surfaces a ray 14.5 ms (so 2: the first lit, and one bounce more). Seen in Sponza (noon): both show the shaded
+  arcades lit by bounce, warm from the floor, and the corners dark; the sky alternative lights them as brightly as the open. They
+  are darker than the path tracer's 4 bounces; the probes smoother, the ray traced noisier and sharper. Tested: the grid's places, an
+  even light is the same irradiance everywhere, light from above lights a floor and not a ceiling. Not yet: probes that bounce off
+  each other (infinite bounces: a ray's surface reading the probes), depth per probe as in DDGI, a split view against the path tracer
+  (dropped: switch with 1 and 2), the coloured material pictures in bounced light.

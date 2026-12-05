@@ -194,13 +194,28 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps
         normal = -normal
         shading = -shading
     }
-    let mut at = g.position
-    let mut lift = bias + 0.0005 * away.length
-    let mut params = g.params(materials.clamped((g.part - 1) as usize).params)
+    let at = g.position
+    let lift = bias + 0.0005 * away.length
+    let params = g.params(materials.clamped((g.part - 1) as usize).params)
     let mut brdf = pbr::Brdf::new(params)
     // Where it has one, the first surface's highlight is stretched along a way its pixel gives.
     if g.anisotropy_amount() > 0.0 { brdf = brdf.with_tangent(g.anisotropy_direction()) }
-    let mut to_eye = -away.normalized
+    let to_eye = -away.normalized
+    follow(scene, materials, lamps, at, normal, shading, lift, params, brdf, to_eye, sky, sun_at, bias, bounces, cutouts, rng)
+}
+
+/// What `radiance` does from the first surface on: the path that starts at `start`, a surface facing `facing` (its
+/// `lit_normal` is the way it faces to light), made of `start_params`, which `start_brdf` is of, seen along `back`,
+/// the way back to where the path came from. Its rays start `start_lift` off the surface.
+fn follow(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, start: Vec3, facing: Vec3, lit_normal: Vec3, start_lift: f32, start_params: pbr::Params, start_brdf: pbr::Brdf, back: Vec3, sky: &scene::Sky, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Paths {
+    let dark = linear(0.0, 0.0, 0.0)
+    let mut at = start
+    let mut normal = facing
+    let mut shading = lit_normal
+    let mut lift = start_lift
+    let mut params = start_params
+    let mut brdf = start_brdf
+    let mut to_eye = back
     // How much of what's found further on reaches the eye.
     let mut through = linear(1.0, 1.0, 1.0)
     let mut diffuse = dark
@@ -318,6 +333,21 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps
         }
     }
     Paths { diffuse, shine }
+}
+
+/// The light that comes along `dir` to `origin`: the sky if nothing is in the way, otherwise what the first surface it meets
+/// gives out, its glow and what lights it as `radiance` follows (the sun and the lamps, then on by what its material
+/// sends the path to, `bounces` surfaces in all). A surface is what its `materials` entry says, which has no pictures: its
+/// average colour. For what a pass needs the light of the place a ray goes to: a probe's, or a pixel's bounce.
+pub fn incoming(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, origin: Vec3, dir: Vec3, sky: &scene::Sky, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Color<Linear> {
+    let r = ray::Ray::new(origin, dir)
+    let hit = scene.trace(r) else return sky_light(sky, dir)
+    let met = materials.clamped(hit.tag as usize)
+    let mut normal = hit.normal
+    if normal.dot(dir) > 0.0 { normal = -normal }
+    let params = met.params
+    let paths = follow(scene, materials, lamps, r.at(hit.t), normal, normal, bias + 0.0005 * hit.t, params, pbr::Brdf::new(params), -dir, sky, sun_at, bias, bounces, cutouts, rng)
+    met.emissive + paths.diffuse + paths.shine
 }
 
 /// Everything a frame's passes share: what's asked of it, the scene they draw, and the images

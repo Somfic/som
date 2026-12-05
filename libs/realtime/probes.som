@@ -1,0 +1,214 @@
+// Diffuse light from the model by light probes: a grid of points through it, each keeping the light that comes to it from every
+// direction as 9 spherical harmonics (`scene::Harmonics`, the sky's irradiance is the same thing), found with rays
+// (`pathtracer::incoming`) a few frames at a time, so the light follows the sun and the lamps. A pixel takes the light of the 8 probes
+// round it, each as much as it's near and faces it, and none that has the model's surface between it and the probe, which is what
+// keeps light from leaking through a wall. How coarse the grid is shows as soft light: it's what a pixel's own occlusion
+// darkens in the corners.
+
+/// How many probes there are along the longest side of the model, and at most in all.
+@const PROBES_LONG: f32 = 28.0
+pub @const MOST_PROBES: usize = 8192
+
+/// How many rays a probe sends to find its light, and how many surfaces each follows (`pathtracer::incoming`).
+@const PROBE_RAYS: u32 = 48
+@const PROBE_SURFACES: i32 = 2
+
+/// A frame in how many a probe is looked at again, and how much of what it finds then is taken in, the rest staying as it was.
+@const PROBE_EVERY: u32 = 4
+@const PROBE_BLEND: f32 = 0.25
+
+/// The brightest a sample is, over what a surface is lit by at most: a ray that finds a lamp or the sun's own surface is a
+/// firefly.
+@const PROBE_BRIGHTEST: f32 = 24.0
+
+/// Where the probes are: through a box, `counts` of them along each side, `spacing` apart from `low`.
+pub struct Grid {
+    pub low: Vec3,
+    pub spacing: f32,
+    pub across: i32,
+    pub up: i32,
+    pub deep: i32,
+}
+
+impl Copy for Grid {}
+
+impl Grid {
+    /// The grid through the box from `low` to `high`: `PROBES_LONG` along its longest side, as many along the others as
+    /// that spacing gives, spaced further apart if there would be more than `MOST_PROBES`.
+    pub fn around(low: Vec3, high: Vec3) -> Grid {
+        let size = high - low
+        let longest = size.x.max(size.y).max(size.z).max(0.001)
+        let mut spacing = longest / (PROBES_LONG - 1.0)
+        let mut grid = Grid { low, spacing, across: 2, up: 2, deep: 2 }
+        for _ in 0..40 {
+            grid = Grid { low, spacing, across: (size.x / spacing) as i32 + 2, up: (size.y / spacing) as i32 + 2, deep: (size.z / spacing) as i32 + 2 }
+            if grid.count() <= MOST_PROBES { break }
+            spacing = spacing * 1.1
+        }
+        grid
+    }
+
+    /// How many probes.
+    pub fn count(&self) -> usize = (self.across * self.up * self.deep) as usize;
+
+    /// The place of the probe `x` across, `y` up and `z` deep, from 0, kept within the grid.
+    pub fn index(&self, x: i32, y: i32, z: i32) -> usize {
+        let cx = x.clamp(0, self.across - 1)
+        let cy = y.clamp(0, self.up - 1)
+        let cz = z.clamp(0, self.deep - 1)
+        (cx + self.across * (cy + self.up * cz)) as usize
+    }
+
+    /// Where probe `i` is.
+    pub fn position(&self, i: usize) -> Vec3 {
+        let n = i as i32
+        let plane = self.across * self.up
+        if self.across <= 0 || self.up <= 0 || plane <= 0 { return self.low }
+        let x = n % self.across
+        let y = (n / self.across) % self.up
+        let z = n / plane
+        self.low + vec3(x as f32, y as f32, z as f32) * self.spacing
+    }
+}
+
+/// Probe `i`'s light with what its rays find now taken in: all of it when `fresh`, and a share otherwise, only on the
+/// frames the probe's turn comes (`PROBE_EVERY`). A probe past the grid's end, which the buffer has room for, is left as it is.
+fn probe_updated(old: scene::Harmonics, i: usize, grid: Grid, fresh: bool, counter: u32, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, sky: &scene::Sky, lift: f32) -> scene::Harmonics {
+    if i >= grid.count() { return old }
+    if !fresh && (i as u32 + counter) % PROBE_EVERY != 0 { return old }
+    let at = grid.position(i)
+    let mut rng = Random::new(i as u32, 91, counter)
+    let turn = 2.0 * f32::PI * rng.next()
+    let weight = 4.0 * f32::PI / PROBE_RAYS as f32
+    let mut sum = scene::Harmonics::dark()
+    for k in 0..PROBE_RAYS {
+        // As many rays up as down, spread evenly in height, and round by the golden angle: a set that covers the sphere, turned
+        // another way each time.
+        let z = 1.0 - 2.0 * (k as f32 + rng.next()) / PROBE_RAYS as f32
+        let phi = turn + k as f32 * 2.3999632
+        let r = (1.0 - z * z).max(0.0).sqrt()
+        let dir = vec3(r * phi.cos(), z, r * phi.sin())
+        let light = pathtracer::incoming(scene, materials, lamps, at, dir, sky, sky.sun, lift, PROBE_SURFACES, false, &mut rng) as Vec3
+        let over = light.x * 0.2126 + light.y * 0.7152 + light.z * 0.0722
+        let kept = if over > PROBE_BRIGHTEST { light * (PROBE_BRIGHTEST / over) } else { light }
+        sum = sum.with_light(kept, dir, weight)
+    }
+    let found = sum.convolved()
+    if fresh { found } else { old.towards(found, PROBE_BLEND) }
+}
+
+/// The light that comes to the surface `g` from the probes round it, what its matte part keeps of it, `scale` of it and darkened by what it
+/// keeps of the sky (`kept`).
+fn probe_light(g: gbuffer::Surface, kept: Vec4, probes: &gpu::Buffer<scene::Harmonics>, grid: Grid, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, eye: Vec3, lift: f32, scale: f32, sky: &scene::Sky) -> Vec4 {
+    if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+    let r = receiver_of(g, materials, eye)
+    let n = r.shading
+    let away = g.position - eye
+    let mut geometric = g.normal().normalized
+    if geometric.dot(away) > 0.0 { geometric = -geometric }
+    let point = g.position + geometric * (lift + 0.0005 * away.length)
+    // Looked up a little off the surface, so that a thin wall's probes aren't the other side's.
+    let cell = (g.position + n * (grid.spacing * 0.25) - grid.low) / grid.spacing
+    let bx = (cell.x.floor() as i32).clamp(0, grid.across - 2)
+    let by = (cell.y.floor() as i32).clamp(0, grid.up - 2)
+    let bz = (cell.z.floor() as i32).clamp(0, grid.deep - 2)
+    let fx = (cell.x - bx as f32).clamp(0.0, 1.0)
+    let fy = (cell.y - by as f32).clamp(0.0, 1.0)
+    let fz = (cell.z - bz as f32).clamp(0.0, 1.0)
+    let mut total = vec3(0.0, 0.0, 0.0)
+    let mut weights: f32 = 0.0
+    for corner in 0..8 {
+        let dx = corner & 1
+        let dy = (corner >> 1) & 1
+        let dz = (corner >> 2) & 1
+        let along = (if dx == 1 { fx } else { 1.0 - fx }) * (if dy == 1 { fy } else { 1.0 - fy }) * (if dz == 1 { fz } else { 1.0 - fz })
+        let i = grid.index(bx + dx, by + dy, bz + dz)
+        let to = grid.position(i) - point
+        let far = to.length
+        let way = to / far.max(0.0001)
+        // A probe the surface faces is worth more than one behind it, which may be in the next room.
+        let facing = (way.dot(n) + 1.0) * 0.5
+        let mut w = along * (facing * facing + 0.02)
+        if w > 0.0 {
+            let mut between = ray::Ray::new(point, way)
+            between.far = far
+            if scene.blocked(between) { w = 0.0 }
+        }
+        if w > 0.0 {
+            total = total + probes.clamped(i).irradiance(n) * w
+            weights += w
+        }
+    }
+    // No probe in sight: the sky, which is what a pixel in the open would be lit by.
+    let light = if weights > 0.0001 { total / weights } else { sky.harmonics.irradiance(n) }
+    let lit = matte_of(g, materials, eye) * linear(light.x, light.y, light.z) * (kept.x * scale)
+    vec4(lit.r, lit.g, lit.b, 0.0)
+}
+
+/// What a kernel that looks the probes up is given besides images: a struct of handles alone, as a kernel captures.
+pub struct Probes {
+    pub probes: gpu::Buffer<scene::Harmonics>,
+}
+
+/// Finds the light of the probes with rays: a share of them each frame, all of them when the model is another or this
+/// wasn't run the frame before.
+mod struct ProbeUpdate {
+    kernel: wgpu::Kernel<scene::Harmonics>,
+    seen: Fingerprint,
+    at: u32,
+}
+
+impl ProbeUpdate {
+    mod fn new() -> ProbeUpdate = ProbeUpdate { kernel: wgpu::Kernel::empty(), seen: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }, at: 0 };
+}
+
+impl pipeline::Pass<Frame> for ProbeUpdate {
+    fn name(&self) -> string = string::from("probes: update")
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(DIFFUSE, DIFFUSE_PROBES)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let model = frame.model.at(0)
+        frame.ready_to_trace(gpu)
+        let now = Fingerprint::of(model)
+        let fresh = !self.seen.is(&now) || self.at + 1 != frame.counter
+        if !self.seen.is(&now) { frame.grid = Grid::around(model.low, model.high) }
+        self.seen = now
+        self.at = frame.counter
+        let held = &frame.rays
+        let grid = frame.grid
+        let counter = frame.counter
+        let sky = frame.sky
+        let lift = (model.high - model.low).length * 0.00001
+        self.kernel.update(gpu, &mut frame.probes, (i, old) => probe_updated(old, i, grid, fresh, counter, &held.scene, &held.materials, &held.lamps, &sky, lift))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}
+
+/// Diffuse light from the model, from the probes: each pixel looks them up.
+mod struct ProbeLight {
+    kernel: wgpu::Kernel<Vec4>,
+    held: Probes,
+}
+
+impl ProbeLight {
+    mod fn new(gpu: &mut wgpu::Gpu) -> ProbeLight = ProbeLight { kernel: wgpu::Kernel::empty(), held: Probes { probes: gpu.buffer(1) } };
+}
+
+impl pipeline::Pass<Frame> for ProbeLight {
+    fn name(&self) -> string = string::from("diffuse: light probes")
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(DIFFUSE, DIFFUSE_PROBES)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let model = frame.model.at(0)
+        self.held.probes = handle(&frame.probes)
+        let probes = &self.held
+        let held = &frame.rays
+        let surfaces = &frame.surfaces
+        let occlusion = &frame.occlusion
+        let grid = frame.grid
+        let eye = frame.camera.eye
+        let lift = (model.high - model.low).length * 0.00001
+        let scale = frame.ambient
+        let sky = frame.sky
+        self.kernel.fill(gpu, &mut frame.diffuse, (p) => probe_light(surfaces.get(p), occlusion.get(p), &probes.probes, grid, &held.scene, &held.materials, eye, lift, scale, &sky))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}

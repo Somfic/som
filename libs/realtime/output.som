@@ -8,7 +8,7 @@ fn composed(drawn: Vec4, dir: Vec3, sky: &scene::Sky) -> Vec4 {
     vec4(drawn.x + light.x * behind, drawn.y + light.y * behind, drawn.z + light.z * behind, 1.0)
 }
 
-/// Adds what the lights drew and what everywhere else gives, over the sky.
+/// Adds what the lights drew and what everywhere else gives, diffuse and specular, over the sky.
 mod struct Combine {
     kernel: wgpu::Kernel<Vec4>,
 }
@@ -18,7 +18,8 @@ impl pipeline::Pass<Frame> for Combine {
     fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let direct = &frame.direct
-        let indirect = &frame.indirect
+        let diffuse = &frame.diffuse
+        let specular = &frame.specular
         let across = frame.picture.width as f32
         let down = frame.picture.height as f32
         let camera = frame.camera
@@ -26,8 +27,9 @@ impl pipeline::Pass<Frame> for Combine {
         self.kernel.fill(gpu, &mut frame.picture, (p) => {
             let looking = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
             let drawn = composed(direct.get(p), looking, &sky)
-            let more = indirect.get(p)
-            vec4(drawn.x + more.x, drawn.y + more.y, drawn.z + more.z, 1.0)
+            let diffuse_light = diffuse.get(p)
+            let specular_light = specular.get(p)
+            vec4(drawn.x + diffuse_light.x + specular_light.x, drawn.y + diffuse_light.y + specular_light.y, drawn.z + diffuse_light.z + specular_light.z, 1.0)
         })
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
@@ -59,10 +61,11 @@ impl pipeline::Pass<Frame> for Display {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let exposed = &frame.exposure
         let picture = &frame.finished
-        let indirect = &frame.indirect
+        let diffuse = &frame.diffuse
+        let specular = &frame.specular
         let occlusion = &frame.occlusion
         if frame.view == SHOW_INDIRECT {
-            gpu.fullscreen((frag) => post::finish(indirect.sample(frag.uv), &exposed.value))
+            gpu.fullscreen((frag) => post::finish(diffuse.sample(frag.uv) + specular.sample(frag.uv), &exposed.value))
         } else if frame.view == SHOW_OCCLUSION {
             gpu.fullscreen((frag) => post::plain(occlusion.sample(frag.uv)))
         } else {

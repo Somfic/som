@@ -252,6 +252,51 @@ impl Harmonics {
         self.c0 * b[0] + self.c1 * b[1] + self.c2 * b[2] + self.c3 * b[3] + self.c4 * b[4]
             + self.c5 * b[5] + self.c6 * b[6] + self.c7 * b[7] + self.c8 * b[8]
     }
+
+    /// No light at all: what `with_light` adds samples to.
+    pub fn dark() -> Harmonics {
+        let zero = vec3(0.0, 0.0, 0.0)
+        Harmonics { c0: zero, c1: zero, c2: zero, c3: zero, c4: zero, c5: zero, c6: zero, c7: zero, c8: zero }
+    }
+
+    /// The 9 coefficients, in order.
+    fn coefficients(&self) -> [Vec3; 9] = [self.c0, self.c1, self.c2, self.c3, self.c4, self.c5, self.c6, self.c7, self.c8];
+
+    /// Harmonics of the 9 coefficients `c`, in order.
+    fn of_coefficients(c: [Vec3; 9]) -> Harmonics = Harmonics { c0: c[0], c1: c[1], c2: c[2], c3: c[3], c4: c[4], c5: c[5], c6: c[6], c7: c[7], c8: c[8] };
+
+    /// With `light` added that comes along `dir` (a length of 1), `weight` being the share of the sphere, in steradians,
+    /// the sample stands for: the sum a set of samples makes, which `convolved` turns into what `irradiance` takes.
+    pub fn with_light(&self, light: Vec3, dir: Vec3, weight: f32) -> Harmonics {
+        let b = basis(dir)
+        let mut c = self.coefficients()
+        for i in 0..9 {
+            c[i] = c[i] + light * (b[i] * weight)
+        }
+        Harmonics::of_coefficients(c)
+    }
+
+    /// A sum of samples (`with_light`) as the irradiance, divided by pi, that `irradiance` evaluates: each band times what
+    /// a cosine lobe keeps of it, 1, 2/3 and 1/4.
+    pub fn convolved(&self) -> Harmonics {
+        let keep = [1.0, 0.6666667, 0.6666667, 0.6666667, 0.25, 0.25, 0.25, 0.25, 0.25]
+        let mut c = self.coefficients()
+        for i in 0..9 {
+            c[i] = c[i] * keep[i]
+        }
+        Harmonics::of_coefficients(c)
+    }
+
+    /// These moved `amount` of the way to `other`: 0 is these, 1 is the others.
+    pub fn towards(&self, other: Harmonics, amount: f32) -> Harmonics {
+        let mine = self.coefficients()
+        let theirs = other.coefficients()
+        let mut c = mine
+        for i in 0..9 {
+            c[i] = mine[i] + (theirs[i] - mine[i]) * amount
+        }
+        Harmonics::of_coefficients(c)
+    }
 }
 
 /// The 9 spherical harmonics, bands 0 to 2, along `d`, a length of 1.

@@ -130,3 +130,81 @@ fn a_jitter_in_pixels_is_a_jitter_in_clip_space_of_the_same_size() {
     let clip = jitter_in_clip(vec2(0.5, 0.5), 100.0, 50.0)
     assert(near(clip.x, 0.01) && near(clip.y, -0.02), "{clip.x} {clip.y}")
 }
+
+@test
+fn the_probe_grid_has_a_probe_at_each_place_it_names() {
+    let grid = Grid::around(vec3(-5.0, 0.0, -2.0), vec3(25.0, 12.0, 14.0))
+    assert(grid.count() > 0 && grid.count() <= MOST_PROBES, "{grid.count()} probes")
+    for x in 0..grid.across {
+        for y in 0..grid.up {
+            for z in 0..grid.deep {
+                let i = grid.index(x, y, z)
+                let at = grid.position(i)
+                let want = grid.low + vec3(x as f32, y as f32, z as f32) * grid.spacing
+                assert(near(at.x, want.x) && near(at.y, want.y) && near(at.z, want.z), "probe {x} {y} {z} is at {at.x} {at.y} {at.z}")
+            }
+        }
+    }
+}
+
+@test
+fn the_probe_grid_reaches_the_far_corner_of_the_box() {
+    let low = vec3(0.0, 0.0, 0.0)
+    let high = vec3(30.0, 12.0, 18.0)
+    let grid = Grid::around(low, high)
+    let last = grid.position(grid.index(grid.across - 1, grid.up - 1, grid.deep - 1))
+    assert(last.x >= high.x && last.y >= high.y && last.z >= high.z, "the grid ends at {last.x} {last.y} {last.z}")
+}
+
+@test
+fn a_big_model_has_probes_spaced_wider_to_stay_within_the_most() {
+    let grid = Grid::around(vec3(0.0, 0.0, 0.0), vec3(200.0, 200.0, 200.0))
+    assert(grid.count() <= MOST_PROBES, "{grid.count()} probes")
+}
+
+@test
+fn even_light_from_all_round_is_the_same_irradiance_to_every_surface() {
+    // Samples spread over the sphere that each carry the same light: what a probe finds in a fog.
+    let count: u32 = 400
+    let weight = 4.0 * f32::PI / count as f32
+    let mut sum = scene::Harmonics::dark()
+    for k in 0..count {
+        let z = 1.0 - 2.0 * (k as f32 + 0.5) / count as f32
+        let phi = k as f32 * 2.3999632
+        let r = (1.0 - z * z).max(0.0).sqrt()
+        sum = sum.with_light(vec3(0.5, 0.25, 1.0), vec3(r * phi.cos(), z, r * phi.sin()), weight)
+    }
+    let found = sum.convolved()
+    for n in [vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), vec3(0.577, 0.577, 0.577)] {
+        let e = found.irradiance(n.normalized)
+        assert((e.x - 0.5).abs() < 0.02 && (e.y - 0.25).abs() < 0.02 && (e.z - 1.0).abs() < 0.02, "facing {n.x} {n.y} {n.z}: {e.x} {e.y} {e.z}")
+    }
+}
+
+@test
+fn light_from_above_lights_a_floor_and_not_a_ceiling() {
+    let count: u32 = 400
+    let weight = 4.0 * f32::PI / count as f32
+    let mut sum = scene::Harmonics::dark()
+    for k in 0..count {
+        let z = 1.0 - 2.0 * (k as f32 + 0.5) / count as f32
+        let phi = k as f32 * 2.3999632
+        let r = (1.0 - z * z).max(0.0).sqrt()
+        let dir = vec3(r * phi.cos(), z, r * phi.sin())
+        if dir.y > 0.0 { sum = sum.with_light(vec3(1.0, 1.0, 1.0), dir, weight) }
+    }
+    let found = sum.convolved()
+    let up = found.irradiance(vec3(0.0, 1.0, 0.0)).x
+    let down = found.irradiance(vec3(0.0, -1.0, 0.0)).x
+    assert(up > 0.8 && down < 0.2, "up {up} and down {down}")
+}
+
+@test
+fn harmonics_move_part_of_the_way_to_others() {
+    let dark = scene::Harmonics::dark()
+    let lit = scene::Harmonics::dark().with_light(vec3(1.0, 1.0, 1.0), vec3(0.0, 1.0, 0.0), 4.0).convolved()
+    let half = dark.towards(lit, 0.5)
+    let a = lit.irradiance(vec3(0.0, 1.0, 0.0)).x
+    let b = half.irradiance(vec3(0.0, 1.0, 0.0)).x
+    assert(near(b, a * 0.5), "{b} is not half of {a}")
+}
