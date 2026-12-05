@@ -761,3 +761,34 @@ they may come from that.
   `exit 139`. Probably the teardown of many textures or images (something dropped after the
   device); no debugger on the machine yet, so not traced. Whether closing the window by hand
   does it too isn't checked.
+
+### Found writing libs/dessert (2026-12-05, by a subagent)
+
+- [ ] **Cross-module enum construction panics:** a library's `@for (k, v) in T { k => v(b) }` in an
+  attribute impl, used on an enum in the user's program, panics at `6-lower/src/expr.rs:354`
+  ("checked programs are fully resolved"); the same code in one module works. Enum `Deserialize`
+  by derive therefore only works for enums in the library's own module; program enums need a
+  hand-written impl.
+- [ ] **A named variant built by `v(b)` becomes a bare `Rect { w: b__w }`** ("cannot find struct
+  Rect"), then panics in lowering (`rvalue.rs:244`); `T::v(b)` in a generic fn is rejected
+  ("cannot find variable T::Linux"). So enums with named variants can't be read by derive.
+- [ ] **`fail Error { message, .. }` panics when `Error` holds a `List<X>` for a user `X` or `u8`**
+  (`mir/lib.rs:135`, "no copy of struct … for type arguments"); `List<string>` is fine.
+- [ ] **Two traits with a method of the same name and signature on one type:** "`unit` is already
+  defined with the same signature". A format that reads and writes needs two types.
+- [ ] **Reflection helpers can't see private fields:** `fn f<T>(v: &T) { @for f in T { v.f } }`
+  outside an attribute impl gets "`name` is private to `Named`".
+- [ ] **`@name(v)` and `v(b)` inside `@for f in v { … }` aren't expanded;** `b.f` in a variant arm is
+  only rewritten after an earlier `v(b)` in the same body; `let mut b.f = none` inside the loop
+  declares a local named after the field (`b__0`).
+- [ ] **`@if T: Enum { … } else { … }` in an attribute loop panics the parser** ("the parser is
+  stuck"); `@if` alone works. `@for (i, T) in [u8, u16] { … }` at item level is rejected; `@Dessert`
+  can't be written qualified (`@dessert::Dessert`: "missing `(`").
+- [ ] **A generic helper returning an uninitialised value traps silently:** `fn blank<X>() -> X { fresh(out x); x }`
+  with a struct holding a `string` exits 1 with no output; so does `mem::zeroed::<string>()`.
+- [ ] **`&mut F?` parses as `(&mut F)?`;** after `let x: u8? = 3`, `x` is a `u8`, so `let y: u8?? = x`
+  fails; an unannotated tuple literal doesn't satisfy a `Deserialize` bound; `Pair<Pair<i32>>` has
+  no `@Eq` ("cannot apply `==`"), which also breaks the derives.
+- [ ] **Method names can't be type keywords** (`fn u64`, `fn bool` don't parse).
+- [ ] **A pure helper called with constant text triggers the "could be computed during compilation"
+  hint,** even where the call is the point of the test.
