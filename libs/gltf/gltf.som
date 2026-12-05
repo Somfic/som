@@ -2,7 +2,7 @@
 //! data in files beside it or inside it) is read into a `Gltf`, which keeps the document as it
 //! was written (scenes, nodes, meshes, materials, textures, accessors) and the bytes it points
 //! into, and gives out what a renderer asks for: the vertices of a primitive as vectors, its
-//! triangles as indices, a texture's picture, and each mesh placed in the world.
+//! triangles as indices, a texture's picture, each mesh placed in the world, and each light.
 //!
 //! ```
 //! use gltf from "../../libs/gltf"
@@ -23,7 +23,11 @@
 //!     }
 //! }
 //! let picture = model.image(0)?                             // image::Image, 8-bit RGBA
-//! ```
+//! for lamp in &model.light_instances(scene)? {
+//!     let light = model.lights.get(lamp.light) else continue
+//!     // lamp.world * vec4(0.0, 0.0, -1.0, 0.0) is the way a directional or spot light points.
+//!     println("{light.name}: {light.intensity}")
+//! }
 //! ```
 //!
 //! What it reads, and what it doesn't:
@@ -40,11 +44,13 @@
 //!   `KHR_materials_anisotropy` (`anisotropy`), `KHR_materials_iridescence` (`iridescence`),
 //!   `KHR_materials_transmission` (`transmission`), `KHR_materials_volume` (`volume`) and
 //!   `KHR_materials_scatter` (`scatter`, a draft: read as the Khronos `ScatterTest` model has
-//!   it). `KHR_lights_punctual` is understood and ignored, with the lights.
+//!   it). `KHR_lights_punctual` is read into `Gltf::lights` and `Node::light`, and `light_instances`
+//!   places the lights as `instances` places the meshes: directional lights in lux, point and
+//!   spot lights in candela, as the extension has them, and a light looks along -Z of its node.
 //!   A file that lists any other extension in `extensionsRequired` (Draco, meshopt, basis
 //!   textures) is refused, naming it; one only in `extensionsUsed` is read, its extension
 //!   data ignored.
-//! - Cameras, skins, animations, morph targets, lights and extras are ignored without error.
+//! - Cameras, skins, animations, morph targets and extras are ignored without error.
 //! - Only triangles are meshes: a triangle strip or fan is turned into a triangle list by
 //!   `indices`, and points and lines are an error there (`Primitive::is_triangles`).
 //! - Sparse accessors are read, as every accessor is, by `accessor_numbers`.
@@ -112,6 +118,8 @@ pub struct Node {
     pub children: List<usize>,
     /// The mesh it shows, an index into `Gltf::meshes`.
     pub mesh: usize?,
+    /// The light it carries, an index into `Gltf::lights`: from `KHR_lights_punctual`.
+    pub light: usize?,
     /// Relative to the parent: the file's `matrix`, or its `translation`, `rotation` and `scale` as
     /// the matrix `T * R * S` (the scale first, then the rotation). For points `vec4(p, 1.0)`.
     pub local: Mat4,
@@ -546,6 +554,41 @@ pub struct ImageSource {
     pub mime_type: string,
 }
 
+/// What kind of light it is: the extension's `type`.
+@Copy @Eq
+pub enum LightKind {
+    /// Far away, as the sun: all of its rays are parallel, along -Z of its node.
+    Directional,
+    /// A point that shines every way.
+    Point,
+    /// A point that shines in a cone around -Z of its node.
+    Spot,
+}
+
+/// A punctual light, from `KHR_lights_punctual`; each field a file leaves out is the default the
+/// extension gives. `light_instances` says where the lights are.
+pub struct Light {
+    /// The light's name, `""` if it has none.
+    pub name: string,
+    /// Directional, point or spot.
+    pub kind: LightKind,
+    /// Linear colour. Default (1, 1, 1).
+    pub color: Vec3,
+    /// How bright it is: lux (lumens per square metre) for a directional light, candela (lumens per
+    /// steradian) for a point or spot one. Not negative. Default 1.
+    pub intensity: f32,
+    /// How far it reaches, in the model's units, past which it gives no light. None is the default,
+    /// infinity: the language has no constant for that. Only for point and spot lights.
+    pub range: f32?,
+    /// Spot lights only: the angle from its direction within which it is at full brightness, in
+    /// radians, from 0 and less than `outer_cone`. Default 0.
+    pub inner_cone: f32,
+    /// Spot lights only: the angle from its direction past which it gives no light, in radians,
+    /// over 0 and up to a right angle, which is PI / 2. Default PI / 4. A light that isn't a spot
+    /// has the defaults of both cones.
+    pub outer_cone: f32,
+}
+
 /// A mesh placed in the world: the node showing it, and where that node is, its own `local` after
 /// every ancestor's.
 @Copy
@@ -555,6 +598,20 @@ pub struct Instance {
     /// Its mesh, an index into `Gltf::meshes`.
     pub mesh: usize,
     /// Where it is: for points `vec4(p, 1.0)` of the mesh.
+    pub world: Mat4,
+}
+
+/// A light placed in the world: the node carrying it, and where that node is, as `Instance` has
+/// it for a mesh.
+@Copy
+pub struct LightInstance {
+    /// The node, an index into `Gltf::nodes`.
+    pub node: usize,
+    /// Its light, an index into `Gltf::lights`.
+    pub light: usize,
+    /// Where it is: a light looks along -Z of this space, so `world * vec4(0.0, 0.0, -1.0, 0.0)` is
+    /// the way a directional or spot light points, and `world * vec4(0.0, 0.0, 0.0, 1.0)` where a
+    /// point or spot light is.
     pub world: Mat4,
 }
 
@@ -573,6 +630,8 @@ pub struct Gltf {
     pub nodes: List<Node>,
     /// The meshes, from 0.
     pub meshes: List<Mesh>,
+    /// The lights of `KHR_lights_punctual`, from 0; none if the file doesn't have it.
+    pub lights: List<Light>,
     /// The materials, from 0.
     pub materials: List<Material>,
     /// The textures, from 0.
@@ -618,6 +677,23 @@ impl PrimitiveMode {
         5 => PrimitiveMode::TriangleStrip,
         6 => PrimitiveMode::TriangleFan,
         _ => none,
+    }
+}
+
+impl LightKind {
+    /// The kind the extension's `type` (`"directional"`, `"point"`, `"spot"`) is.
+    pub fn from_name(name: &string) -> LightKind? {
+        if *name == "directional" { return LightKind::Directional }
+        if *name == "point" { return LightKind::Point }
+        if *name == "spot" { return LightKind::Spot }
+        none
+    }
+
+    /// How the extension writes it: `"spot"`.
+    pub fn name(self) -> string = match self {
+        Directional => string::from("directional"),
+        Point => string::from("point"),
+        Spot => string::from("spot"),
     }
 }
 
@@ -1114,6 +1190,7 @@ fn build(root: &json::Value, bin: &[u8], has_bin: bool, folder: string?) -> Gltf
         scenes: List::empty(),
         nodes: List::empty(),
         meshes: List::empty(),
+        lights: List::empty(),
         materials: List::empty(),
         textures: List::empty(),
         samplers: List::empty(),
@@ -1152,6 +1229,21 @@ fn build(root: &json::Value, bin: &[u8], has_bin: bool, folder: string?) -> Gltf
             let item = meshes.at(i) else continue
             let made = read_mesh(item, i)?
             gltf.meshes.push(made)
+        }
+    }
+    let extensions = root.get("extensions")
+    if extensions {
+        let punctual = extensions.get("KHR_lights_punctual")
+        if punctual {
+            let lights = punctual.get("lights")
+            if lights {
+                let items = lights.items() else fail "`KHR_lights_punctual.lights` isn't an array"
+                for i in 0..items.len {
+                    let item = items.get_ref(i) else continue
+                    let made = read_light(item, i)?
+                    gltf.lights.push(made)
+                }
+            }
         }
     }
     let materials = root.get("materials")
@@ -1268,7 +1360,15 @@ fn read_node(v: &json::Value, index: usize) -> Node! {
         let scale = vec3_of(v, "scale", vec3(1.0, 1.0, 1.0), &what)?
         local = compose(translation, rotation, scale)
     }
-    Node { name: text(v, "name"), children, mesh: v.get_usize("mesh"), local }
+    let mut light: usize? = none
+    let extensions = v.get("extensions")
+    if extensions {
+        let punctual = extensions.get("KHR_lights_punctual")
+        if punctual {
+            light = need_usize(punctual, "light", &"{what}, KHR_lights_punctual")?
+        }
+    }
+    Node { name: text(v, "name"), children, mesh: v.get_usize("mesh"), light, local }
 }
 
 /// `T * R * S`: the scale, then the rotation by the quaternion `q` (x, y, z, w; made a unit
@@ -1288,6 +1388,52 @@ fn compose(t: Vec3, q: Vec4, s: Vec3) -> Mat4 {
         vec4(2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y), 0.0) * s.z,
         vec4(t.x, t.y, t.z, 1.0),
     )
+}
+
+/// A light of `KHR_lights_punctual`: the defaults and limits are the extension's.
+fn read_light(v: &json::Value, index: usize) -> Light! {
+    let what = "light {index}"
+    let type_name = v.get_str("type") else fail "{what}: `type` is missing"
+    let kind = LightKind::from_name(type_name) else fail "{what}: `type` is `{type_name}`, not directional, point or spot"
+    let intensity = f32_of(v, "intensity", 1.0, &what)?
+    if intensity < 0.0 {
+        fail "{what}: `intensity` is {intensity}, and can't be negative"
+    }
+    let mut range: f32? = none
+    if v.has("range") {
+        let reach = f32_of(v, "range", 0.0, &what)?
+        if reach <= 0.0 {
+            fail "{what}: `range` is {reach}, and has to be greater than 0"
+        }
+        range = reach
+    }
+    let mut inner: f32 = 0.0
+    let mut outer: f32 = f32::PI / 4.0
+    if kind == LightKind::Spot {
+        let spot = v.get("spot")
+        if spot {
+            inner = f32_of(spot, "innerConeAngle", 0.0, &what)?
+            outer = f32_of(spot, "outerConeAngle", f32::PI / 4.0, &what)?
+        }
+        if inner < 0.0 {
+            fail "{what}: `spot.innerConeAngle` is {inner}, and can't be negative"
+        }
+        if outer <= 0.0 || outer > f32::PI / 2.0 {
+            fail "{what}: `spot.outerConeAngle` is {outer}, and has to be over 0 and at most PI / 2 (1.5708)"
+        }
+        if outer <= inner {
+            fail "{what}: `spot.outerConeAngle` {outer} has to be greater than `spot.innerConeAngle` {inner}"
+        }
+    }
+    Light {
+        name: text(v, "name"),
+        kind,
+        color: vec3_of(v, "color", vec3(1.0, 1.0, 1.0), &what)?,
+        intensity,
+        range,
+        inner_cone: inner,
+        outer_cone: outer,
+    }
 }
 
 fn read_mesh(v: &json::Value, index: usize) -> Mesh! {
@@ -1966,6 +2112,13 @@ fn fan_triangles(index: &List<u32>, out: &mut List<u32>) {
     }
 }
 
+/// A node of a scene, and where it is in the world.
+@Copy
+struct Placed {
+    node: usize,
+    world: Mat4,
+}
+
 /// One step of a walk down a scene: a node, how many of its children have been started, and where
 /// it is in the world.
 @Copy
@@ -2302,10 +2455,46 @@ impl Gltf {
     /// there, a mesh that isn't there, a node that is its own ancestor, a node with two parents
     /// (the tree would be walked twice), and a tree deeper than 1000.
     pub fn instances(&self, scene: usize) -> List<Instance>! {
+        let walked = self.walk(scene)?
+        let mut out: List<Instance> = List::empty()
+        for placed in &walked {
+            let n = self.nodes.get(placed.node) else fail "node {placed.node} isn't there"
+            let shown = n.mesh
+            if shown {
+                if shown >= self.meshes.len {
+                    fail "node {placed.node} shows mesh {shown}, but the file has {self.meshes.len} meshes"
+                }
+                out.push(Instance { node: placed.node, mesh: shown, world: placed.world })
+            }
+        }
+        out
+    }
+
+    /// Every light shown in scene `scene`, with where it is, exactly as `instances` does it for the
+    /// meshes: the same nodes in the same order with the same world matrices (a node can have both
+    /// a mesh and a light). Fails as `instances` does, and for a light that isn't there.
+    pub fn light_instances(&self, scene: usize) -> List<LightInstance>! {
+        let walked = self.walk(scene)?
+        let mut out: List<LightInstance> = List::empty()
+        for placed in &walked {
+            let n = self.nodes.get(placed.node) else fail "node {placed.node} isn't there"
+            let carried = n.light
+            if carried {
+                if carried >= self.lights.len {
+                    fail "node {placed.node} has light {carried}, but the file has {self.lights.len} lights"
+                }
+                out.push(LightInstance { node: placed.node, light: carried, world: placed.world })
+            }
+        }
+        out
+    }
+
+    /// Every node of scene `scene`, each before its children, with its world matrix.
+    fn walk(&self, scene: usize) -> List<Placed>! {
         let s = self.scenes.get(scene) else fail "there is no scene {scene} (the file has {self.scenes.len})"
         let mut state: List<u8> = List::with_capacity(self.nodes.len)
         for _ in 0..self.nodes.len { state.push(0) }
-        let mut out: List<Instance> = List::empty()
+        let mut out: List<Placed> = List::empty()
         let mut stack: List<Frame> = List::empty()
         for r in 0..s.nodes.len {
             let root = s.nodes.get(r) else continue
@@ -2330,8 +2519,8 @@ impl Gltf {
         out
     }
 
-    /// Starts on node `node`, a root of scene `scene` or a child of `parent`: records its mesh,
-    /// and makes it the top of the stack.
+    /// Starts on node `node`, a root of scene `scene` or a child of `parent`: records it, and makes
+    /// it the top of the stack.
     fn enter(
         &self,
         node: usize,
@@ -2339,7 +2528,7 @@ impl Gltf {
         scene: usize,
         above: Mat4,
         state: &mut List<u8>,
-        out: &mut List<Instance>,
+        out: &mut List<Placed>,
         stack: &mut List<Frame>,
     ) -> ! {
         let n = self.nodes.get(node) else {
@@ -2360,13 +2549,7 @@ impl Gltf {
         }
         *mark = 1
         let world = above * n.local
-        let shown = n.mesh
-        if shown {
-            if shown >= self.meshes.len {
-                fail "node {node} shows mesh {shown}, but the file has {self.meshes.len} meshes"
-            }
-            out.push(Instance { node, mesh: shown, world })
-        }
+        out.push(Placed { node, world })
         stack.push(Frame { node, next: 0, world })
     }
 }

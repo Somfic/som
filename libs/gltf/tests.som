@@ -681,6 +681,235 @@ fn limits_how_deep_the_nodes_go() {
     assert_eq(placed.len, 500, "all of them")
 }
 
+/// A document with the lights `lights` (the JSON of the extension's array's elements), the nodes
+/// `nodes` as one scene of `roots`, and the mesh the nodes that say `'mesh': 0` show.
+fn lights_doc(lights: string, nodes: string, roots: string) -> List<u8> {
+    let body = "'scenes': [{{'nodes': [{roots}]}}], 'nodes': [{nodes}],
+        'meshes': [{{'primitives': [{{'attributes': {{'POSITION': 0}}}}]}}],
+        'extensions': {{'KHR_lights_punctual': {{'lights': [{lights}]}}}}"
+    glb(doc(body), [])
+}
+
+/// The model with the lights `lights` and one node carrying the first.
+fn with_lights(lights: string) -> Gltf =
+    load(&lights_doc(lights, "{{'extensions': {{'KHR_lights_punctual': {{'light': 0}}}}}}", "0"))
+
+fn light_at(gltf: &Gltf, i: usize) -> &Light {
+    gltf.lights.get(i) else @fail("there is no light {i}")
+}
+
+/// The message loading a model with the lights `lights` fails with.
+fn light_error(lights: string) -> string = error_of(lights_doc(lights, "{{}}", "0").as_slice())
+
+@test
+fn a_file_without_the_lights_extension_has_no_lights() {
+    let gltf = load(&triangle_glb())
+    assert_eq(gltf.lights.len, 0, "no lights")
+    let node = gltf.nodes.get(0) else @fail("no node")
+    assert(node.light == none, "the node has none")
+    let placed = gltf.light_instances(0) else e => @fail("light_instances: {e}")
+    assert_eq(placed.len, 0, "none placed")
+    // The extension with no lights, and one with an empty list, are the same.
+    let bare = load(&glb(doc("'scenes': [{{'nodes': [0]}}], 'nodes': [{{}}], 'extensions': {{'KHR_lights_punctual': {{}}}}"), []))
+    assert_eq(bare.lights.len, 0, "no lights, no list")
+    let empty = load(&lights_doc("", "{{}}", "0"))
+    assert_eq(empty.lights.len, 0, "no lights, an empty list")
+}
+
+@test
+fn reads_a_directional_light() {
+    let plain = with_lights("{{'type': 'directional'}}")
+    assert_eq(plain.lights.len, 1, "one light")
+    let a = light_at(&plain, 0)
+    assert(a.kind == LightKind::Directional && a.name == "", "kind and name")
+    assert(a.color == vec3(1.0, 1.0, 1.0) && a.intensity == 1.0 && a.range == none, "defaults")
+    assert(a.inner_cone == 0.0 && near(a.outer_cone, f32::PI / 4.0), "the default cones")
+    let node = plain.nodes.get(0) else @fail("no node")
+    assert(node.light == 0, "the node's light")
+    let set = with_lights("{{'type': 'directional', 'name': 'Sun', 'color': [0.9, 0.8, 0.1], 'intensity': 3.5}}")
+    let b = light_at(&set, 0)
+    assert(b.kind == LightKind::Directional && b.name == "Sun", "kind and name")
+    assert(b.color == vec3(0.9, 0.8, 0.1) && b.intensity == 3.5, "color and lux")
+    // A directional light has no spot and no range to be wrong in.
+    let loose = with_lights("{{'type': 'directional', 'spot': {{'outerConeAngle': 9}}}}")
+    assert(near(light_at(&loose, 0).outer_cone, f32::PI / 4.0), "its spot is ignored")
+}
+
+@test
+fn reads_a_point_light() {
+    let plain = with_lights("{{'type': 'point'}}")
+    let a = light_at(&plain, 0)
+    assert(a.kind == LightKind::Point && a.name == "", "kind and name")
+    assert(a.color == vec3(1.0, 1.0, 1.0) && a.intensity == 1.0 && a.range == none, "defaults")
+    assert(a.inner_cone == 0.0 && near(a.outer_cone, f32::PI / 4.0), "the default cones")
+    let set = with_lights("{{'type': 'point', 'name': 'Lamp', 'color': [1, 0.5, 0.25], 'intensity': 120, 'range': 7.5}}")
+    let b = light_at(&set, 0)
+    assert(b.kind == LightKind::Point && b.name == "Lamp", "kind and name")
+    assert(b.color == vec3(1.0, 0.5, 0.25) && b.intensity == 120.0 && b.range == 7.5, "color, candela and range")
+    // An intensity of 0 is allowed: a light that is off.
+    let off = with_lights("{{'type': 'point', 'intensity': 0}}")
+    assert(light_at(&off, 0).intensity == 0.0, "off")
+}
+
+@test
+fn reads_a_spot_light() {
+    // With no `spot` object, the defaults of the specification.
+    let plain = with_lights("{{'type': 'spot'}}")
+    let a = light_at(&plain, 0)
+    assert(a.kind == LightKind::Spot && a.color == vec3(1.0, 1.0, 1.0) && a.intensity == 1.0 && a.range == none, "defaults")
+    assert(a.inner_cone == 0.0 && near(a.outer_cone, f32::PI / 4.0), "the default cones")
+    let empty = with_lights("{{'type': 'spot', 'spot': {{}}}}")
+    assert(light_at(&empty, 0).inner_cone == 0.0 && near(light_at(&empty, 0).outer_cone, f32::PI / 4.0), "an empty spot")
+    // Each cone alone keeps the default of the other.
+    let inner = with_lights("{{'type': 'spot', 'spot': {{'innerConeAngle': 0.5}}}}")
+    assert(near(light_at(&inner, 0).inner_cone, 0.5) && near(light_at(&inner, 0).outer_cone, f32::PI / 4.0), "inner only")
+    let outer = with_lights("{{'type': 'spot', 'spot': {{'outerConeAngle': 1.0}}}}")
+    assert(light_at(&outer, 0).inner_cone == 0.0 && near(light_at(&outer, 0).outer_cone, 1.0), "outer only")
+    let set = with_lights("{{'type': 'spot', 'name': 'Torch', 'color': [0.2, 0.4, 0.6], 'intensity': 40, 'range': 12,
+        'spot': {{'innerConeAngle': 0.25, 'outerConeAngle': 0.75}}}}")
+    let b = light_at(&set, 0)
+    assert(b.kind == LightKind::Spot && b.name == "Torch", "kind and name")
+    assert(near(b.color.y, 0.4) && b.intensity == 40.0 && b.range == 12.0, "color, candela and range")
+    assert(b.inner_cone == 0.25 && b.outer_cone == 0.75, "the cones")
+    // The widest it can be, a right angle.
+    let wide = with_lights("{{'type': 'spot', 'spot': {{'outerConeAngle': 1.5707963}}}}")
+    assert(near(light_at(&wide, 0).outer_cone, f32::PI / 2.0), "a right angle")
+    assert(LightKind::Spot.name() == "spot" && LightKind::Directional.name() == "directional" && LightKind::Point.name() == "point", "names")
+}
+
+@test
+fn places_a_light_with_the_matrix_of_its_node() {
+    // The parent moves 5 up; the child is 2 along x and turned 90 degrees about y, so that its -Z
+    // (where a light looks) is the world's -X.
+    let nodes = "{{'translation': [0, 5, 0], 'children': [1]}},
+        {{'translation': [2, 0, 0], 'rotation': [0, 0.70710678, 0, 0.70710678],
+          'extensions': {{'KHR_lights_punctual': {{'light': 1}}}}}},
+        {{'extensions': {{'KHR_lights_punctual': {{'light': 0}}}}, 'scale': [2, 2, 2]}}"
+    let gltf = load(&lights_doc("{{'type': 'point'}}, {{'type': 'spot'}}", nodes, "0, 2"))
+    let placed = gltf.light_instances(0) else e => @fail("light_instances: {e}")
+    assert_eq(placed.len, 2, "two lights")
+    let spot = placed.get(0) else @fail("no light instance 0")
+    let point = placed.get(1) else @fail("no light instance 1")
+    assert(spot.node == 1 && spot.light == 1 && point.node == 2 && point.light == 0, "the nodes, parent first")
+    check_matrix(&spot.world, [0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 5.0, 0.0, 1.0], "spot")
+    check_matrix(&point.world, [2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 1.0], "point")
+    let towards = spot.world * vec4(0.0, 0.0, -1.0, 0.0)
+    assert(near(towards.x, -1.0) && near(towards.y, 0.0) && near(towards.z, 0.0), "looks along -X")
+    let at = spot.world * vec4(0.0, 0.0, 0.0, 1.0)
+    assert(near(at.x, 2.0) && near(at.y, 5.0) && near(at.z, 0.0), "is at (2, 5, 0)")
+    // The light's own fields are those of the list.
+    assert(light_at(&gltf, spot.light).kind == LightKind::Spot, "the spot")
+    // A node outside the scene shows nothing.
+    let hidden = load(&lights_doc("{{'type': 'point'}}", "{{}}, {{'extensions': {{'KHR_lights_punctual': {{'light': 0}}}}}}", "0"))
+    let none_shown = hidden.light_instances(0) else e => @fail("light_instances: {e}")
+    assert_eq(none_shown.len, 0, "the node isn't in the scene")
+}
+
+@test
+fn a_node_with_a_mesh_and_a_light_is_in_both_lists() {
+    let nodes = "{{'mesh': 0, 'translation': [1, 2, 3], 'children': [1, 2]}},
+        {{'mesh': 0, 'extensions': {{'KHR_lights_punctual': {{'light': 0}}}}, 'translation': [10, 0, 0]}},
+        {{'extensions': {{'KHR_lights_punctual': {{'light': 0}}}}}}"
+    let gltf = load(&lights_doc("{{'type': 'point'}}", nodes, "0"))
+    let meshes = gltf.instances(0) else e => @fail("instances: {e}")
+    let lights = gltf.light_instances(0) else e => @fail("light_instances: {e}")
+    assert_eq(meshes.len, 2, "two meshes, on nodes 0 and 1")
+    assert_eq(lights.len, 2, "two lights, on nodes 1 and 2")
+    let mesh_1 = meshes.get(1) else @fail("no instance 1")
+    let light_0 = lights.get(0) else @fail("no light instance 0")
+    let light_1 = lights.get(1) else @fail("no light instance 1")
+    assert(mesh_1.node == 1 && light_0.node == 1 && light_1.node == 2, "node 1 is in both")
+    assert(mesh_1.world == light_0.world, "in the same place")
+    check_matrix(&light_0.world, [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 11.0, 2.0, 3.0, 1.0], "the light")
+    check_matrix(&light_1.world, [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 2.0, 3.0, 1.0], "the other light")
+}
+
+@test
+fn rejects_lights_that_are_not_what_the_extension_says() {
+    let kind = light_error("{{'type': 'area'}}")
+    assert(mentions(&kind, "light 0") && mentions(&kind, "`area`") && mentions(&kind, "directional, point or spot"), "message: {kind}")
+    let missing = light_error("{{'type': 'point'}}, {{'intensity': 1}}")
+    assert(mentions(&missing, "light 1") && mentions(&missing, "`type` is missing"), "message: {missing}")
+    let negative = light_error("{{'type': 'point', 'intensity': -1}}")
+    assert(mentions(&negative, "light 0") && mentions(&negative, "intensity") && mentions(&negative, "negative"), "message: {negative}")
+    let short = light_error("{{'type': 'point', 'range': -4}}")
+    assert(mentions(&short, "light 0") && mentions(&short, "`range`") && mentions(&short, "greater than 0"), "message: {short}")
+    let zero = light_error("{{'type': 'spot', 'range': 0}}")
+    assert(mentions(&zero, "`range`"), "message: {zero}")
+    let text = light_error("{{'type': 'point', 'intensity': 'bright'}}")
+    assert(mentions(&text, "light 0") && mentions(&text, "`intensity` isn't a number"), "message: {text}")
+    let color = light_error("{{'type': 'point', 'color': [1, 1]}}")
+    assert(mentions(&color, "light 0") && mentions(&color, "`color` has 2 numbers, not 3"), "message: {color}")
+    let list = error_of(glb(doc("'extensions': {{'KHR_lights_punctual': {{'lights': 4}}}}"), []).as_slice())
+    assert(mentions(&list, "`KHR_lights_punctual.lights` isn't an array"), "message: {list}")
+    let reference = error_of(lights_doc("{{'type': 'point'}}", "{{'extensions': {{'KHR_lights_punctual': {{'light': 'a'}}}}}}", "0").as_slice())
+    assert(mentions(&reference, "node 0") && mentions(&reference, "`light` isn't a whole number"), "message: {reference}")
+    let no_reference = error_of(lights_doc("{{'type': 'point'}}", "{{'extensions': {{'KHR_lights_punctual': {{}}}}}}", "0").as_slice())
+    assert(mentions(&no_reference, "node 0") && mentions(&no_reference, "`light` is missing"), "message: {no_reference}")
+    // The cones of a spot light, and only of one (see `reads_a_directional_light`).
+    let equal = light_error("{{'type': 'spot', 'spot': {{'innerConeAngle': 0.5, 'outerConeAngle': 0.5}}}}")
+    assert(mentions(&equal, "light 0") && mentions(&equal, "outerConeAngle") && mentions(&equal, "greater than"), "message: {equal}")
+    let inside = light_error("{{'type': 'spot', 'spot': {{'innerConeAngle': 0.9}}}}")
+    assert(mentions(&inside, "outerConeAngle") && mentions(&inside, "greater than"), "the default outer is 0.785: {inside}")
+    let wide = light_error("{{'type': 'spot', 'spot': {{'outerConeAngle': 1.6}}}}")
+    assert(mentions(&wide, "outerConeAngle") && mentions(&wide, "PI / 2"), "message: {wide}")
+    let flat = light_error("{{'type': 'spot', 'spot': {{'outerConeAngle': 0}}}}")
+    assert(mentions(&flat, "outerConeAngle") && mentions(&flat, "over 0"), "message: {flat}")
+    let behind = light_error("{{'type': 'spot', 'spot': {{'innerConeAngle': -0.1}}}}")
+    assert(mentions(&behind, "innerConeAngle") && mentions(&behind, "negative"), "message: {behind}")
+    let words = light_error("{{'type': 'spot', 'spot': {{'outerConeAngle': 'wide'}}}}")
+    assert(mentions(&words, "light 0") && mentions(&words, "`outerConeAngle` isn't a number"), "message: {words}")
+}
+
+@test
+fn rejects_a_node_whose_light_is_not_there() {
+    let file = lights_doc("{{'type': 'point'}}", "{{'extensions': {{'KHR_lights_punctual': {{'light': 3}}}}}}", "0")
+    let gltf = load(&file)
+    let said = match gltf.light_instances(0) {
+        fail e => "{e}",
+        _ => @fail("light 3 doesn't exist"),
+    }
+    assert(mentions(&said, "node 0 has light 3") && mentions(&said, "1 lights"), "message: {said}")
+    // It is checked where it is used: the node can be read, and a scene without it is fine.
+    assert(gltf.nodes.len == 1, "the file loads")
+    let no_scene = match gltf.light_instances(5) {
+        fail e => "{e}",
+        _ => @fail("scene 5 doesn't exist"),
+    }
+    assert(mentions(&no_scene, "no scene 5"), "message: {no_scene}")
+    // The walk fails as `instances` does.
+    let cycle = load(&lights_doc("{{'type': 'point'}}", "{{'children': [0]}}", "0"))
+    let looped = match cycle.light_instances(0) {
+        fail e => "{e}",
+        _ => @fail("a cycle"),
+    }
+    assert(mentions(&looped, "own ancestor"), "message: {looped}")
+}
+
+@test
+fn lists_the_lights_in_the_order_of_the_walk() {
+    // The lights in the file's order, the nodes in the walk's.
+    let nodes = "{{'children': [1, 2]}},
+        {{'extensions': {{'KHR_lights_punctual': {{'light': 2}}}}}},
+        {{'extensions': {{'KHR_lights_punctual': {{'light': 0}}}}}},
+        {{'extensions': {{'KHR_lights_punctual': {{'light': 1}}}}}}"
+    let gltf = load(&lights_doc("{{'type': 'point'}}, {{'type': 'spot'}}, {{'type': 'directional'}}", nodes, "0, 3"))
+    let placed = gltf.light_instances(0) else e => @fail("light_instances: {e}")
+    assert_eq(placed.len, 3, "three");
+    let nodes_in_order = [1, 2, 3]
+    let lights_in_order = [2, 0, 1]
+    for i in 0..3 {
+        let item = placed.get(i) else @fail("no light instance {i}")
+        assert(item.node == nodes_in_order[i] && item.light == lights_in_order[i], "light instance {i}: node {item.node}, light {item.light}")
+    }
+}
+
+@test
+fn can_require_the_lights_extension() {
+    let ok = load(&glb("{{'asset': {{'version': '2.0'}}, 'extensionsRequired': ['KHR_lights_punctual'], 'extensionsUsed': ['KHR_lights_punctual']}}", []))
+    assert(ok.extensions_used.len == 1 && Gltf::understands(&"KHR_lights_punctual"), "understood")
+}
+
 @test
 fn picks_the_default_scene() {
     let none_given = load(&glb(doc("'scenes': [{{}}, {{}}]"), []))
@@ -1703,6 +1932,7 @@ fn exercise(gltf: &Gltf) {
     }
     for i in 0..gltf.scenes.len {
         match gltf.instances(i) { fail e => {}, _ => {} }
+        match gltf.light_instances(i) { fail e => {}, _ => {} }
     }
     for i in 0..gltf.image_count() {
         match gltf.image(i) { fail e => {}, _ => {} }
@@ -1739,6 +1969,7 @@ fn survives_damaged_files() {
     damage_and_read(&triangle_glb())
     damage_and_read(&sparse_glb(3))
     damage_and_read(&quantized_glb())
+    damage_and_read(&lights_doc("{{'type': 'spot', 'range': 3, 'spot': {{'outerConeAngle': 1}}}}, {{'type': 'point'}}", "{{'mesh': 0, 'extensions': {{'KHR_lights_punctual': {{'light': 1}}}}, 'children': [1]}}, {{'extensions': {{'KHR_lights_punctual': {{'light': 0}}}}}}", "0"))
     damage_and_read(&interleaved_glb(20, 3))
     damage_and_read(&indexed_glb(5123, [0, 1, 2, 3, 4], 5, 5))
     let png = rgba_png()
@@ -1783,4 +2014,48 @@ fn loads_every_pbr_test_model_if_the_folder_is_there() {
         exercise(&gltf)
     }
     assert(with_layers > 10, "the models have material extensions: {with_layers}")
+}
+
+/// The Khronos light models, which `libs/gltf/download.sh <folder>` fetches.
+fn light_test_models() -> [string; 2] = ["LightsPunctualLamp", "DirectionalLight"]
+
+@test
+fn loads_the_khronos_light_models_if_the_folder_is_there() {
+    // The folder the models are in: `GLTF_LIGHT_MODELS` if it is set, else `/tmp/gltf-lights/`.
+    let named: string? = io::get_env("GLTF_LIGHT_MODELS")
+    let mut folder = string::from("/tmp/gltf-lights/")
+    if named { folder = Share::share(&named) }
+    if !io::File::exists(folder + "DirectionalLight.glb") { return }
+    for name in light_test_models() {
+        let path = folder + name + ".glb"
+        if !io::File::exists(Share::share(&path)) { continue }
+        let gltf = Gltf::load(Share::share(&path)) else e => @fail("{path}: {e}")
+        for used in &gltf.extensions_used {
+            assert(Gltf::understands(used), "{name} lists {used}, which isn't understood")
+        }
+        let scene = gltf.default_scene() else @fail("{name} has no scene")
+        let placed = gltf.light_instances(scene) else e => @fail("{name}: {e}")
+        assert(gltf.lights.len > 0 && placed.len > 0, "{name} has lights, and shows them")
+        if name == "DirectionalLight" {
+            // One sun, on a node of its own that doesn't move, which looks down -Z.
+            assert_eq(gltf.lights.len, 1, "one light");
+            assert_eq(placed.len, 1, "one instance")
+            let sun = light_at(&gltf, 0)
+            assert(sun.kind == LightKind::Directional && sun.name == "Sun", "the sun")
+            assert(near(sun.color.x, 0.9) && near(sun.color.y, 0.8) && near(sun.color.z, 0.1) && sun.intensity == 1.0, "its colour")
+            let item = placed.get(0) else @fail("no instance")
+            assert(item.node == 3 && item.light == 0 && item.world == Mat4::identity(), "on node 3, in the origin")
+        } else {
+            // Five point lights, each on its own node with a matrix, none of them a spot.
+            assert_eq(gltf.lights.len, 5, "five lights")
+            assert_eq(placed.len, 5, "five instances")
+            for light in &gltf.lights {
+                assert(light.kind == LightKind::Point && light.intensity > 0.0 && light.range == none, "{light.name} is a point light")
+            }
+            let first = light_at(&gltf, 0)
+            assert(first.name == "Point" && first.intensity == 15.0 && near(first.color.y, 0.63187498), "the first")
+            let item = placed.get(0) else @fail("no instance")
+            assert(near(item.world.at(3, 1), 0.9077973), "the first is at y 0.9078")
+        }
+    }
 }
