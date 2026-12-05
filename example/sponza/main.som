@@ -64,7 +64,7 @@ use extern "cui" from "cui/cui.h"
 /// A scene to look at.
 struct Scene {
     name: string,
-    /// Its OBJ, below `model/`.
+    /// Its OBJ or glTF, below `model/`.
     file: string,
     camera: gbuffer::Camera,
     /// Towards the sun.
@@ -109,6 +109,17 @@ fn scenes() -> List<Scene> {
         sun: vec3(0.15, 0.7, 0.7),
         bias: 0.001,
         glass: panes,
+        speed: 4.0,
+    })
+    // The Khronos Group's Sponza, a glTF in metres: the same hall, 30 long, its floor at y = 0, from
+    // near its west end down the middle and a little up.
+    all.push(Scene {
+        name: string::from("sponza (glTF)"),
+        file: string::from("khronos/Sponza.gltf"),
+        camera: gbuffer::Camera::looking(vec3(-9.0, 1.5, 0.0), vec3(9.0, 3.0, 0.0)).range(0.01, 200.0),
+        sun: vec3(0.3, 1.0, 0.15),
+        bias: 0.001,
+        glass: List::empty(),
         speed: 4.0,
     })
     all

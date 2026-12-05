@@ -4,8 +4,11 @@
 #   - Crytek Sponza (Frank Meinl, Crytek; CC BY 3.0): `model/sponza.obj`, its materials, their
 #     textures (in `model/textures`, where the materials name them) and its copyright note;
 #   - Sibenik Cathedral (Marko Dabrovic): `model/sibenik/`, the same.
-# Each once: it does nothing for a scene that's all there. Give a name, `sponza` or `sibenik`,
-# for just that one.
+#   - Sponza as the Khronos Group's glTF sample asset has it (Crytek's, remade with normal maps, in
+#     metres), from the glTF-Sample-Assets repository: `model/khronos/Sponza.gltf`, its buffer and
+#     its pictures.
+# Each once: it does nothing for a scene that's all there. Give a name, `sponza`, `sibenik` or
+# `khronos`, for just that one.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 model="$here/model"
@@ -41,7 +44,26 @@ if [ "$wanted" = all ] || [ "$wanted" = sibenik ]; then
     fi
 fi
 
+if [ "$wanted" = all ] || [ "$wanted" = khronos ]; then
+    gltf="$model/khronos/Sponza.gltf"
+    base=https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Sponza/glTF
+    mkdir -p "$model/khronos"
+    if [ ! -f "$gltf" ]; then
+        echo "downloading Sponza as glTF (50 MB, mostly textures)…"
+        curl -fsSL -o "$gltf" "$base/Sponza.gltf"
+    fi
+    # What the file points at: its buffer and each picture, whichever of them isn't there yet.
+    missing=0
+    for uri in $(grep -o '"uri": *"[^"]*"' "$gltf" | sed 's/.*: *"\(.*\)"/\1/' | sort -u); do
+        if [ ! -f "$model/khronos/$uri" ]; then
+            curl -fsSL -o "$model/khronos/$uri" "$base/$uri"
+            missing=1
+        fi
+    done
+    if [ "$missing" = 1 ]; then echo "ready: $model/khronos"; else echo "already there: $model/khronos"; fi
+fi
+
 case "$wanted" in
-    all|sponza|sibenik) ;;
-    *) echo "no scene called $wanted: sponza or sibenik" >&2; exit 1 ;;
+    all|sponza|sibenik|khronos) ;;
+    *) echo "no scene called $wanted: sponza, sibenik or khronos" >&2; exit 1 ;;
 esac

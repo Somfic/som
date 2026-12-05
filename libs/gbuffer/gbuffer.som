@@ -24,11 +24,18 @@
 //! picture's `-bm` says how much. What bends is the surface's `shading_normal`, for light to be
 //! worked out with; its `normal` is the triangle's, which the ray tracer keeps: shadows and
 //! bounces start from the real surface.
+//!
+//! A model can as well be a glTF file, `.glb` or `.gltf`: its default scene's meshes, placed
+//! where their nodes put them, each material's base colour picture and factor, its normal map, and
+//! for `MASK` the picture's alpha as the mask. Metal and roughness, glow and occlusion aren't drawn
+//! yet.
 
 use som::gpu
 use som::gpu::ray
 use wgpu from "../wgpu"
 use obj from "../obj"
+use gltf from "../gltf"
+use image from "../image"
 
 /// The nearest and the farthest a camera draws.
 @const NEAR: f32 = 1.0
@@ -94,7 +101,7 @@ impl Camera {
 pub struct Surface {
     pub position: Vec3,
     pub normal: Vec3,
-    pub albedo: Color<Linear>,
+    pub albedo: Color<ColorSpace::Linear>,
     pub part: u32,
     pub triangle: u32,
     /// `shading_normal`, packed: not to be read as it is.
@@ -180,7 +187,7 @@ struct Draw {
     pub view: View,
     pub diffuse: gpu::Texture,
     pub mask: gpu::Texture,
-    pub tint: Color<Linear>,
+    pub tint: Color<ColorSpace::Linear>,
     pub relief: gpu::Texture,
     pub texel: Vec2,
     pub strength: f32,
@@ -263,130 +270,98 @@ pub struct Model {
     pub scene: ray::Scene,
     /// What each part keeps of the light that reaches it, by its place: its picture's average
     /// colour in linear light, times its `Kd`. For a bounce that doesn't look its picture up.
-    pub colours: List<Color<Linear>>,
+    pub colours: List<Color<ColorSpace::Linear>>,
     pub triangles: usize,
     pub parts: usize,
     /// A mesh for each material that has triangles, and its picture, mask and colour.
     meshes: List<wgpu::Mesh<Corner>>,
     diffuse: List<gpu::Texture>,
     masks: List<gpu::Texture>,
-    tints: List<Color<Linear>>,
+    tints: List<Color<ColorSpace::Linear>>,
     reliefs: List<Relief>,
     drawn: wgpu::Material<Corner, Draw>,
 }
 
+/// A mesh of a model, whichever file it came from: where its corners are in the model's space, a
+/// normal and a texture coordinate for each (or none), its triangles as three indices each, and the
+/// place of its material among the model's looks.
+struct Piece {
+    pub material: usize,
+    pub positions: List<Vec3>,
+    pub normals: List<Vec3>,
+    pub uvs: List<Vec2>,
+    pub indices: List<u32>,
+}
+
+/// A material as it looks, its pictures on the GPU: what the rasteriser draws with, and the average
+/// colour of what it keeps of the light, which a bounce goes by.
+struct Look {
+    pub name: string,
+    pub tint: Color<ColorSpace::Linear>,
+    pub picture: gpu::Texture,
+    pub mask: gpu::Texture,
+    pub relief: Relief,
+    pub average: Color<ColorSpace::Linear>,
+}
+
 impl Model {
-    /// The model in the OBJ file at `path`, with the materials its `mtllib` names, found beside
-    /// it, and their pictures, in `textures/` as they say. A picture that can't be read is left
-    /// out: its material is drawn plain.
+    /// The model in the file at `path`: an OBJ, with the materials its `mtllib` names, found
+    /// beside it, and their pictures, in `textures/` as they say. A picture that can't be read is
+    /// left out: its material is drawn plain.
     pub fn load(gpu: &mut wgpu::Gpu, path: string) -> Model! = Model::load_without(gpu, path, &[]);
 
     /// `load`, leaving out every part made of a material named in `glass`: not drawn, and not
     /// there for the ray tracer, so light passes through. For panes the model draws as black, and
     /// whatever else is better not there.
     pub fn load_without(gpu: &mut wgpu::Gpu, path: string, glass: &[string]) -> Model! {
-        let model = obj::Model::read(path) else fail "reading the model"
-        let folder = directory(&path)
-        let mut materials = obj::read_materials(folder + model.library) else fail "reading the model's materials"
-        // Faces before any `usemtl` are of this one: no picture, and white.
-        materials.push(obj::Material {
-            name: string::from(""),
-            diffuse: linear(1.0, 1.0, 1.0),
-            diffuse_map: string::from(""),
-            mask_map: string::from(""),
-            bump_map: string::from(""),
-            normal_map: string::from(""),
-            bump_scale: 1.0,
-        })
+        let (pieces, looks) = if is_gltf(&path) { read_gltf(gpu, path)? } else { read_obj(gpu, path)? }
+        Model::assemble(gpu, pieces, looks, glass)
+    }
 
-        // Each material's picture, mask, bumps and colour, loaded.
-        let white = gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0))
-        let mut pictures: List<gpu::Texture> = List::empty()
-        let mut masks: List<gpu::Texture> = List::empty()
-        let mut relief_of: List<Relief> = List::empty()
-        let mut averages: List<Color<Linear>> = List::empty()
-        for material in &materials {
-            let mut texture = white
-            let mut average = linear(1.0, 1.0, 1.0)
-            if material.diffuse_map != "" {
-                let picture = gpu.load_picture(folder + material.diffuse_map)
-                if picture {
-                    texture = picture.texture
-                    average = picture.average
-                }
-            }
-            let mut mask = white
-            if material.mask_map != "" {
-                mask = gpu.texture_file(folder + material.mask_map) else white
-            }
-            // Bumps: a normal map if it has one, else heights; one that can't be read isn't there.
-            let mut relief = Relief { texture: white, texel: vec2(0.0, 0.0), strength: 0.0, kind: 0.0 }
-            if material.normal_map != "" {
-                let loaded = gpu.texture_file(folder + material.normal_map) else white
-                if loaded.id != white.id {
-                    relief = Relief { texture: loaded, texel: vec2(1.0 / loaded.width as f32, 1.0 / loaded.height as f32), strength: material.bump_scale, kind: 2.0 }
-                }
-            } else if material.bump_map != "" {
-                let loaded = gpu.texture_file(folder + material.bump_map) else white
-                if loaded.id != white.id {
-                    relief = Relief { texture: loaded, texel: vec2(1.0 / loaded.width as f32, 1.0 / loaded.height as f32), strength: BUMP * material.bump_scale, kind: 1.0 }
-                }
-            }
-            pictures.push(texture)
-            masks.push(mask)
-            relief_of.push(relief)
-            averages.push(average * material.diffuse)
-        }
-
-        // The triangles twice over: for the ray tracer, and as corners for the rasteriser, a
-        // mesh for each material.
+    /// The model made of `pieces`, each looking as `looks` say: the triangles twice over, for the
+    /// ray tracer and as corners for the rasteriser, a mesh for each material that has any.
+    fn assemble(gpu: &mut wgpu::Gpu, pieces: List<Piece>, looks: List<Look>, glass: &[string]) -> Model {
         let mut scene = ray::Scene::empty()
         let mut corners: List<List<Corner>> = List::empty()
         let mut indices: List<List<u32>> = List::empty()
-        for _ in 0..materials.len {
+        for _ in 0..looks.len {
             corners.push(List::empty())
             indices.push(List::empty())
         }
-        let mut colours: List<Color<Linear>> = List::empty()
+        let mut colours: List<Color<ColorSpace::Linear>> = List::empty()
         let mut part_number: u32 = 0
         let mut kept_triangles: usize = 0
-        for part in &model.parts {
+        for piece in &pieces {
+            let look = looks.get(piece.material) else continue
             let mut left_out = false;
             for i in 0..glass.len {
                 let name = glass.get_ref(i) else continue;
-                if *name == part.material { left_out = true }
+                if *name == look.name { left_out = true }
             }
             if left_out { continue }
-            let mesh = scene.add(ray::Mesh::new(part.positions.as_slice(), part.indices.as_slice()))
+            let mesh = scene.add(ray::Mesh::new(piece.positions.as_slice(), piece.indices.as_slice()))
             scene.place(mesh, Mat4::identity(), part_number)
-            // Its material's place among them: the last, white one if it names none that's there.
-            let mut made = materials.len - 1
-            for m in 0..materials.len {
-                let candidate = materials.get(m) else continue
-                if candidate.name == part.material { made = m }
-            }
-            let average = averages.get(made) else continue
-            colours.push(*average)
-            let list = corners.get_mut(made) else continue
-            let order = indices.get_mut(made) else continue
-            for t in 0..part.indices.len / 3 {
-                let ia = part.indices.get(3 * t) else break
-                let ib = part.indices.get(3 * t + 1) else break
-                let ic = part.indices.get(3 * t + 2) else break
-                let a = part.positions.get(*ia as usize) else continue
-                let b = part.positions.get(*ib as usize) else continue
-                let c = part.positions.get(*ic as usize) else continue
+            colours.push(look.average)
+            let list = corners.get_mut(piece.material) else continue
+            let order = indices.get_mut(piece.material) else continue
+            for t in 0..piece.indices.len / 3 {
+                let ia = piece.indices.get(3 * t) else break
+                let ib = piece.indices.get(3 * t + 1) else break
+                let ic = piece.indices.get(3 * t + 2) else break
+                let a = piece.positions.get(*ia as usize) else continue
+                let b = piece.positions.get(*ib as usize) else continue
+                let c = piece.positions.get(*ic as usize) else continue
                 let flat = flat_normal(*a, *b, *c)
-                let (tangent, handed) = triangle_tangent(*a, *b, *c, uv_of(part, *ia as usize), uv_of(part, *ib as usize), uv_of(part, *ic as usize), flat)
+                let (tangent, handed) = triangle_tangent(*a, *b, *c, uv_of(piece, *ia as usize), uv_of(piece, *ib as usize), uv_of(piece, *ic as usize), flat)
                 let first = list.len as u32
-                list.push(corner_of(part, *ia, flat, part_number, t as u32, tangent, handed))
-                list.push(corner_of(part, *ib, flat, part_number, t as u32, tangent, handed))
-                list.push(corner_of(part, *ic, flat, part_number, t as u32, tangent, handed))
+                list.push(corner_of(piece, *ia, flat, part_number, t as u32, tangent, handed))
+                list.push(corner_of(piece, *ib, flat, part_number, t as u32, tangent, handed))
+                list.push(corner_of(piece, *ic, flat, part_number, t as u32, tangent, handed))
                 order.push(first)
                 order.push(first + 1)
                 order.push(first + 2)
             }
-            kept_triangles += part.indices.len / 3
+            kept_triangles += piece.indices.len / 3
             part_number += 1
         }
         scene.build()
@@ -394,21 +369,18 @@ impl Model {
         let mut meshes: List<wgpu::Mesh<Corner>> = List::empty()
         let mut diffuse: List<gpu::Texture> = List::empty()
         let mut used_masks: List<gpu::Texture> = List::empty()
-        let mut tints: List<Color<Linear>> = List::empty()
+        let mut tints: List<Color<ColorSpace::Linear>> = List::empty()
         let mut reliefs: List<Relief> = List::empty()
-        for m in 0..materials.len {
-            let material = materials.get(m) else continue
+        for m in 0..looks.len {
+            let look = looks.get(m) else continue
             let list = corners.get(m) else continue
             let order = indices.get(m) else continue
-            let picture = pictures.get(m) else continue
-            let mask = masks.get(m) else continue
-            let relief = relief_of.get(m) else continue
             if list.len == 0 { continue }
             meshes.push(gpu.mesh(list.as_slice(), order.as_slice()))
-            diffuse.push(*picture)
-            used_masks.push(*mask)
-            tints.push(material.diffuse)
-            reliefs.push(*relief)
+            diffuse.push(look.picture)
+            used_masks.push(look.mask)
+            tints.push(look.tint)
+            reliefs.push(look.relief)
         }
         Model {
             scene,
@@ -440,7 +412,7 @@ impl Model {
 }
 
 /// Draws each of `meshes`, with its material's picture, mask and colour, into `image`.
-fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<Corner, Draw>, image: &mut gpu::Image<Surface>, meshes: &List<wgpu::Mesh<Corner>>, diffuse: &List<gpu::Texture>, masks: &List<gpu::Texture>, tints: &List<Color<Linear>>, reliefs: &List<Relief>, view: View) {
+fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<Corner, Draw>, image: &mut gpu::Image<Surface>, meshes: &List<wgpu::Mesh<Corner>>, diffuse: &List<gpu::Texture>, masks: &List<gpu::Texture>, tints: &List<Color<ColorSpace::Linear>>, reliefs: &List<Relief>, view: View) {
     for i in 0..meshes.len {
         let mesh = meshes.get(i) else continue
         let picture = diffuse.get(i) else continue
@@ -449,6 +421,232 @@ fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<Corner, Draw>,
         let relief = reliefs.get(i) else continue
         material.draw_to(gpu, image, mesh, Draw { view, diffuse: *picture, mask: *mask, tint: *tint, relief: relief.texture, texel: relief.texel, strength: relief.strength, kind: relief.kind })
     }
+}
+
+/// The parts of the OBJ file at `path` and the looks of the materials of its `mtllib`, their pictures
+/// loaded. Faces before any `usemtl` are of the last look: no picture, and white.
+fn read_obj(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
+    let model = obj::Model::read(path) else fail "reading the model"
+    let folder = directory(&path)
+    let mut materials = obj::read_materials(folder + model.library) else fail "reading the model's materials"
+    materials.push(obj::Material {
+        name: string::from(""),
+        diffuse: linear(1.0, 1.0, 1.0),
+        diffuse_map: string::from(""),
+        mask_map: string::from(""),
+        bump_map: string::from(""),
+        normal_map: string::from(""),
+        bump_scale: 1.0,
+    })
+
+    // Each material's picture, mask, bumps and colour, loaded.
+    let white = gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0))
+    let mut looks: List<Look> = List::empty()
+    for material in &materials {
+        let mut texture = white
+        let mut average = linear(1.0, 1.0, 1.0)
+        if material.diffuse_map != "" {
+            let picture = gpu.load_picture(folder + material.diffuse_map)
+            if picture {
+                texture = picture.texture
+                average = picture.average
+            }
+        }
+        let mut mask = white
+        if material.mask_map != "" {
+            mask = gpu.texture_file(folder + material.mask_map) else white
+        }
+        // Bumps: a normal map if it has one, else heights; one that can't be read isn't there.
+        let mut relief = Relief { texture: white, texel: vec2(0.0, 0.0), strength: 0.0, kind: 0.0 }
+        if material.normal_map != "" {
+            let loaded = gpu.texture_file(folder + material.normal_map) else white
+            if loaded.id != white.id {
+                relief = Relief { texture: loaded, texel: vec2(1.0 / loaded.width as f32, 1.0 / loaded.height as f32), strength: material.bump_scale, kind: 2.0 }
+            }
+        } else if material.bump_map != "" {
+            let loaded = gpu.texture_file(folder + material.bump_map) else white
+            if loaded.id != white.id {
+                relief = Relief { texture: loaded, texel: vec2(1.0 / loaded.width as f32, 1.0 / loaded.height as f32), strength: BUMP * material.bump_scale, kind: 1.0 }
+            }
+        }
+        looks.push(Look {
+            name: Share::share(&material.name),
+            tint: material.diffuse,
+            picture: texture,
+            mask,
+            relief,
+            average: average * material.diffuse,
+        })
+    }
+
+    let mut pieces: List<Piece> = List::empty()
+    for part in model.parts {
+        // Its material's place among them: the last, white one if it names none that's there.
+        let mut made = looks.len - 1
+        for m in 0..looks.len {
+            let look = looks.get(m) else continue
+            if look.name == part.material { made = m }
+        }
+        pieces.push(Piece { material: made, positions: part.positions, normals: part.normals, uvs: part.uvs, indices: part.indices })
+    }
+    (pieces, looks)
+}
+
+/// A picture of a glTF file as the GPU has it, kept by its image so that materials sharing one load
+/// it once.
+struct Kept {
+    pub image: usize,
+    pub texture: gpu::Texture,
+    pub texel: Vec2,
+    pub average: Color<ColorSpace::Linear>,
+}
+
+impl Copy for Kept {}
+
+/// Texture `texture` of the file as a picture on the GPU, loaded the first time it's asked for;
+/// none if it has no image, or one that can't be read.
+fn kept_picture(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, kept: &mut List<Kept>, texture: usize) -> Kept? {
+    let entry = doc.textures.get(texture) else return none
+    let source = entry.source else return none
+    for i in 0..kept.len {
+        let one = kept.get(i) else continue
+        if one.image == source { return *one }
+    }
+    let image = doc.image(source) else return none
+    let loaded = gpu.picture_of(&image)
+    let texel = vec2(1.0 / image.width as f32, 1.0 / image.height as f32)
+    let made = Kept { image: source, texture: loaded.texture, texel, average: loaded.average }
+    kept.push(made)
+    made
+}
+
+/// The alpha of texture `texture`'s picture as a mask, red 0.5 where the alpha is `cutoff`: what
+/// the fragment shader keeps above that.
+fn cutout(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, texture: usize, cutoff: f32) -> gpu::Texture? {
+    let entry = doc.textures.get(texture) else return none
+    let source = entry.source else return none
+    let image = doc.image(source) else return none
+    let count = (image.width * image.height) as usize
+    let bytes = image.bytes()
+    let mut pixels: List<u32> = List::with_capacity(count)
+    for i in 0..count {
+        let alpha = bytes.get(i * 4 + 3) else break
+        let level = ((alpha as f32 / 255.0 - cutoff + 0.5).clamp(0.0, 1.0) * 255.0 + 0.5) as u32
+        pixels.push(level | (level << 8) | (level << 16) | (255 << 24))
+    }
+    let mask = image::Image::from_rgba8(image.width, image.height, pixels.as_slice())
+    gpu.texture_of(&mask)
+}
+
+/// The pieces of the glTF file at `path`, its default scene's meshes placed where their nodes put
+/// them (the triangles turned over for a node that mirrors), and the looks of its materials: base
+/// colour and its picture, the picture's alpha as a mask for `MASK`, a normal map as the relief.
+/// Pictures are as the OBJ's are, with the texture coordinate's v turned to run up. The last look
+/// is plain white, for a mesh with no material. What the model has more of, the metal and
+/// roughness, the glow and the occlusion, isn't drawn yet.
+fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
+    let doc = gltf::Gltf::load(path)?
+    let scene = doc.scene else 0
+    let white = gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0))
+    let plain = Relief { texture: white, texel: vec2(0.0, 0.0), strength: 0.0, kind: 0.0 }
+
+    let mut kept: List<Kept> = List::empty()
+    let mut looks: List<Look> = List::empty()
+    for material in &doc.materials {
+        let mut texture = white
+        let mut average = linear(1.0, 1.0, 1.0)
+        let mut mask = white
+        let base = material.base_color_texture
+        if base {
+            let got = kept_picture(gpu, &doc, &mut kept, base.index)
+            if got {
+                texture = got.texture
+                average = got.average
+            }
+            if material.alpha_mode == AlphaMode::Mask {
+                mask = cutout(gpu, &doc, base.index, material.alpha_cutoff) else white
+            }
+        }
+        let mut relief = plain
+        let bumps = material.normal_texture
+        if bumps {
+            let got = kept_picture(gpu, &doc, &mut kept, bumps.index)
+            if got {
+                relief = Relief { texture: got.texture, texel: got.texel, strength: bumps.scale, kind: 2.0 }
+            }
+        }
+        let tint = linear(material.base_color_factor.x, material.base_color_factor.y, material.base_color_factor.z)
+        looks.push(Look {
+            name: Share::share(&material.name),
+            tint,
+            picture: texture,
+            mask,
+            relief,
+            average: average * tint,
+        })
+    }
+    looks.push(Look {
+        name: string::from(""),
+        tint: linear(1.0, 1.0, 1.0),
+        picture: white,
+        mask: white,
+        relief: plain,
+        average: linear(1.0, 1.0, 1.0),
+    })
+
+    let mut pieces: List<Piece> = List::empty()
+    let instances = doc.instances(scene)?
+    for instance in &instances {
+        let world = instance.world
+        let inverse = world.inverse() else continue
+        let normal_matrix = inverse.transposed()
+        let flips = world_flips(&world)
+        let mesh = doc.meshes.get(instance.mesh) else continue
+        for primitive in &mesh.primitives {
+            if !primitive.is_triangles() { continue }
+            let local = doc.positions(&primitive) else continue
+            let order = doc.indices(&primitive) else continue
+            let normals = doc.normals(&primitive) else continue
+            let uvs = doc.uvs(&primitive, 0) else continue
+            let mut positions: List<Vec3> = List::with_capacity(local.len)
+            for p in &local { positions.push((world * vec4(p, 1.0)).xyz) }
+            let mut moved: List<Vec3> = List::with_capacity(normals.len)
+            for n in &normals { moved.push((normal_matrix * vec4(n, 0.0)).xyz.normalized) }
+            let mut flipped: List<Vec2> = List::with_capacity(uvs.len)
+            for uv in &uvs { flipped.push(vec2(uv.x, 1.0 - uv.y)) }
+            let mut indices: List<u32> = List::with_capacity(order.len)
+            for t in 0..order.len / 3 {
+                let a = order.get(3 * t) else break
+                let b = order.get(3 * t + 1) else break
+                let c = order.get(3 * t + 2) else break
+                indices.push(*a)
+                indices.push(if flips { *c } else { *b })
+                indices.push(if flips { *b } else { *c })
+            }
+            let made = primitive.material else looks.len - 1
+            pieces.push(Piece { material: made, positions, normals: moved, uvs: flipped, indices })
+        }
+    }
+    (pieces, looks)
+}
+
+/// Whether `world` turns shapes inside out, which turns their triangles over: a mirror.
+fn world_flips(world: &Mat4) -> bool {
+    let x = vec3(world.at(0, 0), world.at(0, 1), world.at(0, 2))
+    let y = vec3(world.at(1, 0), world.at(1, 1), world.at(1, 2))
+    let z = vec3(world.at(2, 0), world.at(2, 1), world.at(2, 2))
+    x.cross(y).dot(z) < 0.0
+}
+
+/// Whether `path` names a glTF file, `.glb` or `.gltf`: by its ending.
+fn is_gltf(path: &string) -> bool {
+    let bytes = path.bytes
+    let mut dot: usize = bytes.len
+    for i in 0..bytes.len {
+        if bytes[i] == 46 { dot = i }
+    }
+    let ending = path.slice(dot, bytes.len) else return false
+    ending == ".glb" || ending == ".gltf"
 }
 
 /// The folder `path` is in, with its last slash: `""` if it's in the one we're in.
@@ -476,7 +674,7 @@ fn flat_normal(a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
 
 /// The corner of `part`'s vertex `index`, in triangle `triangle` of part number `part_number`:
 /// with the normal the model gives it if it does, else `flat`, its triangle's.
-fn corner_of(part: &obj::Part, index: u32, flat: Vec3, part_number: u32, triangle: u32, tangent: Vec3, handed: f32) -> Corner {
+fn corner_of(part: &Piece, index: u32, flat: Vec3, part_number: u32, triangle: u32, tangent: Vec3, handed: f32) -> Corner {
     let at = index as usize
     let nowhere = Corner { position: vec3(0.0, 0.0, 0.0), normal: flat, uv: vec2(0.0, 0.0), part: part_number, triangle, tangent, handed }
     let position = part.positions.get(at) else return nowhere
@@ -510,13 +708,13 @@ fn triangle_tangent(a: Vec3, b: Vec3, c: Vec3, uva: Vec2, uvb: Vec2, uvc: Vec2, 
 }
 
 /// The normal `part` gives vertex `at`, or `flat` if it gives none.
-fn normal_of(part: &obj::Part, at: usize, flat: Vec3) -> Vec3 {
+fn normal_of(part: &Piece, at: usize, flat: Vec3) -> Vec3 {
     let normal = part.normals.get(at) else return flat
     if normal.length > 0.0 { *normal } else { flat }
 }
 
 /// The texture coordinate `part` gives vertex `at`, or the corner if it gives none.
-fn uv_of(part: &obj::Part, at: usize) -> Vec2 {
+fn uv_of(part: &Piece, at: usize) -> Vec2 {
     let uv = part.uvs.get(at) else return vec2(0.0, 0.0)
     *uv
 }

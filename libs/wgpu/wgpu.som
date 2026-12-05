@@ -119,7 +119,7 @@ use image from "../image";
 /// How many readings can be on their way back at once.
 @const MAX_READINGS: usize = 32;
 @const MAX_BOUND: usize = 12;
-@const MAX_LOADED: usize = 64;
+@const MAX_LOADED: usize = 1024;
 /// Marks a bound `id` as a buffer's, not a texture's; and as an `Atomic`'s, which is written.
 @const BUFFER_ID: u32 = 2147483648;
 @const ATOMIC_ID: u32 = 1073741824;
@@ -1516,6 +1516,17 @@ impl Gpu {
     /// surface keeps of the light that reaches it, where its picture can't be looked up.
     pub fn load_picture(&mut self, path: string) -> LoadedPicture? {
         let picture = image::Image::load(path) else return none;
+        self.picture_of(&picture)
+    }
+
+    /// `image` as a texture to sample, with its mipmap levels, as `texture_file` makes one of a
+    /// file: for a picture that didn't come from one, a glb's.
+    pub fn texture_of(&mut self, image: &image::Image) -> gpu::Texture {
+        self.load_texture_mipmapped(image.width, image.height, image.bytes() as *)
+    }
+
+    /// `load_picture`, of `picture` already decoded.
+    pub fn picture_of(&mut self, picture: &image::Image) -> LoadedPicture {
         // The squares of the channels' bytes, added up: near enough what their light adds up to.
         let mut red: u64 = 0;
         let mut green: u64 = 0;
@@ -1531,7 +1542,7 @@ impl Gpu {
         }
         let scale = (picture.width as f32 * picture.height as f32).max(1.0) * 65025.0;
         let average = linear(red as f32 / scale, green as f32 / scale, blue as f32 / scale);
-        let texture = self.load_texture_mipmapped(picture.width, picture.height, picture.bytes() as *);
+        let texture = self.texture_of(picture);
         LoadedPicture { texture, average }
     }
 

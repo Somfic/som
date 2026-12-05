@@ -743,3 +743,13 @@ they may come from that.
 - [ ] **`std/io/file.som` has no bytes API:** `File::read` gives a string, used as bytes through
   `.bytes`; `File::write` of one built with `from_bytes` writes binary data. There's no mkdir or
   temp file either, so tests write flat files named with the pid into `$TMPDIR`.
+
+### Found putting glTF in the renderer (2026-12-05)
+
+- [ ] **`Color<Linear>` stops resolving once a library with an enum that has a `Linear` variant is
+  imported** (`gltf::Filter::Linear`): "cannot find type `Linear`", at every use in the file, though
+  `Linear` is a `ColorSpace` variant the prelude knows. Probably the variant names of imported
+  enums are looked up unqualified and two of them make the name ambiguous, which is then reported as
+  not found. Written `Color<ColorSpace::Linear>` in `libs/gbuffer` for now.
+- [ ] **The prover doesn't see that `3 * t + 2 < len` follows from `t < len / 3`:** indexing a list
+  in a `for t in 0..order.len / 3` loop needs `get(..) else break` for each index.
