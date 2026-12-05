@@ -863,3 +863,23 @@ they may come from that.
   borrowed for as long as it lives (the result seems to borrow from every reference argument): `realtime::Frame`
   holds its model as a `*Model` instead, set by `set_model`.
 - `string` and `List<T>` have no `clone`; `"{s}"` copies a string and a loop a list.
+
+### Textures that can't be drawn to and read in one draw (2026-12-05)
+
+A texture drawn to (a `Target`, a layer or face, a `DepthMap`) and bound by the same draw's uniforms is a wgpu
+validation error ("conflicting usages ... COLOR_TARGET"), reported at the next `send()`, often far from the draw
+(`realtime`'s sky maker did it through a `gpu::Cube` field in the uniforms of the draw to that cube). It is an
+aliasing mistake, not an ordering one, so typestate wouldn't catch it; the borrow checker would, as it does for
+`Buffer`, `Image` and `Atomic`, which don't copy and are written through `&mut`.
+
+- **Now:** each draw kind (`draw_to_face`, `draw_target`, `draw_depth`, `draw_to_layer`, `draw_to`) already packs its
+  uniforms, so it can fail at the call, naming the uniform: "a cube can't be drawn to and read in the same draw:
+  `source` is the cube being drawn to".
+- **Properly:** `Texture`, `TextureArray`, `Cube`, `DepthMap` and `Target` stop being `Copy` ids. Drawing takes
+  `&mut`, reading in a uniform takes `&`, and a draw that does both doesn't compile. The cost is that uniform structs
+  hold textures by value (`gbuffer::Draw`, `scene::Sky`), and `uniform_leaves` follows a reference only at the top level
+  of a capture: it has to follow references held in a struct's fields too (a view type that holds `&Cube`, which the
+  checker already treats as borrowing it for as long as it lives). Then a texture bound by a uniform is borrowed
+  shared while the uniform lives, and drawing to it, which needs it `&mut`, is an error.
+- Not typestate with enum parameters (`contracts.md`): the aliasing goes through copies of the id, which a state in
+  the type doesn't see.
