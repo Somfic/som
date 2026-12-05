@@ -1,0 +1,28 @@
+// expect: exit 0
+
+/// `libs/obj` reads a `.mtl` file's materials: each `newmtl` starts one, with its diffuse
+/// colour and the pictures it names (slashes for backslashes); what it doesn't say stays as
+/// it was, and everything else is read past.
+use obj from "../../../libs/obj"
+
+fn main() -> i32 {
+    let text = string::from("# a library\nnewmtl leaf\n\tNs 10.0000\n\tKd 0.5 0.25 1\n\tmap_Kd textures\\leaf_diff.png\n\tmap_d textures\\leaf_mask.png\n\tmap_bump textures\\leaf_bump.png\nnewmtl plain\n\tKd 1 1 1\n\tbump bumps.png\nnewmtl bare\n")
+    let materials = obj::parse_materials(&text)
+    if materials.len != 3 { return 1 }
+
+    let leaf = materials.get(0) else return 2
+    if leaf.name != "leaf" { return 3 }
+    if leaf.diffuse.r != 0.5 || leaf.diffuse.g != 0.25 || leaf.diffuse.b != 1.0 { return 4 }
+    if leaf.diffuse_map != "textures/leaf_diff.png" { return 5 }
+    if leaf.mask_map != "textures/leaf_mask.png" { return 6 }
+    if leaf.bump_map != "textures/leaf_bump.png" { return 7 }
+
+    let plain = materials.get(1) else return 8
+    if plain.name != "plain" || plain.diffuse_map != "" || plain.mask_map != "" { return 9 }
+    if plain.bump_map != "bumps.png" { return 10 }
+
+    // Nothing said: white, and no pictures.
+    let bare = materials.get(2) else return 11
+    if bare.diffuse.r != 1.0 || bare.diffuse.b != 1.0 || bare.diffuse_map != "" { return 12 }
+    0
+}

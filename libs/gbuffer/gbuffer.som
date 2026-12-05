@@ -1,0 +1,324 @@
+//! A model drawn the way a game would: its triangles rasterised into a G-buffer, an
+//! `Image<Surface>` of what each pixel sees (where, which way it faces, what colour from the
+//! model's pictures, which part of the model), which kernels then read, tracing only the rays
+//! that need tracing: a shadow ray, a bounce.
+//!
+//! ```
+//! use gbuffer from "../../libs/gbuffer"
+//! let mut model = gbuffer::Model::load(&mut gpu, "sponza.obj")?
+//! let traced = gpu.upload(&model.scene)
+//! let mut surfaces: gpu::Image<gbuffer::Surface> = gpu.image(1, 1)
+//! while gpu.frame() {
+//!     gpu.fit(&mut surfaces)
+//!     model.draw(&mut gpu, &mut surfaces, camera, vec2(0.0, 0.0))
+//!     gpu.fill(&mut picture, (p) => shade(&traced, surfaces.get(p)))
+//! }
+//! ```
+//!
+//! Each of the model's materials is drawn with its `map_Kd` picture, repeated past its edges and
+//! multiplied by its `Kd`, and with its `map_d` picture as a mask: where that's dark nothing is
+//! drawn. The ray tracer has no masks, so it sees a surface that's cut out as whole.
+
+use som::gpu
+use som::gpu::ray
+use wgpu from "../wgpu"
+use obj from "../obj"
+
+/// The nearest and the farthest a camera draws.
+@const NEAR: f32 = 1.0
+@const FAR: f32 = 20000.0
+
+/// How far a camera's picture is from its eye: what `Camera::ray` goes by.
+@const FOCAL: f32 = 1.2
+
+/// A camera, for a picture of `Camera::ray`s, which the G-buffer is drawn through the same way.
+pub struct Camera {
+    pub eye: Vec3,
+    pub forward: Vec3,
+    pub right: Vec3,
+    pub up: Vec3,
+}
+
+impl Copy for Camera {}
+
+impl Camera {
+    /// From `eye`, looking at `at`.
+    pub fn looking(eye: Vec3, at: Vec3) -> Camera {
+        let forward = (at - eye).normalized
+        let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized
+        Camera { eye, forward, right, up: right.cross(forward) }
+    }
+
+    /// The ray through `p`, from -1 to 1 up the picture and as far across as keeps it square.
+    pub fn ray(&self, p: Vec2) -> ray::Ray = ray::Ray::new(.eye, (.forward * FOCAL + .right * p.x + .up * p.y).normalized)
+}
+
+/// What the G-buffer holds for each pixel: where the nearest surface is, which way it faces,
+/// what colour it is (in linear light), and which part of the model and which of its triangles it
+/// is. The part is one past, so that 0 is where there's nothing: the sky.
+pub struct Surface {
+    pub position: Vec3,
+    pub normal: Vec3,
+    pub albedo: Color<Linear>,
+    pub part: u32,
+    pub triangle: u32,
+}
+
+impl Copy for Surface {}
+
+/// What the vertex shader takes: a corner of a triangle, where it is, which way it faces,
+/// where in its picture, and which part and triangle of the model that is.
+struct Corner {
+    pub position: Vec3,
+    pub normal: Vec3,
+    pub uv: Vec2,
+    pub part: u32,
+    pub triangle: u32,
+}
+
+/// Where the camera is, the shape of what it draws to, and how far its picture is moved, in
+/// clip space: to look through somewhere else in each pixel.
+struct View {
+    pub camera: Camera,
+    pub aspect: f32,
+    pub jitter: Vec2,
+}
+
+impl Copy for View {}
+
+/// What a draw takes: the view, and the picture, mask and colour of the material it draws.
+struct Draw {
+    pub view: View,
+    pub diffuse: gpu::Texture,
+    pub mask: gpu::Texture,
+    pub tint: Color<Linear>,
+}
+
+/// What the vertex shader passes to the fragment shader, blended between a triangle's corners.
+struct Passed {
+    pub position: Vec3,
+    pub normal: Vec3,
+    pub uv: Vec2,
+    pub part: u32,
+    pub triangle: u32,
+}
+
+/// A corner where the camera sees it: what `Camera::ray` goes through, the other way round.
+@vertex
+fn project(c: Corner, draw: &Draw) -> gpu::Vertex<Passed> {
+    let view = draw.view
+    let d = c.position - view.camera.eye
+    let across = d.dot(view.camera.right)
+    let up = d.dot(view.camera.up)
+    let depth = d.dot(view.camera.forward)
+    let slope = FAR / (FAR - NEAR)
+    gpu::Vertex {
+        // Clip space's `x` and `y` are divided by `depth`, so the jitter is as much of it.
+        position: vec4(FOCAL * across / view.aspect + view.jitter.x * depth, FOCAL * up + view.jitter.y * depth, slope * depth - slope * NEAR, depth),
+        passed: Passed { position: c.position, normal: c.normal, uv: c.uv, part: c.part + 1, triangle: c.triangle },
+    }
+}
+
+/// Each pixel of a triangle: where it is, and the material's picture there, repeated past the
+/// edges as models expect, and the right way up.
+@fragment
+fn surface(p: Passed, draw: &Draw) -> Surface {
+    let uv = vec2(p.uv.x - p.uv.x.floor(), 1.0 - (p.uv.y - p.uv.y.floor()))
+    // Where the mask says the surface isn't there, nothing is drawn.
+    if draw.mask.sample(uv).r < 0.5 { gpu::discard() }
+    let albedo = draw.diffuse.sample(uv).rgb.to_linear() * draw.tint
+    Surface { position: p.position, normal: p.normal, albedo, part: p.part, triangle: p.triangle }
+}
+
+/// A model loaded for the ray tracer and the rasteriser both.
+pub struct Model {
+    /// Its triangles for the ray tracer, built: a part's `tag` is its place among the model's.
+    pub scene: ray::Scene,
+    /// What each part keeps of the light that reaches it, by its place: its picture's average
+    /// colour in linear light, times its `Kd`. For a bounce that doesn't look its picture up.
+    pub colours: List<Color<Linear>>,
+    pub triangles: usize,
+    pub parts: usize,
+    /// A mesh for each material that has triangles, and its picture, mask and colour.
+    meshes: List<wgpu::Mesh<Corner>>,
+    diffuse: List<gpu::Texture>,
+    masks: List<gpu::Texture>,
+    tints: List<Color<Linear>>,
+    drawn: wgpu::Material<Corner, Draw>,
+}
+
+impl Model {
+    /// The model in the OBJ file at `path`, with the materials its `mtllib` names, found beside
+    /// it, and their pictures, in `textures/` as they say. A picture that can't be read is left
+    /// out: its material is drawn plain.
+    pub fn load(gpu: &mut wgpu::Gpu, path: string) -> Model! {
+        let model = obj::Model::read(path) else fail "reading the model"
+        let folder = directory(&path)
+        let mut materials = obj::read_materials(folder + model.library) else fail "reading the model's materials"
+        // Faces before any `usemtl` are of this one: no picture, and white.
+        materials.push(obj::Material {
+            name: string::from(""),
+            diffuse: linear(1.0, 1.0, 1.0),
+            diffuse_map: string::from(""),
+            mask_map: string::from(""),
+            bump_map: string::from(""),
+        })
+
+        // Each material's picture, mask and colour, loaded.
+        let white = gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0))
+        let mut pictures: List<gpu::Texture> = List::empty()
+        let mut masks: List<gpu::Texture> = List::empty()
+        let mut averages: List<Color<Linear>> = List::empty()
+        for material in &materials {
+            let mut texture = white
+            let mut average = linear(1.0, 1.0, 1.0)
+            if material.diffuse_map != "" {
+                let picture = gpu.load_picture(folder + material.diffuse_map)
+                if picture {
+                    texture = picture.texture
+                    average = picture.average
+                }
+            }
+            let mut mask = white
+            if material.mask_map != "" {
+                mask = gpu.texture_file(folder + material.mask_map) else white
+            }
+            pictures.push(texture)
+            masks.push(mask)
+            averages.push(average * material.diffuse)
+        }
+
+        // The triangles twice over: for the ray tracer, and as corners for the rasteriser, a
+        // mesh for each material.
+        let mut scene = ray::Scene::empty()
+        let mut corners: List<List<Corner>> = List::empty()
+        let mut indices: List<List<u32>> = List::empty()
+        for _ in 0..materials.len {
+            corners.push(List::empty())
+            indices.push(List::empty())
+        }
+        let mut colours: List<Color<Linear>> = List::empty()
+        let mut part_number: u32 = 0
+        for part in &model.parts {
+            let mesh = scene.add(ray::Mesh::new(part.positions.as_slice(), part.indices.as_slice()))
+            scene.place(mesh, Mat4::identity(), part_number)
+            // Its material's place among them: the last, white one if it names none that's there.
+            let mut made = materials.len - 1
+            for m in 0..materials.len {
+                let candidate = materials.get(m) else continue
+                if candidate.name == part.material { made = m }
+            }
+            let average = averages.get(made) else continue
+            colours.push(*average)
+            let list = corners.get_mut(made) else continue
+            let order = indices.get_mut(made) else continue
+            for t in 0..part.indices.len / 3 {
+                let ia = part.indices.get(3 * t) else break
+                let ib = part.indices.get(3 * t + 1) else break
+                let ic = part.indices.get(3 * t + 2) else break
+                let a = part.positions.get(*ia as usize) else continue
+                let b = part.positions.get(*ib as usize) else continue
+                let c = part.positions.get(*ic as usize) else continue
+                let flat = (*b - *a).cross(*c - *a).normalized
+                let first = list.len as u32
+                list.push(corner_of(part, *ia, flat, part_number, t as u32))
+                list.push(corner_of(part, *ib, flat, part_number, t as u32))
+                list.push(corner_of(part, *ic, flat, part_number, t as u32))
+                order.push(first)
+                order.push(first + 1)
+                order.push(first + 2)
+            }
+            part_number += 1
+        }
+        scene.build()
+
+        let mut meshes: List<wgpu::Mesh<Corner>> = List::empty()
+        let mut diffuse: List<gpu::Texture> = List::empty()
+        let mut used_masks: List<gpu::Texture> = List::empty()
+        let mut tints: List<Color<Linear>> = List::empty()
+        for m in 0..materials.len {
+            let material = materials.get(m) else continue
+            let list = corners.get(m) else continue
+            let order = indices.get(m) else continue
+            let picture = pictures.get(m) else continue
+            let mask = masks.get(m) else continue
+            if list.len == 0 { continue }
+            meshes.push(gpu.mesh(list.as_slice(), order.as_slice()))
+            diffuse.push(*picture)
+            used_masks.push(*mask)
+            tints.push(material.diffuse)
+        }
+        Model {
+            scene,
+            colours,
+            triangles: model.triangles,
+            parts: model.parts.len,
+            meshes,
+            diffuse,
+            masks: used_masks,
+            tints,
+            drawn: wgpu::Material::targets(project, surface),
+        }
+    }
+
+    /// Draws the model into `image`, a `Surface` for each pixel, as `camera` sees it, with the
+    /// picture moved `jitter` pixels right and down: through somewhere else in each pixel, for
+    /// edges that come out smooth once many are averaged. Clears what was there first.
+    pub fn draw(&mut self, gpu: &mut wgpu::Gpu, image: &mut gpu::Image<Surface>, camera: Camera, jitter: Vec2) {
+        let width = image.width as f32
+        let height = image.height as f32
+        let view = View {
+            camera,
+            aspect: width / height,
+            jitter: vec2(jitter.x * 2.0 / width, -jitter.y * 2.0 / height),
+        }
+        draw_meshes(gpu, &mut self.drawn, image, &self.meshes, &self.diffuse, &self.masks, &self.tints, view)
+    }
+}
+
+/// Draws each of `meshes`, with its material's picture, mask and colour, into `image`.
+fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<Corner, Draw>, image: &mut gpu::Image<Surface>, meshes: &List<wgpu::Mesh<Corner>>, diffuse: &List<gpu::Texture>, masks: &List<gpu::Texture>, tints: &List<Color<Linear>>, view: View) {
+    for i in 0..meshes.len {
+        let mesh = meshes.get(i) else continue
+        let picture = diffuse.get(i) else continue
+        let mask = masks.get(i) else continue
+        let tint = tints.get(i) else continue
+        material.draw_to(gpu, image, mesh, Draw { view, diffuse: *picture, mask: *mask, tint: *tint })
+    }
+}
+
+/// The folder `path` is in, with its last slash: `""` if it's in the one we're in.
+fn directory(path: &string) -> string {
+    let bytes = path.bytes
+    let mut slash: usize = 0
+    let mut found = false
+    for i in 0..bytes.len {
+        if bytes[i] == 47 {
+            slash = i + 1
+            found = true
+        }
+    }
+    if !found { return string::from("") }
+    path.slice(0, slash) else string::from("")
+}
+
+/// The corner of `part`'s vertex `index`, in triangle `triangle` of part number `part_number`:
+/// with the normal the model gives it if it does, else `flat`, its triangle's.
+fn corner_of(part: &obj::Part, index: u32, flat: Vec3, part_number: u32, triangle: u32) -> Corner {
+    let at = index as usize
+    let nowhere = Corner { position: vec3(0.0, 0.0, 0.0), normal: flat, uv: vec2(0.0, 0.0), part: part_number, triangle }
+    let position = part.positions.get(at) else return nowhere
+    Corner { position: *position, normal: normal_of(part, at, flat), uv: uv_of(part, at), part: part_number, triangle }
+}
+
+/// The normal `part` gives vertex `at`, or `flat` if it gives none.
+fn normal_of(part: &obj::Part, at: usize, flat: Vec3) -> Vec3 {
+    let normal = part.normals.get(at) else return flat
+    if normal.length > 0.0 { *normal } else { flat }
+}
+
+/// The texture coordinate `part` gives vertex `at`, or the corner if it gives none.
+fn uv_of(part: &obj::Part, at: usize) -> Vec2 {
+    let uv = part.uvs.get(at) else return vec2(0.0, 0.0)
+    *uv
+}

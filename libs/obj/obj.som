@@ -1,6 +1,7 @@
-//! Wavefront OBJ models: their points, and the faces between them as triangles, in the named
-//! parts the file splits them into (`o` and `g`). Only their shape: materials, texture
-//! coordinates, normals, lines and curves are read past.
+//! Wavefront OBJ models: their points, normals and texture coordinates, and the faces between
+//! them as triangles, in the parts the file splits them into: each `o` and `g`, and each
+//! `usemtl` after faces already made. Materials are only named, and where their `.mtl` file is;
+//! smoothing groups (`s`), lines and curves are read past, for every normal is a `vn` already.
 //!
 //! ```
 //! use obj from "../../libs/obj"
@@ -10,17 +11,38 @@
 
 use som::io
 
-/// A named part of a model: its own points, and three of them for each triangle, by their
-/// places among them.
+/// A named part of a model, with one material: its own vertices, and three of them for each
+/// triangle, by their places among them. A vertex is a point with the texture coordinate and
+/// normal a corner gives it, so a point seen with two normals is two vertices.
 pub struct Part {
     pub name: string,
+    /// The `usemtl` it was made with, `""` if none.
+    pub material: string,
     pub positions: List<Vec3>,
+    /// Each vertex's normal, as the file wrote it. Empty if no corner of the part has one;
+    /// else one for each vertex, `(0, 0, 0)` for a corner without.
+    pub normals: List<Vec3>,
+    /// Each vertex's texture coordinate, `u` and `v`. Empty if no corner has one; else one for
+    /// each vertex, `(0, 0)` for a corner without.
+    pub uvs: List<Vec2>,
     pub indices: List<u32>,
 }
 
 /// A model's parts, each with the triangles of its faces.
 pub struct Model {
+    /// The file its `mtllib` names, which says what each part's material looks like; `""` if it
+    /// names none.
+    pub library: string,
     pub parts: List<Part>,
+}
+
+/// What a face's corner `p/t/n` names, each counted from 0: `NONE` for a `t` or `n` it leaves
+/// out.
+@Copy @Eq @Hash
+struct Corner {
+    point: u32,
+    uv: u32,
+    normal: u32,
 }
 
 impl Model {
@@ -31,27 +53,33 @@ impl Model {
     }
 
     /// The model `text` writes out as OBJ. A face of more than three corners is a fan of
-    /// triangles from its first. Corners counted back from the end, `-1` the last point so far,
-    /// are as good as counted from the start. Faces before any `o` or `g` are a part named
-    /// `""`. A corner that isn't a point is left out, with the triangles it's in.
+    /// triangles from its first. Corners counted back from the end, `-1` the last one so far,
+    /// are as good as counted from the start. Faces before any `o`, `g` or `usemtl` are a part
+    /// named `""`; a `usemtl` keeps to the parts after it, until the next. A face with a corner
+    /// that isn't a point is left out; a corner whose texture coordinate or normal isn't there
+    /// has none.
     pub fn parse(text: &string) -> Model {
         let bytes = text.bytes
-        let mut model = Model { parts: List::empty() }
-        // Every point of the model, and the current part's triangles by them.
+        let mut model = Model { library: string::from(""), parts: List::empty() }
+        // Every point, texture coordinate and normal of the model, and the current part's
+        // triangles by them.
         let mut points: List<Vec3> = List::empty()
+        let mut uvs: List<Vec2> = List::empty()
+        let mut normals: List<Vec3> = List::empty()
         let mut name = string::from("")
-        let mut corners: List<u32> = List::empty()
-        // Where each of `points` is among the part's own, while making it: `NONE` for one it
-        // doesn't have yet.
-        let mut own: List<u32> = List::empty()
-        let mut face: List<u32> = List::empty()
+        let mut material = string::from("")
+        let mut corners: List<Corner> = List::empty()
+        let mut face: List<Corner> = List::empty()
         let mut at: usize = 0
         while at < bytes.len {
             let end = line_end(bytes, at)
             let mut i = skip_spaces(bytes, at, end)
             let word = word_end(bytes, i, end)
-            // What the line is, by its first word: one letter for each it reads.
-            let letter: u8 = if word - i == 1 && i < bytes.len { bytes[i] } else { 0 }
+            // What the line is, by its first word: one letter for `v` and `f`, two for `vt`
+            // and `vn`.
+            let len = word - i
+            let letter: u8 = if len == 1 && i < bytes.len { bytes[i] } else { 0 }
+            let second: u8 = if len == 2 && i + 1 < bytes.len && bytes[i] == 118 { bytes[i + 1] } else { 0 }
             if letter == 118 {
                 // `v x y z`
                 i = word
@@ -59,7 +87,19 @@ impl Model {
                 let y = number(bytes, &mut i, end)
                 let z = number(bytes, &mut i, end)
                 points.push(vec3(x, y, z))
-                own.push(NONE)
+            } else if second == 116 {
+                // `vt u v`, and a `w` read past.
+                i = word
+                let u = number(bytes, &mut i, end)
+                let v = number(bytes, &mut i, end)
+                uvs.push(vec2(u, v))
+            } else if second == 110 {
+                // `vn x y z`
+                i = word
+                let x = number(bytes, &mut i, end)
+                let y = number(bytes, &mut i, end)
+                let z = number(bytes, &mut i, end)
+                normals.push(vec3(x, y, z))
             } else if letter == 102 {
                 // `f a b c …`, each corner `p`, `p/t`, `p/t/n` or `p//n`.
                 i = word
@@ -68,10 +108,10 @@ impl Model {
                 loop {
                     i = skip_spaces(bytes, i, end)
                     if i >= end { break }
-                    let corner = word_end(bytes, i, end)
-                    let p = index(bytes, i, corner, points.len) else { whole = false; i = corner; continue }
-                    face.push(p)
-                    i = corner
+                    let next = word_end(bytes, i, end)
+                    let named = corner(bytes, i, next, points.len, uvs.len, normals.len) else { whole = false; i = next; continue }
+                    face.push(named)
+                    i = next
                 }
                 if whole {
                     for k in 1..face.len {
@@ -84,38 +124,67 @@ impl Model {
                 }
             } else if letter == 111 || letter == 103 {
                 // `o name` or `g name`: a new part.
-                model.add(name, &corners, &points, &mut own)
+                model.add(&name, &material, &corners, &points, &uvs, &normals)
                 corners.clear()
-                let from = skip_spaces(bytes, word, end)
-                let mut to = end
-                while to > from && to <= bytes.len && bytes[to - 1] <= 32 { to -= 1 }
-                name = text.slice(from, to) else string::from("")
+                name = rest(text, skip_spaces(bytes, word, end), end)
+            } else if len == 6 {
+                let keyword = text.slice(i, word) else string::from("")
+                if keyword == "usemtl" {
+                    // `usemtl name`: what the faces from here on are made of.
+                    model.add(&name, &material, &corners, &points, &uvs, &normals)
+                    corners.clear()
+                    material = rest(text, skip_spaces(bytes, word, end), end)
+                } else if keyword == "mtllib" {
+                    // `mtllib file`
+                    model.library = rest(text, skip_spaces(bytes, word, end), end)
+                }
             }
             at = end + 1
         }
-        model.add(name, &corners, &points, &mut own)
+        model.add(&name, &material, &corners, &points, &uvs, &normals)
         model
     }
 
-    /// Adds the part `name`, of the triangles `corners` makes of `points`, with only the points
-    /// it uses: none if it has no triangles. `own` is `NONE` for each point, and is again after.
-    fn add(&mut self, name: string, corners: &List<u32>, points: &List<Vec3>, own: &mut List<u32>) {
+    /// Adds the part `name`, made of `material`, of the triangles `corners` makes of `points`,
+    /// `uvs` and `normals`, with a vertex for each corner that isn't another's: none if it has no
+    /// triangles.
+    fn add(&mut self, name: &string, material: &string, corners: &List<Corner>, points: &List<Vec3>, uvs: &List<Vec2>, normals: &List<Vec3>) {
         if corners.is_empty { return }
-        let mut part = Part { name, positions: List::empty(), indices: List::with_capacity(corners.len) }
-        for p in corners {
-            let slot = own.get_mut(p as usize) else return
-            if *slot == NONE {
-                *slot = part.positions.len as u32
-                let point = points.get(p as usize) else return
-                part.positions.push(*point)
+        let own_name = name.slice(0, name.len) else return
+        let own_material = material.slice(0, material.len) else return
+        let mut part = Part {
+            name: own_name,
+            material: own_material,
+            positions: List::empty(),
+            normals: List::empty(),
+            uvs: List::empty(),
+            indices: List::with_capacity(corners.len),
+        }
+        // Where each corner is among the part's vertices, once it has one.
+        let mut seen: Map<Corner, u32> = Map::with_capacity(corners.len)
+        let mut any_uv = false
+        let mut any_normal = false
+        for corner in corners {
+            let known = {
+                let found = seen.get(&corner)
+                if found { *found } else { NONE }
             }
-            part.indices.push(*slot)
+            if known != NONE {
+                part.indices.push(known)
+            } else {
+                let place = part.positions.len as u32
+                let point = points.get(corner.point as usize) else return
+                part.positions.push(*point)
+                part.uvs.push(uv_at(uvs, corner.uv))
+                part.normals.push(normal_at(normals, corner.normal))
+                if corner.uv != NONE { any_uv = true }
+                if corner.normal != NONE { any_normal = true }
+                seen.insert(corner, place)
+                part.indices.push(place)
+            }
         }
-        // As it was, for the next part.
-        for p in corners {
-            let slot = own.get_mut(p as usize) else return
-            *slot = NONE
-        }
+        if !any_uv { part.uvs.clear() }
+        if !any_normal { part.normals.clear() }
         self.parts.push(part)
     }
 
@@ -127,7 +196,7 @@ impl Model {
     }
 }
 
-/// Not yet among a part's points.
+/// No texture coordinate or normal written.
 @const NONE: u32 = 4294967295
 
 /// Where the line from `at` ends: its `\n`, or the end.
@@ -151,10 +220,29 @@ fn word_end(bytes: &[u8], at: usize, end: usize) -> usize {
     i
 }
 
-/// The point a face's corner from `at` to `end` names, `p` of `p/t/n`, counted from 0: the
-/// file counts from 1, or back from `count`, the points so far. `none` if it's no point.
-fn index(bytes: &[u8], at: usize, end: usize, count: usize) -> u32? {
+/// The corner written from `at` to `end`: `p`, `p/t`, `p/t/n` or `p//n`, among `points`,
+/// `uvs` and `normals` as many. `none` if its point isn't one; a texture coordinate or normal
+/// that isn't there is `NONE`.
+fn corner(bytes: &[u8], at: usize, end: usize, points: usize, uvs: usize, normals: usize) -> Corner? {
     let mut i = at
+    let point = index(bytes, &mut i, end, points) else return none
+    let mut uv = NONE
+    let mut normal = NONE
+    if i < end && i < bytes.len && bytes[i] == 47 {
+        i += 1
+        uv = index(bytes, &mut i, end, uvs) else NONE
+        if i < end && i < bytes.len && bytes[i] == 47 {
+            i += 1
+            normal = index(bytes, &mut i, end, normals) else NONE
+        }
+    }
+    Corner { point, uv, normal }
+}
+
+/// The place the number from `at` names, counted from 0, moving `at` past it: the file counts
+/// from 1, or back from `count`, the places so far. `none` if it's no place.
+fn index(bytes: &[u8], at: &mut usize, end: usize, count: usize) -> u32? {
+    let mut i = *at
     let negative = i < end && i < bytes.len && bytes[i] == 45
     if negative { i += 1 }
     let mut n: usize = 0
@@ -164,8 +252,29 @@ fn index(bytes: &[u8], at: usize, end: usize, count: usize) -> u32? {
         digits += 1
         i += 1
     }
+    *at = i
     if digits == 0 || n == 0 || n > count { return none }
     if negative { (count - n) as u32 } else { (n - 1) as u32 }
+}
+
+/// The texture coordinate `place` of `uvs`: `(0, 0)` for `NONE`.
+fn uv_at(uvs: &List<Vec2>, place: u32) -> Vec2 {
+    let uv = uvs.get(place as usize) else return vec2(0.0, 0.0)
+    *uv
+}
+
+/// The normal `place` of `normals`: `(0, 0, 0)` for `NONE`.
+fn normal_at(normals: &List<Vec3>, place: u32) -> Vec3 {
+    let normal = normals.get(place as usize) else return vec3(0.0, 0.0, 0.0)
+    *normal
+}
+
+/// The text from `from` to `end`, without the spaces after it: a name, `""` if there's none.
+fn rest(text: &string, from: usize, end: usize) -> string {
+    let bytes = text.bytes
+    let mut to = end
+    while to > from && to <= bytes.len && bytes[to - 1] <= 32 { to -= 1 }
+    text.slice(from, to) else string::from("")
 }
 
 /// The number written from `at`, `-1.5e3` say, moving `at` past it: 0 if there's none.
@@ -210,4 +319,81 @@ fn number(bytes: &[u8], at: &mut usize, end: usize) -> f32 {
     *at = word_end(bytes, i, end)
     let made = value as f32
     if negative { -made } else { made }
+}
+
+/// What a surface is made of, as its entry in a `.mtl` file says: the parts of it that
+/// models draw with, the rest read past. A file name is as written, `""` if there is none,
+/// its backslashes slashes.
+pub struct Material {
+    pub name: string,
+    /// `Kd`, how much of its red, green and blue the surface gives back: `(1, 1, 1)` if the file
+    /// doesn't say.
+    pub diffuse: Color<Linear>,
+    /// `map_Kd`: a picture the diffuse colour is taken from, over the surface by its texture
+    /// coordinates.
+    pub diffuse_map: string,
+    /// `map_d`: a picture of where the surface is there, its white, and where it isn't: leaves
+    /// and chains.
+    pub mask_map: string,
+    /// `map_bump`, or `bump`: a picture of the surface's bumps.
+    pub bump_map: string,
+}
+
+/// The materials in the `.mtl` file at `path`, in the order it makes them.
+pub fn read_materials(path: string) -> List<Material>! {
+    let text = io::File::read(path)?
+    parse_materials(&text)
+}
+
+/// The materials `text` writes out in `.mtl`: each starts at a `newmtl`, and what's before the
+/// first is read past.
+pub fn parse_materials(text: &string) -> List<Material> {
+    let bytes = text.bytes
+    let mut materials: List<Material> = List::empty()
+    let mut at: usize = 0
+    while at < bytes.len {
+        let end = line_end(bytes, at)
+        let i = skip_spaces(bytes, at, end)
+        let word = word_end(bytes, i, end)
+        let keyword = text.slice(i, word) else string::from("")
+        let value = skip_spaces(bytes, word, end)
+        if keyword == "newmtl" {
+            materials.push(Material {
+                name: rest(text, value, end),
+                diffuse: linear(1.0, 1.0, 1.0),
+                diffuse_map: string::from(""),
+                mask_map: string::from(""),
+                bump_map: string::from(""),
+            })
+        } else if materials.len > 0 {
+            let last = materials.get_mut(materials.len - 1)
+            if last {
+                if keyword == "Kd" {
+                    let mut j = word
+                    let r = number(bytes, &mut j, end)
+                    let g = number(bytes, &mut j, end)
+                    let b = number(bytes, &mut j, end)
+                    last.diffuse = linear(r, g, b)
+                } else if keyword == "map_Kd" {
+                    last.diffuse_map = slashes(&rest(text, value, end))
+                } else if keyword == "map_d" {
+                    last.mask_map = slashes(&rest(text, value, end))
+                } else if keyword == "map_bump" || keyword == "bump" {
+                    last.bump_map = slashes(&rest(text, value, end))
+                }
+            }
+        }
+        at = end + 1
+    }
+    materials
+}
+
+/// `name` with its backslashes made slashes, which is how Windows tools write paths.
+fn slashes(name: &string) -> string {
+    let bytes = name.bytes
+    let mut fixed: List<u8> = List::with_capacity(bytes.len)
+    for i in 0..bytes.len {
+        fixed.push(if bytes[i] == 92 { 47 } else { bytes[i] })
+    }
+    string::from_bytes(fixed.as_slice())
 }

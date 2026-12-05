@@ -1208,6 +1208,18 @@ impl Body<'_> {
                 self.no_gpu(no, Some(what))
             });
         }
+        // Throwing the pixel away: nothing of it is drawn, or kept as the nearest.
+        if callee.name == "som::gpu::discard" {
+            if t.mir.stages.get(&t.entry) != Some(&som_lang::Stage::Fragment) {
+                return Err(Problem {
+                    message: msg![code("gpu::discard()"), " outside a fragment shader"],
+                    span: self.span.clone(),
+                    label: "called here".into(),
+                    hint: Some(msg!["only a fragment shader draws pixels to throw away"]),
+                });
+            }
+            return Ok("discard".to_string());
+        }
         // A thread's place in its group, its group's, and waiting for the rest of it.
         if matches!(
             callee.name.as_str(),

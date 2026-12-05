@@ -489,6 +489,16 @@ pub fn barrier() {
     }
 }
 
+/// Throws away the pixel a fragment shader is working on: nothing of it is drawn, and it's no
+/// nearer than what was there before, so what's behind it shows. For a leaf's edges, where its
+/// picture says there's nothing: `if mask.sample(uv).r < 0.5 { discard() }`. Only in a fragment
+/// shader.
+pub fn discard() {
+    @if !GPU {
+        @fail("a pixel is only discarded on the GPU");
+    }
+}
+
 /// What an `Atomic`'s change gives on the CPU, which never has one to change.
 fn on_gpu<T>() -> T {
     // On the GPU the compiler changes the item instead: this is never run there.

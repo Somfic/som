@@ -88,7 +88,7 @@ use som::gpu::ray;
 @const MAX_PASSES: u32 = 512;
 /// How many readings can be on their way back at once.
 @const MAX_READINGS: usize = 32;
-@const MAX_BOUND: usize = 8;
+@const MAX_BOUND: usize = 12;
 @const MAX_LOADED: usize = 64;
 /// Marks a bound `id` as a buffer's, not a texture's; and as an `Atomic`'s, which is written.
 @const BUFFER_ID: u32 = 2147483648;
@@ -311,6 +311,11 @@ pub struct Gpu {
     depth_view: WGPUTextureViewImpl,
     has_depth: bool,
     depth_cleared: bool,
+    /// What `Material::draw_to` draws to, for each image: textures a target each, and a depth
+    /// to hide what's behind, the size of the image.
+    rendered: List<Rendered>,
+    /// Counted up each `frame`: an image's first draw in one clears it.
+    frames: u32,
     /// Whether what isn't drawn, or is drawn see-through, shows what's behind: `see_through`.
     transparent: bool,
     /// When this frame started, and how long after the one before, in seconds.
@@ -479,9 +484,24 @@ fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl) -> WGPUDevi
     if rays_linked() && off != "0" && wgpu_adapter_has_feature(adapter, rays) != 0 {
         features.push(rays);
     }
+    // What a pass draws to at once, together, is capped at 32 bytes a pixel unless it's asked
+    // for more: a G-buffer is more. A stage binds at most 8 storage buffers, which a kernel
+    // reading a scene and an image comes to with the 1 `--profile` adds; and one's at most
+    // 128 MB, which an image of a G-buffer's items is on a big window. The rest stay at
+    // WebGPU's least.
+    let mut limits = WGPULimits::INIT;
+    @if !WEB {
+        let mut best = WGPULimits::INIT;
+        wgpu_adapter_get_limits(adapter, &mut best);
+        limits.max_color_attachment_bytes_per_sample = best.max_color_attachment_bytes_per_sample;
+        limits.max_storage_buffers_per_shader_stage = best.max_storage_buffers_per_shader_stage;
+        limits.max_storage_buffer_binding_size = best.max_storage_buffer_binding_size;
+        limits.max_buffer_size = best.max_buffer_size;
+    }
     let descriptor = WGPUDeviceDescriptor {
         required_feature_count: features.len,
         required_features: features.as_ptr() as *,
+        required_limits: &limits as *,
         // A mistake in how the GPU is used, said when wgpu finds it.
         uncaptured_error_callback_info: WGPUUncapturedErrorCallbackInfo {
             callback: (device, kind, message, a, b) => say(message),
@@ -652,6 +672,8 @@ impl Gpu {
             depth_view: zeroed(),
             has_depth: false,
             depth_cleared: false,
+            rendered: List::empty(),
+            frames: 0,
             transparent: false,
             now: sdl_get_ticks(),
             frame_time: 0.0,
@@ -960,6 +982,7 @@ impl Gpu {
         self.frame_time = (now - self.now) as f32 / 1000.0;
         self.now = now;
         self.fit();
+        self.frames = self.frames + 1;
         let mut got = WGPUSurfaceTexture::INIT;
         wgpu_surface_get_current_texture(self.surface, &mut got);
         // Not on screen (wgpu-native's `Occluded`), or out of date: nothing's drawn this frame.
@@ -1099,6 +1122,59 @@ impl Gpu {
             bytes.push(rgba_bytes(pixel));
         }
         self.load_texture(width, height, bytes.as_slice() as *)
+    }
+
+    /// The picture in the PNG file at `path`, as a texture to sample, its first row the top:
+    /// none if the file isn't there or isn't a PNG. Each channel is kept as a byte, so
+    /// colours are as the file has them (sRGB), `to_linear` to light with them.
+    pub fn texture_file(&mut self, path: string) -> gpu::Texture? {
+        let picture = self.load_picture(path) else return none;
+        picture.texture
+    }
+
+    /// `texture_file`, and the picture's average colour too, in linear light: for what a
+    /// surface keeps of the light that reaches it, where its picture can't be looked up.
+    pub fn load_picture(&mut self, path: string) -> Picture? {
+        @if WEB {
+            return none;
+        } else {
+            let loaded = sdl_load_png(path.c_str) as *SDLSurface;
+            if loaded as * == null() {
+                return none;
+            }
+            let mut file = loaded;
+            // Whatever the file's pixels are made of, as the bytes a texture is.
+            let converted = sdl_convert_surface(file.at_mut(0), SDLPixelFormat::Rgba32) as *SDLSurface;
+            sdl_destroy_surface(file.at_mut(0));
+            if converted as * == null() {
+                return none;
+            }
+            let mut surface = converted;
+            let image = surface.at(0);
+            let (width, height, pitch) = (image.w, image.h, image.pitch);
+            let mut pixels: List<u32> = List::with_capacity((width * height) as usize);
+            // The squares of the channels' bytes, added up: near enough what their light adds up to.
+            let mut red: u64 = 0;
+            let mut green: u64 = 0;
+            let mut blue: u64 = 0;
+            for row in 0..height {
+                let from = image.pixels as *u32;
+                for column in 0..width {
+                    let pixel = from.take((row * pitch / 4 + column) as usize);
+                    let r = (pixel & 255) as u64;
+                    let g = ((pixel >> 8) & 255) as u64;
+                    let b = ((pixel >> 16) & 255) as u64;
+                    red += r * r;
+                    green += g * g;
+                    blue += b * b;
+                    pixels.push(pixel);
+                }
+            }
+            sdl_destroy_surface(surface.at_mut(0));
+            let scale = (width as f32 * height as f32).max(1.0) * 65025.0;
+            let average = linear(red as f32 / scale, green as f32 / scale, blue as f32 / scale);
+            return Picture { texture: self.load_texture(width, height, pixels.as_slice() as *), average };
+        }
     }
 
     /// A texture `width` by `height`, each pixel's colour what `pixel` gives at its column and
@@ -1419,6 +1495,7 @@ impl Gpu {
     /// Copies `buffer`'s items back into `into`, as many as fit: waiting for the GPU to
     /// finish what it's been given first.
     pub fn read<T>(&mut self, buffer: &gpu::Buffer<T>, into: &mut [T]) {
+        self.resolve_pending(buffer.id);
         let count = if into.len < buffer.len { into.len } else { buffer.len };
         let size = count * size_of<T>();
         if size == 0 {
@@ -1451,6 +1528,7 @@ impl Gpu {
     /// `take` copies its items out once the GPU's done. For what's read every frame, which
     /// `read` would wait a frame's work for each time: what's taken is a frame or so old.
     pub fn read_later<T>(&mut self, buffer: &gpu::Buffer<T>) -> gpu::Reading<T> {
+        self.resolve_pending(buffer.id);
         let at = self.start_reading(self.storage_buffer(buffer.id), buffer.len * size_of<T>());
         if at >= MAX_READINGS {
             @fail("too many readings on their way back at once: take one first");
@@ -1952,7 +2030,7 @@ impl Packing {
 
     fn bind(&mut self, id: u32) {
         if self.bound.is_full {
-            @fail("more than 8 textures and buffers in one shader");
+            @fail("more than 12 textures and buffers in one shader");
         }
         self.bound.push(id);
     }
@@ -2051,7 +2129,7 @@ struct Bindings {
     group: WGPUBindGroupImpl,
     /// What `group` binds: the buffer it fills, each texture's and buffer's `id`, how many,
     /// and `Gpu::remade` then. Empty (`made` false) until it's made.
-    made_for: [u32; 11],
+    made_for: [u32; 15],
     made: bool,
     /// With `--profile`, the counters its shader adds to, and their bind group, at group 1:
     /// cleared each time they're read back (see `Gpu::profile_send`).
@@ -2062,7 +2140,7 @@ struct Bindings {
 fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
     let visible = WGPUShaderStage::Vertex | WGPUShaderStage::Fragment | WGPUShaderStage::Compute;
     let buffer = (kind: WGPUBufferBindingType) => WGPUBufferBindingLayout { type_: kind, ..WGPUBufferBindingLayout::INIT };
-    let mut entries: Array<WGPUBindGroupLayoutEntry, 12> = Array::empty();
+    let mut entries: Array<WGPUBindGroupLayoutEntry, 16> = Array::empty();
     // Chained to an acceleration structure's entry, saying it's one.
     let accelerated = BindGroupLayoutEntryAccelerationStructure {
         chain: WGPUChainedStruct { next: null(), s_type: BIND_GROUP_LAYOUT_ENTRY_ACCELERATION_STRUCTURE as WGPUSType },
@@ -2155,7 +2233,7 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
         ..WGPUSamplerDescriptor::INIT
     };
     let sampler = wgpu_device_create_sampler(gpu.device, &sampler_descriptor);
-    Bindings { layout, pipeline_layout, sampler, size, group: zeroed(), made_for: [0; 11], made: false, tallies, tallies_group }
+    Bindings { layout, pipeline_layout, sampler, size, group: zeroed(), made_for: [0; 15], made: false, tallies, tallies_group }
 }
 
 impl Bindings {
@@ -2163,14 +2241,18 @@ impl Bindings {
     /// if it's not 0: the bind group made last, if it binds the same.
     fn group(&mut self, gpu: &mut Gpu, packing: &Packing, fills: u32) -> WGPUBindGroupImpl {
         gpu.send_changed(packing.sending.as_slice());
-        let mut wanted: [u32; 11] = [0; 11];
+        // An image drawn to is packed into its buffer now, once for all the draws before.
+        for id in packing.bound.as_slice() if id & BUFFER_ID != 0 {
+            gpu.resolve_pending(id & (ATOMIC_ID - 1));
+        }
+        let mut wanted: [u32; 15] = [0; 15];
         wanted[0] = fills;
         let bound = packing.bound.as_slice();
-        for k in 0..bound.len if k + 1 < 9 {
+        for k in 0..bound.len if k + 1 < 13 {
             wanted[k + 1] = bound[k];
         }
-        wanted[9] = bound.len as u32;
-        wanted[10] = gpu.remade;
+        wanted[13] = bound.len as u32;
+        wanted[14] = gpu.remade;
         if self.made && self.made_for == wanted {
             return self.group;
         }
@@ -2185,7 +2267,7 @@ impl Bindings {
 
     /// A bind group of the uniform buffer, the sampler, what `packing` binds, and `fills`.
     fn make_group(&self, gpu: &mut Gpu, packing: &Packing, fills: u32) -> WGPUBindGroupImpl {
-        let mut entries: Array<WGPUBindGroupEntry, 12> = Array::empty();
+        let mut entries: Array<WGPUBindGroupEntry, 16> = Array::empty();
         // Each acceleration structure's TLAS, chained to its entry: `MAX_BOUND` at most.
         let mut tlases: Array<BindGroupEntryTlas, MAX_BOUND> = Array::empty();
         entries.push(WGPUBindGroupEntry { binding: 0, buffer: gpu.ring, size: self.size, ..WGPUBindGroupEntry::INIT });
@@ -2549,6 +2631,13 @@ pub struct Material<A, U> {
     loaded: bool,
     pipeline: WGPURenderPipelineImpl,
     bindings: Bindings,
+    /// Whether it's drawn to an image, `draw_to`, not the screen: what each field of what its
+    /// fragment shader gives is, how many bytes the image's items are, and the WGSL that packs
+    /// the textures drawn to into them.
+    to_image: bool,
+    outputs: Array<Output, MOST_TARGETS>,
+    item_bytes: usize,
+    resolve: string,
 }
 
 impl<A> Material<A, ()> {
@@ -2562,6 +2651,28 @@ impl<A> Material<A, ()> {
             loaded: false,
             pipeline: zeroed(),
             bindings: zeroed(),
+            to_image: false,
+            outputs: Array::empty(),
+            item_bytes: 0,
+            resolve: "",
+        }
+    }
+
+    /// `targets` for shaders that take no uniforms: drawn with `()` for them.
+    pub fn plain_targets<S, T, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> T>(vertex: V, fragment: F) -> Material<A, ()> {
+        let outputs = outputs_of<T>();
+        Material {
+            vertex: gpu::shader(vertex),
+            fragment: gpu::shader(fragment),
+            vertex_rays: gpu::shader_with_ray_queries(vertex),
+            fragment_rays: gpu::shader_with_ray_queries(fragment),
+            loaded: false,
+            pipeline: zeroed(),
+            bindings: zeroed(),
+            to_image: true,
+            outputs,
+            item_bytes: size_of<T>(),
+            resolve: resolve_source(&outputs, size_of<T>() / 4),
         }
     }
 }
@@ -2577,11 +2688,41 @@ impl<A, U> Material<A, U> {
             loaded: false,
             pipeline: zeroed(),
             bindings: zeroed(),
+            to_image: false,
+            outputs: Array::empty(),
+            item_bytes: 0,
+            resolve: "",
+        }
+    }
+
+    /// As `new`, for a fragment shader that gives a struct `T` of numbers and vectors (`f32`,
+    /// `u32`, `i32`, `Vec2`, `Vec3`, `Vec4`) instead of a colour: each field is drawn to a
+    /// target of its own, and `draw_to` packs them into the items of an `Image<T>`, which a
+    /// kernel reads, `image.get(p)`. At most 8 fields, and what they come to is limited by
+    /// the GPU's (32 bytes a pixel at least: a `Vec3` takes 16). Drawn with `draw_to`, not
+    /// `draw`.
+    pub fn targets<S, T, V: fn(A, &U) -> gpu::Vertex<S>, F: fn(S, &U) -> T>(vertex: V, fragment: F) -> Material<A, U> {
+        let outputs = outputs_of<T>();
+        Material {
+            vertex: gpu::shader(vertex),
+            fragment: gpu::shader(fragment),
+            vertex_rays: gpu::shader_with_ray_queries(vertex),
+            fragment_rays: gpu::shader_with_ray_queries(fragment),
+            loaded: false,
+            pipeline: zeroed(),
+            bindings: zeroed(),
+            to_image: true,
+            outputs,
+            item_bytes: size_of<T>(),
+            resolve: resolve_source(&outputs, size_of<T>() / 4),
         }
     }
 
     /// `mesh`'s triangles, with `uniforms`.
     pub fn draw(&mut self, gpu: &mut Gpu, mesh: &Mesh<A>, uniforms: U) {
+        if self.to_image {
+            @fail("a material made by `Material::targets` is drawn with `draw_to`");
+        }
         if !gpu.drawing || mesh.index_count == 0 {
             return;
         }
@@ -2622,6 +2763,73 @@ impl<A, U> Material<A, U> {
         wgpu_render_pass_encoder_release(pass);
     }
 
+    /// `mesh`'s triangles, with `uniforms`, drawn into `image` instead of the screen: each
+    /// pixel's fields are those the fragment shader gave for the nearest triangle there, all 0
+    /// where there's none. The first draw to an image each frame clears it (`clear` does, for
+    /// the next); the others add to what's there, nearer pixels hiding those behind. Works
+    /// without a window.
+    pub fn draw_to<T>(&mut self, gpu: &mut Gpu, image: &mut gpu::Image<T>, mesh: &Mesh<A>, uniforms: U) {
+        if !self.to_image {
+            @fail("`draw_to` draws what a material made by `Material::targets` gives");
+        }
+        if size_of<T>() != self.item_bytes {
+            @fail("the image's items aren't what the material's fragment shader gives");
+        }
+        if mesh.index_count == 0 || image.len == 0 {
+            return;
+        }
+        let mut packing = Packing::new();
+        let into = &mut packing as *;
+        gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value));
+        if !self.loaded {
+            self.load(gpu, &packing);
+        }
+        let group = self.bindings.group(gpu, &packing, 0);
+        let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize);
+        let target = gpu.rendered_for(image.id, image.width, image.height, &self.outputs, self.resolve);
+        let first = target.drawn != gpu.frames + 1;
+        let drawn = gpu.frames + 1;
+        for r in gpu.rendered.as_slice_mut() if r.image == image.id {
+            r.drawn = drawn;
+            r.dirty = true;
+        }
+        let encoder = gpu.encoder();
+        let mut attachments: Array<WGPURenderPassColorAttachment, MOST_TARGETS> = Array::empty();
+        for i in 0..MOST_TARGETS if i < target.count {
+            attachments.push(WGPURenderPassColorAttachment {
+                view: target.views[i],
+                load_op: if first { WGPULoadOp::Clear } else { WGPULoadOp::Load },
+                store_op: WGPUStoreOp::Store,
+                clear_value: WGPUColor { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+                ..WGPURenderPassColorAttachment::INIT
+            });
+        }
+        let depth = WGPURenderPassDepthStencilAttachment {
+            view: target.depth_view,
+            depth_load_op: if first { WGPULoadOp::Clear } else { WGPULoadOp::Load },
+            depth_store_op: WGPUStoreOp::Store,
+            depth_clear_value: 1.0,
+            ..WGPURenderPassDepthStencilAttachment::INIT
+        };
+        let mut pass_descriptor = WGPURenderPassDescriptor {
+            color_attachment_count: attachments.len,
+            color_attachments: attachments.as_ptr() as *,
+            depth_stencil_attachment: &depth as *,
+            ..WGPURenderPassDescriptor::INIT
+        };
+        let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.fragment.c_str, 0, self.bindings.tallies);
+        wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
+        wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
+        @if PROFILING {
+            wgpu_render_pass_encoder_set_bind_group(pass, 1, self.bindings.tallies_group, 0, &offset);
+        }
+        wgpu_render_pass_encoder_set_vertex_buffer(pass, 0, mesh.vertices, 0, mesh.vertex_bytes);
+        wgpu_render_pass_encoder_set_index_buffer(pass, mesh.indices, WGPUIndexFormat::Uint32, 0, mesh.index_count as u64 * 4);
+        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, 1, 0, 0, 0);
+        wgpu_render_pass_encoder_end(pass);
+        wgpu_render_pass_encoder_release(pass);
+    }
+
     fn load(&mut self, gpu: &mut Gpu, packing: &Packing) {
         if gpu.ray_queries {
             self.vertex = self.vertex_rays;
@@ -2640,12 +2848,20 @@ impl<A, U> Material<A, U> {
             ..WGPUVertexBufferLayout::INIT
         };
         let blend = OVER;
-        let target = WGPUColorTargetState { format: gpu.format, blend: &blend as *, ..WGPUColorTargetState::INIT };
+        // A target to each field drawn to an image, written as it is; else the screen, blended.
+        let mut targets: Array<WGPUColorTargetState, MOST_TARGETS> = Array::empty();
+        if self.to_image {
+            for output in self.outputs.as_slice() {
+                targets.push(WGPUColorTargetState { format: output.format, ..WGPUColorTargetState::INIT });
+            }
+        } else {
+            targets.push(WGPUColorTargetState { format: gpu.format, blend: &blend as *, ..WGPUColorTargetState::INIT });
+        }
         let fragment = WGPUFragmentState {
             module: fragment_module,
             entry_point: view("fs_main"),
-            target_count: 1,
-            targets: &target as *,
+            target_count: targets.len,
+            targets: targets.as_ptr() as *,
             ..WGPUFragmentState::INIT
         };
         let depth = WGPUDepthStencilState {
@@ -2671,6 +2887,340 @@ impl<A, U> Material<A, U> {
         };
         self.pipeline = wgpu_device_create_render_pipeline(gpu.device, &d);
         self.loaded = true;
+    }
+}
+
+/// What a field of what a fragment shader gives is drawn to: a texture of one to four
+/// channels, which a field of a number or a vector of them (`f32`, `u32`, `i32`, `Vec2`, `Vec3`,
+/// `Vec4`) says the format of.
+trait Texel {
+    fn format(&self) -> WGPUTextureFormat;
+    /// How many numbers it's made of, in the item it's packed into.
+    fn channels(&self) -> usize;
+    /// 0 for a float, 1 for an unsigned integer, 2 for a signed one.
+    fn kind(&self) -> u32;
+}
+
+impl Texel for f32 {
+    fn format(&self) -> WGPUTextureFormat = WGPUTextureFormat::R32Float;
+    fn channels(&self) -> usize = 1;
+    fn kind(&self) -> u32 = 0;
+}
+
+impl Texel for u32 {
+    fn format(&self) -> WGPUTextureFormat = WGPUTextureFormat::R32Uint;
+    fn channels(&self) -> usize = 1;
+    fn kind(&self) -> u32 = 1;
+}
+
+impl Texel for i32 {
+    fn format(&self) -> WGPUTextureFormat = WGPUTextureFormat::R32Sint;
+    fn channels(&self) -> usize = 1;
+    fn kind(&self) -> u32 = 2;
+}
+
+impl Texel for Vector<2, f32> {
+    fn format(&self) -> WGPUTextureFormat = WGPUTextureFormat::RG32Float;
+    fn channels(&self) -> usize = 2;
+    fn kind(&self) -> u32 = 0;
+}
+
+/// No texture has three channels: the shader writes a fourth, which isn't kept.
+impl Texel for Vector<3, f32> {
+    fn format(&self) -> WGPUTextureFormat = WGPUTextureFormat::RGBA32Float;
+    fn channels(&self) -> usize = 3;
+    fn kind(&self) -> u32 = 0;
+}
+
+impl Texel for Vector<4, f32> {
+    fn format(&self) -> WGPUTextureFormat = WGPUTextureFormat::RGBA32Float;
+    fn channels(&self) -> usize = 4;
+    fn kind(&self) -> u32 = 0;
+}
+
+/// A colour, as the vector of channels it is made like.
+impl Texel for Color {
+    fn format(&self) -> WGPUTextureFormat = WGPUTextureFormat::RGBA32Float;
+    fn channels(&self) -> usize = 3;
+    fn kind(&self) -> u32 = 0;
+}
+
+impl Texel for Color<Linear> {
+    fn format(&self) -> WGPUTextureFormat = WGPUTextureFormat::RGBA32Float;
+    fn channels(&self) -> usize = 3;
+    fn kind(&self) -> u32 = 0;
+}
+
+impl Texel for Color<Translucent> {
+    fn format(&self) -> WGPUTextureFormat = WGPUTextureFormat::RGBA32Float;
+    fn channels(&self) -> usize = 4;
+    fn kind(&self) -> u32 = 0;
+}
+
+/// A field of what a fragment shader gives, and the texture it's drawn to.
+struct Output {
+    format: WGPUTextureFormat,
+    /// Where the field is in the item it's packed into, in bytes, as the CPU lays it out.
+    offset: usize,
+    channels: usize,
+    kind: u32,
+}
+
+impl Copy for Output {}
+
+/// At most this many fields in what a fragment shader gives: what WebGPU draws to at once.
+@const MOST_TARGETS: usize = 8;
+
+/// The outputs of struct `T`, one for each field in order.
+fn outputs_of<T>() -> Array<Output, MOST_TARGETS> {
+    let sample: T = zeroed();
+    let mut outputs: Array<Output, MOST_TARGETS> = Array::empty();
+    let mut offset: usize = 0;
+    @for f in T {
+        outputs.push(Output {
+            format: Texel::format(&sample.f),
+            offset,
+            channels: Texel::channels(&sample.f),
+            kind: Texel::kind(&sample.f),
+        });
+        offset = offset + Texel::channels(&sample.f) * 4;
+    }
+    outputs
+}
+
+/// Channel `c`, as WGSL calls it.
+fn lane(c: usize) -> string {
+    if c == 0 { "x" } else if c == 1 { "y" } else if c == 2 { "z" } else { "w" }
+}
+
+/// The compute kernel in WGSL that packs each pixel's textures, one for each of `outputs`,
+/// into the items of an image, `words` of 4 bytes each: binding after the textures.
+fn resolve_source(outputs: &Array<Output, MOST_TARGETS>, words: usize) -> string {
+    let count = outputs.len;
+    let mut wgsl: string = "// packing the targets into an image\n";
+    let mut i: usize = 0;
+    for o in outputs.as_slice() {
+        let scalar = if o.kind == 0 { "f32" } else if o.kind == 1 { "u32" } else { "i32" };
+        wgsl += "@group(0) @binding({i}) var t{i}: texture_2d<{scalar}>;\n";
+        i += 1;
+    }
+    wgsl += "@group(0) @binding({count}) var<storage, read_write> items: array<u32>;\n";
+    wgsl += "@compute @workgroup_size(8, 8)\nfn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {{\n";
+    wgsl += "    let size = textureDimensions(t0);\n";
+    wgsl += "    if (id.x >= size.x || id.y >= size.y) {{ return; }}\n";
+    wgsl += "    let p = vec2<i32>(id.xy);\n";
+    wgsl += "    let base = (id.y * size.x + id.x) * {words}u;\n";
+    let mut i: usize = 0;
+    for o in outputs.as_slice() {
+        wgsl += "    let v{i} = textureLoad(t{i}, p, 0);\n";
+        for c in 0..o.channels {
+            let word = o.offset / 4 + c;
+            let l = lane(c);
+            if o.kind == 1 {
+                wgsl += "    items[base + {word}u] = v{i}.{l};\n";
+            } else {
+                wgsl += "    items[base + {word}u] = bitcast<u32>(v{i}.{l});\n";
+            }
+        }
+        i += 1;
+    }
+    wgsl += "}}\n";
+    wgsl
+}
+
+/// A picture loaded from a file: the texture, and its average colour in linear light.
+pub struct Picture {
+    pub texture: gpu::Texture,
+    pub average: Color<Linear>,
+}
+
+/// What an image's drawn to: its textures, a target each, and a depth, all the image's size,
+/// and what packs them into its items.
+struct Rendered {
+    image: u32,
+    width: usize,
+    height: usize,
+    /// How many of `textures` and `views` are made.
+    count: usize,
+    textures: [WGPUTextureImpl; MOST_TARGETS],
+    views: [WGPUTextureViewImpl; MOST_TARGETS],
+    depth: WGPUTextureImpl,
+    depth_view: WGPUTextureViewImpl,
+    layout: WGPUBindGroupLayoutImpl,
+    pipeline: WGPUComputePipelineImpl,
+    /// The frame it was last drawn to, one past `Gpu::frames`; 0 if not yet, or cleared.
+    drawn: u32,
+    /// Whether it's been drawn to since it was packed into the image's items, which is done
+    /// when they're next read (`resolve_pending`), not after each draw.
+    dirty: bool,
+}
+
+impl Copy for Rendered {}
+
+impl Gpu {
+    /// Makes the next draw to `image` clear it, as the first of a frame does.
+    pub fn clear<T>(&mut self, image: &gpu::Image<T>) {
+        for r in self.rendered.as_slice_mut() if r.image == image.id {
+            r.drawn = 0;
+        }
+    }
+
+    /// What `image`, `width` by `height`, is drawn to: made the first time, and its textures
+    /// again if the image is a different size.
+    fn rendered_for(&mut self, image: u32, width: usize, height: usize, outputs: &Array<Output, MOST_TARGETS>, resolve: string) -> Rendered {
+        let mut found: Rendered = zeroed();
+        let mut have = false;
+        for r in self.rendered.as_slice() if r.image == image {
+            found = r;
+            have = true;
+        }
+        if have {
+            if found.width == width && found.height == height {
+                return found;
+            }
+            // What's recorded may draw to the textures that are going.
+            self.send();
+            for i in 0..MOST_TARGETS if i < found.count {
+                wgpu_texture_view_release(found.views[i]);
+                wgpu_texture_release(found.textures[i]);
+            }
+            wgpu_texture_view_release(found.depth_view);
+            wgpu_texture_release(found.depth);
+            let made = self.rendered_textures(found, width, height, outputs);
+            for r in self.rendered.as_slice_mut() if r.image == image {
+                *r = made;
+            }
+            return made;
+        }
+        let mut made: Rendered = zeroed();
+        made.image = image;
+        made = self.rendered_resolve(made, outputs, resolve);
+        made = self.rendered_textures(made, width, height, outputs);
+        self.rendered.push(made);
+        made
+    }
+
+    /// `base` with textures made for it, `width` by `height`, a target for each of `outputs`.
+    fn rendered_textures(&mut self, base: Rendered, width: usize, height: usize, outputs: &Array<Output, MOST_TARGETS>) -> Rendered {
+        let mut r = base;
+        r.width = width;
+        r.height = height;
+        r.drawn = 0;
+        r.dirty = false;
+        r.count = outputs.len;
+        let size = WGPUExtent3D { width: width.max(1) as u32, height: height.max(1) as u32, depth_or_array_layers: 1 };
+        for i in 0..MOST_TARGETS if i < outputs.len {
+            let d = WGPUTextureDescriptor {
+                usage: WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::TextureBinding,
+                dimension: WGPUTextureDimension::_2D,
+                size,
+                format: outputs[i].format,
+                ..WGPUTextureDescriptor::INIT
+            };
+            r.textures[i] = wgpu_device_create_texture(self.device, &d);
+            r.views[i] = wgpu_texture_create_view(r.textures[i], &WHOLE_TEXTURE);
+        }
+        let depth = WGPUTextureDescriptor {
+            usage: WGPUTextureUsage::RenderAttachment,
+            dimension: WGPUTextureDimension::_2D,
+            size,
+            format: WGPUTextureFormat::Depth32Float,
+            ..WGPUTextureDescriptor::INIT
+        };
+        r.depth = wgpu_device_create_texture(self.device, &depth);
+        r.depth_view = wgpu_texture_create_view(r.depth, &WHOLE_TEXTURE);
+        r
+    }
+
+    /// `base` with the compute pipeline `wgsl` is, which reads a texture for each of `outputs`
+    /// and writes the image's buffer.
+    fn rendered_resolve(&mut self, base: Rendered, outputs: &Array<Output, MOST_TARGETS>, wgsl: string) -> Rendered {
+        let mut r = base;
+        let mut entries: Array<WGPUBindGroupLayoutEntry, 9> = Array::empty();
+        for output in outputs.as_slice() {
+            entries.push(WGPUBindGroupLayoutEntry {
+                binding: entries.len as u32,
+                visibility: WGPUShaderStage::Compute,
+                texture: WGPUTextureBindingLayout {
+                    sample_type: if output.kind == 0 { WGPUTextureSampleType::UnfilterableFloat } else if output.kind == 1 { WGPUTextureSampleType::Uint } else { WGPUTextureSampleType::Sint },
+                    view_dimension: WGPUTextureViewDimension::_2D,
+                    ..WGPUTextureBindingLayout::INIT
+                },
+                ..WGPUBindGroupLayoutEntry::INIT
+            });
+        }
+        entries.push(WGPUBindGroupLayoutEntry {
+            binding: entries.len as u32,
+            visibility: WGPUShaderStage::Compute,
+            buffer: WGPUBufferBindingLayout { type_: WGPUBufferBindingType::Storage, ..WGPUBufferBindingLayout::INIT },
+            ..WGPUBindGroupLayoutEntry::INIT
+        });
+        let layout_descriptor = WGPUBindGroupLayoutDescriptor {
+            entry_count: entries.len,
+            entries: entries.as_ptr() as *,
+            ..WGPUBindGroupLayoutDescriptor::INIT
+        };
+        r.layout = wgpu_device_create_bind_group_layout(self.device, &layout_descriptor);
+        let pipeline_layout_descriptor = WGPUPipelineLayoutDescriptor {
+            bind_group_layout_count: 1,
+            bind_group_layouts: &r.layout as *,
+            ..WGPUPipelineLayoutDescriptor::INIT
+        };
+        let pipeline_layout = wgpu_device_create_pipeline_layout(self.device, &pipeline_layout_descriptor);
+        let module = shader_module(self, wgsl);
+        let d = WGPUComputePipelineDescriptor {
+            label: label(wgsl.c_str),
+            layout: pipeline_layout,
+            compute: WGPUComputeState { module, entry_point: view("cs_main"), ..WGPUComputeState::INIT },
+            ..WGPUComputePipelineDescriptor::INIT
+        };
+        r.pipeline = wgpu_device_create_compute_pipeline(self.device, &d);
+        r
+    }
+
+    /// Packs what's been drawn to the image whose buffer is `image` into its items, if any has
+    /// been since they were last. Before anything reads them.
+    fn resolve_pending(&mut self, image: u32) {
+        let mut found: Rendered = zeroed();
+        let mut have = false;
+        for r in self.rendered.as_slice() if r.image == image && r.dirty {
+            found = r;
+            have = true;
+        }
+        if !have {
+            return;
+        }
+        for r in self.rendered.as_slice_mut() if r.image == image {
+            r.dirty = false;
+        }
+        self.resolve(&found, image);
+    }
+
+    /// Records packing the textures `r` is drawn to into buffer `image`'s items.
+    fn resolve(&mut self, r: &Rendered, image: u32) {
+        let mut entries: Array<WGPUBindGroupEntry, 9> = Array::empty();
+        for i in 0..MOST_TARGETS if i < r.count {
+            entries.push(WGPUBindGroupEntry { binding: i as u32, texture_view: r.views[i], ..WGPUBindGroupEntry::INIT });
+        }
+        entries.push(WGPUBindGroupEntry {
+            binding: entries.len as u32,
+            buffer: self.storage_buffer(image),
+            size: self.storage_size(image),
+            ..WGPUBindGroupEntry::INIT
+        });
+        let d = WGPUBindGroupDescriptor {
+            layout: r.layout,
+            entry_count: entries.len,
+            entries: entries.as_ptr() as *,
+            ..WGPUBindGroupDescriptor::INIT
+        };
+        let group = wgpu_device_create_bind_group(self.device, &d);
+        let no_offsets: u32 = 0;
+        let pass = self.compute_pass();
+        wgpu_compute_pass_encoder_set_pipeline(pass, r.pipeline);
+        wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 0, &no_offsets);
+        wgpu_compute_pass_encoder_dispatch_workgroups(pass, ((r.width + 7) / 8) as u32, ((r.height + 7) / 8) as u32, 1);
+        wgpu_bind_group_release(group);
     }
 }
 

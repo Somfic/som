@@ -264,6 +264,52 @@ Sponza in 34.3 ms a frame, against 67 walking the trees, 14,393 of 14,400 pixels
 with the CPU. The fix is the fork's commit 1f4b2a2 (a vendored wgpu-hal), which the flake
 pins and `somfic/tap/wgpu-native-ray-tracing` builds.
 
+## A G-buffer for Sponza (`example/sponza`, 2026-12-05)
+
+Primary visibility is rasterised now, and only the shadow ray is traced. One mesh of all the
+triangles (flat normals, part and triangle per corner) is drawn by `Material::targets` into an
+`Image<Surface>` (position, normal, part, triangle: 40 bytes a pixel, which needs the
+adapter's colour-attachment limit asked for in `open_device`), packed by a generated compute
+pass, and a kernel reads it with `get` and traces the shadow ray. At 1280×720 on the RTX, GPU
+and CPU agreeing on 14394 of 14400 pixels, 14058 of them on the same triangle; the lit
+picture is within 0.01 of the one-kernel tracer on 14387 (the rest silhouettes).
+
+| | shading kernel | whole frame |
+|---|---|---|
+| ray queries, camera + shadow ray in one kernel | 0.24 ms | 0.69 ms |
+| ray queries, G-buffer | 0.09 ms | 1.16 ms |
+| software walk, camera + shadow ray in one kernel | 2.13 ms | 2.75 ms |
+| software walk, G-buffer | 0.90 ms | 1.74 ms |
+
+The kernel is 2.4× cheaper in software, as dropping the camera rays (113 node reads against
+88 for the shadow ray) said it would. But the raster pass itself takes about 0.6 ms
+(`--profile`, 786k vertices since flat normals can't share them), and the pack a little more,
+so with hardware ray queries, where a camera ray costs next to nothing, the frame got
+slower, and in software it's 1.6× better, not 2.4×. The Mac has no ray queries, so it's the
+software figure that counts there. Ways to shrink the raster and the pack: shared vertices
+with the normal from the position's derivatives, a smaller G-buffer (depth, an octahedral
+normal and the ids: 16 bytes, position rebuilt from depth), and kernels reading the
+textures directly instead of packing them.
+
+### With the model's textures (2026-12-05)
+
+The G-buffer gained `albedo`: each of Sponza's 25 materials is drawn with its `map_Kd` picture
+(24 of them, PNGs decoded by SDL3), its `Kd` and its `map_d` mask (`gpu::discard()`, for the
+leaves and chains), one draw each into the same image, packed once when a kernel reads it.
+`libs/gbuffer` does this for `example/sponza` and `example/sponza_paths`, which starts each
+path from the G-buffer's surface, jittered by a Halton offset per frame, and keeps each part's
+average colour (a buffer, `Model::colours`) for the bounces after. At 1263×1293 (1.64M
+pixels, not comparable with the 1280×720 rows above):
+
+| | whole frame | lighting kernel |
+|---|---|---|
+| ray queries | 2.6 ms | 0.12 ms |
+| software walk | 3.2 ms | 0.73 ms |
+
+`--profile` puts the 25 draws' fragment pass at about 1.6 ms a frame, so the raster, not the
+tracing, is what a frame is made of now; the pack pass is the other part, and isn't broken out.
+The shadow rays still see a masked leaf as solid.
+
 ## Tried and dropped
 
 - **Holding the last box a ray left in registers rather than on the stack** (2026-12-05):

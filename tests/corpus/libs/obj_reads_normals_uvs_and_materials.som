@@ -1,0 +1,43 @@
+// expect: exit 0
+
+/// `libs/obj` gives each vertex the normal and texture coordinate its corner names: a corner
+/// seen with the same point, coordinate and normal is one vertex, with another normal a second;
+/// a part whose corners name none has none, and one where only some do has zeros for the rest.
+/// A `usemtl` starts a part, and stays in force across `o` and `g`; `mtllib` names the library.
+use obj from "../../../libs/obj"
+
+fn main() -> i32 {
+    let text = string::from("mtllib scene.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nvt 0 0 0\nvt 1 0 0\nvt 0 1 0\nvn 0 0 1\nvn 0 0 -1\ng wall\nusemtl brick\nf 1/1/1 2/2/1 3/3/1\nf 2/2/1 4/3/2 3/3/1\nusemtl glass\nf 1 2 3\ng floor\nf 1//1 2 3//2\ng same\nf 1 2 3\n")
+    let model = obj::Model::parse(&text)
+    if model.library != "scene.mtl" { return 1 }
+    // `wall` with brick, `wall` with glass, `floor` with glass, `same` with glass.
+    if model.parts.len != 4 || model.triangles != 5 { return 2 }
+
+    let wall = model.parts.get(0) else return 3
+    if wall.name != "wall" || wall.material != "brick" { return 4 }
+    // The second triangle repeats two corners of the first, and adds point 4 with its own
+    // normal and coordinate.
+    if wall.positions.len != 4 || wall.normals.len != 4 || wall.uvs.len != 4 { return 5 }
+    let shared = wall.indices.as_slice()
+    if shared.len != 6 { return 6 }
+    if shared[3] != 1 || shared[4] != 3 || shared[5] != 2 { return 7 }
+    let back = wall.normals.get(3) else return 8
+    if back.z != -1.0 { return 9 }
+    let side = wall.uvs.get(1) else return 10
+    if side.x != 1.0 || side.y != 0.0 { return 11 }
+
+    let glass = model.parts.get(1) else return 12
+    if glass.name != "wall" || glass.material != "glass" { return 13 }
+    // No corner names a normal or a coordinate.
+    if glass.positions.len != 3 || glass.normals.len != 0 || glass.uvs.len != 0 { return 14 }
+
+    let floor = model.parts.get(2) else return 15
+    if floor.name != "floor" || floor.material != "glass" { return 16 }
+    // Only some do: `2` has neither, so zeros, and `3//2` a normal and no coordinate.
+    if floor.normals.len != 3 || floor.uvs.len != 0 { return 17 }
+    let bare = floor.normals.get(1) else return 18
+    if bare.z != 0.0 { return 19 }
+    let last = floor.normals.get(2) else return 20
+    if last.z != -1.0 { return 21 }
+    0
+}

@@ -2,16 +2,18 @@ use som::io
 use som::gpu
 use som::gpu::ray
 use wgpu from "../../libs/wgpu"
-use obj from "../../libs/obj"
+use gbuffer from "../../libs/gbuffer"
 
-// Crytek Sponza (Frank Meinl, Crytek; CC BY 3.0), traced on the GPU: a quarter of a million
-// triangles of columns, arches and curtains, each pixel's ray finding the nearest, then one
-// towards the sun for its shadow. The heavy scene the ray tracer is timed on, beside
-// `example/raytrace`: nothing moves, so each frame takes as long. Run `download.sh` first.
+// Crytek Sponza (Frank Meinl, Crytek; CC BY 3.0), drawn the way a game would: what each pixel
+// sees, its position, which way it faces and its colour from the model's textures, is
+// rasterised into a G-buffer, and only the rays that need tracing are: one from each pixel
+// towards the sun, for its shadow. A quarter of a million triangles of columns, arches and
+// curtains, nothing moving, so each frame takes as long. Run `download.sh` first.
 
 /// Towards the sun, in through the open roof.
 @const SUN: Vec3 = vec3(0.3, 1.0, 0.15)
 
+/// The size of the picture the GPU's checked against the CPU on.
 @const WIDTH: usize = 160
 @const HEIGHT: usize = 90
 
@@ -23,76 +25,68 @@ fn model_path() -> string? {
     none
 }
 
-/// A colour for part `tag`: pale, and different from its neighbours'.
-fn tint(tag: u32) -> Color<Linear> {
-    let mut random = Random::new(tag)
-    linear(0.45 + 0.4 * random.next(), 0.45 + 0.4 * random.next(), 0.45 + 0.4 * random.next())
-}
-
-/// A camera, for a picture of `Camera::ray`s.
-struct Camera {
-    eye: Vec3,
-    forward: Vec3,
-    right: Vec3,
-    up: Vec3,
-}
-
-impl Copy for Camera {}
-
-impl Camera {
-    /// From `eye`, looking at `at`.
-    fn looking(eye: Vec3, at: Vec3) -> Camera {
-        let forward = (at - eye).normalized
-        let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized
-        Camera { eye, forward, right, up: right.cross(forward) }
-    }
-
-    /// The ray through `p`, from -1 to 1 up the picture and as far across as keeps it square.
-    fn ray(&self, p: Vec2) -> ray::Ray = ray::Ray::new(.eye, (.forward * 1.2 + .right * p.x + .up * p.y).normalized)
-}
-
-/// What a hit is, in four numbers the GPU and the CPU can compare: how far, which part, which
-/// triangle, and 0 for a miss.
-fn summary(hit: ray::Hit?) -> Vec4 {
-    let hit = hit else return vec4(0.0)
-    vec4(hit.t, hit.placed as f32, hit.triangle as f32, 1.0)
-}
-
-/// The colour of what `r` meets in `scene`: lit by the sun, unless something's in the way.
-fn shade(scene: &ray::Traced, r: ray::Ray) -> Color<Linear> {
+/// The colour of `g`'s pixel: lit by the sun, unless something's in the way, which is the only
+/// ray it traces.
+fn lit(scene: &ray::Traced, eye: Vec3, g: gbuffer::Surface) -> Color<Translucent> {
     let sky = linear(0.55, 0.65, 0.85)
-    let hit = scene.trace(r) else return sky
-    let mut normal = hit.normal
-    if normal.dot(r.dir) > 0.0 { normal = -normal }
-    let point = r.at(hit.t) + normal * (0.0005 * hit.t)
+    if g.part == 0 { return rgba(sky.aces().to_screen(), 1.0) }
+    let away = g.position - eye
+    let mut normal = g.normal.normalized
+    if normal.dot(away) > 0.0 { normal = -normal }
+    let point = g.position + normal * (0.0005 * away.length)
     let sun = SUN.normalized
     let facing = normal.dot(sun).max(0.0)
-    let lit = if facing > 0.0 && scene.blocked(ray::Ray::new(point, sun)) { 0.0 } else { facing }
-    tint(hit.tag) * (0.2 + 0.8 * lit)
+    let shadowed = facing > 0.0 && scene.blocked(ray::Ray::new(point, sun))
+    let light = if shadowed { 0.0 } else { facing }
+    rgba((g.albedo * (0.2 + 0.8 * light)).aces().to_screen(), 1.0)
 }
 
-/// The ray through pixel `x`, `y` of a `WIDTH` × `HEIGHT` picture.
-fn pixel(camera: Camera, x: f32, y: f32) -> ray::Ray {
+/// The ray through the middle of pixel `x`, `y` of a `WIDTH` × `HEIGHT` picture.
+fn pixel(camera: gbuffer::Camera, x: usize, y: usize) -> ray::Ray {
     let w = WIDTH as f32
     let h = HEIGHT as f32
-    camera.ray(vec2((x / w * 2.0 - 1.0) * w / h, 1.0 - y / h * 2.0))
+    camera.ray(vec2(((x as f32 + 0.5) / w * 2.0 - 1.0) * w / h, 1.0 - (y as f32 + 0.5) / h * 2.0))
 }
 
-/// Says how many pixels of the picture the GPU traced, `seen`, the CPU agrees with.
-fn check(seen: &List<Vec4>, scene: &ray::Scene, camera: Camera) {
+/// Whether the CPU's ray, `hit`, and the G-buffer's pixel, `got`, agree: 0 if they don't, 1 if
+/// both see the sky, 2 if both see the same part as far away, 3 if the same triangle of it too.
+/// The ray tracer sees a leaf's whole surface where the G-buffer cuts it out by its mask, so
+/// a few pixels of foliage differ.
+fn agreement(got: gbuffer::Surface, hit: ray::Hit?, eye: Vec3) -> i32 {
+    let hit = hit else {
+        if got.part == 0 { return 1 }
+        return 0
+    }
+    let far = (got.position - eye).length
+    if got.part != hit.tag + 1 || (far - hit.t).abs() > 0.002 * hit.t.max(1.0) { return 0 }
+    if got.triangle == hit.triangle { 3 } else { 2 }
+}
+
+/// Says how many pixels of the G-buffer, `seen`, the CPU's own rays agree with.
+fn check(seen: &List<gbuffer::Surface>, scene: &ray::Scene, camera: gbuffer::Camera) {
     let packed = scene.packed()
     let mut agree = 0
-    let mut hits = 0
+    let mut triangles = 0
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
-            let want = summary(packed.trace(pixel(camera, x as f32, y as f32)))
             let got = seen.get(y * WIDTH + x) else continue
-            if want.w == 1.0 { hits += 1 }
-            let same = want.w == got.w && want.y == got.y && want.z == got.z && (want.x - got.x).abs() <= 0.001 * want.x.max(1.0)
-            if same { agree += 1 }
+            let result = agreement(*got, packed.trace(pixel(camera, x, y)), camera.eye)
+            if result > 0 { agree += 1 }
+            if result == 3 { triangles += 1 }
         }
     }
-    println("GPU and CPU agree on {agree} of {WIDTH * HEIGHT} pixels ({hits} hit something)")
+    println("GPU's G-buffer and CPU agree on {agree} of {WIDTH * HEIGHT} pixels, {triangles} of them on the same triangle")
+}
+
+/// A pixel with nothing in it, for a list to be read into.
+fn nothing() -> gbuffer::Surface {
+    gbuffer::Surface {
+        position: vec3(0.0, 0.0, 0.0),
+        normal: vec3(0.0, 0.0, 0.0),
+        albedo: linear(0.0, 0.0, 0.0),
+        part: 0,
+        triangle: 0,
+    }
 }
 
 fn main() {
@@ -100,35 +94,34 @@ fn main() {
         println("no model: run `example/sponza/download.sh` first")
         return
     }
-    let model = obj::Model::read(path) else {
-        println("couldn't read the model")
+    let mut gpu = wgpu::Gpu::open("sponza", 1280, 720)
+    let mut model = gbuffer::Model::load(&mut gpu, path) else e => {
+        println("couldn't load the model: {e}")
         return
     }
-    let mut scene = ray::Scene::empty()
-    let mut tag: u32 = 0
-    for part in &model.parts {
-        let mesh = scene.add(ray::Mesh::new(part.positions.as_slice(), part.indices.as_slice()))
-        scene.place(mesh, Mat4::identity(), tag)
-        tag += 1
-    }
-    scene.build()
-    println("{model.triangles} triangles in {model.parts.len} parts")
+    println("{model.triangles} triangles in {model.parts} parts")
     // Inside the hall, near its west end (its walls are at x = -1375 and 1250), looking down
     // its middle and a little up, at the arches and the open roof.
-    let camera = Camera::looking(vec3(-1100.0, 180.0, -40.0), vec3(1200.0, 450.0, -40.0))
+    let camera = gbuffer::Camera::looking(vec3(-1100.0, 180.0, -40.0), vec3(1200.0, 450.0, -40.0))
+    let traced = gpu.upload(&model.scene)
 
-    let mut gpu = wgpu::Gpu::open("sponza", 1280, 720)
-    let traced = gpu.upload(&scene)
-    // One picture traced on the GPU, checked against the CPU.
-    let mut picture: gpu::Image<Vec4> = gpu.image(WIDTH, HEIGHT)
-    gpu.fill(&mut picture, (p) => summary(traced.trace(pixel(camera, p.x as f32, p.y as f32))))
-    let mut seen: List<Vec4> = List::empty()
-    for _ in 0..WIDTH * HEIGHT { seen.push(vec4(0.0)) }
-    gpu.read(&picture, seen.as_slice_mut())
-    check(&seen, &scene, camera)
+    // A small G-buffer, checked against the CPU.
+    let mut small: gpu::Image<gbuffer::Surface> = gpu.image(WIDTH, HEIGHT)
+    model.draw(&mut gpu, &mut small, camera, vec2(0.0, 0.0))
+    let mut seen: List<gbuffer::Surface> = List::empty()
+    for _ in 0..WIDTH * HEIGHT { seen.push(nothing()) }
+    gpu.read(&small, seen.as_slice_mut())
+    check(&seen, &model.scene, camera)
 
+    // The G-buffer, and the picture lit from it, the size of the window.
+    let mut surfaces: gpu::Image<gbuffer::Surface> = gpu.image(1, 1)
+    let mut picture: gpu::Image<Color<Translucent>> = gpu.image(1, 1)
     while gpu.frame() {
-        gpu.fullscreen((frag) => rgba(shade(&traced, camera.ray(frag.centered)).aces().to_screen(), 1.0))
+        gpu.fit(&mut surfaces)
+        gpu.fit(&mut picture)
+        model.draw(&mut gpu, &mut surfaces, camera, vec2(0.0, 0.0))
+        gpu.fill(&mut picture, (p) => lit(&traced, camera.eye, surfaces.get(p)))
+        gpu.fullscreen((frag) => picture.sample(frag.uv))
         gpu.present()
     }
 }
