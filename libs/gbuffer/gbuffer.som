@@ -37,17 +37,24 @@ pub struct Camera {
     pub forward: Vec3,
     pub right: Vec3,
     pub up: Vec3,
+    /// The nearest and the farthest it draws.
+    pub near: f32,
+    pub far: f32,
 }
 
 impl Copy for Camera {}
 
 impl Camera {
-    /// From `eye`, looking at `at`.
+    /// From `eye`, looking at `at`, drawing from 1 to 20000 away: a scene in centimetres.
     pub fn looking(eye: Vec3, at: Vec3) -> Camera {
         let forward = (at - eye).normalized
         let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized
-        Camera { eye, forward, right, up: right.cross(forward) }
+        Camera { eye, forward, right, up: right.cross(forward), near: NEAR, far: FAR }
     }
+
+    /// The same camera, drawing from `near` to `far` away: what a scene in metres needs, whose
+    /// walls are closer than 1.
+    pub fn range(&self, near: f32, far: f32) -> Camera = Camera { eye: .eye, forward: .forward, right: .right, up: .up, near, far };
 
     /// The ray through `p`, from -1 to 1 up the picture and as far across as keeps it square.
     pub fn ray(&self, p: Vec2) -> ray::Ray = ray::Ray::new(.eye, (.forward * FOCAL + .right * p.x + .up * p.y).normalized)
@@ -111,10 +118,11 @@ fn project(c: Corner, draw: &Draw) -> gpu::Vertex<Passed> {
     let across = d.dot(view.camera.right)
     let up = d.dot(view.camera.up)
     let depth = d.dot(view.camera.forward)
-    let slope = FAR / (FAR - NEAR)
+    let near = view.camera.near
+    let slope = view.camera.far / (view.camera.far - near)
     gpu::Vertex {
         // Clip space's `x` and `y` are divided by `depth`, so the jitter is as much of it.
-        position: vec4(FOCAL * across / view.aspect + view.jitter.x * depth, FOCAL * up + view.jitter.y * depth, slope * depth - slope * NEAR, depth),
+        position: vec4(FOCAL * across / view.aspect + view.jitter.x * depth, FOCAL * up + view.jitter.y * depth, slope * depth - slope * near, depth),
         passed: Passed { position: c.position, normal: c.normal, uv: c.uv, part: c.part + 1, triangle: c.triangle },
     }
 }
@@ -154,7 +162,12 @@ impl Model {
     /// The model in the OBJ file at `path`, with the materials its `mtllib` names, found beside
     /// it, and their pictures, in `textures/` as they say. A picture that can't be read is left
     /// out: its material is drawn plain.
-    pub fn load(gpu: &mut wgpu::Gpu, path: string) -> Model! {
+    pub fn load(gpu: &mut wgpu::Gpu, path: string) -> Model! = Model::load_without(gpu, path, &[]);
+
+    /// `load`, leaving out every part made of a material named in `glass`: not drawn, and not
+    /// there for the ray tracer, so light passes through. For panes the model draws as black, and
+    /// whatever else is better not there.
+    pub fn load_without(gpu: &mut wgpu::Gpu, path: string, glass: &[string]) -> Model! {
         let model = obj::Model::read(path) else fail "reading the model"
         let folder = directory(&path)
         let mut materials = obj::read_materials(folder + model.library) else fail "reading the model's materials"
@@ -202,7 +215,14 @@ impl Model {
         }
         let mut colours: List<Color<Linear>> = List::empty()
         let mut part_number: u32 = 0
+        let mut kept_triangles: usize = 0
         for part in &model.parts {
+            let mut left_out = false;
+            for i in 0..glass.len {
+                let name = glass.get_ref(i) else continue;
+                if *name == part.material { left_out = true }
+            }
+            if left_out { continue }
             let mesh = scene.add(ray::Mesh::new(part.positions.as_slice(), part.indices.as_slice()))
             scene.place(mesh, Mat4::identity(), part_number)
             // Its material's place among them: the last, white one if it names none that's there.
@@ -231,6 +251,7 @@ impl Model {
                 order.push(first + 1)
                 order.push(first + 2)
             }
+            kept_triangles += part.indices.len / 3
             part_number += 1
         }
         scene.build()
@@ -254,8 +275,8 @@ impl Model {
         Model {
             scene,
             colours,
-            triangles: model.triangles,
-            parts: model.parts.len,
+            triangles: kept_triangles,
+            parts: part_number as usize,
             meshes,
             diffuse,
             masks: used_masks,

@@ -3,29 +3,32 @@ use som::gpu
 use som::gpu::ray
 use wgpu from "../../libs/wgpu"
 use gbuffer from "../../libs/gbuffer"
+use post from "../../libs/post"
 
-// Crytek Sponza (Frank Meinl, Crytek; CC BY 3.0), drawn the way a game would: what each pixel
-// sees, its position, which way it faces and its colour from the model's textures, is
-// rasterised into a G-buffer, and only the rays that need tracing are: one from each pixel
-// towards the sun, for its shadow. A quarter of a million triangles of columns, arches and
-// curtains, nothing moving, so each frame takes as long. Run `download.sh` first.
+// Scenes drawn the way a game would: what each pixel sees, its position, which way it faces and
+// its colour from the model's textures, is rasterised into a G-buffer, and only the rays that
+// need tracing are: one from each pixel towards the sun, for its shadow. Crytek Sponza (Frank
+// Meinl, Crytek; CC BY 3.0), a quarter of a million triangles of columns, arches and curtains,
+// and Sibenik Cathedral (Marko Dabrovic; free for non-commercial use), whose coloured windows
+// are the only light there is. Nothing moves, so each frame takes as long. Run `download.sh`
+// first.
 //
-// The number keys pick what the picture shows: 1 the scene lit, 2 to 5 what the G-buffer holds
-// (colours, normals, depth, parts), and 6 the scene path traced. P saves what's on the screen,
-// the text too, as `sponza.png`.
+// Tab changes the scene. The number keys pick what the picture shows: 1 the scene lit, 2 to 5
+// what the G-buffer holds (colours, normals, depth, parts), and 6 the scene path traced, its
+// bounces more or fewer with the up and down arrows. P saves what's on the screen, the text too,
+// as the scene's name and `.png`.
 //
-// Path traced, sunlight comes in through the open roof, bounces off the floor and the columns,
-// and lights the arcades from below; where it doesn't reach, the sky does. Each frame a kernel
-// follows a path on from what every pixel sees, and adds what it brings to the pixel's running
-// sum, shown averaged. At each bounce the sun is asked straight, with a shadow ray towards a
-// point picked at random on it, so the shadows' edges come out soft. A bounce further on keeps
-// what its part's texture averages: the picture can't be looked up where a ray lands.
+// Path traced, sunlight bounces around the scene, lighting what it doesn't reach directly; where
+// no light does, the sky does. Each frame a kernel follows a path on from what every pixel sees,
+// and adds what it brings to the pixel's running sum, shown averaged. At each bounce the sun is
+// asked straight, with a shadow ray towards a point picked at random on it, so the shadows'
+// edges come out soft. A bounce further on keeps what its part's texture averages: the picture
+// can't be looked up where a ray lands.
 
-/// Towards the sun, in through the open roof.
-@const SUN: Vec3 = vec3(0.3, 1.0, 0.15)
-
-/// How many surfaces a path lights, the first the G-buffer's.
-@const BOUNCES = 4
+/// How many surfaces a path lights, the first the G-buffer's, to begin with: the up and down
+/// arrows change it, from 1 to `MOST_BOUNCES`.
+@const BOUNCES: i32 = 4
+@const MOST_BOUNCES: i32 = 12
 /// How wide the sun looks, in radians across: wider than the real one's 0.009, for softer
 /// shadows.
 @const SUN_WIDTH = 0.05
@@ -39,28 +42,90 @@ use gbuffer from "../../libs/gbuffer"
 @const WIDTH: usize = 160
 @const HEIGHT: usize = 90
 
-/// Where the model is: beside this file, when run from the repository or from here.
-fn model_path() -> string? {
-    for path in ["example/sponza/model/sponza.obj", "model/sponza.obj"] {
-        if io::File::exists(string::from(path)) { return string::from(path) }
+/// A scene to look at.
+struct Scene {
+    name: string,
+    /// Its OBJ, below `model/`.
+    file: string,
+    camera: gbuffer::Camera,
+    /// Towards the sun.
+    sun: Vec3,
+    /// How far off a surface a ray starts, to begin with: more for a scene in centimetres than
+    /// one in metres, or it lights what's behind a wall.
+    bias: f32,
+    /// The materials that are glass: not there, so light comes through where there is some.
+    glass: List<string>,
+}
+
+/// The scenes, in the order Tab goes through them.
+fn scenes() -> List<Scene> {
+    let mut all: List<Scene> = List::empty()
+    // Inside the hall, near its west end (its walls are at x = -1375 and 1250), looking down its
+    // middle and a little up, at the arches and the open roof. The sun comes in through that.
+    all.push(Scene {
+        name: string::from("sponza"),
+        file: string::from("sponza.obj"),
+        camera: gbuffer::Camera::looking(vec3(-1100.0, 180.0, -40.0), vec3(1200.0, 450.0, -40.0)),
+        sun: vec3(0.3, 1.0, 0.15),
+        bias: 0.02,
+        glass: List::empty(),
+    })
+    // In the nave, eye high above its low floor, looking west and up at the rose window (the model
+    // is in metres, 40 long: x from -20 to 20, y up from the floor at -15.3; the east end is raised
+    // steps, where an eye would be inside them). Its clear glass, and the coloured panes that it
+    // draws black, aren't there, so the sun comes in through the windows along both walls, from
+    // over the +z one.
+    let mut panes: List<string> = List::empty()
+    panes.push(string::from("staklo"))
+    panes.push(string::from("staklo_zeleno"))
+    panes.push(string::from("staklo_plavo"))
+    panes.push(string::from("staklo_zuto"))
+    all.push(Scene {
+        name: string::from("sibenik"),
+        file: string::from("sibenik/sibenik.obj"),
+        camera: gbuffer::Camera::looking(vec3(-1.0, -13.5, 0.0), vec3(-20.0, -4.0, 0.0)).range(0.05, 200.0),
+        sun: vec3(0.15, 0.7, 0.7),
+        bias: 0.001,
+        glass: panes,
+    })
+    all
+}
+
+/// Where `scene`'s model is: beside this file, when run from the repository or from here.
+fn scene_path(scene: &Scene) -> string? {
+    for base in ["example/sponza/model/", "model/"] {
+        if io::File::exists(string::from(base) + scene.file) { return string::from(base) + scene.file }
     }
     none
 }
 
-/// The colour of `g`'s pixel: lit by the sun, unless something's in the way, which is the only
-/// ray it traces.
-fn lit(scene: &ray::Traced, eye: Vec3, g: gbuffer::Surface) -> Color<Translucent> {
+/// Makes the place scene `scene` has among those loaded `at`.
+fn place(places: &mut List<i32>, scene: usize, at: i32) {
+    let slot = places.get_mut(scene) else return
+    *slot = at
+}
+
+/// What a scene puts on the GPU for a kernel to read: its triangles to trace, and what each part
+/// keeps of the light that reaches it.
+struct Uploaded {
+    traced: ray::Traced,
+    colours: gpu::Buffer<Color<Linear>>,
+}
+
+/// The light that comes back from `g`'s pixel: lit by the sun, unless something's in the way,
+/// which is the only ray it traces.
+fn lit(scene: &ray::Traced, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3) -> Color<Linear> {
     let sky = linear(0.55, 0.65, 0.85)
-    if g.part == 0 { return rgba(sky.aces().to_screen(), 1.0) }
+    if g.part == 0 { return sky }
     let away = g.position - eye
     let mut normal = g.normal.normalized
     if normal.dot(away) > 0.0 { normal = -normal }
     let point = g.position + normal * (0.0005 * away.length)
-    let sun = SUN.normalized
+    let sun = sun_at.normalized
     let facing = normal.dot(sun).max(0.0)
     let shadowed = facing > 0.0 && scene.blocked(ray::Ray::new(point, sun))
     let light = if shadowed { 0.0 } else { facing }
-    rgba((g.albedo * (0.2 + 0.8 * light)).aces().to_screen(), 1.0)
+    g.albedo * (0.2 + 0.8 * light)
 }
 
 /// What the picture shows, picked by the number keys: the lit scene, or one of what the
@@ -73,30 +138,28 @@ fn lit(scene: &ray::Traced, eye: Vec3, g: gbuffer::Surface) -> Color<Translucent
 /// The scene path traced: not a view of the G-buffer, but worked out from it.
 @const PATHS: i32 = 6
 
-/// How far, along where the camera looks, depth is shown as fully far: the hall is about this
-/// long.
-@const FAR_SHOWN: f32 = 3000.0
-
-/// What `g`'s pixel shows in `view`. Where nothing is drawn, the sky's colour when lit, white for
-/// depth (as far as can be) and black for the rest.
-fn shown(scene: &ray::Traced, camera: gbuffer::Camera, g: gbuffer::Surface, view: i32) -> Color<Translucent> {
-    if view == LIT { return lit(scene, camera.eye, g) }
+/// What `g`'s pixel is in `view`, as light for `post` to show: the scene lit, or one of what the
+/// G-buffer holds, as the colours it's drawn in. Where nothing is drawn, the sky's light when
+/// lit, white for depth (as far as can be) and black for the rest. Depth is a fraction of how
+/// far the camera sees.
+fn shown(scene: &ray::Traced, camera: gbuffer::Camera, g: gbuffer::Surface, view: i32, sun: Vec3) -> Vec4 {
+    if view == LIT { return vec4(lit(scene, camera.eye, g, sun) as Vec3, 1.0) }
     if view == DEPTH {
-        if g.part == 0 { return rgba(1.0, 1.0, 1.0, 1.0) }
+        if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
         let depth = (g.position - camera.eye).dot(camera.forward)
-        let far = (depth / FAR_SHOWN).clamp(0.0, 1.0)
-        return rgba(far, far, far, 1.0)
+        let far = (depth / (camera.far * 0.15)).clamp(0.0, 1.0)
+        return vec4(rgb(far, far, far).to_linear() as Vec3, 1.0)
     }
-    if g.part == 0 { return rgba(0.0, 0.0, 0.0, 1.0) }
-    if view == ALBEDO { return rgba(g.albedo.to_screen(), 1.0) }
+    if g.part == 0 { return vec4(0.0, 0.0, 0.0, 1.0) }
+    if view == ALBEDO { return vec4(g.albedo as Vec3, 1.0) }
     if view == NORMALS {
         // Each axis from -1 to 1 as a channel from 0 to 1, the normal as the model gives it.
         let n = (g.normal.normalized + vec3(1.0, 1.0, 1.0)) * 0.5
-        return rgba(n.x, n.y, n.z, 1.0)
+        return vec4(rgb(n.x, n.y, n.z).to_linear() as Vec3, 1.0)
     }
     // A colour for each part, different from its neighbours'.
     let mut random = Random::new(g.part)
-    rgba(random.next(), random.next(), random.next(), 1.0)
+    vec4(rgb(random.next(), random.next(), random.next()).to_linear() as Vec3, 1.0)
 }
 
 /// The ray through the middle of pixel `x`, `y` of a `WIDTH` × `HEIGHT` picture.
@@ -136,10 +199,12 @@ fn check(seen: &List<gbuffer::Surface>, scene: &ray::Scene, camera: gbuffer::Cam
     println("GPU's G-buffer and CPU agree on {agree} of {WIDTH * HEIGHT} pixels, {triangles} of them on the same triangle")
 }
 
-/// Towards a point picked at random on the sun.
-fn towards_sun(rng: &mut Random) -> Vec3 {
-    let sun = SUN.normalized
-    let right = sun.cross(vec3(0.0, 0.0, 1.0)).normalized
+/// Towards a point picked at random on the sun, which is `sun_at` away.
+fn towards_sun(rng: &mut Random, sun_at: Vec3) -> Vec3 {
+    let sun = sun_at.normalized
+    // Any way across from the sun, and the way across both.
+    let across = if sun.z.abs() < 0.9 { vec3(0.0, 0.0, 1.0) } else { vec3(1.0, 0.0, 0.0) }
+    let right = sun.cross(across).normalized
     let up = right.cross(sun)
     // Anywhere on a disc `SUN_WIDTH` across, seen from far away.
     let angle = 2.0 * f32::PI * rng.next()
@@ -150,27 +215,27 @@ fn towards_sun(rng: &mut Random) -> Vec3 {
 /// The light that comes back along the path that starts at the surface `g` the camera at `eye`
 /// sees, through `scene`: at each matte bounce the sun's light straight, then on in a direction
 /// picked at random, as likely as the surface sends light that way. The first surface keeps
-/// what its texture gives; a part found further on, `colours` of its place.
-fn radiance(scene: &ray::Traced, colours: &gpu::Buffer<Color<Linear>>, eye: Vec3, g: gbuffer::Surface, rng: &mut Random) -> Color<Linear> {
+/// what its texture gives; a part found further on, `colours` of its place. Each ray starts
+/// `bias` off its surface, and more the further that is, as a float's steps grow.
+fn radiance(scene: &ray::Traced, colours: &gpu::Buffer<Color<Linear>>, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, rng: &mut Random) -> Color<Linear> {
     // Nothing there: the sky.
     if g.part == 0 { return SKY }
     let away = g.position - eye
     let mut normal = g.normal.normalized
     if normal.dot(away) > 0.0 { normal = -normal }
-    // Off the surface, by more the further it is, as a float's steps grow.
-    let mut point = g.position + normal * (0.02 + 0.0005 * away.length)
+    let mut point = g.position + normal * (bias + 0.0005 * away.length)
     let mut kept = g.albedo
     // How much of what's found further on reaches the eye.
     let mut through = linear(1.0, 1.0, 1.0)
     let mut found = linear(0.0, 0.0, 0.0)
-    for bounce in 0..BOUNCES {
-        let sun = towards_sun(rng)
+    for bounce in 0..bounces {
+        let sun = towards_sun(rng, sun_at)
         let facing = normal.dot(sun)
         if facing > 0.0 && !scene.blocked(ray::Ray::new(point, sun)) {
             found += through * kept * SUN_LIGHT * facing
         }
         through *= kept
-        if bounce + 1 == BOUNCES { break }
+        if bounce + 1 == bounces { break }
         let r = ray::Ray::new(point, (normal + rng.direction()).normalized)
         let hit = scene.trace(r) else {
             found += through * SKY
@@ -178,7 +243,7 @@ fn radiance(scene: &ray::Traced, colours: &gpu::Buffer<Color<Linear>>, eye: Vec3
         }
         normal = hit.normal
         if normal.dot(r.dir) > 0.0 { normal = -normal }
-        point = r.at(hit.t) + normal * (0.02 + 0.0005 * hit.t)
+        point = r.at(hit.t) + normal * (bias + 0.0005 * hit.t)
         kept = colours.clamped(hit.tag as usize)
     }
     found
@@ -220,43 +285,64 @@ fn mode_name(view: i32) -> string {
     string::from("paths")
 }
 
-/// Writes over the window's top left how fast frames come, `ms` milliseconds each, and the keys
-/// that pick what's shown, the one that's picked in yellow; `frames` is how many the paths hold.
-fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, view: i32, ms: f32, frames: u32) {
+/// `ms` milliseconds to the hundredth, `0.28`.
+fn hundredths(ms: f32) -> string {
+    let h = (ms * 100.0 + 0.5) as i32
+    "{h / 100}.{h % 100 / 10}{h % 10}"
+}
+
+/// Writes over the window's top left how fast frames come, `ms` milliseconds each, and where
+/// the GPU spends them (`draw`ing the G-buffer, `pack`ing it for the kernels, and the `shade`
+/// kernel), then the scene and the keys that pick what's shown, the one that's picked in yellow;
+/// `frames` is how many the paths hold.
+fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string, view: i32, ms: f32, draw: f32, pack: f32, shade: f32, bounces: i32, frames: u32) {
     let size = 14.0
     let line = 18.0
     let white = rgba(1.0, 1.0, 1.0, 1.0)
     let grey = rgba(0.65, 0.65, 0.65, 1.0)
     let yellow = rgba(1.0, 0.85, 0.2, 1.0)
-    painter.rect(gpu, 4.0, 4.0, 236.0, line * 8.0 + 14.0, rgba(0.0, 0.0, 0.0, 0.55))
+    painter.rect(gpu, 4.0, 4.0, 236.0, line * 12.0 + 14.0, rgba(0.0, 0.0, 0.0, 0.55))
     let fps = if ms > 0.0 { (1000.0 / ms + 0.5) as i32 } else { 0 }
     let tenths = (ms * 10.0 + 0.5) as i32
     let mut y = 10.0
     painter.text(gpu, 10.0, y, size, "{fps} fps  {tenths / 10}.{tenths % 10} ms", white)
+    y += line
+    painter.text(gpu, 10.0, y, size, "draw {hundredths(draw)}  pack {hundredths(pack)} ms", white)
+    y += line
+    painter.text(gpu, 10.0, y, size, "shade {hundredths(shade)} ms", white)
+    y += line
+    painter.text(gpu, 10.0, y, size, "tab  {scene}", yellow)
     for key in 1..7 {
         y += line
         let mut text = "{key} {mode_name(key)}"
         if key == PATHS && view == PATHS { text = "{text}  {frames} frames" }
         painter.text(gpu, 10.0, y, size, text, if key == view { yellow } else { grey })
     }
-    painter.text(gpu, 10.0, y + line, size, "p screenshot", grey)
+    painter.text(gpu, 10.0, y + line, size, "up/down  {bounces} bounces", if view == PATHS { yellow } else { grey })
+    painter.text(gpu, 10.0, y + 2.0 * line, size, "p screenshot", grey)
+}
+
+/// A frame that says `scene` is being loaded, which takes a moment, the window showing nothing
+/// else.
+fn loading(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string) {
+    painter.text(gpu, 20.0, 20.0, 20.0, "loading {scene}", rgba(1.0, 1.0, 1.0, 1.0))
 }
 
 fn main() {
-    let path = model_path() else {
+    let all = scenes()
+    let first = all.get(0) else return
+    let path = scene_path(first) else {
         println("no model: run `example/sponza/download.sh` first")
         return
     }
-    let mut gpu = wgpu::Gpu::open("sponza", 1280, 720)
-    let mut model = gbuffer::Model::load(&mut gpu, path) else e => {
+    let mut gpu = wgpu::Gpu::open("scenes", 1280, 720)
+    let mut model = gbuffer::Model::load_without(&mut gpu, path, first.glass.as_slice()) else e => {
         println("couldn't load the model: {e}")
         return
     }
-    println("{model.triangles} triangles in {model.parts} parts")
-    // Inside the hall, near its west end (its walls are at x = -1375 and 1250), looking down
-    // its middle and a little up, at the arches and the open roof.
-    let camera = gbuffer::Camera::looking(vec3(-1100.0, 180.0, -40.0), vec3(1200.0, 450.0, -40.0))
-    let traced = gpu.upload(&model.scene)
+    println("{first.name}: {model.triangles} triangles in {model.parts} parts")
+    let camera = first.camera
+    let uploaded = Uploaded { traced: gpu.upload(&model.scene), colours: gpu.upload(model.colours.as_slice()) }
 
     // A small G-buffer, checked against the CPU.
     let mut small: gpu::Image<gbuffer::Surface> = gpu.image(WIDTH, HEIGHT)
@@ -266,17 +352,37 @@ fn main() {
     gpu.read(&small, seen.as_slice_mut())
     check(&seen, &model.scene, camera)
 
+    // The scenes loaded, as many as have been asked for, and which place each one has among
+    // them: -1 for one that hasn't. What a kernel reads and what draws are kept apart, for a
+    // kernel only takes what's on the GPU.
+    let mut models: List<gbuffer::Model> = List::empty()
+    let mut uploads: List<Uploaded> = List::empty()
+    let mut places: List<i32> = List::empty()
+    for _ in 0..all.len { places.push(-1) }
+    models.push(model)
+    uploads.push(uploaded)
+    place(&mut places, 0, 0)
+    // Which scene is shown, and which is wanted (the same, unless it's being loaded).
+    let mut shown_scene: usize = 0
+    let mut wanted: usize = 0
+    // Whether the frame that says it's loading has been shown, so the next loads.
+    let mut announced = false
+
     // The G-buffer, the picture lit from it, and the paths' sums: the size of the window, or of
     // its points for the paths, which cost more.
-    let colours = gpu.upload(model.colours.as_slice())
     let mut surfaces: gpu::Image<gbuffer::Surface> = gpu.image(1, 1)
-    let mut picture: gpu::Image<Color<Translucent>> = gpu.image(1, 1)
+    let mut picture: gpu::Image<Vec4> = gpu.image(1, 1)
     let mut sums: gpu::Image<Vec4> = gpu.image(1, 1)
     let mut view = LIT
     let mut before = LIT
+    let mut bounces = BOUNCES
     // How many frames' paths the sums hold.
     let mut frame: u32 = 0
     let mut painter = wgpu::Painter::new(&mut gpu)
+    // The kernels that work out the picture, kept to be timed: one runs one closure.
+    let mut exposure = post::Exposure::new(&mut gpu)
+    let mut shading = wgpu::Kernel::empty()
+    let mut tracing = wgpu::Kernel::empty()
     // How long a frame takes, averaged over half a second so the number can be read.
     let mut counted_from = gpu.time()
     let mut counted: u32 = 0
@@ -289,12 +395,64 @@ fn main() {
             counted_from = now
             counted = 0
         }
+        // Tab asks for the next scene. One that isn't loaded yet says so for a frame, then is
+        // loaded, which takes a moment, and shown.
+        if gpu.pressed(wgpu::Key::Tab) { wanted = if shown_scene + 1 < all.len { shown_scene + 1 } else { 0 } }
+        if wanted != shown_scene {
+            let slot = places.get(wanted) else break
+            let loaded = *slot >= 0
+            if !loaded {
+                let asked = all.get(wanted) else break
+                if !announced {
+                    announced = true
+                    loading(&mut painter, &mut gpu, &asked.name)
+                    gpu.present()
+                    continue
+                }
+                announced = false
+                let found = scene_path(asked) else {
+                    println("no model for {asked.name}: run `example/sponza/download.sh`")
+                    wanted = shown_scene
+                    continue
+                }
+                let brought = gbuffer::Model::load_without(&mut gpu, found, asked.glass.as_slice()) else e => {
+                    println("couldn't load {asked.name}: {e}")
+                    wanted = shown_scene
+                    continue
+                }
+                println("{asked.name}: {brought.triangles} triangles in {brought.parts} parts")
+                let up = Uploaded { traced: gpu.upload(&brought.scene), colours: gpu.upload(brought.colours.as_slice()) }
+                let at = models.len as i32
+                models.push(brought)
+                uploads.push(up)
+                place(&mut places, wanted, at)
+            }
+            shown_scene = wanted
+            frame = 0
+        }
+        let scene = all.get(shown_scene) else break
+        let place = places.get(shown_scene) else break
+        let at = *place as usize
+        let model = models.get_mut(at) else break
+        let on = uploads.get(at) else break
+        let camera = scene.camera
+        let sun = scene.sun
+        let bias = scene.bias
         if gpu.pressed(wgpu::Key::One) { view = LIT }
         if gpu.pressed(wgpu::Key::Two) { view = ALBEDO }
         if gpu.pressed(wgpu::Key::Three) { view = NORMALS }
         if gpu.pressed(wgpu::Key::Four) { view = DEPTH }
         if gpu.pressed(wgpu::Key::Five) { view = PARTS }
         if gpu.pressed(wgpu::Key::Six) { view = PATHS }
+        // Another number of bounces is another picture: the paths start again.
+        if gpu.pressed(wgpu::Key::Up) && bounces < MOST_BOUNCES {
+            bounces += 1
+            frame = 0
+        }
+        if gpu.pressed(wgpu::Key::Down) && bounces > 1 {
+            bounces -= 1
+            frame = 0
+        }
         // Paths start again on being switched to, and when a new size loses the sums.
         if view == PATHS && before != PATHS { frame = 0 }
         before = view
@@ -310,26 +468,38 @@ fn main() {
         if view == PATHS { jitter = vec2(halton(frame + 1, 2) - 0.5, halton(frame + 1, 3) - 0.5) }
         model.draw(&mut gpu, &mut surfaces, camera, jitter)
         if view == PATHS {
-            gpu.update(&mut sums, (p, sum) => {
+            tracing.update(&mut gpu, &mut sums, (p, sum) => {
                 let mut rng = Random::new(p.x as u32, p.y as u32, frame)
-                let light = radiance(&traced, &colours, camera.eye, surfaces.get(p), &mut rng)
+                let light = radiance(&on.traced, &on.colours, camera.eye, surfaces.get(p), sun, bias, bounces, &mut rng)
                 let kept = if frame == 0 { vec4(0.0) } else { sum }
                 kept + vec4(light as Vec3, 1.0)
             })
             frame += 1
-            gpu.fullscreen((frag) => {
-                let sum = sums.sample(frag.uv)
-                rgba(((sum.xyz / sum.w.max(1.0)) as Color<Linear>).aces().to_screen(), 1.0)
-            })
+            // Its exposure follows how bright the sums average, and settles over a second or so.
+            let seconds = gpu.frame_time()
+            exposure.adapt(&mut gpu, &sums, seconds)
+            gpu.fullscreen((frag) => post::finish(sums.sample(frag.uv), exposure.get()))
         } else {
-            gpu.fill(&mut picture, (p) => shown(&traced, camera, surfaces.get(p), view))
-            gpu.fullscreen((frag) => picture.sample(frag.uv))
+            shading.fill(&mut gpu, &mut picture, (p) => shown(&on.traced, camera, surfaces.get(p), view, sun))
+            // Light gets an exposure and a film curve; the other views are as they're drawn.
+            if view == LIT {
+                let seconds = gpu.frame_time()
+                exposure.adapt(&mut gpu, &picture, seconds)
+                gpu.fullscreen((frag) => post::finish(picture.sample(frag.uv), exposure.get()))
+            } else {
+                gpu.fullscreen((frag) => post::plain(picture.sample(frag.uv)))
+            }
         }
-        overlay(&mut painter, &mut gpu, view, ms, frame)
+        // What the GPU's said of the frames just before: it takes a frame or so to say.
+        let kernel_ms = if view == PATHS { tracing.time_ms(&mut gpu) } else { shading.time_ms(&mut gpu) }
+        let draw_ms = gpu.draw_ms(&surfaces)
+        let pack_ms = gpu.pack_ms(&surfaces)
+        overlay(&mut painter, &mut gpu, &scene.name, view, ms, draw_ms, pack_ms, kernel_ms, bounces, frame)
         // The frame as it is shown, the overlay too, saved beside where this was run.
         if gpu.pressed(wgpu::Key::P) {
-            gpu.screenshot("sponza.png")
-            println("saving sponza.png")
+            let file = "{scene.name}.png"
+            println("saving {file}")
+            gpu.screenshot(file)
         }
         gpu.present()
     }

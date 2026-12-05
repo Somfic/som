@@ -3000,6 +3000,15 @@ impl<A, U> Material<A, U> {
             depth_stencil_attachment: &depth as *,
             ..WGPURenderPassDescriptor::INIT
         };
+        // The first draw since the image was packed starts the clock `draw_ms` reads.
+        let writes = WGPUPassTimestampWrites {
+            query_set: target.times.queries,
+            beginning_of_pass_write_index: 0,
+            ..WGPUPassTimestampWrites::INIT
+        };
+        if target.times.made && !target.dirty {
+            pass_descriptor.timestamp_writes = &writes as *;
+        }
         let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.fragment.c_str, 0, self.bindings.tallies);
         wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
         wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
@@ -3236,6 +3245,8 @@ struct Rendered {
     /// Whether it's been drawn to since it was packed into the image's items, which is done
     /// when they're next read (`resolve_pending`), not after each draw.
     dirty: bool,
+    /// How long its draws and the packing took on the GPU, where it can say.
+    times: DrawTimer,
 }
 
 impl Copy for Rendered {}
@@ -3246,6 +3257,42 @@ impl Gpu {
         for r in self.rendered.as_slice_mut() if r.image == image.id {
             r.drawn = 0;
         }
+    }
+
+    /// How long the draws into `image` took on the GPU, in milliseconds: from the first since it
+    /// was last read to where its packing starts, so whatever else the GPU does between them
+    /// counts. The latest the GPU's said, without waiting for it, so a frame or so behind;
+    /// 0 where the GPU can't say, or before it's said for any. Not for an image drawn to once
+    /// each frame with other work between the draws.
+    pub fn draw_ms<T>(&mut self, image: &gpu::Image<T>) -> f32 {
+        let (draws, packing) = self.times_of(image.id);
+        draws
+    }
+
+    /// How long packing what's drawn into `image`'s items took on the GPU, in milliseconds:
+    /// the latest the GPU's said, as `draw_ms`'s is.
+    pub fn pack_ms<T>(&mut self, image: &gpu::Image<T>) -> f32 {
+        let (draws, packing) = self.times_of(image.id);
+        packing
+    }
+
+    /// What the GPU's said of the time `image`'s buffer `id`'s draws and packing took: each.
+    fn times_of(&mut self, image: u32) -> (f32, f32) {
+        let mut found: Rendered = zeroed();
+        let mut have = false;
+        for r in self.rendered.as_slice() if r.image == image {
+            found = r;
+            have = true;
+        }
+        if !have {
+            return (0.0, 0.0);
+        }
+        let mut times = found.times;
+        times.poll(self);
+        for r in self.rendered.as_slice_mut() if r.image == image {
+            r.times = times;
+        }
+        (times.draw_ms, times.pack_ms)
     }
 
     /// What `image`, `width` by `height`, is drawn to: made the first time, and its textures
@@ -3277,6 +3324,7 @@ impl Gpu {
         }
         let mut made: Rendered = zeroed();
         made.image = image;
+        made.times = DrawTimer::on(self);
         made = self.rendered_resolve(made, outputs, resolve);
         made = self.rendered_textures(made, width, height, outputs);
         self.rendered.push(made);
@@ -3399,11 +3447,113 @@ impl Gpu {
         };
         let group = wgpu_device_create_bind_group(self.device, &d);
         let no_offsets: u32 = 0;
-        let pass = self.compute_pass();
-        wgpu_compute_pass_encoder_set_pipeline(pass, r.pipeline);
-        wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 0, &no_offsets);
-        wgpu_compute_pass_encoder_dispatch_workgroups(pass, ((r.width + 7) / 8) as u32, ((r.height + 7) / 8) as u32, 1);
+        let groups_across = ((r.width + 7) / 8) as u32;
+        let groups_down = ((r.height + 7) / 8) as u32;
+        if r.times.made {
+            // Timed, in a pass of its own, so its start and end are the packing's.
+            let encoder = self.encoder();
+            let writes = WGPUPassTimestampWrites {
+                query_set: r.times.queries,
+                beginning_of_pass_write_index: 1,
+                end_of_pass_write_index: 2,
+                ..WGPUPassTimestampWrites::INIT
+            };
+            let d = WGPUComputePassDescriptor { timestamp_writes: &writes as *, ..WGPUComputePassDescriptor::INIT };
+            let pass = wgpu_command_encoder_begin_compute_pass(encoder, &d);
+            wgpu_compute_pass_encoder_set_pipeline(pass, r.pipeline);
+            wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 0, &no_offsets);
+            wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups_across, groups_down, 1);
+            wgpu_compute_pass_encoder_end(pass);
+            wgpu_compute_pass_encoder_release(pass);
+            let mut times = r.times;
+            times.read_back(self, encoder);
+            for x in self.rendered.as_slice_mut() if x.image == image {
+                x.times = times;
+            }
+        } else {
+            let pass = self.compute_pass();
+            wgpu_compute_pass_encoder_set_pipeline(pass, r.pipeline);
+            wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 0, &no_offsets);
+            wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups_across, groups_down, 1);
+        }
         wgpu_bind_group_release(group);
+    }
+}
+
+/// How long the draws into an image, and the packing of what they drew into its items, took on
+/// the GPU: three timestamps, the start of the first draw since the image was last packed, the
+/// start of the packing, and its end. The draws' time is from the first's start to the packing's,
+/// so whatever else the GPU did between them counts. What `Gpu::draw_ms` and `pack_ms` say.
+/// Made only where the GPU can say.
+struct DrawTimer {
+    made: bool,
+    queries: WGPUQuerySetImpl,
+    resolved: WGPUBufferImpl,
+    /// The reading its timestamps are on their way back in, one past its slot; 0 if none.
+    reading: usize,
+    /// How long the latest draws and packing the GPU's said took, in milliseconds.
+    draw_ms: f32,
+    pack_ms: f32,
+}
+
+impl Copy for DrawTimer {}
+
+impl DrawTimer {
+    fn off() -> DrawTimer = DrawTimer { made: false, queries: zeroed(), resolved: zeroed(), reading: 0, draw_ms: 0.0, pack_ms: 0.0 };
+
+    /// One for `gpu`, if it can say how long its work takes; else none.
+    fn on(gpu: &Gpu) -> DrawTimer {
+        if !gpu.timing {
+            return DrawTimer::off();
+        }
+        let q = WGPUQuerySetDescriptor { type_: WGPUQueryType::Timestamp, count: 3, ..WGPUQuerySetDescriptor::INIT };
+        let resolved = WGPUBufferDescriptor {
+            size: 24,
+            usage: WGPUBufferUsage::QueryResolve | WGPUBufferUsage::CopySrc,
+            ..WGPUBufferDescriptor::INIT
+        };
+        DrawTimer {
+            made: true,
+            queries: wgpu_device_create_query_set(gpu.device, &q),
+            resolved: wgpu_device_create_buffer(gpu.device, &resolved),
+            reading: 0,
+            draw_ms: 0.0,
+            pack_ms: 0.0,
+        }
+    }
+
+    /// After the packing, recorded in `encoder`: the timestamps read back, unless the ones
+    /// before are still on their way, when these aren't.
+    fn read_back(&mut self, gpu: &mut Gpu, encoder: WGPUCommandEncoderImpl) {
+        if self.reading == 0 {
+            wgpu_command_encoder_resolve_query_set(encoder, self.queries, 0, 3, self.resolved, 0);
+            let at = gpu.start_reading(self.resolved, 24);
+            if at < MAX_READINGS {
+                self.reading = at + 1;
+            }
+        }
+    }
+
+    /// Takes in what the GPU's said, if it has, without waiting for it: the times are a frame
+    /// or so behind, and what they were before it's said.
+    fn poll(&mut self, gpu: &mut Gpu) {
+        if !self.made || self.reading == 0 {
+            return;
+        }
+        let mut ticks: [u64; 3] = [0, 0, 0];
+        if !gpu.finish_reading(self.reading - 1, &mut ticks as *, 24) {
+            return;
+        }
+        self.reading = 0;
+        // Ticks to nanoseconds, then milliseconds. A first timestamp that was never written
+        // is 0: that frame's draws aren't known, its packing still is.
+        let to_ms = wgpuQueueGetTimestampPeriod(gpu.queue) / 1000000.0;
+        if ticks[0] > 0 && ticks[1] > ticks[0] {
+            self.draw_ms = (ticks[1] - ticks[0]) as f32 * to_ms;
+        }
+        if ticks[2] > ticks[1] {
+            self.pack_ms = (ticks[2] - ticks[1]) as f32 * to_ms;
+        }
     }
 }
 

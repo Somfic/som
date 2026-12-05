@@ -401,3 +401,61 @@ matched to parameters by their enum: `Color<Linear>`.)
 - [ ] `som bench`: run a program a set number of frames (or a `@bench` function a set number of
   times), report mean, spread and change since the last run, and keep the history per target.
   For now `example/raytrace/PERF.md` is kept by hand.
+
+## Found writing the G-buffer libraries (2026-12-05)
+
+What `libs/gbuffer`, `libs/picture`, `libs/post` and the render targets in `libs/wgpu` ran into,
+and what they do instead. Where a fix wasn't tried, it says so.
+
+- [ ] **Overload resolution doesn't make `&[T; N]` a `&[T]`, or guess a closure's parameter
+  types.** `gpu.write(&mut buffer, &[1.0 as f32])` is "no `Gpu::write` fits this call", called
+  with `&[f32; 1]`, because `write` has three overloads, though `gpu.mesh(&[…], &[0, 1, 2])`,
+  one function, takes the same arrays. `gpu.texture(1, 1, &[colour])` picked the closure
+  overload ("can't be called as `fn(i32, i32) -> …`"), and `gpu.texture(1, 1, (x, y) => c)` is
+  "ambiguous call … cannot determine which overload". `libs/post` fills its one-item buffer with a
+  kernel instead of writing it; `libs/gbuffer` writes `(x: i32, y: i32)`.
+- [ ] **The prover doesn't know the length something was made with.** `Atomic::add(1, …)` is
+  "can't tell `1 < sums.len` holds here" for `sums` made by `gpu.atomics(2)` and kept in a
+  struct. `libs/post` guards with `if 1 < sums.len { … }` and reads its one-item buffer with
+  `clamped(0)`. A fact on the call that made it (`.len == len`) might carry it; not tried.
+- [ ] **A count that's an invariant of a struct isn't known to the prover.** In `Rendered`,
+  `views: [V; MOST_TARGETS]` with `count <= MOST_TARGETS`, `views[i]` for `i in 0..count` is
+  "possibly out of bounds"; `libs/wgpu` loops `for i in 0..MOST_TARGETS if i < count`. The same
+  for an index a function returns into a list it searched (`rendered.as_slice()[at]`):
+  `rendered_for` returns the item itself. A struct `@contract` (`count <= N`) or a result that
+  says "below `list.len`" may be what to use here; not tried.
+- [ ] **No assignment through a list or slice index.** `list.as_slice_mut()[i] = x` and
+  `…[i].field = x` are "cannot assign to this expression: expected a variable, field or
+  dereference" (an array's `self.buffers[at] = b` is fine). `libs/wgpu` loops `for r in
+  list.as_slice_mut() if r.image == id { r.drawn = v }`, which scans for what it could index.
+  `IndexMut` for `List` and slices?
+- [ ] **`Array<T, N>` isn't `Copy` when `T` is**, so a struct holding one can't be (`impl Copy
+  for Rendered {}`: "`textures` is a `Array<WGPUTextureImpl, 8>`, which is moved, not copied"),
+  and a list of them can't be searched by value. `Rendered` keeps `[T; 8]` and a count instead.
+- [ ] **`get` on a list or slice of things that don't copy gives two errors for one mistake.**
+  `let name = glass.get(i) else continue` with `string`s is "cannot copy `string` out of the
+  array", and `*name` after it "cannot dereference `string`"; its hint, `get_ref`, fixes both.
+- [ ] **A conditional import with an empty first branch fails to parse.** At the top of a file,
+  `@if WEB { // only a comment } else { use extern "SDL3" from "SDL3/SDL.h"; }` is "expected
+  identifier, found `extern`", pointing at the `use extern` of the `else`: misleading.
+  `@if !WEB { use extern … }` works (`libs/picture`), and so does `libs/wgpu`'s, whose first
+  branch isn't empty. Not narrowed further.
+- [ ] **A closure ending in a call that gives a value fails with no hint about `;`.** `gpu.each`
+  wants `()`, and `sums.add(1, n)` as its last line (it gives the old value) is "expected `()`,
+  found `u32`". `sums.add(1, n);` is fine, which the message could say. This is the "block body
+  takes its return type from its last line" item under "Semicolons optional" again.
+- [ ] **Matching an optional.** `match hit { some(h) => …, none => … }` is "`some(h)` can't match
+  `Hit`" (the value is a `Hit?`): it names `Hit`, not `Hit?`. `let h = hit else …` and `if hit {
+  hit.t }` work, and it's not written anywhere which is meant. Say how to match one, and what
+  the error should say.
+- [ ] **Methods can't be added to a `std` type from a library.** `impl<T> gpu::Image<T> { pub fn
+  save_png … }` in `libs/wgpu` is "cannot add methods to `gpu::Image`" (the message is good: "a
+  trait of your own can still be implemented for it"). The trait works, `wgpu::SavePng`, but
+  its method has to be `pub fn` in the trait to be called as `image.save_png(…)`, or it's "only
+  called through `SavePng`". Is an extension form wanted, a method from a library on a type from
+  `std`, seen wherever that library is used?
+- [ ] **`--profile` instruments every call, C math included.** `example/sponza` makes 2.1 billion
+  calls (the BVH build's `fmaxf`/`fminf` and vector helpers), 7 s of work and about 1 min 50 s of
+  timing them: a window takes two minutes to appear. Skip leaf C functions and what the C
+  compiler would inline, or sample, or start timing at a marked point. I time startup phases
+  with `c::clock()` instead.
