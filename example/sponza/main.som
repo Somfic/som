@@ -382,7 +382,7 @@ struct Paths {
 /// `materials` entry, and what it gives out. The first surface's own glow is left out, for the
 /// picture to add after the filter. Each ray starts `bias` off its surface, and more the further
 /// that is, as a float's steps grow.
-fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, rng: &mut Random) -> Paths {
+fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Paths {
     let dark = linear(0.0, 0.0, 0.0)
     // Nothing there: the sky.
     if g.part == 0 { return Paths { diffuse: SKY, shine: dark } }
@@ -419,13 +419,14 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
     let mut dir = shading
     let mut in_flight = false
     let mut bounce: i32 = 0
-    let mut steps: i32 = 0
-    while bounce < bounces && steps < MOST_STEPS {
-        steps += 1
+    for _ in 0..MOST_STEPS {
+        if bounce >= bounces { break }
         if !in_flight {
             let point = at + normal * lift
             let sun = towards_sun(rng, sun_at)
-            if !inside && shading.dot(sun) > 0.0 && open(scene, materials, ray::Ray::new(point, sun), bias, rng) {
+            // The sun's light through a gap in a cut-out part is only asked about for the first surface, in
+            // a scene that has any: for the rest it's worth little, and costs a trace each.
+            if !inside && shading.dot(sun) > 0.0 && (if cutouts && bounce == 0 { open(scene, materials, ray::Ray::new(point, sun), bias, rng) } else { !scene.blocked(ray::Ray::new(point, sun)) }) {
                 let lit = brdf.lit_by(shading, to_eye, sun)
                 if bounce == 0 {
                     diffuse += lit.matte * SUN_LIGHT
@@ -461,14 +462,16 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
             if shiny { shine += through * SKY } else { diffuse += through * SKY }
             break
         }
-        // A part cut out by a mask has gaps the ray goes on through, as often as it's left out.
+        // A part cut out by a mask has gaps the ray goes on through, as often as it's left out; and
+        // a ray inside a solid that scatters may be scattered before it gets to the surface. Either
+        // way it goes on from where it is, and the rest of this step isn't for it.
         let met = materials.clamped(hit.tag as usize)
-        if met.coverage < 1.0 && rng.next() >= met.coverage {
+        let mut goes_on = false
+        if cutouts && met.coverage < 1.0 && rng.next() >= met.coverage {
             origin = r.at(hit.t) + dir * (bias + 0.0005 * hit.t)
-            in_flight = true
-            continue
+            goes_on = true
         }
-        if inside {
+        if !goes_on && inside {
             if medium.scatters {
                 // Scattered somewhere before the surface, or on to it unscattered.
                 let flown = medium.flight(rng)
@@ -476,25 +479,28 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
                     through *= medium.scattered(flown)
                     origin = r.at(flown)
                     dir = medium.turn(dir, rng)
-                    in_flight = true
-                    continue
+                    goes_on = true
+                } else {
+                    through *= medium.passed(hit.t)
                 }
-                through *= medium.passed(hit.t)
             } else {
                 through *= linear((-medium.extinction.r * hit.t).exp(), (-medium.extinction.g * hit.t).exp(), (-medium.extinction.b * hit.t).exp())
             }
         }
-        normal = hit.normal
-        if normal.dot(r.dir) > 0.0 { normal = -normal }
-        shading = normal
-        to_eye = -r.dir
-        at = r.at(hit.t)
-        lift = bias + 0.0005 * hit.t
-        let found_here = materials.clamped(hit.tag as usize)
-        params = found_here.params
-        brdf = pbr::Brdf::new(params)
-        if shiny { shine += through * found_here.emissive } else { diffuse += through * found_here.emissive }
-        bounce += 1
+        if goes_on {
+            in_flight = true
+        } else {
+            normal = hit.normal
+            if normal.dot(r.dir) > 0.0 { normal = -normal }
+            shading = normal
+            to_eye = -r.dir
+            at = r.at(hit.t)
+            lift = bias + 0.0005 * hit.t
+            params = met.params
+            brdf = pbr::Brdf::new(params)
+            if shiny { shine += through * met.emissive } else { diffuse += through * met.emissive }
+            bounce += 1
+        }
     }
     Paths { diffuse, shine }
 }
@@ -548,6 +554,9 @@ struct Frame {
     camera: gbuffer::Camera,
     sun: Vec3,
     bias: f32,
+    /// Whether any part of the scene shown is cut out by a mask: if none is, a ray never has to be asked
+    /// whether it goes through a gap.
+    cutouts: bool,
     models: List<gbuffer::Model>,
     uploads: List<Uploaded>,
     at: usize,
@@ -716,10 +725,11 @@ impl pipeline::Pass<Frame> for Trace {
         let bias = frame.bias
         let bounces = frame.bounces
         let accumulated = frame.accumulated
+        let cutouts = frame.cutouts
         self.kernel.update(gpu, &mut frame.sums, (p, sum) => {
             let mut rng = Random::new(p.x as u32, p.y as u32, accumulated)
             let seen = surfaces.get(p)
-            let paths = radiance(&on.traced, &on.materials, camera.eye, seen, sun, bias, bounces, &mut rng)
+            let paths = radiance(&on.traced, &on.materials, camera.eye, seen, sun, bias, bounces, cutouts, &mut rng)
             sum.plus(paths.diffuse as Vec3, paths.shine as Vec3, seen.matte() as Vec3, seen.part == 0, MOST_LIGHT)
         })
         frame.accumulated += 1
@@ -1006,6 +1016,7 @@ fn main() {
         camera: first.camera,
         sun: first.sun,
         bias: first.bias,
+        cutouts: model.has_cutouts(),
         models: List::empty(),
         uploads: List::empty(),
         at: 0,
@@ -1066,7 +1077,7 @@ fn main() {
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=6` shows
     // the paths, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
-    // frames, 150 if it isn't said, and quits.
+    // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
     if scene_text {
         let n: i32? = i32::parse(scene_text)
@@ -1135,6 +1146,9 @@ fn main() {
             frame.speed = scene.speed
             frame.sun = scene.sun
             frame.bias = scene.bias
+            let shown_model = frame.models.get(frame.at) else break
+            let any_cutouts = shown_model.has_cutouts()
+            frame.cutouts = any_cutouts
             frame.accumulated = 0
         }
         if gpu.pressed(wgpu::Key::One) { frame.view = LIT }
@@ -1198,7 +1212,12 @@ fn main() {
         shown_frames += 1
         // Asked for, then a few frames more: the first picture saved makes the window's frames
         // copyable, which takes one.
-        if shot && shown_frames == shot_after && wanted == shown_scene { gpu.screenshot(shot) }
+        if shot && shown_frames == shot_after && wanted == shown_scene {
+            gpu.screenshot(shot)
+            // What each pass took on the GPU this frame, for comparing builds.
+            for row in &rows { if row.ran { println("  {row.name}: {row.ms} ms") } }
+            println("  frame: {ms} ms")
+        }
         if shot && shown_frames >= shot_after + 3 { break }
         gpu.present()
     }

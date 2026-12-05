@@ -217,12 +217,85 @@ fn check_cubes(gpu: &mut wgpu::Gpu) -> bool {
     all && near(back[6], vec4(1.0, 1.0, 1.0, 1.0)) && near(back[7], vec4(0.0, 0.0, 0.0, 0.0))
 }
 
+// --- Targets with a depth test, and multisampling.
+
+/// A colour and how far from the camera the triangles are drawn.
+struct Painted {
+    pub colour: Vec4,
+    pub depth: f32,
+}
+
+@vertex
+fn at_depth_of(c: Corner, p: &Painted) -> gpu::Vertex<f32> {
+    gpu::Vertex { position: vec4(c.position, p.depth, 1.0), passed: 0.0 }
+}
+
+@fragment
+fn paint_z(n: f32, p: &Painted) -> Color<Translucent> = rgba(p.colour.x, p.colour.y, p.colour.z, p.colour.w)
+
+/// The first red channel of `target`'s pixels, `size` across and down.
+fn reds(gpu: &mut wgpu::Gpu, target: &wgpu::Target, size: usize) -> [f32; 256] {
+    let colour = target.colour
+    let mut seen: gpu::Image<Vec4> = gpu.image(size, size)
+    gpu.fill(&mut seen, (p) => colour.sample(vec2((p.x as f32 + 0.5) / 16.0, (p.y as f32 + 0.5) / 16.0)) as Vec4)
+    let mut back: [Vec4; 256] = mem::zeroed()
+    gpu.read(&seen, &mut back)
+    let mut out: [f32; 256] = mem::zeroed()
+    for i in 0..256 { out[i] = back[i].x }
+    out
+}
+
+/// How many pixels are neither empty nor full: the edges, which multisampling gives a share.
+fn partial(pixels: &[f32; 256]) -> i32 {
+    let mut count = 0
+    for i in 0..256 {
+        if pixels[i] > 0.15 && pixels[i] < 0.85 { count += 1 }
+    }
+    count
+}
+
+/// A triangle whose slanted edge goes through pixels, drawn with 4 samples a pixel and with 1: only the
+/// first has pixels between, and the targets are drawn to with a depth test, the nearer red hiding
+/// the farther green whichever is drawn first.
+fn check_targets(gpu: &mut wgpu::Gpu) -> bool {
+    let corners = [Corner { position: vec2(-1.0, -1.0) }, Corner { position: vec2(1.0, -1.0) }, Corner { position: vec2(-1.0, 1.0) }]
+    let triangle = gpu.mesh(&corners, &[0, 1, 2])
+    let mut smooth = gpu.target(16, 16, 4, false)
+    let mut jagged = gpu.target(16, 16, 1, false)
+    let mut multisampled = wgpu::Material::new(at_depth_of, paint_z)
+    let mut single = wgpu::Material::new(at_depth_of, paint_z)
+    let white = Painted { colour: vec4(1.0, 1.0, 1.0, 1.0), depth: 0.5 }
+    multisampled.draw_target(gpu, &mut smooth, &triangle, white)
+    let white_again = Painted { colour: vec4(1.0, 1.0, 1.0, 1.0), depth: 0.5 }
+    single.draw_target(gpu, &mut jagged, &triangle, white_again)
+    let with = partial(&reds(gpu, &smooth, 16))
+    let without = partial(&reds(gpu, &jagged, 16))
+    println("  edge pixels: {with} with 4 samples, {without} with 1")
+    // Depth: red nearer drawn first, green farther after: red stays.
+    let everything = quad(gpu, 1.0)
+    let mut layered = gpu.target(16, 16, 1, false)
+    let mut depth_test = wgpu::Material::new(at_depth_of, paint_z)
+    depth_test.draw_target(gpu, &mut layered, &everything, Painted { colour: vec4(1.0, 0.0, 0.0, 1.0), depth: 0.2 })
+    depth_test.draw_target(gpu, &mut layered, &everything, Painted { colour: vec4(0.0, 1.0, 0.0, 1.0), depth: 0.8 })
+    let middle = reds(gpu, &layered, 16)[8 * 16 + 8]
+    println("  nearer red kept: {middle}")
+    with >= 6 && without == 0 && middle > 0.99
+}
+
+/// Whether to run the check called `name`: all of them, unless `ONLY=name` says one.
+fn selected(name: string) -> bool {
+    let only: string? = io::get_env("ONLY")
+    if !only { return true }
+    only.contains(&name)
+}
+
 fn main() {
     let mut gpu = wgpu::Gpu::headless()
     let mut all = true
-    all = report("instancing", check_instancing(&mut gpu)) && all
-    all = report("depth maps", check_depth_maps(&mut gpu)) && all
-    all = report("texture arrays", check_texture_arrays(&mut gpu)) && all
-    all = report("cubes", check_cubes(&mut gpu)) && all
+    if selected("instancing") { all = report("instancing", check_instancing(&mut gpu)) && all }
+    if selected("depth") { all = report("depth maps", check_depth_maps(&mut gpu)) && all }
+    if selected("arrays") { all = report("texture arrays", check_texture_arrays(&mut gpu)) && all }
+    if selected("cubes") { all = report("cubes", check_cubes(&mut gpu)) && all }
+    if selected("targets") { all = report("targets and multisampling", check_targets(&mut gpu)) && all }
     if !all { @fail("a check failed") }
 }

@@ -809,3 +809,33 @@ they may come from that.
 - [ ] **Vertex colours multiply only the base colour's red, green and blue on the surface the camera
   sees:** their alpha isn't used for a mask or blend, and a ray that finds the part further on sees
   the picture's average without them (`gbuffer::Material`).
+
+### Found making the path tracer fast again (2026-12-05)
+
+- [ ] **A `continue` nested in an `if` inside a loop makes the shader fall back to a jump table**
+  (`switch (bb)`), which cost the sponza path tracer 4× (1.2 ms to 4.9 ms). A plain `if … { continue }`,
+  and one next to a `break`, are structured; this isn't:
+  ```som
+  while n < 8 {
+      n += 1
+      if x > 5.0 {
+          if x > 9.0 { x += 1.0; continue }
+          x += 0.5
+      }
+      x += 2.0
+  }
+  ```
+  `structure()` computes the inner branch's merge as the loop's start (its sides meet only where a pass
+  ends), carries on from there, re-enters the loop, and emits `x += 2.0`'s block a second time: "each
+  block once", so `None`. In a `for`, the `continue` goes to the increment block, and the same happens
+  one block further on. Making a branch whose sides meet past the enclosing sequence's stop merge at
+  the stop fixes the `while` case, but broke `loops_left_by_breaks_and_continues`, so it's not in. The
+  tracer sets a flag and wraps the rest of the body in an `else` instead.
+- [ ] **A `--profile` build of the sponza example segfaults when it exits,** so the report never prints
+  (scene 0 and 2; the small scenes print it). It's heap corruption: valgrind showed one cause, a texture
+  released twice (fixed: layers of a texture shared its handle), and nothing else in the program's own C;
+  an AddressSanitizer build is clean, so the rest is probably in the native library's teardown.
+  Whether closing the window by hand does it is still not checked.
+- [ ] **The software ray walk (a GPU without ray queries, or `SOM_RAY_QUERIES=0`) is 20 to 40 times slower
+  than ray queries:** about 42 ms for the trace in the sponza scenes on an RTX 5070 Ti, and a lot more on
+  hardware that's slower at it. Traversal in `std/gpu/ray` is the place to look.

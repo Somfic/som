@@ -833,6 +833,16 @@ impl Model {
         }
     }
 
+    /// Whether any part of it is cut out by a mask: a ray tracer that doesn't have to ask can skip
+    /// what the question costs.
+    pub fn has_cutouts(&self) -> bool {
+        for m in 0..self.materials.len {
+            let material = self.materials.get(m) else continue
+            if material.coverage < 1.0 { return true }
+        }
+        false
+    }
+
     /// Draws the model into `image`, a `Surface` for each pixel, as `camera` sees it, with the
     /// picture moved `jitter` pixels right and down: through somewhere else in each pixel, for
     /// edges that come out smooth once many are averaged. Clears what was there first.

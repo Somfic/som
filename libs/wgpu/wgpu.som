@@ -365,6 +365,9 @@ pub struct Gpu {
     /// For the entries of `views` that are a layer of a depth map, drawn to: the frame, plus one, it
     /// was last drawn in, or 0 if it hasn't been or is to be cleared again.
     layer_stamp: [u64; MAX_LOADED],
+    /// For the entries of `views` that are a view of a layer of a texture held in an entry before it:
+    /// those have no texture of their own to release.
+    layer_view: [bool; MAX_LOADED],
     loaded: usize,
     /// The storage buffers made, each `gpu::Buffer`'s `id` one past its index, and their
     /// sizes in bytes.
@@ -771,6 +774,7 @@ impl Gpu {
             views: zeroed(),
             textures: zeroed(),
             layer_stamp: zeroed(),
+            layer_view: zeroed(),
             loaded: 0,
             buffers: zeroed(),
             buffer_sizes: zeroed(),
@@ -1497,7 +1501,7 @@ impl Gpu {
                 ..WGPUTextureViewDescriptor::INIT
             };
             let view = wgpu_texture_create_view(texture, &one);
-            self.keep_slot(at + 1 + layer, texture, view);
+            self.keep_layer(at + 1 + layer, view);
             // A new texture holds 0, the nearest: cleared to the farthest, which nothing drawn is.
             let encoder = self.encoder();
             let clear = WGPURenderPassDepthStencilAttachment {
@@ -1581,7 +1585,7 @@ impl Gpu {
                     aspect: WGPUTextureAspect::All,
                     ..WGPUTextureViewDescriptor::INIT
                 };
-                self.keep_slot(at + 1 + level * layers as usize + layer, texture, wgpu_texture_create_view(texture, &one));
+                self.keep_layer(at + 1 + level * layers as usize + layer, wgpu_texture_create_view(texture, &one));
             }
         }
         self.loaded = at + slots;
@@ -1659,6 +1663,77 @@ impl Gpu {
         }
     }
 
+    /// A target `width` by `height` for `Material::draw_target` to draw into, with a depth test and `samples`
+    /// samples to a pixel, 4 for multisampling (the edges of triangles smooth) or 1 for none, resolved into
+    /// `colour`, a texture a shader samples, or a kernel reads, once it's drawn. `hdr` makes its pixels 16-bit
+    /// floats that can be light, well over 1, which a tonemap then brings to what a screen shows.
+    pub fn target(&mut self, width: i32, height: i32, samples: u32, hdr: bool) -> Target {
+        let samples: u32 = if samples >= 4 { 4 } else { 1 };
+        let format = if hdr { WGPUTextureFormat::RGBA16Float } else { WGPUTextureFormat::RGBA8Unorm };
+        let size = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 };
+        if self.loaded + 1 > MAX_LOADED {
+            @fail("too many textures");
+        }
+        // What it resolves to, and what's sampled.
+        let resolved = WGPUTextureDescriptor {
+            usage: WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::TextureBinding | WGPUTextureUsage::CopySrc,
+            dimension: WGPUTextureDimension::_2D,
+            size,
+            format,
+            mip_level_count: 1,
+            sample_count: 1,
+            ..WGPUTextureDescriptor::INIT
+        };
+        let texture = wgpu_device_create_texture(self.device, &resolved);
+        let at = self.loaded;
+        let view = wgpu_texture_create_view(texture, &WHOLE_TEXTURE);
+        self.keep_slot(at, texture, view);
+        self.loaded = at + 1;
+        // What's drawn into, if it's multisampled, and the depth, as many samples.
+        let many = WGPUTextureDescriptor {
+            usage: WGPUTextureUsage::RenderAttachment,
+            dimension: WGPUTextureDimension::_2D,
+            size,
+            format,
+            mip_level_count: 1,
+            sample_count: samples,
+            ..WGPUTextureDescriptor::INIT
+        };
+        let multisampled = if samples > 1 { wgpu_texture_create_view(wgpu_device_create_texture(self.device, &many), &WHOLE_TEXTURE) } else { view };
+        let depth = WGPUTextureDescriptor {
+            usage: WGPUTextureUsage::RenderAttachment,
+            dimension: WGPUTextureDimension::_2D,
+            size,
+            format: WGPUTextureFormat::Depth32Float,
+            mip_level_count: 1,
+            sample_count: samples,
+            ..WGPUTextureDescriptor::INIT
+        };
+        let depth_view = wgpu_texture_create_view(wgpu_device_create_texture(self.device, &depth), &WHOLE_TEXTURE);
+        Target {
+            colour: gpu::Texture { id: (at + 1) as u32, width, height },
+            width,
+            height,
+            samples,
+            hdr,
+            resolved: view,
+            multisampled,
+            depth: depth_view,
+            stamp: 0,
+        }
+    }
+
+    /// Place `at` among the textures held: a view of a layer of a texture that's held in a place before, so
+    /// it has no texture of its own to release.
+    fn keep_layer(&mut self, at: usize, view: WGPUTextureViewImpl) {
+        if at >= MAX_LOADED {
+            @fail("too many textures");
+        }
+        self.views[at] = view;
+        self.layer_view[at] = true;
+        self.layer_stamp[at] = 0;
+    }
+
     /// Place `at` among the textures held: `texture`, seen as `view`.
     fn keep_slot(&mut self, at: usize, texture: WGPUTextureImpl, view: WGPUTextureViewImpl) {
         if at >= MAX_LOADED {
@@ -1666,6 +1741,7 @@ impl Gpu {
         }
         self.textures[at] = texture;
         self.views[at] = view;
+        self.layer_view[at] = false;
         self.layer_stamp[at] = 0;
     }
 
@@ -2550,7 +2626,9 @@ impl Drop for Gpu {
         for i in 0..self.views.len {
             if i < self.loaded {
                 wgpu_texture_view_release(self.views[i]);
-                wgpu_texture_release(self.textures[i]);
+                if !self.layer_view[i] {
+                    wgpu_texture_release(self.textures[i]);
+                }
             }
             if i < self.buffer_count {
                 wgpu_buffer_release(self.buffers[i]);
@@ -3404,6 +3482,9 @@ pub struct Material<A, U> {
     /// format of what it's drawn to: with no depth test, and nothing blended, what's drawn written as it is.
     layered: bool,
     layer_format: WGPUTextureFormat,
+    /// Drawn to a `Target`, `draw_target`: with a depth test, and this many samples a pixel.
+    target_depth: bool,
+    samples: u32,
 }
 
 impl<A> Material<A, ()> {
@@ -3427,6 +3508,8 @@ impl<A> Material<A, ()> {
             slope_bias: 0.0,
             layered: false,
             layer_format: WGPUTextureFormat::Undefined,
+            target_depth: false,
+            samples: 1,
         }
     }
 
@@ -3451,6 +3534,8 @@ impl<A> Material<A, ()> {
             slope_bias: 0.0,
             layered: false,
             layer_format: WGPUTextureFormat::Undefined,
+            target_depth: false,
+            samples: 1,
         }
     }
 }
@@ -3476,6 +3561,8 @@ impl<A, U> Material<A, U> {
             slope_bias: 0.0,
             layered: false,
             layer_format: WGPUTextureFormat::Undefined,
+            target_depth: false,
+            samples: 1,
         }
     }
 
@@ -3505,6 +3592,8 @@ impl<A, U> Material<A, U> {
             slope_bias: 0.0,
             layered: false,
             layer_format: WGPUTextureFormat::Undefined,
+            target_depth: false,
+            samples: 1,
         }
     }
 
@@ -3530,6 +3619,8 @@ impl<A, U> Material<A, U> {
             slope_bias: 0.0,
             layered: false,
             layer_format: WGPUTextureFormat::Undefined,
+            target_depth: false,
+            samples: 1,
         }
     }
 
@@ -3545,6 +3636,77 @@ impl<A, U> Material<A, U> {
     /// they're drawn, as a user interface's are: set before the first draw.
     pub fn flat(&mut self) {
         self.flat = true;
+    }
+
+    /// `mesh`'s triangles, with `uniforms`, into `target`: nearer pixels hiding those behind, as on a
+    /// screen, but into a texture a shader reads after. The first draw to a target each frame clears
+    /// it to transparent black and the farthest depth (`Target::clear` clears it for the next); the
+    /// others are drawn over what's there, written as it is, not blended with it. Multisampled, if the
+    /// target is, and resolved. A material is drawn to one kind of target: the same size of sample and format.
+    pub fn draw_target(&mut self, gpu: &mut Gpu, target: &mut Target, mesh: &Mesh<A>, uniforms: U) {
+        self.draw_target_instanced(gpu, target, mesh, uniforms, 1);
+    }
+
+    /// `draw_target`, `instances` times over, as `draw_instanced` draws.
+    pub fn draw_target_instanced(&mut self, gpu: &mut Gpu, target: &mut Target, mesh: &Mesh<A>, uniforms: U, instances: u32) {
+        if self.to_image || self.depth_only {
+            @fail("`draw_target` draws what a material made by `Material::new` or `plain` gives");
+        }
+        if mesh.index_count == 0 || instances == 0 {
+            return;
+        }
+        let format = if target.hdr { WGPUTextureFormat::RGBA16Float } else { WGPUTextureFormat::RGBA8Unorm };
+        let mut packing = Packing::new();
+        let into = &mut packing as *;
+        gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value));
+        if !self.loaded {
+            self.layered = true;
+            self.layer_format = format;
+            self.target_depth = true;
+            self.samples = target.samples;
+            self.load(gpu, &packing);
+        } else if !self.layered || !self.target_depth || self.layer_format != format || self.samples != target.samples {
+            @fail("a material is drawn to one kind of target");
+        }
+        let group = self.bindings.group(gpu, &packing, 0);
+        let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize);
+        let stamp = gpu.frames + 1;
+        let first = target.stamp != stamp;
+        target.stamp = stamp;
+        let encoder = gpu.encoder();
+        let many = target.samples > 1;
+        let attachment = WGPURenderPassColorAttachment {
+            view: if many { target.multisampled } else { target.resolved },
+            resolve_target: if many { target.resolved } else { zeroed() },
+            load_op: if first { WGPULoadOp::Clear } else { WGPULoadOp::Load },
+            store_op: WGPUStoreOp::Store,
+            clear_value: WGPUColor { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+            ..WGPURenderPassColorAttachment::INIT
+        };
+        let depth = WGPURenderPassDepthStencilAttachment {
+            view: target.depth,
+            depth_load_op: if first { WGPULoadOp::Clear } else { WGPULoadOp::Load },
+            depth_store_op: WGPUStoreOp::Store,
+            depth_clear_value: 1.0,
+            ..WGPURenderPassDepthStencilAttachment::INIT
+        };
+        let mut pass_descriptor = WGPURenderPassDescriptor {
+            color_attachment_count: 1,
+            color_attachments: &attachment as *,
+            depth_stencil_attachment: &depth as *,
+            ..WGPURenderPassDescriptor::INIT
+        };
+        let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.fragment.c_str, 0, self.bindings.tallies);
+        wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
+        wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
+        @if PROFILING {
+            wgpu_render_pass_encoder_set_bind_group(pass, 1, self.bindings.tallies_group, 0, &offset);
+        }
+        wgpu_render_pass_encoder_set_vertex_buffer(pass, 0, mesh.vertices, 0, mesh.vertex_bytes);
+        wgpu_render_pass_encoder_set_index_buffer(pass, mesh.indices, WGPUIndexFormat::Uint32, 0, mesh.index_count as u64 * 4);
+        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, instances, 0, 0, 0);
+        wgpu_render_pass_encoder_end(pass);
+        wgpu_render_pass_encoder_release(pass);
     }
 
     /// `mesh`'s triangles, with `uniforms`, into layer `layer` at mipmap level `level` of `array`: the
@@ -3877,7 +4039,8 @@ impl<A, U> Material<A, U> {
         };
         let fragment_state: * = if self.depth_only { null() } else { &fragment as * };
         // No depth buffer for what's drawn to a layer.
-        let depth_state: * = if self.layered { null() } else { &depth as * };
+        let depth_state: * = if self.layered && !self.target_depth { null() } else { &depth as * };
+        let multisample = WGPUMultisampleState { count: self.samples, ..WGPUMultisampleState::INIT };
         let d = WGPURenderPipelineDescriptor {
             label: label(if self.depth_only { self.vertex.c_str } else { self.fragment.c_str }),
             layout: self.bindings.pipeline_layout,
@@ -3890,6 +4053,7 @@ impl<A, U> Material<A, U> {
             },
             primitive: TRIANGLES,
             depth_stencil: depth_state,
+            multisample,
             fragment: fragment_state,
             ..WGPURenderPipelineDescriptor::INIT
         };
@@ -4046,6 +4210,30 @@ fn resolve_source(outputs: &Array<Output, MOST_TARGETS>, words: usize) -> string
     }
     wgsl += "}}\n";
     wgsl
+}
+
+/// Somewhere `Material::draw_target` draws to, with a depth test: made by `Gpu::target`, and read
+/// through `colour`, once resolved, like any texture. `samples` is 4 for multisampling.
+pub struct Target {
+    /// What's drawn, one sample a pixel: a texture a shader samples.
+    pub colour: gpu::Texture,
+    pub width: i32,
+    pub height: i32,
+    pub samples: u32,
+    pub hdr: bool,
+    resolved: WGPUTextureViewImpl,
+    multisampled: WGPUTextureViewImpl,
+    depth: WGPUTextureViewImpl,
+    /// The frame, plus one, it was last drawn in: the first draw in a frame clears it.
+    stamp: u64,
+}
+
+impl Target {
+    /// Clears it with the next draw to it, though it's been drawn to this frame: for a target drawn again
+    /// without a frame between, which is what a window's `frame` starts.
+    pub fn clear(&mut self) {
+        self.stamp = 0;
+    }
 }
 
 /// A picture loaded from a file, as a texture: it, and its average colour in linear light.
