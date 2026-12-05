@@ -131,9 +131,12 @@ impl Exposure {
 /// multiply noise without end.
 @const LEAST_ALBEDO: f32 = 0.02
 
-/// How many times brighter than the pixels round it a pixel may be, before it's taken for a
-/// firefly and made no brighter.
-@const FIREFLY: f32 = 3.0
+/// How many standard deviations of the pixels round it a pixel may be brighter than they are,
+/// before it's taken for a firefly and made no brighter.
+@const FIREFLY: f32 = 6.0
+
+/// The noise a pixel is allowed is `1 + FEW_PATHS / paths` times what its paths say.
+@const FEW_PATHS: f32 = 64.0
 
 /// Fewer paths than this and how noisy a pixel is can't be told from its own paths: it's told
 /// from those of the pixels round it.
@@ -199,6 +202,102 @@ impl Summed {
     }
 }
 
+/// How much two surfaces' directions have to agree for one to be the other a frame on: the dot
+/// product of their normals.
+@const SAME_WAY: f32 = 0.9
+
+/// How far a surface may be from the plane of the one it's taken for, as a fraction of how far
+/// it is from the camera: it's the same surface, so it hardly is at all.
+@const SAME_PLANE: f32 = 0.003
+
+/// And as a fraction of how far apart the two are: the normal they have isn't the surface's own,
+/// but smoothed between the corners of a triangle, so on a round column it leans off the way the
+/// surface goes by as much as the corners' normals differ.
+@const SAME_SLOPE: f32 = 0.35
+
+/// Whether pixel `q` of `last` is where the surface `here`, `depth` from the camera, was a frame
+/// before: a surface the same way round and in the same plane.
+fn same_surface(last: &gpu::Image<gbuffer::Surface>, here: gbuffer::Surface, q: Vec2i, depth: f32) -> bool {
+    let there = last.get(q)
+    if there.part == 0 { return false }
+    let normal = there.normal.normalized
+    let apart = here.position - there.position
+    here.normal.normalized.dot(normal) > SAME_WAY && normal.dot(apart).abs() < SAME_PLANE * depth + SAME_SLOPE * apart.length + 0.0001
+}
+
+/// The sums for the surface `here`, a pixel `p` of a picture the camera `from` took a frame before:
+/// what `history` holds where that surface was then, the four pixels nearest to the place shared
+/// out by how near, those among them that `last` (what each of those pixels saw) says are still the
+/// same surface, the same way round and in the same plane. Where none is, there are none: paths
+/// aren't lost when the camera moves, only where a surface comes out from behind another, or into
+/// the picture. At the edge of one, the pixels that are of the surface are the ones taken from, so
+/// that which of them the place falls on doesn't change from one frame to the next. No more than
+/// `most` paths' worth are kept, so what changes since (the light, which isn't right for long
+/// where the camera has moved) is taken in in a few frames. `last` and `history` are the pictures'
+/// size then: when that isn't this one's, there is nothing to take from.
+///
+/// With `still`, the camera hasn't moved, so a pixel is what it was: the pixel itself is taken,
+/// whole, without asking. Taking a mix of four, as a camera that has moved needs, would blur what
+/// was summed a little more each frame. And with the camera moved, the albedo isn't carried over, only
+/// the irradiance: the surface's own is as sharp as its texture, and a mix of four would not be.
+pub fn reprojected(history: &gpu::Image<Summed>, last: &gpu::Image<gbuffer::Surface>, from: gbuffer::Camera, here: gbuffer::Surface, p: Vec2i, most: f32, still: bool) -> Summed {
+    let width = last.width as f32
+    let height = last.height as f32
+    let mut light = vec4(0.0, 0.0, 0.0, 0.0)
+    let mut detail = vec4(0.0, 0.0, 0.0, 0.0)
+    let mut weight: f32 = 0.0
+    if still {
+        // Nothing has moved, so the pixel is what it was, and it only looks through somewhere else
+        // in it. At an edge that's a surface one frame and another the next, and the sum of both
+        // is the edge smoothed: asking whether it's the same would start it again each time.
+        let s = history.get(p)
+        light = s.light
+        detail = s.detail
+        weight = 1.0
+    } else if here.part == 0 {
+        // The sky is where it was, if it was the sky.
+        if last.get(p).part != 0 { return Summed::zero() }
+        let s = history.get(p)
+        light = s.light
+        detail = s.detail
+        weight = 1.0
+    } else {
+        let c = from.project(here.position, width, height)
+        if !(c.z > 0.0 && c.x >= 0.0 && c.y >= 0.0 && c.x < width && c.y < height) { return Summed::zero() }
+        // Pixel centres are at a half; the place is between four of them.
+        let fx = c.x - 0.5
+        let fy = c.y - 0.5
+        let ix = fx.floor()
+        let iy = fy.floor()
+        let ax = fx - ix
+        let ay = fy - iy
+        for dy in 0..2 {
+            for dx in 0..2 {
+                let q = vec2i(ix as i32 + dx, iy as i32 + dy)
+                let w = (if dx == 0 { 1.0 - ax } else { ax }) * (if dy == 0 { 1.0 - ay } else { ay })
+                if w > 0.0 && same_surface(last, here, q, c.z) {
+                    let s = history.get(q)
+                    if s.light.w > 0.0 {
+                        light = light + s.light * w
+                        detail = detail + s.detail * w
+                        weight = weight + w
+                    }
+                }
+            }
+        }
+    }
+    if !(weight > 0.001) { return Summed::zero() }
+    let n = light.w / weight
+    let kept = if n > most { most / n } else { 1.0 }
+    let scale = kept / weight
+    let carried = Summed { light: light * scale, detail: detail * scale }
+    if still || here.part == 0 { return carried }
+    // The surface's own albedo, as many times as there are paths.
+    let a = (here.albedo as Vec3).max(LEAST_ALBEDO)
+    let n = carried.light.w
+    Summed { light: carried.light, detail: vec4(a.x * n, a.y * n, a.z * n, carried.detail.w) }
+}
+
 /// The light of pixel `s` as it is: the average irradiance times the average albedo, which is the
 /// average of the paths' light. Opaque, its fourth number 1.
 pub fn lit(s: Summed) -> Vec4 {
@@ -244,13 +343,19 @@ fn prepared(light: &gpu::Image<Summed>, p: Vec2i) -> Vec4 {
     // allow, or the filter would copy it, at each step, into a lattice of dots.
     let own = brightness(own_light)
     let others = (sum - own) / 24.0
-    let limit = FIREFLY * others + 0.05
+    let spread = ((squares - own * own) / 24.0 - others * others).max(0.0).sqrt()
+    let limit = others + FIREFLY * spread + 0.05
     let middle = if own > limit { own_light * (limit / own) } else { own_light }
+    // Too few paths and what they say of how noisy the light is can't be trusted: it may be
+    // dark only because none has found light yet, and a pixel that did would be taken for an
+    // edge, and the filter would take its neighbours' darkness, not its light. So the noise is
+    // allowed to be more, the fewer there are.
+    let few = 1.0 + FEW_PATHS / s.count().max(1.0)
     if s.count() >= ENOUGH_PATHS {
-        return vec4(middle.x, middle.y, middle.z, variance / 25.0)
+        return vec4(middle.x, middle.y, middle.z, variance / 25.0 * few * few)
     }
     let mean = sum / 25.0
-    vec4(middle.x, middle.y, middle.z, (squares / 25.0 - mean * mean).max(0.0))
+    vec4(middle.x, middle.y, middle.z, (squares / 25.0 - mean * mean).max(0.0) * few * few)
 }
 
 /// Pixel `p` with the pixels round it, `step` apart, in five rows of five, shared between them

@@ -58,6 +58,19 @@ impl Camera {
 
     /// The ray through `p`, from -1 to 1 up the picture and as far across as keeps it square.
     pub fn ray(&self, p: Vec2) -> ray::Ray = ray::Ray::new(.eye, (.forward * FOCAL + .right * p.x + .up * p.y).normalized)
+
+    /// Where `position` is in this camera's picture of `width` by `height` pixels, which `ray` is
+    /// the way back from: across and down from the top left, in pixels (the pixel a point is in is
+    /// its whole number below), and how far ahead of the eye it is. Not in front of it, if that
+    /// isn't more than 0, and then the first two numbers mean nothing.
+    pub fn project(&self, position: Vec3, width: f32, height: f32) -> Vec3 {
+        let d = position - .eye
+        let ahead = d.dot(.forward)
+        let scale = FOCAL / ahead
+        let across = d.dot(.right) * scale
+        let up = d.dot(.up) * scale
+        vec3((across * height / width + 1.0) * 0.5 * width, (1.0 - up) * 0.5 * height, ahead)
+    }
 }
 
 /// What the G-buffer holds for each pixel: where the nearest surface is, which way it faces,

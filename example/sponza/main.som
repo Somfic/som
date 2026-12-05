@@ -1,4 +1,5 @@
 use som::io
+use som::mem
 use som::gpu
 use som::gpu::ray
 use wgpu from "../../libs/wgpu"
@@ -20,6 +21,10 @@ use pipeline from "../../libs/pipeline"
 // mouse to the camera, which W, A, S and D then fly (Space up, Shift down, Control faster), the
 // paths starting again with each move. P saves what's on the screen, the text too, as the scene's
 // name and `.png`.
+//
+// Moving the camera keeps the paths: each pixel starts its sum from where its surface was a frame
+// before (`post::reprojected`), the pixels of it that are still that surface, so what's been seen
+// isn't lost, only what's come out from behind something. The denoiser smooths the rest.
 //
 // Path traced, sunlight bounces around the scene, lighting what it doesn't reach directly; where
 // no light does, the sky does. Each frame a kernel follows a path on from what every pixel sees,
@@ -100,6 +105,12 @@ fn scenes() -> List<Scene> {
     })
     all
 }
+
+/// How many paths' worth of light a pixel keeps from the frame before when the camera has moved:
+/// the light there is the same, but what's seen is moved, and the further back it's taken from the
+/// more of it is for somewhere else. And when it hasn't: as many as it can.
+@const HISTORY_MOVING: f32 = 32.0
+@const HISTORY_STILL: f32 = 100000.0
 
 /// How far the camera turns for each point the mouse moves, in radians.
 @const MOUSE_TURN: f32 = 0.0025
@@ -364,6 +375,16 @@ struct Frame {
     surfaces: gpu::Image<gbuffer::Surface>,
     picture: gpu::Image<Vec4>,
     sums: gpu::Image<post::Summed>,
+    /// What the frame before had of the first and the last: where its camera was, and whether this
+    /// frame's has moved since. Paths are kept through that, from where each surface was.
+    last_surfaces: gpu::Image<gbuffer::Surface>,
+    /// What each pixel sees from its middle, for the denoiser to go by: `surfaces` is seen from
+    /// somewhere else in each pixel each frame, so a pixel at an edge is one surface and then
+    /// the other, and the light the denoiser took from round it would change with it.
+    guide: gpu::Image<gbuffer::Surface>,
+    history: gpu::Image<post::Summed>,
+    last_camera: gbuffer::Camera,
+    moved: bool,
     denoise: bool,
     denoised: gpu::Image<Vec4>,
     exposure: post::Exposure,
@@ -381,11 +402,19 @@ impl pipeline::Pass<Frame> for Prepare {
         if frame.view == PATHS && frame.previous != PATHS { frame.accumulated = 0 }
         frame.previous = frame.view
         if frame.view == PATHS {
+            // This frame's pictures are the ones from two frames before, drawn over; what was
+            // drawn is what `Reproject` takes from.
+            mem::swap(&mut frame.surfaces, &mut frame.last_surfaces)
+            mem::swap(&mut frame.sums, &mut frame.history)
+            gpu.fit_points(&mut frame.guide)
             let fitted = gpu.fit_points(&mut frame.surfaces)
             let sized = gpu.fit_points(&mut frame.sums)
             gpu.fit_points(&mut frame.picture)
             if sized || fitted { frame.accumulated = 0 }
-            frame.jitter = vec2(halton(frame.accumulated + 1, 2) - 0.5, halton(frame.accumulated + 1, 3) - 0.5)
+            // A picture that is moving has nothing to smooth its edges over: the paths are carried on
+            // through the move, but a surface that is the one side one frame and the other the next
+            // only flickers. So it looks through the middle of each pixel.
+            frame.jitter = if frame.moved { vec2(0.0, 0.0) } else { vec2(halton(frame.accumulated + 1, 2) - 0.5, halton(frame.accumulated + 1, 3) - 0.5) }
         } else {
             gpu.fit(&mut frame.surfaces)
             gpu.fit(&mut frame.picture)
@@ -404,6 +433,7 @@ impl pipeline::Pass<Frame> for Raster {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.models.get_mut(frame.at) else return
         model.draw(gpu, &mut frame.surfaces, frame.camera, frame.jitter)
+        if frame.view == PATHS { model.draw(gpu, &mut frame.guide, frame.camera, vec2(0.0, 0.0)) }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = gpu.draw_ms(&frame.surfaces)
 }
@@ -414,8 +444,38 @@ struct Pack {}
 impl pipeline::Pass<Frame> for Pack {
     fn name(&self) -> string = string::from("pack")
     fn runs(&self, frame: &Frame) -> bool = true
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) = gpu.pack(&frame.surfaces)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        gpu.pack(&frame.surfaces)
+        if frame.view == PATHS { gpu.pack(&frame.guide) }
+    }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = gpu.pack_ms(&frame.surfaces)
+}
+
+/// Starts each pixel's sum from what the frame before had for the same surface, so that the paths
+/// aren't lost when the camera moves; from nothing, where the paths start again.
+struct Reproject {
+    kernel: wgpu::Kernel<post::Summed>,
+}
+
+impl pipeline::Pass<Frame> for Reproject {
+    fn name(&self) -> string = string::from("reproject")
+    fn runs(&self, frame: &Frame) -> bool = frame.view == PATHS
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let surfaces = &frame.surfaces
+        let last = &frame.last_surfaces
+        let history = &frame.history
+        let from = frame.last_camera
+        let most = if frame.moved { HISTORY_MOVING } else { HISTORY_STILL }
+        let fresh = frame.accumulated == 0
+        let still = !frame.moved
+        self.kernel.fill(gpu, &mut frame.sums, (p) => {
+            if fresh { return post::Summed::zero() }
+            post::reprojected(&*history, &*last, from, surfaces.get(p), p, most, still)
+        })
+        frame.last_camera = frame.camera
+        frame.moved = false
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }
 
 /// Works out the light of each pixel, once: lit, or one of the G-buffer's own channels.
@@ -457,8 +517,7 @@ impl pipeline::Pass<Frame> for Trace {
             let mut rng = Random::new(p.x as u32, p.y as u32, accumulated)
             let seen = surfaces.get(p)
             let light = radiance(&on.traced, &on.colours, camera.eye, seen, sun, bias, bounces, &mut rng)
-            let before = if accumulated == 0 { post::Summed::zero() } else { sum }
-            before.plus(light as Vec3, seen.albedo as Vec3, seen.part == 0, MOST_LIGHT)
+            sum.plus(light as Vec3, seen.albedo as Vec3, seen.part == 0, MOST_LIGHT)
         })
         frame.accumulated += 1
     }
@@ -474,7 +533,7 @@ impl pipeline::Pass<Frame> for Denoise {
     fn name(&self) -> string = string::from("denoise")
     fn runs(&self, frame: &Frame) -> bool = frame.view == PATHS && frame.denoise
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        self.denoiser.run(gpu, &frame.sums, &frame.surfaces, frame.camera, &mut frame.denoised)
+        self.denoiser.run(gpu, &frame.sums, &frame.guide, frame.camera, &mut frame.denoised)
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.denoiser.time_ms(gpu)
 }
@@ -616,6 +675,11 @@ fn main() {
         accumulated: 0,
         jitter: vec2(0.0, 0.0),
         previous: LIT,
+        last_surfaces: gpu.image(1, 1),
+        guide: gpu.image(1, 1),
+        history: gpu.image(1, 1),
+        last_camera: first.camera,
+        moved: false,
         heading: heading(first.camera),
         speed: first.speed,
         flying: false,
@@ -642,6 +706,7 @@ fn main() {
     passes.add(Prepare {})
     passes.add(Raster {})
     passes.add(Pack {})
+    passes.add(Reproject { kernel: wgpu::Kernel::empty() })
     passes.add(Shade { kernel: wgpu::Kernel::empty() })
     passes.add(Trace { kernel: wgpu::Kernel::empty() })
     passes.add(Denoise { denoiser: post::Denoiser::new(&mut gpu) })
@@ -742,7 +807,7 @@ fn main() {
                 let went = flown(frame.camera, frame.heading, turned, by)
                 frame.camera = went.camera
                 frame.heading = went.heading
-                frame.accumulated = 0
+                frame.moved = true
             }
         }
         passes.run(&mut gpu, &mut frame)
