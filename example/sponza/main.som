@@ -46,6 +46,8 @@ use extern "cui" from "cui/cui.h"
 /// arrows change it, from 1 to `MOST_BOUNCES`.
 @const BOUNCES: i32 = 4
 @const MOST_BOUNCES: i32 = 12
+/// How many steps a path takes at most, the turns inside a solid that scatters counted too.
+@const MOST_STEPS: i32 = 96
 /// The brightest a path's irradiance may be when it's summed: about twice what the sun and sky
 /// light a surface facing both with. Brighter is a firefly, which the denoiser would spread.
 @const MOST_LIGHT: f32 = 4.0
@@ -156,7 +158,7 @@ fn scenes() -> List<Scene> {
     all.push(pbr_test(string::from("specular"), string::from("CompareSpecular"), vec3(0.0, 0.0, 0.0), 1.5))
     all.push(pbr_test(string::from("transmission"), string::from("CompareTransmission"), vec3(0.0, 0.0, 0.0), 1.9))
     all.push(pbr_test(string::from("volume"), string::from("CompareVolume"), vec3(0.0, 0.0, 0.0), 1.9))
-    all.push(pbr_test(string::from("scatter"), string::from("ScatterTest"), vec3(1.46, -1.57, 0.0), 3.8))
+    all.push(pbr_test(string::from("scatter"), string::from("ScatterTest"), vec3(1.46, -1.57, 0.0), 5.5))
     all
 }
 
@@ -372,48 +374,73 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
     let mut shine = dark
     // Whether the first bounce went by a shine.
     let mut shiny = false
-    // Whether the path is inside a solid, what that takes of each colour for each unit of
-    // distance, and which colour a dispersed path is.
+    // Whether the path is inside a solid, what's inside it, and which colour a dispersed path is.
     let mut inside = false
-    let mut absorbing = dark
+    let mut medium = pbr::Medium::of(params)
     let mut channel: i32 = -1
-    for bounce in 0..bounces {
-        let point = at + normal * lift
-        let sun = towards_sun(rng, sun_at)
-        if !inside && shading.dot(sun) > 0.0 && !scene.blocked(ray::Ray::new(point, sun)) {
-            let lit = brdf.lit_by(shading, to_eye, sun)
-            if bounce == 0 {
-                diffuse += lit.matte * SUN_LIGHT
-                shine += lit.shine * SUN_LIGHT
-            } else if shiny {
-                shine += through * lit.total() * SUN_LIGHT
-            } else {
-                diffuse += through * lit.total() * SUN_LIGHT
+    // Where the ray goes on from and which way. A bounce is a surface met; a scatter inside a solid
+    // isn't one, and has a count of its own, as a dense medium turns a path a great many times.
+    let mut origin = at
+    let mut dir = shading
+    let mut scattered_here = false
+    let mut bounce: i32 = 0
+    let mut steps: i32 = 0
+    while bounce < bounces && steps < MOST_STEPS {
+        steps += 1
+        if !scattered_here {
+            let point = at + normal * lift
+            let sun = towards_sun(rng, sun_at)
+            if !inside && shading.dot(sun) > 0.0 && !scene.blocked(ray::Ray::new(point, sun)) {
+                let lit = brdf.lit_by(shading, to_eye, sun)
+                if bounce == 0 {
+                    diffuse += lit.matte * SUN_LIGHT
+                    shine += lit.shine * SUN_LIGHT
+                } else if shiny {
+                    shine += through * lit.total() * SUN_LIGHT
+                } else {
+                    diffuse += through * lit.total() * SUN_LIGHT
+                }
             }
+            if bounce + 1 == bounces { break }
+            let next = if inside { brdf.interface(shading, to_eye, channel, rng) } else { brdf.sample(shading, to_eye, channel, rng) }
+            through *= next.weight
+            if bounce == 0 { shiny = next.shine }
+            channel = next.channel
+            if next.weight.r + next.weight.g + next.weight.b <= 0.0 { break }
+            // Going through ends on the other side of the surface, and anything else on this one.
+            let toward = normal.dot(next.dir)
+            if next.through && toward >= 0.0 { break }
+            if !next.through && toward <= 0.0 { break }
+            if next.enters {
+                inside = true
+                medium = pbr::Medium::of(params)
+            } else if next.through {
+                inside = false
+            }
+            origin = if next.through { at - normal * lift } else { point }
+            dir = next.dir
         }
-        if bounce + 1 == bounces { break }
-        let next = if inside { brdf.interface(shading, to_eye, channel, rng) } else { brdf.sample(shading, to_eye, channel, rng) }
-        through *= next.weight
-        if bounce == 0 { shiny = next.shine }
-        channel = next.channel
-        if next.weight.r + next.weight.g + next.weight.b <= 0.0 { break }
-        // Going through ends on the other side of the surface, and anything else on this one.
-        let toward = normal.dot(next.dir)
-        if next.through && toward >= 0.0 { break }
-        if !next.through && toward <= 0.0 { break }
-        if next.enters {
-            inside = true
-            absorbing = params.absorption()
-        } else if next.through {
-            inside = false
-        }
-        let r = ray::Ray::new(if next.through { at - normal * lift } else { point }, next.dir)
+        scattered_here = false
+        let r = ray::Ray::new(origin, dir)
         let hit = scene.trace(r) else {
             if shiny { shine += through * SKY } else { diffuse += through * SKY }
             break
         }
         if inside {
-            through *= linear((-absorbing.r * hit.t).exp(), (-absorbing.g * hit.t).exp(), (-absorbing.b * hit.t).exp())
+            if medium.scatters {
+                // Scattered somewhere before the surface, or on to it unscattered.
+                let flown = medium.flight(rng)
+                if flown < hit.t {
+                    through *= medium.scattered(flown)
+                    origin = r.at(flown)
+                    dir = medium.turn(dir, rng)
+                    scattered_here = true
+                    continue
+                }
+                through *= medium.passed(hit.t)
+            } else {
+                through *= linear((-medium.extinction.r * hit.t).exp(), (-medium.extinction.g * hit.t).exp(), (-medium.extinction.b * hit.t).exp())
+            }
         }
         normal = hit.normal
         if normal.dot(r.dir) > 0.0 { normal = -normal }
@@ -425,6 +452,7 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
         params = found_here.params
         brdf = pbr::Brdf::new(params)
         if shiny { shine += through * found_here.emissive } else { diffuse += through * found_here.emissive }
+        bounce += 1
     }
     Paths { diffuse, shine }
 }

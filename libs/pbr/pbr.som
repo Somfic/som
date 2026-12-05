@@ -26,7 +26,9 @@
 //! where the light that can't leave is reflected. A `dispersion` spreads the `ior` over red, green
 //! and blue: a path that refracts picks one, and weighs three times as much. Anisotropy stretches the
 //! shine's highlight along a direction the caller gives (`with_tangent`), as brushed metal does:
-//! the width of the lobe along it is wider than across.
+//! the width of the lobe along it is wider than across. Scatter makes what goes through a surface
+//! scatter: a thin sheet sends it on in a cone about straight on, in the colour the scatter says, and
+//! a solid has a `Medium` inside it, where a path goes on a free distance and then turns.
 
 /// The least width the lobe has: a mirror has none, and a lobe of none can't be sampled.
 @const LEAST_ALPHA: f32 = 0.002
@@ -81,6 +83,12 @@ pub struct Params {
     /// How much the shine is stretched along a direction, 0 to 1, which only a `Brdf` given one
     /// (`with_tangent`) uses.
     pub anisotropy: f32,
+    /// What scatters what goes through: how much (0 to 1, none at 0), the colour it comes out as
+    /// after scattering many times, which replaces the base colour's for what goes through, and how
+    /// far forward (-1 to 1) each scatter sends it.
+    pub scatter_strength: f32,
+    pub scatter_color: Color<ColorSpace::Linear>,
+    pub scatter_anisotropy: f32,
 }
 
 impl Copy for Params {}
@@ -111,6 +119,9 @@ impl Params {
             attenuation_distance: 1000000000000000000000000000000.0,
             dispersion: 0.0,
             anisotropy: 0.0,
+            scatter_strength: 0.0,
+            scatter_color: linear(1.0, 1.0, 1.0),
+            scatter_anisotropy: 0.0,
         }
     }
 }
@@ -181,6 +192,10 @@ pub struct Brdf {
     /// How much the lobe is stretched, and along which way (a length of 0 for none given).
     pub aniso: f32,
     pub tangent: Vec3,
+    /// What what goes through comes out as, and how it's scattered.
+    pub through_tint: Color<ColorSpace::Linear>,
+    pub scatter_strength: f32,
+    pub scatter_anisotropy: f32,
 }
 
 impl Copy for Bounce {}
@@ -206,6 +221,13 @@ impl Brdf {
             dispersion: p.dispersion.max(0.0),
             aniso: p.anisotropy.clamp(0.0, 1.0),
             tangent: vec3(0.0, 0.0, 0.0),
+            through_tint: if p.volume_thickness > 0.0 || p.scatter_strength <= 0.0 {
+                p.albedo * (1.0 - metal)
+            } else {
+                (p.albedo + (p.scatter_color - p.albedo) * p.scatter_strength.clamp(0.0, 1.0)) * (1.0 - metal)
+            },
+            scatter_strength: p.scatter_strength.clamp(0.0, 1.0),
+            scatter_anisotropy: p.scatter_anisotropy.clamp(-0.9999, 0.9999),
             f0: dielectric * (1.0 - metal) + p.albedo * metal,
             f90: p.specular * (1.0 - metal) + metal,
             alpha: (rough * rough).max(LEAST_ALPHA),
@@ -333,9 +355,10 @@ impl Brdf {
             // What isn't reflected is let through by `transmission` of it, and the rest is spread
             // about the normal, as a matte surface does. Either keeps the dielectric colour: the
             // share cancels against how often it's picked.
-            let kept = (.dielectric * (linear(1.0, 1.0, 1.0) - .fresnel(cos_v))) * (under / ((1.0 - shines) * rest))
+            let share = (linear(1.0, 1.0, 1.0) - .fresnel(cos_v)) * (under / ((1.0 - shines) * rest))
+            let kept = .dielectric * share
             if .transmission > 0.0 && rng.next() < .transmission {
-                return .transmit(n, v, kept, channel, rng)
+                return .transmit(n, v, .through_tint * share, channel, rng)
             }
             let dir = (n + rng.direction()).normalized
             return Bounce { dir, weight: kept, shine: false, through: false, enters: false, channel }
@@ -364,7 +387,10 @@ impl Brdf {
     fn transmit(&self, n: Vec3, v: Vec3, kept: Color<ColorSpace::Linear>, channel: i32, rng: &mut Random) -> Bounce {
         let black = linear(0.0, 0.0, 0.0)
         if !.solid {
-            return Bounce { dir: -v, weight: kept, shine: true, through: true, enters: false, channel }
+            // A scattering sheet sends it on turned, in a cone about straight on.
+            let straight = if .scatter_strength > 0.0 && rng.next() < .scatter_strength { turned(-v, .scatter_anisotropy, rng) } else { -v }
+            if n.dot(straight) >= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: true, enters: false, channel } }
+            return Bounce { dir: straight, weight: kept, shine: true, through: true, enters: false, channel }
         }
         let mut colour = channel
         let mut weight = kept
@@ -398,6 +424,87 @@ impl Brdf {
         if bent.w < 0.5 || n.dot(bent.xyz) >= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: true, enters: false, channel } }
         Bounce { dir: bent.xyz, weight: white, shine: true, through: true, enters: false, channel }
     }
+}
+
+/// What a path goes through inside a solid that scatters: lengths it goes straight for, and the
+/// turns between.
+pub struct Medium {
+    /// How much light is lost to absorbing and to scattering together, of each colour, for each
+    /// unit of distance.
+    pub extinction: Color<ColorSpace::Linear>,
+    /// How much of what's lost to either is scattered, not absorbed, of each colour.
+    pub albedo: Color<ColorSpace::Linear>,
+    /// How far forward each scatter sends light.
+    pub anisotropy: f32,
+    /// The mean of `extinction`, which lengths are picked by.
+    pub mean: f32,
+    /// Whether it scatters at all: it takes light and has some strength.
+    pub scatters: bool,
+}
+
+impl Copy for Medium {}
+
+impl Medium {
+    /// The medium inside the solid `p` says. A material's attenuation is how much it loses: all
+    /// of it to absorbing unless it scatters, in which case part of it to that, as much as the
+    /// colour the scatters add up to says.
+    pub fn of(p: Params) -> Medium {
+        let extinction = p.absorption()
+        let mean = (extinction.r + extinction.g + extinction.b) / 3.0
+        let strength = p.scatter_strength.clamp(0.0, 1.0)
+        Medium {
+            extinction,
+            albedo: linear(albedo_of(p.scatter_color.r) * strength, albedo_of(p.scatter_color.g) * strength, albedo_of(p.scatter_color.b) * strength),
+            anisotropy: p.scatter_anisotropy.clamp(-0.9999, 0.9999),
+            mean,
+            scatters: strength > 0.0 && mean > 0.00001,
+        }
+    }
+
+    /// How far a path goes before it's scattered: picked as if every colour lost light at the mean
+    /// rate, which `scattered` and `passed` make up for.
+    pub fn flight(&self, rng: &mut Random) -> f32 = -(1.0 - rng.next()).ln() / .mean;
+
+    /// How much of its light a path keeps, of each colour, if it's scattered after `s`.
+    pub fn scattered(&self, s: f32) -> Color<ColorSpace::Linear> {
+        let rate = (-.mean * s).exp() * .mean
+        linear(.albedo.r * .extinction.r * (-.extinction.r * s).exp() / rate, .albedo.g * .extinction.g * (-.extinction.g * s).exp() / rate, .albedo.b * .extinction.b * (-.extinction.b * s).exp() / rate)
+    }
+
+    /// How much it keeps, of each colour, if it goes `t` and isn't scattered.
+    pub fn passed(&self, t: f32) -> Color<ColorSpace::Linear> {
+        let rate = (-.mean * t).exp()
+        linear((-.extinction.r * t).exp() / rate, (-.extinction.g * t).exp() / rate, (-.extinction.b * t).exp() / rate)
+    }
+
+    /// The way a path going `dir` goes on after a scatter.
+    pub fn turn(&self, dir: Vec3, rng: &mut Random) -> Vec3 = turned(dir, .anisotropy, rng);
+}
+
+/// The single-scatter albedo of a medium that, scattered in many times, comes out the colour `c`
+/// (0 to 1): van de Hulst's, as it's usually inverted.
+fn albedo_of(c: f32) -> f32 {
+    let x = c.clamp(0.0, 1.0)
+    let root = (9.59217 + 41.6808 * x + 17.7126 * x * x).sqrt()
+    let k = 4.09712 + 4.20863 * x - root
+    (1.0 - k * k).clamp(0.0, 1.0)
+}
+
+/// `dir` turned by a Henyey-Greenstein scatter of `g`: 0 any way, towards 1 on in much the way it
+/// was going, towards -1 back.
+fn turned(dir: Vec3, g: f32, rng: &mut Random) -> Vec3 {
+    let u = rng.next()
+    let cos = if g.abs() < 0.001 {
+        1.0 - 2.0 * u
+    } else {
+        let squared = (1.0 - g * g) / (1.0 - g + 2.0 * g * u)
+        ((1.0 + g * g - squared * squared) / (2.0 * g)).clamp(-1.0, 1.0)
+    }
+    let sin = (1.0 - cos * cos).max(0.0).sqrt()
+    let angle = 2.0 * f32::PI * rng.next()
+    let t = any_tangent(dir)
+    let b = dir.cross(t)
+    t * (sin * angle.cos()) + b * (sin * angle.sin()) + dir * cos
 }
 
 /// The way `incoming` bends going through a surface facing `n` (against it) from a medium to one

@@ -792,3 +792,9 @@ they may come from that.
 - [ ] **Method names can't be type keywords** (`fn u64`, `fn bool` don't parse).
 - [ ] **A pure helper called with constant text triggers the "could be computed during compilation"
   hint,** even where the call is the point of the test.
+
+### Found adding scatter to the renderer (2026-12-05)
+
+- [ ] **A draw now binds 17 textures,** over WebGPU's default of 16 per stage. The native build asks the
+  adapter for its own limit (`wgpu.som`, `@if !WEB`); the web build doesn't, so the sponza example
+  can't run in a browser until the G-buffer's pictures are merged (several are one channel).

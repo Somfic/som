@@ -297,3 +297,96 @@ fn no_stretched_path_keeps_more_light_than_it_had() {
     }
     assert(total / 4000.0 < 1.1, "kept {total / 4000.0}")
 }
+
+fn scattering(color: f32, distance: f32) -> Params {
+    let mut p = Params::plain(white(), 0.0, 0.0)
+    p.volume_thickness = 1.0
+    p.attenuation_color = linear(0.5, 0.5, 0.5)
+    p.attenuation_distance = distance
+    p.scatter_strength = 1.0
+    p.scatter_color = linear(color, color, color)
+    p
+}
+
+@test
+fn a_medium_that_comes_out_white_scatters_all_it_loses() {
+    let white_medium = Medium::of(scattering(1.0, 1.0))
+    let black_medium = Medium::of(scattering(0.0, 1.0))
+    assert(white_medium.scatters && near(white_medium.albedo.r, 1.0, 0.001), "white albedo {white_medium.albedo.r}")
+    assert(near(black_medium.albedo.r, 0.0, 0.001), "black albedo {black_medium.albedo.r}")
+    let grey = Medium::of(scattering(0.5, 1.0))
+    assert(grey.albedo.r > 0.8 && grey.albedo.r < 1.0, "grey albedo {grey.albedo.r}")
+}
+
+@test
+fn a_medium_with_no_scatter_or_no_loss_doesnt_scatter() {
+    let mut p = scattering(1.0, 1.0)
+    p.scatter_strength = 0.0
+    assert(!Medium::of(p).scatters, "no strength")
+    assert(!Medium::of(Params::plain(white(), 0.0, 0.0)).scatters, "no attenuation")
+}
+
+@test
+fn paths_fly_as_far_as_the_loss_says() {
+    let medium = Medium::of(scattering(1.0, 1.0))
+    let mut rng = Random::new(1)
+    let mut total = 0.0
+    for _ in 0..4000 { total += medium.flight(&mut rng) }
+    // The mean free path, 1 over the loss: distance 1 for half the light is a ln 2.
+    let expected = 1.0 / medium.mean
+    assert(near(total / 4000.0, expected, expected * 0.1), "flew {total / 4000.0}, not {expected}")
+}
+
+@test
+fn a_white_grey_medium_keeps_all_the_light_of_a_path_either_way() {
+    let medium = Medium::of(scattering(1.0, 1.0))
+    let kept = medium.scattered(0.7)
+    assert(near(kept.r, 1.0, 0.001) && near(kept.g, 1.0, 0.001), "scattered {kept.r}")
+    let passed = medium.passed(0.7)
+    assert(near(passed.r, 1.0, 0.001), "passed {passed.r}")
+}
+
+@test
+fn a_scatter_turns_a_path_by_its_anisotropy() {
+    let mut rng = Random::new(6)
+    let dir = vec3(0.0, 0.0, 1.0)
+    for g in [-0.5, 0.0, 0.9] {
+        let mut p = scattering(1.0, 1.0)
+        p.scatter_anisotropy = g
+        let medium = Medium::of(p)
+        let mut cosine = 0.0
+        for _ in 0..4000 {
+            let turned = medium.turn(dir, &mut rng)
+            assert(near(turned.length, 1.0, 0.001), "not a direction")
+            cosine += turned.z
+        }
+        // The Henyey-Greenstein's mean cosine is its g.
+        assert(near(cosine / 4000.0, g, 0.05), "g {g}: mean cosine {cosine / 4000.0}")
+    }
+}
+
+@test
+fn a_thin_scattering_sheet_lets_through_the_colour_it_scatters_to() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(0.3, 1.0, 0.0).normalized
+    let mut p = Params::plain(linear(0.0, 0.5, 0.5), 0.0, 0.5)
+    p.transmission = 1.0
+    p.scatter_strength = 1.0
+    p.scatter_color = linear(1.0, 0.0, 0.0)
+    p.scatter_anisotropy = 0.999
+    let brdf = Brdf::new(p)
+    let mut rng = Random::new(12)
+    let mut seen = 0
+    let mut forward = 0.0
+    for _ in 0..400 {
+        let next = brdf.sample(n, v, -1, &mut rng)
+        if next.through {
+            seen += 1
+            // Red, not the base's teal, and on in about the way it was going.
+            assert(next.weight.r > 0.0 && next.weight.g == 0.0 && next.weight.b == 0.0, "weight {next.weight.r} {next.weight.g} {next.weight.b}")
+            forward += next.dir.dot(-v)
+        }
+    }
+    assert(seen > 100, "{seen} went through")
+    assert(forward / seen as f32 > 0.97, "turned a long way: {forward / seen as f32}")
+}

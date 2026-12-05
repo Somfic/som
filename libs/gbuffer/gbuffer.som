@@ -114,7 +114,7 @@ pub struct Surface {
     /// `sheen_roughness_amount`; `specular_tint` and `film_amount`; `sheen_tint` and
     /// `film_thickness_amount`.
     pub second: Vec4i,
-    /// More still, two words: `transmission_amount` and `anisotropy_amount`; and
+    /// More still, two words: `transmission_amount`, `anisotropy_amount` and `scatter_tint`; and
     /// `anisotropy_direction`.
     pub third: Vec2i,
 }
@@ -175,6 +175,13 @@ impl Surface {
     /// How much of the material's `transmission` its picture leaves here.
     pub fn transmission_amount(&self) -> f32 = (.third.x as u32 & 255) as f32 / 255.0;
 
+    /// How much of each colour of the material's `scatter_color` its picture leaves here: 5, 6
+    /// and 5 bits.
+    pub fn scatter_tint(&self) -> Color<ColorSpace::Linear> {
+        let word = .third.x as u32 >> 16
+        linear((word & 31) as f32 / 31.0, ((word >> 5) & 63) as f32 / 63.0, ((word >> 11) & 31) as f32 / 31.0)
+    }
+
     /// How stretched the highlight is here, 0 to 1: the material's strength with its picture's say
     /// in it, which is all of it, not a share.
     pub fn anisotropy_amount(&self) -> f32 = ((.third.x as u32 >> 8) & 255) as f32 / 255.0;
@@ -188,6 +195,7 @@ impl Surface {
     pub fn params(&self, base: pbr::Params) -> pbr::Params {
         let specular = .specular_tint()
         let sheen = .sheen_tint()
+        let scatter = .scatter_tint()
         pbr::Params {
             albedo: .albedo(),
             metallic: .metallic(),
@@ -210,6 +218,9 @@ impl Surface {
             attenuation_distance: base.attenuation_distance,
             dispersion: base.dispersion,
             anisotropy: .anisotropy_amount(),
+            scatter_strength: base.scatter_strength,
+            scatter_color: linear(base.scatter_color.r * scatter.r, base.scatter_color.g * scatter.g, base.scatter_color.b * scatter.b),
+            scatter_anisotropy: base.scatter_anisotropy,
         }
     }
 
@@ -245,6 +256,14 @@ fn unpack_rgb8(word: u32) -> Color<ColorSpace::Linear> = linear((word & 255) as 
 
 /// Four words as a render target's item.
 fn words(a: u32, b: u32, c: u32, d: u32) -> Vec4i = Vector::new([a as i32, b as i32, c as i32, d as i32]);
+
+/// `c`, each colour from 0 to 1, in 16 bits: 5, 6 and 5.
+fn pack_565(c: Vec3) -> u32 {
+    let r = (c.x.clamp(0.0, 1.0) * 31.0 + 0.5) as u32
+    let g = (c.y.clamp(0.0, 1.0) * 63.0 + 0.5) as u32
+    let b = (c.z.clamp(0.0, 1.0) * 31.0 + 0.5) as u32
+    r | (g << 5) | (b << 11)
+}
 
 /// A number from 0 to 1 as a byte.
 fn byte(x: f32) -> u32 = (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
@@ -379,6 +398,7 @@ struct Draw {
     pub aniso_strength: f32,
     pub aniso_rotation: f32,
     pub aniso_textured: f32,
+    pub scatter_colour: gpu::Texture,
 }
 
 /// What the vertex shader passes to the fragment shader, blended between a triangle's corners.
@@ -435,6 +455,7 @@ fn surface(p: Passed, draw: &Draw) -> Surface {
     let film_thickness = draw.film_thickness.sample_smooth(uv)
     let transmission = draw.transmission.sample_smooth(uv)
     let anisotropy = draw.anisotropy.sample_smooth(uv)
+    let scatter_colour = draw.scatter_colour.sample_smooth(uv).rgb.to_linear()
     // Where the mask says the surface isn't there, nothing is drawn.
     if mask.r < 0.5 { gpu::discard() }
     // Which way the highlight stretches: the rotation about the normal, from the way across the
@@ -467,7 +488,7 @@ fn surface(p: Passed, draw: &Draw) -> Surface {
             pack_rgb8(specular_colour.rgb.to_linear() as Vec3) | (byte(film.r) << 24),
             pack_rgb8(sheen_colour.rgb.to_linear() as Vec3) | (byte(film_thickness.g) << 24),
         ),
-        third: Vector::new([(byte(transmission.r) | (byte(stretch_strength) << 8)) as i32, pack_normal(stretch_direction) as i32]),
+        third: Vector::new([(byte(transmission.r) | (byte(stretch_strength) << 8) | (pack_565(scatter_colour as Vec3) << 16)) as i32, pack_normal(stretch_direction) as i32]),
     }
 }
 
@@ -572,6 +593,7 @@ struct Layers {
     pub film_thickness: gpu::Texture,
     pub transmission: gpu::Texture,
     pub anisotropy: gpu::Texture,
+    pub scatter_colour: gpu::Texture,
 }
 
 impl Copy for Layers {}
@@ -620,6 +642,7 @@ impl Skin {
                 film_thickness: white,
                 transmission: white,
                 anisotropy: white,
+                scatter_colour: white,
             },
             aniso_strength: 0.0,
             aniso_rotation: 0.0,
@@ -767,6 +790,7 @@ fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<Corner, Draw>,
             aniso_strength: skin.aniso_strength,
             aniso_rotation: skin.aniso_rotation,
             aniso_textured: skin.aniso_textured,
+            scatter_colour: skin.layers.scatter_colour,
         })
     }
 }
@@ -1013,6 +1037,13 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             if distance { params.attenuation_distance = distance }
         }
         params.dispersion = material.dispersion
+        let scatter = material.scatter
+        if scatter {
+            params.scatter_strength = scatter.scatter_strength_factor
+            params.scatter_color = linear(scatter.multiscatter_color_factor.x, scatter.multiscatter_color_factor.y, scatter.multiscatter_color_factor.z)
+            params.scatter_anisotropy = scatter.scatter_anisotropy
+            skin.layers.scatter_colour = layer_texture(gpu, &doc, &mut kept, scatter.multiscatter_color_texture, white)
+        }
         let stretched = material.anisotropy
         if stretched {
             params.anisotropy = stretched.strength
