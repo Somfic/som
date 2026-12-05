@@ -1127,6 +1127,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "som-bistro"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "som-cli"
 version = "0.1.0"
 dependencies = [

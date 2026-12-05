@@ -11,6 +11,8 @@
 #     show one material property by a pair or a row of things differing in it, and ScatterTest.
 #   - Three of their models for texture coordinates and vertex colours, `model/uvtest/*.glb`:
 #     MultiUVTest (a second set of coordinates), VertexColorTest and TextureCoordinateTest.
+#   - Bistro-Demo-Tweaked (Godot project; CC BY 4.0), converted to one glTF by `crates/tools/bistro`:
+#     `model/bistro/Bistro.gltf`, its buffers and pictures. Only when asked for, as `bistro`.
 # Each once: it does nothing for a scene that's all there. Give a name, `sponza`, `sibenik` or
 # `khronos`, `pbrtest` or `uvtest`, for just that one.
 set -euo pipefail
@@ -109,7 +111,29 @@ if [ "$wanted" = all ] || [ "$wanted" = lights ]; then
     if [ "$fetched" = 1 ]; then echo "ready: $model/lights"; else echo "already there: $model/lights"; fi
 fi
 
+
+# Not part of `all`: it clones a Godot project of 1 GB and converts it, which wants cargo and
+# ImageMagick (`magick`, for the DDS pictures). Pictures are cut to 1024 across (`BISTRO_MAX_TEXTURE=2048`
+# or 0 for the project's own: the 2048 ones take 3 times the GPU's memory, 12 GB for the whole scene).
+# The lamps and glowing signs are written as fractions of a sun of 1, which is 600 lux here, not the
+# 75000 of the project's day, so that the night sky's exposure can still see them (`BISTRO_SUN_LUX`).
+if [ "$wanted" = bistro ]; then
+    if [ -f "$model/bistro/Bistro.gltf" ]; then
+        echo "already there: $model/bistro"
+    else
+        command -v magick > /dev/null || { echo "ImageMagick (magick) is needed for the Bistro's DDS pictures" >&2; exit 1; }
+        src="$(mktemp -d)/bistro"
+        echo "cloning Bistro-Demo-Tweaked (1 GB)…"
+        git clone --depth 1 -q https://github.com/Jamsers/Bistro-Demo-Tweaked.git "$src"
+        mkdir -p "$model/bistro"
+        (cd "$here/../.." && cargo run --release -q -p som-bistro -- "$src" "$model/bistro" --max-texture "${BISTRO_MAX_TEXTURE:-1024}" --sun-lux "${BISTRO_SUN_LUX:-600}")
+        cp "$src/ATTRIBUTION" "$src/LICENSE-ASSETS" "$model/bistro/"
+        rm -rf "$src"
+        echo "ready: $model/bistro"
+    fi
+fi
+
 case "$wanted" in
-    all|sponza|sibenik|khronos|pbrtest|uvtest|lights) ;;
-    *) echo "no scene called $wanted: sponza, sibenik, khronos, pbrtest, uvtest or lights" >&2; exit 1 ;;
+    all|sponza|sibenik|khronos|pbrtest|uvtest|lights|bistro) ;;
+    *) echo "no scene called $wanted: sponza, sibenik, khronos, pbrtest, uvtest, lights or bistro" >&2; exit 1 ;;
 esac

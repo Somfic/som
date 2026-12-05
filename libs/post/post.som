@@ -10,10 +10,10 @@
 //! worked out each frame; how many paths for one that sums them). `adapt` measures it, and
 //! `finish` is what each pixel is made of when shown.
 //!
-//! What a pass keeps from frame to frame goes through two things here: `Reprojection`, which finds where the surface a pixel
+//! What a pass keeps from frame to frame goes through two things here: `gpu::Reprojection`, which finds where the surface a pixel
 //! shows was in the frame before (the pixel itself where the camera hasn't moved, otherwise the pixels round the place that
-//! are the same surface, each as much as the place is on it), and `History`, the pair of pictures that is kept, swapped each
-//! frame, and whether it is of any use.
+//! are the same surface, each as much as the place is on it), and `gpu::History`, the pair of pictures
+//! that is kept, swapped each frame, and whether it is of any use.
 //!
 //! ```
 //! use post from "../../libs/post"

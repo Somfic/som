@@ -1,0 +1,42 @@
+//! What a pass keeps from the frame before: two pictures of the same kind, `before` (what the last frame made) and
+//! `now` (what this one is making), swapped when a frame is done, and whether `before` can be used at all.
+
+use som::mem
+
+/// A picture kept from frame to frame, the window's size.
+///
+/// ```
+/// let mut history = gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
+/// // each frame, counted from 1:
+/// let fresh = history.begin(frame, (image) => gpu.fit(image))   // sized, and whether `before` is of no use
+/// // read `history.before`, write `history.now`; where `fresh`, take nothing from `before`
+/// history.end(frame)                                            // `now` is what the next frame has as `before`
+/// ```
+pub struct History<T> {
+    /// What the last frame made, and what this one is making.
+    pub before: Image<T>,
+    pub now: Image<T>,
+    /// The frame, counted from 1, that last ended.
+    frame: u32,
+}
+
+impl<T> History<T> {
+    /// A history of the two images, which are made the size they should be by `begin`.
+    pub fn new(before: Image<T>, now: Image<T>) -> History<T> = History { before, now, frame: 0 };
+
+    /// Makes both images the size they should be, by `fit`, which makes one that size and says whether it had to
+    /// (what was in it is gone): the graphics library's `gpu.fit` for the window's. Ready for frame `frame` (counted from 1,
+    /// one more each frame): and says whether `before` is of no use. It was just made, an image was resized, or a
+    /// frame went by that this didn't take part in.
+    pub fn begin<F: fn(&mut Image<T>) -> bool>(&mut self, frame: u32, fit: F) -> bool {
+        let resized_before = fit(&mut self.before);
+        let resized_now = fit(&mut self.now);
+        resized_before || resized_now || frame != self.frame + 1
+    }
+
+    /// Frame `frame` has made `now`: it's what the next frame has as `before`.
+    pub fn end(&mut self, frame: u32) {
+        mem::swap(&mut self.before, &mut self.now);
+        self.frame = frame;
+    }
+}

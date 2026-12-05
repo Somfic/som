@@ -1,6 +1,6 @@
 //! Temporal antialiasing: this frame's picture smoothed with the frame before's, each pixel from where its
-//! surface was, so an edge doesn't crawl from pixel to pixel while the camera moves. `same_surface` is
-//! what says a pixel of the frame before is the surface this one is, which other passes ask too.
+//! surface was, so an edge doesn't crawl from pixel to pixel while the camera moves. Which pixel of the frame
+//! before is the surface this one is, it asks `gpu::Reprojection`, which other passes ask too.
 
 use som::gpu
 use som::mem
@@ -10,29 +10,6 @@ use scene from "../scene"
 
 /// How bright light of these amounts looks: green most, blue least.
 fn brightness(light: Vec3) -> f32 = light.x * 0.2126 + light.y * 0.7152 + light.z * 0.0722;
-
-/// How much two surfaces' directions have to agree for one to be the other a frame on: the dot
-/// product of their normals.
-@const SAME_WAY: f32 = 0.9
-
-/// How far a surface may be from the plane of the one it's taken for, as a fraction of how far
-/// it is from the camera: it's the same surface, so it hardly is at all.
-@const SAME_PLANE: f32 = 0.003
-
-/// And as a fraction of how far apart the two are: the normal they have isn't the surface's own,
-/// but smoothed between the corners of a triangle, so on a round column it leans off the way the
-/// surface goes by as much as the corners' normals differ.
-@const SAME_SLOPE: f32 = 0.35
-
-/// Whether pixel `q` of `last` is where the surface `here`, `depth` from the camera, was a frame
-/// before: a surface the same way round and in the same plane.
-pub fn same_surface(last: &gpu::Image<gbuffer::Surface>, here: gbuffer::Surface, q: Vec2i, depth: f32) -> bool {
-    let there = last.get(q)
-    if there.part == 0 { return false }
-    let normal = there.normal().normalized
-    let apart = here.position - there.position
-    here.normal().normalized.dot(normal) > SAME_WAY && normal.dot(apart).abs() < SAME_PLANE * depth + SAME_SLOPE * apart.length + 0.0001
-}
 
 /// A colour squeezed so that no brightness is far from the rest: a path traced picture's brightest
 /// pixel would otherwise outweigh everything it's blended with.
@@ -62,8 +39,6 @@ pub fn antialiased(current: &gpu::Image<Vec4>, history: &gpu::Image<Vec4>, last:
             high = vec3(high.x.max(near.x), high.y.max(near.y), high.z.max(near.z))
         }
     }
-    let width = last.width as f32
-    let height = last.height as f32
     let mut seen = vec3(0.0, 0.0, 0.0)
     let mut weight: f32 = 0.0
     if here.part == 0 {
@@ -72,23 +47,12 @@ pub fn antialiased(current: &gpu::Image<Vec4>, history: &gpu::Image<Vec4>, last:
             weight = 1.0
         }
     } else {
-        let c = from.project(here.position, width, height)
-        if c.z > 0.0 && c.x >= 0.0 && c.y >= 0.0 && c.x < width && c.y < height {
-            let fx = c.x - 0.5
-            let fy = c.y - 0.5
-            let ix = fx.floor()
-            let iy = fy.floor()
-            let ax = fx - ix
-            let ay = fy - iy
-            for dy in 0..2 {
-                for dx in 0..2 {
-                    let q = vec2i(ix as i32 + dx, iy as i32 + dy)
-                    let w = (if dx == 0 { 1.0 - ax } else { ax }) * (if dy == 0 { 1.0 - ay } else { ay })
-                    if w > 0.0 && same_surface(last, here, q, c.z) {
-                        seen = seen + squeezed(history.get(q).xyz) * w
-                        weight = weight + w
-                    }
-                }
+        let there = gpu::Reprojection::find(last, from, &here)
+        for i in 0..4 {
+            let w = there.weights[i]
+            if w > 0.0 {
+                seen = seen + squeezed(history.get(there.pixels[i]).xyz) * w
+                weight = weight + w
             }
         }
     }

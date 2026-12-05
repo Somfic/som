@@ -102,26 +102,6 @@ fn unshadowed(u: &Forward, point: Vec3, normal: Vec3) -> f32 {
     seen
 }
 
-/// How much of a point or spot light's light is left `far` from it, with `range` its reach (0 for no
-/// limit): the square of the distance, and a smooth end to it.
-mod fn falloff(light: scene::Light, far: f32) -> f32 {
-    let mut left = 1.0 / (far * far).max(0.0001)
-    if light.range > 0.0 {
-        let ratio = (far / light.range).min(1.0)
-        let window = (1.0 - ratio * ratio * ratio * ratio).max(0.0)
-        left = left * window * window
-    }
-    left
-}
-
-/// How much of a spot light's light is left at `cosine` to its middle: all of it inside the inner
-/// cone, none outside the outer, smooth between.
-mod fn cone(light: scene::Light, cosine: f32) -> f32 {
-    let width = (light.inner_cosine - light.outer_cosine).max(0.0001)
-    let t = ((cosine - light.outer_cosine) / width).clamp(0.0, 1.0)
-    t * t * (3.0 - 2.0 * t)
-}
-
 /// Each pixel of a triangle, lit by the lights: their own light, and what the surface gives out.
 @fragment
 fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
@@ -148,8 +128,7 @@ fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
             let to = lamp.position - g.position
             let far = to.length
             l = to / far.max(0.0001)
-            reach = falloff(lamp, far)
-            if lamp.kind == scene::SPOT { reach = reach * cone(lamp, -l.dot(lamp.direction)) }
+            reach = lamp.reach(far, l)
         }
         if i == u.sun { reach = reach * sun_light }
         let lit = brdf.lit_by(shading, to_eye, l).total()

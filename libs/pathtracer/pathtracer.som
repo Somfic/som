@@ -1,6 +1,6 @@
 //! A path tracer drawing a `scene::Model`: its triangles rasterised into a G-buffer (`libs/gbuffer`), and
 //! from what each pixel sees, paths followed through the model's own triangles by a ray tracer: at each
-//! surface the sun's light straight (a shadow ray) and the way the path goes on by the surface's
+//! surface the sun's light and one lamp's straight (a shadow ray each) and the way the path goes on by the surface's
 //! material (`libs/pbr`). The paths of many frames are summed and, where the camera stays, kept, so the
 //! picture gets cleaner the longer it's looked at; the light, with the surfaces' colours taken out, is
 //! made less noisy by sharing it between pixels of one surface (a denoiser), the colours put back, the
@@ -55,11 +55,17 @@ pub @const HISTORY_STILL: f32 = 100000.0
 /// moves, the rest being the frame before's.
 pub @const BLEND: f32 = 0.25
 
-/// What a scene puts on the GPU for a kernel to read: its triangles to trace, and what each part
-/// keeps of the light that reaches it.
+/// How far short of a lamp a shadow ray to it stops: what's round the light (the glass and the
+/// housing of a street lamp, which the light is inside of) doesn't shadow it. In metres, as a glTF's
+/// lights are placed.
+pub @const LAMP_CLEARANCE: f32 = 0.3
+
+/// What a scene puts on the GPU for a kernel to read: its triangles to trace, what each part
+/// keeps of the light that reaches it, and its lamps, the point and spot lights it has.
 pub struct Uploaded {
     pub traced: ray::Traced,
     pub materials: gpu::Buffer<scene::Material>,
+    pub lamps: gpu::Buffer<scene::Light>,
 }
 
 /// The light of `sky` along `dir`, a length of 1: what a ray that leaves the scene finds.
@@ -97,6 +103,66 @@ fn open(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, ray: ray:
     false
 }
 
+/// How much of `lamp`'s light there'd be on a surface at `point` facing `normal`, as a number to pick
+/// lamps by: its brightness at that distance and in that direction, times how squarely it faces the
+/// lamp, and 0 for one it doesn't face or doesn't reach.
+fn lamp_weight(lamp: scene::Light, point: Vec3, normal: Vec3) -> f32 {
+    let to = lamp.position - point
+    let far = to.length
+    let towards = to / far.max(0.0001)
+    let facing = normal.dot(towards)
+    if facing <= 0.0 { return 0.0 }
+    let colour = lamp.color
+    let brightness = colour.r * 0.2126 + colour.g * 0.7152 + colour.b * 0.0722
+    brightness * lamp.intensity * lamp.reach(far, towards) * facing
+}
+
+/// A lamp's light at a surface: which way the lamp is, and how much light that is, all that's
+/// left to the surface's material to turn into what's seen.
+struct Lamplight {
+    towards: Vec3,
+    light: Color<Linear>,
+}
+
+/// The light of one of the `lamps`, for the surface at `point` facing `normal`: the lamp is
+/// picked at random, as likely as it's bright there (`lamp_weight`), so the few that light the
+/// place are the ones asked and a hundred lamps cost one shadow ray, and what it gives is divided
+/// by how likely it was picked. Nothing if no lamp reaches, or the way to the one picked is blocked
+/// (up to `LAMP_CLEARANCE` short of it). A part cut out by a mask is as solid as `open` says, for
+/// the paths that ask (`cutouts`).
+fn lamp_light(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, point: Vec3, normal: Vec3, bias: f32, cutouts: bool, rng: &mut Random) -> Lamplight? {
+    let mut total: f32 = 0.0
+    for i in 0..lamps.len as u32 {
+        total += lamp_weight(lamps.clamped(i as usize), point, normal)
+    }
+    if total <= 0.0 { return none }
+    // Walk the lamps taking each one's weight off what was drawn, till it's used up: the one it ends in.
+    let mut left = rng.next() * total
+    let mut chosen: u32 = 0
+    let mut weight: f32 = 0.0
+    for i in 0..lamps.len as u32 {
+        let w = lamp_weight(lamps.clamped(i as usize), point, normal)
+        if w > 0.0 {
+            chosen = i
+            weight = w
+            if left < w { break }
+            left -= w
+        }
+    }
+    let lamp = lamps.clamped(chosen as usize)
+    let to = lamp.position - point
+    let far = to.length
+    let towards = to / far.max(0.0001)
+    let mut shadow = ray::Ray::new(point, towards)
+    shadow.far = (far - LAMP_CLEARANCE).max(0.0)
+    if shadow.far > 0.0 {
+        let clear = if cutouts { open(scene, materials, shadow, bias, rng) } else { !scene.blocked(shadow) }
+        if !clear { return none }
+    }
+    let share = lamp.intensity * lamp.reach(far, towards) * (total / weight)
+    Lamplight { towards, light: lamp.color * share }
+}
+
 /// What a path brings back: by the matte, which the surface's colour is taken out of (that's what
 /// the paths' sums average and filter), and by the shine, which it isn't.
 struct Paths {
@@ -105,7 +171,7 @@ struct Paths {
 }
 
 /// The light that comes back along the path that starts at the surface `g` the camera at `eye`
-/// sees, through `scene`: at each bounce the sun's light straight, as the surface sends it to
+/// sees, through `scene`: at each bounce the sun's light straight and one lamp's (`lamp_light`), as the surface sends it to
 /// where the path came from, then on in a direction its material picks at random, as likely as it
 /// sends light that way (`pbr::Brdf`). A material can let the path through: straight on, or, if
 /// it's a solid, into it, to lose light to what it's made of as it goes (a path inside has no sun's
@@ -115,7 +181,7 @@ struct Paths {
 /// `materials` entry, and what it gives out. The first surface's own glow is left out, for the
 /// picture to add after the filter. Each ray starts `bias` off its surface, and more the further
 /// that is, as a float's steps grow.
-fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, eye: Vec3, toward: Vec3, sky: &scene::Sky, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Paths {
+fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, eye: Vec3, toward: Vec3, sky: &scene::Sky, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Paths {
     let dark = linear(0.0, 0.0, 0.0)
     // Nothing there: the sky, the way the pixel looks (`toward`).
     if g.part == 0 { return Paths { diffuse: sky_light(sky, toward), shine: dark } }
@@ -168,6 +234,21 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, eye: 
                     shine += through * lit.total() * sky.sun_light
                 } else {
                     diffuse += through * lit.total() * sky.sun_light
+                }
+            }
+            // And one of the lamps' light, the same way.
+            if !inside {
+                let lamp = lamp_light(scene, materials, lamps, point, shading, bias, cutouts && bounce == 0, rng)
+                if lamp {
+                    let lit = brdf.lit_by(shading, to_eye, lamp.towards)
+                    if bounce == 0 {
+                        diffuse += lit.matte * lamp.light
+                        shine += lit.shine * lamp.light
+                    } else if shiny {
+                        shine += through * lit.total() * lamp.light
+                    } else {
+                        diffuse += through * lit.total() * lamp.light
+                    }
                 }
             }
             if bounce + 1 == bounces { break }
@@ -415,7 +496,7 @@ impl pipeline::Pass<Frame> for Trace {
             let mut rng = Random::new(p.x as u32, p.y as u32, accumulated)
             let seen = surfaces.get(p)
             let toward = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
-            let paths = radiance(&on.traced, &on.materials, camera.eye, toward, &sky, seen, sun, bias, bounces, cutouts, &mut rng)
+            let paths = radiance(&on.traced, &on.materials, &on.lamps, camera.eye, toward, &sky, seen, sun, bias, bounces, cutouts, &mut rng)
             sum.plus(paths.diffuse as Vec3, paths.shine as Vec3, seen.matte() as Vec3, seen.part == 0, MOST_LIGHT)
         })
         frame.accumulated += 1
@@ -536,7 +617,14 @@ impl pipeline::Pass<Frame> for Display {
 impl Uploaded {
     /// `model`'s triangles and what its parts are made of, on the GPU, for the kernels that trace.
     pub fn of(gpu: &mut wgpu::Gpu, model: &scene::Model) -> Uploaded {
-        Uploaded { traced: gpu.upload(&model.scene), materials: gpu.upload(model.materials.as_slice()) }
+        // A directional light of the file isn't one: the sun is the sky's. A buffer has at least one
+        // item, so a model with no lamps has an unlit one, which no path picks.
+        let mut lamps: List<scene::Light> = List::empty()
+        for light in &model.lights {
+            if light.kind != scene::DIRECTIONAL { lamps.push(light) }
+        }
+        if lamps.len == 0 { lamps.push(scene::Light::point(vec3(0.0, 0.0, 0.0), linear(0.0, 0.0, 0.0), 0.0, 0.0)) }
+        Uploaded { traced: gpu.upload(&model.scene), materials: gpu.upload(model.materials.as_slice()), lamps: gpu.upload(lamps.as_slice()) }
     }
 }
 
@@ -750,7 +838,7 @@ pub fn reprojected(history: &gpu::Image<Summed>, last: &gpu::Image<gbuffer::Surf
         weight = 1.0
     } else {
         // The pixels round where the surface was that are it still, each as much as the place is on it.
-        let there = post::Reprojection::find(last, from, here)
+        let there = gpu::Reprojection::find(last, from, &here)
         for i in 0..4 {
             let w = there.weights[i]
             if w > 0.0 {

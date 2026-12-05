@@ -519,3 +519,10 @@ impl Rasteriser {
         draw_meshes(gpu, &mut self.drawn, image, &model.meshes, &model.skins, view)
     }
 }
+
+/// What a reprojection asks of a pixel of the G-buffer (`gpu::Seen`).
+impl gpu::Seen for Surface {
+    fn place(&self) -> Vec3 = self.position;
+    fn facing(&self) -> Vec3 = self.normal().normalized;
+    fn is_sky(&self) -> bool = self.part == 0;
+}

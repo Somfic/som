@@ -154,3 +154,43 @@ fn the_sides_of_a_cube_meet_where_their_edges_do() {
     let d = Sky::face_direction(5, vec2(0.5, 0.0)).normalized
     assert((c - d).length < 0.001, "+y and -z: {c.x} {c.y} {c.z} against {d.x} {d.y} {d.z}")
 }
+
+fn lamp(range: f32) -> Light = Light::point(vec3(0.0, 0.0, 0.0), linear(1.0, 1.0, 1.0), 1.0, range)
+
+@test
+fn a_lamp_gives_the_square_of_the_distance_less() {
+    let near_one = lamp(0.0).falloff(1.0)
+    let far_two = lamp(0.0).falloff(2.0)
+    assert(near(near_one, 1.0) && near(far_two, 0.25), "left {near_one} and {far_two}")
+}
+
+@test
+fn a_lamp_gives_nothing_at_the_end_of_its_range() {
+    let inside = lamp(10.0).falloff(1.0)
+    let end = lamp(10.0).falloff(10.0)
+    let past = lamp(10.0).falloff(30.0)
+    assert(inside > 0.9 && near(end, 0.0) && near(past, 0.0), "left {inside}, {end} and {past}")
+}
+
+@test
+fn a_spot_is_full_inside_its_cone_and_gone_outside() {
+    let spot = Light::spot(vec3(0.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0), linear(1.0, 1.0, 1.0), 1.0, 0.0, 0.2, 0.5)
+    let middle = spot.cone(1.0)
+    let outer: f32 = 0.5
+    let halfway: f32 = 0.35
+    let edge = spot.cone(outer.cos())
+    let outside = spot.cone(0.0)
+    let between = spot.cone(halfway.cos())
+    assert(near(middle, 1.0) && near(edge, 0.0) && near(outside, 0.0), "left {middle}, {edge} and {outside}")
+    assert(between > 0.0 && between < 1.0, "between the cones: {between}")
+}
+
+
+@test
+fn a_spot_reaches_what_is_in_its_cone_only() {
+    let spot = Light::spot(vec3(0.0, 2.0, 0.0), vec3(0.0, -1.0, 0.0), linear(1.0, 1.0, 1.0), 1.0, 0.0, 0.2, 0.5)
+    // Straight below it, 2 away, and off to the side, level with it.
+    let below = spot.reach(2.0, vec3(0.0, 1.0, 0.0))
+    let aside = spot.reach(2.0, vec3(1.0, 0.0, 0.0))
+    assert(near(below, 0.25) && near(aside, 0.0), "below {below}, aside {aside}")
+}

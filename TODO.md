@@ -550,6 +550,20 @@ folder, against `target/debug/som` built from the working tree that day.
   Either let a line that can't end there (it starts with an infix-only operator, `*` `/` `%`
   `&&` `||` …, or follows `=`) go on, or make the error say "this line starts a new statement;
   put the operator at the end of the line before".
+- [ ] **A line that starts with `(` is a call on the line before, and the error says nothing about it.**
+  The other way round from the item above: a line is *not* a new statement when it starts with `(`.
+  ```som
+  let colour = lamp.color
+  (colour.r * 0.2126 + colour.g * 0.7152) * lamp.intensity   // cannot find variable `colour`
+  ```
+  is read as `let colour = lamp.color(colour.r * … )`, so `colour` isn't in scope in its own
+  initialiser, and the three errors point at `colour` on the second line, not at the `(` that
+  made it a call. Found writing `lamp_weight` in `libs/pathtracer` (2026-12-05); worked round by
+  naming the sum (`let brightness = …`) and ending the expression on a line of its own. Same
+  family as the one above (what ends a line, now that semicolons are optional): a line starting
+  `(` or `[` after an expression could be a new statement when the line before is a complete
+  `let`, or the error could say "this `(` continues `lamp.color` as a call; start the line with
+  a `let`, or put the expression in a function".
 - [ ] **Proving `0 < capacity` is needed again after every `with_capacity(1)`.** A `mem::Alloc<T>`
   made with `with_capacity(1)` and kept in a struct field needs `if self.shared.capacity == 0 {
   return }` before each `self.shared.at_mut(0)`: the compiler can't carry the capacity through

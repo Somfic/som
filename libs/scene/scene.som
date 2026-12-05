@@ -198,6 +198,34 @@ impl Light {
     pub fn spot(position: Vec3, direction: Vec3, color: Color<ColorSpace::Linear>, intensity: f32, range: f32, inner: f32, outer: f32) -> Light {
         Light { kind: SPOT, position, direction: direction.normalized, color, intensity, range, inner_cosine: inner.cos(), outer_cosine: outer.cos() }
     }
+
+    /// How much of a point or spot light's light is left `far` from it, with its `range` its reach (0
+    /// for no limit): the square of the distance, and a smooth end to it.
+    pub fn falloff(&self, far: f32) -> f32 {
+        let mut left = 1.0 / (far * far).max(0.0001)
+        if .range > 0.0 {
+            let ratio = (far / .range).min(1.0)
+            let window = (1.0 - ratio * ratio * ratio * ratio).max(0.0)
+            left = left * window * window
+        }
+        left
+    }
+
+    /// How much of a spot light's light is left at `cosine` to its middle: all of it inside the inner
+    /// cone, none outside the outer, smooth between.
+    pub fn cone(&self, cosine: f32) -> f32 {
+        let width = (.inner_cosine - .outer_cosine).max(0.0001)
+        let t = ((cosine - .outer_cosine) / width).clamp(0.0, 1.0)
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    /// How much of a point or spot light's light is left at a surface `far` from it, `towards` (a
+    /// length of 1) being the way from the surface to the light: `falloff`, and for a spot light
+    /// `cone`.
+    pub fn reach(&self, far: f32, towards: Vec3) -> f32 {
+        let left = .falloff(far)
+        if .kind == SPOT { left * .cone(-towards.dot(.direction)) } else { left }
+    }
 }
 
 /// What a part of a model is made of, as a ray that finds it sees it: no pictures, their averages.

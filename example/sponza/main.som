@@ -697,7 +697,7 @@ fn main() {
                 }
                 announced = false
                 let found = scene_path(asked) else {
-                    println("no model for {asked.name}: run `example/sponza/download.sh`")
+                    println("no model for {asked.name}: run `example/sponza/download.sh` (`download.sh bistro` for the bistro)")
                     wanted = shown_scene
                     continue
                 }

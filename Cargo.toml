@@ -29,6 +29,7 @@ members = [
     "crates/tools/cli",
     "crates/tools/lsp",
     "crates/tools/term",
+    "crates/tools/bistro",
 
     # the corpus of test programs and its runner
     "tests",
