@@ -178,6 +178,10 @@ gpu.read(&output, &mut back)
 `gpu.fill(&mut output, (i) => …)` does the same without a `Kernel` to hold: the `Gpu` keeps
 each kernel it loads, found again by its source, and so `gpu.update`, `gpu.each` and
 `gpu.fullscreen` for a fragment shader. A `Kernel` of your own is for timing it (`time_ms`).
+A `Kernel<T>` doesn't hold its closure's type, which a struct field couldn't name: it takes
+the closure on each run, so a pass of a pipeline can own one and hand it a closure made
+afresh, its captures this frame's values (`self.kernel.fill(gpu, &mut image, (p) => shade(p,
+bounces))`). One given a different closure than last time runs that one, loaded as it was kept.
 Two buffers a kernel goes back and forth between, reading one and filling the other, are
 swapped with `mem::swap(&mut now, &mut next)`.
 

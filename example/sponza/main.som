@@ -4,6 +4,7 @@ use som::gpu::ray
 use wgpu from "../../libs/wgpu"
 use gbuffer from "../../libs/gbuffer"
 use post from "../../libs/post"
+use pipeline from "../../libs/pipeline"
 
 // Scenes drawn the way a game would: what each pixel sees, its position, which way it faces and
 // its colour from the model's textures, is rasterised into a G-buffer, and only the rays that
@@ -291,25 +292,191 @@ fn hundredths(ms: f32) -> string {
     "{h / 100}.{h % 100 / 10}{h % 10}"
 }
 
+/// Everything a frame's passes share: what's asked of it, the scene they draw, and the images
+/// between them.
+struct Frame {
+    /// What the picture shows (`LIT` to `PATHS`), and how many bounces a path has.
+    view: i32,
+    bounces: i32,
+    /// How long the frame before took, in seconds.
+    seconds: f32,
+    /// The scene shown: where the camera is, where the sun, how far off a surface a ray starts,
+    /// and every scene that's loaded, `at` being the shown one's place among them.
+    camera: gbuffer::Camera,
+    sun: Vec3,
+    bias: f32,
+    models: List<gbuffer::Model>,
+    uploads: List<Uploaded>,
+    at: usize,
+    /// How many frames' paths `sums` holds, and how far this frame's picture is moved: paths look
+    /// through somewhere else in each pixel each frame, so the edges come out smooth.
+    accumulated: u32,
+    jitter: Vec2,
+    /// The view the frame before showed.
+    previous: i32,
+    /// What each pixel sees, the light worked out from it, and the paths' sums.
+    surfaces: gpu::Image<gbuffer::Surface>,
+    picture: gpu::Image<Vec4>,
+    sums: gpu::Image<Vec4>,
+    exposure: post::Exposure,
+}
+
+/// Sizes the images to the window (to its points, for the paths, which cost more), starts the paths
+/// again where something has changed them, and picks where in each pixel the picture looks.
+struct Prepare {}
+
+impl pipeline::Pass<Frame> for Prepare {
+    fn name(&self) -> string = string::from("prepare")
+    fn runs(&self, frame: &Frame) -> bool = true
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        // Paths start again on being switched to, and when a new size loses the sums.
+        if frame.view == PATHS && frame.previous != PATHS { frame.accumulated = 0 }
+        frame.previous = frame.view
+        if frame.view == PATHS {
+            let fitted = gpu.fit_points(&mut frame.surfaces)
+            if gpu.fit_points(&mut frame.sums) || fitted { frame.accumulated = 0 }
+            frame.jitter = vec2(halton(frame.accumulated + 1, 2) - 0.5, halton(frame.accumulated + 1, 3) - 0.5)
+        } else {
+            gpu.fit(&mut frame.surfaces)
+            gpu.fit(&mut frame.picture)
+            frame.jitter = vec2(0.0, 0.0)
+        }
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
+}
+
+/// Draws the scene into the G-buffer.
+struct Raster {}
+
+impl pipeline::Pass<Frame> for Raster {
+    fn name(&self) -> string = string::from("raster")
+    fn runs(&self, frame: &Frame) -> bool = true
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let model = frame.models.get_mut(frame.at) else return
+        model.draw(gpu, &mut frame.surfaces, frame.camera, frame.jitter)
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = gpu.draw_ms(&frame.surfaces)
+}
+
+/// Packs what's drawn into the G-buffer's items, for the kernels to read.
+struct Pack {}
+
+impl pipeline::Pass<Frame> for Pack {
+    fn name(&self) -> string = string::from("pack")
+    fn runs(&self, frame: &Frame) -> bool = true
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) = gpu.pack(&frame.surfaces)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = gpu.pack_ms(&frame.surfaces)
+}
+
+/// Works out the light of each pixel, once: lit, or one of the G-buffer's own channels.
+struct Shade {
+    kernel: wgpu::Kernel<Vec4>,
+}
+
+impl pipeline::Pass<Frame> for Shade {
+    fn name(&self) -> string = string::from("shade")
+    fn runs(&self, frame: &Frame) -> bool = frame.view != PATHS
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let on = frame.uploads.get(frame.at) else return
+        let surfaces = &frame.surfaces
+        let camera = frame.camera
+        let sun = frame.sun
+        let view = frame.view
+        self.kernel.fill(gpu, &mut frame.picture, (p) => shown(&on.traced, camera, surfaces.get(p), view, sun))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}
+
+/// Follows a path on from each pixel and adds what it brings to the pixel's sum.
+struct Trace {
+    kernel: wgpu::Kernel<Vec4>,
+}
+
+impl pipeline::Pass<Frame> for Trace {
+    fn name(&self) -> string = string::from("trace")
+    fn runs(&self, frame: &Frame) -> bool = frame.view == PATHS
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let on = frame.uploads.get(frame.at) else return
+        let surfaces = &frame.surfaces
+        let camera = frame.camera
+        let sun = frame.sun
+        let bias = frame.bias
+        let bounces = frame.bounces
+        let accumulated = frame.accumulated
+        self.kernel.update(gpu, &mut frame.sums, (p, sum) => {
+            let mut rng = Random::new(p.x as u32, p.y as u32, accumulated)
+            let light = radiance(&on.traced, &on.colours, camera.eye, surfaces.get(p), sun, bias, bounces, &mut rng)
+            let kept = if accumulated == 0 { vec4(0.0) } else { sum }
+            kept + vec4(light as Vec3, 1.0)
+        })
+        frame.accumulated += 1
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}
+
+/// Measures how bright the light is and moves the exposure towards what suits it.
+struct Expose {}
+
+impl pipeline::Pass<Frame> for Expose {
+    fn name(&self) -> string = string::from("expose")
+    fn runs(&self, frame: &Frame) -> bool = frame.view == LIT || frame.view == PATHS
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        if frame.view == PATHS {
+            frame.exposure.adapt(gpu, &frame.sums, frame.seconds)
+        } else {
+            frame.exposure.adapt(gpu, &frame.picture, frame.seconds)
+        }
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
+}
+
+/// Shows the light: with the exposure and a film curve for the scene, as it is for the rest.
+struct Display {}
+
+impl pipeline::Pass<Frame> for Display {
+    fn name(&self) -> string = string::from("display")
+    fn runs(&self, frame: &Frame) -> bool = true
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let exposed = &frame.exposure
+        if frame.view == PATHS {
+            let sums = &frame.sums
+            gpu.fullscreen((frag) => post::finish(sums.sample(frag.uv), &exposed.value))
+        } else if frame.view == LIT {
+            let picture = &frame.picture
+            gpu.fullscreen((frag) => post::finish(picture.sample(frag.uv), &exposed.value))
+        } else {
+            let picture = &frame.picture
+            gpu.fullscreen((frag) => post::plain(picture.sample(frag.uv)))
+        }
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
+}
+
 /// Writes over the window's top left how fast frames come, `ms` milliseconds each, and where
-/// the GPU spends them (`draw`ing the G-buffer, `pack`ing it for the kernels, and the `shade`
-/// kernel), then the scene and the keys that pick what's shown, the one that's picked in yellow;
-/// `frames` is how many the paths hold.
-fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string, view: i32, ms: f32, draw: f32, pack: f32, shade: f32, bounces: i32, frames: u32) {
+/// the GPU spends them (each of the pipeline's `rows` that ran and was timed), then the scene and
+/// the keys that pick what's shown, the one that's picked in yellow; `frames` is how many the
+/// paths hold.
+fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string, view: i32, ms: f32, rows: &List<pipeline::Row>, bounces: i32, frames: u32) {
     let size = 14.0
     let line = 18.0
     let white = rgba(1.0, 1.0, 1.0, 1.0)
     let grey = rgba(0.65, 0.65, 0.65, 1.0)
     let yellow = rgba(1.0, 0.85, 0.2, 1.0)
-    painter.rect(gpu, 4.0, 4.0, 236.0, line * 12.0 + 14.0, rgba(0.0, 0.0, 0.0, 0.55))
+    let mut timed: usize = 0
+    for row in rows {
+        if row.ran && row.ms > 0.0 { timed += 1 }
+    }
+    painter.rect(gpu, 4.0, 4.0, 236.0, line * (10.0 + timed as f32) + 14.0, rgba(0.0, 0.0, 0.0, 0.55))
     let fps = if ms > 0.0 { (1000.0 / ms + 0.5) as i32 } else { 0 }
     let tenths = (ms * 10.0 + 0.5) as i32
     let mut y = 10.0
     painter.text(gpu, 10.0, y, size, "{fps} fps  {tenths / 10}.{tenths % 10} ms", white)
-    y += line
-    painter.text(gpu, 10.0, y, size, "draw {hundredths(draw)}  pack {hundredths(pack)} ms", white)
-    y += line
-    painter.text(gpu, 10.0, y, size, "shade {hundredths(shade)} ms", white)
+    for row in rows {
+        if row.ran && row.ms > 0.0 {
+            y += line
+            painter.text(gpu, 10.0, y, size, "{row.name} {hundredths(row.ms)} ms", white)
+        }
+    }
     y += line
     painter.text(gpu, 10.0, y, size, "tab  {scene}", yellow)
     for key in 1..7 {
@@ -341,48 +508,58 @@ fn main() {
         return
     }
     println("{first.name}: {model.triangles} triangles in {model.parts} parts")
-    let camera = first.camera
     let uploaded = Uploaded { traced: gpu.upload(&model.scene), colours: gpu.upload(model.colours.as_slice()) }
 
     // A small G-buffer, checked against the CPU.
     let mut small: gpu::Image<gbuffer::Surface> = gpu.image(WIDTH, HEIGHT)
-    model.draw(&mut gpu, &mut small, camera, vec2(0.0, 0.0))
+    model.draw(&mut gpu, &mut small, first.camera, vec2(0.0, 0.0))
     let mut seen: List<gbuffer::Surface> = List::empty()
     for _ in 0..WIDTH * HEIGHT { seen.push(nothing()) }
     gpu.read(&small, seen.as_slice_mut())
-    check(&seen, &model.scene, camera)
+    check(&seen, &model.scene, first.camera)
 
-    // The scenes loaded, as many as have been asked for, and which place each one has among
-    // them: -1 for one that hasn't. What a kernel reads and what draws are kept apart, for a
-    // kernel only takes what's on the GPU.
-    let mut models: List<gbuffer::Model> = List::empty()
-    let mut uploads: List<Uploaded> = List::empty()
+    // What each frame's passes share. The scenes loaded are kept in it, as many as have been
+    // asked for, each at a place among them (`places`: -1 for one that hasn't been loaded).
+    let mut frame = Frame {
+        view: LIT,
+        bounces: BOUNCES,
+        seconds: 0.0,
+        camera: first.camera,
+        sun: first.sun,
+        bias: first.bias,
+        models: List::empty(),
+        uploads: List::empty(),
+        at: 0,
+        accumulated: 0,
+        jitter: vec2(0.0, 0.0),
+        previous: LIT,
+        surfaces: gpu.image(1, 1),
+        picture: gpu.image(1, 1),
+        sums: gpu.image(1, 1),
+        exposure: post::Exposure::new(&mut gpu),
+    }
+    frame.models.push(model)
+    frame.uploads.push(uploaded)
     let mut places: List<i32> = List::empty()
     for _ in 0..all.len { places.push(-1) }
-    models.push(model)
-    uploads.push(uploaded)
     place(&mut places, 0, 0)
-    // Which scene is shown, and which is wanted (the same, unless it's being loaded).
+    // Which scene is shown, and which is wanted (the same, unless it's being loaded), and whether
+    // the frame that says it's loading has been shown, so the next loads.
     let mut shown_scene: usize = 0
     let mut wanted: usize = 0
-    // Whether the frame that says it's loading has been shown, so the next loads.
     let mut announced = false
 
-    // The G-buffer, the picture lit from it, and the paths' sums: the size of the window, or of
-    // its points for the paths, which cost more.
-    let mut surfaces: gpu::Image<gbuffer::Surface> = gpu.image(1, 1)
-    let mut picture: gpu::Image<Vec4> = gpu.image(1, 1)
-    let mut sums: gpu::Image<Vec4> = gpu.image(1, 1)
-    let mut view = LIT
-    let mut before = LIT
-    let mut bounces = BOUNCES
-    // How many frames' paths the sums hold.
-    let mut frame: u32 = 0
+    // A frame, in order. Which run depends on what the frame shows.
+    let mut passes: pipeline::Pipeline<Frame> = pipeline::Pipeline::new()
+    passes.add(Prepare {})
+    passes.add(Raster {})
+    passes.add(Pack {})
+    passes.add(Shade { kernel: wgpu::Kernel::empty() })
+    passes.add(Trace { kernel: wgpu::Kernel::empty() })
+    passes.add(Expose {})
+    passes.add(Display {})
+
     let mut painter = wgpu::Painter::new(&mut gpu)
-    // The kernels that work out the picture, kept to be timed: one runs one closure.
-    let mut exposure = post::Exposure::new(&mut gpu)
-    let mut shading = wgpu::Kernel::empty()
-    let mut tracing = wgpu::Kernel::empty()
     // How long a frame takes, averaged over half a second so the number can be read.
     let mut counted_from = gpu.time()
     let mut counted: u32 = 0
@@ -395,6 +572,7 @@ fn main() {
             counted_from = now
             counted = 0
         }
+        frame.seconds = gpu.frame_time()
         // Tab asks for the next scene. One that isn't loaded yet says so for a frame, then is
         // loaded, which takes a moment, and shown.
         if gpu.pressed(wgpu::Key::Tab) { wanted = if shown_scene + 1 < all.len { shown_scene + 1 } else { 0 } }
@@ -422,79 +600,40 @@ fn main() {
                 }
                 println("{asked.name}: {brought.triangles} triangles in {brought.parts} parts")
                 let up = Uploaded { traced: gpu.upload(&brought.scene), colours: gpu.upload(brought.colours.as_slice()) }
-                let at = models.len as i32
-                models.push(brought)
-                uploads.push(up)
+                let at = frame.models.len as i32
+                frame.models.push(brought)
+                frame.uploads.push(up)
                 place(&mut places, wanted, at)
             }
             shown_scene = wanted
-            frame = 0
+            let place_now = places.get(shown_scene) else break
+            let scene = all.get(shown_scene) else break
+            frame.at = *place_now as usize
+            frame.camera = scene.camera
+            frame.sun = scene.sun
+            frame.bias = scene.bias
+            frame.accumulated = 0
         }
-        let scene = all.get(shown_scene) else break
-        let place = places.get(shown_scene) else break
-        let at = *place as usize
-        let model = models.get_mut(at) else break
-        let on = uploads.get(at) else break
-        let camera = scene.camera
-        let sun = scene.sun
-        let bias = scene.bias
-        if gpu.pressed(wgpu::Key::One) { view = LIT }
-        if gpu.pressed(wgpu::Key::Two) { view = ALBEDO }
-        if gpu.pressed(wgpu::Key::Three) { view = NORMALS }
-        if gpu.pressed(wgpu::Key::Four) { view = DEPTH }
-        if gpu.pressed(wgpu::Key::Five) { view = PARTS }
-        if gpu.pressed(wgpu::Key::Six) { view = PATHS }
+        if gpu.pressed(wgpu::Key::One) { frame.view = LIT }
+        if gpu.pressed(wgpu::Key::Two) { frame.view = ALBEDO }
+        if gpu.pressed(wgpu::Key::Three) { frame.view = NORMALS }
+        if gpu.pressed(wgpu::Key::Four) { frame.view = DEPTH }
+        if gpu.pressed(wgpu::Key::Five) { frame.view = PARTS }
+        if gpu.pressed(wgpu::Key::Six) { frame.view = PATHS }
         // Another number of bounces is another picture: the paths start again.
-        if gpu.pressed(wgpu::Key::Up) && bounces < MOST_BOUNCES {
-            bounces += 1
-            frame = 0
+        if gpu.pressed(wgpu::Key::Up) && frame.bounces < MOST_BOUNCES {
+            frame.bounces += 1
+            frame.accumulated = 0
         }
-        if gpu.pressed(wgpu::Key::Down) && bounces > 1 {
-            bounces -= 1
-            frame = 0
+        if gpu.pressed(wgpu::Key::Down) && frame.bounces > 1 {
+            frame.bounces -= 1
+            frame.accumulated = 0
         }
-        // Paths start again on being switched to, and when a new size loses the sums.
-        if view == PATHS && before != PATHS { frame = 0 }
-        before = view
-        if view == PATHS {
-            let fitted = gpu.fit_points(&mut surfaces)
-            if gpu.fit_points(&mut sums) || fitted { frame = 0 }
-        } else {
-            gpu.fit(&mut surfaces)
-            gpu.fit(&mut picture)
-        }
-        // Through somewhere else in the pixel each frame, so the paths' edges come out smooth.
-        let mut jitter = vec2(0.0, 0.0)
-        if view == PATHS { jitter = vec2(halton(frame + 1, 2) - 0.5, halton(frame + 1, 3) - 0.5) }
-        model.draw(&mut gpu, &mut surfaces, camera, jitter)
-        if view == PATHS {
-            tracing.update(&mut gpu, &mut sums, (p, sum) => {
-                let mut rng = Random::new(p.x as u32, p.y as u32, frame)
-                let light = radiance(&on.traced, &on.colours, camera.eye, surfaces.get(p), sun, bias, bounces, &mut rng)
-                let kept = if frame == 0 { vec4(0.0) } else { sum }
-                kept + vec4(light as Vec3, 1.0)
-            })
-            frame += 1
-            // Its exposure follows how bright the sums average, and settles over a second or so.
-            let seconds = gpu.frame_time()
-            exposure.adapt(&mut gpu, &sums, seconds)
-            gpu.fullscreen((frag) => post::finish(sums.sample(frag.uv), exposure.get()))
-        } else {
-            shading.fill(&mut gpu, &mut picture, (p) => shown(&on.traced, camera, surfaces.get(p), view, sun))
-            // Light gets an exposure and a film curve; the other views are as they're drawn.
-            if view == LIT {
-                let seconds = gpu.frame_time()
-                exposure.adapt(&mut gpu, &picture, seconds)
-                gpu.fullscreen((frag) => post::finish(picture.sample(frag.uv), exposure.get()))
-            } else {
-                gpu.fullscreen((frag) => post::plain(picture.sample(frag.uv)))
-            }
-        }
+        passes.run(&mut gpu, &mut frame)
         // What the GPU's said of the frames just before: it takes a frame or so to say.
-        let kernel_ms = if view == PATHS { tracing.time_ms(&mut gpu) } else { shading.time_ms(&mut gpu) }
-        let draw_ms = gpu.draw_ms(&surfaces)
-        let pack_ms = gpu.pack_ms(&surfaces)
-        overlay(&mut painter, &mut gpu, &scene.name, view, ms, draw_ms, pack_ms, kernel_ms, bounces, frame)
+        let rows = passes.report(&mut gpu, &frame)
+        let scene = all.get(shown_scene) else break
+        overlay(&mut painter, &mut gpu, &scene.name, frame.view, ms, &rows, frame.bounces, frame.accumulated)
         // The frame as it is shown, the overlay too, saved beside where this was run.
         if gpu.pressed(wgpu::Key::P) {
             let file = "{scene.name}.png"

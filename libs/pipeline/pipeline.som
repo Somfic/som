@@ -1,0 +1,127 @@
+//! A frame as passes, run in order: each a value of its own that does one step of drawing a
+//! picture (draw the scene, light it, measure it, show it), over a frame the application
+//! defines, `F`, holding what the steps share, this frame's inputs and the images between them.
+//! A pass can be turned off, skip itself where it has nothing to do (the path tracer when the
+//! picture is of colours), and say how long it took on the GPU, which `report` gathers for a
+//! screen to show.
+//!
+//! ```
+//! struct Frame { light: gpu::Image<Vec4>, bounces: i32 }
+//!
+//! struct Shade { kernel: wgpu::Kernel<Vec4> }
+//! impl pipeline::Pass<Frame> for Shade {
+//!     fn name(&self) -> string = string::from("shade")
+//!     fn runs(&self, frame: &Frame) -> bool = true
+//!     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+//!         let bounces = frame.bounces
+//!         self.kernel.fill(gpu, &mut frame.light, (p) => light_at(p, bounces))
+//!     }
+//!     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+//! }
+//!
+//! let mut passes: pipeline::Pipeline<Frame> = pipeline::Pipeline::new()
+//! passes.add(Shade { kernel: wgpu::Kernel::empty() })
+//! passes.add(Show {})
+//! while gpu.frame() {
+//!     passes.run(&mut gpu, &mut frame)
+//!     for row in &passes.report(&mut gpu, &frame) { /* its name, whether it ran, and its milliseconds */ }
+//!     gpu.present()
+//! }
+//! ```
+//!
+//! A pass makes its closures inside `run`, from what the frame holds now: what a closure captures
+//! is its uniforms, taken each time it runs, so a pass keeps a `wgpu::Kernel` as a field and gives
+//! it a closure made afresh.
+
+use wgpu from "../wgpu"
+
+/// One step of a frame, over the application's frame `F`.
+pub trait Pass<F> {
+    /// What it's called, on the screen.
+    pub fn name(&self) -> string
+
+    /// Whether it runs this frame: `frame` says. `= true` for a pass that always does.
+    pub fn runs(&self, frame: &F) -> bool
+
+    /// Does its step: draws, dispatches, changes `frame`.
+    pub fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F)
+
+    /// How long its last run took on the GPU, in milliseconds, as far as the GPU has said (a
+    /// frame or so behind); `= 0.0` for a pass that isn't timed. `frame` is for one that asks
+    /// the GPU about what it drew to.
+    pub fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32
+}
+
+// `runs` and `gpu_ms` have no default body: one overridden by a pass was ignored when called
+// through an `any`, as `Pipeline` does (TODO.md, "A default method overridden is ignored through an
+// `any`").
+
+/// What `Pipeline::report` says of a pass.
+pub struct Row {
+    pub name: string,
+    /// Whether it's turned on.
+    pub enabled: bool,
+    /// Whether it ran the last time the pipeline did: on, and wanted by the frame.
+    pub ran: bool,
+    /// How long it took on the GPU, in milliseconds.
+    pub ms: f32,
+}
+
+/// Passes over a frame `F`, run in the order they were added.
+pub struct Pipeline<F> {
+    passes: List<any Pass<F>>,
+    enabled: List<bool>,
+    ran: List<bool>,
+}
+
+impl<F> Pipeline<F> {
+    /// No passes yet.
+    pub fn new() -> Pipeline<F> = Pipeline { passes: List::empty(), enabled: List::empty(), ran: List::empty() };
+
+    /// Adds `pass` after the others, turned on.
+    pub fn add<P: Pass<F>>(&mut self, pass: P) {
+        self.passes.push(pass)
+        self.enabled.push(true)
+        self.ran.push(false)
+    }
+
+    /// How many passes.
+    pub prop len: usize = .passes.len;
+
+    /// Runs each pass that's turned on and that the frame wants, in order.
+    pub fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
+        for i in 0..self.passes.len {
+            let on = self.enabled.get(i) else continue
+            let pass = self.passes.get_mut(i) else continue
+            let wanted = *on && pass.runs(frame)
+            let ran = self.ran.get_mut(i) else continue
+            *ran = wanted
+            if wanted { pass.run(gpu, frame) }
+        }
+    }
+
+    /// Turns pass number `i` on or off. A pass that's off doesn't run, and what it would have
+    /// made is as it was.
+    pub fn set_enabled(&mut self, i: usize, on: bool) {
+        let flag = self.enabled.get_mut(i) else return
+        *flag = on
+    }
+
+    /// Whether pass number `i` is on.
+    pub fn is_enabled(&self, i: usize) -> bool {
+        let flag = self.enabled.get(i) else return false
+        *flag
+    }
+
+    /// Each pass, in order: its name, whether it's on and ran, and how long it took on the GPU.
+    pub fn report(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> List<Row> {
+        let mut rows: List<Row> = List::with_capacity(self.passes.len)
+        for i in 0..self.passes.len {
+            let pass = self.passes.get_mut(i) else continue
+            let on = self.enabled.get(i) else continue
+            let ran = self.ran.get(i) else continue
+            rows.push(Row { name: pass.name(), enabled: *on, ran: *ran, ms: pass.gpu_ms(gpu, frame) })
+        }
+        rows
+    }
+}

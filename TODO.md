@@ -459,3 +459,21 @@ and what they do instead. Where a fix wasn't tried, it says so.
   timing them: a window takes two minutes to appear. Skip leaf C functions and what the C
   compiler would inline, or sample, or start timing at a marked point. I time startup phases
   with `c::clock()` instead.
+- [ ] **A default method that an impl overrides is ignored when called through an `any`.** With
+  `trait Pass { pub fn name(&self) -> string; pub fn wanted(&self) -> bool = true }` and
+  `impl Pass for Never { …; fn wanted(&self) -> bool = false }`, `never.wanted()` is `false`, and
+  `wanted()` on the same value held as an `any Pass` is `true`: the trait's body runs, not the
+  impl's. `docs/any.md` says an `any` holds each method the implementations write. Found making
+  `libs/pipeline`'s `Pass`, whose `runs` and `gpu_ms` are now required methods (every pass
+  writes `= true` / `= 0.0`) as the way round it. Those two traits and a `main` that calls
+  `wanted()` directly and through a `List<any Pass>` of one `Always` and one `Never` reproduce it.
+- [ ] **A shader closure can't read a buffer through a reference to a struct that holds it, or
+  through a variable a call or a `&` gave.** With `let exposure = &frame.exposure`, `exposure.get()`
+  (`fn get(&self) -> f32 = .value.clamped(0)`) is "`Exposure::get(…)` is given a buffer that isn't
+  one captured", and so is `post::finish(light, exposure_buffer)` for `let exposure_buffer =
+  &frame.exposure.value` (or one `frame.exposure.buffer()` gave); an owned local `Exposure`
+  captured and `.get()` worked, and so does writing the argument in the closure as a path,
+  `post::finish(light, &exposed.value)` with `let exposed = &frame.exposure`, as `&on.traced`
+  does. The hint, "give it the buffer the kernel or shader captures, `&cells`", is the rule; a
+  buffer should be followed through a plain variable too. `libs/post`'s `finish` takes
+  `&gpu::Buffer<f32>` and `Exposure::value` is `pub` for it.

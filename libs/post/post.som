@@ -14,7 +14,7 @@
 //! while gpu.frame() {
 //!     light.fill(&mut gpu, &mut picture, (p) => shade(p))
 //!     exposure.adapt(&mut gpu, &picture, gpu.frame_time())
-//!     gpu.fullscreen((frag) => post::finish(picture.sample(frag.uv), exposure.get()))
+//!     gpu.fullscreen((frag) => post::finish(picture.sample(frag.uv), &exposure.value))
 //!     gpu.present()
 //! }
 //! ```
@@ -50,8 +50,10 @@ pub struct Exposure {
     /// What was measured last: item 0 the sum of the samples' brightness in steps, item 1 how
     /// many samples.
     sums: gpu::Atomic<u32>,
-    /// The exposure, one item: 1 to begin with.
-    value: gpu::Buffer<f32>,
+    /// The exposure, one item: 1 to begin with. A shader that captures `&exposure.value` passes
+    /// it to `finish`: it can't read one through a reference to the `Exposure` itself, or a
+    /// buffer a call gave.
+    pub value: gpu::Buffer<f32>,
 }
 
 impl Exposure {
@@ -62,8 +64,8 @@ impl Exposure {
         Exposure { sums: gpu.atomics(2), value }
     }
 
-    /// What the light is multiplied by. In a kernel or a shader: it's read from where it's kept,
-    /// on the GPU.
+    /// What the light is multiplied by. In a kernel or a shader that owns the `Exposure`: it's
+    /// read from where it's kept, on the GPU.
     pub fn get(&self) -> f32 = .value.clamped(0);
 
     /// Measures `picture` and moves the exposure towards what lights it right, as far as
@@ -107,11 +109,11 @@ impl Exposure {
     }
 }
 
-/// A pixel of `light` as it's shown: multiplied by `exposure` and divided by its weight, eased
-/// into the range a screen has (a film curve, bright light going to white without a harsh
-/// edge), and gamma corrected. Opaque.
-pub fn finish(light: Vec4, exposure: f32) -> Color<Translucent> {
-    let linear = (light.xyz / light.w.max(1.0) * exposure) as Color<Linear>
+/// A pixel of `light` as it's shown: multiplied by the exposure (`Exposure::value`) and divided by
+/// its weight, eased into the range a screen has (a film curve, bright light going to white
+/// without a harsh edge), and gamma corrected. Opaque.
+pub fn finish(light: Vec4, exposure: &gpu::Buffer<f32>) -> Color<Translucent> {
+    let linear = (light.xyz / light.w.max(1.0) * exposure.clamped(0)) as Color<Linear>
     rgba(linear.aces().to_screen(), 1.0)
 }
 
