@@ -299,13 +299,14 @@ impl pipeline::Pass<Frame> for ScreenProbes {
             gpu.fit(&mut self.light)
             self.gather.fill(gpu, &mut self.raw, (p) => screen_light(surfaces.get(p), p, &*light, &*surfaces, width, height, eye, counter, grid, &*irradiance, &*depth, &held.materials, lift, &sky))
         }
-        self.accumulator.resolve(gpu, model, frame.counter, camera, &frame.surfaces, &self.raw, &mut self.light, 0.0)
+        self.accumulator.resolve(gpu, model, frame.counter, camera, &frame.surfaces, &self.raw, &mut self.light, 0.0, false)
         {
             let held = &frame.rays
             let surfaces = &frame.surfaces
             let light = &self.light
+            let occlusion = &frame.occlusion
             let scale = frame.ambient
-            self.apply.fill(gpu, &mut frame.diffuse, (p) => lit_by_bounce(surfaces.get(p), light.get(p), &held.materials, eye, scale))
+            self.apply.fill(gpu, &mut frame.diffuse, (p) => lit_by_bounce(surfaces.get(p), light.get(p), occlusion.get(p), &held.materials, eye, scale))
         }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.trace.time_ms(gpu) + self.gather.time_ms(gpu) + self.copy.time_ms(gpu) + self.accumulator.ms(gpu) + self.apply.time_ms(gpu)

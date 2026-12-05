@@ -2,7 +2,7 @@
 // comes back along it (`pathtracer::incoming`: what the surface it meets gives out, what the sun and the lamps light it with,
 // one more bounce on, or the sky if it's gone). The light the path tracer finds, from one sample a pixel, which is noisy: it's
 // averaged over frames and blurred over the pixel's surface (`Accumulator`), as the ray traced occlusion is. It sees the sky
-// as well, so it needs no occlusion: what's in the way is what the ray meets.
+// as well, so it needs no occlusion to find the light of the sky, but the occlusion slot's is still applied: it has the detail rays at one a pixel miss, and the model's own occlusion picture.
 
 /// How many surfaces a ray follows: the first it meets, lit, and the next, lit, which is what bounces once.
 @const BOUNCE_SURFACES: i32 = 2
@@ -38,11 +38,11 @@ fn traced_bounce(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::Buff
     vec4(kept.x, kept.y, kept.z, 1.0)
 }
 
-/// What a pixel's matte part makes of the light `light` that comes to it, `scale` of it, times what its own occlusion picture says
-/// (`blurred` did that): the diffuse light.
-mod fn lit_by_bounce(g: gbuffer::Surface, light: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32) -> Vec4 {
+/// What a pixel's matte part makes of the light `light` that comes to it, `scale` of it, times how much of the sky it keeps (`kept`, the
+/// occlusion slot's, which has the model's own occlusion picture in it too): the diffuse light.
+mod fn lit_by_bounce(g: gbuffer::Surface, light: Vec4, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
-    let lit = matte_of(g, materials, eye) * linear(light.x, light.y, light.z) * scale
+    let lit = matte_of(g, materials, eye) * linear(light.x, light.y, light.z) * (scale * kept.x)
     vec4(lit.r, lit.g, lit.b, 0.0)
 }
 
@@ -79,14 +79,15 @@ impl pipeline::Pass<Frame> for TracedBounce {
             let sky = frame.sky
             self.trace.fill(gpu, &mut self.raw, (p) => traced_bounce(surfaces.get(p), &held.scene, &held.materials, &held.lamps, &sky, eye, lift, p, counter))
         }
-        self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &self.raw, &mut self.light, 0.0)
+        self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &self.raw, &mut self.light, 0.0, false)
         {
             let held = &frame.rays
             let surfaces = &frame.surfaces
             let light = &self.light
+            let occlusion = &frame.occlusion
             let eye = frame.camera.eye
             let scale = frame.ambient
-            self.apply.fill(gpu, &mut frame.diffuse, (p) => lit_by_bounce(surfaces.get(p), light.get(p), &held.materials, eye, scale))
+            self.apply.fill(gpu, &mut frame.diffuse, (p) => lit_by_bounce(surfaces.get(p), light.get(p), occlusion.get(p), &held.materials, eye, scale))
         }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.trace.time_ms(gpu) + self.accumulator.ms(gpu) + self.apply.time_ms(gpu)

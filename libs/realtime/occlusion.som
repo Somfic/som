@@ -49,8 +49,8 @@ mod fn facing(g: gbuffer::Surface, eye: Vec3) -> Vec3 {
 
 /// A measure, blurred: the average of `raw`'s `x`, `y` and `z` over the pixels round `p` that are the same surface (facing the
 /// same way and no further from the camera than their distance from each other lets), times what the model's own
-/// occlusion picture says of `p`. Nothing is drawn where the sky is: `sky`.
-fn blurred(raw: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, eye: Vec3, p: Vec2i, width: i32, height: i32, sky: f32) -> Vec4 {
+/// occlusion picture says of `p` if it is `material` (a measure of light, which the occlusion is applied to later, is not). Nothing is drawn where the sky is: `sky`.
+fn blurred(raw: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, eye: Vec3, p: Vec2i, width: i32, height: i32, sky: f32, material: bool) -> Vec4 {
     let here = surfaces.get(p)
     if here.part == 0 { return vec4(sky, sky, sky, 1.0) }
     let n = facing(here, eye)
@@ -74,7 +74,7 @@ fn blurred(raw: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, eye:
         }
     }
     let kept = if weight > 0.0 { total / weight } else { raw.get(p).xyz }
-    let own = kept * here.occlusion()
+    let own = if material { kept * here.occlusion() } else { kept }
     vec4(own.x, own.y, own.z, 1.0)
 }
 
@@ -158,8 +158,8 @@ impl Accumulator {
         }
     }
 
-    /// Averages `raw` into the history and makes `out` of it, blurred a little over its surface; `sky` is what's there where nothing is drawn.
-    mod fn resolve(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, counter: u32, camera: gpu::Camera, surfaces: &gpu::Image<gbuffer::Surface>, raw: &gpu::Image<Vec4>, out: &mut gpu::Image<Vec4>, sky: f32) {
+    /// Averages `raw` into the history and makes `out` of it, blurred a little over its surface, times the model's own occlusion picture if it's `material`; `sky` is what's there where nothing is drawn.
+    mod fn resolve(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, counter: u32, camera: gpu::Camera, surfaces: &gpu::Image<gbuffer::Surface>, raw: &gpu::Image<Vec4>, out: &mut gpu::Image<Vec4>, sky: f32, material: bool) {
         let now = Fingerprint::of(model)
         let history_gone = self.history.begin(counter, (image) => gpu.fit(image))
         let resized = gpu.fit(&mut self.last)
@@ -178,7 +178,7 @@ impl Accumulator {
             let surfaces = &*surfaces
             let mean = &self.history.before
             let eye = camera.eye
-            self.blur.fill(gpu, out, (p) => blurred(&*mean, &*surfaces, eye, p, width, height, sky))
+            self.blur.fill(gpu, out, (p) => blurred(&*mean, &*surfaces, eye, p, width, height, sky, material))
         }
         {
             let surfaces = &*surfaces
@@ -224,7 +224,7 @@ impl pipeline::Pass<Frame> for TracedOcclusion {
             let counter = frame.counter
             self.trace.fill(gpu, &mut self.raw, (p) => traced_occlusion(surfaces.get(p), &held.scene, eye, lift, p, counter))
         }
-        self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &self.raw, &mut frame.occlusion, 1.0)
+        self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &self.raw, &mut frame.occlusion, 1.0, true)
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.trace.time_ms(gpu) + self.accumulator.ms(gpu)
 }
@@ -339,7 +339,7 @@ impl pipeline::Pass<Frame> for GroundTruthOcclusion {
             let counter = frame.counter
             self.gtao.fill(gpu, &mut self.raw, (p) => ground_truth_occlusion(surfaces.get(p), &*surfaces, camera, reach, p, width, height, counter))
         }
-        self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &self.raw, &mut frame.occlusion, 1.0)
+        self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &self.raw, &mut frame.occlusion, 1.0, true)
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.gtao.time_ms(gpu) + self.accumulator.ms(gpu)
 }

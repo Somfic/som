@@ -257,3 +257,7 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   (`SCREEN_FALLBACK`), and, what took it to the antialiasing's own 0.0032, what each pixel gathers averaged over frames and blurred over its surface like `bounce.som`'s
   (`Accumulator`, a millisecond). Tested: the rays are unit, over the hemisphere, cosine weighted on average, and the tiles cover the picture. Not yet: importance sampling the rays by the
   light the frame before found, a spatial filter between probes, adaptive placement (a probe at every tile on a flat wall is more than it needs), the gather's cost (most of the time), glossy surfaces reading the probes' radiance.
+- The occlusion slot now applies to every diffuse alternative: the ray traced and screen probes ones multiplied only the model's own occlusion picture before, so
+  picking ray traced occlusion or GTAO changed nothing under them. They now multiply `frame.occlusion` (which has that picture in it) when the light is applied,
+  and their accumulated light no longer takes the picture in twice (`Accumulator::resolve`'s `material` flag). With rays that find the sky's visibility themselves
+  and an occlusion that measures it too, some of it is counted twice: the slot is for the detail the probes and a ray a pixel miss.
