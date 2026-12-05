@@ -394,13 +394,18 @@ struct Frame {
     moved: bool,
     denoise: bool,
     denoised: gpu::Image<Vec4>,
-    /// The paths' light worked out (`raw`), and what the antialiasing made of it a frame before,
-    /// which `picture` is made from, and whether it's asked for (the `T` key).
+    /// The paths' light worked out (`raw`), which `picture` is, or is made from, with the
+    /// antialiasing (`smoothed` being where that's worked out to), and whether it's asked for
+    /// (the `T` key).
     raw: gpu::Image<Vec4>,
-    taa_history: gpu::Image<Vec4>,
+    smoothed: gpu::Image<Vec4>,
     antialias: bool,
     exposure: post::Exposure,
 }
+
+/// Whether this frame's picture is smoothed with the one before: the camera has moved, it's asked
+/// for, and there is a frame before (paths that have just started have none).
+fn smoothing(frame: &Frame) -> bool = frame.view == PATHS && frame.antialias && frame.moved && frame.accumulated > 1;
 
 /// Sizes the images to the window (to its points, for the paths, which cost more), starts the paths
 /// again where something has changed them, and picks where in each pixel the picture looks.
@@ -420,7 +425,7 @@ impl pipeline::Pass<Frame> for Prepare {
             mem::swap(&mut frame.sums, &mut frame.history)
             gpu.fit_points(&mut frame.guide)
             gpu.fit_points(&mut frame.raw)
-            gpu.fit_points(&mut frame.taa_history)
+            gpu.fit_points(&mut frame.smoothed)
             let fitted = gpu.fit_points(&mut frame.surfaces)
             let sized = gpu.fit_points(&mut frame.sums)
             gpu.fit_points(&mut frame.picture)
@@ -567,6 +572,9 @@ impl pipeline::Pass<Frame> for Compose {
         } else {
             self.kernel.fill(gpu, &mut frame.raw, (p) => post::lit(sums.get(p)))
         }
+        // What is made is the picture, unless there is smoothing to do first: then it waits in
+        // `raw`, and `picture` still holds the frame before's, for `Antialias` to go by.
+        if !smoothing(frame) { mem::swap(&mut frame.picture, &mut frame.raw) }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }
@@ -577,27 +585,23 @@ impl pipeline::Pass<Frame> for Compose {
 /// it's left as it is.
 struct Antialias {
     kernel: wgpu::Kernel<Vec4>,
-    keep: wgpu::Kernel<Vec4>,
 }
 
 impl pipeline::Pass<Frame> for Antialias {
     fn name(&self) -> string = string::from("antialias")
-    fn runs(&self, frame: &Frame) -> bool = frame.view == PATHS
+    fn runs(&self, frame: &Frame) -> bool = smoothing(frame)
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        // Paths that have just started have no frame before.
-        let blend = if frame.antialias && frame.moved && frame.accumulated > 1 { BLEND } else { 1.0 }
         let from = frame.last_camera
         {
             let raw = &frame.raw
-            let history = &frame.taa_history
+            let history = &frame.picture
             let last = &frame.last_surfaces
             let surfaces = &frame.surfaces
-            self.kernel.fill(gpu, &mut frame.picture, (p) => post::antialiased(&*raw, &*history, &*last, from, surfaces.get(p), p, blend))
+            self.kernel.fill(gpu, &mut frame.smoothed, (p) => post::antialiased(&*raw, &*history, &*last, from, surfaces.get(p), p, BLEND))
         }
-        let picture = &frame.picture
-        self.keep.fill(gpu, &mut frame.taa_history, (p) => picture.get(p))
+        mem::swap(&mut frame.picture, &mut frame.smoothed)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu) + self.keep.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }
 
 /// Measures how bright the light is and moves the exposure towards what suits it.
@@ -735,7 +739,7 @@ fn main() {
         history: gpu.image(1, 1),
         last_camera: first.camera,
         raw: gpu.image(1, 1),
-        taa_history: gpu.image(1, 1),
+        smoothed: gpu.image(1, 1),
         antialias: true,
         moved: false,
         heading: heading(first.camera),
@@ -769,7 +773,7 @@ fn main() {
     passes.add(Trace { kernel: wgpu::Kernel::empty() })
     passes.add(Denoise { denoiser: post::Denoiser::new(&mut gpu) })
     passes.add(Compose { kernel: wgpu::Kernel::empty() })
-    passes.add(Antialias { kernel: wgpu::Kernel::empty(), keep: wgpu::Kernel::empty() })
+    passes.add(Antialias { kernel: wgpu::Kernel::empty() })
     passes.add(Expose {})
     passes.add(Display {})
     passes.add(Settle {})
