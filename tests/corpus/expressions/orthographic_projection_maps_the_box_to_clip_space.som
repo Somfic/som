@@ -1,0 +1,20 @@
+// expect: exit 0
+
+/// An orthographic projection takes the box from `left` to `right` across, `bottom` to `top` up and
+/// `near` to `far` in front (along -z) to the cube of clip space: x and y from -1 to 1, depth from 0
+/// at `near` to 1 at `far`, and a point's w stays 1: no division by distance.
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
+
+fn main() -> i32 {
+    let m = Mat4::orthographic(-2.0, 6.0, 0.0, 4.0, 1.0, 11.0)
+    // The near plane's lower left corner: (-1, -1, 0).
+    let a = m * vec4(-2.0, 0.0, -1.0, 1.0)
+    if !near(a.x, -1.0) || !near(a.y, -1.0) || !near(a.z, 0.0) || !near(a.w, 1.0) { return 1 }
+    // The far plane's upper right corner: (1, 1, 1).
+    let b = m * vec4(6.0, 4.0, -11.0, 1.0)
+    if !near(b.x, 1.0) || !near(b.y, 1.0) || !near(b.z, 1.0) || !near(b.w, 1.0) { return 2 }
+    // The middle: depth is a half of the way, x and y 0, though far from the eye.
+    let c = m * vec4(2.0, 2.0, -6.0, 1.0)
+    if !near(c.x, 0.0) || !near(c.y, 0.0) || !near(c.z, 0.5) { return 3 }
+    0
+}

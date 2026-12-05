@@ -192,6 +192,61 @@ pub struct Model {
     /// A mesh for each material that has triangles, and how it's drawn.
     pub meshes: List<wgpu::Mesh<Corner>>,
     pub skins: List<Skin>,
+    /// `materials` on the GPU, for a shader that looks a part's up by its place.
+    pub material_buffer: gpu::Buffer<Material>,
+    /// The lights the file has (a glTF's `KHR_lights_punctual`): none, for an OBJ.
+    pub lights: List<Light>,
+    /// The corners of the box that holds every triangle it keeps: lowest and highest in each of x, y
+    /// and z. What a renderer fits a sun's shadow to.
+    pub low: Vec3,
+    pub high: Vec3,
+}
+
+/// What a light is, `Light::kind`: a directional light, which is the sun, as far away as light can
+/// be; a point light, which shines every way from where it is; or a spot light, in a cone.
+pub @const DIRECTIONAL: u32 = 0
+pub @const POINT: u32 = 1
+pub @const SPOT: u32 = 2
+
+/// A light in a scene. Its `intensity` times its `color` is how much it lights a surface that faces
+/// it head on and is white and matte, as one in the path tracer: for a point or a spot light, at a
+/// distance of 1, and less as the square of the distance. A scene's lights are whatever the file
+/// had and whatever the application puts in.
+pub struct Light {
+    /// `DIRECTIONAL`, `POINT` or `SPOT`.
+    pub kind: u32,
+    /// Where a point or spot light is, in the model's space.
+    pub position: Vec3,
+    /// The way a directional or spot light shines, a length of 1.
+    pub direction: Vec3,
+    pub color: Color<ColorSpace::Linear>,
+    pub intensity: f32,
+    /// How far a point or spot light reaches, 0 for as far as it goes.
+    pub range: f32,
+    /// The cosines of the angles from the middle of a spot light's cone, to where it's full and to
+    /// where it's gone.
+    pub inner_cosine: f32,
+    pub outer_cosine: f32,
+}
+
+impl Copy for Light {}
+
+impl Light {
+    /// The sun: light from the way `towards` is, as bright as `intensity` says.
+    pub fn sun(towards: Vec3, color: Color<ColorSpace::Linear>, intensity: f32) -> Light {
+        Light { kind: DIRECTIONAL, position: vec3(0.0, 0.0, 0.0), direction: -towards.normalized, color, intensity, range: 0.0, inner_cosine: 1.0, outer_cosine: 0.0 }
+    }
+
+    /// A lamp at `position`, shining every way, as far as `range` (0 for no limit).
+    pub fn point(position: Vec3, color: Color<ColorSpace::Linear>, intensity: f32, range: f32) -> Light {
+        Light { kind: POINT, position, direction: vec3(0.0, -1.0, 0.0), color, intensity, range, inner_cosine: 1.0, outer_cosine: 0.0 }
+    }
+
+    /// A lamp at `position` shining along `direction`, in a cone full out to `inner` radians from its
+    /// middle and gone at `outer`.
+    pub fn spot(position: Vec3, direction: Vec3, color: Color<ColorSpace::Linear>, intensity: f32, range: f32, inner: f32, outer: f32) -> Light {
+        Light { kind: SPOT, position, direction: direction.normalized, color, intensity, range, inner_cosine: inner.cos(), outer_cosine: outer.cos() }
+    }
 }
 
 /// What a part of a model is made of, as a ray that finds it sees it: no pictures, their averages.
@@ -389,6 +444,27 @@ impl Model {
             meshes.push(gpu.mesh(list.as_slice(), order.as_slice()))
             skins.push(look.skin)
         }
+        // The box round every triangle kept.
+        let mut low = vec3(1.0e30, 1.0e30, 1.0e30)
+        let mut high = vec3(-1.0e30, -1.0e30, -1.0e30)
+        for piece in &pieces {
+            let look = looks.get(piece.material) else continue
+            let mut left_out = false;
+            for i in 0..glass.len {
+                let name = glass.get_ref(i) else continue;
+                if *name == look.name { left_out = true }
+            }
+            if left_out { continue }
+            for p in &piece.positions {
+                low = vec3(low.x.min(p.x), low.y.min(p.y), low.z.min(p.z))
+                high = vec3(high.x.max(p.x), high.y.max(p.y), high.z.max(p.z))
+            }
+        }
+        if kept_triangles == 0 {
+            low = vec3(0.0, 0.0, 0.0)
+            high = vec3(0.0, 0.0, 0.0)
+        }
+        let material_buffer = gpu.upload(materials.as_slice())
         Model {
             scene,
             materials,
@@ -396,6 +472,10 @@ impl Model {
             parts: part_number as usize,
             meshes,
             skins,
+            material_buffer,
+            lights: List::empty(),
+            low,
+            high,
         }
     }
 

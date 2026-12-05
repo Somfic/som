@@ -266,7 +266,7 @@ fn unpack_normal(word: u32) -> Vec3 {
 
 /// Where the camera is, the shape of what it draws to, and how far its picture is moved, in
 /// clip space: to look through somewhere else in each pixel.
-struct View {
+pub struct View {
     pub camera: scene::Camera,
     pub aspect: f32,
     pub jitter: Vec2,
@@ -275,7 +275,7 @@ struct View {
 impl Copy for View {}
 
 /// What a draw takes: the view, and the picture, mask, colour and bumps of the material it draws.
-struct Draw {
+pub struct Draw {
     pub view: View,
     pub diffuse: gpu::Texture,
     pub mask: gpu::Texture,
@@ -314,7 +314,7 @@ struct Draw {
 }
 
 /// What the vertex shader passes to the fragment shader, blended between a triangle's corners.
-struct Passed {
+pub struct Passed {
     pub position: Vec3,
     pub normal: Vec3,
     pub uv: Vec2,
@@ -328,7 +328,7 @@ struct Passed {
 
 /// A corner where the camera sees it: what `Camera::ray` goes through, the other way round.
 @vertex
-fn project(c: scene::Corner, draw: &Draw) -> gpu::Vertex<Passed> {
+pub fn project(c: scene::Corner, draw: &Draw) -> gpu::Vertex<Passed> {
     let view = draw.view
     let d = c.position - view.camera.eye
     let across = d.dot(view.camera.right)
@@ -347,7 +347,7 @@ fn project(c: scene::Corner, draw: &Draw) -> gpu::Vertex<Passed> {
 /// size a pixel is (mipmaps, and at a slant), repeated past the edges as models expect, and the
 /// right way up.
 @fragment
-fn surface(p: Passed, draw: &Draw) -> Surface {
+pub fn surface(p: Passed, draw: &Draw) -> Surface {
     let uv = vec2(p.uv.x, 1.0 - p.uv.y)
     let uv1 = vec2(p.uv1.x, 1.0 - p.uv1.y)
     // Both looked up before anything is thrown away: the level is judged from the pixels beside.
@@ -447,12 +447,12 @@ fn bent(p: &Passed, draw: &Draw, here: Color<Translucent>, across: Color<Translu
     bent
 }
 
-/// Draws each of `meshes`, as its `skins` say, into `image`.
-fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<scene::Corner, Draw>, image: &mut gpu::Image<Surface>, meshes: &List<wgpu::Mesh<scene::Corner>>, skins: &List<scene::Skin>, view: View) {
-    for i in 0..meshes.len {
-        let mesh = meshes.get(i) else continue
-        let skin = skins.get(i) else continue
-        material.draw_to(gpu, image, mesh, Draw {
+impl Draw {
+    /// What a material is drawn with, `skin` seen through `view`: its pictures, their places, and the
+    /// numbers its factors come to. A rasteriser draws it into a G-buffer, and a forward renderer lights
+    /// from it as it draws.
+    pub fn of(skin: &scene::Skin, view: View) -> Draw {
+        Draw {
             view,
             diffuse: skin.diffuse,
             mask: skin.mask,
@@ -483,7 +483,16 @@ fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<scene::Corner,
             aniso_textured: skin.aniso_textured,
             scatter_colour: skin.layers.scatter_colour,
             places: skin.places,
-        })
+        }
+    }
+}
+
+/// Draws each of `meshes`, as its `skins` say, into `image`.
+fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<scene::Corner, Draw>, image: &mut gpu::Image<Surface>, meshes: &List<wgpu::Mesh<scene::Corner>>, skins: &List<scene::Skin>, view: View) {
+    for i in 0..meshes.len {
+        let mesh = meshes.get(i) else continue
+        let skin = skins.get(i) else continue
+        material.draw_to(gpu, image, mesh, Draw::of(skin, view))
     }
 }
 

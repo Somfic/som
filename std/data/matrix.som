@@ -185,6 +185,18 @@ impl Matrix<4, 4> {
         )
     }
 
+    /// An orthographic projection: what's from `left` to `right` across, `bottom` to `top` up and
+    /// `near` to `far` in front (along -z, as `look_at` looks) becomes the cube of clip space, depths
+    /// 0 at `near` and 1 at `far`, whatever the distance: parallel lines stay parallel, as for the sun.
+    pub fn orthographic(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> Mat4 {
+        mat4(
+            vec4(2.0 / (right - left), 0.0, 0.0, 0.0),
+            vec4(0.0, 2.0 / (top - bottom), 0.0, 0.0),
+            vec4(0.0, 0.0, 1.0 / (near - far), 0.0),
+            vec4(-(right + left) / (right - left), -(top + bottom) / (top - bottom), near / (near - far), 1.0),
+        )
+    }
+
     /// What undoes it: `m.inverse() * m` is the identity. `none` if nothing does, as for one
     /// that scales something down to nothing. Worked out from cross products of its columns,
     /// as in Lengyel's "Foundations of Game Engine Development".
