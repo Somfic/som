@@ -63,10 +63,10 @@ pub @const OCCLUSION_GTAO: usize = 2
 pub @const INDIRECT_ENVIRONMENT: usize = 0
 pub @const INDIRECT_NONE: usize = 1
 
-/// Direct: the model drawn lit, with 4 samples a pixel (`direct.som`); or every pixel lit from the G-buffer by a kernel, the model
-/// drawn only the once.
-pub @const DIRECT_FORWARD: usize = 0
-pub @const DIRECT_DEFERRED: usize = 1
+/// Direct: every pixel lit from the G-buffer by a kernel, the model drawn only the once (`direct.som`); or the model drawn lit, with 4
+/// samples a pixel.
+pub @const DIRECT_DEFERRED: usize = 0
+pub @const DIRECT_FORWARD: usize = 1
 
 /// What the window shows: the picture, or one of what a slot made.
 pub @const SHOW_PICTURE: i32 = 0
@@ -173,8 +173,8 @@ impl Frame {
         indirect.push(string::from("none"))
         slots.push(Slot { name: string::from("Indirect light"), options: indirect })
         let mut direct: List<string> = List::empty()
-        direct.push(string::from("forward"))
         direct.push(string::from("deferred"))
+        direct.push(string::from("forward"))
         slots.push(Slot { name: string::from("Direct light"), options: direct })
         slots
     }

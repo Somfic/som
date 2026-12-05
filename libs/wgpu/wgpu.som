@@ -165,6 +165,7 @@ pub enum Key {
     One = 30, Two = 31, Three = 32, Four = 33, Five = 34, Six = 35, Seven = 36, Eight = 37,
     Nine = 38, Zero = 39,
     Return = 40, Escape = 41, Backspace = 42, Tab = 43, Space = 44,
+    LeftBracket = 47, RightBracket = 48,
     Right = 79, Left = 80, Down = 81, Up = 82,
     LeftControl = 224, LeftShift = 225, LeftAlt = 226, RightControl = 228, RightShift = 229,
 }

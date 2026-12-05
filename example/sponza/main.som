@@ -20,12 +20,12 @@ use extern "cui" from "cui/cui.h"
 // are the only light there is. Nothing moves, so each frame takes as long. Run `download.sh`
 // first.
 //
-// Tab changes the scene. The number keys pick what the picture shows: 1 the real-time renderer
+// [ and ] change the scene. The number keys pick what the picture shows: 1 the real-time renderer
 // (`libs/realtime`: a shadow map of the sun, then every pixel lit as it is drawn, by the sun and by the
 // lights a glTF has), 2 the scene path traced, and the rest the maps of what the G-buffer holds
 // (`libs/debug`: colours, normals, depth, parts, triangles, roughness, metal, occlusion, what's
 // emitted; the panel lists them all). The path tracer's bounces go more or fewer with the up and down arrows, N denoising it or not, and T smoothing it
-// over frames (`post::antialiased`) while the camera moves. M gives the mouse to the camera,
+// over frames (`post::antialiased`) while the camera moves. Tab gives the mouse to the camera (Escape takes it back),
 // which W, A, S and D then fly (Space up, Shift down, Control faster). P saves what's on the
 // screen, the text too, as the scene's name and `.png`.
 //
@@ -120,7 +120,7 @@ fn lit_test(name: string, file: string, at: Vec3, eye: Vec3) -> Scene {
     }
 }
 
-/// The scenes, in the order Tab goes through them.
+/// The scenes, in the order ] goes through them.
 fn scenes() -> List<Scene> {
     let mut all: List<Scene> = List::empty()
     // Inside the hall, near its west end (its walls are at x = -1375 and 1250), looking down its
@@ -391,7 +391,7 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
     speed.lower_is_better = true
     cui_metric_ex(ctx, label.c_str, value.c_str, &speed)
 
-    // Which scene: Tab goes to the next. They are listed in groups: the first list picks a group, and
+    // Which scene: ] goes to the next. They are listed in groups: the first list picks a group, and
     // goes to its first scene, the second a scene of the group shown, where typing finds one.
     let mut group_names: [cstr; 16] = zeroed()
     let mut group_first: [usize; 16] = zeroed()
@@ -533,7 +533,7 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
     line.gap = 8.0
     cui_row_begin(ctx, &line)
     let button: CuiButtonOpts = zeroed()
-    let flight = if controls.flying { "Flying, M stops" } else { "Fly (M)" }
+    let flight = if controls.flying { "Flying, Tab stops" } else { "Fly (Tab)" }
     if cui_button_ex(ctx, flight.c_str, &button) { asked.fly = true }
     if cui_button_ex(ctx, "Save (P)", &button) { asked.screenshot = true }
     cui_box_end(ctx)
@@ -687,9 +687,10 @@ fn main() {
             counted = 0
         }
         frame.seconds = gpu.frame_time()
-        // Tab asks for the next scene. One that isn't loaded yet says so for a frame, then is
+        // ] asks for the next scene, [ for the one before. One that isn't loaded yet says so for a frame, then is
         // loaded, which takes a moment, and shown.
-        if gpu.pressed(wgpu::Key::Tab) { wanted = if shown_scene + 1 < all.len { shown_scene + 1 } else { 0 } }
+        if gpu.pressed(wgpu::Key::RightBracket) { wanted = if shown_scene + 1 < all.len { shown_scene + 1 } else { 0 } }
+        if gpu.pressed(wgpu::Key::LeftBracket) { wanted = if shown_scene > 0 { shown_scene - 1 } else { all.len - 1 } }
         if wanted != shown_scene {
             let slot = places.get(wanted) else break
             let loaded = *slot >= 0
@@ -745,7 +746,12 @@ fn main() {
             frame.bounces -= 1
             frame.accumulated = 0
         }
-        if gpu.pressed(wgpu::Key::M) || toggle_flight {
+        // Tab goes into flight and out of it; Escape always comes out, whatever else has the keys.
+        if controls.flying && gpu.pressed(wgpu::Key::Escape) {
+            toggle_flight = false
+            controls.flying = false
+            gpu.release_mouse()
+        } else if gpu.pressed(wgpu::Key::Tab) || toggle_flight {
             toggle_flight = false
             controls.flying = !controls.flying
             if controls.flying { gpu.grab_mouse() } else { gpu.release_mouse() }

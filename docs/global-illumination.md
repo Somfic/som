@@ -30,7 +30,7 @@ particular technique; a technique is wired to a *contract*, the image or texture
 | occlusion | `Image<Vec4>`, `x`: how much of the sky each pixel keeps, 0 to 1 | material maps only (done), ray traced (done), GTAO (done) |
 | indirect | `Image<Vec4>`: the light each pixel gets from everywhere else, already times what the surface keeps of it (matte and shine) | environment (IBL, done), none (done), baked probes, dynamic probes, lightmaps, reflective shadow maps |
 | reflections | `Image<Vec4>`, added to the indirect shine | none, reflection probes, SSR |
-| direct | `Image<Vec4>`: the lights' own light, shadowed, and what the surface gives out, its `w` how much of the pixel is drawn | forward (done), deferred (done) |
+| direct | `Image<Vec4>`: the lights' own light, shadowed, and what the surface gives out, its `w` how much of the pixel is drawn | deferred (done, the default), forward (done) |
 | combine | `Image<Vec4>` the exposure and the display read: direct + indirect, over the sky | one |
 
 What this buys:
@@ -168,8 +168,9 @@ spheres, so what the light is made of can be seen.
   (the floor is white). Tested: the GTAO integral (open, shut, 45 degree walls). Not yet: temporal accumulation of the
   rays, a hybrid that takes GTAO's detail and the rays' reach. With occlusion measured, the shaded parts are darker than the
   path tracer's, since occlusion removes sky light and nothing puts the bounced sun back: what probes are for.
-- Direct light as a slot of its own (`libs/realtime/direct.som`): **forward** draws the model lit into a 4 sample target and resolves it, **deferred**
-  lights every pixel from the G-buffer with a kernel, so the model is drawn only the once. Both light a surface with the same function
+- Direct light as a slot of its own (`libs/realtime/direct.som`): **deferred** (the default)
+  lights every pixel from the G-buffer with a kernel, so the model is drawn only the once, and **forward** draws the model lit into a
+  4 sample target and resolves it. Both light a surface with the same function
   (`lit_by_lights`) and make `frame.direct`. On Sponza at 1280 by 720 the direct pass is 1.5 ms forward and 0.14 ms deferred, the
   frame 7.2 against 6.3 ms; the pictures look the same at that size, the difference being the G-buffer's one sample a pixel: deferred has
   no antialiasing of its own, which a temporal antialiasing slot (jitter, `post::antialiased`) would give both.
