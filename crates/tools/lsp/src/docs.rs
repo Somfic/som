@@ -36,6 +36,7 @@ pub(crate) fn describe(a: &Analysis, def: DefId) -> String {
         | DefKind::Local(_)
         | DefKind::Out(_)
         | DefKind::Result(_)
+        | DefKind::CalledWith { .. }
         | DefKind::Binding(_)
         | DefKind::ClosureParam { .. } => match a.typed.try_local(def) {
             Some(t) => format!("{}: {}", d.name, ty(a, t)),

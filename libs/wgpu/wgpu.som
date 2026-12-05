@@ -1740,7 +1740,9 @@ extern {
 
 impl Gpu {
     /// Fills `items`: item `i` is what `kernel` gives for `i`, worked out on the GPU. Loaded
-    /// the first time, and kept: no `Kernel` to hold.
+    /// the first time, and kept: no `Kernel` to hold. `i` is below `items.len`, but where the
+    /// kernel waits at a `gpu::barrier()`, which every thread of the last group reaches.
+    @contract kernel(i) => i < items.len, "a position in it"
     pub fn fill<T, F: fn(usize) -> T>(&mut self, items: &mut gpu::Buffer<T>, kernel: F) {
         let wgsl = self.kernel_source(&kernel);
         let mut k: Kernel<T, F> = Kernel::of(self.kernel_state(wgsl), wgsl);
@@ -1757,6 +1759,9 @@ impl Gpu {
     }
 
     /// Changes each item of `items` where it is, to what `kernel` gives for its index and it.
+    /// The index is below `items.len`, but where the kernel waits at a `gpu::barrier()`, which
+    /// every thread of the last group reaches.
+    @contract kernel(i, item) => i < items.len, "a position in it"
     pub fn update<T, F: fn(usize, T) -> T>(&mut self, items: &mut gpu::Buffer<T>, kernel: F) {
         let wgsl = self.kernel_source(&kernel);
         let mut k: Kernel<T, F> = Kernel::of(self.kernel_state(wgsl), wgsl);
@@ -1773,7 +1778,9 @@ impl Gpu {
     }
 
     /// Runs `kernel` `count` times, given `0` to `count - 1`, for what it does to the `Atomic`s
-    /// it captures.
+    /// it captures. Never given `count` or more, but where the kernel waits at a
+    /// `gpu::barrier()`, which every thread of the last group reaches.
+    @contract kernel(i) => i < count, "one of the runs"
     pub fn each<F: fn(usize)>(&mut self, count: usize, kernel: F) {
         let wgsl = self.kernel_source(&kernel);
         let mut k: Kernel<(), F> = Kernel::of(self.kernel_state(wgsl), wgsl);
@@ -2803,7 +2810,10 @@ impl<T, F> Kernel<T, F> {
 
 impl<F: fn(usize)> Kernel<(), F> {
     /// Runs `kernel` `count` times, given `0` to `count - 1`, for what it does: to an `Atomic`
-    /// it captures, which many runs change at once. It fills no buffer.
+    /// it captures, which many runs change at once. It fills no buffer. Never given `count` or
+    /// more, but where the kernel waits at a `gpu::barrier()`, which every thread of the last
+    /// group reaches.
+    @contract kernel(i) => i < count, "one of the runs"
     pub fn each(&mut self, gpu: &mut Gpu, count: usize, kernel: F) {
         let mut packing = Packing::new();
         let into = &mut packing as *;
@@ -2820,7 +2830,9 @@ impl<F: fn(usize)> Kernel<(), F> {
 impl<T, F: fn(usize) -> T> Kernel<T, F> {
     /// Fills `items`: its item `i` is what `kernel` gives for `i`, worked out on the GPU. It
     /// can read other buffers, but not `items`: one that builds on what's there takes another
-    /// buffer to fill, or is `update`d.
+    /// buffer to fill, or is `update`d. `i` is below `items.len`, but where the kernel waits at
+    /// a `gpu::barrier()`, which every thread of the last group reaches.
+    @contract kernel(i) => i < items.len, "a position in it"
     pub fn fill(&mut self, gpu: &mut Gpu, items: &mut gpu::Buffer<T>, kernel: F) {
         self.run(gpu, items.id, items.len, 0, kernel);
     }
@@ -2828,7 +2840,10 @@ impl<T, F: fn(usize) -> T> Kernel<T, F> {
 
 impl<T, F: fn(usize, T) -> T> Kernel<T, F> {
     /// Changes each item of `items` where it is: item `i` becomes what `kernel` gives for `i`
-    /// and the item as it was. Each only sees its own, so they can all change at once.
+    /// and the item as it was. Each only sees its own, so they can all change at once. `i` is
+    /// below `items.len`, but where the kernel waits at a `gpu::barrier()`, which every thread
+    /// of the last group reaches.
+    @contract kernel(i, item) => i < items.len, "a position in it"
     pub fn update(&mut self, gpu: &mut Gpu, items: &mut gpu::Buffer<T>, kernel: F) {
         self.run(gpu, items.id, items.len, 0, kernel);
     }

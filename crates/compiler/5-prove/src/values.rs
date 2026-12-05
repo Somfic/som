@@ -123,7 +123,9 @@ impl Prover<'_> {
             // `&mut mem`, given to a function: what it refers to, as `mem` is read.
             Expr::Borrow { expr: inner, .. } => return self.value_of(inner, subst),
             // `width()` of `fn width() -> i32 = 60;`.
-            Expr::Call { .. } => Value::number(self.constant_call(expr)?),
+            Expr::Call { .. } if let Some(n) = self.constant_call(expr) => Value::number(n),
+            // `gpu::lane()` of `@contract result < GROUP`: what's said of what it gives.
+            Expr::Call { .. } | Expr::MethodCall { .. } => self.call_result(expr, subst)?,
             Expr::Binary {
                 op: op @ (BinOp::Add | BinOp::Subtract),
                 lhs,
@@ -181,6 +183,7 @@ impl Prover<'_> {
             DefKind::Local(_)
             | DefKind::Param { .. }
             | DefKind::Result(_)
+            | DefKind::CalledWith { .. }
             | DefKind::ClosureParam { .. }
             | DefKind::Binding(_) => Value::place(Place::var(def)),
             // `W`, of `@const W = 60;`; or, for one whose value runs code, worked out after

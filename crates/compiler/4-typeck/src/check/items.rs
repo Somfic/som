@@ -177,6 +177,15 @@ impl Checker<'_> {
                     self.expect(clause.condition, bool, None);
                 }
             }
+            // `@contract kernel(i) => i < items.len`: `i` is what `kernel` takes.
+            for (fact, (param, called_with)) in func.calls.iter().zip(self.names.call_facts(id)) {
+                let takes = param.and_then(|p| self.called_with(id, p, called_with.len(), fact));
+                for (k, &def) in called_with.iter().enumerate() {
+                    let ty = takes.as_ref().map_or(self.u.table.error, |t| t[k]);
+                    self.locals.insert(def, ty);
+                }
+                self.expect(fact.fact.condition, bool, None);
+            }
             // `@effect .len = N`: a whole number.
             for effect in &func.effects {
                 if let som_ast::EffectChange::SetTo(value) | som_ast::EffectChange::AddBy(value) =
@@ -188,6 +197,41 @@ impl Checker<'_> {
             }
         }
         self.current_func = None;
+    }
+
+    /// What parameter `param` of function `func`, a function, takes, said of in `fact` as
+    /// taking `count`. `None` where it isn't one, or takes other than `count`, which is said.
+    fn called_with(
+        &mut self,
+        func: Id<Func>,
+        param: usize,
+        count: usize,
+        fact: &som_ast::CallFact,
+    ) -> Option<Vec<TypeId>> {
+        let ty = self.sigs[func].params[param];
+        let span = fact.callee.span.clone();
+        let Some(signature) = self.signature_of(ty) else {
+            self.errors.push(TypeError::NotAFunction {
+                name: fact.callee.name.to_string(),
+                ty: self.describe(ty),
+                span,
+            });
+            return None;
+        };
+        let Ty::Fn { params, .. } = self.u.get(signature).clone() else {
+            return None;
+        };
+        if params.len() != count {
+            let called = self.u.display(signature, self.names);
+            self.errors.push(TypeError::ClosureParamCount {
+                takes: count,
+                given: params.len(),
+                called,
+                span,
+            });
+            return None;
+        }
+        Some(params)
     }
 
     /// `@if N == 4 { pub prop last = … }`: a member only some instances have, whose type its

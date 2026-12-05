@@ -484,6 +484,32 @@ impl<'a> Resolver<'a> {
                 }
             });
         }
+        // `@contract kernel(i) => i < items.len`: `i` is what `kernel` is called with.
+        for fact in &func.calls {
+            let param = func.params.iter().position(|p| p.name.name == fact.callee.name);
+            if param.is_none() {
+                self.errors.push(ResolveError::UnboundVariable {
+                    name: fact.callee.name.to_string(),
+                    span: fact.callee.span.clone(),
+                    help: Some(msg![
+                        "a call's ",
+                        code("@contract"),
+                        " is said of a parameter of the function"
+                    ]),
+                    fixes: Vec::new(),
+                });
+            }
+            self.in_scope(|r| {
+                let mut defs = Vec::new();
+                for (index, name) in fact.params.iter().enumerate() {
+                    let def = r.define(name, DefKind::CalledWith { func: id, index });
+                    r.bind(name, def);
+                    defs.push(def);
+                }
+                r.names.push_call_fact(id, param, defs);
+                r.resolve_expr(fact.fact.condition);
+            });
+        }
         for effect in &func.effects {
             if let som_ast::EffectChange::SetTo(value) | som_ast::EffectChange::AddBy(value) =
                 effect.change

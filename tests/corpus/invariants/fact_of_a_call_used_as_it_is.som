@@ -1,0 +1,26 @@
+// expect: exit 9
+
+/// What a function's `@contract` says of what it gives is known wherever the call is used, not
+/// only once it's put in a variable: given straight to `at`, which needs it below the length, or
+/// as an index. Each call is a value of its own.
+@require size > 0, "room for one"
+@contract result < size, "a slot in it"
+fn slot_of(hash: usize, size: usize) -> usize = hash % size;
+
+struct Table {
+    slots: [i32; 4],
+}
+
+impl Table {
+    @contract result < self.slots.len
+    fn first_free(&self) -> usize = 1;
+}
+
+fn main() -> i32 {
+    let arr = [5, 6, 7, 8];
+    let table = Table { slots: [0, 1, 0, 0] };
+    let a = *arr.at(slot_of(13, 4));
+    let b = arr[slot_of(2, arr.len)];
+    let c = table.slots[table.first_free()];
+    a + b - 5 + c
+}

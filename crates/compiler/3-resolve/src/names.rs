@@ -78,6 +78,9 @@ pub enum DefKind {
     Out(Id<Expr>),
     /// `result` in function `func`'s `@contract`: what it gives.
     Result(Id<Func>),
+    /// `i` in `@contract kernel(i) => i < items.len` above function `func`: the `index`th
+    /// value a parameter of it that's a function is called with.
+    CalledWith { func: Id<Func>, index: usize },
     /// The `index`th generic parameter of `func`, as in `fn id<T>(x: T) -> T`. A `value`
     /// parameter, `N` in `fn sum<N: usize>(xs: [i32; N])`, stands for a value, not a type.
     TypeParam {
@@ -110,6 +113,7 @@ impl DefKind {
                 | DefKind::Param { .. }
                 | DefKind::Out(_)
                 | DefKind::Result(_)
+                | DefKind::CalledWith { .. }
                 | DefKind::Binding(_)
                 | DefKind::ClosureParam { .. }
         )
@@ -239,6 +243,9 @@ pub struct Names {
     bound_args: HashMap<(DefId, DefId), Vec<Id<TypeExpr>>>,
     /// Functions with `@contract` → their `result`.
     results: HashMap<Id<Func>, DefId>,
+    /// Functions with `@contract kernel(i) => …` → for each, in order, the parameter it's
+    /// said of, by its place among them, and what it names what it's called with.
+    call_facts: HashMap<Id<Func>, Vec<(Option<usize>, Vec<DefId>)>>,
     /// `I: Iterator<Item = T>` → for `(I, Iterator)`, what its associated types are: their
     /// places among the trait's, and the types written.
     assoc_bounds: HashMap<(DefId, DefId), Vec<(usize, Id<TypeExpr>)>>,
@@ -359,6 +366,7 @@ impl Names {
             bound_args: HashMap::new(),
             assoc_bounds: HashMap::new(),
             results: HashMap::new(),
+            call_facts: HashMap::new(),
             signatures: HashMap::new(),
             closures: HashMap::new(),
             closure_params: HashMap::new(),
@@ -461,6 +469,22 @@ impl Names {
     /// `result` in `func`'s `@contract`, if it has any.
     pub fn result_of(&self, func: Id<Func>) -> Option<DefId> {
         self.results.get(&func).copied()
+    }
+
+    pub(crate) fn push_call_fact(
+        &mut self,
+        func: Id<Func>,
+        param: Option<usize>,
+        called_with: Vec<DefId>,
+    ) {
+        self.call_facts.entry(func).or_default().push((param, called_with));
+    }
+
+    /// For each `@contract kernel(i) => …` of `func`, in order: the parameter it's said of,
+    /// by its place among them, and the definitions of the names, `i`, of what it's called
+    /// with. `None` for one that names no parameter.
+    pub fn call_facts(&self, func: Id<Func>) -> &[(Option<usize>, Vec<DefId>)] {
+        self.call_facts.get(&func).map_or(&[], Vec::as_slice)
     }
 
     pub(crate) fn set_called_through(&mut self, call: Id<Expr>, param: DefId) {

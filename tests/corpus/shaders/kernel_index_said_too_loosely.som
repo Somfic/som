@@ -1,0 +1,14 @@
+// expect: error Unproven
+
+/// What a parameter's `@contract` says it's called with is all a closure written for it
+/// knows: at most `items.len` isn't below it.
+use som::gpu;
+
+@contract kernel(i) => i <= items.len
+fn fill<F: fn(usize) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
+
+fn main() {
+    let input: gpu::Buffer<f32> = gpu::Buffer { id: 1, len: 64 };
+    let mut output: gpu::Buffer<f32> = gpu::Buffer { id: 2, len: 64 };
+    fill(&mut output, (i) => input.get(i));
+}

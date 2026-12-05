@@ -1,0 +1,14 @@
+// expect: error Unproven
+
+/// A kernel's index is below the length of the buffer it fills, and nothing more: read at it,
+/// a buffer of a length not known to be the same needs a check.
+use som::gpu;
+
+@contract kernel(i) => i < items.len, "a position in it"
+fn fill<F: fn(usize) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
+
+fn doubled(input: &gpu::Buffer<f32>, output: &mut gpu::Buffer<f32>) {
+    fill(output, (i) => input.get(i) * 2.0);
+}
+
+fn main() {}

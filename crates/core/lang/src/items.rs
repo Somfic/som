@@ -229,6 +229,9 @@ named_enum! {
         ShaderWithRayQueries = "shader_with_ray_queries",
         /// `gpu::kernel_with_ray_queries(f)`: `kernel(f)` for a GPU with ray queries.
         KernelWithRayQueries = "kernel_with_ray_queries",
+        /// `gpu::barrier()`: a kernel that reaches it runs for every thread of each group,
+        /// those past the items it's given too, so what's said of its index doesn't hold.
+        Barrier = "barrier",
         /// `fail value`: `value` made an `Error`.
         ErrorOf = "error_of",
         /// `fail "text"` in the `else` of a failure: the failure, saying what was being done.

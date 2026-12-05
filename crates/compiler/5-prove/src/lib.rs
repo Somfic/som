@@ -8,6 +8,7 @@
 //! own `@require`s. What's learned about a place is forgotten when it may change: assigned,
 //! lent as `&mut`, or given to a method taking `&mut self`.
 
+mod called;
 mod calls;
 mod changes;
 mod elements;
@@ -210,6 +211,9 @@ struct Prover<'a> {
     loops: Vec<LoopExits>,
     /// Each `&mut self` method's fields of `self` it may change, as `writes` finds them.
     writes: RefCell<HashMap<Id<Func>, Option<Rc<[Box<str>]>>>>,
+    /// Closures written at a call for a parameter with a `@contract kernel(i) => …`: what
+    /// holds of their parameters in their bodies.
+    closure_facts: HashMap<Id<Expr>, Vec<facts::Cond<Place>>>,
 }
 
 /// What's known where a loop's time round ends early, `continue`, and where it's left, `break`.
@@ -251,6 +255,7 @@ impl<'a> Prover<'a> {
             proving: None,
             loops: Vec::new(),
             writes: RefCell::default(),
+            closure_facts: HashMap::new(),
         }
     }
 }

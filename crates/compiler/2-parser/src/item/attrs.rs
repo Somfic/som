@@ -70,6 +70,7 @@ impl Parser<'_> {
         // `@Copy` above an enum: what it's marked with.
         if self.at_enum() {
             let only_attributes = self.wheres.conditions.is_empty()
+                && self.wheres.calls.is_empty()
                 && self.wheres.effects.is_empty()
                 && self.wheres.ensures.is_empty()
                 && !self.wheres.test
@@ -89,6 +90,7 @@ impl Parser<'_> {
         // `@contract` above a struct: what's always so of each one.
         if self.at_struct() {
             let only_facts = self.wheres.conditions.is_empty()
+                && self.wheres.calls.is_empty()
                 && self.wheres.effects.is_empty()
                 && !self.wheres.test
                 && self.wheres.stage.is_none();
@@ -257,6 +259,9 @@ impl Parser<'_> {
     /// .mem.capacity` above a struct, of each one. After a `,`, what it means. Read as in a
     /// method: `.len` is `self.len`.
     fn parse_fact(&mut self) -> Option<()> {
+        if self.at_call_fact() {
+            return self.parse_call_fact();
+        }
         let at = self.wheres.conditions.len();
         let was = std::mem::replace(&mut self.ctx.impl_block, true);
         let was_contract = std::mem::replace(&mut self.ctx.contract, true);
@@ -269,20 +274,62 @@ impl Parser<'_> {
         Some(())
     }
 
+    /// At `@contract kernel(i) =>`, or `kernel(i, item) =>`: a fact of what a parameter is
+    /// called with, not of what the function gives.
+    fn at_call_fact(&self) -> bool {
+        if self.peek_nth(1) != TokenKind::Ident || self.peek_nth(2) != TokenKind::OpenParen {
+            return false;
+        }
+        let mut at = 3;
+        while self.peek_nth(at) == TokenKind::Ident {
+            at += 1;
+            match self.peek_nth(at) {
+                TokenKind::Comma => at += 1,
+                TokenKind::CloseParen => break,
+                _ => return false,
+            }
+        }
+        self.peek_nth(at) == TokenKind::CloseParen && self.peek_nth(at + 1) == TokenKind::FatArrow
+    }
+
+    /// `@contract kernel(i) => i < items.len`: what's so of each value `kernel`, a parameter
+    /// that's a function, is called with. After a `,`, what it means.
+    fn parse_call_fact(&mut self) -> Option<()> {
+        self.advance();
+        let callee = self.parse_ident("a parameter that's a function")?;
+        self.expect(TokenKind::OpenParen, "`(`")?;
+        let mut params = Vec::new();
+        while !self.at(TokenKind::CloseParen) {
+            params.push(self.parse_ident("a name for what it's called with")?);
+            if !self.eat(TokenKind::Comma) {
+                break;
+            }
+        }
+        self.expect(TokenKind::CloseParen, "`)`")?;
+        self.expect(TokenKind::FatArrow, "`=>`")?;
+        let condition = self.parse_expr()?;
+        let fact = Where { condition, reason: self.parse_reason() };
+        self.wheres.calls.push(som_ast::CallFact { callee, params, fact });
+        Some(())
+    }
+
     /// `@require condition`, and after a `,`, what it means, for error messages.
     fn parse_where(&mut self) -> Option<()> {
         self.advance();
         let condition = self.parse_expr()?;
-        let reason = match self.eat(TokenKind::Comma) && self.at(TokenKind::Text) {
-            true => {
-                let text = self.peek_token().text.clone();
-                self.advance();
-                Some(unquoted(&text).replace("\\\"", "\"").into())
-            }
-            false => None,
-        };
+        let reason = self.parse_reason();
         self.wheres.conditions.push(Where { condition, reason });
         Some(())
+    }
+
+    /// `, "a position in it"` after a condition: what it means, for error messages.
+    fn parse_reason(&mut self) -> Option<Box<str>> {
+        if !(self.eat(TokenKind::Comma) && self.at(TokenKind::Text)) {
+            return None;
+        }
+        let text = self.peek_token().text.clone();
+        self.advance();
+        Some(unquoted(&text).replace("\\\"", "\"").into())
     }
 
     fn at_struct(&self) -> bool {
@@ -322,6 +369,7 @@ impl Parser<'_> {
             doc,
             requires: wheres.conditions,
             ensures: wheres.ensures,
+            calls: wheres.calls,
             effects: wheres.effects,
             test: wheres.test,
             stage: wheres.stage,
@@ -334,6 +382,7 @@ pub(crate) struct Attrs {
     pub doc: Option<String>,
     pub requires: Vec<Where>,
     pub ensures: Vec<Where>,
+    pub calls: Vec<som_ast::CallFact>,
     pub effects: Vec<som_ast::Effect>,
     pub test: bool,
     pub stage: Option<Stage>,

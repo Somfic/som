@@ -5,9 +5,10 @@
 /// `&mut` to be filled, which the borrow checker sees.
 use som::gpu;
 
+@contract kernel(i) => i < items.len, "a position in it"
 fn fill<F: fn(usize) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
 
 fn main() {
     let mut sums: gpu::Buffer<f32> = gpu::Buffer { id: 1, len: 64 };
-    fill(&mut sums, (i) => if i < sums.len { sums.get(i) + 1.0 } else { 0.0 });
+    fill(&mut sums, (i) => sums.get(i) + 1.0);
 }

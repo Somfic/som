@@ -10,8 +10,8 @@ use som::gpu::ray
 fn depth(tree: &ray::Tree, at: usize) -> usize {
     let node = tree.nodes.get(at) else return 0
     if node.is_leaf { return 0 }
-    let first = depth(tree, at + 1)
-    let second = depth(tree, node.start as usize)
+    let first = depth(tree, node.start as usize)
+    let second = depth(tree, node.start as usize + 1)
     1 + first.max(second)
 }
 

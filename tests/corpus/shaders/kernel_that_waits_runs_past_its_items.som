@@ -1,0 +1,18 @@
+// expect: error Unproven
+
+/// A kernel that waits at a barrier runs for every thread of each group, those of the last
+/// group past the end too, so what its index is said to be below doesn't hold: here, through
+/// `gpu::tiled`, which waits.
+use som::gpu;
+
+@contract kernel(i) => i < items.len, "a position in it"
+fn fill<F: fn(usize) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
+
+fn main() {
+    let weights: gpu::Buffer<f32> = gpu::Buffer { id: 1, len: 64 };
+    let mut sums: gpu::Buffer<f32> = gpu::Buffer { id: 2, len: 64 };
+    fill(&mut sums, (i) => {
+        let all = gpu::tiled(&weights, 0.0, (acc: f32, j: usize, w: f32) => acc + w);
+        all * weights.get(i)
+    });
+}

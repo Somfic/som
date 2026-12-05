@@ -79,6 +79,19 @@ pub enum ProveError {
         span: Span,
         declared: Span,
     },
+    /// `kernel(x)` in a function with `@contract kernel(i) => i < items.len`, where it isn't
+    /// known to hold of `x`.
+    CalledWithUnmet {
+        /// The parameter called, and the fact as it reads there: `x < items.len`.
+        callee: String,
+        condition: String,
+        reason: Option<String>,
+        never: bool,
+        span: Span,
+        /// The `@contract` it's from.
+        declared: Span,
+        fix: Option<Fix>,
+    },
     /// A `@require` the prover can't follow: one that calls a function, say.
     UnfollowedWhere { span: Span },
     /// A `@require` on a trait's method in an implementation: code calling it through the
@@ -95,6 +108,7 @@ impl ProveError {
         match self {
             ProveError::MaybeOutOfBounds { span, .. }
             | ProveError::Unproven { span, .. }
+            | ProveError::CalledWithUnmet { span, .. }
             | ProveError::InvariantBroken { span, .. }
             | ProveError::EnsuresUnmet { span, .. }
             | ProveError::MaybeZeroDivisor { span, .. }
@@ -303,6 +317,43 @@ impl ProveError {
                 code(method.clone()),
                 " for every implementation"
             ]),
+            ProveError::CalledWithUnmet {
+                callee,
+                condition,
+                reason,
+                never,
+                span,
+                declared,
+                fix,
+            } => {
+                let title = match never {
+                    true => msg![code(condition.clone()), " is false here"],
+                    false => msg!["can't tell ", code(condition.clone()), " holds here"],
+                };
+                let label = match reason {
+                    Some(reason) => msg![code(callee.clone()), " is only called where it holds: ", reason.clone()],
+                    None => msg![code(callee.clone()), " is only called where it holds"],
+                };
+                let d = Diagnostic::error(title)
+                    .with_label(Label::primary(span.clone(), label))
+                    .with_hint(msg![
+                        "this function's ",
+                        code("@contract"),
+                        " says ",
+                        code(callee.clone()),
+                        " is called only where ",
+                        code(declared.get_text().to_string()),
+                        ", so it has to be known here"
+                    ]);
+                match fix {
+                    Some(fix) => d.with_fix(fix.clone()),
+                    None if *never => d,
+                    None => d.with_hint(msg![
+                        "check it first: ",
+                        code(format!("if {condition} {{ … }}"))
+                    ]),
+                }
+            }
             ProveError::UnfollowedWhere { span } => {
                 Diagnostic::error(msg!["this ", code("@require"), " can't be checked"])
                     .with_label(Label::primary(span.clone(), "not followed"))

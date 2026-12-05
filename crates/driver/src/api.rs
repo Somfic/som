@@ -275,6 +275,11 @@ fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>) -> String {
     for w in &func.ensures {
         line.push_str(&format!(" @contract {}", where_text(ast, w)));
     }
+    for fact in &func.calls {
+        let params: Vec<&str> = fact.params.iter().map(|p| &*p.name).collect();
+        let text = where_text(ast, &fact.fact);
+        line.push_str(&format!(" @contract {}({}) => {text}", fact.callee.name, params.join(", ")));
+    }
     for e in &func.effects {
         line.push_str(&format!(" {}", effect_text(ast, e)));
     }

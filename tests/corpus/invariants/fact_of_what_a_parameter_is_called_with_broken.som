@@ -1,0 +1,15 @@
+// expect: error CalledWithUnmet
+
+/// `@contract f(i) => i < n`: where the function calls `f` itself, what it gives it has to be
+/// known to keep it. `n` isn't below `n`.
+@contract f(i) => i < n
+fn each_below<F: fn(usize)>(n: usize, f: F) {
+    for i in 0..n {
+        f(i);
+    }
+    f(n);
+}
+
+fn main() {
+    each_below(3, (i) => {});
+}

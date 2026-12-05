@@ -357,6 +357,7 @@ fn signature(doc: Option<String>, visibility: Visibility, name: Ident) -> Func {
         writable: false,
         requires: Vec::new(),
         ensures: Vec::new(),
+        calls: Vec::new(),
         effects: Vec::new(),
         test: false,
         stage: None,

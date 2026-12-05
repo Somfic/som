@@ -10,7 +10,7 @@ use crate::facts::{Compare, Cond, Term, Value};
 use crate::{Place, ProveError, Prover, as_is};
 
 /// Stands for an argument that isn't followed, so what's said of it is never known.
-const UNFOLLOWED: &str = "?";
+pub(crate) const UNFOLLOWED: &str = "?";
 
 /// A `@require` not known to hold at a call: the condition, how it reads there, and what
 /// it means.
@@ -307,7 +307,7 @@ impl Prover<'_> {
 
     /// Condition `expr` as it reads with each parameter in `written` replaced by its
     /// argument: `i < self.len` at `xs.at(k)` is `k < xs.len`.
-    fn condition_text(&self, expr: Id<Expr>, written: &[(DefId, String)]) -> String {
+    pub(crate) fn condition_text(&self, expr: Id<Expr>, written: &[(DefId, String)]) -> String {
         let text = |e: Id<Expr>| self.condition_text(e, written);
         match &self.ast.exprs[expr] {
             Expr::Int(n) => n.to_string(),

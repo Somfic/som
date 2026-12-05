@@ -57,6 +57,8 @@ pub(crate) struct PendingWheres {
     pub conditions: Vec<Where>,
     /// `@contract result < .capacity`.
     pub ensures: Vec<Where>,
+    /// `@contract kernel(i) => i < items.len`.
+    pub calls: Vec<som_ast::CallFact>,
     pub effects: Vec<som_ast::Effect>,
     /// `@contract .len <= .mem.capacity`, above a struct.
     pub always: Vec<Id<Expr>>,
@@ -74,6 +76,7 @@ impl PendingWheres {
         self.conditions.is_empty()
             && self.effects.is_empty()
             && self.ensures.is_empty()
+            && self.calls.is_empty()
             && self.always.is_empty()
             && !self.test
             && self.stage.is_none()

@@ -738,6 +738,10 @@ println("{sum(&numbers)} {last(&numbers)} {table[at]} {c.count}")   // 14 5 0 1
 // `last` of an empty array doesn't compile: "`(&empty).len > 0` is false here".
 ```
 
+What a function's `@contract` says of its result is known wherever the call is used: `table[slot(13, table.len)]` needs no `let`.
+
+`@contract f(i) => i < n` is said of a parameter that's a function: what it's called with. A closure written for it knows it, so `sum_below(numbers.len, (i) => numbers[i])` needs no check. Where the function calls `f` itself, each call is proven to keep it. The graphics library says it of a kernel's index: `gpu.fill(&mut items, (i) => …)` knows `i < items.len` (but where the kernel waits at a `gpu::barrier()`, which every thread of the last group reaches).
+
 `each` in a `@contract` says something of every element: `@contract each .sparse < .dense.len` holds of every position in `sparse`, skipping `none`s. Reading `.sparse[i]` gives what it says; writing a value there has to keep it true by the end of the method. Any other method that changes the list forgets it, unless it's marked `@unchanged each` (as `push`, `pop`, `clear` and `swap` are), which says it adds only what it's given.
 
 ## 20. Typestate

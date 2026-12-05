@@ -390,6 +390,7 @@ pub(crate) fn def_items(a: &Analysis, def: DefId, label: String, insert: Insert)
         | DefKind::Local(_)
         | DefKind::Out(_)
         | DefKind::Result(_)
+        | DefKind::CalledWith { .. }
         | DefKind::TypeParam { .. }
         | DefKind::StructParam { .. }
         | DefKind::Closure(_)

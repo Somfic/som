@@ -721,6 +721,9 @@ impl Prover<'_> {
             Expr::Assign { target, value } => self.assign(*target, *value),
             // What's lent `&mut` changes in the call, after what it requires is checked.
             Expr::Call { args, .. } => {
+                if let Some(func) = self.callee(id) {
+                    self.note_closure_facts(id, func, 0, None, args);
+                }
                 let mut lent = Vec::new();
                 for &arg in args {
                     match self.ast.exprs[arg] {
@@ -736,6 +739,8 @@ impl Prover<'_> {
                 }
                 if let Some(func) = self.callee(id) {
                     self.check_call(id, func, 0, None, args);
+                } else if let Some(def) = self.names.expr(id) {
+                    self.check_called_with(id, def, args);
                 }
                 self.check_variant_facts_made(id);
                 for expr in lent {
@@ -744,18 +749,41 @@ impl Prover<'_> {
                 }
             }
             // Its body runs later, called with values nothing's known of. What's known around it
-            // still holds there: it only reads what it captures, copied or lent.
+            // still holds there: it only reads what it captures, copied or lent. Written for a
+            // parameter with a `@contract kernel(i) => …`, what that says of what it's called
+            // with holds in it too.
             Expr::Closure { body, .. } => {
                 let around = self.facts.clone();
+                for cond in self.closure_facts.remove(&id).unwrap_or_default() {
+                    self.facts.assume(&cond);
+                }
+                // A check of what's in it goes in it, where its parameters are.
+                let block = matches!(self.ast.exprs[*body], Expr::Block { .. });
+                if !block {
+                    let unit = matches!(self.typed.ty(self.typed.expr(*body)), Ty::Unit);
+                    self.within.push(Within::Value { body: *body, unit });
+                }
                 self.expr(*body);
+                if !block {
+                    self.within.pop();
+                }
                 self.facts = around;
             }
-            // Nothing's known of the function: `&mut` arguments are changed where they're lent.
+            // Nothing's known of the function, but what a parameter's `@contract` says it's
+            // called with: `&mut` arguments are changed where they're lent.
             Expr::CallValue { callee, args } => {
                 self.expr(*callee);
                 args.iter().for_each(|&a| self.expr(a));
+                if let Expr::Var(_) = self.ast.exprs[*callee]
+                    && let Some(def) = self.names.expr(*callee)
+                {
+                    self.check_called_with(id, def, args);
+                }
             }
             Expr::MethodCall { receiver, args, .. } => {
+                if let Some(func) = self.method(id) {
+                    self.note_closure_facts(id, func, 1, Some(*receiver), args);
+                }
                 self.expr(*receiver);
                 args.iter().for_each(|&a| self.expr(a));
                 if let Some(func) = self.method(id) {

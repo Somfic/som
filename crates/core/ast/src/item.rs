@@ -196,6 +196,9 @@ pub struct Func {
     pub requires: Vec<Where>,
     /// `@contract result < .capacity`: what's so of what it gives, `result`.
     pub ensures: Vec<Where>,
+    /// `@contract kernel(i) => i < items.len`: what's so of what a parameter that's a
+    /// function is called with.
+    pub calls: Vec<CallFact>,
     /// `@effect .len += 1`, `@unchanged .len`: how its `self`'s properties change, for what's
     /// known of them.
     pub effects: Vec<Effect>,
@@ -213,6 +216,15 @@ pub struct Func {
 pub struct Where {
     pub condition: Id<Expr>,
     pub reason: Option<Box<str>>,
+}
+
+/// `@contract kernel(i) => i < items.len`: each value function parameter `callee` is called
+/// with, named `params`, has `fact` hold of it. A closure given for it relies on that.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+pub struct CallFact {
+    pub callee: Ident,
+    pub params: Vec<Ident>,
+    pub fact: Where,
 }
 
 /// `@effect .len += 1` on `push`: what a property of `self` is after a call, from what it was.

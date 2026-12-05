@@ -1,0 +1,38 @@
+// expect: exit 10
+
+/// `@contract kernel(i) => i < items.len` on a function filling `items`: a closure written for
+/// `kernel` knows its `i` is below `items.len`. Another buffer known to be as long reads at `i`
+/// unchecked; so does an `Atomic` the kernel adds to. `update` and `each` say the same of their
+/// index.
+use som::gpu;
+
+@contract kernel(i) => i < items.len, "a position in it"
+fn fill<F: fn(usize) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
+
+@contract kernel(i, item) => i < items.len, "a position in it"
+fn update<F: fn(usize, f32) -> f32>(items: &mut gpu::Buffer<f32>, kernel: F) {}
+
+@contract kernel(i) => i < count, "one of the runs"
+fn each<F: fn(usize)>(count: usize, kernel: F) {}
+
+/// On the CPU, where it's called here, the contract is checked: `i` of `0..n` is below `n`.
+@contract f(i) => i < n
+fn sum<F: fn(usize) -> i32>(n: usize, f: F) -> i32 {
+    let mut total = 0;
+    for i in 0..n {
+        total = total + f(i);
+    }
+    total
+}
+
+fn main() -> i32 {
+    let input: gpu::Buffer<f32> = gpu::Buffer { id: 1, len: 64 };
+    let mut doubled: gpu::Buffer<f32> = gpu::Buffer { id: 2, len: 64 };
+    let mut summed: gpu::Buffer<f32> = gpu::Buffer { id: 3, len: 64 };
+    let hits: gpu::Atomic<u32> = gpu::Atomic { id: 4, len: 64 };
+    fill(&mut doubled, (i) => input.get(i) * 2.0);
+    update(&mut summed, (i, item) => item + input.get(i));
+    each(hits.len, (i) => { hits.add(i, 1); });
+    let arr = [1, 2, 3, 4];
+    sum(arr.len, (i) => arr[i])
+}
