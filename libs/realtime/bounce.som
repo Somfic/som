@@ -12,7 +12,7 @@
 @const BOUNCE_BRIGHTEST: f32 = 24.0
 
 /// A sample of the light that comes to `g` from the model and the sky, one ray: its colour, as seen from `eye`, in `x`, `y` and `z`.
-fn traced_bounce(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, sky: &scene::Sky, eye: Vec3, lift: f32, p: Vec2i, frame: u32) -> Vec4 {
+fn traced_bounce(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &pathtracer::Looks, sky: &scene::Sky, eye: Vec3, lift: f32, p: Vec2i, frame: u32) -> Vec4 {
     let dark = vec4(0.0, 0.0, 0.0, 1.0)
     if g.part == 0 { return dark }
     let away = g.position - eye
@@ -32,7 +32,7 @@ fn traced_bounce(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::Buff
     let dir = tx * (r * around.cos()) + ty * (r * around.sin()) + shading * (1.0 - u).sqrt()
     if dir.dot(normal) <= 0.01 { return dark }
     let origin = g.position + normal * (lift + 0.0005 * away.length)
-    let light = pathtracer::incoming(scene, materials, lamps, origin, dir, sky, sky.sun, lift, BOUNCE_SURFACES, false, &mut rng) as Vec3
+    let light = pathtracer::incoming(scene, materials, lamps, looks, origin, dir, sky, sky.sun, lift, BOUNCE_SURFACES, false, &mut rng) as Vec3
     let over = light.x * 0.2126 + light.y * 0.7152 + light.z * 0.0722
     let kept = if over > BOUNCE_BRIGHTEST { light * (BOUNCE_BRIGHTEST / over) } else { light }
     vec4(kept.x, kept.y, kept.z, 1.0)
@@ -77,7 +77,7 @@ impl pipeline::Pass<Frame> for TracedBounce {
             let lift = (model.high - model.low).length * 0.00001
             let counter = frame.counter
             let sky = frame.sky
-            self.trace.fill(gpu, &mut self.raw, (p) => traced_bounce(surfaces.get(p), &held.scene, &held.materials, &held.lamps, &sky, eye, lift, p, counter))
+            self.trace.fill(gpu, &mut self.raw, (p) => traced_bounce(surfaces.get(p), &held.scene, &held.materials, &held.lamps, &held.looks, &sky, eye, lift, p, counter))
         }
         self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &frame.previous, frame.last_camera, &self.raw, &mut self.light, 0.0, false, HISTORY)
         {

@@ -249,14 +249,14 @@ mod fn looked_at(row: i32, stride: u32, phase: u32) -> usize = row as usize * st
 
 /// The light of ray `p.x` of the row `p.y` of the rays' picture, and in `w` how far it went (to `far`): the ray of the probe that the row is,
 /// if it's one looked at. What a surface it meets gives out and what the probes hold there, lit by what falls on it.
-fn traced_ray(p: Vec2i, grid: Grid, stride: u32, phase: u32, counter: u32, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> Vec4 {
+fn traced_ray(p: Vec2i, grid: Grid, stride: u32, phase: u32, counter: u32, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &pathtracer::Looks, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> Vec4 {
     let i = looked_at(p.y, stride, phase)
     if i >= grid.count() { return vec4(0.0, 0.0, 0.0, 0.0) }
     let k = p.x as u32
     let dir = probe_ray(i, k, counter)
     let mut rng = Random::new(i as u32, 1000 + k, counter)
     let at = grid.position(i)
-    let found = pathtracer::arriving(scene, materials, lamps, at, dir, sky, sky.sun, lift, 1, false, &mut rng)
+    let found = pathtracer::arriving(scene, materials, lamps, looks, at, dir, sky, sky.sun, lift, 1, false, &mut rng)
     let mut light = found.light as Vec3
     if found.hit {
         let near = found.point + found.normal * (grid.spacing * 0.1)
@@ -382,7 +382,7 @@ impl pipeline::Pass<Frame> for ProbeUpdate {
             let held = &frame.rays
             let irradiance = &frame.cache.irradiance
             let depth = &frame.cache.depth
-            self.trace.fill(gpu, &mut frame.cache.rays, (p) => traced_ray(p, grid, stride, phase, counter, &held.scene, &held.materials, &held.lamps, &sky, &*irradiance, &*depth, lift))
+            self.trace.fill(gpu, &mut frame.cache.rays, (p) => traced_ray(p, grid, stride, phase, counter, &held.scene, &held.materials, &held.lamps, &held.looks, &sky, &*irradiance, &*depth, lift))
         }
         {
             let rays = &frame.cache.rays

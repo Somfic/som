@@ -152,6 +152,9 @@ pub struct Model {
     pub skins: List<Skin>,
     /// `materials` on the GPU, for a shader that looks a part's up by its place.
     pub material_buffer: gpu::Buffer<Material>,
+    /// What a ray that meets the model finds the colour of a surface from: a small picture of each material's colour (`ALBEDO_SIZE` across, in linear light, tint in), and where each triangle is in it.
+    pub albedos: gpu::TextureArray,
+    pub triangle_uvs: gpu::Buffer<TriangleUv>,
     /// The lights the file has (a glTF's `KHR_lights_punctual`): none, for an OBJ.
     pub lights: List<Light>,
     /// Every triangle it keeps in one mesh, of positions alone: what a pass that draws only depths (a shadow) needs, in the one draw.
@@ -249,9 +252,23 @@ pub struct Material {
     /// the mask leaves. The rasteriser cuts it out pixel by pixel, which the ray tracer can't, so a
     /// ray that meets it goes on through it as often as this leaves out.
     pub coverage: f32,
+    /// Where a ray that finds it looks for the colour of the picture where it meets it: the layer of `Model::albedos` that is the picture, and where its triangles start among
+    /// `Model::triangle_uvs`.
+    pub layer: u32,
+    pub first: u32,
 }
 
 impl Copy for Material {}
+
+/// Where the three corners of a triangle are in its material's picture (each coordinate from 0 up, the picture repeating), as the picture's place on it says: what a ray that meets the triangle finds the
+/// colour at with `ray::Hit::blend`.
+pub struct TriangleUv {
+    pub a: Vec2,
+    pub b: Vec2,
+    pub c: Vec2,
+}
+
+impl Copy for TriangleUv {}
 
 /// A material's pictures and numbers, as the rasteriser draws it with.
 pub struct Skin {
@@ -354,7 +371,7 @@ impl Skin {
 impl Material {
     /// Matte, and of the colour `albedo`.
     fn matte(albedo: Color<ColorSpace::Linear>) -> Material {
-        Material { params: pbr::Params::plain(albedo, 0.0, 1.0), emissive: linear(0.0, 0.0, 0.0), coverage: 1.0 }
+        Material { params: pbr::Params::plain(albedo, 0.0, 1.0), emissive: linear(0.0, 0.0, 0.0), coverage: 1.0, layer: 0, first: 0 }
     }
 }
 
@@ -385,6 +402,7 @@ impl Model {
             indices.push(List::empty())
         }
         let mut materials: List<Material> = List::empty()
+        let mut triangle_uvs: List<TriangleUv> = List::empty()
         let mut part_number: u32 = 0
         let mut kept_triangles: usize = 0
         for piece in &pieces {
@@ -397,7 +415,10 @@ impl Model {
             if left_out { continue }
             let mesh = scene.add(ray::Mesh::new(piece.positions.as_slice(), piece.indices.as_slice()))
             scene.place(mesh, Mat4::identity(), part_number)
-            materials.push(look.hit)
+            let mut found = look.hit
+            found.layer = piece.material as u32
+            found.first = triangle_uvs.len as u32
+            materials.push(found)
             let list = corners.get_mut(piece.material) else continue
             let order = indices.get_mut(piece.material) else continue
             for t in 0..piece.indices.len / 3 {
@@ -408,6 +429,8 @@ impl Model {
                 let b = piece.positions.get(*ib as usize) else continue
                 let c = piece.positions.get(*ic as usize) else continue
                 let flat = flat_normal(*a, *b, *c)
+                let places = look.skin.places.diffuse
+                triangle_uvs.push(TriangleUv { a: tex_uv(piece, *ia as usize, places), b: tex_uv(piece, *ib as usize, places), c: tex_uv(piece, *ic as usize, places) })
                 // The tangent runs along the picture the bumps are in, whichever set of coordinates that has.
                 let second = look.skin.places.relief.set > 0.5
                 let (tangent, handed) = triangle_tangent(*a, *b, *c, uv_in(piece, *ia as usize, second), uv_in(piece, *ib as usize, second), uv_in(piece, *ic as usize, second), flat)
@@ -469,6 +492,10 @@ impl Model {
         }
         let depth = gpu.mesh(silhouettes.as_slice(), shape.as_slice())
         let material_buffer = gpu.upload(materials.as_slice())
+        // A buffer has at least one item.
+        if triangle_uvs.len == 0 { triangle_uvs.push(TriangleUv { a: vec2(0.0, 0.0), b: vec2(0.0, 0.0), c: vec2(0.0, 0.0) }) }
+        let albedos = bake_albedos(gpu, &looks)
+        let uvs_on_gpu = gpu.upload(triangle_uvs.as_slice())
         Model {
             scene,
             materials,
@@ -477,6 +504,8 @@ impl Model {
             meshes,
             skins,
             material_buffer,
+            albedos,
+            triangle_uvs: uvs_on_gpu,
             lights: List::empty(),
             depth,
             low,
@@ -847,7 +876,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>, Lis
         looks.push(Look {
             name: Share::share(&material.name),
             skin,
-            hit: Material { params, emissive, coverage },
+            hit: Material { params, emissive, coverage, layer: 0, first: 0 },
         })
     }
     looks.push(Look { name: string::from(""), skin: Skin::plain(white), hit: Material::matte(linear(1.0, 1.0, 1.0)) })
@@ -991,6 +1020,53 @@ fn uv1_of(part: &Piece, at: usize) -> Vec2 {
 
 /// The first or the second set of texture coordinates of corner `at`.
 fn uv_in(part: &Piece, at: usize, second: bool) -> Vec2 = if second { uv1_of(part, at) } else { uv_of(part, at) };
+
+/// Where corner `at` of `part` is in the picture that `place` says: the coordinates the rasteriser looks the picture up at (the second one up from the bottom).
+fn tex_uv(part: &Piece, at: usize, place: Place) -> Vec2 {
+    let uv = uv_of(part, at)
+    let uv1 = uv1_of(part, at)
+    place.apply(vec2(uv.x, 1.0 - uv.y), vec2(uv1.x, 1.0 - uv1.y))
+}
+
+/// How many pixels across and down a material's picture is, in `Model::albedos`.
+pub @const ALBEDO_SIZE: i32 = 64
+
+/// A corner of the quad a material's picture is drawn on, and what it's drawn from.
+struct Flat {
+    pub position: Vec2,
+}
+
+struct Drawn {
+    pub picture: gpu::Texture,
+    pub tint: Vec3,
+}
+
+@vertex
+fn flat_corner(c: Flat, d: &Drawn) -> gpu::Vertex<Vec2> {
+    gpu::Vertex { position: vec4(c.position.x, c.position.y, 0.0, 1.0), passed: vec2(c.position.x * 0.5 + 0.5, 0.5 - c.position.y * 0.5) }
+}
+
+/// A pixel of a material's small picture: its picture there, smoothed over what the small pixel covers, in linear light, with the tint.
+@fragment
+fn flat_albedo(uv: Vec2, d: &Drawn) -> Vec4 {
+    let seen = d.picture.sample_smooth(uv).rgb.to_linear()
+    vec4(seen.r * d.tint.x, seen.g * d.tint.y, seen.b * d.tint.z, 1.0)
+}
+
+/// A small picture of each of `looks`' colour, a layer each: what a ray that meets the material takes its colour from (`Material::layer`).
+fn bake_albedos(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> gpu::TextureArray {
+    let layers = looks.len.max(1)
+    let array = gpu.texture_array(ALBEDO_SIZE, ALBEDO_SIZE, layers as i32, 1, true)
+    let corners = [Flat { position: vec2(-1.0, -1.0) }, Flat { position: vec2(1.0, -1.0) }, Flat { position: vec2(1.0, 1.0) }, Flat { position: vec2(-1.0, 1.0) }]
+    let mesh = gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3])
+    let mut draw: wgpu::Material<Flat, Drawn> = wgpu::Material::new(flat_corner, flat_albedo)
+    for i in 0..looks.len {
+        let look = looks.get(i) else continue
+        let tint = look.skin.tint as Vec3
+        draw.draw_to_layer(gpu, &array, i as i32, 0, &mesh, Drawn { picture: look.skin.diffuse, tint })
+    }
+    array
+}
 
 /// The colour the model gives corner `at`: white, where it gives none.
 fn color_of(part: &Piece, at: usize) -> Vec3 {

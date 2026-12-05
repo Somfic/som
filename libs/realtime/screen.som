@@ -141,7 +141,7 @@ fn screen_history(before: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>
 /// Texel `p` of the atlas of the probes of `level`: the light along its ray, from the probe on its tile's surface (a tile with none is dark, 0 in
 /// `w`), averaged into what its probe had in the frame before (`screen_history`) unless `fresh`. In `x`, `y` and `z` the light, in `w` how many
 /// times it's been found. `retuned` is that the sun has moved.
-fn traced_screen_probe(p: Vec2i, level: i32, before: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>, last_camera: gpu::Camera, surfaces: &gpu::Image<gbuffer::Surface>, placed1: &gpu::Image<Vec4>, placed2: &gpu::Image<Vec4>, width: i32, height: i32, camera: gpu::Camera, counter: u32, fresh: bool, retuned: bool, grid: Grid, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> Vec4 {
+fn traced_screen_probe(p: Vec2i, level: i32, before: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>, last_camera: gpu::Camera, surfaces: &gpu::Image<gbuffer::Surface>, placed1: &gpu::Image<Vec4>, placed2: &gpu::Image<Vec4>, width: i32, height: i32, camera: gpu::Camera, counter: u32, fresh: bool, retuned: bool, grid: Grid, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &pathtracer::Looks, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> Vec4 {
     let dark = vec4(0.0, 0.0, 0.0, 0.0)
     let rays = rays_of(level)
     let tile = tile_of(level)
@@ -161,7 +161,7 @@ fn traced_screen_probe(p: Vec2i, level: i32, before: &gpu::Image<Vec4>, last: &g
     let dir = screen_direction(n, a, b, turn.x, turn.y, rays)
     let mut rng = Random::new(p.x as u32, p.y as u32 + 9000 + 10000 * level as u32, counter)
     let origin = g.position + n * (lift + 0.0005 * (g.position - eye).length)
-    let found = pathtracer::arriving(scene, materials, lamps, origin, dir, sky, sky.sun, lift, 1, false, &mut rng)
+    let found = pathtracer::arriving(scene, materials, lamps, looks, origin, dir, sky, sky.sun, lift, 1, false, &mut rng)
     let mut light = found.light as Vec3
     if found.hit {
         let near = found.point + found.normal * (grid.spacing * 0.1)
@@ -380,7 +380,7 @@ impl pipeline::Pass<Frame> for ScreenProbes {
             let irradiance = &frame.cache.irradiance
             let depth = &frame.cache.depth
             let before = &self.history0.before
-            self.trace0.fill(gpu, &mut self.history0.now, (p) => traced_screen_probe(p, 0, &*before, &*last, last_camera, &*surfaces, &*first, &*second, width, height, camera, counter, fresh, retuned, grid, &held.scene, &held.materials, &held.lamps, &sky, &*irradiance, &*depth, lift))
+            self.trace0.fill(gpu, &mut self.history0.now, (p) => traced_screen_probe(p, 0, &*before, &*last, last_camera, &*surfaces, &*first, &*second, width, height, camera, counter, fresh, retuned, grid, &held.scene, &held.materials, &held.lamps, &held.looks, &sky, &*irradiance, &*depth, lift))
         }
         {
             let held = &frame.rays
@@ -391,7 +391,7 @@ impl pipeline::Pass<Frame> for ScreenProbes {
             let irradiance = &frame.cache.irradiance
             let depth = &frame.cache.depth
             let before = &self.history1.before
-            self.trace1.fill(gpu, &mut self.history1.now, (p) => traced_screen_probe(p, 1, &*before, &*last, last_camera, &*surfaces, &*first, &*second, width, height, camera, counter, fresh, retuned, grid, &held.scene, &held.materials, &held.lamps, &sky, &*irradiance, &*depth, lift))
+            self.trace1.fill(gpu, &mut self.history1.now, (p) => traced_screen_probe(p, 1, &*before, &*last, last_camera, &*surfaces, &*first, &*second, width, height, camera, counter, fresh, retuned, grid, &held.scene, &held.materials, &held.lamps, &held.looks, &sky, &*irradiance, &*depth, lift))
         }
         {
             let held = &frame.rays
@@ -402,7 +402,7 @@ impl pipeline::Pass<Frame> for ScreenProbes {
             let irradiance = &frame.cache.irradiance
             let depth = &frame.cache.depth
             let before = &self.history2.before
-            self.trace2.fill(gpu, &mut self.history2.now, (p) => traced_screen_probe(p, 2, &*before, &*last, last_camera, &*surfaces, &*first, &*second, width, height, camera, counter, fresh, retuned, grid, &held.scene, &held.materials, &held.lamps, &sky, &*irradiance, &*depth, lift))
+            self.trace2.fill(gpu, &mut self.history2.now, (p) => traced_screen_probe(p, 2, &*before, &*last, last_camera, &*surfaces, &*first, &*second, width, height, camera, counter, fresh, retuned, grid, &held.scene, &held.materials, &held.lamps, &held.looks, &sky, &*irradiance, &*depth, lift))
         }
         self.history0.end(frame.counter)
         self.history1.end(frame.counter)

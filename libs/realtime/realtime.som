@@ -199,7 +199,7 @@ impl Frame {
             sun: 0,
             shadowed: false,
             lights_on_gpu: gpu.buffer(MOST_LIGHTS),
-            rays: Rays { scene: gpu.upload(&ray::Scene::empty()), materials: gpu.buffer(1), lamps: gpu.buffer(MOST_LIGHTS) },
+            rays: Rays { scene: gpu.upload(&ray::Scene::empty()), materials: gpu.buffer(1), lamps: gpu.buffer(MOST_LIGHTS), looks: pathtracer::Looks { albedos: gpu.texture_array(1, 1, 1, 1, true), uvs: gpu.buffer(1) } },
             cache: Cache::new(gpu),
             show_probes: false,
             grid: Grid::around(vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 1.0)),
@@ -292,6 +292,7 @@ pub struct Rays {
     pub scene: ray::Traced,
     pub materials: gpu::Buffer<scene::Material>,
     pub lamps: gpu::Buffer<scene::Light>,
+    pub looks: pathtracer::Looks,
 }
 
 impl Frame {
@@ -308,6 +309,7 @@ impl Frame {
             self.traced_for = now
         }
         self.rays.materials = handle(&model.material_buffer)
+        self.rays.looks = pathtracer::Looks::of(model)
         let mut lamps: List<scene::Light> = List::empty()
         for lamp in &self.lights {
             if lamp.kind != scene::DIRECTIONAL { lamps.push(lamp) }

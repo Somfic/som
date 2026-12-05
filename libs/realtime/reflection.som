@@ -24,7 +24,7 @@ mod fn reflects(ambient: pbr::Ambient) -> bool {
 
 /// One sample of the reflection on `g`, as seen from `eye`: the light along a ray in a way its shine sends it from, in `x`, `y` and `z`. Dark for
 /// a surface that isn't traced for (`reflects`), and the sky.
-fn traced_reflection(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, grid: Grid, eye: Vec3, lift: f32, p: Vec2i, frame: u32) -> Vec4 {
+fn traced_reflection(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &pathtracer::Looks, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, grid: Grid, eye: Vec3, lift: f32, p: Vec2i, frame: u32) -> Vec4 {
     let dark = vec4(0.0, 0.0, 0.0, 1.0)
     if g.part == 0 { return dark }
     let r = receiver_of(g, materials, eye)
@@ -49,7 +49,7 @@ fn traced_reflection(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::
     let geometric = facing(g, eye)
     let away = (g.position - eye).length
     let origin = g.position + geometric * (lift + 0.0005 * away)
-    let found = pathtracer::arriving(scene, materials, lamps, origin, dir, sky, sky.sun, lift, 1, false, &mut rng)
+    let found = pathtracer::arriving(scene, materials, lamps, looks, origin, dir, sky, sky.sun, lift, 1, false, &mut rng)
     let mut light = vec3(0.0, 0.0, 0.0)
     if found.hit {
         let near = found.point + found.normal * (grid.spacing * 0.1)
@@ -121,7 +121,7 @@ impl pipeline::Pass<Frame> for TracedReflection {
             let lift = (model.high - model.low).length * 0.00001
             let counter = frame.counter
             let sky = frame.sky
-            self.trace.fill(gpu, &mut self.raw, (p) => traced_reflection(surfaces.get(p), &held.scene, &held.materials, &held.lamps, &sky, &*irradiance, &*depth, grid, eye, lift, p, counter))
+            self.trace.fill(gpu, &mut self.raw, (p) => traced_reflection(surfaces.get(p), &held.scene, &held.materials, &held.lamps, &held.looks, &sky, &*irradiance, &*depth, grid, eye, lift, p, counter))
         }
         self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &frame.previous, frame.last_camera, &self.raw, &mut self.light, 0.0, false, REFLECT_HISTORY)
         {

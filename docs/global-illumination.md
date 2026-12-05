@@ -285,3 +285,10 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   the sky a probe is each way, and the specular light's sky is times how open the surface is the way its shine looks (`sky_open`: the reflection, bent towards the normal as the roughness spreads the lobe),
   for the sky's reflection and for the traced reflection's rough surfaces. With the fix, specular on is the same brightness as off in the corridor, and in the open hall. The world probes now run whenever
   there's a sky or traced specular (0.5 ms): `Frame::wants_world_probes`.
+- Textured colour where a ray meets a surface (UVs in the ray hits). A hit used to be its material's average colour. `scene::Model` now keeps, for the ray tracer, a small picture of each material's colour
+  (`albedos`, a texture array of `ALBEDO_SIZE` = 64 pixels square, linear light, tint in, drawn from the material's picture by the same pass-with-a-quad that makes the sky's cube) and the picture coordinates of
+  each triangle's three corners with the picture's place already applied (`triangle_uvs`; `Material::layer` and `first` say where a part's are). `pathtracer::textured` takes the albedo of a hit from them (`Hit::blend` of
+  the corners' coordinates, the picture repeating), and `radiance`, `follow`, `arriving` and `incoming` take a `Looks` for it: the path tracer's later bounces, the world probes' rays, the screen probes', the
+  traced bounce and the reflection all see the texture of what they meet. Error of the screen probes against the path tracer (RMSE, the same view as before) 0.0634, from 0.0798 with average colours; the path tracer's own
+  picture changed by 0.0076 (its first surface was always textured; its later bounces now are). Screen probes 5.8 ms, the world probes 0.74. Not yet: a picture's alpha (a cut-out is its average coverage still), metal and roughness
+  pictures (a hit has the material's averages), vertex colours, a thumbnail's mip levels (64 pixels is what a ray sees however far the surface is).
