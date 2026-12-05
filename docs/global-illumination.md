@@ -1,0 +1,107 @@
+# Global illumination for the real-time renderer
+
+*Plan and status. The real-time renderer (`libs/realtime`) lights a pixel with the sun, point and spot
+lights, and a flat sky ambient: a surface facing up gets the sky's colour, one facing down the ground's,
+times its occlusion. Everything below replaces or adds to that ambient, and the path tracer
+(`libs/pathtracer`) is the reference each is compared with.*
+
+## What constrains the choice
+
+- **Ray queries only work on the RTX machine.** The M1 has no ray-tracing hardware (the software walk is
+  about 40 times slower), so anything that traces is behind `@if GPU_SUPPORTS_RAY_QUERIES`, with something
+  that doesn't trace for the rest.
+- **The web build has 16 textures to a shader.** The forward shader already binds 20 things (17 pictures,
+  the materials, the lights and the shadow map), so what it reads must be few and packed: a cube, a handful
+  of numbers, a probe volume as one texture.
+- **The path tracer already renders the same scene**, with the same `pbr::Brdf`. Anything that can be
+  baked from it, is, and each step is judged against it.
+- **Light is HDR** (`RGBA16Float`, exposure and a film curve after), so an environment can be well over 1.
+
+## The techniques, in the order they're done
+
+| # | Technique | What it gives | Needs | Status |
+|---|---|---|---|---|
+| 1 | Image-based lighting | Sky light on diffuse and shine, from an environment | a cube with mips (have), an HDR loader for real skies (not yet) | |
+| 2 | Ambient occlusion | Corners dark; reflections not glowing in them | a depth and normal prepass, or ray queries | |
+| 3 | Baked light probes | Bounce light, from the path tracer, for static scenes | probe grid, a bake pass, SH or octahedral storage | |
+| 4 | Dynamic probes (DDGI) | The same, updated each frame | ray queries; the baked grid as the fallback | |
+| 5 | Lightmaps | The best look for static scenes | unique second UVs (read: `uv1`), a bake | |
+| 6 | Reflection probes and SSR | Shine that shows the room | box-projected cubes, a depth prepass | |
+| 7 | Reflective shadow maps | One bounce of the sun | colour and normal beside the shadow map | |
+
+Not planned: voxel cone tracing and light propagation volumes (a lot of memory and tuning for what they
+give), screen-space GI and radiance cascades (they need an HDR history and a denoiser first). Revisit when
+the above is done.
+
+### 1. Image-based lighting
+
+What the sky does to a surface, without tracing it.
+
+- **The environment** is a cube (`Gpu::cube`): its first level the sky as seen from the middle, drawn a
+  face at a time (`Material::draw_to_face`). To begin with the sky is a function (a gradient, a horizon, a
+  sun), the same one the path tracer will use for what a ray that escapes finds; a loaded HDR picture is
+  another way to fill the same cube.
+- **Diffuse** is the sky's irradiance, projected to 9 spherical-harmonic coefficients (SH2): a few `Vec3`s
+  in a uniform, evaluated with the surface's normal, windowed against ringing (Ramamoorthi and Hanrahan).
+- **Shine** is the cube prefiltered, a level for each roughness: each texel of level *k* the environment
+  averaged over a GGX lobe of roughness *k / (levels - 1)*, importance sampled. A look-up in the shader at
+  the reflection vector, at the level the surface's roughness says.
+- **The split-sum** gives the rest: what the shine keeps of it is `f0 * A + f90 * B`, with `A` and `B` of
+  the roughness and the angle to the eye (Karis' fit, no table to bind).
+- **Occlusion** darkens both, and the shine's by how much of the lobe the surface hides (Lagarde's
+  specular occlusion).
+- Coat is a second look-up at the coat's roughness; sheen, iridescence, transmission and scatter keep what
+  they have.
+
+Judged by: a furnace test (a white rough sphere under a constant sky is that sky's colour all over) and the
+path tracer's picture of the same scene under the same sky.
+
+### 2. Ambient occlusion
+
+Ray-traced where there are ray queries: a few short rays over the hemisphere per pixel, at half resolution,
+filtered with the G-buffer's own edges. Screen-space (GTAO) elsewhere, from a depth and normal prepass.
+Applied to the ambient light only, never to the sun. Judged against the path tracer with the sun off.
+
+### 3. Baked light probes
+
+A grid over the model's box (`Model::low`, `high`), a probe at each point holding the irradiance round it
+as SH2, baked by the path tracer: from each probe, many paths, their light summed per direction. The forward
+shader reads the eight probes round a point and blends them, weighted by direction so a probe behind a wall
+doesn't leak. Stored in one 3D texture, or one 2D array, so it's a single binding. It lights what the
+sky can't reach: the inside of a hall, under an arcade.
+
+### 4. Dynamic probes
+
+The same grid, each probe updated a few rays a frame with ray queries, the new light blended into the old
+(hysteresis), plus a depth for each probe so a wall hides what's behind it (DDGI). Behind
+`@if GPU_SUPPORTS_RAY_QUERIES`; without it the baked grid (3) is what's there.
+
+### 5. Lightmaps
+
+Baked like the probes, but on the surfaces: one texel of a second UV for each place a triangle is. Needs a
+packing of the model's triangles into UV space where a file has none, which is most of the work.
+
+### 6. Reflection probes and screen-space reflections
+
+A cube at a point in a room, box-projected so a reflection moves right, for shine. Screen-space
+reflections trace the depth buffer for what's on screen, and fall back to the probe where it isn't.
+
+### 7. Reflective shadow maps
+
+The sun's shadow pass also writes each surface's colour and normal; a pixel gathers the light of a sample of
+those, as one bounce. Noisy, only the sun's, and mostly worth it in a scene with no probes.
+
+## Order of work and how each is checked
+
+1. IBL, with a procedural sky; furnace test; compared with the path tracer under the same sky.
+2. Ambient occlusion; compared with the path tracer, sun off.
+3. Probes, baked; compared with the path tracer, and the bake time recorded here.
+4. Dynamic probes; the same, and the cost per frame beside the shadow pass's.
+5. Lightmaps, 6 reflection probes, 7 reflective shadow maps, as they turn out to be wanted.
+
+A debug map for each (`libs/debug`): the irradiance as a picture, the occlusion, the probes drawn as
+spheres, so what the light is made of can be seen.
+
+## Done so far
+
+*Nothing beyond the flat sky ambient; this table is where each step is recorded as it lands.*
