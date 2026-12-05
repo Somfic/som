@@ -59,6 +59,15 @@ pub fn emit_c(mir: &Mir) -> Result<String, CodegenError> {
     emit_c_with(mir, false)
 }
 
+/// The symbols of the C functions a declaration says are `@weak`: the program links without
+/// them, so where a linker would refuse one that's missing, it's told to leave it.
+pub fn weak_symbols(mir: &Mir) -> HashSet<String> {
+    (mir.funcs.iter())
+        .filter(|f| f.weak)
+        .filter_map(|f| f.link_name.clone())
+        .collect()
+}
+
 /// [`emit_c`], with each function timed if `profiling` (see `profile.rs`).
 pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
     let (entry, _) = mir
@@ -78,6 +87,7 @@ pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
     let mut c = Emitter {
         mir,
         names,
+        weak: weak_symbols(mir),
         out: String::new(),
         helpers: RefCell::new(BTreeMap::new()),
         c_types,
@@ -120,6 +130,8 @@ struct Emitter<'a> {
     /// Definitions the code needs besides the program's, by name: shift helpers and the
     /// blocks of `string` literals.
     helpers: RefCell<BTreeMap<String, String>>,
+    /// The C functions some declaration says are `@weak`, by their symbols.
+    weak: HashSet<String>,
     /// Each C function's type as C declares it, `@c_type`, by its symbol.
     c_types: HashMap<String, String>,
     /// Whether each function is timed: `--profile`.
@@ -236,6 +248,8 @@ impl<'a> Emitter<'a> {
                     Some(module) => self.line(format!(
                         "__attribute__((import_module(\"{module}\"), import_name(\"{link}\"))) {decl};"
                     )),
+                    // `@weak`: linked without it, its address is null.
+                    None if self.weak.contains(link) => self.line(format!("__attribute__((weak)) {decl};")),
                     None => self.line(format!("{decl};")),
                 }
                 any = true;

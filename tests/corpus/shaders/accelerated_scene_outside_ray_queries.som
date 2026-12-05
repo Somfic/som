@@ -1,0 +1,14 @@
+// expect: error Shader
+
+/// An `Accelerated` scene is only traced in a shader's copy for a GPU with ray queries: asked
+/// outside `@if GPU_SUPPORTS_RAY_QUERIES`, `gpu::shader`'s copy has nothing to ask.
+use som::gpu
+
+fn main() {
+    let scene = gpu::Accelerated { id: 1 }
+    let draw = (frag: Fragment) => {
+        let hit = scene.nearest(vec3(frag.uv.x, frag.uv.y, 0.0), vec3(0.0, 0.0, 1.0), 0.0, 10.0)
+        vec4(hit.t, 0.0, 0.0, 1.0)
+    }
+    let wgsl = gpu::shader(&draw)
+}

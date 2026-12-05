@@ -176,6 +176,9 @@ pub struct Func {
     pub link_name: Option<Box<str>>,
     /// `@c_type("int (const char *, ...)")` on an extern: its type as C declares it.
     pub c_type: Option<Box<str>>,
+    /// `@weak` on an extern: the program links without it, its address then null, so
+    /// `f as * != mem::null()` says whether it can be called.
+    pub weak: bool,
     /// Worked out while checking.
     pub library: Option<PathBuf>,
     /// A signature implementations follow, not a function of its own.

@@ -64,6 +64,10 @@ pub struct Ast {
     /// resolved and checked, so the standard library is checked once for both; lowering
     /// takes one, as [`Ast::profiling`] says.
     pub profiling_ifs: std::collections::HashMap<Id<Stmt>, bool>,
+    /// `@if GPU_SUPPORTS_RAY_QUERIES`s: whether the first branch is the one for a GPU with
+    /// ray queries. Both are resolved and checked; a shader's copy for such a GPU takes it,
+    /// and every other copy, the CPU's too, the other.
+    pub ray_query_ifs: std::collections::HashMap<Id<Stmt>, bool>,
     /// Whether the program is built with `--profile`: set by whoever loads it.
     #[serde(skip)]
     #[units(keep)]

@@ -163,6 +163,20 @@ impl Toolchain {
 }
 
 impl Toolchain {
+    /// What tells the linker to leave out the `@weak` externs' `symbols` where no library has
+    /// them: a Mac's linker refuses one that's missing even when it's weak, and elsewhere a
+    /// weak one is left out on its own. zig's takes no list, so with it every symbol is
+    /// looked for as the program starts instead: one that's missing and not weak stops it
+    /// there rather than at linking.
+    pub fn weak_link_flags(&self, symbols: &[String]) -> Vec<String> {
+        match (self.target.os(), self.zig()) {
+            _ if symbols.is_empty() => Vec::new(),
+            (Os::MacOs, Some(_)) => vec!["-Wl,-undefined,dynamic_lookup".into()],
+            (Os::MacOs, None) => symbols.iter().map(|s| format!("-Wl,-U,_{s}")).collect(),
+            (Os::Linux | Os::Web | Os::Windows, _) => Vec::new(),
+        }
+    }
+
     /// The C compiler, set up to read headers. `zig cc` can't: it expects an object file
     /// from every compile, and `-ast-dump` makes none. So headers are read by the clang
     /// in zig, given the include directories and defines `zig cc` would give it.

@@ -110,6 +110,7 @@ impl<'a> Lowerer<'a> {
             body: None,
             link_name: None,
             c_type: None,
+            weak: false,
             library: None,
             is_entry: false,
             variadic: false,
@@ -132,7 +133,7 @@ impl<'a> Lowerer<'a> {
         let DefKind::Closure(closure) = self.names.def(def).kind else {
             return None;
         };
-        let key = (closure, args.clone(), self.gpu);
+        let key = (closure, args.clone(), self.side);
         if let Some(&id) = self.closure_functions.get(&key) {
             return Some(id);
         }
@@ -155,6 +156,7 @@ impl<'a> Lowerer<'a> {
             body: None,
             link_name: None,
             c_type: None,
+            weak: false,
             library: None,
             is_entry: false,
             variadic: false,

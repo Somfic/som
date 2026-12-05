@@ -349,6 +349,7 @@ fn signature(doc: Option<String>, visibility: Visibility, name: Ident) -> Func {
         variadic: false,
         link_name: None,
         c_type: None,
+        weak: false,
         library: None,
         in_trait: false,
         on_values: false,

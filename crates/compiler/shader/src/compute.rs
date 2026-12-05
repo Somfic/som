@@ -498,6 +498,65 @@ impl Translator<'_> {
         name
     }
 
+    /// The function tracing a ray through acceleration structure `scene` to the nearest
+    /// triangle it meets, giving an `Intersection`, `ty`: declared the first time it's asked
+    /// for. Every triangle is opaque, so the query commits each it meets on its own.
+    pub(crate) fn ray_nearest(&mut self, scene: &str, ty: TypeId) -> Result<String, NoGpu> {
+        let key = format!("{scene} nearest");
+        if let Some(name) = self.loads.get(&key) {
+            return Ok(name.clone());
+        }
+        let made = self.ty(ty)?;
+        let parts: Vec<&str> = (self.members(ty)?.into_iter())
+            .map(|(_, _, i)| match i {
+                0 => "hit.kind == RAY_QUERY_INTERSECTION_TRIANGLE",
+                1 => "hit.t",
+                2 => "hit.instance_custom_data",
+                3 => "hit.primitive_index",
+                4 => "hit.barycentrics",
+                _ => "hit.front_face",
+            })
+            .collect();
+        let name = self.unique(format!("som_nearest_{}", ident(scene)));
+        let prototype = format!(
+            "fn {name}(origin: vec3<f32>, dir: vec3<f32>, near: f32, far: f32) -> {made}"
+        );
+        let definition = format!(
+            "{prototype} {{\n    var q: ray_query;\n    \
+             rayQueryInitialize(&q, {scene}, RayDesc(RAY_FLAG_FORCE_OPAQUE, 0xFFu, near, far, origin, dir));\n    \
+             while (rayQueryProceed(&q)) {{}}\n    \
+             let hit = rayQueryGetCommittedIntersection(&q);\n    \
+             if (hit.kind != RAY_QUERY_INTERSECTION_TRIANGLE) {{\n        return {made}();\n    }}\n    \
+             return {made}({});\n}}\n",
+            parts.join(", ")
+        );
+        self.functions.push((prototype, definition));
+        self.loads.insert(key, name.clone());
+        Ok(name)
+    }
+
+    /// The function telling whether a ray meets any triangle of acceleration structure
+    /// `scene`: the query ends at the first it meets.
+    pub(crate) fn ray_any(&mut self, scene: &str) -> String {
+        let key = format!("{scene} any");
+        if let Some(name) = self.loads.get(&key) {
+            return name.clone();
+        }
+        let name = self.unique(format!("som_any_{}", ident(scene)));
+        let prototype =
+            format!("fn {name}(origin: vec3<f32>, dir: vec3<f32>, near: f32, far: f32) -> bool");
+        let definition = format!(
+            "{prototype} {{\n    var q: ray_query;\n    \
+             let flags = RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_TERMINATE_ON_FIRST_HIT;\n    \
+             rayQueryInitialize(&q, {scene}, RayDesc(flags, 0xFFu, near, far, origin, dir));\n    \
+             while (rayQueryProceed(&q)) {{}}\n    \
+             return rayQueryGetCommittedIntersection(&q).kind != RAY_QUERY_INTERSECTION_NONE;\n}}\n"
+        );
+        self.functions.push((prototype, definition));
+        self.loads.insert(key, name.clone());
+        name
+    }
+
     /// `buffer.get(i)` in WGSL: `buffer`'s item `index`, a `ty`.
     pub(crate) fn buffer_get(
         &mut self,

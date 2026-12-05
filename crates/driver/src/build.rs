@@ -198,6 +198,9 @@ pub fn build_c(
         (checked.libraries.iter()).partition(|l| is_js(l));
     cmd.args(libraries);
     cmd.args(toolchain.target.link_flags());
+    let mut weak: Vec<String> = som_codegen::weak_symbols(&checked.mir).into_iter().collect();
+    weak.sort();
+    cmd.args(toolchain.weak_link_flags(&weak));
 
     if let Some(show) = options.on_command {
         let words = std::iter::once(cmd.get_program()).chain(cmd.get_args());

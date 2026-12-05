@@ -126,18 +126,35 @@ pub fn lower_generic(ast: &Ast, names: &Names, typed: &Typed) -> Mir {
     lowerer.mir
 }
 
+/// Which copy of a function is lowered: each `@if GPU` and `@if GPU_SUPPORTS_RAY_QUERIES`
+/// takes the branch for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Side {
+    Cpu,
+    Gpu,
+    /// For a GPU with ray queries, for `gpu::shader_with_ray_queries`.
+    GpuRayQueries,
+}
+
+/// One copy's instances: of functions, and of closures.
+#[derive(Default)]
+struct Instances {
+    funcs: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
+    closures: HashMap<(Id<som_ast::Expr>, Vec<TypeId>), FuncId>,
+}
+
 struct Lowerer<'a> {
     ast: &'a Ast,
     names: &'a Names,
     typed: &'a Typed,
     mir: Mir,
     instances: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
-    /// Whether what's lowered now is for the GPU: a shader, or what one calls. Each function
-    /// has a copy for each, which [`Lowerer::set_gpu`] swaps in.
-    gpu: bool,
+    /// Which copy is lowered now: the CPU's, or the GPU's (a shader, or what one calls), or
+    /// the GPU's for one with ray queries. Each function has a copy for each it's used on,
+    /// which [`Lowerer::set_side`] swaps in.
+    side: Side,
     /// The other copies' `instances` and `closure_instances`, while these are swapped in.
-    other_instances: HashMap<(Id<Func>, Vec<TypeId>), FuncId>,
-    other_closure_instances: HashMap<(Id<som_ast::Expr>, Vec<TypeId>), FuncId>,
+    parked: HashMap<Side, Instances>,
     queue: Vec<(FuncId, Job)>,
     /// By constant and the function instance it's in.
     inits: HashMap<(Id<som_ast::Const>, Owner), FuncId>,
@@ -169,7 +186,7 @@ struct Lowerer<'a> {
     closure_instances: HashMap<(Id<som_ast::Expr>, Vec<TypeId>), FuncId>,
     /// The body of each closure used as a function (see `closure_function`), by the closure,
     /// its function's type arguments, and whether it's the GPU's.
-    closure_functions: HashMap<(Id<som_ast::Expr>, Vec<TypeId>, bool), FuncId>,
+    closure_functions: HashMap<(Id<som_ast::Expr>, Vec<TypeId>, Side), FuncId>,
     /// Lowering generic functions with stand-ins, for the borrow checker: a trait's method
     /// called on one has no implementation to be.
     stand_ins: bool,
@@ -185,9 +202,8 @@ impl<'a> Lowerer<'a> {
             typed,
             mir,
             instances: HashMap::new(),
-            gpu: false,
-            other_instances: HashMap::new(),
-            other_closure_instances: HashMap::new(),
+            side: Side::Cpu,
+            parked: HashMap::new(),
             queue: Vec::new(),
             inits: HashMap::new(),
             item_consts: HashSet::new(),
@@ -218,9 +234,9 @@ impl<'a> Lowerer<'a> {
                 // A shader, compiled for the GPU too: each is checked, and can be emitted,
                 // whether or not `gpu::shader` asks for it.
                 if func.stage.is_some() {
-                    let outer = self.set_gpu(true);
+                    let outer = self.set_side(Side::Gpu);
                     self.instance(id, Vec::new());
-                    self.set_gpu(outer);
+                    self.set_side(outer);
                 }
             }
         }
@@ -344,26 +360,32 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    /// Lowers for the GPU, or not, from now on: what's called is the GPU's copy. Gives back
-    /// what it was.
-    fn set_gpu(&mut self, gpu: bool) -> bool {
-        let was = self.gpu;
-        if gpu != was {
-            std::mem::swap(&mut self.instances, &mut self.other_instances);
-            std::mem::swap(
-                &mut self.closure_instances,
-                &mut self.other_closure_instances,
-            );
-            self.gpu = gpu;
+    /// Lowers `side`'s copy from now on: what's called is that copy. Gives back what it was.
+    fn set_side(&mut self, side: Side) -> Side {
+        let was = self.side;
+        if side != was {
+            let next = self.parked.remove(&side).unwrap_or_default();
+            let instances = std::mem::replace(&mut self.instances, next.funcs);
+            let closures = std::mem::replace(&mut self.closure_instances, next.closures);
+            (self.parked).insert(was, Instances { funcs: instances, closures });
+            self.side = side;
         }
         was
+    }
+
+    /// Whether what's lowered now is for the GPU, with ray queries or without.
+    fn gpu(&self) -> bool {
+        self.side != Side::Cpu
     }
 
     /// Adds `function`, the GPU's copy if that's what's lowered now.
     fn alloc_func(&mut self, function: Function) -> FuncId {
         let id = self.mir.funcs.alloc(function);
-        if self.gpu {
+        if self.gpu() {
             self.mir.gpu.insert(id);
+        }
+        if self.side == Side::GpuRayQueries {
+            self.mir.ray_queries.insert(id);
         }
         id
     }
@@ -374,8 +396,13 @@ impl<'a> Lowerer<'a> {
             let found = self.mir.funcs.len();
             som_base::progress::done(found.saturating_sub(self.queue.len() + 1), found);
             // A `@const`'s initializer runs while compiling, on the CPU.
-            let gpu = self.mir.gpu.contains(&func_id) && !matches!(job, Job::Init(..));
-            self.set_gpu(gpu);
+            let side = match job {
+                Job::Init(..) => Side::Cpu,
+                _ if self.mir.ray_queries.contains(&func_id) => Side::GpuRayQueries,
+                _ if self.mir.gpu.contains(&func_id) => Side::Gpu,
+                _ => Side::Cpu,
+            };
+            self.set_side(side);
             let body = match job {
                 Job::Func(func, type_args)
                     if self.typed.is_per_instance(func)

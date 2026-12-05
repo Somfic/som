@@ -39,6 +39,14 @@
     extern {
         /// wgpu-native's own, from `wgpu.h`: nanoseconds a timestamp's tick is.
         fn wgpuQueueGetTimestampPeriod(queue: WGPUQueueImpl) -> f32;
+        // Its ray tracing, from the `wgpu.h` of a build that has it, as the flake's does:
+        // weak, so the program links without it too (Homebrew's), and checks `rays_linked`.
+        @weak fn wgpuDeviceCreateBlas(device: WGPUDeviceImpl, descriptor: &BlasDescriptor) -> *;
+        @weak fn wgpuBlasRelease(blas: *);
+        @weak fn wgpuDeviceCreateTlas(device: WGPUDeviceImpl, descriptor: &TlasDescriptor) -> *;
+        @weak fn wgpuTlasSetInstance(tlas: *, index: u32, blas: *, transform: *, custom_data: u32, mask: u8);
+        @weak fn wgpuTlasRelease(tlas: *);
+        @weak fn wgpuCommandEncoderBuildAccelerationStructures(encoder: WGPUCommandEncoderImpl, blas_count: usize, blas_entries: *, tlas_count: usize, tlases: *);
     }
 }
 use som::mem;
@@ -81,6 +89,16 @@ use som::gpu::ray;
 /// Marks a bound `id` as a buffer's, not a texture's; and as an `Atomic`'s, which is written.
 @const BUFFER_ID: u32 = 2147483648;
 @const ATOMIC_ID: u32 = 1073741824;
+/// Marks a bound `id` as an `Accelerated` scene's: an acceleration structure.
+@const ACCELERATED_ID: u32 = 536870912;
+/// wgpu-native's ray tracing, as its `wgpu.h` numbers it: the feature, the chained structs
+/// binding a TLAS, and the flags and buffer usage its structures are built with.
+@const RAY_QUERY_FEATURE: u32 = 196636;
+@const BIND_GROUP_ENTRY_TLAS: u32 = 196620;
+@const BIND_GROUP_LAYOUT_ENTRY_ACCELERATION_STRUCTURE: u32 = 196621;
+@const PREFER_FAST_TRACE: u64 = 4;
+@const OPAQUE_GEOMETRY: u64 = 1;
+@const BLAS_INPUT: u64 = 1024;
 @const KEYS: usize = 512;
 /// What a storage buffer is for: kernels and shaders read it, and it's copied to and from.
 @const STORAGE: WGPUBufferUsage = WGPUBufferUsage::Storage | WGPUBufferUsage::CopyDst | WGPUBufferUsage::CopySrc;
@@ -159,6 +177,62 @@ pub attribute Clear
             }
         }
     }
+}
+
+/// wgpu-native's ray tracing structs, as its `wgpu.h` declares them.
+struct BlasGeometrySize {
+    vertex_format: WGPUVertexFormat,
+    vertex_count: u32,
+    index_format: WGPUIndexFormat,
+    index_count: u32,
+    flags: u64,
+}
+
+struct BlasDescriptor {
+    next_in_chain: *,
+    label: WGPUStringView,
+    flags: u64,
+    geometry_count: usize,
+    geometries: *,
+}
+
+struct TlasDescriptor {
+    next_in_chain: *,
+    label: WGPUStringView,
+    flags: u64,
+    max_instances: u32,
+}
+
+struct BlasTriangleGeometry {
+    vertex_buffer: WGPUBufferImpl,
+    first_vertex: u32,
+    vertex_stride: u64,
+    index_buffer: *,
+    first_index: u32,
+}
+
+struct BlasBuildEntry {
+    blas: *,
+    geometry_count: usize,
+    geometries: *,
+}
+
+struct BindGroupEntryTlas {
+    chain: WGPUChainedStruct,
+    tlas: *,
+}
+
+struct BindGroupLayoutEntryAccelerationStructure {
+    chain: WGPUChainedStruct,
+    vertex_return: u32,
+}
+
+/// A `gpu::Accelerated`'s structures: a BLAS of each mesh's triangles, null for a mesh with
+/// none, and the TLAS placing them, with room for `room` placed.
+struct Structures {
+    tlas: *,
+    room: u32,
+    blases: List<*>,
 }
 
 pub struct Gpu {
@@ -242,6 +316,16 @@ pub struct Gpu {
     shaders: List<Cached<ShaderState>>,
     /// With `--profile`, each pass timed on the GPU.
     profile: GpuProfile,
+    /// Whether the GPU traces rays itself, through acceleration structures: this build of
+    /// wgpu-native can (`rays_linked`), the GPU has ray queries, and `SOM_RAY_QUERIES` isn't
+    /// `0`. Each `gpu::ray::Traced` uploaded is then built into them too, and shaders and
+    /// kernels are compiled in their copy for such a GPU (`gpu::shader_with_ray_queries`).
+    pub ray_queries: bool,
+    /// What storage buffers are made for: an acceleration structure's build reads them too,
+    /// where the GPU traces rays.
+    storage: WGPUBufferUsage,
+    /// Each `gpu::Accelerated`'s structures, its `id` one past its index.
+    accelerated: List<Structures>,
 }
 
 /// With `--profile`: each pass recorded is timed on the GPU, and once the GPU says how long
@@ -372,11 +456,20 @@ fn find_adapter(instance: WGPUInstanceImpl, surface: WGPUSurfaceImpl) -> WGPUAda
 /// `adapter` opened, mistakes in how it's used said when wgpu finds them; timing the GPU's
 /// work, where it can.
 fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl) -> WGPUDeviceImpl {
-    let timestamps = WGPUFeatureName::TimestampQuery;
-    let can_time = wgpu_adapter_has_feature(adapter, timestamps) != 0;
+    let mut features: Array<WGPUFeatureName, 2> = Array::empty();
+    if wgpu_adapter_has_feature(adapter, WGPUFeatureName::TimestampQuery) != 0 {
+        features.push(WGPUFeatureName::TimestampQuery);
+    }
+    // Ray queries: where this wgpu-native can build what they trace, and they aren't turned
+    // off, `SOM_RAY_QUERIES=0`, to compare with walking the trees.
+    let rays = RAY_QUERY_FEATURE as WGPUFeatureName;
+    let off: string? = io::get_env("SOM_RAY_QUERIES");
+    if rays_linked() && off != "0" && wgpu_adapter_has_feature(adapter, rays) != 0 {
+        features.push(rays);
+    }
     let descriptor = WGPUDeviceDescriptor {
-        required_feature_count: if can_time { 1 } else { 0 },
-        required_features: &timestamps as *,
+        required_feature_count: features.len,
+        required_features: features.as_ptr() as *,
         // A mistake in how the GPU is used, said when wgpu finds it.
         uncaptured_error_callback_info: WGPUUncapturedErrorCallbackInfo {
             callback: (device, kind, message, a, b) => say(message),
@@ -398,6 +491,15 @@ fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl) -> WGPUDevi
         @fail("no GPU device");
     }
     made.value
+}
+
+/// Whether this build of wgpu-native has ray tracing: its functions are linked.
+fn rays_linked() -> bool {
+    @if WEB {
+        return false;
+    } else {
+        return wgpuDeviceCreateBlas as * != null();
+    }
 }
 
 /// A surface to draw to `window` with: its Metal layer on macOS, its window handle on
@@ -547,7 +649,29 @@ impl Gpu {
             kernels: List::empty(),
             shaders: List::empty(),
             profile: zeroed(),
-        }.profiled()
+            ray_queries: wgpu_device_has_feature(device, RAY_QUERY_FEATURE as WGPUFeatureName) != 0,
+            storage: STORAGE,
+            accelerated: List::empty(),
+        }.with_rays().profiled()
+    }
+
+    /// Where it traces rays, its storage buffers made to build acceleration structures from.
+    fn with_rays(mut self) -> Gpu {
+        if self.ray_queries {
+            self.storage = STORAGE | (BLAS_INPUT as WGPUBufferUsage);
+        }
+        self
+    }
+
+    /// `kernel`'s WGSL, in its copy for this GPU: one asking the GPU's own ray tracing where
+    /// it has it.
+    fn kernel_source<F>(&self, kernel: &F) -> string {
+        if self.ray_queries { gpu::kernel_with_ray_queries(kernel) } else { gpu::kernel(kernel) }
+    }
+
+    /// `shader`'s WGSL, in its copy for this GPU.
+    fn shader_source<F>(&self, shader: &F) -> string {
+        if self.ray_queries { gpu::shader_with_ray_queries(shader) } else { gpu::shader(shader) }
     }
 
     /// With `--profile`, ready to time each pass, if the GPU can.
@@ -1080,7 +1204,7 @@ impl Gpu {
             return;
         }
         let size = (width * height * size_of<T>() + 3) / 4 * 4;
-        let d = WGPUBufferDescriptor { usage: STORAGE, size: if size < 4 { 4 } else { size as u64 }, ..WGPUBufferDescriptor::INIT };
+        let d = WGPUBufferDescriptor { usage: self.storage, size: if size < 4 { 4 } else { size as u64 }, ..WGPUBufferDescriptor::INIT };
         // What's recorded may use the one that's going.
         self.send();
         wgpu_buffer_release(self.buffers[at]);
@@ -1102,12 +1226,20 @@ impl Gpu {
     /// through: `traced.trace(ray)`. Its tree built first, `scene.build()`.
     pub fn upload(&mut self, scene: &ray::Scene) -> ray::Traced {
         let packed = scene.packed_with_room(scene.room());
-        ray::Traced {
+        let mut traced = ray::Traced {
             nodes: self.upload(packed.nodes.as_slice()),
             order: self.upload(packed.order.as_slice()),
             placed: self.upload(packed.placed.as_slice()),
             triangles: self.upload(packed.triangles.as_slice()),
+            accelerated: gpu::Accelerated { id: 0 },
+        };
+        if self.ray_queries {
+            self.accelerated.push(Structures { tlas: null(), room: 0, blases: List::empty() });
+            traced.accelerated.id = self.accelerated.len as u32;
+            self.build_meshes(&traced, scene);
+            self.place(&traced, scene);
         }
+        traced
     }
 
     /// Copies `scene` into `traced` again, once what's placed has moved and its tree is built
@@ -1121,6 +1253,7 @@ impl Gpu {
             self.write(&mut traced.nodes, top.nodes.as_slice());
             self.write(&mut traced.order, top.order.as_slice());
             self.write(&mut traced.placed, top.placed.as_slice());
+            self.place(traced, scene);
             return;
         }
         let packed = scene.packed_with_room(scene.room());
@@ -1128,6 +1261,89 @@ impl Gpu {
         self.write_growing(&mut traced.order, packed.order.as_slice());
         self.write_growing(&mut traced.placed, packed.placed.as_slice());
         self.write_growing(&mut traced.triangles, packed.triangles.as_slice());
+        if traced.accelerated.id != 0 {
+            self.build_meshes(traced, scene);
+            self.place(traced, scene);
+        }
+    }
+
+    /// Builds a BLAS of each of `scene`'s meshes, from their triangles in `traced`, in place of
+    /// those built before. Each is built with the next `place`.
+    fn build_meshes(&mut self, traced: &ray::Traced, scene: &ray::Scene) {
+        @if !WEB {
+            let at = (traced.accelerated.id - 1) as usize;
+            let s = self.accelerated.get_mut(at) else return;
+            for blas in &s.blases if blas != null() {
+                wgpuBlasRelease(blas);
+            }
+            s.blases.clear();
+            let mut sizes: List<BlasGeometrySize> = List::with_capacity(scene.meshes.len);
+            for mesh in &scene.meshes {
+                let triangles = mesh.triangles as u32;
+                sizes.push(BlasGeometrySize { vertex_format: WGPUVertexFormat::Float32x3, vertex_count: triangles * 3, index_format: WGPUIndexFormat::Undefined, index_count: 0, flags: OPAQUE_GEOMETRY });
+            }
+            for size in sizes.as_slice() {
+                if size.vertex_count == 0 {
+                    s.blases.push(null());
+                    continue;
+                }
+                let d = BlasDescriptor { next_in_chain: null(), label: view("som mesh"), flags: PREFER_FAST_TRACE, geometry_count: 1, geometries: size as * };
+                s.blases.push(wgpuDeviceCreateBlas(self.device, &d));
+            }
+            // Each mesh's triangles, after the ones before's, three corners apiece.
+            let triangles = self.storage_buffer(traced.triangles.id);
+            let stride = (size_of<ray::Triangle>() / 3) as u64;
+            let mut geometries: List<BlasTriangleGeometry> = List::with_capacity(sizes.len);
+            let mut entries: List<BlasBuildEntry> = List::with_capacity(sizes.len);
+            let mut first: u32 = 0;
+            for size in sizes.as_slice() {
+                geometries.push(BlasTriangleGeometry { vertex_buffer: triangles, first_vertex: first, vertex_stride: stride, index_buffer: null(), first_index: 0 });
+                first += size.vertex_count;
+            }
+            for i in 0..sizes.len {
+                let blas = *(s.blases.get(i) else continue);
+                let geometry = geometries.get(i) else continue;
+                if blas != null() {
+                    entries.push(BlasBuildEntry { blas, geometry_count: 1, geometries: geometry as * });
+                }
+            }
+            let encoder = self.encoder();
+            wgpuCommandEncoderBuildAccelerationStructures(encoder, entries.len, entries.as_slice() as *, 0, null());
+        }
+    }
+
+    /// Places each of `scene`'s placed meshes in `traced`'s TLAS, by its transform, as instance
+    /// number `placed`, and builds it: made again, bigger, when they no longer fit.
+    fn place(&mut self, traced: &ray::Traced, scene: &ray::Scene) {
+        @if !WEB {
+            if traced.accelerated.id == 0 { return; }
+            let at = (traced.accelerated.id - 1) as usize;
+            let s = self.accelerated.get_mut(at) else return;
+            let count = scene.placed.len as u32;
+            if s.tlas == null() || count > s.room {
+                if s.tlas != null() {
+                    wgpuTlasRelease(s.tlas);
+                }
+                s.room = traced.room().max(scene.placed.len).max(1) as u32;
+                let d = TlasDescriptor { next_in_chain: null(), label: view("som scene"), flags: PREFER_FAST_TRACE, max_instances: s.room };
+                s.tlas = wgpuDeviceCreateTlas(self.device, &d);
+                self.remade += 1;
+            }
+            for i in 0..s.room {
+                let placed = scene.placed.get(i as usize) else {
+                    wgpuTlasSetInstance(s.tlas, i, null(), null(), 0, 0);
+                    continue
+                };
+                let blas = *(s.blases.get(placed.mesh as usize) else { wgpuTlasSetInstance(s.tlas, i, null(), null(), 0, 0); continue });
+                let c = placed.transform.columns;
+                // The top three rows, row after row.
+                let rows: [f32; 12] = [c[0].x, c[1].x, c[2].x, c[3].x, c[0].y, c[1].y, c[2].y, c[3].y, c[0].z, c[1].z, c[2].z, c[3].z];
+                wgpuTlasSetInstance(s.tlas, i, blas, &rows as *, i, 255);
+            }
+            let tlas = s.tlas;
+            let encoder = self.encoder();
+            wgpuCommandEncoderBuildAccelerationStructures(encoder, 0, null(), 1, &tlas as *);
+        }
     }
 
     /// Copies `items` into `buffer`, made as long as they are first if it's shorter.
@@ -1295,7 +1511,7 @@ impl Gpu {
             @fail("too many buffers");
         }
         let size = (size + 3) / 4 * 4;
-        let d = WGPUBufferDescriptor { usage: STORAGE, size: if size < 4 { 4 } else { size }, ..WGPUBufferDescriptor::INIT };
+        let d = WGPUBufferDescriptor { usage: self.storage, size: if size < 4 { 4 } else { size }, ..WGPUBufferDescriptor::INIT };
         let at = self.buffer_count;
         self.buffers[at] = wgpu_device_create_buffer(self.device, &d);
         self.buffer_sizes[at] = d.size;
@@ -1490,7 +1706,7 @@ impl Gpu {
     /// Fills `items`: item `i` is what `kernel` gives for `i`, worked out on the GPU. Loaded
     /// the first time, and kept: no `Kernel` to hold.
     pub fn fill<T, F: fn(usize) -> T>(&mut self, items: &mut gpu::Buffer<T>, kernel: F) {
-        let wgsl = gpu::kernel(&kernel);
+        let wgsl = self.kernel_source(&kernel);
         let mut k: Kernel<T, F> = Kernel::of(self.kernel_state(wgsl), wgsl);
         k.fill(self, items, kernel);
         self.keep_kernel(wgsl, k.state());
@@ -1498,7 +1714,7 @@ impl Gpu {
 
     /// Fills `image`: the item at position `p` is what `kernel` gives for `p`.
     pub fn fill<T, F: fn(Vec2i) -> T>(&mut self, image: &mut gpu::Image<T>, kernel: F) {
-        let wgsl = gpu::kernel(&kernel);
+        let wgsl = self.kernel_source(&kernel);
         let mut k: Kernel<T, F> = Kernel::of(self.kernel_state(wgsl), wgsl);
         k.fill(self, image, kernel);
         self.keep_kernel(wgsl, k.state());
@@ -1506,7 +1722,7 @@ impl Gpu {
 
     /// Changes each item of `items` where it is, to what `kernel` gives for its index and it.
     pub fn update<T, F: fn(usize, T) -> T>(&mut self, items: &mut gpu::Buffer<T>, kernel: F) {
-        let wgsl = gpu::kernel(&kernel);
+        let wgsl = self.kernel_source(&kernel);
         let mut k: Kernel<T, F> = Kernel::of(self.kernel_state(wgsl), wgsl);
         k.update(self, items, kernel);
         self.keep_kernel(wgsl, k.state());
@@ -1514,7 +1730,7 @@ impl Gpu {
 
     /// Changes each item of `image` where it is, to what `kernel` gives for its position and it.
     pub fn update<T, F: fn(Vec2i, T) -> T>(&mut self, image: &mut gpu::Image<T>, kernel: F) {
-        let wgsl = gpu::kernel(&kernel);
+        let wgsl = self.kernel_source(&kernel);
         let mut k: Kernel<T, F> = Kernel::of(self.kernel_state(wgsl), wgsl);
         k.update(self, image, kernel);
         self.keep_kernel(wgsl, k.state());
@@ -1523,7 +1739,7 @@ impl Gpu {
     /// Runs `kernel` `count` times, given `0` to `count - 1`, for what it does to the `Atomic`s
     /// it captures.
     pub fn each<F: fn(usize)>(&mut self, count: usize, kernel: F) {
-        let wgsl = gpu::kernel(&kernel);
+        let wgsl = self.kernel_source(&kernel);
         let mut k: Kernel<(), F> = Kernel::of(self.kernel_state(wgsl), wgsl);
         k.each(self, count, kernel);
         self.keep_kernel(wgsl, k.state());
@@ -1531,7 +1747,7 @@ impl Gpu {
 
     /// Draws fragment shader `shader`, a closure taking a `Fragment`, over the whole window.
     pub fn fullscreen<P: gpu::Pixel, U: fn(gpu::Fragment) -> P>(&mut self, shader: U) {
-        let wgsl = gpu::shader(&shader);
+        let wgsl = self.shader_source(&shader);
         let mut s: Shader<U> = Shader::of(self.shader_state(wgsl), wgsl);
         s.fullscreen(self, shader);
         self.keep_shader(wgsl, s.state());
@@ -1547,7 +1763,7 @@ impl Gpu {
         let (w, h) = (width * scale, height * scale);
         let x = (self.width as f32 - w) / 2.0;
         let y = (self.height as f32 - h) / 2.0;
-        let wgsl = gpu::shader(&shader);
+        let wgsl = self.shader_source(&shader);
         let mut s: Shader<U> = Shader::of(self.shader_state(wgsl), wgsl);
         s.draw(self, x, y, w, h, shader);
         self.keep_shader(wgsl, s.state());
@@ -1591,6 +1807,16 @@ impl Gpu {
 
 impl Drop for Gpu {
     fn drop(&mut self) {
+        @if !WEB {
+            for s in &self.accelerated {
+                for blas in &s.blases if blas != null() {
+                    wgpuBlasRelease(blas);
+                }
+                if s.tlas != null() {
+                    wgpuTlasRelease(s.tlas);
+                }
+            }
+        }
         for i in 0..self.views.len {
             if i < self.loaded {
                 wgpu_texture_view_release(self.views[i]);
@@ -1746,6 +1972,12 @@ fn pack(into: *, value: gpu::Uniform) {
             }
         }
         gpu::Uniform::Atomic(id) => p.bind(BUFFER_ID | ATOMIC_ID | id),
+        // None where the GPU doesn't trace rays, whose copy of the shader doesn't bind it.
+        gpu::Uniform::Accelerated(id) => {
+            if id != 0 {
+                p.bind(ACCELERATED_ID | id);
+            }
+        }
         gpu::Uniform::Image(id, width) => {
             p.bind(BUFFER_ID | id);
             p.align(4);
@@ -1785,6 +2017,11 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
     let visible = WGPUShaderStage::Vertex | WGPUShaderStage::Fragment | WGPUShaderStage::Compute;
     let buffer = (kind: WGPUBufferBindingType) => WGPUBufferBindingLayout { type_: kind, ..WGPUBufferBindingLayout::INIT };
     let mut entries: Array<WGPUBindGroupLayoutEntry, 12> = Array::empty();
+    // Chained to an acceleration structure's entry, saying it's one.
+    let accelerated = BindGroupLayoutEntryAccelerationStructure {
+        chain: WGPUChainedStruct { next: null(), s_type: BIND_GROUP_LAYOUT_ENTRY_ACCELERATION_STRUCTURE as WGPUSType },
+        vertex_return: 0,
+    };
     // A slice of the ring, where it starts given with each draw.
     entries.push(WGPUBindGroupLayoutEntry {
         binding: 0,
@@ -1804,6 +2041,9 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
         if id & ATOMIC_ID != 0 {
             entry.visibility = WGPUShaderStage::Fragment | WGPUShaderStage::Compute;
             entry.buffer = buffer(WGPUBufferBindingType::Storage);
+        } else if id & ACCELERATED_ID != 0 {
+            entry.visibility = WGPUShaderStage::Fragment | WGPUShaderStage::Compute;
+            entry.next_in_chain = &accelerated as *;
         } else if id & BUFFER_ID != 0 {
             entry.buffer = buffer(WGPUBufferBindingType::ReadOnlyStorage);
         } else {
@@ -1900,11 +2140,20 @@ impl Bindings {
     /// A bind group of the uniform buffer, the sampler, what `packing` binds, and `fills`.
     fn make_group(&self, gpu: &mut Gpu, packing: &Packing, fills: u32) -> WGPUBindGroupImpl {
         let mut entries: Array<WGPUBindGroupEntry, 12> = Array::empty();
+        // Each acceleration structure's TLAS, chained to its entry: `MAX_BOUND` at most.
+        let mut tlases: Array<BindGroupEntryTlas, MAX_BOUND> = Array::empty();
         entries.push(WGPUBindGroupEntry { binding: 0, buffer: gpu.ring, size: self.size, ..WGPUBindGroupEntry::INIT });
         entries.push(WGPUBindGroupEntry { binding: 1, sampler: self.sampler, ..WGPUBindGroupEntry::INIT });
         for id in packing.bound.as_slice() {
             let mut entry = WGPUBindGroupEntry { binding: entries.len as u32, ..WGPUBindGroupEntry::INIT };
-            if id & BUFFER_ID != 0 {
+            if id & ACCELERATED_ID != 0 {
+                let s = gpu.accelerated.get(((id & (ACCELERATED_ID - 1)) - 1) as usize) else @fail("an acceleration structure that isn't made");
+                tlases.push(BindGroupEntryTlas {
+                    chain: WGPUChainedStruct { next: null(), s_type: BIND_GROUP_ENTRY_TLAS as WGPUSType },
+                    tlas: s.tlas,
+                });
+                entry.next_in_chain = tlases.as_ptr().at(tlases.len - 1) as *;
+            } else if id & BUFFER_ID != 0 {
                 let buffer = id & (ATOMIC_ID - 1);
                 entry.buffer = gpu.storage_buffer(buffer);
                 entry.size = gpu.storage_size(buffer);
@@ -2056,7 +2305,7 @@ impl<U> Shader<U> {
         self.shader.each(&uniforms, (i, name, value) => pack(into, value));
         if !self.loaded {
             if self.shader.wgsl.len == 0 {
-                self.shader.wgsl = gpu::shader(&uniforms);
+                self.shader.wgsl = gpu.shader_source(&uniforms);
             }
             self.load(gpu, self.shader.wgsl, &packing);
         }
@@ -2223,6 +2472,9 @@ impl Gpu {
 pub struct Material<A, U> {
     vertex: string,
     fragment: string,
+    /// Their copies for a GPU that traces rays itself, drawn instead on one.
+    vertex_rays: string,
+    fragment_rays: string,
     loaded: bool,
     pipeline: WGPURenderPipelineImpl,
     bindings: Bindings,
@@ -2234,6 +2486,8 @@ impl<A> Material<A, ()> {
         Material {
             vertex: gpu::shader(vertex),
             fragment: gpu::shader(fragment),
+            vertex_rays: gpu::shader_with_ray_queries(vertex),
+            fragment_rays: gpu::shader_with_ray_queries(fragment),
             loaded: false,
             pipeline: zeroed(),
             bindings: zeroed(),
@@ -2247,6 +2501,8 @@ impl<A, U> Material<A, U> {
         Material {
             vertex: gpu::shader(vertex),
             fragment: gpu::shader(fragment),
+            vertex_rays: gpu::shader_with_ray_queries(vertex),
+            fragment_rays: gpu::shader_with_ray_queries(fragment),
             loaded: false,
             pipeline: zeroed(),
             bindings: zeroed(),
@@ -2296,6 +2552,10 @@ impl<A, U> Material<A, U> {
     }
 
     fn load(&mut self, gpu: &mut Gpu, packing: &Packing) {
+        if gpu.ray_queries {
+            self.vertex = self.vertex_rays;
+            self.fragment = self.fragment_rays;
+        }
         let vertex_module = shader_module(gpu, self.vertex);
         let fragment_module = shader_module(gpu, self.fragment);
         self.bindings = bindings(gpu, packing, false);
@@ -2433,7 +2693,7 @@ impl<F: fn(usize)> Kernel<(), F> {
         packing.align(4);
         packing.word(count as u32);
         if !self.loaded {
-            self.load(gpu, gpu::kernel(&kernel), &packing, false);
+            self.load(gpu, gpu.kernel_source(&kernel), &packing, false);
         }
         self.dispatch(gpu, &packing, 0, count);
     }
@@ -2483,7 +2743,7 @@ impl<T, F> Kernel<T, F> {
             packing.word(width as u32);
         }
         if !self.loaded {
-            self.load(gpu, gpu::kernel(&kernel), &packing, id != 0);
+            self.load(gpu, gpu.kernel_source(&kernel), &packing, id != 0);
         }
         self.dispatch(gpu, &packing, id, len);
     }

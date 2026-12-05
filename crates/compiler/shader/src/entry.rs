@@ -366,6 +366,7 @@ impl Translator<'_> {
             || self.is_lang(ty, LangStruct::Image)
             || self.is_lang(ty, LangStruct::Atomic)
             || self.is_lang(ty, LangStruct::Shared)
+            || self.is_lang(ty, LangStruct::Accelerated)
             || self.holds_only_handles(ty, 0)
     }
 
@@ -391,6 +392,7 @@ impl Translator<'_> {
                     || self.is_lang(field, LangStruct::Synced)
                     || self.is_lang(field, LangStruct::Image)
                     || self.is_lang(field, LangStruct::Atomic)
+                    || self.is_lang(field, LangStruct::Accelerated)
                     || self.holds_only_handles(field, depth + 1));
             if !held {
                 return false;
@@ -571,6 +573,21 @@ impl Translator<'_> {
                 "var<storage, read_write> {name}: array<atomic<{held}>>"
             ));
             self.atomics.insert(name.clone(), element.to_string());
+            self.uniform_node(path, ty, name, UniformKind::Member);
+            return Ok(None);
+        }
+        // A scene the GPU traces rays through itself: an acceleration structure, which needs
+        // WGSL's ray queries enabled. Only in a shader's copy for a GPU that has them: in the
+        // other, left out, as the host leaves it unbound there.
+        if self.is_lang(ty, LangStruct::Accelerated) {
+            if !self.mir.ray_queries.contains(&self.entry) {
+                self.uniform_node(path, ty, String::new(), UniformKind::Member);
+                return Ok(None);
+            }
+            let name = self.unique(format!("scene_{}", ident(path)));
+            self.textures.insert(path.to_string(), name.clone());
+            w.bound.push(format!("var {name}: acceleration_structure"));
+            self.ray_queries = true;
             self.uniform_node(path, ty, name, UniformKind::Member);
             return Ok(None);
         }

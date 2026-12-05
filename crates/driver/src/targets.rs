@@ -57,6 +57,13 @@ pub fn target_source(target: &Target) -> Source {
          nothing otherwise.\npub @const {profiling}: bool = false;\n",
         profiling = som_lang::PROFILING_CONST,
     ));
+    text.push_str(&format!(
+        "\n/// Whether this code is compiled for a GPU that traces rays itself, with WGSL's ray \
+         queries: only ever in a shader's copy for one (`gpu::shader_with_ray_queries`). Ask it \
+         with `@if {rays} {{ … }}`, whose branches are both checked; the other branch is every \
+         other copy's, the CPU's too.\npub @const {rays}: bool = false;\n",
+        rays = som_lang::GPU_SUPPORTS_RAY_QUERIES_CONST,
+    ));
     Source::from_raw_at(text, "<target>")
 }
 
@@ -193,6 +200,18 @@ fn profiling_condition(ast: &Ast, condition: Id<Expr>) -> Option<bool> {
     }
 }
 
+/// For `@if GPU_SUPPORTS_RAY_QUERIES` and its `!`: whether the first branch is the one for a
+/// GPU with ray queries.
+fn ray_query_condition(ast: &Ast, condition: Id<Expr>) -> Option<bool> {
+    match &ast.exprs[condition] {
+        Expr::Not(inner) => Some(!ray_query_condition(ast, *inner)?),
+        Expr::Var(path) => {
+            (in_som(path) == [som_lang::GPU_SUPPORTS_RAY_QUERIES_CONST]).then_some(true)
+        }
+        _ => None,
+    }
+}
+
 /// The names of a path, without the `som::` in front.
 fn in_som(path: &Path) -> Vec<&str> {
     let names: Vec<&str> = path.segments.iter().map(|s| &*s.name).collect();
@@ -246,6 +265,15 @@ pub fn decide(ast: &mut Ast, os: Os) {
         })
         .collect();
     ast.profiling_ifs.extend(profiling_ifs);
+    let ray_query_ifs: Vec<(Id<Stmt>, bool)> = (ast.stmts.iter())
+        .filter_map(|(id, stmt)| match stmt {
+            Stmt::If { condition, .. } if ast.settled.contains(&id) => {
+                Some((id, ray_query_condition(ast, *condition)?))
+            }
+            _ => None,
+        })
+        .collect();
+    ast.ray_query_ifs.extend(ray_query_ifs);
     let decided: Vec<(Id<Stmt>, bool)> = (ast.stmts.iter())
         .filter_map(|(id, stmt)| match stmt {
             Stmt::If { condition, .. } if ast.settled.contains(&id) => {
@@ -401,7 +429,7 @@ fn declared(ast: &Ast, module: som_ast::ModuleId) -> Vec<(&str, Span)> {
     out
 }
 
-/// `text` with the whole lines of each span, and the doc comments and `@c_type` above
+/// `text` with the whole lines of each span, and the doc comments, `@c_type` and `@weak` above
 /// them, turned to spaces: lines and offsets stay where they were.
 fn blank(text: &str, spans: &[Span]) -> String {
     let mut bytes = text.as_bytes().to_vec();
@@ -410,7 +438,10 @@ fn blank(text: &str, spans: &[Span]) -> String {
         while start > 0 {
             let above = text[..start - 1].rfind('\n').map_or(0, |i| i + 1);
             let line = text[above..start].trim_start();
-            if !line.starts_with("///") && !line.starts_with(som_lang::Builtin::CType.name()) {
+            if !line.starts_with("///")
+                && !line.starts_with(som_lang::Builtin::CType.name())
+                && !line.starts_with(som_lang::Builtin::Weak.name())
+            {
                 break;
             }
             start = above;
@@ -717,6 +748,31 @@ impl Walk<'_, '_> {
     }
 
     fn stmt(&mut self, id: Id<Stmt>, compiled_for: Systems) {
+        // `@if GPU_SUPPORTS_RAY_QUERIES`: its own branch is compiled only for the GPU, the
+        // other for every system, the GPU too.
+        if let (
+            Some(&then_rays),
+            Stmt::If {
+                condition,
+                then,
+                otherwise,
+            },
+        ) = (self.ast.ray_query_ifs.get(&id), &self.ast.stmts[id])
+        {
+            self.expr(*condition, compiled_for);
+            let everywhere = Systems::GPU.or(Systems::OSES);
+            let (on_then, on_otherwise) = match then_rays {
+                true => (Systems::GPU, everywhere),
+                false => (everywhere, Systems::GPU),
+            };
+            for &s in then {
+                self.stmt(s, compiled_for.and(on_then));
+            }
+            for &s in otherwise.as_deref().unwrap_or_default() {
+                self.stmt(s, compiled_for.and(on_otherwise));
+            }
+            return;
+        }
         // `@if GPU`: both branches are compiled, the first for the GPU and the other not.
         if let (
             Some(&then_gpu),

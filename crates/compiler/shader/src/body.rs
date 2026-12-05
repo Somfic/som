@@ -1238,6 +1238,37 @@ impl Body<'_> {
                 _ => unreachable!("`Shared` has `get` and `set`"),
             });
         }
+        // A ray traced through an `Accelerated` scene, by the GPU itself: a ray query.
+        if let Some(method) = callee.name.strip_prefix("som::gpu::Accelerated::") {
+            if !t.mir.ray_queries.contains(&t.entry) {
+                return Err(Problem {
+                    message: msg![code(format!("Accelerated::{method}")), " outside a GPU with ray queries"],
+                    span: self.span.clone(),
+                    label: "traced here".into(),
+                    hint: Some(msg![
+                        "only a shader's copy for a GPU that has ray queries traces one: ask with ",
+                        code("@if GPU_SUPPORTS_RAY_QUERIES { … }"),
+                        ", which ",
+                        code("gpu::shader_with_ray_queries"),
+                        " compiles"
+                    ]),
+                });
+            }
+            let ret = callee.ret;
+            let texts = (args.iter())
+                .map(|op| self.operand(t, op))
+                .collect::<Result<Vec<_>, _>>()?;
+            let [scene, origin, dir, near, far] = &texts[..] else {
+                unreachable!("a ray query takes the scene, an origin, a direction, and how near and far")
+            };
+            let helper = match method {
+                "nearest" => t.ray_nearest(scene, ret),
+                "any" => Ok(t.ray_any(scene)),
+                other => unreachable!("`Accelerated` has no method `{other}` the GPU runs"),
+            };
+            let helper = helper.map_err(|no| self.no_gpu(no, None))?;
+            return Ok(format!("{helper}({origin}, {dir}, {near}, {far})"));
+        }
         // An `Atomic`'s item read or changed, whole: WGSL's atomic functions on its element.
         if let Some(method) = callee.name.strip_prefix("som::gpu::Atomic::")
             && let Some(method) = method.split('<').next()

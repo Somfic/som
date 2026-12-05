@@ -13,7 +13,10 @@ pub(crate) fn validate(wgsl: &str) -> Result<(), Invalid> {
     let module = naga::front::wgsl::parse_str(wgsl)
         .map_err(|e| invalid(e.message().to_string(), e.location(wgsl), wgsl))?;
     let flags = naga::valid::ValidationFlags::all();
-    let mut validator = naga::valid::Validator::new(flags, naga::valid::Capabilities::default());
+    // Ray queries are only used where a shader traces an `Accelerated` scene, which the host
+    // only loads on a GPU that has them.
+    let capabilities = naga::valid::Capabilities::default() | naga::valid::Capabilities::RAY_QUERY;
+    let mut validator = naga::valid::Validator::new(flags, capabilities);
     validator.validate(&module).map_err(|e| {
         // The error and each cause under it: "Function [3] 'f' is invalid", "Expression [7] …".
         let mut words = e.to_string();

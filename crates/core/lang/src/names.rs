@@ -30,6 +30,9 @@ pub fn is_js_module(library: &str) -> bool {
 pub const GPU_CONST: &str = "GPU";
 /// `som::PROFILING`: whether the program is built with `--profile`, in `@if PROFILING { … }`.
 pub const PROFILING_CONST: &str = "PROFILING";
+/// `som::GPU_SUPPORTS_RAY_QUERIES`: whether the code is compiled for a GPU that traces rays
+/// itself, in `@if GPU_SUPPORTS_RAY_QUERIES { … }`. Only ever so in a shader's copy for one.
+pub const GPU_SUPPORTS_RAY_QUERIES_CONST: &str = "GPU_SUPPORTS_RAY_QUERIES";
 pub const FORGET: &str = "forget";
 
 pub const LEN: &str = "len";

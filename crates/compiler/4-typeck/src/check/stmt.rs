@@ -80,12 +80,16 @@ impl Checker<'_> {
             Stmt::Break(_) | Stmt::Continue(_) => {}
             // `@if DEBUG { … }`: only the branch it picks is there, and checked.
             // `@if GPU { … }`: both branches are compiled, so both are checked. So with
-            // `@if PROFILING { … }`, so what's checked is the same with `--profile` or without.
+            // `@if PROFILING { … }`, so what's checked is the same with `--profile` or without,
+            // and with `@if GPU_SUPPORTS_RAY_QUERIES { … }`, both of whose copies are compiled.
             Stmt::If {
                 condition,
                 then,
                 otherwise,
-            } if self.ast.gpu_ifs.contains_key(&id) || self.ast.profiling_ifs.contains_key(&id) => {
+            } if self.ast.gpu_ifs.contains_key(&id)
+                || self.ast.profiling_ifs.contains_key(&id)
+                || self.ast.ray_query_ifs.contains_key(&id) =>
+            {
                 self.check_if(*condition, then, otherwise.as_deref())
             }
             Stmt::If {

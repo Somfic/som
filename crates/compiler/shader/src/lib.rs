@@ -224,6 +224,7 @@ fn translate<'a>(
         private,
         image_widths: HashMap::new(),
         atomics: HashMap::new(),
+        ray_queries: false,
         position_width: false,
         runs_counted: false,
         waits: false,
@@ -326,6 +327,8 @@ pub(crate) struct Translator<'a> {
     pub image_widths: HashMap<String, String>,
     /// Each `Atomic` among the uniforms, by its global: `u32` or `i32`, what it holds.
     pub atomics: HashMap<String, String>,
+    /// An `Accelerated` is among the uniforms: WGSL's ray queries are enabled.
+    pub ray_queries: bool,
     /// The kernel is given positions in the image it fills: its width is the last uniform.
     pub position_width: bool,
     /// The kernel gives nothing, so fills no buffer: how many times it runs is the last uniform.
@@ -431,6 +434,10 @@ impl Translator<'_> {
         // What each counter counts first, where the profiler reads it; then structs: a uniform
         // can be one.
         let mut out = String::new();
+        // A directive, before everything declared.
+        if self.ray_queries {
+            out.push_str("enable wgpu_ray_query;\n");
+        }
         let (said, tallies) = match self.counting {
             true => self.tallies(),
             false => Default::default(),

@@ -65,6 +65,10 @@ impl Parser<'_> {
                 },
                 false => None,
             };
+            let weak = self.at_builtin(Builtin::Weak);
+            if weak {
+                self.advance();
+            }
             self.visibility = self.parse_visibility();
             if !self.at_fn() {
                 self.error_missing(
@@ -74,7 +78,7 @@ impl Parser<'_> {
                 self.recover(RecoveryLevel::Declaration);
                 continue;
             }
-            match self.parse_extern_func(doc, c_type) {
+            match self.parse_extern_func(doc, c_type, weak) {
                 Some(id) => funcs.push(id),
                 None => self.recover(RecoveryLevel::Declaration),
             }
@@ -154,7 +158,7 @@ impl Parser<'_> {
             );
             return None;
         }
-        if !self.at_fn() && !matches!(self.peek(), TokenKind::Pub) {
+        if !self.at_fn() && !matches!(self.peek(), TokenKind::Pub) && !self.at_builtin(Builtin::Weak) {
             self.error_at(
                 self.span_from(&start),
                 msg![code("@c_type"), " is for an extern function"],
@@ -166,7 +170,12 @@ impl Parser<'_> {
     }
 
     /// `fn name(params) -> Ret;`, with what's said above it.
-    fn parse_extern_func(&mut self, doc: Option<String>, c_type: Option<Box<str>>) -> Option<Id<Func>> {
+    fn parse_extern_func(
+        &mut self,
+        doc: Option<String>,
+        c_type: Option<Box<str>>,
+        weak: bool,
+    ) -> Option<Id<Func>> {
         let doc = doc.or_else(|| self.doc_comment());
         let visibility = std::mem::take(&mut self.visibility);
         let start = self.current_span();
@@ -187,6 +196,7 @@ impl Parser<'_> {
             returns,
             variadic,
             c_type,
+            weak,
             ..signature(doc, visibility, name)
         };
         Some(self.ast.funcs.alloc(func, span))

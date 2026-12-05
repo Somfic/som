@@ -51,6 +51,10 @@ pub struct Mir {
     /// The copies of functions compiled for the GPU, and WGSL's own functions: only shaders
     /// use them, never the program on the CPU.
     pub gpu: HashSet<FuncId>,
+    /// Of `gpu`, the copies for a GPU with ray queries: their `@if GPU_SUPPORTS_RAY_QUERIES`s
+    /// take the first branch. Made only for what `gpu::shader_with_ray_queries` and
+    /// `gpu::kernel_with_ray_queries` ask for.
+    pub ray_queries: HashSet<FuncId>,
     /// The structs the language gives meaning to, by which they are.
     pub lang_structs: HashMap<DefId, som_lang::LangStruct>,
     /// For `fn main() -> !`: what turns what it gives into the program's exit code, saying
@@ -90,6 +94,7 @@ impl Mir {
             measures: HashMap::new(),
             lang_structs: HashMap::new(),
             gpu: HashSet::new(),
+            ray_queries: HashSet::new(),
             main_exit: None,
             consts: Vec::new(),
             pointer_bytes: std::mem::size_of::<usize>(),
@@ -246,6 +251,8 @@ pub struct Function {
     /// An extern's type as C declares it, `@c_type`: its prototype, and what each argument
     /// and its result are cast to and from.
     pub c_type: Option<String>,
+    /// `@weak`: an extern the program links without, whose address is then null.
+    pub weak: bool,
     pub library: Option<PathBuf>,
     pub is_entry: bool,
     pub variadic: bool,

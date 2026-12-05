@@ -1,0 +1,36 @@
+// expect: exit 0
+
+/// A shader capturing an `Accelerated` scene, compiled for a GPU with ray queries, binds it as
+/// an `acceleration_structure` and asks it with WGSL's ray queries: the nearest triangle, and
+/// whether any is in the way. Its copy without them leaves the scene out.
+use som::gpu
+
+struct Lit {
+    scene: gpu::Accelerated,
+}
+
+fn shade(lit: &Lit, frag: Fragment) -> Vec4 {
+    @if GPU_SUPPORTS_RAY_QUERIES {
+        let origin = vec3(frag.uv.x, frag.uv.y, 0.0)
+        let hit = lit.scene.nearest(origin, vec3(0.0, 0.0, 1.0), 0.001, 100.0)
+        if !hit.hit { return vec4(0.0) }
+        let shadowed = lit.scene.any(origin + vec3(0.0, 0.0, hit.t), vec3(0.0, 1.0, 0.0), 0.01, 100.0)
+        let light = if shadowed { 0.2 } else { 1.0 }
+        return vec4(hit.t * light, hit.instance as f32, hit.triangle as f32, 1.0)
+    } else {
+        return vec4(frag.uv.x, 0.0, 0.0, 1.0)
+    }
+}
+
+fn main() -> i32 {
+    let lit = Lit { scene: gpu::Accelerated { id: 1 } }
+    let draw = (frag: Fragment) => shade(&lit, frag)
+    let rays = gpu::shader_with_ray_queries(&draw)
+    if !rays.contains(&"enable wgpu_ray_query;") { return 1 }
+    if !rays.contains(&": acceleration_structure;") { return 2 }
+    if !rays.contains(&"rayQueryInitialize(") || !rays.contains(&"RAY_FLAG_TERMINATE_ON_FIRST_HIT") { return 3 }
+    let plain = gpu::shader(&draw)
+    // Without them the scene isn't bound, nor ray queries enabled: it loads on any GPU.
+    if plain.contains(&"rayQuery") || plain.contains(&"acceleration_structure") || plain.contains(&"enable") { return 4 }
+    0
+}

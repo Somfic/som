@@ -65,7 +65,22 @@ impl FnBuilder<'_, '_> {
             Stmt::If {
                 then, otherwise, ..
             } if let Some(&then_gpu) = ast.gpu_ifs.get(&id) => {
-                let branch = if self.l.gpu == then_gpu {
+                let branch = if self.l.gpu() == then_gpu {
+                    Some(then)
+                } else {
+                    otherwise.as_ref()
+                };
+                if let Some(branch) = branch {
+                    self.stmts(branch, span);
+                }
+            }
+            // `@if GPU_SUPPORTS_RAY_QUERIES`: its own branch in the copy for a GPU with ray
+            // queries, the other in every other copy.
+            Stmt::If {
+                then, otherwise, ..
+            } if let Some(&then_rays) = ast.ray_query_ifs.get(&id) => {
+                let rays = self.l.side == crate::Side::GpuRayQueries;
+                let branch = if rays == then_rays {
                     Some(then)
                 } else {
                     otherwise.as_ref()

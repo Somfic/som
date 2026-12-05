@@ -166,6 +166,7 @@ impl Translator<'_> {
             || self.is_lang(ty, LangStruct::Image)
             || self.is_lang(ty, LangStruct::Atomic)
             || self.is_lang(ty, LangStruct::Shared)
+            || self.is_lang(ty, LangStruct::Accelerated)
         {
             return Err(NoGpu::new(
                 msg![

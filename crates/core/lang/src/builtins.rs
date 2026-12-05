@@ -22,6 +22,7 @@ named_enum! {
         Attribute = "@attribute",
         Ident = "@ident",
         CType = "@c_type",
+        Weak = "@weak",
     }
 }
 
@@ -130,6 +131,11 @@ impl Builtin {
                 "On a line above an extern function: its type as C declares it, \
                  `@c_type(\"void *(void *, const void *, unsigned long)\")`, so the prototype \
                  the C compiler sees is the C library's own. Written by the header importer."
+            }
+            Builtin::Weak => {
+                "On a line above an extern function: the program links without it, as with an \
+                 older version of its library, and its address is then null. Check before \
+                 calling it: `if create_blas as * != mem::null() { … }`."
             }
             Builtin::Requires => return None,
         })

@@ -1,0 +1,36 @@
+// expect: exit 0
+
+/// A shader's copy for a GPU with ray queries, `gpu::shader_with_ray_queries`, takes the first
+/// branch of each `@if GPU_SUPPORTS_RAY_QUERIES`, in what it calls too; `gpu::shader`'s copy
+/// and the CPU take the other. Where nothing asks, both copies are the same.
+use som::gpu
+
+/// 0.25 where it's compiled for a GPU with ray queries, 0.75 everywhere else.
+fn which() -> f32 {
+    @if GPU_SUPPORTS_RAY_QUERIES {
+        return 0.25
+    } else {
+        return 0.75
+    }
+}
+
+fn main() -> i32 {
+    let asks = (frag: Fragment) => vec4(which(), frag.uv.x, 0.0, 1.0)
+    let plain = gpu::shader(&asks)
+    let rays = gpu::shader_with_ray_queries(&asks)
+    if !plain.contains(&"0.75") || plain.contains(&"0.25") { return 1 }
+    if !rays.contains(&"0.25") || rays.contains(&"0.75") { return 2 }
+    // On the CPU, the other branch.
+    if which() != 0.75 { return 3 }
+    // `@if !GPU_SUPPORTS_RAY_QUERIES` the other way round.
+    let not = (frag: Fragment) => {
+        let mut x = 0.5
+        @if !GPU_SUPPORTS_RAY_QUERIES { x = 0.125 }
+        vec4(x, frag.uv.x, 0.0, 1.0)
+    }
+    if !gpu::shader(&not).contains(&"0.125") || gpu::shader_with_ray_queries(&not).contains(&"0.125") { return 4 }
+    // Nothing asks: the same source.
+    let neither = (frag: Fragment) => vec4(frag.uv.x, 0.0, 0.0, 1.0)
+    if gpu::shader(&neither) != gpu::shader_with_ray_queries(&neither) { return 5 }
+    0
+}

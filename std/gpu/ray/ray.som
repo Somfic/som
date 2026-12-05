@@ -818,12 +818,15 @@ impl Packed {
 }
 
 /// A scene on the GPU, for a shader or a kernel to trace rays through: a `Packed`, each list a
-/// buffer, as the graphics library uploads it.
+/// buffer, as the graphics library uploads it. On a GPU with ray queries, the library builds
+/// it into `accelerated` too, each mesh placed as instance number `placed`, and the copy of a
+/// shader for such a GPU traces that instead of walking the trees.
 pub struct Traced {
     pub nodes: gpu::Buffer<Node>,
     pub order: gpu::Buffer<u32>,
     pub placed: gpu::Buffer<Instance>,
     pub triangles: gpu::Buffer<Triangle>,
+    pub accelerated: gpu::Accelerated,
 }
 
 impl Traced {
@@ -849,10 +852,25 @@ impl Traced {
     }
 
     /// The nearest triangle `ray` meets, if any. Only on the GPU.
-    pub fn trace(&self, ray: Ray) -> Hit? = trace(self, ray);
+    pub fn trace(&self, ray: Ray) -> Hit? {
+        @if GPU_SUPPORTS_RAY_QUERIES {
+            let met = .accelerated.nearest(ray.origin, ray.dir, ray.near, ray.far);
+            if !met.hit { return none }
+            let instance = .placed.get(met.instance as usize);
+            return Hit { t: met.t, placed: met.instance, tag: instance.tag, triangle: met.triangle, weights: met.weights, front: met.front };
+        } else {
+            return trace(self, ray);
+        }
+    }
 
     /// Whether `ray` meets any triangle at all. Only on the GPU.
-    pub fn blocked(&self, ray: Ray) -> bool = blocked(self, ray);
+    pub fn blocked(&self, ray: Ray) -> bool {
+        @if GPU_SUPPORTS_RAY_QUERIES {
+            return .accelerated.any(ray.origin, ray.dir, ray.near, ray.far);
+        } else {
+            return blocked(self, ray);
+        }
+    }
 }
 
 /// A scene laid out as the GPU has it, read by place: a `Packed`'s lists on the CPU, a

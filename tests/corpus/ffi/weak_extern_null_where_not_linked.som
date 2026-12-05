@@ -1,0 +1,19 @@
+// expect: exit 0
+
+/// A `@weak` extern links without a library that has it: its address is then null, so the
+/// program checks before calling it. One that's there is called as ever.
+use som::mem
+
+extern {
+    /// No library has it.
+    @weak
+    fn som_weak_function_nobody_defines(x: i32) -> i32;
+    @weak fn abs(x: i32) -> i32;
+}
+
+fn main() -> i32 {
+    if som_weak_function_nobody_defines as * != mem::null() { return 1 }
+    if abs as * == mem::null() { return 2 }
+    if abs(0 - 4) != 4 { return 3 }
+    0
+}

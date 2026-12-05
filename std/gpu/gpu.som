@@ -70,6 +70,22 @@ pub fn kernel<F>(entry: F) -> string {
     @fail("`kernel` takes a kernel by its name, `kernel(step)`, or a closure written as one")
 }
 
+/// The source of fragment shader `entry`, as `shader` gives it, for a GPU that traces rays
+/// itself: its `@if GPU_SUPPORTS_RAY_QUERIES`s, and those of what it calls, take their first
+/// branch. The host loads this one where the GPU has ray queries, and `shader`'s elsewhere. The
+/// same as `shader`'s where nothing it reaches asks.
+pub fn shader_with_ray_queries<F>(entry: F) -> string {
+    // The compiler gives each use the shader's source instead.
+    @fail("`shader_with_ray_queries` takes a shader by its name, or a closure written as one")
+}
+
+/// The source of compute kernel `entry`, as `kernel` gives it, for a GPU that traces rays
+/// itself, as `shader_with_ray_queries` is to `shader`.
+pub fn kernel_with_ray_queries<F>(entry: F) -> string {
+    // The compiler gives each use the kernel's source instead.
+    @fail("`kernel_with_ray_queries` takes a kernel by its name, or a closure written as one")
+}
+
 /// Calls `set` with each of `uniforms`' uniforms, in order: its index, its name as the GPU has
 /// it, and its value. `uniforms` is a shader's struct of uniforms (each field, going into
 /// those that are structs of the program's own, `camera.pos`), or a shader written as a
@@ -145,6 +161,62 @@ impl<T> Buffer<T> {
 
 impl<T> From<&Buffer<T>> for Uniform {
     fn from(value: &Buffer<T>) -> Uniform = Uniform::Buffer(value.id);
+}
+
+/// A scene's triangles as the GPU's own ray tracing finds them: meshes, each placed where it
+/// is, built by the graphics library on a GPU that has ray queries. A shader or kernel that
+/// captures it, or a struct holding it, asks it with `nearest` and `any`, in its copy for such
+/// a GPU (`@if GPU_SUPPORTS_RAY_QUERIES`, `gpu::shader_with_ray_queries`). Which it is, `id`,
+/// is the graphics library's: 0 for none, where the GPU has no ray queries.
+pub struct Accelerated {
+    pub id: u32,
+}
+
+/// What a ray meets first, as `Accelerated::nearest` finds it.
+pub struct Intersection {
+    /// Whether it meets anything: if not, the rest is 0.
+    pub hit: bool,
+    /// How far along the ray, in lengths of its direction.
+    pub t: f32,
+    /// What the graphics library gave the placed mesh it meets, the lowest 24 bits: which it is.
+    pub instance: u32,
+    /// Which of that mesh's triangles, from 0.
+    pub triangle: u32,
+    /// Where on the triangle: how much its second and third corners count.
+    pub weights: Vector<2, f32>,
+    /// Whether it met the triangle's front: the side its corners go round counterclockwise.
+    pub front: bool,
+}
+
+impl Copy for Intersection {}
+
+impl Accelerated {
+    /// The nearest triangle the ray from `origin` along `dir` meets between `near` and `far`
+    /// lengths of `dir` along it. Only on a GPU with ray queries.
+    pub fn nearest(&self, origin: Vector<3, f32>, dir: Vector<3, f32>, near: f32, far: f32) -> Intersection {
+        // On the GPU the compiler asks the GPU instead: this is never run there.
+        @if GPU {
+            return som::mem::zeroed();
+        } else {
+            @fail("an accelerated scene is only traced on the GPU");
+        }
+    }
+
+    /// Whether the ray from `origin` along `dir` meets any triangle between `near` and `far`
+    /// lengths of `dir` along it: the first found, not the nearest. Only on a GPU with ray
+    /// queries.
+    pub fn any(&self, origin: Vector<3, f32>, dir: Vector<3, f32>, near: f32, far: f32) -> bool {
+        // On the GPU the compiler asks the GPU instead: this is never run there.
+        @if GPU {
+            return false;
+        } else {
+            @fail("an accelerated scene is only traced on the GPU");
+        }
+    }
+}
+
+impl From<&Accelerated> for Uniform {
+    fn from(value: &Accelerated) -> Uniform = Uniform::Accelerated(value.id);
 }
 
 /// `N` `T`s kept on both sides: an array the CPU reads and changes as any other, `pixels[i]`,
@@ -568,6 +640,8 @@ pub enum Uniform {
     Image(u32, u32),
     /// An `Atomic`, by its `id`: bound as a `Buffer` is, that it changes.
     Atomic(u32),
+    /// An `Accelerated`, by its `id`: bound as an acceleration structure.
+    Accelerated(u32),
     /// A `Matrix`: `count` columns of `size` numbers, each column 16 bytes after the one
     /// before.
     Matrix(Numbers),

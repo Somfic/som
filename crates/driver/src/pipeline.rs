@@ -204,8 +204,13 @@ impl Passes<'_> {
             match som_shader::wgsl(mir, entry) {
                 Ok(wgsl) => {
                     sources.insert(entry, wgsl.clone());
+                    // A copy for a GPU with ray queries, beside the other.
+                    let mut name = som_shader::short_fn(&mir.funcs[entry].name);
+                    if mir.ray_queries.contains(&entry) {
+                        name.push_str("_ray_queries");
+                    }
                     shaders.push(crate::Shader {
-                        name: som_shader::short_fn(&mir.funcs[entry].name),
+                        name,
                         stage,
                         wgsl,
                     });

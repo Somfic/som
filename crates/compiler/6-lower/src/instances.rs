@@ -6,7 +6,7 @@ use som_typeck::traits::{Impls, resolve_assoc};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use super::{InstanceErrors, Job, Lowerer, Owner, TypedRef};
+use super::{InstanceErrors, Job, Lowerer, Owner, Side, TypedRef};
 
 impl<'a> Lowerer<'a> {
     pub(super) fn struct_instance(&mut self, s: Id<Struct>, args: Vec<TypeId>) {
@@ -194,6 +194,7 @@ impl<'a> Lowerer<'a> {
             c_type: (ast_func.body.is_none())
                 .then(|| ast_func.c_type.as_deref().map(str::to_string))
                 .flatten(),
+            weak: ast_func.weak,
             library: ast_func.library.clone(),
             is_entry,
             variadic: ast_func.variadic,
@@ -227,10 +228,14 @@ impl<'a> Lowerer<'a> {
         if let (Some((_, measure)), Some(&ty)) = (measure, type_args.first()) {
             self.mir.measures.insert(id, (measure, ty));
         }
-        let shader = self.names.lang_func(som_lang::LangFunc::Shader) == Some(def);
-        let kernel = self.names.lang_func(som_lang::LangFunc::Kernel) == Some(def);
-        if shader || kernel {
-            // The shader as it's compiled for the GPU: its `@if GPU`s take the GPU's branch.
+        let is = |lang| self.names.lang_func(lang) == Some(def);
+        let rays = is(som_lang::LangFunc::ShaderWithRayQueries)
+            || is(som_lang::LangFunc::KernelWithRayQueries);
+        let kernel = is(som_lang::LangFunc::Kernel) || is(som_lang::LangFunc::KernelWithRayQueries);
+        if rays || kernel || is(som_lang::LangFunc::Shader) {
+            // The shader as it's compiled for the GPU: its `@if GPU`s take the GPU's branch,
+            // and for one with ray queries, its `@if GPU_SUPPORTS_RAY_QUERIES`s too.
+            let side = if rays { Side::GpuRayQueries } else { Side::Gpu };
             // A closure, or a `&` to one: its body, a fragment shader taking its captures.
             let mut given = type_args.first().copied();
             while let Some(Ty::Ref { to, .. }) = given.map(|t| self.mir.types.get(t).clone()) {
@@ -239,9 +244,9 @@ impl<'a> Lowerer<'a> {
             let entry = match given.map(|t| (t, self.mir.types.get(t).clone())) {
                 Some((_, Ty::FnItem(shader, args))) => match self.names.def(shader).kind {
                     DefKind::Func(shader) => {
-                        let outer = self.set_gpu(true);
+                        let outer = self.set_side(side);
                         let entry = self.instance(shader, args);
-                        self.set_gpu(outer);
+                        self.set_side(outer);
                         Some(entry)
                     }
                     _ => None,
@@ -249,9 +254,9 @@ impl<'a> Lowerer<'a> {
                 Some((closure, Ty::Struct(def, _)))
                     if matches!(self.names.def(def).kind, DefKind::Closure(_)) =>
                 {
-                    let outer = self.set_gpu(true);
+                    let outer = self.set_side(side);
                     let entry = self.closure_instance(closure);
-                    self.set_gpu(outer);
+                    self.set_side(outer);
                     if let Some(entry) = entry {
                         let stage = match kernel {
                             true => som_lang::Stage::Compute,
@@ -428,6 +433,7 @@ pub(super) fn internal_function(
         body: None,
         link_name: None,
         c_type: None,
+        weak: false,
         library: None,
         is_entry: false,
         variadic: false,

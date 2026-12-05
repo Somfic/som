@@ -56,6 +56,25 @@ about 2 ms.
 Kept: the full stacks. The trail walk is on branch `ray-trail`, to come back as a variant the
 host picks per GPU once tracing shaders are compiled more than one way (the hardware tier).
 
+## Hardware ray queries (2026-12-05)
+
+On a GPU with ray queries, `libs/wgpu` builds a BLAS for each mesh and a TLAS of what's
+placed, and draws each shader's copy compiled for such a GPU: `Traced::trace` and `blocked`
+ask the acceleration structure (`rayQueryInitialize`) instead of walking the trees. wgpu-native
+29 exports none of this, so it comes from the fork the flake builds (`Somfic/wgpu-native`,
+branch `ray-tracing`). `SOM_RAY_QUERIES=0` turns it off for comparison. RTX 5070 Ti, frames
+20–120:
+
+| scene       | walking the trees | ray queries |
+|-------------|-------------------|-------------|
+| `raytrace`  | 4.0 ms            | 3.1–3.3 ms  |
+| Sponza      | 6.48 ms           | 3.65 ms     |
+
+The GPU's picture still matches the CPU's: 14,396 of 14,400 pixels on both scenes. Which side
+was hit matches as well, on all 1,113 back-side hits in `raytrace`. The Mac stays on the walk:
+wgpu has no ray queries on Metal, and Homebrew's wgpu-native lacks the functions, which link
+`@weak`.
+
 ## Tried and dropped
 
 - **Not zeroing the walk's stack** (2026-12-04): leaving out `stack = array<u32, 32>(0u, …)`,

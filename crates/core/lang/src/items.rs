@@ -161,6 +161,9 @@ named_enum! {
         /// Items kept on both sides, an array on the CPU and its copy on the GPU: in a shader, a
         /// `Buffer`.
         Synced = "Synced",
+        /// A scene's triangles as the GPU's own ray tracing finds them: an
+        /// `acceleration_structure`, asked with WGSL's ray queries.
+        Accelerated = "Accelerated",
         /// What `T!` is: `Ok(T)`, or `Failed(Error)`.
         Outcome = "Outcome",
         /// Why a `T!` failed: the value `fail` was given, whatever its type.
@@ -221,6 +224,11 @@ named_enum! {
         TypeName = "type_name",
         /// `gpu::kernel(f)`: a compute kernel's source in WGSL, made while compiling.
         Kernel = "kernel",
+        /// `gpu::shader_with_ray_queries(f)`: `shader(f)` for a GPU with ray queries, its
+        /// `@if GPU_SUPPORTS_RAY_QUERIES`s taking their first branch.
+        ShaderWithRayQueries = "shader_with_ray_queries",
+        /// `gpu::kernel_with_ray_queries(f)`: `kernel(f)` for a GPU with ray queries.
+        KernelWithRayQueries = "kernel_with_ray_queries",
         /// `fail value`: `value` made an `Error`.
         ErrorOf = "error_of",
         /// `fail "text"` in the `else` of a failure: the failure, saying what was being done.

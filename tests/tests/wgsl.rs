@@ -48,9 +48,10 @@ fn shaders_are_valid_wgsl() {
 
 fn check(wgsl: &str) -> Result<(), String> {
     let module = naga::front::wgsl::parse_str(wgsl).map_err(|e| e.emit_to_string(wgsl))?;
+    // A shader's copy for a GPU with ray queries uses them; the host loads it only on one.
     naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::default(),
+        naga::valid::Capabilities::default() | naga::valid::Capabilities::RAY_QUERY,
     )
     .validate(&module)
     .map_err(|e| e.emit_to_string(wgsl))?;
