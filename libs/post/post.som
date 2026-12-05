@@ -158,28 +158,36 @@ pub struct Summed {
     /// The albedo's red, green and blue added up, and in the fourth the squares of the
     /// irradiance's brightness added up.
     pub detail: Vec4,
+    /// The shine's light, which isn't divided by an albedo and so isn't smoothed, added up: a
+    /// highlight is as bright as the light that falls on it, whatever colour its surface is.
+    pub shine: Vec4,
 }
 
 impl Copy for Summed {}
 
 impl Summed {
     /// Nothing summed yet.
-    pub fn zero() -> Summed = Summed { light: vec4(0.0, 0.0, 0.0, 0.0), detail: vec4(0.0, 0.0, 0.0, 0.0) };
+    pub fn zero() -> Summed = Summed { light: vec4(0.0, 0.0, 0.0, 0.0), detail: vec4(0.0, 0.0, 0.0, 0.0), shine: vec4(0.0, 0.0, 0.0, 0.0) };
 
-    /// With one more path added: `light`, what came back along it, to a surface of `albedo`, or to
-    /// the sky, `sky`, which has none. A path's irradiance is at most `most` bright: more is a
+    /// With one more path added: `light`, what came back along it by the matte, to a surface of
+    /// `albedo` (its matte part's), or to the sky, `sky`, which has none; and `shine`, what came
+    /// back along it by the shine, which is kept as it is, at most `16 * most` bright. A path's
+    /// irradiance is at most `most` bright: more is a
     /// firefly, a rare path that finds a light and would take long to average out, which a denoiser
     /// would spread; it's made no brighter, which is some bias for far less noise. About twice what
     /// the brightest surface is lit by.
-    pub fn plus(&self, light: Vec3, albedo: Vec3, sky: bool, most: f32) -> Summed {
+    pub fn plus(&self, light: Vec3, shine: Vec3, albedo: Vec3, sky: bool, most: f32) -> Summed {
         let kept = if sky { vec3(1.0, 1.0, 1.0) } else { albedo.max(LEAST_ALBEDO) }
         let unbounded = light / kept
         let over = brightness(unbounded)
         let e = if over > most { unbounded * (most / over) } else { unbounded }
         let b = brightness(e)
+        let shone = brightness(shine)
+        let s = if shone > most * 16.0 { shine * (most * 16.0 / shone) } else { shine }
         Summed {
             light: vec4(self.light.x + e.x, self.light.y + e.y, self.light.z + e.z, self.light.w + 1.0),
             detail: vec4(self.detail.x + kept.x, self.detail.y + kept.y, self.detail.z + kept.z, self.detail.w + b * b),
+            shine: vec4(self.shine.x + s.x, self.shine.y + s.y, self.shine.z + s.z, 0.0),
         }
     }
 
@@ -191,6 +199,9 @@ impl Summed {
 
     /// The albedo, averaged over the paths.
     pub fn albedo(&self) -> Vec3 = .detail.xyz / .light.w.max(1.0);
+
+    /// The shine's light, averaged over the paths.
+    pub fn shine(&self) -> Vec3 = .shine.xyz / .light.w.max(1.0);
 
     /// How much the average irradiance's brightness would vary if paths were summed again: how
     /// much it varies from path to path, over how many there are. 0 for fewer than 2.
@@ -245,6 +256,7 @@ pub fn reprojected(history: &gpu::Image<Summed>, last: &gpu::Image<gbuffer::Surf
     let height = last.height as f32
     let mut light = vec4(0.0, 0.0, 0.0, 0.0)
     let mut detail = vec4(0.0, 0.0, 0.0, 0.0)
+    let mut shine = vec4(0.0, 0.0, 0.0, 0.0)
     let mut weight: f32 = 0.0
     if still {
         // Nothing has moved, so the pixel is what it was, and it only looks through somewhere else
@@ -253,6 +265,7 @@ pub fn reprojected(history: &gpu::Image<Summed>, last: &gpu::Image<gbuffer::Surf
         let s = history.get(p)
         light = s.light
         detail = s.detail
+        shine = s.shine
         weight = 1.0
     } else if here.part == 0 {
         // The sky is where it was, if it was the sky.
@@ -260,6 +273,7 @@ pub fn reprojected(history: &gpu::Image<Summed>, last: &gpu::Image<gbuffer::Surf
         let s = history.get(p)
         light = s.light
         detail = s.detail
+        shine = s.shine
         weight = 1.0
     } else {
         let c = from.project(here.position, width, height)
@@ -280,6 +294,7 @@ pub fn reprojected(history: &gpu::Image<Summed>, last: &gpu::Image<gbuffer::Surf
                     if s.light.w > 0.0 {
                         light = light + s.light * w
                         detail = detail + s.detail * w
+                        shine = shine + s.shine * w
                         weight = weight + w
                     }
                 }
@@ -290,12 +305,12 @@ pub fn reprojected(history: &gpu::Image<Summed>, last: &gpu::Image<gbuffer::Surf
     let n = light.w / weight
     let kept = if n > most { most / n } else { 1.0 }
     let scale = kept / weight
-    let carried = Summed { light: light * scale, detail: detail * scale }
+    let carried = Summed { light: light * scale, detail: detail * scale, shine: shine * scale }
     if still || here.part == 0 { return carried }
     // The surface's own albedo, as many times as there are paths.
-    let a = (here.reflectance() as Vec3).max(LEAST_ALBEDO)
+    let a = (here.matte() as Vec3).max(LEAST_ALBEDO)
     let n = carried.light.w
-    Summed { light: carried.light, detail: vec4(a.x * n, a.y * n, a.z * n, carried.detail.w) }
+    Summed { light: carried.light, detail: vec4(a.x * n, a.y * n, a.z * n, carried.detail.w), shine: carried.shine }
 }
 
 /// A colour squeezed so that no brightness is far from the rest: a path traced picture's brightest
@@ -366,14 +381,14 @@ pub fn antialiased(current: &gpu::Image<Vec4>, history: &gpu::Image<Vec4>, last:
 /// The light of pixel `s` as it is: the average irradiance times the average albedo, which is the
 /// average of the paths' light. Opaque, its fourth number 1.
 pub fn lit(s: Summed) -> Vec4 {
-    let light = s.irradiance() * s.albedo()
+    let light = s.irradiance() * s.albedo() + s.shine()
     vec4(light.x, light.y, light.z, 1.0)
 }
 
 /// The light of pixel `s` with its irradiance made `clean` (what `Denoiser` gives): the albedo it
 /// fell on given back. Opaque, its fourth number 1.
 pub fn relit(clean: Vec4, s: Summed) -> Vec4 {
-    let light = clean.xyz * s.albedo()
+    let light = clean.xyz * s.albedo() + s.shine()
     vec4(light.x, light.y, light.z, 1.0)
 }
 

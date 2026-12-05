@@ -8,9 +8,9 @@ fn white() -> Color<Linear> = linear(1.0, 1.0, 1.0)
 fn a_surface_gets_nothing_from_behind_it() {
     let brdf = Brdf::new(white(), 0.0, 0.5)
     let n = vec3(0.0, 1.0, 0.0)
-    let lit = brdf.lit_by(n, vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0))
+    let lit = brdf.lit_by(n, vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0)).total()
     assert(lit.r == 0.0 && lit.g == 0.0 && lit.b == 0.0, "light from below")
-    let seen = brdf.lit_by(n, vec3(0.0, -1.0, 0.0), vec3(0.0, 1.0, 0.0))
+    let seen = brdf.lit_by(n, vec3(0.0, -1.0, 0.0), vec3(0.0, 1.0, 0.0)).total()
     assert(seen.r == 0.0, "an eye behind it")
 }
 
@@ -18,7 +18,7 @@ fn a_surface_gets_nothing_from_behind_it() {
 fn a_rough_dielectric_is_about_its_colour_head_on() {
     let brdf = Brdf::new(linear(0.8, 0.4, 0.2), 0.0, 1.0)
     let up = vec3(0.0, 1.0, 0.0)
-    let lit = brdf.lit_by(up, up, up)
+    let lit = brdf.lit_by(up, up, up).total()
     // A matte surface keeps its colour times the cosine: the shine adds a little, and a little of
     // the colour is the shine's instead.
     assert(near(lit.r, 0.8, 0.08) && near(lit.g, 0.4, 0.06) && near(lit.b, 0.2, 0.05), "red {lit.r} green {lit.g} blue {lit.b}")

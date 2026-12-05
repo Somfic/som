@@ -239,7 +239,7 @@ fn lit(scene: &ray::Traced, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3) -> Col
     let brdf = pbr::Brdf::new(g.albedo, g.metallic(), g.roughness())
     let facing = shading.dot(sun).max(0.0)
     let shadowed = facing > 0.0 && scene.blocked(ray::Ray::new(point, sun))
-    let direct = if shadowed { linear(0.0, 0.0, 0.0) } else { brdf.lit_by(shading, -away.normalized, sun) }
+    let direct = if shadowed { linear(0.0, 0.0, 0.0) } else { brdf.lit_by(shading, -away.normalized, sun).total() }
     g.reflectance() * (0.2 * g.occlusion()) + direct * 0.8 + g.glow()
 }
 
@@ -327,16 +327,25 @@ fn towards_sun(rng: &mut Random, sun_at: Vec3) -> Vec3 {
     (sun + right * (out * angle.cos()) + up * (out * angle.sin())).normalized
 }
 
+/// What a path brings back: by the matte, which the surface's colour is taken out of (that's what
+/// the paths' sums average and filter), and by the shine, which it isn't.
+struct Paths {
+    diffuse: Color<Linear>,
+    shine: Color<Linear>,
+}
+
 /// The light that comes back along the path that starts at the surface `g` the camera at `eye`
 /// sees, through `scene`: at each bounce the sun's light straight, as the surface sends it to
 /// where the path came from, then on in a direction its material picks at random, as likely as it
-/// sends light that way (`pbr::Brdf`). The first surface is what its pictures give; a part found
+/// sends light that way (`pbr::Brdf`). Light found after the first bounce is of the lobe that bounce
+/// chose, the matte's or the shine's. The first surface is what its pictures give; a part found
 /// further on, its `materials` entry, and what it gives out. The first surface's own glow is
 /// left out, for the picture to add after the filter. Each ray starts `bias` off its surface, and
 /// more the further that is, as a float's steps grow.
-fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, rng: &mut Random) -> Color<Linear> {
+fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, rng: &mut Random) -> Paths {
+    let dark = linear(0.0, 0.0, 0.0)
     // Nothing there: the sky.
-    if g.part == 0 { return SKY }
+    if g.part == 0 { return Paths { diffuse: SKY, shine: dark } }
     let away = g.position - eye
     let mut normal = g.normal().normalized
     // The first surface's bumps count for the light and where it goes on; the rays start from the
@@ -351,20 +360,32 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
     let mut to_eye = -away.normalized
     // How much of what's found further on reaches the eye.
     let mut through = linear(1.0, 1.0, 1.0)
-    let mut found = linear(0.0, 0.0, 0.0)
+    let mut diffuse = dark
+    let mut shine = dark
+    // Whether the first bounce went by the shine.
+    let mut shiny = false
     for bounce in 0..bounces {
         let sun = towards_sun(rng, sun_at)
         if shading.dot(sun) > 0.0 && !scene.blocked(ray::Ray::new(point, sun)) {
-            found += through * brdf.lit_by(shading, to_eye, sun) * SUN_LIGHT
+            let lit = brdf.lit_by(shading, to_eye, sun)
+            if bounce == 0 {
+                diffuse += lit.matte * SUN_LIGHT
+                shine += lit.shine * SUN_LIGHT
+            } else if shiny {
+                shine += through * lit.total() * SUN_LIGHT
+            } else {
+                diffuse += through * lit.total() * SUN_LIGHT
+            }
         }
         if bounce + 1 == bounces { break }
         let next = brdf.sample(shading, to_eye, rng)
         through *= next.weight
+        if bounce == 0 { shiny = next.shine }
         // Into the surface, or absorbed: the path ends here.
         if normal.dot(next.dir) <= 0.0 || next.weight.r + next.weight.g + next.weight.b <= 0.0 { break }
         let r = ray::Ray::new(point, next.dir)
         let hit = scene.trace(r) else {
-            found += through * SKY
+            if shiny { shine += through * SKY } else { diffuse += through * SKY }
             break
         }
         normal = hit.normal
@@ -374,9 +395,9 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
         point = r.at(hit.t) + normal * (bias + 0.0005 * hit.t)
         let found_here = materials.clamped(hit.tag as usize)
         brdf = pbr::Brdf::new(found_here.albedo, found_here.metallic, found_here.roughness)
-        found += through * found_here.emissive
+        if shiny { shine += through * found_here.emissive } else { diffuse += through * found_here.emissive }
     }
-    found
+    Paths { diffuse, shine }
 }
 
 /// Number `index` of the Halton sequence in `base`: 0 to 1, each a long way from those before,
@@ -599,8 +620,8 @@ impl pipeline::Pass<Frame> for Trace {
         self.kernel.update(gpu, &mut frame.sums, (p, sum) => {
             let mut rng = Random::new(p.x as u32, p.y as u32, accumulated)
             let seen = surfaces.get(p)
-            let light = radiance(&on.traced, &on.materials, camera.eye, seen, sun, bias, bounces, &mut rng)
-            sum.plus(light as Vec3, seen.reflectance() as Vec3, seen.part == 0, MOST_LIGHT)
+            let paths = radiance(&on.traced, &on.materials, camera.eye, seen, sun, bias, bounces, &mut rng)
+            sum.plus(paths.diffuse as Vec3, paths.shine as Vec3, seen.matte() as Vec3, seen.part == 0, MOST_LIGHT)
         })
         frame.accumulated += 1
     }

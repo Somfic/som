@@ -27,10 +27,27 @@
 @const MOST_SHINE: f32 = 0.9
 
 /// Which way a path goes on and how much of its light is kept: its colour, in the same light.
-/// Black where the path ends: it went into the surface.
+/// Black where the path ends: it went into the surface. `shine` is whether it went by the shine,
+/// not the matte.
 pub struct Bounce {
     pub dir: Vec3,
     pub weight: Color<ColorSpace::Linear>,
+    pub shine: bool,
+}
+
+/// What of the light from one way a surface sends to another, in the matte and in the shine: the
+/// matte's is its colour's, so it's divided by it to leave how much light fell, and the shine's
+/// isn't, so a highlight is as bright as the light is however dark the surface's colour.
+pub struct Lit {
+    pub matte: Color<ColorSpace::Linear>,
+    pub shine: Color<ColorSpace::Linear>,
+}
+
+impl Copy for Lit {}
+
+impl Lit {
+    /// Both.
+    pub fn total(&self) -> Color<ColorSpace::Linear> = .matte + .shine;
 }
 
 /// What a surface does to light.
@@ -67,12 +84,12 @@ impl Brdf {
 
     /// What of the light from `l` a surface facing `n` sends towards `v` (both away from it, of
     /// a length of 1), as a matte surface of the same colour would send it if it kept that much
-    /// of each colour: the matte part's colour times the cosine, and the shine, which is as much
-    /// more as it's brighter than that.
-    pub fn lit_by(&self, n: Vec3, v: Vec3, l: Vec3) -> Color<ColorSpace::Linear> {
+    /// of each colour: the matte part's colour times the cosine, and the shine, kept apart, which
+    /// is as much more as it's brighter than that.
+    pub fn lit_by(&self, n: Vec3, v: Vec3, l: Vec3) -> Lit {
         let cos_l = n.dot(l)
         let cos_v = n.dot(v)
-        if cos_l <= 0.0 || cos_v <= 0.0 { return linear(0.0, 0.0, 0.0) }
+        if cos_l <= 0.0 || cos_v <= 0.0 { return Lit { matte: linear(0.0, 0.0, 0.0), shine: linear(0.0, 0.0, 0.0) } }
         let h = (v + l).normalized
         let f = .fresnel(v.dot(h).max(0.0))
         let a2 = .alpha * .alpha
@@ -82,7 +99,7 @@ impl Brdf {
         // The shine's share of the light it reflects: D F G / (4 cos_v), times pi for a matte
         // surface's `colour * cos` not having its 1 / pi.
         let shine = f * (d * smith(cos_l, a2) * smith(cos_v, a2) * f32::PI / (4.0 * cos_v))
-        (.matte * (linear(1.0, 1.0, 1.0) - f)) * cos_l + shine
+        Lit { matte: (.matte * (linear(1.0, 1.0, 1.0) - f)) * cos_l, shine }
     }
 
     /// A way for a path to go on from a surface facing `n` that it was seen from `v` (both
@@ -91,7 +108,7 @@ impl Brdf {
     pub fn sample(&self, n: Vec3, v: Vec3, rng: &mut Random) -> Bounce {
         let cos_v = n.dot(v)
         let black = linear(0.0, 0.0, 0.0)
-        if cos_v <= 0.0 { return Bounce { dir: n, weight: black } }
+        if cos_v <= 0.0 { return Bounce { dir: n, weight: black, shine: false } }
         let matte_light = luminance(.matte)
         let shine_light = luminance(.shine)
         let shines = if matte_light < 0.0001 { 1.0 } else { (shine_light / (shine_light + matte_light)).clamp(LEAST_SHINE, MOST_SHINE) }
@@ -99,7 +116,7 @@ impl Brdf {
             // Spread about the normal, as a matte surface does.
             let dir = (n + rng.direction()).normalized
             let f = .fresnel(cos_v)
-            return Bounce { dir, weight: (.matte * (linear(1.0, 1.0, 1.0) - f)) / (1.0 - shines) }
+            return Bounce { dir, weight: (.matte * (linear(1.0, 1.0, 1.0) - f)) / (1.0 - shines), shine: false }
         }
         // The shine: a facet's normal picked from those that face `v`.
         let sign = if n.z >= 0.0 { 1.0 } else { -1.0 }
@@ -123,10 +140,10 @@ impl Brdf {
         let h = tangent * half.x + bitangent * half.y + n * half.z
         let dir = h * (2.0 * v.dot(h)) - v
         let cos_l = n.dot(dir)
-        if cos_l <= 0.0 { return Bounce { dir: n, weight: black } }
+        if cos_l <= 0.0 { return Bounce { dir: n, weight: black, shine: true } }
         let a2 = .alpha * .alpha
         let f = .fresnel(v.dot(h).max(0.0))
-        Bounce { dir, weight: f * (smith(cos_l, a2) / shines) }
+        Bounce { dir, weight: f * (smith(cos_l, a2) / shines), shine: true }
     }
 }
 

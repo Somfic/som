@@ -141,6 +141,10 @@ impl Surface {
     /// The light it gives out of itself, whatever lights it.
     pub fn glow(&self) -> Color<ColorSpace::Linear> = unpack_glow(.shines);
 
+    /// What its matte part keeps of each colour: the colour, but for a metal, which has none. What
+    /// the light that falls on it is divided by, to leave the light.
+    pub fn matte(&self) -> Color<ColorSpace::Linear> = .albedo * (1.0 - .metallic());
+
     /// What light it reflects, whichever way: its colour for what's matte, for a metal the colour
     /// it shines with, and for the rest a little of every colour. What a filter divides by.
     pub fn reflectance(&self) -> Color<ColorSpace::Linear> {
