@@ -53,7 +53,7 @@ fn traced_reflection(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::
     let mut light = vec3(0.0, 0.0, 0.0)
     if found.hit {
         let near = found.point + found.normal * (grid.spacing * 0.1)
-        let held = probe_irradiance(near, found.normal, grid, irradiance, depth)
+        let held = probe_irradiance(near, found.normal, grid, scene, false, irradiance, depth)
         let more = if held.w > 0.0 { held.xyz } else { sky.harmonics.irradiance(found.normal) }
         let matte = found.matte as Vec3
         light = (found.light as Vec3) + vec3(matte.x * more.x, matte.y * more.y, matte.z * more.z)
@@ -69,14 +69,14 @@ fn traced_reflection(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::
 
 /// The specular light of `g`: what its shine keeps of the reflection `light` (traced and averaged) if it's traced for, else of the sky reflected at its
 /// roughness, and what its coat keeps of the sky, darkened by what it keeps of the sky (`kept`), and `scale` of it, seen from `eye`.
-fn reflected_light(g: gbuffer::Surface, light: Vec4, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32, sky: &scene::Sky, grid: Grid, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> Vec4 {
+fn reflected_light(g: gbuffer::Surface, light: Vec4, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32, sky: &scene::Sky, grid: Grid, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let r = receiver_of(g, materials, eye)
     let cos_v = r.shading.dot(r.to_eye).max(0.0001)
     let ambient = r.brdf.environment(cos_v)
     let reflected = r.shading * (2.0 * r.shading.dot(r.to_eye)) - r.to_eye
     let top = (scene::SKY_LEVELS - 1) as f32
-    let sees = specular_occlusion(cos_v, kept.x.min(sky_open(g, r.shading, reflected, ambient.roughness, eye, grid, irradiance, depth, lift)), ambient.roughness)
+    let sees = specular_occlusion(cos_v, kept.x.min(sky_open(g, r.shading, reflected, ambient.roughness, eye, grid, scene, irradiance, depth, lift)), ambient.roughness)
     let coat_light = sky.cube.sample_lod(reflected, ambient.coat_roughness * top) as Vec4
     let coat = linear(coat_light.x, coat_light.y, coat_light.z) * (ambient.coat * sees)
     let mut shine = linear(light.x, light.y, light.z)
@@ -136,7 +136,7 @@ impl pipeline::Pass<Frame> for TracedReflection {
             let eye = frame.camera.eye
             let scale = frame.ambient
             let sky = frame.sky
-            self.apply.fill(gpu, &mut frame.specular, (p) => reflected_light(surfaces.get(p), light.get(p), occlusion.get(p), &held.materials, eye, scale, &sky, grid, &*irradiance, &*depth, lift))
+            self.apply.fill(gpu, &mut frame.specular, (p) => reflected_light(surfaces.get(p), light.get(p), occlusion.get(p), &held.materials, eye, scale, &sky, grid, &held.scene, &*irradiance, &*depth, lift))
         }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.trace.time_ms(gpu) + self.accumulator.ms(gpu) + self.apply.time_ms(gpu)

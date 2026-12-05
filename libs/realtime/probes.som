@@ -31,6 +31,9 @@ mod @const PROBE_MOVED: f32 = 0.99995
 /// firefly.
 @const PROBE_BRIGHTEST: f32 = 16.0
 
+/// How much of the probes that only the depths let count (not found by a ray) counts, beside those a ray found: so little that a leak through a curtain is a hint of it.
+@const LOOSE_SHARE: f32 = 0.04
+
 /// A ray that gets away is marked by its distance being past `Grid::far` (`ESCAPED_AT` times it), so a depth texel can keep what share of the rays that way
 /// got away (in `z`): how open to the sky it is.
 @const ESCAPED_AT: f32 = 2.0
@@ -179,13 +182,13 @@ mod struct ProbeSample {
 /// The light, divided by pi, that comes to a surface at `point` facing `n`, from the probes round it, and in `w` how much they
 /// count for (0 if none can see it). A probe the surface faces counts for more than one behind it, and one that the depths say
 /// is behind something (Chebyshev's bound on how likely it is that a ray from it that way goes so far) for none.
-mod fn probe_irradiance(point: Vec3, n: Vec3, grid: Grid, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>) -> Vec4 {
-    let s = probe_sample(point, n, n, false, grid, irradiance, depth)
+mod fn probe_irradiance(point: Vec3, n: Vec3, grid: Grid, scene: &ray::Traced, by_ray: bool, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>) -> Vec4 {
+    let s = probe_sample(point, n, n, false, grid, scene, by_ray, irradiance, depth)
     vec4(s.light.x, s.light.y, s.light.z, s.weight)
 }
 
-/// What the probes round a surface at `point` facing `n` say (`ProbeSample`), as likely as they can see it: near, facing it, and the depths letting them.
-mod fn probe_sample(point: Vec3, n: Vec3, look: Vec3, with_open: bool, grid: Grid, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>) -> ProbeSample {
+/// What the probes round a surface at `point` facing `n` say (`ProbeSample`), as likely as they can see it: near, facing it, and the depths letting them (and, with `by_ray`, a ray to them).
+mod fn probe_sample(point: Vec3, n: Vec3, look: Vec3, with_open: bool, grid: Grid, scene: &ray::Traced, by_ray: bool, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>) -> ProbeSample {
     let cell = (point - grid.low) / grid.spacing
     let bx = (cell.x.floor() as i32).clamp(0, grid.across - 2)
     let by = (cell.y.floor() as i32).clamp(0, grid.up - 2)
@@ -196,6 +199,10 @@ mod fn probe_sample(point: Vec3, n: Vec3, look: Vec3, with_open: bool, grid: Gri
     let mut total = vec3(0.0, 0.0, 0.0)
     let mut open_total: f32 = 0.0
     let mut weights: f32 = 0.0
+    // The same for the probes as the depths alone let them count: what a surface has when no ray finds a probe it can see.
+    let mut loose_total = vec3(0.0, 0.0, 0.0)
+    let mut loose_open: f32 = 0.0
+    let mut loose_weights: f32 = 0.0
     for corner in 0..8 {
         let dx = corner & 1
         let dy = (corner >> 1) & 1
@@ -217,13 +224,32 @@ mod fn probe_sample(point: Vec3, n: Vec3, look: Vec3, with_open: bool, grid: Gri
             }
         }
         if w < 0.0001 { w = 0.0 }
-        if w > 0.0 {
-            total = total + tile_sample(irradiance, i, n).xyz * w
-            if with_open { open_total += tile_sample(depth, i, look).z * w }
+        // The depths are blurred over what a probe's rays found, which is little to go by for what is thin, a curtain: where the surface is to be lit (`by_ray`), a ray
+        // to the probe says whether something is between.
+        let loose = w
+        if by_ray && w > 0.0 {
+            let mut between = ray::Ray::new(point, way)
+            between.far = far * 0.98
+            if scene.blocked(between) { w = 0.0 }
+        }
+        if loose > 0.0 {
+            let light = tile_sample(irradiance, i, n).xyz
+            let open = if with_open { tile_sample(depth, i, look).z } else { 0.0 }
+            loose_total = loose_total + light * loose
+            loose_open += open * loose
+            loose_weights += loose
+            total = total + light * w
+            open_total += open * w
             weights += w
         }
     }
-    if weights > 0.0 { ProbeSample { light: total / weights, open: open_total / weights, weight: weights } } else { ProbeSample { light: vec3(0.0, 0.0, 0.0), open: 1.0, weight: 0.0 } }
+    // Those a ray found, and a little of the others: with none found it's all of the others, and a pixel at the edge of something doesn't jump to nothing.
+    let all = weights + loose_weights * LOOSE_SHARE
+    if all > 0.0 {
+        ProbeSample { light: (total + loose_total * LOOSE_SHARE) / all, open: (open_total + loose_open * LOOSE_SHARE) / all, weight: all }
+    } else {
+        ProbeSample { light: vec3(0.0, 0.0, 0.0), open: 1.0, weight: 0.0 }
+    }
 }
 
 /// Which way ray `k` of probe `i` goes on frame `counter`: the points of a spherical Fibonacci set, which cover the sphere evenly,
@@ -260,7 +286,7 @@ fn traced_ray(p: Vec2i, grid: Grid, stride: u32, phase: u32, counter: u32, scene
     let mut light = found.light as Vec3
     if found.hit {
         let near = found.point + found.normal * (grid.spacing * 0.1)
-        let held = probe_irradiance(near, found.normal, grid, irradiance, depth)
+        let held = probe_irradiance(near, found.normal, grid, scene, false, irradiance, depth)
         let more = if held.w > 0.0 { held.xyz } else { sky.harmonics.irradiance(found.normal) }
         let matte = found.matte as Vec3
         light = light + vec3(matte.x * more.x, matte.y * more.y, matte.z * more.z)
@@ -308,7 +334,7 @@ fn averaged(p: Vec2i, old: Vec4, rays: &gpu::Image<Vec4>, grid: Grid, stride: u3
 
 /// The light that comes to the surface `g` from the probes round it, what its matte part keeps of it, `scale` of it and darkened by what it
 /// keeps of the sky (`kept`).
-fn probe_light(g: gbuffer::Surface, kept: Vec4, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, grid: Grid, materials: &gpu::Buffer<scene::Material>, eye: Vec3, lift: f32, scale: f32, sky: &scene::Sky) -> Vec4 {
+fn probe_light(g: gbuffer::Surface, kept: Vec4, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, grid: Grid, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, eye: Vec3, lift: f32, scale: f32, sky: &scene::Sky) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let r = receiver_of(g, materials, eye)
     let n = r.shading
@@ -317,7 +343,7 @@ fn probe_light(g: gbuffer::Surface, kept: Vec4, irradiance: &gpu::Image<Vec4>, d
     if geometric.dot(away) > 0.0 { geometric = -geometric }
     // Looked up a little off the surface, so that a thin wall's probes aren't the other side's.
     let point = g.position + geometric * (lift + 0.0005 * away.length + grid.spacing * 0.1)
-    let held = probe_irradiance(point, n, grid, irradiance, depth)
+    let held = probe_irradiance(point, n, grid, scene, true, irradiance, depth)
     // No probe sees it: the sky, which is what a pixel in the open would be lit by.
     let light = if held.w > 0.0 { held.xyz } else { sky.harmonics.irradiance(n) }
     let lit = matte_of(g, materials, eye) * linear(light.x, light.y, light.z) * (kept.x * scale)
@@ -418,11 +444,12 @@ impl pipeline::Pass<Frame> for ProbeLight {
         let surfaces = &frame.surfaces
         let occlusion = &frame.occlusion
         let grid = frame.grid
+        let rays = &frame.rays
         let eye = frame.camera.eye
         let lift = (model.high - model.low).length * 0.00001
         let scale = frame.ambient
         let sky = frame.sky
-        self.kernel.fill(gpu, &mut frame.diffuse, (p) => probe_light(surfaces.get(p), occlusion.get(p), &*irradiance, &*depth, grid, &held.materials, eye, lift, scale, &sky))
+        self.kernel.fill(gpu, &mut frame.diffuse, (p) => probe_light(surfaces.get(p), occlusion.get(p), &*irradiance, &*depth, grid, &rays.scene, &held.materials, eye, lift, scale, &sky))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }

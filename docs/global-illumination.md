@@ -292,3 +292,9 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   traced bounce and the reflection all see the texture of what they meet. Error of the screen probes against the path tracer (RMSE, the same view as before) 0.0634, from 0.0798 with average colours; the path tracer's own
   picture changed by 0.0076 (its first surface was always textured; its later bounces now are). Screen probes 5.8 ms, the world probes 0.74. Not yet: a picture's alpha (a cut-out is its average coverage still), metal and roughness
   pictures (a hit has the material's averages), vertex colours, a thumbnail's mip levels (64 pixels is what a ray sees however far the surface is).
+- Light through the curtains with the light probes: the depth pictures (8 by 8 of a blurred mean distance) can't tell a curtain from nothing when some of a texel's rays pass beside it, so a probe in the sunlit
+  courtyard lit the floor behind a hem. Where a surface is lit for the picture (the light probes' lookup, the screen probes' fallback, the specular's openness: `by_ray`) a ray from the surface to each probe now
+  says whether something is between, as the first probes' lookup did, and a probe it finds blocked counts for `LOOSE_SHARE` (4%) of what it would, not nothing: with all of them blocked, a pixel at the edge of
+  something took the sky's irradiance (a white rim round every curtain and arch), now it takes what the depths alone said. The probes' own rays (a bounce's light at the surface they meet) stay with the depths
+  alone: a ray there is 64 a probe. 0.56 ms the light probes' lookup, as before. Error against the path tracer: light probes 0.076 (0.091 before this and the textured colours), screen probes 0.063.
+  Seen once and not reproduced in some dozen runs since: "Texture ... is invalid" at the start of a run (a resize while it starts, perhaps: an image refit after something recorded using it).

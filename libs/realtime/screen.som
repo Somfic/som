@@ -165,7 +165,7 @@ fn traced_screen_probe(p: Vec2i, level: i32, before: &gpu::Image<Vec4>, last: &g
     let mut light = found.light as Vec3
     if found.hit {
         let near = found.point + found.normal * (grid.spacing * 0.1)
-        let held = probe_irradiance(near, found.normal, grid, irradiance, depth)
+        let held = probe_irradiance(near, found.normal, grid, scene, false, irradiance, depth)
         let more = if held.w > 0.0 { held.xyz } else { sky.harmonics.irradiance(found.normal) }
         let matte = found.matte as Vec3
         light = light + vec3(matte.x * more.x, matte.y * more.y, matte.z * more.z)
@@ -255,7 +255,7 @@ fn place_probe(p: Vec2i, level: i32, surfaces: &gpu::Image<gbuffer::Surface>, pl
 /// The light, divided by pi, that comes to the surface `g` at pixel `p` from the screen probes round it, for the surface's matte part to keep: the first
 /// level's, or if they aren't enough of it (`SCREEN_ENOUGH`) the next level's, and the next, or the most of them there was; and with the weight they
 /// left over, some of the world probes' light.
-fn screen_light(g: gbuffer::Surface, p: Vec2i, light0: &gpu::Image<Vec4>, light1: &gpu::Image<Vec4>, light2: &gpu::Image<Vec4>, placed1: &gpu::Image<Vec4>, placed2: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, width: i32, height: i32, eye: Vec3, counter: u32, grid: Grid, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, materials: &gpu::Buffer<scene::Material>, lift: f32, sky: &scene::Sky) -> Vec4 {
+fn screen_light(g: gbuffer::Surface, p: Vec2i, light0: &gpu::Image<Vec4>, light1: &gpu::Image<Vec4>, light2: &gpu::Image<Vec4>, placed1: &gpu::Image<Vec4>, placed2: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, width: i32, height: i32, eye: Vec3, counter: u32, grid: Grid, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, materials: &gpu::Buffer<scene::Material>, lift: f32, sky: &scene::Sky) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 1.0) }
     let r = receiver_of(g, materials, eye)
     let m = r.shading
@@ -274,7 +274,7 @@ fn screen_light(g: gbuffer::Surface, p: Vec2i, light0: &gpu::Image<Vec4>, light1
     let mut sum = best.w
     if best.w < SCREEN_ENOUGH {
         let point = g.position + n * (lift + 0.0005 * away + grid.spacing * 0.1)
-        let held = probe_irradiance(point, m, grid, irradiance, depth)
+        let held = probe_irradiance(point, m, grid, scene, true, irradiance, depth)
         let world = if held.w > 0.0 { held.xyz } else { sky.harmonics.irradiance(m) }
         e = e + world * SCREEN_FALLBACK
         sum = sum + SCREEN_FALLBACK
@@ -419,7 +419,7 @@ impl pipeline::Pass<Frame> for ScreenProbes {
             let depth = &frame.cache.depth
             gpu.fit(&mut self.raw)
             gpu.fit(&mut self.light)
-            self.gather.fill(gpu, &mut self.raw, (p) => screen_light(surfaces.get(p), p, &*light0, &*light1, &*light2, &*first, &*second, &*surfaces, width, height, eye, counter, grid, &*irradiance, &*depth, &held.materials, lift, &sky))
+            self.gather.fill(gpu, &mut self.raw, (p) => screen_light(surfaces.get(p), p, &*light0, &*light1, &*light2, &*first, &*second, &*surfaces, width, height, eye, counter, grid, &held.scene, &*irradiance, &*depth, &held.materials, lift, &sky))
         }
         self.accumulator.resolve(gpu, model, frame.counter, camera, &frame.surfaces, &frame.previous, last_camera, &self.raw, &mut self.light, 0.0, false, HISTORY)
         {
