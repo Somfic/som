@@ -625,7 +625,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_DIFFUSE=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_DIFFUSE=1` (light probes, `2` ray traced, `3` screen probes, `4` none) and `SOM_SPECULAR=1` (ray traced reflections, `2` none) and `SOM_OCCLUSION=2` and `SOM_DIRECT=1` and `SOM_ANTIALIASING=1` (none) pick the second way of lighting from everywhere else and the third of measuring
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_DIFFUSE=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_DIFFUSE=1` (light probes, `2` ray traced, `3` screen probes, `4` none) and `SOM_SPECULAR=1` (ray traced reflections, `2` none) and `SOM_OCCLUSION=2` and `SOM_DIRECT=1` and `SOM_ANTIALIASING=1` (none) pick the second way of lighting from everywhere else and the third of measuring
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
@@ -666,6 +666,13 @@ fn main() {
     if walk_text {
         let n: i32? = i32::parse(walk_text)
         if n { walk = n as f32 }
+    }
+    // A camera that moves across by itself (`SOM_STRAFE=2`, to the right; negative to the left): to see what a camera uncovers behind a column.
+    let strafe_text: string? = io::get_env("SOM_STRAFE")
+    let mut strafe: f32 = 0.0
+    if strafe_text {
+        let n: i32? = i32::parse(strafe_text)
+        if n { strafe = n as f32 }
     }
     let lamps_text: string? = io::get_env("SOM_LAMPS")
     let sky_text: string? = io::get_env("SOM_SKY")
@@ -811,8 +818,8 @@ fn main() {
             controls.heading = went.heading
             frame.moved = true
         }
-        if walk != 0.0 {
-            let went = flown(frame.camera, controls.heading, vec2(0.0, 0.0), vec3(0.0, 0.0, walk * 0.01 * controls.speed))
+        if walk != 0.0 || strafe != 0.0 {
+            let went = flown(frame.camera, controls.heading, vec2(0.0, 0.0), vec3(strafe * 0.01 * controls.speed, 0.0, walk * 0.01 * controls.speed))
             frame.camera = went.camera
             frame.moved = true
         }

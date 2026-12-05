@@ -298,3 +298,13 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   something took the sky's irradiance (a white rim round every curtain and arch), now it takes what the depths alone said. The probes' own rays (a bounce's light at the surface they meet) stay with the depths
   alone: a ray there is 64 a probe. 0.56 ms the light probes' lookup, as before. Error against the path tracer: light probes 0.076 (0.091 before this and the textured colours), screen probes 0.063.
   Seen once and not reproduced in some dozen runs since: "Texture ... is invalid" at the start of a run (a resize while it starts, perhaps: an image refit after something recorded using it).
+- Colourful blobs where the camera uncovers a surface (strafing past a column along a corridor; reproduced with `SOM_STRAFE=-4 SOM_SIDE=-60 SOM_AHEAD=200`, 14 frames in): a probe on a newly seen wall has no history, so what a pixel
+  took from it was its 64 rays alone, and the few that found a bright coloured thing made a blob the size of a probe, which smoothed out over the next frames. Two changes, both for a probe that has little to go by.
+  A first level probe with no history sends `NEW_BURST` (4) rays a texel, each somewhere else in the texel, `YOUNG_BURST` (2) with fewer than 3 times found, and what it finds counts for as many rays as it sent;
+  only the first level's, as the finer levels' probes come and go with where the coarse ones don't cover, and had a 30% of the picture paying four times for nothing. And the first level's atlas is shared
+  with the probes round it (`filtered_probe`: the 8 neighbours that are the same surface, the same texel, each as much as its light has been found, to 8 times): a new probe takes what the old ones beside it
+  say, an old one is hardly changed, an edge keeps its own. The histories keep what the probes found; the pixels gather from the shared atlas. Seen: the blobs on a vault are gone in the same view. Cost on Sponza: 5.3 ms
+  before, 5.5 to 6 steady, 7 while a surface is uncovered. Not found: why a long walk down a corridor in the dark (what was reported first) showed none here; this change is for the uncovering. A finer
+  level's probes appearing and disappearing as the coverage test flips with the jitter is still there: it would want a hysteresis on the placing.
+- Found while looking: the occlusion slot is now applied to the diffuse light of the ray traced, screen probes and light probes, and ray traced occlusion measures the sky a surface sees, which in a corridor
+  is none: with it picked, the corridor is black. GTAO and the model's own maps are fine. It wants a decision (apply the slot to the light of the sky only, which the probes can't split).
