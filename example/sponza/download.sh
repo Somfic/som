@@ -7,8 +7,10 @@
 #   - Sponza as the Khronos Group's glTF sample asset has it (Crytek's, remade with normal maps, in
 #     metres), from the glTF-Sample-Assets repository: `model/khronos/Sponza.gltf`, its buffer and
 #     its pictures.
+#   - The glTF-Sample-Assets' PBR test models, `model/pbrtest/*.glb`: the Compare* models, which each
+#     show one material property by a pair or a row of things differing in it, and ScatterTest.
 # Each once: it does nothing for a scene that's all there. Give a name, `sponza`, `sibenik` or
-# `khronos`, for just that one.
+# `khronos` or `pbrtest`, for just that one.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 model="$here/model"
@@ -63,7 +65,23 @@ if [ "$wanted" = all ] || [ "$wanted" = khronos ]; then
     if [ "$missing" = 1 ]; then echo "ready: $model/khronos"; else echo "already there: $model/khronos"; fi
 fi
 
+if [ "$wanted" = all ] || [ "$wanted" = pbrtest ]; then
+    base=https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models
+    mkdir -p "$model/pbrtest"
+    fetched=0
+    for name in CompareAlphaCoverage CompareAmbientOcclusion CompareAnisotropy CompareBaseColor \
+        CompareClearcoat CompareDispersion CompareEmissiveStrength CompareIor CompareIridescence \
+        CompareMetallic CompareNormal CompareRoughness CompareSheen CompareSpecular \
+        CompareTransmission CompareVolume ScatterTest; do
+        if [ ! -f "$model/pbrtest/$name.glb" ]; then
+            curl -fsSL -o "$model/pbrtest/$name.glb" "$base/$name/glTF-Binary/$name.glb"
+            fetched=1
+        fi
+    done
+    if [ "$fetched" = 1 ]; then echo "ready: $model/pbrtest"; else echo "already there: $model/pbrtest"; fi
+fi
+
 case "$wanted" in
-    all|sponza|sibenik|khronos) ;;
-    *) echo "no scene called $wanted: sponza, sibenik or khronos" >&2; exit 1 ;;
+    all|sponza|sibenik|khronos|pbrtest) ;;
+    *) echo "no scene called $wanted: sponza, sibenik, khronos or pbrtest" >&2; exit 1 ;;
 esac

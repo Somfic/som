@@ -78,6 +78,20 @@ struct Scene {
     speed: f32,
 }
 
+/// One of the Khronos Group's PBR test models, `file` below `model/pbrtest/`: glTFs a few metres
+/// across, standing round the origin facing +z, looked at from `distance` in front of `at`.
+fn pbr_test(name: string, file: string, at: Vec3, distance: f32) -> Scene {
+    Scene {
+        name: string::from("pbr: ") + name,
+        file: string::from("pbrtest/") + file + ".glb",
+        camera: gbuffer::Camera::looking(at + vec3(0.0, 0.0, distance), at).range(distance * 0.01, distance * 40.0),
+        sun: vec3(0.3, 1.0, 0.6),
+        bias: distance * 0.0005,
+        glass: List::empty(),
+        speed: distance,
+    }
+}
+
 /// The scenes, in the order Tab goes through them.
 fn scenes() -> List<Scene> {
     let mut all: List<Scene> = List::empty()
@@ -122,6 +136,26 @@ fn scenes() -> List<Scene> {
         glass: List::empty(),
         speed: 4.0,
     })
+    // What the glTF-Sample-Assets repository has to show what each PBR property does, a pair or a
+    // row of things alike but for it. Which of them are drawn so far is the base colour, the normal
+    // map, the cut-outs and the shape; the rest are in the files and not drawn yet.
+    all.push(pbr_test(string::from("alpha coverage"), string::from("CompareAlphaCoverage"), vec3(0.0, 0.13, 0.0), 1.9))
+    all.push(pbr_test(string::from("ambient occlusion"), string::from("CompareAmbientOcclusion"), vec3(0.0, 0.065, 0.0), 0.52))
+    all.push(pbr_test(string::from("anisotropy"), string::from("CompareAnisotropy"), vec3(0.0, 0.5, 0.0), 1.4))
+    all.push(pbr_test(string::from("base colour"), string::from("CompareBaseColor"), vec3(0.0, 0.0, 0.0), 2.0))
+    all.push(pbr_test(string::from("clearcoat"), string::from("CompareClearcoat"), vec3(0.0, 0.0, 0.0), 2.0))
+    all.push(pbr_test(string::from("dispersion"), string::from("CompareDispersion"), vec3(0.0, 0.0, 0.0), 1.9))
+    all.push(pbr_test(string::from("emissive strength"), string::from("CompareEmissiveStrength"), vec3(0.0, 0.0, 0.0), 1.5))
+    all.push(pbr_test(string::from("ior"), string::from("CompareIor"), vec3(0.0, 0.0, 0.0), 1.9))
+    all.push(pbr_test(string::from("iridescence"), string::from("CompareIridescence"), vec3(0.0, 0.0, 0.0), 1.5))
+    all.push(pbr_test(string::from("metallic"), string::from("CompareMetallic"), vec3(0.0, 0.0, 0.0), 1.5))
+    all.push(pbr_test(string::from("normal"), string::from("CompareNormal"), vec3(0.0, 0.0, 0.0), 1.5))
+    all.push(pbr_test(string::from("roughness"), string::from("CompareRoughness"), vec3(0.0, 0.0, 0.0), 1.5))
+    all.push(pbr_test(string::from("sheen"), string::from("CompareSheen"), vec3(0.0, 0.0, 0.0), 1.5))
+    all.push(pbr_test(string::from("specular"), string::from("CompareSpecular"), vec3(0.0, 0.0, 0.0), 1.5))
+    all.push(pbr_test(string::from("transmission"), string::from("CompareTransmission"), vec3(0.0, 0.0, 0.0), 1.9))
+    all.push(pbr_test(string::from("volume"), string::from("CompareVolume"), vec3(0.0, 0.0, 0.0), 1.9))
+    all.push(pbr_test(string::from("scatter"), string::from("ScatterTest"), vec3(1.46, -1.57, 0.0), 3.8))
     all
 }
 
@@ -720,17 +754,18 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut Fr
     speed.lower_is_better = true
     cui_metric_ex(ctx, label.c_str, value.c_str, &speed)
 
-    // Which scene: Tab goes to the next.
-    let mut names: [cstr; 8] = zeroed()
+    // Which scene: Tab goes to the next, and typing in the list finds one.
+    let mut names: [cstr; 32] = zeroed()
     let mut count: usize = 0
     for scene in all {
-        if count < 8 {
+        if count < 32 {
             names[count] = scene.name.c_str
             count += 1
         }
     }
     let mut scene_at = shown_scene as i32
-    let choose: CuiSelectOpts = zeroed()
+    let mut choose: CuiSelectOpts = zeroed()
+    choose.searchable = true
     if cui_select_ex(ctx, "scene", &names[0] as *, count as i32, &mut scene_at, &choose) {
         asked.scene = scene_at as usize
     }
