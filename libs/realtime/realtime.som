@@ -86,6 +86,9 @@ pub struct Frame {
     pub sky: scene::Sky,
     /// How long the frame before took, in seconds.
     pub seconds: f32,
+    /// Which frame it is, counted from 1: what makes the random numbers of one different from another's, and what says a pass has
+    /// skipped one (and its history is out of date).
+    pub counter: u32,
     /// Which alternative of each slot is picked, as a place in `Frame::slots`.
     pub picks: [usize; SLOTS],
     /// What the window shows: `SHOW_PICTURE`, or what a slot made.
@@ -126,6 +129,7 @@ impl Frame {
             lights: List::empty(),
             sky: mem::zeroed(),
             seconds: 0.0,
+            counter: 0,
             picks: [0; SLOTS],
             view: SHOW_PICTURE,
             ambient: 1.0,
@@ -211,6 +215,7 @@ impl pipeline::Pass<Frame> for Prepare {
             frame.target = gpu.target(gpu.width, gpu.height, 4, true)
             frame.lit = frame.target.colour
         }
+        frame.counter += 1
         gpu.fit(&mut frame.surfaces)
         gpu.fit(&mut frame.occlusion)
         gpu.fit(&mut frame.indirect)

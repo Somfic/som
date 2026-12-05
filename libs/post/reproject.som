@@ -1,0 +1,69 @@
+// Where a surface was a frame before: the one question every pass that keeps something from frame to frame asks,
+// asked once. The path tracer carries its paths across a moving camera with it, the temporal antialiasing its picture,
+// and the real-time renderer's ray traced occlusion what its rays found.
+
+use som::gpu
+use gbuffer from "../gbuffer"
+use scene from "../scene"
+
+/// A surface reprojected into the picture of the frame before, where it was: the four pixels round the place whose
+/// surface is the same one (`same_surface`: the same way round, in the same plane), and how much of the place is
+/// each, from 0 to 1, bilinearly, as the pixels' centres put it. A pixel that isn't the same surface, or isn't
+/// there, weighs 0; where all four do, there is nowhere to take from (`total` is 0): the surface is new to the
+/// picture, or was hidden, or the camera has turned from it.
+pub struct Reprojection {
+    pub pixels: [Vec2i; 4],
+    pub weights: [f32; 4],
+}
+
+impl Reprojection {
+    /// No pixels: a surface that wasn't there.
+    pub fn nowhere() -> Reprojection = Reprojection { pixels: [vec2i(0, 0); 4], weights: [0.0; 4] };
+
+    /// The pixel `p` itself, whole: where the camera hasn't moved, a pixel is what it was.
+    pub fn exact(p: Vec2i) -> Reprojection {
+        let mut found = Reprojection::nowhere()
+        found.pixels[0] = p
+        found.weights[0] = 1.0
+        found
+    }
+
+    /// All the weights added: how much of the surface there is to take from, up to 1.
+    pub fn total(&self) -> f32 = self.weights[0] + self.weights[1] + self.weights[2] + self.weights[3];
+
+    /// `find`, unless the camera hasn't moved (`now` looks as `from` did): then it's `exact(p)`, `p` being the pixel `here` is of, without
+    /// asking whether the surface is the same. Taking a mix of four then would blur what is kept a little more each frame,
+    /// and at an edge that is a surface one frame and another the next (a picture looking through somewhere else in each pixel
+    /// does that), asking would start it again each time. Where the camera has moved, the pixel is looked for where it
+    /// was, and a surface that wasn't there is nowhere.
+    pub fn of(last: &gpu::Image<gbuffer::Surface>, from: scene::Camera, now: scene::Camera, here: gbuffer::Surface, p: Vec2i) -> Reprojection {
+        if now.same_view(&from) { return Reprojection::exact(p) }
+        Reprojection::find(last, from, here)
+    }
+
+    /// Where the surface `here` sees was in `last`, the G-buffer of the frame before, whose camera was `from`: its size is
+    /// the picture's then. Anywhere, in a shader too.
+    pub fn find(last: &gpu::Image<gbuffer::Surface>, from: scene::Camera, here: gbuffer::Surface) -> Reprojection {
+        let width = last.width as f32
+        let height = last.height as f32
+        let c = from.project(here.position, width, height)
+        if !(c.z > 0.0 && c.x >= 0.0 && c.y >= 0.0 && c.x < width && c.y < height) { return Reprojection::nowhere() }
+        // Pixel centres are at a half; the place is between four of them.
+        let fx = c.x - 0.5
+        let fy = c.y - 0.5
+        let ix = fx.floor()
+        let iy = fy.floor()
+        let ax = fx - ix
+        let ay = fy - iy
+        let mut found = Reprojection::nowhere()
+        for i in 0..4 {
+            let dx = (i % 2) as i32
+            let dy = (i / 2) as i32
+            let q = vec2i(ix as i32 + dx, iy as i32 + dy)
+            let w = (if dx == 0 { 1.0 - ax } else { ax }) * (if dy == 0 { 1.0 - ay } else { ay })
+            found.pixels[i] = q
+            if w > 0.0 && same_surface(last, here, q, c.z) { found.weights[i] = w }
+        }
+        found
+    }
+}

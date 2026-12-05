@@ -168,6 +168,11 @@ spheres, so what the light is made of can be seen.
   (the floor is white). Tested: the GTAO integral (open, shut, 45 degree walls). Not yet: temporal accumulation of the
   rays, a hybrid that takes GTAO's detail and the rays' reach. With occlusion measured, the shaded parts are darker than the
   path tracer's, since occlusion removes sky light and nothing puts the bounced sun back: what probes are for.
+- Occlusion over time: the rays' seed changes each frame and what they find is averaged into a history carried across the camera's
+  moves (`post::History`, `post::Reprojection::of`: the pixel itself where the camera hasn't moved, the pixels round where the
+  surface was that are still it where it has, up to 24 frames), so it needs only a 3 by 3 blur over its surface instead of 9 by 9,
+  which had smeared texture detail and given edges steps. `Reprojection` is the path tracer's own reprojection, taken out of it
+  (it uses it now), and `SOM_SPIN=n` turns the camera by itself to see what happens as it moves.
 - Skies as a source: gradient and atmosphere with a time of day, shared by the path tracer and real time (above). Tested: a
   noon sky is blue away from the sun, a low sun is red and a high one nearly white, no sun and a dark sky below the
   horizon, the sunset sky redder towards the sun, the sun's path, the harmonics against summing the sky for both.

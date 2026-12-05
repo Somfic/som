@@ -16,7 +16,11 @@
 @const GTAO_MOST_PIXELS: f32 = 96.0
 
 /// How far a blurred pixel looks round it, in pixels each way.
-@const BLUR_REACH: i32 = 4
+@const BLUR_REACH: i32 = 1
+
+/// How many frames at most a pixel's occlusion is the average of: the more, the smoother it is when the camera is still, and the
+/// longer what changes takes to show.
+@const HISTORY: f32 = 24.0
 
 /// A model's identity, by what no other model has the same of: how many triangles and parts, and how far across it
 /// goes. What a pass that keeps something of the model goes by to know it's another.
@@ -76,7 +80,7 @@ fn occlusion_blurred(raw: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surf
 
 /// The share of the sky that `g` can see, from `OCCLUSION_RAYS` rays over the hemisphere it faces, picked to be as
 /// many as it faces each way, a different set for each pixel: the share that get away.
-fn traced_occlusion(g: gbuffer::Surface, scene: &ray::Traced, eye: Vec3, lift: f32, p: Vec2i) -> Vec4 {
+fn traced_occlusion(g: gbuffer::Surface, scene: &ray::Traced, eye: Vec3, lift: f32, p: Vec2i, frame: u32) -> Vec4 {
     if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
     let away = g.position - eye
     let mut normal = g.normal().normalized
@@ -89,7 +93,7 @@ fn traced_occlusion(g: gbuffer::Surface, scene: &ray::Traced, eye: Vec3, lift: f
     let tx = helper.cross(shading).normalized
     let ty = shading.cross(tx)
     let origin = g.position + normal * (lift + 0.0005 * away.length)
-    let mut rng = Random::new(p.x as u32, p.y as u32, 0)
+    let mut rng = Random::new(p.x as u32, p.y as u32, frame)
     let mut open: f32 = 0.0
     for i in 0..OCCLUSION_RAYS {
         let u = (i as f32 + rng.next()) / OCCLUSION_RAYS as f32
@@ -102,6 +106,93 @@ fn traced_occlusion(g: gbuffer::Surface, scene: &ray::Traced, eye: Vec3, lift: f
     vec4(share, share, share, 1.0)
 }
 
+/// A pixel's occlusion with what the frames before found: the sample (`raw`) averaged into what the surface had in `history`,
+/// taken from where it was in the frame before (`post::Reprojection::of`: the pixel itself if the camera hasn't moved). `x` is the average and `w` how many
+/// frames it's of, to `HISTORY`. Where there is nothing to take from (new to the picture, hidden before) or the
+/// history is gone (`fresh`), it's the sample alone.
+fn accumulated(raw: &gpu::Image<Vec4>, history: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>, here: gbuffer::Surface, last_camera: scene::Camera, camera: scene::Camera, p: Vec2i, fresh: bool) -> Vec4 {
+    if here.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+    let sample = raw.get(p).x
+    if fresh { return vec4(sample, sample, sample, 1.0) }
+    let mut mean = 0.0
+    let mut count = 0.0
+    let mut weight = 0.0
+    let there = post::Reprojection::of(last, last_camera, camera, here, p)
+    for i in 0..4 {
+        let w = there.weights[i]
+        if w > 0.0 {
+            let old = history.get(there.pixels[i])
+            mean += old.x * w
+            count += old.w * w
+            weight += w
+        }
+    }
+    if !(weight > 0.001) { return vec4(sample, sample, sample, 1.0) }
+    let n = (count / weight + 1.0).min(HISTORY)
+    let average = mean / weight + (sample - mean / weight) / n
+    vec4(average, average, average, n)
+}
+
+/// What carries occlusion from frame to frame for a pass that measures it with few samples: its history, the G-buffer
+/// of the frame before, and where the camera was.
+mod struct Accumulator {
+    history: post::History<Vec4>,
+    last: gpu::Image<gbuffer::Surface>,
+    camera: scene::Camera,
+    seen: Fingerprint,
+    average: wgpu::Kernel<Vec4>,
+    copy: wgpu::Kernel<gbuffer::Surface>,
+    blur: wgpu::Kernel<Vec4>,
+}
+
+impl Accumulator {
+    mod fn new(gpu: &mut wgpu::Gpu) -> Accumulator {
+        Accumulator {
+            history: post::History::new(gpu),
+            last: gpu.image(1, 1),
+            camera: scene::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
+            seen: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
+            average: wgpu::Kernel::empty(),
+            copy: wgpu::Kernel::empty(),
+            blur: wgpu::Kernel::empty(),
+        }
+    }
+
+    /// Averages `raw` into the history and makes `frame.occlusion` of it, blurred a little over its surface.
+    mod fn resolve(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame, raw: &gpu::Image<Vec4>) {
+        let model = frame.model.at(0)
+        let now = Fingerprint::of(model)
+        let history_gone = self.history.begin(gpu, frame.counter)
+        let resized = gpu.fit(&mut self.last)
+        let fresh = history_gone || resized || !self.seen.is(&now)
+        let camera = frame.camera
+        let last_camera = self.camera
+        let width = frame.surfaces.width as i32
+        let height = frame.surfaces.height as i32
+        {
+            let surfaces = &frame.surfaces
+            let before = &self.history.before
+            let last = &self.last
+            self.average.fill(gpu, &mut self.history.now, (p) => accumulated(&*raw, &*before, &*last, surfaces.get(p), last_camera, camera, p, fresh))
+        }
+        self.history.end(frame.counter)
+        {
+            let surfaces = &frame.surfaces
+            let mean = &self.history.before
+            let eye = camera.eye
+            self.blur.fill(gpu, &mut frame.occlusion, (p) => occlusion_blurred(&*mean, &*surfaces, eye, p, width, height))
+        }
+        {
+            let surfaces = &frame.surfaces
+            self.copy.fill(gpu, &mut self.last, (p) => surfaces.get(p))
+        }
+        self.camera = camera
+        self.seen = now
+    }
+
+    mod fn ms(&mut self, gpu: &mut wgpu::Gpu) -> f32 = self.average.time_ms(gpu) + self.copy.time_ms(gpu) + self.blur.time_ms(gpu);
+}
+
 /// What a kernel that traces rays is given besides images: a struct of handles alone, as a kernel captures.
 pub struct Traced {
     pub scene: ray::Traced,
@@ -111,7 +202,7 @@ pub struct Traced {
 /// again if the model is another.
 mod struct TracedOcclusion {
     trace: wgpu::Kernel<Vec4>,
-    blur: wgpu::Kernel<Vec4>,
+    accumulator: Accumulator,
     raw: gpu::Image<Vec4>,
     held: Traced,
     uploaded: Fingerprint,
@@ -121,7 +212,7 @@ impl TracedOcclusion {
     mod fn new(gpu: &mut wgpu::Gpu) -> TracedOcclusion {
         TracedOcclusion {
             trace: wgpu::Kernel::empty(),
-            blur: wgpu::Kernel::empty(),
+            accumulator: Accumulator::new(gpu),
             raw: gpu.image(1, 1),
             held: Traced { scene: gpu.upload(&ray::Scene::empty()) },
             uploaded: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
@@ -140,17 +231,17 @@ impl pipeline::Pass<Frame> for TracedOcclusion {
             self.uploaded = now
         }
         gpu.fit(&mut self.raw)
-        let held = &self.held
-        let surfaces = &frame.surfaces
-        let eye = frame.camera.eye
-        let lift = (model.high - model.low).length * 0.00001
-        self.trace.fill(gpu, &mut self.raw, (p) => traced_occlusion(surfaces.get(p), &held.scene, eye, lift, p))
-        let raw = &self.raw
-        let width = frame.surfaces.width as i32
-        let height = frame.surfaces.height as i32
-        self.blur.fill(gpu, &mut frame.occlusion, (p) => occlusion_blurred(&*raw, &*surfaces, eye, p, width, height))
+        {
+            let held = &self.held
+            let surfaces = &frame.surfaces
+            let eye = frame.camera.eye
+            let lift = (model.high - model.low).length * 0.00001
+            let counter = frame.counter
+            self.trace.fill(gpu, &mut self.raw, (p) => traced_occlusion(surfaces.get(p), &held.scene, eye, lift, p, counter))
+        }
+        self.accumulator.resolve(gpu, frame, &self.raw)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.trace.time_ms(gpu) + self.blur.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.trace.time_ms(gpu) + self.accumulator.ms(gpu)
 }
 
 // ---- Ground truth ambient occlusion, from the G-buffer alone.
@@ -174,7 +265,7 @@ fn in_view(camera: scene::Camera, v: Vec3) -> Vec3 = vec3(v.dot(camera.right), v
 
 /// How much of the sky `g` can see by GTAO: for each of a few slices through the eye and the pixel, in pixels, the
 /// highest thing in the way along each side of it within `reach` of it, and what that leaves of the half circle open.
-fn ground_truth_occlusion(g: gbuffer::Surface, surfaces: &gpu::Image<gbuffer::Surface>, camera: scene::Camera, reach: f32, p: Vec2i, width: i32, height: i32) -> Vec4 {
+fn ground_truth_occlusion(g: gbuffer::Surface, surfaces: &gpu::Image<gbuffer::Surface>, camera: scene::Camera, reach: f32, p: Vec2i, width: i32, height: i32, frame: u32) -> Vec4 {
     if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
     let eye = camera.eye
     let position = in_view(camera, g.position - eye)
@@ -183,7 +274,7 @@ fn ground_truth_occlusion(g: gbuffer::Surface, surfaces: &gpu::Image<gbuffer::Su
     // How many pixels `reach` is here: what's near is big on the screen.
     let depth = (-position.z).max(0.0001)
     let pixels = (reach * scene::FOCAL * height as f32 * 0.5 / depth).clamp(GTAO_LEAST_PIXELS, GTAO_MOST_PIXELS)
-    let mut rng = Random::new(p.x as u32, p.y as u32, 1)
+    let mut rng = Random::new(p.x as u32, p.y as u32, frame)
     let turn = rng.next()
     let along = rng.next()
     let mut seen = 0.0
@@ -238,13 +329,13 @@ fn ground_truth_occlusion(g: gbuffer::Surface, surfaces: &gpu::Image<gbuffer::Su
 /// something on it isn't there to be found, so what it gives is what the screen shows of the things near.
 mod struct GroundTruthOcclusion {
     gtao: wgpu::Kernel<Vec4>,
-    blur: wgpu::Kernel<Vec4>,
+    accumulator: Accumulator,
     raw: gpu::Image<Vec4>,
 }
 
 impl GroundTruthOcclusion {
     mod fn new(gpu: &mut wgpu::Gpu) -> GroundTruthOcclusion {
-        GroundTruthOcclusion { gtao: wgpu::Kernel::empty(), blur: wgpu::Kernel::empty(), raw: gpu.image(1, 1) }
+        GroundTruthOcclusion { gtao: wgpu::Kernel::empty(), accumulator: Accumulator::new(gpu), raw: gpu.image(1, 1) }
     }
 }
 
@@ -254,17 +345,18 @@ impl pipeline::Pass<Frame> for GroundTruthOcclusion {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         gpu.fit(&mut self.raw)
-        let surfaces = &frame.surfaces
-        let camera = frame.camera
-        let eye = camera.eye
-        let reach = (model.high - model.low).length * GTAO_REACH
-        let width = frame.surfaces.width as i32
-        let height = frame.surfaces.height as i32
-        self.gtao.fill(gpu, &mut self.raw, (p) => ground_truth_occlusion(surfaces.get(p), &*surfaces, camera, reach, p, width, height))
-        let raw = &self.raw
-        self.blur.fill(gpu, &mut frame.occlusion, (p) => occlusion_blurred(&*raw, &*surfaces, eye, p, width, height))
+        {
+            let surfaces = &frame.surfaces
+            let camera = frame.camera
+            let reach = (model.high - model.low).length * GTAO_REACH
+            let width = frame.surfaces.width as i32
+            let height = frame.surfaces.height as i32
+            let counter = frame.counter
+            self.gtao.fill(gpu, &mut self.raw, (p) => ground_truth_occlusion(surfaces.get(p), &*surfaces, camera, reach, p, width, height, counter))
+        }
+        self.accumulator.resolve(gpu, frame, &self.raw)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.gtao.time_ms(gpu) + self.blur.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.gtao.time_ms(gpu) + self.accumulator.ms(gpu)
 }
 
 /// How much of the sky `g` keeps, as the model's own occlusion picture says: in `x`, and 1 where nothing is drawn.

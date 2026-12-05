@@ -1,0 +1,40 @@
+// What a pass keeps from the frame before: two pictures of the same kind, `before` (what the last frame made) and `now`
+// (what this one is making), swapped when a frame is done, and whether `before` can be used at all.
+
+use som::mem
+use som::gpu
+use wgpu from "../wgpu"
+
+/// A picture kept from frame to frame, the window's size.
+///
+/// ```
+/// let fresh = history.begin(&mut gpu, frame_number)        // sized, and whether `before` is of no use
+/// // read `history.before`, write `history.now`; where `fresh`, take nothing from `before`
+/// history.end(frame_number)                                // `now` is what the next frame has as `before`
+/// ```
+pub struct History<T> {
+    /// What the last frame made, and what this one is making.
+    pub before: gpu::Image<T>,
+    pub now: gpu::Image<T>,
+    /// The frame, counted from 1, that last ended.
+    frame: u32,
+}
+
+impl<T> History<T> {
+    pub fn new(gpu: &mut wgpu::Gpu) -> History<T> = History { before: gpu.image(1, 1), now: gpu.image(1, 1), frame: 0 };
+
+    /// Makes both the window's size, ready for frame `frame` (counted from 1, one more each frame), and says whether
+    /// `before` is of no use: it was just made, the window was resized (which loses what was in it), or a frame went by
+    /// that this didn't take part in.
+    pub fn begin(&mut self, gpu: &mut wgpu::Gpu, frame: u32) -> bool {
+        let resized_before = gpu.fit(&mut self.before)
+        let resized_now = gpu.fit(&mut self.now)
+        resized_before || resized_now || frame != self.frame + 1
+    }
+
+    /// Frame `frame` has made `now`: it's what the next frame has as `before`.
+    pub fn end(&mut self, frame: u32) {
+        mem::swap(&mut self.before, &mut self.now)
+        self.frame = frame
+    }
+}

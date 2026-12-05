@@ -170,6 +170,21 @@ fn scenes() -> List<Scene> {
         own_lights: false,
         speed: 4.0,
     })
+    // Bistro-Demo-Tweaked, a Paris street in metres, its floor at y = 0, converted from the Godot
+    // project by `crates/tools/bistro` (see `download.sh`). From where its player starts, looking
+    // down the street. It has the night's lights of the project, 71 lamps and the glow of its signs,
+    // which are only seen with the sun low or down: the sky's time of day.
+    all.push(Scene {
+        name: string::from("bistro"),
+        group: string::from("Levels"),
+        file: string::from("bistro/Bistro.gltf"),
+        camera: scene::Camera::looking(vec3(-3.0, 1.7, 5.1), vec3(-6.4, 1.9, -4.3)).range(0.05, 400.0),
+        sun: vec3(0.6, 0.8, -0.1),
+        bias: 0.002,
+        glass: List::empty(),
+        own_lights: false,
+        speed: 6.0,
+    })
     // What the glTF-Sample-Assets repository has to show what each PBR property does, a pair or a
     // row of things alike but for it. Which of them are drawn so far is the base colour, the normal
     // map, the cut-outs and the shape; the rest are in the files and not drawn yet.
@@ -609,7 +624,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_INDIRECT=1` and `SOM_OCCLUSION=2` pick the second way of lighting from everywhere else and the third of measuring
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_SPIN=3` turns the camera by itself, `SOM_INDIRECT=1` and `SOM_OCCLUSION=2` pick the second way of lighting from everywhere else and the third of measuring
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
@@ -618,6 +633,12 @@ fn main() {
         if n && n >= 0 && (n as usize) < all.len { wanted = n as usize }
     }
     if io::get_env("SOM_SHADOW_MAP") { rt_frame.show_shadow_map = true }
+    let spin_text: string? = io::get_env("SOM_SPIN")
+    let mut spin: f32 = 0.0
+    if spin_text {
+        let n: i32? = i32::parse(spin_text)
+        if n { spin = n as f32 }
+    }
     let sky_text: string? = io::get_env("SOM_SKY")
     if sky_text {
         let n: i32? = i32::parse(sky_text)
@@ -722,6 +743,13 @@ fn main() {
             toggle_flight = false
             controls.flying = !controls.flying
             if controls.flying { gpu.grab_mouse() } else { gpu.release_mouse() }
+        }
+        // A camera that turns by itself, as the mouse would turn it (`SOM_SPIN`): for looking at what happens as it moves.
+        if spin != 0.0 {
+            let went = flown(frame.camera, controls.heading, vec2(spin, 0.0), vec3(0.0, 0.0, 0.0))
+            frame.camera = went.camera
+            controls.heading = went.heading
+            frame.moved = true
         }
         // Flying moves the camera, and a picture from somewhere else starts the paths again.
         if controls.flying {

@@ -727,8 +727,6 @@ impl Summed {
 /// was summed a little more each frame. And with the camera moved, the albedo isn't carried over, only
 /// the irradiance: the surface's own is as sharp as its texture, and a mix of four would not be.
 pub fn reprojected(history: &gpu::Image<Summed>, last: &gpu::Image<gbuffer::Surface>, from: scene::Camera, here: gbuffer::Surface, p: Vec2i, most: f32, still: bool) -> Summed {
-    let width = last.width as f32
-    let height = last.height as f32
     let mut light = vec4(0.0, 0.0, 0.0, 0.0)
     let mut detail = vec4(0.0, 0.0, 0.0, 0.0)
     let mut shine = vec4(0.0, 0.0, 0.0, 0.0)
@@ -751,27 +749,17 @@ pub fn reprojected(history: &gpu::Image<Summed>, last: &gpu::Image<gbuffer::Surf
         shine = s.shine
         weight = 1.0
     } else {
-        let c = from.project(here.position, width, height)
-        if !(c.z > 0.0 && c.x >= 0.0 && c.y >= 0.0 && c.x < width && c.y < height) { return Summed::zero() }
-        // Pixel centres are at a half; the place is between four of them.
-        let fx = c.x - 0.5
-        let fy = c.y - 0.5
-        let ix = fx.floor()
-        let iy = fy.floor()
-        let ax = fx - ix
-        let ay = fy - iy
-        for dy in 0..2 {
-            for dx in 0..2 {
-                let q = vec2i(ix as i32 + dx, iy as i32 + dy)
-                let w = (if dx == 0 { 1.0 - ax } else { ax }) * (if dy == 0 { 1.0 - ay } else { ay })
-                if w > 0.0 && post::same_surface(last, here, q, c.z) {
-                    let s = history.get(q)
-                    if s.light.w > 0.0 {
-                        light = light + s.light * w
-                        detail = detail + s.detail * w
-                        shine = shine + s.shine * w
-                        weight = weight + w
-                    }
+        // The pixels round where the surface was that are it still, each as much as the place is on it.
+        let there = post::Reprojection::find(last, from, here)
+        for i in 0..4 {
+            let w = there.weights[i]
+            if w > 0.0 {
+                let s = history.get(there.pixels[i])
+                if s.light.w > 0.0 {
+                    light = light + s.light * w
+                    detail = detail + s.detail * w
+                    shine = shine + s.shine * w
+                    weight = weight + w
                 }
             }
         }
