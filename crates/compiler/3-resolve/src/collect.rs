@@ -14,6 +14,13 @@ impl<'a> Resolver<'a> {
         for (index, module) in self.ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             self.modules.by_name.insert(module.name.clone(), index);
         }
+        // A library imported with `extern` is also its own name, `raylib::init_window`, unless
+        // that's the name of a library or a module of the program: they're named first.
+        for (index, module) in self.ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
+            if let Some(plain) = module.name.strip_prefix(som_lang::EXTERN_MODULE_PREFIX) {
+                self.modules.by_name.entry(plain.into()).or_insert(index);
+            }
+        }
         for (index, module) in self.ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             for item in &module.items {
                 let Item::Use(u) = item else { continue };

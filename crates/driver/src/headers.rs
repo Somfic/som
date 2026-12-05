@@ -101,14 +101,16 @@ pub fn import(
         if library.as_deref() == Some(som_lang::GPU_BUILTINS_LIBRARY) {
             continue;
         }
-        let name = module_name(library.as_deref(), header.as_ref().map_or("", |(h, _)| h));
+        let plain = module_name(library.as_deref(), header.as_ref().map_or("", |(h, _)| h));
+        // In a namespace of its own: a library of the program, or a module, can be called the same.
+        let name = format!("{}{plain}", som_lang::EXTERN_MODULE_PREFIX);
 
         let existing = (ast.modules.iter_with_ids()).find(|(_, m)| *m.name == name);
         let target = match existing.map(|(id, _)| id) {
             Some(existing) => existing,
             None => {
                 created.push(name.clone());
-                let imported = ast.add_module(name.as_str(), PathBuf::from(format!("<{name}>")));
+                let imported = ast.add_module(name.as_str(), PathBuf::from(format!("<{plain}>")));
                 ast.modules[imported].unit = ast.modules[module].unit.clone();
                 imported
             }
@@ -118,10 +120,12 @@ pub fn import(
         }
         if use_module && let Some(span) = span {
             let path = SomPath {
-                segments: vec![Ident {
-                    name: name.as_str().into(),
-                    span,
-                }],
+                segments: (name.split("::"))
+                    .map(|part| Ident {
+                        name: part.into(),
+                        span: span.clone(),
+                    })
+                    .collect(),
             };
             ast.modules[module].items.push(Item::Use(Use {
                 path,
@@ -169,7 +173,10 @@ struct HeaderImport<'a> {
 impl HeaderImport<'_> {
     /// Parses the header's declarations, as som, into `module`.
     fn into_module(self, ast: &mut Ast, module: som_ast::ModuleId, errors: &mut Vec<LoadError>) {
-        let (text, path) = match self.import(&ast.modules[module].name) {
+        // Cached under the library's own name, not the `extern::` it's called in the program.
+        let module_name = ast.modules[module].name.clone();
+        let plain = module_name.strip_prefix(som_lang::EXTERN_MODULE_PREFIX).unwrap_or(&module_name);
+        let (text, path) = match self.import(plain) {
             Ok(loaded) => loaded,
             Err(error) => {
                 errors.push(error);

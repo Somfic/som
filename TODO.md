@@ -525,8 +525,10 @@ folder, against `target/debug/som` built from the working tree that day.
   "numbers convert with `as`, and so do types with a `Cast` or a `From`". The way is
   `(raw as *P).at(0)`, which `libs/wgpu` uses; the error should suggest it. It matters for C:
   everything a C function returns by pointer is a `*` (see the importer items below).
-- [ ] **A library and an `extern` of the same name shadow each other, and the error blames the
-  wrong thing.**
+- [x] **A library and an `extern` of the same name shadow each other, and the error blames the
+  wrong thing.** Fixed: an `extern` library's module is `extern::tiny` inside the program (`som_lang::EXTERN_MODULE_PREFIX`), so
+  it can't be the name of a library or a module; `tiny::init` still names it where nothing else is
+  `tiny`. Tests: `crates/driver/tests/libraries.rs`. What it was:
   ```som
   use tiny from "tiny"                  // tiny/tiny.som: pub fn hello() -> i32
   use extern "tiny" from "tiny.h"       // libtiny.a
@@ -534,7 +536,8 @@ folder, against `target/debug/som` built from the working tree that day.
   ```
   `example/cui` hit it as `use cui from "../../libs/cui"` + `use extern "cui"`: "cannot find
   function `cui::Ui::new`, not found in this scope". Report the clash where the second
-  `use` is, or keep them apart. (Worked round by naming the library `host`.)
+  `use` is, or keep them apart. (Worked round by naming the library `host`; the demo and sponza
+  say `use cui from` again.)
 - [ ] **A continuation line that starts with a binary operator is a new statement.**
   ```som
   let b = a.min(1.0)
@@ -648,7 +651,10 @@ they may come from that.
 - [ ] **A second `use extern "x" from "other.h"` for the same library is silently ignored.** Two
   headers of one library can't both be imported; the first wins and the second's items are "not
   found". (An app and a library importing the same library name share one import too, so the
-  app's header choice decides what the library sees.)
+  app's header choice decides what the library sees.) Still so after the namespace change, which
+  only stopped it clashing with libraries: it needs the headers' declarations merged, without
+  the ones one includes of the other twice, or an error saying so. `libs/cui` still has its
+  `#include "cui_host.h"` appended to the vendored `cui.h` because of this and the one above.
 - [ ] **A bare `as *` at the end of a line takes the next line's first word as its type.**
   ```som
   speed.spark = &frame.times[0] as *
@@ -657,9 +663,47 @@ they may come from that.
   Found in `example/sponza`'s panel. `as *f32` is "expected `*`, found `*f32`" for a field that
   is the untyped `*`, so the only way is `(&x as *)`. The untyped `*` could end a type only where
   nothing that can start one follows on the same line, or a `*` with no type could be refused.
-- [ ] **A library whose `extern` block has the name the program gives the library: "module `image`
-  uses itself".** `libs/image` had `use extern "image" from "stb_image.h"`; a program writing
+- [x] **A library whose `extern` block has the name the program gives the library: "module `image`
+  uses itself".** Fixed with the one above: the extern's lookup by name found the library's own
+  module, and `loaded` (which seeded the headers already imported) held library names too, so an
+  extern named like a loaded library never had its header read. `libs/image` had `use extern "image" from "stb_image.h"`; a program writing
   `use image from "../../libs/image"` got "this completes a cycle" pointing at the extern line. The
   same clash as the one above (a program importing a library and an extern of one name), now with
   the program naming only the library. Worked round by naming the C library `stb_image`
   (`libstb_image.a`). A library's imports shouldn't be in the program's names at all.
+
+### Found writing libs/json (2026-12-05, by a subagent)
+
+- [ ] **A function whose tail `if`/`else` branches each end in `List::push` fails the contract prover.**
+  ```som
+  fn a(out: &mut List<u8>, code: u32) {
+      if code < 0x80 { out.push(1) } else { out.push(1) }
+  }   // `.len <= .mem.capacity` isn't known to hold where this ends
+  ```
+  A lone `if`, or an `if`/`else` followed by a bare `return`, passes. Worked round with an early
+  `return` after each branch (`push_utf8`).
+- [ ] **A function taking an owned `key: string` and forwarding `&key` to one that returns a reference
+  is rejected:** `pub fn get(&self, key: string) -> &Value? = self.get(&key)` is "reference to
+  `key` outlives it": the borrow checker assumes the result may borrow from `key`, though only
+  `self` is in its signature's output. Worked round with a private function giving an index.
+- [ ] **A reference to a temporary can't be returned, so there's no empty `&[T]`:** `_ => &[]` is
+  "temporary value dropped while still borrowed", and so is `&CONST` of an empty `@const` array.
+  `items()` and `members()` give `&[T]?` instead.
+- [ ] **A string literal isn't accepted where `&string` is,** so callers write `parse(&"[1]")`; the hint
+  says to add the `&`. A literal could borrow, as `"…"` is a constant.
+- [ ] **Methods can't be chained on an optional:** `m.get("a").get("b")` and `x.at(0).as_f64()` are
+  "might be `none`", which is why `libs/json` has `get_f64`, `get_usize` … beside `get`. An
+  `?.`-like chain, or `else` in the middle of one, would do.
+- [ ] **`assert` proves nothing to the prover:** after `assert(v.len == 4)`, `v[3]` is still "possibly out
+  of bounds". `assert(v.len == 4 && v[3] == x)` works by short circuit. An `assert` of a condition
+  could be a fact afterwards, as the `if … { return }` it stands for is.
+- [ ] **A `_ =>` arm before the `fail …` arms in a `match` makes them "never reached",** since `_`
+  also matches failures; `_` has to be last.
+- [ ] **Every `{` and `}` in a string literal has to be doubled,** which JSON text is full of; the
+  tests write `'` for `"` and convert. A raw string literal form would help (a multi-line one
+  works, and so does `\u{e9}`).
+- [ ] **The `@quoted(…)` suggestion on every pure call with constant arguments** makes `som test`'s
+  output very noisy; it can't be taken for a call with an interpolated `{i}`, which is an error
+  ("a constant's value has to be known while compiling").
+- [ ] **`string::from(*s)` where `s: &string` picks `from(cstr)`** and says "C can't take a `string`".
+  `Share::share(s)` is how a borrowed string is copied, which isn't written anywhere near.

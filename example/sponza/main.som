@@ -6,7 +6,7 @@ use wgpu from "../../libs/wgpu"
 use gbuffer from "../../libs/gbuffer"
 use post from "../../libs/post"
 use pipeline from "../../libs/pipeline"
-use host from "../../libs/cui"
+use cui from "../../libs/cui"
 use extern "cui" from "cui/cui.h"
 
 // Scenes drawn the way a game would: what each pixel sees, its position, which way it faces and
@@ -681,7 +681,7 @@ struct Asked {
 /// then what's shown, which scene, how many bounces, and whether the paths are denoised, each a
 /// control that does what its key does. Changes `frame` where it's asked to; the rest it gives
 /// back.
-fn panel(ui: &mut host::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut Frame, ms: f32, rows: &List<pipeline::Row>) -> Asked {
+fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut Frame, ms: f32, rows: &List<pipeline::Row>) -> Asked {
     let ctx = ui.ctx
     let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false }
 
@@ -884,7 +884,7 @@ fn main() {
 
     let mut painter = wgpu::Painter::new(&mut gpu)
     // The dev panel, and whether its button asked for the mouse to be given to the camera.
-    let mut ui = host::Ui::themed(&mut gpu, CuiThemeMode::Dark)
+    let mut ui = cui::Ui::themed(&mut gpu, CuiThemeMode::Dark)
     let mut toggle_flight = false
     // How long a frame takes, averaged over half a second so the number can be read.
     let mut counted_from = gpu.time()

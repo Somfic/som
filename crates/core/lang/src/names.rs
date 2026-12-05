@@ -15,6 +15,11 @@ pub const BUILD_DIR: &str = ".build";
 pub const IMPORTS_DIR: &str = "imports";
 /// The C library, which `extern "c";` also `use`s.
 pub const LIBC_MODULE: &str = "som::c";
+
+/// What the module of a library imported with `extern` is named after: `extern::raylib`, so that no
+/// library or module of the program, `use raylib from "…"`, is the same name, all of them being in
+/// one list. `raylib::init_window` still names it, where nothing else is `raylib`.
+pub const EXTERN_MODULE_PREFIX: &str = "extern::";
 /// The `extern "wgsl"` blocks declaring WGSL's built-in functions, which only the GPU has:
 /// not a library to link.
 pub const GPU_BUILTINS_LIBRARY: &str = "wgsl";

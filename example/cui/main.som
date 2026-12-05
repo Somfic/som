@@ -1,6 +1,6 @@
 use som::io
 use som::mem
-use host from "../../libs/cui"
+use cui from "../../libs/cui"
 use wgpu from "../../libs/wgpu"
 use extern "cui" from "cui/cui.h"
 
@@ -113,7 +113,7 @@ use extern "cui" from "cui/cui.h"
 fn main() {
     let mut gpu = wgpu::Gpu::open("cui", 900, 600)
     let dark = io::get_env("CUI_DARK")
-    let mut ui = host::Ui::themed(&mut gpu, if dark { CuiThemeMode::Dark } else { CuiThemeMode::Light })
+    let mut ui = cui::Ui::themed(&mut gpu, if dark { CuiThemeMode::Dark } else { CuiThemeMode::Light })
     // Our own font and colours: `CUI_FONT=file.ttf`, `CUI_PALETTE=1`.
     let font: string? = io::get_env("CUI_FONT")
     if font {
