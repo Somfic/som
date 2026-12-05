@@ -1,0 +1,293 @@
+// The slot that says how much of the sky each pixel keeps: `frame.occlusion`, in `x`, from 0 (shut in) to 1 (open
+// to all of it). Every alternative gives the model's own occlusion pictures their say too, multiplied in last, so a
+// pixel keeps what both agree on. The two that measure it take a few samples a pixel and blur them over pixels of the
+// same surface (`occlusion_blurred`), which is cheaper than many samples and as good once it's blurred.
+
+/// How many rays a pixel of the ray traced occlusion sends, and how many slices and steps along each side of a
+/// slice a pixel of GTAO looks at.
+@const OCCLUSION_RAYS: u32 = 16
+@const GTAO_SLICES: u32 = 3
+@const GTAO_STEPS: u32 = 8
+
+/// How far, as a share of how big the model is across, GTAO looks for something in the way, and the least and
+/// most pixels that is.
+@const GTAO_REACH: f32 = 0.025
+@const GTAO_LEAST_PIXELS: f32 = 3.0
+@const GTAO_MOST_PIXELS: f32 = 96.0
+
+/// How far a blurred pixel looks round it, in pixels each way.
+@const BLUR_REACH: i32 = 4
+
+/// A model's identity, by what no other model has the same of: how many triangles and parts, and how far across it
+/// goes. What a pass that keeps something of the model goes by to know it's another.
+mod struct Fingerprint {
+    pub triangles: usize,
+    pub parts: usize,
+    pub low: Vec3,
+    pub high: Vec3,
+}
+
+impl Fingerprint {
+    mod fn of(model: &scene::Model) -> Fingerprint = Fingerprint { triangles: model.triangles, parts: model.parts, low: model.low, high: model.high };
+
+    mod fn is(&self, other: &Fingerprint) -> bool {
+        self.triangles == other.triangles && self.parts == other.parts && self.low.x == other.low.x && self.low.y == other.low.y
+            && self.low.z == other.low.z && self.high.x == other.high.x && self.high.y == other.high.y && self.high.z == other.high.z
+    }
+}
+
+/// Which way a surface faces, as the camera at `eye` sees it: the way it's drawn, turned round if it's seen from behind.
+fn facing(g: gbuffer::Surface, eye: Vec3) -> Vec3 {
+    let away = g.position - eye
+    let normal = g.normal().normalized
+    if normal.dot(away) > 0.0 { -normal } else { normal }
+}
+
+/// The occlusion, blurred: the average of `raw`'s `x` over the pixels round `p` that are the same surface (facing the
+/// same way and no further from the camera than their distance from each other lets), times what the model's own
+/// occlusion picture says of `p`. Nothing is drawn where the sky is: 1.
+fn occlusion_blurred(raw: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, eye: Vec3, p: Vec2i, width: i32, height: i32) -> Vec4 {
+    let here = surfaces.get(p)
+    if here.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+    let n = facing(here, eye)
+    let depth = (here.position - eye).length
+    let mut total = 0.0
+    let mut weight = 0.0
+    for dy in -BLUR_REACH..BLUR_REACH + 1 {
+        for dx in -BLUR_REACH..BLUR_REACH + 1 {
+            let q = vec2i((p.x + dx).clamp(0, width - 1), (p.y + dy).clamp(0, height - 1))
+            let there = surfaces.get(q)
+            if there.part != 0 {
+                let alike = facing(there, eye).dot(n).max(0.0).pow(8.0)
+                // How far off the surface the other pixel is, not how far along it: a surface seen at a slant has pixels far
+                // apart that are still on it.
+                let off = n.dot(there.position - here.position).abs() / depth
+                let near = (1.0 - off * 100.0).max(0.0)
+                let w = alike * near
+                total += raw.get(q).x * w
+                weight += w
+            }
+        }
+    }
+    let kept = if weight > 0.0 { total / weight } else { raw.get(p).x }
+    let own = kept * here.occlusion()
+    vec4(own, own, own, 1.0)
+}
+
+/// The share of the sky that `g` can see, from `OCCLUSION_RAYS` rays over the hemisphere it faces, picked to be as
+/// many as it faces each way, a different set for each pixel: the share that get away.
+fn traced_occlusion(g: gbuffer::Surface, scene: &ray::Traced, eye: Vec3, lift: f32, p: Vec2i) -> Vec4 {
+    if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+    let away = g.position - eye
+    let mut normal = g.normal().normalized
+    let mut shading = g.shading_normal()
+    if normal.dot(away) > 0.0 {
+        normal = -normal
+        shading = -shading
+    }
+    let helper = if shading.y.abs() < 0.999 { vec3(0.0, 1.0, 0.0) } else { vec3(1.0, 0.0, 0.0) }
+    let tx = helper.cross(shading).normalized
+    let ty = shading.cross(tx)
+    let origin = g.position + normal * (lift + 0.0005 * away.length)
+    let mut rng = Random::new(p.x as u32, p.y as u32, 0)
+    let mut open: f32 = 0.0
+    for i in 0..OCCLUSION_RAYS {
+        let u = (i as f32 + rng.next()) / OCCLUSION_RAYS as f32
+        let around = 2.0 * f32::PI * rng.next()
+        let r = u.sqrt()
+        let dir = tx * (r * around.cos()) + ty * (r * around.sin()) + shading * (1.0 - u).sqrt()
+        if dir.dot(normal) > 0.01 && !scene.blocked(ray::Ray::new(origin, dir)) { open += 1.0 }
+    }
+    let share = open / OCCLUSION_RAYS as f32
+    vec4(share, share, share, 1.0)
+}
+
+/// What a kernel that traces rays is given besides images: a struct of handles alone, as a kernel captures.
+pub struct Traced {
+    pub scene: ray::Traced,
+}
+
+/// Occlusion by ray: sky visibility measured. The model's triangles are put on the GPU when this is first picked, and
+/// again if the model is another.
+mod struct TracedOcclusion {
+    trace: wgpu::Kernel<Vec4>,
+    blur: wgpu::Kernel<Vec4>,
+    raw: gpu::Image<Vec4>,
+    held: Traced,
+    uploaded: Fingerprint,
+}
+
+impl TracedOcclusion {
+    mod fn new(gpu: &mut wgpu::Gpu) -> TracedOcclusion {
+        TracedOcclusion {
+            trace: wgpu::Kernel::empty(),
+            blur: wgpu::Kernel::empty(),
+            raw: gpu.image(1, 1),
+            held: Traced { scene: gpu.upload(&ray::Scene::empty()) },
+            uploaded: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
+        }
+    }
+}
+
+impl pipeline::Pass<Frame> for TracedOcclusion {
+    fn name(&self) -> string = string::from("occlusion: ray traced")
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(OCCLUSION, OCCLUSION_TRACED)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let model = frame.model.at(0)
+        let now = Fingerprint::of(model)
+        if !self.uploaded.is(&now) {
+            self.held.scene = gpu.upload(&model.scene)
+            self.uploaded = now
+        }
+        gpu.fit(&mut self.raw)
+        let held = &self.held
+        let surfaces = &frame.surfaces
+        let eye = frame.camera.eye
+        let lift = (model.high - model.low).length * 0.00001
+        self.trace.fill(gpu, &mut self.raw, (p) => traced_occlusion(surfaces.get(p), &held.scene, eye, lift, p))
+        let raw = &self.raw
+        let width = frame.surfaces.width as i32
+        let height = frame.surfaces.height as i32
+        self.blur.fill(gpu, &mut frame.occlusion, (p) => occlusion_blurred(&*raw, &*surfaces, eye, p, width, height))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.trace.time_ms(gpu) + self.blur.time_ms(gpu)
+}
+
+// ---- Ground truth ambient occlusion, from the G-buffer alone.
+
+/// What a slice of GTAO adds up to: how much of the half circle round the normal's way, in a plane that holds the
+/// way to the eye, is open, weighted by the cosine to the normal, between the horizons `c0` and `c1` are the cosines
+/// of, to the way to the eye. `n_angle` is the normal's angle from the eye, in that plane, and `cos_n` its cosine
+/// (Jimenez et al., "Practical Real-Time Strategies for Accurate Indirect Occlusion").
+mod fn slice_arc(n_angle: f32, cos_n: f32, c0: f32, c1: f32) -> f32 {
+    let half = f32::PI * 0.5
+    let low = n_angle + (-c0.clamp(-1.0, 1.0).acos() - n_angle).max(-half)
+    let high = n_angle + (c1.clamp(-1.0, 1.0).acos() - n_angle).min(half)
+    let s = n_angle.sin()
+    let arc_low = (cos_n + 2.0 * low * s - (2.0 * low - n_angle).cos()) * 0.25
+    let arc_high = (cos_n + 2.0 * high * s - (2.0 * high - n_angle).cos()) * 0.25
+    arc_low + arc_high
+}
+
+/// `v`, a way in the world, as the camera sees it: across, up, and back (the camera looks along -z).
+fn in_view(camera: scene::Camera, v: Vec3) -> Vec3 = vec3(v.dot(camera.right), v.dot(camera.up), -v.dot(camera.forward));
+
+/// How much of the sky `g` can see by GTAO: for each of a few slices through the eye and the pixel, in pixels, the
+/// highest thing in the way along each side of it within `reach` of it, and what that leaves of the half circle open.
+fn ground_truth_occlusion(g: gbuffer::Surface, surfaces: &gpu::Image<gbuffer::Surface>, camera: scene::Camera, reach: f32, p: Vec2i, width: i32, height: i32) -> Vec4 {
+    if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+    let eye = camera.eye
+    let position = in_view(camera, g.position - eye)
+    let to_eye = (-position).normalized
+    let n = in_view(camera, facing(g, eye)).normalized
+    // How many pixels `reach` is here: what's near is big on the screen.
+    let depth = (-position.z).max(0.0001)
+    let pixels = (reach * scene::FOCAL * height as f32 * 0.5 / depth).clamp(GTAO_LEAST_PIXELS, GTAO_MOST_PIXELS)
+    let mut rng = Random::new(p.x as u32, p.y as u32, 1)
+    let turn = rng.next()
+    let along = rng.next()
+    let mut seen = 0.0
+    for slice in 0..GTAO_SLICES {
+        let phi = (slice as f32 + turn) / GTAO_SLICES as f32 * f32::PI
+        // The way across the screen (down is y), and the same in the view's: up is the other way.
+        let step = vec2(phi.cos(), phi.sin())
+        let way = vec3(step.x, -step.y, 0.0)
+        let ortho = way - to_eye * way.dot(to_eye)
+        let axis = way.cross(to_eye).normalized
+        let projected = n - axis * n.dot(axis)
+        let length = projected.length
+        if length > 0.0001 {
+            let cos_n = (projected.dot(to_eye) / length).clamp(-1.0, 1.0)
+            let sign = if projected.dot(ortho) < 0.0 { -1.0 } else { 1.0 }
+            let n_angle = sign * cos_n.acos()
+            // The highest horizon on each side: its cosine to the way to the eye, -1 (open) to begin with.
+            let mut c0: f32 = -1.0
+            let mut c1: f32 = -1.0
+            for side in 0..2 {
+                let direction = if side == 0 { -1.0 } else { 1.0 }
+                for k in 0..GTAO_STEPS {
+                    let reach_at = (k as f32 + along) / GTAO_STEPS as f32
+                    let offset = (reach_at * reach_at + 1.0 / pixels) * pixels * direction
+                    let q = vec2i((p.x as f32 + step.x * offset + 0.5).floor() as i32, (p.y as f32 + step.y * offset + 0.5).floor() as i32)
+                    if q.x >= 0 && q.x < width && q.y >= 0 && q.y < height {
+                        let there = surfaces.get(q)
+                        if there.part != 0 {
+                            let delta = in_view(camera, there.position - eye) - position
+                            let far = delta.length
+                            if far > 0.0001 {
+                                let cos_h = delta.dot(to_eye) / far
+                                // Past the reach, something in the way counts for less, and for nothing at twice it.
+                                let falloff = (2.0 - 2.0 * far / reach).clamp(0.0, 1.0)
+                                let counted = -1.0 + (cos_h + 1.0) * falloff
+                                if side == 0 { c0 = c0.max(counted) } else { c1 = c1.max(counted) }
+                            }
+                        }
+                    }
+                }
+            }
+            seen += length * slice_arc(n_angle, cos_n, c0, c1)
+        } else {
+            seen += 1.0
+        }
+    }
+    let open = (seen / GTAO_SLICES as f32).clamp(0.0, 1.0)
+    vec4(open, open, open, 1.0)
+}
+
+/// Occlusion by GTAO: the G-buffer's positions and normals, and nothing else. What's off the screen or hidden behind
+/// something on it isn't there to be found, so what it gives is what the screen shows of the things near.
+mod struct GroundTruthOcclusion {
+    gtao: wgpu::Kernel<Vec4>,
+    blur: wgpu::Kernel<Vec4>,
+    raw: gpu::Image<Vec4>,
+}
+
+impl GroundTruthOcclusion {
+    mod fn new(gpu: &mut wgpu::Gpu) -> GroundTruthOcclusion {
+        GroundTruthOcclusion { gtao: wgpu::Kernel::empty(), blur: wgpu::Kernel::empty(), raw: gpu.image(1, 1) }
+    }
+}
+
+impl pipeline::Pass<Frame> for GroundTruthOcclusion {
+    fn name(&self) -> string = string::from("occlusion: GTAO")
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(OCCLUSION, OCCLUSION_GTAO)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let model = frame.model.at(0)
+        gpu.fit(&mut self.raw)
+        let surfaces = &frame.surfaces
+        let camera = frame.camera
+        let eye = camera.eye
+        let reach = (model.high - model.low).length * GTAO_REACH
+        let width = frame.surfaces.width as i32
+        let height = frame.surfaces.height as i32
+        self.gtao.fill(gpu, &mut self.raw, (p) => ground_truth_occlusion(surfaces.get(p), &*surfaces, camera, reach, p, width, height))
+        let raw = &self.raw
+        self.blur.fill(gpu, &mut frame.occlusion, (p) => occlusion_blurred(&*raw, &*surfaces, eye, p, width, height))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.gtao.time_ms(gpu) + self.blur.time_ms(gpu)
+}
+
+/// How much of the sky `g` keeps, as the model's own occlusion picture says: in `x`, and 1 where nothing is drawn.
+fn material_occlusion(g: gbuffer::Surface) -> Vec4 {
+    let kept = if g.part == 0 { 1.0 } else { g.occlusion() }
+    vec4(kept, kept, kept, 1.0)
+}
+
+/// Occlusion, from the model's occlusion pictures alone.
+mod struct MaterialOcclusion {
+    kernel: wgpu::Kernel<Vec4>,
+}
+
+impl MaterialOcclusion {
+    mod fn new() -> MaterialOcclusion = MaterialOcclusion { kernel: wgpu::Kernel::empty() };
+}
+
+impl pipeline::Pass<Frame> for MaterialOcclusion {
+    fn name(&self) -> string = string::from("occlusion: material maps")
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(OCCLUSION, OCCLUSION_MATERIAL)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let surfaces = &frame.surfaces
+        self.kernel.fill(gpu, &mut frame.occlusion, (p) => material_occlusion(surfaces.get(p)))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}

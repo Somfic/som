@@ -884,3 +884,10 @@ aliasing mistake, not an ordering one, so typestate wouldn't catch it; the borro
   shared while the uniform lives, and drawing to it, which needs it `&mut`, is an error.
 - Not typestate with enum parameters (`contracts.md`): the aliasing goes through copies of the id, which a state in
   the type doesn't see.
+- The ray traced occlusion uploads the model's triangles to the GPU itself (`gpu.upload(&model.scene)`, again when the
+  model's fingerprint changes), so a scene shown by the path tracer too is on the GPU twice. `Model` could hold its one
+  `ray::Traced` and the path tracer and this pass borrow it.
+- Ray traced occlusion is noisy with few rays and is only blurred (16 rays, 9 by 9): it has no history, so it shimmers a
+  little when the camera moves. Temporal accumulation (as the path tracer's) would let it use fewer rays.
+- `let mut x = 0.0` is an `f64` unless something makes it an `f32`; in a shader that is "the GPU has no `f64`", which
+  names the variable. Fine, but a literal that is only ever added to an `f32` could simply be one.

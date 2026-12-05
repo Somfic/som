@@ -31,6 +31,7 @@
 //!   surface keeps of it, matte and shine (the pass reads `frame.occlusion` to darken it).
 
 use som::gpu
+use som::gpu::ray
 use som::mem
 use wgpu from "../wgpu"
 use scene from "../scene"
@@ -50,14 +51,16 @@ pub @const OCCLUSION: usize = 0
 pub @const INDIRECT: usize = 1
 pub @const SLOTS: usize = 2
 
-/// Occlusion: only what the model's own occlusion pictures say.
+/// Occlusion: only what the model's own occlusion pictures say; the sky's visibility measured with rays (`occlusion.som`); or
+/// estimated from the G-buffer by GTAO.
 pub @const OCCLUSION_MATERIAL: usize = 0
+pub @const OCCLUSION_TRACED: usize = 1
+pub @const OCCLUSION_GTAO: usize = 2
 
-/// Indirect: the sky as a flat gradient, up to ground, the surface's colour times it.
-pub @const INDIRECT_FLAT: usize = 0
-
-/// Indirect: the sky as an environment (`environment.som`): its irradiance for a matte surface, its filtered reflection for a shine.
-pub @const INDIRECT_ENVIRONMENT: usize = 1
+/// Indirect: the sky as an environment (`environment.som`): its irradiance for a matte surface, its filtered reflection for a
+/// shine; or none at all.
+pub @const INDIRECT_ENVIRONMENT: usize = 0
+pub @const INDIRECT_NONE: usize = 1
 
 /// What the window shows: the picture, or one of what a slot made.
 pub @const SHOW_PICTURE: i32 = 0
@@ -150,10 +153,12 @@ impl Frame {
         let mut slots: List<Slot> = List::empty()
         let mut occlusion: List<string> = List::empty()
         occlusion.push(string::from("material maps"))
+        occlusion.push(string::from("ray traced"))
+        occlusion.push(string::from("GTAO"))
         slots.push(Slot { name: string::from("Occlusion"), options: occlusion })
         let mut indirect: List<string> = List::empty()
-        indirect.push(string::from("flat sky"))
         indirect.push(string::from("environment"))
+        indirect.push(string::from("none"))
         slots.push(Slot { name: string::from("Indirect light"), options: indirect })
         slots
     }
@@ -174,8 +179,10 @@ impl Frame {
         passes.add(ShadowMap::new(gpu))
         passes.add(Raster::new())
         passes.add(MaterialOcclusion::new())
-        passes.add(FlatSky::new())
+        passes.add(TracedOcclusion::new(gpu))
+        passes.add(GroundTruthOcclusion::new(gpu))
         passes.add(EnvironmentLight::new(gpu))
+        passes.add(NoIndirect::new())
         passes.add(Direct::new(gpu))
         passes.add(ShadowPicture::new(gpu))
         passes.add(Combine::new())

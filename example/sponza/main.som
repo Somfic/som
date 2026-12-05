@@ -609,7 +609,8 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_INDIRECT=1` picks the second way of lighting from everywhere else, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_INDIRECT=1` and `SOM_OCCLUSION=2` pick the second way of lighting from everywhere else and the third of measuring
+    // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
     if scene_text {
@@ -626,6 +627,11 @@ fn main() {
     if hour_text {
         let n: i32? = i32::parse(hour_text)
         if n { controls.hour = n as f32 }
+    }
+    let occlusion_text: string? = io::get_env("SOM_OCCLUSION")
+    if occlusion_text {
+        let n: i32? = i32::parse(occlusion_text)
+        if n && n >= 0 { rt_frame.picks[realtime::OCCLUSION] = n as usize }
     }
     let indirect_text: string? = io::get_env("SOM_INDIRECT")
     if indirect_text {

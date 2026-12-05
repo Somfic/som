@@ -27,8 +27,8 @@ particular technique; a technique is wired to a *contract*, the image or texture
 |---|---|---|
 | shadows | a `DepthMap` the sun's light is compared with | one map (done), cascades |
 | G-buffer | `Image<Surface>`: what each pixel sees | the rasteriser (done) |
-| occlusion | `Image<f32>`: how much of the sky each pixel keeps, 0 to 1 | none, material maps only, GTAO, ray-traced |
-| indirect | `Image<Vec4>`: the light each pixel gets from everywhere else, already times what the surface keeps of it (matte and shine) | flat sky (the old ambient), IBL, baked probes, dynamic probes, lightmaps, reflective shadow maps |
+| occlusion | `Image<Vec4>`, `x`: how much of the sky each pixel keeps, 0 to 1 | material maps only (done), ray traced (done), GTAO (done) |
+| indirect | `Image<Vec4>`: the light each pixel gets from everywhere else, already times what the surface keeps of it (matte and shine) | environment (IBL, done), none (done), baked probes, dynamic probes, lightmaps, reflective shadow maps |
 | reflections | `Image<Vec4>`, added to the indirect shine | none, reflection probes, SSR |
 | direct | a `Target`: the lights' own light, shadowed, and what the surface gives out | forward (done) |
 | combine | `Image<Vec4>` the exposure and the display read: direct + indirect, over the sky | one |
@@ -54,7 +54,7 @@ said so here.
 | # | Technique | What it gives | Needs | Status |
 |---|---|---|---|---|
 | 1 | Image-based lighting (indirect) | Sky light on diffuse and shine, from an environment | a cube with mips (have), an HDR loader for real skies (not yet) | done; matches the path tracer on a metal sphere |
-| 2 | Ambient occlusion | Corners dark; reflections not glowing in them | a depth and normal prepass, or ray queries | |
+| 2 | Ambient occlusion | Corners dark; reflections not glowing in them | a depth and normal prepass, or ray queries | ray traced and GTAO done; shaded areas darker than the path tracer (no bounce) |
 | 3 | Baked light probes | Bounce light, from the path tracer, for static scenes | probe grid, a bake pass, SH or octahedral storage | |
 | 4 | Dynamic probes (DDGI) | The same, updated each frame | ray queries; the baked grid as the fallback | |
 | 5 | Lightmaps | The best look for static scenes | unique second UVs (read: `uv1`), a bake | |
@@ -157,7 +157,18 @@ spheres, so what the light is made of can be seen.
   and `SHOW_OCCLUSION` as maps. Alternatives so far: occlusion from the material maps, indirect from a flat sky.
 - `pbr::Brdf::environment`: what a surface does to light from everywhere (the split sum, Karis' fit, energy
   compensated, with a clear coat), tested as a furnace. The first thing the IBL alternative is made of.
-- - Skies as a source: gradient and atmosphere with a time of day, shared by the path tracer and real time (above). Tested: a
+- - Occlusion, two measured alternatives next to the model's own maps (`libs/realtime/occlusion.som`), all making `frame.occlusion`
+  and all multiplied by the model's occlusion picture last. **Ray traced**: 16 cosine-weighted rays a pixel from the G-buffer
+  against the model's triangles (unlimited range, so it is sky visibility, not just contact darkening), blurred over pixels
+  of the same surface (distance from the surface's plane, not along it, so a surface seen at a slant still blurs): 4.4 ms on
+  Sponza at 1280 by 720. **GTAO** (Jimenez et al.): 3 slices of 8 steps a side from the G-buffer's positions and normals alone,
+  integrated analytically, the same blur: 3.9 ms, works everywhere, sees only what is on screen and near. They are
+  alternatives, not layers: both estimate the same thing, and multiplying them would count every occluder twice. Seen: the
+  ray traced map shows the hall's real shape (the floor mid grey, under the arcades black); GTAO only creases and contacts
+  (the floor is white). Tested: the GTAO integral (open, shut, 45 degree walls). Not yet: temporal accumulation of the
+  rays, a hybrid that takes GTAO's detail and the rays' reach. With occlusion measured, the shaded parts are darker than the
+  path tracer's, since occlusion removes sky light and nothing puts the bounced sun back: what probes are for.
+- Skies as a source: gradient and atmosphere with a time of day, shared by the path tracer and real time (above). Tested: a
   noon sky is blue away from the sun, a low sun is red and a high one nearly white, no sun and a dark sky below the
   horizon, the sunset sky redder towards the sun, the sun's path, the harmonics against summing the sky for both.
 Image-based lighting, as the second alternative of the indirect slot (`libs/realtime/environment.som`): the sky is
