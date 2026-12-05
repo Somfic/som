@@ -626,6 +626,10 @@ pub struct Material {
     pub params: pbr::Params,
     /// The light it gives out.
     pub emissive: Color<ColorSpace::Linear>,
+    /// How much of it is there, 0 to 1: for a part cut out by a mask, the share of its picture that
+    /// the mask leaves. The rasteriser cuts it out pixel by pixel, which the ray tracer can't, so a
+    /// ray that meets it goes on through it as often as this leaves out.
+    pub coverage: f32,
 }
 
 impl Copy for Material {}
@@ -728,7 +732,7 @@ impl Skin {
 impl Material {
     /// Matte, and of the colour `albedo`.
     fn matte(albedo: Color<ColorSpace::Linear>) -> Material {
-        Material { params: pbr::Params::plain(albedo, 0.0, 1.0), emissive: linear(0.0, 0.0, 0.0) }
+        Material { params: pbr::Params::plain(albedo, 0.0, 1.0), emissive: linear(0.0, 0.0, 0.0), coverage: 1.0 }
     }
 }
 
@@ -900,8 +904,10 @@ fn read_obj(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             }
         }
         let mut mask = white
+        let mut coverage = 1.0
         if material.mask_map != "" {
             mask = gpu.texture_file(folder + material.mask_map) else white
+            coverage = mask_coverage(folder + material.mask_map)
         }
         // Bumps: a normal map if it has one, else heights; one that can't be read isn't there.
         let mut relief = Relief { texture: white, texel: vec2(0.0, 0.0), strength: 0.0, kind: 0.0 }
@@ -921,7 +927,9 @@ fn read_obj(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
         skin.mask = mask
         skin.relief = relief
         skin.tint = material.diffuse
-        looks.push(Look { name: Share::share(&material.name), skin, hit: Material::matte(average * material.diffuse) })
+        let mut hit = Material::matte(average * material.diffuse)
+        hit.coverage = coverage
+        looks.push(Look { name: Share::share(&material.name), skin, hit })
     }
 
     let mut pieces: List<Piece> = List::empty()
@@ -1002,9 +1010,34 @@ fn raw_average(image: &image::Image) -> Vec4 {
     sum / (255.0 * count.max(1) as f32)
 }
 
+/// A mask on the GPU and how much of its picture it leaves.
+struct Cutout {
+    pub texture: gpu::Texture,
+    pub coverage: f32,
+}
+
+/// The share of `image`'s pixels whose `channel` (0 red to 3 alpha) is at least `cutoff`.
+mod fn opaque_share(image: &image::Image, channel: usize, cutoff: f32) -> f32 {
+    let count = (image.width * image.height) as usize
+    let bytes = image.bytes()
+    let mut kept: usize = 0
+    for i in 0..count {
+        let level = bytes.get(i * 4 + channel) else break
+        if level as f32 / 255.0 >= cutoff { kept += 1 }
+    }
+    kept as f32 / count.max(1) as f32
+}
+
+/// How much of the picture in the file `path` a mask leaves, by its red: all of it, if it can't be
+/// read.
+fn mask_coverage(path: string) -> f32 {
+    let picture = image::Image::load(path) else return 1.0
+    opaque_share(&picture, 0, 0.5)
+}
+
 /// The alpha of texture `texture`'s picture as a mask, red 0.5 where the alpha is `cutoff`: what
 /// the fragment shader keeps above that.
-fn cutout(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, texture: usize, cutoff: f32) -> gpu::Texture? {
+fn cutout(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, texture: usize, cutoff: f32) -> Cutout? {
     let entry = doc.textures.get(texture) else return none
     let source = entry.source else return none
     let image = doc.image(source) else return none
@@ -1017,7 +1050,7 @@ fn cutout(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, texture: usize, cutoff: f32) ->
         pixels.push(level | (level << 8) | (level << 16) | (255 << 24))
     }
     let mask = image::Image::from_rgba8(image.width, image.height, pixels.as_slice())
-    gpu.texture_of(&mask)
+    Cutout { texture: gpu.texture_of(&mask), coverage: opaque_share(&image, 3, cutoff) }
 }
 
 /// The pieces of the glTF file at `path`, its default scene's meshes placed where their nodes put
@@ -1036,6 +1069,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
     for material in &doc.materials {
         let mut skin = Skin::plain(white)
         let mut average = linear(1.0, 1.0, 1.0)
+        let mut coverage = 1.0
         let base = material.base_color_texture
         if base {
             let got = kept_picture(gpu, &doc, &mut kept, base.index)
@@ -1046,7 +1080,11 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
                 average = got.average
             }
             if material.alpha_mode == AlphaMode::Mask {
-                skin.mask = cutout(gpu, &doc, base.index, material.alpha_cutoff) else white
+                let cut = cutout(gpu, &doc, base.index, material.alpha_cutoff)
+                if cut {
+                    skin.mask = cut.texture
+                    coverage = cut.coverage
+                }
             }
         }
         let bumps = material.normal_texture
@@ -1177,7 +1215,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
         looks.push(Look {
             name: Share::share(&material.name),
             skin,
-            hit: Material { params, emissive },
+            hit: Material { params, emissive, coverage },
         })
     }
     looks.push(Look { name: string::from(""), skin: Skin::plain(white), hit: Material::matte(linear(1.0, 1.0, 1.0)) })

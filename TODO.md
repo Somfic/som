@@ -798,3 +798,10 @@ they may come from that.
 - [ ] **A draw now binds 17 textures,** over WebGPU's default of 16 per stage. The native build asks the
   adapter for its own limit (`wgpu.som`, `@if !WEB`); the web build doesn't, so the sponza example
   can't run in a browser until the G-buffer's pictures are merged (several are one channel).
+
+- [ ] **Shadows and bounces see a cut-out part by its coverage, not texel by texel:** the ray library
+  (`std/gpu/ray`) has no alpha test, and with ray queries a hit can only be confirmed or skipped from
+  inside the traversal, which needs the shader backend to emit the candidate loop with a callback
+  (and the part's picture and uvs in the scene). The sponza example makes a ray go on through a part
+  at random as often as its mask leaves it out (`gbuffer::Material::coverage`), which is right on
+  average (a plant lets as much light through) but has no leaf-shaped shadows.

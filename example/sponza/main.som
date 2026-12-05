@@ -330,6 +330,22 @@ fn towards_sun(rng: &mut Random, sun_at: Vec3) -> Vec3 {
     (sun + right * (out * angle.cos()) + up * (out * angle.sin())).normalized
 }
 
+/// Whether `ray` gets as far as it goes: nothing solid is in the way. A part cut out by a mask is
+/// as solid as its `coverage` says, picked at random each time (so a few leaves shade as much as the
+/// share of the light they take, and a hole is only found by luck), and the ray goes on past where
+/// it passes. Each starts `bias` off, and more the further that is.
+fn open(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, ray: ray::Ray, bias: f32, rng: &mut Random) -> bool {
+    if !scene.blocked(ray) { return true }
+    let mut on = ray
+    for _ in 0..8 {
+        let hit = scene.trace(on) else return true
+        let met = materials.clamped(hit.tag as usize)
+        if met.coverage >= 1.0 || rng.next() < met.coverage { return false }
+        on.near = hit.t + bias + 0.0005 * hit.t
+    }
+    false
+}
+
 /// What a path brings back: by the matte, which the surface's colour is taken out of (that's what
 /// the paths' sums average and filter), and by the shine, which it isn't.
 struct Paths {
@@ -378,19 +394,20 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
     let mut inside = false
     let mut medium = pbr::Medium::of(params)
     let mut channel: i32 = -1
-    // Where the ray goes on from and which way. A bounce is a surface met; a scatter inside a solid
-    // isn't one, and has a count of its own, as a dense medium turns a path a great many times.
+    // Where the ray goes on from and which way, and whether it's already in flight there: through a
+    // gap in a cut-out part, or after a scatter. A bounce is a surface met, which neither is; each
+    // has a count of its own, as a dense medium turns a path a great many times.
     let mut origin = at
     let mut dir = shading
-    let mut scattered_here = false
+    let mut in_flight = false
     let mut bounce: i32 = 0
     let mut steps: i32 = 0
     while bounce < bounces && steps < MOST_STEPS {
         steps += 1
-        if !scattered_here {
+        if !in_flight {
             let point = at + normal * lift
             let sun = towards_sun(rng, sun_at)
-            if !inside && shading.dot(sun) > 0.0 && !scene.blocked(ray::Ray::new(point, sun)) {
+            if !inside && shading.dot(sun) > 0.0 && open(scene, materials, ray::Ray::new(point, sun), bias, rng) {
                 let lit = brdf.lit_by(shading, to_eye, sun)
                 if bounce == 0 {
                     diffuse += lit.matte * SUN_LIGHT
@@ -420,11 +437,18 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
             origin = if next.through { at - normal * lift } else { point }
             dir = next.dir
         }
-        scattered_here = false
+        in_flight = false
         let r = ray::Ray::new(origin, dir)
         let hit = scene.trace(r) else {
             if shiny { shine += through * SKY } else { diffuse += through * SKY }
             break
+        }
+        // A part cut out by a mask has gaps the ray goes on through, as often as it's left out.
+        let met = materials.clamped(hit.tag as usize)
+        if met.coverage < 1.0 && rng.next() >= met.coverage {
+            origin = r.at(hit.t) + dir * (bias + 0.0005 * hit.t)
+            in_flight = true
+            continue
         }
         if inside {
             if medium.scatters {
@@ -434,7 +458,7 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
                     through *= medium.scattered(flown)
                     origin = r.at(flown)
                     dir = medium.turn(dir, rng)
-                    scattered_here = true
+                    in_flight = true
                     continue
                 }
                 through *= medium.passed(hit.t)
