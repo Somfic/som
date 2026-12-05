@@ -301,7 +301,10 @@ impl Translator<'_> {
 
     /// A `ty` read from byte `byte` on of the item at word `at` of buffer pointer `b`.
     fn read_words(&mut self, ty: TypeId, b: &str, byte: u32) -> Result<String, NoGpu> {
-        let word = format!("{b}[at + {}u]", byte / 4);
+        let word = match self.reading_wide {
+            true => format!("w{}.{}", byte / 16, ["x", "y", "z", "w"][(byte / 4 % 4) as usize]),
+            false => format!("{b}[at + {}u]", byte / 4),
+        };
         if let Some(scalar) = self.scalar(ty)? {
             return Ok(match scalar {
                 Scalar::Float => format!("bitcast<f32>({word})"),
@@ -446,12 +449,23 @@ impl Translator<'_> {
         if let Some(name) = self.loads.get(buffer) {
             return Ok(name.clone());
         }
-        self.words(ty)?;
+        let words = self.words(ty)?;
         let native = self.ty(ty)?;
-        let value = self.read_words(ty, buffer, 0)?;
+        // A wide buffer's item: its 16-byte parts loaded first, each whole, then taken apart.
+        let wide = self.wide.contains(buffer);
+        let mut parts = String::new();
+        if wide {
+            for j in 0..words / 4 {
+                parts.push_str(&format!("    let w{j} = {buffer}[at + {j}u];\n"));
+            }
+        }
+        self.reading_wide = wide;
+        let value = self.read_words(ty, buffer, 0);
+        self.reading_wide = false;
+        let value = value?;
         let name = self.unique(format!("som_load_{}", ident(buffer)));
         let prototype = format!("fn {name}(at: u32) -> {native}");
-        let definition = format!("{prototype} {{\n    return {value};\n}}\n");
+        let definition = format!("{prototype} {{\n{parts}    return {value};\n}}\n");
         self.functions.push((prototype, definition));
         self.loads.insert(buffer.to_string(), name.clone());
         Ok(name)
@@ -565,8 +579,15 @@ impl Translator<'_> {
         index: &str,
     ) -> Result<String, NoGpu> {
         let load = self.load(ty, buffer)?;
+        let units = self.units(ty, buffer)?;
+        Ok(format!("{load}({index} * {units}u)"))
+    }
+
+    /// How many of `buffer`'s array elements an item of it, a `ty`, takes: its words, or for a
+    /// wide buffer its 16-byte parts.
+    pub(crate) fn units(&mut self, ty: TypeId, buffer: &str) -> Result<u32, NoGpu> {
         let words = self.words(ty)?;
-        Ok(format!("{load}({index} * {words}u)"))
+        Ok(if self.wide.contains(buffer) { words / 4 } else { words })
     }
 }
 

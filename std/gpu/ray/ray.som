@@ -145,6 +145,17 @@ impl Bounds {
         if enter <= leave { enter } else { none }
     }
 
+    /// `entered`, with `scaled` the ray's origin times `inverse`, worked out once for a walk:
+    /// each side then takes a multiply and a subtract, which the GPU does as one (a fused
+    /// multiply-add), not a subtract and then a multiply.
+    pub fn entered_scaled(&self, ray: Ray, inverse: Vec3, scaled: Vec3, far: f32) -> f32? {
+        let a = .low * inverse - scaled;
+        let b = .high * inverse - scaled;
+        let enter = a.min(b).max_component().max(ray.near);
+        let leave = a.max(b).min_component().min(far);
+        if enter <= leave { enter } else { none }
+    }
+
     /// The box around it once moved by `m`: around its eight corners, moved.
     pub fn moved(&self, m: Mat4) -> Bounds {
         let mut moved = Bounds::empty();
@@ -236,8 +247,8 @@ fn halve(refs: List<Ref>, axis: usize, first: &mut List<Ref>, second: &mut List<
 /// Laid out for the GPU as well: 32 bytes, each part 4.
 pub struct Node {
     pub low: Vec3,
-    /// A leaf's first item, a place in the tree's `order`. A branch's second box, by its
-    /// place in `nodes`: its first is the one after it.
+    /// A leaf's first item, a place in the tree's `order`. A branch's first box, by its
+    /// place in `nodes`: its second is the one after it.
     pub start: u32,
     pub high: Vec3,
     /// How many items a leaf holds: 0 for a branch.
@@ -252,7 +263,7 @@ impl Node {
 }
 
 /// A tree of boxes over items, each item known by its box. The first node is the box around
-/// everything, and each branch's first box comes right after it, so the tree is a list.
+/// everything, and each branch's two boxes sit side by side, so a walk reads both together.
 /// How deep a tree may go, the stack it's walked with, how many items its leaves hold, and
 /// whether an item's box may be split between both sides of a branch.
 struct Shape {
@@ -326,7 +337,8 @@ impl Tree {
         }
         if boxes.len > 0 {
             let mut spare = Spare { splits: if splits { boxes.len * 3 / 10 } else { 0 }, area: around.area };
-            tree.split(refs, Shape { depth, leaf, splits }, 0, &mut spare);
+            tree.nodes.push(Node { low: around.low, start: 0, high: around.high, count: 0 });
+            tree.split(refs, 0, Shape { depth, leaf, splits }, 0, &mut spare);
         }
         tree
     }
@@ -338,15 +350,16 @@ impl Tree {
     }
 
     /// Adds the node for `refs`, `depth` down, and the ones under it.
-    fn split(&mut self, refs: List<Ref>, shape: Shape, depth: usize, spare: &mut Spare) {
+    fn split(&mut self, refs: List<Ref>, at: usize, shape: Shape, depth: usize, spare: &mut Spare) {
         let mut bounds = Bounds::empty();
         let mut middles = Bounds::empty();
         for r in &refs {
             bounds = bounds.join(r.box);
             middles = middles.grow(r.box.centre);
         }
-        let at = .nodes.len;
-        .nodes.push(Node { low: bounds.low, start: .order.len as u32, high: bounds.high, count: refs.len as u32 });
+        let leaf = Node { low: bounds.low, start: .order.len as u32, high: bounds.high, count: refs.len as u32 };
+        let slot = .nodes.get_mut(at) else return;
+        *slot = leaf;
         let extent = middles.high - middles.low;
         let axis = if extent.x >= extent.y && extent.x >= extent.z { 0 } else if extent.y >= extent.z { 1 } else { 2 };
         // Few enough for a leaf, or their middles all at one point, which no split tells apart.
@@ -369,14 +382,15 @@ impl Tree {
             halve(refs, axis, &mut first, &mut second);
         }
 
-        // A branch: its first box is the node after it, its second where that one's ends.
+        // A branch: its two boxes side by side, so a walk reads both together.
+        let pair = .nodes.len;
+        .nodes.push(Node { low: bounds.low, start: 0, high: bounds.high, count: 0 });
+        .nodes.push(Node { low: bounds.low, start: 0, high: bounds.high, count: 0 });
         let node = .nodes.get_mut(at) else return;
         node.count = 0;
-        self.split(first, shape, depth + 1, spare);
-        let next = .nodes.len as u32;
-        let node = .nodes.get_mut(at) else return;
-        node.start = next;
-        self.split(second, shape, depth + 1, spare);
+        node.start = pair as u32;
+        self.split(first, pair, shape, depth + 1, spare);
+        self.split(second, pair + 1, shape, depth + 1, spare);
     }
 
     /// Puts `refs` in two, `first` and `second`, by the split that takes the least work: by
@@ -510,8 +524,9 @@ impl Nodes for Tree {
 /// any box further than the nearest hit.
 pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?, N: usize>(tree: &S, root: u32, ray: Ray, size: Stack<N>, meet: F) -> Hit? {
     let inverse = inverse(ray.dir);
+    let scaled = ray.origin * inverse;
     let mut node = tree.node(root) else return none;
-    if !entered_root(node, ray, inverse) {
+    if !entered_root(node, ray, inverse, scaled) {
         return none;
     }
     let mut best: Hit? = none;
@@ -533,12 +548,12 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?, N: usize>(tree: &S, root: u32
                 }
             }
         } else {
-            let first = at + 1;
-            let second = node.start;
+            let first = node.start;
+            let second = node.start + 1;
             let left = tree.node(first) else break;
             let right = tree.node(second) else break;
-            let a = left.bounds.entered(ray, inverse, far);
-            let b = right.bounds.entered(ray, inverse, far);
+            let a = left.bounds.entered_scaled(ray, inverse, scaled, far);
+            let b = right.bounds.entered_scaled(ray, inverse, scaled, far);
             if a && b {
                 let further = if a <= b { second } else { first };
                 // Never full: the tree is less deep than the stack.
@@ -573,7 +588,7 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?, N: usize>(tree: &S, root: u32
             if waiting < stack.len {
                 let waited = stack[waiting];
                 let next = tree.node(waited) else break;
-                if next.bounds.entered(ray, inverse, far) {
+                if next.bounds.entered_scaled(ray, inverse, scaled, far) {
                     at = waited;
                     node = next;
                     found = true;
@@ -591,8 +606,9 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?, N: usize>(tree: &S, root: u32
 /// meets, so it's cheaper than `walk`: for a shadow, whether anything's in the way.
 pub fn any<S: Nodes, F: fn(&S, u32) -> bool, N: usize>(tree: &S, root: u32, ray: Ray, size: Stack<N>, meets: F) -> bool {
     let inverse = inverse(ray.dir);
+    let scaled = ray.origin * inverse;
     let mut node = tree.node(root) else return false;
-    if !entered_root(node, ray, inverse) {
+    if !entered_root(node, ray, inverse, scaled) {
         return false;
     }
     // As `walk` goes, into either box first, as any item met will do.
@@ -606,12 +622,12 @@ pub fn any<S: Nodes, F: fn(&S, u32) -> bool, N: usize>(tree: &S, root: u32, ray:
                 if meets(tree, item) { return true; }
             }
         } else {
-            let first = at + 1;
-            let second = node.start;
+            let first = node.start;
+            let second = node.start + 1;
             let left = tree.node(first) else break;
             let right = tree.node(second) else break;
-            let a = left.bounds.entered(ray, inverse, ray.far) != none;
-            let b = right.bounds.entered(ray, inverse, ray.far) != none;
+            let a = left.bounds.entered_scaled(ray, inverse, scaled, ray.far) != none;
+            let b = right.bounds.entered_scaled(ray, inverse, scaled, ray.far) != none;
             if a {
                 if b && waiting < stack.len {
                     stack[waiting] = second;
@@ -639,7 +655,7 @@ pub fn any<S: Nodes, F: fn(&S, u32) -> bool, N: usize>(tree: &S, root: u32, ray:
 
 /// Whether `ray` goes into `root`, the box around a whole tree. An empty one, from `FAR` down to
 /// `-FAR`, isn't gone into, though the slab test says it is. The boxes under it hold something.
-fn entered_root(root: Node, ray: Ray, inverse: Vec3) -> bool = root.low.x <= root.high.x && root.bounds.entered(ray, inverse, ray.far) != none;
+fn entered_root(root: Node, ray: Ray, inverse: Vec3, scaled: Vec3) -> bool = root.low.x <= root.high.x && root.bounds.entered_scaled(ray, inverse, scaled, ray.far) != none;
 
 /// A shape's triangles, and the tree over them.
 pub struct Mesh {

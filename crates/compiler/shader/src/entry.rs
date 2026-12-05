@@ -595,8 +595,22 @@ impl Translator<'_> {
         if self.is_lang(ty, LangStruct::Buffer) || self.is_lang(ty, LangStruct::Synced) {
             let name = self.unique(format!("buf_{}", ident(path)));
             self.textures.insert(path.to_string(), name.clone());
+            // Items a multiple of 16 bytes: read 16 bytes at a time, in fewer, wider loads.
+            let Ty::Struct(_, args) = self.mir.types.get(ty).clone() else {
+                unreachable!("a buffer is a struct")
+            };
+            let words = match args.first() {
+                Some(&item) => self.words(item).unwrap_or(0),
+                None => 0,
+            };
+            let element = if words > 0 && words % 4 == 0 {
+                self.wide.insert(name.clone());
+                "vec4<u32>"
+            } else {
+                "u32"
+            };
             w.bound
-                .push(format!("var<storage, read> {name}: array<u32>"));
+                .push(format!("var<storage, read> {name}: array<{element}>"));
             self.uniform_node(path, ty, name, UniformKind::Member);
             return Ok(None);
         }

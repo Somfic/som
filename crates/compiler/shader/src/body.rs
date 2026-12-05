@@ -766,7 +766,7 @@ impl Body<'_> {
                 {
                     let words = match t.is_lang(ty, LangStruct::Atomic) {
                         true => 1,
-                        false => t.words(args[0]).map_err(|no| self.no_gpu(no, None))?,
+                        false => t.units(args[0], &text).map_err(|no| self.no_gpu(no, None))?,
                     };
                     ty = t
                         .mir
@@ -1355,8 +1355,8 @@ impl Body<'_> {
             let [buffer, index] = &texts[..] else {
                 unreachable!("`clamped` takes the buffer and an index")
             };
-            let words = t.words(ret).map_err(|no| self.no_gpu(no, None))?;
-            let index = format!("min({index}, arrayLength(&{buffer}) / {words}u - 1u)");
+            let units = t.units(ret, buffer).map_err(|no| self.no_gpu(no, None))?;
+            let index = format!("min({index}, arrayLength(&{buffer}) / {units}u - 1u)");
             return (t.buffer_get(ret, buffer, &index)).map_err(|no| {
                 let what = msg![code("clamped(…)"), " gives a ", t.ty_part(ret)];
                 self.no_gpu(no, Some(what))

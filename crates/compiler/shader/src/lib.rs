@@ -231,6 +231,8 @@ fn translate<'a>(
         workgroup: Vec::new(),
         textures: HashMap::new(),
         loads: HashMap::new(),
+        wide: std::collections::HashSet::new(),
+        reading_wide: false,
         bindings: 0,
         structs: Vec::new(),
         struct_names: HashMap::new(),
@@ -342,6 +344,12 @@ pub(crate) struct Translator<'a> {
     pub textures: HashMap<String, String>,
     /// The function reading each storage buffer's items, by the buffer's global.
     loads: HashMap<String, String>,
+    /// The buffers read 16 bytes at a time, as `array<vec4<u32>>`: those whose items are a
+    /// multiple of 16 bytes and that nothing writes.
+    pub(crate) wide: std::collections::HashSet<String>,
+    /// Set while a wide buffer's load function is made: its words are read from the 16-byte
+    /// parts it loaded first, `w0` on.
+    reading_wide: bool,
     /// How many textures and buffers are bound after the sampler.
     bindings: usize,
     /// Struct declarations, each after those it's made of.

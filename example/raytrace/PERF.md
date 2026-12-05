@@ -231,8 +231,36 @@ over placed meshes, isn't split: a mesh in two leaves would be walked twice.
 `example/raytrace`'s few big meshes are the same either way, on both (20.5 ms on the Mac,
 1.25 ms on the RTX), as are ray queries (0.25 ms): the hardware builds its own.
 
+## Smaller steps from the papers (2026-12-05)
+
+Three of the steps the literature suggests for a GPU's walk, each kept:
+
+- **A fused box test.** The ray's origin times its inverse direction is worked out once a
+  ray, so each slab is `low * inverse - scaled`: one fused multiply-add a side, not a
+  subtraction and a multiplication.
+- **A branch's two boxes side by side.** The branch's `start` names its first box, the
+  second right after it, so the two are read from one place, not two far apart.
+- **Buffers read 16 bytes at a time.** A buffer whose items are a multiple of 16 bytes and
+  that nothing writes is declared `array<vec4<u32>>`, each item loaded in whole parts (a
+  node in two loads, not eight). Indices as `i32` rather than `u32` changed nothing.
+
+| Sponza, walking the trees          | before   | fused test | side by side | 16-byte loads |
+|------------------------------------|----------|------------|--------------|---------------|
+| Mac, a frame                       | 70.2 ms  | 67.3 ms    | 65.5 ms      | 65.8 ms       |
+| RTX, shading on the GPU            |          | 2.74 ms    | 2.58 ms      | 2.28 ms       |
+
+The M1 already joins neighbouring loads by itself; the RTX doesn't.
+
+Ray queries on the Mac (Metal) work through our wgpu-native fork, once wgpu-hal makes every
+bottom level structure resident (`useResource`) where a bind group holds a top level one:
+Sponza in 34.3 ms a frame, against 67 walking the trees, 14,393 of 14,400 pixels agreeing
+with the CPU. Homebrew's wgpu-native doesn't have the fork's BLAS functions, so it isn't
+used by default yet.
+
 ## Tried and dropped
 
+- **Holding the last box a ray left in registers rather than on the stack** (2026-12-05):
+  72.5–76 ms against 67 on the Mac. Its extra selects cost more than the stack read saved.
 - **Getting the screen's texture late, so the GPU traces while the CPU waits for it**
   (2026-12-05): `frame()` would stop asking for the texture, and the first draw to the screen
   would send what's recorded before blocking. Timed on the RTX, the wait was in that call
