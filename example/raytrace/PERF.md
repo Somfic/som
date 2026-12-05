@@ -102,6 +102,41 @@ The bench also counts frames whose window was hidden (`Gpu::shown` false: macOS 
 Sponza's window often opens behind the terminal, and while it's hidden, passes ran slower
 (~270–310 ms), so Mac Sponza numbers count only with 0 frames hidden.
 
+## Path tracer: hand-written shapes against meshes (2026-12-05)
+
+`example/pathtracer` intersects its Cornell box by hand: 5 walls and 3 exact spheres, a few
+multiplications each. `example/pathtracer2` is the same box as meshes in a `ray::Scene`: a quad
+per wall and for the light, and one ball mesh (48 × 96, 9,216 triangles) placed three times,
+about 27,700 triangles in all. Its rays go through `Traced::trace`, and the light reaching each
+bounce through `blocked`. The pictures match. Up to 10 bounces per path, one path per pixel per
+frame; the tracing kernel's time on the GPU (`Kernel::time_ms`), frames 20–120:
+
+| GPU                                 | hand-written | meshes, walking the trees | meshes, ray queries |
+|-------------------------------------|--------------|---------------------------|---------------------|
+| RTX 5070 Ti (1263 × 1293 points)    | 0.55 ms      | 35.8 ms                   | 1.31 ms             |
+| Apple GPU (1280 × 720 points)       | 35.8 ms      | ~720–1040 ms              | —                   |
+
+Eight hand-written shapes are the best case for code written by hand, and the trees can't beat
+them. On the RTX, ray queries are within 2.4× of them while tracing any mesh, and 27× faster than
+walking the trees. Bounced rays go every way, which is far harder on the software walk than
+Sponza's camera rays: about 65× the hand-written time on the RTX, 20–30× on the Mac. On the Mac
+each pass takes most of a second, so the CPU runs far ahead and frame times there mean nothing.
+
+## Sponza path traced (`example/sponza_paths`, 2026-12-05)
+
+Sponza lit by a sun of real size (0.05 radians across) and the sky, up to 4 matte bounces per
+path. At each bounce a shadow ray goes towards a point picked at random on the sun, so up to
+8 rays a pixel, one path per pixel per frame, accumulated. The tracing kernel's time on the
+GPU, frames 20–120, RTX 5070 Ti at 1263 × 1293 points:
+
+| tracing           | kernel   | frame   |
+|-------------------|----------|---------|
+| walking the trees | 113.8 ms | 113.5 ms|
+| ray queries       | 2.48 ms  | 4.4 ms  |
+
+Ray queries are 46× faster here, and fit a 165 Hz frame. On the RTX the picture is clean after
+about 25 s, a few thousand frames. On the Mac it's still grainy after 40 s.
+
 ## Tried and dropped
 
 - **Not zeroing the walk's stack** (2026-12-04): leaving out `stack = array<u32, 32>(0u, …)`,

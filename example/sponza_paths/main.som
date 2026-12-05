@@ -1,0 +1,152 @@
+use som::io
+use som::gpu
+use som::gpu::ray
+use wgpu from "../../libs/wgpu"
+use obj from "../../libs/obj"
+
+// Crytek Sponza (Frank Meinl, Crytek; CC BY 3.0) path traced on the GPU: sunlight comes in
+// through the open roof, bounces off the floor and the columns, and lights the arcades from
+// below; where it doesn't reach, the sky does. Each frame a kernel follows a path through every
+// pixel, and adds what it brings to the pixel's running sum; a shader shows the sums' averages.
+// At each bounce the sun is asked straight, with a shadow ray towards a point picked at random
+// on it, so the shadows' edges come out soft. Uses the model `example/sponza` downloads.
+
+@const BOUNCES = 4
+/// Towards the sun, and how wide it looks, in radians across: wider than the real one's 0.009,
+/// for softer shadows.
+@const SUN: Vec3 = vec3(0.3, 1.0, 0.15)
+@const SUN_WIDTH = 0.05
+/// How bright the sun lights a surface facing it, divided by π (a matte surface sends a π-th of
+/// what reaches it along each direction).
+@const SUN_LIGHT: Color<Linear> = linear(1.0, 0.93, 0.8) * 1.5
+/// The sky's light, from every way it's seen.
+@const SKY: Color<Linear> = linear(0.45, 0.6, 0.9) * 0.9
+
+/// Where the model is, when run from the repository or from here.
+fn model_path() -> string? {
+    for path in ["example/sponza/model/sponza.obj", "../sponza/model/sponza.obj"] {
+        if io::File::exists(string::from(path)) { return string::from(path) }
+    }
+    none
+}
+
+/// How much of the light part `tag` keeps: pale, and different from its neighbours'.
+fn tint(tag: u32) -> Color<Linear> {
+    let mut random = Random::new(tag)
+    linear(0.35 + 0.35 * random.next(), 0.35 + 0.35 * random.next(), 0.35 + 0.35 * random.next())
+}
+
+/// A camera, for a picture of `Camera::ray`s.
+struct Camera {
+    eye: Vec3,
+    forward: Vec3,
+    right: Vec3,
+    up: Vec3,
+}
+
+impl Copy for Camera {}
+
+impl Camera {
+    /// From `eye`, looking at `at`.
+    fn looking(eye: Vec3, at: Vec3) -> Camera {
+        let forward = (at - eye).normalized
+        let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized
+        Camera { eye, forward, right, up: right.cross(forward) }
+    }
+
+    /// The ray through `p`, from -1 to 1 up the picture and as far across as keeps it square.
+    fn ray(&self, p: Vec2) -> ray::Ray = ray::Ray::new(.eye, (.forward * 1.2 + .right * p.x + .up * p.y).normalized)
+}
+
+/// Towards a point picked at random on the sun.
+fn towards_sun(rng: &mut Random) -> Vec3 {
+    let sun = SUN.normalized
+    let right = sun.cross(vec3(0.0, 0.0, 1.0)).normalized
+    let up = right.cross(sun)
+    // Anywhere on a disc `SUN_WIDTH` across, seen from far away.
+    let angle = 2.0 * f32::PI * rng.next()
+    let out = 0.5 * SUN_WIDTH * rng.next().sqrt()
+    (sun + right * (out * angle.cos()) + up * (out * angle.sin())).normalized
+}
+
+/// The light that comes back along `start` through `scene`, following one path: at each matte
+/// bounce the sun's light straight, then on in a direction picked at random, as likely as the
+/// surface sends light that way.
+fn radiance(scene: &ray::Traced, start: ray::Ray, rng: &mut Random) -> Color<Linear> {
+    let mut r = start
+    // How much of what's found further on reaches the eye.
+    let mut through = linear(1.0, 1.0, 1.0)
+    let mut found = linear(0.0, 0.0, 0.0)
+    for _ in 0..BOUNCES {
+        let hit = scene.trace(r) else {
+            found += through * SKY
+            break
+        }
+        let instance = scene.instance(hit.placed) else break
+        let corners = scene.triangle(instance.first + hit.triangle) else break
+        let mut normal = (corners.b - corners.a).cross(corners.c - corners.a).normalized
+        if normal.dot(r.dir) > 0.0 { normal = -normal }
+        // Off the surface, by more the further it is, as a float's steps grow.
+        let point = r.at(hit.t) + normal * (0.02 + 0.0005 * hit.t)
+        let kept = tint(hit.tag)
+        let sun = towards_sun(rng)
+        let facing = normal.dot(sun)
+        if facing > 0.0 && !scene.blocked(ray::Ray::new(point, sun)) {
+            found += through * kept * SUN_LIGHT * facing
+        }
+        through *= kept
+        r = ray::Ray::new(point, (normal + rng.direction()).normalized)
+    }
+    found
+}
+
+fn main() {
+    let path = model_path() else {
+        println("no model: run `example/sponza/download.sh` first")
+        return
+    }
+    let model = obj::Model::read(path) else {
+        println("couldn't read the model")
+        return
+    }
+    let mut scene = ray::Scene::empty()
+    let mut tag: u32 = 0
+    for part in &model.parts {
+        let mesh = scene.add(ray::Mesh::new(part.positions.as_slice(), part.indices.as_slice()))
+        scene.place(mesh, Mat4::identity(), tag)
+        tag += 1
+    }
+    scene.build()
+    println("{model.triangles} triangles in {model.parts.len} parts")
+    // Inside the hall, near its west end, looking down its middle and a little up.
+    let camera = Camera::looking(vec3(-1100.0, 180.0, -40.0), vec3(1200.0, 450.0, -40.0))
+
+    let mut gpu = wgpu::Gpu::open("sponza paths", 1280, 720)
+    let traced = gpu.upload(&scene)
+    // Each pixel's light summed over its paths, and how many: one for each point of the window.
+    let mut sums: gpu::Image<Vec4> = gpu.image(1, 1)
+    let mut frame: u32 = 0
+    while gpu.frame() {
+        // A new size starts again, as many pixels as there are points now.
+        if gpu.fit_points(&mut sums) {
+            frame = 0
+        }
+        let w = sums.width as f32
+        let h = sums.height as f32
+        gpu.update(&mut sums, (p, sum) => {
+            let mut rng = Random::new(p.x as u32, p.y as u32, frame)
+            // Through somewhere in the pixel, so the edges come out smooth.
+            let x = ((p.x as f32 + rng.next()) / w * 2.0 - 1.0) * (w / h)
+            let y = 1.0 - (p.y as f32 + rng.next()) / h * 2.0
+            let light = radiance(&traced, camera.ray(vec2(x, y)), &mut rng)
+            let before = if frame == 0 { vec4(0.0) } else { sum }
+            before + vec4(light as Vec3, 1.0)
+        })
+        frame += 1
+        gpu.fullscreen((frag) => {
+            let sum = sums.sample(frag.uv)
+            rgba(((sum.xyz / sum.w.max(1.0)) as Color<Linear>).aces().to_screen(), 1.0)
+        })
+        gpu.present()
+    }
+}
