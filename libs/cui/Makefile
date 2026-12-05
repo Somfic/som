@@ -33,7 +33,7 @@ clean:
 # som looks in `-L` directories for a cross build, and for headers beside them in `include/`:
 #
 #   make -C libs/cui web
-#   som run --target web -L libs/cui/build/web/lib example/cui
+#   som run --target web -L libs/cui/build/web/lib -L libs/image/build/web/lib example/cui
 WEB_CC ?= zig cc -target wasm32-wasi
 WEB_AR ?= zig ar
 WEB_OBJECTS := $(patsubst c/%.c, build/web/obj/%.o, $(filter-out c/src/render/cui_render_sw.c, $(SOURCES)))

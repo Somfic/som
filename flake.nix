@@ -68,6 +68,11 @@
             export CPATH="$cui_root/c/include:$cui_root/c/host:$CPATH"
             export LIBRARY_PATH="$cui_root/build:$LIBRARY_PATH"
 
+            # libs/image: `use extern "stb_image"`, built by `make -C libs/image`.
+            image_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/libs/image"
+            export CPATH="$image_root/c:$CPATH"
+            export LIBRARY_PATH="$image_root/build:$LIBRARY_PATH"
+
             # Install committer if not already installed
             if ! command -v committer &> /dev/null; then
               echo "Installing committer..."

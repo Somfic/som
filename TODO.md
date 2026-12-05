@@ -657,3 +657,9 @@ they may come from that.
   Found in `example/sponza`'s panel. `as *f32` is "expected `*`, found `*f32`" for a field that
   is the untyped `*`, so the only way is `(&x as *)`. The untyped `*` could end a type only where
   nothing that can start one follows on the same line, or a `*` with no type could be refused.
+- [ ] **A library whose `extern` block has the name the program gives the library: "module `image`
+  uses itself".** `libs/image` had `use extern "image" from "stb_image.h"`; a program writing
+  `use image from "../../libs/image"` got "this completes a cycle" pointing at the extern line. The
+  same clash as the one above (a program importing a library and an extern of one name), now with
+  the program naming only the library. Worked round by naming the C library `stb_image`
+  (`libstb_image.a`). A library's imports shouldn't be in the program's names at all.

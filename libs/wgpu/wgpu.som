@@ -1504,8 +1504,8 @@ impl Gpu {
         self.load_texture(width, height, bytes.as_slice() as *)
     }
 
-    /// The picture in the PNG file at `path`, as a texture to sample, its first row the top:
-    /// none if the file isn't there or isn't a PNG. Each channel is kept as a byte, so
+    /// The picture in the file at `path`, as a texture to sample, its first row the top:
+    /// none if the file isn't there or isn't a picture `libs/image` reads (PNG, JPEG, …). Each channel is kept as a byte, so
     /// colours are as the file has them (sRGB), `to_linear` to light with them.
     pub fn texture_file(&mut self, path: string) -> gpu::Texture? {
         let picture = self.load_picture(path) else return none;

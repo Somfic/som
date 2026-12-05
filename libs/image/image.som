@@ -1,0 +1,213 @@
+//! Pictures from the bytes of a PNG, JPEG, BMP, TGA, GIF, PSD, PIC or PNM file, decoded by
+//! stb_image (`libs/image/c`, a C library of one header, built by `make -C libs/image` into
+//! `build/libstb_image.a`, which the flake's shell finds through `LIBRARY_PATH`). Whatever the file
+//! has, a picture comes out as 8-bit red, green, blue and alpha, as `gpu.load_texture` takes them.
+//!
+//! ```
+//! use image from "../../libs/image"
+//! let picture = image::decode_file("wall.jpg")?
+//! let texture = gpu.load_texture(picture.width, picture.height, picture.pixels())
+//! ```
+//!
+//! A picture inside another file, a glb's, is decoded from its bytes where they are, with no file
+//! of its own: `image::decode(&buffer[start..end])`, as a slice.
+
+use som::mem
+use extern "stb_image" from "stb_image.h"
+
+/// A picture decoded: `width` by `height` pixels of 4 bytes each, red first, a row after the
+/// row above it, the top row first. Its memory is given back when it's dropped.
+pub struct Decoded {
+    pub width: i32,
+    pub height: i32,
+    /// How many channels the file had: 1 grey, 2 grey and alpha, 3 colour, 4 colour and alpha.
+    /// Grey is the same in red, green and blue, and a file with no alpha is opaque.
+    pub channels: i32,
+    data: *,
+}
+
+impl Drop for Decoded {
+    fn drop(&mut self) {
+        if self.data != null() {
+            stbi_image_free(self.data);
+        }
+    }
+}
+
+impl Decoded {
+    /// The pixels, `width * height` of them, for a texture: only as long as this is.
+    pub fn pixels(&self) -> * = .data;
+
+    /// The pixel at (`x`, `y`) from the top left, red in its lowest byte and alpha in its
+    /// highest: none outside the picture.
+    pub fn get(&self, x: i32, y: i32) -> u32? {
+        if x < 0 || y < 0 || x >= .width || y >= .height {
+            return none;
+        }
+        (.data as *u32).take((y * .width + x) as usize)
+    }
+}
+
+/// What a file says of its picture, without decoding it.
+pub struct Info {
+    pub width: i32,
+    pub height: i32,
+    pub channels: i32,
+}
+
+/// The picture in `bytes`, which are a whole file. Fails, saying why, for bytes that aren't one of
+/// the kinds of picture, or are damaged.
+pub fn decode(bytes: &[u8]) -> Decoded! {
+    let first = bytes.get_ref(0) else fail "no bytes to read a picture from"
+    if bytes.len > 2147483647 {
+        fail "a picture file of over 2 GB"
+    }
+    let mut width: i32 = 0
+    let mut height: i32 = 0
+    let mut channels: i32 = 0
+    let data = stbi_load_from_memory(first, bytes.len as i32, &mut width, &mut height, &mut channels, 4)
+    if data == null() {
+        fail "{reason()}"
+    }
+    Decoded { width, height, channels, data }
+}
+
+/// The picture in the file at `path`. Fails if the file isn't there, or isn't a picture.
+pub fn decode_file(path: string) -> Decoded! {
+    let mut width: i32 = 0
+    let mut height: i32 = 0
+    let mut channels: i32 = 0
+    let data = stbi_load(path.c_str, &mut width, &mut height, &mut channels, 4)
+    if data == null() {
+        fail "{path}: {reason()}"
+    }
+    Decoded { width, height, channels, data }
+}
+
+/// How big the picture in `bytes` is and how many channels it has, read from its header alone:
+/// none if it isn't a picture stb_image knows.
+pub fn info(bytes: &[u8]) -> Info? {
+    let first = bytes.get_ref(0) else return none
+    if bytes.len > 2147483647 {
+        return none
+    }
+    let mut width: i32 = 0
+    let mut height: i32 = 0
+    let mut channels: i32 = 0
+    if stbi_info_from_memory(first, bytes.len as i32, &mut width, &mut height, &mut channels) == 0 {
+        return none
+    }
+    Info { width, height, channels }
+}
+
+/// Why the last picture couldn't be read, as stb_image says.
+fn reason() -> string = string::from_c(stbi_failure_reason());
+
+/// A 2 by 2 PNG: red, green at half alpha, blue, and a clear pixel.
+fn rgba_png() -> [u8; 164] {
+    [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 2, 2, 3, 0, 0, 0, 15, 216, 229, 183, 0, 0, 0, 32, 99, 72, 82, 77, 0, 0, 122, 38, 0, 0, 128, 132, 0, 0, 250, 0, 0, 0, 128, 232, 0, 0, 117, 48, 0, 0, 234, 96, 0, 0, 58, 152, 0, 0, 23, 112, 156, 186, 81, 60, 0, 0, 0, 12, 80, 76, 84, 69, 255, 255, 255, 0, 255, 0, 255, 0, 0, 0, 0, 255, 23, 1, 64, 234, 0, 0, 0, 2, 116, 82, 78, 83, 0, 128, 155, 43, 78, 24, 0, 0, 0, 1, 98, 75, 71, 68, 0, 136, 5, 29, 72, 0, 0, 0, 12, 73, 68, 65, 84, 8, 215, 99, 152, 192, 112, 0, 0, 2, 116, 1, 81, 75, 1, 253, 164, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]
+}
+
+/// A 2 by 1 greyscale PNG: black and 200.
+fn grey_png() -> [u8; 82] {
+    [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 0, 0, 0, 0, 209, 73, 32, 86, 0, 0, 0, 2, 98, 75, 71, 68, 0, 255, 135, 143, 204, 191, 0, 0, 0, 11, 73, 68, 65, 84, 8, 215, 99, 96, 56, 1, 0, 0, 203, 0, 201, 241, 176, 109, 200, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]
+}
+
+/// An 8 by 8 JPEG of (200, 100, 50).
+fn solid_jpeg() -> [u8; 285] {
+    [255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 255, 219, 0, 67, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 255, 219, 0, 67, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 255, 192, 0, 17, 8, 0, 8, 0, 8, 3, 1, 17, 0, 2, 17, 1, 3, 17, 1, 255, 196, 0, 20, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 255, 196, 0, 20, 16, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 196, 0, 20, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 255, 196, 0, 20, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 218, 0, 12, 3, 1, 0, 2, 17, 3, 17, 0, 63, 0, 62, 43, 205, 131, 255, 217]
+}
+
+@test
+fn reads_a_png_with_alpha() {
+    let bytes = rgba_png()
+    let picture = decode(&bytes) else @fail("the png")
+    assert_eq(picture.width, 2, "width")
+    assert_eq(picture.height, 2, "height")
+    assert_eq(picture.get(0, 0), 0xFF0000FF, "red, opaque")
+    assert_eq(picture.get(1, 0), 0x8000FF00, "green, half clear")
+    assert_eq(picture.get(0, 1), 0xFFFF0000, "blue, opaque")
+    let clear = picture.get(1, 1) else @fail("no pixel")
+    assert_eq(clear >> 24, 0, "the last is clear")
+    assert_eq(picture.get(2, 0), none, "past the right edge")
+    assert_eq(picture.get(0, -1), none, "above the top")
+}
+
+@test
+fn grey_is_the_same_in_every_channel() {
+    let bytes = grey_png()
+    let picture = decode(&bytes) else @fail("the png")
+    assert_eq(picture.channels, 1, "one channel in the file")
+    assert_eq(picture.get(0, 0), 0xFF000000, "black")
+    assert_eq(picture.get(1, 0), 0xFFC8C8C8, "200, opaque")
+}
+
+@test
+fn reads_a_jpeg() {
+    let bytes = solid_jpeg()
+    let picture = decode(&bytes) else @fail("the jpeg")
+    assert_eq(picture.width, 8, "width")
+    assert_eq(picture.channels, 3, "colour in the file")
+    let pixel = picture.get(3, 3) else @fail("no pixel")
+    // JPEG is lossy: close to (200, 100, 50), and opaque.
+    let red = (pixel & 255) as i32
+    let green = ((pixel >> 8) & 255) as i32
+    let blue = ((pixel >> 16) & 255) as i32
+    assert_eq(pixel >> 24, 255, "opaque")
+    assert_eq((red - 200).abs() < 4 && (green - 100).abs() < 4 && (blue - 50).abs() < 4, true, "its colour")
+}
+
+@test
+fn reads_a_picture_inside_other_bytes() {
+    // As in a glb: the file is only part of what's given, found by where it starts and ends.
+    let bytes = rgba_png()
+    let mut buffer: List<u8> = List::empty()
+    for _ in 0..13 { buffer.push(7) }
+    for i in 0..bytes.len { buffer.push(bytes[i]) }
+    for _ in 0..9 { buffer.push(7) }
+    let picture = decode(buffer.as_slice().slice(13..13 + bytes.len) else []) else @fail("the png inside")
+    assert_eq(picture.get(0, 0), 0xFF0000FF, "red")
+}
+
+@test
+fn reads_a_ppm() {
+    // The simplest kind: a few words, then a byte each of red, green and blue.
+    let mut text: List<u8> = List::empty()
+    for b in "P6\n2 1\n255\n".bytes { text.push(b) }
+    for v in [255, 0, 0, 10, 20, 30] { text.push(v) }
+    let picture = decode(text.as_slice()) else @fail("the ppm")
+    assert_eq(picture.width, 2, "width")
+    assert_eq(picture.get(0, 0), 0xFF0000FF, "red")
+    assert_eq(picture.get(1, 0), 0xFF1E140A, "10, 20, 30")
+}
+
+@test
+fn says_what_a_header_has() {
+    let bytes = rgba_png()
+    let found = info(&bytes) else @fail("no info")
+    assert_eq(found.width, 2, "width")
+    assert_eq(found.height, 2, "height")
+    let jpeg = solid_jpeg()
+    let again = info(&jpeg) else @fail("no info")
+    assert_eq(again.channels, 3, "channels")
+    let nothing: [u8; 4] = [1, 2, 3, 4]
+    assert_eq(info(&nothing) == none, true, "not a picture")
+}
+
+@test
+fn says_why_it_can_not() {
+    let junk: [u8; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    assert_eq(fails(&junk), true, "junk isn't a picture")
+    let nothing: [u8; 0] = []
+    assert_eq(fails(&nothing), true, "nothing isn't either")
+    let bytes = rgba_png()
+    assert_eq(fails(&bytes), false, "a picture is")
+}
+
+/// Whether `bytes` can't be read as a picture.
+fn fails(bytes: &[u8]) -> bool {
+    match decode(bytes) {
+        picture => false,
+        fail e => true,
+    }
+}

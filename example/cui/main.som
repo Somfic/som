@@ -12,7 +12,7 @@ use extern "cui" from "cui/cui.h"
 // `CUI_SHOT=file.png` saves a frame and quits; `CUI_TEST=1` clicks and types by itself.
 //
 // Built for the web too: `make -C libs/cui web`, then
-// `som run --target web -L libs/cui/build/web/lib example/cui`.
+// `som run --target web -L libs/cui/build/web/lib -L libs/image/build/web/lib example/cui`.
 
 @if WEB {
     /// The scripted input is for a program with SDL's own window.
