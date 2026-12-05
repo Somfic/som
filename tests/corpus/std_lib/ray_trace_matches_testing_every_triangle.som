@@ -58,12 +58,20 @@ fn main() -> i32 {
     let mesh = soup(&mut random, 2000);
     if mesh.triangles != 2000 { return 1; }
 
-    // Every node's box holds what's under it, and every leaf holds a few.
-    let mut items = 0;
+    // Every triangle is in a leaf, some in two where their boxes were split, 3 in 10 more at
+    // most, and the leaves hold what the order does.
+    let mut items: u32 = 0;
     for node in &mesh.tree.nodes {
         if node.is_leaf { items += node.count; }
     }
-    if items != 2000 { return 2; }
+    if items as usize != mesh.tree.order.len || items < 2000 || items > 2600 { return 2; }
+    let mut seen: List<bool> = List::empty();
+    for _ in 0..2000 { seen.push(false); }
+    for t in &mesh.tree.order {
+        let slot = seen.get_mut(t as usize) else return 2;
+        *slot = true;
+    }
+    for s in &seen { if !s { return 2; } }
 
     let mut hits = 0;
     for i in 0..3000 {

@@ -208,6 +208,29 @@ plain floor costs 60–80 reads a ray; the most, over 250, are where columns and
 overlap. The scene's own tree is one leaf, all of Sponza merged. So it's the steps down the
 tree that cost, about 22 branches for each leaf reached (it's 16 to 18 deep), not triangles.
 
+## Spatial splits (2026-12-05)
+
+Stich, Friedrich and Dietrich's split BVH, in the build of each mesh's tree (and the merged
+one): where the best split by middles leaves its two sides overlapping (by more than 10⁻⁵ of
+the area around everything), a split by place is tried too, 12 slices along the branch's
+longest side, each box across the cut going to both sides, clipped to each. The cheaper by
+the surface area heuristic wins, as long as each side holds fewer than the branch, so the
+depth stays within the stack. Up to 3 in 10 items more; Sponza takes 30% (340,947 for
+262,267 triangles), and allowing more doesn't make it take any more. The scene's own tree,
+over placed meshes, isn't split: a mesh in two leaves would be walked twice.
+
+| Sponza                         | before   | spatial splits |
+|--------------------------------|----------|----------------|
+| nodes read, camera ray         | 113      | 86.6           |
+| nodes read, shadow ray         | 88       | 70.5           |
+| triangles tested, camera ray   | 7.4      | 6.7            |
+| the merged tree's build        | 52 ms    | 119 ms         |
+| Mac, a frame                   | 84.3 ms  | 70.2 ms        |
+| RTX walking the trees, camera rays | 3.34 ms | 2.67 ms     |
+
+`example/raytrace`'s few big meshes are the same either way, on both (20.5 ms on the Mac,
+1.25 ms on the RTX), as are ray queries (0.25 ms): the hardware builds its own.
+
 ## Tried and dropped
 
 - **Getting the screen's texture late, so the GPU traces while the CPU waits for it**
@@ -219,6 +242,12 @@ tree that cost, about 22 branches for each leaf reached (it's 16 to 18 deep), no
   2.9 ms. An empty frame is 2.7–3.0 ms, one cheap shader 2.7 ms. Asking for 3 or 4 frames in
   flight (`desiredMaximumFrameLatency`) changed nothing either. So on niri the RTX has about
   4 ms of GPU time a frame to fill before the frame gets any longer.
+
+- **Spatial splits bounding each part of the triangle, not of its box** (2026-12-05): a
+  slanted triangle's part on one side of a cut is smaller than its box's part. On Sponza,
+  whose big triangles are mostly square to the axes, 70.2 → 69.5 ms on the Mac, with
+  camera rays reading as many nodes and shadow rays a few more, for twice the build (233
+  ms) and a second way to build a tree. Kept to boxes.
 
 - **Bigger leaves** (2026-12-05): leaves of 8 items instead of 4 read 109 nodes a camera ray,
   not 113, but test 13.7 triangles, not 7.4: the Mac's Sponza 84.3 → 91.5 ms. Leaves of 16,

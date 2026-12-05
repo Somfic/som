@@ -174,6 +174,64 @@ fn bin(centre: Vec3, axis: usize, low: f32, scale: f32) -> usize {
     if b < BINS { b } else { BINS - 1 }
 }
 
+/// Of `BINS` slices, `entering[b]` items starting in slice `b` and `leaving[b]` ending in it,
+/// the boxes in each `sizes[b]`, the place to split after that takes the least work: the area
+/// of each side times how many it holds. Only where each side holds some, and fewer than all
+/// `count`. For a split by middles, each item starts and ends in its one slice.
+fn cheapest(entering: &[usize; BINS], leaving: &[usize; BINS], sizes: &[Bounds; BINS], count: usize) -> Cut? {
+    // The work for the items after each place, from the far end in.
+    let mut after = [0.0 as f32; BINS];
+    let mut after_count = [0 as usize; BINS];
+    let mut size = Bounds::empty();
+    let mut n: usize = 0;
+    for k in 1..BINS {
+        // `get`, though `b` is always a bin: the prover can't see it (TODO.md).
+        let b = BINS - k;
+        let bin = sizes.get(b) else continue;
+        size = size.join(bin);
+        n += leaving.get(b) else continue;
+        let slot = after.get_mut(b) else continue;
+        *slot = size.area * n as f32;
+        let slot = after_count.get_mut(b) else continue;
+        *slot = n;
+    }
+    let mut best: Cut? = none;
+    size = Bounds::empty();
+    n = 0;
+    for b in 0..BINS - 1 {
+        size = size.join(sizes[b]);
+        n += entering[b];
+        let rest = after_count[b + 1];
+        let work = size.area * n as f32 + after[b + 1];
+        if n > 0 && n < count && rest > 0 && rest < count {
+            let better = if best { let c = best else return none; work < c.work } else { true };
+            if better { best = Cut { after: b, work }; }
+        }
+    }
+    best
+}
+
+/// The part of `box` from `low` to `high` along `axis`.
+fn clipped(box: Bounds, axis: usize, low: f32, high: f32) -> Bounds {
+    let mut cut = box;
+    if axis == 0 { cut.low.x = cut.low.x.max(low); cut.high.x = cut.high.x.min(high); }
+    if axis == 1 { cut.low.y = cut.low.y.max(low); cut.high.y = cut.high.y.min(high); }
+    if axis == 2 { cut.low.z = cut.low.z.max(low); cut.high.z = cut.high.z.min(high); }
+    cut
+}
+
+/// `refs` in order along `axis` by their middles, the first half into `first` and the rest
+/// into `second`: two halves by count, however their boxes lie.
+fn halve(refs: List<Ref>, axis: usize, first: &mut List<Ref>, second: &mut List<Ref>) {
+    let mut sorted = refs;
+    sorted.sort(r => along(r.box.centre, axis));
+    let middle = sorted.len / 2;
+    for k in 0..sorted.len {
+        let r = *(sorted.get(k) else continue);
+        if k < middle { first.push(r); } else { second.push(r); }
+    }
+}
+
 /// A box of a tree: a leaf, holding up to `LEAF` items, or a branch, holding two boxes.
 /// Laid out for the GPU as well: 32 bytes, each part 4.
 pub struct Node {
@@ -195,43 +253,80 @@ impl Node {
 
 /// A tree of boxes over items, each item known by its box. The first node is the box around
 /// everything, and each branch's first box comes right after it, so the tree is a list.
-/// How deep a tree may go, the stack it's walked with, and how many items its leaves hold.
+/// How deep a tree may go, the stack it's walked with, how many items its leaves hold, and
+/// whether an item's box may be split between both sides of a branch.
 struct Shape {
     depth: usize,
     leaf: usize,
+    splits: bool,
 }
 
 impl Copy for Shape {}
 
+/// An item as a tree is built: its box, or the part of it on one side of a split.
+struct Ref {
+    item: u32,
+    box: Bounds,
+}
+
+impl Copy for Ref {}
+
+/// What's left to the build of a tree: how many more times an item may be split in two, and
+/// the area of the box around everything, which what overlaps is measured against.
+struct Spare {
+    splits: usize,
+    area: f32,
+}
+
+/// The fewest parts of the box around everything two boxes may overlap by before a split of
+/// the items between them is tried: Stich, Friedrich and Dietrich's α.
+@const OVERLAP: f32 = 0.00001;
+
+/// A split of a branch's items in two: after which slice, and how much work tracing through
+/// both sides takes, by their areas and how many each holds.
+struct Cut {
+    after: usize,
+    work: f32,
+}
+
+impl Copy for Cut {}
+
 pub struct Tree {
     pub nodes: List<Node>,
     /// The items, each by its place among the boxes the tree was built from, in the order
-    /// the leaves hold them.
+    /// the leaves hold them. An item whose box was split is in more than one leaf.
     pub order: List<u32>,
 }
 
 impl Tree {
     /// The tree over items with these boxes. Each split is where the boxes on the two sides,
     /// by their areas and how many items they hold, take the least work to trace through (the
-    /// surface area heuristic), among `BINS` slices of the longest side. Walked with a stack of
-    /// `DEPTH`.
-    pub fn build(boxes: &[Bounds]) -> Tree = Tree::build_within(boxes, DEPTH);
+    /// surface area heuristic), among `BINS` slices of the longest side. Where the two sides'
+    /// boxes would overlap, as big triangles' do, it may split some items' boxes too, each
+    /// part going to its side (Stich, Friedrich and Dietrich's spatial splits), up to 3 in 10
+    /// items more. Walked with a stack of `DEPTH`.
+    pub fn build(boxes: &[Bounds]) -> Tree = Tree::built(boxes, DEPTH, true);
 
     /// The tree over items with these boxes, less deep than `depth`, the stack it's walked
-    /// with: its leaves hold `LEAF` items, or more where there are too many for that.
-    pub fn build_within(boxes: &[Bounds], depth: usize) -> Tree {
+    /// with: its leaves hold `LEAF` items, or more where there are too many for that. No
+    /// item's box is split: each item is in one leaf.
+    pub fn build_within(boxes: &[Bounds], depth: usize) -> Tree = Tree::built(boxes, depth, false);
+
+    fn built(boxes: &[Bounds], depth: usize, splits: bool) -> Tree {
         // Leaves big enough that halving the items fits within the depth, however the best
         // splits go: `LEAF`, unless there are too many for that.
         let mut leaf: usize = LEAF;
         while halvings(boxes.len, leaf) >= depth && leaf < boxes.len { leaf *= 2; }
         let mut tree = Tree { nodes: List::with_capacity(boxes.len * 2), order: List::with_capacity(boxes.len) };
-        let mut centres: List<Vec3> = List::with_capacity(boxes.len);
+        let mut refs: List<Ref> = List::with_capacity(boxes.len);
+        let mut around = Bounds::empty();
         for i in 0..boxes.len {
-            tree.order.push(i as u32);
-            centres.push(boxes[i].centre);
+            refs.push(Ref { item: i as u32, box: boxes[i] });
+            around = around.join(boxes[i]);
         }
         if boxes.len > 0 {
-            tree.split(boxes, &centres, Shape { depth, leaf }, 0, boxes.len, 0);
+            let mut spare = Spare { splits: if splits { boxes.len * 3 / 10 } else { 0 }, area: around.area };
+            tree.split(refs, Shape { depth, leaf, splits }, 0, &mut spare);
         }
         tree
     }
@@ -242,123 +337,136 @@ impl Tree {
         root.bounds
     }
 
-    /// Adds the node for the items at `order[start..end]`, `depth` down, and the ones under it.
-    fn split(&mut self, boxes: &[Bounds], centres: &List<Vec3>, shape: Shape, start: usize, end: usize, depth: usize) {
+    /// Adds the node for `refs`, `depth` down, and the ones under it.
+    fn split(&mut self, refs: List<Ref>, shape: Shape, depth: usize, spare: &mut Spare) {
         let mut bounds = Bounds::empty();
         let mut middles = Bounds::empty();
-        for i in start..end {
-            let item = *(.order.get(i) else return) as usize;
-            let b = boxes.get(item) else return;
-            bounds = bounds.join(b);
-            let centre = *(centres.get(item) else return);
-            middles = middles.grow(centre);
+        for r in &refs {
+            bounds = bounds.join(r.box);
+            middles = middles.grow(r.box.centre);
         }
         let at = .nodes.len;
-        .nodes.push(Node { low: bounds.low, start: start as u32, high: bounds.high, count: (end - start) as u32 });
-        if end - start <= shape.leaf {
-            return;
-        }
+        .nodes.push(Node { low: bounds.low, start: .order.len as u32, high: bounds.high, count: refs.len as u32 });
         let extent = middles.high - middles.low;
         let axis = if extent.x >= extent.y && extent.x >= extent.z { 0 } else if extent.y >= extent.z { 1 } else { 2 };
-        if along(extent, axis) <= 0.0 {
-            // Their middles are all at one point: no split tells them apart.
+        // Few enough for a leaf, or their middles all at one point, which no split tells apart.
+        if refs.len <= shape.leaf || along(extent, axis) <= 0.0 {
+            for r in &refs { .order.push(r.item); }
             return;
         }
         // Split by the best place while that leaves room to halve what's left, however
-        // lopsided it is: then the tree is never deeper than `shape.depth - 1`.
-        let roomy = depth + 1 + halvings(end - start, shape.leaf) < shape.depth;
-        let mut middle = if roomy { self.best_split(boxes, centres, start, end, axis, middles) } else { none };
-        if middle == none {
-            middle = self.halve(centres, start, end, axis);
+        // lopsided it is: then the tree is never deeper than `shape.depth - 1`. Each side of
+        // a split holds fewer than the branch, so that stays true below.
+        let roomy = depth + 1 + halvings(refs.len, shape.leaf) < shape.depth;
+        let mut first: List<Ref> = List::with_capacity(refs.len);
+        let mut second: List<Ref> = List::with_capacity(refs.len);
+        if roomy {
+            self.best(&refs, axis, middles, bounds, shape, spare, &mut first, &mut second);
         }
-        let middle = middle else return;
+        if first.is_empty || second.is_empty {
+            first.clear();
+            second.clear();
+            halve(refs, axis, &mut first, &mut second);
+        }
 
         // A branch: its first box is the node after it, its second where that one's ends.
         let node = .nodes.get_mut(at) else return;
         node.count = 0;
-        self.split(boxes, centres, shape, start, middle, depth + 1);
-        let second = .nodes.len as u32;
+        self.split(first, shape, depth + 1, spare);
+        let next = .nodes.len as u32;
         let node = .nodes.get_mut(at) else return;
-        node.start = second;
-        self.split(boxes, centres, shape, middle, end, depth + 1);
+        node.start = next;
+        self.split(second, shape, depth + 1, spare);
     }
 
-    /// Puts the items at `order[start..end]` in two, by the best of `BINS` places along
-    /// `axis`, and gives where the second part starts.
-    fn best_split(&mut self, boxes: &[Bounds], centres: &List<Vec3>, start: usize, end: usize, axis: usize, middles: Bounds) -> usize? {
+    /// Puts `refs` in two, `first` and `second`, by the split that takes the least work: by
+    /// their middles, among `BINS` places along `axis`, or, where its two sides overlap and
+    /// items may still be split, by `BINS` places along the longest side of `bounds`, each
+    /// box across one cut in two. Neither, if no split leaves fewer on each side.
+    fn best(&mut self, refs: &List<Ref>, axis: usize, middles: Bounds, bounds: Bounds, shape: Shape, spare: &mut Spare, first: &mut List<Ref>, second: &mut List<Ref>) {
         let low = along(middles.low, axis);
         let scale = BINS as f32 / (along(middles.high, axis) - low);
         let mut counts = [0 as usize; BINS];
         let mut sizes = [Bounds::empty(); BINS];
-        for i in start..end {
-            let item = *(.order.get(i) else return none) as usize;
-            let b = bin(*(centres.get(item) else return none), axis, low, scale);
+        for r in refs {
+            let b = bin(r.box.centre, axis, low, scale);
             counts[b] += 1;
-            let box = boxes.get(item) else return none;
-            sizes[b] = sizes[b].join(box);
+            sizes[b] = sizes[b].join(r.box);
         }
+        let object = cheapest(&counts, &counts, &sizes, refs.len);
 
-        // The work for the items after each place, from the far end in.
-        let mut after = [0.0 as f32; BINS];
-        let mut size = Bounds::empty();
-        let mut count = 0;
-        for k in 1..BINS {
-            // `get`, though `b` is always a bin: the prover can't see it (TODO.md).
-            let b = BINS - k;
-            let bin = sizes.get(b) else continue;
-            size = size.join(bin);
-            count += counts.get(b) else continue;
-            let slot = after.get_mut(b) else continue;
-            *slot = size.area * count as f32;
-        }
-
-        // The place where both sides together take the least, split after bin `best`.
-        let mut best: usize? = none;
-        let mut least: f32 = 0.0;
-        size = Bounds::empty();
-        count = 0;
-        for b in 0..BINS - 1 {
-            size = size.join(sizes[b]);
-            count += counts[b];
-            let work = size.area * count as f32 + after[b + 1];
-            if count > 0 && count < end - start && (best == none || work < least) {
-                least = work;
-                best = b;
+        // Where the object split's sides overlap, splitting the boxes may do better.
+        let mut spatial: Cut? = none;
+        let mut cut_axis: usize = 0;
+        let mut cut_low: f32 = 0.0;
+        let mut cut_scale: f32 = 0.0;
+        if shape.splits && spare.splits > 0 && object {
+            let o = object else return;
+            let mut near = Bounds::empty();
+            let mut far = Bounds::empty();
+            for b in 0..BINS {
+                if b <= o.after { near = near.join(sizes[b]); } else { far = far.join(sizes[b]); }
             }
-        }
-        let best = best else return none;
-
-        // Items in bins up to `best` to the front, the rest after them.
-        let mut front = start;
-        for i in start..end {
-            let item = *(.order.get(i) else return none) as usize;
-            if bin(*(centres.get(item) else return none), axis, low, scale) <= best {
-                if i < .order.len && front < .order.len {
-                    .order.swap(i, front);
+            let overlap = Bounds { low: near.low.max(far.low), high: near.high.min(far.high) };
+            let size = overlap.high - overlap.low;
+            if size.x > 0.0 && size.y > 0.0 && size.z > 0.0 && overlap.area > OVERLAP * spare.area {
+                let extent = bounds.high - bounds.low;
+                cut_axis = if extent.x >= extent.y && extent.x >= extent.z { 0 } else if extent.y >= extent.z { 1 } else { 2 };
+                cut_low = along(bounds.low, cut_axis);
+                cut_scale = BINS as f32 / along(extent, cut_axis);
+                let mut entering = [0 as usize; BINS];
+                let mut leaving = [0 as usize; BINS];
+                let mut slices = [Bounds::empty(); BINS];
+                for r in refs {
+                    let from = bin(r.box.low, cut_axis, cut_low, cut_scale);
+                    let to = bin(r.box.high, cut_axis, cut_low, cut_scale);
+                    entering[from] += 1;
+                    leaving[to] += 1;
+                    for b in from..to + 1 {
+                        if b < BINS {
+                            let slab_low = cut_low + b as f32 / cut_scale;
+                            let slab_high = cut_low + (b + 1) as f32 / cut_scale;
+                            slices[b] = slices[b].join(clipped(r.box, cut_axis, slab_low, slab_high));
+                        }
+                    }
                 }
-                front += 1;
+                let cut = cheapest(&entering, &leaving, &slices, refs.len);
+                if cut {
+                    let c = cut else return;
+                    // Only as many more as are spare.
+                    let mut across: usize = 0;
+                    for r in refs {
+                        let from = bin(r.box.low, cut_axis, cut_low, cut_scale);
+                        let to = bin(r.box.high, cut_axis, cut_low, cut_scale);
+                        if from <= c.after && to > c.after { across += 1; }
+                    }
+                    if across <= spare.splits && c.work < o.work { spatial = c; }
+                }
             }
         }
-        front
-    }
 
-    /// Puts the items at `order[start..end]` in order along `axis`, and gives the middle: two
-    /// halves by count, however their boxes lie.
-    fn halve(&mut self, centres: &List<Vec3>, start: usize, end: usize, axis: usize) -> usize? {
-        let mut items: List<u32> = List::with_capacity(end - start);
-        for i in start..end {
-            let item = *(.order.get(i) else return none);
-            items.push(item);
+        if spatial {
+            let c = spatial else return;
+            let plane = cut_low + (c.after + 1) as f32 / cut_scale;
+            for r in refs {
+                let from = bin(r.box.low, cut_axis, cut_low, cut_scale);
+                let to = bin(r.box.high, cut_axis, cut_low, cut_scale);
+                if to <= c.after {
+                    first.push(r);
+                } else if from > c.after {
+                    second.push(r);
+                } else {
+                    first.push(Ref { item: r.item, box: clipped(r.box, cut_axis, -FAR, plane) });
+                    second.push(Ref { item: r.item, box: clipped(r.box, cut_axis, plane, FAR) });
+                    spare.splits -= 1;
+                }
+            }
+            return;
         }
-        items.sort(item => {
-            let centre = centres.get(*item as usize) else return 0.0;
-            along(*centre, axis)
-        });
-        for k in 0..items.len {
-            let slot = .order.get_mut(start + k) else return none;
-            *slot = items[k];
+        let o = object else return;
+        for r in refs {
+            if bin(r.box.centre, axis, low, scale) <= o.after { first.push(r); } else { second.push(r); }
         }
-        start + (end - start) / 2
     }
 
     /// The nearest item `ray` meets: `meet` says where along it an item is met, given an item
@@ -548,7 +656,8 @@ impl Mesh {
         let mut mesh = Mesh { positions: List::from(positions), indices: List::from(indices), tree: Tree { nodes: List::empty(), order: List::empty() } };
         let mut boxes: List<Bounds> = List::with_capacity(mesh.triangles);
         for t in 0..mesh.triangles {
-            let corners = mesh.corners(t as u32) else continue;
+            // One that's missing a corner as an empty box, so each triangle is still where it is.
+            let corners = mesh.corners(t as u32) else { boxes.push(Bounds::empty()); continue };
             boxes.push(Bounds::around(corners[0], corners[1], corners[2]));
         }
         mesh.tree = Tree::build(boxes.as_slice());
