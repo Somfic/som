@@ -1,0 +1,370 @@
+//! `dessert`: values written to and read from any format, with no tree in between. What is
+//! left of *deserialize*, once the serializing is done.
+//!
+//! A value *pushes* itself into a format's `Serializer`, event by event: a number, the start of
+//! a struct, a field's name. A value *pulls* itself out of a format's `Deserializer`: the type
+//! says what it expects next (`d.boolean()`, `d.text()`, `d.begin_struct(…)`) and the format
+//! answers, or says what it found instead. Nothing between them is allocated by the library,
+//! and a format is a plain generic, so there is no dispatch at run time.
+//!
+//! ```
+//! use dessert from "../../libs/dessert"
+//!
+//! @Dessert
+//! struct Config { name: string, port: u16, tags: List<string>, parent: string? }
+//!
+//! let bytes = dessert::Binary::to_bytes(&config)?
+//! let again: Config = dessert::Binary::from_bytes(&bytes)?
+//! ```
+//!
+//! # Marking a type
+//!
+//! `@Dessert` above a struct or an enum gives it both `Serialize` and `Deserialize`;
+//! `@Serialize` and `@Deserialize` give one each. Each is there if every field's type has it
+//! (`Pair<T>` has it where `T` does). A type's own `impl` comes first, as for any derived trait.
+//!
+//! - A struct is its fields, by name: `begin_struct`, then `field(name)` and the value for
+//!   each, in the order they are written. Reading, the format may give them in any order and
+//!   with others between: unknown ones are skipped (`skip_value`), a repeated one is an error,
+//!   and one that is missing is `none` if its type is `T?`, and an error naming it otherwise.
+//! - An enum's variant with nothing in it is its name (`unit_variant`). A variant holding
+//!   something is tagged with its name, as JSON's `{"Circle": 1.5}` is: `begin_variant`, then
+//!   what it holds (one value as it is, several as a tuple, named ones as a struct), then
+//!   `end_variant`.
+//!
+//! **What the derive can't do, in the compiler as it is** (`derive.som` says why):
+//!
+//! - *Reading* an enum, which has to *make* a variant, works only for an enum written in this
+//!   library's own module: a derive can't name another module's variants. Anywhere else the
+//!   compiler stops with `checked programs are fully resolved`. Writing one (`@Serialize`)
+//!   works everywhere. Until that's fixed, an enum in a program is read by an `impl` by
+//!   hand: `d.variant(&"Shape", &names)?` says which variant it is, `d.variant_data(true)?`
+//!   that it holds something, then its value is read and `d.end_variant()?` closes it.
+//! - *Reading* a variant that has named fields (`Rect { w: f32, h: f32 }`) can't be derived at
+//!   all, in any module. Hold a struct in a tuple variant instead, `Rect(Size)`, which is
+//!   written and read the same way.
+//! - There are no tuple structs in som, so a tuple (`(i32, string)`, up to four) is the only
+//!   unnamed shape; it is written as `begin_tuple`, and so is an array.
+//! - `i128` and `u128` are not written or read.
+//!
+//! # Errors say where
+//!
+//! Every failure is an `Error`: a message, and the path to the value that went wrong, built as
+//! the failure travels up through the derive and the lists and options it passes:
+//! `meshes[2].primitives[0].mode: expected a number, found a string`. `error.segments()` is
+//! that path as data.
+//!
+//! # Formats
+//!
+//! `Binary` ships with the library: compact, exact, and not self-describing. Another format
+//! implements `Serializer` and `Deserializer` (see their docs for the protocol, which a
+//! self-describing one like JSON follows by checking the next token against what was asked).
+//! The same type can't implement both: several of their methods have the same name and
+//! signature (`unit`, `begin_tuple`, `end_tuple`, `map_value`, `end_variant`), and a type can't
+//! have two methods like that from different traits. A format is a writer type and a reader
+//! type, as `Binary` and `BinaryReader` are. Its failures are `Error::new("… at byte 12")`.
+//!
+//! There are no free-standing functions here: a format's entry points are its own, like
+//! `Binary::to_bytes`.
+
+use som::mem
+
+/// Why a value could not be written or read, and where it was: `message` says what went wrong,
+/// and the path steps from the outermost value inwards. Shown as `meshes[2].mode: expected a
+/// number, found a string`.
+pub struct Error {
+    /// What went wrong, without where.
+    pub message: string,
+    /// The steps of the path, outermost first, each one character of its kind and then its
+    /// text, and a byte 31 after it: `f` a field, `i` an index, `v` a variant.
+    /// One text and not a list, because the compiler stops (`no copy of struct`) where a
+    /// failure with a `List` of its own is matched by its fields, as the derive does to add a
+    /// step; `segments` has them as `Segment`s.
+    mod steps: string,
+}
+
+/// One step of the way to the value that failed.
+pub enum Segment {
+    /// A struct's field, or a variant's: `mode`.
+    Field(string),
+    /// An element of a list, an array or a tuple: `[2]`.
+    Index(usize),
+    /// An enum's variant: `Circle`.
+    Variant(string),
+}
+
+impl Segment {
+    /// This step as written in a path: `.mode`, `[2]`.
+    fn text(&self) -> string = match self {
+        Field(name) => ".{name}",
+        Index(at) => "[{at}]",
+        Variant(name) => ".{name}",
+    }
+}
+
+/// Ends each step of an `Error`'s path.
+@const STEP_END: u8 = 31
+
+impl Error {
+    /// A failure with no path yet.
+    pub fn new(message: string) -> Error = Error { message, steps: "" }
+
+    /// `expected a number, found a string`: `wanted` and `found` each with its article.
+    pub fn expected(wanted: &string, found: &string) -> Error =
+        Error::new("expected {wanted}, found {found}")
+
+    /// `257 doesn't fit in a u8`.
+    pub fn doesnt_fit(value: &string, into: &string) -> Error =
+        Error::new("{value} doesn't fit in a {into}")
+
+    /// `missing field `port``.
+    pub fn missing_field(name: &string) -> Error = Error::new("missing field `{name}`")
+
+    /// `field `port` is given twice`.
+    pub fn duplicate_field(name: &string) -> Error = Error::new("field `{name}` is given twice")
+
+    /// The path to the failure, as segments, outermost first.
+    pub fn segments(&self) -> List<Segment> = segments_of(&self.steps)
+
+    /// The path as written: `meshes[2].mode`. Empty for a failure at the top.
+    pub fn path(&self) -> string = path_of(&self.steps)
+
+    /// This failure, one step further out: it happened in field `name` of what the caller is
+    /// reading or writing.
+    mod fn in_field(message: &string, steps: &string, name: &string) -> Error =
+        Error::stepped(message, steps, "f{name}")
+
+    /// This failure, in element `at`.
+    mod fn in_index(message: &string, steps: &string, at: usize) -> Error =
+        Error::stepped(message, steps, "i{at}")
+
+    /// This failure, in what a variant holds.
+    mod fn in_variant(message: &string, steps: &string, name: &string) -> Error =
+        Error::stepped(message, steps, "v{name}")
+
+    fn stepped(message: &string, steps: &string, step: string) -> Error {
+        let mut all: List<u8> = List::with_capacity(step.len + steps.len + 1)
+        for b in step.bytes {
+            all.push(b)
+        }
+        all.push(STEP_END)
+        for b in steps.bytes {
+            all.push(b)
+        }
+        Error { message: Share::share(message), steps: string::from_bytes(all.as_slice()) }
+    }
+}
+
+/// The segments `steps` is the path of.
+mod fn segments_of(steps: &string) -> List<Segment> {
+    let mut found: List<Segment> = List::empty()
+    let bytes = steps.bytes
+    let mut start: usize = 0
+    for i in 0..bytes.len {
+        if bytes[i] == STEP_END {
+            let step = steps.slice(start, i) else ""
+            found.push(segment_of(&step))
+            start = i + 1
+        }
+    }
+    found
+}
+
+/// `steps` as a path: `meshes[2].mode`.
+mod fn path_of(steps: &string) -> string {
+    let mut text = ""
+    let mut first = true
+    for segment in &segments_of(steps) {
+        if first {
+            // A path starts with its first field's name, not a dot.
+            match segment {
+                Field(name) => text = Share::share(name),
+                Variant(name) => text = Share::share(name),
+                _ => text = segment.text(),
+            }
+        } else {
+            text = text + segment.text()
+        }
+        first = false
+    }
+    text
+}
+
+/// A step as the segment it encodes.
+fn segment_of(step: &string) -> Segment {
+    let text = step.slice(1, step.len) else ""
+    let kind = step.get(0) else 0
+    if kind == 105 {
+        let at = usize::parse(Share::share(&text)) else 0
+        return Segment::Index(at)
+    }
+    if kind == 118 { return Segment::Variant(text) }
+    Segment::Field(text)
+}
+
+impl Display for Error {
+    prop display_len: usize = self.to_text().len
+    fn display(&self, to: *u8) { self.to_text().display(to) }
+}
+
+impl Error {
+    /// `path: message`, or just the message at the top.
+    fn to_text(&self) -> string {
+        if self.steps.len == 0 {
+            return Share::share(&self.message)
+        }
+        "{self.path()}: {self.message}"
+    }
+}
+
+/// What `Deserializer::next_field` found.
+pub enum Field {
+    /// The struct has no more fields: it is read, and the format has gone past its end.
+    End,
+    /// The next field, by its place in the names `begin_struct` was given.
+    Known(usize),
+    /// A field with a name the struct has none by: the caller reads it with `skip_value`.
+    Unknown(string),
+}
+
+/// What a format writes values into. A value calls these in order and the format turns them
+/// into bytes or text; a struct is `begin_struct`, then `field` and a value for each field,
+/// then `end_struct`.
+///
+/// `element` goes before each element of a list, array, tuple and `map_key`/`map_value` around
+/// each entry's two halves, so a format that needs separators has where to put them. Each
+/// begin has its end, always: a format can count on them being balanced.
+pub trait Serializer {
+    pub fn boolean(&mut self, v: bool) -> !Error
+    /// A signed integer of any width, as `i64`; `bits` is the width it had (8, 16, 32 or 64) for
+    /// a format that keeps it. `isize` is 64.
+    pub fn signed(&mut self, v: i64, bits: u32) -> !Error
+    /// An unsigned integer as `u64`, `bits` wide to start with. `usize` is 64.
+    pub fn unsigned(&mut self, v: u64, bits: u32) -> !Error
+    pub fn float32(&mut self, v: f32) -> !Error
+    pub fn float64(&mut self, v: f64) -> !Error
+    pub fn text(&mut self, v: &string) -> !Error
+    /// Bytes as a whole (`Bytes`), not a list of numbers.
+    pub fn bytes(&mut self, v: &[u8]) -> !Error
+    /// An optional with nothing in it.
+    pub fn absent(&mut self) -> !Error
+    /// An optional with a value: the value is written next.
+    pub fn present(&mut self) -> !Error
+    pub fn unit(&mut self) -> !Error
+    pub fn begin_struct(&mut self, name: &string, len: usize) -> !Error
+    pub fn field(&mut self, name: &string) -> !Error
+    pub fn end_struct(&mut self) -> !Error
+    pub fn begin_seq(&mut self, len: usize) -> !Error
+    pub fn end_seq(&mut self) -> !Error
+    /// A tuple or an array: `len` values of any types, which the reader knows the number of.
+    pub fn begin_tuple(&mut self, len: usize) -> !Error
+    pub fn end_tuple(&mut self) -> !Error
+    /// Before each element of a sequence or a tuple.
+    pub fn element(&mut self) -> !Error
+    pub fn begin_map(&mut self, len: usize) -> !Error
+    pub fn map_key(&mut self) -> !Error
+    pub fn map_value(&mut self) -> !Error
+    pub fn end_map(&mut self) -> !Error
+    /// A variant holding nothing. `index` is its place among the enum's variants.
+    pub fn unit_variant(&mut self, enum_name: &string, variant: &string, index: usize) -> !Error
+    /// A variant holding something, which is written next (one value, a tuple, or a struct),
+    /// then `end_variant`.
+    pub fn begin_variant(&mut self, enum_name: &string, variant: &string, index: usize) -> !Error
+    pub fn end_variant(&mut self) -> !Error
+}
+
+/// What a format reads values from. The *type* asks for what it expects, and the format gives
+/// it, or fails saying what it found (a self-describing one: `expected a number, found a
+/// string`), or just reads the bytes the type asks for in the order it asks (one that
+/// doesn't describe itself).
+///
+/// A struct is `begin_struct(name, field names)`, then `next_field` until it says `End`. A
+/// format whose fields come in any order (JSON) matches each key against the names and says
+/// which it is, or `Unknown(key)` for one the type doesn't have, which the caller skips with
+/// `skip_value`; one that keeps no names says the declared fields in order. Either way `End`
+/// means the struct's end is behind it, and a `Deserializer` need not check that every field
+/// came: that is the type's to say.
+///
+/// A sequence is `begin_seq`, which may know its length, then `next_element` until it says
+/// no. A tuple has a length the type knows: `begin_tuple(len)`, `tuple_element` before each
+/// element, and `end_tuple`. A map is `begin_map`, then `next_key` until it says no, each
+/// followed by the key's value, `map_value`, then the value.
+pub trait Deserializer {
+    pub fn boolean(&mut self) -> bool!Error
+    /// A signed integer, which the type then narrows (and says `257 doesn't fit in a u8`).
+    /// `bits` is the width the type has: a format with fixed widths reads that many.
+    pub fn signed(&mut self, bits: u32) -> i64!Error
+    pub fn unsigned(&mut self, bits: u32) -> u64!Error
+    pub fn float32(&mut self) -> f32!Error
+    pub fn float64(&mut self) -> f64!Error
+    pub fn text(&mut self) -> string!Error
+    pub fn bytes(&mut self) -> List<u8>!Error
+    /// Whether an optional has a value. If it does, the value is read next.
+    pub fn option(&mut self) -> bool!Error
+    pub fn unit(&mut self) -> !Error
+    /// `name` is the struct's, `fields` the names of its fields in order.
+    pub fn begin_struct(&mut self, name: &string, fields: &[string]) -> !Error
+    pub fn next_field(&mut self) -> Field!Error
+    /// A value of any type, read and thrown away. A format that doesn't describe itself can't:
+    /// it never gives `Unknown`, so it is never asked.
+    pub fn skip_value(&mut self) -> !Error
+    /// The length if the format knows it before the elements, for room to be made.
+    pub fn begin_seq(&mut self) -> usize?!Error
+    /// Whether there is another element. When there is not, the sequence is over.
+    pub fn next_element(&mut self) -> bool!Error
+    pub fn begin_tuple(&mut self, len: usize) -> !Error
+    pub fn tuple_element(&mut self) -> !Error
+    pub fn end_tuple(&mut self) -> !Error
+    pub fn begin_map(&mut self) -> usize?!Error
+    /// Whether there is another entry, its key next. When there is not, the map is over.
+    pub fn next_key(&mut self) -> bool!Error
+    /// Between an entry's key and its value.
+    pub fn map_value(&mut self) -> !Error
+    /// Which of `variants` comes next, by its place in the list.
+    pub fn variant(&mut self, enum_name: &string, variants: &[string]) -> usize!Error
+    /// Right after `variant`: whether the variant holds something, so a format that wrote it
+    /// with nothing (or something) can say it didn't expect that.
+    pub fn variant_data(&mut self, has_data: bool) -> !Error
+    /// After what a variant holds has been read.
+    pub fn end_variant(&mut self) -> !Error
+}
+
+/// A value that can be written to any `Serializer`.
+pub trait Serialize {
+    pub fn serialize<S: Serializer>(&self, s: &mut S) -> !Error
+}
+
+/// A value that can be read from any `Deserializer`.
+pub trait Deserialize {
+    pub fn deserialize<D: Deserializer>(d: &mut D) -> Self!Error
+
+    /// What a field of this type is when the input has none: a failure, unless the type has a
+    /// natural absence (`T?` is `none`).
+    pub fn missing() -> Self!Error {
+        fail Error::new("missing")
+    }
+}
+
+/// `@Dessert` above a struct or an enum: `Serialize` and `Deserialize` both.
+pub attribute Dessert
+/// `@Serialize` above a struct or an enum.
+pub attribute Serialize
+/// `@Deserialize` above a struct or an enum.
+pub attribute Deserialize
+
+/// A list of bytes written as bytes, `Serializer::bytes`, rather than as a list of numbers:
+/// a `List<u8>` can't be, since it is a list of `u8` and is written as one.
+pub struct Bytes {
+    pub data: List<u8>,
+}
+
+impl Bytes {
+    /// A copy of `from`.
+    pub fn of(from: &[u8]) -> Bytes {
+        let mut data: List<u8> = List::with_capacity(from.len)
+        for b in from {
+            data.push(b)
+        }
+        Bytes { data }
+    }
+}

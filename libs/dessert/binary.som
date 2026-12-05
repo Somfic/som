@@ -1,0 +1,428 @@
+//! `Binary`: values as bytes, compact and exact, with nothing in them that says what they are.
+//! It is what to use between two programs that agree on the type (a save file, a network
+//! message); it can't be read without the type, and a changed type is a changed format.
+//!
+//! - `bool`: one byte, 0 or 1. Integers and floats: little-endian, as many bytes as their type
+//!   has (`u8` one, `i32` four, `f64` eight; `usize` and `isize` always eight). A float is its
+//!   bits, so `-0.0` and a NaN come back as they were.
+//! - Lengths and enum variants' numbers: LEB128 varints, seven bits a byte, the high bit saying
+//!   another follows.
+//! - `T?`: a byte, 0 for `none` and 1 and then the value. Text and `Bytes`: the length, then the
+//!   bytes of UTF-8 or of the data. A `List` and a `Map`: the length, then the elements (a map's
+//!   as key and value). An array and a tuple: just the elements, as the type has their number.
+//! - A struct: its fields in the order they are declared, with no names. A variant: its
+//!   number, then what it holds.
+//!
+//! Reading checks everything. An input that ends early, a length that couldn't fit in the
+//! bytes there are (so a lying length makes no huge allocation), text that isn't UTF-8, a
+//! variant that isn't one, a byte that isn't a `bool` or an optional's tag, or bytes left
+//! over after the value: each is an `Error` that says at which byte.
+//!
+//! ```
+//! let bytes = dessert::Binary::to_bytes(&config)?
+//! let again: Config = dessert::Binary::from_bytes(&bytes)?
+//! ```
+
+use som::mem
+
+/// The writing half of the format, which `to_bytes` makes: the bytes written so far. A value
+/// is written by `Serialize::serialize(&value, &mut binary)`; `to_bytes` does that.
+pub struct Binary {
+    out: List<u8>,
+}
+
+/// The reading half, which `from_bytes` makes: the bytes, how far has been read, and the
+/// structs, lists and maps being read (innermost last): a list has how many elements are
+/// left, a struct how many fields it has and how many it has given.
+struct BinaryReader {
+    data: *u8,
+    len: usize,
+    at: usize,
+    frames: List<usize>,
+}
+
+impl Binary {
+    /// `value`, as bytes.
+    pub fn to_bytes<T: Serialize>(value: &T) -> List<u8>!Error {
+        let mut writer = Binary { out: List::empty() }
+        Serialize::serialize(value, &mut writer)?
+        writer.out
+    }
+
+    /// The value `bytes` holds. All of `bytes` has to be that value: bytes left over are an
+    /// `Error`. The type to read is the one the result is given, `let x: Config = …`.
+    pub fn from_bytes<T: Deserialize>(bytes: &[u8]) -> T!Error {
+        let mut reader = BinaryReader { data: bytes as *u8, len: bytes.len, at: 0, frames: List::empty() }
+        let value: T = T::deserialize(&mut reader)?
+        if reader.at != reader.len {
+            fail Error::new("{reader.len - reader.at} bytes left after the value, at byte {reader.at}")
+        }
+        value
+    }
+
+    /// `from_bytes` of a list's bytes, what `to_bytes` gives.
+    pub fn from_bytes<T: Deserialize>(bytes: &List<u8>) -> T!Error = Binary::from_bytes(bytes.as_slice())
+
+    fn push(&mut self, b: u8) {
+        .out.push(b)
+    }
+
+    /// `v` as an LEB128 varint.
+    fn push_varint(&mut self, v: u64) {
+        let mut rest = v
+        loop {
+            let low = (rest & 0x7f) as u8
+            rest = rest >> 7
+            if rest == 0 {
+                .push(low)
+                return
+            }
+            .push(low | 0x80)
+        }
+    }
+
+    /// The low `bytes` bytes of `v`, the lowest first.
+    fn push_le(&mut self, v: u64, bytes: u32) {
+        let mut rest = v
+        for _ in 0..bytes {
+            .push((rest & 0xff) as u8)
+            rest = rest >> 8
+        }
+    }
+}
+
+impl BinaryReader {
+    /// How many bytes are left to read.
+    fn left(&self) -> usize = self.len - self.at
+
+    /// The next `n` bytes, which are then read.
+    fn take(&mut self, n: usize) -> &[u8]!Error {
+        if n > .len - .at {
+            fail Error::new("the input ends at byte {.len}: {n} bytes were needed at byte {.at}, and {.len - .at} are left")
+        }
+        let start = .at
+        .at += n
+        (.data.at(start) as *u8).view(n)
+    }
+
+    /// The next byte.
+    fn next_byte(&mut self) -> u8!Error {
+        let got = .take(1)?
+        let b = got.get(0) else 0
+        b
+    }
+
+    /// An unsigned integer of `bytes` bytes, little-endian.
+    fn read_le(&mut self, bytes: u32) -> u64!Error {
+        let got = .take(bytes as usize)?
+        let mut v: u64 = 0
+        let mut shift: u64 = 0
+        for b in got {
+            v = v | ((b as u64) << shift)
+            shift += 8
+        }
+        v
+    }
+
+    /// A varint, which fits in 64 bits.
+    fn read_varint(&mut self) -> u64!Error {
+        let start = .at
+        let mut v: u64 = 0
+        let mut shift: u64 = 0
+        loop {
+            let b = .next_byte()?
+            if shift == 63 && b > 1 {
+                fail Error::new("a varint at byte {start} doesn't fit in 64 bits")
+            }
+            v = v | (((b & 0x7f) as u64) << shift)
+            if b & 0x80 == 0 {
+                return v
+            }
+            shift += 7
+        }
+    }
+
+    /// A length that has `at least` bytes for each of its items behind it, which has to be
+    /// there: so no length that lies makes a list or a text it can't fill.
+    fn read_length(&mut self, what: &string) -> usize!Error {
+        let start = .at
+        let n = .read_varint()?
+        if n > .left() as u64 {
+            fail Error::new("{what} of {n} items at byte {start}, and only {.left()} bytes are left")
+        }
+        n as usize
+    }
+}
+
+/// The bytes of an `f32`.
+mod fn bits_of_f32(v: f32) -> u32 {
+    let mut copy = v
+    (&mut copy as *u32).take(0)
+}
+
+mod fn f32_of_bits(bits: u32) -> f32 {
+    let mut copy = bits
+    (&mut copy as *f32).take(0)
+}
+
+mod fn bits_of_f64(v: f64) -> u64 {
+    let mut copy = v
+    (&mut copy as *u64).take(0)
+}
+
+mod fn f64_of_bits(bits: u64) -> f64 {
+    let mut copy = bits
+    (&mut copy as *f64).take(0)
+}
+
+impl Serializer for Binary {
+    fn boolean(&mut self, v: bool) -> !Error {
+        .push(if v { 1 } else { 0 })
+    }
+
+    fn signed(&mut self, v: i64, bits: u32) -> !Error {
+        .push_le(v as u64, (bits + 7) / 8)
+    }
+
+    fn unsigned(&mut self, v: u64, bits: u32) -> !Error {
+        .push_le(v, (bits + 7) / 8)
+    }
+
+    fn float32(&mut self, v: f32) -> !Error {
+        .push_le(bits_of_f32(v) as u64, 4)
+    }
+
+    fn float64(&mut self, v: f64) -> !Error {
+        .push_le(bits_of_f64(v), 8)
+    }
+
+    fn text(&mut self, v: &string) -> !Error {
+        .push_varint(v.len as u64)
+        for b in v.bytes {
+            .push(b)
+        }
+    }
+
+    fn bytes(&mut self, v: &[u8]) -> !Error {
+        .push_varint(v.len as u64)
+        for b in v {
+            .push(b)
+        }
+    }
+
+    fn absent(&mut self) -> !Error {
+        .push(0)
+    }
+
+    fn present(&mut self) -> !Error {
+        .push(1)
+    }
+
+    fn unit(&mut self) -> !Error {}
+
+    fn begin_struct(&mut self, name: &string, len: usize) -> !Error {}
+
+    fn field(&mut self, name: &string) -> !Error {}
+
+    fn end_struct(&mut self) -> !Error {}
+
+    fn begin_seq(&mut self, len: usize) -> !Error {
+        .push_varint(len as u64)
+    }
+
+    fn end_seq(&mut self) -> !Error {}
+
+    fn begin_tuple(&mut self, len: usize) -> !Error {}
+
+    fn end_tuple(&mut self) -> !Error {}
+
+    fn element(&mut self) -> !Error {}
+
+    fn begin_map(&mut self, len: usize) -> !Error {
+        .push_varint(len as u64)
+    }
+
+    fn map_key(&mut self) -> !Error {}
+
+    fn map_value(&mut self) -> !Error {}
+
+    fn end_map(&mut self) -> !Error {}
+
+    fn unit_variant(&mut self, enum_name: &string, variant: &string, index: usize) -> !Error {
+        .push_varint(index as u64)
+    }
+
+    fn begin_variant(&mut self, enum_name: &string, variant: &string, index: usize) -> !Error {
+        .push_varint(index as u64)
+    }
+
+    fn end_variant(&mut self) -> !Error {}
+}
+
+impl Deserializer for BinaryReader {
+    fn boolean(&mut self) -> bool!Error {
+        let at = .at
+        let b = .next_byte()?
+        if b > 1 {
+            fail Error::new("{b} at byte {at} is not a bool, which is 0 or 1")
+        }
+        b == 1
+    }
+
+    fn signed(&mut self, bits: u32) -> i64!Error {
+        let raw = .read_le((bits + 7) / 8)?
+        // Sign-extended from the top bit of the width it had.
+        let shift = (64 - bits) as u64
+        ((raw << shift) as i64) >> shift
+    }
+
+    fn unsigned(&mut self, bits: u32) -> u64!Error {
+        .read_le((bits + 7) / 8)?
+    }
+
+    fn float32(&mut self) -> f32!Error {
+        let raw = .read_le(4)?
+        f32_of_bits(raw as u32)
+    }
+
+    fn float64(&mut self) -> f64!Error {
+        let raw = .read_le(8)?
+        f64_of_bits(raw)
+    }
+
+    fn text(&mut self) -> string!Error {
+        let n = .read_length(&"text")?
+        let start = .at
+        let got = .take(n)?
+        if !is_utf8(got) {
+            fail Error::new("the text at byte {start} is not valid UTF-8")
+        }
+        string::from_bytes(got)
+    }
+
+    fn bytes(&mut self) -> List<u8>!Error {
+        let n = .read_length(&"bytes")?
+        let got = .take(n)?
+        let mut data: List<u8> = List::with_capacity(n)
+        for b in got {
+            data.push(b)
+        }
+        data
+    }
+
+    fn option(&mut self) -> bool!Error {
+        let at = .at
+        let tag = .next_byte()?
+        if tag > 1 {
+            fail Error::new("{tag} at byte {at} is not an optional's tag, which is 0 or 1")
+        }
+        tag == 1
+    }
+
+    fn unit(&mut self) -> !Error {}
+
+    fn begin_struct(&mut self, name: &string, fields: &[string]) -> !Error {
+        .frames.push(fields.len)
+        .frames.push(0)
+    }
+
+    fn next_field(&mut self) -> Field!Error {
+        let given = .frames.pop() else fail Error::new("a struct ended that wasn't begun")
+        let total = .frames.pop() else fail Error::new("a struct ended that wasn't begun")
+        if given < total {
+            .frames.push(total)
+            .frames.push(given + 1)
+            return Field::Known(given)
+        }
+        Field::End
+    }
+
+    fn skip_value(&mut self) -> !Error {
+        fail Error::new("a value can't be skipped in Binary, which doesn't say what is in it")
+    }
+
+    fn begin_seq(&mut self) -> usize?!Error {
+        let n = .read_length(&"a list")?
+        .frames.push(n)
+        n
+    }
+
+    fn next_element(&mut self) -> bool!Error {
+        let left = .frames.pop() else fail Error::new("a list ended that wasn't begun")
+        if left > 0 {
+            .frames.push(left - 1)
+            return true
+        }
+        false
+    }
+
+    fn begin_tuple(&mut self, len: usize) -> !Error {}
+
+    fn tuple_element(&mut self) -> !Error {}
+
+    fn end_tuple(&mut self) -> !Error {}
+
+    fn begin_map(&mut self) -> usize?!Error {
+        let n = .read_length(&"a map")?
+        .frames.push(n)
+        n
+    }
+
+    fn next_key(&mut self) -> bool!Error {
+        let left = .frames.pop() else fail Error::new("a map ended that wasn't begun")
+        if left > 0 {
+            .frames.push(left - 1)
+            return true
+        }
+        false
+    }
+
+    fn map_value(&mut self) -> !Error {}
+
+    fn variant(&mut self, enum_name: &string, variants: &[string]) -> usize!Error {
+        let start = .at
+        let n = .read_varint()?
+        if n >= variants.len as u64 {
+            fail Error::new("variant {n} at byte {start} is out of range: {enum_name} has {variants.len} variants")
+        }
+        n as usize
+    }
+
+    fn variant_data(&mut self, has_data: bool) -> !Error {}
+
+    fn end_variant(&mut self) -> !Error {}
+}
+
+/// Whether `bytes` is UTF-8: no overlong forms, no surrogates, nothing past U+10FFFF.
+fn is_utf8(bytes: &[u8]) -> bool {
+    let mut i: usize = 0
+    while i < bytes.len {
+        let first = bytes.get(i) else return false
+        if first < 0x80 {
+            i += 1
+            continue
+        }
+        let second = bytes.get(i + 1) else 0
+        let third = bytes.get(i + 2) else 0
+        let fourth = bytes.get(i + 3) else 0
+        if first >= 0xC2 && first <= 0xDF {
+            if !is_continuation(second) { return false }
+            i += 2
+        } else if first >= 0xE0 && first <= 0xEF {
+            let low: u8 = if first == 0xE0 { 0xA0 } else { 0x80 }
+            let high: u8 = if first == 0xED { 0x9F } else { 0xBF }
+            if second < low || second > high || !is_continuation(third) { return false }
+            i += 3
+        } else if first >= 0xF0 && first <= 0xF4 {
+            let low: u8 = if first == 0xF0 { 0x90 } else { 0x80 }
+            let high: u8 = if first == 0xF4 { 0x8F } else { 0xBF }
+            if second < low || second > high || !is_continuation(third) || !is_continuation(fourth) { return false }
+            i += 4
+        } else {
+            return false
+        }
+    }
+    true
+}
+
+fn is_continuation(b: u8) -> bool = b >= 0x80 && b <= 0xBF

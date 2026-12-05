@@ -1,0 +1,518 @@
+//! `@Dessert`, `@Serialize` and `@Deserialize` above a struct or enum: `Serialize` and
+//! `Deserialize` written by reflection, in the order and shape `dessert.som` says.
+//!
+//! The reflection has to be written inside the impls: a marked type's private fields can be
+//! read there, and nowhere else (a helper function written once would see only what is `pub`).
+//! So each attribute's impls hold their own copy, and `@Dessert`, which an attribute can't
+//! build from the other two, holds both. This file is those copies, and the same text three
+//! times is what it should be. An enum's impls come first in each, a struct's after: where
+//! a type has both, the first is the impl.
+//!
+//! What this can't do, in the compiler as it is, is *make* a variant, which reading an enum
+//! has to. A `match` arm written by reflection, `v(b)`, is a pattern, and used as a value it
+//! is the variant's bare name, with its fields in parentheses or braces, resolved where it is
+//! written: here, in this module.
+//!
+//! - An enum in another module (a program's, which is the point) has variants this module
+//!   can't name: `Circle(b__0)` finds no `Circle`, and the compiler stops with `checked
+//!   programs are fully resolved`. Written `Self::v(b)` or `T::v(b)` it would name the enum,
+//!   but a blanket impl's `T` has no variants to the resolver (`cannot find variable
+//!   T::Linux`). Writing an enum has no such trouble, patterns being resolved by what is
+//!   matched.
+//! - A variant with named fields is made as `Rect { w: b__w, h: b__h }`, whose bare name isn't
+//!   a struct (`cannot find struct Rect`, in any module) and, written as it must be in a
+//!   copy that isn't the first, isn't reported but stops lowering the same way. So an enum
+//!   with one can be written (`@Serialize`) and not read (`@Deserialize`, `@Dessert`); one
+//!   with nothing or a tuple in each variant can be both.
+//!
+//! So reading an enum works for the enums of this module (the tests), and those of a program
+//! need an `impl` by hand until `v(b)` in an expression names the enum it is of.
+
+use som::mem
+
+/// The name of `T` as it's written in its module, without the module or its arguments:
+/// `Config` for `game::Config<i32>`. Worked out while compiling, so the text is in the program
+/// and nothing is made when it's used.
+mod fn short_name<T>() -> string {
+    @const NAME: string = shortened(mem::type_name<T>())
+    NAME
+}
+
+/// `full` up to its first `<` and after the last `::` before that.
+fn shortened(full: string) -> string {
+    let bytes = full.bytes
+    let mut end = bytes.len
+    for i in 0..bytes.len {
+        if bytes[i] == 60 {
+            end = i
+            break
+        }
+    }
+    let mut start: usize = 0
+    for i in 0..bytes.len {
+        if i >= end {
+            break
+        }
+        if bytes[i] == 58 {
+            start = i + 1
+        }
+    }
+    full.slice(start, end) else full
+}
+
+/// Which of a struct's fields have been read: what is dropped if a later one fails, and what
+/// is missing once the input has ended.
+mod struct Seen {
+    flags: List<bool>,
+}
+
+impl Seen {
+    mod fn new(count: usize) -> Seen {
+        let mut flags: List<bool> = List::with_capacity(count)
+        for _ in 0..count {
+            flags.push(false)
+        }
+        Seen { flags }
+    }
+
+    mod fn has(&self, field: usize) -> bool {
+        let found = self.flags.get(field) else return false
+        *found
+    }
+
+    mod fn set(&mut self, field: usize) {
+        let found = .flags.get_mut(field) else return
+        *found = true
+    }
+}
+
+/// What a struct needs written for each of its fields, which the impls below give every
+/// struct that is read: reading what is there into a struct that holds nothing yet, and
+/// dropping what was read if the rest fails.
+mod trait Fill {
+    /// Reads the fields of the struct `d` is at, to its end, then makes what is missing.
+    fn fill<D: Deserializer>(value: &mut Self, seen: &mut Seen, d: &mut D) -> !Error
+
+    /// Drops the fields of `value` that were read.
+    fn drop_read(value: &mut Self, seen: &Seen)
+}
+
+/// `@Serialize`: the variants of an enum, and the fields of a struct.
+@for T in @attribute(Serialize) {
+    @if T: Enum {
+        impl Serialize for T where T: @fields Serialize {
+            fn serialize<S: Serializer>(&self, s: &mut S) -> !Error {
+                let enum_name = short_name<T>()
+                match self {
+                    @for (k, v) in T {
+                        v(b) => {
+                            let variant_name = @name(v)
+                            // A tuple variant's fields are called 0, 1, …
+                            let mut count: usize = 0
+                            let mut numbered = false
+                            @for f in v {
+                                count += 1
+                                if @name(f) == "0" {
+                                    numbered = true
+                                }
+                            }
+                            if count == 0 {
+                                return s.unit_variant(&enum_name, &variant_name, k)
+                            }
+                            s.begin_variant(&enum_name, &variant_name, k)?
+                            if numbered && count == 1 {
+                                @for f in v {
+                                    write_variant(&b.f, &variant_name, s)?
+                                }
+                            } else if numbered {
+                                s.begin_tuple(count)?
+                                let mut at: usize = 0
+                                @for f in v {
+                                    write_tuple_element(&b.f, at, s)?
+                                    at += 1
+                                }
+                                s.end_tuple()?
+                            } else {
+                                s.begin_struct(&variant_name, count)?
+                                @for f in v {
+                                    s.field(&@name(f))?
+                                    write_field(&b.f, &@name(f), s)?
+                                }
+                                s.end_struct()?
+                            }
+                            s.end_variant()
+                        },
+                    }
+                }
+            }
+        }
+    }
+    impl Serialize for T where T: @fields Serialize {
+        fn serialize<S: Serializer>(&self, s: &mut S) -> !Error {
+            let mut count: usize = 0
+            @for f in T {
+                count += 1
+            }
+            s.begin_struct(&short_name<T>(), count)?
+            @for f in T {
+                s.field(&@name(f))?
+                write_field(&self.f, &@name(f), s)?
+            }
+            s.end_struct()
+        }
+    }
+}
+
+/// `@Deserialize`.
+@for T in @attribute(Deserialize) {
+    @if T: Enum {
+        impl Deserialize for T where T: @fields Deserialize {
+            fn deserialize<D: Deserializer>(d: &mut D) -> T!Error {
+                let enum_name = short_name<T>()
+                let mut names: List<string> = List::empty()
+                let mut at: usize = 0
+                loop {
+                    let more: bool = match at {
+                        @for (k, v) in T {
+                            k => {
+                                names.push(@name(v))
+                                true
+                            },
+                        }
+                        _ => false,
+                    }
+                    if !more {
+                        break
+                    }
+                    at += 1
+                }
+                let index = d.variant(&enum_name, names.as_slice())?
+                if index >= names.len {
+                    fail Error::new("variant {index} isn't one of {enum_name}'s")
+                }
+                match index {
+                    @for (k, v) in T {
+                        k => {
+                            // Mentioned before it's used below, so that `b.f` there is what
+                            // `v(b)` holds.
+                            if false {
+                                let never: T = @unreachable
+                                match never {
+                                    v(b) => {},
+                                    _ => {},
+                                }
+                            }
+                            let variant_name = @name(v)
+                            let mut count: usize = 0
+                            let mut numbered = false
+                            @for f in v {
+                                count += 1
+                                if @name(f) == "0" {
+                                    numbered = true
+                                }
+                            }
+                            d.variant_data(count > 0)?
+                            // What it holds is read into optionals, since a failure drops each
+                            // as it is.
+                            @for f in v {
+                                let mut b.f = none
+                            }
+                            if numbered && count == 1 {
+                                @for f in v {
+                                    read_only(&mut b.f, &variant_name, d)?
+                                }
+                            } else if numbered {
+                                d.begin_tuple(count)?
+                                let mut at: usize = 0
+                                @for f in v {
+                                    read_tuple_element(&mut b.f, at, d)?
+                                    at += 1
+                                }
+                                d.end_tuple()?
+                            } else if count > 0 {
+                                fail Error::new("`{variant_name}` has named fields, which the derive can't read")
+                            }
+                            d.end_variant()?
+                            @for f in v {
+                                let b.f = b.f else @unreachable
+                            }
+                            v(b)
+                        },
+                    }
+                    _ => @unreachable,
+                }
+            }
+        }
+    }
+    impl Fill for T {
+        fn fill<D: Deserializer>(value: &mut T, seen: &mut Seen, d: &mut D) -> !Error {
+            loop {
+                match d.next_field()? {
+                    End => break,
+                    Unknown(key) => {
+                        match d.skip_value() {
+                            fail Error { message, steps } => fail Error::in_field(message, steps, &key),
+                            _ => {},
+                        }
+                    },
+                    Known(i) => {
+                        @for (k, f) in T {
+                            if i == k {
+                                if seen.has(k) {
+                                    fail Error::duplicate_field(&@name(f))
+                                }
+                                read_field(&mut value.f, &@name(f), d)?
+                                seen.set(k)
+                            }
+                        }
+                    },
+                }
+            }
+            @for (k, f) in T {
+                if !seen.has(k) {
+                    missing_field(&mut value.f, &@name(f))?
+                    seen.set(k)
+                }
+            }
+        }
+
+        fn drop_read(value: &mut T, seen: &Seen) {
+            @for (k, f) in T {
+                if seen.has(k) {
+                    drop(take_field(&mut value.f))
+                }
+            }
+        }
+    }
+    impl Deserialize for T where T: @fields Deserialize + Fill {
+        fn deserialize<D: Deserializer>(d: &mut D) -> T!Error {
+            let mut names: List<string> = List::empty()
+            @for f in T {
+                names.push(@name(f))
+            }
+            d.begin_struct(&short_name<T>(), names.as_slice())?
+            let mut seen = Seen::new(names.len)
+            // Filled field by field with `put`, which drops nothing: the fields not read yet
+            // hold nothing at all, so a failure drops only those that were.
+            fresh(out value)
+            let mut value: T = value
+            match Fill::fill(&mut value, &mut seen, d) {
+                fail e => {
+                    Fill::drop_read(&mut value, &seen)
+                    mem::forget(value)
+                    fail e
+                },
+                _ => {},
+            }
+            value
+        }
+    }
+}
+
+/// `@Dessert`: both.
+@for T in @attribute(Dessert) {
+    @if T: Enum {
+        impl Serialize for T where T: @fields Serialize {
+            fn serialize<S: Serializer>(&self, s: &mut S) -> !Error {
+                let enum_name = short_name<T>()
+                match self {
+                    @for (k, v) in T {
+                        v(b) => {
+                            let variant_name = @name(v)
+                            // A tuple variant's fields are called 0, 1, …
+                            let mut count: usize = 0
+                            let mut numbered = false
+                            @for f in v {
+                                count += 1
+                                if @name(f) == "0" {
+                                    numbered = true
+                                }
+                            }
+                            if count == 0 {
+                                return s.unit_variant(&enum_name, &variant_name, k)
+                            }
+                            s.begin_variant(&enum_name, &variant_name, k)?
+                            if numbered && count == 1 {
+                                @for f in v {
+                                    write_variant(&b.f, &variant_name, s)?
+                                }
+                            } else if numbered {
+                                s.begin_tuple(count)?
+                                let mut at: usize = 0
+                                @for f in v {
+                                    write_tuple_element(&b.f, at, s)?
+                                    at += 1
+                                }
+                                s.end_tuple()?
+                            } else {
+                                s.begin_struct(&variant_name, count)?
+                                @for f in v {
+                                    s.field(&@name(f))?
+                                    write_field(&b.f, &@name(f), s)?
+                                }
+                                s.end_struct()?
+                            }
+                            s.end_variant()
+                        },
+                    }
+                }
+            }
+        }
+    }
+    impl Serialize for T where T: @fields Serialize {
+        fn serialize<S: Serializer>(&self, s: &mut S) -> !Error {
+            let mut count: usize = 0
+            @for f in T {
+                count += 1
+            }
+            s.begin_struct(&short_name<T>(), count)?
+            @for f in T {
+                s.field(&@name(f))?
+                write_field(&self.f, &@name(f), s)?
+            }
+            s.end_struct()
+        }
+    }
+    @if T: Enum {
+        impl Deserialize for T where T: @fields Deserialize {
+            fn deserialize<D: Deserializer>(d: &mut D) -> T!Error {
+                let enum_name = short_name<T>()
+                let mut names: List<string> = List::empty()
+                let mut at: usize = 0
+                loop {
+                    let more: bool = match at {
+                        @for (k, v) in T {
+                            k => {
+                                names.push(@name(v))
+                                true
+                            },
+                        }
+                        _ => false,
+                    }
+                    if !more {
+                        break
+                    }
+                    at += 1
+                }
+                let index = d.variant(&enum_name, names.as_slice())?
+                if index >= names.len {
+                    fail Error::new("variant {index} isn't one of {enum_name}'s")
+                }
+                match index {
+                    @for (k, v) in T {
+                        k => {
+                            // Mentioned before it's used below, so that `b.f` there is what
+                            // `v(b)` holds.
+                            if false {
+                                let never: T = @unreachable
+                                match never {
+                                    v(b) => {},
+                                    _ => {},
+                                }
+                            }
+                            let variant_name = @name(v)
+                            let mut count: usize = 0
+                            let mut numbered = false
+                            @for f in v {
+                                count += 1
+                                if @name(f) == "0" {
+                                    numbered = true
+                                }
+                            }
+                            d.variant_data(count > 0)?
+                            // What it holds is read into optionals, since a failure drops each
+                            // as it is.
+                            @for f in v {
+                                let mut b.f = none
+                            }
+                            if numbered && count == 1 {
+                                @for f in v {
+                                    read_only(&mut b.f, &variant_name, d)?
+                                }
+                            } else if numbered {
+                                d.begin_tuple(count)?
+                                let mut at: usize = 0
+                                @for f in v {
+                                    read_tuple_element(&mut b.f, at, d)?
+                                    at += 1
+                                }
+                                d.end_tuple()?
+                            } else if count > 0 {
+                                fail Error::new("`{variant_name}` has named fields, which the derive can't read")
+                            }
+                            d.end_variant()?
+                            @for f in v {
+                                let b.f = b.f else @unreachable
+                            }
+                            v(b)
+                        },
+                    }
+                    _ => @unreachable,
+                }
+            }
+        }
+    }
+    impl Fill for T {
+        fn fill<D: Deserializer>(value: &mut T, seen: &mut Seen, d: &mut D) -> !Error {
+            loop {
+                match d.next_field()? {
+                    End => break,
+                    Unknown(key) => {
+                        match d.skip_value() {
+                            fail Error { message, steps } => fail Error::in_field(message, steps, &key),
+                            _ => {},
+                        }
+                    },
+                    Known(i) => {
+                        @for (k, f) in T {
+                            if i == k {
+                                if seen.has(k) {
+                                    fail Error::duplicate_field(&@name(f))
+                                }
+                                read_field(&mut value.f, &@name(f), d)?
+                                seen.set(k)
+                            }
+                        }
+                    },
+                }
+            }
+            @for (k, f) in T {
+                if !seen.has(k) {
+                    missing_field(&mut value.f, &@name(f))?
+                    seen.set(k)
+                }
+            }
+        }
+
+        fn drop_read(value: &mut T, seen: &Seen) {
+            @for (k, f) in T {
+                if seen.has(k) {
+                    drop(take_field(&mut value.f))
+                }
+            }
+        }
+    }
+    impl Deserialize for T where T: @fields Deserialize + Fill {
+        fn deserialize<D: Deserializer>(d: &mut D) -> T!Error {
+            let mut names: List<string> = List::empty()
+            @for f in T {
+                names.push(@name(f))
+            }
+            d.begin_struct(&short_name<T>(), names.as_slice())?
+            let mut seen = Seen::new(names.len)
+            // Filled field by field with `put`, which drops nothing: the fields not read yet
+            // hold nothing at all, so a failure drops only those that were.
+            fresh(out value)
+            let mut value: T = value
+            match Fill::fill(&mut value, &mut seen, d) {
+                fail e => {
+                    Fill::drop_read(&mut value, &seen)
+                    mem::forget(value)
+                    fail e
+                },
+                _ => {},
+            }
+            value
+        }
+    }
+}

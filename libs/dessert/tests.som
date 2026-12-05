@@ -1,0 +1,1639 @@
+use som::io
+
+// `som test libs/dessert` runs these.
+//
+// A small self-describing text format, written for the tests and nothing else: it proves the
+// two traits aren't shaped like `Binary`. JSON-like: `{x: 1, y: 2}` for a struct (keys bare
+// or quoted, in any order), `[1, 2, 3]` for a list or an array, `"Name"` or `{"Name": payload}`
+// for a variant, `null` for `none`, `()` for unit. Written, a struct is `{x: 1, y: 2}`.
+// Optionals are flat, as in JSON: `Some(None)` and `None` are both `null`.
+
+/// The text writer.
+struct TextOut {
+    out: List<u8>,
+    /// For each struct, list and map being written, whether nothing has been written in it yet.
+    firsts: List<bool>,
+    /// The names of the structs and enums it was told of, in order.
+    names: List<string>,
+}
+
+impl TextOut {
+    fn put(&mut self, text: &string) {
+        for b in text.bytes {
+            .out.push(b)
+        }
+    }
+
+    /// Before each item of a struct, list or map: a comma, after the first.
+    fn separate(&mut self) {
+        let first = .firsts.pop() else true
+        if !first {
+            .put(&", ")
+        }
+        .firsts.push(false)
+    }
+
+    fn quote(&mut self, text: &string) {
+        .out.push(34)
+        for b in text.bytes {
+            if b == 34 || b == 92 {
+                .out.push(92)
+                .out.push(b)
+            } else if b == 10 {
+                .out.push(92)
+                .out.push(110)
+            } else {
+                .out.push(b)
+            }
+        }
+        .out.push(34)
+    }
+}
+
+impl Serializer for TextOut {
+    fn boolean(&mut self, v: bool) -> !Error { .put(&"{v}") }
+    fn signed(&mut self, v: i64, bits: u32) -> !Error { .put(&"{v}") }
+    fn unsigned(&mut self, v: u64, bits: u32) -> !Error { .put(&"{v}") }
+    fn float32(&mut self, v: f32) -> !Error { .put(&"{v}") }
+    fn float64(&mut self, v: f64) -> !Error { .put(&"{v}") }
+    fn text(&mut self, v: &string) -> !Error { .quote(v) }
+    fn bytes(&mut self, v: &[u8]) -> !Error {
+        .put(&"[")
+        let mut first = true
+        for b in v {
+            if !first { .put(&", ") }
+            first = false
+            .put(&"{b}")
+        }
+        .put(&"]")
+    }
+    fn absent(&mut self) -> !Error { .put(&"null") }
+    fn present(&mut self) -> !Error {}
+    fn unit(&mut self) -> !Error { .put(&"()") }
+    fn begin_struct(&mut self, name: &string, len: usize) -> !Error {
+        .names.push(Share::share(name))
+        .out.push(123)
+        .firsts.push(true)
+    }
+    fn field(&mut self, name: &string) -> !Error {
+        .separate()
+        .put(name)
+        .put(&": ")
+    }
+    fn end_struct(&mut self) -> !Error {
+        .firsts.pop()
+        .out.push(125)
+    }
+    fn begin_seq(&mut self, len: usize) -> !Error {
+        .put(&"[")
+        .firsts.push(true)
+    }
+    fn end_seq(&mut self) -> !Error {
+        .firsts.pop()
+        .put(&"]")
+    }
+    fn begin_tuple(&mut self, len: usize) -> !Error {
+        .put(&"[")
+        .firsts.push(true)
+    }
+    fn end_tuple(&mut self) -> !Error {
+        .firsts.pop()
+        .put(&"]")
+    }
+    fn element(&mut self) -> !Error { .separate() }
+    fn begin_map(&mut self, len: usize) -> !Error {
+        .out.push(123)
+        .firsts.push(true)
+    }
+    fn map_key(&mut self) -> !Error { .separate() }
+    fn map_value(&mut self) -> !Error { .put(&": ") }
+    fn end_map(&mut self) -> !Error {
+        .firsts.pop()
+        .out.push(125)
+    }
+    fn unit_variant(&mut self, enum_name: &string, variant: &string, index: usize) -> !Error {
+        .names.push(Share::share(enum_name))
+        .quote(variant)
+    }
+    fn begin_variant(&mut self, enum_name: &string, variant: &string, index: usize) -> !Error {
+        .names.push(Share::share(enum_name))
+        .out.push(123)
+        .quote(variant)
+        .put(&": ")
+    }
+    fn end_variant(&mut self) -> !Error { .out.push(125) }
+}
+
+/// The text reader. Nothing is read ahead but a byte: what comes next is looked at, and
+/// what the type asked for is checked against it.
+struct TextIn {
+    src: string,
+    at: usize,
+    /// For each struct, list, tuple and map being read, how many items were read.
+    counts: List<usize>,
+    /// For each variant being read, whether it was `{"Name": payload}`.
+    forms: List<bool>,
+    /// For each struct being read, the names of its fields.
+    names: List<List<string>>,
+}
+
+impl TextIn {
+    fn peek(&self) -> u8 {
+        let b = self.src.get(self.at) else return 0
+        b
+    }
+
+    fn skip_space(&mut self) {
+        while .at < .src.len {
+            let b = .peek()
+            if b != 32 && b != 10 && b != 9 && b != 13 {
+                return
+            }
+            .at += 1
+        }
+    }
+
+    /// What is next, as an article and a noun: `a number`.
+    fn found(&mut self) -> string {
+        .skip_space()
+        let b = .peek()
+        if .at >= .src.len { return "the end of the input" }
+        if b == 34 { return "a string" }
+        if b == 91 { return "an array" }
+        if b == 123 { return "an object" }
+        if b == 40 { return "unit" }
+        if b == 45 || (b >= 48 && b <= 57) { return "a number" }
+        if self.looking_at("true") || self.looking_at("false") { return "a boolean" }
+        if self.looking_at("null") { return "null" }
+        "something else"
+    }
+
+    fn looking_at(&self, word: string) -> bool {
+        let n = word.len
+        let part = self.src.slice(self.at, self.at + n) else return false
+        part == word
+    }
+
+    /// The failure of what is next not being `what`.
+    fn mismatch(&mut self, what: string) -> Error {
+        let found = .found()
+        Error::new("expected {what}, found {found} at byte {.at}")
+    }
+
+    fn eat(&mut self, c: u8) -> bool {
+        .skip_space()
+        if .peek() == c && .at < .src.len {
+            .at += 1
+            return true
+        }
+        false
+    }
+
+    fn expect(&mut self, c: u8, what: string) -> !Error {
+        if !.eat(c) {
+            fail .mismatch(what)
+        }
+    }
+
+    /// The characters of a number, as text.
+    fn number(&mut self, what: string) -> string!Error {
+        .skip_space()
+        let start = .at
+        let mut i = start
+        while i < .src.len {
+            let b = .src.get(i) else 0
+            let ok = (b >= 48 && b <= 57) || b == 45 || b == 43 || b == 46 || b == 101 || b == 69
+            if !ok { break }
+            i += 1
+        }
+        if i == start {
+            fail .mismatch(what)
+        }
+        .at = i
+        .src.slice(start, i) else ""
+    }
+
+    /// A quoted string.
+    fn quoted(&mut self, what: string) -> string!Error {
+        .skip_space()
+        if .peek() != 34 || .at >= .src.len {
+            fail .mismatch(what)
+        }
+        .at += 1
+        let mut out: List<u8> = List::empty()
+        loop {
+            if .at >= .src.len {
+                fail Error::new("a string isn't ended, at byte {.at}")
+            }
+            let b = .peek()
+            .at += 1
+            if b == 34 {
+                break
+            }
+            if b == 92 {
+                let e = .peek()
+                .at += 1
+                out.push(if e == 110 { 10 } else { e })
+            } else {
+                out.push(b)
+            }
+        }
+        string::from_bytes(out.as_slice())
+    }
+
+    /// A key: a quoted string, or a bare word.
+    fn key(&mut self) -> string!Error {
+        .skip_space()
+        if .peek() == 34 {
+            return .quoted("a key")?
+        }
+        let start = .at
+        let mut i = start
+        while i < .src.len {
+            let b = .src.get(i) else 0
+            let ok = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+            if !ok { break }
+            i += 1
+        }
+        if i == start {
+            fail .mismatch("a key")
+        }
+        .at = i
+        .src.slice(start, i) else ""
+    }
+
+    /// Past one item of the struct, list, tuple or map being read, and its comma: whether
+    /// there was one, and not its end `closer`.
+    fn next_item(&mut self, closer: u8) -> bool!Error {
+        .skip_space()
+        if .peek() == closer && .at < .src.len {
+            .at += 1
+            return false
+        }
+        let count = .counts.pop() else 0
+        if count > 0 {
+            if !.eat(44) {
+                fail .mismatch("`,` or the end")
+            }
+        }
+        .counts.push(count + 1)
+        true
+    }
+
+    fn skip_any(&mut self, depth: u32) -> !Error {
+        if depth > 64 {
+            fail Error::new("nested too deeply, at byte {.at}")
+        }
+        .skip_space()
+        let b = .peek()
+        if b == 34 {
+            .quoted("a string")?
+        } else if b == 91 || b == 123 {
+            let closer: u8 = if b == 91 { 93 } else { 125 }
+            .at += 1
+            let mut count: usize = 0
+            loop {
+                .skip_space()
+                if .peek() == closer && .at < .src.len {
+                    .at += 1
+                    break
+                }
+                if count > 0 {
+                    .expect(44, "`,` or the end")?
+                }
+                if closer == 125 {
+                    .key()?
+                    .expect(58, "`:`")?
+                }
+                .skip_any(depth + 1)?
+                count += 1
+            }
+        } else if b == 40 {
+            .at += 1
+            .expect(41, "`)`")?
+        } else if self.looking_at("true") {
+            .at += 4
+        } else if self.looking_at("false") {
+            .at += 5
+        } else if self.looking_at("null") {
+            .at += 4
+        } else {
+            .number("a value")?
+        }
+    }
+}
+
+impl Deserializer for TextIn {
+    fn boolean(&mut self) -> bool!Error {
+        .skip_space()
+        if .looking_at("true") {
+            .at += 4
+            return true
+        }
+        if .looking_at("false") {
+            .at += 5
+            return false
+        }
+        fail .mismatch("a boolean")
+    }
+
+    fn signed(&mut self, bits: u32) -> i64!Error {
+        let text = .number("a number")?
+        let v = i64::parse(text) else fail Error::new("expected an integer, found a number that isn't one at byte {.at}")
+        v
+    }
+
+    fn unsigned(&mut self, bits: u32) -> u64!Error {
+        let text = .number("a number")?
+        let v = u64::parse(text) else fail Error::new("expected a natural number, found one that isn't at byte {.at}")
+        v
+    }
+
+    fn float32(&mut self) -> f32!Error {
+        let v = .float64()?
+        v as f32
+    }
+
+    fn float64(&mut self) -> f64!Error {
+        let text = .number("a number")?
+        let v = f64::parse(text) else fail Error::new("expected a number, found one that isn't at byte {.at}")
+        v
+    }
+
+    fn text(&mut self) -> string!Error = .quoted("a string")
+
+    fn bytes(&mut self) -> List<u8>!Error {
+        .expect(91, "an array")?
+        .counts.push(0)
+        let mut data: List<u8> = List::empty()
+        while .next_item(93)? {
+            let text = .number("a byte")?
+            let b = u8::parse(text) else fail Error::new("expected a byte at byte {.at}")
+            data.push(b)
+        }
+        .counts.pop()
+        data
+    }
+
+    fn option(&mut self) -> bool!Error {
+        .skip_space()
+        if .looking_at("null") {
+            .at += 4
+            return false
+        }
+        true
+    }
+
+    fn unit(&mut self) -> !Error {
+        .expect(40, "unit")?
+        .expect(41, "`)`")?
+    }
+
+    fn begin_struct(&mut self, name: &string, fields: &[string]) -> !Error {
+        .expect(123, "an object")?
+        .counts.push(0)
+        let mut mine: List<string> = List::with_capacity(fields.len)
+        for field in fields {
+            mine.push(Share::share(field))
+        }
+        .names.push(mine)
+    }
+
+    fn next_field(&mut self) -> Field!Error {
+        if !.next_item(125)? {
+            .counts.pop()
+            .names.pop()
+            return Field::End
+        }
+        let key = .key()?
+        .expect(58, "`:`")?
+        // Which of the names the type has it is, if any: the order is the text's own.
+        let top = .names.get(.names.len - 1) else fail Error::new("a field with no struct")
+        for i in 0..top.len {
+            let name = top.get(i) else continue
+            if *name == key {
+                return Field::Known(i)
+            }
+        }
+        Field::Unknown(key)
+    }
+
+    fn skip_value(&mut self) -> !Error = .skip_any(0)
+
+    fn begin_seq(&mut self) -> usize?!Error {
+        .expect(91, "an array")?
+        .counts.push(0)
+        none
+    }
+
+    fn next_element(&mut self) -> bool!Error {
+        if !.next_item(93)? {
+            .counts.pop()
+            return false
+        }
+        true
+    }
+
+    fn begin_tuple(&mut self, len: usize) -> !Error {
+        .expect(91, "an array")?
+        .counts.push(0)
+    }
+
+    fn tuple_element(&mut self) -> !Error {
+        let count = .counts.pop() else 0
+        .counts.push(count)
+        if !.next_item(93)? {
+            fail Error::new("expected more elements than {count}, found the end at byte {.at}")
+        }
+    }
+
+    fn end_tuple(&mut self) -> !Error {
+        let count = .counts.pop() else 0
+        .skip_space()
+        if .peek() != 93 {
+            fail Error::new("expected {count} elements, found more at byte {.at}")
+        }
+        .at += 1
+    }
+
+    fn begin_map(&mut self) -> usize?!Error {
+        .expect(123, "an object")?
+        .counts.push(0)
+        none
+    }
+
+    fn next_key(&mut self) -> bool!Error {
+        if !.next_item(125)? {
+            .counts.pop()
+            return false
+        }
+        true
+    }
+
+    fn map_value(&mut self) -> !Error {
+        .expect(58, "`:`")?
+    }
+
+    fn variant(&mut self, enum_name: &string, variants: &[string]) -> usize!Error {
+        .skip_space()
+        let data_form = .peek() == 123
+        let name = if data_form {
+            .at += 1
+            let n = .quoted("a variant's name")?
+            .expect(58, "`:`")?
+            n
+        } else {
+            .quoted("a variant's name")?
+        }
+        .forms.push(data_form)
+        for i in 0..variants.len {
+            if variants[i] == name {
+                return i
+            }
+        }
+        fail Error::new("`{name}` isn't a variant of {enum_name}, at byte {.at}")
+    }
+
+    fn variant_data(&mut self, has_data: bool) -> !Error {
+        let data_form = .forms.pop() else false
+        .forms.push(data_form)
+        if has_data && !data_form {
+            fail Error::new("this variant holds something: expected {{\"name\": …}}, found just its name at byte {.at}")
+        }
+        if !has_data && data_form {
+            fail Error::new("this variant holds nothing: expected just its name, found a payload at byte {.at}")
+        }
+    }
+
+    fn end_variant(&mut self) -> !Error {
+        let data_form = .forms.pop() else false
+        if data_form {
+            .expect(125, "the end of the payload")?
+        }
+    }
+}
+
+/// The text format's entry points.
+struct Text {}
+
+impl Text {
+    /// `value` as text.
+    fn write<T: Serialize>(value: &T) -> string!Error {
+        let mut out = TextOut { out: List::empty(), firsts: List::empty(), names: List::empty() }
+        Serialize::serialize(value, &mut out)?
+        string::from_bytes(out.out.as_slice())
+    }
+
+    /// The value `text` is.
+    fn read<T: Deserialize>(text: &string) -> T!Error {
+        let mut input = TextIn {
+            src: Share::share(text),
+            at: 0,
+            counts: List::empty(),
+            forms: List::empty(),
+            names: List::empty(),
+        }
+        let value: T = T::deserialize(&mut input)?
+        input.skip_space()
+        if input.at < input.src.len {
+            fail Error::new("expected the end, found more at byte {input.at}")
+        }
+        value
+    }
+}
+
+// ---- the types the tests write and read ------------------------------------------------
+
+@Dessert @Eq @Copy
+struct Point { x: i32, y: i32 }
+
+@Dessert
+struct Named { name: string, at: Point, tags: List<string>, extra: u8? }
+
+@Dessert @Eq
+struct Pair<T> { a: T, b: T }
+
+@Dessert @Eq
+enum Color { Red, Green, Blue }
+
+@Dessert
+enum Shape { Circle(f32), Pair(i32, string), Empty, Wrapped(Point) }
+
+@Dessert
+struct Scene { shapes: List<Shape>, color: Color }
+
+@Dessert
+struct Primitive { mode: u32 }
+
+@Dessert
+struct Mesh { primitives: List<Primitive> }
+
+@Dessert
+struct Doc { meshes: List<Mesh> }
+
+@Dessert
+struct Config { name: string, port: u16, parent: string?, ratio: f64 }
+
+@Serialize
+struct OnlyOut { x: i32 }
+
+@Serialize @Deserialize
+struct Both { x: i32, label: string }
+
+/// `@Dessert` too, but written by hand: this impl is the one used.
+@Dessert
+struct Hand { x: i32 }
+
+impl Serialize for Hand {
+    fn serialize<S: Serializer>(&self, s: &mut S) -> !Error = s.signed((self.x * 2) as i64, 32)
+}
+
+impl Deserialize for Hand {
+    fn deserialize<D: Deserializer>(d: &mut D) -> Hand!Error {
+        let v = d.signed(32)?
+        Hand { x: v as i32 / 2 }
+    }
+}
+
+/// Only written: a variant with named fields can't be read by the derive.
+@Serialize
+enum Figure { Dot, Rect { w: i32, h: i32 }, Tri(i32, i32, i32) }
+
+// ---- helpers -----------------------------------------------------------------------------
+
+/// `value` written in `Binary` and read back as a `T`.
+fn through_binary<T: Serialize + Deserialize>(value: &T) -> T {
+    let bytes = Binary::to_bytes(value) else e => @fail("writing: {e}")
+    let again: T = Binary::from_bytes(&bytes) else e => @fail("reading: {e}")
+    again
+}
+
+fn bytes_of<T: Serialize>(value: &T) -> List<u8> {
+    let bytes = Binary::to_bytes(value) else e => @fail("writing: {e}")
+    bytes
+}
+
+fn written<T: Serialize>(value: &T) -> string {
+    let text = Text::write(value) else e => @fail("writing text: {e}")
+    text
+}
+
+fn bits32(v: f32) -> u32 = bits_of_f32(v)
+
+fn bits64(v: f64) -> u64 = bits_of_f64(v)
+
+fn point(text: string) -> Point! = Text::read(&unpure(text))
+
+fn config(text: string) -> Config! = Text::read(&unpure(text))
+
+fn doc(text: string) -> Doc! = Text::read(&unpure(text))
+
+fn shape(text: string) -> Shape! = Text::read(&unpure(text))
+
+fn color(text: string) -> Color! = Text::read(&unpure(text))
+
+fn small(text: string) -> u8! = Text::read(&unpure(text))
+
+fn signed_byte(text: string) -> i8! = Text::read(&unpure(text))
+
+fn pair_of_ints(text: string) -> (i32, string)! = Text::read(&unpure(text))
+
+fn array_of_three(text: string) -> [i32; 3]! = Text::read(&unpure(text))
+
+fn counts(text: string) -> Map<string, i32>! = Text::read(&unpure(text))
+
+fn point_binary(bytes: &[u8]) -> Point! = Binary::from_bytes(bytes)
+
+fn named_binary(bytes: &[u8]) -> Named! = Binary::from_bytes(bytes)
+
+fn shape_binary(bytes: &[u8]) -> Shape! = Binary::from_bytes(bytes)
+
+fn strings_binary(bytes: &[u8]) -> List<string>! = Binary::from_bytes(bytes)
+
+fn text_binary(bytes: &[u8]) -> string! = Binary::from_bytes(bytes)
+
+fn bool_binary(bytes: &[u8]) -> bool! = Binary::from_bytes(bytes)
+
+fn optional_binary(bytes: &[u8]) -> u8?! = Binary::from_bytes(bytes)
+
+fn u64_binary(bytes: &[u8]) -> u64! = Binary::from_bytes(bytes)
+
+fn color_binary(bytes: &[u8]) -> Color! = Binary::from_bytes(bytes)
+
+/// Fails the test unless `result` failed, with the text `want` (the path, `: `, the message).
+fn assert_fails<T>(result: T!, want: string) {
+    match result {
+        fail e => assert_failure("{e}", want),
+        _ => @fail("this should have failed with: {want}"),
+    }
+}
+
+/// Fails the test unless `result` failed with a message that has `part` in it.
+fn assert_fails_with<T>(result: T!, part: string) {
+    match result {
+        fail e => {
+            let said = "{e}"
+            assert(said.contains(&part), "the failure `{said}` should have `{part}` in it")
+        },
+        _ => @fail("this should have failed with: {part}"),
+    }
+}
+
+fn some_bytes(items: [u8; 4]) -> List<u8> {
+    let mut list: List<u8> = List::empty()
+    for b in items {
+        list.push(b)
+    }
+    list
+}
+
+// ---- Binary: the built-in types, round trip ------------------------------------------------
+
+@test
+fn call_site_shape() {
+    match call_site() {
+        fail e => @fail("{e}"),
+        _ => {},
+    }
+}
+
+fn call_site() -> ! {
+    let config = Point { x: 5, y: -6 }
+    let bytes = Binary::to_bytes(&config)?
+    let again: Point = Binary::from_bytes(&bytes)?
+    assert_eq(again, config, "the same point")
+    // From a slice as well as from a list.
+    let from_slice: Point = Binary::from_bytes(bytes.as_slice())?
+    assert_eq(from_slice, config, "the same point from a slice")
+}
+
+@test
+fn binary_bool_and_unit() {
+    assert_eq(through_binary(&true), true, "true")
+    assert_eq(through_binary(&false), false, "false")
+    assert_eq(bytes_of(&true).len, 1, "a bool is a byte")
+    let unit = through_binary(&())
+    assert_eq(bytes_of(&unit).len, 0, "and again nothing")
+    assert_eq(bytes_of(&()).len, 0, "unit is nothing")
+}
+
+@test
+fn binary_unsigned_integers() {
+    assert_eq(through_binary(&(0 as u8)), 0, "u8 0")
+    assert_eq(through_binary(&(255 as u8)), 255, "u8 max")
+    assert_eq(through_binary(&(65535 as u16)), 65535, "u16 max")
+    assert_eq(through_binary(&(4294967295 as u32)), 4294967295, "u32 max")
+    assert_eq(through_binary(&u64::MAX), u64::MAX, "u64 max")
+    assert_eq(through_binary(&(0 as u64)), 0, "u64 0")
+    assert_eq(through_binary(&usize::MAX), usize::MAX, "usize max")
+    assert_eq(bytes_of(&(1 as u8)).len, 1, "u8 is one byte")
+    assert_eq(bytes_of(&(1 as u16)).len, 2, "u16 is two bytes")
+    assert_eq(bytes_of(&(1 as u32)).len, 4, "u32 is four bytes")
+    assert_eq(bytes_of(&(1 as u64)).len, 8, "u64 is eight bytes")
+    assert_eq(bytes_of(&(1 as usize)).len, 8, "usize is eight bytes")
+    // Little-endian.
+    let le = bytes_of(&(0x01020304 as u32))
+    assert_bytes(&le, &[4, 3, 2, 1])
+}
+
+@test
+fn binary_signed_integers() {
+    assert_eq(through_binary(&(-128 as i8)), -128, "i8 min")
+    assert_eq(through_binary(&(127 as i8)), 127, "i8 max")
+    assert_eq(through_binary(&(-1 as i8)), -1, "i8 -1")
+    assert_eq(through_binary(&(-32768 as i16)), -32768, "i16 min")
+    assert_eq(through_binary(&(32767 as i16)), 32767, "i16 max")
+    assert_eq(through_binary(&i32::MIN), i32::MIN, "i32 min")
+    assert_eq(through_binary(&i32::MAX), i32::MAX, "i32 max")
+    assert_eq(through_binary(&i64::MIN), i64::MIN, "i64 min")
+    assert_eq(through_binary(&i64::MAX), i64::MAX, "i64 max")
+    assert_eq(through_binary(&(0 as i64)), 0, "i64 0")
+    assert_eq(through_binary(&isize::MIN), isize::MIN, "isize min")
+    assert_eq(through_binary(&(-2 as isize)), -2, "isize -2")
+    assert_eq(bytes_of(&(-1 as i16)).len, 2, "i16 is two bytes")
+    let minus_one = bytes_of(&(-1 as i32))
+    assert_bytes(&minus_one, &[255, 255, 255, 255])
+}
+
+@test
+fn binary_floats() {
+    assert_eq(through_binary(&1.5), 1.5, "f64")
+    assert_eq(through_binary(&(1.25 as f32)), 1.25, "f32")
+    assert_eq(bytes_of(&(1.0 as f32)).len, 4, "f32 is four bytes")
+    assert_eq(bytes_of(&1.0).len, 8, "f64 is eight bytes")
+    // -0.0 keeps its sign: it equals 0.0, so the bits say.
+    assert_eq(bits64(through_binary(&-0.0)), bits64(-0.0), "f64 -0.0")
+    assert(bits64(-0.0) != bits64(0.0), "-0.0 isn't 0.0 to the bits")
+    assert_eq(bits32(through_binary(&(-0.0 as f32))), bits32(-0.0 as f32), "f32 -0.0")
+    // Infinity, the largest and the smallest.
+    let biggest64 = f64_of_bits(0x7fef_ffff_ffff_ffff)
+    assert_eq(through_binary(&biggest64), biggest64, "f64 max")
+    let infinity = f64_of_bits(0x7ff0_0000_0000_0000)
+    assert_eq(through_binary(&infinity), infinity, "infinity")
+    let biggest32 = f32_of_bits(0x7f7f_ffff)
+    assert_eq(through_binary(&biggest32), biggest32, "f32 max")
+    // A NaN, with a payload, as it was.
+    let nan64 = f64_of_bits(0x7ff8_dead_beef_0001)
+    assert(nan64 != nan64, "that is a NaN")
+    assert_eq(bits64(through_binary(&nan64)), 0x7ff8_dead_beef_0001, "NaN payload of an f64")
+    let nan32 = f32_of_bits(0x7fc0_1234)
+    assert_eq(bits32(through_binary(&nan32)), 0x7fc0_1234, "NaN payload of an f32")
+    let negative_nan = f64_of_bits(0xfff8_0000_0000_0000)
+    assert_eq(bits64(through_binary(&negative_nan)), 0xfff8_0000_0000_0000, "negative NaN")
+}
+
+@test
+fn binary_text() {
+    assert_eq(through_binary(&string::from("")), "", "empty")
+    assert_eq(bytes_of(&string::from("")).len, 1, "empty is just its length")
+    assert_eq(through_binary(&string::from("hello")), "hello", "ascii")
+    assert_eq(through_binary(&string::from("héllo wörld ✓ 日本語 🎉")), "héllo wörld ✓ 日本語 🎉", "non-ascii")
+    let with_zero = string::from_bytes(&[97, 0, 98])
+    assert_eq(through_binary(&with_zero).len, 3, "a zero byte")
+    let long = "x" * 300
+    assert_eq(through_binary(&long), long, "longer than a one-byte length")
+    // 5 bytes and a one-byte length.
+    assert_eq(bytes_of(&string::from("hello")).len, 6, "length then bytes")
+    // 300 bytes need a two-byte length.
+    assert_eq(bytes_of(&long).len, 302, "a two-byte length")
+}
+
+@test
+fn binary_lists() {
+    let mut numbers: List<i32> = List::empty()
+    numbers.push(1)
+    numbers.push(-2)
+    numbers.push(3)
+    let again = through_binary(&numbers)
+    assert_eq(again.len, 3, "three")
+    assert_eq(*nth(&again, 2), 3, "the third")
+    let empty: List<i32> = List::empty()
+    assert_eq(through_binary(&empty).len, 0, "empty")
+    assert_eq(bytes_of(&empty).len, 1, "an empty list is its length")
+    assert_eq(bytes_of(&numbers).len, 1 + 12, "length and three i32")
+
+    // Lists of lists.
+    let mut outer: List<List<u8>> = List::empty()
+    for n in 0..4 {
+        let mut inner: List<u8> = List::empty()
+        for k in 0..n {
+            inner.push(k as u8 + 1)
+        }
+        outer.push(inner)
+    }
+    let back = through_binary(&outer)
+    assert_eq(back.len, 4, "four")
+    assert_eq(nth(&back, 0).len, 0, "the first is empty")
+    assert_eq(nth(&back, 3).len, 3, "the last has three")
+    assert_eq(*nth(nth(&back, 3), 2), 3, "and its last is 3")
+
+    let mut words: List<string> = List::empty()
+    words.push("one")
+    words.push("")
+    words.push("trois ✓")
+    let words_back = through_binary(&words)
+    assert_eq(*nth(&words_back, 2), "trois ✓", "text in a list")
+}
+
+@test
+fn binary_optionals() {
+    let some: u8? = 7
+    let nothing: u8? = none
+    let some_back = through_binary(&some)
+    assert_eq(some_back, some, "some")
+    let none_back = through_binary(&nothing)
+    assert_eq(none_back, nothing, "none")
+    assert_eq(bytes_of(&byte(7)).len, 2, "a tag and the byte")
+    assert_eq(bytes_of(&no_byte()).len, 1, "just the tag")
+    // An optional of an optional keeps the difference.
+    match through_binary(&wrap(no_byte())) {
+        none => @fail("lost the outer some"),
+        held => assert(is_none(held), "the inner none"),
+    }
+    match through_binary(&nobody()) {
+        none => {},
+        held => @fail("an outer none came back as something"),
+    }
+    match through_binary(&wrap(byte(3))) {
+        none => @fail("lost it"),
+        held => assert_eq(value_of(held), 3, "some some"),
+    }
+    assert_eq(bytes_of(&wrap(no_byte())).len, 2, "some none is two bytes")
+    assert_eq(bytes_of(&nobody()).len, 1, "none is one")
+    let words: string? = "yes"
+    assert_eq(through_binary(&words), words, "an optional string")
+}
+
+@test
+fn binary_arrays_and_tuples() {
+    let array = [10, 20, 30]
+    let back = through_binary(&array)
+    assert_eq(back, array, "an array")
+    assert_eq(bytes_of(&array).len, 12, "an array has no length written")
+    let empty: [u8; 0] = []
+    assert_eq(bytes_of(&empty).len, 0, "an empty array is nothing")
+    let names = ["a", "bb"]
+    let names_back = through_binary(&names)
+    assert_eq(names_back[1], "bb", "an array of text")
+    let pair: (i32, string) = (1, "one")
+    let pair_back = through_binary(&pair)
+    assert_eq(pair_back[0], 1, "first of a pair")
+    assert_eq(pair_back[1], "one", "second of a pair")
+    let triple: (u8, i16, f64) = (1, -2, 2.5)
+    let triple_back = through_binary(&triple)
+    assert_eq(triple_back[1], -2, "second of a triple")
+    assert_eq(triple_back[2], 2.5, "third of a triple")
+    assert_eq(bytes_of(&triple).len, 1 + 2 + 8, "a triple has no length written")
+    let quad: (bool, u32, string, (u8, u8)) = (true, 1, "x", (2, 3))
+    let quad_back = through_binary(&quad)
+    assert_eq(quad_back[0], true, "first of four")
+    assert_eq(quad_back[3][1], 3, "a tuple inside")
+}
+
+@test
+fn binary_maps() {
+    let mut ages: Map<string, i32> = Map::empty()
+    ages.insert("ada", 36)
+    ages.insert("grace", 85)
+    ages.insert("", 0)
+    let back = through_binary(&ages)
+    assert_eq(back.len, 3, "three entries")
+    let key = string::from("grace")
+    assert_eq(*(back.get(&key) else &0), 85, "grace")
+    let empty_key = string::from("")
+    assert_eq(*(back.get(&empty_key) else &1), 0, "the empty key")
+    let mut squares: Map<u32, string> = Map::empty()
+    for n in 1..5 {
+        squares.insert(n, "{n * n}")
+    }
+    let squares_back = through_binary(&squares)
+    assert_eq(squares_back.len, 4, "four squares")
+    let three: u32 = 3
+    assert_eq(*(squares_back.get(&three) else &string::from("?")), "9", "three squared")
+    let no_ages: Map<string, i32> = Map::empty()
+    assert_eq(through_binary(&no_ages).len, 0, "an empty map")
+}
+
+@test
+fn binary_bytes() {
+    let data = Bytes::of(&[1, 2, 3, 255])
+    let back = through_binary(&data)
+    assert_bytes(&back.data, &[1, 2, 3, 255])
+    // As bytes: a length, then them. The same as a list of `u8`.
+    assert_eq(bytes_of(&data).len, 5, "length and four bytes")
+    let nothing = Bytes::of(&[])
+    assert_eq(through_binary(&nothing).data.len, 0, "no bytes")
+}
+
+// ---- derived types, in Binary --------------------------------------------------------------
+
+@test
+fn derived_struct() {
+    let p = Point { x: -3, y: 4 }
+    assert_eq(bytes_of(&p).len, 8, "two i32, no names")
+    assert_eq(through_binary(&p), p, "round trip")
+}
+
+@test
+fn derived_nested_struct() {
+    let mut tags: List<string> = List::empty()
+    tags.push("a")
+    tags.push("bc")
+    let n = Named { name: "héllo", at: Point { x: 1, y: 2 }, tags, extra: 7 }
+    let again = through_binary(&n)
+    assert_eq(again.name, "héllo", "name")
+    assert_eq(again.at, Point { x: 1, y: 2 }, "at")
+    assert_eq(again.tags.len, 2, "tags")
+    assert_eq(*nth(&again.tags, 1), "bc", "a tag")
+    let seven: u8? = 7
+    assert_eq(again.extra, seven, "extra")
+    let m = Named { name: "", at: Point { x: 0, y: 0 }, tags: List::empty(), extra: none }
+    let m_again = through_binary(&m)
+    assert_eq(m_again.extra, none, "no extra")
+}
+
+@test
+fn derived_generic_struct() {
+    let p = Pair { a: 1, b: 2 }
+    assert_eq(through_binary(&p), p, "pair of ints")
+    let q = Pair { a: Point { x: 1, y: 2 }, b: Point { x: 3, y: 4 } }
+    assert_eq(through_binary(&q), q, "pair of points")
+    let words = Pair { a: string::from("a"), b: string::from("b") }
+    let words_back = through_binary(&words)
+    assert_eq(words_back.b, "b", "pair of text")
+}
+
+@test
+fn derived_enum_with_unit_variants() {
+    assert_eq(through_binary(&Color::Red), Color::Red, "red")
+    assert_eq(through_binary(&Color::Green), Color::Green, "green")
+    assert_eq(through_binary(&Color::Blue), Color::Blue, "blue")
+    assert_eq(bytes_of(&Color::Blue).len, 1, "a variant is a number")
+    let blue = bytes_of(&Color::Blue)
+    assert_eq(*nth(&blue, 0), 2, "the third variant is 2")
+}
+
+@test
+fn derived_enum_with_data() {
+    match through_binary(&Shape::Circle(1.5)) {
+        Circle(r) => assert_eq(r, 1.5, "the radius"),
+        _ => @fail("not a circle"),
+    }
+    match through_binary(&Shape::Pair(7, "seven")) {
+        Pair(n, s) => {
+            assert_eq(n, 7, "the number")
+            assert_eq(s, "seven", "the text")
+        },
+        _ => @fail("not a pair"),
+    }
+    match through_binary(&Shape::Empty) {
+        Empty => {},
+        _ => @fail("not empty"),
+    }
+    match through_binary(&Shape::Wrapped(Point { x: 1, y: 2 })) {
+        Wrapped(p) => assert_eq(p, Point { x: 1, y: 2 }, "the point"),
+        _ => @fail("not wrapped"),
+    }
+    // A variant's number, then what it holds: a circle is variant 0 and an f32.
+    let circle = bytes_of(&Shape::Circle(1.0))
+    assert_eq(circle.len, 1 + 4, "variant number and the f32")
+    assert_eq(*nth(&circle, 0), 0, "variant 0")
+    assert_eq(bytes_of(&Shape::Empty).len, 1, "just the variant")
+}
+
+@test
+fn enum_inside_a_struct_inside_a_list() {
+    let mut shapes: List<Shape> = List::empty()
+    shapes.push(Shape::Circle(2.0))
+    shapes.push(Shape::Empty)
+    shapes.push(Shape::Pair(-1, "x"))
+    let mut scenes: List<Scene> = List::empty()
+    scenes.push(Scene { shapes, color: Color::Green })
+    scenes.push(Scene { shapes: List::empty(), color: Color::Blue })
+    let back = through_binary(&scenes)
+    assert_eq(back.len, 2, "two scenes")
+    assert_eq(nth(&back, 0).color, Color::Green, "the first colour")
+    assert_eq(nth(&back, 0).shapes.len, 3, "three shapes")
+    match nth(&nth(&back, 0).shapes, 2) {
+        Pair(n, s) => {
+            assert_eq(n, -1, "n")
+            assert_eq(*s, string::from("x"), "s")
+        },
+        _ => @fail("the third shape isn't a pair"),
+    }
+    assert_eq(nth(&back, 1).color, Color::Blue, "the second colour")
+    assert_eq(nth(&back, 1).shapes.len, 0, "no shapes")
+}
+
+@test
+fn dessert_or_serialize_and_deserialize() {
+    // `@Serialize` alone: written, and not read (it has no `Deserialize`).
+    let out = bytes_of(&OnlyOut { x: 258 })
+    assert_eq(out.len, 4, "an i32")
+    // `@Serialize @Deserialize`: both.
+    let both = through_binary(&Both { x: 9, label: "nine" })
+    assert_eq(both.x, 9, "x")
+    assert_eq(both.label, "nine", "label")
+}
+
+@test
+fn a_hand_written_impl_comes_before_the_derive() {
+    // The derive would write the field, an i32; the hand-written impl writes it doubled.
+    let bytes = bytes_of(&Hand { x: 21 })
+    assert_bytes(&bytes, &[42, 0, 0, 0])
+    assert_eq(through_binary(&Hand { x: 21 }).x, 21, "and halved when read")
+}
+
+// ---- Binary, malformed ---------------------------------------------------------------------
+
+/// A value with text, a list, an optional and an enum in it, for the truncation test.
+fn sample() -> Named {
+    let mut tags: List<string> = List::empty()
+    tags.push("alpha")
+    tags.push("β")
+    Named { name: "name", at: Point { x: 1, y: 300 }, tags, extra: 9 }
+}
+
+@test
+fn binary_truncated_at_every_length() {
+    let bytes = bytes_of(&sample())
+    for n in 0..bytes.len {
+        let all = bytes.as_slice()
+        let part = all.slice(0..n) else []
+        match named_binary(part) {
+            fail e => {
+                let said = "{e}"
+                assert(said.contains(&"byte"), "a truncation at {n} should say where: {said}")
+            },
+            _ => @fail("{n} of {bytes.len} bytes shouldn't read as a value"),
+        }
+    }
+    // All of them reads.
+    match named_binary(bytes.as_slice()) {
+        fail e => @fail("{e}"),
+        _ => {},
+    }
+}
+
+@test
+fn binary_truncated_enum_and_text() {
+    let shape_bytes = bytes_of(&Shape::Pair(1, "hello"))
+    for n in 0..shape_bytes.len {
+        let all = shape_bytes.as_slice()
+        let part = all.slice(0..n) else []
+        match shape_binary(part) {
+            fail e => {},
+            _ => @fail("{n} bytes of a shape shouldn't read"),
+        }
+    }
+}
+
+@test
+fn binary_a_length_that_lies() {
+    // A list that says it has a million items and has 2 bytes.
+    let mut lie: List<u8> = List::empty()
+    lie.push(0xc0)
+    lie.push(0x84)
+    lie.push(0x3d)
+    lie.push(1)
+    lie.push(2)
+    assert_fails_with(strings_binary(lie.as_slice()), "1000000 items at byte 0, and only 2 bytes are left")
+    // Text that says it is longer than the input.
+    let mut text: List<u8> = List::empty()
+    text.push(100)
+    text.push(65)
+    assert_fails_with(text_binary(text.as_slice()), "100 items at byte 0, and only 1 bytes are left")
+    // The biggest length there is: no allocation of that, no crash.
+    let mut huge: List<u8> = List::empty()
+    for _ in 0..9 {
+        huge.push(0xff)
+    }
+    huge.push(1)
+    assert_fails_with(strings_binary(huge.as_slice()), "items at byte 0")
+    // A varint that doesn't end, or doesn't fit.
+    let mut endless: List<u8> = List::empty()
+    for _ in 0..11 {
+        endless.push(0x80)
+    }
+    assert_fails_with(strings_binary(endless.as_slice()), "")
+    let mut too_big: List<u8> = List::empty()
+    for _ in 0..9 {
+        too_big.push(0xff)
+    }
+    too_big.push(2)
+    assert_fails_with(strings_binary(too_big.as_slice()), "doesn't fit in 64 bits")
+}
+
+@test
+fn binary_bad_utf8() {
+    // Each of these is text of length n, with a byte that makes it not UTF-8.
+    let mut lone_continuation: List<u8> = List::empty()
+    lone_continuation.push(1)
+    lone_continuation.push(0x80)
+    assert_fails_with(text_binary(lone_continuation.as_slice()), "not valid UTF-8")
+    let mut overlong: List<u8> = List::empty()
+    overlong.push(2)
+    overlong.push(0xc0)
+    overlong.push(0x80)
+    assert_fails_with(text_binary(overlong.as_slice()), "not valid UTF-8")
+    let mut cut: List<u8> = List::empty()
+    cut.push(2)
+    cut.push(0xe2)
+    cut.push(0x82)
+    assert_fails_with(text_binary(cut.as_slice()), "not valid UTF-8")
+    let mut surrogate: List<u8> = List::empty()
+    surrogate.push(3)
+    surrogate.push(0xed)
+    surrogate.push(0xa0)
+    surrogate.push(0x80)
+    assert_fails_with(text_binary(surrogate.as_slice()), "not valid UTF-8")
+    let mut too_high: List<u8> = List::empty()
+    too_high.push(4)
+    too_high.push(0xf4)
+    too_high.push(0x90)
+    too_high.push(0x80)
+    too_high.push(0x80)
+    assert_fails_with(text_binary(too_high.as_slice()), "not valid UTF-8")
+    // And fine ones.
+    let mut fine: List<u8> = List::empty()
+    fine.push(3)
+    fine.push(0xe2)
+    fine.push(0x9c)
+    fine.push(0x93)
+    match text_binary(fine.as_slice()) {
+        fail e => @fail("{e}"),
+        _ => {},
+    }
+}
+
+@test
+fn binary_bad_enum_index() {
+    let mut bad: List<u8> = List::empty()
+    bad.push(3)
+    assert_fails(color_binary(bad.as_slice()), "variant 3 at byte 0 is out of range: Color has 3 variants")
+    let mut bad_shape: List<u8> = List::empty()
+    bad_shape.push(4)
+    assert_fails_with(shape_binary(bad_shape.as_slice()), "out of range")
+    let mut huge: List<u8> = List::empty()
+    huge.push(0xff)
+    huge.push(0x7f)
+    assert_fails_with(color_binary(huge.as_slice()), "out of range")
+}
+
+@test
+fn binary_trailing_bytes() {
+    let mut bytes = bytes_of(&Point { x: 1, y: 2 })
+    bytes.push(0)
+    assert_fails(point_binary(bytes.as_slice()), "1 bytes left after the value, at byte 8")
+    let mut more = bytes_of(&Color::Red)
+    more.push(1)
+    more.push(2)
+    assert_fails(color_binary(more.as_slice()), "2 bytes left after the value, at byte 1")
+}
+
+@test
+fn binary_bad_tags() {
+    let mut bad_bool: List<u8> = List::empty()
+    bad_bool.push(2)
+    assert_fails(bool_binary(bad_bool.as_slice()), "2 at byte 0 is not a bool, which is 0 or 1")
+    let mut bad_option: List<u8> = List::empty()
+    bad_option.push(5)
+    assert_fails(optional_binary(bad_option.as_slice()), "5 at byte 0 is not an optional's tag, which is 0 or 1")
+    let empty: List<u8> = List::empty()
+    assert_fails_with(u64_binary(empty.as_slice()), "the input ends at byte 0")
+    let mut short: List<u8> = List::empty()
+    short.push(1)
+    short.push(2)
+    assert_fails(u64_binary(short.as_slice()), "the input ends at byte 2: 8 bytes were needed at byte 0, and 2 are left")
+}
+
+@test
+fn binary_failure_says_where_in_the_value() {
+    // The second element of a list of structs: the third field of it is cut off.
+    let mut list: List<Point> = List::empty()
+    list.push(Point { x: 1, y: 2 })
+    list.push(Point { x: 3, y: 4 })
+    let bytes = bytes_of(&list)
+    let all = bytes.as_slice()
+    let part = all.slice(0..bytes.len - 2) else []
+    match points_binary(part) {
+        fail e => assert_failure("{e}", "[1].y: the input ends at byte 15: 4 bytes were needed at byte 13, and 2 are left"),
+        _ => @fail("should fail"),
+    }
+}
+
+fn points_binary(bytes: &[u8]) -> List<Point>! = Binary::from_bytes(bytes)
+
+// ---- the self-describing text format -------------------------------------------------------
+
+@test
+fn text_writes_what_it_is_given() {
+    assert_eq(written(&Point { x: -3, y: 4 }), "{{x: -3, y: 4}}", "a struct")
+    assert_eq(written(&Color::Green), "\"Green\"", "a unit variant is its name")
+    assert_eq(written(&Shape::Circle(1.5)), "{{\"Circle\": 1.5}}", "a newtype variant")
+    assert_eq(written(&Shape::Pair(7, "seven")), "{{\"Pair\": [7, \"seven\"]}}", "a tuple variant")
+    assert_eq(written(&Shape::Empty), "\"Empty\"", "an empty variant")
+    assert_eq(written(&Shape::Wrapped(Point { x: 1, y: 2 })), "{{\"Wrapped\": {{x: 1, y: 2}}}}", "a variant holding a struct")
+    assert_eq(written(&Figure::Rect { w: 1, h: 2 }), "{{\"Rect\": {{w: 1, h: 2}}}}", "a variant with named fields")
+    assert_eq(written(&Figure::Tri(1, 2, 3)), "{{\"Tri\": [1, 2, 3]}}", "a tuple variant of three")
+    assert_eq(written(&Figure::Dot), "\"Dot\"", "a dot")
+    let nothing: u8? = none
+    assert_eq(written(&nothing), "null", "none")
+    let some: u8? = 5
+    assert_eq(written(&some), "5", "some is flat")
+    assert_eq(written(&(1, "a")), "[1, \"a\"]", "a tuple")
+    assert_eq(written(&[1, 2, 3]), "[1, 2, 3]", "an array")
+    assert_eq(written(&Bytes::of(&[1, 2])), "[1, 2]", "bytes")
+    let mut scene_shapes: List<Shape> = List::empty()
+    scene_shapes.push(Shape::Empty)
+    scene_shapes.push(Shape::Circle(2.0))
+    assert_eq(written(&Scene { shapes: scene_shapes, color: Color::Red }), "{{shapes: [\"Empty\", {{\"Circle\": 2}}], color: \"Red\"}}", "a scene")
+    let mut m: Map<string, i32> = Map::empty()
+    m.insert("a", 1)
+    m.insert("b", 2)
+    assert_eq(written(&m), "{{\"a\": 1, \"b\": 2}}", "a map")
+    assert_eq(written(&string::from("a\"b\\c\nd")), "\"a\\\"b\\\\c\\nd\"", "escapes")
+}
+
+@test
+fn text_reads_what_it_wrote() {
+    let text = written(&Point { x: -3, y: 4 })
+    match point(text) {
+        fail e => @fail("{e}"),
+        p => assert_eq(p, Point { x: -3, y: 4 }, "round trip"),
+    }
+    let c: Config = Text::read(&"{{name: \"a b\", port: 8080, parent: \"p\", ratio: 0.5}}") else e => @fail("{e}")
+    assert_eq(c.name, "a b", "name")
+    assert_eq(c.port, 8080, "port")
+    let parent: string? = "p"
+    assert_eq(c.parent, parent, "parent")
+    assert_eq(c.ratio, 0.5, "ratio")
+}
+
+@test
+fn text_keys_in_any_order() {
+    match point("{{y: 4, x: -3}}") {
+        fail e => @fail("{e}"),
+        p => assert_eq(p, Point { x: -3, y: 4 }, "swapped"),
+    }
+    // Quoted keys, and spaces and lines between everything.
+    match point("  {{ \"y\" :  4 ,\n  \"x\" : -3 }} ") {
+        fail e => @fail("{e}"),
+        p => assert_eq(p, Point { x: -3, y: 4 }, "quoted and spaced"),
+    }
+    match config("{{ratio: 1, parent: null, port: 1, name: \"n\"}}") {
+        fail e => @fail("{e}"),
+        c => {
+            assert_eq(c.name, "n", "name")
+            assert_eq(c.parent, none, "a null parent")
+            assert_eq(c.ratio, 1.0, "an integer where a float is wanted")
+        },
+    }
+}
+
+@test
+fn text_unknown_keys_are_skipped() {
+    match point("{{x: 1, extra: [1, 2, {{deep: \"a}}b\", list: [null, true, ()]}}], y: 2, more: \"text\", n: -1.5e3}}") {
+        fail e => @fail("{e}"),
+        p => assert_eq(p, Point { x: 1, y: 2 }, "skipped everything unknown"),
+    }
+    // Before the first field and after the last.
+    match point("{{first: {{}}, x: 1, y: 2, last: []}}") {
+        fail e => @fail("{e}"),
+        p => assert_eq(p, Point { x: 1, y: 2 }, "skipped at both ends"),
+    }
+    // Nothing but unknown keys: the fields are missing.
+    assert_fails(point("{{a: 1}}"), "missing field `x`")
+    // An unknown key's value that isn't valid is a failure, saying which key.
+    assert_fails_with(point("{{x: 1, y: 2, bad: @}}"), "bad")
+}
+
+@test
+fn text_missing_fields() {
+    // A missing optional is none.
+    match config("{{name: \"n\", port: 1, ratio: 2.5}}") {
+        fail e => @fail("{e}"),
+        c => assert_eq(c.parent, none, "no parent"),
+    }
+    // A missing field that isn't optional is an error that names it.
+    assert_fails(config("{{port: 1, ratio: 2.5}}"), "missing field `name`")
+    assert_fails(config("{{name: \"n\", ratio: 2.5}}"), "missing field `port`")
+    assert_fails(point("{{x: 1}}"), "missing field `y`")
+    assert_fails(point("{{}}"), "missing field `x`")
+    // In something deeper, with where.
+    assert_fails(doc("{{meshes: [{{primitives: [{{}}]}}]}}"), "meshes[0].primitives[0]: missing field `mode`")
+}
+
+@test
+fn text_duplicate_keys() {
+    assert_fails(point("{{x: 1, y: 2, x: 3}}"), "field `x` is given twice")
+    assert_fails(point("{{x: 1, x: 1, y: 2}}"), "field `x` is given twice")
+    // Also where it is deeper.
+    assert_fails(doc("{{meshes: [{{primitives: [{{mode: 1, mode: 2}}]}}]}}"), "meshes[0].primitives[0]: field `mode` is given twice")
+}
+
+@test
+fn text_wrong_types_say_where() {
+    assert_fails(point("{{x: \"a\", y: 1}}"), "x: expected a number, found a string at byte 4")
+    assert_fails(point("{{x: 1, y: true}}"), "y: expected a number, found a boolean at byte 10")
+    assert_fails(point("[1, 2]"), "expected an object, found an array at byte 0")
+    assert_fails(point("5"), "expected an object, found a number at byte 0")
+    assert_fails(point(""), "expected an object, found the end of the input at byte 0")
+    assert_fails(config("{{name: 5, port: 1, ratio: 1}}"), "name: expected a string, found a number at byte 7")
+    assert_fails(config("{{name: \"n\", port: 1, ratio: \"x\"}}"), "ratio: expected a number, found a string at byte 28")
+}
+
+@test
+fn text_a_failure_three_levels_deep_through_a_list_index() {
+    let good = "{{primitives: [{{mode: 4}}]}}"
+    let text = "{{meshes: [{good}, {good}, {{primitives: [{{mode: \"strip\"}}]}}]}}"
+    match doc(text) {
+        fail e => assert_failure("{e}", "meshes[2].primitives[0].mode: expected a number, found a string at byte 85"),
+        _ => @fail("should fail"),
+    }
+    // The same failure as data.
+    match doc(text) {
+        fail Error { message, steps } => {
+            let segments = segments_of(steps)
+            assert_eq(describe(&segments), "field meshes, index 2, field primitives, index 0, field mode", "the steps, as data")
+            assert_eq(path_of(steps), "meshes[2].primitives[0].mode", "the path")
+            assert(message.contains(&"expected a number"), "the message has no path in it")
+        },
+        _ => @fail("should fail"),
+    }
+    // A path starting in a list.
+    match points_text("[{{x: 1, y: 2}}, {{x: 3, y: false}}]") {
+        fail e => assert_failure("{e}", "[1].y: expected a number, found a boolean at byte 25"),
+        _ => @fail("should fail"),
+    }
+}
+
+fn points_text(text: string) -> List<Point>! = Text::read(&unpure(text))
+
+@test
+fn text_narrowing_says_what_doesnt_fit() {
+    assert_fails(small("257"), "257 doesn't fit in a u8")
+    assert_fails(small("300"), "300 doesn't fit in a u8")
+    match small("255") {
+        fail e => @fail("{e}"),
+        n => assert_eq(n, 255, "255 fits"),
+    }
+    assert_fails(signed_byte("-129"), "-129 doesn't fit in a i8")
+    assert_fails(signed_byte("128"), "128 doesn't fit in a i8")
+    match signed_byte("-128") {
+        fail e => @fail("{e}"),
+        n => assert_eq(n, -128, "-128 fits"),
+    }
+    assert_fails(config("{{name: \"n\", port: 70000, ratio: 1}}"), "port: 70000 doesn't fit in a u16")
+    assert_fails_with(small("-1"), "expected a natural number")
+    assert_fails_with(small("1.5"), "expected a natural number")
+    // The fixed-size fields in a list: where.
+    assert_fails(bytes_text("[1, 2, 256]"), "[2]: 256 doesn't fit in a u8")
+}
+
+fn bytes_text(text: string) -> List<u8>! = Text::read(&unpure(text))
+
+@test
+fn text_enum_variants() {
+    match color("\"Blue\"") {
+        fail e => @fail("{e}"),
+        c => assert_eq(c, Color::Blue, "a unit variant"),
+    }
+    match shape("{{\"Circle\": 2.5}}") {
+        fail e => @fail("{e}"),
+        Circle(r) => assert_eq(r, 2.5, "a newtype variant"),
+        _ => @fail("not a circle"),
+    }
+    match shape("{{\"Pair\": [3, \"three\"]}}") {
+        fail e => @fail("{e}"),
+        Pair(n, s) => {
+            assert_eq(n, 3, "n")
+            assert_eq(s, "three", "s")
+        },
+        _ => @fail("not a pair"),
+    }
+    match shape("\"Empty\"") {
+        fail e => @fail("{e}"),
+        Empty => {},
+        _ => @fail("not empty"),
+    }
+    match shape("{{ \"Wrapped\" : {{ y: 2, x: 1 }} }}") {
+        fail e => @fail("{e}"),
+        Wrapped(p) => assert_eq(p, Point { x: 1, y: 2 }, "keys in any order inside a variant"),
+        _ => @fail("not wrapped"),
+    }
+    assert_fails_with(color("\"Purple\""), "`Purple` isn't a variant of Color")
+    assert_fails_with(shape("\"Circle\""), "this variant holds something")
+    assert_fails_with(shape("{{\"Empty\": null}}"), "this variant holds nothing")
+    assert_fails(shape("{{\"Circle\": \"big\"}}"), "Circle: expected a number, found a string at byte 11")
+    assert_fails(shape("{{\"Pair\": [1, 2]}}"), "[1]: expected a string, found a number at byte 13")
+    assert_fails_with(shape("{{\"Pair\": [1]}}"), "expected more elements")
+    assert_fails_with(shape("{{\"Pair\": [1, \"a\", 3]}}"), "expected 2 elements, found more")
+    assert_fails(color("3"), "expected a variant's name, found a number at byte 0")
+}
+
+@test
+fn text_tuples_arrays_and_maps() {
+    match pair_of_ints("[1, \"one\"]") {
+        fail e => @fail("{e}"),
+        p => {
+            assert_eq(p[0], 1, "first")
+            assert_eq(p[1], "one", "second")
+        },
+    }
+    assert_fails_with(pair_of_ints("[1]"), "expected more elements")
+    assert_fails_with(pair_of_ints("[1, \"a\", 3]"), "expected 2 elements, found more")
+    assert_fails(pair_of_ints("[\"x\", \"a\"]"), "[0]: expected a number, found a string at byte 1")
+    match array_of_three("[1, 2, 3]") {
+        fail e => @fail("{e}"),
+        a => assert_eq(a, [1, 2, 3], "an array"),
+    }
+    assert_fails_with(array_of_three("[1, 2]"), "expected more elements")
+    assert_fails_with(array_of_three("[1, 2, 3, 4]"), "expected 3 elements, found more")
+    match counts("{{\"a\": 1, \"b\": 2}}") {
+        fail e => @fail("{e}"),
+        m => {
+            assert_eq(m.len, 2, "two entries")
+            let b = string::from("b")
+            assert_eq(*(m.get(&b) else &0), 2, "b")
+        },
+    }
+    match counts("{{}}") {
+        fail e => @fail("{e}"),
+        m => assert_eq(m.len, 0, "an empty map"),
+    }
+    assert_fails(counts("{{\"a\": 1, \"a\": 2}}"), "[1]: a key is given twice")
+    assert_fails(counts("{{\"a\": \"x\"}}"), "[0]: expected a number, found a string at byte 6")
+}
+
+@test
+fn text_ends_where_the_value_does() {
+    assert_fails_with(point("{{x: 1, y: 2}} extra"), "expected the end, found more")
+    assert_fails_with(point("{{x: 1, y: 2"), "`,` or the end")
+    assert_fails_with(point("{{x: 1 y: 2}}"), "`,` or the end")
+    assert_fails_with(point("{{x: 1, y: 2,}}"), "a key")
+}
+
+@test
+fn binary_and_text_read_the_same_value() {
+    let mut tags: List<string> = List::empty()
+    tags.push("a")
+    let n = Named { name: "n", at: Point { x: 1, y: 2 }, tags, extra: none }
+    let via_binary = through_binary(&n)
+    let text = written(&n)
+    let via_text: Named = Text::read(&text) else e => @fail("{e}")
+    assert_eq(written(&via_binary), written(&via_text), "the same value both ways")
+    assert_eq(text, "{{name: \"n\", at: {{x: 1, y: 2}}, tags: [\"a\"], extra: null}}", "as text")
+}
+
+fn no_byte() -> u8? = none
+
+fn byte(v: u8) -> u8? = v
+
+fn wrap(v: u8?) -> u8?? = v
+
+fn nobody() -> u8?? = none
+
+fn is_none(v: u8?) -> bool = match v {
+    none => true,
+    _ => false,
+}
+
+fn value_of(v: u8?) -> u8 = match v {
+    none => 0,
+    held => held,
+}
+
+/// Fails the test unless `actual` is `want`.
+fn assert_bytes(actual: &List<u8>, want: &[u8]) {
+    assert_eq(actual.len, want.len, "how many bytes")
+    for i in 0..want.len {
+        assert_eq(*nth(actual, i), want[i], "byte {i}")
+    }
+}
+
+/// Element `at` of `list`, failing the test if there is none.
+fn nth<T>(list: &List<T>, at: usize) -> &T {
+    let found = list.get(at) else @fail("no element {at}")
+    found
+}
+
+/// The segments, in words: `field mode, index 2`.
+fn describe(segments: &List<Segment>) -> string {
+    let mut text = ""
+    let mut first = true
+    for segment in segments {
+        if !first {
+            text = text + ", "
+        }
+        first = false
+        text = text + match segment {
+            Field(name) => "field {name}",
+            Index(at) => "index {at}",
+            Variant(name) => "variant {name}",
+        }
+    }
+    text
+}
+
+/// Fails the test, saying what the failure was, unless it was `want`.
+fn assert_failure(said: string, want: string) {
+    if said != want {
+        @fail("the failure was `{said}`, and not `{want}`")
+    }
+}
+
+fn char_text(text: string) -> char! = Text::read(&unpure(text))
+
+@test
+fn characters() {
+    assert_eq(through_binary(&'a'), 'a', "a")
+    assert_eq(through_binary(&'é'), 'é', "é")
+    assert_eq(through_binary(&'🎉'), '🎉', "a character of four bytes")
+    assert_eq(bytes_of(&'a').len, 2, "length and a byte")
+    assert_eq(written(&'é'), "\"é\"", "text of one character")
+    match char_text("\"é\"") {
+        fail e => @fail("{e}"),
+        c => assert_eq(c, 'é', "read"),
+    }
+    assert_fails_with(char_text("\"ab\""), "expected one character")
+    assert_fails_with(char_text("\"\""), "expected one character")
+}
+
+@Dessert
+enum Maybe<T> { Nothing, Just(T) }
+
+@Dessert
+struct Holds { hand: Hand, maybe: Maybe<string>, items: [string; 2] }
+
+fn holds_text(text: string) -> Holds! = Text::read(&unpure(text))
+
+fn strings_array(text: string) -> [string; 3]! = Text::read(&unpure(text))
+
+fn strings_list(text: string) -> List<string>! = Text::read(&unpure(text))
+
+@test
+fn a_generic_enum_and_a_hand_written_field() {
+    let h = Holds { hand: Hand { x: 5 }, maybe: Maybe::Just("m"), items: ["a", "b"] }
+    let back = through_binary(&h)
+    assert_eq(back.hand.x, 5, "the hand-written field")
+    match back.maybe {
+        Just(s) => assert_eq(s, "m", "a generic enum's payload"),
+        _ => @fail("not just"),
+    }
+    assert_eq(written(&h), "{{hand: 10, maybe: {{\"Just\": \"m\"}}, items: [\"a\", \"b\"]}}", "as text")
+    match holds_text("{{items: [\"p\", \"q\"], maybe: \"Nothing\", hand: 8}}") {
+        fail e => @fail("{e}"),
+        read => {
+            assert_eq(read.hand.x, 4, "a hand-written read")
+            match read.maybe {
+                Nothing => {},
+                _ => @fail("not nothing"),
+            }
+        },
+    }
+    assert_fails(holds_text("{{hand: 1, maybe: \"Nothing\", items: [\"p\", 7]}}"), "items[1]: expected a string, found a number at byte 41")
+    assert_fails(holds_text("{{hand: 1, maybe: {{\"Just\": 3}}, items: [\"p\", \"q\"]}}"), "maybe.Just: expected a string, found a number at byte 26")
+}
+
+@test
+fn a_failure_part_way_drops_what_was_read() {
+    // Text is dropped as each element is read; none is read twice or lost.
+    assert_fails(strings_array("[\"a\", \"b\", 3]"), "[2]: expected a string, found a number at byte 11")
+    assert_fails_with(strings_array("[\"a\"]"), "expected more elements")
+    assert_fails_with(strings_array("[\"a\", \"b\", \"c\", \"d\"]"), "expected 3 elements, found more")
+    assert_fails(strings_list("[\"a\", \"b\", 3, \"d\"]"), "[2]: expected a string, found a number at byte 11")
+    match strings_array("[\"a\", \"b\", \"c\"]") {
+        fail e => @fail("{e}"),
+        a => assert_eq(a[2], "c", "all three"),
+    }
+    // A struct with text in it, failing on the last field.
+    assert_fails(config("{{name: \"a long enough name\", parent: \"p\", port: 1, ratio: false}}"), "ratio: expected a number, found a boolean at byte 58")
+}
+
+/// `text`, after something the compiler can't do while compiling: so that it doesn't offer
+/// (as a hint) to work out each reading of constant text, which would hide it from the test.
+fn unpure(text: string) -> string {
+    io::print("")
+    text
+}
+
+@test
+fn a_format_is_told_the_names_of_types_without_their_modules() {
+    let mut out = TextOut { out: List::empty(), firsts: List::empty(), names: List::empty() }
+    let value = Pair { a: Point { x: 1, y: 2 }, b: Point { x: 3, y: 4 } }
+    match value.serialize(&mut out) {
+        fail e => @fail("{e}"),
+        _ => {},
+    }
+    // The pair, then each point.
+    assert_eq(out.names.len, 3, "three structs")
+    assert_eq(*nth(&out.names, 0), string::from("Pair"), "no arguments")
+    assert_eq(*nth(&out.names, 1), string::from("Point"), "a point")
+    let mut shapes = TextOut { out: List::empty(), firsts: List::empty(), names: List::empty() }
+    match Serialize::serialize(&Shape::Circle(1.0), &mut shapes) {
+        fail e => @fail("{e}"),
+        _ => {},
+    }
+    assert_eq(*nth(&shapes.names, 0), string::from("Shape"), "an enum's name")
+}
