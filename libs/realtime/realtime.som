@@ -147,7 +147,7 @@ pub struct Frame {
     /// What the passes that trace rays go by: the model, what it is made of and its lamps, on the GPU (`Frame::ready_to_trace`).
     pub rays: Rays,
     /// The light probes (`probes.som`) and where they are.
-    pub probes: gpu::Buffer<scene::Harmonics>,
+    pub probes: gpu::Buffer<Probe>,
     pub grid: Grid,
     traced_for: Fingerprint,
     traced_at: u32,

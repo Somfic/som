@@ -13,13 +13,30 @@ pub @const MOST_PROBES: usize = 8192
 @const PROBE_RAYS: u32 = 48
 @const PROBE_SURFACES: i32 = 2
 
-/// A frame in how many a probe is looked at again, and how much of what it finds then is taken in, the rest staying as it was.
+/// A frame in how many a probe is looked at again. What it finds then is averaged into what it had: all of the first, then a
+/// share that falls with how many times it has been looked at (so the light is the mean of them), to `PROBE_LEAST` of it, the least that is
+/// taken in, which is what lets it follow a sun that moves. A sun that has moved (`PROBE_MOVED`) takes the count back to
+/// `PROBE_RETUNED`, to follow it quickly.
 @const PROBE_EVERY: u32 = 4
-@const PROBE_BLEND: f32 = 0.25
+@const PROBE_LEAST: f32 = 0.03
+@const PROBE_RETUNED: f32 = 6.0
+
+/// How many times a probe is found before it's only looked at on its turn: until then every frame, so that a new model or sky is not
+/// seen as noise for long.
+@const PROBE_WARM: f32 = 8.0
+@const PROBE_MOVED: f32 = 0.99995
 
 /// The brightest a sample is, over what a surface is lit by at most: a ray that finds a lamp or the sun's own surface is a
 /// firefly.
-@const PROBE_BRIGHTEST: f32 = 24.0
+@const PROBE_BRIGHTEST: f32 = 16.0
+
+/// What a probe keeps: the light that comes to it, and how many times that has been found, which says how much of the next is taken in.
+pub struct Probe {
+    pub light: scene::Harmonics,
+    pub count: f32,
+}
+
+impl Copy for Probe {}
 
 /// Where the probes are: through a box, `counts` of them along each side, `spacing` apart from `low`.
 pub struct Grid {
@@ -71,11 +88,13 @@ impl Grid {
     }
 }
 
-/// Probe `i`'s light with what its rays find now taken in: all of it when `fresh`, and a share otherwise, only on the
-/// frames the probe's turn comes (`PROBE_EVERY`). A probe past the grid's end, which the buffer has room for, is left as it is.
-fn probe_updated(old: scene::Harmonics, i: usize, grid: Grid, fresh: bool, counter: u32, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, sky: &scene::Sky, lift: f32) -> scene::Harmonics {
+/// Probe `i`'s light with what its rays find now averaged in (`PROBE_LEAST`): all of it when `fresh`, and only on the
+/// frames the probe's turn comes (`PROBE_EVERY`), once it has been found `PROBE_WARM` times. `retuned` is that the sun has moved. A probe past the grid's end, which the
+/// buffer has room for, is left as it is.
+fn probe_updated(old: Probe, i: usize, grid: Grid, fresh: bool, retuned: bool, counter: u32, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, sky: &scene::Sky, lift: f32) -> Probe {
     if i >= grid.count() { return old }
-    if !fresh && (i as u32 + counter) % PROBE_EVERY != 0 { return old }
+    let count = if fresh { 0.0 } else if retuned { old.count.min(PROBE_RETUNED) } else { old.count }
+    if !fresh && count >= PROBE_WARM && (i as u32 + counter) % PROBE_EVERY != 0 { return Probe { light: old.light, count } }
     let at = grid.position(i)
     let mut rng = Random::new(i as u32, 91, counter)
     let turn = 2.0 * f32::PI * rng.next()
@@ -94,12 +113,13 @@ fn probe_updated(old: scene::Harmonics, i: usize, grid: Grid, fresh: bool, count
         sum = sum.with_light(kept, dir, weight)
     }
     let found = sum.convolved()
-    if fresh { found } else { old.towards(found, PROBE_BLEND) }
+    let share = (1.0 / (count + 1.0)).max(PROBE_LEAST)
+    Probe { light: if count > 0.0 { old.light.towards(found, share) } else { found }, count: count + 1.0 }
 }
 
 /// The light that comes to the surface `g` from the probes round it, what its matte part keeps of it, `scale` of it and darkened by what it
 /// keeps of the sky (`kept`).
-fn probe_light(g: gbuffer::Surface, kept: Vec4, probes: &gpu::Buffer<scene::Harmonics>, grid: Grid, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, eye: Vec3, lift: f32, scale: f32, sky: &scene::Sky) -> Vec4 {
+fn probe_light(g: gbuffer::Surface, kept: Vec4, probes: &gpu::Buffer<Probe>, grid: Grid, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, eye: Vec3, lift: f32, scale: f32, sky: &scene::Sky) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let r = receiver_of(g, materials, eye)
     let n = r.shading
@@ -135,7 +155,7 @@ fn probe_light(g: gbuffer::Surface, kept: Vec4, probes: &gpu::Buffer<scene::Harm
             if scene.blocked(between) { w = 0.0 }
         }
         if w > 0.0 {
-            total = total + probes.clamped(i).irradiance(n) * w
+            total = total + probes.clamped(i).light.irradiance(n) * w
             weights += w
         }
     }
@@ -147,19 +167,21 @@ fn probe_light(g: gbuffer::Surface, kept: Vec4, probes: &gpu::Buffer<scene::Harm
 
 /// What a kernel that looks the probes up is given besides images: a struct of handles alone, as a kernel captures.
 pub struct Probes {
-    pub probes: gpu::Buffer<scene::Harmonics>,
+    pub probes: gpu::Buffer<Probe>,
 }
 
 /// Finds the light of the probes with rays: a share of them each frame, all of them when the model is another or this
 /// wasn't run the frame before.
 mod struct ProbeUpdate {
-    kernel: wgpu::Kernel<scene::Harmonics>,
+    kernel: wgpu::Kernel<Probe>,
     seen: Fingerprint,
     at: u32,
+    sun: Vec3,
+    kind: i32,
 }
 
 impl ProbeUpdate {
-    mod fn new() -> ProbeUpdate = ProbeUpdate { kernel: wgpu::Kernel::empty(), seen: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }, at: 0 };
+    mod fn new() -> ProbeUpdate = ProbeUpdate { kernel: wgpu::Kernel::empty(), seen: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }, at: 0, sun: vec3(0.0, 1.0, 0.0), kind: 0 };
 }
 
 impl pipeline::Pass<Frame> for ProbeUpdate {
@@ -171,14 +193,17 @@ impl pipeline::Pass<Frame> for ProbeUpdate {
         let now = Fingerprint::of(model)
         let fresh = !self.seen.is(&now) || self.at + 1 != frame.counter
         if !self.seen.is(&now) { frame.grid = Grid::around(model.low, model.high) }
+        let retuned = frame.sky.sun.dot(self.sun) < PROBE_MOVED || frame.sky.kind != self.kind
         self.seen = now
         self.at = frame.counter
+        self.sun = frame.sky.sun
+        self.kind = frame.sky.kind
         let held = &frame.rays
         let grid = frame.grid
         let counter = frame.counter
         let sky = frame.sky
         let lift = (model.high - model.low).length * 0.00001
-        self.kernel.update(gpu, &mut frame.probes, (i, old) => probe_updated(old, i, grid, fresh, counter, &held.scene, &held.materials, &held.lamps, &sky, lift))
+        self.kernel.update(gpu, &mut frame.probes, (i, old) => probe_updated(old, i, grid, fresh, retuned, counter, &held.scene, &held.materials, &held.lamps, &sky, lift))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }
