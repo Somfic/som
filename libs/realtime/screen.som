@@ -21,6 +21,11 @@ mod @const SCREEN_RAYS: i32 = 8
 @const SCREEN_BRIGHTEST: f32 = 8.0
 @const SCREEN_GRAZING: f32 = 0.15
 
+/// How much of the world probes' light a pixel takes in as a weight, beside the screen probes' (which sum to 1 where they all count),
+/// and how much weight of screen probes is enough to leave it out.
+@const SCREEN_FALLBACK: f32 = 0.03
+@const SCREEN_ENOUGH: f32 = 0.75
+
 /// How many tiles it takes to cover `pixels` pixels.
 mod fn tiles_for(pixels: i32) -> i32 = (pixels + SCREEN_TILE - 1) / SCREEN_TILE;
 
@@ -140,12 +145,12 @@ fn traced_screen_probe(p: Vec2i, before: &gpu::Image<Vec4>, last: &gpu::Image<gb
     vec4(kept.x, kept.y, kept.z, count + 1.0)
 }
 
-/// The light that comes to the surface `g` at pixel `p` from the 4 screen probes round it (the atlas `light`), what its matte part
-/// keeps of it, times what its own occlusion picture says, and `scale` of it. A probe counts as much as its tile's middle is near, and
+/// The light, divided by pi, that comes to the surface `g` at pixel `p` from the 4 screen probes round it (the atlas `light`),
+/// for the surface's matte part to keep. A probe counts as much as its tile's middle is near, and
 /// as much as it's the same surface (the way it faces, how far off the pixel's plane it is). One that isn't is left out; with none, the
 /// world probes' light.
-fn screen_light(g: gbuffer::Surface, p: Vec2i, light: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, width: i32, height: i32, eye: Vec3, counter: u32, grid: Grid, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, materials: &gpu::Buffer<scene::Material>, scale: f32, lift: f32, sky: &scene::Sky) -> Vec4 {
-    if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+fn screen_light(g: gbuffer::Surface, p: Vec2i, light: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, width: i32, height: i32, eye: Vec3, counter: u32, grid: Grid, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, materials: &gpu::Buffer<scene::Material>, lift: f32, sky: &scene::Sky) -> Vec4 {
+    if g.part == 0 { return vec4(0.0, 0.0, 0.0, 1.0) }
     let r = receiver_of(g, materials, eye)
     let m = r.shading
     let n = facing(g, eye)
@@ -169,7 +174,7 @@ fn screen_light(g: gbuffer::Surface, p: Vec2i, light: &gpu::Image<Vec4>, surface
             let along = (if dx == 1 { fx } else { 1.0 - fx }) * (if dy == 1 { fy } else { 1.0 - fy })
             let alike = n.dot(np).max(0.0).pow(8.0)
             let off = n.dot(probe.position - g.position).abs() / away.max(0.0001)
-            let near = (1.0 - off * 100.0).max(0.0)
+            let near = 1.0 / (1.0 + off * off * 3600.0)
             let w = along * alike * near
             if w > 0.0 {
                 let turn = screen_turn(tx, ty, counter)
@@ -190,21 +195,30 @@ fn screen_light(g: gbuffer::Surface, p: Vec2i, light: &gpu::Image<Vec4>, surface
             }
         }
     }
-    let mut e = vec3(0.0, 0.0, 0.0)
-    if weights > 0.0001 {
-        e = total / weights
-    } else {
+    // What the probes round it say, and, as they say less of it (they are the same surface less), more of what the world probes
+    // say: a share of that always, so that a pixel changing from one to the other, as the edge of a curtain moves under it, changes by
+    // a little and not a jump.
+    let mut e = total
+    let mut sum = weights
+    if weights < SCREEN_ENOUGH {
         let point = g.position + n * (lift + 0.0005 * away + grid.spacing * 0.1)
         let held = probe_irradiance(point, m, grid, irradiance, depth)
-        e = if held.w > 0.0 { held.xyz } else { sky.harmonics.irradiance(m) }
+        let world = if held.w > 0.0 { held.xyz } else { sky.harmonics.irradiance(m) }
+        e = total + world * SCREEN_FALLBACK
+        sum = weights + SCREEN_FALLBACK
     }
-    let lit = matte_of(g, materials, eye) * linear(e.x, e.y, e.z) * (g.occlusion() * scale)
-    vec4(lit.r, lit.g, lit.b, 0.0)
+    e = e / sum.max(0.0001)
+    vec4(e.x, e.y, e.z, 1.0)
 }
 
 /// Diffuse light from the model by screen probes. The world probes it ends its rays on are kept up (`ProbeUpdate`), and it runs
-/// after them.
+/// after them. What each pixel gathers is averaged over frames and blurred a little over its surface, as `bounce.som`'s is
+/// (`Accumulator`), which is what keeps a pixel near the edge of something from changing as the probes it takes change.
 mod struct ScreenProbes {
+    accumulator: Accumulator,
+    apply: wgpu::Kernel<Vec4>,
+    raw: gpu::Image<Vec4>,
+    light: gpu::Image<Vec4>,
     history: gpu::History<Vec4>,
     last: gpu::Image<gbuffer::Surface>,
     camera: gpu::Camera,
@@ -219,6 +233,10 @@ mod struct ScreenProbes {
 impl ScreenProbes {
     mod fn new(gpu: &mut wgpu::Gpu) -> ScreenProbes {
         ScreenProbes {
+            accumulator: Accumulator::new(gpu),
+            apply: wgpu::Kernel::empty(),
+            raw: gpu.image(1, 1),
+            light: gpu.image(1, 1),
             history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1)),
             last: gpu.image(1, 1),
             camera: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
@@ -277,9 +295,18 @@ impl pipeline::Pass<Frame> for ScreenProbes {
             let light = &self.history.before
             let irradiance = &frame.cache.irradiance
             let depth = &frame.cache.depth
+            gpu.fit(&mut self.raw)
+            gpu.fit(&mut self.light)
+            self.gather.fill(gpu, &mut self.raw, (p) => screen_light(surfaces.get(p), p, &*light, &*surfaces, width, height, eye, counter, grid, &*irradiance, &*depth, &held.materials, lift, &sky))
+        }
+        self.accumulator.resolve(gpu, model, frame.counter, camera, &frame.surfaces, &self.raw, &mut self.light, 0.0)
+        {
+            let held = &frame.rays
+            let surfaces = &frame.surfaces
+            let light = &self.light
             let scale = frame.ambient
-            self.gather.fill(gpu, &mut frame.diffuse, (p) => screen_light(surfaces.get(p), p, &*light, &*surfaces, width, height, eye, counter, grid, &*irradiance, &*depth, &held.materials, scale, lift, &sky))
+            self.apply.fill(gpu, &mut frame.diffuse, (p) => lit_by_bounce(surfaces.get(p), light.get(p), &held.materials, eye, scale))
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.trace.time_ms(gpu) + self.gather.time_ms(gpu) + self.copy.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.trace.time_ms(gpu) + self.gather.time_ms(gpu) + self.copy.time_ms(gpu) + self.accumulator.ms(gpu) + self.apply.time_ms(gpu)
 }

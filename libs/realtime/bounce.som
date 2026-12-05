@@ -40,7 +40,7 @@ fn traced_bounce(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::Buff
 
 /// What a pixel's matte part makes of the light `light` that comes to it, `scale` of it, times what its own occlusion picture says
 /// (`blurred` did that): the diffuse light.
-fn lit_by_bounce(g: gbuffer::Surface, light: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32) -> Vec4 {
+mod fn lit_by_bounce(g: gbuffer::Surface, light: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let lit = matte_of(g, materials, eye) * linear(light.x, light.y, light.z) * scale
     vec4(lit.r, lit.g, lit.b, 0.0)

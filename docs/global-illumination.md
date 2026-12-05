@@ -249,8 +249,11 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   bounces are in it. A pixel takes the 4 probes round it that are its own surface (bilinear, the way they face, how far off its plane) and finds the light that comes to its own
   normal (each ray's light times its cosine to that normal over its cosine to the probe's: the cosine weighted samples undone), so a bumpy surface gets what its bumps face; with no probe,
   the world probes' light. A probe's picture is averaged over frames from where its surface was in the frame before (`gpu::Reprojection::of`, the probes of the tiles it was in, if
-  they are the same surface), so a moving camera keeps it: without that the tiles showed as blotches. Sponza at 1280 by 720: 3.3 to 3.7 ms with the world probes' 0.54, against 4.9
+  they are the same surface), so a moving camera keeps it: without that the tiles showed as blotches. Sponza at 1280 by 720: 4.6 ms with the world probes' 0.54, against 5.0
   for a ray a pixel. Error against the path tracer (RMSE of the same view, noon, the picture after the exposure): sky 0.166, world probes 0.091, ray traced 0.080, screen probes 0.082
-  (these include the direct light's and the exposure's differences, so the order is what counts). Seen: smoother than the ray traced in motion, a little more frame to frame change when still
-  (0.0055, the antialiasing alone 0.0032). Tested: the rays are unit, over the hemisphere, cosine weighted on average, and the tiles cover the picture. Not yet: importance sampling the rays by the
+  (these include the direct light's and the exposure's differences, so the order is what counts). Seen: smoother than the ray traced in motion. It flickered at first (0.0058 frame to frame, the antialiasing alone 0.0032), not from the rays' noise
+  (a slower history changed nothing) but at the edges of things (curtains): a pixel whose 4 probes were the wrong surface changed from the probes' light to the world probes' as the
+  jittered G-buffer moved an edge. Fixed by weights that fall smoothly with distance from the plane, a share of the world probes' light always taken in
+  (`SCREEN_FALLBACK`), and, what took it to the antialiasing's own 0.0032, what each pixel gathers averaged over frames and blurred over its surface like `bounce.som`'s
+  (`Accumulator`, a millisecond). Tested: the rays are unit, over the hemisphere, cosine weighted on average, and the tiles cover the picture. Not yet: importance sampling the rays by the
   light the frame before found, a spatial filter between probes, adaptive placement (a probe at every tile on a flat wall is more than it needs), the gather's cost (most of the time), glossy surfaces reading the probes' radiance.
