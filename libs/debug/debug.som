@@ -18,6 +18,7 @@ use wgpu from "../wgpu"
 use scene from "../scene"
 use gbuffer from "../gbuffer"
 use post from "../post"
+use pipeline from "../pipeline"
 
 /// What there is to show, by number: `Inspector::name` says what each is called.
 pub @const ALBEDO: i32 = 0
@@ -65,11 +66,12 @@ pub struct Inspector {
     rasteriser: gbuffer::Rasteriser,
     surfaces: gpu::Image<gbuffer::Surface>,
     picture: gpu::Image<Vec4>,
+    map: wgpu::Kernel<Vec4>,
 }
 
 impl Inspector {
     pub fn new(gpu: &mut wgpu::Gpu) -> Inspector {
-        Inspector { rasteriser: gbuffer::Rasteriser::new(), surfaces: gpu.image(1, 1), picture: gpu.image(1, 1) }
+        Inspector { rasteriser: gbuffer::Rasteriser::new(), surfaces: gpu.image(1, 1), picture: gpu.image(1, 1), map: wgpu::Kernel::empty() }
     }
 
     /// What `map` is called, on the screen.
@@ -86,6 +88,16 @@ impl Inspector {
         string::from("")
     }
 
+    /// How long each step of the last frames took on the GPU, in milliseconds, as the GPU has said (a frame
+    /// or so behind): a row for each, for a panel to show.
+    pub fn rows(&mut self, gpu: &mut wgpu::Gpu) -> List<pipeline::Row> {
+        let mut rows: List<pipeline::Row> = List::empty()
+        rows.push(pipeline::Row { name: string::from("raster"), enabled: true, ran: true, ms: gpu.draw_ms(&self.surfaces) })
+        rows.push(pipeline::Row { name: string::from("pack"), enabled: true, ran: true, ms: gpu.pack_ms(&self.surfaces) })
+        rows.push(pipeline::Row { name: string::from("map"), enabled: true, ran: true, ms: self.map.time_ms(gpu) })
+        rows
+    }
+
     /// Shows `map` of `model` as `camera` sees it, over the whole window.
     pub fn show(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, camera: scene::Camera, map: i32) {
         gpu.fit(&mut self.surfaces)
@@ -93,7 +105,7 @@ impl Inspector {
         self.rasteriser.draw(gpu, model, &mut self.surfaces, camera, vec2(0.0, 0.0))
         gpu.pack(&self.surfaces)
         let surfaces = &self.surfaces
-        gpu.fill(&mut self.picture, (p) => shown(camera, surfaces.get(p), map))
+        self.map.fill(gpu, &mut self.picture, (p) => shown(camera, surfaces.get(p), map))
         let picture = &self.picture
         gpu.fullscreen((frag) => post::plain(picture.sample(frag.uv)))
     }

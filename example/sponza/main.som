@@ -662,6 +662,7 @@ fn main() {
             for lamp in &shown_model.lights { lights.push(lamp) }
             renderer.draw(&mut gpu, shown_model, frame.camera, lights.as_slice())
             renderer.show(&mut gpu)
+            rows = renderer.rows(&mut gpu)
         } else if controls.mode == PATH_TRACING {
             passes.run(&mut gpu, &mut frame)
             // What the GPU has said of the frames just before: it takes a frame or so to say.
@@ -669,6 +670,7 @@ fn main() {
         } else {
             let shown_model = frame.models.get(frame.at) else break
             inspector.show(&mut gpu, shown_model, frame.camera, (controls.mode - 2) as i32)
+            rows = inspector.rows(&mut gpu)
         }
         let scene = all.get(shown_scene) else break
         // The mouse steers the camera while flying, so the panel gets no input then.

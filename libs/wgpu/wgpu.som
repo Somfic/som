@@ -133,6 +133,8 @@ use image from "../image";
 /// wgpu-native's ray tracing, as its `wgpu.h` numbers it: the feature, the chained structs
 /// binding a TLAS, and the flags and buffer usage its structures are built with.
 @const RAY_QUERY_FEATURE: u32 = 196636;
+/// wgpu-native's `TimestampQueryInsideEncoders`, which `Span` writes its timestamps with.
+@const SPAN_FEATURE: u32 = 196644;
 @const BIND_GROUP_ENTRY_TLAS: u32 = 196620;
 @const BIND_GROUP_LAYOUT_ENTRY_ACCELERATION_STRUCTURE: u32 = 196621;
 @const PREFER_FAST_TRACE: u64 = 4;
@@ -420,6 +422,8 @@ pub struct Gpu {
     typing: bool,
     /// Whether the GPU can say how long its work takes: `Kernel::time_ms`.
     timing: bool,
+    /// Whether a `Span` can time what it spans.
+    spans: bool,
     /// The kernels and shaders `fill`, `update`, `each` and `fullscreen` have loaded, each
     /// found again by its source.
     kernels: List<Cached<KernelState>>,
@@ -584,9 +588,13 @@ fn find_adapter(instance: WGPUInstanceImpl, surface: WGPUSurfaceImpl) -> WGPUAda
 /// `adapter` opened, mistakes in how it's used said when wgpu finds them; timing the GPU's
 /// work, where it can.
 fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl) -> WGPUDeviceImpl {
-    let mut features: Array<WGPUFeatureName, 2> = Array::empty();
+    let mut features: Array<WGPUFeatureName, 3> = Array::empty();
     if wgpu_adapter_has_feature(adapter, WGPUFeatureName::TimestampQuery) != 0 {
         features.push(WGPUFeatureName::TimestampQuery);
+    }
+    let spans = SPAN_FEATURE as WGPUFeatureName;
+    if wgpu_adapter_has_feature(adapter, spans) != 0 {
+        features.push(spans);
     }
     // Ray queries: where this wgpu-native can build what they trace, and they aren't turned
     // off, `SOM_RAY_QUERIES=0`, to compare with walking the trees.
@@ -803,6 +811,7 @@ impl Gpu {
             cursor_now: 0 - 1,
             typing: false,
             timing: wgpu_device_has_feature(device, WGPUFeatureName::TimestampQuery) != 0,
+            spans: wgpu_device_has_feature(device, SPAN_FEATURE as WGPUFeatureName) != 0,
             kernels: List::empty(),
             shaders: List::empty(),
             profile: zeroed(),
@@ -4654,6 +4663,46 @@ impl Timer {
         }
         self.last_ms
     }
+}
+
+/// How long a stretch of the GPU's work takes, however many passes make it: `begin` before the first
+/// and `end` after the last, and `ms` once the GPU has said, a frame or so on. For work no kernel or
+/// shader of one's own does, like a renderer's draws into a target. Where the GPU can't say it says 0.
+pub struct Span {
+    timer: Timer,
+}
+
+impl Span {
+    pub fn new(gpu: &Gpu) -> Span {
+        let mut timer = Timer::off();
+        if gpu.spans && gpu.timing {
+            timer = Timer::on(gpu);
+        }
+        Span { timer }
+    }
+
+    /// The start of what's timed.
+    pub fn begin(&mut self, gpu: &mut Gpu) {
+        if !self.timer.made {
+            return;
+        }
+        let encoder = gpu.encoder();
+        wgpu_command_encoder_write_timestamp(encoder, self.timer.queries, 0);
+    }
+
+    /// Its end.
+    pub fn end(&mut self, gpu: &mut Gpu) {
+        if !self.timer.made {
+            return;
+        }
+        let encoder = gpu.encoder();
+        wgpu_command_encoder_write_timestamp(encoder, self.timer.queries, 1);
+        self.timer.read_back(gpu, encoder);
+    }
+
+    /// How long it last took on the GPU, in milliseconds: the latest the GPU's said, without waiting
+    /// for it. 0 where it can't say, or before it has.
+    pub fn ms(&mut self, gpu: &mut Gpu) -> f32 = self.timer.ms(gpu);
 }
 
 /// A compute kernel run with WebGPU: once for each item of a buffer or an image of `T`s, giving

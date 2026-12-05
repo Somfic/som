@@ -27,6 +27,7 @@ use scene from "../scene"
 use gbuffer from "../gbuffer"
 use pbr from "../pbr"
 use post from "../post"
+use pipeline from "../pipeline"
 
 /// How many pixels across and down the sun's shadow map is.
 pub @const SHADOW_SIZE: i32 = 4096
@@ -181,6 +182,11 @@ pub struct Renderer {
     metered: gpu::Image<Vec4>,
     exposure: post::Exposure,
     lights: gpu::Buffer<scene::Light>,
+    /// How long each stage takes on the GPU, and whether the sun cast a shadow this frame.
+    shadow_time: wgpu::Span,
+    forward_time: wgpu::Span,
+    meter_time: wgpu::Span,
+    shadowed: bool,
 }
 
 impl Renderer {
@@ -197,6 +203,10 @@ impl Renderer {
             metered: gpu.image(METERED_WIDTH, METERED_HEIGHT),
             exposure: post::Exposure::new(gpu),
             lights: gpu.buffer(MOST_LIGHTS),
+            shadow_time: wgpu::Span::new(gpu),
+            forward_time: wgpu::Span::new(gpu),
+            meter_time: wgpu::Span::new(gpu),
+            shadowed: false,
         }
     }
 
@@ -222,13 +232,17 @@ impl Renderer {
             }
         }
         gpu.write(&mut self.lights, lights)
-        if sun < count as u32 {
+        self.shadowed = sun < count as u32
+        if self.shadowed {
+            self.shadow_time.begin(gpu)
             for mesh in &model.meshes {
                 self.shadow.draw_depth(gpu, &self.shadows, 0, mesh, Shadow { view })
             }
+            self.shadow_time.end(gpu)
         }
         let aspect = gpu.width as f32 / gpu.height as f32
         let seen = gbuffer::View { camera, aspect, jitter: vec2(0.0, 0.0) }
+        self.forward_time.begin(gpu)
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue
             let skin = model.skins.get(i) else continue
@@ -244,14 +258,27 @@ impl Renderer {
             }
             self.forward.draw_target(gpu, &mut self.target, mesh, uniforms)
         }
+        self.forward_time.end(gpu)
         self.meter(gpu)
     }
 
     /// Measures the light for the exposure, from a small copy of the picture.
     fn meter(&mut self, gpu: &mut wgpu::Gpu) {
+        self.meter_time.begin(gpu)
         let lit = self.lit
         gpu.fill(&mut self.metered, (p) => composed(lit.sample(vec2((p.x as f32 + 0.5) / METERED_WIDTH as f32, (p.y as f32 + 0.5) / METERED_HEIGHT as f32)) as Vec4))
         self.exposure.adapt(gpu, &self.metered, gpu.frame_time())
+        self.meter_time.end(gpu)
+    }
+
+    /// How long each stage of the last frames took on the GPU, in milliseconds, as the GPU has said (a frame
+    /// or so behind): a row for each, for a panel to show.
+    pub fn rows(&mut self, gpu: &mut wgpu::Gpu) -> List<pipeline::Row> {
+        let mut rows: List<pipeline::Row> = List::empty()
+        rows.push(pipeline::Row { name: string::from("shadow"), enabled: true, ran: self.shadowed, ms: self.shadow_time.ms(gpu) })
+        rows.push(pipeline::Row { name: string::from("forward"), enabled: true, ran: true, ms: self.forward_time.ms(gpu) })
+        rows.push(pipeline::Row { name: string::from("expose"), enabled: true, ran: true, ms: self.meter_time.ms(gpu) })
+        rows
     }
 
     /// Shows what `draw` drew in the window: exposed, and with the film curve.

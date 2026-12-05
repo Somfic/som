@@ -565,6 +565,10 @@ export default function ({ som, options }) {
         get(encoder).resolveQuerySet(get(querySet), first, count, get(into), Number(offset));
     }
 
+    /// WebGPU has no timestamps outside a pass (a `Span` is never made, as the feature is not there): this is only so
+    /// that what imports it links.
+    function wgpu_command_encoder_write_timestamp(encoder, querySet, index) {}
+
     function timestampWrites(at) {
         if (!at) return undefined;
         const w = read('WGPUPassTimestampWrites', at);
@@ -700,6 +704,7 @@ export default function ({ som, options }) {
         wgpu_command_encoder_copy_buffer_to_buffer,
         wgpu_command_encoder_clear_buffer,
         wgpu_command_encoder_resolve_query_set,
+        wgpu_command_encoder_write_timestamp,
         wgpu_command_encoder_begin_render_pass,
         wgpu_render_pass_encoder_set_pipeline,
         wgpu_render_pass_encoder_set_bind_group,
