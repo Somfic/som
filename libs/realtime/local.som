@@ -92,7 +92,7 @@ struct LocalView {
 }
 
 @vertex
-fn from_the_lamp(c: scene::Corner, u: &LocalView) -> gpu::Vertex<f32> {
+fn from_the_lamp(c: scene::Silhouette, u: &LocalView) -> gpu::Vertex<f32> {
     let axes = Axes { forward: u.forward, right: u.right, up: u.up }
     gpu::Vertex { position: local_clip(axes, u.scale, u.near, u.far, c.position - u.eye), passed: 0.0 }
 }
@@ -149,7 +149,7 @@ fn unshadowed_caster(light: scene::Light) -> Caster {
 /// Gives the brightest lamps at the camera a shadow each, as many as there are layers, and draws the shadows again if it's
 /// not the ones drawn.
 mod struct LocalShadows {
-    material: wgpu::Material<scene::Corner, LocalView>,
+    material: wgpu::Material<scene::Silhouette, LocalView>,
     time: wgpu::Span,
     drawn: List<Caster>,
     seen: Fingerprint,
@@ -224,9 +224,7 @@ impl pipeline::Pass<Frame> for LocalShadows {
             for face in 0..faces {
                 let axes = if caster.light.kind == scene::POINT { Axes::of_face(face) } else { Axes { forward: caster.forward, right: caster.right, up: caster.up } }
                 let scale = if caster.light.kind == scene::POINT { 1.0 } else { caster.scale }
-                for mesh in &model.meshes {
-                    self.material.draw_depth(gpu, &frame.local, caster.layer + face, mesh, LocalView { eye: caster.light.position, forward: axes.forward, right: axes.right, up: axes.up, scale, near: caster.near, far: caster.far })
-                }
+                self.material.draw_depth(gpu, &frame.local, caster.layer + face, &model.depth, LocalView { eye: caster.light.position, forward: axes.forward, right: axes.right, up: axes.up, scale, near: caster.near, far: caster.far })
             }
         }
         self.time.end(gpu)

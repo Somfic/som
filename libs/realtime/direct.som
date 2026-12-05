@@ -11,7 +11,7 @@ struct Shadow {
 }
 
 @vertex
-fn from_the_sun(c: scene::Corner, s: &Shadow) -> gpu::Vertex<f32> {
+fn from_the_sun(c: scene::Silhouette, s: &Shadow) -> gpu::Vertex<f32> {
     gpu::Vertex { position: s.view * vec4(c.position.x, c.position.y, c.position.z, 1.0), passed: 0.0 }
 }
 
@@ -29,7 +29,7 @@ mod fn sun_view(low: Vec3, high: Vec3, towards: Vec3) -> (Mat4, f32) {
 
 /// Draws the model from the sun, for the shadow it casts.
 mod struct ShadowMap {
-    material: wgpu::Material<scene::Corner, Shadow>,
+    material: wgpu::Material<scene::Silhouette, Shadow>,
     time: wgpu::Span,
 }
 
@@ -44,9 +44,7 @@ impl pipeline::Pass<Frame> for ShadowMap {
         let model = frame.model.at(0)
         let view = frame.sun_view
         self.time.begin(gpu)
-        for mesh in &model.meshes {
-            self.material.draw_depth(gpu, &frame.shadows, 0, mesh, Shadow { view })
-        }
+        self.material.draw_depth(gpu, &frame.shadows, 0, &model.depth, Shadow { view })
         self.time.end(gpu)
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.time.ms(gpu)

@@ -916,7 +916,7 @@ Point and spot lights have shadow maps now (`libs/realtime/local.som`): 24 layer
 point light six; the brightest lamps at the camera get them, and they're drawn again only when which they are, where, or
 the model changes. What's left:
 
-- Each layer draws every mesh of the model, though a lamp reaches a few: with a model of many meshes (the Bistro) a point
+- (Done: a model has one mesh of positions alone, `Model::depth`, so a layer is one draw. What is left of this is culling by range, which the draw no longer needs for its call count.) Each layer drew every mesh of the model, though a lamp reaches a few: with a model of many meshes (the Bistro) a point
   light's six faces are thousands of draws. A mesh's bounds, kept with it (`Model` has the whole model's only), would let a
   layer skip what's out of the lamp's range or cone.
 - Only the 24 layers' worth of lamps have a shadow (four point lights, or 24 spots, or between): a fifth point light shines

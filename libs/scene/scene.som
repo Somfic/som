@@ -131,6 +131,13 @@ pub struct Relief {
 
 impl Copy for Relief {}
 
+/// Where a corner is, and nothing else: what a pass that draws depths alone is given of each one.
+pub struct Silhouette {
+    pub position: Vec3,
+}
+
+impl Copy for Silhouette {}
+
 /// A model loaded for the ray tracer and the rasteriser both.
 pub struct Model {
     /// Its triangles for the ray tracer, built: a part's `tag` is its place among the model's.
@@ -147,6 +154,8 @@ pub struct Model {
     pub material_buffer: gpu::Buffer<Material>,
     /// The lights the file has (a glTF's `KHR_lights_punctual`): none, for an OBJ.
     pub lights: List<Light>,
+    /// Every triangle it keeps in one mesh, of positions alone: what a pass that draws only depths (a shadow) needs, in the one draw.
+    pub depth: wgpu::Mesh<Silhouette>,
     /// The corners of the box that holds every triangle it keeps: lowest and highest in each of x, y
     /// and z. What a renderer fits a sun's shadow to.
     pub low: Vec3,
@@ -417,11 +426,17 @@ impl Model {
 
         let mut meshes: List<wgpu::Mesh<Corner>> = List::empty()
         let mut skins: List<Skin> = List::empty()
+        let mut silhouettes: List<Silhouette> = List::empty()
+        let mut shape: List<u32> = List::empty()
         for m in 0..looks.len {
             let look = looks.get(m) else continue
             let list = corners.get(m) else continue
             let order = indices.get(m) else continue
             if list.len == 0 { continue }
+            // The same triangles for the depth mesh, their corners after those already there.
+            let first = silhouettes.len as u32
+            for c in list { silhouettes.push(Silhouette { position: c.position }) }
+            for i in order { shape.push(i + first) }
             meshes.push(gpu.mesh(list.as_slice(), order.as_slice()))
             skins.push(look.skin)
         }
@@ -445,6 +460,14 @@ impl Model {
             low = vec3(0.0, 0.0, 0.0)
             high = vec3(0.0, 0.0, 0.0)
         }
+        // A model with nothing in it still has a mesh to draw, of one triangle that has no area.
+        if silhouettes.len == 0 {
+            silhouettes.push(Silhouette { position: vec3(0.0, 0.0, 0.0) })
+            shape.push(0)
+            shape.push(0)
+            shape.push(0)
+        }
+        let depth = gpu.mesh(silhouettes.as_slice(), shape.as_slice())
         let material_buffer = gpu.upload(materials.as_slice())
         Model {
             scene,
@@ -455,6 +478,7 @@ impl Model {
             skins,
             material_buffer,
             lights: List::empty(),
+            depth,
             low,
             high,
         }
