@@ -1,4 +1,4 @@
-# stb_image as a static library, `build/libstb_image.a`, for `use extern "stb_image"`: what `libs/image` reads
+# stb_image and stb_image_write as a static library, `build/libstb_image.a`, for `use extern "stb_image"`: what `libs/image` reads and writes
 # pictures with.
 #
 #   make -C libs/image
@@ -13,7 +13,7 @@ build/libstb_image.a: build/obj/image.o
 	@rm -f $@
 	ar rcs $@ $^
 
-build/obj/image.o: c/image.c c/stb_image.h
+build/obj/image.o: c/image.c c/image.h c/stb_image.h c/stb_image_write.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -37,7 +37,7 @@ build/web/lib/libstb_image.a: build/web/obj/image.o
 	@rm -f $@
 	$(WEB_AR) rcs $@ $^
 
-build/web/obj/image.o: c/image.c c/stb_image.h
+build/web/obj/image.o: c/image.c c/image.h c/stb_image.h c/stb_image_write.h
 	@mkdir -p $(dir $@)
 	$(WEB_CC) $(CFLAGS) -c $< -o $@
 

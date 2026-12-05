@@ -1,40 +1,86 @@
-//! Pictures from the bytes of a PNG, JPEG, BMP, TGA, GIF, PSD, PIC or PNM file, decoded by
-//! stb_image (`libs/image/c`, a C library of one header, built by `make -C libs/image` into
+//! Pictures: an `Image` is read from the bytes of a PNG, JPEG, BMP, TGA, GIF, PSD, PIC or PNM file,
+//! made from colours, and written as a PNG file. stb_image and stb_image_write do the reading and
+//! writing (`libs/image/c`, C libraries of one header each, built by `make -C libs/image` into
 //! `build/libstb_image.a`, which the flake's shell finds through `LIBRARY_PATH`). Whatever the file
-//! has, an `Image` is 8-bit red, green, blue and alpha, as `gpu.load_texture` takes them.
+//! has, an `Image` is 8-bit red, green, blue and alpha, as `gpu.load_texture` takes them. Nothing
+//! here needs a GPU: `libs/wgpu` saves a window's frame and an image's pixels with it,
+//! `gpu.screenshot("frame.png")`, and loads textures through it.
 //!
 //! ```
 //! use image from "../../libs/image"
-//! let wall = image::decode_file("wall.jpg")?
+//! let wall = image::Image::load("wall.jpg")?
 //! let texture = gpu.load_texture(wall.width, wall.height, wall.bytes() as *)
 //! let corner: Color<Translucent> = wall.get(0, 0) else rgba(0.0, 0.0, 0.0, 0.0)
+//!
+//! let two = image::Image::of(2, 1, &[Color::RED, Color::BLUE])
+//! two.save_png("two.png")?
 //! ```
 //!
-//! An `Image` is of colours or of data, which its type says, `Image` and `Image<Linear>`: the same
-//! bytes, read as they are by both, a byte over 255, but a colour is as a screen shows it (`to_linear`
-//! to light with it), and a height or normal map isn't one: it's `decode_data`, so that its numbers
-//! can't be taken for colours.
+//! What its numbers are is as the file has them, a byte over 255 for a channel, and nothing is
+//! converted. A colour file (PNG, JPEG, BMP and TGA of 8 bits) is as a screen shows it, so `get` gives
+//! `Color<Translucent>`, the screen's colour, and `to_linear` is how to light with it; a height,
+//! normal or roughness map isn't colour, its numbers are what it says, and are used as they are.
 //!
 //! A picture inside another file, a glb's, is decoded from its bytes where they are, with no file
-//! of its own: `image::decode(buffer.slice(start..end) else [])`, as a slice.
+//! of its own: `Image::decode(buffer.slice(start..end) else [])`, as a slice.
 
+use som::c
 use som::mem
-use extern "stb_image" from "stb_image.h"
+use som::io
+use extern "stb_image" from "image.h"
 
-/// A picture: `width` by `height` pixels, a row after the row above it, the top row first. `S` is
-/// what its numbers are: `Image` is of colours as a screen shows them, `Image<Linear>` of data, a
-/// bump or normal map, whose bytes are numbers and nothing more. Its memory is given back when it's
-/// dropped.
-pub struct Image<S: ColorSpace = ColorSpace::Screen> {
+/// What a pixel of a picture can be made of: a colour, or four numbers, each from 0 to 1.
+pub trait Rgba8 {
+    /// The pixel's bytes, red, green, blue and alpha, the red the lowest.
+    pub fn rgba8(&self) -> u32;
+}
+
+/// `v` from 0 to 1 as a byte, past either end the nearest.
+fn byte(v: f32) -> u32 = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+
+fn pack(r: f32, g: f32, b: f32, a: f32) -> u32 = byte(r) | (byte(g) << 8) | (byte(b) << 16) | (byte(a) << 24);
+
+impl Rgba8 for Color<Translucent> {
+    fn rgba8(&self) -> u32 = pack(.r, .g, .b, .a);
+}
+
+/// A colour with no alpha is opaque.
+impl Rgba8 for Color {
+    fn rgba8(&self) -> u32 = pack(.r, .g, .b, 1.0);
+}
+
+/// Light, as the screen would show it: its amounts to the power of 1 / 2.2, with no tone mapping
+/// (`aces()` first, to fit light brighter than the screen goes).
+impl Rgba8 for Color<Linear> {
+    fn rgba8(&self) -> u32 {
+        let shown = self.to_screen();
+        pack(shown.r, shown.g, shown.b, 1.0)
+    }
+}
+
+/// Red, green, blue and alpha.
+impl Rgba8 for Vector<4, f32> {
+    fn rgba8(&self) -> u32 = pack(.x, .y, .z, .w);
+}
+
+/// Red, green and blue, opaque.
+impl Rgba8 for Vector<3, f32> {
+    fn rgba8(&self) -> u32 = pack(.x, .y, .z, 1.0);
+}
+
+/// A picture: `width` by `height` pixels, a row after the row above it, the top row first. Its
+/// memory is given back when it's dropped.
+pub struct Image {
     pub width: i32,
     pub height: i32,
     /// How many channels the file had: 1 grey, 2 grey and alpha, 3 colour, 4 colour and alpha.
-    /// Grey is the same in red, green and blue, and a file with no alpha is opaque.
+    /// Grey is the same in red, green and blue, and a file with no alpha is opaque. 4 for a picture
+    /// that wasn't read from a file.
     pub channels: i32,
     data: *,
 }
 
-impl<S: ColorSpace> Drop for Image<S> {
+impl Drop for Image {
     fn drop(&mut self) {
         if self.data != null() {
             stbi_image_free(self.data);
@@ -42,14 +88,21 @@ impl<S: ColorSpace> Drop for Image<S> {
     }
 }
 
-impl<S: ColorSpace> Image<S> {
+/// What a file says of its picture, without decoding it: `Image::info`.
+pub struct Info {
+    pub width: i32,
+    pub height: i32,
+    pub channels: i32,
+}
+
+impl Image {
     /// The pixels as bytes, four each, red first, `width * height * 4` of them: as a texture has
     /// them, without a copy.
     pub fn bytes(&self) -> &[u8] = (.data as *u8).view((.width * .height * 4) as usize);
 
     /// The pixel at (`x`, `y`) from the top left, each channel from 0 to 1: none outside the
     /// picture.
-    pub fn get(&self, x: i32, y: i32) -> Color<Translucent, S>? {
+    pub fn get(&self, x: i32, y: i32) -> Color<Translucent>? {
         if x < 0 || y < 0 || x >= .width || y >= .height {
             return none;
         }
@@ -58,51 +111,77 @@ impl<S: ColorSpace> Image<S> {
 
     /// Every pixel, a row after the row above it, as colours: four numbers each, so four times the
     /// memory of `bytes`. For a picture to work on in colours, where `bytes` is for sending it on.
-    pub fn pixels(&self) -> List<Color<Translucent, S>> {
+    pub fn pixels(&self) -> List<Color<Translucent>> {
         let count = (.width * .height) as usize;
         let from = .data as *u8;
-        let mut colours: List<Color<Translucent, S>> = List::with_capacity(count);
+        let mut colours: List<Color<Translucent>> = List::with_capacity(count);
         for i in 0..count {
             colours.push(color_at(from, i));
         }
         colours
     }
+
+    /// Writes the picture as a PNG file at `path`.
+    pub fn save_png(&self, path: string) -> ! {
+        if self.width <= 0 || self.height <= 0 {
+            fail "there's no picture to save";
+        }
+        if stbi_write_png(path.c_str, self.width, self.height, 4, .data, self.width * 4) == 0 {
+            fail "couldn't write the file";
+        }
+    }
 }
 
-/// Pixel `index` of the bytes at `from`, each channel a byte over 255.
-fn color_at<S: ColorSpace>(from: *u8, index: usize) -> Color<Translucent, S> {
-    let at = index * 4;
-    vec4(
-        from.take(at) as f32 / 255.0,
-        from.take(at + 1) as f32 / 255.0,
-        from.take(at + 2) as f32 / 255.0,
-        from.take(at + 3) as f32 / 255.0,
-    ) as Color<Translucent, S>
+impl Image {
+    /// The picture in `bytes`, which are a whole file, of colours. Fails, saying why, for bytes that
+    /// aren't one of the kinds of picture, or are damaged.
+    pub fn decode(bytes: &[u8]) -> Image! = decode_bytes(bytes);
+
+    /// The picture in the file at `path`, of colours. Fails if the file isn't there, or isn't a
+    /// picture.
+    pub fn load(path: string) -> Image! = load_file(path);
+
+    /// How big the picture in `bytes` is and how many channels it has, read from its header alone:
+    /// none if it isn't a picture stb_image knows.
+    pub fn info(bytes: &[u8]) -> Info? {
+        let first = bytes.get_ref(0) else return none
+        if bytes.len > 2147483647 {
+            return none
+        }
+        let mut width: i32 = 0
+        let mut height: i32 = 0
+        let mut channels: i32 = 0
+        if stbi_info_from_memory(first, bytes.len as i32, &mut width, &mut height, &mut channels) == 0 {
+            return none
+        }
+        Info { width, height, channels }
+    }
+
+    /// `width` by `height` pixels made of `items`, a row after the row above it, the top row first:
+    /// as many as there are, and any short of `width` × `height` clear.
+    pub fn of<T: Rgba8>(width: i32, height: i32, items: &[T]) -> Image {
+        let count = if width > 0 && height > 0 { (width * height) as usize } else { 0 };
+        let data = c::calloc(count.max(1), 4);
+        let pixels = data as *u32;
+        for i in 0..count.min(items.len) {
+            let item = items.get_ref(i) else break;
+            pixels.put(i, item.rgba8());
+        }
+        Image { width, height, channels: 4, data }
+    }
+
+    /// `width` by `height` pixels of `pixels`, bytes red first as a texture has them: a copy.
+    pub fn from_rgba8(width: i32, height: i32, pixels: &[u32]) -> Image {
+        let count = if width > 0 && height > 0 { (width * height) as usize } else { 0 };
+        let data = c::calloc(count.max(1), 4);
+        if pixels.len > 0 {
+            c::memcpy(data, pixels as *, count.min(pixels.len) * 4);
+        }
+        Image { width, height, channels: 4, data }
+    }
 }
 
-/// What a file says of its picture, without decoding it.
-pub struct Info {
-    pub width: i32,
-    pub height: i32,
-    pub channels: i32,
-}
-
-/// The picture in `bytes`, which are a whole file, of colours. Fails, saying why, for bytes that
-/// aren't one of the kinds of picture, or are damaged.
-pub fn decode(bytes: &[u8]) -> Image! = load_bytes(bytes);
-
-/// `decode`, for a picture of data, a bump or normal map: an `Image<Linear>`, which `get` and
-/// `pixels` give `Color<Translucent, Linear>` of, as they are.
-pub fn decode_data(bytes: &[u8]) -> Image<Linear>! = load_bytes(bytes);
-
-/// The picture in the file at `path`, of colours. Fails if the file isn't there, or isn't a
-/// picture.
-pub fn decode_file(path: string) -> Image! = load_file(path);
-
-/// `decode_file`, for a picture of data.
-pub fn decode_file_data(path: string) -> Image<Linear>! = load_file(path);
-
-fn load_bytes<S: ColorSpace>(bytes: &[u8]) -> Image<S>! {
+fn decode_bytes(bytes: &[u8]) -> Image! {
     let first = bytes.get_ref(0) else fail "no bytes to read a picture from"
     if bytes.len > 2147483647 {
         fail "a picture file of over 2 GB"
@@ -117,7 +196,7 @@ fn load_bytes<S: ColorSpace>(bytes: &[u8]) -> Image<S>! {
     Image { width, height, channels, data }
 }
 
-fn load_file<S: ColorSpace>(path: string) -> Image<S>! {
+fn load_file(path: string) -> Image! {
     let mut width: i32 = 0
     let mut height: i32 = 0
     let mut channels: i32 = 0
@@ -128,20 +207,15 @@ fn load_file<S: ColorSpace>(path: string) -> Image<S>! {
     Image { width, height, channels, data }
 }
 
-/// How big the picture in `bytes` is and how many channels it has, read from its header alone:
-/// none if it isn't a picture stb_image knows.
-pub fn info(bytes: &[u8]) -> Info? {
-    let first = bytes.get_ref(0) else return none
-    if bytes.len > 2147483647 {
-        return none
-    }
-    let mut width: i32 = 0
-    let mut height: i32 = 0
-    let mut channels: i32 = 0
-    if stbi_info_from_memory(first, bytes.len as i32, &mut width, &mut height, &mut channels) == 0 {
-        return none
-    }
-    Info { width, height, channels }
+/// Pixel `index` of the bytes at `from`, each channel a byte over 255.
+fn color_at(from: *u8, index: usize) -> Color<Translucent> {
+    let at = index * 4;
+    vec4(
+        from.take(at) as f32 / 255.0,
+        from.take(at + 1) as f32 / 255.0,
+        from.take(at + 2) as f32 / 255.0,
+        from.take(at + 3) as f32 / 255.0,
+    ) as Color<Translucent>
 }
 
 /// Why the last picture couldn't be read, as stb_image says.
@@ -163,15 +237,12 @@ fn solid_jpeg() -> [u8; 285] {
 }
 
 /// A colour as the four bytes it comes from, red lowest: for comparing without fractions.
-fn packed(c: Color<Translucent>) -> u32 {
-    let byte = (v: f32) => (v * 255.0 + 0.5) as u32
-    byte(c.r) | (byte(c.g) << 8) | (byte(c.b) << 16) | (byte(c.a) << 24)
-}
+fn packed(c: Color<Translucent>) -> u32 = c.rgba8();
 
 @test
 fn reads_a_png_with_alpha() {
     let bytes = rgba_png()
-    let picture = decode(&bytes) else @fail("the png")
+    let picture = Image::decode(&bytes) else @fail("the png")
     assert_eq(picture.width, 2, "width")
     assert_eq(picture.height, 2, "height")
     let red = picture.get(0, 0) else @fail("no pixel")
@@ -189,7 +260,7 @@ fn reads_a_png_with_alpha() {
 @test
 fn gives_its_pixels_as_colours_and_its_bytes_as_they_are() {
     let bytes = rgba_png()
-    let picture = decode(&bytes) else @fail("the png")
+    let picture = Image::decode(&bytes) else @fail("the png")
     let colours = picture.pixels()
     assert_eq(colours.len, 4, "a colour for each pixel")
     let second = colours.get(1) else @fail("no second colour")
@@ -201,21 +272,19 @@ fn gives_its_pixels_as_colours_and_its_bytes_as_they_are() {
 }
 
 @test
-fn a_picture_of_data_keeps_its_numbers_and_says_so_in_its_type() {
-    let bytes = rgba_png()
-    let data = decode_data(&bytes) else @fail("the png")
-    // An `Image<Linear>` gives `Color<Translucent, Linear>`: the same numbers, not to be taken for
-    // a screen's.
-    let pixel: Color<Translucent, Linear> = data.get(1, 0) else @fail("no pixel")
-    assert_eq(pixel.g, 1.0, "green's green")
-    let colours: List<Color<Translucent, Linear>> = data.pixels()
-    assert_eq(colours.len, 4, "a colour for each pixel")
+fn keeps_the_numbers_a_file_has() {
+    // Nothing is converted: grey 200 is 200 over 255 in each channel, as a height map's 200 is.
+    let bytes = grey_png()
+    let picture = Image::decode(&bytes) else @fail("the png")
+    let grey = picture.get(1, 0) else @fail("no pixel")
+    assert_eq((grey.r * 255.0 + 0.5) as i32, 200, "red")
+    assert_eq((grey.b * 255.0 + 0.5) as i32, 200, "blue")
 }
 
 @test
 fn grey_is_the_same_in_every_channel() {
     let bytes = grey_png()
-    let picture = decode(&bytes) else @fail("the png")
+    let picture = Image::decode(&bytes) else @fail("the png")
     assert_eq(picture.channels, 1, "one channel in the file")
     let black = picture.get(0, 0) else @fail("no pixel")
     let grey = picture.get(1, 0) else @fail("no pixel")
@@ -226,7 +295,7 @@ fn grey_is_the_same_in_every_channel() {
 @test
 fn reads_a_jpeg() {
     let bytes = solid_jpeg()
-    let picture = decode(&bytes) else @fail("the jpeg")
+    let picture = Image::decode(&bytes) else @fail("the jpeg")
     assert_eq(picture.width, 8, "width")
     assert_eq(picture.channels, 3, "colour in the file")
     let pixel = picture.get(3, 3) else @fail("no pixel")
@@ -246,7 +315,7 @@ fn reads_a_picture_inside_other_bytes() {
     for _ in 0..13 { buffer.push(7) }
     for i in 0..bytes.len { buffer.push(bytes[i]) }
     for _ in 0..9 { buffer.push(7) }
-    let picture = decode(buffer.as_slice().slice(13..13 + bytes.len) else []) else @fail("the png inside")
+    let picture = Image::decode(buffer.as_slice().slice(13..13 + bytes.len) else []) else @fail("the png inside")
     let red = picture.get(0, 0) else @fail("no pixel")
     assert_eq(packed(red), 0xFF0000FF, "red")
 }
@@ -257,7 +326,7 @@ fn reads_a_ppm() {
     let mut text: List<u8> = List::empty()
     for b in "P6\n2 1\n255\n".bytes { text.push(b) }
     for v in [255, 0, 0, 10, 20, 30] { text.push(v) }
-    let picture = decode(text.as_slice()) else @fail("the ppm")
+    let picture = Image::decode(text.as_slice()) else @fail("the ppm")
     assert_eq(picture.width, 2, "width")
     let red = picture.get(0, 0) else @fail("no pixel")
     let other = picture.get(1, 0) else @fail("no pixel")
@@ -268,14 +337,14 @@ fn reads_a_ppm() {
 @test
 fn says_what_a_header_has() {
     let bytes = rgba_png()
-    let found = info(&bytes) else @fail("no info")
+    let found = Image::info(&bytes) else @fail("no info")
     assert_eq(found.width, 2, "width")
     assert_eq(found.height, 2, "height")
     let jpeg = solid_jpeg()
-    let again = info(&jpeg) else @fail("no info")
+    let again = Image::info(&jpeg) else @fail("no info")
     assert_eq(again.channels, 3, "channels")
     let nothing: [u8; 4] = [1, 2, 3, 4]
-    assert_eq(info(&nothing) == none, true, "not a picture")
+    assert_eq(Image::info(&nothing) == none, true, "not a picture")
 }
 
 @test
@@ -290,8 +359,52 @@ fn says_why_it_can_not() {
 
 /// Whether `bytes` can't be read as a picture.
 fn fails(bytes: &[u8]) -> bool {
-    match decode(bytes) {
+    match Image::decode(bytes) {
         picture => false,
+        fail e => true,
+    }
+}
+
+@test
+fn is_made_of_colours() {
+    let picture = Image::of(2, 1, &[Color::RED, Color::BLUE])
+    assert_eq(picture.width, 2, "width")
+    let red = picture.get(0, 0) else @fail("no pixel")
+    let blue = picture.get(1, 0) else @fail("no pixel")
+    assert_eq(packed(red), 0xFF0000FF, "red")
+    assert_eq(packed(blue), 0xFFFF0000, "blue")
+    // Short of what its size says, the rest is clear.
+    let short = Image::of(2, 2, &[Color::RED])
+    let last = short.get(1, 1) else @fail("no pixel")
+    assert_eq(packed(last), 0, "clear")
+    let raw = Image::from_rgba8(1, 1, &[0xFF804020])
+    let one = raw.get(0, 0) else @fail("no pixel")
+    assert_eq(packed(one), 0xFF804020, "bytes as they are")
+}
+
+@test
+fn is_saved_as_a_png_and_read_again() {
+    let picture = Image::of(2, 2, &[Color::RED, Color::GREEN, Color::BLUE, Color::WHITE])
+    let dir = io::get_env("TMPDIR") else string::from("/tmp")
+    picture.save_png(roundtrip_path(&dir)) else @fail("saving")
+    let again = Image::load(roundtrip_path(&dir)) else @fail("reading it again")
+    c::remove(roundtrip_path(&dir).c_str)
+    assert_eq(again.width, 2, "width")
+    let blue = again.get(0, 1) else @fail("no pixel")
+    let white = again.get(1, 1) else @fail("no pixel")
+    assert_eq(packed(blue), 0xFFFF0000, "blue")
+    assert_eq(packed(white), 0xFFFFFFFF, "white")
+    let nothing = Image::of(0, 0, &[Color::RED])
+    assert_eq(save_fails(&nothing, "{dir}/never.png"), true, "no picture to save")
+}
+
+/// Where the round trip's file is.
+fn roundtrip_path(dir: &string) -> string = "{dir}/som_image_roundtrip_{c::getpid()}.png";
+
+/// Whether saving `picture` to `path` fails.
+fn save_fails(picture: &Image, path: string) -> bool {
+    match picture.save_png(path) {
+        saved => false,
         fail e => true,
     }
 }

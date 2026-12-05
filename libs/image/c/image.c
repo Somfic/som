@@ -1,4 +1,5 @@
-/* stb_image, compiled once: its decoders for PNG, JPEG, BMP, TGA, GIF, PSD, PIC, PNM and HDR,
- * which `libs/image` imports from `stb_image.h`. */
+/* stb_image and stb_image_write, compiled once: the decoders for PNG, JPEG, BMP, TGA, GIF, PSD, PIC,
+ * PNM and HDR, and the PNG writer, which `libs/image` imports through `image.h`. */
 #define STB_IMAGE_IMPLEMENTATION
-#include "stb_image.h"
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "image.h"

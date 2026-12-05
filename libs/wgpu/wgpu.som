@@ -80,7 +80,7 @@ use som::mem;
 use som::io;
 use som::gpu;
 use som::gpu::ray;
-use picture from "../picture";
+use image from "../image";
 
 //! A window to draw to and a GPU to work things out on: SDL3 for the window and its input,
 //! wgpu (wgpu-native) for the GPU, both imported from their headers (`brew install
@@ -90,7 +90,7 @@ use picture from "../picture";
 //! kernels are som closures, compiled to WGSL while compiling (`gpu::shader`, `gpu::kernel`)
 //! and loaded the first time they run.
 //!
-//! Pictures come out as PNG files (`libs/picture` writes them): `gpu.screenshot("frame.png")`
+//! Pictures come out as PNG files (`libs/image` writes them): `gpu.screenshot("frame.png")`
 //! saves the frame being drawn, as it's shown, and `image.save_png(&mut gpu, "image.png")`
 //! an `Image` of colours; `gpu.texture_file("wall.png")` goes the other way, to a texture with
 //! its mipmap levels.
@@ -1327,7 +1327,7 @@ impl Gpu {
             }
             wgpu_buffer_unmap(staging);
             wgpu_buffer_release(staging);
-            let frame = picture::Picture { width: width as i32, height: height as i32, pixels };
+            let frame = image::Image::from_rgba8(width as i32, height as i32, pixels.as_slice());
             frame.save_png(path) else e => self.say("couldn't save the frame as {path}: {e}");
         }
     }
@@ -1515,22 +1515,23 @@ impl Gpu {
     /// `texture_file`, and the picture's average colour too, in linear light: for what a
     /// surface keeps of the light that reaches it, where its picture can't be looked up.
     pub fn load_picture(&mut self, path: string) -> LoadedPicture? {
-        let picture = picture::Picture::load(path) else return none;
+        let picture = image::Image::load(path) else return none;
         // The squares of the channels' bytes, added up: near enough what their light adds up to.
         let mut red: u64 = 0;
         let mut green: u64 = 0;
         let mut blue: u64 = 0;
-        for pixel in picture.pixels.as_slice() {
-            let r = (pixel & 255) as u64;
-            let g = ((pixel >> 8) & 255) as u64;
-            let b = ((pixel >> 16) & 255) as u64;
+        let bytes = picture.bytes();
+        for i in 0..bytes.len / 4 {
+            let r = (bytes.get(4 * i) else 0) as u64;
+            let g = (bytes.get(4 * i + 1) else 0) as u64;
+            let b = (bytes.get(4 * i + 2) else 0) as u64;
             red += r * r;
             green += g * g;
             blue += b * b;
         }
         let scale = (picture.width as f32 * picture.height as f32).max(1.0) * 65025.0;
         let average = linear(red as f32 / scale, green as f32 / scale, blue as f32 / scale);
-        let texture = self.load_texture_mipmapped(picture.width, picture.height, picture.pixels.as_slice() as *);
+        let texture = self.load_texture_mipmapped(picture.width, picture.height, picture.bytes() as *);
         LoadedPicture { texture, average }
     }
 
@@ -4291,20 +4292,20 @@ impl Painter {
 
 /// What an image of colours can be saved as, `image.save_png(&mut gpu, "image.png")`: its
 /// pixels read back from the GPU, as a PNG file. For an image of `Color`s, `Vec4`s (red, green,
-/// blue and alpha, each from 0 to 1) and the like: any `picture::Rgba8`. A trait of the
+/// blue and alpha, each from 0 to 1) and the like: any `image::Rgba8`. A trait of the
 /// library's own, which is how a type of `std` is given a method.
 pub trait SavePng {
     pub fn save_png(&self, gpu: &mut Gpu, path: string) -> !;
 }
 
-impl<T: picture::Rgba8> SavePng for gpu::Image<T> {
+impl<T: image::Rgba8> SavePng for gpu::Image<T> {
     fn save_png(&self, gpu: &mut Gpu, path: string) -> ! {
         let mut items: List<T> = List::with_capacity(self.len);
         for _ in 0..self.len {
             items.push(mem::zeroed());
         }
         gpu.read(self, items.as_slice_mut());
-        let made = picture::Picture::of(self.width as i32, self.height as i32, items.as_slice());
+        let made = image::Image::of(self.width as i32, self.height as i32, items.as_slice());
         made.save_png(path)?;
     }
 }
