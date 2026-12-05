@@ -77,8 +77,10 @@ impl pipeline::Pass<Frame> for Raster {
 struct Forward {
     pub draw: gbuffer::Draw,
     pub materials: gpu::Buffer<scene::Material>,
-    pub lights: gpu::Buffer<scene::Light>,
+    pub lights: gpu::Buffer<Caster>,
     pub shadows: gpu::DepthMap,
+    /// The shadows of the point and spot lights.
+    pub local: gpu::DepthMap,
     /// A point of the world to the sun's clip space, and how big a pixel of its map is in the world.
     pub sun_view: Mat4,
     pub texel: f32,
@@ -121,7 +123,8 @@ fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
     let sun_light = unshadowed(u, g.position, normal)
     let mut light = g.glow()
     for i in 0..u.count {
-        let lamp = u.lights.clamped(i as usize)
+        let caster = u.lights.clamped(i as usize)
+        let lamp = caster.light
         let mut l = -lamp.direction
         let mut reach = 1.0
         if lamp.kind != scene::DIRECTIONAL {
@@ -129,6 +132,7 @@ fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
             let far = to.length
             l = to / far.max(0.0001)
             reach = lamp.reach(far, l)
+            if caster.layer >= 0 { reach = reach * local_visible(&u.local, caster, g.position, normal) }
         }
         if i == u.sun { reach = reach * sun_light }
         let lit = brdf.lit_by(shading, to_eye, l).total()
@@ -168,6 +172,7 @@ impl pipeline::Pass<Frame> for Direct {
                 materials: handle(&model.material_buffer),
                 lights: handle(&frame.lights_on_gpu),
                 shadows: frame.shadows,
+                local: frame.local,
                 sun_view: frame.sun_view,
                 texel: frame.texel,
                 count: frame.lights.len as u32,

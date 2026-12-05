@@ -118,7 +118,7 @@ use image from "../image";
 @const MAX_PASSES: u32 = 512;
 /// How many readings can be on their way back at once.
 @const MAX_READINGS: usize = 32;
-@const MAX_BOUND: usize = 20;
+@const MAX_BOUND: usize = 24;
 @const MAX_LOADED: usize = 1024;
 /// Marks a bound `id` as a buffer's, not a texture's; and as an `Atomic`'s, which is written.
 @const BUFFER_ID: u32 = 2147483648;
@@ -2846,7 +2846,7 @@ struct Bindings {
     group: WGPUBindGroupImpl,
     /// What `group` binds: the buffer it fills, each texture's and buffer's `id`, how many,
     /// and `Gpu::remade` then. Empty (`made` false) until it's made.
-    made_for: [u32; 23],
+    made_for: [u32; 27],
     made: bool,
     /// With `--profile`, the counters its shader adds to, and their bind group, at group 1:
     /// cleared each time they're read back (see `Gpu::profile_send`).
@@ -2857,7 +2857,7 @@ struct Bindings {
 fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
     let visible = WGPUShaderStage::Vertex | WGPUShaderStage::Fragment | WGPUShaderStage::Compute;
     let buffer = (kind: WGPUBufferBindingType) => WGPUBufferBindingLayout { type_: kind, ..WGPUBufferBindingLayout::INIT };
-    let mut entries: Array<WGPUBindGroupLayoutEntry, 28> = Array::empty();
+    let mut entries: Array<WGPUBindGroupLayoutEntry, 32> = Array::empty();
     // Chained to an acceleration structure's entry, saying it's one.
     let accelerated = BindGroupLayoutEntryAccelerationStructure {
         chain: WGPUChainedStruct { next: null(), s_type: BIND_GROUP_LAYOUT_ENTRY_ACCELERATION_STRUCTURE as WGPUSType },
@@ -3012,7 +3012,7 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
         ..WGPUSamplerDescriptor::INIT
     };
     let compare = wgpu_device_create_sampler(gpu.device, &compare_descriptor);
-    Bindings { layout, pipeline_layout, sampler, smooth, compare, size, group: zeroed(), made_for: [0; 23], made: false, tallies, tallies_group }
+    Bindings { layout, pipeline_layout, sampler, smooth, compare, size, group: zeroed(), made_for: [0; 27], made: false, tallies, tallies_group }
 }
 
 impl Bindings {
@@ -3024,7 +3024,7 @@ impl Bindings {
         for id in packing.bound.as_slice() if id & BUFFER_ID != 0 {
             gpu.resolve_pending(id & (ATOMIC_ID - 1));
         }
-        let mut wanted: [u32; 23] = [0; 23];
+        let mut wanted: [u32; 27] = [0; 27];
         wanted[0] = fills;
         let bound = packing.bound.as_slice();
         for k in 0..bound.len if k + 1 < 21 {
@@ -3046,7 +3046,7 @@ impl Bindings {
 
     /// A bind group of the uniform buffer, the sampler, what `packing` binds, and `fills`.
     fn make_group(&self, gpu: &mut Gpu, packing: &Packing, fills: u32) -> WGPUBindGroupImpl {
-        let mut entries: Array<WGPUBindGroupEntry, 28> = Array::empty();
+        let mut entries: Array<WGPUBindGroupEntry, 32> = Array::empty();
         // Each acceleration structure's TLAS, chained to its entry: `MAX_BOUND` at most.
         let mut tlases: Array<BindGroupEntryTlas, MAX_BOUND> = Array::empty();
         entries.push(WGPUBindGroupEntry { binding: 0, buffer: gpu.ring, size: self.size, ..WGPUBindGroupEntry::INIT });

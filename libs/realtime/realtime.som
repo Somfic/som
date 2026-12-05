@@ -111,7 +111,10 @@ pub struct Frame {
     pub texel: f32,
     pub sun: u32,
     pub shadowed: bool,
-    pub lights_on_gpu: gpu::Buffer<scene::Light>,
+    pub lights_on_gpu: gpu::Buffer<Caster>,
+    /// The lights with where each one's shadow is, and the map the point and spot lights' shadows share.
+    pub casters: List<Caster>,
+    pub local: gpu::DepthMap,
     pub exposure: post::Exposure,
     /// Whether the shadow map is drawn as a picture, `shadow_picture`, for a panel to show.
     pub show_shadow_map: bool,
@@ -145,6 +148,8 @@ impl Frame {
             sun: 0,
             shadowed: false,
             lights_on_gpu: gpu.buffer(MOST_LIGHTS),
+            casters: List::empty(),
+            local: gpu.depth_map(LOCAL_SIZE, LOCAL_SIZE, LOCAL_LAYERS),
             exposure: post::Exposure::new(gpu),
             show_shadow_map: false,
             shadow_map_target: gpu.target(PICTURE_SIZE, PICTURE_SIZE, 1, false),
@@ -181,6 +186,7 @@ impl Frame {
         let mut passes: pipeline::Pipeline<Frame> = pipeline::Pipeline::new()
         passes.add(Prepare {})
         passes.add(ShadowMap::new(gpu))
+        passes.add(LocalShadows::new(gpu))
         passes.add(Raster::new())
         passes.add(MaterialOcclusion::new())
         passes.add(TracedOcclusion::new(gpu))
@@ -221,7 +227,6 @@ impl pipeline::Pass<Frame> for Prepare {
         gpu.fit(&mut frame.indirect)
         gpu.fit(&mut frame.picture)
         if frame.lights.len > MOST_LIGHTS { @fail("too many lights") }
-        gpu.write(&mut frame.lights_on_gpu, frame.lights.as_slice())
         let count = frame.lights.len
         frame.sun = count as u32
         frame.shadowed = false

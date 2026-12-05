@@ -25,7 +25,7 @@ particular technique; a technique is wired to a *contract*, the image or texture
 
 | Slot | Contract: what the pass makes | Alternatives (planned) |
 |---|---|---|
-| shadows | a `DepthMap` the sun's light is compared with | one map (done), cascades |
+| shadows | a `DepthMap` the sun's light is compared with, and one for the point and spot lights | one map (done), the lamps' maps (done), cascades |
 | G-buffer | `Image<Surface>`: what each pixel sees | the rasteriser (done) |
 | occlusion | `Image<Vec4>`, `x`: how much of the sky each pixel keeps, 0 to 1 | material maps only (done), ray traced (done), GTAO (done) |
 | indirect | `Image<Vec4>`: the light each pixel gets from everywhere else, already times what the surface keeps of it (matte and shine) | environment (IBL, done), none (done), baked probes, dynamic probes, lightmaps, reflective shadow maps |
@@ -168,6 +168,12 @@ spheres, so what the light is made of can be seen.
   (the floor is white). Tested: the GTAO integral (open, shut, 45 degree walls). Not yet: temporal accumulation of the
   rays, a hybrid that takes GTAO's detail and the rays' reach. With occlusion measured, the shaded parts are darker than the
   path tracer's, since occlusion removes sky light and nothing puts the bounced sun back: what probes are for.
+- Shadows of the point and spot lights (`libs/realtime/local.som`): one depth map of 24 layers of 1024 by 1024, a spot light taking a
+  layer and a point light six (a cube, the side picked by the way a pixel is from the lamp), for the brightest lamps at the camera,
+  drawn again only when the lamps chosen, where they are or the model change. The forward shader looks the layer up with the lamp
+  in the same buffer (`Caster`: the light and where its shadow is). Tested: the faces' geometry (every way from a light is in
+  the face it picks, the middle of each face is the middle of its layer, the depths run near to far). Seen in Sponza at night with
+  `SOM_LAMPS=1` (a point light) and `2` (a spot): crisp shadows of the curtains and arcades. The limits are in `TODO.md`.
 - Occlusion over time: the rays' seed changes each frame and what they find is averaged into a history carried across the camera's
   moves (`gpu::History`, `gpu::Reprojection::of`: the pixel itself where the camera hasn't moved, the pixels round where the
   surface was that are still it where it has, up to 24 frames), so it needs only a 3 by 3 blur over its surface instead of 9 by 9,

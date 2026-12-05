@@ -905,3 +905,24 @@ aliasing mistake, not an ordering one, so typestate wouldn't catch it; the borro
   little when the camera moves. Temporal accumulation (as the path tracer's) would let it use fewer rays.
 - `let mut x = 0.0` is an `f64` unless something makes it an `f32`; in a shader that is "the GPU has no `f64`", which
   names the variable. Fine, but a literal that is only ever added to an `f32` could simply be one.
+- A line that starts with `(` continues the line before it, as a call: `let colour = light.color` then `(colour.r * 0.2 + …)` on the
+  next line is `light.color(colour.r * 0.2 + …)`, and the error is "cannot find variable `colour`", at the first use, not at the
+  line that did it. It has caught two of us in one day. A `let` for the sum, or the brackets at the end of the line before, avoids
+  it; the compiler could say so when the thing before is a field or a variable that isn't a function.
+
+### Lamp shadows in real time (2026-12-05)
+
+Point and spot lights have shadow maps now (`libs/realtime/local.som`): 24 layers of 1024 by 1024 shared, a spot taking one, a
+point light six; the brightest lamps at the camera get them, and they're drawn again only when which they are, where, or
+the model changes. What's left:
+
+- Each layer draws every mesh of the model, though a lamp reaches a few: with a model of many meshes (the Bistro) a point
+  light's six faces are thousands of draws. A mesh's bounds, kept with it (`Model` has the whole model's only), would let a
+  layer skip what's out of the lamp's range or cone.
+- Only the 24 layers' worth of lamps have a shadow (four point lights, or 24 spots, or between): a fifth point light shines
+  through walls. A scene with many lamps wants them on a grid by what they reach, or fewer faces for the far ones.
+- The first sun is the only directional light with a shadow.
+- A shadow is one compare, hard-edged and as sharp as 1024 pixels over the lamp's view: no filtering, and the bias is a
+  slope bias and a normal offset tuned on Sponza (`LOCAL_NORMAL_OFFSET`, `bias(2, 2.0)`).
+- Lamps are ranked by their light at the camera, so two of nearly the same rank can swap as the camera moves, and the shadows
+  are drawn again each time.

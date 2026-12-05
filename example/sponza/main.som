@@ -624,7 +624,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_SPIN=3` turns the camera by itself, `SOM_INDIRECT=1` and `SOM_OCCLUSION=2` pick the second way of lighting from everywhere else and the third of measuring
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_SPIN=3` turns the camera by itself, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_INDIRECT=1` and `SOM_OCCLUSION=2` pick the second way of lighting from everywhere else and the third of measuring
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
@@ -639,6 +639,7 @@ fn main() {
         let n: i32? = i32::parse(spin_text)
         if n { spin = n as f32 }
     }
+    let lamps_text: string? = io::get_env("SOM_LAMPS")
     let sky_text: string? = io::get_env("SOM_SKY")
     if sky_text {
         let n: i32? = i32::parse(sky_text)
@@ -790,6 +791,18 @@ fn main() {
             let mut lights: List<scene::Light> = List::empty()
             if !scene_now.own_lights { lights.push(scene::Light::sun(sky.sun, sky.sun_light, 1.0)) }
             for lamp in &shown_model.lights { lights.push(lamp) }
+            // Two lamps of its own, to see shadows with (`SOM_LAMPS=1`): a point light high in the middle, a spot light from the camera.
+            if lamps_text {
+                let middle = (shown_model.low + shown_model.high) * 0.5
+                let size = (shown_model.high - shown_model.low).length
+                let reach = size * 0.15
+                if lamps_text != "2" {
+                    lights.push(scene::Light::point(vec3(middle.x, shown_model.low.y + (shown_model.high.y - shown_model.low.y) * 0.45, middle.z), linear(1.0, 0.85, 0.6), reach * reach * 0.6, 0.0))
+                }
+                if lamps_text != "1" {
+                    lights.push(scene::Light::spot(frame.camera.eye + frame.camera.up * (size * 0.01), frame.camera.forward, linear(0.7, 0.8, 1.0), reach * reach * 1.2, 0.0, 0.25, 0.5))
+                }
+            }
             rt_frame.set_model(shown_model)
             rt_frame.camera = frame.camera
             rt_frame.lights = lights
