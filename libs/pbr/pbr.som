@@ -699,3 +699,64 @@ fn sensitivity(opd: f32, shift: Vec3) -> Vec3 {
 
 /// How bright a colour looks: green counts most.
 fn luminance(c: Color<ColorSpace::Linear>) -> f32 = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+
+/// What a surface does to light from everywhere at once, as a sky gives it: the split sum, the
+/// light on it from every way times what it keeps of it, worked out in two parts, one for its
+/// matte part and one for its shine. `Brdf::environment` makes it.
+pub struct Ambient {
+    /// What its matte part multiplies the sky's irradiance, divided by pi, by.
+    pub matte: Color<ColorSpace::Linear>,
+    /// What its shine multiplies the sky reflected, at `roughness`, by.
+    pub shine: Color<ColorSpace::Linear>,
+    pub roughness: f32,
+    /// What its clear coat multiplies the sky reflected, at `coat_roughness`, by; 0 for no coat.
+    pub coat: f32,
+    pub coat_roughness: f32,
+}
+
+impl Copy for Ambient {}
+
+/// What a lobe of `roughness` seen at `cos` to its normal keeps of light from every way, as two
+/// numbers: the share that goes with a head-on reflectance of 1 (the first) and what's added for
+/// each bit of the reflectance at a glance (the second). Karis' fit of the integral, for the split sum.
+fn split_sum_fit(cos: f32, roughness: f32) -> Vec2 {
+    let rx = 1.0 - roughness
+    let ry = 0.0425 - 0.0275 * roughness
+    let rz = 1.04 - 0.572 * roughness
+    let rw = 0.022 * roughness - 0.04
+    let a004 = (rx * rx).min((-9.28 * cos.clamp(0.0, 1.0) * 0.6931472).exp()) * rx + ry
+    vec2(rz - 1.04 * a004, rw + 1.04 * a004)
+}
+
+/// What a channel of a surface that reflects `f0` head-on and `f90` at a glance sends back of light
+/// from every way, `fit` being `split_sum_fit`: the single scatters, and what the ones that scatter
+/// again put back (Fdez-Aguera's, as `multiscattered` does for one light).
+fn split_sum(f0: f32, f90: f32, fit: Vec2) -> f32 {
+    let single = f0 * fit.x + f90 * fit.y
+    let whole = fit.x + fit.y
+    let average = f0 + (1.0 - f0) / 21.0
+    let lost = 1.0 - whole
+    let again = single * average / (1.0 - lost * average).max(0.0001)
+    single + again * lost
+}
+
+impl Brdf {
+    /// What this surface does to the sky, seen at `cos_v` to its normal: for light all round it, which
+    /// isn't summed over lights.
+    pub fn environment(&self, cos_v: f32) -> Ambient {
+        let roughness = self.alpha.sqrt()
+        let fit = split_sum_fit(cos_v, roughness)
+        let shine = linear(split_sum(self.f0.r, self.f90, fit), split_sum(self.f0.g, self.f90, fit), split_sum(self.f0.b, self.f90, fit))
+        // A clear coat is a dielectric over the rest: it reflects its share, and what's under gets what it leaves.
+        let coat_roughness = self.coat_alpha.sqrt()
+        let coat = if self.coat > 0.0 { self.coat * split_sum(COAT, 1.0, split_sum_fit(cos_v, coat_roughness)) } else { 0.0 }
+        let under = 1.0 - coat
+        Ambient {
+            matte: linear(self.matte.r * (1.0 - shine.r), self.matte.g * (1.0 - shine.g), self.matte.b * (1.0 - shine.b)) * under,
+            shine: shine * under,
+            roughness,
+            coat,
+            coat_roughness,
+        }
+    }
+}

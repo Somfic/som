@@ -435,3 +435,38 @@ fn a_sheen_takes_more_of_what_is_under_it_at_a_glance() {
     assert(high_ratio > 0.9, "from above it's left {high_ratio}")
     assert(low_ratio < 0.5, "at a glance it's left {low_ratio}")
 }
+
+@test
+fn a_white_metal_sends_back_all_the_sky_it_gets() {
+    // In a furnace, a surface that reflects everything and loses none is as bright as the furnace.
+    for r in 0..5 {
+        for c in 1..5 {
+            let rough = r as f32 * 0.25
+            let cos = c as f32 * 0.25
+            let ambient = Brdf::new(Params::plain(white(), 1.0, rough)).environment(cos)
+            assert(near(ambient.shine.g, 1.0, 0.06), "roughness {rough}, cos {cos}: {ambient.shine.g}")
+            assert(ambient.matte.g == 0.0, "a metal has no matte part")
+        }
+    }
+}
+
+@test
+fn a_white_dielectric_keeps_no_more_of_the_sky_than_there_is() {
+    for r in 0..5 {
+        for c in 1..5 {
+            let rough = r as f32 * 0.25
+            let cos = c as f32 * 0.25
+            let ambient = Brdf::new(Params::plain(white(), 0.0, rough)).environment(cos)
+            let total = ambient.matte.g + ambient.shine.g
+            assert(total <= 1.01 && total > 0.85, "roughness {rough}, cos {cos}: {total}")
+        }
+    }
+}
+
+@test
+fn a_surface_seen_at_a_glance_shines_more() {
+    let brdf = Brdf::new(Params::plain(linear(0.5, 0.5, 0.5), 0.0, 0.3))
+    let head_on = brdf.environment(1.0).shine.g
+    let glancing = brdf.environment(0.1).shine.g
+    assert(glancing > head_on * 2.0, "{head_on} head on, {glancing} at a glance")
+}
