@@ -11,13 +11,15 @@ use gbuffer from "../../libs/gbuffer"
 // curtains, nothing moving, so each frame takes as long. Run `download.sh` first.
 //
 // The number keys pick what the picture shows: 1 the scene lit, 2 to 5 what the G-buffer holds
-// (colours, normals, depth, parts), and 6 the scene path traced: sunlight comes in through the
-// open roof, bounces off the floor and the columns, and lights the arcades from below; where it
-// doesn't reach, the sky does. Each frame a kernel follows a path on from what every pixel sees,
-// and adds what it brings to the pixel's running sum, shown averaged. At each bounce the sun is
-// asked straight, with a shadow ray towards a point picked at random on it, so the shadows'
-// edges come out soft. A bounce further on keeps what its part's texture averages: the picture
-// can't be looked up where a ray lands.
+// (colours, normals, depth, parts), and 6 the scene path traced. P saves what's on the screen,
+// the text too, as `sponza.png`.
+//
+// Path traced, sunlight comes in through the open roof, bounces off the floor and the columns,
+// and lights the arcades from below; where it doesn't reach, the sky does. Each frame a kernel
+// follows a path on from what every pixel sees, and adds what it brings to the pixel's running
+// sum, shown averaged. At each bounce the sun is asked straight, with a shadow ray towards a
+// point picked at random on it, so the shadows' edges come out soft. A bounce further on keeps
+// what its part's texture averages: the picture can't be looked up where a ray lands.
 
 /// Towards the sun, in through the open roof.
 @const SUN: Vec3 = vec3(0.3, 1.0, 0.15)
@@ -226,7 +228,7 @@ fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, view: i32, ms: f32,
     let white = rgba(1.0, 1.0, 1.0, 1.0)
     let grey = rgba(0.65, 0.65, 0.65, 1.0)
     let yellow = rgba(1.0, 0.85, 0.2, 1.0)
-    painter.rect(gpu, 4.0, 4.0, 236.0, line * 7.0 + 14.0, rgba(0.0, 0.0, 0.0, 0.55))
+    painter.rect(gpu, 4.0, 4.0, 236.0, line * 8.0 + 14.0, rgba(0.0, 0.0, 0.0, 0.55))
     let fps = if ms > 0.0 { (1000.0 / ms + 0.5) as i32 } else { 0 }
     let tenths = (ms * 10.0 + 0.5) as i32
     let mut y = 10.0
@@ -237,6 +239,7 @@ fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, view: i32, ms: f32,
         if key == PATHS && view == PATHS { text = "{text}  {frames} frames" }
         painter.text(gpu, 10.0, y, size, text, if key == view { yellow } else { grey })
     }
+    painter.text(gpu, 10.0, y + line, size, "p screenshot", grey)
 }
 
 fn main() {
@@ -323,6 +326,11 @@ fn main() {
             gpu.fullscreen((frag) => picture.sample(frag.uv))
         }
         overlay(&mut painter, &mut gpu, view, ms, frame)
+        // The frame as it is shown, the overlay too, saved beside where this was run.
+        if gpu.pressed(wgpu::Key::P) {
+            gpu.screenshot("sponza.png")
+            println("saving sponza.png")
+        }
         gpu.present()
     }
 }

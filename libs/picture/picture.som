@@ -1,0 +1,131 @@
+//! Pictures in memory, and PNG files: a `Picture` is loaded from one, or made from the pixels of
+//! anything that is `Rgba8` (a `Color`, a `Vec4`), and saved as one. Nothing here needs a GPU;
+//! SDL3 reads and writes the files. `libs/wgpu` saves a window's frame and an image's pixels
+//! with it: `gpu.screenshot("frame.png")`, `image.save_png(&mut gpu, "image.png")`.
+//!
+//! ```
+//! use picture from "../../libs/picture"
+//! let picture = picture::Picture::of(2, 1, &[Color::RED, Color::BLUE])
+//! picture.save_png("two.png")?
+//! let again = picture::Picture::load("two.png")?
+//! ```
+
+use som::mem;
+
+// A browser has no files to read or write, so there SDL isn't imported.
+@if !WEB {
+    use extern "SDL3" from "SDL3/SDL.h";
+}
+
+/// A picture: `width` by `height` pixels, a row after row from the top, each four bytes, red,
+/// green, blue and alpha, the red the lowest: as a PNG file and a texture have them.
+pub struct Picture {
+    pub width: i32,
+    pub height: i32,
+    pub pixels: List<u32>,
+}
+
+/// What a pixel of a picture can be made of: a colour, or four numbers, each from 0 to 1.
+pub trait Rgba8 {
+    /// The pixel's bytes, red, green, blue and alpha, the red the lowest.
+    pub fn rgba8(&self) -> u32;
+}
+
+/// `v` from 0 to 1 as a byte, past either end the nearest.
+fn byte(v: f32) -> u32 = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+
+fn pack(r: f32, g: f32, b: f32, a: f32) -> u32 = byte(r) | (byte(g) << 8) | (byte(b) << 16) | (byte(a) << 24);
+
+impl Rgba8 for Color<Translucent> {
+    fn rgba8(&self) -> u32 = pack(.r, .g, .b, .a);
+}
+
+/// A colour with no alpha is opaque.
+impl Rgba8 for Color {
+    fn rgba8(&self) -> u32 = pack(.r, .g, .b, 1.0);
+}
+
+/// Light, as the screen would show it: its amounts to the power of 1 / 2.2, with no tone mapping
+/// (`aces()` first, to fit light brighter than the screen goes).
+impl Rgba8 for Color<Linear> {
+    fn rgba8(&self) -> u32 {
+        let shown = self.to_screen();
+        pack(shown.r, shown.g, shown.b, 1.0)
+    }
+}
+
+/// Red, green, blue and alpha.
+impl Rgba8 for Vector<4, f32> {
+    fn rgba8(&self) -> u32 = pack(.x, .y, .z, .w);
+}
+
+/// Red, green and blue, opaque.
+impl Rgba8 for Vector<3, f32> {
+    fn rgba8(&self) -> u32 = pack(.x, .y, .z, 1.0);
+}
+
+impl Picture {
+    /// `width` by `height` pixels made of `items`, a row after row from the top: as many as there
+    /// are, and any short of `width` × `height` left out of what's saved.
+    pub fn of<T: Rgba8>(width: i32, height: i32, items: &[T]) -> Picture {
+        let mut pixels: List<u32> = List::with_capacity(items.len);
+        for item in items {
+            pixels.push(item.rgba8());
+        }
+        Picture { width, height, pixels }
+    }
+
+    /// The picture in the PNG file at `path`: none if it isn't there, isn't a PNG, or on the
+    /// web.
+    pub fn load(path: string) -> Picture? {
+        @if WEB {
+            return none;
+        } else {
+            let loaded = sdl_load_png(path.c_str) as *SDLSurface;
+            if loaded as * == null() {
+                return none;
+            }
+            let mut file = loaded;
+            // Whatever the file's pixels are made of, as the bytes a texture is.
+            let converted = sdl_convert_surface(file.at_mut(0), SDLPixelFormat::Rgba32) as *SDLSurface;
+            sdl_destroy_surface(file.at_mut(0));
+            if converted as * == null() {
+                return none;
+            }
+            let mut surface = converted;
+            let image = surface.at(0);
+            let (width, height, pitch) = (image.w, image.h, image.pitch);
+            let mut pixels: List<u32> = List::with_capacity((width * height) as usize);
+            let from = image.pixels as *u32;
+            for row in 0..height {
+                for column in 0..width {
+                    pixels.push(from.take((row * pitch / 4 + column) as usize));
+                }
+            }
+            sdl_destroy_surface(surface.at_mut(0));
+            return Picture { width, height, pixels };
+        }
+    }
+
+    /// Writes the picture as a PNG file at `path`.
+    pub fn save_png(&self, path: string) -> ! {
+        @if WEB {
+            fail "a browser can't save files";
+        } else {
+            if self.width <= 0 || self.height <= 0 || self.pixels.len < (self.width * self.height) as usize {
+                fail "the picture has fewer pixels than its size says";
+            }
+            // The surface is the pixels as they are, not a copy: gone before they are.
+            let made = sdl_create_surface_from(self.width, self.height, SDLPixelFormat::Rgba32, self.pixels.as_slice() as *, self.width * 4) as *SDLSurface;
+            if made as * == null() {
+                fail "couldn't make the picture's surface";
+            }
+            let mut surface = made;
+            let saved = sdl_save_png(surface.at_mut(0), path.c_str);
+            sdl_destroy_surface(surface.at_mut(0));
+            if !saved {
+                fail "couldn't write the file";
+            }
+        }
+    }
+}

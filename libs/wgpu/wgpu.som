@@ -56,6 +56,7 @@ use som::mem;
 use som::io;
 use som::gpu;
 use som::gpu::ray;
+use picture from "../picture";
 
 //! A window to draw to and a GPU to work things out on: SDL3 for the window and its input,
 //! wgpu (wgpu-native) for the GPU, both imported from their headers (`brew install
@@ -64,6 +65,11 @@ use som::gpu::ray;
 //! where a browser that has WebGPU and can pause WebAssembly (JSPI) runs it. Shaders and
 //! kernels are som closures, compiled to WGSL while compiling (`gpu::shader`, `gpu::kernel`)
 //! and loaded the first time they run.
+//!
+//! Pictures come out as PNG files (`libs/picture` writes them): `gpu.screenshot("frame.png")`
+//! saves the frame being drawn, as it's shown, and `image.save_png(&mut gpu, "image.png")`
+//! an `Image` of colours; `gpu.texture_file("wall.png")` goes the other way, to a texture with
+//! its mipmap levels.
 //!
 //! ```
 //! let mut gpu = wgpu::Gpu::open("demo", 800, 450);
@@ -316,6 +322,13 @@ pub struct Gpu {
     rendered: List<Rendered>,
     /// Counted up each `frame`: an image's first draw in one clears it.
     frames: u32,
+    /// Where the frame being drawn is saved when it's shown, as a picture, `screenshot`: `""` if
+    /// nowhere.
+    screenshot_to: string,
+    /// Whether the window's frames can be copied from, which the first `screenshot` turns on
+    /// (a surface that can costs some GPUs more), and whether this frame's can be.
+    copyable: bool,
+    frame_copyable: bool,
     /// Whether what isn't drawn, or is drawn see-through, shows what's behind: `see_through`.
     transparent: bool,
     /// When this frame started, and how long after the one before, in seconds.
@@ -674,6 +687,9 @@ impl Gpu {
             depth_cleared: false,
             rendered: List::empty(),
             frames: 0,
+            screenshot_to: string::from(""),
+            copyable: false,
+            frame_copyable: false,
             transparent: false,
             now: sdl_get_ticks(),
             frame_time: 0.0,
@@ -928,7 +944,7 @@ impl Gpu {
         let config = WGPUSurfaceConfiguration {
             device: self.device,
             format: self.format,
-            usage: WGPUTextureUsage::RenderAttachment,
+            usage: if self.copyable { WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::CopySrc } else { WGPUTextureUsage::RenderAttachment },
             width: width as u32,
             height: height as u32,
             alpha_mode: if self.transparent { WGPUCompositeAlphaMode::Premultiplied } else { WGPUCompositeAlphaMode::Auto },
@@ -996,6 +1012,7 @@ impl Gpu {
             return true;
         }
         self.frame = got.texture;
+        self.frame_copyable = self.copyable;
         self.view = wgpu_texture_create_view(got.texture, &WHOLE_TEXTURE);
         self.cleared = false;
         self.depth_cleared = false;
@@ -1013,9 +1030,89 @@ impl Gpu {
             sdl_delay(16);
             return;
         }
+        // A frame asked to be saved, all of it drawn now, over and all, before it's shown.
+        if self.screenshot_to.len > 0 && self.frame_copyable {
+            let path = self.screenshot_to;
+            self.screenshot_to = string::from("");
+            self.save_frame(path);
+        }
         wgpu_surface_present(self.surface);
         wgpu_texture_view_release(self.view);
         wgpu_texture_release(self.frame);
+    }
+
+    /// Saves the frame being drawn as a PNG file at `path`, once it's all drawn and about to be
+    /// shown, `present`: what's on the screen, text and shapes over it, as 8-bit colour. The
+    /// first time, the window's frames have to be made copyable, which takes a frame: that one
+    /// is saved. A failure is said, not stopped for. For an image of your own, `image.save_png`.
+    pub fn screenshot(&mut self, path: string) {
+        if !self.windowed {
+            self.say("a frame is only saved from a window");
+            return;
+        }
+        self.screenshot_to = path;
+        if !self.copyable {
+            self.copyable = true;
+            // Configured again, copyable, at the next frame.
+            self.width = 0;
+        }
+    }
+
+    /// Saves this frame's texture as `path`: one the surface was configured to copy from.
+    fn save_frame(&mut self, path: string) {
+        @if WEB {
+            self.say("a browser can't save files");
+        } else {
+            let width = self.width as u32;
+            let height = self.height as u32;
+            let blue_first = self.format == WGPUTextureFormat::BGRA8Unorm || self.format == WGPUTextureFormat::BGRA8UnormSrgb;
+            let red_first = self.format == WGPUTextureFormat::RGBA8Unorm || self.format == WGPUTextureFormat::RGBA8UnormSrgb;
+            if !blue_first && !red_first {
+                self.say("a frame is only saved as 8-bit colour, which this window's isn't");
+                return;
+            }
+            // A row of the copy starts at a multiple of 256 bytes.
+            let row = (width * 4 + 255) / 256 * 256;
+            let size = (row * height) as usize;
+            let d = WGPUBufferDescriptor {
+                usage: WGPUBufferUsage::MapRead | WGPUBufferUsage::CopyDst,
+                size: size as u64,
+                ..WGPUBufferDescriptor::INIT
+            };
+            let staging = wgpu_device_create_buffer(self.device, &d);
+            let encoder = self.encoder();
+            let from = WGPUTexelCopyTextureInfo { texture: self.frame, aspect: WGPUTextureAspect::All, ..WGPUTexelCopyTextureInfo::INIT };
+            let to = WGPUTexelCopyBufferInfo {
+                buffer: staging,
+                layout: WGPUTexelCopyBufferLayout { bytes_per_row: row, rows_per_image: height, ..WGPUTexelCopyBufferLayout::INIT },
+                ..WGPUTexelCopyBufferInfo::INIT
+            };
+            let extent = WGPUExtent3D { width, height, depth_or_array_layers: 1 };
+            wgpu_command_encoder_copy_texture_to_buffer(encoder, &from, &to, &extent);
+            self.send();
+            if !mapped(self.instance, staging, size) {
+                self.say("the frame couldn't be read back");
+                wgpu_buffer_release(staging);
+                return;
+            }
+            let data = wgpu_buffer_get_const_mapped_range(staging, 0, size) as *u8;
+            let mut pixels: List<u32> = List::with_capacity((width * height) as usize);
+            for y in 0..height {
+                for x in 0..width {
+                    let at = (y * row + x * 4) as usize;
+                    let first = data.take(at) as u32;
+                    let green = data.take(at + 1) as u32;
+                    let last = data.take(at + 2) as u32;
+                    let (red, blue) = if blue_first { (last, first) } else { (first, last) };
+                    // Whatever the window's alpha, a saved frame is opaque.
+                    pixels.push(red | (green << 8) | (blue << 16) | (255 << 24));
+                }
+            }
+            wgpu_buffer_unmap(staging);
+            wgpu_buffer_release(staging);
+            let frame = picture::Picture { width: width as i32, height: height as i32, pixels };
+            frame.save_png(path) else e => self.say("couldn't save the frame as {path}: {e}");
+        }
     }
 
     /// Writes `text` on a line of its own, to standard error: said at once, not buffered.
@@ -1164,47 +1261,24 @@ impl Gpu {
 
     /// `texture_file`, and the picture's average colour too, in linear light: for what a
     /// surface keeps of the light that reaches it, where its picture can't be looked up.
-    pub fn load_picture(&mut self, path: string) -> Picture? {
-        @if WEB {
-            return none;
-        } else {
-            let loaded = sdl_load_png(path.c_str) as *SDLSurface;
-            if loaded as * == null() {
-                return none;
-            }
-            let mut file = loaded;
-            // Whatever the file's pixels are made of, as the bytes a texture is.
-            let converted = sdl_convert_surface(file.at_mut(0), SDLPixelFormat::Rgba32) as *SDLSurface;
-            sdl_destroy_surface(file.at_mut(0));
-            if converted as * == null() {
-                return none;
-            }
-            let mut surface = converted;
-            let image = surface.at(0);
-            let (width, height, pitch) = (image.w, image.h, image.pitch);
-            let mut pixels: List<u32> = List::with_capacity((width * height) as usize);
-            // The squares of the channels' bytes, added up: near enough what their light adds up to.
-            let mut red: u64 = 0;
-            let mut green: u64 = 0;
-            let mut blue: u64 = 0;
-            for row in 0..height {
-                let from = image.pixels as *u32;
-                for column in 0..width {
-                    let pixel = from.take((row * pitch / 4 + column) as usize);
-                    let r = (pixel & 255) as u64;
-                    let g = ((pixel >> 8) & 255) as u64;
-                    let b = ((pixel >> 16) & 255) as u64;
-                    red += r * r;
-                    green += g * g;
-                    blue += b * b;
-                    pixels.push(pixel);
-                }
-            }
-            sdl_destroy_surface(surface.at_mut(0));
-            let scale = (width as f32 * height as f32).max(1.0) * 65025.0;
-            let average = linear(red as f32 / scale, green as f32 / scale, blue as f32 / scale);
-            return Picture { texture: self.load_texture_mipmapped(width, height, pixels.as_slice() as *), average };
+    pub fn load_picture(&mut self, path: string) -> LoadedPicture? {
+        let picture = picture::Picture::load(path) else return none;
+        // The squares of the channels' bytes, added up: near enough what their light adds up to.
+        let mut red: u64 = 0;
+        let mut green: u64 = 0;
+        let mut blue: u64 = 0;
+        for pixel in picture.pixels.as_slice() {
+            let r = (pixel & 255) as u64;
+            let g = ((pixel >> 8) & 255) as u64;
+            let b = ((pixel >> 16) & 255) as u64;
+            red += r * r;
+            green += g * g;
+            blue += b * b;
         }
+        let scale = (picture.width as f32 * picture.height as f32).max(1.0) * 65025.0;
+        let average = linear(red as f32 / scale, green as f32 / scale, blue as f32 / scale);
+        let texture = self.load_texture_mipmapped(picture.width, picture.height, picture.pixels.as_slice() as *);
+        LoadedPicture { texture, average }
     }
 
     /// A texture `width` by `height`, each pixel's colour what `pixel` gives at its column and
@@ -3137,8 +3211,8 @@ fn resolve_source(outputs: &Array<Output, MOST_TARGETS>, words: usize) -> string
     wgsl
 }
 
-/// A picture loaded from a file: the texture, and its average colour in linear light.
-pub struct Picture {
+/// A picture loaded from a file, as a texture: it, and its average colour in linear light.
+pub struct LoadedPicture {
     pub texture: gpu::Texture,
     pub average: Color<Linear>,
 }
@@ -3758,3 +3832,23 @@ impl Painter {
     4, 4, 4, 4, 4, 4, 4, 8, 4, 4, 2, 4, 4, 8,
     0, 0, 8, 21, 2, 0, 0,
 ];
+
+/// What an image of colours can be saved as, `image.save_png(&mut gpu, "image.png")`: its
+/// pixels read back from the GPU, as a PNG file. For an image of `Color`s, `Vec4`s (red, green,
+/// blue and alpha, each from 0 to 1) and the like: any `picture::Rgba8`. A trait of the
+/// library's own, which is how a type of `std` is given a method.
+pub trait SavePng {
+    pub fn save_png(&self, gpu: &mut Gpu, path: string) -> !;
+}
+
+impl<T: picture::Rgba8> SavePng for gpu::Image<T> {
+    fn save_png(&self, gpu: &mut Gpu, path: string) -> ! {
+        let mut items: List<T> = List::with_capacity(self.len);
+        for _ in 0..self.len {
+            items.push(mem::zeroed());
+        }
+        gpu.read(self, items.as_slice_mut());
+        let made = picture::Picture::of(self.width as i32, self.height as i32, items.as_slice());
+        made.save_png(path)?;
+    }
+}
