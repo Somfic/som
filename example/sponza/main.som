@@ -6,6 +6,7 @@ use wgpu from "../../libs/wgpu"
 use scene from "../../libs/scene"
 use gbuffer from "../../libs/gbuffer"
 use pathtracer from "../../libs/pathtracer"
+use debug from "../../libs/debug"
 use realtime from "../../libs/realtime"
 use pipeline from "../../libs/pipeline"
 use cui from "../../libs/cui"
@@ -19,11 +20,11 @@ use extern "cui" from "cui/cui.h"
 // are the only light there is. Nothing moves, so each frame takes as long. Run `download.sh`
 // first.
 //
-// Tab changes the scene, and R switches between this path tracer and the real-time renderer
-// (`libs/realtime`: a shadow map of the sun, then every pixel lit as it is drawn, by the sun and by
-// the lights a glTF has). The number keys pick what the picture shows: 1 the scene lit, 2 to 5
-// what the G-buffer holds (colours, normals, depth, parts), and 6 the scene path traced, its
-// bounces more or fewer with the up and down arrows, N denoising it or not, and T smoothing it
+// Tab changes the scene. The number keys pick what the picture shows: 1 the real-time renderer
+// (`libs/realtime`: a shadow map of the sun, then every pixel lit as it is drawn, by the sun and by the
+// lights a glTF has), 2 the scene path traced, and the rest the maps of what the G-buffer holds
+// (`libs/debug`: colours, normals, depth, parts, triangles, roughness, metal, occlusion, what's
+// emitted; the panel lists them all). The path tracer's bounces go more or fewer with the up and down arrows, N denoising it or not, and T smoothing it
 // over frames (`post::antialiased`) while the camera moves. M gives the mouse to the camera,
 // which W, A, S and D then fly (Space up, Shift down, Control faster). P saves what's on the
 // screen, the text too, as the scene's name and `.png`.
@@ -217,9 +218,35 @@ struct Controls {
     heading: Vec2,
     speed: f32,
     flying: bool,
-    /// Whether the real-time renderer draws, not the path tracer (the `R` key).
-    real_time: bool,
+    /// What the picture shows: `REAL_TIME`, `PATH_TRACING`, or 2 and up for a debug map.
+    mode: usize,
     times: [f32; TIMES],
+}
+
+/// What the picture shows, by its place in the panel's list and the number keys: the real-time renderer,
+/// the path tracer, then each of the debug maps.
+@const REAL_TIME: usize = 0
+@const PATH_TRACING: usize = 1
+@const MODES: usize = 2 + debug::MAPS
+
+impl Controls {
+    /// What the `at`th thing is called in the list, and the key that picks it.
+    fn label(at: usize) -> string {
+        let key = if at < 9 { "{at + 1}" } else if at == 9 { "0" } else { " " }
+        let name = if at == REAL_TIME { string::from("real time") } else if at == PATH_TRACING { string::from("path tracing") } else { debug::Inspector::name((at - 2) as i32) }
+        "{key}  {name}"
+    }
+
+    /// Shows the `at`th thing. The paths start again on being switched to.
+    fn show(&mut self, frame: &mut pathtracer::Frame, at: usize) {
+        if at >= MODES { return }
+        if at == PATH_TRACING && self.mode != PATH_TRACING {
+            frame.accumulated = 0
+            frame.last_camera = frame.camera
+            frame.moved = false
+        }
+        self.mode = at
+    }
 }
 
 /// A camera and the way it looks, as `heading` says.
@@ -390,28 +417,26 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
         if pick < places.len { asked.scene = places[pick] }
     }
 
-    let real: CuiCheckOpts = zeroed()
-    cui_switch_ex(ctx, "Real time (R)", &mut controls.real_time, &real)
-    // What's shown: the keys 1 to 6.
-    let mut views: [cstr; 6] = zeroed()
+    // What's shown, the keys 1 to 9 and 0: the renderers, then views of what the G-buffer holds.
+    let mut views: [cstr; 16] = zeroed()
     // The labels are kept in a list: a zeroed array of strings can't be assigned into, which drops
     // the zero.
-    let mut keys: List<string> = List::with_capacity(6)
-    for key in 1..7 {
-        keys.push("{key}  {pathtracer::Frame::view_name(key)}")
+    let mut labels: List<string> = List::with_capacity(MODES)
+    for at in 0..MODES {
+        labels.push(Controls::label(at))
     }
-    for i in 0..6 {
-        let label = keys.as_slice().get_ref(i) else break
+    for i in 0..views.len {
+        let label = labels.as_slice().get_ref(i) else break
         views[i] = label.c_str
     }
-    let mut view_at = frame.view - 1
+    let mut view_at = controls.mode as i32
     let pick: CuiSelectOpts = zeroed()
-    if !controls.real_time && cui_select_ex(ctx, "view", &views[0] as *, 6, &mut view_at, &pick) {
-        frame.view = view_at + 1
+    if cui_select_ex(ctx, "view", &views[0] as *, MODES as i32, &mut view_at, &pick) {
+        controls.show(frame, view_at as usize)
     }
 
     // The paths: more bounces, or fewer, are another picture, so they start again.
-    if !controls.real_time && frame.view == pathtracer::PATHS {
+    if controls.mode == PATH_TRACING {
         let mut bounces = frame.bounces as f32
         let mut slider: CuiSliderOpts = zeroed()
         slider.step = 1.0
@@ -493,7 +518,7 @@ fn main() {
     // What each frame's passes share. The scenes loaded are kept in it, as many as have been
     // asked for, each at a place among them (`places`: -1 for one that hasn't been loaded).
     let mut frame = pathtracer::Frame::new(&mut gpu, model, first.camera, first.sun, first.bias)
-    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, real_time: false, times: [0.0; TIMES] }
+    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, times: [0.0; TIMES] }
     let mut places: List<i32> = List::empty()
     for _ in 0..all.len { places.push(-1) }
     place(&mut places, 0, 0)
@@ -506,6 +531,7 @@ fn main() {
     // A frame, in order. Which run depends on what the frame shows.
     let mut passes = pathtracer::Frame::passes(&mut gpu)
     let mut renderer = realtime::Renderer::new(&mut gpu)
+    let mut inspector = debug::Inspector::new(&mut gpu)
 
     let mut painter = wgpu::Painter::new(&mut gpu)
     // The dev panel, and whether its button asked for the mouse to be given to the camera.
@@ -515,19 +541,18 @@ fn main() {
     let mut counted_from = gpu.time()
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
-    // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=6` shows
-    // the paths, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
+    // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
+    // the paths (the number of its key), and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
     if scene_text {
         let n: i32? = i32::parse(scene_text)
         if n && n >= 0 && (n as usize) < all.len { wanted = n as usize }
     }
-    if io::get_env("SOM_REALTIME") { controls.real_time = true }
     let view_text: string? = io::get_env("SOM_VIEW")
     if view_text {
         let n: i32? = i32::parse(view_text)
-        if n { frame.view = n }
+        if n && n >= 1 && (n as usize) <= MODES { controls.show(&mut frame, (n - 1) as usize) }
     }
     let shot: string? = io::get_env("SOM_SHOT")
     let mut shot_after: i32 = 150
@@ -589,13 +614,10 @@ fn main() {
             frame.cutouts = any_cutouts
             frame.accumulated = 0
         }
-        if gpu.pressed(wgpu::Key::One) { frame.view = pathtracer::LIT }
-        if gpu.pressed(wgpu::Key::Two) { frame.view = pathtracer::ALBEDO }
-        if gpu.pressed(wgpu::Key::Three) { frame.view = pathtracer::NORMALS }
-        if gpu.pressed(wgpu::Key::Four) { frame.view = pathtracer::DEPTH }
-        if gpu.pressed(wgpu::Key::Five) { frame.view = pathtracer::PARTS }
-        if gpu.pressed(wgpu::Key::Six) { frame.view = pathtracer::PATHS }
-        if gpu.pressed(wgpu::Key::R) { controls.real_time = !controls.real_time }
+        let number_keys = [wgpu::Key::One, wgpu::Key::Two, wgpu::Key::Three, wgpu::Key::Four, wgpu::Key::Five, wgpu::Key::Six, wgpu::Key::Seven, wgpu::Key::Eight, wgpu::Key::Nine, wgpu::Key::Zero]
+        for at in 0..number_keys.len {
+            if gpu.pressed(number_keys[at]) { controls.show(&mut frame, at) }
+        }
         if gpu.pressed(wgpu::Key::N) { frame.denoise = !frame.denoise }
         if gpu.pressed(wgpu::Key::T) { frame.antialias = !frame.antialias }
         // Another number of bounces is another picture: the paths start again.
@@ -632,7 +654,7 @@ fn main() {
             }
         }
         let mut rows: List<pipeline::Row> = List::empty()
-        if controls.real_time {
+        if controls.mode == REAL_TIME {
             let shown_model = frame.models.get(frame.at) else break
             let scene_now = all.get(shown_scene) else break
             let mut lights: List<scene::Light> = List::empty()
@@ -640,10 +662,13 @@ fn main() {
             for lamp in &shown_model.lights { lights.push(lamp) }
             renderer.draw(&mut gpu, shown_model, frame.camera, lights.as_slice())
             renderer.show(&mut gpu)
-        } else {
+        } else if controls.mode == PATH_TRACING {
             passes.run(&mut gpu, &mut frame)
             // What the GPU has said of the frames just before: it takes a frame or so to say.
             rows = passes.report(&mut gpu, &frame)
+        } else {
+            let shown_model = frame.models.get(frame.at) else break
+            inspector.show(&mut gpu, shown_model, frame.camera, (controls.mode - 2) as i32)
         }
         let scene = all.get(shown_scene) else break
         // The mouse steers the camera while flying, so the panel gets no input then.

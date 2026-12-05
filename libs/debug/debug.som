@@ -1,0 +1,100 @@
+//! Views for finding out what a scene or a renderer is doing: the G-buffer's own maps drawn straight to
+//! the window, with no lighting, whichever renderer the scene is shown with otherwise. What each pixel
+//! sees (`libs/gbuffer`) is rasterised, and one thing about it is shown: the colour of its material,
+//! which way it faces, how far away it is, which part and triangle it is, how rough, how metal, how
+//! occluded, how much it glows.
+//!
+//! ```
+//! use debug from "../../libs/debug"
+//! let mut inspector = debug::Inspector::new(&mut gpu)
+//! while gpu.frame() {
+//!     inspector.show(&mut gpu, &model, camera, debug::NORMALS)
+//!     gpu.present()
+//! }
+//! ```
+
+use som::gpu
+use wgpu from "../wgpu"
+use scene from "../scene"
+use gbuffer from "../gbuffer"
+use post from "../post"
+
+/// What there is to show, by number: `Inspector::name` says what each is called.
+pub @const ALBEDO: i32 = 0
+pub @const NORMALS: i32 = 1
+pub @const DEPTH: i32 = 2
+pub @const PARTS: i32 = 3
+pub @const TRIANGLES: i32 = 4
+pub @const ROUGHNESS: i32 = 5
+pub @const METALLIC: i32 = 6
+pub @const OCCLUSION: i32 = 7
+pub @const EMISSIVE: i32 = 8
+
+/// How many there are.
+pub @const MAPS: usize = 9
+
+/// How far from the camera depth is shown, as a share of how far the camera sees: white at that, past it.
+@const DEPTH_SHOWN: f32 = 0.15
+
+/// `g`'s pixel, as the colour `map` shows it: white where nothing is drawn for depth, black for the rest.
+fn shown(camera: scene::Camera, g: gbuffer::Surface, map: i32) -> Vec4 {
+    if map == DEPTH {
+        if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+        let depth = (g.position - camera.eye).dot(camera.forward)
+        let far = (depth / (camera.far * DEPTH_SHOWN)).clamp(0.0, 1.0)
+        return vec4(rgb(far, far, far).to_linear() as Vec3, 1.0)
+    }
+    if g.part == 0 { return vec4(0.0, 0.0, 0.0, 1.0) }
+    if map == ALBEDO { return vec4(g.albedo() as Vec3, 1.0) }
+    if map == NORMALS {
+        // Each axis from -1 to 1 as a channel from 0 to 1, the normal as the material bends it.
+        let n = (g.shading_normal() + vec3(1.0, 1.0, 1.0)) * 0.5
+        return vec4(rgb(n.x, n.y, n.z).to_linear() as Vec3, 1.0)
+    }
+    if map == ROUGHNESS { return vec4(g.roughness(), g.roughness(), g.roughness(), 1.0) }
+    if map == METALLIC { return vec4(g.metallic(), g.metallic(), g.metallic(), 1.0) }
+    if map == OCCLUSION { return vec4(g.occlusion(), g.occlusion(), g.occlusion(), 1.0) }
+    if map == EMISSIVE { return vec4(g.glow() as Vec3, 1.0) }
+    // A colour for each part, or triangle, different from its neighbours'.
+    let mut random = Random::new(if map == TRIANGLES { g.triangle } else { g.part })
+    vec4(rgb(random.next(), random.next(), random.next()).to_linear() as Vec3, 1.0)
+}
+
+/// What shows a map of a scene: the rasteriser that draws its G-buffer, and the images between.
+pub struct Inspector {
+    rasteriser: gbuffer::Rasteriser,
+    surfaces: gpu::Image<gbuffer::Surface>,
+    picture: gpu::Image<Vec4>,
+}
+
+impl Inspector {
+    pub fn new(gpu: &mut wgpu::Gpu) -> Inspector {
+        Inspector { rasteriser: gbuffer::Rasteriser::new(), surfaces: gpu.image(1, 1), picture: gpu.image(1, 1) }
+    }
+
+    /// What `map` is called, on the screen.
+    pub fn name(map: i32) -> string {
+        if map == ALBEDO { return string::from("albedo") }
+        if map == NORMALS { return string::from("normals") }
+        if map == DEPTH { return string::from("depth") }
+        if map == PARTS { return string::from("parts") }
+        if map == TRIANGLES { return string::from("triangles") }
+        if map == ROUGHNESS { return string::from("roughness") }
+        if map == METALLIC { return string::from("metallic") }
+        if map == OCCLUSION { return string::from("occlusion") }
+        if map == EMISSIVE { return string::from("emissive") }
+        string::from("")
+    }
+
+    /// Shows `map` of `model` as `camera` sees it, over the whole window.
+    pub fn show(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, camera: scene::Camera, map: i32) {
+        gpu.fit(&mut self.surfaces)
+        gpu.fit(&mut self.picture)
+        self.rasteriser.draw(gpu, model, &mut self.surfaces, camera, vec2(0.0, 0.0))
+        gpu.pack(&self.surfaces)
+        let surfaces = &self.surfaces
+        gpu.fill(&mut self.picture, (p) => shown(camera, surfaces.get(p), map))
+        let picture = &self.picture
+        gpu.fullscreen((frag) => post::plain(picture.sample(frag.uv)))
+    }
+}
