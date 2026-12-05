@@ -250,6 +250,8 @@ impl Lowerer<'_> {
         let into = match self.mir.types.get(ty).clone() {
             Ty::Struct(def, args) => match self.names.def(def).kind {
                 DefKind::Closure(_) => depth == 0,
+                // A generic struct nothing has used yet has no copy: it's a leaf, as a handle is.
+                DefKind::Struct(_) if !self.mir.has_struct(def, &args) => false,
                 DefKind::Struct(id) => {
                     let s = self.mir.struct_def(def, &args);
                     let plain = s.variants.is_none() && !s.handle;
