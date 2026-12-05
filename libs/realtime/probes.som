@@ -392,7 +392,8 @@ impl pipeline::Pass<Frame> for ProbeUpdate {
         let fresh = changed || self.at + 1 != frame.counter
         if changed { frame.grid = Grid::around(model.low, model.high) }
         let retuned = frame.sky.sun.dot(self.sun) < PROBE_MOVED || frame.sky.kind != self.kind
-        if fresh { self.warm = 0 }
+        // A new model or sky, or a sun that has moved, has every probe looked at each frame for a few: what the screen probes do for a probe that is new.
+        if fresh || retuned { self.warm = 0 }
         let stride = if self.warm < PROBE_WARM { 1 } else { PROBE_EVERY }
         let phase = if stride > 0 { frame.counter % stride } else { 0 }
         self.warm += 1

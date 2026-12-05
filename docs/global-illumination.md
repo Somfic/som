@@ -308,3 +308,7 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   level's probes appearing and disappearing as the coverage test flips with the jitter is still there: it would want a hysteresis on the placing.
 - Found while looking: the occlusion slot is now applied to the diffuse light of the ray traced, screen probes and light probes, and ray traced occlusion measures the sky a surface sees, which in a corridor
   is none: with it picked, the corridor is black. GTAO and the model's own maps are fine. It wants a decision (apply the slot to the light of the sky only, which the probes can't split).
+- The same fix for the light probes, as far as it fits: world probes are fixed in the world, so nothing is ever uncovered, and what they have in common with a new screen probe is a new model or sky, or a sun that has
+  moved (then their count is taken back to 6, so a few samples). Those now have every probe looked at each frame for the first 8 (as a new model already had), not a quarter of them, so the light follows the sun without
+  noise (0.5 ms to 2 while it moves). Not done, on purpose: sharing a probe's light with the probes beside it, as the screen probes do. Screen probes beside each other are known to be one surface; world probes
+  are on a grid through walls, and sharing across a wall is the leak the depth pictures and a ray to each probe exist to stop.
