@@ -1,0 +1,54 @@
+// `som test libs/realtime` runs these: the light's arithmetic, which needs no window.
+
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
+
+fn lamp(range: f32) -> scene::Light = scene::Light::point(vec3(0.0, 0.0, 0.0), linear(1.0, 1.0, 1.0), 1.0, range)
+
+@test
+fn a_lamp_gives_the_square_of_the_distance_less() {
+    let near_one = falloff(lamp(0.0), 1.0)
+    let far_two = falloff(lamp(0.0), 2.0)
+    assert(near(near_one, 1.0) && near(far_two, 0.25), "left {near_one} and {far_two}")
+}
+
+@test
+fn a_lamp_gives_nothing_at_the_end_of_its_range() {
+    let inside = falloff(lamp(10.0), 1.0)
+    let end = falloff(lamp(10.0), 10.0)
+    let past = falloff(lamp(10.0), 30.0)
+    assert(inside > 0.9 && near(end, 0.0) && near(past, 0.0), "left {inside}, {end} and {past}")
+}
+
+@test
+fn a_spot_is_full_inside_its_cone_and_gone_outside() {
+    let spot = scene::Light::spot(vec3(0.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0), linear(1.0, 1.0, 1.0), 1.0, 0.0, 0.2, 0.5)
+    let middle = cone(spot, 1.0)
+    let outer: f32 = 0.5
+    let halfway: f32 = 0.35
+    let edge = cone(spot, outer.cos())
+    let outside = cone(spot, 0.0)
+    let between = cone(spot, halfway.cos())
+    assert(near(middle, 1.0) && near(edge, 0.0) && near(outside, 0.0), "left {middle}, {edge} and {outside}")
+    assert(between > 0.0 && between < 1.0, "between the cones: {between}")
+}
+
+@test
+fn the_suns_view_takes_in_every_corner_of_the_box() {
+    let low = vec3(-10.0, -2.0, -30.0)
+    let high = vec3(25.0, 40.0, 5.0)
+    let (view, texel) = sun_view(low, high, vec3(0.3, 1.0, 0.15))
+    assert(texel > 0.0, "a pixel is {texel} across")
+    for i in 0..8 {
+        let corner = vec3(if i & 1 == 0 { low.x } else { high.x }, if i & 2 == 0 { low.y } else { high.y }, if i & 4 == 0 { low.z } else { high.z })
+        let clip = view * vec4(corner.x, corner.y, corner.z, 1.0)
+        assert(clip.x >= -1.0001 && clip.x <= 1.0001 && clip.y >= -1.0001 && clip.y <= 1.0001, "corner {i} is at {clip.x} {clip.y}")
+        assert(clip.z >= -0.0001 && clip.z <= 1.0001, "corner {i} is {clip.z} deep")
+    }
+}
+
+@test
+fn the_suns_view_looks_along_a_sun_straight_overhead() {
+    let (view, size) = sun_view(vec3(-1.0, 0.0, -1.0), vec3(1.0, 2.0, 1.0), vec3(0.0, 1.0, 0.0))
+    let clip = view * vec4(0.0, 1.0, 0.0, 1.0)
+    assert(clip.x.abs() < 1.0 && clip.y.abs() < 1.0 && clip.z > 0.0 && clip.z < 1.0, "the middle is at {clip.x} {clip.y} {clip.z}")
+}

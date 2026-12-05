@@ -6,6 +6,7 @@ use wgpu from "../../libs/wgpu"
 use scene from "../../libs/scene"
 use gbuffer from "../../libs/gbuffer"
 use pathtracer from "../../libs/pathtracer"
+use realtime from "../../libs/realtime"
 use pipeline from "../../libs/pipeline"
 use cui from "../../libs/cui"
 use extern "cui" from "cui/cui.h"
@@ -18,7 +19,9 @@ use extern "cui" from "cui/cui.h"
 // are the only light there is. Nothing moves, so each frame takes as long. Run `download.sh`
 // first.
 //
-// Tab changes the scene. The number keys pick what the picture shows: 1 the scene lit, 2 to 5
+// Tab changes the scene, and R switches between this path tracer and the real-time renderer
+// (`libs/realtime`: a shadow map of the sun, then every pixel lit as it is drawn, by the sun and by
+// the lights a glTF has). The number keys pick what the picture shows: 1 the scene lit, 2 to 5
 // what the G-buffer holds (colours, normals, depth, parts), and 6 the scene path traced, its
 // bounces more or fewer with the up and down arrows, N denoising it or not, and T smoothing it
 // over frames (`post::antialiased`) while the camera moves. M gives the mouse to the camera,
@@ -59,6 +62,8 @@ struct Scene {
     bias: f32,
     /// The materials that are glass: not there, so light comes through where there is some.
     glass: List<string>,
+    /// Whether the file has the lights it should be seen by, and the real-time renderer adds no sun of its own.
+    own_lights: bool,
     /// How fast the camera flies, in the model's units a second: far for one in centimetres.
     speed: f32,
 }
@@ -73,6 +78,7 @@ fn pbr_test(name: string, file: string, at: Vec3, distance: f32) -> Scene {
         sun: vec3(0.3, 1.0, 0.6),
         bias: distance * 0.0005,
         glass: List::empty(),
+        own_lights: false,
         speed: distance,
     }
 }
@@ -88,6 +94,22 @@ fn uv_test(name: string, file: string, eye: Vec3, at: Vec3) -> Scene {
         sun: vec3(0.3, 1.0, 0.6),
         bias: distance * 0.0005,
         glass: List::empty(),
+        own_lights: false,
+        speed: distance,
+    }
+}
+
+/// One of the Khronos Group's models with lights of its own, `file` below `model/lights/`, looked at from `eye` towards `at`: no sun but its.
+fn lit_test(name: string, file: string, at: Vec3, eye: Vec3) -> Scene {
+    let distance = (at - eye).length
+    Scene {
+        name: name,
+        file: string::from("lights/") + file + ".glb",
+        camera: scene::Camera::looking(eye, at).range(distance * 0.01, distance * 40.0),
+        sun: vec3(0.3, 1.0, 0.6),
+        bias: distance * 0.0005,
+        glass: List::empty(),
+        own_lights: true,
         speed: distance,
     }
 }
@@ -104,6 +126,7 @@ fn scenes() -> List<Scene> {
         sun: vec3(0.3, 1.0, 0.15),
         bias: 0.02,
         glass: List::empty(),
+        own_lights: false,
         speed: 400.0,
     })
     // In the nave, eye high above its low floor, looking west and up at the rose window (the model
@@ -123,6 +146,7 @@ fn scenes() -> List<Scene> {
         sun: vec3(0.15, 0.7, 0.7),
         bias: 0.001,
         glass: panes,
+        own_lights: false,
         speed: 4.0,
     })
     // The Khronos Group's Sponza, a glTF in metres: the same hall, 30 long, its floor at y = 0, from
@@ -134,6 +158,7 @@ fn scenes() -> List<Scene> {
         sun: vec3(0.3, 1.0, 0.15),
         bias: 0.001,
         glass: List::empty(),
+        own_lights: false,
         speed: 4.0,
     })
     // What the glTF-Sample-Assets repository has to show what each PBR property does, a pair or a
@@ -157,6 +182,9 @@ fn scenes() -> List<Scene> {
     all.push(pbr_test(string::from("volume"), string::from("CompareVolume"), vec3(0.0, 0.0, 0.0), 1.9))
     all.push(uv_test(string::from("second coordinates"), string::from("MultiUVTest"), vec3(3.2, 2.4, 3.6), vec3(0.0, 0.0, 0.0)))
     all.push(uv_test(string::from("vertex colours"), string::from("VertexColorTest"), vec3(0.0, -1.3, 3.2), vec3(0.0, 0.0, 0.0)))
+    // The lights a glTF carries (`KHR_lights_punctual`): only the real-time renderer draws by them so far.
+    all.push(lit_test(string::from("lights: lamp"), string::from("LightsPunctualLamp"), vec3(0.0, 0.5, 0.0), vec3(0.0, 0.7, 3.2)))
+    all.push(lit_test(string::from("lights: directional"), string::from("DirectionalLight"), vec3(0.0, 0.0, 0.0), vec3(0.0, 0.6, 2.4)))
     all.push(uv_test(string::from("coordinates"), string::from("TextureCoordinateTest"), vec3(0.0, 0.0, 4.4), vec3(0.0, 0.0, 0.0)))
     all.push(pbr_test(string::from("scatter"), string::from("ScatterTest"), vec3(1.46, -1.57, 0.0), 5.5))
     all
@@ -181,6 +209,8 @@ struct Controls {
     heading: Vec2,
     speed: f32,
     flying: bool,
+    /// Whether the real-time renderer draws, not the path tracer (the `R` key).
+    real_time: bool,
     times: [f32; TIMES],
 }
 
@@ -319,6 +349,8 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
         asked.scene = scene_at as usize
     }
 
+    let real: CuiCheckOpts = zeroed()
+    cui_switch_ex(ctx, "Real time (R)", &mut controls.real_time, &real)
     // What's shown: the keys 1 to 6.
     let mut views: [cstr; 6] = zeroed()
     // The labels are kept in a list: a zeroed array of strings can't be assigned into, which drops
@@ -333,12 +365,12 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
     }
     let mut view_at = frame.view - 1
     let pick: CuiSelectOpts = zeroed()
-    if cui_select_ex(ctx, "view", &views[0] as *, 6, &mut view_at, &pick) {
+    if !controls.real_time && cui_select_ex(ctx, "view", &views[0] as *, 6, &mut view_at, &pick) {
         frame.view = view_at + 1
     }
 
     // The paths: more bounces, or fewer, are another picture, so they start again.
-    if frame.view == pathtracer::PATHS {
+    if !controls.real_time && frame.view == pathtracer::PATHS {
         let mut bounces = frame.bounces as f32
         let mut slider: CuiSliderOpts = zeroed()
         slider.step = 1.0
@@ -420,7 +452,7 @@ fn main() {
     // What each frame's passes share. The scenes loaded are kept in it, as many as have been
     // asked for, each at a place among them (`places`: -1 for one that hasn't been loaded).
     let mut frame = pathtracer::Frame::new(&mut gpu, model, first.camera, first.sun, first.bias)
-    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, times: [0.0; TIMES] }
+    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, real_time: false, times: [0.0; TIMES] }
     let mut places: List<i32> = List::empty()
     for _ in 0..all.len { places.push(-1) }
     place(&mut places, 0, 0)
@@ -432,6 +464,7 @@ fn main() {
 
     // A frame, in order. Which run depends on what the frame shows.
     let mut passes = pathtracer::Frame::passes(&mut gpu)
+    let mut renderer = realtime::Renderer::new(&mut gpu)
 
     let mut painter = wgpu::Painter::new(&mut gpu)
     // The dev panel, and whether its button asked for the mouse to be given to the camera.
@@ -449,6 +482,7 @@ fn main() {
         let n: i32? = i32::parse(scene_text)
         if n && n >= 0 && (n as usize) < all.len { wanted = n as usize }
     }
+    if io::get_env("SOM_REALTIME") { controls.real_time = true }
     let view_text: string? = io::get_env("SOM_VIEW")
     if view_text {
         let n: i32? = i32::parse(view_text)
@@ -520,6 +554,7 @@ fn main() {
         if gpu.pressed(wgpu::Key::Four) { frame.view = pathtracer::DEPTH }
         if gpu.pressed(wgpu::Key::Five) { frame.view = pathtracer::PARTS }
         if gpu.pressed(wgpu::Key::Six) { frame.view = pathtracer::PATHS }
+        if gpu.pressed(wgpu::Key::R) { controls.real_time = !controls.real_time }
         if gpu.pressed(wgpu::Key::N) { frame.denoise = !frame.denoise }
         if gpu.pressed(wgpu::Key::T) { frame.antialias = !frame.antialias }
         // Another number of bounces is another picture: the paths start again.
@@ -555,9 +590,20 @@ fn main() {
                 frame.moved = true
             }
         }
-        passes.run(&mut gpu, &mut frame)
-        // What the GPU's said of the frames just before: it takes a frame or so to say.
-        let rows = passes.report(&mut gpu, &frame)
+        let mut rows: List<pipeline::Row> = List::empty()
+        if controls.real_time {
+            let shown_model = frame.models.get(frame.at) else break
+            let scene_now = all.get(shown_scene) else break
+            let mut lights: List<scene::Light> = List::empty()
+            if !scene_now.own_lights { lights.push(scene::Light::sun(frame.sun, pathtracer::SUN_LIGHT, 1.0)) }
+            for lamp in &shown_model.lights { lights.push(lamp) }
+            renderer.draw(&mut gpu, shown_model, frame.camera, lights.as_slice())
+            renderer.show(&mut gpu)
+        } else {
+            passes.run(&mut gpu, &mut frame)
+            // What the GPU has said of the frames just before: it takes a frame or so to say.
+            rows = passes.report(&mut gpu, &frame)
+        }
         let scene = all.get(shown_scene) else break
         // The mouse steers the camera while flying, so the panel gets no input then.
         if controls.flying { gpu.events = List::empty() }

@@ -380,8 +380,10 @@ impl Model {
     /// there for the ray tracer, so light passes through. For panes the model draws as black, and
     /// whatever else is better not there.
     pub fn load_without(gpu: &mut wgpu::Gpu, path: string, glass: &[string]) -> Model! {
-        let (pieces, looks) = if is_gltf(&path) { read_gltf(gpu, path)? } else { read_obj(gpu, path)? }
-        Model::assemble(gpu, pieces, looks, glass)
+        let (pieces, looks, lights) = if is_gltf(&path) { read_gltf(gpu, path)? } else { read_obj(gpu, path)? }
+        let mut model = Model::assemble(gpu, pieces, looks, glass)
+        model.lights = lights
+        model
     }
 
     /// The model made of `pieces`, each looking as `looks` say: the triangles twice over, for the
@@ -492,7 +494,7 @@ impl Model {
 
 /// The parts of the OBJ file at `path` and the looks of the materials of its `mtllib`, their pictures
 /// loaded. Faces before any `usemtl` are of the last look: no picture, and white.
-fn read_obj(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
+fn read_obj(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>, List<Light>)! {
     let model = obj::Model::read(path) else fail "reading the model"
     let folder = directory(&path)
     let mut materials = obj::read_materials(folder + model.library) else fail "reading the model's materials"
@@ -558,7 +560,7 @@ fn read_obj(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
         }
         pieces.push(Piece { material: made, positions: part.positions, normals: part.normals, uvs: part.uvs, uvs1: List::empty(), colors: List::empty(), indices: part.indices })
     }
-    (pieces, looks)
+    (pieces, looks, List::empty())
 }
 
 /// A picture of a glTF file as the GPU has it, kept by its image so that materials sharing one load
@@ -686,7 +688,7 @@ fn cutout(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, texture: usize, cutoff: f32) ->
 /// Pictures are as the OBJ's are, with the texture coordinate's v turned to run up. The last look
 /// is plain white, for a mesh with no material. What the model has more of, the metal and
 /// roughness, the glow and the occlusion, isn't drawn yet.
-fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
+fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>, List<Light>)! {
     let doc = gltf::Gltf::load(path)?
     let scene = doc.scene else 0
     let white = gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0))
@@ -886,7 +888,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             pieces.push(Piece { material: made, positions, normals: moved, uvs: flipped, uvs1: flipped_two, colors: tints, indices })
         }
     }
-    (pieces, looks)
+    (pieces, looks, lights_of(&doc, scene)?)
 }
 
 /// Whether `world` turns shapes inside out, which turns their triangles over: a mirror.
@@ -991,4 +993,27 @@ fn uv_in(part: &Piece, at: usize, second: bool) -> Vec2 = if second { uv1_of(par
 fn color_of(part: &Piece, at: usize) -> Vec3 {
     let color = part.colors.get(at) else return vec3(1.0, 1.0, 1.0)
     *color
+}
+
+/// The lights a glTF places (`KHR_lights_punctual`), in the model's space: the sun for a directional
+/// light, shining along -Z of its node, a lamp where a point light's node is, a spot light's too, and
+/// its cone.
+fn lights_of(doc: &gltf::Gltf, scene: usize) -> List<Light>! {
+    let mut lights: List<Light> = List::empty()
+    for placed in &doc.light_instances(scene)? {
+        let source = doc.lights.get(placed.light) else continue
+        let at = placed.world * vec4(0.0, 0.0, 0.0, 1.0)
+        let along = placed.world * vec4(0.0, 0.0, -1.0, 0.0)
+        let way = vec3(along.x, along.y, along.z).normalized
+        let colour = linear(source.color.x, source.color.y, source.color.z)
+        let range = source.range else 0.0
+        if source.kind == gltf::LightKind::Directional {
+            lights.push(Light::sun(-way, colour, source.intensity))
+        } else if source.kind == gltf::LightKind::Point {
+            lights.push(Light::point(vec3(at.x, at.y, at.z), colour, source.intensity, range))
+        } else {
+            lights.push(Light::spot(vec3(at.x, at.y, at.z), way, colour, source.intensity, range, source.inner_cone, source.outer_cone))
+        }
+    }
+    lights
 }

@@ -839,3 +839,18 @@ they may come from that.
 - [ ] **The software ray walk (a GPU without ray queries, or `SOM_RAY_QUERIES=0`) is 20 to 40 times slower
   than ray queries:** about 42 ms for the trace in the sponza scenes on an RTX 5070 Ti, and a lot more on
   hardware that's slower at it. Traversal in `std/gpu/ray` is the place to look.
+
+### Found writing the real-time renderer (2026-12-05)
+
+- **A shader that captures a struct holding a generic handle nothing else has used panics the
+  compiler** (`no copy of struct … for type arguments [u32]`, from `uniform_leaves`): `Exposure` holds an
+  `Atomic<u32>`, and `libs/realtime`'s `show` captures it before any code that makes one has been
+  lowered, where the path tracer's happens to come after. `uniform_leaves` now treats a struct with no
+  copy yet as a leaf. No corpus case reproduces it (it depends on the order things are lowered in), so
+  `som check libs/realtime` is what covers it.
+- A `Buffer` doesn't copy, so a struct of a draw's uniforms can't hold one the renderer keeps: `libs/realtime`
+  makes a second `gpu::Buffer { id, len }` of it each draw. A `Buffer::handle(&self)` would say so.
+- A target can't be resized: a new window size makes a new `Target`, which takes another of the 1024 texture
+  slots and doesn't give the old one back.
+- The real-time renderer's shadow of a cutout (a leaf, a fence) is its whole quad: `Material::depth` has no fragment
+  shader, so no mask is read. Alpha blending (Sibenik's coloured glass) isn't there either: it's drawn opaque.

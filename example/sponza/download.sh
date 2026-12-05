@@ -96,7 +96,20 @@ if [ "$wanted" = all ] || [ "$wanted" = uvtest ]; then
     if [ "$fetched" = 1 ]; then echo "ready: $model/uvtest"; else echo "already there: $model/uvtest"; fi
 fi
 
+if [ "$wanted" = all ] || [ "$wanted" = lights ]; then
+    base=https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models
+    mkdir -p "$model/lights"
+    fetched=0
+    for name in DirectionalLight LightsPunctualLamp; do
+        if [ ! -f "$model/lights/$name.glb" ]; then
+            curl -fsSL -o "$model/lights/$name.glb" "$base/$name/glTF-Binary/$name.glb"
+            fetched=1
+        fi
+    done
+    if [ "$fetched" = 1 ]; then echo "ready: $model/lights"; else echo "already there: $model/lights"; fi
+fi
+
 case "$wanted" in
-    all|sponza|sibenik|khronos|pbrtest|uvtest) ;;
-    *) echo "no scene called $wanted: sponza, sibenik, khronos, pbrtest or uvtest" >&2; exit 1 ;;
+    all|sponza|sibenik|khronos|pbrtest|uvtest|lights) ;;
+    *) echo "no scene called $wanted: sponza, sibenik, khronos, pbrtest, uvtest or lights" >&2; exit 1 ;;
 esac

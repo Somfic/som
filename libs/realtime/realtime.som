@@ -1,0 +1,267 @@
+//! A real-time renderer, next to the path tracer: what a game draws with. A `scene::Model` is
+//! drawn once from the sun for a shadow map, then once from the camera into a multisampled HDR
+//! target, each pixel lit as it's drawn (forward shading) with the same `pbr::Brdf` the path
+//! tracer's pixels use, by every light the model has and the application adds: the sun, point
+//! lamps and spots. The light is then exposed and tonemapped by `libs/post`, as the path tracer's is.
+//!
+//! ```
+//! use realtime from "../../libs/realtime"
+//! let mut renderer = realtime::Renderer::new(&mut gpu)
+//! renderer.set_model(&mut gpu, &model)
+//! let sun = scene::Light::sun(vec3(0.4, 1.0, 0.3), linear(1.0, 0.93, 0.8), 1.5)
+//! while gpu.frame() {
+//!     renderer.draw(&mut gpu, &model, camera, &[sun])
+//!     renderer.show(&mut gpu)
+//!     gpu.present()
+//! }
+//! ```
+//!
+//! What it draws is lit by the first directional light (the sun), shadowed by a map of the whole
+//! model, and the others without shadows. A sky's light stands in for the environment: a surface
+//! facing up gets more of it than one facing down. Not here yet: shadows of point and spot lights
+//! and of cutouts (a leaf casts its quad), cascades, an environment's image, and blending.
+
+use som::gpu
+use wgpu from "../wgpu"
+use scene from "../scene"
+use gbuffer from "../gbuffer"
+use pbr from "../pbr"
+use post from "../post"
+
+/// How many pixels across and down the sun's shadow map is.
+pub @const SHADOW_SIZE: i32 = 4096
+
+/// The most lights a draw takes.
+pub @const MOST_LIGHTS: usize = 64
+
+/// What the sky gives a surface that faces up, and the ground one that faces down: the light of
+/// everywhere else, before an environment's image is read.
+pub @const SKY: Color<Linear> = linear(0.45, 0.6, 0.9) * 0.9
+pub @const GROUND: Color<Linear> = linear(0.25, 0.22, 0.2) * 0.9
+
+/// How much of the sky's light a surface keeps, as the path tracer's `lit` does: what's left of the
+/// light is the lights'.
+@const AMBIENT: f32 = 0.2
+
+/// How far, in the shadow map's pixels, a point is moved along its normal before it's looked up,
+/// and how far in depth: so a surface isn't in its own shadow.
+@const NORMAL_OFFSET: f32 = 1.5
+@const DEPTH_BIAS: f32 = 0.0004
+
+/// How big the picture the exposure measures is: a small one is as good as a large one.
+@const METERED_WIDTH: usize = 320
+@const METERED_HEIGHT: usize = 180
+
+/// What the shadow pass is told: where a point is from the sun.
+struct Shadow {
+    pub view: Mat4,
+}
+
+@vertex
+fn from_the_sun(c: scene::Corner, s: &Shadow) -> gpu::Vertex<f32> {
+    gpu::Vertex { position: s.view * vec4(c.position.x, c.position.y, c.position.z, 1.0), passed: 0.0 }
+}
+
+/// What a draw is told: what the model's material is and how the camera sees it, the lights, and
+/// the sun's shadow.
+struct Forward {
+    pub draw: gbuffer::Draw,
+    pub materials: gpu::Buffer<scene::Material>,
+    pub lights: gpu::Buffer<scene::Light>,
+    pub shadows: gpu::DepthMap,
+    /// A point of the world to the sun's clip space, and how big a pixel of its map is in the world.
+    pub sun_view: Mat4,
+    pub texel: f32,
+    /// How many `lights` there are, and which of them the shadow map is the sun's: `count` for none.
+    pub count: u32,
+    pub sun: u32,
+}
+
+@vertex
+fn place(c: scene::Corner, u: &Forward) -> gpu::Vertex<gbuffer::Passed> = gbuffer::project(c, &u.draw);
+
+/// How much of the sun reaches `point`, 0 to 1, from the shadow map.
+fn unshadowed(u: &Forward, point: Vec3, normal: Vec3) -> f32 {
+    let moved = point + normal * (u.texel * NORMAL_OFFSET)
+    let clip = u.sun_view * vec4(moved.x, moved.y, moved.z, 1.0)
+    let uv = vec2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
+    // Looked up wherever the pixel is, so every pixel of a triangle takes part; past the map's
+    // edge nothing's been drawn, so nothing's in the way.
+    let seen = u.shadows.compare(uv, 0, clip.z - DEPTH_BIAS)
+    if uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || clip.z > 1.0 { return 1.0 }
+    seen
+}
+
+/// How much of a point or spot light's light is left `far` from it, with `range` its reach (0 for no
+/// limit): the square of the distance, and a smooth end to it.
+mod fn falloff(light: scene::Light, far: f32) -> f32 {
+    let mut left = 1.0 / (far * far).max(0.0001)
+    if light.range > 0.0 {
+        let ratio = (far / light.range).min(1.0)
+        let window = (1.0 - ratio * ratio * ratio * ratio).max(0.0)
+        left = left * window * window
+    }
+    left
+}
+
+/// How much of a spot light's light is left at `cosine` to its middle: all of it inside the inner
+/// cone, none outside the outer, smooth between.
+mod fn cone(light: scene::Light, cosine: f32) -> f32 {
+    let width = (light.inner_cosine - light.outer_cosine).max(0.0001)
+    let t = ((cosine - light.outer_cosine) / width).clamp(0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Each pixel of a triangle, lit.
+@fragment
+fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
+    let g = gbuffer::surface(p, &u.draw)
+    let eye = u.draw.view.camera.eye
+    let away = g.position - eye
+    let mut normal = g.normal().normalized
+    let mut shading = g.shading_normal()
+    if normal.dot(away) > 0.0 {
+        normal = -normal
+        shading = -shading
+    }
+    let to_eye = -away.normalized
+    let mut brdf = pbr::Brdf::new(g.params(u.materials.clamped((g.part - 1) as usize).params))
+    if g.anisotropy_amount() > 0.0 { brdf = brdf.with_tangent(g.anisotropy_direction()) }
+    // Every pixel takes the lookup, though only the sun's pixels use it.
+    let sun_light = unshadowed(u, g.position, normal)
+    let up = shading.y * 0.5 + 0.5
+    let sky = (GROUND + (SKY - GROUND) * up) * (AMBIENT * g.occlusion())
+    let mut light = g.reflectance() * sky + g.glow()
+    for i in 0..u.count {
+        let lamp = u.lights.clamped(i as usize)
+        let mut l = -lamp.direction
+        let mut reach = 1.0
+        if lamp.kind != scene::DIRECTIONAL {
+            let to = lamp.position - g.position
+            let far = to.length
+            l = to / far.max(0.0001)
+            reach = falloff(lamp, far)
+            if lamp.kind == scene::SPOT { reach = reach * cone(lamp, -l.dot(lamp.direction)) }
+        }
+        if i == u.sun { reach = reach * sun_light }
+        let lit = brdf.lit_by(shading, to_eye, l).total()
+        light += lit * (lamp.color * (lamp.intensity * reach * (1.0 - AMBIENT)))
+    }
+    // Premultiplied: where nothing is drawn the target is clear, and the sky is put behind.
+    vec4(light.r, light.g, light.b, 1.0)
+}
+
+/// The light of a pixel of what's drawn, with the sky behind where nothing was: what the target
+/// holds is premultiplied, so what's behind is the share its alpha leaves.
+fn composed(drawn: Vec4) -> Vec4 {
+    let behind = 1.0 - drawn.w
+    vec4(drawn.x + SKY.r * behind, drawn.y + SKY.g * behind, drawn.z + SKY.b * behind, 1.0)
+}
+
+/// The sun's view of the box from `low` to `high`: from beyond its bounding sphere, along `towards` the sun, taking in
+/// all of it, and how big a pixel of the map is in the world.
+mod fn sun_view(low: Vec3, high: Vec3, towards: Vec3) -> (Mat4, f32) {
+    let middle = (low + high) * 0.5
+    let radius = ((high - low).length * 0.5).max(1.0)
+    let way = towards.normalized
+    let upwards = if way.y.abs() > 0.99 { vec3(0.0, 0.0, 1.0) } else { vec3(0.0, 1.0, 0.0) }
+    let view = Mat4::look_at(middle + way * radius, middle, upwards)
+    let projection = Mat4::orthographic(-radius, radius, -radius, radius, 0.0, radius * 2.0)
+    (projection * view, radius * 2.0 / SHADOW_SIZE as f32)
+}
+
+/// What draws a model in real time.
+pub struct Renderer {
+    shadow: wgpu::Material<scene::Corner, Shadow>,
+    forward: wgpu::Material<scene::Corner, Forward>,
+    shadows: gpu::DepthMap,
+    /// What's drawn, as big as the window.
+    target: wgpu::Target,
+    lit: gpu::Texture,
+    metered: gpu::Image<Vec4>,
+    exposure: post::Exposure,
+    lights: gpu::Buffer<scene::Light>,
+}
+
+impl Renderer {
+    /// A renderer that draws into a target the window's size, once `draw` has been called.
+    pub fn new(gpu: &mut wgpu::Gpu) -> Renderer {
+        let target = gpu.target(gpu.width, gpu.height, 4, true)
+        let lit = target.colour
+        Renderer {
+            shadow: wgpu::Material::depth(from_the_sun),
+            forward: wgpu::Material::new(place, shade),
+            shadows: gpu.depth_map(SHADOW_SIZE, SHADOW_SIZE, 1),
+            target,
+            lit,
+            metered: gpu.image(METERED_WIDTH, METERED_HEIGHT),
+            exposure: post::Exposure::new(gpu),
+            lights: gpu.buffer(MOST_LIGHTS),
+        }
+    }
+
+    /// Draws `model` as `camera` sees it, lit by `lights`: the first sun among them casts a shadow.
+    /// What's drawn waits in the target for `show`.
+    pub fn draw(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, camera: scene::Camera, lights: &[scene::Light]) {
+        if self.target.width != gpu.width || self.target.height != gpu.height {
+            self.target = gpu.target(gpu.width, gpu.height, 4, true)
+            self.lit = self.target.colour
+        }
+        if lights.len > MOST_LIGHTS { @fail("too many lights") }
+        let count = lights.len
+        let mut sun = count as u32
+        let mut view = Mat4::identity()
+        let mut texel = 1.0
+        for i in 0..count {
+            let lamp = lights.get(i) else continue
+            if sun == count as u32 && lamp.kind == scene::DIRECTIONAL {
+                sun = i as u32
+                let (matrix, size) = sun_view(model.low, model.high, -lamp.direction)
+                view = matrix
+                texel = size
+            }
+        }
+        gpu.write(&mut self.lights, lights)
+        if sun < count as u32 {
+            for mesh in &model.meshes {
+                self.shadow.draw_depth(gpu, &self.shadows, 0, mesh, Shadow { view })
+            }
+        }
+        let aspect = gpu.width as f32 / gpu.height as f32
+        let seen = gbuffer::View { camera, aspect, jitter: vec2(0.0, 0.0) }
+        for i in 0..model.meshes.len {
+            let mesh = model.meshes.get(i) else continue
+            let skin = model.skins.get(i) else continue
+            let uniforms = Forward {
+                draw: gbuffer::Draw::of(skin, seen),
+                materials: handle(&model.material_buffer),
+                lights: handle(&self.lights),
+                shadows: self.shadows,
+                sun_view: view,
+                texel,
+                count: count as u32,
+                sun,
+            }
+            self.forward.draw_target(gpu, &mut self.target, mesh, uniforms)
+        }
+        self.meter(gpu)
+    }
+
+    /// Measures the light for the exposure, from a small copy of the picture.
+    fn meter(&mut self, gpu: &mut wgpu::Gpu) {
+        let lit = self.lit
+        gpu.fill(&mut self.metered, (p) => composed(lit.sample(vec2((p.x as f32 + 0.5) / METERED_WIDTH as f32, (p.y as f32 + 0.5) / METERED_HEIGHT as f32)) as Vec4))
+        self.exposure.adapt(gpu, &self.metered, gpu.frame_time())
+    }
+
+    /// Shows what `draw` drew in the window: exposed, and with the film curve.
+    pub fn show(&mut self, gpu: &mut wgpu::Gpu) {
+        let lit = self.lit
+        let exposed = &self.exposure
+        gpu.fullscreen((frag) => post::finish(composed(lit.sample(frag.uv) as Vec4), &exposed.value))
+    }
+}
+
+/// Another name for `buffer`, for a draw's uniforms to hold: a buffer doesn't copy, and the
+/// renderer keeps its own.
+fn handle<T>(buffer: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: buffer.id, len: buffer.len };
