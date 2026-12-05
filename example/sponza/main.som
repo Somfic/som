@@ -16,7 +16,7 @@ use pipeline from "../../libs/pipeline"
 //
 // Tab changes the scene. The number keys pick what the picture shows: 1 the scene lit, 2 to 5
 // what the G-buffer holds (colours, normals, depth, parts), and 6 the scene path traced, its
-// bounces more or fewer with the up and down arrows. P saves what's on the screen, the text too,
+// bounces more or fewer with the up and down arrows, and D denoising it or not. P saves what's on the screen, the text too,
 // as the scene's name and `.png`.
 //
 // Path traced, sunlight bounces around the scene, lighting what it doesn't reach directly; where
@@ -30,6 +30,9 @@ use pipeline from "../../libs/pipeline"
 /// arrows change it, from 1 to `MOST_BOUNCES`.
 @const BOUNCES: i32 = 4
 @const MOST_BOUNCES: i32 = 12
+/// The brightest a path's irradiance may be when it's summed: about twice what the sun and sky
+/// light a surface facing both with. Brighter is a firefly, which the denoiser would spread.
+@const MOST_LIGHT: f32 = 4.0
 /// How wide the sun looks, in radians across: wider than the real one's 0.009, for softer
 /// shadows.
 @const SUN_WIDTH = 0.05
@@ -314,10 +317,14 @@ struct Frame {
     jitter: Vec2,
     /// The view the frame before showed.
     previous: i32,
-    /// What each pixel sees, the light worked out from it, and the paths' sums.
+    /// What each pixel sees, the light worked out from it (the picture, which exposure and display
+    /// work from), and the paths' sums, and their irradiance made less noisy, if `denoise` (the
+    /// `D` key) asks.
     surfaces: gpu::Image<gbuffer::Surface>,
     picture: gpu::Image<Vec4>,
-    sums: gpu::Image<Vec4>,
+    sums: gpu::Image<post::Summed>,
+    denoise: bool,
+    denoised: gpu::Image<Vec4>,
     exposure: post::Exposure,
 }
 
@@ -334,7 +341,9 @@ impl pipeline::Pass<Frame> for Prepare {
         frame.previous = frame.view
         if frame.view == PATHS {
             let fitted = gpu.fit_points(&mut frame.surfaces)
-            if gpu.fit_points(&mut frame.sums) || fitted { frame.accumulated = 0 }
+            let sized = gpu.fit_points(&mut frame.sums)
+            gpu.fit_points(&mut frame.picture)
+            if sized || fitted { frame.accumulated = 0 }
             frame.jitter = vec2(halton(frame.accumulated + 1, 2) - 0.5, halton(frame.accumulated + 1, 3) - 0.5)
         } else {
             gpu.fit(&mut frame.surfaces)
@@ -389,7 +398,7 @@ impl pipeline::Pass<Frame> for Shade {
 
 /// Follows a path on from each pixel and adds what it brings to the pixel's sum.
 struct Trace {
-    kernel: wgpu::Kernel<Vec4>,
+    kernel: wgpu::Kernel<post::Summed>,
 }
 
 impl pipeline::Pass<Frame> for Trace {
@@ -405,11 +414,47 @@ impl pipeline::Pass<Frame> for Trace {
         let accumulated = frame.accumulated
         self.kernel.update(gpu, &mut frame.sums, (p, sum) => {
             let mut rng = Random::new(p.x as u32, p.y as u32, accumulated)
-            let light = radiance(&on.traced, &on.colours, camera.eye, surfaces.get(p), sun, bias, bounces, &mut rng)
-            let kept = if accumulated == 0 { vec4(0.0) } else { sum }
-            kept + vec4(light as Vec3, 1.0)
+            let seen = surfaces.get(p)
+            let light = radiance(&on.traced, &on.colours, camera.eye, seen, sun, bias, bounces, &mut rng)
+            let before = if accumulated == 0 { post::Summed::zero() } else { sum }
+            before.plus(light as Vec3, seen.albedo as Vec3, seen.part == 0, MOST_LIGHT)
         })
         frame.accumulated += 1
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}
+
+/// Makes the paths' sums less noisy: light shared between pixels of one surface.
+struct Denoise {
+    denoiser: post::Denoiser,
+}
+
+impl pipeline::Pass<Frame> for Denoise {
+    fn name(&self) -> string = string::from("denoise")
+    fn runs(&self, frame: &Frame) -> bool = frame.view == PATHS && frame.denoise
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        self.denoiser.run(gpu, &frame.sums, &frame.surfaces, frame.camera, &mut frame.denoised)
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.denoiser.time_ms(gpu)
+}
+
+/// Turns the paths' sums into the picture's light: the irradiance (made less noisy, if it's
+/// asked) with the albedo it fell on given back.
+struct Compose {
+    kernel: wgpu::Kernel<Vec4>,
+}
+
+impl pipeline::Pass<Frame> for Compose {
+    fn name(&self) -> string = string::from("compose")
+    fn runs(&self, frame: &Frame) -> bool = frame.view == PATHS
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let sums = &frame.sums
+        if frame.denoise {
+            let clean = &frame.denoised
+            self.kernel.fill(gpu, &mut frame.picture, (p) => post::relit(clean.get(p), sums.get(p)))
+        } else {
+            self.kernel.fill(gpu, &mut frame.picture, (p) => post::lit(sums.get(p)))
+        }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }
@@ -421,11 +466,7 @@ impl pipeline::Pass<Frame> for Expose {
     fn name(&self) -> string = string::from("expose")
     fn runs(&self, frame: &Frame) -> bool = frame.view == LIT || frame.view == PATHS
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        if frame.view == PATHS {
-            frame.exposure.adapt(gpu, &frame.sums, frame.seconds)
-        } else {
-            frame.exposure.adapt(gpu, &frame.picture, frame.seconds)
-        }
+        frame.exposure.adapt(gpu, &frame.picture, frame.seconds)
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
 }
@@ -438,14 +479,10 @@ impl pipeline::Pass<Frame> for Display {
     fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let exposed = &frame.exposure
-        if frame.view == PATHS {
-            let sums = &frame.sums
-            gpu.fullscreen((frag) => post::finish(sums.sample(frag.uv), &exposed.value))
-        } else if frame.view == LIT {
-            let picture = &frame.picture
+        let picture = &frame.picture
+        if frame.view == LIT || frame.view == PATHS {
             gpu.fullscreen((frag) => post::finish(picture.sample(frag.uv), &exposed.value))
         } else {
-            let picture = &frame.picture
             gpu.fullscreen((frag) => post::plain(picture.sample(frag.uv)))
         }
     }
@@ -456,7 +493,7 @@ impl pipeline::Pass<Frame> for Display {
 /// the GPU spends them (each of the pipeline's `rows` that ran and was timed), then the scene and
 /// the keys that pick what's shown, the one that's picked in yellow; `frames` is how many the
 /// paths hold.
-fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string, view: i32, ms: f32, rows: &List<pipeline::Row>, bounces: i32, frames: u32) {
+fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string, view: i32, ms: f32, rows: &List<pipeline::Row>, bounces: i32, denoise: bool, frames: u32) {
     let size = 14.0
     let line = 18.0
     let white = rgba(1.0, 1.0, 1.0, 1.0)
@@ -466,7 +503,7 @@ fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string, vie
     for row in rows {
         if row.ran && row.ms > 0.0 { timed += 1 }
     }
-    painter.rect(gpu, 4.0, 4.0, 236.0, line * (10.0 + timed as f32) + 14.0, rgba(0.0, 0.0, 0.0, 0.55))
+    painter.rect(gpu, 4.0, 4.0, 236.0, line * (11.0 + timed as f32) + 14.0, rgba(0.0, 0.0, 0.0, 0.55))
     let fps = if ms > 0.0 { (1000.0 / ms + 0.5) as i32 } else { 0 }
     let tenths = (ms * 10.0 + 0.5) as i32
     let mut y = 10.0
@@ -486,7 +523,9 @@ fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string, vie
         painter.text(gpu, 10.0, y, size, text, if key == view { yellow } else { grey })
     }
     painter.text(gpu, 10.0, y + line, size, "up/down  {bounces} bounces", if view == PATHS { yellow } else { grey })
-    painter.text(gpu, 10.0, y + 2.0 * line, size, "p screenshot", grey)
+    let denoising = if denoise { "on" } else { "off" }
+    painter.text(gpu, 10.0, y + 2.0 * line, size, "d  denoise {denoising}", if view == PATHS && denoise { yellow } else { grey })
+    painter.text(gpu, 10.0, y + 3.0 * line, size, "p screenshot", grey)
 }
 
 /// A frame that says `scene` is being loaded, which takes a moment, the window showing nothing
@@ -536,6 +575,8 @@ fn main() {
         surfaces: gpu.image(1, 1),
         picture: gpu.image(1, 1),
         sums: gpu.image(1, 1),
+        denoise: true,
+        denoised: gpu.image(1, 1),
         exposure: post::Exposure::new(&mut gpu),
     }
     frame.models.push(model)
@@ -556,6 +597,8 @@ fn main() {
     passes.add(Pack {})
     passes.add(Shade { kernel: wgpu::Kernel::empty() })
     passes.add(Trace { kernel: wgpu::Kernel::empty() })
+    passes.add(Denoise { denoiser: post::Denoiser::new(&mut gpu) })
+    passes.add(Compose { kernel: wgpu::Kernel::empty() })
     passes.add(Expose {})
     passes.add(Display {})
 
@@ -620,6 +663,7 @@ fn main() {
         if gpu.pressed(wgpu::Key::Four) { frame.view = DEPTH }
         if gpu.pressed(wgpu::Key::Five) { frame.view = PARTS }
         if gpu.pressed(wgpu::Key::Six) { frame.view = PATHS }
+        if gpu.pressed(wgpu::Key::D) { frame.denoise = !frame.denoise }
         // Another number of bounces is another picture: the paths start again.
         if gpu.pressed(wgpu::Key::Up) && frame.bounces < MOST_BOUNCES {
             frame.bounces += 1
@@ -633,7 +677,7 @@ fn main() {
         // What the GPU's said of the frames just before: it takes a frame or so to say.
         let rows = passes.report(&mut gpu, &frame)
         let scene = all.get(shown_scene) else break
-        overlay(&mut painter, &mut gpu, &scene.name, frame.view, ms, &rows, frame.bounces, frame.accumulated)
+        overlay(&mut painter, &mut gpu, &scene.name, frame.view, ms, &rows, frame.bounces, frame.denoise, frame.accumulated)
         // The frame as it is shown, the overlay too, saved beside where this was run.
         if gpu.pressed(wgpu::Key::P) {
             let file = "{scene.name}.png"

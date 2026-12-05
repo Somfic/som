@@ -477,3 +477,9 @@ and what they do instead. Where a fix wasn't tried, it says so.
   does. The hint, "give it the buffer the kernel or shader captures, `&cells`", is the rule; a
   buffer should be followed through a plain variable too. `libs/post`'s `finish` takes
   `&gpu::Buffer<f32>` and `Exposure::value` is `pub` for it.
+- [ ] **The prover doesn't know `x.max(1)` isn't 0.** `let width = (image.width as usize).max(1)`
+  then `i % width` is "dividing by `width`, which might be 0", though `max(1)` is at least 1; only
+  an `if width != 0 { … }` around it (or around the whole loop) satisfies it. A `max`/`clamp` with a
+  constant lower bound should give the proof of `>= bound`, as a comparison does. Found writing a
+  scan of the G-buffer for NaN normals (a degenerate triangle's `flat` was NaN: one pixel on it for a
+  frame turned a denoiser's weights NaN across a 125-pixel square; fixed in `libs/gbuffer`).

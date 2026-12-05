@@ -242,7 +242,7 @@ impl Model {
                 let a = part.positions.get(*ia as usize) else continue
                 let b = part.positions.get(*ib as usize) else continue
                 let c = part.positions.get(*ic as usize) else continue
-                let flat = (*b - *a).cross(*c - *a).normalized
+                let flat = flat_normal(*a, *b, *c)
                 let first = list.len as u32
                 list.push(corner_of(part, *ia, flat, part_number, t as u32))
                 list.push(corner_of(part, *ib, flat, part_number, t as u32))
@@ -324,6 +324,14 @@ fn directory(path: &string) -> string {
     }
     if !found { return string::from("") }
     path.slice(0, slash) else string::from("")
+}
+
+/// The normal of the triangle `a`, `b`, `c`. A triangle with no area has none to give, and a
+/// pixel that lands on one (a sliver the jitter moves a pixel onto for a frame) would be given
+/// one of NaNs, which a filter spreads: it faces up.
+fn flat_normal(a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
+    let across = (b - a).cross(c - a)
+    if across.length > 0.0 { across.normalized } else { vec3(0.0, 1.0, 0.0) }
 }
 
 /// The corner of `part`'s vertex `index`, in triangle `triangle` of part number `part_number`:

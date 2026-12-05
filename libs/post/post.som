@@ -20,7 +20,9 @@
 //! ```
 
 use som::gpu
+use som::mem
 use wgpu from "../wgpu"
+use gbuffer from "../gbuffer"
 
 /// At most this many pixels of a picture are looked at to measure it, spread evenly over it.
 @const SAMPLES: usize = 100000
@@ -106,6 +108,258 @@ impl Exposure {
             let aim = (KEY * (-mean * 0.6931472).exp()).clamp(LEAST, MOST)
             old + (aim - old) * (1.0 - (-seconds * RATE).exp())
         })
+    }
+}
+
+/// How many times the filter runs, each over a wider spread of pixels: steps of 1, 2, 4, 8 and
+/// 16, which together reach 31 pixels either way.
+@const FILTERS: usize = 5
+
+/// How much two surfaces' directions have to agree for light to be shared between them, as the
+/// power their normals' dot product is raised to: the higher, the sharper the corners.
+@const NORMAL_POWER: f32 = 64.0
+
+/// How far a pixel's surface may be from the plane of another's, for them to share light, as a
+/// fraction of how far it is from the camera: a floor's far end isn't a wall's near edge.
+@const PLANE_TOLERANCE: f32 = 0.01
+
+/// How many standard deviations of the noise two pixels' brightness may differ by before they
+/// share less.
+@const BRIGHTNESS_TOLERANCE: f32 = 4.0
+
+/// The least an albedo is taken to be when it's divided out: a black texel would otherwise
+/// multiply noise without end.
+@const LEAST_ALBEDO: f32 = 0.02
+
+/// How many times brighter than the pixels round it a pixel may be, before it's taken for a
+/// firefly and made no brighter.
+@const FIREFLY: f32 = 3.0
+
+/// Fewer paths than this and how noisy a pixel is can't be told from its own paths: it's told
+/// from those of the pixels round it.
+@const ENOUGH_PATHS: f32 = 4.0
+
+/// How bright light of these amounts looks: green most, blue least.
+fn brightness(light: Vec3) -> f32 = light.x * 0.2126 + light.y * 0.7152 + light.z * 0.0722;
+
+/// What's summed for a pixel of a picture of paths, for `Denoiser` to work from. A path's light
+/// is the albedo of the surface it starts at times what falls on it (its irradiance), and the
+/// albedo is the surface's texture: so the irradiance is smooth where the texture isn't, and
+/// it's what's shared between pixels; the albedo goes back after. Both are summed over the same
+/// paths, with how much the irradiance varies from path to path, which says how noisy the sum
+/// is. Sum every pixel with `plus`, from `Summed::zero()` for the first path, and the sums' means
+/// are `irradiance` and `albedo`.
+pub struct Summed {
+    /// The irradiance's red, green and blue added up, and in the fourth how many paths.
+    pub light: Vec4,
+    /// The albedo's red, green and blue added up, and in the fourth the squares of the
+    /// irradiance's brightness added up.
+    pub detail: Vec4,
+}
+
+impl Copy for Summed {}
+
+impl Summed {
+    /// Nothing summed yet.
+    pub fn zero() -> Summed = Summed { light: vec4(0.0, 0.0, 0.0, 0.0), detail: vec4(0.0, 0.0, 0.0, 0.0) };
+
+    /// With one more path added: `light`, what came back along it, to a surface of `albedo`, or to
+    /// the sky, `sky`, which has none. A path's irradiance is at most `most` bright: more is a
+    /// firefly, a rare path that finds a light and would take long to average out, which a denoiser
+    /// would spread; it's made no brighter, which is some bias for far less noise. About twice what
+    /// the brightest surface is lit by.
+    pub fn plus(&self, light: Vec3, albedo: Vec3, sky: bool, most: f32) -> Summed {
+        let kept = if sky { vec3(1.0, 1.0, 1.0) } else { albedo.max(LEAST_ALBEDO) }
+        let unbounded = light / kept
+        let over = brightness(unbounded)
+        let e = if over > most { unbounded * (most / over) } else { unbounded }
+        let b = brightness(e)
+        Summed {
+            light: vec4(self.light.x + e.x, self.light.y + e.y, self.light.z + e.z, self.light.w + 1.0),
+            detail: vec4(self.detail.x + kept.x, self.detail.y + kept.y, self.detail.z + kept.z, self.detail.w + b * b),
+        }
+    }
+
+    /// How many paths are summed.
+    pub fn count(&self) -> f32 = .light.w;
+
+    /// The irradiance, averaged over the paths.
+    pub fn irradiance(&self) -> Vec3 = .light.xyz / .light.w.max(1.0);
+
+    /// The albedo, averaged over the paths.
+    pub fn albedo(&self) -> Vec3 = .detail.xyz / .light.w.max(1.0);
+
+    /// How much the average irradiance's brightness would vary if paths were summed again: how
+    /// much it varies from path to path, over how many there are. 0 for fewer than 2.
+    pub fn variance(&self) -> f32 {
+        let n = .light.w
+        if n < 2.0 { return 0.0 }
+        let mean = brightness(.light.xyz) / n
+        (.detail.w / n - mean * mean).max(0.0) / n
+    }
+}
+
+/// The light of pixel `s` as it is: the average irradiance times the average albedo, which is the
+/// average of the paths' light. Opaque, its fourth number 1.
+pub fn lit(s: Summed) -> Vec4 {
+    let light = s.irradiance() * s.albedo()
+    vec4(light.x, light.y, light.z, 1.0)
+}
+
+/// The light of pixel `s` with its irradiance made `clean` (what `Denoiser` gives): the albedo it
+/// fell on given back. Opaque, its fourth number 1.
+pub fn relit(clean: Vec4, s: Summed) -> Vec4 {
+    let light = clean.xyz * s.albedo()
+    vec4(light.x, light.y, light.z, 1.0)
+}
+
+/// How much of a pixel `step` apart from the middle one is taken in, across a row or a column of
+/// five: a cubic spline's, 1 4 6 4 1 sixteenths.
+fn tap(offset: i32) -> f32 {
+    if offset == 0 { return 0.375 }
+    if offset == 1 || offset == -1 { return 0.25 }
+    0.0625
+}
+
+/// Pixel `p`'s irradiance, and in its fourth number how noisy the light round it is: how much its
+/// brightness would vary, averaged over the 25 pixels of 5 × 5, so that a pixel that happens to
+/// have had no bright path isn't taken for one that's sure of itself. From their paths where
+/// they have enough, else from how much the irradiance varies across them.
+fn prepared(light: &gpu::Image<Summed>, p: Vec2i) -> Vec4 {
+    let s = light.get(p)
+    let own_light = s.irradiance()
+    let mut variance: f32 = 0.0
+    let mut sum: f32 = 0.0
+    let mut squares: f32 = 0.0
+    for dy in -2..3 {
+        for dx in -2..3 {
+            let there = light.get(vec2i(p.x + dx, p.y + dy))
+            let b = brightness(there.irradiance())
+            variance = variance + there.variance()
+            sum = sum + b
+            squares = squares + b * b
+        }
+    }
+    // A pixel much brighter than those round it is a firefly: it's made no brighter than they
+    // allow, or the filter would copy it, at each step, into a lattice of dots.
+    let own = brightness(own_light)
+    let others = (sum - own) / 24.0
+    let limit = FIREFLY * others + 0.05
+    let middle = if own > limit { own_light * (limit / own) } else { own_light }
+    if s.count() >= ENOUGH_PATHS {
+        return vec4(middle.x, middle.y, middle.z, variance / 25.0)
+    }
+    let mean = sum / 25.0
+    vec4(middle.x, middle.y, middle.z, (squares / 25.0 - mean * mean).max(0.0))
+}
+
+/// Pixel `p` with the pixels round it, `step` apart, in five rows of five, shared between them
+/// by how like it each is: the same way round, the same plane, as bright as the noise allows.
+/// Its fourth number, the variance, is shared the same way.
+fn filtered(light: &gpu::Image<Vec4>, guide: &gpu::Image<gbuffer::Surface>, camera: gbuffer::Camera, p: Vec2i, step: i32) -> Vec4 {
+    let middle = light.get(p)
+    let here = guide.get(p)
+    // The sky is as it is.
+    if here.part == 0 { return middle }
+    // A surface with no direction or place that can be told is nothing to share light with.
+    let direction = here.normal.dot(here.normal)
+    if !(direction > 0.0) { return middle }
+    let normal = here.normal.normalized
+    let depth = (here.position - camera.eye).dot(camera.forward).abs()
+    let allowed = PLANE_TOLERANCE * depth + 0.0001
+    let own = brightness(middle.xyz)
+    let noise = BRIGHTNESS_TOLERANCE * middle.w.max(0.0).sqrt() + 0.0001
+    let mut total = vec3(0.0, 0.0, 0.0)
+    let mut variance: f32 = 0.0
+    let mut weights: f32 = 0.0
+    for dy in -2..3 {
+        for dx in -2..3 {
+            let q = vec2i(p.x + dx * step, p.y + dy * step)
+            let there = guide.get(q)
+            if there.part == 0 { continue }
+            let sample = light.get(q)
+            // One pixel that's NaN, which the comparison doesn't pass, would make every weight it
+            // touches NaN, and at each step, a square of black.
+            if !(there.normal.dot(there.normal) > 0.0 && brightness(sample.xyz) < 1000000000.0) { continue }
+            let facing = normal.dot(there.normal.normalized).max(0.0).pow(NORMAL_POWER)
+            let off_plane = normal.dot(there.position - here.position).abs()
+            let nearness = (-off_plane / allowed).exp()
+            let alike = (-(brightness(sample.xyz) - own).abs() / noise).exp()
+            let w = tap(dx) * tap(dy) * facing * nearness * alike
+            if !(w >= 0.0) { continue }
+            total = total + sample.xyz * w
+            variance = variance + sample.w * w * w
+            weights = weights + w
+        }
+    }
+    if weights < 0.0001 { return middle }
+    let mean = total / weights
+    vec4(mean.x, mean.y, mean.z, variance / (weights * weights))
+}
+
+/// Pixel `p` of `light`, irradiance with a variance, as irradiance alone: its fourth number 1.
+fn unvaried(light: &gpu::Image<Vec4>, p: Vec2i) -> Vec4 {
+    let e = light.get(p)
+    vec4(e.x, e.y, e.z, 1.0)
+}
+
+/// A denoiser for the irradiance of a path traced picture, which is noisy where few paths have
+/// been summed: an edge-aware blur, light shared between pixels of the same surface by how
+/// alike they are, over `FILTERS` runs of a wider filter each (the à-trous wavelet, from SVGF).
+/// The G-buffer says which pixels are of one surface, and the noise each sum says it has,
+/// which where light changes for real, as at a shadow's edge, is far less than the change, so
+/// those stay sharp. What it gives is irradiance: `relit` gives the albedo back.
+pub struct Denoiser {
+    /// The irradiance, worked back and forth between these two.
+    a: gpu::Image<Vec4>,
+    b: gpu::Image<Vec4>,
+    prepare: wgpu::Kernel<Vec4>,
+    filter: wgpu::Kernel<Vec4>,
+    finish: wgpu::Kernel<Vec4>,
+}
+
+impl Denoiser {
+    pub fn new(gpu: &mut wgpu::Gpu) -> Denoiser {
+        Denoiser {
+            a: gpu.image(1, 1),
+            b: gpu.image(1, 1),
+            prepare: wgpu::Kernel::empty(),
+            filter: wgpu::Kernel::empty(),
+            finish: wgpu::Kernel::empty(),
+        }
+    }
+
+    /// Denoises `light`, a picture's sums, as `camera` sees it, which `guide` is the G-buffer of,
+    /// into `output`: the irradiance of each pixel, its fourth number 1, made the size of `light`
+    /// if it isn't. The kernels it runs are the GPU's, in order, and nothing comes back.
+    pub fn run(&mut self, gpu: &mut wgpu::Gpu, light: &gpu::Image<Summed>, guide: &gpu::Image<gbuffer::Surface>, camera: gbuffer::Camera, output: &mut gpu::Image<Vec4>) {
+        if light.width != self.a.width || light.height != self.a.height {
+            gpu.resize(&mut self.a, light.width, light.height)
+            gpu.resize(&mut self.b, light.width, light.height)
+        }
+        if light.width != output.width || light.height != output.height {
+            gpu.resize(output, light.width, light.height)
+        }
+        self.prepare.fill(gpu, &mut self.a, (p) => prepared(&*light, p))
+        // Each run reads `a` and fills `b`, and then they swap: a step as wide again each time.
+        let mut step: i32 = 1
+        for _ in 0..FILTERS {
+            {
+                let from = &self.a
+                self.filter.fill(gpu, &mut self.b, (p) => filtered(&*from, &*guide, camera, p, step))
+            }
+            mem::swap(&mut self.a, &mut self.b)
+            step = step * 2
+        }
+        let done = &self.a
+        self.finish.fill(gpu, output, (p) => unvaried(&*done, p))
+    }
+
+    /// How long a run took on the GPU, in milliseconds, as far as the GPU has said: its three
+    /// kernels, the filter's one run counted for all `FILTERS` (each runs the same). A frame or
+    /// so behind, and 0 where the GPU can't say.
+    pub fn time_ms(&mut self, gpu: &mut wgpu::Gpu) -> f32 {
+        self.prepare.time_ms(gpu) + self.filter.time_ms(gpu) * FILTERS as f32 + self.finish.time_ms(gpu)
     }
 }
 
