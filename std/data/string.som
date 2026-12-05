@@ -135,6 +135,11 @@ impl Share for string {
 
 impl Drop for string {
     fn drop(&mut self) {
+        // `zeroed()` is a string with nothing behind it, which can be assigned over: nothing to
+        // give back.
+        if (.view as *) == mem::null() {
+            return;
+        }
         let view = .view.at_mut(0);
         // A literal's: part of the program, never freed.
         if view.count == usize::MAX {

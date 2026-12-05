@@ -1,0 +1,16 @@
+// expect: exit 15
+
+use som::mem;
+
+/// `zeroed()` makes strings with nothing behind them, a slot to assign into: assigning drops
+/// what was there, which for these is nothing (it once dereferenced null and crashed).
+fn main() -> i32 {
+    let mut words: [string; 3] = zeroed();
+    for i in 0..3 {
+        words[i] = "word {i}";
+    }
+    words[1] = "replaced";
+    // 6 + 8 + 6 = 20 bytes; the first and last are "word 0" and "word 2".
+    let total = words[0].len + words[1].len + words[2].len;
+    (total - 5) as i32
+}

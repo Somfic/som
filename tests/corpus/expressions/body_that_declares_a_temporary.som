@@ -1,0 +1,16 @@
+// expect: exit 3
+
+/// A function written as `= expr` has no block, so no scope of its own: the array that
+/// `len_of([1, 2, 3])` makes for the slice is declared in one the body is given. It once panicked
+/// while lowering ("declared inside a scope"), where a block body didn't.
+fn len_of(bytes: &[u8]) -> usize = bytes.len
+
+fn three() -> usize = len_of([1, 2, 3])
+
+/// The same with a call that gives nothing, whose value is dropped.
+fn nothing() = len_of([4, 5])
+
+fn main() -> i32 {
+    nothing();
+    three() as i32
+}

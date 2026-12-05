@@ -86,20 +86,31 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
 
         let body = func.body.expect("only functions with bodies are lowered");
         let unit = self.l.mir.types.unit;
-        let mut value = self.operand(body);
-        // `fn draw() { line(a, b) }`: giving nothing, what its last line gives is dropped.
-        if ret == unit && self.expr_ty(body) != unit {
-            self.drop_unused(value, span.clone());
-            value = self.constant(ConstKind::Unit, unit);
-        }
         // One with no final value that should return one never gets to its end: every path
         // returns, as the type checker made sure.
         // One giving `!` gives `()` held there.
         let reaches_end = !matches!(ast.exprs[body], Expr::Block { value: None, .. })
             || ret == unit
             || self.typed.is_ok_wrapped(body);
+        let evaluate = |b: &mut Self| {
+            let mut value = b.operand(body);
+            // `fn draw() { line(a, b) }`: giving nothing, what its last line gives is dropped.
+            if ret == unit && b.expr_ty(body) != unit {
+                b.drop_unused(value, span.clone());
+                value = b.constant(ConstKind::Unit, unit);
+            }
+            if reaches_end {
+                b.assign(Place::local(RETURN), Rvalue::Use(value), span.clone());
+            }
+        };
+        // A block is a scope of its own; `fn three() = len_of([1, 2, 3])` is not, and the array
+        // it declares needs one, as a constant's value does (`build_init`).
+        if matches!(ast.exprs[body], Expr::Block { .. }) {
+            evaluate(&mut self);
+        } else {
+            self.in_scope(span.clone(), evaluate);
+        }
         if reaches_end {
-            self.assign(Place::local(RETURN), Rvalue::Use(value), span.clone());
             for arg in (1..=func.params.len()).rev() {
                 self.end_local(Id::new(arg), span.clone());
             }

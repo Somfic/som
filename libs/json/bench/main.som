@@ -1,0 +1,217 @@
+// `som run libs/json/bench -O3` times the json lib: reading, writing and looking things up in
+// documents of a few shapes. Each is run a few times and the fastest is told, with how fast
+// that reads the document's bytes.
+
+use json from ".."
+use som::c
+use som::io
+
+/// How many times each is run: the fastest counts.
+@const RUNS: usize = 7
+
+/// Now, in nanoseconds, by a clock that only goes forward.
+fn now() -> u64 {
+    let mut t = c::Timespec { tv_sec: 0, tv_nsec: 0 }
+    c::clock_gettime(c::CLOCK_MONOTONIC, &mut t)
+    t.tv_sec as u64 * 1000000000 + t.tv_nsec as u64
+}
+
+fn push_text(out: &mut List<u8>, text: string) {
+    for b in text.bytes { out.push(b) }
+}
+
+/// `text` with its `'` made `"`.
+fn quoted(text: string) -> string {
+    let mut fixed: List<u8> = List::with_capacity(text.len)
+    for b in text.bytes { fixed.push(if b == 39 { 34 } else { b }) }
+    string::from_bytes(fixed.as_slice())
+}
+
+/// An array of `count` objects with a bit of everything, like a scene's nodes.
+fn objects(count: usize) -> List<u8> {
+    let mut out: List<u8> = List::with_capacity(count * 110)
+    out.push(91)
+    for i in 0..count {
+        if i > 0 { out.push(44) }
+        push_text(&mut out, quoted("{{'id': {i}, 'name': 'node {i}', 'pos': [{i}.5, -2.25, 3.125e2], 'tags': ['a', 'b\\n\\u00e9'], 'on': true, 'none': null}}"))
+    }
+    out.push(93)
+    out
+}
+
+/// An array of `count` numbers, like a glTF accessor's min and max, or a baked table.
+fn numbers(count: usize) -> List<u8> {
+    let mut out: List<u8> = List::with_capacity(count * 12)
+    out.push(91)
+    for i in 0..count {
+        if i > 0 { out.push(44) }
+        // Whole, with a fraction, and with an exponent, in turn.
+        let k = i % 3
+        if k == 0 { push_text(&mut out, "{i}") }
+        else if k == 1 { push_text(&mut out, "-{i}.{i % 1000}") }
+        else { push_text(&mut out, "{i}.25e-3") }
+    }
+    out.push(93)
+    out
+}
+
+/// An array of `count` strings, one in three with escapes in it.
+fn strings(count: usize) -> List<u8> {
+    let mut out: List<u8> = List::with_capacity(count * 40)
+    out.push(91)
+    for i in 0..count {
+        if i > 0 { out.push(44) }
+        if i % 3 == 0 { push_text(&mut out, quoted("'line {i}\\nsecond \\\"quoted\\\" \\u00e9\\ud83d\\ude00 end'")) }
+        else { push_text(&mut out, quoted("'plain text number {i} with nothing to unescape'")) }
+    }
+    out.push(93)
+    out
+}
+
+/// One object of `count` members, to look keys up in.
+fn wide(count: usize) -> List<u8> {
+    let mut out: List<u8> = List::with_capacity(count * 24)
+    out.push(123)
+    for i in 0..count {
+        if i > 0 { out.push(44) }
+        push_text(&mut out, quoted("'key_{i}': {i}"))
+    }
+    out.push(125)
+    out
+}
+
+/// An array nested `depth` deep, `[[[…]]]`.
+fn nested(depth: usize) -> List<u8> {
+    let mut out: List<u8> = List::with_capacity(depth * 2)
+    for _ in 0..depth { out.push(91) }
+    for _ in 0..depth { out.push(93) }
+    out
+}
+
+fn micros(nanos: u64) -> u64 = nanos / 1000
+
+/// A line: `what` took `best` nanoseconds over `bytes`.
+fn report(what: string, best: u64, bytes: usize) {
+    let mb_per_s = if best == 0 { 0 } else { bytes as u64 * 1000 / best }
+    println("  {what}: {micros(best)} us, {mb_per_s} MB/s")
+}
+
+fn bench_parse(name: string, bytes: &List<u8>) -> json::Value {
+    let mut best: u64 = 0 - 1
+    let mut doc = json::Value::Null
+    for _ in 0..RUNS {
+        let start = now()
+        doc = json::parse_bytes(bytes.as_slice()) else e => {
+            println("{name} didn't parse: {e}")
+            json::Value::Null
+        }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    println("{name}: {bytes.len} bytes")
+    report("parse", best, bytes.len)
+    doc
+}
+
+fn bench_write(doc: &json::Value) {
+    let mut best: u64 = 0 - 1
+    let mut size: usize = 0
+    for _ in 0..RUNS {
+        let start = now()
+        let text = doc.to_string()
+        let took = now() - start
+        size = text.len
+        if took < best { best = took }
+    }
+    report("compact", best, size)
+    let mut best_pretty: u64 = 0 - 1
+    let mut pretty_size: usize = 0
+    for _ in 0..RUNS {
+        let start = now()
+        let text = doc.to_pretty_string()
+        let took = now() - start
+        pretty_size = text.len
+        if took < best_pretty { best_pretty = took }
+    }
+    report("pretty ", best_pretty, pretty_size)
+}
+
+/// Reads the pretty form of `doc` back, to time whitespace.
+fn bench_pretty_parse(doc: &json::Value) {
+    let text = doc.to_pretty_string()
+    let mut best: u64 = 0 - 1
+    for _ in 0..RUNS {
+        let start = now()
+        let again = json::parse(&text) else e => json::Value::Null
+        let took = now() - start
+        if again.len != doc.len { println("pretty read back wrong") }
+        if took < best { best = took }
+    }
+    report("parse pretty", best, text.len)
+}
+
+fn main() {
+    println("json bench, fastest of {RUNS}")
+
+    let objs = objects(20000)
+    let doc = bench_parse("objects", &objs)
+    bench_write(&doc)
+    bench_pretty_parse(&doc)
+
+    // The same reads through the accessors, as a glTF loader does.
+    let mut best: u64 = 0 - 1
+    let mut total: usize = 0
+    for _ in 0..RUNS {
+        let start = now()
+        let mut sum: usize = 0
+        let items = doc.items() else return
+        for i in 0..items.len {
+            let item = &items[i]
+            sum += item.get_usize("id") else 0
+            let pos = item.get("pos") else continue
+            sum += pos.len
+            let name = item.get_str("name") else continue
+            sum += name.len
+        }
+        let took = now() - start
+        total = sum
+        if took < best { best = took }
+    }
+    println("  walk and get ({total}): {micros(best)} us, {best / 20000} ns per object")
+
+    let nums = numbers(500000)
+    let doc = bench_parse("numbers", &nums)
+    bench_write(&doc)
+    let mut best: u64 = 0 - 1
+    for _ in 0..RUNS {
+        let start = now()
+        let all = doc.f64s() else List::empty()
+        let took = now() - start
+        if all.len != 500000 { println("f64s wrong: {all.len}") }
+        if took < best { best = took }
+    }
+    println("  f64s: {micros(best)} us")
+
+    let strs = strings(100000)
+    let doc = bench_parse("strings", &strs)
+    bench_write(&doc)
+
+    let wide_bytes = wide(5000)
+    let doc = bench_parse("wide object", &wide_bytes)
+    let mut best: u64 = 0 - 1
+    let mut found: usize = 0
+    for _ in 0..RUNS {
+        let start = now()
+        let mut sum: usize = 0
+        for i in 0..5000 {
+            sum += doc.get_usize("key_{i}") else 0
+        }
+        let took = now() - start
+        found = sum
+        if took < best { best = took }
+    }
+    println("  5000 lookups by key, ({found}): {micros(best)} us, {best / 5000} ns each")
+
+    let deep = nested(500)
+    let _ = bench_parse("nested 500", &deep)
+}
