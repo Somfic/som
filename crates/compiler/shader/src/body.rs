@@ -1707,6 +1707,20 @@ fn wgsl_builtin(name: &str, args: &[String]) -> String {
         ("textureSampleLod", [texture, uv, lod]) => {
             format!("textureSampleLevel({texture}, {SAMPLER_SMOOTH}, {uv}, {lod})")
         }
+        // How much of the light reaches, where a depth map says what's nearer the light than a
+        // point `reference` away from it: the four depths nearest compared and blended. At any
+        // level, so it can be in a branch.
+        ("textureSampleCompare", [texture, uv, layer, reference]) => {
+            format!("textureSampleCompareLevel({texture}, {SAMPLER_COMPARE}, {uv}, {layer}, {reference})")
+        }
+        // A depth map's depth at a pixel of a layer, both kept within it.
+        ("textureLoadDepth", [texture, at, layer]) => {
+            let size = format!("vec2<i32>(textureDimensions({texture}))");
+            let layer = format!("clamp({layer}, 0, i32(textureNumLayers({texture})) - 1)");
+            format!(
+                "textureLoad({texture}, clamp(vec2<i32>({at}[0], {at}[1]), vec2<i32>(0), {size} - 1), {layer}, 0)"
+            )
+        }
         // Its level and position kept within the texture, the GPU's own bounds checks being off:
         // past an edge, the texel at it.
         ("textureLoad", [texture, at, lod]) => {
@@ -1725,6 +1739,9 @@ fn wgsl_builtin(name: &str, args: &[String]) -> String {
 
 /// The sampler a texture is sampled with, by `sample`: the nearest pixel, the edge's past it.
 pub(crate) const SAMPLER: &str = "som_sampler";
+
+/// The sampler a depth map is compared with: it says how much of the light reaches, not a depth.
+pub(crate) const SAMPLER_COMPARE: &str = "som_sampler_compare";
 
 /// The sampler `sample_smooth` and `sample_lod` use: blended between pixels and mipmap levels,
 /// the texture repeating past its edges.

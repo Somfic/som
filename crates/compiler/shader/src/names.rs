@@ -232,6 +232,8 @@ const TYPES: &[&str] = &[
     "ptr",
     "sampler",
     "sampler_comparison",
+    "texture_depth_2d_array",
+    "sampler_comparison",
     "function",
     "private",
     "workgroup",

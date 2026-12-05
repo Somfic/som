@@ -125,6 +125,8 @@ use image from "../image";
 @const ATOMIC_ID: u32 = 1073741824;
 /// Marks a bound `id` as an `Accelerated` scene's: an acceleration structure.
 @const ACCELERATED_ID: u32 = 536870912;
+/// Marks a bound `id` as a `DepthMap`'s: a depth texture of layers, compared with the sampler that does.
+@const DEPTH_ID: u32 = 268435456;
 /// wgpu-native's ray tracing, as its `wgpu.h` numbers it: the feature, the chained structs
 /// binding a TLAS, and the flags and buffer usage its structures are built with.
 @const RAY_QUERY_FEATURE: u32 = 196636;
@@ -357,6 +359,9 @@ pub struct Gpu {
     /// The textures loaded, each `gpu::Texture`'s `id` one past its index.
     views: [WGPUTextureViewImpl; MAX_LOADED],
     textures: [WGPUTextureImpl; MAX_LOADED],
+    /// For the entries of `views` that are a layer of a depth map, drawn to: the frame, plus one, it
+    /// was last drawn in, or 0 if it hasn't been or is to be cleared again.
+    layer_stamp: [u64; MAX_LOADED],
     loaded: usize,
     /// The storage buffers made, each `gpu::Buffer`'s `id` one past its index, and their
     /// sizes in bytes.
@@ -762,6 +767,7 @@ impl Gpu {
             drawing: false,
             views: zeroed(),
             textures: zeroed(),
+            layer_stamp: zeroed(),
             loaded: 0,
             buffers: zeroed(),
             buffer_sizes: zeroed(),
@@ -1447,6 +1453,90 @@ impl Gpu {
         self.views[at] = wgpu_texture_create_view(texture, &WHOLE_TEXTURE);
         self.loaded = at + 1;
         gpu::Texture { id: self.loaded as u32, width, height }
+    }
+
+    /// A depth map `width` by `height` of `layers` layers (at least 1), cleared to 1, the farthest:
+    /// drawn to from a light's point of view with a `Material::depth`, a layer at a time, and
+    /// compared with by a shader that captures it, `map.compare(uv, layer, depth)`. One for each
+    /// cascade of a sun's shadow, or each light that casts one.
+    pub fn depth_map(&mut self, width: i32, height: i32, layers: i32) -> gpu::DepthMap {
+        let layers = layers.max(1);
+        // The map as a whole and each of its layers take a place among the textures: the map's,
+        // then its layers' views, from the one after.
+        if self.loaded + 1 + layers as usize > MAX_LOADED {
+            @fail("too many textures");
+        }
+        let descriptor = WGPUTextureDescriptor {
+            usage: WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::TextureBinding,
+            dimension: WGPUTextureDimension::_2D,
+            size: WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: layers as u32 },
+            format: WGPUTextureFormat::Depth32Float,
+            mip_level_count: 1,
+            sample_count: 1,
+            ..WGPUTextureDescriptor::INIT
+        };
+        let texture = wgpu_device_create_texture(self.device, &descriptor);
+        let at = self.loaded;
+        let whole = WGPUTextureViewDescriptor {
+            dimension: WGPUTextureViewDimension::_2DArray,
+            base_array_layer: 0,
+            array_layer_count: layers as u32,
+            aspect: WGPUTextureAspect::DepthOnly,
+            ..WGPUTextureViewDescriptor::INIT
+        };
+        self.keep_slot(at, texture, wgpu_texture_create_view(texture, &whole));
+        for layer in 0..layers as usize {
+            let one = WGPUTextureViewDescriptor {
+                dimension: WGPUTextureViewDimension::_2D,
+                base_array_layer: layer as u32,
+                array_layer_count: 1,
+                aspect: WGPUTextureAspect::DepthOnly,
+                ..WGPUTextureViewDescriptor::INIT
+            };
+            let view = wgpu_texture_create_view(texture, &one);
+            self.keep_slot(at + 1 + layer, texture, view);
+            // A new texture holds 0, the nearest: cleared to the farthest, which nothing drawn is.
+            let encoder = self.encoder();
+            let clear = WGPURenderPassDepthStencilAttachment {
+                view,
+                depth_load_op: WGPULoadOp::Clear,
+                depth_store_op: WGPUStoreOp::Store,
+                depth_clear_value: 1.0,
+                ..WGPURenderPassDepthStencilAttachment::INIT
+            };
+            let cleared = WGPURenderPassDescriptor {
+                color_attachment_count: 0,
+                depth_stencil_attachment: &clear as *,
+                ..WGPURenderPassDescriptor::INIT
+            };
+            let pass = wgpu_command_encoder_begin_render_pass(encoder, &cleared);
+            wgpu_render_pass_encoder_end(pass);
+            wgpu_render_pass_encoder_release(pass);
+        }
+        self.loaded = at + 1 + layers as usize;
+        gpu::DepthMap { id: (at + 1) as u32, width, height, layers }
+    }
+
+    /// Place `at` among the textures held: `texture`, seen as `view`.
+    fn keep_slot(&mut self, at: usize, texture: WGPUTextureImpl, view: WGPUTextureViewImpl) {
+        if at >= MAX_LOADED {
+            @fail("too many textures");
+        }
+        self.textures[at] = texture;
+        self.views[at] = view;
+        self.layer_stamp[at] = 0;
+    }
+
+    /// Clears layer `layer` of `map` with the next draw to it, though it's been drawn to this frame:
+    /// for a map drawn again without a frame between, which is what a window's `frame` starts.
+    pub fn clear_depth_map(&mut self, map: &gpu::DepthMap, layer: i32) {
+        if layer < 0 || layer >= map.layers {
+            return;
+        }
+        let slot = map.id as usize + layer as usize;
+        if slot < MAX_LOADED {
+            self.layer_stamp[slot] = 0;
+        }
     }
 
     /// Writes `pixels`, `width` by `height`, as mipmap level `level` of `texture`.
@@ -2467,6 +2557,7 @@ fn pack(into: *, value: gpu::Uniform) {
         gpu::Uniform::Numbers(n) => p.numbers(n),
         gpu::Uniform::Matrix(n) => p.columns(n),
         gpu::Uniform::Texture(t) => p.bind(t.id),
+        gpu::Uniform::Depth(map) => p.bind(DEPTH_ID | map.id),
         gpu::Uniform::Buffer(id) => p.bind(BUFFER_ID | id),
         gpu::Uniform::Synced(sending) => {
             p.bind(BUFFER_ID | sending.id);
@@ -2502,6 +2593,9 @@ struct Bindings {
     sampler: WGPUSamplerImpl,
     /// The one `sample_smooth` and `sample_lod` use, binding 2.
     smooth: WGPUSamplerImpl,
+    /// The one a depth map is compared with, binding 3, when there's a depth map: the textures and
+    /// buffers after it are a binding on.
+    compare: WGPUSamplerImpl,
     /// How many bytes of uniforms it takes: its slice of the ring.
     size: u64,
     /// The bind group made last, kept while what it binds is the same: the uniform buffer
@@ -2547,6 +2641,17 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
         sampler: WGPUSamplerBindingLayout { type_: WGPUSamplerBindingType::Filtering, ..WGPUSamplerBindingLayout::INIT },
         ..WGPUBindGroupLayoutEntry::INIT
     });
+    // A depth map is compared with a sampler of its own, binding 3, before the rest.
+    for id in packing.bound.as_slice() if id & DEPTH_ID != 0 && id & (BUFFER_ID | ACCELERATED_ID) == 0 {
+        if entries.len == 3 {
+            entries.push(WGPUBindGroupLayoutEntry {
+                binding: 3,
+                visibility: visible,
+                sampler: WGPUSamplerBindingLayout { type_: WGPUSamplerBindingType::Comparison, ..WGPUSamplerBindingLayout::INIT },
+                ..WGPUBindGroupLayoutEntry::INIT
+            });
+        }
+    }
     for id in packing.bound.as_slice() {
         let mut entry = WGPUBindGroupLayoutEntry { binding: entries.len as u32, visibility: visible, ..WGPUBindGroupLayoutEntry::INIT };
         // An `Atomic`, which is written: not by a vertex shader, which WebGPU doesn't let.
@@ -2558,6 +2663,12 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
             entry.next_in_chain = &accelerated as *;
         } else if id & BUFFER_ID != 0 {
             entry.buffer = buffer(WGPUBufferBindingType::ReadOnlyStorage);
+        } else if id & DEPTH_ID != 0 {
+            entry.texture = WGPUTextureBindingLayout {
+                sample_type: WGPUTextureSampleType::Depth,
+                view_dimension: WGPUTextureViewDimension::_2DArray,
+                ..WGPUTextureBindingLayout::INIT
+            };
         } else {
             entry.texture = WGPUTextureBindingLayout {
                 sample_type: WGPUTextureSampleType::Float,
@@ -2634,7 +2745,20 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
         ..WGPUSamplerDescriptor::INIT
     };
     let smooth = wgpu_device_create_sampler(gpu.device, &smooth_descriptor);
-    Bindings { layout, pipeline_layout, sampler, smooth, size, group: zeroed(), made_for: [0; 23], made: false, tallies, tallies_group }
+    // A depth map's: what's nearer than a point compared, the four nearest blended, the edge's past it.
+    let compare_descriptor = WGPUSamplerDescriptor {
+        address_mode_u: WGPUAddressMode::ClampToEdge,
+        address_mode_v: WGPUAddressMode::ClampToEdge,
+        address_mode_w: WGPUAddressMode::ClampToEdge,
+        mag_filter: WGPUFilterMode::Linear,
+        min_filter: WGPUFilterMode::Linear,
+        mipmap_filter: WGPUMipmapFilterMode::Nearest,
+        compare: WGPUCompareFunction::LessEqual,
+        max_anisotropy: 1,
+        ..WGPUSamplerDescriptor::INIT
+    };
+    let compare = wgpu_device_create_sampler(gpu.device, &compare_descriptor);
+    Bindings { layout, pipeline_layout, sampler, smooth, compare, size, group: zeroed(), made_for: [0; 23], made: false, tallies, tallies_group }
 }
 
 impl Bindings {
@@ -2674,6 +2798,11 @@ impl Bindings {
         entries.push(WGPUBindGroupEntry { binding: 0, buffer: gpu.ring, size: self.size, ..WGPUBindGroupEntry::INIT });
         entries.push(WGPUBindGroupEntry { binding: 1, sampler: self.sampler, ..WGPUBindGroupEntry::INIT });
         entries.push(WGPUBindGroupEntry { binding: 2, sampler: self.smooth, ..WGPUBindGroupEntry::INIT });
+        for id in packing.bound.as_slice() if id & DEPTH_ID != 0 && id & (BUFFER_ID | ACCELERATED_ID) == 0 {
+            if entries.len == 3 {
+                entries.push(WGPUBindGroupEntry { binding: 3, sampler: self.compare, ..WGPUBindGroupEntry::INIT });
+            }
+        }
         for id in packing.bound.as_slice() {
             let mut entry = WGPUBindGroupEntry { binding: entries.len as u32, ..WGPUBindGroupEntry::INIT };
             if id & ACCELERATED_ID != 0 {
@@ -2687,6 +2816,8 @@ impl Bindings {
                 let buffer = id & (ATOMIC_ID - 1);
                 entry.buffer = gpu.storage_buffer(buffer);
                 entry.size = gpu.storage_size(buffer);
+            } else if id & DEPTH_ID != 0 {
+                entry.texture_view = gpu.texture_view(id & (DEPTH_ID - 1));
             } else {
                 entry.texture_view = gpu.texture_view(id);
             }
@@ -3104,6 +3235,11 @@ pub struct Material<A, U> {
     resolve: string,
     /// Drawn with no depth test, each triangle over the ones before: `flat`.
     flat: bool,
+    /// Drawn to a depth map and nothing else, `draw_depth`: no fragment shader, and how far its depths
+    /// are pushed, to keep a surface from shading itself.
+    depth_only: bool,
+    bias: i32,
+    slope_bias: f32,
 }
 
 impl<A> Material<A, ()> {
@@ -3122,6 +3258,9 @@ impl<A> Material<A, ()> {
             item_bytes: 0,
             resolve: "",
             flat: false,
+            depth_only: false,
+            bias: 0,
+            slope_bias: 0.0,
         }
     }
 
@@ -3141,6 +3280,9 @@ impl<A> Material<A, ()> {
             item_bytes: size_of<T>(),
             resolve: resolve_source(&outputs, size_of<T>() / 4),
             flat: false,
+            depth_only: false,
+            bias: 0,
+            slope_bias: 0.0,
         }
     }
 }
@@ -3161,6 +3303,9 @@ impl<A, U> Material<A, U> {
             item_bytes: 0,
             resolve: "",
             flat: false,
+            depth_only: false,
+            bias: 0,
+            slope_bias: 0.0,
         }
     }
 
@@ -3185,13 +3330,106 @@ impl<A, U> Material<A, U> {
             item_bytes: size_of<T>(),
             resolve: resolve_source(&outputs, size_of<T>() / 4),
             flat: false,
+            depth_only: false,
+            bias: 0,
+            slope_bias: 0.0,
         }
+    }
+
+    /// A vertex shader alone, for drawing depths: drawn to a layer of a `DepthMap` with `draw_depth`,
+    /// from a light's point of view, nearer pixels hiding those behind. What `vertex` passes on isn't
+    /// used, so it can pass a number. Its depths are 0 at the light's near plane and 1 at its far.
+    pub fn depth<S, V: fn(A, &U) -> gpu::Vertex<S>>(vertex: V) -> Material<A, U> {
+        Material {
+            vertex: gpu::shader(vertex),
+            fragment: "",
+            vertex_rays: gpu::shader_with_ray_queries(vertex),
+            fragment_rays: "",
+            loaded: false,
+            pipeline: zeroed(),
+            bindings: zeroed(),
+            to_image: false,
+            outputs: Array::empty(),
+            item_bytes: 0,
+            resolve: "",
+            flat: false,
+            depth_only: true,
+            bias: 0,
+            slope_bias: 0.0,
+        }
+    }
+
+    /// Pushes the depths it draws away from the light, by `constant` of the least step a depth
+    /// has and `slope` times how steeply the triangle goes away, so a surface isn't in its own
+    /// shadow where the map's pixels are bigger than what they hold: set before the first draw.
+    pub fn bias(&mut self, constant: i32, slope: f32) {
+        self.bias = constant;
+        self.slope_bias = slope;
     }
 
     /// Drawn with no depth test from now on, each triangle over those before it in the order
     /// they're drawn, as a user interface's are: set before the first draw.
     pub fn flat(&mut self) {
         self.flat = true;
+    }
+
+    /// `mesh`'s depths, with `uniforms`, into layer `layer` of `map`: the first draw to a layer each
+    /// frame clears it to 1 first (`Gpu::clear_depth_map` clears it for the next, where there are no
+    /// frames), the others add to what's there. Works without a window.
+    pub fn draw_depth(&mut self, gpu: &mut Gpu, map: &gpu::DepthMap, layer: i32, mesh: &Mesh<A>, uniforms: U) {
+        self.draw_depth_instanced(gpu, map, layer, mesh, uniforms, 1);
+    }
+
+    /// `draw_depth`, `instances` times over, as `draw_instanced` draws.
+    pub fn draw_depth_instanced(&mut self, gpu: &mut Gpu, map: &gpu::DepthMap, layer: i32, mesh: &Mesh<A>, uniforms: U, instances: u32) {
+        if !self.depth_only {
+            @fail("`draw_depth` draws what a material made by `Material::depth` gives");
+        }
+        if layer < 0 || layer >= map.layers {
+            @fail("a layer that the depth map hasn't");
+        }
+        if mesh.index_count == 0 || instances == 0 {
+            return;
+        }
+        let mut packing = Packing::new();
+        let into = &mut packing as *;
+        gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value));
+        if !self.loaded {
+            self.load(gpu, &packing);
+        }
+        let group = self.bindings.group(gpu, &packing, 0);
+        let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize);
+        let slot = map.id as usize + layer as usize;
+        if slot >= MAX_LOADED {
+            @fail("a depth map that isn't made");
+        }
+        let stamp = gpu.frames + 1;
+        let first = gpu.layer_stamp[slot] != stamp;
+        gpu.layer_stamp[slot] = stamp;
+        let encoder = gpu.encoder();
+        let depth = WGPURenderPassDepthStencilAttachment {
+            view: gpu.views[slot],
+            depth_load_op: if first { WGPULoadOp::Clear } else { WGPULoadOp::Load },
+            depth_store_op: WGPUStoreOp::Store,
+            depth_clear_value: 1.0,
+            ..WGPURenderPassDepthStencilAttachment::INIT
+        };
+        let mut pass_descriptor = WGPURenderPassDescriptor {
+            color_attachment_count: 0,
+            depth_stencil_attachment: &depth as *,
+            ..WGPURenderPassDescriptor::INIT
+        };
+        let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.vertex.c_str, 0, self.bindings.tallies);
+        wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
+        wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
+        @if PROFILING {
+            wgpu_render_pass_encoder_set_bind_group(pass, 1, self.bindings.tallies_group, 0, &offset);
+        }
+        wgpu_render_pass_encoder_set_vertex_buffer(pass, 0, mesh.vertices, 0, mesh.vertex_bytes);
+        wgpu_render_pass_encoder_set_index_buffer(pass, mesh.indices, WGPUIndexFormat::Uint32, 0, mesh.index_count as u64 * 4);
+        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, instances, 0, 0, 0);
+        wgpu_render_pass_encoder_end(pass);
+        wgpu_render_pass_encoder_release(pass);
     }
 
     /// `mesh`'s triangles, with `uniforms`.
@@ -3347,7 +3585,7 @@ impl<A, U> Material<A, U> {
             self.fragment = self.fragment_rays;
         }
         let vertex_module = shader_module(gpu, self.vertex);
-        let fragment_module = shader_module(gpu, self.fragment);
+        let fragment_module = if self.depth_only { zeroed() } else { shader_module(gpu, self.fragment) };
         self.bindings = bindings(gpu, packing, false);
 
         let fields = attributes<A>();
@@ -3379,10 +3617,13 @@ impl<A, U> Material<A, U> {
             format: WGPUTextureFormat::Depth32Float,
             depth_write_enabled: if self.flat { WGPUOptionalBool::False } else { WGPUOptionalBool::True },
             depth_compare: if self.flat { WGPUCompareFunction::Always } else { WGPUCompareFunction::Less },
+            depth_bias: self.bias,
+            depth_bias_slope_scale: self.slope_bias,
             ..WGPUDepthStencilState::INIT
         };
+        let fragment_state: * = if self.depth_only { null() } else { &fragment as * };
         let d = WGPURenderPipelineDescriptor {
-            label: label(self.fragment.c_str),
+            label: label(if self.depth_only { self.vertex.c_str } else { self.fragment.c_str }),
             layout: self.bindings.pipeline_layout,
             vertex: WGPUVertexState {
                 module: vertex_module,
@@ -3393,7 +3634,7 @@ impl<A, U> Material<A, U> {
             },
             primitive: TRIANGLES,
             depth_stencil: &depth as *,
-            fragment: &fragment as *,
+            fragment: fragment_state,
             ..WGPURenderPipelineDescriptor::INIT
         };
         self.pipeline = wgpu_device_create_render_pipeline(gpu.device, &d);

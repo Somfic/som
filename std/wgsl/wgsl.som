@@ -20,6 +20,12 @@ extern "wgsl" {
     pub fn textureSampleLod(texture: &gpu::Texture, uv: Vector<2, f32>, lod: f32) -> Vector<4, f32>;
     /// Texture `texture`'s pixel at column and row `at`, of mipmap level `lod`, unfiltered.
     pub fn textureLoad(texture: &gpu::Texture, at: [i32; 2], lod: i32) -> Vector<4, f32>;
+    /// How much of the light reaches the point `reference` from the light, at `uv` of layer `layer` of
+    /// depth map `map`: 1 where nothing nearer is drawn, 0 where something is, blended between the
+    /// four pixels nearest.
+    pub fn textureSampleCompare(map: &gpu::DepthMap, uv: Vector<2, f32>, layer: i32, reference: f32) -> f32;
+    /// Depth map `map`'s depth at column and row `at` of layer `layer`, unfiltered.
+    pub fn textureLoadDepth(map: &gpu::DepthMap, at: [i32; 2], layer: i32) -> f32;
     /// How many pixels across and down texture `texture`'s mipmap level `lod` is.
     pub fn textureDimensions(texture: &gpu::Texture, lod: i32) -> [i32; 2];
     pub fn sin(x: f32) -> f32;

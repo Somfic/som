@@ -434,6 +434,7 @@ impl Translator<'_> {
             _ => ty,
         };
         self.is_lang(ty, LangStruct::Texture)
+            || self.is_lang(ty, LangStruct::DepthMap)
             || self.is_lang(ty, LangStruct::Buffer)
             || self.is_lang(ty, LangStruct::Synced)
             || self.is_lang(ty, LangStruct::Image)
@@ -461,6 +462,7 @@ impl Translator<'_> {
             }
             let held = matches!(self.mir.types.get(field), Ty::Struct(..))
                 && (self.is_lang(field, LangStruct::Texture)
+                    || self.is_lang(field, LangStruct::DepthMap)
                     || self.is_lang(field, LangStruct::Buffer)
                     || self.is_lang(field, LangStruct::Synced)
                     || self.is_lang(field, LangStruct::Image)
@@ -567,10 +569,20 @@ impl Translator<'_> {
                 crate::body::SAMPLER_SMOOTH
             ));
         }
-        for (i, declared) in w.bound.iter().enumerate() {
-            globals.push_str(&format!("@group(0) @binding({}) {declared};\n", i + 3));
+        // A depth map is compared with a sampler of its own, binding 3, which moves the textures
+        // and buffers on by one: only where there's a depth map, as the host does.
+        let compares = w.bound.iter().any(|b| b.ends_with("texture_depth_2d_array"));
+        if compares {
+            globals.push_str(&format!(
+                "@group(0) @binding(3) var {}: sampler_comparison;\n",
+                crate::body::SAMPLER_COMPARE
+            ));
         }
-        self.bindings = w.bound.len();
+        let first = if compares { 4 } else { 3 };
+        for (i, declared) in w.bound.iter().enumerate() {
+            globals.push_str(&format!("@group(0) @binding({}) {declared};\n", i + first));
+        }
+        self.bindings = w.bound.len() + usize::from(compares);
         Ok(globals)
     }
 
@@ -592,6 +604,14 @@ impl Translator<'_> {
             let name = self.unique(format!("tex_{}", ident(path)));
             self.textures.insert(path.to_string(), name.clone());
             w.bound.push(format!("var {name}: texture_2d<f32>"));
+            self.uniform_node(path, ty, name, UniformKind::Member);
+            return Ok(None);
+        }
+        // A depth map: a depth texture of layers, compared with the sampler that does.
+        if self.is_lang(ty, LangStruct::DepthMap) {
+            let name = self.unique(format!("depth_{}", ident(path)));
+            self.textures.insert(path.to_string(), name.clone());
+            w.bound.push(format!("var {name}: texture_depth_2d_array"));
             self.uniform_node(path, ty, name, UniformKind::Member);
             return Ok(None);
         }

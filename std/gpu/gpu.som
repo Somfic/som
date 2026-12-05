@@ -703,6 +703,47 @@ impl Texture {
     }
 }
 
+/// A depth picture on the GPU, drawn to by `Material::draw_depth` from a light's point of view, and
+/// compared against by a shader to tell what the light reaches: a shadow map. Of `layers` layers,
+/// one for each cascade or light. Which one it is, `id`, is the graphics library's.
+pub struct DepthMap {
+    pub id: u32,
+    pub width: i32,
+    pub height: i32,
+    pub layers: i32,
+}
+
+impl Copy for DepthMap {}
+
+impl DepthMap {
+    /// How much of the light reaches a point that's `depth` from the light (0 at its near plane,
+    /// 1 at its far, as the vertex shader that drew the map gave it), seen at `uv` of layer
+    /// `layer`, each from 0 to 1 across and down: 1 where nothing nearer the light was drawn, 0
+    /// where something was, and between, blended from the four pixels nearest, which softens the
+    /// shadow's edge. Anywhere on the GPU.
+    pub fn compare(&self, uv: Vec2, layer: i32, depth: f32) -> f32 {
+        @if GPU {
+            return wgsl::textureSampleCompare(self, uv, layer, depth);
+        } else {
+            @fail("a depth map is only compared on the GPU");
+        }
+    }
+
+    /// The depth at column `x` and row `y` of layer `layer`, 1 where nothing's drawn: unfiltered,
+    /// and past an edge the one at it. Anywhere on the GPU.
+    pub fn load(&self, x: i32, y: i32, layer: i32) -> f32 {
+        @if GPU {
+            return wgsl::textureLoadDepth(self, [x, y], layer);
+        } else {
+            @fail("a depth map is only read on the GPU");
+        }
+    }
+}
+
+impl From<&DepthMap> for Uniform {
+    fn from(value: &DepthMap) -> Uniform = Uniform::Depth(*value);
+}
+
 /// A uniform's value, as the GPU takes it.
 pub enum Uniform {
     Float(f32),
@@ -713,6 +754,8 @@ pub enum Uniform {
     Vec3([f32; 3]),
     Vec4([f32; 4]),
     Texture(Texture),
+    /// A `DepthMap`: bound as a texture is, with the sampler that compares.
+    Depth(DepthMap),
     /// An array of numbers or vectors, `[f32; 16]` or `[Vec4; 8]`, or a vector of `i32`s.
     Numbers(Numbers),
     /// A `Buffer`, by its `id`: bound as a texture is, on WebGPU.

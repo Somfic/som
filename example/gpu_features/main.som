@@ -71,9 +71,72 @@ fn check_instancing(gpu: &mut wgpu::Gpu) -> bool {
     first == 1 && second == 2 && third == 3 && between == 0
 }
 
+// --- Depth maps: what a light sees, and what's compared with it.
+
+/// How far from the light the slab is: a vertex's depth, 0 near and 1 far.
+struct Level {
+    pub z: f32,
+}
+
+@vertex
+fn at_depth(c: Corner, level: &Level) -> gpu::Vertex<f32> {
+    gpu::Vertex { position: vec4(c.position, level.z, 1.0), passed: 0.0 }
+}
+
+/// A slab across the whole height and from `left` to `right` across.
+fn slab(gpu: &mut wgpu::Gpu, left: f32, right: f32) -> wgpu::Mesh<Corner> {
+    let corners = [
+        Corner { position: vec2(left, -1.0) },
+        Corner { position: vec2(right, -1.0) },
+        Corner { position: vec2(right, 1.0) },
+        Corner { position: vec2(left, 1.0) },
+    ]
+    gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3])
+}
+
+/// A slab over the left half of a depth map, half way from the light. A point behind it, 0.7 away,
+/// is in its shadow; one in front of it, 0.3, isn't; and none is where nothing's drawn.
+fn check_depth_maps(gpu: &mut wgpu::Gpu) -> bool {
+    let left_half = slab(gpu, -1.0, 0.0)
+    let map = gpu.depth_map(64, 64, 2)
+    let mut material = wgpu::Material::depth(at_depth)
+    material.draw_depth(gpu, &map, 1, &left_half, Level { z: 0.5 })
+    let mut compared: gpu::Image<f32> = gpu.image(WIDTH, HEIGHT)
+    gpu.fill(&mut compared, (p) => {
+        let uv = vec2((p.x as f32 + 0.5) / WIDTH as f32, (p.y as f32 + 0.5) / HEIGHT as f32)
+        // The top half of the picture looks from behind the slab, the bottom from in front.
+        let depth = if p.y < HEIGHT as i32 / 2 { 0.7 } else { 0.3 }
+        map.compare(uv, 1, depth)
+    })
+    let mut stored: gpu::Image<f32> = gpu.image(WIDTH, HEIGHT)
+    gpu.fill(&mut stored, (p) => map.load(p.x * 64 / WIDTH as i32, p.y * 64 / HEIGHT as i32, 1))
+    // Layer 0 was never drawn: all of it as far as there is.
+    let mut other: gpu::Image<f32> = gpu.image(WIDTH, HEIGHT)
+    gpu.fill(&mut other, (p) => map.load(p.x, p.y, 0))
+    let mut c: [f32; WIDTH * HEIGHT] = mem::zeroed()
+    let mut d: [f32; WIDTH * HEIGHT] = mem::zeroed()
+    let mut e: [f32; WIDTH * HEIGHT] = mem::zeroed()
+    gpu.read(&compared, &mut c)
+    gpu.read(&stored, &mut d)
+    gpu.read(&other, &mut e)
+    // The middle of each quarter: top left, top right, bottom left, bottom right.
+    let top = HEIGHT / 4 * WIDTH
+    let bottom = HEIGHT * 3 / 4 * WIDTH
+    let tl = c[top + WIDTH / 4]
+    let tr = c[top + WIDTH * 3 / 4]
+    let bl = c[bottom + WIDTH / 4]
+    let br = c[bottom + WIDTH * 3 / 4]
+    println("  compared: behind the slab {tl}, beside it {tr}; in front of it {bl}, {br}")
+    let near = d[top + WIDTH / 4]
+    let far = d[top + WIDTH * 3 / 4]
+    println("  stored depths: under the slab {near}, elsewhere {far}; layer 0: {e[top]}")
+    tl < 0.01 && tr > 0.99 && bl > 0.99 && br > 0.99 && near > 0.49 && near < 0.51 && far > 0.99 && e[top] > 0.99
+}
+
 fn main() {
     let mut gpu = wgpu::Gpu::headless()
     let mut all = true
     all = report("instancing", check_instancing(&mut gpu)) && all
+    all = report("depth maps", check_depth_maps(&mut gpu)) && all
     if !all { @fail("a check failed") }
 }

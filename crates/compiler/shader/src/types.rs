@@ -159,6 +159,9 @@ impl Translator<'_> {
         if self.is_lang(ty, LangStruct::Texture) {
             return Ok("texture_2d<f32>".into());
         }
+        if self.is_lang(ty, LangStruct::DepthMap) {
+            return Ok("texture_depth_2d_array".into());
+        }
         // WGSL can't pass a pointer to a buffer to a function (naga doesn't take
         // `unrestricted_pointer_parameters` yet): each buffer is read where it's named.
         if self.is_lang(ty, LangStruct::Buffer)
