@@ -17,14 +17,17 @@ use pipeline from "../../libs/pipeline"
 //
 // Tab changes the scene. The number keys pick what the picture shows: 1 the scene lit, 2 to 5
 // what the G-buffer holds (colours, normals, depth, parts), and 6 the scene path traced, its
-// bounces more or fewer with the up and down arrows, and N denoising it or not. M gives the
-// mouse to the camera, which W, A, S and D then fly (Space up, Shift down, Control faster), the
-// paths starting again with each move. P saves what's on the screen, the text too, as the scene's
-// name and `.png`.
+// bounces more or fewer with the up and down arrows, N denoising it or not, and T smoothing it
+// over frames (`post::antialiased`) while the camera moves. M gives the mouse to the camera,
+// which W, A, S and D then fly (Space up, Shift down, Control faster). P saves what's on the
+// screen, the text too, as the scene's name and `.png`.
 //
 // Moving the camera keeps the paths: each pixel starts its sum from where its surface was a frame
 // before (`post::reprojected`), the pixels of it that are still that surface, so what's been seen
-// isn't lost, only what's come out from behind something. The denoiser smooths the rest.
+// isn't lost, only what's come out from behind something. The denoiser smooths the rest, and the
+// picture it makes is blended with where its surfaces were in the one before, which takes the
+// crawl out of edges as the camera moves, and some of what's left of the noise, for some of
+// the sharpness: `BLEND` is how much of each new picture there is.
 //
 // Path traced, sunlight bounces around the scene, lighting what it doesn't reach directly; where
 // no light does, the sky does. Each frame a kernel follows a path on from what every pixel sees,
@@ -111,6 +114,10 @@ fn scenes() -> List<Scene> {
 /// more of it is for somewhere else. And when it hasn't: as many as it can.
 @const HISTORY_MOVING: f32 = 32.0
 @const HISTORY_STILL: f32 = 100000.0
+
+/// How much of this frame's picture there is in what the antialiasing makes of it while the camera
+/// moves, the rest being the frame before's.
+@const BLEND: f32 = 0.25
 
 /// How far the camera turns for each point the mouse moves, in radians.
 @const MOUSE_TURN: f32 = 0.0025
@@ -387,6 +394,11 @@ struct Frame {
     moved: bool,
     denoise: bool,
     denoised: gpu::Image<Vec4>,
+    /// The paths' light worked out (`raw`), and what the antialiasing made of it a frame before,
+    /// which `picture` is made from, and whether it's asked for (the `T` key).
+    raw: gpu::Image<Vec4>,
+    taa_history: gpu::Image<Vec4>,
+    antialias: bool,
     exposure: post::Exposure,
 }
 
@@ -407,6 +419,8 @@ impl pipeline::Pass<Frame> for Prepare {
             mem::swap(&mut frame.surfaces, &mut frame.last_surfaces)
             mem::swap(&mut frame.sums, &mut frame.history)
             gpu.fit_points(&mut frame.guide)
+            gpu.fit_points(&mut frame.raw)
+            gpu.fit_points(&mut frame.taa_history)
             let fitted = gpu.fit_points(&mut frame.surfaces)
             let sized = gpu.fit_points(&mut frame.sums)
             gpu.fit_points(&mut frame.picture)
@@ -472,8 +486,6 @@ impl pipeline::Pass<Frame> for Reproject {
             if fresh { return post::Summed::zero() }
             post::reprojected(&*history, &*last, from, surfaces.get(p), p, most, still)
         })
-        frame.last_camera = frame.camera
-        frame.moved = false
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }
@@ -551,12 +563,41 @@ impl pipeline::Pass<Frame> for Compose {
         let sums = &frame.sums
         if frame.denoise {
             let clean = &frame.denoised
-            self.kernel.fill(gpu, &mut frame.picture, (p) => post::relit(clean.get(p), sums.get(p)))
+            self.kernel.fill(gpu, &mut frame.raw, (p) => post::relit(clean.get(p), sums.get(p)))
         } else {
-            self.kernel.fill(gpu, &mut frame.picture, (p) => post::lit(sums.get(p)))
+            self.kernel.fill(gpu, &mut frame.raw, (p) => post::lit(sums.get(p)))
         }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}
+
+/// Blends the picture with where its surfaces were in the one before, when the camera has moved:
+/// an edge that crawls from pixel to pixel, and what noise is left, then change by less from frame
+/// to frame. A still camera's paths are already summed over where in each pixel they looked, so
+/// it's left as it is.
+struct Antialias {
+    kernel: wgpu::Kernel<Vec4>,
+    keep: wgpu::Kernel<Vec4>,
+}
+
+impl pipeline::Pass<Frame> for Antialias {
+    fn name(&self) -> string = string::from("antialias")
+    fn runs(&self, frame: &Frame) -> bool = frame.view == PATHS
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        // Paths that have just started have no frame before.
+        let blend = if frame.antialias && frame.moved && frame.accumulated > 1 { BLEND } else { 1.0 }
+        let from = frame.last_camera
+        {
+            let raw = &frame.raw
+            let history = &frame.taa_history
+            let last = &frame.last_surfaces
+            let surfaces = &frame.surfaces
+            self.kernel.fill(gpu, &mut frame.picture, (p) => post::antialiased(&*raw, &*history, &*last, from, surfaces.get(p), p, blend))
+        }
+        let picture = &frame.picture
+        self.keep.fill(gpu, &mut frame.taa_history, (p) => picture.get(p))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu) + self.keep.time_ms(gpu)
 }
 
 /// Measures how bright the light is and moves the exposure towards what suits it.
@@ -567,6 +608,20 @@ impl pipeline::Pass<Frame> for Expose {
     fn runs(&self, frame: &Frame) -> bool = frame.view == LIT || frame.view == PATHS
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         frame.exposure.adapt(gpu, &frame.picture, frame.seconds)
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
+}
+
+/// Hands over to the next frame what it goes by: where the camera was, and that nothing has moved
+/// since.
+struct Settle {}
+
+impl pipeline::Pass<Frame> for Settle {
+    fn name(&self) -> string = string::from("settle")
+    fn runs(&self, frame: &Frame) -> bool = true
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        frame.last_camera = frame.camera
+        frame.moved = false
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
 }
@@ -679,6 +734,9 @@ fn main() {
         guide: gpu.image(1, 1),
         history: gpu.image(1, 1),
         last_camera: first.camera,
+        raw: gpu.image(1, 1),
+        taa_history: gpu.image(1, 1),
+        antialias: true,
         moved: false,
         heading: heading(first.camera),
         speed: first.speed,
@@ -711,8 +769,10 @@ fn main() {
     passes.add(Trace { kernel: wgpu::Kernel::empty() })
     passes.add(Denoise { denoiser: post::Denoiser::new(&mut gpu) })
     passes.add(Compose { kernel: wgpu::Kernel::empty() })
+    passes.add(Antialias { kernel: wgpu::Kernel::empty(), keep: wgpu::Kernel::empty() })
     passes.add(Expose {})
     passes.add(Display {})
+    passes.add(Settle {})
 
     let mut painter = wgpu::Painter::new(&mut gpu)
     // How long a frame takes, averaged over half a second so the number can be read.
@@ -778,6 +838,7 @@ fn main() {
         if gpu.pressed(wgpu::Key::Five) { frame.view = PARTS }
         if gpu.pressed(wgpu::Key::Six) { frame.view = PATHS }
         if gpu.pressed(wgpu::Key::N) { frame.denoise = !frame.denoise }
+        if gpu.pressed(wgpu::Key::T) { frame.antialias = !frame.antialias }
         // Another number of bounces is another picture: the paths start again.
         if gpu.pressed(wgpu::Key::Up) && frame.bounces < MOST_BOUNCES {
             frame.bounces += 1

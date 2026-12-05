@@ -298,6 +298,71 @@ pub fn reprojected(history: &gpu::Image<Summed>, last: &gpu::Image<gbuffer::Surf
     Summed { light: carried.light, detail: vec4(a.x * n, a.y * n, a.z * n, carried.detail.w) }
 }
 
+/// A colour squeezed so that no brightness is far from the rest: a path traced picture's brightest
+/// pixel would otherwise outweigh everything it's blended with.
+fn squeezed(c: Vec3) -> Vec3 = c / (1.0 + brightness(c));
+
+/// A `squeezed` colour as it was.
+fn unsqueezed(t: Vec3) -> Vec3 = t / (1.0 - brightness(t)).max(0.0001);
+
+/// Pixel `p` of `current`, a picture of the surfaces `here` sees, blended with where its surface was
+/// in `history`, the picture a frame before: `blend` of this one, the rest of that, so that an
+/// edge that crawls from pixel to pixel as the camera moves, and noise that is left, change by
+/// less each frame. `last` is what the frame before saw, as `reprojected` goes by, and `from`
+/// where its camera was. The history is kept within the range of the pixels round this one, so
+/// that what has since changed, a surface that has come out from behind another, isn't blended
+/// in as a ghost. Colours are blended squeezed (`squeezed`), then given back. A `blend` of 1 is
+/// the picture as it is.
+pub fn antialiased(current: &gpu::Image<Vec4>, history: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>, from: gbuffer::Camera, here: gbuffer::Surface, p: Vec2i, blend: f32) -> Vec4 {
+    let own = current.get(p)
+    if blend >= 1.0 { return own }
+    let now = squeezed(own.xyz)
+    let mut low = now
+    let mut high = now
+    for dy in -1..2 {
+        for dx in -1..2 {
+            let near = squeezed(current.get(vec2i(p.x + dx, p.y + dy)).xyz)
+            low = vec3(low.x.min(near.x), low.y.min(near.y), low.z.min(near.z))
+            high = vec3(high.x.max(near.x), high.y.max(near.y), high.z.max(near.z))
+        }
+    }
+    let width = last.width as f32
+    let height = last.height as f32
+    let mut seen = vec3(0.0, 0.0, 0.0)
+    let mut weight: f32 = 0.0
+    if here.part == 0 {
+        if last.get(p).part == 0 {
+            seen = squeezed(history.get(p).xyz)
+            weight = 1.0
+        }
+    } else {
+        let c = from.project(here.position, width, height)
+        if c.z > 0.0 && c.x >= 0.0 && c.y >= 0.0 && c.x < width && c.y < height {
+            let fx = c.x - 0.5
+            let fy = c.y - 0.5
+            let ix = fx.floor()
+            let iy = fy.floor()
+            let ax = fx - ix
+            let ay = fy - iy
+            for dy in 0..2 {
+                for dx in 0..2 {
+                    let q = vec2i(ix as i32 + dx, iy as i32 + dy)
+                    let w = (if dx == 0 { 1.0 - ax } else { ax }) * (if dy == 0 { 1.0 - ay } else { ay })
+                    if w > 0.0 && same_surface(last, here, q, c.z) {
+                        seen = seen + squeezed(history.get(q).xyz) * w
+                        weight = weight + w
+                    }
+                }
+            }
+        }
+    }
+    if !(weight > 0.001) { return own }
+    let before = seen / weight
+    let kept = vec3(before.x.clamp(low.x, high.x), before.y.clamp(low.y, high.y), before.z.clamp(low.z, high.z))
+    let out = unsqueezed(kept + (now - kept) * blend)
+    vec4(out.x, out.y, out.z, 1.0)
+}
+
 /// The light of pixel `s` as it is: the average irradiance times the average albedo, which is the
 /// average of the paths' light. Opaque, its fourth number 1.
 pub fn lit(s: Summed) -> Vec4 {
