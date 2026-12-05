@@ -220,6 +220,8 @@ struct Controls {
     flying: bool,
     /// What the picture shows: `REAL_TIME`, `PATH_TRACING`, or 2 and up for a debug map.
     mode: usize,
+    /// Whether the panel shows the sun's shadow map, in real time.
+    shadow_map: bool,
     times: [f32; TIMES],
 }
 
@@ -340,7 +342,7 @@ struct Asked {
 /// then what's shown, which scene, how many bounces, and whether the paths are denoised, each a
 /// control that does what its key does. Changes `frame` where it's asked to; the rest it gives
 /// back.
-fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pathtracer::Frame, controls: &mut Controls, ms: f32, rows: &List<pipeline::Row>) -> Asked {
+fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pathtracer::Frame, controls: &mut Controls, shadow_image: usize, ms: f32, rows: &List<pipeline::Row>) -> Asked {
     let ctx = ui.ctx
     let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false }
 
@@ -435,6 +437,18 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
         controls.show(frame, view_at as usize)
     }
 
+    // The sun's shadow map, as the real-time renderer drew it: nearer the sun darker.
+    if controls.mode == REAL_TIME {
+        let check: CuiCheckOpts = zeroed()
+        cui_switch_ex(ctx, "Shadow map", &mut controls.shadow_map, &check)
+        if controls.shadow_map {
+            let mut picture: CuiImageOpts = zeroed()
+            picture.width = CuiSize { kind: CuiSizeKind::Fixed, value: 236.0 }
+            picture.height = CuiSize { kind: CuiSizeKind::Fixed, value: 236.0 }
+            cui_image_ex(ctx, shadow_image, &picture)
+        }
+    }
+
     // The paths: more bounces, or fewer, are another picture, so they start again.
     if controls.mode == PATH_TRACING {
         let mut bounces = frame.bounces as f32
@@ -518,7 +532,7 @@ fn main() {
     // What each frame's passes share. The scenes loaded are kept in it, as many as have been
     // asked for, each at a place among them (`places`: -1 for one that hasn't been loaded).
     let mut frame = pathtracer::Frame::new(&mut gpu, model, first.camera, first.sun, first.bias)
-    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, times: [0.0; TIMES] }
+    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, shadow_map: false, times: [0.0; TIMES] }
     let mut places: List<i32> = List::empty()
     for _ in 0..all.len { places.push(-1) }
     place(&mut places, 0, 0)
@@ -537,18 +551,20 @@ fn main() {
     // The dev panel, and whether its button asked for the mouse to be given to the camera.
     let mut ui = cui::Ui::themed(&mut gpu, CuiThemeMode::Dark)
     let mut toggle_flight = false
+    let shadow_image = ui.image_of(renderer.shadow_picture())
     // How long a frame takes, averaged over half a second so the number can be read.
     let mut counted_from = gpu.time()
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
     if scene_text {
         let n: i32? = i32::parse(scene_text)
         if n && n >= 0 && (n as usize) < all.len { wanted = n as usize }
     }
+    if io::get_env("SOM_SHADOW_MAP") { controls.shadow_map = true }
     let view_text: string? = io::get_env("SOM_VIEW")
     if view_text {
         let n: i32? = i32::parse(view_text)
@@ -662,6 +678,7 @@ fn main() {
             for lamp in &shown_model.lights { lights.push(lamp) }
             renderer.draw(&mut gpu, shown_model, frame.camera, lights.as_slice())
             renderer.show(&mut gpu)
+            if controls.shadow_map { renderer.draw_shadow_picture(&mut gpu) }
             rows = renderer.rows(&mut gpu)
         } else if controls.mode == PATH_TRACING {
             passes.run(&mut gpu, &mut frame)
@@ -676,7 +693,7 @@ fn main() {
         // The mouse steers the camera while flying, so the panel gets no input then.
         if controls.flying { gpu.events = List::empty() }
         ui.begin(&mut gpu)
-        let asked = panel(&mut ui, &all, shown_scene, &mut frame, &mut controls, ms, &rows)
+        let asked = panel(&mut ui, &all, shown_scene, &mut frame, &mut controls, shadow_image, ms, &rows)
         ui.end_over(&mut gpu)
         if asked.scene != shown_scene { wanted = asked.scene }
         if asked.fly { toggle_flight = true }

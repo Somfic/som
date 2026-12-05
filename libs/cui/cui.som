@@ -400,6 +400,23 @@ impl Ui {
         Ui { ctx, material, shared, zoom: 1.0 }
     }
 
+    /// A picture for `cui_image_ex` to show that is `texture`, on the GPU already (a target's colour, say):
+    /// drawn as it is, and never sent or changed by CUI, which has no pixels of it. The handle `cui_image_ex`
+    /// takes, and `cui_image_destroy` lets go of.
+    pub fn image_of(&mut self, texture: gpu::Texture) -> usize {
+        let pixel: u32 = 0;
+        let handle = cui_image_create(self.ctx, 1, 1, &pixel as *);
+        if self.shared.capacity == 0 {
+            return handle;
+        }
+        let textures = self.shared.at_mut(0);
+        let slot = textures.slots.as_slice_mut().get_mut(handle - 1) else return handle;
+        slot.texture = texture;
+        slot.made = true;
+        slot.x1 = slot.x0;
+        handle
+    }
+
     /// Makes everything `zoom` times as big as the screen's scale has it (1.25 for a quarter more,
     /// 2 for twice): controls and spacing as well as text, as a browser's zoom does. From 0.5 to 4.
     pub fn set_zoom(&mut self, zoom: f32) {

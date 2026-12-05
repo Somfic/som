@@ -171,6 +171,36 @@ mod fn sun_view(low: Vec3, high: Vec3, towards: Vec3) -> (Mat4, f32) {
     (projection * view, radius * 2.0 / SHADOW_SIZE as f32)
 }
 
+/// How many pixels across and down the picture of the shadow map is.
+pub @const PICTURE_SIZE: i32 = 256
+
+/// A corner of the quad the picture of the shadow map is drawn on, across the whole target.
+struct Spot {
+    pub position: Vec2,
+}
+
+/// What that picture is drawn from: the map.
+struct Preview {
+    pub shadows: gpu::DepthMap,
+    /// How many of the map's pixels one of the picture's is.
+    pub stride: i32,
+}
+
+@vertex
+fn across(c: Spot, u: &Preview) -> gpu::Vertex<Vec2> {
+    gpu::Vertex { position: vec4(c.position.x, c.position.y, 0.0, 1.0), passed: vec2(c.position.x * 0.5 + 0.5, 0.5 - c.position.y * 0.5) }
+}
+
+/// A pixel of the picture: the depth of the map's pixel it lands on, near the sun dark and far light, white
+/// where nothing was drawn.
+@fragment
+fn depth_shown(uv: Vec2, u: &Preview) -> Vec4 {
+    let x = (uv.x * PICTURE_SIZE as f32) as i32 * u.stride
+    let y = (uv.y * PICTURE_SIZE as f32) as i32 * u.stride
+    let depth = u.shadows.load(x, y, 0)
+    vec4(depth, depth, depth, 1.0)
+}
+
 /// What draws a model in real time.
 pub struct Renderer {
     shadow: wgpu::Material<scene::Corner, Shadow>,
@@ -187,6 +217,10 @@ pub struct Renderer {
     forward_time: wgpu::Span,
     meter_time: wgpu::Span,
     shadowed: bool,
+    /// The shadow map drawn as a picture, once asked for (`draw_shadow_picture`).
+    picture: wgpu::Target,
+    picture_material: wgpu::Material<Spot, Preview>,
+    picture_mesh: wgpu::Mesh<Spot>,
 }
 
 impl Renderer {
@@ -207,6 +241,9 @@ impl Renderer {
             forward_time: wgpu::Span::new(gpu),
             meter_time: wgpu::Span::new(gpu),
             shadowed: false,
+            picture: gpu.target(PICTURE_SIZE, PICTURE_SIZE, 1, false),
+            picture_material: wgpu::Material::new(across, depth_shown),
+            picture_mesh: gpu.mesh(&[Spot { position: vec2(-1.0, -1.0) }, Spot { position: vec2(1.0, -1.0) }, Spot { position: vec2(1.0, 1.0) }, Spot { position: vec2(-1.0, 1.0) }], &[0, 1, 2, 0, 2, 3]),
         }
     }
 
@@ -269,6 +306,15 @@ impl Renderer {
         gpu.fill(&mut self.metered, (p) => composed(lit.sample(vec2((p.x as f32 + 0.5) / METERED_WIDTH as f32, (p.y as f32 + 0.5) / METERED_HEIGHT as f32)) as Vec4))
         self.exposure.adapt(gpu, &self.metered, gpu.frame_time())
         self.meter_time.end(gpu)
+    }
+
+    /// The picture of the shadow map, which `draw_shadow_picture` draws: for a panel to show.
+    pub fn shadow_picture(&self) -> gpu::Texture = self.picture.colour;
+
+    /// Draws the shadow map as a picture, `PICTURE_SIZE` across: after `draw`, and only in a frame that shows it.
+    pub fn draw_shadow_picture(&mut self, gpu: &mut wgpu::Gpu) {
+        let shadows = self.shadows;
+        self.picture_material.draw_target(gpu, &mut self.picture, &self.picture_mesh, Preview { shadows, stride: shadows.width / PICTURE_SIZE })
     }
 
     /// How long each stage of the last frames took on the GPU, in milliseconds, as the GPU has said (a frame
