@@ -122,7 +122,7 @@ walking the trees. Bounced rays go every way, which is far harder on the softwar
 Sponza's camera rays: about 65× the hand-written time on the RTX, 20–30× on the Mac. On the Mac
 each pass takes most of a second, so the CPU runs far ahead and frame times there mean nothing.
 
-## Sponza path traced (`example/sponza_paths`, 2026-12-05)
+## Sponza path traced (2026-12-05; was `example/sponza_paths`, now key 6 of `example/sponza`)
 
 Sponza lit by a sun of real size (0.05 radians across) and the sky, up to 4 matte bounces per
 path. At each bounce a shadow ray goes towards a point picked at random on the sun, so up to
@@ -296,8 +296,8 @@ textures directly instead of packing them.
 The G-buffer gained `albedo`: each of Sponza's 25 materials is drawn with its `map_Kd` picture
 (24 of them, PNGs decoded by SDL3), its `Kd` and its `map_d` mask (`gpu::discard()`, for the
 leaves and chains), one draw each into the same image, packed once when a kernel reads it.
-`libs/gbuffer` does this for `example/sponza` and `example/sponza_paths`, which starts each
-path from the G-buffer's surface, jittered by a Halton offset per frame, and keeps each part's
+`libs/gbuffer` does this for `example/sponza`, whose key 6 path traces (this was `sponza_paths`): each
+path starts from the G-buffer's surface, jittered by a Halton offset per frame, and keeps each part's
 average colour (a buffer, `Model::colours`) for the bounces after. At 1263×1293 (1.64M
 pixels, not comparable with the 1280×720 rows above):
 

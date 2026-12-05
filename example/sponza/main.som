@@ -9,9 +9,29 @@ use gbuffer from "../../libs/gbuffer"
 // rasterised into a G-buffer, and only the rays that need tracing are: one from each pixel
 // towards the sun, for its shadow. A quarter of a million triangles of columns, arches and
 // curtains, nothing moving, so each frame takes as long. Run `download.sh` first.
+//
+// The number keys pick what the picture shows: 1 the scene lit, 2 to 5 what the G-buffer holds
+// (colours, normals, depth, parts), and 6 the scene path traced: sunlight comes in through the
+// open roof, bounces off the floor and the columns, and lights the arcades from below; where it
+// doesn't reach, the sky does. Each frame a kernel follows a path on from what every pixel sees,
+// and adds what it brings to the pixel's running sum, shown averaged. At each bounce the sun is
+// asked straight, with a shadow ray towards a point picked at random on it, so the shadows'
+// edges come out soft. A bounce further on keeps what its part's texture averages: the picture
+// can't be looked up where a ray lands.
 
 /// Towards the sun, in through the open roof.
 @const SUN: Vec3 = vec3(0.3, 1.0, 0.15)
+
+/// How many surfaces a path lights, the first the G-buffer's.
+@const BOUNCES = 4
+/// How wide the sun looks, in radians across: wider than the real one's 0.009, for softer
+/// shadows.
+@const SUN_WIDTH = 0.05
+/// How bright the sun lights a surface facing it, divided by π (a matte surface sends a π-th of
+/// what reaches it along each direction).
+@const SUN_LIGHT: Color<Linear> = linear(1.0, 0.93, 0.8) * 1.5
+/// The sky's light, from every way it's seen.
+@const SKY: Color<Linear> = linear(0.45, 0.6, 0.9) * 0.9
 
 /// The size of the picture the GPU's checked against the CPU on.
 @const WIDTH: usize = 160
@@ -39,6 +59,42 @@ fn lit(scene: &ray::Traced, eye: Vec3, g: gbuffer::Surface) -> Color<Translucent
     let shadowed = facing > 0.0 && scene.blocked(ray::Ray::new(point, sun))
     let light = if shadowed { 0.0 } else { facing }
     rgba((g.albedo * (0.2 + 0.8 * light)).aces().to_screen(), 1.0)
+}
+
+/// What the picture shows, picked by the number keys: the lit scene, or one of what the
+/// G-buffer holds for each pixel.
+@const LIT: i32 = 1
+@const ALBEDO: i32 = 2
+@const NORMALS: i32 = 3
+@const DEPTH: i32 = 4
+@const PARTS: i32 = 5
+/// The scene path traced: not a view of the G-buffer, but worked out from it.
+@const PATHS: i32 = 6
+
+/// How far, along where the camera looks, depth is shown as fully far: the hall is about this
+/// long.
+@const FAR_SHOWN: f32 = 3000.0
+
+/// What `g`'s pixel shows in `view`. Where nothing is drawn, the sky's colour when lit, white for
+/// depth (as far as can be) and black for the rest.
+fn shown(scene: &ray::Traced, camera: gbuffer::Camera, g: gbuffer::Surface, view: i32) -> Color<Translucent> {
+    if view == LIT { return lit(scene, camera.eye, g) }
+    if view == DEPTH {
+        if g.part == 0 { return rgba(1.0, 1.0, 1.0, 1.0) }
+        let depth = (g.position - camera.eye).dot(camera.forward)
+        let far = (depth / FAR_SHOWN).clamp(0.0, 1.0)
+        return rgba(far, far, far, 1.0)
+    }
+    if g.part == 0 { return rgba(0.0, 0.0, 0.0, 1.0) }
+    if view == ALBEDO { return rgba(g.albedo.to_screen(), 1.0) }
+    if view == NORMALS {
+        // Each axis from -1 to 1 as a channel from 0 to 1, the normal as the model gives it.
+        let n = (g.normal.normalized + vec3(1.0, 1.0, 1.0)) * 0.5
+        return rgba(n.x, n.y, n.z, 1.0)
+    }
+    // A colour for each part, different from its neighbours'.
+    let mut random = Random::new(g.part)
+    rgba(random.next(), random.next(), random.next(), 1.0)
 }
 
 /// The ray through the middle of pixel `x`, `y` of a `WIDTH` × `HEIGHT` picture.
@@ -78,6 +134,69 @@ fn check(seen: &List<gbuffer::Surface>, scene: &ray::Scene, camera: gbuffer::Cam
     println("GPU's G-buffer and CPU agree on {agree} of {WIDTH * HEIGHT} pixels, {triangles} of them on the same triangle")
 }
 
+/// Towards a point picked at random on the sun.
+fn towards_sun(rng: &mut Random) -> Vec3 {
+    let sun = SUN.normalized
+    let right = sun.cross(vec3(0.0, 0.0, 1.0)).normalized
+    let up = right.cross(sun)
+    // Anywhere on a disc `SUN_WIDTH` across, seen from far away.
+    let angle = 2.0 * f32::PI * rng.next()
+    let out = 0.5 * SUN_WIDTH * rng.next().sqrt()
+    (sun + right * (out * angle.cos()) + up * (out * angle.sin())).normalized
+}
+
+/// The light that comes back along the path that starts at the surface `g` the camera at `eye`
+/// sees, through `scene`: at each matte bounce the sun's light straight, then on in a direction
+/// picked at random, as likely as the surface sends light that way. The first surface keeps
+/// what its texture gives; a part found further on, `colours` of its place.
+fn radiance(scene: &ray::Traced, colours: &gpu::Buffer<Color<Linear>>, eye: Vec3, g: gbuffer::Surface, rng: &mut Random) -> Color<Linear> {
+    // Nothing there: the sky.
+    if g.part == 0 { return SKY }
+    let away = g.position - eye
+    let mut normal = g.normal.normalized
+    if normal.dot(away) > 0.0 { normal = -normal }
+    // Off the surface, by more the further it is, as a float's steps grow.
+    let mut point = g.position + normal * (0.02 + 0.0005 * away.length)
+    let mut kept = g.albedo
+    // How much of what's found further on reaches the eye.
+    let mut through = linear(1.0, 1.0, 1.0)
+    let mut found = linear(0.0, 0.0, 0.0)
+    for bounce in 0..BOUNCES {
+        let sun = towards_sun(rng)
+        let facing = normal.dot(sun)
+        if facing > 0.0 && !scene.blocked(ray::Ray::new(point, sun)) {
+            found += through * kept * SUN_LIGHT * facing
+        }
+        through *= kept
+        if bounce + 1 == BOUNCES { break }
+        let r = ray::Ray::new(point, (normal + rng.direction()).normalized)
+        let hit = scene.trace(r) else {
+            found += through * SKY
+            break
+        }
+        normal = hit.normal
+        if normal.dot(r.dir) > 0.0 { normal = -normal }
+        point = r.at(hit.t) + normal * (0.02 + 0.0005 * hit.t)
+        kept = colours.clamped(hit.tag as usize)
+    }
+    found
+}
+
+/// Number `index` of the Halton sequence in `base`: 0 to 1, each a long way from those before,
+/// so many of them cover it evenly.
+@require base > 1, "a base to count in"
+fn halton(index: u32, base: u32) -> f32 {
+    let mut result: f32 = 0.0
+    let mut step = 1.0 / base as f32
+    let mut rest = index
+    while rest > 0 {
+        result += step * (rest % base) as f32
+        rest = rest / base
+        step = step / base as f32
+    }
+    result
+}
+
 /// A pixel with nothing in it, for a list to be read into.
 fn nothing() -> gbuffer::Surface {
     gbuffer::Surface {
@@ -86,6 +205,37 @@ fn nothing() -> gbuffer::Surface {
         albedo: linear(0.0, 0.0, 0.0),
         part: 0,
         triangle: 0,
+    }
+}
+
+/// What `view` is called, on the screen.
+fn mode_name(view: i32) -> string {
+    if view == LIT { return string::from("lit") }
+    if view == ALBEDO { return string::from("albedo") }
+    if view == NORMALS { return string::from("normals") }
+    if view == DEPTH { return string::from("depth") }
+    if view == PARTS { return string::from("parts") }
+    string::from("paths")
+}
+
+/// Writes over the window's top left how fast frames come, `ms` milliseconds each, and the keys
+/// that pick what's shown, the one that's picked in yellow; `frames` is how many the paths hold.
+fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, view: i32, ms: f32, frames: u32) {
+    let size = 14.0
+    let line = 18.0
+    let white = rgba(1.0, 1.0, 1.0, 1.0)
+    let grey = rgba(0.65, 0.65, 0.65, 1.0)
+    let yellow = rgba(1.0, 0.85, 0.2, 1.0)
+    painter.rect(gpu, 4.0, 4.0, 236.0, line * 7.0 + 14.0, rgba(0.0, 0.0, 0.0, 0.55))
+    let fps = if ms > 0.0 { (1000.0 / ms + 0.5) as i32 } else { 0 }
+    let tenths = (ms * 10.0 + 0.5) as i32
+    let mut y = 10.0
+    painter.text(gpu, 10.0, y, size, "{fps} fps  {tenths / 10}.{tenths % 10} ms", white)
+    for key in 1..7 {
+        y += line
+        let mut text = "{key} {mode_name(key)}"
+        if key == PATHS && view == PATHS { text = "{text}  {frames} frames" }
+        painter.text(gpu, 10.0, y, size, text, if key == view { yellow } else { grey })
     }
 }
 
@@ -113,15 +263,66 @@ fn main() {
     gpu.read(&small, seen.as_slice_mut())
     check(&seen, &model.scene, camera)
 
-    // The G-buffer, and the picture lit from it, the size of the window.
+    // The G-buffer, the picture lit from it, and the paths' sums: the size of the window, or of
+    // its points for the paths, which cost more.
+    let colours = gpu.upload(model.colours.as_slice())
     let mut surfaces: gpu::Image<gbuffer::Surface> = gpu.image(1, 1)
     let mut picture: gpu::Image<Color<Translucent>> = gpu.image(1, 1)
+    let mut sums: gpu::Image<Vec4> = gpu.image(1, 1)
+    let mut view = LIT
+    let mut before = LIT
+    // How many frames' paths the sums hold.
+    let mut frame: u32 = 0
+    let mut painter = wgpu::Painter::new(&mut gpu)
+    // How long a frame takes, averaged over half a second so the number can be read.
+    let mut counted_from = gpu.time()
+    let mut counted: u32 = 0
+    let mut ms: f32 = 0.0
     while gpu.frame() {
-        gpu.fit(&mut surfaces)
-        gpu.fit(&mut picture)
-        model.draw(&mut gpu, &mut surfaces, camera, vec2(0.0, 0.0))
-        gpu.fill(&mut picture, (p) => lit(&traced, camera.eye, surfaces.get(p)))
-        gpu.fullscreen((frag) => picture.sample(frag.uv))
+        counted += 1
+        let now = gpu.time()
+        if now - counted_from >= 0.5 {
+            ms = (now - counted_from) * 1000.0 / counted as f32
+            counted_from = now
+            counted = 0
+        }
+        if gpu.pressed(wgpu::Key::One) { view = LIT }
+        if gpu.pressed(wgpu::Key::Two) { view = ALBEDO }
+        if gpu.pressed(wgpu::Key::Three) { view = NORMALS }
+        if gpu.pressed(wgpu::Key::Four) { view = DEPTH }
+        if gpu.pressed(wgpu::Key::Five) { view = PARTS }
+        if gpu.pressed(wgpu::Key::Six) { view = PATHS }
+        // Paths start again on being switched to, and when a new size loses the sums.
+        if view == PATHS && before != PATHS { frame = 0 }
+        before = view
+        if view == PATHS {
+            let fitted = gpu.fit_points(&mut surfaces)
+            if gpu.fit_points(&mut sums) || fitted { frame = 0 }
+        } else {
+            gpu.fit(&mut surfaces)
+            gpu.fit(&mut picture)
+        }
+        // Through somewhere else in the pixel each frame, so the paths' edges come out smooth.
+        let mut jitter = vec2(0.0, 0.0)
+        if view == PATHS { jitter = vec2(halton(frame + 1, 2) - 0.5, halton(frame + 1, 3) - 0.5) }
+        model.draw(&mut gpu, &mut surfaces, camera, jitter)
+        if view == PATHS {
+            gpu.update(&mut sums, (p, sum) => {
+                let mut rng = Random::new(p.x as u32, p.y as u32, frame)
+                let light = radiance(&traced, &colours, camera.eye, surfaces.get(p), &mut rng)
+                let kept = if frame == 0 { vec4(0.0) } else { sum }
+                kept + vec4(light as Vec3, 1.0)
+            })
+            frame += 1
+            gpu.fullscreen((frag) => {
+                let sum = sums.sample(frag.uv)
+                rgba(((sum.xyz / sum.w.max(1.0)) as Color<Linear>).aces().to_screen(), 1.0)
+            })
+        } else {
+            gpu.fill(&mut picture, (p) => shown(&traced, camera, surfaces.get(p), view))
+            gpu.fullscreen((frag) => picture.sample(frag.uv))
+        }
+        overlay(&mut painter, &mut gpu, view, ms, frame)
         gpu.present()
     }
 }
