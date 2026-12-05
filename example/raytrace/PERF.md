@@ -199,6 +199,15 @@ camera rays 3.34 ms walking the trees and 0.24 ms with ray queries, raytrace 1.2
 before, the same day). Loop bounding, 12 ms more on the Mac, stays: without it a loop that
 never ends is undefined, and the GPU's compiler may do anything with it.
 
+## Where a ray's time goes (2026-12-05)
+
+Counted on the CPU through the same `Packed` layout, every pixel of the Sponza view at 640 ×
+360 (a counting copy of the walks): a camera ray reads 113 nodes, but gets to only 2.5 leaves
+and tests 7.4 triangles. A shadow ray reads 88 nodes, 2.2 leaves, 6.9 triangles. Even the
+plain floor costs 60–80 reads a ray; the most, over 250, are where columns and curtains
+overlap. The scene's own tree is one leaf, all of Sponza merged. So it's the steps down the
+tree that cost, about 22 branches for each leaf reached (it's 16 to 18 deep), not triangles.
+
 ## Tried and dropped
 
 - **Getting the screen's texture late, so the GPU traces while the CPU waits for it**
@@ -210,6 +219,16 @@ never ends is undefined, and the GPU's compiler may do anything with it.
   2.9 ms. An empty frame is 2.7–3.0 ms, one cheap shader 2.7 ms. Asking for 3 or 4 frames in
   flight (`desiredMaximumFrameLatency`) changed nothing either. So on niri the RTX has about
   4 ms of GPU time a frame to fill before the frame gets any longer.
+
+- **Bigger leaves** (2026-12-05): leaves of 8 items instead of 4 read 109 nodes a camera ray,
+  not 113, but test 13.7 triangles, not 7.4: the Mac's Sponza 84.3 → 91.5 ms. Leaves of 16,
+  106 ms. One level less saves little, as each leaf reached is still most of the way down.
+
+- **A walk without a stack for shadow rays** (2026-12-05): each node given a skip, the node
+  after all those under it, in a buffer of their own, so `any` goes through the nodes in
+  order, into a branch whose box it enters and past one it misses, with no stack to keep.
+  The Mac's Sponza 84.3 → 86.7 ms; reading the skip only when it's needed, 93 ms, as that
+  read then waits for the node's. The stack wasn't what a shadow ray paid for.
 
 - **Both children's boxes in each node** (2026-12-05): the binary tree's branches as 64-byte
   nodes holding their two children's boxes (Aila and Laine's layout), leaves no longer nodes
