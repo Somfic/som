@@ -1250,6 +1250,18 @@ impl Body<'_> {
             }
             return Ok("discard".to_string());
         }
+        // Which instance of an instanced draw this vertex is of.
+        if callee.name == "som::gpu::instance" {
+            if t.mir.stages.get(&t.entry) != Some(&som_lang::Stage::Vertex) {
+                return Err(Problem {
+                    message: msg![code("gpu::instance()"), " outside a vertex shader"],
+                    span: self.span.clone(),
+                    label: "called here".into(),
+                    hint: Some(msg!["only a vertex shader is run for each instance of a draw"]),
+                });
+            }
+            return Ok(crate::vertex::INSTANCE.to_string());
+        }
         // A thread's place in its group, its group's, and waiting for the rest of it.
         if matches!(
             callee.name.as_str(),

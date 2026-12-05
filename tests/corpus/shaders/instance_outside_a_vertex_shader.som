@@ -1,0 +1,8 @@
+// expect: error Shader
+
+/// Only a vertex shader is run for each instance of a draw: not a kernel.
+use som::gpu
+
+fn main() {
+    let k = gpu::kernel((i: usize) => gpu::instance() + i as u32);
+}

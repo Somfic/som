@@ -3200,14 +3200,26 @@ impl<A, U> Material<A, U> {
         self.draw_clipped(gpu, mesh, uniforms, 0, mesh.index_count, 0, 0, width, height);
     }
 
+    /// `mesh`'s triangles drawn `instances` times, with `uniforms`: the same mesh, with what differs
+    /// between the draws, a place or a colour, read by the vertex shader from a `Buffer` the uniforms
+    /// hold, by `gpu::instance()`, the number of the draw.
+    pub fn draw_instanced(&mut self, gpu: &mut Gpu, mesh: &Mesh<A>, uniforms: U, instances: u32) {
+        let (width, height) = (gpu.width as u32, gpu.height as u32);
+        self.draw_inner(gpu, mesh, uniforms, 0, mesh.index_count, 0, 0, width, height, instances);
+    }
+
     /// `count` of `mesh`'s indices from the `first`, with `uniforms`, only where the pixels
     /// `width` across and `height` down from (`x`, `y`) are: one draw of a few, with the
     /// scissor and the textures of each.
     pub fn draw_clipped(&mut self, gpu: &mut Gpu, mesh: &Mesh<A>, uniforms: U, first: u32, count: u32, x: u32, y: u32, width: u32, height: u32) {
+        self.draw_inner(gpu, mesh, uniforms, first, count, x, y, width, height, 1);
+    }
+
+    fn draw_inner(&mut self, gpu: &mut Gpu, mesh: &Mesh<A>, uniforms: U, first: u32, count: u32, x: u32, y: u32, width: u32, height: u32, instances: u32) {
         if self.to_image {
             @fail("a material made by `Material::targets` is drawn with `draw_to`");
         }
-        if !gpu.drawing || count == 0 || width == 0 || height == 0 {
+        if !gpu.drawing || count == 0 || width == 0 || height == 0 || instances == 0 {
             return;
         }
         let mut packing = Packing::new();
@@ -3243,7 +3255,7 @@ impl<A, U> Material<A, U> {
         wgpu_render_pass_encoder_set_scissor_rect(pass, x, y, width, height);
         wgpu_render_pass_encoder_set_vertex_buffer(pass, 0, mesh.vertices, 0, mesh.vertex_bytes);
         wgpu_render_pass_encoder_set_index_buffer(pass, mesh.indices, WGPUIndexFormat::Uint32, 0, mesh.index_count as u64 * 4);
-        wgpu_render_pass_encoder_draw_indexed(pass, count, 1, first, 0, 0);
+        wgpu_render_pass_encoder_draw_indexed(pass, count, instances, first, 0, 0);
         wgpu_render_pass_encoder_end(pass);
         wgpu_render_pass_encoder_release(pass);
     }
@@ -3254,13 +3266,18 @@ impl<A, U> Material<A, U> {
     /// the next); the others add to what's there, nearer pixels hiding those behind. Works
     /// without a window.
     pub fn draw_to<T>(&mut self, gpu: &mut Gpu, image: &mut gpu::Image<T>, mesh: &Mesh<A>, uniforms: U) {
+        self.draw_to_instanced(gpu, image, mesh, uniforms, 1);
+    }
+
+    /// `draw_to`, `instances` times over, as `draw_instanced` draws.
+    pub fn draw_to_instanced<T>(&mut self, gpu: &mut Gpu, image: &mut gpu::Image<T>, mesh: &Mesh<A>, uniforms: U, instances: u32) {
         if !self.to_image {
             @fail("`draw_to` draws what a material made by `Material::targets` gives");
         }
         if size_of<T>() != self.item_bytes {
             @fail("the image's items aren't what the material's fragment shader gives");
         }
-        if mesh.index_count == 0 || image.len == 0 {
+        if mesh.index_count == 0 || image.len == 0 || instances == 0 {
             return;
         }
         let mut packing = Packing::new();
@@ -3319,7 +3336,7 @@ impl<A, U> Material<A, U> {
         }
         wgpu_render_pass_encoder_set_vertex_buffer(pass, 0, mesh.vertices, 0, mesh.vertex_bytes);
         wgpu_render_pass_encoder_set_index_buffer(pass, mesh.indices, WGPUIndexFormat::Uint32, 0, mesh.index_count as u64 * 4);
-        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, 1, 0, 0, 0);
+        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, instances, 0, 0, 0);
         wgpu_render_pass_encoder_end(pass);
         wgpu_render_pass_encoder_release(pass);
     }

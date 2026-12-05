@@ -22,6 +22,10 @@ use crate::types::Scalar;
 /// What's passed from the vertex shader to the fragment shader.
 pub(crate) const VARYINGS: &str = "SomVaryings";
 
+/// Which instance of an instanced draw a vertex shader is running for, from 0: set where `vs_main`
+/// starts, for `gpu::instance()` anywhere below it.
+pub(crate) const INSTANCE: &str = "som_instance";
+
 /// At most this many fields in what's passed on, or attributes read: WebGPU's least limit.
 const MOST: usize = 16;
 
@@ -102,9 +106,11 @@ impl Translator<'_> {
         self.uniforms = uniforms;
         let mut globals = self.uniform_fields(uniforms, &span)?;
         globals.push_str(&self.varyings_struct(out, &span)?);
+        // Which instance of an instanced draw a vertex is of, where any function can read it.
+        globals.push_str(&format!("var<private> {INSTANCE}: u32;\n"));
 
         // The attributes: each a parameter of `vs_main`, made into the struct.
-        let mut inputs = Vec::new();
+        let mut inputs = vec!["@builtin(instance_index) instance: u32".to_string()];
         let mut args = Vec::new();
         for (i, param) in params.into_iter().enumerate() {
             args.push(match param {
@@ -152,7 +158,7 @@ impl Translator<'_> {
             }
         }
         let main = format!(
-            "@vertex\nfn vs_main({}) -> {VARYINGS} {{\n    let r: {vertex} = {shader}({});\n    return {VARYINGS}({});\n}}\n",
+            "@vertex\nfn vs_main({}) -> {VARYINGS} {{\n    {INSTANCE} = instance;\n    let r: {vertex} = {shader}({});\n    return {VARYINGS}({});\n}}\n",
             inputs.join(", "),
             args.join(", "),
             passed.join(", "),

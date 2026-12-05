@@ -499,6 +499,18 @@ pub fn discard() {
     }
 }
 
+/// Which instance of an instanced draw (`Material::draw_instanced`) this vertex is of, from 0:
+/// for what differs between them, a place or a colour, read from a `Buffer` it captures,
+/// `models.get(gpu::instance() as usize)`. Only in a vertex shader.
+pub fn instance() -> u32 {
+    // On the GPU the compiler gives the instance instead: this is never run there.
+    @if GPU {
+        return 0;
+    } else {
+        @fail("an instance is only on the GPU");
+    }
+}
+
 /// What an `Atomic`'s change gives on the CPU, which never has one to change.
 fn on_gpu<T>() -> T {
     // On the GPU the compiler changes the item instead: this is never run there.

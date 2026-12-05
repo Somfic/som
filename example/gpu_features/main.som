@@ -1,0 +1,79 @@
+use som::mem
+use som::io
+use som::gpu
+use wgpu from "../../libs/wgpu"
+
+// What the graphics library can do beyond drawing a mesh once: each, drawn without a window and
+// read back, and checked. `som run example/gpu_features` says which pass.
+
+@const WIDTH: usize = 60
+@const HEIGHT: usize = 20
+
+/// A corner of the quad every check draws.
+struct Corner {
+    pub position: Vec2,
+}
+
+fn quad(gpu: &mut wgpu::Gpu, half: f32) -> wgpu::Mesh<Corner> {
+    let corners = [
+        Corner { position: vec2(-half, -half) },
+        Corner { position: vec2(half, -half) },
+        Corner { position: vec2(half, half) },
+        Corner { position: vec2(-half, half) },
+    ]
+    gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3])
+}
+
+/// Says whether a check passed, and gives that.
+fn report(name: string, ok: bool) -> bool {
+    if ok { println("pass  {name}") } else { println("FAIL  {name}") }
+    ok
+}
+
+// --- Instancing: one mesh, drawn once for each of the places in a buffer.
+
+struct Spots {
+    pub offsets: gpu::Buffer<Vec2>,
+}
+
+struct Which {
+    pub number: u32,
+}
+
+impl Copy for Which {}
+
+@vertex
+fn put_here(c: Corner, spots: &Spots) -> gpu::Vertex<Which> {
+    let offset = spots.offsets.clamped(gpu::instance() as usize)
+    gpu::Vertex { position: vec4(c.position + offset, 0.0, 1.0), passed: Which { number: gpu::instance() + 1 } }
+}
+
+@fragment
+fn say_which(w: Which, spots: &Spots) -> Which = w
+
+/// Three instances of a small quad, at -0.6, 0 and 0.6 across: the pixels there say which they are,
+/// and the others, that nothing's drawn.
+fn check_instancing(gpu: &mut wgpu::Gpu) -> bool {
+    let mesh = quad(gpu, 0.1)
+    let mut offsets: gpu::Buffer<Vec2> = gpu.buffer(3)
+    gpu.fill(&mut offsets, (i) => vec2(i as f32 * 0.6 - 0.6, 0.0))
+    let mut image: gpu::Image<Which> = gpu.image(WIDTH, HEIGHT)
+    let mut material = wgpu::Material::targets(put_here, say_which)
+    material.draw_to_instanced(gpu, &mut image, &mesh, Spots { offsets }, 3)
+    let mut back: [Which; WIDTH * HEIGHT] = mem::zeroed()
+    gpu.read(&image, &mut back)
+    let row = HEIGHT / 2
+    let first = back[row * WIDTH + 12].number
+    let second = back[row * WIDTH + 30].number
+    let third = back[row * WIDTH + 48].number
+    let between = back[row * WIDTH + 21].number
+    println("  instances read: {first} {second} {third}, between: {between}")
+    first == 1 && second == 2 && third == 3 && between == 0
+}
+
+fn main() {
+    let mut gpu = wgpu::Gpu::headless()
+    let mut all = true
+    all = report("instancing", check_instancing(&mut gpu)) && all
+    if !all { @fail("a check failed") }
+}
