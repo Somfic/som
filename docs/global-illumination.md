@@ -270,3 +270,18 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   metal sphere reflects the yellow one next to it, which the sky's reflection never could, as the path tracer's does (1.1 ms there); Sponza 1.4 ms at 1280 by 720. Tested: which surfaces are traced for.
   Not yet: the screen probes' radiance for rough surfaces (they could give a rough surface's blur for nothing: the rays are there), a hit surface's own reflection (it has the
   sky's only, through the world probes' irradiance: a mirror in a mirror is dark), textures at the hit.
+- Adaptive screen probes (`screen.som`, rewritten): three levels of tiles, 16, 8 and 4 pixels, with 8 by 8, 4 by 4 and 2 by 2 rays. The first covers the picture; a tile of the next
+  level has a probe only where the middle of it isn't enough covered by the probes before (`SCREEN_ENOUGH` of weight: the same surface, near, facing), found in two small passes
+  (`place_probe`); a pixel takes the biggest tiles that cover it, else the most of them there was, with some of the world probes' light besides. Edges and thin things (the curtains' rims, a rail
+  against a wall) get probes of their own. Weight for the way a probe faces is looser now (a cosine squared: the rays' cosine weights already give a pixel the light for its own
+  normal), which is what let a curtain's folds be covered. Error against the path tracer 0.0798 (0.0817 before). Cost 5.5 ms on Sponza at 1280 by 720, after:
+- The G-buffer of the frame before is `Frame::previous`, swapped with `surfaces` each frame by `Prepare` instead of copied by every pass that keeps something (the temporal antialiasing, each
+  `Accumulator` and the screen probes each copied it, a fifth of a millisecond to nearly one each): the antialiasing now takes 0.23 ms against 0.68, the screen probes 4.6 against 10.
+- Blur further where there is little history (`Accumulator`: a pixel that is the average of fewer than 5 frames is blurred 4 pixels round, not 1), and the screen probes' ray clamp is 4: both for the
+  noise at what a walking camera uncovers. Not reproduced here (walking down Sponza's arcades at several speeds and times of day, with `SOM_WALK`, `SOM_TURN`, `SOM_SIDE`, which start and move the
+  camera): it was seen in someone else's walk, and might have been an earlier version's.
+- The sky's specular light showed everywhere: a rough surface's shine takes the sky reflected, which in an arcade or a vault is something else. With the diffuse light now measured it was a grey veil over
+  everything shut in (a corridor's mean brightness 0.51 with it, 0.37 without). The world probes' depth pictures now keep, in `z`, what share of the rays that way got away (`ESCAPED_AT`), which says how open to
+  the sky a probe is each way, and the specular light's sky is times how open the surface is the way its shine looks (`sky_open`: the reflection, bent towards the normal as the roughness spreads the lobe),
+  for the sky's reflection and for the traced reflection's rough surfaces. With the fix, specular on is the same brightness as off in the corridor, and in the open hall. The world probes now run whenever
+  there's a sky or traced specular (0.5 ms): `Frame::wants_world_probes`.

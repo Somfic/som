@@ -217,7 +217,7 @@ fn a_screen_probes_rays_are_unit_and_over_the_hemisphere_it_faces() {
     let mut mean: f32 = 0.0
     for b in 0..SCREEN_RAYS {
         for a in 0..SCREEN_RAYS {
-            let d = screen_direction(n, a, b, 0.5, 0.5)
+            let d = screen_direction(n, a, b, 0.5, 0.5, SCREEN_RAYS)
             assert((d.length - 1.0).abs() < 0.001, "ray {a} {b} is {d.length} long")
             assert(d.dot(n) >= -0.001, "ray {a} {b} goes {d.dot(n)} along the normal")
             mean += d.dot(n)
@@ -232,14 +232,14 @@ fn a_screen_probes_rays_are_unit_and_over_the_hemisphere_it_faces() {
 fn a_turned_screen_probe_still_faces_the_same_way() {
     let n = vec3(0.0, 1.0, 0.0)
     for k in 0..16 {
-        let d = screen_direction(n, 3, 4, (k % 4) as f32 / 4.0 + 0.1, (k / 4) as f32 / 4.0 + 0.1)
+        let d = screen_direction(n, 3, 4, (k % 4) as f32 / 4.0 + 0.1, (k / 4) as f32 / 4.0 + 0.1, SCREEN_RAYS)
         assert(d.y >= -0.001, "turned {k}: {d.y}")
     }
 }
 
 @test
 fn tiles_cover_every_pixel() {
-    assert(tiles_for(1) == 1 && tiles_for(SCREEN_TILE) == 1 && tiles_for(SCREEN_TILE + 1) == 2 && tiles_for(1280) * SCREEN_TILE >= 1280, "{tiles_for(1280)}")
+    assert(tiles_for(1, SCREEN_TILE) == 1 && tiles_for(SCREEN_TILE, SCREEN_TILE) == 1 && tiles_for(SCREEN_TILE + 1, SCREEN_TILE) == 2 && tiles_for(1280, SCREEN_TILE) * SCREEN_TILE >= 1280, "{tiles_for(1280, SCREEN_TILE)}")
 }
 
 @test

@@ -41,10 +41,7 @@ impl pipeline::Pass<Frame> for NoAntialias {
 /// through a different place in each pixel each frame (`Frame::jitter`), so the edges come to be smooth.
 mod struct TemporalAntialias {
     history: gpu::History<Vec4>,
-    last: gpu::Image<gbuffer::Surface>,
-    camera: gpu::Camera,
     smooth: wgpu::Kernel<Vec4>,
-    copy: wgpu::Kernel<gbuffer::Surface>,
     publish: wgpu::Kernel<Vec4>,
 }
 
@@ -52,10 +49,7 @@ impl TemporalAntialias {
     mod fn new(gpu: &mut wgpu::Gpu) -> TemporalAntialias {
         TemporalAntialias {
             history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1)),
-            last: gpu.image(1, 1),
-            camera: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
             smooth: wgpu::Kernel::empty(),
-            copy: wgpu::Kernel::empty(),
             publish: wgpu::Kernel::empty(),
         }
     }
@@ -66,15 +60,14 @@ impl pipeline::Pass<Frame> for TemporalAntialias {
     fn runs(&self, frame: &Frame) -> bool = frame.picked(ANTIALIASING, ANTIALIASING_TEMPORAL)
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let history_gone = self.history.begin(frame.counter, (image) => gpu.fit(image))
-        let resized = gpu.fit(&mut self.last)
         // With nothing to take from, the picture is all there is.
-        let blend = if history_gone || resized { 1.0 } else if frame.still { BLEND_STILL } else { BLEND_MOVING }
+        let blend = if history_gone { 1.0 } else if frame.still { BLEND_STILL } else { BLEND_MOVING }
         let camera = frame.camera
-        let last_camera = self.camera
+        let last_camera = frame.last_camera
         {
             let picture = &frame.picture
             let before = &self.history.before
-            let last = &self.last
+            let last = &frame.previous
             let surfaces = &frame.surfaces
             self.smooth.fill(gpu, &mut self.history.now, (p) => post::antialiased(&*picture, &*before, &*last, last_camera, camera, surfaces.get(p), p, blend))
         }
@@ -83,11 +76,6 @@ impl pipeline::Pass<Frame> for TemporalAntialias {
             let done = &self.history.before
             self.publish.fill(gpu, &mut frame.finished, (p) => done.get(p))
         }
-        {
-            let surfaces = &frame.surfaces
-            self.copy.fill(gpu, &mut self.last, (p) => surfaces.get(p))
-        }
-        self.camera = camera
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.smooth.time_ms(gpu) + self.publish.time_ms(gpu) + self.copy.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.smooth.time_ms(gpu) + self.publish.time_ms(gpu)
 }

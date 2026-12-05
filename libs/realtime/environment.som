@@ -44,9 +44,22 @@ fn sky_diffuse(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::M
     vec4(matte.r, matte.g, matte.b, 0.0)
 }
 
+/// How much of the sky `g` can see the way its shine looks (`reflected`, bent towards its normal `n` as its `roughness` spreads the lobe), from what the world
+/// probes' rays found (`probe_sample`): 1 in the open, 0 shut in. The probes that don't know (none sees `g`) say 1.
+mod fn sky_open(g: gbuffer::Surface, n: Vec3, reflected: Vec3, roughness: f32, eye: Vec3, grid: Grid, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> f32 {
+    let away = g.position - eye
+    let mut geometric = g.normal().normalized
+    if geometric.dot(away) > 0.0 { geometric = -geometric }
+    let point = g.position + geometric * (lift + 0.0005 * away.length + grid.spacing * 0.1)
+    let spread = roughness * roughness
+    let look = (reflected * (1.0 - spread) + n * spread).normalized
+    let s = probe_sample(point, n, look, true, grid, irradiance, depth)
+    if s.weight > 0.0 { s.open } else { 1.0 }
+}
+
 /// The light `g`'s shine and coat get from `sky`: what they keep of the sky reflected at their roughness, darkened by
 /// what it keeps of the sky (`kept`), and `scale` of it, seen from `eye`.
-fn sky_specular(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32, sky: &scene::Sky) -> Vec4 {
+fn sky_specular(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32, sky: &scene::Sky, grid: Grid, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let r = receiver_of(g, materials, eye)
     let cos_v = r.shading.dot(r.to_eye).max(0.0001)
@@ -55,7 +68,7 @@ fn sky_specular(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::
     let top = (scene::SKY_LEVELS - 1) as f32
     let shine_light = sky.cube.sample_lod(reflected, ambient.roughness * top) as Vec4
     let coat_light = sky.cube.sample_lod(reflected, ambient.coat_roughness * top) as Vec4
-    let sees = specular_occlusion(cos_v, kept.x, ambient.roughness)
+    let sees = specular_occlusion(cos_v, kept.x.min(sky_open(g, r.shading, reflected, ambient.roughness, eye, grid, irradiance, depth, lift)), ambient.roughness)
     let shine = ambient.shine * linear(shine_light.x, shine_light.y, shine_light.z) * sees
     let coat = linear(coat_light.x, coat_light.y, coat_light.z) * (ambient.coat * sees)
     let total = (shine + coat) * scale
@@ -114,10 +127,14 @@ impl pipeline::Pass<Frame> for SkySpecular {
         let held = &self.held
         let surfaces = &frame.surfaces
         let occlusion = &frame.occlusion
+        let irradiance = &frame.cache.irradiance
+        let depth = &frame.cache.depth
+        let grid = frame.grid
+        let lift = (model.high - model.low).length * 0.00001
         let eye = frame.camera.eye
         let scale = frame.ambient
         let sky = frame.sky
-        self.kernel.fill(gpu, &mut frame.specular, (p) => sky_specular(surfaces.get(p), occlusion.get(p), &held.materials, eye, scale, &sky))
+        self.kernel.fill(gpu, &mut frame.specular, (p) => sky_specular(surfaces.get(p), occlusion.get(p), &held.materials, eye, scale, &sky, grid, &*irradiance, &*depth, lift))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }

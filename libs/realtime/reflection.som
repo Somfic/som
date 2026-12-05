@@ -69,14 +69,14 @@ fn traced_reflection(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::
 
 /// The specular light of `g`: what its shine keeps of the reflection `light` (traced and averaged) if it's traced for, else of the sky reflected at its
 /// roughness, and what its coat keeps of the sky, darkened by what it keeps of the sky (`kept`), and `scale` of it, seen from `eye`.
-fn reflected_light(g: gbuffer::Surface, light: Vec4, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32, sky: &scene::Sky) -> Vec4 {
+fn reflected_light(g: gbuffer::Surface, light: Vec4, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32, sky: &scene::Sky, grid: Grid, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let r = receiver_of(g, materials, eye)
     let cos_v = r.shading.dot(r.to_eye).max(0.0001)
     let ambient = r.brdf.environment(cos_v)
     let reflected = r.shading * (2.0 * r.shading.dot(r.to_eye)) - r.to_eye
     let top = (scene::SKY_LEVELS - 1) as f32
-    let sees = specular_occlusion(cos_v, kept.x, ambient.roughness)
+    let sees = specular_occlusion(cos_v, kept.x.min(sky_open(g, r.shading, reflected, ambient.roughness, eye, grid, irradiance, depth, lift)), ambient.roughness)
     let coat_light = sky.cube.sample_lod(reflected, ambient.coat_roughness * top) as Vec4
     let coat = linear(coat_light.x, coat_light.y, coat_light.z) * (ambient.coat * sees)
     let mut shine = linear(light.x, light.y, light.z)
@@ -123,16 +123,20 @@ impl pipeline::Pass<Frame> for TracedReflection {
             let sky = frame.sky
             self.trace.fill(gpu, &mut self.raw, (p) => traced_reflection(surfaces.get(p), &held.scene, &held.materials, &held.lamps, &sky, &*irradiance, &*depth, grid, eye, lift, p, counter))
         }
-        self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &self.raw, &mut self.light, 0.0, false, REFLECT_HISTORY)
+        self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &frame.previous, frame.last_camera, &self.raw, &mut self.light, 0.0, false, REFLECT_HISTORY)
         {
             let held = &frame.rays
             let surfaces = &frame.surfaces
             let light = &self.light
             let occlusion = &frame.occlusion
+            let irradiance = &frame.cache.irradiance
+            let depth = &frame.cache.depth
+            let grid = frame.grid
+            let lift = (model.high - model.low).length * 0.00001
             let eye = frame.camera.eye
             let scale = frame.ambient
             let sky = frame.sky
-            self.apply.fill(gpu, &mut frame.specular, (p) => reflected_light(surfaces.get(p), light.get(p), occlusion.get(p), &held.materials, eye, scale, &sky))
+            self.apply.fill(gpu, &mut frame.specular, (p) => reflected_light(surfaces.get(p), light.get(p), occlusion.get(p), &held.materials, eye, scale, &sky, grid, &*irradiance, &*depth, lift))
         }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.trace.time_ms(gpu) + self.accumulator.ms(gpu) + self.apply.time_ms(gpu)

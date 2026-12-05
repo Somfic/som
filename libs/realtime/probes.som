@@ -31,6 +31,10 @@ mod @const PROBE_MOVED: f32 = 0.99995
 /// firefly.
 @const PROBE_BRIGHTEST: f32 = 16.0
 
+/// A ray that gets away is marked by its distance being past `Grid::far` (`ESCAPED_AT` times it), so a depth texel can keep what share of the rays that way
+/// got away (in `z`): how open to the sky it is.
+@const ESCAPED_AT: f32 = 2.0
+
 /// How sharply a depth texel takes the rays near its direction rather than far from it, as a power of how squarely a ray is along it.
 @const DEPTH_SHARPNESS: f32 = 8.0
 
@@ -164,10 +168,24 @@ fn tile_sample(atlas: &gpu::Image<Vec4>, i: usize, dir: Vec3) -> Vec4 {
     top * (1.0 - fy) + bottom * fy
 }
 
+/// What the probes round a surface at `point` facing `n` say: the light, divided by pi, that comes to it, how open to the sky it is along `look` (a length of 1:
+/// 1 where all the rays that way got away, 0 where none; only found `with_open`), and how much they count for (0 if none can see it).
+mod struct ProbeSample {
+    mod light: Vec3,
+    mod open: f32,
+    mod weight: f32,
+}
+
 /// The light, divided by pi, that comes to a surface at `point` facing `n`, from the probes round it, and in `w` how much they
 /// count for (0 if none can see it). A probe the surface faces counts for more than one behind it, and one that the depths say
 /// is behind something (Chebyshev's bound on how likely it is that a ray from it that way goes so far) for none.
 mod fn probe_irradiance(point: Vec3, n: Vec3, grid: Grid, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>) -> Vec4 {
+    let s = probe_sample(point, n, n, false, grid, irradiance, depth)
+    vec4(s.light.x, s.light.y, s.light.z, s.weight)
+}
+
+/// What the probes round a surface at `point` facing `n` say (`ProbeSample`), as likely as they can see it: near, facing it, and the depths letting them.
+mod fn probe_sample(point: Vec3, n: Vec3, look: Vec3, with_open: bool, grid: Grid, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>) -> ProbeSample {
     let cell = (point - grid.low) / grid.spacing
     let bx = (cell.x.floor() as i32).clamp(0, grid.across - 2)
     let by = (cell.y.floor() as i32).clamp(0, grid.up - 2)
@@ -176,6 +194,7 @@ mod fn probe_irradiance(point: Vec3, n: Vec3, grid: Grid, irradiance: &gpu::Imag
     let fy = (cell.y - by as f32).clamp(0.0, 1.0)
     let fz = (cell.z - bz as f32).clamp(0.0, 1.0)
     let mut total = vec3(0.0, 0.0, 0.0)
+    let mut open_total: f32 = 0.0
     let mut weights: f32 = 0.0
     for corner in 0..8 {
         let dx = corner & 1
@@ -200,10 +219,11 @@ mod fn probe_irradiance(point: Vec3, n: Vec3, grid: Grid, irradiance: &gpu::Imag
         if w < 0.0001 { w = 0.0 }
         if w > 0.0 {
             total = total + tile_sample(irradiance, i, n).xyz * w
+            if with_open { open_total += tile_sample(depth, i, look).z * w }
             weights += w
         }
     }
-    if weights > 0.0 { vec4(total.x / weights, total.y / weights, total.z / weights, weights) } else { vec4(0.0, 0.0, 0.0, 0.0) }
+    if weights > 0.0 { ProbeSample { light: total / weights, open: open_total / weights, weight: weights } } else { ProbeSample { light: vec3(0.0, 0.0, 0.0), open: 1.0, weight: 0.0 } }
 }
 
 /// Which way ray `k` of probe `i` goes on frame `counter`: the points of a spherical Fibonacci set, which cover the sphere evenly,
@@ -247,7 +267,8 @@ fn traced_ray(p: Vec2i, grid: Grid, stride: u32, phase: u32, counter: u32, scene
     }
     let over = light.x * 0.2126 + light.y * 0.7152 + light.z * 0.0722
     let kept = if over > PROBE_BRIGHTEST { light * (PROBE_BRIGHTEST / over) } else { light }
-    vec4(kept.x, kept.y, kept.z, found.distance.min(grid.far()))
+    // A ray that got away says so, by a distance beyond the far one.
+    vec4(kept.x, kept.y, kept.z, if found.hit { found.distance.min(grid.far()) } else { grid.far() * ESCAPED_AT })
 }
 
 /// Texel `p` of an atlas, with what the rays of its probe find in its direction averaged in: the rays' light weighted by how
@@ -267,14 +288,16 @@ fn averaged(p: Vec2i, old: Vec4, rays: &gpu::Image<Vec4>, grid: Grid, stride: u3
         let along = dir.dot(probe_ray(i, k, counter)).max(0.0)
         let w = if depth { along.pow(DEPTH_SHARPNESS) } else { along }
         if w > 0.0 {
-            sum = sum + (if depth { vec4(ray.w, ray.w * ray.w, 0.0, 0.0) } else { vec4(ray.x, ray.y, ray.z, 0.0) }) * w
+            let reached = ray.w.min(grid.far())
+            let got_away = if ray.w > grid.far() * 1.0001 { 1.0 } else { 0.0 }
+            sum = sum + (if depth { vec4(reached, reached * reached, got_away, 0.0) } else { vec4(ray.x, ray.y, ray.z, 0.0) }) * w
             weights += w
         }
     }
     let count = if fresh { 0.0 } else if retuned { old.w.min(PROBE_RETUNED) } else { old.w }
     if weights <= 0.0001 {
         // No ray went this way: a depth that is as far as anything, a light as it was.
-        if fresh && depth { return vec4(grid.far(), grid.far() * grid.far(), 0.0, 0.0) }
+        if fresh && depth { return vec4(grid.far(), grid.far() * grid.far(), 1.0, 0.0) }
         return if fresh { vec4(0.0, 0.0, 0.0, 0.0) } else { vec4(old.x, old.y, old.z, count) }
     }
     let found = sum / weights
@@ -299,6 +322,14 @@ fn probe_light(g: gbuffer::Surface, kept: Vec4, irradiance: &gpu::Image<Vec4>, d
     let light = if held.w > 0.0 { held.xyz } else { sky.harmonics.irradiance(n) }
     let lit = matte_of(g, materials, eye) * linear(light.x, light.y, light.z) * (kept.x * scale)
     vec4(lit.r, lit.g, lit.b, 0.0)
+}
+
+impl Frame {
+    /// Whether the world probes are needed: for the diffuse light that is them or ends its rays on them, and for the specular light's idea of how much sky a
+    /// surface can see (`probe_sample`), which the sky's reflection and the traced one's that missed would otherwise show everywhere.
+    mod fn wants_world_probes(&self) -> bool {
+        self.picked(DIFFUSE, DIFFUSE_PROBES) || self.picked(DIFFUSE, DIFFUSE_SCREEN) || self.picked(SPECULAR, SPECULAR_SKY) || self.picked(SPECULAR, SPECULAR_TRACED)
+    }
 }
 
 /// Finds the light of the probes with rays: a share of them each frame, all of them when the model is another or this
@@ -326,7 +357,7 @@ impl ProbeUpdate {
 
 impl pipeline::Pass<Frame> for ProbeUpdate {
     fn name(&self) -> string = string::from("probes: update")
-    fn runs(&self, frame: &Frame) -> bool = frame.picked(DIFFUSE, DIFFUSE_PROBES) || frame.picked(DIFFUSE, DIFFUSE_SCREEN)
+    fn runs(&self, frame: &Frame) -> bool = frame.wants_world_probes()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         frame.ready_to_trace(gpu)
