@@ -353,6 +353,75 @@ struct View {
 
 impl Copy for View {}
 
+/// Where a picture is on the surface, as `KHR_texture_transform` moves it: the two rows of a 2 by 3
+/// matrix, of the coordinate `(u, v, 1)`.
+pub struct Place {
+    pub across: Vec3,
+    pub down: Vec3,
+}
+
+impl Copy for Place {}
+
+impl Place {
+    /// Where a picture is if nothing moves it.
+    pub fn identity() -> Place = Place { across: vec3(1.0, 0.0, 0.0), down: vec3(0.0, 1.0, 0.0) };
+
+    /// Where in the picture the coordinate `uv` of the surface is.
+    pub fn apply(&self, uv: Vec2) -> Vec2 {
+        let at = vec3(uv.x, uv.y, 1.0)
+        vec2(.across.dot(at), .down.dot(at))
+    }
+}
+
+/// Where each of a material's pictures is.
+pub struct Places {
+    pub diffuse: Place,
+    pub mask: Place,
+    pub relief: Place,
+    pub metal_rough: Place,
+    pub occluded: Place,
+    pub glowing: Place,
+    pub specular: Place,
+    pub specular_colour: Place,
+    pub coat: Place,
+    pub coat_roughness: Place,
+    pub sheen_colour: Place,
+    pub sheen_roughness: Place,
+    pub film: Place,
+    pub film_thickness: Place,
+    pub transmission: Place,
+    pub anisotropy: Place,
+    pub scatter_colour: Place,
+}
+
+impl Copy for Places {}
+
+impl Places {
+    /// Every picture where it is, unmoved.
+    pub fn identity() -> Places {
+        let at = Place::identity()
+        Places {
+            diffuse: at,
+            mask: at,
+            relief: at,
+            metal_rough: at,
+            occluded: at,
+            glowing: at,
+            specular: at,
+            specular_colour: at,
+            coat: at,
+            coat_roughness: at,
+            sheen_colour: at,
+            sheen_roughness: at,
+            film: at,
+            film_thickness: at,
+            transmission: at,
+            anisotropy: at,
+            scatter_colour: at,
+        }
+    }
+}
+
 /// A material's bumps: a picture, how big one of its pixels is as a fraction of the whole, how
 /// much it bends the normal, and which kind it is: 0 none, 1 heights, 2 a normal map.
 pub struct Relief {
@@ -399,6 +468,8 @@ struct Draw {
     pub aniso_rotation: f32,
     pub aniso_textured: f32,
     pub scatter_colour: gpu::Texture,
+    /// Where each of the pictures is on the surface.
+    pub places: Places,
 }
 
 /// What the vertex shader passes to the fragment shader, blended between a triangle's corners.
@@ -436,26 +507,27 @@ fn project(c: Corner, draw: &Draw) -> gpu::Vertex<Passed> {
 fn surface(p: Passed, draw: &Draw) -> Surface {
     let uv = vec2(p.uv.x, 1.0 - p.uv.y)
     // Both looked up before anything is thrown away: the level is judged from the pixels beside.
-    let mask = draw.mask.sample_smooth(uv)
-    let texel = draw.diffuse.sample_smooth(uv)
+    let mask = draw.mask.sample_smooth(draw.places.mask.apply(uv))
+    let texel = draw.diffuse.sample_smooth(draw.places.diffuse.apply(uv))
     // The bumps' picture here, and a pixel across and down from it, for how it slopes.
-    let here = draw.relief.sample_smooth(uv)
-    let across = draw.relief.sample_smooth(uv + vec2(draw.texel.x, 0.0))
-    let down = draw.relief.sample_smooth(uv + vec2(0.0, draw.texel.y))
-    let metal_rough = draw.metal_rough.sample_smooth(uv)
-    let occluded = draw.occluded.sample_smooth(uv)
-    let glowing = draw.glowing.sample_smooth(uv)
-    let specular = draw.specular.sample_smooth(uv)
-    let specular_colour = draw.specular_colour.sample_smooth(uv)
-    let coat = draw.coat.sample_smooth(uv)
-    let coat_roughness = draw.coat_roughness.sample_smooth(uv)
-    let sheen_colour = draw.sheen_colour.sample_smooth(uv)
-    let sheen_roughness = draw.sheen_roughness.sample_smooth(uv)
-    let film = draw.film.sample_smooth(uv)
-    let film_thickness = draw.film_thickness.sample_smooth(uv)
-    let transmission = draw.transmission.sample_smooth(uv)
-    let anisotropy = draw.anisotropy.sample_smooth(uv)
-    let scatter_colour = draw.scatter_colour.sample_smooth(uv).rgb.to_linear()
+    let relief_at = draw.places.relief.apply(uv)
+    let here = draw.relief.sample_smooth(relief_at)
+    let across = draw.relief.sample_smooth(relief_at + vec2(draw.texel.x, 0.0))
+    let down = draw.relief.sample_smooth(relief_at + vec2(0.0, draw.texel.y))
+    let metal_rough = draw.metal_rough.sample_smooth(draw.places.metal_rough.apply(uv))
+    let occluded = draw.occluded.sample_smooth(draw.places.occluded.apply(uv))
+    let glowing = draw.glowing.sample_smooth(draw.places.glowing.apply(uv))
+    let specular = draw.specular.sample_smooth(draw.places.specular.apply(uv))
+    let specular_colour = draw.specular_colour.sample_smooth(draw.places.specular_colour.apply(uv))
+    let coat = draw.coat.sample_smooth(draw.places.coat.apply(uv))
+    let coat_roughness = draw.coat_roughness.sample_smooth(draw.places.coat_roughness.apply(uv))
+    let sheen_colour = draw.sheen_colour.sample_smooth(draw.places.sheen_colour.apply(uv))
+    let sheen_roughness = draw.sheen_roughness.sample_smooth(draw.places.sheen_roughness.apply(uv))
+    let film = draw.film.sample_smooth(draw.places.film.apply(uv))
+    let film_thickness = draw.film_thickness.sample_smooth(draw.places.film_thickness.apply(uv))
+    let transmission = draw.transmission.sample_smooth(draw.places.transmission.apply(uv))
+    let anisotropy = draw.anisotropy.sample_smooth(draw.places.anisotropy.apply(uv))
+    let scatter_colour = draw.scatter_colour.sample_smooth(draw.places.scatter_colour.apply(uv)).rgb.to_linear()
     // Where the mask says the surface isn't there, nothing is drawn.
     if mask.r < 0.5 { gpu::discard() }
     // Which way the highlight stretches: the rotation about the normal, from the way across the
@@ -576,6 +648,7 @@ struct Skin {
     pub aniso_strength: f32,
     pub aniso_rotation: f32,
     pub aniso_textured: f32,
+    pub places: Places,
 }
 
 impl Copy for Skin {}
@@ -647,6 +720,7 @@ impl Skin {
             aniso_strength: 0.0,
             aniso_rotation: 0.0,
             aniso_textured: 0.0,
+            places: Places::identity(),
         }
     }
 }
@@ -791,6 +865,7 @@ fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<Corner, Draw>,
             aniso_rotation: skin.aniso_rotation,
             aniso_textured: skin.aniso_textured,
             scatter_colour: skin.layers.scatter_colour,
+            places: skin.places,
         })
     }
 }
@@ -892,6 +967,19 @@ fn kept_picture(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, kept: &mut List<Kept>, te
     made
 }
 
+/// Where a picture is on the surface when its reference says `transform`, or nowhere special.
+fn place_of(transform: TextureTransform?) -> Place {
+    if !transform { return Place::identity() }
+    let m = transform.matrix()
+    Place { across: vec3(m.at(0, 0), m.at(1, 0), m.at(2, 0)), down: vec3(m.at(0, 1), m.at(1, 1), m.at(2, 1)) }
+}
+
+/// `place_of` the transform of a texture reference, if there is one.
+fn layer_place(reference: TextureRef?) -> Place {
+    if !reference { return Place::identity() }
+    place_of(reference.transform)
+}
+
 /// The texture of `reference`, if the material has one and its picture can be read, else `white`.
 fn layer_texture(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, kept: &mut List<Kept>, reference: TextureRef?, white: gpu::Texture) -> gpu::Texture {
     if !reference { return white }
@@ -953,6 +1041,8 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             let got = kept_picture(gpu, &doc, &mut kept, base.index)
             if got {
                 skin.diffuse = got.texture
+                skin.places.diffuse = place_of(base.transform)
+                skin.places.mask = skin.places.diffuse
                 average = got.average
             }
             if material.alpha_mode == AlphaMode::Mask {
@@ -964,6 +1054,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             let got = kept_picture(gpu, &doc, &mut kept, bumps.index)
             if got {
                 skin.relief = Relief { texture: got.texture, texel: got.texel, strength: bumps.scale, kind: 2.0 }
+                skin.places.relief = place_of(bumps.transform)
             }
         }
         skin.tint = linear(material.base_color_factor.x, material.base_color_factor.y, material.base_color_factor.z)
@@ -977,6 +1068,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             let got = kept_picture(gpu, &doc, &mut kept, numbers.index)
             if got {
                 skin.metal_rough = got.texture
+                skin.places.metal_rough = place_of(numbers.transform)
                 rough_average = got.raw.y
                 metal_average = got.raw.z
             }
@@ -984,7 +1076,10 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
         let occluding = material.occlusion_texture
         if occluding {
             let got = kept_picture(gpu, &doc, &mut kept, occluding.index)
-            if got { skin.occluded = got.texture }
+            if got {
+                skin.occluded = got.texture
+                skin.places.occluded = place_of(occluding.transform)
+            }
             skin.occlusion = occluding.strength
         }
         let glow = material.emissive()
@@ -994,6 +1089,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             let got = kept_picture(gpu, &doc, &mut kept, shining.index)
             if got {
                 skin.glowing = got.texture
+                skin.places.glowing = place_of(shining.transform)
                 glow_average = got.average
             }
         }
@@ -1008,26 +1104,33 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             params.specular = specular.factor
             params.specular_color = linear(specular.color_factor.x, specular.color_factor.y, specular.color_factor.z)
             skin.layers.specular = layer_texture(gpu, &doc, &mut kept, specular.texture, white)
+            skin.places.specular = layer_place(specular.texture)
             skin.layers.specular_colour = layer_texture(gpu, &doc, &mut kept, specular.color_texture, white)
+            skin.places.specular_colour = layer_place(specular.color_texture)
         }
         let coat = material.clearcoat
         if coat {
             params.coat = coat.factor
             params.coat_roughness = coat.roughness_factor
             skin.layers.coat = layer_texture(gpu, &doc, &mut kept, coat.texture, white)
+            skin.places.coat = layer_place(coat.texture)
             skin.layers.coat_roughness = layer_texture(gpu, &doc, &mut kept, coat.roughness_texture, white)
+            skin.places.coat_roughness = layer_place(coat.roughness_texture)
         }
         let sheen = material.sheen
         if sheen {
             params.sheen_color = linear(sheen.color_factor.x, sheen.color_factor.y, sheen.color_factor.z)
             params.sheen_roughness = sheen.roughness_factor
             skin.layers.sheen_colour = layer_texture(gpu, &doc, &mut kept, sheen.color_texture, white)
+            skin.places.sheen_colour = layer_place(sheen.color_texture)
             skin.layers.sheen_roughness = layer_texture(gpu, &doc, &mut kept, sheen.roughness_texture, white)
+            skin.places.sheen_roughness = layer_place(sheen.roughness_texture)
         }
         let see_through = material.transmission
         if see_through {
             params.transmission = see_through.factor
             skin.layers.transmission = layer_texture(gpu, &doc, &mut kept, see_through.texture, white)
+            skin.places.transmission = layer_place(see_through.texture)
         }
         let volume = material.volume
         if volume {
@@ -1043,6 +1146,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             params.scatter_color = linear(scatter.multiscatter_color_factor.x, scatter.multiscatter_color_factor.y, scatter.multiscatter_color_factor.z)
             params.scatter_anisotropy = scatter.scatter_anisotropy
             skin.layers.scatter_colour = layer_texture(gpu, &doc, &mut kept, scatter.multiscatter_color_texture, white)
+            skin.places.scatter_colour = layer_place(scatter.multiscatter_color_texture)
         }
         let stretched = material.anisotropy
         if stretched {
@@ -1054,6 +1158,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
                 let got = kept_picture(gpu, &doc, &mut kept, reference.index)
                 if got {
                     skin.layers.anisotropy = got.texture
+                    skin.places.anisotropy = place_of(reference.transform)
                     skin.aniso_textured = 1.0
                 }
             }
@@ -1065,7 +1170,9 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             params.film_thickness_least = film.thickness_minimum
             params.film_thickness_most = film.thickness_maximum
             skin.layers.film = layer_texture(gpu, &doc, &mut kept, film.texture, white)
+            skin.places.film = layer_place(film.texture)
             skin.layers.film_thickness = layer_texture(gpu, &doc, &mut kept, film.thickness_texture, white)
+            skin.places.film_thickness = layer_place(film.thickness_texture)
         }
         looks.push(Look {
             name: Share::share(&material.name),

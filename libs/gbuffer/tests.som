@@ -1,0 +1,31 @@
+// `som test libs/gbuffer` runs these: what needs no window.
+
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.00001
+
+@test
+fn a_place_that_moves_nothing_leaves_the_coordinate_be() {
+    let at = Place::identity().apply(vec2(0.25, 0.75))
+    assert(near(at.x, 0.25) && near(at.y, 0.75), "moved to {at.x} {at.y}")
+}
+
+@test
+fn a_place_scales_and_offsets_the_coordinate() {
+    let place = Place { across: vec3(2.0, 0.0, 0.5), down: vec3(0.0, 3.0, -1.0) }
+    let at = place.apply(vec2(0.25, 0.5))
+    assert(near(at.x, 1.0) && near(at.y, 0.5), "moved to {at.x} {at.y}")
+}
+
+@test
+fn a_place_can_turn_the_coordinate() {
+    // A quarter turn: what was across is down.
+    let place = Place { across: vec3(0.0, -1.0, 0.0), down: vec3(1.0, 0.0, 0.0) }
+    let at = place.apply(vec2(1.0, 0.0))
+    assert(near(at.x, 0.0) && near(at.y, 1.0), "turned to {at.x} {at.y}")
+}
+
+@test
+fn nothing_drawn_is_the_sky() {
+    let sky = Surface::sky()
+    assert(sky.part == 0, "part {sky.part}")
+    assert(near(sky.metallic(), 0.0) && near(sky.transmission_amount(), 0.0), "something in the sky")
+}
