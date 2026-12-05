@@ -872,10 +872,11 @@ validation error ("conflicting usages ... COLOR_TARGET"), reported at the next `
 aliasing mistake, not an ordering one, so typestate wouldn't catch it; the borrow checker would, as it does for
 `Buffer`, `Image` and `Atomic`, which don't copy and are written through `&mut`.
 
-- **Now:** each draw kind (`draw_to_face`, `draw_target`, `draw_depth`, `draw_to_layer`, `draw_to`) already packs its
+- **Done (the check):** each draw kind (`draw_to_face`, `draw_target`, `draw_depth`, `draw_to_layer`, `draw_to`) already packs its
   uniforms, so it can fail at the call, naming the uniform: "a cube can't be drawn to and read in the same draw:
-  `source` is the cube being drawn to".
-- **Properly:** `Texture`, `TextureArray`, `Cube`, `DepthMap` and `Target` stop being `Copy` ids. Drawing takes
+  `source` is the cube being drawn to". (`not_read_while_drawn_to`, which names the kind of texture, not the uniform:
+  a uniform's name isn't kept with its id once packed.)
+- **Still to do, properly:** `Texture`, `TextureArray`, `Cube`, `DepthMap` and `Target` stop being `Copy` ids. Drawing takes
   `&mut`, reading in a uniform takes `&`, and a draw that does both doesn't compile. The cost is that uniform structs
   hold textures by value (`gbuffer::Draw`, `scene::Sky`), and `uniform_leaves` follows a reference only at the top level
   of a capture: it has to follow references held in a struct's fields too (a view type that holds `&Cube`, which the

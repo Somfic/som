@@ -45,9 +45,6 @@ pub @const MOST_LIGHT: f32 = 4.0
 /// How wide the sun looks, in radians across: wider than the real one's 0.009, for softer
 /// shadows.
 pub @const SUN_WIDTH = 0.05
-/// How bright the sun lights a surface facing it, divided by π (a matte surface sends a π-th of
-/// what reaches it along each direction).
-pub @const SUN_LIGHT: Color<Linear> = linear(1.0, 0.93, 0.8) * 1.5
 /// How many paths' worth of light a pixel keeps from the frame before when the camera has moved:
 /// the light there is the same, but what's seen is moved, and the further back it's taken from the
 /// more of it is for somewhere else. And when it hasn't: as many as it can.
@@ -63,6 +60,12 @@ pub @const BLEND: f32 = 0.25
 pub struct Uploaded {
     pub traced: ray::Traced,
     pub materials: gpu::Buffer<scene::Material>,
+}
+
+/// The light of `sky` along `dir`, a length of 1: what a ray that leaves the scene finds.
+fn sky_light(sky: &scene::Sky, dir: Vec3) -> Color<Linear> {
+    let light = sky.cube.sample_lod(dir, 0.0) as Vec4
+    linear(light.x, light.y, light.z)
 }
 
 /// Towards a point picked at random on the sun, which is `sun_at` away.
@@ -112,10 +115,10 @@ struct Paths {
 /// `materials` entry, and what it gives out. The first surface's own glow is left out, for the
 /// picture to add after the filter. Each ray starts `bias` off its surface, and more the further
 /// that is, as a float's steps grow.
-fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, eye: Vec3, toward: Vec3, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Paths {
+fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, eye: Vec3, toward: Vec3, sky: &scene::Sky, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Paths {
     let dark = linear(0.0, 0.0, 0.0)
     // Nothing there: the sky, the way the pixel looks (`toward`).
-    if g.part == 0 { return Paths { diffuse: scene::Sky::light(toward), shine: dark } }
+    if g.part == 0 { return Paths { diffuse: sky_light(sky, toward), shine: dark } }
     let away = g.position - eye
     let mut normal = g.normal().normalized
     // The first surface's bumps count for the light and where it goes on; the rays start from the
@@ -159,12 +162,12 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, eye: 
             if !inside && shading.dot(sun) > 0.0 && (if cutouts && bounce == 0 { open(scene, materials, ray::Ray::new(point, sun), bias, rng) } else { !scene.blocked(ray::Ray::new(point, sun)) }) {
                 let lit = brdf.lit_by(shading, to_eye, sun)
                 if bounce == 0 {
-                    diffuse += lit.matte * SUN_LIGHT
-                    shine += lit.shine * SUN_LIGHT
+                    diffuse += lit.matte * sky.sun_light
+                    shine += lit.shine * sky.sun_light
                 } else if shiny {
-                    shine += through * lit.total() * SUN_LIGHT
+                    shine += through * lit.total() * sky.sun_light
                 } else {
-                    diffuse += through * lit.total() * SUN_LIGHT
+                    diffuse += through * lit.total() * sky.sun_light
                 }
             }
             if bounce + 1 == bounces { break }
@@ -189,8 +192,8 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, eye: 
         in_flight = false
         let r = ray::Ray::new(origin, dir)
         let hit = scene.trace(r) else {
-            let sky = scene::Sky::light(dir.normalized)
-            if shiny { shine += through * sky } else { diffuse += through * sky }
+            let escaped = sky_light(sky, dir.normalized)
+            if shiny { shine += through * escaped } else { diffuse += through * escaped }
             break
         }
         // A part cut out by a mask has gaps the ray goes on through, as often as it's left out; and
@@ -263,6 +266,8 @@ pub struct Frame {
     pub camera: scene::Camera,
     pub sun: Vec3,
     pub bias: f32,
+    /// The sky: what a ray that leaves the scene finds, and the sun's light (`scene::SkyMaker::sky`). Set before the passes run.
+    pub sky: scene::Sky,
     /// Whether any part of the scene shown is cut out by a mask: if none is, a ray never has to be asked
     /// whether it goes through a gap.
     pub cutouts: bool,
@@ -403,13 +408,14 @@ impl pipeline::Pass<Frame> for Trace {
         let bounces = frame.bounces
         let accumulated = frame.accumulated
         let cutouts = frame.cutouts
+        let sky = frame.sky
         let across = frame.surfaces.width as f32
         let down = frame.surfaces.height as f32
         self.kernel.update(gpu, &mut frame.sums, (p, sum) => {
             let mut rng = Random::new(p.x as u32, p.y as u32, accumulated)
             let seen = surfaces.get(p)
             let toward = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
-            let paths = radiance(&on.traced, &on.materials, camera.eye, toward, seen, sun, bias, bounces, cutouts, &mut rng)
+            let paths = radiance(&on.traced, &on.materials, camera.eye, toward, &sky, seen, sun, bias, bounces, cutouts, &mut rng)
             sum.plus(paths.diffuse as Vec3, paths.shine as Vec3, seen.matte() as Vec3, seen.part == 0, MOST_LIGHT)
         })
         frame.accumulated += 1
@@ -546,6 +552,7 @@ impl Frame {
             seconds: 0.0,
             camera,
             sun,
+            sky: mem::zeroed(),
             bias,
             cutouts,
             models: List::empty(),

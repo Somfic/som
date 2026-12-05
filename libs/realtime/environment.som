@@ -1,190 +1,7 @@
-// Image-based lighting: the sky as light from everywhere, for the indirect slot. The sky is a function
-// (`sky`), drawn into a cube once: its first level the sky itself, each level after it filtered for a rougher
-// surface, which a shine looks up; and its irradiance projected to 9 numbers (spherical harmonics), which a
-// matte surface evaluates with its normal. A loaded HDR picture would fill the cube instead, and nothing
-// after it would change.
-
-/// How many pixels across each side of the sky's cube is, how many levels it has (each a half as
-/// big, and a rougher surface's), and how many directions a texel of a filtered level looks in.
-@const SKY_SIZE: i32 = 128
-@const SKY_LEVELS: i32 = 6
-@const FILTER_SAMPLES: u32 = 96
-
-/// How many directions across each side of the cube the irradiance is summed over.
-@const PROJECTED: i32 = 24
-
-/// Where side `face` of a cube looks (0 to 5: +x, -x, +y, -y, +z, -z) at `uv`, each from 0 to 1 across
-/// and down it: not a length of 1.
-mod fn face_direction(face: i32, uv: Vec2) -> Vec3 {
-    let s = uv.x * 2.0 - 1.0
-    let t = uv.y * 2.0 - 1.0
-    if face == 0 { return vec3(1.0, -t, -s) }
-    if face == 1 { return vec3(-1.0, -t, s) }
-    if face == 2 { return vec3(s, 1.0, t) }
-    if face == 3 { return vec3(s, -1.0, -t) }
-    if face == 4 { return vec3(s, -t, 1.0) }
-    vec3(-s, -t, -1.0)
-}
-
-/// The sky's irradiance, divided by pi, as 9 coefficients of the spherical harmonics, each already
-/// times what a cosine lobe keeps of its band, so a normal's is their sum times the basis.
-pub struct Harmonics {
-    pub c0: Vec3,
-    pub c1: Vec3,
-    pub c2: Vec3,
-    pub c3: Vec3,
-    pub c4: Vec3,
-    pub c5: Vec3,
-    pub c6: Vec3,
-    pub c7: Vec3,
-    pub c8: Vec3,
-}
-
-impl Copy for Harmonics {}
-
-impl Harmonics {
-    /// The irradiance of `light`, a function of the way it comes from, over a sphere of `PROJECTED` by
-    /// `PROJECTED` directions on each side of a cube.
-    mod fn of_sky() -> Harmonics {
-        let mut sum = [vec3(0.0, 0.0, 0.0); 9]
-        for face in 0..6 {
-            for row in 0..PROJECTED {
-                for column in 0..PROJECTED {
-                    let uv = vec2((column as f32 + 0.5) / PROJECTED as f32, (row as f32 + 0.5) / PROJECTED as f32)
-                    let way = face_direction(face, uv)
-                    let s = uv.x * 2.0 - 1.0
-                    let t = uv.y * 2.0 - 1.0
-                    // The solid angle of a texel of a cube's side: smaller towards its corners.
-                    let spread = 1.0 + s * s + t * t
-                    let weight = 4.0 / (PROJECTED * PROJECTED) as f32 / (spread * spread.sqrt())
-                    let d = way.normalized
-                    let light = scene::Sky::light(d)
-                    let seen = vec3(light.r, light.g, light.b) * weight
-                    let basis = basis(d)
-                    for i in 0..9 {
-                        sum[i] = sum[i] + seen * basis[i]
-                    }
-                }
-            }
-        }
-        // What a cosine lobe keeps of each band, over pi: 1, 2/3 and 1/4.
-        let keep = [1.0, 0.6666667, 0.6666667, 0.6666667, 0.25, 0.25, 0.25, 0.25, 0.25]
-        Harmonics {
-            c0: sum[0] * keep[0], c1: sum[1] * keep[1], c2: sum[2] * keep[2],
-            c3: sum[3] * keep[3], c4: sum[4] * keep[4], c5: sum[5] * keep[5],
-            c6: sum[6] * keep[6], c7: sum[7] * keep[7], c8: sum[8] * keep[8],
-        }
-    }
-
-    /// The light, divided by pi, that a surface facing `n` (a length of 1) gets from the sky: what a matte
-    /// surface multiplies by what it keeps. Anywhere, in a shader too.
-    mod fn irradiance(&self, n: Vec3) -> Vec3 {
-        let b = basis(n)
-        self.c0 * b[0] + self.c1 * b[1] + self.c2 * b[2] + self.c3 * b[3] + self.c4 * b[4]
-            + self.c5 * b[5] + self.c6 * b[6] + self.c7 * b[7] + self.c8 * b[8]
-    }
-}
-
-/// The 9 spherical harmonics, bands 0 to 2, along `d`, a length of 1.
-fn basis(d: Vec3) -> [f32; 9] {
-    [
-        0.282095,
-        0.488603 * d.y,
-        0.488603 * d.z,
-        0.488603 * d.x,
-        1.092548 * d.x * d.y,
-        1.092548 * d.y * d.z,
-        0.315392 * (3.0 * d.z * d.z - 1.0),
-        1.092548 * d.x * d.z,
-        0.546274 * (d.x * d.x - d.y * d.y),
-    ]
-}
-
-/// Which side of the cube is drawn, and how rough the surface its level is for.
-struct Side {
-    pub face: i32,
-    pub roughness: f32,
-}
-
-/// A corner of the quad a side is drawn on.
-struct Square {
-    pub position: Vec2,
-}
-
-@vertex
-fn square(c: Square, s: &Side) -> gpu::Vertex<Vec2> {
-    gpu::Vertex { position: vec4(c.position.x, c.position.y, 0.0, 1.0), passed: vec2(c.position.x * 0.5 + 0.5, 0.5 - c.position.y * 0.5) }
-}
-
-/// The van der Corput sequence's `i`th: a number from 0 to 1, spread out the more there are.
-fn spread_out(i: u32) -> f32 {
-    let mut r = 0.0
-    let mut f = 0.5
-    for bit in 0..8 {
-        r = r + f * ((i >> bit as u32) & 1) as f32
-        f = f * 0.5
-    }
-    r
-}
-
-/// A pixel of a side: the sky seen along its direction, filtered by a GGX lobe of the roughness (importance
-/// sampled; 0 is the sky itself), the way a surface facing it that far from smooth would see it.
-@fragment
-fn filtered(uv: Vec2, s: &Side) -> Vec4 {
-    let n = face_direction(s.face, uv).normalized
-    if s.roughness <= 0.0 {
-        let light = scene::Sky::light(n)
-        return vec4(light.r, light.g, light.b, 1.0)
-    }
-    let a = s.roughness * s.roughness
-    let helper = if n.y.abs() < 0.999 { vec3(0.0, 1.0, 0.0) } else { vec3(1.0, 0.0, 0.0) }
-    let tx = helper.cross(n).normalized
-    let ty = n.cross(tx)
-    let mut total = vec3(0.0, 0.0, 0.0)
-    let mut weight = 0.0
-    for i in 0..FILTER_SAMPLES {
-        let u = (i as f32 + 0.5) / FILTER_SAMPLES as f32
-        let v = spread_out(i)
-        let phi = 2.0 * f32::PI * v
-        let cos_t = ((1.0 - u) / (1.0 + (a * a - 1.0) * u)).sqrt()
-        let sin_t = (1.0 - cos_t * cos_t).max(0.0).sqrt()
-        let h = tx * (sin_t * phi.cos()) + ty * (sin_t * phi.sin()) + n * cos_t
-        let l = h * (2.0 * n.dot(h)) - n
-        let facing = n.dot(l)
-        if facing > 0.0 {
-            let light = scene::Sky::light(l.normalized)
-            total = total + vec3(light.r, light.g, light.b) * facing
-            weight = weight + facing
-        }
-    }
-    let mean = total / weight.max(0.0001)
-    vec4(mean.x, mean.y, mean.z, 1.0)
-}
-
-/// The sky as light from everywhere, ready to look up: its filtered cube, and its irradiance.
-mod struct Environment {
-    pub cube: gpu::Cube,
-    pub harmonics: Harmonics,
-}
-
-impl Copy for Environment {}
-
-impl Environment {
-    /// Draws the sky into a cube, a level for each roughness, and works out its irradiance.
-    mod fn of_sky(gpu: &mut wgpu::Gpu) -> Environment {
-        let cube = gpu.cube(SKY_SIZE, SKY_LEVELS, true)
-        let corners = [Square { position: vec2(-1.0, -1.0) }, Square { position: vec2(1.0, -1.0) }, Square { position: vec2(1.0, 1.0) }, Square { position: vec2(-1.0, 1.0) }]
-        let mesh = gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3])
-        let mut material = wgpu::Material::new(square, filtered)
-        for level in 0..SKY_LEVELS {
-            let roughness = level as f32 / (SKY_LEVELS - 1) as f32
-            for face in 0..6 {
-                material.draw_to_face(gpu, &cube, face, level, &mesh, Side { face, roughness })
-            }
-        }
-        Environment { cube, harmonics: Harmonics::of_sky() }
-    }
-}
+// Image-based lighting: the sky as light from everywhere, for the indirect slot. The sky is made elsewhere
+// (`scene::SkyMaker`: a filtered cube and 9 numbers for its irradiance, for a gradient or an atmosphere at a time of
+// day); this looks it up for every pixel, from the G-buffer: a matte surface evaluates the irradiance with its normal,
+// and a shine looks the cube up along its reflection, at the level its roughness says.
 
 /// How much of the shine's light the surface can see, from how much of the sky it keeps (`kept`), how rough it
 /// is and the angle it's seen at: a rough surface in a corner sees less of it than a smooth one (Lagarde).
@@ -193,10 +10,10 @@ fn specular_occlusion(cos_v: f32, kept: f32, roughness: f32) -> f32 {
     ((cos_v + kept).pow(power.exp()) - 1.0 + kept).clamp(0.0, 1.0)
 }
 
-/// The light `g` gets from the sky, as `environment` has it: what its matte part keeps of the sky's irradiance, and
-/// what its shine keeps of the sky reflected at its roughness, both darkened by what it keeps of the sky (`kept`),
-/// and `scale` of it all, seen from `eye`.
-fn environment_light(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32, environment: &Environment) -> Vec4 {
+/// The light `g` gets from `sky`: what its matte part keeps of the sky's irradiance, and what its shine keeps of
+/// the sky reflected at its roughness, both darkened by what it keeps of the sky (`kept`), and `scale` of it all,
+/// seen from `eye`.
+fn environment_light(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32, sky: &scene::Sky) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let away = g.position - eye
     let mut shading = g.shading_normal()
@@ -207,10 +24,10 @@ fn environment_light(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<sc
     let cos_v = shading.dot(to_eye).max(0.0001)
     let ambient = brdf.environment(cos_v)
     let reflected = shading * (2.0 * shading.dot(to_eye)) - to_eye
-    let top = (SKY_LEVELS - 1) as f32
-    let shine_light = environment.cube.sample_lod(reflected, ambient.roughness * top) as Vec4
-    let coat_light = environment.cube.sample_lod(reflected, ambient.coat_roughness * top) as Vec4
-    let irradiance = environment.harmonics.irradiance(shading)
+    let top = (scene::SKY_LEVELS - 1) as f32
+    let shine_light = sky.cube.sample_lod(reflected, ambient.roughness * top) as Vec4
+    let coat_light = sky.cube.sample_lod(reflected, ambient.coat_roughness * top) as Vec4
+    let irradiance = sky.harmonics.irradiance(shading)
     let sees = specular_occlusion(cos_v, kept.x, ambient.roughness)
     let matte = ambient.matte * linear(irradiance.x, irradiance.y, irradiance.z) * kept.x
     let shine = ambient.shine * linear(shine_light.x, shine_light.y, shine_light.z) * sees
@@ -225,15 +42,14 @@ pub struct Held {
     pub materials: gpu::Buffer<scene::Material>,
 }
 
-/// Indirect light from the sky as an environment: filtered and projected once, looked up for every pixel.
+/// Indirect light from the sky as an environment: looked up for every pixel.
 mod struct EnvironmentLight {
     kernel: wgpu::Kernel<Vec4>,
-    environment: Environment,
     held: Held,
 }
 
 impl EnvironmentLight {
-    mod fn new(gpu: &mut wgpu::Gpu) -> EnvironmentLight = EnvironmentLight { kernel: wgpu::Kernel::empty(), environment: Environment::of_sky(gpu), held: Held { materials: gpu.buffer(1) } };
+    mod fn new(gpu: &mut wgpu::Gpu) -> EnvironmentLight = EnvironmentLight { kernel: wgpu::Kernel::empty(), held: Held { materials: gpu.buffer(1) } };
 }
 
 impl pipeline::Pass<Frame> for EnvironmentLight {
@@ -247,8 +63,8 @@ impl pipeline::Pass<Frame> for EnvironmentLight {
         let occlusion = &frame.occlusion
         let eye = frame.camera.eye
         let scale = frame.ambient
-        let environment = self.environment
-        self.kernel.fill(gpu, &mut frame.indirect, (p) => environment_light(surfaces.get(p), occlusion.get(p), &held.materials, eye, scale, &environment))
+        let sky = frame.sky
+        self.kernel.fill(gpu, &mut frame.indirect, (p) => environment_light(surfaces.get(p), occlusion.get(p), &held.materials, eye, scale, &sky))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }

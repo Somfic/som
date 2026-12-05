@@ -220,6 +220,9 @@ struct Controls {
     flying: bool,
     /// What the picture shows: `REAL_TIME`, `PATH_TRACING`, or 2 and up for a debug map.
     mode: usize,
+    /// The sky (`scene::GRADIENT` or `scene::ATMOSPHERE`) and, for an atmosphere, the hour of the day.
+    sky_kind: i32,
+    hour: f32,
     times: [f32; TIMES],
 }
 
@@ -443,6 +446,22 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
         controls.show(frame, view_at as usize)
     }
 
+    // The sky, whichever renderer shows it: a flat gradient, or an atmosphere that has a time of day, and goes red at sunset.
+    let mut skies: [cstr; 2] = zeroed()
+    skies[0] = "gradient".c_str
+    skies[1] = "atmosphere".c_str
+    let mut sky_at = controls.sky_kind
+    let mut pick_sky: CuiSelectOpts = zeroed()
+    pick_sky.label = "Sky"
+    if cui_select_ex(ctx, "sky", &skies[0] as *, 2, &mut sky_at, &pick_sky) { controls.sky_kind = sky_at }
+    if controls.sky_kind == scene::ATMOSPHERE {
+        let mut hour = controls.hour
+        let mut time: CuiSliderOpts = zeroed()
+        time.show_value = true
+        time.format = "%.1f h"
+        if cui_slider_ex(ctx, "Time of day", &mut hour, 0.0, 24.0, &time) { controls.hour = hour }
+    }
+
     // The sun's shadow map, as the real-time renderer drew it: nearer the sun darker.
     if controls.realtime() {
         let check: CuiCheckOpts = zeroed()
@@ -561,7 +580,7 @@ fn main() {
     // What each frame's passes share. The scenes loaded are kept in it, as many as have been
     // asked for, each at a place among them (`places`: -1 for one that hasn't been loaded).
     let mut frame = pathtracer::Frame::new(&mut gpu, model, first.camera, first.sun, first.bias)
-    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, times: [0.0; TIMES] }
+    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, sky_kind: scene::GRADIENT, hour: 12.0, times: [0.0; TIMES] }
     let mut places: List<i32> = List::empty()
     for _ in 0..all.len { places.push(-1) }
     place(&mut places, 0, 0)
@@ -574,6 +593,8 @@ fn main() {
     // A frame, in order. Which run depends on what the frame shows.
     let mut passes = pathtracer::Frame::passes(&mut gpu)
     let mut rt_frame = realtime::Frame::new(&mut gpu)
+    let mut sky_maker = scene::SkyMaker::new(&mut gpu)
+    let mut sky_made_for: (i32, f32, usize) = (-1, -1.0, 0)
     let mut rt_passes = realtime::Frame::passes(&mut gpu)
     let slots = realtime::Frame::slots()
     let mut inspector = debug::Inspector::new(&mut gpu)
@@ -596,6 +617,16 @@ fn main() {
         if n && n >= 0 && (n as usize) < all.len { wanted = n as usize }
     }
     if io::get_env("SOM_SHADOW_MAP") { rt_frame.show_shadow_map = true }
+    let sky_text: string? = io::get_env("SOM_SKY")
+    if sky_text {
+        let n: i32? = i32::parse(sky_text)
+        if n { controls.sky_kind = n }
+    }
+    let hour_text: string? = io::get_env("SOM_HOUR")
+    if hour_text {
+        let n: i32? = i32::parse(hour_text)
+        if n { controls.hour = n as f32 }
+    }
     let indirect_text: string? = io::get_env("SOM_INDIRECT")
     if indirect_text {
         let n: i32? = i32::parse(indirect_text)
@@ -705,12 +736,25 @@ fn main() {
                 frame.moved = true
             }
         }
+        // The sky: made again when its kind, the hour or the scene (whose sun is the sun at noon) has changed, and what
+        // the renderers look up. The paths start again.
+        let scene_sun = all.get(shown_scene) else break
+        if sky_made_for[0] != controls.sky_kind || sky_made_for[1] != controls.hour || sky_made_for[2] != shown_scene {
+            let towards_sun = if controls.sky_kind == scene::ATMOSPHERE { scene::Sky::sun_at(scene_sun.sun, controls.hour) } else { scene_sun.sun }
+            sky_maker.make(&mut gpu, controls.sky_kind, towards_sun)
+            sky_made_for = (controls.sky_kind, controls.hour, shown_scene)
+            frame.accumulated = 0
+        }
+        let sky = sky_maker.sky()
+        frame.sky = sky
+        frame.sun = sky.sun
+        rt_frame.sky = sky
         let mut rows: List<pipeline::Row> = List::empty()
         if controls.realtime() {
             let shown_model = frame.models.get(frame.at) else break
             let scene_now = all.get(shown_scene) else break
             let mut lights: List<scene::Light> = List::empty()
-            if !scene_now.own_lights { lights.push(scene::Light::sun(frame.sun, pathtracer::SUN_LIGHT, 1.0)) }
+            if !scene_now.own_lights { lights.push(scene::Light::sun(sky.sun, sky.sun_light, 1.0)) }
             for lamp in &shown_model.lights { lights.push(lamp) }
             rt_frame.set_model(shown_model)
             rt_frame.camera = frame.camera

@@ -79,6 +79,8 @@ pub struct Frame {
     pub model: *scene::Model,
     pub camera: scene::Camera,
     pub lights: List<scene::Light>,
+    /// The sky: what's behind the model, and the light of everywhere else (`scene::SkyMaker::sky`). Set before the passes run.
+    pub sky: scene::Sky,
     /// How long the frame before took, in seconds.
     pub seconds: f32,
     /// Which alternative of each slot is picked, as a place in `Frame::slots`.
@@ -119,6 +121,7 @@ impl Frame {
             model: mem::null(),
             camera: scene::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
             lights: List::empty(),
+            sky: mem::zeroed(),
             seconds: 0.0,
             picks: [0; SLOTS],
             view: SHOW_PICTURE,

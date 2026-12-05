@@ -2,10 +2,10 @@
 
 /// The light of a pixel of what's drawn, with the sky behind where nothing was: what the target
 /// holds is premultiplied, so what's behind is the share its alpha leaves.
-fn composed(drawn: Vec4, dir: Vec3) -> Vec4 {
+fn composed(drawn: Vec4, dir: Vec3, sky: &scene::Sky) -> Vec4 {
     let behind = 1.0 - drawn.w
-    let sky = scene::Sky::light(dir)
-    vec4(drawn.x + sky.r * behind, drawn.y + sky.g * behind, drawn.z + sky.b * behind, 1.0)
+    let light = sky.cube.sample_lod(dir, 0.0) as Vec4
+    vec4(drawn.x + light.x * behind, drawn.y + light.y * behind, drawn.z + light.z * behind, 1.0)
 }
 
 /// Adds what the lights drew and what everywhere else gives, over the sky.
@@ -22,9 +22,10 @@ impl pipeline::Pass<Frame> for Combine {
         let across = frame.picture.width as f32
         let down = frame.picture.height as f32
         let camera = frame.camera
+        let sky = frame.sky
         self.kernel.fill(gpu, &mut frame.picture, (p) => {
             let looking = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
-            let drawn = composed(lit.sample(vec2((p.x as f32 + 0.5) / across, (p.y as f32 + 0.5) / down)) as Vec4, looking)
+            let drawn = composed(lit.sample(vec2((p.x as f32 + 0.5) / across, (p.y as f32 + 0.5) / down)) as Vec4, looking, &sky)
             let more = indirect.get(p)
             vec4(drawn.x + more.x, drawn.y + more.y, drawn.z + more.z, 1.0)
         })

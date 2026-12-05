@@ -123,6 +123,22 @@ reflections trace the depth buffer for what's on screen, and fall back to the pr
 The sun's shadow pass also writes each surface's colour and normal; a pixel gathers the light of a sample of
 those, as one bounce. Noisy, only the sun's, and mostly worth it in a scene with no probes.
 
+## The sky is a source too
+
+What a ray that escapes the model finds is a *sky*, made once (`scene::SkyMaker`) into a cube of light, a level for each
+roughness, and the 9 numbers of its irradiance, and then looked up by every renderer: the path tracer's escaped rays and
+sky pixels, and the real-time environment and background. Two ways to make one:
+
+- **gradient**: the ground's colour up to the sky's, with the sun the scene says and always as warm.
+- **atmosphere**: Hillaire's Earth (the constants `ssa` uses): single scattering by molecules and aerosols with ozone,
+  marched per direction when the sky is made. The sun is where the time of day puts it (`Sky::sun_at`: it rises, climbs to
+  the scene's noon sun, and sets half a turn round), and its light is what the air leaves of it, so a low sun is red and
+  the sky goes mauve and orange with no one asking. Under the horizon, ground lit by sun and sky; at night, nearly black.
+
+The panel has a sky select and, for an atmosphere, a time-of-day slider; `SOM_SKY=1 SOM_HOUR=18` does it without clicking.
+A sky is remade only when its kind, the hour or the scene changes. Not here: clouds, a moon and stars, multiple
+scattering (a gain stands in), aerial perspective on the model.
+
 ## Order of work and how each is checked
 
 1. IBL, with a procedural sky; furnace test; compared with the path tracer under the same sky.
@@ -141,7 +157,10 @@ spheres, so what the light is made of can be seen.
   and `SHOW_OCCLUSION` as maps. Alternatives so far: occlusion from the material maps, indirect from a flat sky.
 - `pbr::Brdf::environment`: what a surface does to light from everywhere (the split sum, Karis' fit, energy
   compensated, with a clear coat), tested as a furnace. The first thing the IBL alternative is made of.
-- Image-based lighting, as the second alternative of the indirect slot (`libs/realtime/environment.som`): the sky is
+- - Skies as a source: gradient and atmosphere with a time of day, shared by the path tracer and real time (above). Tested: a
+  noon sky is blue away from the sun, a low sun is red and a high one nearly white, no sun and a dark sky below the
+  horizon, the sunset sky redder towards the sun, the sun's path, the harmonics against summing the sky for both.
+Image-based lighting, as the second alternative of the indirect slot (`libs/realtime/environment.som`): the sky is
   a function (`sky`), drawn into a 128-pixel HDR cube, a level for each roughness (GGX importance sampled, 96
   directions a texel), and projected to SH2 for the matte part; the pass reads both per pixel from the G-buffer, with
   Lagarde's specular occlusion. 0.12 ms on Sponza at 1280 by 720. Tested: the harmonics against summing the sky, the
