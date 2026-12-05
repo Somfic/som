@@ -390,3 +390,48 @@ fn a_thin_scattering_sheet_lets_through_the_colour_it_scatters_to() {
     assert(seen > 100, "{seen} went through")
     assert(forward / seen as f32 > 0.97, "turned a long way: {forward / seen as f32}")
 }
+
+@test
+fn a_rough_white_metal_keeps_all_its_light() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let mut rng = Random::new(21)
+    // Single scatters alone would lose over half of it at the roughest: what's scattered twice
+    // makes it up.
+    for roughness in [0.5, 0.75, 1.0] {
+        for tilt in [0.0, 0.5, 1.5] {
+            let v = vec3(tilt, 1.0, 0.0).normalized
+            let brdf = Brdf::new(Params::plain(white(), 1.0, roughness))
+            let mut total = 0.0
+            for _ in 0..6000 {
+                total += brdf.sample(n, v, -1, &mut rng).weight.r
+            }
+            let average = total / 6000.0
+            assert(average > 0.88 && average < 1.1, "roughness {roughness}, tilted {tilt}: kept {average}")
+        }
+    }
+}
+
+@test
+fn a_mirror_is_not_made_brighter_than_it_is() {
+    let brdf = Brdf::new(Params::plain(white(), 1.0, 0.0))
+    let c = brdf.multiscattered(0.7)
+    assert(near(c.r, 1.0, 0.001), "a mirror multiplied by {c.r}")
+}
+
+@test
+fn a_sheen_takes_more_of_what_is_under_it_at_a_glance() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let mut p = Params::plain(white(), 0.0, 1.0)
+    let bare = Brdf::new(p)
+    p.sheen_color = white()
+    p.sheen_roughness = 0.3
+    let covered = Brdf::new(p)
+    // The matte left of what's under, seen and lit at the same angle: nearly all of it from
+    // above, little from a glance.
+    let above = vec3(0.1, 1.0, 0.0).normalized
+    let low = vec3(1.0, 0.1, 0.0).normalized
+    let high_ratio = covered.lit_by(n, above, above).matte.r / bare.lit_by(n, above, above).matte.r
+    let low_ratio = covered.lit_by(n, low, low).matte.r / bare.lit_by(n, low, low).matte.r
+    assert(high_ratio > 0.9, "from above it's left {high_ratio}")
+    assert(low_ratio < 0.5, "at a glance it's left {low_ratio}")
+}

@@ -41,9 +41,6 @@
 /// matte.
 @const LEAST_SHINE: f32 = 0.25
 @const MOST_SHINE: f32 = 0.9
-/// How much of the light a sheen takes from what's under it, whatever its angle, at most: its
-/// albedo's mean, the table glTF's own viewer looks up, as a number.
-@const SHEEN_TAKEN: f32 = 0.3
 
 /// What a material is made of, as glTF says, with a texture's part left to the caller: the
 /// factors.
@@ -278,8 +275,22 @@ impl Brdf {
     /// but what the coat reflects.
     fn covered(&self, cos: f32) -> f32 = 1.0 - .coat * coat_fresnel(cos);
 
-    /// How much of what's under a sheen is left of it.
-    fn unsheened(&self) -> f32 = 1.0 - SHEEN_TAKEN * .sheen.r.max(.sheen.g).max(.sheen.b);
+    /// How much of what's under a sheen is left of it, for light leaving at `cos_l` and seen at
+    /// `cos_v`: the sheen takes its albedo at each angle, and the more of the two is the one that
+    /// counts.
+    fn unsheened(&self, cos_v: f32, cos_l: f32) -> f32 {
+        let most = .sheen.r.max(.sheen.g).max(.sheen.b)
+        if most <= 0.0 { return 1.0 }
+        (1.0 - most * sheen_albedo(cos_v, .sheen_alpha).max(sheen_albedo(cos_l, .sheen_alpha))).max(0.0)
+    }
+
+    /// What a shine of this width is multiplied by to make up for the light that scatters more than
+    /// once off its microfacets, which a lobe of single scatters leaves out: of each colour, 1 for
+    /// a surface that reflects none, up to what the lobe lacks of all for one that reflects all.
+    mod fn multiscattered(&self, cos_v: f32) -> Color<ColorSpace::Linear> {
+        let whole = spec_albedo(cos_v, .alpha.sqrt())
+        linear(1.0 + .f0.r * (1.0 / whole - 1.0), 1.0 + .f0.g * (1.0 / whole - 1.0), 1.0 + .f0.b * (1.0 / whole - 1.0))
+    }
 
     /// What of the light from `l` a surface facing `n` sends towards `v` (both away from it, of
     /// a length of 1), as a matte surface of the same colour would send it if it kept that much
@@ -293,9 +304,9 @@ impl Brdf {
         let f = .fresnel(v.dot(h).max(0.0))
         let nh = n.dot(h).max(0.0)
         // What lies under the coat and the sheen is what they leave of it.
-        let under = .covered(cos_v) * .unsheened()
+        let under = .covered(cos_v) * .unsheened(cos_v, cos_l)
         let spread = if .stretched() { .stretched_lobe(n, v, l, h, cos_l, cos_v, nh) } else { lobe(nh, cos_l, cos_v, .alpha) }
-        let base = f * (spread * under)
+        let base = (f * .multiscattered(cos_v)) * (spread * under)
         let matte = (.matte * (linear(1.0, 1.0, 1.0) - f)) * (cos_l * under)
         let mut shine = base
         if .coat > 0.0 {
@@ -347,7 +358,7 @@ impl Brdf {
             return Bounce { dir, weight: linear(kept, kept, kept), shine: true, through: false, enters: false, channel }
         }
         let rest = 1.0 - coat_picked
-        let under = .covered(cos_v) * .unsheened()
+        let covered = .covered(cos_v)
         let matte_light = luminance(.dielectric)
         let shine_light = luminance(.f0)
         let shines = if matte_light < 0.0001 { 1.0 } else { (shine_light / (shine_light + matte_light)).clamp(LEAST_SHINE, MOST_SHINE) }
@@ -355,13 +366,12 @@ impl Brdf {
             // What isn't reflected is let through by `transmission` of it, and the rest is spread
             // about the normal, as a matte surface does. Either keeps the dielectric colour: the
             // share cancels against how often it's picked.
-            let share = (linear(1.0, 1.0, 1.0) - .fresnel(cos_v)) * (under / ((1.0 - shines) * rest))
-            let kept = .dielectric * share
+            let share = (linear(1.0, 1.0, 1.0) - .fresnel(cos_v)) * (covered / ((1.0 - shines) * rest))
             if .transmission > 0.0 && rng.next() < .transmission {
-                return .transmit(n, v, .through_tint * share, channel, rng)
+                return .transmit(n, v, .through_tint * (share * .unsheened(cos_v, cos_v)), channel, rng)
             }
             let dir = (n + rng.direction()).normalized
-            return Bounce { dir, weight: kept, shine: false, through: false, enters: false, channel }
+            return Bounce { dir, weight: .dielectric * (share * .unsheened(cos_v, n.dot(dir))), shine: false, through: false, enters: false, channel }
         }
         let t = if .stretched() { .along(n) } else { any_tangent(n) }
         let b = n.cross(t)
@@ -372,7 +382,8 @@ impl Brdf {
         if cos_l <= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: false, enters: false, channel } }
         let f = .fresnel(v.dot(h).max(0.0))
         let hidden = 2.0 / (1.0 + (1.0 + (a.x * a.x * t.dot(dir) * t.dot(dir) + a.y * a.y * b.dot(dir) * b.dot(dir)) / (cos_l * cos_l)).sqrt())
-        Bounce { dir, weight: f * (hidden * under / (shines * rest)), shine: true, through: false, enters: false, channel }
+        let kept = (f * .multiscattered(cos_v)) * (hidden * covered * .unsheened(cos_v, cos_l) / (shines * rest))
+        Bounce { dir, weight: kept, shine: true, through: false, enters: false, channel }
     }
 
     /// What `ior` is for `channel` (-1 for none): spread about it by the dispersion.
@@ -526,6 +537,39 @@ fn dielectric_fresnel(cos_i: f32, eta: f32) -> f32 {
     let s = (eta * cos_i - cos_t) / (eta * cos_i + cos_t)
     let p = (eta * cos_t - cos_i) / (eta * cos_t + cos_i)
     (s * s + p * p) * 0.5
+}
+
+/// How much of the light a sheen of width `alpha` takes from what's under it, from `cos` to the
+/// normal: the albedo of Charlie's lobe with Ashikhmin's visibility, integrated, and fitted by a
+/// polynomial of the logarithm in `cos` and the square root of `alpha` (to within 0.04).
+fn sheen_albedo(cos: f32, alpha: f32) -> f32 {
+    let m = cos.clamp(0.0, 1.0)
+    let a = alpha.clamp(0.07, 1.0).sqrt()
+    let p0 = 0.932215 + a * (-1.837962 + a * (-2.277537 + a * (4.338450 + a * -1.530040)))
+    let p1 = -10.285858 + a * (23.426434 + a * (-19.989229 + a * 3.652152))
+    let p2 = 3.784706 + a * (-5.901477 + a * 7.345822)
+    let p3 = -2.955982 + a * -2.235287
+    let p4 = 1.733475
+    let fit = p0 + m * (p1 + m * (p2 + m * (p3 + m * p4)))
+    (fit.exp() - 0.02).max(0.0)
+}
+
+/// How much of the light a GGX lobe of roughness `roughness` (not squared) sends back, seen from
+/// `cos` to the normal, if it reflects all of it: what a path sampled from it keeps on average, in
+/// this file's own terms (Smith's separable terms), integrated and fitted by a polynomial of the
+/// logarithm in `cos` and `roughness` (to within 3.5%) for roughness from a quarter, and 1 for a
+/// mirror, the lobe losing little there.
+fn spec_albedo(cos: f32, roughness: f32) -> f32 {
+    let m = cos.clamp(0.0, 1.0)
+    let r = roughness.clamp(0.25, 1.0)
+    let p0 = -0.13551 + r * (-0.41492 + r * (1.84997 + r * (-2.42244 + r * 0.64218)))
+    let p1 = 1.11541 + r * (-2.74398 + r * (-0.20551 + r * 0.70728))
+    let p2 = -1.10679 + r * (4.7639 + r * -2.74305)
+    let p3 = -0.2988 + r * -0.38992
+    let p4 = 0.18801
+    let fit = (p0 + m * (p1 + m * (p2 + m * (p3 + m * p4)))).exp().clamp(0.1, 1.0)
+    let rough = (roughness / 0.25).clamp(0.0, 1.0)
+    1.0 + (fit - 1.0) * rough
 }
 
 /// A facet's normal, picked from those of a surface facing `n` of width `alpha` that face `v`: what
