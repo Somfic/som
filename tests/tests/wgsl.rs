@@ -118,7 +118,7 @@ fn image_kernels_read_and_give_positions() {
         "{main}"
     );
     assert!(
-        next.wgsl.contains("* som_u.board_width + u32("),
+        next.wgsl.contains("* som_u.board_width + min(u32(max("),
         "{}",
         next.wgsl
     );

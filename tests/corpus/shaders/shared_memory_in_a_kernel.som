@@ -17,7 +17,8 @@ fn main() -> i32 {
     let input: gpu::Buffer<u32> = gpu::Buffer { id: 1, len: 128 };
     let sums = (i: usize) => {
         let tile: gpu::Shared<u32, 64> = gpu::shared();
-        tile.set(gpu::lane(), input.get(i));
+        let lane = gpu::lane();
+        tile.set(lane, if i < input.len { input.get(i) } else { 0 });
         gpu::barrier();
         tile_total(&tile) + gpu::group() as u32
     };

@@ -10,7 +10,8 @@ fn main() -> i32 {
     let frame: u32 = 3;
     let accumulate = (i: usize, sum: Vec4) => {
         let before = if frame == 0 { vec4(0.0) } else { sum };
-        before + vec4(weights.get(i), 0.0, 0.0, 1.0)
+        let weight = if i < weights.len { weights.get(i) } else { 0.0 };
+        before + vec4(weight, 0.0, 0.0, 1.0)
     };
     let source = gpu::kernel(&accumulate);
     if source.len == 0 { return 1; }

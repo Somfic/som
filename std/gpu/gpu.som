@@ -149,8 +149,20 @@ pub struct Reading<T> {
 
 impl<T> Buffer<T> {
     /// Item `i`. Only on the GPU, where the items are: the host reads them back.
+    @require i < self.len, "a position in it"
     pub fn get(&self, i: usize) -> T {
         // On the GPU the compiler reads the item instead: this is never run there.
+        @if GPU {
+            return som::mem::zeroed();
+        } else {
+            @fail("a buffer is only read on the GPU");
+        }
+    }
+
+    /// Item `i`, or past the end the last: for an index that can't be proven within it, such
+    /// as one read from another buffer. Only on the GPU. Cheaper there than checking `i` first,
+    /// as the read needn't wait for the check.
+    pub fn clamped(&self, i: usize) -> T {
         @if GPU {
             return som::mem::zeroed();
         } else {
@@ -320,9 +332,11 @@ impl<T> Atomic<T> {
     pub fn plain(&self) -> Buffer<T> = Buffer { id: self.id, len: self.len };
 
     /// Item `i`, as it is now.
+    @require i < self.len, "a position in it"
     pub fn get(&self, i: usize) -> T = on_gpu();
 
     /// Makes item `i` `value`.
+    @require i < self.len, "a position in it"
     pub fn set(&self, i: usize, value: T) {
         @if !GPU {
             @fail("an Atomic is only changed on the GPU");
@@ -330,27 +344,35 @@ impl<T> Atomic<T> {
     }
 
     /// Adds `value` to item `i`.
+    @require i < self.len, "a position in it"
     pub fn add(&self, i: usize, value: T) -> T = on_gpu();
 
     /// Takes `value` from item `i`.
+    @require i < self.len, "a position in it"
     pub fn sub(&self, i: usize, value: T) -> T = on_gpu();
 
     /// Makes item `i` the smaller of it and `value`.
+    @require i < self.len, "a position in it"
     pub fn min(&self, i: usize, value: T) -> T = on_gpu();
 
     /// Makes item `i` the larger of it and `value`.
+    @require i < self.len, "a position in it"
     pub fn max(&self, i: usize, value: T) -> T = on_gpu();
 
     /// Item `i`'s bits and `value`'s, each set where both are.
+    @require i < self.len, "a position in it"
     pub fn and_bits(&self, i: usize, value: T) -> T = on_gpu();
 
     /// Item `i`'s bits and `value`'s, each set where either is.
+    @require i < self.len, "a position in it"
     pub fn or_bits(&self, i: usize, value: T) -> T = on_gpu();
 
     /// Item `i`'s bits and `value`'s, each set where one of them is.
+    @require i < self.len, "a position in it"
     pub fn xor_bits(&self, i: usize, value: T) -> T = on_gpu();
 
     /// Makes item `i` `value`.
+    @require i < self.len, "a position in it"
     pub fn exchange(&self, i: usize, value: T) -> T = on_gpu();
 }
 
@@ -367,9 +389,11 @@ pub struct Shared<T, N: usize> {
 
 impl<T, N: usize> Shared<T, N> {
     /// Item `i`.
+    @require i < N, "a position in it"
     pub fn get(&self, i: usize) -> T = on_gpu();
 
     /// Makes item `i` `value`.
+    @require i < N, "a position in it"
     pub fn set(&self, i: usize, value: T) {
         @if !GPU {
             @fail("`Shared` memory is only on the GPU");
@@ -395,16 +419,16 @@ pub fn shared<T, N: usize>() -> Shared<T, N> = on_gpu();
 pub fn tiled<T: Copy, A: Copy, F: fn(A, usize, T) -> A>(items: &Buffer<T>, start: A, step: F) -> A {
     let tile: Shared<T, 64> = shared();
     let lane = lane();
-    let len = items.len;
     let mut acc = start;
     let mut first: usize = 0;
-    while first < len {
-        if first + lane < len {
-            tile.set(lane, items.get(first + lane));
+    while first < items.len {
+        let at = first + lane;
+        if at < items.len {
+            tile.set(lane, items.get(at));
         }
         barrier();
-        let count = (len - first).min(GROUP);
-        for j in 0..count {
+        for j in 0..GROUP {
+            if first + j >= items.len { break; }
             acc = step(acc, first + j, tile.get(j));
         }
         barrier();
@@ -424,16 +448,16 @@ pub fn tiled<T: Copy, S: Copy, A: Copy, P: fn(T) -> S, F: fn(A, usize, S) -> A>(
 ) -> A {
     let tile: Shared<S, 64> = shared();
     let lane = lane();
-    let len = items.len;
     let mut acc = start;
     let mut first: usize = 0;
-    while first < len {
-        if first + lane < len {
-            tile.set(lane, pick(items.get(first + lane)));
+    while first < items.len {
+        let at = first + lane;
+        if at < items.len {
+            tile.set(lane, pick(items.get(at)));
         }
         barrier();
-        let count = (len - first).min(GROUP);
-        for j in 0..count {
+        for j in 0..GROUP {
+            if first + j >= items.len { break; }
             acc = step(acc, first + j, tile.get(j));
         }
         barrier();
@@ -443,7 +467,15 @@ pub fn tiled<T: Copy, S: Copy, A: Copy, P: fn(T) -> S, F: fn(A, usize, S) -> A>(
 }
 
 /// This thread's place in its group, from 0 to `GROUP - 1`.
-pub fn lane() -> usize = on_gpu();
+@contract result < GROUP
+pub fn lane() -> usize {
+    // On the GPU the compiler gives the lane instead: this is never run there.
+    @if GPU {
+        return 0;
+    } else {
+        @fail("a kernel's lane is only on the GPU");
+    }
+}
 
 /// Which group this thread is in: its first thread's index over `GROUP`.
 pub fn group() -> usize = on_gpu();
@@ -550,7 +582,8 @@ impl<T> Image<T> {
     /// How many items: `width` × `height`.
     pub prop len = .width * .height;
 
-    /// The item at `p`: column `p.x`, row `p.y`. Only on the GPU, where the items are.
+    /// The item at `p`: column `p.x`, row `p.y`, or past an edge the one at it. Only on the GPU,
+    /// where the items are.
     pub fn get(&self, p: Vector<2, i32>) -> T {
         // On the GPU the compiler reads the item instead: this is never run there.
         @if GPU {
@@ -560,7 +593,8 @@ impl<T> Image<T> {
         }
     }
 
-    /// The item in column `x`, row `y`. Only on the GPU, where the items are.
+    /// The item in column `x`, row `y`, or past an edge the one at it. Only on the GPU, where
+    /// the items are.
     pub fn get(&self, x: i32, y: i32) -> T {
         @if GPU {
             return som::mem::zeroed();

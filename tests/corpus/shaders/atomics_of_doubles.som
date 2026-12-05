@@ -5,6 +5,6 @@ use som::gpu;
 
 fn main() {
     let sums: gpu::Atomic<f64> = gpu::Atomic { id: 1, len: 4 };
-    let add = (i: usize) => { sums.add(i, 1.0); };
+    let add = (i: usize) => { if i < sums.len { sums.add(i, 1.0); } };
     let source = gpu::kernel(&add);
 }

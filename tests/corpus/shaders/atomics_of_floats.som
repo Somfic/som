@@ -11,9 +11,10 @@ struct Light {
 }
 
 fn shine(light: &Light, i: usize) {
-    light.sums.add(i % 4, 0.5);
-    light.sums.max(4, i as f32);
-    light.hits.add(0, 1);
+    let k = i % 4;
+    if k < light.sums.len { light.sums.add(k, 0.5); }
+    if 4 < light.sums.len { light.sums.max(4, i as f32); }
+    if 0 < light.hits.len { light.hits.add(0, 1); }
 }
 
 fn main() -> i32 {

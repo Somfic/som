@@ -7,7 +7,7 @@ use som::gpu;
 fn main() {
     let input: gpu::Buffer<u32> = gpu::Buffer { id: 1, len: 128 };
     let step = (i: usize) => {
-        if input.get(i) > 5 {
+        if i < input.len && input.get(i) > 5 {
             gpu::barrier();
         }
         0

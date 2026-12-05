@@ -1197,7 +1197,12 @@ impl Body<'_> {
                 .get(image)
                 .cloned()
                 .expect("an image is read where it's bound");
-            let index = format!("(u32({y}) * {width} + u32({x}))");
+            // Past an edge, the item at it: the column within the row, the row within those
+            // the buffer holds. The GPU's own bounds checks are off.
+            let words = t.words(ret).map_err(|no| self.no_gpu(no, None))?;
+            let x = format!("min(u32(max({x}, 0)), {width} - 1u)");
+            let y = format!("u32(max({y}, 0))");
+            let index = format!("min({y} * {width} + {x}, arrayLength(&{image}) / {words}u - 1u)");
             return (t.buffer_get(ret, image, &index)).map_err(|no| {
                 let what = msg![code("get(…)"), " gives a ", t.ty_part(ret)];
                 self.no_gpu(no, Some(what))
@@ -1339,7 +1344,25 @@ impl Body<'_> {
                 self.no_gpu(no, Some(what))
             });
         }
-        let on_gpu = |t: &mut Translator, ty: TypeId| -> Result<(), NoGpu> {
+        // The item at an index, or past the end the last: kept within the buffer by a `min`,
+        // not a branch, so the read isn't held back behind a comparison. A buffer holds one
+        // item at least, as the graphics library makes it.
+        if callee.name.starts_with("som::gpu::Buffer::clamped<") {
+            let ret = callee.ret;
+            let texts = (args.iter())
+                .map(|op| self.operand(t, op))
+                .collect::<Result<Vec<_>, _>>()?;
+            let [buffer, index] = &texts[..] else {
+                unreachable!("`clamped` takes the buffer and an index")
+            };
+            let words = t.words(ret).map_err(|no| self.no_gpu(no, None))?;
+            let index = format!("min({index}, arrayLength(&{buffer}) / {words}u - 1u)");
+            return (t.buffer_get(ret, buffer, &index)).map_err(|no| {
+                let what = msg![code("clamped(…)"), " gives a ", t.ty_part(ret)];
+                self.no_gpu(no, Some(what))
+            });
+        }
+        let on_gpu =|t: &mut Translator, ty: TypeId| -> Result<(), NoGpu> {
             let ty = match t.mir.types.get(ty) {
                 Ty::Ref { to, .. } => *to,
                 _ => ty,
@@ -1620,6 +1643,15 @@ fn wgsl_builtin(name: &str, args: &[String]) -> String {
         // Sampled at its full size: `textureSample` can't be inside a branch.
         ("textureSample", [texture, uv]) => {
             format!("textureSampleLevel({texture}, {SAMPLER}, {uv}, 0.0)")
+        }
+        // Its level and position kept within the texture, the GPU's own bounds checks being off:
+        // past an edge, the texel at it.
+        ("textureLoad", [texture, at, lod]) => {
+            let lod = format!("clamp({lod}, 0, i32(textureNumLevels({texture})) - 1)");
+            let size = format!("vec2<i32>(textureDimensions({texture}, {lod}))");
+            format!(
+                "textureLoad({texture}, clamp(vec2<i32>({at}[0], {at}[1]), vec2<i32>(0), {size} - 1), {lod})"
+            )
         }
         ("textureDimensions", [texture, lod]) => {
             format!("vec2<i32>(textureDimensions({texture}, {lod}))")

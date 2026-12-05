@@ -21,7 +21,7 @@ fn moved(p: Particle, world: &World) -> Particle {
 fn main() -> i32 {
     let world = World { gravity: vec2(0.0, -9.8), dt: 0.5 };
     let particles: gpu::Buffer<Particle> = gpu::Buffer { id: 1, len: 64 };
-    let step = (i: usize) => moved(particles.get(i), &world);
+    let step = (i: usize) => if i < particles.len { moved(particles.get(i), &world) } else { Particle { pos: vec2(0.0), vel: vec2(0.0), age: 0.0 } };
     let source = gpu::kernel(&step);
     if source.len == 0 { return 1; }
 

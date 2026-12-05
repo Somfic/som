@@ -1037,16 +1037,17 @@ impl Traced {
         @if GPU_SUPPORTS_RAY_QUERIES {
             let met = .accelerated.nearest(ray.origin, ray.dir, ray.near, ray.far);
             if !met.hit { return none }
-            let instance = .placed.get(met.instance as usize);
+            let instance = self.instance(met.instance) else return none;
             // Out of the triangle's own corners: quicker than the GPU giving them, on an RTX.
-            let corners = .triangles.get((instance.first + met.triangle) as usize);
+            let corners = self.triangle(instance.first + met.triangle) else return none;
             let normal = into_world(instance.inverse, (corners.b - corners.a).cross(corners.c - corners.a));
             if instance.merged == 0 {
                 return Hit { t: met.t, placed: met.instance, tag: instance.tag, triangle: met.triangle, weights: met.weights, front: met.front, normal };
             }
             // One of the meshes merged: which, and where it's placed.
-            let p = .parts.get(.parts.get((instance.merged + met.triangle) as usize) as usize);
-            let part = .placed.get(p as usize);
+            let k = self.part(instance.merged + met.triangle) else return none;
+            let p = self.part(k) else return none;
+            let part = self.instance(p) else return none;
             return Hit { t: met.t, placed: p, tag: part.tag, triangle: instance.first + met.triangle - part.first, weights: met.weights, front: met.front, normal };
         } else {
             return trace(self, ray);
@@ -1100,15 +1101,17 @@ impl Layout for Packed {
     }
 }
 
+// Each read kept within its buffer: the places come out of the buffers, so they can't be
+// proven within them, and a `clamped` read is far quicker than one checked first.
 impl Nodes for Traced {
-    fn node(&self, i: u32) -> Node? = .nodes.get(i as usize);
-    fn item(&self, i: u32) -> u32? = .order.get(i as usize);
+    fn node(&self, i: u32) -> Node? = .nodes.clamped(i as usize);
+    fn item(&self, i: u32) -> u32? = .order.clamped(i as usize);
 }
 
 impl Layout for Traced {
-    fn instance(&self, i: u32) -> Instance? = .placed.get(i as usize);
-    fn triangle(&self, i: u32) -> Triangle? = .triangles.get(i as usize);
-    fn part(&self, i: u32) -> u32? = .parts.get(i as usize);
+    fn instance(&self, i: u32) -> Instance? = .placed.clamped(i as usize);
+    fn triangle(&self, i: u32) -> Triangle? = .triangles.clamped(i as usize);
+    fn part(&self, i: u32) -> u32? = .parts.clamped(i as usize);
 }
 
 /// The nearest triangle `ray` meets in a laid out scene: the scene's tree finds the placed

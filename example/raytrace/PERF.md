@@ -165,6 +165,40 @@ Then, on the same kernel and GPU:
 - **`Hit.normal`:** the hit triangle's normal in the world, given by `trace`, worked out of the
   triangle's corners. The examples no longer read the triangle themselves. It costs the same.
 
+## Bounds checks: proven by som, not added by wgpu (2026-12-05)
+
+Every buffer is `array<u32>` in WGSL, an item read a word at a time: a node of the trees is 8
+reads. wgpu checked each one (naga clamps every index), which also kept Metal from putting
+the reads together. Sponza on the Mac, a frame, walking the trees:
+
+| wgpu's checks                                 | frame    |
+|-----------------------------------------------|----------|
+| all (before)                                  | 99 ms    |
+| loop bounding alone                           | 81.5 ms  |
+| none                                          | 69 ms    |
+| loop bounding alone, and an `if` before each read the walk can't prove | 105.5 ms |
+| loop bounding alone, and those reads `clamped` (kept)    | 84.3 ms  |
+
+So wgpu now checks nothing but loops (`KEPT_CHECKS`), on every native shader, and som keeps
+reads within their buffers itself:
+
+- `Buffer::get(i)`, and the `Atomic` and `Shared` methods, `@require` their index within
+  them: proven, they cost nothing, as a kernel's loop over `0..buffer.len` is. Otherwise the
+  program checks first, as with a `List`.
+- `Buffer::clamped(i)` reads any index, past the end the last item, with a `min`, for one
+  that can't be proven, such as a node's child read out of the nodes. A check and a branch
+  before each such read cost more than wgpu's checks did (105.5 ms): the read waits for the
+  branch. The graphics library makes each buffer one item long at least, so it's in bounds.
+- `Image::get` and `textureLoad` keep the position within the image or texture, as
+  `Image::sample` always did. A kernel's own item is already only read and written below its
+  buffer's length.
+
+The trees' walk reads its nodes, items, placed meshes, triangles and parts `clamped`: 99 →
+84.3 ms on the Mac, 3 ms off reading them unchecked. On the RTX nothing changes: Sponza's
+camera rays 3.34 ms walking the trees and 0.24 ms with ray queries, raytrace 1.25 ms (1.23
+before, the same day). Loop bounding, 12 ms more on the Mac, stays: without it a loop that
+never ends is undefined, and the GPU's compiler may do anything with it.
+
 ## Tried and dropped
 
 - **Getting the screen's texture late, so the GPU traces while the CPU waits for it**
@@ -176,6 +210,14 @@ Then, on the same kernel and GPU:
   2.9 ms. An empty frame is 2.7–3.0 ms, one cheap shader 2.7 ms. Asking for 3 or 4 frames in
   flight (`desiredMaximumFrameLatency`) changed nothing either. So on niri the RTX has about
   4 ms of GPU time a frame to fill before the frame gets any longer.
+
+- **Both children's boxes in each node** (2026-12-05): the binary tree's branches as 64-byte
+  nodes holding their two children's boxes (Aila and Laine's layout), leaves no longer nodes
+  of their own, so a branch is one read and a leaf is tested where it's met. With wgpu's
+  bounds checks on, the Mac's Sponza went 99 → 92.7 ms, but only as it read fewer checked
+  words: with them off, binary 69 ms, these 74. A two-pass loop over the children cost far
+  more (140 ms) than two copies of the leaf test, and so did testing the leaves in any order
+  but the nearer first.
 
 - **Four-wide trees** (2026-12-05): the binary tree, once built, collapsed into nodes of four
   children each (two levels, then splitting the biggest branch to fill free slots). The walk

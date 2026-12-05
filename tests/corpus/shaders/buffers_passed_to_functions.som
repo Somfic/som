@@ -4,10 +4,11 @@
 /// one, so the function has a copy of its own for each that reads it where it's bound.
 use som::gpu;
 
-fn first(cells: &gpu::Buffer<i32>) -> i32 = cells.get(0);
+fn first(cells: &gpu::Buffer<i32>) -> i32 = if 0 < cells.len { cells.get(0) } else { 0 };
 
 fn count_into(bins: &gpu::Atomic<u32>, value: i32) {
-    bins.add((value % 4) as usize, 1);
+    let bin = (value % 4) as usize;
+    if bin < bins.len { bins.add(bin, 1); }
 }
 
 fn main() -> i32 {
@@ -15,7 +16,7 @@ fn main() -> i32 {
     let bins: gpu::Atomic<u32> = gpu::Atomic { id: 2, len: 4 };
     let step = (i: usize) => first(&cells) + i as i32;
     let source = gpu::kernel(&step);
-    let tally = (i: usize) => count_into(&bins, cells.get(i));
+    let tally = (i: usize) => { if i < cells.len { count_into(&bins, cells.get(i)); } };
     let counting = gpu::kernel(&tally);
     if !source.contains(&"buf_cells") || !counting.contains(&"atomicAdd(&") {
         return 1;

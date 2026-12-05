@@ -11,7 +11,9 @@ fn main() -> i32 {
         let tile: gpu::Shared<f32, 64> = gpu::shared();
         let mut total = 0.0;
         for round in 0..rounds {
-            tile.set(gpu::lane(), input.get(round as usize * 64 + gpu::lane()));
+            let lane = gpu::lane();
+            let at = round as usize * 64 + lane;
+            tile.set(lane, if at < input.len { input.get(at) } else { 0.0 });
             gpu::barrier();
             if tile.get(0) > total {
                 total = tile.get(0);

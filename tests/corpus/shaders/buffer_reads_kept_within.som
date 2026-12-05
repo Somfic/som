@@ -1,0 +1,19 @@
+// expect: exit 0
+
+/// A buffer's `get` needs its index proven within it, so it reads as it is; `clamped` takes any
+/// index and keeps it within the buffer with a `min`, not a branch, for one read out of another
+/// buffer. The GPU's own bounds checks are off, so nothing else keeps them there.
+use som::gpu;
+
+fn main() -> i32 {
+    let next: gpu::Buffer<u32> = gpu::Buffer { id: 1, len: 64 };
+    let values: gpu::Buffer<f32> = gpu::Buffer { id: 2, len: 64 };
+    let follow = (i: usize) => {
+        let at = if i < next.len { next.get(i) } else { 0 };
+        values.clamped(at as usize)
+    };
+    let source = gpu::kernel(&follow);
+    if !source.contains(&"som_load_buf_values(min(") { return 1; }
+    if !source.contains(&"arrayLength(&buf_values) / 1u - 1u)") { return 2; }
+    0
+}

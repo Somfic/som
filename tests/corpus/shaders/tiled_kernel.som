@@ -13,7 +13,7 @@ impl Copy for Mass {}
 fn main() -> i32 {
     let bodies: gpu::Buffer<Body> = gpu::Buffer { id: 1, len: 64 };
     let pull = (i: usize) => {
-        let me = bodies.get(i);
+        let me = if i < bodies.len { bodies.get(i) } else { Body { pos: vec2(0.0), vel: vec2(0.0), mass: 0.0 } };
         let mass = (b: Body) => Mass { at: b.pos, mass: b.mass };
         gpu::tiled(&bodies, mass, vec2(0.0), (sum: Vec2, j: usize, other: Mass) => sum + (other.at - me.pos) * other.mass)
     };
