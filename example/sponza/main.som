@@ -52,6 +52,8 @@ use extern "cui" from "cui/cui.h"
 /// A scene to look at.
 struct Scene {
     name: string,
+    /// What it is listed under in the panel.
+    group: string,
     /// Its OBJ or glTF, below `model/`.
     file: string,
     camera: scene::Camera,
@@ -72,7 +74,8 @@ struct Scene {
 /// across, standing round the origin facing +z, looked at from `distance` in front of `at`.
 fn pbr_test(name: string, file: string, at: Vec3, distance: f32) -> Scene {
     Scene {
-        name: string::from("pbr: ") + name,
+        name,
+        group: string::from("PBR"),
         file: string::from("pbrtest/") + file + ".glb",
         camera: scene::Camera::looking(at + vec3(0.0, 0.0, distance), at).range(distance * 0.01, distance * 40.0),
         sun: vec3(0.3, 1.0, 0.6),
@@ -88,7 +91,8 @@ fn pbr_test(name: string, file: string, at: Vec3, distance: f32) -> Scene {
 fn uv_test(name: string, file: string, eye: Vec3, at: Vec3) -> Scene {
     let distance = (at - eye).length
     Scene {
-        name: string::from("uv: ") + name,
+        name,
+        group: string::from("Textures"),
         file: string::from("uvtest/") + file + ".glb",
         camera: scene::Camera::looking(eye, at).range(distance * 0.01, distance * 40.0),
         sun: vec3(0.3, 1.0, 0.6),
@@ -104,6 +108,7 @@ fn lit_test(name: string, file: string, at: Vec3, eye: Vec3) -> Scene {
     let distance = (at - eye).length
     Scene {
         name: name,
+        group: string::from("Lights"),
         file: string::from("lights/") + file + ".glb",
         camera: scene::Camera::looking(eye, at).range(distance * 0.01, distance * 40.0),
         sun: vec3(0.3, 1.0, 0.6),
@@ -121,6 +126,7 @@ fn scenes() -> List<Scene> {
     // middle and a little up, at the arches and the open roof. The sun comes in through that.
     all.push(Scene {
         name: string::from("sponza"),
+        group: string::from("Levels"),
         file: string::from("sponza.obj"),
         camera: scene::Camera::looking(vec3(-1100.0, 180.0, -40.0), vec3(1200.0, 450.0, -40.0)),
         sun: vec3(0.3, 1.0, 0.15),
@@ -141,6 +147,7 @@ fn scenes() -> List<Scene> {
     panes.push(string::from("staklo_zuto"))
     all.push(Scene {
         name: string::from("sibenik"),
+        group: string::from("Levels"),
         file: string::from("sibenik/sibenik.obj"),
         camera: scene::Camera::looking(vec3(-1.0, -13.5, 0.0), vec3(-20.0, -4.0, 0.0)).range(0.05, 200.0),
         sun: vec3(0.15, 0.7, 0.7),
@@ -153,6 +160,7 @@ fn scenes() -> List<Scene> {
     // near its west end down the middle and a little up.
     all.push(Scene {
         name: string::from("sponza (glTF)"),
+        group: string::from("Levels"),
         file: string::from("khronos/Sponza.gltf"),
         camera: scene::Camera::looking(vec3(-9.0, 1.5, 0.0), vec3(9.0, 3.0, 0.0)).range(0.01, 200.0),
         sun: vec3(0.3, 1.0, 0.15),
@@ -180,13 +188,13 @@ fn scenes() -> List<Scene> {
     all.push(pbr_test(string::from("specular"), string::from("CompareSpecular"), vec3(0.0, 0.0, 0.0), 1.5))
     all.push(pbr_test(string::from("transmission"), string::from("CompareTransmission"), vec3(0.0, 0.0, 0.0), 1.9))
     all.push(pbr_test(string::from("volume"), string::from("CompareVolume"), vec3(0.0, 0.0, 0.0), 1.9))
+    all.push(pbr_test(string::from("scatter"), string::from("ScatterTest"), vec3(1.46, -1.57, 0.0), 5.5))
     all.push(uv_test(string::from("second coordinates"), string::from("MultiUVTest"), vec3(3.2, 2.4, 3.6), vec3(0.0, 0.0, 0.0)))
     all.push(uv_test(string::from("vertex colours"), string::from("VertexColorTest"), vec3(0.0, -1.3, 3.2), vec3(0.0, 0.0, 0.0)))
-    // The lights a glTF carries (`KHR_lights_punctual`): only the real-time renderer draws by them so far.
-    all.push(lit_test(string::from("lights: lamp"), string::from("LightsPunctualLamp"), vec3(0.0, 0.5, 0.0), vec3(0.0, 0.7, 3.2)))
-    all.push(lit_test(string::from("lights: directional"), string::from("DirectionalLight"), vec3(0.0, 0.0, 0.0), vec3(0.0, 0.6, 2.4)))
     all.push(uv_test(string::from("coordinates"), string::from("TextureCoordinateTest"), vec3(0.0, 0.0, 4.4), vec3(0.0, 0.0, 0.0)))
-    all.push(pbr_test(string::from("scatter"), string::from("ScatterTest"), vec3(1.46, -1.57, 0.0), 5.5))
+    // The lights a glTF carries (`KHR_lights_punctual`): only the real-time renderer draws by them so far.
+    all.push(lit_test(string::from("lamp"), string::from("LightsPunctualLamp"), vec3(0.0, 0.5, 0.0), vec3(0.0, 0.7, 3.2)))
+    all.push(lit_test(string::from("directional"), string::from("DirectionalLight"), vec3(0.0, 0.0, 0.0), vec3(0.0, 0.6, 2.4)))
     all
 }
 
@@ -333,20 +341,53 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
     speed.lower_is_better = true
     cui_metric_ex(ctx, label.c_str, value.c_str, &speed)
 
-    // Which scene: Tab goes to the next, and typing in the list finds one.
+    // Which scene: Tab goes to the next. They are listed in groups: the first list picks a group, and
+    // goes to its first scene, the second a scene of the group shown, where typing finds one.
+    let mut group_names: [cstr; 16] = zeroed()
+    let mut group_first: [usize; 16] = zeroed()
+    let mut groups: usize = 0
+    let mut group_of: List<usize> = List::empty()
+    for i in 0..all.len {
+        let scene = all.get(i) else continue
+        let mut found = groups
+        for g in 0..group_first.len {
+            if g >= groups { break }
+            let first = all.get(group_first[g]) else continue
+            if first.group == scene.group { found = g }
+        }
+        if found == groups && groups < 16 {
+            group_names[groups] = scene.group.c_str
+            group_first[groups] = i
+            groups += 1
+        }
+        group_of.push(found)
+    }
+    let shown_group = group_of.get(shown_scene) else &0
+    let mut group_at = *shown_group as i32
+    let pick_group: CuiSelectOpts = zeroed()
+    if cui_select_ex(ctx, "group", &group_names[0] as *, groups as i32, &mut group_at, &pick_group) {
+        let pick = group_at as usize
+        if pick < group_first.len { asked.scene = group_first[pick] }
+    }
     let mut names: [cstr; 32] = zeroed()
+    let mut places: [usize; 32] = zeroed()
     let mut count: usize = 0
-    for scene in all {
-        if count < 32 {
+    let mut scene_at: i32 = 0
+    for i in 0..all.len {
+        let scene = all.get(i) else continue
+        let its_group = group_of.get(i) else continue
+        if *its_group == *shown_group && count < 32 {
             names[count] = scene.name.c_str
+            places[count] = i
+            if i == shown_scene { scene_at = count as i32 }
             count += 1
         }
     }
-    let mut scene_at = shown_scene as i32
     let mut choose: CuiSelectOpts = zeroed()
     choose.searchable = true
     if cui_select_ex(ctx, "scene", &names[0] as *, count as i32, &mut scene_at, &choose) {
-        asked.scene = scene_at as usize
+        let pick = scene_at as usize
+        if pick < places.len { asked.scene = places[pick] }
     }
 
     let real: CuiCheckOpts = zeroed()
