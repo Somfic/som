@@ -251,3 +251,49 @@ fn dispersion_spreads_the_bend_over_the_colours() {
     // Red bends least, so it goes furthest across; blue most.
     assert(across[0] > across[1] && across[1] > across[2], "{across[0]} {across[1]} {across[2]}")
 }
+
+@test
+fn a_stretched_highlight_is_wider_along_its_way_than_across() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(0.0, 1.0, 0.0)
+    let mut p = Params::plain(linear(0.05, 0.05, 0.05), 1.0, 0.5)
+    p.anisotropy = 1.0
+    let brdf = Brdf::new(p).with_tangent(vec3(1.0, 0.0, 0.0))
+    // The half vector tipped the same way off the normal, along the stretch and across it: light
+    // from twice as far round.
+    let along = vec3(0.3, 1.0, 0.0).normalized
+    let along_l = vec3(2.0 * along.x * along.dot(v) - v.x, 2.0 * along.y * along.dot(v) - v.y, 0.0).normalized
+    let across = vec3(0.0, 1.0, 0.3).normalized
+    let across_l = vec3(0.0, 2.0 * across.y * across.dot(v) - v.y, 2.0 * across.z * across.dot(v)).normalized
+    let a = brdf.lit_by(n, v, along_l).shine.r
+    let b = brdf.lit_by(n, v, across_l).shine.r
+    assert(a > b * 1.5, "along {a}, across {b}")
+}
+
+@test
+fn a_way_with_no_strength_is_the_same_as_none() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(0.2, 1.0, 0.1).normalized
+    let l = vec3(-0.3, 1.0, 0.2).normalized
+    let p = Params::plain(white(), 1.0, 0.4)
+    let plain = Brdf::new(p).lit_by(n, v, l).shine.r
+    let given = Brdf::new(p).with_tangent(vec3(1.0, 0.0, 0.0)).lit_by(n, v, l).shine.r
+    assert(near(plain, given, 0.0001), "plain {plain}, given a way {given}")
+}
+
+@test
+fn no_stretched_path_keeps_more_light_than_it_had() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(0.3, 1.0, 0.2).normalized
+    let mut p = Params::plain(white(), 1.0, 0.4)
+    p.anisotropy = 0.8
+    let brdf = Brdf::new(p).with_tangent(vec3(0.6, 0.0, 0.8))
+    let mut rng = Random::new(8)
+    let mut total = 0.0
+    for _ in 0..4000 {
+        let next = brdf.sample(n, v, -1, &mut rng)
+        assert(n.dot(next.dir) > 0.0 || next.weight.r == 0.0, "into the surface")
+        total += next.weight.r
+    }
+    assert(total / 4000.0 < 1.1, "kept {total / 4000.0}")
+}

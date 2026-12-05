@@ -24,7 +24,9 @@
 //! colour, or, if it's a solid (`volume_thickness` over 0), refracted into it, to be attenuated by
 //! what it's made of as the path goes on inside (the caller's to track) and to leave by `interface`,
 //! where the light that can't leave is reflected. A `dispersion` spreads the `ior` over red, green
-//! and blue: a path that refracts picks one, and weighs three times as much.
+//! and blue: a path that refracts picks one, and weighs three times as much. Anisotropy stretches the
+//! shine's highlight along a direction the caller gives (`with_tangent`), as brushed metal does:
+//! the width of the lobe along it is wider than across.
 
 /// The least width the lobe has: a mirror has none, and a lobe of none can't be sampled.
 @const LEAST_ALPHA: f32 = 0.002
@@ -76,6 +78,9 @@ pub struct Params {
     pub attenuation_distance: f32,
     /// How far the `ior` is spread over the colours: 0 for none, 1 about like crown glass.
     pub dispersion: f32,
+    /// How much the shine is stretched along a direction, 0 to 1, which only a `Brdf` given one
+    /// (`with_tangent`) uses.
+    pub anisotropy: f32,
 }
 
 impl Copy for Params {}
@@ -105,6 +110,7 @@ impl Params {
             attenuation_color: linear(1.0, 1.0, 1.0),
             attenuation_distance: 1000000000000000000000000000000.0,
             dispersion: 0.0,
+            anisotropy: 0.0,
         }
     }
 }
@@ -172,6 +178,9 @@ pub struct Brdf {
     pub solid: bool,
     pub ior: f32,
     pub dispersion: f32,
+    /// How much the lobe is stretched, and along which way (a length of 0 for none given).
+    pub aniso: f32,
+    pub tangent: Vec3,
 }
 
 impl Copy for Bounce {}
@@ -195,6 +204,8 @@ impl Brdf {
             solid: p.volume_thickness > 0.0,
             ior: p.ior.max(1.0),
             dispersion: p.dispersion.max(0.0),
+            aniso: p.anisotropy.clamp(0.0, 1.0),
+            tangent: vec3(0.0, 0.0, 0.0),
             f0: dielectric * (1.0 - metal) + p.albedo * metal,
             f90: p.specular * (1.0 - metal) + metal,
             alpha: (rough * rough).max(LEAST_ALPHA),
@@ -206,6 +217,29 @@ impl Brdf {
             film_ior: p.film_ior.max(1.0),
             film_thickness: (p.film_thickness_least + (p.film_thickness_most - p.film_thickness_least) * p.film_thickness_at.clamp(0.0, 1.0)).max(0.0),
         }
+    }
+
+    /// The same surface with the way its highlight stretches along given: `tangent`, which need not
+    /// be square to the normal it's used with, or a length of 1.
+    pub fn with_tangent(&self, tangent: Vec3) -> Brdf {
+        let mut brdf = *self
+        brdf.tangent = tangent
+        brdf
+    }
+
+    /// Whether the highlight is stretched: it has a way and some strength.
+    fn stretched(&self) -> bool = .aniso > 0.0 && .tangent.dot(.tangent) > 0.0001;
+
+    /// How wide the lobe is along its way to stretch (the first) and across it (the second).
+    fn alphas(&self) -> Vec2 {
+        if .stretched() { vec2(.alpha + (1.0 - .alpha) * .aniso * .aniso, .alpha) } else { vec2(.alpha, .alpha) }
+    }
+
+    /// The way of the stretch made square to `n`, a length of 1.
+    fn along(&self, n: Vec3) -> Vec3 {
+        let t = .tangent - n * n.dot(.tangent)
+        let length = t.length
+        if length > 0.00001 { t / length } else { any_tangent(n) }
     }
 
     /// How much of each colour of the light that reaches a surface at `cos` to its normal is
@@ -238,7 +272,8 @@ impl Brdf {
         let nh = n.dot(h).max(0.0)
         // What lies under the coat and the sheen is what they leave of it.
         let under = .covered(cos_v) * .unsheened()
-        let base = f * (lobe(nh, cos_l, cos_v, .alpha) * under)
+        let spread = if .stretched() { .stretched_lobe(n, v, l, h, cos_l, cos_v, nh) } else { lobe(nh, cos_l, cos_v, .alpha) }
+        let base = f * (spread * under)
         let matte = (.matte * (linear(1.0, 1.0, 1.0) - f)) * (cos_l * under)
         let mut shine = base
         if .coat > 0.0 {
@@ -253,6 +288,22 @@ impl Brdf {
             shine += .sheen * (d * visible * cos_l * f32::PI)
         }
         Lit { matte, shine }
+    }
+
+    /// `lobe` for a highlight stretched along `along`: Heitz's anisotropic GGX, with `l`, `v` and
+    /// the facet `h` taken across and along it.
+    fn stretched_lobe(&self, n: Vec3, v: Vec3, l: Vec3, h: Vec3, cos_l: f32, cos_v: f32, nh: f32) -> f32 {
+        let t = .along(n)
+        let b = n.cross(t)
+        let a = .alphas()
+        let th = t.dot(h) / a.x
+        let bh = b.dot(h) / a.y
+        let spread = th * th + bh * bh + nh * nh
+        let d = 1.0 / (f32::PI * a.x * a.y * spread * spread)
+        let lv = vec3(a.x * t.dot(v), a.y * b.dot(v), cos_v)
+        let ll = vec3(a.x * t.dot(l), a.y * b.dot(l), cos_l)
+        let hidden = cos_l * lv.length + cos_v * ll.length
+        d * 0.5 / hidden * f32::PI * cos_l
     }
 
     /// A way for a path to go on from a surface facing `n` that it was seen from `v` (both
@@ -289,13 +340,16 @@ impl Brdf {
             let dir = (n + rng.direction()).normalized
             return Bounce { dir, weight: kept, shine: false, through: false, enters: false, channel }
         }
-        let h = facet(n, v, .alpha, rng)
+        let t = if .stretched() { .along(n) } else { any_tangent(n) }
+        let b = n.cross(t)
+        let a = .alphas()
+        let h = facet_in(n, t, b, v, a.x, a.y, rng)
         let dir = h * (2.0 * v.dot(h)) - v
         let cos_l = n.dot(dir)
         if cos_l <= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: false, enters: false, channel } }
-        let a2 = .alpha * .alpha
         let f = .fresnel(v.dot(h).max(0.0))
-        Bounce { dir, weight: f * (smith(cos_l, a2) * under / (shines * rest)), shine: true, through: false, enters: false, channel }
+        let hidden = 2.0 / (1.0 + (1.0 + (a.x * a.x * t.dot(dir) * t.dot(dir) + a.y * a.y * b.dot(dir) * b.dot(dir)) / (cos_l * cos_l)).sqrt())
+        Bounce { dir, weight: f * (hidden * under / (shines * rest)), shine: true, through: false, enters: false, channel }
     }
 
     /// What `ior` is for `channel` (-1 for none): spread about it by the dispersion.
@@ -370,14 +424,24 @@ fn dielectric_fresnel(cos_i: f32, eta: f32) -> f32 {
 /// A facet's normal, picked from those of a surface facing `n` of width `alpha` that face `v`: what
 /// light reflects off, to leave in the direction a path goes.
 fn facet(n: Vec3, v: Vec3, alpha: f32, rng: &mut Random) -> Vec3 {
-    let cos_v = n.dot(v)
+    let tangent = any_tangent(n)
+    facet_in(n, tangent, n.cross(tangent), v, alpha, alpha, rng)
+}
+
+/// Some way across `n`, a length of 1.
+fn any_tangent(n: Vec3) -> Vec3 {
     let sign = if n.z >= 0.0 { 1.0 } else { -1.0 }
     let a = -1.0 / (sign + n.z)
     let b = n.x * n.y * a
-    let tangent = vec3(1.0 + sign * n.x * n.x * a, sign * b, -sign * n.x)
-    let bitangent = vec3(b, sign + n.y * n.y * a, -n.y)
+    vec3(1.0 + sign * n.x * n.x * a, sign * b, -sign * n.x)
+}
+
+/// `facet` for a lobe of widths `alpha_x` along `tangent` and `alpha_y` along `bitangent`, which with
+/// `n` make a frame.
+fn facet_in(n: Vec3, tangent: Vec3, bitangent: Vec3, v: Vec3, alpha_x: f32, alpha_y: f32, rng: &mut Random) -> Vec3 {
+    let cos_v = n.dot(v)
     let local = vec3(v.dot(tangent), v.dot(bitangent), cos_v)
-    let stretched = vec3(alpha * local.x, alpha * local.y, local.z).normalized
+    let stretched = vec3(alpha_x * local.x, alpha_y * local.y, local.z).normalized
     let across = stretched.x * stretched.x + stretched.y * stretched.y
     let t1 = if across > 0.0 { vec3(-stretched.y, stretched.x, 0.0) / across.sqrt() } else { vec3(1.0, 0.0, 0.0) }
     let t2 = stretched.cross(t1)
@@ -388,7 +452,7 @@ fn facet(n: Vec3, v: Vec3, alpha: f32, rng: &mut Random) -> Vec3 {
     let p2 = (1.0 - s) * (1.0 - p1 * p1).max(0.0).sqrt() + s * radius * angle.sin()
     let up = (1.0 - p1 * p1 - p2 * p2).max(0.0).sqrt()
     let picked = t1 * p1 + t2 * p2 + stretched * up
-    let half = vec3(alpha * picked.x, alpha * picked.y, picked.z.max(0.0)).normalized
+    let half = vec3(alpha_x * picked.x, alpha_y * picked.y, picked.z.max(0.0)).normalized
     tangent * half.x + bitangent * half.y + n * half.z
 }
 

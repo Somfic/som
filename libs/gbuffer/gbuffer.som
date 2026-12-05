@@ -114,7 +114,8 @@ pub struct Surface {
     /// `sheen_roughness_amount`; `specular_tint` and `film_amount`; `sheen_tint` and
     /// `film_thickness_amount`.
     pub second: Vec4i,
-    /// More still, two words, and the first has room: `transmission_amount`.
+    /// More still, two words: `transmission_amount` and `anisotropy_amount`; and
+    /// `anisotropy_direction`.
     pub third: Vec2i,
 }
 
@@ -174,6 +175,14 @@ impl Surface {
     /// How much of the material's `transmission` its picture leaves here.
     pub fn transmission_amount(&self) -> f32 = (.third.x as u32 & 255) as f32 / 255.0;
 
+    /// How stretched the highlight is here, 0 to 1: the material's strength with its picture's say
+    /// in it, which is all of it, not a share.
+    pub fn anisotropy_amount(&self) -> f32 = ((.third.x as u32 >> 8) & 255) as f32 / 255.0;
+
+    /// The way it's stretched, in the world, a length of 1: only worth reading where there's some
+    /// `anisotropy_amount`.
+    pub fn anisotropy_direction(&self) -> Vec3 = unpack_normal(.third.y as u32);
+
     /// What the surface here is made of: `base`, the factors of its material, with this pixel's
     /// colour, metal and roughness, and its pictures' share of the rest.
     pub fn params(&self, base: pbr::Params) -> pbr::Params {
@@ -200,6 +209,7 @@ impl Surface {
             attenuation_color: base.attenuation_color,
             attenuation_distance: base.attenuation_distance,
             dispersion: base.dispersion,
+            anisotropy: .anisotropy_amount(),
         }
     }
 
@@ -363,6 +373,12 @@ struct Draw {
     pub film: gpu::Texture,
     pub film_thickness: gpu::Texture,
     pub transmission: gpu::Texture,
+    /// The picture of the anisotropy, if `aniso_textured` is 1: its red and green the way across,
+    /// its blue a share of the strength; else the way is the rotation's.
+    pub anisotropy: gpu::Texture,
+    pub aniso_strength: f32,
+    pub aniso_rotation: f32,
+    pub aniso_textured: f32,
 }
 
 /// What the vertex shader passes to the fragment shader, blended between a triangle's corners.
@@ -418,8 +434,21 @@ fn surface(p: Passed, draw: &Draw) -> Surface {
     let film = draw.film.sample_smooth(uv)
     let film_thickness = draw.film_thickness.sample_smooth(uv)
     let transmission = draw.transmission.sample_smooth(uv)
+    let anisotropy = draw.anisotropy.sample_smooth(uv)
     // Where the mask says the surface isn't there, nothing is drawn.
     if mask.r < 0.5 { gpu::discard() }
+    // Which way the highlight stretches: the rotation about the normal, from the way across the
+    // picture towards up it, or a picture of it.
+    let frame = frame_of(&p)
+    let mut across_way = vec2(draw.aniso_rotation.cos(), draw.aniso_rotation.sin())
+    let mut stretch_strength = draw.aniso_strength
+    if draw.aniso_textured > 0.5 {
+        let say = vec2(anisotropy.r * 2.0 - 1.0, anisotropy.g * 2.0 - 1.0)
+        across_way = vec2(say.x * draw.aniso_rotation.cos() - say.y * draw.aniso_rotation.sin(), say.x * draw.aniso_rotation.sin() + say.y * draw.aniso_rotation.cos())
+        stretch_strength = draw.aniso_strength * anisotropy.b
+    }
+    let way = frame.t * across_way.x - frame.b * across_way.y
+    let stretch_direction = if way.length > 0.00001 { way.normalized } else { frame.t }
     let occlusion = 1.0 + draw.occlusion * (occluded.r - 1.0)
     let glow = glowing.rgb.to_linear() * draw.glows
     Surface {
@@ -438,8 +467,24 @@ fn surface(p: Passed, draw: &Draw) -> Surface {
             pack_rgb8(specular_colour.rgb.to_linear() as Vec3) | (byte(film.r) << 24),
             pack_rgb8(sheen_colour.rgb.to_linear() as Vec3) | (byte(film_thickness.g) << 24),
         ),
-        third: Vector::new([byte(transmission.r) as i32, 0]),
+        third: Vector::new([(byte(transmission.r) | (byte(stretch_strength) << 8)) as i32, pack_normal(stretch_direction) as i32]),
     }
+}
+
+/// The way across a picture and the way down it, at a pixel: each a length of 1, and square to the
+/// normal and each other.
+struct Frame {
+    pub t: Vec3,
+    pub b: Vec3,
+}
+
+/// `p`'s picture's frame.
+fn frame_of(p: &Passed) -> Frame {
+    let n = p.normal.normalized
+    let tangent = p.tangent - n * n.dot(p.tangent)
+    let length = tangent.length
+    let t = if length > 0.00001 { tangent / length } else { p.tangent }
+    Frame { t, b: n.cross(t) * p.handed }
 }
 
 /// The normal at a pixel once the material's bumps have bent it. The way across the picture is
@@ -448,10 +493,9 @@ fn surface(p: Passed, draw: &Draw) -> Surface {
 /// map is read as it says, its green up the picture, which is against the way down.
 fn bent(p: &Passed, draw: &Draw, here: Color<Translucent>, across: Color<Translucent>, down: Color<Translucent>) -> Vec3 {
     let n = p.normal.normalized
-    let tangent = p.tangent - n * n.dot(p.tangent)
-    let length = tangent.length
-    let t = if length > 0.00001 { tangent / length } else { p.tangent }
-    let b = n.cross(t) * p.handed
+    let frame = frame_of(p)
+    let t = frame.t
+    let b = frame.b
     let mut bent = n
     if draw.kind == 1.0 {
         let slope_across = (across.r - here.r) * draw.strength
@@ -507,6 +551,10 @@ struct Skin {
     pub occlusion: f32,
     pub glows: Color<ColorSpace::Linear>,
     pub layers: Layers,
+    /// The strength of the anisotropy and the rotation of its way, and whether its picture says it.
+    pub aniso_strength: f32,
+    pub aniso_rotation: f32,
+    pub aniso_textured: f32,
 }
 
 impl Copy for Skin {}
@@ -523,6 +571,7 @@ struct Layers {
     pub film: gpu::Texture,
     pub film_thickness: gpu::Texture,
     pub transmission: gpu::Texture,
+    pub anisotropy: gpu::Texture,
 }
 
 impl Copy for Layers {}
@@ -570,7 +619,11 @@ impl Skin {
                 film: white,
                 film_thickness: white,
                 transmission: white,
+                anisotropy: white,
             },
+            aniso_strength: 0.0,
+            aniso_rotation: 0.0,
+            aniso_textured: 0.0,
         }
     }
 }
@@ -710,6 +763,10 @@ fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<Corner, Draw>,
             film: skin.layers.film,
             film_thickness: skin.layers.film_thickness,
             transmission: skin.layers.transmission,
+            anisotropy: skin.layers.anisotropy,
+            aniso_strength: skin.aniso_strength,
+            aniso_rotation: skin.aniso_rotation,
+            aniso_textured: skin.aniso_textured,
         })
     }
 }
@@ -956,6 +1013,20 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             if distance { params.attenuation_distance = distance }
         }
         params.dispersion = material.dispersion
+        let stretched = material.anisotropy
+        if stretched {
+            params.anisotropy = stretched.strength
+            skin.aniso_strength = stretched.strength
+            skin.aniso_rotation = stretched.rotation
+            let reference = stretched.texture
+            if reference {
+                let got = kept_picture(gpu, &doc, &mut kept, reference.index)
+                if got {
+                    skin.layers.anisotropy = got.texture
+                    skin.aniso_textured = 1.0
+                }
+            }
+        }
         let film = material.iridescence
         if film {
             params.film = film.factor

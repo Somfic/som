@@ -142,7 +142,7 @@ fn scenes() -> List<Scene> {
     // map, the cut-outs and the shape; the rest are in the files and not drawn yet.
     all.push(pbr_test(string::from("alpha coverage"), string::from("CompareAlphaCoverage"), vec3(0.0, 0.13, 0.0), 1.9))
     all.push(pbr_test(string::from("ambient occlusion"), string::from("CompareAmbientOcclusion"), vec3(0.0, 0.065, 0.0), 0.52))
-    all.push(pbr_test(string::from("anisotropy"), string::from("CompareAnisotropy"), vec3(0.0, 0.5, 0.0), 1.4))
+    all.push(pbr_test(string::from("anisotropy"), string::from("CompareAnisotropy"), vec3(0.0, 0.5, 0.0), 1.9))
     all.push(pbr_test(string::from("base colour"), string::from("CompareBaseColor"), vec3(0.0, 0.0, 0.0), 2.0))
     all.push(pbr_test(string::from("clearcoat"), string::from("CompareClearcoat"), vec3(0.0, 0.0, 0.0), 2.0))
     all.push(pbr_test(string::from("dispersion"), string::from("CompareDispersion"), vec3(0.0, 0.0, 0.0), 1.9))
@@ -236,7 +236,8 @@ fn lit(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye: Vec
     }
     let point = g.position + normal * (0.0005 * away.length)
     let sun = sun_at.normalized
-    let brdf = pbr::Brdf::new(g.params(materials.clamped((g.part - 1) as usize).params))
+    let mut brdf = pbr::Brdf::new(g.params(materials.clamped((g.part - 1) as usize).params))
+    if g.anisotropy_amount() > 0.0 { brdf = brdf.with_tangent(g.anisotropy_direction()) }
     let facing = shading.dot(sun).max(0.0)
     let shadowed = facing > 0.0 && scene.blocked(ray::Ray::new(point, sun))
     let direct = if shadowed { linear(0.0, 0.0, 0.0) } else { brdf.lit_by(shading, -away.normalized, sun).total() }
@@ -362,6 +363,8 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
     let mut lift = bias + 0.0005 * away.length
     let mut params = g.params(materials.clamped((g.part - 1) as usize).params)
     let mut brdf = pbr::Brdf::new(params)
+    // Where it has one, the first surface's highlight is stretched along a way its pixel gives.
+    if g.anisotropy_amount() > 0.0 { brdf = brdf.with_tangent(g.anisotropy_direction()) }
     let mut to_eye = -away.normalized
     // How much of what's found further on reaches the eye.
     let mut through = linear(1.0, 1.0, 1.0)
