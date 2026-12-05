@@ -703,6 +703,109 @@ impl Texture {
     }
 }
 
+/// Pictures of one size one on another on the GPU, `layers` of them, each with `levels` mipmap
+/// levels: for what a shader picks among by number, the pictures of a material, the lights of a
+/// scene. Drawn to a layer at a time (`Material::draw_to_layer`) or filled with pictures. Which
+/// one it is, `id`, is the graphics library's.
+pub struct TextureArray {
+    pub id: u32,
+    pub width: i32,
+    pub height: i32,
+    pub layers: i32,
+    pub levels: i32,
+    /// Whether its pixels are 16-bit floats, which can be well over 1 (light), not bytes.
+    pub hdr: bool,
+}
+
+impl Copy for TextureArray {}
+
+impl TextureArray {
+    /// Layer `layer`'s colour at `uv`, each from 0 to 1 across it: the nearest pixel. Only on the
+    /// GPU.
+    pub fn sample(&self, uv: Vec2, layer: i32) -> Color<Translucent> {
+        @if GPU {
+            return wgsl::textureSampleArray(self, uv, layer) as Color<Translucent>;
+        } else {
+            @fail("a texture is only sampled on the GPU");
+        }
+    }
+
+    /// Layer `layer`'s colour at `uv`, smoothed as `Texture::sample_smooth` smooths: only in a
+    /// fragment shader, where every pixel of a triangle gets to it.
+    pub fn sample_smooth(&self, uv: Vec2, layer: i32) -> Color<Translucent> {
+        @if GPU {
+            return wgsl::textureSampleArraySmooth(self, uv, layer) as Color<Translucent>;
+        } else {
+            @fail("a texture is only sampled on the GPU");
+        }
+    }
+
+    /// Layer `layer`'s colour at `uv` at mipmap level `lod`, blended between the levels either side
+    /// of it: anywhere on the GPU.
+    pub fn sample_lod(&self, uv: Vec2, layer: i32, lod: f32) -> Color<Translucent> {
+        @if GPU {
+            return wgsl::textureSampleArrayLod(self, uv, layer, lod) as Color<Translucent>;
+        } else {
+            @fail("a texture is only sampled on the GPU");
+        }
+    }
+}
+
+impl From<&TextureArray> for Uniform {
+    fn from(value: &TextureArray) -> Uniform = Uniform::Layers(*value);
+}
+
+/// Six square pictures, `size` across, that are the sides of a cube, looked at from its middle
+/// along a direction: the light all round a place, a sky, a reflection. Each side has `levels`
+/// mipmap levels, from the picture to a pixel. Drawn to a face at a time
+/// (`Material::draw_to_face`). The sides are +x, -x, +y, -y, +z, -z, numbered from 0, as WebGPU has
+/// them. Which one it is, `id`, is the graphics library's.
+pub struct Cube {
+    pub id: u32,
+    pub size: i32,
+    pub levels: i32,
+    /// Whether its pixels are 16-bit floats, which can be well over 1 (light), not bytes.
+    pub hdr: bool,
+}
+
+impl Copy for Cube {}
+
+impl Cube {
+    /// The colour looking along `dir`, which needn't be a length of 1: the nearest pixel. Only on
+    /// the GPU.
+    pub fn sample(&self, dir: Vec3) -> Color<Translucent> {
+        @if GPU {
+            return wgsl::textureSampleCube(self, dir) as Color<Translucent>;
+        } else {
+            @fail("a cube is only sampled on the GPU");
+        }
+    }
+
+    /// The colour along `dir`, smoothed: blended between pixels and, in a fragment shader where
+    /// every pixel of a triangle gets to it, between mipmap levels.
+    pub fn sample_smooth(&self, dir: Vec3) -> Color<Translucent> {
+        @if GPU {
+            return wgsl::textureSampleCubeSmooth(self, dir) as Color<Translucent>;
+        } else {
+            @fail("a cube is only sampled on the GPU");
+        }
+    }
+
+    /// The colour along `dir` at mipmap level `lod`: 0 the whole picture, and each more a half as
+    /// far across, so a rougher reflection looks along a blurrier one. Anywhere on the GPU.
+    pub fn sample_lod(&self, dir: Vec3, lod: f32) -> Color<Translucent> {
+        @if GPU {
+            return wgsl::textureSampleCubeLod(self, dir, lod) as Color<Translucent>;
+        } else {
+            @fail("a cube is only sampled on the GPU");
+        }
+    }
+}
+
+impl From<&Cube> for Uniform {
+    fn from(value: &Cube) -> Uniform = Uniform::Cube(*value);
+}
+
 /// A depth picture on the GPU, drawn to by `Material::draw_depth` from a light's point of view, and
 /// compared against by a shader to tell what the light reaches: a shadow map. Of `layers` layers,
 /// one for each cascade or light. Which one it is, `id`, is the graphics library's.
@@ -756,6 +859,10 @@ pub enum Uniform {
     Texture(Texture),
     /// A `DepthMap`: bound as a texture is, with the sampler that compares.
     Depth(DepthMap),
+    /// A `TextureArray`: bound as a texture is, as one of layers.
+    Layers(TextureArray),
+    /// A `Cube`: bound as a texture is, as one with six sides.
+    Cube(Cube),
     /// An array of numbers or vectors, `[f32; 16]` or `[Vec4; 8]`, or a vector of `i32`s.
     Numbers(Numbers),
     /// A `Buffer`, by its `id`: bound as a texture is, on WebGPU.

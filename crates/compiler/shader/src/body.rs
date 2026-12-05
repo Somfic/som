@@ -1707,6 +1707,27 @@ fn wgsl_builtin(name: &str, args: &[String]) -> String {
         ("textureSampleLod", [texture, uv, lod]) => {
             format!("textureSampleLevel({texture}, {SAMPLER_SMOOTH}, {uv}, {lod})")
         }
+        // A layer of a texture of layers, as a texture is sampled: at its full size, smoothed (in a
+        // fragment shader), or at a level of its mipmaps.
+        ("textureSampleArray", [texture, uv, layer]) => {
+            format!("textureSampleLevel({texture}, {SAMPLER}, {uv}, {layer}, 0.0)")
+        }
+        ("textureSampleArraySmooth", [texture, uv, layer]) => {
+            format!("textureSample({texture}, {SAMPLER_SMOOTH}, {uv}, {layer})")
+        }
+        ("textureSampleArrayLod", [texture, uv, layer, lod]) => {
+            format!("textureSampleLevel({texture}, {SAMPLER_SMOOTH}, {uv}, {layer}, {lod})")
+        }
+        // A cube, looked at from its middle along a direction.
+        ("textureSampleCube", [texture, dir]) => {
+            format!("textureSampleLevel({texture}, {SAMPLER}, {dir}, 0.0)")
+        }
+        ("textureSampleCubeSmooth", [texture, dir]) => {
+            format!("textureSample({texture}, {SAMPLER_SMOOTH}, {dir})")
+        }
+        ("textureSampleCubeLod", [texture, dir, lod]) => {
+            format!("textureSampleLevel({texture}, {SAMPLER_SMOOTH}, {dir}, {lod})")
+        }
         // How much of the light reaches, where a depth map says what's nearer the light than a
         // point `reference` away from it: the four depths nearest compared and blended. At any
         // level, so it can be in a branch.

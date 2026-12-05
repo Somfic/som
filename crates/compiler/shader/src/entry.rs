@@ -435,6 +435,8 @@ impl Translator<'_> {
         };
         self.is_lang(ty, LangStruct::Texture)
             || self.is_lang(ty, LangStruct::DepthMap)
+            || self.is_lang(ty, LangStruct::TextureArray)
+            || self.is_lang(ty, LangStruct::Cube)
             || self.is_lang(ty, LangStruct::Buffer)
             || self.is_lang(ty, LangStruct::Synced)
             || self.is_lang(ty, LangStruct::Image)
@@ -463,6 +465,8 @@ impl Translator<'_> {
             let held = matches!(self.mir.types.get(field), Ty::Struct(..))
                 && (self.is_lang(field, LangStruct::Texture)
                     || self.is_lang(field, LangStruct::DepthMap)
+                    || self.is_lang(field, LangStruct::TextureArray)
+                    || self.is_lang(field, LangStruct::Cube)
                     || self.is_lang(field, LangStruct::Buffer)
                     || self.is_lang(field, LangStruct::Synced)
                     || self.is_lang(field, LangStruct::Image)
@@ -604,6 +608,18 @@ impl Translator<'_> {
             let name = self.unique(format!("tex_{}", ident(path)));
             self.textures.insert(path.to_string(), name.clone());
             w.bound.push(format!("var {name}: texture_2d<f32>"));
+            self.uniform_node(path, ty, name, UniformKind::Member);
+            return Ok(None);
+        }
+        // A texture of layers, or a cube: one texture of the kind WGSL has.
+        if self.is_lang(ty, LangStruct::TextureArray) || self.is_lang(ty, LangStruct::Cube) {
+            let (prefix, declared) = match self.is_lang(ty, LangStruct::Cube) {
+                true => ("cube", "texture_cube<f32>"),
+                false => ("layers", "texture_2d_array<f32>"),
+            };
+            let name = self.unique(format!("{prefix}_{}", ident(path)));
+            self.textures.insert(path.to_string(), name.clone());
+            w.bound.push(format!("var {name}: {declared}"));
             self.uniform_node(path, ty, name, UniformKind::Member);
             return Ok(None);
         }

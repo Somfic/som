@@ -1,0 +1,31 @@
+// expect: exit 0
+
+/// A texture of layers is a `texture_2d_array<f32>`, sampled with a layer number; a cube is a
+/// `texture_cube<f32>`, sampled with a direction: both as a texture is, through the samplers the host
+/// binds.
+use som::gpu
+
+struct Look {
+    pub pictures: gpu::TextureArray,
+    pub sky: gpu::Cube,
+    pub roughness: f32,
+}
+
+@fragment
+fn shade(frag: Fragment, look: &Look) -> Vec4 {
+    let layer = look.pictures.sample_smooth(frag.uv, 2)
+    let far = look.pictures.sample_lod(frag.uv, 1, 3.0)
+    let reflected = look.sky.sample_lod(vec3(frag.uv.x, frag.uv.y, 1.0), look.roughness * 5.0)
+    let sky = look.sky.sample_smooth(vec3(0.0, 1.0, 0.0))
+    vec4((layer.rgb as Vec3 + far.rgb as Vec3 + reflected.rgb as Vec3 + sky.rgb as Vec3) * 0.25, 1.0)
+}
+
+fn main() -> i32 {
+    let wgsl = gpu::shader(shade)
+    if !wgsl.contains(&"var layers_pictures: texture_2d_array<f32>;") { return 1 }
+    if !wgsl.contains(&"var cube_sky: texture_cube<f32>;") { return 2 }
+    if !wgsl.contains(&"textureSample(layers_pictures, som_sampler_smooth, ") { return 3 }
+    if !wgsl.contains(&"textureSampleLevel(layers_pictures, som_sampler_smooth, ") { return 4 }
+    if !wgsl.contains(&"textureSampleLevel(cube_sky, som_sampler_smooth, ") { return 5 }
+    0
+}

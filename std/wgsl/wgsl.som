@@ -20,6 +20,18 @@ extern "wgsl" {
     pub fn textureSampleLod(texture: &gpu::Texture, uv: Vector<2, f32>, lod: f32) -> Vector<4, f32>;
     /// Texture `texture`'s pixel at column and row `at`, of mipmap level `lod`, unfiltered.
     pub fn textureLoad(texture: &gpu::Texture, at: [i32; 2], lod: i32) -> Vector<4, f32>;
+    /// Layer `layer` of texture array `texture`'s colour at `uv`, filtered, at its full size.
+    pub fn textureSampleArray(texture: &gpu::TextureArray, uv: Vector<2, f32>, layer: i32) -> Vector<4, f32>;
+    /// Layer `layer` of texture array `texture`'s colour at `uv`, smoothed as `textureSampleSmooth`'s is.
+    pub fn textureSampleArraySmooth(texture: &gpu::TextureArray, uv: Vector<2, f32>, layer: i32) -> Vector<4, f32>;
+    /// Layer `layer` of texture array `texture`'s colour at `uv`, of mipmap level `lod`.
+    pub fn textureSampleArrayLod(texture: &gpu::TextureArray, uv: Vector<2, f32>, layer: i32, lod: f32) -> Vector<4, f32>;
+    /// Cube `texture`'s colour looking from its middle along `dir`, at its full size.
+    pub fn textureSampleCube(texture: &gpu::Cube, dir: Vector<3, f32>) -> Vector<4, f32>;
+    /// Cube `texture`'s colour along `dir`, smoothed as `textureSampleSmooth`'s is.
+    pub fn textureSampleCubeSmooth(texture: &gpu::Cube, dir: Vector<3, f32>) -> Vector<4, f32>;
+    /// Cube `texture`'s colour along `dir`, of mipmap level `lod`.
+    pub fn textureSampleCubeLod(texture: &gpu::Cube, dir: Vector<3, f32>, lod: f32) -> Vector<4, f32>;
     /// How much of the light reaches the point `reference` from the light, at `uv` of layer `layer` of
     /// depth map `map`: 1 where nothing nearer is drawn, 0 where something is, blended between the
     /// four pixels nearest.

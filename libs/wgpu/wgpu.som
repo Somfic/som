@@ -125,6 +125,9 @@ use image from "../image";
 @const ATOMIC_ID: u32 = 1073741824;
 /// Marks a bound `id` as an `Accelerated` scene's: an acceleration structure.
 @const ACCELERATED_ID: u32 = 536870912;
+/// Marks a bound `id` as a `TextureArray`'s, and as a `Cube`'s.
+@const LAYERS_ID: u32 = 134217728;
+@const CUBE_ID: u32 = 67108864;
 /// Marks a bound `id` as a `DepthMap`'s: a depth texture of layers, compared with the sampler that does.
 @const DEPTH_ID: u32 = 268435456;
 /// wgpu-native's ray tracing, as its `wgpu.h` numbers it: the feature, the chained structs
@@ -1517,6 +1520,145 @@ impl Gpu {
         gpu::DepthMap { id: (at + 1) as u32, width, height, layers }
     }
 
+    /// A texture of `layers` pictures (at least 1), each `width` by `height` with `levels` mipmap levels
+    /// (as many as it has room for at most), empty: filled with `update_layer`, or drawn to a layer
+    /// at a time with `Material::draw_to_layer`. `hdr` makes its pixels 16-bit floats that can be light, well over 1;
+    /// otherwise they're bytes. A shader that captures it picks a layer by number.
+    pub fn texture_array(&mut self, width: i32, height: i32, layers: i32, levels: i32, hdr: bool) -> gpu::TextureArray {
+        let layers = layers.max(1);
+        let levels = levels.clamp(1, mip_count(width, height) as i32);
+        let id = self.make_layers(width, height, layers, levels, hdr, false);
+        gpu::TextureArray { id, width, height, layers, levels, hdr }
+    }
+
+    /// A cube `size` across each side, with `levels` mipmap levels (as many as it has room for at
+    /// most), empty: filled with `update_face`, or drawn to a face and level at a time with
+    /// `Material::draw_to_face`. `hdr` makes its pixels 16-bit floats that can be light, well over 1;
+    /// otherwise they're bytes.
+    pub fn cube(&mut self, size: i32, levels: i32, hdr: bool) -> gpu::Cube {
+        let levels = levels.clamp(1, mip_count(size, size) as i32);
+        let id = self.make_layers(size, size, 6, levels, hdr, true);
+        gpu::Cube { id, size, levels, hdr }
+    }
+
+    /// A texture of `layers` layers and `levels` levels, or a cube if `cube` (6 layers), which takes
+    /// a place among the textures held and a view of each layer's each level, from the one after:
+    /// a layer `layer` at level `level` is at `id + level * layers + layer` (its id being one past its place).
+    fn make_layers(&mut self, width: i32, height: i32, layers: i32, levels: i32, hdr: bool, cube: bool) -> u32 {
+        let slots = 1 + (layers * levels) as usize;
+        if self.loaded + slots > MAX_LOADED {
+            @fail("too many textures");
+        }
+        let descriptor = WGPUTextureDescriptor {
+            usage: WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::TextureBinding | WGPUTextureUsage::CopyDst | WGPUTextureUsage::CopySrc,
+            dimension: WGPUTextureDimension::_2D,
+            size: WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: layers as u32 },
+            format: if hdr { WGPUTextureFormat::RGBA16Float } else { WGPUTextureFormat::RGBA8Unorm },
+            mip_level_count: levels as u32,
+            sample_count: 1,
+            ..WGPUTextureDescriptor::INIT
+        };
+        let texture = wgpu_device_create_texture(self.device, &descriptor);
+        let at = self.loaded;
+        let whole = WGPUTextureViewDescriptor {
+            dimension: if cube { WGPUTextureViewDimension::Cube } else { WGPUTextureViewDimension::_2DArray },
+            base_mip_level: 0,
+            mip_level_count: levels as u32,
+            base_array_layer: 0,
+            array_layer_count: layers as u32,
+            aspect: WGPUTextureAspect::All,
+            ..WGPUTextureViewDescriptor::INIT
+        };
+        self.keep_slot(at, texture, wgpu_texture_create_view(texture, &whole));
+        for level in 0..levels as usize {
+            for layer in 0..layers as usize {
+                let one = WGPUTextureViewDescriptor {
+                    dimension: WGPUTextureViewDimension::_2D,
+                    base_mip_level: level as u32,
+                    mip_level_count: 1,
+                    base_array_layer: layer as u32,
+                    array_layer_count: 1,
+                    aspect: WGPUTextureAspect::All,
+                    ..WGPUTextureViewDescriptor::INIT
+                };
+                self.keep_slot(at + 1 + level * layers as usize + layer, texture, wgpu_texture_create_view(texture, &one));
+            }
+        }
+        self.loaded = at + slots;
+        (at + 1) as u32
+    }
+
+    /// Fills layer `layer` of `array` with `pixels` (`width` by `height` of them, rows from the top), as
+    /// its first mipmap level: only for one that isn't `hdr`. The levels after are the caller's to draw.
+    pub fn update_layer(&mut self, array: &gpu::TextureArray, layer: i32, pixels: &[Color<Translucent>]) {
+        if array.hdr || layer < 0 || layer >= array.layers {
+            return;
+        }
+        self.write_layer(array.id, layer, array.width, array.height, pixels);
+    }
+
+    /// Fills face `face` of `cube` (0 to 5: +x, -x, +y, -y, +z, -z) with `pixels`, `size` by `size` of
+    /// them, as its first mipmap level: only for one that isn't `hdr`.
+    pub fn update_face(&mut self, cube: &gpu::Cube, face: i32, pixels: &[Color<Translucent>]) {
+        if cube.hdr || face < 0 || face >= 6 {
+            return;
+        }
+        self.write_layer(cube.id, face, cube.size, cube.size, pixels);
+    }
+
+    /// Writes `pixels` to layer `layer`'s first level of the texture `id`.
+    fn write_layer(&mut self, id: u32, layer: i32, width: i32, height: i32, pixels: &[Color<Translucent>]) {
+        let at = id as usize - 1;
+        if id == 0 || at >= MAX_LOADED {
+            return;
+        }
+        let count = (width * height) as usize;
+        let mut bytes: List<u32> = List::with_capacity(count);
+        for i in 0..count {
+            let pixel = pixels.get(i) else Color::TRANSPARENT;
+            bytes.push(rgba_bytes(pixel));
+        }
+        // After what's recorded is sent, which may draw with it: the texture changes then.
+        self.send();
+        let size = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 };
+        let to = WGPUTexelCopyTextureInfo {
+            texture: self.textures[at],
+            mip_level: 0,
+            origin: WGPUOrigin3D { x: 0, y: 0, z: layer as u32 },
+            aspect: WGPUTextureAspect::All,
+            ..WGPUTexelCopyTextureInfo::INIT
+        };
+        let layout = WGPUTexelCopyBufferLayout {
+            bytes_per_row: (width * 4) as u32,
+            rows_per_image: height as u32,
+            ..WGPUTexelCopyBufferLayout::INIT
+        };
+        wgpu_queue_write_texture(self.queue, &to, bytes.as_slice() as *, count * 4, &layout, &size);
+    }
+
+    /// Clears layer `layer` at `level` of `array` with the next draw to it, though it's been drawn to this
+    /// frame: for a layer drawn again without a frame between, which is what a window's `frame` starts.
+    pub fn clear_layer(&mut self, array: &gpu::TextureArray, layer: i32, level: i32) {
+        if layer < 0 || layer >= array.layers || level < 0 || level >= array.levels {
+            return;
+        }
+        let slot = array.id as usize + (level * array.layers + layer) as usize;
+        if slot < MAX_LOADED {
+            self.layer_stamp[slot] = 0;
+        }
+    }
+
+    /// Clears face `face` at `level` of `cube` with the next draw to it, as `clear_layer` does.
+    pub fn clear_face(&mut self, cube: &gpu::Cube, face: i32, level: i32) {
+        if face < 0 || face >= 6 || level < 0 || level >= cube.levels {
+            return;
+        }
+        let slot = cube.id as usize + (level * 6 + face) as usize;
+        if slot < MAX_LOADED {
+            self.layer_stamp[slot] = 0;
+        }
+    }
+
     /// Place `at` among the textures held: `texture`, seen as `view`.
     fn keep_slot(&mut self, at: usize, texture: WGPUTextureImpl, view: WGPUTextureViewImpl) {
         if at >= MAX_LOADED {
@@ -2558,6 +2700,8 @@ fn pack(into: *, value: gpu::Uniform) {
         gpu::Uniform::Matrix(n) => p.columns(n),
         gpu::Uniform::Texture(t) => p.bind(t.id),
         gpu::Uniform::Depth(map) => p.bind(DEPTH_ID | map.id),
+        gpu::Uniform::Layers(t) => p.bind(LAYERS_ID | t.id),
+        gpu::Uniform::Cube(c) => p.bind(CUBE_ID | c.id),
         gpu::Uniform::Buffer(id) => p.bind(BUFFER_ID | id),
         gpu::Uniform::Synced(sending) => {
             p.bind(BUFFER_ID | sending.id);
@@ -2667,6 +2811,18 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
             entry.texture = WGPUTextureBindingLayout {
                 sample_type: WGPUTextureSampleType::Depth,
                 view_dimension: WGPUTextureViewDimension::_2DArray,
+                ..WGPUTextureBindingLayout::INIT
+            };
+        } else if id & LAYERS_ID != 0 {
+            entry.texture = WGPUTextureBindingLayout {
+                sample_type: WGPUTextureSampleType::Float,
+                view_dimension: WGPUTextureViewDimension::_2DArray,
+                ..WGPUTextureBindingLayout::INIT
+            };
+        } else if id & CUBE_ID != 0 {
+            entry.texture = WGPUTextureBindingLayout {
+                sample_type: WGPUTextureSampleType::Float,
+                view_dimension: WGPUTextureViewDimension::Cube,
                 ..WGPUTextureBindingLayout::INIT
             };
         } else {
@@ -2818,6 +2974,10 @@ impl Bindings {
                 entry.size = gpu.storage_size(buffer);
             } else if id & DEPTH_ID != 0 {
                 entry.texture_view = gpu.texture_view(id & (DEPTH_ID - 1));
+            } else if id & LAYERS_ID != 0 {
+                entry.texture_view = gpu.texture_view(id & (LAYERS_ID - 1));
+            } else if id & CUBE_ID != 0 {
+                entry.texture_view = gpu.texture_view(id & (CUBE_ID - 1));
             } else {
                 entry.texture_view = gpu.texture_view(id);
             }
@@ -3240,6 +3400,10 @@ pub struct Material<A, U> {
     depth_only: bool,
     bias: i32,
     slope_bias: f32,
+    /// Drawn to the layers of a texture of them or the faces of a cube, `draw_to_layer`, and the
+    /// format of what it's drawn to: with no depth test, and nothing blended, what's drawn written as it is.
+    layered: bool,
+    layer_format: WGPUTextureFormat,
 }
 
 impl<A> Material<A, ()> {
@@ -3261,6 +3425,8 @@ impl<A> Material<A, ()> {
             depth_only: false,
             bias: 0,
             slope_bias: 0.0,
+            layered: false,
+            layer_format: WGPUTextureFormat::Undefined,
         }
     }
 
@@ -3283,6 +3449,8 @@ impl<A> Material<A, ()> {
             depth_only: false,
             bias: 0,
             slope_bias: 0.0,
+            layered: false,
+            layer_format: WGPUTextureFormat::Undefined,
         }
     }
 }
@@ -3306,6 +3474,8 @@ impl<A, U> Material<A, U> {
             depth_only: false,
             bias: 0,
             slope_bias: 0.0,
+            layered: false,
+            layer_format: WGPUTextureFormat::Undefined,
         }
     }
 
@@ -3333,6 +3503,8 @@ impl<A, U> Material<A, U> {
             depth_only: false,
             bias: 0,
             slope_bias: 0.0,
+            layered: false,
+            layer_format: WGPUTextureFormat::Undefined,
         }
     }
 
@@ -3356,6 +3528,8 @@ impl<A, U> Material<A, U> {
             depth_only: true,
             bias: 0,
             slope_bias: 0.0,
+            layered: false,
+            layer_format: WGPUTextureFormat::Undefined,
         }
     }
 
@@ -3371,6 +3545,83 @@ impl<A, U> Material<A, U> {
     /// they're drawn, as a user interface's are: set before the first draw.
     pub fn flat(&mut self) {
         self.flat = true;
+    }
+
+    /// `mesh`'s triangles, with `uniforms`, into layer `layer` at mipmap level `level` of `array`: the
+    /// first draw to one each frame clears it to transparent black first (`Gpu::clear_layer` clears it
+    /// for the next), the others are drawn over what's there, each triangle over the ones before, with no
+    /// depth test and nothing blended. A material is drawn to one kind of target, layers or cubes of one
+    /// format or the screen.
+    pub fn draw_to_layer(&mut self, gpu: &mut Gpu, array: &gpu::TextureArray, layer: i32, level: i32, mesh: &Mesh<A>, uniforms: U) {
+        if layer < 0 || layer >= array.layers || level < 0 || level >= array.levels {
+            @fail("a layer or level that the texture hasn't");
+        }
+        let slot = array.id as usize + (level * array.layers + layer) as usize;
+        let across = (array.width >> level as u32).max(1);
+        let down = (array.height >> level as u32).max(1);
+        self.draw_layered(gpu, slot, array.hdr, across, down, mesh, uniforms);
+    }
+
+    /// `draw_to_layer`, for face `face` (0 to 5: +x, -x, +y, -y, +z, -z) at mipmap level `level` of `cube`.
+    pub fn draw_to_face(&mut self, gpu: &mut Gpu, cube: &gpu::Cube, face: i32, level: i32, mesh: &Mesh<A>, uniforms: U) {
+        if face < 0 || face >= 6 || level < 0 || level >= cube.levels {
+            @fail("a face or level that the cube hasn't");
+        }
+        let slot = cube.id as usize + (level * 6 + face) as usize;
+        let across = (cube.size >> level as u32).max(1);
+        self.draw_layered(gpu, slot, cube.hdr, across, across, mesh, uniforms);
+    }
+
+    fn draw_layered(&mut self, gpu: &mut Gpu, slot: usize, hdr: bool, width: i32, height: i32, mesh: &Mesh<A>, uniforms: U) {
+        if self.to_image || self.depth_only {
+            @fail("`draw_to_layer` and `draw_to_face` draw what a material made by `Material::new` or `plain` gives");
+        }
+        if slot >= MAX_LOADED {
+            @fail("a texture that isn't made");
+        }
+        if mesh.index_count == 0 {
+            return;
+        }
+        let format = if hdr { WGPUTextureFormat::RGBA16Float } else { WGPUTextureFormat::RGBA8Unorm };
+        let mut packing = Packing::new();
+        let into = &mut packing as *;
+        gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value));
+        if !self.loaded {
+            self.layered = true;
+            self.layer_format = format;
+            self.load(gpu, &packing);
+        } else if !self.layered || self.layer_format != format {
+            @fail("a material is drawn to one kind of target");
+        }
+        let group = self.bindings.group(gpu, &packing, 0);
+        let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize);
+        let stamp = gpu.frames + 1;
+        let first = gpu.layer_stamp[slot] != stamp;
+        gpu.layer_stamp[slot] = stamp;
+        let encoder = gpu.encoder();
+        let attachment = WGPURenderPassColorAttachment {
+            view: gpu.views[slot],
+            load_op: if first { WGPULoadOp::Clear } else { WGPULoadOp::Load },
+            store_op: WGPUStoreOp::Store,
+            clear_value: WGPUColor { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+            ..WGPURenderPassColorAttachment::INIT
+        };
+        let mut pass_descriptor = WGPURenderPassDescriptor {
+            color_attachment_count: 1,
+            color_attachments: &attachment as *,
+            ..WGPURenderPassDescriptor::INIT
+        };
+        let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.fragment.c_str, 0, self.bindings.tallies);
+        wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
+        wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
+        @if PROFILING {
+            wgpu_render_pass_encoder_set_bind_group(pass, 1, self.bindings.tallies_group, 0, &offset);
+        }
+        wgpu_render_pass_encoder_set_vertex_buffer(pass, 0, mesh.vertices, 0, mesh.vertex_bytes);
+        wgpu_render_pass_encoder_set_index_buffer(pass, mesh.indices, WGPUIndexFormat::Uint32, 0, mesh.index_count as u64 * 4);
+        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, 1, 0, 0, 0);
+        wgpu_render_pass_encoder_end(pass);
+        wgpu_render_pass_encoder_release(pass);
     }
 
     /// `mesh`'s depths, with `uniforms`, into layer `layer` of `map`: the first draw to a layer each
@@ -3603,6 +3854,9 @@ impl<A, U> Material<A, U> {
             for output in self.outputs.as_slice() {
                 targets.push(WGPUColorTargetState { format: output.format, ..WGPUColorTargetState::INIT });
             }
+        } else if self.layered {
+            // Written as it is: what's drawn to a layer isn't blended with what was there.
+            targets.push(WGPUColorTargetState { format: self.layer_format, ..WGPUColorTargetState::INIT });
         } else {
             targets.push(WGPUColorTargetState { format: gpu.format, blend: &blend as *, ..WGPUColorTargetState::INIT });
         }
@@ -3622,6 +3876,8 @@ impl<A, U> Material<A, U> {
             ..WGPUDepthStencilState::INIT
         };
         let fragment_state: * = if self.depth_only { null() } else { &fragment as * };
+        // No depth buffer for what's drawn to a layer.
+        let depth_state: * = if self.layered { null() } else { &depth as * };
         let d = WGPURenderPipelineDescriptor {
             label: label(if self.depth_only { self.vertex.c_str } else { self.fragment.c_str }),
             layout: self.bindings.pipeline_layout,
@@ -3633,7 +3889,7 @@ impl<A, U> Material<A, U> {
                 ..WGPUVertexState::INIT
             },
             primitive: TRIANGLES,
-            depth_stencil: &depth as *,
+            depth_stencil: depth_state,
             fragment: fragment_state,
             ..WGPURenderPipelineDescriptor::INIT
         };

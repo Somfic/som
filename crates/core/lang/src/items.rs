@@ -145,6 +145,12 @@ named_enum! {
         Vertex = "Vertex",
         /// An image on the GPU a shader samples: a `texture_2d<f32>`.
         Texture = "Texture",
+        /// Pictures of the same size one on another, a `texture_2d_array<f32>`: a layer is sampled with
+        /// a number, as a texture is with a position.
+        TextureArray = "TextureArray",
+        /// Six pictures that are the sides of a cube, a `texture_cube<f32>`: sampled with the way to
+        /// look from its middle.
+        Cube = "Cube",
         /// A depth picture a shader compares against, a `texture_depth_2d_array`: a shadow map.
         DepthMap = "DepthMap",
         /// A uniform's value, as `gpu::each_uniform` gives it to the host.
