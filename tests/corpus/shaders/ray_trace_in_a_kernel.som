@@ -27,6 +27,6 @@ fn main() -> i32 {
     if source.contains(&"ray_query") { return 2; }
     let rays = gpu::kernel_with_ray_queries(&step);
     if !rays.contains(&"acceleration_structure") || !rays.contains(&"rayQueryInitialize") { return 3; }
-    if !rays.contains(&"@binding(8) var scene_scene_accelerated: acceleration_structure") { return 4; }
+    if !rays.contains(&"@binding(9) var scene_scene_accelerated: acceleration_structure") { return 4; }
     0
 }

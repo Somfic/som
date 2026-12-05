@@ -54,7 +54,7 @@ impl<S: Copy> Copy for Vertex<S> {}
 /// `shader(wobble)` costs nothing when it runs. `entry` is a `@fragment` function named where
 /// it's passed, or a closure (or a `&` to one) written as one. The uniforms are in one
 /// buffer, binding 0 of group 0, laid out in the order `each_uniform` gives them; the
-/// sampler is binding 1, and each texture and buffer the next.
+/// sampler is binding 1, the one `sample_smooth` uses binding 2, and each texture and buffer the next.
 pub fn shader<F>(entry: F) -> string {
     // The compiler gives each use the shader's source instead.
     @fail("`shader` takes a shader by its name, `shader(wobble)`, or a closure written as one")
@@ -653,11 +653,38 @@ pub struct Texture {
 impl Copy for Texture {}
 
 impl Texture {
-    /// Its colour at `uv`, each from 0 to 1 across it. Only on the GPU: on the CPU there are
-    /// no pixels to read.
+    /// Its colour at `uv`, each from 0 to 1 across it: the nearest pixel of the whole picture,
+    /// the one at the edge past it. Only on the GPU: on the CPU there are no pixels to read.
     pub fn sample(&self, uv: Vec2) -> Color<Translucent> {
         @if GPU {
             return wgsl::textureSample(self, uv) as Color<Translucent>;
+        } else {
+            @fail("a texture is only sampled on the GPU");
+        }
+    }
+
+    /// Its colour at `uv`, smoothed the way a surface seen from far or at a slant needs: blended
+    /// between the pixels nearest `uv`, and between the mipmap levels (the picture half as
+    /// big, and again) that are as big as a pixel of what's drawn, so a far-off texture is its
+    /// average, not whichever pixel it lands on. `uv` can go past 0 to 1: the texture repeats.
+    /// Only in a fragment shader, and only where every pixel of a triangle gets to it, not in
+    /// an `if` that some don't: what's drawn is judged from the pixels beside it. A texture
+    /// has mipmap levels if it was loaded from a file, or by `Gpu::load_texture_mipmapped`;
+    /// otherwise this is the picture, smoothed.
+    pub fn sample_smooth(&self, uv: Vec2) -> Color<Translucent> {
+        @if GPU {
+            return wgsl::textureSampleSmooth(self, uv) as Color<Translucent>;
+        } else {
+            @fail("a texture is only sampled on the GPU");
+        }
+    }
+
+    /// Its colour at `uv`, smoothed as `sample_smooth` is, but at mipmap level `lod`: 0 the whole
+    /// picture, 1 half as far across, 2 a quarter, and between them blended. Anywhere on the
+    /// GPU, in a kernel or a branch too; for what is looked up as far away as `lod` says.
+    pub fn sample_lod(&self, uv: Vec2, lod: f32) -> Color<Translucent> {
+        @if GPU {
+            return wgsl::textureSampleLod(self, uv, lod) as Color<Translucent>;
         } else {
             @fail("a texture is only sampled on the GPU");
         }

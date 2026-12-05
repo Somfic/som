@@ -562,9 +562,13 @@ impl Translator<'_> {
                 "@group(0) @binding(1) var {}: sampler;\n",
                 crate::body::SAMPLER
             ));
+            globals.push_str(&format!(
+                "@group(0) @binding(2) var {}: sampler;\n",
+                crate::body::SAMPLER_SMOOTH
+            ));
         }
         for (i, declared) in w.bound.iter().enumerate() {
-            globals.push_str(&format!("@group(0) @binding({}) {declared};\n", i + 2));
+            globals.push_str(&format!("@group(0) @binding({}) {declared};\n", i + 3));
         }
         self.bindings = w.bound.len();
         Ok(globals)

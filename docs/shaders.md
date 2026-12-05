@@ -498,6 +498,27 @@ kept in a variable or put in another struct, and only the GPU samples one: on th
 `sample` fails. A struct the uniforms hold twice can't have its texture read, which is said
 where it's read.
 
+**Three ways to sample.** `sample(uv)` is the nearest pixel of the whole picture (clamped at
+the edges): for pixel art, and data in a texture. `sample_smooth(uv)` is for a surface seen
+from any distance: blended between pixels, and between **mipmap levels** (the picture half as
+big, and again, down to one pixel) as big as a pixel of what's drawn, and sharper at a slant
+(8× anisotropic), the texture repeating past its edges. `sample_lod(uv, lod)` is the same at a
+level of your own, 0 the whole picture, and works anywhere, a kernel or an `if` too.
+
+A texture has its mipmap levels if it was loaded from a file (`gpu.texture_file`,
+`gpu.load_picture`) or by `gpu.load_texture_mipmapped`; `gpu.texture` and `gpu.load_texture`
+keep the picture alone, and any level asked of them is the picture. Each level is the average
+of the four pixels it comes from, taken as the screen shows colours (in squares, near enough
+linear light), so a far-off texture isn't darker or lighter than it is close. `sample_smooth`
+judges the level from the pixels beside it, as GLSL's `texture` does, so it belongs in a
+fragment shader where every pixel of a triangle gets to it, not in an `if` some don't take:
+the shader is made without WGSL's check of that (`diagnostic(off, derivative_uniformity)`),
+and a pixel at a branch's edge gets the wrong level. Look a texture up before a `discard`, not
+after one.
+
+The two samplers are bindings 1 (nearest) and 2 (smooth); each texture and buffer comes after,
+from binding 3.
+
 ## Grids: the same data on both sides
 
 `gpu::Grid` is a grid of numbers from 0 to 255, `Grid::of(w, h, &cells)`, kept on the CPU and

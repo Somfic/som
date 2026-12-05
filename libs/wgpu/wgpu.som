@@ -1081,35 +1081,65 @@ impl Gpu {
     pub fn fps(&self) -> i32 = if self.frame_time > 0.0 { (1.0 / self.frame_time + 0.5) as i32 } else { 0 };
 
     /// A texture `width` by `height` of `pixels`, 4 bytes each (red, green, blue, alpha), a
-    /// row at a time: a shader's uniform.
-    pub fn load_texture(&mut self, width: i32, height: i32, pixels: *) -> gpu::Texture {
+    /// row at a time: a shader's uniform. Just the picture, which `sample` reads the nearest
+    /// pixel of; `load_texture_mipmapped` also keeps it half as big, and again, for
+    /// `sample_smooth`.
+    pub fn load_texture(&mut self, width: i32, height: i32, pixels: *) -> gpu::Texture = self.load_levels(width, height, pixels, false);
+
+    /// `load_texture`, with every smaller picture down to one pixel too, each pixel the
+    /// average of the four it comes from: what `sample_smooth` and `sample_lod` blend between,
+    /// so a texture seen from far is its average, not whichever pixels it lands on.
+    pub fn load_texture_mipmapped(&mut self, width: i32, height: i32, pixels: *) -> gpu::Texture = self.load_levels(width, height, pixels, true);
+
+    fn load_levels(&mut self, width: i32, height: i32, pixels: *, mipmapped: bool) -> gpu::Texture {
         if self.loaded >= MAX_LOADED {
             @fail("too many textures");
         }
+        let levels = if mipmapped { mip_count(width, height) } else { 1 };
         let size = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 };
         let d = WGPUTextureDescriptor {
             usage: WGPUTextureUsage::TextureBinding | WGPUTextureUsage::CopyDst,
             dimension: WGPUTextureDimension::_2D,
             size,
             format: WGPUTextureFormat::RGBA8Unorm,
+            mip_level_count: levels,
             ..WGPUTextureDescriptor::INIT
         };
         let texture = wgpu_device_create_texture(self.device, &d);
-        let to = WGPUTexelCopyTextureInfo { texture, aspect: WGPUTextureAspect::All, ..WGPUTexelCopyTextureInfo::INIT };
-        let layout = WGPUTexelCopyBufferLayout {
-            bytes_per_row: (width * 4) as u32,
-            rows_per_image: height as u32,
-            ..WGPUTexelCopyBufferLayout::INIT
-        };
         // After what's recorded is sent: the texture written then.
         self.send();
-        wgpu_queue_write_texture(self.queue, &to, pixels, (width * height * 4) as usize, &layout, &size);
-        @if PROFILING { som::profile::sent("textures", (width * height * 4) as usize); }
+        self.write_level(texture, 0, width, height, pixels);
+        // Each level from the one before it: the first is the picture itself.
+        let mut from = pixels as *u32;
+        let mut kept: List<u32> = List::empty();
+        let mut across = width;
+        let mut down = height;
+        for level in 1..levels {
+            let made = halve(from, across, down);
+            across = (across / 2).max(1);
+            down = (down / 2).max(1);
+            self.write_level(texture, level, across, down, made.as_slice() as *);
+            kept = made;
+            from = kept.as_slice() as *u32;
+        }
         let at = self.loaded;
         self.textures[at] = texture;
         self.views[at] = wgpu_texture_create_view(texture, &WHOLE_TEXTURE);
         self.loaded = at + 1;
         gpu::Texture { id: self.loaded as u32, width, height }
+    }
+
+    /// Writes `pixels`, `width` by `height`, as mipmap level `level` of `texture`.
+    fn write_level(&mut self, texture: WGPUTextureImpl, level: u32, width: i32, height: i32, pixels: *) {
+        let size = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 };
+        let to = WGPUTexelCopyTextureInfo { texture, mip_level: level, aspect: WGPUTextureAspect::All, ..WGPUTexelCopyTextureInfo::INIT };
+        let layout = WGPUTexelCopyBufferLayout {
+            bytes_per_row: (width * 4) as u32,
+            rows_per_image: height as u32,
+            ..WGPUTexelCopyBufferLayout::INIT
+        };
+        wgpu_queue_write_texture(self.queue, &to, pixels, (width * height * 4) as usize, &layout, &size);
+        @if PROFILING { som::profile::sent("textures", (width * height * 4) as usize); }
     }
 
     /// A texture `width` by `height` of `pixels`, a row at a time: a shader's uniform. Each
@@ -1173,7 +1203,7 @@ impl Gpu {
             sdl_destroy_surface(surface.at_mut(0));
             let scale = (width as f32 * height as f32).max(1.0) * 65025.0;
             let average = linear(red as f32 / scale, green as f32 / scale, blue as f32 / scale);
-            return Picture { texture: self.load_texture(width, height, pixels.as_slice() as *), average };
+            return Picture { texture: self.load_texture_mipmapped(width, height, pixels.as_slice() as *), average };
         }
     }
 
@@ -2112,7 +2142,7 @@ fn pack(into: *, value: gpu::Uniform) {
 }
 
 /// What a shader or kernel binds, made the first time it runs: the layout of its bindings,
-/// its uniform buffer and its sampler. Binding 0 is the uniforms, 1 the sampler, then each
+/// its uniform buffer and its samplers. Binding 0 is the uniforms, 1 the sampler, 2 the smooth one, then each
 /// texture and buffer among the uniforms, then (for a kernel) the buffer it fills. With
 /// `--profile`, group 1 is the counters its shader adds to.
 impl Copy for Bindings {}
@@ -2121,6 +2151,8 @@ struct Bindings {
     layout: WGPUBindGroupLayoutImpl,
     pipeline_layout: WGPUPipelineLayoutImpl,
     sampler: WGPUSamplerImpl,
+    /// The one `sample_smooth` and `sample_lod` use, binding 2.
+    smooth: WGPUSamplerImpl,
     /// How many bytes of uniforms it takes: its slice of the ring.
     size: u64,
     /// The bind group made last, kept while what it binds is the same: the uniform buffer
@@ -2155,6 +2187,13 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
     });
     entries.push(WGPUBindGroupLayoutEntry {
         binding: 1,
+        visibility: visible,
+        sampler: WGPUSamplerBindingLayout { type_: WGPUSamplerBindingType::Filtering, ..WGPUSamplerBindingLayout::INIT },
+        ..WGPUBindGroupLayoutEntry::INIT
+    });
+    // The smooth one, for `sample_smooth` and `sample_lod`.
+    entries.push(WGPUBindGroupLayoutEntry {
+        binding: 2,
         visibility: visible,
         sampler: WGPUSamplerBindingLayout { type_: WGPUSamplerBindingType::Filtering, ..WGPUSamplerBindingLayout::INIT },
         ..WGPUBindGroupLayoutEntry::INIT
@@ -2233,7 +2272,20 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
         ..WGPUSamplerDescriptor::INIT
     };
     let sampler = wgpu_device_create_sampler(gpu.device, &sampler_descriptor);
-    Bindings { layout, pipeline_layout, sampler, size, group: zeroed(), made_for: [0; 15], made: false, tallies, tallies_group }
+    // Blended between pixels and between mipmap levels, and the texture repeating, which is
+    // what a surface wants; sharper at a slant by up to 8 samples along it.
+    let smooth_descriptor = WGPUSamplerDescriptor {
+        address_mode_u: WGPUAddressMode::Repeat,
+        address_mode_v: WGPUAddressMode::Repeat,
+        address_mode_w: WGPUAddressMode::Repeat,
+        mag_filter: WGPUFilterMode::Linear,
+        min_filter: WGPUFilterMode::Linear,
+        mipmap_filter: WGPUMipmapFilterMode::Linear,
+        max_anisotropy: 8,
+        ..WGPUSamplerDescriptor::INIT
+    };
+    let smooth = wgpu_device_create_sampler(gpu.device, &smooth_descriptor);
+    Bindings { layout, pipeline_layout, sampler, smooth, size, group: zeroed(), made_for: [0; 15], made: false, tallies, tallies_group }
 }
 
 impl Bindings {
@@ -2272,6 +2324,7 @@ impl Bindings {
         let mut tlases: Array<BindGroupEntryTlas, MAX_BOUND> = Array::empty();
         entries.push(WGPUBindGroupEntry { binding: 0, buffer: gpu.ring, size: self.size, ..WGPUBindGroupEntry::INIT });
         entries.push(WGPUBindGroupEntry { binding: 1, sampler: self.sampler, ..WGPUBindGroupEntry::INIT });
+        entries.push(WGPUBindGroupEntry { binding: 2, sampler: self.smooth, ..WGPUBindGroupEntry::INIT });
         for id in packing.bound.as_slice() {
             let mut entry = WGPUBindGroupEntry { binding: entries.len as u32, ..WGPUBindGroupEntry::INIT };
             if id & ACCELERATED_ID != 0 {
@@ -2306,6 +2359,62 @@ impl Bindings {
         };
         wgpu_device_create_bind_group(gpu.device, &d)
     }
+}
+
+/// How many mipmap levels a picture `width` by `height` has: itself, and each half as big, down
+/// to one pixel.
+fn mip_count(width: i32, height: i32) -> u32 {
+    let mut levels: u32 = 1;
+    let mut size = width.max(height);
+    while size > 1 {
+        size = size / 2;
+        levels += 1;
+    }
+    levels
+}
+
+/// The picture `width` by `height` at `from`, half as big, each pixel the average of the up to
+/// four it comes from.
+fn halve(from: *u32, width: i32, height: i32) -> List<u32> {
+    let across = (width / 2).max(1);
+    let down = (height / 2).max(1);
+    let mut made: List<u32> = List::with_capacity((across * down) as usize);
+    for y in 0..down {
+        let top = 2 * y;
+        let bottom = (2 * y + 1).min(height - 1);
+        for x in 0..across {
+            let left = 2 * x;
+            let right = (2 * x + 1).min(width - 1);
+            made.push(average4(
+                from.take((top * width + left) as usize),
+                from.take((top * width + right) as usize),
+                from.take((bottom * width + left) as usize),
+                from.take((bottom * width + right) as usize),
+            ));
+        }
+    }
+    made
+}
+
+/// The average of four pixels, 4 bytes each, red, green, blue and alpha. Colours are
+/// kept as the screen shows them, a brightness that goes as each amount to the power of 2.2, so
+/// they're averaged in squares, near enough that, and not as they are, which would make a
+/// picture of fine black and white darker as it shrinks.
+fn average4(a: u32, b: u32, c: u32, d: u32) -> u32 {
+    let mut made: u32 = 0;
+    let mut shift: u32 = 0;
+    while shift < 24 {
+        let p = ((a >> shift) & 255) as f32;
+        let q = ((b >> shift) & 255) as f32;
+        let r = ((c >> shift) & 255) as f32;
+        let s = ((d >> shift) & 255) as f32;
+        let mean = ((p * p + q * q + r * r + s * s) * 0.25).sqrt();
+        made = made | (((mean + 0.5) as u32) << shift);
+        shift += 8;
+    }
+    // How opaque it is, plainly.
+    let alpha = ((a >> 24) + (b >> 24) + (c >> 24) + (d >> 24) + 2) / 4;
+    made | (alpha << 24)
 }
 
 /// What a GPU debugger (RenderDoc, Nsight, Xcode) calls what's made from the WGSL `wgsl`: its

@@ -250,6 +250,7 @@ fn translate<'a>(
             entry::TARGETS,
             "som_u",
             body::SAMPLER,
+            body::SAMPLER_SMOOTH,
             "vs_main",
             "fs_main",
             "cs_main",
@@ -446,6 +447,15 @@ impl Translator<'_> {
         // A directive, before everything declared.
         if self.ray_queries {
             out.push_str("enable wgpu_ray_query;\n");
+        }
+        // `textureSample` judges which mipmap level from the pixels beside, so WGSL insists
+        // every pixel of a triangle gets to it, and fails a shader it can't see that of. A
+        // shader says it does by calling `sample_smooth`, and its being right is left to it, as
+        // in GLSL, not made to fail one that is.
+        let derivatives = self.functions.iter().any(|(_, f)| f.contains("textureSample("))
+            || main.main.contains("textureSample(");
+        if derivatives {
+            out.push_str("diagnostic(off, derivative_uniformity);\n");
         }
         let (said, tallies) = match self.counting {
             true => self.tallies(),

@@ -119,15 +119,18 @@ fn project(c: Corner, draw: &Draw) -> gpu::Vertex<Passed> {
     }
 }
 
-/// Each pixel of a triangle: where it is, and the material's picture there, repeated past the
-/// edges as models expect, and the right way up.
+/// Each pixel of a triangle: where it is, and the material's picture there, smoothed to the
+/// size a pixel is (mipmaps, and at a slant), repeated past the edges as models expect, and the
+/// right way up.
 @fragment
 fn surface(p: Passed, draw: &Draw) -> Surface {
-    let uv = vec2(p.uv.x - p.uv.x.floor(), 1.0 - (p.uv.y - p.uv.y.floor()))
+    let uv = vec2(p.uv.x, 1.0 - p.uv.y)
+    // Both looked up before anything is thrown away: the level is judged from the pixels beside.
+    let mask = draw.mask.sample_smooth(uv)
+    let texel = draw.diffuse.sample_smooth(uv)
     // Where the mask says the surface isn't there, nothing is drawn.
-    if draw.mask.sample(uv).r < 0.5 { gpu::discard() }
-    let albedo = draw.diffuse.sample(uv).rgb.to_linear() * draw.tint
-    Surface { position: p.position, normal: p.normal, albedo, part: p.part, triangle: p.triangle }
+    if mask.r < 0.5 { gpu::discard() }
+    Surface { position: p.position, normal: p.normal, albedo: texel.rgb.to_linear() * draw.tint, part: p.part, triangle: p.triangle }
 }
 
 /// A model loaded for the ray tracer and the rasteriser both.

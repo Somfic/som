@@ -127,7 +127,7 @@ impl Translator<'_> {
         if gives {
             globals.push_str(&format!(
                 "@group(0) @binding({}) var<storage, read_write> {OUT}: array<u32>;\n",
-                self.bindings + 2
+                self.bindings + 3
             ));
         }
         let mut texts = Vec::new();

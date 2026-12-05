@@ -1,0 +1,34 @@
+// expect: exit 0
+
+/// `sample_smooth` blends between pixels and mipmap levels, from a second sampler that repeats
+/// the texture (binding 2, so each texture comes a binding later); `sample_lod` does at a level
+/// of its own, anywhere. A shader that sampled smoothly says WGSL needn't check every pixel of a
+/// triangle reaches it, which is on the caller's honour; `sample` is still the nearest pixel.
+use som::gpu;
+
+struct Uniforms { pub image: gpu::Texture }
+
+@fragment
+fn far(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
+    let near = u.image.sample(frag.uv);
+    let smooth = u.image.sample_smooth(frag.uv * 8.0);
+    let blurred = u.image.sample_lod(frag.uv, 3.0);
+    ((near.rgb + smooth.rgb + blurred.rgb) * 0.33).with_alpha(1.0)
+}
+
+fn main() -> i32 {
+    let wgsl = gpu::shader(far);
+    let wanted = [
+        "diagnostic(off, derivative_uniformity);",
+        "@group(0) @binding(1) var som_sampler: sampler;",
+        "@group(0) @binding(2) var som_sampler_smooth: sampler;",
+        "@group(0) @binding(3) var tex_image: texture_2d<f32>;",
+        "textureSample(tex_image, som_sampler_smooth,",
+        "textureSampleLevel(tex_image, som_sampler_smooth,",
+        "textureSampleLevel(tex_image, som_sampler,",
+    ];
+    for part in wanted {
+        if !wgsl.contains(&part) { return 1; }
+    }
+    0
+}
