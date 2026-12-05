@@ -208,7 +208,9 @@ items, row after row. `fill` and `update` of an image give the kernel each item'
 `Vec2i` column and row, instead of its index (`(p) => …`, `(p, item) => …`), and an image a
 kernel or shader captures is read with `get(p)` or `get(x, y)`, or at a fragment's `uv` with
 `sample(frag.uv)`, the nearest item, as a `Texture` is sampled. `image.pixel(uv)` is the pixel a
-`uv` is in, and `image.uv(p)` where a pixel's middle is:
+`uv` is in, and `image.uv(p)` where a pixel's middle is. Its `width` and `height` are readable in
+a kernel or shader too (`image.width as f32`), to find a place in it, as a kernel that looks up
+where a surface was a frame before does:
 
 ```som
 let mut now: gpu::Image<i32> = gpu.image(W, H)
@@ -223,7 +225,8 @@ written is checked once one is chosen, as that one wants. In WGSL the position i
 `vec2<i32>(i32(i % som_u.som_width), i32(i / som_u.som_width))`, the width the host gives
 after the uniforms; a captured image is a storage buffer and its own `…_width` uniform, and
 `get(x, y)` reads item `y * width + x`. `sample(uv)` works out the image's height from its
-buffer's length, `arrayLength`, and clamps to the edges.
+buffer's length, `arrayLength`, and clamps to the edges; so does `height`, and `width` is the
+uniform.
 
 ### Atomics: many runs changing the same place
 

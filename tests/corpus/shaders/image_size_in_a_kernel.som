@@ -1,0 +1,14 @@
+// expect: exit 0
+
+/// A kernel that captures an image can read its `width` and `height`: the width is the uniform
+/// the host gives, the height how many rows its storage holds.
+use som::gpu;
+
+fn main() -> i32 {
+    let board: gpu::Image<Vec2> = gpu::Image { id: 1, width: 8, height: 4 };
+    let mirrored = (p: Vec2i) => board.get(board.width as i32 - 1 - p.x, board.height as i32 - 1 - p.y);
+    if gpu::kernel(&mirrored).len == 0 { return 1; }
+    let scaled = (p: Vec2i, cell: Vec2) => cell * (board.width as f32 / board.height as f32);
+    if gpu::kernel(&scaled).len == 0 { return 2; }
+    0
+}

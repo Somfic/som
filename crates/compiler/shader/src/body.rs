@@ -774,6 +774,36 @@ impl Body<'_> {
                         .expect("validated MIR");
                     text = format!("(arrayLength(&{text}) / {words}u)");
                 }
+                // An image's `width`, which the host gives as a uniform, and `height`, how many
+                // rows its storage holds.
+                Projection::Field(index)
+                    if t.is_lang(ty, LangStruct::Image)
+                        && let Ty::Struct(def, args) = t.mir.types.get(ty).clone()
+                        && t.mir
+                            .struct_def(def, &args)
+                            .fields
+                            .get(index)
+                            .is_some_and(|(n, _)| n == "width" || n == "height") =>
+                {
+                    let Ty::Struct(def, args) = t.mir.types.get(ty).clone() else {
+                        unreachable!("an image is a struct")
+                    };
+                    let is_width = t.mir.struct_def(def, &args).fields[index].0 == "width";
+                    let width = t
+                        .image_widths
+                        .get(&text)
+                        .cloned()
+                        .expect("an image is read where it's bound");
+                    let words = t.words(args[0]).map_err(|no| self.no_gpu(no, None))?;
+                    ty = t
+                        .mir
+                        .project(ty, Projection::Field(index))
+                        .expect("validated MIR");
+                    text = match is_width {
+                        true => width,
+                        false => format!("(arrayLength(&{text}) / {words}u / {width})"),
+                    };
+                }
                 Projection::Field(index) => {
                     let member = match t.mir.types.get(ty) {
                         Ty::Ref { .. } => return Err(self.kept_reference()),
