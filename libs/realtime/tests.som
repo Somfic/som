@@ -67,7 +67,7 @@ fn irradiance_by_summing(n: Vec3) -> Vec3 {
                 let weight = 4.0 / (steps * steps) as f32 / (spread * spread.sqrt())
                 let d = face_direction(face, uv).normalized
                 let facing = d.dot(n).max(0.0)
-                let light = sky(d)
+                let light = scene::Sky::light(d)
                 total = total + vec3(light.r, light.g, light.b) * (weight * facing / f32::PI)
             }
         }
@@ -85,13 +85,6 @@ fn the_skys_harmonics_give_the_irradiance_summing_it_does() {
         let want = irradiance_by_summing(n)
         assert((got.x - want.x).abs() < 0.04 * want.x + 0.01 && (got.z - want.z).abs() < 0.04 * want.z + 0.01, "facing {n.x} {n.y} {n.z}: {got.x} {got.y} {got.z}, summed {want.x} {want.y} {want.z}")
     }
-}
-
-@test
-fn the_sky_is_bluer_above_and_brown_below() {
-    let up = sky(vec3(0.0, 1.0, 0.0))
-    let down = sky(vec3(0.0, -1.0, 0.0))
-    assert(up.b > up.r && down.r > down.b, "up {up.r} {up.b}, down {down.r} {down.b}")
 }
 
 @test

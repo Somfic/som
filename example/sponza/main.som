@@ -396,7 +396,8 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
     }
     let shown_group = group_of.get(shown_scene) else &0
     let mut group_at = *shown_group as i32
-    let pick_group: CuiSelectOpts = zeroed()
+    let mut pick_group: CuiSelectOpts = zeroed()
+    pick_group.label = "Group"
     if cui_select_ex(ctx, "group", &group_names[0] as *, groups as i32, &mut group_at, &pick_group) {
         let pick = group_at as usize
         if pick < group_first.len { asked.scene = group_first[pick] }
@@ -416,6 +417,7 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
         }
     }
     let mut choose: CuiSelectOpts = zeroed()
+    choose.label = "Scene"
     choose.searchable = true
     if cui_select_ex(ctx, "scene", &names[0] as *, count as i32, &mut scene_at, &choose) {
         let pick = scene_at as usize
@@ -435,7 +437,8 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
         views[i] = label.c_str
     }
     let mut view_at = controls.mode as i32
-    let pick: CuiSelectOpts = zeroed()
+    let mut pick: CuiSelectOpts = zeroed()
+    pick.label = "View"
     if cui_select_ex(ctx, "view", &views[0] as *, MODES as i32, &mut view_at, &pick) {
         controls.show(frame, view_at as usize)
     }
@@ -461,7 +464,8 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
             }
             let picked = rt.picks.get(slot_at) else 0
             let mut picked_at = picked as i32
-            let pick_slot: CuiSelectOpts = zeroed()
+            let mut pick_slot: CuiSelectOpts = zeroed()
+            pick_slot.label = slot.name.c_str
             if cui_select_ex(ctx, slot.name.c_str, &options[0] as *, slot.options.len as i32, &mut picked_at, &pick_slot) {
                 let place = rt.picks.get_mut(slot_at) else continue
                 *place = picked_at as usize

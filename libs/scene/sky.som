@@ -1,0 +1,21 @@
+// What a ray that escapes the model finds, the same for every renderer: the sky, which the path tracer's rays
+// meet where they leave the scene and the real-time renderer fills its environment from.
+
+/// What the sky gives a surface that faces up, and the ground one that faces down: the light of
+/// everywhere that isn't a light, as a flat gradient between them.
+pub @const SKY: Color<ColorSpace::Linear> = linear(0.45, 0.6, 0.9) * 0.9
+pub @const GROUND: Color<ColorSpace::Linear> = linear(0.25, 0.22, 0.2) * 0.9
+
+/// The sky, as a function of the way it's looked at.
+pub struct Sky {}
+
+impl Sky {
+    /// The sky looked at along `dir`, a length of 1: the ground's colour below, the sky's above, and a haze at
+    /// the horizon. Anywhere, in a shader too.
+    pub fn light(dir: Vec3) -> Color<ColorSpace::Linear> {
+        let t = ((dir.y + 0.1) / 0.6).clamp(0.0, 1.0)
+        let blend = t * t * (3.0 - 2.0 * t)
+        let haze = (-dir.y * dir.y * 30.0).exp() * 0.18
+        GROUND + (SKY - GROUND) * blend + linear(haze, haze * 0.95, haze * 0.85)
+    }
+}

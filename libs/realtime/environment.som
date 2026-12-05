@@ -13,15 +13,6 @@
 /// How many directions across each side of the cube the irradiance is summed over.
 @const PROJECTED: i32 = 24
 
-/// The sky looked at along `dir`, a length of 1: the ground's colour below, the sky's above, and a haze
-/// at the horizon. The light of everywhere that isn't a light.
-pub fn sky(dir: Vec3) -> Color<Linear> {
-    let t = ((dir.y + 0.1) / 0.6).clamp(0.0, 1.0)
-    let blend = t * t * (3.0 - 2.0 * t)
-    let haze = (-dir.y * dir.y * 30.0).exp() * 0.18
-    GROUND + (SKY - GROUND) * blend + linear(haze, haze * 0.95, haze * 0.85)
-}
-
 /// Where side `face` of a cube looks (0 to 5: +x, -x, +y, -y, +z, -z) at `uv`, each from 0 to 1 across
 /// and down it: not a length of 1.
 mod fn face_direction(face: i32, uv: Vec2) -> Vec3 {
@@ -67,7 +58,7 @@ impl Harmonics {
                     let spread = 1.0 + s * s + t * t
                     let weight = 4.0 / (PROJECTED * PROJECTED) as f32 / (spread * spread.sqrt())
                     let d = way.normalized
-                    let light = sky(d)
+                    let light = scene::Sky::light(d)
                     let seen = vec3(light.r, light.g, light.b) * weight
                     let basis = basis(d)
                     for i in 0..9 {
@@ -142,7 +133,7 @@ fn spread_out(i: u32) -> f32 {
 fn filtered(uv: Vec2, s: &Side) -> Vec4 {
     let n = face_direction(s.face, uv).normalized
     if s.roughness <= 0.0 {
-        let light = sky(n)
+        let light = scene::Sky::light(n)
         return vec4(light.r, light.g, light.b, 1.0)
     }
     let a = s.roughness * s.roughness
@@ -161,7 +152,7 @@ fn filtered(uv: Vec2, s: &Side) -> Vec4 {
         let l = h * (2.0 * n.dot(h)) - n
         let facing = n.dot(l)
         if facing > 0.0 {
-            let light = sky(l.normalized)
+            let light = scene::Sky::light(l.normalized)
             total = total + vec3(light.r, light.g, light.b) * facing
             weight = weight + facing
         }

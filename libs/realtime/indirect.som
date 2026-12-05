@@ -29,7 +29,7 @@ impl pipeline::Pass<Frame> for MaterialOcclusion {
 /// The sky for a surface that faces `n`: up is the sky's colour, down the ground's.
 fn hemisphere(n: Vec3) -> Color<Linear> {
     let up = n.y * 0.5 + 0.5
-    GROUND + (SKY - GROUND) * up
+    scene::GROUND + (scene::SKY - scene::GROUND) * up
 }
 
 /// The light `g` gets from a sky that's a flat gradient, `scale` of it, where it keeps what `kept` says of

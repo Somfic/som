@@ -45,11 +45,6 @@ pub @const SHADOW_SIZE: i32 = 4096
 /// The most lights a draw takes.
 pub @const MOST_LIGHTS: usize = 64
 
-/// What the sky gives a surface that faces up, and the ground one that faces down: the light of
-/// everywhere else, before an environment's image is read.
-pub @const SKY: Color<Linear> = linear(0.45, 0.6, 0.9) * 0.9
-pub @const GROUND: Color<Linear> = linear(0.25, 0.22, 0.2) * 0.9
-
 /// The slots, and the alternatives in each: a place among them is what `Frame::picks` holds.
 pub @const OCCLUSION: usize = 0
 pub @const INDIRECT: usize = 1
@@ -152,11 +147,11 @@ impl Frame {
         let mut slots: List<Slot> = List::empty()
         let mut occlusion: List<string> = List::empty()
         occlusion.push(string::from("material maps"))
-        slots.push(Slot { name: string::from("occlusion"), options: occlusion })
+        slots.push(Slot { name: string::from("Occlusion"), options: occlusion })
         let mut indirect: List<string> = List::empty()
         indirect.push(string::from("flat sky"))
         indirect.push(string::from("environment"))
-        slots.push(Slot { name: string::from("indirect"), options: indirect })
+        slots.push(Slot { name: string::from("Indirect light"), options: indirect })
         slots
     }
 
