@@ -79,7 +79,7 @@ impl pipeline::Pass<Frame> for TracedBounce {
             let sky = frame.sky
             self.trace.fill(gpu, &mut self.raw, (p) => traced_bounce(surfaces.get(p), &held.scene, &held.materials, &held.lamps, &sky, eye, lift, p, counter))
         }
-        self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &self.raw, &mut self.light, 0.0, false)
+        self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &self.raw, &mut self.light, 0.0, false, HISTORY)
         {
             let held = &frame.rays
             let surfaces = &frame.surfaces

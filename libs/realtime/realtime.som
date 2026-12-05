@@ -73,9 +73,10 @@ pub @const DIFFUSE_TRACED: usize = 2
 pub @const DIFFUSE_SCREEN: usize = 3
 pub @const DIFFUSE_NONE: usize = 4
 
-/// Specular: the sky's filtered reflection, at the level a surface's roughness says (`environment.som`); or none at all.
+/// Specular: the sky's filtered reflection, at the level a surface's roughness says (`environment.som`); a ray a pixel for the reflection of the model itself, where the surface shows one (`reflection.som`); or none at all.
 pub @const SPECULAR_SKY: usize = 0
-pub @const SPECULAR_NONE: usize = 1
+pub @const SPECULAR_TRACED: usize = 1
+pub @const SPECULAR_NONE: usize = 2
 
 /// Direct: every pixel lit from the G-buffer by a kernel, the model drawn only the once (`direct.som`); or the model drawn lit, with 4
 /// samples a pixel.
@@ -224,6 +225,7 @@ impl Frame {
         slots.push(Slot { name: string::from("Indirect diffuse"), options: diffuse })
         let mut specular: List<string> = List::empty()
         specular.push(string::from("sky"))
+        specular.push(string::from("ray traced"))
         specular.push(string::from("none"))
         slots.push(Slot { name: string::from("Indirect specular"), options: specular })
         let mut direct: List<string> = List::empty()
@@ -263,6 +265,7 @@ impl Frame {
         passes.add(TracedBounce::new(gpu))
         passes.add(NoDiffuse::new())
         passes.add(SkySpecular::new(gpu))
+        passes.add(TracedReflection::new(gpu))
         passes.add(NoSpecular::new())
         passes.add(ForwardDirect::new(gpu))
         passes.add(DeferredDirect::new(gpu))

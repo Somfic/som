@@ -299,7 +299,7 @@ impl pipeline::Pass<Frame> for ScreenProbes {
             gpu.fit(&mut self.light)
             self.gather.fill(gpu, &mut self.raw, (p) => screen_light(surfaces.get(p), p, &*light, &*surfaces, width, height, eye, counter, grid, &*irradiance, &*depth, &held.materials, lift, &sky))
         }
-        self.accumulator.resolve(gpu, model, frame.counter, camera, &frame.surfaces, &self.raw, &mut self.light, 0.0, false)
+        self.accumulator.resolve(gpu, model, frame.counter, camera, &frame.surfaces, &self.raw, &mut self.light, 0.0, false, HISTORY)
         {
             let held = &frame.rays
             let surfaces = &frame.surfaces

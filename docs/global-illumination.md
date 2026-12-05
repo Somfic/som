@@ -29,7 +29,7 @@ particular technique; a technique is wired to a *contract*, the image or texture
 | G-buffer | `Image<Surface>`: what each pixel sees | the rasteriser (done) |
 | occlusion | `Image<Vec4>`, `x`: how much of the sky each pixel keeps, 0 to 1 | material maps only (done), ray traced (done), GTAO (done) |
 | indirect diffuse | `Image<Vec4>`: the light each pixel's matte part gets from everywhere else, already times what the surface keeps of it | sky (IBL, done, the default), light probes (dynamic, done), ray traced (a ray a pixel, done), screen probes (done), none (done); baked probes, lightmaps, reflective shadow maps |
-| indirect specular | `Image<Vec4>`: the light its shine and coat get | sky (IBL, done, the default), none (done); reflection probes, SSR |
+| indirect specular | `Image<Vec4>`: the light its shine and coat get | sky (IBL, done, the default), ray traced (done), none (done); reflection probes, SSR |
 | direct | `Image<Vec4>`: the lights' own light, shadowed, and what the surface gives out, its `w` how much of the pixel is drawn | deferred (done, the default), forward (done) |
 | antialiasing | `Image<Vec4>`: the picture, its edges smoothed | temporal (done, the default), none (done) |
 | combine | `Image<Vec4>` the exposure and the display read: direct + indirect diffuse + indirect specular, over the sky | one |
@@ -261,3 +261,12 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   picking ray traced occlusion or GTAO changed nothing under them. They now multiply `frame.occlusion` (which has that picture in it) when the light is applied,
   and their accumulated light no longer takes the picture in twice (`Accumulator::resolve`'s `material` flag). With rays that find the sky's visibility themselves
   and an occlusion that measures it too, some of it is counted twice: the slot is for the detail the probes and a ray a pixel miss.
+
+- Specular from the model (`libs/realtime/reflection.som`), the first of the next steps: **ray traced**, one ray a pixel in a way GGX's half vectors send light from (as likely as
+  the roughness makes them; the mirror's way where one would go into the surface), the light that comes back along it from `pathtracer::arriving` plus what the world probes hold at the surface
+  it meets (so the room's own light is in the reflection), the sky at its roughness's blur where it gets away; averaged over 8 frames at most (a reflection moves with the camera) and blurred over
+  the surface (`Accumulator::resolve` now takes how many frames), and times the split sum's shine (`Brdf::environment`) and the occlusion slot's specular occlusion. A surface that is rough
+  (over 0.55) and dull (shine under 0.08, a dielectric) isn't traced for and keeps the sky's reflection: it wouldn't show. The coat keeps the sky's. Seen on the metallic test scene: the
+  metal sphere reflects the yellow one next to it, which the sky's reflection never could, as the path tracer's does (1.1 ms there); Sponza 1.4 ms at 1280 by 720. Tested: which surfaces are traced for.
+  Not yet: the screen probes' radiance for rough surfaces (they could give a rough surface's blur for nothing: the rays are there), a hit surface's own reflection (it has the
+  sky's only, through the world probes' irradiance: a mirror in a mirror is dark), textures at the hit.

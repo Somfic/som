@@ -5,7 +5,7 @@
 
 /// How much of the shine's light the surface can see, from how much of the sky it keeps (`kept`), how rough it
 /// is and the angle it's seen at: a rough surface in a corner sees less of it than a smooth one (Lagarde).
-fn specular_occlusion(cos_v: f32, kept: f32, roughness: f32) -> f32 {
+mod fn specular_occlusion(cos_v: f32, kept: f32, roughness: f32) -> f32 {
     let power = (-16.0 * roughness - 1.0) * 0.6931472
     ((cos_v + kept).pow(power.exp()) - 1.0 + kept).clamp(0.0, 1.0)
 }

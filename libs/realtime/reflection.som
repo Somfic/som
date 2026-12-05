@@ -1,0 +1,139 @@
+// Specular light from the model itself: a reflection of what is in the room, for the pixels a reflection shows on. One ray a pixel, along
+// a way the surface's shine sends light from (GGX's half vectors, as likely as its roughness makes them), and the light that comes back along it:
+// what the surface it meets gives out (`pathtracer::arriving`), and what the world probes hold there, lit by what falls on it (`probes.som`); the
+// sky, at the blur its roughness gives, where it gets away. One sample a pixel is noisy, so it is averaged over frames and blurred over the
+// surface (`Accumulator`), for fewer frames than diffuse is, because a reflection moves as the camera does. A surface that reflects too little
+// to show (rough, and not a metal) is not traced for: it has the sky's reflection, as `environment.som` makes it.
+
+/// How rough a surface can be and still have its reflection traced, and how bright its shine (what it keeps of light, from 0 to 1) has to be
+/// to be worth it. Below either it doesn't show, and has the sky's.
+@const REFLECT_ROUGHEST: f32 = 0.55
+@const REFLECT_FAINTEST: f32 = 0.08
+
+/// How many frames at most a reflection is the average of.
+@const REFLECT_HISTORY: f32 = 8.0
+
+/// The brightest a ray's light is, over what a surface is lit by at most.
+@const REFLECT_BRIGHTEST: f32 = 24.0
+
+/// Whether a surface with `ambient` (what it does to light from all round) is traced for: it's smooth enough, or shines enough.
+mod fn reflects(ambient: pbr::Ambient) -> bool {
+    let shine = ambient.shine.r.max(ambient.shine.g).max(ambient.shine.b)
+    ambient.roughness <= REFLECT_ROUGHEST || shine >= REFLECT_FAINTEST
+}
+
+/// One sample of the reflection on `g`, as seen from `eye`: the light along a ray in a way its shine sends it from, in `x`, `y` and `z`. Dark for
+/// a surface that isn't traced for (`reflects`), and the sky.
+fn traced_reflection(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, grid: Grid, eye: Vec3, lift: f32, p: Vec2i, frame: u32) -> Vec4 {
+    let dark = vec4(0.0, 0.0, 0.0, 1.0)
+    if g.part == 0 { return dark }
+    let r = receiver_of(g, materials, eye)
+    let n = r.shading
+    let v = r.to_eye
+    let ambient = r.brdf.environment(n.dot(v).max(0.0001))
+    if !reflects(ambient) { return dark }
+    let mut rng = Random::new(p.x as u32, p.y as u32, frame + 6001)
+    // A half vector, as likely as GGX makes it, and the way it turns the way to the eye to.
+    let alpha = (ambient.roughness * ambient.roughness).max(0.0005)
+    let u1 = rng.next()
+    let around = 2.0 * f32::PI * rng.next()
+    let cos_h = ((1.0 - u1) / (1.0 + (alpha * alpha - 1.0) * u1)).max(0.0).sqrt()
+    let sin_h = (1.0 - cos_h * cos_h).max(0.0).sqrt()
+    let helper = if n.y.abs() < 0.999 { vec3(0.0, 1.0, 0.0) } else { vec3(1.0, 0.0, 0.0) }
+    let tx = helper.cross(n).normalized
+    let ty = n.cross(tx)
+    let h = tx * (sin_h * around.cos()) + ty * (sin_h * around.sin()) + n * cos_h
+    let mut dir = h * (2.0 * v.dot(h)) - v
+    // A way that goes into the surface is the mirror's, which doesn't.
+    if dir.dot(n) <= 0.0 { dir = n * (2.0 * n.dot(v)) - v }
+    let geometric = facing(g, eye)
+    let away = (g.position - eye).length
+    let origin = g.position + geometric * (lift + 0.0005 * away)
+    let found = pathtracer::arriving(scene, materials, lamps, origin, dir, sky, sky.sun, lift, 1, false, &mut rng)
+    let mut light = vec3(0.0, 0.0, 0.0)
+    if found.hit {
+        let near = found.point + found.normal * (grid.spacing * 0.1)
+        let held = probe_irradiance(near, found.normal, grid, irradiance, depth)
+        let more = if held.w > 0.0 { held.xyz } else { sky.harmonics.irradiance(found.normal) }
+        let matte = found.matte as Vec3
+        light = (found.light as Vec3) + vec3(matte.x * more.x, matte.y * more.y, matte.z * more.z)
+    } else {
+        let top = (scene::SKY_LEVELS - 1) as f32
+        let seen = sky.cube.sample_lod(dir, ambient.roughness * top) as Vec4
+        light = vec3(seen.x, seen.y, seen.z)
+    }
+    let over = light.x * 0.2126 + light.y * 0.7152 + light.z * 0.0722
+    let kept = if over > REFLECT_BRIGHTEST { light * (REFLECT_BRIGHTEST / over) } else { light }
+    vec4(kept.x, kept.y, kept.z, 1.0)
+}
+
+/// The specular light of `g`: what its shine keeps of the reflection `light` (traced and averaged) if it's traced for, else of the sky reflected at its
+/// roughness, and what its coat keeps of the sky, darkened by what it keeps of the sky (`kept`), and `scale` of it, seen from `eye`.
+fn reflected_light(g: gbuffer::Surface, light: Vec4, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32, sky: &scene::Sky) -> Vec4 {
+    if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+    let r = receiver_of(g, materials, eye)
+    let cos_v = r.shading.dot(r.to_eye).max(0.0001)
+    let ambient = r.brdf.environment(cos_v)
+    let reflected = r.shading * (2.0 * r.shading.dot(r.to_eye)) - r.to_eye
+    let top = (scene::SKY_LEVELS - 1) as f32
+    let sees = specular_occlusion(cos_v, kept.x, ambient.roughness)
+    let coat_light = sky.cube.sample_lod(reflected, ambient.coat_roughness * top) as Vec4
+    let coat = linear(coat_light.x, coat_light.y, coat_light.z) * (ambient.coat * sees)
+    let mut shine = linear(light.x, light.y, light.z)
+    if !reflects(ambient) {
+        let shine_light = sky.cube.sample_lod(reflected, ambient.roughness * top) as Vec4
+        shine = linear(shine_light.x, shine_light.y, shine_light.z)
+    }
+    let total = (ambient.shine * shine * sees + coat) * scale
+    vec4(total.r, total.g, total.b, 0.0)
+}
+
+/// Specular light from the model by rays, one a pixel. The world probes it ends its rays on are kept up (`ProbeUpdate`), and it runs after them.
+mod struct TracedReflection {
+    trace: wgpu::Kernel<Vec4>,
+    accumulator: Accumulator,
+    apply: wgpu::Kernel<Vec4>,
+    raw: gpu::Image<Vec4>,
+    light: gpu::Image<Vec4>,
+}
+
+impl TracedReflection {
+    mod fn new(gpu: &mut wgpu::Gpu) -> TracedReflection {
+        TracedReflection { trace: wgpu::Kernel::empty(), accumulator: Accumulator::new(gpu), apply: wgpu::Kernel::empty(), raw: gpu.image(1, 1), light: gpu.image(1, 1) }
+    }
+}
+
+impl pipeline::Pass<Frame> for TracedReflection {
+    fn name(&self) -> string = string::from("specular: ray traced")
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(SPECULAR, SPECULAR_TRACED)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let model = frame.model.at(0)
+        frame.ready_to_trace(gpu)
+        gpu.fit(&mut self.raw)
+        gpu.fit(&mut self.light)
+        {
+            let held = &frame.rays
+            let surfaces = &frame.surfaces
+            let irradiance = &frame.cache.irradiance
+            let depth = &frame.cache.depth
+            let grid = frame.grid
+            let eye = frame.camera.eye
+            let lift = (model.high - model.low).length * 0.00001
+            let counter = frame.counter
+            let sky = frame.sky
+            self.trace.fill(gpu, &mut self.raw, (p) => traced_reflection(surfaces.get(p), &held.scene, &held.materials, &held.lamps, &sky, &*irradiance, &*depth, grid, eye, lift, p, counter))
+        }
+        self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &self.raw, &mut self.light, 0.0, false, REFLECT_HISTORY)
+        {
+            let held = &frame.rays
+            let surfaces = &frame.surfaces
+            let light = &self.light
+            let occlusion = &frame.occlusion
+            let eye = frame.camera.eye
+            let scale = frame.ambient
+            let sky = frame.sky
+            self.apply.fill(gpu, &mut frame.specular, (p) => reflected_light(surfaces.get(p), light.get(p), occlusion.get(p), &held.materials, eye, scale, &sky))
+        }
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.trace.time_ms(gpu) + self.accumulator.ms(gpu) + self.apply.time_ms(gpu)
+}
