@@ -150,9 +150,7 @@ fn hit(scene: &ray::Traced, r: Ray) -> Hit? {
         let b = ball(found.tag)
         outward = (point - b.centre) / b.radius
     } else {
-        let instance = scene.instance(found.placed) else return none
-        let corners = scene.triangle(instance.first + found.triangle) else return none
-        outward = (corners.b - corners.a).cross(corners.c - corners.a).normalized
+        outward = found.normal
     }
     let entering = outward.dot(r.dir) < 0.0
     Hit { point, normal: if entering { outward } else { -outward }, entering, material: material(found.tag) }

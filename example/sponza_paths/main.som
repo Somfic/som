@@ -82,9 +82,7 @@ fn radiance(scene: &ray::Traced, start: ray::Ray, rng: &mut Random) -> Color<Lin
             found += through * SKY
             break
         }
-        let instance = scene.instance(hit.placed) else break
-        let corners = scene.triangle(instance.first + hit.triangle) else break
-        let mut normal = (corners.b - corners.a).cross(corners.c - corners.a).normalized
+        let mut normal = hit.normal
         if normal.dot(r.dir) > 0.0 { normal = -normal }
         // Off the surface, by more the further it is, as a float's steps grow.
         let point = r.at(hit.t) + normal * (0.02 + 0.0005 * hit.t)

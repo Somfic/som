@@ -137,7 +137,34 @@ GPU, frames 20–120, RTX 5070 Ti at 1263 × 1293 points:
 Ray queries are 46× faster here, and fit a 165 Hz frame. On the RTX the picture is clean after
 about 25 s, a few thousand frames. On the Mac it's still grainy after 40 s.
 
+Then, on the same kernel and GPU:
+
+| change                                                     | kernel        |
+|------------------------------------------------------------|---------------|
+| ray queries, as above                                      | 2.48 ms       |
+| without wgpu tracking each ray query's state               | 2.15–2.2 ms   |
+| and Sponza's 381 parts merged into one mesh (scratch copy) | 1.26–1.39 ms  |
+| walking the trees, the parts merged                        | 46 ms (113.8) |
+
+- **Trusting the compiler's ray queries** (`wgpuDeviceCreateShaderModuleTrusted`, keeping the
+  bounds checks and loop bounding): wgpu's naga otherwise wraps every ray query call in checks
+  of the query's state, which only catch misuse, and the compiler only emits them in order.
+  −0.3 ms, about 13%. Not on the web, which has no such call.
+- **One mesh for Sponza:** its parts overlap, each its own BLAS placed once, so a ray goes
+  down many trees where one would do. Merged, both tiers gain: 1.6–1.9× with ray queries,
+  2.5× walking the trees. A merged mesh loses each part's tag, so it's in a scratch copy only,
+  until `ray::Scene` can merge parts that don't move and keep what tags them.
+- **`Hit.normal`:** the hit triangle's normal in the world, given by `trace`, worked out of the
+  triangle's corners. The examples no longer read the triangle themselves. It costs the same.
+
 ## Tried and dropped
+
+- **The GPU giving the hit triangle's corners** (2026-12-05), ray query vertex return
+  (`getCommittedHitVertexPositions`, wgpu's `EXPERIMENTAL_RAY_HIT_VERTEX_RETURN`, patched into
+  the wgpu-native fork as commit f3a02e5), so `Hit.normal` needn't read the triangle buffer: on
+  the RTX the path traced Sponza went 2.2 → 2.5 ms. Building the structures to allow it is
+  free; it's the fetch that's slower than reading our own triangle. Dropped; the fork keeps
+  the feature, the flake stays on the commit before it.
 
 - **Not zeroing the walk's stack** (2026-12-04): leaving out `stack = array<u32, 32>(0u, …)`,
   which WGSL's own zeroing of a `var` would seem to make redundant, made frames slower,

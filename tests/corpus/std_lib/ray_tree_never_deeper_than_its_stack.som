@@ -37,7 +37,7 @@ fn main() -> i32 {
         let hit = tree.walk(ray, (item, far) => {
             let b = boxes.get(item as usize) else return none
             let t = b.entered(ray, ray::inverse(ray.dir), far) else return none
-            ray::Hit { t, placed: 0, tag: item, triangle: item, weights: vec2(0.0), front: true }
+            ray::Hit { t, placed: 0, tag: item, triangle: item, weights: vec2(0.0), front: true, normal: vec3(0.0, 0.0, 1.0) }
         }) else return 4
         if hit.tag != i as u32 { return 5 }
     }
@@ -61,7 +61,7 @@ fn main() -> i32 {
         let hit = ray::walk(&shallow, 0, ray, six, (tree, item, far) => {
             let b = row.get(item as usize) else return none
             let t = b.entered(ray, ray::inverse(ray.dir), far) else return none
-            ray::Hit { t, placed: 0, tag: item, triangle: item, weights: vec2(0.0), front: true }
+            ray::Hit { t, placed: 0, tag: item, triangle: item, weights: vec2(0.0), front: true, normal: vec3(0.0, 0.0, 1.0) }
         }) else return 9
         if hit.tag != i as u32 { return 10 }
     }

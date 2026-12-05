@@ -41,6 +41,9 @@
         fn wgpuQueueGetTimestampPeriod(queue: WGPUQueueImpl) -> f32;
         // Its ray tracing, from the `wgpu.h` of a build that has it, as the flake's does:
         // weak, so the program links without it too (Homebrew's), and checks `rays_linked`.
+        /// A shader module made with only the run-time checks `checks` asks for, from
+        /// `wgpu.h`'s `WGPUShaderRuntimeChecks`.
+        @weak fn wgpuDeviceCreateShaderModuleTrusted(device: WGPUDeviceImpl, descriptor: &WGPUShaderModuleDescriptor, checks: u64) -> WGPUShaderModuleImpl;
         @weak fn wgpuDeviceCreateBlas(device: WGPUDeviceImpl, descriptor: &BlasDescriptor) -> *;
         @weak fn wgpuBlasRelease(blas: *);
         @weak fn wgpuDeviceCreateTlas(device: WGPUDeviceImpl, descriptor: &TlasDescriptor) -> *;
@@ -99,6 +102,9 @@ use som::gpu::ray;
 @const PREFER_FAST_TRACE: u64 = 4;
 @const OPAQUE_GEOMETRY: u64 = 1;
 @const BLAS_INPUT: u64 = 1024;
+/// The run-time checks wgpu adds to a shader that are kept: bounds checks and loop bounding
+/// (`WGPUShaderRuntimeChecks`), not the tracking of ray queries.
+@const KEPT_CHECKS: u64 = 3;
 @const KEYS: usize = 512;
 /// What a storage buffer is for: kernels and shaders read it, and it's copied to and from.
 @const STORAGE: WGPUBufferUsage = WGPUBufferUsage::Storage | WGPUBufferUsage::CopyDst | WGPUBufferUsage::CopySrc;
@@ -2206,6 +2212,13 @@ fn shader_module(gpu: &mut Gpu, wgsl: string) -> WGPUShaderModuleImpl {
         ..WGPUShaderSourceWGSL::INIT
     };
     let d = WGPUShaderModuleDescriptor { next_in_chain: &source as *, label: label(wgsl.c_str), ..WGPUShaderModuleDescriptor::INIT };
+    // A shader's ray queries are only ever the compiler's own, used in order, so wgpu needn't
+    // track each one's state: that took 16% of a path tracer's time on the GPU.
+    @if !WEB {
+        if gpu.ray_queries && wgpuDeviceCreateShaderModuleTrusted as * != null() {
+            return wgpuDeviceCreateShaderModuleTrusted(gpu.device, &d, KEPT_CHECKS);
+        }
+    }
     wgpu_device_create_shader_module(gpu.device, &d)
 }
 

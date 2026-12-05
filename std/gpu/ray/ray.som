@@ -93,6 +93,9 @@ pub struct Hit {
     pub weights: Vec2,
     /// Whether it met the triangle's front: the side its corners go round counterclockwise.
     pub front: bool,
+    /// The triangle's normal in the world, of length 1: out of its front, whichever side the
+    /// ray met.
+    pub normal: Vec3,
 }
 
 impl Copy for Hit {}
@@ -577,12 +580,12 @@ impl Mesh {
     pub fn meet(&self, t: u32, ray: Ray, far: f32) -> Hit? {
         let corners = self.corners(t) else return none;
         let hit = triangle(ray, corners[0], corners[1], corners[2], far) else return none;
-        Hit { t: hit.t, placed: 0, tag: 0, triangle: t, weights: hit.weights, front: hit.front }
+        Hit { t: hit.t, placed: 0, tag: 0, triangle: t, weights: hit.weights, front: hit.front, normal: hit.normal }
     }
 }
 
 /// Where `ray` meets the triangle `a`, `b`, `c`, if before `far` (Möller and Trumbore's way).
-/// Only `t`, `weights` and `front` are filled in.
+/// Only `t`, `weights`, `front` and `normal` are filled in.
 pub fn triangle(ray: Ray, a: Vec3, b: Vec3, c: Vec3, far: f32) -> Hit? {
     let ab = b - a;
     let ac = c - a;
@@ -599,8 +602,13 @@ pub fn triangle(ray: Ray, a: Vec3, b: Vec3, c: Vec3, far: f32) -> Hit? {
     if v < 0.0 || u + v > 1.0 { return none; }
     let t = ac.dot(q) * inv;
     if t < ray.near || t >= far { return none; }
-    Hit { t, placed: 0, tag: 0, triangle: 0, weights: vec2(u, v), front: det > 0.0 }
+    Hit { t, placed: 0, tag: 0, triangle: 0, weights: vec2(u, v), front: det > 0.0, normal: ab.cross(ac).normalized }
 }
+
+/// `normal`, of a mesh placed by the transform whose inverse is `inverse`, in the world: moved
+/// by the inverse's transpose, so it stays at right angles to the triangle however it's
+/// stretched.
+fn into_world(inverse: Mat4, normal: Vec3) -> Vec3 = (inverse.transposed() * vec4(normal, 0.0)).xyz.normalized;
 
 /// A mesh placed in a scene.
 pub struct Placed {
@@ -673,7 +681,7 @@ impl Scene {
         let mut local = ray.moved(placed.inverse);
         local.far = far;
         let hit = mesh.trace(local) else return none;
-        Hit { t: hit.t, placed: p, tag: placed.tag, triangle: hit.triangle, weights: hit.weights, front: hit.front }
+        Hit { t: hit.t, placed: p, tag: placed.tag, triangle: hit.triangle, weights: hit.weights, front: hit.front, normal: into_world(placed.inverse, hit.normal) }
     }
 }
 
@@ -857,7 +865,10 @@ impl Traced {
             let met = .accelerated.nearest(ray.origin, ray.dir, ray.near, ray.far);
             if !met.hit { return none }
             let instance = .placed.get(met.instance as usize);
-            return Hit { t: met.t, placed: met.instance, tag: instance.tag, triangle: met.triangle, weights: met.weights, front: met.front };
+            // Out of the triangle's own corners: quicker than the GPU giving them, on an RTX.
+            let corners = .triangles.get((instance.first + met.triangle) as usize);
+            let normal = into_world(instance.inverse, (corners.b - corners.a).cross(corners.c - corners.a));
+            return Hit { t: met.t, placed: met.instance, tag: instance.tag, triangle: met.triangle, weights: met.weights, front: met.front, normal };
         } else {
             return trace(self, ray);
         }
@@ -926,9 +937,9 @@ fn trace<S: Layout>(scene: &S, ray: Ray) -> Hit? {
         let hit = walk(scene, instance.root, local, deep, (scene, t, far) => {
             let corners = scene.triangle(instance.first + t) else return none;
             let hit = triangle(local, corners.a, corners.b, corners.c, far) else return none;
-            Hit { t: hit.t, placed: 0, tag: 0, triangle: t, weights: hit.weights, front: hit.front }
+            Hit { t: hit.t, placed: 0, tag: 0, triangle: t, weights: hit.weights, front: hit.front, normal: hit.normal }
         }) else return none;
-        Hit { t: hit.t, placed: p, tag: instance.tag, triangle: hit.triangle, weights: hit.weights, front: hit.front }
+        Hit { t: hit.t, placed: p, tag: instance.tag, triangle: hit.triangle, weights: hit.weights, front: hit.front, normal: into_world(instance.inverse, hit.normal) }
     })
 }
 

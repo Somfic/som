@@ -98,11 +98,7 @@ fn summary(hit: ray::Hit?) -> Vec4 {
 fn shade(scene: &ray::Traced, r: ray::Ray) -> Color<Linear> {
     let sky = linear(0.35, 0.5, 0.8) * (0.6 + 0.4 * r.dir.y.max(0.0))
     let hit = scene.trace(r) else return sky
-    let instance = scene.instance(hit.placed) else return sky
-    let corners = scene.triangle(instance.first + hit.triangle) else return sky
-    // The triangle's normal in the world: by the inverse's transpose, facing back at the ray.
-    let own = (corners.b - corners.a).cross(corners.c - corners.a)
-    let mut normal = (instance.inverse.transposed() * vec4(own, 0.0)).xyz.normalized
+    let mut normal = hit.normal
     if normal.dot(r.dir) > 0.0 { normal = -normal }
     let point = r.at(hit.t) + normal * 0.001
     let light = LIGHT.normalized
