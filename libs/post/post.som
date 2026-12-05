@@ -14,7 +14,6 @@
 //! shows was in the frame before (the pixel itself where the camera hasn't moved, otherwise the pixels round the place that
 //! are the same surface, each as much as the place is on it), and `History`, the pair of pictures that is kept, swapped each
 //! frame, and whether it is of any use.
-
 //!
 //! ```
 //! use post from "../../libs/post"
