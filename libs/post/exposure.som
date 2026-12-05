@@ -1,0 +1,94 @@
+//! An exposure that follows how bright the picture is: it measures a spread of pixels, keeps the
+//! average of their brightness in stops (doublings), and settles towards the exposure that makes it a
+//! middle grey, at a rate, not a jump.
+
+use som::gpu
+use som::mem
+use wgpu from "../wgpu"
+
+/// At most this many pixels of a picture are looked at to measure it, spread evenly over it.
+@const SAMPLES: usize = 100000
+
+/// How bright the average pixel is meant to come out, in linear light: a little under a middle
+/// grey, which the film curve and gamma then show as what looks like one.
+@const KEY: f32 = 0.12
+
+/// A pixel's brightness is counted as a number of steps above the darkest that's told apart,
+/// `2^LOWEST`, a step being `1 / STEPS` of a stop (a doubling): a whole number to add up, which
+/// takes the sum of a few hundred thousand within 32 bits.
+@const LOWEST: f32 = -14.0
+@const STEPS: f32 = 256.0
+
+/// How quickly the exposure settles on what lights the picture right: it comes this much of
+/// the way a second, as a fraction of the way left, `1 - e^-RATE`.
+@const RATE: f32 = 1.5
+
+/// The least and greatest the exposure is allowed to be.
+@const LEAST: f32 = 0.03
+@const MOST: f32 = 30.0
+
+/// An exposure, a number the light is multiplied by before it's squeezed into what a screen can
+/// show: it moves towards the number that makes the picture's average pixel `KEY`, a little
+/// each time it's given a picture to `adapt` to.
+pub struct Exposure {
+    /// What was measured last: item 0 the sum of the samples' brightness in steps, item 1 how
+    /// many samples.
+    sums: gpu::Atomic<u32>,
+    /// The exposure, one item: 1 to begin with. A shader that captures `&exposure.value` passes
+    /// it to `finish`: it can't read one through a reference to the `Exposure` itself, or a
+    /// buffer a call gave.
+    pub value: gpu::Buffer<f32>,
+}
+
+impl Exposure {
+    /// An exposure of 1, for the first picture.
+    pub fn new(gpu: &mut wgpu::Gpu) -> Exposure {
+        let mut value: gpu::Buffer<f32> = gpu.buffer(1)
+        gpu.fill(&mut value, (i) => 1.0)
+        Exposure { sums: gpu.atomics(2), value }
+    }
+
+    /// What the light is multiplied by. In a kernel or a shader that owns the `Exposure`: it's
+    /// read from where it's kept, on the GPU.
+    pub fn get(&self) -> f32 = .value.clamped(0);
+
+    /// Measures `picture` and moves the exposure towards what lights it right, as far as
+    /// `seconds` since the last time takes it. A few samples of it are looked at, not all, and
+    /// all on the GPU: nothing comes back. Not for a picture drawn to by a pass that hasn't been
+    /// sent: it's measured after, in order.
+    pub fn adapt(&mut self, gpu: &mut wgpu::Gpu, picture: &gpu::Image<Vec4>, seconds: f32) {
+        if picture.len == 0 { return }
+        // Every `stride`th pixel across and down, so `SAMPLES` or fewer in all.
+        let mut stride: usize = 1
+        while (picture.width / stride) * (picture.height / stride) > SAMPLES { stride += 1 }
+        let columns = (picture.width + stride - 1) / stride
+        let rows = (picture.height + stride - 1) / stride
+        gpu.clear(&mut self.sums)
+        let sums = &self.sums
+        // A thread for each row sampled: it adds its row up, then once to the sums.
+        gpu.each(rows, (row) => {
+            let mut steps: u32 = 0
+            for column in 0..columns {
+                let light = picture.get(vec2i((column * stride) as i32, (row * stride) as i32))
+                let brightness = (light.x * 0.2126 + light.y * 0.7152 + light.z * 0.0722) / light.w.max(1.0)
+                let stops = brightness.max(0.00001).log2()
+                steps += ((stops - LOWEST).clamp(0.0, 30.0) * STEPS) as u32
+            }
+            if 1 < sums.len {
+                sums.add(0, steps);
+                sums.add(1, columns as u32);
+            }
+        })
+        // The one item, moved towards the exposure that makes the average pixel `KEY`: the
+        // brightness it's averaged as, in stops.
+        let measured = &self.sums
+        gpu.update(&mut self.value, (i, old) => {
+            if 1 >= measured.len { return old }
+            let count = measured.get(1)
+            if count == 0 { return old }
+            let mean = measured.get(0) as f32 / count as f32 / STEPS + LOWEST
+            let aim = (KEY * (-mean * 0.6931472).exp()).clamp(LEAST, MOST)
+            old + (aim - old) * (1.0 - (-seconds * RATE).exp())
+        })
+    }
+}

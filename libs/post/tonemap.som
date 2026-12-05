@@ -1,0 +1,21 @@
+//! The last step: what each pixel of a picture of light is made of when shown, light that may be far
+//! brighter than 1 made what a screen has, by the exposure or plainly.
+
+use som::gpu
+use som::mem
+use wgpu from "../wgpu"
+
+/// A pixel of `light` as it's shown: multiplied by the exposure (`Exposure::value`) and divided by
+/// its weight, eased into the range a screen has (a film curve, bright light going to white
+/// without a harsh edge), and gamma corrected. Opaque.
+pub fn finish(light: Vec4, exposure: &gpu::Buffer<f32>) -> Color<Translucent> {
+    let linear = (light.xyz / light.w.max(1.0) * exposure.clamped(0)) as Color<Linear>
+    rgba(linear.aces().to_screen(), 1.0)
+}
+
+/// A pixel of `light` as it's shown with no exposure or film curve: for what isn't light, a
+/// picture of colours, normals or depth, which is as bright as it's drawn.
+pub fn plain(light: Vec4) -> Color<Translucent> {
+    let linear = (light.xyz / light.w.max(1.0)) as Color<Linear>
+    rgba(linear.to_screen(), 1.0)
+}

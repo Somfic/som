@@ -3,9 +3,9 @@ use som::mem
 use som::gpu
 use som::gpu::ray
 use wgpu from "../../libs/wgpu"
+use scene from "../../libs/scene"
 use gbuffer from "../../libs/gbuffer"
-use pbr from "../../libs/pbr"
-use post from "../../libs/post"
+use pathtracer from "../../libs/pathtracer"
 use pipeline from "../../libs/pipeline"
 use cui from "../../libs/cui"
 use extern "cui" from "cui/cui.h"
@@ -42,24 +42,6 @@ use extern "cui" from "cui/cui.h"
 /// How many frames' times the panel's graph shows.
 @const TIMES: usize = 90
 
-/// How many surfaces a path lights, the first the G-buffer's, to begin with: the up and down
-/// arrows change it, from 1 to `MOST_BOUNCES`.
-@const BOUNCES: i32 = 4
-@const MOST_BOUNCES: i32 = 12
-/// How many steps a path takes at most, the turns inside a solid that scatters counted too.
-@const MOST_STEPS: i32 = 96
-/// The brightest a path's irradiance may be when it's summed: about twice what the sun and sky
-/// light a surface facing both with. Brighter is a firefly, which the denoiser would spread.
-@const MOST_LIGHT: f32 = 4.0
-/// How wide the sun looks, in radians across: wider than the real one's 0.009, for softer
-/// shadows.
-@const SUN_WIDTH = 0.05
-/// How bright the sun lights a surface facing it, divided by π (a matte surface sends a π-th of
-/// what reaches it along each direction).
-@const SUN_LIGHT: Color<Linear> = linear(1.0, 0.93, 0.8) * 1.5
-/// The sky's light, from every way it's seen.
-@const SKY: Color<Linear> = linear(0.45, 0.6, 0.9) * 0.9
-
 /// The size of the picture the GPU's checked against the CPU on.
 @const WIDTH: usize = 160
 @const HEIGHT: usize = 90
@@ -69,7 +51,7 @@ struct Scene {
     name: string,
     /// Its OBJ or glTF, below `model/`.
     file: string,
-    camera: gbuffer::Camera,
+    camera: scene::Camera,
     /// Towards the sun.
     sun: Vec3,
     /// How far off a surface a ray starts, to begin with: more for a scene in centimetres than
@@ -87,7 +69,7 @@ fn pbr_test(name: string, file: string, at: Vec3, distance: f32) -> Scene {
     Scene {
         name: string::from("pbr: ") + name,
         file: string::from("pbrtest/") + file + ".glb",
-        camera: gbuffer::Camera::looking(at + vec3(0.0, 0.0, distance), at).range(distance * 0.01, distance * 40.0),
+        camera: scene::Camera::looking(at + vec3(0.0, 0.0, distance), at).range(distance * 0.01, distance * 40.0),
         sun: vec3(0.3, 1.0, 0.6),
         bias: distance * 0.0005,
         glass: List::empty(),
@@ -102,7 +84,7 @@ fn uv_test(name: string, file: string, eye: Vec3, at: Vec3) -> Scene {
     Scene {
         name: string::from("uv: ") + name,
         file: string::from("uvtest/") + file + ".glb",
-        camera: gbuffer::Camera::looking(eye, at).range(distance * 0.01, distance * 40.0),
+        camera: scene::Camera::looking(eye, at).range(distance * 0.01, distance * 40.0),
         sun: vec3(0.3, 1.0, 0.6),
         bias: distance * 0.0005,
         glass: List::empty(),
@@ -118,7 +100,7 @@ fn scenes() -> List<Scene> {
     all.push(Scene {
         name: string::from("sponza"),
         file: string::from("sponza.obj"),
-        camera: gbuffer::Camera::looking(vec3(-1100.0, 180.0, -40.0), vec3(1200.0, 450.0, -40.0)),
+        camera: scene::Camera::looking(vec3(-1100.0, 180.0, -40.0), vec3(1200.0, 450.0, -40.0)),
         sun: vec3(0.3, 1.0, 0.15),
         bias: 0.02,
         glass: List::empty(),
@@ -137,7 +119,7 @@ fn scenes() -> List<Scene> {
     all.push(Scene {
         name: string::from("sibenik"),
         file: string::from("sibenik/sibenik.obj"),
-        camera: gbuffer::Camera::looking(vec3(-1.0, -13.5, 0.0), vec3(-20.0, -4.0, 0.0)).range(0.05, 200.0),
+        camera: scene::Camera::looking(vec3(-1.0, -13.5, 0.0), vec3(-20.0, -4.0, 0.0)).range(0.05, 200.0),
         sun: vec3(0.15, 0.7, 0.7),
         bias: 0.001,
         glass: panes,
@@ -148,7 +130,7 @@ fn scenes() -> List<Scene> {
     all.push(Scene {
         name: string::from("sponza (glTF)"),
         file: string::from("khronos/Sponza.gltf"),
-        camera: gbuffer::Camera::looking(vec3(-9.0, 1.5, 0.0), vec3(9.0, 3.0, 0.0)).range(0.01, 200.0),
+        camera: scene::Camera::looking(vec3(-9.0, 1.5, 0.0), vec3(9.0, 3.0, 0.0)).range(0.01, 200.0),
         sun: vec3(0.3, 1.0, 0.15),
         bias: 0.001,
         glass: List::empty(),
@@ -180,16 +162,6 @@ fn scenes() -> List<Scene> {
     all
 }
 
-/// How many paths' worth of light a pixel keeps from the frame before when the camera has moved:
-/// the light there is the same, but what's seen is moved, and the further back it's taken from the
-/// more of it is for somewhere else. And when it hasn't: as many as it can.
-@const HISTORY_MOVING: f32 = 32.0
-@const HISTORY_STILL: f32 = 100000.0
-
-/// How much of this frame's picture there is in what the antialiasing makes of it while the camera
-/// moves, the rest being the frame before's.
-@const BLEND: f32 = 0.25
-
 /// How far the camera turns for each point the mouse moves, in radians.
 @const MOUSE_TURN: f32 = 0.0025
 /// How many times faster the camera flies with Control held.
@@ -197,27 +169,37 @@ fn scenes() -> List<Scene> {
 
 /// Which way `camera` looks as the angle it's turned from the x axis about the way up, and how far
 /// up it's tipped: what the mouse changes.
-fn heading(camera: gbuffer::Camera) -> Vec2 {
+fn heading(camera: scene::Camera) -> Vec2 {
     let f = camera.forward
     vec2(f32::atan2(f.z, f.x), f32::atan2(f.y, (f.x * f.x + f.z * f.z).sqrt()))
 }
 
+/// What the application keeps beside the frame: how the camera is flown (which way it looks, how fast
+/// it moves, and whether the mouse steers it: the `M` key), and the last frames' times in
+/// milliseconds, the newest last, which the panel's graph shows.
+struct Controls {
+    heading: Vec2,
+    speed: f32,
+    flying: bool,
+    times: [f32; TIMES],
+}
+
 /// A camera and the way it looks, as `heading` says.
 struct Flight {
-    camera: gbuffer::Camera,
+    camera: scene::Camera,
     heading: Vec2,
 }
 
 /// `camera` after the mouse moved `turned` points and it flew `by`: across, up and ahead, as many
 /// of the model's units as the vector is long, ahead being the way it's turned to. It can't be
 /// tipped past nearly straight up or down, where "across" would have no meaning.
-fn flown(camera: gbuffer::Camera, heading: Vec2, turned: Vec2, by: Vec3) -> Flight {
+fn flown(camera: scene::Camera, heading: Vec2, turned: Vec2, by: Vec3) -> Flight {
     let yaw = heading.x + turned.x * MOUSE_TURN
     let pitch = (heading.y - turned.y * MOUSE_TURN).clamp(-1.5, 1.5)
     let forward = vec3(pitch.cos() * yaw.cos(), pitch.sin(), pitch.cos() * yaw.sin())
     let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized
     let eye = camera.eye + right * by.x + vec3(0.0, 1.0, 0.0) * by.y + forward * by.z
-    Flight { camera: gbuffer::Camera::looking(eye, eye + forward).range(camera.near, camera.far), heading: vec2(yaw, pitch) }
+    Flight { camera: scene::Camera::looking(eye, eye + forward).range(camera.near, camera.far), heading: vec2(yaw, pitch) }
 }
 
 /// Where `scene`'s model is: beside this file, when run from the repository or from here.
@@ -234,72 +216,8 @@ fn place(places: &mut List<i32>, scene: usize, at: i32) {
     *slot = at
 }
 
-/// What a scene puts on the GPU for a kernel to read: its triangles to trace, and what each part
-/// keeps of the light that reaches it.
-struct Uploaded {
-    traced: ray::Traced,
-    materials: gpu::Buffer<gbuffer::Material>,
-}
-
-/// The light that comes back from `g`'s pixel: lit by the sun, unless something's in the way,
-/// which is the only ray it traces.
-fn lit(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3) -> Color<Linear> {
-    let sky = linear(0.55, 0.65, 0.85)
-    if g.part == 0 { return sky }
-    let away = g.position - eye
-    let mut normal = g.normal().normalized
-    // What the material's bumps make of it: light goes by that, rays by the surface.
-    let mut shading = g.shading_normal()
-    if normal.dot(away) > 0.0 {
-        normal = -normal
-        shading = -shading
-    }
-    let point = g.position + normal * (0.0005 * away.length)
-    let sun = sun_at.normalized
-    let mut brdf = pbr::Brdf::new(g.params(materials.clamped((g.part - 1) as usize).params))
-    if g.anisotropy_amount() > 0.0 { brdf = brdf.with_tangent(g.anisotropy_direction()) }
-    let facing = shading.dot(sun).max(0.0)
-    let shadowed = facing > 0.0 && scene.blocked(ray::Ray::new(point, sun))
-    let direct = if shadowed { linear(0.0, 0.0, 0.0) } else { brdf.lit_by(shading, -away.normalized, sun).total() }
-    g.reflectance() * (0.2 * g.occlusion()) + direct * 0.8 + g.glow()
-}
-
-/// What the picture shows, picked by the number keys: the lit scene, or one of what the
-/// G-buffer holds for each pixel.
-@const LIT: i32 = 1
-@const ALBEDO: i32 = 2
-@const NORMALS: i32 = 3
-@const DEPTH: i32 = 4
-@const PARTS: i32 = 5
-/// The scene path traced: not a view of the G-buffer, but worked out from it.
-@const PATHS: i32 = 6
-
-/// What `g`'s pixel is in `view`, as light for `post` to show: the scene lit, or one of what the
-/// G-buffer holds, as the colours it's drawn in. Where nothing is drawn, the sky's light when
-/// lit, white for depth (as far as can be) and black for the rest. Depth is a fraction of how
-/// far the camera sees.
-fn shown(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, camera: gbuffer::Camera, g: gbuffer::Surface, view: i32, sun: Vec3) -> Vec4 {
-    if view == LIT { return vec4(lit(scene, materials, camera.eye, g, sun) as Vec3, 1.0) }
-    if view == DEPTH {
-        if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
-        let depth = (g.position - camera.eye).dot(camera.forward)
-        let far = (depth / (camera.far * 0.15)).clamp(0.0, 1.0)
-        return vec4(rgb(far, far, far).to_linear() as Vec3, 1.0)
-    }
-    if g.part == 0 { return vec4(0.0, 0.0, 0.0, 1.0) }
-    if view == ALBEDO { return vec4(g.albedo() as Vec3, 1.0) }
-    if view == NORMALS {
-        // Each axis from -1 to 1 as a channel from 0 to 1, the normal as the model gives it.
-        let n = (g.shading_normal() + vec3(1.0, 1.0, 1.0)) * 0.5
-        return vec4(rgb(n.x, n.y, n.z).to_linear() as Vec3, 1.0)
-    }
-    // A colour for each part, different from its neighbours'.
-    let mut random = Random::new(g.part)
-    vec4(rgb(random.next(), random.next(), random.next()).to_linear() as Vec3, 1.0)
-}
-
 /// The ray through the middle of pixel `x`, `y` of a `WIDTH` × `HEIGHT` picture.
-fn pixel(camera: gbuffer::Camera, x: usize, y: usize) -> ray::Ray {
+fn pixel(camera: scene::Camera, x: usize, y: usize) -> ray::Ray {
     let w = WIDTH as f32
     let h = HEIGHT as f32
     camera.ray(vec2(((x as f32 + 0.5) / w * 2.0 - 1.0) * w / h, 1.0 - (y as f32 + 0.5) / h * 2.0))
@@ -320,7 +238,7 @@ fn agreement(got: gbuffer::Surface, hit: ray::Hit?, eye: Vec3) -> i32 {
 }
 
 /// Says how many pixels of the G-buffer, `seen`, the CPU's own rays agree with.
-fn check(seen: &List<gbuffer::Surface>, scene: &ray::Scene, camera: gbuffer::Camera) {
+fn check(seen: &List<gbuffer::Surface>, scene: &ray::Scene, camera: scene::Camera) {
     let packed = scene.packed()
     let mut agree = 0
     let mut triangles = 0
@@ -335,520 +253,13 @@ fn check(seen: &List<gbuffer::Surface>, scene: &ray::Scene, camera: gbuffer::Cam
     println("GPU's G-buffer and CPU agree on {agree} of {WIDTH * HEIGHT} pixels, {triangles} of them on the same triangle")
 }
 
-/// Towards a point picked at random on the sun, which is `sun_at` away.
-fn towards_sun(rng: &mut Random, sun_at: Vec3) -> Vec3 {
-    let sun = sun_at.normalized
-    // Any way across from the sun, and the way across both.
-    let across = if sun.z.abs() < 0.9 { vec3(0.0, 0.0, 1.0) } else { vec3(1.0, 0.0, 0.0) }
-    let right = sun.cross(across).normalized
-    let up = right.cross(sun)
-    // Anywhere on a disc `SUN_WIDTH` across, seen from far away.
-    let angle = 2.0 * f32::PI * rng.next()
-    let out = 0.5 * SUN_WIDTH * rng.next().sqrt()
-    (sun + right * (out * angle.cos()) + up * (out * angle.sin())).normalized
-}
-
-/// Whether `ray` gets as far as it goes: nothing solid is in the way. A part cut out by a mask is
-/// as solid as its `coverage` says, picked at random each time (so a few leaves shade as much as the
-/// share of the light they take, and a hole is only found by luck), and the ray goes on past where
-/// it passes. Each starts `bias` off, and more the further that is.
-fn open(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, ray: ray::Ray, bias: f32, rng: &mut Random) -> bool {
-    if !scene.blocked(ray) { return true }
-    let mut on = ray
-    for _ in 0..8 {
-        let hit = scene.trace(on) else return true
-        let met = materials.clamped(hit.tag as usize)
-        if met.coverage >= 1.0 || rng.next() < met.coverage { return false }
-        on.near = hit.t + bias + 0.0005 * hit.t
-    }
-    false
-}
-
-/// What a path brings back: by the matte, which the surface's colour is taken out of (that's what
-/// the paths' sums average and filter), and by the shine, which it isn't.
-struct Paths {
-    diffuse: Color<Linear>,
-    shine: Color<Linear>,
-}
-
-/// The light that comes back along the path that starts at the surface `g` the camera at `eye`
-/// sees, through `scene`: at each bounce the sun's light straight, as the surface sends it to
-/// where the path came from, then on in a direction its material picks at random, as likely as it
-/// sends light that way (`pbr::Brdf`). A material can let the path through: straight on, or, if
-/// it's a solid, into it, to lose light to what it's made of as it goes (a path inside has no sun's
-/// light to take; the surface it meets is a glass's, to leave by or to be reflected from). Light
-/// found after the first bounce is of the lobe that bounce chose, the matte's or a shine's, which
-/// letting through is. The first surface is what its pictures give; a part found further on, its
-/// `materials` entry, and what it gives out. The first surface's own glow is left out, for the
-/// picture to add after the filter. Each ray starts `bias` off its surface, and more the further
-/// that is, as a float's steps grow.
-fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Paths {
-    let dark = linear(0.0, 0.0, 0.0)
-    // Nothing there: the sky.
-    if g.part == 0 { return Paths { diffuse: SKY, shine: dark } }
-    let away = g.position - eye
-    let mut normal = g.normal().normalized
-    // The first surface's bumps count for the light and where it goes on; the rays start from the
-    // surface itself, as they do from every one after.
-    let mut shading = g.shading_normal()
-    if normal.dot(away) > 0.0 {
-        normal = -normal
-        shading = -shading
-    }
-    let mut at = g.position
-    let mut lift = bias + 0.0005 * away.length
-    let mut params = g.params(materials.clamped((g.part - 1) as usize).params)
-    let mut brdf = pbr::Brdf::new(params)
-    // Where it has one, the first surface's highlight is stretched along a way its pixel gives.
-    if g.anisotropy_amount() > 0.0 { brdf = brdf.with_tangent(g.anisotropy_direction()) }
-    let mut to_eye = -away.normalized
-    // How much of what's found further on reaches the eye.
-    let mut through = linear(1.0, 1.0, 1.0)
-    let mut diffuse = dark
-    let mut shine = dark
-    // Whether the first bounce went by a shine.
-    let mut shiny = false
-    // Whether the path is inside a solid, what's inside it, and which colour a dispersed path is.
-    let mut inside = false
-    let mut medium = pbr::Medium::of(params)
-    let mut channel: i32 = -1
-    // Where the ray goes on from and which way, and whether it's already in flight there: through a
-    // gap in a cut-out part, or after a scatter. A bounce is a surface met, which neither is; each
-    // has a count of its own, as a dense medium turns a path a great many times.
-    let mut origin = at
-    let mut dir = shading
-    let mut in_flight = false
-    let mut bounce: i32 = 0
-    for _ in 0..MOST_STEPS {
-        if bounce >= bounces { break }
-        if !in_flight {
-            let point = at + normal * lift
-            let sun = towards_sun(rng, sun_at)
-            // The sun's light through a gap in a cut-out part is only asked about for the first surface, in
-            // a scene that has any: for the rest it's worth little, and costs a trace each.
-            if !inside && shading.dot(sun) > 0.0 && (if cutouts && bounce == 0 { open(scene, materials, ray::Ray::new(point, sun), bias, rng) } else { !scene.blocked(ray::Ray::new(point, sun)) }) {
-                let lit = brdf.lit_by(shading, to_eye, sun)
-                if bounce == 0 {
-                    diffuse += lit.matte * SUN_LIGHT
-                    shine += lit.shine * SUN_LIGHT
-                } else if shiny {
-                    shine += through * lit.total() * SUN_LIGHT
-                } else {
-                    diffuse += through * lit.total() * SUN_LIGHT
-                }
-            }
-            if bounce + 1 == bounces { break }
-            let next = if inside { brdf.interface(shading, to_eye, channel, rng) } else { brdf.sample(shading, to_eye, channel, rng) }
-            through *= next.weight
-            if bounce == 0 { shiny = next.shine }
-            channel = next.channel
-            if next.weight.r + next.weight.g + next.weight.b <= 0.0 { break }
-            // Going through ends on the other side of the surface, and anything else on this one.
-            let toward = normal.dot(next.dir)
-            if next.through && toward >= 0.0 { break }
-            if !next.through && toward <= 0.0 { break }
-            if next.enters {
-                inside = true
-                medium = pbr::Medium::of(params)
-            } else if next.through {
-                inside = false
-            }
-            origin = if next.through { at - normal * lift } else { point }
-            dir = next.dir
-        }
-        in_flight = false
-        let r = ray::Ray::new(origin, dir)
-        let hit = scene.trace(r) else {
-            if shiny { shine += through * SKY } else { diffuse += through * SKY }
-            break
-        }
-        // A part cut out by a mask has gaps the ray goes on through, as often as it's left out; and
-        // a ray inside a solid that scatters may be scattered before it gets to the surface. Either
-        // way it goes on from where it is, and the rest of this step isn't for it.
-        let met = materials.clamped(hit.tag as usize)
-        let mut goes_on = false
-        if cutouts && met.coverage < 1.0 && rng.next() >= met.coverage {
-            origin = r.at(hit.t) + dir * (bias + 0.0005 * hit.t)
-            goes_on = true
-        }
-        if !goes_on && inside {
-            if medium.scatters {
-                // Scattered somewhere before the surface, or on to it unscattered.
-                let flown = medium.flight(rng)
-                if flown < hit.t {
-                    through *= medium.scattered(flown)
-                    origin = r.at(flown)
-                    dir = medium.turn(dir, rng)
-                    goes_on = true
-                } else {
-                    through *= medium.passed(hit.t)
-                }
-            } else {
-                through *= linear((-medium.extinction.r * hit.t).exp(), (-medium.extinction.g * hit.t).exp(), (-medium.extinction.b * hit.t).exp())
-            }
-        }
-        if goes_on {
-            in_flight = true
-        } else {
-            normal = hit.normal
-            if normal.dot(r.dir) > 0.0 { normal = -normal }
-            shading = normal
-            to_eye = -r.dir
-            at = r.at(hit.t)
-            lift = bias + 0.0005 * hit.t
-            params = met.params
-            brdf = pbr::Brdf::new(params)
-            if shiny { shine += through * met.emissive } else { diffuse += through * met.emissive }
-            bounce += 1
-        }
-    }
-    Paths { diffuse, shine }
-}
-
-/// Number `index` of the Halton sequence in `base`: 0 to 1, each a long way from those before,
-/// so many of them cover it evenly.
-@require base > 1, "a base to count in"
-fn halton(index: u32, base: u32) -> f32 {
-    let mut result: f32 = 0.0
-    let mut step = 1.0 / base as f32
-    let mut rest = index
-    while rest > 0 {
-        result += step * (rest % base) as f32
-        rest = rest / base
-        step = step / base as f32
-    }
-    result
-}
-
 /// A pixel with nothing in it, for a list to be read into.
 fn nothing() -> gbuffer::Surface = gbuffer::Surface::sky()
-
-/// What `view` is called, on the screen.
-fn mode_name(view: i32) -> string {
-    if view == LIT { return string::from("lit") }
-    if view == ALBEDO { return string::from("albedo") }
-    if view == NORMALS { return string::from("normals") }
-    if view == DEPTH { return string::from("depth") }
-    if view == PARTS { return string::from("parts") }
-    string::from("paths")
-}
 
 /// `ms` milliseconds to the hundredth, `0.28`.
 fn hundredths(ms: f32) -> string {
     let h = (ms * 100.0 + 0.5) as i32
     "{h / 100}.{h % 100 / 10}{h % 10}"
-}
-
-/// Everything a frame's passes share: what's asked of it, the scene they draw, and the images
-/// between them.
-struct Frame {
-    /// What the picture shows (`LIT` to `PATHS`), and how many bounces a path has.
-    view: i32,
-    bounces: i32,
-    /// How long the frame before took, in seconds.
-    seconds: f32,
-    /// The last frames' times in milliseconds, the newest last: what the panel's graph shows.
-    times: [f32; TIMES],
-    /// The scene shown: where the camera is, where the sun, how far off a surface a ray starts,
-    /// and every scene that's loaded, `at` being the shown one's place among them.
-    camera: gbuffer::Camera,
-    sun: Vec3,
-    bias: f32,
-    /// Whether any part of the scene shown is cut out by a mask: if none is, a ray never has to be asked
-    /// whether it goes through a gap.
-    cutouts: bool,
-    models: List<gbuffer::Model>,
-    uploads: List<Uploaded>,
-    at: usize,
-    /// How many frames' paths `sums` holds, and how far this frame's picture is moved: paths look
-    /// through somewhere else in each pixel each frame, so the edges come out smooth.
-    accumulated: u32,
-    jitter: Vec2,
-    /// The view the frame before showed.
-    previous: i32,
-    /// Which way the camera looks, as `heading` says, how fast it flies, and whether the mouse
-    /// steers it (the `M` key): it moves with W, A, S and D, up with Space and down with Shift.
-    heading: Vec2,
-    speed: f32,
-    flying: bool,
-    /// What each pixel sees, the light worked out from it (the picture, which exposure and display
-    /// work from), and the paths' sums, and their irradiance made less noisy, if `denoise` (the
-    /// `N` key) asks.
-    surfaces: gpu::Image<gbuffer::Surface>,
-    picture: gpu::Image<Vec4>,
-    sums: gpu::Image<post::Summed>,
-    /// What the frame before had of the first and the last: where its camera was, and whether this
-    /// frame's has moved since. Paths are kept through that, from where each surface was.
-    last_surfaces: gpu::Image<gbuffer::Surface>,
-    /// What each pixel sees from its middle, for the denoiser to go by: `surfaces` is seen from
-    /// somewhere else in each pixel each frame, so a pixel at an edge is one surface and then
-    /// the other, and the light the denoiser took from round it would change with it.
-    guide: gpu::Image<gbuffer::Surface>,
-    history: gpu::Image<post::Summed>,
-    last_camera: gbuffer::Camera,
-    moved: bool,
-    denoise: bool,
-    denoised: gpu::Image<Vec4>,
-    /// The paths' light worked out (`raw`), which `picture` is, or is made from, with the
-    /// antialiasing (`smoothed` being where that's worked out to), and whether it's asked for
-    /// (the `T` key).
-    raw: gpu::Image<Vec4>,
-    smoothed: gpu::Image<Vec4>,
-    antialias: bool,
-    exposure: post::Exposure,
-}
-
-/// Whether this frame's picture is smoothed with the one before: the camera has moved, it's asked
-/// for, and there is a frame before (paths that have just started have none).
-fn smoothing(frame: &Frame) -> bool = frame.view == PATHS && frame.antialias && frame.moved && frame.accumulated > 1;
-
-/// Sizes the images to the window (to its points, for the paths, which cost more), starts the paths
-/// again where something has changed them, and picks where in each pixel the picture looks.
-struct Prepare {}
-
-impl pipeline::Pass<Frame> for Prepare {
-    fn name(&self) -> string = string::from("prepare")
-    fn runs(&self, frame: &Frame) -> bool = true
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        // Paths start again on being switched to, and when a new size loses the sums.
-        if frame.view == PATHS && frame.previous != PATHS { frame.accumulated = 0 }
-        frame.previous = frame.view
-        if frame.view == PATHS {
-            // This frame's pictures are the ones from two frames before, drawn over; what was
-            // drawn is what `Reproject` takes from.
-            mem::swap(&mut frame.surfaces, &mut frame.last_surfaces)
-            mem::swap(&mut frame.sums, &mut frame.history)
-            gpu.fit_points(&mut frame.guide)
-            gpu.fit_points(&mut frame.raw)
-            gpu.fit_points(&mut frame.smoothed)
-            let fitted = gpu.fit_points(&mut frame.surfaces)
-            let sized = gpu.fit_points(&mut frame.sums)
-            gpu.fit_points(&mut frame.picture)
-            if sized || fitted { frame.accumulated = 0 }
-            // A picture that is moving has nothing to smooth its edges over: the paths are carried on
-            // through the move, but a surface that is the one side one frame and the other the next
-            // only flickers. So it looks through the middle of each pixel.
-            frame.jitter = if frame.moved { vec2(0.0, 0.0) } else { vec2(halton(frame.accumulated + 1, 2) - 0.5, halton(frame.accumulated + 1, 3) - 0.5) }
-        } else {
-            gpu.fit(&mut frame.surfaces)
-            gpu.fit(&mut frame.picture)
-            frame.jitter = vec2(0.0, 0.0)
-        }
-    }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
-}
-
-/// Draws the scene into the G-buffer.
-struct Raster {}
-
-impl pipeline::Pass<Frame> for Raster {
-    fn name(&self) -> string = string::from("raster")
-    fn runs(&self, frame: &Frame) -> bool = true
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        let model = frame.models.get_mut(frame.at) else return
-        model.draw(gpu, &mut frame.surfaces, frame.camera, frame.jitter)
-        if frame.view == PATHS { model.draw(gpu, &mut frame.guide, frame.camera, vec2(0.0, 0.0)) }
-    }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = gpu.draw_ms(&frame.surfaces)
-}
-
-/// Packs what's drawn into the G-buffer's items, for the kernels to read.
-struct Pack {}
-
-impl pipeline::Pass<Frame> for Pack {
-    fn name(&self) -> string = string::from("pack")
-    fn runs(&self, frame: &Frame) -> bool = true
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        gpu.pack(&frame.surfaces)
-        if frame.view == PATHS { gpu.pack(&frame.guide) }
-    }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = gpu.pack_ms(&frame.surfaces)
-}
-
-/// Starts each pixel's sum from what the frame before had for the same surface, so that the paths
-/// aren't lost when the camera moves; from nothing, where the paths start again.
-struct Reproject {
-    kernel: wgpu::Kernel<post::Summed>,
-}
-
-impl pipeline::Pass<Frame> for Reproject {
-    fn name(&self) -> string = string::from("reproject")
-    fn runs(&self, frame: &Frame) -> bool = frame.view == PATHS
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        let surfaces = &frame.surfaces
-        let last = &frame.last_surfaces
-        let history = &frame.history
-        let from = frame.last_camera
-        let most = if frame.moved { HISTORY_MOVING } else { HISTORY_STILL }
-        let fresh = frame.accumulated == 0
-        let still = !frame.moved
-        self.kernel.fill(gpu, &mut frame.sums, (p) => {
-            if fresh { return post::Summed::zero() }
-            post::reprojected(&*history, &*last, from, surfaces.get(p), p, most, still)
-        })
-    }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
-}
-
-/// Works out the light of each pixel, once: lit, or one of the G-buffer's own channels.
-struct Shade {
-    kernel: wgpu::Kernel<Vec4>,
-}
-
-impl pipeline::Pass<Frame> for Shade {
-    fn name(&self) -> string = string::from("shade")
-    fn runs(&self, frame: &Frame) -> bool = frame.view != PATHS
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        let on = frame.uploads.get(frame.at) else return
-        let surfaces = &frame.surfaces
-        let camera = frame.camera
-        let sun = frame.sun
-        let view = frame.view
-        self.kernel.fill(gpu, &mut frame.picture, (p) => shown(&on.traced, &on.materials, camera, surfaces.get(p), view, sun))
-    }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
-}
-
-/// Follows a path on from each pixel and adds what it brings to the pixel's sum.
-struct Trace {
-    kernel: wgpu::Kernel<post::Summed>,
-}
-
-impl pipeline::Pass<Frame> for Trace {
-    fn name(&self) -> string = string::from("trace")
-    fn runs(&self, frame: &Frame) -> bool = frame.view == PATHS
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        let on = frame.uploads.get(frame.at) else return
-        let surfaces = &frame.surfaces
-        let camera = frame.camera
-        let sun = frame.sun
-        let bias = frame.bias
-        let bounces = frame.bounces
-        let accumulated = frame.accumulated
-        let cutouts = frame.cutouts
-        self.kernel.update(gpu, &mut frame.sums, (p, sum) => {
-            let mut rng = Random::new(p.x as u32, p.y as u32, accumulated)
-            let seen = surfaces.get(p)
-            let paths = radiance(&on.traced, &on.materials, camera.eye, seen, sun, bias, bounces, cutouts, &mut rng)
-            sum.plus(paths.diffuse as Vec3, paths.shine as Vec3, seen.matte() as Vec3, seen.part == 0, MOST_LIGHT)
-        })
-        frame.accumulated += 1
-    }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
-}
-
-/// Makes the paths' sums less noisy: light shared between pixels of one surface.
-struct Denoise {
-    denoiser: post::Denoiser,
-}
-
-impl pipeline::Pass<Frame> for Denoise {
-    fn name(&self) -> string = string::from("denoise")
-    fn runs(&self, frame: &Frame) -> bool = frame.view == PATHS && frame.denoise
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        self.denoiser.run(gpu, &frame.sums, &frame.guide, frame.camera, &mut frame.denoised)
-    }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.denoiser.time_ms(gpu)
-}
-
-/// Turns the paths' sums into the picture's light: the irradiance (made less noisy, if it's
-/// asked) with the albedo it fell on given back.
-struct Compose {
-    kernel: wgpu::Kernel<Vec4>,
-}
-
-impl pipeline::Pass<Frame> for Compose {
-    fn name(&self) -> string = string::from("compose")
-    fn runs(&self, frame: &Frame) -> bool = frame.view == PATHS
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        let sums = &frame.sums
-        let surfaces = &frame.surfaces
-        if frame.denoise {
-            let clean = &frame.denoised
-            self.kernel.fill(gpu, &mut frame.raw, (p) => glowing(post::relit(clean.get(p), sums.get(p)), surfaces.get(p)))
-        } else {
-            self.kernel.fill(gpu, &mut frame.raw, (p) => glowing(post::lit(sums.get(p)), surfaces.get(p)))
-        }
-        // What is made is the picture, unless there is smoothing to do first: then it waits in
-        // `raw`, and `picture` still holds the frame before's, for `Antialias` to go by.
-        if !smoothing(frame) { mem::swap(&mut frame.picture, &mut frame.raw) }
-    }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
-}
-
-/// `light`, a pixel's picture, with what the surface `g` there gives out of itself added.
-fn glowing(light: Vec4, g: gbuffer::Surface) -> Vec4 {
-    let glow = g.glow() as Vec3
-    vec4(light.x + glow.x, light.y + glow.y, light.z + glow.z, light.w)
-}
-
-/// Blends the picture with where its surfaces were in the one before, when the camera has moved:
-/// an edge that crawls from pixel to pixel, and what noise is left, then change by less from frame
-/// to frame. A still camera's paths are already summed over where in each pixel they looked, so
-/// it's left as it is.
-struct Antialias {
-    kernel: wgpu::Kernel<Vec4>,
-}
-
-impl pipeline::Pass<Frame> for Antialias {
-    fn name(&self) -> string = string::from("antialias")
-    fn runs(&self, frame: &Frame) -> bool = smoothing(frame)
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        let from = frame.last_camera
-        {
-            let raw = &frame.raw
-            let history = &frame.picture
-            let last = &frame.last_surfaces
-            let surfaces = &frame.surfaces
-            self.kernel.fill(gpu, &mut frame.smoothed, (p) => post::antialiased(&*raw, &*history, &*last, from, surfaces.get(p), p, BLEND))
-        }
-        mem::swap(&mut frame.picture, &mut frame.smoothed)
-    }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
-}
-
-/// Measures how bright the light is and moves the exposure towards what suits it.
-struct Expose {}
-
-impl pipeline::Pass<Frame> for Expose {
-    fn name(&self) -> string = string::from("expose")
-    fn runs(&self, frame: &Frame) -> bool = frame.view == LIT || frame.view == PATHS
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        frame.exposure.adapt(gpu, &frame.picture, frame.seconds)
-    }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
-}
-
-/// Hands over to the next frame what it goes by: where the camera was, and that nothing has moved
-/// since.
-struct Settle {}
-
-impl pipeline::Pass<Frame> for Settle {
-    fn name(&self) -> string = string::from("settle")
-    fn runs(&self, frame: &Frame) -> bool = true
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        frame.last_camera = frame.camera
-        frame.moved = false
-    }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
-}
-
-/// Shows the light: with the exposure and a film curve for the scene, as it is for the rest.
-struct Display {}
-
-impl pipeline::Pass<Frame> for Display {
-    fn name(&self) -> string = string::from("display")
-    fn runs(&self, frame: &Frame) -> bool = true
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        let exposed = &frame.exposure
-        let picture = &frame.picture
-        if frame.view == LIT || frame.view == PATHS {
-            gpu.fullscreen((frag) => post::finish(picture.sample(frag.uv), &exposed.value))
-        } else {
-            gpu.fullscreen((frag) => post::plain(picture.sample(frag.uv)))
-        }
-    }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
 }
 
 /// What the panel asks for this frame, which the keys ask for as well.
@@ -864,7 +275,7 @@ struct Asked {
 /// then what's shown, which scene, how many bounces, and whether the paths are denoised, each a
 /// control that does what its key does. Changes `frame` where it's asked to; the rest it gives
 /// back.
-fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut Frame, ms: f32, rows: &List<pipeline::Row>) -> Asked {
+fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pathtracer::Frame, controls: &mut Controls, ms: f32, rows: &List<pipeline::Row>) -> Asked {
     let ctx = ui.ctx
     let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false }
 
@@ -880,14 +291,14 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut Fr
 
     // How fast: the frame's time, large, with the last frames' under it, a fall being good news.
     for i in 0..TIMES - 1 {
-        frame.times[i] = frame.times[i + 1]
+        controls.times[i] = controls.times[i + 1]
     }
-    frame.times[TIMES - 1] = ms
+    controls.times[TIMES - 1] = ms
     let fps = if ms > 0.0 { (1000.0 / ms + 0.5) as i32 } else { 0 }
     let label = "{fps} fps"
     let value = "{hundredths(ms)} ms"
     let mut speed: CuiMetricOpts = zeroed()
-    speed.spark = (&frame.times[0] as *)
+    speed.spark = (&controls.times[0] as *)
     speed.spark_count = TIMES as i32
     speed.lower_is_better = true
     cui_metric_ex(ctx, label.c_str, value.c_str, &speed)
@@ -914,7 +325,7 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut Fr
     // the zero.
     let mut keys: List<string> = List::with_capacity(6)
     for key in 1..7 {
-        keys.push("{key}  {mode_name(key)}")
+        keys.push("{key}  {pathtracer::Frame::view_name(key)}")
     }
     for i in 0..6 {
         let label = keys.as_slice().get_ref(i) else break
@@ -927,13 +338,13 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut Fr
     }
 
     // The paths: more bounces, or fewer, are another picture, so they start again.
-    if frame.view == PATHS {
+    if frame.view == pathtracer::PATHS {
         let mut bounces = frame.bounces as f32
         let mut slider: CuiSliderOpts = zeroed()
         slider.step = 1.0
         slider.show_value = true
         slider.format = "%.0f"
-        if cui_slider_ex(ctx, "Bounces", &mut bounces, 1.0, MOST_BOUNCES as f32, &slider) {
+        if cui_slider_ex(ctx, "Bounces", &mut bounces, 1.0, pathtracer::MOST_BOUNCES as f32, &slider) {
             frame.bounces = (bounces + 0.5) as i32
             frame.accumulated = 0
         }
@@ -947,7 +358,7 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut Fr
     line.gap = 8.0
     cui_row_begin(ctx, &line)
     let button: CuiButtonOpts = zeroed()
-    let flight = if frame.flying { "Flying, M stops" } else { "Fly (M)" }
+    let flight = if controls.flying { "Flying, M stops" } else { "Fly (M)" }
     if cui_button_ex(ctx, flight.c_str, &button) { asked.fly = true }
     if cui_button_ex(ctx, "Save (P)", &button) { asked.screenshot = true }
     cui_box_end(ctx)
@@ -970,7 +381,7 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut Fr
         gpu_time.format = "%.2f"
         cui_pattern_meter_ex(ctx, "passes", &parts[0], shown as i32, &gpu_time)
     }
-    if frame.flying { cui_muted(ctx, "wasd  space  shift  ctrl".c_str) }
+    if controls.flying { cui_muted(ctx, "wasd  space  shift  ctrl".c_str) }
 
     cui_card_end(ctx)
     cui_box_end(ctx)
@@ -991,16 +402,16 @@ fn main() {
         return
     }
     let mut gpu = wgpu::Gpu::open("scenes", 1280, 720)
-    let mut model = gbuffer::Model::load_without(&mut gpu, path, first.glass.as_slice()) else e => {
+    let mut model = scene::Model::load_without(&mut gpu, path, first.glass.as_slice()) else e => {
         println("couldn't load the model: {e}")
         return
     }
     println("{first.name}: {model.triangles} triangles in {model.parts} parts")
-    let uploaded = Uploaded { traced: gpu.upload(&model.scene), materials: gpu.upload(model.materials.as_slice()) }
 
     // A small G-buffer, checked against the CPU.
     let mut small: gpu::Image<gbuffer::Surface> = gpu.image(WIDTH, HEIGHT)
-    model.draw(&mut gpu, &mut small, first.camera, vec2(0.0, 0.0))
+    let mut rasteriser = gbuffer::Rasteriser::new()
+    rasteriser.draw(&mut gpu, &model, &mut small, first.camera, vec2(0.0, 0.0))
     let mut seen: List<gbuffer::Surface> = List::empty()
     for _ in 0..WIDTH * HEIGHT { seen.push(nothing()) }
     gpu.read(&small, seen.as_slice_mut())
@@ -1008,41 +419,8 @@ fn main() {
 
     // What each frame's passes share. The scenes loaded are kept in it, as many as have been
     // asked for, each at a place among them (`places`: -1 for one that hasn't been loaded).
-    let mut frame = Frame {
-        view: LIT,
-        bounces: BOUNCES,
-        seconds: 0.0,
-        times: [0.0; TIMES],
-        camera: first.camera,
-        sun: first.sun,
-        bias: first.bias,
-        cutouts: model.has_cutouts(),
-        models: List::empty(),
-        uploads: List::empty(),
-        at: 0,
-        accumulated: 0,
-        jitter: vec2(0.0, 0.0),
-        previous: LIT,
-        last_surfaces: gpu.image(1, 1),
-        guide: gpu.image(1, 1),
-        history: gpu.image(1, 1),
-        last_camera: first.camera,
-        raw: gpu.image(1, 1),
-        smoothed: gpu.image(1, 1),
-        antialias: true,
-        moved: false,
-        heading: heading(first.camera),
-        speed: first.speed,
-        flying: false,
-        surfaces: gpu.image(1, 1),
-        picture: gpu.image(1, 1),
-        sums: gpu.image(1, 1),
-        denoise: true,
-        denoised: gpu.image(1, 1),
-        exposure: post::Exposure::new(&mut gpu),
-    }
-    frame.models.push(model)
-    frame.uploads.push(uploaded)
+    let mut frame = pathtracer::Frame::new(&mut gpu, model, first.camera, first.sun, first.bias)
+    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, times: [0.0; TIMES] }
     let mut places: List<i32> = List::empty()
     for _ in 0..all.len { places.push(-1) }
     place(&mut places, 0, 0)
@@ -1053,19 +431,7 @@ fn main() {
     let mut announced = false
 
     // A frame, in order. Which run depends on what the frame shows.
-    let mut passes: pipeline::Pipeline<Frame> = pipeline::Pipeline::new()
-    passes.add(Prepare {})
-    passes.add(Raster {})
-    passes.add(Pack {})
-    passes.add(Reproject { kernel: wgpu::Kernel::empty() })
-    passes.add(Shade { kernel: wgpu::Kernel::empty() })
-    passes.add(Trace { kernel: wgpu::Kernel::empty() })
-    passes.add(Denoise { denoiser: post::Denoiser::new(&mut gpu) })
-    passes.add(Compose { kernel: wgpu::Kernel::empty() })
-    passes.add(Antialias { kernel: wgpu::Kernel::empty() })
-    passes.add(Expose {})
-    passes.add(Display {})
-    passes.add(Settle {})
+    let mut passes = pathtracer::Frame::passes(&mut gpu)
 
     let mut painter = wgpu::Painter::new(&mut gpu)
     // The dev panel, and whether its button asked for the mouse to be given to the camera.
@@ -1125,16 +491,13 @@ fn main() {
                     wanted = shown_scene
                     continue
                 }
-                let brought = gbuffer::Model::load_without(&mut gpu, found, asked.glass.as_slice()) else e => {
+                let brought = scene::Model::load_without(&mut gpu, found, asked.glass.as_slice()) else e => {
                     println("couldn't load {asked.name}: {e}")
                     wanted = shown_scene
                     continue
                 }
                 println("{asked.name}: {brought.triangles} triangles in {brought.parts} parts")
-                let up = Uploaded { traced: gpu.upload(&brought.scene), materials: gpu.upload(brought.materials.as_slice()) }
-                let at = frame.models.len as i32
-                frame.models.push(brought)
-                frame.uploads.push(up)
+                let at = frame.add(&mut gpu, brought) as i32
                 place(&mut places, wanted, at)
             }
             shown_scene = wanted
@@ -1142,8 +505,8 @@ fn main() {
             let scene = all.get(shown_scene) else break
             frame.at = *place_now as usize
             frame.camera = scene.camera
-            frame.heading = heading(scene.camera)
-            frame.speed = scene.speed
+            controls.heading = heading(scene.camera)
+            controls.speed = scene.speed
             frame.sun = scene.sun
             frame.bias = scene.bias
             let shown_model = frame.models.get(frame.at) else break
@@ -1151,16 +514,16 @@ fn main() {
             frame.cutouts = any_cutouts
             frame.accumulated = 0
         }
-        if gpu.pressed(wgpu::Key::One) { frame.view = LIT }
-        if gpu.pressed(wgpu::Key::Two) { frame.view = ALBEDO }
-        if gpu.pressed(wgpu::Key::Three) { frame.view = NORMALS }
-        if gpu.pressed(wgpu::Key::Four) { frame.view = DEPTH }
-        if gpu.pressed(wgpu::Key::Five) { frame.view = PARTS }
-        if gpu.pressed(wgpu::Key::Six) { frame.view = PATHS }
+        if gpu.pressed(wgpu::Key::One) { frame.view = pathtracer::LIT }
+        if gpu.pressed(wgpu::Key::Two) { frame.view = pathtracer::ALBEDO }
+        if gpu.pressed(wgpu::Key::Three) { frame.view = pathtracer::NORMALS }
+        if gpu.pressed(wgpu::Key::Four) { frame.view = pathtracer::DEPTH }
+        if gpu.pressed(wgpu::Key::Five) { frame.view = pathtracer::PARTS }
+        if gpu.pressed(wgpu::Key::Six) { frame.view = pathtracer::PATHS }
         if gpu.pressed(wgpu::Key::N) { frame.denoise = !frame.denoise }
         if gpu.pressed(wgpu::Key::T) { frame.antialias = !frame.antialias }
         // Another number of bounces is another picture: the paths start again.
-        if gpu.pressed(wgpu::Key::Up) && frame.bounces < MOST_BOUNCES {
+        if gpu.pressed(wgpu::Key::Up) && frame.bounces < pathtracer::MOST_BOUNCES {
             frame.bounces += 1
             frame.accumulated = 0
         }
@@ -1170,11 +533,11 @@ fn main() {
         }
         if gpu.pressed(wgpu::Key::M) || toggle_flight {
             toggle_flight = false
-            frame.flying = !frame.flying
-            if frame.flying { gpu.grab_mouse() } else { gpu.release_mouse() }
+            controls.flying = !controls.flying
+            if controls.flying { gpu.grab_mouse() } else { gpu.release_mouse() }
         }
         // Flying moves the camera, and a picture from somewhere else starts the paths again.
-        if frame.flying {
+        if controls.flying {
             let turned = gpu.mouse_moved()
             let mut fly = vec3(0.0, 0.0, 0.0)
             if gpu.held(wgpu::Key::W) { fly.z += 1.0 }
@@ -1184,11 +547,11 @@ fn main() {
             if gpu.held(wgpu::Key::Space) { fly.y += 1.0 }
             if gpu.held(wgpu::Key::LeftShift) { fly.y -= 1.0 }
             let faster = if gpu.held(wgpu::Key::LeftControl) { FASTER } else { 1.0 }
-            let by = if fly.length > 0.0 { fly.normalized * (frame.speed * faster * frame.seconds) } else { fly }
+            let by = if fly.length > 0.0 { fly.normalized * (controls.speed * faster * frame.seconds) } else { fly }
             if turned.x != 0.0 || turned.y != 0.0 || fly.length > 0.0 {
-                let went = flown(frame.camera, frame.heading, turned, by)
+                let went = flown(frame.camera, controls.heading, turned, by)
                 frame.camera = went.camera
-                frame.heading = went.heading
+                controls.heading = went.heading
                 frame.moved = true
             }
         }
@@ -1197,9 +560,9 @@ fn main() {
         let rows = passes.report(&mut gpu, &frame)
         let scene = all.get(shown_scene) else break
         // The mouse steers the camera while flying, so the panel gets no input then.
-        if frame.flying { gpu.events = List::empty() }
+        if controls.flying { gpu.events = List::empty() }
         ui.begin(&mut gpu)
-        let asked = panel(&mut ui, &all, shown_scene, &mut frame, ms, &rows)
+        let asked = panel(&mut ui, &all, shown_scene, &mut frame, &mut controls, ms, &rows)
         ui.end_over(&mut gpu)
         if asked.scene != shown_scene { wanted = asked.scene }
         if asked.fly { toggle_flight = true }

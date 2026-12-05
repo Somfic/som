@@ -1,0 +1,914 @@
+//! What a renderer renders: a model loaded from a file (an OBJ, or a glTF or glb) as its meshes,
+//! the materials they're drawn with and the triangles a ray tracer traces, and the camera that
+//! looks at it. How it's drawn isn't here: a path tracer, a real-time renderer and a G-buffer each
+//! take a `Model` and a `Camera` and do it their way.
+//!
+//! ```
+//! use scene from "../../libs/scene"
+//! let model = scene::Model::load(&mut gpu, "sponza.obj")?
+//! let camera = scene::Camera::looking(vec3(0.0, 2.0, 5.0), vec3(0.0, 1.0, 0.0))
+//! let traced = gpu.upload(&model.scene)      // its triangles, for rays
+//! // `model.meshes` and `model.skins`: a mesh for each material and how it's drawn
+//! ```
+//!
+//! A model's materials are the OBJ's `map_Kd` pictures, repeated past their edges and multiplied by
+//! the `Kd`, with a `map_d` picture as a mask; a `map_bump` (or `bump`) of heights or a `norm` (or
+//! `map_Kn`) normal map bends the normal each pixel gets. A glTF's are its base colour, metal and
+//! roughness, normal, occlusion and emissive pictures and factors, and the extensions
+//! (`KHR_materials_*`, `KHR_texture_transform`) that `libs/gltf` reads: each as `Skin` for what a
+//! rasteriser draws with, and `Material` for what a ray that finds the part sees.
+
+use som::gpu
+use som::gpu::ray
+use wgpu from "../wgpu"
+use obj from "../obj"
+use gltf from "../gltf"
+use image from "../image"
+use pbr from "../pbr"
+
+/// The nearest and the farthest a camera draws.
+pub @const NEAR: f32 = 1.0
+pub @const FAR: f32 = 20000.0
+
+/// How steep a bump picture's slopes are made, as how many of its pixels tall white is above
+/// black, before the material's own `-bm`.
+@const BUMP: f32 = 4.0
+
+/// How far a camera's picture is from its eye: what `Camera::ray` goes by.
+pub @const FOCAL: f32 = 1.2
+
+/// A camera, for a picture of `Camera::ray`s, which the G-buffer is drawn through the same way.
+pub struct Camera {
+    pub eye: Vec3,
+    pub forward: Vec3,
+    pub right: Vec3,
+    pub up: Vec3,
+    /// The nearest and the farthest it draws.
+    pub near: f32,
+    pub far: f32,
+}
+
+impl Copy for Camera {}
+
+impl Camera {
+    /// From `eye`, looking at `at`, drawing from 1 to 20000 away: a scene in centimetres.
+    pub fn looking(eye: Vec3, at: Vec3) -> Camera {
+        let forward = (at - eye).normalized
+        let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized
+        Camera { eye, forward, right, up: right.cross(forward), near: NEAR, far: FAR }
+    }
+
+    /// The same camera, drawing from `near` to `far` away: what a scene in metres needs, whose
+    /// walls are closer than 1.
+    pub fn range(&self, near: f32, far: f32) -> Camera = Camera { eye: .eye, forward: .forward, right: .right, up: .up, near, far };
+
+    /// The ray through `p`, from -1 to 1 up the picture and as far across as keeps it square.
+    pub fn ray(&self, p: Vec2) -> ray::Ray = ray::Ray::new(.eye, (.forward * FOCAL + .right * p.x + .up * p.y).normalized)
+
+    /// Where `position` is in this camera's picture of `width` by `height` pixels, which `ray` is
+    /// the way back from: across and down from the top left, in pixels (the pixel a point is in is
+    /// its whole number below), and how far ahead of the eye it is. Not in front of it, if that
+    /// isn't more than 0, and then the first two numbers mean nothing.
+    pub fn project(&self, position: Vec3, width: f32, height: f32) -> Vec3 {
+        let d = position - .eye
+        let ahead = d.dot(.forward)
+        let scale = FOCAL / ahead
+        let across = d.dot(.right) * scale
+        let up = d.dot(.up) * scale
+        vec3((across * height / width + 1.0) * 0.5 * width, (1.0 - up) * 0.5 * height, ahead)
+    }
+}
+
+/// What the vertex shader takes: a corner of a triangle, where it is, which way it faces,
+/// where in its picture, and which part and triangle of the model that is.
+pub struct Corner {
+    pub position: Vec3,
+    pub normal: Vec3,
+    pub uv: Vec2,
+    pub part: u32,
+    pub triangle: u32,
+    /// Which way its picture's across runs over the triangle, a length of 1, and whether down runs
+    /// with `normal` crossed with it (1) or against (-1): what a bumped surface bends its normal
+    /// along.
+    pub tangent: Vec3,
+    pub handed: f32,
+    /// The second set of texture coordinates (the first, `uv`, where a model has no second), and the
+    /// colour the model gives the corner (white where it gives none).
+    pub uv1: Vec2,
+    pub color: Vec3,
+}
+
+/// Where a picture is on the surface, as `KHR_texture_transform` moves it: the two rows of a 2 by 3
+/// matrix, of the coordinate `(u, v, 1)`, and which set of texture coordinates it's of (0 or 1).
+pub struct Place {
+    pub across: Vec3,
+    pub down: Vec3,
+    pub set: f32,
+}
+
+impl Copy for Place {}
+
+impl Place {
+    /// Where a picture is if nothing moves it.
+    pub fn identity() -> Place = Place { across: vec3(1.0, 0.0, 0.0), down: vec3(0.0, 1.0, 0.0), set: 0.0 };
+
+    /// Where in the picture the surface is, where its first coordinate is `uv` and its second `uv1`.
+    pub fn apply(&self, uv: Vec2, uv1: Vec2) -> Vec2 {
+        let chosen = if .set > 0.5 { uv1 } else { uv }
+        let at = vec3(chosen.x, chosen.y, 1.0)
+        vec2(.across.dot(at), .down.dot(at))
+    }
+}
+
+/// Where each of a material's pictures is.
+pub struct Places {
+    pub diffuse: Place,
+    pub mask: Place,
+    pub relief: Place,
+    pub metal_rough: Place,
+    pub occluded: Place,
+    pub glowing: Place,
+    pub specular: Place,
+    pub specular_colour: Place,
+    pub coat: Place,
+    pub coat_roughness: Place,
+    pub sheen_colour: Place,
+    pub sheen_roughness: Place,
+    pub film: Place,
+    pub film_thickness: Place,
+    pub transmission: Place,
+    pub anisotropy: Place,
+    pub scatter_colour: Place,
+}
+
+impl Copy for Places {}
+
+impl Places {
+    /// Every picture where it is, unmoved.
+    pub fn identity() -> Places {
+        let at = Place::identity()
+        Places {
+            diffuse: at,
+            mask: at,
+            relief: at,
+            metal_rough: at,
+            occluded: at,
+            glowing: at,
+            specular: at,
+            specular_colour: at,
+            coat: at,
+            coat_roughness: at,
+            sheen_colour: at,
+            sheen_roughness: at,
+            film: at,
+            film_thickness: at,
+            transmission: at,
+            anisotropy: at,
+            scatter_colour: at,
+        }
+    }
+}
+
+/// A material's bumps: a picture, how big one of its pixels is as a fraction of the whole, how
+/// much it bends the normal, and which kind it is: 0 none, 1 heights, 2 a normal map.
+pub struct Relief {
+    pub texture: gpu::Texture,
+    pub texel: Vec2,
+    pub strength: f32,
+    pub kind: f32,
+}
+
+impl Copy for Relief {}
+
+/// A model loaded for the ray tracer and the rasteriser both.
+pub struct Model {
+    /// Its triangles for the ray tracer, built: a part's `tag` is its place among the model's.
+    pub scene: ray::Scene,
+    /// What each part is made of, by its place, as a bounce finds it, with no picture to look up:
+    /// the pictures' averages.
+    pub materials: List<Material>,
+    pub triangles: usize,
+    pub parts: usize,
+    /// A mesh for each material that has triangles, and how it's drawn.
+    pub meshes: List<wgpu::Mesh<Corner>>,
+    pub skins: List<Skin>,
+}
+
+/// What a part of a model is made of, as a ray that finds it sees it: no pictures, their averages.
+pub struct Material {
+    /// What it's made of: its picture's average colour in linear light times its base colour, its
+    /// metal and roughness, and the factors of its extras, which a path that finds it uses as they
+    /// are, and a pixel of the camera's own surface multiplies by its pictures' share.
+    pub params: pbr::Params,
+    /// The light it gives out.
+    pub emissive: Color<ColorSpace::Linear>,
+    /// How much of it is there, 0 to 1: for a part cut out by a mask, the share of its picture that
+    /// the mask leaves. The rasteriser cuts it out pixel by pixel, which the ray tracer can't, so a
+    /// ray that meets it goes on through it as often as this leaves out.
+    pub coverage: f32,
+}
+
+impl Copy for Material {}
+
+/// A material's pictures and numbers, as the rasteriser draws it with.
+pub struct Skin {
+    pub diffuse: gpu::Texture,
+    pub mask: gpu::Texture,
+    pub relief: Relief,
+    pub tint: Color<ColorSpace::Linear>,
+    pub metal_rough: gpu::Texture,
+    pub occluded: gpu::Texture,
+    pub glowing: gpu::Texture,
+    pub metallic: f32,
+    pub roughness: f32,
+    pub occlusion: f32,
+    pub glows: Color<ColorSpace::Linear>,
+    pub layers: Layers,
+    /// The strength of the anisotropy and the rotation of its way, and whether its picture says it.
+    pub aniso_strength: f32,
+    pub aniso_rotation: f32,
+    pub aniso_textured: f32,
+    pub places: Places,
+}
+
+impl Copy for Skin {}
+
+/// The pictures of a material's extras, each of which leaves some share of a factor: a plain white
+/// one leaves all of it.
+pub struct Layers {
+    pub specular: gpu::Texture,
+    pub specular_colour: gpu::Texture,
+    pub coat: gpu::Texture,
+    pub coat_roughness: gpu::Texture,
+    pub sheen_colour: gpu::Texture,
+    pub sheen_roughness: gpu::Texture,
+    pub film: gpu::Texture,
+    pub film_thickness: gpu::Texture,
+    pub transmission: gpu::Texture,
+    pub anisotropy: gpu::Texture,
+    pub scatter_colour: gpu::Texture,
+}
+
+impl Copy for Layers {}
+
+/// A mesh of a model, whichever file it came from: where its corners are in the model's space, a
+/// normal and a texture coordinate for each (or none), its triangles as three indices each, and the
+/// place of its material among the model's looks.
+struct Piece {
+    pub material: usize,
+    pub positions: List<Vec3>,
+    pub normals: List<Vec3>,
+    pub uvs: List<Vec2>,
+    /// The second set of coordinates, if the model has one, and a colour for each corner.
+    pub uvs1: List<Vec2>,
+    pub colors: List<Vec3>,
+    pub indices: List<u32>,
+}
+
+/// A material as it looks: how the rasteriser draws it, and what a bounce finds.
+struct Look {
+    pub name: string,
+    pub skin: Skin,
+    pub hit: Material,
+}
+
+impl Skin {
+    /// A material that's matte and white, with the plain white texture `white` for each picture.
+    fn plain(white: gpu::Texture) -> Skin {
+        Skin {
+            diffuse: white,
+            mask: white,
+            relief: Relief { texture: white, texel: vec2(0.0, 0.0), strength: 0.0, kind: 0.0 },
+            tint: linear(1.0, 1.0, 1.0),
+            metal_rough: white,
+            occluded: white,
+            glowing: white,
+            metallic: 0.0,
+            roughness: 1.0,
+            occlusion: 1.0,
+            glows: linear(0.0, 0.0, 0.0),
+            layers: Layers {
+                specular: white,
+                specular_colour: white,
+                coat: white,
+                coat_roughness: white,
+                sheen_colour: white,
+                sheen_roughness: white,
+                film: white,
+                film_thickness: white,
+                transmission: white,
+                anisotropy: white,
+                scatter_colour: white,
+            },
+            aniso_strength: 0.0,
+            aniso_rotation: 0.0,
+            aniso_textured: 0.0,
+            places: Places::identity(),
+        }
+    }
+}
+
+impl Material {
+    /// Matte, and of the colour `albedo`.
+    fn matte(albedo: Color<ColorSpace::Linear>) -> Material {
+        Material { params: pbr::Params::plain(albedo, 0.0, 1.0), emissive: linear(0.0, 0.0, 0.0), coverage: 1.0 }
+    }
+}
+
+impl Model {
+    /// The model in the file at `path`: an OBJ, with the materials its `mtllib` names, found
+    /// beside it, and their pictures, in `textures/` as they say. A picture that can't be read is
+    /// left out: its material is drawn plain.
+    pub fn load(gpu: &mut wgpu::Gpu, path: string) -> Model! = Model::load_without(gpu, path, &[]);
+
+    /// `load`, leaving out every part made of a material named in `glass`: not drawn, and not
+    /// there for the ray tracer, so light passes through. For panes the model draws as black, and
+    /// whatever else is better not there.
+    pub fn load_without(gpu: &mut wgpu::Gpu, path: string, glass: &[string]) -> Model! {
+        let (pieces, looks) = if is_gltf(&path) { read_gltf(gpu, path)? } else { read_obj(gpu, path)? }
+        Model::assemble(gpu, pieces, looks, glass)
+    }
+
+    /// The model made of `pieces`, each looking as `looks` say: the triangles twice over, for the
+    /// ray tracer and as corners for the rasteriser, a mesh for each material that has any.
+    fn assemble(gpu: &mut wgpu::Gpu, pieces: List<Piece>, looks: List<Look>, glass: &[string]) -> Model {
+        let mut scene = ray::Scene::empty()
+        let mut corners: List<List<Corner>> = List::empty()
+        let mut indices: List<List<u32>> = List::empty()
+        for _ in 0..looks.len {
+            corners.push(List::empty())
+            indices.push(List::empty())
+        }
+        let mut materials: List<Material> = List::empty()
+        let mut part_number: u32 = 0
+        let mut kept_triangles: usize = 0
+        for piece in &pieces {
+            let look = looks.get(piece.material) else continue
+            let mut left_out = false;
+            for i in 0..glass.len {
+                let name = glass.get_ref(i) else continue;
+                if *name == look.name { left_out = true }
+            }
+            if left_out { continue }
+            let mesh = scene.add(ray::Mesh::new(piece.positions.as_slice(), piece.indices.as_slice()))
+            scene.place(mesh, Mat4::identity(), part_number)
+            materials.push(look.hit)
+            let list = corners.get_mut(piece.material) else continue
+            let order = indices.get_mut(piece.material) else continue
+            for t in 0..piece.indices.len / 3 {
+                let ia = piece.indices.get(3 * t) else break
+                let ib = piece.indices.get(3 * t + 1) else break
+                let ic = piece.indices.get(3 * t + 2) else break
+                let a = piece.positions.get(*ia as usize) else continue
+                let b = piece.positions.get(*ib as usize) else continue
+                let c = piece.positions.get(*ic as usize) else continue
+                let flat = flat_normal(*a, *b, *c)
+                // The tangent runs along the picture the bumps are in, whichever set of coordinates that has.
+                let second = look.skin.places.relief.set > 0.5
+                let (tangent, handed) = triangle_tangent(*a, *b, *c, uv_in(piece, *ia as usize, second), uv_in(piece, *ib as usize, second), uv_in(piece, *ic as usize, second), flat)
+                let first = list.len as u32
+                list.push(corner_of(piece, *ia, flat, part_number, t as u32, tangent, handed))
+                list.push(corner_of(piece, *ib, flat, part_number, t as u32, tangent, handed))
+                list.push(corner_of(piece, *ic, flat, part_number, t as u32, tangent, handed))
+                order.push(first)
+                order.push(first + 1)
+                order.push(first + 2)
+            }
+            kept_triangles += piece.indices.len / 3
+            part_number += 1
+        }
+        scene.build()
+
+        let mut meshes: List<wgpu::Mesh<Corner>> = List::empty()
+        let mut skins: List<Skin> = List::empty()
+        for m in 0..looks.len {
+            let look = looks.get(m) else continue
+            let list = corners.get(m) else continue
+            let order = indices.get(m) else continue
+            if list.len == 0 { continue }
+            meshes.push(gpu.mesh(list.as_slice(), order.as_slice()))
+            skins.push(look.skin)
+        }
+        Model {
+            scene,
+            materials,
+            triangles: kept_triangles,
+            parts: part_number as usize,
+            meshes,
+            skins,
+        }
+    }
+
+    /// Whether any part of it is cut out by a mask: a ray tracer that doesn't have to ask can skip
+    /// what the question costs.
+    pub fn has_cutouts(&self) -> bool {
+        for m in 0..self.materials.len {
+            let material = self.materials.get(m) else continue
+            if material.coverage < 1.0 { return true }
+        }
+        false
+    }
+}
+
+/// The parts of the OBJ file at `path` and the looks of the materials of its `mtllib`, their pictures
+/// loaded. Faces before any `usemtl` are of the last look: no picture, and white.
+fn read_obj(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
+    let model = obj::Model::read(path) else fail "reading the model"
+    let folder = directory(&path)
+    let mut materials = obj::read_materials(folder + model.library) else fail "reading the model's materials"
+    materials.push(obj::Material {
+        name: string::from(""),
+        diffuse: linear(1.0, 1.0, 1.0),
+        diffuse_map: string::from(""),
+        mask_map: string::from(""),
+        bump_map: string::from(""),
+        normal_map: string::from(""),
+        bump_scale: 1.0,
+    })
+
+    // Each material's picture, mask, bumps and colour, loaded.
+    let white = gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0))
+    let mut looks: List<Look> = List::empty()
+    for material in &materials {
+        let mut texture = white
+        let mut average = linear(1.0, 1.0, 1.0)
+        if material.diffuse_map != "" {
+            let picture = gpu.load_picture(folder + material.diffuse_map)
+            if picture {
+                texture = picture.texture
+                average = picture.average
+            }
+        }
+        let mut mask = white
+        let mut coverage = 1.0
+        if material.mask_map != "" {
+            mask = gpu.texture_file(folder + material.mask_map) else white
+            coverage = mask_coverage(folder + material.mask_map)
+        }
+        // Bumps: a normal map if it has one, else heights; one that can't be read isn't there.
+        let mut relief = Relief { texture: white, texel: vec2(0.0, 0.0), strength: 0.0, kind: 0.0 }
+        if material.normal_map != "" {
+            let loaded = gpu.texture_file(folder + material.normal_map) else white
+            if loaded.id != white.id {
+                relief = Relief { texture: loaded, texel: vec2(1.0 / loaded.width as f32, 1.0 / loaded.height as f32), strength: material.bump_scale, kind: 2.0 }
+            }
+        } else if material.bump_map != "" {
+            let loaded = gpu.texture_file(folder + material.bump_map) else white
+            if loaded.id != white.id {
+                relief = Relief { texture: loaded, texel: vec2(1.0 / loaded.width as f32, 1.0 / loaded.height as f32), strength: BUMP * material.bump_scale, kind: 1.0 }
+            }
+        }
+        let mut skin = Skin::plain(white)
+        skin.diffuse = texture
+        skin.mask = mask
+        skin.relief = relief
+        skin.tint = material.diffuse
+        let mut hit = Material::matte(average * material.diffuse)
+        hit.coverage = coverage
+        looks.push(Look { name: Share::share(&material.name), skin, hit })
+    }
+
+    let mut pieces: List<Piece> = List::empty()
+    for part in model.parts {
+        // Its material's place among them: the last, white one if it names none that's there.
+        let mut made = looks.len - 1
+        for m in 0..looks.len {
+            let look = looks.get(m) else continue
+            if look.name == part.material { made = m }
+        }
+        pieces.push(Piece { material: made, positions: part.positions, normals: part.normals, uvs: part.uvs, uvs1: List::empty(), colors: List::empty(), indices: part.indices })
+    }
+    (pieces, looks)
+}
+
+/// A picture of a glTF file as the GPU has it, kept by its image so that materials sharing one load
+/// it once.
+struct Kept {
+    pub image: usize,
+    pub texture: gpu::Texture,
+    pub texel: Vec2,
+    pub average: Color<ColorSpace::Linear>,
+    /// The picture's pixels' average as they are, each channel from 0 to 1: for a picture of numbers.
+    pub raw: Vec4,
+}
+
+impl Copy for Kept {}
+
+/// Texture `texture` of the file as a picture on the GPU, loaded the first time it's asked for;
+/// none if it has no image, or one that can't be read.
+fn kept_picture(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, kept: &mut List<Kept>, texture: usize) -> Kept? {
+    let entry = doc.textures.get(texture) else return none
+    let source = entry.source else return none
+    for i in 0..kept.len {
+        let one = kept.get(i) else continue
+        if one.image == source { return *one }
+    }
+    let image = doc.image(source) else return none
+    let loaded = gpu.picture_of(&image)
+    let texel = vec2(1.0 / image.width as f32, 1.0 / image.height as f32)
+    let made = Kept { image: source, texture: loaded.texture, texel, average: loaded.average, raw: raw_average(&image) }
+    kept.push(made)
+    made
+}
+
+/// Where a picture is on the surface when its reference says `transform` and `tex_coord`, or
+/// nowhere special.
+fn place_of(transform: TextureTransform?, tex_coord: usize) -> Place {
+    // Its own set, if the transform names one, else the reference's: the second only if it's 1.
+    let mut set = tex_coord
+    if transform {
+        let own = transform.tex_coord
+        if own { set = own }
+    }
+    let mut place = Place::identity()
+    if transform {
+        let m = transform.matrix()
+        place = Place { across: vec3(m.at(0, 0), m.at(1, 0), m.at(2, 0)), down: vec3(m.at(0, 1), m.at(1, 1), m.at(2, 1)), set: 0.0 }
+    }
+    place.set = if set == 1 { 1.0 } else { 0.0 }
+    place
+}
+
+/// `place_of` the transform of a texture reference, if there is one.
+fn layer_place(reference: TextureRef?) -> Place {
+    if !reference { return Place::identity() }
+    place_of(reference.transform, reference.tex_coord)
+}
+
+/// The texture of `reference`, if the material has one and its picture can be read, else `white`.
+fn layer_texture(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, kept: &mut List<Kept>, reference: TextureRef?, white: gpu::Texture) -> gpu::Texture {
+    if !reference { return white }
+    let got = kept_picture(gpu, doc, kept, reference.index) else return white
+    got.texture
+}
+
+/// The average of `image`'s pixels, each channel from 0 to 1, as the bytes say.
+fn raw_average(image: &image::Image) -> Vec4 {
+    let count = (image.width * image.height) as usize
+    let bytes = image.bytes()
+    let mut sum = vec4(0.0, 0.0, 0.0, 0.0)
+    for i in 0..count {
+        let r = bytes.get(i * 4) else break
+        let g = bytes.get(i * 4 + 1) else break
+        let b = bytes.get(i * 4 + 2) else break
+        let a = bytes.get(i * 4 + 3) else break
+        sum += vec4(r as f32, g as f32, b as f32, a as f32)
+    }
+    sum / (255.0 * count.max(1) as f32)
+}
+
+/// A mask on the GPU and how much of its picture it leaves.
+struct Cutout {
+    pub texture: gpu::Texture,
+    pub coverage: f32,
+}
+
+/// The share of `image`'s pixels whose `channel` (0 red to 3 alpha) is at least `cutoff`.
+mod fn opaque_share(image: &image::Image, channel: usize, cutoff: f32) -> f32 {
+    let count = (image.width * image.height) as usize
+    let bytes = image.bytes()
+    let mut kept: usize = 0
+    for i in 0..count {
+        let level = bytes.get(i * 4 + channel) else break
+        if level as f32 / 255.0 >= cutoff { kept += 1 }
+    }
+    kept as f32 / count.max(1) as f32
+}
+
+/// How much of the picture in the file `path` a mask leaves, by its red: all of it, if it can't be
+/// read.
+fn mask_coverage(path: string) -> f32 {
+    let picture = image::Image::load(path) else return 1.0
+    opaque_share(&picture, 0, 0.5)
+}
+
+/// The alpha of texture `texture`'s picture as a mask, red 0.5 where the alpha is `cutoff`: what
+/// the fragment shader keeps above that.
+fn cutout(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, texture: usize, cutoff: f32) -> Cutout? {
+    let entry = doc.textures.get(texture) else return none
+    let source = entry.source else return none
+    let image = doc.image(source) else return none
+    let count = (image.width * image.height) as usize
+    let bytes = image.bytes()
+    let mut pixels: List<u32> = List::with_capacity(count)
+    for i in 0..count {
+        let alpha = bytes.get(i * 4 + 3) else break
+        let level = ((alpha as f32 / 255.0 - cutoff + 0.5).clamp(0.0, 1.0) * 255.0 + 0.5) as u32
+        pixels.push(level | (level << 8) | (level << 16) | (255 << 24))
+    }
+    let mask = image::Image::from_rgba8(image.width, image.height, pixels.as_slice())
+    Cutout { texture: gpu.texture_of(&mask), coverage: opaque_share(&image, 3, cutoff) }
+}
+
+/// The pieces of the glTF file at `path`, its default scene's meshes placed where their nodes put
+/// them (the triangles turned over for a node that mirrors), and the looks of its materials: base
+/// colour and its picture, the picture's alpha as a mask for `MASK`, a normal map as the relief.
+/// Pictures are as the OBJ's are, with the texture coordinate's v turned to run up. The last look
+/// is plain white, for a mesh with no material. What the model has more of, the metal and
+/// roughness, the glow and the occlusion, isn't drawn yet.
+fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
+    let doc = gltf::Gltf::load(path)?
+    let scene = doc.scene else 0
+    let white = gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0))
+
+    let mut kept: List<Kept> = List::empty()
+    let mut looks: List<Look> = List::empty()
+    for material in &doc.materials {
+        let mut skin = Skin::plain(white)
+        let mut average = linear(1.0, 1.0, 1.0)
+        let mut coverage = 1.0
+        let base = material.base_color_texture
+        if base {
+            let got = kept_picture(gpu, &doc, &mut kept, base.index)
+            if got {
+                skin.diffuse = got.texture
+                skin.places.diffuse = place_of(base.transform, base.tex_coord)
+                skin.places.mask = skin.places.diffuse
+                average = got.average
+            }
+            if material.alpha_mode == AlphaMode::Mask {
+                let cut = cutout(gpu, &doc, base.index, material.alpha_cutoff)
+                if cut {
+                    skin.mask = cut.texture
+                    coverage = cut.coverage
+                }
+            }
+        }
+        let bumps = material.normal_texture
+        if bumps {
+            let got = kept_picture(gpu, &doc, &mut kept, bumps.index)
+            if got {
+                skin.relief = Relief { texture: got.texture, texel: got.texel, strength: bumps.scale, kind: 2.0 }
+                skin.places.relief = place_of(bumps.transform, bumps.tex_coord)
+            }
+        }
+        skin.tint = linear(material.base_color_factor.x, material.base_color_factor.y, material.base_color_factor.z)
+        skin.metallic = material.metallic_factor
+        skin.roughness = material.roughness_factor
+        // What a bounce finds is the pictures' averages times the factors, as the pixels would be.
+        let mut metal_average = 1.0
+        let mut rough_average = 1.0
+        let numbers = material.metallic_roughness_texture
+        if numbers {
+            let got = kept_picture(gpu, &doc, &mut kept, numbers.index)
+            if got {
+                skin.metal_rough = got.texture
+                skin.places.metal_rough = place_of(numbers.transform, numbers.tex_coord)
+                rough_average = got.raw.y
+                metal_average = got.raw.z
+            }
+        }
+        let occluding = material.occlusion_texture
+        if occluding {
+            let got = kept_picture(gpu, &doc, &mut kept, occluding.index)
+            if got {
+                skin.occluded = got.texture
+                skin.places.occluded = place_of(occluding.transform, occluding.tex_coord)
+            }
+            skin.occlusion = occluding.strength
+        }
+        let glow = material.emissive()
+        let mut glow_average = linear(1.0, 1.0, 1.0)
+        let shining = material.emissive_texture
+        if shining {
+            let got = kept_picture(gpu, &doc, &mut kept, shining.index)
+            if got {
+                skin.glowing = got.texture
+                skin.places.glowing = place_of(shining.transform, shining.tex_coord)
+                glow_average = got.average
+            }
+        }
+        skin.glows = linear(glow.x, glow.y, glow.z)
+        let emissive = glow_average * skin.glows
+        let mut params = pbr::Params::plain(average * skin.tint, metal_average * skin.metallic, rough_average * skin.roughness)
+        params.ior = material.ior
+        // The extras: their factors in the material's numbers, their pictures in the skin. A
+        // picture that can't be read is left out, which leaves all of the factor.
+        let specular = material.specular
+        if specular {
+            params.specular = specular.factor
+            params.specular_color = linear(specular.color_factor.x, specular.color_factor.y, specular.color_factor.z)
+            skin.layers.specular = layer_texture(gpu, &doc, &mut kept, specular.texture, white)
+            skin.places.specular = layer_place(specular.texture)
+            skin.layers.specular_colour = layer_texture(gpu, &doc, &mut kept, specular.color_texture, white)
+            skin.places.specular_colour = layer_place(specular.color_texture)
+        }
+        let coat = material.clearcoat
+        if coat {
+            params.coat = coat.factor
+            params.coat_roughness = coat.roughness_factor
+            skin.layers.coat = layer_texture(gpu, &doc, &mut kept, coat.texture, white)
+            skin.places.coat = layer_place(coat.texture)
+            skin.layers.coat_roughness = layer_texture(gpu, &doc, &mut kept, coat.roughness_texture, white)
+            skin.places.coat_roughness = layer_place(coat.roughness_texture)
+        }
+        let sheen = material.sheen
+        if sheen {
+            params.sheen_color = linear(sheen.color_factor.x, sheen.color_factor.y, sheen.color_factor.z)
+            params.sheen_roughness = sheen.roughness_factor
+            skin.layers.sheen_colour = layer_texture(gpu, &doc, &mut kept, sheen.color_texture, white)
+            skin.places.sheen_colour = layer_place(sheen.color_texture)
+            skin.layers.sheen_roughness = layer_texture(gpu, &doc, &mut kept, sheen.roughness_texture, white)
+            skin.places.sheen_roughness = layer_place(sheen.roughness_texture)
+        }
+        let see_through = material.transmission
+        if see_through {
+            params.transmission = see_through.factor
+            skin.layers.transmission = layer_texture(gpu, &doc, &mut kept, see_through.texture, white)
+            skin.places.transmission = layer_place(see_through.texture)
+        }
+        let volume = material.volume
+        if volume {
+            params.volume_thickness = volume.thickness_factor
+            params.attenuation_color = linear(volume.attenuation_color.x, volume.attenuation_color.y, volume.attenuation_color.z)
+            let distance = volume.attenuation_distance
+            if distance { params.attenuation_distance = distance }
+        }
+        params.dispersion = material.dispersion
+        let scatter = material.scatter
+        if scatter {
+            params.scatter_strength = scatter.scatter_strength_factor
+            params.scatter_color = linear(scatter.multiscatter_color_factor.x, scatter.multiscatter_color_factor.y, scatter.multiscatter_color_factor.z)
+            params.scatter_anisotropy = scatter.scatter_anisotropy
+            skin.layers.scatter_colour = layer_texture(gpu, &doc, &mut kept, scatter.multiscatter_color_texture, white)
+            skin.places.scatter_colour = layer_place(scatter.multiscatter_color_texture)
+        }
+        let stretched = material.anisotropy
+        if stretched {
+            params.anisotropy = stretched.strength
+            skin.aniso_strength = stretched.strength
+            skin.aniso_rotation = stretched.rotation
+            let reference = stretched.texture
+            if reference {
+                let got = kept_picture(gpu, &doc, &mut kept, reference.index)
+                if got {
+                    skin.layers.anisotropy = got.texture
+                    skin.places.anisotropy = place_of(reference.transform, reference.tex_coord)
+                    skin.aniso_textured = 1.0
+                }
+            }
+        }
+        let film = material.iridescence
+        if film {
+            params.film = film.factor
+            params.film_ior = film.ior
+            params.film_thickness_least = film.thickness_minimum
+            params.film_thickness_most = film.thickness_maximum
+            skin.layers.film = layer_texture(gpu, &doc, &mut kept, film.texture, white)
+            skin.places.film = layer_place(film.texture)
+            skin.layers.film_thickness = layer_texture(gpu, &doc, &mut kept, film.thickness_texture, white)
+            skin.places.film_thickness = layer_place(film.thickness_texture)
+        }
+        looks.push(Look {
+            name: Share::share(&material.name),
+            skin,
+            hit: Material { params, emissive, coverage },
+        })
+    }
+    looks.push(Look { name: string::from(""), skin: Skin::plain(white), hit: Material::matte(linear(1.0, 1.0, 1.0)) })
+
+    let mut pieces: List<Piece> = List::empty()
+    let instances = doc.instances(scene)?
+    for instance in &instances {
+        let world = instance.world
+        let inverse = world.inverse() else continue
+        let normal_matrix = inverse.transposed()
+        let flips = world_flips(&world)
+        let mesh = doc.meshes.get(instance.mesh) else continue
+        for primitive in &mesh.primitives {
+            if !primitive.is_triangles() { continue }
+            let local = doc.positions(&primitive) else continue
+            let order = doc.indices(&primitive) else continue
+            let normals = doc.normals(&primitive) else continue
+            let uvs = doc.uvs(&primitive, 0) else continue
+            let uvs_two = doc.uvs(&primitive, 1) else continue
+            let colours = doc.colors(&primitive) else continue
+            let mut positions: List<Vec3> = List::with_capacity(local.len)
+            for p in &local { positions.push((world * vec4(p, 1.0)).xyz) }
+            let mut moved: List<Vec3> = List::with_capacity(normals.len)
+            for n in &normals { moved.push((normal_matrix * vec4(n, 0.0)).xyz.normalized) }
+            let mut flipped: List<Vec2> = List::with_capacity(uvs.len)
+            for uv in &uvs { flipped.push(vec2(uv.x, 1.0 - uv.y)) }
+            let mut flipped_two: List<Vec2> = List::with_capacity(uvs_two.len)
+            for uv in &uvs_two { flipped_two.push(vec2(uv.x, 1.0 - uv.y)) }
+            let mut tints: List<Vec3> = List::with_capacity(colours.len)
+            for colour in &colours { tints.push(vec3(colour.x, colour.y, colour.z)) }
+            let mut indices: List<u32> = List::with_capacity(order.len)
+            for t in 0..order.len / 3 {
+                let a = order.get(3 * t) else break
+                let b = order.get(3 * t + 1) else break
+                let c = order.get(3 * t + 2) else break
+                indices.push(*a)
+                indices.push(if flips { *c } else { *b })
+                indices.push(if flips { *b } else { *c })
+            }
+            let made = primitive.material else looks.len - 1
+            pieces.push(Piece { material: made, positions, normals: moved, uvs: flipped, uvs1: flipped_two, colors: tints, indices })
+        }
+    }
+    (pieces, looks)
+}
+
+/// Whether `world` turns shapes inside out, which turns their triangles over: a mirror.
+fn world_flips(world: &Mat4) -> bool {
+    let x = vec3(world.at(0, 0), world.at(0, 1), world.at(0, 2))
+    let y = vec3(world.at(1, 0), world.at(1, 1), world.at(1, 2))
+    let z = vec3(world.at(2, 0), world.at(2, 1), world.at(2, 2))
+    x.cross(y).dot(z) < 0.0
+}
+
+/// Whether `path` names a glTF file, `.glb` or `.gltf`: by its ending.
+fn is_gltf(path: &string) -> bool {
+    let bytes = path.bytes
+    let mut dot: usize = bytes.len
+    for i in 0..bytes.len {
+        if bytes[i] == 46 { dot = i }
+    }
+    let ending = path.slice(dot, bytes.len) else return false
+    ending == ".glb" || ending == ".gltf"
+}
+
+/// The folder `path` is in, with its last slash: `""` if it's in the one we're in.
+fn directory(path: &string) -> string {
+    let bytes = path.bytes
+    let mut slash: usize = 0
+    let mut found = false
+    for i in 0..bytes.len {
+        if bytes[i] == 47 {
+            slash = i + 1
+            found = true
+        }
+    }
+    if !found { return string::from("") }
+    path.slice(0, slash) else string::from("")
+}
+
+/// The normal of the triangle `a`, `b`, `c`. A triangle with no area has none to give, and a
+/// pixel that lands on one (a sliver the jitter moves a pixel onto for a frame) would be given
+/// one of NaNs, which a filter spreads: it faces up.
+fn flat_normal(a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
+    let across = (b - a).cross(c - a)
+    if across.length > 0.0 { across.normalized } else { vec3(0.0, 1.0, 0.0) }
+}
+
+/// The corner of `part`'s vertex `index`, in triangle `triangle` of part number `part_number`:
+/// with the normal the model gives it if it does, else `flat`, its triangle's.
+fn corner_of(part: &Piece, index: u32, flat: Vec3, part_number: u32, triangle: u32, tangent: Vec3, handed: f32) -> Corner {
+    let at = index as usize
+    let nowhere = Corner { position: vec3(0.0, 0.0, 0.0), normal: flat, uv: vec2(0.0, 0.0), part: part_number, triangle, tangent, handed, uv1: vec2(0.0, 0.0), color: vec3(1.0, 1.0, 1.0) }
+    let position = part.positions.get(at) else return nowhere
+    Corner { position: *position, normal: normal_of(part, at, flat), uv: uv_of(part, at), part: part_number, triangle, tangent, handed, uv1: uv1_of(part, at), color: color_of(part, at) }
+}
+
+/// Which way across a triangle its picture's across runs, a length of 1, and whether its down
+/// runs with `flat` crossed with that (1) or against it (-1). Down is the way the pictures are
+/// looked up, `1 - v`. A triangle whose coordinates are a point or a line has no way: any way
+/// along it will do, as no picture is on it to bend anything.
+fn triangle_tangent(a: Vec3, b: Vec3, c: Vec3, uva: Vec2, uvb: Vec2, uvc: Vec2, flat: Vec3) -> (Vec3, f32) {
+    let one = b - a
+    let two = c - a
+    let across_one = uvb.x - uva.x
+    let across_two = uvc.x - uva.x
+    let down_one = uva.y - uvb.y
+    let down_two = uva.y - uvc.y
+    let area = across_one * down_two - across_two * down_one
+    if area.abs() > 0.0000000001 {
+        let along = (one * down_two - two * down_one) * (1.0 / area)
+        let beside = (two * across_one - one * across_two) * (1.0 / area)
+        let length = along.length
+        if length > 0.0 {
+            let tangent = along / length
+            let handed = if flat.cross(tangent).dot(beside) < 0.0 { -1.0 } else { 1.0 }
+            return (tangent, handed)
+        }
+    }
+    let axis = if flat.x.abs() < 0.9 { vec3(1.0, 0.0, 0.0) } else { vec3(0.0, 1.0, 0.0) }
+    (flat.cross(axis).normalized, 1.0)
+}
+
+/// The normal `part` gives vertex `at`, or `flat` if it gives none.
+fn normal_of(part: &Piece, at: usize, flat: Vec3) -> Vec3 {
+    let normal = part.normals.get(at) else return flat
+    if normal.length > 0.0 { *normal } else { flat }
+}
+
+/// The texture coordinate `part` gives vertex `at`, or the corner if it gives none.
+fn uv_of(part: &Piece, at: usize) -> Vec2 {
+    let uv = part.uvs.get(at) else return vec2(0.0, 0.0)
+    *uv
+}
+
+/// The second set of texture coordinates of corner `at`: the first's, where the model has no second.
+fn uv1_of(part: &Piece, at: usize) -> Vec2 {
+    let uv = part.uvs1.get(at) else return uv_of(part, at)
+    *uv
+}
+
+/// The first or the second set of texture coordinates of corner `at`.
+fn uv_in(part: &Piece, at: usize, second: bool) -> Vec2 = if second { uv1_of(part, at) } else { uv_of(part, at) };
+
+/// The colour the model gives corner `at`: white, where it gives none.
+fn color_of(part: &Piece, at: usize) -> Vec3 {
+    let color = part.colors.get(at) else return vec3(1.0, 1.0, 1.0)
+    *color
+}
