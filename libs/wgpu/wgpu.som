@@ -2667,6 +2667,17 @@ struct Packing {
     sending: Array<gpu::Sending, MAX_BOUND>,
 }
 
+/// Fails, saying so, if the draw whose uniforms are `packing` reads (binds) the texture `id` that it draws to: it can't,
+/// in one pass (WebGPU's usage rule), and wgpu only says so when what's recorded is sent, far from the draw. `what` names
+/// it, as the kind of texture it is.
+fn not_read_while_drawn_to(packing: &Packing, id: u32, what: string) {
+    for bound in packing.bound.as_slice() {
+        if bound == id {
+            @fail("{what} can't be drawn to and read in the same draw: it is one of the draw's uniforms");
+        }
+    }
+}
+
 impl Packing {
     fn new() -> Packing = Packing { at: 0, words: zeroed(), bound: Array::empty(), sending: Array::empty() };
 
@@ -3668,6 +3679,7 @@ impl<A, U> Material<A, U> {
         let mut packing = Packing::new();
         let into = &mut packing as *;
         gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value));
+        not_read_while_drawn_to(&packing, target.colour.id, "a target's colour");
         if !self.loaded {
             self.layered = true;
             self.layer_format = format;
@@ -3730,7 +3742,7 @@ impl<A, U> Material<A, U> {
         let slot = array.id as usize + (level * array.layers + layer) as usize;
         let across = (array.width >> level as u32).max(1);
         let down = (array.height >> level as u32).max(1);
-        self.draw_layered(gpu, slot, array.hdr, across, down, mesh, uniforms);
+        self.draw_layered(gpu, slot, array.hdr, across, down, mesh, uniforms, LAYERS_ID | array.id, "a texture array");
     }
 
     /// `draw_to_layer`, for face `face` (0 to 5: +x, -x, +y, -y, +z, -z) at mipmap level `level` of `cube`.
@@ -3740,10 +3752,10 @@ impl<A, U> Material<A, U> {
         }
         let slot = cube.id as usize + (level * 6 + face) as usize;
         let across = (cube.size >> level as u32).max(1);
-        self.draw_layered(gpu, slot, cube.hdr, across, across, mesh, uniforms);
+        self.draw_layered(gpu, slot, cube.hdr, across, across, mesh, uniforms, CUBE_ID | cube.id, "a cube");
     }
 
-    fn draw_layered(&mut self, gpu: &mut Gpu, slot: usize, hdr: bool, width: i32, height: i32, mesh: &Mesh<A>, uniforms: U) {
+    fn draw_layered(&mut self, gpu: &mut Gpu, slot: usize, hdr: bool, width: i32, height: i32, mesh: &Mesh<A>, uniforms: U, drawn_to: u32, what: string) {
         if self.to_image || self.depth_only {
             @fail("`draw_to_layer` and `draw_to_face` draw what a material made by `Material::new` or `plain` gives");
         }
@@ -3757,6 +3769,7 @@ impl<A, U> Material<A, U> {
         let mut packing = Packing::new();
         let into = &mut packing as *;
         gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value));
+        not_read_while_drawn_to(&packing, drawn_to, what);
         if !self.loaded {
             self.layered = true;
             self.layer_format = format;
@@ -3816,6 +3829,7 @@ impl<A, U> Material<A, U> {
         let mut packing = Packing::new();
         let into = &mut packing as *;
         gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value));
+        not_read_while_drawn_to(&packing, DEPTH_ID | map.id, "a depth map");
         if !self.loaded {
             self.load(gpu, &packing);
         }
