@@ -1,0 +1,852 @@
+//! JSON, as RFC 8259 has it: a document is read from text or from bytes into a `Value`, looked
+//! into without failing, and written out again, compact or indented. Meant for what a program
+//! is handed rather than what it makes: a glTF file's JSON chunk, a config. Numbers are
+//! `f64`, read exactly (a whole number up to 2^53 is as written); objects keep the order their
+//! members were written in.
+//!
+//! ```
+//! use json from "../../libs/json"
+//! let doc = json::parse(&text)?
+//! let nodes = doc.get("nodes") else return
+//! for i in 0..nodes.len {
+//!     let node = nodes.at(i) else continue
+//!     let name = node.get_str("name") else continue
+//!     let mesh = node.get_usize("mesh") else continue
+//!     println("{name} uses mesh {mesh}")
+//! }
+//! // A GLB's JSON chunk is part of a buffer: read it where it is.
+//! let header = json::parse_bytes(file.slice(20..20 + length) else [])?
+//! println(header.to_pretty_string())
+//! ```
+
+use som::c
+use som::mem
+
+/// How many arrays and objects can be inside each other: a document nested deeper than this is
+/// an error, where a recursive reader would run out of stack.
+@const MAX_DEPTH: usize = 512
+
+/// One JSON value. An array is its values in order; an object is its members in the order
+/// they were written.
+pub enum Value {
+    Null,
+    Bool(bool),
+    Number(f64),
+    Text(string),
+    Array(List<Value>),
+    Object(List<Member>),
+}
+
+/// A member of an object: its key, and what it holds.
+pub struct Member {
+    pub key: string,
+    pub value: Value,
+}
+
+/// Why a document isn't JSON, and where: `offset` is the byte (from 0, counting a byte order
+/// mark and the bytes of any part of a document that was given), `line` and `column` count
+/// from 1, the column in characters, so they point at what an editor shows.
+pub struct ParseError {
+    pub message: string,
+    pub offset: usize,
+    pub line: usize,
+    pub column: usize,
+}
+
+impl ParseError {
+    /// The error as one line: `expected ':' after an object key at line 3, column 7`.
+    fn text(&self) -> string = "{.message} at line {.line}, column {.column}"
+}
+
+impl Display for ParseError {
+    prop display_len: usize = self.text().len
+    fn display(&self, to: *u8) { self.text().display(to) }
+}
+
+impl Value {
+    /// Whether it is `null`.
+    pub prop is_null: bool = match self {
+        Null => true,
+        _ => false,
+    }
+
+    /// What kind of value it is, as JSON says it: `"null"`, `"boolean"`, `"number"`, `"string"`,
+    /// `"array"` or `"object"`.
+    pub prop kind: string = match self {
+        Null => string::from("null"),
+        Bool(_) => string::from("boolean"),
+        Number(_) => string::from("number"),
+        Text(_) => string::from("string"),
+        Array(_) => string::from("array"),
+        Object(_) => string::from("object"),
+    }
+
+    /// How many values an array has, or members an object: 0 for anything else.
+    pub prop len: usize = match self {
+        Array(items) => items.len,
+        Object(members) => members.len,
+        _ => 0,
+    }
+
+    /// The value of the member `key` of an object. `none` if it isn't an object or has no such
+    /// member. If the document wrote the key more than once, the last one is it.
+    pub fn get(&self, key: &string) -> &Value? {
+        match self {
+            Object(members) => {
+                let i = last_member(members, key) else return none
+                let member = members.get(i) else return none
+                &member.value
+            },
+            _ => none,
+        }
+    }
+
+    /// `get`, for a key written out: `doc.get("meshes")`.
+    pub fn get(&self, key: string) -> &Value? {
+        match self {
+            Object(members) => {
+                let i = last_member(members, &key) else return none
+                let member = members.get(i) else return none
+                &member.value
+            },
+            _ => none,
+        }
+    }
+
+    /// Whether an object has a member `key`.
+    pub fn has(&self, key: &string) -> bool {
+        let found = self.get(key)
+        if found { true } else { false }
+    }
+
+    /// `has`, for a key written out.
+    pub fn has(&self, key: string) -> bool = self.has(&key)
+
+    /// The value at `index` of an array. `none` if it isn't an array or is shorter.
+    pub fn at(&self, index: usize) -> &Value? {
+        match self {
+            Array(items) => items.get(index),
+            _ => none,
+        }
+    }
+
+    /// An array's values, in order. `none` if it isn't an array.
+    pub fn items(&self) -> &[Value]? = match self {
+        Array(items) => items.as_slice(),
+        _ => none,
+    }
+
+    /// An object's members, in the order they were written, a repeated key as often as it was
+    /// written. `none` if it isn't an object.
+    pub fn members(&self) -> &[Member]? = match self {
+        Object(members) => members.as_slice(),
+        _ => none,
+    }
+
+    /// The number, if it is one.
+    pub fn as_f64(&self) -> f64? = match self {
+        Number(n) => n,
+        _ => none,
+    }
+
+    /// The number as an `i64`, if it is one with no fraction that fits.
+    pub fn as_i64(&self) -> i64? {
+        let n = self.as_f64() else return none
+        if n != n.trunc() || n < -9223372036854775808.0 || n >= 9223372036854775808.0 { return none }
+        n as i64
+    }
+
+    /// The number as a `u32`, if it is one with no fraction that fits.
+    pub fn as_u32(&self) -> u32? {
+        let n = self.as_f64() else return none
+        if n != n.trunc() || n < 0.0 || n > 4294967295.0 { return none }
+        n as u32
+    }
+
+    /// The number as a `usize`, if it is one with no fraction that fits: an index or a count.
+    pub fn as_usize(&self) -> usize? {
+        let n = self.as_f64() else return none
+        if n != n.trunc() || n < 0.0 || n >= 18446744073709551616.0 { return none }
+        let whole = n as u64
+        if whole > usize::MAX as u64 { return none }
+        whole as usize
+    }
+
+    /// The `true` or `false`, if it is one.
+    pub fn as_bool(&self) -> bool? = match self {
+        Bool(b) => b,
+        _ => none,
+    }
+
+    /// The text, if it is a string.
+    pub fn as_str(&self) -> &string? = match self {
+        Text(text) => text,
+        _ => none,
+    }
+
+    /// The number in the member `key`: `none` if there is no such member, or it isn't a number.
+    /// `get_f64`, `get_i64`, `get_u32`, `get_usize`, `get_bool` and `get_str` are `get` and
+    /// then `as_f64` and the rest, for the many places one has no use for the `Value` itself.
+    pub fn get_f64(&self, key: string) -> f64? {
+        let found = self.get(key) else return none
+        found.as_f64()
+    }
+
+    /// The number in the member `key` as an `i64`, if it is a whole one that fits.
+    pub fn get_i64(&self, key: string) -> i64? {
+        let found = self.get(key) else return none
+        found.as_i64()
+    }
+
+    /// The number in the member `key` as a `u32`, if it is a whole one that fits.
+    pub fn get_u32(&self, key: string) -> u32? {
+        let found = self.get(key) else return none
+        found.as_u32()
+    }
+
+    /// The number in the member `key` as a `usize`, if it is a whole one that fits.
+    pub fn get_usize(&self, key: string) -> usize? {
+        let found = self.get(key) else return none
+        found.as_usize()
+    }
+
+    /// The `true` or `false` in the member `key`.
+    pub fn get_bool(&self, key: string) -> bool? {
+        let found = self.get(key) else return none
+        found.as_bool()
+    }
+
+    /// The text in the member `key`.
+    pub fn get_str(&self, key: string) -> &string? {
+        let found = self.get(key) else return none
+        found.as_str()
+    }
+
+    /// The numbers of an array, in order: `none` if it isn't an array, or anything in it isn't a
+    /// number. A vector, a matrix, a bound, as glTF writes them.
+    pub fn f64s(&self) -> List<f64>? {
+        let items = self.items() else return none
+        let mut numbers: List<f64> = List::with_capacity(items.len)
+        for item in items {
+            let n = item.as_f64() else return none
+            numbers.push(n)
+        }
+        numbers
+    }
+
+    /// The value written out as compact JSON: no space between its parts.
+    pub fn to_string(&self) -> string {
+        let mut out: List<u8> = List::with_capacity(64)
+        write_value(self, &mut out, false, 0)
+        string::from_bytes(out.as_slice())
+    }
+
+    /// The value written out over many lines, each level two spaces further in. An empty array
+    /// or object stays `[]` or `{}`.
+    pub fn to_pretty_string(&self) -> string {
+        let mut out: List<u8> = List::with_capacity(64)
+        write_value(self, &mut out, true, 0)
+        string::from_bytes(out.as_slice())
+    }
+}
+
+/// Equal if the same kind, and the same inside: the members of an object in the same order.
+impl Eq for Value {
+    fn eq(self: &Value, other: &Value) -> bool = match self {
+        Null => match other { Null => true, _ => false },
+        Bool(a) => match other { Bool(b) => a == b, _ => false },
+        Number(a) => match other { Number(b) => a == b, _ => false },
+        Text(a) => match other { Text(b) => a == b, _ => false },
+        Array(a) => match other { Array(b) => same_items(a, b), _ => false },
+        Object(a) => match other { Object(b) => same_members(a, b), _ => false },
+    }
+}
+
+/// The compact JSON.
+impl Display for Value {
+    prop display_len: usize = self.to_string().len
+    fn display(&self, to: *u8) { self.to_string().display(to) }
+}
+
+fn same_items(a: &List<Value>, b: &List<Value>) -> bool {
+    if a.len != b.len { return false }
+    for i in 0..a.len {
+        let x = a.get(i) else return false
+        let y = b.get(i) else return false
+        if *x != *y { return false }
+    }
+    true
+}
+
+fn same_members(a: &List<Member>, b: &List<Member>) -> bool {
+    if a.len != b.len { return false }
+    for i in 0..a.len {
+        let x = a.get(i) else return false
+        let y = b.get(i) else return false
+        if x.key != y.key || x.value != y.value { return false }
+    }
+    true
+}
+
+// Reading
+
+/// Where the reader is in the document, and a buffer it keeps to make strings with escapes and
+/// numbers it can't convert by itself in, so there is no allocation for each.
+struct Cursor {
+    at: usize,
+    scratch: List<u8>,
+}
+
+/// The document `text` writes. A byte order mark in front and space after it are fine; any
+/// other text after the value is an error, as are a comma before a closing bracket, a number
+/// with a leading zero, a string with a raw control character, a lone surrogate in a `\u`
+/// escape, UTF-8 that isn't, and arrays and objects nested more than 512 deep. A key written
+/// twice is kept twice (see `Value::get`).
+pub fn parse(text: &string) -> Value!ParseError = parse_bytes(text.bytes)
+
+/// `parse` for bytes that are UTF-8 text: a part of a buffer, such as a GLB file's JSON chunk,
+/// `parse_bytes(file.slice(20..20 + length) else [])`. Offsets in an error are counted from
+/// the start of `bytes`.
+pub fn parse_bytes(bytes: &[u8]) -> Value!ParseError {
+    let mut cur = Cursor { at: 0, scratch: List::empty() }
+    if peek(bytes, 0) == 0xEF && peek(bytes, 1) == 0xBB && peek(bytes, 2) == 0xBF { cur.at = 3 }
+    skip_space(bytes, &mut cur)
+    let value = read_value(bytes, &mut cur, 0)?
+    skip_space(bytes, &mut cur)
+    if cur.at < bytes.len { fail error(bytes, cur.at, "unexpected data after the value") }
+    value
+}
+
+/// The byte at `at`, 0 past the end: which no JSON has outside a string, nor inside one raw.
+fn peek(bytes: &[u8], at: usize) -> u8 = bytes.get(at) else 0
+
+/// Moves the cursor past the spaces, tabs and line breaks JSON allows between its parts.
+fn skip_space(bytes: &[u8], cur: &mut Cursor) {
+    let mut i = cur.at
+    loop {
+        let b = peek(bytes, i)
+        if b != 32 && b != 9 && b != 10 && b != 13 { break }
+        i += 1
+    }
+    cur.at = i
+}
+
+fn is_digit(b: u8) -> bool = b >= 48 && b <= 57
+
+/// The error at `at`, with its line and column worked out from the start of the document.
+fn error(bytes: &[u8], at: usize, message: string) -> ParseError {
+    let end = if at < bytes.len { at } else { bytes.len }
+    let mut line: usize = 1
+    let mut column: usize = 1
+    // A byte order mark isn't a character on the line.
+    let mut i: usize = if peek(bytes, 0) == 0xEF && peek(bytes, 1) == 0xBB && peek(bytes, 2) == 0xBF { 3 } else { 0 }
+    while i < end {
+        let b = peek(bytes, i)
+        if b == 10 {
+            line += 1
+            column = 1
+        } else if (b & 0xC0) != 0x80 {
+            // Not the middle of a multi-byte character.
+            column += 1
+        }
+        i += 1
+    }
+    let said = if at >= bytes.len { "{message}, found the end of the input" } else { message }
+    ParseError { message: said, offset: at, line, column }
+}
+
+/// The value that starts at the cursor, which `depth` arrays and objects are around.
+fn read_value(bytes: &[u8], cur: &mut Cursor, depth: usize) -> Value!ParseError {
+    let b = peek(bytes, cur.at)
+    if b == 123 { return read_object(bytes, cur, depth) }
+    if b == 91 { return read_array(bytes, cur, depth) }
+    if b == 34 {
+        let text = read_string(bytes, cur)?
+        return Value::Text(text)
+    }
+    if b == 45 || is_digit(b) {
+        let n = read_number(bytes, cur)?
+        return Value::Number(n)
+    }
+    if b == 116 {
+        expect_word(bytes, cur, "true")?
+        return Value::Bool(true)
+    }
+    if b == 102 {
+        expect_word(bytes, cur, "false")?
+        return Value::Bool(false)
+    }
+    if b == 110 {
+        expect_word(bytes, cur, "null")?
+        return Value::Null
+    }
+    fail error(bytes, cur.at, "expected a value")
+}
+
+/// Moves the cursor past `word` (`true`, `false`, `null`), which has to be there.
+fn expect_word(bytes: &[u8], cur: &mut Cursor, word: string) -> !ParseError {
+    let want = word.bytes
+    for k in 0..want.len {
+        let w = want.get(k) else 0
+        if peek(bytes, cur.at + k) != w { fail error(bytes, cur.at + k, "expected '{word}'") }
+    }
+    cur.at += want.len
+}
+
+fn read_array(bytes: &[u8], cur: &mut Cursor, depth: usize) -> Value!ParseError {
+    if depth >= MAX_DEPTH { fail error(bytes, cur.at, "arrays and objects are nested more than 512 deep") }
+    cur.at += 1
+    let mut items: List<Value> = List::empty()
+    skip_space(bytes, cur)
+    if peek(bytes, cur.at) == 93 {
+        cur.at += 1
+        return Value::Array(items)
+    }
+    loop {
+        let item = read_value(bytes, cur, depth + 1)?
+        items.push(item)
+        skip_space(bytes, cur)
+        let b = peek(bytes, cur.at)
+        if b == 44 {
+            let comma = cur.at
+            cur.at += 1
+            skip_space(bytes, cur)
+            if peek(bytes, cur.at) == 93 { fail error(bytes, comma, "a comma can't come before ']'") }
+        } else if b == 93 {
+            cur.at += 1
+            break
+        } else {
+            fail error(bytes, cur.at, "expected ',' or ']' after an array element")
+        }
+    }
+    Value::Array(items)
+}
+
+fn read_object(bytes: &[u8], cur: &mut Cursor, depth: usize) -> Value!ParseError {
+    if depth >= MAX_DEPTH { fail error(bytes, cur.at, "arrays and objects are nested more than 512 deep") }
+    cur.at += 1
+    let mut members: List<Member> = List::empty()
+    skip_space(bytes, cur)
+    if peek(bytes, cur.at) == 125 {
+        cur.at += 1
+        return Value::Object(members)
+    }
+    loop {
+        if peek(bytes, cur.at) != 34 { fail error(bytes, cur.at, "expected a string as an object key") }
+        let key = read_string(bytes, cur)?
+        skip_space(bytes, cur)
+        if peek(bytes, cur.at) != 58 { fail error(bytes, cur.at, "expected ':' after an object key") }
+        cur.at += 1
+        skip_space(bytes, cur)
+        let value = read_value(bytes, cur, depth + 1)?
+        members.push(Member { key, value })
+        skip_space(bytes, cur)
+        let b = peek(bytes, cur.at)
+        if b == 44 {
+            let comma = cur.at
+            cur.at += 1
+            skip_space(bytes, cur)
+            if peek(bytes, cur.at) == 125 { fail error(bytes, comma, "a comma can't come before '}}'") }
+        } else if b == 125 {
+            cur.at += 1
+            break
+        } else {
+            fail error(bytes, cur.at, "expected ',' or '}}' after an object member")
+        }
+    }
+    Value::Object(members)
+}
+
+/// The string that starts at the cursor's `"`, moving the cursor past its closing one. One with
+/// no escapes is copied from the document in one go; the first `\` makes it go through
+/// the cursor's buffer.
+fn read_string(bytes: &[u8], cur: &mut Cursor) -> string!ParseError {
+    let open = cur.at
+    let mut i = open + 1
+    // Where the bytes not yet moved to the buffer start.
+    let mut run = i
+    let mut escaped = false
+    cur.scratch.clear()
+    loop {
+        let b = bytes.get(i) else fail error(bytes, open, "unterminated string")
+        if b == 34 {
+            cur.at = i + 1
+            if !escaped {
+                let part = bytes.slice(run..i) else fail error(bytes, open, "unterminated string")
+                return string::from_bytes(part)
+            }
+            push_range(&mut cur.scratch, bytes, run, i)
+            return string::from_bytes(cur.scratch.as_slice())
+        } else if b == 92 {
+            // A backslash that ends the document starts nothing.
+            if i + 1 >= bytes.len { fail error(bytes, open, "unterminated string") }
+            escaped = true
+            push_range(&mut cur.scratch, bytes, run, i)
+            i = read_escape(bytes, cur, i)?
+            run = i
+        } else if b < 32 {
+            fail error(bytes, i, "a control character in a string has to be escaped")
+        } else if b < 128 {
+            i += 1
+        } else {
+            let size = utf8_len(bytes, i)
+            if size == 0 { fail error(bytes, i, "invalid UTF-8 in a string") }
+            i += size
+        }
+    }
+}
+
+/// Puts the bytes of `bytes` from `from` to `to` at the end of `out`.
+fn push_range(out: &mut List<u8>, bytes: &[u8], from: usize, to: usize) {
+    let part = bytes.slice(from..to) else return
+    for b in part { out.push(b) }
+}
+
+/// The escape that starts at the `\` at `at`, put in the cursor's buffer as the bytes it stands
+/// for; where the string goes on after it.
+fn read_escape(bytes: &[u8], cur: &mut Cursor, at: usize) -> usize!ParseError {
+    let e = peek(bytes, at + 1)
+    let simple: u8 = if e == 34 || e == 92 || e == 47 {
+        e
+    } else if e == 98 {
+        8
+    } else if e == 102 {
+        12
+    } else if e == 110 {
+        10
+    } else if e == 114 {
+        13
+    } else if e == 116 {
+        9
+    } else {
+        0
+    }
+    if simple != 0 {
+        cur.scratch.push(simple)
+        return at + 2
+    }
+    if e != 117 { fail error(bytes, at, "invalid escape in a string") }
+    let first = hex4(bytes, at + 2) else fail error(bytes, at, "'\\u' needs four hex digits")
+    if first >= 0xD800 && first <= 0xDBFF {
+        // A high surrogate: a low one has to follow, and they are one character.
+        if peek(bytes, at + 6) != 92 || peek(bytes, at + 7) != 117 { fail error(bytes, at, "a high surrogate has to be followed by a low one") }
+        let second = hex4(bytes, at + 8) else fail error(bytes, at + 6, "'\\u' needs four hex digits")
+        if second < 0xDC00 || second > 0xDFFF { fail error(bytes, at, "a high surrogate has to be followed by a low one") }
+        push_utf8(&mut cur.scratch, 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00))
+        return at + 12
+    }
+    if first >= 0xDC00 && first <= 0xDFFF { fail error(bytes, at, "a low surrogate has to come after a high one") }
+    push_utf8(&mut cur.scratch, first)
+    at + 6
+}
+
+/// The number the four hex digits from `at` write.
+fn hex4(bytes: &[u8], at: usize) -> u32? {
+    let mut n: u32 = 0
+    for k in 0..4 {
+        let digit = hex_digit(peek(bytes, at + k)) else return none
+        n = n * 16 + digit
+    }
+    n
+}
+
+fn hex_digit(b: u8) -> u32? {
+    if b >= 48 && b <= 57 { return (b - 48) as u32 }
+    if b >= 97 && b <= 102 { return (b - 87) as u32 }
+    if b >= 65 && b <= 70 { return (b - 55) as u32 }
+    none
+}
+
+/// Puts the character `code` at the end of `out`, as UTF-8.
+fn push_utf8(out: &mut List<u8>, code: u32) {
+    if code < 0x80 {
+        out.push(code as u8)
+        return
+    }
+    if code < 0x800 {
+        out.push((0xC0 | (code >> 6)) as u8)
+        out.push((0x80 | (code & 0x3F)) as u8)
+        return
+    }
+    if code < 0x10000 {
+        out.push((0xE0 | (code >> 12)) as u8)
+        out.push((0x80 | ((code >> 6) & 0x3F)) as u8)
+        out.push((0x80 | (code & 0x3F)) as u8)
+        return
+    }
+    out.push((0xF0 | (code >> 18)) as u8)
+    out.push((0x80 | ((code >> 12) & 0x3F)) as u8)
+    out.push((0x80 | ((code >> 6) & 0x3F)) as u8)
+    out.push((0x80 | (code & 0x3F)) as u8)
+}
+
+fn is_continuation(b: u8) -> bool = b >= 0x80 && b <= 0xBF
+
+/// How many bytes the UTF-8 character at `at` has, 0 if what is there isn't one: no overlong
+/// forms, no surrogates, nothing past U+10FFFF.
+fn utf8_len(bytes: &[u8], at: usize) -> usize {
+    let first = peek(bytes, at)
+    let second = peek(bytes, at + 1)
+    if first >= 0xC2 && first <= 0xDF {
+        return if is_continuation(second) { 2 } else { 0 }
+    }
+    if first >= 0xE0 && first <= 0xEF {
+        let low: u8 = if first == 0xE0 { 0xA0 } else { 0x80 }
+        let high: u8 = if first == 0xED { 0x9F } else { 0xBF }
+        if second < low || second > high || !is_continuation(peek(bytes, at + 2)) { return 0 }
+        return 3
+    }
+    if first >= 0xF0 && first <= 0xF4 {
+        let low: u8 = if first == 0xF0 { 0x90 } else { 0x80 }
+        let high: u8 = if first == 0xF4 { 0x8F } else { 0xBF }
+        if second < low || second > high || !is_continuation(peek(bytes, at + 2)) || !is_continuation(peek(bytes, at + 3)) { return 0 }
+        return 4
+    }
+    0
+}
+
+/// The powers of ten a double holds exactly, 10^0 to 10^22.
+@const POWERS: [f64; 23] = [
+    1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0, 100000000.0,
+    1000000000.0, 10000000000.0, 100000000000.0, 1000000000000.0, 10000000000000.0,
+    100000000000000.0, 1000000000000000.0, 10000000000000000.0, 100000000000000000.0,
+    1000000000000000000.0, 10000000000000000000.0, 100000000000000000000.0,
+    1000000000000000000000.0, 10000000000000000000000.0,
+]
+
+/// The number that starts at the cursor: `-`, digits with no leading zero, a fraction, an
+/// exponent. The cursor moves past it.
+fn read_number(bytes: &[u8], cur: &mut Cursor) -> f64!ParseError {
+    let start = cur.at
+    let mut i = start
+    if peek(bytes, i) == 45 { i += 1 }
+    let first = peek(bytes, i)
+    if first == 48 {
+        i += 1
+        if is_digit(peek(bytes, i)) { fail error(bytes, i, "a number can't have leading zeros") }
+    } else if is_digit(first) {
+        while is_digit(peek(bytes, i)) { i += 1 }
+    } else {
+        fail error(bytes, i, "expected a digit in the number")
+    }
+    let mut plain = true
+    if peek(bytes, i) == 46 {
+        plain = false
+        i += 1
+        if !is_digit(peek(bytes, i)) { fail error(bytes, i, "expected a digit after '.'") }
+        while is_digit(peek(bytes, i)) { i += 1 }
+    }
+    let e = peek(bytes, i)
+    if e == 101 || e == 69 {
+        plain = false
+        i += 1
+        if peek(bytes, i) == 43 || peek(bytes, i) == 45 { i += 1 }
+        if !is_digit(peek(bytes, i)) { fail error(bytes, i, "expected a digit in the exponent") }
+        while is_digit(peek(bytes, i)) { i += 1 }
+    }
+    cur.at = i
+    let value = convert(bytes, start, i, plain, &mut cur.scratch)
+    // Past what a double holds: written out it would be `inf`, which JSON has no way to say.
+    if value > 1.7976931348623157e308 || value < -1.7976931348623157e308 { fail error(bytes, start, "the number is too large") }
+    value
+}
+
+/// The number written in `bytes` from `start` to `end`, which is known to be one. Digits that
+/// fit in a double and a power of ten that does too (the usual number) are worked out here, and
+/// are right to the last bit; anything else is C's `strtod`, which is.
+fn convert(bytes: &[u8], start: usize, end: usize, plain: bool, scratch: &mut List<u8>) -> f64 {
+    let mut i = start
+    let negative = peek(bytes, i) == 45
+    if negative { i += 1 }
+    // The digits, as one number, without the leading zeros; how many of them there are, and how
+    // many were after the point.
+    let mut digits: u64 = 0
+    let mut count = 0
+    let mut after_point: i32 = 0
+    let mut seen_point = false
+    let mut power: i32 = 0
+    while i < end {
+        let b = peek(bytes, i)
+        if is_digit(b) {
+            if digits != 0 || b != 48 {
+                count += 1
+                // 19 digits is the most a `u64` always has room for.
+                if count <= 19 { digits = digits * 10 + (b - 48) as u64 }
+            }
+            if seen_point { after_point += 1 }
+            i += 1
+        } else if b == 46 {
+            seen_point = true
+            i += 1
+        } else {
+            // `e` or `E`, a sign, and the exponent's digits (no more than 5 count: it is huge
+            // by then).
+            i += 1
+            let down = peek(bytes, i) == 45
+            if peek(bytes, i) == 45 || peek(bytes, i) == 43 { i += 1 }
+            while i < end {
+                if power < 100000 { power = power * 10 + (peek(bytes, i) - 48) as i32 }
+                i += 1
+            }
+            if down { power = -power }
+        }
+    }
+    let sign: f64 = if negative { -1.0 } else { 1.0 }
+    if plain && count <= 19 { return sign * (digits as f64) }
+    if count <= 15 {
+        let exponent = power - after_point
+        if exponent == 0 { return sign * (digits as f64) }
+        if exponent > 0 && exponent <= 22 {
+            let scale = POWERS.get(exponent as usize) else 1.0
+            return sign * (digits as f64) * scale
+        }
+        if exponent < 0 && exponent >= -22 {
+            let scale = POWERS.get((0 - exponent) as usize) else 1.0
+            return sign * (digits as f64) / scale
+        }
+    }
+    scratch.clear()
+    push_range(scratch, bytes, start, end)
+    scratch.push(0)
+    let mut stop: * = mem::null()
+    c::strtod((scratch.as_slice() as *) as cstr, &mut stop)
+}
+
+// Writing
+
+/// Puts `value` at the end of `out`, `level` levels in: indented, a line for each part, if
+/// `pretty`.
+fn write_value(value: &Value, out: &mut List<u8>, pretty: bool, level: usize) {
+    match value {
+        Null => push_text(out, "null".bytes),
+        Bool(b) => if b { push_text(out, "true".bytes) } else { push_text(out, "false".bytes) },
+        Number(n) => write_number(out, n),
+        Text(text) => write_string(out, text),
+        Array(items) => {
+            if items.is_empty {
+                push_text(out, "[]".bytes)
+                return
+            }
+            out.push(91)
+            for i in 0..items.len {
+                let item = items.get(i) else break
+                if i > 0 { out.push(44) }
+                if pretty { new_line(out, level + 1) }
+                write_value(item, out, pretty, level + 1)
+            }
+            if pretty { new_line(out, level) }
+            out.push(93)
+        },
+        Object(members) => {
+            if members.is_empty {
+                push_text(out, "{{}}".bytes)
+                return
+            }
+            out.push(123)
+            for i in 0..members.len {
+                let member = members.get(i) else break
+                if i > 0 { out.push(44) }
+                if pretty { new_line(out, level + 1) }
+                write_string(out, &member.key)
+                out.push(58)
+                if pretty { out.push(32) }
+                write_value(&member.value, out, pretty, level + 1)
+            }
+            if pretty { new_line(out, level) }
+            out.push(125)
+        },
+    }
+}
+
+fn push_text(out: &mut List<u8>, text: &[u8]) {
+    for b in text { out.push(b) }
+}
+
+/// A line break, and two spaces for each of `level`.
+fn new_line(out: &mut List<u8>, level: usize) {
+    out.push(10)
+    for _ in 0..level * 2 { out.push(32) }
+}
+
+/// The string in quotes, with what JSON can't have raw escaped: `"`, `\`, and the control
+/// characters. Every other character, whatever its length in UTF-8, is as it is.
+fn write_string(out: &mut List<u8>, text: &string) {
+    let bytes = text.bytes
+    let alphabet = "0123456789abcdef"
+    let digits = alphabet.bytes
+    out.push(34)
+    for b in bytes {
+        if b == 34 || b == 92 {
+            out.push(92)
+            out.push(b)
+        } else if b == 10 {
+            push_text(out, "\\n".bytes)
+        } else if b == 13 {
+            push_text(out, "\\r".bytes)
+        } else if b == 9 {
+            push_text(out, "\\t".bytes)
+        } else if b == 8 {
+            push_text(out, "\\b".bytes)
+        } else if b == 12 {
+            push_text(out, "\\f".bytes)
+        } else if b < 32 {
+            push_text(out, "\\u00".bytes)
+            out.push(digits.get((b >> 4) as usize) else 48)
+            out.push(digits.get((b & 15) as usize) else 48)
+        } else {
+            out.push(b)
+        }
+    }
+    out.push(34)
+}
+
+/// The number as the fewest characters that read back as the same number: a whole number up
+/// to 2^53 with no fraction, anything else with as many digits as it takes (15 to 17). `null`
+/// for infinity and NaN, which JSON can't write.
+fn write_number(out: &mut List<u8>, n: f64) {
+    if n != n || n > 1.7976931348623157e308 || n < -1.7976931348623157e308 {
+        push_text(out, "null".bytes)
+        return
+    }
+    if n == n.trunc() && n.abs() <= 9007199254740992.0 {
+        if n < 0.0 || (n == 0.0 && 1.0 / n < 0.0) { out.push(45) }
+        let mut whole = n.abs() as u64
+        // The digits, last first.
+        let mut reversed: List<u8> = List::with_capacity(20)
+        reversed.push((whole % 10) as u8 + 48)
+        whole = whole / 10
+        while whole > 0 {
+            reversed.push((whole % 10) as u8 + 48)
+            whole = whole / 10
+        }
+        let mut k = reversed.len
+        while k > 0 {
+            k -= 1
+            out.push(reversed.as_slice().get(k) else 48)
+        }
+        return
+    }
+    let mut room: [i8; 40] = [0; 40]
+    let mut size: usize = 0
+    for precision in 15..18 {
+        size = c::snprintf(&mut room[0], 40, "%.*g", precision as i32, n) as usize
+        let mut stop: * = mem::null()
+        let back = c::strtod((&room[0] as *) as cstr, &mut stop)
+        if back == n { break }
+    }
+    for k in 0..size {
+        out.push((room.get(k) else 48) as u8)
+    }
+}
+
+/// Where the last of `members` with the key `key` is, from the end so that of two with one key
+/// the one written last wins.
+fn last_member(members: &List<Member>, key: &string) -> usize? {
+    let mut i = members.len
+    while i > 0 {
+        i -= 1
+        let member = members.get(i) else return none
+        if member.key == *key { return i }
+    }
+    none
+}

@@ -1,0 +1,1128 @@
+// `som test libs/json` runs these. JSON written out in a test uses `'` for `"`, which `quoted`
+// turns back, and `{{` and `}}` for the braces text has to double.
+
+/// `text` with its `'` made `"`.
+fn quoted(text: string) -> string {
+    let mut fixed: List<u8> = List::with_capacity(text.len)
+    for b in text.bytes { fixed.push(if b == 39 { 34 } else { b }) }
+    string::from_bytes(fixed.as_slice())
+}
+
+/// The value `text` writes, which has to be JSON.
+fn read(text: string) -> Value {
+    let json = quoted(text)
+    parse(&json) else e => {
+        assert(false, "{json} didn't parse: {e}")
+        Value::Null
+    }
+}
+
+/// Fails the test unless `text` is rejected, at `offset`, `line` and `column`, with `message`.
+fn rejects(text: string, offset: usize, line: usize, column: usize, message: string) {
+    let json = quoted(text)
+    rejects_bytes(json.bytes, offset, line, column, message)
+}
+
+fn rejects_bytes(bytes: &[u8], offset: usize, line: usize, column: usize, message: string) {
+    match parse_bytes(bytes) {
+        fail ParseError { message: said, offset: at, line: row, column: col } => {
+            assert(*said == message, "message: {said}, wanted {message}")
+            assert(at == offset, "{message}: offset {at}, wanted {offset}")
+            assert(row == line, "{message}: line {row}, wanted {line}")
+            assert(col == column, "{message}: column {col}, wanted {column}")
+        },
+        fail e => assert(false, "not a ParseError: {e}"),
+        _ => assert(false, "this should not parse: {message}"),
+    }
+}
+
+/// The bytes of `text`, in a list.
+fn bytes_of(text: string) -> List<u8> {
+    let mut list: List<u8> = List::with_capacity(text.len)
+    for b in text.bytes { list.push(b) }
+    list
+}
+
+/// Whether `value`, if there is one, is the string `want`.
+fn is_text(value: &Value?, want: string) -> bool {
+    if !value { return false }
+    let text = value.as_str() else return false
+    *text == want
+}
+
+/// Whether `value`, if there is one, is the number `want`.
+fn is_number(value: &Value?, want: f64) -> bool {
+    if !value { return false }
+    let n = value.as_f64() else return false
+    n == want
+}
+
+/// What kind `value` is, `"missing"` if there is none.
+fn kind_of(value: &Value?) -> string {
+    if value { value.kind } else { string::from("missing") }
+}
+
+/// How many `value` has, 0 if there is none.
+fn len_of(value: &Value?) -> usize {
+    if value { value.len } else { 0 }
+}
+
+fn bool_of(value: &Value?) -> bool? {
+    if !value { return none }
+    value.as_bool()
+}
+
+fn number_of(value: &Value?) -> f64? {
+    if !value { return none }
+    value.as_f64()
+}
+
+fn usize_of(value: &Value?) -> usize? {
+    if !value { return none }
+    value.as_usize()
+}
+
+fn is_null_value(value: &Value?) -> bool {
+    if !value { return false }
+    value.is_null
+}
+
+/// `read`, for text that is kept.
+fn read(text: &string) -> Value {
+    let copy = text.slice(0, text.len) else string::from("")
+    read(copy)
+}
+
+/// `is_text`, for text that is kept.
+fn is_text(value: &Value?, want: &string) -> bool {
+    let copy = want.slice(0, want.len) else string::from("")
+    is_text(value, copy)
+}
+
+/// How long the string `value` holds is, in bytes: 0 if it isn't one.
+fn len_of_text(value: &Value) -> usize {
+    let text = value.as_str() else return 0
+    text.len
+}
+
+@test
+fn reads_every_kind_of_value() {
+    let null = read("null")
+    assert(null.is_null)
+    assert(null.kind == "null")
+    let yes = read("true")
+    assert(yes.as_bool() == true)
+    assert(read("false").as_bool() == false)
+    assert(yes.kind == "boolean")
+    assert(!yes.is_null)
+    let n = read("42.5")
+    assert(is_number(&n, 42.5))
+    assert(n.kind == "number")
+    let s = read("'hi'")
+    assert(is_text(&s, "hi"))
+    assert(s.kind == "string")
+    let a = read("[1, 'two', null]")
+    assert(a.len == 3)
+    assert(a.kind == "array")
+    let o = read("{{'a': 1}}")
+    assert(o.len == 1)
+    assert(o.kind == "object")
+    // Each is only its own kind.
+    assert(yes.as_f64() == none)
+    assert(n.as_str() == none)
+    assert(s.as_bool() == none)
+    assert(a.as_f64() == none)
+    assert(null.as_bool() == none)
+}
+
+@test
+fn reads_nested_structures() {
+    let doc = read("{{'a': [1, [2, {{'b': [true, null]}}], 'x'], 'c': {{'d': {{'e': {{}}}}}}}}")
+    let a = doc.get("a") else return assert(false, "a")
+    assert(a.len == 3)
+    let inner = a.at(1) else return assert(false, "a[1]")
+    assert(is_number(inner.at(0), 2.0))
+    let deep = inner.at(1) else return assert(false, "a[1][1]")
+    let b = deep.get("b") else return assert(false, "b")
+    assert(bool_of(b.at(0)) == true)
+    assert(is_null_value(b.at(1)))
+    assert(is_text(a.at(2), "x"))
+    let c = doc.get("c") else return assert(false, "c")
+    let d = c.get("d") else return assert(false, "c.d")
+    let e = d.get("e") else return assert(false, "c.d.e")
+    assert(e.len == 0)
+    assert(e.kind == "object")
+}
+
+@test
+fn reads_empty_arrays_and_objects() {
+    for text in ["[]", "[ ]", "[\n]", "{{}}", "{{ }}", "{{\n\t}}"] {
+        let v = read(&text)
+        assert(v.len == 0, text)
+    }
+    assert(read("[]").kind == "array")
+    assert(read("{{ }}").kind == "object")
+    let both = read("{{'a': [], 'b': {{}}}}")
+    assert(kind_of(both.get("a")) == "array")
+    assert(kind_of(both.get("b")) == "object")
+}
+
+@test
+fn reads_all_kinds_of_whitespace() {
+    let spaced = read(" \t\r\n[ \t1 ,\r\n2\n, 3 \n]\n\n ")
+    assert(spaced.len == 3)
+    let object = read("\n{{\r\n\t'a'\t:\t1\r\n,\n'b' : [ ] }}\r\n")
+    assert(object.len == 2)
+    assert(is_number(object.get("a") else &Value::Null, 1.0))
+    // Space is these four bytes only.
+    rejects_bytes(bytes_of("[1,\u{b}2]").as_slice(), 3, 1, 4, "expected a value")
+}
+
+@test
+fn tolerates_a_byte_order_mark() {
+    let mut bytes = bytes_of("{{\"a\": 1}}")
+    let mut with_mark: List<u8> = List::empty()
+    with_mark.push(0xEF)
+    with_mark.push(0xBB)
+    with_mark.push(0xBF)
+    for b in bytes.as_slice() { with_mark.push(b) }
+    let v = parse_bytes(with_mark.as_slice()) else e => Value::Null
+    assert(is_number(v.get("a") else &Value::Null, 1.0))
+    // Offsets count the mark; the column doesn't.
+    let mut bad = List::empty()
+    bad.push(0xEF)
+    bad.push(0xBB)
+    bad.push(0xBF)
+    bad.push(120)
+    rejects_bytes(bad.as_slice(), 3, 1, 1, "expected a value")
+    // Anywhere else it is an error.
+    rejects_bytes(bytes_of("[1]\u{feff}").as_slice(), 3, 1, 4, "unexpected data after the value")
+}
+
+@test
+fn reads_every_escape() {
+    let v = read("'\\\" \\\\ \\/ \\b \\f \\n \\r \\t'")
+    let s = v.as_str() else return assert(false, "not a string")
+    let want: [u8; 15] = [34, 32, 92, 32, 47, 32, 8, 32, 12, 32, 10, 32, 13, 32, 9]
+    assert(s.len == 15)
+    for i in 0..want.len {
+        assert(s.get(i) == want.get(i), "byte {i}")
+    }
+    // A string the escapes are all of.
+    let all = read("'\\n\\n'")
+    assert(is_text(&all, "\n\n"))
+}
+
+@test
+fn reads_unicode_escapes_and_surrogate_pairs() {
+    assert(is_text(&read("'\\u0041'"), "A"))
+    assert(is_text(&read("'\\u00e9'"), "\u{e9}"))
+    assert(is_text(&read("'\\u00E9'"), "\u{e9}"))
+    assert(is_text(&read("'\\u20ac'"), "\u{20ac}"))
+    // A pair is one character, four bytes in UTF-8.
+    let pair = read("'\\ud83d\\ude00'")
+    assert(is_text(&pair, "\u{1f600}"))
+    let s = pair.as_str() else return assert(false, "not a string")
+    assert(s.len == 4)
+    assert(s.get(0) == 0xF0 && s.get(1) == 0x9F && s.get(2) == 0x98 && s.get(3) == 0x80)
+    assert(is_text(&read("'a\\uD834\\uDD1Eb'"), "a\u{1d11e}b"))
+    // The lowest and the highest that need a pair.
+    assert(is_text(&read("'\\ud800\\udc00'"), "\u{10000}"))
+    assert(is_text(&read("'\\udbff\\udfff'"), "\u{10ffff}"))
+    // A NUL is a character.
+    let nul = read("'a\\u0000b'")
+    assert(len_of_text(&nul) == 3)
+    // Next to others, and after text with no escape.
+    assert(is_text(&read("'x\\u00e9y\\ud83d\\ude00z'"), "x\u{e9}y\u{1f600}z"))
+}
+
+@test
+fn passes_multi_byte_utf8_through() {
+    let text = "h\u{e9}llo \u{20ac} \u{1f600} \u{65e5}\u{672c}"
+    let v = read("'h\u{e9}llo \u{20ac} \u{1f600} \u{65e5}\u{672c}'")
+    assert(is_text(&v, &text))
+    let s = v.as_str() else return assert(false, "not a string")
+    assert(s.len == text.len)
+    // As a key too.
+    let o = read("{{'\u{e9}': 1}}")
+    assert(o.get_f64("\u{e9}") == 1.0)
+}
+
+@test
+fn reads_numbers() {
+    let cases: [f64; 8] = [0.0, 1000.0, 0.01, -15000000000.0, 0.1, 123.456, -7.0, 2.5e-5]
+    let texts: [string; 8] = ["0", "1e3", "1E-2", "-1.5e+10", "0.1", "123.456", "-7", "2.5E-5"]
+    for i in 0..cases.len {
+        let n = read(&texts[i])
+        assert(is_number(&n, cases[i]), texts[i])
+    }
+    // Minus zero is zero, with its sign.
+    let negative = read("-0").as_f64() else 1.0
+    assert(negative == 0.0)
+    assert(1.0 / negative < 0.0)
+    let positive = read("0").as_f64() else 1.0
+    assert(1.0 / positive > 0.0)
+    assert(is_number(&read("0.0"), 0.0))
+    assert(is_number(&read("-0.0e0"), 0.0))
+    assert(is_number(&read("1e0"), 1.0))
+    assert(is_number(&read("1e+0"), 1.0))
+    assert(is_number(&read("1e-0"), 1.0))
+    assert(is_number(&read("10e1"), 100.0))
+    assert(is_number(&read("0e5"), 0.0))
+}
+
+@test
+fn reads_whole_numbers_up_to_two_to_the_53_exactly() {
+    assert(is_number(&read("9007199254740992"), 9007199254740992.0))
+    assert(is_number(&read("9007199254740991"), 9007199254740991.0))
+    assert(is_number(&read("-9007199254740992"), -9007199254740992.0))
+    assert(read("9007199254740992").as_i64() == 9007199254740992)
+    assert(read("9007199254740991").as_i64() == 9007199254740991)
+    assert(read("9007199254740991").as_usize() == 9007199254740991)
+    assert(read("4503599627370496").as_i64() == 4503599627370496)
+    assert(read("123456789012345").as_i64() == 123456789012345)
+    // Past it, the nearest double, as C's strtod gives.
+    assert(is_number(&read("9007199254740993"), 9007199254740992.0))
+    assert(is_number(&read("12345678901234567890"), 12345678901234567890.0))
+}
+
+@test
+fn reads_fractions_and_exponents_to_the_last_bit() {
+    assert(is_number(&read("0.1"), 0.1))
+    assert(is_number(&read("0.3"), 0.3))
+    assert(is_number(&read("0.000123"), 0.000123))
+    assert(is_number(&read("-1.234567890123e-5"), -1.234567890123e-5))
+    // More digits than the quick way takes.
+    assert(is_number(&read("123456789.123456789"), 123456789.123456789))
+    assert(is_number(&read("3.141592653589793"), 3.141592653589793))
+    assert(is_number(&read("2.2250738585072014e-308"), 2.2250738585072014e-308))
+    // Powers of ten the quick way is limited to, and ones past it.
+    assert(is_number(&read("1e22"), 1e22))
+    assert(is_number(&read("1e23"), 1e23))
+    assert(is_number(&read("1.5e300"), 1.5e300))
+    assert(is_number(&read("1.7976931348623157e308"), 1.7976931348623157e308))
+    assert(is_number(&read("5e-324"), 5e-324))
+    assert(is_number(&read("1e-400"), 0.0))
+    assert(is_number(&read("0.00000000000000000000000001"), 1e-26))
+    // An exponent too long to count.
+    assert(is_number(&read("0e99999999999999999999"), 0.0))
+    assert(is_number(&read("1e-99999999999999999999"), 0.0))
+}
+
+@test
+fn converts_numbers_to_whole_types_only_when_they_fit() {
+    assert(read("3").as_i64() == 3)
+    assert(read("3.0").as_i64() == 3)
+    assert(read("-3").as_i64() == -3)
+    assert(read("3.5").as_i64() == none)
+    assert(read("1e300").as_i64() == none)
+    assert(read("'3'").as_i64() == none)
+    assert(read("-9223372036854775808").as_i64() == -9223372036854775807 - 1)
+    assert(read("9223372036854775808").as_i64() == none)
+    assert(read("3").as_u32() == 3)
+    assert(read("-1").as_u32() == none)
+    assert(read("-0").as_u32() == 0)
+    assert(read("0.5").as_u32() == none)
+    assert(read("4294967295").as_u32() == 4294967295)
+    assert(read("4294967296").as_u32() == none)
+    assert(read("3").as_usize() == 3)
+    assert(read("-1").as_usize() == none)
+    assert(read("2.5").as_usize() == none)
+    assert(read("true").as_usize() == none)
+    assert(read("1e3").as_usize() == 1000)
+}
+
+@test
+fn rejects_what_is_not_a_number() {
+    rejects("01", 1, 1, 2, "a number can't have leading zeros")
+    rejects("-01", 2, 1, 3, "a number can't have leading zeros")
+    rejects("[00]", 2, 1, 3, "a number can't have leading zeros")
+    rejects("1.", 2, 1, 3, "expected a digit after '.', found the end of the input")
+    rejects("1.e3", 2, 1, 3, "expected a digit after '.'")
+    rejects(".5", 0, 1, 1, "expected a value")
+    rejects("-.5", 1, 1, 2, "expected a digit in the number")
+    rejects("+1", 0, 1, 1, "expected a value")
+    rejects("0x10", 1, 1, 2, "unexpected data after the value")
+    rejects("NaN", 0, 1, 1, "expected a value")
+    rejects("-NaN", 1, 1, 2, "expected a digit in the number")
+    rejects("Infinity", 0, 1, 1, "expected a value")
+    rejects("-Infinity", 1, 1, 2, "expected a digit in the number")
+    rejects("-", 1, 1, 2, "expected a digit in the number, found the end of the input")
+    rejects("1e", 2, 1, 3, "expected a digit in the exponent, found the end of the input")
+    rejects("1e+", 3, 1, 4, "expected a digit in the exponent, found the end of the input")
+    rejects("1E-x", 3, 1, 4, "expected a digit in the exponent")
+    rejects("1e999", 0, 1, 1, "the number is too large")
+    rejects("[-1e999]", 1, 1, 2, "the number is too large")
+    rejects("1 2", 2, 1, 3, "unexpected data after the value")
+    rejects("0.1.2", 3, 1, 4, "unexpected data after the value")
+    rejects("1_000", 1, 1, 2, "unexpected data after the value")
+    rejects("0b1", 1, 1, 2, "unexpected data after the value")
+}
+
+@test
+fn rejects_bad_literals() {
+    rejects("nul", 3, 1, 4, "expected 'null', found the end of the input")
+    rejects("nulL", 3, 1, 4, "expected 'null'")
+    rejects("trux", 3, 1, 4, "expected 'true'")
+    rejects("False", 0, 1, 1, "expected a value")
+    rejects("fals", 4, 1, 5, "expected 'false', found the end of the input")
+    rejects("Null", 0, 1, 1, "expected a value")
+    rejects("undefined", 0, 1, 1, "expected a value")
+    rejects("nullx", 4, 1, 5, "unexpected data after the value")
+    rejects("[truefalse]", 5, 1, 6, "expected ',' or ']' after an array element")
+    rejects_bytes(bytes_of("'single'").as_slice(), 0, 1, 1, "expected a value")
+}
+
+@test
+fn rejects_bad_strings_with_where() {
+    rejects("'abc", 0, 1, 1, "unterminated string")
+    rejects("[\n  'abc", 4, 2, 3, "unterminated string")
+    rejects("{{'a': 'b", 6, 1, 7, "unterminated string")
+    rejects("'abc\\", 0, 1, 1, "unterminated string")
+    rejects("'a\\qb'", 2, 1, 3, "invalid escape in a string")
+    rejects("'a\\x41'", 2, 1, 3, "invalid escape in a string")
+    rejects("'\\'", 0, 1, 1, "unterminated string")
+    rejects("'a\\u12'", 2, 1, 3, "'\\u' needs four hex digits")
+    rejects("'a\\u12G4'", 2, 1, 3, "'\\u' needs four hex digits")
+    rejects("'a\tb'", 2, 1, 3, "a control character in a string has to be escaped")
+    rejects("'a\nb'", 2, 1, 3, "a control character in a string has to be escaped")
+    rejects("'\u{1f}'", 1, 1, 2, "a control character in a string has to be escaped")
+    rejects("{{a: 1}}", 1, 1, 2, "expected a string as an object key")
+    rejects("{{'a': 1, 2: 3}}", 9, 1, 10, "expected a string as an object key")
+}
+
+@test
+fn rejects_lone_surrogates() {
+    rejects("'\\ud800'", 1, 1, 2, "a high surrogate has to be followed by a low one")
+    rejects("'\\udbff'", 1, 1, 2, "a high surrogate has to be followed by a low one")
+    rejects("'\\ud800x'", 1, 1, 2, "a high surrogate has to be followed by a low one")
+    rejects("'\\ud800\\u0041'", 1, 1, 2, "a high surrogate has to be followed by a low one")
+    rejects("'\\ud800\\ud800'", 1, 1, 2, "a high surrogate has to be followed by a low one")
+    rejects("'\\ud800\\n'", 1, 1, 2, "a high surrogate has to be followed by a low one")
+    rejects("'\\ud800\\u12'", 7, 1, 8, "'\\u' needs four hex digits")
+    rejects("'\\udc00'", 1, 1, 2, "a low surrogate has to come after a high one")
+    rejects("'ab\\udfff\\ud800'", 3, 1, 4, "a low surrogate has to come after a high one")
+    rejects("'\\udc00\\ud800'", 1, 1, 2, "a low surrogate has to come after a high one")
+}
+
+@test
+fn rejects_invalid_utf8() {
+    // A continuation byte on its own.
+    rejects_bytes([34, 0x80, 34], 1, 1, 2, "invalid UTF-8 in a string")
+    // Cut short.
+    rejects_bytes([34, 0xC3, 34], 1, 1, 2, "invalid UTF-8 in a string")
+    rejects_bytes([34, 0xE2, 0x82, 34], 1, 1, 2, "invalid UTF-8 in a string")
+    rejects_bytes([34, 0xF0, 0x9F, 0x98, 34], 1, 1, 2, "invalid UTF-8 in a string")
+    // Too long for what it says.
+    rejects_bytes([34, 0xC0, 0x80, 34], 1, 1, 2, "invalid UTF-8 in a string")
+    rejects_bytes([34, 0xC1, 0xBF, 34], 1, 1, 2, "invalid UTF-8 in a string")
+    rejects_bytes([34, 0xE0, 0x80, 0x80, 34], 1, 1, 2, "invalid UTF-8 in a string")
+    rejects_bytes([34, 0xF0, 0x80, 0x80, 0x80, 34], 1, 1, 2, "invalid UTF-8 in a string")
+    // A surrogate, and past U+10FFFF.
+    rejects_bytes([34, 0xED, 0xA0, 0x80, 34], 1, 1, 2, "invalid UTF-8 in a string")
+    rejects_bytes([34, 0xF4, 0x90, 0x80, 0x80, 34], 1, 1, 2, "invalid UTF-8 in a string")
+    rejects_bytes([34, 0xF5, 0x80, 0x80, 0x80, 34], 1, 1, 2, "invalid UTF-8 in a string")
+    rejects_bytes([34, 0xFF, 34], 1, 1, 2, "invalid UTF-8 in a string")
+    // The edges that are fine.
+    let ok = parse_bytes([34, 0xED, 0x9F, 0xBF, 0xF4, 0x8F, 0xBF, 0xBF, 0xC2, 0x80, 34]) else e => Value::Null
+    assert(len_of_text(&ok) == 9)
+    // Outside a string it is no value.
+    rejects_bytes([0xC3, 0xA9], 0, 1, 1, "expected a value")
+}
+
+@test
+fn rejects_bad_structure_with_where() {
+    rejects("[1,2,]", 4, 1, 5, "a comma can't come before ']'")
+    rejects("[1,]", 2, 1, 3, "a comma can't come before ']'")
+    rejects("[1, \n ]", 2, 1, 3, "a comma can't come before ']'")
+    rejects("{{'a': 1,}}", 7, 1, 8, "a comma can't come before '}}'")
+    rejects("{{'a': 1 , \n }}", 8, 1, 9, "a comma can't come before '}}'")
+    rejects("[,1]", 1, 1, 2, "expected a value")
+    rejects("[1,,2]", 3, 1, 4, "expected a value")
+    rejects("[1 2]", 3, 1, 4, "expected ',' or ']' after an array element")
+    rejects("[1;2]", 2, 1, 3, "expected ',' or ']' after an array element")
+    rejects("{{'a' 1}}", 5, 1, 6, "expected ':' after an object key")
+    rejects("{{'a'}}", 4, 1, 5, "expected ':' after an object key")
+    rejects("{{'a': 1 'b': 2}}", 8, 1, 9, "expected ',' or '}}' after an object member")
+    rejects("{{'a': }}", 6, 1, 7, "expected a value")
+    rejects("{{'a':\n\n   ]}}", 10, 3, 4, "expected a value")
+    rejects("{{'a': [1}}", 8, 1, 9, "expected ',' or ']' after an array element")
+    rejects("[{{'a': 1]", 8, 1, 9, "expected ',' or '}}' after an object member")
+    rejects("[1, 2", 5, 1, 6, "expected ',' or ']' after an array element, found the end of the input")
+    rejects("{{'a': 1", 7, 1, 8, "expected ',' or '}}' after an object member, found the end of the input")
+    rejects("{{'a'", 4, 1, 5, "expected ':' after an object key, found the end of the input")
+    rejects("[1,", 3, 1, 4, "expected a value, found the end of the input")
+    rejects("{{", 1, 1, 2, "expected a string as an object key, found the end of the input")
+    rejects("[", 1, 1, 2, "expected a value, found the end of the input")
+    rejects("", 0, 1, 1, "expected a value, found the end of the input")
+    rejects("  \n ", 4, 2, 2, "expected a value, found the end of the input")
+}
+
+@test
+fn rejects_trailing_garbage() {
+    rejects("[1] x", 4, 1, 5, "unexpected data after the value")
+    rejects("{{}} {{}}", 3, 1, 4, "unexpected data after the value")
+    rejects("[]]", 2, 1, 3, "unexpected data after the value")
+    rejects("1 \n\n  2", 6, 3, 3, "unexpected data after the value")
+    rejects("'a' 'b'", 4, 1, 5, "unexpected data after the value")
+    rejects("true false", 5, 1, 6, "unexpected data after the value")
+    rejects("[1],", 3, 1, 4, "unexpected data after the value")
+    // A NUL in the bytes is data too.
+    rejects_bytes([49, 0], 1, 1, 2, "unexpected data after the value")
+}
+
+@test
+fn counts_columns_in_characters_and_lines_by_line_feed() {
+    // `[`, `"`, `é`, `"`, `,`, a space: six characters, but seven bytes, before the `x`.
+    rejects("['\u{e9}', x]", 7, 1, 7, "expected a value")
+    rejects("['\u{1f600}\u{1f600}',\n 'a', x]", 19, 2, 7, "expected a value")
+    // Carriage returns alone don't break a line; `\r\n` does, by its `\n`.
+    rejects("[1,\r\n2,\r\nx]", 9, 3, 1, "expected a value")
+    rejects("[1,\r2,\rx]", 7, 1, 8, "expected a value")
+}
+
+@test
+fn limits_how_deep_it_nests() {
+    // 512 deep is the most.
+    let mut ok: List<u8> = List::empty()
+    for _ in 0..512 { ok.push(91) }
+    for _ in 0..512 { ok.push(93) }
+    let fine = parse_bytes(ok.as_slice()) else e => Value::Null
+    assert(fine.kind == "array")
+    let mut levels = 1
+    let mut inside = &fine
+    loop {
+        let next = inside.at(0) else break
+        inside = next
+        levels += 1
+    }
+    assert(levels == 512)
+
+    // A 513th is an error where it opens, and 600 are the same error: not a stack overflow.
+    let mut deep: List<u8> = List::empty()
+    for _ in 0..600 { deep.push(91) }
+    rejects_bytes(deep.as_slice(), 512, 1, 513, "arrays and objects are nested more than 512 deep")
+    for _ in 0..600 { deep.push(93) }
+    rejects_bytes(deep.as_slice(), 512, 1, 513, "arrays and objects are nested more than 512 deep")
+    let mut one_more: List<u8> = List::empty()
+    for _ in 0..513 { one_more.push(91) }
+    for _ in 0..513 { one_more.push(93) }
+    rejects_bytes(one_more.as_slice(), 512, 1, 513, "arrays and objects are nested more than 512 deep")
+
+    // Objects count too, and a mixture.
+    let mut objects: List<u8> = List::empty()
+    for _ in 0..300 {
+        for b in "{{\"a\":[".bytes { objects.push(b) }
+    }
+    rejects_bytes(objects.as_slice(), 1536, 1, 1537, "arrays and objects are nested more than 512 deep")
+}
+
+@test
+fn keeps_the_last_of_a_repeated_key() {
+    let doc = read("{{'a': 1, 'b': 2, 'a': 3, 'a': 4}}")
+    assert(is_number(doc.get("a") else &Value::Null, 4.0))
+    assert(is_number(doc.get("b") else &Value::Null, 2.0))
+    // All of them are there to go through, in order.
+    assert(doc.len == 4)
+    let members = doc.members() else return assert(false, "no members")
+    assert(members.len == 4)
+    assert(members.len == 4 && members[0].key == "a" && is_number(&members[0].value, 1.0))
+    assert(members.len == 4 && members[1].key == "b")
+    assert(members.len == 4 && members[3].key == "a" && is_number(&members[3].value, 4.0))
+    assert(doc.has("a") && doc.has("b") && !doc.has("c"))
+    // Written back as it was read.
+    assert(doc.to_string() == @quoted("{{'a':1,'b':2,'a':3,'a':4}}"))
+}
+
+@test
+fn keeps_the_order_members_were_written_in() {
+    let doc = read("{{'z': 1, 'a': 2, 'm': 3, '': 4, 'b': 5}}")
+    let members = doc.members() else return assert(false, "no members")
+    let keys: [string; 5] = ["z", "a", "m", "", "b"]
+    assert(members.len == 5)
+    if members.len != keys.len { return assert(false, "{members.len} members") }
+    for i in 0..keys.len {
+        assert(members[i].key == keys[i], "member {i}")
+    }
+    assert(is_number(doc.get("") else &Value::Null, 4.0))
+}
+
+@test
+fn looks_up_without_failing() {
+    let doc = read("{{'a': [10, 20], 'n': null, 's': 'text'}}")
+    let a = doc.get("a") else return assert(false, "a")
+    let n = doc.get("n") else return assert(false, "n")
+    let s = doc.get("s") else return assert(false, "s")
+    // The wrong kind, a missing key or place: all `none`.
+    assert(missing(doc.get("missing")))
+    assert(missing(doc.at(0)))
+    assert(missing(a.at(2)))
+    assert(missing(a.get("x")))
+    assert(missing(s.get("x")))
+    assert(missing(s.at(0)))
+    assert(missing(n.get("x")))
+    assert(missing(n.at(0)))
+    assert(doc.items() == none)
+    assert(a.members() == none)
+    assert(s.items() == none)
+    assert(s.members() == none)
+    assert(doc.f64s() == none)
+    assert(s.len == 0 && n.len == 0)
+    assert(n.is_null && !a.is_null)
+    assert(a.len == 2)
+    let items = a.items() else return assert(false, "no items")
+    assert(items.len == 2)
+    assert(items.len == 2 && is_number(&items[1], 20.0))
+    // A key given as a variable, borrowed.
+    let key = string::from("s")
+    assert(is_text(doc.get(&key), "text"))
+    assert(doc.has(&key))
+    assert(!doc.has("t"))
+    // The numbers of an array, if all of it is.
+    let numbers = a.f64s() else return assert(false, "no numbers")
+    assert(numbers.len == 2 && numbers[0] == 10.0 && numbers[1] == 20.0)
+    assert(count_numbers(&read("[]")) == 0)
+    assert(read("[1, 'x']").f64s() == none)
+    // A member's value without its `Value`.
+    let text = doc.get_str("s") else return assert(false, "s")
+    assert(*text == "text")
+    assert(doc.get_str("a") == none && doc.get_str("missing") == none)
+    assert(doc.get_f64("a") == none && doc.get_bool("n") == none && doc.get_usize("s") == none)
+    let flags = read("{{'f': 1.5, 'i': -3, 'u': 7, 'b': false, 'big': 4294967296}}")
+    assert(flags.get_f64("f") == 1.5 && flags.get_i64("i") == -3 && flags.get_u32("u") == 7)
+    assert(flags.get_usize("u") == 7 && flags.get_bool("b") == false)
+    assert(flags.get_u32("big") == none && flags.get_usize("i") == none && flags.get_i64("f") == none)
+}
+
+fn missing(value: &Value?) -> bool {
+    if value { false } else { true }
+}
+
+@test
+fn writes_every_kind_compactly() {
+    assert(Value::Null.to_string() == "null")
+    assert(Value::Bool(true).to_string() == "true")
+    assert(Value::Bool(false).to_string() == "false")
+    assert(Value::Number(12.0).to_string() == "12")
+    assert(Value::Text("hi").to_string() == @quoted("'hi'"))
+    assert(read("[ 1 , [ ] , {{ }} , 'x' ]").to_string() == @quoted("[1,[],{{}},'x']"))
+    assert(read("{{ 'a' : 1 , 'b' : [ true , null ] }}").to_string() == @quoted("{{'a':1,'b':[true,null]}}"))
+    // As text, it is what `to_string` gives.
+    let doc = read("{{'a': [1, 2]}}")
+    let shown = "{doc}"
+    assert(shown == @quoted("{{'a':[1,2]}}"))
+}
+
+@test
+fn writes_with_escapes() {
+    let v = Value::Text("q\" b\\ s/ \u{8}\u{c}\n\r\t \u{1} \u{1f} \u{7f} \u{e9} \u{20ac} \u{1f600}")
+    let written = v.to_string()
+    let want = @quoted("'q\\\" b\\\\ s/ \\b\\f\\n\\r\\t \\u0001 \\u001f \u{7f} \u{e9} \u{20ac} \u{1f600}'")
+    assert(written == want, written)
+    // And back.
+    let again = parse(&written) else e => Value::Null
+    assert(again == v)
+    // Keys are escaped as strings are.
+    let o = read("{{'a\\nb\\\"': 1}}")
+    assert(o.to_string() == @quoted("{{'a\\nb\\\"':1}}"))
+    // A NUL.
+    assert(read("'\\u0000'").to_string() == @quoted("'\\u0000'"))
+}
+
+@test
+fn writes_numbers_as_short_as_they_read_back() {
+    let cases: [f64; 17] = [0.0, 1.0, -1.0, 100.0, 1.5, -2.25, 0.1, 0.5, 1e-7, 3.0e10, 12345.678, 9007199254740992.0, -9007199254740992.0, 1e21, 1.5e300, 5e-324, 1.7976931348623157e308]
+    let texts: [string; 17] = ["0", "1", "-1", "100", "1.5", "-2.25", "0.1", "0.5", "1e-07", "30000000000", "12345.678", "9007199254740992", "-9007199254740992", "1e+21", "1.5e+300", "4.9406564584124654e-324", "1.7976931348623157e+308"]
+    for i in 0..cases.len {
+        let written = Value::Number(cases[i]).to_string()
+        let back = read(&written).as_f64() else 0.5
+        assert(back == cases[i], "{written} reads back as {back}")
+    }
+    for i in 0..9 {
+        assert(Value::Number(cases[i]).to_string() == texts[i], texts[i])
+    }
+    assert(Value::Number(1.0 / 3.0).to_string() == "0.3333333333333333")
+    assert(Value::Number(0.1 + 0.2).to_string() == "0.30000000000000004")
+    // A whole number has no fraction, and minus zero keeps its sign.
+    assert(Value::Number(-0.0).to_string() == "-0")
+    assert(Value::Number(7.0).to_string() == "7")
+    // What JSON has no number for is `null`.
+    let nan = 0.0 / 0.0
+    let inf = 1.0 / 0.0
+    assert(Value::Number(nan).to_string() == "null")
+    assert(Value::Number(inf).to_string() == "null")
+    assert(Value::Number(-inf).to_string() == "null")
+    // Past 2^53 it is the shortest digits that read back the same.
+    for n in [9007199254740994.0, 1e16, 123456789012345680.0, 0.1 + 0.7, 2.0e-10] {
+        let written = Value::Number(n).to_string()
+        assert(read(&written).as_f64() == n, written)
+    }
+}
+
+@test
+fn writes_with_two_spaces_of_indent() {
+    let doc = read("{{'a': 1, 'b': [1, 2, {{'c': null}}], 'd': {{}}, 'e': [], 'f': {{'g': 'h'}}}}")
+    let want = @quoted("{{\n  'a': 1,\n  'b': [\n    1,\n    2,\n    {{\n      'c': null\n    }}\n  ],\n  'd': {{}},\n  'e': [],\n  'f': {{\n    'g': 'h'\n  }}\n}}")
+    let got = doc.to_pretty_string()
+    assert(got == want, got)
+    assert(read("[]").to_pretty_string() == "[]")
+    assert(read("{{}}").to_pretty_string() == "{{}}")
+    assert(read("7").to_pretty_string() == "7")
+    assert(read("[1]").to_pretty_string() == "[\n  1\n]")
+    // Nothing but the space differs.
+    assert(read(&got) == doc)
+}
+
+@test
+fn round_trips_through_the_writer() {
+    let texts: [string; 6] = [
+        "null",
+        "[1, 2.5, -3e-5, 'a\\nb', true, false, null, [], {{}}]",
+        "{{'a': {{'b': {{'c': [1, {{'d': 'e\\u00e9\\ud83d\\ude00'}}]}}}}, 'x': 0.1, 'y': 1e300}}",
+        "'\\u0000\\u001f \\\" \\\\ / \u{20ac}'",
+        "[[[[[[[[[[1]]]]]]]]]]",
+        "{{'': '', ' ': ' ', 'dup': 1, 'dup': 2}}",
+    ]
+    for text in texts {
+        let v = read(&text)
+        let compact = v.to_string()
+        let back = parse(&compact) else e => Value::Null
+        assert(back == v, compact)
+        // The text it writes is as it would write it again.
+        assert(back.to_string() == compact, compact)
+        let pretty = v.to_pretty_string()
+        let back_pretty = parse(&pretty) else e => Value::Null
+        assert(back_pretty == v, pretty)
+        assert(back_pretty.to_string() == compact, pretty)
+    }
+}
+
+@test
+fn compares_structurally() {
+    assert(read("[1, {{'a': [true]}}]") == read("[ 1 , {{ 'a' : [ true ] }} ]"))
+    assert(read("null") == read("null"))
+    assert(read("null") != read("false"))
+    assert(read("0") != read("false"))
+    assert(read("'1'") != read("1"))
+    assert(read("[1]") != read("[1, 1]"))
+    assert(read("[1, 2]") != read("[2, 1]"))
+    assert(read("{{'a': 1, 'b': 2}}") != read("{{'b': 2, 'a': 1}}"))
+    assert(read("{{'a': 1}}") != read("{{'a': 2}}"))
+    assert(read("{{'a': 1}}") != read("{{'b': 1}}"))
+    assert(read("{{}}") != read("[]"))
+    assert(read("1.0") == read("1"))
+    assert(read("-0") == read("0"))
+}
+
+@test
+fn reads_a_part_of_a_buffer_as_a_glb_chunk_is() {
+    let doc = "{{\"name\": \"chunk\", \"list\": [1, 2, 3]}}"
+    // 12 bytes of header, 8 of chunk header, the JSON, spaces to a multiple of four, then a
+    // binary chunk: bytes that are no JSON at all.
+    let mut file: List<u8> = List::empty()
+    for k in 0..20 { file.push(0x80 + k as u8) }
+    for b in doc.bytes { file.push(b) }
+    let start = 20
+    let end = file.len
+    file.push(32)
+    file.push(32)
+    for k in 0..50 { file.push(0xFF - k as u8) }
+    let chunk = file.as_slice().slice(start..end) else return assert(false, "no chunk")
+    let v = parse_bytes(chunk) else e => Value::Null
+    assert(is_text(v.get("name") else &Value::Null, "chunk"))
+    assert(len_of(v.get("list")) == 3)
+
+    // With its padding spaces.
+    let padded = file.as_slice().slice(start..end + 2) else return assert(false, "no padded chunk")
+    let again = parse_bytes(padded) else e => Value::Null
+    assert(again == v)
+
+    // Reaching into the binary part is an error, counted from where the chunk started.
+    let too_far = file.as_slice().slice(start..end + 3) else return assert(false, "no chunk")
+    rejects_bytes(too_far, doc.len + 2, 1, doc.len as usize + 3, "unexpected data after the value")
+    // A chunk cut short.
+    let short = file.as_slice().slice(start..end - 2) else return assert(false, "no short chunk")
+    rejects_bytes(short, doc.len - 2, 1, doc.len as usize - 1, "expected ',' or ']' after an array element, found the end of the input")
+    // An empty one.
+    let nothing = file.as_slice().slice(start..start) else return assert(false, "no empty chunk")
+    rejects_bytes(nothing, 0, 1, 1, "expected a value, found the end of the input")
+}
+
+@test
+fn displays_an_error_with_where_it_is() {
+    let failed = parse(&"[\n  1,\n  2 3]")
+    match failed {
+        fail e => {
+            let shown = "{e}"
+            assert(shown == "expected ',' or ']' after an array element at line 3, column 5", shown)
+        },
+        _ => assert(false, "should fail"),
+    }
+    let reason = parse(&"{{\"a\" 1}}") else e => {
+        let shown = "{e}"
+        assert(shown == "expected ':' after an object key at line 1, column 6", shown)
+        Value::Null
+    }
+    assert(reason.is_null)
+}
+
+// A large document, to show the work grows with its size: this is 2 MB, and each part of
+// it is looked at once.
+
+/// A JSON array of `count` objects, as bytes.
+fn big_document(count: usize) -> List<u8> {
+    let mut out: List<u8> = List::with_capacity(count * 110)
+    out.push(91)
+    for i in 0..count {
+        if i > 0 { out.push(44) }
+        let item = quoted("{{'id': {i}, 'name': 'node {i}', 'pos': [{i}.5, -2.25, 3.125e2], 'tags': ['a', 'b\\n\\u00e9'], 'on': true, 'none': null}}")
+        for b in item.bytes { out.push(b) }
+    }
+    out.push(93)
+    out
+}
+
+@test
+fn reads_two_megabytes() {
+    let count: usize = 20000
+    let bytes = big_document(count)
+    assert(bytes.len > 2000000, "{bytes.len} bytes")
+    let doc = parse_bytes(bytes.as_slice()) else e => {
+        assert(false, "{e}")
+        Value::Null
+    }
+    assert(doc.len == count)
+    for i in [0, 1, 12345, count - 1] {
+        let item = doc.at(i) else return assert(false, "item {i}")
+        assert(item.get_usize("id") == i)
+        let name = "node {i}"
+        assert(is_text(item.get("name"), &name))
+        assert(number_of(nth(item.get("pos"), 0)) == i as f64 + 0.5)
+        assert(number_of(nth(item.get("pos"), 1)) == -2.25)
+        assert(number_of(nth(item.get("pos"), 2)) == 312.5)
+        assert(len_of(item.get("tags")) == 2)
+        assert(is_text(nth(item.get("tags"), 1), "b\n\u{e9}"))
+        assert(item.get_bool("on") == true)
+        assert(is_null_value(item.get("none")))
+    }
+    assert(doc.at(count) == none)
+    // Every one, in order.
+    let items = doc.items() else return assert(false, "no items")
+    let mut total: usize = 0
+    for i in 0..items.len {
+        let id = items[i].get_usize("id") else return assert(false, "no id {i}")
+        assert(id == i)
+        total += id
+    }
+    assert(total == count * (count - 1) / 2)
+    // It writes and reads back the same, in both forms.
+    let compact = doc.to_string()
+    assert(compact.len > 2000000)
+    let again = parse(&compact) else e => Value::Null
+    assert(again == doc)
+    let pretty = doc.to_pretty_string()
+    let from_pretty = parse(&pretty) else e => Value::Null
+    assert(from_pretty == doc)
+}
+
+@test
+fn reads_one_huge_string_array_and_object() {
+    // 200 thousand numbers in an array, and as many keys in an object, and a string with an
+    // escape every few bytes: each linear.
+    let mut array: List<u8> = List::empty()
+    array.push(91)
+    for i in 0..200000 {
+        if i > 0 { array.push(44) }
+        let n = "{i}"
+        for b in n.bytes { array.push(b) }
+    }
+    array.push(93)
+    let numbers = parse_bytes(array.as_slice()) else e => Value::Null
+    assert(numbers.len == 200000)
+    assert(usize_of(numbers.at(199999)) == 199999)
+
+    let mut object: List<u8> = List::empty()
+    object.push(123)
+    for i in 0..50000 {
+        if i > 0 { object.push(44) }
+        let member = "\"key{i}\": {i}"
+        for b in member.bytes { object.push(b) }
+    }
+    object.push(125)
+    let keys = parse_bytes(object.as_slice()) else e => Value::Null
+    assert(keys.len == 50000)
+    assert(keys.get_usize("key0") == 0)
+    assert(keys.get_usize("key49999") == 49999)
+
+    let mut text: List<u8> = List::empty()
+    text.push(34)
+    for _ in 0..300000 {
+        for b in "ab\\n\\u00e9".bytes { text.push(b) }
+    }
+    text.push(34)
+    let long = parse_bytes(text.as_slice()) else e => Value::Null
+    let s = long.as_str() else return assert(false, "not a string")
+    assert(s.len == 300000 * 5)
+}
+
+// A glTF document, as a loader reads it.
+
+/// What a loader makes of a mesh primitive: where its attributes are among the accessors.
+struct Primitive {
+    position: usize,
+    normal: usize,
+    uv: usize,
+    indices: usize,
+    material: usize,
+    mode: u32,
+}
+
+/// How to read a run of numbers out of a buffer view.
+struct Accessor {
+    view: usize,
+    offset: usize,
+    component: u32,
+    count: usize,
+    kind: string,
+    min: List<f64>,
+    max: List<f64>,
+}
+
+struct Material {
+    name: string,
+    colour: [f64; 4],
+    metallic: f64,
+    roughness: f64,
+    texture: usize?,
+    double_sided: bool,
+}
+
+/// The primitive in `v`: none if it has no position or no indices.
+fn primitive(v: &Value) -> Primitive? {
+    let attributes = v.get("attributes") else return none
+    let position = attributes.get_usize("POSITION") else return none
+    let normal = attributes.get_usize("NORMAL") else 0
+    let uv = attributes.get_usize("TEXCOORD_0") else 0
+    let indices = v.get_usize("indices") else return none
+    let material = v.get_usize("material") else 0
+    // The default mode is triangles.
+    let mode = v.get_u32("mode") else 4
+    Primitive { position, normal, uv, indices, material, mode }
+}
+
+fn accessor(v: &Value) -> Accessor? {
+    let view = v.get_usize("bufferView") else return none
+    let offset = v.get_usize("byteOffset") else 0
+    let component = v.get_u32("componentType") else return none
+    let count = v.get_usize("count") else return none
+    let kind = v.get_str("type") else return none
+    // A bound is there for a position and some indices, and left out of the rest.
+    let mut min: List<f64> = List::empty()
+    let mut max: List<f64> = List::empty()
+    let low = v.get("min")
+    if low { min = low.f64s() else List::empty() }
+    let high = v.get("max")
+    if high { max = high.f64s() else List::empty() }
+    Accessor { view, offset, component, count, kind: Share::share(kind), min, max }
+}
+
+fn material(v: &Value) -> Material {
+    let mut made = Material { name: string::from(""), colour: [1.0; 4], metallic: 1.0, roughness: 1.0, texture: none, double_sided: false }
+    let name = v.get_str("name")
+    if name { made.name = Share::share(name) }
+    made.double_sided = v.get_bool("doubleSided") else false
+    let pbr = v.get("pbrMetallicRoughness") else return made
+    let factor = pbr.get("baseColorFactor")
+    if factor {
+        for i in 0..4 {
+            let channel = factor.at(i) else continue
+            made.colour[i] = channel.as_f64() else 1.0
+        }
+    }
+    made.metallic = pbr.get_f64("metallicFactor") else 1.0
+    made.roughness = pbr.get_f64("roughnessFactor") else 1.0
+    let texture = pbr.get("baseColorTexture")
+    if texture { made.texture = texture.get_usize("index") }
+    made
+}
+
+@test
+fn reads_a_gltf_document_as_a_loader_does() {
+    let doc = read("{{
+        'asset': {{'version': '2.0', 'generator': 'a \\u201cmodeller\\u201d'}},
+        'scene': 0,
+        'scenes': [{{'name': 'Scene', 'nodes': [0, 2]}}],
+        'nodes': [
+            {{'name': 'Cube', 'mesh': 0, 'translation': [0, 1.5, -2], 'children': [1]}},
+            {{'name': 'Child', 'rotation': [0, 0.7071068, 0, 0.7071068], 'scale': [2, 2, 2]}},
+            {{'name': 'Lamp', 'matrix': [1,0,0,0, 0,1,0,0, 0,0,1,0, 4,5,6,1]}}
+        ],
+        'meshes': [{{
+            'name': 'CubeMesh',
+            'primitives': [
+                {{'attributes': {{'POSITION': 0, 'NORMAL': 1, 'TEXCOORD_0': 2}}, 'indices': 3, 'material': 0, 'mode': 4}},
+                {{'attributes': {{'POSITION': 4}}, 'indices': 5}}
+            ]
+        }}],
+        'accessors': [
+            {{'bufferView': 0, 'componentType': 5126, 'count': 24, 'type': 'VEC3', 'min': [-1, -1, -1], 'max': [1, 1, 1]}},
+            {{'bufferView': 0, 'byteOffset': 288, 'componentType': 5126, 'count': 24, 'type': 'VEC3'}},
+            {{'bufferView': 1, 'componentType': 5126, 'count': 24, 'type': 'VEC2'}},
+            {{'bufferView': 2, 'componentType': 5123, 'count': 36, 'type': 'SCALAR', 'max': [23], 'min': [0]}},
+            {{'bufferView': 3, 'componentType': 5126, 'count': 8, 'type': 'VEC3'}},
+            {{'bufferView': 2, 'byteOffset': 72, 'componentType': 5125, 'count': 12, 'type': 'SCALAR'}}
+        ],
+        'bufferViews': [
+            {{'buffer': 0, 'byteOffset': 0, 'byteLength': 576, 'target': 34962}},
+            {{'buffer': 0, 'byteOffset': 576, 'byteLength': 192, 'target': 34962}},
+            {{'buffer': 0, 'byteOffset': 768, 'byteLength': 72, 'target': 34963}},
+            {{'buffer': 0, 'byteOffset': 840, 'byteLength': 96}}
+        ],
+        'buffers': [{{'byteLength': 936}}],
+        'materials': [{{
+            'name': 'Red',
+            'pbrMetallicRoughness': {{
+                'baseColorFactor': [0.8, 0.2, 0.2, 1.0],
+                'baseColorTexture': {{'index': 1}},
+                'metallicFactor': 0.0,
+                'roughnessFactor': 0.5
+            }},
+            'doubleSided': true
+        }}],
+        'extensionsUsed': ['KHR_materials_unlit']
+    }}")
+
+    // The asset: the version a loader has to check, as text.
+    let asset = doc.get("asset") else return assert(false, "no asset")
+    assert(str_is(asset.get_str("version"), "2.0"))
+    assert(is_text(asset.get("generator"), "a \u{201c}modeller\u{201d}"))
+
+    // The scene, and its nodes: an index into `scenes`, and each into `nodes`.
+    let scene = doc.get_usize("scene") else return assert(false, "no scene")
+    let scenes = doc.get("scenes") else return assert(false, "no scenes")
+    let first_scene = scenes.at(scene) else return assert(false, "no such scene")
+    let roots = first_scene.get("nodes") else return assert(false, "no roots")
+    assert(roots.len == 2)
+    assert(usize_of(roots.at(1)) == 2)
+    assert(str_is(first_scene.get_str("name"), "Scene"))
+    let nodes = doc.get("nodes") else return assert(false, "no nodes")
+    assert(nodes.len == 3)
+    let cube = nodes.at(0) else return assert(false, "no node 0")
+    assert(str_is(cube.get_str("name"), "Cube"))
+    assert(cube.get_usize("mesh") == 0)
+    // A translation is three numbers; a node without one has none, and a loader defaults.
+    let translation = cube.get("translation") else return assert(false, "no translation")
+    let moved = translation.f64s() else return assert(false, "translation isn't numbers")
+    assert(moved.len == 3 && moved[0] == 0.0 && moved[1] == 1.5 && moved[2] == -2.0)
+    let children = cube.get("children") else return assert(false, "no children")
+    assert(usize_of(children.at(0)) == 1)
+    let child = nodes.at(1) else return assert(false, "no node 1")
+    assert(child.get_usize("mesh") == none)
+    assert(missing(child.get("translation")))
+    assert(child.has("rotation") && !child.has("translation"))
+    let rotation = child.get("rotation") else return assert(false, "no rotation")
+    let turned = rotation.f64s() else return assert(false, "rotation isn't numbers")
+    assert(turned.len == 4 && turned[1] == 0.7071068)
+    let lamp = nodes.at(2) else return assert(false, "no node 2")
+    let matrix_value = lamp.get("matrix") else return assert(false, "no matrix")
+    let matrix = matrix_value.f64s() else return assert(false, "matrix isn't numbers")
+    assert(matrix.len == 16 && matrix[12] == 4.0 && matrix[15] == 1.0)
+
+    // The mesh, and its primitives.
+    let meshes = doc.get("meshes") else return assert(false, "no meshes")
+    let mesh = meshes.at(0) else return assert(false, "no mesh")
+    assert(str_is(mesh.get_str("name"), "CubeMesh"))
+    let primitives = mesh.get("primitives") else return assert(false, "no primitives")
+    assert(primitives.len == 2)
+    let first_value = primitives.at(0) else return assert(false, "no primitive 0")
+    let first = primitive(first_value) else return assert(false, "primitive 0")
+    assert(first.position == 0 && first.normal == 1 && first.uv == 2 && first.indices == 3)
+    assert(first.material == 0 && first.mode == 4)
+    let second_value = primitives.at(1) else return assert(false, "no primitive 1")
+    let second = primitive(second_value) else return assert(false, "primitive 1")
+    assert(second.position == 4 && second.normal == 0 && second.indices == 5)
+    assert(second.material == 0 && second.mode == 4)
+    assert(primitive(&Value::Null) == none)
+
+    // The accessors, which say how to read the buffer views.
+    let accessors = doc.get("accessors") else return assert(false, "no accessors")
+    assert(accessors.len == 6)
+    let positions_value = accessors.at(first.position) else return assert(false, "no accessor 0")
+    let positions = accessor(positions_value) else return assert(false, "accessor 0")
+    assert(positions.view == 0 && positions.offset == 0 && positions.component == 5126 && positions.count == 24)
+    assert(positions.kind == "VEC3")
+    assert(positions.min.len == 3 && positions.min[0] == -1.0 && positions.max.len == 3 && positions.max[2] == 1.0)
+    let normals_value = accessors.at(first.normal) else return assert(false, "no accessor 1")
+    let normals = accessor(normals_value) else return assert(false, "accessor 1")
+    assert(normals.offset == 288 && normals.min.len == 0)
+    let indices_value = accessors.at(first.indices) else return assert(false, "no accessor 3")
+    let indices = accessor(indices_value) else return assert(false, "accessor 3")
+    assert(indices.component == 5123 && indices.count == 36 && indices.kind == "SCALAR")
+    assert(indices.max.len == 1 && indices.max[0] == 23.0)
+    let wide_value = accessors.at(second.indices) else return assert(false, "no accessor 5")
+    let wide = accessor(wide_value) else return assert(false, "accessor 5")
+    assert(wide.component == 5125 && wide.offset == 72)
+    // One that isn't an accessor.
+    assert(accessor(&Value::Null) == none)
+
+    // The views, and the buffer they are in.
+    let views = doc.get("bufferViews") else return assert(false, "no views")
+    assert(views.len == 4)
+    let view = views.at(positions.view) else return assert(false, "no view")
+    assert(view.get_usize("buffer") == 0)
+    assert(view.get_usize("byteOffset") == 0)
+    assert(view.get_usize("byteLength") == 576)
+    assert(view.get_u32("target") == 34962)
+    let last = views.at(3) else return assert(false, "no view 3")
+    assert(last.get_u32("target") == none)
+    let buffers = doc.get("buffers") else return assert(false, "no buffers")
+    let buffer = buffers.at(0) else return assert(false, "no buffer")
+    let buffer_size = buffer.get_usize("byteLength") else return assert(false, "no buffer size")
+    let end = last.get_usize("byteOffset") else 0
+    assert(end + (last.get_usize("byteLength") else 0) == buffer_size)
+
+    // The material.
+    let materials = doc.get("materials") else return assert(false, "no materials")
+    let red_value = materials.at(first.material) else return assert(false, "no material")
+    let red = material(red_value)
+    assert(red.name == "Red")
+    assert(red.colour[0] == 0.8 && red.colour[1] == 0.2 && red.colour[2] == 0.2 && red.colour[3] == 1.0)
+    assert(red.metallic == 0.0 && red.roughness == 0.5)
+    assert(red.texture == 1)
+    assert(red.double_sided)
+    // Defaults for what a material leaves out.
+    let plain = material(&Value::Null)
+    assert(plain.metallic == 1.0 && plain.texture == none && !plain.double_sided)
+
+    // Extensions are a list of names.
+    let used = doc.get("extensionsUsed") else return assert(false, "no extensions")
+    assert(is_text(used.at(0), "KHR_materials_unlit"))
+    assert(missing(doc.get("extensionsRequired")))
+    // The whole document reads back from what it writes.
+    let again = parse(&doc.to_pretty_string()) else e => Value::Null
+    assert(again == doc)
+}
+
+/// How many numbers the array `v` is of: `none` if it isn't an array of numbers.
+fn count_numbers(v: &Value) -> usize? {
+    let numbers = v.f64s() else return none
+    numbers.len
+}
+
+/// `value.get(key)`, `none` if there is no `value` either.
+fn field(value: &Value?, key: string) -> &Value? {
+    if !value { return none }
+    value.get(key)
+}
+
+/// `value.at(index)`, `none` if there is no `value` either.
+fn nth(value: &Value?, index: usize) -> &Value? {
+    if !value { return none }
+    value.at(index)
+}
+
+/// Whether `text`, if there is one, is `want`.
+fn str_is(text: &string?, want: string) -> bool {
+    if !text { return false }
+    *text == want
+}
