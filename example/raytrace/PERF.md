@@ -75,6 +75,33 @@ was hit matches as well, on all 1,113 back-side hits in `raytrace`. The Mac stay
 wgpu has no ray queries on Metal, and Homebrew's wgpu-native lacks the functions, which link
 `@weak`.
 
+## Timing the GPU, not the frame (2026-12-05)
+
+With ray queries the RTX spends most of a frame waiting for the screen, not tracing. With
+`SOM_VSYNC=0` and an empty fullscreen shader, a frame still takes 2.3–2.6 ms, nearly all of it
+in `wgpuSurfaceGetCurrentTexture`, while the shader's pass takes 30 µs. "ms a frame" stopped
+showing tracing gains, so benches now also give the shading pass's own time on the GPU, from
+`wgpu::Shader::time_ms`. That reads the pass's timestamps the way `Kernel::time_ms` does; both
+now share one `Timer`. Frames 20–120:
+
+| scene, GPU            | tracing                 | frame    | shading on the GPU |
+|-----------------------|-------------------------|----------|--------------------|
+| `raytrace`, RTX       | walking the trees       | 4.11 ms  | 1.18 ms            |
+| `raytrace`, RTX       | ray queries             | 3.21 ms  | 0.14 ms            |
+| Sponza, RTX           | walking the trees       | 6.89 ms  | 5.15 ms            |
+| Sponza, RTX           | ray queries             | 3.78 ms  | 0.56 ms            |
+| `raytrace`, Apple GPU | walking the trees       | 21.0 ms  | 21.3–22.5 ms       |
+| Sponza, Apple GPU     | walking the trees       | ~165 ms  | ~162 ms (shown)    |
+
+The RTX window is 1263 × 1293 (1.63M pixels, a camera ray and a shadow ray each), so Sponza with
+ray queries is about 3.3M rays in 0.56 ms. On the Mac the window is 2560 × 1440. Ray queries
+trace 8–9× faster than walking the trees, which frame times had shown as only 1.3–1.8×.
+
+The bench also counts frames whose window was hidden (`Gpu::shown` false: macOS says
+`Occluded`). Those draw nothing, so they're left out of the GPU average. On the Mac,
+Sponza's window often opens behind the terminal, and while it's hidden, passes ran slower
+(~270–310 ms), so Mac Sponza numbers count only with 0 frames hidden.
+
 ## Tried and dropped
 
 - **Not zeroing the walk's stack** (2026-12-04): leaving out `stack = array<u32, 32>(0u, …)`,

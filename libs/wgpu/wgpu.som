@@ -838,8 +838,9 @@ impl Gpu {
     fn render_pass(&mut self, encoder: WGPUCommandEncoderImpl, descriptor: &mut WGPURenderPassDescriptor, wgsl: cstr, pixels: u64, tallies: WGPUBufferImpl) -> WGPURenderPassEncoderImpl {
         descriptor.label = label(wgsl);
         let mut writes = WGPUPassTimestampWrites::INIT;
+        // A shader timed by its own `time_ms` isn't by `--profile` too.
         @if PROFILING {
-            if self.profile_pass(&mut writes, wgsl, pixels, tallies) {
+            if descriptor.timestamp_writes == null() && self.profile_pass(&mut writes, wgsl, pixels, tallies) {
                 descriptor.timestamp_writes = &writes as *;
             }
         }
@@ -1036,6 +1037,10 @@ impl Gpu {
 
     /// Seconds since the frame before started: how far to move things this frame.
     pub fn frame_time(&self) -> f32 = self.frame_time;
+
+    /// Whether this frame is drawn and shown: not while the window is hidden, when what's
+    /// drawn is left out and the frame only waits a moment.
+    pub prop shown: bool = .drawing;
 
     /// Frames a second, going by this frame.
     pub fn fps(&self) -> i32 = if self.frame_time > 0.0 { (1.0 / self.frame_time + 0.5) as i32 } else { 0 };
@@ -1775,7 +1780,7 @@ impl Gpu {
         for cached in self.kernels.as_slice() if cached.source == source {
             return cached.state;
         }
-        KernelState { loaded: false, pipeline: zeroed(), bindings: zeroed(), timed: false, queries: zeroed(), resolved: zeroed() }
+        KernelState { loaded: false, pipeline: zeroed(), bindings: zeroed() }
     }
 
     fn keep_kernel(&mut self, wgsl: string, state: KernelState) {
@@ -2250,13 +2255,17 @@ pub struct Shader<U> {
     shader: gpu::Compiled<U>,
     pipeline: WGPURenderPipelineImpl,
     bindings: Bindings,
+    /// Where each draw's start and end are written on the GPU, if the GPU can say: see
+    /// `time_ms`. Only a shader of your own is timed, one `gpu.fullscreen` keeps can't be asked.
+    timer: Timer,
+    can_time: bool,
 }
 
 impl<P: gpu::Pixel, U: fn(gpu::Fragment) -> P> Shader<U> {
     /// For a shader closure, drawn below: the bound is what tells it `frag` is a `Fragment`.
     /// Nothing is loaded yet: it is, the first time it's drawn.
     pub fn empty() -> Shader<U> {
-        Shader { loaded: false, shader: gpu::Compiled { wgsl: "" }, pipeline: zeroed(), bindings: zeroed() }
+        Shader { loaded: false, shader: gpu::Compiled { wgsl: "" }, pipeline: zeroed(), bindings: zeroed(), timer: Timer::off(), can_time: true }
     }
 }
 
@@ -2272,14 +2281,14 @@ impl Copy for ShaderState {}
 impl<U> Shader<U> {
     /// The shader `wgsl` is, as far as it was loaded.
     fn of(state: ShaderState, wgsl: string) -> Shader<U> {
-        Shader { loaded: state.loaded, shader: gpu::Compiled { wgsl }, pipeline: state.pipeline, bindings: state.bindings }
+        Shader { loaded: state.loaded, shader: gpu::Compiled { wgsl }, pipeline: state.pipeline, bindings: state.bindings, timer: Timer::off(), can_time: false }
     }
 
     fn state(&self) -> ShaderState = ShaderState { loaded: self.loaded, pipeline: self.pipeline, bindings: self.bindings };
 
     /// `@fragment` function `entry`, drawn with a `U` of uniforms.
     pub fn fragment<P: gpu::Pixel, F: fn(gpu::Fragment, &U) -> P>(entry: F) -> Shader<U> {
-        Shader { loaded: false, shader: gpu::Compiled::fragment(entry), pipeline: zeroed(), bindings: zeroed() }
+        Shader { loaded: false, shader: gpu::Compiled::fragment(entry), pipeline: zeroed(), bindings: zeroed(), timer: Timer::off(), can_time: true }
     }
 
     /// The shader, closure `uniforms`, over the whole window.
@@ -2319,6 +2328,10 @@ impl<U> Shader<U> {
             ..WGPURenderPassDescriptor::INIT
         };
         let pixels = ((right - left) * (bottom - top)) as u64;
+        let writes = self.timer.writes();
+        if self.timer.made {
+            pass_descriptor.timestamp_writes = &writes as *;
+        }
         let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.shader.wgsl.c_str, pixels, self.bindings.tallies);
         wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
         wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
@@ -2329,7 +2342,15 @@ impl<U> Shader<U> {
         wgpu_render_pass_encoder_draw(pass, 3, 1, 0, 0);
         wgpu_render_pass_encoder_end(pass);
         wgpu_render_pass_encoder_release(pass);
+        if self.timer.made {
+            self.timer.read_back(gpu, encoder);
+        }
     }
+
+    /// How long a recent draw took on the GPU, in milliseconds: the latest the GPU's said,
+    /// without waiting for it, so a frame or so behind. 0 where the GPU can't say, or before
+    /// it's said for any draw.
+    pub fn time_ms(&mut self, gpu: &mut Gpu) -> f32 = self.timer.ms(gpu);
 
     fn load(&mut self, gpu: &mut Gpu, wgsl: string, packing: &Packing) {
         let module = shader_module(gpu, wgsl);
@@ -2353,6 +2374,9 @@ impl<U> Shader<U> {
         };
         self.pipeline = wgpu_device_create_render_pipeline(gpu.device, &d);
         self.loaded = true;
+        if self.can_time {
+            self.timer = Timer::on(gpu);
+        }
     }
 }
 
@@ -2603,6 +2627,83 @@ impl<A, U> Material<A, U> {
     }
 }
 
+/// Where a pass's start and end are written on the GPU, for how long it took: what a
+/// `Kernel`'s or a `Shader`'s `time_ms` says. Made only where the GPU can say.
+struct Timer {
+    made: bool,
+    queries: WGPUQuerySetImpl,
+    resolved: WGPUBufferImpl,
+    /// The reading its timestamps are on their way back in, one past its slot; 0 if none.
+    reading: usize,
+    /// How long the latest timed pass the GPU's said took, in milliseconds.
+    last_ms: f32,
+}
+
+impl Copy for Timer {}
+
+impl Timer {
+    fn off() -> Timer = Timer { made: false, queries: zeroed(), resolved: zeroed(), reading: 0, last_ms: 0.0 };
+
+    /// One for `gpu`, if it can say how long its work takes; else none.
+    fn on(gpu: &Gpu) -> Timer {
+        if !gpu.timing {
+            return Timer::off();
+        }
+        let q = WGPUQuerySetDescriptor { type_: WGPUQueryType::Timestamp, count: 2, ..WGPUQuerySetDescriptor::INIT };
+        let resolved = WGPUBufferDescriptor {
+            size: 16,
+            usage: WGPUBufferUsage::QueryResolve | WGPUBufferUsage::CopySrc,
+            ..WGPUBufferDescriptor::INIT
+        };
+        Timer {
+            made: true,
+            queries: wgpu_device_create_query_set(gpu.device, &q),
+            resolved: wgpu_device_create_buffer(gpu.device, &resolved),
+            reading: 0,
+            last_ms: 0.0,
+        }
+    }
+
+    /// What a pass is begun with to be timed.
+    fn writes(&self) -> WGPUPassTimestampWrites = WGPUPassTimestampWrites {
+        query_set: self.queries,
+        beginning_of_pass_write_index: 0,
+        end_of_pass_write_index: 1,
+        ..WGPUPassTimestampWrites::INIT
+    };
+
+    /// After the timed pass, recorded in `encoder`: its timestamps read back, unless the ones
+    /// before are still on their way, when these aren't.
+    fn read_back(&mut self, gpu: &mut Gpu, encoder: WGPUCommandEncoderImpl) {
+        if self.reading == 0 {
+            wgpu_command_encoder_resolve_query_set(encoder, self.queries, 0, 2, self.resolved, 0);
+            let at = gpu.start_reading(self.resolved, 16);
+            if at < MAX_READINGS {
+                self.reading = at + 1;
+            }
+        }
+    }
+
+    /// How long a recent timed pass took on the GPU, in milliseconds: the latest the GPU's
+    /// said, without waiting for it, so a frame or so behind. 0 where the GPU can't say, or
+    /// before it's said for any.
+    fn ms(&mut self, gpu: &mut Gpu) -> f32 {
+        if !self.made || self.reading == 0 {
+            return self.last_ms;
+        }
+        let mut ticks: [u64; 2] = [0, 0];
+        if !gpu.finish_reading(self.reading - 1, &mut ticks as *, 16) {
+            return self.last_ms;
+        }
+        self.reading = 0;
+        if ticks[1] > ticks[0] {
+            // Ticks to nanoseconds, then milliseconds.
+            self.last_ms = (ticks[1] - ticks[0]) as f32 * wgpuQueueGetTimestampPeriod(gpu.queue) / 1000000.0;
+        }
+        self.last_ms
+    }
+}
+
 /// A compute kernel written as a closure, run with WebGPU: once for each item of a buffer of
 /// `T`s, giving it. `fill` runs `(i) => …`, which gives item `i`; `update` runs
 /// `(i, item) => …`, which is given item `i` as it is and gives what it becomes. Compiled to
@@ -2616,14 +2717,8 @@ pub struct Kernel<T, F> {
     /// Where each run's start and end are written on the GPU, if the GPU can say: see
     /// `time_ms`. Only a kernel of your own is timed, one `gpu.fill` keeps can't be asked;
     /// a timed run has a pass of its own, not shared with the dispatches around it.
-    timed: bool,
+    timer: Timer,
     can_time: bool,
-    queries: WGPUQuerySetImpl,
-    resolved: WGPUBufferImpl,
-    /// The reading its timestamps are on their way back in, one past its slot; 0 if none.
-    timing: usize,
-    /// How long the latest run the GPU's said took, in milliseconds.
-    last_ms: f32,
 }
 
 /// What a `Kernel` keeps once it's loaded, apart from its source.
@@ -2631,9 +2726,6 @@ struct KernelState {
     loaded: bool,
     pipeline: WGPUComputePipelineImpl,
     bindings: Bindings,
-    timed: bool,
-    queries: WGPUQuerySetImpl,
-    resolved: WGPUBufferImpl,
 }
 
 impl Copy for KernelState {}
@@ -2646,12 +2738,8 @@ impl<T, F> Kernel<T, F> {
             shader: gpu::Compiled { wgsl },
             pipeline: state.pipeline,
             bindings: state.bindings,
-            timed: state.timed,
+            timer: Timer::off(),
             can_time: false,
-            queries: state.queries,
-            resolved: state.resolved,
-            timing: 0,
-            last_ms: 0.0,
         }
     }
 
@@ -2660,9 +2748,6 @@ impl<T, F> Kernel<T, F> {
             loaded: self.loaded,
             pipeline: self.pipeline,
             bindings: self.bindings,
-            timed: self.timed,
-            queries: self.queries,
-            resolved: self.resolved,
         }
     }
 
@@ -2673,12 +2758,8 @@ impl<T, F> Kernel<T, F> {
             shader: gpu::Compiled { wgsl: "" },
             pipeline: zeroed(),
             bindings: zeroed(),
-            timed: false,
+            timer: Timer::off(),
             can_time: true,
-            queries: zeroed(),
-            resolved: zeroed(),
-            timing: 0,
-            last_ms: 0.0,
         }
     }
 }
@@ -2753,7 +2834,7 @@ impl<T, F> Kernel<T, F> {
         let group = self.bindings.group(gpu, packing, id);
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize);
         let groups = (len + 63) / 64;
-        if !self.timed {
+        if !self.timer.made {
             let pass = gpu.compute_pass_of(self.shader.wgsl.c_str, len as u64, self.bindings.tallies);
             wgpu_compute_pass_encoder_set_pipeline(pass, self.pipeline);
             wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
@@ -2765,12 +2846,7 @@ impl<T, F> Kernel<T, F> {
         }
         // Timed: a pass of its own, its timestamps written at its start and end.
         let encoder = gpu.encoder();
-        let writes = WGPUPassTimestampWrites {
-            query_set: self.queries,
-            beginning_of_pass_write_index: 0,
-            end_of_pass_write_index: 1,
-            ..WGPUPassTimestampWrites::INIT
-        };
+        let writes = self.timer.writes();
         let pass_descriptor = WGPUComputePassDescriptor { label: label(self.shader.wgsl.c_str), timestamp_writes: &writes as *, ..WGPUComputePassDescriptor::INIT };
         let pass = wgpu_command_encoder_begin_compute_pass(encoder, &pass_descriptor);
         wgpu_compute_pass_encoder_set_pipeline(pass, self.pipeline);
@@ -2781,14 +2857,7 @@ impl<T, F> Kernel<T, F> {
         wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups as u32, 1, 1);
         wgpu_compute_pass_encoder_end(pass);
         wgpu_compute_pass_encoder_release(pass);
-        // Read back unless the run before's still on its way: then this one's isn't.
-        if self.timing == 0 {
-            wgpu_command_encoder_resolve_query_set(encoder, self.queries, 0, 2, self.resolved, 0);
-            let at = gpu.start_reading(self.resolved, 16);
-            if at < MAX_READINGS {
-                self.timing = at + 1;
-            }
-        }
+        self.timer.read_back(gpu, encoder);
     }
 
     /// Loads the kernel: one that `fills` a buffer, or one that gives nothing.
@@ -2803,37 +2872,15 @@ impl<T, F> Kernel<T, F> {
         };
         self.pipeline = wgpu_device_create_compute_pipeline(gpu.device, &d);
         self.loaded = true;
-        if gpu.timing && self.can_time {
-            let q = WGPUQuerySetDescriptor { type_: WGPUQueryType::Timestamp, count: 2, ..WGPUQuerySetDescriptor::INIT };
-            self.queries = wgpu_device_create_query_set(gpu.device, &q);
-            let resolved = WGPUBufferDescriptor {
-                size: 16,
-                usage: WGPUBufferUsage::QueryResolve | WGPUBufferUsage::CopySrc,
-                ..WGPUBufferDescriptor::INIT
-            };
-            self.resolved = wgpu_device_create_buffer(gpu.device, &resolved);
-            self.timed = true;
+        if self.can_time {
+            self.timer = Timer::on(gpu);
         }
     }
 
     /// How long a recent run took on the GPU, in milliseconds: the latest the GPU's said,
     /// without waiting for it, so a frame or so behind. 0 where the GPU can't say, or before
     /// it's said for any run.
-    pub fn time_ms(&mut self, gpu: &mut Gpu) -> f32 {
-        if !self.timed || self.timing == 0 {
-            return self.last_ms;
-        }
-        let mut ticks: [u64; 2] = [0, 0];
-        if !gpu.finish_reading(self.timing - 1, &mut ticks as *, 16) {
-            return self.last_ms;
-        }
-        self.timing = 0;
-        if ticks[1] > ticks[0] {
-            // Ticks to nanoseconds, then milliseconds.
-            self.last_ms = (ticks[1] - ticks[0]) as f32 * wgpuQueueGetTimestampPeriod(gpu.queue) / 1000000.0;
-        }
-        self.last_ms
-    }
+    pub fn time_ms(&mut self, gpu: &mut Gpu) -> f32 = self.timer.ms(gpu);
 }
 
 /// What a `Painter` paints with: one shape at a time, each a quad the shader is drawn over.
