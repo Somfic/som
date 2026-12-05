@@ -114,6 +114,8 @@ pub struct Surface {
     /// `sheen_roughness_amount`; `specular_tint` and `film_amount`; `sheen_tint` and
     /// `film_thickness_amount`.
     pub second: Vec4i,
+    /// More still, two words, and the first has room: `transmission_amount`.
+    pub third: Vec2i,
 }
 
 impl Copy for Surface {}
@@ -121,7 +123,7 @@ impl Copy for Surface {}
 impl Surface {
     /// A pixel with nothing in it: part 0, and nothing else to say.
     pub fn sky() -> Surface {
-        Surface { position: vec3(0.0, 0.0, 0.0), part: 0, triangle: 0, first: words(0, 0, 0, 0), second: words(0, 0, 0, 0) }
+        Surface { position: vec3(0.0, 0.0, 0.0), part: 0, triangle: 0, first: words(0, 0, 0, 0), second: words(0, 0, 0, 0), third: Vector::new([0, 0]) }
     }
 
     /// What colour it is, in linear light.
@@ -169,6 +171,9 @@ impl Surface {
     /// How far between the material's thinnest and thickest film its picture puts it here.
     pub fn film_thickness_amount(&self) -> f32 = (.second.w as u32 >> 24) as f32 / 255.0;
 
+    /// How much of the material's `transmission` its picture leaves here.
+    pub fn transmission_amount(&self) -> f32 = (.third.x as u32 & 255) as f32 / 255.0;
+
     /// What the surface here is made of: `base`, the factors of its material, with this pixel's
     /// colour, metal and roughness, and its pictures' share of the rest.
     pub fn params(&self, base: pbr::Params) -> pbr::Params {
@@ -190,6 +195,11 @@ impl Surface {
             film_thickness_least: base.film_thickness_least,
             film_thickness_most: base.film_thickness_most,
             film_thickness_at: .film_thickness_amount(),
+            transmission: base.transmission * .transmission_amount(),
+            volume_thickness: base.volume_thickness,
+            attenuation_color: base.attenuation_color,
+            attenuation_distance: base.attenuation_distance,
+            dispersion: base.dispersion,
         }
     }
 
@@ -352,6 +362,7 @@ struct Draw {
     pub sheen_roughness: gpu::Texture,
     pub film: gpu::Texture,
     pub film_thickness: gpu::Texture,
+    pub transmission: gpu::Texture,
 }
 
 /// What the vertex shader passes to the fragment shader, blended between a triangle's corners.
@@ -406,6 +417,7 @@ fn surface(p: Passed, draw: &Draw) -> Surface {
     let sheen_roughness = draw.sheen_roughness.sample_smooth(uv)
     let film = draw.film.sample_smooth(uv)
     let film_thickness = draw.film_thickness.sample_smooth(uv)
+    let transmission = draw.transmission.sample_smooth(uv)
     // Where the mask says the surface isn't there, nothing is drawn.
     if mask.r < 0.5 { gpu::discard() }
     let occlusion = 1.0 + draw.occlusion * (occluded.r - 1.0)
@@ -426,6 +438,7 @@ fn surface(p: Passed, draw: &Draw) -> Surface {
             pack_rgb8(specular_colour.rgb.to_linear() as Vec3) | (byte(film.r) << 24),
             pack_rgb8(sheen_colour.rgb.to_linear() as Vec3) | (byte(film_thickness.g) << 24),
         ),
+        third: Vector::new([byte(transmission.r) as i32, 0]),
     }
 }
 
@@ -509,6 +522,7 @@ struct Layers {
     pub sheen_roughness: gpu::Texture,
     pub film: gpu::Texture,
     pub film_thickness: gpu::Texture,
+    pub transmission: gpu::Texture,
 }
 
 impl Copy for Layers {}
@@ -555,6 +569,7 @@ impl Skin {
                 sheen_roughness: white,
                 film: white,
                 film_thickness: white,
+                transmission: white,
             },
         }
     }
@@ -694,6 +709,7 @@ fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<Corner, Draw>,
             sheen_roughness: skin.layers.sheen_roughness,
             film: skin.layers.film,
             film_thickness: skin.layers.film_thickness,
+            transmission: skin.layers.transmission,
         })
     }
 }
@@ -927,6 +943,19 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
             skin.layers.sheen_colour = layer_texture(gpu, &doc, &mut kept, sheen.color_texture, white)
             skin.layers.sheen_roughness = layer_texture(gpu, &doc, &mut kept, sheen.roughness_texture, white)
         }
+        let see_through = material.transmission
+        if see_through {
+            params.transmission = see_through.factor
+            skin.layers.transmission = layer_texture(gpu, &doc, &mut kept, see_through.texture, white)
+        }
+        let volume = material.volume
+        if volume {
+            params.volume_thickness = volume.thickness_factor
+            params.attenuation_color = linear(volume.attenuation_color.x, volume.attenuation_color.y, volume.attenuation_color.z)
+            let distance = volume.attenuation_distance
+            if distance { params.attenuation_distance = distance }
+        }
+        params.dispersion = material.dispersion
         let film = material.iridescence
         if film {
             params.film = film.factor

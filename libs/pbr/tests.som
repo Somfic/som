@@ -31,7 +31,7 @@ fn a_mirror_sends_a_path_the_way_a_mirror_does() {
     let v = vec3(1.0, 1.0, 0.0).normalized
     let mut rng = Random::new(7)
     for _ in 0..20 {
-        let next = brdf.sample(n, v, &mut rng)
+        let next = brdf.sample(n, v, -1, &mut rng)
         assert(near(next.dir.x, -v.x, 0.05) && near(next.dir.y, v.y, 0.05), "went {next.dir.x} {next.dir.y} {next.dir.z}")
         assert(next.weight.r > 0.5 && next.weight.r <= 1.0001, "kept {next.weight.r}")
     }
@@ -47,7 +47,7 @@ fn no_path_keeps_more_light_than_it_had() {
             let brdf = Brdf::new(Params::plain(white(), metal, roughness))
             let mut total = 0.0
             for _ in 0..4000 {
-                let next = brdf.sample(n, v, &mut rng)
+                let next = brdf.sample(n, v, -1, &mut rng)
                 assert(n.dot(next.dir) > 0.0 || next.weight.r == 0.0, "a path into the surface kept light")
                 total += next.weight.r
             }
@@ -67,7 +67,7 @@ fn a_matte_surface_sends_paths_everywhere_above_it() {
     let mut rng = Random::new(11)
     let mut sideways = 0
     for _ in 0..200 {
-        let next = brdf.sample(n, v, &mut rng)
+        let next = brdf.sample(n, v, -1, &mut rng)
         if next.weight.r > 0.0 && n.dot(next.dir) > 0.0 && next.dir.x.abs() > 0.3 { sideways += 1 }
     }
     assert(sideways > 40, "only {sideways} of 200 went sideways")
@@ -135,4 +135,119 @@ fn a_thin_film_colours_the_shine_without_adding_light() {
     let lit = Brdf::new(p).lit_by(up, v, l)
     assert(lit.shine.r >= 0.0 && lit.shine.g >= 0.0 && lit.shine.b >= 0.0, "negative light")
     assert(!near(lit.shine.r, lit.shine.b, 0.0001) || !near(lit.shine.r, lit.shine.g, 0.0001), "no colour")
+}
+
+@test
+fn a_thin_surface_lets_light_straight_through() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(0.5, 1.0, 0.2).normalized
+    let mut p = Params::plain(white(), 0.0, 0.5)
+    p.transmission = 1.0
+    let brdf = Brdf::new(p)
+    let mut rng = Random::new(5)
+    let mut through = 0
+    for _ in 0..400 {
+        let next = brdf.sample(n, v, -1, &mut rng)
+        if next.through {
+            through += 1
+            assert(!next.enters, "a thin surface has no inside")
+            assert(near(next.dir.x, -v.x, 0.0001) && near(next.dir.y, -v.y, 0.0001), "bent")
+        }
+    }
+    assert(through > 200, "{through} of 400 went through")
+}
+
+@test
+fn a_solid_bends_light_towards_its_normal_going_in_and_away_going_out() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(1.0, 1.0, 0.0).normalized
+    let mut p = Params::plain(white(), 0.0, 0.0)
+    p.transmission = 1.0
+    p.volume_thickness = 1.0
+    p.ior = 1.5
+    let brdf = Brdf::new(p)
+    let mut rng = Random::new(9)
+    let mut seen = 0
+    for _ in 0..200 {
+        let next = brdf.sample(n, v, -1, &mut rng)
+        if next.enters {
+            seen += 1
+            // sin 45 degrees over 1.5, the angle from the way down.
+            let sine = (next.dir.x * next.dir.x + next.dir.z * next.dir.z).sqrt()
+            assert(near(sine, 0.7071 / 1.5, 0.02) && next.dir.y < 0.0, "sine {sine}")
+        }
+    }
+    assert(seen > 50, "{seen} went in")
+    // Out the other side: seen from inside at a gentle angle, it comes out at a wider one.
+    let inside = vec3(0.4, 1.0, 0.0).normalized
+    let mut out = 0
+    for _ in 0..200 {
+        let next = brdf.interface(n, inside, -1, &mut rng)
+        if next.through {
+            out += 1
+            let sine = (next.dir.x * next.dir.x + next.dir.z * next.dir.z).sqrt()
+            assert(near(sine, 0.3714 * 1.5, 0.03), "sine out {sine}")
+        }
+    }
+    assert(out > 150, "{out} came out")
+}
+
+@test
+fn light_too_glancing_to_leave_a_solid_is_reflected_whole() {
+    let n = vec3(0.0, 1.0, 0.0)
+    // 60 degrees from the normal, past the 41.8 degree angle glass at 1.5 lets light out by.
+    let inside = vec3(0.866, 0.5, 0.0).normalized
+    let mut p = Params::plain(white(), 0.0, 0.0)
+    p.transmission = 1.0
+    p.volume_thickness = 1.0
+    let brdf = Brdf::new(p)
+    let mut rng = Random::new(2)
+    for _ in 0..100 {
+        let next = brdf.interface(n, inside, -1, &mut rng)
+        assert(!next.through, "left")
+        assert(next.dir.y > 0.0 && next.weight.r > 0.99, "not reflected back in: {next.dir.y}")
+    }
+}
+
+@test
+fn a_volume_takes_its_colour_by_the_distance() {
+    let mut p = Params::plain(white(), 0.0, 0.0)
+    p.attenuation_color = linear(0.5, 0.25, 1.0)
+    p.attenuation_distance = 2.0
+    let k = p.absorption()
+    // After the distance a path keeps the colour: exp(-k * 2).
+    assert(near((-k.r * 2.0).exp(), 0.5, 0.001) && near((-k.g * 2.0).exp(), 0.25, 0.001) && near((-k.b * 2.0).exp(), 1.0, 0.001), "k {k.r} {k.g} {k.b}")
+    let clear = Params::plain(white(), 0.0, 0.0).absorption()
+    assert(clear.r < 0.000001, "a solid with no distance takes {clear.r}")
+}
+
+@test
+fn dispersion_spreads_the_bend_over_the_colours() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(1.0, 1.0, 0.0).normalized
+    let mut p = Params::plain(white(), 0.0, 0.0)
+    p.transmission = 1.0
+    p.volume_thickness = 1.0
+    p.ior = 2.0
+    p.dispersion = 5.0
+    let brdf = Brdf::new(p)
+    let mut rng = Random::new(4)
+    let mut across = [0.0, 0.0, 0.0]
+    let mut counted = [0, 0, 0]
+    for _ in 0..600 {
+        let next = brdf.sample(n, v, -1, &mut rng)
+        if next.enters && next.channel >= 0 {
+            // Only its own colour is kept, three times over.
+            let kept = if next.channel == 0 { next.weight.r } else if next.channel == 1 { next.weight.g } else { next.weight.b }
+            assert(kept > 2.9 * 0.5, "kept {kept}")
+            let which = next.channel as usize
+            if which < 3 {
+                across[which] = (next.dir.x * next.dir.x + next.dir.z * next.dir.z).sqrt()
+                counted[which] = 1
+            }
+        }
+    }
+    assert(counted[0] == 1 && counted[1] == 1 && counted[2] == 1, "not every colour came up")
+    // Red bends least, so it goes furthest across; blue most.
+    assert(across[0] > across[1] && across[1] > across[2], "{across[0]} {across[1]} {across[2]}")
 }

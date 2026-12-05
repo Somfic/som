@@ -19,7 +19,12 @@
 //! matte surface of its base colour. The shine is a GGX microfacet lobe, `roughness` squared its
 //! width. A clear coat is a second, 4% lobe above all that, taking its share of the light from
 //! what's under it; sheen is a Charlie lobe, seen only in the sun's light, not in what bounces;
-//! iridescence replaces the Fresnel term with a thin film's interference.
+//! iridescence replaces the Fresnel term with a thin film's interference. Transmission lets a
+//! share of what isn't reflected through: straight through a thin surface, tinted by the base
+//! colour, or, if it's a solid (`volume_thickness` over 0), refracted into it, to be attenuated by
+//! what it's made of as the path goes on inside (the caller's to track) and to leave by `interface`,
+//! where the light that can't leave is reflected. A `dispersion` spreads the `ior` over red, green
+//! and blue: a path that refracts picks one, and weighs three times as much.
 
 /// The least width the lobe has: a mirror has none, and a lobe of none can't be sampled.
 @const LEAST_ALPHA: f32 = 0.002
@@ -61,6 +66,16 @@ pub struct Params {
     pub film_thickness_least: f32,
     pub film_thickness_most: f32,
     pub film_thickness_at: f32,
+    /// How much of the light that isn't reflected goes through, 0 to 1; and how thick a volume it
+    /// is, which says it's a solid if it's over 0.
+    pub transmission: f32,
+    pub volume_thickness: f32,
+    /// What a path inside the solid keeps of each colour after `attenuation_distance` of it (a
+    /// very large one for none).
+    pub attenuation_color: Color<ColorSpace::Linear>,
+    pub attenuation_distance: f32,
+    /// How far the `ior` is spread over the colours: 0 for none, 1 about like crown glass.
+    pub dispersion: f32,
 }
 
 impl Copy for Params {}
@@ -85,7 +100,21 @@ impl Params {
             film_thickness_least: 100.0,
             film_thickness_most: 400.0,
             film_thickness_at: 1.0,
+            transmission: 0.0,
+            volume_thickness: 0.0,
+            attenuation_color: linear(1.0, 1.0, 1.0),
+            attenuation_distance: 1000000000000000000000000000000.0,
+            dispersion: 0.0,
         }
+    }
+}
+
+impl Params {
+    /// What a path keeps of each colour for each unit of distance inside: the light lost, as the
+    /// exponent of its `exp(-k * distance)`.
+    pub fn absorption(&self) -> Color<ColorSpace::Linear> {
+        let d = .attenuation_distance.max(0.000001)
+        linear(-(.attenuation_color.r.max(0.0001)).ln() / d, -(.attenuation_color.g.max(0.0001)).ln() / d, -(.attenuation_color.b.max(0.0001)).ln() / d)
     }
 }
 
@@ -96,6 +125,13 @@ pub struct Bounce {
     pub dir: Vec3,
     pub weight: Color<ColorSpace::Linear>,
     pub shine: bool,
+    /// Whether it goes through to the other side of the surface; and if it does and the surface is a
+    /// solid, whether that's into it (`enters`) or out of it (`through` and not `enters`, for a
+    /// path that was inside).
+    pub through: bool,
+    pub enters: bool,
+    /// Which colour a dispersed path is, 0 red, 1 green, 2 blue: -1 for one that isn't.
+    pub channel: i32,
 }
 
 /// What of the light from one way a surface sends to another, in the matte and in the shine: the
@@ -129,6 +165,13 @@ pub struct Brdf {
     pub film: f32,
     pub film_ior: f32,
     pub film_thickness: f32,
+    /// What a dielectric part keeps of each colour, before transmission takes its share.
+    pub dielectric: Color<ColorSpace::Linear>,
+    /// The share of that which goes through; whether it's into a solid; the `ior` and its spread.
+    pub transmission: f32,
+    pub solid: bool,
+    pub ior: f32,
+    pub dispersion: f32,
 }
 
 impl Copy for Bounce {}
@@ -144,8 +187,14 @@ impl Brdf {
         let reach = (p.ior - 1.0) / (p.ior + 1.0)
         let head_on = reach * reach
         let dielectric = linear((head_on * p.specular_color.r).min(1.0), (head_on * p.specular_color.g).min(1.0), (head_on * p.specular_color.b).min(1.0))
+        let transmission = p.transmission.clamp(0.0, 1.0) * (1.0 - metal)
         Brdf {
-            matte: p.albedo * (1.0 - metal),
+            matte: p.albedo * ((1.0 - metal) * (1.0 - transmission)),
+            dielectric: p.albedo * (1.0 - metal),
+            transmission,
+            solid: p.volume_thickness > 0.0,
+            ior: p.ior.max(1.0),
+            dispersion: p.dispersion.max(0.0),
             f0: dielectric * (1.0 - metal) + p.albedo * metal,
             f90: p.specular * (1.0 - metal) + metal,
             alpha: (rough * rough).max(LEAST_ALPHA),
@@ -209,40 +258,113 @@ impl Brdf {
     /// A way for a path to go on from a surface facing `n` that it was seen from `v` (both
     /// away from it): the matte or a shine, as often as `weight` makes up for, so an average
     /// of many paths is what the surface does.
-    pub fn sample(&self, n: Vec3, v: Vec3, rng: &mut Random) -> Bounce {
+    pub fn sample(&self, n: Vec3, v: Vec3, channel: i32, rng: &mut Random) -> Bounce {
         let cos_v = n.dot(v)
         let black = linear(0.0, 0.0, 0.0)
-        if cos_v <= 0.0 { return Bounce { dir: n, weight: black, shine: false } }
+        if cos_v <= 0.0 { return Bounce { dir: n, weight: black, shine: false, through: false, enters: false, channel } }
         // The coat, when there is one, is picked now and then, at most a quarter of the time.
         let coat_picked = .coat * 0.25
         if coat_picked > 0.0 && rng.next() < coat_picked {
             let h = facet(n, v, .coat_alpha, rng)
             let dir = h * (2.0 * v.dot(h)) - v
             let cos_l = n.dot(dir)
-            if cos_l <= 0.0 { return Bounce { dir: n, weight: black, shine: true } }
+            if cos_l <= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: false, enters: false, channel } }
             let a2 = .coat_alpha * .coat_alpha
             let kept = .coat * coat_fresnel(v.dot(h).max(0.0)) * smith(cos_l, a2) / coat_picked
-            return Bounce { dir, weight: linear(kept, kept, kept), shine: true }
+            return Bounce { dir, weight: linear(kept, kept, kept), shine: true, through: false, enters: false, channel }
         }
         let rest = 1.0 - coat_picked
         let under = .covered(cos_v) * .unsheened()
-        let matte_light = luminance(.matte)
+        let matte_light = luminance(.dielectric)
         let shine_light = luminance(.f0)
         let shines = if matte_light < 0.0001 { 1.0 } else { (shine_light / (shine_light + matte_light)).clamp(LEAST_SHINE, MOST_SHINE) }
         if rng.next() >= shines {
-            // Spread about the normal, as a matte surface does.
+            // What isn't reflected is let through by `transmission` of it, and the rest is spread
+            // about the normal, as a matte surface does. Either keeps the dielectric colour: the
+            // share cancels against how often it's picked.
+            let kept = (.dielectric * (linear(1.0, 1.0, 1.0) - .fresnel(cos_v))) * (under / ((1.0 - shines) * rest))
+            if .transmission > 0.0 && rng.next() < .transmission {
+                return .transmit(n, v, kept, channel, rng)
+            }
             let dir = (n + rng.direction()).normalized
-            let f = .fresnel(cos_v)
-            return Bounce { dir, weight: (.matte * (linear(1.0, 1.0, 1.0) - f)) * (under / ((1.0 - shines) * rest)), shine: false }
+            return Bounce { dir, weight: kept, shine: false, through: false, enters: false, channel }
         }
         let h = facet(n, v, .alpha, rng)
         let dir = h * (2.0 * v.dot(h)) - v
         let cos_l = n.dot(dir)
-        if cos_l <= 0.0 { return Bounce { dir: n, weight: black, shine: true } }
+        if cos_l <= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: false, enters: false, channel } }
         let a2 = .alpha * .alpha
         let f = .fresnel(v.dot(h).max(0.0))
-        Bounce { dir, weight: f * (smith(cos_l, a2) * under / (shines * rest)), shine: true }
+        Bounce { dir, weight: f * (smith(cos_l, a2) * under / (shines * rest)), shine: true, through: false, enters: false, channel }
     }
+
+    /// What `ior` is for `channel` (-1 for none): spread about it by the dispersion.
+    fn ior_of(&self, channel: i32) -> f32 {
+        if channel < 0 { return .ior }
+        .ior + (channel as f32 - 1.0) * (.ior - 1.0) * 0.025 * .dispersion
+    }
+
+    /// The path goes through the surface: straight on if it's thin, into the solid, bent as the
+    /// `ior` makes it, if it's one. The colour it keeps is `kept`, and a dispersed path, weighing three
+    /// times as much, only the colour it's of.
+    fn transmit(&self, n: Vec3, v: Vec3, kept: Color<ColorSpace::Linear>, channel: i32, rng: &mut Random) -> Bounce {
+        let black = linear(0.0, 0.0, 0.0)
+        if !.solid {
+            return Bounce { dir: -v, weight: kept, shine: true, through: true, enters: false, channel }
+        }
+        let mut colour = channel
+        let mut weight = kept
+        if .dispersion > 0.0 && colour < 0 {
+            colour = (rng.next() * 3.0) as i32
+            if colour > 2 { colour = 2 }
+            weight = linear(if colour == 0 { kept.r * 3.0 } else { 0.0 }, if colour == 1 { kept.g * 3.0 } else { 0.0 }, if colour == 2 { kept.b * 3.0 } else { 0.0 })
+        }
+        let h = facet(n, v, .alpha, rng)
+        let bent = refract(-v, h, 1.0 / .ior_of(colour))
+        if bent.w < 0.5 || n.dot(bent.xyz) >= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: true, enters: true, channel: colour } }
+        Bounce { dir: bent.xyz, weight, shine: true, through: true, enters: true, channel: colour }
+    }
+
+    /// A path inside a solid that meets its surface (`n` facing it, `v` back the way it came): out
+    /// of it, bent as the `ior` makes it, as often as the surface lets light out at that angle, and
+    /// otherwise reflected back in, all of it where the angle is too glancing to leave by.
+    pub fn interface(&self, n: Vec3, v: Vec3, channel: i32, rng: &mut Random) -> Bounce {
+        let black = linear(0.0, 0.0, 0.0)
+        let white = linear(1.0, 1.0, 1.0)
+        let ior = .ior_of(channel)
+        let h = facet(n, v, .alpha, rng)
+        let cos_i = v.dot(h).max(0.0)
+        let reflected = dielectric_fresnel(cos_i, ior)
+        if rng.next() < reflected {
+            let dir = h * (2.0 * v.dot(h)) - v
+            if n.dot(dir) <= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: false, enters: false, channel } }
+            return Bounce { dir, weight: white, shine: true, through: false, enters: false, channel }
+        }
+        let bent = refract(-v, h, ior)
+        if bent.w < 0.5 || n.dot(bent.xyz) >= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: true, enters: false, channel } }
+        Bounce { dir: bent.xyz, weight: white, shine: true, through: true, enters: false, channel }
+    }
+}
+
+/// The way `incoming` bends going through a surface facing `n` (against it) from a medium to one
+/// `eta` times as slow, over the one it comes from: in the first three numbers, and in the fourth
+/// 1, or 0 where it can't (it's reflected whole).
+fn refract(incoming: Vec3, n: Vec3, eta: f32) -> Vec4 {
+    let cos_i = -n.dot(incoming)
+    let k = 1.0 - eta * eta * (1.0 - cos_i * cos_i)
+    if k < 0.0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+    vec4(incoming * eta + n * (eta * cos_i - k.sqrt()), 1.0)
+}
+
+/// How much light meeting a surface at `cos_i` is reflected, going from a medium `eta` times as
+/// slow as the one it's going to: all of it where it can't go through.
+fn dielectric_fresnel(cos_i: f32, eta: f32) -> f32 {
+    let sin_t = eta * (1.0 - cos_i * cos_i).max(0.0).sqrt()
+    if sin_t >= 1.0 { return 1.0 }
+    let cos_t = (1.0 - sin_t * sin_t).sqrt()
+    let s = (eta * cos_i - cos_t) / (eta * cos_i + cos_t)
+    let p = (eta * cos_t - cos_i) / (eta * cos_t + cos_i)
+    (s * s + p * p) * 0.5
 }
 
 /// A facet's normal, picked from those of a surface facing `n` of width `alpha` that face `v`: what

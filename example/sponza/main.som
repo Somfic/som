@@ -337,11 +337,14 @@ struct Paths {
 /// The light that comes back along the path that starts at the surface `g` the camera at `eye`
 /// sees, through `scene`: at each bounce the sun's light straight, as the surface sends it to
 /// where the path came from, then on in a direction its material picks at random, as likely as it
-/// sends light that way (`pbr::Brdf`). Light found after the first bounce is of the lobe that bounce
-/// chose, the matte's or the shine's. The first surface is what its pictures give; a part found
-/// further on, its `materials` entry, and what it gives out. The first surface's own glow is
-/// left out, for the picture to add after the filter. Each ray starts `bias` off its surface, and
-/// more the further that is, as a float's steps grow.
+/// sends light that way (`pbr::Brdf`). A material can let the path through: straight on, or, if
+/// it's a solid, into it, to lose light to what it's made of as it goes (a path inside has no sun's
+/// light to take; the surface it meets is a glass's, to leave by or to be reflected from). Light
+/// found after the first bounce is of the lobe that bounce chose, the matte's or a shine's, which
+/// letting through is. The first surface is what its pictures give; a part found further on, its
+/// `materials` entry, and what it gives out. The first surface's own glow is left out, for the
+/// picture to add after the filter. Each ray starts `bias` off its surface, and more the further
+/// that is, as a float's steps grow.
 fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, rng: &mut Random) -> Paths {
     let dark = linear(0.0, 0.0, 0.0)
     // Nothing there: the sky.
@@ -355,18 +358,26 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
         normal = -normal
         shading = -shading
     }
-    let mut point = g.position + normal * (bias + 0.0005 * away.length)
-    let mut brdf = pbr::Brdf::new(g.params(materials.clamped((g.part - 1) as usize).params))
+    let mut at = g.position
+    let mut lift = bias + 0.0005 * away.length
+    let mut params = g.params(materials.clamped((g.part - 1) as usize).params)
+    let mut brdf = pbr::Brdf::new(params)
     let mut to_eye = -away.normalized
     // How much of what's found further on reaches the eye.
     let mut through = linear(1.0, 1.0, 1.0)
     let mut diffuse = dark
     let mut shine = dark
-    // Whether the first bounce went by the shine.
+    // Whether the first bounce went by a shine.
     let mut shiny = false
+    // Whether the path is inside a solid, what that takes of each colour for each unit of
+    // distance, and which colour a dispersed path is.
+    let mut inside = false
+    let mut absorbing = dark
+    let mut channel: i32 = -1
     for bounce in 0..bounces {
+        let point = at + normal * lift
         let sun = towards_sun(rng, sun_at)
-        if shading.dot(sun) > 0.0 && !scene.blocked(ray::Ray::new(point, sun)) {
+        if !inside && shading.dot(sun) > 0.0 && !scene.blocked(ray::Ray::new(point, sun)) {
             let lit = brdf.lit_by(shading, to_eye, sun)
             if bounce == 0 {
                 diffuse += lit.matte * SUN_LIGHT
@@ -378,23 +389,38 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
             }
         }
         if bounce + 1 == bounces { break }
-        let next = brdf.sample(shading, to_eye, rng)
+        let next = if inside { brdf.interface(shading, to_eye, channel, rng) } else { brdf.sample(shading, to_eye, channel, rng) }
         through *= next.weight
         if bounce == 0 { shiny = next.shine }
-        // Into the surface, or absorbed: the path ends here.
-        if normal.dot(next.dir) <= 0.0 || next.weight.r + next.weight.g + next.weight.b <= 0.0 { break }
-        let r = ray::Ray::new(point, next.dir)
+        channel = next.channel
+        if next.weight.r + next.weight.g + next.weight.b <= 0.0 { break }
+        // Going through ends on the other side of the surface, and anything else on this one.
+        let toward = normal.dot(next.dir)
+        if next.through && toward >= 0.0 { break }
+        if !next.through && toward <= 0.0 { break }
+        if next.enters {
+            inside = true
+            absorbing = params.absorption()
+        } else if next.through {
+            inside = false
+        }
+        let r = ray::Ray::new(if next.through { at - normal * lift } else { point }, next.dir)
         let hit = scene.trace(r) else {
             if shiny { shine += through * SKY } else { diffuse += through * SKY }
             break
+        }
+        if inside {
+            through *= linear((-absorbing.r * hit.t).exp(), (-absorbing.g * hit.t).exp(), (-absorbing.b * hit.t).exp())
         }
         normal = hit.normal
         if normal.dot(r.dir) > 0.0 { normal = -normal }
         shading = normal
         to_eye = -r.dir
-        point = r.at(hit.t) + normal * (bias + 0.0005 * hit.t)
+        at = r.at(hit.t)
+        lift = bias + 0.0005 * hit.t
         let found_here = materials.clamped(hit.tag as usize)
-        brdf = pbr::Brdf::new(found_here.params)
+        params = found_here.params
+        brdf = pbr::Brdf::new(params)
         if shiny { shine += through * found_here.emissive } else { diffuse += through * found_here.emissive }
     }
     Paths { diffuse, shine }
