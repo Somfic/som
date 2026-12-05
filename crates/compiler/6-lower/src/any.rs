@@ -255,7 +255,7 @@ impl Lowerer<'_> {
     /// Whether a `ty` made an `any` is kept in the `any` itself, where a pointer to it would
     /// otherwise be: it fits there, so making the `any` needs no memory of its own.
     pub(super) fn any_inline(&mut self, ty: TypeId) -> bool {
-        self.make_structs_in(ty);
+        self.make_structs_through(ty, &mut std::collections::HashSet::new());
         som_mir::kept_in_any(&self.mir, ty)
     }
 

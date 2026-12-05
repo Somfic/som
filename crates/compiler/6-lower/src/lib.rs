@@ -497,6 +497,29 @@ impl<'a> Lowerer<'a> {
         })
     }
 
+    /// `make_structs_in` for `ty`, and for the types of the fields of every struct in it, and theirs: what laying a
+    /// type out needs, where nothing else may have asked for the copies of what's inside.
+    fn make_structs_through(&mut self, ty: TypeId, seen: &mut HashSet<TypeId>) {
+        if !seen.insert(ty) {
+            return;
+        }
+        self.make_structs_in(ty);
+        let t = self.mir.types.get(ty).clone();
+        for child in t.children() {
+            self.make_structs_through(child, seen);
+        }
+        if let Ty::Struct(def, args) = &t
+            && self.mir.has_struct(*def, args)
+        {
+            let fields: Vec<TypeId> = (self.mir.struct_def(*def, args).fields.iter())
+                .map(|(_, field)| *field)
+                .collect();
+            for field in fields {
+                self.make_structs_through(field, seen);
+            }
+        }
+    }
+
     /// Naming a type, `List<List<i32>>`, needs them.
     fn make_structs_in(&mut self, ty: TypeId) {
         let t = self.mir.types.get(ty).clone();
