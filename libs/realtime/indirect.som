@@ -23,6 +23,9 @@ impl pipeline::Pass<Frame> for MaterialOcclusion {
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }
 
+/// How much of its sky a flat sky keeps: the rest is the lights', as it was when this was all there was.
+@const FLAT_SKY_SHARE: f32 = 0.2
+
 /// The sky for a surface that faces `n`: up is the sky's colour, down the ground's.
 fn hemisphere(n: Vec3) -> Color<Linear> {
     let up = n.y * 0.5 + 0.5
@@ -52,7 +55,7 @@ impl pipeline::Pass<Frame> for FlatSky {
         let surfaces = &frame.surfaces
         let occlusion = &frame.occlusion
         let eye = frame.camera.eye
-        let scale = frame.ambient
+        let scale = frame.ambient * FLAT_SKY_SHARE
         self.kernel.fill(gpu, &mut frame.indirect, (p) => flat_sky(surfaces.get(p), occlusion.get(p), eye, scale))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)

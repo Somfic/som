@@ -53,7 +53,7 @@ said so here.
 
 | # | Technique | What it gives | Needs | Status |
 |---|---|---|---|---|
-| 1 | Image-based lighting (indirect) | Sky light on diffuse and shine, from an environment | a cube with mips (have), an HDR loader for real skies (not yet) | |
+| 1 | Image-based lighting (indirect) | Sky light on diffuse and shine, from an environment | a cube with mips (have), an HDR loader for real skies (not yet) | done, not yet compared |
 | 2 | Ambient occlusion | Corners dark; reflections not glowing in them | a depth and normal prepass, or ray queries | |
 | 3 | Baked light probes | Bounce light, from the path tracer, for static scenes | probe grid, a bake pass, SH or octahedral storage | |
 | 4 | Dynamic probes (DDGI) | The same, updated each frame | ray queries; the baked grid as the fallback | |
@@ -141,3 +141,10 @@ spheres, so what the light is made of can be seen.
   and `SHOW_OCCLUSION` as maps. Alternatives so far: occlusion from the material maps, indirect from a flat sky.
 - `pbr::Brdf::environment`: what a surface does to light from everywhere (the split sum, Karis' fit, energy
   compensated, with a clear coat), tested as a furnace. The first thing the IBL alternative is made of.
+- Image-based lighting, as the second alternative of the indirect slot (`libs/realtime/environment.som`): the sky is
+  a function (`sky`), drawn into a 128-pixel HDR cube, a level for each roughness (GGX importance sampled, 96
+  directions a texel), and projected to SH2 for the matte part; the pass reads both per pixel from the G-buffer, with
+  Lagarde's specular occlusion. 0.12 ms on Sponza at 1280 by 720. Tested: the harmonics against summing the sky, the
+  cube's edges meeting, the split sum as a furnace. Seen: a metal sphere now reflects the sky where flat sky left it
+  black. Not yet compared with the path tracer (it still has a constant sky: the next step is to give it `sky`), and
+  without occlusion the shaded side of Sponza is too bright, as it would be with any sky.

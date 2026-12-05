@@ -161,7 +161,7 @@ fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
 
 /// Another name for `buffer`, for a draw's uniforms to hold: a buffer doesn't copy, and the
 /// frame keeps its own.
-fn handle<T>(buffer: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: buffer.id, len: buffer.len };
+mod fn handle<T>(buffer: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: buffer.id, len: buffer.len };
 
 /// Draws the model into the target, lit by the lights and nothing else.
 mod struct Direct {
