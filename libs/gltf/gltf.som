@@ -33,6 +33,14 @@
 //!   `KHR_materials_unlit` (`Material::unlit`), `KHR_texture_transform` (read and kept on each
 //!   `TextureRef`, `TextureTransform`: applying it is the renderer's job) and
 //!   `KHR_mesh_quantization` (integer and normalized vertex data are read as any accessor is).
+//!   The other material extensions are read into fields of `Material`, none where the material
+//!   doesn't have the extension: `KHR_materials_ior` (`ior`, always there),
+//!   `KHR_materials_dispersion` (`dispersion`, always there), `KHR_materials_specular`
+//!   (`specular`), `KHR_materials_clearcoat` (`clearcoat`), `KHR_materials_sheen` (`sheen`),
+//!   `KHR_materials_anisotropy` (`anisotropy`), `KHR_materials_iridescence` (`iridescence`),
+//!   `KHR_materials_transmission` (`transmission`), `KHR_materials_volume` (`volume`) and
+//!   `KHR_materials_scatter` (`scatter`, a draft: read as the Khronos `ScatterTest` model has
+//!   it). `KHR_lights_punctual` is understood and ignored, with the lights.
 //!   A file that lists any other extension in `extensionsRequired` (Draco, meshopt, basis
 //!   textures) is refused, naming it; one only in `extensionsUsed` is read, its extension
 //!   data ignored.
@@ -60,9 +68,20 @@ use json from "../json"
 use image from "../image"
 
 /// The extensions a file can list in `extensionsRequired` and still be read.
-@const SUPPORTED_EXTENSIONS: [string; 4] = [
+@const SUPPORTED_EXTENSIONS: [string; 15] = [
+    "KHR_lights_punctual",
+    "KHR_materials_anisotropy",
+    "KHR_materials_clearcoat",
+    "KHR_materials_dispersion",
     "KHR_materials_emissive_strength",
+    "KHR_materials_ior",
+    "KHR_materials_iridescence",
+    "KHR_materials_scatter",
+    "KHR_materials_sheen",
+    "KHR_materials_specular",
+    "KHR_materials_transmission",
     "KHR_materials_unlit",
+    "KHR_materials_volume",
     "KHR_mesh_quantization",
     "KHR_texture_transform",
 ]
@@ -284,6 +303,116 @@ pub struct OcclusionTexture {
     pub transform: TextureTransform?,
 }
 
+/// From `KHR_materials_specular`: how strong the specular reflection of a dielectric is, and its
+/// colour.
+@Copy
+pub struct Specular {
+    /// Default 1.
+    pub factor: f32,
+    /// Multiplies `factor`, in the alpha channel.
+    pub texture: TextureRef?,
+    /// Linear colour of the reflection at normal incidence. Default (1, 1, 1).
+    pub color_factor: Vec3,
+    /// In colour (sRGB), times `color_factor`.
+    pub color_texture: TextureRef?,
+}
+
+/// From `KHR_materials_clearcoat`: a clear layer on top of the surface, with its own roughness and
+/// normal map.
+@Copy
+pub struct Clearcoat {
+    /// How much of the layer there is. Default 0.
+    pub factor: f32,
+    /// Multiplies `factor`, in the red channel.
+    pub texture: TextureRef?,
+    /// Default 0.
+    pub roughness_factor: f32,
+    /// Multiplies `roughness_factor`, in the green channel.
+    pub roughness_texture: TextureRef?,
+    /// A tangent space normal map for the layer alone.
+    pub normal_texture: NormalTexture?,
+}
+
+/// From `KHR_materials_sheen`: the soft light at the edge of cloth.
+@Copy
+pub struct Sheen {
+    /// Linear colour. Default (0, 0, 0): none.
+    pub color_factor: Vec3,
+    /// In colour (sRGB), times `color_factor`.
+    pub color_texture: TextureRef?,
+    /// Default 0.
+    pub roughness_factor: f32,
+    /// Multiplies `roughness_factor`, in the alpha channel.
+    pub roughness_texture: TextureRef?,
+}
+
+/// From `KHR_materials_anisotropy`: a highlight stretched along a direction of the surface.
+@Copy
+pub struct Anisotropy {
+    /// How stretched the highlight is, from 0 to 1. Default 0.
+    pub strength: f32,
+    /// Counter-clockwise from the tangent, in radians. Default 0.
+    pub rotation: f32,
+    /// The direction in red and green (as a normal map has it), the strength in blue.
+    pub texture: TextureRef?,
+}
+
+/// From `KHR_materials_iridescence`: a thin film that colours the reflection.
+@Copy
+pub struct Iridescence {
+    /// How much of the effect there is. Default 0.
+    pub factor: f32,
+    /// Multiplies `factor`, in the red channel.
+    pub texture: TextureRef?,
+    /// The film's index of refraction. Default 1.3.
+    pub ior: f32,
+    /// The film's thinnest, in nanometres: where the thickness texture is 0. Default 100.
+    pub thickness_minimum: f32,
+    /// The film's thickest, in nanometres: where the thickness texture is 1. Default 400.
+    pub thickness_maximum: f32,
+    /// Between the minimum and the maximum, in the green channel.
+    pub thickness_texture: TextureRef?,
+}
+
+/// From `KHR_materials_transmission`: how much light goes through the surface instead of being
+/// diffused.
+@Copy
+pub struct Transmission {
+    /// Default 0.
+    pub factor: f32,
+    /// Multiplies `factor`, in the red channel.
+    pub texture: TextureRef?,
+}
+
+/// From `KHR_materials_volume`: a surface that encloses a medium, which dims and colours the light
+/// that goes through it.
+@Copy
+pub struct Volume {
+    /// How thick the medium is, in the model's units. Default 0: a surface with no volume.
+    pub thickness_factor: f32,
+    /// Multiplies `thickness_factor`, in the green channel.
+    pub thickness_texture: TextureRef?,
+    /// How far light goes in the medium to be `attenuation_color`. None is the default, infinity
+    /// (the medium doesn't dim light): the language has no constant for that.
+    pub attenuation_distance: f32?,
+    /// Linear colour light has after `attenuation_distance`. Default (1, 1, 1).
+    pub attenuation_color: Vec3,
+}
+
+/// From `KHR_materials_scatter`, a draft extension: light scattering inside a medium. Read as the
+/// Khronos `ScatterTest` model writes it; the defaults are a guess.
+@Copy
+pub struct Scatter {
+    /// Linear colour of the light after many bounces. Default (0, 0, 0).
+    pub multiscatter_color_factor: Vec3,
+    /// In colour (sRGB), times `multiscatter_color_factor`.
+    pub multiscatter_color_texture: TextureRef?,
+    /// How much light keeps its direction at each scattering, from -1 to 1. Default 0.
+    pub scatter_anisotropy: f32,
+    /// How much of the light scatters. Default 1.
+    pub scatter_strength_factor: f32,
+}
+
 /// How a material's alpha is used.
 @Copy @Eq
 pub enum AlphaMode {
@@ -337,6 +466,27 @@ pub struct Material {
     pub double_sided: bool,
     /// From `KHR_materials_unlit`: shown as its base colour, with no lighting.
     pub unlit: bool,
+    /// From `KHR_materials_ior`: the index of refraction. Default 1.5.
+    pub ior: f32,
+    /// From `KHR_materials_dispersion`: how much the index of refraction changes with the colour
+    /// of the light. Default 0.
+    pub dispersion: f32,
+    /// From `KHR_materials_specular`.
+    pub specular: Specular?,
+    /// From `KHR_materials_clearcoat`.
+    pub clearcoat: Clearcoat?,
+    /// From `KHR_materials_sheen`.
+    pub sheen: Sheen?,
+    /// From `KHR_materials_anisotropy`.
+    pub anisotropy: Anisotropy?,
+    /// From `KHR_materials_iridescence`.
+    pub iridescence: Iridescence?,
+    /// From `KHR_materials_transmission`.
+    pub transmission: Transmission?,
+    /// From `KHR_materials_volume`.
+    pub volume: Volume?,
+    /// From `KHR_materials_scatter`.
+    pub scatter: Scatter?,
 }
 
 /// How a texture's coordinates outside 0 to 1 are made to be inside it: the file's number is
@@ -663,6 +813,16 @@ impl Material {
             alpha_cutoff: 0.5,
             double_sided: false,
             unlit: false,
+            ior: 1.5,
+            dispersion: 0.0,
+            specular: none,
+            clearcoat: none,
+            sheen: none,
+            anisotropy: none,
+            iridescence: none,
+            transmission: none,
+            volume: none,
+            scatter: none,
         }
     }
 
@@ -1193,6 +1353,101 @@ fn read_texture_ref(v: &json::Value, what: &string) -> TextureRef! {
     TextureRef { index, tex_coord, transform }
 }
 
+/// The texture reference in the member `key`, none if there isn't one.
+fn read_texture_member(v: &json::Value, key: string, what: &string) -> (TextureRef?)! {
+    let found = v.get(key) else return none
+    let made = read_texture_ref(found, &"{what}, {key}")?
+    made
+}
+
+/// A normal map reference, with its `scale`.
+fn read_normal_texture(v: &json::Value, what: &string) -> NormalTexture! {
+    let t = read_texture_ref(v, what)?
+    let scale = f32_of(v, "scale", 1.0, what)?
+    NormalTexture { index: t.index, tex_coord: t.tex_coord, scale, transform: t.transform }
+}
+
+fn read_specular(v: &json::Value, what: &string) -> Specular! {
+    Specular {
+        factor: f32_of(v, "specularFactor", 1.0, what)?,
+        texture: read_texture_member(v, "specularTexture", what)?,
+        color_factor: vec3_of(v, "specularColorFactor", vec3(1.0, 1.0, 1.0), what)?,
+        color_texture: read_texture_member(v, "specularColorTexture", what)?,
+    }
+}
+
+fn read_clearcoat(v: &json::Value, what: &string) -> Clearcoat! {
+    let mut normal: NormalTexture? = none
+    let found = v.get("clearcoatNormalTexture")
+    if found {
+        normal = read_normal_texture(found, &"{what}, clearcoatNormalTexture")?
+    }
+    Clearcoat {
+        factor: f32_of(v, "clearcoatFactor", 0.0, what)?,
+        texture: read_texture_member(v, "clearcoatTexture", what)?,
+        roughness_factor: f32_of(v, "clearcoatRoughnessFactor", 0.0, what)?,
+        roughness_texture: read_texture_member(v, "clearcoatRoughnessTexture", what)?,
+        normal_texture: normal,
+    }
+}
+
+fn read_sheen(v: &json::Value, what: &string) -> Sheen! {
+    Sheen {
+        color_factor: vec3_of(v, "sheenColorFactor", vec3(0.0, 0.0, 0.0), what)?,
+        color_texture: read_texture_member(v, "sheenColorTexture", what)?,
+        roughness_factor: f32_of(v, "sheenRoughnessFactor", 0.0, what)?,
+        roughness_texture: read_texture_member(v, "sheenRoughnessTexture", what)?,
+    }
+}
+
+fn read_anisotropy(v: &json::Value, what: &string) -> Anisotropy! {
+    Anisotropy {
+        strength: f32_of(v, "anisotropyStrength", 0.0, what)?,
+        rotation: f32_of(v, "anisotropyRotation", 0.0, what)?,
+        texture: read_texture_member(v, "anisotropyTexture", what)?,
+    }
+}
+
+fn read_iridescence(v: &json::Value, what: &string) -> Iridescence! {
+    Iridescence {
+        factor: f32_of(v, "iridescenceFactor", 0.0, what)?,
+        texture: read_texture_member(v, "iridescenceTexture", what)?,
+        ior: f32_of(v, "iridescenceIor", 1.3, what)?,
+        thickness_minimum: f32_of(v, "iridescenceThicknessMinimum", 100.0, what)?,
+        thickness_maximum: f32_of(v, "iridescenceThicknessMaximum", 400.0, what)?,
+        thickness_texture: read_texture_member(v, "iridescenceThicknessTexture", what)?,
+    }
+}
+
+fn read_transmission(v: &json::Value, what: &string) -> Transmission! {
+    Transmission {
+        factor: f32_of(v, "transmissionFactor", 0.0, what)?,
+        texture: read_texture_member(v, "transmissionTexture", what)?,
+    }
+}
+
+fn read_volume(v: &json::Value, what: &string) -> Volume! {
+    let mut distance: f32? = none
+    if v.has("attenuationDistance") {
+        distance = f32_of(v, "attenuationDistance", 0.0, what)?
+    }
+    Volume {
+        thickness_factor: f32_of(v, "thicknessFactor", 0.0, what)?,
+        thickness_texture: read_texture_member(v, "thicknessTexture", what)?,
+        attenuation_distance: distance,
+        attenuation_color: vec3_of(v, "attenuationColor", vec3(1.0, 1.0, 1.0), what)?,
+    }
+}
+
+fn read_scatter(v: &json::Value, what: &string) -> Scatter! {
+    Scatter {
+        multiscatter_color_factor: vec3_of(v, "multiscatterColorFactor", vec3(0.0, 0.0, 0.0), what)?,
+        multiscatter_color_texture: read_texture_member(v, "multiscatterColorTexture", what)?,
+        scatter_anisotropy: f32_of(v, "scatterAnisotropy", 0.0, what)?,
+        scatter_strength_factor: f32_of(v, "scatterStrengthFactor", 1.0, what)?,
+    }
+}
+
 fn read_material(v: &json::Value, index: usize) -> Material! {
     let what = "material {index}"
     let mut m = Material::new()
@@ -1213,9 +1468,7 @@ fn read_material(v: &json::Value, index: usize) -> Material! {
     }
     let normal = v.get("normalTexture")
     if normal {
-        let t = read_texture_ref(normal, &"{what}, normalTexture")?
-        let scale = f32_of(normal, "scale", 1.0, &what)?
-        m.normal_texture = NormalTexture { index: t.index, tex_coord: t.tex_coord, scale, transform: t.transform }
+        m.normal_texture = read_normal_texture(normal, &"{what}, normalTexture")?
     }
     let occlusion = v.get("occlusionTexture")
     if occlusion {
@@ -1251,6 +1504,46 @@ fn read_material(v: &json::Value, index: usize) -> Material! {
         }
         if extensions.has("KHR_materials_unlit") {
             m.unlit = true
+        }
+        let ior = extensions.get("KHR_materials_ior")
+        if ior {
+            m.ior = f32_of(ior, "ior", 1.5, &what)?
+        }
+        let dispersion = extensions.get("KHR_materials_dispersion")
+        if dispersion {
+            m.dispersion = f32_of(dispersion, "dispersion", 0.0, &what)?
+        }
+        let specular = extensions.get("KHR_materials_specular")
+        if specular {
+            m.specular = read_specular(specular, &"{what}, KHR_materials_specular")?
+        }
+        let clearcoat = extensions.get("KHR_materials_clearcoat")
+        if clearcoat {
+            m.clearcoat = read_clearcoat(clearcoat, &"{what}, KHR_materials_clearcoat")?
+        }
+        let sheen = extensions.get("KHR_materials_sheen")
+        if sheen {
+            m.sheen = read_sheen(sheen, &"{what}, KHR_materials_sheen")?
+        }
+        let anisotropy = extensions.get("KHR_materials_anisotropy")
+        if anisotropy {
+            m.anisotropy = read_anisotropy(anisotropy, &"{what}, KHR_materials_anisotropy")?
+        }
+        let iridescence = extensions.get("KHR_materials_iridescence")
+        if iridescence {
+            m.iridescence = read_iridescence(iridescence, &"{what}, KHR_materials_iridescence")?
+        }
+        let transmission = extensions.get("KHR_materials_transmission")
+        if transmission {
+            m.transmission = read_transmission(transmission, &"{what}, KHR_materials_transmission")?
+        }
+        let volume = extensions.get("KHR_materials_volume")
+        if volume {
+            m.volume = read_volume(volume, &"{what}, KHR_materials_volume")?
+        }
+        let scatter = extensions.get("KHR_materials_scatter")
+        if scatter {
+            m.scatter = read_scatter(scatter, &"{what}, KHR_materials_scatter")?
         }
     }
     m

@@ -715,6 +715,16 @@ fn material_of(json: string) -> Material {
         alpha_cutoff: m.alpha_cutoff,
         double_sided: m.double_sided,
         unlit: m.unlit,
+        ior: m.ior,
+        dispersion: m.dispersion,
+        specular: m.specular,
+        clearcoat: m.clearcoat,
+        sheen: m.sheen,
+        anisotropy: m.anisotropy,
+        iridescence: m.iridescence,
+        transmission: m.transmission,
+        volume: m.volume,
+        scatter: m.scatter,
     }
 }
 
@@ -832,6 +842,210 @@ fn reads_emissive_strength_unlit_and_texture_transform() {
     let moved = TextureTransform { offset: vec2(0.5, 0.25), rotation: 0.0, scale: vec2(2.0, 2.0), tex_coord: none }.matrix() * vec3(1.0, 1.0, 1.0)
     assert(near(moved.x, 2.5) && near(moved.y, 2.25), "scales, then moves")
     assert(TextureTransform::identity().matrix() == Mat3::identity(), "the identity")
+}
+
+/// The material with the one extension `name`, whose JSON is `body`.
+fn with_extension(name: string, body: string) -> Material =
+    material_of("{{'extensions': {{'{name}': {body}}}}}")
+
+fn texture_of(t: &(TextureRef?), what: string) -> TextureRef {
+    let found = *t else @fail("no {what}")
+    found
+}
+
+@test
+fn material_extensions_are_none_where_the_file_has_none() {
+    let m = material_of("{{}}")
+    assert(m.specular == none && m.clearcoat == none && m.sheen == none && m.anisotropy == none, "no layers")
+    assert(m.iridescence == none && m.transmission == none && m.volume == none && m.scatter == none, "no media")
+    assert_eq(m.ior, 1.5, "ior 1.5")
+    assert_eq(m.dispersion, 0.0, "no dispersion")
+    // A material with other extensions has none of these.
+    let other = with_extension("KHR_materials_unlit", "{{}}")
+    assert(other.specular == none && other.volume == none && other.scatter == none && other.ior == 1.5, "only unlit")
+    let made = Material::new()
+    assert(made.clearcoat == none && made.ior == 1.5 && made.dispersion == 0.0, "Material::new has them too")
+}
+
+@test
+fn reads_ior_and_dispersion() {
+    assert_eq(with_extension("KHR_materials_ior", "{{}}").ior, 1.5, "default ior")
+    assert_eq(with_extension("KHR_materials_ior", "{{'ior': 2.42}}").ior, 2.42, "ior")
+    assert_eq(with_extension("KHR_materials_dispersion", "{{}}").dispersion, 0.0, "default dispersion")
+    assert_eq(with_extension("KHR_materials_dispersion", "{{'dispersion': 5}}").dispersion, 5.0, "dispersion")
+    let said = error_of_json(doc("'materials': [{{'extensions': {{'KHR_materials_ior': {{'ior': 'glass'}}}}}}]"))
+    assert(mentions(&said, "material 0") && mentions(&said, "ior") && mentions(&said, "isn't a number"), "message: {said}")
+}
+
+@test
+fn reads_specular() {
+    let empty = with_extension("KHR_materials_specular", "{{}}")
+    let d = empty.specular else @fail("no specular")
+    assert(d.factor == 1.0 && d.color_factor == vec3(1.0, 1.0, 1.0), "defaults")
+    assert(d.texture == none && d.color_texture == none, "no textures")
+    let m = with_extension("KHR_materials_specular", "{{
+        'specularFactor': 0.25, 'specularColorFactor': [10, 5, 2.5],
+        'specularTexture': {{'index': 1, 'texCoord': 1}},
+        'specularColorTexture': {{'index': 2, 'extensions': {{'KHR_texture_transform': {{'offset': [0.5, 0], 'texCoord': 0}}}}}}
+    }}")
+    let s = m.specular else @fail("no specular")
+    assert(s.factor == 0.25 && s.color_factor == vec3(10.0, 5.0, 2.5), "values")
+    let t = texture_of(&s.texture, "specular texture")
+    assert(t.index == 1 && t.tex_coord == 1 && t.transform == none, "texture")
+    let c = texture_of(&s.color_texture, "specular colour texture")
+    let ct = c.transform else @fail("no transform on the colour texture")
+    assert(c.index == 2 && c.tex_coord == 0 && ct.offset == vec2(0.5, 0.0) && ct.scale == vec2(1.0, 1.0), "transform")
+}
+
+@test
+fn reads_clearcoat() {
+    let empty = with_extension("KHR_materials_clearcoat", "{{}}")
+    let d = empty.clearcoat else @fail("no clearcoat")
+    assert(d.factor == 0.0 && d.roughness_factor == 0.0, "defaults")
+    assert(d.texture == none && d.roughness_texture == none && d.normal_texture == none, "no textures")
+    let m = with_extension("KHR_materials_clearcoat", "{{
+        'clearcoatFactor': 1, 'clearcoatRoughnessFactor': 0.125,
+        'clearcoatTexture': {{'index': 3}},
+        'clearcoatRoughnessTexture': {{'index': 4, 'texCoord': 2}},
+        'clearcoatNormalTexture': {{'index': 5, 'texCoord': 1, 'scale': 0.5,
+            'extensions': {{'KHR_texture_transform': {{'scale': [2, 2]}}}}}}
+    }}")
+    let c = m.clearcoat else @fail("no clearcoat")
+    assert(c.factor == 1.0 && c.roughness_factor == 0.125, "values")
+    assert(texture_of(&c.texture, "texture").index == 3, "texture")
+    let r = texture_of(&c.roughness_texture, "roughness texture")
+    assert(r.index == 4 && r.tex_coord == 2, "roughness texture")
+    let n = c.normal_texture else @fail("no clearcoat normal texture")
+    let nt = n.transform else @fail("no transform on the normal texture")
+    assert(n.index == 5 && n.tex_coord == 1 && n.scale == 0.5 && nt.scale == vec2(2.0, 2.0), "normal texture")
+    // A normal texture without a scale has 1, as the material's does.
+    let plain = with_extension("KHR_materials_clearcoat", "{{'clearcoatNormalTexture': {{'index': 0}}}}")
+    let p = plain.clearcoat else @fail("no clearcoat")
+    let pn = p.normal_texture else @fail("no normal texture")
+    assert(pn.scale == 1.0 && pn.tex_coord == 0, "normal defaults")
+}
+
+@test
+fn reads_sheen() {
+    let empty = with_extension("KHR_materials_sheen", "{{}}")
+    let d = empty.sheen else @fail("no sheen")
+    assert(d.color_factor == vec3(0.0, 0.0, 0.0) && d.roughness_factor == 0.0, "defaults")
+    assert(d.color_texture == none && d.roughness_texture == none, "no textures")
+    let m = with_extension("KHR_materials_sheen", "{{
+        'sheenColorFactor': [1, 0, 0.5], 'sheenRoughnessFactor': 0.3,
+        'sheenColorTexture': {{'index': 1}},
+        'sheenRoughnessTexture': {{'index': 2, 'texCoord': 1}}
+    }}")
+    let s = m.sheen else @fail("no sheen")
+    assert(s.color_factor == vec3(1.0, 0.0, 0.5) && near(s.roughness_factor, 0.3), "values")
+    assert(texture_of(&s.color_texture, "colour texture").index == 1, "colour texture")
+    let r = texture_of(&s.roughness_texture, "roughness texture")
+    assert(r.index == 2 && r.uv_set() == 1, "roughness texture")
+}
+
+@test
+fn reads_anisotropy() {
+    let empty = with_extension("KHR_materials_anisotropy", "{{}}")
+    let d = empty.anisotropy else @fail("no anisotropy")
+    assert(d.strength == 0.0 && d.rotation == 0.0 && d.texture == none, "defaults")
+    let m = with_extension("KHR_materials_anisotropy", "{{
+        'anisotropyStrength': 0.5, 'anisotropyRotation': 1.5,
+        'anisotropyTexture': {{'index': 4, 'extensions': {{'KHR_texture_transform': {{'rotation': 0.5, 'texCoord': 1}}}}}}
+    }}")
+    let a = m.anisotropy else @fail("no anisotropy")
+    assert(a.strength == 0.5 && a.rotation == 1.5, "values")
+    let t = texture_of(&a.texture, "texture")
+    let tt = t.transform else @fail("no transform")
+    assert(t.index == 4 && tt.rotation == 0.5 && t.uv_set() == 1, "texture")
+}
+
+@test
+fn reads_iridescence() {
+    let empty = with_extension("KHR_materials_iridescence", "{{}}")
+    let d = empty.iridescence else @fail("no iridescence")
+    assert(d.factor == 0.0 && d.ior == 1.3 && d.thickness_minimum == 100.0 && d.thickness_maximum == 400.0, "defaults")
+    assert(d.texture == none && d.thickness_texture == none, "no textures")
+    let m = with_extension("KHR_materials_iridescence", "{{
+        'iridescenceFactor': 1, 'iridescenceIor': 1.5,
+        'iridescenceThicknessMinimum': 200, 'iridescenceThicknessMaximum': 800,
+        'iridescenceTexture': {{'index': 2}},
+        'iridescenceThicknessTexture': {{'index': 3, 'texCoord': 1}}
+    }}")
+    let i = m.iridescence else @fail("no iridescence")
+    assert(i.factor == 1.0 && i.ior == 1.5 && i.thickness_minimum == 200.0 && i.thickness_maximum == 800.0, "values")
+    assert(texture_of(&i.texture, "texture").index == 2, "texture")
+    let t = texture_of(&i.thickness_texture, "thickness texture")
+    assert(t.index == 3 && t.tex_coord == 1, "thickness texture")
+}
+
+@test
+fn reads_transmission() {
+    let empty = with_extension("KHR_materials_transmission", "{{}}")
+    let d = empty.transmission else @fail("no transmission")
+    assert(d.factor == 0.0 && d.texture == none, "defaults")
+    let m = with_extension("KHR_materials_transmission", "{{
+        'transmissionFactor': 0.75,
+        'transmissionTexture': {{'index': 3, 'texCoord': 1, 'extensions': {{'KHR_texture_transform': {{'scale': [3, 3]}}}}}}
+    }}")
+    let s = m.transmission else @fail("no transmission")
+    let t = texture_of(&s.texture, "texture")
+    let tt = t.transform else @fail("no transform")
+    assert(s.factor == 0.75 && t.index == 3 && t.tex_coord == 1 && tt.scale == vec2(3.0, 3.0), "values")
+}
+
+@test
+fn reads_volume() {
+    let empty = with_extension("KHR_materials_volume", "{{}}")
+    let d = empty.volume else @fail("no volume")
+    assert(d.thickness_factor == 0.0 && d.thickness_texture == none, "defaults")
+    assert(d.attenuation_distance == none && d.attenuation_color == vec3(1.0, 1.0, 1.0), "infinite distance, white")
+    let m = with_extension("KHR_materials_volume", "{{
+        'thicknessFactor': 0.75, 'attenuationDistance': 0.25, 'attenuationColor': [0.15, 1, 0.5],
+        'thicknessTexture': {{'index': 1, 'texCoord': 1}}
+    }}")
+    let v = m.volume else @fail("no volume")
+    assert(v.thickness_factor == 0.75 && v.attenuation_color == vec3(0.15, 1.0, 0.5), "values")
+    assert(v.attenuation_distance == 0.25, "distance")
+    let t = texture_of(&v.thickness_texture, "thickness texture")
+    assert(t.index == 1 && t.tex_coord == 1, "thickness texture")
+}
+
+@test
+fn reads_scatter() {
+    let empty = with_extension("KHR_materials_scatter", "{{}}")
+    let d = empty.scatter else @fail("no scatter")
+    assert(d.multiscatter_color_factor == vec3(0.0, 0.0, 0.0) && d.multiscatter_color_texture == none, "no colour")
+    assert(d.scatter_anisotropy == 0.0 && d.scatter_strength_factor == 1.0, "defaults")
+    let m = with_extension("KHR_materials_scatter", "{{
+        'multiscatterColorFactor': [1, 0, 0], 'scatterAnisotropy': 0.999, 'scatterStrengthFactor': 0.5,
+        'multiscatterColorTexture': {{'index': 2}}
+    }}")
+    let s = m.scatter else @fail("no scatter")
+    assert(s.multiscatter_color_factor == vec3(1.0, 0.0, 0.0) && near(s.scatter_anisotropy, 0.999), "values")
+    assert(s.scatter_strength_factor == 0.5 && texture_of(&s.multiscatter_color_texture, "colour texture").index == 2, "the rest")
+}
+
+@test
+fn reads_several_material_extensions_at_once() {
+    let m = material_of("{{'extensions': {{
+        'KHR_materials_ior': {{'ior': 1.6}},
+        'KHR_materials_transmission': {{'transmissionFactor': 1}},
+        'KHR_materials_volume': {{'thicknessFactor': 2, 'attenuationDistance': 1}},
+        'KHR_materials_emissive_strength': {{'emissiveStrength': 3}}
+    }}}}")
+    assert(m.ior == 1.6 && m.emissive_strength == 3.0, "ior and strength")
+    let t = m.transmission else @fail("no transmission")
+    let v = m.volume else @fail("no volume")
+    assert(t.factor == 1.0 && v.thickness_factor == 2.0 && v.attenuation_distance == 1.0, "the layers")
+    assert(m.clearcoat == none && m.sheen == none, "the others stay none")
+}
+
+@test
+fn rejects_a_malformed_material_extension() {
+    let colour = error_of_json(doc("'materials': [{{'extensions': {{'KHR_materials_sheen': {{'sheenColorFactor': [1, 0]}}}}}}]"))
+    assert(mentions(&colour, "sheenColorFactor") && mentions(&colour, "not 3"), "message: {colour}")
+    let texture = error_of_json(doc("'materials': [{{'extensions': {{'KHR_materials_specular': {{'specularTexture': {{}}}}}}}}]"))
+    assert(mentions(&texture, "specularTexture") && mentions(&texture, "index"), "message: {texture}")
 }
 
 @test
@@ -984,7 +1198,7 @@ fn refuses_a_required_extension_it_does_not_have_and_names_it() {
     assert(mentions(&said, "KHR_draco_mesh_compression") && mentions(&said, "requires"), "message: {said}")
     assert(mentions(&said, "KHR_texture_transform"), "it says which it knows: {said}")
     // The ones it has can be required, and any can be only used.
-    let ok = load(&glb("{{'asset': {{'version': '2.0'}}, 'extensionsRequired': ['KHR_materials_emissive_strength', 'KHR_materials_unlit', 'KHR_mesh_quantization', 'KHR_texture_transform'], 'extensionsUsed': ['KHR_draco_mesh_compression']}}", []))
+    let ok = load(&glb("{{'asset': {{'version': '2.0'}}, 'extensionsRequired': ['KHR_materials_emissive_strength', 'KHR_materials_unlit', 'KHR_mesh_quantization', 'KHR_texture_transform', 'KHR_materials_clearcoat', 'KHR_materials_volume', 'KHR_materials_scatter', 'KHR_lights_punctual'], 'extensionsUsed': ['KHR_draco_mesh_compression']}}", []))
     assert(ok.extensions_used.len == 1, "the used one is listed")
     assert(Gltf::understands(&"KHR_texture_transform") && !Gltf::understands(&"KHR_draco_mesh_compression"), "understands")
 }
@@ -1532,4 +1746,41 @@ fn survives_damaged_files() {
     push_bytes(&mut bin, &png)
     let body = "'images': [{{'bufferView': 0}}], 'bufferViews': [{{'buffer': 0, 'byteLength': {png.len}}}]"
     damage_and_read(&glb(doc_bin(body, bin.len), bin.as_slice()))
+}
+
+/// The Khronos PBR test models of the sponza example, which the repository carries.
+fn pbr_test_models() -> [string; 17] = [
+    "CompareAlphaCoverage", "CompareAmbientOcclusion", "CompareAnisotropy", "CompareBaseColor",
+    "CompareClearcoat", "CompareDispersion", "CompareEmissiveStrength", "CompareIor",
+    "CompareIridescence", "CompareMetallic", "CompareNormal", "CompareRoughness", "CompareSheen",
+    "CompareSpecular", "CompareTransmission", "CompareVolume", "ScatterTest",
+]
+
+@test
+fn loads_every_pbr_test_model_if_the_folder_is_there() {
+    let mut folder = string::from("")
+    for base in ["example/sponza/model/pbrtest/", "../../example/sponza/model/pbrtest/"] {
+        if io::File::exists(base + "ScatterTest.glb") { folder = Share::share(&base) }
+    }
+    if folder.len == 0 { return }
+    let mut with_layers = 0
+    for name in pbr_test_models() {
+        let path = folder + name + ".glb"
+        if !io::File::exists(Share::share(&path)) { continue }
+        let gltf = Gltf::load(Share::share(&path)) else e => @fail("{path}: {e}")
+        assert(gltf.material_count() > 0 && gltf.meshes.len > 0, "{name} has meshes and materials")
+        // Every extension a model lists is understood, and what it says reaches its materials.
+        for used in &gltf.extensions_used {
+            assert(Gltf::understands(used), "{name} lists {used}, which isn't understood")
+        }
+        for m in &gltf.materials {
+            if m.specular != none || m.clearcoat != none || m.sheen != none || m.anisotropy != none
+                || m.iridescence != none || m.transmission != none || m.volume != none || m.scatter != none
+                || m.ior != 1.5 || m.dispersion != 0.0 {
+                with_layers += 1
+            }
+        }
+        exercise(&gltf)
+    }
+    assert(with_layers > 10, "the models have material extensions: {with_layers}")
 }
