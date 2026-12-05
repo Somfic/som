@@ -1,0 +1,77 @@
+// The passes that put the light together and show it.
+
+/// The light of a pixel of what's drawn, with the sky behind where nothing was: what the target
+/// holds is premultiplied, so what's behind is the share its alpha leaves.
+fn composed(drawn: Vec4) -> Vec4 {
+    let behind = 1.0 - drawn.w
+    vec4(drawn.x + SKY.r * behind, drawn.y + SKY.g * behind, drawn.z + SKY.b * behind, 1.0)
+}
+
+/// Adds what the lights drew and what everywhere else gives, over the sky.
+mod struct Combine {
+    kernel: wgpu::Kernel<Vec4>,
+}
+
+impl pipeline::Pass<Frame> for Combine {
+    fn name(&self) -> string = string::from("combine")
+    fn runs(&self, frame: &Frame) -> bool = true
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let lit = frame.lit
+        let indirect = &frame.indirect
+        let across = frame.picture.width as f32
+        let down = frame.picture.height as f32
+        self.kernel.fill(gpu, &mut frame.picture, (p) => {
+            let drawn = composed(lit.sample(vec2((p.x as f32 + 0.5) / across, (p.y as f32 + 0.5) / down)) as Vec4)
+            let more = indirect.get(p)
+            vec4(drawn.x + more.x, drawn.y + more.y, drawn.z + more.z, 1.0)
+        })
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}
+
+/// Measures the picture for the exposure.
+mod struct Expose {
+    time: wgpu::Span,
+}
+
+impl pipeline::Pass<Frame> for Expose {
+    fn name(&self) -> string = string::from("expose")
+    fn runs(&self, frame: &Frame) -> bool = true
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        self.time.begin(gpu)
+        frame.exposure.adapt(gpu, &frame.picture, frame.seconds)
+        self.time.end(gpu)
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.time.ms(gpu)
+}
+
+/// Shows the picture, or what a slot made, in the window: exposed and with the film curve for light, as it is for
+/// the rest.
+mod struct Display {}
+
+impl pipeline::Pass<Frame> for Display {
+    fn name(&self) -> string = string::from("display")
+    fn runs(&self, frame: &Frame) -> bool = true
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let exposed = &frame.exposure
+        let picture = &frame.picture
+        let indirect = &frame.indirect
+        let occlusion = &frame.occlusion
+        if frame.view == SHOW_INDIRECT {
+            gpu.fullscreen((frag) => post::finish(indirect.sample(frag.uv), &exposed.value))
+        } else if frame.view == SHOW_OCCLUSION {
+            gpu.fullscreen((frag) => post::plain(occlusion.sample(frag.uv)))
+        } else {
+            gpu.fullscreen((frag) => post::finish(picture.sample(frag.uv), &exposed.value))
+        }
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
+}
+
+impl Combine {
+    mod fn new() -> Combine = Combine { kernel: wgpu::Kernel::empty() };
+}
+
+impl Expose {
+    mod fn new(gpu: &wgpu::Gpu) -> Expose = Expose { time: wgpu::Span::new(gpu) };
+}

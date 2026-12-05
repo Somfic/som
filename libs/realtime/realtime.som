@@ -1,27 +1,37 @@
-//! A real-time renderer, next to the path tracer: what a game draws with. A `scene::Model` is
-//! drawn once from the sun for a shadow map, then once from the camera into a multisampled HDR
-//! target, each pixel lit as it's drawn (forward shading) with the same `pbr::Brdf` the path
-//! tracer's pixels use, by every light the model has and the application adds: the sun, point
-//! lamps and spots. The light is then exposed and tonemapped by `libs/post`, as the path tracer's is.
+//! A real-time renderer, next to the path tracer: what a game draws with. A `scene::Model` is a
+//! `pipeline` of passes over a `Frame`, each making one thing the next reads: a shadow map of the sun, the
+//! G-buffer (what each pixel sees), how much of the sky each pixel keeps (occlusion), the light each gets
+//! from everywhere else (indirect), the lights' own light (direct, forward shaded with the same `pbr::Brdf`
+//! the path tracer uses), the two put together, and the exposure and film curve of `libs/post`.
 //!
 //! ```
 //! use realtime from "../../libs/realtime"
-//! let mut renderer = realtime::Renderer::new(&mut gpu)
-//! renderer.set_model(&mut gpu, &model)
-//! let sun = scene::Light::sun(vec3(0.4, 1.0, 0.3), linear(1.0, 0.93, 0.8), 1.5)
+//! let mut frame = realtime::Frame::new(&mut gpu)
+//!     frame.set_model(&model)
+//! let mut passes = realtime::Frame::passes(&mut gpu)
 //! while gpu.frame() {
-//!     renderer.draw(&mut gpu, &model, camera, &[sun])
-//!     renderer.show(&mut gpu)
+//!     frame.camera = camera
+//!     frame.lights = lights
+//!     frame.seconds = gpu.frame_time()
+//!     passes.run(&mut gpu, &mut frame)
 //!     gpu.present()
 //! }
 //! ```
 //!
-//! What it draws is lit by the first directional light (the sun), shadowed by a map of the whole
-//! model, and the others without shadows. A sky's light stands in for the environment: a surface
-//! facing up gets more of it than one facing down. Not here yet: shadows of point and spot lights
-//! and of cutouts (a leaf casts its quad), cascades, an environment's image, and blending.
+//! Where there is more than one way to do a step, the ways are alternatives in a *slot*: each a pass that
+//! runs only when `frame.picks` says it is the one picked for the slot, and that makes what the others make,
+//! in the same place, so what follows doesn't care which it was. `Frame::slots` says what there is to
+//! pick from, for a panel. Swapping one for another changes the picture and what it costs, and nothing
+//! else: that is how techniques are compared (`docs/global-illumination.md`).
+//!
+//! What each slot's pass makes:
+//!
+//! - occlusion: `frame.occlusion`, the share of the sky each pixel keeps, in `x`, 0 to 1.
+//! - indirect: `frame.indirect`, the light each pixel gets from everywhere else, already times what the
+//!   surface keeps of it, matte and shine (the pass reads `frame.occlusion` to darken it).
 
 use som::gpu
+use som::mem
 use wgpu from "../wgpu"
 use scene from "../scene"
 use gbuffer from "../gbuffer"
@@ -40,301 +50,177 @@ pub @const MOST_LIGHTS: usize = 64
 pub @const SKY: Color<Linear> = linear(0.45, 0.6, 0.9) * 0.9
 pub @const GROUND: Color<Linear> = linear(0.25, 0.22, 0.2) * 0.9
 
-/// How much of the sky's light a surface keeps, as the path tracer's `lit` does: what's left of the
-/// light is the lights'.
-@const AMBIENT: f32 = 0.2
+/// The slots, and the alternatives in each: a place among them is what `Frame::picks` holds.
+pub @const OCCLUSION: usize = 0
+pub @const INDIRECT: usize = 1
+pub @const SLOTS: usize = 2
 
-/// How far, in the shadow map's pixels, a point is moved along its normal before it's looked up,
-/// and how far in depth: so a surface isn't in its own shadow.
-@const NORMAL_OFFSET: f32 = 1.5
-@const DEPTH_BIAS: f32 = 0.0004
+/// Occlusion: only what the model's own occlusion pictures say.
+pub @const OCCLUSION_MATERIAL: usize = 0
 
-/// How big the picture the exposure measures is: a small one is as good as a large one.
-@const METERED_WIDTH: usize = 320
-@const METERED_HEIGHT: usize = 180
+/// Indirect: the sky as a flat gradient, up to ground, the surface's colour times it.
+pub @const INDIRECT_FLAT: usize = 0
 
-/// What the shadow pass is told: where a point is from the sun.
-struct Shadow {
-    pub view: Mat4,
-}
+/// What the window shows: the picture, or one of what a slot made.
+pub @const SHOW_PICTURE: i32 = 0
+pub @const SHOW_INDIRECT: i32 = 1
+pub @const SHOW_OCCLUSION: i32 = 2
 
-@vertex
-fn from_the_sun(c: scene::Corner, s: &Shadow) -> gpu::Vertex<f32> {
-    gpu::Vertex { position: s.view * vec4(c.position.x, c.position.y, c.position.z, 1.0), passed: 0.0 }
-}
-
-/// What a draw is told: what the model's material is and how the camera sees it, the lights, and
-/// the sun's shadow.
-struct Forward {
-    pub draw: gbuffer::Draw,
-    pub materials: gpu::Buffer<scene::Material>,
-    pub lights: gpu::Buffer<scene::Light>,
-    pub shadows: gpu::DepthMap,
-    /// A point of the world to the sun's clip space, and how big a pixel of its map is in the world.
-    pub sun_view: Mat4,
-    pub texel: f32,
-    /// How many `lights` there are, and which of them the shadow map is the sun's: `count` for none.
-    pub count: u32,
-    pub sun: u32,
-}
-
-@vertex
-fn place(c: scene::Corner, u: &Forward) -> gpu::Vertex<gbuffer::Passed> = gbuffer::project(c, &u.draw);
-
-/// How much of the sun reaches `point`, 0 to 1, from the shadow map.
-fn unshadowed(u: &Forward, point: Vec3, normal: Vec3) -> f32 {
-    let moved = point + normal * (u.texel * NORMAL_OFFSET)
-    let clip = u.sun_view * vec4(moved.x, moved.y, moved.z, 1.0)
-    let uv = vec2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
-    // Looked up wherever the pixel is, so every pixel of a triangle takes part; past the map's
-    // edge nothing's been drawn, so nothing's in the way.
-    let seen = u.shadows.compare(uv, 0, clip.z - DEPTH_BIAS)
-    if uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || clip.z > 1.0 { return 1.0 }
-    seen
-}
-
-/// How much of a point or spot light's light is left `far` from it, with `range` its reach (0 for no
-/// limit): the square of the distance, and a smooth end to it.
-mod fn falloff(light: scene::Light, far: f32) -> f32 {
-    let mut left = 1.0 / (far * far).max(0.0001)
-    if light.range > 0.0 {
-        let ratio = (far / light.range).min(1.0)
-        let window = (1.0 - ratio * ratio * ratio * ratio).max(0.0)
-        left = left * window * window
-    }
-    left
-}
-
-/// How much of a spot light's light is left at `cosine` to its middle: all of it inside the inner
-/// cone, none outside the outer, smooth between.
-mod fn cone(light: scene::Light, cosine: f32) -> f32 {
-    let width = (light.inner_cosine - light.outer_cosine).max(0.0001)
-    let t = ((cosine - light.outer_cosine) / width).clamp(0.0, 1.0)
-    t * t * (3.0 - 2.0 * t)
-}
-
-/// Each pixel of a triangle, lit.
-@fragment
-fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
-    let g = gbuffer::surface(p, &u.draw)
-    let eye = u.draw.view.camera.eye
-    let away = g.position - eye
-    let mut normal = g.normal().normalized
-    let mut shading = g.shading_normal()
-    if normal.dot(away) > 0.0 {
-        normal = -normal
-        shading = -shading
-    }
-    let to_eye = -away.normalized
-    let mut brdf = pbr::Brdf::new(g.params(u.materials.clamped((g.part - 1) as usize).params))
-    if g.anisotropy_amount() > 0.0 { brdf = brdf.with_tangent(g.anisotropy_direction()) }
-    // Every pixel takes the lookup, though only the sun's pixels use it.
-    let sun_light = unshadowed(u, g.position, normal)
-    let up = shading.y * 0.5 + 0.5
-    let sky = (GROUND + (SKY - GROUND) * up) * (AMBIENT * g.occlusion())
-    let mut light = g.reflectance() * sky + g.glow()
-    for i in 0..u.count {
-        let lamp = u.lights.clamped(i as usize)
-        let mut l = -lamp.direction
-        let mut reach = 1.0
-        if lamp.kind != scene::DIRECTIONAL {
-            let to = lamp.position - g.position
-            let far = to.length
-            l = to / far.max(0.0001)
-            reach = falloff(lamp, far)
-            if lamp.kind == scene::SPOT { reach = reach * cone(lamp, -l.dot(lamp.direction)) }
-        }
-        if i == u.sun { reach = reach * sun_light }
-        let lit = brdf.lit_by(shading, to_eye, l).total()
-        light += lit * (lamp.color * (lamp.intensity * reach * (1.0 - AMBIENT)))
-    }
-    // Premultiplied: where nothing is drawn the target is clear, and the sky is put behind.
-    vec4(light.r, light.g, light.b, 1.0)
-}
-
-/// The light of a pixel of what's drawn, with the sky behind where nothing was: what the target
-/// holds is premultiplied, so what's behind is the share its alpha leaves.
-fn composed(drawn: Vec4) -> Vec4 {
-    let behind = 1.0 - drawn.w
-    vec4(drawn.x + SKY.r * behind, drawn.y + SKY.g * behind, drawn.z + SKY.b * behind, 1.0)
-}
-
-/// The sun's view of the box from `low` to `high`: from beyond its bounding sphere, along `towards` the sun, taking in
-/// all of it, and how big a pixel of the map is in the world.
-mod fn sun_view(low: Vec3, high: Vec3, towards: Vec3) -> (Mat4, f32) {
-    let middle = (low + high) * 0.5
-    let radius = ((high - low).length * 0.5).max(1.0)
-    let way = towards.normalized
-    let upwards = if way.y.abs() > 0.99 { vec3(0.0, 0.0, 1.0) } else { vec3(0.0, 1.0, 0.0) }
-    let view = Mat4::look_at(middle + way * radius, middle, upwards)
-    let projection = Mat4::orthographic(-radius, radius, -radius, radius, 0.0, radius * 2.0)
-    (projection * view, radius * 2.0 / SHADOW_SIZE as f32)
+/// A slot, for a panel: its name, and what each alternative is called.
+pub struct Slot {
+    pub name: string,
+    pub options: List<string>,
 }
 
 /// How many pixels across and down the picture of the shadow map is.
-pub @const PICTURE_SIZE: i32 = 256
+mod @const PICTURE_SIZE: i32 = 256
 
-/// A corner of the quad the picture of the shadow map is drawn on, across the whole target.
-struct Spot {
-    pub position: Vec2,
-}
-
-/// What that picture is drawn from: the map.
-struct Preview {
+/// Everything a frame's passes share: what's asked of it, the scene, and the images between them.
+pub struct Frame {
+    /// The scene drawn (`set_model`), and where it's seen from and by which lights. Set each frame, before the passes run.
+    pub model: *scene::Model,
+    pub camera: scene::Camera,
+    pub lights: List<scene::Light>,
+    /// How long the frame before took, in seconds.
+    pub seconds: f32,
+    /// Which alternative of each slot is picked, as a place in `Frame::slots`.
+    pub picks: [usize; SLOTS],
+    /// What the window shows: `SHOW_PICTURE`, or what a slot made.
+    pub view: i32,
+    /// How much of the flat sky's light a surface keeps: 0 to 1.
+    pub ambient: f32,
+    /// What each pixel sees, the share of the sky each keeps, the light each gets from everywhere else, and the
+    /// picture the exposure and the display read: all the window's size.
+    pub surfaces: gpu::Image<gbuffer::Surface>,
+    pub occlusion: gpu::Image<Vec4>,
+    pub indirect: gpu::Image<Vec4>,
+    pub picture: gpu::Image<Vec4>,
+    /// What the lights' own light is drawn into: multisampled, as big as the window, with `lit` its colour.
+    pub target: wgpu::Target,
+    pub lit: gpu::Texture,
+    /// The sun's shadow map, where the sun is from the model, which of `lights` it is (`lights.len` for none),
+    /// and how big a pixel of the map is in the world.
     pub shadows: gpu::DepthMap,
-    /// How many of the map's pixels one of the picture's is.
-    pub stride: i32,
+    pub sun_view: Mat4,
+    pub texel: f32,
+    pub sun: u32,
+    pub shadowed: bool,
+    pub lights_on_gpu: gpu::Buffer<scene::Light>,
+    pub exposure: post::Exposure,
+    /// Whether the shadow map is drawn as a picture, `shadow_picture`, for a panel to show.
+    pub show_shadow_map: bool,
+    pub shadow_map_target: wgpu::Target,
 }
 
-@vertex
-fn across(c: Spot, u: &Preview) -> gpu::Vertex<Vec2> {
-    gpu::Vertex { position: vec4(c.position.x, c.position.y, 0.0, 1.0), passed: vec2(c.position.x * 0.5 + 0.5, 0.5 - c.position.y * 0.5) }
-}
-
-/// A pixel of the picture: the depth of the map's pixel it lands on, near the sun dark and far light, white
-/// where nothing was drawn.
-@fragment
-fn depth_shown(uv: Vec2, u: &Preview) -> Vec4 {
-    let x = (uv.x * PICTURE_SIZE as f32) as i32 * u.stride
-    let y = (uv.y * PICTURE_SIZE as f32) as i32 * u.stride
-    let depth = u.shadows.load(x, y, 0)
-    vec4(depth, depth, depth, 1.0)
-}
-
-/// What draws a model in real time.
-pub struct Renderer {
-    shadow: wgpu::Material<scene::Corner, Shadow>,
-    forward: wgpu::Material<scene::Corner, Forward>,
-    shadows: gpu::DepthMap,
-    /// What's drawn, as big as the window.
-    target: wgpu::Target,
-    lit: gpu::Texture,
-    metered: gpu::Image<Vec4>,
-    exposure: post::Exposure,
-    lights: gpu::Buffer<scene::Light>,
-    /// How long each stage takes on the GPU, and whether the sun cast a shadow this frame.
-    shadow_time: wgpu::Span,
-    forward_time: wgpu::Span,
-    meter_time: wgpu::Span,
-    shadowed: bool,
-    /// The shadow map drawn as a picture, once asked for (`draw_shadow_picture`).
-    picture: wgpu::Target,
-    picture_material: wgpu::Material<Spot, Preview>,
-    picture_mesh: wgpu::Mesh<Spot>,
-}
-
-impl Renderer {
-    /// A renderer that draws into a target the window's size, once `draw` has been called.
-    pub fn new(gpu: &mut wgpu::Gpu) -> Renderer {
+impl Frame {
+    /// A frame with nothing to draw: `set_model` says what, before the passes run.
+    pub fn new(gpu: &mut wgpu::Gpu) -> Frame {
         let target = gpu.target(gpu.width, gpu.height, 4, true)
         let lit = target.colour
-        Renderer {
-            shadow: wgpu::Material::depth(from_the_sun),
-            forward: wgpu::Material::new(place, shade),
-            shadows: gpu.depth_map(SHADOW_SIZE, SHADOW_SIZE, 1),
+        Frame {
+            model: mem::null(),
+            camera: scene::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
+            lights: List::empty(),
+            seconds: 0.0,
+            picks: [0; SLOTS],
+            view: SHOW_PICTURE,
+            ambient: 0.2,
+            surfaces: gpu.image(1, 1),
+            occlusion: gpu.image(1, 1),
+            indirect: gpu.image(1, 1),
+            picture: gpu.image(1, 1),
             target,
             lit,
-            metered: gpu.image(METERED_WIDTH, METERED_HEIGHT),
-            exposure: post::Exposure::new(gpu),
-            lights: gpu.buffer(MOST_LIGHTS),
-            shadow_time: wgpu::Span::new(gpu),
-            forward_time: wgpu::Span::new(gpu),
-            meter_time: wgpu::Span::new(gpu),
+            shadows: gpu.depth_map(SHADOW_SIZE, SHADOW_SIZE, 1),
+            sun_view: Mat4::identity(),
+            texel: 1.0,
+            sun: 0,
             shadowed: false,
-            picture: gpu.target(PICTURE_SIZE, PICTURE_SIZE, 1, false),
-            picture_material: wgpu::Material::new(across, depth_shown),
-            picture_mesh: gpu.mesh(&[Spot { position: vec2(-1.0, -1.0) }, Spot { position: vec2(1.0, -1.0) }, Spot { position: vec2(1.0, 1.0) }, Spot { position: vec2(-1.0, 1.0) }], &[0, 1, 2, 0, 2, 3]),
+            lights_on_gpu: gpu.buffer(MOST_LIGHTS),
+            exposure: post::Exposure::new(gpu),
+            show_shadow_map: false,
+            shadow_map_target: gpu.target(PICTURE_SIZE, PICTURE_SIZE, 1, false),
         }
     }
 
-    /// Draws `model` as `camera` sees it, lit by `lights`: the first sun among them casts a shadow.
-    /// What's drawn waits in the target for `show`.
-    pub fn draw(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, camera: scene::Camera, lights: &[scene::Light]) {
-        if self.target.width != gpu.width || self.target.height != gpu.height {
-            self.target = gpu.target(gpu.width, gpu.height, 4, true)
-            self.lit = self.target.colour
-        }
-        if lights.len > MOST_LIGHTS { @fail("too many lights") }
-        let count = lights.len
-        let mut sun = count as u32
-        let mut view = Mat4::identity()
-        let mut texel = 1.0
-        for i in 0..count {
-            let lamp = lights.get(i) else continue
-            if sun == count as u32 && lamp.kind == scene::DIRECTIONAL {
-                sun = i as u32
-                let (matrix, size) = sun_view(model.low, model.high, -lamp.direction)
-                view = matrix
-                texel = size
-            }
-        }
-        gpu.write(&mut self.lights, lights)
-        self.shadowed = sun < count as u32
-        if self.shadowed {
-            self.shadow_time.begin(gpu)
-            for mesh in &model.meshes {
-                self.shadow.draw_depth(gpu, &self.shadows, 0, mesh, Shadow { view })
-            }
-            self.shadow_time.end(gpu)
-        }
-        let aspect = gpu.width as f32 / gpu.height as f32
-        let seen = gbuffer::View { camera, aspect, jitter: vec2(0.0, 0.0) }
-        self.forward_time.begin(gpu)
-        for i in 0..model.meshes.len {
-            let mesh = model.meshes.get(i) else continue
-            let skin = model.skins.get(i) else continue
-            let uniforms = Forward {
-                draw: gbuffer::Draw::of(skin, seen),
-                materials: handle(&model.material_buffer),
-                lights: handle(&self.lights),
-                shadows: self.shadows,
-                sun_view: view,
-                texel,
-                count: count as u32,
-                sun,
-            }
-            self.forward.draw_target(gpu, &mut self.target, mesh, uniforms)
-        }
-        self.forward_time.end(gpu)
-        self.meter(gpu)
+    /// The slots, and what can be picked for each, in the order of the `OCCLUSION` and `INDIRECT`
+    /// numbers: what a panel offers.
+    pub fn slots() -> List<Slot> {
+        let mut slots: List<Slot> = List::empty()
+        let mut occlusion: List<string> = List::empty()
+        occlusion.push(string::from("material maps"))
+        slots.push(Slot { name: string::from("occlusion"), options: occlusion })
+        let mut indirect: List<string> = List::empty()
+        indirect.push(string::from("flat sky"))
+        slots.push(Slot { name: string::from("indirect"), options: indirect })
+        slots
     }
 
-    /// Measures the light for the exposure, from a small copy of the picture.
-    fn meter(&mut self, gpu: &mut wgpu::Gpu) {
-        self.meter_time.begin(gpu)
-        let lit = self.lit
-        gpu.fill(&mut self.metered, (p) => composed(lit.sample(vec2((p.x as f32 + 0.5) / METERED_WIDTH as f32, (p.y as f32 + 0.5) / METERED_HEIGHT as f32)) as Vec4))
-        self.exposure.adapt(gpu, &self.metered, gpu.frame_time())
-        self.meter_time.end(gpu)
+    /// Draws `model` from now on. It isn't kept: the frame refers to it, so it has to stay where it is until the
+    /// passes have run.
+    pub fn set_model(&mut self, model: &scene::Model) {
+        self.model = model as *scene::Model
     }
 
-    /// The picture of the shadow map, which `draw_shadow_picture` draws: for a panel to show.
-    pub fn shadow_picture(&self) -> gpu::Texture = self.picture.colour;
+    /// The picture of the shadow map, which is drawn while `show_shadow_map` is set.
+    pub fn shadow_picture(&self) -> gpu::Texture = self.shadow_map_target.colour;
 
-    /// Draws the shadow map as a picture, `PICTURE_SIZE` across: after `draw`, and only in a frame that shows it.
-    pub fn draw_shadow_picture(&mut self, gpu: &mut wgpu::Gpu) {
-        let shadows = self.shadows;
-        self.picture_material.draw_target(gpu, &mut self.picture, &self.picture_mesh, Preview { shadows, stride: shadows.width / PICTURE_SIZE })
-    }
-
-    /// How long each stage of the last frames took on the GPU, in milliseconds, as the GPU has said (a frame
-    /// or so behind): a row for each, for a panel to show.
-    pub fn rows(&mut self, gpu: &mut wgpu::Gpu) -> List<pipeline::Row> {
-        let mut rows: List<pipeline::Row> = List::empty()
-        rows.push(pipeline::Row { name: string::from("shadow"), enabled: true, ran: self.shadowed, ms: self.shadow_time.ms(gpu) })
-        rows.push(pipeline::Row { name: string::from("forward"), enabled: true, ran: true, ms: self.forward_time.ms(gpu) })
-        rows.push(pipeline::Row { name: string::from("expose"), enabled: true, ran: true, ms: self.meter_time.ms(gpu) })
-        rows
-    }
-
-    /// Shows what `draw` drew in the window: exposed, and with the film curve.
-    pub fn show(&mut self, gpu: &mut wgpu::Gpu) {
-        let lit = self.lit
-        let exposed = &self.exposure
-        gpu.fullscreen((frag) => post::finish(composed(lit.sample(frag.uv) as Vec4), &exposed.value))
+    /// The passes of a frame, in order.
+    pub fn passes(gpu: &mut wgpu::Gpu) -> pipeline::Pipeline<Frame> {
+        let mut passes: pipeline::Pipeline<Frame> = pipeline::Pipeline::new()
+        passes.add(Prepare {})
+        passes.add(ShadowMap::new(gpu))
+        passes.add(Raster::new())
+        passes.add(MaterialOcclusion::new())
+        passes.add(FlatSky::new())
+        passes.add(Direct::new(gpu))
+        passes.add(ShadowPicture::new(gpu))
+        passes.add(Combine::new())
+        passes.add(Expose::new(gpu))
+        passes.add(Display {})
+        passes
     }
 }
 
-/// Another name for `buffer`, for a draw's uniforms to hold: a buffer doesn't copy, and the
-/// renderer keeps its own.
-fn handle<T>(buffer: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: buffer.id, len: buffer.len };
+/// Which alternative of each slot is picked: for the passes' `runs`.
+impl Frame {
+    mod fn picked(&self, slot: usize, alternative: usize) -> bool {
+        let chosen = self.picks.get(slot) else return false
+        chosen == alternative
+    }
+}
+
+/// Sizes what's the window's size to it, takes the lights to the GPU, and finds the sun.
+mod struct Prepare {}
+
+impl pipeline::Pass<Frame> for Prepare {
+    fn name(&self) -> string = string::from("prepare")
+    fn runs(&self, frame: &Frame) -> bool = true
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        if frame.target.width != gpu.width || frame.target.height != gpu.height {
+            frame.target = gpu.target(gpu.width, gpu.height, 4, true)
+            frame.lit = frame.target.colour
+        }
+        gpu.fit(&mut frame.surfaces)
+        gpu.fit(&mut frame.occlusion)
+        gpu.fit(&mut frame.indirect)
+        gpu.fit(&mut frame.picture)
+        if frame.lights.len > MOST_LIGHTS { @fail("too many lights") }
+        gpu.write(&mut frame.lights_on_gpu, frame.lights.as_slice())
+        let count = frame.lights.len
+        frame.sun = count as u32
+        frame.shadowed = false
+        let model = frame.model.at(0)
+        for i in 0..count {
+            let lamp = frame.lights.get(i) else continue
+            if !frame.shadowed && lamp.kind == scene::DIRECTIONAL {
+                frame.sun = i as u32
+                frame.shadowed = true
+                let (matrix, size) = sun_view(model.low, model.high, -lamp.direction)
+                frame.sun_view = matrix
+                frame.texel = size
+            }
+        }
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
+}

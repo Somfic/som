@@ -854,3 +854,12 @@ they may come from that.
   slots and doesn't give the old one back.
 - The real-time renderer's shadow of a cutout (a leaf, a fence) is its whole quad: `Material::depth` has no fragment
   shader, so no mask is read. Alpha blending (Sibenik's coloured glass) isn't there either: it's drawn opaque.
+- **Making a struct an `any` laid it out without making the copies of the generic structs in its fields**
+  (`no copy of struct … for type arguments [Array …]`): the second pass holding a `wgpu::Material` put in a
+  `pipeline::Pipeline` panicked, the first not, as nothing had asked for the copy yet. `any_inline` now makes the
+  copies through every field (`make_structs_through`). No corpus case: it needs two instances of a struct that
+  holds a struct that holds a generic one, which only `libs/wgpu` has; `som check libs/realtime` covers it.
+- A struct that holds a `&T` and is made by a function that takes `&mut Gpu` as well keeps the `Gpu`
+  borrowed for as long as it lives (the result seems to borrow from every reference argument): `realtime::Frame`
+  holds its model as a `*Model` instead, set by `set_model`.
+- `string` and `List<T>` have no `clone`; `"{s}"` copies a string and a loop a list.

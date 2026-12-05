@@ -17,11 +17,43 @@ times its occlusion. Everything below replaces or adds to that ambient, and the 
   baked from it, is, and each step is judged against it.
 - **Light is HDR** (`RGBA16Float`, exposure and a film curve after), so an environment can be well over 1.
 
+## How it is built: passes, and slots to plug techniques into
+
+Every step below is a `pipeline::Pass` over a shared `realtime::Frame`, and where there is more than one way
+to do a step, the ways are **alternatives in a slot**, one of them picked at run time. Nothing is wired to a
+particular technique; a technique is wired to a *contract*, the image or texture it makes.
+
+| Slot | Contract: what the pass makes | Alternatives (planned) |
+|---|---|---|
+| shadows | a `DepthMap` the sun's light is compared with | one map (done), cascades |
+| G-buffer | `Image<Surface>`: what each pixel sees | the rasteriser (done) |
+| occlusion | `Image<f32>`: how much of the sky each pixel keeps, 0 to 1 | none, material maps only, GTAO, ray-traced |
+| indirect | `Image<Vec4>`: the light each pixel gets from everywhere else, already times what the surface keeps of it (matte and shine) | flat sky (the old ambient), IBL, baked probes, dynamic probes, lightmaps, reflective shadow maps |
+| reflections | `Image<Vec4>`, added to the indirect shine | none, reflection probes, SSR |
+| direct | a `Target`: the lights' own light, shadowed, and what the surface gives out | forward (done) |
+| combine | `Image<Vec4>` the exposure and the display read: direct + indirect, over the sky | one |
+
+What this buys:
+
+- **Plug and play.** The indirect and occlusion passes read the G-buffer and write an image, as the path tracer's
+  kernels do; a new technique is one more alternative in its slot, and the forward shader never changes (which
+  also keeps it under the 20 things a shader can bind).
+- **Comparison.** Each slot's image is a debug map (`libs/debug`), so what a technique made can be looked at
+  alone; the panel has a select for each slot; and each pass reports its GPU time, so two alternatives are
+  compared in milliseconds as well as by eye. A split view (alternative A on the left, B on the right) and a
+  difference from the path tracer's picture are planned once there are two alternatives in a slot.
+- **The cost** is the G-buffer pass in real time (about 2 ms on Sponza at 1280 by 720 with the whole model
+  drawn twice), the price of techniques that don't care how the lights are drawn. A depth prepass for the
+  forward pass to reuse is the first thing to look at if it matters.
+
+A technique that has to be inside the forward shader (it wouldn't fit the contracts) is the exception, and is
+said so here.
+
 ## The techniques, in the order they're done
 
 | # | Technique | What it gives | Needs | Status |
 |---|---|---|---|---|
-| 1 | Image-based lighting | Sky light on diffuse and shine, from an environment | a cube with mips (have), an HDR loader for real skies (not yet) | |
+| 1 | Image-based lighting (indirect) | Sky light on diffuse and shine, from an environment | a cube with mips (have), an HDR loader for real skies (not yet) | |
 | 2 | Ambient occlusion | Corners dark; reflections not glowing in them | a depth and normal prepass, or ray queries | |
 | 3 | Baked light probes | Bounce light, from the path tracer, for static scenes | probe grid, a bake pass, SH or octahedral storage | |
 | 4 | Dynamic probes (DDGI) | The same, updated each frame | ray queries; the baked grid as the fallback | |
@@ -104,4 +136,8 @@ spheres, so what the light is made of can be seen.
 
 ## Done so far
 
-*Nothing beyond the flat sky ambient; this table is where each step is recorded as it lands.*
+- The passes and slots (above): `realtime::Frame` and its passes (prepare, shadow, raster, occlusion, indirect,
+  direct, combine, expose, display), a select for each slot and the passes' times in the sponza panel, `SHOW_INDIRECT`
+  and `SHOW_OCCLUSION` as maps. Alternatives so far: occlusion from the material maps, indirect from a flat sky.
+- `pbr::Brdf::environment`: what a surface does to light from everywhere (the split sum, Karis' fit, energy
+  compensated, with a clear coat), tested as a furnace. The first thing the IBL alternative is made of.

@@ -1,0 +1,67 @@
+// The slots that work out the light from everywhere else, from the G-buffer: the share of the sky each
+// pixel keeps, and what it gets. Each alternative here makes what the others make (`frame.occlusion`,
+// `frame.indirect`), so any can be picked for the slot.
+
+/// How much of the sky `g` keeps, as the model's own occlusion picture says: in `x`, and 1 where nothing is drawn.
+fn material_occlusion(g: gbuffer::Surface) -> Vec4 {
+    let kept = if g.part == 0 { 1.0 } else { g.occlusion() }
+    vec4(kept, kept, kept, 1.0)
+}
+
+/// Occlusion, from the model's occlusion pictures alone.
+mod struct MaterialOcclusion {
+    kernel: wgpu::Kernel<Vec4>,
+}
+
+impl pipeline::Pass<Frame> for MaterialOcclusion {
+    fn name(&self) -> string = string::from("occlusion: material maps")
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(OCCLUSION, OCCLUSION_MATERIAL)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let surfaces = &frame.surfaces
+        self.kernel.fill(gpu, &mut frame.occlusion, (p) => material_occlusion(surfaces.get(p)))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}
+
+/// The sky for a surface that faces `n`: up is the sky's colour, down the ground's.
+fn hemisphere(n: Vec3) -> Color<Linear> {
+    let up = n.y * 0.5 + 0.5
+    GROUND + (SKY - GROUND) * up
+}
+
+/// The light `g` gets from a sky that's a flat gradient, `scale` of it, where it keeps what `kept` says of
+/// the sky, seen from `eye`: the surface's colour times the sky it faces.
+fn flat_sky(g: gbuffer::Surface, kept: Vec4, eye: Vec3, scale: f32) -> Vec4 {
+    if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+    let away = g.position - eye
+    let mut shading = g.shading_normal()
+    if g.normal().dot(away) > 0.0 { shading = -shading }
+    let light = g.reflectance() * hemisphere(shading) * (scale * kept.x)
+    vec4(light.r, light.g, light.b, 0.0)
+}
+
+/// Indirect light from a flat gradient sky: what the real-time renderer began with, as the cheapest there is.
+mod struct FlatSky {
+    kernel: wgpu::Kernel<Vec4>,
+}
+
+impl pipeline::Pass<Frame> for FlatSky {
+    fn name(&self) -> string = string::from("indirect: flat sky")
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(INDIRECT, INDIRECT_FLAT)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let surfaces = &frame.surfaces
+        let occlusion = &frame.occlusion
+        let eye = frame.camera.eye
+        let scale = frame.ambient
+        self.kernel.fill(gpu, &mut frame.indirect, (p) => flat_sky(surfaces.get(p), occlusion.get(p), eye, scale))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}
+
+impl MaterialOcclusion {
+    mod fn new() -> MaterialOcclusion = MaterialOcclusion { kernel: wgpu::Kernel::empty() };
+}
+
+impl FlatSky {
+    mod fn new() -> FlatSky = FlatSky { kernel: wgpu::Kernel::empty() };
+}
