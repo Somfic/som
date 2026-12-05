@@ -251,6 +251,13 @@ Three of the steps the literature suggests for a GPU's walk, each kept:
 
 The M1 already joins neighbouring loads by itself; the RTX doesn't.
 
+**Triangles in their leaves' order.** Beside `order`, each mesh's triangles are laid out
+again as its tree's leaves have them, each with which triangle it is (48 bytes, three
+16-byte loads), so a leaf's triangles are read one after another, with no read of `order`
+first to find each. The walk hands its `meet` the place, not the item; the scene's own walk
+still reads `order` for the placed mesh. The triangles as they were stay, for ray queries.
+Mac 65.5 → 62.0 ms a frame; RTX shading 2.28 → 2.14 ms; ray queries unchanged (0.24 ms).
+
 Ray queries on the Mac (Metal) work through our wgpu-native fork, once wgpu-hal makes every
 bottom level structure resident (`useResource`) where a bind group holds a top level one:
 Sponza in 34.3 ms a frame, against 67 walking the trees, 14,393 of 14,400 pixels agreeing

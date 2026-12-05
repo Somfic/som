@@ -1248,6 +1248,7 @@ impl Gpu {
             order: self.upload(packed.order.as_slice()),
             placed: self.upload(packed.placed.as_slice()),
             triangles: self.upload(packed.triangles.as_slice()),
+            leaves: self.upload(packed.leaves.as_slice()),
             parts: self.upload(packed.parts.as_slice()),
             accelerated: gpu::Accelerated { id: 0 },
         };
@@ -1280,6 +1281,7 @@ impl Gpu {
         self.write_growing(&mut traced.order, packed.order.as_slice());
         self.write_growing(&mut traced.placed, packed.placed.as_slice());
         self.write_growing(&mut traced.triangles, packed.triangles.as_slice());
+        self.write_growing(&mut traced.leaves, packed.leaves.as_slice());
         self.write_growing(&mut traced.parts, packed.parts.as_slice());
         if traced.accelerated.id != 0 {
             self.build_meshes(traced, scene);

@@ -487,13 +487,19 @@ impl Tree {
     /// and how far the nearest hit so far is, if it's nearer than that.
     pub fn walk<F: fn(u32, f32) -> Hit?>(&self, ray: Ray, meet: F) -> Hit? {
         let deep: Stack<DEPTH> = Stack {};
-        walk(self, 0, ray, deep, (tree, item, far) => meet(item, far))
+        walk(self, 0, ray, deep, (tree, i, far) => {
+            let item = tree.item(i) else return none;
+            meet(item, far)
+        })
     }
 
     /// Whether `ray` meets any item at all: `meets` says whether it meets an item.
     pub fn any<F: fn(u32) -> bool>(&self, ray: Ray, meets: F) -> bool {
         let deep: Stack<DEPTH> = Stack {};
-        any(self, 0, ray, deep, (tree, item) => meets(item))
+        any(self, 0, ray, deep, (tree, i) => {
+            let item = tree.item(i) else return false;
+            meets(item)
+        })
     }
 }
 
@@ -518,8 +524,8 @@ impl Nodes for Tree {
 }
 
 /// The nearest item `ray` meets in the tree whose box around everything is node `root`. `meet`
-/// says where along the ray an item is met, given the tree, the item and how far the nearest
-/// hit so far is, if it's nearer than that: the tree is passed, not captured, as a shader
+/// says where along the ray an item is met, given the tree, the item's place in its order
+/// (`tree.item(i)` is the item) and how far the nearest hit so far is, if it's nearer than that: the tree is passed, not captured, as a shader
 /// can't keep a reference to a buffer. Goes into the nearer of each two boxes first, and skips
 /// any box further than the nearest hit.
 pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?, N: usize>(tree: &S, root: u32, ray: Ray, size: Stack<N>, meet: F) -> Hit? {
@@ -540,8 +546,7 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?, N: usize>(tree: &S, root: u32
     loop {
         if node.is_leaf {
             for i in node.start..node.start + node.count {
-                let item = tree.item(i) else break;
-                let hit = meet(tree, item, far);
+                let hit = meet(tree, i, far);
                 if hit {
                     far = hit.t;
                     best = hit;
@@ -602,7 +607,7 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?, N: usize>(tree: &S, root: u32
 }
 
 /// Whether `ray` meets any item at all in the tree whose box around everything is node `root`:
-/// `meets` says whether it meets an item, given the tree and the item. Stops at the first it
+/// `meets` says whether it meets an item, given the tree and the item's place in its order. Stops at the first it
 /// meets, so it's cheaper than `walk`: for a shadow, whether anything's in the way.
 pub fn any<S: Nodes, F: fn(&S, u32) -> bool, N: usize>(tree: &S, root: u32, ray: Ray, size: Stack<N>, meets: F) -> bool {
     let inverse = inverse(ray.dir);
@@ -618,8 +623,7 @@ pub fn any<S: Nodes, F: fn(&S, u32) -> bool, N: usize>(tree: &S, root: u32, ray:
     loop {
         if node.is_leaf {
             for i in node.start..node.start + node.count {
-                let item = tree.item(i) else break;
-                if meets(tree, item) { return true; }
+                if meets(tree, i) { return true; }
             }
         } else {
             let first = node.start;
@@ -1013,20 +1017,26 @@ impl Scene {
     fn laid_out(&self, room: Room) -> Packed {
         let room = Room { nodes: room.nodes.max(1), order: room.order.max(1), placed: room.placed.max(1) };
         let top = .top_in(room);
-        let mut packed = Packed { nodes: top.nodes, order: top.order, placed: top.placed, triangles: List::empty(), parts: top.parts };
+        let mut packed = Packed { nodes: top.nodes, order: top.order, placed: top.placed, triangles: List::empty(), leaves: List::empty(), parts: top.parts };
         // Room that nothing reaches.
         while packed.nodes.len < room.nodes { packed.nodes.push(Node { low: vec3(FAR), start: 0, high: vec3(-FAR), count: 0 }); }
         while packed.order.len < room.order { packed.order.push(0); }
+        let nothing = Leaf::of(Triangle { a: vec3(0.0), b: vec3(0.0), c: vec3(0.0) }, 0);
+        while packed.leaves.len < packed.order.len { packed.leaves.push(nothing); }
         while packed.placed.len < room.placed { packed.placed.push(Instance { inverse: Mat4::zero(), root: 0, first: 0, tag: 0, merged: 0 }); }
+        let mut firsts: List<u32> = List::with_capacity(.meshes.len);
         for mesh in &.meshes {
-            packed.add_tree(&mesh.tree);
+            let first = packed.triangles.len as u32;
+            firsts.push(first);
             for t in 0..mesh.triangles {
                 let corners = mesh.corners(t as u32) else { packed.triangles.push(Triangle { a: vec3(0.0), b: vec3(0.0), c: vec3(0.0) }); continue };
                 packed.triangles.push(Triangle { a: corners[0], b: corners[1], c: corners[2] });
             }
+            packed.add_tree(&mesh.tree, first);
         }
         // The meshes merged: their tree, over the triangles already laid out, and whose each is.
-        packed.add_tree(&.merged.tree);
+        let merged_first = *(firsts.get(.merged.first as usize) else &0);
+        packed.add_tree(&.merged.tree, merged_first);
         for k in &.merged.owners { packed.parts.push(k); }
         // A buffer can't be empty: one that nothing reaches.
         if packed.triangles.is_empty { packed.triangles.push(Triangle { a: vec3(0.0), b: vec3(0.0), c: vec3(0.0) }); }
@@ -1069,6 +1079,23 @@ pub struct Triangle {
 
 impl Copy for Triangle {}
 
+/// A triangle where a mesh's tree has it, in its leaves' order: its corners, and which of the
+/// mesh's triangles it is. 48 bytes, read 16 at a time.
+pub struct Leaf {
+    pub a: Vec3,
+    pub triangle: u32,
+    pub b: Vec3,
+    spare: u32,
+    pub c: Vec3,
+    unused: u32,
+}
+
+impl Copy for Leaf {}
+
+impl Leaf {
+    fn of(corners: Triangle, triangle: u32) -> Leaf = Leaf { a: corners.a, triangle, b: corners.b, spare: 0, c: corners.c, unused: 0 };
+}
+
 /// A mesh placed in a scene, as the GPU has it.
 pub struct Instance {
     /// From the world into the mesh's own space.
@@ -1094,14 +1121,18 @@ pub struct Packed {
     pub order: List<u32>,
     pub placed: List<Instance>,
     pub triangles: List<Triangle>,
+    /// Beside each of `order`'s items, the triangle it is when it's a mesh's: what a mesh's
+    /// walk reads, one after another, as its leaves have them.
+    pub leaves: List<Leaf>,
     /// For each mesh merged, which of the placed it is, then for each of their triangles,
     /// which of them has it (`Scene::merged`).
     pub parts: List<u32>,
 }
 
 impl Packed {
-    /// Adds `tree`'s nodes and order after those there, its places in each node moved to match.
-    fn add_tree(&mut self, tree: &Tree) {
+    /// Adds `tree`'s nodes and order after those there, its places in each node moved to match,
+    /// and beside its order the triangles, which start at `first` among those laid out.
+    fn add_tree(&mut self, tree: &Tree, first: u32) {
         let root = .nodes.len as u32;
         let from = .order.len as u32;
         for node in &tree.nodes {
@@ -1109,7 +1140,11 @@ impl Packed {
             moved.start += if node.is_leaf { from } else { root };
             .nodes.push(moved);
         }
-        for item in &tree.order { .order.push(item); }
+        for item in &tree.order {
+            .order.push(item);
+            let corners = *(.triangles.get((first + item) as usize) else &Triangle { a: vec3(0.0), b: vec3(0.0), c: vec3(0.0) });
+            .leaves.push(Leaf::of(corners, item));
+        }
     }
 
     /// The nearest triangle `ray` meets, if any.
@@ -1128,6 +1163,7 @@ pub struct Traced {
     pub order: gpu::Buffer<u32>,
     pub placed: gpu::Buffer<Instance>,
     pub triangles: gpu::Buffer<Triangle>,
+    pub leaves: gpu::Buffer<Leaf>,
     pub parts: gpu::Buffer<u32>,
     pub accelerated: gpu::Accelerated,
 }
@@ -1194,6 +1230,7 @@ impl Traced {
 pub trait Layout: Nodes {
     pub fn instance(&self, i: u32) -> Instance?;
     pub fn triangle(&self, i: u32) -> Triangle?;
+    pub fn leaf(&self, i: u32) -> Leaf?;
     pub fn part(&self, i: u32) -> u32?;
 }
 
@@ -1220,6 +1257,11 @@ impl Layout for Packed {
         *triangle
     }
 
+    fn leaf(&self, i: u32) -> Leaf? {
+        let leaf = .leaves.get(i as usize) else return none;
+        *leaf
+    }
+
     fn part(&self, i: u32) -> u32? {
         let part = .parts.get(i as usize) else return none;
         *part
@@ -1236,6 +1278,7 @@ impl Nodes for Traced {
 impl Layout for Traced {
     fn instance(&self, i: u32) -> Instance? = .placed.clamped(i as usize);
     fn triangle(&self, i: u32) -> Triangle? = .triangles.clamped(i as usize);
+    fn leaf(&self, i: u32) -> Leaf? = .leaves.clamped(i as usize);
     fn part(&self, i: u32) -> u32? = .parts.clamped(i as usize);
 }
 
@@ -1243,15 +1286,16 @@ impl Layout for Traced {
 /// meshes it goes near, and each one's tree, in its own space, the triangles.
 fn trace<S: Layout>(scene: &S, ray: Ray) -> Hit? {
     let shallow: Stack<SCENE_DEPTH> = Stack {};
-    walk(scene, 0, ray, shallow, (scene, p, far) => {
+    walk(scene, 0, ray, shallow, (scene, i, far) => {
+        let p = scene.item(i) else return none;
         let instance = scene.instance(p) else return none;
         let mut local = ray.moved(instance.inverse);
         local.far = far;
         let deep: Stack<DEPTH> = Stack {};
-        let hit = walk(scene, instance.root, local, deep, (scene, t, far) => {
-            let corners = scene.triangle(instance.first + t) else return none;
-            let hit = triangle(local, corners.a, corners.b, corners.c, far) else return none;
-            Hit { t: hit.t, placed: 0, tag: 0, triangle: t, weights: hit.weights, front: hit.front, normal: hit.normal }
+        let hit = walk(scene, instance.root, local, deep, (scene, i, far) => {
+            let leaf = scene.leaf(i) else return none;
+            let hit = triangle(local, leaf.a, leaf.b, leaf.c, far) else return none;
+            Hit { t: hit.t, placed: 0, tag: 0, triangle: leaf.triangle, weights: hit.weights, front: hit.front, normal: hit.normal }
         }) else return none;
         let normal = into_world(instance.inverse, hit.normal);
         if instance.merged == 0 {
@@ -1268,13 +1312,14 @@ fn trace<S: Layout>(scene: &S, ray: Ray) -> Hit? {
 /// Whether `ray` meets any triangle at all in a laid out scene.
 fn blocked<S: Layout>(scene: &S, ray: Ray) -> bool {
     let shallow: Stack<SCENE_DEPTH> = Stack {};
-    any(scene, 0, ray, shallow, (scene, p) => {
+    any(scene, 0, ray, shallow, (scene, i) => {
+        let p = scene.item(i) else return false;
         let instance = scene.instance(p) else return false;
         let local = ray.moved(instance.inverse);
         let deep: Stack<DEPTH> = Stack {};
-        any(scene, instance.root, local, deep, (scene, t) => {
-            let corners = scene.triangle(instance.first + t) else return false;
-            triangle(local, corners.a, corners.b, corners.c, local.far) != none
+        any(scene, instance.root, local, deep, (scene, i) => {
+            let leaf = scene.leaf(i) else return false;
+            triangle(local, leaf.a, leaf.b, leaf.c, local.far) != none
         })
     })
 }
