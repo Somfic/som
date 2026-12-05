@@ -59,7 +59,8 @@ use som::gpu::ray;
 
 //! A window to draw to and a GPU to work things out on: SDL3 for the window and its input,
 //! wgpu (wgpu-native) for the GPU, both imported from their headers (`brew install
-//! wgpu-native sdl3`). Built for the web, the browser's WebGPU draws to a canvas on the page,
+//! wgpu-native sdl3`, or for ray queries `somfic/tap/wgpu-native-ray-tracing` in place of
+//! `wgpu-native`; the flake builds the same fork). Built for the web, the browser's WebGPU draws to a canvas on the page,
 //! where a browser that has WebGPU and can pause WebAssembly (JSPI) runs it. Shaders and
 //! kernels are som closures, compiled to WGSL while compiling (`gpu::shader`, `gpu::kernel`)
 //! and loaded the first time they run.

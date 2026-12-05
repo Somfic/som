@@ -71,9 +71,9 @@ branch `ray-tracing`). `SOM_RAY_QUERIES=0` turns it off for comparison. RTX 5070
 | Sponza      | 6.48 ms           | 3.65 ms     |
 
 The GPU's picture still matches the CPU's: 14,396 of 14,400 pixels on both scenes. Which side
-was hit matches as well, on all 1,113 back-side hits in `raytrace`. The Mac stays on the walk:
-wgpu has no ray queries on Metal, and Homebrew's wgpu-native lacks the functions, which link
-`@weak`.
+was hit matches as well, on all 1,113 back-side hits in `raytrace`. On the Mac, Homebrew's
+own wgpu-native lacks the functions, which link `@weak`, so it walks the trees; the fork comes
+as `brew install somfic/tap/wgpu-native-ray-tracing`.
 
 ## Timing the GPU, not the frame (2026-12-05)
 
@@ -261,8 +261,8 @@ Mac 65.5 → 62.0 ms a frame; RTX shading 2.28 → 2.14 ms; ray queries unchange
 Ray queries on the Mac (Metal) work through our wgpu-native fork, once wgpu-hal makes every
 bottom level structure resident (`useResource`) where a bind group holds a top level one:
 Sponza in 34.3 ms a frame, against 67 walking the trees, 14,393 of 14,400 pixels agreeing
-with the CPU. Homebrew's wgpu-native doesn't have the fork's BLAS functions, so it isn't
-used by default yet.
+with the CPU. The fix is the fork's commit 1f4b2a2 (a vendored wgpu-hal), which the flake
+pins and `somfic/tap/wgpu-native-ray-tracing` builds.
 
 ## Tried and dropped
 

@@ -21,15 +21,21 @@
         };
 
         # wgpu-native with ray tracing acceleration structures in its C API, which no release
-        # has yet: Somfic/wgpu-native's `ray-tracing` branch, v29.0.1.1 and one commit. Its
-        # Cargo.lock is the release's, so nixpkgs' vendored crates still fit.
+        # has yet: Somfic/wgpu-native's `ray-tracing` branch, v29.0.1.1 and three commits, the
+        # last a vendored wgpu-hal making Metal's acceleration structures resident. Its crates
+        # are vendored from its own Cargo.lock, which the vendored wgpu-hal changes.
+        wgpu-native-src = pkgs.fetchFromGitHub {
+          owner = "Somfic";
+          repo = "wgpu-native";
+          rev = "1f4b2a223a1ca0b45f444ac491823bae6e53aa0a";
+          fetchSubmodules = true;
+          hash = "sha256-pjYF/v9jyKS64eTUL7YPTvvGYZBj+u/vcXmr/qU9I7s=";
+        };
         wgpu-native = pkgs.wgpu-native.overrideAttrs (_: {
-          src = pkgs.fetchFromGitHub {
-            owner = "Somfic";
-            repo = "wgpu-native";
-            rev = "16b370047e3237a0eac1ac73340aae980930db3c";
-            fetchSubmodules = true;
-            hash = "sha256-DPHTpbcv0fjSbBiL9cXBlWm+gYZR3JZHZ0ImhShkdFU=";
+          src = wgpu-native-src;
+          cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
+            src = wgpu-native-src;
+            hash = "sha256-EqCfKYOPPPlxO6SxDswmlY6T1+D3kppL/y1vWIdDpKQ=";
           };
         });
       in {

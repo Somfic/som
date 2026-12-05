@@ -365,7 +365,9 @@ It's a folder, `libs/wgpu` in the som repository, and a program says where it is
 `use wgpu` anywhere in the program. A library is a folder of `.som` files, as a program's own
 module is.
 
-`wgpu::Gpu::open(title, width, height)` opens a window (`brew install wgpu-native sdl3`) and
+`wgpu::Gpu::open(title, width, height)` opens a window (`brew install wgpu-native sdl3`;
+for hardware ray queries `brew install somfic/tap/wgpu-native-ray-tracing` in place of
+`wgpu-native`, the fork the flake builds too) and
 the GPU. Each frame is `gpu.frame()` (false once it's closed, or Escape is pressed), drawing,
 then `gpu.present()`. Also:
 
