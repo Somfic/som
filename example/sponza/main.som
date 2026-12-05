@@ -595,7 +595,7 @@ fn main() {
     // What each frame's passes share. The scenes loaded are kept in it, as many as have been
     // asked for, each at a place among them (`places`: -1 for one that hasn't been loaded).
     let mut frame = pathtracer::Frame::new(&mut gpu, model, first.camera, first.sun, first.bias)
-    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, sky_kind: scene::GRADIENT, hour: 12.0, times: [0.0; TIMES] }
+    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, sky_kind: scene::ATMOSPHERE, hour: 12.0, times: [0.0; TIMES] }
     let mut places: List<i32> = List::empty()
     for _ in 0..all.len { places.push(-1) }
     place(&mut places, 0, 0)
@@ -624,7 +624,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_SPIN=3` turns the camera by itself, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_INDIRECT=1` and `SOM_OCCLUSION=2` pick the second way of lighting from everywhere else and the third of measuring
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_SPIN=3` turns the camera by itself, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_INDIRECT=1` and `SOM_OCCLUSION=2` and `SOM_DIRECT=1` pick the second way of lighting from everywhere else and the third of measuring
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
@@ -654,6 +654,11 @@ fn main() {
     if occlusion_text {
         let n: i32? = i32::parse(occlusion_text)
         if n && n >= 0 { rt_frame.picks[realtime::OCCLUSION] = n as usize }
+    }
+    let direct_text: string? = io::get_env("SOM_DIRECT")
+    if direct_text {
+        let n: i32? = i32::parse(direct_text)
+        if n && n >= 0 { rt_frame.picks[realtime::DIRECT] = n as usize }
     }
     let indirect_text: string? = io::get_env("SOM_INDIRECT")
     if indirect_text {

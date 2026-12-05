@@ -17,7 +17,7 @@ impl pipeline::Pass<Frame> for Combine {
     fn name(&self) -> string = string::from("combine")
     fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        let lit = frame.lit
+        let direct = &frame.direct
         let indirect = &frame.indirect
         let across = frame.picture.width as f32
         let down = frame.picture.height as f32
@@ -25,7 +25,7 @@ impl pipeline::Pass<Frame> for Combine {
         let sky = frame.sky
         self.kernel.fill(gpu, &mut frame.picture, (p) => {
             let looking = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
-            let drawn = composed(lit.sample(vec2((p.x as f32 + 0.5) / across, (p.y as f32 + 0.5) / down)) as Vec4, looking, &sky)
+            let drawn = composed(direct.get(p), looking, &sky)
             let more = indirect.get(p)
             vec4(drawn.x + more.x, drawn.y + more.y, drawn.z + more.z, 1.0)
         })

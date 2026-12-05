@@ -72,43 +72,47 @@ impl pipeline::Pass<Frame> for Raster {
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = gpu.draw_ms(&frame.surfaces) + gpu.pack_ms(&frame.surfaces)
 }
 
-/// What a draw is told: what the model's material is and how the camera sees it, the lights, and
-/// the sun's shadow.
+/// What lights a surface besides the lights themselves: the shadow maps (the sun's and the point and spot lights'), where the sun
+/// is and how big a pixel of its map is in the world, and how many lights there are and which of them is the sun (`count` for none).
+/// What the forward pass and the deferred pass are both told, so they light a surface the same way.
+pub struct Lighting {
+    pub shadows: gpu::DepthMap,
+    pub local: gpu::DepthMap,
+    pub sun_view: Mat4,
+    pub texel: f32,
+    pub count: u32,
+    pub sun: u32,
+}
+
+impl Copy for Lighting {}
+
+/// What a draw is told: what the model's material is and how the camera sees it, the lights, and their shadows.
 struct Forward {
     pub draw: gbuffer::Draw,
     pub materials: gpu::Buffer<scene::Material>,
     pub lights: gpu::Buffer<Caster>,
-    pub shadows: gpu::DepthMap,
-    /// The shadows of the point and spot lights.
-    pub local: gpu::DepthMap,
-    /// A point of the world to the sun's clip space, and how big a pixel of its map is in the world.
-    pub sun_view: Mat4,
-    pub texel: f32,
-    /// How many `lights` there are, and which of them the shadow map is the sun's: `count` for none.
-    pub count: u32,
-    pub sun: u32,
+    pub lighting: Lighting,
 }
 
 @vertex
 fn place(c: scene::Corner, u: &Forward) -> gpu::Vertex<gbuffer::Passed> = gbuffer::project(c, &u.draw);
 
 /// How much of the sun reaches `point`, 0 to 1, from the shadow map.
-fn unshadowed(u: &Forward, point: Vec3, normal: Vec3) -> f32 {
-    let moved = point + normal * (u.texel * NORMAL_OFFSET)
-    let clip = u.sun_view * vec4(moved.x, moved.y, moved.z, 1.0)
+fn unshadowed(l: &Lighting, point: Vec3, normal: Vec3) -> f32 {
+    let moved = point + normal * (l.texel * NORMAL_OFFSET)
+    let clip = l.sun_view * vec4(moved.x, moved.y, moved.z, 1.0)
     let uv = vec2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
     // Looked up wherever the pixel is, so every pixel of a triangle takes part; past the map's
     // edge nothing's been drawn, so nothing's in the way.
-    let seen = u.shadows.compare(uv, 0, clip.z - DEPTH_BIAS)
+    let seen = l.shadows.compare(uv, 0, clip.z - DEPTH_BIAS)
     if uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || clip.z > 1.0 { return 1.0 }
     seen
 }
 
-/// Each pixel of a triangle, lit by the lights: their own light, and what the surface gives out.
-@fragment
-fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
-    let g = gbuffer::surface(p, &u.draw)
-    let eye = u.draw.view.camera.eye
+/// The light of the lights themselves on the surface `g`, seen from `eye`, and what it gives out: each light's share of it, as
+/// the surface's material turns it, less what its shadow takes. Anywhere in a shader or kernel: it's all both of the ways to
+/// light a surface have in common.
+fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<Caster>, lighting: &Lighting) -> Color<Linear> {
     let away = g.position - eye
     let mut normal = g.normal().normalized
     let mut shading = g.shading_normal()
@@ -117,13 +121,13 @@ fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
         shading = -shading
     }
     let to_eye = -away.normalized
-    let mut brdf = pbr::Brdf::new(g.params(u.materials.clamped((g.part - 1) as usize).params))
+    let mut brdf = pbr::Brdf::new(g.params(materials.clamped((g.part - 1) as usize).params))
     if g.anisotropy_amount() > 0.0 { brdf = brdf.with_tangent(g.anisotropy_direction()) }
     // Every pixel takes the lookup, though only the sun's pixels use it.
-    let sun_light = unshadowed(u, g.position, normal)
+    let sun_light = unshadowed(lighting, g.position, normal)
     let mut light = g.glow()
-    for i in 0..u.count {
-        let caster = u.lights.clamped(i as usize)
+    for i in 0..lighting.count {
+        let caster = lights.clamped(i as usize)
         let lamp = caster.light
         let mut l = -lamp.direction
         let mut reach = 1.0
@@ -132,12 +136,21 @@ fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
             let far = to.length
             l = to / far.max(0.0001)
             reach = lamp.reach(far, l)
-            if caster.layer >= 0 { reach = reach * local_visible(&u.local, caster, g.position, normal) }
+            if caster.layer >= 0 { reach = reach * local_visible(&lighting.local, caster, g.position, normal) }
         }
-        if i == u.sun { reach = reach * sun_light }
+        if i == lighting.sun { reach = reach * sun_light }
         let lit = brdf.lit_by(shading, to_eye, l).total()
         light += lit * (lamp.color * (lamp.intensity * reach))
     }
+    light
+}
+
+/// Each pixel of a triangle, lit by the lights: their own light, and what the surface gives out.
+@fragment
+fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
+    let g = gbuffer::surface(p, &u.draw)
+    let eye = u.draw.view.camera.eye
+    let light = lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting)
     // Premultiplied: where nothing is drawn the target is clear, and the sky is put behind.
     vec4(light.r, light.g, light.b, 1.0)
 }
@@ -146,20 +159,38 @@ fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
 /// frame keeps its own.
 mod fn handle<T>(buffer: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: buffer.id, len: buffer.len };
 
-/// Draws the model into the target, lit by the lights and nothing else.
-mod struct Direct {
+/// The lights' shadow maps and where the sun is, as `frame` has them.
+fn lighting_of(frame: &Frame) -> Lighting {
+    Lighting { shadows: frame.shadows, local: frame.local, sun_view: frame.sun_view, texel: frame.texel, count: frame.lights.len as u32, sun: frame.sun }
+}
+
+/// Direct light by drawing the model: each triangle's pixels lit as they're drawn, into a target with 4 samples a pixel, which is
+/// then resolved into `frame.direct`. Smooth edges, at the price of drawing the model a second time.
+mod struct ForwardDirect {
     material: wgpu::Material<scene::Corner, Forward>,
     time: wgpu::Span,
+    target: wgpu::Target,
+    resolve: wgpu::Kernel<Vec4>,
 }
 
-impl Direct {
-    mod fn new(gpu: &wgpu::Gpu) -> Direct = Direct { material: wgpu::Material::new(place, shade), time: wgpu::Span::new(gpu) };
+impl ForwardDirect {
+    mod fn new(gpu: &mut wgpu::Gpu) -> ForwardDirect {
+        ForwardDirect {
+            material: wgpu::Material::new(place, shade),
+            time: wgpu::Span::new(gpu),
+            target: gpu.target(gpu.width, gpu.height, 4, true),
+            resolve: wgpu::Kernel::empty(),
+        }
+    }
 }
 
-impl pipeline::Pass<Frame> for Direct {
-    fn name(&self) -> string = string::from("direct")
-    fn runs(&self, frame: &Frame) -> bool = true
+impl pipeline::Pass<Frame> for ForwardDirect {
+    fn name(&self) -> string = string::from("direct: forward")
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(DIRECT, DIRECT_FORWARD)
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        if self.target.width != gpu.width || self.target.height != gpu.height {
+            self.target = gpu.target(gpu.width, gpu.height, 4, true)
+        }
         let model = frame.model.at(0)
         let aspect = gpu.width as f32 / gpu.height as f32
         let seen = gbuffer::View { camera: frame.camera, aspect, jitter: vec2(0.0, 0.0) }
@@ -171,18 +202,58 @@ impl pipeline::Pass<Frame> for Direct {
                 draw: gbuffer::Draw::of(skin, seen),
                 materials: handle(&model.material_buffer),
                 lights: handle(&frame.lights_on_gpu),
-                shadows: frame.shadows,
-                local: frame.local,
-                sun_view: frame.sun_view,
-                texel: frame.texel,
-                count: frame.lights.len as u32,
-                sun: frame.sun,
+                lighting: lighting_of(frame),
             }
-            self.material.draw_target(gpu, &mut frame.target, mesh, uniforms)
+            self.material.draw_target(gpu, &mut self.target, mesh, uniforms)
         }
         self.time.end(gpu)
+        let lit = self.target.colour
+        let across = frame.direct.width as f32
+        let down = frame.direct.height as f32
+        self.resolve.fill(gpu, &mut frame.direct, (p) => lit.sample(vec2((p.x as f32 + 0.5) / across, (p.y as f32 + 0.5) / down)) as Vec4)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.time.ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.time.ms(gpu) + self.resolve.time_ms(gpu)
+}
+
+/// The light of the lights on `g`: what `lit_by_lights` gives, with the weight 1 where something is drawn and nothing where
+/// the sky is.
+fn deferred_light(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<Caster>, lighting: &Lighting) -> Vec4 {
+    if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+    let light = lit_by_lights(g, eye, materials, lights, lighting)
+    vec4(light.r, light.g, light.b, 1.0)
+}
+
+/// What a kernel that lights a surface is given besides images: a struct of handles alone, as a kernel captures.
+pub struct LightHeld {
+    pub materials: gpu::Buffer<scene::Material>,
+    pub lights: gpu::Buffer<Caster>,
+}
+
+/// Direct light by deferring it: the G-buffer has what each pixel sees, so a kernel lights every pixel from it, and the model is
+/// drawn only the once. The price is the antialiasing the G-buffer's one sample a pixel doesn't have.
+mod struct DeferredDirect {
+    kernel: wgpu::Kernel<Vec4>,
+    held: LightHeld,
+}
+
+impl DeferredDirect {
+    mod fn new(gpu: &mut wgpu::Gpu) -> DeferredDirect = DeferredDirect { kernel: wgpu::Kernel::empty(), held: LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) } };
+}
+
+impl pipeline::Pass<Frame> for DeferredDirect {
+    fn name(&self) -> string = string::from("direct: deferred")
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(DIRECT, DIRECT_DEFERRED)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let model = frame.model.at(0)
+        self.held.materials = handle(&model.material_buffer)
+        self.held.lights = handle(&frame.lights_on_gpu)
+        let lighting = lighting_of(frame)
+        let eye = frame.camera.eye
+        let held = &self.held
+        let surfaces = &frame.surfaces
+        self.kernel.fill(gpu, &mut frame.direct, (p) => deferred_light(surfaces.get(p), eye, &held.materials, &held.lights, &lighting))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }
 
 /// A corner of the quad the picture of the shadow map is drawn on, across the whole target.
