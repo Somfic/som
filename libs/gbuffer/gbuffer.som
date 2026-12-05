@@ -36,6 +36,7 @@ use wgpu from "../wgpu"
 use obj from "../obj"
 use gltf from "../gltf"
 use image from "../image"
+use pbr from "../pbr"
 
 /// The nearest and the farthest a camera draws.
 @const NEAR: f32 = 1.0
@@ -92,27 +93,27 @@ impl Camera {
 
 /// What the G-buffer holds for each pixel: where the nearest surface is, which way it faces,
 /// what colour it is (in linear light), which part of the model and which of its triangles it is,
-/// and what it's made of: how metal, how rough, how much light reaches into its crevices, and what
-/// light it gives out. The part is one past, so that 0 is where there's nothing: the sky.
+/// and what it's made of: how metal, how rough, how much light reaches into its crevices, what
+/// light it gives out, and how much of each of a material's extras (specular, clear coat, sheen, a
+/// thin film) its pictures leave there. The part is one past, so that 0 is where there's nothing:
+/// the sky.
 ///
 /// `normal` is the way the surface faces as its triangles give it, which rays start from and
 /// filters go by. The way the material's bumps make it look to light is `shading_normal`: light is
 /// worked out with it, and rays are not sent by it, since the ray tracer has no bumps and a ray
-/// sent into the surface would find it at once. Both are kept in a word each, and what it's made
-/// of in two, as the target's bytes are few.
+/// sent into the surface would find it at once. All of them are kept in words, as the target's
+/// bytes are few.
 pub struct Surface {
     pub position: Vec3,
-    pub albedo: Color<ColorSpace::Linear>,
     pub part: u32,
     pub triangle: u32,
-    /// `normal`, packed: not to be read as it is.
-    pub facing: u32,
-    /// `shading_normal`, packed.
-    pub shading: u32,
-    /// `metallic`, `roughness` and `occlusion`, a byte each, packed.
-    pub made: u32,
-    /// `glow`, packed.
-    pub shines: u32,
+    /// Words, as a render target takes at most 8 items: `albedo` (10 bits of each colour),
+    /// `normal`, `shading_normal`, and `metallic`, `roughness` and `occlusion`.
+    pub first: Vec4i,
+    /// More: `glow`; `specular_amount`, `coat_amount`, `coat_roughness_amount` and
+    /// `sheen_roughness_amount`; `specular_tint` and `film_amount`; `sheen_tint` and
+    /// `film_thickness_amount`.
+    pub second: Vec4i,
 }
 
 impl Copy for Surface {}
@@ -120,37 +121,113 @@ impl Copy for Surface {}
 impl Surface {
     /// A pixel with nothing in it: part 0, and nothing else to say.
     pub fn sky() -> Surface {
-        Surface { position: vec3(0.0, 0.0, 0.0), albedo: linear(0.0, 0.0, 0.0), part: 0, triangle: 0, facing: 0, shading: 0, made: 0, shines: 0 }
+        Surface { position: vec3(0.0, 0.0, 0.0), part: 0, triangle: 0, first: words(0, 0, 0, 0), second: words(0, 0, 0, 0) }
     }
 
+    /// What colour it is, in linear light.
+    pub fn albedo(&self) -> Color<ColorSpace::Linear> = linear((.first.x as u32 & 1023) as f32 / 1023.0, ((.first.x as u32 >> 10) & 1023) as f32 / 1023.0, ((.first.x as u32 >> 20) & 1023) as f32 / 1023.0);
+
     /// The way the triangle faces, which a ray leaves it by.
-    pub fn normal(&self) -> Vec3 = unpack_normal(.facing);
+    pub fn normal(&self) -> Vec3 = unpack_normal(.first.y as u32);
 
     /// The way the surface faces to light, its bumps taken in: `normal`, where it has none.
-    pub fn shading_normal(&self) -> Vec3 = unpack_normal(.shading);
+    pub fn shading_normal(&self) -> Vec3 = unpack_normal(.first.z as u32);
 
     /// How much of a metal it is, from 0 for what's painted or plastic to 1.
-    pub fn metallic(&self) -> f32 = (.made & 255) as f32 / 255.0;
+    pub fn metallic(&self) -> f32 = (.first.w as u32 & 255) as f32 / 255.0;
 
     /// How rough it is, from 0 for a mirror to 1.
-    pub fn roughness(&self) -> f32 = ((.made >> 8) & 255) as f32 / 255.0;
+    pub fn roughness(&self) -> f32 = ((.first.w as u32 >> 8) & 255) as f32 / 255.0;
 
     /// How much of the light that's all round reaches it, from 0 in a crack to 1 in the open.
-    pub fn occlusion(&self) -> f32 = ((.made >> 16) & 255) as f32 / 255.0;
+    pub fn occlusion(&self) -> f32 = ((.first.w as u32 >> 16) & 255) as f32 / 255.0;
 
     /// The light it gives out of itself, whatever lights it.
-    pub fn glow(&self) -> Color<ColorSpace::Linear> = unpack_glow(.shines);
+    pub fn glow(&self) -> Color<ColorSpace::Linear> = unpack_glow(.second.x as u32);
+
+    /// How much of the material's `specular` its picture leaves here, 0 to 1.
+    pub fn specular_amount(&self) -> f32 = (.second.y as u32 & 255) as f32 / 255.0;
+
+    /// How much of the material's `coat` its picture leaves here.
+    pub fn coat_amount(&self) -> f32 = ((.second.y as u32 >> 8) & 255) as f32 / 255.0;
+
+    /// How much of the material's `coat_roughness` its picture leaves here.
+    pub fn coat_roughness_amount(&self) -> f32 = ((.second.y as u32 >> 16) & 255) as f32 / 255.0;
+
+    /// How much of the material's `sheen_roughness` its picture leaves here.
+    pub fn sheen_roughness_amount(&self) -> f32 = (.second.y as u32 >> 24) as f32 / 255.0;
+
+    /// How much of each colour of the material's `specular_color` its picture leaves here.
+    pub fn specular_tint(&self) -> Color<ColorSpace::Linear> = unpack_rgb8(.second.z as u32);
+
+    /// How much of the material's `film` its picture leaves here.
+    pub fn film_amount(&self) -> f32 = (.second.z as u32 >> 24) as f32 / 255.0;
+
+    /// How much of each colour of the material's `sheen_color` its picture leaves here.
+    pub fn sheen_tint(&self) -> Color<ColorSpace::Linear> = unpack_rgb8(.second.w as u32);
+
+    /// How far between the material's thinnest and thickest film its picture puts it here.
+    pub fn film_thickness_amount(&self) -> f32 = (.second.w as u32 >> 24) as f32 / 255.0;
+
+    /// What the surface here is made of: `base`, the factors of its material, with this pixel's
+    /// colour, metal and roughness, and its pictures' share of the rest.
+    pub fn params(&self, base: pbr::Params) -> pbr::Params {
+        let specular = .specular_tint()
+        let sheen = .sheen_tint()
+        pbr::Params {
+            albedo: .albedo(),
+            metallic: .metallic(),
+            roughness: .roughness(),
+            ior: base.ior,
+            specular: base.specular * .specular_amount(),
+            specular_color: linear(base.specular_color.r * specular.r, base.specular_color.g * specular.g, base.specular_color.b * specular.b),
+            coat: base.coat * .coat_amount(),
+            coat_roughness: base.coat_roughness * .coat_roughness_amount(),
+            sheen_color: linear(base.sheen_color.r * sheen.r, base.sheen_color.g * sheen.g, base.sheen_color.b * sheen.b),
+            sheen_roughness: base.sheen_roughness * .sheen_roughness_amount(),
+            film: base.film * .film_amount(),
+            film_ior: base.film_ior,
+            film_thickness_least: base.film_thickness_least,
+            film_thickness_most: base.film_thickness_most,
+            film_thickness_at: .film_thickness_amount(),
+        }
+    }
 
     /// What its matte part keeps of each colour: the colour, but for a metal, which has none. What
     /// the light that falls on it is divided by, to leave the light.
-    pub fn matte(&self) -> Color<ColorSpace::Linear> = .albedo * (1.0 - .metallic());
+    pub fn matte(&self) -> Color<ColorSpace::Linear> = .albedo() * (1.0 - .metallic());
 
     /// What light it reflects, whichever way: its colour for what's matte, for a metal the colour
     /// it shines with, and for the rest a little of every colour. What a filter divides by.
     pub fn reflectance(&self) -> Color<ColorSpace::Linear> {
-        .albedo + linear(0.04, 0.04, 0.04) * (1.0 - .metallic())
+        .albedo() + linear(0.04, 0.04, 0.04) * (1.0 - .metallic())
     }
 }
+
+/// `c`, each colour from 0 to 1, in a word: 10 bits of each.
+fn pack_colour(c: Vec3) -> u32 {
+    let r = (c.x.clamp(0.0, 1.0) * 1023.0 + 0.5) as u32
+    let g = (c.y.clamp(0.0, 1.0) * 1023.0 + 0.5) as u32
+    let b = (c.z.clamp(0.0, 1.0) * 1023.0 + 0.5) as u32
+    r | (g << 10) | (b << 20)
+}
+
+/// `c`, each colour from 0 to 1, in the low 24 bits of a word: a byte of each.
+fn pack_rgb8(c: Vec3) -> u32 {
+    let r = (c.x.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
+    let g = (c.y.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
+    let b = (c.z.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
+    r | (g << 8) | (b << 16)
+}
+
+/// What `pack_rgb8` made `word` of.
+fn unpack_rgb8(word: u32) -> Color<ColorSpace::Linear> = linear((word & 255) as f32 / 255.0, ((word >> 8) & 255) as f32 / 255.0, ((word >> 16) & 255) as f32 / 255.0);
+
+/// Four words as a render target's item.
+fn words(a: u32, b: u32, c: u32, d: u32) -> Vec4i = Vector::new([a as i32, b as i32, c as i32, d as i32]);
+
+/// A number from 0 to 1 as a byte.
+fn byte(x: f32) -> u32 = (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
 
 /// `metallic`, `roughness` and `occlusion`, each from 0 to 1, in a word, a byte each.
 fn pack_made(metallic: f32, roughness: f32, occlusion: f32) -> u32 {
@@ -266,6 +343,15 @@ struct Draw {
     pub roughness: f32,
     pub occlusion: f32,
     pub glows: Color<ColorSpace::Linear>,
+    /// The pictures of the material's extras: the share of each factor they leave.
+    pub specular: gpu::Texture,
+    pub specular_colour: gpu::Texture,
+    pub coat: gpu::Texture,
+    pub coat_roughness: gpu::Texture,
+    pub sheen_colour: gpu::Texture,
+    pub sheen_roughness: gpu::Texture,
+    pub film: gpu::Texture,
+    pub film_thickness: gpu::Texture,
 }
 
 /// What the vertex shader passes to the fragment shader, blended between a triangle's corners.
@@ -312,19 +398,34 @@ fn surface(p: Passed, draw: &Draw) -> Surface {
     let metal_rough = draw.metal_rough.sample_smooth(uv)
     let occluded = draw.occluded.sample_smooth(uv)
     let glowing = draw.glowing.sample_smooth(uv)
+    let specular = draw.specular.sample_smooth(uv)
+    let specular_colour = draw.specular_colour.sample_smooth(uv)
+    let coat = draw.coat.sample_smooth(uv)
+    let coat_roughness = draw.coat_roughness.sample_smooth(uv)
+    let sheen_colour = draw.sheen_colour.sample_smooth(uv)
+    let sheen_roughness = draw.sheen_roughness.sample_smooth(uv)
+    let film = draw.film.sample_smooth(uv)
+    let film_thickness = draw.film_thickness.sample_smooth(uv)
     // Where the mask says the surface isn't there, nothing is drawn.
     if mask.r < 0.5 { gpu::discard() }
     let occlusion = 1.0 + draw.occlusion * (occluded.r - 1.0)
     let glow = glowing.rgb.to_linear() * draw.glows
     Surface {
         position: p.position,
-        albedo: texel.rgb.to_linear() * draw.tint,
         part: p.part,
         triangle: p.triangle,
-        facing: pack_normal(p.normal.normalized),
-        shading: pack_normal(bent(&p, draw, here, across, down)),
-        made: pack_made(metal_rough.b * draw.metallic, metal_rough.g * draw.roughness, occlusion),
-        shines: pack_glow(glow as Vec3),
+        first: words(
+            pack_colour((texel.rgb.to_linear() * draw.tint) as Vec3),
+            pack_normal(p.normal.normalized),
+            pack_normal(bent(&p, draw, here, across, down)),
+            pack_made(metal_rough.b * draw.metallic, metal_rough.g * draw.roughness, occlusion),
+        ),
+        second: words(
+            pack_glow(glow as Vec3),
+            byte(specular.a) | (byte(coat.r) << 8) | (byte(coat_roughness.g) << 16) | (byte(sheen_roughness.a) << 24),
+            pack_rgb8(specular_colour.rgb.to_linear() as Vec3) | (byte(film.r) << 24),
+            pack_rgb8(sheen_colour.rgb.to_linear() as Vec3) | (byte(film_thickness.g) << 24),
+        ),
     }
 }
 
@@ -369,11 +470,10 @@ pub struct Model {
 
 /// What a part of a model is made of, as a ray that finds it sees it: no pictures, their averages.
 pub struct Material {
-    /// What it keeps of the light that reaches it: its picture's average colour in linear light,
-    /// times its base colour.
-    pub albedo: Color<ColorSpace::Linear>,
-    pub metallic: f32,
-    pub roughness: f32,
+    /// What it's made of: its picture's average colour in linear light times its base colour, its
+    /// metal and roughness, and the factors of its extras, which a path that finds it uses as they
+    /// are, and a pixel of the camera's own surface multiplies by its pictures' share.
+    pub params: pbr::Params,
     /// The light it gives out.
     pub emissive: Color<ColorSpace::Linear>,
 }
@@ -393,9 +493,25 @@ struct Skin {
     pub roughness: f32,
     pub occlusion: f32,
     pub glows: Color<ColorSpace::Linear>,
+    pub layers: Layers,
 }
 
 impl Copy for Skin {}
+
+/// The pictures of a material's extras, each of which leaves some share of a factor: a plain white
+/// one leaves all of it.
+struct Layers {
+    pub specular: gpu::Texture,
+    pub specular_colour: gpu::Texture,
+    pub coat: gpu::Texture,
+    pub coat_roughness: gpu::Texture,
+    pub sheen_colour: gpu::Texture,
+    pub sheen_roughness: gpu::Texture,
+    pub film: gpu::Texture,
+    pub film_thickness: gpu::Texture,
+}
+
+impl Copy for Layers {}
 
 /// A mesh of a model, whichever file it came from: where its corners are in the model's space, a
 /// normal and a texture coordinate for each (or none), its triangles as three indices each, and the
@@ -430,6 +546,16 @@ impl Skin {
             roughness: 1.0,
             occlusion: 1.0,
             glows: linear(0.0, 0.0, 0.0),
+            layers: Layers {
+                specular: white,
+                specular_colour: white,
+                coat: white,
+                coat_roughness: white,
+                sheen_colour: white,
+                sheen_roughness: white,
+                film: white,
+                film_thickness: white,
+            },
         }
     }
 }
@@ -437,7 +563,7 @@ impl Skin {
 impl Material {
     /// Matte, and of the colour `albedo`.
     fn matte(albedo: Color<ColorSpace::Linear>) -> Material {
-        Material { albedo, metallic: 0.0, roughness: 1.0, emissive: linear(0.0, 0.0, 0.0) }
+        Material { params: pbr::Params::plain(albedo, 0.0, 1.0), emissive: linear(0.0, 0.0, 0.0) }
     }
 }
 
@@ -560,6 +686,14 @@ fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<Corner, Draw>,
             roughness: skin.roughness,
             occlusion: skin.occlusion,
             glows: skin.glows,
+            specular: skin.layers.specular,
+            specular_colour: skin.layers.specular_colour,
+            coat: skin.layers.coat,
+            coat_roughness: skin.layers.coat_roughness,
+            sheen_colour: skin.layers.sheen_colour,
+            sheen_roughness: skin.layers.sheen_roughness,
+            film: skin.layers.film,
+            film_thickness: skin.layers.film_thickness,
         })
     }
 }
@@ -659,6 +793,13 @@ fn kept_picture(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, kept: &mut List<Kept>, te
     let made = Kept { image: source, texture: loaded.texture, texel, average: loaded.average, raw: raw_average(&image) }
     kept.push(made)
     made
+}
+
+/// The texture of `reference`, if the material has one and its picture can be read, else `white`.
+fn layer_texture(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, kept: &mut List<Kept>, reference: TextureRef?, white: gpu::Texture) -> gpu::Texture {
+    if !reference { return white }
+    let got = kept_picture(gpu, doc, kept, reference.index) else return white
+    got.texture
 }
 
 /// The average of `image`'s pixels, each channel from 0 to 1, as the bytes say.
@@ -761,15 +902,44 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>)! {
         }
         skin.glows = linear(glow.x, glow.y, glow.z)
         let emissive = glow_average * skin.glows
+        let mut params = pbr::Params::plain(average * skin.tint, metal_average * skin.metallic, rough_average * skin.roughness)
+        params.ior = material.ior
+        // The extras: their factors in the material's numbers, their pictures in the skin. A
+        // picture that can't be read is left out, which leaves all of the factor.
+        let specular = material.specular
+        if specular {
+            params.specular = specular.factor
+            params.specular_color = linear(specular.color_factor.x, specular.color_factor.y, specular.color_factor.z)
+            skin.layers.specular = layer_texture(gpu, &doc, &mut kept, specular.texture, white)
+            skin.layers.specular_colour = layer_texture(gpu, &doc, &mut kept, specular.color_texture, white)
+        }
+        let coat = material.clearcoat
+        if coat {
+            params.coat = coat.factor
+            params.coat_roughness = coat.roughness_factor
+            skin.layers.coat = layer_texture(gpu, &doc, &mut kept, coat.texture, white)
+            skin.layers.coat_roughness = layer_texture(gpu, &doc, &mut kept, coat.roughness_texture, white)
+        }
+        let sheen = material.sheen
+        if sheen {
+            params.sheen_color = linear(sheen.color_factor.x, sheen.color_factor.y, sheen.color_factor.z)
+            params.sheen_roughness = sheen.roughness_factor
+            skin.layers.sheen_colour = layer_texture(gpu, &doc, &mut kept, sheen.color_texture, white)
+            skin.layers.sheen_roughness = layer_texture(gpu, &doc, &mut kept, sheen.roughness_texture, white)
+        }
+        let film = material.iridescence
+        if film {
+            params.film = film.factor
+            params.film_ior = film.ior
+            params.film_thickness_least = film.thickness_minimum
+            params.film_thickness_most = film.thickness_maximum
+            skin.layers.film = layer_texture(gpu, &doc, &mut kept, film.texture, white)
+            skin.layers.film_thickness = layer_texture(gpu, &doc, &mut kept, film.thickness_texture, white)
+        }
         looks.push(Look {
             name: Share::share(&material.name),
             skin,
-            hit: Material {
-                albedo: average * skin.tint,
-                metallic: metal_average * skin.metallic,
-                roughness: rough_average * skin.roughness,
-                emissive,
-            },
+            hit: Material { params, emissive },
         })
     }
     looks.push(Look { name: string::from(""), skin: Skin::plain(white), hit: Material::matte(linear(1.0, 1.0, 1.0)) })

@@ -223,7 +223,7 @@ struct Uploaded {
 
 /// The light that comes back from `g`'s pixel: lit by the sun, unless something's in the way,
 /// which is the only ray it traces.
-fn lit(scene: &ray::Traced, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3) -> Color<Linear> {
+fn lit(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3) -> Color<Linear> {
     let sky = linear(0.55, 0.65, 0.85)
     if g.part == 0 { return sky }
     let away = g.position - eye
@@ -236,7 +236,7 @@ fn lit(scene: &ray::Traced, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3) -> Col
     }
     let point = g.position + normal * (0.0005 * away.length)
     let sun = sun_at.normalized
-    let brdf = pbr::Brdf::new(g.albedo, g.metallic(), g.roughness())
+    let brdf = pbr::Brdf::new(g.params(materials.clamped((g.part - 1) as usize).params))
     let facing = shading.dot(sun).max(0.0)
     let shadowed = facing > 0.0 && scene.blocked(ray::Ray::new(point, sun))
     let direct = if shadowed { linear(0.0, 0.0, 0.0) } else { brdf.lit_by(shading, -away.normalized, sun).total() }
@@ -257,8 +257,8 @@ fn lit(scene: &ray::Traced, eye: Vec3, g: gbuffer::Surface, sun_at: Vec3) -> Col
 /// G-buffer holds, as the colours it's drawn in. Where nothing is drawn, the sky's light when
 /// lit, white for depth (as far as can be) and black for the rest. Depth is a fraction of how
 /// far the camera sees.
-fn shown(scene: &ray::Traced, camera: gbuffer::Camera, g: gbuffer::Surface, view: i32, sun: Vec3) -> Vec4 {
-    if view == LIT { return vec4(lit(scene, camera.eye, g, sun) as Vec3, 1.0) }
+fn shown(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, camera: gbuffer::Camera, g: gbuffer::Surface, view: i32, sun: Vec3) -> Vec4 {
+    if view == LIT { return vec4(lit(scene, materials, camera.eye, g, sun) as Vec3, 1.0) }
     if view == DEPTH {
         if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
         let depth = (g.position - camera.eye).dot(camera.forward)
@@ -266,7 +266,7 @@ fn shown(scene: &ray::Traced, camera: gbuffer::Camera, g: gbuffer::Surface, view
         return vec4(rgb(far, far, far).to_linear() as Vec3, 1.0)
     }
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 1.0) }
-    if view == ALBEDO { return vec4(g.albedo as Vec3, 1.0) }
+    if view == ALBEDO { return vec4(g.albedo() as Vec3, 1.0) }
     if view == NORMALS {
         // Each axis from -1 to 1 as a channel from 0 to 1, the normal as the model gives it.
         let n = (g.shading_normal() + vec3(1.0, 1.0, 1.0)) * 0.5
@@ -356,7 +356,7 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
         shading = -shading
     }
     let mut point = g.position + normal * (bias + 0.0005 * away.length)
-    let mut brdf = pbr::Brdf::new(g.albedo, g.metallic(), g.roughness())
+    let mut brdf = pbr::Brdf::new(g.params(materials.clamped((g.part - 1) as usize).params))
     let mut to_eye = -away.normalized
     // How much of what's found further on reaches the eye.
     let mut through = linear(1.0, 1.0, 1.0)
@@ -394,7 +394,7 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<gbuffer::Material>, eye
         to_eye = -r.dir
         point = r.at(hit.t) + normal * (bias + 0.0005 * hit.t)
         let found_here = materials.clamped(hit.tag as usize)
-        brdf = pbr::Brdf::new(found_here.albedo, found_here.metallic, found_here.roughness)
+        brdf = pbr::Brdf::new(found_here.params)
         if shiny { shine += through * found_here.emissive } else { diffuse += through * found_here.emissive }
     }
     Paths { diffuse, shine }
@@ -596,7 +596,7 @@ impl pipeline::Pass<Frame> for Shade {
         let camera = frame.camera
         let sun = frame.sun
         let view = frame.view
-        self.kernel.fill(gpu, &mut frame.picture, (p) => shown(&on.traced, camera, surfaces.get(p), view, sun))
+        self.kernel.fill(gpu, &mut frame.picture, (p) => shown(&on.traced, &on.materials, camera, surfaces.get(p), view, sun))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }

@@ -6,7 +6,7 @@ fn white() -> Color<Linear> = linear(1.0, 1.0, 1.0)
 
 @test
 fn a_surface_gets_nothing_from_behind_it() {
-    let brdf = Brdf::new(white(), 0.0, 0.5)
+    let brdf = Brdf::new(Params::plain(white(), 0.0, 0.5))
     let n = vec3(0.0, 1.0, 0.0)
     let lit = brdf.lit_by(n, vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0)).total()
     assert(lit.r == 0.0 && lit.g == 0.0 && lit.b == 0.0, "light from below")
@@ -16,7 +16,7 @@ fn a_surface_gets_nothing_from_behind_it() {
 
 @test
 fn a_rough_dielectric_is_about_its_colour_head_on() {
-    let brdf = Brdf::new(linear(0.8, 0.4, 0.2), 0.0, 1.0)
+    let brdf = Brdf::new(Params::plain(linear(0.8, 0.4, 0.2), 0.0, 1.0))
     let up = vec3(0.0, 1.0, 0.0)
     let lit = brdf.lit_by(up, up, up).total()
     // A matte surface keeps its colour times the cosine: the shine adds a little, and a little of
@@ -26,7 +26,7 @@ fn a_rough_dielectric_is_about_its_colour_head_on() {
 
 @test
 fn a_mirror_sends_a_path_the_way_a_mirror_does() {
-    let brdf = Brdf::new(white(), 1.0, 0.0)
+    let brdf = Brdf::new(Params::plain(white(), 1.0, 0.0))
     let n = vec3(0.0, 1.0, 0.0)
     let v = vec3(1.0, 1.0, 0.0).normalized
     let mut rng = Random::new(7)
@@ -44,7 +44,7 @@ fn no_path_keeps_more_light_than_it_had() {
     let mut rng = Random::new(3)
     for roughness in [0.1, 0.4, 0.8, 1.0] {
         for metal in [0.0, 0.5, 1.0] {
-            let brdf = Brdf::new(white(), metal, roughness)
+            let brdf = Brdf::new(Params::plain(white(), metal, roughness))
             let mut total = 0.0
             for _ in 0..4000 {
                 let next = brdf.sample(n, v, &mut rng)
@@ -61,7 +61,7 @@ fn no_path_keeps_more_light_than_it_had() {
 
 @test
 fn a_matte_surface_sends_paths_everywhere_above_it() {
-    let brdf = Brdf::new(white(), 0.0, 1.0)
+    let brdf = Brdf::new(Params::plain(white(), 0.0, 1.0))
     let n = vec3(0.0, 0.0, 1.0)
     let v = vec3(0.0, 0.0, 1.0)
     let mut rng = Random::new(11)
@@ -71,4 +71,68 @@ fn a_matte_surface_sends_paths_everywhere_above_it() {
         if next.weight.r > 0.0 && n.dot(next.dir) > 0.0 && next.dir.x.abs() > 0.3 { sideways += 1 }
     }
     assert(sideways > 40, "only {sideways} of 200 went sideways")
+}
+
+@test
+fn ior_sets_what_a_dielectric_reflects_head_on() {
+    let mut p = Params::plain(white(), 0.0, 0.5)
+    p.ior = 2.0
+    let brdf = Brdf::new(p)
+    // ((2 - 1) / (2 + 1)) squared.
+    assert(near(brdf.f0.r, 1.0 / 9.0, 0.001), "f0 {brdf.f0.r}")
+    let plain = Brdf::new(Params::plain(white(), 0.0, 0.5))
+    assert(near(plain.f0.r, 0.04, 0.001), "f0 of 1.5 {plain.f0.r}")
+}
+
+@test
+fn specular_scales_and_tints_what_is_reflected() {
+    let mut p = Params::plain(white(), 0.0, 0.5)
+    p.specular_color = linear(10.0, 1.0, 0.0)
+    p.specular = 0.5
+    let brdf = Brdf::new(p)
+    // A tint over 1 reflects all of it, and no more.
+    assert(near(brdf.f0.r, 0.4, 0.001) && near(brdf.f0.g, 0.04, 0.001) && brdf.f0.b == 0.0, "f0 {brdf.f0.r} {brdf.f0.g} {brdf.f0.b}")
+    assert(near(brdf.f90, 0.5, 0.001), "f90 {brdf.f90}")
+}
+
+@test
+fn a_clear_coat_adds_a_highlight_a_dark_surface_hasnt() {
+    let up = vec3(0.0, 1.0, 0.0)
+    let l = vec3(0.4, 1.0, 0.0).normalized
+    let v = vec3(-0.4, 1.0, 0.0).normalized
+    let mut p = Params::plain(linear(0.05, 0.05, 0.05), 0.0, 1.0)
+    let bare = Brdf::new(p).lit_by(up, v, l)
+    p.coat = 1.0
+    p.coat_roughness = 0.2
+    let coated = Brdf::new(p).lit_by(up, v, l)
+    assert(coated.shine.r > bare.shine.r * 3.0, "coated {coated.shine.r}, bare {bare.shine.r}")
+    // What it covers is taken from.
+    assert(coated.matte.r < bare.matte.r, "matte {coated.matte.r} against {bare.matte.r}")
+}
+
+@test
+fn sheen_lights_a_surface_seen_at_a_glance() {
+    let up = vec3(0.0, 1.0, 0.0)
+    let l = vec3(1.0, 0.3, 0.0).normalized
+    let v = vec3(0.9, 0.3, 0.3).normalized
+    let mut p = Params::plain(linear(0.1, 0.1, 0.1), 0.0, 1.0)
+    let bare = Brdf::new(p).lit_by(up, v, l)
+    p.sheen_color = linear(1.0, 0.0, 0.0)
+    p.sheen_roughness = 0.3
+    let fuzzy = Brdf::new(p).lit_by(up, v, l)
+    assert(fuzzy.shine.r > bare.shine.r + 0.01 && near(fuzzy.shine.g, bare.shine.g, 0.02), "sheen {fuzzy.shine.r} {fuzzy.shine.g} against {bare.shine.r}")
+}
+
+@test
+fn a_thin_film_colours_the_shine_without_adding_light() {
+    let up = vec3(0.0, 1.0, 0.0)
+    let l = vec3(0.5, 1.0, 0.0).normalized
+    let v = vec3(-0.5, 1.0, 0.0).normalized
+    let mut p = Params::plain(white(), 0.0, 0.1)
+    p.film = 1.0
+    p.film_ior = 1.5
+    p.film_thickness_most = 400.0
+    let lit = Brdf::new(p).lit_by(up, v, l)
+    assert(lit.shine.r >= 0.0 && lit.shine.g >= 0.0 && lit.shine.b >= 0.0, "negative light")
+    assert(!near(lit.shine.r, lit.shine.b, 0.0001) || !near(lit.shine.r, lit.shine.g, 0.0001), "no colour")
 }

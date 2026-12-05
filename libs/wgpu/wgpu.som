@@ -118,7 +118,7 @@ use image from "../image";
 @const MAX_PASSES: u32 = 512;
 /// How many readings can be on their way back at once.
 @const MAX_READINGS: usize = 32;
-@const MAX_BOUND: usize = 12;
+@const MAX_BOUND: usize = 16;
 @const MAX_LOADED: usize = 1024;
 /// Marks a bound `id` as a buffer's, not a texture's; and as an `Atomic`'s, which is written.
 @const BUFFER_ID: u32 = 2147483648;
@@ -2408,7 +2408,7 @@ impl Packing {
 
     fn bind(&mut self, id: u32) {
         if self.bound.is_full {
-            @fail("more than 12 textures and buffers in one shader");
+            @fail("more than 16 textures and buffers in one shader");
         }
         self.bound.push(id);
     }
@@ -2509,7 +2509,7 @@ struct Bindings {
     group: WGPUBindGroupImpl,
     /// What `group` binds: the buffer it fills, each texture's and buffer's `id`, how many,
     /// and `Gpu::remade` then. Empty (`made` false) until it's made.
-    made_for: [u32; 15],
+    made_for: [u32; 19],
     made: bool,
     /// With `--profile`, the counters its shader adds to, and their bind group, at group 1:
     /// cleared each time they're read back (see `Gpu::profile_send`).
@@ -2520,7 +2520,7 @@ struct Bindings {
 fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
     let visible = WGPUShaderStage::Vertex | WGPUShaderStage::Fragment | WGPUShaderStage::Compute;
     let buffer = (kind: WGPUBufferBindingType) => WGPUBufferBindingLayout { type_: kind, ..WGPUBufferBindingLayout::INIT };
-    let mut entries: Array<WGPUBindGroupLayoutEntry, 16> = Array::empty();
+    let mut entries: Array<WGPUBindGroupLayoutEntry, 24> = Array::empty();
     // Chained to an acceleration structure's entry, saying it's one.
     let accelerated = BindGroupLayoutEntryAccelerationStructure {
         chain: WGPUChainedStruct { next: null(), s_type: BIND_GROUP_LAYOUT_ENTRY_ACCELERATION_STRUCTURE as WGPUSType },
@@ -2633,7 +2633,7 @@ fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
         ..WGPUSamplerDescriptor::INIT
     };
     let smooth = wgpu_device_create_sampler(gpu.device, &smooth_descriptor);
-    Bindings { layout, pipeline_layout, sampler, smooth, size, group: zeroed(), made_for: [0; 15], made: false, tallies, tallies_group }
+    Bindings { layout, pipeline_layout, sampler, smooth, size, group: zeroed(), made_for: [0; 19], made: false, tallies, tallies_group }
 }
 
 impl Bindings {
@@ -2645,14 +2645,14 @@ impl Bindings {
         for id in packing.bound.as_slice() if id & BUFFER_ID != 0 {
             gpu.resolve_pending(id & (ATOMIC_ID - 1));
         }
-        let mut wanted: [u32; 15] = [0; 15];
+        let mut wanted: [u32; 19] = [0; 19];
         wanted[0] = fills;
         let bound = packing.bound.as_slice();
-        for k in 0..bound.len if k + 1 < 13 {
+        for k in 0..bound.len if k + 1 < 17 {
             wanted[k + 1] = bound[k];
         }
-        wanted[13] = bound.len as u32;
-        wanted[14] = gpu.remade;
+        wanted[17] = bound.len as u32;
+        wanted[18] = gpu.remade;
         if self.made && self.made_for == wanted {
             return self.group;
         }
@@ -2667,7 +2667,7 @@ impl Bindings {
 
     /// A bind group of the uniform buffer, the sampler, what `packing` binds, and `fills`.
     fn make_group(&self, gpu: &mut Gpu, packing: &Packing, fills: u32) -> WGPUBindGroupImpl {
-        let mut entries: Array<WGPUBindGroupEntry, 16> = Array::empty();
+        let mut entries: Array<WGPUBindGroupEntry, 24> = Array::empty();
         // Each acceleration structure's TLAS, chained to its entry: `MAX_BOUND` at most.
         let mut tlases: Array<BindGroupEntryTlas, MAX_BOUND> = Array::empty();
         entries.push(WGPUBindGroupEntry { binding: 0, buffer: gpu.ring, size: self.size, ..WGPUBindGroupEntry::INIT });
@@ -3432,6 +3432,12 @@ impl Texel for Vector<4, f32> {
 }
 
 /// A colour, as the vector of channels it is made like.
+impl Texel for Vector<4, i32> {
+    fn format(&self) -> WGPUTextureFormat = WGPUTextureFormat::RGBA32Sint;
+    fn channels(&self) -> usize = 4;
+    fn kind(&self) -> u32 = 2;
+}
+
 impl Texel for Color {
     fn format(&self) -> WGPUTextureFormat = WGPUTextureFormat::RGBA32Float;
     fn channels(&self) -> usize = 3;
