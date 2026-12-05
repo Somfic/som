@@ -31,6 +31,13 @@ fn vs_main(@builtin(vertex_index) i: u32) -> SomVertex {
 }
 ";
 
+/// What a fragment shader giving a struct writes: a target for each field, `t0`, `t1`…
+pub(crate) const TARGETS: &str = "SomTargets";
+
+/// At most this many fields in what a fragment shader gives: WebGPU's least limit on how many
+/// textures a pass draws to.
+const MOST_TARGETS: usize = 8;
+
 /// The uniforms, as they're declared.
 #[derive(Default)]
 struct Wgsl {
@@ -109,25 +116,32 @@ impl Translator<'_> {
                 code("Color<Translucent>"),
                 " or ",
                 code("Vector<4, f32>"),
-                ", blended by its alpha"
+                ", blended by its alpha, or a struct of numbers and vectors, one target to draw to for each field"
             ])
         };
 
         // Three numbers, an opaque colour: given its alpha, 1, where it's written out.
-        let opaque = match self.vector(func.ret) {
-            Some((Scalar::Float, 4)) => false,
-            Some((Scalar::Float, 3)) => true,
-            _ => {
-                return Err(problem(
-                    msg![
-                        "a fragment shader gives the pixel's colour, not a ",
-                        self.ty_part(func.ret)
-                    ],
-                    msg!["it returns a ", self.ty_part(func.ret)],
-                    shape(),
-                ));
-            }
+        let colour = match self.vector(func.ret) {
+            Some((Scalar::Float, 4)) => Some(false),
+            Some((Scalar::Float, 3)) => Some(true),
+            _ => None,
         };
+        // Otherwise a struct of numbers and vectors, or one of them: each a target.
+        let plain_struct = matches!(self.mir.types.get(func.ret), Ty::Struct(def, args)
+            if self.mir.struct_def(*def, args).variants.is_none());
+        let targets = colour.is_none()
+            && (self.passed_whole(func.ret).is_some() || plain_struct);
+        if colour.is_none() && !targets {
+            return Err(problem(
+                msg![
+                    "a fragment shader gives the pixel's colour, not a ",
+                    self.ty_part(func.ret)
+                ],
+                msg!["it returns a ", self.ty_part(func.ret)],
+                shape(),
+            ));
+        }
+        let opaque = colour == Some(true);
         let mut params = Vec::new();
         let mut uniforms = None;
         let mut input = false;
@@ -214,18 +228,77 @@ impl Translator<'_> {
 
         let shader = self.func_name(self.entry, &self.entry_bound.clone());
         let call = format!("{shader}({})", args.join(", "));
-        let colour = match opaque {
-            true => format!("vec4<f32>({call}, 1.0)"),
-            false => call,
+        let (returns, result) = if targets {
+            let ret = func.ret;
+            let leaves = self.leaf_fields(
+                ret,
+                |t| msg!["it gives a ", t.ty_part(ret)],
+                &span,
+                "a target to draw to",
+            )?;
+            if leaves.len() > MOST_TARGETS {
+                return Err(problem(
+                    msg![
+                        code(self.display(ret)),
+                        " has more than ",
+                        MOST_TARGETS.to_string(),
+                        " fields"
+                    ],
+                    msg!["it gives a ", self.ty_part(ret)],
+                    Some("WebGPU draws to at most 8 targets at once".into()),
+                ));
+            }
+            // No texture has three channels: a `vec3` is written as a `vec4`, its fourth 0.
+            let widened = |native: &str, value: String| match native
+                .strip_prefix("vec3<")
+                .and_then(|rest| rest.strip_suffix('>'))
+            {
+                Some(scalar) => {
+                    let zero = match scalar {
+                        "f32" => "0.0",
+                        "i32" => "0",
+                        _ => "0u",
+                    };
+                    (format!("vec4<{scalar}>"), format!("vec4<{scalar}>({value}, {zero})"))
+                }
+                None => (native.to_string(), value),
+            };
+            let (whole, call_one) = (self.passed_whole(ret).is_some(), call.clone());
+            let (mut lines, mut parts) = (Vec::new(), Vec::new());
+            for (i, (native, _)) in leaves.iter().enumerate() {
+                let value = if whole {
+                    call_one.clone()
+                } else {
+                    let index = self.field_index(ret, i);
+                    let member = (self.member_name(ret, index)).map_err(|no| no.at(&span, "it".into()))?;
+                    format!("r.{member}")
+                };
+                let (native, value) = widened(native, value);
+                lines.push(format!("    @location({i}) t{i}: {native},"));
+                parts.push(value);
+            }
+            globals.push_str(&format!("struct {TARGETS} {{\n{}\n}}\n", lines.join("\n")));
+            let result = if whole {
+                format!("return {TARGETS}({});", parts.join(", "))
+            } else {
+                format!("let r = {call};\n    return {TARGETS}({});", parts.join(", "))
+            };
+            (TARGETS, result)
+        } else {
+            let colour = match opaque {
+                true => format!("vec4<f32>({call}, 1.0)"),
+                false => call,
+            };
+            ("@location(0) vec4<f32>", format!("return {colour};"))
         };
         let main = match varyings {
             Some(_) => format!(
-                "@fragment\nfn fs_main(v: {}) -> @location(0) vec4<f32> {{\n    return {colour};\n}}\n",
+                "@fragment\nfn fs_main(v: {}) -> {returns} {{\n    {result}\n}}\n",
                 crate::vertex::VARYINGS,
             ),
             // Over a rectangle: the vertex shader is its own.
             None => format!(
-                "{VERTEX}\n@fragment\nfn fs_main(v: SomVertex) -> @location(0) vec4<f32> {{\n    return {colour};\n}}\n",
+                "{VERTEX}\n@fragment\nfn fs_main(v: SomVertex) -> {returns} {{\n    {result}\n}}\n",
             ),
         };
         Ok(Main {

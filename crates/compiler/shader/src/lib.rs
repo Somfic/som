@@ -247,6 +247,7 @@ fn translate<'a>(
             "SomVertex",
             "SomUniforms",
             vertex::VARYINGS,
+            entry::TARGETS,
             "som_u",
             body::SAMPLER,
             "vs_main",

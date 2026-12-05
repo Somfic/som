@@ -2,6 +2,6 @@
 
 /// A fragment shader gives a colour.
 @fragment
-fn wrong(frag: Fragment) -> f32 { 1.0 }
+fn wrong(frag: Fragment) -> bool { true }
 
 fn main() { let s = @shader(wrong); }

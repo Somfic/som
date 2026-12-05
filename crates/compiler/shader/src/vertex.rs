@@ -191,7 +191,7 @@ impl Translator<'_> {
     }
 
     /// The index among the MIR fields of `ty`'s `i`th field that isn't `()`.
-    fn field_index(&self, ty: TypeId, i: usize) -> usize {
+    pub(crate) fn field_index(&self, ty: TypeId, i: usize) -> usize {
         let Ty::Struct(def, args) = self.mir.types.get(ty) else {
             unreachable!("a struct")
         };
@@ -205,7 +205,7 @@ impl Translator<'_> {
     /// `ty`'s fields, each a number or vector of numbers (`f32`, `i32`, `u32`): its WGSL type
     /// and whether it's an integer. `what` says where `ty` is, for errors; `one` is what a
     /// field is called there.
-    fn leaf_fields(
+    pub(crate) fn leaf_fields(
         &mut self,
         ty: TypeId,
         what: impl Fn(&Translator) -> Message,

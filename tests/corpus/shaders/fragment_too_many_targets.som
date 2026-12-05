@@ -1,0 +1,13 @@
+// expect: error Shader
+
+/// At most 8 targets: what WebGPU draws to at once.
+use som::gpu;
+
+struct Gathered { pub a: f32, pub b: f32, pub c: f32, pub d: f32, pub e: f32, pub f: f32, pub g: f32, pub h: f32, pub i: f32 }
+
+@fragment
+fn gather(frag: Fragment) -> Gathered {
+    Gathered { a: 0.0, b: 0.0, c: 0.0, d: 0.0, e: 0.0, f: 0.0, g: 0.0, h: 0.0, i: 0.0 }
+}
+
+fn main() { let s = @shader(gather); }

@@ -1,0 +1,43 @@
+// expect: exit 0
+
+/// A fragment shader can give a struct of numbers and vectors: each field is a target of its
+/// own, `@location(i)` in field order, drawn to a texture each. A `Vec3` is written as four
+/// numbers, no texture having three channels. A number or vector alone is one target.
+use som::gpu;
+
+struct Corner { pub pos: Vec2, pub colour: Vec3 }
+impl Copy for Corner {}
+
+@vertex
+fn corner(c: Corner) -> gpu::Vertex<Vec3> {
+    gpu::Vertex { position: vec4(c.pos.x, c.pos.y, 0.0, 1.0), passed: c.colour }
+}
+
+struct Gathered { pub depth: f32, pub normal: Vec3, pub id: u32, pub colour: Vec4 }
+
+@fragment
+fn gather(colour: Vec3) -> Gathered {
+    Gathered { depth: colour.x, normal: colour, id: 7, colour: vec4(colour, 1.0) }
+}
+
+@fragment
+fn identity(colour: Vec3) -> u32 = 3;
+
+fn main() -> i32 {
+    let v = corner(Corner { pos: vec2(0.0, 0.0), colour: vec3(0.25, 0.5, 1.0) });
+    if gather(v.passed).id != 7 { return 1; }
+    let wgsl = gpu::shader(gather);
+    let targets = [
+        "@location(0) t0: f32",
+        "@location(1) t1: vec4<f32>",
+        "@location(2) t2: u32",
+        "@location(3) t3: vec4<f32>",
+        "-> SomTargets",
+    ];
+    for t in targets {
+        if !wgsl.contains(&t) { return 2; }
+    }
+    let one = gpu::shader(identity);
+    if !one.contains(&"@location(0) t0: u32") { return 3; }
+    0
+}
