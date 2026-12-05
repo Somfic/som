@@ -57,7 +57,7 @@ said so here.
 | 1 | Image-based lighting (indirect) | Sky light on diffuse and shine, from an environment | a cube with mips (have), an HDR loader for real skies (not yet) | done; matches the path tracer on a metal sphere |
 | 2 | Ambient occlusion | Corners dark; reflections not glowing in them | a depth and normal prepass, or ray queries | ray traced and GTAO done; shaded areas darker than the path tracer (no bounce) |
 | 3 | Baked light probes | Bounce light, from the path tracer, for static scenes | probe grid, a bake pass, SH or octahedral storage | not done: dynamic probes (4) cover it |
-| 4 | Dynamic probes | The same, updated each frame | `pathtracer::incoming`; the software BVH walk where there are no ray queries | done, without DDGI's depth per probe (visibility by a ray) |
+| 4 | Dynamic probes (DDGI) | The same, updated each frame, feeding each other, with depth per probe | `pathtracer::arriving`; the software BVH walk where there are no ray queries | done |
 | 4b | Ray traced diffuse | A bounce for each pixel, from one ray | the same, and the occlusion's accumulator | done |
 | 5 | Lightmaps | The best look for static scenes | unique second UVs (read: `uv1`), a bake | |
 | 6 | Reflection probes and SSR | Shine that shows the room | box-projected cubes, a depth prepass | |
@@ -228,3 +228,16 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   even light is the same irradiance everywhere, light from above lights a floor and not a ceiling. Not yet: probes that bounce off
   each other (infinite bounces: a ray's surface reading the probes), depth per probe as in DDGI, a split view against the path tracer
   (dropped: switch with 1 and 2), the coloured material pictures in bounced light.
+
+- Probes rewritten as DDGI (Majercik et al.), after they flickered: each probe keeps two 8 by 8 octahedral pictures in atlases (the light that comes
+  to a surface facing each way, and the mean and mean of squares of how far a ray goes that way), found by `PROBE_RAYS` = 64 rays a probe
+  (`pathtracer::arriving`, which returns the first surface's own light and what it keeps of light: the sun, lamps and emission, 1 surface)
+  to which the ray adds what the probes already hold at the surface it met, times its colour, so a bounce is one ray and every bounce there is
+  ends up in the grid in time. Averaged over frames (a share falling as 1/n to 3%; every probe every frame for the first 8; a quarter
+  of them after; a moving sun takes the count back to 6). A pixel takes the 8 probes round it by trilinear weight, whether it faces them, and
+  Chebyshev's bound on whether the depths let the probe see it, so no shadow rays and no leaking through walls. Sponza at 1280 by 720: update
+  0.54 ms (the SH probes took 3.6), lookup 0.31 ms; the shaded arcades are brighter than with 2 bounces, and the frame to frame change is that of the sky
+  alternative's (the antialiasing's), none of the probes'. The ball overlay (`ProbeOverlay`, the panel's Probes switch, `SOM_PROBES=1`) draws each
+  probe in the light it holds. The cache is an irradiance cache: matte surfaces only. A radiance cache (the light unconvolved, per direction, to finish
+  the rays of screen probes and to light glossy surfaces) is the next step. Tested: the octahedral mapping both ways, a step off a picture's edge,
+  the rays covering the sphere, turned each frame.

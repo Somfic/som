@@ -481,6 +481,7 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
     if controls.realtime() {
         let check: CuiCheckOpts = zeroed()
         cui_switch_ex(ctx, "Shadow map", &mut rt.show_shadow_map, &check)
+        if rt.picks[realtime::DIFFUSE] == realtime::DIFFUSE_PROBES { cui_switch_ex(ctx, "Probes", &mut rt.show_probes, &check) }
         if rt.show_shadow_map {
             let mut picture: CuiImageOpts = zeroed()
             picture.width = CuiSize { kind: CuiSizeKind::Fixed, value: 236.0 }
@@ -624,7 +625,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_SPIN=3` turns the camera by itself, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_DIFFUSE=1` (light probes, `2` ray traced, `3` none) and `SOM_SPECULAR=1` and `SOM_OCCLUSION=2` and `SOM_DIRECT=1` and `SOM_ANTIALIASING=1` (none) pick the second way of lighting from everywhere else and the third of measuring
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_DIFFUSE=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_DIFFUSE=1` (light probes, `2` ray traced, `3` none) and `SOM_SPECULAR=1` and `SOM_OCCLUSION=2` and `SOM_DIRECT=1` and `SOM_ANTIALIASING=1` (none) pick the second way of lighting from everywhere else and the third of measuring
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
@@ -633,6 +634,7 @@ fn main() {
         if n && n >= 0 && (n as usize) < all.len { wanted = n as usize }
     }
     if io::get_env("SOM_SHADOW_MAP") { rt_frame.show_shadow_map = true }
+    if io::get_env("SOM_PROBES") { rt_frame.show_probes = true }
     let spin_text: string? = io::get_env("SOM_SPIN")
     let mut spin: f32 = 0.0
     if spin_text {

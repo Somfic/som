@@ -335,19 +335,44 @@ fn follow(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: 
     Paths { diffuse, shine }
 }
 
-/// The light that comes along `dir` to `origin`: the sky if nothing is in the way, otherwise what the first surface it meets
-/// gives out, its glow and what lights it as `radiance` follows (the sun and the lamps, then on by what its material
-/// sends the path to, `bounces` surfaces in all). A surface is what its `materials` entry says, which has no pictures: its
-/// average colour. For what a pass needs the light of the place a ray goes to: a probe's, or a pixel's bounce.
-pub fn incoming(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, origin: Vec3, dir: Vec3, sky: &scene::Sky, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Color<Linear> {
+/// What a ray meets: the light that comes along it, where that is from and how far, and what the surface keeps of light that
+/// falls on it, for a pass that adds the light that falls there itself (a light probe's, which are fed by each other).
+pub struct Arrival {
+    pub light: Color<Linear>,
+    /// How far the ray went: far for a ray that got away.
+    pub distance: f32,
+    /// Whether it met a surface, and if it did, where, which way it faces (the ray's side) and what its matte part keeps of light
+    /// (its colour, for what isn't a metal).
+    pub hit: bool,
+    pub point: Vec3,
+    pub normal: Vec3,
+    pub matte: Color<Linear>,
+}
+
+/// How far a ray that gets away has gone, as `Arrival::distance` says: further than anything in a model.
+pub @const ESCAPED: f32 = 1000000.0
+
+/// The light that comes along `dir` to `origin`, and what the ray met (`Arrival`): the sky if nothing is in the way, otherwise what
+/// the first surface it meets gives out, its glow and what lights it as `radiance` follows (the sun and the lamps, then on by what
+/// its material sends the path to, `bounces` surfaces in all: 1 is the first's own light). A surface is what its `materials` entry
+/// says, which has no pictures: its average colour. For what a pass needs the light of the place a ray goes to: a probe's, or a
+/// pixel's bounce.
+pub fn arriving(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, origin: Vec3, dir: Vec3, sky: &scene::Sky, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Arrival {
+    let dark = linear(0.0, 0.0, 0.0)
     let r = ray::Ray::new(origin, dir)
-    let hit = scene.trace(r) else return sky_light(sky, dir)
+    let hit = scene.trace(r) else return Arrival { light: sky_light(sky, dir), distance: ESCAPED, hit: false, point: origin, normal: -dir, matte: dark }
     let met = materials.clamped(hit.tag as usize)
     let mut normal = hit.normal
     if normal.dot(dir) > 0.0 { normal = -normal }
     let params = met.params
-    let paths = follow(scene, materials, lamps, r.at(hit.t), normal, normal, bias + 0.0005 * hit.t, params, pbr::Brdf::new(params), -dir, sky, sun_at, bias, bounces, cutouts, rng)
-    met.emissive + paths.diffuse + paths.shine
+    let at = r.at(hit.t)
+    let paths = follow(scene, materials, lamps, at, normal, normal, bias + 0.0005 * hit.t, params, pbr::Brdf::new(params), -dir, sky, sun_at, bias, bounces, cutouts, rng)
+    Arrival { light: met.emissive + paths.diffuse + paths.shine, distance: hit.t, hit: true, point: at, normal, matte: params.albedo * (1.0 - params.metallic) }
+}
+
+/// The light that comes along `dir` to `origin`: what `arriving` finds.
+pub fn incoming(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, origin: Vec3, dir: Vec3, sky: &scene::Sky, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Color<Linear> {
+    arriving(scene, materials, lamps, origin, dir, sky, sun_at, bias, bounces, cutouts, rng).light
 }
 
 /// Everything a frame's passes share: what's asked of it, the scene they draw, and the images

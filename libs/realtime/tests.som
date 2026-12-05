@@ -162,49 +162,51 @@ fn a_big_model_has_probes_spaced_wider_to_stay_within_the_most() {
     assert(grid.count() <= MOST_PROBES, "{grid.count()} probes")
 }
 
+
 @test
-fn even_light_from_all_round_is_the_same_irradiance_to_every_surface() {
-    // Samples spread over the sphere that each carry the same light: what a probe finds in a fog.
-    let count: u32 = 400
-    let weight = 4.0 * f32::PI / count as f32
-    let mut sum = scene::Harmonics::dark()
-    for k in 0..count {
-        let z = 1.0 - 2.0 * (k as f32 + 0.5) / count as f32
-        let phi = k as f32 * 2.3999632
-        let r = (1.0 - z * z).max(0.0).sqrt()
-        sum = sum.with_light(vec3(0.5, 0.25, 1.0), vec3(r * phi.cos(), z, r * phi.sin()), weight)
-    }
-    let found = sum.convolved()
-    for n in [vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), vec3(0.577, 0.577, 0.577)] {
-        let e = found.irradiance(n.normalized)
-        assert((e.x - 0.5).abs() < 0.02 && (e.y - 0.25).abs() < 0.02 && (e.z - 1.0).abs() < 0.02, "facing {n.x} {n.y} {n.z}: {e.x} {e.y} {e.z}")
+fn a_direction_comes_back_from_the_square_it_is_mapped_to() {
+    for d in [vec3(0.0, 0.0, 1.0), vec3(0.0, 0.0, -1.0), vec3(1.0, 0.0, 0.0), vec3(-0.3, 0.8, -0.5), vec3(0.6, -0.2, -0.9), vec3(-0.7, -0.7, 0.1)] {
+        let n = d.normalized
+        let uv = oct_encode(n)
+        assert(uv.x.abs() <= 1.0001 && uv.y.abs() <= 1.0001, "{n.x} {n.y} {n.z} is at {uv.x} {uv.y}")
+        let back = oct_decode(uv.x, uv.y)
+        assert(near(back.x, n.x) && near(back.y, n.y) && near(back.z, n.z), "{n.x} {n.y} {n.z} comes back as {back.x} {back.y} {back.z}")
     }
 }
 
 @test
-fn light_from_above_lights_a_floor_and_not_a_ceiling() {
-    let count: u32 = 400
-    let weight = 4.0 * f32::PI / count as f32
-    let mut sum = scene::Harmonics::dark()
-    for k in 0..count {
-        let z = 1.0 - 2.0 * (k as f32 + 0.5) / count as f32
-        let phi = k as f32 * 2.3999632
-        let r = (1.0 - z * z).max(0.0).sqrt()
-        let dir = vec3(r * phi.cos(), z, r * phi.sin())
-        if dir.y > 0.0 { sum = sum.with_light(vec3(1.0, 1.0, 1.0), dir, weight) }
+fn a_step_off_a_probes_picture_lands_on_it() {
+    for x in -2..TILE + 2 {
+        for y in -2..TILE + 2 {
+            let t = tile_texel(x, y)
+            assert(t.x >= 0 && t.x < TILE && t.y >= 0 && t.y < TILE, "{x} {y} lands at {t.x} {t.y}")
+        }
     }
-    let found = sum.convolved()
-    let up = found.irradiance(vec3(0.0, 1.0, 0.0)).x
-    let down = found.irradiance(vec3(0.0, -1.0, 0.0)).x
-    assert(up > 0.8 && down < 0.2, "up {up} and down {down}")
 }
 
 @test
-fn harmonics_move_part_of_the_way_to_others() {
-    let dark = scene::Harmonics::dark()
-    let lit = scene::Harmonics::dark().with_light(vec3(1.0, 1.0, 1.0), vec3(0.0, 1.0, 0.0), 4.0).convolved()
-    let half = dark.towards(lit, 0.5)
-    let a = lit.irradiance(vec3(0.0, 1.0, 0.0)).x
-    let b = half.irradiance(vec3(0.0, 1.0, 0.0)).x
-    assert(near(b, a * 0.5), "{b} is not half of {a}")
+fn a_probes_rays_are_unit_and_cover_the_sphere_evenly() {
+    let mut sum = vec3(0.0, 0.0, 0.0)
+    let mut above = 0
+    for k in 0..PROBE_RAYS {
+        let d = probe_ray(7, k, 3)
+        assert((d.length - 1.0).abs() < 0.001, "ray {k} is {d.length} long")
+        sum = sum + d
+        if d.y > 0.0 { above += 1 }
+    }
+    // Spread evenly, they balance: their sum is small beside their number.
+    assert(sum.length < PROBE_RAYS as f32 * 0.1, "they sum to {sum.length}")
+    assert(above > 20 && above < 44, "{above} of {PROBE_RAYS} go up")
+}
+
+@test
+fn a_probes_rays_turn_another_way_each_frame() {
+    let a = probe_ray(7, 5, 3)
+    let b = probe_ray(7, 5, 4)
+    assert((a - b).length > 0.01, "ray 5 goes the same way on two frames")
+}
+
+@test
+fn the_probe_that_a_row_of_rays_is_of_follows_the_stride() {
+    assert(looked_at(0, 4, 2) == 2 && looked_at(3, 4, 2) == 14 && looked_at(5, 1, 0) == 5, "{looked_at(3, 4, 2)}")
 }

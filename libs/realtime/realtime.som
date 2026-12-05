@@ -146,8 +146,10 @@ pub struct Frame {
     pub lights_on_gpu: gpu::Buffer<Caster>,
     /// What the passes that trace rays go by: the model, what it is made of and its lamps, on the GPU (`Frame::ready_to_trace`).
     pub rays: Rays,
-    /// The light probes (`probes.som`) and where they are.
-    pub probes: gpu::Buffer<Probe>,
+    /// The light probes (`probes.som`): what they hold and where they are.
+    pub cache: Cache,
+    /// Whether the light probes are drawn as balls over the picture (`ProbeOverlay`), when they are the diffuse light.
+    pub show_probes: bool,
     pub grid: Grid,
     traced_for: Fingerprint,
     traced_at: u32,
@@ -190,7 +192,8 @@ impl Frame {
             shadowed: false,
             lights_on_gpu: gpu.buffer(MOST_LIGHTS),
             rays: Rays { scene: gpu.upload(&ray::Scene::empty()), materials: gpu.buffer(1), lamps: gpu.buffer(MOST_LIGHTS) },
-            probes: gpu.buffer(MOST_PROBES),
+            cache: Cache::new(gpu),
+            show_probes: false,
             grid: Grid::around(vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 1.0)),
             traced_for: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
             traced_at: 0,
@@ -264,6 +267,7 @@ impl Frame {
         passes.add(Combine::new())
         passes.add(TemporalAntialias::new(gpu))
         passes.add(NoAntialias::new())
+        passes.add(ProbeOverlay::new())
         passes.add(Expose::new(gpu))
         passes.add(Display {})
         passes
