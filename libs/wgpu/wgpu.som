@@ -1143,6 +1143,11 @@ impl Gpu {
         sdl_set_window_relative_mouse_mode(self.window, true);
     }
 
+    /// Gives the mouse back: shown again and free to leave the window, as `grab_mouse` took it.
+    pub fn release_mouse(&mut self) {
+        sdl_set_window_relative_mouse_mode(self.window, false);
+    }
+
     /// Where the mouse is, as a fragment's `uv` is: from (0, 0) at the window's top left
     /// to (1, 1) at its bottom right.
     pub fn mouse(&self) -> Vec2 {

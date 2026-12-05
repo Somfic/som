@@ -16,8 +16,10 @@ use pipeline from "../../libs/pipeline"
 //
 // Tab changes the scene. The number keys pick what the picture shows: 1 the scene lit, 2 to 5
 // what the G-buffer holds (colours, normals, depth, parts), and 6 the scene path traced, its
-// bounces more or fewer with the up and down arrows, and D denoising it or not. P saves what's on the screen, the text too,
-// as the scene's name and `.png`.
+// bounces more or fewer with the up and down arrows, and N denoising it or not. M gives the
+// mouse to the camera, which W, A, S and D then fly (Space up, Shift down, Control faster), the
+// paths starting again with each move. P saves what's on the screen, the text too, as the scene's
+// name and `.png`.
 //
 // Path traced, sunlight bounces around the scene, lighting what it doesn't reach directly; where
 // no light does, the sky does. Each frame a kernel follows a path on from what every pixel sees,
@@ -59,6 +61,8 @@ struct Scene {
     bias: f32,
     /// The materials that are glass: not there, so light comes through where there is some.
     glass: List<string>,
+    /// How fast the camera flies, in the model's units a second: far for one in centimetres.
+    speed: f32,
 }
 
 /// The scenes, in the order Tab goes through them.
@@ -73,6 +77,7 @@ fn scenes() -> List<Scene> {
         sun: vec3(0.3, 1.0, 0.15),
         bias: 0.02,
         glass: List::empty(),
+        speed: 400.0,
     })
     // In the nave, eye high above its low floor, looking west and up at the rose window (the model
     // is in metres, 40 long: x from -20 to 20, y up from the floor at -15.3; the east end is raised
@@ -91,8 +96,39 @@ fn scenes() -> List<Scene> {
         sun: vec3(0.15, 0.7, 0.7),
         bias: 0.001,
         glass: panes,
+        speed: 4.0,
     })
     all
+}
+
+/// How far the camera turns for each point the mouse moves, in radians.
+@const MOUSE_TURN: f32 = 0.0025
+/// How many times faster the camera flies with Control held.
+@const FASTER: f32 = 4.0
+
+/// Which way `camera` looks as the angle it's turned from the x axis about the way up, and how far
+/// up it's tipped: what the mouse changes.
+fn heading(camera: gbuffer::Camera) -> Vec2 {
+    let f = camera.forward
+    vec2(f32::atan2(f.z, f.x), f32::atan2(f.y, (f.x * f.x + f.z * f.z).sqrt()))
+}
+
+/// A camera and the way it looks, as `heading` says.
+struct Flight {
+    camera: gbuffer::Camera,
+    heading: Vec2,
+}
+
+/// `camera` after the mouse moved `turned` points and it flew `by`: across, up and ahead, as many
+/// of the model's units as the vector is long, ahead being the way it's turned to. It can't be
+/// tipped past nearly straight up or down, where "across" would have no meaning.
+fn flown(camera: gbuffer::Camera, heading: Vec2, turned: Vec2, by: Vec3) -> Flight {
+    let yaw = heading.x + turned.x * MOUSE_TURN
+    let pitch = (heading.y - turned.y * MOUSE_TURN).clamp(-1.5, 1.5)
+    let forward = vec3(pitch.cos() * yaw.cos(), pitch.sin(), pitch.cos() * yaw.sin())
+    let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized
+    let eye = camera.eye + right * by.x + vec3(0.0, 1.0, 0.0) * by.y + forward * by.z
+    Flight { camera: gbuffer::Camera::looking(eye, eye + forward).range(camera.near, camera.far), heading: vec2(yaw, pitch) }
 }
 
 /// Where `scene`'s model is: beside this file, when run from the repository or from here.
@@ -317,9 +353,14 @@ struct Frame {
     jitter: Vec2,
     /// The view the frame before showed.
     previous: i32,
+    /// Which way the camera looks, as `heading` says, how fast it flies, and whether the mouse
+    /// steers it (the `M` key): it moves with W, A, S and D, up with Space and down with Shift.
+    heading: Vec2,
+    speed: f32,
+    flying: bool,
     /// What each pixel sees, the light worked out from it (the picture, which exposure and display
     /// work from), and the paths' sums, and their irradiance made less noisy, if `denoise` (the
-    /// `D` key) asks.
+    /// `N` key) asks.
     surfaces: gpu::Image<gbuffer::Surface>,
     picture: gpu::Image<Vec4>,
     sums: gpu::Image<post::Summed>,
@@ -493,7 +534,7 @@ impl pipeline::Pass<Frame> for Display {
 /// the GPU spends them (each of the pipeline's `rows` that ran and was timed), then the scene and
 /// the keys that pick what's shown, the one that's picked in yellow; `frames` is how many the
 /// paths hold.
-fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string, view: i32, ms: f32, rows: &List<pipeline::Row>, bounces: i32, denoise: bool, frames: u32) {
+fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string, view: i32, ms: f32, rows: &List<pipeline::Row>, bounces: i32, denoise: bool, flying: bool, frames: u32) {
     let size = 14.0
     let line = 18.0
     let white = rgba(1.0, 1.0, 1.0, 1.0)
@@ -503,7 +544,7 @@ fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string, vie
     for row in rows {
         if row.ran && row.ms > 0.0 { timed += 1 }
     }
-    painter.rect(gpu, 4.0, 4.0, 236.0, line * (11.0 + timed as f32) + 14.0, rgba(0.0, 0.0, 0.0, 0.55))
+    painter.rect(gpu, 4.0, 4.0, 236.0, line * (13.0 + timed as f32) + 14.0, rgba(0.0, 0.0, 0.0, 0.55))
     let fps = if ms > 0.0 { (1000.0 / ms + 0.5) as i32 } else { 0 }
     let tenths = (ms * 10.0 + 0.5) as i32
     let mut y = 10.0
@@ -524,8 +565,11 @@ fn overlay(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string, vie
     }
     painter.text(gpu, 10.0, y + line, size, "up/down  {bounces} bounces", if view == PATHS { yellow } else { grey })
     let denoising = if denoise { "on" } else { "off" }
-    painter.text(gpu, 10.0, y + 2.0 * line, size, "d  denoise {denoising}", if view == PATHS && denoise { yellow } else { grey })
-    painter.text(gpu, 10.0, y + 3.0 * line, size, "p screenshot", grey)
+    painter.text(gpu, 10.0, y + 2.0 * line, size, "n  denoise {denoising}", if view == PATHS && denoise { yellow } else { grey })
+    let flight = if flying { "on" } else { "off" }
+    painter.text(gpu, 10.0, y + 3.0 * line, size, "m  fly {flight}", if flying { yellow } else { grey })
+    painter.text(gpu, 10.0, y + 4.0 * line, size, "wasd space shift ctrl", if flying { yellow } else { grey })
+    painter.text(gpu, 10.0, y + 5.0 * line, size, "p screenshot", grey)
 }
 
 /// A frame that says `scene` is being loaded, which takes a moment, the window showing nothing
@@ -572,6 +616,9 @@ fn main() {
         accumulated: 0,
         jitter: vec2(0.0, 0.0),
         previous: LIT,
+        heading: heading(first.camera),
+        speed: first.speed,
+        flying: false,
         surfaces: gpu.image(1, 1),
         picture: gpu.image(1, 1),
         sums: gpu.image(1, 1),
@@ -653,6 +700,8 @@ fn main() {
             let scene = all.get(shown_scene) else break
             frame.at = *place_now as usize
             frame.camera = scene.camera
+            frame.heading = heading(scene.camera)
+            frame.speed = scene.speed
             frame.sun = scene.sun
             frame.bias = scene.bias
             frame.accumulated = 0
@@ -663,7 +712,7 @@ fn main() {
         if gpu.pressed(wgpu::Key::Four) { frame.view = DEPTH }
         if gpu.pressed(wgpu::Key::Five) { frame.view = PARTS }
         if gpu.pressed(wgpu::Key::Six) { frame.view = PATHS }
-        if gpu.pressed(wgpu::Key::D) { frame.denoise = !frame.denoise }
+        if gpu.pressed(wgpu::Key::N) { frame.denoise = !frame.denoise }
         // Another number of bounces is another picture: the paths start again.
         if gpu.pressed(wgpu::Key::Up) && frame.bounces < MOST_BOUNCES {
             frame.bounces += 1
@@ -673,11 +722,34 @@ fn main() {
             frame.bounces -= 1
             frame.accumulated = 0
         }
+        if gpu.pressed(wgpu::Key::M) {
+            frame.flying = !frame.flying
+            if frame.flying { gpu.grab_mouse() } else { gpu.release_mouse() }
+        }
+        // Flying moves the camera, and a picture from somewhere else starts the paths again.
+        if frame.flying {
+            let turned = gpu.mouse_moved()
+            let mut fly = vec3(0.0, 0.0, 0.0)
+            if gpu.held(wgpu::Key::W) { fly.z += 1.0 }
+            if gpu.held(wgpu::Key::S) { fly.z -= 1.0 }
+            if gpu.held(wgpu::Key::D) { fly.x += 1.0 }
+            if gpu.held(wgpu::Key::A) { fly.x -= 1.0 }
+            if gpu.held(wgpu::Key::Space) { fly.y += 1.0 }
+            if gpu.held(wgpu::Key::LeftShift) { fly.y -= 1.0 }
+            let faster = if gpu.held(wgpu::Key::LeftControl) { FASTER } else { 1.0 }
+            let by = if fly.length > 0.0 { fly.normalized * (frame.speed * faster * frame.seconds) } else { fly }
+            if turned.x != 0.0 || turned.y != 0.0 || fly.length > 0.0 {
+                let went = flown(frame.camera, frame.heading, turned, by)
+                frame.camera = went.camera
+                frame.heading = went.heading
+                frame.accumulated = 0
+            }
+        }
         passes.run(&mut gpu, &mut frame)
         // What the GPU's said of the frames just before: it takes a frame or so to say.
         let rows = passes.report(&mut gpu, &frame)
         let scene = all.get(shown_scene) else break
-        overlay(&mut painter, &mut gpu, &scene.name, frame.view, ms, &rows, frame.bounces, frame.denoise, frame.accumulated)
+        overlay(&mut painter, &mut gpu, &scene.name, frame.view, ms, &rows, frame.bounces, frame.denoise, frame.flying, frame.accumulated)
         // The frame as it is shown, the overlay too, saved beside where this was run.
         if gpu.pressed(wgpu::Key::P) {
             let file = "{scene.name}.png"
