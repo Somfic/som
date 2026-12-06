@@ -31,6 +31,9 @@ mod @const PROBE_MOVED: f32 = 0.99995
 /// firefly.
 @const PROBE_BRIGHTEST: f32 = 16.0
 
+/// How much of a probe's weight, by how near it is, there has to be for a ray to be cast to it: the ones that count for less than this are left to the depths alone, which saves most of the rays a pixel casts.
+@const RAY_ALONG: f32 = 0.05
+
 /// How much of the probes that only the depths let count (not found by a ray) counts, beside those a ray found: so little that a leak through a curtain is a hint of it.
 @const LOOSE_SHARE: f32 = 0.04
 
@@ -227,7 +230,9 @@ mod fn probe_sample(point: Vec3, n: Vec3, look: Vec3, with_open: bool, grid: Gri
         // The depths are blurred over what a probe's rays found, which is little to go by for what is thin, a curtain: where the surface is to be lit (`by_ray`), a ray
         // to the probe says whether something is between.
         let loose = w
-        if by_ray && w > 0.0 {
+        if by_ray && along < RAY_ALONG {
+            w = 0.0
+        } else if by_ray && w > 0.0 {
             let mut between = ray::Ray::new(point, way)
             between.far = far * 0.98
             if scene.blocked(between) { w = 0.0 }
@@ -390,7 +395,10 @@ impl pipeline::Pass<Frame> for ProbeUpdate {
         let now = Fingerprint::of(model)
         let changed = !self.seen.is(&now)
         let fresh = changed || self.at + 1 != frame.counter
-        if changed { frame.grid = Grid::around(model.low, model.high) }
+        if changed {
+            frame.grid = Grid::around(model.low, model.high)
+            som::io::println("light probes: {frame.grid.count()} in a grid of {frame.grid.across} by {frame.grid.up} by {frame.grid.deep}, {frame.grid.spacing} apart")
+        }
         let retuned = frame.sky.sun.dot(self.sun) < PROBE_MOVED || frame.sky.kind != self.kind
         // A new model or sky, or a sun that has moved, has every probe looked at each frame for a few: what the screen probes do for a probe that is new.
         if fresh || retuned { self.warm = 0 }

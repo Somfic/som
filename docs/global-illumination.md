@@ -312,3 +312,47 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   moved (then their count is taken back to 6, so a few samples). Those now have every probe looked at each frame for the first 8 (as a new model already had), not a quarter of them, so the light follows the sun without
   noise (0.5 ms to 2 while it moves). Not done, on purpose: sharing a probe's light with the probes beside it, as the screen probes do. Screen probes beside each other are known to be one surface; world probes
   are on a grid through walls, and sharing across a wall is the leak the depth pictures and a ray to each probe exist to stop.
+
+### Light probe tuning log (2026-12-06)
+
+One benchmark, three views (Sponza from the atrium end, Sponza under the arcade, the Bistro), light probes picked, 300 frames, an RTX 5070 Ti at 1280 by 720; "update" and "lookup" are the probes' two passes in ms, "RMSE" the picture's difference from the path tracer's of the same view (400 frames), lower is closer. Timings vary by about 0.05 ms between runs; the differences in RMSE under about 0.003 are noise (where the grid falls on the walls matters as much as how many probes there are).
+
+| step | view | probes | update ms | lookup ms | frame ms | RMSE vs PT |
+|---|---|---|---|---|---|---|
+| baseline | hall | 6786 | 0.57 | 0.56 | 5.11 | 0.0743 |
+| baseline | arcade | 6786 | 0.57 | 0.58 | 5.00 | 0.1374 |
+| baseline | bistro | 4704 | 0.42 | 0.69 | 7.67 | 0.1204 |
+| 1 cull+relocate | hall | 6786 | 0.57 | 0.67 | 5.01 | 0.0752 |
+| 1 cull+relocate | arcade | 6786 | 0.58 | 0.57 | 5.05 | 0.1403 |
+| 1 cull+relocate | bistro | 4704 | 0.44 | 0.66 | 7.58 | 0.1206 |
+| 1a cull only | hall | 6786 | 0.57 | 0.55 | 5.05 | 0.0755 |
+| 1a cull only | arcade | 6786 | 0.58 | 0.58 | 5.06 | 0.1377 |
+| 1a cull only | bistro | 4704 | 0.44 | 0.67 | 7.71 | 0.1206 |
+| 2 density 18 along | hall | 2052 | 0.24 | 0.54 | 5.00 | 0.0863 |
+| 2 density 18 along | arcade | 2052 | 0.24 | 0.58 | 4.93 | 0.1296 |
+| 2 density 18 along | bistro | 1596 | 0.20 | 0.70 | 7.64 | 0.1215 |
+| 2 density 40 along | hall | 13616 | 1.09 | 0.63 | 5.38 | 0.0763 |
+| 2 density 40 along | arcade | 13616 | 1.10 | 0.68 | 5.39 | 0.1343 |
+| 2 density 40 along | bistro | 13530 | 1.10 | 0.71 | 8.38 | 0.1155 |
+| 2 density 22 along | hall | 3220 | 0.29 | 0.56 | 5.05 | 0.0931 |
+| 2 density 22 along | arcade | 3220 | 0.29 | 0.57 | 4.95 | 0.1192 |
+| 2 density 22 along | bistro | 2737 | 0.27 | 0.69 | 7.64 | 0.1205 |
+| 3a rays only if along>=0.1 | hall | 6786 | 0.57 | 0.40 | 4.97 | 0.0758 |
+| 3a rays only if along>=0.1 | arcade | 6786 | 0.57 | 0.39 | 4.93 | 0.1382 |
+| 3a rays only if along>=0.1 | bistro | 4704 | 0.42 | 0.43 | 7.14 | 0.1293 |
+| 3a rays only if along>=0.2 | hall | 6786 | 0.57 | 0.37 | 4.98 | 0.0780 |
+| 3a rays only if along>=0.2 | arcade | 6786 | 0.57 | 0.37 | 4.91 | 0.1383 |
+| 3a rays only if along>=0.2 | bistro | 4704 | 0.41 | 0.37 | 7.07 | 0.1357 |
+| 3a rays only if along>=0.05 | hall | 6786 | 0.57 | 0.57 | 5.01 | 0.0750 |
+| 3a rays only if along>=0.05 | arcade | 6786 | 0.57 | 0.43 | 5.00 | 0.1374 |
+| 3a rays only if along>=0.05 | bistro | 4704 | 0.43 | 0.51 | 7.35 | 0.1227 |
+
+What the steps showed:
+
+- **1. Moving probes off walls and not tracing the ones inside solids**: nothing. About a tenth of Sponza's probes are inside walls (drawn red by the overlay in the experiment), and not tracing them did not change the update's 0.57 ms: the update is mostly fixed
+  cost of the passes over the atlases, not rays. Moving the others off the surfaces (0.2 of a spacing) made the arcade view a little worse (0.137 to 0.140) and nothing else better. Reverted.
+- **2. Density**: the cost of the update goes with the count (0.24 ms for 2,052 probes, 0.57 for 6,786, 1.09 for 13,616) and the lookup does not, but the picture hardly does either: the arcade and the Bistro are as close with a third of the
+  probes (0.130 and 0.122 against 0.137 and 0.120), the hall is closest at the default (0.074; 0.086 with 18 along, 0.093 with 22, 0.076 with 40, which isn't in order: where the grid falls on the walls matters as much as how many there are). So fewer probes (18 to 22 along) saves 0.3 ms and
+  costs some of the hall; uneven density was not tried, since the count itself isn't what limits the picture. Left at 28.
+- **3. The lookup**: a ray to each of the 8 probes a pixel takes was a third of the lookup's cost. Casting it only to probes whose weight by nearness is at least 0.05 (`RAY_ALONG`) keeps the picture where it was and saves 0.1 to 0.2 ms
+  (0.1 saves more, 0.16 ms, and the Bistro's error goes from 0.120 to 0.129; 0.2 from 0.120 to 0.136). Kept at 0.05.
