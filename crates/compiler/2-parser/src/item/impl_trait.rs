@@ -403,7 +403,13 @@ impl Parser<'_> {
         };
         let body = match self.eat(TokenKind::Semicolon) || !self.at_any(&[TokenKind::OpenBrace, TokenKind::Equals]) {
             true => None,
-            false => Some(self.parse_body("method")?),
+            false => {
+                let body = self.parse_body("method")?;
+                if returns.is_some() {
+                    self.settled_tail_returns(body);
+                }
+                Some(body)
+            }
         };
         let this = Generic {
             name: Ident {

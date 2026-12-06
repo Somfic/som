@@ -434,6 +434,10 @@ impl Checker<'_> {
         if mutable && let Some(borrowed) = self.changed_key(expr) {
             self.forget(|key| key.within(&borrowed) && !key.same(&borrowed));
         }
+        // `&[5, Bob { x: 1 }]` where a `&[any Name]` is expected: so are the literal's elements.
+        if matches!(self.ast.exprs[expr], Expr::Array(_)) {
+            self.hints.expected = self.hints.expected_here.take();
+        }
         let to = self.infer(expr);
         if mutable {
             self.check_mutable(expr, true);

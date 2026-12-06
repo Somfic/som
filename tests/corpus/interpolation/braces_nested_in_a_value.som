@@ -1,0 +1,13 @@
+// expect: exit 0
+
+/// A value in text can hold braces of its own, a struct made in it: the `}` that ends it is
+/// the one matching its `{`.
+struct Sq { s: i32 }
+
+fn total(q: Sq) -> i32 = q.s * q.s
+
+fn main() -> i32 {
+    let text = "{total(Sq { s: 4 })} and {{braces}}"
+    if text != "16 and {{braces}}" { return 1 }
+    0
+}

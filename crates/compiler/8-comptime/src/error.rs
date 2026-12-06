@@ -1,4 +1,4 @@
-use crate::limits::STEP_LIMIT;
+use crate::limits::{DEPTH_LIMIT, STEP_LIMIT};
 use som_base::message::code;
 use som_base::{Diagnostic, Label, Span, msg};
 
@@ -36,6 +36,24 @@ pub enum ComptimeError {
     },
     /// It ran for longer than `STEP_LIMIT` steps: most likely, it never ends.
     ConstTooLong {
+        span: Span,
+        trace: Vec<Working>,
+    },
+    /// It called a C function that does something outside the program, `printf`: done while
+    /// compiling, the program would no longer do it.
+    ConstHasEffect {
+        function: String,
+        span: Span,
+        trace: Vec<Working>,
+    },
+    /// Its calls went deeper than `DEPTH_LIMIT`: most likely, a recursion that never ends.
+    ConstTooDeep {
+        span: Span,
+        trace: Vec<Working>,
+    },
+    /// It would have more than `limit` bytes allocated at once.
+    ConstTooMuchMemory {
+        limit: usize,
         span: Span,
         trace: Vec<Working>,
     },
@@ -129,6 +147,43 @@ impl ComptimeError {
                 msg!["still running here"],
                 trace,
             ),
+            ComptimeError::ConstHasEffect {
+                function,
+                span,
+                trace,
+            } => (
+                Diagnostic::error(msg![
+                    "this constant calls ",
+                    code(function),
+                    ", which does something outside the program"
+                ])
+                .with_hint(msg![
+                    "worked out while compiling, it would happen then, and the program would no \
+                     longer do it: call it without ",
+                    code("@"),
+                    " to have it happen when the program runs"
+                ]),
+                span,
+                msg!["calls ", code(function), " here"],
+                trace,
+            ),
+            ComptimeError::ConstTooDeep { span, trace } => (
+                Diagnostic::error("this constant's calls go too deep").with_hint(format!(
+                    "calls went {DEPTH_LIMIT} deep without returning: a recursion may never end"
+                )),
+                span,
+                msg!["still calling here"],
+                trace,
+            ),
+            ComptimeError::ConstTooMuchMemory { limit, span, trace } => (
+                Diagnostic::error("this constant needs too much memory").with_hint(format!(
+                    "code run while compiling may have {} MB allocated at once",
+                    limit >> 20
+                )),
+                span,
+                msg!["allocates here"],
+                trace,
+            ),
             ComptimeError::ConstCycle { name, span, trace } => (
                 Diagnostic::error(msg!["constant ", code(name), " is made of itself"]),
                 span,
@@ -184,6 +239,10 @@ impl ComptimeError {
         // Each place once: recursion calls from the same few places, many times over.
         let mut shown: Vec<&Working> = Vec::new();
         for working in trace {
+            // Where it stopped is labelled already.
+            if working.span == *span {
+                continue;
+            }
             if !shown
                 .iter()
                 .any(|w| w.span == working.span && w.call == working.call)
@@ -200,7 +259,7 @@ impl ComptimeError {
         }
         let calls = trace.iter().filter(|w| w.call).count();
         let shown_calls = shown.iter().filter(|w| w.call).count();
-        if calls > shown_calls {
+        if calls > shown_calls && !matches!(self, ComptimeError::ConstTooDeep { .. }) {
             d = d.with_hint(format!("it was {calls} calls deep"));
         }
         d

@@ -259,8 +259,18 @@ impl Machine<'_, '_> {
     }
 
     pub(crate) fn allocate(&mut self, bytes: Vec<Byte>) -> Loc {
+        self.heap_bytes += bytes.len();
         self.heap.push(Some(bytes));
         Loc::heap(self.heap.len() - 1, 0)
+    }
+
+    /// Whether the heap may grow from `old` bytes of one allocation to `new`: a stop, if
+    /// that's more than it may hold.
+    pub(crate) fn room(&self, old: usize, new: Option<usize>, span: &Span) -> Result<usize, Stop> {
+        match new {
+            Some(new) if self.heap_bytes - old + new <= self.memory_limit => Ok(new),
+            _ => Err(Stop::Report(Fault::TooMuchMemory(self.memory_limit), span.clone())),
+        }
     }
 
     /// Byte `n` on from `loc`. In a local, that's element `n` of an array of bytes.

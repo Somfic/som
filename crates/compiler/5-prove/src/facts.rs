@@ -299,6 +299,14 @@ impl<P: Clone + PartialEq> Facts<P> {
         self.facts.retain(|f| f.id < mark);
     }
 
+    /// Ends what was learned since `mark` but what `outlives` says of each of its places: a
+    /// scope's end ends what it learned of its own variables, and what it learned of the ones
+    /// around it holds on.
+    pub fn forget_since_but(&mut self, mark: usize, outlives: impl Fn(&P) -> bool) {
+        self.facts
+            .retain(|f| f.id < mark || f.kind.places().into_iter().all(&outlives));
+    }
+
     /// Ends what's known about the places `changed` says could have changed.
     pub fn forget(&mut self, changed: impl Fn(&P) -> bool) {
         self.facts

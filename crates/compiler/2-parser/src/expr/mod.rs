@@ -64,14 +64,8 @@ impl Parser<'_> {
     fn parse_operator(&mut self, lhs: Id<Expr>, start: &Span, min_bp: u8) -> Option<Step> {
         let binds = |left: u8| left >= min_bp;
         // A new line ends the expression, unless it starts with what only goes on with one, or
-        // the expression is inside parentheses or brackets. In a list's item, `- b` goes on with
-        // it too, where `-b` is the next item.
-        let spaced_op = self.ctx.listed && grammar::infix_op(self.peek()).is_some() && self.spaced_after();
-        if self.on_new_line()
-            && !self.ctx.bracketed
-            && !grammar::continues_expr(self.peek())
-            && !spaced_op
-        {
+        // the expression is inside parentheses or brackets.
+        if self.on_new_line() && !self.ctx.bracketed && !self.line_continues() {
             return Some(Step::Stop);
         }
         match self.peek() {
@@ -238,8 +232,20 @@ impl Parser<'_> {
         let Some(name) = self.parse_ident("a field or method name") else {
             return Some(Step::Stop);
         };
+        // `s.make<i32>()`: type arguments, then the call. Only when `(` follows the `>`, so
+        // `a.b < c` stays a comparison.
+        let type_args = match self.at(TokenKind::LessThan)
+            && (self.past_type_args(0)).is_some_and(|n| self.peek_nth(n) == TokenKind::OpenParen)
+        {
+            true => self.parse_type_args()?,
+            false => Vec::new(),
+        };
         let expr = self.member(lhs, name)?;
-        Some(Step::Next(self.alloc_expr(expr, start)))
+        let id = self.alloc_expr(expr, start);
+        if !type_args.is_empty() {
+            self.ast.method_type_args.insert(id, type_args);
+        }
+        Some(Step::Next(id))
     }
 
     /// `receiver.name`, or with arguments after it, a method call.

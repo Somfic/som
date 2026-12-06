@@ -1,0 +1,14 @@
+// expect: exit 0
+
+/// A function ending in an `if`/`else` whose branches each push: what's always so of the
+/// list, which `push` says again, holds after both, so where the function ends.
+fn add(out: &mut List<u8>, code: u32) {
+    if code < 0x80 { out.push(1) } else { out.push(2) }
+}
+
+fn main() -> i32 {
+    let mut l: List<u8> = List::empty()
+    add(&mut l, 3)
+    add(&mut l, 300)
+    l.len as i32 - 2
+}

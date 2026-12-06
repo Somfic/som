@@ -1,0 +1,14 @@
+// expect: exit 0
+
+/// `x as *` at the end of a line is the untyped `*`: the next line's first word isn't its type.
+use som::mem
+
+struct S { p: *, n: i32 }
+
+fn main() -> i32 {
+    let mut s = S { p: mem::null(), n: 0 }
+    let x: f32 = 1.0
+    s.p = &x as *
+    s.n = 90
+    s.n - 90
+}

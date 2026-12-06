@@ -709,6 +709,20 @@ impl Checker<'_> {
         self.names.bound_has(param, trait_)
     }
 
+    /// What a bound written without arguments gives its trait, for `this`: its defaults, when
+    /// it has parameters and each has one. `T: Multiply` is `T: Multiply<T, T>`, not any
+    /// `Multiply`, which `string`'s `Multiply<usize>` would be. Otherwise none, any will do.
+    fn default_bound_args(&mut self, trait_: DefId, this: TypeId, span: Span) -> Vec<TypeId> {
+        let DefKind::Trait(t) = self.names.def(trait_).kind else {
+            return Vec::new();
+        };
+        let generics = &self.ast.traits[t].generics;
+        if generics.is_empty() || generics.iter().any(|g| g.default.is_none()) {
+            return Vec::new();
+        }
+        self.trait_args(trait_, t, this, Vec::new(), span)
+    }
+
     /// `func`'s type arguments `args` have to meet their bounds: checked once they're known.
     pub(super) fn require_bounds(&mut self, func: Id<Func>, args: &[TypeId], span: Span) {
         let names = self.names;
@@ -717,15 +731,12 @@ impl Checker<'_> {
             params.iter().copied().zip(args.iter().copied()).collect();
         for (&param, &arg) in params.iter().zip(args) {
             for &trait_ in names.bounds(param) {
-                let given = self
-                    .bound_args
-                    .get(&(param, trait_))
-                    .cloned()
-                    .unwrap_or_default();
-                let given: Vec<TypeId> = given
-                    .into_iter()
-                    .map(|ty| self.substitute(ty, &subst))
-                    .collect();
+                let given: Vec<TypeId> = match self.bound_args.get(&(param, trait_)).cloned() {
+                    Some(given) => (given.into_iter())
+                        .map(|ty| self.substitute(ty, &subst))
+                        .collect(),
+                    None => self.default_bound_args(trait_, arg, span.clone()),
+                };
                 // Decided now, if it can be, for the rest of the body to use: `list.sum() as i32`.
                 // Only what the result alone decides: the arguments, not checked yet, decide the
                 // others.
@@ -1304,6 +1315,7 @@ impl Checker<'_> {
         self.records.methods.insert(call, self.names.func(func));
         self.type_args.insert(call, type_args.clone());
         self.check_on_values(func, receiver, receiver_ty, method, Some(args));
+        self.written_method_type_args(call, func, &type_args);
         self.require_bounds(func, &type_args, self.span(call));
         let name = format!("{}::{}", self.u.display(base, self.names), method.name);
         match params.split_first() {

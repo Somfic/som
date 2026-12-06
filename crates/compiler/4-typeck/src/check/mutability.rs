@@ -184,8 +184,13 @@ impl Checker<'_> {
                         | DefKind::Const(_)
                 )
             }),
-            Expr::Field { object, .. } => !self.is_prop(expr) && self.is_place(*object),
-            Expr::Index { object, .. } => self.is_place(*object),
+            // Through a reference, whatever gave it: `get(&mut s).n`, `xs.as_slice_mut()[i]`.
+            Expr::Field { object, .. } => {
+                !self.is_prop(expr) && (self.is_place(*object) || self.reference(*object).is_some())
+            }
+            Expr::Index { object, .. } => {
+                self.is_place(*object) || self.reference(*object).is_some()
+            }
             Expr::Deref(_) => true,
             _ => false,
         }

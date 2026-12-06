@@ -28,8 +28,12 @@ pub(crate) enum Node {
         then: Vec<Node>,
         otherwise: Vec<Node>,
     },
-    /// Over and over, until a `Break` or a `Return`.
-    Loop(Vec<Node>),
+    /// Over and over, until a `Break` or a `Return`; `continuing`, the block a `continue`
+    /// goes to before the loop starts again (a `for`'s step), at the end of each time round.
+    Loop {
+        body: Vec<Node>,
+        continuing: Option<BlockId>,
+    },
     Break,
     Continue,
     /// What `Return` or `Unreachable` block `from` ends with.
@@ -37,19 +41,28 @@ pub(crate) enum Node {
 }
 
 /// `body`'s blocks as structured control flow, or `None` if they can't be.
+///
+/// A loop's step, the one block going back to its start, is laid out in the loop's body like
+/// any other; only where that can't be, a `continue` inside an `if` reaching it past blocks
+/// the `if` doesn't, is it the loop's `continuing`.
 pub(crate) fn structure(body: &Body) -> Option<Vec<Node>> {
     let graph = Graph::new(body)?;
-    let mut s = Structurer {
-        graph: &graph,
-        emitted: HashSet::new(),
-        loops: Vec::new(),
-    };
-    s.seq(graph.entry, None, false)
+    [false, true].into_iter().find_map(|steps| {
+        let mut s = Structurer {
+            graph: &graph,
+            emitted: HashSet::new(),
+            loops: Vec::new(),
+            steps,
+        };
+        s.seq(graph.entry, None, false)
+    })
 }
 
 struct Loop {
     header: usize,
     exit: Option<usize>,
+    /// The one block going back to the header, when it only does that.
+    step: Option<usize>,
     body: HashSet<usize>,
 }
 
@@ -57,6 +70,8 @@ struct Structurer<'g> {
     graph: &'g Graph,
     emitted: HashSet<usize>,
     loops: Vec<&'g Loop>,
+    /// Each loop's step is its `continuing`.
+    steps: bool,
 }
 
 enum Jump {
@@ -80,10 +95,19 @@ impl Structurer<'_> {
                     return Some(out);
                 }
                 if let Some(entered) = g.loops.get(&b) {
+                    let continuing = entered.step.filter(|_| self.steps);
+                    if let Some(step) = continuing
+                        && !self.emitted.insert(step)
+                    {
+                        return None;
+                    }
                     self.loops.push(entered);
                     let inner = self.seq(b, Some(b), true);
                     self.loops.pop();
-                    out.push(Node::Loop(inner?));
+                    out.push(Node::Loop {
+                        body: inner?,
+                        continuing: continuing.map(|step| g.ids[step]),
+                    });
                     match entered.exit {
                         Some(exit) => {
                             b = exit;
@@ -119,8 +143,13 @@ impl Structurer<'_> {
                 End::Branch(then, otherwise) => {
                     // Both sides run until they meet again; where that's outside the loop
                     // they're in, each leaves it on its own.
-                    let inside = |m: usize| self.loops.last().is_none_or(|l| l.body.contains(&m));
-                    let merge = match g.ipdom[b] {
+                    let inside = |m: usize| {
+                        self.loops.last().is_none_or(|l| {
+                            l.body.contains(&m) && m != l.header && Some(m) != self.step(l)
+                        })
+                    };
+                    let ipdom = if self.steps { &g.ipdom_stepped } else { &g.ipdom };
+                    let merge = match ipdom[b] {
                         Some(m) if inside(m) => Some(m),
                         _ => stop,
                     };
@@ -150,12 +179,17 @@ impl Structurer<'_> {
         }
     }
 
+    /// `l`'s step, when it's laid out as the loop's `continuing`.
+    fn step(&self, l: &Loop) -> Option<usize> {
+        l.step.filter(|_| self.steps)
+    }
+
     fn jump(&self, to: usize, stop: Option<usize>) -> Option<Jump> {
         if Some(to) == stop {
             return Some(Jump::Stop);
         }
         if let Some(innermost) = self.loops.last() {
-            if to == innermost.header {
+            if to == innermost.header || Some(to) == self.step(innermost) {
                 return Some(Jump::Continue);
             }
             if Some(to) == innermost.exit {
@@ -166,7 +200,7 @@ impl Structurer<'_> {
         let outer = self.loops.iter().rev().skip(1);
         if outer
             .into_iter()
-            .any(|l| to == l.header || Some(to) == l.exit)
+            .any(|l| to == l.header || Some(to) == l.exit || Some(to) == self.step(l))
         {
             return None;
         }
@@ -191,6 +225,8 @@ struct Graph {
     loops: HashMap<usize, Loop>,
     /// Each block's immediate post-dominator: `None` past a `return`, or where it never ends.
     ipdom: Vec<Option<usize>>,
+    /// The same, with each loop's step laid out as its `continuing`.
+    ipdom_stepped: Vec<Option<usize>>,
 }
 
 impl Graph {
@@ -430,11 +466,19 @@ impl Graph {
             if exits.len() > 1 {
                 return None;
             }
+            let back: Vec<usize> = (body.iter().copied())
+                .filter(|&b| succs[b].contains(&header))
+                .collect();
+            let step = match back[..] {
+                [b] if b != header && matches!(kinds[b], End::Goto(_)) => Some(b),
+                _ => None,
+            };
             loops.insert(
                 header,
                 Loop {
                     header,
                     exit: exits.into_iter().next(),
+                    step,
                     body,
                 },
             );
@@ -506,7 +550,7 @@ impl Graph {
                 }
             }
         }
-        let joined = |b: usize| -> Option<usize> {
+        let joined = |b: usize, step: Option<usize>| -> Option<usize> {
             let End::Branch(then, otherwise) = kinds[b] else {
                 return None;
             };
@@ -519,7 +563,8 @@ impl Graph {
             };
             let both: Vec<usize> = reach(then).intersection(&reach(otherwise)).copied().collect();
             let header = innermost[b]?;
-            let mut inside = both.into_iter().filter(|&m| m != header && loops[&header].body.contains(&m));
+            let mut inside = (both.into_iter())
+                .filter(|&m| m != header && Some(m) != step && loops[&header].body.contains(&m));
             let m = inside.next()?;
             inside.next().is_none().then_some(m)
         };
@@ -539,10 +584,21 @@ impl Graph {
                     merge
                 } else if inside(unbroken[b]) {
                     unbroken[b]
-                } else if let Some(m) = joined(b).filter(|&m| inside(Some(m))) {
+                } else if let Some(m) = joined(b, None).filter(|&m| inside(Some(m))) {
                     Some(m)
                 } else {
                     merge
+                }
+            })
+            .collect::<Vec<_>>();
+        // With a loop's step as its `continuing`, sides meeting only there don't meet: where
+        // they'd otherwise join, `if a { if b { continue } … } rest` at `rest`, is the merge.
+        let ipdom_stepped = (0..n)
+            .map(|b| {
+                let step = innermost[b].and_then(|h| loops[&h].step);
+                match ipdom[b] {
+                    Some(m) if Some(m) == step => joined(b, step).or(Some(m)),
+                    m => m,
                 }
             })
             .collect();
@@ -553,6 +609,7 @@ impl Graph {
             entry: 0,
             loops,
             ipdom,
+            ipdom_stepped,
         })
     }
 }

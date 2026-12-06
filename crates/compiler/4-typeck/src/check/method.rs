@@ -292,6 +292,7 @@ impl Checker<'_> {
         self.records.methods.insert(id, def);
         self.check_visible(def, &method.span);
         self.check_on_values(func, receiver, receiver_ty, method, Some(args));
+        self.written_method_type_args(id, func, &type_args);
         self.require_bounds(func, &type_args, self.span(id));
         if !type_args.is_empty() {
             self.type_args.insert(id, type_args);
@@ -714,6 +715,7 @@ impl Checker<'_> {
             self.check_visible(def, &method.span);
             self.check_on_values(func, receiver, receiver_ty, method, Some(args));
         }
+        self.written_method_type_args(call, func, &type_args);
         self.require_bounds(func, &type_args, self.span(call));
         if !type_args.is_empty() {
             self.type_args.insert(call, type_args);

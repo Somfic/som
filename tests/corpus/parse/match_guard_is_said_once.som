@@ -1,0 +1,11 @@
+// expect: error
+
+/// `x if x > 0 => …`, a guard: som has none, which is said once, the rest of the `match` read
+/// as it is.
+fn main() {
+    let x = 1
+    match x {
+        x if x > 0 => {}
+        _ => {}
+    }
+}

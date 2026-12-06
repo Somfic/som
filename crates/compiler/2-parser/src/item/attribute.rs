@@ -111,6 +111,29 @@ impl Parser<'_> {
         }
         self.parse_attribute_for_body();
         self.ctx.attribute_for = outer;
+        // Impls for the types that don't meet it aren't something it can say yet.
+        if self.at(TokenKind::Else) {
+            let start = self.current_span();
+            self.advance();
+            if self.at_builtin(Builtin::If) {
+                self.advance();
+            }
+            while !self.at_any(&[TokenKind::OpenBrace, TokenKind::CloseBrace, TokenKind::Eof]) {
+                self.advance();
+            }
+            if self.at(TokenKind::OpenBrace) {
+                self.skip_balanced(TokenKind::OpenBrace, TokenKind::CloseBrace);
+            }
+            let span = self.span_from(&start);
+            self.error_at(
+                span,
+                msg!["an ", code("@if"), " among an attribute's impls can't have an ", code("else")],
+                msg![
+                    "its impls are left out for a type that doesn't meet it; one for every \
+                     other type can't be said yet"
+                ],
+            );
+        }
     }
 
     /// `T: @fields Hash {`.

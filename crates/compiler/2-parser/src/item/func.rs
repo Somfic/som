@@ -1,4 +1,4 @@
-use som_ast::{Bound, BoundOn, Expr, Func, Generic, Id, Ident, Param, Path, Span, TypeExpr};
+use som_ast::{Bound, BoundOn, Expr, Func, Generic, Id, Ident, Param, Path, Span, Stmt, TypeExpr};
 use som_base::message::code;
 use som_base::{Fix, msg};
 use som_lang::Builtin;
@@ -50,7 +50,11 @@ impl Parser<'_> {
             None => self.parse_returns(prop, &name)?,
         };
         let from_params = self.values_from_params(&mut generics, &params, returns);
-        let body = Some(self.parse_body(if prop { "property" } else { "function" })?);
+        let body = self.parse_body(if prop { "property" } else { "function" })?;
+        if returns.is_some() {
+            self.settled_tail_returns(body);
+        }
+        let body = Some(body);
         let span = self.span_from(&start);
         let func = Func {
             generics,
@@ -219,6 +223,52 @@ impl Parser<'_> {
         let value = self.parse_expr()?;
         self.expect_terminator(format!("a semicolon after the {what}'s value"))?;
         Some(value)
+    }
+
+    /// `fn f() -> bool { @if WEB { true } else { false } }`: a body ending in an `@if` with an
+    /// `else`, each of whose branches ends in a value, gives that branch's value, as an `if`
+    /// would. An `@if` is a statement, so each of those values is made its `return`.
+    pub(super) fn settled_tail_returns(&mut self, body: Id<Expr>) {
+        let Expr::Block { stmts, value: None } = &self.ast.exprs[body] else {
+            return;
+        };
+        let Some(&last) = stmts.last() else {
+            return;
+        };
+        let mut tails = Vec::new();
+        if !self.settled_tails(last, &mut tails) {
+            return;
+        }
+        for (stmt, value) in tails {
+            *self.ast.stmts.get_mut(stmt) = Stmt::Return(Some(value));
+        }
+    }
+
+    /// The statements ending each branch of `@if` `stmt`, each a value: `false` if one isn't,
+    /// or it has no `else`.
+    fn settled_tails(&self, stmt: Id<Stmt>, tails: &mut Vec<(Id<Stmt>, Id<Expr>)>) -> bool {
+        if !self.ast.settled.contains(&stmt) {
+            return false;
+        }
+        let Stmt::If {
+            then,
+            otherwise: Some(otherwise),
+            ..
+        } = &self.ast.stmts[stmt]
+        else {
+            return false;
+        };
+        [then, otherwise].into_iter().all(|branch| match branch.last() {
+            Some(&tail) => match &self.ast.stmts[tail] {
+                Stmt::Expr(value) => {
+                    tails.push((tail, *value));
+                    true
+                }
+                Stmt::If { .. } => self.settled_tails(tail, tails),
+                _ => false,
+            },
+            None => false,
+        })
     }
 
     /// A property's parameters, which aren't written: just `&self`. Ones written anyway are

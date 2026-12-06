@@ -1,0 +1,10 @@
+// expect: exit 36
+
+/// A lookup by a reference to text made for it, `ages.get(&"Ada")`: the text lives until the
+/// statement ends, and the result borrows the map.
+fn main() -> i32 {
+    let mut ages: Map<string, i32> = Map::empty()
+    ages.insert(string::from("Ada"), 36)
+    let a = ages.get(&"Ada") else return 1
+    *a
+}

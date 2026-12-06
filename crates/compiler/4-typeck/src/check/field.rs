@@ -213,6 +213,8 @@ impl Checker<'_> {
     pub(super) fn index(&mut self, id: Id<Expr>, object: Id<Expr>, index: Id<Expr>) -> TypeId {
         let error = self.u.table.error;
         let object_ty = self.infer_object(object);
+        // `" "[0]`: text in quotes is a `string`, indexed as one.
+        self.text_as_string(object_ty);
         // What `Index::at` lends, as a place; `at_mut`'s where it's changed (see `index_mut`).
         // That `i` is below its `len` is the prover's to check.
         let mut base = self.u.shallow(object_ty);

@@ -1,0 +1,19 @@
+// expect: exit 0
+
+/// A method's own type arguments, written out: `s.make<i64>()`. Only when `(` follows the
+/// `>`, so `s.k < 2` stays a comparison.
+use som::mem
+
+struct S { k: i32 }
+
+impl S {
+    fn make<T>(&self) -> usize = mem::size_of<T>() + self.k as usize
+}
+
+fn main() -> i32 {
+    let s = S { k: 1 }
+    if s.make<i64>() != 9 { return 1 }
+    if !(s.make<u8>() < 3) { return 2 }
+    if !(s.k < 2) { return 3 }
+    0
+}

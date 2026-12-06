@@ -8,6 +8,7 @@
 //! `x`. (Rust allows only the receiver.)
 
 mod error;
+mod liveness;
 mod outs;
 mod place_name;
 mod recursion;
@@ -145,6 +146,7 @@ struct FnChecker<'a> {
     report: bool,
     errors: Vec<BorrowError>,
     reported: HashSet<(String, usize)>,
+    liveness: liveness::Liveness,
 }
 
 impl<'a> FnChecker<'a> {
@@ -187,6 +189,9 @@ impl<'a> FnChecker<'a> {
                 }
             }
         }
+        let liveness = liveness::Liveness::new(body, |local| {
+            local != RETURN && body.local(local).name.is_none()
+        });
         FnChecker {
             mir,
             body,
@@ -195,6 +200,7 @@ impl<'a> FnChecker<'a> {
             report: false,
             errors: Vec::new(),
             reported: HashSet::new(),
+            liveness,
         }
     }
 
@@ -227,7 +233,10 @@ impl<'a> FnChecker<'a> {
                     }
                 }
                 StatementKind::StorageLive(local) => state.release(*local),
-                StatementKind::StorageDead(local) => self.storage_dead(state, *local, &stmt.span),
+                StatementKind::StorageDead(local) => {
+                    self.release_dead_temps(state, b, s);
+                    self.storage_dead(state, *local, &stmt.span)
+                }
                 StatementKind::Drop { place, .. } => self.drop(state, place, &stmt.span),
             }
         }
@@ -462,6 +471,24 @@ impl<'a> FnChecker<'a> {
                 dropped_at: span.clone(),
             });
             state.forget(loan);
+        }
+    }
+
+    /// The temporaries holding loans that won't be read again, after statement `s` of block
+    /// `b`, let them go: a receiver lent for a call an argument left early from is.
+    fn release_dead_temps(&self, state: &mut State, b: usize, s: usize) {
+        let holding: Vec<usize> = (state.holds.iter().enumerate())
+            .filter(|(local, loans)| !loans.is_empty() && self.is_temp(Id::new(*local)))
+            .map(|(local, _)| local)
+            .collect();
+        if holding.is_empty() {
+            return;
+        }
+        let live = self.liveness.after(self.body, b, s);
+        for local in holding {
+            if !live.contains(&Id::new(local)) {
+                state.holds[local].clear();
+            }
         }
     }
 

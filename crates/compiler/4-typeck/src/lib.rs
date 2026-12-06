@@ -546,6 +546,36 @@ impl Typed {
         &self.funcs[func]
     }
 
+    /// Whether an `any` holds a function for trait method `m`, so the implementation's runs:
+    /// one without a body always; one with a default body if it could be one without, lending
+    /// `self` and neither taking nor giving a `Self`, so an implementation may write its own.
+    /// Any other default body is called with `Self` the `any`.
+    /// `trait_params` is how many parameters the trait has, `Self` among them.
+    pub fn held_by_any(&self, ast: &Ast, names: &Names, m: Id<Func>, trait_params: usize) -> bool {
+        let func = &ast.funcs[m];
+        if func.body.is_none() {
+            return true;
+        }
+        let params = names.type_params(m);
+        let Some(&this) = params.first() else {
+            return false;
+        };
+        if params.len() > trait_params {
+            return false;
+        }
+        let sig = self.func(m);
+        let lent = sig.params.first().is_some_and(|&p| {
+            matches!(self.ty(p), Ty::Ref { to, .. } if *self.ty(*to) == Ty::Param(this))
+        });
+        let mentions = |ty: TypeId| self.mentions(ty, this);
+        lent && !sig.params[1..].iter().any(|&p| mentions(p)) && !mentions(sig.ret)
+    }
+
+    fn mentions(&self, ty: TypeId, param: DefId) -> bool {
+        let t = self.ty(ty);
+        *t == Ty::Param(param) || t.children().into_iter().any(|c| self.mentions(c, param))
+    }
+
     /// For an enum, its payload: every variant's fields, one after another.
     pub fn fields(&self, s: Id<Struct>) -> &[TypeId] {
         &self.records.structs[s]

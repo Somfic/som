@@ -112,6 +112,8 @@ pub struct Ast {
     pub named_calls: std::collections::HashSet<Id<Expr>>,
     /// `(w: 640, h: 480)`: a tuple made with names for its values, those names.
     pub tuple_names: std::collections::HashMap<Id<Expr>, Vec<Ident>>,
+    /// `s.make<i32>()`: a method call's type arguments, written out.
+    pub method_type_args: std::collections::HashMap<Id<Expr>, Vec<Id<TypeExpr>>>,
     /// `(a + b)`: the parentheses around an expression, which leave no node of their own.
     /// Innermost first: `((x))` has two.
     pub parens: std::collections::HashMap<Id<Expr>, Vec<Span>>,

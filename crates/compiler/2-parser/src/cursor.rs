@@ -160,6 +160,14 @@ impl Parser<'_> {
         true
     }
 
+    /// Whether a line starting with the current token goes on with the expression before it:
+    /// it starts with what only goes on with one, `/`, `&&`, `else`; or with an operator set
+    /// apart by a space, `* 3.0`, `- b`, where `*p`, `-b` and `&x` start statements.
+    pub(crate) fn line_continues(&self) -> bool {
+        crate::grammar::continues_expr(self.peek())
+            || crate::grammar::infix_op(self.peek()).is_some() && self.spaced_after()
+    }
+
     /// A statement's `;`, noted as needless if what's after it would end the statement anyway.
     pub(crate) fn eat_semicolon(&mut self) -> bool {
         let span = self.current_span();
@@ -168,7 +176,7 @@ impl Parser<'_> {
         }
         let ended = self.at(TokenKind::CloseBrace)
             || self.at_eof()
-            || self.on_new_line() && !crate::grammar::continues_expr(self.peek());
+            || self.on_new_line() && !self.line_continues();
         if ended && !self.written_out {
             let unit = self.ast.unit;
             (self.ast.needless_semicolons).push(som_ast::Semicolon { unit, span });
@@ -326,11 +334,10 @@ impl Parser<'_> {
     }
 
     /// A list's item, which a new line ends, as it does a statement: the next item can start
-    /// there without a `,`.
+    /// there without a `,`, unless the line goes on with it (`line_continues`): `- b` does,
+    /// where `-b` starts the next item.
     pub(crate) fn list_item<T>(&mut self, parse_item: impl FnOnce(&mut Self) -> T) -> T {
-        self.with_flag(|c| &mut c.bracketed, false, |p| {
-            p.with_flag(|c| &mut c.listed, true, parse_item)
-        })
+        self.with_flag(|c| &mut c.bracketed, false, parse_item)
     }
 
     /// Skips from an opening bracket `open` to its `close`, with what's nested in between.

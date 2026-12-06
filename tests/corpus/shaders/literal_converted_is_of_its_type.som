@@ -1,0 +1,22 @@
+// expect: exit 0
+
+/// `0 as u32`: a literal that fits the type it's converted to is of that type, not read as an
+/// `i128` first, which a shader has no such thing as.
+struct Uniforms { k: u32 }
+
+@const DEPTH: usize = 4
+
+fn walk(u: &Uniforms) -> f32 {
+    let mut stack: [u32; DEPTH] = [0 as u32; DEPTH]
+    stack[1] = u.k
+    stack[1] as f32
+}
+
+@fragment
+fn shade(frag: Fragment, u: &Uniforms) -> Vector<4, f32> = vec4(walk(u), 0.0, 0.0, 1.0)
+
+fn main() -> i32 {
+    let source = @shader(shade)
+    if source.len < 100 { return 1 }
+    0
+}

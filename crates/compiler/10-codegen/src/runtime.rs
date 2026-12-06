@@ -1,5 +1,5 @@
 //! What the generated C relies on besides the program: its prelude, the static blocks of
-//! `string` literals, the shift helpers, and the compiler builtins it calls.
+//! `string` literals, the shift and division helpers, and the compiler builtins it calls.
 
 use crate::Emitter;
 use crate::c_types::c_int;
@@ -88,6 +88,32 @@ impl Emitter<'_> {
             .or_insert_with(|| {
                 format!("static {c_ty} {name}({c_ty} x, {n_c_ty} n) {{ {body} }}\n")
             });
+        name
+    }
+}
+
+impl Emitter<'_> {
+    /// A function for a signed `x / n` or `x % n` whose `n` may be -1: C leaves the smallest
+    /// number divided by -1 undefined (x86 traps), where som wraps, as `-x` does, and gives a
+    /// remainder of 0. Its name.
+    pub(crate) fn divide_helper(&self, op: BinOp, ty: TypeId) -> String {
+        let Ty::Int(int) = *self.mir.types.get(ty) else {
+            unreachable!("checked: only signed integers come here")
+        };
+        let name = format!(
+            "som_{}_{}",
+            if op == BinOp::Divide { "div" } else { "rem" },
+            identifier(&self.mir.display_ty(ty))
+        );
+        let (c_ty, unsigned) = (self.ty(ty), c_int(int).unsigned);
+        let body = match op {
+            BinOp::Divide => format!("return n == -1 ? ({c_ty})(({unsigned})0 - ({unsigned})x) : x / n;"),
+            _ => "return n == -1 ? 0 : x % n;".to_string(),
+        };
+        self.helpers
+            .borrow_mut()
+            .entry(name.clone())
+            .or_insert_with(|| format!("static {c_ty} {name}({c_ty} x, {c_ty} n) {{ {body} }}\n"));
         name
     }
 }

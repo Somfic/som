@@ -1,0 +1,11 @@
+// expect: error BehindSharedReference
+
+/// What a `&` a call gives refers to can't be assigned to.
+struct S { n: i32 }
+
+fn get(s: &S) -> &S = s
+
+fn main() {
+    let s = S { n: 1 }
+    get(&s).n = 2
+}

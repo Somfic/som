@@ -1,0 +1,21 @@
+// expect: exit 3
+
+/// A list, array or borrowed array literal where `any Trait` elements are expected takes
+/// values of different types, each made an `any`.
+trait Named { pub fn name(&self) -> string }
+struct Bob { x: i32 }
+impl Named for Bob { fn name(&self) -> string = string::from("Bob") }
+impl Named for i32 { fn name(&self) -> string = string::from("int") }
+
+fn bobs(names: &[any Named]) -> i32 {
+    let mut count = 0
+    for n in names.iter() { if n.name() == "Bob" { count += 1 } }
+    count
+}
+
+fn main() -> i32 {
+    let names: List<any Named> = [3, Bob { x: 1 }]
+    let pair: [any Named; 2] = [Bob { x: 2 }, 7]
+    if names.len != 2 || names[0].name() != "int" { return 10 }
+    names.len as i32 - 1 + bobs(&pair) + bobs(&[5, Bob { x: 1 }])
+}

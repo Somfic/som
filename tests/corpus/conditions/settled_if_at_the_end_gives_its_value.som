@@ -1,0 +1,25 @@
+// expect: exit 0
+
+/// A function ending in an `@if` with an `else`, each branch ending in a value, gives the
+/// value of the branch it compiles, as an `if` would.
+fn web() -> bool {
+    @if WEB { true } else { false }
+}
+
+fn pick(x: i32) -> i32 {
+    let y = x + 1
+    @if WEB {
+        y * 2
+    } else @if WINDOWS {
+        y * 3
+    } else {
+        let z = y * 4
+        z + 1
+    }
+}
+
+fn main() -> i32 {
+    if web() { return 0 }
+    if pick(1) != 9 { return 1 }
+    0
+}

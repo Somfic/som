@@ -5,7 +5,7 @@ mod call;
 mod place;
 mod value;
 
-use crate::limits::STEP_LIMIT;
+use crate::limits::{MEMORY_LIMIT, STEP_LIMIT};
 use crate::memory::Byte;
 use crate::{Loc, State, Value, foreign};
 use som_base::Span;
@@ -30,6 +30,10 @@ pub(crate) struct Machine<'s, 'm> {
     pub limit: u64,
     /// Memory allocated while running: each allocation's bytes, `None` once it's freed.
     pub heap: Vec<Option<Vec<Byte>>>,
+    /// How many bytes the heap holds now, and the most it may: `MEMORY_LIMIT`, or fewer when
+    /// only trying a call.
+    pub heap_bytes: usize,
+    pub memory_limit: usize,
     /// The allocations C has been given, each with its real buffer: see [`foreign`].
     pub pinned: HashMap<usize, foreign::Pin>,
 }
@@ -45,6 +49,8 @@ impl<'s, 'm> Machine<'s, 'm> {
             steps: 0,
             limit: STEP_LIMIT,
             heap: Vec::new(),
+            heap_bytes: 0,
+            memory_limit: MEMORY_LIMIT,
             pinned: HashMap::new(),
         }
     }

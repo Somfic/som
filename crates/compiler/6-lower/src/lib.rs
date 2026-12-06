@@ -241,10 +241,23 @@ impl<'a> Lowerer<'a> {
             }
         }
         self.make_test_runner();
-        // `@assert(…);`: run while compiling for what it checks.
+        // `@assert(…);`: run while compiling for what it checks. And every `@const` of the
+        // program's own, used or not, so what's wrong in one is said: one in a function is
+        // worked out with the function. A number written out has nothing to work out.
+        let top_level: HashSet<Id<som_ast::Const>> = (self.ast.modules.iter())
+            .flat_map(|module| &module.items)
+            .filter_map(|item| match item {
+                Item::Const(c) => Some(*c),
+                _ => None,
+            })
+            .collect();
         for (c, constant) in self.ast.consts.iter() {
             let module = self.names.def(self.names.const_def(c)).module;
-            if !constant.is_named() && !constant.in_place && !self.ast.is_precompiled(module) {
+            if self.ast.is_precompiled(module) || constant.in_place {
+                continue;
+            }
+            let named = top_level.contains(&c) && !self.typed.is_untyped(c);
+            if !constant.is_named() || named {
                 self.init(c, None);
             }
         }

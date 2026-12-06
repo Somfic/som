@@ -11,6 +11,11 @@ use crate::unify::VarKind;
 impl Checker<'_> {
     pub(super) fn infer_array(&mut self, items: &[Id<Expr>]) -> TypeId {
         let element = self.u.fresh(VarKind::Any);
+        // `[3, Bob { x: 1 }]` where a `List<any Name>` is expected: each is made an `any`;
+        // `[add]` where `[fn(i32) -> i32; 1]` is, the function's address.
+        if let Some(wanted) = (self.hints.expected_here.take()).and_then(|e| self.wanted_element(e)) {
+            let _ = self.u.unify(element, wanted);
+        }
         let found: Vec<TypeId> = items.iter().map(|&item| self.infer(item)).collect();
         // `[1, none, 5]`: with an optional among them, they're all optionals, and the
         // plain values are wrapped, as in `x if c else none`.
@@ -46,6 +51,21 @@ impl Checker<'_> {
         }
         let len = self.u.intern(Ty::Value(Value::Int(items.len() as u128)));
         self.u.fresh(VarKind::Collection { element, len })
+    }
+
+    /// The `any Trait` or `fn(…)` elements of `expected`, a `List`, array or slice of them (or
+    /// a reference to one): what each element is made.
+    fn wanted_element(&self, expected: TypeId) -> Option<TypeId> {
+        let mut ty = self.u.shallow_ty(expected).clone();
+        if let Ty::Ref { to, .. } = ty {
+            ty = self.u.shallow_ty(to).clone();
+        }
+        let element = match ty {
+            Ty::Array { element, .. } | Ty::Slice(element) => element,
+            Ty::Struct(_, args) if args.len() == 1 => args[0],
+            _ => return None,
+        };
+        matches!(self.u.shallow_ty(element), Ty::Any(..) | Ty::Fn { .. }).then_some(element)
     }
 
     pub(super) fn infer_construct(

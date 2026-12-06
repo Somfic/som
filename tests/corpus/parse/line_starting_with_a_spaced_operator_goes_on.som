@@ -1,0 +1,18 @@
+// expect: exit 0
+
+/// A line starting with an operator set apart by a space goes on with the line before:
+/// `* 3`, `- 1`. One written against what follows, `*p`, `-x`, starts a statement.
+fn main() -> i32 {
+    let a = 2
+    let b = a.min(1)
+        * 3
+    let c = b
+        - 1
+    let mut x = 5
+    {
+        let p = &mut x
+        *p = c
+    }
+    if x != 2 { return 1 }
+    0
+}

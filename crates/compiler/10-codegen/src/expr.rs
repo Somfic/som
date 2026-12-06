@@ -134,7 +134,8 @@ impl Emitter<'_> {
                     unreachable!("only functions are called")
                 };
                 let params: Vec<String> = params.iter().map(|&p| self.ty(p)).collect();
-                let pointer = format!("{} (*)({})", self.ty(ret), params.join(", "));
+                let ret = if self.is_unit(ret) { "void".into() } else { self.ty(ret) };
+                let pointer = format!("{ret} (*)({})", params.join(", "));
                 let callee = self.operand(f, callee).operand();
                 let args: Vec<String> = args.iter().map(|a| self.operand(f, a).text).collect();
                 Expr::atom(format!("(({pointer}){callee})({})", args.join(", ")))
@@ -196,6 +197,10 @@ impl Emitter<'_> {
         if matches!(op, BinOp::ShiftLeft | BinOp::ShiftRight) {
             return self.shift(f, op, lhs, rhs, l, r);
         }
+        if matches!(op, BinOp::Divide | BinOp::Modulo) && self.may_be_min_by_minus_one(f, lhs, rhs) {
+            let helper = self.divide_helper(op, self.operand_ty(f, lhs));
+            return Expr::atom(format!("{helper}({}, {})", l.text, r.text));
+        }
         let (l, r) = (l.operand_of(op, true), r.operand_of(op, false));
         let symbol = match op {
             BinOp::And => "&&",
@@ -206,6 +211,26 @@ impl Emitter<'_> {
             text: format!("{l} {symbol} {r}"),
             prec: Prec::of(op),
         }
+    }
+
+    /// Whether `lhs / rhs` may be the smallest signed number divided by -1, which C leaves
+    /// undefined: a signed division whose divisor isn't a constant other than -1, nor its
+    /// dividend a constant other than the smallest. A type narrower than `int` is divided as
+    /// an `int`, where it can't overflow.
+    fn may_be_min_by_minus_one(&self, f: &FnState, lhs: &Operand, rhs: &Operand) -> bool {
+        let Ty::Int(int) = *self.mir.types.get(self.operand_ty(f, lhs)) else {
+            return false;
+        };
+        if !int.is_signed() || matches!(int.storage().bits(), 8 | 16) {
+            return false;
+        }
+        let constant = |op: &Operand| match op {
+            Operand::Const(Const { kind: ConstKind::Int(n), .. }) => Some(*n),
+            _ => None,
+        };
+        let divisor_fine = constant(rhs).is_some_and(|n| n != -1);
+        let dividend_fine = constant(lhs).is_some_and(|n| n != int.min());
+        !divisor_fine && !dividend_fine
     }
 
     /// Each field by its designator: `(struct Shape){ .tag = 1, .as.Rect.w = 2 }`.

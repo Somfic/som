@@ -1,0 +1,6 @@
+// expect: error ConstTooDeep
+
+/// A recursion too deep to work out while compiling says so, not that it ran too long.
+fn down(n: i64) -> i64 = if n == 0 { 0 } else { 1 + down(n - 1) }
+
+fn main() -> i32 = @down(20000) as i32

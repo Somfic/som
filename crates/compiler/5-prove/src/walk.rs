@@ -271,6 +271,30 @@ impl Prover<'_> {
             self.facts
                 .assume(&Cond::compare(&Value::place(len), Compare::Equal, &count));
         }
+        // `let s = "abc"`: `s.len` is 3.
+        if let Some(bytes) = self.literal_len(value)
+            && matches!(self.typed.ty(self.typed.local(def)), Ty::Struct(s, _)
+                if self.names.lang_struct(som_lang::LangStruct::String) == Some(*s))
+        {
+            let len = Place::Path {
+                root: def,
+                path: vec![som_lang::LEN.into()],
+            };
+            self.facts.unsigned(len.clone());
+            let count = Value::number(bytes as i128);
+            self.facts
+                .assume(&Cond::compare(&Value::place(len), Compare::Equal, &count));
+        }
+    }
+
+    /// How many bytes text written out, `"abc"`, takes. `None` for anything else, or text with
+    /// a byte escape past ASCII, whose bytes depend on how it's stored.
+    pub(crate) fn literal_len(&self, value: Id<Expr>) -> Option<usize> {
+        let Expr::Str(text) = &self.ast.exprs[value] else {
+            return None;
+        };
+        let latin = |c: &char| ('\u{80}'..='\u{ff}').contains(c);
+        (!text.chars().any(|c| latin(&c))).then_some(text.len())
     }
 
     /// What's known of variable `def`, of type `ty`, given `value`: what it is, if that's a
@@ -817,18 +841,30 @@ impl Prover<'_> {
                 }
                 self.check_variant_facts_made(id);
             }
+            // As an `if` statement: after it, what's known at the end of both branches. What
+            // one changes, `out.push(x)`, it says again of what it changed, which holds after.
             Expr::Conditional {
                 condition,
                 then,
                 otherwise,
             } => {
                 self.expr(*condition);
-                self.branch(*condition, true, |p| p.expr(*then));
-                self.branch(*condition, false, |p| p.expr(*otherwise));
+                let before = self.facts.clone();
+                let cond = self.cond(*condition, true, &as_is);
+                self.facts.assume(&cond);
+                self.expr(*then);
+                let after_then = std::mem::replace(&mut self.facts, before);
+                let cond = self.cond(*condition, false, &as_is);
+                self.facts.assume(&cond);
+                self.expr(*otherwise);
+                self.facts.join(&after_then);
             }
+            // The fallback only runs sometimes: what it learns isn't known after.
             Expr::Fallback { optional, fallback } => {
                 self.expr(*optional);
+                let mark = self.facts.mark();
                 self.expr(*fallback);
+                self.facts.forget_since(mark);
             }
             Expr::Match { .. } if let Some(copy) = self.typed.chosen_match(id) => self.expr(copy),
             Expr::Match { scrutinee, arms } => {
@@ -870,7 +906,25 @@ impl Prover<'_> {
                     self.check_ensures(func, *value, &span);
                     self.check_invariants_at_end(func, &span);
                 }
-                self.facts.forget_since(mark);
+                // What it learned of variables from before it still holds: `{ out.push(x) }`
+                // says again what's always so of `out`.
+                let own: Vec<DefId> = (stmts.iter())
+                    .filter(|&&s| matches!(self.ast.stmts[s], Stmt::Let { .. }))
+                    .filter_map(|&s| self.names.local(s))
+                    .collect();
+                let names = self.names;
+                self.facts.forget_since_but(mark, |place| {
+                    let root = match place {
+                        Place::Path { root, .. } | Place::Len(root) => *root,
+                    };
+                    !own.contains(&root)
+                        && matches!(
+                            names.def(root).kind,
+                            som_resolve::DefKind::Local(_)
+                                | som_resolve::DefKind::Param { .. }
+                                | som_resolve::DefKind::Out(_)
+                        )
+                });
             }
         }
     }

@@ -564,9 +564,15 @@ impl Emitter<'_> {
         let args = params.join(", ");
         self.line(format!("{signature} {{"));
         self.line(format!("    som_profile_enter({site});"));
-        self.line(format!("    {} som_result = {name}{BODY_SUFFIX}({args});", self.ret_ty(func)));
-        self.line(format!("    som_profile_leave({site});"));
-        self.line("    return som_result;");
+        let ret = self.ret_ty(func);
+        if ret == "void" {
+            self.line(format!("    {name}{BODY_SUFFIX}({args});"));
+            self.line(format!("    som_profile_leave({site});"));
+        } else {
+            self.line(format!("    {ret} som_result = {name}{BODY_SUFFIX}({args});"));
+            self.line(format!("    som_profile_leave({site});"));
+            self.line("    return som_result;");
+        }
         self.line("}");
         self.line("");
     }

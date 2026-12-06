@@ -396,10 +396,11 @@ impl Parser<'_> {
         Some(TypeExpr::Fn { params, returns })
     }
 
-    /// `*`, or `*T` when a type follows.
+    /// `*`, or `*T` when a type follows on the same line: `x as *` at the end of one is the
+    /// untyped `*`, not a pointer to what starts the next.
     fn parse_pointer_type(&mut self) -> Option<TypeExpr> {
         self.advance();
-        let pointee = matches!(
+        let pointee = !self.on_new_line() && matches!(
             self.peek(),
             TokenKind::Ident
                 | TokenKind::SelfType

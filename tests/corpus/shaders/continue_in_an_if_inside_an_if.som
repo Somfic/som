@@ -1,0 +1,44 @@
+// expect: exit 0
+
+/// A `continue` in an `if` inside another `if`, which goes round again past what's after the
+/// outer one, is a plain WGSL loop, not a jump table: in a `while`, and in a `for`, where it
+/// goes to the step first (the loop's `continuing`).
+use som::gpu
+
+fn whiles(b: &gpu::Buffer<u32>) -> u32 {
+    let mut n: u32 = 0
+    let mut x = b.len as u32
+    while n < 8 {
+        n += 1
+        if x > 5 {
+            if x > 9 { x += 1; continue }
+            x += 2
+        }
+        x += 3
+    }
+    x
+}
+
+fn fors(b: &gpu::Buffer<u32>) -> u32 {
+    let mut x = b.len as u32
+    for i in 0..8 {
+        if x > 5 {
+            if x > 9 { x += 1; continue }
+            x += 2
+        }
+        x += 3
+    }
+    x
+}
+
+fn main() -> i32 {
+    let cells: gpu::Buffer<u32> = gpu::Buffer { id: 1, len: 4 }
+    if whiles(&cells) != 18 || fors(&cells) != 18 { return 2 }
+    let first = (i: usize) => whiles(&cells)
+    let second = (i: usize) => fors(&cells)
+    let a = gpu::kernel(&first)
+    let b = gpu::kernel(&second)
+    if a.contains(&"switch (bb)") || b.contains(&"switch (bb)") { return 1 }
+    if !b.contains(&"continuing") { return 3 }
+    0
+}

@@ -29,14 +29,16 @@ impl Lowerer<'_> {
         }
     }
 
-    /// The trait's methods an `any` holds: those its implementations write. The others, with
-    /// a body of their own, are called with `Self` the `any`.
+    /// The trait's methods an `any` holds: those its implementations write, or may write
+    /// over a default body. The others, with a body of their own, are called with `Self` the
+    /// `any`.
     fn any_methods(&self, trait_: DefId) -> Vec<Id<Func>> {
         let DefKind::Trait(t) = self.names.def(trait_).kind else {
             unreachable!("an any's trait")
         };
+        let trait_params = self.names.trait_params(t).len();
         (self.ast.traits[t].methods.iter().copied())
-            .filter(|&m| self.ast.funcs[m].body.is_none())
+            .filter(|&m| self.typed.held_by_any(self.ast, self.names, m, trait_params))
             .collect()
     }
 

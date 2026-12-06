@@ -39,13 +39,18 @@ impl Checker<'_> {
             return target;
         }
         // A literal converted to an integer type is read in full, as an `i128`, then
-        // wrapped: `18446744073709551617 as u64` is 1, `-1 as u64` the largest.
-        if matches!(self.ast.exprs[value], Expr::Int(_))
+        // wrapped: `18446744073709551617 as u64` is 1, `-1 as u64` the largest. One that fits
+        // is of the type it's converted to: `0 as u32` is a `u32`, where a shader has no `i128`.
+        if let Expr::Int(n) = self.ast.exprs[value]
             && self.u.var_kind(found) == Some(VarKind::Int)
-            && matches!(self.u.shallow_ty(target), Ty::Int(_))
+            && let Ty::Int(int) = *self.u.shallow_ty(target)
         {
-            let i128 = self.u.intern(Ty::Int(IntTy::I128));
-            let _ = self.u.unify(found, i128);
+            let fits = n >= int.min() && (n < 0 || n as u128 <= int.max());
+            let read_as = match fits {
+                true => target,
+                false => self.u.intern(Ty::Int(IntTy::I128)),
+            };
+            let _ = self.u.unify(found, read_as);
         }
         // The value converts at run time: `300 as u8` is the `i32` 300, wrapped to 44.
         // `T: Integer`: whichever integer type it is.

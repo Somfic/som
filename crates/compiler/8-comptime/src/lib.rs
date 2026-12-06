@@ -220,6 +220,7 @@ impl<'m> State<'m> {
             .collect::<Result<Vec<_>, _>>()
             .ok()?;
         machine.limit = limit;
+        machine.memory_limit = limits::TRY_MEMORY_LIMIT;
         let value = machine.run_with(func, values).ok()?;
         let steps = machine.steps;
         let kind = machine.bake(&value, mir.funcs[func].ret).ok()?;
@@ -421,6 +422,13 @@ enum Fault {
     /// With `true`, `MIN / -1`.
     DividedByZero(bool),
     TooLong,
+    /// A call of C's that would do something outside the program: print, read the terminal,
+    /// exit, change the environment.
+    Effect(String),
+    /// Calls went deeper than `DEPTH_LIMIT`.
+    TooDeep,
+    /// The heap would hold more than this many bytes.
+    TooMuchMemory(usize),
     Cycle(String),
     NotSupported(&'static str),
     OutOfBounds,
@@ -449,6 +457,13 @@ impl Fault {
                 trace,
             },
             Fault::TooLong => ComptimeError::ConstTooLong { span, trace },
+            Fault::TooDeep => ComptimeError::ConstTooDeep { span, trace },
+            Fault::Effect(function) => ComptimeError::ConstHasEffect {
+                function,
+                span,
+                trace,
+            },
+            Fault::TooMuchMemory(limit) => ComptimeError::ConstTooMuchMemory { limit, span, trace },
             Fault::Cycle(name) => ComptimeError::ConstCycle { name, span, trace },
             Fault::NotSupported(what) => ComptimeError::ConstNotSupported { what, span, trace },
             Fault::OutOfBounds => ComptimeError::ConstOutOfBounds { span, trace },

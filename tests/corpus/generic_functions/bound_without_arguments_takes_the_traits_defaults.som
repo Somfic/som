@@ -1,0 +1,9 @@
+// expect: error DoesNotImplement
+
+/// `T: Multiply` is `T: Multiply<T, T>`, with the trait's defaults: `string` has only a
+/// `Multiply<usize>`, so it isn't one here.
+fn square<T: Multiply>(x: T) -> T = x * x
+
+fn main() {
+    let s = square("hello")
+}

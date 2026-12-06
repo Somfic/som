@@ -779,6 +779,8 @@ impl<'a> Resolver<'a> {
                 if !self.foreign_print(*receiver, method) {
                     self.resolve_expr(*receiver);
                 }
+                let written = self.ast.method_type_args.get(&id).cloned().unwrap_or_default();
+                written.iter().for_each(|&ty| self.resolve_type(ty));
                 args.iter().for_each(|&a| self.resolve_expr(a));
             }
             // `T { @for f in T { … } }` over a generic `T`: each struct's copy.

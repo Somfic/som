@@ -1,0 +1,24 @@
+// expect: error
+
+/// An `@if` among an attribute's impls leaves them out for a type that doesn't meet it; an
+/// `else` for the others can't be said yet, which is said, rather than the parser stopping.
+trait Kind { fn kind(&self) -> i32 }
+
+attribute Show
+
+@for T in @attribute(Show) {
+    @if T: Enum {
+        impl Kind for T {
+            fn kind(&self) -> i32 = 1
+        }
+    } else {
+        impl Kind for T {
+            fn kind(&self) -> i32 = 2
+        }
+    }
+}
+
+@Show
+struct P { a: i32 }
+
+fn main() {}

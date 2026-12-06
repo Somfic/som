@@ -1,0 +1,16 @@
+// expect: exit 0
+
+/// A field or element reached through the `&mut` a call gives can be assigned to.
+struct S { n: i32, cells: [i32; 3] }
+
+fn get(s: &mut S) -> &mut S = s
+fn cells(s: &mut S) -> &mut [i32; 3] = &mut s.cells
+
+fn main() -> i32 {
+    let mut s = S { n: 1, cells: [0; 3] }
+    get(&mut s).n = 2
+    get(&mut s).cells[2] = 4
+    cells(&mut s)[1] = 3
+    if s.n != 2 || s.cells[1] != 3 || s.cells[2] != 4 { return 1 }
+    0
+}

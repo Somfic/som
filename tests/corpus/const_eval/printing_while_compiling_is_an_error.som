@@ -1,0 +1,12 @@
+// expect: error ConstHasEffect
+
+/// `@` on a call that prints: the print would happen while compiling, and the program would
+/// no longer do it.
+use som::io
+
+fn noisy() -> i64 {
+    io::println("A")
+    1
+}
+
+fn main() -> i32 = @noisy() as i32

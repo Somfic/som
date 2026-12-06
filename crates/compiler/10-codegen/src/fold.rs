@@ -294,6 +294,8 @@ pub(crate) struct FnState<'a> {
     /// The line of code each local is first mentioned on, where it can be declared.
     pub first: RefCell<HashMap<Local, usize>>,
     pub line: Cell<usize>,
+    /// The function returns `void`: a `return` gives nothing.
+    pub void: bool,
 }
 
 impl FnState<'_> {

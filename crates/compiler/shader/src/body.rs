@@ -197,7 +197,7 @@ impl Body<'_> {
             self.nodes(t, &nodes, &ret, &mut lines, 1)?;
             // A function ending in a loop that only returns: WGSL wants every path to.
             if let Some(zero) = &ret
-                && matches!(nodes.last(), Some(crate::structure::Node::Loop(_)))
+                && matches!(nodes.last(), Some(crate::structure::Node::Loop { .. }))
             {
                 lines.push(format!("    return {zero};"));
             }
@@ -289,8 +289,8 @@ impl Body<'_> {
                         }
                     }
                 }
-                Node::Loop(body) => {
-                    lines.push(format!("{indent}for (;;) {{"));
+                Node::Loop { body, continuing } => {
+                    lines.push(format!("{indent}loop {{"));
                     // With `--profile`, each time round counted, by where the loop starts.
                     if let Some(span) = self.loop_span(body) {
                         let mir = t.mir;
@@ -301,6 +301,14 @@ impl Body<'_> {
                         }
                     }
                     self.nodes(t, body, ret, lines, depth + 1)?;
+                    // A `for`'s step, where a `continue` goes.
+                    if let Some(step) = continuing {
+                        lines.push(format!("{indent}    continuing {{"));
+                        for statement in &self.body.blocks[*step].stmts {
+                            self.statement(t, statement, lines, &format!("{indent}        "))?;
+                        }
+                        lines.push(format!("{indent}    }}"));
+                    }
                     lines.push(format!("{indent}}}"));
                 }
                 Node::Break => lines.push(format!("{indent}break;")),

@@ -1,0 +1,10 @@
+// expect: error ConstFailed
+
+/// A `@const` nothing uses is worked out all the same, so what's wrong with it is said.
+fn f() -> i32 {
+    @fail("worked out")
+}
+
+@const X: i32 = f()
+
+fn main() {}

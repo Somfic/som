@@ -29,7 +29,7 @@ pub fn text_parts(text: &str) -> Vec<TextPart> {
             // An escape is text, `\u{41}`'s braces too.
             (None, escape_len(rest))
         } else if rest.starts_with('{') {
-            match rest.find('}') {
+            match closing_brace(rest) {
                 Some(close) => (Some(TextPart::Value(at + 1..at + close)), close + 1),
                 None => (Some(TextPart::Unclosed(at)), 1),
             }
@@ -49,6 +49,21 @@ pub fn text_parts(text: &str) -> Vec<TextPart> {
     }
     parts.extend(literal.map(TextPart::Literal));
     parts
+}
+
+/// Where the `}` closing the value that `text`'s first `{` opens is: past the braces nested
+/// in it, `"{P { x: 1 }.x}"`'s.
+fn closing_brace(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, c) in text.char_indices().skip(1) {
+        match c {
+            '{' => depth += 1,
+            '}' if depth == 0 => return Some(i),
+            '}' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// How long the escape at the start of `text`, a `\`, is as written: `\n` is 2, `\u{41}` 6.

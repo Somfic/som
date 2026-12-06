@@ -1,5 +1,12 @@
 use super::{Frame, Machine};
 use crate::limits::DEPTH_LIMIT;
+
+/// C's functions whose effect is on the program's surroundings: run while compiling, it
+/// would happen then, and the program would no longer do it.
+const OUTSIDE_EFFECTS: &[&str] = &[
+    "printf", "vprintf", "puts", "putchar", "getchar", "getline", "exit", "abort", "setenv",
+    "unsetenv", "_putenv_s",
+];
 use crate::*;
 use som_base::Span;
 use som_lang::Builtin;
@@ -140,7 +147,7 @@ impl Machine<'_, '_> {
             return Ok(());
         };
         if self.frames.len() >= DEPTH_LIMIT {
-            return Err(Stop::Report(Fault::TooLong, span));
+            return Err(Stop::Report(Fault::TooDeep, span));
         }
         let mut locals = vec![Value::Uninit; body.locals.slots()];
         for (i, arg) in args.into_iter().enumerate() {
@@ -179,6 +186,9 @@ impl Machine<'_, '_> {
             let name = c_name(function);
             let value = match self.native(&name, &args, span)? {
                 Some(value) => value,
+                None if OUTSIDE_EFFECTS.contains(&name.as_str()) => {
+                    return Err(Stop::Report(Fault::Effect(name), span.clone()));
+                }
                 None => {
                     let tys: Vec<TypeId> = operands.iter().map(|a| self.operand_ty(a)).collect();
                     self.call_foreign(func, &args, &tys, span)?

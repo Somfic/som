@@ -74,17 +74,25 @@ impl Machine<'_, '_> {
         };
         Ok(match intrinsic {
             Intrinsic::Resize => {
-                let bytes = count(&args[1], span)? * size;
+                let bytes = count(&args[1], span)?.checked_mul(size);
                 match &p {
-                    None => Value::Ref(self.allocate(vec![Byte::Uninit; bytes])),
+                    None => {
+                        let bytes = self.room(0, bytes, span)?;
+                        Value::Ref(self.allocate(vec![Byte::Uninit; bytes]))
+                    }
                     Some(Loc {
                         root: Root::Heap { alloc, offset: 0 },
                         ..
                     }) => {
-                        match self.heap.get_mut(*alloc) {
-                            Some(Some(memory)) => memory.resize(bytes, Byte::Uninit),
+                        let old = match self.heap.get(*alloc) {
+                            Some(Some(memory)) => memory.len(),
                             _ => return out_of_bounds(span),
+                        };
+                        let bytes = self.room(old, bytes, span)?;
+                        if let Some(Some(memory)) = self.heap.get_mut(*alloc) {
+                            memory.resize(bytes, Byte::Uninit);
                         }
+                        self.heap_bytes = self.heap_bytes - old + bytes;
                         args[0].clone()
                     }
                     Some(_) => return unsupported("resizing memory it didn't allocate", span),
@@ -97,7 +105,10 @@ impl Machine<'_, '_> {
                         root: Root::Heap { alloc, offset: 0 },
                         ..
                     }) => match self.heap.get_mut(*alloc) {
-                        Some(slot @ Some(_)) => *slot = None,
+                        Some(slot @ Some(_)) => {
+                            let freed = slot.take().map_or(0, |memory| memory.len());
+                            self.heap_bytes -= freed;
+                        }
                         _ => return out_of_bounds(span),
                     },
                     Some(_) => return unsupported("freeing memory it didn't allocate", span),

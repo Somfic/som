@@ -855,6 +855,19 @@ impl Checker<'_> {
         }
     }
 
+    /// `s.make<i32>()`: the type arguments written for method call `call`, if any, given
+    /// to `func`'s own parameters.
+    pub(super) fn written_method_type_args(
+        &mut self,
+        call: Id<Expr>,
+        func: Id<Func>,
+        type_args: &[TypeId],
+    ) {
+        if let Some(written) = self.ast.method_type_args.get(&call) {
+            self.written_type_args(call, func, written, type_args);
+        }
+    }
+
     pub(super) fn substitute(&mut self, ty: TypeId, subst: &[(DefId, TypeId)]) -> TypeId {
         // An unwritten return type is a variable its body decided: what it was decided to be.
         let ty = self.u.shallow(ty);

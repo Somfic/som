@@ -1,0 +1,38 @@
+// expect: exit 0
+
+/// A trait method with a default body that an implementation writes over: through an `any`,
+/// as called directly, the implementation's runs. One it doesn't write runs the default, with
+/// `Self` the type the `any` holds.
+trait Pass {
+    pub fn name(&self) -> i32
+    pub fn wanted(&self) -> bool = true
+    pub fn twice(&self) -> i32 = self.name() * 2
+}
+
+struct Always {}
+struct Never {}
+
+impl Pass for Always {
+    fn name(&self) -> i32 = 1
+}
+
+impl Pass for Never {
+    fn name(&self) -> i32 = 2
+    fn wanted(&self) -> bool = false
+    fn twice(&self) -> i32 = 40
+}
+
+fn main() -> i32 {
+    let mut passes: List<any Pass> = List::empty()
+    passes.push(Always {})
+    passes.push(Never {})
+    let mut wanted = 0
+    let mut twice = 0
+    for p in &passes {
+        if p.wanted() { wanted += p.name() }
+        twice += p.twice()
+    }
+    if wanted != 1 { return 1 }
+    if twice != 42 { return 2 }
+    0
+}

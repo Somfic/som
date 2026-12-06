@@ -1,0 +1,10 @@
+// expect: exit 0
+
+/// `let s = "abc"`: `s.len` is known to be 3, so `s[1]` needs no check. Text in quotes is
+/// indexed as a `string` is.
+fn main() -> i32 {
+    let s = "abc"
+    if s[1] != 98 { return 1 }
+    if " ".get(0) != 32 { return 2 }
+    0
+}

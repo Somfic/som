@@ -1,0 +1,39 @@
+// expect: exit 0
+
+/// A call's receiver is lent before its arguments are worked out; an argument that leaves
+/// early, through `?` or `else return`, ends that loan with it, as the call never happens.
+struct S { items: List<i32> }
+
+fn make(i: i32) -> i32! {
+    if i < 0 { fail "negative" }
+    i
+}
+
+fn build() -> S! {
+    let mut s = S { items: List::empty() }
+    s.items.push(make(1)?)
+    s
+}
+
+struct B { x: i32 }
+impl Copy for B {}
+impl B {
+    fn grow(&self, o: B) -> B = B { x: self.x + o.x }
+}
+
+fn total(centres: &List<B>, count: usize) -> B {
+    let mut middles = B { x: 0 }
+    for item in 0..count {
+        middles = middles.grow(*(centres.get(item) else return middles))
+    }
+    middles
+}
+
+fn main() -> i32 {
+    let s = build() else return 1
+    let mut l: List<B> = List::empty()
+    l.push(B { x: 2 })
+    l.push(B { x: 3 })
+    if total(&l, 5).x != 5 { return 2 }
+    s.items.len as i32 - 1
+}

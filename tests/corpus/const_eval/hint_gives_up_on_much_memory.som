@@ -1,0 +1,15 @@
+// expect: exit 0
+
+/// A pure call with constant arguments that allocates a lot: the hint that it could be worked
+/// out while compiling gives up quietly, rather than slowing checking down.
+fn big() -> usize {
+    let mut s = "x"
+    let mut i = 0
+    while i < 22 {
+        s = s + s
+        i += 1
+    }
+    s.len
+}
+
+fn main() -> i32 = if big() == 4194304 { 0 } else { 1 }

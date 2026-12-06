@@ -1,0 +1,24 @@
+// expect: exit 7
+
+/// A function returning `()` is C's `void`, called through a pointer as one, so C can call
+/// it back as a `void` function (WebAssembly checks the whole signature): here `atexit`'s.
+/// A literal of one function where an array of `fn`s is expected is its address.
+extern {
+    fn atexit(run: *) -> i32;
+}
+
+fn goodbye() {}
+
+fn bump(n: &mut i32) { *n += 1 }
+
+fn twice(f: fn(&mut i32), n: &mut i32) { f(n); f(n) }
+
+fn add(a: i32, b: i32) -> i32 = a + b
+
+fn main() -> i32 {
+    if atexit(goodbye as *) != 0 { return 1 }
+    let mut n = 0
+    twice(bump, &mut n)
+    let ops: [fn(i32, i32) -> i32; 1] = [add]
+    ops[0](n, 5)
+}

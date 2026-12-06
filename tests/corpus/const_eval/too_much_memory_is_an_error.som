@@ -1,0 +1,12 @@
+// expect: error ConstTooMuchMemory
+
+/// A constant that would allocate more than code run while compiling may: an error, not
+/// the compiler running out of memory.
+fn huge() -> usize {
+    let l: List<i64> = List::with_capacity(1000000000000)
+    l.len
+}
+
+@const N: usize = huge()
+
+fn main() -> i32 = N as i32

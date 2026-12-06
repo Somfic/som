@@ -63,12 +63,14 @@ impl Emitter<'_> {
         matches!(self.mir.types.get(ty), Ty::Int(int) if is_promoted(*int))
     }
 
-    /// The C return type of a function. Externs returning `()` return `void`.
+    /// The C return type of a function. One returning `()` returns `void`, so it can be given
+    /// to C as a `void` callback: WebAssembly checks the whole signature of what it calls
+    /// through a pointer.
     pub(crate) fn ret_ty(&self, func: &Function) -> String {
         if let Some(c) = self.c_type(func) {
             return c.returns.to_string();
         }
-        if func.link_name.is_some() && self.is_unit(func.ret) {
+        if self.is_unit(func.ret) {
             "void".into()
         } else {
             self.ty(func.ret)

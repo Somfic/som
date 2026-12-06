@@ -25,6 +25,7 @@ impl<'a> Emitter<'a> {
             mentioned: RefCell::new(HashMap::new()),
             first: RefCell::default(),
             line: Cell::new(0),
+            void: self.ret_ty(func) == "void",
         };
 
         // Only blocks something jumps to need a label. Every block ends in a jump or a
@@ -171,9 +172,15 @@ impl<'a> Emitter<'a> {
             return;
         }
         let local = dest.local;
-        // A call to an extern returning `void` has no value.
-        let void = matches!(rvalue, Rvalue::Call { func, .. }
-            if self.ret_ty(self.mir.func(*func)) == "void");
+        // A call to a function returning `void` has no value.
+        let void = match rvalue {
+            Rvalue::Call { func, .. } => self.ret_ty(self.mir.func(*func)) == "void",
+            Rvalue::CallIndirect { callee, .. } => matches!(
+                self.mir.types.get(self.operand_ty(f, callee)),
+                Ty::Fn { ret, .. } if self.is_unit(*ret)
+            ),
+            _ => false,
+        };
         let is_temp = local != RETURN && f.body.local(local).name.is_none();
         if is_temp && dest.projection.is_empty() {
             let narrow = self.is_narrow(f.body.local(local).ty);
@@ -252,6 +259,7 @@ impl<'a> Emitter<'a> {
                     "    if ({condition}) goto {then}; else goto {otherwise};"
                 ));
             }
+            TerminatorKind::Return if f.void => code.push("    return;".into()),
             TerminatorKind::Return => match returned {
                 // `_0 = x; return _0;` is `return x;`, if nothing was written in between.
                 Some((line, value)) if line == code.len() - 1 => {

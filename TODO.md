@@ -13,48 +13,54 @@ Found by writing programs blind (only `som --help` and compiler output), 2026-11
 
 ### Bugs
 
-- [ ] **The could-be-const hint can crash the compiler on ordinary code (no `@`).** No memory limit while evaluating; an allocation failure aborts the compiler process.
+- [x] **The could-be-const hint can crash the compiler on ordinary code (no `@`).** No memory limit while evaluating; an allocation failure aborts the compiler process.
   ```som
   fn cap() -> usize { let l: List<i64> = List::with_capacity(1000000000000); l.len }
   fn main() { println("{cap()}"); }
   ```
   → `memory allocation of 128000000000000 bytes failed` + Rust backtrace note. Same with `@cap()`.
   Fix: memory budget next to the step budget; allocation failure becomes a normal diagnostic.
+  Fixed (2026-12-06): a memory budget beside the step budget (`MEMORY_LIMIT`, 64 MB; the hint's 1 MB), `ConstTooMuchMemory`.
 
-- [ ] **The hint makes `som check` slow and memory-hungry on ordinary code.** Few steps, lots of memory, so the step budget never fires. 3-line file: 22 s, 4.3 GB peak (~64× overhead for a 64 MB string). 2^28 reached 6.3 GB before being killed. Would also hit the LSP.
+- [x] **The hint makes `som check` slow and memory-hungry on ordinary code.** Few steps, lots of memory, so the step budget never fires. 3-line file: 22 s, 4.3 GB peak (~64× overhead for a 64 MB string). 2^28 reached 6.3 GB before being killed. Would also hit the LSP.
   ```som
   fn bomb() -> usize { let mut s = "x"; let mut i = 0; while i < 26 { s = s + s; i += 1; } s.len }
   fn main() { println("{bomb()}"); }
   ```
   Fix: the hint gets a much smaller budget (steps + memory + time) than `@`, and gives up silently. Also look at why a string costs ~64× its size.
+  Fixed (2026-12-06): the hint gives up quietly past 1 MB; the 3-line file checks in 0.14 s. (The 64× is the interpreter's `Byte`, 16 bytes each, and copies.)
 
-- [ ] **`@` on an impure function silently drops its side effects.** The print happens while compiling; the program no longer prints. Under `som run` the compiler's buffered output shows up after the program's output.
+- [x] **`@` on an impure function silently drops its side effects.** The print happens while compiling; the program no longer prints. Under `som run` the compiler's buffered output shows up after the program's output.
   ```som
   fn a() -> i64 { println("A"); 1 }
   fn main() { println("start"); let x = @a(); println("end {x}"); }
   ```
   The hint already knows `a` is impure (it doesn't fire for it). Make `@` on an impure call an error, or at least a warning.
+  Fixed (2026-12-06): calling C's `printf`, `puts`, `exit`, `setenv` … while compiling is `ConstHasEffect`, naming the function.
 
-- [ ] **Recursion-depth limit is reported as the step limit.** `down(10001)` fails, `down(9000)` works, yet the message says "it ran 10000000 steps without finishing: it may never end".
+- [x] **Recursion-depth limit is reported as the step limit.** `down(10001)` fails, `down(9000)` works, yet the message says "it ran 10000000 steps without finishing: it may never end".
   ```som
   fn down(n: i64) -> i64 { if n == 0 { 0 } else { 1 + down(n - 1) } }
   fn main() { println("{@down(10001)}"); }
   ```
   Give the depth limit its own message. The same error also repeats the "`down(…)` is called here" label on the same span.
+  Fixed (2026-12-06): `ConstTooDeep`, "calls went 10000 deep"; the trace leaves out the span already labelled.
 
-- [ ] **An unused `@const` is never worked out.** Neither `som check` nor `som build` runs it, so its errors only show once something uses it. `Mir::checks` says every `@const` initializer runs whether used or not.
+- [x] **An unused `@const` is never worked out.** Neither `som check` nor `som build` runs it, so its errors only show once something uses it. `Mir::checks` says every `@const` initializer runs whether used or not.
   ```som
   fn f() -> i32 { @fail("worked out"); }
   @const X: i32 = f();
   fn main() {}
   ```
   → compiles cleanly. Same for `@const AT = c::strstr("abc", "b");`, which only fails ("can't be put in the program") once `main` uses `AT`.
+  Fixed (2026-12-06): every top-level `@const` of the program's own is worked out (`Lowerer::run`), not ones written out as numbers.
 
-- [ ] **`i64::MIN / -1` gives `1` at run time.** Compile time correctly rejects it ("divides the smallest number by -1"), but the prover lets the run-time version through, and the result is neither a wrap nor a trap.
+- [x] **`i64::MIN / -1` gives `1` at run time.** Compile time correctly rejects it ("divides the smallest number by -1"), but the prover lets the run-time version through, and the result is neither a wrap nor a trap.
   ```som
   fn mindiv(a: i64, b: i64) -> i64 { if b != 0 { a / b } else { 0 } }
   // run-time call with a = MIN, b = -1 prints 1
   ```
+  Fixed (2026-12-06): it was C's undefined behaviour (a hang at `-O 0`); a signed `/` or `%` whose divisor may be -1 goes through `som_div_*`/`som_rem_*`, wrapping as `-x` does.
 
 ### Rough edges
 
@@ -70,15 +76,20 @@ Infinite loops (10M-step budget, points at the running line), constant cycles (`
 
 ### Bugs
 
-- [ ] **Indexing a string literal contradicts indexing a string variable.** `s[1]` works on `let s = "abc"`, but `" "[0]` says "cannot index a string with `[]` … doesn't implement `Index`".
-- [ ] **A `}` inside interpolation ends it.** `"{@total(Sq { s: 4 })}"` fails, and the suggested fix (`{ s: 4} }`) is wrong.
-- [ ] **The suggested fix for a match guard is invalid.** `x if x == PLUS => …` suggests `x => if x == PLUS => …`, and causes 3 follow-on errors.
-- [ ] **A bound a type doesn't meet crashes lowering.** `fn square<T: Multiply>(x: T) -> T = x * x;` called with `square("hello")` passes the checker, then panics in `6-lower/src/instances.rs:142`: "no implementation of trait method `multiply` for <string, string, string>". It should be an error at the call (2026-11-29).
-- [ ] **A list literal can't make a `List<any Trait>` of different types.** `let names: List<any MyName> = [3, Bob { x: 1 }];` checks the elements as integers ("expected an integer, found `Bob`"); pushing them one by one works (2026-11-29).
-- [ ] **A reference to a temporary doesn't live long enough for a lookup.** `ages.get(&"Ada")` on a `Map<string, i32>` is an error: the text has to be put in a variable first (2026-11-29).
+- [x] **Indexing a string literal contradicts indexing a string variable.** `s[1]` works on `let s = "abc"`, but `" "[0]` says "cannot index a string with `[]` … doesn't implement `Index`".
+  Fixed (2026-12-06): text in quotes is indexed as a `string`; `let s = "abc"` gives `s.len == 3` to the prover. (`" "[0]` itself still needs `get`: its length isn't a fact the prover can hold.)
+- [x] **A `}` inside interpolation ends it.** `"{@total(Sq { s: 4 })}"` fails, and the suggested fix (`{ s: 4} }`) is wrong.
+  Fixed (2026-12-06): `text_parts` counts the braces nested in a value.
+- [x] **The suggested fix for a match guard is invalid.** `x if x == PLUS => …` suggests `x => if x == PLUS => …`, and causes 3 follow-on errors.
+  Fixed (2026-12-06): "a `match` arm can't have a guard", once, with how to write it; the rest of the `match` is read.
+- [x] **A bound a type doesn't meet crashes lowering.** `fn square<T: Multiply>(x: T) -> T = x * x;` called with `square("hello")` passes the checker, then panics in `6-lower/src/instances.rs:142`: "no implementation of trait method `multiply` for <string, string, string>". It should be an error at the call (2026-11-29).
+  Fixed (2026-12-06): a bound written without arguments takes the trait's defaults, `T: Multiply` is `Multiply<T, T>`, so `string`'s `Multiply<usize>` isn't one.
+- [x] **A list literal can't make a `List<any Trait>` of different types.** `let names: List<any MyName> = [3, Bob { x: 1 }];` checks the elements as integers ("expected an integer, found `Bob`"); pushing them one by one works (2026-11-29). Fixed (2026-12-06): a collection literal's elements are what's expected of them when that's an `any`, through `&[…]` too (`any_traits/list_literal_of_different_types`).
+- [x] **A reference to a temporary doesn't live long enough for a lookup.** `ages.get(&"Ada")` on a `Map<string, i32>` is an error: the text has to be put in a variable first (2026-11-29). Works now (2026-12-06): a temporary's loans end when it won't be read again (`borrow_check/lookup_by_a_reference_to_a_temporary`).
 - [ ] **The prover misses two things a reader sees.** An index `i + k` in a `@for k in 0..8` inside `while i + 8 <= from.len` isn't proven below `from.len`; and `@contract result < 10000` of `foo * 10` with `@require foo < 1000` isn't proven, though `+` is (2026-11-29).
 - [ ] **The prover asks for `b >= 0` of a `usize`.** In `for k in 1..BINS { let b = BINS - k; … sizes[b] }`, with `sizes: [Bounds; BINS]`, it says "`b` is only known to be at most `11`, and `sizes.len` is 12", then wants `b >= 0 && b < sizes.len`: an unsigned number is never below 0, and at most 11 is below 12. `std/gpu/ray/ray.som`'s `best_split` reads the bins with `get` because of it (2026-12-04).
-- [ ] **The borrow checker counts a value's own borrow as outliving it when an argument leaves early.** `middles = middles.grow(*(centres.get(item) else return))` is "reference to `middles` outlives it … `middles` stops existing here", pointing at the `return`; so are `x = x.join(list.get(b) else continue)` and `items.push(*(list.get(i) else return none))`. The borrow of the receiver for the call shouldn't be live while its arguments are worked out, and nothing it gives back holds a reference (`Bounds` is plain numbers). Putting the argument in a `let` first works, as `std/gpu/ray/ray.som` does. Also reported only by the corpus' `the_standard_library_checks`: `som run` of a program using that std code compiled and ran without a word (2026-12-04).
+- [x] **The borrow checker counts a value's own borrow as outliving it when an argument leaves early.** `middles = middles.grow(*(centres.get(item) else return))` is "reference to `middles` outlives it … `middles` stops existing here", pointing at the `return`; so are `x = x.join(list.get(b) else continue)` and `items.push(*(list.get(i) else return none))`. The borrow of the receiver for the call shouldn't be live while its arguments are worked out, and nothing it gives back holds a reference (`Bounds` is plain numbers). Putting the argument in a `let` first works, as `std/gpu/ray/ray.som` does. Also reported only by the corpus' `the_standard_library_checks`: `som run` of a program using that std code compiled and ran without a word (2026-12-04).
+  Fixed (2026-12-06): a temporary that won't be read again lets its loans go (`7-borrowcheck/src/liveness.rs`). `ray.som` could drop its `let`s.
 - [ ] **A plain `extern { … }` declaration of a C library function isn't checked against it.** `extern { fn puts(s: cstr); }` (C's returns `int`) or `fn qsort(…, count: u64, …)` (C's is `size_t`) compile silently. Natively it happens to work; on the web a function's type must match exactly, so the call traps or the module is invalid ("expected 1 elements on the stack for fallthru"). Check them against `som::c`'s declarations, as `extern "lib" from "x.h"` ones are checked against their header.
 
 ### Missing "som does it like this" hints
@@ -88,7 +99,8 @@ Rust users hit these first; give them the same treatment as `const` → `@const`
 - [ ] Tuples (`(i64, i64)`, `let (a, b) = …`): plain parse errors. Suggest a struct.
 - [ ] `Result` / `Ok` / `Err` / `?`: "cannot find type" or parse errors. Say what to use instead.
 - [ ] Char/byte literals (`' '`, `b' '`): "expected an expression". Say how to write a byte.
-- [ ] Match guards (`pat if cond`): no explanation that they don't exist.
+- [x] Match guards (`pat if cond`): no explanation that they don't exist.
+  Fixed (2026-12-06).
 - [ ] `Vec::new` doesn't get the `List` hint that `Vec<T>` gets.
 - [ ] A string literal inside `"{…}"` ends the outer string; the error talks about braces instead of the quote. Suggest binding it to a variable.
 
@@ -107,7 +119,8 @@ Rust users hit these first; give them the same treatment as `const` → `@const`
 - [ ] Root cause last: "cannot infer the type of `Map::empty()`" was printed after the 8 errors it caused.
 - [ ] Identical errors aren't collapsed (7× `const` → `@const`).
 - [ ] The "expected a type" list says `str`; the type is `string` everywhere else.
-- [ ] Bounds proof can't see that a string literal's length is known (`let s = "abc"; s[1]`).
+- [x] Bounds proof can't see that a string literal's length is known (`let s = "abc"; s[1]`).
+  Fixed (2026-12-06).
 - [ ] No `|=`, `&=`, `^=`, `<<=`, `>>=`: `trail |= bit` is "expected an expression" at the `=`. Add them, or at least say `trail = trail | bit`.
 - [ ] Prover: `1 << k` isn't known to be at least 1 (for `k` below the width), so dividing by it asks for an `if … != 0` guard. Shifts of a nonzero constant should carry their range.
 - [ ] Explicit generic arguments must all be given: `size<16>(x, f)` for `fn size<N: usize, T, F>` fails with "`16` is a value, not a type" before "takes 3 type arguments, but 1 was given". Allow giving the leading ones and inferring the rest, or at least say that first.
@@ -143,13 +156,15 @@ needed by the `@gpu` work too.
 
 - [x] `@if GPU`: GPU as a system, `som::gl` built-ins, availability over the call graph, GPU copies in lowering (2026-11-20).
 - [ ] A generic function without a written return type whose body ends in a per-instance `@for f in T` can't be called as a statement ("cannot infer the type"); write the return type.
-- [ ] `@if` as a value (`@if GPU { gl::sin(x) } else { c::sinf(x) }` as a function's tail); std now writes `return` in both branches.
+- [x] `@if` as a value (`@if GPU { gl::sin(x) } else { c::sinf(x) }` as a function's tail); std now writes `return` in both branches.
+  Fixed (2026-12-06) for a function's tail: see the CUI item.
 - [ ] `@if GPU || WINDOWS`: mixing the GPU and OSes in one condition isn't understood (it's treated as an ordinary `@if`).
 - [x] Shader-friendly std (2026-11-21): `Vec2`–`Vec4`, `vec2`/`vec3`/`vec4` (also `vec4(rgb, a)`), `.r .g .b .a .rgb`, `dot`/`length`/`normalized`/`mix`/`clamp`/`abs`/`min`/`max` on `f32` vectors, trig as `f32` methods; all GLSL's own in shaders.
 - [x] `0.5 * v`: a built-in type can implement an operator when the other side isn't built in (2026-11-21).
 - [x] `-x` through a `Negate` trait; `Vector<N, f32>` has it (2026-11-21).
 - [ ] Scalar `f32` methods in shaders (`x.clamp(…)`, `x.sin()`) are still calls to translated std functions, not WGSL's directly.
-- [ ] **`[0 as u32; DEPTH]` in a shader is "the GPU has no `i128`".** The literal before `as` is taken as an `i128` instead of the type it's converted to; on the CPU it's fine. `std/gpu/ray/ray.som`'s walk writes `let mut stack: [u32; DEPTH] = [0; DEPTH]` instead (2026-12-04).
+- [x] **`[0 as u32; DEPTH]` in a shader is "the GPU has no `i128`".** The literal before `as` is taken as an `i128` instead of the type it's converted to; on the CPU it's fine. `std/gpu/ray/ray.som`'s walk writes `let mut stack: [u32; DEPTH] = [0; DEPTH]` instead (2026-12-04).
+  Fixed (2026-12-06): a literal that fits the type it's converted to is of that type.
 - [ ] **A closure in a shader can't capture a buffer.** One capturing a `&gpu::Buffer`, or a struct holding one, is "the GPU has no a `&Buffer<Instance>` inside a struct" (the wording's off too: "no a"). A closure's captures are a struct, and a reference to a buffer can't be in one, though a function taking it as a `&` parameter is bound. `std/gpu/ray/ray.som` passes the scene to its closures as a parameter instead, `(scene, item, far) => …` (2026-12-04).
 - [ ] **A kernel can't capture a `&` to a struct of buffers.** In `fn check(traced: &ray::Traced) { gpu.fill(&mut seen, (p) => traced.trace(…)) }`, it's "`Traced::trace(…)` is given a buffer that isn't one captured"; capturing the struct itself, where it's owned, works. `example/raytrace` fills its picture in `main` because of it (2026-12-04).
 - [ ] `@vertex` shaders, and drawing a vertex+fragment pair (meshes).
@@ -209,7 +224,8 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
 - [x] Disjoint captures, for every closure: one reading `g.camera` of a `g` that doesn't copy captures `g.camera` (the shortest part read that copies, else what's read, lent), so `g` can change while the closure lives. typeck works out the parts (`ClosureSig::captures`, `uses`); lowering reads each from its place (2026-11-22).
 - [ ] `@leaves` decides "the program's own struct" by name while parsing; two structs with one name in different modules (neither the field's) aren't gone into.
 - [ ] `Grid` cells are 0 to 255 (a pixel's red); wider values would need a float or integer texture.
-- [ ] Printing a `Vector` (`"{v}"`) panics in lowering ("no implementation of trait method `display_len`") rather than saying it can't be shown.
+- [x] Printing a `Vector` (`"{v}"`) panics in lowering ("no implementation of trait method `display_len`") rather than saying it can't be shown.
+  Now "can't be written into text" (2026-12-06).
 - [ ] Captured variables as uniforms (`gpu::fragment((frag) => … g.pos …)`) would remove the uniforms structs altogether.
 - [ ] `i32` has no `min`/`max`/`clamp`.
 
@@ -237,7 +253,8 @@ From writing `example/shooter` (a raycasting shooter, 2026-11-21), what made sha
 - [ ] `fail Wrapper<i32> { .. }`: a `fail` arm for a generic error type. The `any` it's
       held in can tell them apart now; the checker's sets key kinds by struct only.
 - [ ] Taking the value out of a failure in a `fail` arm; it's lent now.
-- [ ] `e.is<T>()` on `Error`: method calls with type arguments don't parse.
+- [x] `e.is<T>()` on `Error`: method calls with type arguments don't parse.
+  Fixed (2026-12-06): they parse now (`Ast::method_type_args`).
 - [ ] `Display` for an error type takes `display_len` and `display`: a shorthand for "shown as
       this string" would make error types one line.
 - [ ] Missing `fail` arms for an enum nothing matches list every variant; a long enum makes
@@ -424,11 +441,12 @@ and what they do instead. Where a fix wasn't tried, it says so.
   for an index a function returns into a list it searched (`rendered.as_slice()[at]`):
   `rendered_for` returns the item itself. A struct `@contract` (`count <= N`) or a result that
   says "below `list.len`" may be what to use here; not tried.
-- [ ] **No assignment through a list or slice index.** `list.as_slice_mut()[i] = x` and
+- [x] **No assignment through a list or slice index.** `list.as_slice_mut()[i] = x` and
   `…[i].field = x` are "cannot assign to this expression: expected a variable, field or
   dereference" (an array's `self.buffers[at] = b` is fine). `libs/wgpu` loops `for r in
   list.as_slice_mut() if r.image == id { r.drawn = v }`, which scans for what it could index.
   `IndexMut` for `List` and slices?
+  Fixed (2026-12-06) in the checker: `list.as_slice_mut()[i] = x` is a place now; the prover still wants the index known below the slice's length.
 - [ ] **`Array<T, N>` isn't `Copy` when `T` is**, so a struct holding one can't be (`impl Copy
   for Rendered {}`: "`textures` is a `Array<WGPUTextureImpl, 8>`, which is moved, not copied"),
   and a list of them can't be searched by value. `Rendered` keeps `[T; 8]` and a count instead.
@@ -459,7 +477,7 @@ and what they do instead. Where a fix wasn't tried, it says so.
   timing them: a window takes two minutes to appear. Skip leaf C functions and what the C
   compiler would inline, or sample, or start timing at a marked point. I time startup phases
   with `c::clock()` instead.
-- [ ] **A default method that an impl overrides is ignored when called through an `any`.** With
+- [x] **A default method that an impl overrides is ignored when called through an `any`.** With
   `trait Pass { pub fn name(&self) -> string; pub fn wanted(&self) -> bool = true }` and
   `impl Pass for Never { …; fn wanted(&self) -> bool = false }`, `never.wanted()` is `false`, and
   `wanted()` on the same value held as an `any Pass` is `true`: the trait's body runs, not the
@@ -467,6 +485,7 @@ and what they do instead. Where a fix wasn't tried, it says so.
   `libs/pipeline`'s `Pass`, whose `runs` and `gpu_ms` are now required methods (every pass
   writes `= true` / `= 0.0`) as the way round it. Those two traits and a `main` that calls
   `wanted()` directly and through a `List<any Pass>` of one `Always` and one `Never` reproduce it.
+  Fixed (2026-12-06): an `any` holds a default method too when an implementation could write it (`Typed::held_by_any`). `libs/pipeline` could go back to defaults.
 - [ ] **A shader closure can't read a buffer through a reference to a struct that holds it, or
   through a variable a call or a `&` gave.** With `let exposure = &frame.exposure`, `exposure.get()`
   (`fn get(&self) -> f32 = .value.clamped(0)`) is "`Exposure::get(…)` is given a buffer that isn't
@@ -492,7 +511,7 @@ folder, against `target/debug/som` built from the working tree that day.
 
 ### Language
 
-- [ ] **`@if` as the last thing in a function isn't its value.**
+- [x] **`@if` as the last thing in a function isn't its value.**
   ```som
   fn f() -> bool {
       @if WEB { true } else { false }
@@ -502,12 +521,14 @@ folder, against `target/debug/som` built from the working tree that day.
   blame the branches; neither says `@if` isn't an expression there. `@if` should give its
   branch's value as `if` does, or the error should say to assign in each branch. Worked round with
   `let mut on = …; @if !WEB { on = …; } on` (`Gpu::text_input_on`).
-- [ ] **A method call can't take type arguments.** `s.make<i32>()` (with `fn make<T>(&self)`) is
+  Fixed (2026-12-06): a function with a written return type ending in `@if … else …`, each branch ending in a value, returns it (`settled_tail_returns`). Anywhere else an `@if` is still a statement.
+- [x] **A method call can't take type arguments.** `s.make<i32>()` (with `fn make<T>(&self)`) is
   "expected a value, found type `i32`": the `<` is read as less-than. `size_of<T>()` as a free
   function is fine. Found calling `gpu.mesh_raw<Corner>(…)`; with a different name in scope it
   came out as "cannot find variable `Corner`, did you mean `corner`?", which is worse. Worked
   round by typing the binding: `let mesh: wgpu::Mesh<Corner> = gpu.mesh_raw(…)`.
-- [ ] **Can't assign through a call that gives a `&mut`.**
+  Fixed (2026-12-06): `s.make<i32>()`, when `(` follows the `>`.
+- [x] **Can't assign through a call that gives a `&mut`.**
   ```som
   fn get(s: &mut S) -> &mut S = s;
   get(&mut s).n = 2        // cannot assign to this expression
@@ -515,6 +536,7 @@ folder, against `target/debug/som` built from the working tree that day.
   "expected a variable, field or dereference". Hit twice in `libs/cui`: `shared_of(user).cursor =
   …` (`shared_of` turns a C callback's `userdata` into a `&mut`, so this is the usual shape) and
   `slots.as_slice_mut().at_mut(i).live = false`. Both need `let r = …; r.field = …`.
+  Fixed (2026-12-06): a field or element reached through a reference is a place, whatever gave it.
 - [ ] **An `extern struct` handle can't be cast or compared.** With `extern struct Handle;` (what
   SDL's `SDLCursor`, CUI's `CuiCtx`, wgpu's `…Impl` come out as): `h as *` is "cannot convert
   `Handle` to `*`", `h == h` is "cannot apply `==`", and `h != null()` the same. The hint offers
@@ -538,7 +560,7 @@ folder, against `target/debug/som` built from the working tree that day.
   function `cui::Ui::new`, not found in this scope". Report the clash where the second
   `use` is, or keep them apart. (Worked round by naming the library `host`; the demo and sponza
   say `use cui from` again.)
-- [ ] **A continuation line that starts with a binary operator is a new statement.**
+- [x] **A continuation line that starts with a binary operator is a new statement.**
   ```som
   let b = a.min(1.0)
       * 3.0              // cannot dereference a float
@@ -550,6 +572,7 @@ folder, against `target/debug/som` built from the working tree that day.
   Either let a line that can't end there (it starts with an infix-only operator, `*` `/` `%`
   `&&` `||` …, or follows `=`) go on, or make the error say "this line starts a new statement;
   put the operator at the end of the line before".
+  Fixed (2026-12-06): a line starting with an operator and a space, `* 3.0`, goes on with the one before; `*p`, `-x`, `&x` written tight start statements (`Parser::line_continues`).
 - [ ] **A line that starts with `(` is a call on the line before, and the error says nothing about it.**
   The other way round from the item above: a line is *not* a new statement when it starts with `(`.
   ```som
@@ -617,7 +640,8 @@ they may come from that.
 - [ ] `example/shooter`: "`W as i32` might not fit in a `u32`" at main.som:278, in
   `wgpu::Gpu::open("…", W as i32, H as i32)` (`open` takes `u32`).
 - [ ] `example/nbody`: "cannot dereference `f32`" at main.som:434 and 671; see the line-leading
-  operator item above.
+  operator item above. That's fixed (2026-12-06); what's left is `gpu::Buffer::get`'s new
+  `@require` (`index < bodies.len`, `cell(g, x, y) < cells.light.len`, 11 places).
 
 ### Found putting CUI on the web and chasing a crash (2026-12-05)
 
@@ -629,7 +653,7 @@ they may come from that.
   (a temp file; `--emit c=` writes the same text to read). That found the sponza crash below in a
   few minutes. Wanted: `--debug` (adds `-g`, and `#line` back to the .som), and `som run` reporting
   "crashed with SIGSEGV" instead of exit 1, and flushing stdout.
-- [ ] **Assigning to an element of a `zeroed()` array of `string`s drops the zero.**
+- [x] **Assigning to an element of a `zeroed()` array of `string`s drops the zero.**
   ```som
   let mut keys: [string; 6] = zeroed()
   keys[0] = "{a}  {b}"        // drop_som_data_string(&keys.items[0]) on a null string: SIGSEGV
@@ -639,7 +663,8 @@ they may come from that.
   and a zeroed `string` has no block to drop. `zeroed()` of anything with a destructor should be
   refused (or give a value whose drop is a no-op), or an assignment into a `zeroed()` place should
   not drop. Until then `[string::from(""); 6]` or a `List<string>` pushed in turn avoids it.
-- [ ] **A function that returns `()` can't be given to C as a `void` callback on WebAssembly.**
+  Fixed: `string`'s `drop` does nothing for a zeroed one.
+- [x] **A function that returns `()` can't be given to C as a `void` callback on WebAssembly.**
   Every `()` function is C's `som_unit` (a byte). Called through a `void (*)(…)` pointer that works
   on x86 and arm, and WebAssembly traps in `call_indirect` ("function signature mismatch")
   because it checks the whole signature. Native C callers (CUI's `texture_update`, `set_cursor`,
@@ -647,6 +672,9 @@ they may come from that.
   `i32`. The fix is for a function whose address is taken, or any function pointer type returning
   `()`, to be `void` in C, at the call through a `fn(…)` too (a thunk only where the address is
   taken would break som's own indirect calls the other way). The trampolines can go then.
+  Fixed (2026-12-06): every function returning `()` is `void` in C, and so is a call through a
+  `fn(…)` returning `()` (`function_values/nothing_returned_through_a_pointer`). The CUI trampolines
+  are still there: not yet taken out and tried in a browser.
 - [ ] **A WebAssembly library's symbols aren't read.** The driver's `object` has no `wasm`
   feature (it needs `wasmparser`), so every member of a `.a` built for wasm32 failed to parse, the
   error was swallowed, and an empty symbol set made the importer drop *every* function of the header:
@@ -669,7 +697,7 @@ they may come from that.
   only stopped it clashing with libraries: it needs the headers' declarations merged, without
   the ones one includes of the other twice, or an error saying so. `libs/cui` still has its
   `#include "cui_host.h"` appended to the vendored `cui.h` because of this and the one above.
-- [ ] **A bare `as *` at the end of a line takes the next line's first word as its type.**
+- [x] **A bare `as *` at the end of a line takes the next line's first word as its type.**
   ```som
   speed.spark = &frame.times[0] as *
   speed.spark_count = 90        // cannot find type `speed`
@@ -677,6 +705,7 @@ they may come from that.
   Found in `example/sponza`'s panel. `as *f32` is "expected `*`, found `*f32`" for a field that
   is the untyped `*`, so the only way is `(&x as *)`. The untyped `*` could end a type only where
   nothing that can start one follows on the same line, or a `*` with no type could be refused.
+  Fixed (2026-12-06): a pointer's type has to start on its line.
 - [x] **A library whose `extern` block has the name the program gives the library: "module `image`
   uses itself".** Fixed with the one above: the extern's lookup by name found the library's own
   module, and `loaded` (which seeded the headers already imported) held library names too, so an
@@ -688,7 +717,7 @@ they may come from that.
 
 ### Found writing libs/json (2026-12-05, by a subagent)
 
-- [ ] **A function whose tail `if`/`else` branches each end in `List::push` fails the contract prover.**
+- [x] **A function whose tail `if`/`else` branches each end in `List::push` fails the contract prover.**
   ```som
   fn a(out: &mut List<u8>, code: u32) {
       if code < 0x80 { out.push(1) } else { out.push(1) }
@@ -696,6 +725,7 @@ they may come from that.
   ```
   A lone `if`, or an `if`/`else` followed by a bare `return`, passes. Worked round with an early
   `return` after each branch (`push_utf8`).
+  Fixed (2026-12-06): an `if` expression joins what its branches know, as the statement does, and a block keeps what it learned of variables from before it.
 - [ ] **A function taking an owned `key: string` and forwarding `&key` to one that returns a reference
   is rejected:** `pub fn get(&self, key: string) -> &Value? = self.get(&key)` is "reference to
   `key` outlives it": the borrow checker assumes the result may borrow from `key`, though only
@@ -724,7 +754,7 @@ they may come from that.
 
 ### Found writing libs/gltf (2026-12-05, by a subagent)
 
-- [ ] **Compiler panic: an array literal passed as a slice inside an expression-bodied function.**
+- [x] **Compiler panic: an array literal passed as a slice inside an expression-bodied function.**
   `crates/compiler/6-lower/src/stmt.rs:232`, "declared inside a scope". `som check` doesn't see it;
   `som run` and `som test` panic while lowering, even if nothing calls it. A block body works.
   ```som
@@ -732,7 +762,8 @@ they may come from that.
   fn three() -> usize = len_of([1, 2, 3])
   fn main() { println("{three()}") }
   ```
-- [ ] **The borrow checker rejects `?` inside the argument of a `&mut` method call.**
+  No longer happens (2026-12-06).
+- [x] **The borrow checker rejects `?` inside the argument of a `&mut` method call.**
   ```som
   struct S { items: List<i32> }
   fn make(i: i32) -> i32! { if i < 0 { fail "negative" } i }
@@ -743,6 +774,7 @@ they may come from that.
   }
   ```
   Bind the argument first.
+  Fixed (2026-12-06), with the early-leaving argument above.
 - [ ] **`&string?` is `(&string)?`, not a reference to an optional,** so a `string?` field can't be
   passed as `&string?`; the parameter has to be written `&(string?)`, and the error, "expected
   `&string?`, found `&(string?)`", doesn't help.
@@ -786,8 +818,9 @@ they may come from that.
 - [ ] **A named variant built by `v(b)` becomes a bare `Rect { w: b__w }`** ("cannot find struct
   Rect"), then panics in lowering (`rvalue.rs:244`); `T::v(b)` in a generic fn is rejected
   ("cannot find variable T::Linux"). So enums with named variants can't be read by derive.
-- [ ] **`fail Error { message, .. }` panics when `Error` holds a `List<X>` for a user `X` or `u8`**
+- [x] **`fail Error { message, .. }` panics when `Error` holds a `List<X>` for a user `X` or `u8`**
   (`mir/lib.rs:135`, "no copy of struct … for type arguments"); `List<string>` is fine.
+  No longer happens (2026-12-06).
 - [ ] **Two traits with a method of the same name and signature on one type:** "`unit` is already
   defined with the same signature". A format that reads and writes needs two types.
 - [ ] **Reflection helpers can't see private fields:** `fn f<T>(v: &T) { @for f in T { v.f } }`
@@ -795,9 +828,10 @@ they may come from that.
 - [ ] **`@name(v)` and `v(b)` inside `@for f in v { … }` aren't expanded;** `b.f` in a variant arm is
   only rewritten after an earlier `v(b)` in the same body; `let mut b.f = none` inside the loop
   declares a local named after the field (`b__0`).
-- [ ] **`@if T: Enum { … } else { … }` in an attribute loop panics the parser** ("the parser is
+- [x] **`@if T: Enum { … } else { … }` in an attribute loop panics the parser** ("the parser is
   stuck"); `@if` alone works. `@for (i, T) in [u8, u16] { … }` at item level is rejected; `@Dessert`
   can't be written qualified (`@dessert::Dessert`: "missing `(`").
+  Fixed (2026-12-06) as far as the panic: an `else` there is an error saying it can't be said yet.
 - [ ] **A generic helper returning an uninitialised value traps silently:** `fn blank<X>() -> X { fresh(out x); x }`
   with a struct holding a `string` exits 1 with no output; so does `mem::zeroed::<string>()`.
 - [ ] **`&mut F?` parses as `(&mut F)?`;** after `let x: u8? = 3`, `x` is a `u8`, so `let y: u8?? = x`
@@ -826,7 +860,7 @@ they may come from that.
 
 ### Found making the path tracer fast again (2026-12-05)
 
-- [ ] **A `continue` nested in an `if` inside a loop makes the shader fall back to a jump table**
+- [x] **A `continue` nested in an `if` inside a loop makes the shader fall back to a jump table**
   (`switch (bb)`), which cost the sponza path tracer 4× (1.2 ms to 4.9 ms). A plain `if … { continue }`,
   and one next to a `break`, are structured; this isn't:
   ```som
@@ -845,6 +879,9 @@ they may come from that.
   one block further on. Making a branch whose sides meet past the enclosing sequence's stop merge at
   the stop fixes the `while` case, but broke `loops_left_by_breaks_and_continues`, so it's not in. The
   tracer sets a flag and wraps the rest of the body in an `else` instead.
+  Fixed (2026-12-06): a merge at the loop's start is no merge (the sides each go round on their own);
+  and where a `for`'s step is what the sides meet at, the layout is tried again with the step as the
+  WGSL loop's `continuing` (`shaders/continue_in_an_if_inside_an_if`). The tracer's flag can go.
 - [ ] **A `--profile` build of the sponza example segfaults when it exits,** so the report never prints
   (scene 0 and 2; the small scenes print it). It's heap corruption: valgrind showed one cause, a texture
   released twice (fixed: layers of a texture shared its handle), and nothing else in the program's own C;

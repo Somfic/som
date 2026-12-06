@@ -73,6 +73,38 @@ impl Parser<'_> {
     /// `pattern => value`.
     pub(crate) fn parse_arm(&mut self) -> Option<Arm> {
         let pattern = self.parse_pattern()?;
+        // `x if x > 0 => …`: Rust's guard, which som doesn't have. Said once, and read past.
+        if self.at(TokenKind::If) {
+            let start = self.current_span();
+            // To the arm's `=>`: read as an expression, `x == y => …` would be a closure.
+            while !self.at_any(&[TokenKind::FatArrow, TokenKind::CloseBrace, TokenKind::Eof]) {
+                match self.peek() {
+                    TokenKind::OpenParen => {
+                        self.skip_balanced(TokenKind::OpenParen, TokenKind::CloseParen)
+                    }
+                    TokenKind::OpenBracket => {
+                        self.skip_balanced(TokenKind::OpenBracket, TokenKind::CloseBracket)
+                    }
+                    TokenKind::OpenBrace => {
+                        self.skip_balanced(TokenKind::OpenBrace, TokenKind::CloseBrace)
+                    }
+                    _ => self.advance(),
+                }
+            }
+            let span = self.span_from(&start);
+            self.report(
+                span,
+                msg!["a ", code("match"), " arm can't have a guard"],
+                msg![
+                    "match it, then test it in the arm, `x => if x > 0 { … } else { … }`; \
+                     or put the test first, in an ",
+                    code("if"),
+                    " around the ",
+                    code("match")
+                ],
+                None,
+            );
+        }
         self.expect(TokenKind::FatArrow, "`=>` and the arm's value")?;
         let body = self.parse_expr()?;
         Some(Arm { pattern, body })
