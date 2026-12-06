@@ -319,12 +319,12 @@ fn follow(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: 
         // a ray inside a solid that scatters may be scattered before it gets to the surface. Either
         // way it goes on from where it is, and the rest of this step isn't for it.
         let met = materials.clamped(hit.tag as usize)
-        let mut goes_on = false
         if cutouts && met.coverage < 1.0 && rng.next() >= met.coverage {
             origin = r.at(hit.t) + dir * (bias + 0.0005 * hit.t)
-            goes_on = true
+            in_flight = true
+            continue
         }
-        if !goes_on && inside {
+        if inside {
             if medium.scatters {
                 // Scattered somewhere before the surface, or on to it unscattered.
                 let flown = medium.flight(rng)
@@ -332,28 +332,24 @@ fn follow(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: 
                     through *= medium.scattered(flown)
                     origin = r.at(flown)
                     dir = medium.turn(dir, rng)
-                    goes_on = true
-                } else {
-                    through *= medium.passed(hit.t)
+                    in_flight = true
+                    continue
                 }
+                through *= medium.passed(hit.t)
             } else {
                 through *= linear((-medium.extinction.r * hit.t).exp(), (-medium.extinction.g * hit.t).exp(), (-medium.extinction.b * hit.t).exp())
             }
         }
-        if goes_on {
-            in_flight = true
-        } else {
-            normal = hit.normal
-            if normal.dot(r.dir) > 0.0 { normal = -normal }
-            shading = normal
-            to_eye = -r.dir
-            at = r.at(hit.t)
-            lift = bias + 0.0005 * hit.t
-            params = textured(met, hit, looks)
-            brdf = pbr::Brdf::new(params)
-            if shiny { shine += through * met.emissive } else { diffuse += through * met.emissive }
-            bounce += 1
-        }
+        normal = hit.normal
+        if normal.dot(r.dir) > 0.0 { normal = -normal }
+        shading = normal
+        to_eye = -r.dir
+        at = r.at(hit.t)
+        lift = bias + 0.0005 * hit.t
+        params = textured(met, hit, looks)
+        brdf = pbr::Brdf::new(params)
+        if shiny { shine += through * met.emissive } else { diffuse += through * met.emissive }
+        bounce += 1
     }
     Paths { diffuse, shine }
 }
@@ -461,7 +457,6 @@ struct Prepare {}
 
 impl pipeline::Pass<Frame> for Prepare {
     fn name(&self) -> string = string::from("prepare")
-    fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         // When a new size loses the sums, the paths start again.
         // This frame's pictures are the ones from two frames before, drawn over; what was
@@ -480,7 +475,6 @@ impl pipeline::Pass<Frame> for Prepare {
         // only flickers. So it looks through the middle of each pixel.
         frame.jitter = if frame.moved { vec2(0.0, 0.0) } else { vec2(Random::halton(frame.accumulated + 1, 2) - 0.5, Random::halton(frame.accumulated + 1, 3) - 0.5) }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
 }
 
 /// Draws the scene into the G-buffer.
@@ -488,7 +482,6 @@ struct Raster {}
 
 impl pipeline::Pass<Frame> for Raster {
     fn name(&self) -> string = string::from("raster")
-    fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.models.get_mut(frame.at) else return
         frame.rasteriser.draw(gpu, model, &mut frame.surfaces, frame.camera, frame.jitter)
@@ -502,7 +495,6 @@ struct Pack {}
 
 impl pipeline::Pass<Frame> for Pack {
     fn name(&self) -> string = string::from("pack")
-    fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         gpu.pack(&frame.surfaces)
         gpu.pack(&frame.guide)
@@ -518,7 +510,6 @@ struct Reproject {
 
 impl pipeline::Pass<Frame> for Reproject {
     fn name(&self) -> string = string::from("reproject")
-    fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let surfaces = &frame.surfaces
         let last = &frame.last_surfaces
@@ -542,7 +533,6 @@ struct Trace {
 
 impl pipeline::Pass<Frame> for Trace {
     fn name(&self) -> string = string::from("trace")
-    fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let on = frame.uploads.get(frame.at) else return
         let surfaces = &frame.surfaces
@@ -589,7 +579,6 @@ struct Compose {
 
 impl pipeline::Pass<Frame> for Compose {
     fn name(&self) -> string = string::from("compose")
-    fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let sums = &frame.sums
         let surfaces = &frame.surfaces
@@ -643,11 +632,9 @@ struct Expose {}
 
 impl pipeline::Pass<Frame> for Expose {
     fn name(&self) -> string = string::from("expose")
-    fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         frame.exposure.adapt(gpu, &frame.picture, frame.seconds)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
 }
 
 /// Hands over to the next frame what it goes by: where the camera was, and that nothing has moved
@@ -656,12 +643,10 @@ struct Settle {}
 
 impl pipeline::Pass<Frame> for Settle {
     fn name(&self) -> string = string::from("settle")
-    fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         frame.last_camera = frame.camera
         frame.moved = false
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
 }
 
 /// Shows the light: with the exposure and a film curve for the scene, as it is for the rest.
@@ -669,13 +654,11 @@ struct Display {}
 
 impl pipeline::Pass<Frame> for Display {
     fn name(&self) -> string = string::from("display")
-    fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let exposed = &frame.exposure
         let picture = &frame.picture
         gpu.fullscreen((frag) => post::finish(picture.sample(frag.uv), &exposed.value))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
 }
 
 impl Uploaded {

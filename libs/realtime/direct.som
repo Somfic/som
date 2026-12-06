@@ -61,7 +61,6 @@ impl Raster {
 
 impl pipeline::Pass<Frame> for Raster {
     fn name(&self) -> string = string::from("raster")
-    fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         self.rasteriser.draw(gpu, model, &mut frame.surfaces, frame.camera, frame.jitter)
@@ -303,5 +302,4 @@ impl pipeline::Pass<Frame> for ShadowPicture {
         let shadows = frame.shadows
         self.material.draw_target(gpu, &mut frame.shadow_map_target, &self.mesh, Preview { shadows, stride: shadows.width / PICTURE_SIZE })
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
 }

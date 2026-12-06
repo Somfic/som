@@ -333,7 +333,6 @@ mod struct Prepare {}
 
 impl pipeline::Pass<Frame> for Prepare {
     fn name(&self) -> string = string::from("prepare")
-    fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         frame.counter += 1
         mem::swap(&mut frame.surfaces, &mut frame.previous)
@@ -366,5 +365,4 @@ impl pipeline::Pass<Frame> for Prepare {
             }
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = 0.0
 }

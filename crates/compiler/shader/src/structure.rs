@@ -298,7 +298,6 @@ impl Graph {
                 false
             })
             .collect();
-
         let idom = dominators(n, 0, &succs, &preds);
         let dominates = |a: usize, mut b: usize| loop {
             if a == b {
@@ -487,7 +486,21 @@ impl Graph {
         // Post-dominators: where a branch's sides meet again. Where they only meet at the
         // end, because one side returns early, where the others meet without the dead ends.
         let all = post_dominators(&succs, &unreachable, |_| false);
-        let living = post_dominators(&succs, &unreachable, |b| dead[b]);
+        // Both sides returning, `if a { return x } return y` at the function's end: the other
+        // side is the way on there, or what comes before the branch would never meet anything.
+        // In a loop such a branch is a dead end as a whole, a `match` arm that returns.
+        let mut ends = dead.clone();
+        for (at, kind) in kinds.iter().enumerate() {
+            if let End::Branch(a, b) = *kind
+                && a != b
+                && !loops.keys().any(|&header| dominates(header, at))
+                && dead[a]
+                && dead[b]
+            {
+                ends[b] = false;
+            }
+        }
+        let living = post_dominators(&succs, &unreachable, |b| ends[b]);
         // Inside a loop, a `break` is a dead end too: in `if a { if b { break; } } rest` both
         // `if`s meet at `rest`, though over the whole function they only meet after the loop.
         // So each loop's blocks have their own post-dominators, as if each pass through it

@@ -165,7 +165,6 @@ impl LocalShadows {
 
 impl pipeline::Pass<Frame> for LocalShadows {
     fn name(&self) -> string = string::from("lamp shadows")
-    fn runs(&self, frame: &Frame) -> bool = true
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         frame.casters.clear()

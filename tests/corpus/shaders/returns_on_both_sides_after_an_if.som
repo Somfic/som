@@ -1,0 +1,29 @@
+// expect: exit 0
+
+/// An `if` with an early `return` in one branch, followed by an `if` that returns and then the
+/// function's own last `return`, as `pathtracer::reprojected` goes: plain `if`s, not a jump
+/// table. Both sides of the last branch return, so one of them is the way on.
+use som::gpu
+
+fn kept(b: &gpu::Buffer<f32>, part: u32) -> f32 {
+    let mut light: f32 = 0.0
+    if part == 0 {
+        if b.clamped(1) != 0.0 { return 0.0 }
+        light = b.clamped(2)
+    } else {
+        for i in 0..4 {
+            let w = b.clamped(i)
+            if w > 0.0 { light = light + w }
+        }
+    }
+    if !(light > 0.001) { return 0.0 }
+    light * 2.0
+}
+
+fn main() -> i32 {
+    let cells: gpu::Buffer<f32> = gpu::Buffer { id: 1, len: 8 }
+    let first = (i: usize) => kept(&cells, i as u32)
+    let a = gpu::kernel(&first)
+    if a.contains(&"switch (bb)") { return 1 }
+    0
+}

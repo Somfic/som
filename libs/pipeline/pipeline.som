@@ -11,7 +11,6 @@
 //! struct Shade { kernel: wgpu::Kernel<Vec4> }
 //! impl pipeline::Pass<Frame> for Shade {
 //!     fn name(&self) -> string = string::from("shade")
-//!     fn runs(&self, frame: &Frame) -> bool = true
 //!     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
 //!         let bounces = frame.bounces
 //!         self.kernel.fill(gpu, &mut frame.light, (p) => light_at(p, bounces))
@@ -40,21 +39,17 @@ pub trait Pass<F> {
     /// What it's called, on the screen.
     pub fn name(&self) -> string
 
-    /// Whether it runs this frame: `frame` says. `= true` for a pass that always does.
-    pub fn runs(&self, frame: &F) -> bool
+    /// Whether it runs this frame: `frame` says. One that doesn't say always does.
+    pub fn runs(&self, frame: &F) -> bool = true
 
     /// Does its step: draws, dispatches, changes `frame`.
     pub fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F)
 
     /// How long its last run took on the GPU, in milliseconds, as far as the GPU has said (a
-    /// frame or so behind); `= 0.0` for a pass that isn't timed. `frame` is for one that asks
-    /// the GPU about what it drew to.
-    pub fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32
+    /// frame or so behind); 0 for a pass that isn't timed. `frame` is for one that asks the GPU
+    /// about what it drew to.
+    pub fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32 = 0.0
 }
-
-// `runs` and `gpu_ms` have no default body: one overridden by a pass was ignored when called
-// through an `any`, as `Pipeline` does (TODO.md, "A default method overridden is ignored through an
-// `any`").
 
 /// What `Pipeline::report` says of a pass.
 pub struct Row {

@@ -385,7 +385,7 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
     let label = "{fps} fps"
     let value = "{hundredths(ms)} ms"
     let mut speed: CuiMetricOpts = zeroed()
-    speed.spark = (&controls.times[0] as *)
+    speed.spark = &controls.times[0] as *
     speed.spark_count = TIMES as i32
     speed.lower_is_better = true
     cui_metric_ex(ctx, label.c_str, value.c_str, &speed)

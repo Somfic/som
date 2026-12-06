@@ -1201,11 +1201,7 @@ impl Gpu {
 
     /// Whether SDL is taking text for the window: what `text_input` turned on, as SDL has it.
     pub fn text_input_on(&self) -> bool {
-        let mut on = self.typing;
-        @if !WEB {
-            on = sdl_text_input_active(self.window);
-        }
-        on
+        @if WEB { self.typing } else { sdl_text_input_active(self.window) }
     }
 
     /// Where text is being typed, a box in points from the window's top left, for the input

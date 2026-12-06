@@ -89,7 +89,7 @@ Infinite loops (10M-step budget, points at the running line), constant cycles (`
 - [ ] **The prover misses two things a reader sees.** An index `i + k` in a `@for k in 0..8` inside `while i + 8 <= from.len` isn't proven below `from.len`; and `@contract result < 10000` of `foo * 10` with `@require foo < 1000` isn't proven, though `+` is (2026-11-29).
 - [ ] **The prover asks for `b >= 0` of a `usize`.** In `for k in 1..BINS { let b = BINS - k; … sizes[b] }`, with `sizes: [Bounds; BINS]`, it says "`b` is only known to be at most `11`, and `sizes.len` is 12", then wants `b >= 0 && b < sizes.len`: an unsigned number is never below 0, and at most 11 is below 12. `std/gpu/ray/ray.som`'s `best_split` reads the bins with `get` because of it (2026-12-04).
 - [x] **The borrow checker counts a value's own borrow as outliving it when an argument leaves early.** `middles = middles.grow(*(centres.get(item) else return))` is "reference to `middles` outlives it … `middles` stops existing here", pointing at the `return`; so are `x = x.join(list.get(b) else continue)` and `items.push(*(list.get(i) else return none))`. The borrow of the receiver for the call shouldn't be live while its arguments are worked out, and nothing it gives back holds a reference (`Bounds` is plain numbers). Putting the argument in a `let` first works, as `std/gpu/ray/ray.som` does. Also reported only by the corpus' `the_standard_library_checks`: `som run` of a program using that std code compiled and ran without a word (2026-12-04).
-  Fixed (2026-12-06): a temporary that won't be read again lets its loans go (`7-borrowcheck/src/liveness.rs`). `ray.som` could drop its `let`s.
+  Fixed (2026-12-06): a temporary that won't be read again lets its loans go (`7-borrowcheck/src/liveness.rs`). `ray.som`'s binning joins `sizes.get(b) else continue` in place.
 - [ ] **A plain `extern { … }` declaration of a C library function isn't checked against it.** `extern { fn puts(s: cstr); }` (C's returns `int`) or `fn qsort(…, count: u64, …)` (C's is `size_t`) compile silently. Natively it happens to work; on the web a function's type must match exactly, so the call traps or the module is invalid ("expected 1 elements on the stack for fallthru"). Check them against `som::c`'s declarations, as `extern "lib" from "x.h"` ones are checked against their header.
 
 ### Missing "som does it like this" hints
@@ -485,7 +485,7 @@ and what they do instead. Where a fix wasn't tried, it says so.
   `libs/pipeline`'s `Pass`, whose `runs` and `gpu_ms` are now required methods (every pass
   writes `= true` / `= 0.0`) as the way round it. Those two traits and a `main` that calls
   `wanted()` directly and through a `List<any Pass>` of one `Always` and one `Never` reproduce it.
-  Fixed (2026-12-06): an `any` holds a default method too when an implementation could write it (`Typed::held_by_any`). `libs/pipeline` could go back to defaults.
+  Fixed (2026-12-06): an `any` holds a default method too when an implementation could write it (`Typed::held_by_any`). `libs/pipeline`'s `runs` and `gpu_ms` have their defaults back, and the passes that wrote `= true` / `= 0.0` don't.
 - [ ] **A shader closure can't read a buffer through a reference to a struct that holds it, or
   through a variable a call or a `&` gave.** With `let exposure = &frame.exposure`, `exposure.get()`
   (`fn get(&self) -> f32 = .value.clamped(0)`) is "`Exposure::get(…)` is given a buffer that isn't
@@ -521,13 +521,13 @@ folder, against `target/debug/som` built from the working tree that day.
   blame the branches; neither says `@if` isn't an expression there. `@if` should give its
   branch's value as `if` does, or the error should say to assign in each branch. Worked round with
   `let mut on = …; @if !WEB { on = …; } on` (`Gpu::text_input_on`).
-  Fixed (2026-12-06): a function with a written return type ending in `@if … else …`, each branch ending in a value, returns it (`settled_tail_returns`). Anywhere else an `@if` is still a statement.
+  Fixed (2026-12-06): a function with a written return type ending in `@if … else …`, each branch ending in a value, returns it (`settled_tail_returns`). Anywhere else an `@if` is still a statement. `text_input_on` is one `@if` now.
 - [x] **A method call can't take type arguments.** `s.make<i32>()` (with `fn make<T>(&self)`) is
   "expected a value, found type `i32`": the `<` is read as less-than. `size_of<T>()` as a free
   function is fine. Found calling `gpu.mesh_raw<Corner>(…)`; with a different name in scope it
   came out as "cannot find variable `Corner`, did you mean `corner`?", which is worse. Worked
   round by typing the binding: `let mesh: wgpu::Mesh<Corner> = gpu.mesh_raw(…)`.
-  Fixed (2026-12-06): `s.make<i32>()`, when `(` follows the `>`.
+  Fixed (2026-12-06): `s.make<i32>()`, when `(` follows the `>`. `libs/cui` writes `gpu.mesh_raw<Corner>(…)`.
 - [x] **Can't assign through a call that gives a `&mut`.**
   ```som
   fn get(s: &mut S) -> &mut S = s;
@@ -537,6 +537,7 @@ folder, against `target/debug/som` built from the working tree that day.
   …` (`shared_of` turns a C callback's `userdata` into a `&mut`, so this is the usual shape) and
   `slots.as_slice_mut().at_mut(i).live = false`. Both need `let r = …; r.field = …`.
   Fixed (2026-12-06): a field or element reached through a reference is a place, whatever gave it.
+  `libs/cui`'s `set_cursor` and `set_text_input_rect` write `shared_of(user).… = …`.
 - [ ] **An `extern struct` handle can't be cast or compared.** With `extern struct Handle;` (what
   SDL's `SDLCursor`, CUI's `CuiCtx`, wgpu's `…Impl` come out as): `h as *` is "cannot convert
   `Handle` to `*`", `h == h` is "cannot apply `==`", and `h != null()` the same. The hint offers
@@ -705,7 +706,7 @@ they may come from that.
   Found in `example/sponza`'s panel. `as *f32` is "expected `*`, found `*f32`" for a field that
   is the untyped `*`, so the only way is `(&x as *)`. The untyped `*` could end a type only where
   nothing that can start one follows on the same line, or a `*` with no type could be refused.
-  Fixed (2026-12-06): a pointer's type has to start on its line.
+  Fixed (2026-12-06): a pointer's type has to start on its line. The panel writes `&controls.times[0] as *`.
 - [x] **A library whose `extern` block has the name the program gives the library: "module `image`
   uses itself".** Fixed with the one above: the extern's lookup by name found the library's own
   module, and `loaded` (which seeded the headers already imported) held library names too, so an
@@ -725,7 +726,7 @@ they may come from that.
   ```
   A lone `if`, or an `if`/`else` followed by a bare `return`, passes. Worked round with an early
   `return` after each branch (`push_utf8`).
-  Fixed (2026-12-06): an `if` expression joins what its branches know, as the statement does, and a block keeps what it learned of variables from before it.
+  Fixed (2026-12-06): an `if` expression joins what its branches know, as the statement does, and a block keeps what it learned of variables from before it. `push_utf8` is an `if`/`else` chain again.
 - [ ] **A function taking an owned `key: string` and forwarding `&key` to one that returns a reference
   is rejected:** `pub fn get(&self, key: string) -> &Value? = self.get(&key)` is "reference to
   `key` outlives it": the borrow checker assumes the result may borrow from `key`, though only
@@ -882,6 +883,16 @@ they may come from that.
   Fixed (2026-12-06): a merge at the loop's start is no merge (the sides each go round on their own);
   and where a `for`'s step is what the sides meet at, the layout is tried again with the step as the
   WGSL loop's `continuing` (`shaders/continue_in_an_if_inside_an_if`). The tracer's flag can go.
+  The tracer's `goes_on` flag is gone: its step loop `continue`s, and is laid out as a loop.
+- [x] **`pathtracer::reprojected` falls back to a jump table** (`closure_521` in `example/sponza`, both
+  copies; `SOM_WGSL_EXTRA=$PWD/example/sponza/main.som cargo test -p som_corpus --test wgsl`). It has
+  no loop `continue`: an `if`/`else if`/`else` whose middle branch can `return` early and whose last
+  holds a `for` of nested `if`s, then more early `return`s. Already so before 2026-12-06.
+  Fixed (2026-12-06): it was the end, `if !(weight > 0.001) { return … }` then the last `return`:
+  both sides of that branch were dead ends, so the block before them led nowhere when working out
+  where branches meet, and the `if` before it had no merge. Outside a loop, the other side of such a
+  branch is the way on (`shaders/returns_on_both_sides_after_an_if`). Every GPU example that compiles
+  is laid out without one now.
 - [ ] **A `--profile` build of the sponza example segfaults when it exits,** so the report never prints
   (scene 0 and 2; the small scenes print it). It's heap corruption: valgrind showed one cause, a texture
   released twice (fixed: layers of a texture shared its handle), and nothing else in the program's own C;

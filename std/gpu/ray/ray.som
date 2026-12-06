@@ -198,8 +198,7 @@ fn cheapest(entering: &[usize; BINS], leaving: &[usize; BINS], sizes: &[Bounds; 
     for k in 1..BINS {
         // `get`, though `b` is always a bin: the prover can't see it (TODO.md).
         let b = BINS - k;
-        let bin = sizes.get(b) else continue;
-        size = size.join(bin);
+        size = size.join(sizes.get(b) else continue);
         n += leaving.get(b) else continue;
         let slot = after.get_mut(b) else continue;
         *slot = size.area * n as f32;

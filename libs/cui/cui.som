@@ -220,14 +220,12 @@ fn get_clipboard(user: *) -> * {
 }
 
 fn set_cursor(user: *, cursor: i32) -> i32 {
-    let shared = shared_of(user);
-    shared.cursor = cursor;
+    shared_of(user).cursor = cursor;
     0
 }
 
 fn set_text_input_rect(user: *, x: f32, y: f32, width: f32, height: f32) -> i32 {
-    let shared = shared_of(user);
-    shared.caret = CuiRect { x, y, w: width, h: height };
+    shared_of(user).caret = CuiRect { x, y, w: width, h: height };
     0
 }
 
@@ -519,7 +517,7 @@ impl Ui {
         if dd.index_count == 0 {
             return;
         }
-        let mesh: wgpu::Mesh<Corner> = gpu.mesh_raw(dd.vertices, dd.vertex_count as usize, dd.indices, dd.index_count as usize);
+        let mesh = gpu.mesh_raw<Corner>(dd.vertices, dd.vertex_count as usize, dd.indices, dd.index_count as usize);
         let width = gpu.width;
         let height = gpu.height;
         let size = vec2(width as f32, height as f32);
