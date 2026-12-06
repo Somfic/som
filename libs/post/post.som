@@ -8,7 +8,7 @@
 //! The picture is light, in linear amounts, which may be far brighter than 1: a `Vec4` image,
 //! the red, green and blue and a weight, `w`, they're to be divided by (1 for a picture that's
 //! worked out each frame; how many paths for one that sums them). `adapt` measures it, and
-//! `finish` is what each pixel is made of when shown.
+//! `finish` is what each pixel is made of when shown, `finish_at` with a little noise to keep a slow gradient from banding.
 //!
 //! What a pass keeps from frame to frame goes through two things here: `gpu::Reprojection`, which finds where the surface a pixel
 //! shows was in the frame before (the pixel itself where the camera hasn't moved, otherwise the pixels round the place that
