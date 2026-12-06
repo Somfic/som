@@ -25,20 +25,23 @@ pub struct Fog {
     pub anisotropy: f32,
     /// How far it reaches: a ray that leaves the scene is followed this far.
     pub range: f32,
+    /// How much more than it is the light of the sun and of the lamps is scattered in it, so that their shafts and haloes show where the air is faint:
+    /// 1 is as it is, more is an artist's hand on the dial. The sky's light isn't, which is what the air is lit by everywhere.
+    pub shafts: f32,
 }
 
 impl Copy for Fog {}
 
 impl Fog {
     /// No air to speak of.
-    pub fn off() -> Fog = Fog { density: 0.0, height: 0.0, floor: 0.0, albedo: 1.0, anisotropy: 0.0, range: 0.0 };
+    pub fn off() -> Fog = Fog { density: 0.0, height: 0.0, floor: 0.0, albedo: 1.0, anisotropy: 0.0, range: 0.0, shafts: 1.0 };
 
     /// The air of a scene from `low` to `high`, that takes `depth` of the light (as an optical depth: 1 is about two thirds) along the ground from one
     /// end of it to the other, a quarter of its size thick up to where it's 1/e as thick, a bright haze that scatters forward, as far as twice its size.
     /// Never less than `HAZE_LEAST`.
     pub fn haze(depth: f32, low: Vec3, high: Vec3) -> Fog {
         let size = (high - low).length.max(0.001)
-        Fog { density: depth.max(HAZE_LEAST) / size, height: size * 0.25, floor: low.y, albedo: 0.95, anisotropy: 0.7, range: size * 2.0 }
+        Fog { density: depth.max(HAZE_LEAST) / size, height: size * 0.25, floor: low.y, albedo: 0.95, anisotropy: 0.7, range: size * 2.0, shafts: 1.0 }
     }
 
     /// Whether there's any: 0 density is no medium to follow a ray through.

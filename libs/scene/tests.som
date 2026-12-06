@@ -197,7 +197,7 @@ fn a_spot_reaches_what_is_in_its_cone_only() {
 
 @test
 fn the_air_takes_what_its_density_adds_up_to_along_a_ray() {
-    let fog = Fog { density: 0.05, height: 8.0, floor: 0.0, albedo: 0.9, anisotropy: 0.5, range: 100.0 }
+    let fog = Fog { density: 0.05, height: 8.0, floor: 0.0, albedo: 0.9, anisotropy: 0.5, range: 100.0, shafts: 1.0 }
     let origin = vec3(1.0, 2.0, 3.0)
     let dir = vec3(0.6, 0.48, 0.64).normalized
     // Added up by small steps, against what's worked out.
@@ -214,7 +214,7 @@ fn the_air_takes_what_its_density_adds_up_to_along_a_ray() {
 
 @test
 fn a_distance_comes_back_from_its_depth() {
-    let fog = Fog { density: 0.03, height: 6.0, floor: -1.0, albedo: 0.9, anisotropy: 0.0, range: 100.0 }
+    let fog = Fog { density: 0.03, height: 6.0, floor: -1.0, albedo: 0.9, anisotropy: 0.0, range: 100.0, shafts: 1.0 }
     let origin = vec3(0.0, 1.0, 0.0)
     for k in 0..5 {
         let dir = vec3(0.5 - k as f32 * 0.25, 0.3 + k as f32 * 0.15, 0.7).normalized
@@ -238,7 +238,7 @@ fn light_through_two_stretches_of_air_is_what_each_lets_through() {
 
 @test
 fn the_phase_function_sends_all_the_light_somewhere() {
-    let fog = Fog { density: 0.1, height: 0.0, floor: 0.0, albedo: 1.0, anisotropy: 0.7, range: 10.0 }
+    let fog = Fog { density: 0.1, height: 0.0, floor: 0.0, albedo: 1.0, anisotropy: 0.7, range: 10.0, shafts: 1.0 }
     // The whole sphere: 2 pi times the phase added up over the cosine from -1 to 1.
     let steps = 20000
     let mut total: f32 = 0.0

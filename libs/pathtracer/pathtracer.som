@@ -207,11 +207,11 @@ fn fog_light(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamp
     let mut light = dark
     let sun = towards_sun(rng, sun_at)
     if !scene.blocked(ray::Ray::new(point, sun)) {
-        light += sky.sun_light * (fog.phase(sun.dot(dir)) * fog.transmittance(point, sun, fog.range))
+        light += sky.sun_light * (fog.phase(sun.dot(dir)) * fog.transmittance(point, sun, fog.range) * fog.shafts)
     }
     let lamp = lamp_light(scene, materials, lamps, point, vec3(0.0, 0.0, 0.0), bias, false, rng)
     if lamp {
-        light += lamp.light * (fog.phase(lamp.towards.dot(dir)) * fog.transmittance(point, lamp.towards, lamp.far))
+        light += lamp.light * (fog.phase(lamp.towards.dot(dir)) * fog.transmittance(point, lamp.towards, lamp.far) * fog.shafts)
     }
     // The sky, from a way anywhere round: as likely as any, which is a quarter of a turn's solid angle over.
     let height = 1.0 - 2.0 * rng.next()

@@ -20,6 +20,8 @@ Its optical depth along a ray is exact (`Fog::depth`, with `distance_at` its inv
 ground (an optical depth: 1 is about two thirds). It's never less than `HAZE_LEAST` (0.08), so the air is never quite clear and the sun always has
 faint shafts. Since it's relative to the scene's size it means the same in a hall of 30 metres and a model in centimetres (`Fog::haze`).
 
+**Shafts.** A multiplier on how much of the sun's and the lamps' light is scattered in the air (`Fog::shafts`, 1 as it is; the sky's ambient light isn't scaled), in both renderers, so that shafts and haloes can show in air thin enough not to haze the picture. It multiplies what's there: no air, no shafts.
+
 **glTF.** `KHR_materials_volume` and `KHR_materials_scatter` (which `libs/gltf` reads) describe light *inside a solid mesh*: the path tracer already
 renders those through `Medium`. No ratified glTF extension describes fog in the air or light shafts, so the world's air comes from the setting above.
 A closed mesh with a scattering material and an index of refraction of 1 is already a local fog volume in the path tracer, which is one way to
