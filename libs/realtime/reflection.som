@@ -35,8 +35,9 @@ fn traced_reflection(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::
     let mut rng = Random::new(p.x as u32, p.y as u32, frame + 6001)
     // A half vector, as likely as GGX makes it, and the way it turns the way to the eye to.
     let alpha = (ambient.roughness * ambient.roughness).max(0.0005)
-    let u1 = rng.next()
-    let around = 2.0 * f32::PI * rng.next()
+    let place = noise::pair(vec2(p.x as f32, p.y as f32), frame)
+    let u1 = place.x
+    let around = 2.0 * f32::PI * place.y
     let cos_h = ((1.0 - u1) / (1.0 + (alpha * alpha - 1.0) * u1)).max(0.0).sqrt()
     let sin_h = (1.0 - cos_h * cos_h).max(0.0).sqrt()
     let helper = if n.y.abs() < 0.999 { vec3(0.0, 1.0, 0.0) } else { vec3(1.0, 0.0, 0.0) }

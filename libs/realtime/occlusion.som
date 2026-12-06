@@ -105,11 +105,14 @@ fn traced_occlusion(g: gbuffer::Surface, scene: &ray::Traced, eye: Vec3, lift: f
     let tx = helper.cross(shading).normalized
     let ty = shading.cross(tx)
     let origin = g.position + normal * (lift + 0.0005 * away.length)
-    let mut rng = Random::new(p.x as u32, p.y as u32, frame)
+    // The first ray's place in its stratum and its turn are the pixel's numbers (fine grain over the pixels, evenly spread over the frames), and each ray after a
+    // golden step on: a spiral over the hemisphere.
+    let base = noise::pair(vec2(p.x as f32, p.y as f32), frame)
     let mut open: f32 = 0.0
     for i in 0..OCCLUSION_RAYS {
-        let u = (i as f32 + rng.next()) / OCCLUSION_RAYS as f32
-        let around = 2.0 * f32::PI * rng.next()
+        let step = i as f32 * noise::GOLDEN
+        let u = (i as f32 + noise::shifted(base.x, step)) / OCCLUSION_RAYS as f32
+        let around = 2.0 * f32::PI * noise::shifted(base.y, step)
         let r = u.sqrt()
         let dir = tx * (r * around.cos()) + ty * (r * around.sin()) + shading * (1.0 - u).sqrt()
         if dir.dot(normal) > 0.01 && !scene.blocked(ray::Ray::new(origin, dir)) { open += 1.0 }
@@ -283,9 +286,9 @@ fn ground_truth_occlusion(g: gbuffer::Surface, surfaces: &gpu::Image<gbuffer::Su
     // How many pixels `reach` is here: what's near is big on the screen.
     let depth = (-position.z).max(0.0001)
     let pixels = (reach * gpu::Camera::FOCAL * height as f32 * 0.5 / depth).clamp(GTAO_LEAST_PIXELS, GTAO_MOST_PIXELS)
-    let mut rng = Random::new(p.x as u32, p.y as u32, frame)
-    let turn = rng.next()
-    let along = rng.next()
+    let jitter = noise::pair(vec2(p.x as f32, p.y as f32), frame)
+    let turn = jitter.x
+    let along = jitter.y
     let mut seen = 0.0
     for slice in 0..GTAO_SLICES {
         let phi = (slice as f32 + turn) / GTAO_SLICES as f32 * f32::PI
@@ -394,9 +397,9 @@ fn depth_occlusion(points: &gpu::Image<Point>, camera: gpu::Camera, reach: f32, 
     let n = in_view(camera, point_facing(here)).normalized
     let depth = (-position.z).max(0.0001)
     let pixels = (reach * gpu::Camera::FOCAL * height as f32 * 0.5 / depth).clamp(GTAO_LEAST_PIXELS, GTAO_MOST_PIXELS)
-    let mut rng = Random::new(at.x as u32, at.y as u32, frame)
-    let turn = rng.next()
-    let along = rng.next()
+    let jitter = noise::pair(vec2(at.x as f32, at.y as f32), frame)
+    let turn = jitter.x
+    let along = jitter.y
     let mut seen = 0.0
     for slice in 0..slices {
         let phi = (slice as f32 + turn) / slices as f32 * f32::PI

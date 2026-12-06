@@ -26,8 +26,10 @@ fn traced_bounce(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::Buff
     let tx = helper.cross(shading).normalized
     let ty = shading.cross(tx)
     let mut rng = Random::new(p.x as u32, p.y as u32, frame + 4001)
-    let u = rng.next()
-    let around = 2.0 * f32::PI * rng.next()
+    // Where the first ray goes: the pixel's numbers (fine grain over the pixels, evenly spread over the frames); the path after it is `rng`'s.
+    let place = noise::pair(vec2(p.x as f32, p.y as f32), frame)
+    let u = place.x
+    let around = 2.0 * f32::PI * place.y
     let r = u.sqrt()
     let dir = tx * (r * around.cos()) + ty * (r * around.sin()) + shading * (1.0 - u).sqrt()
     if dir.dot(normal) <= 0.01 { return dark }

@@ -59,8 +59,8 @@ fn picture_light(g: gbuffer::Surface, materials: &gpu::Buffer<scene::Material>, 
     let pixels = (b.x - a.x).abs().max((b.y - a.y).abs())
     let count = ((pixels * 0.5) as i32).clamp(1, steps)
     // Where in its step the first lookup is, differently for each pixel and frame, so the steps aren't seen.
-    let mut rng = Random::new(p.x as u32, p.y as u32, frame + 7001)
-    let jitter = rng.next()
+    let place = noise::pair(vec2(p.x as f32, p.y as f32), frame)
+    let jitter = place.x
     let mut before = 0.0
     let mut found = -1.0
     for i in 0..count {
@@ -93,7 +93,7 @@ fn picture_light(g: gbuffer::Surface, materials: &gpu::Buffer<scene::Material>, 
     // A rough surface blurs it, as far as it went.
     let gone = ((hx - a.x) * (hx - a.x) + (hy - a.y) * (hy - a.y)).sqrt()
     let radius = (ambient.roughness * SCREEN_BLUR_SHARE * gone).min(SCREEN_BLUR)
-    let spin = 2.0 * f32::PI * rng.next()
+    let spin = 2.0 * f32::PI * place.y
     let mut total = vec3(0.0, 0.0, 0.0)
     for t in 0..5 {
         let angle = spin + t as f32 * 2.399963
