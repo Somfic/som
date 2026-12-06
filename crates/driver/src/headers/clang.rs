@@ -1,6 +1,7 @@
 use serde_json::Value;
 use std::path::Path;
 use std::process::Output;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::include_dirs;
 use crate::toolchain::Toolchain;
@@ -46,7 +47,11 @@ pub(super) fn probe(
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("header");
-    let file = std::env::temp_dir().join(format!("som-probe-{}-{stem}.c", std::process::id()));
+    // A name of its own for each probe: threads of one process (the LSP's, the corpus's) probe
+    // the same header at once, and one removing another's file leaves it with no values.
+    static PROBES: AtomicUsize = AtomicUsize::new(0);
+    let n = PROBES.fetch_add(1, Ordering::Relaxed);
+    let file = std::env::temp_dir().join(format!("som-probe-{}-{n}-{stem}.c", std::process::id()));
     let mut text = format!("#include \"{}\"\n", header.display());
     for name in macros {
         text.push_str(&format!("__auto_type {PROBE}{name} = {name};\n"));
