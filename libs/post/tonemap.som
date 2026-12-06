@@ -3,6 +3,7 @@
 
 use som::gpu
 use som::mem
+use som::noise
 use wgpu from "../wgpu"
 
 /// A pixel of `light` as it's shown: multiplied by the exposure (`Exposure::value`) and divided by
@@ -20,21 +21,12 @@ pub fn plain(light: Vec4) -> Color<Translucent> {
     rgba(linear.to_screen(), 1.0)
 }
 
-/// A number from 0 up to 1 for the pixel at `pixel` (in pixels), which looks like noise and has none of the clumps white noise has: interleaved gradient
-/// noise (Jimenez), the same for the same pixel.
-pub fn dither(pixel: Vec2) -> f32 {
-    let f = 0.06711056 * pixel.x + 0.00583715 * pixel.y
-    let g = f - f.floor()
-    let h = 52.9829189 * g
-    h - h.floor()
-}
-
 /// `finish`, for the pixel at `pixel` on the screen: a screen has 256 steps of each colour, so a slow gradient (the haze in a dark street) shows each as a
-/// band; this moves each pixel by up to a step either way (the sum of two `dither`s, so that what's left of it is the same noise all through), so that where
+/// band; this moves each pixel by up to a step either way (the sum of two `noise::gradient`s, so that what's left of it is the same noise all through), so that where
 /// it falls between two steps it's one or the other in about the share it's near them.
 pub fn finish_at(light: Vec4, exposure: &gpu::Buffer<f32>, pixel: Vec2) -> Color<Translucent> {
     let linear = (light.xyz / light.w.max(1.0) * exposure.clamped(0)) as Color<Linear>
     let screen = linear.aces().to_screen() as Vec3
-    let noise = (dither(pixel) + dither(pixel + vec2(47.0, 17.0)) - 1.0) / 255.0
-    rgba((screen + vec3(noise, noise, noise)) as Color, 1.0)
+    let grain = (noise::gradient(pixel) + noise::gradient(pixel + vec2(47.0, 17.0)) - 1.0) / 255.0
+    rgba((screen + vec3(grain, grain, grain)) as Color, 1.0)
 }

@@ -371,40 +371,10 @@ fn a_slice_is_found_from_how_far_it_is_and_the_other_way_round() {
 }
 
 @test
-fn a_sequence_shifted_stays_from_nothing_up_to_one_and_still_covers_it() {
-    for i in 0..32 {
-        let at = Random::halton(i as u32 + 1, 2)
-        let moved = shifted(at, 0.83)
-        assert(moved >= 0.0 && moved < 1.0, "{at} shifted is {moved}")
-    }
-    // Two shifts of the same number differ by the difference of the shifts (round), which is why each froxel has its own.
-    let a = shifted(0.5, 0.25)
-    let b = shifted(0.5, 0.75)
-    assert(near(a, 0.75) && near(b, 0.25), "{a} and {b}")
-}
-
-@test
 fn a_column_behind_something_near_isnt_air_up_to_a_pixel_beyond_it() {
     assert(column_is_open(10.0, 10.0) && column_is_open(100.0, 10.0), "a column that goes as far, or farther, is open")
     assert(column_is_open(9.5, 10.0), "a little short is as far as the froxels can tell")
     assert(!column_is_open(3.0, 10.0), "a column that ends at 3 is not open to a pixel at 10")
-}
-
-@test
-fn the_dither_is_from_nothing_up_to_one_and_averages_a_half() {
-    let mut total: f32 = 0.0
-    let mut different = 0
-    for y in 0..64 {
-        for x in 0..64 {
-            let d = post::dither(vec2(x as f32, y as f32))
-            assert(d >= 0.0 && d < 1.0, "{x}, {y} is {d}")
-            total += d
-            if d != post::dither(vec2(x as f32 + 1.0, y as f32)) { different += 1 }
-        }
-    }
-    let mean = total / 4096.0
-    assert(mean > 0.45 && mean < 0.55, "the mean is {mean}")
-    assert(different > 4000, "only {different} of 4096 differ from the pixel beside them")
 }
 
 @test
@@ -425,30 +395,4 @@ fn the_places_picked_along_a_ray_for_a_lamp_stay_on_it_and_crowd_round_the_lamp(
         if (along - 5.0).abs() < 1.5 { near_the_lamp += 1 }
     }
     assert(near_the_lamp > 50, "only {near_the_lamp} of 100 are within a metre and a half of the lamp")
-}
-
-@test
-fn a_pixels_turns_over_the_frames_are_spread_evenly_and_its_neighbours_differ() {
-    for pixel in 0..4 {
-        let x = 10.0 + pixel as f32 * 37.0
-        let y = 5.0 + pixel as f32 * 11.0
-        // 16 frames put four in each quarter, or very nearly: white noise would leave some quarters with one and others with eight.
-        let mut first = 0
-        let mut second = 0
-        let mut third = 0
-        let mut fourth = 0
-        for frame in 0..16 {
-            let t = halo_turn(x, y, frame as u32)
-            assert(t >= 0.0 && t < 1.0, "{t} at frame {frame}")
-            if t < 0.25 { first += 1 } else if t < 0.5 { second += 1 } else if t < 0.75 { third += 1 } else { fourth += 1 }
-        }
-        let least = first.min(second).min(third).min(fourth)
-        let most = first.max(second).max(third).max(fourth)
-        assert(least >= 3 && most <= 5, "the quarters have {first}, {second}, {third} and {fourth}")
-    }
-    let mut different = 0
-    for x in 0..64 {
-        if halo_turn(x as f32, 3.0, 5) != halo_turn(x as f32 + 1.0, 3.0, 5) { different += 1 }
-    }
-    assert(different > 60, "only {different} of 64 pixels differ from the one beside")
 }

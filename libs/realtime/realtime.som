@@ -37,6 +37,7 @@
 use som::gpu
 use som::gpu::ray
 use som::mem
+use som::noise
 use wgpu from "../wgpu"
 use scene from "../scene"
 use gbuffer from "../gbuffer"

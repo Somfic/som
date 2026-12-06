@@ -39,12 +39,6 @@ fn lamp_halos(fog: &scene::Fog, lights: &gpu::Buffer<Caster>, count: u32, sun: u
     light
 }
 
-/// The number from 0 up to 1 that pixel (`x`, `y`) takes `seen_halos`' places by in frame `counter`: from pixel to pixel a pattern of fine noise with no clumps
-/// (interleaved gradient noise, `post::dither`), and from frame to frame the same pixel's number moves on by the golden ratio, which spreads the frames
-/// as evenly as numbers go. So a still camera's frames, averaged, find the share of the halo the shadows leave in a few frames and not in many, and a
-/// moving camera's pixels, side by side, are as unlike as they can be, which the eye takes for finer grain.
-mod fn halo_turn(x: f32, y: f32, counter: u32) -> f32 = shifted(post::dither(vec2(x, y)), (counter % 1024) as f32 * 0.618034);
-
 /// A place on the ray from `eye` along `dir` for `distance`, picked as likely as the light of `lamp` is there (equiangular sampling: its inverse-square light
 /// along the ray, which is what `lamp_halo` adds up), by `u`, 0 up to 1, and short of the surface the ray ends at by `lift`. The light that gets to the lamp from
 /// the places picked, averaged, is the share of the halo the shadows leave, and it is the same weight at each place, so only what is in the way adds noise.
@@ -76,7 +70,7 @@ fn seen_halos(fog: &scene::Fog, lights: &gpu::Buffer<Caster>, lighting: &Lightin
         if lighting.mode != SHADOWS_OFF {
             // Not worth a lookup, and not worth showing: left out, not left unshaded, which a lamp behind a wall would show.
             if halo.r + halo.g + halo.b <= floor { continue }
-            let point = halo_sample(fog, lamp, eye, dir, distance, lift, shifted(u, i as f32 * 0.618034))
+            let point = halo_sample(fog, lamp, eye, dir, distance, lift, noise::shifted(u, i as f32 * noise::GOLDEN))
             halo = halo * (if caster.layer >= 0 { lamp_seen(lighting, scene, caster, point) } else { lamp_by_trace(scene, caster, point) })
         }
         light += halo
@@ -169,12 +163,6 @@ mod fn froxel_direction(camera: gpu::Camera, x: f32, y: f32, width: i32, height:
 @const AIR_BLEND_MOVING: f32 = 0.25
 @const AIR_BLEND_LIT_ANEW: f32 = 0.6
 
-/// `sequence` moved on by `shift` and round again to stay from 0 up to 1: a sequence that covers 0 to 1 evenly, started somewhere else.
-mod fn shifted(sequence: f32, shift: f32) -> f32 {
-    let at = sequence + shift
-    at - at.floor()
-}
-
 /// Makes `image` the grid's size if it isn't, what was in it gone, and says whether it had to be.
 fn fit_grid(gpu: &mut wgpu::Gpu, image: &mut gpu::Image<Vec4>, width: usize, rows: usize) -> bool {
     if image.width == width && image.height == rows { return false }
@@ -219,9 +207,9 @@ fn inject_froxel(p: Vec2i, width: i32, height: i32, depth: i32, across: f32, dow
     // Somewhere else in the froxel each frame (`sequence`, which covers a froxel evenly, shifted by a number of the froxel's own so that no two take the same
     // place), and `settled` averages them: the shadows and the lamps are sampled at a point, which only the average of many is the froxel's.
     let mut rng = Random::new(p.x as u32, p.y as u32)
-    let across_it = shifted(sequence.x, rng.next())
-    let down_it = shifted(sequence.y, rng.next())
-    let along_it = shifted(sequence.z, rng.next())
+    let across_it = noise::shifted(sequence.x, rng.next())
+    let down_it = noise::shifted(sequence.y, rng.next())
+    let along_it = noise::shifted(sequence.z, rng.next())
     let dir = froxel_direction(camera, p.x as f32 + across_it - 0.5, y as f32 + down_it - 0.5, width, height, across, down)
     let start = slice_start(z, depth, near, far)
     let end = slice_start(z + 1, depth, near, far)
@@ -472,7 +460,7 @@ impl pipeline::Pass<Frame> for FroxelFog {
                 let air = air_at(&*integrated, &*surfaces, camera.eye, width, height, depth, across, down, near, far, u, v, distance)
                 // The lamps' haloes, exact at the pixel and shaded; a halo that is less than a three-hundredth of the pixel's own light isn't worth a lookup.
                 let floor = (was.x + was.y + was.z) * 0.003 + 0.0001
-                let turn = halo_turn(p.x as f32, p.y as f32, counter)
+                let turn = noise::per_frame(vec2(p.x as f32, p.y as f32), counter)
                 let halos = seen_halos(&sky.fog, &*lights, &lighting, &rays.scene, camera.eye, dir, distance, clock, floor, turn)
                 vec4(was.x * air.w + air.x + halos.r, was.y * air.w + air.y + halos.g, was.z * air.w + air.z + halos.b, was.w)
             })

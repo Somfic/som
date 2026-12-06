@@ -36,35 +36,6 @@ pub struct Fog {
 
 impl Copy for Fog {}
 
-/// A number from 0 up to 1 for the whole-number place (`x`, `y`, `z`): the same every time, and nothing like the places beside it.
-fn lattice(x: i32, y: i32, z: i32) -> f32 {
-    let mut random = Random::new(x as u32, y as u32, z as u32)
-    random.next()
-}
-
-/// Smooth noise at `p`, from 0 up to 1 and 0.5 on average: the numbers at the whole-number places round it, eased between (trilinear, with the ease of a
-/// smoothstep so that it has no creases).
-pub fn value_noise(p: Vec3) -> f32 {
-    let x0 = p.x.floor()
-    let y0 = p.y.floor()
-    let z0 = p.z.floor()
-    let tx = p.x - x0
-    let ty = p.y - y0
-    let tz = p.z - z0
-    let fx = tx * tx * (3.0 - 2.0 * tx)
-    let fy = ty * ty * (3.0 - 2.0 * ty)
-    let fz = tz * tz * (3.0 - 2.0 * tz)
-    let ix = x0 as i32
-    let iy = y0 as i32
-    let iz = z0 as i32
-    let a = lattice(ix, iy, iz) + (lattice(ix + 1, iy, iz) - lattice(ix, iy, iz)) * fx
-    let b = lattice(ix, iy + 1, iz) + (lattice(ix + 1, iy + 1, iz) - lattice(ix, iy + 1, iz)) * fx
-    let c = lattice(ix, iy, iz + 1) + (lattice(ix + 1, iy, iz + 1) - lattice(ix, iy, iz + 1)) * fx
-    let d = lattice(ix, iy + 1, iz + 1) + (lattice(ix + 1, iy + 1, iz + 1) - lattice(ix, iy + 1, iz + 1)) * fx
-    let low = a + (b - a) * fy
-    let high = c + (d - c) * fy
-    low + (high - low) * fz
-}
 
 impl Fog {
     /// No air to speak of.
@@ -119,7 +90,7 @@ impl Fog {
         if .breakup <= 0.0 { return 1.0 }
         let size = (.range * 0.04).max(0.00001)
         let q = (point - vec3(1.0, 0.0, 0.4) * (time * size * 0.05)) / size
-        let n = value_noise(q) * 0.6 + value_noise(q * 2.03 + vec3(17.0, 3.0, 9.0)) * 0.3 + value_noise(q * 4.11 + vec3(5.0, 23.0, 11.0)) * 0.1
+        let n = noise::value(q) * 0.6 + noise::value(q * 2.03 + vec3(17.0, 3.0, 9.0)) * 0.3 + noise::value(q * 4.11 + vec3(5.0, 23.0, 11.0)) * 0.1
         (1.0 + .breakup * (n - 0.5) * 4.0).max(0.0)
     }
 

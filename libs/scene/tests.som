@@ -259,22 +259,6 @@ fn the_air_is_never_thinner_than_the_faintest_haze() {
 }
 
 @test
-fn the_noise_is_from_nothing_up_to_one_smooth_and_the_same_each_time() {
-    let mut total: f32 = 0.0
-    for i in 0..1000 {
-        let p = vec3(i as f32 * 0.37 - 150.0, i as f32 * 0.113, 40.0 - i as f32 * 0.21)
-        let n = value_noise(p)
-        assert(n >= 0.0 && n <= 1.0, "{n} at {i}")
-        assert(n == value_noise(p), "not the same twice")
-        let near = value_noise(p + vec3(0.001, 0.001, 0.001))
-        assert((n - near).abs() < 0.01, "{n} and {near} a hair apart")
-        total += n
-    }
-    let mean = total / 1000.0
-    assert(mean > 0.4 && mean < 0.6, "the mean is {mean}")
-}
-
-@test
 fn air_that_breaks_up_is_as_thick_as_it_was_on_average_and_never_less_than_nothing() {
     let mut fog = Fog::haze(0.5, vec3(0.0, 0.0, 0.0), vec3(100.0, 40.0, 100.0))
     assert(fog.breakup_at(vec3(3.0, 4.0, 5.0), 7.0) == 1.0, "no breakup is no change")
