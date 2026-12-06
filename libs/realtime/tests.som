@@ -406,3 +406,23 @@ fn the_dither_is_from_nothing_up_to_one_and_averages_a_half() {
     assert(mean > 0.45 && mean < 0.55, "the mean is {mean}")
     assert(different > 4000, "only {different} of 4096 differ from the pixel beside them")
 }
+
+@test
+fn the_places_picked_along_a_ray_for_a_lamp_stay_on_it_and_crowd_round_the_lamp() {
+    let fog = scene::Fog::haze(0.5, vec3(-10.0, 0.0, -10.0), vec3(10.0, 10.0, 10.0))
+    let lamp = scene::Light::point(vec3(0.5, 3.0, -5.0), linear(1.0, 1.0, 1.0), 1.0, 0.0)
+    let eye = vec3(0.0, 3.0, 0.0)
+    let dir = vec3(0.0, 0.0, -1.0)
+    let mut last: f32 = -1.0
+    let mut near_the_lamp = 0
+    for i in 0..100 {
+        let u = (i as f32 + 0.5) / 100.0
+        let at = halo_sample(&fog, lamp, eye, dir, 8.0, 0.1, u)
+        let along = -at.z
+        assert(along >= 0.0 && along <= 7.9 + 0.0001, "{along} is off the ray")
+        assert(along >= last, "{along} comes after {last}")
+        last = along
+        if (along - 5.0).abs() < 1.5 { near_the_lamp += 1 }
+    }
+    assert(near_the_lamp > 50, "only {near_the_lamp} of 100 are within a metre and a half of the lamp")
+}

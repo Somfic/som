@@ -39,11 +39,26 @@ fn lamp_halos(fog: &scene::Fog, lights: &gpu::Buffer<Caster>, count: u32, sun: u
     light
 }
 
-/// The haloes of the lamps (`lamp_halos`) as the world's shadows have them: each lamp's halo, as if nothing were in its way, as much as of its light gets to the
-/// place on the ray nearest the lamp (short of a surface the ray ends at, by `lift`): by its shadow map or by a ray as `lighting` has it for the lamps that have a
-/// shadow, and by a ray for the others (a lamp behind a wall has no halo in front of it, shadow or not). A halo that isn't worth a lookup (less than `floor`, what
-/// the picture has to be seen against) is left out. Nothing is shaded where shadows are off.
-fn seen_halos(fog: &scene::Fog, lights: &gpu::Buffer<Caster>, lighting: &Lighting, scene: &ray::Traced, eye: Vec3, dir: Vec3, distance: f32, clock: f32, floor: f32) -> Color<Linear> {
+/// A place on the ray from `eye` along `dir` for `distance`, picked as likely as the light of `lamp` is there (equiangular sampling: its inverse-square light
+/// along the ray, which is what `lamp_halo` adds up), by `u`, 0 up to 1, and short of the surface the ray ends at by `lift`. The light that gets to the lamp from
+/// the places picked, averaged, is the share of the halo the shadows leave, and it is the same weight at each place, so only what is in the way adds noise.
+mod fn halo_sample(fog: &scene::Fog, lamp: scene::Light, eye: Vec3, dir: Vec3, distance: f32, lift: f32, u: f32) -> Vec3 {
+    let to = lamp.position - eye
+    let into = to.dot(dir)
+    let nearest = to - dir * into
+    let softened = (nearest.dot(nearest) + (fog.range * 0.002) * (fog.range * 0.002)).sqrt()
+    let low = ((0.0 - into) / softened).atan()
+    let high = ((distance - into) / softened).atan()
+    let at = into + softened * (low + (high - low) * u).tan()
+    eye + dir * at.clamp(0.0, (distance - lift).max(0.0))
+}
+
+/// The haloes of the lamps (`lamp_halos`) as the world's shadows have them: each lamp's halo, as if nothing were in its way, as much as of its light gets to a
+/// place picked along the ray (`halo_sample`) by `u`, a number from 0 up to 1 that the frames take turns at (each lamp has its own from it), so that the
+/// shadows take their share of the halo, over the frames, and the edge of one isn't an edge but a slope. The place is looked up by the lamp's shadow map or by a
+/// ray as `lighting` has it for the lamps that have a shadow, and by a ray for the others (a lamp behind a wall has no halo in front of it, shadow or not). A halo
+/// that isn't worth a lookup (less than `floor`, what the picture has to be seen against) is left out. Nothing is shaded where shadows are off.
+fn seen_halos(fog: &scene::Fog, lights: &gpu::Buffer<Caster>, lighting: &Lighting, scene: &ray::Traced, eye: Vec3, dir: Vec3, distance: f32, clock: f32, floor: f32, u: f32) -> Color<Linear> {
     let mut light = linear(0.0, 0.0, 0.0)
     let lift = fog.range * 0.002
     for i in 0..lighting.count {
@@ -55,8 +70,7 @@ fn seen_halos(fog: &scene::Fog, lights: &gpu::Buffer<Caster>, lighting: &Lightin
         if lighting.mode != SHADOWS_OFF {
             // Not worth a lookup, and not worth showing: left out, not left unshaded, which a lamp behind a wall would show.
             if halo.r + halo.g + halo.b <= floor { continue }
-            let into = (lamp.position - eye).dot(dir)
-            let point = eye + dir * into.clamp(0.0, (distance - lift).max(0.0))
+            let point = halo_sample(fog, lamp, eye, dir, distance, lift, shifted(u, i as f32 * 0.618034))
             halo = halo * (if caster.layer >= 0 { lamp_seen(lighting, scene, caster, point) } else { lamp_by_trace(scene, caster, point) })
         }
         light += halo
@@ -406,6 +420,7 @@ impl pipeline::Pass<Frame> for FroxelFog {
         let last_camera = frame.last_camera
         self.clock += frame.seconds
         let clock = self.clock
+        let counter = frame.counter
         let step = frame.counter % 32 + 1
         let sequence = vec3(Random::halton(step, 2), Random::halton(step, 3), Random::halton(step, 5))
         frame.ready_to_trace(gpu)
@@ -451,7 +466,9 @@ impl pipeline::Pass<Frame> for FroxelFog {
                 let air = air_at(&*integrated, &*surfaces, camera.eye, width, height, depth, across, down, near, far, u, v, distance)
                 // The lamps' haloes, exact at the pixel and shaded; a halo that is less than a three-hundredth of the pixel's own light isn't worth a lookup.
                 let floor = (was.x + was.y + was.z) * 0.003 + 0.0001
-                let halos = seen_halos(&sky.fog, &*lights, &lighting, &rays.scene, camera.eye, dir, distance, clock, floor)
+                let mut rng = Random::new(p.x as u32, p.y as u32, counter)
+                let turn = rng.next()
+                let halos = seen_halos(&sky.fog, &*lights, &lighting, &rays.scene, camera.eye, dir, distance, clock, floor, turn)
                 vec4(was.x * air.w + air.x + halos.r, was.y * air.w + air.y + halos.g, was.z * air.w + air.z + halos.b, was.w)
             })
         }
