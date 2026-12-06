@@ -1,10 +1,11 @@
 // expect: exit 0
 
-/// `libs/obj` reads a model's points and faces: a triangle, a square made two triangles, corners
+/// `libs/model/obj` reads a model's points and faces: a triangle, a square made two triangles, corners
 /// written `p/t/n` and `p//n` and counted back from the end, numbers in each way OBJ writes
 /// them; each `o` and `g` a part with only the points it uses; and lines it doesn't use read
 /// past.
-use obj from "../../../libs/obj"
+use model from "../../../libs/model"
+use model::obj
 
 fn main() -> i32 {
     let text = string::from("# a comment\nmtllib scene.mtl\nv 0 0 0\nv 1.5 0 0\nv 0 -2.5e1 0\nv +1 1 .5\no first\nusemtl stone\nvt 0 0\nvn 0 0 1\nf 1 2 3\ng second\nf 1/1/1 2//1 4/1 -2\n\r\ng empty\n")

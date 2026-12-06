@@ -15,15 +15,15 @@
 //! the `Kd`, with a `map_d` picture as a mask; a `map_bump` (or `bump`) of heights or a `norm` (or
 //! `map_Kn`) normal map bends the normal each pixel gets. A glTF's are its base colour, metal and
 //! roughness, normal, occlusion and emissive pictures and factors, and the extensions
-//! (`KHR_materials_*`, `KHR_texture_transform`) that `libs/gltf` reads: each as `Skin` for what a
+//! (`KHR_materials_*`, `KHR_texture_transform`) that `libs/model/gltf` reads: each as `Skin` for what a
 //! rasteriser draws with, and `Material` for what a ray that finds the part sees.
 
 use som::gpu
 use som::gpu::ray
 use som::noise
 use wgpu
-use obj
-use gltf
+use model::obj
+use model::gltf
 use image
 use rndr::pbr
 

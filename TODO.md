@@ -770,7 +770,7 @@ they may come from that.
 - [ ] **`string::from(*s)` where `s: &string` picks `from(cstr)`** and says "C can't take a `string`".
   `Share::share(s)` is how a borrowed string is copied, which isn't written anywhere near.
 
-### Found writing libs/gltf (2026-12-05, by a subagent)
+### Found writing libs/model/gltf (2026-12-05, by a subagent)
 
 - [x] **Compiler panic: an array literal passed as a slice inside an expression-bodied function.**
   `crates/compiler/6-lower/src/stmt.rs:232`, "declared inside a scope". `som check` doesn't see it;

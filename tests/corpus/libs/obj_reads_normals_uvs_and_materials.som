@@ -1,10 +1,11 @@
 // expect: exit 0
 
-/// `libs/obj` gives each vertex the normal and texture coordinate its corner names: a corner
+/// `libs/model/obj` gives each vertex the normal and texture coordinate its corner names: a corner
 /// seen with the same point, coordinate and normal is one vertex, with another normal a second;
 /// a part whose corners name none has none, and one where only some do has zeros for the rest.
 /// A `usemtl` starts a part, and stays in force across `o` and `g`; `mtllib` names the library.
-use obj from "../../../libs/obj"
+use model from "../../../libs/model"
+use model::obj
 
 fn main() -> i32 {
     let text = string::from("mtllib scene.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nvt 0 0 0\nvt 1 0 0\nvt 0 1 0\nvn 0 0 1\nvn 0 0 -1\ng wall\nusemtl brick\nf 1/1/1 2/2/1 3/3/1\nf 2/2/1 4/3/2 3/3/1\nusemtl glass\nf 1 2 3\ng floor\nf 1//1 2 3//2\ng same\nf 1 2 3\n")

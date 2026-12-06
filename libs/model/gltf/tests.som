@@ -1,4 +1,4 @@
-// `som test libs/gltf` runs these. Models are made here, as glb files built byte by byte from JSON
+// `som test libs/model` runs these. Models are made here, as glb files built byte by byte from JSON
 // written with `'` for `"` (which `quoted` turns back) and the `{{` and `}}` text has to double.
 
 use som::c
@@ -2016,7 +2016,7 @@ fn loads_every_pbr_test_model_if_the_folder_is_there() {
     assert(with_layers > 10, "the models have material extensions: {with_layers}")
 }
 
-/// The Khronos light models, which `libs/gltf/download.sh <folder>` fetches.
+/// The Khronos light models, which `libs/model/gltf/download.sh <folder>` fetches.
 fn light_test_models() -> [string; 2] = ["LightsPunctualLamp", "DirectionalLight"]
 
 @test

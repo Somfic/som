@@ -1,9 +1,10 @@
 // expect: exit 0
 
-/// `libs/obj` reads a `.mtl` file's materials: each `newmtl` starts one, with its diffuse
+/// `libs/model/obj` reads a `.mtl` file's materials: each `newmtl` starts one, with its diffuse
 /// colour and the pictures it names (slashes for backslashes); what it doesn't say stays as
 /// it was, and everything else is read past.
-use obj from "../../../libs/obj"
+use model from "../../../libs/model"
+use model::obj
 
 fn main() -> i32 {
     let text = string::from("# a library\nnewmtl leaf\n\tNs 10.0000\n\tKd 0.5 0.25 1\n\tmap_Kd textures\\leaf_diff.png\n\tmap_d textures\\leaf_mask.png\n\tmap_bump textures\\leaf_bump.png\nnewmtl plain\n\tKd 1 1 1\n\tbump bumps.png\nnewmtl bare\n")

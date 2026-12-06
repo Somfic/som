@@ -5,7 +5,7 @@
 //! triangles as indices, a texture's picture, each mesh placed in the world, and each light.
 //!
 //! ```
-//! use gltf from "../../libs/gltf"
+//! use model::gltf
 //! let model = gltf::Gltf::load("helmet.glb")?
 //! let scene = model.default_scene() else fail "the file has no scene"
 //! let placed = model.instances(scene)?
@@ -70,8 +70,8 @@
 use som::c
 use som::mem
 use som::io
-use json from "../json"
-use image from "../image"
+use json
+use image
 
 /// The extensions a file can list in `extensionsRequired` and still be read.
 @const SUPPORTED_EXTENSIONS: [string; 15] = [

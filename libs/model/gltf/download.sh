@@ -2,7 +2,7 @@
 # Fetches a few Khronos sample models into a folder (default `models`), to try the reader on real
 # files by hand: they aren't part of the tests, which build their own, and shouldn't be committed.
 #
-#   libs/gltf/download.sh /tmp/models
+#   libs/model/gltf/download.sh /tmp/models
 #
 # Then load one, `gltf::Gltf::load("/tmp/models/DamagedHelmet.glb")?`, and print what it has. What
 # it should give: Box 12 triangles, Duck 4212, DamagedHelmet 15452 (5 images of 2048 x 2048).

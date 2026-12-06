@@ -4,7 +4,7 @@
 //! smoothing groups (`s`), lines and curves are read past, for every normal is a `vn` already.
 //!
 //! ```
-//! use obj from "../../libs/obj"
+//! use model::obj
 //! let model = obj::Model::read("sponza.obj")?
 //! for part in &model.parts { scene.add(ray::Mesh::new(part.positions.as_slice(), part.indices.as_slice())) }
 //! ```

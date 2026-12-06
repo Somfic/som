@@ -21,8 +21,7 @@
 // The libraries the parts use.
 use wgpu from "../wgpu"
 use image from "../image"
-use gltf from "../gltf"
-use obj from "../obj"
+use model from "../model"
 
 // Every part, so that checking the engine checks all of it.
 use rndr::pbr
