@@ -70,6 +70,12 @@ impl RenderScale {
     pub fn share(self) -> f32 = if self == RenderScale::Half { 0.5 } else if self == RenderScale::ThreeQuarters { 0.75 } else { 1.0 };
 }
 
+/// The air's own light (`volume.som`), what the sun and the lamps light in it: shafts in a hall, a halo round a lamp. `scene::Fog` says how thick the air is
+/// (`Frame::sky`), never less than a faint haze. None; the air's light as if nothing were in its way (no shafts, no shadows: the sun's as far as it
+/// reaches, and the lamps' haloes); or a grid of the air in front of the camera, lit where the shadows are (the maps, or rays if that is how shadows
+/// are found), with `Quality` the grid's size.
+pub enum Volumetrics { Off = 0, Fog = 1, Froxel(Quality) = 2 }
+
 /// What shows through the model's glass, the materials that let light through: drawn over the picture, showing what is behind
 /// it (`transmission.som`) in a straight line, from the picture; the same with the way the glass bends light, found by rays, which also see what is
 /// off the screen and behind other glass, and with a `Quality` how much it does of dispersion, the glass bending each colour differently (a
@@ -86,6 +92,7 @@ impl Copy for Gtao {}
 impl Copy for GlobalIllumination {}
 impl Copy for Reflections {}
 impl Copy for Shadows {}
+impl Copy for Volumetrics {}
 impl Copy for DirectLighting {}
 impl Copy for AntiAliasing {}
 impl Copy for RenderScale {}
@@ -98,6 +105,7 @@ pub struct GraphicsSettings {
     pub global_illumination: GlobalIllumination,
     pub reflections: Reflections,
     pub shadows: Shadows,
+    pub volumetrics: Volumetrics,
     pub direct_lighting: DirectLighting,
     pub anti_aliasing: AntiAliasing,
     pub render_scale: RenderScale,
@@ -113,6 +121,7 @@ impl GraphicsSettings {
         global_illumination: GlobalIllumination::Sky,
         reflections: Reflections::Sky(Quality::High),
         shadows: Shadows::Map(Quality::High),
+        volumetrics: Volumetrics::Fog,
         direct_lighting: DirectLighting::Deferred,
         anti_aliasing: AntiAliasing::Temporal,
         render_scale: RenderScale::Full,

@@ -1,0 +1,81 @@
+// The air's own light: what the sun and the lamps light in the fog (`scene::Fog`, which the sky has), so that the sun has shafts in a hall and a lamp a halo at night.
+//
+// Each pixel's ray, from the eye to what it sees (or as far as the air reaches, for the sky), takes some of the light of what's at the end of it and gains
+// the light the air scatters into it along the way: `lit * T + S`. This file is the cheapest way to have `T` and `S`, worked out exactly and nothing
+// looked up: the sun's light and the sky's, as if nothing were in their way, which is as thick as the air is and no darker where something shades it (so
+// no shafts), and a halo round every lamp, the integral of its inverse-square light along the ray in closed form.
+
+/// What the air does to the ray from `eye` along `dir` (a length of 1) for `distance`: in `x`, `y` and `z` the light it scatters into the ray, in `w` how
+/// much of the light at the end of the ray gets through it. The sun's and the sky's light as if nothing were in their way, and a halo for each of the
+/// `count` lights that isn't the sun, `sun` being the sun's place among them.
+fn analytic_air(sky: &scene::Sky, lights: &gpu::Buffer<Caster>, count: u32, sun: u32, scale: f32, eye: Vec3, dir: Vec3, distance: f32) -> Vec4 {
+    let fog = sky.fog
+    let total = fog.depth(eye, dir, distance)
+    if total <= 0.00001 { return vec4(0.0, 0.0, 0.0, 1.0) }
+    let kept = (-total).exp()
+    let taken = 1.0 - kept
+    // The light the air takes from the sun on its way to the middle of the ray, as much as it does for the whole of it.
+    let middle = eye + dir * fog.distance_at(eye, dir, total * 0.5)
+    let to_sun = fog.transmittance(middle, sky.sun, fog.range)
+    let ambient = sky.harmonics.irradiance(vec3(0.0, 1.0, 0.0))
+    let mut light = sky.sun_light * (fog.phase(sky.sun.dot(dir)) * to_sun) + linear(ambient.x, ambient.y, ambient.z) * scale
+    light = light * (taken * fog.albedo)
+    // The lamps' haloes.
+    for i in 0..count {
+        if i == sun { continue }
+        let caster = lights.clamped(i as usize)
+        let lamp = caster.light
+        if lamp.kind == scene::DIRECTIONAL { continue }
+        // Its inverse-square light along the ray: from the nearest the ray comes to it, `across` away, `into` along the ray, to either end.
+        let to = lamp.position - eye
+        let into = to.dot(dir)
+        let nearest = to - dir * into
+        let softened = (nearest.dot(nearest) + (fog.range * 0.002) * (fog.range * 0.002)).sqrt()
+        let along = ((distance - into) / softened).atan() - ((0.0 - into) / softened).atan()
+        let at = eye + dir * into.clamp(0.0, distance)
+        let towards = (lamp.position - at).normalized
+        let mut share = fog.density_at(at.y) * fog.albedo * along / softened * fog.phase(towards.dot(dir)) * lamp.intensity
+        if lamp.range > 0.0 {
+            let ratio = (softened / lamp.range).min(1.0)
+            let window = (1.0 - ratio * ratio * ratio * ratio).max(0.0)
+            share = share * window * window
+        }
+        if lamp.kind == scene::SPOT { share = share * lamp.cone(-towards.dot(lamp.direction)) }
+        light += lamp.color * share
+    }
+    vec4(light.r, light.g, light.b, kept)
+}
+
+/// What the air does to the picture, where it's no more than the analytic air (`analytic_air`): each pixel's light takes its share of what gets
+/// through, and gains what's scattered. Over the picture once it's put together, before the glass is drawn over it.
+mod struct AnalyticFog {
+    kernel: wgpu::Kernel<Vec4>,
+}
+
+impl AnalyticFog {
+    mod fn new() -> AnalyticFog = AnalyticFog { kernel: wgpu::Kernel::empty() };
+}
+
+impl pipeline::Pass<Frame> for AnalyticFog {
+    fn name(&self) -> string = string::from("air: analytic")
+    fn runs(&self, frame: &Frame) -> bool = frame.sky.fog.is_on() && match frame.settings.volumetrics { Volumetrics::Fog => true, _ => false }
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let surfaces = &frame.surfaces
+        let lights = &frame.lights_on_gpu
+        let sky = frame.sky
+        let camera = frame.camera
+        let count = frame.lights.len as u32
+        let sun = frame.sun
+        let scale = frame.ambient
+        let across = frame.picture.width as f32
+        let down = frame.picture.height as f32
+        self.kernel.update(gpu, &mut frame.picture, (p, was) => {
+            let g = surfaces.get(p)
+            let dir = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
+            let distance = if g.part == 0 { sky.fog.range } else { (g.position - camera.eye).length }
+            let air = analytic_air(&sky, &*lights, count, sun, scale, camera.eye, dir, distance)
+            vec4(was.x * air.w + air.x, was.y * air.w + air.y, was.z * air.w + air.z, was.w)
+        })
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}

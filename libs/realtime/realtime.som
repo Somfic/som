@@ -241,6 +241,8 @@ impl Frame {
         passes.add(ShadowPicture::new(gpu))
         gpu.set_owner(string::from("pass: Combine"))
         passes.add(Combine::new())
+        gpu.set_owner(string::from("pass: AnalyticFog"))
+        passes.add(AnalyticFog::new())
         gpu.set_owner(string::from("pass: Transmission"))
         passes.add(Transmission::new(gpu))
         gpu.set_owner(string::from("pass: TemporalAntialias"))
