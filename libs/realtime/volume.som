@@ -116,12 +116,13 @@ fn lamp_seen(lighting: &Lighting, scene: &ray::Traced, caster: Caster, point: Ve
 /// The froxel at `p` (the grid's columns side by side, `height` rows of each slice, a slice under another): the light the air scatters there for each
 /// unit of length in `x`, `y` and `z`, and in `w` how much light it takes for each (`sigma`). The sun's and the lamps' as far as they get, the
 /// air's own ambient light from the probes where there are some (and the sky's where there are not).
-fn inject_froxel(p: Vec2i, width: i32, height: i32, depth: i32, near: f32, far: f32, camera: gpu::Camera, sky: &scene::Sky, lighting: &Lighting, lights: &gpu::Buffer<Caster>, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, probe_depth: &gpu::Image<Vec4>, grid: Grid, scale: f32, probes: bool) -> Vec4 {
+fn inject_froxel(p: Vec2i, width: i32, height: i32, depth: i32, across: f32, down: f32, near: f32, far: f32, camera: gpu::Camera, sky: &scene::Sky, lighting: &Lighting, lights: &gpu::Buffer<Caster>, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, probe_depth: &gpu::Image<Vec4>, grid: Grid, scale: f32, probes: bool) -> Vec4 {
     let rows = height.max(1)
     if rows == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let y = p.y % rows
     let z = p.y / rows
-    let dir = camera.pixel_direction(p.x as f32, y as f32, width as f32, height as f32)
+    // Through the middle of the froxel, by the picture's own size (its aspect, not the grid's): that's where `sample_froxels` reads it.
+    let dir = camera.pixel_direction((p.x as f32 + 0.5) / width as f32 * across - 0.5, (y as f32 + 0.5) / height as f32 * down - 0.5, across, down)
     let start = slice_start(z, depth, near, far)
     let end = slice_start(z + 1, depth, near, far)
     let point = camera.eye + dir * ((start + end) * 0.5)
@@ -236,6 +237,8 @@ impl pipeline::Pass<Frame> for FroxelFog {
         let sky = frame.sky
         let camera = frame.camera
         let scale = frame.ambient
+        let across = frame.picture.width as f32
+        let down = frame.picture.height as f32
         let probes = frame.wants_world_probes()
         let grid = frame.grid
         {
@@ -243,7 +246,7 @@ impl pipeline::Pass<Frame> for FroxelFog {
             let rays = &frame.rays
             let irradiance = &frame.cache.irradiance
             let probe_depth = &frame.cache.depth
-            self.inject.fill(gpu, &mut self.scattered, (p) => inject_froxel(p, width, height, depth, near, far, camera, &sky, &lighting, &*lights, &rays.scene, &*irradiance, &*probe_depth, grid, scale, probes))
+            self.inject.fill(gpu, &mut self.scattered, (p) => inject_froxel(p, width, height, depth, across, down, near, far, camera, &sky, &lighting, &*lights, &rays.scene, &*irradiance, &*probe_depth, grid, scale, probes))
         }
         {
             let scattered = &self.scattered
@@ -252,8 +255,6 @@ impl pipeline::Pass<Frame> for FroxelFog {
         {
             let surfaces = &frame.surfaces
             let integrated = &self.integrated
-            let across = frame.picture.width as f32
-            let down = frame.picture.height as f32
             self.apply.update(gpu, &mut frame.picture, (p, was) => {
                 let g = surfaces.get(p)
                 let dir = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
