@@ -340,6 +340,8 @@ pub struct Gpu {
     /// Pixels to a point: 2 on most high density screens. The window's size, the mouse's
     /// and the `Painter`'s are in points.
     pub scale: f32,
+    /// How much of a point's size `fit_points` makes an item of, 1 for the whole: a view drawn at 0.5 is a quarter of the work, stretched by what shows it.
+    pub render_scale: f32,
     /// The part of the window `fullscreen` draws over and `fit` sizes to, in pixels from its top
     /// left, if not all of it (`area_width` 0): a game's view in an editor's panel. `draw_in`.
     area_x: i32,
@@ -805,6 +807,7 @@ impl Gpu {
             width: 0,
             height: 0,
             scale: 1.0,
+            render_scale: 1.0,
             area_x: 0,
             area_y: 0,
             area_width: 0,
@@ -2024,11 +2027,11 @@ impl Gpu {
     }
 
     /// Like `fit`, an item for each point rather than each pixel: fewer on a screen with more
-    /// pixels to a point, for an image costly to work out.
+    /// pixels to a point, for an image costly to work out, and `render_scale` of that.
     pub fn fit_points<T>(&mut self, image: &mut gpu::Image<T>) -> bool {
         let (_, _, w, h) = self.area();
-        let width = (w as f32 / self.scale).max(1.0) as usize;
-        let height = (h as f32 / self.scale).max(1.0) as usize;
+        let width = (w as f32 / self.scale * self.render_scale).max(1.0) as usize;
+        let height = (h as f32 / self.scale * self.render_scale).max(1.0) as usize;
         self.fit_to(image, width, height)
     }
 

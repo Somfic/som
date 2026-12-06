@@ -451,7 +451,11 @@ fn reflection_place(n: i32) -> i32 = if n == 3 { 1 } else if n == 1 { 2 } else i
 fn reflection_number(place: i32) -> i32 = if place == 1 { 3 } else if place == 2 { 1 } else if place == 3 { 2 } else { 0 }
 fn shadows_of(n: i32, map: realtime::Quality) -> realtime::Shadows = if n == 1 { realtime::Shadows::RayTraced } else if n == 2 { realtime::Shadows::Off } else { realtime::Shadows::Map(map) }
 fn direct_lighting_of(n: i32) -> realtime::DirectLighting = if n == 1 { realtime::DirectLighting::Forward } else { realtime::DirectLighting::Deferred }
-fn anti_aliasing_of(n: i32) -> realtime::AntiAliasing = if n == 1 { realtime::AntiAliasing::Off } else { realtime::AntiAliasing::Temporal }
+fn anti_aliasing_of(n: i32) -> realtime::AntiAliasing = if n == 1 { realtime::AntiAliasing::Off } else if n == 2 { realtime::AntiAliasing::Fxaa } else { realtime::AntiAliasing::Temporal }
+/// Its list has FXAA second, after Temporal.
+fn aa_place(n: i32) -> i32 = if n == 2 { 1 } else if n == 1 { 2 } else { 0 }
+fn aa_number(place: i32) -> i32 = if place == 1 { 2 } else if place == 2 { 1 } else { 0 }
+fn render_scale_of(n: i32) -> realtime::RenderScale = if n == 1 { realtime::RenderScale::ThreeQuarters } else if n == 2 { realtime::RenderScale::Half } else { realtime::RenderScale::Full }
 fn glass_of(n: i32) -> realtime::Glass = if n == 1 { realtime::Glass::Off } else { realtime::Glass::ScreenSpace }
 fn quality_of(n: i32) -> realtime::Quality = if n == 1 { realtime::Quality::Medium } else if n == 2 { realtime::Quality::High } else { realtime::Quality::Low }
 
@@ -771,8 +775,10 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
 
         let direct_names: [cstr; 2] = ["Deferred", "Forward"]
         s.direct_lighting = direct_lighting_of(choose(ctx, "Direct lighting", &direct_names, s.direct_lighting as i32))
-        let aa_names: [cstr; 2] = ["Temporal", "Off"]
-        s.anti_aliasing = anti_aliasing_of(choose(ctx, "Anti-aliasing", &aa_names, s.anti_aliasing as i32))
+        let aa_names: [cstr; 3] = ["Temporal", "FXAA", "Off"]
+        s.anti_aliasing = anti_aliasing_of(aa_number(choose(ctx, "Anti-aliasing", &aa_names, aa_place(s.anti_aliasing as i32))))
+        let scale_names: [cstr; 3] = ["100%", "75%", "50%"]
+        s.render_scale = render_scale_of(choose(ctx, "Resolution", &scale_names, s.render_scale as i32))
         let glass_names: [cstr; 2] = ["Screen space", "Off"]
         s.glass = glass_of(choose(ctx, "Glass", &glass_names, s.glass as i32))
         rt.settings = s
@@ -952,7 +958,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS` (`3` screen space), `SOM_REFLECTIONS_QUALITY`, `SOM_SHADOWS` (`1` rays, `2` off), `SOM_SHADOWS_QUALITY`, `SOM_DIRECT`, `SOM_AA` and `SOM_GLASS` (`1` is off) set the graphics settings, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS` (`3` screen space), `SOM_REFLECTIONS_QUALITY`, `SOM_SHADOWS` (`1` rays, `2` off), `SOM_SHADOWS_QUALITY`, `SOM_DIRECT`, `SOM_AA` (`2` is FXAA), `SOM_SCALE` (`1` three quarters, `2` half) and `SOM_GLASS` (`1` is off) set the graphics settings, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
@@ -1035,6 +1041,8 @@ fn main() {
     if direct >= 0 { settings.direct_lighting = direct_lighting_of(direct) }
     let aa = env_number("SOM_AA")
     if aa >= 0 { settings.anti_aliasing = anti_aliasing_of(aa) }
+    let scale = env_number("SOM_SCALE")
+    if scale >= 0 { settings.render_scale = render_scale_of(scale) }
     let glass = env_number("SOM_GLASS")
     if glass >= 0 { settings.glass = glass_of(glass) }
     rt_frame.settings = settings

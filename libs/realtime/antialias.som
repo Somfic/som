@@ -79,3 +79,83 @@ impl pipeline::Pass<Frame> for TemporalAntialias {
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.smooth.time_ms(gpu) + self.publish.time_ms(gpu)
 }
+
+/// How much of the picture's contrast has to be an edge before it's smoothed (FXAA's own numbers): none under `FXAA_LEAST`, and a share of the
+/// brightest round it under which it's too faint to see.
+@const FXAA_LEAST: f32 = 0.0312
+@const FXAA_SHARE: f32 = 0.125
+
+/// How far along an edge it is blurred, in pixels at most, and how much of the direction is kept when the pixels round it are dark (FXAA's).
+@const FXAA_SPAN: f32 = 8.0
+@const FXAA_REDUCE_LEAST: f32 = 0.0078125
+@const FXAA_REDUCE_SHARE: f32 = 0.125
+
+/// The light at `x`, `y` in pixels (the middle of a pixel is a whole number and a half) between the four pixels round it, as a graphics card's
+/// linear filter does, and past the edge the pixel at it.
+mod fn smooth_at(image: &gpu::Image<Vec4>, x: f32, y: f32) -> Vec4 {
+    let left = x - 0.5
+    let top = y - 0.5
+    let ix = left.floor() as i32
+    let iy = top.floor() as i32
+    let fx = left - left.floor()
+    let fy = top - top.floor()
+    let a = image.get(vec2i(ix, iy))
+    let b = image.get(vec2i(ix + 1, iy))
+    let c = image.get(vec2i(ix, iy + 1))
+    let d = image.get(vec2i(ix + 1, iy + 1))
+    let up = a + (b - a) * fx
+    let down = c + (d - c) * fx
+    up + (down - up) * fy
+}
+
+/// How bright `light` is as it's shown: what an eye sees an edge by, which light in amounts a screen can't have is not.
+fn shown_brightness(light: Vec4, exposure: &gpu::Buffer<f32>) -> f32 {
+    let seen = post::finish(light, exposure)
+    seen.r * 0.299 + seen.g * 0.587 + seen.b * 0.114
+}
+
+/// The pixel `p` of `picture` with its edge smoothed (FXAA): where the brightness changes, the pixels along the edge, a few, averaged, the span
+/// blurred only if it stays within the brightness of the pixels round it.
+fn fxaa(picture: &gpu::Image<Vec4>, exposure: &gpu::Buffer<f32>, p: Vec2i) -> Vec4 {
+    let here = picture.get(p)
+    let m = shown_brightness(here, exposure)
+    let nw = shown_brightness(picture.get(vec2i(p.x - 1, p.y - 1)), exposure)
+    let ne = shown_brightness(picture.get(vec2i(p.x + 1, p.y - 1)), exposure)
+    let sw = shown_brightness(picture.get(vec2i(p.x - 1, p.y + 1)), exposure)
+    let se = shown_brightness(picture.get(vec2i(p.x + 1, p.y + 1)), exposure)
+    let least = m.min(nw.min(ne).min(sw.min(se)))
+    let most = m.max(nw.max(ne).max(sw.max(se)))
+    if most - least < FXAA_LEAST.max(most * FXAA_SHARE) { return here }
+    // Along the edge: across the way the brightness changes most.
+    let along = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se))
+    let reduce = ((nw + ne + sw + se) * 0.25 * FXAA_REDUCE_SHARE).max(FXAA_REDUCE_LEAST)
+    let scale = 1.0 / (along.x.abs().min(along.y.abs()) + reduce)
+    let way = vec2((along.x * scale).clamp(-FXAA_SPAN, FXAA_SPAN), (along.y * scale).clamp(-FXAA_SPAN, FXAA_SPAN))
+    let x = p.x as f32 + 0.5
+    let y = p.y as f32 + 0.5
+    let near = (smooth_at(picture, x - way.x / 6.0, y - way.y / 6.0) + smooth_at(picture, x + way.x / 6.0, y + way.y / 6.0)) * 0.5
+    let far = near * 0.5 + (smooth_at(picture, x - way.x * 0.5, y - way.y * 0.5) + smooth_at(picture, x + way.x * 0.5, y + way.y * 0.5)) * 0.25
+    let wide = shown_brightness(far, exposure)
+    let done = if wide < least || wide > most { near } else { far }
+    vec4(done.x, done.y, done.z, here.w)
+}
+
+/// The picture with its edges smoothed by FXAA: one frame's worth of pixels, so it needs nothing from the frame before and works while the camera moves.
+mod struct FxaaAntialias {
+    kernel: wgpu::Kernel<Vec4>,
+}
+
+impl FxaaAntialias {
+    mod fn new() -> FxaaAntialias = FxaaAntialias { kernel: wgpu::Kernel::empty() };
+}
+
+impl pipeline::Pass<Frame> for FxaaAntialias {
+    fn name(&self) -> string = string::from("antialiasing: fxaa")
+    fn runs(&self, frame: &Frame) -> bool = frame.settings.anti_aliasing == AntiAliasing::Fxaa
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let picture = &frame.picture
+        let exposed = &frame.exposure
+        self.kernel.fill(gpu, &mut frame.finished, (p) => fxaa(&*picture, &exposed.value, p))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+}

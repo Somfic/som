@@ -37,7 +37,7 @@ A cheap technique between Sky and Ray traced. It is the usual way to get the roo
 gold trim of Sponza's curtains, the floor in a metal) without a ray a pixel. Where its march finds nothing it
 falls back to Sky, which already has the probe-based room fallback (`ROOM_KEEPS` in `environment.som`).
 
-## 3. Anti-aliasing: a single-frame filter, and a render scale
+## 3. Anti-aliasing: a single-frame filter, and a render scale (done: FXAA and a resolution row; temporal upscaling is not)
 
 - **FXAA or SMAA**: needs no history, so it works while the camera moves, where temporal smears.
 - **Render scale**, with temporal upscaling: the easiest way to buy back frame time for the ray-traced

@@ -210,6 +210,7 @@ impl Frame {
         passes.add(Transmission::new(gpu))
         passes.add(TemporalAntialias::new(gpu))
         passes.add(NoAntialias::new())
+        passes.add(FxaaAntialias::new())
         passes.add(ProbeOverlay::new())
         passes.add(Expose::new(gpu))
         passes.add(Display {})
@@ -258,6 +259,8 @@ impl pipeline::Pass<Frame> for Prepare {
     fn name(&self) -> string = string::from("prepare")
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         frame.counter += 1
+        // Every image the passes fit to the window is that much of it from here on.
+        gpu.render_scale = frame.settings.render_scale.share()
         mem::swap(&mut frame.surfaces, &mut frame.previous)
         gpu.fit_points(&mut frame.surfaces)
         gpu.fit_points(&mut frame.previous)

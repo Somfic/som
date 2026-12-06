@@ -66,7 +66,8 @@ impl pipeline::Pass<Frame> for Display {
         } else if frame.view == SHOW_OCCLUSION {
             gpu.fullscreen((frag) => post::plain(occlusion.sample(frag.uv)))
         } else {
-            gpu.fullscreen((frag) => post::finish(picture.sample(frag.uv), &exposed.value))
+            // Smoothly between the pixels, which are fewer than the window's when the picture is made at less than its size.
+            gpu.fullscreen((frag) => post::finish(smooth_at(&*picture, frag.uv.x * picture.width as f32, frag.uv.y * picture.height as f32), &exposed.value))
         }
     }
 }

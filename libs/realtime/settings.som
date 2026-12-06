@@ -55,9 +55,20 @@ pub fn shadow_filter(shadows: Shadows) -> i32 {
 pub enum DirectLighting { Deferred = 0, Forward = 1 }
 
 /// Each frame blended with the one before's, looking through somewhere else in each pixel while the camera is still
-/// (`antialias.som`); or the picture as it is.
+/// (`antialias.som`); the edges found in the picture and blurred along (FXAA), which needs no frame before, so it works while the camera moves;
+/// or the picture as it is.
 @Eq
-pub enum AntiAliasing { Temporal = 0, Off = 1 }
+pub enum AntiAliasing { Temporal = 0, Off = 1, Fxaa = 2 }
+
+/// How much of the window's size the picture is made at, each way: all of it, three quarters or half (a quarter of the pixels, and the work), stretched to the
+/// window by `Display`, smoothly.
+@Eq
+pub enum RenderScale { Full = 0, ThreeQuarters = 1, Half = 2 }
+
+impl RenderScale {
+    /// The share of the window's size, each way.
+    pub fn share(self) -> f32 = if self == RenderScale::Half { 0.5 } else if self == RenderScale::ThreeQuarters { 0.75 } else { 1.0 };
+}
 
 /// What shows through the model's glass, the materials that let light through: drawn over the picture, showing what is behind
 /// it (`transmission.som`), or not drawn at all, so the picture is what is behind it.
@@ -75,6 +86,7 @@ impl Copy for Reflections {}
 impl Copy for Shadows {}
 impl Copy for DirectLighting {}
 impl Copy for AntiAliasing {}
+impl Copy for RenderScale {}
 impl Copy for Glass {}
 impl Copy for Quality {}
 
@@ -86,6 +98,7 @@ pub struct GraphicsSettings {
     pub shadows: Shadows,
     pub direct_lighting: DirectLighting,
     pub anti_aliasing: AntiAliasing,
+    pub render_scale: RenderScale,
     pub glass: Glass,
 }
 
@@ -100,6 +113,7 @@ impl GraphicsSettings {
         shadows: Shadows::Map(Quality::High),
         direct_lighting: DirectLighting::Deferred,
         anti_aliasing: AntiAliasing::Temporal,
+        render_scale: RenderScale::Full,
         glass: Glass::ScreenSpace,
     };
 }
