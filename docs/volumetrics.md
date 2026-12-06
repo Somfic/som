@@ -61,7 +61,7 @@ or the web, where the froxel's 3D textures and the 16-textures-a-shader limit wo
 
 A setting like the others: **Volumetrics: Off, Fog, Froxel (quality), Ray traced (quality)**; quality is the grid's size, the steps and the temporal blend.
 
-**Glass.** The air is put over the picture before the glass is drawn over it, so a pane has the air between the eye and itself to take (`AirView`, `air_to`): its own light (reflections, highlights) is taken by it as the picture's is, and what is behind the pane has only the part past it, so the part before is taken off what the picture shows there (the pane doesn't let it through) and put on once.
+**Glass.** The air is put over the picture before the glass is drawn over it, so a pane has the air between the eye and itself to take (in closed form, `analytic_air`, whichever tier ran: the glass shader has no room to bind the grid, and a pane is near): its own light (reflections, highlights) is taken by it as the picture's is, and what is behind the pane has only the part past it, so the part before is taken off what the picture shows there (the pane doesn't let it through) and put on once.
 
 Things to settle: sky pixels use the atmosphere's own haze; only the 24 brightest lamps have shadow maps, so the rest get unshadowed halos (in the froxel tier every lamp has its halo, shadowed or not).
 

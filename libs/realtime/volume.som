@@ -42,7 +42,7 @@ fn lamp_halos(fog: &scene::Fog, lights: &gpu::Buffer<Caster>, count: u32, sun: u
 /// What the air does to the ray from `eye` along `dir` (a length of 1) for `distance`: in `x`, `y` and `z` the light it scatters into the ray, in `w` how
 /// much of the light at the end of the ray gets through it. The sun's and the sky's light as if nothing were in their way, and a halo for each of the
 /// `count` lights that isn't the sun, `sun` being the sun's place among them.
-fn analytic_air(sky: &scene::Sky, lights: &gpu::Buffer<Caster>, count: u32, sun: u32, scale: f32, eye: Vec3, dir: Vec3, distance: f32) -> Vec4 {
+mod fn analytic_air(sky: &scene::Sky, lights: &gpu::Buffer<Caster>, count: u32, sun: u32, scale: f32, eye: Vec3, dir: Vec3, distance: f32) -> Vec4 {
     let fog = sky.fog
     let total = fog.depth(eye, dir, distance)
     if total <= 0.00001 { return vec4(0.0, 0.0, 0.0, 1.0) }
@@ -73,7 +73,7 @@ impl pipeline::Pass<Frame> for AnalyticFog {
     fn name(&self) -> string = string::from("air: analytic")
     fn runs(&self, frame: &Frame) -> bool = frame.sky.fog.is_on() && match frame.settings.volumetrics { Volumetrics::Fog => true, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        frame.air.mode = AIR_ANALYTIC
+        frame.air = true
         let surfaces = &frame.surfaces
         let lights = &frame.lights_on_gpu
         let sky = frame.sky
@@ -409,7 +409,7 @@ impl pipeline::Pass<Frame> for FroxelFog {
             self.settle.fill(gpu, &mut self.history.now, (p) => settled(p, &*current, &*before, width, height, depth, across, down, near, far, camera, last_camera, blend))
         }
         self.history.end(frame.counter)
-        frame.air = AirView { mode: AIR_FROXEL, integrated: image_handle(&self.integrated), width, height, depth, near, far }
+        frame.air = true
         {
             let settled_grid = &self.history.before
             self.integrate.fill(gpu, &mut self.integrated, (p) => integrate_froxel(p, &*settled_grid, height, depth, near, far))
@@ -434,42 +434,4 @@ impl pipeline::Pass<Frame> for FroxelFog {
         }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.inject.time_ms(gpu) + self.settle.time_ms(gpu) + self.integrate.time_ms(gpu) + self.apply.time_ms(gpu)
-}
-
-/// How the air was put over the picture this frame, `AirView::mode`: not at all, in closed form (`AnalyticFog`), or by the grid (`FroxelFog`).
-mod @const AIR_NONE: i32 = 0
-mod @const AIR_ANALYTIC: i32 = 1
-mod @const AIR_FROXEL: i32 = 2
-
-/// What the passes after the air need to know of it, to take the air to somewhere nearer than what the picture shows: the way it was applied
-/// and, for the grid, the grid. Set by the pass that applied it each frame (`Prepare` clears it); the glass is drawn over the picture and has the air
-/// between the eye and the pane to put on the pane itself.
-pub struct AirView {
-    pub mode: i32,
-    pub integrated: gpu::Image<Vec4>,
-    pub width: i32,
-    pub height: i32,
-    pub depth: i32,
-    pub near: f32,
-    pub far: f32,
-}
-
-impl AirView {
-    mod fn clear(gpu: &mut wgpu::Gpu) -> AirView = AirView { mode: AIR_NONE, integrated: gpu.image(1, 1), width: 1, height: 1, depth: 1, near: 1.0, far: 1.0 };
-
-    /// The same view, its grid another name for the one the frame keeps (an image doesn't copy), for a draw's uniforms to hold.
-    mod fn handle(&self) -> AirView = AirView { mode: .mode, integrated: image_handle(&.integrated), width: .width, height: .height, depth: .depth, near: .near, far: .far };
-}
-
-/// What the air does to the ray from `eye` along `dir` (a length of 1) for `distance`, as it was put over the picture: in `x`, `y` and `z` the light it
-/// scatters into the ray and in `w` how much of the light at the end gets through, as `analytic_air` has them. `x` and `y` are where in the picture
-/// (in pixels, `across` by `down`) the ray is, which is the grid's column.
-mod fn air_to(view: &AirView, sky: &scene::Sky, lights: &gpu::Buffer<Caster>, count: u32, sun: u32, scale: f32, surfaces: &gpu::Image<gbuffer::Surface>, eye: Vec3, dir: Vec3, x: f32, y: f32, across: f32, down: f32, distance: f32) -> Vec4 {
-    if view.mode == AIR_ANALYTIC { return analytic_air(sky, lights, count, sun, scale, eye, dir, distance) }
-    if view.mode != AIR_FROXEL { return vec4(0.0, 0.0, 0.0, 1.0) }
-    let u = x / across * view.width as f32 - 0.5
-    let v = y / down * view.height as f32 - 0.5
-    let air = air_at(&view.integrated, surfaces, eye, view.width, view.height, view.depth, across, down, view.near, view.far, u, v, distance)
-    let halos = lamp_halos(&sky.fog, lights, count, sun, eye, dir, distance)
-    vec4((air.x + halos.r).max(0.0), (air.y + halos.g).max(0.0), (air.z + halos.b).max(0.0), air.w)
 }
