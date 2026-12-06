@@ -382,3 +382,10 @@ fn a_sequence_shifted_stays_from_nothing_up_to_one_and_still_covers_it() {
     let b = shifted(0.5, 0.75)
     assert(near(a, 0.75) && near(b, 0.25), "{a} and {b}")
 }
+
+@test
+fn a_column_behind_something_near_isnt_air_up_to_a_pixel_beyond_it() {
+    assert(column_is_open(10.0, 10.0) && column_is_open(100.0, 10.0), "a column that goes as far, or farther, is open")
+    assert(column_is_open(9.5, 10.0), "a little short is as far as the froxels can tell")
+    assert(!column_is_open(3.0, 10.0), "a column that ends at 3 is not open to a pixel at 10")
+}

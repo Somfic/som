@@ -110,7 +110,7 @@ mod fn slice_at(distance: f32, depth: i32, near: f32, far: f32) -> f32 = depth a
 
 /// The way through the grid's column `x`, row `y` (the middle of a froxel is a whole number), a length of 1, for a picture `across` by `down` pixels: the
 /// froxel is that share of the picture across and down it, whatever the shape of the picture, so this is by its aspect and not the grid's, which
-/// is what `sample_froxels` reads it by.
+/// is what `air_at` reads it by.
 mod fn froxel_direction(camera: gpu::Camera, x: f32, y: f32, width: i32, height: i32, across: f32, down: f32) -> Vec3 =
     camera.pixel_direction((x + 0.5) / width as f32 * across - 0.5, (y + 0.5) / height as f32 * down - 0.5, across, down);
 
@@ -228,25 +228,26 @@ fn integrate_froxel(p: Vec2i, scattered: &gpu::Image<Vec4>, height: i32, depth: 
     vec4(gained.x, gained.y, gained.z, kept)
 }
 
-/// The integrated grid at column (`u`, `v`) in froxels and slice `f` (the end of slice 0 is 0, and -1 is the eye: nothing gained, all got through), between
-/// the froxels round it.
-fn sample_froxels(integrated: &gpu::Image<Vec4>, width: i32, height: i32, depth: i32, u: f32, v: f32, f: f32) -> Vec4 {
-    let rows = height.max(1)
-    let x0 = u.floor()
-    let y0 = v.floor()
-    let fx = u - x0
-    let fy = v - y0
+/// Whether the grid's column, whose surface is `reach` from the eye (as far as the air goes, for the sky), is air up to `distance`, the pixel's: not if a
+/// surface is in the way a good way short of it, for what's in the froxels past a surface is the inside of it, which no light comes to.
+mod fn column_is_open(reach: f32, distance: f32) -> bool = reach >= distance * 0.9;
+
+/// How far from the eye the surface (or the sky: as far as the air goes) is at the middle of grid column `xi`, row `yi`, from the G-buffer.
+fn column_reach(surfaces: &gpu::Image<gbuffer::Surface>, eye: Vec3, xi: i32, yi: i32, width: i32, height: i32, across: f32, down: f32, far: f32) -> f32 {
+    let px = (((xi as f32 + 0.5) / width as f32 * across) as i32).clamp(0, across as i32 - 1)
+    let py = (((yi as f32 + 0.5) / height as f32 * down) as i32).clamp(0, down as i32 - 1)
+    let g = surfaces.get(vec2i(px, py))
+    if g.part == 0 { far } else { (g.position - eye).length }
+}
+
+/// The integrated grid at column `xi`, row `yi` and slice `f` (the end of slice 0 is 0, and -1 is the eye: nothing gained, all got through), between the slices.
+fn sample_column(integrated: &gpu::Image<Vec4>, rows: i32, depth: i32, xi: i32, yi: i32, f: f32) -> Vec4 {
     let k0 = f.floor()
     let fk = f - k0
     let mut total = vec4(0.0, 0.0, 0.0, 0.0)
-    for corner in 0..8 {
-        let dx = corner & 1
-        let dy = (corner >> 1) & 1
-        let dk = (corner >> 2) & 1
-        let weight = (if dx == 1 { fx } else { 1.0 - fx }) * (if dy == 1 { fy } else { 1.0 - fy }) * (if dk == 1 { fk } else { 1.0 - fk })
+    for dk in 0..2 {
+        let weight = if dk == 1 { fk } else { 1.0 - fk }
         if weight <= 0.0 { continue }
-        let xi = (x0 as i32 + dx).clamp(0, width - 1)
-        let yi = (y0 as i32 + dy).clamp(0, rows - 1)
         let ki = k0 as i32 + dk
         let cell = if ki < 0 { vec4(0.0, 0.0, 0.0, 1.0) } else { integrated.get(vec2i(xi, yi + ki.min(depth - 1) * rows)) }
         total = total + cell * weight
@@ -254,7 +255,38 @@ fn sample_froxels(integrated: &gpu::Image<Vec4>, width: i32, height: i32, depth:
     total
 }
 
+/// What the air does to a pixel's light at column (`u`, `v`) in froxels, `distance` from the eye: the integrated grid to that depth, between the four
+/// columns round it. Not those whose surface is nearer (`column_is_open`): a column past the edge of something near has the inside of it in its froxels,
+/// and a pixel beside the edge would be dark by as much as it takes from that column. If none is open, each is taken as far as its own surface goes.
+fn air_at(integrated: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, eye: Vec3, width: i32, height: i32, depth: i32, across: f32, down: f32, near: f32, far: f32, u: f32, v: f32, distance: f32) -> Vec4 {
+    let rows = height.max(1)
+    let x0 = u.floor()
+    let y0 = v.floor()
+    let fx = u - x0
+    let fy = v - y0
+    let mut open = vec4(0.0, 0.0, 0.0, 0.0)
+    let mut open_weight: f32 = 0.0
+    let mut every = vec4(0.0, 0.0, 0.0, 0.0)
+    for corner in 0..4 {
+        let dx = corner & 1
+        let dy = (corner >> 1) & 1
+        let weight = (if dx == 1 { fx } else { 1.0 - fx }) * (if dy == 1 { fy } else { 1.0 - fy })
+        if weight <= 0.0 { continue }
+        let xi = (x0 as i32 + dx).clamp(0, width - 1)
+        let yi = (y0 as i32 + dy).clamp(0, rows - 1)
+        let reach = column_reach(surfaces, eye, xi, yi, width, rows, across, down, far)
+        let f = slice_at(reach.min(distance), depth, near, far).min(depth as f32) - 1.0
+        let cell = sample_column(integrated, rows, depth, xi, yi, f)
+        every = every + cell * weight
+        if column_is_open(reach, distance) {
+            open = open + cell * weight
+            open_weight += weight
+        }
+    }
+    if open_weight > 0.0001 { open * (1.0 / open_weight) } else { every }
+}
 /// The injected grid (`scattered`, slice `k`'s middle at `k`) at column (`u`, `v`) in froxels and slice `k`, between the froxels round it, and past the edge
+
 /// the froxel at it.
 fn sample_grid(grid: &gpu::Image<Vec4>, width: i32, height: i32, depth: i32, u: f32, v: f32, k: f32) -> Vec4 {
     let rows = height.max(1)
@@ -390,11 +422,9 @@ impl pipeline::Pass<Frame> for FroxelFog {
                 let g = surfaces.get(p)
                 let dir = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
                 let distance = if g.part == 0 { far } else { (g.position - camera.eye).length }
-                // How far along the slices that is: continuous, 1 at the end of the first.
-                let along = slice_at(distance, depth, near, far).min(depth as f32)
                 let u = (p.x as f32 + 0.5) / across * width as f32 - 0.5
                 let v = (p.y as f32 + 0.5) / down * height as f32 - 0.5
-                let air = sample_froxels(&*integrated, width, height, depth, u, v, along - 1.0)
+                let air = air_at(&*integrated, &*surfaces, camera.eye, width, height, depth, across, down, near, far, u, v, distance)
                 // The lamps' haloes, exact at the pixel; what the grid has of them is only the shadows' share, so the sum is never less than nothing.
                 let halos = lamp_halos(&sky.fog, &*lights, count, sun, camera.eye, dir, distance)
                 vec4(was.x * air.w + (air.x + halos.r).max(0.0), was.y * air.w + (air.y + halos.g).max(0.0), was.z * air.w + (air.z + halos.b).max(0.0), was.w)

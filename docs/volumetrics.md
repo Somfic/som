@@ -54,6 +54,8 @@ Not yet:
 
 **Lamps in the froxel tier.** A froxel samples a lamp's inverse-square light at one point and is a dozen pixels across, so a halo (which is brightest on the lamp, and very small) came out blocky and off the lamp. Each pixel takes every lamp's halo in closed form instead (`lamp_halo`, the analytic tier's), and the grid holds only what a lamp's shadow takes away from it (a negative light where it's shaded, which is smooth), for the lamps that have a shadow. The sum is kept at nothing or more.
 
+**Reading the grid at a silhouette.** A pixel reads the four columns round it at its own depth. A column whose surface is nearer than the pixel (the pixel is just past the edge of something near) has the inside of that surface in its froxels, where no light comes, so a pixel beside the edge went dark by as much as it took from it. Each column's own surface depth comes from the G-buffer (`column_reach`), and a nearer one is left out of the blend (`air_at`); if none is open, each is taken as far as its own surface goes.
+
 Left out: screen-space radial-blur god rays. They need the sun on screen and break at its edges; worth it only as a very cheap fallback on a weak GPU
 or the web, where the froxel's 3D textures and the 16-textures-a-shader limit would be a problem.
 
