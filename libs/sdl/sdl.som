@@ -424,7 +424,7 @@ impl Window {
 
 impl gpu::Window for Window {
     fn handle(&self) -> gpu::WindowHandle {
-        let mut handle = gpu::WindowHandle { kind: gpu::WindowKind::Web, display: null(), window: null(), number: 0 };
+        let mut handle = gpu::WindowHandle { kind: gpu::WindowKind::Canvas, display: null(), window: null(), number: 0 };
         @if WEB {
             return handle;
         } else @if MACOS {

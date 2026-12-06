@@ -6,7 +6,7 @@
 @Eq
 pub enum WindowKind {
     /// A canvas on a web page: the graphics library finds it itself.
-    Web,
+    Canvas,
     /// macOS: `window` is a `CAMetalLayer`.
     Metal,
     /// Windows: `display` is the `HINSTANCE`, `window` the `HWND`.
