@@ -166,6 +166,7 @@ pub enum Key {
     Nine = 38, Zero = 39,
     Return = 40, Escape = 41, Backspace = 42, Tab = 43, Space = 44,
     LeftBracket = 47, RightBracket = 48,
+    F1 = 58,
     Right = 79, Left = 80, Down = 81, Up = 82,
     LeftControl = 224, LeftShift = 225, LeftAlt = 226, RightControl = 228, RightShift = 229,
 }
@@ -339,6 +340,12 @@ pub struct Gpu {
     /// Pixels to a point: 2 on most high density screens. The window's size, the mouse's
     /// and the `Painter`'s are in points.
     pub scale: f32,
+    /// The part of the window `fullscreen` draws over and `fit` sizes to, in pixels from its top
+    /// left, if not all of it (`area_width` 0): a game's view in an editor's panel. `draw_in`.
+    area_x: i32,
+    area_y: i32,
+    area_width: i32,
+    area_height: i32,
     /// Counted up each time a buffer is made again under its `id` (`resize`): a bind group
     /// made before points at the one that's gone.
     remade: u32,
@@ -798,6 +805,10 @@ impl Gpu {
             width: 0,
             height: 0,
             scale: 1.0,
+            area_x: 0,
+            area_y: 0,
+            area_width: 0,
+            area_height: 0,
             remade: 0,
             pending: zeroed(),
             has_pending: false,
@@ -1982,15 +1993,42 @@ impl Gpu {
     /// it was resized, which leaves what was in it gone. Each frame, for an image the window
     /// shows: `if gpu.fit(&mut sums) { frame = 0; }`.
     pub fn fit<T>(&mut self, image: &mut gpu::Image<T>) -> bool {
-        let (width, height) = (self.width as usize, self.height as usize);
-        self.fit_to(image, width, height)
+        let (_, _, width, height) = self.area();
+        self.fit_to(image, width as usize, height as usize)
+    }
+
+    /// Has `fullscreen` draw over `width` by `height` pixels at `x`, `y` (from the window's top left) and
+    /// `fit` size to them, rather than the whole window, until `draw_in_window`: for a view of the world in
+    /// a panel of a user interface drawn over the rest. Kept to the window; nothing smaller than a pixel.
+    pub fn draw_in(&mut self, x: i32, y: i32, width: i32, height: i32) {
+        self.area_x = x.max(0);
+        self.area_y = y.max(0);
+        self.area_width = width.max(1);
+        self.area_height = height.max(1);
+    }
+
+    /// Has `fullscreen` and `fit` cover the whole window again, as `draw_in` changed.
+    pub fn draw_in_window(&mut self) {
+        self.area_width = 0;
+    }
+
+    /// What `fullscreen` draws over, in pixels: across and down from the window's top left, then its width
+    /// and height. The whole window unless `draw_in` said less, and never outside it.
+    pub fn area(&self) -> (i32, i32, i32, i32) {
+        if self.area_width == 0 || self.width == 0 {
+            return (0, 0, self.width, self.height);
+        }
+        let x = self.area_x.min(self.width - 1);
+        let y = self.area_y.min(self.height - 1);
+        (x, y, self.area_width.min(self.width - x), self.area_height.min(self.height - y))
     }
 
     /// Like `fit`, an item for each point rather than each pixel: fewer on a screen with more
     /// pixels to a point, for an image costly to work out.
     pub fn fit_points<T>(&mut self, image: &mut gpu::Image<T>) -> bool {
-        let width = (self.width as f32 / self.scale) as usize;
-        let height = (self.height as f32 / self.scale) as usize;
+        let (_, _, w, h) = self.area();
+        let width = (w as f32 / self.scale).max(1.0) as usize;
+        let height = (h as f32 / self.scale).max(1.0) as usize;
         self.fit_to(image, width, height)
     }
 
@@ -2584,7 +2622,8 @@ impl Gpu {
         self.keep_kernel(wgsl, k.state());
     }
 
-    /// Draws fragment shader `shader`, a closure taking a `Fragment`, over the whole window.
+    /// Draws fragment shader `shader`, a closure taking a `Fragment`, over the whole window, or the part
+    /// of it `draw_in` gave.
     pub fn fullscreen<P: gpu::Pixel, U: fn(gpu::Fragment) -> P>(&mut self, shader: U) {
         let wgsl = self.shader_source(&shader);
         let mut s: Shader<U> = Shader::of(self.shader_state(wgsl), wgsl);
@@ -2598,10 +2637,11 @@ impl Gpu {
     /// black at the start of a frame. Its `frag.uv` and `frag.size` are of what it's drawn
     /// in, not the window.
     pub fn fitted<P: gpu::Pixel, U: fn(gpu::Fragment) -> P>(&mut self, width: f32, height: f32, shader: U) {
-        let scale = (self.width as f32 / width).min(self.height as f32 / height);
+        let (ax, ay, aw, ah) = self.area();
+        let scale = (aw as f32 / width).min(ah as f32 / height);
         let (w, h) = (width * scale, height * scale);
-        let x = (self.width as f32 - w) / 2.0;
-        let y = (self.height as f32 - h) / 2.0;
+        let x = ax as f32 + (aw as f32 - w) / 2.0;
+        let y = ay as f32 + (ah as f32 - h) / 2.0;
         let wgsl = self.shader_source(&shader);
         let mut s: Shader<U> = Shader::of(self.shader_state(wgsl), wgsl);
         s.draw(self, x, y, w, h, shader);
@@ -3295,9 +3335,10 @@ impl<U> Shader<U> {
         Shader { loaded: false, shader: gpu::Compiled::fragment(entry), pipeline: zeroed(), bindings: zeroed(), timer: Timer::off(), can_time: true }
     }
 
-    /// The shader, closure `uniforms`, over the whole window.
+    /// The shader, closure `uniforms`, over the whole window, or the part of it `Gpu::draw_in` gave.
     pub fn fullscreen(&mut self, gpu: &mut Gpu, uniforms: U) {
-        self.draw(gpu, 0.0, 0.0, gpu.width as f32, gpu.height as f32, uniforms);
+        let (x, y, width, height) = gpu.area();
+        self.draw(gpu, x as f32, y as f32, width as f32, height as f32, uniforms);
     }
 
     /// The shader, closure `uniforms`, over `width` by `height` pixels at `x`, `y`: its

@@ -349,7 +349,7 @@ fn hundredths(ms: f32) -> string {
     "{h / 100}.{h % 100 / 10}{h % 10}"
 }
 
-/// What the panel asks for this frame, which the keys ask for as well.
+/// What the dev UI asks for this frame, which the keys ask for as well.
 struct Asked {
     /// The scene to show, as its place in the list.
     scene: usize,
@@ -357,138 +357,328 @@ struct Asked {
     fly: bool,
 }
 
-/// The dev panel, in CUI over the picture's top left: how fast frames come, `ms` milliseconds
-/// each, and where the GPU spends them (each of the pipeline's `rows` that ran and was timed),
-/// then what's shown, which scene, how many bounces, and whether the paths are denoised, each a
-/// control that does what its key does. Changes `frame` where it's asked to; the rest it gives
-/// back.
-fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pathtracer::Frame, controls: &mut Controls, rt: &mut realtime::Frame, slots: &List<realtime::Slot>, shadow_image: usize, ms: f32, rows: &List<pipeline::Row>) -> Asked {
+/// How the dock is laid out at first, and by View, Reset layout: the viewport on the left, the
+/// inspector over the profiler on the right (`cui_dock_save`'s format).
+@const LAYOUT: cstr = "dock1 h0.66([*Viewport],v0.6([*Inspector],[*Profiler]))"
+
+/// The dev UI's own state between frames: whether it shows at all (F1), which of its panels are
+/// open, which of the inspector's groups are, and the viewport's place in the layout.
+struct Dev {
+    shown: bool,
+    inspector: bool,
+    profiler: bool,
+    scene_open: bool,
+    camera_open: bool,
+    view_open: bool,
+    lighting_open: bool,
+    paths_open: bool,
+    /// How big the UI is, as `cui::Ui::set_zoom` has it: an editor's is compact.
+    zoom: f32,
+    /// The box filling the viewport panel, whose rectangle in the last layout is where the
+    /// picture's drawn: 0 before the first layout, or while the panel isn't showing.
+    viewport: u32,
+}
+
+impl Dev {
+    fn new() -> Dev = Dev { shown: true, inspector: true, profiler: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 0.8, viewport: 0 }
+
+    /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
+    /// whole window when the UI's hidden or hasn't been laid out yet.
+    fn area(&self, ui: &cui::Ui, gpu: &wgpu::Gpu) -> (i32, i32, i32, i32) {
+        if !self.shown || self.viewport == 0 { return (0, 0, gpu.width, gpu.height) }
+        let r = cui_get_rect(ui.ctx, self.viewport)
+        if r.w < 1.0 || r.h < 1.0 { return (0, 0, gpu.width, gpu.height) }
+        let scale = gpu.scale * ui.zoom()
+        let x = (r.x * scale + 0.5) as i32
+        let y = (r.y * scale + 0.5) as i32
+        (x, y, (r.w * scale + 0.5) as i32, (r.h * scale + 0.5) as i32)
+    }
+
+    /// Whether the mouse is over the viewport, as the last layout had it.
+    fn over_viewport(&self, ui: &cui::Ui, gpu: &wgpu::Gpu) -> bool {
+        let (x, y, w, h) = self.area(ui, gpu)
+        let m = gpu.mouse()
+        let px = m.x * gpu.width as f32
+        let py = m.y * gpu.height as f32
+        px >= x as f32 && py >= y as f32 && px < (x + w) as f32 && py < (y + h) as f32
+    }
+}
+
+/// CUI's theme made denser, as an editor's is: lower controls and smaller corners (CUI's own are
+/// 30, 36 and 44 high, rounded by 10, 14 and 18). The padding and gaps inside its components
+/// aren't in the theme.
+fn compact(ui: &mut cui::Ui) {
+    // `cui_theme`, which som doesn't see as a struct: a colour of four bytes for each token and
+    // seven tones, then the three radii and three control heights, each an f32.
+    let at = CuiToken::Count as i32 as usize + 7
+    let floats = cui_theme_get(ui.ctx) as *f32
+    let sizes: [f32; 6] = [4.0, 6.0, 8.0, 22.0, 26.0, 32.0]
+    for i in 0..sizes.len { floats.put(at + i, sizes[i]) }
+}
+
+/// A size that takes what room there is.
+fn grow() -> CuiSize = CuiSize { kind: CuiSizeKind::Grow, value: 1.0 }
+
+/// A panel's content, scrolled when it's taller than the panel: begun, for `cui_scroll_end`.
+fn scrolled(ctx: CuiCtx, id: cstr) {
+    let mut scroll: CuiScrollOpts = zeroed()
+    scroll.id = id
+    scroll.width = grow()
+    scroll.height = grow()
+    scroll.pad = 8.0
+    scroll.gap = 6.0
+    scroll.fade_edges = true
+    cui_scroll_begin(ctx, &scroll)
+}
+
+/// The dev UI, laid out as an editor's: a menu bar, a dock of panels (the viewport the picture's
+/// drawn in, an inspector of what's shown and how, and a profiler of where the frame's time goes),
+/// and a status bar. The panels can be dragged to other places, stacked as tabs, resized and closed
+/// (View opens them again), and scroll what doesn't fit. Changes `frame`, `controls` and `rt`
+/// where it's asked to; the rest it gives back.
+fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut pathtracer::Frame, controls: &mut Controls, rt: &mut realtime::Frame, slots: &List<realtime::Slot>, shadow_image: usize, ms: f32, rows: &List<pipeline::Row>, area: (i32, i32, i32, i32)) -> Asked {
     let ctx = ui.ctx
     let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false }
 
-    let mut root: CuiBox = zeroed()
-    root.pad = 8.0
-    root.align = CuiAlign::Start
-    cui_column_begin(ctx, &root)
-    let mut card: CuiCardOpts = zeroed()
-    card.width = CuiSize { kind: CuiSizeKind::Fixed, value: 260.0 }
-    card.gap = 8.0
-    card.pad = 12.0
-    cui_card_begin(ctx, &card)
-
-    // How fast: the frame's time, large, with the last frames' under it, a fall being good news.
+    // The last frames' times, for the profiler's graph, a fall being good news.
     for i in 0..TIMES - 1 {
         controls.times[i] = controls.times[i + 1]
     }
     controls.times[TIMES - 1] = ms
     let fps = if ms > 0.0 { (1000.0 / ms + 0.5) as i32 } else { 0 }
-    let label = "{fps} fps"
-    let value = "{hundredths(ms)} ms"
-    let mut speed: CuiMetricOpts = zeroed()
-    speed.spark = &controls.times[0] as *
-    speed.spark_count = TIMES as i32
-    speed.lower_is_better = true
-    cui_metric_ex(ctx, label.c_str, value.c_str, &speed)
 
-    // Which scene: ] goes to the next. They are listed in groups: the first list picks a group, and
-    // goes to its first scene, the second a scene of the group shown, where typing finds one.
-    let mut group_names: [cstr; 16] = zeroed()
-    let mut group_first: [usize; 16] = zeroed()
-    let mut groups: usize = 0
-    let mut group_of: List<usize> = List::empty()
-    for i in 0..all.len {
-        let scene = all.get(i) else continue
-        let mut found = groups
-        for g in 0..group_first.len {
-            if g >= groups { break }
-            let first = all.get(group_first[g]) else continue
-            if first.group == scene.group { found = g }
+    let mut root: CuiBox = zeroed()
+    root.width = grow()
+    root.height = grow()
+    cui_box_begin(ctx, &root)
+
+    // The menu bar, on a surface of its own: the picture's under everything else.
+    let mut bar: CuiBox = zeroed()
+    bar.width = grow()
+    bar.bg = cui_token_color(ctx, CuiToken::Surface)
+    cui_box_begin(ctx, &bar)
+    let bar_opts: CuiMenuBarOpts = zeroed()
+    cui_menu_bar_begin(ctx, "menu", &bar_opts)
+    let menu: CuiMenuBarMenuOpts = zeroed()
+    if cui_menu_bar_menu_begin(ctx, "File", &menu) {
+        let mut save: CuiMenuItemOpts = zeroed()
+        save.shortcut = "P"
+        if cui_menu_item_ex(ctx, "Save screenshot", &save) { asked.screenshot = true }
+        cui_menu_bar_menu_end(ctx)
+    }
+    if cui_menu_bar_menu_begin(ctx, "View", &menu) {
+        let mut item: CuiMenuItemOpts = zeroed()
+        item.checked = dev.inspector
+        if cui_menu_item_ex(ctx, "Inspector", &item) { dev.inspector = !dev.inspector }
+        item.checked = dev.profiler
+        if cui_menu_item_ex(ctx, "Profiler", &item) { dev.profiler = !dev.profiler }
+        cui_menu_separator(ctx)
+        let plain: CuiMenuItemOpts = zeroed()
+        if cui_menu_item_ex(ctx, "Reset layout", &plain) {
+            dev.inspector = true
+            dev.profiler = true
+            cui_dock_load(ctx, "dock", LAYOUT)
         }
-        if found == groups && groups < 16 {
-            group_names[groups] = scene.group.c_str
-            group_first[groups] = i
-            groups += 1
+        cui_menu_separator(ctx)
+        let zooms: [f32; 5] = [0.7, 0.8, 0.9, 1.0, 1.25]
+        for zoom in zooms {
+            let mut scale: CuiMenuItemOpts = zeroed()
+            scale.checked = (dev.zoom - zoom).abs() < 0.01
+            let percent = (zoom * 100.0 + 0.5) as i32
+            if cui_menu_item_ex(ctx, "UI scale {percent}%".c_str, &scale) { dev.zoom = zoom }
         }
-        group_of.push(found)
+        cui_menu_separator(ctx)
+        let mut hide: CuiMenuItemOpts = zeroed()
+        hide.shortcut = "F1"
+        if cui_menu_item_ex(ctx, "Hide UI", &hide) { dev.shown = false }
+        cui_menu_bar_menu_end(ctx)
     }
-    let shown_group = group_of.get(shown_scene) else &0
-    let mut group_at = *shown_group as i32
-    let mut pick_group: CuiSelectOpts = zeroed()
-    pick_group.label = "Group"
-    if cui_select_ex(ctx, "group", &group_names[0] as *, groups as i32, &mut group_at, &pick_group) {
-        let pick = group_at as usize
-        if pick < group_first.len { asked.scene = group_first[pick] }
+    if cui_menu_bar_menu_begin(ctx, "Camera", &menu) {
+        let mut fly: CuiMenuItemOpts = zeroed()
+        fly.shortcut = "Tab"
+        fly.checked = controls.flying
+        if cui_menu_item_ex(ctx, "Fly", &fly) { asked.fly = true }
+        cui_menu_bar_menu_end(ctx)
     }
-    let mut names: [cstr; 32] = zeroed()
-    let mut places: [usize; 32] = zeroed()
-    let mut count: usize = 0
-    let mut scene_at: i32 = 0
-    for i in 0..all.len {
-        let scene = all.get(i) else continue
-        let its_group = group_of.get(i) else continue
-        if *its_group == *shown_group && count < 32 {
-            names[count] = scene.name.c_str
-            places[count] = i
-            if i == shown_scene { scene_at = count as i32 }
-            count += 1
+    cui_menu_bar_end(ctx)
+    cui_box_end(ctx)
+
+    let mut dock: CuiDockspaceOpts = zeroed()
+    dock.layout = LAYOUT
+    dock.min_panel_width = 200.0
+    cui_dockspace_begin_ex(ctx, "dock", &dock)
+
+    // The viewport: see-through, the picture drawn where it was in the last layout, and over its
+    // top left how fast frames come.
+    dev.viewport = 0
+    let mut see_through: CuiDockPanelOpts = zeroed()
+    see_through.transparent = true
+    if cui_dock_panel_begin_ex(ctx, "Viewport", (null() as *bool).at_mut(0), &see_through) {
+        let mut fill: CuiBox = zeroed()
+        fill.id = "viewport"
+        fill.width = grow()
+        fill.height = grow()
+        fill.pad = 8.0
+        fill.align = CuiAlign::Start
+        dev.viewport = cui_box_begin(ctx, &fill)
+        let mut badge: CuiBox = zeroed()
+        badge.pad_x = 8.0
+        badge.pad_y = 4.0
+        badge.radius = 6.0
+        badge.bg = CuiColor { r: 0, g: 0, b: 0, a: 150 }
+        cui_box_begin(ctx, &badge)
+        let (_, _, w, h) = area
+        cui_muted(ctx, "{fps} fps  {hundredths(ms)} ms  {w} x {h}".c_str)
+        cui_box_end(ctx)
+        cui_box_end(ctx)
+        cui_dock_panel_end(ctx)
+    }
+
+    if cui_dock_panel_begin_ex(ctx, "Inspector", &mut dev.inspector, &zeroed()) {
+        scrolled(ctx, "inspector scroll")
+        inspector(ctx, dev, all, shown_scene, frame, controls, rt, slots, shadow_image, &mut asked)
+        cui_scroll_end(ctx)
+        cui_dock_panel_end(ctx)
+    }
+
+    if cui_dock_panel_begin_ex(ctx, "Profiler", &mut dev.profiler, &zeroed()) {
+        scrolled(ctx, "profiler scroll")
+        profiler(ctx, all, shown_scene, frame, controls, rt, ms, fps, rows, area)
+        cui_scroll_end(ctx)
+        cui_dock_panel_end(ctx)
+    }
+    cui_dockspace_end(ctx)
+
+    // The status bar: what the camera's doing, and how to fly it.
+    let mut foot: CuiBox = zeroed()
+    foot.width = grow()
+    foot.pad_x = 8.0
+    foot.bg = cui_token_color(ctx, CuiToken::Surface)
+    cui_box_begin(ctx, &foot)
+    let status: CuiStatusBarOpts = zeroed()
+    cui_status_bar_begin(ctx, "status", &status)
+    let item: CuiStatusItemOpts = zeroed()
+    let scene = all.get(shown_scene)
+    if scene { cui_status_bar_text_ex(ctx, "{scene.group}: {scene.name}".c_str, &item) }
+    cui_status_bar_spacer(ctx)
+    let hint = if controls.flying { "flying: wasd  space  shift  ctrl faster  (Esc or release stops)" } else { "right drag in the viewport or Tab to fly  F1 hides the UI" }
+    cui_status_bar_text_ex(ctx, hint.c_str, &item)
+    cui_status_bar_end(ctx)
+    cui_box_end(ctx)
+
+    cui_box_end(ctx)
+    asked
+}
+
+/// The inspector: what's shown and how, in groups that fold. Each row does what its key does.
+fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut pathtracer::Frame, controls: &mut Controls, rt: &mut realtime::Frame, slots: &List<realtime::Slot>, shadow_image: usize, asked: &mut Asked) {
+    let mut inspector_opts: CuiInspectorOpts = zeroed()
+    inspector_opts.label_width = 120.0
+    if !cui_inspector_begin_ex(ctx, "props", &inspector_opts) { return }
+    let plain: CuiPropOpts = zeroed()
+
+    // Which scene: ] goes to the next. The first list picks a group, and goes to its first scene,
+    // the second a scene of the group shown.
+    if cui_inspector_group(ctx, "Scene", &mut dev.scene_open) {
+        let mut group_names: [cstr; 16] = zeroed()
+        let mut group_first: [usize; 16] = zeroed()
+        let mut groups: usize = 0
+        let mut group_of: List<usize> = List::empty()
+        for i in 0..all.len {
+            let scene = all.get(i) else continue
+            let mut found = groups
+            for g in 0..group_first.len {
+                if g >= groups { break }
+                let first = all.get(group_first[g]) else continue
+                if first.group == scene.group { found = g }
+            }
+            if found == groups && groups < 16 {
+                group_names[groups] = scene.group.c_str
+                group_first[groups] = i
+                groups += 1
+            }
+            group_of.push(found)
+        }
+        let shown_group = group_of.get(shown_scene) else &0
+        let mut group_at = *shown_group as i32
+        if cui_prop_enum_ex(ctx, "Group", &group_names[0] as *, groups as i32, &mut group_at, &plain) {
+            let pick = group_at as usize
+            if pick < group_first.len { asked.scene = group_first[pick] }
+        }
+        let mut names: [cstr; 32] = zeroed()
+        let mut places: [usize; 32] = zeroed()
+        let mut count: usize = 0
+        let mut scene_at: i32 = 0
+        for i in 0..all.len {
+            let scene = all.get(i) else continue
+            let its_group = group_of.get(i) else continue
+            if *its_group == *shown_group && count < 32 {
+                names[count] = scene.name.c_str
+                places[count] = i
+                if i == shown_scene { scene_at = count as i32 }
+                count += 1
+            }
+        }
+        if cui_prop_enum_ex(ctx, "Scene", &names[0] as *, count as i32, &mut scene_at, &plain) {
+            let pick = scene_at as usize
+            if pick < places.len { asked.scene = places[pick] }
         }
     }
-    let mut choose: CuiSelectOpts = zeroed()
-    choose.label = "Scene"
-    choose.searchable = true
-    if cui_select_ex(ctx, "scene", &names[0] as *, count as i32, &mut scene_at, &choose) {
-        let pick = scene_at as usize
-        if pick < places.len { asked.scene = places[pick] }
-    }
 
-    // What's shown, the keys 1 to 9 and 0: the renderers, then views of what the G-buffer holds.
-    let mut views: [cstr; 16] = zeroed()
-    // The labels are kept in a list: a zeroed array of strings can't be assigned into, which drops
-    // the zero.
-    let mut labels: List<string> = List::with_capacity(MODES)
-    for at in 0..MODES {
-        labels.push(Controls::label(at))
-    }
-    for i in 0..views.len {
-        let label = labels.as_slice().get_ref(i) else break
-        views[i] = label.c_str
-    }
-    let mut view_at = controls.mode as i32
-    let mut pick: CuiSelectOpts = zeroed()
-    pick.label = "View"
-    if cui_select_ex(ctx, "view", &views[0] as *, MODES as i32, &mut view_at, &pick) {
-        controls.show(frame, view_at as usize)
-    }
-
-    // The sky, whichever renderer shows it: a flat gradient, or an atmosphere that has a time of day, and goes red at sunset.
-    let mut skies: [cstr; 2] = zeroed()
-    skies[0] = "gradient".c_str
-    skies[1] = "atmosphere".c_str
-    let mut sky_at = controls.sky_kind
-    let mut pick_sky: CuiSelectOpts = zeroed()
-    pick_sky.label = "Sky"
-    if cui_select_ex(ctx, "sky", &skies[0] as *, 2, &mut sky_at, &pick_sky) { controls.sky_kind = sky_at }
-    if controls.sky_kind == scene::ATMOSPHERE {
-        let mut hour = controls.hour
-        let mut time: CuiSliderOpts = zeroed()
-        time.show_value = true
-        time.format = "%.1f h"
-        if cui_slider_ex(ctx, "Time of day", &mut hour, 0.0, 24.0, &time) { controls.hour = hour }
-    }
-
-    // The sun's shadow map, as the real-time renderer drew it: nearer the sun darker.
-    if controls.realtime() {
-        let check: CuiCheckOpts = zeroed()
-        cui_switch_ex(ctx, "Shadow map", &mut rt.show_shadow_map, &check)
-        if rt.picks[realtime::DIFFUSE] == realtime::DIFFUSE_PROBES { cui_switch_ex(ctx, "Probes", &mut rt.show_probes, &check) }
-        if rt.show_shadow_map {
-            let mut picture: CuiImageOpts = zeroed()
-            picture.width = CuiSize { kind: CuiSizeKind::Fixed, value: 236.0 }
-            picture.height = CuiSize { kind: CuiSizeKind::Fixed, value: 236.0 }
-            cui_image_ex(ctx, shadow_image, &picture)
+    // Where the camera is and how fast it flies: typed in, or dragged.
+    if cui_inspector_group(ctx, "Camera", &mut dev.camera_open) {
+        let mut eye: [f32; 3] = [frame.camera.eye.x, frame.camera.eye.y, frame.camera.eye.z]
+        let mut place: CuiPropOpts = zeroed()
+        place.step = controls.speed * 0.01
+        if cui_prop_vec_ex(ctx, "Position", &mut eye[0], 3, &place) {
+            frame.camera.eye = vec3(eye[0], eye[1], eye[2])
+            frame.moved = true
         }
+        let mut speed = controls.speed
+        let mut fast: CuiPropOpts = zeroed()
+        fast.min = 0.01
+        fast.max = 10000.0
+        fast.step = controls.speed * 0.05
+        fast.suffix = "/s"
+        if cui_prop_float_ex(ctx, "Speed", &mut speed, &fast) { controls.speed = speed.max(0.01) }
+    }
 
-        // A select for each slot: the ways to do that step, one picked.
+    // What's shown, the keys 1 to 9 and 0, and the sky, whichever renderer shows it.
+    if cui_inspector_group(ctx, "View", &mut dev.view_open) {
+        let mut views: [cstr; 16] = zeroed()
+        // The labels are kept in a list: a zeroed array of strings can't be assigned into, which
+        // drops the zero.
+        let mut labels: List<string> = List::with_capacity(MODES)
+        for at in 0..MODES {
+            labels.push(Controls::label(at))
+        }
+        for i in 0..views.len {
+            let label = labels.as_slice().get_ref(i) else break
+            views[i] = label.c_str
+        }
+        let mut view_at = controls.mode as i32
+        if cui_prop_enum_ex(ctx, "Show", &views[0] as *, MODES as i32, &mut view_at, &plain) {
+            controls.show(frame, view_at as usize)
+        }
+        let mut skies: [cstr; 2] = zeroed()
+        skies[0] = "gradient".c_str
+        skies[1] = "atmosphere".c_str
+        let mut sky_at = controls.sky_kind
+        if cui_prop_enum_ex(ctx, "Sky", &skies[0] as *, 2, &mut sky_at, &plain) { controls.sky_kind = sky_at }
+        if controls.sky_kind == scene::ATMOSPHERE {
+            let mut hour = controls.hour
+            let mut time: CuiPropOpts = zeroed()
+            time.min = 0.0
+            time.max = 24.0
+            time.step = 0.1
+            time.format = "%.1f"
+            time.suffix = "h"
+            if cui_prop_float_ex(ctx, "Time of day", &mut hour, &time) { controls.hour = hour.clamp(0.0, 24.0) }
+        }
+    }
+
+    // The real-time renderer: a way picked for each of its slots, and the sun's shadow map.
+    if controls.realtime() && cui_inspector_group(ctx, "Real-time lighting", &mut dev.lighting_open) {
         for slot_at in 0..slots.len {
             let slot = slots.get(slot_at) else continue
             let mut options: [cstr; 8] = zeroed()
@@ -498,54 +688,70 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
             }
             let picked = rt.picks.get(slot_at) else 0
             let mut picked_at = picked as i32
-            let mut pick_slot: CuiSelectOpts = zeroed()
-            pick_slot.label = slot.name.c_str
-            if cui_select_ex(ctx, slot.name.c_str, &options[0] as *, slot.options.len as i32, &mut picked_at, &pick_slot) {
+            if cui_prop_enum_ex(ctx, slot.name.c_str, &options[0] as *, slot.options.len as i32, &mut picked_at, &plain) {
                 let place = rt.picks.get_mut(slot_at) else continue
                 *place = picked_at as usize
             }
         }
         let mut ambient = rt.ambient
-        let mut amount: CuiSliderOpts = zeroed()
-        amount.show_value = true
-        amount.format = "%.2f"
-        if cui_slider_ex(ctx, "Ambient", &mut ambient, 0.0, 1.0, &amount) { rt.ambient = ambient }
+        let mut amount: CuiPropOpts = zeroed()
+        amount.min = 0.0
+        amount.max = 1.0
+        amount.step = 0.01
+        if cui_prop_float_ex(ctx, "Ambient", &mut ambient, &amount) { rt.ambient = ambient.clamp(0.0, 1.0) }
+        if rt.picks[realtime::DIFFUSE] == realtime::DIFFUSE_PROBES { cui_prop_bool_ex(ctx, "Show probes", &mut rt.show_probes, &plain) }
+        cui_prop_bool_ex(ctx, "Shadow map", &mut rt.show_shadow_map, &plain)
     }
 
     // The paths: more bounces, or fewer, are another picture, so they start again.
-    if controls.mode == PATH_TRACING {
-        let mut bounces = frame.bounces as f32
-        let mut slider: CuiSliderOpts = zeroed()
-        slider.step = 1.0
-        slider.show_value = true
-        slider.format = "%.0f"
-        if cui_slider_ex(ctx, "Bounces", &mut bounces, 1.0, pathtracer::MOST_BOUNCES as f32, &slider) {
-            frame.bounces = (bounces + 0.5) as i32
+    if controls.mode == PATH_TRACING && cui_inspector_group(ctx, "Path tracer", &mut dev.paths_open) {
+        let mut bounces = frame.bounces
+        let mut range: CuiPropOpts = zeroed()
+        range.min = 1.0
+        range.max = pathtracer::MOST_BOUNCES as f32
+        range.step = 1.0
+        if cui_prop_int_ex(ctx, "Bounces", &mut bounces, &range) {
+            frame.bounces = bounces.clamp(1, pathtracer::MOST_BOUNCES)
             frame.accumulated = 0
         }
-        let check: CuiCheckOpts = zeroed()
-        cui_switch_ex(ctx, "Denoise (N)", &mut frame.denoise, &check)
-        cui_switch_ex(ctx, "Anti-alias (T)", &mut frame.antialias, &check)
-        cui_muted(ctx, "{frame.accumulated} frames".c_str)
+        let mut denoise: CuiPropOpts = zeroed()
+        denoise.tooltip = "N"
+        cui_prop_bool_ex(ctx, "Denoise", &mut frame.denoise, &denoise)
+        let mut smooth: CuiPropOpts = zeroed()
+        smooth.tooltip = "T"
+        cui_prop_bool_ex(ctx, "Anti-alias", &mut frame.antialias, &smooth)
     }
+    cui_inspector_end(ctx)
 
-    let mut line: CuiBox = zeroed()
-    line.gap = 8.0
-    cui_row_begin(ctx, &line)
-    let button: CuiButtonOpts = zeroed()
-    let flight = if controls.flying { "Flying, Tab stops" } else { "Fly (Tab)" }
-    if cui_button_ex(ctx, flight.c_str, &button) { asked.fly = true }
-    if cui_button_ex(ctx, "Save (P)", &button) { asked.screenshot = true }
-    cui_box_end(ctx)
+    if controls.mode == PATH_TRACING { cui_muted(ctx, "{frame.accumulated} frames accumulated".c_str) }
+    // The sun's shadow map, as the real-time renderer drew it, nearer the sun darker: as wide as the
+    // panel lets it be.
+    if controls.realtime() && rt.show_shadow_map {
+        let mut picture: CuiImageOpts = zeroed()
+        picture.width = grow()
+        picture.height = CuiSize { kind: CuiSizeKind::Fixed, value: 260.0 }
+        cui_image_ex(ctx, shadow_image, &picture)
+    }
+}
 
-    // Where the GPU spends the frame.
-    cui_separator(ctx)
+/// The profiler: how fast frames come, `ms` milliseconds each, with the last frames' under it;
+/// where the GPU spends them (each of the pipeline's `rows` that ran and was timed); and what's
+/// drawn.
+fn profiler(ctx: CuiCtx, all: &List<Scene>, shown_scene: usize, frame: &pathtracer::Frame, controls: &Controls, rt: &realtime::Frame, ms: f32, fps: i32, rows: &List<pipeline::Row>, area: (i32, i32, i32, i32)) {
+    let mut speed: CuiMetricOpts = zeroed()
+    speed.spark = &controls.times[0] as *
+    speed.spark_count = TIMES as i32
+    speed.lower_is_better = true
+    cui_metric_ex(ctx, "{fps} fps".c_str, "{hundredths(ms)} ms".c_str, &speed)
+
     let mut parts: [CuiMeterPart; 16] = zeroed()
     let mut shown: usize = 0
+    let mut gpu_ms: f32 = 0.0
     for row in rows {
         if row.ran && row.ms > 0.0 && shown < 16 {
             parts[shown].name = row.name.c_str
             parts[shown].value = row.ms
+            gpu_ms += row.ms
             shown += 1
         }
     }
@@ -556,11 +762,46 @@ fn panel(ui: &mut cui::Ui, all: &List<Scene>, shown_scene: usize, frame: &mut pa
         gpu_time.format = "%.2f"
         cui_pattern_meter_ex(ctx, "passes", &parts[0], shown as i32, &gpu_time)
     }
-    if controls.flying { cui_muted(ctx, "wasd  space  shift  ctrl".c_str) }
 
-    cui_card_end(ctx)
-    cui_box_end(ctx)
-    asked
+    // Each pass on a line of its own: its name, and its time.
+    let inspector_opts: CuiInspectorOpts = zeroed()
+    if cui_inspector_begin_ex(ctx, "passes list", &inspector_opts) {
+        let mut fixed: CuiPropOpts = zeroed()
+        fixed.disabled = true
+        fixed.format = "%.3f"
+        fixed.suffix = "ms"
+        cui_inspector_group(ctx, "Passes", (null() as *bool).at_mut(0))
+        for row in rows {
+            if row.ran {
+                let mut t = row.ms
+                cui_prop_float_ex(ctx, row.name.c_str, &mut t, &fixed)
+            }
+        }
+        let mut total = gpu_ms
+        cui_prop_float_ex(ctx, "total", &mut total, &fixed)
+
+        cui_inspector_group(ctx, "Frame", (null() as *bool).at_mut(0))
+        let (_, _, w, h) = area
+        let mut counts: CuiPropOpts = zeroed()
+        counts.disabled = true
+        counts.format = "%.0f"
+        let mut width = w as f32
+        let mut height = h as f32
+        cui_prop_float_ex(ctx, "Width", &mut width, &counts)
+        cui_prop_float_ex(ctx, "Height", &mut height, &counts)
+        let model = frame.models.get(frame.at)
+        if model {
+            let mut triangles = model.triangles as f32
+            let mut parts_count = model.parts as f32
+            cui_prop_float_ex(ctx, "Triangles", &mut triangles, &counts)
+            cui_prop_float_ex(ctx, "Parts", &mut parts_count, &counts)
+        }
+        if controls.realtime() {
+            let mut lights = rt.lights.len as f32
+            cui_prop_float_ex(ctx, "Lights", &mut lights, &counts)
+        }
+        cui_inspector_end(ctx)
+    }
 }
 
 /// A frame that says `scene` is being loaded, which takes a moment, the window showing nothing
@@ -615,9 +856,14 @@ fn main() {
     let mut inspector = debug::Inspector::new(&mut gpu)
 
     let mut painter = wgpu::Painter::new(&mut gpu)
-    // The dev panel, and whether its button asked for the mouse to be given to the camera.
+    // The dev UI, and whether it asked for the mouse to be given to the camera, and whether the
+    // camera's flown for as long as the right button's held, as it was pressed in the viewport.
     let mut ui = cui::Ui::themed(&mut gpu, CuiThemeMode::Dark)
+    let mut dev = Dev::new()
+    compact(&mut ui)
     let mut toggle_flight = false
+    let mut flying_by_drag = false
+    let mut right_was_held = false
     let shadow_image = ui.image_of(rt_frame.shadow_picture())
     // How long a frame takes, averaged over half a second so the number can be read.
     let mut counted_from = gpu.time()
@@ -722,6 +968,9 @@ fn main() {
         if n { shot_after = n }
     }
     let mut shown_frames: i32 = 0
+    // A picture saved to compare builds is the whole window's, as it always was, without the UI
+    // (unless `SOM_UI=1`).
+    if shot && !io::get_env("SOM_UI") { dev.shown = false }
     if start_turn != 0.0 || start_side != 0.0 || start_ahead != 0.0 {
         controls.heading = vec2(controls.heading.x + start_turn * 0.0174533, controls.heading.y)
         let started = flown(frame.camera, controls.heading, vec2(0.0, 0.0), vec3(start_side * 0.01 * controls.speed, 0.0, start_ahead * 0.01 * controls.speed))
@@ -738,8 +987,11 @@ fn main() {
         frame.seconds = gpu.frame_time()
         // ] asks for the next scene, [ for the one before. One that isn't loaded yet says so for a frame, then is
         // loaded, which takes a moment, and shown.
-        if gpu.pressed(wgpu::Key::RightBracket) { wanted = if shown_scene + 1 < all.len { shown_scene + 1 } else { 0 } }
-        if gpu.pressed(wgpu::Key::LeftBracket) { wanted = if shown_scene > 0 { shown_scene - 1 } else { all.len - 1 } }
+        // Keys typed into the UI's fields aren't shortcuts.
+        let typing = dev.shown && cui_wants_keyboard(ui.ctx)
+        if gpu.pressed(wgpu::Key::F1) { dev.shown = !dev.shown }
+        if !typing && gpu.pressed(wgpu::Key::RightBracket) { wanted = if shown_scene + 1 < all.len { shown_scene + 1 } else { 0 } }
+        if !typing && gpu.pressed(wgpu::Key::LeftBracket) { wanted = if shown_scene > 0 { shown_scene - 1 } else { all.len - 1 } }
         if wanted != shown_scene {
             let slot = places.get(wanted) else break
             let loaded = *slot >= 0
@@ -785,27 +1037,42 @@ fn main() {
             frame.cutouts = any_cutouts
             frame.accumulated = 0
         }
+        let switch_text: string? = io::get_env("SOM_SWITCH_TMP")
+        if switch_text {
+            let n: i32? = i32::parse(switch_text)
+            if n && shown_frames == n { controls.show(&mut frame, PATH_TRACING) }
+        }
         let number_keys = [wgpu::Key::One, wgpu::Key::Two, wgpu::Key::Three, wgpu::Key::Four, wgpu::Key::Five, wgpu::Key::Six, wgpu::Key::Seven, wgpu::Key::Eight, wgpu::Key::Nine, wgpu::Key::Zero]
         for at in 0..number_keys.len {
-            if gpu.pressed(number_keys[at]) { controls.show(&mut frame, at) }
+            if !typing && gpu.pressed(number_keys[at]) { controls.show(&mut frame, at) }
         }
-        if gpu.pressed(wgpu::Key::N) { frame.denoise = !frame.denoise }
-        if gpu.pressed(wgpu::Key::T) { frame.antialias = !frame.antialias }
+        if !typing && gpu.pressed(wgpu::Key::N) { frame.denoise = !frame.denoise }
+        if !typing && gpu.pressed(wgpu::Key::T) { frame.antialias = !frame.antialias }
         // Another number of bounces is another picture: the paths start again.
-        if gpu.pressed(wgpu::Key::Up) && frame.bounces < pathtracer::MOST_BOUNCES {
+        if !typing && gpu.pressed(wgpu::Key::Up) && frame.bounces < pathtracer::MOST_BOUNCES {
             frame.bounces += 1
             frame.accumulated = 0
         }
-        if gpu.pressed(wgpu::Key::Down) && frame.bounces > 1 {
+        if !typing && gpu.pressed(wgpu::Key::Down) && frame.bounces > 1 {
             frame.bounces -= 1
             frame.accumulated = 0
         }
         // Tab goes into flight and out of it; Escape always comes out, whatever else has the keys.
-        if controls.flying && gpu.pressed(wgpu::Key::Escape) {
+        // Or the right button, pressed in the viewport, flies it until it's let go, as an editor's does.
+        let right_held = gpu.right_held()
+        let right_pressed = right_held && !right_was_held
+        right_was_held = right_held
+        if controls.flying && (gpu.pressed(wgpu::Key::Escape) || (flying_by_drag && !right_held)) {
             toggle_flight = false
+            flying_by_drag = false
             controls.flying = false
             gpu.release_mouse()
-        } else if gpu.pressed(wgpu::Key::Tab) || toggle_flight {
+        } else if !controls.flying && right_pressed && dev.over_viewport(&ui, &gpu) {
+            flying_by_drag = true
+            controls.flying = true
+            gpu.grab_mouse()
+        } else if (!typing && gpu.pressed(wgpu::Key::Tab)) || toggle_flight {
+            flying_by_drag = false
             toggle_flight = false
             controls.flying = !controls.flying
             if controls.flying { gpu.grab_mouse() } else { gpu.release_mouse() }
@@ -854,6 +1121,11 @@ fn main() {
         frame.sky = sky
         frame.sun = sky.sun
         rt_frame.sky = sky
+        // The picture's drawn in the viewport, where it was in the last layout, or over the whole
+        // window with the UI hidden.
+        let area = dev.area(&ui, &gpu)
+        let (ax, ay, aw, ah) = area
+        if dev.shown { gpu.draw_in(ax, ay, aw, ah) } else { gpu.draw_in_window() }
         let mut rows: List<pipeline::Row> = List::empty()
         if controls.realtime() {
             let shown_model = frame.models.get(frame.at) else break
@@ -890,15 +1162,19 @@ fn main() {
             rows = inspector.rows(&mut gpu)
         }
         let scene = all.get(shown_scene) else break
-        // The mouse steers the camera while flying, so the panel gets no input then.
+        // The mouse steers the camera while flying, so the UI gets no input then.
         if controls.flying { gpu.events = List::empty() }
-        ui.begin(&mut gpu)
-        let asked = panel(&mut ui, &all, shown_scene, &mut frame, &mut controls, &mut rt_frame, &slots, shadow_image, ms, &rows)
-        ui.end_over(&mut gpu)
+        let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false }
+        if dev.shown {
+            ui.set_zoom(dev.zoom)
+            ui.begin(&mut gpu)
+            asked = dev_ui(&mut ui, &mut dev, &all, shown_scene, &mut frame, &mut controls, &mut rt_frame, &slots, shadow_image, ms, &rows, area)
+            ui.end_over(&mut gpu)
+        }
         if asked.scene != shown_scene { wanted = asked.scene }
         if asked.fly { toggle_flight = true }
         // The frame as it is shown, the panel too, saved beside where this was run.
-        if gpu.pressed(wgpu::Key::P) || asked.screenshot {
+        if (!typing && gpu.pressed(wgpu::Key::P)) || asked.screenshot {
             let file = "{scene.name}.png"
             println("saving {file}")
             gpu.screenshot(file)

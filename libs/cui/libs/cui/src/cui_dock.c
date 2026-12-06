@@ -1056,6 +1056,16 @@ bool cui_dock_panel_begin_ex(cui_ctx *ui, const char *title, bool *open, const c
     ui->last_id = b->tab_id[pi];
     int leaf = p->leaf, body = b->body[leaf];
     if (body < 0 || b->shown[leaf] != pi) return false;
+    if (o->transparent) {
+        /* the leaf and its body unfilled, the tab strip taking the leaf's fill */
+        cui_node *B = &ui->nodes[body];
+        int L = B->parent;
+        B->bg = cui__rgba(0, 0, 0, 0);
+        if (L >= 0 && ui->nodes[L].first >= 0 && ui->nodes[L].first != body) {
+            ui->nodes[ui->nodes[L].first].bg = ui->nodes[L].bg;
+            ui->nodes[L].bg = cui__rgba(0, 0, 0, 0);
+        }
+    }
     cui__open(ui, body);
     int w = cui__node_new(ui, cui__hash_str(name, b->seed ^ 0x9A4E1u));
     cui_node *n = &ui->nodes[w];

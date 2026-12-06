@@ -3653,6 +3653,7 @@ typedef struct cui_dock_panel_opts {
     int _;
     const char *icon;
     bool dirty;                /* unsaved changes: the panel's tab shows a dot in place of its x */
+    bool transparent;          /* no fill behind the content: what the host drew there shows (a game's view) */
 } cui_dock_panel_opts;
 CUI_API bool cui_dock_panel_begin_ex(cui_ctx *ui, const char *title, bool *open, const cui_dock_panel_opts *opts);
 CUI_API void cui_dock_panel_end(cui_ctx *ui);
