@@ -66,11 +66,24 @@ fn probes_round(g: gbuffer::Surface, n: Vec3, reflected: Vec3, roughness: f32, e
 /// What a shine sees where the sky is shut out, as a share of the light that falls there: the room's surfaces are not mirrors, they keep about half.
 mod @const ROOM_KEEPS: f32 = 0.5
 
+/// The light a surface's shine and its coat each get from the sky (`sky_parts`), before `scale`.
+mod struct SkyParts {
+    mod shine: Color<Linear>,
+    mod coat: Color<Linear>,
+}
+
 /// The light `g`'s shine and coat get from `sky`: what they keep of the sky reflected at their roughness, darkened by
 /// what it keeps of the sky (`kept`) and, by `how` (`SKY_BY_OCCLUSION`, `SKY_BY_PROBES` or `SKY_BY_RAYS`), what the world probes say of
 /// it, and `scale` of it, seen from `eye`.
 fn sky_specular(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32, sky: &scene::Sky, grid: Grid, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32, how: u32) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+    let parts = sky_parts(g, kept, materials, eye, sky, grid, scene, irradiance, depth, lift, how)
+    let total = (parts.shine + parts.coat) * scale
+    vec4(total.r, total.g, total.b, 0.0)
+}
+
+/// What the shine and the coat of `g` each get from the sky, and the room the probes light where the sky is shut out, as `sky_specular` adds up.
+mod fn sky_parts(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, sky: &scene::Sky, grid: Grid, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32, how: u32) -> SkyParts {
     let r = receiver_of(g, materials, eye)
     let cos_v = r.shading.dot(r.to_eye).max(0.0001)
     let ambient = r.brdf.environment(cos_v)
@@ -93,8 +106,7 @@ fn sky_specular(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::
     let room_part = linear(room.x, room.y, room.z) * (1.0 - sees)
     let shine = ambient.shine * (sky_part + room_part)
     let coat = linear(coat_light.x, coat_light.y, coat_light.z) * (ambient.coat * sees)
-    let total = (shine + coat) * scale
-    vec4(total.r, total.g, total.b, 0.0)
+    SkyParts { shine, coat }
 }
 
 /// What a kernel that works out the light from the sky is given besides images: a struct of handles alone, as a

@@ -14,7 +14,7 @@
 @const REFLECT_HISTORY: f32 = 8.0
 
 /// The brightest a ray's light is, over what a surface is lit by at most.
-@const REFLECT_BRIGHTEST: f32 = 24.0
+mod @const REFLECT_BRIGHTEST: f32 = 24.0
 
 /// Whether a surface with `ambient` (what it does to light from all round) is traced for: it's smooth enough, or shines enough.
 mod fn reflects(ambient: pbr::Ambient) -> bool {

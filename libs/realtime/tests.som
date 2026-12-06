@@ -277,3 +277,11 @@ fn rays_for_shadows_are_for_a_kernel_and_forward_lighting_uses_the_maps() {
     assert(settings_mode(off) == SHADOWS_OFF, "off is {settings_mode(off)}")
     assert(settings_mode(GraphicsSettings::default()) == SHADOWS_BY_MAP, "the default isn't the maps")
 }
+
+@test
+fn a_higher_quality_screen_reflection_takes_more_steps() {
+    let low = picture_steps(Quality::Low)
+    let medium = picture_steps(Quality::Medium)
+    let high = picture_steps(Quality::High)
+    assert(low > 0 && low < medium && medium < high, "the steps are {low}, {medium} and {high}")
+}

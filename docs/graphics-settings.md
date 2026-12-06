@@ -31,7 +31,7 @@ The jagged edge of the sun's shadow on the floor is the shadow map's resolution.
 The lamp shadows (`local.som`: 24 layers of 1024 by 1024 shared) go on the same row, traced the same way.
 Contact shadows (a short screen-space march) for small detail are a possible extra under the shadow map.
 
-## 2. Reflections: screen space
+## 2. Reflections: screen space (done)
 
 A cheap technique between Sky and Ray traced. It is the usual way to get the room into a reflection (the
 gold trim of Sponza's curtains, the floor in a metal) without a ray a pixel. Where its march finds nothing it

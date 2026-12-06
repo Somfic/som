@@ -360,7 +360,7 @@ impl Frame {
     /// surface can see (`probe_sample`), which the sky's reflection and the traced one's that missed would otherwise show everywhere.
     mod fn wants_world_probes(&self) -> bool {
         let s = self.settings
-        s.global_illumination == GlobalIllumination::LightProbes || s.global_illumination == GlobalIllumination::ScreenProbes || match s.reflections { Reflections::Sky(quality) => quality != Quality::Low, Reflections::RayTraced => true, Reflections::Off => false }
+        s.global_illumination == GlobalIllumination::LightProbes || s.global_illumination == GlobalIllumination::ScreenProbes || match s.reflections { Reflections::Sky(quality) => quality != Quality::Low, Reflections::RayTraced => true, Reflections::ScreenSpace(quality) => quality != Quality::Low, Reflections::Off => false }
     }
 }
 

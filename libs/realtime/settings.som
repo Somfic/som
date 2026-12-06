@@ -23,8 +23,9 @@ pub enum GlobalIllumination { Sky = 0, LightProbes = 1, ScreenProbes = 2, RayTra
 
 /// The light each pixel's shine and coat get: the sky's filtered reflection (`environment.som`), how much of the sky a
 /// surface sees found by the occlusion alone (`Quality::Low`), the world probes too (`Medium`), or the probes and rays to
-/// them (`High`); a ray a pixel for the reflection of the model itself (`reflection.som`); or none.
-pub enum Reflections { Sky(Quality) = 0, RayTraced = 1, Off = 2 }
+/// them (`High`); a ray a pixel for the reflection of the model itself (`reflection.som`); the picture the frame before showed, followed along each
+/// reflection (`screenspace.som`, as many steps as `Quality` says, the sky where it finds nothing); or none.
+pub enum Reflections { Sky(Quality) = 0, RayTraced = 1, Off = 2, ScreenSpace(Quality) = 3 }
 
 /// What the sun and the lamps with a shadow (the brightest at the camera) cast: a shadow map each, as sharp as `Quality` makes it
 /// (`Low` a map a quarter the size, `Medium` the full size, `High` filtered over the pixels beside, for a soft edge); a ray

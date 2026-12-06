@@ -201,6 +201,7 @@ impl Frame {
         passes.add(SkySpecular::new(gpu, Quality::Medium))
         passes.add(SkySpecular::new(gpu, Quality::Low))
         passes.add(TracedReflection::new(gpu))
+        passes.add(ScreenReflection::new(gpu))
         passes.add(NoSpecular::new())
         passes.add(ForwardDirect::new(gpu))
         passes.add(DeferredDirect::new(gpu))
