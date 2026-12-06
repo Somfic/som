@@ -15,6 +15,14 @@ pub @const LOCAL_LAYERS: i32 = 24
 /// The nearest a lamp's shadow sees, as a share of the farthest.
 @const LOCAL_NEAR: f32 = 0.0005
 
+/// What is this close to a lamp isn't in its shadow map (what is round the light, the glass and housing of a street lamp that it is inside of, would shut
+/// all its light in): `pathtracer::LAMP_CLEARANCE` as the rays have it, at most this share of how far it reaches.
+@const LOCAL_CLEARANCE_SHARE: f32 = 0.15
+
+/// How much a face of a point light's view is magnified by: a little less than a square a quarter round, so that a lookup at the edge of a face, moved off the surface,
+/// is still in it and not on the seam, where it would find no shadow and the light would show through as a line.
+@const POINT_FACE_SCALE: f32 = 0.92
+
 /// A light as the forward shader has it: the light, and where its shadow is, if it has one.
 pub struct Caster {
     pub light: scene::Light,
@@ -108,7 +116,7 @@ mod fn local_visible(shadows: &gpu::DepthMap, caster: Caster, point: Vec3, norma
     if lamp.kind == scene::POINT {
         let face = face_of(to)
         axes = Axes::of_face(face)
-        scale = 1.0
+        scale = POINT_FACE_SCALE
         layer = caster.layer + face
     }
     // How big a pixel of the layer is in the world at that distance, for moving the point off the surface.
@@ -199,7 +207,7 @@ impl pipeline::Pass<Frame> for LocalShadows {
             layers += cost
             let far = if caster.light.range > 0.0 { caster.light.range } else { diameter }
             caster.far = far
-            caster.near = far * LOCAL_NEAR
+            caster.near = (far * LOCAL_NEAR).max(pathtracer::LAMP_CLEARANCE.min(far * LOCAL_CLEARANCE_SHARE))
             if caster.light.kind == scene::SPOT {
                 let half = (caster.light.outer_cosine.acos() * 1.1).clamp(0.1, 1.4)
                 caster.scale = 1.0 / half.tan()
@@ -228,7 +236,7 @@ impl pipeline::Pass<Frame> for LocalShadows {
             let faces = if caster.light.kind == scene::POINT { 6 } else { 1 }
             for face in 0..faces {
                 let axes = if caster.light.kind == scene::POINT { Axes::of_face(face) } else { Axes { forward: caster.forward, right: caster.right, up: caster.up } }
-                let scale = if caster.light.kind == scene::POINT { 1.0 } else { caster.scale }
+                let scale = if caster.light.kind == scene::POINT { POINT_FACE_SCALE } else { caster.scale }
                 self.material.draw_depth(gpu, &frame.local, caster.layer + face, &model.depth, LocalView { eye: caster.light.position, forward: axes.forward, right: axes.right, up: axes.up, scale, near: caster.near, far: caster.far })
             }
         }
