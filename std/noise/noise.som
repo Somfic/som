@@ -27,6 +27,14 @@ pub fn shifted(sequence: f32, shift: f32) -> f32 {
 /// they can be. What is sampled by it, averaged over frames, comes to its mean in a few frames and not in many.
 pub fn per_frame(pixel: Vec2, frame: u32) -> f32 = shifted(gradient(pixel), (frame % 1024) as f32 * GOLDEN);
 
+/// Two numbers from 0 up to 1 for the pixel at `pixel` in frame `frame`, for a sample that needs two (a place on a hemisphere or a disc): each is `gradient`
+/// of the pixel (the second of the pixel moved over, so that they are not one number twice) moved on each frame by a step of the R2 sequence (Roberts), the
+/// way of spreading points over a square as evenly as a sequence goes. One pixel's frames cover the square evenly, and the pixels side by side are fine grain.
+pub fn pair(pixel: Vec2, frame: u32) -> Vec2 {
+    let n = (frame % 1024) as f32;
+    vec2(shifted(gradient(pixel), n * 0.7548776662), shifted(gradient(pixel + vec2(47.0, 17.0)), n * 0.5698402910))
+}
+
 /// A number from 0 up to 1 for the whole-number place (`x`, `y`, `z`): the same every time, and nothing like the places beside it.
 fn lattice(x: i32, y: i32, z: i32) -> f32 {
     let mut random = Random::new(x as u32, y as u32, z as u32);
@@ -125,4 +133,26 @@ fn value_is_from_nothing_up_to_one_smooth_and_the_same_each_time() {
     }
     let mean = total / 1000.0;
     assert(mean > 0.4 && mean < 0.6, "the mean is {mean}");
+}
+
+@test
+fn a_pixels_pairs_over_the_frames_cover_the_square_and_are_not_one_number_twice() {
+    for pixel in 0..4 {
+        let at = vec2(3.0 + pixel as f32 * 29.0, 8.0 + pixel as f32 * 13.0);
+        // 16 frames put about four in each quadrant of the square (white noise would leave some with none).
+        let mut a = 0;
+        let mut b = 0;
+        let mut c = 0;
+        let mut d = 0;
+        let mut same = 0;
+        for frame in 0..16 {
+            let t = pair(at, frame as u32);
+            assert(t.x >= 0.0 && t.x < 1.0 && t.y >= 0.0 && t.y < 1.0, "{t.x}, {t.y} at frame {frame}");
+            if t.x < 0.5 { if t.y < 0.5 { a += 1; } else { b += 1; } } else { if t.y < 0.5 { c += 1; } else { d += 1; } }
+            if (t.x - t.y).abs() < 0.02 { same += 1; }
+        }
+        let least = a.min(b).min(c).min(d);
+        assert(least >= 2, "the quadrants have {a}, {b}, {c} and {d}");
+        assert(same < 6, "{same} of 16 pairs are the same number twice");
+    }
 }
