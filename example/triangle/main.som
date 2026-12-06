@@ -1,4 +1,5 @@
 use som::gpu
+use sdl from "../../libs/sdl"
 use wgpu from "../../libs/wgpu"
 
 // The "hello world" of the GPU: one triangle, a colour at each corner, and every pixel
@@ -11,7 +12,8 @@ struct Point {
 }
 
 fn main() {
-    let mut gpu = wgpu::Gpu::open("triangle", 800, 600)
+    let mut window = sdl::Window::open("triangle", 800, 600)
+    let mut gpu = wgpu::Gpu::open(&window)
     let corners = [
         Point { pos: vec2(0.0, 0.6), colour: Color::RED },
         Point { pos: vec2(-0.6, -0.6), colour: Color::GREEN },
@@ -19,7 +21,8 @@ fn main() {
     ]
     let triangle = gpu.mesh(&corners, &[0, 1, 2])
     let mut material = wgpu::Material::plain(vertex, fragment)
-    while gpu.frame() {
+    while window.frame() {
+        gpu.frame(&window)
         material.draw(&mut gpu, &triangle, ())
         gpu.present()
     }

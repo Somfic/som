@@ -138,11 +138,14 @@ Shaders are written in som and compiled to WGSL while compiling. A closure can b
 what it captures becomes its uniforms.
 
 ```som live
+use sdl from "../../libs/sdl"
 use wgpu from "../../libs/wgpu"
 
-let mut gpu = Gpu::open("waves", 800, 450)
-while gpu.frame() {
-    let time = gpu.time()
+let mut window = sdl::Window::open("waves", 800, 450)
+let mut gpu = Gpu::open(&window)
+while window.frame() {
+    gpu.frame(&window)
+    let time = window.time()
     // Runs on the GPU, once per pixel; `time` is sent along each frame.
     gpu.fullscreen((frag) => vec4(frag.uv.x, 0.5 + 0.5 * time.sin(), frag.uv.y, 1.0))
     gpu.present()

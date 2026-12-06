@@ -21,7 +21,8 @@
 //! let mut passes: pipeline::Pipeline<Frame> = pipeline::Pipeline::new()
 //! passes.add(Shade { kernel: wgpu::Kernel::empty() })
 //! passes.add(Show {})
-//! while gpu.frame() {
+//! while window.frame() {
+//!     gpu.frame(&window)
 //!     passes.run(&mut gpu, &mut frame)
 //!     for row in &passes.report(&mut gpu, &frame) { /* its name, whether it ran, and its milliseconds */ }
 //!     gpu.present()

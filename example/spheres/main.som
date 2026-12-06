@@ -1,4 +1,5 @@
 use som::gpu
+use sdl from "../../libs/sdl"
 use wgpu from "../../libs/wgpu"
 
 // Physically based shading of a mesh: a `@vertex` shader places each corner of a sphere, and
@@ -133,13 +134,15 @@ fn sphere(gpu: &mut wgpu::Gpu) -> wgpu::Mesh<Corner> {
 }
 
 fn main() {
-    let mut gpu = wgpu::Gpu::open("spheres", 1100, 600)
+    let mut window = sdl::Window::open("spheres", 1100, 600)
+    let mut gpu = wgpu::Gpu::open(&window)
     let ball = sphere(&mut gpu)
     let mut material = wgpu::Material::new(place, shade)
     let mut labels = wgpu::Painter::new(&mut gpu)
 
-    while gpu.frame() {
-        let time = gpu.time()
+    while window.frame() {
+        gpu.frame(&window)
+        let time = window.time()
         gpu.fullscreen((frag) => rgba(0.02, 0.025, 0.04 + 0.05 * (1.0 - frag.uv.y), 1.0))
 
         let aspect = gpu.width as f32 / gpu.height as f32

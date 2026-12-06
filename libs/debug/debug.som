@@ -7,7 +7,8 @@
 //! ```
 //! use debug from "../../libs/debug"
 //! let mut inspector = debug::Inspector::new(&mut gpu)
-//! while gpu.frame() {
+//! while window.frame() {
+//!     gpu.frame(&window)
 //!     inspector.show(&mut gpu, &model, camera, debug::NORMALS)
 //!     gpu.present()
 //! }

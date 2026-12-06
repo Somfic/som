@@ -16,8 +16,9 @@
 //! let camera = gpu::Camera::looking(eye, at)
 //! let mut frame = reallife::Frame::new(&mut gpu, model, camera, sun, 0.02)
 //! let mut passes = reallife::Frame::passes(&mut gpu)
-//! while gpu.frame() {
-//!     frame.seconds = gpu.frame_time()
+//! while window.frame() {
+//!     gpu.frame(&window)
+//!     frame.seconds = window.frame_time()
 //!     passes.run(&mut gpu, &mut frame)
 //!     gpu.present()
 //! }

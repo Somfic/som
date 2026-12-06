@@ -1,4 +1,5 @@
 use som::gpu
+use sdl from "../../libs/sdl"
 use wgpu from "../../libs/wgpu"
 
 // A voxel world, drawn by a fragment shader: each pixel's ray walks the grid one cell at a
@@ -157,15 +158,17 @@ fn trace(frag: gpu::Fragment, v: &View, land: &Land) -> Color {
 }
 
 fn main() {
-    let mut gpu = wgpu::Gpu::open("voxels", 1280, 720)
+    let mut window = sdl::Window::open("voxels", 1280, 720)
+    let mut gpu = wgpu::Gpu::open(&window)
     let mut land = Land { heights: gpu.image(AREA, AREA), tops: gpu.image(AREA / BLOCK, AREA / BLOCK) }
-    gpu.grab_mouse()
+    window.grab_mouse()
     let mut eye = vec3(0.0, 14.0, 0.0)
     let mut yaw = 0.6
     let mut pitch = -0.3
-    while gpu.frame() {
-        let dt = gpu.frame_time()
-        let turned = gpu.mouse_moved() * MOUSE_TURN
+    while window.frame() {
+        gpu.frame(&window)
+        let dt = window.frame_time()
+        let turned = window.mouse_moved() * MOUSE_TURN
         yaw += turned.x
         pitch = (pitch - turned.y).clamp(-1.5, 1.5)
 
@@ -173,12 +176,12 @@ fn main() {
         let right = vec3(yaw.cos(), 0.0, yaw.sin())
         let up = right.cross(forward)
         let mut fly = vec3(0.0)
-        if gpu.held(W) { fly += forward }
-        if gpu.held(S) { fly -= forward }
-        if gpu.held(D) { fly += right }
-        if gpu.held(A) { fly -= right }
-        if gpu.held(Space) { fly += vec3(0, 1, 0) }
-        if gpu.held(LeftShift) { fly -= vec3(0, 1, 0) }
+        if window.held(W) { fly += forward }
+        if window.held(S) { fly -= forward }
+        if window.held(D) { fly += right }
+        if window.held(A) { fly -= right }
+        if window.held(Space) { fly += vec3(0, 1, 0) }
+        if window.held(LeftShift) { fly -= vec3(0, 1, 0) }
         if fly.length > 0.0 {
             eye += fly.normalized * (SPEED * dt)
         }

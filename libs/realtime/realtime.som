@@ -9,10 +9,11 @@
 //! let mut frame = realtime::Frame::new(&mut gpu)
 //!     frame.set_model(&model)
 //! let mut passes = realtime::Frame::passes(&mut gpu)
-//! while gpu.frame() {
+//! while window.frame() {
+//!     gpu.frame(&window)
 //!     frame.camera = camera
 //!     frame.lights = lights
-//!     frame.seconds = gpu.frame_time()
+//!     frame.seconds = window.frame_time()
 //!     passes.run(&mut gpu, &mut frame)
 //!     gpu.present()
 //! }

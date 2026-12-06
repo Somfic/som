@@ -161,18 +161,18 @@ Edge have; elsewhere, a page whose program has an `async` function says it can't
 
 ## The GPU
 
-`libs/wgpu` runs in a browser that has WebGPU and JSPI. Its window is the `canvas` it's
+`libs/wgpu` runs in a browser that has WebGPU and JSPI, and `libs/sdl` too. Its window is the `canvas` it's
 started with, as big as the page makes it, or else a canvas filling the page (the build
 folder's `index.html`, which writes the program's output over it). Either way it follows
-its size, as a native window is resized when it's dragged bigger: `Gpu::open`'s size is only
+its size, as a native window is resized when it's dragged bigger: `sdl::Window::open`'s size is only
 for a canvas the page doesn't size. Its keys are those pressed while its canvas has focus,
 which clicking it gives; its mouse, the page's over it. What's drawn is WebGPU's, the
 browser's own.
-`webgpu.js` gives it WebGPU's C API (`webgpu.h`, beside it) on `navigator.gpu`, and `sdl.js`
-the part of SDL it uses. A loop of frames pauses at each `gpu.present()` until the browser
+`webgpu.js` gives `libs/wgpu` WebGPU's C API (`webgpu.h`, beside it) on `navigator.gpu`, and
+`libs/sdl`'s `sdl.js` the part of SDL it uses. A loop of frames pauses at each `gpu.present()` until the browser
 draws the next, so the page goes on; what wgpu-native waits for, a device or a buffer read
 back, the program pauses for.
 
-The mouse can only be grabbed (`gpu.grab_mouse()`) once the canvas is clicked: a page can't
+The mouse can only be grabbed (`window.grab_mouse()`) once the canvas is clicked: a page can't
 before. Escape ends the program, as it closes the window elsewhere: only the one whose
 canvas has focus.

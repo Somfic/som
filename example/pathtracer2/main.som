@@ -1,5 +1,6 @@
 use som::gpu
 use som::gpu::ray
+use sdl from "../../libs/sdl"
 use wgpu from "../../libs/wgpu"
 
 // `example/pathtracer` again, its scene made of triangles: each wall, the light and the balls
@@ -227,13 +228,15 @@ fn radiance(scene: &ray::Traced, start: Ray, rng: &mut Random) -> Color<Linear> 
 }
 
 fn main() {
-    let mut gpu = wgpu::Gpu::open("pathtracer2", 1280, 720)
+    let mut window = sdl::Window::open("pathtracer2", 1280, 720)
+    let mut gpu = wgpu::Gpu::open(&window)
     let traced = gpu.upload(&cornell_box())
     // Each pixel's light summed over its paths, and how many: one for each point of the window.
     let mut sums: gpu::Image<Vec4> = gpu.image(1, 1)
     let eye = vec3(0.0, 1.0, 1.8)
     let mut frame: u32 = 0
-    while gpu.frame() {
+    while window.frame() {
+        gpu.frame(&window)
         // A new size starts again, as many pixels as there are points now.
         if gpu.fit_points(&mut sums) {
             frame = 0

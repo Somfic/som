@@ -1,5 +1,6 @@
 use som::io
 use som::gpu
+use sdl from "../../libs/sdl"
 use wgpu from "../../libs/wgpu"
 
 @if WEB {
@@ -36,11 +37,11 @@ mod @const DISPLAY_DIMENSIONS = (width: 128 as u8, height: 64 as u8)
 //   4 5 6 D    Q W E R
 //   7 8 9 E    A S D F
 //   A 0 B F    Z X C V
-@const KEYPAD: [wgpu::Key; 16] = [
-  wgpu::Key::X, wgpu::Key::One, wgpu::Key::Two, wgpu::Key::Three,
-  wgpu::Key::Q, wgpu::Key::W, wgpu::Key::E, wgpu::Key::A,
-  wgpu::Key::S, wgpu::Key::D, wgpu::Key::Z, wgpu::Key::C,
-  wgpu::Key::Four, wgpu::Key::R, wgpu::Key::F, wgpu::Key::V,
+@const KEYPAD: [sdl::Key; 16] = [
+  sdl::Key::X, sdl::Key::One, sdl::Key::Two, sdl::Key::Three,
+  sdl::Key::Q, sdl::Key::W, sdl::Key::E, sdl::Key::A,
+  sdl::Key::S, sdl::Key::D, sdl::Key::Z, sdl::Key::C,
+  sdl::Key::Four, sdl::Key::R, sdl::Key::F, sdl::Key::V,
 ]
 
 type HalfValue = distinct u4
@@ -120,12 +121,14 @@ for i in 0..BIG_FONT.len {
   memory[BIG_FONT_AT + i] = BIG_FONT[i]
 }
 
-let mut window = wgpu::Gpu::open("chip8", DISPLAY_DIMENSIONS.width * 5, DISPLAY_DIMENSIONS.height * 5)
-let mut display = window.synced([0 as i32; DISPLAY_DIMENSIONS.width * DISPLAY_DIMENSIONS.height])
-let mut screen = Screen::new(&mut window)
+let mut window = sdl::Window::open("chip8", DISPLAY_DIMENSIONS.width * 5, DISPLAY_DIMENSIONS.height * 5)
+let mut gpu = wgpu::Gpu::open(&window)
+let mut display = gpu.synced([0 as i32; DISPLAY_DIMENSIONS.width * DISPLAY_DIMENSIONS.height])
+let mut screen = Screen::new(&mut gpu)
 let mut hires = false
 
 while window.frame() {
+  gpu.frame(&window)
   if delay_timer > 0 {
     delay_timer -= 1
   }
@@ -363,6 +366,6 @@ while window.frame() {
     }
   }
 
-  screen.draw(&mut window, &display, hires)
-  window.present()
+  screen.draw(&mut gpu, &display, hires, window.time())
+  gpu.present()
 }

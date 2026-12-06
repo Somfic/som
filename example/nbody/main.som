@@ -1,4 +1,5 @@
 use som::gpu
+use sdl from "../../libs/sdl"
 use wgpu from "../../libs/wgpu"
 use som::mem
 
@@ -713,7 +714,8 @@ fn count_body(cells: &Cells, g: Grid, index: u32, body: Body, seen_s: f32) {
 }
 
 fn main() {
-    let mut gpu = wgpu::Gpu::open("dust", 1280, 800)
+    let mut window = sdl::Window::open("dust", 1280, 800)
+    let mut gpu = wgpu::Gpu::open(&window)
     // The bodies as they are, and as the next step makes them: swapped after each.
     let mut now: gpu::Buffer<Body> = gpu.buffer(BODIES)
     let mut next: gpu::Buffer<Body> = gpu.buffer(BODIES)
@@ -721,16 +723,17 @@ fn main() {
     let mut generation: u32 = 0
     let mut frames_run: i32 = 0
     // When the disk was last laid down, by the wall's clock.
-    let mut laid_s = gpu.time()
-    while gpu.frame() {
-        if frames_run == 0 || gpu.pressed(wgpu::Key::R) {
+    let mut laid_s = window.time()
+    while window.frame() {
+        gpu.frame(&window)
+        if frames_run == 0 || window.pressed(sdl::Key::R) {
             generation = generation + 1
             gpu.fill(&mut now, (i) => laid_down(i, generation))
             frames_run = 0
-            laid_s = gpu.time()
+            laid_s = window.time()
         }
         // This frame's time on the disk, and the run-ahead's while it lasts, in steps.
-        let frame_s = gpu.frame_time().min(LONGEST_FRAME_S)
+        let frame_s = window.frame_time().min(LONGEST_FRAME_S)
         let ahead = if frames_run < RUN_AHEAD_FRAMES { RUN_AHEAD_STEPS * LONGEST_STEP_S } else { 0.0 }
         let disk_s = frame_s * DISK_SECONDS_PER_SECOND + ahead
         let count = ((disk_s / LONGEST_STEP_S).ceil() as i32).clamp(1, MOST_STEPS)
@@ -744,7 +747,7 @@ fn main() {
         // Every body counted into the cells.
         let size = vec2(gpu.width as f32, gpu.height as f32)
         let grid = grid_of(size)
-        let t = gpu.time()
+        let t = window.time()
         let seen_s = t - laid_s
         gpu.clear(&mut cells)
         gpu.each(BODIES, (i) => {

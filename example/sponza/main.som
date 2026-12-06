@@ -2,6 +2,7 @@ use som::io
 use som::mem
 use som::gpu
 use som::gpu::ray
+use sdl from "../../libs/sdl"
 use wgpu from "../../libs/wgpu"
 use scene from "../../libs/scene"
 use gbuffer from "../../libs/gbuffer"
@@ -451,9 +452,9 @@ impl Dev {
     }
 
     /// Whether the mouse is over the viewport, as the last layout had it.
-    fn over_viewport(&self, ui: &cui::Ui, gpu: &wgpu::Gpu) -> bool {
+    fn over_viewport(&self, ui: &cui::Ui, window: &sdl::Window, gpu: &wgpu::Gpu) -> bool {
         let (x, y, w, h) = self.area(ui, gpu)
-        let m = gpu.mouse()
+        let m = window.mouse()
         let px = m.x * gpu.width as f32
         let py = m.y * gpu.height as f32
         px >= x as f32 && py >= y as f32 && px < (x + w) as f32 && py < (y + h) as f32
@@ -1100,7 +1101,8 @@ fn main() {
         println("no model: run `example/sponza/download.sh` first")
         return
     }
-    let mut gpu = wgpu::Gpu::open("scenes", 1280, 720)
+    let mut window = sdl::Window::open("scenes", 1280, 720)
+    let mut gpu = wgpu::Gpu::open(&window)
     gpu.set_owner("{first.name}")
     let mut model = scene::Model::load_without(&mut gpu, path, first.glass.as_slice()) else e => {
         println("couldn't load the model: {e}")
@@ -1145,7 +1147,7 @@ fn main() {
     let mut painter = wgpu::Painter::new(&mut gpu)
     // The dev UI, and whether it asked for the mouse to be given to the camera, and whether the
     // camera's flown for as long as the right button's held, as it was pressed in the viewport.
-    let mut ui = cui::Ui::themed(&mut gpu, CuiThemeMode::Dark)
+    let mut ui = cui::Ui::themed(&mut window, CuiThemeMode::Dark)
     let mut dev = Dev::new()
     compact(&mut ui)
     let mut toggle_flight = false
@@ -1153,7 +1155,7 @@ fn main() {
     let mut right_was_held = false
     let shadow_image = ui.image_of(rt_frame.shadow_picture())
     // How long a frame takes, averaged over half a second so the number can be read.
-    let mut counted_from = gpu.time()
+    let mut counted_from = window.time()
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
@@ -1288,22 +1290,23 @@ fn main() {
         let started = flown(frame.camera, controls.heading, vec2(0.0, 0.0), vec3(start_side * 0.01 * controls.speed, 0.0, start_ahead * 0.01 * controls.speed))
         frame.camera = started.camera
     }
-    while gpu.frame() {
+    while window.frame() {
+        gpu.frame(&window)
         counted += 1
-        let now = gpu.time()
+        let now = window.time()
         if now - counted_from >= 0.5 {
             ms = (now - counted_from) * 1000.0 / counted as f32
             counted_from = now
             counted = 0
         }
-        frame.seconds = gpu.frame_time()
+        frame.seconds = window.frame_time()
         // ] asks for the next scene, [ for the one before. One that isn't loaded yet says so for a frame, then is
         // loaded, which takes a moment, and shown.
         // Keys typed into the UI's fields aren't shortcuts.
         let typing = dev.shown && cui_wants_keyboard(ui.ctx)
-        if gpu.pressed(wgpu::Key::F1) { dev.shown = !dev.shown }
-        if !typing && gpu.pressed(wgpu::Key::RightBracket) { wanted = if shown_scene + 1 < all.len { shown_scene + 1 } else { 0 } }
-        if !typing && gpu.pressed(wgpu::Key::LeftBracket) { wanted = if shown_scene > 0 { shown_scene - 1 } else { all.len - 1 } }
+        if window.pressed(sdl::Key::F1) { dev.shown = !dev.shown }
+        if !typing && window.pressed(sdl::Key::RightBracket) { wanted = if shown_scene + 1 < all.len { shown_scene + 1 } else { 0 } }
+        if !typing && window.pressed(sdl::Key::LeftBracket) { wanted = if shown_scene > 0 { shown_scene - 1 } else { all.len - 1 } }
         if wanted != shown_scene {
             let slot = places.get(wanted) else break
             let loaded = *slot >= 0
@@ -1373,40 +1376,40 @@ fn main() {
             let n: i32? = i32::parse(switch_text)
             if n && shown_frames == n { controls.show(&mut frame, PATH_TRACING) }
         }
-        let number_keys = [wgpu::Key::One, wgpu::Key::Two, wgpu::Key::Three, wgpu::Key::Four, wgpu::Key::Five, wgpu::Key::Six, wgpu::Key::Seven, wgpu::Key::Eight, wgpu::Key::Nine, wgpu::Key::Zero]
+        let number_keys = [sdl::Key::One, sdl::Key::Two, sdl::Key::Three, sdl::Key::Four, sdl::Key::Five, sdl::Key::Six, sdl::Key::Seven, sdl::Key::Eight, sdl::Key::Nine, sdl::Key::Zero]
         for at in 0..number_keys.len {
-            if !typing && gpu.pressed(number_keys[at]) { controls.show(&mut frame, at) }
+            if !typing && window.pressed(number_keys[at]) { controls.show(&mut frame, at) }
         }
-        if !typing && gpu.pressed(wgpu::Key::N) { frame.denoise = !frame.denoise }
-        if !typing && gpu.pressed(wgpu::Key::T) { frame.antialias = !frame.antialias }
+        if !typing && window.pressed(sdl::Key::N) { frame.denoise = !frame.denoise }
+        if !typing && window.pressed(sdl::Key::T) { frame.antialias = !frame.antialias }
         // Another number of bounces is another picture: the paths start again.
-        if !typing && gpu.pressed(wgpu::Key::Up) && frame.bounces < reallife::MOST_BOUNCES {
+        if !typing && window.pressed(sdl::Key::Up) && frame.bounces < reallife::MOST_BOUNCES {
             frame.bounces += 1
             frame.accumulated = 0
         }
-        if !typing && gpu.pressed(wgpu::Key::Down) && frame.bounces > 1 {
+        if !typing && window.pressed(sdl::Key::Down) && frame.bounces > 1 {
             frame.bounces -= 1
             frame.accumulated = 0
         }
         // Tab goes into flight and out of it; Escape always comes out, whatever else has the keys.
         // Or the right button, pressed in the viewport, flies it until it's let go, as an editor's does.
-        let right_held = gpu.right_held()
+        let right_held = window.right_held()
         let right_pressed = right_held && !right_was_held
         right_was_held = right_held
-        if controls.flying && (gpu.pressed(wgpu::Key::Escape) || (flying_by_drag && !right_held)) {
+        if controls.flying && (window.pressed(sdl::Key::Escape) || (flying_by_drag && !right_held)) {
             toggle_flight = false
             flying_by_drag = false
             controls.flying = false
-            gpu.release_mouse()
-        } else if !controls.flying && right_pressed && dev.over_viewport(&ui, &gpu) {
+            window.release_mouse()
+        } else if !controls.flying && right_pressed && dev.over_viewport(&ui, &window, &gpu) {
             flying_by_drag = true
             controls.flying = true
-            gpu.grab_mouse()
-        } else if (!typing && gpu.pressed(wgpu::Key::Tab)) || toggle_flight {
+            window.grab_mouse()
+        } else if (!typing && window.pressed(sdl::Key::Tab)) || toggle_flight {
             flying_by_drag = false
             toggle_flight = false
             controls.flying = !controls.flying
-            if controls.flying { gpu.grab_mouse() } else { gpu.release_mouse() }
+            if controls.flying { window.grab_mouse() } else { window.release_mouse() }
         }
         // A camera that turns by itself, as the mouse would turn it (`SOM_SPIN`): for looking at what happens as it moves.
         if spin != 0.0 {
@@ -1422,15 +1425,15 @@ fn main() {
         }
         // Flying moves the camera, and a picture from somewhere else starts the paths again.
         if controls.flying {
-            let turned = gpu.mouse_moved()
+            let turned = window.mouse_moved()
             let mut fly = vec3(0.0, 0.0, 0.0)
-            if gpu.held(wgpu::Key::W) { fly.z += 1.0 }
-            if gpu.held(wgpu::Key::S) { fly.z -= 1.0 }
-            if gpu.held(wgpu::Key::D) { fly.x += 1.0 }
-            if gpu.held(wgpu::Key::A) { fly.x -= 1.0 }
-            if gpu.held(wgpu::Key::Space) { fly.y += 1.0 }
-            if gpu.held(wgpu::Key::LeftShift) { fly.y -= 1.0 }
-            let faster = if gpu.held(wgpu::Key::LeftControl) { FASTER } else { 1.0 }
+            if window.held(sdl::Key::W) { fly.z += 1.0 }
+            if window.held(sdl::Key::S) { fly.z -= 1.0 }
+            if window.held(sdl::Key::D) { fly.x += 1.0 }
+            if window.held(sdl::Key::A) { fly.x -= 1.0 }
+            if window.held(sdl::Key::Space) { fly.y += 1.0 }
+            if window.held(sdl::Key::LeftShift) { fly.y -= 1.0 }
+            let faster = if window.held(sdl::Key::LeftControl) { FASTER } else { 1.0 }
             let by = if fly.length > 0.0 { fly.normalized * (controls.speed * faster * frame.seconds) } else { fly }
             if turned.x != 0.0 || turned.y != 0.0 || fly.length > 0.0 {
                 let went = flown(frame.camera, controls.heading, turned, by)
@@ -1492,7 +1495,7 @@ fn main() {
             rt_frame.share_scene(shown_model, &uploaded.traced)
             rt_frame.camera = frame.camera
             rt_frame.lights = lights
-            rt_frame.seconds = gpu.frame_time()
+            rt_frame.seconds = window.frame_time()
             rt_frame.view = if controls.mode == LIGHT_INDIRECT { realtime::SHOW_INDIRECT } else if controls.mode == LIGHT_OCCLUSION { realtime::SHOW_OCCLUSION } else { realtime::SHOW_PICTURE }
             rt_passes.run(&mut gpu, &mut rt_frame)
             rows = rt_passes.report(&mut gpu, &rt_frame)
@@ -1507,18 +1510,18 @@ fn main() {
         }
         let scene = all.get(shown_scene) else break
         // The mouse steers the camera while flying, so the UI gets no input then.
-        if controls.flying { gpu.events = List::empty() }
+        if controls.flying { window.events = List::empty() }
         let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false }
         if dev.shown {
             ui.set_zoom(dev.zoom)
-            ui.begin(&mut gpu)
+            ui.begin(&window)
             asked = dev_ui(&mut ui, &mut dev, &all, shown_scene, &mut frame, &mut controls, &mut rt_frame, shadow_image, ms, &rows, &memory, area)
-            ui.end_over(&mut gpu)
+            ui.end_over(&mut window, &mut gpu)
         }
         if asked.scene != shown_scene { wanted = asked.scene }
         if asked.fly { toggle_flight = true }
         // The frame as it is shown, the panel too, saved beside where this was run.
-        if (!typing && gpu.pressed(wgpu::Key::P)) || asked.screenshot {
+        if (!typing && window.pressed(sdl::Key::P)) || asked.screenshot {
             let file = "{scene.name}.png"
             println("saving {file}")
             gpu.screenshot(file)

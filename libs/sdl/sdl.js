@@ -1,4 +1,4 @@
-// What `wgpu.som` uses of SDL3, for a program built for the web: the window is a canvas, and
+// What `sdl.som` uses of SDL3, for a program built for the web: the window is a canvas, and
 // its input the page's keyboard and mouse events on it, given as SDL gives them. Sizes are
 // in CSS pixels, SDL's points; the canvas has a pixel for each of the screen's.
 //

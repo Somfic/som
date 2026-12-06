@@ -1,4 +1,5 @@
 use som::gpu
+use sdl from "../../libs/sdl"
 use wgpu from "../../libs/wgpu"
 
 // A small first-person shooter, drawn by one som shader, a closure in `main` calling
@@ -138,7 +139,7 @@ fn rotated(v: Vec2, by: f32) -> Vec2 {
 
 fn alive(e: &Enemy) -> bool = e.health > 0
 
-fn update(g: &mut Game, gpu: &wgpu::Gpu, dt: f32) {
+fn update(g: &mut Game, window: &sdl::Window, dt: f32) {
     g.time += dt
     g.hurt = (g.hurt - dt * 2.0).max(0.0)
     g.flash = (g.flash - dt * 8.0).max(0.0)
@@ -148,9 +149,9 @@ fn update(g: &mut Game, gpu: &wgpu::Gpu, dt: f32) {
     }
 
     // Turning: the mouse, or the arrow keys.
-    let mut turn = gpu.mouse_moved().x * MOUSE_TURN
-    if gpu.held(wgpu::Key::Left) { turn -= TURN * dt }
-    if gpu.held(wgpu::Key::Right) { turn += TURN * dt }
+    let mut turn = window.mouse_moved().x * MOUSE_TURN
+    if window.held(sdl::Key::Left) { turn -= TURN * dt }
+    if window.held(sdl::Key::Right) { turn += TURN * dt }
     g.camera.dir = rotated(g.camera.dir, turn)
     g.camera.plane = rotated(g.camera.plane, turn)
 
@@ -158,16 +159,16 @@ fn update(g: &mut Game, gpu: &wgpu::Gpu, dt: f32) {
     let forward = g.camera.dir
     let side = vec2(-forward.y, forward.x)
     let mut walk = vec2(0.0, 0.0)
-    if gpu.held(wgpu::Key::W) { walk = walk + forward }
-    if gpu.held(wgpu::Key::S) { walk = walk - forward }
-    if gpu.held(wgpu::Key::D) { walk = walk + side }
-    if gpu.held(wgpu::Key::A) { walk = walk - side }
+    if window.held(sdl::Key::W) { walk = walk + forward }
+    if window.held(sdl::Key::S) { walk = walk - forward }
+    if window.held(sdl::Key::D) { walk = walk + side }
+    if window.held(sdl::Key::A) { walk = walk - side }
     if walk.length > 0.0 {
         g.camera.pos = slide(g, g.camera.pos, walk.normalized * SPEED * dt)
     }
 
     // Shooting: the nearest monster under the crosshair that can be seen.
-    let fire = gpu.left_held() || gpu.held(wgpu::Key::Space)
+    let fire = window.left_held() || window.held(sdl::Key::Space)
     if fire && g.reload <= 0.0 {
         g.reload = 0.35
         g.flash = 1.0
@@ -233,7 +234,7 @@ fn scene(g: &Game) -> Scene {
 }
 
 /// The gun and what's written over the halls.
-fn hud(g: &Game, gpu: &mut wgpu::Gpu, p: &mut wgpu::Painter) {
+fn hud(g: &Game, window: &sdl::Window, gpu: &mut wgpu::Gpu, p: &mut wgpu::Painter) {
     let white = color(255, 255, 255, 255)
 
     // The gun, kicking back as it fires.
@@ -261,7 +262,7 @@ fn hud(g: &Game, gpu: &mut wgpu::Gpu, p: &mut wgpu::Painter) {
     for i in 0..MONSTERS if alive(&g.enemies[i]) { left += 1 }
     let count = "monsters: {left}"
     p.text(gpu, W - 20.0 - p.text_width(count, 20.0), H - 38.0, 20.0, count, white)
-    p.text(gpu, 10.0, 10.0, 16.0, "{gpu.fps()} fps", color(120, 255, 120, 255))
+    p.text(gpu, 10.0, 10.0, 16.0, "{window.fps()} fps", color(120, 255, 120, 255))
 
     let message = if g.health <= 0 {
         p.rect(gpu, 0.0, 0.0, W, H, color(80, 0, 0, 120))
@@ -275,8 +276,9 @@ fn hud(g: &Game, gpu: &mut wgpu::Gpu, p: &mut wgpu::Painter) {
 }
 
 fn main() {
-    let mut gpu = wgpu::Gpu::open("som: cinder halls", W as i32, H as i32)
-    gpu.grab_mouse()
+    let mut window = sdl::Window::open("som: cinder halls", W as u32, H as u32)
+    let mut gpu = wgpu::Gpu::open(&window)
+    window.grab_mouse()
 
     // The shader: written below, where it's drawn.
     let mut painter = wgpu::Painter::new(&mut gpu)
@@ -284,16 +286,17 @@ fn main() {
     gpu.load_grid(&mut map)
     let mut g = new_game(map)
 
-    while gpu.frame() {
-        if gpu.pressed(wgpu::Key::R) {
+    while window.frame() {
+        gpu.frame(&window)
+        if window.pressed(sdl::Key::R) {
             restart(&mut g)
         }
-        update(&mut g, &gpu, gpu.frame_time().min(0.1))
+        update(&mut g, &window, window.frame_time().min(0.1))
         // The halls and every monster, a pixel at a time on the GPU: the closure is the
         // shader, and what it captures, `s`, its uniforms.
         let s = scene(&g)
         gpu.fullscreen((frag) => halls(frag, &s))
-        hud(&g, &mut gpu, &mut painter)
+        hud(&g, &window, &mut gpu, &mut painter)
         gpu.present()
     }
 }

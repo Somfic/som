@@ -1,6 +1,7 @@
 use som::io
 use som::gpu
 use som::gpu::ray
+use sdl from "../../libs/sdl"
 use wgpu from "../../libs/wgpu"
 
 // Rays traced on the GPU through a scene of meshes, by the tree the CPU builds (`gpu::ray`):
@@ -140,7 +141,8 @@ fn check(seen: &List<Vec4>, scene: &ray::Scene) {
 }
 
 fn main() {
-    let mut gpu = wgpu::Gpu::open("raytrace", 1280, 720)
+    let mut window = sdl::Window::open("raytrace", 1280, 720)
+    let mut gpu = wgpu::Gpu::open(&window)
     let mut scene = ray::Scene::empty()
     let meshes = [scene.add(floor()), scene.add(sphere(24, 48)), scene.add(ring(0.35, 64, 32))]
     let mut triangles = 0
@@ -157,8 +159,9 @@ fn main() {
     gpu.read(&picture, seen.as_slice_mut())
     check(&seen, &scene)
 
-    while gpu.frame() {
-        place(&mut scene, gpu.time(), meshes)
+    while window.frame() {
+        gpu.frame(&window)
+        place(&mut scene, window.time(), meshes)
         gpu.write(&mut traced, &scene)
         gpu.fullscreen((frag) => {
             let r = camera(frag.centered)

@@ -32,12 +32,15 @@ everything it calls with it, and it still runs (and can be tested) on the CPU.
 ## A closure: what it captures are its uniforms
 
 ```som
+use sdl from "../../libs/sdl"
 use wgpu from "../../libs/wgpu"
 
-let mut gpu = wgpu::Gpu::open("demo", 800, 450)
+let mut window = sdl::Window::open("demo", 800, 450)
+let mut gpu = wgpu::Gpu::open(&window)
 let mut background = wgpu::Shader::empty()
-while gpu.frame() {
-    let time = gpu.time()
+while window.frame() {
+    gpu.frame(&window)
+    let time = window.time()
     background.fullscreen(&mut gpu, (frag) => vec4(frag.uv.x, 0.5 + 0.5 * time.sin(), 0.0, 1.0))
     gpu.present()
 }
@@ -372,16 +375,18 @@ It's a folder, `libs/wgpu` in the som repository, and a program says where it is
 `use wgpu` anywhere in the program. A library is a folder of `.som` files, as a program's own
 module is.
 
-`wgpu::Gpu::open(title, width, height)` opens a window (`brew install wgpu-native sdl3`;
-for hardware ray queries `brew install somfic/tap/wgpu-native-ray-tracing` in place of
-`wgpu-native`, the fork the flake builds too) and
-the GPU. Each frame is `gpu.frame()` (false once it's closed, or Escape is pressed), drawing,
-then `gpu.present()`. Also:
+The window is another library's, `libs/sdl` (`brew install sdl3`): `sdl::Window::open(title,
+width, height)` opens it, and `wgpu::Gpu::open(&window)` the GPU that draws to it (`brew install
+wgpu-native`; for hardware ray queries `brew install somfic/tap/wgpu-native-ray-tracing` in place of
+`wgpu-native`, the fork the flake builds too). Neither needs the other: the window is a
+`gpu::Window`, a trait in `som::gpu` that says what the system calls it and how big it is, and
+`Gpu::headless()` is a GPU with no window at all. Each frame is `window.frame()` (false once it's
+closed, or Escape is pressed), `gpu.frame(&window)`, drawing, then `gpu.present()`. Also:
 
-- Input: `gpu.pressed(wgpu::Key::R)` (since the frame before), `gpu.held(Key::W)`,
-  `gpu.mouse()` (as a `uv`), `gpu.mouse_moved()` (after `gpu.grab_mouse()`), `left_held`,
+- Input, the window's: `window.pressed(sdl::Key::R)` (since the frame before), `window.held(Key::W)`,
+  `window.mouse()` (as a `uv`), `window.mouse_moved()` (after `window.grab_mouse()`), `left_held`,
   `right_held`.
-- Time: `gpu.time()`, `gpu.frame_time()`, `gpu.fps()`.
+- Time, the window's too: `window.time()`, `window.frame_time()`, `window.fps()`.
 - Data: `gpu.load_texture(w, h, pixels)`, `gpu.load_grid(&mut grid)`, `gpu.buffer<T>(len)`,
   `gpu.upload(&items)`, `gpu.write(&buffer, &items)`, `gpu.read(&buffer, &mut into)`,
   `gpu.read_later(&buffer)` and `gpu.take(&mut reading, &mut into)`.

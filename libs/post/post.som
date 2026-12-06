@@ -18,9 +18,10 @@
 //! ```
 //! use post from "../../libs/post"
 //! let mut exposure = post::Exposure::new(&mut gpu)
-//! while gpu.frame() {
+//! while window.frame() {
+//!     gpu.frame(&window)
 //!     light.fill(&mut gpu, &mut picture, (p) => shade(p))
-//!     exposure.adapt(&mut gpu, &picture, gpu.frame_time())
+//!     exposure.adapt(&mut gpu, &picture, window.frame_time())
 //!     gpu.fullscreen((frag) => post::finish(picture.sample(frag.uv), &exposure.value))
 //!     gpu.present()
 //! }

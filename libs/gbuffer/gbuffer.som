@@ -9,7 +9,8 @@
 //! let model = scene::Model::load(&mut gpu, "sponza.obj")?
 //! let mut rasteriser = gbuffer::Rasteriser::new()
 //! let mut surfaces: gpu::Image<gbuffer::Surface> = gpu.image(1, 1)
-//! while gpu.frame() {
+//! while window.frame() {
+//!     gpu.frame(&window)
 //!     gpu.fit(&mut surfaces)
 //!     rasteriser.draw(&mut gpu, &model, &mut surfaces, camera, vec2(0.0, 0.0))
 //!     gpu.fill(&mut picture, (p) => shade(surfaces.get(p)))

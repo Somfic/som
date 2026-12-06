@@ -1,5 +1,5 @@
 //! A user interface, immediate mode: CUI (`libs/cui`, a C library of some 200 components) laid out
-//! and handled by its own code and drawn by `libs/wgpu`, in the window `wgpu::Gpu` opens, with
+//! and handled by its own code and drawn by `libs/wgpu`, in a window `libs/sdl` opens, with
 //! the window's input. What Dear ImGui's backends do, with som in place of C++: CUI turns each
 //! frame's calls into a list of triangles, `cui_get_draw_data`, which `Ui::end` draws.
 //!
@@ -10,14 +10,17 @@
 //!
 //! ```
 //! use cui
-//! use wgpu from "../../libs/wgpu"
+//! use sdl
+//! use wgpu
 //!
-//! let mut gpu = wgpu::Gpu::open("demo", 900, 600)
-//! let mut ui = cui::Ui::new(&mut gpu)
-//! while gpu.frame() {
-//!     ui.begin(&mut gpu)
+//! let mut window = sdl::Window::open("demo", 900, 600)
+//! let mut gpu = wgpu::Gpu::open(&window)
+//! let mut ui = cui::Ui::new(&mut window)
+//! while window.frame() {
+//!     gpu.frame(&window)
+//!     ui.begin(&window)
 //!     // …calls on `ui.ctx`…
-//!     ui.end(&mut gpu)
+//!     ui.end(&mut window, &mut gpu)
 //!     gpu.present()
 //! }
 //! ```
@@ -25,6 +28,7 @@
 use som::mem
 use som::io
 use som::gpu
+use sdl from "../sdl"
 use wgpu from "../wgpu"
 pub use extern "cui"
 
@@ -208,14 +212,14 @@ fn shared_of(user: *) -> &mut Shared = (user as *Shared).at_mut(0);
 
 /// A copy or cut puts text on the clipboard.
 fn set_clipboard(user: *, text: cstr) -> i32 {
-    wgpu::set_clipboard_text(string::from_c(text));
+    sdl::set_clipboard_text(string::from_c(text));
     0
 }
 
 /// A paste reads it. The text stays until the next.
 fn get_clipboard(user: *) -> * {
     let shared = shared_of(user);
-    shared.pasted = wgpu::clipboard_text();
+    shared.pasted = sdl::clipboard_text();
     shared.pasted.c_str as *
 }
 
@@ -300,7 +304,7 @@ fn texture_destroy(user: *, handle: usize) -> i32 {
     0
 }
 
-/// SDL's scancode (`wgpu::Key` numbers them) as the key CUI knows it: `CuiKey::None` for one it
+/// SDL's scancode (`sdl::Key` numbers them) as the key CUI knows it: `CuiKey::None` for one it
 /// has no use for.
 fn key_of(code: u32) -> CuiKey {
     let at = code as i32;
@@ -365,15 +369,15 @@ pub struct Ui {
 }
 
 impl Ui {
-    /// CUI in `gpu`'s window, which then gives its input to CUI, not to the program: Escape no
+    /// CUI in `window`, which then gives its input to CUI, not to the program: Escape no
     /// longer closes it.
-    pub fn new(gpu: &mut wgpu::Gpu) -> Ui = Ui::themed(gpu, CuiThemeMode::Light);
+    pub fn new(window: &mut sdl::Window) -> Ui = Ui::themed(window, CuiThemeMode::Light);
 
     /// `new`, in the light or dark theme (`CuiThemeMode::Light`, `Dark`) from the first frame.
     /// Changing it later, `cui_set_theme`, fades between them, and takes over the colours
     /// `color` set.
-    pub fn themed(gpu: &mut wgpu::Gpu, mode: CuiThemeMode) -> Ui {
-        gpu.listen();
+    pub fn themed(window: &mut sdl::Window, mode: CuiThemeMode) -> Ui {
+        window.listen();
         let mut shared: mem::Alloc<Shared> = mem::Alloc::with_capacity(1);
         shared.put_at(0, Shared { slots: List::empty(), cursor: 0, caret: zeroed(), pasted: string::from("") });
         let user = shared.at_mut(0) as *;
@@ -452,54 +456,55 @@ impl Ui {
     }
 
     /// Starts a frame: tells CUI the window's size and what the window got, since the last.
-    pub fn begin(&mut self, gpu: &mut wgpu::Gpu) {
+    pub fn begin(&mut self, window: &sdl::Window) {
         // CUI works in points of its own: with a zoom, fewer of them across the window, each more
         // pixels.
-        let scale = gpu.scale * self.zoom;
-        cui_set_viewport(self.ctx, gpu.width as f32 / scale, gpu.height as f32 / scale, scale);
-        for e in gpu.events.as_slice() {
+        let scale = window.scale() * self.zoom;
+        let pixels = window.pixels();
+        cui_set_viewport(self.ctx, pixels.x as f32 / scale, pixels.y as f32 / scale, scale);
+        for e in window.events.as_slice() {
             self.feed(e);
         }
-        cui_begin_frame(self.ctx, gpu.frame_time());
+        cui_begin_frame(self.ctx, window.frame_time());
     }
 
-    fn feed(&mut self, e: &wgpu::Event) {
-        if e.kind == wgpu::EventKind::MouseMove {
+    fn feed(&mut self, e: &sdl::Event) {
+        if e.kind == sdl::EventKind::MouseMove {
             cui_input_mouse_move(self.ctx, e.x / self.zoom, e.y / self.zoom);
-        } else if e.kind == wgpu::EventKind::MouseButton {
+        } else if e.kind == sdl::EventKind::MouseButton {
             // SDL numbers them left, middle, right.
             let button = if e.code == 3 { CuiMouseButton::Right } else if e.code == 2 { CuiMouseButton::Middle } else { CuiMouseButton::Left };
             cui_input_mouse_move(self.ctx, e.x / self.zoom, e.y / self.zoom);
             cui_input_mouse_button(self.ctx, button, e.down);
-        } else if e.kind == wgpu::EventKind::Wheel {
+        } else if e.kind == sdl::EventKind::Wheel {
             cui_input_scroll(self.ctx, e.x, e.y);
-        } else if e.kind == wgpu::EventKind::Key {
+        } else if e.kind == sdl::EventKind::Key {
             cui_input_key(self.ctx, key_of(e.code), e.down, mods_of(e.mods));
-        } else if e.kind == wgpu::EventKind::Text {
+        } else if e.kind == sdl::EventKind::Text {
             cui_input_text(self.ctx, e.text.c_str);
-        } else if e.kind == wgpu::EventKind::MouseLeave {
+        } else if e.kind == sdl::EventKind::MouseLeave {
             cui_input_mouse_leave(self.ctx);
-        } else if e.kind == wgpu::EventKind::FocusGained {
+        } else if e.kind == sdl::EventKind::FocusGained {
             cui_input_focus(self.ctx, true);
-        } else if e.kind == wgpu::EventKind::FocusLost {
+        } else if e.kind == sdl::EventKind::FocusLost {
             cui_input_focus(self.ctx, false);
         }
     }
 
     /// Ends the frame: CUI works out what it drew, and it's drawn on the window.
-    pub fn end(&mut self, gpu: &mut wgpu::Gpu) {
-        self.finish(gpu, true);
+    pub fn end(&mut self, window: &mut sdl::Window, gpu: &mut wgpu::Gpu) {
+        self.finish(window, gpu, true);
     }
 
     /// `end`, over what's already on the window, as a heads-up display: without the theme's
     /// background under it, so only what CUI draws covers the picture.
-    pub fn end_over(&mut self, gpu: &mut wgpu::Gpu) {
-        self.finish(gpu, false);
+    pub fn end_over(&mut self, window: &mut sdl::Window, gpu: &mut wgpu::Gpu) {
+        self.finish(window, gpu, false);
     }
 
-    fn finish(&mut self, gpu: &mut wgpu::Gpu, background: bool) {
+    fn finish(&mut self, window: &mut sdl::Window, gpu: &mut wgpu::Gpu, background: bool) {
         cui_end_frame(self.ctx);
-        self.window(gpu);
+        self.window(window);
         if !gpu.shown {
             return;
         }
@@ -574,31 +579,31 @@ impl Ui {
 }
 
 /// The pointer shape CUI numbers `n` (`CuiCursor`) as `wgpu` has it.
-fn cursor_of(n: i32) -> wgpu::Cursor {
-    if n == 1 { return wgpu::Cursor::Hand; }
-    if n == 2 { return wgpu::Cursor::Text; }
-    if n == 3 { return wgpu::Cursor::ResizeAcross; }
-    if n == 4 { return wgpu::Cursor::ResizeDown; }
-    if n == 5 { return wgpu::Cursor::Move; }
-    if n == 6 { return wgpu::Cursor::NotAllowed; }
-    wgpu::Cursor::Arrow
+fn cursor_of(n: i32) -> sdl::Cursor {
+    if n == 1 { return sdl::Cursor::Hand; }
+    if n == 2 { return sdl::Cursor::Text; }
+    if n == 3 { return sdl::Cursor::ResizeAcross; }
+    if n == 4 { return sdl::Cursor::ResizeDown; }
+    if n == 5 { return sdl::Cursor::Move; }
+    if n == 6 { return sdl::Cursor::NotAllowed; }
+    sdl::Cursor::Arrow
 }
 
 impl Ui {
     /// What CUI asked of the window this frame: the pointer it wants, text input only while a
     /// field takes text (so an input method, and a touch screen's keyboard, only come then), and
     /// the input method's candidates beside the caret.
-    fn window(&mut self, gpu: &mut wgpu::Gpu) {
+    fn window(&mut self, window: &mut sdl::Window) {
         if self.shared.capacity == 0 {
             return;
         }
         let shared = self.shared.at_mut(0);
-        gpu.cursor(cursor_of(shared.cursor));
+        window.cursor(cursor_of(shared.cursor));
         let typing = cui_wants_keyboard(self.ctx);
-        gpu.text_input(typing);
+        window.text_input(typing);
         if typing {
             let z = self.zoom;
-            gpu.text_area(shared.caret.x * z, shared.caret.y * z, shared.caret.w * z, shared.caret.h * z);
+            window.text_area(shared.caret.x * z, shared.caret.y * z, shared.caret.w * z, shared.caret.h * z);
         }
     }
 }

@@ -638,8 +638,8 @@ Both fail on a pristine copy of HEAD's examples too (checked in a throwaway work
 binary was built from a tree with an uncommitted change in `crates/compiler/shader/src/body.rs`, so
 they may come from that.
 
-- [ ] `example/shooter`: "`W as i32` might not fit in a `u32`" at main.som:278, in
-  `wgpu::Gpu::open("…", W as i32, H as i32)` (`open` takes `u32`).
+- [x] `example/shooter`: "`W as i32` might not fit in a `u32`" at main.som:278, in
+  `wgpu::Gpu::open("…", W as i32, H as i32)` (`open` takes `u32`). Now `sdl::Window::open("…", W as u32, H as u32)`.
 - [ ] `example/nbody`: "cannot dereference `f32`" at main.som:434 and 671; see the line-leading
   operator item above. That's fixed (2026-12-06); what's left is `gpu::Buffer::get`'s new
   `@require` (`index < bodies.len`, `cell(g, x, y) < cells.light.len`, 11 places).
