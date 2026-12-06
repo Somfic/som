@@ -61,6 +61,8 @@ or the web, where the froxel's 3D textures and the 16-textures-a-shader limit wo
 
 A setting like the others: **Volumetrics: Off, Fog, Froxel (quality), Ray traced (quality)**; quality is the grid's size, the steps and the temporal blend.
 
+**Breakup.** `Fog::breakup` (0 for none, 1 for from nothing to twice as thick) multiplies the density by drifting noise (`Fog::breakup_at`: three octaves, as wide as a twenty-fifth of the range, mean 1) so the air has clouds of thick and thin. Only the froxel tier follows it: the grid's extinction and scattering, and the lamp haloes at the nearest point of each ray. The closed-form tier and the glass (`analytic_air`) and the path tracer go by the height alone, which has exact integrals, and the noise has none; to have the path tracer show it too it would need delta or ratio tracking (listed above). It averages out to the same air, so the Haze still means what it did.
+
 **Glass.** The air is put over the picture before the glass is drawn over it, so a pane has the air between the eye and itself to take (in closed form, `analytic_air`, whichever tier ran: the glass shader has no room to bind the grid, and a pane is near): its own light (reflections, highlights) is taken by it as the picture's is, and what is behind the pane has only the part past it, so the part before is taken off what the picture shows there (the pane doesn't let it through) and put on once.
 
 Things to settle: sky pixels use the atmosphere's own haze; only the 24 brightest lamps have shadow maps, so the rest get unshadowed halos (in the froxel tier every lamp has its halo, shadowed or not).

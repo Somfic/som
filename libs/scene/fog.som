@@ -28,20 +28,54 @@ pub struct Fog {
     /// How much more than it is the light of the sun and of the lamps is scattered in it, so that their shafts and haloes show where the air is faint:
     /// 1 is as it is, more is an artist's hand on the dial. The sky's light isn't, which is what the air is lit by everywhere.
     pub shafts: f32,
+    /// How much the air is broken up into clouds of thicker and thinner (a noise through the air, drifting): 0 for the same all through, 1 for from nothing
+    /// to twice as thick. It averages out to the same air, so the haze is as thick as it was, but only the grid of the real-time renderer follows it
+    /// (`breakup_at`); the exact integrals (`depth`) and the path tracer go by the height alone.
+    pub breakup: f32,
 }
 
 impl Copy for Fog {}
 
+/// A number from 0 up to 1 for the whole-number place (`x`, `y`, `z`): the same every time, and nothing like the places beside it.
+fn lattice(x: i32, y: i32, z: i32) -> f32 {
+    let mut random = Random::new(x as u32, y as u32, z as u32)
+    random.next()
+}
+
+/// Smooth noise at `p`, from 0 up to 1 and 0.5 on average: the numbers at the whole-number places round it, eased between (trilinear, with the ease of a
+/// smoothstep so that it has no creases).
+pub fn value_noise(p: Vec3) -> f32 {
+    let x0 = p.x.floor()
+    let y0 = p.y.floor()
+    let z0 = p.z.floor()
+    let tx = p.x - x0
+    let ty = p.y - y0
+    let tz = p.z - z0
+    let fx = tx * tx * (3.0 - 2.0 * tx)
+    let fy = ty * ty * (3.0 - 2.0 * ty)
+    let fz = tz * tz * (3.0 - 2.0 * tz)
+    let ix = x0 as i32
+    let iy = y0 as i32
+    let iz = z0 as i32
+    let a = lattice(ix, iy, iz) + (lattice(ix + 1, iy, iz) - lattice(ix, iy, iz)) * fx
+    let b = lattice(ix, iy + 1, iz) + (lattice(ix + 1, iy + 1, iz) - lattice(ix, iy + 1, iz)) * fx
+    let c = lattice(ix, iy, iz + 1) + (lattice(ix + 1, iy, iz + 1) - lattice(ix, iy, iz + 1)) * fx
+    let d = lattice(ix, iy + 1, iz + 1) + (lattice(ix + 1, iy + 1, iz + 1) - lattice(ix, iy + 1, iz + 1)) * fx
+    let low = a + (b - a) * fy
+    let high = c + (d - c) * fy
+    low + (high - low) * fz
+}
+
 impl Fog {
     /// No air to speak of.
-    pub fn off() -> Fog = Fog { density: 0.0, height: 0.0, floor: 0.0, albedo: 1.0, anisotropy: 0.0, range: 0.0, shafts: 1.0 };
+    pub fn off() -> Fog = Fog { density: 0.0, height: 0.0, floor: 0.0, albedo: 1.0, anisotropy: 0.0, range: 0.0, shafts: 1.0, breakup: 0.0 };
 
     /// The air of a scene from `low` to `high`, that takes `depth` of the light (as an optical depth: 1 is about two thirds) along the ground from one
     /// end of it to the other, a quarter of its size thick up to where it's 1/e as thick, a bright haze that scatters forward, as far as twice its size.
     /// Never less than `HAZE_LEAST`.
     pub fn haze(depth: f32, low: Vec3, high: Vec3) -> Fog {
         let size = (high - low).length.max(0.001)
-        Fog { density: depth.max(HAZE_LEAST) / size, height: size * 0.25, floor: low.y, albedo: 0.95, anisotropy: 0.7, range: size * 2.0, shafts: 1.0 }
+        Fog { density: depth.max(HAZE_LEAST) / size, height: size * 0.25, floor: low.y, albedo: 0.95, anisotropy: 0.7, range: size * 2.0, shafts: 1.0, breakup: 0.0 }
     }
 
     /// Whether there's any: 0 density is no medium to follow a ray through.
@@ -76,6 +110,17 @@ impl Fog {
         // optical = start * (1 - e^(-rate t)) / rate, the other way round.
         let inner = (1.0 - optical * rate / start).max(0.000001)
         -inner.ln() / rate
+    }
+
+    /// How much thicker than the height alone says the air is at `point`, `time` seconds in (0 to 2 and 1 on average, for a `breakup` of 1; 1 for none): three
+    /// octaves of noise as wide as a twenty-fifth of `range`, drifting along at a twentieth of that a second, so the air has clouds of thick and thin that
+    /// move. Multiply `density_at` by it.
+    pub fn breakup_at(&self, point: Vec3, time: f32) -> f32 {
+        if .breakup <= 0.0 { return 1.0 }
+        let size = (.range * 0.04).max(0.00001)
+        let q = (point - vec3(1.0, 0.0, 0.4) * (time * size * 0.05)) / size
+        let n = value_noise(q) * 0.6 + value_noise(q * 2.03 + vec3(17.0, 3.0, 9.0)) * 0.3 + value_noise(q * 4.11 + vec3(5.0, 23.0, 11.0)) * 0.1
+        (1.0 + .breakup * (n - 0.5) * 4.0).max(0.0)
     }
 
     /// How likely light is to be scattered through the angle whose cosine is `cosine`, per unit of solid angle (Henyey-Greenstein): 1 where it goes straight on.

@@ -197,7 +197,7 @@ fn a_spot_reaches_what_is_in_its_cone_only() {
 
 @test
 fn the_air_takes_what_its_density_adds_up_to_along_a_ray() {
-    let fog = Fog { density: 0.05, height: 8.0, floor: 0.0, albedo: 0.9, anisotropy: 0.5, range: 100.0, shafts: 1.0 }
+    let fog = Fog { density: 0.05, height: 8.0, floor: 0.0, albedo: 0.9, anisotropy: 0.5, range: 100.0, shafts: 1.0, breakup: 0.0 }
     let origin = vec3(1.0, 2.0, 3.0)
     let dir = vec3(0.6, 0.48, 0.64).normalized
     // Added up by small steps, against what's worked out.
@@ -214,7 +214,7 @@ fn the_air_takes_what_its_density_adds_up_to_along_a_ray() {
 
 @test
 fn a_distance_comes_back_from_its_depth() {
-    let fog = Fog { density: 0.03, height: 6.0, floor: -1.0, albedo: 0.9, anisotropy: 0.0, range: 100.0, shafts: 1.0 }
+    let fog = Fog { density: 0.03, height: 6.0, floor: -1.0, albedo: 0.9, anisotropy: 0.0, range: 100.0, shafts: 1.0, breakup: 0.0 }
     let origin = vec3(0.0, 1.0, 0.0)
     for k in 0..5 {
         let dir = vec3(0.5 - k as f32 * 0.25, 0.3 + k as f32 * 0.15, 0.7).normalized
@@ -238,7 +238,7 @@ fn light_through_two_stretches_of_air_is_what_each_lets_through() {
 
 @test
 fn the_phase_function_sends_all_the_light_somewhere() {
-    let fog = Fog { density: 0.1, height: 0.0, floor: 0.0, albedo: 1.0, anisotropy: 0.7, range: 10.0, shafts: 1.0 }
+    let fog = Fog { density: 0.1, height: 0.0, floor: 0.0, albedo: 1.0, anisotropy: 0.7, range: 10.0, shafts: 1.0, breakup: 0.0 }
     // The whole sphere: 2 pi times the phase added up over the cosine from -1 to 1.
     let steps = 20000
     let mut total: f32 = 0.0
@@ -256,4 +256,44 @@ fn the_air_is_never_thinner_than_the_faintest_haze() {
     let size = (vec3(10.0, 5.0, 10.0)).length
     assert(fog.is_on(), "no haze at all")
     assert((fog.density * size - HAZE_LEAST).abs() < 0.0001, "across the scene it takes {fog.density * size}")
+}
+
+@test
+fn the_noise_is_from_nothing_up_to_one_smooth_and_the_same_each_time() {
+    let mut total: f32 = 0.0
+    for i in 0..1000 {
+        let p = vec3(i as f32 * 0.37 - 150.0, i as f32 * 0.113, 40.0 - i as f32 * 0.21)
+        let n = value_noise(p)
+        assert(n >= 0.0 && n <= 1.0, "{n} at {i}")
+        assert(n == value_noise(p), "not the same twice")
+        let near = value_noise(p + vec3(0.001, 0.001, 0.001))
+        assert((n - near).abs() < 0.01, "{n} and {near} a hair apart")
+        total += n
+    }
+    let mean = total / 1000.0
+    assert(mean > 0.4 && mean < 0.6, "the mean is {mean}")
+}
+
+@test
+fn air_that_breaks_up_is_as_thick_as_it_was_on_average_and_never_less_than_nothing() {
+    let mut fog = Fog::haze(0.5, vec3(0.0, 0.0, 0.0), vec3(100.0, 40.0, 100.0))
+    assert(fog.breakup_at(vec3(3.0, 4.0, 5.0), 7.0) == 1.0, "no breakup is no change")
+    fog.breakup = 1.0
+    let mut total: f32 = 0.0
+    let mut least: f32 = 10.0
+    let mut most: f32 = 0.0
+    for i in 0..2000 {
+        let p = vec3((i % 20) as f32 * 9.0, ((i / 20) % 10) as f32 * 4.0, (i / 200) as f32 * 10.0)
+        let b = fog.breakup_at(p, 1.5)
+        total += b
+        least = least.min(b)
+        most = most.max(b)
+    }
+    let mean = total / 2000.0
+    assert(mean > 0.85 && mean < 1.2, "the mean is {mean}")
+    assert(least >= 0.0, "{least}")
+    assert(most - least > 0.8, "it only goes from {least} to {most}")
+    // It drifts: the same place is thicker or thinner a while later.
+    let p = vec3(20.0, 5.0, 30.0)
+    assert(fog.breakup_at(p, 0.0) != fog.breakup_at(p, 30.0), "it doesn't move")
 }

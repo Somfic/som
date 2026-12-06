@@ -332,13 +332,13 @@ fn a_lamps_halo_is_brightest_through_the_lamp_and_the_same_either_side() {
     let fog = scene::Fog::haze(0.5, vec3(-10.0, 0.0, -10.0), vec3(10.0, 10.0, 10.0))
     let lamp = scene::Light::point(vec3(0.0, 3.0, -5.0), linear(1.0, 1.0, 1.0), 1.0, 0.0)
     let eye = vec3(0.0, 3.0, 0.0)
-    let through = lamp_halo(&fog, lamp, eye, vec3(0.0, 0.0, -1.0), 8.0)
+    let through = lamp_halo(&fog, lamp, eye, vec3(0.0, 0.0, -1.0), 8.0, 0.0)
     let angle: f32 = 0.05
-    let left = lamp_halo(&fog, lamp, eye, vec3(-angle.sin(), 0.0, -angle.cos()), 8.0)
-    let right = lamp_halo(&fog, lamp, eye, vec3(angle.sin(), 0.0, -angle.cos()), 8.0)
+    let left = lamp_halo(&fog, lamp, eye, vec3(-angle.sin(), 0.0, -angle.cos()), 8.0, 0.0)
+    let right = lamp_halo(&fog, lamp, eye, vec3(angle.sin(), 0.0, -angle.cos()), 8.0, 0.0)
     assert(through.g > left.g && through.g > right.g, "through the lamp it's {through.g}, either side {left.g} and {right.g}")
     assert((left.g - right.g).abs() < 0.001 * left.g, "the sides are {left.g} and {right.g}")
-    let short = lamp_halo(&fog, lamp, eye, vec3(0.0, 0.0, -1.0), 2.0)
+    let short = lamp_halo(&fog, lamp, eye, vec3(0.0, 0.0, -1.0), 2.0, 0.0)
     assert(short.g < through.g * 0.5, "a ray that stops short of the lamp has {short.g} of {through.g}")
 }
 
