@@ -507,7 +507,7 @@ fn scrolled(ctx: CuiCtx, id: cstr) {
 /// and a status bar. The panels can be dragged to other places, stacked as tabs, resized and closed
 /// (View opens them again), and scroll what doesn't fit. Changes `frame`, `controls` and `rt`
 /// where it's asked to; the rest it gives back.
-fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut pathtracer::Frame, controls: &mut Controls, rt: &mut realtime::Frame, shadow_image: usize, ms: f32, rows: &List<pipeline::Row>, area: (i32, i32, i32, i32)) -> Asked {
+fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut pathtracer::Frame, controls: &mut Controls, rt: &mut realtime::Frame, shadow_image: usize, ms: f32, rows: &List<pipeline::Row>, memory: &List<wgpu::Held>, area: (i32, i32, i32, i32)) -> Asked {
     let ctx = ui.ctx
     let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false }
 
@@ -614,7 +614,7 @@ fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize
 
     if cui_dock_panel_begin_ex(ctx, "Profiler", &mut dev.profiler, &zeroed()) {
         scrolled(ctx, "profiler scroll")
-        profiler(ctx, all, shown_scene, frame, controls, rt, ms, fps, rows, area)
+        profiler(ctx, all, shown_scene, frame, controls, rt, ms, fps, rows, memory, area)
         cui_scroll_end(ctx)
         cui_dock_panel_end(ctx)
     }
@@ -849,7 +849,7 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
 /// The profiler: how fast frames come, `ms` milliseconds each, with the last frames' under it;
 /// where the GPU spends them (each of the pipeline's `rows` that ran and was timed); and what's
 /// drawn.
-fn profiler(ctx: CuiCtx, all: &List<Scene>, shown_scene: usize, frame: &pathtracer::Frame, controls: &Controls, rt: &realtime::Frame, ms: f32, fps: i32, rows: &List<pipeline::Row>, area: (i32, i32, i32, i32)) {
+fn profiler(ctx: CuiCtx, all: &List<Scene>, shown_scene: usize, frame: &pathtracer::Frame, controls: &Controls, rt: &realtime::Frame, ms: f32, fps: i32, rows: &List<pipeline::Row>, memory: &List<wgpu::Held>, area: (i32, i32, i32, i32)) {
     let mut speed: CuiMetricOpts = zeroed()
     speed.spark = &controls.times[0] as *
     speed.spark_count = TIMES as i32
@@ -914,6 +914,101 @@ fn profiler(ctx: CuiCtx, all: &List<Scene>, shown_scene: usize, frame: &pathtrac
         }
         cui_inspector_end(ctx)
     }
+    memory_section(ctx, memory)
+}
+
+/// What the GPU holds, from `Gpu::memory`: in all, by what it's for (a meter and a line each) and by whose it is (the scene, the pass, the interface), the
+/// most first. The ray tracing hardware's own structures aren't in it: wgpu doesn't say how big they are.
+fn memory_section(ctx: CuiCtx, memory: &List<wgpu::Held>) {
+    let mut total: f32 = 0.0
+    let mut kind_mb: [f32; 8] = [0.0; 8]
+    let mut owners: List<string> = List::empty()
+    let mut owner_mb: List<f32> = List::empty()
+    for row in memory {
+        let mb = row.bytes as f32 / 1048576.0
+        total += mb
+        if (row.kind as usize) < 8 { kind_mb[row.kind as usize] += mb }
+        let mut found = false
+        for i in 0..owners.len {
+            let name = owners.as_slice().get_ref(i) else continue
+            if *name == row.owner {
+                let sum = owner_mb.get_mut(i) else continue
+                *sum += mb
+                found = true
+            }
+        }
+        if !found {
+            owners.push("{row.owner}")
+            owner_mb.push(mb)
+        }
+    }
+    // The labels are kept in a list while the meter and the lines use them.
+    let mut labels: List<string> = List::empty()
+    let mut parts: [CuiMeterPart; 8] = zeroed()
+    let mut shown: usize = 0
+    for kind in 0..8 {
+        if kind_mb[kind] > 0.0 {
+            labels.push(wgpu::memory_kind_name(kind as u32))
+        }
+    }
+    for kind in 0..8 {
+        if kind_mb[kind] > 0.0 && shown < 8 {
+            let label = labels.as_slice().get_ref(shown) else continue
+            parts[shown].name = label.c_str
+            parts[shown].value = kind_mb[kind]
+            shown += 1
+        }
+    }
+    if shown > 0 {
+        let mut meter: CuiPatternMeterOpts = zeroed()
+        meter.label = "In GPU memory"
+        meter.unit = " MB"
+        meter.format = "%.0f"
+        cui_pattern_meter_ex(ctx, "memory", &parts[0], shown as i32, &meter)
+    }
+    let inspector_opts: CuiInspectorOpts = zeroed()
+    if cui_inspector_begin_ex(ctx, "memory list", &inspector_opts) {
+        let mut fixed: CuiPropOpts = zeroed()
+        fixed.disabled = true
+        fixed.format = "%.0f"
+        fixed.suffix = "MB"
+        cui_inspector_group(ctx, "Memory, by what", (null() as *bool).at_mut(0))
+        let mut at = 0
+        for kind in 0..8 {
+            if kind_mb[kind] > 0.0 {
+                let label = labels.as_slice().get_ref(at) else continue
+                let mut mb = kind_mb[kind]
+                cui_prop_float_ex(ctx, label.c_str, &mut mb, &fixed)
+                at += 1
+            }
+        }
+        let mut all_mb = total
+        cui_prop_float_ex(ctx, "total", &mut all_mb, &fixed)
+        // Whose, the biggest first: each picked in turn from those not yet shown.
+        cui_inspector_group(ctx, "Memory, by whose", (null() as *bool).at_mut(0))
+        let mut taken: List<bool> = List::empty()
+        for _ in 0..owners.len { taken.push(false) }
+        for _ in 0..owners.len {
+            let mut best = owners.len
+            let mut best_mb: f32 = -1.0
+            for i in 0..owners.len {
+                let done = taken.get(i) else continue
+                let size = owner_mb.get(i) else continue
+                if !*done && *size > best_mb {
+                    best = i
+                    best_mb = *size
+                }
+            }
+            if best >= owners.len { break }
+            let slot = taken.get_mut(best) else break
+            *slot = true
+            let name = owners.as_slice().get_ref(best) else continue
+            let mut mb = best_mb
+            cui_prop_float_ex(ctx, name.c_str, &mut mb, &fixed)
+        }
+        cui_inspector_end(ctx)
+    }
+    cui_muted(ctx, "counted: textures, meshes, buffers and images; not the ray tracing hardware's own".c_str)
 }
 
 /// A frame that says `scene` is being loaded, which takes a moment, the window showing nothing
@@ -930,11 +1025,13 @@ fn main() {
         return
     }
     let mut gpu = wgpu::Gpu::open("scenes", 1280, 720)
+    gpu.set_owner("{first.name}")
     let mut model = scene::Model::load_without(&mut gpu, path, first.glass.as_slice()) else e => {
         println("couldn't load the model: {e}")
         return
     }
     println("{first.name}: {model.triangles} triangles in {model.parts} parts")
+    gpu.set_owner(string::from("small G-buffer check"))
 
     // A small G-buffer, checked against the CPU.
     let mut small: gpu::Image<gbuffer::Surface> = gpu.image(WIDTH, HEIGHT)
@@ -945,6 +1042,7 @@ fn main() {
     gpu.read(&small, seen.as_slice_mut())
     check(&seen, &model.scene, first.camera)
 
+    gpu.set_owner(string::from("path tracer"))
     // What each frame's passes share. The scenes loaded are kept in it, as many as have been
     // asked for, each at a place among them (`places`: -1 for one that hasn't been loaded).
     let mut frame = pathtracer::Frame::new(&mut gpu, model, first.camera, first.sun, first.bias)
@@ -964,6 +1062,7 @@ fn main() {
     let mut sky_maker = scene::SkyMaker::new(&mut gpu)
     let mut sky_made_for: (i32, f32, usize) = (-1, -1.0, 0)
     let mut rt_passes = realtime::Frame::passes(&mut gpu)
+    gpu.set_owner(string::from("interface"))
     let mut inspector = debug::Inspector::new(&mut gpu)
 
     let mut painter = wgpu::Painter::new(&mut gpu)
@@ -1124,12 +1223,14 @@ fn main() {
                     wanted = shown_scene
                     continue
                 }
+                gpu.set_owner("{asked.name}")
                 let brought = scene::Model::load_without(&mut gpu, found, asked.glass.as_slice()) else e => {
                     println("couldn't load {asked.name}: {e}")
                     wanted = shown_scene
                     continue
                 }
                 println("{asked.name}: {brought.triangles} triangles in {brought.parts} parts")
+                gpu.set_owner(string::from("app"))
                 let at = frame.add(&mut gpu, brought) as i32
                 place(&mut places, wanted, at)
             }
@@ -1242,6 +1343,7 @@ fn main() {
         let (ax, ay, aw, ah) = area
         if dev.shown { gpu.draw_in(ax, ay, aw, ah) } else { gpu.draw_in_window() }
         let mut rows: List<pipeline::Row> = List::empty()
+        let memory = gpu.memory()
         if controls.realtime() {
             let shown_model = frame.models.get(frame.at) else break
             let scene_now = all.get(shown_scene) else break
@@ -1283,7 +1385,7 @@ fn main() {
         if dev.shown {
             ui.set_zoom(dev.zoom)
             ui.begin(&mut gpu)
-            asked = dev_ui(&mut ui, &mut dev, &all, shown_scene, &mut frame, &mut controls, &mut rt_frame, shadow_image, ms, &rows, area)
+            asked = dev_ui(&mut ui, &mut dev, &all, shown_scene, &mut frame, &mut controls, &mut rt_frame, shadow_image, ms, &rows, &memory, area)
             ui.end_over(&mut gpu)
         }
         if asked.scene != shown_scene { wanted = asked.scene }
@@ -1302,6 +1404,7 @@ fn main() {
             // What each pass took on the GPU this frame, for comparing builds.
             for row in &rows { if row.ran { println("  {row.name}: {row.ms} ms") } }
             println("  frame: {ms} ms")
+            for row in &memory { println("  memory: {row.owner}, {wgpu::memory_kind_name(row.kind)}: {row.bytes / 1048576} MB") }
         }
         if shot && shown_frames >= shot_after + 3 { break }
         gpu.present()

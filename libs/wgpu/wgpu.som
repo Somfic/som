@@ -120,6 +120,34 @@ use image from "../image";
 @const MAX_READINGS: usize = 32;
 @const MAX_BOUND: usize = 24;
 @const MAX_LOADED: usize = 1024;
+
+/// What a piece of the GPU's memory is for, as `Gpu::memory` counts it: textures, depth maps, what is drawn to (targets, and the G-buffers kernels read), the
+/// images and buffers kernels work on, the buffers of a ray tracing scene (`upload`), and the meshes.
+pub @const MEMORY_TEXTURES: u32 = 0;
+pub @const MEMORY_DEPTH: u32 = 1;
+pub @const MEMORY_TARGETS: u32 = 2;
+pub @const MEMORY_IMAGES: u32 = 3;
+pub @const MEMORY_BUFFERS: u32 = 4;
+pub @const MEMORY_RAY: u32 = 5;
+pub @const MEMORY_MESHES: u32 = 6;
+
+/// What `kind` (`MEMORY_TEXTURES` and the rest) is called.
+pub fn memory_kind_name(kind: u32) -> string {
+    if kind == MEMORY_TEXTURES { return string::from("textures") }
+    if kind == MEMORY_DEPTH { return string::from("depth maps") }
+    if kind == MEMORY_TARGETS { return string::from("draw targets") }
+    if kind == MEMORY_IMAGES { return string::from("images") }
+    if kind == MEMORY_RAY { return string::from("ray tracing") }
+    if kind == MEMORY_MESHES { return string::from("meshes") }
+    string::from("buffers")
+}
+
+/// What the GPU holds that is `kind`, for `owner` (what `Gpu::set_owner` said was making it), in bytes.
+pub struct Held {
+    pub owner: string,
+    pub kind: u32,
+    pub bytes: u64,
+}
 /// Marks a bound `id` as a buffer's, not a texture's; and as an `Atomic`'s, which is written.
 @const BUFFER_ID: u32 = 2147483648;
 @const ATOMIC_ID: u32 = 1073741824;
@@ -385,6 +413,9 @@ pub struct Gpu {
     /// sizes in bytes.
     buffers: [WGPUBufferImpl; MAX_LOADED],
     buffer_sizes: [u64; MAX_LOADED],
+    /// Of each buffer, what it is for (`MEMORY_BUFFERS` and the rest) and whose it is (`owner`).
+    buffer_kind: [u32; MAX_LOADED],
+    buffer_owner: [u32; MAX_LOADED],
     buffer_count: usize,
     /// Of each buffer that's a `gpu::Synced`'s copy, which of its changes was sent last: 0 for
     /// none yet.
@@ -402,6 +433,12 @@ pub struct Gpu {
     /// What `Material::draw_to` draws to, for each image: textures a target each, and a depth
     /// to hide what's behind, the size of the image.
     rendered: List<Rendered>,
+    /// What the GPU holds that no entry of `buffers` or `rendered` says: textures and meshes, which are never given back.
+    held: List<Held>,
+    /// Who the things made now belong to, `owners` one past: 0 for the program itself (`set_owner`), and what kind of buffer `storage` makes now.
+    owners: List<string>,
+    owner: u32,
+    making: u32,
     /// Counted up each `frame`: an image's first draw in one clears it.
     frames: u32,
     /// Where the frame being drawn is saved when it's shown, as a picture, `screenshot`: `""` if
@@ -832,6 +869,8 @@ impl Gpu {
             loaded: 0,
             buffers: zeroed(),
             buffer_sizes: zeroed(),
+            buffer_kind: zeroed(),
+            buffer_owner: zeroed(),
             buffer_count: 0,
             sent_versions: zeroed(),
             readings: free_readings(),
@@ -841,6 +880,10 @@ impl Gpu {
             has_depth: false,
             depth_cleared: false,
             rendered: List::empty(),
+            held: List::empty(),
+            owners: List::empty(),
+            owner: 0,
+            making: MEMORY_BUFFERS,
             frames: 0,
             screenshot_to: string::from(""),
             copyable: false,
@@ -1490,6 +1533,7 @@ impl Gpu {
             ..WGPUTextureDescriptor::INIT
         };
         let texture = wgpu_device_create_texture(self.device, &d);
+        self.hold(MEMORY_TEXTURES, if levels > 1 { (width as u64) * (height as u64) * 16 / 3 } else { (width as u64) * (height as u64) * 4 });
         // After what's recorded is sent: the texture written then.
         self.send();
         self.write_level(texture, 0, width, height, pixels);
@@ -1534,6 +1578,7 @@ impl Gpu {
             ..WGPUTextureDescriptor::INIT
         };
         let texture = wgpu_device_create_texture(self.device, &descriptor);
+        self.hold(MEMORY_DEPTH, (width as u64) * (height as u64) * (layers as u64) * 4);
         let at = self.loaded;
         let whole = WGPUTextureViewDescriptor {
             dimension: WGPUTextureViewDimension::_2DArray,
@@ -1614,6 +1659,7 @@ impl Gpu {
             ..WGPUTextureDescriptor::INIT
         };
         let texture = wgpu_device_create_texture(self.device, &descriptor);
+        self.hold(MEMORY_TEXTURES, (width as u64) * (height as u64) * (layers as u64) * (if hdr { 8 } else { 4 }) * (if levels > 1 { 4 } else { 3 }) / 3);
         let at = self.loaded;
         let whole = WGPUTextureViewDescriptor {
             dimension: if cube { WGPUTextureViewDimension::Cube } else { WGPUTextureViewDimension::_2DArray },
@@ -1736,6 +1782,9 @@ impl Gpu {
             ..WGPUTextureDescriptor::INIT
         };
         let texture = wgpu_device_create_texture(self.device, &resolved);
+        let pixels = (width as u64) * (height as u64);
+        let colour_bytes: u64 = if hdr { 8 } else { 4 };
+        self.hold(MEMORY_TARGETS, pixels * colour_bytes + (if samples > 1 { pixels * colour_bytes * (samples as u64) } else { 0 }) + pixels * 4 * (samples as u64));
         let at = self.loaded;
         let view = wgpu_texture_create_view(texture, &WHOLE_TEXTURE);
         self.keep_slot(at, texture, view);
@@ -1989,6 +2038,8 @@ impl Gpu {
     /// Room on the GPU for `width` × `height` `T`s, row after row: an image of them.
     pub fn image<T>(&mut self, width: usize, height: usize) -> gpu::Image<T> {
         let id = self.storage(((width * height).max(1) * size_of<T>()) as u64);
+        let slot = (id - 1) as usize;
+        if slot < self.buffer_kind.len { self.buffer_kind[slot] = MEMORY_IMAGES; }
         gpu::Image { id, width, height }
     }
 
@@ -2075,6 +2126,7 @@ impl Gpu {
     /// `scene`, laid out for the GPU and copied onto it, for shaders and kernels to trace rays
     /// through: `traced.trace(ray)`. Its tree built first, `scene.build()`.
     pub fn upload(&mut self, scene: &ray::Scene) -> ray::Traced {
+        self.making = MEMORY_RAY;
         let packed = scene.packed_with_room(scene.room());
         let mut traced = ray::Traced {
             nodes: self.upload(packed.nodes.as_slice()),
@@ -2091,6 +2143,7 @@ impl Gpu {
             self.build_meshes(&traced, scene);
             self.place(&traced, scene);
         }
+        self.making = MEMORY_BUFFERS;
         traced
     }
 
@@ -2388,6 +2441,8 @@ impl Gpu {
         let at = self.buffer_count;
         self.buffers[at] = wgpu_device_create_buffer(self.device, &d);
         self.buffer_sizes[at] = d.size;
+        self.buffer_kind[at] = self.making;
+        self.buffer_owner[at] = self.owner;
         self.buffer_count = at + 1;
         self.buffer_count as u32
     }
@@ -3540,6 +3595,7 @@ impl Gpu {
         let index_buffer = wgpu_device_create_buffer(self.device, &index_descriptor);
         wgpu_queue_write_buffer(self.queue, index_buffer, 0, indices, index_bytes as usize);
         @if PROFILING { som::profile::sent("meshes", (vertex_bytes + index_bytes) as usize); }
+        self.hold(MEMORY_MESHES, vertex_bytes + index_bytes);
         Mesh { vertices: vertex_buffer, vertex_bytes, indices: index_buffer, index_count: index_count as u32 }
     }
 }
@@ -4358,6 +4414,75 @@ struct Rendered {
     dirty: bool,
     /// How long its draws and the packing took on the GPU, where it can say.
     times: DrawTimer,
+    /// What its textures take, and whose it is (`Gpu::set_owner`).
+    bytes: u64,
+    owner: u32,
+}
+
+/// How many bytes a pixel of a texture of `format` takes.
+fn format_bytes(format: WGPUTextureFormat) -> u64 {
+    if format == WGPUTextureFormat::RGBA32Float || format == WGPUTextureFormat::RGBA32Sint { return 16 }
+    if format == WGPUTextureFormat::RGBA16Float || format == WGPUTextureFormat::RG32Float || format == WGPUTextureFormat::RG32Sint { return 8 }
+    4
+}
+
+/// `bytes` more for `owner`'s `kind`, in `rows`.
+fn add_held(rows: &mut List<Held>, owner: string, kind: u32, bytes: u64) {
+    if bytes == 0 { return }
+    let mut found = false
+    for row in rows.as_slice_mut() if row.kind == kind && row.owner == owner {
+        row.bytes += bytes
+        found = true
+    }
+    if !found { rows.push(Held { owner, kind, bytes }) }
+}
+
+impl Gpu {
+    /// Says whose what is made from here on is, in what `memory` reports: a scene, a pass, the interface. Until it's said, it's the program's.
+    pub fn set_owner(&mut self, name: string) {
+        let mut at = 0
+        for i in 0..self.owners.len {
+            let known = self.owners.as_slice().get_ref(i) else continue
+            if *known == name { at = i + 1 }
+        }
+        if at == 0 {
+            self.owners.push(name)
+            at = self.owners.len
+        }
+        self.owner = at as u32;
+    }
+
+    fn owner_name(&self, owner: u32) -> string {
+        if owner == 0 { return string::from("app") }
+        let name = self.owners.as_slice().get_ref((owner - 1) as usize) else return string::from("app")
+        "{*name}"
+    }
+
+    /// `bytes` of `kind` made for the owner now: textures and meshes, which are never given back.
+    fn hold(&mut self, kind: u32, bytes: u64) {
+        let owner = self.owner_name(self.owner)
+        add_held(&mut self.held, owner, kind, bytes)
+    }
+
+    /// What the GPU holds, for each owner (`set_owner`) and what it's for (`MEMORY_TEXTURES` and the rest), in bytes: the textures and meshes made, and the
+    /// buffers and images at the size they are now. Not what the ray tracing hardware keeps of its own, the structures of `upload`ed scenes: they take
+    /// room too, which wgpu doesn't say.
+    pub fn memory(&self) -> List<Held> {
+        let mut rows: List<Held> = List::empty()
+        for row in &self.held {
+            add_held(&mut rows, row.owner, row.kind, row.bytes)
+        }
+        for at in 0..self.buffer_kind.len if at < self.buffer_count {
+            add_held(&mut rows, self.owner_name(self.buffer_owner[at]), self.buffer_kind[at], self.buffer_sizes[at])
+        }
+        // A draw target is the image it resolves to's: made by whoever made that.
+        for r in &self.rendered {
+            let at = (r.image as usize).max(1) - 1
+            let owner = if at < self.buffer_owner.len { self.buffer_owner[at] } else { r.owner }
+            add_held(&mut rows, self.owner_name(owner), MEMORY_TARGETS, r.bytes)
+        }
+        rows
+    }
 }
 
 impl Copy for Rendered {}
@@ -4441,6 +4566,7 @@ impl Gpu {
         }
         let mut made: Rendered = zeroed();
         made.image = image;
+        made.owner = self.owner;
         made.times = DrawTimer::on(self);
         made = self.rendered_resolve(made, outputs, resolve);
         made = self.rendered_textures(made, width, height, outputs);
@@ -4455,6 +4581,7 @@ impl Gpu {
         r.height = height;
         r.drawn = 0;
         r.dirty = false;
+        r.bytes = 0;
         r.count = outputs.len;
         let size = WGPUExtent3D { width: width.max(1) as u32, height: height.max(1) as u32, depth_or_array_layers: 1 };
         for i in 0..MOST_TARGETS if i < outputs.len {
@@ -4467,6 +4594,7 @@ impl Gpu {
             };
             r.textures[i] = wgpu_device_create_texture(self.device, &d);
             r.views[i] = wgpu_texture_create_view(r.textures[i], &WHOLE_TEXTURE);
+            r.bytes += (size.width as u64) * (size.height as u64) * format_bytes(outputs[i].format);
         }
         let depth = WGPUTextureDescriptor {
             usage: WGPUTextureUsage::RenderAttachment,
@@ -4477,6 +4605,7 @@ impl Gpu {
         };
         r.depth = wgpu_device_create_texture(self.device, &depth);
         r.depth_view = wgpu_texture_create_view(r.depth, &WHOLE_TEXTURE);
+        r.bytes += (size.width as u64) * (size.height as u64) * 4;
         r
     }
 
