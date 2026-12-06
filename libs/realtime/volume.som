@@ -39,6 +39,28 @@ fn lamp_halos(fog: &scene::Fog, lights: &gpu::Buffer<Caster>, count: u32, sun: u
     light
 }
 
+/// The haloes of the lamps (`lamp_halos`) as the world's shadows have them: each lamp's halo, as if nothing were in its way, as much as of its light gets to the
+/// place on the ray nearest the lamp (short of a surface the ray ends at, by `lift`), by its shadow map or by a ray as `lighting` has it, for the lamps that have a
+/// shadow. A halo that isn't worth a lookup (less than `floor`, what the picture has to be seen against) isn't looked up. Lamps that have no shadow aren't shaded.
+fn seen_halos(fog: &scene::Fog, lights: &gpu::Buffer<Caster>, lighting: &Lighting, scene: &ray::Traced, eye: Vec3, dir: Vec3, distance: f32, clock: f32, floor: f32) -> Color<Linear> {
+    let mut light = linear(0.0, 0.0, 0.0)
+    let lift = fog.range * 0.002
+    for i in 0..lighting.count {
+        if i == lighting.sun { continue }
+        let caster = lights.clamped(i as usize)
+        let lamp = caster.light
+        if lamp.kind == scene::DIRECTIONAL { continue }
+        let mut halo = lamp_halo(fog, lamp, eye, dir, distance, clock)
+        if caster.layer >= 0 && lighting.mode != SHADOWS_OFF && halo.r + halo.g + halo.b > floor {
+            let into = (lamp.position - eye).dot(dir)
+            let point = eye + dir * into.clamp(0.0, (distance - lift).max(0.0))
+            halo = halo * lamp_seen(lighting, scene, caster, point)
+        }
+        light += halo
+    }
+    light
+}
+
 /// What the air does to the ray from `eye` along `dir` (a length of 1) for `distance`: in `x`, `y` and `z` the light it scatters into the ray, in `w` how
 /// much of the light at the end of the ray gets through it. The sun's and the sky's light as if nothing were in their way, and a halo for each of the
 /// `count` lights that isn't the sun, `sun` being the sun's place among them.
@@ -159,9 +181,9 @@ fn lamp_seen(lighting: &Lighting, scene: &ray::Traced, caster: Caster, point: Ve
 }
 
 /// The froxel at `p` (the grid's columns side by side, `height` rows of each slice, a slice under another): the light the air scatters there for each
-/// unit of length in `x`, `y` and `z`, and in `w` how much light it takes for each (`sigma`). The sun's and the lamps' as far as they get, the
+/// unit of length in `x`, `y` and `z`, and in `w` how much light it takes for each (`sigma`). The sun's as far as it gets (the lamps are each pixel's: `seen_halos`), the
 /// air's own ambient light from the probes where there are some (and the sky's where there are not).
-fn inject_froxel(p: Vec2i, width: i32, height: i32, depth: i32, across: f32, down: f32, sequence: Vec3, clock: f32, near: f32, far: f32, camera: gpu::Camera, sky: &scene::Sky, lighting: &Lighting, lights: &gpu::Buffer<Caster>, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, probe_depth: &gpu::Image<Vec4>, grid: Grid, scale: f32, probes: bool) -> Vec4 {
+fn inject_froxel(p: Vec2i, width: i32, height: i32, depth: i32, across: f32, down: f32, sequence: Vec3, clock: f32, near: f32, far: f32, camera: gpu::Camera, sky: &scene::Sky, lighting: &Lighting, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, probe_depth: &gpu::Image<Vec4>, grid: Grid, scale: f32, probes: bool) -> Vec4 {
     let rows = height.max(1)
     if rows == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let y = p.y % rows
@@ -184,21 +206,8 @@ fn inject_froxel(p: Vec2i, width: i32, height: i32, depth: i32, across: f32, dow
     if seen > 0.0 {
         light += sky.sun_light * (fog.phase(sky.sun.dot(dir)) * seen * fog.transmittance(point, sky.sun, fog.range) * fog.shafts)
     }
-    // The lamps' light isn't here: each pixel has the halo of every lamp, as if nothing were in its way (`lamp_halo`), exact and as sharp as the pixel, which
-    // a grid of froxels (that sample the inverse-square light at one point and are twelve pixels across) is neither. What's here is the light of the lamps
-    // with a shadow that the shadow takes away, a negative light where it's shaded, which is smooth, and nothing where it isn't.
-    for i in 0..lighting.count {
-        if i == lighting.sun { continue }
-        let caster = lights.clamped(i as usize)
-        let lamp = caster.light
-        if lamp.kind == scene::DIRECTIONAL || caster.layer < 0 || lighting.mode == SHADOWS_OFF { continue }
-        let (towards, reach) = toward_light(caster, point)
-        if reach <= 0.0 { continue }
-        let visible = lamp_seen(lighting, scene, caster, point)
-        if visible < 1.0 {
-            light += lamp.color * (lamp.intensity * reach * (visible - 1.0) * fog.phase(towards.dot(dir)) * fog.shafts)
-        }
-    }
+    // The lamps are not here: each pixel has the halo of every lamp (`seen_halos`), exact and as sharp as the pixel, which a grid of froxels (one point of the
+    // inverse-square light each, a dozen pixels across) is neither, and shadowed by what is in the way of it.
     let mut round = sky.harmonics.irradiance(vec3(0.0, 1.0, 0.0))
     if probes {
         let found = probe_sample(point, vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), false, grid, scene, false, irradiance, probe_depth)
@@ -404,11 +413,10 @@ impl pipeline::Pass<Frame> for FroxelFog {
         let probes = frame.wants_world_probes()
         let grid = frame.grid
         {
-            let lights = &frame.lights_on_gpu
             let rays = &frame.rays
             let irradiance = &frame.cache.irradiance
             let probe_depth = &frame.cache.depth
-            self.inject.fill(gpu, &mut self.scattered, (p) => inject_froxel(p, width, height, depth, across, down, sequence, clock, near, far, camera, &sky, &lighting, &*lights, &rays.scene, &*irradiance, &*probe_depth, grid, scale, probes))
+            self.inject.fill(gpu, &mut self.scattered, (p) => inject_froxel(p, width, height, depth, across, down, sequence, clock, near, far, camera, &sky, &lighting, &rays.scene, &*irradiance, &*probe_depth, grid, scale, probes))
         }
         {
             let current = &self.scattered
@@ -425,8 +433,7 @@ impl pipeline::Pass<Frame> for FroxelFog {
             let surfaces = &frame.surfaces
             let integrated = &self.integrated
             let lights = &frame.lights_on_gpu
-            let count = frame.lights.len as u32
-            let sun = frame.sun
+            let rays = &frame.rays
             self.apply.update(gpu, &mut frame.picture, (p, was) => {
                 let g = surfaces.get(p)
                 let dir = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
@@ -434,9 +441,10 @@ impl pipeline::Pass<Frame> for FroxelFog {
                 let u = (p.x as f32 + 0.5) / across * width as f32 - 0.5
                 let v = (p.y as f32 + 0.5) / down * height as f32 - 0.5
                 let air = air_at(&*integrated, &*surfaces, camera.eye, width, height, depth, across, down, near, far, u, v, distance)
-                // The lamps' haloes, exact at the pixel; what the grid has of them is only the shadows' share, so the sum is never less than nothing.
-                let halos = lamp_halos(&sky.fog, &*lights, count, sun, camera.eye, dir, distance, clock)
-                vec4(was.x * air.w + (air.x + halos.r).max(0.0), was.y * air.w + (air.y + halos.g).max(0.0), was.z * air.w + (air.z + halos.b).max(0.0), was.w)
+                // The lamps' haloes, exact at the pixel and shaded; a halo that is less than a three-hundredth of the pixel's own light isn't worth a lookup.
+                let floor = (was.x + was.y + was.z) * 0.003 + 0.0001
+                let halos = seen_halos(&sky.fog, &*lights, &lighting, &rays.scene, camera.eye, dir, distance, clock, floor)
+                vec4(was.x * air.w + air.x + halos.r, was.y * air.w + air.y + halos.g, was.z * air.w + air.z + halos.b, was.w)
             })
         }
     }
