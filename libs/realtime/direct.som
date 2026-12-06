@@ -176,7 +176,7 @@ impl ForwardDirect {
         ForwardDirect {
             material: wgpu::Material::new(place, shade),
             time: wgpu::Span::new(gpu),
-            target: gpu.target(gpu.width, gpu.height, 4, true),
+            target: gpu.target(1, 1, 4, true),
             resolve: wgpu::Kernel::empty(),
         }
     }
@@ -186,12 +186,14 @@ impl pipeline::Pass<Frame> for ForwardDirect {
     fn name(&self) -> string = string::from("direct: forward")
     fn runs(&self, frame: &Frame) -> bool = frame.picked(DIRECT, DIRECT_FORWARD)
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        if self.target.width != gpu.width || self.target.height != gpu.height {
-            self.target = gpu.target(gpu.width, gpu.height, 4, true)
+        // The size of what it lights, which `Prepare` made a pixel a point.
+        let (width, height) = (frame.direct.width as i32, frame.direct.height as i32)
+        if self.target.width != width || self.target.height != height {
+            self.target = gpu.target(width, height, 4, true)
         }
         let model = frame.model.at(0)
-        let aspect = gpu.width as f32 / gpu.height as f32
-        let seen = gbuffer::View { camera: frame.camera, aspect, jitter: jitter_in_clip(frame.jitter, gpu.width as f32, gpu.height as f32) }
+        let aspect = width as f32 / height as f32
+        let seen = gbuffer::View { camera: frame.camera, aspect, jitter: jitter_in_clip(frame.jitter, width as f32, height as f32) }
         self.time.begin(gpu)
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue

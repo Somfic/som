@@ -328,7 +328,7 @@ impl Frame {
     }
 }
 
-/// Sizes what's the window's size to it, takes the lights to the GPU, and finds the sun.
+/// Sizes what's the window's size to it, a pixel for each point (a quarter of a high density screen's pixels; `Display` stretches the picture over them), takes the lights to the GPU, and finds the sun.
 mod struct Prepare {}
 
 impl pipeline::Pass<Frame> for Prepare {
@@ -337,19 +337,19 @@ impl pipeline::Pass<Frame> for Prepare {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         frame.counter += 1
         mem::swap(&mut frame.surfaces, &mut frame.previous)
-        gpu.fit(&mut frame.surfaces)
-        gpu.fit(&mut frame.previous)
-        gpu.fit(&mut frame.occlusion)
-        gpu.fit(&mut frame.diffuse)
-        gpu.fit(&mut frame.specular)
-        gpu.fit(&mut frame.direct)
-        gpu.fit(&mut frame.finished)
+        gpu.fit_points(&mut frame.surfaces)
+        gpu.fit_points(&mut frame.previous)
+        gpu.fit_points(&mut frame.occlusion)
+        gpu.fit_points(&mut frame.diffuse)
+        gpu.fit_points(&mut frame.specular)
+        gpu.fit_points(&mut frame.direct)
+        gpu.fit_points(&mut frame.finished)
         // The camera that hasn't moved looks through somewhere else in each pixel if it's asked to smooth by it.
         frame.still = frame.camera.same_view(&frame.seen)
         frame.last_camera = frame.seen
         frame.seen = frame.camera
         frame.jitter = if frame.still && frame.picked(ANTIALIASING, ANTIALIASING_TEMPORAL) { jitter_of(frame.counter) } else { vec2(0.0, 0.0) }
-        gpu.fit(&mut frame.picture)
+        gpu.fit_points(&mut frame.picture)
         if frame.lights.len > MOST_LIGHTS { @fail("too many lights") }
         let count = frame.lights.len
         frame.sun = count as u32

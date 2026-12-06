@@ -599,9 +599,12 @@ fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl) -> WGPUDevi
     }
     // Ray queries: where this wgpu-native can build what they trace, and they aren't turned
     // off, `SOM_RAY_QUERIES=0`, to compare with walking the trees.
+    // A GPU that walks the trees in software anyway, for Metal, is slower at it than our own
+    // walk: those only with `SOM_RAY_QUERIES=1`.
     let rays = RAY_QUERY_FEATURE as WGPUFeatureName;
-    let off: string? = io::get_env("SOM_RAY_QUERIES");
-    if rays_linked() && off != "0" && wgpu_adapter_has_feature(adapter, rays) != 0 {
+    let asked: string? = io::get_env("SOM_RAY_QUERIES");
+    let wanted = if asked { asked != "0" } else { traces_in_hardware(adapter) };
+    if rays_linked() && wanted && wgpu_adapter_has_feature(adapter, rays) != 0 {
         features.push(rays);
     }
     // What a pass draws to at once, together, is capped at 32 bytes a pixel unless it's asked
@@ -647,6 +650,34 @@ fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl) -> WGPUDevi
 }
 
 /// Whether this build of wgpu-native has ray tracing: its functions are linked.
+/// Whether `adapter` has hardware to trace rays with. Through Metal only Apple's GPUs from the M3 on
+/// have: an M1 or M2, or an Intel or AMD GPU in a Mac, walks the trees in software, which our walk is
+/// quicker at (an M1 traced the sky's specular light in 10 times as long). Through Vulkan a GPU has
+/// ray queries only where it has the hardware.
+fn traces_in_hardware(adapter: WGPUAdapterImpl) -> bool {
+    let mut info = WGPUAdapterInfo::INIT;
+    if wgpu_adapter_get_info(adapter, &mut info) != WGPUStatus::Success {
+        return false;
+    }
+    let mut name = string::from("");
+    if info.device.data as * != null() {
+        if info.device.length == STRLEN {
+            name = string::from_c(info.device.data);
+        } else {
+            let mut bytes: List<u8> = List::empty();
+            let at = info.device.data as *u8;
+            for i in 0..info.device.length { bytes.push(*at.at(i)) }
+            name = string::from_bytes(bytes.as_slice());
+        }
+    }
+    let metal = info.backend_type == WGPUBackendType::Metal;
+    wgpu_adapter_info_free_members(info);
+    if !metal { return true }
+    let apple = name.contains(&string::from("Apple"));
+    let emulated = name.contains(&string::from("Apple M1")) || name.contains(&string::from("Apple M2"));
+    apple && !emulated
+}
+
 fn rays_linked() -> bool {
     @if WEB {
         return false;

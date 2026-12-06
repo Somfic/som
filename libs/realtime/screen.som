@@ -418,13 +418,13 @@ impl pipeline::Pass<Frame> for ScreenProbes {
         let model = frame.model.at(0)
         frame.ready_to_trace(gpu)
         let now = Fingerprint::of(model)
-        let gone0 = self.history0.begin(frame.counter, (image) => gpu.fit(image))
-        let gone1 = self.history1.begin(frame.counter, (image) => gpu.fit(image))
-        let gone2 = self.history2.begin(frame.counter, (image) => gpu.fit(image))
+        let gone0 = self.history0.begin(frame.counter, (image) => gpu.fit_points(image))
+        let gone1 = self.history1.begin(frame.counter, (image) => gpu.fit_points(image))
+        let gone2 = self.history2.begin(frame.counter, (image) => gpu.fit_points(image))
         // Where the camera moved the tiles are over other surfaces: each probe takes what the probes had where its surface was.
-        gpu.fit(&mut self.placed1)
-        gpu.fit(&mut self.placed2)
-        gpu.fit(&mut self.shared0)
+        gpu.fit_points(&mut self.placed1)
+        gpu.fit_points(&mut self.placed2)
+        gpu.fit_points(&mut self.shared0)
         let fresh = gone0 || gone1 || gone2 || !self.seen.is(&now)
         let retuned = frame.sky.sun.dot(self.sun) < PROBE_MOVED || frame.sky.kind != self.kind
         self.seen = now
@@ -503,8 +503,8 @@ impl pipeline::Pass<Frame> for ScreenProbes {
             let second = &self.placed2
             let irradiance = &frame.cache.irradiance
             let depth = &frame.cache.depth
-            gpu.fit(&mut self.raw)
-            gpu.fit(&mut self.light)
+            gpu.fit_points(&mut self.raw)
+            gpu.fit_points(&mut self.light)
             self.gather.fill(gpu, &mut self.raw, (p) => screen_light(surfaces.get(p), p, &*light0, &*light1, &*light2, &*first, &*second, &*surfaces, width, height, eye, counter, grid, &held.scene, &*irradiance, &*depth, &held.materials, lift, &sky))
         }
         self.accumulator.resolve(gpu, model, frame.counter, camera, &frame.surfaces, &frame.previous, last_camera, &self.raw, &mut self.light, 0.0, false, HISTORY)

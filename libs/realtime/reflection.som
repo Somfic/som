@@ -109,8 +109,8 @@ impl pipeline::Pass<Frame> for TracedReflection {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         frame.ready_to_trace(gpu)
-        gpu.fit(&mut self.raw)
-        gpu.fit(&mut self.light)
+        gpu.fit_points(&mut self.raw)
+        gpu.fit_points(&mut self.light)
         {
             let held = &frame.rays
             let surfaces = &frame.surfaces
