@@ -988,3 +988,26 @@ come to be smooth, as the path tracer's sums do. What's left:
   one frame can flicker; no motion vectors, so what moves on its own (nothing does, yet) would ghost.
 - The blend is a fixed 0.1 still and 0.3 moving; a surface that changes brightness (the time of day) takes about ten frames to
   settle.
+
+### Cutting the GPU's memory (2026-12-06)
+
+The Bistro went from 6.2 GB to about 3.8 GB (process) by sharing the ray tracing upload, unloading the scene that isn't shown,
+compressing textures (`libs/image/blocks.som`) and slimming the vertices (`scene::Corner`, shared corners). The VRAM tab of the
+dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the rest is. What's left, biggest first:
+
+- Ray tracing, 634 MB for the Bistro: on a GPU with ray queries the shaders trace the hardware's structures, so the software
+  tree (`nodes`, `order`, `leaves`) and the triangles after the BLAS is built from them (`build_meshes` reads `traced.triangles`)
+  needn't stay on the GPU: about half of it. Check that the ray query shader copy reads none of them (`Hit`'s normal and weights
+  may come from `triangles`).
+- The hardware structures aren't counted (wgpu doesn't say how big a BLAS is, about 1.3 GB of the process is untracked). `build_meshes`
+  builds a BLAS for each mesh and one of all of them merged: a static scene probably pays for its geometry twice.
+- Frame images are 16 bytes a pixel (`Vec4` of `f32`) for light: half precision for most, or `Resolution` below 100%. Draw
+  targets and depth maps are the rest of a window's worth.
+- Given back, but only the buffers, scenes and textures of an owner (`release_owner`): the places among the 1024 textures and
+  buffers (`MAX_LOADED`) stay used, so a long session of changing scenes could run out ("too many textures"); a window
+  resize leaves the old forward and glass targets' textures (a `Target`'s are never freed), and `ready_to_trace` uploads a
+  scene again, without freeing the old, when the model's fingerprint changes.
+- Textures: BC1/BC5 from a simple encoder. BC7 (a better one for colours, 8 bits a pixel) would want an encoder; GPU encoding
+  (a kernel) would make the first load fast.
+- `Surface::triangle` (and so the debug triangles view and the startup check's "same triangle" count) is exact only for
+  pieces whose corners aren't shared.
