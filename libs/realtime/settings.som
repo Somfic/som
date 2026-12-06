@@ -36,6 +36,11 @@ pub enum DirectLighting { Deferred = 0, Forward = 1 }
 @Eq
 pub enum AntiAliasing { Temporal = 0, Off = 1 }
 
+/// What shows through the model's glass, the materials that let light through: drawn over the picture, showing what is behind
+/// it (`transmission.som`), or not drawn at all, so the picture is what is behind it.
+@Eq
+pub enum Glass { ScreenSpace = 0, Off = 1 }
+
 /// How much a technique that comes in more than one cost spends: what each means is the technique's to say.
 @Eq
 pub enum Quality { Low = 0, Medium = 1, High = 2 }
@@ -46,6 +51,7 @@ impl Copy for GlobalIllumination {}
 impl Copy for Reflections {}
 impl Copy for DirectLighting {}
 impl Copy for AntiAliasing {}
+impl Copy for Glass {}
 impl Copy for Quality {}
 
 /// What the picture is made with: a technique for each part of it, each holding the settings of its own it has.
@@ -55,6 +61,7 @@ pub struct GraphicsSettings {
     pub reflections: Reflections,
     pub direct_lighting: DirectLighting,
     pub anti_aliasing: AntiAliasing,
+    pub glass: Glass,
 }
 
 impl Copy for GraphicsSettings {}
@@ -67,6 +74,7 @@ impl GraphicsSettings {
         reflections: Reflections::Sky(Quality::High),
         direct_lighting: DirectLighting::Deferred,
         anti_aliasing: AntiAliasing::Temporal,
+        glass: Glass::ScreenSpace,
     };
 }
 

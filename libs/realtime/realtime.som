@@ -2,7 +2,7 @@
 //! `pipeline` of passes over a `Frame`, each making one thing the next reads: a shadow map of the sun, the
 //! G-buffer (what each pixel sees), how much of the sky each pixel keeps (occlusion), the light each gets
 //! from everywhere else (indirect), the lights' own light (direct, forward shaded with the same `pbr::Brdf`
-//! the path tracer uses), the two put together, and the exposure and film curve of `libs/post`.
+//! the path tracer uses), the two put together, the glass drawn over that (`transmission.som`), and the exposure and film curve of `libs/post`.
 //!
 //! ```
 //! use realtime from "../../libs/realtime"
@@ -206,6 +206,7 @@ impl Frame {
         passes.add(DeferredDirect::new(gpu))
         passes.add(ShadowPicture::new(gpu))
         passes.add(Combine::new())
+        passes.add(Transmission::new(gpu))
         passes.add(TemporalAntialias::new(gpu))
         passes.add(NoAntialias::new())
         passes.add(ProbeOverlay::new())

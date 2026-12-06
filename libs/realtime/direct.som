@@ -109,7 +109,7 @@ fn unshadowed(l: &Lighting, point: Vec3, normal: Vec3) -> f32 {
 /// The light of the lights themselves on the surface `g`, seen from `eye`, and what it gives out: each light's share of it, as
 /// the surface's material turns it, less what its shadow takes. Anywhere in a shader or kernel: it's all both of the ways to
 /// light a surface have in common.
-fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<Caster>, lighting: &Lighting) -> Color<Linear> {
+mod fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<Caster>, lighting: &Lighting) -> Color<Linear> {
     let away = g.position - eye
     let mut normal = g.normal().normalized
     let mut shading = g.shading_normal()
@@ -157,7 +157,7 @@ fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
 mod fn handle<T>(buffer: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: buffer.id, len: buffer.len };
 
 /// The lights' shadow maps and where the sun is, as `frame` has them.
-fn lighting_of(frame: &Frame) -> Lighting {
+mod fn lighting_of(frame: &Frame) -> Lighting {
     Lighting { shadows: frame.shadows, local: frame.local, sun_view: frame.sun_view, texel: frame.texel, count: frame.lights.len as u32, sun: frame.sun }
 }
 

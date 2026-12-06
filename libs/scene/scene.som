@@ -150,6 +150,11 @@ pub struct Model {
     /// A mesh for each material that has triangles, and how it's drawn.
     pub meshes: List<wgpu::Mesh<Corner>>,
     pub skins: List<Skin>,
+    /// The meshes of the materials that let light through (a `transmission` over 0), each with its skin: not in `meshes`, so the G-buffer has what
+    /// is behind them, nor in `depth`, so they cast no shadow. A real-time renderer draws them over its picture (`realtime::Transmission`); the ray
+    /// tracer has them in `scene` like the rest.
+    pub glass: List<wgpu::Mesh<Corner>>,
+    pub glass_skins: List<Skin>,
     /// `materials` on the GPU, for a shader that looks a part's up by its place.
     pub material_buffer: gpu::Buffer<Material>,
     /// What a ray that meets the model finds the colour of a surface from: a small picture of each material's colour (`ALBEDO_SIZE` across, in linear light, tint in), and where each triangle is in it.
@@ -449,6 +454,8 @@ impl Model {
 
         let mut meshes: List<wgpu::Mesh<Corner>> = List::empty()
         let mut skins: List<Skin> = List::empty()
+        let mut panes: List<wgpu::Mesh<Corner>> = List::empty()
+        let mut pane_skins: List<Skin> = List::empty()
         let mut silhouettes: List<Silhouette> = List::empty()
         let mut shape: List<u32> = List::empty()
         for m in 0..looks.len {
@@ -456,6 +463,11 @@ impl Model {
             let list = corners.get(m) else continue
             let order = indices.get(m) else continue
             if list.len == 0 { continue }
+            if look.hit.params.transmission > 0.0 {
+                panes.push(gpu.mesh(list.as_slice(), order.as_slice()))
+                pane_skins.push(look.skin)
+                continue
+            }
             // The same triangles for the depth mesh, their corners after those already there.
             let first = silhouettes.len as u32
             for c in list { silhouettes.push(Silhouette { position: c.position }) }
@@ -503,6 +515,8 @@ impl Model {
             parts: part_number as usize,
             meshes,
             skins,
+            glass: panes,
+            glass_skins: pane_skins,
             material_buffer,
             albedos,
             triangle_uvs: uvs_on_gpu,

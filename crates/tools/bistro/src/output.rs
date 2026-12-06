@@ -283,12 +283,15 @@ impl<'a> Writer<'a> {
             return out;
         }
         let m = &self.imp.materials[id];
+        // Godot's glass adds the light of its surface to what is behind it, so what's behind is not darkened; transmission tints what goes
+        // through by the base colour, so for the glass that is white (and the picture, a pattern of what it adds, isn't used).
+        let colour = if m.glass { [1.0, 1.0, 1.0, 1.0] } else { [linear(m.color[0]), linear(m.color[1]), linear(m.color[2]), m.color[3]] };
         let mut pbr = json!({
-            "baseColorFactor": [linear(m.color[0]), linear(m.color[1]), linear(m.color[2]), m.color[3]],
+            "baseColorFactor": colour,
             "metallicFactor": if m.glass { 0.0 } else { m.metallic },
             "roughnessFactor": m.roughness,
         });
-        if let Some(path) = &m.albedo {
+        if let Some(path) = m.albedo.as_ref().filter(|_| !m.glass) {
             pbr["baseColorTexture"] = json!({ "index": self.texture(path) });
         }
         if m.metallic_texture.is_some() || m.roughness_texture.is_some() {

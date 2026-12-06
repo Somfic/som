@@ -450,7 +450,35 @@ pub fn check(ast: &mut Ast, toolchain: &Toolchain) -> (Vec<PathBuf>, Vec<Library
     for (func, path) in linked_from {
         ast.funcs.copied_mut(func).library = Some(path);
     }
+    drop_generated_duplicates(&mut errors);
     (found, errors)
+}
+
+/// The source generated from a header (`.build/imports/stb.som`) names the library the
+/// `extern` that asked for it did: when that's missing, the first error says so, with its
+/// folder's build command, and the generated file's would only repeat it, without.
+fn drop_generated_duplicates(errors: &mut Vec<LibraryError>) {
+    let generated = |span: &Span| {
+        Path::new(span.source.identifier())
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == crate::toolchain::IMPORTS_DIR)
+    };
+    let written: HashSet<String> = errors
+        .iter()
+        .filter_map(|error| match error {
+            LibraryError::LibraryNotFound { library, span, .. } if !generated(span) => {
+                Some(library.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    errors.retain(|error| match error {
+        LibraryError::LibraryNotFound { library, span, .. } => {
+            !(generated(span) && written.contains(library))
+        }
+        _ => true,
+    });
 }
 
 struct Symbols {

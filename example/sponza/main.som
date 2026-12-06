@@ -436,6 +436,7 @@ fn global_illumination_of(n: i32) -> realtime::GlobalIllumination = if n == 1 { 
 fn reflections_of(n: i32, sky: realtime::Quality) -> realtime::Reflections = if n == 1 { realtime::Reflections::RayTraced } else if n == 2 { realtime::Reflections::Off } else { realtime::Reflections::Sky(sky) }
 fn direct_lighting_of(n: i32) -> realtime::DirectLighting = if n == 1 { realtime::DirectLighting::Forward } else { realtime::DirectLighting::Deferred }
 fn anti_aliasing_of(n: i32) -> realtime::AntiAliasing = if n == 1 { realtime::AntiAliasing::Off } else { realtime::AntiAliasing::Temporal }
+fn glass_of(n: i32) -> realtime::Glass = if n == 1 { realtime::Glass::Off } else { realtime::Glass::ScreenSpace }
 fn quality_of(n: i32) -> realtime::Quality = if n == 1 { realtime::Quality::Medium } else if n == 2 { realtime::Quality::High } else { realtime::Quality::Low }
 
 /// The number in the environment variable `name`, or -1 where it isn't one.
@@ -750,6 +751,8 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
         s.direct_lighting = direct_lighting_of(choose(ctx, "Direct lighting", &direct_names, s.direct_lighting as i32))
         let aa_names: [cstr; 2] = ["Temporal", "Off"]
         s.anti_aliasing = anti_aliasing_of(choose(ctx, "Anti-aliasing", &aa_names, s.anti_aliasing as i32))
+        let glass_names: [cstr; 2] = ["Screen space", "Off"]
+        s.glass = glass_of(choose(ctx, "Glass", &glass_names, s.glass as i32))
         rt.settings = s
 
         let mut ambient = rt.ambient
@@ -927,7 +930,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS`, `SOM_REFLECTIONS_QUALITY`, `SOM_DIRECT` and `SOM_AA` set the graphics settings, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS`, `SOM_REFLECTIONS_QUALITY`, `SOM_DIRECT`, `SOM_AA` and `SOM_GLASS` (`1` is off) set the graphics settings, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
@@ -1005,6 +1008,8 @@ fn main() {
     if direct >= 0 { settings.direct_lighting = direct_lighting_of(direct) }
     let aa = env_number("SOM_AA")
     if aa >= 0 { settings.anti_aliasing = anti_aliasing_of(aa) }
+    let glass = env_number("SOM_GLASS")
+    if glass >= 0 { settings.glass = glass_of(glass) }
     rt_frame.settings = settings
     let view_text: string? = io::get_env("SOM_VIEW")
     if view_text {

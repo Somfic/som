@@ -1,0 +1,121 @@
+// Glass: the surfaces that let light through (a material's `transmission`), drawn over the picture once it's put together.
+// The G-buffer holds one surface a pixel, so what's behind a pane can't be in it with the pane: the model leaves its glass out
+// of the G-buffer (`Model::glass`), the rest is lit as always, and the glass is drawn after, forward shaded, showing what was
+// behind it by looking that up in the picture, as a screen-space transmission does. Only the nearest layer of glass at a pixel
+// is drawn, and what's seen through it is where the straight line goes: the glass doesn't bend it or blur it.
+
+/// What a draw of the glass's panes is told: what a draw is told of any surface, the lights and their shadows, and the picture of all that
+/// isn't glass with the G-buffer that says what's nearer than the glass, which the sky it reflects and lights it by goes with.
+struct Panes {
+    pub draw: gbuffer::Draw,
+    pub materials: gpu::Buffer<scene::Material>,
+    pub lights: gpu::Buffer<Caster>,
+    pub lighting: Lighting,
+    pub behind: gpu::Image<Vec4>,
+    pub surfaces: gpu::Image<gbuffer::Surface>,
+    pub sky: scene::Sky,
+    /// How much of the sky's light there is (`Frame::ambient`), and where the frame looks through each pixel, in pixels.
+    pub scale: f32,
+    pub jitter: Vec2,
+}
+
+@vertex
+fn place_glass(c: scene::Corner, u: &Panes) -> gpu::Vertex<gbuffer::Passed> = gbuffer::project(c, &u.draw);
+
+/// Each pixel of a pane: what is behind it, as much as its colour lets through, and the light on it: the lights', the sky's
+/// reflected and what it gives out. Not drawn where something drawn is nearer.
+@fragment
+fn shade_glass(p: gbuffer::Passed, u: &Panes) -> Vec4 {
+    let g = gbuffer::surface(p, &u.draw)
+    let camera = u.draw.view.camera
+    let eye = camera.eye
+    let across = u.behind.width as f32
+    let down = u.behind.height as f32
+    // The pixel it's in, which is where its picture and the G-buffer have what's behind it and what is nearer.
+    let at = camera.project(g.position, across, down)
+    let here = vec2i((at.x + u.jitter.x).clamp(0.0, across - 1.0) as i32, (at.y + u.jitter.y).clamp(0.0, down - 1.0) as i32)
+    let seen = u.surfaces.get(here)
+    if seen.part != 0 && (seen.position - eye).dot(camera.forward) < at.z * 0.999 { gpu::discard() }
+
+    let r = receiver_of(g, &u.materials, eye)
+    let cos_v = r.shading.dot(r.to_eye).max(0.0001)
+    let ambient = r.brdf.environment(cos_v)
+    let reflected = r.shading * (2.0 * r.shading.dot(r.to_eye)) - r.to_eye
+    let top = (scene::SKY_LEVELS - 1) as f32
+    let shine_light = u.sky.cube.sample_lod(reflected, ambient.roughness * top) as Vec4
+    let irradiance = u.sky.harmonics.irradiance(r.shading)
+    let sky_light = (ambient.shine * linear(shine_light.x, shine_light.y, shine_light.z) + ambient.matte * linear(irradiance.x, irradiance.y, irradiance.z)) * u.scale
+
+    // What goes through is what the surface doesn't reflect, of the share that isn't kept as matte, tinted by its colour.
+    let through_share = linear((1.0 - ambient.shine.r) * r.brdf.transmission, (1.0 - ambient.shine.g) * r.brdf.transmission, (1.0 - ambient.shine.b) * r.brdf.transmission)
+    let behind = u.behind.get(here)
+    let transmitted = r.brdf.through_tint * through_share * linear(behind.x, behind.y, behind.z)
+
+    let lit = lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting)
+    let light = lit + sky_light + transmitted
+    vec4(light.r, light.g, light.b, 1.0)
+}
+
+/// Another name for `image`, for a draw's uniforms to hold: an image doesn't copy, and the frame keeps its own.
+mod fn image_handle<T>(image: &gpu::Image<T>) -> gpu::Image<T> = gpu::Image { id: image.id, width: image.width, height: image.height };
+
+/// Draws the model's glass into a target with 4 samples a pixel, lit and showing the picture through it, and lays that over the
+/// picture: where a pane covers part of a pixel, that share of it is the pane's.
+mod struct Transmission {
+    material: wgpu::Material<scene::Corner, Panes>,
+    target: wgpu::Target,
+    lay: wgpu::Kernel<Vec4>,
+    time: wgpu::Span,
+}
+
+impl Transmission {
+    mod fn new(gpu: &mut wgpu::Gpu) -> Transmission {
+        Transmission {
+            material: wgpu::Material::new(place_glass, shade_glass),
+            target: gpu.target(1, 1, 4, true),
+            lay: wgpu::Kernel::empty(),
+            time: wgpu::Span::new(gpu),
+        }
+    }
+}
+
+impl pipeline::Pass<Frame> for Transmission {
+    fn name(&self) -> string = string::from("transmission")
+    fn runs(&self, frame: &Frame) -> bool = frame.settings.glass == Glass::ScreenSpace && frame.model.at(0).glass.len > 0
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let (width, height) = (frame.picture.width as i32, frame.picture.height as i32)
+        if self.target.width != width || self.target.height != height {
+            self.target = gpu.target(width, height, 4, true)
+        }
+        let model = frame.model.at(0)
+        let seen = gbuffer::View { camera: frame.camera, aspect: width as f32 / height as f32, jitter: jitter_in_clip(frame.jitter, width as f32, height as f32) }
+        self.time.begin(gpu)
+        for i in 0..model.glass.len {
+            let mesh = model.glass.get(i) else continue
+            let skin = model.glass_skins.get(i) else continue
+            let uniforms = Panes {
+                draw: gbuffer::Draw::of(skin, seen),
+                materials: handle(&model.material_buffer),
+                lights: handle(&frame.lights_on_gpu),
+                lighting: lighting_of(frame),
+                behind: image_handle(&frame.picture),
+                surfaces: image_handle(&frame.surfaces),
+                sky: frame.sky,
+                scale: frame.ambient,
+                jitter: frame.jitter,
+            }
+            self.material.draw_target(gpu, &mut self.target, mesh, uniforms)
+        }
+        self.time.end(gpu)
+        let panes = self.target.colour
+        let across = width as f32
+        let down = height as f32
+        // What the target holds is premultiplied: its alpha is the share of the pixel that is glass.
+        self.lay.update(gpu, &mut frame.picture, (p, was) => {
+            let pane = panes.sample(vec2((p.x as f32 + 0.5) / across, (p.y as f32 + 0.5) / down)) as Vec4
+            let kept = 1.0 - pane.w
+            vec4(pane.x + was.x * kept, pane.y + was.y * kept, pane.z + was.z * kept, 1.0)
+        })
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.time.ms(gpu) + self.lay.time_ms(gpu)
+}

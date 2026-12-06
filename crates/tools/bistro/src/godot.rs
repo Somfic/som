@@ -26,7 +26,7 @@ pub struct Material {
     pub transparency: u32,
     pub cutoff: f64,
     pub double_sided: bool,
-    /// A blend mode other than mixing: glass, which light comes through.
+    /// A blend mode other than mixing (the Bistro's is adding): glass, which light comes through.
     pub glass: bool,
     /// Whether it glows: at night, when the scene turns the emission of some of its materials on.
     pub emitting: bool,

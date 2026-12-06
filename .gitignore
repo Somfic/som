@@ -23,3 +23,6 @@ coverage-html/
 # A library's own C, `libs/<name>/libs/<c>`: `make -C` there builds it here
 /libs/cui/libs/cui/build/
 /libs/image/libs/stb/build/
+# Where they were built before moving into `libs/<name>/libs/<c>`
+/libs/cui/build/
+/libs/image/build/
