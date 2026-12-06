@@ -1044,3 +1044,11 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
   - A number for it, beside the view: the average and the worst fragments a pixel, read back, in the profiler.
   - The glass (`transmission.som`) isn't counted yet.
   - Source: https://www.youtube.com/watch?v=SnNm7rSSvlg
+- [ ] **No clear for what's overwritten anyway.** A texture whose every pixel the pass writes doesn't need clearing first:
+  skip the clear and save the bandwidth, which counts most on tiled GPUs like the M1. WebGPU has no "don't care" load:
+  a draw target's first pass is Clear or Load, and Clear is the cheap one there, so what to look for is clearing done
+  as work of its own (`clear_buffer`, a clearing pass, a kernel writing zeros) before something that writes it all, and
+  targets kept (Store) that nothing reads after. Candidates to check: buffers `gpu.clear`ed before a kernel that writes
+  all of them; the depth of a `Target` stored though only its colour is read; the G-buffer's colour targets, if the sky's
+  pixels could be told by the depth alone (still 1) instead of `part == 0`, so they needn't be zeroed. A clear stays where
+  something reads pixels nothing drew (the sky, a count like the overdraw view's).

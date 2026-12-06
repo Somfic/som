@@ -3051,6 +3051,20 @@ fn shader_module(gpu: &mut Gpu, wgsl: string) -> WGPUShaderModuleImpl {
     },
 };
 
+/// Added to what's there.
+@const ADD: WGPUBlendState = WGPUBlendState {
+    color: WGPUBlendComponent {
+        operation: WGPUBlendOperation::Add,
+        src_factor: WGPUBlendFactor::One,
+        dst_factor: WGPUBlendFactor::One,
+    },
+    alpha: WGPUBlendComponent {
+        operation: WGPUBlendOperation::Add,
+        src_factor: WGPUBlendFactor::One,
+        dst_factor: WGPUBlendFactor::One,
+    },
+};
+
 /// Triangles, both sides drawn.
 @const TRIANGLES: WGPUPrimitiveState = WGPUPrimitiveState {
     topology: WGPUPrimitiveTopology::TriangleList,
@@ -3355,6 +3369,8 @@ pub struct Material<A, U> {
     resolve: string,
     /// Drawn with no depth test, each triangle over the ones before: `flat`.
     flat: bool,
+    /// What it draws to a `Target` added to what's there, not written over it: `adding`.
+    adds: bool,
     /// Drawn to a depth map and nothing else, `draw_depth`: no fragment shader, and how far its depths
     /// are pushed, to keep a surface from shading itself.
     depth_only: bool,
@@ -3385,6 +3401,7 @@ impl<A> Material<A, ()> {
             item_bytes: 0,
             resolve: "",
             flat: false,
+            adds: false,
             depth_only: false,
             bias: 0,
             slope_bias: 0.0,
@@ -3411,6 +3428,7 @@ impl<A> Material<A, ()> {
             item_bytes: size_of<T>(),
             resolve: resolve_source(&outputs, size_of<T>() / 4),
             flat: false,
+            adds: false,
             depth_only: false,
             bias: 0,
             slope_bias: 0.0,
@@ -3438,6 +3456,7 @@ impl<A, U> Material<A, U> {
             item_bytes: 0,
             resolve: "",
             flat: false,
+            adds: false,
             depth_only: false,
             bias: 0,
             slope_bias: 0.0,
@@ -3469,6 +3488,7 @@ impl<A, U> Material<A, U> {
             item_bytes: size_of<T>(),
             resolve: resolve_source(&outputs, size_of<T>() / 4),
             flat: false,
+            adds: false,
             depth_only: false,
             bias: 0,
             slope_bias: 0.0,
@@ -3496,6 +3516,7 @@ impl<A, U> Material<A, U> {
             item_bytes: 0,
             resolve: "",
             flat: false,
+            adds: false,
             depth_only: true,
             bias: 0,
             slope_bias: 0.0,
@@ -3520,10 +3541,16 @@ impl<A, U> Material<A, U> {
         self.flat = true;
     }
 
+    /// What it draws to a `Target` from now on added to what's there, each channel, not written over it:
+    /// a count, each fragment giving 1. Set before the first draw.
+    pub fn adding(&mut self) {
+        self.adds = true;
+    }
+
     /// `mesh`'s triangles, with `uniforms`, into `target`: nearer pixels hiding those behind, as on a
     /// screen, but into a texture a shader reads after. The first draw to a target each frame clears
     /// it to transparent black and the farthest depth (`Target::clear` clears it for the next); the
-    /// others are drawn over what's there, written as it is, not blended with it. Multisampled, if the
+    /// others are drawn over what's there, written as it is, not blended with it (added to it, if `adding`). Multisampled, if the
     /// target is, and resolved. A material is drawn to one kind of target: the same size of sample and format.
     pub fn draw_target(&mut self, gpu: &mut Gpu, target: &mut Target, mesh: &Mesh<A>, uniforms: U) {
         self.draw_target_instanced(gpu, target, mesh, uniforms, 1);
@@ -3895,6 +3922,7 @@ impl<A, U> Material<A, U> {
             ..WGPUVertexBufferLayout::INIT
         };
         let blend = OVER;
+        let add = ADD;
         // A target to each field drawn to an image, written as it is; else the screen, blended.
         let mut targets: Array<WGPUColorTargetState, MOST_TARGETS> = Array::empty();
         if self.to_image {
@@ -3902,8 +3930,9 @@ impl<A, U> Material<A, U> {
                 targets.push(WGPUColorTargetState { format: output.format, ..WGPUColorTargetState::INIT });
             }
         } else if self.layered {
-            // Written as it is: what's drawn to a layer isn't blended with what was there.
-            targets.push(WGPUColorTargetState { format: self.layer_format, ..WGPUColorTargetState::INIT });
+            // Written as it is: what's drawn to a layer isn't blended with what was there, unless it adds.
+            let blended: * = if self.adds { &add as * } else { null() };
+            targets.push(WGPUColorTargetState { format: self.layer_format, blend: blended, ..WGPUColorTargetState::INIT });
         } else {
             targets.push(WGPUColorTargetState { format: gpu.format, blend: &blend as *, ..WGPUColorTargetState::INIT });
         }

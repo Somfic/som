@@ -295,7 +295,9 @@ struct Controls {
 @const PATH_TRACING: usize = 1
 @const LIGHT_INDIRECT: usize = 2 + debug::MAPS
 @const LIGHT_OCCLUSION: usize = 3 + debug::MAPS
-@const MODES: usize = 4 + debug::MAPS
+@const OVERDRAW: usize = 4 + debug::MAPS
+@const LAYERS: usize = 5 + debug::MAPS
+@const MODES: usize = 6 + debug::MAPS
 
 impl Controls {
     /// Whether the real-time renderer draws: its picture, or one of what its slots make.
@@ -304,7 +306,7 @@ impl Controls {
     /// What the `at`th thing is called in the list, and the key that picks it.
     fn label(at: usize) -> string {
         let key = if at < 9 { "{at + 1}" } else if at == 9 { "0" } else { " " }
-        let name = if at == REAL_TIME { string::from("real time") } else if at == PATH_TRACING { string::from("path tracing") } else if at == LIGHT_INDIRECT { string::from("real time: indirect light") } else if at == LIGHT_OCCLUSION { string::from("real time: occlusion") } else { debug::Inspector::name((at - 2) as i32) }
+        let name = if at == REAL_TIME { string::from("real time") } else if at == PATH_TRACING { string::from("path tracing") } else if at == LIGHT_INDIRECT { string::from("real time: indirect light") } else if at == LIGHT_OCCLUSION { string::from("real time: occlusion") } else if at == OVERDRAW { string::from("real time: overdraw") } else if at == LAYERS { string::from("real time: triangles over each pixel") } else { debug::Inspector::name((at - 2) as i32) }
         "{key}  {name}"
     }
 
@@ -914,6 +916,7 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
     cui_inspector_end(ctx)
 
     if controls.mode == PATH_TRACING { cui_muted(ctx, "{frame.accumulated} frames accumulated".c_str) }
+    if controls.mode == OVERDRAW || controls.mode == LAYERS { cui_muted(ctx, "fragments a pixel: blue 1, green 2, yellow 3, orange 4, red 6, white 10+".c_str) }
     // The sun's shadow map, as the real-time renderer drew it, nearer the sun darker: as wide as the
     // panel lets it be.
     if controls.realtime() && rt.show_shadow_map {
@@ -1496,7 +1499,7 @@ fn main() {
             rt_frame.camera = frame.camera
             rt_frame.lights = lights
             rt_frame.seconds = window.frame_time()
-            rt_frame.view = if controls.mode == LIGHT_INDIRECT { realtime::SHOW_INDIRECT } else if controls.mode == LIGHT_OCCLUSION { realtime::SHOW_OCCLUSION } else { realtime::SHOW_PICTURE }
+            rt_frame.view = if controls.mode == LIGHT_INDIRECT { realtime::SHOW_INDIRECT } else if controls.mode == LIGHT_OCCLUSION { realtime::SHOW_OCCLUSION } else if controls.mode == OVERDRAW { realtime::SHOW_OVERDRAW } else if controls.mode == LAYERS { realtime::SHOW_LAYERS } else { realtime::SHOW_PICTURE }
             rt_passes.run(&mut gpu, &mut rt_frame)
             rows = rt_passes.report(&mut gpu, &rt_frame)
         } else if controls.mode == PATH_TRACING {

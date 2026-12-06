@@ -57,6 +57,9 @@ pub @const MOST_LIGHTS: usize = 128
 pub @const SHOW_PICTURE: i32 = 0
 pub @const SHOW_INDIRECT: i32 = 1
 pub @const SHOW_OCCLUSION: i32 = 2
+/// How many times each pixel is drawn (`overdraw.som`): the fragments that pass the depth test, or every triangle over it.
+pub @const SHOW_OVERDRAW: i32 = 3
+pub @const SHOW_LAYERS: i32 = 4
 
 /// How many pixels across and down the picture of the shadow map is.
 mod @const PICTURE_SIZE: i32 = 256
@@ -127,6 +130,8 @@ pub struct Frame {
     /// Whether the shadow map is drawn as a picture, `shadow_picture`, for a panel to show.
     pub show_shadow_map: bool,
     pub shadow_map_target: wgpu::Target,
+    /// How many fragments were drawn to each pixel, in `x`, while the view is `SHOW_OVERDRAW` or `SHOW_LAYERS`.
+    pub overdraw: wgpu::Target,
 }
 
 impl Frame {
@@ -173,6 +178,7 @@ impl Frame {
             exposure: post::Exposure::new(gpu),
             show_shadow_map: false,
             shadow_map_target: gpu.target(PICTURE_SIZE, PICTURE_SIZE, 1, false),
+            overdraw: gpu.target(1, 1, 1, true),
         }
     }
 
@@ -204,6 +210,8 @@ impl Frame {
         passes.add(LocalShadows::new(gpu))
         gpu.set_owner(string::from("pass: Raster"))
         passes.add(Raster::new())
+        gpu.set_owner(string::from("pass: Overdraw"))
+        passes.add(Overdraw::new())
         gpu.set_owner(string::from("pass: MaterialOcclusion"))
         passes.add(MaterialOcclusion::new())
         gpu.set_owner(string::from("pass: TracedOcclusion"))
