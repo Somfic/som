@@ -30,24 +30,54 @@ use pbr from "../pbr"
 /// black, before the material's own `-bm`.
 @const BUMP: f32 = 4.0
 
-/// What the vertex shader takes: a corner of a triangle, where it is, which way it faces,
-/// where in its picture, and which part and triangle of the model that is.
+/// What the vertex shader takes: a corner of a triangle, where it is, which way it faces, where in its picture, and which part and triangle of the model that is.
+/// Packed, 48 bytes: the two directions as the octahedron's coordinates in a word (`pack_direction`, which `gbuffer::unpack_normal` reads), the colour a byte a channel,
+/// and whether the picture's down runs against `normal` crossed with its across in the top bit of `part`.
 pub struct Corner {
     pub position: Vec3,
-    pub normal: Vec3,
+    pub normal: u32,
     pub uv: Vec2,
     pub part: u32,
     pub triangle: u32,
-    /// Which way its picture's across runs over the triangle, a length of 1, and whether down runs
-    /// with `normal` crossed with it (1) or against (-1): what a bumped surface bends its normal
-    /// along.
-    pub tangent: Vec3,
-    pub handed: f32,
+    /// Which way its picture's across runs over the triangle, a length of 1: what a bumped surface bends its normal along.
+    pub tangent: u32,
     /// The second set of texture coordinates (the first, `uv`, where a model has no second), and the
     /// colour the model gives the corner (white where it gives none).
     pub uv1: Vec2,
-    pub color: Vec3,
+    pub color: u32,
 }
+
+/// The top bit of a `Corner`'s `part`: down runs against `normal` crossed with `tangent` (`handed` -1), not with it.
+pub @const AGAINST: u32 = 2147483648;
+
+fn side(x: f32) -> f32 = if x >= 0.0 { 1.0 } else { -1.0 };
+
+/// `n`, a length of 1, in a word: its octahedron's two coordinates, 16 bits each.
+pub fn pack_direction(n: Vec3) -> u32 {
+    let sum = (n.x.abs() + n.y.abs() + n.z.abs()).max(0.000001)
+    let mut x = n.x / sum
+    let mut y = n.y / sum
+    if n.z < 0.0 {
+        let folded_x = (1.0 - y.abs()) * side(x)
+        let folded_y = (1.0 - x.abs()) * side(y)
+        x = folded_x
+        y = folded_y
+    }
+    let across = ((x * 0.5 + 0.5).clamp(0.0, 1.0) * 65535.0 + 0.5) as u32
+    let down = ((y * 0.5 + 0.5).clamp(0.0, 1.0) * 65535.0 + 0.5) as u32
+    across | (down << 16)
+}
+
+/// `c`, each channel from 0 to 1, a byte each in a word.
+pub fn pack_colour(c: Vec3) -> u32 {
+    let r = (c.x.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
+    let g = (c.y.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
+    let b = (c.z.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
+    r | (g << 8) | (b << 16)
+}
+
+/// The colour a word of `pack_colour` is.
+pub fn unpack_colour(word: u32) -> Vec3 = vec3((word & 255) as f32 / 255.0, ((word >> 8) & 255) as f32 / 255.0, ((word >> 16) & 255) as f32 / 255.0);
 
 /// Where a picture is on the surface, as `KHR_texture_transform` moves it: the two rows of a 2 by 3
 /// matrix, of the coordinate `(u, v, 1)`, and which set of texture coordinates it's of (0 or 1).
@@ -1002,9 +1032,10 @@ fn flat_normal(a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
 /// with the normal the model gives it if it does, else `flat`, its triangle's.
 fn corner_of(part: &Piece, index: u32, flat: Vec3, part_number: u32, triangle: u32, tangent: Vec3, handed: f32) -> Corner {
     let at = index as usize
-    let nowhere = Corner { position: vec3(0.0, 0.0, 0.0), normal: flat, uv: vec2(0.0, 0.0), part: part_number, triangle, tangent, handed, uv1: vec2(0.0, 0.0), color: vec3(1.0, 1.0, 1.0) }
+    let marked = if handed < 0.0 { part_number | AGAINST } else { part_number }
+    let nowhere = Corner { position: vec3(0.0, 0.0, 0.0), normal: pack_direction(flat), uv: vec2(0.0, 0.0), part: marked, triangle, tangent: pack_direction(tangent), uv1: vec2(0.0, 0.0), color: pack_colour(vec3(1.0, 1.0, 1.0)) }
     let position = part.positions.get(at) else return nowhere
-    Corner { position: *position, normal: normal_of(part, at, flat), uv: uv_of(part, at), part: part_number, triangle, tangent, handed, uv1: uv1_of(part, at), color: color_of(part, at) }
+    Corner { position: *position, normal: pack_direction(normal_of(part, at, flat)), uv: uv_of(part, at), part: marked, triangle, tangent: pack_direction(tangent), uv1: uv1_of(part, at), color: pack_colour(color_of(part, at)) }
 }
 
 /// Which way across a triangle its picture's across runs, a length of 1, and whether its down
