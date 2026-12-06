@@ -66,8 +66,9 @@ impl Checker<'_> {
                     Some(VarKind::Int | VarKind::Integer | VarKind::Float)
                 )
         };
-        // An enum whose variants hold nothing converts to the number of its variant.
-        let plain_enum = self.is_plain_enum(self.u.shallow_ty(found))
+        // An enum converts to the number of its variant, whatever its variants hold: the values are left
+        // behind.
+        let enum_number = self.is_enum_ty(self.u.shallow_ty(found))
             && matches!(self.u.shallow_ty(target), Ty::Int(_));
         let pointer = |c: &Self, ty: TypeId| matches!(c.u.shallow_ty(ty), Ty::Pointer | Ty::Ptr(_));
         let reference = |c: &Self, ty: TypeId| matches!(c.u.shallow_ty(ty), Ty::Ref { .. });
@@ -91,7 +92,7 @@ impl Checker<'_> {
         };
         let char_code = (character(self, found) && integer(self, target))
             || (integer(self, found) && character(self, target));
-        let built_in = plain_enum
+        let built_in = enum_number
             || pointers
             || c_text
             || char_code
@@ -640,6 +641,17 @@ impl Checker<'_> {
             }
         }
         true
+    }
+
+    /// Whether `ty` is an enum, whatever its variants hold.
+    pub(super) fn is_enum_ty(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Struct(def, _) => match self.names.def(*def).kind {
+                DefKind::Struct(s) => self.ast.structs[s].is_enum(),
+                _ => false,
+            },
+            _ => false,
+        }
     }
 
     pub(super) fn is_plain_enum(&self, ty: &Ty) -> bool {

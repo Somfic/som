@@ -32,7 +32,7 @@ impl NoSpecular {
 
 impl pipeline::Pass<Frame> for NoSpecular {
     fn name(&self) -> string = string::from("specular: none")
-    fn runs(&self, frame: &Frame) -> bool = frame.settings.reflections == Reflections::Off
+    fn runs(&self, frame: &Frame) -> bool = match frame.settings.reflections { Reflections::Off => true, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         self.kernel.fill(gpu, &mut frame.specular, (p) => vec4(0.0, 0.0, 0.0, 0.0))
     }

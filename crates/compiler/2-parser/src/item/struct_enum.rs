@@ -448,7 +448,7 @@ impl Parser<'_> {
             (VariantKind::Unit, Vec::new())
         };
         let value = match self.at(TokenKind::Equals) {
-            true => self.parse_variant_value(kind)?,
+            true => self.parse_variant_value()?,
             false => None,
         };
         Some(Variant {
@@ -520,19 +520,13 @@ impl Parser<'_> {
         Some(fields)
     }
 
-    /// `= 87`, `= -1`, at the `=`: the number a variant converts to.
-    fn parse_variant_value(&mut self, kind: VariantKind) -> Option<Option<i128>> {
+    /// `= 87`, `= -1`, at the `=`: the number a variant converts to, whether it holds values or not:
+    /// `Gtao(Gtao) = 1`.
+    fn parse_variant_value(&mut self) -> Option<Option<i128>> {
         let at = self.current_span();
         self.advance();
         let negative = self.eat(TokenKind::Minus);
         let n = self.parse_count("the variant's number")?;
-        if kind != VariantKind::Unit {
-            self.error_at(
-                at.clone(),
-                "a variant holding values has no number",
-                "only variants that hold nothing convert to a number",
-            );
-        }
         match i128::try_from(n) {
             Ok(n) if negative => Some(Some(-n)),
             Ok(n) => Some(Some(n)),

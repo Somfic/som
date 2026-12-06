@@ -234,7 +234,7 @@ impl TracedOcclusion {
 
 impl pipeline::Pass<Frame> for TracedOcclusion {
     fn name(&self) -> string = string::from("occlusion: ray traced")
-    fn runs(&self, frame: &Frame) -> bool = frame.settings.ambient_occlusion == AmbientOcclusion::RayTraced
+    fn runs(&self, frame: &Frame) -> bool = match frame.settings.ambient_occlusion { AmbientOcclusion::RayTraced => true, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         frame.ready_to_trace(gpu)
@@ -461,7 +461,7 @@ impl DepthOcclusion {
 
 impl pipeline::Pass<Frame> for DepthOcclusion {
     fn name(&self) -> string = if self.quality == Quality::Low { string::from("occlusion: GTAO, low") } else { string::from("occlusion: GTAO, medium") }
-    fn runs(&self, frame: &Frame) -> bool = frame.settings.ambient_occlusion == AmbientOcclusion::Gtao && frame.settings.ambient_occlusion_quality == self.quality
+    fn runs(&self, frame: &Frame) -> bool = match frame.settings.ambient_occlusion { AmbientOcclusion::Gtao(g) => g.quality == self.quality, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         let half = self.quality == Quality::Low
@@ -485,7 +485,7 @@ impl pipeline::Pass<Frame> for DepthOcclusion {
             let w = width as i32
             let h = height as i32
             let counter = frame.counter
-            let strength = frame.settings.ambient_occlusion_strength
+            let strength = match frame.settings.ambient_occlusion { AmbientOcclusion::Gtao(g) => g.strength, _ => 1.0 }
             let slices = DEPTH_GTAO_SLICES
             let steps = DEPTH_GTAO_STEPS
             let scale: i32 = if half { 2 } else { 1 }
@@ -512,7 +512,7 @@ impl GroundTruthOcclusion {
 
 impl pipeline::Pass<Frame> for GroundTruthOcclusion {
     fn name(&self) -> string = string::from("occlusion: GTAO, high")
-    fn runs(&self, frame: &Frame) -> bool = frame.settings.ambient_occlusion == AmbientOcclusion::Gtao && frame.settings.ambient_occlusion_quality == Quality::High
+    fn runs(&self, frame: &Frame) -> bool = match frame.settings.ambient_occlusion { AmbientOcclusion::Gtao(g) => g.quality == Quality::High, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         gpu.fit_points(&mut self.raw)
@@ -523,7 +523,7 @@ impl pipeline::Pass<Frame> for GroundTruthOcclusion {
             let width = frame.surfaces.width as i32
             let height = frame.surfaces.height as i32
             let counter = frame.counter
-            let strength = frame.settings.ambient_occlusion_strength
+            let strength = match frame.settings.ambient_occlusion { AmbientOcclusion::Gtao(g) => g.strength, _ => 1.0 }
             self.gtao.fill(gpu, &mut self.raw, (p) => ground_truth_occlusion(surfaces.get(p), &*surfaces, camera, reach, p, width, height, counter, strength))
         }
         self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &frame.previous, frame.last_camera, &self.raw, &mut frame.occlusion, 1.0, true, HISTORY)
@@ -548,7 +548,7 @@ impl MaterialOcclusion {
 
 impl pipeline::Pass<Frame> for MaterialOcclusion {
     fn name(&self) -> string = string::from("occlusion: material maps")
-    fn runs(&self, frame: &Frame) -> bool = frame.settings.ambient_occlusion == AmbientOcclusion::MaterialMaps
+    fn runs(&self, frame: &Frame) -> bool = match frame.settings.ambient_occlusion { AmbientOcclusion::MaterialMaps => true, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let surfaces = &frame.surfaces
         self.kernel.fill(gpu, &mut frame.occlusion, (p) => material_occlusion(surfaces.get(p)))

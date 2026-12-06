@@ -131,7 +131,7 @@ impl SkySpecular {
 
 impl pipeline::Pass<Frame> for SkySpecular {
     fn name(&self) -> string = if self.quality == Quality::Medium { string::from("reflections: sky, medium") } else if self.quality == Quality::Low { string::from("reflections: sky, low") } else { string::from("reflections: sky, high") }
-    fn runs(&self, frame: &Frame) -> bool = frame.settings.reflections == Reflections::Sky && frame.settings.reflections_quality == self.quality
+    fn runs(&self, frame: &Frame) -> bool = match frame.settings.reflections { Reflections::Sky(quality) => quality == self.quality, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         self.held.materials = handle(&model.material_buffer)

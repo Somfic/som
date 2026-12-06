@@ -401,8 +401,8 @@ pub struct Variant {
     pub doc: Option<String>,
     pub name: Ident,
     pub kind: VariantKind,
-    /// `W = 87`, of a variant holding nothing. Only what `as` gives changes; which variant
-    /// a value is stays as it is.
+    /// `W = 87`, or `Circle(f32) = 2` of one holding values. Only what `as` gives changes;
+    /// which variant a value is stays as it is.
     pub value: Option<i128>,
     /// Numbered `0`, `1`, … for `Circle(f32)`.
     pub fields: Vec<Field>,

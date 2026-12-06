@@ -1,12 +1,19 @@
-// The graphics settings, as a game's settings menu has them: for each part of the picture a technique, and for the
-// techniques that come in more than one cost a quality. Plain data, every enum's values written out so that what's saved
-// of them stays what it means; `Frame::settings` is what the passes go by, each running only for what's picked.
+// The graphics settings, as a game's settings menu has them: for each part of the picture a technique, which holds its own
+// settings where it has some (a quality, for one that comes in more than one cost). Plain data, every variant's number
+// written out so that what's saved of them stays what it means (`as i32`); `Frame::settings` is what the passes go by, each
+// running only for what's picked.
 
 /// How much of the sky each pixel keeps (`occlusion.som`): only what the model's own occlusion pictures say; GTAO from
-/// the G-buffer (`Quality::Low` at half the size, `Medium` at the window's, `High` the reference, many more samples); or
-/// rays over each pixel's hemisphere.
-@Eq
-pub enum AmbientOcclusion { MaterialMaps = 0, Gtao = 1, RayTraced = 2 }
+/// the G-buffer, as `Gtao` says; or rays over each pixel's hemisphere.
+pub enum AmbientOcclusion { MaterialMaps = 0, Gtao(Gtao) = 1, RayTraced = 2 }
+
+/// GTAO's own settings: how much it spends (`Quality::Low` at half the size, `Medium` at the window's, `High` the reference,
+/// many more samples), and how dark it is, from 0 (none) to 1 (as measured; the model's own occlusion pictures always count
+/// in full).
+pub struct Gtao {
+    pub quality: Quality,
+    pub strength: f32,
+}
 
 /// The light each pixel's matte part gets from everywhere else: the sky's irradiance (`environment.som`); light probes, a grid
 /// of them through the model tracing rays (`probes.som`); screen probes, one on the surface for each tile of pixels
@@ -17,8 +24,7 @@ pub enum GlobalIllumination { Sky = 0, LightProbes = 1, ScreenProbes = 2, RayTra
 /// The light each pixel's shine and coat get: the sky's filtered reflection (`environment.som`), how much of the sky a
 /// surface sees found by the occlusion alone (`Quality::Low`), the world probes too (`Medium`), or the probes and rays to
 /// them (`High`); a ray a pixel for the reflection of the model itself (`reflection.som`); or none.
-@Eq
-pub enum Reflections { Sky = 0, RayTraced = 1, Off = 2 }
+pub enum Reflections { Sky(Quality) = 0, RayTraced = 1, Off = 2 }
 
 /// The lights' own light: every pixel lit from the G-buffer by a kernel, the model drawn once (`direct.som`); or the model drawn
 /// lit, with 4 samples a pixel.
@@ -35,21 +41,18 @@ pub enum AntiAliasing { Temporal = 0, Off = 1 }
 pub enum Quality { Low = 0, Medium = 1, High = 2 }
 
 impl Copy for AmbientOcclusion {}
+impl Copy for Gtao {}
 impl Copy for GlobalIllumination {}
 impl Copy for Reflections {}
 impl Copy for DirectLighting {}
 impl Copy for AntiAliasing {}
 impl Copy for Quality {}
 
-/// What the picture is made with: a technique for each part of it, a quality for those that have one, and how dark the
-/// ambient occlusion is, from 0 (none) to 1 (as measured; the model's own occlusion pictures always count in full).
+/// What the picture is made with: a technique for each part of it, each holding the settings of its own it has.
 pub struct GraphicsSettings {
     pub ambient_occlusion: AmbientOcclusion,
-    pub ambient_occlusion_quality: Quality,
-    pub ambient_occlusion_strength: f32,
     pub global_illumination: GlobalIllumination,
     pub reflections: Reflections,
-    pub reflections_quality: Quality,
     pub direct_lighting: DirectLighting,
     pub anti_aliasing: AntiAliasing,
 }
@@ -60,12 +63,14 @@ impl GraphicsSettings {
     /// What a frame starts with.
     pub fn default() -> GraphicsSettings = GraphicsSettings {
         ambient_occlusion: AmbientOcclusion::MaterialMaps,
-        ambient_occlusion_quality: Quality::Medium,
-        ambient_occlusion_strength: 1.0,
         global_illumination: GlobalIllumination::Sky,
-        reflections: Reflections::Sky,
-        reflections_quality: Quality::High,
+        reflections: Reflections::Sky(Quality::High),
         direct_lighting: DirectLighting::Deferred,
         anti_aliasing: AntiAliasing::Temporal,
     };
+}
+
+impl Gtao {
+    /// What GTAO starts with, picked.
+    pub fn default() -> Gtao = Gtao { quality: Quality::Medium, strength: 1.0 };
 }

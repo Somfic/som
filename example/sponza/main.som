@@ -374,13 +374,17 @@ struct Dev {
     paths_open: bool,
     /// How big the UI is, as `cui::Ui::set_zoom` has it: an editor's is compact.
     zoom: f32,
+    /// GTAO's settings and the sky reflections' quality as they were last picked: what they come back as when the
+    /// technique is picked again.
+    gtao: realtime::Gtao,
+    sky_quality: realtime::Quality,
     /// The box filling the viewport panel, whose rectangle in the last layout is where the
     /// picture's drawn: 0 before the first layout, or while the panel isn't showing.
     viewport: u32,
 }
 
 impl Dev {
-    fn new() -> Dev = Dev { shown: true, inspector: true, profiler: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 0.8, viewport: 0 }
+    fn new() -> Dev = Dev { shown: true, inspector: true, profiler: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 0.8, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, viewport: 0 }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
@@ -425,11 +429,11 @@ fn choose(ctx: CuiCtx, label: cstr, names: &[cstr], at: i32) -> i32 {
     chosen
 }
 
-/// The graphics settings' enums from their numbers, as the inspector's lists and the `SOM_*` variables have them: anything else
-/// is the first.
-fn ambient_occlusion_of(n: i32) -> realtime::AmbientOcclusion = if n == 1 { realtime::AmbientOcclusion::Gtao } else if n == 2 { realtime::AmbientOcclusion::RayTraced } else { realtime::AmbientOcclusion::MaterialMaps }
+/// The graphics settings' enums from their numbers (`as i32` gives them), as the inspector's lists and the `SOM_*` variables have
+/// them, with what a variant holds: anything else is the first.
+fn ambient_occlusion_of(n: i32, gtao: realtime::Gtao) -> realtime::AmbientOcclusion = if n == 1 { realtime::AmbientOcclusion::Gtao(gtao) } else if n == 2 { realtime::AmbientOcclusion::RayTraced } else { realtime::AmbientOcclusion::MaterialMaps }
 fn global_illumination_of(n: i32) -> realtime::GlobalIllumination = if n == 1 { realtime::GlobalIllumination::LightProbes } else if n == 2 { realtime::GlobalIllumination::ScreenProbes } else if n == 3 { realtime::GlobalIllumination::RayTraced } else if n == 4 { realtime::GlobalIllumination::Off } else { realtime::GlobalIllumination::Sky }
-fn reflections_of(n: i32) -> realtime::Reflections = if n == 1 { realtime::Reflections::RayTraced } else if n == 2 { realtime::Reflections::Off } else { realtime::Reflections::Sky }
+fn reflections_of(n: i32, sky: realtime::Quality) -> realtime::Reflections = if n == 1 { realtime::Reflections::RayTraced } else if n == 2 { realtime::Reflections::Off } else { realtime::Reflections::Sky(sky) }
 fn direct_lighting_of(n: i32) -> realtime::DirectLighting = if n == 1 { realtime::DirectLighting::Forward } else { realtime::DirectLighting::Deferred }
 fn anti_aliasing_of(n: i32) -> realtime::AntiAliasing = if n == 1 { realtime::AntiAliasing::Off } else { realtime::AntiAliasing::Temporal }
 fn quality_of(n: i32) -> realtime::Quality = if n == 1 { realtime::Quality::Medium } else if n == 2 { realtime::Quality::High } else { realtime::Quality::Low }
@@ -712,31 +716,35 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
         let qualities: [cstr; 3] = ["Low", "Medium", "High"]
 
         let ao_names: [cstr; 3] = ["Material maps", "GTAO", "Ray traced"]
-        s.ambient_occlusion = ambient_occlusion_of(choose(ctx, "Ambient occlusion", &ao_names, s.ambient_occlusion as i32))
-        if s.ambient_occlusion == realtime::AmbientOcclusion::Gtao {
+        match s.ambient_occlusion { realtime::AmbientOcclusion::Gtao(g) => { dev.gtao = g }, _ => {} }
+        let ao = choose(ctx, "Ambient occlusion", &ao_names, s.ambient_occlusion as i32)
+        if ao == 1 {
             cui_push_id(ctx, "ao")
-            s.ambient_occlusion_quality = quality_of(choose(ctx, "Quality", &qualities, s.ambient_occlusion_quality as i32))
-            let mut strength = s.ambient_occlusion_strength
+            dev.gtao.quality = quality_of(choose(ctx, "Quality", &qualities, dev.gtao.quality as i32))
+            let mut strength = dev.gtao.strength
             let mut share: CuiPropOpts = zeroed()
             share.min = 0.0
             share.max = 1.0
             share.step = 0.01
             share.tooltip = "how dark it is: 0 none, 1 as measured"
-            if cui_prop_float_ex(ctx, "Strength", &mut strength, &share) { s.ambient_occlusion_strength = strength.clamp(0.0, 1.0) }
+            if cui_prop_float_ex(ctx, "Strength", &mut strength, &share) { dev.gtao.strength = strength.clamp(0.0, 1.0) }
             cui_pop_id(ctx)
         }
+        s.ambient_occlusion = ambient_occlusion_of(ao, dev.gtao)
 
         let gi_names: [cstr; 5] = ["Sky", "Light probes", "Screen probes", "Ray traced", "Off"]
         s.global_illumination = global_illumination_of(choose(ctx, "Global illumination", &gi_names, s.global_illumination as i32))
         if s.global_illumination == realtime::GlobalIllumination::LightProbes { cui_prop_bool_ex(ctx, "Show probes", &mut rt.show_probes, &plain) }
 
         let reflection_names: [cstr; 3] = ["Sky", "Ray traced", "Off"]
-        s.reflections = reflections_of(choose(ctx, "Reflections", &reflection_names, s.reflections as i32))
-        if s.reflections == realtime::Reflections::Sky {
+        match s.reflections { realtime::Reflections::Sky(q) => { dev.sky_quality = q }, _ => {} }
+        let reflections = choose(ctx, "Reflections", &reflection_names, s.reflections as i32)
+        if reflections == 0 {
             cui_push_id(ctx, "reflections")
-            s.reflections_quality = quality_of(choose(ctx, "Quality", &qualities, s.reflections_quality as i32))
+            dev.sky_quality = quality_of(choose(ctx, "Quality", &qualities, dev.sky_quality as i32))
             cui_pop_id(ctx)
         }
+        s.reflections = reflections_of(reflections, dev.sky_quality)
 
         let direct_names: [cstr; 2] = ["Deferred", "Forward"]
         s.direct_lighting = direct_lighting_of(choose(ctx, "Direct lighting", &direct_names, s.direct_lighting as i32))
@@ -981,16 +989,18 @@ fn main() {
     }
     // The graphics settings, each by its enum's number (`realtime::GraphicsSettings`).
     let mut settings = rt_frame.settings
-    let ao = env_number("SOM_AO")
-    if ao >= 0 { settings.ambient_occlusion = ambient_occlusion_of(ao) }
+    let mut gtao = realtime::Gtao::default()
     let ao_quality = env_number("SOM_AO_QUALITY")
-    if ao_quality >= 0 { settings.ambient_occlusion_quality = quality_of(ao_quality) }
+    if ao_quality >= 0 { gtao.quality = quality_of(ao_quality) }
+    let ao = env_number("SOM_AO")
+    if ao >= 0 { settings.ambient_occlusion = ambient_occlusion_of(ao, gtao) }
     let gi = env_number("SOM_GI")
     if gi >= 0 { settings.global_illumination = global_illumination_of(gi) }
-    let reflections = env_number("SOM_REFLECTIONS")
-    if reflections >= 0 { settings.reflections = reflections_of(reflections) }
+    let mut sky_quality = realtime::Quality::High
     let reflections_quality = env_number("SOM_REFLECTIONS_QUALITY")
-    if reflections_quality >= 0 { settings.reflections_quality = quality_of(reflections_quality) }
+    if reflections_quality >= 0 { sky_quality = quality_of(reflections_quality) }
+    let reflections = env_number("SOM_REFLECTIONS")
+    settings.reflections = reflections_of(if reflections >= 0 { reflections } else { settings.reflections as i32 }, sky_quality)
     let direct = env_number("SOM_DIRECT")
     if direct >= 0 { settings.direct_lighting = direct_lighting_of(direct) }
     let aa = env_number("SOM_AA")
