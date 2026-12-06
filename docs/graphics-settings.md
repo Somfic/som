@@ -74,3 +74,13 @@ GTAO.
 Shadows first (the most visible, and the most existing code to reuse), then screen-space reflections, the
 anti-aliasing filter and render scale, quality on the ray-traced techniques, ray-traced glass, post, and
 tiled lights if Bistro asks for them.
+
+## 8. One denoiser for the ray traced signals
+
+The ray traced techniques make noisy samples (shadows 4 rays a pixel and no denoising, reflections 1, glass a few) and each does its own
+temporal averaging and blur (`Accumulator`), or none. Not one texture for all of them: visibility (shadows, AO), diffuse light and specular
+light are different signals (history lengths, what an edge is, a reflection's reprojection by where its ray hit), and one filter over a
+mixed image would smear one into another. One *denoiser*, though: a stage after each slot's image (`occlusion`, `diffuse`, `specular`, and
+a new one for the sun's and the lamps' shadows), with a variance-guided edge-aware filter (SVGF: a few à-trous steps, stopped by normal, depth,
+roughness and brightness) and the temporal history, set per signal. A technique then only writes raw samples. First for the ray traced
+shadows (which have none), the ray traced reflections, and the glass's dispersion.
