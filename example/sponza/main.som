@@ -767,19 +767,19 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
         let mut haze = controls.haze
         let mut thin: CuiPropOpts = zeroed()
         thin.min = scene::HAZE_LEAST
-        thin.max = 2.0
+        thin.max = 10.0
         thin.step = 0.01
         thin.format = "%.2f"
         thin.tooltip = "how much light the air takes from one end of the scene to the other: never less than the faintest, so the sun always has shafts"
-        if cui_prop_float_ex(ctx, "Haze", &mut haze, &thin) { controls.haze = haze.clamp(scene::HAZE_LEAST, 2.0) }
+        if cui_prop_float_ex(ctx, "Haze", &mut haze, &thin) { controls.haze = haze.clamp(scene::HAZE_LEAST, 10.0) }
         let mut shafts = controls.shafts
         let mut stronger: CuiPropOpts = zeroed()
         stronger.min = 0.0
-        stronger.max = 10.0
+        stronger.max = 100.0
         stronger.step = 0.1
         stronger.format = "%.1f"
         stronger.tooltip = "how much more than it is the light of the sun and the lamps is scattered in the air: shafts and haloes show in thinner air (1 is as it is)"
-        if cui_prop_float_ex(ctx, "Shafts", &mut shafts, &stronger) { controls.shafts = shafts.clamp(0.0, 10.0) }
+        if cui_prop_float_ex(ctx, "Shafts", &mut shafts, &stronger) { controls.shafts = shafts.clamp(0.0, 100.0) }
     }
 
     // The real-time renderer's graphics settings, as a game's menu has them: a technique for each part of the picture, and
