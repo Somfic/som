@@ -29,7 +29,7 @@ author local volumes in a glTF later.
 
 ## Path tracer (the reference)
 
-Done (`libs/pathtracer`, `fog_light`):
+Done (`libs/reallife`, `fog_light`):
 
 - Every stretch of a path through the air: the camera's to its first surface (or the sky), and each one after a bounce. The light that comes along
   it is taken by the air's exact transmittance; the air's own light is added by picking one place along the stretch, as likely as the air scatters

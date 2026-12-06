@@ -11,11 +11,11 @@
 //!
 //! ```
 //! use scene from "../../libs/scene"
-//! use pathtracer from "../../libs/pathtracer"
+//! use reallife from "../../libs/reallife"
 //! let model = scene::Model::load(&mut gpu, "sponza.obj")?
 //! let camera = gpu::Camera::looking(eye, at)
-//! let mut frame = pathtracer::Frame::new(&mut gpu, model, camera, sun, 0.02)
-//! let mut passes = pathtracer::Frame::passes(&mut gpu)
+//! let mut frame = reallife::Frame::new(&mut gpu, model, camera, sun, 0.02)
+//! let mut passes = reallife::Frame::passes(&mut gpu)
 //! while gpu.frame() {
 //!     frame.seconds = gpu.frame_time()
 //!     passes.run(&mut gpu, &mut frame)

@@ -187,8 +187,8 @@ mod fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<sce
 fn sun_by_rays(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, origin: Vec3, towards: Vec3, lift: f32, rng: &mut Random) -> f32 {
     let mut seen = 0.0
     for _ in 0..SUN_RAYS {
-        let dir = pathtracer::towards_sun(rng, towards)
-        if pathtracer::open(scene, materials, ray::Ray::new(origin, dir), lift, rng) { seen += 1.0 }
+        let dir = reallife::towards_sun(rng, towards)
+        if reallife::open(scene, materials, ray::Ray::new(origin, dir), lift, rng) { seen += 1.0 }
     }
     seen / SUN_RAYS as f32
 }
@@ -198,9 +198,9 @@ fn lamp_by_ray(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, la
     let to = lamp.position - origin
     let far = to.length
     let mut shadow = ray::Ray::new(origin, to / far.max(0.0001))
-    shadow.far = (far - pathtracer::LAMP_CLEARANCE).max(0.0)
+    shadow.far = (far - reallife::LAMP_CLEARANCE).max(0.0)
     if shadow.far <= 0.0 { return 1.0 }
-    if pathtracer::open(scene, materials, shadow, lift, rng) { 1.0 } else { 0.0 }
+    if reallife::open(scene, materials, shadow, lift, rng) { 1.0 } else { 0.0 }
 }
 
 /// `lit_by_lights`, with each shadow a ray: from the surface to the sun (a few, over its disc) and to each lamp that has a shadow. For a

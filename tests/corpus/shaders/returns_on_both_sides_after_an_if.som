@@ -1,7 +1,7 @@
 // expect: exit 0
 
 /// An `if` with an early `return` in one branch, followed by an `if` that returns and then the
-/// function's own last `return`, as `pathtracer::reprojected` goes: plain `if`s, not a jump
+/// function's own last `return`, as `reallife::reprojected` goes: plain `if`s, not a jump
 /// table. Both sides of the last branch return, so one of them is the way on.
 use som::gpu
 

@@ -3,7 +3,7 @@
 *Plan and status. The real-time renderer (`libs/realtime`) lights a pixel with the sun, point and spot
 lights, and a flat sky ambient: a surface facing up gets the sky's colour, one facing down the ground's,
 times its occlusion. Everything below replaces or adds to that ambient, and the path tracer
-(`libs/pathtracer`) is the reference each is compared with.*
+(`libs/reallife`) is the reference each is compared with.*
 
 ## What constrains the choice
 
@@ -57,7 +57,7 @@ said so here.
 | 1 | Image-based lighting (indirect) | Sky light on diffuse and shine, from an environment | a cube with mips (have), an HDR loader for real skies (not yet) | done; matches the path tracer on a metal sphere |
 | 2 | Ambient occlusion | Corners dark; reflections not glowing in them | a depth and normal prepass, or ray queries | ray traced and GTAO done; shaded areas darker than the path tracer (no bounce) |
 | 3 | Baked light probes | Bounce light, from the path tracer, for static scenes | probe grid, a bake pass, SH or octahedral storage | not done: dynamic probes (4) cover it |
-| 4 | Dynamic probes (DDGI) | The same, updated each frame, feeding each other, with depth per probe | `pathtracer::arriving`; the software BVH walk where there are no ray queries | done |
+| 4 | Dynamic probes (DDGI) | The same, updated each frame, feeding each other, with depth per probe | `reallife::arriving`; the software BVH walk where there are no ray queries | done |
 | 4c | Screen probes (radiance, Lumen's final gather) | A probe on a surface for each 16 by 16 pixels, light kept by direction | the world probes of 4 to end its rays on | done |
 | 4b | Ray traced diffuse | A bounce for each pixel, from one ray | the same, and the occlusion's accumulator | done |
 | 5 | Lightmaps | The best look for static scenes | unique second UVs (read: `uv1`), a bake | |
@@ -215,7 +215,7 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   pass, so that what looks at the model replaces only the matte half; the sky's reflection stays the specular's. `realtime::Frame::ready_to_trace`
   puts the model's triangles, its materials and the frame's lamps (everything but the sun, which is the sky's) on the GPU once a frame
   for whichever pass asks (`Frame::rays`; the ray traced occlusion uses it too now). The light is found with
-  `pathtracer::incoming(ray)`, which is the path tracer's own loop (`radiance`, split into the setup from a G-buffer pixel and
+  `reallife::incoming(ray)`, which is the path tracer's own loop (`radiance`, split into the setup from a G-buffer pixel and
   `follow`, the path from a surface on) started at the first surface a ray meets: the sun and lamps with shadow rays, one more bounce
   by the material's `pbr::Brdf` lobes, emission, the sky when it escapes. A surface it meets is its material's average colour,
   not its picture. **Light probes** (`libs/realtime/probes.som`): a grid over the model (28 along the longest side, at most 8192),
@@ -232,7 +232,7 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
 
 - Probes rewritten as DDGI (Majercik et al.), after they flickered: each probe keeps two 8 by 8 octahedral pictures in atlases (the light that comes
   to a surface facing each way, and the mean and mean of squares of how far a ray goes that way), found by `PROBE_RAYS` = 64 rays a probe
-  (`pathtracer::arriving`, which returns the first surface's own light and what it keeps of light: the sun, lamps and emission, 1 surface)
+  (`reallife::arriving`, which returns the first surface's own light and what it keeps of light: the sun, lamps and emission, 1 surface)
   to which the ray adds what the probes already hold at the surface it met, times its colour, so a bounce is one ray and every bounce there is
   ends up in the grid in time. Averaged over frames (a share falling as 1/n to 3%; every probe every frame for the first 8; a quarter
   of them after; a moving sun takes the count back to 6). A pixel takes the 8 probes round it by trilinear weight, whether it faces them, and
@@ -245,7 +245,7 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
 
 - Screen probes (`libs/realtime/screen.som`), the radiance step: one probe on a surface for each 16 by 16 pixels (the middle pixel's, or the first of four others
   that isn't the sky), 8 by 8 rays over the hemisphere it faces (cosine weighted, each texel its own square of directions, turned a little each frame),
-  and the light of each ray kept as it is, by direction, in an atlas; each ray is one bounce (`pathtracer::arriving`) with what the world probes hold added at the surface it meets, so all the
+  and the light of each ray kept as it is, by direction, in an atlas; each ray is one bounce (`reallife::arriving`) with what the world probes hold added at the surface it meets, so all the
   bounces are in it. A pixel takes the 4 probes round it that are its own surface (bilinear, the way they face, how far off its plane) and finds the light that comes to its own
   normal (each ray's light times its cosine to that normal over its cosine to the probe's: the cosine weighted samples undone), so a bumpy surface gets what its bumps face; with no probe,
   the world probes' light. A probe's picture is averaged over frames from where its surface was in the frame before (`gpu::Reprojection::of`, the probes of the tiles it was in, if
@@ -263,7 +263,7 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   and an occlusion that measures it too, some of it is counted twice: the slot is for the detail the probes and a ray a pixel miss.
 
 - Specular from the model (`libs/realtime/reflection.som`), the first of the next steps: **ray traced**, one ray a pixel in a way GGX's half vectors send light from (as likely as
-  the roughness makes them; the mirror's way where one would go into the surface), the light that comes back along it from `pathtracer::arriving` plus what the world probes hold at the surface
+  the roughness makes them; the mirror's way where one would go into the surface), the light that comes back along it from `reallife::arriving` plus what the world probes hold at the surface
   it meets (so the room's own light is in the reflection), the sky at its roughness's blur where it gets away; averaged over 8 frames at most (a reflection moves with the camera) and blurred over
   the surface (`Accumulator::resolve` now takes how many frames), and times the split sum's shine (`Brdf::environment`) and the occlusion slot's specular occlusion. A surface that is rough
   (over 0.55) and dull (shine under 0.08, a dielectric) isn't traced for and keeps the sky's reflection: it wouldn't show. The coat keeps the sky's. Seen on the metallic test scene: the
@@ -287,7 +287,7 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   there's a sky or traced specular (0.5 ms): `Frame::wants_world_probes`.
 - Textured colour where a ray meets a surface (UVs in the ray hits). A hit used to be its material's average colour. `scene::Model` now keeps, for the ray tracer, a small picture of each material's colour
   (`albedos`, a texture array of `ALBEDO_SIZE` = 64 pixels square, linear light, tint in, drawn from the material's picture by the same pass-with-a-quad that makes the sky's cube) and the picture coordinates of
-  each triangle's three corners with the picture's place already applied (`triangle_uvs`; `Material::layer` and `first` say where a part's are). `pathtracer::textured` takes the albedo of a hit from them (`Hit::blend` of
+  each triangle's three corners with the picture's place already applied (`triangle_uvs`; `Material::layer` and `first` say where a part's are). `reallife::textured` takes the albedo of a hit from them (`Hit::blend` of
   the corners' coordinates, the picture repeating), and `radiance`, `follow`, `arriving` and `incoming` take a `Looks` for it: the path tracer's later bounces, the world probes' rays, the screen probes', the
   traced bounce and the reflection all see the texture of what they meet. Error of the screen probes against the path tracer (RMSE, the same view as before) 0.0634, from 0.0798 with average colours; the path tracer's own
   picture changed by 0.0076 (its first surface was always textured; its later bounces now are). Screen probes 5.8 ms, the world probes 0.74. Not yet: a picture's alpha (a cut-out is its average coverage still), metal and roughness

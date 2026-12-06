@@ -1,6 +1,6 @@
 // Specular light from the model itself: a reflection of what is in the room, for the pixels a reflection shows on. One ray a pixel, along
 // a way the surface's shine sends light from (GGX's half vectors, as likely as its roughness makes them), and the light that comes back along it:
-// what the surface it meets gives out (`pathtracer::arriving`), and what the world probes hold there, lit by what falls on it (`probes.som`); the
+// what the surface it meets gives out (`reallife::arriving`), and what the world probes hold there, lit by what falls on it (`probes.som`); the
 // sky, at the blur its roughness gives, where it gets away. One sample a pixel is noisy, so it is averaged over frames and blurred over the
 // surface (`Accumulator`), for fewer frames than diffuse is, because a reflection moves as the camera does. A surface that reflects too little
 // to show (rough, and not a metal) is not traced for: it has the sky's reflection, as `environment.som` makes it.
@@ -24,7 +24,7 @@ mod fn reflects(ambient: pbr::Ambient) -> bool {
 
 /// One sample of the reflection on `g`, as seen from `eye`: the light along a ray in a way its shine sends it from, in `x`, `y` and `z`. Dark for
 /// a surface that isn't traced for (`reflects`), and the sky.
-fn traced_reflection(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &pathtracer::Looks, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, grid: Grid, eye: Vec3, lift: f32, p: Vec2i, frame: u32) -> Vec4 {
+fn traced_reflection(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &reallife::Looks, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, grid: Grid, eye: Vec3, lift: f32, p: Vec2i, frame: u32) -> Vec4 {
     let dark = vec4(0.0, 0.0, 0.0, 1.0)
     if g.part == 0 { return dark }
     let r = receiver_of(g, materials, eye)
@@ -50,7 +50,7 @@ fn traced_reflection(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::
     let geometric = facing(g, eye)
     let away = (g.position - eye).length
     let origin = g.position + geometric * (lift + 0.0005 * away)
-    let found = pathtracer::arriving(scene, materials, lamps, looks, origin, dir, sky, sky.sun, lift, 1, false, &mut rng)
+    let found = reallife::arriving(scene, materials, lamps, looks, origin, dir, sky, sky.sun, lift, 1, false, &mut rng)
     let mut light = vec3(0.0, 0.0, 0.0)
     if found.hit {
         let near = found.point + found.normal * (grid.spacing * 0.1)

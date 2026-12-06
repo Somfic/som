@@ -84,7 +84,7 @@ struct GlassPath {
 /// The ray from the eye along `way`, followed through the glass it meets: bent by the `ior` at each surface, in at a solid's (a wall, a bottle) and out
 /// at the next, straight on through a thin one's (a window), and where it ends up. `spread` is where in the colours it is, from -1 (red) to 1 (blue):
 /// the glass's `ior` is moved that far by its dispersion, as `pbr::Brdf::ior_of` has it.
-fn follow_glass(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, looks: &pathtracer::Looks, eye: Vec3, direction: Vec3, spread: f32, lift: f32) -> GlassPath {
+fn follow_glass(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, looks: &reallife::Looks, eye: Vec3, direction: Vec3, spread: f32, lift: f32) -> GlassPath {
     let mut way = direction
     let mut origin = eye
     let mut inside = false
@@ -134,11 +134,11 @@ fn follow_glass(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, l
 }
 
 /// The light along the end of a path (`follow_glass`): what the picture shows where it goes if that's on the screen, else what the ray finds
-/// (`pathtracer::arriving`: off the screen, the sky).
-fn glass_light(path: GlassPath, picture: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &pathtracer::Looks, sky: &scene::Sky, camera: gpu::Camera, lift: f32, rng: &mut Random) -> Vec3 {
+/// (`reallife::arriving`: off the screen, the sky).
+fn glass_light(path: GlassPath, picture: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &reallife::Looks, sky: &scene::Sky, camera: gpu::Camera, lift: f32, rng: &mut Random) -> Vec3 {
     let across = picture.width as f32
     let down = picture.height as f32
-    let arrival = pathtracer::arriving(scene, materials, lamps, looks, path.origin, path.way, sky, sky.sun, lift, 3, false, rng)
+    let arrival = reallife::arriving(scene, materials, lamps, looks, path.origin, path.way, sky, sky.sun, lift, 3, false, rng)
     if arrival.hit {
         let q = camera.project(arrival.point, across, down)
         if q.z > 0.0 && q.x >= 0.0 && q.y >= 0.0 && q.x < across && q.y < down {
@@ -169,7 +169,7 @@ mod fn dispersion_samples(glass: Glass) -> i32 {
 /// The light that comes to the eye through the glass at pixel `p`, as the glass bends it (`follow_glass`), and the light along it where it goes
 /// (`glass_light`). A glass with a dispersion bends each colour differently, so with `samples` of 3 or more the light is the sum of that many rays,
 /// each its own colour's share, which shows as colour fringes at the edges; else one ray. The picture is `here` where there is no glass.
-fn refracted_behind(p: Vec2i, picture: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &pathtracer::Looks, sky: &scene::Sky, camera: gpu::Camera, lift: f32, counter: u32, samples: i32) -> Vec4 {
+fn refracted_behind(p: Vec2i, picture: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &reallife::Looks, sky: &scene::Sky, camera: gpu::Camera, lift: f32, counter: u32, samples: i32) -> Vec4 {
     let here = picture.get(p)
     let direction = camera.pixel_direction(p.x as f32, p.y as f32, picture.width as f32, picture.height as f32)
     let middle = follow_glass(scene, materials, looks, camera.eye, direction, 0.0, lift)

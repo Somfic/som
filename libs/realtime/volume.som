@@ -184,7 +184,7 @@ fn lamp_by_trace(scene: &ray::Traced, caster: Caster, point: Vec3) -> f32 {
     let to = caster.light.position - point
     let far = to.length
     let mut shadow = ray::Ray::new(point, to / far.max(0.0001))
-    shadow.far = (far - pathtracer::LAMP_CLEARANCE).max(0.0)
+    shadow.far = (far - reallife::LAMP_CLEARANCE).max(0.0)
     if shadow.far <= 0.0 { return 1.0 }
     if scene.blocked(shadow) { 0.0 } else { 1.0 }
 }

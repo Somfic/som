@@ -16,7 +16,7 @@ pub @const LOCAL_LAYERS: i32 = 24
 @const LOCAL_NEAR: f32 = 0.0005
 
 /// What is this close to a lamp isn't in its shadow map (what is round the light, the glass and housing of a street lamp that it is inside of, would shut
-/// all its light in): `pathtracer::LAMP_CLEARANCE` as the rays have it, at most this share of how far it reaches.
+/// all its light in): `reallife::LAMP_CLEARANCE` as the rays have it, at most this share of how far it reaches.
 @const LOCAL_CLEARANCE_SHARE: f32 = 0.15
 
 /// How much a face of a point light's view is magnified by: a little less than a square a quarter round, so that a lookup at the edge of a face, moved off the surface,
@@ -207,7 +207,7 @@ impl pipeline::Pass<Frame> for LocalShadows {
             layers += cost
             let far = if caster.light.range > 0.0 { caster.light.range } else { diameter }
             caster.far = far
-            caster.near = (far * LOCAL_NEAR).max(pathtracer::LAMP_CLEARANCE.min(far * LOCAL_CLEARANCE_SHARE))
+            caster.near = (far * LOCAL_NEAR).max(reallife::LAMP_CLEARANCE.min(far * LOCAL_CLEARANCE_SHARE))
             if caster.light.kind == scene::SPOT {
                 let half = (caster.light.outer_cosine.acos() * 1.1).clamp(0.1, 1.4)
                 caster.scale = 1.0 / half.tan()

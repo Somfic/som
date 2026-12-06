@@ -582,7 +582,7 @@ folder, against `target/debug/som` built from the working tree that day.
   ```
   is read as `let colour = lamp.color(colour.r * … )`, so `colour` isn't in scope in its own
   initialiser, and the three errors point at `colour` on the second line, not at the `(` that
-  made it a call. Found writing `lamp_weight` in `libs/pathtracer` (2026-12-05); worked round by
+  made it a call. Found writing `lamp_weight` in `libs/reallife` (2026-12-05); worked round by
   naming the sum (`let brightness = …`) and ending the expression on a line of its own. Same
   family as the one above (what ends a line, now that semicolons are optional): a line starting
   `(` or `[` after an expression could be a new statement when the line before is a complete
@@ -884,7 +884,7 @@ they may come from that.
   and where a `for`'s step is what the sides meet at, the layout is tried again with the step as the
   WGSL loop's `continuing` (`shaders/continue_in_an_if_inside_an_if`). The tracer's flag can go.
   The tracer's `goes_on` flag is gone: its step loop `continue`s, and is laid out as a loop.
-- [x] **`pathtracer::reprojected` falls back to a jump table** (`closure_521` in `example/sponza`, both
+- [x] **`reallife::reprojected` falls back to a jump table** (`closure_521` in `example/sponza`, both
   copies; `SOM_WGSL_EXTRA=$PWD/example/sponza/main.som cargo test -p som_corpus --test wgsl`). It has
   no loop `continue`: an `if`/`else if`/`else` whose middle branch can `return` early and whose last
   holds a `for` of nested `if`s, then more early `return`s. Already so before 2026-12-06.

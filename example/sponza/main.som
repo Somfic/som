@@ -5,7 +5,7 @@ use som::gpu::ray
 use wgpu from "../../libs/wgpu"
 use scene from "../../libs/scene"
 use gbuffer from "../../libs/gbuffer"
-use pathtracer from "../../libs/pathtracer"
+use reallife from "../../libs/reallife"
 use debug from "../../libs/debug"
 use realtime from "../../libs/realtime"
 use pipeline from "../../libs/pipeline"
@@ -308,7 +308,7 @@ impl Controls {
     }
 
     /// Shows the `at`th thing. The paths start again on being switched to.
-    fn show(&mut self, frame: &mut pathtracer::Frame, at: usize) {
+    fn show(&mut self, frame: &mut reallife::Frame, at: usize) {
         if at >= MODES { return }
         if at == PATH_TRACING && self.mode != PATH_TRACING {
             frame.accumulated = 0
@@ -541,7 +541,7 @@ fn scrolled(ctx: CuiCtx, id: cstr) {
 /// and a status bar. The panels can be dragged to other places, stacked as tabs, resized and closed
 /// (View opens them again), and scroll what doesn't fit. Changes `frame`, `controls` and `rt`
 /// where it's asked to; the rest it gives back.
-fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut pathtracer::Frame, controls: &mut Controls, rt: &mut realtime::Frame, shadow_image: usize, ms: f32, rows: &List<pipeline::Row>, memory: &List<wgpu::Held>, area: (i32, i32, i32, i32)) -> Asked {
+fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut reallife::Frame, controls: &mut Controls, rt: &mut realtime::Frame, shadow_image: usize, ms: f32, rows: &List<pipeline::Row>, memory: &List<wgpu::Held>, area: (i32, i32, i32, i32)) -> Asked {
     let ctx = ui.ctx
     let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false }
 
@@ -686,7 +686,7 @@ fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize
 }
 
 /// The inspector: what's shown and how, in groups that fold. Each row does what its key does.
-fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut pathtracer::Frame, controls: &mut Controls, rt: &mut realtime::Frame, shadow_image: usize, asked: &mut Asked) {
+fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut reallife::Frame, controls: &mut Controls, rt: &mut realtime::Frame, shadow_image: usize, asked: &mut Asked) {
     let mut inspector_opts: CuiInspectorOpts = zeroed()
     inspector_opts.label_width = 120.0
     if !cui_inspector_begin_ex(ctx, "props", &inspector_opts) { return }
@@ -897,10 +897,10 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
         let mut bounces = frame.bounces
         let mut range: CuiPropOpts = zeroed()
         range.min = 1.0
-        range.max = pathtracer::MOST_BOUNCES as f32
+        range.max = reallife::MOST_BOUNCES as f32
         range.step = 1.0
         if cui_prop_int_ex(ctx, "Bounces", &mut bounces, &range) {
-            frame.bounces = bounces.clamp(1, pathtracer::MOST_BOUNCES)
+            frame.bounces = bounces.clamp(1, reallife::MOST_BOUNCES)
             frame.accumulated = 0
         }
         let mut denoise: CuiPropOpts = zeroed()
@@ -926,7 +926,7 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
 /// The frame times: how fast frames come, `ms` milliseconds each, with the last frames' under it;
 /// where the GPU spends them (each of the pipeline's `rows` that ran and was timed); and what's
 /// drawn.
-fn profiler(ctx: CuiCtx, all: &List<Scene>, shown_scene: usize, frame: &pathtracer::Frame, controls: &Controls, rt: &realtime::Frame, ms: f32, fps: i32, rows: &List<pipeline::Row>, area: (i32, i32, i32, i32)) {
+fn profiler(ctx: CuiCtx, all: &List<Scene>, shown_scene: usize, frame: &reallife::Frame, controls: &Controls, rt: &realtime::Frame, ms: f32, fps: i32, rows: &List<pipeline::Row>, area: (i32, i32, i32, i32)) {
     let mut speed: CuiMetricOpts = zeroed()
     speed.spark = &controls.times[0] as *
     speed.spark_count = TIMES as i32
@@ -1121,7 +1121,7 @@ fn main() {
     gpu.set_owner(string::from("path tracer"))
     // What each frame's passes share. The scenes loaded are kept in it, as many as have been
     // asked for, each at a place among them (`places`: -1 for one that hasn't been loaded).
-    let mut frame = pathtracer::Frame::new(&mut gpu, model, first.camera, first.sun, first.bias)
+    let mut frame = reallife::Frame::new(&mut gpu, model, first.camera, first.sun, first.bias)
     let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, sky_kind: scene::ATMOSPHERE, hour: 12.0, haze: 0.15, shafts: 2.5, breakup: 0.5, times: [0.0; TIMES] }
     let mut places: List<i32> = List::empty()
     for _ in 0..all.len { places.push(-1) }
@@ -1133,7 +1133,7 @@ fn main() {
     let mut announced = false
 
     // A frame, in order. Which run depends on what the frame shows.
-    let mut passes = pathtracer::Frame::passes(&mut gpu)
+    let mut passes = reallife::Frame::passes(&mut gpu)
     let mut rt_frame = realtime::Frame::new(&mut gpu)
     let mut sky_maker = scene::SkyMaker::new(&mut gpu)
     let mut sky_made_for: (i32, f32, usize) = (-1, -1.0, 0)
@@ -1344,7 +1344,7 @@ fn main() {
                     *slot = scene::Model::empty(&mut gpu)
                     let emptied = frame.models.get(at_old as usize) else break
                     let upload_slot = frame.uploads.get_mut(at_old as usize) else break
-                    *upload_slot = pathtracer::Uploaded::of(&mut gpu, emptied)
+                    *upload_slot = reallife::Uploaded::of(&mut gpu, emptied)
                     gpu.release_owner(&name.name)
                     place(&mut places, shown_scene, -1)
                 }
@@ -1380,7 +1380,7 @@ fn main() {
         if !typing && gpu.pressed(wgpu::Key::N) { frame.denoise = !frame.denoise }
         if !typing && gpu.pressed(wgpu::Key::T) { frame.antialias = !frame.antialias }
         // Another number of bounces is another picture: the paths start again.
-        if !typing && gpu.pressed(wgpu::Key::Up) && frame.bounces < pathtracer::MOST_BOUNCES {
+        if !typing && gpu.pressed(wgpu::Key::Up) && frame.bounces < reallife::MOST_BOUNCES {
             frame.bounces += 1
             frame.accumulated = 0
         }
