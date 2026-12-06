@@ -39,6 +39,12 @@ fn lamp_halos(fog: &scene::Fog, lights: &gpu::Buffer<Caster>, count: u32, sun: u
     light
 }
 
+/// The number from 0 up to 1 that pixel (`x`, `y`) takes `seen_halos`' places by in frame `counter`: from pixel to pixel a pattern of fine noise with no clumps
+/// (interleaved gradient noise, `post::dither`), and from frame to frame the same pixel's number moves on by the golden ratio, which spreads the frames
+/// as evenly as numbers go. So a still camera's frames, averaged, find the share of the halo the shadows leave in a few frames and not in many, and a
+/// moving camera's pixels, side by side, are as unlike as they can be, which the eye takes for finer grain.
+mod fn halo_turn(x: f32, y: f32, counter: u32) -> f32 = shifted(post::dither(vec2(x, y)), (counter % 1024) as f32 * 0.618034);
+
 /// A place on the ray from `eye` along `dir` for `distance`, picked as likely as the light of `lamp` is there (equiangular sampling: its inverse-square light
 /// along the ray, which is what `lamp_halo` adds up), by `u`, 0 up to 1, and short of the surface the ray ends at by `lift`. The light that gets to the lamp from
 /// the places picked, averaged, is the share of the halo the shadows leave, and it is the same weight at each place, so only what is in the way adds noise.
@@ -466,8 +472,7 @@ impl pipeline::Pass<Frame> for FroxelFog {
                 let air = air_at(&*integrated, &*surfaces, camera.eye, width, height, depth, across, down, near, far, u, v, distance)
                 // The lamps' haloes, exact at the pixel and shaded; a halo that is less than a three-hundredth of the pixel's own light isn't worth a lookup.
                 let floor = (was.x + was.y + was.z) * 0.003 + 0.0001
-                let mut rng = Random::new(p.x as u32, p.y as u32, counter)
-                let turn = rng.next()
+                let turn = halo_turn(p.x as f32, p.y as f32, counter)
                 let halos = seen_halos(&sky.fog, &*lights, &lighting, &rays.scene, camera.eye, dir, distance, clock, floor, turn)
                 vec4(was.x * air.w + air.x + halos.r, was.y * air.w + air.y + halos.g, was.z * air.w + air.z + halos.b, was.w)
             })
