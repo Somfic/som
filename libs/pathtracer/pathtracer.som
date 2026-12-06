@@ -74,11 +74,12 @@ pub struct Uploaded {
 pub struct Looks {
     pub albedos: gpu::TextureArray,
     pub uvs: gpu::Buffer<scene::TriangleUv>,
+    pub normals: gpu::Buffer<scene::TriangleNormals>,
 }
 
 impl Looks {
     /// The looks of `model`'s materials.
-    pub fn of(model: &scene::Model) -> Looks = Looks { albedos: model.albedos, uvs: gpu::Buffer { id: model.triangle_uvs.id, len: model.triangle_uvs.len } };
+    pub fn of(model: &scene::Model) -> Looks = Looks { albedos: model.albedos, uvs: gpu::Buffer { id: model.triangle_uvs.id, len: model.triangle_uvs.len }, normals: gpu::Buffer { id: model.triangle_normals.id, len: model.triangle_normals.len } };
 }
 
 /// What `met`, the material of the part `hit` is on, is made of where the ray met it: its numbers, with the colour of its picture there (its tint in) for the albedo.

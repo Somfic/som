@@ -156,7 +156,7 @@ impl Frame {
             sun: 0,
             shadowed: false,
             lights_on_gpu: gpu.buffer(MOST_LIGHTS),
-            rays: Rays { scene: gpu.upload(&ray::Scene::empty()), materials: gpu.buffer(1), lamps: gpu.buffer(MOST_LIGHTS), looks: pathtracer::Looks { albedos: gpu.texture_array(1, 1, 1, 1, true), uvs: gpu.buffer(1) } },
+            rays: Rays { scene: gpu.upload(&ray::Scene::empty()), materials: gpu.buffer(1), lamps: gpu.buffer(MOST_LIGHTS), looks: pathtracer::Looks { albedos: gpu.texture_array(1, 1, 1, 1, true), uvs: gpu.buffer(1), normals: gpu.buffer(1) } },
             cache: Cache::new(gpu),
             show_probes: false,
             grid: Grid::around(vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 1.0)),

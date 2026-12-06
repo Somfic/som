@@ -160,6 +160,8 @@ pub struct Model {
     /// What a ray that meets the model finds the colour of a surface from: a small picture of each material's colour (`ALBEDO_SIZE` across, in linear light, tint in), and where each triangle is in it.
     pub albedos: gpu::TextureArray,
     pub triangle_uvs: gpu::Buffer<TriangleUv>,
+    /// Which way the surface faces at each corner of each triangle, as `triangle_uvs` has them: what a ray that meets a smooth surface finds it bent by.
+    pub triangle_normals: gpu::Buffer<TriangleNormals>,
     /// The lights the file has (a glTF's `KHR_lights_punctual`): none, for an OBJ.
     pub lights: List<Light>,
     /// Every triangle it keeps in one mesh, of positions alone: what a pass that draws only depths (a shadow) needs, in the one draw.
@@ -274,6 +276,15 @@ pub struct TriangleUv {
 }
 
 impl Copy for TriangleUv {}
+
+/// Which way the surface faces at the three corners of a triangle, each a length of 1 (the triangle's own where the model has none): what `ray::Hit::blend` makes a smooth normal of.
+pub struct TriangleNormals {
+    pub a: Vec3,
+    pub b: Vec3,
+    pub c: Vec3,
+}
+
+impl Copy for TriangleNormals {}
 
 /// A material's pictures and numbers, as the rasteriser draws it with.
 pub struct Skin {
@@ -408,6 +419,7 @@ impl Model {
         }
         let mut materials: List<Material> = List::empty()
         let mut triangle_uvs: List<TriangleUv> = List::empty()
+        let mut triangle_normals: List<TriangleNormals> = List::empty()
         let mut part_number: u32 = 0
         let mut kept_triangles: usize = 0
         for piece in &pieces {
@@ -436,6 +448,7 @@ impl Model {
                 let flat = flat_normal(*a, *b, *c)
                 let places = look.skin.places.diffuse
                 triangle_uvs.push(TriangleUv { a: tex_uv(piece, *ia as usize, places), b: tex_uv(piece, *ib as usize, places), c: tex_uv(piece, *ic as usize, places) })
+                triangle_normals.push(TriangleNormals { a: normal_of(piece, *ia as usize, flat).normalized, b: normal_of(piece, *ib as usize, flat).normalized, c: normal_of(piece, *ic as usize, flat).normalized })
                 // The tangent runs along the picture the bumps are in, whichever set of coordinates that has.
                 let second = look.skin.places.relief.set > 0.5
                 let (tangent, handed) = triangle_tangent(*a, *b, *c, uv_in(piece, *ia as usize, second), uv_in(piece, *ib as usize, second), uv_in(piece, *ic as usize, second), flat)
@@ -506,8 +519,10 @@ impl Model {
         let material_buffer = gpu.upload(materials.as_slice())
         // A buffer has at least one item.
         if triangle_uvs.len == 0 { triangle_uvs.push(TriangleUv { a: vec2(0.0, 0.0), b: vec2(0.0, 0.0), c: vec2(0.0, 0.0) }) }
+        if triangle_normals.len == 0 { triangle_normals.push(TriangleNormals { a: vec3(0.0, 1.0, 0.0), b: vec3(0.0, 1.0, 0.0), c: vec3(0.0, 1.0, 0.0) }) }
         let albedos = bake_albedos(gpu, &looks)
         let uvs_on_gpu = gpu.upload(triangle_uvs.as_slice())
+        let normals_on_gpu = gpu.upload(triangle_normals.as_slice())
         Model {
             scene,
             materials,
@@ -520,6 +535,7 @@ impl Model {
             material_buffer,
             albedos,
             triangle_uvs: uvs_on_gpu,
+            triangle_normals: normals_on_gpu,
             lights: List::empty(),
             depth,
             low,

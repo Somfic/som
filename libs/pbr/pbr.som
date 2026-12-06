@@ -521,7 +521,7 @@ fn turned(dir: Vec3, g: f32, rng: &mut Random) -> Vec3 {
 /// The way `incoming` bends going through a surface facing `n` (against it) from a medium to one
 /// `eta` times as slow, over the one it comes from: in the first three numbers, and in the fourth
 /// 1, or 0 where it can't (it's reflected whole).
-fn refract(incoming: Vec3, n: Vec3, eta: f32) -> Vec4 {
+pub fn refract(incoming: Vec3, n: Vec3, eta: f32) -> Vec4 {
     let cos_i = -n.dot(incoming)
     let k = 1.0 - eta * eta * (1.0 - cos_i * cos_i)
     if k < 0.0 { return vec4(0.0, 0.0, 0.0, 0.0) }
