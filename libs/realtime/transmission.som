@@ -81,7 +81,7 @@ impl Transmission {
 
 impl pipeline::Pass<Frame> for Transmission {
     fn name(&self) -> string = string::from("transmission")
-    fn runs(&self, frame: &Frame) -> bool = frame.settings.glass == Glass::ScreenSpace && frame.model.at(0).glass.len > 0
+    fn runs(&self, frame: &Frame) -> bool = frame.draws_glass()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let (width, height) = (frame.picture.width as i32, frame.picture.height as i32)
         if self.target.width != width || self.target.height != height {
@@ -97,7 +97,7 @@ impl pipeline::Pass<Frame> for Transmission {
                 draw: gbuffer::Draw::of(skin, seen),
                 materials: handle(&model.material_buffer),
                 lights: handle(&frame.lights_on_gpu),
-                lighting: lighting_of(frame),
+                lighting: lighting_for_draws(frame),
                 behind: image_handle(&frame.picture),
                 surfaces: image_handle(&frame.surfaces),
                 sky: frame.sky,

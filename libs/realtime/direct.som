@@ -39,7 +39,7 @@ impl ShadowMap {
 
 impl pipeline::Pass<Frame> for ShadowMap {
     fn name(&self) -> string = string::from("shadow")
-    fn runs(&self, frame: &Frame) -> bool = frame.shadowed && frame.shadow_mode() == SHADOWS_BY_MAP
+    fn runs(&self, frame: &Frame) -> bool = frame.shadowed && frame.draws_shadow_maps()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         let view = frame.sun_view
@@ -271,6 +271,22 @@ mod fn settings_mode(settings: GraphicsSettings) -> u32 {
 impl Frame {
     /// How the lights' shadows are found this frame.
     mod fn shadow_mode(&self) -> u32 = settings_mode(self.settings)
+
+    /// Whether the glass is drawn: it's shaded as it's drawn, which can't trace, so it looks the shadow maps up.
+    mod fn draws_glass(&self) -> bool = self.settings.glass == Glass::ScreenSpace && self.model.at(0).glass.len > 0
+
+    /// Whether the shadow maps are drawn: when they're the shadows, and when the glass needs them though the shadows are rays.
+    mod fn draws_shadow_maps(&self) -> bool {
+        let mode = self.shadow_mode()
+        mode == SHADOWS_BY_MAP || mode == SHADOWS_BY_RAYS && self.draws_glass()
+    }
+}
+
+/// `lighting_of` for what is drawn, which looks the shadow maps up whatever the shadows are (`SHADOWS_OFF` aside), as a draw can't trace.
+mod fn lighting_for_draws(frame: &Frame) -> Lighting {
+    let mut lighting = lighting_of(frame)
+    if lighting.mode == SHADOWS_BY_RAYS { lighting.mode = SHADOWS_BY_MAP }
+    lighting
 }
 
 /// Direct light by drawing the model: each triangle's pixels lit as they're drawn, into a target with 4 samples a pixel, which is
@@ -313,7 +329,7 @@ impl pipeline::Pass<Frame> for ForwardDirect {
                 draw: gbuffer::Draw::of(skin, seen),
                 materials: handle(&model.material_buffer),
                 lights: handle(&frame.lights_on_gpu),
-                lighting: lighting_of(frame),
+                lighting: lighting_for_draws(frame),
             }
             self.material.draw_target(gpu, &mut self.target, mesh, uniforms)
         }
@@ -413,7 +429,7 @@ impl ShadowPicture {
 
 impl pipeline::Pass<Frame> for ShadowPicture {
     fn name(&self) -> string = string::from("shadow map picture")
-    fn runs(&self, frame: &Frame) -> bool = frame.show_shadow_map && frame.shadowed && frame.shadow_mode() == SHADOWS_BY_MAP
+    fn runs(&self, frame: &Frame) -> bool = frame.show_shadow_map && frame.shadowed && frame.draws_shadow_maps()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let shadows = frame.shadows
         self.material.draw_target(gpu, &mut frame.shadow_map_target, &self.mesh, Preview { shadows, stride: shadows.width / PICTURE_SIZE })

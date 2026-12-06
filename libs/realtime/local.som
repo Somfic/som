@@ -206,8 +206,8 @@ impl pipeline::Pass<Frame> for LocalShadows {
             }
         }
         gpu.write(&mut frame.lights_on_gpu, frame.casters.as_slice())
-        // Rays need no maps: the lamps that have a shadow are the ones picked, and the maps are drawn again if the shadows go back to them.
-        if frame.shadow_mode() == SHADOWS_BY_RAYS {
+        // Rays need no maps (unless the glass is drawn): the lamps that have a shadow are the ones picked, and the maps are drawn again if the shadows go back to them.
+        if !frame.draws_shadow_maps() {
             self.drawn = List::empty()
             return
         }
