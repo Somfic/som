@@ -40,8 +40,9 @@ fn lamp_halos(fog: &scene::Fog, lights: &gpu::Buffer<Caster>, count: u32, sun: u
 }
 
 /// The haloes of the lamps (`lamp_halos`) as the world's shadows have them: each lamp's halo, as if nothing were in its way, as much as of its light gets to the
-/// place on the ray nearest the lamp (short of a surface the ray ends at, by `lift`), by its shadow map or by a ray as `lighting` has it, for the lamps that have a
-/// shadow. A halo that isn't worth a lookup (less than `floor`, what the picture has to be seen against) isn't looked up. Lamps that have no shadow aren't shaded.
+/// place on the ray nearest the lamp (short of a surface the ray ends at, by `lift`): by its shadow map or by a ray as `lighting` has it for the lamps that have a
+/// shadow, and by a ray for the others (a lamp behind a wall has no halo in front of it, shadow or not). A halo that isn't worth a lookup (less than `floor`, what
+/// the picture has to be seen against) is left out. Nothing is shaded where shadows are off.
 fn seen_halos(fog: &scene::Fog, lights: &gpu::Buffer<Caster>, lighting: &Lighting, scene: &ray::Traced, eye: Vec3, dir: Vec3, distance: f32, clock: f32, floor: f32) -> Color<Linear> {
     let mut light = linear(0.0, 0.0, 0.0)
     let lift = fog.range * 0.002
@@ -51,10 +52,12 @@ fn seen_halos(fog: &scene::Fog, lights: &gpu::Buffer<Caster>, lighting: &Lightin
         let lamp = caster.light
         if lamp.kind == scene::DIRECTIONAL { continue }
         let mut halo = lamp_halo(fog, lamp, eye, dir, distance, clock)
-        if caster.layer >= 0 && lighting.mode != SHADOWS_OFF && halo.r + halo.g + halo.b > floor {
+        if lighting.mode != SHADOWS_OFF {
+            // Not worth a lookup, and not worth showing: left out, not left unshaded, which a lamp behind a wall would show.
+            if halo.r + halo.g + halo.b <= floor { continue }
             let into = (lamp.position - eye).dot(dir)
             let point = eye + dir * into.clamp(0.0, (distance - lift).max(0.0))
-            halo = halo * lamp_seen(lighting, scene, caster, point)
+            halo = halo * (if caster.layer >= 0 { lamp_seen(lighting, scene, caster, point) } else { lamp_by_trace(scene, caster, point) })
         }
         light += halo
     }
@@ -168,16 +171,21 @@ fn sun_seen(lighting: &Lighting, scene: &ray::Traced, point: Vec3, sun: Vec3) ->
     unshadowed(lighting, point, vec3(0.0, 0.0, 0.0))
 }
 
-/// How much of a lamp's light gets to `point`, 0 to 1, if it has a shadow (only the brightest lamps at the camera do): from its map, or by a ray.
-fn lamp_seen(lighting: &Lighting, scene: &ray::Traced, caster: Caster, point: Vec3) -> f32 {
-    if caster.layer < 0 || lighting.mode == SHADOWS_OFF { return 1.0 }
-    if lighting.mode == SHADOWS_BY_MAP { return local_visible(&lighting.local, caster, point, vec3(0.0, 0.0, 0.0)) }
+/// Whether anything solid is between `point` and the lamp (a little short of it, as the lamp's own housing is): 0 if there is, else 1, by a ray.
+fn lamp_by_trace(scene: &ray::Traced, caster: Caster, point: Vec3) -> f32 {
     let to = caster.light.position - point
     let far = to.length
     let mut shadow = ray::Ray::new(point, to / far.max(0.0001))
     shadow.far = (far - pathtracer::LAMP_CLEARANCE).max(0.0)
     if shadow.far <= 0.0 { return 1.0 }
     if scene.blocked(shadow) { 0.0 } else { 1.0 }
+}
+
+/// How much of a lamp's light gets to `point`, 0 to 1, if it has a shadow (only the brightest lamps at the camera do): from its map, or by a ray.
+fn lamp_seen(lighting: &Lighting, scene: &ray::Traced, caster: Caster, point: Vec3) -> f32 {
+    if caster.layer < 0 || lighting.mode == SHADOWS_OFF { return 1.0 }
+    if lighting.mode == SHADOWS_BY_MAP { return local_visible(&lighting.local, caster, point, vec3(0.0, 0.0, 0.0)) }
+    lamp_by_trace(scene, caster, point)
 }
 
 /// The froxel at `p` (the grid's columns side by side, `height` rows of each slice, a slice under another): the light the air scatters there for each
