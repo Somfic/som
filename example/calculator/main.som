@@ -1,9 +1,7 @@
 // A graphical calculator on raylib: click the buttons or type.
 // Keys: digits . + - * / % = Enter, Backspace deletes, Esc clears.
 
-extern "raylib"
-
-use raylib
+use extern "raylib"
 
 @const WIDTH: i32 = 360
 @const HEIGHT: i32 = 560

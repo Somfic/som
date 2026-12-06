@@ -1,4 +1,5 @@
-//! Generates one `#[test]` per case in `tests/corpus`.
+//! Generates one `#[test]` per case in `tests/corpus`, and one per library in `libs` and per
+//! example in `example`, which only have to check.
 //!
 //! A case is either a single `.som` file, or a directory containing `main.som`
 //! (a multi-file project). The expectation lives in the case's header comments.
@@ -10,6 +11,18 @@ mod header;
 use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+/// The libraries and examples known not to check, and why: each test is ignored until it's fixed.
+const FAILING: &[(&str, &str)] = &[
+    (
+        "libs/wgpu",
+        "checked as the root, `webgpu.h`'s `WGPU_*_INIT` macros aren't found as `X::INIT` (TODO.md)",
+    ),
+    (
+        "example/nbody",
+        "11 indices `gpu::Buffer::get`'s `@require` can't prove (TODO.md)",
+    ),
+];
 
 fn main() {
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus");
@@ -57,6 +70,40 @@ fn main() {
         }
         writeln!(out, "}}").unwrap();
     }
+
+    // The repository's own libraries and examples, each checked as a whole: one test per
+    // folder with som in it, `repo::libs::wgpu`, `repo::examples::sponza`.
+    let repo = corpus.parent().unwrap().parent().unwrap();
+    writeln!(out, "mod repo {{").unwrap();
+    for (module, folder) in [("libs", "libs"), ("examples", "example")] {
+        let folder = repo.join(folder);
+        println!("cargo:rerun-if-changed={}", folder.display());
+        writeln!(out, "mod {module} {{").unwrap();
+        for project in read_sorted(&folder) {
+            let has_som = project.is_dir()
+                && read_sorted(&project)
+                    .iter()
+                    .any(|f| f.extension().is_some_and(|e| e == "som"));
+            if !has_som {
+                continue;
+            }
+            let name = project.file_name().unwrap().to_str().unwrap();
+            let at = format!("{}/{name}", folder.file_name().unwrap().to_str().unwrap());
+            if let Some((_, reason)) = FAILING.iter().find(|(p, _)| *p == at) {
+                writeln!(out, "    #[ignore = {reason:?}]").unwrap();
+            }
+            writeln!(out, "    #[test]").unwrap();
+            writeln!(
+                out,
+                "    fn {}() {{ crate::check_project({:?}); }}",
+                ident(name),
+                project.display().to_string()
+            )
+            .unwrap();
+        }
+        writeln!(out, "}}").unwrap();
+    }
+    writeln!(out, "}}").unwrap();
 
     let dest = Path::new(&std::env::var("OUT_DIR").unwrap()).join("cases.rs");
     fs::write(dest, out).unwrap();

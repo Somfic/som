@@ -38,10 +38,10 @@ impl Compiler {
         if self.eat("?") {
             let otherwise = self.label()
             let done = self.label()
-            self.emit("cbz x0, " + otherwise.share())
+            self.emit("cbz x0, " + otherwise)
             self.expr()
             self.expect(":")
-            self.emit("b " + done.share())
+            self.emit("b " + done)
             self.place(&otherwise)
             self.ternary()
             self.place(&done)
@@ -54,13 +54,13 @@ impl Compiler {
         if !self.is("||") { return }
         let yes = self.label()
         let done = self.label()
-        self.emit("cbnz x0, " + yes.share())
+        self.emit("cbnz x0, " + yes)
         while self.eat("||") {
             self.and_also()
-            self.emit("cbnz x0, " + yes.share())
+            self.emit("cbnz x0, " + yes)
         }
         self.emit("mov x0, #0")
-        self.emit("b " + done.share())
+        self.emit("b " + done)
         self.place(&yes)
         self.emit("mov x0, #1")
         self.place(&done)
@@ -72,13 +72,13 @@ impl Compiler {
         if !self.is("&&") { return }
         let no = self.label()
         let done = self.label()
-        self.emit("cbz x0, " + no.share())
+        self.emit("cbz x0, " + no)
         while self.eat("&&") {
             self.equality()
-            self.emit("cbz x0, " + no.share())
+            self.emit("cbz x0, " + no)
         }
         self.emit("mov x0, #1")
-        self.emit("b " + done.share())
+        self.emit("b " + done)
         self.place(&no)
         self.emit("mov x0, #0")
         self.place(&done)
@@ -185,7 +185,7 @@ impl Compiler {
                 let label = "Lstr" + self.strings.len.to_string()
                 self.strings.push(self.text())
                 self.pos = self.pos + 1
-                self.emit("adrp x0, " + label.share() + "@PAGE")
+                self.emit("adrp x0, " + label + "@PAGE")
                 self.emit("add x0, x0, " + label + "@PAGEOFF")
             }
             Kind::Ident => {

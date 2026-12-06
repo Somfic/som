@@ -111,6 +111,39 @@ pub fn run_case(path: &str) {
     }
 }
 
+/// A library or example of the repository's, a folder: it checks without errors. Where a C library
+/// it uses isn't built here, or a header it imports isn't installed, it can't be checked, which
+/// is said and passes.
+pub fn check_project(path: &str) {
+    cap_memory();
+    let path = Path::new(path);
+    let options = som_driver::Options::default();
+    let result = match library(&options) {
+        Some(library) => som_driver::check_on(path, &options, library),
+        None => som_driver::check(path, &options),
+    };
+    let Err(Failed { errors, .. }) = result else {
+        return;
+    };
+    let missing: Vec<&Error> = errors
+        .iter()
+        .filter(|e| matches!(e.kind().as_str(), "LibraryNotFound" | "HeaderNotFound"))
+        .collect();
+    if !missing.is_empty() {
+        eprintln!(
+            "skipped {}: what it needs isn't here\n{}",
+            path.display(),
+            missing
+                .iter()
+                .map(|e| som_term::plain(&e.to_diagnostic()))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        return;
+    }
+    panic!("{} has errors:\n{}", path.display(), describe(&errors));
+}
+
 /// The standard library for the cases' system, checked once.
 fn library(options: &som_driver::Options) -> Option<&'static som_driver::Library> {
     // Its errors are kept too, so each case fails at once rather than checking it again.

@@ -34,12 +34,12 @@ impl Compiler {
             compile_error(self.line(), "`" + name + "` has more than 8 parameters")
         }
 
-        self.function = name.share()
+        self.function = name
         self.frame = 0
         self.body = List::empty()
         self.enter_scope()
         for i in 0..params.len {
-            let offset = self.declare(params[i].share())
+            let offset = self.declare(params[i])
             self.emit("sub x9, x29, #" + offset.to_string())
             self.emit("str x" + i.to_string() + ", [x9]")
         }
@@ -50,13 +50,13 @@ impl Compiler {
 
         let frame = (self.frame + 15) / 16 * 16
         self.text.push("")
-        self.text.push("    .globl _" + name.share())
+        self.text.push("    .globl _" + name)
         self.text.push("    .p2align 2")
-        self.text.push("_" + name.share() + ":")
+        self.text.push("_" + name + ":")
         self.text.push("    stp x29, x30, [sp, #-16]!")
         self.text.push("    mov x29, sp")
         self.text.push("    sub sp, sp, #" + frame.to_string())
-        for line in &self.body { self.text.push(line.share()) }
+        for line in &self.body { self.text.push(*line) }
         self.text.push("Lreturn_" + name + ":")
         self.text.push("    mov sp, x29")
         self.text.push("    ldp x29, x30, [sp], #16")
@@ -84,14 +84,14 @@ impl Compiler {
         } else if self.eat("return") {
             if !self.is(";") { self.expr() }
             self.expect(";")
-            self.emit("b Lreturn_" + self.function.share())
+            self.emit("b Lreturn_" + self.function)
         } else if self.eat("if") {
             let otherwise = self.label()
             let done = self.label()
             self.condition()
-            self.emit("cbz x0, " + otherwise.share())
+            self.emit("cbz x0, " + otherwise)
             self.statement()
-            self.emit("b " + done.share())
+            self.emit("b " + done)
             self.place(&otherwise)
             if self.eat("else") { self.statement() }
             self.place(&done)
@@ -100,9 +100,9 @@ impl Compiler {
             let done = self.label()
             self.place(&top)
             self.condition()
-            self.emit("cbz x0, " + done.share())
-            self.in_loop(done.share(), top.share())
-            self.emit("b " + top.share())
+            self.emit("cbz x0, " + done)
+            self.in_loop(done, top)
+            self.emit("b " + top)
             self.place(&done)
         } else if self.eat("for") {
             self.for_loop()
@@ -112,7 +112,7 @@ impl Compiler {
             self.expect(";")
             let target = match self.breaks.get(self.breaks.len - 1) {
                 none => { compile_error(line, "`break` outside a loop"); "" }
-                l => l.share(),
+                l => *l,
             }
             self.emit("b " + target)
         } else if self.is("continue") {
@@ -121,7 +121,7 @@ impl Compiler {
             self.expect(";")
             let target = match self.continues.get(self.continues.len - 1) {
                 none => { compile_error(line, "`continue` outside a loop"); "" }
-                l => l.share(),
+                l => *l,
             }
             self.emit("b " + target)
         } else if self.eat(";") {
@@ -167,17 +167,17 @@ impl Compiler {
         self.place(&top)
         if !self.is(";") {
             self.expr()
-            self.emit("cbz x0, " + done.share())
+            self.emit("cbz x0, " + done)
         }
         self.expect(";")
-        self.emit("b " + body.share())
+        self.emit("b " + body)
         self.place(&step)
         if !self.is(")") { self.expr() }
         self.expect(")")
-        self.emit("b " + top.share())
+        self.emit("b " + top)
         self.place(&body)
-        self.in_loop(done.share(), step.share())
-        self.emit("b " + step.share())
+        self.in_loop(done, step)
+        self.emit("b " + step)
         self.place(&done)
         self.leave_scope()
     }
@@ -189,7 +189,7 @@ impl Compiler {
             let name = self.name()
             if self.eat("=") {
                 self.assign()
-                self.declare(name.share())
+                self.declare(name)
                 self.store(&name)
             } else {
                 self.declare(name)

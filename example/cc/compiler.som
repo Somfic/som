@@ -43,7 +43,7 @@ impl Compiler {
     }
 
     mod fn kind(&self) -> Kind = self.peek().kind
-    mod fn text(&self) -> string = self.peek().text.share()
+    mod fn text(&self) -> string = self.peek().text
     mod fn line(&self) -> i64 = self.peek().line
 
     /// Whether the next token is the operator or keyword `s`.
@@ -67,7 +67,7 @@ impl Compiler {
     }
 
     mod fn expect(&mut self, s: string) {
-        if !self.eat(s.share()) {
+        if !self.eat(s) {
             compile_error(self.line(), "expected `" + s + "`, found `" + self.text() + "`")
         }
     }
@@ -101,7 +101,7 @@ impl Compiler {
     }
 
     mod fn place(&mut self, label: &string) {
-        self.body.push(label.share() + ":")
+        self.body.push(label + ":")
     }
 
     mod fn label(&mut self) -> string {
@@ -145,7 +145,7 @@ impl Compiler {
             found = self.locals[i].offset
         }
         if found == 0 {
-            compile_error(self.line(), "`" + name.share() + "` is not declared")
+            compile_error(self.line(), "`" + name + "` is not declared")
         }
         found
     }

@@ -54,9 +54,9 @@ fn main() {
     println("    .section __TEXT,__cstring")
     for i in 0..c.strings.len {
         println("Lstr" + i.to_string() + ":")
-        println("    .asciz \"" + c.strings[i].share() + "\"")
+        println("    .asciz \"" + c.strings[i] + "\"")
     }
     println("")
     println("    .text")
-    for line in &c.text { println(line.share()) }
+    for line in &c.text { println(line) }
 }

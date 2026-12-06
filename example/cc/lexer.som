@@ -75,7 +75,7 @@ mod fn tokenize(src: &string) -> List<Token> {
             let start = i
             while i < n && is_digit(byte(src, i)) { i = i + 1 }
             let text = piece(src, start, i)
-            let value = match i64::parse(text.share()) { none => 0, v => v }
+            let value = match i64::parse(text) { none => 0, v => v }
             tokens.push(token(Kind::Num, text, value, line))
             continue
         }

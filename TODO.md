@@ -632,7 +632,9 @@ folder, against `target/debug/som` built from the working tree that day.
   imported, so only the `_begin`/`_end`/`_ex` functions are there. Probably nothing to do but say
   so: a header where most of the API is `#define`s could get a note that they were left out.
 
-### Examples that don't check (not from the CUI work)
+### Examples and libraries that don't check (not from the CUI work)
+
+`cargo test -p som_corpus repo::` checks every folder of `libs` and `example`.
 
 Both fail on a pristine copy of HEAD's examples too (checked in a throwaway worktree), but the
 binary was built from a tree with an uncommitted change in `crates/compiler/shader/src/body.rs`, so
@@ -643,6 +645,15 @@ they may come from that.
 - [ ] `example/nbody`: "cannot dereference `f32`" at main.som:434 and 671; see the line-leading
   operator item above. That's fixed (2026-12-06); what's left is `gpu::Buffer::get`'s new
   `@require` (`index < bodies.len`, `cell(g, x, y) < cells.light.len`, 11 places).
+  `repo::examples::nbody` in `tests` is ignored until this is fixed.
+- [x] `example/calculator` (`extern "raylib"` + `use raylib`, now `use extern "raylib"`) and
+  `example/cc` (`.share()`, which std's `Share` doesn't make `pub`: copies happen without it),
+  found by `repo::examples` (2026-12-06).
+- [ ] **`libs/wgpu` doesn't check as the root** (`som check libs/wgpu`): 156 errors, every one a
+  `WGPUBufferDescriptor::INIT` and the like not found, the constants made of `webgpu.h`'s
+  `WGPU_*_INIT` macros. It checks when a program or another library uses it, so it's how the
+  header is imported when the library is the root. `repo::libs::wgpu` in `tests` is ignored until
+  this is fixed.
 
 ### Found putting CUI on the web and chasing a crash (2026-12-05)
 
@@ -1011,3 +1022,25 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
   (a kernel) would make the first load fast.
 - `Surface::triangle` (and so the debug triangles view and the startup check's "same triangle" count) is exact only for
   pieces whose corners aren't shared.
+
+## Renderer optimizations (2026-12-07)
+
+- [ ] **Overdraw, and less of it.** The dev UI shows it now: "real time: overdraw" (fragments that pass the depth test,
+  in the order the meshes are drawn) and "real time: triangles over each pixel" (no depth test: as many as could be
+  shaded). `libs/realtime/overdraw.som`, drawn additively (`wgpu::Material::adding`). Today nothing keeps it down
+  beyond the depth test (`Less`, written): no depth prepass, no front-to-back order (a mesh a material, merged across the
+  scene, drawn in material order), no backface culling (`TRIANGLES` is `CullMode::None`), and no frustum or occlusion
+  culling (one mesh a material can't be culled by object). The G-buffer's fragment shader samples every texture before the
+  mask's `discard`, and that `discard` is in the one shader every mesh shares, which costs early depth on desktop GPUs and
+  hidden surface removal on Apple's for the opaque meshes too. Forward direct lighting draws the whole model again, with
+  the lights' shader, at 4 samples, with the same overdraw. Ways down, cheapest first:
+  - Backface culling for meshes that aren't double-sided (glTF's `doubleSided`; OBJ has none, so off for it).
+  - Opaque and masked meshes apart: a pipeline without `discard` for the opaque ones, drawn first; the mask sampled
+    first and the rest after the `discard`.
+  - Forward direct drawn with the depth test `Equal` against the G-buffer's depth (or a depth prepass), so each pixel is
+    lit once.
+  - Meshes split into pieces with bounds (meshlets, or by glTF node), frustum culled and sorted nearest first; then
+    occlusion culling against last frame's depth (a hierarchical depth pyramid, two passes).
+  - A number for it, beside the view: the average and the worst fragments a pixel, read back, in the profiler.
+  - The glass (`transmission.som`) isn't counted yet.
+  - Source: https://www.youtube.com/watch?v=SnNm7rSSvlg
