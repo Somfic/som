@@ -114,6 +114,8 @@ pub struct Frame {
     /// Whether the light probes are drawn as balls over the picture (`ProbeOverlay`), when they are the diffuse light.
     pub show_probes: bool,
     pub grid: Grid,
+    /// How the air was put over the picture (`volume.som`), for what is drawn over it.
+    pub air: AirView,
     traced_for: Fingerprint,
     traced_at: u32,
     /// The lights with where each one's shadow is, and the map the point and spot lights' shadows share.
@@ -161,6 +163,7 @@ impl Frame {
             cache: Cache::new(gpu),
             show_probes: false,
             grid: Grid::around(vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 1.0)),
+            air: AirView::clear(gpu),
             traced_for: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
             traced_at: 0,
             casters: List::empty(),
@@ -303,6 +306,8 @@ impl pipeline::Pass<Frame> for Prepare {
     fn name(&self) -> string = string::from("prepare")
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         frame.counter += 1
+        // The air is whatever the pass that puts it over the picture says it was.
+        frame.air.mode = AIR_NONE
         // Every image the passes fit to the window is that much of it from here on.
         gpu.render_scale = frame.settings.render_scale.share()
         mem::swap(&mut frame.surfaces, &mut frame.previous)

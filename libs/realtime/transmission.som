@@ -14,6 +14,8 @@ struct Panes {
     pub behind: gpu::Image<Vec4>,
     pub surfaces: gpu::Image<gbuffer::Surface>,
     pub sky: scene::Sky,
+    /// How the air was put over the picture, for the air between the eye and the pane.
+    pub air: AirView,
     /// How much of the sky's light there is (`Frame::ambient`), and where the frame looks through each pixel, in pixels.
     pub scale: f32,
     pub jitter: Vec2,
@@ -48,11 +50,18 @@ fn shade_glass(p: gbuffer::Passed, u: &Panes) -> Vec4 {
 
     // What goes through is what the surface doesn't reflect, of the share that isn't kept as matte, tinted by its colour.
     let through_share = linear((1.0 - ambient.shine.r) * r.brdf.transmission, (1.0 - ambient.shine.g) * r.brdf.transmission, (1.0 - ambient.shine.b) * r.brdf.transmission)
+    // The air between the eye and the pane, `air.w` of the light getting through it and the rest scattered into it. The picture behind has all of the air to what
+    // is behind: the pane's own light has that much of it to take, and what's behind the pane only the part past it, so the part before is taken off what is
+    // behind (it isn't the pane's to let through) and put on once.
+    let to_pane = g.position - eye
+    let air = air_to(&u.air, &u.sky, &u.lights, u.lighting.count, u.lighting.sun, u.scale, &u.surfaces, eye, to_pane / to_pane.length.max(0.0001), at.x, at.y, across, down, to_pane.length)
+    let before = linear(air.x, air.y, air.z)
     let behind = u.behind.get(here)
-    let transmitted = r.brdf.through_tint * through_share * linear(behind.x, behind.y, behind.z)
+    let past = linear((behind.x - air.x).max(0.0), (behind.y - air.y).max(0.0), (behind.z - air.z).max(0.0))
+    let transmitted = r.brdf.through_tint * through_share * past
 
     let lit = lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting)
-    let light = lit + sky_light + transmitted
+    let light = (lit + sky_light) * air.w + before + transmitted
     vec4(light.r, light.g, light.b, 1.0)
 }
 
@@ -251,6 +260,7 @@ impl pipeline::Pass<Frame> for Transmission {
                 behind: image_handle(&self.refracted),
                 surfaces: image_handle(&frame.surfaces),
                 sky: frame.sky,
+                air: frame.air.handle(),
                 scale: frame.ambient,
                 jitter: frame.jitter,
             }
