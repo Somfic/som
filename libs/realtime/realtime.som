@@ -177,6 +177,15 @@ impl Frame {
         self.model = model as *scene::Model
     }
 
+    /// Has the passes that trace go through `traced`, what `pathtracer::Uploaded` put on the GPU of `model`, and not a copy of its own: a copy of a big scene is
+    /// most of a gigabyte. Does nothing if that is the scene they trace already.
+    pub fn share_scene(&mut self, model: &scene::Model, traced: &ray::Traced) {
+        let now = Fingerprint::of(model)
+        if self.traced_for.is(&now) { return }
+        self.rays.scene = ray::Traced { nodes: handle(&traced.nodes), order: handle(&traced.order), placed: handle(&traced.placed), triangles: handle(&traced.triangles), leaves: handle(&traced.leaves), parts: handle(&traced.parts), accelerated: gpu::Accelerated { id: traced.accelerated.id } }
+        self.traced_for = now
+    }
+
     /// The picture of the shadow map, which is drawn while `show_shadow_map` is set.
     pub fn shadow_picture(&self) -> gpu::Texture = self.shadow_map_target.colour;
 

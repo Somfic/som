@@ -1373,6 +1373,8 @@ fn main() {
                 }
             }
             rt_frame.set_model(shown_model)
+            let uploaded = frame.uploads.get(frame.at) else break
+            rt_frame.share_scene(shown_model, &uploaded.traced)
             rt_frame.camera = frame.camera
             rt_frame.lights = lights
             rt_frame.seconds = gpu.frame_time()
