@@ -690,7 +690,11 @@ A library is a module somewhere else, a folder of `.som` files, and the program 
 use wgpu from "../../libs/wgpu"
 ```
 
-After that every file in the program, and the modules in its folders, say `use wgpu`. The name is the library's, whatever its folder is called: `use gpu from "../../libs/wgpu"` makes it `gpu::Gpu`. A library says where the ones it uses are the same way, in its own folder, and a name is one library in a program: two folders under one name, or one folder under two, are errors. Nothing is looked for: a library that isn't declared isn't found. The path is a folder, from the file that writes it; a git repository will be one too, later.
+After that every file in the program, and the modules in its folders, say `use wgpu`. The name is the library's, whatever its folder is called: `use gpu from "../../libs/wgpu"` makes it `gpu::Gpu`. A library says where the ones it uses are the same way, in its own folder, and a name is one library in a program: two folders under one name, or one folder under two, are errors. The path is a folder, from the file that writes it; a git repository will be one too, later.
+
+Without `from`, a name that isn't a module of the program is looked for in a `libs` folder: `use wgpu` is `libs/wgpu`, the nearest up the directories from the file that says it.
+
+`as` calls any module by another name where it's used, whatever it is: `use wgpu as gpu3d` makes it `gpu3d::Gpu`, `use som::io as out` makes it `out::println`, and `use extern "stb" as image2d` a C library's `image2d::stbi_load`. Renamed, it isn't called by its own name too. `pub use … as …` passes the name on.
 
 ## 19. Contracts
 
@@ -848,6 +852,8 @@ fn doubles() {
 ## 23. C libraries
 
 A C library can be used straight from its header. `use extern "raylib"` reads `raylib.h`, writes its declarations out as som, and links the library. `extern "c"` does the same for the C standard library, as `c::…` (used in the next chapter).
+
+A library of som that wraps one in C keeps the C in a `libs` folder of its own, looked for the same way as a library of som: `use extern "stb"` in `libs/image/image.som` is `libs/image/libs/stb`. Its header, `stb.h`, can be anywhere in that folder, its library is `libstb.a` in it or in its `build/`, and every directory in it with a header is where the header's own `#include`s are found. Nothing needs setting in the environment, and a library that isn't built yet says how to build it. Without one, the header and library are looked for beside the program, in the system's directories, and in `CPATH` and `LIBRARY_PATH`. A header named otherwise than its library is said with `from`: `use extern "SDL3" from "SDL3/SDL.h"`.
 
 ```som
 /// `use extern "raylib";` reads raylib's C header, `raylib.h`, into som: its functions,

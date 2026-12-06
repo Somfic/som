@@ -58,7 +58,10 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                 Item::Attribute(a) if a.visibility == Visibility::Public => {
                     lines.push(format!("pub attribute {}", a.name));
                 }
-                Item::Use(used) if used.public => lines.push(format!("pub use {}", used.path)),
+                Item::Use(used) if used.public => match &used.alias {
+                    Some(alias) => lines.push(format!("pub use {} as {}", used.path, alias.name)),
+                    None => lines.push(format!("pub use {}", used.path)),
+                },
                 Item::Const(c)
                     if ast.consts[*c].visibility == Visibility::Public
                         && !from_header(ast.consts.span(*c)) =>

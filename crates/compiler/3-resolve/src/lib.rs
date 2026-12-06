@@ -116,7 +116,7 @@ pub(crate) struct Site {
     pub of: SiteOf,
     module: ModuleId,
     scopes: Vec<Vec<(Box<str>, DefId)>>,
-    block_imports: Vec<(usize, ModuleId)>,
+    block_imports: Vec<(usize, ModuleId, Option<Box<str>>)>,
     type_params: Vec<(Box<str>, DefId)>,
     block_types: Vec<(Box<str>, DefId)>,
     owner: Option<DefId>,
@@ -246,6 +246,8 @@ struct Modules {
     imports: PerId<Module, Vec<ModuleId>>,
     /// The modules it `pub use`s: seen, wherever it is, as if their items were its own.
     reexports: PerId<Module, Vec<ModuleId>>,
+    /// The modules it `use`s by another name, `use wgpu as gpu3d`: the name, for each.
+    aliases: PerId<Module, HashMap<ModuleId, Box<str>>>,
     /// Its enums' variant names. A bare name in a pattern that's one of those, here or in a
     /// module this one uses, is that variant rather than a new binding.
     variant_names: PerId<Module, HashSet<Box<str>>>,
@@ -295,6 +297,7 @@ impl Modules {
             self.items.grow(unit, count);
             self.imports.grow(unit, count);
             self.reexports.grow(unit, count);
+            self.aliases.grow(unit, count);
             self.variant_names.grow(unit, count);
             self.declared.grow(unit, count);
         }
@@ -321,7 +324,7 @@ struct Context<'a> {
     scopes: Vec<HashMap<&'a str, DefId>>,
     /// The modules `use`d inside the blocks being resolved, with how many scopes deep each
     /// `use` is: gone when its block ends.
-    block_imports: Vec<(usize, ModuleId)>,
+    block_imports: Vec<(usize, ModuleId, Option<Box<str>>)>,
     type_params: Vec<(&'a str, DefId)>,
     /// Types named inside a trait or impl block besides its parameters: `Self`, and its
     /// associated types.
@@ -383,7 +386,7 @@ impl<'a> Resolver<'a> {
     fn pop_scope(&mut self) {
         self.cx.scopes.pop();
         let depth = self.cx.scopes.len();
-        self.cx.block_imports.retain(|&(d, _)| d <= depth);
+        self.cx.block_imports.retain(|&(d, ..)| d <= depth);
     }
 }
 

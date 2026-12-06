@@ -533,7 +533,8 @@ impl<'a> Resolver<'a> {
             // when modules were loaded.
             Stmt::Use(u) => {
                 if let Some(&module) = self.modules.by_name.get(u.path.to_string().as_str()) {
-                    self.cx.block_imports.push((self.cx.scopes.len(), module));
+                    let alias = u.alias.as_ref().map(|a| a.name.clone());
+                    self.cx.block_imports.push((self.cx.scopes.len(), module, alias));
                 }
             }
             Stmt::Const(c) => {
@@ -1142,9 +1143,7 @@ impl<'a> Resolver<'a> {
         .copied()
         .or_else(|| {
             let [only] = modules else { return None };
-            (self.cx.block_imports.iter().rev().map(|&(_, m)| m))
-                .chain(self.modules.imports[self.cx.module].iter().copied())
-                .find(|&m| self.ast.modules[m].name.rsplit("::").next() == Some(&*only.name))
+            self.imported_as(&only.name)
         })?;
         let found: Vec<DefId> = (self.modules.with_reexports(std::iter::once(module)).into_iter())
             .flat_map(|m| self.modules.items[m].values().copied().collect::<Vec<_>>())

@@ -643,7 +643,7 @@ they may come from that.
   Every `()` function is C's `som_unit` (a byte). Called through a `void (*)(…)` pointer that works
   on x86 and arm, and WebAssembly traps in `call_indirect` ("function signature mismatch")
   because it checks the whole signature. Native C callers (CUI's `texture_update`, `set_cursor`,
-  …) hid it. Worked round in `libs/cui/c/host`: C trampolines call som functions that return
+  …) hid it. Worked round in `libs/cui/libs/cui/host`: C trampolines call som functions that return
   `i32`. The fix is for a function whose address is taken, or any function pointer type returning
   `()`, to be `void` in C, at the call through a `fn(…)` too (a thunk only where the address is
   taken would break som's own indirect calls the other way). The trampolines can go then.

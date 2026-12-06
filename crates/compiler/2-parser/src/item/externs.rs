@@ -17,6 +17,7 @@ const HEADER_EXTENSION: &str = ".h";
 impl Parser<'_> {
     /// `use extern "raylib" …`: an extern block whose library module is also `use`d.
     pub(super) fn parse_use_extern(&mut self) -> Option<Extern> {
+        let public = std::mem::take(&mut self.visibility) == som_ast::Visibility::Public;
         self.expect(TokenKind::Use, "a use statement")?;
         let mut block = self.parse_extern()?;
         if block.library.is_none() {
@@ -28,6 +29,7 @@ impl Parser<'_> {
             );
         }
         block.use_module = true;
+        block.public = public;
         Some(block)
     }
 
@@ -36,6 +38,14 @@ impl Parser<'_> {
         let start = self.current_span();
         self.expect(TokenKind::Extern, "an extern block")?;
         let library = self.at(TokenKind::Text).then(|| self.parse_quoted());
+        // `use extern "stb_image" as image2d`: its module called by another name.
+        let alias = match library.is_some() && self.at(TokenKind::As) {
+            true => {
+                self.advance();
+                Some(self.parse_ident("the name to call the library by")?)
+            }
+            false => None,
+        };
         let header = match self.ident_ahead(0) == Some(FROM) {
             true => Some(self.parse_header()?),
             false => None,
@@ -46,7 +56,9 @@ impl Parser<'_> {
                 let (name, span) = library.clone().expect("a library or a header");
                 Some((format!("{name}{HEADER_EXTENSION}"), span))
             });
-            return Some(self.extern_block(start, library, header, Vec::new()));
+            let mut block = self.extern_block(start, library, header, Vec::new());
+            block.alias = alias;
+            return Some(block);
         }
         self.expect(
             TokenKind::OpenBrace,
@@ -96,7 +108,9 @@ impl Parser<'_> {
         {
             self.ast.js_funcs.extend(funcs.iter().copied());
         }
-        Some(self.extern_block(start, library, header, funcs))
+        let mut block = self.extern_block(start, library, header, funcs);
+        block.alias = alias;
+        Some(block)
     }
 
     fn extern_block(
@@ -113,6 +127,8 @@ impl Parser<'_> {
             library_span,
             header,
             use_module: false,
+            public: false,
+            alias: None,
             module: None,
             funcs,
         }

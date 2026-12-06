@@ -1,0 +1,7 @@
+// expect: error LibraryNotFound
+
+/// `use extern "thing"` finds its own folder, `libs/thing`, and the header in it, but no
+/// `libthing.a`: it isn't built yet, which is what's said.
+use extern "thing"
+
+fn main() -> i32 = thing_answer()

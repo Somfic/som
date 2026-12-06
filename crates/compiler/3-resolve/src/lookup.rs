@@ -130,7 +130,7 @@ impl<'a> Resolver<'a> {
     /// those `use`d in enclosing blocks, those it `use`s, and the standard library's root
     /// module, `som`, where the traits the language uses are; each with what it `pub use`s.
     pub(crate) fn visible_modules(&self) -> impl Iterator<Item = ModuleId> + '_ {
-        let block_imports = self.cx.block_imports.iter().rev().map(|&(_, m)| m);
+        let block_imports = self.cx.block_imports.iter().rev().map(|&(_, m, _)| m);
         self.modules.visible(self.cx.module, block_imports).into_iter()
     }
 
@@ -185,6 +185,27 @@ impl<'a> Resolver<'a> {
             .any(|m| self.modules.variant_names[m].contains(name))
     }
 
+    /// The module a `use` here calls `name`: `io` after `use som::io`, `gpu3d` after
+    /// `use wgpu as gpu3d`, innermost block first; or one a module used here passes on by
+    /// another name, `pub use extern "stb" as image2d`.
+    pub(crate) fn imported_as(&self, name: &str) -> Option<ModuleId> {
+        let module = self.cx.module;
+        let blocks = (self.cx.block_imports.iter().rev()).map(|(_, m, alias)| (*m, alias.as_deref()));
+        let uses = (self.modules.imports[module].iter())
+            .map(|m| (*m, self.modules.aliases[module].get(m).map(|a| &**a)));
+        let called = |(m, alias): (ModuleId, Option<&str>)| {
+            alias.unwrap_or_else(|| self.ast.modules[m].name.rsplit("::").next().unwrap_or("")) == name
+        };
+        if let Some((m, _)) = blocks.chain(uses).find(|&used| called(used)) {
+            return Some(m);
+        }
+        (self.modules.imports[module].iter()).find_map(|&used| {
+            (self.modules.aliases[used].iter())
+                .find(|&(m, alias)| **alias == *name && self.modules.reexports[used].contains(m))
+                .map(|(&m, _)| m)
+        })
+    }
+
     /// The longest prefix of `segments` naming a module, with its length. Module names can
     /// contain `::`.
     fn module_prefix(&self, segments: &[Ident]) -> Option<(ModuleId, usize)> {
@@ -209,10 +230,7 @@ impl<'a> Resolver<'a> {
         // `use som::io;`. That's what's meant even where another module has that name:
         // `c::printf` after `use som::c;`, in a program with a module `c` of its own.
         let first = &*segments[0].name;
-        let imported = (self.cx.block_imports.iter().rev().map(|&(_, m)| m))
-            .chain(self.modules.imports[self.cx.module].iter().copied())
-            .find(|&m| self.ast.modules[m].name.rsplit("::").next() == Some(first))
-            .map(|m| (m, 1));
+        let imported = self.imported_as(first).map(|m| (m, 1));
         let module_prefix = match self.module_prefix(segments) {
             // A path of modules, `som::io::println`, says which it means.
             Some((m, len)) if len > 1 => Some((m, len)),

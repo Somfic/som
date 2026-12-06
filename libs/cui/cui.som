@@ -1,15 +1,15 @@
-//! A user interface, immediate mode: CUI (`libs/cui/c`, a C library of some 200 components) laid out
+//! A user interface, immediate mode: CUI (`libs/cui`, a C library of some 200 components) laid out
 //! and handled by its own code and drawn by `libs/wgpu`, in the window `wgpu::Gpu` opens, with
 //! the window's input. What Dear ImGui's backends do, with som in place of C++: CUI turns each
 //! frame's calls into a list of triangles, `cui_get_draw_data`, which `Ui::end` draws.
 //!
-//! The library is C, built once, by `make -C libs/cui`, into `libs/cui/build/libcui.a`, which the
-//! flake's shell finds through `LIBRARY_PATH` (and `CPATH` for `cui/cui.h`). Everything in the
-//! header is there to call, as the functions `cui_button_ex(ui.ctx, "Click", &options)`, with
+//! The library is C, in this one's own `libs/cui`, built once, by `make -C libs/cui/libs/cui`, into
+//! its `build/libcui.a`, where `use extern "cui"` finds it. `use cui` brings in its C too:
+//! everything in the header is there to call, as the functions `cui_button_ex(ui.ctx, "Click", &options)`, with
 //! the options each a struct, zeroed to take every default.
 //!
 //! ```
-//! use cui from "../../libs/cui"
+//! use cui
 //! use wgpu from "../../libs/wgpu"
 //!
 //! let mut gpu = wgpu::Gpu::open("demo", 900, 600)
@@ -26,7 +26,7 @@ use som::mem
 use som::io
 use som::gpu
 use wgpu from "../wgpu"
-use extern "cui" from "cui/cui.h"
+pub use extern "cui"
 
 /// A corner of what CUI draws, laid out as C's `cui_vertex`: 64 bytes, which `Mesh` reads as
 /// these attributes. Positions are in pixels from the top left.
@@ -202,7 +202,7 @@ struct Shared {
 
 fn shared_of(user: *) -> &mut Shared = (user as *Shared).at_mut(0);
 
-// The callbacks of `cui_host` (libs/cui/c/host): each gives an `i32`, as C has them, where CUI's
+// The callbacks of `cui_host` (libs/cui/libs/cui/host): each gives an `i32`, as C has them, where CUI's
 // own would give nothing. A function here that gave `()` would be called as a `void` one, and
 // WebAssembly stops a call that doesn't have the signature it was made with.
 

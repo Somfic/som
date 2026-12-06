@@ -1,13 +1,13 @@
 //! Pictures: an `Image` is read from the bytes of a PNG, JPEG, BMP, TGA, GIF, PSD, PIC or PNM file,
 //! made from colours, and written as a PNG file. stb_image and stb_image_write do the reading and
-//! writing (`libs/image/c`, C libraries of one header each, built by `make -C libs/image` into
-//! `build/libstb_image.a`, which the flake's shell finds through `LIBRARY_PATH`). Whatever the file
+//! writing (`libs/stb`, C libraries of one header each, built by `make -C libs/image/libs/stb` into
+//! `build/libstb.a`, where `use extern "stb"` finds it). Whatever the file
 //! has, an `Image` is 8-bit red, green, blue and alpha, as `gpu.load_texture` takes them. Nothing
 //! here needs a GPU: `libs/wgpu` saves a window's frame and an image's pixels with it,
 //! `gpu.screenshot("frame.png")`, and loads textures through it.
 //!
 //! ```
-//! use image from "../../libs/image"
+//! use image
 //! let wall = image::Image::load("wall.jpg")?
 //! let texture = gpu.load_texture(wall.width, wall.height, wall.bytes() as *)
 //! let corner: Color<Translucent> = wall.get(0, 0) else rgba(0.0, 0.0, 0.0, 0.0)
@@ -27,7 +27,7 @@
 use som::c
 use som::mem
 use som::io
-use extern "stb_image" from "image.h"
+use extern "stb"
 
 /// What a pixel of a picture can be made of: a colour, or four numbers, each from 0 to 1.
 pub trait Rgba8 {

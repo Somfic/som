@@ -1,18 +1,17 @@
 use som::io
 use som::mem
-use cui from "../../libs/cui"
+use cui
 use wgpu from "../../libs/wgpu"
-use extern "cui" from "cui/cui.h"
 
 // CUI, a C library of immediate-mode components, drawn by som's own GPU window in place of an
 // ImGui backend: `libs/cui` feeds the window's input to it and draws what it lays out. Build the
-// library first, `make -C libs/cui`. Every `cui_…` function in `cui/cui.h` is here to call; the
+// library first, `make -C libs/cui/libs/cui`. Every `cui_…` function in `cui/cui.h` is here to call; the
 // ones taking options take a struct, zeroed for the defaults.
 //
 // `CUI_SHOT=file.png` saves a frame and quits; `CUI_TEST=1` clicks and types by itself.
 //
-// Built for the web too: `make -C libs/cui web`, then
-// `som run --target web -L libs/cui/build/web/lib -L libs/image/build/web/lib example/cui`.
+// Built for the web too: `make -C libs/cui/libs/cui web` and `make -C libs/image/libs/stb web`, then
+// `som run --target web -L libs/cui/libs/cui/build/web/lib -L libs/image/libs/stb/build/web/lib example/cui`.
 
 @if WEB {
     /// The scripted input is for a program with SDL's own window.

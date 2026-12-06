@@ -1,0 +1,9 @@
+// expect: exit 7
+
+/// `use som::io as out`: the module is called `out` here.
+use som::io as out
+
+fn main() -> i32 {
+    out::println("renamed")
+    7
+}

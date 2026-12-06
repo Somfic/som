@@ -1,0 +1,16 @@
+// expect: exit 0
+
+/// `use image`, with no `from`: `libs/image` up the directories from here. It has the C it
+/// needs in its own folder, `libs/image/libs/stb`, which `use extern "stb"` finds there: the
+/// header to read and the library to link, with nothing set in the environment.
+use image
+
+fn main() -> i32 {
+    let two = image::Image::of(2, 1, &[Color::RED, Color::BLUE])
+    let right = two.get(1, 0) else return 1
+    if right.b != 1.0 { return 2 }
+    // stb_image's decoder, linked from `libstb.a`, says these bytes are no picture.
+    let bytes: [u8; 4] = [1, 2, 3, 4]
+    let picture = image::Image::decode(&bytes) else return 0
+    3 + picture.width
+}

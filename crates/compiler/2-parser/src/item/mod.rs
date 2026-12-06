@@ -318,6 +318,14 @@ impl Parser<'_> {
                 Some(Fix::change_to(span, fixed)),
             );
         }
+        // `use wgpu as gpu3d`: called by another name here.
+        let alias = match self.at(TokenKind::As) {
+            true => {
+                self.advance();
+                Some(self.parse_ident("the name to call it by")?)
+            }
+            false => None,
+        };
         // `use wgpu from "../libs/wgpu";`: a library, and where it is.
         let from = match self.ident_ahead(0) == Some("from") {
             true => {
@@ -331,7 +339,12 @@ impl Parser<'_> {
             false => None,
         };
         self.expect_terminator("a semicolon after the use statement")?;
-        Some(Use { path, public, from })
+        Some(Use {
+            path,
+            public,
+            from,
+            alias,
+        })
     }
 }
 

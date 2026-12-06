@@ -547,15 +547,16 @@ impl Loader {
         let folder = self.ast.modules[module].path.clone();
         let unit = self.ast.modules[module].unit.clone();
         let mut uses: Vec<(String, PathBuf, Span, bool)> = Vec::new();
-        let mut paths: Vec<(&som_ast::Path, bool)> = Vec::new();
+        let mut paths: Vec<(som_ast::Path, bool)> = Vec::new();
         for item in &self.ast.modules[module].items {
             if let Item::Use(u) = item {
-                paths.push((&u.path, u.from.is_some()));
+                paths.push((u.path.clone(), u.from.is_some()));
             }
         }
-        paths.extend(self.ast.modules[module].block_uses.iter().map(|path| (path, false)));
+        paths.extend(self.ast.modules[module].block_uses.iter().map(|path| (path.clone(), false)));
         let mut errors = Vec::new();
-        for (path, from) in paths {
+        for (path, from) in &paths {
+            let from = *from;
             // Said anywhere but the root, it's a library the rest of its unit can't see.
             if from && !self.roots.contains(&module) {
                 errors.push(LoadError::LibraryNotDeclaredHere {
@@ -565,7 +566,11 @@ impl Loader {
                 });
                 continue;
             }
-            let (target, declared) = self.resolve(&unit, path, &folder);
+            let (mut target, mut declared) = self.resolve(&unit, path, &folder);
+            if !declared && !target.is_dir() {
+                self.declare_found(&unit, path, &folder);
+                (target, declared) = self.resolve(&unit, path, &folder);
+            }
             uses.push((path.to_string(), target, path.span(), declared));
         }
         self.errors.extend(errors);
@@ -587,6 +592,21 @@ impl Loader {
                 (segments.fold(root.clone(), |p, s| p.join(&*s.name)), true)
             }
             None => (segments.fold(folder.to_path_buf(), |p, s| p.join(&*s.name)), false),
+        }
+    }
+
+    /// `use wgpu`, written in `folder`, naming no module there: the library `libs/wgpu`
+    /// nearest up from it, if there's one, declared for `unit` as if by `from`.
+    fn declare_found(&mut self, unit: &str, path: &som_ast::Path, folder: &Path) {
+        let Some(first) = path.segments.first() else {
+            return;
+        };
+        if *unit == *som_ast::STD_UNIT || stdlib::is_std_module(&first.name) {
+            return;
+        }
+        if let Some(found) = crate::libs_dir::find(&first.name, folder) {
+            let declared = self.declared.entry(unit.to_string()).or_default();
+            declared.entry(first.name.to_string()).or_insert(found);
         }
     }
 
@@ -809,7 +829,7 @@ impl Loader {
 
 /// `path` as an absolute one, with its `.` and `..` taken out, without asking the file system
 /// (a link isn't followed): where a library is, however it's written.
-fn tidy(path: &Path) -> PathBuf {
+pub(crate) fn tidy(path: &Path) -> PathBuf {
     use std::path::Component;
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let mut tidy = PathBuf::new();

@@ -33,6 +33,9 @@ impl<'a> Resolver<'a> {
                 if u.public && !self.modules.reexports[index].contains(&used) {
                     self.modules.reexports[index].push(used);
                 }
+                if let Some(alias) = &u.alias {
+                    self.modules.aliases[index].insert(used, alias.name.clone());
+                }
             }
         }
     }

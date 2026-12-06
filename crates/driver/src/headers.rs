@@ -62,10 +62,12 @@ pub fn import(
         let Item::Extern(block) = &ast.modules[module].items[index] else {
             unreachable!()
         };
-        let (library, header, use_module) = (
+        let (library, header, use_module, public, alias) = (
             block.library.clone(),
             block.header.clone(),
             block.use_module,
+            block.public,
+            block.alias.clone(),
         );
         let span = block
             .library_span
@@ -92,6 +94,7 @@ pub fn import(
                 ast.modules[module].items.push(Item::Use(Use {
                     path: SomPath { segments },
                     from: None,
+                    alias: None,
                     public: false,
                 }));
             }
@@ -130,7 +133,8 @@ pub fn import(
             ast.modules[module].items.push(Item::Use(Use {
                 path,
                 from: None,
-                public: false,
+                alias,
+                public,
             }));
         }
 
@@ -198,8 +202,15 @@ impl HeaderImport<'_> {
     /// The header's declarations as som source, from the cache if they're still current,
     /// and where they're kept.
     fn import(&self, module_name: &str) -> Result<(String, PathBuf), LoadError> {
+        let written_in = Path::new(self.span.source.identifier()).parent();
         let beside = (self.beside.map(|dir| dir.join(self.header))).filter(|path| path.is_file());
+        // `use extern "stb"`: in its own folder, `libs/stb`, wherever in it.
+        let own_folder = (self.library.filter(|l| !som_lang::is_js_module(l)))
+            .zip(written_in)
+            .and_then(|(library, dir)| crate::libs_dir::find(library, dir));
+        let own = (own_folder.as_ref()).and_then(|folder| crate::libs_dir::header(folder, self.header));
         let found = beside
+            .or(own)
             .ok_or(())
             .or_else(|()| find_header(self.header, self.root, self.toolchain));
         let path = found.map_err(|searched| LoadError::HeaderNotFound {
@@ -208,7 +219,9 @@ impl HeaderImport<'_> {
             searched,
         })?;
         let library_file = (self.library)
-            .and_then(|library| libraries::find(library, self.root, self.toolchain).ok());
+            .and_then(|library| {
+                libraries::find(library, written_in, self.root, self.toolchain).ok()
+            });
         let cache = cache::Cache::new(
             self.root,
             &self.toolchain.target,
@@ -219,7 +232,13 @@ impl HeaderImport<'_> {
         let text = match cache.read() {
             Some(text) => text,
             None => {
-                let (generated, origins) = (self.generate(&path, library_file.as_deref()))
+                // Found in its own folder, it's linked by its file, which is all the imported
+                // declarations, written elsewhere, have to find it by.
+                let own_file = (library_file.as_ref())
+                    .filter(|_| own_folder.is_some() && !self.toolchain.target.is_cross())
+                    .map(|file| file.display().to_string());
+                let library = own_file.as_deref().or(self.library);
+                let (generated, origins) = (self.generate(&path, library, library_file.as_deref()))
                     .map_err(|message| LoadError::HeaderFailed {
                         header: self.header.to_string(),
                         span: self.span.clone(),
@@ -235,6 +254,7 @@ impl HeaderImport<'_> {
     fn generate(
         &self,
         path: &Path,
+        library: Option<&str>,
         library_file: Option<&Path>,
     ) -> Result<(String, String), String> {
         // Only what the library exports; if it can't be found, the library check reports that.
@@ -250,7 +270,7 @@ impl HeaderImport<'_> {
         let probes = clang::probe(path, &values, self.root, self.toolchain);
         Ok(emit::generate(
             &json,
-            self.library,
+            library,
             self.header,
             exported.as_ref(),
             &preprocessed,
@@ -355,7 +375,7 @@ pub fn importable_libraries(root: &Path, toolchain: &Toolchain) -> Vec<(String, 
     names
         .into_iter()
         .filter_map(|name| {
-            let path = libraries::find(&name, root, toolchain).ok()?;
+            let path = libraries::find(&name, None, root, toolchain).ok()?;
             Some((name, path))
         })
         .collect()

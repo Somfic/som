@@ -9,8 +9,7 @@ use pathtracer from "../../libs/pathtracer"
 use debug from "../../libs/debug"
 use realtime from "../../libs/realtime"
 use pipeline from "../../libs/pipeline"
-use cui from "../../libs/cui"
-use extern "cui" from "cui/cui.h"
+use cui
 
 // Scenes drawn the way a game would: what each pixel sees, its position, which way it faces and
 // its colour from the model's textures, is rasterised into a G-buffer, and only the rays that

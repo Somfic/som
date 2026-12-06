@@ -1,0 +1,99 @@
+//! `libs/<name>/`: where a library is found without saying where. From the file that names it,
+//! the first `libs/<name>` up the directories: `use wgpu` finds `som/libs/wgpu`, and
+//! `use extern "stb"` in `libs/image/image.som` finds `libs/image/libs/stb`, a library's own.
+//!
+//! A C library's folder holds its header, `<name>.h` anywhere in it, and what it builds,
+//! `lib<name>.a` in it or in its `build/`. Every directory in it with a header is where the
+//! header's own `#include`s are looked for.
+
+use std::path::{Path, PathBuf};
+
+const LIBS: &str = "libs";
+/// Where a C library's folder keeps what it builds, if not beside its header.
+const BUILD: &str = "build";
+const HEADER_EXTENSION: &str = "h";
+
+/// The folder `libs/<name>` nearest up from `folder`.
+pub(crate) fn find(name: &str, folder: &Path) -> Option<PathBuf> {
+    if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." {
+        return None;
+    }
+    let start = std::path::absolute(folder).ok()?;
+    start
+        .ancestors()
+        .map(|dir| dir.join(LIBS).join(name))
+        .find(|candidate| candidate.is_dir())
+        .map(|found| crate::load::tidy(&found))
+}
+
+/// The C library folder `path` is inside, the `libs/<name>` nearest up from it.
+pub(crate) fn containing(path: &Path) -> Option<PathBuf> {
+    let path = std::path::absolute(path).ok()?;
+    path.ancestors()
+        .find(|dir| dir.parent().and_then(Path::file_name).is_some_and(|p| p == LIBS))
+        .map(Path::to_path_buf)
+}
+
+/// Where a C library folder's library file is looked for: the folder and its `build/`.
+pub(crate) fn library_dirs(folder: &Path) -> Vec<PathBuf> {
+    vec![folder.to_path_buf(), folder.join(BUILD)]
+}
+
+/// Every directory in `folder` holding a header, and each named `include`, which a header's
+/// `#include <cui/cui.h>` names from: those first, then the rest, each in path order.
+/// `build/` and hidden directories aren't looked in.
+pub(crate) fn header_dirs(folder: &Path) -> Vec<PathBuf> {
+    let mut includes = Vec::new();
+    let mut rest = Vec::new();
+    let mut todo = vec![folder.to_path_buf()];
+    while let Some(dir) = todo.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut has_header = false;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let hidden = name.to_string_lossy().starts_with('.');
+            if path.is_dir() {
+                if !hidden && !(dir == folder && name == BUILD) {
+                    todo.push(path);
+                }
+            } else if path.extension().is_some_and(|e| e == HEADER_EXTENSION) {
+                has_header = true;
+            }
+        }
+        if dir.file_name().is_some_and(|n| n == "include") {
+            includes.push(dir);
+        } else if has_header {
+            rest.push(dir);
+        }
+    }
+    includes.sort();
+    rest.sort();
+    includes.extend(rest);
+    includes
+}
+
+/// `<name>.h` in `folder`, wherever: the one nearest its top, of those as near, the first
+/// in path order.
+pub(crate) fn header(folder: &Path, header: &str) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = header_dirs(folder)
+        .into_iter()
+        .map(|dir| dir.join(header))
+        .filter(|path| path.is_file())
+        .collect();
+    found.sort_by_key(|path| (path.components().count(), path.clone()));
+    found.into_iter().next()
+}
+
+/// The command that builds a C library folder, when it has a Makefile: `make -C libs/stb`.
+pub(crate) fn build_command(folder: &Path) -> Option<String> {
+    folder.join("Makefile").is_file().then(|| {
+        let shown = std::env::current_dir()
+            .ok()
+            .and_then(|cwd| folder.strip_prefix(cwd).ok().map(Path::to_path_buf))
+            .unwrap_or_else(|| folder.to_path_buf());
+        format!("make -C {}", shown.display())
+    })
+}

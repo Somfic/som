@@ -1,0 +1,9 @@
+// expect: error UnknownFunction
+
+/// Renamed, a module isn't also called by its last part: `io::println` needs its own `use`.
+use som::io as out
+
+fn main() -> i32 {
+    io::println("not io")
+    0
+}

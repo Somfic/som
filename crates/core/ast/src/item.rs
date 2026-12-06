@@ -80,6 +80,8 @@ pub struct Use {
     pub path: Path,
     /// `use wgpu from "../libs/wgpu";`: where the library is, and where that's written.
     pub from: Option<(String, Span)>,
+    /// `use wgpu as gpu3d`: the name it's called by here, `gpu3d::Gpu`, in place of its own.
+    pub alias: Option<Ident>,
     /// `pub use som::collections;`: whoever sees this module sees what it uses too, as if
     /// written here.
     pub public: bool,
@@ -95,6 +97,10 @@ pub struct Extern {
     /// `extern "raylib" from "raylib.h"`, and where it's written.
     pub header: Option<(String, Span)>,
     pub use_module: bool,
+    /// `pub use extern "stb"`: whoever sees this module sees the library's too.
+    pub public: bool,
+    /// `use extern "stb_image" as image2d`: the name the library's module is called by.
+    pub alias: Option<Ident>,
     /// Set while loading, when it's not the one the block is written in: a library's
     /// functions go in a module named after it (`raylib::InitWindow`).
     pub module: Option<crate::ModuleId>,

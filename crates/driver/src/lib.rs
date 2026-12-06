@@ -7,6 +7,7 @@ mod error;
 mod headers;
 mod imports;
 mod libraries;
+mod libs_dir;
 mod library;
 mod load;
 mod pipeline;

@@ -1,0 +1,10 @@
+// expect: exit 3
+
+/// A block's `use … as` names the module only in that block.
+fn main() -> i32 {
+    {
+        use som::io as out
+        out::println("in the block")
+    }
+    3
+}

@@ -24,6 +24,9 @@ pub enum LibraryError {
         files: Vec<String>,
         searched: Vec<PathBuf>,
         suggestion: Option<String>,
+        /// Its own folder, `libs/<library>`, is there but not built: `Some(command)` for
+        /// one with a Makefile, `Some(None)` for one without.
+        build: Option<Option<String>>,
     },
     UnreadableLibrary {
         path: PathBuf,
@@ -255,6 +258,7 @@ impl LibraryError {
                 files,
                 searched,
                 suggestion,
+                build,
             } => {
                 let mut looked = msg!["looked for "];
                 for (i, file) in files.iter().enumerate() {
@@ -274,9 +278,17 @@ impl LibraryError {
                 }
                 let d = Diagnostic::error(msg!["cannot find library ", m::path(library)])
                     .with_label(Label::primary(span.clone(), "not found"));
-                match suggestion {
-                    Some(close) => d.with_hint(msg!["did you mean ", m::path(close), "?"]),
-                    None => d
+                match (build, suggestion) {
+                    (Some(Some(command)), _) => d
+                        .with_hint(looked)
+                        .with_hint(msg!["it isn't built yet: ", m::code(command)]),
+                    (Some(None), _) => d
+                        .with_hint(looked)
+                        .with_hint("it isn't built yet: put the library there"),
+                    (None, Some(close)) => {
+                        d.with_hint(msg!["did you mean ", m::path(close), "?"])
+                    }
+                    (None, None) => d
                         .with_hint(looked)
                         .with_hint("install it, or put it next to your program"),
                 }
@@ -369,10 +381,15 @@ pub fn check(ast: &mut Ast, toolchain: &Toolchain) -> (Vec<PathBuf>, Vec<Library
             continue;
         }
 
-        let path = match find(library, &root, toolchain) {
+        let written_in = Path::new(span.source.identifier()).parent();
+        let path = match find(library, written_in, &root, toolchain) {
             Ok(path) => path,
             Err(searched) => {
-                let suggestion = if is_path(library) {
+                // Its own folder, not built yet: say how.
+                let build = (written_in.filter(|_| !toolchain.target.is_cross()))
+                    .and_then(|dir| crate::libs_dir::find(library, dir))
+                    .map(|folder| crate::libs_dir::build_command(&folder));
+                let suggestion = if is_path(library) || build.is_some() {
                     None
                 } else {
                     similar_library(library, &searched, &toolchain.target)
@@ -383,6 +400,7 @@ pub fn check(ast: &mut Ast, toolchain: &Toolchain) -> (Vec<PathBuf>, Vec<Library
                     files: toolchain.target.library_files(library),
                     searched,
                     suggestion,
+                    build,
                 });
                 continue;
             }
@@ -552,12 +570,28 @@ fn similar_library(library: &str, dirs: &[PathBuf], target: &Target) -> Option<S
     best.map(|(_, name)| name)
 }
 
-/// The file `library` refers to, or the directories that were searched for it.
+/// The file `library` refers to, named in a file in `written_in`, or the directories that
+/// were searched for it. Its own folder, `libs/<library>` up from where it's named, first.
 pub(crate) fn find(
     library: &str,
+    written_in: Option<&Path>,
     root: &Path,
     toolchain: &Toolchain,
 ) -> Result<PathBuf, Vec<PathBuf>> {
+    let folder = (written_in.filter(|_| !toolchain.target.is_cross()))
+        .and_then(|dir| crate::libs_dir::find(library, dir));
+    if let Some(folder) = folder {
+        let dirs = crate::libs_dir::library_dirs(&folder);
+        for dir in &dirs {
+            for file in toolchain.target.library_files(library) {
+                let path = dir.join(file);
+                if path.is_file() {
+                    return Ok(path);
+                }
+            }
+        }
+        return Err(dirs);
+    }
     if is_path(library) {
         let path = root.join(library);
         return if path.is_file() {

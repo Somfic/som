@@ -398,15 +398,23 @@ fn a_library_can_be_used_by_another_name_than_its_folders() {
     assert_eq!(exit_code(&main), 42);
 }
 
-/// Where a library is is said, not looked for: with no `from`, a name that isn't a module of
-/// the program or the standard library isn't found, whatever's in `libs/` or `$SOM_PATH`.
+/// With no `from`, a name that isn't a module of the program is the library `libs/<name>`
+/// nearest up the directories from it.
 #[test]
-fn a_library_that_isnt_declared_isnt_found() {
+fn a_library_in_libs_is_found_without_from() {
     library("undeclared", &[("lib.som", "pub fn answer() -> i32 = 42;\n")]);
     let (_dir, main) = program("use undeclared;\n\nfn main() -> i32 = undeclared::answer();\n");
 
+    assert_eq!(exit_code(&main), 42);
+}
+
+/// With no `from` and no `libs/<name>` up the directories, it isn't found.
+#[test]
+fn a_library_in_no_libs_folder_isnt_found() {
+    let (_dir, main) = program("use nowhere_at_all;\n\nfn main() -> i32 = nowhere_at_all::answer();\n");
+
     let errors = found(&analyzed(&main, &[]));
-    assert!(errors.iter().any(|e| e.contains("module `undeclared` not found")), "{errors:#?}");
+    assert!(errors.iter().any(|e| e.contains("module `nowhere_at_all` not found")), "{errors:#?}");
 }
 
 /// Declared once, at the root, the rest of the program uses the library by its name: also
