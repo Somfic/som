@@ -18,11 +18,11 @@
 //! }
 //! ```
 //!
-//! Where there is more than one way to do a step, the ways are alternatives in a *slot*: each a pass that
-//! runs only when `frame.picks` says it is the one picked for the slot, and that makes what the others make,
-//! in the same place, so what follows doesn't care which it was. `Frame::slots` says what there is to
-//! pick from, for a panel. Swapping one for another changes the picture and what it costs, and nothing
-//! else: that is how techniques are compared (`docs/global-illumination.md`).
+//! Where there is more than one way to do a step, the ways are techniques of a setting (`GraphicsSettings`,
+//! `settings.som`, what a game's settings menu has): each a pass that runs only when `frame.settings` says it is the
+//! one picked, and that makes what the others make, in the same place, so what follows doesn't care which it was.
+//! Swapping one for another changes the picture and what it costs, and nothing else: that is how techniques are
+//! compared (`docs/global-illumination.md`).
 //!
 //! What each slot's pass makes:
 //!
@@ -51,59 +51,10 @@ pub @const SHADOW_SIZE: i32 = 4096
 /// The most lights a draw takes: every pixel is lit by each of them, with no culling yet. The Bistro has 71.
 pub @const MOST_LIGHTS: usize = 128
 
-/// The slots, and the alternatives in each: a place among them is what `Frame::picks` holds.
-pub @const OCCLUSION: usize = 0
-pub @const DIFFUSE: usize = 1
-pub @const SPECULAR: usize = 2
-pub @const DIRECT: usize = 3
-pub @const ANTIALIASING: usize = 4
-pub @const SLOTS: usize = 5
-
-/// Occlusion: only what the model's own occlusion pictures say; the sky's visibility measured with rays (`occlusion.som`); or
-/// estimated from the G-buffer by GTAO.
-pub @const OCCLUSION_MATERIAL: usize = 0
-pub @const OCCLUSION_TRACED: usize = 1
-pub @const OCCLUSION_GTAO: usize = 2
-pub @const OCCLUSION_GTAO_DEPTH: usize = 3
-pub @const OCCLUSION_GTAO_FAST: usize = 4
-
-/// Diffuse: the sky's irradiance (`environment.som`); light probes, a grid of them through the model that trace rays to see what the
-/// model gives its own surfaces (`probes.som`); a ray for every pixel (`bounce.som`); screen probes, a probe on the surface for each tile of pixels that keeps the light of each way as it is (`screen.som`); or none at all.
-pub @const DIFFUSE_SKY: usize = 0
-pub @const DIFFUSE_PROBES: usize = 1
-pub @const DIFFUSE_TRACED: usize = 2
-pub @const DIFFUSE_SCREEN: usize = 3
-pub @const DIFFUSE_NONE: usize = 4
-
-/// Specular: the sky's filtered reflection, at the level a surface's roughness says (`environment.som`); a ray a pixel for the reflection of the model itself, where the surface shows one (`reflection.som`); or none at all.
-/// The sky's reflection comes in three costs, by how it finds how much of the sky a surface sees: the world probes and rays to them (`SPECULAR_SKY`),
-/// the probes as their depths have it, no rays (`SPECULAR_SKY_NO_RAYS`), or the occlusion slot alone, no probes (`SPECULAR_SKY_NO_PROBES`: for a slow GPU).
-pub @const SPECULAR_SKY: usize = 0
-pub @const SPECULAR_TRACED: usize = 1
-pub @const SPECULAR_NONE: usize = 2
-pub @const SPECULAR_SKY_NO_RAYS: usize = 3
-pub @const SPECULAR_SKY_NO_PROBES: usize = 4
-
-/// Direct: every pixel lit from the G-buffer by a kernel, the model drawn only the once (`direct.som`); or the model drawn lit, with 4
-/// samples a pixel.
-pub @const DIRECT_DEFERRED: usize = 0
-pub @const DIRECT_FORWARD: usize = 1
-
-/// Antialiasing: each frame blended with the one before's, looking through somewhere else in each pixel while the camera is still
-/// (`antialias.som`); or the picture as it is.
-pub @const ANTIALIASING_TEMPORAL: usize = 0
-pub @const ANTIALIASING_NONE: usize = 1
-
 /// What the window shows: the picture, or one of what a slot made.
 pub @const SHOW_PICTURE: i32 = 0
 pub @const SHOW_INDIRECT: i32 = 1
 pub @const SHOW_OCCLUSION: i32 = 2
-
-/// A slot, for a panel: its name, and what each alternative is called.
-pub struct Slot {
-    pub name: string,
-    pub options: List<string>,
-}
 
 /// How many pixels across and down the picture of the shadow map is.
 mod @const PICTURE_SIZE: i32 = 256
@@ -121,14 +72,12 @@ pub struct Frame {
     /// Which frame it is, counted from 1: what makes the random numbers of one different from another's, and what says a pass has
     /// skipped one (and its history is out of date).
     pub counter: u32,
-    /// Which alternative of each slot is picked, as a place in `Frame::slots`.
-    pub picks: [usize; SLOTS],
+    /// The technique and quality of each part of the picture.
+    pub settings: GraphicsSettings,
     /// What the window shows: `SHOW_PICTURE`, or what a slot made.
     pub view: i32,
     /// How much of the sky's light there is: the indirect passes' scale for it, 1 for as much as the path tracer's sky has.
     pub ambient: f32,
-    /// How dark GTAO's occlusion is, from 0 (none) to 1 (as it measures it): each of its three ways.
-    pub gtao_strength: f32,
     /// What each pixel sees, the share of the sky each keeps, the light its matte part and its shine get from everywhere
     /// else, and the picture the exposure and the display read: all the window's size.
     pub surfaces: gpu::Image<gbuffer::Surface>,
@@ -186,10 +135,9 @@ impl Frame {
             sky: mem::zeroed(),
             seconds: 0.0,
             counter: 0,
-            picks: [0; SLOTS],
+            settings: GraphicsSettings::default(),
             view: SHOW_PICTURE,
             ambient: 1.0,
-            gtao_strength: 1.0,
             surfaces: gpu.image(1, 1),
             occlusion: gpu.image(1, 1),
             diffuse: gpu.image(1, 1),
@@ -222,42 +170,6 @@ impl Frame {
         }
     }
 
-    /// The slots, and what can be picked for each, in the order of the `OCCLUSION`, `DIFFUSE` and the other
-    /// numbers: what a panel offers.
-    pub fn slots() -> List<Slot> {
-        let mut slots: List<Slot> = List::empty()
-        let mut occlusion: List<string> = List::empty()
-        occlusion.push(string::from("material maps"))
-        occlusion.push(string::from("ray traced"))
-        occlusion.push(string::from("GTAO, reference"))
-        occlusion.push(string::from("GTAO"))
-        occlusion.push(string::from("GTAO, fast"))
-        slots.push(Slot { name: string::from("Occlusion"), options: occlusion })
-        let mut diffuse: List<string> = List::empty()
-        diffuse.push(string::from("sky"))
-        diffuse.push(string::from("light probes"))
-        diffuse.push(string::from("ray traced"))
-        diffuse.push(string::from("screen probes"))
-        diffuse.push(string::from("none"))
-        slots.push(Slot { name: string::from("Indirect diffuse"), options: diffuse })
-        let mut specular: List<string> = List::empty()
-        specular.push(string::from("sky"))
-        specular.push(string::from("ray traced"))
-        specular.push(string::from("none"))
-        specular.push(string::from("sky, no rays"))
-        specular.push(string::from("sky, no probes"))
-        slots.push(Slot { name: string::from("Indirect specular"), options: specular })
-        let mut direct: List<string> = List::empty()
-        direct.push(string::from("deferred"))
-        direct.push(string::from("forward"))
-        slots.push(Slot { name: string::from("Direct light"), options: direct })
-        let mut antialiasing: List<string> = List::empty()
-        antialiasing.push(string::from("temporal"))
-        antialiasing.push(string::from("none"))
-        slots.push(Slot { name: string::from("Antialiasing"), options: antialiasing })
-        slots
-    }
-
     /// Draws `model` from now on. It isn't kept: the frame refers to it, so it has to stay where it is until the
     /// passes have run.
     pub fn set_model(&mut self, model: &scene::Model) {
@@ -277,17 +189,17 @@ impl Frame {
         passes.add(MaterialOcclusion::new())
         passes.add(TracedOcclusion::new(gpu))
         passes.add(GroundTruthOcclusion::new(gpu))
-        passes.add(DepthOcclusion::new(gpu, OCCLUSION_GTAO_DEPTH))
-        passes.add(DepthOcclusion::new(gpu, OCCLUSION_GTAO_FAST))
+        passes.add(DepthOcclusion::new(gpu, Quality::Medium))
+        passes.add(DepthOcclusion::new(gpu, Quality::Low))
         passes.add(SkyDiffuse::new(gpu))
         passes.add(ProbeUpdate::new())
         passes.add(ProbeLight::new(gpu))
         passes.add(ScreenProbes::new(gpu))
         passes.add(TracedBounce::new(gpu))
         passes.add(NoDiffuse::new())
-        passes.add(SkySpecular::new(gpu, SPECULAR_SKY))
-        passes.add(SkySpecular::new(gpu, SPECULAR_SKY_NO_RAYS))
-        passes.add(SkySpecular::new(gpu, SPECULAR_SKY_NO_PROBES))
+        passes.add(SkySpecular::new(gpu, Quality::High))
+        passes.add(SkySpecular::new(gpu, Quality::Medium))
+        passes.add(SkySpecular::new(gpu, Quality::Low))
         passes.add(TracedReflection::new(gpu))
         passes.add(NoSpecular::new())
         passes.add(ForwardDirect::new(gpu))
@@ -337,14 +249,6 @@ impl Frame {
     }
 }
 
-/// Which alternative of each slot is picked: for the passes' `runs`.
-impl Frame {
-    mod fn picked(&self, slot: usize, alternative: usize) -> bool {
-        let chosen = self.picks.get(slot) else return false
-        chosen == alternative
-    }
-}
-
 /// Sizes what's the window's size to it, a pixel for each point (a quarter of a high density screen's pixels; `Display` stretches the picture over them), takes the lights to the GPU, and finds the sun.
 mod struct Prepare {}
 
@@ -364,7 +268,7 @@ impl pipeline::Pass<Frame> for Prepare {
         frame.still = frame.camera.same_view(&frame.seen)
         frame.last_camera = frame.seen
         frame.seen = frame.camera
-        frame.jitter = if frame.still && frame.picked(ANTIALIASING, ANTIALIASING_TEMPORAL) { jitter_of(frame.counter) } else { vec2(0.0, 0.0) }
+        frame.jitter = if frame.still && frame.settings.anti_aliasing == AntiAliasing::Temporal { jitter_of(frame.counter) } else { vec2(0.0, 0.0) }
         gpu.fit_points(&mut frame.picture)
         if frame.lights.len > MOST_LIGHTS { @fail("too many lights") }
         let count = frame.lights.len

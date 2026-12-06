@@ -416,6 +416,34 @@ fn compact(ui: &mut cui::Ui) {
     for i in 0..sizes.len { floats.put(at + i, sizes[i]) }
 }
 
+/// An inspector row picking one of `names`, `at` picked now: the one picked after.
+fn choose(ctx: CuiCtx, label: cstr, names: &[cstr], at: i32) -> i32 {
+    let first = names.get_ref(0) else return at
+    let mut chosen = at
+    let plain: CuiPropOpts = zeroed()
+    cui_prop_enum_ex(ctx, label, first as *, names.len as i32, &mut chosen, &plain)
+    chosen
+}
+
+/// The graphics settings' enums from their numbers, as the inspector's lists and the `SOM_*` variables have them: anything else
+/// is the first.
+fn ambient_occlusion_of(n: i32) -> realtime::AmbientOcclusion = if n == 1 { realtime::AmbientOcclusion::Gtao } else if n == 2 { realtime::AmbientOcclusion::RayTraced } else { realtime::AmbientOcclusion::MaterialMaps }
+fn global_illumination_of(n: i32) -> realtime::GlobalIllumination = if n == 1 { realtime::GlobalIllumination::LightProbes } else if n == 2 { realtime::GlobalIllumination::ScreenProbes } else if n == 3 { realtime::GlobalIllumination::RayTraced } else if n == 4 { realtime::GlobalIllumination::Off } else { realtime::GlobalIllumination::Sky }
+fn reflections_of(n: i32) -> realtime::Reflections = if n == 1 { realtime::Reflections::RayTraced } else if n == 2 { realtime::Reflections::Off } else { realtime::Reflections::Sky }
+fn direct_lighting_of(n: i32) -> realtime::DirectLighting = if n == 1 { realtime::DirectLighting::Forward } else { realtime::DirectLighting::Deferred }
+fn anti_aliasing_of(n: i32) -> realtime::AntiAliasing = if n == 1 { realtime::AntiAliasing::Off } else { realtime::AntiAliasing::Temporal }
+fn quality_of(n: i32) -> realtime::Quality = if n == 1 { realtime::Quality::Medium } else if n == 2 { realtime::Quality::High } else { realtime::Quality::Low }
+
+/// The number in the environment variable `name`, or -1 where it isn't one.
+fn env_number(name: string) -> i32 {
+    let text: string? = io::get_env(name)
+    if text {
+        let n: i32? = i32::parse(text)
+        if n { return n as i32 }
+    }
+    -1
+}
+
 /// A size that takes what room there is.
 fn grow() -> CuiSize = CuiSize { kind: CuiSizeKind::Grow, value: 1.0 }
 
@@ -436,7 +464,7 @@ fn scrolled(ctx: CuiCtx, id: cstr) {
 /// and a status bar. The panels can be dragged to other places, stacked as tabs, resized and closed
 /// (View opens them again), and scroll what doesn't fit. Changes `frame`, `controls` and `rt`
 /// where it's asked to; the rest it gives back.
-fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut pathtracer::Frame, controls: &mut Controls, rt: &mut realtime::Frame, slots: &List<realtime::Slot>, shadow_image: usize, ms: f32, rows: &List<pipeline::Row>, area: (i32, i32, i32, i32)) -> Asked {
+fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut pathtracer::Frame, controls: &mut Controls, rt: &mut realtime::Frame, shadow_image: usize, ms: f32, rows: &List<pipeline::Row>, area: (i32, i32, i32, i32)) -> Asked {
     let ctx = ui.ctx
     let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false }
 
@@ -536,7 +564,7 @@ fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize
 
     if cui_dock_panel_begin_ex(ctx, "Inspector", &mut dev.inspector, &zeroed()) {
         scrolled(ctx, "inspector scroll")
-        inspector(ctx, dev, all, shown_scene, frame, controls, rt, slots, shadow_image, &mut asked)
+        inspector(ctx, dev, all, shown_scene, frame, controls, rt, shadow_image, &mut asked)
         cui_scroll_end(ctx)
         cui_dock_panel_end(ctx)
     }
@@ -571,7 +599,7 @@ fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize
 }
 
 /// The inspector: what's shown and how, in groups that fold. Each row does what its key does.
-fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut pathtracer::Frame, controls: &mut Controls, rt: &mut realtime::Frame, slots: &List<realtime::Slot>, shadow_image: usize, asked: &mut Asked) {
+fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut pathtracer::Frame, controls: &mut Controls, rt: &mut realtime::Frame, shadow_image: usize, asked: &mut Asked) {
     let mut inspector_opts: CuiInspectorOpts = zeroed()
     inspector_opts.label_width = 120.0
     if !cui_inspector_begin_ex(ctx, "props", &inspector_opts) { return }
@@ -677,39 +705,51 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
         }
     }
 
-    // The real-time renderer: a way picked for each of its slots, and the sun's shadow map.
-    if controls.realtime() && cui_inspector_group(ctx, "Real-time lighting", &mut dev.lighting_open) {
-        for slot_at in 0..slots.len {
-            let slot = slots.get(slot_at) else continue
-            let mut options: [cstr; 8] = zeroed()
-            for i in 0..options.len {
-                let option = slot.options.as_slice().get_ref(i) else break
-                options[i] = option.c_str
-            }
-            let picked = rt.picks.get(slot_at) else 0
-            let mut picked_at = picked as i32
-            if cui_prop_enum_ex(ctx, slot.name.c_str, &options[0] as *, slot.options.len as i32, &mut picked_at, &plain) {
-                let place = rt.picks.get_mut(slot_at) else continue
-                *place = picked_at as usize
-            }
-        }
-        let occlusion = rt.picks[realtime::OCCLUSION]
-        if occlusion == realtime::OCCLUSION_GTAO || occlusion == realtime::OCCLUSION_GTAO_DEPTH || occlusion == realtime::OCCLUSION_GTAO_FAST {
-            let mut strength = rt.gtao_strength
+    // The real-time renderer's graphics settings, as a game's menu has them: a technique for each part of the picture, and
+    // a quality for those that have one. Then the sun's shadow map.
+    if controls.realtime() && cui_inspector_group(ctx, "Graphics", &mut dev.lighting_open) {
+        let mut s = rt.settings
+        let qualities: [cstr; 3] = ["Low", "Medium", "High"]
+
+        let ao_names: [cstr; 3] = ["Material maps", "GTAO", "Ray traced"]
+        s.ambient_occlusion = ambient_occlusion_of(choose(ctx, "Ambient occlusion", &ao_names, s.ambient_occlusion as i32))
+        if s.ambient_occlusion == realtime::AmbientOcclusion::Gtao {
+            cui_push_id(ctx, "ao")
+            s.ambient_occlusion_quality = quality_of(choose(ctx, "Quality", &qualities, s.ambient_occlusion_quality as i32))
+            let mut strength = s.ambient_occlusion_strength
             let mut share: CuiPropOpts = zeroed()
             share.min = 0.0
             share.max = 1.0
             share.step = 0.01
-            share.tooltip = "how dark GTAO's occlusion is: 0 none, 1 as measured"
-            if cui_prop_float_ex(ctx, "GTAO strength", &mut strength, &share) { rt.gtao_strength = strength.clamp(0.0, 1.0) }
+            share.tooltip = "how dark it is: 0 none, 1 as measured"
+            if cui_prop_float_ex(ctx, "Strength", &mut strength, &share) { s.ambient_occlusion_strength = strength.clamp(0.0, 1.0) }
+            cui_pop_id(ctx)
         }
+
+        let gi_names: [cstr; 5] = ["Sky", "Light probes", "Screen probes", "Ray traced", "Off"]
+        s.global_illumination = global_illumination_of(choose(ctx, "Global illumination", &gi_names, s.global_illumination as i32))
+        if s.global_illumination == realtime::GlobalIllumination::LightProbes { cui_prop_bool_ex(ctx, "Show probes", &mut rt.show_probes, &plain) }
+
+        let reflection_names: [cstr; 3] = ["Sky", "Ray traced", "Off"]
+        s.reflections = reflections_of(choose(ctx, "Reflections", &reflection_names, s.reflections as i32))
+        if s.reflections == realtime::Reflections::Sky {
+            cui_push_id(ctx, "reflections")
+            s.reflections_quality = quality_of(choose(ctx, "Quality", &qualities, s.reflections_quality as i32))
+            cui_pop_id(ctx)
+        }
+
+        let direct_names: [cstr; 2] = ["Deferred", "Forward"]
+        s.direct_lighting = direct_lighting_of(choose(ctx, "Direct lighting", &direct_names, s.direct_lighting as i32))
+        let aa_names: [cstr; 2] = ["Temporal", "Off"]
+        s.anti_aliasing = anti_aliasing_of(choose(ctx, "Anti-aliasing", &aa_names, s.anti_aliasing as i32))
+        rt.settings = s
+
         let mut ambient = rt.ambient
         let mut amount: CuiPropOpts = zeroed()
         amount.min = 0.0
         amount.max = 1.0
         amount.step = 0.01
         if cui_prop_float_ex(ctx, "Ambient", &mut ambient, &amount) { rt.ambient = ambient.clamp(0.0, 1.0) }
-        if rt.picks[realtime::DIFFUSE] == realtime::DIFFUSE_PROBES { cui_prop_bool_ex(ctx, "Show probes", &mut rt.show_probes, &plain) }
         cui_prop_bool_ex(ctx, "Shadow map", &mut rt.show_shadow_map, &plain)
     }
 
@@ -862,7 +902,6 @@ fn main() {
     let mut sky_maker = scene::SkyMaker::new(&mut gpu)
     let mut sky_made_for: (i32, f32, usize) = (-1, -1.0, 0)
     let mut rt_passes = realtime::Frame::passes(&mut gpu)
-    let slots = realtime::Frame::slots()
     let mut inspector = debug::Inspector::new(&mut gpu)
 
     let mut painter = wgpu::Painter::new(&mut gpu)
@@ -880,7 +919,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_DIFFUSE=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_DIFFUSE=1` (light probes, `2` ray traced, `3` screen probes, `4` none) and `SOM_SPECULAR=1` (ray traced reflections, `2` none) and `SOM_OCCLUSION=2` and `SOM_DIRECT=1` and `SOM_ANTIALIASING=1` (none) pick the second way of lighting from everywhere else and the third of measuring
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS`, `SOM_REFLECTIONS_QUALITY`, `SOM_DIRECT` and `SOM_AA` set the graphics settings, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
@@ -940,31 +979,23 @@ fn main() {
         let n: i32? = i32::parse(hour_text)
         if n { controls.hour = n as f32 }
     }
-    let occlusion_text: string? = io::get_env("SOM_OCCLUSION")
-    if occlusion_text {
-        let n: i32? = i32::parse(occlusion_text)
-        if n && n >= 0 { rt_frame.picks[realtime::OCCLUSION] = n as usize }
-    }
-    let direct_text: string? = io::get_env("SOM_DIRECT")
-    if direct_text {
-        let n: i32? = i32::parse(direct_text)
-        if n && n >= 0 { rt_frame.picks[realtime::DIRECT] = n as usize }
-    }
-    let antialiasing_text: string? = io::get_env("SOM_ANTIALIASING")
-    if antialiasing_text {
-        let n: i32? = i32::parse(antialiasing_text)
-        if n && n >= 0 { rt_frame.picks[realtime::ANTIALIASING] = n as usize }
-    }
-    let diffuse_text: string? = io::get_env("SOM_DIFFUSE")
-    if diffuse_text {
-        let n: i32? = i32::parse(diffuse_text)
-        if n && n >= 0 { rt_frame.picks[realtime::DIFFUSE] = n as usize }
-    }
-    let specular_text: string? = io::get_env("SOM_SPECULAR")
-    if specular_text {
-        let n: i32? = i32::parse(specular_text)
-        if n && n >= 0 { rt_frame.picks[realtime::SPECULAR] = n as usize }
-    }
+    // The graphics settings, each by its enum's number (`realtime::GraphicsSettings`).
+    let mut settings = rt_frame.settings
+    let ao = env_number("SOM_AO")
+    if ao >= 0 { settings.ambient_occlusion = ambient_occlusion_of(ao) }
+    let ao_quality = env_number("SOM_AO_QUALITY")
+    if ao_quality >= 0 { settings.ambient_occlusion_quality = quality_of(ao_quality) }
+    let gi = env_number("SOM_GI")
+    if gi >= 0 { settings.global_illumination = global_illumination_of(gi) }
+    let reflections = env_number("SOM_REFLECTIONS")
+    if reflections >= 0 { settings.reflections = reflections_of(reflections) }
+    let reflections_quality = env_number("SOM_REFLECTIONS_QUALITY")
+    if reflections_quality >= 0 { settings.reflections_quality = quality_of(reflections_quality) }
+    let direct = env_number("SOM_DIRECT")
+    if direct >= 0 { settings.direct_lighting = direct_lighting_of(direct) }
+    let aa = env_number("SOM_AA")
+    if aa >= 0 { settings.anti_aliasing = anti_aliasing_of(aa) }
+    rt_frame.settings = settings
     let view_text: string? = io::get_env("SOM_VIEW")
     if view_text {
         let n: i32? = i32::parse(view_text)
@@ -1178,7 +1209,7 @@ fn main() {
         if dev.shown {
             ui.set_zoom(dev.zoom)
             ui.begin(&mut gpu)
-            asked = dev_ui(&mut ui, &mut dev, &all, shown_scene, &mut frame, &mut controls, &mut rt_frame, &slots, shadow_image, ms, &rows, area)
+            asked = dev_ui(&mut ui, &mut dev, &all, shown_scene, &mut frame, &mut controls, &mut rt_frame, shadow_image, ms, &rows, area)
             ui.end_over(&mut gpu)
         }
         if asked.scene != shown_scene { wanted = asked.scene }

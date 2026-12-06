@@ -29,7 +29,7 @@ impl NoAntialias {
 
 impl pipeline::Pass<Frame> for NoAntialias {
     fn name(&self) -> string = string::from("antialiasing: none")
-    fn runs(&self, frame: &Frame) -> bool = frame.picked(ANTIALIASING, ANTIALIASING_NONE)
+    fn runs(&self, frame: &Frame) -> bool = frame.settings.anti_aliasing == AntiAliasing::Off
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let picture = &frame.picture
         self.kernel.fill(gpu, &mut frame.finished, (p) => picture.get(p))
@@ -57,7 +57,7 @@ impl TemporalAntialias {
 
 impl pipeline::Pass<Frame> for TemporalAntialias {
     fn name(&self) -> string = string::from("antialiasing: temporal")
-    fn runs(&self, frame: &Frame) -> bool = frame.picked(ANTIALIASING, ANTIALIASING_TEMPORAL)
+    fn runs(&self, frame: &Frame) -> bool = frame.settings.anti_aliasing == AntiAliasing::Temporal
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let history_gone = self.history.begin(frame.counter, (image) => gpu.fit_points(image))
         // With nothing to take from, the picture is all there is.

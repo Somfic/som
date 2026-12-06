@@ -64,7 +64,7 @@ impl TracedBounce {
 
 impl pipeline::Pass<Frame> for TracedBounce {
     fn name(&self) -> string = string::from("diffuse: ray traced")
-    fn runs(&self, frame: &Frame) -> bool = frame.picked(DIFFUSE, DIFFUSE_TRACED)
+    fn runs(&self, frame: &Frame) -> bool = frame.settings.global_illumination == GlobalIllumination::RayTraced
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         frame.ready_to_trace(gpu)

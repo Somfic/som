@@ -59,8 +59,8 @@ mod fn sky_open(g: gbuffer::Surface, n: Vec3, reflected: Vec3, roughness: f32, e
 }
 
 /// The light `g`'s shine and coat get from `sky`: what they keep of the sky reflected at their roughness, darkened by
-/// what it keeps of the sky (`kept`) and, by `how` (`SPECULAR_SKY`, `SPECULAR_SKY_NO_RAYS` or `SPECULAR_SKY_NO_PROBES`), what the
-/// world probes say of it, and `scale` of it, seen from `eye`.
+/// what it keeps of the sky (`kept`) and, by `how` (`SKY_BY_OCCLUSION`, `SKY_BY_PROBES` or `SKY_BY_RAYS`), what the world probes say of
+/// it, and `scale` of it, seen from `eye`.
 fn sky_specular(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32, sky: &scene::Sky, grid: Grid, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32, how: u32) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let r = receiver_of(g, materials, eye)
@@ -71,7 +71,7 @@ fn sky_specular(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::
     let shine_light = sky.cube.sample_lod(reflected, ambient.roughness * top) as Vec4
     let coat_light = sky.cube.sample_lod(reflected, ambient.coat_roughness * top) as Vec4
     let mut open: f32 = 1.0
-    if how != SPECULAR_SKY_NO_PROBES as u32 { open = sky_open(g, r.shading, reflected, ambient.roughness, eye, grid, scene, how == SPECULAR_SKY as u32, irradiance, depth, lift) }
+    if how != SKY_BY_OCCLUSION { open = sky_open(g, r.shading, reflected, ambient.roughness, eye, grid, scene, how == SKY_BY_RAYS, irradiance, depth, lift) }
     let sees = specular_occlusion(cos_v, kept.x.min(open), ambient.roughness)
     let shine = ambient.shine * linear(shine_light.x, shine_light.y, shine_light.z) * sees
     let coat = linear(coat_light.x, coat_light.y, coat_light.z) * (ambient.coat * sees)
@@ -97,7 +97,7 @@ impl SkyDiffuse {
 
 impl pipeline::Pass<Frame> for SkyDiffuse {
     fn name(&self) -> string = string::from("diffuse: sky")
-    fn runs(&self, frame: &Frame) -> bool = frame.picked(DIFFUSE, DIFFUSE_SKY)
+    fn runs(&self, frame: &Frame) -> bool = frame.settings.global_illumination == GlobalIllumination::Sky
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         self.held.materials = handle(&model.material_buffer)
@@ -112,21 +112,26 @@ impl pipeline::Pass<Frame> for SkyDiffuse {
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }
 
-/// Specular light from the sky as an environment: the cube looked up along each pixel's reflection, the sky it sees found
-/// the way `how` says (`SPECULAR_SKY`, `SPECULAR_SKY_NO_RAYS` or `SPECULAR_SKY_NO_PROBES`).
+/// How `sky_specular` finds how much of the sky a surface sees: by the occlusion alone, the world probes too, or the probes and rays
+/// to them (`Reflections::Sky` at `Quality::Low`, `Medium` and `High`).
+mod @const SKY_BY_OCCLUSION: u32 = 0
+mod @const SKY_BY_PROBES: u32 = 1
+mod @const SKY_BY_RAYS: u32 = 2
+
+/// Specular light from the sky as an environment: the cube looked up along each pixel's reflection, at `quality`.
 mod struct SkySpecular {
     kernel: wgpu::Kernel<Vec4>,
     held: Held,
-    how: usize,
+    quality: Quality,
 }
 
 impl SkySpecular {
-    mod fn new(gpu: &mut wgpu::Gpu, how: usize) -> SkySpecular = SkySpecular { kernel: wgpu::Kernel::empty(), held: Held { materials: gpu.buffer(1) }, how };
+    mod fn new(gpu: &mut wgpu::Gpu, quality: Quality) -> SkySpecular = SkySpecular { kernel: wgpu::Kernel::empty(), held: Held { materials: gpu.buffer(1) }, quality };
 }
 
 impl pipeline::Pass<Frame> for SkySpecular {
-    fn name(&self) -> string = if self.how == SPECULAR_SKY_NO_RAYS { string::from("specular: sky, no rays") } else if self.how == SPECULAR_SKY_NO_PROBES { string::from("specular: sky, no probes") } else { string::from("specular: sky") }
-    fn runs(&self, frame: &Frame) -> bool = frame.picked(SPECULAR, self.how)
+    fn name(&self) -> string = if self.quality == Quality::Medium { string::from("reflections: sky, medium") } else if self.quality == Quality::Low { string::from("reflections: sky, low") } else { string::from("reflections: sky, high") }
+    fn runs(&self, frame: &Frame) -> bool = frame.settings.reflections == Reflections::Sky && frame.settings.reflections_quality == self.quality
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         self.held.materials = handle(&model.material_buffer)
@@ -141,7 +146,7 @@ impl pipeline::Pass<Frame> for SkySpecular {
         let eye = frame.camera.eye
         let scale = frame.ambient
         let sky = frame.sky
-        let how = self.how as u32
+        let how = if self.quality == Quality::Low { SKY_BY_OCCLUSION } else if self.quality == Quality::Medium { SKY_BY_PROBES } else { SKY_BY_RAYS }
         self.kernel.fill(gpu, &mut frame.specular, (p) => sky_specular(surfaces.get(p), occlusion.get(p), &held.materials, eye, scale, &sky, grid, &rays.scene, &*irradiance, &*depth, lift, how))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)

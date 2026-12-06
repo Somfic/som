@@ -183,7 +183,7 @@ impl ForwardDirect {
 
 impl pipeline::Pass<Frame> for ForwardDirect {
     fn name(&self) -> string = string::from("direct: forward")
-    fn runs(&self, frame: &Frame) -> bool = frame.picked(DIRECT, DIRECT_FORWARD)
+    fn runs(&self, frame: &Frame) -> bool = frame.settings.direct_lighting == DirectLighting::Forward
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         // The size of what it lights, which `Prepare` made a pixel a point.
         let (width, height) = (frame.direct.width as i32, frame.direct.height as i32)
@@ -241,7 +241,7 @@ impl DeferredDirect {
 
 impl pipeline::Pass<Frame> for DeferredDirect {
     fn name(&self) -> string = string::from("direct: deferred")
-    fn runs(&self, frame: &Frame) -> bool = frame.picked(DIRECT, DIRECT_DEFERRED)
+    fn runs(&self, frame: &Frame) -> bool = frame.settings.direct_lighting == DirectLighting::Deferred
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         self.held.materials = handle(&model.material_buffer)

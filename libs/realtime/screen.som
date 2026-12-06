@@ -413,7 +413,7 @@ impl ScreenProbes {
 
 impl pipeline::Pass<Frame> for ScreenProbes {
     fn name(&self) -> string = string::from("diffuse: screen probes")
-    fn runs(&self, frame: &Frame) -> bool = frame.picked(DIFFUSE, DIFFUSE_SCREEN)
+    fn runs(&self, frame: &Frame) -> bool = frame.settings.global_illumination == GlobalIllumination::ScreenProbes
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         frame.ready_to_trace(gpu)

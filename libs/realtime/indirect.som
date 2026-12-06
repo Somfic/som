@@ -14,7 +14,7 @@ impl NoDiffuse {
 
 impl pipeline::Pass<Frame> for NoDiffuse {
     fn name(&self) -> string = string::from("diffuse: none")
-    fn runs(&self, frame: &Frame) -> bool = frame.picked(DIFFUSE, DIFFUSE_NONE)
+    fn runs(&self, frame: &Frame) -> bool = frame.settings.global_illumination == GlobalIllumination::Off
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         self.kernel.fill(gpu, &mut frame.diffuse, (p) => vec4(0.0, 0.0, 0.0, 0.0))
     }
@@ -32,7 +32,7 @@ impl NoSpecular {
 
 impl pipeline::Pass<Frame> for NoSpecular {
     fn name(&self) -> string = string::from("specular: none")
-    fn runs(&self, frame: &Frame) -> bool = frame.picked(SPECULAR, SPECULAR_NONE)
+    fn runs(&self, frame: &Frame) -> bool = frame.settings.reflections == Reflections::Off
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         self.kernel.fill(gpu, &mut frame.specular, (p) => vec4(0.0, 0.0, 0.0, 0.0))
     }
