@@ -49,7 +49,7 @@ Ray-traced reflections, AO and GI have none. A split that fits: rays a pixel (or
 cutoff for what is traced (`REFLECT_ROUGHEST`), and tracing at half the size. They would use the same paired
 row as GTAO and the sky reflections.
 
-## 5. Glass: ray traced (done)
+## 5. Glass: ray traced (done, with dispersion as its quality: none, red-green-blue, six colours)
 
 Next to screen space and off: refraction by rays, which sees what screen space can't (what is off screen or
 behind other glass). It matches the other ray-traced techniques.

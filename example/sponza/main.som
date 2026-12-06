@@ -379,13 +379,14 @@ struct Dev {
     gtao: realtime::Gtao,
     sky_quality: realtime::Quality,
     shadow_quality: realtime::Quality,
+    glass_quality: realtime::Quality,
     /// The box filling the viewport panel, whose rectangle in the last layout is where the
     /// picture's drawn: 0 before the first layout, or while the panel isn't showing.
     viewport: u32,
 }
 
 impl Dev {
-    fn new() -> Dev = Dev { shown: true, inspector: true, profiler: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 0.8, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, viewport: 0 }
+    fn new() -> Dev = Dev { shown: true, inspector: true, profiler: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 0.8, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, glass_quality: realtime::Quality::Medium, viewport: 0 }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
@@ -456,7 +457,7 @@ fn anti_aliasing_of(n: i32) -> realtime::AntiAliasing = if n == 1 { realtime::An
 fn off_last_place(n: i32) -> i32 = if n == 2 { 1 } else if n == 1 { 2 } else { 0 }
 fn off_last_number(place: i32) -> i32 = if place == 1 { 2 } else if place == 2 { 1 } else { 0 }
 fn render_scale_of(n: i32) -> realtime::RenderScale = if n == 1 { realtime::RenderScale::ThreeQuarters } else if n == 2 { realtime::RenderScale::Half } else { realtime::RenderScale::Full }
-fn glass_of(n: i32) -> realtime::Glass = if n == 1 { realtime::Glass::Off } else if n == 2 { realtime::Glass::RayTraced } else { realtime::Glass::ScreenSpace }
+fn glass_of(n: i32, quality: realtime::Quality) -> realtime::Glass = if n == 1 { realtime::Glass::Off } else if n == 2 { realtime::Glass::RayTraced(quality) } else { realtime::Glass::ScreenSpace }
 fn quality_of(n: i32) -> realtime::Quality = if n == 1 { realtime::Quality::Medium } else if n == 2 { realtime::Quality::High } else { realtime::Quality::Low }
 
 /// The number in the environment variable `name`, or -1 where it isn't one.
@@ -780,7 +781,12 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
         let scale_names: [cstr; 3] = ["100%", "75%", "50%"]
         s.render_scale = render_scale_of(choose(ctx, "Resolution", &scale_names, s.render_scale as i32))
         let glass_names: [cstr; 3] = ["Screen space", "Ray traced", "Off"]
-        s.glass = glass_of(off_last_number(choose(ctx, "Glass", &glass_names, off_last_place(s.glass as i32))))
+        match s.glass { realtime::Glass::RayTraced(q) => { dev.glass_quality = q }, _ => {} }
+        let mut glass_quality = dev.glass_quality as i32
+        let glass_picked = s.glass as i32
+        let glass = off_last_number(choose_with(ctx, "Glass", &glass_names, off_last_place(glass_picked), &qualities, &mut glass_quality, glass_picked == 2))
+        dev.glass_quality = quality_of(glass_quality)
+        s.glass = glass_of(glass, dev.glass_quality)
         rt.settings = s
 
         let mut ambient = rt.ambient
@@ -958,7 +964,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS` (`3` screen space), `SOM_REFLECTIONS_QUALITY`, `SOM_SHADOWS` (`1` rays, `2` off), `SOM_SHADOWS_QUALITY`, `SOM_DIRECT`, `SOM_AA` (`2` is FXAA), `SOM_SCALE` (`1` three quarters, `2` half) and `SOM_GLASS` (`1` is off, `2` rays) set the graphics settings, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS` (`3` screen space), `SOM_REFLECTIONS_QUALITY`, `SOM_SHADOWS` (`1` rays, `2` off), `SOM_SHADOWS_QUALITY`, `SOM_DIRECT`, `SOM_AA` (`2` is FXAA), `SOM_SCALE` (`1` three quarters, `2` half) and `SOM_GLASS` (`1` is off, `2` rays) and `SOM_GLASS_QUALITY` (`0` no dispersion, `1` red, green and blue, `2` six colours) set the graphics settings, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
@@ -1044,7 +1050,8 @@ fn main() {
     let scale = env_number("SOM_SCALE")
     if scale >= 0 { settings.render_scale = render_scale_of(scale) }
     let glass = env_number("SOM_GLASS")
-    if glass >= 0 { settings.glass = glass_of(glass) }
+    let glass_quality = env_number("SOM_GLASS_QUALITY")
+    if glass >= 0 { settings.glass = glass_of(glass, if glass_quality >= 0 { quality_of(glass_quality) } else { realtime::Quality::Medium }) }
     rt_frame.settings = settings
     let view_text: string? = io::get_env("SOM_VIEW")
     if view_text {

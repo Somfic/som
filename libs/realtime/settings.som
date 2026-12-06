@@ -72,9 +72,10 @@ impl RenderScale {
 
 /// What shows through the model's glass, the materials that let light through: drawn over the picture, showing what is behind
 /// it (`transmission.som`) in a straight line, from the picture; the same with the way the glass bends light, found by rays, which also see what is
-/// off the screen and behind other glass; or not drawn at all, so the picture is what is behind it.
-@Eq
-pub enum Glass { ScreenSpace = 0, Off = 1, RayTraced = 2 }
+/// off the screen and behind other glass, and with a `Quality` how much it does of dispersion, the glass bending each colour differently (a
+/// `Material`'s `dispersion`): `Low` none, `Medium` rays of red, green and blue, `High` six colours; or not drawn at all, so the picture is what
+/// is behind it.
+pub enum Glass { ScreenSpace = 0, Off = 1, RayTraced(Quality) = 2 }
 
 /// How much a technique that comes in more than one cost spends: what each means is the technique's to say.
 @Eq

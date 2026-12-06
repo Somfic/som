@@ -273,7 +273,7 @@ impl Frame {
     mod fn shadow_mode(&self) -> u32 = settings_mode(self.settings)
 
     /// Whether the glass is drawn: it's shaded as it's drawn, which can't trace, so it looks the shadow maps up.
-    mod fn draws_glass(&self) -> bool = self.settings.glass != Glass::Off && self.model.at(0).glass.len > 0
+    mod fn draws_glass(&self) -> bool = self.settings.glass as i32 != 1 && self.model.at(0).glass.len > 0
 
     /// Whether the shadow maps are drawn: when they're the shadows, and when the glass needs them though the shadows are rays.
     mod fn draws_shadow_maps(&self) -> bool {

@@ -62,25 +62,32 @@ mod fn image_handle<T>(image: &gpu::Image<T>) -> gpu::Image<T> = gpu::Image { id
 /// How many glass surfaces a ray is followed through by hand: a hollow bottle is four, one surface in and one out of each wall.
 @const GLASS_SURFACES: i32 = 6
 
-/// The light that comes to the eye through the glass at pixel `p`, as the glass bends it: a ray from the eye, bent by the `ior` at each glass surface
-/// it meets, in at a solid's (a wall, a bottle) and out at the next, straight on through a thin one's (a window), and the light along it where
-/// it goes: what the picture shows there if it's on the screen, else what the ray finds (`pathtracer::arriving`: off the screen, the sky). The
-/// picture is `here` where there is no glass.
-fn refracted_behind(p: Vec2i, picture: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &pathtracer::Looks, sky: &scene::Sky, camera: gpu::Camera, lift: f32, counter: u32) -> Vec4 {
-    let here = picture.get(p)
-    let across = picture.width as f32
-    let down = picture.height as f32
-    let eye = camera.eye
-    let mut way = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
+/// Where a ray from the eye through glass ends up, and whether it met any.
+struct GlassPath {
+    origin: Vec3,
+    way: Vec3,
+    glass: bool,
+    /// How much the first glass it met spreads its `ior` over the colours (`pbr::Params::dispersion`).
+    dispersion: f32,
+}
+
+/// The ray from the eye along `way`, followed through the glass it meets: bent by the `ior` at each surface, in at a solid's (a wall, a bottle) and out
+/// at the next, straight on through a thin one's (a window), and where it ends up. `spread` is where in the colours it is, from -1 (red) to 1 (blue):
+/// the glass's `ior` is moved that far by its dispersion, as `pbr::Brdf::ior_of` has it.
+fn follow_glass(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, looks: &pathtracer::Looks, eye: Vec3, direction: Vec3, spread: f32, lift: f32) -> GlassPath {
+    let mut way = direction
     let mut origin = eye
     let mut inside = false
     let mut glass = false
+    let mut dispersion = 0.0
     for _ in 0..GLASS_SURFACES {
         let hit = scene.trace(ray::Ray::new(origin, way)) else break
         let met = materials.clamped(hit.tag as usize)
         if met.params.transmission <= 0.0 { break }
+        if !glass { dispersion = met.params.dispersion }
         glass = true
-        let ior = met.params.ior.max(1.0)
+        let base = met.params.ior.max(1.0)
+        let ior = base + spread * (base - 1.0) * 0.025 * met.params.dispersion
         // The way the surface faces, smoothly between its corners, as the triangle's own turns a round glass into facets; against the ray, as `refract` has it.
         let corners = looks.normals.clamped((met.first + hit.triangle) as usize)
         let mut normal = hit.blend(corners.a, corners.b, corners.c).normalized
@@ -113,10 +120,15 @@ fn refracted_behind(p: Vec2i, picture: &gpu::Image<Vec4>, surfaces: &gpu::Image<
         }
         origin = at + way * nudge
     }
-    // Nothing was glass: this pixel isn't behind any.
-    if !glass { return here }
-    let mut rng = Random::new(p.x as u32, p.y as u32, counter + 8001)
-    let arrival = pathtracer::arriving(scene, materials, lamps, looks, origin, way, sky, sky.sun, lift, 3, false, &mut rng)
+    GlassPath { origin, way, glass, dispersion }
+}
+
+/// The light along the end of a path (`follow_glass`): what the picture shows where it goes if that's on the screen, else what the ray finds
+/// (`pathtracer::arriving`: off the screen, the sky).
+fn glass_light(path: GlassPath, picture: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &pathtracer::Looks, sky: &scene::Sky, camera: gpu::Camera, lift: f32, rng: &mut Random) -> Vec3 {
+    let across = picture.width as f32
+    let down = picture.height as f32
+    let arrival = pathtracer::arriving(scene, materials, lamps, looks, path.origin, path.way, sky, sky.sun, lift, 3, false, rng)
     if arrival.hit {
         let q = camera.project(arrival.point, across, down)
         if q.z > 0.0 && q.x >= 0.0 && q.y >= 0.0 && q.x < across && q.y < down {
@@ -124,12 +136,53 @@ fn refracted_behind(p: Vec2i, picture: &gpu::Image<Vec4>, surfaces: &gpu::Image<
             let s = surfaces.get(at)
             if s.part != 0 && (s.position - arrival.point).length < q.z * 0.02 + lift * 10.0 {
                 let shown = picture.get(at)
-                return vec4(shown.x, shown.y, shown.z, 1.0)
+                return vec3(shown.x, shown.y, shown.z)
             }
         }
     }
     let light = arrival.light
-    vec4(light.r, light.g, light.b, 1.0)
+    vec3(light.r, light.g, light.b)
+}
+
+/// How much of red, green and blue a colour `spread` of the way from red (-1) to blue (1) is: each is 1 at its own place and falls away to nothing a
+/// step (1) either side, so that three spread evenly are the colours themselves.
+mod fn colour_of_spread(spread: f32) -> Vec3 = vec3((1.0 - (spread + 1.0).abs()).max(0.0), (1.0 - spread.abs()).max(0.0), (1.0 - (spread - 1.0).abs()).max(0.0));
+
+/// How many colours the glass's rays are of: one without dispersion, else as many as `Quality` says.
+mod fn dispersion_samples(glass: Glass) -> i32 {
+    match glass {
+        Glass::RayTraced(quality) => if quality == Quality::Low { 1 } else if quality == Quality::Medium { 3 } else { 6 },
+        _ => 1,
+    }
+}
+
+/// The light that comes to the eye through the glass at pixel `p`, as the glass bends it (`follow_glass`), and the light along it where it goes
+/// (`glass_light`). A glass with a dispersion bends each colour differently, so with `samples` of 3 or more the light is the sum of that many rays,
+/// each its own colour's share, which shows as colour fringes at the edges; else one ray. The picture is `here` where there is no glass.
+fn refracted_behind(p: Vec2i, picture: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &pathtracer::Looks, sky: &scene::Sky, camera: gpu::Camera, lift: f32, counter: u32, samples: i32) -> Vec4 {
+    let here = picture.get(p)
+    let direction = camera.pixel_direction(p.x as f32, p.y as f32, picture.width as f32, picture.height as f32)
+    let middle = follow_glass(scene, materials, looks, camera.eye, direction, 0.0, lift)
+    // Nothing was glass: this pixel isn't behind any.
+    if !middle.glass { return here }
+    let mut rng = Random::new(p.x as u32, p.y as u32, counter + 8001)
+    if samples < 3 || middle.dispersion <= 0.0 {
+        let light = glass_light(middle, picture, surfaces, scene, materials, lamps, looks, sky, camera, lift, &mut rng)
+        return vec4(light.x, light.y, light.z, 1.0)
+    }
+    // What each colour's rays add up to, divided by what they weigh, so that a glass with no dispersion would give the light it does.
+    let last = (samples - 1) as f32
+    let mut weights = vec3(0.0, 0.0, 0.0)
+    for i in 0..samples { weights = weights + colour_of_spread(-1.0 + 2.0 * i as f32 / last) }
+    let mut total = vec3(0.0, 0.0, 0.0)
+    for i in 0..samples {
+        let spread = -1.0 + 2.0 * i as f32 / last
+        let path = follow_glass(scene, materials, looks, camera.eye, direction, spread, lift)
+        let light = glass_light(path, picture, surfaces, scene, materials, lamps, looks, sky, camera, lift, &mut rng)
+        let share = colour_of_spread(spread)
+        total = total + vec3(light.x * share.x / weights.x, light.y * share.y / weights.y, light.z * share.z / weights.z)
+    }
+    vec4(total.x, total.y, total.z, 1.0)
 }
 
 /// Draws the model's glass into a target with 4 samples a pixel, lit and showing the picture through it, and lays that over the
@@ -165,7 +218,8 @@ impl pipeline::Pass<Frame> for Transmission {
             self.target = gpu.target(width, height, 4, true)
         }
         let model = frame.model.at(0)
-        let traced = frame.settings.glass == Glass::RayTraced
+        let traced = frame.settings.glass as i32 == 2
+        let samples = dispersion_samples(frame.settings.glass)
         if traced {
             frame.ready_to_trace(gpu)
             gpu.fit_points(&mut self.refracted)
@@ -176,7 +230,7 @@ impl pipeline::Pass<Frame> for Transmission {
             let camera = frame.camera
             let lift = (model.high - model.low).length * 0.00001
             let counter = frame.counter
-            self.refract.fill(gpu, &mut self.refracted, (p) => refracted_behind(p, &*picture, &*surfaces, &rays.scene, &rays.materials, &rays.lamps, &rays.looks, &sky, camera, lift, counter))
+            self.refract.fill(gpu, &mut self.refracted, (p) => refracted_behind(p, &*picture, &*surfaces, &rays.scene, &rays.materials, &rays.lamps, &rays.looks, &sky, camera, lift, counter, samples))
         }
         let seen = gbuffer::View { camera: frame.camera, aspect: width as f32 / height as f32, jitter: jitter_in_clip(frame.jitter, width as f32, height as f32) }
         self.time.begin(gpu)

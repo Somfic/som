@@ -291,3 +291,17 @@ fn a_smaller_render_scale_is_a_smaller_share_of_the_window() {
     assert(RenderScale::Full.share() == 1.0, "full is {RenderScale::Full.share()}")
     assert(RenderScale::ThreeQuarters.share() == 0.75 && RenderScale::Half.share() == 0.5, "the shares are {RenderScale::ThreeQuarters.share()} and {RenderScale::Half.share()}")
 }
+
+@test
+fn a_higher_glass_quality_traces_more_colours_and_they_weigh_one_in_all() {
+    assert(dispersion_samples(Glass::ScreenSpace) == 1 && dispersion_samples(Glass::RayTraced(Quality::Low)) == 1, "no dispersion is one ray")
+    assert(dispersion_samples(Glass::RayTraced(Quality::Medium)) == 3 && dispersion_samples(Glass::RayTraced(Quality::High)) == 6, "red, green and blue, then six")
+    for samples in 3..7 {
+        let last = (samples - 1) as f32
+        let mut total = vec3(0.0, 0.0, 0.0)
+        for i in 0..samples { total = total + colour_of_spread(-1.0 + 2.0 * i as f32 / last) }
+        assert(total.x > 0.0 && total.y > 0.0 && total.z > 0.0, "{samples} colours leave one of red, green and blue out")
+    }
+    let green = colour_of_spread(0.0)
+    assert(near(green.x, 0.0) && near(green.y, 1.0) && near(green.z, 0.0), "the middle isn't green: {green.x} {green.y} {green.z}")
+}
