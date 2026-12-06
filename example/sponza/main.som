@@ -258,6 +258,8 @@ struct Controls {
     haze: f32,
     /// How much more than it is the light of the sun and the lamps in the air is (`scene::Fog::shafts`).
     shafts: f32,
+    /// How much the air is broken up into clouds (`scene::Fog::breakup`): the real-time renderer's grid shows it, the paths don't.
+    breakup: f32,
     times: [f32; TIMES],
 }
 
@@ -780,6 +782,14 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
         stronger.format = "%.1f"
         stronger.tooltip = "how much more than it is the light of the sun and the lamps is scattered in the air: shafts and haloes show in thinner air (1 is as it is)"
         if cui_prop_float_ex(ctx, "Shafts", &mut shafts, &stronger) { controls.shafts = shafts.clamp(0.0, 100.0) }
+        let mut breakup = controls.breakup
+        let mut clouds: CuiPropOpts = zeroed()
+        clouds.min = 0.0
+        clouds.max = 1.0
+        clouds.step = 0.01
+        clouds.format = "%.2f"
+        clouds.tooltip = "how much the air is broken up into drifting clouds of thicker and thinner, which the real-time froxel air shows (0 is the same all through, 1 from nothing to twice as thick; the thickness on average is the same)"
+        if cui_prop_float_ex(ctx, "Breakup", &mut breakup, &clouds) { controls.breakup = breakup.clamp(0.0, 1.0) }
     }
 
     // The real-time renderer's graphics settings, as a game's menu has them: a technique for each part of the picture, and
@@ -1087,7 +1097,7 @@ fn main() {
     // What each frame's passes share. The scenes loaded are kept in it, as many as have been
     // asked for, each at a place among them (`places`: -1 for one that hasn't been loaded).
     let mut frame = pathtracer::Frame::new(&mut gpu, model, first.camera, first.sun, first.bias)
-    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, sky_kind: scene::ATMOSPHERE, hour: 12.0, haze: 0.15, shafts: 2.5, times: [0.0; TIMES] }
+    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, sky_kind: scene::ATMOSPHERE, hour: 12.0, haze: 0.15, shafts: 2.5, breakup: 0.5, times: [0.0; TIMES] }
     let mut places: List<i32> = List::empty()
     for _ in 0..all.len { places.push(-1) }
     place(&mut places, 0, 0)
@@ -1122,7 +1132,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS` (`3` screen space), `SOM_REFLECTIONS_QUALITY`, `SOM_SHADOWS` (`1` rays, `2` off), `SOM_SHADOWS_QUALITY`, `SOM_VOLUMETRICS` (`1` fog, `2` froxel) and `SOM_VOLUMETRICS_QUALITY`, `SOM_DIRECT`, `SOM_AA` (`2` is FXAA), `SOM_SCALE` (`1` three quarters, `2` half) and `SOM_GLASS` (`1` is off, `2` rays) and `SOM_GLASS_QUALITY` (`0` no dispersion, `1` red, green and blue, `2` six colours) set the graphics settings, `SOM_HAZE` (hundredths: the air takes that much light across the scene), `SOM_SHAFTS` (hundredths: how much more the sun's and the lamps' light in it is), and `SOM_TEXTURES=0` keeps the pictures plain, not compressed, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS` (`3` screen space), `SOM_REFLECTIONS_QUALITY`, `SOM_SHADOWS` (`1` rays, `2` off), `SOM_SHADOWS_QUALITY`, `SOM_VOLUMETRICS` (`1` fog, `2` froxel) and `SOM_VOLUMETRICS_QUALITY`, `SOM_DIRECT`, `SOM_AA` (`2` is FXAA), `SOM_SCALE` (`1` three quarters, `2` half) and `SOM_GLASS` (`1` is off, `2` rays) and `SOM_GLASS_QUALITY` (`0` no dispersion, `1` red, green and blue, `2` six colours) set the graphics settings, `SOM_HAZE` (hundredths: the air takes that much light across the scene), `SOM_SHAFTS` (hundredths: how much more the sun's and the lamps' light in it is), `SOM_BREAKUP` (hundredths: how much the air breaks up into clouds), and `SOM_TEXTURES=0` keeps the pictures plain, not compressed, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
@@ -1193,6 +1203,12 @@ fn main() {
     if shafts_text {
         let n: i32? = i32::parse(shafts_text)
         if n { controls.shafts = (n as f32 * 0.01).max(0.0) }
+    }
+    // `SOM_BREAKUP=100`: the air breaks up into clouds as much as it can (in hundredths).
+    let breakup_text: string? = io::get_env("SOM_BREAKUP")
+    if breakup_text {
+        let n: i32? = i32::parse(breakup_text)
+        if n { controls.breakup = (n as f32 * 0.01).clamp(0.0, 1.0) }
     }
     // The graphics settings, each by its enum's number (`realtime::GraphicsSettings`).
     let mut settings = rt_frame.settings
@@ -1415,6 +1431,7 @@ fn main() {
         }
         let mut air = scene::Fog::haze(controls.haze, foggy.low, foggy.high)
         air.shafts = controls.shafts
+        air.breakup = controls.breakup
         sky_maker.set_fog(air)
         let sky = sky_maker.sky()
         frame.sky = sky
