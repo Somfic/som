@@ -199,6 +199,31 @@ fn scenes() -> List<Scene> {
         own_lights: false,
         speed: 6.0,
     })
+    // Beeple's Zero-Day, from NVIDIA's ORCA archive (CC BY 4.0), converted from FBX and DDS by
+    // `crates/tools/zeroday` (`download.sh zeroday`): a hall 77 metres long, lit by the glow of its
+    // emissive surfaces. The camera is the film's, at the far end looking down the hall.
+    all.push(Scene {
+        name: string::from("zero-day: measure one"),
+        group: string::from("Levels"),
+        file: string::from("zeroday/one/MEASURE_ONE.gltf"),
+        camera: gpu::Camera::looking(vec3(13.35, -0.36, 0.0), vec3(-20.0, 0.0, -0.8)).range(0.05, 200.0),
+        sun: vec3(0.6, 0.8, -0.1),
+        bias: 0.002,
+        glass: List::empty(),
+        own_lights: false,
+        speed: 6.0,
+    })
+    all.push(Scene {
+        name: string::from("zero-day: measure seven"),
+        group: string::from("Levels"),
+        file: string::from("zeroday/seven/MEASURE_SEVEN.gltf"),
+        camera: gpu::Camera::looking(vec3(13.35, -0.36, 0.0), vec3(-20.0, 0.0, -0.8)).range(0.05, 200.0),
+        sun: vec3(0.6, 0.8, -0.1),
+        bias: 0.002,
+        glass: List::empty(),
+        own_lights: false,
+        speed: 6.0,
+    })
     // What the glTF-Sample-Assets repository has to show what each PBR property does, a pair or a
     // row of things alike but for it. Which of them are drawn so far is the base colour, the normal
     // map, the cut-outs and the shape; the rest are in the files and not drawn yet.
