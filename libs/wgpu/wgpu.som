@@ -490,6 +490,8 @@ pub struct Gpu {
     /// `0`. Each `gpu::ray::Traced` uploaded is then built into them too, and shaders and
     /// kernels are compiled in their copy for such a GPU (`gpu::shader_with_ray_queries`).
     pub ray_queries: bool,
+    /// Whether pictures can be kept as blocks (`load_texture_blocks`, `texture_as`): the GPU reads BC1, BC3 and BC5 textures, and it isn't turned off, `SOM_TEXTURES=0`.
+    pub compressed: bool,
     /// What storage buffers are made for: an acceleration structure's build reads them too,
     /// where the GPU traces rays.
     storage: WGPUBufferUsage,
@@ -640,12 +642,37 @@ fn find_adapter(instance: WGPUInstanceImpl, surface: WGPUSurfaceImpl) -> WGPUAda
     found.value
 }
 
+/// What a picture is for, which sets how `texture_as` keeps it: not compressed, a picture of colours (BC1, or BC3 where some is clear), a normal map (BC5: red and
+/// green kept, the blue worked out), or a picture of numbers (BC1 as colours are).
+pub @const PICTURE_PLAIN: u32 = 0;
+pub @const PICTURE_COLOUR: u32 = 1;
+pub @const PICTURE_NORMAL: u32 = 2;
+pub @const PICTURE_DATA: u32 = 3;
+
+/// Whether any pixel of `bytes`, 4 to a pixel, is less than opaque.
+fn has_alpha(bytes: &[u8]) -> bool {
+    for i in 0..bytes.len / 4 {
+        if (bytes.get(4 * i + 3) else 255) < 255 { return true }
+    }
+    false
+}
+
+/// Whether pictures are to be compressed, unless `SOM_TEXTURES=0` says they aren't.
+fn compression_wanted() -> bool {
+    let asked: string? = io::get_env("SOM_TEXTURES");
+    if asked { asked != "0" } else { true }
+}
+
 /// `adapter` opened, mistakes in how it's used said when wgpu finds them; timing the GPU's
 /// work, where it can.
 fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl) -> WGPUDeviceImpl {
-    let mut features: Array<WGPUFeatureName, 3> = Array::empty();
+    let mut features: Array<WGPUFeatureName, 4> = Array::empty();
     if wgpu_adapter_has_feature(adapter, WGPUFeatureName::TimestampQuery) != 0 {
         features.push(WGPUFeatureName::TimestampQuery);
+    }
+    // Pictures kept as blocks of 4 by 4 pixels (`image::encode`), where the GPU reads them: a quarter to an eighth of the memory. `SOM_TEXTURES=0` for plain ones.
+    if wgpu_adapter_has_feature(adapter, WGPUFeatureName::TextureCompressionBC) != 0 && compression_wanted() {
+        features.push(WGPUFeatureName::TextureCompressionBC);
     }
     let spans = SPAN_FEATURE as WGPUFeatureName;
     if wgpu_adapter_has_feature(adapter, spans) != 0 {
@@ -916,6 +943,7 @@ impl Gpu {
             shaders: List::empty(),
             profile: zeroed(),
             ray_queries: wgpu_device_has_feature(device, RAY_QUERY_FEATURE as WGPUFeatureName) != 0,
+            compressed: wgpu_device_has_feature(device, WGPUFeatureName::TextureCompressionBC) != 0,
             storage: STORAGE,
             accelerated: List::empty(),
         }.with_rays().profiled()
@@ -1564,8 +1592,70 @@ impl Gpu {
         let at = self.loaded;
         self.textures[at] = texture;
         self.views[at] = wgpu_texture_create_view(texture, &WHOLE_TEXTURE);
+        self.texture_owner[at] = self.owner;
+        self.texture_freed[at] = false;
         self.loaded = at + 1;
         gpu::Texture { id: self.loaded as u32, width, height }
+    }
+
+    /// `blocks` (`image::encode`) as a texture, each level written as it is: the picture a quarter to an eighth of the memory, read by `sample` and `sample_smooth` as any is.
+    /// Only where `compressed`.
+    pub fn load_texture_blocks(&mut self, blocks: &image::Blocks) -> gpu::Texture {
+        if self.loaded >= MAX_LOADED {
+            @fail("too many textures");
+        }
+        let format = if blocks.format == image::BC5 { WGPUTextureFormat::BC5RGUnorm } else if blocks.format == image::BC3 { WGPUTextureFormat::BC3RGBAUnorm } else { WGPUTextureFormat::BC1RGBAUnorm };
+        let size = WGPUExtent3D { width: blocks.width as u32, height: blocks.height as u32, depth_or_array_layers: 1 };
+        let d = WGPUTextureDescriptor {
+            usage: WGPUTextureUsage::TextureBinding | WGPUTextureUsage::CopyDst,
+            dimension: WGPUTextureDimension::_2D,
+            size,
+            format,
+            mip_level_count: blocks.levels.len as u32,
+            ..WGPUTextureDescriptor::INIT
+        };
+        let texture = wgpu_device_create_texture(self.device, &d);
+        // After what's recorded is sent: the texture written then.
+        self.send();
+        let each = image::block_bytes(blocks.format);
+        let mut across = blocks.width;
+        let mut down = blocks.height;
+        let mut held: u64 = 0;
+        for l in 0..blocks.levels.len {
+            let level = blocks.levels.get(l) else continue;
+            let bw = (across + 3) / 4;
+            let bh = (down + 3) / 4;
+            // A level smaller than a block is copied as the whole block it takes room as.
+            let extent = WGPUExtent3D { width: (bw * 4) as u32, height: (bh * 4) as u32, depth_or_array_layers: 1 };
+            let to = WGPUTexelCopyTextureInfo { texture, mip_level: l as u32, aspect: WGPUTextureAspect::All, ..WGPUTexelCopyTextureInfo::INIT };
+            let layout = WGPUTexelCopyBufferLayout { bytes_per_row: (bw as usize * each) as u32, rows_per_image: bh as u32, ..WGPUTexelCopyBufferLayout::INIT };
+            wgpu_queue_write_texture(self.queue, &to, level.as_slice() as *, level.len, &layout, &extent);
+            @if PROFILING { som::profile::sent("textures", level.len); }
+            held += level.len as u64;
+            across = (across / 2).max(1);
+            down = (down / 2).max(1);
+        }
+        self.hold(MEMORY_TEXTURES, held);
+        let at = self.loaded;
+        self.textures[at] = texture;
+        self.views[at] = wgpu_texture_create_view(texture, &WHOLE_TEXTURE);
+        self.texture_owner[at] = self.owner;
+        self.texture_freed[at] = false;
+        self.loaded = at + 1;
+        gpu::Texture { id: self.loaded as u32, width: blocks.width, height: blocks.height }
+    }
+
+    /// `image` as a texture to sample, as `texture_of` makes one, but as blocks where it can be, as `kind` says: `PICTURE_COLOUR` and `PICTURE_DATA` as BC1 (BC3 if some of it
+    /// is clear), `PICTURE_NORMAL` as BC5, which keeps red and green, a shader working out the blue. Not `PICTURE_PLAIN`, a picture too small or not a
+    /// whole number of blocks across and down, or a GPU that can't (`compressed`).
+    pub fn texture_as(&mut self, image: &image::Image, kind: u32) -> gpu::Texture {
+        if kind != PICTURE_PLAIN && self.compressed && image.width % 4 == 0 && image.height % 4 == 0 && image.width >= 8 && image.height >= 8 {
+            let bytes = image.bytes();
+            let format = if kind == PICTURE_NORMAL { image::BC5 } else if has_alpha(bytes) { image::BC3 } else { image::BC1 };
+            let blocks = image::encode_cached(bytes, image.width, image.height, format, ".build/textures");
+            return self.load_texture_blocks(&blocks);
+        }
+        self.texture_of(image)
     }
 
     /// A depth map `width` by `height` of `layers` layers (at least 1), cleared to 1, the farthest:
@@ -1938,9 +2028,18 @@ impl Gpu {
 
     /// `texture_file`, and the picture's average colour too, in linear light: for what a
     /// surface keeps of the light that reaches it, where its picture can't be looked up.
-    pub fn load_picture(&mut self, path: string) -> LoadedPicture? {
+    pub fn load_picture(&mut self, path: string) -> LoadedPicture? = self.load_picture_as(path, PICTURE_PLAIN);
+
+    /// `load_picture`, as blocks where it can be (`texture_as`).
+    pub fn load_picture_as(&mut self, path: string, kind: u32) -> LoadedPicture? {
         let picture = image::Image::load(path) else return none;
-        self.picture_of(&picture)
+        self.picture_as(&picture, kind)
+    }
+
+    /// `texture_file`, as blocks where it can be (`texture_as`).
+    pub fn texture_file_as(&mut self, path: string, kind: u32) -> gpu::Texture? {
+        let picture = self.load_picture_as(path, kind) else return none;
+        picture.texture
     }
 
     /// `image` as a texture to sample, with its mipmap levels, as `texture_file` makes one of a
@@ -1950,7 +2049,10 @@ impl Gpu {
     }
 
     /// `load_picture`, of `picture` already decoded.
-    pub fn picture_of(&mut self, picture: &image::Image) -> LoadedPicture {
+    pub fn picture_of(&mut self, picture: &image::Image) -> LoadedPicture = self.picture_as(picture, PICTURE_PLAIN);
+
+    /// `picture_of`, as blocks where it can be (`texture_as`).
+    pub fn picture_as(&mut self, picture: &image::Image, kind: u32) -> LoadedPicture {
         // The squares of the channels' bytes, added up: near enough what their light adds up to.
         let mut red: u64 = 0;
         let mut green: u64 = 0;
@@ -1966,7 +2068,7 @@ impl Gpu {
         }
         let scale = (picture.width as f32 * picture.height as f32).max(1.0) * 65025.0;
         let average = linear(red as f32 / scale, green as f32 / scale, blue as f32 / scale);
-        let texture = self.texture_of(picture);
+        let texture = self.texture_as(picture, kind);
         LoadedPicture { texture, average }
     }
 

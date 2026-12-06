@@ -580,7 +580,7 @@ fn read_obj(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>, List
         let mut texture = white
         let mut average = linear(1.0, 1.0, 1.0)
         if material.diffuse_map != "" {
-            let picture = gpu.load_picture(folder + material.diffuse_map)
+            let picture = gpu.load_picture_as(folder + material.diffuse_map, wgpu::PICTURE_COLOUR)
             if picture {
                 texture = picture.texture
                 average = picture.average
@@ -595,12 +595,12 @@ fn read_obj(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>, List
         // Bumps: a normal map if it has one, else heights; one that can't be read isn't there.
         let mut relief = Relief { texture: white, texel: vec2(0.0, 0.0), strength: 0.0, kind: 0.0 }
         if material.normal_map != "" {
-            let loaded = gpu.texture_file(folder + material.normal_map) else white
+            let loaded = gpu.texture_file_as(folder + material.normal_map, wgpu::PICTURE_NORMAL) else white
             if loaded.id != white.id {
                 relief = Relief { texture: loaded, texel: vec2(1.0 / loaded.width as f32, 1.0 / loaded.height as f32), strength: material.bump_scale, kind: 2.0 }
             }
         } else if material.bump_map != "" {
-            let loaded = gpu.texture_file(folder + material.bump_map) else white
+            let loaded = gpu.texture_file_as(folder + material.bump_map, wgpu::PICTURE_DATA) else white
             if loaded.id != white.id {
                 relief = Relief { texture: loaded, texel: vec2(1.0 / loaded.width as f32, 1.0 / loaded.height as f32), strength: BUMP * material.bump_scale, kind: 1.0 }
             }
@@ -643,7 +643,7 @@ impl Copy for Kept {}
 
 /// Texture `texture` of the file as a picture on the GPU, loaded the first time it's asked for;
 /// none if it has no image, or one that can't be read.
-fn kept_picture(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, kept: &mut List<Kept>, texture: usize) -> Kept? {
+fn kept_picture(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, kept: &mut List<Kept>, texture: usize, kind: u32) -> Kept? {
     let entry = doc.textures.get(texture) else return none
     let source = entry.source else return none
     for i in 0..kept.len {
@@ -651,7 +651,7 @@ fn kept_picture(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, kept: &mut List<Kept>, te
         if one.image == source { return *one }
     }
     let image = doc.image(source) else return none
-    let loaded = gpu.picture_of(&image)
+    let loaded = gpu.picture_as(&image, kind)
     let texel = vec2(1.0 / image.width as f32, 1.0 / image.height as f32)
     let made = Kept { image: source, texture: loaded.texture, texel, average: loaded.average, raw: raw_average(&image) }
     kept.push(made)
@@ -685,7 +685,7 @@ fn layer_place(reference: TextureRef?) -> Place {
 /// The texture of `reference`, if the material has one and its picture can be read, else `white`.
 fn layer_texture(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, kept: &mut List<Kept>, reference: TextureRef?, white: gpu::Texture) -> gpu::Texture {
     if !reference { return white }
-    let got = kept_picture(gpu, doc, kept, reference.index) else return white
+    let got = kept_picture(gpu, doc, kept, reference.index, wgpu::PICTURE_DATA) else return white
     got.texture
 }
 
@@ -766,7 +766,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>, Lis
         let mut coverage = 1.0
         let base = material.base_color_texture
         if base {
-            let got = kept_picture(gpu, &doc, &mut kept, base.index)
+            let got = kept_picture(gpu, &doc, &mut kept, base.index, wgpu::PICTURE_COLOUR)
             if got {
                 skin.diffuse = got.texture
                 skin.places.diffuse = place_of(base.transform, base.tex_coord)
@@ -783,7 +783,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>, Lis
         }
         let bumps = material.normal_texture
         if bumps {
-            let got = kept_picture(gpu, &doc, &mut kept, bumps.index)
+            let got = kept_picture(gpu, &doc, &mut kept, bumps.index, wgpu::PICTURE_NORMAL)
             if got {
                 skin.relief = Relief { texture: got.texture, texel: got.texel, strength: bumps.scale, kind: 2.0 }
                 skin.places.relief = place_of(bumps.transform, bumps.tex_coord)
@@ -797,7 +797,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>, Lis
         let mut rough_average = 1.0
         let numbers = material.metallic_roughness_texture
         if numbers {
-            let got = kept_picture(gpu, &doc, &mut kept, numbers.index)
+            let got = kept_picture(gpu, &doc, &mut kept, numbers.index, wgpu::PICTURE_DATA)
             if got {
                 skin.metal_rough = got.texture
                 skin.places.metal_rough = place_of(numbers.transform, numbers.tex_coord)
@@ -807,7 +807,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>, Lis
         }
         let occluding = material.occlusion_texture
         if occluding {
-            let got = kept_picture(gpu, &doc, &mut kept, occluding.index)
+            let got = kept_picture(gpu, &doc, &mut kept, occluding.index, wgpu::PICTURE_DATA)
             if got {
                 skin.occluded = got.texture
                 skin.places.occluded = place_of(occluding.transform, occluding.tex_coord)
@@ -818,7 +818,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>, Lis
         let mut glow_average = linear(1.0, 1.0, 1.0)
         let shining = material.emissive_texture
         if shining {
-            let got = kept_picture(gpu, &doc, &mut kept, shining.index)
+            let got = kept_picture(gpu, &doc, &mut kept, shining.index, wgpu::PICTURE_COLOUR)
             if got {
                 skin.glowing = got.texture
                 skin.places.glowing = place_of(shining.transform, shining.tex_coord)
@@ -887,7 +887,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>, Lis
             skin.aniso_rotation = stretched.rotation
             let reference = stretched.texture
             if reference {
-                let got = kept_picture(gpu, &doc, &mut kept, reference.index)
+                let got = kept_picture(gpu, &doc, &mut kept, reference.index, wgpu::PICTURE_DATA)
                 if got {
                     skin.layers.anisotropy = got.texture
                     skin.places.anisotropy = place_of(reference.transform, reference.tex_coord)

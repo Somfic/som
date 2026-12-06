@@ -1,0 +1,140 @@
+// `som test libs/image` runs these: the block compression (`blocks.som`) against a decoder that reads the blocks as the GPU does.
+
+fn test_pixels(width: i32, height: i32, pixel: fn(i32, i32) -> (i32, i32, i32, i32)) -> List<u8> {
+    let mut bytes: List<u8> = List::empty()
+    for y in 0..height {
+        for x in 0..width {
+            let (r, g, b, a) = pixel(x, y)
+            bytes.push(r as u8)
+            bytes.push(g as u8)
+            bytes.push(b as u8)
+            bytes.push(a as u8)
+        }
+    }
+    bytes
+}
+
+fn expand565(c: i32, channel: i32) -> i32 {
+    if channel == 0 { let r = (c >> 11) & 31; return (r << 3) | (r >> 2) }
+    if channel == 1 { let g = (c >> 5) & 63; return (g << 2) | (g >> 4) }
+    let b = c & 31
+    (b << 3) | (b >> 2)
+}
+
+/// Channel `channel` of pixel (`x`, `y`) of the BC1 block at `at` in `bytes`, as a GPU reads it.
+fn bc1_channel(bytes: &[u8], at: usize, x: i32, y: i32, channel: i32) -> i32 {
+    let c0 = (bytes.get(at) else 0) as i32 | ((bytes.get(at + 1) else 0) as i32) << 8
+    let c1 = (bytes.get(at + 2) else 0) as i32 | ((bytes.get(at + 3) else 0) as i32) << 8
+    let mut indices: u32 = 0
+    for k in 0..4 { indices = indices | (((bytes.get(at + 4 + k) else 0) as u32) << (8 * k as u32)) }
+    let index = (indices >> (2 * (y * 4 + x) as u32)) & 3
+    let a = expand565(c0, channel)
+    let b = expand565(c1, channel)
+    if index == 0 { return a }
+    if index == 1 { return b }
+    if index == 2 { return (2 * a + b) / 3 }
+    (a + 2 * b) / 3
+}
+
+/// Pixel (`x`, `y`) of the BC4 block at `at` in `bytes`, as a GPU reads it.
+fn bc4_value(bytes: &[u8], at: usize, x: i32, y: i32) -> i32 {
+    let a0 = (bytes.get(at) else 0) as i32
+    let a1 = (bytes.get(at + 1) else 0) as i32
+    let mut bits: u64 = 0
+    for k in 0..6 { bits = bits | (((bytes.get(at + 2 + k) else 0) as u64) << (8 * k as u64)) }
+    let index = ((bits >> (3 * (y * 4 + x) as u64)) & 7) as i32
+    if index == 0 { return a0 }
+    if index == 1 { return a1 }
+    if a0 > a1 { return ((8 - index) * a0 + (index - 1) * a1) / 7 }
+    if index == 6 { return 0 }
+    if index == 7 { return 255 }
+    ((6 - index) * a0 + (index - 1) * a1) / 5
+}
+
+@test
+fn a_picture_has_levels_down_to_the_one_four_across() {
+    assert(block_levels(1024, 1024) == 9, "1024 has {block_levels(1024, 1024)}")
+    assert(block_levels(16, 1024) == 3, "16 by 1024 has {block_levels(16, 1024)}")
+    assert(block_levels(8, 8) == 2, "8 has {block_levels(8, 8)}")
+    assert(block_levels(4, 4) == 1, "4 has {block_levels(4, 4)}")
+}
+
+@test
+fn each_level_is_a_row_of_blocks_for_each_row_of_four_pixels() {
+    let pixels = test_pixels(16, 16, (x: i32, y: i32) => (x * 8, y * 8, 100, 255))
+    let bc1 = encode(pixels.as_slice(), 16, 16, BC1)
+    let bc5 = encode(pixels.as_slice(), 16, 16, BC5)
+    assert(bc1.levels.len == 3 && bc5.levels.len == 3, "{bc1.levels.len} levels")
+    let l0 = bc1.levels.get(0) else return
+    let l1 = bc1.levels.get(1) else return
+    let l2 = bc1.levels.get(2) else return
+    assert(l0.len == 16 * 8 && l1.len == 4 * 8 && l2.len == 8, "bc1 levels are {l0.len}, {l1.len} and {l2.len} bytes")
+    let m0 = bc5.levels.get(0) else return
+    assert(m0.len == 16 * 16, "bc5's first level is {m0.len} bytes")
+}
+
+@test
+fn a_solid_colour_is_kept_to_what_five_and_six_bits_say() {
+    let pixels = test_pixels(8, 8, (x: i32, y: i32) => (200, 100, 50, 255))
+    let bc1 = encode(pixels.as_slice(), 8, 8, BC1)
+    let level = bc1.levels.get(0) else return
+    for channel in 0..3 {
+        let want = if channel == 0 { 200 } else if channel == 1 { 100 } else { 50 }
+        let got = bc1_channel(level.as_slice(), 0, 1, 2, channel)
+        assert((got - want).abs() <= 4, "channel {channel} is {got}, not {want}")
+    }
+}
+
+@test
+fn a_gradient_is_close_in_bc1() {
+    let pixels = test_pixels(16, 16, (x: i32, y: i32) => (x * 16, 255 - x * 16, 80, 255))
+    let bc1 = encode(pixels.as_slice(), 16, 16, BC1)
+    let level = bc1.levels.get(0) else return
+    let mut worst = 0
+    for by in 0..4 {
+        for bx in 0..4 {
+            for y in 0..4 {
+                for x in 0..4 {
+                    for channel in 0..3 {
+                        let want = (pixels.as_slice().get(((((by * 4 + y) * 16 + bx * 4 + x) * 4) + channel) as usize) else 0) as i32
+                        let got = bc1_channel(level.as_slice(), ((by * 4 + bx) * 8) as usize, x, y, channel)
+                        worst = worst.max((got - want).abs())
+                    }
+                }
+            }
+        }
+    }
+    assert(worst <= 24, "the worst channel is {worst} off")
+}
+
+@test
+fn bc5_keeps_red_and_green_apart() {
+    let pixels = test_pixels(8, 8, (x: i32, y: i32) => (x * 30, 255 - y * 30, 0, 255))
+    let bc5 = encode(pixels.as_slice(), 8, 8, BC5)
+    let level = bc5.levels.get(0) else return
+    let mut worst = 0
+    for y in 0..4 {
+        for x in 0..4 {
+            let red = bc4_value(level.as_slice(), 0, x, y)
+            let green = bc4_value(level.as_slice(), 8, x, y)
+            worst = worst.max((red - x * 30).abs()).max((green - (255 - y * 30)).abs())
+        }
+    }
+    assert(worst <= 8, "the worst is {worst} off")
+}
+
+@test
+fn blocks_kept_in_a_file_come_back_the_same() {
+    let pixels = test_pixels(16, 16, (x: i32, y: i32) => (x * 16, y * 16, x * y, 255))
+    let made = encode_cached(pixels.as_slice(), 16, 16, BC1, ".build/test_blocks")
+    let again = encode_cached(pixels.as_slice(), 16, 16, BC1, ".build/test_blocks")
+    assert(made.levels.len == again.levels.len && made.width == again.width && made.format == again.format, "the blocks came back different in kind")
+    for l in 0..made.levels.len {
+        let a = made.levels.get(l) else return
+        let b = again.levels.get(l) else return
+        assert(a.len == b.len, "level {l} is {a.len} bytes, then {b.len}")
+        for i in 0..a.len {
+            assert((a.as_slice().get(i) else 0) == (b.as_slice().get(i) else 1), "level {l} byte {i} differs")
+        }
+    }
+}

@@ -1,0 +1,385 @@
+//! Block compression: a picture's pixels, 4 bytes each, as the blocks of 4 by 4 pixels the GPU reads in place, a quarter to an eighth of the memory.
+//!
+//! BC1 keeps a block's colours as two endpoints and 2 bits a pixel between them (8 bytes a block: 4 bits a pixel, for a picture that's opaque);
+//! BC3 is the same with an alpha of its own before (16 bytes, 8 bits a pixel); BC5 keeps two channels, as two of BC4's, an endpoint pair and 3
+//! bits a pixel each (16 bytes): red and green of a normal map, the blue left to be worked out. A picture's smaller levels are made here too, each
+//! pixel the average of the four it comes from, down to the one 4 pixels across or down: a block is never smaller.
+//!
+//! The encoders are simple: a colour block's endpoints are along the line its colours lie nearest (a few steps of the covariance's strongest
+//! way), drawn in a little, and each pixel takes the nearest of the four colours between them. A picture takes a while to encode, so
+//! `encode_cached` keeps what it made in a file, to read the next time the same pixels are asked for.
+
+use som::c
+use som::mem
+
+pub @const BC1: u32 = 0
+pub @const BC3: u32 = 1
+pub @const BC5: u32 = 2
+
+/// What a picture compressed is: its levels, each a row of blocks after another, as the GPU reads them.
+pub struct Blocks {
+    pub format: u32,
+    pub width: i32,
+    pub height: i32,
+    pub levels: List<List<u8>>,
+}
+
+/// How many bytes a block of `format` takes.
+pub fn block_bytes(format: u32) -> usize = if format == BC1 { 8 } else { 16 };
+
+/// How many levels a picture `width` by `height` has, down to the one that's 4 across or down.
+pub fn block_levels(width: i32, height: i32) -> i32 {
+    let mut levels = 1
+    let mut w = width
+    let mut h = height
+    while w > 4 && h > 4 {
+        w = (w / 2).max(1)
+        h = (h / 2).max(1)
+        levels += 1
+    }
+    levels
+}
+
+/// `pixels`, `width` by `height` of 4 bytes each, red, green, blue and alpha, as blocks of `format`, with every level.
+pub fn encode(pixels: &[u8], width: i32, height: i32, format: u32) -> Blocks {
+    let count = block_levels(width, height)
+    let mut levels: List<List<u8>> = List::empty()
+    let mut level: List<u8> = List::with_capacity(pixels.len)
+    for i in 0..pixels.len { level.push(pixels.get(i) else 0) }
+    let mut w = width
+    let mut h = height
+    for l in 0..count {
+        levels.push(encode_level(level.as_slice(), w, h, format))
+        if l + 1 < count {
+            level = halved(level.as_slice(), w, h)
+            w = (w / 2).max(1)
+            h = (h / 2).max(1)
+        }
+    }
+    Blocks { format, width, height, levels }
+}
+
+/// The picture `w` by `h` at `px`, half as big, each pixel the average of the up to four it comes from.
+fn halved(px: &[u8], w: i32, h: i32) -> List<u8> {
+    let nw = (w / 2).max(1)
+    let nh = (h / 2).max(1)
+    let mut out: List<u8> = List::with_capacity((nw * nh * 4) as usize)
+    for y in 0..nh {
+        for x in 0..nw {
+            let x0 = (x * 2).min(w - 1)
+            let x1 = (x * 2 + 1).min(w - 1)
+            let y0 = (y * 2).min(h - 1)
+            let y1 = (y * 2 + 1).min(h - 1)
+            for c in 0..4 {
+                let a = (px.get(((y0 * w + x0) * 4 + c) as usize) else 0) as i32
+                let b = (px.get(((y0 * w + x1) * 4 + c) as usize) else 0) as i32
+                let d = (px.get(((y1 * w + x0) * 4 + c) as usize) else 0) as i32
+                let e = (px.get(((y1 * w + x1) * 4 + c) as usize) else 0) as i32
+                out.push(((a + b + d + e + 2) / 4) as u8)
+            }
+        }
+    }
+    out
+}
+
+/// Every block of the picture `w` by `h` at `px`, row after row, past an edge the pixel at it.
+fn encode_level(px: &[u8], w: i32, h: i32, format: u32) -> List<u8> {
+    let bw = (w + 3) / 4
+    let bh = (h + 3) / 4
+    let mut out: List<u8> = List::with_capacity((bw * bh) as usize * block_bytes(format))
+    for by in 0..bh {
+        for bx in 0..bw {
+            // The block's 16 pixels, 4 bytes each, row by row.
+            let mut block: List<u8> = List::with_capacity(64)
+            for y in 0..4 {
+                for x in 0..4 {
+                    let sx = (bx * 4 + x).min(w - 1)
+                    let sy = (by * 4 + y).min(h - 1)
+                    let at = ((sy * w + sx) * 4) as usize
+                    for c in 0..4 { block.push(px.get(at + c as usize) else 0) }
+                }
+            }
+            if format == BC5 {
+                bc4_block(block.as_slice(), 0, &mut out)
+                bc4_block(block.as_slice(), 1, &mut out)
+            } else if format == BC3 {
+                bc4_block(block.as_slice(), 3, &mut out)
+                bc1_block(block.as_slice(), &mut out)
+            } else {
+                bc1_block(block.as_slice(), &mut out)
+            }
+        }
+    }
+    out
+}
+
+/// Channel `channel` of the pixel `i` of a block.
+fn texel(block: &[u8], i: usize, channel: usize) -> i32 = (block.get(i * 4 + channel) else 0) as i32;
+
+/// One channel of a block of 16 pixels: its largest and smallest as endpoints, and 3 bits a pixel for which of the 8 values from one to the other
+/// is nearest. 8 bytes.
+fn bc4_block(block: &[u8], channel: usize, out: &mut List<u8>) {
+    let mut lo: i32 = 255
+    let mut hi: i32 = 0
+    for i in 0..16 {
+        let v = texel(block, i, channel)
+        lo = lo.min(v)
+        hi = hi.max(v)
+    }
+    out.push(hi as u8)
+    out.push(lo as u8)
+    // The 8 values: the endpoints, and 6 between, when the first is the larger.
+    let mut values: List<i32> = List::with_capacity(8)
+    values.push(hi)
+    values.push(lo)
+    for k in 0..6 { values.push(((6 - k) * hi + (1 + k) * lo) / 7) }
+    let mut bits: u64 = 0
+    if hi != lo {
+        for i in 0..16 {
+            let v = texel(block, i, channel)
+            let mut best: u64 = 0
+            let mut best_gap: i32 = 100000
+            for k in 0..8 {
+                let value = values.get(k as usize) else continue
+                let gap = (v - *value).abs()
+                if gap < best_gap {
+                    best_gap = gap
+                    best = k as u64
+                }
+            }
+            bits = bits | (best << (3 * i as u64))
+        }
+    }
+    for k in 0..6 { out.push(((bits >> (8 * k as u64)) & 255) as u8) }
+}
+
+/// A colour of 8 bits a channel as 5, 6 and 5, in a 16 bit word.
+fn pack565(r: f32, g: f32, b: f32) -> u32 {
+    let r5 = ((r * 31.0 / 255.0 + 0.5) as u32).min(31)
+    let g6 = ((g * 63.0 / 255.0 + 0.5) as u32).min(63)
+    let b5 = ((b * 31.0 / 255.0 + 0.5) as u32).min(31)
+    (r5 << 11) | (g6 << 5) | b5
+}
+
+/// The 8 bits a channel of a colour of the word `c` is, red 0, green 1, blue 2.
+fn expanded(c: u32, channel: i32) -> i32 {
+    if channel == 0 {
+        let r5 = ((c >> 11) & 31) as i32
+        return (r5 << 3) | (r5 >> 2)
+    }
+    if channel == 1 {
+        let g6 = ((c >> 5) & 63) as i32
+        return (g6 << 2) | (g6 >> 4)
+    }
+    let b5 = (c & 31) as i32
+    (b5 << 3) | (b5 >> 2)
+}
+
+/// The colours of a block of 16 pixels as two endpoints, along the line they lie nearest and drawn in a little from the farthest, and 2 bits a pixel
+/// for which of the four from one to the other (the endpoints and the thirds between) is nearest. 8 bytes.
+fn bc1_block(block: &[u8], out: &mut List<u8>) {
+    let mut lo = vec3(255.0, 255.0, 255.0)
+    let mut hi = vec3(0.0, 0.0, 0.0)
+    let mut sum = vec3(0.0, 0.0, 0.0)
+    for i in 0..16 {
+        let c = vec3(texel(block, i, 0) as f32, texel(block, i, 1) as f32, texel(block, i, 2) as f32)
+        lo = vec3(lo.x.min(c.x), lo.y.min(c.y), lo.z.min(c.z))
+        hi = vec3(hi.x.max(c.x), hi.y.max(c.y), hi.z.max(c.z))
+        sum = sum + c
+    }
+    let mean = sum * (1.0 / 16.0)
+    // The strongest way the colours spread, from the covariance, by a few steps.
+    let mut xx: f32 = 0.0
+    let mut xy: f32 = 0.0
+    let mut xz: f32 = 0.0
+    let mut yy: f32 = 0.0
+    let mut yz: f32 = 0.0
+    let mut zz: f32 = 0.0
+    for i in 0..16 {
+        let d = vec3(texel(block, i, 0) as f32, texel(block, i, 1) as f32, texel(block, i, 2) as f32) - mean
+        xx += d.x * d.x
+        xy += d.x * d.y
+        xz += d.x * d.z
+        yy += d.y * d.y
+        yz += d.y * d.z
+        zz += d.z * d.z
+    }
+    // From the covariance's largest column: the spread of the colours as they are, which a start from the span of each channel isn't (red rising as green falls
+    // is across it).
+    let col0 = vec3(xx, xy, xz)
+    let col1 = vec3(xy, yy, yz)
+    let col2 = vec3(xz, yz, zz)
+    let mut axis = col0
+    if col1.length > axis.length { axis = col1 }
+    if col2.length > axis.length { axis = col2 }
+    if axis.length < 0.001 { axis = vec3(1.0, 1.0, 1.0) }
+    axis = axis.normalized
+    for _ in 0..4 {
+        let v = vec3(xx * axis.x + xy * axis.y + xz * axis.z, xy * axis.x + yy * axis.y + yz * axis.z, xz * axis.x + yz * axis.y + zz * axis.z)
+        let len = v.length
+        if len > 0.0001 { axis = v * (1.0 / len) }
+    }
+    let mut t_lo: f32 = 1.0e9
+    let mut t_hi: f32 = -1.0e9
+    for i in 0..16 {
+        let d = vec3(texel(block, i, 0) as f32, texel(block, i, 1) as f32, texel(block, i, 2) as f32) - mean
+        let t = d.dot(axis)
+        t_lo = t_lo.min(t)
+        t_hi = t_hi.max(t)
+    }
+    let inset = (t_hi - t_lo) / 16.0
+    t_hi -= inset
+    t_lo += inset
+    let e0 = mean + axis * t_hi
+    let e1 = mean + axis * t_lo
+    let mut c0 = pack565(e0.x.clamp(0.0, 255.0), e0.y.clamp(0.0, 255.0), e0.z.clamp(0.0, 255.0))
+    let mut c1 = pack565(e1.x.clamp(0.0, 255.0), e1.y.clamp(0.0, 255.0), e1.z.clamp(0.0, 255.0))
+    // The first is the larger, or the block is of three colours and a clear one.
+    if c0 < c1 {
+        let swap = c0
+        c0 = c1
+        c1 = swap
+    }
+    let mut indices: u32 = 0
+    if c0 != c1 {
+        // The four colours, as the GPU works them out.
+        let mut palette: List<i32> = List::with_capacity(12)
+        for ch in 0..3 {
+            let a = expanded(c0, ch)
+            let b = expanded(c1, ch)
+            palette.push(a)
+            palette.push(b)
+            palette.push((2 * a + b) / 3)
+            palette.push((a + 2 * b) / 3)
+        }
+        for i in 0..16 {
+            let r = texel(block, i, 0)
+            let g = texel(block, i, 1)
+            let b = texel(block, i, 2)
+            let mut best: u32 = 0
+            let mut best_gap: i32 = 1000000
+            for k in 0..4 {
+                let pr = palette.get(k as usize) else continue
+                let pg = palette.get(4 + k as usize) else continue
+                let pb = palette.get(8 + k as usize) else continue
+                let gap = (r - *pr) * (r - *pr) + (g - *pg) * (g - *pg) + (b - *pb) * (b - *pb)
+                if gap < best_gap {
+                    best_gap = gap
+                    best = k as u32
+                }
+            }
+            indices = indices | (best << (2 * i as u32))
+        }
+    }
+    out.push((c0 & 255) as u8)
+    out.push((c0 >> 8) as u8)
+    out.push((c1 & 255) as u8)
+    out.push((c1 >> 8) as u8)
+    for k in 0..4 { out.push(((indices >> (8 * k as u32)) & 255) as u8) }
+}
+
+/// A hash of `pixels`, `width` by `height`, and the `format` they're to be encoded as: what names the file their blocks are kept in.
+pub fn key_of(pixels: &[u8], width: i32, height: i32, format: u32) -> u64 {
+    let mut hash: u64 = 14695981039346656037
+    for i in 0..pixels.len {
+        hash = (hash ^ ((pixels.get(i) else 0) as u64)) * 1099511628211
+    }
+    hash = (hash ^ (width as u64)) * 1099511628211
+    hash = (hash ^ (height as u64)) * 1099511628211
+    (hash ^ (format as u64)) * 1099511628211
+}
+
+/// What a file of blocks starts with, so that a file that isn't one isn't read as one.
+@const MAGIC: u32 = 1396917826
+
+/// `blocks` in the file `path`, to be read again: its format, size and number of levels, then each level's length and bytes. Whether it was written;
+/// a place that can't be written to just means nothing is kept.
+fn keep(path: string, blocks: &Blocks) -> bool {
+    let file = c::fopen(path.c_str, "wb")
+    if file == mem::null() { return false }
+    let mut head: List<u8> = List::empty()
+    push_u32(&mut head, MAGIC)
+    push_u32(&mut head, blocks.format)
+    push_u32(&mut head, blocks.width as u32)
+    push_u32(&mut head, blocks.height as u32)
+    push_u32(&mut head, blocks.levels.len as u32)
+    let mut ok = c::fwrite(head.as_slice() as *, 1, head.len, file) == head.len
+    for level in &blocks.levels {
+        let mut size: List<u8> = List::empty()
+        push_u32(&mut size, level.len as u32)
+        ok = ok && c::fwrite(size.as_slice() as *, 1, size.len, file) == size.len
+        ok = ok && c::fwrite(level.as_slice() as *, 1, level.len, file) == level.len
+    }
+    c::fclose(file)
+    ok
+}
+
+fn push_u32(out: &mut List<u8>, v: u32) {
+    for k in 0..4 { out.push(((v >> (8 * k as u32)) & 255) as u8) }
+}
+
+/// The blocks kept in the file `path`, if it's there and is one.
+fn kept(path: string) -> Blocks? {
+    let file = c::fopen(path.c_str, "rb")
+    if file == mem::null() { return none }
+    let mut head: List<u8> = List::with_capacity(20)
+    for _ in 0..20 { head.push(0) }
+    let got = c::fread(head.as_slice_mut() as *, 1, 20, file)
+    if got != 20 || u32_at(head.as_slice(), 0) != MAGIC {
+        c::fclose(file)
+        return none
+    }
+    let format = u32_at(head.as_slice(), 4)
+    let width = u32_at(head.as_slice(), 8) as i32
+    let height = u32_at(head.as_slice(), 12) as i32
+    let count = u32_at(head.as_slice(), 16) as usize
+    let mut levels: List<List<u8>> = List::empty()
+    for _ in 0..count {
+        let mut size: List<u8> = List::with_capacity(4)
+        for _ in 0..4 { size.push(0) }
+        if c::fread(size.as_slice_mut() as *, 1, 4, file) != 4 {
+            c::fclose(file)
+            return none
+        }
+        let len = u32_at(size.as_slice(), 0) as usize
+        let mut level: List<u8> = List::with_capacity(len)
+        for _ in 0..len { level.push(0) }
+        if len > 0 && c::fread(level.as_slice_mut() as *, 1, len, file) != len {
+            c::fclose(file)
+            return none
+        }
+        levels.push(level)
+    }
+    c::fclose(file)
+    Blocks { format, width, height, levels }
+}
+
+fn u32_at(bytes: &[u8], at: usize) -> u32 {
+    let a = (bytes.get(at) else 0) as u32
+    let b = (bytes.get(at + 1) else 0) as u32
+    let c = (bytes.get(at + 2) else 0) as u32
+    let d = (bytes.get(at + 3) else 0) as u32
+    a | (b << 8) | (c << 16) | (d << 24)
+}
+
+/// `encode`, from the file in `folder` that has what the same pixels came to before, if there is one; else made, and kept there for the next time. The folder
+/// is made if it isn't there.
+pub fn encode_cached(pixels: &[u8], width: i32, height: i32, format: u32, folder: string) -> Blocks {
+    let key = key_of(pixels, width, height, format)
+    let path = "{folder}/{key}.blocks"
+    let found = kept(path)
+    if found { return found }
+    let made = encode(pixels, width, height, format)
+    // The folder, made once (`folder` is the program's own, not a name from outside); a file that can't be kept just means the picture is encoded again.
+    if c::access(folder.c_str, 0) != 0 {
+        @if WINDOWS {
+            c::system("if not exist .build mkdir .build".c_str)
+            c::system("if not exist {folder} mkdir {folder}".c_str)
+        } else {
+            c::system("mkdir -p {folder}".c_str)
+        }
+    }
+
+    keep(path, &made)
+    made
+}

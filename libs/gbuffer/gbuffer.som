@@ -441,7 +441,10 @@ fn bent(p: &Passed, draw: &Draw, here: Color<Translucent>, across: Color<Translu
     } else if draw.kind == 2.0 {
         let x = (here.r * 2.0 - 1.0) * draw.strength
         let up = (here.g * 2.0 - 1.0) * draw.strength
-        let out = here.b * 2.0 - 1.0
+        // Red and green only: a normal map kept as BC5 has no blue, and a unit normal needs none.
+        let rx = here.r * 2.0 - 1.0
+        let ry = here.g * 2.0 - 1.0
+        let out = (1.0 - rx * rx - ry * ry).max(0.0).sqrt()
         bent = (t * x - b * up + n * out).normalized
     }
     bent
