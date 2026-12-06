@@ -1,11 +1,11 @@
 //! Views for finding out what a scene or a renderer is doing: the G-buffer's own maps drawn straight to
 //! the window, with no lighting, whichever renderer the scene is shown with otherwise. What each pixel
-//! sees (`libs/gbuffer`) is rasterised, and one thing about it is shown: the colour of its material,
+//! sees (`libs/rndr/gbuffer`) is rasterised, and one thing about it is shown: the colour of its material,
 //! which way it faces, how far away it is, which part and triangle it is, how rough, how metal, how
 //! occluded, how much it glows.
 //!
 //! ```
-//! use debug from "../../libs/debug"
+//! use rndr::debug
 //! let mut inspector = debug::Inspector::new(&mut gpu)
 //! while window.frame() {
 //!     gpu.frame(&window)
@@ -15,11 +15,11 @@
 //! ```
 
 use som::gpu
-use wgpu from "../wgpu"
-use scene from "../scene"
-use gbuffer from "../gbuffer"
-use post from "../post"
-use pipeline from "../pipeline"
+use wgpu
+use rndr::scene
+use rndr::gbuffer
+use rndr::post
+use rndr::pipeline
 
 /// What there is to show, by number: `Inspector::name` says what each is called.
 pub @const ALBEDO: i32 = 0

@@ -33,7 +33,7 @@
 //! is its uniforms, taken each time it runs, so a pass keeps a `wgpu::Kernel` as a field and gives
 //! it a closure made afresh.
 
-use wgpu from "../wgpu"
+use wgpu
 
 /// One step of a frame, over the application's frame `F`.
 pub trait Pass<F> {

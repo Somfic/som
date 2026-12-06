@@ -1,9 +1,9 @@
 # Global illumination for the real-time renderer
 
-*Plan and status. The real-time renderer (`libs/realtime`) lights a pixel with the sun, point and spot
+*Plan and status. The real-time renderer (`libs/rndr/realtime`) lights a pixel with the sun, point and spot
 lights, and a flat sky ambient: a surface facing up gets the sky's colour, one facing down the ground's,
 times its occlusion. Everything below replaces or adds to that ambient, and the path tracer
-(`libs/reallife`) is the reference each is compared with.*
+(`libs/rndr/reallife`) is the reference each is compared with.*
 
 ## What constrains the choice
 
@@ -39,7 +39,7 @@ What this buys:
 - **Plug and play.** The indirect and occlusion passes read the G-buffer and write an image, as the path tracer's
   kernels do; a new technique is one more alternative in its slot, and the forward shader never changes (which
   also keeps it under the 20 things a shader can bind).
-- **Comparison.** Each slot's image is a debug map (`libs/debug`), so what a technique made can be looked at
+- **Comparison.** Each slot's image is a debug map (`libs/rndr/debug`), so what a technique made can be looked at
   alone; the panel has a select for each slot; and each pass reports its GPU time, so two alternatives are
   compared in milliseconds as well as by eye. A split view (alternative A on the left, B on the right) and a
   difference from the path tracer's picture are planned once there are two alternatives in a slot.
@@ -155,7 +155,7 @@ scattering (a gain stands in), aerial perspective on the model.
 4. Dynamic probes; the same, and the cost per frame beside the shadow pass's.
 5. Lightmaps, 6 reflection probes, 7 reflective shadow maps, as they turn out to be wanted.
 
-A debug map for each (`libs/debug`): the irradiance as a picture, the occlusion, the probes drawn as
+A debug map for each (`libs/rndr/debug`): the irradiance as a picture, the occlusion, the probes drawn as
 spheres, so what the light is made of can be seen.
 
 ## Done so far
@@ -165,7 +165,7 @@ spheres, so what the light is made of can be seen.
   and `SHOW_OCCLUSION` as maps. Alternatives so far: occlusion from the material maps, indirect from a flat sky (since split into diffuse and specular slots, below).
 - `pbr::Brdf::environment`: what a surface does to light from everywhere (the split sum, Karis' fit, energy
   compensated, with a clear coat), tested as a furnace. The first thing the IBL alternative is made of.
-- - Occlusion, two measured alternatives next to the model's own maps (`libs/realtime/occlusion.som`), all making `frame.occlusion`
+- - Occlusion, two measured alternatives next to the model's own maps (`libs/rndr/realtime/occlusion.som`), all making `frame.occlusion`
   and all multiplied by the model's occlusion picture last. **Ray traced**: 16 cosine-weighted rays a pixel from the G-buffer
   against the model's triangles (unlimited range, so it is sky visibility, not just contact darkening), blurred over pixels
   of the same surface (distance from the surface's plane, not along it, so a surface seen at a slant still blurs): 4.4 ms on
@@ -176,18 +176,18 @@ spheres, so what the light is made of can be seen.
   (the floor is white). Tested: the GTAO integral (open, shut, 45 degree walls). Not yet: temporal accumulation of the
   rays, a hybrid that takes GTAO's detail and the rays' reach. With occlusion measured, the shaded parts are darker than the
   path tracer's, since occlusion removes sky light and nothing puts the bounced sun back: what probes are for.
-- Antialiasing as a slot (`libs/realtime/antialias.som`): **temporal** (the default) blends each frame with the one before's from where each
+- Antialiasing as a slot (`libs/rndr/realtime/antialias.som`): **temporal** (the default) blends each frame with the one before's from where each
   surface was (`post::antialiased`, over `gpu::Reprojection`), and while the camera is still looks through a different place in each
   pixel each frame (16 Halton points, `Random::halton` in std now), so the edges of a still picture come to be smooth; **none** is the
   picture as it is. It is what the G-buffer's one sample a pixel needs once direct light is deferred. 0.7 ms on Sponza at 1280 by 720.
   Seen: the sun's shadow edge on the floor stair-steps with none and is smooth with temporal; a turning camera shows no ghosts.
-- Direct light as a slot of its own (`libs/realtime/direct.som`): **deferred** (the default)
+- Direct light as a slot of its own (`libs/rndr/realtime/direct.som`): **deferred** (the default)
   lights every pixel from the G-buffer with a kernel, so the model is drawn only the once, and **forward** draws the model lit into a
   4 sample target and resolves it. Both light a surface with the same function
   (`lit_by_lights`) and make `frame.direct`. On Sponza at 1280 by 720 the direct pass is 1.5 ms forward and 0.14 ms deferred, the
   frame 7.2 against 6.3 ms; the pictures look the same at that size, the difference being the G-buffer's one sample a pixel: deferred has
   no antialiasing of its own, which a temporal antialiasing slot (jitter, `post::antialiased`) would give both.
-- Shadows of the point and spot lights (`libs/realtime/local.som`): one depth map of 24 layers of 1024 by 1024, a spot light taking a
+- Shadows of the point and spot lights (`libs/rndr/realtime/local.som`): one depth map of 24 layers of 1024 by 1024, a spot light taking a
   layer and a point light six (a cube, the side picked by the way a pixel is from the lamp), for the brightest lamps at the camera,
   drawn again only when the lamps chosen, where they are or the model change. The forward shader looks the layer up with the lamp
   in the same buffer (`Caster`: the light and where its shadow is). Tested: the faces' geometry (every way from a light is in
@@ -201,12 +201,12 @@ spheres, so what the light is made of can be seen.
 - Skies as a source: gradient and atmosphere with a time of day, shared by the path tracer and real time (above). Tested: a
   noon sky is blue away from the sun, a low sun is red and a high one nearly white, no sun and a dark sky below the
   horizon, the sunset sky redder towards the sun, the sun's path, the harmonics against summing the sky for both.
-Image-based lighting, as the second alternative of the indirect slot (`libs/realtime/environment.som`): the sky is
+Image-based lighting, as the second alternative of the indirect slot (`libs/rndr/realtime/environment.som`): the sky is
   a function (`sky`), drawn into a 128-pixel HDR cube, a level for each roughness (GGX importance sampled, 96
   directions a texel), and projected to SH2 for the matte part; the pass reads both per pixel from the G-buffer, with
   Lagarde's specular occlusion. 0.12 ms on Sponza at 1280 by 720. Tested: the harmonics against summing the sky, the
   cube's edges meeting, the split sum as a furnace. Seen: a metal sphere now reflects the sky where flat sky left it
-  black. Compared with the path tracer on the metallic scene: the same sky (`scene::Sky::light`, in `libs/scene`, now what
+  black. Compared with the path tracer on the metallic scene: the same sky (`scene::Sky::light`, in `libs/rndr/scene`, now what
   the path tracer's escaped rays and sky pixels find too), and the same reflection of it on a metal sphere; what real time
   lacks there is the other sphere in it. Without occlusion the shaded side of Sponza is too bright, as it would be with
   any sky.
@@ -218,7 +218,7 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   `reallife::incoming(ray)`, which is the path tracer's own loop (`radiance`, split into the setup from a G-buffer pixel and
   `follow`, the path from a surface on) started at the first surface a ray meets: the sun and lamps with shadow rays, one more bounce
   by the material's `pbr::Brdf` lobes, emission, the sky when it escapes. A surface it meets is its material's average colour,
-  not its picture. **Light probes** (`libs/realtime/probes.som`): a grid over the model (28 along the longest side, at most 8192),
+  not its picture. **Light probes** (`libs/rndr/realtime/probes.som`): a grid over the model (28 along the longest side, at most 8192),
   each probe 9 SH coefficients (`scene::Harmonics`, which the sky uses too, with new `dark`/`with_light`/`convolved`/`towards`),
   a quarter of them each frame sending 48 rays that cover the sphere (turned another way each frame), blended in by a quarter;
   a pixel takes the 8 round it, trilinear, weighted by whether it faces the probe, and zero if the surface's own way to the
@@ -243,7 +243,7 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   the rays of screen probes and to light glossy surfaces) is the next step. Tested: the octahedral mapping both ways, a step off a picture's edge,
   the rays covering the sphere, turned each frame.
 
-- Screen probes (`libs/realtime/screen.som`), the radiance step: one probe on a surface for each 16 by 16 pixels (the middle pixel's, or the first of four others
+- Screen probes (`libs/rndr/realtime/screen.som`), the radiance step: one probe on a surface for each 16 by 16 pixels (the middle pixel's, or the first of four others
   that isn't the sky), 8 by 8 rays over the hemisphere it faces (cosine weighted, each texel its own square of directions, turned a little each frame),
   and the light of each ray kept as it is, by direction, in an atlas; each ray is one bounce (`reallife::arriving`) with what the world probes hold added at the surface it meets, so all the
   bounces are in it. A pixel takes the 4 probes round it that are its own surface (bilinear, the way they face, how far off its plane) and finds the light that comes to its own
@@ -262,7 +262,7 @@ Image-based lighting, as the second alternative of the indirect slot (`libs/real
   and their accumulated light no longer takes the picture in twice (`Accumulator::resolve`'s `material` flag). With rays that find the sky's visibility themselves
   and an occlusion that measures it too, some of it is counted twice: the slot is for the detail the probes and a ray a pixel miss.
 
-- Specular from the model (`libs/realtime/reflection.som`), the first of the next steps: **ray traced**, one ray a pixel in a way GGX's half vectors send light from (as likely as
+- Specular from the model (`libs/rndr/realtime/reflection.som`), the first of the next steps: **ray traced**, one ray a pixel in a way GGX's half vectors send light from (as likely as
   the roughness makes them; the mirror's way where one would go into the surface), the light that comes back along it from `reallife::arriving` plus what the world probes hold at the surface
   it meets (so the room's own light is in the reflection), the sky at its roughness's blur where it gets away; averaged over 8 frames at most (a reflection moves with the camera) and blurred over
   the surface (`Accumulator::resolve` now takes how many frames), and times the split sum's shine (`Brdf::environment`) and the occlusion slot's specular occlusion. A surface that is rough

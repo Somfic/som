@@ -421,7 +421,7 @@ matched to parameters by their enum: `Color<Linear>`.)
 
 ## Found writing the G-buffer libraries (2026-12-05)
 
-What `libs/gbuffer`, `libs/picture`, `libs/post` and the render targets in `libs/wgpu` ran into,
+What `libs/rndr/gbuffer`, `libs/picture`, `libs/rndr/post` and the render targets in `libs/wgpu` ran into,
 and what they do instead. Where a fix wasn't tried, it says so.
 
 - [ ] **Overload resolution doesn't make `&[T; N]` a `&[T]`, or guess a closure's parameter
@@ -429,11 +429,11 @@ and what they do instead. Where a fix wasn't tried, it says so.
   with `&[f32; 1]`, because `write` has three overloads, though `gpu.mesh(&[…], &[0, 1, 2])`,
   one function, takes the same arrays. `gpu.texture(1, 1, &[colour])` picked the closure
   overload ("can't be called as `fn(i32, i32) -> …`"), and `gpu.texture(1, 1, (x, y) => c)` is
-  "ambiguous call … cannot determine which overload". `libs/post` fills its one-item buffer with a
-  kernel instead of writing it; `libs/gbuffer` writes `(x: i32, y: i32)`.
+  "ambiguous call … cannot determine which overload". `libs/rndr/post` fills its one-item buffer with a
+  kernel instead of writing it; `libs/rndr/gbuffer` writes `(x: i32, y: i32)`.
 - [ ] **The prover doesn't know the length something was made with.** `Atomic::add(1, …)` is
   "can't tell `1 < sums.len` holds here" for `sums` made by `gpu.atomics(2)` and kept in a
-  struct. `libs/post` guards with `if 1 < sums.len { … }` and reads its one-item buffer with
+  struct. `libs/rndr/post` guards with `if 1 < sums.len { … }` and reads its one-item buffer with
   `clamped(0)`. A fact on the call that made it (`.len == len`) might carry it; not tried.
 - [ ] **A count that's an invariant of a struct isn't known to the prover.** In `Rendered`,
   `views: [V; MOST_TARGETS]` with `count <= MOST_TARGETS`, `views[i]` for `i in 0..count` is
@@ -482,10 +482,10 @@ and what they do instead. Where a fix wasn't tried, it says so.
   `impl Pass for Never { …; fn wanted(&self) -> bool = false }`, `never.wanted()` is `false`, and
   `wanted()` on the same value held as an `any Pass` is `true`: the trait's body runs, not the
   impl's. `docs/any.md` says an `any` holds each method the implementations write. Found making
-  `libs/pipeline`'s `Pass`, whose `runs` and `gpu_ms` are now required methods (every pass
+  `libs/rndr/pipeline`'s `Pass`, whose `runs` and `gpu_ms` are now required methods (every pass
   writes `= true` / `= 0.0`) as the way round it. Those two traits and a `main` that calls
   `wanted()` directly and through a `List<any Pass>` of one `Always` and one `Never` reproduce it.
-  Fixed (2026-12-06): an `any` holds a default method too when an implementation could write it (`Typed::held_by_any`). `libs/pipeline`'s `runs` and `gpu_ms` have their defaults back, and the passes that wrote `= true` / `= 0.0` don't.
+  Fixed (2026-12-06): an `any` holds a default method too when an implementation could write it (`Typed::held_by_any`). `libs/rndr/pipeline`'s `runs` and `gpu_ms` have their defaults back, and the passes that wrote `= true` / `= 0.0` don't.
 - [ ] **A shader closure can't read a buffer through a reference to a struct that holds it, or
   through a variable a call or a `&` gave.** With `let exposure = &frame.exposure`, `exposure.get()`
   (`fn get(&self) -> f32 = .value.clamped(0)`) is "`Exposure::get(…)` is given a buffer that isn't
@@ -494,14 +494,14 @@ and what they do instead. Where a fix wasn't tried, it says so.
   captured and `.get()` worked, and so does writing the argument in the closure as a path,
   `post::finish(light, &exposed.value)` with `let exposed = &frame.exposure`, as `&on.traced`
   does. The hint, "give it the buffer the kernel or shader captures, `&cells`", is the rule; a
-  buffer should be followed through a plain variable too. `libs/post`'s `finish` takes
+  buffer should be followed through a plain variable too. `libs/rndr/post`'s `finish` takes
   `&gpu::Buffer<f32>` and `Exposure::value` is `pub` for it.
 - [ ] **The prover doesn't know `x.max(1)` isn't 0.** `let width = (image.width as usize).max(1)`
   then `i % width` is "dividing by `width`, which might be 0", though `max(1)` is at least 1; only
   an `if width != 0 { … }` around it (or around the whole loop) satisfies it. A `max`/`clamp` with a
   constant lower bound should give the proof of `>= bound`, as a comparison does. Found writing a
   scan of the G-buffer for NaN normals (a degenerate triangle's `flat` was NaN: one pixel on it for a
-  frame turned a denoiser's weights NaN across a 125-pixel square; fixed in `libs/gbuffer`).
+  frame turned a denoiser's weights NaN across a 125-pixel square; fixed in `libs/rndr/gbuffer`).
 
 ## Found porting CUI (2026-12-05)
 
@@ -582,7 +582,7 @@ folder, against `target/debug/som` built from the working tree that day.
   ```
   is read as `let colour = lamp.color(colour.r * … )`, so `colour` isn't in scope in its own
   initialiser, and the three errors point at `colour` on the second line, not at the `(` that
-  made it a call. Found writing `lamp_weight` in `libs/reallife` (2026-12-05); worked round by
+  made it a call. Found writing `lamp_weight` in `libs/rndr/reallife` (2026-12-05); worked round by
   naming the sum (`let brightness = …`) and ending the expression on a line of its own. Same
   family as the one above (what ends a line, now that semicolons are optional): a line starting
   `(` or `[` after an expression could be a new statement when the line before is a complete
@@ -649,6 +649,12 @@ they may come from that.
 - [x] `example/calculator` (`extern "raylib"` + `use raylib`, now `use extern "raylib"`) and
   `example/cc` (`.share()`, which std's `Share` doesn't make `pub`: copies happen without it),
   found by `repo::examples` (2026-12-06).
+- [ ] **A library found in `libs/` and the same one named with `from` can be two.** With `libs/rndr`'s
+  parts saying only `use wgpu` (found, `libs/wgpu`), and sponza and `libs/cui` saying `use wgpu from
+  "…/libs/wgpu"`, sponza failed with "expected `&mut Gpu`, found `&mut Gpu`" at `ui.end_over(&mut window,
+  &mut gpu)`: two `wgpu`s. Only `wgpu`: `image`, `gltf` and `obj` found the same way were fine, and a small
+  program of three libraries (one found, one declared) didn't show it. Worked round by `libs/rndr/rndr.som`
+  declaring `use wgpu from "../wgpu"` (2026-12-07).
 - [ ] **`libs/wgpu` doesn't check as the root** (`som check libs/wgpu`): 156 errors, every one a
   `WGPUBufferDescriptor::INIT` and the like not found, the constants made of `webgpu.h`'s
   `WGPU_*_INIT` macros. It checks when a program or another library uses it, so it's how the
@@ -808,7 +814,7 @@ they may come from that.
   imported** (`gltf::Filter::Linear`): "cannot find type `Linear`", at every use in the file, though
   `Linear` is a `ColorSpace` variant the prelude knows. Probably the variant names of imported
   enums are looked up unqualified and two of them make the name ambiguous, which is then reported as
-  not found. Written `Color<ColorSpace::Linear>` in `libs/gbuffer` for now.
+  not found. Written `Color<ColorSpace::Linear>` in `libs/rndr/gbuffer` for now.
 - [ ] **The prover doesn't see that `3 * t + 2 < len` follows from `t < len / 3`:** indexing a list
   in a `for t in 0..order.len / 3` loop needs `get(..) else break` for each index.
 
@@ -917,11 +923,11 @@ they may come from that.
 
 - **A shader that captures a struct holding a generic handle nothing else has used panics the
   compiler** (`no copy of struct … for type arguments [u32]`, from `uniform_leaves`): `Exposure` holds an
-  `Atomic<u32>`, and `libs/realtime`'s `show` captures it before any code that makes one has been
+  `Atomic<u32>`, and `libs/rndr/realtime`'s `show` captures it before any code that makes one has been
   lowered, where the path tracer's happens to come after. `uniform_leaves` now treats a struct with no
   copy yet as a leaf. No corpus case reproduces it (it depends on the order things are lowered in), so
-  `som check libs/realtime` is what covers it.
-- A `Buffer` doesn't copy, so a struct of a draw's uniforms can't hold one the renderer keeps: `libs/realtime`
+  `som check libs/rndr` is what covers it.
+- A `Buffer` doesn't copy, so a struct of a draw's uniforms can't hold one the renderer keeps: `libs/rndr/realtime`
   makes a second `gpu::Buffer { id, len }` of it each draw. A `Buffer::handle(&self)` would say so.
 - A target can't be resized: a new window size makes a new `Target`, which takes another of the 1024 texture
   slots and doesn't give the old one back.
@@ -931,7 +937,7 @@ they may come from that.
   (`no copy of struct … for type arguments [Array …]`): the second pass holding a `wgpu::Material` put in a
   `pipeline::Pipeline` panicked, the first not, as nothing had asked for the copy yet. `any_inline` now makes the
   copies through every field (`make_structs_through`). No corpus case: it needs two instances of a struct that
-  holds a struct that holds a generic one, which only `libs/wgpu` has; `som check libs/realtime` covers it.
+  holds a struct that holds a generic one, which only `libs/wgpu` has; `som check libs/rndr` covers it.
 - A struct that holds a `&T` and is made by a function that takes `&mut Gpu` as well keeps the `Gpu`
   borrowed for as long as it lives (the result seems to borrow from every reference argument): `realtime::Frame`
   holds its model as a `*Model` instead, set by `set_model`.
@@ -971,7 +977,7 @@ aliasing mistake, not an ordering one, so typestate wouldn't catch it; the borro
 
 ### Lamp shadows in real time (2026-12-05)
 
-Point and spot lights have shadow maps now (`libs/realtime/local.som`): 24 layers of 1024 by 1024 shared, a spot taking one, a
+Point and spot lights have shadow maps now (`libs/rndr/realtime/local.som`): 24 layers of 1024 by 1024 shared, a spot taking one, a
 point light six; the brightest lamps at the camera get them, and they're drawn again only when which they are, where, or
 the model changes. What's left:
 
@@ -988,7 +994,7 @@ the model changes. What's left:
 
 ### Temporal antialiasing in real time (2026-12-05)
 
-`libs/realtime/antialias.som`: the picture is blended with the frame before's (`post::antialiased`), and, while the camera is
+`libs/rndr/realtime/antialias.som`: the picture is blended with the frame before's (`post::antialiased`), and, while the camera is
 still, the frame looks through a different place in each pixel (16 Halton points, `Random::halton`), so a still picture's edges
 come to be smooth, as the path tracer's sums do. What's left:
 
@@ -1027,7 +1033,7 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
 
 - [ ] **Overdraw, and less of it.** The dev UI shows it now: "real time: overdraw" (fragments that pass the depth test,
   in the order the meshes are drawn) and "real time: triangles over each pixel" (no depth test: as many as could be
-  shaded). `libs/realtime/overdraw.som`, drawn additively (`wgpu::Material::adding`). Today nothing keeps it down
+  shaded). `libs/rndr/realtime/overdraw.som`, drawn additively (`wgpu::Material::adding`). Today nothing keeps it down
   beyond the depth test (`Less`, written): no depth prepass, no front-to-back order (a mesh a material, merged across the
   scene, drawn in material order), no backface culling (`TRIANGLES` is `CullMode::None`), and no frustum or occlusion
   culling (one mesh a material can't be culled by object). The G-buffer's fragment shader samples every texture before the

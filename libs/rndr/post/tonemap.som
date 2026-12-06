@@ -4,7 +4,7 @@
 use som::gpu
 use som::mem
 use som::noise
-use wgpu from "../wgpu"
+use wgpu
 
 /// A pixel of `light` as it's shown: multiplied by the exposure (`Exposure::value`) and divided by
 /// its weight, eased into the range a screen has (a film curve, bright light going to white

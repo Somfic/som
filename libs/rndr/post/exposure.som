@@ -4,7 +4,7 @@
 
 use som::gpu
 use som::mem
-use wgpu from "../wgpu"
+use wgpu
 
 /// At most this many pixels of a picture are looked at to measure it, spread evenly over it.
 @const SAMPLES: usize = 100000

@@ -4,8 +4,8 @@
 //! only the rays that need tracing: a shadow ray, a bounce.
 //!
 //! ```
-//! use scene from "../../libs/scene"
-//! use gbuffer from "../../libs/gbuffer"
+//! use rndr::scene
+//! use rndr::gbuffer
 //! let model = scene::Model::load(&mut gpu, "sponza.obj")?
 //! let mut rasteriser = gbuffer::Rasteriser::new()
 //! let mut surfaces: gpu::Image<gbuffer::Surface> = gpu.image(1, 1)
@@ -24,9 +24,9 @@
 //! leave. A part cut out by a mask is cut out pixel by pixel.
 
 use som::gpu
-use wgpu from "../wgpu"
-use scene from "../scene"
-use pbr from "../pbr"
+use wgpu
+use rndr::scene
+use rndr::pbr
 
 /// What the G-buffer holds for each pixel: where the nearest surface is, which way it faces,
 /// what colour it is (in linear light), which part of the model and which of its triangles it is,

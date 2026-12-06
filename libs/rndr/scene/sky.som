@@ -9,7 +9,7 @@
 // constants are Hillaire's, as the atmosphere in `ssa` has them. An atmosphere has a time of day: `Sky::sun_at`.
 
 use som::gpu
-use wgpu from "../wgpu"
+use wgpu
 
 /// What the sky gives a surface that faces up, and the ground one that faces down: the light of
 /// everywhere that isn't a light, as a flat gradient between them.

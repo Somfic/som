@@ -1,0 +1,35 @@
+//! A rendering engine: a model loaded and drawn, by a path tracer or in real time, on `libs/wgpu`.
+//! Each part is a module of its own, used by name (`use rndr::realtime`, then `realtime::Frame`),
+//! and the parts use each other the same way:
+//!
+//! - `pbr`: how light bounces off a surface, the `Brdf` every renderer here shades with.
+//! - `scene`: what's rendered: a model loaded from an OBJ or a glTF, its materials, lights, sky and fog.
+//! - `gbuffer`: a model rasterised into what each pixel sees, which the renderers then light.
+//! - `post`: what's done to a picture once it's drawn: exposure, temporal antialiasing, the tonemap.
+//! - `pipeline`: a frame as passes run in order, each timed on the GPU.
+//! - `reallife`: the path tracer, the reference the real-time renderer is compared with.
+//! - `realtime`: the real-time renderer, what a game draws with.
+//! - `debug`: the G-buffer's own maps, drawn straight to the window, to see what a scene is doing.
+//!
+//! ```
+//! use rndr::scene
+//! use rndr::realtime
+//! let model = scene::Model::load(&mut gpu, "sponza.obj")?
+//! let mut frame = realtime::Frame::new(&mut gpu)
+//! ```
+
+// The libraries the parts use.
+use wgpu from "../wgpu"
+use image from "../image"
+use gltf from "../gltf"
+use obj from "../obj"
+
+// Every part, so that checking the engine checks all of it.
+use rndr::pbr
+use rndr::scene
+use rndr::gbuffer
+use rndr::post
+use rndr::pipeline
+use rndr::reallife
+use rndr::realtime
+use rndr::debug

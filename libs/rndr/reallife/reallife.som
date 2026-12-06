@@ -1,7 +1,7 @@
-//! A path tracer drawing a `scene::Model`: its triangles rasterised into a G-buffer (`libs/gbuffer`), and
+//! A path tracer drawing a `scene::Model`: its triangles rasterised into a G-buffer (`libs/rndr/gbuffer`), and
 //! from what each pixel sees, paths followed through the model's own triangles by a ray tracer: at each
 //! surface the sun's light and one lamp's straight (a shadow ray each) and the way the path goes on by the surface's
-//! material (`libs/pbr`). The paths of many frames are summed and, where the camera stays, kept, so the
+//! material (`libs/rndr/pbr`). The paths of many frames are summed and, where the camera stays, kept, so the
 //! picture gets cleaner the longer it's looked at; the light, with the surfaces' colours taken out, is
 //! made less noisy by sharing it between pixels of one surface (a denoiser), the colours put back, the
 //! edges smoothed, and the picture exposed.
@@ -10,8 +10,8 @@
 //! them (the bounces, whether to denoise), and which the application changes between frames:
 //!
 //! ```
-//! use scene from "../../libs/scene"
-//! use reallife from "../../libs/reallife"
+//! use rndr::scene
+//! use rndr::reallife
 //! let model = scene::Model::load(&mut gpu, "sponza.obj")?
 //! let camera = gpu::Camera::looking(eye, at)
 //! let mut frame = reallife::Frame::new(&mut gpu, model, camera, sun, 0.02)
@@ -27,12 +27,12 @@
 use som::mem
 use som::gpu
 use som::gpu::ray
-use wgpu from "../wgpu"
-use scene from "../scene"
-use gbuffer from "../gbuffer"
-use pbr from "../pbr"
-use post from "../post"
-use pipeline from "../pipeline"
+use wgpu
+use rndr::scene
+use rndr::gbuffer
+use rndr::pbr
+use rndr::post
+use rndr::pipeline
 
 /// How many surfaces a path lights, the first the G-buffer's, to begin with: the up and down
 /// arrows change it, from 1 to `MOST_BOUNCES`.

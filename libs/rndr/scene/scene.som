@@ -4,7 +4,7 @@
 //! take a `Model` and a `Camera` and do it their way.
 //!
 //! ```
-//! use scene from "../../libs/scene"
+//! use rndr::scene
 //! let model = scene::Model::load(&mut gpu, "sponza.obj")?
 //! let camera = gpu::Camera::looking(vec3(0.0, 2.0, 5.0), vec3(0.0, 1.0, 0.0))
 //! let traced = gpu.upload(&model.scene)      // its triangles, for rays
@@ -21,11 +21,11 @@
 use som::gpu
 use som::gpu::ray
 use som::noise
-use wgpu from "../wgpu"
-use obj from "../obj"
-use gltf from "../gltf"
-use image from "../image"
-use pbr from "../pbr"
+use wgpu
+use obj
+use gltf
+use image
+use rndr::pbr
 
 /// How steep a bump picture's slopes are made, as how many of its pixels tall white is above
 /// black, before the material's own `-bm`.

@@ -2,10 +2,10 @@
 //! `pipeline` of passes over a `Frame`, each making one thing the next reads: a shadow map of the sun, the
 //! G-buffer (what each pixel sees), how much of the sky each pixel keeps (occlusion), the light each gets
 //! from everywhere else (indirect), the lights' own light (direct, forward shaded with the same `pbr::Brdf`
-//! the path tracer uses), the two put together, the glass drawn over that (`transmission.som`), and the exposure and film curve of `libs/post`.
+//! the path tracer uses), the two put together, the glass drawn over that (`transmission.som`), and the exposure and film curve of `libs/rndr/post`.
 //!
 //! ```
-//! use realtime from "../../libs/realtime"
+//! use rndr::realtime
 //! let mut frame = realtime::Frame::new(&mut gpu)
 //!     frame.set_model(&model)
 //! let mut passes = realtime::Frame::passes(&mut gpu)
@@ -39,13 +39,13 @@ use som::gpu
 use som::gpu::ray
 use som::mem
 use som::noise
-use wgpu from "../wgpu"
-use scene from "../scene"
-use gbuffer from "../gbuffer"
-use pbr from "../pbr"
-use reallife from "../reallife"
-use post from "../post"
-use pipeline from "../pipeline"
+use wgpu
+use rndr::scene
+use rndr::gbuffer
+use rndr::pbr
+use rndr::reallife
+use rndr::post
+use rndr::pipeline
 
 /// How many pixels across and down the sun's shadow map is.
 pub @const SHADOW_SIZE: i32 = 4096

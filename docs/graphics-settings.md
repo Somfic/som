@@ -1,6 +1,6 @@
 # Graphics settings: techniques to add
 
-*Plan. The real-time renderer's settings (`libs/realtime/settings.som`) give each part of the picture a
+*Plan. The real-time renderer's settings (`libs/rndr/realtime/settings.som`) give each part of the picture a
 technique, picked at run time, each running only when picked; a technique that comes in more than one cost
 holds a `Quality`. The Sponza inspector shows them in its Graphics group, a technique and its quality in one
 row (`cui_prop_enum_pair_ex`). This is what is missing, in the order to do it.*

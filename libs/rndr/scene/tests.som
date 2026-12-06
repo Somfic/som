@@ -1,4 +1,4 @@
-// `som test libs/scene` runs these: what needs no window.
+// `som test libs/rndr` runs these, with the rest of the engine's: what needs no window.
 
 fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.00001
 

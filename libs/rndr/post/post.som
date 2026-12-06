@@ -3,7 +3,7 @@
 //! dark room is brightened and a sunlit courtyard isn't, and moving from one to the other
 //! takes a moment to settle, not a jump; temporal antialiasing, which smooths a picture's edges
 //! with the frame before's, from where each surface was; and the tonemap that makes light what a
-//! screen shows. (What only a path tracer needs, like its denoiser, is in `libs/reallife`.)
+//! screen shows. (What only a path tracer needs, like its denoiser, is in `libs/rndr/reallife`.)
 //!
 //! The picture is light, in linear amounts, which may be far brighter than 1: a `Vec4` image,
 //! the red, green and blue and a weight, `w`, they're to be divided by (1 for a picture that's
@@ -16,7 +16,7 @@
 //! that is kept, swapped each frame, and whether it is of any use.
 //!
 //! ```
-//! use post from "../../libs/post"
+//! use rndr::post
 //! let mut exposure = post::Exposure::new(&mut gpu)
 //! while window.frame() {
 //!     gpu.frame(&window)

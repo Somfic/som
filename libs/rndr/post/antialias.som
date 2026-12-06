@@ -4,9 +4,9 @@
 
 use som::gpu
 use som::mem
-use wgpu from "../wgpu"
-use gbuffer from "../gbuffer"
-use scene from "../scene"
+use wgpu
+use rndr::gbuffer
+use rndr::scene
 
 /// How bright light of these amounts looks: green most, blue least.
 fn brightness(light: Vec3) -> f32 = light.x * 0.2126 + light.y * 0.7152 + light.z * 0.0722;

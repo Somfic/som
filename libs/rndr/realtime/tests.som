@@ -1,4 +1,4 @@
-// `som test libs/realtime` runs these: the sun's view and the occlusion arcs, which need no window.
+// `som test libs/rndr` runs these, with the rest of the engine's: the sun's view and the occlusion arcs, which need no window.
 
 fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
 

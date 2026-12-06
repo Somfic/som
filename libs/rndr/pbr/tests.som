@@ -1,4 +1,4 @@
-// `som test libs/pbr` runs these.
+// `som test libs/rndr` runs these, with the rest of the engine's.
 
 fn near(a: f32, b: f32, within: f32) -> bool = (a - b).abs() < within
 

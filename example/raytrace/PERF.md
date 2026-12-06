@@ -296,7 +296,7 @@ textures directly instead of packing them.
 The G-buffer gained `albedo`: each of Sponza's 25 materials is drawn with its `map_Kd` picture
 (24 of them, PNGs decoded by SDL3), its `Kd` and its `map_d` mask (`gpu::discard()`, for the
 leaves and chains), one draw each into the same image, packed once when a kernel reads it.
-`libs/gbuffer` does this for `example/sponza`, whose key 6 path traces (this was `sponza_paths`): each
+`libs/rndr/gbuffer` does this for `example/sponza`, whose key 6 path traces (this was `sponza_paths`): each
 path starts from the G-buffer's surface, jittered by a Halton offset per frame, and keeps each part's
 average colour (a buffer, `Model::colours`) for the bounces after. At 1263×1293 (1.64M
 pixels, not comparable with the 1280×720 rows above):
