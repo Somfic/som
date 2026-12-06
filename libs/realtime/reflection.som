@@ -76,7 +76,7 @@ fn reflected_light(g: gbuffer::Surface, light: Vec4, kept: Vec4, materials: &gpu
     let ambient = r.brdf.environment(cos_v)
     let reflected = r.shading * (2.0 * r.shading.dot(r.to_eye)) - r.to_eye
     let top = (scene::SKY_LEVELS - 1) as f32
-    let sees = specular_occlusion(cos_v, kept.x.min(sky_open(g, r.shading, reflected, ambient.roughness, eye, grid, scene, irradiance, depth, lift)), ambient.roughness)
+    let sees = specular_occlusion(cos_v, kept.x.min(sky_open(g, r.shading, reflected, ambient.roughness, eye, grid, scene, true, irradiance, depth, lift)), ambient.roughness)
     let coat_light = sky.cube.sample_lod(reflected, ambient.coat_roughness * top) as Vec4
     let coat = linear(coat_light.x, coat_light.y, coat_light.z) * (ambient.coat * sees)
     let mut shine = linear(light.x, light.y, light.z)

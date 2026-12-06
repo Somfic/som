@@ -8,6 +8,11 @@
 @const OCCLUSION_RAYS: u32 = 16
 @const GTAO_SLICES: u32 = 3
 @const GTAO_STEPS: u32 = 8
+/// The same for the GTAO that reads `Point`s (`OCCLUSION_GTAO_DEPTH` and `OCCLUSION_GTAO_FAST`): fewer, which the frames' average
+/// (`Accumulator`) makes up for, as each frame turns the slices another way. Fewer still, 1 slice of 4 steps, came out darker at half the
+/// size, for little less time: what's left is the passes round it.
+@const DEPTH_GTAO_SLICES: u32 = 2
+@const DEPTH_GTAO_STEPS: u32 = 6
 
 /// How far, as a share of how big the model is across, GTAO looks for something in the way, and the least and
 /// most pixels that is.
@@ -113,13 +118,12 @@ fn traced_occlusion(g: gbuffer::Surface, scene: &ray::Traced, eye: Vec3, lift: f
     vec4(share, share, share, 1.0)
 }
 
-/// A pixel's measure with what the frames before found: the sample (`raw`) averaged into what the surface had in `history`,
+/// A pixel's measure with what the frames before found: the sample averaged into what the surface had in `history`,
 /// taken from where it was in the frame before (`gpu::Reprojection::of`: the pixel itself if the camera hasn't moved). `x`, `y` and `z`
 /// are the average and `w` how many frames it's of, to `limit`. Where there is nothing to take from (new to the picture, hidden before) or the
 /// history is gone (`fresh`), it's the sample alone. Where the sky is, it's `sky`.
-fn accumulated(raw: &gpu::Image<Vec4>, history: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>, here: gbuffer::Surface, last_camera: gpu::Camera, camera: gpu::Camera, p: Vec2i, fresh: bool, sky: f32, limit: f32) -> Vec4 {
+fn accumulated(sample: Vec3, history: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>, here: gbuffer::Surface, last_camera: gpu::Camera, camera: gpu::Camera, p: Vec2i, fresh: bool, sky: f32, limit: f32) -> Vec4 {
     if here.part == 0 { return vec4(sky, sky, sky, 1.0) }
-    let sample = raw.get(p).xyz
     if fresh { return vec4(sample.x, sample.y, sample.z, 1.0) }
     let mut mean = vec3(0.0, 0.0, 0.0)
     let mut count = 0.0
@@ -170,7 +174,7 @@ impl Accumulator {
             let surfaces = &*surfaces
             let before = &self.history.before
             let last = &*previous
-            self.average.fill(gpu, &mut self.history.now, (p) => accumulated(&*raw, &*before, &*last, surfaces.get(p), last_camera, camera, p, fresh, sky, limit))
+            self.average.fill(gpu, &mut self.history.now, (p) => accumulated(raw.get(p).xyz, &*before, &*last, surfaces.get(p), last_camera, camera, p, fresh, sky, limit))
         }
         self.history.end(counter)
         {
@@ -178,6 +182,31 @@ impl Accumulator {
             let mean = &self.history.before
             let eye = camera.eye
             self.blur.fill(gpu, out, (p) => blurred(&*mean, &*surfaces, eye, p, width, height, sky, material))
+        }
+        self.seen = now
+    }
+
+    /// `resolve` for occlusion measured on `points` (`point_of`'s), which the blur reads in place of the G-buffer, a quarter of it: from `raw` at
+    /// half the size if it's `half` (each of its pixels the sample of the 2 by 2 pixels it covers), where `resolve` reads it at the size of the window.
+    mod fn resolve_points(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, counter: u32, camera: gpu::Camera, surfaces: &gpu::Image<gbuffer::Surface>, previous: &gpu::Image<gbuffer::Surface>, points: &gpu::Image<Point>, last_camera: gpu::Camera, raw: &gpu::Image<Vec4>, half: bool, out: &mut gpu::Image<Vec4>) {
+        let now = Fingerprint::of(model)
+        let history_gone = self.history.begin(counter, (image) => gpu.fit_points(image))
+        let fresh = history_gone || !self.seen.is(&now)
+        let width = surfaces.width as i32
+        let height = surfaces.height as i32
+        let shift: i32 = if half { 1 } else { 0 }
+        {
+            let surfaces = &*surfaces
+            let before = &self.history.before
+            let last = &*previous
+            self.average.fill(gpu, &mut self.history.now, (p) => accumulated(raw.get(vec2i(p.x >> shift, p.y >> shift)).xyz, &*before, &*last, surfaces.get(p), last_camera, camera, p, fresh, 1.0, HISTORY))
+        }
+        self.history.end(counter)
+        {
+            let surfaces = &*surfaces
+            let points = &*points
+            let mean = &self.history.before
+            self.blur.fill(gpu, out, (p) => blurred_points(&*mean, &*points, &*surfaces, p, width, height))
         }
         self.seen = now
     }
@@ -244,7 +273,8 @@ fn in_view(camera: gpu::Camera, v: Vec3) -> Vec3 = vec3(v.dot(camera.right), v.d
 
 /// How much of the sky `g` can see by GTAO: for each of a few slices through the eye and the pixel, in pixels, the
 /// highest thing in the way along each side of it within `reach` of it, and what that leaves of the half circle open.
-fn ground_truth_occlusion(g: gbuffer::Surface, surfaces: &gpu::Image<gbuffer::Surface>, camera: gpu::Camera, reach: f32, p: Vec2i, width: i32, height: i32, frame: u32) -> Vec4 {
+/// `strength` of it darkens: 1 all, 0 none.
+fn ground_truth_occlusion(g: gbuffer::Surface, surfaces: &gpu::Image<gbuffer::Surface>, camera: gpu::Camera, reach: f32, p: Vec2i, width: i32, height: i32, frame: u32, strength: f32) -> Vec4 {
     if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
     let eye = camera.eye
     let position = in_view(camera, g.position - eye)
@@ -300,8 +330,170 @@ fn ground_truth_occlusion(g: gbuffer::Surface, surfaces: &gpu::Image<gbuffer::Su
             seen += 1.0
         }
     }
-    let open = (seen / GTAO_SLICES as f32).clamp(0.0, 1.0)
+    let open = 1.0 - (1.0 - (seen / GTAO_SLICES as f32).clamp(0.0, 1.0)) * strength
     vec4(open, open, open, 1.0)
+}
+
+/// What GTAO and its blur read of a pixel, a quarter of what the whole of the G-buffer is: where its surface is from the eye, and its normal
+/// as the G-buffer packs it (`gbuffer::Surface::normal`), 0 for the sky.
+pub struct Point {
+    pub offset: Vec3,
+    pub normal: u32,
+}
+
+impl Copy for Point {}
+
+/// `g` as a `Point`, seen from `eye`.
+fn point_of(g: gbuffer::Surface, eye: Vec3) -> Point {
+    if g.part == 0 { return Point { offset: vec3(0.0, 0.0, 0.0), normal: 0 } }
+    Point { offset: g.position - eye, normal: g.first.y as u32 }
+}
+
+/// Which way the surface at `q` faces, turned towards the eye: `facing`, for a `Point`.
+fn point_facing(q: Point) -> Vec3 {
+    let normal = gbuffer::unpack_normal(q.normal)
+    if normal.dot(q.offset) > 0.0 { -normal } else { normal }
+}
+
+/// `blurred`, of occlusion, from `points` round `p` in place of the G-buffer (`surfaces` read only at `p`, for the model's own occlusion picture).
+fn blurred_points(raw: &gpu::Image<Vec4>, points: &gpu::Image<Point>, surfaces: &gpu::Image<gbuffer::Surface>, p: Vec2i, width: i32, height: i32) -> Vec4 {
+    let here = points.get(p)
+    if here.normal == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+    let n = point_facing(here)
+    let depth = here.offset.length
+    let mut total = vec3(0.0, 0.0, 0.0)
+    let mut weight = 0.0
+    let reach = if raw.get(p).w < BLUR_SPARSE { BLUR_FAR } else { BLUR_REACH }
+    for dy in -reach..reach + 1 {
+        for dx in -reach..reach + 1 {
+            let q = vec2i((p.x + dx).clamp(0, width - 1), (p.y + dy).clamp(0, height - 1))
+            let there = points.get(q)
+            if there.normal != 0 {
+                let alike = point_facing(there).dot(n).max(0.0).pow(8.0)
+                let off = n.dot(there.offset - here.offset).abs() / depth
+                let near = (1.0 - off * 100.0).max(0.0)
+                let w = alike * near
+                total = total + raw.get(q).xyz * w
+                weight += w
+            }
+        }
+    }
+    let kept = if weight > 0.0 { total / weight } else { raw.get(p).xyz }
+    let own = kept * surfaces.get(p).occlusion()
+    vec4(own.x, own.y, own.z, 1.0)
+}
+
+/// GTAO as `ground_truth_occlusion` works it out, from `points` alone, `slices` slices of `steps` steps each side: far cheaper, and noisier
+/// for each frame by as much fewer as they are. `p` is the pixel of the window's size it's worked out for, `at` where its sample goes (`p`, or
+/// half of it for a sample at half the size).
+fn depth_occlusion(points: &gpu::Image<Point>, camera: gpu::Camera, reach: f32, p: Vec2i, at: Vec2i, width: i32, height: i32, frame: u32, strength: f32, slices: u32, steps: u32) -> Vec4 {
+    let here = points.get(p)
+    if here.normal == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+    let position = in_view(camera, here.offset)
+    let to_eye = (-position).normalized
+    let n = in_view(camera, point_facing(here)).normalized
+    let depth = (-position.z).max(0.0001)
+    let pixels = (reach * gpu::Camera::FOCAL * height as f32 * 0.5 / depth).clamp(GTAO_LEAST_PIXELS, GTAO_MOST_PIXELS)
+    let mut rng = Random::new(at.x as u32, at.y as u32, frame)
+    let turn = rng.next()
+    let along = rng.next()
+    let mut seen = 0.0
+    for slice in 0..slices {
+        let phi = (slice as f32 + turn) / slices as f32 * f32::PI
+        let step = vec2(phi.cos(), phi.sin())
+        let way = vec3(step.x, -step.y, 0.0)
+        let ortho = way - to_eye * way.dot(to_eye)
+        let axis = way.cross(to_eye).normalized
+        let projected = n - axis * n.dot(axis)
+        let length = projected.length
+        if length > 0.0001 {
+            let cos_n = (projected.dot(to_eye) / length).clamp(-1.0, 1.0)
+            let sign = if projected.dot(ortho) < 0.0 { -1.0 } else { 1.0 }
+            let n_angle = sign * cos_n.acos()
+            let mut c0: f32 = -1.0
+            let mut c1: f32 = -1.0
+            for side in 0..2 {
+                let direction = if side == 0 { -1.0 } else { 1.0 }
+                for k in 0..steps {
+                    let reach_at = (k as f32 + along) / steps as f32
+                    let offset = (reach_at * reach_at + 1.0 / pixels) * pixels * direction
+                    let q = vec2i((p.x as f32 + step.x * offset + 0.5).floor() as i32, (p.y as f32 + step.y * offset + 0.5).floor() as i32)
+                    if q.x >= 0 && q.x < width && q.y >= 0 && q.y < height {
+                        let there = points.get(q)
+                        if there.normal != 0 {
+                            let delta = in_view(camera, there.offset) - position
+                            let far = delta.length
+                            if far > 0.0001 {
+                                let cos_h = delta.dot(to_eye) / far
+                                let falloff = (2.0 - 2.0 * far / reach).clamp(0.0, 1.0)
+                                let counted = -1.0 + (cos_h + 1.0) * falloff
+                                if side == 0 { c0 = c0.max(counted) } else { c1 = c1.max(counted) }
+                            }
+                        }
+                    }
+                }
+            }
+            seen += length * slice_arc(n_angle, cos_n, c0, c1)
+        } else {
+            seen += 1.0
+        }
+    }
+    let open = 1.0 - (1.0 - (seen / slices as f32).clamp(0.0, 1.0)) * strength
+    vec4(open, open, open, 1.0)
+}
+
+/// Occlusion by GTAO from `Point`s, the way `how` says: `OCCLUSION_GTAO_DEPTH`, or `OCCLUSION_GTAO_FAST`, worked out at half the size. What
+/// `GroundTruthOcclusion` does, for a third of the time, or a fifth.
+mod struct DepthOcclusion {
+    points_kernel: wgpu::Kernel<Point>,
+    gtao: wgpu::Kernel<Vec4>,
+    accumulator: Accumulator,
+    points: gpu::Image<Point>,
+    raw: gpu::Image<Vec4>,
+    how: usize,
+}
+
+impl DepthOcclusion {
+    mod fn new(gpu: &mut wgpu::Gpu, how: usize) -> DepthOcclusion {
+        DepthOcclusion { points_kernel: wgpu::Kernel::empty(), gtao: wgpu::Kernel::empty(), accumulator: Accumulator::new(gpu), points: gpu.image(1, 1), raw: gpu.image(1, 1), how }
+    }
+}
+
+impl pipeline::Pass<Frame> for DepthOcclusion {
+    fn name(&self) -> string = if self.how == OCCLUSION_GTAO_FAST { string::from("occlusion: GTAO, fast") } else { string::from("occlusion: GTAO") }
+    fn runs(&self, frame: &Frame) -> bool = frame.picked(OCCLUSION, self.how)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let model = frame.model.at(0)
+        let half = self.how == OCCLUSION_GTAO_FAST
+        let width = frame.surfaces.width
+        let height = frame.surfaces.height
+        gpu.fit_points(&mut self.points)
+        if !half {
+            gpu.fit_points(&mut self.raw)
+        } else if self.raw.width != (width + 1) / 2 || self.raw.height != (height + 1) / 2 {
+            gpu.resize(&mut self.raw, (width + 1) / 2, (height + 1) / 2)
+        }
+        {
+            let surfaces = &frame.surfaces
+            let eye = frame.camera.eye
+            self.points_kernel.fill(gpu, &mut self.points, (p) => point_of(surfaces.get(p), eye))
+        }
+        {
+            let points = &self.points
+            let camera = frame.camera
+            let reach = (model.high - model.low).length * GTAO_REACH
+            let w = width as i32
+            let h = height as i32
+            let counter = frame.counter
+            let strength = frame.gtao_strength
+            let slices = DEPTH_GTAO_SLICES
+            let steps = DEPTH_GTAO_STEPS
+            let scale: i32 = if half { 2 } else { 1 }
+            self.gtao.fill(gpu, &mut self.raw, (at) => depth_occlusion(&*points, camera, reach, vec2i((at.x * scale).min(w - 1), (at.y * scale).min(h - 1)), at, w, h, counter, strength, slices, steps))
+        }
+        self.accumulator.resolve_points(gpu, model, frame.counter, frame.camera, &frame.surfaces, &frame.previous, &self.points, frame.last_camera, &self.raw, half, &mut frame.occlusion)
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.points_kernel.time_ms(gpu) + self.gtao.time_ms(gpu) + self.accumulator.ms(gpu)
 }
 
 /// Occlusion by GTAO: the G-buffer's positions and normals, and nothing else. What's off the screen or hidden behind
@@ -319,7 +511,7 @@ impl GroundTruthOcclusion {
 }
 
 impl pipeline::Pass<Frame> for GroundTruthOcclusion {
-    fn name(&self) -> string = string::from("occlusion: GTAO")
+    fn name(&self) -> string = string::from("occlusion: GTAO, reference")
     fn runs(&self, frame: &Frame) -> bool = frame.picked(OCCLUSION, OCCLUSION_GTAO)
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
@@ -331,7 +523,8 @@ impl pipeline::Pass<Frame> for GroundTruthOcclusion {
             let width = frame.surfaces.width as i32
             let height = frame.surfaces.height as i32
             let counter = frame.counter
-            self.gtao.fill(gpu, &mut self.raw, (p) => ground_truth_occlusion(surfaces.get(p), &*surfaces, camera, reach, p, width, height, counter))
+            let strength = frame.gtao_strength
+            self.gtao.fill(gpu, &mut self.raw, (p) => ground_truth_occlusion(surfaces.get(p), &*surfaces, camera, reach, p, width, height, counter, strength))
         }
         self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &frame.previous, frame.last_camera, &self.raw, &mut frame.occlusion, 1.0, true, HISTORY)
     }

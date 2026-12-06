@@ -693,6 +693,16 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
                 *place = picked_at as usize
             }
         }
+        let occlusion = rt.picks[realtime::OCCLUSION]
+        if occlusion == realtime::OCCLUSION_GTAO || occlusion == realtime::OCCLUSION_GTAO_DEPTH || occlusion == realtime::OCCLUSION_GTAO_FAST {
+            let mut strength = rt.gtao_strength
+            let mut share: CuiPropOpts = zeroed()
+            share.min = 0.0
+            share.max = 1.0
+            share.step = 0.01
+            share.tooltip = "how dark GTAO's occlusion is: 0 none, 1 as measured"
+            if cui_prop_float_ex(ctx, "GTAO strength", &mut strength, &share) { rt.gtao_strength = strength.clamp(0.0, 1.0) }
+        }
         let mut ambient = rt.ambient
         let mut amount: CuiPropOpts = zeroed()
         amount.min = 0.0

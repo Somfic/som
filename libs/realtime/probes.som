@@ -359,7 +359,7 @@ impl Frame {
     /// Whether the world probes are needed: for the diffuse light that is them or ends its rays on them, and for the specular light's idea of how much sky a
     /// surface can see (`probe_sample`), which the sky's reflection and the traced one's that missed would otherwise show everywhere.
     mod fn wants_world_probes(&self) -> bool {
-        self.picked(DIFFUSE, DIFFUSE_PROBES) || self.picked(DIFFUSE, DIFFUSE_SCREEN) || self.picked(SPECULAR, SPECULAR_SKY) || self.picked(SPECULAR, SPECULAR_TRACED)
+        self.picked(DIFFUSE, DIFFUSE_PROBES) || self.picked(DIFFUSE, DIFFUSE_SCREEN) || self.picked(SPECULAR, SPECULAR_SKY) || self.picked(SPECULAR, SPECULAR_SKY_NO_RAYS) || self.picked(SPECULAR, SPECULAR_TRACED)
     }
 }
 

@@ -253,7 +253,7 @@ fn pack_normal(n: Vec3) -> u32 {
 }
 
 /// The normal `pack_normal` made `word` of.
-fn unpack_normal(word: u32) -> Vec3 {
+pub fn unpack_normal(word: u32) -> Vec3 {
     let x = (word & 65535) as f32 / 65535.0 * 2.0 - 1.0
     let y = (word >> 16) as f32 / 65535.0 * 2.0 - 1.0
     let z = 1.0 - x.abs() - y.abs()
