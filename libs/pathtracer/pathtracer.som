@@ -134,7 +134,8 @@ fn lamp_weight(lamp: scene::Light, point: Vec3, normal: Vec3) -> f32 {
     let to = lamp.position - point
     let far = to.length
     let towards = to / far.max(0.0001)
-    let facing = normal.dot(towards)
+    // A normal of nothing is a point in the air, which has no side to face.
+    let facing = if normal.length > 0.0 { normal.dot(towards) } else { 1.0 }
     if facing <= 0.0 { return 0.0 }
     let colour = lamp.color
     let brightness = colour.r * 0.2126 + colour.g * 0.7152 + colour.b * 0.0722
@@ -146,6 +147,8 @@ fn lamp_weight(lamp: scene::Light, point: Vec3, normal: Vec3) -> f32 {
 struct Lamplight {
     towards: Vec3,
     light: Color<Linear>,
+    /// How far the lamp is.
+    far: f32,
 }
 
 /// The light of one of the `lamps`, for the surface at `point` facing `normal`: the lamp is
@@ -184,7 +187,41 @@ fn lamp_light(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lam
         if !clear { return none }
     }
     let share = lamp.intensity * lamp.reach(far, towards) * (total / weight)
-    Lamplight { towards, light: lamp.color * share }
+    Lamplight { towards, light: lamp.color * share, far }
+}
+
+/// The light the air scatters into a ray that goes `distance` from `origin` along `dir`: one place along it is picked, as likely as the air scatters there,
+/// and the light that comes to it counted, from the sun, one of the lamps and the sky (each by a ray, which the air takes light from on its way); of
+/// the share of the light that the air takes from the ray, the albedo's is scattered. What the air takes from what is behind the ray (its
+/// transmittance) is for the caller. Nothing where there's no air (`Fog`).
+fn fog_light(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, sky: &scene::Sky, sun_at: Vec3, origin: Vec3, dir: Vec3, distance: f32, bias: f32, rng: &mut Random) -> Color<Linear> {
+    let fog = sky.fog
+    let dark = linear(0.0, 0.0, 0.0)
+    let total = fog.depth(origin, dir, distance)
+    if total <= 0.00001 { return dark }
+    let taken = 1.0 - (-total).exp()
+    // Where along it: its depth picked from what the air takes, as likely as that is thick there.
+    let optical = -(1.0 - rng.next() * taken).ln()
+    let place = fog.distance_at(origin, dir, optical).min(distance)
+    let point = origin + dir * place
+    let mut light = dark
+    let sun = towards_sun(rng, sun_at)
+    if !scene.blocked(ray::Ray::new(point, sun)) {
+        light += sky.sun_light * (fog.phase(sun.dot(dir)) * fog.transmittance(point, sun, fog.range))
+    }
+    let lamp = lamp_light(scene, materials, lamps, point, vec3(0.0, 0.0, 0.0), bias, false, rng)
+    if lamp {
+        light += lamp.light * (fog.phase(lamp.towards.dot(dir)) * fog.transmittance(point, lamp.towards, lamp.far))
+    }
+    // The sky, from a way anywhere round: as likely as any, which is a quarter of a turn's solid angle over.
+    let height = 1.0 - 2.0 * rng.next()
+    let round = (1.0 - height * height).max(0.0).sqrt()
+    let spin = 2.0 * f32::PI * rng.next()
+    let way = vec3(round * spin.cos(), height, round * spin.sin())
+    if !scene.blocked(ray::Ray::new(point, way)) {
+        light += sky_light(sky, way) * (fog.phase(way.dot(dir)) * 4.0 * f32::PI * fog.transmittance(point, way, fog.range))
+    }
+    light * (taken * fog.albedo)
 }
 
 /// What a path brings back: by the matte, which the surface's colour is taken out of (that's what
@@ -208,7 +245,15 @@ struct Paths {
 fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &Looks, eye: Vec3, toward: Vec3, sky: &scene::Sky, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Paths {
     let dark = linear(0.0, 0.0, 0.0)
     // Nothing there: the sky, the way the pixel looks (`toward`).
-    if g.part == 0 { return Paths { diffuse: sky_light(sky, toward), shine: dark } }
+    if g.part == 0 {
+        if sky.fog.is_on() {
+            // The sky seen through the air, as far as it goes: less of it, and the air's own light in the ray.
+            let way = toward.normalized
+            let scattered = fog_light(scene, materials, lamps, sky, sun_at, eye, way, sky.fog.range, bias, rng)
+            return Paths { diffuse: sky_light(sky, toward) * sky.fog.transmittance(eye, way, sky.fog.range), shine: scattered }
+        }
+        return Paths { diffuse: sky_light(sky, toward), shine: dark }
+    }
     let away = g.position - eye
     let mut normal = g.normal().normalized
     // The first surface's bumps count for the light and where it goes on; the rays start from the
@@ -225,7 +270,14 @@ fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps
     // Where it has one, the first surface's highlight is stretched along a way its pixel gives.
     if g.anisotropy_amount() > 0.0 { brdf = brdf.with_tangent(g.anisotropy_direction()) }
     let to_eye = -away.normalized
-    follow(scene, materials, lamps, looks, at, normal, shading, lift, params, brdf, to_eye, sky, sun_at, bias, bounces, cutouts, rng)
+    let paths = follow(scene, materials, lamps, looks, at, normal, shading, lift, params, brdf, to_eye, sky, sun_at, bias, bounces, cutouts, rng)
+    if !sky.fog.is_on() { return paths }
+    // The air between the eye and the surface: it takes some of the light that comes along, and scatters its own into it.
+    let distance = away.length
+    let way = away / distance.max(0.0001)
+    let kept = sky.fog.transmittance(eye, way, distance)
+    let scattered = fog_light(scene, materials, lamps, sky, sun_at, eye, way, distance, bias, rng)
+    Paths { diffuse: paths.diffuse * kept, shine: paths.shine * kept + scattered }
 }
 
 /// What `radiance` does from the first surface on: the path that starts at `start`, a surface facing `facing` (its
@@ -262,17 +314,19 @@ fn follow(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: 
         if !in_flight {
             let point = at + normal * lift
             let sun = towards_sun(rng, sun_at)
+            // The air takes some of it on the way.
+            let sun_light = if sky.fog.is_on() { sky.sun_light * sky.fog.transmittance(point, sun, sky.fog.range) } else { sky.sun_light }
             // The sun's light through a gap in a cut-out part is only asked about for the first surface, in
             // a scene that has any: for the rest it's worth little, and costs a trace each.
             if !inside && shading.dot(sun) > 0.0 && (if cutouts && bounce == 0 { open(scene, materials, ray::Ray::new(point, sun), bias, rng) } else { !scene.blocked(ray::Ray::new(point, sun)) }) {
                 let lit = brdf.lit_by(shading, to_eye, sun)
                 if bounce == 0 {
-                    diffuse += lit.matte * sky.sun_light
-                    shine += lit.shine * sky.sun_light
+                    diffuse += lit.matte * sun_light
+                    shine += lit.shine * sun_light
                 } else if shiny {
-                    shine += through * lit.total() * sky.sun_light
+                    shine += through * lit.total() * sun_light
                 } else {
-                    diffuse += through * lit.total() * sky.sun_light
+                    diffuse += through * lit.total() * sun_light
                 }
             }
             // And one of the lamps' light, the same way.
@@ -280,13 +334,14 @@ fn follow(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: 
                 let lamp = lamp_light(scene, materials, lamps, point, shading, bias, cutouts && bounce == 0, rng)
                 if lamp {
                     let lit = brdf.lit_by(shading, to_eye, lamp.towards)
+                    let energy = if sky.fog.is_on() { lamp.light * sky.fog.transmittance(point, lamp.towards, lamp.far) } else { lamp.light }
                     if bounce == 0 {
-                        diffuse += lit.matte * lamp.light
-                        shine += lit.shine * lamp.light
+                        diffuse += lit.matte * energy
+                        shine += lit.shine * energy
                     } else if shiny {
-                        shine += through * lit.total() * lamp.light
+                        shine += through * lit.total() * energy
                     } else {
-                        diffuse += through * lit.total() * lamp.light
+                        diffuse += through * lit.total() * energy
                     }
                 }
             }
@@ -311,7 +366,15 @@ fn follow(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: 
         }
         in_flight = false
         let r = ray::Ray::new(origin, dir)
-        let hit = scene.trace(r) else {
+        let found = scene.trace(r)
+        if sky.fog.is_on() && !inside {
+            // The air between where the ray starts and where it ends: it scatters light into it, and takes some of what comes along it.
+            let travelled = if found { found.t } else { sky.fog.range }
+            let scattered = fog_light(scene, materials, lamps, sky, sun_at, origin, dir, travelled, bias, rng)
+            if shiny { shine += through * scattered } else { diffuse += through * scattered }
+            through *= sky.fog.transmittance(origin, dir, travelled)
+        }
+        let hit = found else {
             let escaped = sky_light(sky, dir.normalized)
             if shiny { shine += through * escaped } else { diffuse += through * escaped }
             break

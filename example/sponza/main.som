@@ -254,6 +254,8 @@ struct Controls {
     /// The sky (`scene::GRADIENT` or `scene::ATMOSPHERE`) and, for an atmosphere, the hour of the day.
     sky_kind: i32,
     hour: f32,
+    /// How much light the air takes from one end of the scene to the other, never less than `scene::HAZE_LEAST` (`scene::Fog::haze`).
+    haze: f32,
     times: [f32; TIMES],
 }
 
@@ -757,6 +759,15 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
             time.suffix = "h"
             if cui_prop_float_ex(ctx, "Time of day", &mut hour, &time) { controls.hour = hour.clamp(0.0, 24.0) }
         }
+        // The air, whatever the sky: never thinner than a faint haze, which gives the sun faint shafts.
+        let mut haze = controls.haze
+        let mut thin: CuiPropOpts = zeroed()
+        thin.min = scene::HAZE_LEAST
+        thin.max = 2.0
+        thin.step = 0.01
+        thin.format = "%.2f"
+        thin.tooltip = "how much light the air takes from one end of the scene to the other: never less than the faintest, so the sun always has shafts (the path tracer so far)"
+        if cui_prop_float_ex(ctx, "Haze", &mut haze, &thin) { controls.haze = haze.clamp(scene::HAZE_LEAST, 2.0) }
     }
 
     // The real-time renderer's graphics settings, as a game's menu has them: a technique for each part of the picture, and
@@ -1056,7 +1067,7 @@ fn main() {
     // What each frame's passes share. The scenes loaded are kept in it, as many as have been
     // asked for, each at a place among them (`places`: -1 for one that hasn't been loaded).
     let mut frame = pathtracer::Frame::new(&mut gpu, model, first.camera, first.sun, first.bias)
-    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, sky_kind: scene::ATMOSPHERE, hour: 12.0, times: [0.0; TIMES] }
+    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, sky_kind: scene::ATMOSPHERE, hour: 12.0, haze: 0.15, times: [0.0; TIMES] }
     let mut places: List<i32> = List::empty()
     for _ in 0..all.len { places.push(-1) }
     place(&mut places, 0, 0)
@@ -1071,6 +1082,7 @@ fn main() {
     let mut rt_frame = realtime::Frame::new(&mut gpu)
     let mut sky_maker = scene::SkyMaker::new(&mut gpu)
     let mut sky_made_for: (i32, f32, usize) = (-1, -1.0, 0)
+    let mut fog_made_for: (f32, usize) = (-1.0, 0)
     let mut rt_passes = realtime::Frame::passes(&mut gpu)
     gpu.set_owner(string::from("interface"))
     let mut inspector = debug::Inspector::new(&mut gpu)
@@ -1090,7 +1102,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS` (`3` screen space), `SOM_REFLECTIONS_QUALITY`, `SOM_SHADOWS` (`1` rays, `2` off), `SOM_SHADOWS_QUALITY`, `SOM_DIRECT`, `SOM_AA` (`2` is FXAA), `SOM_SCALE` (`1` three quarters, `2` half) and `SOM_GLASS` (`1` is off, `2` rays) and `SOM_GLASS_QUALITY` (`0` no dispersion, `1` red, green and blue, `2` six colours) set the graphics settings, and `SOM_TEXTURES=0` keeps the pictures plain, not compressed, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS` (`3` screen space), `SOM_REFLECTIONS_QUALITY`, `SOM_SHADOWS` (`1` rays, `2` off), `SOM_SHADOWS_QUALITY`, `SOM_DIRECT`, `SOM_AA` (`2` is FXAA), `SOM_SCALE` (`1` three quarters, `2` half) and `SOM_GLASS` (`1` is off, `2` rays) and `SOM_GLASS_QUALITY` (`0` no dispersion, `1` red, green and blue, `2` six colours) set the graphics settings, `SOM_HAZE` (hundredths: the air takes that much light across the scene), and `SOM_TEXTURES=0` keeps the pictures plain, not compressed, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
@@ -1149,6 +1161,12 @@ fn main() {
     if hour_text {
         let n: i32? = i32::parse(hour_text)
         if n { controls.hour = n as f32 }
+    }
+    // `SOM_HAZE=50`: the air takes half the light across the scene (in hundredths).
+    let haze_text: string? = io::get_env("SOM_HAZE")
+    if haze_text {
+        let n: i32? = i32::parse(haze_text)
+        if n { controls.haze = (n as f32 * 0.01).max(scene::HAZE_LEAST) }
     }
     // The graphics settings, each by its enum's number (`realtime::GraphicsSettings`).
     let mut settings = rt_frame.settings
@@ -1360,6 +1378,13 @@ fn main() {
             sky_made_for = (controls.sky_kind, controls.hour, shown_scene)
             frame.accumulated = 0
         }
+        // The air: thick as the haze says, over the scene shown; what the paths have is the paths of another air.
+        let foggy = frame.models.get(frame.at) else break
+        if fog_made_for[0] != controls.haze || fog_made_for[1] != shown_scene {
+            fog_made_for = (controls.haze, shown_scene)
+            frame.accumulated = 0
+        }
+        sky_maker.set_fog(scene::Fog::haze(controls.haze, foggy.low, foggy.high))
         let sky = sky_maker.sky()
         frame.sky = sky
         frame.sun = sky.sun

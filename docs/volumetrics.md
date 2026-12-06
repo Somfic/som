@@ -1,0 +1,67 @@
+# Volumetrics: fog, light shafts, lamp halos
+
+*Plan and status. The path tracer follows light through the air as well as through solids; the real-time renderer will, in tiers from a cheap
+analytic fog to a froxel grid lit by shadow maps or by rays. Both go by one description of the air, `scene::Fog`, which is part of the `Sky`:
+the world is its sky, its sun and its air.*
+
+## What the air is
+
+A medium that takes some of the light that goes through it and scatters some of what it takes (single scattering, so far):
+
+- `density`: how much light it takes in each unit of distance, at `floor`; `height`: how far up it takes to be 1/e as thick (0 for the same
+  all through);
+- `albedo`: the share of what it takes that it scatters on; `anisotropy`: which way (Henyey-Greenstein; 0.7 is a haze, which sends most of it forward);
+- `range`: how far it reaches, which a ray that leaves the scene is followed.
+
+Its optical depth along a ray is exact (`Fog::depth`, with `distance_at` its inverse), so the light it takes from a ray isn't noisy. It's the medium
+`pbr::Medium` already follows inside a solid, everywhere.
+
+**The world setting.** Next to the time of day there's a `Haze`: how much light the air takes from one end of the scene to the other along the
+ground (an optical depth: 1 is about two thirds). It's never less than `HAZE_LEAST` (0.08), so the air is never quite clear and the sun always has
+faint shafts. Since it's relative to the scene's size it means the same in a hall of 30 metres and a model in centimetres (`Fog::haze`).
+
+**glTF.** `KHR_materials_volume` and `KHR_materials_scatter` (which `libs/gltf` reads) describe light *inside a solid mesh*: the path tracer already
+renders those through `Medium`. No ratified glTF extension describes fog in the air or light shafts, so the world's air comes from the setting above.
+A closed mesh with a scattering material and an index of refraction of 1 is already a local fog volume in the path tracer, which is one way to
+author local volumes in a glTF later.
+
+## Path tracer (the reference)
+
+Done (`libs/pathtracer`, `fog_light`):
+
+- Every stretch of a path through the air: the camera's to its first surface (or the sky), and each one after a bounce. The light that comes along
+  it is taken by the air's exact transmittance; the air's own light is added by picking one place along the stretch, as likely as the air scatters
+  there, and counting the light that comes to it (next event estimation) from the sun (its disc: soft shafts), one of the lamps, and the sky from a
+  way at random, each by a shadow ray that the air takes light from on its way. The sun's and the lamps' light at a surface is taken by the air too.
+- No fog (`density` 0) costs nothing: every one of these is behind `Fog::is_on`.
+
+Not yet:
+
+- Equiangular sampling for lamps (Kulla and Fajardo): a lamp's halo is noisy without it.
+- Multiple scattering (a path that goes on from a scatter), a path that scatters in a local medium in the air, and a density that isn't a function of
+  height alone (delta and ratio tracking).
+- The first surface's own glow (`Surface::glow`, added after the filter) isn't taken by the air.
+
+## Real-time renderer
+
+| Tier | Technique | What it gets you | Cost |
+|---|---|---|---|
+| Fog | Analytic height fog tinted by the sky, and closed-form lamp halos (the integral of inverse-square light along the ray) | Depth haze, glow round lamps; no shafts, no shadowing | well under 0.1 ms |
+| Froxel, low to high | A frustum-aligned grid (about 160 by 90 by 64): inject the sun (its shadow map), the lamps that have local shadow maps, and ambient from the light probes; reproject over time with jitter; integrate front to back; one lookup a pixel | Real shafts, shadowed local lights, any number of lights, local volumes; the cost doesn't go with the window's size | about 0.3-1 ms |
+| Ray traced | The same grid with visibility from rays (1 or 2 a froxel) rather than the maps | Shafts through cut-outs and glass, no limit of 24 lamp maps | about 1-3 ms, with the shared denoiser (`graphics-settings.md`, item 8) |
+
+Left out: screen-space radial-blur god rays. They need the sun on screen and break at its edges; worth it only as a very cheap fallback on a weak GPU
+or the web, where the froxel's 3D textures and the 16-textures-a-shader limit would be a problem.
+
+A setting like the others: **Volumetrics: Off, Fog, Froxel (quality), Ray traced (quality)**; quality is the grid's size, the steps and the temporal blend.
+
+Things to settle: glass is drawn after the picture is put together, so the air has to be applied before it or at the glass's depth; sky pixels use the
+atmosphere's own haze; only the 24 brightest lamps have shadow maps, so the rest get unshadowed halos.
+
+## Order
+
+1. Path tracer: homogeneous and height fog, delta-free single scattering with next event estimation. **Done**, with the world's `Haze`.
+2. Path tracer: equiangular sampling for lamps; the glow taken by the air.
+3. Real-time `Fog` tier (analytic).
+4. Real-time froxel: sun and lamps by shadow maps, ambient from the probes.
+5. Real-time ray traced visibility in the froxel, once the shared denoiser exists.

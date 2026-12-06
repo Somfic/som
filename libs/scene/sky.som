@@ -280,6 +280,8 @@ pub struct Sky {
     pub sun_light: Color<ColorSpace::Linear>,
     /// `GRADIENT` or `ATMOSPHERE`.
     pub kind: i32,
+    /// The air, which light has to go through (`Fog`): none until `SkyMaker::set_fog` says.
+    pub fog: Fog,
 }
 
 impl Copy for Sky {}
@@ -404,7 +406,7 @@ impl SkyMaker {
             made: wgpu::Material::new(square, made),
             filter: wgpu::Material::new(square, filtered),
             mesh: gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3]),
-            sky: Sky { cube, harmonics: Harmonics::of(GRADIENT, sun), sun, sun_light: SUN_LIGHT, kind: GRADIENT },
+            sky: Sky { cube, harmonics: Harmonics::of(GRADIENT, sun), sun, sun_light: SUN_LIGHT, kind: GRADIENT, fog: Fog::off() },
         }
         maker.make(gpu, GRADIENT, vec3(0.3, 1.0, 0.15).normalized)
         maker
@@ -412,6 +414,11 @@ impl SkyMaker {
 
     /// The sky made last.
     pub fn sky(&self) -> Sky = self.sky;
+
+    /// The air the sky made from here on has, and the one made last: it changes nothing else, so a new fog is no new sky to draw.
+    pub fn set_fog(&mut self, fog: Fog) {
+        self.sky.fog = fog
+    }
 
     /// Makes a sky of `kind` with the sun the way `towards_sun` is, which then is what `sky` gives: for a gradient
     /// the sun is where it's said and as warm as it always was, for an atmosphere it's as the air leaves it.
@@ -428,6 +435,6 @@ impl SkyMaker {
             }
         }
         let sun_light = if kind == ATMOSPHERE { Sky::sun_light_through_air(sun) } else { SUN_LIGHT }
-        self.sky = Sky { cube: self.sky.cube, harmonics: Harmonics::of(kind, sun), sun, sun_light, kind }
+        self.sky = Sky { cube: self.sky.cube, harmonics: Harmonics::of(kind, sun), sun, sun_light, kind, fog: self.sky.fog }
     }
 }
