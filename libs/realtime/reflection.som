@@ -79,12 +79,15 @@ fn reflected_light(g: gbuffer::Surface, light: Vec4, kept: Vec4, materials: &gpu
     let sees = specular_occlusion(cos_v, kept.x.min(sky_open(g, r.shading, reflected, ambient.roughness, eye, grid, scene, true, irradiance, depth, lift)), ambient.roughness)
     let coat_light = sky.cube.sample_lod(reflected, ambient.coat_roughness * top) as Vec4
     let coat = linear(coat_light.x, coat_light.y, coat_light.z) * (ambient.coat * sees)
+    // A traced reflection has met what is in the way itself, so it isn't darkened by what the surface keeps of the sky again.
     let mut shine = linear(light.x, light.y, light.z)
+    let mut shine_sees = 1.0
     if !reflects(ambient) {
         let shine_light = sky.cube.sample_lod(reflected, ambient.roughness * top) as Vec4
         shine = linear(shine_light.x, shine_light.y, shine_light.z)
+        shine_sees = sees
     }
-    let total = (ambient.shine * shine * sees + coat) * scale
+    let total = (ambient.shine * shine * shine_sees + coat) * scale
     vec4(total.r, total.g, total.b, 0.0)
 }
 

@@ -48,15 +48,23 @@ fn sky_diffuse(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::M
 /// probes' rays found (`probe_sample`): 1 in the open, 0 shut in. The probes that don't know (none sees `g`) say 1. With `by_ray`, a ray to each probe says
 /// whether it sees `g`; without, their depths alone, which is far cheaper and lets a little through what's thin.
 mod fn sky_open(g: gbuffer::Surface, n: Vec3, reflected: Vec3, roughness: f32, eye: Vec3, grid: Grid, scene: &ray::Traced, by_ray: bool, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> f32 {
+    let s = probes_round(g, n, reflected, roughness, eye, grid, scene, by_ray, irradiance, depth, lift)
+    if s.weight > 0.0 { s.open } else { 1.0 }
+}
+
+/// What the probes round `g` say (`probe_sample`): how much sky it sees the way its shine looks, and the light that falls on it.
+fn probes_round(g: gbuffer::Surface, n: Vec3, reflected: Vec3, roughness: f32, eye: Vec3, grid: Grid, scene: &ray::Traced, by_ray: bool, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> ProbeSample {
     let away = g.position - eye
     let mut geometric = g.normal().normalized
     if geometric.dot(away) > 0.0 { geometric = -geometric }
     let point = g.position + geometric * (lift + 0.0005 * away.length + grid.spacing * 0.1)
     let spread = roughness * roughness
     let look = (reflected * (1.0 - spread) + n * spread).normalized
-    let s = probe_sample(point, n, look, true, grid, scene, by_ray, irradiance, depth)
-    if s.weight > 0.0 { s.open } else { 1.0 }
+    probe_sample(point, n, look, true, grid, scene, by_ray, irradiance, depth)
 }
+
+/// What a shine sees where the sky is shut out, as a share of the light that falls there: the room's surfaces are not mirrors, they keep about half.
+mod @const ROOM_KEEPS: f32 = 0.5
 
 /// The light `g`'s shine and coat get from `sky`: what they keep of the sky reflected at their roughness, darkened by
 /// what it keeps of the sky (`kept`) and, by `how` (`SKY_BY_OCCLUSION`, `SKY_BY_PROBES` or `SKY_BY_RAYS`), what the world probes say of
@@ -71,9 +79,19 @@ fn sky_specular(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::
     let shine_light = sky.cube.sample_lod(reflected, ambient.roughness * top) as Vec4
     let coat_light = sky.cube.sample_lod(reflected, ambient.coat_roughness * top) as Vec4
     let mut open: f32 = 1.0
-    if how != SKY_BY_OCCLUSION { open = sky_open(g, r.shading, reflected, ambient.roughness, eye, grid, scene, how == SKY_BY_RAYS, irradiance, depth, lift) }
+    let mut room = vec3(0.0, 0.0, 0.0)
+    if how != SKY_BY_OCCLUSION {
+        let s = probes_round(g, r.shading, reflected, ambient.roughness, eye, grid, scene, how == SKY_BY_RAYS, irradiance, depth, lift)
+        if s.weight > 0.0 {
+            open = s.open
+            room = s.light * ROOM_KEEPS
+        }
+    }
     let sees = specular_occlusion(cos_v, kept.x.min(open), ambient.roughness)
-    let shine = ambient.shine * linear(shine_light.x, shine_light.y, shine_light.z) * sees
+    // What the shine can't see of the sky it sees of the room round it instead, which the sky's own light never reaches: a metal in the shade of a colonnade isn't black.
+    let sky_part = linear(shine_light.x, shine_light.y, shine_light.z) * sees
+    let room_part = linear(room.x, room.y, room.z) * (1.0 - sees)
+    let shine = ambient.shine * (sky_part + room_part)
     let coat = linear(coat_light.x, coat_light.y, coat_light.z) * (ambient.coat * sees)
     let total = (shine + coat) * scale
     vec4(total.r, total.g, total.b, 0.0)
