@@ -3722,6 +3722,9 @@ CUI_API bool cui_prop_int_ex(cui_ctx *ui, const char *label, int *value, const c
 CUI_API bool cui_prop_text_ex(cui_ctx *ui, const char *label, char *buf, size_t cap, const cui_prop_opts *opts);
 CUI_API bool cui_prop_bool_ex(cui_ctx *ui, const char *label, bool *value, const cui_prop_opts *opts);
 CUI_API bool cui_prop_enum_ex(cui_ctx *ui, const char *label, const char *const *items, int count, int *index, const cui_prop_opts *opts);
+/* An enum row with a second, narrower list beside the first, in the same row: a setting and its sub-setting
+ * (a technique and its quality). With sub_count 0 there is only the first. True when either changed. */
+CUI_API bool cui_prop_enum_pair_ex(cui_ctx *ui, const char *label, const char *const *items, int count, int *index, const char *const *sub_items, int sub_count, int *sub_index, const cui_prop_opts *opts);
 /* A swatch and hex value that opens the color picker. */
 CUI_API bool cui_prop_color_ex(cui_ctx *ui, const char *label, cui_color *value, const cui_prop_opts *opts);
 /* Compact X, Y (Z, W) scrub fields side by side; value holds 2, 3 or 4 floats. */

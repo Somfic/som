@@ -1,0 +1,76 @@
+# Graphics settings: techniques to add
+
+*Plan. The real-time renderer's settings (`libs/realtime/settings.som`) give each part of the picture a
+technique, picked at run time, each running only when picked; a technique that comes in more than one cost
+holds a `Quality`. The Sponza inspector shows them in its Graphics group, a technique and its quality in one
+row (`cui_prop_enum_pair_ex`). This is what is missing, in the order to do it.*
+
+## What there is
+
+| Setting | Techniques | Quality |
+|---|---|---|
+| Ambient occlusion | material maps, GTAO, ray traced | GTAO (and its strength) |
+| Global illumination | sky, light probes, screen probes, ray traced, off | none |
+| Reflections | sky, ray traced, off | sky |
+| Direct lighting | deferred, forward | none |
+| Anti-aliasing | temporal, off | none |
+| Glass | screen space, off | none |
+
+Not settings yet: the sun's shadow map and the lamp shadows (always on; the "Shadow map" checkbox only shows
+the map), and the `expose` pass, the only post-processing.
+
+## 1. Shadows: a new row
+
+The jagged edge of the sun's shadow on the floor is the shadow map's resolution. A setting for it:
+
+- **Shadow map**, with a quality: resolution and filtering (PCF, or PCSS for soft penumbrae).
+- **Ray traced**: the BVH walk everywhere, hardware ray queries behind `@if GPU_SUPPORTS_RAY_QUERIES`. Soft
+  contact shadows, no resolution to run out of. A small pass, since the rays already exist for reflections.
+- **Off**.
+
+The lamp shadows (`local.som`: 24 layers of 1024 by 1024 shared) go on the same row, traced the same way.
+Contact shadows (a short screen-space march) for small detail are a possible extra under the shadow map.
+
+## 2. Reflections: screen space
+
+A cheap technique between Sky and Ray traced. It is the usual way to get the room into a reflection (the
+gold trim of Sponza's curtains, the floor in a metal) without a ray a pixel. Where its march finds nothing it
+falls back to Sky, which already has the probe-based room fallback (`ROOM_KEEPS` in `environment.som`).
+
+## 3. Anti-aliasing: a single-frame filter, and a render scale
+
+- **FXAA or SMAA**: needs no history, so it works while the camera moves, where temporal smears.
+- **Render scale**, with temporal upscaling: the easiest way to buy back frame time for the ray-traced
+  techniques, and a natural `Quality` on the temporal one.
+
+## 4. Quality on the ray-traced techniques
+
+Ray-traced reflections, AO and GI have none. A split that fits: rays a pixel (or a probe), the roughness
+cutoff for what is traced (`REFLECT_ROUGHEST`), and tracing at half the size. They would use the same paired
+row as GTAO and the sky reflections.
+
+## 5. Glass: ray traced
+
+Next to screen space and off: refraction by rays, which sees what screen space can't (what is off screen or
+behind other glass). It matches the other ray-traced techniques.
+
+## 6. Post-processing: new rows, not alternatives
+
+- **Tone mapping**: which film curve `expose` uses (today one).
+- **Bloom**.
+- **Volumetric light**: the sun through the colonnade, for the atmosphere sky. A bigger piece than the rest.
+
+## 7. Direct lighting: tiled or clustered
+
+Only worth it where there are many lights: Bistro's night lights. Deferred and forward are fine for Sponza.
+
+## Left alone
+
+**Ambient occlusion** has the useful ground covered (material maps, GTAO, ray traced); HBAO would duplicate
+GTAO.
+
+## Order
+
+Shadows first (the most visible, and the most existing code to reuse), then screen-space reflections, the
+anti-aliasing filter and render scale, quality on the ray-traced techniques, ray-traced glass, post, and
+tiled lights if Bistro asks for them.

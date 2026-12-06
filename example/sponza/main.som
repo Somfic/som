@@ -429,6 +429,17 @@ fn choose(ctx: CuiCtx, label: cstr, names: &[cstr], at: i32) -> i32 {
     chosen
 }
 
+/// Like `choose`, with the list of what `sub_names` are beside it, in the same row, `sub` picked now and after, when `with_sub`: a technique and its quality.
+fn choose_with(ctx: CuiCtx, label: cstr, names: &[cstr], at: i32, sub_names: &[cstr], sub: &mut i32, with_sub: bool) -> i32 {
+    let first = names.get_ref(0) else return at
+    let sub_first = sub_names.get_ref(0) else return at
+    let mut chosen = at
+    let plain: CuiPropOpts = zeroed()
+    let sub_count = if with_sub { sub_names.len as i32 } else { 0 }
+    cui_prop_enum_pair_ex(ctx, label, first as *, names.len as i32, &mut chosen, sub_first as *, sub_count, sub, &plain)
+    chosen
+}
+
 /// The graphics settings' enums from their numbers (`as i32` gives them), as the inspector's lists and the `SOM_*` variables have
 /// them, with what a variant holds: anything else is the first.
 fn ambient_occlusion_of(n: i32, gtao: realtime::Gtao) -> realtime::AmbientOcclusion = if n == 1 { realtime::AmbientOcclusion::Gtao(gtao) } else if n == 2 { realtime::AmbientOcclusion::RayTraced } else { realtime::AmbientOcclusion::MaterialMaps }
@@ -718,10 +729,11 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
 
         let ao_names: [cstr; 3] = ["Material maps", "GTAO", "Ray traced"]
         match s.ambient_occlusion { realtime::AmbientOcclusion::Gtao(g) => { dev.gtao = g }, _ => {} }
-        let ao = choose(ctx, "Ambient occlusion", &ao_names, s.ambient_occlusion as i32)
+        let mut ao_quality = dev.gtao.quality as i32
+        let ao = choose_with(ctx, "Ambient occlusion", &ao_names, s.ambient_occlusion as i32, &qualities, &mut ao_quality, s.ambient_occlusion as i32 == 1)
+        dev.gtao.quality = quality_of(ao_quality)
         if ao == 1 {
             cui_push_id(ctx, "ao")
-            dev.gtao.quality = quality_of(choose(ctx, "Quality", &qualities, dev.gtao.quality as i32))
             let mut strength = dev.gtao.strength
             let mut share: CuiPropOpts = zeroed()
             share.min = 0.0
@@ -739,12 +751,9 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
 
         let reflection_names: [cstr; 3] = ["Sky", "Ray traced", "Off"]
         match s.reflections { realtime::Reflections::Sky(q) => { dev.sky_quality = q }, _ => {} }
-        let reflections = choose(ctx, "Reflections", &reflection_names, s.reflections as i32)
-        if reflections == 0 {
-            cui_push_id(ctx, "reflections")
-            dev.sky_quality = quality_of(choose(ctx, "Quality", &qualities, dev.sky_quality as i32))
-            cui_pop_id(ctx)
-        }
+        let mut sky_quality = dev.sky_quality as i32
+        let reflections = choose_with(ctx, "Reflections", &reflection_names, s.reflections as i32, &qualities, &mut sky_quality, s.reflections as i32 == 0)
+        dev.sky_quality = quality_of(sky_quality)
         s.reflections = reflections_of(reflections, dev.sky_quality)
 
         let direct_names: [cstr; 2] = ["Deferred", "Forward"]

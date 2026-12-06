@@ -387,6 +387,26 @@ bool cui_prop_enum_ex(cui_ctx *ui, const char *label, const char *const *items, 
     return changed;
 }
 
+bool cui_prop_enum_pair_ex(cui_ctx *ui, const char *label, const char *const *items, int count, int *index, const char *const *sub_items, int sub_count, int *sub_index, const cui_prop_opts *o) {
+    cui_prop_opts d;
+    memset(&d, 0, sizeof d);
+    if (!o) o = &d;
+    cui__prop_row_begin(ui, label, o, false);
+    cui_select_opts so;
+    memset(&so, 0, sizeof so);
+    so.width = CUI_FILL;
+    so.placeholder = o->placeholder;
+    bool changed = cui_select_ex(ui, "##v", items, count, index, &so);
+    if (sub_items && sub_count > 0 && sub_index) {
+        cui_select_opts sub;
+        memset(&sub, 0, sizeof sub);
+        sub.width = CUI_PX(92);
+        changed |= cui_select_ex(ui, "##sub", sub_items, sub_count, sub_index, &sub);
+    }
+    cui__prop_row_end(ui, o);
+    return changed;
+}
+
 bool cui_prop_color_ex(cui_ctx *ui, const char *label, cui_color *value, const cui_prop_opts *o) {
     cui_prop_opts d;
     memset(&d, 0, sizeof d);
