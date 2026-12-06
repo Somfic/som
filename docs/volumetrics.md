@@ -52,6 +52,8 @@ Not yet:
 | Froxel, low to high | A frustum-aligned grid (about 160 by 90 by 64): inject the sun (its shadow map), the lamps that have local shadow maps, and ambient from the light probes; reproject over time with jitter; integrate front to back; one lookup a pixel | Real shafts, shadowed local lights, any number of lights, local volumes; the cost doesn't go with the window's size | about 0.3-1 ms |
 | Ray traced | The same grid with visibility from rays (1 or 2 a froxel) rather than the maps | Shafts through cut-outs and glass, no limit of 24 lamp maps | about 1-3 ms, with the shared denoiser (`graphics-settings.md`, item 8) |
 
+**Lamps in the froxel tier.** A froxel samples a lamp's inverse-square light at one point and is a dozen pixels across, so a halo (which is brightest on the lamp, and very small) came out blocky and off the lamp. Each pixel takes every lamp's halo in closed form instead (`lamp_halo`, the analytic tier's), and the grid holds only what a lamp's shadow takes away from it (a negative light where it's shaded, which is smooth), for the lamps that have a shadow. The sum is kept at nothing or more.
+
 Left out: screen-space radial-blur god rays. They need the sun on screen and break at its edges; worth it only as a very cheap fallback on a weak GPU
 or the web, where the froxel's 3D textures and the 16-textures-a-shader limit would be a problem.
 
