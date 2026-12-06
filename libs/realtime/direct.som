@@ -39,7 +39,7 @@ impl ShadowMap {
 
 impl pipeline::Pass<Frame> for ShadowMap {
     fn name(&self) -> string = string::from("shadow")
-    fn runs(&self, frame: &Frame) -> bool = frame.shadowed
+    fn runs(&self, frame: &Frame) -> bool = frame.shadowed && frame.shadow_mode() == SHADOWS_BY_MAP
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         let view = frame.sun_view
@@ -79,6 +79,13 @@ pub struct Lighting {
     pub texel: f32,
     pub count: u32,
     pub sun: u32,
+    /// How shadows are found: `SHADOWS_OFF`, `SHADOWS_BY_MAP` or `SHADOWS_BY_RAYS`.
+    pub mode: u32,
+    /// How many pixels each way beside a point the sun's map is looked up over, and how big one is in its picture.
+    pub filter: i32,
+    pub map_step: f32,
+    /// How far a ray's start is moved off a surface, so it isn't in its own shadow.
+    pub lift: f32,
 }
 
 impl Copy for Lighting {}
@@ -101,15 +108,39 @@ fn unshadowed(l: &Lighting, point: Vec3, normal: Vec3) -> f32 {
     let uv = vec2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
     // Looked up wherever the pixel is, so every pixel of a triangle takes part; past the map's
     // edge nothing's been drawn, so nothing's in the way.
-    let seen = l.shadows.compare(uv, 0, clip.z - DEPTH_BIAS)
-    if uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || clip.z > 1.0 { return 1.0 }
+    // Looked up over the pixels beside too, for a soft edge, whatever the pixel is.
+    let width = 2 * l.filter + 1
+    let mut total = 0.0
+    for row in 0..width {
+        for column in 0..width {
+            let across = (column - l.filter) as f32
+            let down = (row - l.filter) as f32
+            total += l.shadows.compare(uv + vec2(across, down) * l.map_step, 0, clip.z - DEPTH_BIAS)
+        }
+    }
+    let seen = total / (width * width) as f32
+    if l.mode != SHADOWS_BY_MAP || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || clip.z > 1.0 { return 1.0 }
     seen
 }
 
-/// The light of the lights themselves on the surface `g`, seen from `eye`, and what it gives out: each light's share of it, as
-/// the surface's material turns it, less what its shadow takes. Anywhere in a shader or kernel: it's all both of the ways to
-/// light a surface have in common.
-mod fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<Caster>, lighting: &Lighting) -> Color<Linear> {
+/// How shadows are found, a `Lighting`'s `mode`.
+pub @const SHADOWS_OFF: u32 = 0
+pub @const SHADOWS_BY_MAP: u32 = 1
+pub @const SHADOWS_BY_RAYS: u32 = 2
+
+/// How many rays a pixel takes to the sun, which is a disc and not a point: the share that get there is how much of it shows.
+@const SUN_RAYS: i32 = 4
+
+/// A surface as the lights see it: which way it faces, to the eye and the way it's shaded, and what it does to light.
+struct Lit {
+    normal: Vec3,
+    shading: Vec3,
+    to_eye: Vec3,
+    brdf: pbr::Brdf,
+}
+
+/// The surface `g`, which isn't the sky, as `eye` sees it, with the way it faces turned to the eye if it's seen from behind.
+fn lit_seen_by(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>) -> Lit {
     let away = g.position - eye
     let mut normal = g.normal().normalized
     let mut shading = g.shading_normal()
@@ -117,26 +148,82 @@ mod fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<sce
         normal = -normal
         shading = -shading
     }
-    let to_eye = -away.normalized
     let mut brdf = pbr::Brdf::new(g.params(materials.clamped((g.part - 1) as usize).params))
     if g.anisotropy_amount() > 0.0 { brdf = brdf.with_tangent(g.anisotropy_direction()) }
+    Lit { normal, shading, to_eye: -away.normalized, brdf }
+}
+
+/// The way to `caster`'s light from `point`, and how much of it reaches there before any shadow.
+fn toward_light(caster: Caster, point: Vec3) -> (Vec3, f32) {
+    let lamp = caster.light
+    if lamp.kind == scene::DIRECTIONAL { return (-lamp.direction, 1.0) }
+    let to = lamp.position - point
+    let far = to.length
+    let l = to / far.max(0.0001)
+    (l, lamp.reach(far, l))
+}
+
+/// The light of the lights themselves on the surface `g`, seen from `eye`, and what it gives out: each light's share of it, as
+/// the surface's material turns it, less what its shadow takes, from the shadow maps. Anywhere in a shader or kernel: it's all both of the ways to
+/// light a surface have in common.
+mod fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<Caster>, lighting: &Lighting) -> Color<Linear> {
+    let s = lit_seen_by(g, eye, materials)
     // Every pixel takes the lookup, though only the sun's pixels use it.
-    let sun_light = unshadowed(lighting, g.position, normal)
+    let sun_light = unshadowed(lighting, g.position, s.normal)
     let mut light = g.glow()
     for i in 0..lighting.count {
         let caster = lights.clamped(i as usize)
         let lamp = caster.light
-        let mut l = -lamp.direction
-        let mut reach = 1.0
-        if lamp.kind != scene::DIRECTIONAL {
-            let to = lamp.position - g.position
-            let far = to.length
-            l = to / far.max(0.0001)
-            reach = lamp.reach(far, l)
-            if caster.layer >= 0 { reach = reach * local_visible(&lighting.local, caster, g.position, normal) }
-        }
+        let (l, mut reach) = toward_light(caster, g.position)
+        if lamp.kind != scene::DIRECTIONAL && caster.layer >= 0 { reach = reach * local_visible(&lighting.local, caster, g.position, s.normal) }
         if i == lighting.sun { reach = reach * sun_light }
-        let lit = brdf.lit_by(shading, to_eye, l).total()
+        let lit = s.brdf.lit_by(s.shading, s.to_eye, l).total()
+        light += lit * (lamp.color * (lamp.intensity * reach))
+    }
+    light
+}
+
+/// How much of the sun, `towards` it, shows from `origin`: the share of a few rays to points on its disc that nothing solid is in the way of.
+fn sun_by_rays(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, origin: Vec3, towards: Vec3, lift: f32, rng: &mut Random) -> f32 {
+    let mut seen = 0.0
+    for _ in 0..SUN_RAYS {
+        let dir = pathtracer::towards_sun(rng, towards)
+        if pathtracer::open(scene, materials, ray::Ray::new(origin, dir), lift, rng) { seen += 1.0 }
+    }
+    seen / SUN_RAYS as f32
+}
+
+/// Whether `lamp`'s light gets to `origin`: 1 if nothing solid is between, short of the lamp's own housing, else 0.
+fn lamp_by_ray(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamp: scene::Light, origin: Vec3, lift: f32, rng: &mut Random) -> f32 {
+    let to = lamp.position - origin
+    let far = to.length
+    let mut shadow = ray::Ray::new(origin, to / far.max(0.0001))
+    shadow.far = (far - pathtracer::LAMP_CLEARANCE).max(0.0)
+    if shadow.far <= 0.0 { return 1.0 }
+    if pathtracer::open(scene, materials, shadow, lift, rng) { 1.0 } else { 0.0 }
+}
+
+/// `lit_by_lights`, with each shadow a ray: from the surface to the sun (a few, over its disc) and to each lamp that has a shadow. For a
+/// kernel that can trace, so a deferred one.
+mod fn lit_by_rays(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<Caster>, lighting: &Lighting, scene: &ray::Traced, p: Vec2i, frame: u32) -> Color<Linear> {
+    let s = lit_seen_by(g, eye, materials)
+    let mut rng = Random::new(p.x as u32, p.y as u32, frame + 9001)
+    let away = (g.position - eye).length
+    let origin = g.position + s.normal * (lighting.lift + 0.0005 * away)
+    let mut light = g.glow()
+    for i in 0..lighting.count {
+        let caster = lights.clamped(i as usize)
+        let lamp = caster.light
+        let (l, mut reach) = toward_light(caster, g.position)
+        // Only a light that reaches, on the side that faces it, is worth a ray.
+        if reach > 0.0 && s.normal.dot(l) > 0.0 {
+            if i == lighting.sun {
+                reach = reach * sun_by_rays(scene, materials, origin, l, lighting.lift, &mut rng)
+            } else if lamp.kind != scene::DIRECTIONAL && caster.layer >= 0 {
+                reach = reach * lamp_by_ray(scene, materials, lamp, origin, lighting.lift, &mut rng)
+            }
+        }
+        let lit = s.brdf.lit_by(s.shading, s.to_eye, l).total()
         light += lit * (lamp.color * (lamp.intensity * reach))
     }
     light
@@ -158,7 +245,32 @@ mod fn handle<T>(buffer: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: 
 
 /// The lights' shadow maps and where the sun is, as `frame` has them.
 mod fn lighting_of(frame: &Frame) -> Lighting {
-    Lighting { shadows: frame.shadows, local: frame.local, sun_view: frame.sun_view, texel: frame.texel, count: frame.lights.len as u32, sun: frame.sun }
+    let model = frame.model.at(0)
+    Lighting {
+        shadows: frame.shadows,
+        local: frame.local,
+        sun_view: frame.sun_view,
+        texel: frame.texel,
+        count: frame.lights.len as u32,
+        sun: frame.sun,
+        mode: frame.shadow_mode(),
+        filter: shadow_filter(frame.settings.shadows),
+        map_step: 1.0 / frame.shadows.width as f32,
+        lift: (model.high - model.low).length * 0.00001,
+    }
+}
+
+/// How the lights' shadows are found with `settings` (`Lighting::mode`): rays are for a kernel to trace, so forward lighting, which draws, uses the maps.
+mod fn settings_mode(settings: GraphicsSettings) -> u32 {
+    let picked = settings.shadows as i32
+    if picked == 2 { return SHADOWS_OFF }
+    if picked == 1 && settings.direct_lighting == DirectLighting::Deferred { return SHADOWS_BY_RAYS }
+    SHADOWS_BY_MAP
+}
+
+impl Frame {
+    /// How the lights' shadows are found this frame.
+    mod fn shadow_mode(&self) -> u32 = settings_mode(self.settings)
 }
 
 /// Direct light by drawing the model: each triangle's pixels lit as they're drawn, into a target with 4 samples a pixel, which is
@@ -216,9 +328,9 @@ impl pipeline::Pass<Frame> for ForwardDirect {
 
 /// The light of the lights on `g`: what `lit_by_lights` gives, with the weight 1 where something is drawn and nothing where
 /// the sky is.
-fn deferred_light(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<Caster>, lighting: &Lighting) -> Vec4 {
+fn deferred_light(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<Caster>, lighting: &Lighting, scene: &ray::Traced, p: Vec2i, frame: u32) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
-    let light = lit_by_lights(g, eye, materials, lights, lighting)
+    let light = if lighting.mode == SHADOWS_BY_RAYS { lit_by_rays(g, eye, materials, lights, lighting, scene, p, frame) } else { lit_by_lights(g, eye, materials, lights, lighting) }
     vec4(light.r, light.g, light.b, 1.0)
 }
 
@@ -247,10 +359,14 @@ impl pipeline::Pass<Frame> for DeferredDirect {
         self.held.materials = handle(&model.material_buffer)
         self.held.lights = handle(&frame.lights_on_gpu)
         let lighting = lighting_of(frame)
+        // The triangles are on the GPU for the passes that trace, and for this one when the shadows are rays.
+        if lighting.mode == SHADOWS_BY_RAYS { frame.ready_to_trace(gpu) }
         let eye = frame.camera.eye
+        let counter = frame.counter
         let held = &self.held
+        let rays = &frame.rays
         let surfaces = &frame.surfaces
-        self.kernel.fill(gpu, &mut frame.direct, (p) => deferred_light(surfaces.get(p), eye, &held.materials, &held.lights, &lighting))
+        self.kernel.fill(gpu, &mut frame.direct, (p) => deferred_light(surfaces.get(p), eye, &held.materials, &held.lights, &lighting, &rays.scene, p, counter))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }
@@ -297,7 +413,7 @@ impl ShadowPicture {
 
 impl pipeline::Pass<Frame> for ShadowPicture {
     fn name(&self) -> string = string::from("shadow map picture")
-    fn runs(&self, frame: &Frame) -> bool = frame.show_shadow_map && frame.shadowed
+    fn runs(&self, frame: &Frame) -> bool = frame.show_shadow_map && frame.shadowed && frame.shadow_mode() == SHADOWS_BY_MAP
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let shadows = frame.shadows
         self.material.draw_target(gpu, &mut frame.shadow_map_target, &self.mesh, Preview { shadows, stride: shadows.width / PICTURE_SIZE })

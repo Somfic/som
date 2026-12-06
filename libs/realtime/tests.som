@@ -253,3 +253,27 @@ fn a_smooth_surface_is_traced_for_and_a_rough_dull_one_is_not() {
     assert(!reflects(rough_dull), "a rough dull one is")
     assert(reflects(rough_metal), "a rough bright one isn't")
 }
+
+@test
+fn a_shadow_map_is_as_big_and_as_soft_as_its_quality_says() {
+    let low = Shadows::Map(Quality::Low)
+    let medium = Shadows::Map(Quality::Medium)
+    let high = Shadows::Map(Quality::High)
+    assert(shadow_map_size(low) * 2 == SHADOW_SIZE && shadow_map_size(medium) == SHADOW_SIZE && shadow_map_size(high) == SHADOW_SIZE, "the maps are {shadow_map_size(low)}, {shadow_map_size(medium)} and {shadow_map_size(high)}")
+    assert(shadow_filter(low) == 0 && shadow_filter(medium) == 0 && shadow_filter(high) == 1, "the filters are {shadow_filter(low)}, {shadow_filter(medium)} and {shadow_filter(high)}")
+    assert(shadow_filter(Shadows::RayTraced) == 0 && shadow_map_size(Shadows::Off) == SHADOW_SIZE, "rays and none keep the plain map")
+}
+
+@test
+fn rays_for_shadows_are_for_a_kernel_and_forward_lighting_uses_the_maps() {
+    let mut deferred = GraphicsSettings::default()
+    deferred.shadows = Shadows::RayTraced
+    let mut forward = deferred
+    forward.direct_lighting = DirectLighting::Forward
+    let mut off = deferred
+    off.shadows = Shadows::Off
+    assert(settings_mode(deferred) == SHADOWS_BY_RAYS, "deferred rays are {settings_mode(deferred)}")
+    assert(settings_mode(forward) == SHADOWS_BY_MAP, "forward rays are {settings_mode(forward)}")
+    assert(settings_mode(off) == SHADOWS_OFF, "off is {settings_mode(off)}")
+    assert(settings_mode(GraphicsSettings::default()) == SHADOWS_BY_MAP, "the default isn't the maps")
+}

@@ -19,7 +19,7 @@ row (`cui_prop_enum_pair_ex`). This is what is missing, in the order to do it.*
 Not settings yet: the sun's shadow map and the lamp shadows (always on; the "Shadow map" checkbox only shows
 the map), and the `expose` pass, the only post-processing.
 
-## 1. Shadows: a new row
+## 1. Shadows: a new row (done)
 
 The jagged edge of the sun's shadow on the floor is the shadow map's resolution. A setting for it:
 

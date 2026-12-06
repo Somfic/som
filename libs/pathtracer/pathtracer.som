@@ -98,7 +98,7 @@ fn sky_light(sky: &scene::Sky, dir: Vec3) -> Color<Linear> {
 }
 
 /// Towards a point picked at random on the sun, which is `sun_at` away.
-fn towards_sun(rng: &mut Random, sun_at: Vec3) -> Vec3 {
+pub fn towards_sun(rng: &mut Random, sun_at: Vec3) -> Vec3 {
     let sun = sun_at.normalized
     // Any way across from the sun, and the way across both.
     let across = if sun.z.abs() < 0.9 { vec3(0.0, 0.0, 1.0) } else { vec3(1.0, 0.0, 0.0) }
@@ -114,7 +114,7 @@ fn towards_sun(rng: &mut Random, sun_at: Vec3) -> Vec3 {
 /// as solid as its `coverage` says, picked at random each time (so a few leaves shade as much as the
 /// share of the light they take, and a hole is only found by luck), and the ray goes on past where
 /// it passes. Each starts `bias` off, and more the further that is.
-fn open(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, ray: ray::Ray, bias: f32, rng: &mut Random) -> bool {
+pub fn open(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, ray: ray::Ray, bias: f32, rng: &mut Random) -> bool {
     if !scene.blocked(ray) { return true }
     let mut on = ray
     for _ in 0..8 {

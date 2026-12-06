@@ -170,7 +170,8 @@ impl pipeline::Pass<Frame> for LocalShadows {
         frame.casters.clear()
         for lamp in &frame.lights { frame.casters.push(unshadowed_caster(lamp)) }
         // Which lamps have a shadow: the brightest at the camera that fit in the layers left.
-        let count = frame.casters.len
+        let off = frame.shadow_mode() == SHADOWS_OFF
+        let count = if off { 0 } else { frame.casters.len }
         let mut taken: List<bool> = List::empty()
         for _ in 0..count { taken.push(false) }
         let mut layers = 0
@@ -205,6 +206,11 @@ impl pipeline::Pass<Frame> for LocalShadows {
             }
         }
         gpu.write(&mut frame.lights_on_gpu, frame.casters.as_slice())
+        // Rays need no maps: the lamps that have a shadow are the ones picked, and the maps are drawn again if the shadows go back to them.
+        if frame.shadow_mode() == SHADOWS_BY_RAYS {
+            self.drawn = List::empty()
+            return
+        }
         // What's drawn is what's drawn again when it isn't what was.
         let now = Fingerprint::of(model)
         let mut changed = !self.seen.is(&now) || self.drawn.len == 0 && layers > 0

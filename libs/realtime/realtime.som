@@ -275,6 +275,9 @@ impl pipeline::Pass<Frame> for Prepare {
         let count = frame.lights.len
         frame.sun = count as u32
         frame.shadowed = false
+        // The sun's map is as big as its shadows' quality says.
+        let map_size = shadow_map_size(frame.settings.shadows)
+        if frame.shadows.width != map_size { frame.shadows = gpu.depth_map(map_size, map_size, 1) }
         let model = frame.model.at(0)
         for i in 0..count {
             let lamp = frame.lights.get(i) else continue
@@ -283,7 +286,7 @@ impl pipeline::Pass<Frame> for Prepare {
                 frame.shadowed = true
                 let (matrix, size) = sun_view(model.low, model.high, -lamp.direction)
                 frame.sun_view = matrix
-                frame.texel = size
+                frame.texel = size * (SHADOW_SIZE as f32 / map_size as f32)
             }
         }
     }

@@ -26,6 +26,28 @@ pub enum GlobalIllumination { Sky = 0, LightProbes = 1, ScreenProbes = 2, RayTra
 /// them (`High`); a ray a pixel for the reflection of the model itself (`reflection.som`); or none.
 pub enum Reflections { Sky(Quality) = 0, RayTraced = 1, Off = 2 }
 
+/// What the sun and the lamps with a shadow (the brightest at the camera) cast: a shadow map each, as sharp as `Quality` makes it
+/// (`Low` a map a quarter the size, `Medium` the full size, `High` filtered over the pixels beside, for a soft edge); a ray
+/// from every pixel to each light (`direct.som`), which a deferred kernel traces, so with forward lighting the maps are
+/// what's used; or no shadows.
+pub enum Shadows { Map(Quality) = 0, RayTraced = 1, Off = 2 }
+
+/// How many pixels across and down the sun's shadow map is for `shadows`: `SHADOW_SIZE`, and half that for `Quality::Low`.
+pub fn shadow_map_size(shadows: Shadows) -> i32 {
+    match shadows {
+        Shadows::Map(quality) => if quality == Quality::Low { SHADOW_SIZE / 2 } else { SHADOW_SIZE },
+        _ => SHADOW_SIZE,
+    }
+}
+
+/// How many pixels each way beside a point a shadow map is looked up over, to soften the edge: 0 for one lookup, 1 for 3 by 3.
+pub fn shadow_filter(shadows: Shadows) -> i32 {
+    match shadows {
+        Shadows::Map(quality) => if quality == Quality::High { 1 } else { 0 },
+        _ => 0,
+    }
+}
+
 /// The lights' own light: every pixel lit from the G-buffer by a kernel, the model drawn once (`direct.som`); or the model drawn
 /// lit, with 4 samples a pixel.
 @Eq
@@ -49,6 +71,7 @@ impl Copy for AmbientOcclusion {}
 impl Copy for Gtao {}
 impl Copy for GlobalIllumination {}
 impl Copy for Reflections {}
+impl Copy for Shadows {}
 impl Copy for DirectLighting {}
 impl Copy for AntiAliasing {}
 impl Copy for Glass {}
@@ -59,6 +82,7 @@ pub struct GraphicsSettings {
     pub ambient_occlusion: AmbientOcclusion,
     pub global_illumination: GlobalIllumination,
     pub reflections: Reflections,
+    pub shadows: Shadows,
     pub direct_lighting: DirectLighting,
     pub anti_aliasing: AntiAliasing,
     pub glass: Glass,
@@ -72,6 +96,7 @@ impl GraphicsSettings {
         ambient_occlusion: AmbientOcclusion::MaterialMaps,
         global_illumination: GlobalIllumination::Sky,
         reflections: Reflections::Sky(Quality::High),
+        shadows: Shadows::Map(Quality::High),
         direct_lighting: DirectLighting::Deferred,
         anti_aliasing: AntiAliasing::Temporal,
         glass: Glass::ScreenSpace,

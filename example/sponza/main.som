@@ -378,13 +378,14 @@ struct Dev {
     /// technique is picked again.
     gtao: realtime::Gtao,
     sky_quality: realtime::Quality,
+    shadow_quality: realtime::Quality,
     /// The box filling the viewport panel, whose rectangle in the last layout is where the
     /// picture's drawn: 0 before the first layout, or while the panel isn't showing.
     viewport: u32,
 }
 
 impl Dev {
-    fn new() -> Dev = Dev { shown: true, inspector: true, profiler: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 0.8, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, viewport: 0 }
+    fn new() -> Dev = Dev { shown: true, inspector: true, profiler: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 0.8, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, viewport: 0 }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
@@ -445,6 +446,7 @@ fn choose_with(ctx: CuiCtx, label: cstr, names: &[cstr], at: i32, sub_names: &[c
 fn ambient_occlusion_of(n: i32, gtao: realtime::Gtao) -> realtime::AmbientOcclusion = if n == 1 { realtime::AmbientOcclusion::Gtao(gtao) } else if n == 2 { realtime::AmbientOcclusion::RayTraced } else { realtime::AmbientOcclusion::MaterialMaps }
 fn global_illumination_of(n: i32) -> realtime::GlobalIllumination = if n == 1 { realtime::GlobalIllumination::LightProbes } else if n == 2 { realtime::GlobalIllumination::ScreenProbes } else if n == 3 { realtime::GlobalIllumination::RayTraced } else if n == 4 { realtime::GlobalIllumination::Off } else { realtime::GlobalIllumination::Sky }
 fn reflections_of(n: i32, sky: realtime::Quality) -> realtime::Reflections = if n == 1 { realtime::Reflections::RayTraced } else if n == 2 { realtime::Reflections::Off } else { realtime::Reflections::Sky(sky) }
+fn shadows_of(n: i32, map: realtime::Quality) -> realtime::Shadows = if n == 1 { realtime::Shadows::RayTraced } else if n == 2 { realtime::Shadows::Off } else { realtime::Shadows::Map(map) }
 fn direct_lighting_of(n: i32) -> realtime::DirectLighting = if n == 1 { realtime::DirectLighting::Forward } else { realtime::DirectLighting::Deferred }
 fn anti_aliasing_of(n: i32) -> realtime::AntiAliasing = if n == 1 { realtime::AntiAliasing::Off } else { realtime::AntiAliasing::Temporal }
 fn glass_of(n: i32) -> realtime::Glass = if n == 1 { realtime::Glass::Off } else { realtime::Glass::ScreenSpace }
@@ -756,6 +758,13 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
         dev.sky_quality = quality_of(sky_quality)
         s.reflections = reflections_of(reflections, dev.sky_quality)
 
+        let shadow_names: [cstr; 3] = ["Shadow map", "Ray traced", "Off"]
+        match s.shadows { realtime::Shadows::Map(q) => { dev.shadow_quality = q }, _ => {} }
+        let mut shadow_quality = dev.shadow_quality as i32
+        let shadows = choose_with(ctx, "Shadows", &shadow_names, s.shadows as i32, &qualities, &mut shadow_quality, s.shadows as i32 == 0)
+        dev.shadow_quality = quality_of(shadow_quality)
+        s.shadows = shadows_of(shadows, dev.shadow_quality)
+
         let direct_names: [cstr; 2] = ["Deferred", "Forward"]
         s.direct_lighting = direct_lighting_of(choose(ctx, "Direct lighting", &direct_names, s.direct_lighting as i32))
         let aa_names: [cstr; 2] = ["Temporal", "Off"]
@@ -939,7 +948,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS`, `SOM_REFLECTIONS_QUALITY`, `SOM_DIRECT`, `SOM_AA` and `SOM_GLASS` (`1` is off) set the graphics settings, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS`, `SOM_REFLECTIONS_QUALITY`, `SOM_SHADOWS` (`1` rays, `2` off), `SOM_SHADOWS_QUALITY`, `SOM_DIRECT`, `SOM_AA` and `SOM_GLASS` (`1` is off) set the graphics settings, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
@@ -1013,6 +1022,11 @@ fn main() {
     if reflections_quality >= 0 { sky_quality = quality_of(reflections_quality) }
     let reflections = env_number("SOM_REFLECTIONS")
     settings.reflections = reflections_of(if reflections >= 0 { reflections } else { settings.reflections as i32 }, sky_quality)
+    let mut shadow_quality = realtime::Quality::High
+    let shadows_quality = env_number("SOM_SHADOWS_QUALITY")
+    if shadows_quality >= 0 { shadow_quality = quality_of(shadows_quality) }
+    let shadows = env_number("SOM_SHADOWS")
+    settings.shadows = shadows_of(if shadows >= 0 { shadows } else { settings.shadows as i32 }, shadow_quality)
     let direct = env_number("SOM_DIRECT")
     if direct >= 0 { settings.direct_lighting = direct_lighting_of(direct) }
     let aa = env_number("SOM_AA")
