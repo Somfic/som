@@ -119,6 +119,21 @@ fn lit_test(name: string, file: string, at: Vec3, eye: Vec3) -> Scene {
     }
 }
 
+/// One of the glTF-Sample-Assets' models of a thing, `file` below `model/samples/`, standing on the floor round the origin facing +z, looked at from `distance` in front of `at`.
+fn sample_model(name: string, file: string, at: Vec3, distance: f32) -> Scene {
+    Scene {
+        name,
+        group: string::from("Models"),
+        file: string::from("samples/") + file + ".glb",
+        camera: gpu::Camera::looking(at + vec3(0.0, 0.0, distance), at).range(distance * 0.01, distance * 40.0),
+        sun: vec3(0.3, 1.0, 0.6),
+        bias: distance * 0.0005,
+        glass: List::empty(),
+        own_lights: false,
+        speed: distance,
+    }
+}
+
 /// The scenes, in the order ] goes through them.
 fn scenes() -> List<Scene> {
     let mut all: List<Scene> = List::empty()
@@ -210,6 +225,8 @@ fn scenes() -> List<Scene> {
     // The lights a glTF carries (`KHR_lights_punctual`): only the real-time renderer draws by them so far.
     all.push(lit_test(string::from("lamp"), string::from("LightsPunctualLamp"), vec3(0.0, 0.5, 0.0), vec3(0.0, 0.7, 3.2)))
     all.push(lit_test(string::from("directional"), string::from("DirectionalLight"), vec3(0.0, 0.0, 0.0), vec3(0.0, 0.6, 2.4)))
+    // A commercial refrigerator, 2.2 metres tall, with a glass door and its shelves of bottles lit from inside: glass to look through and at.
+    all.push(sample_model(string::from("refrigerator"), string::from("CommercialRefrigerator"), vec3(0.0, 1.0, 0.0), 2.4))
     all
 }
 

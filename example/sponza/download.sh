@@ -11,10 +11,11 @@
 #     show one material property by a pair or a row of things differing in it, and ScatterTest.
 #   - Three of their models for texture coordinates and vertex colours, `model/uvtest/*.glb`:
 #     MultiUVTest (a second set of coordinates), VertexColorTest and TextureCoordinateTest.
+#   - Models of things from the same repository, `model/samples/*.glb`: the CommercialRefrigerator, a glass door and bottles.
 #   - Bistro-Demo-Tweaked (Godot project; CC BY 4.0), converted to one glTF by `crates/tools/bistro`:
 #     `model/bistro/Bistro.gltf`, its buffers and pictures. Only when asked for, as `bistro`.
 # Each once: it does nothing for a scene that's all there. Give a name, `sponza`, `sibenik` or
-# `khronos`, `pbrtest` or `uvtest`, for just that one.
+# `khronos`, `pbrtest`, `uvtest` or `samples`, for just that one.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 model="$here/model"
@@ -98,6 +99,19 @@ if [ "$wanted" = all ] || [ "$wanted" = uvtest ]; then
     if [ "$fetched" = 1 ]; then echo "ready: $model/uvtest"; else echo "already there: $model/uvtest"; fi
 fi
 
+if [ "$wanted" = all ] || [ "$wanted" = samples ]; then
+    base=https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models
+    mkdir -p "$model/samples"
+    fetched=0
+    for name in CommercialRefrigerator; do
+        if [ ! -f "$model/samples/$name.glb" ]; then
+            curl -fsSL -o "$model/samples/$name.glb" "$base/$name/glTF-Binary/$name.glb"
+            fetched=1
+        fi
+    done
+    if [ "$fetched" = 1 ]; then echo "ready: $model/samples"; else echo "already there: $model/samples"; fi
+fi
+
 if [ "$wanted" = all ] || [ "$wanted" = lights ]; then
     base=https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models
     mkdir -p "$model/lights"
@@ -134,6 +148,6 @@ if [ "$wanted" = bistro ]; then
 fi
 
 case "$wanted" in
-    all|sponza|sibenik|khronos|pbrtest|uvtest|lights|bistro) ;;
-    *) echo "no scene called $wanted: sponza, sibenik, khronos, pbrtest, uvtest, lights or bistro" >&2; exit 1 ;;
+    all|sponza|sibenik|khronos|pbrtest|uvtest|samples|lights|bistro) ;;
+    *) echo "no scene called $wanted: sponza, sibenik, khronos, pbrtest, uvtest, samples, lights or bistro" >&2; exit 1 ;;
 esac
