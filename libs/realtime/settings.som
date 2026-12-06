@@ -121,7 +121,7 @@ impl GraphicsSettings {
         global_illumination: GlobalIllumination::Sky,
         reflections: Reflections::Sky(Quality::High),
         shadows: Shadows::Map(Quality::High),
-        volumetrics: Volumetrics::Fog,
+        volumetrics: Volumetrics::Froxel(Quality::Medium),
         direct_lighting: DirectLighting::Deferred,
         anti_aliasing: AntiAliasing::Temporal,
         render_scale: RenderScale::Full,

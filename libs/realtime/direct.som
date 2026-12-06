@@ -102,7 +102,7 @@ struct Forward {
 fn place(c: scene::Corner, u: &Forward) -> gpu::Vertex<gbuffer::Passed> = gbuffer::project(c, &u.draw);
 
 /// How much of the sun reaches `point`, 0 to 1, from the shadow map.
-fn unshadowed(l: &Lighting, point: Vec3, normal: Vec3) -> f32 {
+mod fn unshadowed(l: &Lighting, point: Vec3, normal: Vec3) -> f32 {
     let moved = point + normal * (l.texel * NORMAL_OFFSET)
     let clip = l.sun_view * vec4(moved.x, moved.y, moved.z, 1.0)
     let uv = vec2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
@@ -154,7 +154,7 @@ fn lit_seen_by(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Ma
 }
 
 /// The way to `caster`'s light from `point`, and how much of it reaches there before any shadow.
-fn toward_light(caster: Caster, point: Vec3) -> (Vec3, f32) {
+mod fn toward_light(caster: Caster, point: Vec3) -> (Vec3, f32) {
     let lamp = caster.light
     if lamp.kind == scene::DIRECTIONAL { return (-lamp.direction, 1.0) }
     let to = lamp.position - point

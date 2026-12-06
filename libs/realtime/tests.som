@@ -305,3 +305,24 @@ fn a_higher_glass_quality_traces_more_colours_and_they_weigh_one_in_all() {
     let green = colour_of_spread(0.0)
     assert(near(green.x, 0.0) && near(green.y, 1.0) && near(green.z, 0.0), "the middle isn't green: {green.x} {green.y} {green.z}")
 }
+
+@test
+fn the_froxel_slices_grow_from_the_eye_to_where_the_air_ends() {
+    let near: f32 = 0.1
+    let far: f32 = 100.0
+    assert(near_enough(slice_start(0, 64, near, far), near), "the first starts at {slice_start(0, 64, near, far)}")
+    assert(near_enough(slice_start(64, 64, near, far), far), "the last ends at {slice_start(64, 64, near, far)}")
+    let first = slice_start(1, 64, near, far) - slice_start(0, 64, near, far)
+    let last = slice_start(64, 64, near, far) - slice_start(63, 64, near, far)
+    assert(last > first * 100.0, "the first is {first} long and the last {last}")
+}
+
+fn near_enough(a: f32, b: f32) -> bool = (a - b).abs() < 0.001 * b.max(1.0);
+
+@test
+fn a_higher_quality_grid_is_finer_in_every_way() {
+    let (lw, lh, ld) = froxel_grid(Quality::Low)
+    let (mw, mh, md) = froxel_grid(Quality::Medium)
+    let (hw, hh, hd) = froxel_grid(Quality::High)
+    assert(lw < mw && mw < hw && lh < mh && mh < hh && ld < md && md < hd, "the grids are {lw}x{lh}x{ld}, {mw}x{mh}x{md} and {hw}x{hh}x{hd}")
+}

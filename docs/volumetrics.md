@@ -62,6 +62,6 @@ atmosphere's own haze; only the 24 brightest lamps have shadow maps, so the rest
 
 1. Path tracer: homogeneous and height fog, delta-free single scattering with next event estimation. **Done**, with the world's `Haze`.
 2. Path tracer: equiangular sampling for lamps; the glow taken by the air.
-3. Real-time `Fog` tier (analytic).
-4. Real-time froxel: sun and lamps by shadow maps, ambient from the probes.
+3. Real-time `Fog` tier (analytic). **Done.**
+4. Real-time froxel: sun and lamps by shadow maps (or rays, as the Shadows setting finds them), ambient from the probes. **Done**, without the temporal blend and the sky halo in the ambient.
 5. Real-time ray traced visibility in the froxel, once the shared denoiser exists.

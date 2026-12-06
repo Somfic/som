@@ -243,6 +243,8 @@ impl Frame {
         passes.add(Combine::new())
         gpu.set_owner(string::from("pass: AnalyticFog"))
         passes.add(AnalyticFog::new())
+        gpu.set_owner(string::from("pass: FroxelFog"))
+        passes.add(FroxelFog::new(gpu))
         gpu.set_owner(string::from("pass: Transmission"))
         passes.add(Transmission::new(gpu))
         gpu.set_owner(string::from("pass: TemporalAntialias"))
