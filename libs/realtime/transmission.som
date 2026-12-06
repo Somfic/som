@@ -192,6 +192,7 @@ mod struct Transmission {
     target: wgpu::Target,
     lay: wgpu::Kernel<Vec4>,
     refract: wgpu::Kernel<Vec4>,
+    copy: wgpu::Kernel<Vec4>,
     refracted: gpu::Image<Vec4>,
     time: wgpu::Span,
 }
@@ -203,6 +204,7 @@ impl Transmission {
             target: gpu.target(1, 1, 4, true),
             lay: wgpu::Kernel::empty(),
             refract: wgpu::Kernel::empty(),
+            copy: wgpu::Kernel::empty(),
             refracted: gpu.image(1, 1),
             time: wgpu::Span::new(gpu),
         }
@@ -220,9 +222,13 @@ impl pipeline::Pass<Frame> for Transmission {
         let model = frame.model.at(0)
         let traced = frame.settings.glass as i32 == 2
         let samples = dispersion_samples(frame.settings.glass)
-        if traced {
+        // What shows through the glass is always `refracted`: the picture behind it as it is, or bent by rays.
+        gpu.fit_points(&mut self.refracted)
+        if !traced {
+            let picture = &frame.picture
+            self.copy.fill(gpu, &mut self.refracted, (p) => picture.get(p))
+        } else {
             frame.ready_to_trace(gpu)
-            gpu.fit_points(&mut self.refracted)
             let picture = &frame.picture
             let surfaces = &frame.surfaces
             let rays = &frame.rays
@@ -242,7 +248,7 @@ impl pipeline::Pass<Frame> for Transmission {
                 materials: handle(&model.material_buffer),
                 lights: handle(&frame.lights_on_gpu),
                 lighting: lighting_for_draws(frame),
-                behind: if traced { image_handle(&self.refracted) } else { image_handle(&frame.picture) },
+                behind: image_handle(&self.refracted),
                 surfaces: image_handle(&frame.surfaces),
                 sky: frame.sky,
                 scale: frame.ambient,
@@ -261,5 +267,5 @@ impl pipeline::Pass<Frame> for Transmission {
             vec4(pane.x + was.x * kept, pane.y + was.y * kept, pane.z + was.z * kept, 1.0)
         })
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.time.ms(gpu) + self.lay.time_ms(gpu) + self.refract.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.time.ms(gpu) + self.lay.time_ms(gpu) + self.refract.time_ms(gpu) + self.copy.time_ms(gpu)
 }
