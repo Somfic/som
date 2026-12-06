@@ -674,6 +674,13 @@ impl Uploaded {
         if lamps.len == 0 { lamps.push(scene::Light::point(vec3(0.0, 0.0, 0.0), linear(0.0, 0.0, 0.0), 0.0, 0.0)) }
         Uploaded { traced: gpu.upload(&model.scene), materials: gpu.upload(model.materials.as_slice()), lamps: gpu.upload(lamps.as_slice()), looks: Looks::of(model) }
     }
+
+    /// Gives back what `of` put on the GPU: the triangles to trace and their structures, the materials and the lamps. Not the looks, which are the model's.
+    pub fn release(&self, gpu: &mut wgpu::Gpu) {
+        gpu.free_scene(&self.traced)
+        gpu.free_buffer(self.materials.id)
+        gpu.free_buffer(self.lamps.id)
+    }
 }
 
 impl Frame {

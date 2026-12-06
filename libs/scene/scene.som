@@ -543,6 +543,9 @@ impl Model {
         }
     }
 
+    /// A model with nothing in it: what takes the place of one that is unloaded, so the places of the others stay.
+    pub fn empty(gpu: &mut wgpu::Gpu) -> Model = Model::assemble(gpu, List::empty(), List::empty(), &[]);
+
     /// Whether any part of it is cut out by a mask: a ray tracer that doesn't have to ask can skip
     /// what the question costs.
     pub fn has_cutouts(&self) -> bool {

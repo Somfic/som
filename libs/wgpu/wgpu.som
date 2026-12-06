@@ -411,6 +411,9 @@ pub struct Gpu {
     /// For the entries of `views` that are a view of a layer of a texture held in an entry before it:
     /// those have no texture of their own to release.
     layer_view: [bool; MAX_LOADED],
+    /// Of each texture, whose it is (`Gpu::set_owner`), and whether it's been given back (`release_owner`).
+    texture_owner: [u32; MAX_LOADED],
+    texture_freed: [bool; MAX_LOADED],
     loaded: usize,
     /// The storage buffers made, each `gpu::Buffer`'s `id` one past its index, and their
     /// sizes in bytes.
@@ -871,6 +874,8 @@ impl Gpu {
             textures: zeroed(),
             layer_stamp: zeroed(),
             layer_view: zeroed(),
+            texture_owner: zeroed(),
+            texture_freed: zeroed(),
             loaded: 0,
             buffers: zeroed(),
             buffer_sizes: zeroed(),
@@ -1838,6 +1843,8 @@ impl Gpu {
         self.views[at] = view;
         self.layer_view[at] = true;
         self.layer_stamp[at] = 0;
+        self.texture_owner[at] = self.owner;
+        self.texture_freed[at] = false;
     }
 
     /// Place `at` among the textures held: `texture`, seen as `view`.
@@ -1849,6 +1856,8 @@ impl Gpu {
         self.views[at] = view;
         self.layer_view[at] = false;
         self.layer_stamp[at] = 0;
+        self.texture_owner[at] = self.owner;
+        self.texture_freed[at] = false;
     }
 
     /// Clears layer `layer` of `map` with the next draw to it, though it's been drawn to this frame:
@@ -2765,13 +2774,13 @@ impl Drop for Gpu {
             }
         }
         for i in 0..self.views.len {
-            if i < self.loaded {
+            if i < self.loaded && !self.texture_freed[i] {
                 wgpu_texture_view_release(self.views[i]);
                 if !self.layer_view[i] {
                     wgpu_texture_release(self.textures[i]);
                 }
             }
-            if i < self.buffer_count {
+            if i < self.buffer_count && self.buffer_sizes[i] > 0 {
                 wgpu_buffer_release(self.buffers[i]);
             }
         }
@@ -4484,6 +4493,76 @@ impl Gpu {
     fn hold(&mut self, kind: u32, bytes: u64) {
         let owner = self.owner_name(self.owner)
         add_held(&mut self.held, owner, kind, bytes)
+    }
+
+    /// Gives buffer `id` back, for good (an `Image` or `Buffer` or `Atomic`'s, or one of what `upload`ed a scene): what's recorded is sent first, as it may use it. Its place among
+    /// the buffers stays, empty, which nothing may use again.
+    pub fn free_buffer(&mut self, id: u32) {
+        if id == 0 { return }
+        let at = (id - 1) as usize
+        if at >= self.buffer_count || at >= self.buffer_sizes.len || self.buffer_sizes[at] == 0 { return }
+        self.send()
+        wgpu_buffer_destroy(self.buffers[at])
+        wgpu_buffer_release(self.buffers[at])
+        self.buffer_sizes[at] = 0
+        self.remade += 1
+    }
+
+    /// Gives back what `upload(&scene)` put on the GPU for a scene: its buffers, and the ray tracing hardware's structures of it.
+    pub fn free_scene(&mut self, traced: &ray::Traced) {
+        self.free_buffer(traced.nodes.id)
+        self.free_buffer(traced.order.id)
+        self.free_buffer(traced.placed.id)
+        self.free_buffer(traced.triangles.id)
+        self.free_buffer(traced.leaves.id)
+        self.free_buffer(traced.parts.id)
+        @if !WEB {
+            if traced.accelerated.id != 0 {
+                self.send()
+                let at = (traced.accelerated.id - 1) as usize
+                let s = self.accelerated.get_mut(at) else return
+                for blas in &s.blases if blas != null() {
+                    wgpuBlasRelease(blas)
+                }
+                s.blases.clear()
+                if s.tlas != null() {
+                    wgpuTlasRelease(s.tlas)
+                    s.tlas = null()
+                }
+                s.room = 0
+            }
+        }
+    }
+
+    /// Gives back, for good, the textures and buffers made while `set_owner(name)` was the owner, and what the ledger says of the textures: a scene, when another is shown.
+    /// Its meshes are given back by dropping them. The places stay, empty, and nothing may use what was in them again.
+    pub fn release_owner(&mut self, name: &string) {
+        let mut owner: u32 = 0
+        for i in 0..self.owners.len {
+            let known = self.owners.as_slice().get_ref(i) else continue
+            if *known == *name { owner = (i + 1) as u32 }
+        }
+        if owner == 0 { return }
+        self.send()
+        for i in 0..self.buffer_sizes.len if i < self.buffer_count {
+            if self.buffer_owner[i] == owner { self.free_buffer((i + 1) as u32) }
+        }
+        for i in 0..self.views.len if i < self.loaded {
+            if self.texture_owner[i] == owner && !self.texture_freed[i] {
+                wgpu_texture_view_release(self.views[i])
+                if !self.layer_view[i] {
+                    wgpu_texture_destroy(self.textures[i])
+                    wgpu_texture_release(self.textures[i])
+                }
+                self.texture_freed[i] = true
+            }
+        }
+        let mut kept: List<Held> = List::empty()
+        for row in &self.held {
+            if row.owner != *name { kept.push(Held { owner: "{row.owner}", kind: row.kind, bytes: row.bytes }) }
+        }
+        self.held = kept
+        self.remade += 1
     }
 
     /// What the GPU holds, for each owner (`set_owner`) and what it's for (`MEMORY_TEXTURES` and the rest), in bytes: the textures made, the meshes alive, and the

@@ -1244,6 +1244,23 @@ fn main() {
                 let at = frame.add(&mut gpu, brought) as i32
                 place(&mut places, wanted, at)
             }
+            // The scene that was shown goes when another is: its textures, meshes and ray tracing structures are given back, and it's loaded again if it's asked for.
+            if shown_scene != wanted {
+                let gone = places.get(shown_scene) else break
+                let at_old = *gone
+                if at_old >= 0 {
+                    let name = all.get(shown_scene) else break
+                    let old_upload = frame.uploads.get(at_old as usize) else break
+                    old_upload.release(&mut gpu)
+                    let slot = frame.models.get_mut(at_old as usize) else break
+                    *slot = scene::Model::empty(&mut gpu)
+                    let emptied = frame.models.get(at_old as usize) else break
+                    let upload_slot = frame.uploads.get_mut(at_old as usize) else break
+                    *upload_slot = pathtracer::Uploaded::of(&mut gpu, emptied)
+                    gpu.release_owner(&name.name)
+                    place(&mut places, shown_scene, -1)
+                }
+            }
             shown_scene = wanted
             let place_now = places.get(shown_scene) else break
             let scene = all.get(shown_scene) else break
