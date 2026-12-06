@@ -744,7 +744,10 @@ impl Loader {
         if self.loaded.contains(&name) {
             return;
         }
-        if record && (stdlib::is_std_module(&name) || declared) {
+        // A module of the library whose uses are being found (`use rndr::realtime`, in `rndr`) is
+        // followed, not taken for another library: the libraries its own modules use are its too.
+        let own = declared && name.split("::").next() == Some(unit);
+        if record && (stdlib::is_std_module(&name) || declared) && !own {
             let library = name.split("::").next().unwrap_or(&name);
             if declared
                 && let Some(root) = self.declared.get(unit).and_then(|d| d.get(library))

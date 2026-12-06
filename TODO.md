@@ -649,12 +649,13 @@ they may come from that.
 - [x] `example/calculator` (`extern "raylib"` + `use raylib`, now `use extern "raylib"`) and
   `example/cc` (`.share()`, which std's `Share` doesn't make `pub`: copies happen without it),
   found by `repo::examples` (2026-12-06).
-- [ ] **A library found in `libs/` and the same one named with `from` can be two.** With `libs/rndr`'s
-  parts saying only `use wgpu` (found, `libs/wgpu`), and sponza and `libs/cui` saying `use wgpu from
-  "…/libs/wgpu"`, sponza failed with "expected `&mut Gpu`, found `&mut Gpu`" at `ui.end_over(&mut window,
-  &mut gpu)`: two `wgpu`s. Only `wgpu`: `image`, `gltf` and `obj` found the same way were fine, and a small
-  program of three libraries (one found, one declared) didn't show it. Worked round by `libs/rndr/rndr.som`
-  declaring `use wgpu from "../wgpu"` (2026-12-07).
+- [x] **A library that only a module of another uses was loaded twice** (2026-12-07). With `libs/rndr`'s parts
+  using `wgpu` and its root not, sponza failed with "expected `&mut Gpu`, found `&mut Gpu`" at cui's
+  `ui.end_over(&mut window, &mut gpu)`. Finding what a library uses (`library_uses`), its own modules
+  (`use rndr::realtime`, in `rndr`) were taken for a library and not followed, so what they used wasn't
+  among its uses: `rndr` was checked with no `wgpu` before it, and had one of its own, which the program
+  then saw rather than cui's. They're followed now; `a_library_only_a_module_of_another_uses_is_one_library`
+  in `crates/tools/cli/tests/cli.rs`.
 - [ ] **`libs/wgpu` doesn't check as the root** (`som check libs/wgpu`): 156 errors, every one a
   `WGPUBufferDescriptor::INIT` and the like not found, the constants made of `webgpu.h`'s
   `WGPU_*_INIT` macros. It checks when a program or another library uses it, so it's how the

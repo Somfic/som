@@ -244,3 +244,40 @@ fn library_path_flag_is_searched() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+#[test]
+fn a_library_only_a_module_of_another_uses_is_one_library() {
+    // `eng`'s root uses nothing but its own module `eng::b`, which uses `base`, found in `libs`;
+    // `ui` uses `base` too. One `base`, so the program's `base::V` is the one both take: `eng`
+    // checked without `base` before it had a `base` of its own, and the program's was that one.
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "libs/base/base.som",
+        "pub struct V { pub x: i32 }\npub fn v() -> V = V { x: 42 }\n",
+    );
+    write("libs/eng/eng.som", "use eng::b\n");
+    write(
+        "libs/eng/b/b.som",
+        "use base\npub fn take(v: base::V) -> i32 = v.x\n",
+    );
+    write(
+        "libs/ui/ui.som",
+        "use base from \"../base\"\npub fn show(v: base::V) -> i32 = v.x\n",
+    );
+    write(
+        "program/main.som",
+        "use base\nuse eng::b\nuse ui\nfn main() -> i32 = ui::show(base::v()) + b::take(base::v()) - 42\n",
+    );
+    let out = som(&dir.path().join("program"), &["run", "."]);
+    assert_eq!(
+        out.status.code(),
+        Some(42),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
