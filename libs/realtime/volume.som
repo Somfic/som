@@ -105,6 +105,35 @@ mod fn froxel_grid(quality: Quality) -> (i32, i32, i32) = if quality == Quality:
 /// How far along a ray slice `k` of `depth` starts, from `near` to `far`: each longer than the one before by as much as the next is than it.
 mod fn slice_start(k: i32, depth: i32, near: f32, far: f32) -> f32 = near * (far / near).pow(k as f32 / depth.max(1) as f32);
 
+/// How far along the slices `distance` is, continuous: slice `k` starts at `k` and ends at `k + 1` (`slice_start` the other way round).
+mod fn slice_at(distance: f32, depth: i32, near: f32, far: f32) -> f32 = depth as f32 * (distance / near).max(1.0).ln() / (far / near).ln();
+
+/// The way through the grid's column `x`, row `y` (the middle of a froxel is a whole number), a length of 1, for a picture `across` by `down` pixels: the
+/// froxel is that share of the picture across and down it, whatever the shape of the picture, so this is by its aspect and not the grid's, which
+/// is what `sample_froxels` reads it by.
+mod fn froxel_direction(camera: gpu::Camera, x: f32, y: f32, width: i32, height: i32, across: f32, down: f32) -> Vec3 =
+    camera.pixel_direction((x + 0.5) / width as f32 * across - 0.5, (y + 0.5) / height as f32 * down - 0.5, across, down);
+
+/// How much of this frame's grid there is in what the air is settled to, where the camera is still (every frame looks through another place in each
+/// froxel, so the average of many is the froxel), where it has moved (the old grid is looked up from where it was, between its froxels, which blurs it a
+/// little) and where the sun has (what the grid held is the wrong light).
+@const AIR_BLEND_STILL: f32 = 0.1
+@const AIR_BLEND_MOVING: f32 = 0.25
+@const AIR_BLEND_LIT_ANEW: f32 = 0.6
+
+/// `sequence` moved on by `shift` and round again to stay from 0 up to 1: a sequence that covers 0 to 1 evenly, started somewhere else.
+mod fn shifted(sequence: f32, shift: f32) -> f32 {
+    let at = sequence + shift
+    at - at.floor()
+}
+
+/// Makes `image` the grid's size if it isn't, what was in it gone, and says whether it had to be.
+fn fit_grid(gpu: &mut wgpu::Gpu, image: &mut gpu::Image<Vec4>, width: usize, rows: usize) -> bool {
+    if image.width == width && image.height == rows { return false }
+    gpu.resize(image, width, rows)
+    true
+}
+
 /// How much of the sun gets to `point`, 0 to 1: by the shadow map, or by a ray if shadows are found by rays, or all of it if there are none.
 fn sun_seen(lighting: &Lighting, scene: &ray::Traced, point: Vec3, sun: Vec3) -> f32 {
     if lighting.mode == SHADOWS_BY_RAYS {
@@ -129,16 +158,21 @@ fn lamp_seen(lighting: &Lighting, scene: &ray::Traced, caster: Caster, point: Ve
 /// The froxel at `p` (the grid's columns side by side, `height` rows of each slice, a slice under another): the light the air scatters there for each
 /// unit of length in `x`, `y` and `z`, and in `w` how much light it takes for each (`sigma`). The sun's and the lamps' as far as they get, the
 /// air's own ambient light from the probes where there are some (and the sky's where there are not).
-fn inject_froxel(p: Vec2i, width: i32, height: i32, depth: i32, across: f32, down: f32, near: f32, far: f32, camera: gpu::Camera, sky: &scene::Sky, lighting: &Lighting, lights: &gpu::Buffer<Caster>, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, probe_depth: &gpu::Image<Vec4>, grid: Grid, scale: f32, probes: bool) -> Vec4 {
+fn inject_froxel(p: Vec2i, width: i32, height: i32, depth: i32, across: f32, down: f32, sequence: Vec3, near: f32, far: f32, camera: gpu::Camera, sky: &scene::Sky, lighting: &Lighting, lights: &gpu::Buffer<Caster>, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, probe_depth: &gpu::Image<Vec4>, grid: Grid, scale: f32, probes: bool) -> Vec4 {
     let rows = height.max(1)
     if rows == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let y = p.y % rows
     let z = p.y / rows
-    // Through the middle of the froxel, by the picture's own size (its aspect, not the grid's): that's where `sample_froxels` reads it.
-    let dir = camera.pixel_direction((p.x as f32 + 0.5) / width as f32 * across - 0.5, (y as f32 + 0.5) / height as f32 * down - 0.5, across, down)
+    // Somewhere else in the froxel each frame (`sequence`, which covers a froxel evenly, shifted by a number of the froxel's own so that no two take the same
+    // place), and `settled` averages them: the shadows and the lamps are sampled at a point, which only the average of many is the froxel's.
+    let mut rng = Random::new(p.x as u32, p.y as u32)
+    let across_it = shifted(sequence.x, rng.next())
+    let down_it = shifted(sequence.y, rng.next())
+    let along_it = shifted(sequence.z, rng.next())
+    let dir = froxel_direction(camera, p.x as f32 + across_it - 0.5, y as f32 + down_it - 0.5, width, height, across, down)
     let start = slice_start(z, depth, near, far)
     let end = slice_start(z + 1, depth, near, far)
-    let point = camera.eye + dir * ((start + end) * 0.5)
+    let point = camera.eye + dir * (start + (end - start) * along_it)
     let fog = sky.fog
     let sigma = fog.density_at(point.y)
     if sigma <= 0.0 { return vec4(0.0, 0.0, 0.0, 0.0) }
@@ -220,18 +254,80 @@ fn sample_froxels(integrated: &gpu::Image<Vec4>, width: i32, height: i32, depth:
     total
 }
 
+/// The injected grid (`scattered`, slice `k`'s middle at `k`) at column (`u`, `v`) in froxels and slice `k`, between the froxels round it, and past the edge
+/// the froxel at it.
+fn sample_grid(grid: &gpu::Image<Vec4>, width: i32, height: i32, depth: i32, u: f32, v: f32, k: f32) -> Vec4 {
+    let rows = height.max(1)
+    let x0 = u.floor()
+    let y0 = v.floor()
+    let k0 = k.floor()
+    let fx = u - x0
+    let fy = v - y0
+    let fk = k - k0
+    let mut total = vec4(0.0, 0.0, 0.0, 0.0)
+    for corner in 0..8 {
+        let dx = corner & 1
+        let dy = (corner >> 1) & 1
+        let dk = (corner >> 2) & 1
+        let weight = (if dx == 1 { fx } else { 1.0 - fx }) * (if dy == 1 { fy } else { 1.0 - fy }) * (if dk == 1 { fk } else { 1.0 - fk })
+        if weight <= 0.0 { continue }
+        let xi = (x0 as i32 + dx).clamp(0, width - 1)
+        let yi = (y0 as i32 + dy).clamp(0, rows - 1)
+        let ki = (k0 as i32 + dk).clamp(0, depth - 1)
+        total = total + grid.get(vec2i(xi, yi + ki * rows)) * weight
+    }
+    total
+}
+
+/// Froxel `p` of what's injected this frame (`current`) with what the frames before found (`before`, a grid made from `last_camera`) in it: `blend` of
+/// this one's, the rest of what was in the same place in the world, as the old grid has it. Where that place wasn't in the old grid there's nothing to
+/// take, and it's this one's alone.
+fn settled(p: Vec2i, current: &gpu::Image<Vec4>, before: &gpu::Image<Vec4>, width: i32, height: i32, depth: i32, across: f32, down: f32, near: f32, far: f32, camera: gpu::Camera, last_camera: gpu::Camera, blend: f32) -> Vec4 {
+    let now = current.get(p)
+    if blend >= 1.0 { return now }
+    let rows = height.max(1)
+    if rows == 0 { return now }
+    let y = p.y % rows
+    let z = p.y / rows
+    // The middle of the froxel, in the world, and where the old grid has that: the column it was in, and the slice (by how far it is from where the eye was).
+    let dir = froxel_direction(camera, p.x as f32, y as f32, width, height, across, down)
+    let point = camera.eye + dir * ((slice_start(z, depth, near, far) + slice_start(z + 1, depth, near, far)) * 0.5)
+    let was = last_camera.project(point, across, down)
+    if was.z <= 0.0 { return now }
+    let u = was.x / across * width as f32 - 0.5
+    let v = was.y / down * height as f32 - 0.5
+    let k = slice_at((point - last_camera.eye).length, depth, near, far) - 0.5
+    let half = 0.5
+    if u < -half || v < -half || k < -half || u > width as f32 - half || v > height as f32 - half || k > depth as f32 - half { return now }
+    let old = sample_grid(before, width, height, depth, u, v, k)
+    old + (now - old) * blend
+}
+
 /// The air in front of the camera as a grid of froxels lit where the shadows are, and what it does to the picture: each pixel's light takes its
-/// share of what gets through to what it sees (or as far as the air reaches, for the sky), and gains what the air scatters on the way.
+/// share of what gets through to what it sees (or as far as the air reaches, for the sky), and gains what the air scatters on the way. What's injected
+/// is a different sample of each froxel every frame, which `history` averages (`settled`) into the grid that is integrated.
 mod struct FroxelFog {
     inject: wgpu::Kernel<Vec4>,
+    settle: wgpu::Kernel<Vec4>,
     integrate: wgpu::Kernel<Vec4>,
     apply: wgpu::Kernel<Vec4>,
     scattered: gpu::Image<Vec4>,
+    history: gpu::History<Vec4>,
     integrated: gpu::Image<Vec4>,
+    sun: Vec3,
 }
 
 impl FroxelFog {
-    mod fn new(gpu: &mut wgpu::Gpu) -> FroxelFog = FroxelFog { inject: wgpu::Kernel::empty(), integrate: wgpu::Kernel::empty(), apply: wgpu::Kernel::empty(), scattered: gpu.image(1, 1), integrated: gpu.image(1, 1) };
+    mod fn new(gpu: &mut wgpu::Gpu) -> FroxelFog = FroxelFog {
+        inject: wgpu::Kernel::empty(),
+        settle: wgpu::Kernel::empty(),
+        integrate: wgpu::Kernel::empty(),
+        apply: wgpu::Kernel::empty(),
+        scattered: gpu.image(1, 1),
+        history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1)),
+        integrated: gpu.image(1, 1),
+        sun: vec3(0.0, 1.0, 0.0),
+    };
 }
 
 impl pipeline::Pass<Frame> for FroxelFog {
@@ -245,6 +341,16 @@ impl pipeline::Pass<Frame> for FroxelFog {
             gpu.resize(&mut self.scattered, width as usize, rows)
             gpu.resize(&mut self.integrated, width as usize, rows)
         }
+        let resized_before = fit_grid(gpu, &mut self.history.before, width as usize, rows)
+        let resized_now = fit_grid(gpu, &mut self.history.now, width as usize, rows)
+        let history_gone = self.history.begin(frame.counter, (image) => false) || resized_before || resized_now
+        // With nothing to take from, what's injected is all there is, and so for a change of light.
+        let sun_moved = frame.sky.sun.dot(self.sun) < 0.99999
+        self.sun = frame.sky.sun
+        let blend = if history_gone { 1.0 } else if sun_moved { AIR_BLEND_LIT_ANEW } else if frame.still { AIR_BLEND_STILL } else { AIR_BLEND_MOVING }
+        let last_camera = frame.last_camera
+        let step = frame.counter % 32 + 1
+        let sequence = vec3(Random::halton(step, 2), Random::halton(step, 3), Random::halton(step, 5))
         frame.ready_to_trace(gpu)
         let fog = frame.sky.fog
         let near = (fog.range * 0.0015).max(0.00001)
@@ -262,11 +368,17 @@ impl pipeline::Pass<Frame> for FroxelFog {
             let rays = &frame.rays
             let irradiance = &frame.cache.irradiance
             let probe_depth = &frame.cache.depth
-            self.inject.fill(gpu, &mut self.scattered, (p) => inject_froxel(p, width, height, depth, across, down, near, far, camera, &sky, &lighting, &*lights, &rays.scene, &*irradiance, &*probe_depth, grid, scale, probes))
+            self.inject.fill(gpu, &mut self.scattered, (p) => inject_froxel(p, width, height, depth, across, down, sequence, near, far, camera, &sky, &lighting, &*lights, &rays.scene, &*irradiance, &*probe_depth, grid, scale, probes))
         }
         {
-            let scattered = &self.scattered
-            self.integrate.fill(gpu, &mut self.integrated, (p) => integrate_froxel(p, &*scattered, height, depth, near, far))
+            let current = &self.scattered
+            let before = &self.history.before
+            self.settle.fill(gpu, &mut self.history.now, (p) => settled(p, &*current, &*before, width, height, depth, across, down, near, far, camera, last_camera, blend))
+        }
+        self.history.end(frame.counter)
+        {
+            let settled_grid = &self.history.before
+            self.integrate.fill(gpu, &mut self.integrated, (p) => integrate_froxel(p, &*settled_grid, height, depth, near, far))
         }
         {
             let surfaces = &frame.surfaces
@@ -279,7 +391,7 @@ impl pipeline::Pass<Frame> for FroxelFog {
                 let dir = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
                 let distance = if g.part == 0 { far } else { (g.position - camera.eye).length }
                 // How far along the slices that is: continuous, 1 at the end of the first.
-                let along = (depth as f32 * (distance / near).max(1.0).ln() / (far / near).ln()).min(depth as f32)
+                let along = slice_at(distance, depth, near, far).min(depth as f32)
                 let u = (p.x as f32 + 0.5) / across * width as f32 - 0.5
                 let v = (p.y as f32 + 0.5) / down * height as f32 - 0.5
                 let air = sample_froxels(&*integrated, width, height, depth, u, v, along - 1.0)
@@ -289,5 +401,5 @@ impl pipeline::Pass<Frame> for FroxelFog {
             })
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.inject.time_ms(gpu) + self.integrate.time_ms(gpu) + self.apply.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.inject.time_ms(gpu) + self.settle.time_ms(gpu) + self.integrate.time_ms(gpu) + self.apply.time_ms(gpu)
 }
