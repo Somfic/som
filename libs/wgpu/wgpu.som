@@ -121,6 +121,9 @@ use image from "../image";
 @const MAX_BOUND: usize = 24;
 @const MAX_LOADED: usize = 1024;
 
+/// How many owners (`Gpu::set_owner`) there are room to count the live meshes of, at most.
+@const MAX_OWNERS: usize = 512;
+
 /// What a piece of the GPU's memory is for, as `Gpu::memory` counts it: textures, depth maps, what is drawn to (targets, and the G-buffers kernels read), the
 /// images and buffers kernels work on, the buffers of a ray tracing scene (`upload`), and the meshes.
 pub @const MEMORY_TEXTURES: u32 = 0;
@@ -433,12 +436,14 @@ pub struct Gpu {
     /// What `Material::draw_to` draws to, for each image: textures a target each, and a depth
     /// to hide what's behind, the size of the image.
     rendered: List<Rendered>,
-    /// What the GPU holds that no entry of `buffers` or `rendered` says: textures and meshes, which are never given back.
+    /// What the GPU holds that no entry of `buffers` or `rendered` says: textures, which are never given back.
     held: List<Held>,
     /// Who the things made now belong to, `owners` one past: 0 for the program itself (`set_owner`), and what kind of buffer `storage` makes now.
     owners: List<string>,
     owner: u32,
     making: u32,
+    /// The bytes of the meshes that are alive for each owner, in a place that stays where it is (a `Mesh` frees its own, and says so there when it goes).
+    live_meshes: *u64,
     /// Counted up each `frame`: an image's first draw in one clears it.
     frames: u32,
     /// Where the frame being drawn is saved when it's shown, as a picture, `screenshot`: `""` if
@@ -884,6 +889,7 @@ impl Gpu {
             owners: List::empty(),
             owner: 0,
             making: MEMORY_BUFFERS,
+            live_meshes: zeroed_tally(),
             frames: 0,
             screenshot_to: string::from(""),
             copyable: false,
@@ -3559,10 +3565,16 @@ pub struct Mesh<T> {
     vertex_bytes: u64,
     indices: WGPUBufferImpl,
     index_count: u32,
+    /// What it takes, and who counts it (`Gpu::memory`): the owner it was made for, in `live`.
+    bytes: u64,
+    owner: u32,
+    live: *u64,
 }
 
 impl<T> Drop for Mesh<T> {
     fn drop(&mut self) {
+        let cell = self.live.at_mut((self.owner as usize).min(MAX_OWNERS - 1));
+        *cell = *cell - self.bytes;
         wgpu_buffer_release(self.vertices);
         wgpu_buffer_release(self.indices);
     }
@@ -3595,8 +3607,10 @@ impl Gpu {
         let index_buffer = wgpu_device_create_buffer(self.device, &index_descriptor);
         wgpu_queue_write_buffer(self.queue, index_buffer, 0, indices, index_bytes as usize);
         @if PROFILING { som::profile::sent("meshes", (vertex_bytes + index_bytes) as usize); }
-        self.hold(MEMORY_MESHES, vertex_bytes + index_bytes);
-        Mesh { vertices: vertex_buffer, vertex_bytes, indices: index_buffer, index_count: index_count as u32 }
+        let made = vertex_bytes + index_bytes;
+        let cell = self.live_meshes.at_mut((self.owner as usize).min(MAX_OWNERS - 1));
+        *cell = *cell + made;
+        Mesh { vertices: vertex_buffer, vertex_bytes, indices: index_buffer, index_count: index_count as u32, bytes: made, owner: self.owner, live: self.live_meshes }
     }
 }
 
@@ -4427,6 +4441,14 @@ fn format_bytes(format: WGPUTextureFormat) -> u64 {
 }
 
 /// `bytes` more for `owner`'s `kind`, in `rows`.
+/// A place for `MAX_OWNERS` counts, each 0, that stays where it is.
+fn zeroed_tally() -> *u64 {
+    let mut table = null<u64>();
+    table.resize(MAX_OWNERS);
+    for i in 0..MAX_OWNERS { table.put(i, 0) }
+    table
+}
+
 fn add_held(rows: &mut List<Held>, owner: string, kind: u32, bytes: u64) {
     if bytes == 0 { return }
     let mut found = false
@@ -4458,13 +4480,13 @@ impl Gpu {
         "{*name}"
     }
 
-    /// `bytes` of `kind` made for the owner now: textures and meshes, which are never given back.
+    /// `bytes` of `kind` made for the owner now: textures, which are never given back.
     fn hold(&mut self, kind: u32, bytes: u64) {
         let owner = self.owner_name(self.owner)
         add_held(&mut self.held, owner, kind, bytes)
     }
 
-    /// What the GPU holds, for each owner (`set_owner`) and what it's for (`MEMORY_TEXTURES` and the rest), in bytes: the textures and meshes made, and the
+    /// What the GPU holds, for each owner (`set_owner`) and what it's for (`MEMORY_TEXTURES` and the rest), in bytes: the textures made, the meshes alive, and the
     /// buffers and images at the size they are now. Not what the ray tracing hardware keeps of its own, the structures of `upload`ed scenes: they take
     /// room too, which wgpu doesn't say.
     pub fn memory(&self) -> List<Held> {
@@ -4474,6 +4496,10 @@ impl Gpu {
         }
         for at in 0..self.buffer_kind.len if at < self.buffer_count {
             add_held(&mut rows, self.owner_name(self.buffer_owner[at]), self.buffer_kind[at], self.buffer_sizes[at])
+        }
+        for owner in 0..self.owners.len + 1 {
+            let cell = self.live_meshes.at(owner.min(MAX_OWNERS - 1));
+            add_held(&mut rows, self.owner_name(owner as u32), MEMORY_MESHES, *cell)
         }
         // A draw target is the image it resolves to's: made by whoever made that.
         for r in &self.rendered {

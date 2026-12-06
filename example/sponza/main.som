@@ -375,8 +375,8 @@ struct Asked {
 }
 
 /// How the dock is laid out at first, and by View, Reset layout: the viewport on the left, the
-/// inspector over the profiler on the right (`cui_dock_save`'s format).
-@const LAYOUT: cstr = "dock1 h0.66([*Viewport],v0.6([*Inspector],[*Profiler]))"
+/// inspector over the frame times and the VRAM, two tabs, on the right (`cui_dock_save`'s format).
+@const LAYOUT: cstr = "dock1 h0.66([*Viewport],v0.6([*Inspector],[*Frame times,VRAM]))"
 
 /// The dev UI's own state between frames: whether it shows at all (F1), which of its panels are
 /// open, which of the inspector's groups are, and the viewport's place in the layout.
@@ -384,6 +384,7 @@ struct Dev {
     shown: bool,
     inspector: bool,
     profiler: bool,
+    memory: bool,
     scene_open: bool,
     camera_open: bool,
     view_open: bool,
@@ -403,7 +404,7 @@ struct Dev {
 }
 
 impl Dev {
-    fn new() -> Dev = Dev { shown: true, inspector: true, profiler: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 0.8, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, glass_quality: realtime::Quality::Medium, viewport: 0 }
+    fn new() -> Dev = Dev { shown: true, inspector: true, profiler: true, memory: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 0.8, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, glass_quality: realtime::Quality::Medium, viewport: 0 }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
@@ -542,12 +543,15 @@ fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize
         item.checked = dev.inspector
         if cui_menu_item_ex(ctx, "Inspector", &item) { dev.inspector = !dev.inspector }
         item.checked = dev.profiler
-        if cui_menu_item_ex(ctx, "Profiler", &item) { dev.profiler = !dev.profiler }
+        if cui_menu_item_ex(ctx, "Frame times", &item) { dev.profiler = !dev.profiler }
+        item.checked = dev.memory
+        if cui_menu_item_ex(ctx, "VRAM", &item) { dev.memory = !dev.memory }
         cui_menu_separator(ctx)
         let plain: CuiMenuItemOpts = zeroed()
         if cui_menu_item_ex(ctx, "Reset layout", &plain) {
             dev.inspector = true
             dev.profiler = true
+            dev.memory = true
             cui_dock_load(ctx, "dock", LAYOUT)
         }
         cui_menu_separator(ctx)
@@ -612,9 +616,16 @@ fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize
         cui_dock_panel_end(ctx)
     }
 
-    if cui_dock_panel_begin_ex(ctx, "Profiler", &mut dev.profiler, &zeroed()) {
+    if cui_dock_panel_begin_ex(ctx, "Frame times", &mut dev.profiler, &zeroed()) {
         scrolled(ctx, "profiler scroll")
-        profiler(ctx, all, shown_scene, frame, controls, rt, ms, fps, rows, memory, area)
+        profiler(ctx, all, shown_scene, frame, controls, rt, ms, fps, rows, area)
+        cui_scroll_end(ctx)
+        cui_dock_panel_end(ctx)
+    }
+
+    if cui_dock_panel_begin_ex(ctx, "VRAM", &mut dev.memory, &zeroed()) {
+        scrolled(ctx, "memory scroll")
+        memory_section(ctx, memory)
         cui_scroll_end(ctx)
         cui_dock_panel_end(ctx)
     }
@@ -846,10 +857,10 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
     }
 }
 
-/// The profiler: how fast frames come, `ms` milliseconds each, with the last frames' under it;
+/// The frame times: how fast frames come, `ms` milliseconds each, with the last frames' under it;
 /// where the GPU spends them (each of the pipeline's `rows` that ran and was timed); and what's
 /// drawn.
-fn profiler(ctx: CuiCtx, all: &List<Scene>, shown_scene: usize, frame: &pathtracer::Frame, controls: &Controls, rt: &realtime::Frame, ms: f32, fps: i32, rows: &List<pipeline::Row>, memory: &List<wgpu::Held>, area: (i32, i32, i32, i32)) {
+fn profiler(ctx: CuiCtx, all: &List<Scene>, shown_scene: usize, frame: &pathtracer::Frame, controls: &Controls, rt: &realtime::Frame, ms: f32, fps: i32, rows: &List<pipeline::Row>, area: (i32, i32, i32, i32)) {
     let mut speed: CuiMetricOpts = zeroed()
     speed.spark = &controls.times[0] as *
     speed.spark_count = TIMES as i32
@@ -914,7 +925,6 @@ fn profiler(ctx: CuiCtx, all: &List<Scene>, shown_scene: usize, frame: &pathtrac
         }
         cui_inspector_end(ctx)
     }
-    memory_section(ctx, memory)
 }
 
 /// What the GPU holds, from `Gpu::memory`: in all, by what it's for (a meter and a line each) and by whose it is (the scene, the pass, the interface), the
