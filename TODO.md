@@ -96,7 +96,8 @@ Infinite loops (10M-step budget, points at the running line), constant cycles (`
 ### Missing "som does it like this" hints
 
 Rust users hit these first; give them the same treatment as `const` → `@const`, `Vec` → `List`, `or` → `||`:
-- [ ] `out` (and other reserved words) as a name: "expected identifier, found `out`" should say it's a keyword. It made me think `let mut` didn't exist.
+- [x] `out` (and other reserved words) as a name: "expected identifier, found `out`" should say it's a keyword. It made me think `let mut` didn't exist.
+  Done (2026-12-07): `out` is a name wherever it can be one; a keyword where a name goes says "`match` is a keyword, so it can't be a name".
 - [ ] Tuples (`(i64, i64)`, `let (a, b) = …`): plain parse errors. Suggest a struct.
 - [ ] `Result` / `Ok` / `Err` / `?`: "cannot find type" or parse errors. Say what to use instead.
 - [ ] Char/byte literals (`' '`, `b' '`): "expected an expression". Say how to write a byte.
@@ -1075,5 +1076,6 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
 - [ ] **A text's value can't hold a text or braces, and says so in seven errors.** `println("{a}: {if x { string::from("cached") } else { "{y} ms" }}")` gives "a `{` in text starts
   a value, and needs a `}`", "missing `,`", "expected `)`, found `{`" and four more, all at the same place. One error would do: "a value in a text can't have a text or `{ }` in it: put it in
   a `let` first".
-- [ ] **A function can't be called `none`, and the error doesn't say why.** `pub fn none() -> SunCascades` is "expected identifier, found `none`", and the five errors after it are about
+- [x] **A function can't be called `none`, and the error doesn't say why.** `pub fn none() -> SunCascades` is "expected identifier, found `none`", and the five errors after it are about
   what the failed parse left (a `SunCascades::none()` "expected an identifier or constructor name"). `none` is a keyword; say so, and stop after the first error.
+  Done (2026-12-07): it says `none` is a keyword, and where a name would be followed by what follows it (`(`, `:`, `=`, `,` …) reads it as the name, so nothing more is reported of it (`keyword_as_name`). Test: `parse/keyword_as_a_name`.

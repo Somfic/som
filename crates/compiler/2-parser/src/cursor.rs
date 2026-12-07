@@ -1,4 +1,6 @@
 use som_ast::{Ident, Path, Span, Visibility};
+use som_base::message::code;
+use som_base::msg;
 use som_lang::Builtin;
 use som_lexer::{Token, TokenKind};
 
@@ -270,7 +272,9 @@ impl Parser<'_> {
 
     pub(crate) fn parse_ident(&mut self, expected: impl Into<String>) -> Option<Ident> {
         if !self.at(TokenKind::Ident) {
-            self.error_expected(&[TokenKind::Ident], expected);
+            if self.keyword_as_name(expected.into()) {
+                return Some(self.parse_keyword_name(&self.peek_token().text.clone()));
+            }
             return None;
         }
         let token = self.peek_token();
@@ -280,6 +284,36 @@ impl Parser<'_> {
         };
         self.advance();
         Some(ident)
+    }
+
+    /// At a token that isn't a name where one is `expected`: reports it, saying so when it's a
+    /// keyword written as one, `fn none()`. Whether to read it as the name anyway, so what
+    /// follows parses as it would with any other name: only where a name is followed by what
+    /// it's followed by here, `(`, `:`, `=`, a `,`, so `{ fn f() }` isn't a field named `fn`.
+    fn keyword_as_name(&mut self, expected: String) -> bool {
+        let text = self.peek_token().text.clone();
+        if !som_lexer::is_reserved(&text) {
+            self.error_expected(&[TokenKind::Ident], expected);
+            return false;
+        }
+        let span = self.current_span();
+        self.report(
+            span,
+            msg![code(text.to_string()), " is a keyword, so it can't be a name"],
+            format!("expected {expected}: give it another name"),
+            None,
+        );
+        matches!(
+            self.peek_nth(1),
+            TokenKind::OpenParen
+                | TokenKind::Colon
+                | TokenKind::Equals
+                | TokenKind::Comma
+                | TokenKind::CloseParen
+                | TokenKind::CloseBrace
+                | TokenKind::LessThan
+                | TokenKind::Semicolon
+        )
     }
 
     /// A keyword taken as a name: `self` or `Self`.

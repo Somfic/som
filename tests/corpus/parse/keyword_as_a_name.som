@@ -1,0 +1,13 @@
+// expect: error
+
+/// A keyword where a name goes says so, and is read as the name, so the uses after it don't
+/// give errors of their own about what the failed parse left.
+struct Cascades {}
+
+impl Cascades {
+    pub fn none() -> Cascades { Cascades {} }
+}
+
+fn main() {
+    let c = Cascades::none()
+}
