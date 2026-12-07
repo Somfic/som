@@ -43,8 +43,6 @@ use cui
 // edges come out soft. A bounce further on keeps what its part's texture averages: the picture
 // can't be looked up where a ray lands.
 
-/// How many frames' times the panel's graph shows.
-@const TIMES: usize = 90
 
 /// The size of the picture the GPU's checked against the CPU on.
 @const WIDTH: usize = 160
@@ -269,7 +267,6 @@ fn heading(camera: gpu::Camera) -> Vec2 {
 }
 
 /// What the application keeps beside the frame: how the camera is flown (which way it looks, how fast
-/// it moves, and whether the mouse steers it: the `M` key), and the last frames' times in
 /// milliseconds, the newest last, which the panel's graph shows.
 struct Controls {
     heading: Vec2,
@@ -286,7 +283,6 @@ struct Controls {
     shafts: f32,
     /// How much the air is broken up into clouds (`scene::Fog::breakup`): the real-time renderer's grid shows it, the paths don't.
     breakup: f32,
-    times: [f32; TIMES],
 }
 
 /// What the picture shows, by its place in the panel's list and the number keys: the real-time renderer,
@@ -406,18 +402,22 @@ struct Asked {
     scene: usize,
     screenshot: bool,
     fly: bool,
+    /// A pass of the pipeline to turn on or off (its place in the rows), -1 for none, and whether on.
+    toggle: i32,
+    toggle_on: bool,
 }
 
 /// How the dock is laid out at first, and by View, Reset layout: the viewport on the left, the
 /// inspector over the frame times and the VRAM, two tabs, on the right (`cui_dock_save`'s format).
-@const LAYOUT: cstr = "dock1 h0.66([*Viewport],v0.6([*Inspector],[*Frame times,VRAM]))"
+@const LAYOUT: cstr = "dock1 h0.66([*Viewport],v0.45([*Inspector],[*Pipeline,VRAM]))"
 
 /// The dev UI's own state between frames: whether it shows at all (F1), which of its panels are
 /// open, which of the inspector's groups are, and the viewport's place in the layout.
 struct Dev {
     shown: bool,
     inspector: bool,
-    profiler: bool,
+    pipeline: bool,
+    show_skipped: bool,
     memory: bool,
     scene_open: bool,
     camera_open: bool,
@@ -439,7 +439,7 @@ struct Dev {
 }
 
 impl Dev {
-    fn new() -> Dev = Dev { shown: true, inspector: true, profiler: true, memory: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 0.8, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0 }
+    fn new() -> Dev = Dev { shown: true, inspector: true, pipeline: true, show_skipped: false, memory: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 0.8, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0 }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
@@ -546,13 +546,8 @@ fn scrolled(ctx: CuiCtx, id: cstr) {
 /// where it's asked to; the rest it gives back.
 fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut reallife::Frame, controls: &mut Controls, rt: &mut realtime::Frame, shadow_image: usize, ms: f32, rows: &List<pipeline::Row>, memory: &List<wgpu::Held>, area: (i32, i32, i32, i32)) -> Asked {
     let ctx = ui.ctx
-    let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false }
+    let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false, toggle: -1, toggle_on: false }
 
-    // The last frames' times, for the profiler's graph, a fall being good news.
-    for i in 0..TIMES - 1 {
-        controls.times[i] = controls.times[i + 1]
-    }
-    controls.times[TIMES - 1] = ms
     let fps = if ms > 0.0 { (1000.0 / ms + 0.5) as i32 } else { 0 }
 
     let mut root: CuiBox = zeroed()
@@ -578,15 +573,15 @@ fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize
         let mut item: CuiMenuItemOpts = zeroed()
         item.checked = dev.inspector
         if cui_menu_item_ex(ctx, "Inspector", &item) { dev.inspector = !dev.inspector }
-        item.checked = dev.profiler
-        if cui_menu_item_ex(ctx, "Frame times", &item) { dev.profiler = !dev.profiler }
+        item.checked = dev.pipeline
+        if cui_menu_item_ex(ctx, "Pipeline", &item) { dev.pipeline = !dev.pipeline }
         item.checked = dev.memory
         if cui_menu_item_ex(ctx, "VRAM", &item) { dev.memory = !dev.memory }
         cui_menu_separator(ctx)
         let plain: CuiMenuItemOpts = zeroed()
         if cui_menu_item_ex(ctx, "Reset layout", &plain) {
             dev.inspector = true
-            dev.profiler = true
+            dev.pipeline = true
             dev.memory = true
             cui_dock_load(ctx, "dock", LAYOUT)
         }
@@ -652,9 +647,9 @@ fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize
         cui_dock_panel_end(ctx)
     }
 
-    if cui_dock_panel_begin_ex(ctx, "Frame times", &mut dev.profiler, &zeroed()) {
-        scrolled(ctx, "profiler scroll")
-        profiler(ctx, all, shown_scene, frame, controls, rt, ms, fps, rows, area)
+    if cui_dock_panel_begin_ex(ctx, "Pipeline", &mut dev.pipeline, &zeroed()) {
+        scrolled(ctx, "pipeline scroll")
+        pipeline_panel(ctx, dev, frame, controls, rt, ms, fps, rows, area, &mut asked)
         cui_scroll_end(ctx)
         cui_dock_panel_end(ctx)
     }
@@ -927,52 +922,73 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
     }
 }
 
-/// The frame times: how fast frames come, `ms` milliseconds each, with the last frames' under it;
-/// where the GPU spends them (each of the pipeline's `rows` that ran and was timed); and what's
-/// drawn.
-fn profiler(ctx: CuiCtx, all: &List<Scene>, shown_scene: usize, frame: &reallife::Frame, controls: &Controls, rt: &realtime::Frame, ms: f32, fps: i32, rows: &List<pipeline::Row>, area: (i32, i32, i32, i32)) {
-    let mut speed: CuiMetricOpts = zeroed()
-    speed.spark = &controls.times[0] as *
-    speed.spark_count = TIMES as i32
-    speed.lower_is_better = true
-    cui_metric_ex(ctx, "{fps} fps".c_str, "{hundredths(ms)} ms".c_str, &speed)
-
-    let mut parts: [CuiMeterPart; 16] = zeroed()
-    let mut shown: usize = 0
+/// The pipeline: how fast frames come, `ms` milliseconds each; where the GPU spends them, in the order the
+/// passes run (each of the pipeline's `rows` with its time and a bar of how much of the frame it is, a box to turn it
+/// off, and, for the ones that weren't wanted this frame, a dimmed line if `dev.show_skipped`); and what's drawn.
+fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, frame: &reallife::Frame, controls: &Controls, rt: &realtime::Frame, ms: f32, fps: i32, rows: &List<pipeline::Row>, area: (i32, i32, i32, i32), asked: &mut Asked) {
     let mut gpu_ms: f32 = 0.0
+    let mut most: f32 = 0.01
     for row in rows {
-        if row.ran && row.ms > 0.0 && shown < 16 {
-            parts[shown].name = row.name.c_str
-            parts[shown].value = row.ms
+        if row.ran {
             gpu_ms += row.ms
-            shown += 1
+            most = most.max(row.ms)
         }
     }
-    if shown > 0 {
-        let mut gpu_time: CuiPatternMeterOpts = zeroed()
-        gpu_time.label = "On the GPU"
-        gpu_time.unit = " ms"
-        gpu_time.format = "%.2f"
-        cui_pattern_meter_ex(ctx, "passes", &parts[0], shown as i32, &gpu_time)
-    }
+    // How fast frames come, and how much of that the passes took on the GPU.
+    let mut summary: CuiBox = zeroed()
+    summary.dir = CuiDir::Row
+    summary.width = grow()
+    summary.align = CuiAlign::Center
+    cui_box_begin(ctx, &summary)
+    cui_label(ctx, "{fps} fps  {hundredths(ms)} ms".c_str)
+    cui_spacer(ctx)
+    cui_muted(ctx, "GPU {hundredths(gpu_ms)} ms".c_str)
+    cui_box_end(ctx)
 
-    // Each pass on a line of its own: its name, and its time.
-    let inspector_opts: CuiInspectorOpts = zeroed()
-    if cui_inspector_begin_ex(ctx, "passes list", &inspector_opts) {
-        let mut fixed: CuiPropOpts = zeroed()
-        fixed.disabled = true
-        fixed.format = "%.3f"
-        fixed.suffix = "ms"
-        cui_inspector_group(ctx, "Passes", (null() as *bool).at_mut(0))
-        for row in rows {
+    cui_checkbox_ex(ctx, "Show passes that didn't run", &mut dev.show_skipped, &zeroed())
+    // Only the real-time renderer's and the path tracer's passes can be turned off.
+    let can_turn_off = controls.realtime() || controls.mode == PATH_TRACING
+
+    // Each pass: its name, its time, and a bar of its share of the longest.
+    for i in 0..rows.len {
+        let row = rows.get(i) else continue
+        if row.ran || !row.enabled || dev.show_skipped {
+            let mut line: CuiBox = zeroed()
+            line.dir = CuiDir::Row
+            line.width = grow()
+            line.gap = 6.0
+            line.align = CuiAlign::Center
+            if !row.ran { line.opacity = 0.5 }
+            cui_box_begin(ctx, &line)
+            let mut on = row.enabled
+            let mut check: CuiCheckOpts = zeroed()
+            check.disabled = !can_turn_off
+            if cui_checkbox_ex(ctx, row.name.c_str, &mut on, &check) {
+                asked.toggle = i as i32
+                asked.toggle_on = on
+            }
+            cui_spacer(ctx)
+            if row.ran { cui_muted(ctx, "{hundredths(row.ms)} ms".c_str) } else { cui_muted(ctx, "skipped".c_str) }
+            cui_box_end(ctx)
             if row.ran {
-                let mut t = row.ms
-                cui_prop_float_ex(ctx, row.name.c_str, &mut t, &fixed)
+                let mut bar: CuiProgressOpts = zeroed()
+                bar.height = 4.0
+                bar.width = grow()
+                cui_progress_ex(ctx, row.ms / most, &bar)
             }
         }
-        let mut total = gpu_ms
-        cui_prop_float_ex(ctx, "total", &mut total, &fixed)
+    }
+    let mut total_line: CuiBox = zeroed()
+    total_line.dir = CuiDir::Row
+    total_line.width = grow()
+    cui_box_begin(ctx, &total_line)
+    cui_label(ctx, "total")
+    cui_spacer(ctx)
+    cui_label(ctx, "{hundredths(gpu_ms)} ms".c_str)
+    cui_box_end(ctx)
 
+    let inspector_opts: CuiInspectorOpts = zeroed()
+    if cui_inspector_begin_ex(ctx, "frame facts", &inspector_opts) {
         cui_inspector_group(ctx, "Frame", (null() as *bool).at_mut(0))
         let (_, _, w, h) = area
         let mut counts: CuiPropOpts = zeroed()
@@ -1127,7 +1143,7 @@ fn main() {
     // What each frame's passes share. The scenes loaded are kept in it, as many as have been
     // asked for, each at a place among them (`places`: -1 for one that hasn't been loaded).
     let mut frame = reallife::Frame::new(&mut gpu, model, first.camera, first.sun, first.bias)
-    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, sky_kind: scene::ATMOSPHERE, hour: 12.0, haze: 0.15, shafts: 2.5, breakup: 0.5, times: [0.0; TIMES] }
+    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, sky_kind: scene::ATMOSPHERE, hour: 12.0, haze: 0.15, shafts: 2.5, breakup: 0.5 }
     let mut places: List<i32> = List::empty()
     for _ in 0..all.len { places.push(-1) }
     place(&mut places, 0, 0)
@@ -1514,7 +1530,7 @@ fn main() {
         let scene = all.get(shown_scene) else break
         // The mouse steers the camera while flying, so the UI gets no input then.
         if controls.flying { window.events = List::empty() }
-        let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false }
+        let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false, toggle: -1, toggle_on: false }
         if dev.shown {
             ui.set_zoom(dev.zoom)
             ui.begin(&window)
@@ -1523,6 +1539,10 @@ fn main() {
         }
         if asked.scene != shown_scene { wanted = asked.scene }
         if asked.fly { toggle_flight = true }
+        // A pass of the pipeline turned on or off in its panel.
+        if asked.toggle >= 0 {
+            if controls.realtime() { rt_passes.set_enabled(asked.toggle as usize, asked.toggle_on) } else if controls.mode == PATH_TRACING { passes.set_enabled(asked.toggle as usize, asked.toggle_on) }
+        }
         // The frame as it is shown, the panel too, saved beside where this was run.
         if (!typing && window.pressed(sdl::Key::P)) || asked.screenshot {
             let file = "{scene.name}.png"
