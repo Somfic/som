@@ -59,10 +59,12 @@ pub fn unshadowed(l: &Lighting, point: Vec3, normal: Vec3) -> f32 = unshadowed_t
 /// `unshadowed`, for a pixel of a picture that says how far to turn the places the cascades' map is looked up at, in radians (`noise::per_frame` of the pixel and frame, times a turn): unlike its neighbours', and the frame before's,
 /// so that what is looked at is averaged out. Negative where there is no pixel to go by: it is taken from the point.
 pub fn unshadowed_turned(l: &Lighting, point: Vec3, normal: Vec3, turn: f32) -> f32 {
+    // One turn for the search and the next for the filter, or each from the point.
+    let turns = if turn >= 0.0 { vec2(turn, turn + 1.0) } else { vec2(-1.0, -1.0) }
     // The sun's shadow in cascades is the one lookup of its own.
     if l.cascades.count > 0 {
         if l.mode != realtime::SHADOWS_BY_MAP { return 1.0 }
-        return shadows::cascaded_visible(&l.cascade_map, &l.cascades, l.map_step, point, normal, turn)
+        return shadows::cascaded_visible(&l.cascade_map, &l.cascades, l.map_step, point, normal, turns)
     }
     let moved = point + normal * (l.texel * shadows::NORMAL_OFFSET)
     let clip = l.sun_view * vec4(moved.x, moved.y, moved.z, 1.0)
@@ -311,7 +313,8 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
         let held = &self.held
         let rays = &frame.rays
         let surfaces = &frame.gbuffer.surfaces
-        let sun_seen = &frame.shadows.sun_seen
+        // The sun's shadow as the pass made it and averaged it into the frames before, or the rays'.
+        let sun_seen = if frame.shadows.sun_filtered { &frame.shadows.sun_history.before } else { &frame.shadows.sun_seen }
         self.kernel.fill(gpu, &mut frame.output.direct, (p) => deferred_light(surfaces.get(p), eye, &held.materials, &held.lights, &lighting, &rays.scene, sun_seen.get(p).x, p, counter))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)

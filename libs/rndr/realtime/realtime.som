@@ -140,9 +140,11 @@ pub struct ShadowMaps {
     pub local: gpu::DepthMap,
     /// How much of the sun each pixel sees, in `x`, when the shadows are rays (`shadows::SunRays`), as big as the window.
     pub sun_seen: gpu::Image<Vec4>,
-    /// The soft shadow before it is blurred (`shadows::SunSoft`), and between its two blurs, as big as the window, and whether `sun_seen` has the sun's shadow this frame from that pass (not the rays).
+    /// The soft shadow (`shadows::SunSoft`) before it is blurred, at half the size, and between its two blurs; the shadow of this frame averaged into the frames before, as big as the window (`before`, once the
+    /// frame is done), which is what the deferred lighting reads when `sun_filtered`: that pass made it this frame, not the rays.
     pub sun_raw: gpu::Image<Vec4>,
     pub sun_blurred: gpu::Image<Vec4>,
+    pub sun_history: gpu::History<Vec4>,
     pub sun_filtered: bool,
 }
 
@@ -150,8 +152,6 @@ impl ShadowMaps {
     /// The image as big as the window.
     pub fn fit(&mut self, gpu: &mut wgpu::Gpu) {
         gpu.fit_points(&mut self.sun_seen)
-        gpu.fit_points(&mut self.sun_raw)
-        gpu.fit_points(&mut self.sun_blurred)
     }
 }
 
@@ -269,6 +269,7 @@ impl Frame {
                 sun_seen: gpu.image(1, 1),
                 sun_raw: gpu.image(1, 1),
                 sun_blurred: gpu.image(1, 1),
+                sun_history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1)),
                 sun_filtered: false,
             },
             gbuffer: GBuffer {

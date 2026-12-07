@@ -1060,3 +1060,20 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
   all of them; the depth of a `Target` stored though only its colour is read; the G-buffer's colour targets, if the sky's
   pixels could be told by the depth alone (still 1) instead of `part == 0`, so they needn't be zeroed. A clear stays where
   something reads pixels nothing drew (the sky, a count like the overdraw view's).
+
+## Found adding the soft cascaded sun shadows (2026-12-07)
+
+- [ ] **A reference a closure captured stays lent to the end of its scope.** `let raw = &frame.shadows.sun_raw` then `self.across.fill(gpu, &mut frame.shadows.sun_blurred, (p) => … raw …)`,
+  then `self.down.fill(gpu, &mut frame.shadows.sun_raw, …)` is an error ("cannot borrow `frame.shadows.sun_raw` as mutable because it is also borrowed as immutable … this
+  closure captures it, lent while the closure is held"), though `fill` takes the closure by value and doesn't keep it. The way out is a `{ }` block round each `let` and call
+  (as `indirect/occlusion.som` has them). The borrow should end at the last use of `raw`, or when the call that was given the closure returns; or the error should say "put the
+  `let` and the call in a block".
+- [ ] **The prover doesn't carry what an `if` gives.** `let fewer = if i >= 2 { 2 } else { 1 }` then `cascades.taps / fewer` is "not known not to be 0" (so is `1 + i / 2`), where
+  a literal divisor is fine; the way round is to divide by the literal in each branch. A value that is one of two nonzero constants is nonzero. (Like `.max(1)`, below.)
+- [ ] **"a shader can't capture `held`, a `SoftHeld`, which doesn't copy" when it does.** `SoftHeld` had `impl Copy`; what `held` was, was `&self.held`, a reference, and the error
+  was the same for `&*held`. It should say the captured thing is a reference and suggest `let held = self.held` (a copy of a `Copy` struct, captured by value, passed as `&held`).
+- [ ] **A text's value can't hold a text or braces, and says so in seven errors.** `println("{a}: {if x { string::from("cached") } else { "{y} ms" }}")` gives "a `{` in text starts
+  a value, and needs a `}`", "missing `,`", "expected `)`, found `{`" and four more, all at the same place. One error would do: "a value in a text can't have a text or `{ }` in it: put it in
+  a `let` first".
+- [ ] **A function can't be called `none`, and the error doesn't say why.** `pub fn none() -> SunCascades` is "expected identifier, found `none`", and the five errors after it are about
+  what the failed parse left (a `SunCascades::none()` "expected an identifier or constructor name"). `none` is a keyword; say so, and stop after the first error.

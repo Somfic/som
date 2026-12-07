@@ -122,7 +122,7 @@ fn view_up(way: Vec3) -> Vec3 = view_right(way).cross(-way);
 /// disc as wide as the penumbra. Both go by the plane the surface is in, not the depth at the point, or a surface at a slant would shade itself. It does no more than the shadow
 /// needs: the search reaches no further than the widest penumbra the cascade can have (a coarse cascade has none: one comparison), a point with everything round it in the way is in
 /// the dark without a filter, and a narrow penumbra takes as many places as it has room for.
-fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: Vec4, point: Vec3, normal: Vec3, step: f32, turn: f32) -> Vec2 {
+fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: Vec4, point: Vec3, normal: Vec3, step: f32, turn: Vec2) -> Vec2 {
     let size = 1.0 / step
     let texel = cascades.texel(i)
     let uv = vec2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
@@ -141,14 +141,17 @@ fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: 
     if facing.abs() < 0.2 { facing = if facing < 0.0 { -0.2 } else { 0.2 } }
     let scale = texel / (facing * cascades.depth)
     let slope = vec2(normal.dot(view_right(way)) * scale, -normal.dot(view_up(way)) * scale)
-    // The taps turn by a different amount for each pixel of the picture, and each frame (what `turn` is, if it's given), so they show as fine grain which the frames average out, not as bands. Where
-    // there is no pixel to go by, a place a fraction of a pixel of the map across has its own.
-    let turn = if turn >= 0.0 { turn } else { noise::cell(point, texel * 0.25) * f32::TAU }
+    // The taps turn by a different amount for each pixel of the picture (`turn`, how far the search's and the filter's), so they show as fine grain, not as bands. The search's is the same
+    // every frame, or what it finds, and so how wide the penumbra is, would change with it, and the filter's is another each frame, which the frames average out. Where
+    // there is no pixel to go by (negative), a place a fraction of a pixel of the map across has its own.
+    let from_point = noise::cell(point, texel * 0.25) * f32::TAU
+    let search_turn = if turn.x >= 0.0 { turn.x } else { from_point }
+    let filter_turn = if turn.y >= 0.0 { turn.y } else { from_point + 1.0 }
     // Which of the map's depths round the point are nearer the sun than the surface is, and how far.
     let mut blockers = 0
     let mut total_depth = 0.0
     for n in 0..search_taps {
-        let offset = noise::spiral(n, search_taps, turn) * widest
+        let offset = noise::spiral(n, search_taps, search_turn) * widest
         let at = uv + offset * step
         let seen = map.load((at.x * size) as i32, (at.y * size) as i32, i)
         if seen < depth + slope.x * offset.x + slope.y * offset.y {
@@ -167,7 +170,7 @@ fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: 
     let places = filter_taps.min(room).max(4)
     let mut seen = 0.0
     for n in 0..places {
-        let offset = noise::spiral(n, places, turn + 1.0) * radius
+        let offset = noise::spiral(n, places, filter_turn) * radius
         seen += map.compare(uv + offset * step, i, depth + slope.x * offset.x + slope.y * offset.y)
     }
     vec2(seen / places as f32, radius * texel)
@@ -175,8 +178,8 @@ fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: 
 
 /// How much of the sun reaches `point`, in `x`, 0 to 1, from the cascades, and in `y` how wide the penumbra is there (its radius in the world): the first cascade it is inside of, and
 /// where it is near its edge a little of the next, which is where its own cascade stops being the best. 1 and no penumbra where it's inside none.
-/// `turn` is how far, in radians, the points the map is looked up at are turned: different for each pixel and frame, or negative for one from the point.
-pub fn cascaded_look(map: &gpu::DepthMap, cascades: &realtime::SunCascades, step: f32, point: Vec3, normal: Vec3, turn: f32) -> Vec2 {
+/// `turn` is how far, in radians, the points the map is looked up at are turned, in `x` the search for what is in the way and in `y` the filter: different for each pixel, or negative for one from the point.
+pub fn cascaded_look(map: &gpu::DepthMap, cascades: &realtime::SunCascades, step: f32, point: Vec3, normal: Vec3, turn: Vec2) -> Vec2 {
     // Far enough in that the widest penumbra stays in the map.
     let edge = (MAX_RADIUS + 1.0) * step
     let mut chosen = -1
@@ -205,7 +208,7 @@ pub fn cascaded_look(map: &gpu::DepthMap, cascades: &realtime::SunCascades, step
 }
 
 /// `cascaded_look`'s share of the sun alone.
-pub fn cascaded_visible(map: &gpu::DepthMap, cascades: &realtime::SunCascades, step: f32, point: Vec3, normal: Vec3, turn: f32) -> f32 = cascaded_look(map, cascades, step, point, normal, turn).x;
+pub fn cascaded_visible(map: &gpu::DepthMap, cascades: &realtime::SunCascades, step: f32, point: Vec3, normal: Vec3, turn: Vec2) -> f32 = cascaded_look(map, cascades, step, point, normal, turn).x;
 
 /// Draws the model from the sun for each cascade, again only for those that have what they were drawn with different: their view (the camera has moved
 /// by a pixel's worth, or the sun has), the model, or the map itself.
