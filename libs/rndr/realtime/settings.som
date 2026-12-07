@@ -133,9 +133,9 @@ impl Glass {
 impl GraphicsSettings {
     /// What a frame starts with.
     pub fn default() -> GraphicsSettings = GraphicsSettings {
-        ambient_occlusion: AmbientOcclusion::MaterialMaps,
-        global_illumination: GlobalIllumination::Sky,
-        reflections: Reflections::Sky(Quality::High),
+        ambient_occlusion: AmbientOcclusion::Gtao(Gtao::default()),
+        global_illumination: GlobalIllumination::LightProbes,
+        reflections: Reflections::RayTraced,
         shadows: Shadows::Map(Quality::High),
         volumetrics: Volumetrics::Froxel(Quality::Medium),
         direct_lighting: DirectLighting::Deferred,
