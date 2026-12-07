@@ -11,13 +11,16 @@ row (`cui_prop_enum_pair_ex`). This is what is missing, in the order to do it.*
 |---|---|---|
 | Ambient occlusion | material maps, GTAO, ray traced | GTAO (and its strength) |
 | Global illumination | sky, light probes, screen probes, ray traced, off | none |
-| Reflections | sky, ray traced, off | sky |
+| Reflections | sky, ray traced, screen space, off | sky, screen space |
+| Shadows | shadow map, ray traced, off | shadow map |
+| Volumetrics | off, fog, froxel | froxel (the grid's size) |
 | Direct lighting | deferred, forward | none |
-| Anti-aliasing | temporal, off | none |
-| Glass | screen space, off | none |
+| Anti-aliasing | temporal, FXAA, off | none |
+| Resolution | 100%, 75%, 50% | none |
+| Glass | screen space, ray traced, off | ray traced (dispersion) |
 
-Not settings yet: the sun's shadow map and the lamp shadows (always on; the "Shadow map" checkbox only shows
-the map), and the `expose` pass, the only post-processing.
+Not settings yet: the `expose` pass, the only post-processing (item 6). The "Shadow map" checkbox in the panel
+only shows the sun's map; the setting is the Shadows row.
 
 ## 1. Shadows: a new row (done)
 

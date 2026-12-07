@@ -1086,7 +1086,7 @@ Found reading `libs/rndr` (the realtime part most). Numbers are not measured: th
   `show_probes`, the `air` flag, `traced_for`/`traced_at`) and debug views (`overdraw`, `shadow_map_target`). The `air` flag is
   a hidden ordering contract between the fog passes and `Transmission`. A new technique takes three edits (a constant, a
   pass, a line in `passes()`), and `passes()` repeats `set_owner` names ("DepthOcclusion" twice, "SkySpecular" three times).
-- [ ] **8. Housekeeping.** `docs/graphics-settings.md`'s "What there is" table lacks Shadows, Volumetrics, Resolution, FXAA,
+- [x] **8. Housekeeping.** `docs/graphics-settings.md`'s "What there is" table lacks Shadows, Volumetrics, Resolution, FXAA,
   screen space reflections and ray traced glass, and says the sun's shadow map isn't a setting. A doc comment in `volume.som`
   is split by a blank line (before `sample_grid`). `gbuffer::Frame` (the tangent frame) and `realtime::Frame` share a name.
   - Done 2026-12-07: 2 (a light that doesn't reach, or is behind the shading normal, is skipped before its shadow lookup and BRDF),
