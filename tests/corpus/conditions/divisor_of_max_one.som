@@ -1,0 +1,12 @@
+// expect: exit 1
+
+/// `x.max(1)` is at least 1, as std's integer `max` says of its result: a divisor known not to
+/// be 0, with no `if width != 0` around it.
+fn wrap(i: usize, w: u32) -> usize {
+    let width = (w as usize).max(1)
+    i % width
+}
+
+fn main() -> i32 {
+    (wrap(7, 0) + wrap(7, 3)) as i32
+}

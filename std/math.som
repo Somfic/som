@@ -346,9 +346,11 @@ impl f64 {
 @for T in [i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize] {
     impl T {
         /// The smaller of the two.
+        @contract result <= self && result <= other
         pub fn min(self, other: T) -> T = if self < other { self } else { other };
 
         /// The larger of the two.
+        @contract result >= self && result >= other
         pub fn max(self, other: T) -> T = if self > other { self } else { other };
 
         /// Kept from `low` to `high`.
