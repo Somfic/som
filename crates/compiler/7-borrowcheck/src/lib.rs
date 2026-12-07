@@ -477,6 +477,23 @@ impl<'a> FnChecker<'a> {
     }
 
     fn write(&mut self, state: &mut State, place: &Place, span: &Span) {
+        // `x = &mut q` changes what `x` points to, not what it pointed to: what's lent of `*x`
+        // stays lent to whoever holds it, through the loans they hold of that, and no longer
+        // has anything to do with `x`.
+        let behind = |loan: &Loan| {
+            let n = place.projection.len();
+            loan.place.local == place.local
+                && loan.place.projection.len() > n
+                && loan.place.projection.starts_with(&place.projection)
+                && loan.place.projection[n] == Projection::Deref
+        };
+        // Not a two-phase borrow of `*x` waiting for its call, `x.push({ x = &mut b; 0 })`: the
+        // call is still to use the old `*x`, so `x` can't change under it (rust-lang/rust#164163).
+        for id in state.active() {
+            if behind(&self.loans[id]) && !state.reserved.contains(&id) {
+                state.forget(id);
+            }
+        }
         for id in state.active() {
             let loan = &self.loans[id];
             if overlaps(&loan.place, place) {

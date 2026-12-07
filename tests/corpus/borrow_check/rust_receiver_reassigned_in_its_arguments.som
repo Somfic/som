@@ -1,0 +1,4 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. rust-lang/rust#164163's shape: som works out the arguments before it borrows the receiver, so this `push` is on `b` and `s` still reads an unchanged `a`.
+fn f() -> i32 { let mut a: List<i32> = List::empty(); a.push(1); let mut b: List<i32> = List::empty(); let mut p = &mut a; let mut s = &b; p.push({ s = &*p; p = &mut b; 0 }); p.push(7); s.len as i32 }

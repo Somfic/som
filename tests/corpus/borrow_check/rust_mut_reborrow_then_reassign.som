@@ -1,0 +1,4 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. `x = &mut q` after `y = &mut *x` changes `x`, not what `y` points at.
+fn f() -> i32 { let mut p = 1; let mut q = 2; let mut x = &mut p; let y = &mut *x; x = &mut q; *y += 1; *x += 1; p + q }
