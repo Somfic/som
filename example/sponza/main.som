@@ -429,6 +429,7 @@ struct Dev {
     gtao: realtime::Gtao,
     sky_quality: realtime::Quality,
     shadow_quality: realtime::Quality,
+    shadow_softness: f32,
     glass_quality: realtime::Quality,
     volume_quality: realtime::Quality,
     /// The box filling the viewport panel, whose rectangle in the last layout is where the
@@ -437,7 +438,7 @@ struct Dev {
 }
 
 impl Dev {
-    fn new() -> Dev = Dev { shown: true, inspector: true, pipeline: true, show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), memory: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0 }
+    fn new() -> Dev = Dev { shown: true, inspector: true, pipeline: true, show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), memory: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0 }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
@@ -501,7 +502,7 @@ fn reflections_of(n: i32, quality: realtime::Quality) -> realtime::Reflections =
 /// The reflections list shows Screen space second, after Sky: where in it a technique's number is, and the number at a place.
 fn reflection_place(n: i32) -> i32 = if n == 3 { 1 } else if n == 1 { 2 } else if n == 2 { 3 } else { 0 }
 fn reflection_number(place: i32) -> i32 = if place == 1 { 3 } else if place == 2 { 1 } else if place == 3 { 2 } else { 0 }
-fn shadows_of(n: i32, map: realtime::Quality) -> realtime::Shadows = if n == 1 { realtime::Shadows::RayTraced } else if n == 2 { realtime::Shadows::Off } else if n == 3 { realtime::Shadows::Cascaded(map) } else { realtime::Shadows::Map(map) }
+fn shadows_of(n: i32, map: realtime::Quality, softness: f32) -> realtime::Shadows = if n == 1 { realtime::Shadows::RayTraced } else if n == 2 { realtime::Shadows::Off } else if n == 3 { realtime::Shadows::Cascaded(realtime::Cascades { quality: map, softness }) } else { realtime::Shadows::Map(map) }
 /// The shadows list shows Cascaded second, after Shadow map: the same order as the reflections list has its third technique in.
 fn shadow_place(n: i32) -> i32 = reflection_place(n)
 fn shadow_number(place: i32) -> i32 = reflection_number(place)
@@ -753,12 +754,23 @@ fn shadow_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
     let mut s = rt.settings
     let qualities: [cstr; 3] = ["Low", "Medium", "High"]
     let shadow_names: [cstr; 4] = ["Shadow map", "Cascaded shadow map", "Ray traced", "Off"]
-    match s.shadows { realtime::Shadows::Map(q) => { dev.shadow_quality = q }, realtime::Shadows::Cascaded(q) => { dev.shadow_quality = q }, _ => {} }
+    match s.shadows { realtime::Shadows::Map(q) => { dev.shadow_quality = q }, realtime::Shadows::Cascaded(c) => { dev.shadow_quality = c.quality; dev.shadow_softness = c.softness }, _ => {} }
     let mut shadow_quality = dev.shadow_quality as i32
     let picked = s.shadows as i32
     let shadows = shadow_number(choose_with(ctx, "Shadows", &shadow_names, shadow_place(picked), &qualities, &mut shadow_quality, picked == 0 || picked == 3))
     dev.shadow_quality = quality_of(shadow_quality)
-    s.shadows = shadows_of(shadows, dev.shadow_quality)
+    if shadows == 3 {
+        cui_push_id(ctx, "shadows")
+        let mut softness = dev.shadow_softness
+        let mut wide: CuiPropOpts = zeroed()
+        wide.min = 0.0
+        wide.max = 4.0
+        wide.step = 0.05
+        wide.tooltip = "how wide the penumbra is, by the sun's disc: 0 sharp throughout, 1 as the ray traced shadows, sharp where a shadow starts and softer the further it goes"
+        if cui_prop_float_ex(ctx, "Softness", &mut softness, &wide) { dev.shadow_softness = softness.clamp(0.0, 4.0) }
+        cui_pop_id(ctx)
+    }
+    s.shadows = shadows_of(shadows, dev.shadow_quality, dev.shadow_softness)
     rt.settings = s
 }
 
@@ -1481,7 +1493,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS` (`3` screen space), `SOM_REFLECTIONS_QUALITY`, `SOM_SHADOWS` (`1` rays, `2` off, `3` cascades), `SOM_SHADOWS_QUALITY`, `SOM_VOLUMETRICS` (`1` fog, `2` froxel) and `SOM_VOLUMETRICS_QUALITY`, `SOM_DIRECT`, `SOM_AA` (`2` is FXAA), `SOM_SCALE` (`1` three quarters, `2` half) and `SOM_GLASS` (`1` is off, `2` rays) and `SOM_GLASS_QUALITY` (`0` no dispersion, `1` red, green and blue, `2` six colours) set the graphics settings, `SOM_HAZE` (hundredths: the air takes that much light across the scene), `SOM_SHAFTS` (hundredths: how much more the sun's and the lamps' light in it is), `SOM_BREAKUP` (hundredths: how much the air breaks up into clouds), and `SOM_TEXTURES=0` keeps the pictures plain, not compressed, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS` (`3` screen space), `SOM_REFLECTIONS_QUALITY`, `SOM_SHADOWS` (`1` rays, `2` off, `3` cascades), `SOM_SHADOWS_QUALITY`, `SOM_SHADOWS_SOFTNESS` (hundredths: the cascades' penumbra, 100 as wide as the sun's disc makes it for the rays), `SOM_VOLUMETRICS` (`1` fog, `2` froxel) and `SOM_VOLUMETRICS_QUALITY`, `SOM_DIRECT`, `SOM_AA` (`2` is FXAA), `SOM_SCALE` (`1` three quarters, `2` half) and `SOM_GLASS` (`1` is off, `2` rays) and `SOM_GLASS_QUALITY` (`0` no dispersion, `1` red, green and blue, `2` six colours) set the graphics settings, `SOM_HAZE` (hundredths: the air takes that much light across the scene), `SOM_SHAFTS` (hundredths: how much more the sun's and the lamps' light in it is), `SOM_BREAKUP` (hundredths: how much the air breaks up into clouds), and `SOM_TEXTURES=0` keeps the pictures plain, not compressed, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
@@ -1577,7 +1589,8 @@ fn main() {
     let shadows_quality = env_number("SOM_SHADOWS_QUALITY")
     if shadows_quality >= 0 { shadow_quality = quality_of(shadows_quality) }
     let shadows = env_number("SOM_SHADOWS")
-    settings.shadows = shadows_of(if shadows >= 0 { shadows } else { settings.shadows as i32 }, shadow_quality)
+    let shadows_softness = env_number("SOM_SHADOWS_SOFTNESS")
+    settings.shadows = shadows_of(if shadows >= 0 { shadows } else { settings.shadows as i32 }, shadow_quality, if shadows_softness >= 0 { shadows_softness as f32 / 100.0 } else { 1.0 })
     let volumetrics = env_number("SOM_VOLUMETRICS")
     let volume_quality = env_number("SOM_VOLUMETRICS_QUALITY")
     if volumetrics >= 0 { settings.volumetrics = volumetrics_of(volumetrics, if volume_quality >= 0 { quality_of(volume_quality) } else { realtime::Quality::Medium }) }

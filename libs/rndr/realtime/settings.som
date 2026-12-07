@@ -31,8 +31,8 @@ pub enum Reflections { Sky(Quality) = 0, RayTraced = 1, Off = 2, ScreenSpace(Qua
 /// (`Low` a map a quarter the size, `Medium` the full size, `High` filtered over the pixels beside, for a soft edge); a ray
 /// from every pixel to each light (`direct.som`), which a deferred kernel traces, so with forward lighting the maps are
 /// what's used; no shadows; or the sun's map in cascades (`cascades.som`), each fitted to a slice of what the camera sees, so the
-/// sun's shadows are sharp near it however big the model is (the lamps' are maps as before), `Quality` the size of a cascade and its filtering.
-pub enum Shadows { Map(Quality) = 0, RayTraced = 1, Off = 2, Cascaded(Quality) = 3 }
+/// sun's shadows are sharp near it however big the model is (the lamps' are maps as before), and soft as far from what casts them as the sun's disc makes them: see `Cascades`.
+pub enum Shadows { Map(Quality) = 0, RayTraced = 1, Off = 2, Cascaded(Cascades) = 3 }
 
 /// How many pixels across and down the sun's shadow map is for `shadows`: `SHADOW_SIZE`, and half that for `Quality::Low`.
 pub fn shadow_map_size(shadows: Shadows) -> i32 {
@@ -46,7 +46,6 @@ pub fn shadow_map_size(shadows: Shadows) -> i32 {
 pub fn shadow_filter(shadows: Shadows) -> i32 {
     match shadows {
         Shadows::Map(quality) => if quality == Quality::High { 1 } else { 0 },
-        Shadows::Cascaded(quality) => if quality == Quality::High { 1 } else { 0 },
         _ => 0,
     }
 }
@@ -54,7 +53,7 @@ pub fn shadow_filter(shadows: Shadows) -> i32 {
 /// How many pixels across and down each of the sun's cascades is for `shadows`: `CASCADE_SIZE`, and half that for `Quality::Low`.
 pub fn cascade_size(shadows: Shadows) -> i32 {
     match shadows {
-        Shadows::Cascaded(quality) => if quality == Quality::Low { CASCADE_SIZE / 2 } else { CASCADE_SIZE },
+        Shadows::Cascaded(cascades) => if cascades.quality == Quality::Low { CASCADE_SIZE / 2 } else { CASCADE_SIZE },
         _ => CASCADE_SIZE,
     }
 }
@@ -88,12 +87,21 @@ pub enum Volumetrics { Off = 0, Fog = 1, Froxel(Quality) = 2 }
 /// is behind it.
 pub enum Glass { ScreenSpace = 0, Off = 1, RayTraced(Quality) = 2 }
 
+/// The sun's cascaded shadows' own settings: how much they spend (`Quality::Low` maps half the size and a few places looked up for each pixel, `High` many), and how soft they are:
+/// the penumbra is as wide, at some distance from what casts the shadow, as the sun's disc makes it (as wide as for the ray traced shadows with `softness` 1, twice as wide with 2),
+/// so a shadow is sharp where it starts and softer the further it goes. 0 for sharp edges throughout.
+pub struct Cascades {
+    pub quality: Quality,
+    pub softness: f32,
+}
+
 /// How much a technique that comes in more than one cost spends: what each means is the technique's to say.
 @Eq
 pub enum Quality { Low = 0, Medium = 1, High = 2 }
 
 impl Copy for AmbientOcclusion {}
 impl Copy for Gtao {}
+impl Copy for Cascades {}
 impl Copy for GlobalIllumination {}
 impl Copy for Reflections {}
 impl Copy for Shadows {}
@@ -158,4 +166,15 @@ impl GraphicsSettings {
 impl Gtao {
     /// What GTAO starts with, picked.
     pub fn default() -> Gtao = Gtao { quality: Quality::Medium, strength: 1.0 };
+}
+
+impl Cascades {
+    /// What the cascades start with.
+    pub fn default() -> Cascades = Cascades { quality: Quality::Medium, softness: 1.0 };
+
+    /// How many of the map's depths are read for each pixel to find what is in the way.
+    pub fn search_taps(&self) -> i32 = if self.quality == Quality::Low { 6 } else if self.quality == Quality::Medium { 10 } else { 16 };
+
+    /// How many places the map is compared at for each pixel in a penumbra.
+    pub fn filter_taps(&self) -> i32 = if self.quality == Quality::Low { 8 } else if self.quality == Quality::Medium { 16 } else { 32 };
 }

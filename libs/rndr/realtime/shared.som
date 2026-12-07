@@ -102,13 +102,19 @@ pub struct SunCascades {
     pub texels: Vec4,
     pub depth: f32,
     pub count: i32,
+    /// The way to the sun, a length of 1.
+    pub towards: Vec3,
+    /// How wide the penumbra is, as a multiple of the sun's disc as the rays have it: 0 for a sharp edge. And how many of the map's depths are read to find what is in the way, and how many places it is compared at.
+    pub softness: f32,
+    pub search_taps: i32,
+    pub taps: i32,
 }
 
 impl Copy for SunCascades {}
 
 impl SunCascades {
     /// No cascades.
-    pub fn empty() -> SunCascades = SunCascades { v0: Mat4::identity(), v1: Mat4::identity(), v2: Mat4::identity(), v3: Mat4::identity(), texels: vec4(1.0, 1.0, 1.0, 1.0), depth: 1.0, count: 0 };
+    pub fn empty() -> SunCascades = SunCascades { v0: Mat4::identity(), v1: Mat4::identity(), v2: Mat4::identity(), v3: Mat4::identity(), texels: vec4(1.0, 1.0, 1.0, 1.0), depth: 1.0, count: 0, towards: vec3(0.0, 1.0, 0.0), softness: 0.0, search_taps: 0, taps: 0 };
 
     /// The view of cascade `i`.
     pub fn view(&self, i: i32) -> Mat4 = if i == 0 { self.v0 } else if i == 1 { self.v1 } else if i == 2 { self.v2 } else { self.v3 };

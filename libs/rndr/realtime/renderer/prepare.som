@@ -40,7 +40,16 @@ impl pipeline::Pass<realtime::Frame> for Prepare {
                     let cascade_size = realtime::cascade_size(frame.settings.shadows)
                     if frame.shadows.cascade_map.width != cascade_size { frame.shadows.cascade_map = gpu.depth_map(cascade_size, cascade_size, realtime::CASCADES) }
                     let aspect = frame.gbuffer.surfaces.width as f32 / (frame.gbuffer.surfaces.height as f32).max(1.0)
-                    frame.shadows.cascades = shadows::fit_cascades(frame.camera, aspect, model.low, model.high, -lamp.direction, cascade_size)
+                    let mut cascades = shadows::fit_cascades(frame.camera, aspect, model.low, model.high, -lamp.direction, cascade_size)
+                    match frame.settings.shadows {
+                        realtime::Shadows::Cascaded(settings) => {
+                            cascades.softness = settings.softness.max(0.0)
+                            cascades.search_taps = settings.search_taps()
+                            cascades.taps = settings.filter_taps()
+                        },
+                        _ => {}
+                    }
+                    frame.shadows.cascades = cascades
                 }
             }
         }

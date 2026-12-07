@@ -6,9 +6,12 @@
 /// apart, 1 each a multiple of the one before.
 @const SPLIT_LOG: f32 = 0.75
 
-/// How many pixels of a cascade's edge are left over for the box to be moved by (to stay on a grid, so an edge doesn't crawl as the camera moves), and for the
-/// filter to look over, outside what the slice needs.
-@const EDGE_TEXELS: f32 = 4.0
+/// How far, in a cascade's pixels, the search for what is in the way and the filter reach at most: a penumbra wider than this is cut short.
+@const MAX_RADIUS: f32 = 48.0
+
+/// How many pixels of a cascade's edge are left over, outside what the slice needs: for the box to be moved by (to stay on a grid, so an edge doesn't crawl as the
+/// camera moves), and for the widest penumbra to look over.
+@const EDGE_TEXELS: f32 = 52.0
 
 /// How far in depth, in the cascade's pixels, a point is moved before it's looked up: what a constant share of the depth range is in `DEPTH_BIAS`, but the same however big the model is.
 @const BIAS_TEXELS: f32 = 1.5
@@ -46,8 +49,8 @@ pub fn slice_sphere(eye: Vec3, forward: Vec3, across: f32, up: f32, near: f32, f
 pub fn fit_sphere(middle: Vec3, radius: f32, scene_middle: Vec3, scene_radius: f32, towards: Vec3, size: i32) -> (Mat4, f32) {
     let way = towards.normalized
     let upwards = if way.y.abs() > 0.99 { vec3(0.0, 0.0, 1.0) } else { vec3(0.0, 1.0, 0.0) }
-    let right = (-way).cross(upwards).normalized
-    let above = right.cross(-way)
+    let right = view_right(way)
+    let above = view_up(way)
     let texel = 2.0 * radius / (size as f32 - 2.0 * EDGE_TEXELS)
     let across = middle.dot(right)
     let high = middle.dot(above)
@@ -75,6 +78,7 @@ pub fn fit_cascades(camera: gpu::Camera, aspect: f32, low: Vec3, high: Vec3, tow
     let up = 1.0 / gpu::Camera::FOCAL
     let mut cascades = realtime::SunCascades::empty()
     cascades.depth = radius * 2.0
+    cascades.towards = towards.normalized
     for i in 0..realtime::CASCADES {
         let a = splits.get(i as usize) else continue
         let b = splits.get(i as usize + 1) else continue
@@ -103,27 +107,75 @@ fn clip_in(cascades: &realtime::SunCascades, i: i32, point: Vec3, normal: Vec3) 
     cascades.view(i) * vec4(moved.x, moved.y, moved.z, 1.0)
 }
 
-/// How much of the sun reaches the point at `clip` of cascade `i`, from its map, looked up over `filter` pixels each way beside it, `step` apart.
-fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: Vec4, filter: i32, step: f32) -> f32 {
+/// The sun's view's way across, and the way up it, as `fit_sphere` has them, for the sun `towards` it.
+fn view_right(way: Vec3) -> Vec3 {
+    let upwards = if way.y.abs() > 0.99 { vec3(0.0, 0.0, 1.0) } else { vec3(0.0, 1.0, 0.0) }
+    (-way).cross(upwards).normalized
+}
+
+fn view_up(way: Vec3) -> Vec3 = view_right(way).cross(-way);
+
+/// How much of the sun reaches `point` (seen at `clip` of cascade `i`, its surface facing `normal`), from the map, with a penumbra as wide as the sun's disc makes it
+/// at that distance from what is in the way: sharp where something touches, softer the further the surface is from it (contact hardening, as the rays
+/// of `SunRays` give). A few of the map's depths round the point say how far that is, then the map is compared at points spread over a disc as wide as the penumbra.
+/// Both go by the plane the surface is in, not the depth at the point, or a surface at a slant would shade itself. It does no more than the shadow needs: the search
+/// reaches no further than the widest penumbra the cascade can have (a coarse cascade has none: one comparison), a point with everything round it in the way is in the dark
+/// without a filter, and a narrow penumbra takes as many places as it has room for.
+fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: Vec4, point: Vec3, normal: Vec3, step: f32) -> f32 {
+    let size = 1.0 / step
+    let texel = cascades.texel(i)
     let uv = vec2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
-    let depth = clip.z - BIAS_TEXELS * cascades.texel(i) / cascades.depth
-    let width = 2 * filter + 1
-    let mut total = 0.0
-    for row in 0..width {
-        for column in 0..width {
-            let across = (column - filter) as f32
-            let down = (row - filter) as f32
-            total += map.compare(uv + vec2(across, down) * step, i, depth)
+    let depth = clip.z - BIAS_TEXELS * texel / cascades.depth
+    if cascades.softness <= 0.0 { return map.compare(uv, i, depth) }
+    // The widest penumbra there can be here, in the cascade's pixels: for what is in the way at the far end of the depths. Under a pixel, it's the edge of the map's own.
+    let widest = (cascades.depth * tracing::SUN_WIDTH * 0.5 * cascades.softness / texel).min(MAX_RADIUS)
+    if widest < 1.0 { return map.compare(uv, i, depth) }
+    // The farther cascades, where a pixel of the picture is more of the map, don't need as many places.
+    let far = i >= 2
+    let search_taps = if far { (cascades.search_taps / 2).max(4) } else { cascades.search_taps }
+    let filter_taps = if far { (cascades.taps / 2).max(8) } else { cascades.taps }
+    // How much deeper the surface is for each pixel across and down the map: the plane it's in, as seen from the sun, steeper the more it faces away from it.
+    let way = cascades.towards
+    let mut facing = normal.dot(way)
+    if facing.abs() < 0.2 { facing = if facing < 0.0 { -0.2 } else { 0.2 } }
+    let scale = texel / (facing * cascades.depth)
+    let slope = vec2(normal.dot(view_right(way)) * scale, -normal.dot(view_up(way)) * scale)
+    // A turn of its own for each pixel of the map the point is in, so the filter's taps don't show as bands.
+    let turn = noise::cell(point, texel) * f32::TAU
+    // Which of the map's depths round the point are nearer the sun than the surface is, and how far.
+    let mut blockers = 0
+    let mut total_depth = 0.0
+    for n in 0..search_taps {
+        let offset = noise::spiral(n, search_taps, turn) * widest
+        let at = uv + offset * step
+        let seen = map.load((at.x * size) as i32, (at.y * size) as i32, i)
+        if seen < depth + slope.x * offset.x + slope.y * offset.y {
+            blockers += 1
+            total_depth += seen
         }
     }
-    total / (width * width) as f32
+    if blockers == 0 { return 1.0 }
+    // All round it in the way: in the dark, whatever the penumbra.
+    if blockers == search_taps { return 0.0 }
+    let distance = (depth - total_depth / blockers as f32) * cascades.depth
+    let radius = (distance * tracing::SUN_WIDTH * 0.5 * cascades.softness / texel).min(widest)
+    if radius < 1.0 { return map.compare(uv, i, depth) }
+    // A disc of this radius has about this many pixels: a place for each, at most, is as good as many more.
+    let room = (radius * radius * 3.0) as i32
+    let places = filter_taps.min(room).max(4)
+    let mut seen = 0.0
+    for n in 0..places {
+        let offset = noise::spiral(n, places, turn + 1.0) * radius
+        seen += map.compare(uv + offset * step, i, depth + slope.x * offset.x + slope.y * offset.y)
+    }
+    seen / places as f32
 }
 
 /// How much of the sun reaches `point`, 0 to 1, from the cascades: the first it is inside of, and where it is near its edge a little of the next, which
 /// is where its own cascade stops being the best. 1 where it's inside none.
-pub fn cascaded_visible(map: &gpu::DepthMap, cascades: &realtime::SunCascades, filter: i32, step: f32, point: Vec3, normal: Vec3) -> f32 {
-    // Far enough in that the filter stays in the map.
-    let edge = (filter + 1) as f32 * step
+pub fn cascaded_visible(map: &gpu::DepthMap, cascades: &realtime::SunCascades, step: f32, point: Vec3, normal: Vec3) -> f32 {
+    // Far enough in that the widest penumbra stays in the map.
+    let edge = (MAX_RADIUS + 1.0) * step
     let mut chosen = -1
     let mut at = vec4(0.0, 0.0, 0.0, 1.0)
     for i in 0..cascades.count {
@@ -136,12 +188,12 @@ pub fn cascaded_visible(map: &gpu::DepthMap, cascades: &realtime::SunCascades, f
         }
     }
     if chosen < 0 { return 1.0 }
-    let seen = look_up(map, cascades, chosen, at, filter, step)
+    let seen = look_up(map, cascades, chosen, at, point, normal, step)
     let deep = inside(at)
     if deep < BLEND && chosen + 1 < cascades.count {
         let after = clip_in(cascades, chosen + 1, point, normal)
         if inside(after) > edge {
-            return look_up(map, cascades, chosen + 1, after, filter, step).mix(seen, deep / BLEND)
+            return look_up(map, cascades, chosen + 1, after, point, normal, step).mix(seen, deep / BLEND)
         }
     }
     seen

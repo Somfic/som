@@ -56,7 +56,7 @@ pub fn unshadowed(l: &Lighting, point: Vec3, normal: Vec3) -> f32 {
     // The sun's shadow in cascades is the one lookup of its own.
     if l.cascades.count > 0 {
         if l.mode != realtime::SHADOWS_BY_MAP { return 1.0 }
-        return shadows::cascaded_visible(&l.cascade_map, &l.cascades, l.filter, l.map_step, point, normal)
+        return shadows::cascaded_visible(&l.cascade_map, &l.cascades, l.map_step, point, normal)
     }
     let moved = point + normal * (l.texel * shadows::NORMAL_OFFSET)
     let clip = l.sun_view * vec4(moved.x, moved.y, moved.z, 1.0)
@@ -115,8 +115,6 @@ mod fn toward_light(caster: realtime::Caster, point: Vec3) -> (Vec3, f32) {
 /// light a surface have in common.
 pub fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting) -> Color<Linear> {
     let s = lit_seen_by(g, eye, materials)
-    // Every pixel takes the lookup, though only the sun's pixels use it.
-    let sun_light = unshadowed(lighting, g.position, s.normal)
     let mut light = g.glow()
     for i in 0..lighting.count {
         let caster = lights.clamped(i as usize)
@@ -125,7 +123,8 @@ pub fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<sce
         // A light that doesn't reach, or is behind the way the surface shades, gives nothing (`lit_by` is 0 there): no shadow lookup, no BRDF.
         if reach <= 0.0 || s.shading.dot(l) <= 0.0 { continue }
         if lamp.kind != scene::DIRECTIONAL && caster.layer >= 0 { reach = reach * shadows::local_visible(&lighting.local, caster, g.position, s.normal) }
-        if i == lighting.sun { reach = reach * sun_light }
+        // The sun's shadow is looked up only for the pixels it lights: not for one that faces away from it, which the test above has left.
+        if i == lighting.sun { reach = reach * unshadowed(lighting, g.position, s.normal) }
         let lit = s.brdf.lit_by(s.shading, s.to_eye, l).total()
         light += lit * (lamp.color * (lamp.intensity * reach))
     }
