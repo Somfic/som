@@ -68,6 +68,8 @@ pub enum ProveError {
         condition: String,
         never: bool,
         made: bool,
+        /// After a field's written from outside the struct's methods: the struct, if so.
+        written: Option<String>,
         span: Span,
         declared: Span,
     },
@@ -275,6 +277,7 @@ impl ProveError {
                 condition,
                 never,
                 made,
+                written,
                 span,
                 declared,
             } => {
@@ -282,13 +285,22 @@ impl ProveError {
                     true => " is false",
                     false => " isn't known to hold",
                 };
-                let place = match made {
-                    true => " of what's made here",
-                    false => " where this ends",
+                let place = match (made, written) {
+                    (true, _) => " of what's made here",
+                    (false, Some(_)) => " after this is written",
+                    (false, None) => " where this ends",
                 };
-                Diagnostic::error(msg![code(condition.clone()), holds, place])
+                let d = Diagnostic::error(msg![code(condition.clone()), holds, place])
                     .with_label(Label::primary(span.clone(), "it has to hold here"))
-                    .with_label(Label::secondary(declared.clone(), "what's always so of it"))
+                    .with_label(Label::secondary(declared.clone(), "what's always so of it"));
+                match written {
+                    Some(owner) => d.with_hint(msg![
+                        "outside ",
+                        code(owner.clone()),
+                        "'s methods it holds after every write; a method can change several fields and have it hold again where it ends"
+                    ]),
+                    None => d,
+                }
             }
             ProveError::WhereOnImpl {
                 method,

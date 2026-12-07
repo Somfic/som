@@ -1,0 +1,11 @@
+// expect: exit 4
+
+/// A write outside `C`'s methods that keeps its `@contract` is fine.
+@contract .at < 4
+struct C { at: usize }
+
+fn main() -> i32 {
+    let mut c = C { at: 0 }
+    c.at = 3
+    [1, 2, 3, 4][c.at]
+}

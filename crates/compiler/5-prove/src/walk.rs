@@ -944,6 +944,11 @@ impl Prover<'_> {
     }
 
     fn assign(&mut self, target: Id<Expr>, value: Id<Expr>) {
+        self.assign_learning(target, value);
+        self.check_invariants_written(target);
+    }
+
+    fn assign_learning(&mut self, target: Id<Expr>, value: Id<Expr>) {
         self.expr(value);
         self.target(target);
         self.element_written(target, Some(value));

@@ -1,0 +1,16 @@
+// expect: error InvariantBroken
+
+/// `c.at = 9` outside `C`'s methods: `C`'s `@contract` has to hold right after, as `get`
+/// trusts it and nothing checks it later.
+@contract .at < 4
+struct C { at: usize }
+
+impl C {
+    fn get(&self) -> i32 = [1, 2, 3, 4][.at]
+}
+
+fn main() -> i32 {
+    let mut c = C { at: 0 }
+    c.at = 9
+    c.get()
+}

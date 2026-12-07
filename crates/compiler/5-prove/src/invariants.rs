@@ -159,6 +159,70 @@ impl Prover<'_> {
         self.facts.forget_since(mark);
     }
 
+    /// `c.at = 9`, outside `C`'s methods: `C`'s `@contract`s have to hold of `c` right after,
+    /// as nothing checks them later. A method of `C` may break them till it ends.
+    pub(crate) fn check_invariants_written(&mut self, target: Id<Expr>) {
+        let mut at = target;
+        while let Expr::Field { object, .. } = self.ast.exprs[at] {
+            at = object;
+            let ty = self.typed.expr(object);
+            let invariants = self.invariants_of(ty);
+            if invariants.is_empty() || self.in_method_of(ty) {
+                continue;
+            }
+            let span = self.ast.exprs.span(target).clone();
+            let owner = self.typed.display(ty, self.names).trim_start_matches(['&', ' ']).to_string();
+            let owner = owner.strip_prefix("mut ").unwrap_or(&owner).to_string();
+            let base = self.place_of(object);
+            for invariant in invariants {
+                let cond = base
+                    .clone()
+                    .and_then(|base| self.invariant_at(invariant, Value::place(base)))
+                    .map(|cond| self.without_empty(cond));
+                if cond.as_ref().is_some_and(|cond| self.facts.holds(cond)) {
+                    continue;
+                }
+                let never = cond.as_ref().is_some_and(|cond| self.facts.refuted(cond));
+                let Some(body) = self.ast.funcs[invariant].body else {
+                    continue;
+                };
+                let declared = self.ast.exprs.span(body).clone();
+                self.errors.push(ProveError::InvariantBroken {
+                    condition: declared.get_text().to_string(),
+                    never,
+                    made: false,
+                    written: Some(owner.clone()),
+                    span: span.clone(),
+                    declared,
+                });
+            }
+        }
+    }
+
+    /// Whether the function being proven is a method of the struct `ty` is, or refers to.
+    fn in_method_of(&self, mut ty: TypeId) -> bool {
+        while let Ty::Ref { to, .. } = *self.typed.ty(ty) {
+            ty = to;
+        }
+        let Ty::Struct(owner, _) = *self.typed.ty(ty) else {
+            return false;
+        };
+        let Some(func) = self.proving else {
+            return false;
+        };
+        let Some(&this) = self.names.params(func).first() else {
+            return false;
+        };
+        if &*self.names.def(this).name != som_lang::SELF_VALUE {
+            return false;
+        }
+        let mut own = self.typed.local(this);
+        while let Ty::Ref { to, .. } = *self.typed.ty(own) {
+            own = to;
+        }
+        matches!(*self.typed.ty(own), Ty::Struct(o, _) if o == owner)
+    }
+
     fn broken(&mut self, invariant: Id<Func>, span: som_base::Span, never: bool, made: bool) {
         let Some(body) = self.ast.funcs[invariant].body else {
             return;
@@ -168,6 +232,7 @@ impl Prover<'_> {
             condition: declared.get_text().to_string(),
             never,
             made,
+            written: None,
             span,
             declared,
         });
