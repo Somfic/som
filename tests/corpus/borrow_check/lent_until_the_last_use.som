@@ -1,0 +1,21 @@
+// expect: exit 4
+
+/// What a reference lends is lent up to its last use, not to the end of its scope: `raw` and
+/// the closure capturing it are done once `fill` returns, so `frame.raw` can be changed after.
+struct Frame { raw: List<i32>, blurred: List<i32> }
+
+fn fill<F: fn(usize) -> i32>(into: &mut List<i32>, f: F) {
+    into.push(f(0))
+}
+
+fn main() -> i32 {
+    let mut frame = Frame { raw: List::empty(), blurred: List::empty() }
+    frame.raw.push(1)
+    let raw = &frame.raw
+    fill(&mut frame.blurred, (i) => raw.len as i32)
+    fill(&mut frame.raw, (i) => 2)
+    let r = &frame.raw
+    let n = r.len
+    frame.raw.push(3)
+    (frame.raw.len + n) as i32 - frame.blurred.len as i32
+}

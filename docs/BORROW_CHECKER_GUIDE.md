@@ -98,7 +98,7 @@ A **loan** represents an active borrow. When you write `&x`, you create a loan. 
 - Whether it's **mutable** or not
 - The **scope depth** where it was created
 
-Loans **expire** when their scope ends. This is lexical lifetime - the borrow lives until the end of the block where it was created.
+Loans **expire** after the last use of whatever holds them (a non-lexical lifetime): `let r = &x` lends `x` up to the last read of `r`, not to the end of the block. Borrowing `r` itself, or a closure capturing it, keeps that going for as long as those are used.
 
 ### 3.4 Reference Origins
 
@@ -383,6 +383,5 @@ After implementing the basic borrow checker:
 1. **Test with examples** - Try the test cases to verify correctness
 2. **Improve error messages** - Add hints and suggestions
 3. **Handle more cases** - Field access, indexing, etc.
-4. **Consider NLL** - Non-lexical lifetimes for fewer false positives
 
 Good luck with your implementation!

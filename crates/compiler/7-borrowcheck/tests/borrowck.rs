@@ -25,14 +25,14 @@ const BIG: &str = "struct Big { a: i32 } fn take(b: Big) -> i32 { b.a } ";
 #[test]
 fn loans_flow_through_function_results() {
     // `first` returns a reference derived from its argument, so `r` keeps `x` borrowed.
-    let src = "fn first(a: &mut i32) -> &mut i32 { a } fn f() { let mut x = 1; let r = first(&mut x); let y = x; }";
+    let src = "fn first(a: &mut i32) -> &mut i32 { a } fn f() { let mut x = 1; let r = first(&mut x); let y = x; *r = 2; }";
     assert_eq!(kinds(src), ["UseWhileMutBorrowed"]);
 }
 
 #[test]
 fn loans_flow_through_struct_fields() {
     let src =
-        "struct R { r: &mut i32 } fn f() { let mut x = 1; let h = R { r: &mut x }; let y = x; }";
+        "struct R { r: &mut i32 } fn f() { let mut x = 1; let h = R { r: &mut x }; let y = x; *h.r = 2; }";
     assert_eq!(kinds(src), ["UseWhileMutBorrowed"]);
 }
 
@@ -55,21 +55,21 @@ fn writing_through_a_mutable_reference_is_fine() {
 
 #[test]
 fn reborrows_keep_the_original_loan_alive() {
-    let src = "fn f() -> i32 { let mut x = 1; let r = &mut x; let s = &mut *r; x }";
+    let src = "fn f() -> i32 { let mut x = 1; let r = &mut x; let s = &mut *r; let v = x; *s = 2; v }";
     assert_eq!(kinds(src), ["UseWhileMutBorrowed"]);
 }
 
 #[test]
 fn assigning_a_borrowed_value_is_an_error() {
     assert_eq!(
-        kinds("fn f() { let mut x = 1; let r = &x; x = 2; }"),
+        kinds("fn f() { let mut x = 1; let r = &x; x = 2; let t = *r; }"),
         ["AssignWhileBorrowed"]
     );
 }
 
 #[test]
 fn moving_a_borrowed_value_is_an_error() {
-    let src = format!("{BIG} fn f() {{ let b = Big {{ a: 1 }}; let r = &b; take(b); }}");
+    let src = format!("{BIG} fn f() {{ let b = Big {{ a: 1 }}; let r = &b; take(b); let t = r.a; }}");
     assert_eq!(kinds(&src), ["MoveWhileBorrowed"]);
 }
 
@@ -102,13 +102,13 @@ fn a_loop_can_borrow_again_each_iteration() {
 #[test]
 fn a_borrow_kept_across_iterations_conflicts() {
     let src = "struct H { r: &mut i32 } fn f() { let mut x = 1; let mut y = 2; let mut h = H { r: &mut y }; let mut i = 0;
-               while i < 3 { let r = &mut x; i = i + 1; } let z = &mut y; }";
+               while i < 3 { let r = &mut x; i = i + 1; } let z = &mut y; *h.r = 3; }";
     assert_eq!(kinds(src), ["ConflictingBorrow"]);
 }
 
 #[test]
 fn diagnostics_name_the_place() {
-    let errors = check("struct P { x: i32 } fn f(mut p: P) { let r = &mut p.x; let y = p.x; }");
+    let errors = check("struct P { x: i32 } fn f(mut p: P) { let r = &mut p.x; let y = p.x; *r = 1; }");
     match &errors[..] {
         [BorrowError::UseWhileMutBorrowed { name, .. }] => assert_eq!(name, "p.x"),
         other => panic!("{other:?}"),

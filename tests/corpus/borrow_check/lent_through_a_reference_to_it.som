@@ -1,0 +1,11 @@
+// expect: error ConflictingBorrow
+
+/// `rr` borrows `r`, which borrows `x`: reading through `rr` reads `x`, so while `rr` is in use,
+/// so is what `r` lent, though `r` isn't used again by name.
+fn main() -> i32 {
+    let mut x: List<i32> = List::empty()
+    let r = &x
+    let rr = &r
+    x.push(1)
+    rr.len as i32
+}

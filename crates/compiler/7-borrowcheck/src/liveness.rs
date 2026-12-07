@@ -1,17 +1,18 @@
-//! Which temporaries may still be read: one that won't be is done with its loans. A call's
-//! receiver, lent before its arguments are worked out, is never read on the path where an
-//! argument leaves early (`?`, `else return`), and mustn't keep what it borrows past there.
+//! Which locals may still be read: one that won't be is done with its loans. `let r = &x`
+//! lends `x` only up to the last read of `r`; a call's receiver, lent before its arguments are
+//! worked out, is never read on the path where an argument leaves early (`?`, `else return`),
+//! and mustn't keep what it borrows past there.
 
 use som_mir::*;
 use std::collections::BTreeSet;
 
 pub(crate) struct Liveness {
-    /// By block: the temporaries that may be read after it.
+    /// By block: the locals that may be read after it.
     live_out: Vec<BTreeSet<Local>>,
 }
 
 impl Liveness {
-    pub(crate) fn new(body: &Body, is_temp: impl Fn(Local) -> bool) -> Liveness {
+    pub(crate) fn new(body: &Body, tracked: impl Fn(Local) -> bool) -> Liveness {
         let n = body.blocks.len();
         let mut live_in: Vec<BTreeSet<Local>> = vec![BTreeSet::new(); n];
         let mut live_out: Vec<BTreeSet<Local>> = vec![BTreeSet::new(); n];
@@ -29,8 +30,8 @@ impl Liveness {
                 for stmt in block.stmts.iter().rev() {
                     statement(&stmt.kind, &mut live);
                 }
-                live.retain(|&l| is_temp(l));
-                out.retain(|&l| is_temp(l));
+                live.retain(|&l| tracked(l));
+                out.retain(|&l| tracked(l));
                 if live != live_in[b] || out != live_out[b] {
                     live_in[b] = live;
                     live_out[b] = out;
@@ -41,15 +42,17 @@ impl Liveness {
         Liveness { live_out }
     }
 
-    /// The temporaries that may be read after statement `s` of block `b`.
-    pub(crate) fn after(&self, body: &Body, b: usize, s: usize) -> BTreeSet<Local> {
+    /// By statement of block `b`: the locals that may be read after it.
+    pub(crate) fn after_each(&self, body: &Body, b: usize) -> Vec<BTreeSet<Local>> {
         let block = &body.blocks[Id::new(b)];
         let mut live = self.live_out[b].clone();
         terminator(&block.terminator.kind, &mut live);
-        for stmt in block.stmts[s + 1..].iter().rev() {
+        let mut after = vec![BTreeSet::new(); block.stmts.len()];
+        for (s, stmt) in block.stmts.iter().enumerate().rev() {
+            after[s] = live.clone();
             statement(&stmt.kind, &mut live);
         }
-        live
+        after
     }
 }
 

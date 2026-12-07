@@ -1,0 +1,10 @@
+// expect: error ConflictingBorrow
+
+/// A closure holding `r` keeps what `r` lent while the closure is still to be called.
+fn main() -> i32 {
+    let mut x: List<i32> = List::empty()
+    let r = &x
+    let g = () => r.len
+    x.push(1)
+    g() as i32
+}

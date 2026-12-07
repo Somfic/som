@@ -5,4 +5,6 @@ fn test() {
     let r = &mut x;
     let y = 20;
     let s = &x;
+    // still in use here, so what's lent is too
+    let _ = r;
 }

@@ -1065,11 +1065,18 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
 
 ## Found adding the soft cascaded sun shadows (2026-12-07)
 
-- [ ] **A reference a closure captured stays lent to the end of its scope.** `let raw = &frame.shadows.sun_raw` then `self.across.fill(gpu, &mut frame.shadows.sun_blurred, (p) => … raw …)`,
+- [x] **A reference a closure captured stays lent to the end of its scope.** `let raw = &frame.shadows.sun_raw` then `self.across.fill(gpu, &mut frame.shadows.sun_blurred, (p) => … raw …)`,
   then `self.down.fill(gpu, &mut frame.shadows.sun_raw, …)` is an error ("cannot borrow `frame.shadows.sun_raw` as mutable because it is also borrowed as immutable … this
   closure captures it, lent while the closure is held"), though `fill` takes the closure by value and doesn't keep it. The way out is a `{ }` block round each `let` and call
   (as `indirect/occlusion.som` has them). The borrow should end at the last use of `raw`, or when the call that was given the closure returns; or the error should say "put the
   `let` and the call in a block".
+  Done (2026-12-07): any local's loans end after its last read, not only a temporary's (`release_dead`); `&r` hands on `r`'s
+  loans, and the label of a `let` a closure captures no longer says the closure made the borrow. Tests: `borrow_check/lent_*`.
+- [ ] **A write through a `&mut` of a reference doesn't reach what it points at.** `let mut r = &a; { let p = &mut r; *p = &y }
+  y.push(1); r.len` compiles: the loan of `y` goes to `p`, which ends with its block, not to `r`. It did before last-use loans too.
+  A write through `*p` should add its loans to what `p` borrows (`r`).
+- [ ] **A conflict doesn't point at the later use that keeps the loan going.** "immutable borrow here" is the `let r = &x`; Rust also
+  says "borrow later used here" at the `g()` or `r.len` that made it conflict, which is the part that's surprising now.
 - [x] **The prover doesn't carry what an `if` gives.** `let fewer = if i >= 2 { 2 } else { 1 }` then `cascades.taps / fewer` is "not known not to be 0" (so is `1 + i / 2`), where
   a literal divisor is fine; the way round is to divide by the literal in each branch. A value that is one of two nonzero constants is nonzero. (Like `.max(1)`, below.)
   Done (2026-12-07): `range_of` an `if … else` is from the least either branch can be to the most, each from what's known where it runs. `1 + i / 2` of a `u32` already proves. Test: `conditions/divisor_one_of_two_constants`.

@@ -3,4 +3,6 @@
 fn test(mut x: i32) {
     let r = &mut x;
     let y = x + 1;
+    // still in use here, so what's lent is too
+    let _ = r;
 }

@@ -1,6 +1,9 @@
-//! Loans are lexical: a loan lives as long as some live local holds it. It flows into
-//! anything assigned from its holder whose type can hold a reference, and ends when the last
-//! holder's storage dies. Temporaries hand their loans on when read. States merge by union,
+//! A loan lives as long as some local holds it that may still be read. It flows into anything
+//! assigned from its holder whose type can hold a reference, and ends after the last holder's
+//! last read, or where its storage dies: `let r = &x` lends `x` up to the last use of `r`.
+//! Borrowing `r` itself, `&r`, hands on its loans too, as what it's lent to reads through it.
+//! A `&mut` of something holding references, which a write through it can change, keeps both
+//! sides' loans while it's held. Temporaries hand their loans on when read. States merge by union,
 //! so "may have been moved" and "may still be borrowed" hold along every path.
 //!
 //! A call's `&mut` of its receiver, or a `&mut x` argument, is a two-phase borrow: until the
@@ -146,7 +149,11 @@ struct FnChecker<'a> {
     report: bool,
     errors: Vec<BorrowError>,
     reported: HashSet<(String, usize)>,
-    liveness: liveness::Liveness,
+    /// By block, then statement: the locals that may be read after it.
+    live_after: Vec<Vec<BTreeSet<Local>>>,
+    /// By loan: whether it's a `&mut` of something holding references, `&mut r` of `r: &T`,
+    /// through which new loans can be put in `r` out of sight.
+    rewires: Vec<bool>,
 }
 
 impl<'a> FnChecker<'a> {
@@ -184,14 +191,18 @@ impl<'a> FnChecker<'a> {
                         mutable: *mutable,
                         span: stmt.span.clone(),
                         two_phase,
-                        captured: holder.projection.is_empty() && captures.contains(&holder.local),
+                        // Not `let r = &x` that a closure captures `r` of: a borrow of its own.
+                        captured: holder.projection.is_empty()
+                            && captures.contains(&holder.local)
+                            && body.local(holder.local).name.is_none(),
                     });
                 }
             }
         }
-        let liveness = liveness::Liveness::new(body, |local| {
-            local != RETURN && body.local(local).name.is_none()
-        });
+        let liveness = liveness::Liveness::new(body, |local| local != RETURN);
+        let live_after = (0..body.blocks.len())
+            .map(|b| liveness.after_each(body, b))
+            .collect();
         FnChecker {
             mir,
             body,
@@ -200,8 +211,17 @@ impl<'a> FnChecker<'a> {
             report: false,
             errors: Vec::new(),
             reported: HashSet::new(),
-            liveness,
+            live_after,
+            rewires: Vec::new(),
         }
+        .with_rewires()
+    }
+
+    fn with_rewires(mut self) -> Self {
+        self.rewires = (self.loans.iter())
+            .map(|l| l.mutable && self.has_ref(self.place_ty(&l.place)))
+            .collect();
+        self
     }
 
     fn run(mut self, errors: &mut Vec<BorrowError>) {
@@ -233,12 +253,10 @@ impl<'a> FnChecker<'a> {
                     }
                 }
                 StatementKind::StorageLive(local) => state.release(*local),
-                StatementKind::StorageDead(local) => {
-                    self.release_dead_temps(state, b, s);
-                    self.storage_dead(state, *local, &stmt.span)
-                }
+                StatementKind::StorageDead(local) => self.storage_dead(state, *local, &stmt.span),
                 StatementKind::Drop { place, .. } => self.drop(state, place, &stmt.span),
             }
+            self.release_dead(state, b, s);
         }
         if let TerminatorKind::Branch { condition, .. } = &block.terminator.kind {
             self.operand(state, condition, &block.terminator.span);
@@ -398,6 +416,9 @@ impl<'a> FnChecker<'a> {
             } else {
                 flows.extend(holds.iter().copied());
             }
+        } else if self.has_ref(self.place_ty(place)) {
+            // `&r` of `r = &x`: reading through it reads `x`.
+            flows.extend(state.holds[place.local.index()].iter().copied());
         }
         flows
     }
@@ -474,20 +495,25 @@ impl<'a> FnChecker<'a> {
         }
     }
 
-    /// The temporaries holding loans that won't be read again, after statement `s` of block
-    /// `b`, let them go: a receiver lent for a call an argument left early from is.
-    fn release_dead_temps(&self, state: &mut State, b: usize, s: usize) {
-        let holding: Vec<usize> = (state.holds.iter().enumerate())
-            .filter(|(local, loans)| !loans.is_empty() && self.is_temp(Id::new(*local)))
-            .map(|(local, _)| local)
+    /// The locals holding loans that won't be read again, after statement `s` of block `b`, let
+    /// them go: `r` of `let r = &x` after its last use, or a receiver lent for a call an
+    /// argument left early from.
+    fn release_dead(&self, state: &mut State, b: usize, s: usize) {
+        let live = &self.live_after[b][s];
+        let active = state.active();
+        let rewired: HashSet<Local> = (active.iter())
+            .filter(|&&id| self.rewires[id])
+            .map(|&id| self.loans[id].place.local)
             .collect();
-        if holding.is_empty() {
-            return;
-        }
-        let live = self.liveness.after(self.body, b, s);
-        for local in holding {
-            if !live.contains(&Id::new(local)) {
-                state.holds[local].clear();
+        for (local, loans) in state.holds.iter_mut().enumerate() {
+            let local = Id::new(local);
+            if !loans.is_empty()
+                && local != RETURN
+                && !live.contains(&local)
+                && !rewired.contains(&local)
+                && !loans.iter().any(|&id| self.rewires[id])
+            {
+                loans.clear();
             }
         }
     }
