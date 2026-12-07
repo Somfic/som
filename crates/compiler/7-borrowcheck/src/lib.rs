@@ -242,8 +242,14 @@ impl<'a> FnChecker<'a> {
         for (s, stmt) in block.stmts.iter().enumerate() {
             match &stmt.kind {
                 StatementKind::Assign(place, rvalue) => {
+                    let through = self.written_through(state, place, rvalue);
                     let flows = self.rvalue(state, (b, s), rvalue, &stmt.reads, &stmt.span);
                     self.write(state, place, &stmt.span);
+                    for target in through {
+                        let given = (flows.iter().copied())
+                            .filter(|&id| self.loans[id].place.local != target);
+                        state.holds[target.index()].extend(given);
+                    }
                     let holds = &mut state.holds[place.local.index()];
                     if place.projection.is_empty() {
                         holds.clear();
@@ -498,6 +504,27 @@ impl<'a> FnChecker<'a> {
     /// The locals holding loans that won't be read again, after statement `s` of block `b`, let
     /// them go: `r` of `let r = &x` after its last use, or a receiver lent for a call an
     /// argument left early from.
+    /// The locals what `rvalue` gives may be put in out of sight, through a `&mut` of something
+    /// holding references: `r` of `let p = &mut r` for `*p = &y`, or of a call given `&mut r`,
+    /// `set(&mut r, &y)`, which may store any of its arguments there.
+    fn written_through(&self, state: &State, place: &Place, rvalue: &Rvalue) -> BTreeSet<Local> {
+        let mut via: Vec<Local> = Vec::new();
+        if place.projection.contains(&Projection::Deref) {
+            via.push(place.local);
+        }
+        if let Rvalue::Call { args, .. } | Rvalue::CallIndirect { args, .. } = rvalue {
+            via.extend(args.iter().filter_map(|arg| match arg {
+                Operand::Copy(p) | Operand::Move(p) => Some(p.local),
+                Operand::Const(_) => None,
+            }));
+        }
+        (via.iter())
+            .flat_map(|holder| state.holds[holder.index()].iter())
+            .filter(|&&id| self.rewires[id])
+            .map(|&id| self.loans[id].place.local)
+            .collect()
+    }
+
     fn release_dead(&self, state: &mut State, b: usize, s: usize) {
         let live = &self.live_after[b][s];
         let active = state.active();

@@ -1072,9 +1072,10 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
   `let` and the call in a block".
   Done (2026-12-07): any local's loans end after its last read, not only a temporary's (`release_dead`); `&r` hands on `r`'s
   loans, and the label of a `let` a closure captures no longer says the closure made the borrow. Tests: `borrow_check/lent_*`.
-- [ ] **A write through a `&mut` of a reference doesn't reach what it points at.** `let mut r = &a; { let p = &mut r; *p = &y }
+- [x] **A write through a `&mut` of a reference doesn't reach what it points at.** `let mut r = &a; { let p = &mut r; *p = &y }
   y.push(1); r.len` compiles: the loan of `y` goes to `p`, which ends with its block, not to `r`. It did before last-use loans too.
   A write through `*p` should add its loans to what `p` borrows (`r`).
+  Done (2026-12-07): a write through `*p`, or a call given `&mut r`, adds what it's given to `r`'s loans (`written_through`).
 - [ ] **A conflict doesn't point at the later use that keeps the loan going.** "immutable borrow here" is the `let r = &x`; Rust also
   says "borrow later used here" at the `g()` or `r.len` that made it conflict, which is the part that's surprising now.
 - [x] **The prover doesn't carry what an `if` gives.** `let fewer = if i >= 2 { 2 } else { 1 }` then `cascades.taps / fewer` is "not known not to be 0" (so is `1 + i / 2`), where

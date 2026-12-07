@@ -1,0 +1,14 @@
+// expect: exit 7
+
+/// What a call stored in `r` is lent as long as `r` is used, and no longer.
+fn set(p: &mut &i32, to: &i32) { *p = to }
+
+fn main() -> i32 {
+    let a = 1
+    let mut y = 2
+    let mut r = &a
+    set(&mut r, &y)
+    let n = *r
+    y = 5
+    n + y
+}

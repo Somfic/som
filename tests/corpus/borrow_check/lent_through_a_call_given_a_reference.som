@@ -1,0 +1,14 @@
+// expect: error AssignWhileBorrowed
+
+/// A call given `&mut r` of a reference may store any of its other arguments in it: `r` may
+/// hold `&y` after `set`.
+fn set(p: &mut &i32, to: &i32) { *p = to }
+
+fn main() -> i32 {
+    let a = 1
+    let mut y = 2
+    let mut r = &a
+    set(&mut r, &y)
+    y = 5
+    *r
+}

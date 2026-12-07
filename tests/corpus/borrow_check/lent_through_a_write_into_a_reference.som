@@ -1,0 +1,15 @@
+// expect: error ConflictingBorrow
+
+/// `*p = &y` through `p = &mut r` puts a loan of `y` in `r`, which is read after `p` is gone: `y`
+/// is still lent.
+fn main() -> i32 {
+    let a: List<i32> = List::empty()
+    let mut y: List<i32> = List::empty()
+    let mut r = &a
+    {
+        let p = &mut r
+        *p = &y
+    }
+    y.push(1)
+    r.len as i32
+}
