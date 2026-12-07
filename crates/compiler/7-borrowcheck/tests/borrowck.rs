@@ -145,3 +145,14 @@ fn a_conflict_with_a_closure_capture_says_so() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn a_conflict_points_at_the_use_that_keeps_the_borrow() {
+    let src = "fn f() -> i32 { let mut x = 1; let r = &x; x = 2; *r }";
+    match &check(src)[..] {
+        [BorrowError::AssignWhileBorrowed { later: Some(later), .. }] => {
+            assert_eq!(&*later.get_text(), "*r")
+        }
+        other => panic!("expected an assignment while borrowed, used later: {other:?}"),
+    }
+}

@@ -17,6 +17,8 @@ pub enum BorrowError {
         name: String,
         span: Span,
         borrowed_at: Span,
+        /// Where what holds the borrow is next used, which keeps it going.
+        later: Option<Span>,
     },
     ConflictingBorrow {
         name: String,
@@ -26,16 +28,22 @@ pub enum BorrowError {
         existing_mutable: bool,
         /// The existing borrow is a closure's capture, lent for as long as the closure is.
         existing_captured: bool,
+        /// Where what holds the existing borrow is next used, which keeps it going.
+        later: Option<Span>,
     },
     UseWhileMutBorrowed {
         name: String,
         span: Span,
         borrowed_at: Span,
+        /// Where what holds the borrow is next used, which keeps it going.
+        later: Option<Span>,
     },
     AssignWhileBorrowed {
         name: String,
         span: Span,
         borrowed_at: Span,
+        /// Where what holds the borrow is next used, which keeps it going.
+        later: Option<Span>,
     },
     DanglingReference {
         /// `None` for a temporary.
@@ -129,9 +137,15 @@ impl BorrowError {
                 name,
                 span,
                 borrowed_at,
-            } => Diagnostic::error(msg!["cannot move ", code(name), " because it is borrowed"])
-                .with_label(Label::primary(span.clone(), "moved here"))
-                .with_label(Label::secondary(borrowed_at.clone(), "borrowed here")),
+                later,
+            } => later_used(
+                Diagnostic::error(msg!["cannot move ", code(name), " because it is borrowed"])
+                    .with_label(Label::primary(span.clone(), "moved here"))
+                    .with_label(Label::secondary(borrowed_at.clone(), "borrowed here")),
+                later,
+                span,
+                "borrow",
+            ),
             BorrowError::ConflictingBorrow {
                 name,
                 span,
@@ -139,6 +153,7 @@ impl BorrowError {
                 existing_at,
                 existing_mutable,
                 existing_captured,
+                later,
             } => {
                 let d = Diagnostic::error(msg![
                     "cannot borrow ",
@@ -153,6 +168,7 @@ impl BorrowError {
                     span.clone(),
                     format!("{} borrow here", kind(*mutable)),
                 ));
+                let d = later_used(d, later, span, &format!("{} borrow", kind(*existing_mutable)));
                 match existing_captured {
                     false => d.with_label(Label::secondary(
                         existing_at.clone(),
@@ -174,24 +190,28 @@ impl BorrowError {
                 name,
                 span,
                 borrowed_at,
-            } => Diagnostic::error(msg![
-                "cannot use ",
-                code(name),
-                " because it is mutably borrowed"
-            ])
-            .with_label(Label::primary(span.clone(), "used here"))
-            .with_label(Label::secondary(borrowed_at.clone(), "mutable borrow here")),
+                later,
+            } => later_used(
+                Diagnostic::error(msg!["cannot use ", code(name), " because it is mutably borrowed"])
+                    .with_label(Label::primary(span.clone(), "used here"))
+                    .with_label(Label::secondary(borrowed_at.clone(), "mutable borrow here")),
+                later,
+                span,
+                "mutable borrow",
+            ),
             BorrowError::AssignWhileBorrowed {
                 name,
                 span,
                 borrowed_at,
-            } => Diagnostic::error(msg![
-                "cannot assign to ",
-                code(name),
-                " because it is borrowed"
-            ])
-            .with_label(Label::primary(span.clone(), "assigned here"))
-            .with_label(Label::secondary(borrowed_at.clone(), "borrowed here")),
+                later,
+            } => later_used(
+                Diagnostic::error(msg!["cannot assign to ", code(name), " because it is borrowed"])
+                    .with_label(Label::primary(span.clone(), "assigned here"))
+                    .with_label(Label::secondary(borrowed_at.clone(), "borrowed here")),
+                later,
+                span,
+                "borrow",
+            ),
             BorrowError::DanglingReference {
                 name: None,
                 borrowed_at,
@@ -272,5 +292,21 @@ impl BorrowError {
                     .with_hint("it never returns: give it a way to finish without this call")
             }
         }
+    }
+}
+
+/// A label at `later`, where the borrow is next used: what keeps it going past `span`, where
+/// it conflicts. A borrow lasts up to its last use, so that's what to move or end.
+fn later_used(d: Diagnostic, later: &Option<Span>, span: &Span, borrow: &str) -> Diagnostic {
+    match later {
+        // Before it in the text: reached again by going round a loop.
+        Some(later) if later.start_offset < span.start_offset => d.with_label(Label::secondary(
+            later.clone(),
+            format!("{borrow} used here, the next time round the loop"),
+        )),
+        Some(later) if later != span => {
+            d.with_label(Label::secondary(later.clone(), format!("{borrow} later used here")))
+        }
+        _ => d,
     }
 }

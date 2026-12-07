@@ -154,6 +154,8 @@ struct FnChecker<'a> {
     /// By loan: whether it's a `&mut` of something holding references, `&mut r` of `r: &T`,
     /// through which new loans can be put in `r` out of sight.
     rewires: Vec<bool>,
+    /// The statement being checked, by block and index: the terminator's is past the last.
+    at: (usize, usize),
 }
 
 impl<'a> FnChecker<'a> {
@@ -213,6 +215,7 @@ impl<'a> FnChecker<'a> {
             reported: HashSet::new(),
             live_after,
             rewires: Vec::new(),
+            at: (0, 0),
         }
         .with_rewires()
     }
@@ -240,6 +243,7 @@ impl<'a> FnChecker<'a> {
     fn block(&mut self, b: usize, state: &mut State) {
         let block = &self.body.blocks[Id::new(b)];
         for (s, stmt) in block.stmts.iter().enumerate() {
+            self.at = (b, s);
             match &stmt.kind {
                 StatementKind::Assign(place, rvalue) => {
                     let through = self.written_through(state, place, rvalue);
@@ -265,6 +269,7 @@ impl<'a> FnChecker<'a> {
             self.release_dead(state, b, s);
         }
         if let TerminatorKind::Branch { condition, .. } = &block.terminator.kind {
+            self.at = (b, block.stmts.len());
             self.operand(state, condition, &block.terminator.span);
         }
     }
@@ -336,6 +341,7 @@ impl<'a> FnChecker<'a> {
                     name: self.name(place),
                     span: span.clone(),
                     borrowed_at: loan.span.clone(),
+                    later: self.later_use(state, id),
                 });
                 break;
             } else if loan.mutable && !reserved {
@@ -343,6 +349,7 @@ impl<'a> FnChecker<'a> {
                     name: self.name(place),
                     span: span.clone(),
                     borrowed_at: loan.span.clone(),
+                    later: self.later_use(state, id),
                 });
                 break;
             }
@@ -407,6 +414,7 @@ impl<'a> FnChecker<'a> {
                     existing_at: existing.span.clone(),
                     existing_mutable: existing.mutable,
                     existing_captured: existing.captured,
+                    later: self.later_use(state, other),
                 });
                 break;
             }
@@ -452,19 +460,21 @@ impl<'a> FnChecker<'a> {
                     existing_at: existing.span.clone(),
                     existing_mutable: existing.mutable,
                     existing_captured: existing.captured,
+                    later: self.later_use(state, other),
                 });
             }
         }
     }
 
     fn write(&mut self, state: &mut State, place: &Place, span: &Span) {
-        for loan in state.active() {
-            let loan = &self.loans[loan];
+        for id in state.active() {
+            let loan = &self.loans[id];
             if overlaps(&loan.place, place) {
                 self.error(BorrowError::AssignWhileBorrowed {
                     name: self.name(place),
                     span: span.clone(),
                     borrowed_at: loan.span.clone(),
+                    later: self.later_use(state, id),
                 });
                 break;
             }
@@ -523,6 +533,71 @@ impl<'a> FnChecker<'a> {
             .filter(|&&id| self.rewires[id])
             .map(|&id| self.loans[id].place.local)
             .collect()
+    }
+
+    /// Where loan `id` is next used after the statement being checked: the first read, on any
+    /// path, of something holding it, `g()` of a closure that captured `r = &x`. What makes a
+    /// conflict with it one, now that it ends after its last use.
+    fn later_use(&self, state: &State, id: LoanId) -> Option<Span> {
+        if !self.report {
+            return None;
+        }
+        let holders: BTreeSet<Local> = (state.holds.iter().enumerate())
+            .filter(|(local, loans)| *local != RETURN.index() && loans.contains(&id))
+            .map(|(local, _)| Id::new(local))
+            .collect();
+        if holders.is_empty() {
+            return None;
+        }
+        let (b, s) = self.at;
+        let mut queue = std::collections::VecDeque::from([(b, s + 1)]);
+        let mut seen = HashSet::new();
+        while let Some((b, from)) = queue.pop_front() {
+            let block = &self.body.blocks[Id::new(b)];
+            for stmt in block.stmts.iter().skip(from) {
+                if let Some(span) = self.reads_any(stmt, &holders) {
+                    return Some(span);
+                }
+            }
+            if let TerminatorKind::Branch { condition: Operand::Copy(p) | Operand::Move(p), .. } =
+                &block.terminator.kind
+                && holders.contains(&p.local)
+            {
+                return Some(block.terminator.span.clone());
+            }
+            for next in block.terminator.kind.successors() {
+                if seen.insert(next.index()) {
+                    queue.push_back((next.index(), 0));
+                }
+            }
+        }
+        None
+    }
+
+    /// Where `stmt` reads one of `locals`, if it does.
+    fn reads_any(&self, stmt: &Statement, locals: &BTreeSet<Local>) -> Option<Span> {
+        let read = match &stmt.kind {
+            StatementKind::Assign(place, rvalue) => {
+                let mut read: Vec<Local> = (rvalue.operands().into_iter())
+                    .filter_map(|op| match op {
+                        Operand::Copy(p) | Operand::Move(p) => Some(p.local),
+                        Operand::Const(_) => None,
+                    })
+                    .collect();
+                if let Rvalue::Ref { place, .. } = rvalue {
+                    read.push(place.local);
+                }
+                if place.projection.contains(&Projection::Deref) {
+                    read.push(place.local);
+                }
+                read
+            }
+            StatementKind::Drop { place, .. } => vec![place.local],
+            StatementKind::StorageLive(_) | StatementKind::StorageDead(_) => return None,
+        };
+        let local = read.into_iter().find(|l| locals.contains(l))?;
+        let at = stmt.reads.iter().find(|(place, _)| place.local == local);
+        Some(at.map_or(&stmt.span, |(_, span)| span).clone())
     }
 
     fn release_dead(&self, state: &mut State, b: usize, s: usize) {

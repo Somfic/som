@@ -1076,8 +1076,9 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
   y.push(1); r.len` compiles: the loan of `y` goes to `p`, which ends with its block, not to `r`. It did before last-use loans too.
   A write through `*p` should add its loans to what `p` borrows (`r`).
   Done (2026-12-07): a write through `*p`, or a call given `&mut r`, adds what it's given to `r`'s loans (`written_through`).
-- [ ] **A conflict doesn't point at the later use that keeps the loan going.** "immutable borrow here" is the `let r = &x`; Rust also
+- [x] **A conflict doesn't point at the later use that keeps the loan going.** "immutable borrow here" is the `let r = &x`; Rust also
   says "borrow later used here" at the `g()` or `r.len` that made it conflict, which is the part that's surprising now.
+  Done (2026-12-07): "… later used here" at the next read of what holds it, or "used here, the next time round the loop" (`later_use`).
 - [x] **The prover doesn't carry what an `if` gives.** `let fewer = if i >= 2 { 2 } else { 1 }` then `cascades.taps / fewer` is "not known not to be 0" (so is `1 + i / 2`), where
   a literal divisor is fine; the way round is to divide by the literal in each branch. A value that is one of two nonzero constants is nonzero. (Like `.max(1)`, below.)
   Done (2026-12-07): `range_of` an `if … else` is from the least either branch can be to the most, each from what's known where it runs. `1 + i / 2` of a `u32` already proves. Test: `conditions/divisor_one_of_two_constants`.
