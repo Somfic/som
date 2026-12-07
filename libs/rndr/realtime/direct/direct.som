@@ -52,11 +52,15 @@ struct Forward {
 fn place(c: scene::Corner, u: &Forward) -> gpu::Vertex<gbuffer::Passed> = gbuffer::project(c, &u.draw);
 
 /// How much of the sun reaches `point`, 0 to 1, from the shadow map.
-pub fn unshadowed(l: &Lighting, point: Vec3, normal: Vec3) -> f32 {
+pub fn unshadowed(l: &Lighting, point: Vec3, normal: Vec3) -> f32 = unshadowed_turned(l, point, normal, -1.0);
+
+/// `unshadowed`, for a pixel of a picture that says how far to turn the places the cascades' map is looked up at, in radians (`noise::per_frame` of the pixel and frame, times a turn): unlike its neighbours', and the frame before's,
+/// so that what is looked at is averaged out. Negative where there is no pixel to go by: it is taken from the point.
+pub fn unshadowed_turned(l: &Lighting, point: Vec3, normal: Vec3, turn: f32) -> f32 {
     // The sun's shadow in cascades is the one lookup of its own.
     if l.cascades.count > 0 {
         if l.mode != realtime::SHADOWS_BY_MAP { return 1.0 }
-        return shadows::cascaded_visible(&l.cascade_map, &l.cascades, l.map_step, point, normal)
+        return shadows::cascaded_visible(&l.cascade_map, &l.cascades, l.map_step, point, normal, turn)
     }
     let moved = point + normal * (l.texel * shadows::NORMAL_OFFSET)
     let clip = l.sun_view * vec4(moved.x, moved.y, moved.z, 1.0)
@@ -113,7 +117,8 @@ mod fn toward_light(caster: realtime::Caster, point: Vec3) -> (Vec3, f32) {
 /// The light of the lights themselves on the surface `g`, seen from `eye`, and what it gives out: each light's share of it, as
 /// the surface's material turns it, less what its shadow takes, from the shadow maps. Anywhere in a shader or kernel: it's all both of the ways to
 /// light a surface have in common.
-pub fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting) -> Color<Linear> {
+/// `turn` is for the sun's soft shadow (`unshadowed_turned`): negative where there is no pixel to go by.
+pub fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting, turn: f32) -> Color<Linear> {
     let s = lit_seen_by(g, eye, materials)
     let mut light = g.glow()
     for i in 0..lighting.count {
@@ -124,7 +129,7 @@ pub fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<sce
         if reach <= 0.0 || s.shading.dot(l) <= 0.0 { continue }
         if lamp.kind != scene::DIRECTIONAL && caster.layer >= 0 { reach = reach * shadows::local_visible(&lighting.local, caster, g.position, s.normal) }
         // The sun's shadow is looked up only for the pixels it lights: not for one that faces away from it, which the test above has left.
-        if i == lighting.sun { reach = reach * unshadowed(lighting, g.position, s.normal) }
+        if i == lighting.sun { reach = reach * unshadowed_turned(lighting, g.position, s.normal, turn) }
         let lit = s.brdf.lit_by(s.shading, s.to_eye, l).total()
         light += lit * (lamp.color * (lamp.intensity * reach))
     }
@@ -174,7 +179,7 @@ mod fn lit_by_rays(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene
 fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
     let g = gbuffer::surface(p, &u.draw)
     let eye = u.draw.view.camera.eye
-    let light = lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting)
+    let light = lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting, -1.0)
     // Premultiplied: where nothing is drawn the target is clear, and the sky is put behind.
     vec4(light.r, light.g, light.b, 1.0)
 }
@@ -263,7 +268,7 @@ impl pipeline::Pass<realtime::Frame> for ForwardDirect {
 /// the sky is.
 fn deferred_light(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting, scene: &ray::Traced, sun_seen: f32, p: Vec2i, frame: u32) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
-    let light = if lighting.mode == realtime::SHADOWS_BY_RAYS { lit_by_rays(g, eye, materials, lights, lighting, scene, sun_seen, p, frame) } else { lit_by_lights(g, eye, materials, lights, lighting) }
+    let light = if lighting.mode == realtime::SHADOWS_BY_RAYS { lit_by_rays(g, eye, materials, lights, lighting, scene, sun_seen, p, frame) } else { lit_by_lights(g, eye, materials, lights, lighting, noise::per_frame(vec2(p.x as f32, p.y as f32), frame) * f32::TAU) }
     vec4(light.r, light.g, light.b, 1.0)
 }
 

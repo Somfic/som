@@ -6,17 +6,18 @@
 /// apart, 1 each a multiple of the one before.
 @const SPLIT_LOG: f32 = 0.75
 
-/// How far, in a cascade's pixels, the search for what is in the way and the filter reach at most: a penumbra wider than this is cut short.
-@const MAX_RADIUS: f32 = 48.0
+/// How far, in a cascade's pixels, the search for what is in the way and the filter reach at most: a penumbra wider than this is cut short. Wide enough that the finest
+/// cascade, whose pixels are small, still has the penumbra the next has (a cut short one shows as a ring where the cascades meet).
+@const MAX_RADIUS: f32 = 128.0
 
 /// How many pixels of a cascade's edge are left over, outside what the slice needs: for the box to be moved by (to stay on a grid, so an edge doesn't crawl as the
 /// camera moves), and for the widest penumbra to look over.
-@const EDGE_TEXELS: f32 = 52.0
+@const EDGE_TEXELS: f32 = 132.0
 
 /// How far in depth, in the cascade's pixels, a point is moved before it's looked up: what a constant share of the depth range is in `DEPTH_BIAS`, but the same however big the model is.
 @const BIAS_TEXELS: f32 = 1.5
 
-/// How far from a cascade's edge, as a share of its width, the next one begins to be mixed in.
+/// How far in from where a cascade stops being used, as a share of its width, the next one is mixed in over: all of the next where it stops, none of it this far in.
 @const BLEND: f32 = 0.08
 
 /// The distances from the camera the cascades' slices begin and end at: `count` slices between `near` and `far`, a mix of evenly and each a
@@ -121,7 +122,7 @@ fn view_up(way: Vec3) -> Vec3 = view_right(way).cross(-way);
 /// Both go by the plane the surface is in, not the depth at the point, or a surface at a slant would shade itself. It does no more than the shadow needs: the search
 /// reaches no further than the widest penumbra the cascade can have (a coarse cascade has none: one comparison), a point with everything round it in the way is in the dark
 /// without a filter, and a narrow penumbra takes as many places as it has room for.
-fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: Vec4, point: Vec3, normal: Vec3, step: f32) -> f32 {
+fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: Vec4, point: Vec3, normal: Vec3, step: f32, turn: f32) -> f32 {
     let size = 1.0 / step
     let texel = cascades.texel(i)
     let uv = vec2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
@@ -140,8 +141,9 @@ fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: 
     if facing.abs() < 0.2 { facing = if facing < 0.0 { -0.2 } else { 0.2 } }
     let scale = texel / (facing * cascades.depth)
     let slope = vec2(normal.dot(view_right(way)) * scale, -normal.dot(view_up(way)) * scale)
-    // A turn of its own for each pixel of the map the point is in, so the filter's taps don't show as bands.
-    let turn = noise::cell(point, texel) * f32::TAU
+    // The taps turn by a different amount for each pixel of the picture, and each frame (what `turn` is, if it's given), so they show as fine grain which the frames average out, not as bands. Where
+    // there is no pixel to go by, a place a fraction of a pixel of the map across has its own.
+    let turn = if turn >= 0.0 { turn } else { noise::cell(point, texel * 0.25) * f32::TAU }
     // Which of the map's depths round the point are nearer the sun than the surface is, and how far.
     let mut blockers = 0
     let mut total_depth = 0.0
@@ -156,7 +158,7 @@ fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: 
     }
     if blockers == 0 { return 1.0 }
     // All round it in the way: in the dark, whatever the penumbra.
-    if blockers == search_taps { return 0.0 }
+    // if blockers == search_taps { return 0.0 }
     let distance = (depth - total_depth / blockers as f32) * cascades.depth
     let radius = (distance * tracing::SUN_WIDTH * 0.5 * cascades.softness / texel).min(widest)
     if radius < 1.0 { return map.compare(uv, i, depth) }
@@ -172,8 +174,9 @@ fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: 
 }
 
 /// How much of the sun reaches `point`, 0 to 1, from the cascades: the first it is inside of, and where it is near its edge a little of the next, which
+/// `turn` is how far, in radians, the points the map is looked up at are turned: different for each pixel and frame, or negative for one from the point.
 /// is where its own cascade stops being the best. 1 where it's inside none.
-pub fn cascaded_visible(map: &gpu::DepthMap, cascades: &realtime::SunCascades, step: f32, point: Vec3, normal: Vec3) -> f32 {
+pub fn cascaded_visible(map: &gpu::DepthMap, cascades: &realtime::SunCascades, step: f32, point: Vec3, normal: Vec3, turn: f32) -> f32 {
     // Far enough in that the widest penumbra stays in the map.
     let edge = (MAX_RADIUS + 1.0) * step
     let mut chosen = -1
@@ -188,12 +191,13 @@ pub fn cascaded_visible(map: &gpu::DepthMap, cascades: &realtime::SunCascades, s
         }
     }
     if chosen < 0 { return 1.0 }
-    let seen = look_up(map, cascades, chosen, at, point, normal, step)
+    let seen = look_up(map, cascades, chosen, at, point, normal, step, turn)
     let deep = inside(at)
-    if deep < BLEND && chosen + 1 < cascades.count {
+    let mixed = (deep - edge) / BLEND
+    if mixed < 1.0 && chosen + 1 < cascades.count {
         let after = clip_in(cascades, chosen + 1, point, normal)
         if inside(after) > edge {
-            return look_up(map, cascades, chosen + 1, after, point, normal, step).mix(seen, deep / BLEND)
+            return look_up(map, cascades, chosen + 1, after, point, normal, step, turn).mix(seen, mixed.max(0.0))
         }
     }
     seen
