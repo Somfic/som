@@ -102,7 +102,7 @@ mod fn composite_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> 
 }
 
 /// Whether the model has any glass to draw this frame.
-mod fn has_glass(frame: &realtime::Frame) -> bool = frame.draws_glass();
+mod fn has_glass(frame: &realtime::Frame) -> bool = frame.model.at(0).glass.len > 0;
 
 /// What is drawn over the picture, showing what is behind it.
 mod fn transparency_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {

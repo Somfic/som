@@ -796,16 +796,6 @@ fn glass_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
     rt.settings = s
 }
 
-/// Whether the pass called `id` (`pipeline::Row::id`) has settings of its own, shown under it whether it ran or not: what the pass does with the
-/// technique it is, not which pass is run.
-fn has_pass_options(id: &string) -> bool = *id == "air" || *id == "transmission";
-
-/// The settings of the pass called `id`, as rows: the air's, which are the froxels' grid and the fog; the glass's.
-fn pass_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame, id: &string) {
-    if *id == "air" { volumetrics_options(ctx, dev, rt) }
-    else if *id == "transmission" { glass_options(ctx, dev, rt) }
-}
-
 /// The settings of the stage called `name`, as rows, under its header: those that say which pass of it runs, and how much it spends.
 fn stage_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame, name: &string) {
     if *name == "shadows" {
@@ -816,6 +806,10 @@ fn stage_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame, name: &st
         reflection_options(ctx, dev, rt)
     } else if *name == "direct" {
         direct_lighting_options(ctx, dev, rt)
+    } else if *name == "composite" {
+        volumetrics_options(ctx, dev, rt)
+    } else if *name == "transparency" {
+        glass_options(ctx, dev, rt)
     } else if *name == "post" {
         anti_aliasing_options(ctx, dev, rt)
     }
@@ -1023,7 +1017,7 @@ fn is_watched(dev: &Dev, place: pipeline::Place) -> bool {
 }
 
 /// A pass, under its stage: its name, its time, and a bar of its share of the longest, `most`.
-fn pass_line(ctx: CuiCtx, row: &pipeline::Row, most: f32, can_view: bool, dev: &mut Dev, viewer: &mut debug::Viewer, rt: &mut realtime::Frame) {
+fn pass_line(ctx: CuiCtx, row: &pipeline::Row, most: f32, can_view: bool, dev: &mut Dev, viewer: &mut debug::Viewer) {
     // Under its stage: one level in.
     let mut indent: CuiBox = zeroed()
     indent.width = grow()
@@ -1068,15 +1062,6 @@ fn pass_line(ctx: CuiCtx, row: &pipeline::Row, most: f32, can_view: bool, dev: &
         bar.width = grow()
         cui_progress_ex(ctx, row.ms / most, &bar)
     }
-    // What this step does, set: one level further in than the step.
-    if can_view && has_pass_options(&row.id) {
-        let mut inner: CuiBox = zeroed()
-        inner.width = grow()
-        inner.pad_left = 12.0
-        cui_box_begin(ctx, &inner)
-        pass_options(ctx, dev, rt, &row.id)
-        cui_box_end(ctx)
-    }
     cui_box_end(ctx)
 }
 
@@ -1108,7 +1093,7 @@ fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, frame:
     let stages_opts: CuiInspectorOpts = zeroed()
     if cui_inspector_begin_ex(ctx, "stages", &stages_opts) {
         for stage in rows {
-            if stage.ran || dev.show_skipped {
+            if stage.wanted || dev.show_skipped {
                 let mut open = stage_is_open(dev, stage.stage)
                 let time = "{hundredths(stage.ms)} ms"
                 let mut head: CuiInspectorGroupOpts = zeroed()
@@ -1126,9 +1111,9 @@ fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, frame:
                         cui_box_end(ctx)
                     }
                     for row in &stage.rows {
-                        if row.ran || dev.show_skipped || has_pass_options(&row.id) {
+                        if row.ran || dev.show_skipped {
                             cui_push_id_int(ctx, row.place.pass as i32)
-                            pass_line(ctx, row, most, controls.realtime(), dev, viewer, rt)
+                            pass_line(ctx, row, most, controls.realtime(), dev, viewer)
                             cui_pop_id(ctx)
                         }
                     }
