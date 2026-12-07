@@ -111,6 +111,7 @@ impl AnalyticFog {
 }
 
 impl pipeline::Pass<Frame> for AnalyticFog {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("picture"), &frame.picture)
     fn name(&self) -> string = string::from("air: analytic")
     fn runs(&self, frame: &Frame) -> bool = frame.sky.fog.is_on() && match frame.settings.volumetrics { Volumetrics::Fog => true, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
@@ -394,6 +395,12 @@ impl FroxelFog {
 }
 
 impl pipeline::Pass<Frame> for FroxelFog {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> {
+        let mut list = showing(string::from("picture"), &frame.picture)
+        adding(&mut list, string::from("air injected"), &self.scattered)
+        adding(&mut list, string::from("air integrated"), &self.integrated)
+        list
+    }
     fn name(&self) -> string = string::from("air: froxels")
     fn runs(&self, frame: &Frame) -> bool = frame.sky.fog.is_on() && match frame.settings.volumetrics { Volumetrics::Froxel(_) => true, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {

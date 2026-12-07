@@ -126,6 +126,7 @@ impl SkyDiffuse {
 }
 
 impl pipeline::Pass<Frame> for SkyDiffuse {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("diffuse"), &frame.diffuse)
     fn name(&self) -> string = string::from("diffuse: sky")
     fn runs(&self, frame: &Frame) -> bool = frame.settings.global_illumination == GlobalIllumination::Sky
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
@@ -160,6 +161,7 @@ impl SkySpecular {
 }
 
 impl pipeline::Pass<Frame> for SkySpecular {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("specular"), &frame.specular)
     fn name(&self) -> string = if self.quality == Quality::Medium { string::from("reflections: sky, medium") } else if self.quality == Quality::Low { string::from("reflections: sky, low") } else { string::from("reflections: sky, high") }
     fn runs(&self, frame: &Frame) -> bool = match frame.settings.reflections { Reflections::Sky(quality) => quality == self.quality, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {

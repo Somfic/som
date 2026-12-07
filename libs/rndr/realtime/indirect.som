@@ -13,6 +13,7 @@ impl NoDiffuse {
 }
 
 impl pipeline::Pass<Frame> for NoDiffuse {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("diffuse"), &frame.diffuse)
     fn name(&self) -> string = string::from("diffuse: none")
     fn runs(&self, frame: &Frame) -> bool = frame.settings.global_illumination == GlobalIllumination::Off
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
@@ -31,6 +32,7 @@ impl NoSpecular {
 }
 
 impl pipeline::Pass<Frame> for NoSpecular {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("specular"), &frame.specular)
     fn name(&self) -> string = string::from("specular: none")
     fn runs(&self, frame: &Frame) -> bool = match frame.settings.reflections { Reflections::Off => true, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {

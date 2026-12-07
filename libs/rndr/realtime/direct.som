@@ -333,6 +333,7 @@ impl ForwardDirect {
 }
 
 impl pipeline::Pass<Frame> for ForwardDirect {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("direct"), &frame.direct)
     fn name(&self) -> string = string::from("direct: forward")
     fn runs(&self, frame: &Frame) -> bool = frame.settings.direct_lighting == DirectLighting::Forward
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
@@ -391,6 +392,7 @@ impl DeferredDirect {
 }
 
 impl pipeline::Pass<Frame> for DeferredDirect {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("direct"), &frame.direct)
     fn name(&self) -> string = string::from("direct: deferred")
     fn runs(&self, frame: &Frame) -> bool = frame.settings.direct_lighting == DirectLighting::Deferred
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {

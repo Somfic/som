@@ -222,6 +222,7 @@ impl Transmission {
 }
 
 impl pipeline::Pass<Frame> for Transmission {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("picture"), &frame.picture)
     fn name(&self) -> string = string::from("transmission")
     fn runs(&self, frame: &Frame) -> bool = frame.draws_glass()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {

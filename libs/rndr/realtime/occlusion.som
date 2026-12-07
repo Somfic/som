@@ -236,6 +236,7 @@ impl TracedOcclusion {
 }
 
 impl pipeline::Pass<Frame> for TracedOcclusion {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("occlusion"), &frame.occlusion)
     fn name(&self) -> string = string::from("occlusion: ray traced")
     fn runs(&self, frame: &Frame) -> bool = match frame.settings.ambient_occlusion { AmbientOcclusion::RayTraced => true, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
@@ -463,6 +464,7 @@ impl DepthOcclusion {
 }
 
 impl pipeline::Pass<Frame> for DepthOcclusion {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("occlusion"), &frame.occlusion)
     fn name(&self) -> string = if self.quality == Quality::Low { string::from("occlusion: GTAO, low") } else { string::from("occlusion: GTAO, medium") }
     fn runs(&self, frame: &Frame) -> bool = match frame.settings.ambient_occlusion { AmbientOcclusion::Gtao(g) => g.quality == self.quality, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
@@ -514,6 +516,7 @@ impl GroundTruthOcclusion {
 }
 
 impl pipeline::Pass<Frame> for GroundTruthOcclusion {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("occlusion"), &frame.occlusion)
     fn name(&self) -> string = string::from("occlusion: GTAO, high")
     fn runs(&self, frame: &Frame) -> bool = match frame.settings.ambient_occlusion { AmbientOcclusion::Gtao(g) => g.quality == Quality::High, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
@@ -550,6 +553,7 @@ impl MaterialOcclusion {
 }
 
 impl pipeline::Pass<Frame> for MaterialOcclusion {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("occlusion"), &frame.occlusion)
     fn name(&self) -> string = string::from("occlusion: material maps")
     fn runs(&self, frame: &Frame) -> bool = match frame.settings.ambient_occlusion { AmbientOcclusion::MaterialMaps => true, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {

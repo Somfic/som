@@ -135,6 +135,7 @@ impl ScreenReflection {
 }
 
 impl pipeline::Pass<Frame> for ScreenReflection {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("specular"), &frame.specular)
     fn name(&self) -> string = string::from("reflections: screen space")
     fn runs(&self, frame: &Frame) -> bool = match frame.settings.reflections { Reflections::ScreenSpace(_) => true, _ => false }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {

@@ -33,6 +33,7 @@
 //! is its uniforms, taken each time it runs, so a pass keeps a `wgpu::Kernel` as a field and gives
 //! it a closure made afresh.
 
+use som::gpu
 use wgpu
 
 /// One step of a frame, over the application's frame `F`.
@@ -50,6 +51,10 @@ pub trait Pass<F> {
     /// frame or so behind); 0 for a pass that isn't timed. `frame` is for one that asks the GPU
     /// about what it drew to.
     pub fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32 = 0.0
+
+    /// What it made, for a viewer to draw (`Observer`): what is in each image or buffer once it's run, before another
+    /// pass changes it. None for one that makes nothing worth looking at. `frame` is where it keeps them.
+    pub fn outputs(&self, frame: &F) -> List<Output> = List::empty()
 }
 
 /// What `Pipeline::report` says of a pass.
@@ -63,6 +68,35 @@ pub struct Row {
     pub ms: f32,
 }
 
+
+/// What a pass made, as a viewer can draw it.
+pub enum Shown {
+    /// An image of light or colours, `x`, `y` and `z` the colour and `w` how much of the pixel it's of (1 if it has no say).
+    Colour(gpu::Image<Vec4>),
+}
+
+
+/// Another name for `image`, for an output to hold: an image doesn't copy, and the frame keeps its own.
+pub fn alias<T>(image: &gpu::Image<T>) -> gpu::Image<T> = gpu::Image { id: image.id, width: image.width, height: image.height };
+/// One thing a pass made: what it's called, and what it is.
+pub struct Output {
+    pub name: string,
+    pub shown: Shown,
+}
+
+/// What looks at a pass's outputs, right after it has run, in `Pipeline::run_observed`: the images are as the pass left them, so a
+/// copy of them, or a picture of them, drawn now is what that pass made, whatever the passes after it do.
+pub trait Observer {
+    /// Pass number `index`, called `name`, has run and made `outputs`.
+    pub fn ran(&mut self, gpu: &mut wgpu::Gpu, index: usize, name: string, outputs: List<Output>)
+}
+
+/// An observer that looks at nothing, for `Pipeline::run`.
+struct Nobody {}
+
+impl Observer for Nobody {
+    fn ran(&mut self, gpu: &mut wgpu::Gpu, index: usize, name: string, outputs: List<Output>) {}
+}
 /// Passes over a frame `F`, run in the order they were added.
 pub struct Pipeline<F> {
     passes: List<any Pass<F>>,
@@ -86,13 +120,22 @@ impl<F> Pipeline<F> {
 
     /// Runs each pass that's turned on and that the frame wants, in order.
     pub fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
+        let mut nobody = Nobody {}
+        self.run_observed(gpu, frame, -1, &mut nobody)
+    }
+
+    /// `run`, and right after pass number `watching` (-1 for none) has run, `observer` is told what it made.
+    pub fn run_observed<W: Observer>(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F, watching: i32, observer: &mut W) {
         for i in 0..self.passes.len {
             let on = self.enabled.get(i) else continue
             let pass = self.passes.get_mut(i) else continue
             let wanted = *on && pass.runs(frame)
             let ran = self.ran.get_mut(i) else continue
             *ran = wanted
-            if wanted { pass.run(gpu, frame) }
+            if wanted {
+                pass.run(gpu, frame)
+                if i as i32 == watching { observer.ran(gpu, i, pass.name(), pass.outputs(frame)) }
+            }
         }
     }
 
