@@ -1,0 +1,21 @@
+// expect: exit 7
+
+/// `a[i] = a[j]`: the value is read before the target is borrowed to be written, so one element
+/// of a slice, a list or an array of structs can be set from another.
+struct P { x: i32 }
+
+fn swap_in(a: &mut [i32], i: usize, j: usize) {
+    if i < a.len && j < a.len { a[i] = a[j] }
+}
+
+fn main() -> i32 {
+    let mut x = [1, 2]
+    swap_in(&mut x, 0, 1)
+    let mut l: List<i32> = List::empty()
+    l.push(3)
+    l.push(4)
+    l[0] = l[1]
+    let mut ps = [P { x: 0 }, P { x: 1 }]
+    ps[0].x = ps[1].x
+    x[0] + l[0] + ps[0].x
+}

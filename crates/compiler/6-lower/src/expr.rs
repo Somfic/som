@@ -303,7 +303,15 @@ impl FnBuilder<'_, '_> {
                     let unit = self.l.mir.types.unit;
                     return self.constant(ConstKind::Unit, unit);
                 }
-                let value = self.operand(*value);
+                let mut value = self.operand(*value);
+                // `a[i] = a[j]`: what's read through a reference is read before the target is
+                // borrowed to be written, as the value's worked out first.
+                if let Operand::Copy(read) = &value
+                    && read.projection.contains(&Projection::Deref)
+                {
+                    let ty = self.place_ty(&read.clone());
+                    value = self.temp_copy(ty, Rvalue::Use(value), span.clone());
+                }
                 let place = self.place(*target);
                 self.assign(place, Rvalue::Use(value), span);
                 let unit = self.l.mir.types.unit;
