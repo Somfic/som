@@ -9,8 +9,8 @@
 fn sun_by_rays(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, origin: Vec3, towards: Vec3, lift: f32, rng: &mut Random) -> f32 {
     let mut seen = 0.0
     for _ in 0..SUN_RAYS {
-        let dir = reallife::towards_sun(rng, towards)
-        if reallife::open(scene, materials, ray::Ray::new(origin, dir), lift, rng) { seen += 1.0 }
+        let dir = tracing::towards_sun(rng, towards)
+        if tracing::open(scene, materials, ray::Ray::new(origin, dir), lift, rng) { seen += 1.0 }
     }
     seen / SUN_RAYS as f32
 }

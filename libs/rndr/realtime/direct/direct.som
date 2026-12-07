@@ -8,7 +8,7 @@ use wgpu
 use rndr::scene
 use rndr::gbuffer
 use rndr::pbr
-use rndr::reallife
+use rndr::tracing
 use rndr::post
 use rndr::pipeline
 use rndr::realtime
@@ -130,9 +130,9 @@ fn lamp_by_ray(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, la
     let to = lamp.position - origin
     let far = to.length
     let mut shadow = ray::Ray::new(origin, to / far.max(0.0001))
-    shadow.far = (far - reallife::LAMP_CLEARANCE).max(0.0)
+    shadow.far = (far - tracing::LAMP_CLEARANCE).max(0.0)
     if shadow.far <= 0.0 { return 1.0 }
-    if reallife::open(scene, materials, shadow, lift, rng) { 1.0 } else { 0.0 }
+    if tracing::open(scene, materials, shadow, lift, rng) { 1.0 } else { 0.0 }
 }
 
 /// `lit_by_lights`, with each shadow a ray: to each lamp that has a shadow from the surface, and the sun's, which the shadow stage's rays found (`sun_seen`). For a

@@ -1,0 +1,14 @@
+//! How many of the window's pixels a picture is made at: one setting for both renderers, the real-time one's `GraphicsSettings::render_scale` and the path
+//! tracer's `Frame::render_scale`, which an application sets from the same control.
+
+/// How much of the window's size the picture is made at, each way: all of it, a pixel for each of the window's, three quarters or half (a quarter of the pixels,
+/// and the work), stretched to the window by `Display`, smoothly.
+@Eq
+pub enum RenderScale { Full = 0, ThreeQuarters = 1, Half = 2 }
+
+impl Copy for RenderScale {}
+
+impl RenderScale {
+    /// The share of the window's size, each way.
+    pub fn share(self) -> f32 = if self == RenderScale::Half { 0.5 } else if self == RenderScale::ThreeQuarters { 0.75 } else { 1.0 };
+}

@@ -36,7 +36,7 @@
 //! - specular: `frame.indirect.specular`, the light its shine and coat get from the sky, the same way.
 //!
 //! The diffuse alternatives that look at the model itself (light probes, a ray for every pixel) trace rays with
-//! `reallife::incoming`, which finds light the way the path tracer does.
+//! `tracing::incoming`, which finds light the way the path tracer does.
 
 use som::gpu
 
@@ -54,11 +54,12 @@ use rndr::gbuffer
 
 use rndr::pbr
 
-use rndr::reallife
+use rndr::tracing
 
 use rndr::post
 
 use rndr::pipeline
+use rndr::resolution
 
 /// How many pixels across and down the sun's shadow map is.
 pub @const SHADOW_SIZE: i32 = 4096
@@ -257,7 +258,7 @@ impl Frame {
                 still: false,
                 seen: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
             },
-            rays: Rays { scene: gpu.upload(&ray::Scene::empty()), materials: gpu.buffer(1), lamps: gpu.buffer(MOST_LIGHTS), looks: reallife::Looks { albedos: gpu.texture_array(1, 1, 1, 1, true), uvs: gpu.buffer(1), normals: gpu.buffer(1) } },
+            rays: Rays { scene: gpu.upload(&ray::Scene::empty()), materials: gpu.buffer(1), lamps: gpu.buffer(MOST_LIGHTS), looks: tracing::Looks { albedos: gpu.texture_array(1, 1, 1, 1, true), uvs: gpu.buffer(1), normals: gpu.buffer(1) } },
             traced_for: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
             traced_at: 0,
             indirect: Indirect {
@@ -284,7 +285,7 @@ impl Frame {
         self.model = model as *scene::Model
     }
 
-    /// Has the passes that trace go through `traced`, what `reallife::Uploaded` put on the GPU of `model`, and not a copy of its own: a copy of a big scene is
+    /// Has the passes that trace go through `traced`, what `tracing::Uploaded` put on the GPU of `model`, and not a copy of its own: a copy of a big scene is
     /// most of a gigabyte. Does nothing if that is the scene they trace already.
     pub fn share_scene(&mut self, model: &scene::Model, traced: &ray::Traced) {
         let now = Fingerprint::of(model)
@@ -304,7 +305,7 @@ pub struct Rays {
     pub scene: ray::Traced,
     pub materials: gpu::Buffer<scene::Material>,
     pub lamps: gpu::Buffer<scene::Light>,
-    pub looks: reallife::Looks,
+    pub looks: tracing::Looks,
 }
 
 impl Frame {
@@ -321,7 +322,7 @@ impl Frame {
             self.traced_for = now
         }
         self.rays.materials = handle(&model.material_buffer)
-        self.rays.looks = reallife::Looks::of(model)
+        self.rays.looks = tracing::Looks::of(model)
         let mut lamps: List<scene::Light> = List::empty()
         for lamp in &self.lights {
             if lamp.kind != scene::DIRECTIONAL { lamps.push(lamp) }

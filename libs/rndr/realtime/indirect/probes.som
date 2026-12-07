@@ -1,7 +1,7 @@
 // Diffuse light from the model by light probes that feed each other (DDGI, Majercik et al.): a grid of points through the model,
 // each keeping two small pictures of every direction round it, mapped onto a square (`oct_encode`): the light that comes to
 // a surface facing that way, and how far a ray that way goes before it meets something (its mean and its mean of squares).
-// A few frames at a time each probe sends rays (`reallife::arriving`: what the surface a ray meets gives out, lit by the sun and
+// A few frames at a time each probe sends rays (`tracing::arriving`: what the surface a ray meets gives out, lit by the sun and
 // the lamps), and the light that falls on that surface is what the probes already hold there, so a bounce costs one ray and
 // the light of every bounce there is is in the grid in time. A pixel takes the 8 probes round it, each as much as it's near, as it
 // faces it, and as likely as the depths say a probe can see it (Chebyshev's bound), which is what keeps light from leaking through a wall.
@@ -205,14 +205,14 @@ mod fn looked_at(row: i32, stride: u32, phase: u32) -> usize = row as usize * st
 
 /// The light of ray `p.x` of the row `p.y` of the rays' picture, and in `w` how far it went (to `far`): the ray of the probe that the row is,
 /// if it's one looked at. What a surface it meets gives out and what the probes hold there, lit by what falls on it.
-fn traced_ray(p: Vec2i, grid: realtime::Grid, stride: u32, phase: u32, counter: u32, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &reallife::Looks, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> Vec4 {
+fn traced_ray(p: Vec2i, grid: realtime::Grid, stride: u32, phase: u32, counter: u32, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &tracing::Looks, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> Vec4 {
     let i = looked_at(p.y, stride, phase)
     if i >= grid.count() { return vec4(0.0, 0.0, 0.0, 0.0) }
     let k = p.x as u32
     let dir = probe_ray(i, k, counter)
     let mut rng = Random::new(i as u32, 1000 + k, counter)
     let at = grid.position(i)
-    let found = reallife::arriving(scene, materials, lamps, looks, at, dir, sky, sky.sun, lift, 1, false, &mut rng)
+    let found = tracing::arriving(scene, materials, lamps, looks, at, dir, sky, sky.sun, lift, 1, false, &mut rng)
     let mut light = found.light as Vec3
     if found.hit {
         let near = found.point + found.normal * (grid.spacing * 0.1)

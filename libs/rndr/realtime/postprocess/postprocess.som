@@ -8,7 +8,7 @@ use wgpu
 use rndr::scene
 use rndr::gbuffer
 use rndr::pbr
-use rndr::reallife
+use rndr::tracing
 use rndr::post
 use rndr::pipeline
 use rndr::realtime

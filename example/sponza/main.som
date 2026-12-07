@@ -7,10 +7,12 @@ use wgpu from "../../libs/wgpu"
 use rndr::scene
 use rndr::gbuffer
 use rndr::reallife
+use rndr::tracing
 use rndr::debug
 use rndr::realtime
 use rndr::realtime::renderer
 use rndr::pipeline
+use rndr::resolution
 use cui
 
 // Scenes drawn the way a game would: what each pixel sees, its position, which way it faces and
@@ -503,7 +505,7 @@ fn anti_aliasing_of(n: i32) -> realtime::AntiAliasing = if n == 1 { realtime::An
 /// A list that has what is numbered 2 second, before Off (1): FXAA after Temporal, ray traced glass after screen space.
 fn off_last_place(n: i32) -> i32 = if n == 2 { 1 } else if n == 1 { 2 } else { 0 }
 fn off_last_number(place: i32) -> i32 = if place == 1 { 2 } else if place == 2 { 1 } else { 0 }
-fn render_scale_of(n: i32) -> realtime::RenderScale = if n == 1 { realtime::RenderScale::ThreeQuarters } else if n == 2 { realtime::RenderScale::Half } else { realtime::RenderScale::Full }
+fn render_scale_of(n: i32) -> resolution::RenderScale = if n == 1 { resolution::RenderScale::ThreeQuarters } else if n == 2 { resolution::RenderScale::Half } else { resolution::RenderScale::Full }
 fn glass_of(n: i32, quality: realtime::Quality) -> realtime::Glass = if n == 1 { realtime::Glass::Off } else if n == 2 { realtime::Glass::RayTraced(quality) } else { realtime::Glass::ScreenSpace }
 fn quality_of(n: i32) -> realtime::Quality = if n == 1 { realtime::Quality::Medium } else if n == 2 { realtime::Quality::High } else { realtime::Quality::Low }
 
@@ -796,9 +798,22 @@ fn glass_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
     rt.settings = s
 }
 
-/// The settings of the stage called `name`, as rows, under its header: those that say which pass of it runs, and how much it spends.
-fn stage_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame, name: &string) {
-    if *name == "shadows" {
+/// The resolution, which `Prepare` applies to every picture of both renderers: the real-time one's setting, which the path tracer is given too.
+fn resolution_options(ctx: CuiCtx, rt: &mut realtime::Frame) {
+    let mut s = rt.settings
+    let scale_names: [cstr; 3] = ["100%", "75%", "50%"]
+    s.render_scale = render_scale_of(choose(ctx, "Resolution", &scale_names, s.render_scale as i32))
+    rt.settings = s
+}
+
+/// The settings of the stage called `name`, as rows, under its header: those that say which pass of it runs, and how much it spends. `realtime` for the
+/// real-time renderer's, which has more of them than the path tracer's, which has the resolution too.
+fn stage_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame, name: &string, realtime: bool) {
+    if *name == "setup" {
+        resolution_options(ctx, rt)
+    } else if !realtime {
+        return
+    } else if *name == "shadows" {
         shadow_options(ctx, dev, rt)
     } else if *name == "indirect" {
         ambient_occlusion_options(ctx, dev, rt)
@@ -984,11 +999,6 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
     // a quality for those that have one. Then the sun's shadow map.
     if controls.realtime() {
         if card_begin(ctx, "Graphics", "", &mut dev.lighting_open) {
-            let mut s = rt.settings
-            let scale_names: [cstr; 3] = ["100%", "75%", "50%"]
-            s.render_scale = render_scale_of(choose(ctx, "Resolution", &scale_names, s.render_scale as i32))
-            rt.settings = s
-
             let mut ambient = rt.ambient
             let mut amount: CuiPropOpts = zeroed()
             amount.min = 0.0
@@ -1143,12 +1153,12 @@ fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, frame:
             set_stage_open(dev, stage.stage, open)
             if shown {
                 // Which pass runs, and how much it spends: the stage's, starting where its name does.
-                if controls.realtime() {
+                if controls.realtime() || controls.mode == PATH_TRACING {
                     let mut inner: CuiBox = zeroed()
                     inner.width = grow()
                     inner.pad_left = 20.0
                     cui_box_begin(ctx, &inner)
-                    stage_options(ctx, dev, rt, &stage.name)
+                    stage_options(ctx, dev, rt, &stage.name, controls.realtime())
                     cui_box_end(ctx)
                 }
                 for row in &stage.rows {
@@ -1637,7 +1647,7 @@ fn main() {
                     *slot = scene::Model::empty(&mut gpu)
                     let emptied = frame.models.get(at_old as usize) else break
                     let upload_slot = frame.uploads.get_mut(at_old as usize) else break
-                    *upload_slot = reallife::Uploaded::of(&mut gpu, emptied)
+                    *upload_slot = tracing::Uploaded::of(&mut gpu, emptied)
                     gpu.release_owner(&name.name)
                     place(&mut places, shown_scene, -1)
                 }
@@ -1755,6 +1765,8 @@ fn main() {
         frame.sky = sky
         frame.sun = sky.sun
         rt_frame.sky = sky
+        // The one resolution setting, for both renderers.
+        frame.render_scale = rt_frame.settings.render_scale
         // The picture's drawn in the viewport, where it was in the last layout, or over the whole
         // window with the UI hidden.
         let area = dev.area(&ui, &gpu)

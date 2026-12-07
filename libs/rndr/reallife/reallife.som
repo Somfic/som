@@ -33,431 +33,25 @@ use rndr::gbuffer
 use rndr::pbr
 use rndr::post
 use rndr::pipeline
+use rndr::tracing
+use rndr::resolution
 
 /// How many surfaces a path lights, the first the G-buffer's, to begin with: the up and down
 /// arrows change it, from 1 to `MOST_BOUNCES`.
 pub @const BOUNCES: i32 = 4
+
 pub @const MOST_BOUNCES: i32 = 12
-/// How many steps a path takes at most, the turns inside a solid that scatters counted too.
-pub @const MOST_STEPS: i32 = 96
-/// The brightest a path's irradiance may be when it's summed: about twice what the sun and sky
-/// light a surface facing both with. Brighter is a firefly, which the denoiser would spread.
-pub @const MOST_LIGHT: f32 = 4.0
-/// How wide the sun looks, in radians across: wider than the real one's 0.009, for softer
-/// shadows.
-pub @const SUN_WIDTH = 0.05
+
 /// How many paths' worth of light a pixel keeps from the frame before when the camera has moved:
 /// the light there is the same, but what's seen is moved, and the further back it's taken from the
 /// more of it is for somewhere else. And when it hasn't: as many as it can.
 pub @const HISTORY_MOVING: f32 = 32.0
+
 pub @const HISTORY_STILL: f32 = 100000.0
 
 /// How much of this frame's picture there is in what the antialiasing makes of it while the camera
 /// moves, the rest being the frame before's.
 pub @const BLEND: f32 = 0.25
-
-/// How far short of a lamp a shadow ray to it stops: what's round the light (the glass and the
-/// housing of a street lamp, which the light is inside of) doesn't shadow it. In metres, as a glTF's
-/// lights are placed.
-pub @const LAMP_CLEARANCE: f32 = 0.3
-
-/// What a scene puts on the GPU for a kernel to read: its triangles to trace, what each part
-/// keeps of the light that reaches it, and its lamps, the point and spot lights it has.
-pub struct Uploaded {
-    pub traced: ray::Traced,
-    pub materials: gpu::Buffer<scene::Material>,
-    pub lamps: gpu::Buffer<scene::Light>,
-    pub looks: Looks,
-}
-
-/// What a ray that meets a surface looks the colour of the picture up in: a small picture of each material's colour, and where each triangle is in it
-/// (`scene::Model::albedos` and `triangle_uvs`). A struct of handles, as a kernel captures.
-pub struct Looks {
-    pub albedos: gpu::TextureArray,
-    pub uvs: gpu::Buffer<scene::TriangleUv>,
-    pub normals: gpu::Buffer<scene::TriangleNormals>,
-}
-
-impl Looks {
-    /// The looks of `model`'s materials.
-    pub fn of(model: &scene::Model) -> Looks = Looks { albedos: model.albedos, uvs: gpu::Buffer { id: model.triangle_uvs.id, len: model.triangle_uvs.len }, normals: gpu::Buffer { id: model.triangle_normals.id, len: model.triangle_normals.len } };
-}
-
-/// What `met`, the material of the part `hit` is on, is made of where the ray met it: its numbers, with the colour of its picture there (its tint in) for the albedo.
-fn textured(met: scene::Material, hit: ray::Hit, looks: &Looks) -> pbr::Params {
-    let mut params = met.params
-    let corners = looks.uvs.clamped((met.first + hit.triangle) as usize)
-    let uv = hit.blend(corners.a, corners.b, corners.c)
-    let seen = looks.albedos.sample_lod(vec2(uv.x - uv.x.floor(), uv.y - uv.y.floor()), met.layer as i32, 0.0)
-    params.albedo = linear(seen.r, seen.g, seen.b)
-    params
-}
-
-/// The light of `sky` along `dir`, a length of 1: what a ray that leaves the scene finds.
-fn sky_light(sky: &scene::Sky, dir: Vec3) -> Color<Linear> {
-    let light = sky.cube.sample_lod(dir, 0.0) as Vec4
-    linear(light.x, light.y, light.z)
-}
-
-/// Towards a point picked at random on the sun, which is `sun_at` away.
-pub fn towards_sun(rng: &mut Random, sun_at: Vec3) -> Vec3 {
-    let sun = sun_at.normalized
-    // Any way across from the sun, and the way across both.
-    let across = if sun.z.abs() < 0.9 { vec3(0.0, 0.0, 1.0) } else { vec3(1.0, 0.0, 0.0) }
-    let right = sun.cross(across).normalized
-    let up = right.cross(sun)
-    // Anywhere on a disc `SUN_WIDTH` across, seen from far away.
-    let angle = 2.0 * f32::PI * rng.next()
-    let out = 0.5 * SUN_WIDTH * rng.next().sqrt()
-    (sun + right * (out * angle.cos()) + up * (out * angle.sin())).normalized
-}
-
-/// Whether `ray` gets as far as it goes: nothing solid is in the way. A part cut out by a mask is
-/// as solid as its `coverage` says, picked at random each time (so a few leaves shade as much as the
-/// share of the light they take, and a hole is only found by luck), and the ray goes on past where
-/// it passes. Each starts `bias` off, and more the further that is.
-pub fn open(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, ray: ray::Ray, bias: f32, rng: &mut Random) -> bool {
-    if !scene.blocked(ray) { return true }
-    let mut on = ray
-    for _ in 0..8 {
-        let hit = scene.trace(on) else return true
-        let met = materials.clamped(hit.tag as usize)
-        if met.coverage >= 1.0 || rng.next() < met.coverage { return false }
-        on.near = hit.t + bias + 0.0005 * hit.t
-    }
-    false
-}
-
-/// How much of `lamp`'s light there'd be on a surface at `point` facing `normal`, as a number to pick
-/// lamps by: its brightness at that distance and in that direction, times how squarely it faces the
-/// lamp, and 0 for one it doesn't face or doesn't reach.
-fn lamp_weight(lamp: scene::Light, point: Vec3, normal: Vec3) -> f32 {
-    let to = lamp.position - point
-    let far = to.length
-    let towards = to / far.max(0.0001)
-    // A normal of nothing is a point in the air, which has no side to face.
-    let facing = if normal.length > 0.0 { normal.dot(towards) } else { 1.0 }
-    if facing <= 0.0 { return 0.0 }
-    let colour = lamp.color
-    let brightness = colour.r * 0.2126 + colour.g * 0.7152 + colour.b * 0.0722
-    brightness * lamp.intensity * lamp.reach(far, towards) * facing
-}
-
-/// A lamp's light at a surface: which way the lamp is, and how much light that is, all that's
-/// left to the surface's material to turn into what's seen.
-struct Lamplight {
-    towards: Vec3,
-    light: Color<Linear>,
-    /// How far the lamp is.
-    far: f32,
-}
-
-/// The light of one of the `lamps`, for the surface at `point` facing `normal`: the lamp is
-/// picked at random, as likely as it's bright there (`lamp_weight`), so the few that light the
-/// place are the ones asked and a hundred lamps cost one shadow ray, and what it gives is divided
-/// by how likely it was picked. Nothing if no lamp reaches, or the way to the one picked is blocked
-/// (up to `LAMP_CLEARANCE` short of it). A part cut out by a mask is as solid as `open` says, for
-/// the paths that ask (`cutouts`).
-fn lamp_light(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, point: Vec3, normal: Vec3, bias: f32, cutouts: bool, rng: &mut Random) -> Lamplight? {
-    let mut total: f32 = 0.0
-    for i in 0..lamps.len as u32 {
-        total += lamp_weight(lamps.clamped(i as usize), point, normal)
-    }
-    if total <= 0.0 { return none }
-    // Walk the lamps taking each one's weight off what was drawn, till it's used up: the one it ends in.
-    let mut left = rng.next() * total
-    let mut chosen: u32 = 0
-    let mut weight: f32 = 0.0
-    for i in 0..lamps.len as u32 {
-        let w = lamp_weight(lamps.clamped(i as usize), point, normal)
-        if w > 0.0 {
-            chosen = i
-            weight = w
-            if left < w { break }
-            left -= w
-        }
-    }
-    let lamp = lamps.clamped(chosen as usize)
-    let to = lamp.position - point
-    let far = to.length
-    let towards = to / far.max(0.0001)
-    let mut shadow = ray::Ray::new(point, towards)
-    shadow.far = (far - LAMP_CLEARANCE).max(0.0)
-    if shadow.far > 0.0 {
-        let clear = if cutouts { open(scene, materials, shadow, bias, rng) } else { !scene.blocked(shadow) }
-        if !clear { return none }
-    }
-    let share = lamp.intensity * lamp.reach(far, towards) * (total / weight)
-    Lamplight { towards, light: lamp.color * share, far }
-}
-
-/// The light the air scatters into a ray that goes `distance` from `origin` along `dir`: one place along it is picked, as likely as the air scatters there,
-/// and the light that comes to it counted, from the sun, one of the lamps and the sky (each by a ray, which the air takes light from on its way); of
-/// the share of the light that the air takes from the ray, the albedo's is scattered. What the air takes from what is behind the ray (its
-/// transmittance) is for the caller. Nothing where there's no air (`Fog`).
-fn fog_light(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, sky: &scene::Sky, sun_at: Vec3, origin: Vec3, dir: Vec3, distance: f32, bias: f32, rng: &mut Random) -> Color<Linear> {
-    let fog = sky.fog
-    let dark = linear(0.0, 0.0, 0.0)
-    let total = fog.depth(origin, dir, distance)
-    if total <= 0.00001 { return dark }
-    let taken = 1.0 - (-total).exp()
-    // Where along it: its depth picked from what the air takes, as likely as that is thick there.
-    let optical = -(1.0 - rng.next() * taken).ln()
-    let place = fog.distance_at(origin, dir, optical).min(distance)
-    let point = origin + dir * place
-    let mut light = dark
-    let sun = towards_sun(rng, sun_at)
-    if !scene.blocked(ray::Ray::new(point, sun)) {
-        light += sky.sun_light * (fog.phase(sun.dot(dir)) * fog.transmittance(point, sun, fog.range) * fog.shafts)
-    }
-    let lamp = lamp_light(scene, materials, lamps, point, vec3(0.0, 0.0, 0.0), bias, false, rng)
-    if lamp {
-        light += lamp.light * (fog.phase(lamp.towards.dot(dir)) * fog.transmittance(point, lamp.towards, lamp.far) * fog.shafts)
-    }
-    // The sky, from a way anywhere round: as likely as any, which is a quarter of a turn's solid angle over.
-    let height = 1.0 - 2.0 * rng.next()
-    let round = (1.0 - height * height).max(0.0).sqrt()
-    let spin = 2.0 * f32::PI * rng.next()
-    let way = vec3(round * spin.cos(), height, round * spin.sin())
-    if !scene.blocked(ray::Ray::new(point, way)) {
-        light += sky_light(sky, way) * (fog.phase(way.dot(dir)) * 4.0 * f32::PI * fog.transmittance(point, way, fog.range))
-    }
-    light * (taken * fog.albedo)
-}
-
-/// What a path brings back: by the matte, which the surface's colour is taken out of (that's what
-/// the paths' sums average and filter), and by the shine, which it isn't.
-struct Paths {
-    diffuse: Color<Linear>,
-    shine: Color<Linear>,
-}
-
-/// The light that comes back along the path that starts at the surface `g` the camera at `eye`
-/// sees, through `scene`: at each bounce the sun's light straight and one lamp's (`lamp_light`), as the surface sends it to
-/// where the path came from, then on in a direction its material picks at random, as likely as it
-/// sends light that way (`pbr::Brdf`). A material can let the path through: straight on, or, if
-/// it's a solid, into it, to lose light to what it's made of as it goes (a path inside has no sun's
-/// light to take; the surface it meets is a glass's, to leave by or to be reflected from). Light
-/// found after the first bounce is of the lobe that bounce chose, the matte's or a shine's, which
-/// letting through is. The first surface is what its pictures give; a part found further on, its
-/// `materials` entry, and what it gives out. The first surface's own glow is left out, for the
-/// picture to add after the filter. Each ray starts `bias` off its surface, and more the further
-/// that is, as a float's steps grow.
-fn radiance(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &Looks, eye: Vec3, toward: Vec3, sky: &scene::Sky, g: gbuffer::Surface, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Paths {
-    let dark = linear(0.0, 0.0, 0.0)
-    // Nothing there: the sky, the way the pixel looks (`toward`).
-    if g.part == 0 {
-        if sky.fog.is_on() {
-            // The sky seen through the air, as far as it goes: less of it, and the air's own light in the ray.
-            let way = toward.normalized
-            let scattered = fog_light(scene, materials, lamps, sky, sun_at, eye, way, sky.fog.range, bias, rng)
-            return Paths { diffuse: sky_light(sky, toward) * sky.fog.transmittance(eye, way, sky.fog.range), shine: scattered }
-        }
-        return Paths { diffuse: sky_light(sky, toward), shine: dark }
-    }
-    let away = g.position - eye
-    let mut normal = g.normal().normalized
-    // The first surface's bumps count for the light and where it goes on; the rays start from the
-    // surface itself, as they do from every one after.
-    let mut shading = g.shading_normal()
-    if normal.dot(away) > 0.0 {
-        normal = -normal
-        shading = -shading
-    }
-    let at = g.position
-    let lift = bias + 0.0005 * away.length
-    let params = g.params(materials.clamped((g.part - 1) as usize).params)
-    let mut brdf = pbr::Brdf::new(params)
-    // Where it has one, the first surface's highlight is stretched along a way its pixel gives.
-    if g.anisotropy_amount() > 0.0 { brdf = brdf.with_tangent(g.anisotropy_direction()) }
-    let to_eye = -away.normalized
-    let paths = follow(scene, materials, lamps, looks, at, normal, shading, lift, params, brdf, to_eye, sky, sun_at, bias, bounces, cutouts, rng)
-    if !sky.fog.is_on() { return paths }
-    // The air between the eye and the surface: it takes some of the light that comes along, and scatters its own into it.
-    let distance = away.length
-    let way = away / distance.max(0.0001)
-    let kept = sky.fog.transmittance(eye, way, distance)
-    let scattered = fog_light(scene, materials, lamps, sky, sun_at, eye, way, distance, bias, rng)
-    Paths { diffuse: paths.diffuse * kept, shine: paths.shine * kept + scattered }
-}
-
-/// What `radiance` does from the first surface on: the path that starts at `start`, a surface facing `facing` (its
-/// `lit_normal` is the way it faces to light), made of `start_params`, which `start_brdf` is of, seen along `back`,
-/// the way back to where the path came from. Its rays start `start_lift` off the surface.
-fn follow(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &Looks, start: Vec3, facing: Vec3, lit_normal: Vec3, start_lift: f32, start_params: pbr::Params, start_brdf: pbr::Brdf, back: Vec3, sky: &scene::Sky, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Paths {
-    let dark = linear(0.0, 0.0, 0.0)
-    let mut at = start
-    let mut normal = facing
-    let mut shading = lit_normal
-    let mut lift = start_lift
-    let mut params = start_params
-    let mut brdf = start_brdf
-    let mut to_eye = back
-    // How much of what's found further on reaches the eye.
-    let mut through = linear(1.0, 1.0, 1.0)
-    let mut diffuse = dark
-    let mut shine = dark
-    // Whether the first bounce went by a shine.
-    let mut shiny = false
-    // Whether the path is inside a solid, what's inside it, and which colour a dispersed path is.
-    let mut inside = false
-    let mut medium = pbr::Medium::of(params)
-    let mut channel: i32 = -1
-    // Where the ray goes on from and which way, and whether it's already in flight there: through a
-    // gap in a cut-out part, or after a scatter. A bounce is a surface met, which neither is; each
-    // has a count of its own, as a dense medium turns a path a great many times.
-    let mut origin = at
-    let mut dir = shading
-    let mut in_flight = false
-    let mut bounce: i32 = 0
-    for _ in 0..MOST_STEPS {
-        if bounce >= bounces { break }
-        if !in_flight {
-            let point = at + normal * lift
-            let sun = towards_sun(rng, sun_at)
-            // The air takes some of it on the way.
-            let sun_light = if sky.fog.is_on() { sky.sun_light * sky.fog.transmittance(point, sun, sky.fog.range) } else { sky.sun_light }
-            // The sun's light through a gap in a cut-out part is only asked about for the first surface, in
-            // a scene that has any: for the rest it's worth little, and costs a trace each.
-            if !inside && shading.dot(sun) > 0.0 && (if cutouts && bounce == 0 { open(scene, materials, ray::Ray::new(point, sun), bias, rng) } else { !scene.blocked(ray::Ray::new(point, sun)) }) {
-                let lit = brdf.lit_by(shading, to_eye, sun)
-                if bounce == 0 {
-                    diffuse += lit.matte * sun_light
-                    shine += lit.shine * sun_light
-                } else if shiny {
-                    shine += through * lit.total() * sun_light
-                } else {
-                    diffuse += through * lit.total() * sun_light
-                }
-            }
-            // And one of the lamps' light, the same way.
-            if !inside {
-                let lamp = lamp_light(scene, materials, lamps, point, shading, bias, cutouts && bounce == 0, rng)
-                if lamp {
-                    let lit = brdf.lit_by(shading, to_eye, lamp.towards)
-                    let energy = if sky.fog.is_on() { lamp.light * sky.fog.transmittance(point, lamp.towards, lamp.far) } else { lamp.light }
-                    if bounce == 0 {
-                        diffuse += lit.matte * energy
-                        shine += lit.shine * energy
-                    } else if shiny {
-                        shine += through * lit.total() * energy
-                    } else {
-                        diffuse += through * lit.total() * energy
-                    }
-                }
-            }
-            if bounce + 1 == bounces { break }
-            let next = if inside { brdf.interface(shading, to_eye, channel, rng) } else { brdf.sample(shading, to_eye, channel, rng) }
-            through *= next.weight
-            if bounce == 0 { shiny = next.shine }
-            channel = next.channel
-            if next.weight.r + next.weight.g + next.weight.b <= 0.0 { break }
-            // Going through ends on the other side of the surface, and anything else on this one.
-            let toward = normal.dot(next.dir)
-            if next.through && toward >= 0.0 { break }
-            if !next.through && toward <= 0.0 { break }
-            if next.enters {
-                inside = true
-                medium = pbr::Medium::of(params)
-            } else if next.through {
-                inside = false
-            }
-            origin = if next.through { at - normal * lift } else { point }
-            dir = next.dir
-        }
-        in_flight = false
-        let r = ray::Ray::new(origin, dir)
-        let found = scene.trace(r)
-        if sky.fog.is_on() && !inside {
-            // The air between where the ray starts and where it ends: it scatters light into it, and takes some of what comes along it.
-            let travelled = if found { found.t } else { sky.fog.range }
-            let scattered = fog_light(scene, materials, lamps, sky, sun_at, origin, dir, travelled, bias, rng)
-            if shiny { shine += through * scattered } else { diffuse += through * scattered }
-            through *= sky.fog.transmittance(origin, dir, travelled)
-        }
-        let hit = found else {
-            let escaped = sky_light(sky, dir.normalized)
-            if shiny { shine += through * escaped } else { diffuse += through * escaped }
-            break
-        }
-        // A part cut out by a mask has gaps the ray goes on through, as often as it's left out; and
-        // a ray inside a solid that scatters may be scattered before it gets to the surface. Either
-        // way it goes on from where it is, and the rest of this step isn't for it.
-        let met = materials.clamped(hit.tag as usize)
-        if cutouts && met.coverage < 1.0 && rng.next() >= met.coverage {
-            origin = r.at(hit.t) + dir * (bias + 0.0005 * hit.t)
-            in_flight = true
-            continue
-        }
-        if inside {
-            if medium.scatters {
-                // Scattered somewhere before the surface, or on to it unscattered.
-                let flown = medium.flight(rng)
-                if flown < hit.t {
-                    through *= medium.scattered(flown)
-                    origin = r.at(flown)
-                    dir = medium.turn(dir, rng)
-                    in_flight = true
-                    continue
-                }
-                through *= medium.passed(hit.t)
-            } else {
-                through *= linear((-medium.extinction.r * hit.t).exp(), (-medium.extinction.g * hit.t).exp(), (-medium.extinction.b * hit.t).exp())
-            }
-        }
-        normal = hit.normal
-        if normal.dot(r.dir) > 0.0 { normal = -normal }
-        shading = normal
-        to_eye = -r.dir
-        at = r.at(hit.t)
-        lift = bias + 0.0005 * hit.t
-        params = textured(met, hit, looks)
-        brdf = pbr::Brdf::new(params)
-        if shiny { shine += through * met.emissive } else { diffuse += through * met.emissive }
-        bounce += 1
-    }
-    Paths { diffuse, shine }
-}
-
-/// What a ray meets: the light that comes along it, where that is from and how far, and what the surface keeps of light that
-/// falls on it, for a pass that adds the light that falls there itself (a light probe's, which are fed by each other).
-pub struct Arrival {
-    pub light: Color<Linear>,
-    /// How far the ray went: far for a ray that got away.
-    pub distance: f32,
-    /// Whether it met a surface, and if it did, where, which way it faces (the ray's side) and what its matte part keeps of light
-    /// (its colour, for what isn't a metal).
-    pub hit: bool,
-    pub point: Vec3,
-    pub normal: Vec3,
-    pub matte: Color<Linear>,
-}
-
-/// How far a ray that gets away has gone, as `Arrival::distance` says: further than anything in a model.
-pub @const ESCAPED: f32 = 1000000.0
-
-/// The light that comes along `dir` to `origin`, and what the ray met (`Arrival`): the sky if nothing is in the way, otherwise what
-/// the first surface it meets gives out, its glow and what lights it as `radiance` follows (the sun and the lamps, then on by what
-/// its material sends the path to, `bounces` surfaces in all: 1 is the first's own light). A surface is what its `materials` entry
-/// says, which has no pictures: its average colour. For what a pass needs the light of the place a ray goes to: a probe's, or a
-/// pixel's bounce.
-pub fn arriving(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &Looks, origin: Vec3, dir: Vec3, sky: &scene::Sky, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Arrival {
-    let dark = linear(0.0, 0.0, 0.0)
-    let r = ray::Ray::new(origin, dir)
-    let hit = scene.trace(r) else return Arrival { light: sky_light(sky, dir), distance: ESCAPED, hit: false, point: origin, normal: -dir, matte: dark }
-    let met = materials.clamped(hit.tag as usize)
-    let mut normal = hit.normal
-    if normal.dot(dir) > 0.0 { normal = -normal }
-    let params = textured(met, hit, looks)
-    let at = r.at(hit.t)
-    let paths = follow(scene, materials, lamps, looks, at, normal, normal, bias + 0.0005 * hit.t, params, pbr::Brdf::new(params), -dir, sky, sun_at, bias, bounces, cutouts, rng)
-    Arrival { light: met.emissive + paths.diffuse + paths.shine, distance: hit.t, hit: true, point: at, normal, matte: params.albedo * (1.0 - params.metallic) }
-}
-
-/// The light that comes along `dir` to `origin`: what `arriving` finds.
-pub fn incoming(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &Looks, origin: Vec3, dir: Vec3, sky: &scene::Sky, sun_at: Vec3, bias: f32, bounces: i32, cutouts: bool, rng: &mut Random) -> Color<Linear> {
-    arriving(scene, materials, lamps, looks, origin, dir, sky, sun_at, bias, bounces, cutouts, rng).light
-}
 
 /// Everything a frame's passes share: what's asked of it, the scene they draw, and the images
 /// between them.
@@ -466,6 +60,8 @@ pub struct Frame {
     pub bounces: i32,
     /// How long the frame before took, in seconds.
     pub seconds: f32,
+    /// How many of the window's pixels the pictures are made at: all of them, or fewer (and less work), stretched to the window.
+    pub render_scale: resolution::RenderScale,
     /// The scene shown: where the camera is, where the sun, how far off a surface a ray starts,
     /// and every scene that's loaded, `at` being the shown one's place among them.
     pub camera: gpu::Camera,
@@ -523,8 +119,8 @@ struct Prepare {}
 impl pipeline::Pass<Frame> for Prepare {
     fn name(&self) -> string = string::from("prepare")
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        // A pixel for each of the window's, as the real-time renderer's "Full" is, whatever it last made its pictures at.
-        gpu.render_scale = gpu.scale
+        // As many pixels of the window's as the resolution says, as the real-time renderer's are, whatever it last made its pictures at.
+        gpu.render_scale = frame.render_scale.share() * gpu.scale
         // When a new size loses the sums, the paths start again.
         // This frame's pictures are the ones from two frames before, drawn over; what was
         // drawn is what `Reproject` takes from.
@@ -728,27 +324,6 @@ impl pipeline::Pass<Frame> for Display {
     }
 }
 
-impl Uploaded {
-    /// `model`'s triangles and what its parts are made of, on the GPU, for the kernels that trace.
-    pub fn of(gpu: &mut wgpu::Gpu, model: &scene::Model) -> Uploaded {
-        // A directional light of the file isn't one: the sun is the sky's. A buffer has at least one
-        // item, so a model with no lamps has an unlit one, which no path picks.
-        let mut lamps: List<scene::Light> = List::empty()
-        for light in &model.lights {
-            if light.kind != scene::DIRECTIONAL { lamps.push(light) }
-        }
-        if lamps.len == 0 { lamps.push(scene::Light::point(vec3(0.0, 0.0, 0.0), linear(0.0, 0.0, 0.0), 0.0, 0.0)) }
-        Uploaded { traced: gpu.upload(&model.scene), materials: gpu.upload(model.materials.as_slice()), lamps: gpu.upload(lamps.as_slice()), looks: Looks::of(model) }
-    }
-
-    /// Gives back what `of` put on the GPU: the triangles to trace and their structures, the materials and the lamps. Not the looks, which are the model's.
-    pub fn release(&self, gpu: &mut wgpu::Gpu) {
-        gpu.free_scene(&self.traced)
-        gpu.free_buffer(self.materials.id)
-        gpu.free_buffer(self.lamps.id)
-    }
-}
-
 impl Frame {
     /// A frame that shows `model`, seen from `camera`, lit from towards `sun`; a ray starts `bias` off
     /// a surface, which is more for a model in centimetres than one in metres. Shows the scene lit
@@ -759,6 +334,7 @@ impl Frame {
         let mut frame = Frame {
             bounces: BOUNCES,
             seconds: 0.0,
+            render_scale: resolution::RenderScale::Full,
             camera,
             sun,
             sky: mem::zeroed(),

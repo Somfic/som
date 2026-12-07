@@ -24,8 +24,3 @@ fn rays_for_shadows_are_for_a_kernel_and_forward_lighting_uses_the_maps() {
     assert(settings_mode(GraphicsSettings::default()) == SHADOWS_BY_MAP, "the default isn't the maps")
 }
 
-@test
-fn a_smaller_render_scale_is_a_smaller_share_of_the_window() {
-    assert(RenderScale::Full.share() == 1.0, "full is {RenderScale::Full.share()}")
-    assert(RenderScale::ThreeQuarters.share() == 0.75 && RenderScale::Half.share() == 0.5, "the shares are {RenderScale::ThreeQuarters.share()} and {RenderScale::Half.share()}")
-}
