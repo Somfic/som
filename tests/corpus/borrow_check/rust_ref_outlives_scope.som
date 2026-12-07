@@ -1,0 +1,4 @@
+// expect: error DanglingReference
+
+/// From rustc's borrow-checking cases. A reference to a variable kept past the block the variable is in.
+fn f() -> i32 { let mut r = &0; { let x = 5; r = &x } *r }

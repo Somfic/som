@@ -1,0 +1,4 @@
+// expect: error ConflictingBorrow
+
+/// From rustc's borrow-checking cases. Pushing to a list while going over its items.
+fn f() { let mut v: List<i32> = List::empty(); v.push(2); for x in v.as_slice() { if x == 2 { v.push(4) } } }

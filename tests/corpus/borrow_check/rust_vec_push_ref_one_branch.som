@@ -1,0 +1,4 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. A list holds `&foo` on one path only; the other path may change `foo`.
+fn f(c: bool) -> usize { let mut foo = 1; let mut v: List<&i32> = List::empty(); if c { v.push(&foo); v.len } else { foo += 1; v.len } }

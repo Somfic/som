@@ -1,0 +1,5 @@
+// expect: error AssignWhileBorrowed
+
+/// From rustc's borrow-checking cases. Replacing `o` while a `&mut` of its field is still to be used.
+struct O { v: List<i32> }
+fn f() { let mut o = O { v: List::empty() }; let inner = &mut o.v; o = O { v: List::empty() }; inner.push(2) }

@@ -1065,6 +1065,15 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
 
 ## Found adding the soft cascaded sun shadows (2026-12-07)
 
+- [ ] **A call's result is taken to hold every argument's loans.** `fn pick(a: &i32, b: &mut List<i32>) -> &i32 { a }` then
+  `let r = pick(&x, &mut v); v.push(2); *r` is "cannot borrow `v` as mutable", where rustc knows from the lifetimes that `r` is only
+  `a`. som has no lifetimes to write: work out from a function's body which parameters what it gives back can come from, and
+  which `&mut` parameters it can store others in (`written_through` assumes all). Test: `borrow_check/rust_result_from_shared_arg_only` (ignored).
+- [ ] **A borrow returned on one path only stays lent on the others** (NLL's problem case #3): `let r = first(v); if r { return r }
+  v.push(1)`. rustc's NLL rejects it too; only Polonius accepts it. Test: `borrow_check/rust_early_return_then_mutate_pc3` (ignored).
+- [ ] **`&&i32` doesn't parse as a type**: it's "expected one of `i32`, … found `&&`", the `&&` token. Split it in a type, as `<<` is
+  two `<`. `& &i32` works.
+
 - [x] **A reference a closure captured stays lent to the end of its scope.** `let raw = &frame.shadows.sun_raw` then `self.across.fill(gpu, &mut frame.shadows.sun_blurred, (p) => … raw …)`,
   then `self.down.fill(gpu, &mut frame.shadows.sun_raw, …)` is an error ("cannot borrow `frame.shadows.sun_raw` as mutable because it is also borrowed as immutable … this
   closure captures it, lent while the closure is held"), though `fill` takes the closure by value and doesn't keep it. The way out is a `{ }` block round each `let` and call

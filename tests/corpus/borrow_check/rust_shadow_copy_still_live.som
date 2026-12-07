@@ -1,0 +1,4 @@
+// expect: error ConflictingBorrow
+
+/// From rustc's borrow-checking cases. Shadowing `r` doesn't end the loan a copy of it, `r2`, holds.
+fn f() -> usize { let mut v: List<i32> = List::empty(); let r = &v; let r2 = r; let r = 5; v.push(r); r2.len }

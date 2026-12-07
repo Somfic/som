@@ -1,0 +1,4 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. A borrow made and returned inside one branch doesn't reach the code after it.
+fn f(v: &mut List<i32>) -> &List<i32> { if v.len > 0 { return &*v } v.push(0); &*v }

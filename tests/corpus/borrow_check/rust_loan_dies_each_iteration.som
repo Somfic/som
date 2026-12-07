@@ -1,0 +1,4 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. A loan made inside a loop ends inside it, before the next time round.
+fn f() { let mut v: List<usize> = List::empty(); let mut i = 0; while i < 3 { let l = &v; let n = l.len; v.push(n); i += 1 } }

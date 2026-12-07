@@ -1,0 +1,4 @@
+// expect: error UseWhileMutBorrowed
+
+/// From rustc's borrow-checking cases. `r = &mut **q` of `q = &mut p` lends `*p`: using `*p` while `r` is used conflicts (RFC 2094).
+fn f() -> i32 { let mut foo = 1; let mut p = &mut foo; let q = &mut p; let r = &mut **q; let n = *p; *r += 1; n }

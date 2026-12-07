@@ -1,0 +1,4 @@
+// expect: error AssignWhileBorrowed
+
+/// From rustc's borrow-checking cases. `&x` stored in a list keeps `x` lent while the list is used.
+fn f() -> usize { let mut x = 1; let mut v: List<&i32> = List::empty(); v.push(&x); x += 1; v.len }

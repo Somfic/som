@@ -1,0 +1,4 @@
+// expect: error ConflictingBorrow
+
+/// From rustc's borrow-checking cases. A reference made in one time round a loop is read in the next, after the list changed.
+fn f() -> usize { let mut v: List<i32> = List::empty(); let mut last = &v; let mut n = 0; let mut i = 0; while i < 3 { v.push(1); n += last.len; last = &v; i += 1 } n }

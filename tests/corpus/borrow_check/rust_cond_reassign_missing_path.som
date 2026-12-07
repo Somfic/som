@@ -1,0 +1,4 @@
+// expect: error AssignWhileBorrowed
+
+/// From rustc's borrow-checking cases. After an `if` that changes `p` on one path only, `p` may still hold `&foo`.
+fn f(c: bool) -> i32 { let mut foo = 1; let bar = 2; let mut p = &foo; if c { p = &bar } foo += 1; *p }

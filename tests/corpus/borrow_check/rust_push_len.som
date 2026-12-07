@@ -1,0 +1,4 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. `v.push(v.len)`: the receiver's `&mut` waits for the call, so the argument can read `v` (RFC 2025).
+fn f() { let mut v: List<usize> = List::empty(); v.push(v.len) }

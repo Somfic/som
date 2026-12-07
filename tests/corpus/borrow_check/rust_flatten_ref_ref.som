@@ -1,0 +1,5 @@
+// expect: error AssignWhileBorrowed
+
+/// From rustc's borrow-checking cases. A function given `&&i32` and giving `&i32` gives the inner borrow too (rust-lang/rust#48803).
+fn flatten(x: & &i32) -> &i32 { *x }
+fn f() -> i32 { let mut x = 1; let y = &x; let z = &y; let w = flatten(z); x = 2; *w }

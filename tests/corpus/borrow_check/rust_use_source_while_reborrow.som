@@ -1,0 +1,4 @@
+// expect: error UseWhileMutBorrowed
+
+/// From rustc's borrow-checking cases. Using `*x` while `y = &mut *x` is still to be used.
+fn f() -> i32 { let mut p = 1; let x = &mut p; let y = &mut *x; *x += 1; *y += 1; p }

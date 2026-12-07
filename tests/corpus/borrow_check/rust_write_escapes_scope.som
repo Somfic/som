@@ -1,0 +1,4 @@
+// expect: error DanglingReference
+
+/// From rustc's borrow-checking cases. `*p = &y` puts `y` in `r`, which is read after `y` is gone.
+fn f() -> i32 { let x = 1; let mut r = &x; { let p = &mut r; let y = 2; *p = &y } *r }

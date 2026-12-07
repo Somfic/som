@@ -1,0 +1,5 @@
+// expect: error ConflictingBorrow
+
+/// From rustc's borrow-checking cases. Two `&mut` of the same variable in one call.
+fn swap(x: &mut i32, y: &mut i32) {}
+fn f() { let mut a = 1; let x = &mut a; swap(x, &mut a) }

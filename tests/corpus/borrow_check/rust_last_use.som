@@ -1,0 +1,5 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. A loan ends at its last use: NLL problem case #1 (RFC 2094).
+fn cap(s: &mut [i32]) {}
+fn f() { let mut data: List<i32> = List::empty(); data.push(1); let slice = data.as_slice_mut(); cap(slice); data.push(2) }

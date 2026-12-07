@@ -1,0 +1,4 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. A name shadowed by a copy of what the reference read lends nothing.
+fn f() { let mut v: List<i32> = List::empty(); v.push(1); let r = &v; let r = r.len as i32 + 1; v.push(r) }

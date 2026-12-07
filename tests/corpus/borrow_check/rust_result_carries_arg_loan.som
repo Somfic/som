@@ -1,0 +1,5 @@
+// expect: error ConflictingBorrow
+
+/// From rustc's borrow-checking cases. A function's result holds what its argument lent.
+fn first(v: &List<i32>) -> &List<i32> { v }
+fn f() -> usize { let mut v: List<i32> = List::empty(); let r = first(&v); v.push(2); r.len }

@@ -1,0 +1,6 @@
+// expect: error ConflictingBorrow
+
+/// From rustc's borrow-checking cases. A method's `&mut self` lends all of `s`, so `s.b` isn't free while its result is used.
+struct S { a: List<i32>, b: List<i32> }
+impl S { fn a_mut(&mut self) -> &mut List<i32> = &mut .a }
+fn f(s: &mut S) { let x = s.a_mut(); let y = &mut s.b; x.push(1); y.push(2) }

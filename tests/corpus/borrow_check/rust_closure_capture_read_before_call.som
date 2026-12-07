@@ -1,0 +1,4 @@
+// expect: error ConflictingBorrow
+
+/// From rustc's borrow-checking cases. A closure capturing `r = &mut v` keeps `v` lent until it's called.
+fn f() -> usize { let mut v: List<i32> = List::empty(); let r = &mut v; let c = () => r.len; v.push(1); c() }

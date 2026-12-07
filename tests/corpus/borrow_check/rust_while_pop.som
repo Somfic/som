@@ -1,0 +1,4 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. What `pop` gives is owned, so the list can be pushed to in the loop.
+fn f() { let mut v: List<i32> = List::empty(); v.push(2); while v.len > 0 { let x = v.pop() else break; if x == 2 { v.push(0) } } }

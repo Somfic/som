@@ -1,0 +1,5 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. A closure holding `r = &v` is done once it's called the last time.
+fn run<F: fn() -> usize>(f: F) -> usize = f()
+fn f() -> usize { let mut v: List<i32> = List::empty(); let r = &v; let c = () => r.len; let n = run(c); v.push(1); n + v.len }

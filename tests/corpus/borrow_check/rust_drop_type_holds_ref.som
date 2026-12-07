@@ -1,0 +1,6 @@
+// expect: error AssignWhileBorrowed
+
+/// From rustc's borrow-checking cases. A type with `Drop` holding a reference uses it when it's dropped, at the end of the scope.
+struct Foo { field: &i32 }
+impl Drop for Foo { fn drop(&mut self) {} }
+fn f() { let mut x = 1; let y = Foo { field: &x }; x += 1 }

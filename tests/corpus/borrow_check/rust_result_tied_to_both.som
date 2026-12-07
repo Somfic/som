@@ -1,0 +1,5 @@
+// expect: error ConflictingBorrow
+
+/// From rustc's borrow-checking cases. A result may hold any argument's borrow, `&v` included.
+fn pick(a: &i32, b: &List<i32>) -> &i32 { a }
+fn f() -> i32 { let x = 1; let mut v: List<i32> = List::empty(); let r = pick(&x, &v); v.push(2); *r }

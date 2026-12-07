@@ -1,0 +1,4 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. A reference carried round a loop, given a new value before it's read, doesn't lend the old one.
+fn f() -> usize { let mut v: List<i32> = List::empty(); let mut last = &v; let mut i = 0; while i < 3 { v.push(1); last = &v; i += 1 } last.len }

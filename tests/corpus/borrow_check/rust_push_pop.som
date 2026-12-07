@@ -1,0 +1,4 @@
+// expect: error ConflictingBorrow
+
+/// From rustc's borrow-checking cases. `x.push(x.pop() else 0)`: a waiting `&mut` allows reads in the arguments, not changes (RFC 2025).
+fn f() { let mut x: List<i32> = List::empty(); x.push(1); x.push(x.pop() else 0) }

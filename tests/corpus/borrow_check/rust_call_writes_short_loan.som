@@ -1,0 +1,5 @@
+// expect: error DanglingReference
+
+/// From rustc's borrow-checking cases. A call given `&mut r` may store its other argument, `&y`, in `r`, read after `y` is gone.
+fn assign(slot: &mut &i32, v: &i32) { *slot = v }
+fn f() -> i32 { let x = 1; let mut r = &x; { let y = 2; assign(&mut r, &y) } *r }

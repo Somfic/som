@@ -1,0 +1,6 @@
+// expect: ok
+// ignore: rustc's NLL rejects it too; it needs Polonius-style origins
+
+/// From rustc's borrow-checking cases. NLL problem case #3: a borrow returned on one path only. rustc's NLL rejects it too; Polonius accepts.
+fn first(v: &mut List<i32>) -> &mut List<i32>? { if v.len > 0 { return v } none }
+fn f(v: &mut List<i32>) -> &mut List<i32> { let r = first(v); if r { return r } v.push(1); v }

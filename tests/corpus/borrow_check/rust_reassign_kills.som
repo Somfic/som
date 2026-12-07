@@ -1,0 +1,4 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. `p = &y` ends what `p` held of `x`, though `p` is still used after.
+fn f() -> i32 { let mut x = 0; let y = 1; let mut p = &x; p = &y; x += 1; *p }

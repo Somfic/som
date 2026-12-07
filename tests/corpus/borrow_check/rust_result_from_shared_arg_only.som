@@ -1,0 +1,6 @@
+// expect: ok
+// ignore: a call's result is taken to hold every argument's loans; needs what a function gives back worked out from its body
+
+/// From rustc's borrow-checking cases. `pick(&x, &mut v)` gives back `a` only: rustc knows from its lifetimes; som assumes the result may hold either.
+fn pick(a: &i32, b: &mut List<i32>) -> &i32 { a }
+fn f() -> i32 { let x = 1; let mut v: List<i32> = List::empty(); let r = pick(&x, &mut v); v.push(2); *r }

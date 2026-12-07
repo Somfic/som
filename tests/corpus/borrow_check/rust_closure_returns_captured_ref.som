@@ -1,0 +1,4 @@
+// expect: error ConflictingBorrow
+
+/// From rustc's borrow-checking cases. What a closure gives back may be a reference to what it captured.
+fn f() -> usize { let mut v: List<i32> = List::empty(); let get = () => &v; let r = get(); v.push(2); r.len }

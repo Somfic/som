@@ -1,0 +1,5 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. `&mut s.a` and `&mut s.b` are different places.
+struct S { a: List<i32>, b: List<i32> }
+fn f(s: &mut S) { let x = &mut s.a; let y = &mut s.b; x.push(1); y.push(2) }

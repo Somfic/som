@@ -1,0 +1,5 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. A struct holding a reference, with no `Drop`, lends only up to its last use.
+struct Foo { field: &i32 }
+fn f() -> i32 { let mut x = 1; let y = Foo { field: &x }; let n = *y.field; x += 1; n + x }

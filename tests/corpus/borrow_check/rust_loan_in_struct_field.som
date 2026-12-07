@@ -1,0 +1,5 @@
+// expect: error ConflictingBorrow
+
+/// From rustc's borrow-checking cases. A `&mut` kept in a struct's field keeps what it borrows lent.
+struct Holder { r: &mut List<i32> }
+fn f() { let mut v: List<i32> = List::empty(); let h = Holder { r: &mut v }; v.push(2); h.r.push(3) }

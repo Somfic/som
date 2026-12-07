@@ -1,0 +1,4 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. Inside the branch, after `p = &bar`, `foo` is free: loans are per point, not per variable (RFC 2094).
+fn f(c: bool) -> i32 { let mut foo = 1; let bar = 2; let mut p = &foo; if c { let t = *p; p = &bar; foo += t } *p }

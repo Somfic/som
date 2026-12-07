@@ -1,0 +1,4 @@
+// expect: error ConflictingBorrow
+
+/// From rustc's borrow-checking cases. A `push` inside the argument of another `push` of the same list (RFC 2025).
+fn f() { let mut v: List<usize> = List::empty(); v.push({ v.push(2); 3 }) }
