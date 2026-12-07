@@ -1074,8 +1074,9 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
 - [x] **`&&i32` doesn't parse as a type**: it's "expected one of `i32`, … found `&&`", the `&&` token. Split it in a type, as `<<` is
   two `<`. `& &i32` works.
   Done (2026-12-07): a type starting with `&&` is a reference to a reference. Test: `parse/reference_to_a_reference_type`.
-- [ ] **A `&&[T]` isn't indexed through both references** (`s[0]` is "cannot index `&&[i32]`"; `(*s)[0]` works), and the bounds
+- [x] **A `&&[T]` isn't indexed through both references** (`s[0]` is "cannot index `&&[i32]`"; `(*s)[0]` works), and the bounds
   error then names `*s.len` and suggests `*s.get(0)`, both missing the brackets: `(*s).len`, `(*s).get(0)`.
+  Done (2026-12-07): indexing reads through references to references, as fields do; what's put before a `.` in a message or fix is in brackets unless it's read from as it is (`Ast::receiver_text`). Test: `indexing/through_two_references`.
 
 - [x] **A reference a closure captured stays lent to the end of its scope.** `let raw = &frame.shadows.sun_raw` then `self.across.fill(gpu, &mut frame.shadows.sun_blurred, (p) => … raw …)`,
   then `self.down.fill(gpu, &mut frame.shadows.sun_raw, …)` is an error ("cannot borrow `frame.shadows.sun_raw` as mutable because it is also borrowed as immutable … this

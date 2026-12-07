@@ -60,7 +60,7 @@ impl Prover<'_> {
 
     /// `object[index]` not known to be inside it.
     fn out_of_bounds(&mut self, id: Id<Expr>, object: Id<Expr>, index: Id<Expr>, get: bool) {
-        let object_text = self.ast.exprs.span(object).get_text();
+        let object_text = self.ast.receiver_text(object);
         let index_text = self.ast.exprs.span(index).get_text();
         let len_text = format!("{object_text}.{}", som_lang::LEN);
         let known = self.known_about(object, index, &index_text, &len_text);

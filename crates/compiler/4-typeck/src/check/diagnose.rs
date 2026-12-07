@@ -519,7 +519,7 @@ impl Checker<'_> {
     pub(super) fn get_suggestion(&self, object: Id<Expr>, index: Id<Expr>) -> String {
         format!(
             "{}.get({})",
-            self.span(object).get_text(),
+            self.ast.receiver_text(object),
             self.span(index).get_text()
         )
     }

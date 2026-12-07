@@ -3,6 +3,25 @@
 use crate::*;
 
 impl Ast {
+    /// `expr` as written, to have `.member` put after it: in brackets unless it's read from
+    /// as it is, so `(*s)[0]`'s object is `(*s)`, not `*s`, which `*s.len` would misread.
+    pub fn receiver_text(&self, expr: Id<Expr>) -> String {
+        let text = self.exprs.span(expr).get_text();
+        match self.exprs[expr] {
+            Expr::Var(_)
+            | Expr::Field { .. }
+            | Expr::Index { .. }
+            | Expr::Call { .. }
+            | Expr::MethodCall { .. }
+            | Expr::Int(_)
+            | Expr::Float(_)
+            | Expr::Bool(_)
+            | Expr::Str(_)
+            | Expr::Array(_) => text.to_string(),
+            _ => format!("({text})"),
+        }
+    }
+
     /// A type annotation as it would be written in som.
     pub fn type_text(&self, id: Id<TypeExpr>) -> String {
         match &self.types[id] {
