@@ -27,14 +27,28 @@ mod fn sun_view(low: Vec3, high: Vec3, towards: Vec3) -> (Mat4, f32) {
     (projection * view, radius * 2.0 / SHADOW_SIZE as f32)
 }
 
-/// Draws the model from the sun, for the shadow it casts.
+/// Draws the model from the sun, for the shadow it casts, again only when the map has what it was drawn with different: the sun's view, the model, or
+/// the map itself (another size). A map that isn't drawn keeps what it holds.
 mod struct ShadowMap {
     material: wgpu::Material<scene::Silhouette, Shadow>,
     time: wgpu::Span,
+    drawn: bool,
+    drawn_view: Mat4,
+    drawn_size: i32,
+    seen: Fingerprint,
 }
 
 impl ShadowMap {
-    mod fn new(gpu: &wgpu::Gpu) -> ShadowMap = ShadowMap { material: wgpu::Material::depth(from_the_sun), time: wgpu::Span::new(gpu) };
+    mod fn new(gpu: &wgpu::Gpu) -> ShadowMap {
+        ShadowMap {
+            material: wgpu::Material::depth(from_the_sun),
+            time: wgpu::Span::new(gpu),
+            drawn: false,
+            drawn_view: Mat4::identity(),
+            drawn_size: 0,
+            seen: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
+        }
+    }
 }
 
 impl pipeline::Pass<Frame> for ShadowMap {
@@ -43,9 +57,15 @@ impl pipeline::Pass<Frame> for ShadowMap {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)
         let view = frame.sun_view
+        let now = Fingerprint::of(model)
+        if self.drawn && self.drawn_view == view && self.drawn_size == frame.shadows.width && self.seen.is(&now) { return }
         self.time.begin(gpu)
         self.material.draw_depth(gpu, &frame.shadows, 0, &model.depth, Shadow { view })
         self.time.end(gpu)
+        self.drawn = true
+        self.drawn_view = view
+        self.drawn_size = frame.shadows.width
+        self.seen = now
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.time.ms(gpu)
 }
