@@ -1,12 +1,13 @@
 // The slot that smooths the picture's edges: `frame.finished`, what's shown, made of `frame.picture`. Temporal antialiasing, which
-// looks through somewhere else in each pixel from frame to frame while the camera is still and blends each frame with the one
+// looks through somewhere else in each pixel from frame to frame, moving or not, and blends each frame with the one
 // before's, from where each surface was; or nothing, the picture as it is. A G-buffer has a sample to a pixel, so what is lit from
 // it (the deferred direct light, the occlusion and the indirect light) has nothing of its own to smooth edges with.
 
 /// How much of this frame's picture there is in what temporal antialiasing makes of it, where the camera is still (the picture
-/// then is looked through somewhere else in each pixel, so the average of many is the edge smoothed) and where it has moved.
+/// is looked through somewhere else in each pixel, so the average of many is the edge smoothed) and where it has moved (less: the history is
+/// from where the surface was, bilinearly, which blurs it, and the jitter of each frame is what has to be averaged out over fewer).
 @const BLEND_STILL: f32 = 0.1
-@const BLEND_MOVING: f32 = 0.3
+@const BLEND_MOVING: f32 = 0.15
 
 /// Where, in pixels from -0.5 to 0.5 right and down, frame `counter` looks through each pixel: a different place each time, spread
 /// evenly (Halton), 16 of them over and then round again.
@@ -37,7 +38,7 @@ impl pipeline::Pass<Frame> for NoAntialias {
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
 }
 
-/// Each frame blended with the one before's, a surface from where it was (`post::antialiased`), and, with the camera still, looking
+/// Each frame blended with the one before's, a surface from where it was (`post::antialiased`, with the jitter taken in), and looking
 /// through a different place in each pixel each frame (`Frame::jitter`), so the edges come to be smooth.
 mod struct TemporalAntialias {
     history: gpu::History<Vec4>,
@@ -64,12 +65,13 @@ impl pipeline::Pass<Frame> for TemporalAntialias {
         let blend = if history_gone { 1.0 } else if frame.still { BLEND_STILL } else { BLEND_MOVING }
         let camera = frame.camera
         let last_camera = frame.last_camera
+        let jitter = frame.jitter
         {
             let picture = &frame.picture
             let before = &self.history.before
             let last = &frame.previous
             let surfaces = &frame.surfaces
-            self.smooth.fill(gpu, &mut self.history.now, (p) => post::antialiased(&*picture, &*before, &*last, last_camera, camera, surfaces.get(p), p, blend))
+            self.smooth.fill(gpu, &mut self.history.now, (p) => post::antialiased(&*picture, &*before, &*last, last_camera, camera, surfaces.get(p), p, jitter, blend))
         }
         self.history.end(frame.counter)
         {

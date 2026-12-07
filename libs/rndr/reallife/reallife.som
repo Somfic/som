@@ -685,7 +685,7 @@ impl pipeline::Pass<Frame> for Antialias {
             let history = &frame.picture
             let last = &frame.last_surfaces
             let surfaces = &frame.surfaces
-            self.kernel.fill(gpu, &mut frame.smoothed, (p) => post::antialiased(&*raw, &*history, &*last, from, camera, surfaces.get(p), p, BLEND))
+            self.kernel.fill(gpu, &mut frame.smoothed, (p) => post::antialiased(&*raw, &*history, &*last, from, camera, surfaces.get(p), p, vec2(0.0, 0.0), BLEND))
         }
         mem::swap(&mut frame.picture, &mut frame.smoothed)
     }

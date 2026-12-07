@@ -54,7 +54,7 @@ pub fn shadow_filter(shadows: Shadows) -> i32 {
 @Eq
 pub enum DirectLighting { Deferred = 0, Forward = 1 }
 
-/// Each frame blended with the one before's, looking through somewhere else in each pixel while the camera is still
+/// Each frame blended with the one before's, looking through somewhere else in each pixel, moving or not
 /// (`antialias.som`); the edges found in the picture and blurred along (FXAA), which needs no frame before, so it works while the camera moves;
 /// or the picture as it is.
 @Eq

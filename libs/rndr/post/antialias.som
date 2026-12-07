@@ -26,7 +26,7 @@ fn unsqueezed(t: Vec3) -> Vec3 = t / (1.0 - brightness(t)).max(0.0001);
 /// that what has since changed, a surface that has come out from behind another, isn't blended
 /// in as a ghost. Colours are blended squeezed (`squeezed`), then given back. A `blend` of 1 is
 /// the picture as it is.
-pub fn antialiased(current: &gpu::Image<Vec4>, history: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>, from: gpu::Camera, camera: gpu::Camera, here: gbuffer::Surface, p: Vec2i, blend: f32) -> Vec4 {
+pub fn antialiased(current: &gpu::Image<Vec4>, history: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>, from: gpu::Camera, camera: gpu::Camera, here: gbuffer::Surface, p: Vec2i, jitter: Vec2, blend: f32) -> Vec4 {
     let own = current.get(p)
     if blend >= 1.0 { return own }
     let now = squeezed(own.xyz)
@@ -47,7 +47,7 @@ pub fn antialiased(current: &gpu::Image<Vec4>, history: &gpu::Image<Vec4>, last:
             weight = 1.0
         }
     } else {
-        let there = gpu::Reprojection::of(last, from, camera, &here, p)
+        let there = gpu::Reprojection::of_shifted(last, from, camera, &here, p, jitter)
         for i in 0..4 {
             let w = there.weights[i]
             if w > 0.0 {

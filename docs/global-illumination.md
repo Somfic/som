@@ -177,8 +177,8 @@ spheres, so what the light is made of can be seen.
   rays, a hybrid that takes GTAO's detail and the rays' reach. With occlusion measured, the shaded parts are darker than the
   path tracer's, since occlusion removes sky light and nothing puts the bounced sun back: what probes are for.
 - Antialiasing as a slot (`libs/rndr/realtime/antialias.som`): **temporal** (the default) blends each frame with the one before's from where each
-  surface was (`post::antialiased`, over `gpu::Reprojection`), and while the camera is still looks through a different place in each
-  pixel each frame (16 Halton points, `Random::halton` in std now), so the edges of a still picture come to be smooth; **none** is the
+  surface was (`post::antialiased`, over `gpu::Reprojection`), and looks through a different place in each
+  pixel each frame, moving or not (16 Halton points, `Random::halton` in std now; the history is looked up with the jitter taken in), so the edges come to be smooth; **none** is the
   picture as it is. It is what the G-buffer's one sample a pixel needs once direct light is deferred. 0.7 ms on Sponza at 1280 by 720.
   Seen: the sun's shadow edge on the floor stair-steps with none and is smooth with temporal; a turning camera shows no ghosts.
 - Direct light as a slot of its own (`libs/rndr/realtime/direct.som`): **deferred** (the default)

@@ -999,12 +999,12 @@ the model changes. What's left:
 still, the frame looks through a different place in each pixel (16 Halton points, `Random::halton`), so a still picture's edges
 come to be smooth, as the path tracer's sums do. What's left:
 
-- A moving camera isn't jittered (so the frame before and this one are on the same grid, and the reprojection has nothing to
-  correct for): its edges are smoothed by the blend and the neighbourhood clamp alone, not supersampled, and shimmer a little on
-  thin things. Reprojecting with the last frame's jitter would let it jitter always.
+- Jittered always (2026-12-07): the history is looked up with the frame's jitter taken in (`Reprojection::of_shifted`), so a moving camera
+  is supersampled too, at a blend of 0.15. The occlusion, screen probe and bounce accumulators still look their histories up without it
+  (an error of up to half a pixel in what they blur anyway).
 - The history is clamped to the 3 by 3 round the pixel in this frame's picture, so something thin that falls between pixels
   one frame can flicker; no motion vectors, so what moves on its own (nothing does, yet) would ghost.
-- The blend is a fixed 0.1 still and 0.3 moving; a surface that changes brightness (the time of day) takes about ten frames to
+- The blend is a fixed 0.1 still and 0.15 moving; a surface that changes brightness (the time of day) takes about ten frames to
   settle.
 
 ### Cutting the GPU's memory (2026-12-06)
@@ -1064,7 +1064,7 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
 
 Found reading `libs/rndr` (the realtime part most). Numbers are not measured: they come from reading the code.
 
-- [ ] **1. Temporal antialiasing does nothing while the camera moves.** `Prepare` jitters only when `still && Temporal`
+- [x] **1. Temporal antialiasing does nothing while the camera moves.** `Prepare` jitters only when `still && Temporal`
   (`realtime.som`), so a moving camera has one unjittered sample a pixel in the G-buffer, which the deferred lighting reads:
   edges are aliased. The blend only steadies the history. Jitter always and have `gpu::Reprojection` take the jitter
   difference off; or fall back to FXAA while moving.

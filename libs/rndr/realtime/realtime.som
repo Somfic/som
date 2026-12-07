@@ -342,11 +342,11 @@ impl pipeline::Pass<Frame> for Prepare {
         gpu.fit_points(&mut frame.specular)
         gpu.fit_points(&mut frame.direct)
         gpu.fit_points(&mut frame.finished)
-        // The camera that hasn't moved looks through somewhere else in each pixel if it's asked to smooth by it.
+        // Every frame looks through somewhere else in each pixel if it's asked to smooth by it, moving or not (`post::antialiased` looks the history up with the jitter taken in).
         frame.still = frame.camera.same_view(&frame.seen)
         frame.last_camera = frame.seen
         frame.seen = frame.camera
-        frame.jitter = if frame.still && frame.settings.anti_aliasing == AntiAliasing::Temporal { jitter_of(frame.counter) } else { vec2(0.0, 0.0) }
+        frame.jitter = if frame.settings.anti_aliasing == AntiAliasing::Temporal { jitter_of(frame.counter) } else { vec2(0.0, 0.0) }
         gpu.fit_points(&mut frame.picture)
         if frame.lights.len > MOST_LIGHTS { @fail("too many lights") }
         let count = frame.lights.len
