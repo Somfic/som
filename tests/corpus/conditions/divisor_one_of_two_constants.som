@@ -1,0 +1,12 @@
+// expect: exit 7
+
+/// A value that's one of two numbers, neither 0, isn't 0: an `if … else` is as far as its
+/// branches go.
+fn per(taps: u32, i: u32) -> u32 {
+    let fewer = if i >= 2 { 2 } else { 1 }
+    taps / fewer
+}
+
+fn main() -> i32 {
+    (per(9, 3) + per(3, 0)) as i32
+}

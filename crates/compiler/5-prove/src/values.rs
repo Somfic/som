@@ -509,6 +509,33 @@ impl Prover<'_> {
                 };
                 arithmetic_range(op, a, b).unwrap_or(self.int_limits(expr)?)
             }
+            // `if i >= 2 { 2 } else { 1 }`: from the least either branch can be to the most,
+            // each from what's known where it runs.
+            Expr::Conditional {
+                condition,
+                then,
+                otherwise,
+            } => {
+                let mut ends: Option<(i128, i128)> = None;
+                for (branch, truth) in [(then, true), (otherwise, false)] {
+                    let mark = self.facts.mark();
+                    let cond = self.cond(condition, truth, &as_is);
+                    self.facts.assume(&cond);
+                    let range = self.range_of(branch);
+                    self.facts.forget_since(mark);
+                    let (least, most) = range?;
+                    ends = Some(match ends {
+                        Some((l, m)) => (l.min(least), m.max(most)),
+                        None => (least, most),
+                    });
+                }
+                ends?
+            }
+            // `{ 2 }`, a branch's block of only a value.
+            Expr::Block {
+                ref stmts,
+                value: Some(value),
+            } if stmts.is_empty() => self.range_of(value)?,
             // `(h % 4) as usize`: the same number, where every value it can be fits.
             Expr::Cast { value, .. } if self.is_integer(value) => {
                 let (min, max) = self.int_limits(expr)?;

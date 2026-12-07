@@ -1070,8 +1070,9 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
   closure captures it, lent while the closure is held"), though `fill` takes the closure by value and doesn't keep it. The way out is a `{ }` block round each `let` and call
   (as `indirect/occlusion.som` has them). The borrow should end at the last use of `raw`, or when the call that was given the closure returns; or the error should say "put the
   `let` and the call in a block".
-- [ ] **The prover doesn't carry what an `if` gives.** `let fewer = if i >= 2 { 2 } else { 1 }` then `cascades.taps / fewer` is "not known not to be 0" (so is `1 + i / 2`), where
+- [x] **The prover doesn't carry what an `if` gives.** `let fewer = if i >= 2 { 2 } else { 1 }` then `cascades.taps / fewer` is "not known not to be 0" (so is `1 + i / 2`), where
   a literal divisor is fine; the way round is to divide by the literal in each branch. A value that is one of two nonzero constants is nonzero. (Like `.max(1)`, below.)
+  Done (2026-12-07): `range_of` an `if … else` is from the least either branch can be to the most, each from what's known where it runs. `1 + i / 2` of a `u32` already proves. Test: `conditions/divisor_one_of_two_constants`.
 - [ ] **"a shader can't capture `held`, a `SoftHeld`, which doesn't copy" when it does.** `SoftHeld` had `impl Copy`; what `held` was, was `&self.held`, a reference, and the error
   was the same for `&*held`. It should say the captured thing is a reference and suggest `let held = self.held` (a copy of a `Copy` struct, captured by value, passed as `&held`).
 - [ ] **A text's value can't hold a text or braces, and says so in seven errors.** `println("{a}: {if x { string::from("cached") } else { "{y} ms" }}")` gives "a `{` in text starts
