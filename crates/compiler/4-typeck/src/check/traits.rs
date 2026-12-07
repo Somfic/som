@@ -906,6 +906,32 @@ impl Checker<'_> {
     /// bool>`, with the trait's defaults for what it leaves out.
     pub(super) fn lower_bound_args(&mut self) {
         let names = self.names;
+        // In a trait's own methods, `Self` is bound by the trait with the trait's own parameters:
+        // `self.name()` in a default of `trait Named<F>` is `Named<F>`'s, not some other `Named`'s, so
+        // what `F` is there isn't left to be worked out. Each method has a `Self` and the trait's
+        // parameters of its own, first among its type parameters.
+        let from = self.from.unit;
+        let own: Vec<_> = (self.ast.traits.iter())
+            .filter(|(id, _)| id.unit() >= from)
+            .map(|(id, t)| (id, t.methods.clone()))
+            .collect();
+        for (t, methods) in own {
+            let count = self.ast.traits[t].generics.len();
+            if count == 0 {
+                continue;
+            }
+            for m in methods {
+                let params = names.type_params(m);
+                let Some((&this, rest)) = params.split_first() else {
+                    continue;
+                };
+                if rest.len() < count {
+                    continue;
+                }
+                let args = rest[..count].iter().map(|&g| self.u.intern(Ty::Param(g))).collect();
+                self.bound_args.insert((this, names.trait_def(t)), args);
+            }
+        }
         for (param, trait_) in names.bounds_given() {
             let DefKind::Trait(t) = names.def(trait_).kind else {
                 continue;

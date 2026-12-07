@@ -1,0 +1,33 @@
+// expect: exit 0
+
+/// A default method of a trait with a parameter, calling another method of the trait: it is
+/// `Named<F>`'s `name`, for the `F` the implementation has, whether the value is held as an
+/// `any` or known as a type.
+trait Named<F> {
+    pub fn name(&self) -> string
+    pub fn id(&self) -> string = self.name()
+}
+struct A {}
+impl Named<i32> for A {
+    fn name(&self) -> string = "a"
+}
+struct B {}
+impl Named<i32> for B {
+    fn name(&self) -> string = "b"
+    fn id(&self) -> string = "own"
+}
+
+fn known<T: Named<i32>>(t: &T) -> string = t.id();
+
+fn main() -> i32 {
+    if known(&A {}) != "a" { return 1; }
+    if known(&B {}) != "own" { return 2; }
+    let mut list: List<any Named<i32>> = List::empty()
+    list.push(A {})
+    list.push(B {})
+    let first = list.get(0) else return 3
+    let second = list.get(1) else return 4
+    if first.id() != "a" { return 5; }
+    if second.id() != "own" { return 6; }
+    0
+}

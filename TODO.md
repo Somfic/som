@@ -4,6 +4,7 @@ Found by writing programs blind (only `som --help` and compiler output), 2026-11
 
 ## Compile-time evaluation
 
+- [x] **A default method of a generic trait calling another method of the trait panicked lowering.** `trait Named<F> { pub fn name(&self) -> string; pub fn id(&self) -> string = self.name() }` with `impl Named<i32> for A`: "no implementation of trait method `name` for <A, {unknown}>" at `6-lower/src/instances.rs`, whether the value was an `any Named<i32>` or a `T: Named<i32>`. A trait without parameters was fine. Inside a trait's methods `Self` has the trait as a bound (`bodies.rs`) but nothing said with what arguments, so `settle_trait_args` left the call's `F` undecided; `lower_bound_args` now records `Self: Named<F>` with the method's own copies of the trait's parameters. Test: `any_traits/default_method_of_a_generic_trait_calls_the_trait` (2026-12-07).
 - [ ] Loading a model while compiling, `@obj::Model::read("sponza.obj")` (2026-12-04, from
   `example/sponza`): today it can't be. A result can't hold a `List` (`ConstHoldsMemory`): bake
   lists into the program as static arrays. The interpreter would take minutes over a 30 MB file
