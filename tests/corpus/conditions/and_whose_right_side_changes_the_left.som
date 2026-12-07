@@ -1,0 +1,15 @@
+// expect: error MaybeOutOfBounds
+
+/// `i < a.len && bump(&mut i)`: the right side changes `i`, so what the left said of it says
+/// nothing in the body.
+fn bump(x: &mut usize) -> bool {
+    *x += 1
+    true
+}
+
+fn f(a: &[i32], mut i: usize) -> i32 {
+    if i < a.len && bump(&mut i) { return a[i] }
+    0
+}
+
+fn main() -> i32 = 0

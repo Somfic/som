@@ -142,7 +142,7 @@ impl Place {
     }
 
     /// Whether this is `other`, or inside it: `xs.len` is inside `xs`.
-    fn within(&self, other: &Place) -> bool {
+    pub(crate) fn within(&self, other: &Place) -> bool {
         match (self, other) {
             (
                 Place::Path { root, path },

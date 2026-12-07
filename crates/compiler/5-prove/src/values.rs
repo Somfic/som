@@ -47,7 +47,16 @@ impl Prover<'_> {
     ) -> Cond<Place> {
         let compare = match op {
             BinOp::And | BinOp::Or => {
-                let both = vec![self.cond(lhs, truth, subst), self.cond(rhs, truth, subst)];
+                // `i < a.len && bump(&mut i)`: what the left said of `i` is gone by the end.
+                let changed = self.changes_of(rhs);
+                let left = self.cond(lhs, truth, subst);
+                let left = match changed.is_empty() {
+                    true => left,
+                    false => left.without(&|p: &Place| {
+                        changed.iter().any(|c| p.within(c) || c.within(p))
+                    }),
+                };
+                let both = vec![left, self.cond(rhs, truth, subst)];
                 // `a and b` being false is `!a or !b`.
                 return match (op == BinOp::And) == truth {
                     true => Cond::All(both),

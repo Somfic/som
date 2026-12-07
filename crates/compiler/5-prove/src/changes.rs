@@ -497,6 +497,13 @@ impl Prover<'_> {
     }
 
     /// The places `expr`, or anything inside it, may change.
+    pub(crate) fn changes_of(&self, expr: Id<Expr>) -> Vec<Place> {
+        let mut changed = Vec::new();
+        self.changes_in(expr, &mut changed);
+        changed
+    }
+
+    /// The places `expr`, or anything inside it, may change.
     fn changes_in(&self, expr: Id<Expr>, changed: &mut Vec<Place>) {
         self.changes_here(expr, changed);
         self.elements_changed(expr, changed);

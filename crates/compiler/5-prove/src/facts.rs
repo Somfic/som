@@ -187,6 +187,19 @@ impl<P: Clone + PartialEq> Cond<P> {
         }
     }
 
+    /// It, with each part about a place `stale` says has changed since not followed: what
+    /// `i < n` said before `i` changed says nothing now.
+    pub fn without(self, stale: &impl Fn(&P) -> bool) -> Cond<P> {
+        let about = |t: &Term<P>| matches!(t, Term::Place(p) if stale(p));
+        match self {
+            Cond::All(all) => Cond::All(all.into_iter().map(|c| c.without(stale)).collect()),
+            Cond::Any(any) => Cond::Any(any.into_iter().map(|c| c.without(stale)).collect()),
+            Cond::Le(a, b, _) | Cond::Ne(a, b, _) if about(&a) || about(&b) => Cond::Unknown,
+            Cond::Is(p, _) if stale(&p) => Cond::Unknown,
+            cond => cond,
+        }
+    }
+
     pub fn always() -> Cond<P> {
         Cond::All(Vec::new())
     }
