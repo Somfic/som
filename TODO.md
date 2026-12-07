@@ -1063,6 +1063,33 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
   pixels could be told by the depth alone (still 1) instead of `part == 0`, so they needn't be zeroed. A clear stays where
   something reads pixels nothing drew (the sky, a count like the overdraw view's).
 
+## Prover stress test (2026-12-07, by a subagent)
+
+77 programs in the scratchpad's `prover/` (not kept in the repo): 61 as expected.
+
+Unsound (accepted, but not safe):
+- [ ] **`i + 1 < a.len` is taken to mean `i < a.len`, though `i + 1` can wrap.** `if i + 1 < a.len { return a[i] }` with `i ==
+  usize::MAX` reads before the slice; so does `if start + 4 <= a.len { a[start + 3] }`. Sound only where `i <= len` is known (as
+  in `while i + 4 <= len` from 0): otherwise the sum needs a no-wrap fact.
+- [ ] **A `&mut` call on the right of `&&` doesn't forget what's known.** `if i < a.len && bump(&mut i) { return a[i] }` is
+  accepted; nested as two `if`s it's rejected.
+- [ ] **A field written from outside its impl isn't checked against the struct's `@contract`.** `c.at = 9` in `main`, with
+  `@contract .at < 4`, then `c.get()` reads `[1,2,3,4][.at]` out of bounds. `fn set(c: &mut C) { c.at = 9 }` is caught.
+
+False errors (safe, but rejected):
+- [ ] `a[q % a.len]` after `if a.len == 0 { return }`: proven through a `let`, not written inline; nor `(q + 1) % a.len`.
+- [ ] `a[i - j]` under `i < a.len && j <= i`: `i - j <= i` isn't known.
+- [ ] `a[hi / 2]` under `0 < hi <= a.len`, and `(lo + hi) / 2`, `lo + (hi - lo) / 2` under `lo < hi <= a.len`; and `hi <= a.len`
+  is lost through a loop doing `hi = mid`.
+- [ ] `t[h >> 28]` of a `u32` `h` into `[i32; 16]`: a right shift carries no range (`h & 15` does).
+- [ ] `push` a constant number of times in a `for i in 0..2` doesn't give a known length.
+- [ ] A `match` whose arms are each a constant below 3 doesn't prove `@contract result < 3` (as an `if` it does).
+- [ ] `(h % size as u64) as usize < size`: a widening cast of the divisor, then the result cast back, loses the bound.
+- [ ] `@require a + b <= 10`, a sum of two parameters, "can't be checked"; it blocks `@require start + count <= a.len`.
+- [ ] A local list's known length is lost when it's moved into a struct literal: `C { items, at: 0 }` doesn't prove
+  `@contract .at < .items.len`; `C { items: [1], at: 0 }` does.
+(Already listed above: `1 << k` as a divisor, `i + k` in a `@for` copy, `2 * i + 1 < len` from `i < len / 2`.)
+
 ## Found adding the soft cascaded sun shadows (2026-12-07)
 
 - [ ] **A call's result is taken to hold every argument's loans.** `fn pick(a: &i32, b: &mut List<i32>) -> &i32 { a }` then
