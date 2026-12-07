@@ -516,15 +516,15 @@ pub struct Frame {
 /// for, and there is a frame before (paths that have just started have none).
 fn smoothing(frame: &Frame) -> bool = frame.antialias && frame.moved && frame.accumulated > 1;
 
-/// Sizes the images to the window (to its points, for the paths, which cost more), starts the paths
+/// Sizes the images to the window (to its pixels), starts the paths
 /// again where something has changed them, and picks where in each pixel the picture looks.
 struct Prepare {}
 
 impl pipeline::Pass<Frame> for Prepare {
     fn name(&self) -> string = string::from("prepare")
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        // A pixel for each point, whatever the real-time renderer last made its pictures at.
-        gpu.render_scale = 1.0
+        // A pixel for each of the window's, as the real-time renderer's "Full" is, whatever it last made its pictures at.
+        gpu.render_scale = gpu.scale
         // When a new size loses the sums, the paths start again.
         // This frame's pictures are the ones from two frames before, drawn over; what was
         // drawn is what `Reproject` takes from.
