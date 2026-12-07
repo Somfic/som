@@ -18,6 +18,8 @@ mod fn shadow_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     stage.add(shadows::LocalShadows::new(gpu))
     gpu.set_owner(string::from("pass: SunRays"))
     stage.add(shadows::SunRays::new(gpu))
+    gpu.set_owner(string::from("pass: SunSoft"))
+    stage.add(shadows::SunSoft::new(gpu))
     stage
 }
 

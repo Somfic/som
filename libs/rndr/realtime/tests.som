@@ -27,10 +27,10 @@ fn rays_for_shadows_are_for_a_kernel_and_forward_lighting_uses_the_maps() {
 
 @test
 fn the_sun_in_cascades_has_a_size_and_a_filter_by_its_quality() {
-    let low = Shadows::Cascaded(Cascades { quality: Quality::Low, softness: 1.0 })
-    let high = Shadows::Cascaded(Cascades { quality: Quality::High, softness: 1.0 })
+    let low = Shadows::Cascaded(Cascades { quality: Quality::Low, softness: 1.0, denoise: true })
+    let high = Shadows::Cascaded(Cascades { quality: Quality::High, softness: 1.0, denoise: true })
     assert(cascade_size(low) * 2 == CASCADE_SIZE && cascade_size(high) == CASCADE_SIZE, "the sizes are {cascade_size(low)} and {cascade_size(high)}")
-    assert(Cascades::default().search_taps() < Cascades { quality: Quality::High, softness: 1.0 }.search_taps() && Cascades { quality: Quality::Low, softness: 1.0 }.filter_taps() < Cascades::default().filter_taps(), "the taps don't go up with the quality")
+    assert(Cascades::default().search_taps() < Cascades { quality: Quality::High, softness: 1.0, denoise: true }.search_taps() && Cascades { quality: Quality::Low, softness: 1.0, denoise: true }.filter_taps() < Cascades::default().filter_taps(), "the taps don't go up with the quality")
     assert(high.is_cascaded() && !Shadows::Map(Quality::High).is_cascaded(), "which is cascaded")
     let mut settings = GraphicsSettings::default()
     settings.shadows = high

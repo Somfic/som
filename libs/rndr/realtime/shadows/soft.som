@@ -1,0 +1,142 @@
+// The sun's soft shadow found once for each pixel in a pass of its own, and blurred where it is soft, not where each pixel looks it up by itself (`cascaded_visible` in the
+// lighting): the taps of a lookup turn by a different amount for each pixel and frame, which shows as grain a few taps can't hide, and a blur over the pixels beside it,
+// the ones of the same surface, hides it, so each pixel needs fewer. The blur reaches as far as the penumbra is wide on the screen (not at all where the shadow is sharp,
+// so that a contact shadow stays crisp), in two passes, across and down, each the same few places stretched over its radius.
+
+/// How many places each side of a pixel a blur reads, and how far it reaches at most, in pixels of the picture; and how much of a penumbra's width it reaches (the grain is a
+/// few pixels across, the penumbra many).
+@const BLUR_TAPS: i32 = 4
+@const MAX_BLUR: f32 = 6.0
+@const BLUR_SHARE: f32 = 0.5
+
+/// How far from the plane of the surface a neighbour's may be, as a share of how far it is from the eye, and how much alike the way they face must be, to be blurred with it.
+@const BLUR_PLANE: f32 = 0.01
+@const BLUR_FACING: f32 = 0.9
+
+/// What the first kernel needs besides images: handles and the cascades alone, as a kernel captures.
+pub struct SoftHeld {
+    pub map: gpu::DepthMap,
+    pub cascades: realtime::SunCascades,
+    pub step: f32,
+}
+
+impl Copy for SoftHeld {}
+
+/// `n` in 24 bits, a number: its octahedron's two coordinates, 12 bits each (`gbuffer::pack_normal` less its low 4), which a `f32` keeps exactly.
+fn pack_coarse(n: Vec3) -> f32 {
+    let word = gbuffer::pack_normal(n)
+    (((word & 65535) >> 4) | (((word >> 16) >> 4) << 12)) as f32
+}
+
+/// The normal `pack_coarse` made `packed` of.
+fn unpack_coarse(packed: f32) -> Vec3 {
+    let word = packed as u32
+    let across = ((word & 4095) << 4) | 8
+    let down = (((word >> 12) & 4095) << 4) | 8
+    gbuffer::unpack_normal(across | (down << 16))
+}
+
+/// The raw lookup for the pixel `p`: in `x` how much of the sun reaches it, in `y` how wide the penumbra is there in pixels of the picture, as far as the blur goes, and what the blur
+/// needs to know of the surface so that it doesn't read the G-buffer: in `z` how far it is from the eye (0 for the sky), in `w` which way it faces (`pack_coarse`).
+fn looked_up(g: gbuffer::Surface, eye: Vec3, forward: Vec3, height: f32, held: &SoftHeld, p: Vec2i, frame: u32) -> Vec4 {
+    if g.part == 0 { return vec4(1.0, 0.0, 0.0, 0.0) }
+    // The way it faces, turned to the eye if it is seen from behind, as the lighting has it.
+    let away = g.position - eye
+    let mut normal = g.normal().normalized
+    if normal.dot(away) > 0.0 { normal = -normal }
+    let turn = noise::per_frame(vec2(p.x as f32, p.y as f32), frame) * f32::TAU
+    let look = cascaded_look(&held.map, &held.cascades, held.step, g.position, normal, turn)
+    // How big a pixel of the picture is in the world there.
+    let ahead = away.dot(forward).max(0.0001)
+    let pixel = ahead / (gpu::Camera::FOCAL * height * 0.5)
+    vec4(look.x, (look.y / pixel * BLUR_SHARE).min(MAX_BLUR), away.length, pack_coarse(normal))
+}
+
+/// Where the surface `distance` from the eye is that the pixel `p` shows, found from the way through the pixel.
+fn placed(camera: gpu::Camera, p: Vec2i, distance: f32, width: f32, height: f32) -> Vec3 = camera.eye + camera.pixel_direction(p.x as f32, p.y as f32, width, height) * distance;
+
+/// Pixel `p` of `from` blurred along `along` (a step of one pixel across or down), by as much as its own `y` says, over the pixels beside it that are of the same surface, which what is
+/// in each (`looked_up`) says: as near the plane the pixel is in as `BLUR_PLANE`, and facing the same way.
+fn blurred(p: Vec2i, along: Vec2i, from: &gpu::Image<Vec4>, camera: gpu::Camera, width: f32, height: f32) -> Vec4 {
+    let centre = from.get(p)
+    let radius = centre.y
+    if radius < 0.5 || centre.z <= 0.0 { return centre }
+    let normal = unpack_coarse(centre.w)
+    let here = placed(camera, p, centre.z, width, height)
+    let mut total = centre.x
+    let mut weight = 1.0
+    for tap in 1..BLUR_TAPS + 1 {
+        for side in 0..2 {
+            let reach = (tap as f32 * radius / BLUR_TAPS as f32 + 0.5).floor() as i32
+            let by = if side == 0 { reach } else { -reach }
+            let q = vec2i(p.x + along.x * by, p.y + along.y * by)
+            let other = from.get(q)
+            if other.z > 0.0 {
+                let plane = (placed(camera, q, other.z, width, height) - here).dot(normal).abs()
+                if plane < BLUR_PLANE * centre.z + 0.002 && normal.dot(unpack_coarse(other.w)) > BLUR_FACING {
+                    let w = 1.0 - tap as f32 / (BLUR_TAPS as f32 + 1.0)
+                    total += w * other.x
+                    weight += w
+                }
+            }
+        }
+    }
+    vec4(total / weight, radius, centre.z, centre.w)
+}
+
+/// Makes `frame.shadows.sun_seen`: how much of the sun each pixel sees, from the cascades, when lighting is deferred and the cascades ask for it (`Cascades::denoise`): looked up with
+/// half the places a pixel looking itself up has, then blurred across and down where the penumbra is wide.
+pub struct SunSoft {
+    look: wgpu::Kernel<Vec4>,
+    across: wgpu::Kernel<Vec4>,
+    down: wgpu::Kernel<Vec4>,
+    held: SoftHeld,
+}
+
+impl SunSoft {
+    pub fn new(gpu: &mut wgpu::Gpu) -> SunSoft {
+        SunSoft {
+            look: wgpu::Kernel::empty(),
+            across: wgpu::Kernel::empty(),
+            down: wgpu::Kernel::empty(),
+            held: SoftHeld { map: gpu.depth_map(1, 1, 1), cascades: realtime::SunCascades::empty(), step: 1.0 },
+        }
+    }
+}
+
+impl pipeline::Pass<realtime::Frame> for SunSoft {
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(string::from("sun seen"), &frame.shadows.sun_seen)
+    fn name(&self) -> string = string::from("sun soft")
+    fn runs(&self, frame: &realtime::Frame) -> bool {
+        if !frame.shadows.shadowed || frame.shadows.cascades.count == 0 || frame.shadow_mode() != realtime::SHADOWS_BY_MAP { return false }
+        if frame.settings.direct_lighting != realtime::DirectLighting::Deferred { return false }
+        match frame.settings.shadows {
+            realtime::Shadows::Cascaded(cascades) => cascades.denoise && cascades.softness > 0.0,
+            _ => false,
+        }
+    }
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        let model = frame.model.at(0)
+        self.held.map = frame.shadows.cascade_map
+        self.held.cascades = frame.shadows.cascades
+        // Half the places: the blur makes up for them.
+        self.held.cascades.taps = (self.held.cascades.taps / 2).max(4)
+        self.held.cascades.search_taps = (self.held.cascades.search_taps / 2).max(4)
+        self.held.step = 1.0 / frame.shadows.cascade_map.width as f32
+        let eye = frame.camera.eye
+        let forward = frame.camera.forward
+        let counter = frame.counter
+        let height = frame.shadows.sun_seen.height as f32
+        let held = self.held
+        let camera = frame.camera
+        let width = frame.shadows.sun_seen.width as f32
+        let surfaces = &frame.gbuffer.surfaces
+        self.look.fill(gpu, &mut frame.shadows.sun_raw, (p) => looked_up(surfaces.get(p), eye, forward, height, &held, p, counter))
+        let raw = &frame.shadows.sun_raw
+        self.across.fill(gpu, &mut frame.shadows.sun_blurred, (p) => blurred(p, vec2i(1, 0), &*raw, camera, width, height))
+        let blurred_across = &frame.shadows.sun_blurred
+        self.down.fill(gpu, &mut frame.shadows.sun_seen, (p) => blurred(p, vec2i(0, 1), &*blurred_across, camera, width, height))
+        frame.shadows.sun_filtered = true
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.look.time_ms(gpu) + self.across.time_ms(gpu) + self.down.time_ms(gpu)
+}

@@ -93,6 +93,8 @@ pub enum Glass { ScreenSpace = 0, Off = 1, RayTraced(Quality) = 2 }
 pub struct Cascades {
     pub quality: Quality,
     pub softness: f32,
+    /// Whether the soft shadow is found once for each pixel in a pass of its own and blurred where it is soft (`shadows/soft.som`), which needs fewer places looked up for each pixel, and not in the lighting; with deferred lighting.
+    pub denoise: bool,
 }
 
 /// How much a technique that comes in more than one cost spends: what each means is the technique's to say.
@@ -153,7 +155,7 @@ impl GraphicsSettings {
         ambient_occlusion: AmbientOcclusion::Gtao(Gtao::default()),
         global_illumination: GlobalIllumination::LightProbes,
         reflections: Reflections::RayTraced,
-        shadows: Shadows::Cascaded(Cascades { quality: Quality::High, softness: 1.0 }),
+        shadows: Shadows::Cascaded(Cascades { quality: Quality::High, softness: 1.0, denoise: true }),
         volumetrics: Volumetrics::Froxel(Quality::Medium),
         direct_lighting: DirectLighting::Deferred,
         anti_aliasing: AntiAliasing::Temporal,
@@ -170,7 +172,7 @@ impl Gtao {
 
 impl Cascades {
     /// What the cascades start with.
-    pub fn default() -> Cascades = Cascades { quality: Quality::Medium, softness: 1.0 };
+    pub fn default() -> Cascades = Cascades { quality: Quality::Medium, softness: 1.0, denoise: true };
 
     /// How many of the map's depths are read for each pixel to find what is in the way.
     pub fn search_taps(&self) -> i32 = if self.quality == Quality::Low { 6 } else if self.quality == Quality::Medium { 10 } else { 16 };

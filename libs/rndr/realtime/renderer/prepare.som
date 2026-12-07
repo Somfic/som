@@ -24,6 +24,7 @@ impl pipeline::Pass<realtime::Frame> for Prepare {
         frame.shadows.sun = count as u32
         frame.shadows.shadowed = false
         frame.shadows.cascades.count = 0
+        frame.shadows.sun_filtered = false
         // The sun's map is as big as its shadows' quality says.
         let map_size = realtime::shadow_map_size(frame.settings.shadows)
         if frame.shadows.map.width != map_size { frame.shadows.map = gpu.depth_map(map_size, map_size, 1) }

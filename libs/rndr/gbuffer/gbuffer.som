@@ -238,7 +238,7 @@ fn unpack_glow(word: u32) -> Color<ColorSpace::Linear> {
 fn side(x: f32) -> f32 = if x >= 0.0 { 1.0 } else { -1.0 };
 
 /// `n`, a length of 1, in a word: its octahedron's two coordinates, 16 bits each.
-fn pack_normal(n: Vec3) -> u32 {
+pub fn pack_normal(n: Vec3) -> u32 {
     let sum = n.x.abs() + n.y.abs() + n.z.abs()
     let mut x = n.x / sum
     let mut y = n.y / sum
