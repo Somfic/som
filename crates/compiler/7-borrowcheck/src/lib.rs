@@ -629,20 +629,26 @@ impl<'a> FnChecker<'a> {
 
     fn release_dead(&self, state: &mut State, b: usize, s: usize) {
         let live = &self.live_after[b][s];
-        let active = state.active();
-        let rewired: HashSet<Local> = (active.iter())
-            .filter(|&&id| self.rewires[id])
-            .map(|&id| self.loans[id].place.local)
-            .collect();
-        for (local, loans) in state.holds.iter_mut().enumerate() {
-            let local = Id::new(local);
-            if !loans.is_empty()
-                && local != RETURN
-                && !live.contains(&local)
-                && !rewired.contains(&local)
-                && !loans.iter().any(|&id| self.rewires[id])
-            {
-                loans.clear();
+        // Each round may end a `&mut r` that kept `r`'s loans, freeing `r` in the next.
+        loop {
+            let rewired: HashSet<Local> = (state.active().iter())
+                .filter(|&&id| self.rewires[id])
+                .map(|&id| self.loans[id].place.local)
+                .collect();
+            let mut released = false;
+            for (local, loans) in state.holds.iter_mut().enumerate() {
+                let local = Id::new(local);
+                if !loans.is_empty()
+                    && local != RETURN
+                    && !live.contains(&local)
+                    && !rewired.contains(&local)
+                {
+                    loans.clear();
+                    released = true;
+                }
+            }
+            if !released {
+                break;
             }
         }
     }

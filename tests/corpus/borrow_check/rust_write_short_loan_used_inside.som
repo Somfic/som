@@ -1,0 +1,4 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. `*p = &y` puts `y` in `r`, but nothing reads `r` after `y` is gone.
+fn f() -> i32 { let x = 1; let mut r = &x; let mut n = 0; { let p = &mut r; let y = 2; *p = &y; n = **p } n }
