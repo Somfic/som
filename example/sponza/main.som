@@ -815,16 +815,46 @@ fn stage_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame, name: &st
     }
 }
 
+/// A card for one part of a panel: a raised background and a border of its own, and in it a group that folds, `title` and at its end `detail`
+/// (a time, a count; "" for none), whose rows' labels are as strong as what they label. Its rows are built if this says so; `card_end` ends it either
+/// way. Cards go in a column with a gap between them.
+fn card_begin(ctx: CuiCtx, title: cstr, detail: cstr, open: &mut bool) -> bool {
+    cui_push_id(ctx, title)
+    let mut card: CuiBox = zeroed()
+    card.width = grow()
+    card.pad = 6.0
+    card.radius = 8.0
+    card.border = 1.0
+    card.border_color = cui_token_color(ctx, CuiToken::Border)
+    card.bg = cui_token_color(ctx, CuiToken::SurfaceRaised)
+    cui_box_begin(ctx, &card)
+    let mut rows: CuiInspectorOpts = zeroed()
+    rows.strong_labels = true
+    cui_inspector_begin_ex(ctx, "card", &rows)
+    let mut head: CuiInspectorGroupOpts = zeroed()
+    head.detail = detail
+    cui_inspector_group_ex(ctx, title, open, &head)
+}
+
+/// Ends the card `card_begin` began.
+fn card_end(ctx: CuiCtx) {
+    cui_inspector_end(ctx)
+    cui_box_end(ctx)
+    cui_pop_id(ctx)
+}
+
 /// The inspector: what's shown and how, in groups that fold. Each row does what its key does.
 fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut reallife::Frame, controls: &mut Controls, rt: &mut realtime::Frame, shadow_image: usize, asked: &mut Asked) {
-    let mut inspector_opts: CuiInspectorOpts = zeroed()
-    inspector_opts.label_width = 120.0
-    if !cui_inspector_begin_ex(ctx, "props", &inspector_opts) { return }
     let plain: CuiPropOpts = zeroed()
+    // Each part a card of its own.
+    let mut stack: CuiBox = zeroed()
+    stack.width = grow()
+    stack.gap = 8.0
+    cui_box_begin(ctx, &stack)
 
     // Which scene: ] goes to the next. The first list picks a group, and goes to its first scene,
     // the second a scene of the group shown.
-    if cui_inspector_group(ctx, "Scene", &mut dev.scene_open) {
+    if card_begin(ctx, "Scene", "", &mut dev.scene_open) {
         let mut group_names: [cstr; 16] = zeroed()
         let mut group_first: [usize; 16] = zeroed()
         let mut groups: usize = 0
@@ -869,9 +899,10 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
             if pick < places.len { asked.scene = places[pick] }
         }
     }
+    card_end(ctx)
 
     // Where the camera is and how fast it flies: typed in, or dragged.
-    if cui_inspector_group(ctx, "Camera", &mut dev.camera_open) {
+    if card_begin(ctx, "Camera", "", &mut dev.camera_open) {
         let mut eye: [f32; 3] = [frame.camera.eye.x, frame.camera.eye.y, frame.camera.eye.z]
         let mut place: CuiPropOpts = zeroed()
         place.step = controls.speed * 0.01
@@ -887,9 +918,10 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
         fast.suffix = "/s"
         if cui_prop_float_ex(ctx, "Speed", &mut speed, &fast) { controls.speed = speed.max(0.01) }
     }
+    card_end(ctx)
 
     // What's shown, the keys 1 to 9 and 0, and the sky, whichever renderer shows it.
-    if cui_inspector_group(ctx, "View", &mut dev.view_open) {
+    if card_begin(ctx, "View", "", &mut dev.view_open) {
         let mut views: [cstr; 16] = zeroed()
         // The labels are kept in a list: a zeroed array of strings can't be assigned into, which
         // drops the zero.
@@ -946,44 +978,51 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
         clouds.tooltip = "how much the air is broken up into drifting clouds of thicker and thinner, which the real-time froxel air shows (0 is the same all through, 1 from nothing to twice as thick; the thickness on average is the same)"
         if cui_prop_float_ex(ctx, "Breakup", &mut breakup, &clouds) { controls.breakup = breakup.clamp(0.0, 1.0) }
     }
+    card_end(ctx)
 
     // The real-time renderer's graphics settings, as a game's menu has them: a technique for each part of the picture, and
     // a quality for those that have one. Then the sun's shadow map.
-    if controls.realtime() && cui_inspector_group(ctx, "Graphics", &mut dev.lighting_open) {
-        let mut s = rt.settings
-        let scale_names: [cstr; 3] = ["100%", "75%", "50%"]
-        s.render_scale = render_scale_of(choose(ctx, "Resolution", &scale_names, s.render_scale as i32))
-        rt.settings = s
+    if controls.realtime() {
+        if card_begin(ctx, "Graphics", "", &mut dev.lighting_open) {
+            let mut s = rt.settings
+            let scale_names: [cstr; 3] = ["100%", "75%", "50%"]
+            s.render_scale = render_scale_of(choose(ctx, "Resolution", &scale_names, s.render_scale as i32))
+            rt.settings = s
 
-        let mut ambient = rt.ambient
-        let mut amount: CuiPropOpts = zeroed()
-        amount.min = 0.0
-        amount.max = 1.0
-        amount.step = 0.01
-        if cui_prop_float_ex(ctx, "Ambient", &mut ambient, &amount) { rt.ambient = ambient.clamp(0.0, 1.0) }
-        cui_prop_bool_ex(ctx, "Shadow map", &mut rt.inspect.show_shadow_map, &plain)
-        cui_muted(ctx, "The techniques are picked in the Pipeline panel: Options, on a pass.".c_str)
+            let mut ambient = rt.ambient
+            let mut amount: CuiPropOpts = zeroed()
+            amount.min = 0.0
+            amount.max = 1.0
+            amount.step = 0.01
+            if cui_prop_float_ex(ctx, "Ambient", &mut ambient, &amount) { rt.ambient = ambient.clamp(0.0, 1.0) }
+            cui_prop_bool_ex(ctx, "Shadow map", &mut rt.inspect.show_shadow_map, &plain)
+            cui_muted(ctx, "The techniques are picked in the Pipeline panel: Options, on a pass.".c_str)
+        }
+        card_end(ctx)
     }
 
     // The paths: more bounces, or fewer, are another picture, so they start again.
-    if controls.mode == PATH_TRACING && cui_inspector_group(ctx, "Path tracer", &mut dev.paths_open) {
-        let mut bounces = frame.bounces
-        let mut range: CuiPropOpts = zeroed()
-        range.min = 1.0
-        range.max = reallife::MOST_BOUNCES as f32
-        range.step = 1.0
-        if cui_prop_int_ex(ctx, "Bounces", &mut bounces, &range) {
-            frame.bounces = bounces.clamp(1, reallife::MOST_BOUNCES)
-            frame.accumulated = 0
+    if controls.mode == PATH_TRACING {
+        if card_begin(ctx, "Path tracer", "", &mut dev.paths_open) {
+            let mut bounces = frame.bounces
+            let mut range: CuiPropOpts = zeroed()
+            range.min = 1.0
+            range.max = reallife::MOST_BOUNCES as f32
+            range.step = 1.0
+            if cui_prop_int_ex(ctx, "Bounces", &mut bounces, &range) {
+                frame.bounces = bounces.clamp(1, reallife::MOST_BOUNCES)
+                frame.accumulated = 0
+            }
+            let mut denoise: CuiPropOpts = zeroed()
+            denoise.tooltip = "N"
+            cui_prop_bool_ex(ctx, "Denoise", &mut frame.denoise, &denoise)
+            let mut smooth: CuiPropOpts = zeroed()
+            smooth.tooltip = "T"
+            cui_prop_bool_ex(ctx, "Anti-alias", &mut frame.antialias, &smooth)
         }
-        let mut denoise: CuiPropOpts = zeroed()
-        denoise.tooltip = "N"
-        cui_prop_bool_ex(ctx, "Denoise", &mut frame.denoise, &denoise)
-        let mut smooth: CuiPropOpts = zeroed()
-        smooth.tooltip = "T"
-        cui_prop_bool_ex(ctx, "Anti-alias", &mut frame.antialias, &smooth)
+        card_end(ctx)
     }
-    cui_inspector_end(ctx)
+    cui_box_end(ctx)
 
     if controls.mode == PATH_TRACING { cui_muted(ctx, "{frame.accumulated} frames accumulated".c_str) }
     if controls.mode == OVERDRAW || controls.mode == LAYERS { cui_muted(ctx, "fragments a pixel: blue 1, green 2, yellow 3, orange 4, red 6, white 10+".c_str) }
@@ -1089,39 +1128,42 @@ fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, frame:
     cui_box_end(ctx)
 
     cui_checkbox_ex(ctx, "Show passes that didn't run", &mut dev.show_skipped, &zeroed())
-    // Each stage a group that folds, its time at the end of its header, and in it its passes.
-    let stages_opts: CuiInspectorOpts = zeroed()
-    if cui_inspector_begin_ex(ctx, "stages", &stages_opts) {
-        for stage in rows {
-            if stage.wanted || dev.show_skipped {
-                let mut open = stage_is_open(dev, stage.stage)
-                let time = "{hundredths(stage.ms)} ms"
-                let mut head: CuiInspectorGroupOpts = zeroed()
-                head.detail = time.c_str
-                let shown = cui_inspector_group_ex(ctx, stage.name.c_str, &mut open, &head)
-                set_stage_open(dev, stage.stage, open)
-                if shown {
-                    // Which pass runs, and how much it spends: the stage's, one level in.
-                    if controls.realtime() {
-                        let mut inner: CuiBox = zeroed()
-                        inner.width = grow()
-                        inner.pad_left = 20.0
-                        cui_box_begin(ctx, &inner)
-                        stage_options(ctx, dev, rt, &stage.name)
-                        cui_box_end(ctx)
-                    }
-                    for row in &stage.rows {
-                        if row.ran || dev.show_skipped {
-                            cui_push_id_int(ctx, row.place.pass as i32)
-                            pass_line(ctx, row, most, controls.realtime(), dev, viewer)
-                            cui_pop_id(ctx)
-                        }
+    // Each stage a card of its own, with a background and a border, and in it a group that folds, its time at the end of its header; in the
+    // group its settings, and under them its passes.
+    let mut stack: CuiBox = zeroed()
+    stack.width = grow()
+    stack.gap = 8.0
+    cui_box_begin(ctx, &stack)
+    for stage in rows {
+        if stage.wanted || dev.show_skipped {
+            cui_push_id_int(ctx, stage.stage as i32)
+            let mut open = stage_is_open(dev, stage.stage)
+            let time = "{hundredths(stage.ms)} ms"
+            let shown = card_begin(ctx, stage.name.c_str, time.c_str, &mut open)
+            set_stage_open(dev, stage.stage, open)
+            if shown {
+                // Which pass runs, and how much it spends: the stage's, starting where its name does.
+                if controls.realtime() {
+                    let mut inner: CuiBox = zeroed()
+                    inner.width = grow()
+                    inner.pad_left = 20.0
+                    cui_box_begin(ctx, &inner)
+                    stage_options(ctx, dev, rt, &stage.name)
+                    cui_box_end(ctx)
+                }
+                for row in &stage.rows {
+                    if row.ran || dev.show_skipped {
+                        cui_push_id_int(ctx, row.place.pass as i32)
+                        pass_line(ctx, row, most, controls.realtime(), dev, viewer)
+                        cui_pop_id(ctx)
                     }
                 }
             }
+            card_end(ctx)
+            cui_pop_id(ctx)
         }
-        cui_inspector_end(ctx)
     }
+    cui_box_end(ctx)
     let mut total_line: CuiBox = zeroed()
     total_line.dir = CuiDir::Row
     total_line.width = grow()

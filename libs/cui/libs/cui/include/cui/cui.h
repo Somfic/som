@@ -3698,6 +3698,7 @@ typedef struct cui_inspector_opts {
     int _;
     cui_size width;            /* default fill */
     float label_width;         /* initial label column in points, default 38% of the width */
+    bool strong_labels;        /* labels in the medium font and the text colour, as strong as what they label, not quiet */
 } cui_inspector_opts;
 CUI_API bool cui_inspector_begin_ex(cui_ctx *ui, const char *id, const cui_inspector_opts *opts);
 CUI_API void cui_inspector_end(cui_ctx *ui);

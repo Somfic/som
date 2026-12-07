@@ -176,6 +176,11 @@ impl Window {
     /// Opens a window `width` by `height` (in points: more pixels on a high density screen),
     /// called `title`, which can be resized.
     pub fn open(title: cstr, width: u32, height: u32) -> Window {
+        // On a Wayland desktop SDL picks X11 first, through XWayland, which has no fractional scale: the window is drawn at one pixel
+        // to a point and stretched by the compositor, so everything is soft. Wayland first, then, and X11 where there is none.
+        @if LINUX {
+            sdl_set_hint("SDL_VIDEO_DRIVER", "wayland,x11");
+        }
         sdl_init(SDL_INIT_VIDEO);
         let mut flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
         @if MACOS {

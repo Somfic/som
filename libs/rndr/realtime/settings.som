@@ -60,8 +60,8 @@ pub enum DirectLighting { Deferred = 0, Forward = 1 }
 @Eq
 pub enum AntiAliasing { Temporal = 0, Off = 1, Fxaa = 2 }
 
-/// How much of the window's size the picture is made at, each way: all of it, three quarters or half (a quarter of the pixels, and the work), stretched to the
-/// window by `Display`, smoothly.
+/// How much of the window's size the picture is made at, each way: all of it, a pixel for each of the window's, three quarters or half (a quarter of the pixels,
+/// and the work), stretched to the window by `Display`, smoothly.
 @Eq
 pub enum RenderScale { Full = 0, ThreeQuarters = 1, Half = 2 }
 

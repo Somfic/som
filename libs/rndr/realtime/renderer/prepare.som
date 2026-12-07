@@ -1,4 +1,4 @@
-/// Sizes what's the window's size to it, a pixel for each point (a quarter of a high density screen's pixels; `Display` stretches the picture over them), takes the lights to the GPU, and finds the sun.
+/// Sizes what's the window's size to it, a pixel for each of the window's own (less, with a smaller `RenderScale`, which `Display` stretches the picture over), takes the lights to the GPU, and finds the sun.
 mod struct Prepare {}
 
 impl pipeline::Pass<realtime::Frame> for Prepare {
@@ -7,8 +7,9 @@ impl pipeline::Pass<realtime::Frame> for Prepare {
         frame.counter += 1
         // The pass that puts the air over the picture says so, if it does.
         frame.output.air = false
-        // Every image the passes fit to the window is that much of it from here on.
-        gpu.render_scale = frame.settings.render_scale.share()
+        // Every image the passes fit to the window is that much of it from here on: of its pixels, not its points, which on a screen with more
+        // pixels to a point (`gpu.scale`) are fewer, and stretched.
+        gpu.render_scale = frame.settings.render_scale.share() * gpu.scale
         frame.gbuffer.begin(gpu)
         frame.shadows.fit(gpu)
         frame.indirect.fit(gpu)

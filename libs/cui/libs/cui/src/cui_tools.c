@@ -19,6 +19,7 @@ typedef struct cui__insp_build {
     cui__insp_state *st;
     float label_w, width, height;
     bool stacked;            /* too narrow for two columns: labels sit above their editors */
+    bool strong_labels;      /* labels in the medium font and the text colour, not the quiet one */
     bool group_open;         /* a group body is open and must be closed */
     bool group_disabled;     /* it pushed a disabled scope (animating closed) */
     int groups;
@@ -69,6 +70,7 @@ bool cui_inspector_begin_ex(cui_ctx *ui, const char *id_str, const cui_inspector
         if (rr.active) st->ratio = lw / w;   /* a narrow moment does not change the share */
     }
     b->stacked = w > 0 && w < CUI__INSP_STACK;
+    b->strong_labels = o->strong_labels;
     if (rr.hovered || rr.active) cui__set_cursor(ui, CUI_CURSOR_RESIZE_EW);
     cui__tween(ui, &st->hover, (rr.hovered || rr.active) ? 1.0f : 0.0f, CUI__T_HOVER);
     b->label_w = roundf(lw);
@@ -234,7 +236,8 @@ static cui_id cui__prop_row_begin(cui_ctx *ui, const char *label, const cui_prop
     if (cui_is_disabled(ui)) lnn->opacity = CUI__DISABLED;
     if (scrub_label) cui__mark_interactive(ui, ln, 0);
     cui__open(ui, ln);
-    int t = cui__text_node(ui, label, cui__display_len(label), CUI_FONT_BODY, cui__fs(ui, ui->theme.text_body), CUI_C(ui, TEXT_SECONDARY), false);
+    bool strong = b && b->strong_labels;
+    int t = cui__text_node(ui, label, cui__display_len(label), strong ? CUI_FONT_MEDIUM : CUI_FONT_BODY, cui__fs(ui, ui->theme.text_body), strong ? CUI_C(ui, FOREGROUND) : CUI_C(ui, TEXT_SECONDARY), false);
     ui->nodes[t].line_height = 1.3f;
     cui__close(ui);
     if (o->tooltip && cui__rect_contains(cui__prev_rect(ui, lid), ui->mx, ui->my) && ui->mouse_inside)

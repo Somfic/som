@@ -523,6 +523,8 @@ struct Prepare {}
 impl pipeline::Pass<Frame> for Prepare {
     fn name(&self) -> string = string::from("prepare")
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        // A pixel for each point, whatever the real-time renderer last made its pictures at.
+        gpu.render_scale = 1.0
         // When a new size loses the sums, the paths start again.
         // This frame's pictures are the ones from two frames before, drawn over; what was
         // drawn is what `Reproject` takes from.
