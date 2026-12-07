@@ -114,6 +114,22 @@ pub struct GraphicsSettings {
 
 impl Copy for GraphicsSettings {}
 
+impl Shadows {
+    /// Whether there are no shadows.
+    pub fn is_off(self) -> bool = match self { Shadows::Off => true, _ => false };
+
+    /// Whether the shadows are found by rays.
+    pub fn is_traced(self) -> bool = match self { Shadows::RayTraced => true, _ => false };
+}
+
+impl Glass {
+    /// Whether the glass isn't drawn.
+    pub fn is_off(self) -> bool = match self { Glass::Off => true, _ => false };
+
+    /// Whether the glass is refracted by rays.
+    pub fn is_traced(self) -> bool = match self { Glass::RayTraced(_) => true, _ => false };
+}
+
 impl GraphicsSettings {
     /// What a frame starts with.
     pub fn default() -> GraphicsSettings = GraphicsSettings {

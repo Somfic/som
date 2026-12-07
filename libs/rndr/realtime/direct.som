@@ -195,6 +195,8 @@ mod fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<sce
         let caster = lights.clamped(i as usize)
         let lamp = caster.light
         let (l, mut reach) = toward_light(caster, g.position)
+        // A light that doesn't reach, or is behind the way the surface shades, gives nothing (`lit_by` is 0 there): no shadow lookup, no BRDF.
+        if reach <= 0.0 || s.shading.dot(l) <= 0.0 { continue }
         if lamp.kind != scene::DIRECTIONAL && caster.layer >= 0 { reach = reach * local_visible(&lighting.local, caster, g.position, s.normal) }
         if i == lighting.sun { reach = reach * sun_light }
         let lit = s.brdf.lit_by(s.shading, s.to_eye, l).total()
@@ -215,8 +217,6 @@ fn sun_by_rays(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, or
 
 /// Whether `lamp`'s light gets to `origin`: 1 if nothing solid is between, short of the lamp's own housing, else 0.
 fn lamp_by_ray(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamp: scene::Light, origin: Vec3, lift: f32, rng: &mut Random) -> f32 {
-        // A light that doesn't reach, or is behind the way the surface shades, gives nothing (`lit_by` is 0 there): no shadow lookup, no BRDF.
-        if reach <= 0.0 || s.shading.dot(l) <= 0.0 { continue }
     let to = lamp.position - origin
     let far = to.length
     let mut shadow = ray::Ray::new(origin, to / far.max(0.0001))
@@ -286,9 +286,8 @@ mod fn lighting_of(frame: &Frame) -> Lighting {
 
 /// How the lights' shadows are found with `settings` (`Lighting::mode`): rays are for a kernel to trace, so forward lighting, which draws, uses the maps.
 mod fn settings_mode(settings: GraphicsSettings) -> u32 {
-    let picked = settings.shadows as i32
-    if picked == 2 { return SHADOWS_OFF }
-    if picked == 1 && settings.direct_lighting == DirectLighting::Deferred { return SHADOWS_BY_RAYS }
+    if settings.shadows.is_off() { return SHADOWS_OFF }
+    if settings.shadows.is_traced() && settings.direct_lighting == DirectLighting::Deferred { return SHADOWS_BY_RAYS }
     SHADOWS_BY_MAP
 }
 
@@ -297,7 +296,7 @@ impl Frame {
     mod fn shadow_mode(&self) -> u32 = settings_mode(self.settings)
 
     /// Whether the glass is drawn: it's shaded as it's drawn, which can't trace, so it looks the shadow maps up.
-    mod fn draws_glass(&self) -> bool = self.settings.glass as i32 != 1 && self.model.at(0).glass.len > 0
+    mod fn draws_glass(&self) -> bool = !self.settings.glass.is_off() && self.model.at(0).glass.len > 0
 
     /// Whether the shadow maps are drawn: when they're the shadows, and when the glass needs them though the shadows are rays.
     mod fn draws_shadow_maps(&self) -> bool {

@@ -230,7 +230,7 @@ impl pipeline::Pass<Frame> for Transmission {
             self.target = gpu.target(width, height, 4, true)
         }
         let model = frame.model.at(0)
-        let traced = frame.settings.glass as i32 == 2
+        let traced = frame.settings.glass.is_traced()
         let samples = dispersion_samples(frame.settings.glass)
         // What shows through the glass is always `refracted`: the picture behind it as it is, or bent by rays.
         gpu.fit_points(&mut self.refracted)
