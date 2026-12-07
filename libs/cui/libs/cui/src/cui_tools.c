@@ -98,6 +98,10 @@ static void cui__insp_close_group(cui_ctx *ui, cui__insp_build *b) {
 typedef struct { cui_spring t; float hover, content_h; bool init; } cui__insp_group_state;
 
 bool cui_inspector_group(cui_ctx *ui, const char *title, bool *open) {
+    return cui_inspector_group_ex(ui, title, open, NULL);
+}
+
+bool cui_inspector_group_ex(cui_ctx *ui, const char *title, bool *open, const cui_inspector_group_opts *o) {
     cui__insp_build *b = cui__insp_current(ui);
     if (b) cui__insp_close_group(ui, b);
     cui_id id = cui_make_id(ui, title) ^ 0x6A0B9u;
@@ -138,6 +142,11 @@ bool cui_inspector_group(cui_ctx *ui, const char *title, bool *open) {
     int tt = cui__text_node(ui, title, cui__display_len(title), CUI_FONT_MEDIUM, cui__fs(ui, ui->theme.text_body), CUI_C(ui, FOREGROUND), false);
     ui->nodes[tt].line_height = 1.3f;
     ui->nodes[tt].w = CUI_FILL;
+    if (o && o->detail && o->detail[0]) {
+        /* beside the title, at the right end: not part of the group's id, so it can change every frame */
+        cui__text_node(ui, o->detail, -1, CUI_FONT_BODY, cui__fs(ui, ui->theme.text_sm), CUI_C(ui, TEXT_MUTED), false);
+        cui__leaf(ui, 0, CUI_PX(6), CUI_PX(1));
+    }
     cui__close(ui);
     cui__focus_ring(ui, head, r.focus_visible ? 1.0f : 0.0f);
     if (t <= 0.001f && !is_open) {

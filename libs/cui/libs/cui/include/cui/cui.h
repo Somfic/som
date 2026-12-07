@@ -3705,6 +3705,13 @@ CUI_API void cui_inspector_end(cui_ctx *ui);
  * stays true while the group animates closed). open may be NULL for a plain
  * section that does not fold. */
 CUI_API bool cui_inspector_group(cui_ctx *ui, const char *title, bool *open);
+/* The same with a `detail` at the right end of the header, in muted text: a count, a time. It isn't part of the group's
+ * identity, so it can change every frame without the group losing its focus or its animation. */
+typedef struct cui_inspector_group_opts {
+    int _;
+    const char *detail;
+} cui_inspector_group_opts;
+CUI_API bool cui_inspector_group_ex(cui_ctx *ui, const char *title, bool *open, const cui_inspector_group_opts *opts);
 
 typedef struct cui_prop_opts {
     int _;
