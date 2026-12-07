@@ -34,7 +34,7 @@ struct Pair { a: *, n: usize }
 @assert(mem::size_of<Pair>() == 2 * POINTER, \"a pointer and a usize\");
 @assert(mem::size_of<&[u8]>() == 2 * POINTER, \"where a slice starts, and its length\");
 @assert(usize::MAX / 2 + 1 > 0, \"usize::MAX\");
-@assert((usize::MAX / 2 + 1) * 2 == 0, \"usize wraps at its width\");
+@assert((usize::MAX / 2 + 1) *% 2 == 0, \"usize wraps at its width\");
 @assert(\"{POINTER}\".len == 1, \"a constant string\");
 
 fn main() -> i32 = POINTER as i32;

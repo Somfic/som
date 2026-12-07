@@ -34,7 +34,7 @@ fn each_test_passes_or_fails_with_why() {
 fn a_test_that_never_ends_is_stopped() {
     let dir = program(
         "@test\nfn passes() {}\n\n\
-         @test\nfn spins() {\n    let mut n = 0;\n    while true {\n        n = n + 1;\n    }\n}\n\n\
+         @test\nfn spins() {\n    let mut n = 0;\n    while true {\n        n = n +% 1;\n    }\n}\n\n\
          @test\nfn after() {}\n",
     );
     let run = run_tests(dir.path(), &Options::default(), Duration::from_secs(2))

@@ -43,13 +43,26 @@ fn constant_locals_are_propagated() {
 #[test]
 fn integers_wrap_to_their_type() {
     assert_returns(
-        "fn main() -> u8 { let a: u8 = 200; a + 100 }",
+        "fn main() -> u8 { let a: u8 = 200; a +% 100 }",
         "const 44_u8",
     );
     assert_returns(
-        "fn main() -> i32 { let a: i32 = 2147483647; a + 1 }",
+        "fn main() -> i32 { let a: i32 = 2147483647; a +% 1 }",
         "const -2147483648_i32",
     );
+}
+
+#[test]
+fn integers_saturate_at_their_ends() {
+    assert_returns("fn main() -> u8 { let a: u8 = 200; a +| 100 }", "const 255_u8");
+    assert_returns("fn main() -> i8 { let a: i8 = -100; a *| 2 }", "const -128_i8");
+}
+
+/// A plain one that goes past an end stops the program as it runs: it's left for then.
+#[test]
+fn a_plain_operator_past_an_end_is_left_alone() {
+    let mir = folded("fn main() -> u8 { let a: u8 = 200; a + 100 }");
+    assert!(mir.contains("Add(const 200_u8, const 100_u8)"), "{mir}");
 }
 
 #[test]
