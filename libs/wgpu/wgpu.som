@@ -3832,23 +3832,28 @@ impl<A, U> Material<A, U> {
         }
         let group = self.bindings.group(gpu, &packing, 0);
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize);
-        let encoder = gpu.encoder();
-        let attachment = frame_attachment(gpu);
-        let depth = WGPURenderPassDepthStencilAttachment {
-            view: gpu.depth_view,
-            depth_load_op: if gpu.depth_cleared { WGPULoadOp::Load } else { WGPULoadOp::Clear },
-            depth_store_op: WGPUStoreOp::Store,
-            depth_clear_value: 1.0,
-            ..WGPURenderPassDepthStencilAttachment::INIT
+        let key: u64 = 4 << 32;
+        let pass = if gpu.has_rendering && gpu.rendering_key == key {
+            gpu.rendering
+        } else {
+            let encoder = gpu.encoder();
+            let attachment = frame_attachment(gpu);
+            let depth = WGPURenderPassDepthStencilAttachment {
+                view: gpu.depth_view,
+                depth_load_op: if gpu.depth_cleared { WGPULoadOp::Load } else { WGPULoadOp::Clear },
+                depth_store_op: WGPUStoreOp::Store,
+                depth_clear_value: 1.0,
+                ..WGPURenderPassDepthStencilAttachment::INIT
+            };
+            gpu.depth_cleared = true;
+            let mut pass_descriptor = WGPURenderPassDescriptor {
+                color_attachment_count: 1,
+                color_attachments: &attachment as *,
+                depth_stencil_attachment: &depth as *,
+                ..WGPURenderPassDescriptor::INIT
+            };
+            gpu.begin_rendering(encoder, &mut pass_descriptor, self.fragment.c_str, self.bindings.tallies, key)
         };
-        gpu.depth_cleared = true;
-        let mut pass_descriptor = WGPURenderPassDescriptor {
-            color_attachment_count: 1,
-            color_attachments: &attachment as *,
-            depth_stencil_attachment: &depth as *,
-            ..WGPURenderPassDescriptor::INIT
-        };
-        let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.fragment.c_str, 0, self.bindings.tallies);
         wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
         wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
         @if PROFILING {
@@ -3858,8 +3863,6 @@ impl<A, U> Material<A, U> {
         wgpu_render_pass_encoder_set_vertex_buffer(pass, 0, mesh.vertices, 0, mesh.vertex_bytes);
         wgpu_render_pass_encoder_set_index_buffer(pass, mesh.indices, WGPUIndexFormat::Uint32, 0, mesh.index_count as u64 * 4);
         wgpu_render_pass_encoder_draw_indexed(pass, count, instances, first, 0, 0);
-        wgpu_render_pass_encoder_end(pass);
-        wgpu_render_pass_encoder_release(pass);
     }
 
     /// Drawn after a prepass from now on: where its pixels are the same depth as those in the image's depths, as the prepass's
