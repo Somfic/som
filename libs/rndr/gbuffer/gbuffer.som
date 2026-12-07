@@ -377,7 +377,7 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
     if mask.r < 0.5 { gpu::discard() }
     // Which way the highlight stretches: the rotation about the normal, from the way across the
     // picture towards up it, or a picture of it.
-    let frame = frame_of(&p)
+    let tangents = tangents_of(&p)
     let mut across_way = vec2(draw.aniso_rotation.cos(), draw.aniso_rotation.sin())
     let mut stretch_strength = draw.aniso_strength
     if draw.aniso_textured > 0.5 {
@@ -385,8 +385,8 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
         across_way = vec2(say.x * draw.aniso_rotation.cos() - say.y * draw.aniso_rotation.sin(), say.x * draw.aniso_rotation.sin() + say.y * draw.aniso_rotation.cos())
         stretch_strength = draw.aniso_strength * anisotropy.b
     }
-    let way = frame.t * across_way.x - frame.b * across_way.y
-    let stretch_direction = if way.length > 0.00001 { way.normalized } else { frame.t }
+    let way = tangents.t * across_way.x - tangents.b * across_way.y
+    let stretch_direction = if way.length > 0.00001 { way.normalized } else { tangents.t }
     let occlusion = 1.0 + draw.occlusion * (occluded.r - 1.0)
     let glow = glowing.rgb.to_linear() * draw.glows
     Surface {
@@ -411,18 +411,18 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
 
 /// The way across a picture and the way down it, at a pixel: each a length of 1, and square to the
 /// normal and each other.
-struct Frame {
+struct Tangents {
     pub t: Vec3,
     pub b: Vec3,
 }
 
 /// `p`'s picture's frame.
-fn frame_of(p: &Passed) -> Frame {
+fn tangents_of(p: &Passed) -> Tangents {
     let n = p.normal.normalized
     let tangent = p.tangent - n * n.dot(p.tangent)
     let length = tangent.length
     let t = if length > 0.00001 { tangent / length } else { p.tangent }
-    Frame { t, b: n.cross(t) * p.handed }
+    Tangents { t, b: n.cross(t) * p.handed }
 }
 
 /// The normal at a pixel once the material's bumps have bent it. The way across the picture is
@@ -431,9 +431,9 @@ fn frame_of(p: &Passed) -> Frame {
 /// map is read as it says, its green up the picture, which is against the way down.
 fn bent(p: &Passed, draw: &Draw, here: Color<Translucent>, across: Color<Translucent>, down: Color<Translucent>) -> Vec3 {
     let n = p.normal.normalized
-    let frame = frame_of(p)
-    let t = frame.t
-    let b = frame.b
+    let tangents = tangents_of(p)
+    let t = tangents.t
+    let b = tangents.b
     let mut bent = n
     if draw.kind == 1.0 {
         let slope_across = (across.r - here.r) * draw.strength
