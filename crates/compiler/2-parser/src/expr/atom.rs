@@ -633,6 +633,7 @@ impl Parser<'_> {
                 | TokenKind::DoubleColon
                 | TokenKind::Comma
                 | TokenKind::Ampersand
+                | TokenKind::AndAnd
                 | TokenKind::Mut
                 | TokenKind::Question
                 | TokenKind::OpenBracket

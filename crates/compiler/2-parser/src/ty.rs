@@ -253,6 +253,16 @@ impl Parser<'_> {
         let start = self.current_span();
         let ty = match self.peek() {
             TokenKind::Ampersand => self.parse_reference_type()?,
+            // `&&T`: one token, which is `&&` in an expression; here, `& &T`.
+            TokenKind::AndAnd => {
+                let inner = self.parse_reference_type()?;
+                let to = self.ast.types.alloc(inner, self.span_from(&start));
+                TypeExpr::Reference {
+                    mutable: false,
+                    lifetime: None,
+                    to,
+                }
+            }
             TokenKind::Fn => self.parse_fn_type()?,
             TokenKind::Star => self.parse_pointer_type()?,
             TokenKind::OpenBracket => self.parse_bracket_type(&start)?,
@@ -407,6 +417,7 @@ impl Parser<'_> {
                 | TokenKind::Any
                 | TokenKind::Star
                 | TokenKind::Ampersand
+                | TokenKind::AndAnd
                 | TokenKind::OpenBracket
                 | TokenKind::Primitive(_)
         );

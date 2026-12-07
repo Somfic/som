@@ -1,0 +1,20 @@
+// expect: exit 3
+
+/// `&&T` is a reference to a reference, though `&&` is one token: in a type it's `& &T`, in an
+/// expression it's still `and`.
+struct Pair { a: &&i32 }
+fn flatten(x: &&i32) -> &i32 { *x }
+fn both(x: &&mut i32, s: &&[i32]) -> i32 { **x + (*s).len as i32 + 4 }
+fn main() -> i32 {
+    let x = 3
+    let y = &x
+    let z: &&i32 = &y
+    let p = Pair { a: z }
+    let mut m = 4
+    let mm = &mut m
+    let arr = [5]
+    let sl: &[i32] = &arr
+    let l: List<&&i32> = List::empty()
+    let t = true && x > 1
+    *flatten(p.a) + both(&mm, &sl) - 9 + l.len as i32 + (if t { 0 } else { 100 })
+}
