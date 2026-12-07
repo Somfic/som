@@ -1,0 +1,40 @@
+/// Sizes what's the window's size to it, a pixel for each point (a quarter of a high density screen's pixels; `Display` stretches the picture over them), takes the lights to the GPU, and finds the sun.
+mod struct Prepare {}
+
+impl pipeline::Pass<realtime::Frame> for Prepare {
+    fn name(&self) -> string = string::from("prepare")
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        frame.counter += 1
+        // The pass that puts the air over the picture says so, if it does.
+        frame.output.air = false
+        // Every image the passes fit to the window is that much of it from here on.
+        gpu.render_scale = frame.settings.render_scale.share()
+        frame.gbuffer.begin(gpu)
+        frame.shadows.fit(gpu)
+        frame.indirect.fit(gpu)
+        frame.output.fit(gpu)
+        // Every frame looks through somewhere else in each pixel if it's asked to smooth by it, moving or not (`post::antialiased` looks the history up with the jitter taken in).
+        frame.gbuffer.still = frame.camera.same_view(&frame.gbuffer.seen)
+        frame.gbuffer.last_camera = frame.gbuffer.seen
+        frame.gbuffer.seen = frame.camera
+        frame.gbuffer.jitter = if frame.settings.anti_aliasing == realtime::AntiAliasing::Temporal { surfaces::jitter_of(frame.counter) } else { vec2(0.0, 0.0) }
+        if frame.lights.len > realtime::MOST_LIGHTS { @fail("too many lights") }
+        let count = frame.lights.len
+        frame.shadows.sun = count as u32
+        frame.shadows.shadowed = false
+        // The sun's map is as big as its shadows' quality says.
+        let map_size = realtime::shadow_map_size(frame.settings.shadows)
+        if frame.shadows.map.width != map_size { frame.shadows.map = gpu.depth_map(map_size, map_size, 1) }
+        let model = frame.model.at(0)
+        for i in 0..count {
+            let lamp = frame.lights.get(i) else continue
+            if !frame.shadows.shadowed && lamp.kind == scene::DIRECTIONAL {
+                frame.shadows.sun = i as u32
+                frame.shadows.shadowed = true
+                let (matrix, size) = shadows::sun_view(model.low, model.high, -lamp.direction)
+                frame.shadows.sun_view = matrix
+                frame.shadows.texel = size * (realtime::SHADOW_SIZE as f32 / map_size as f32)
+            }
+        }
+    }
+}

@@ -1,14 +1,17 @@
 //! A real-time renderer, next to the path tracer: what a game draws with. A `scene::Model` is a
-//! `pipeline` of passes over a `Frame`, each making one thing the next reads: a shadow map of the sun, the
-//! G-buffer (what each pixel sees), how much of the sky each pixel keeps (occlusion), the light each gets
-//! from everywhere else (indirect), the lights' own light (direct, forward shaded with the same `pbr::Brdf`
-//! the path tracer uses), the two put together, the glass drawn over that (`transmission.som`), and the exposure and film curve of `libs/rndr/post`.
+//! `pipeline` of stages over a `Frame`, each stage some passes making what the next reads. This module is the base: the `Frame` and the groups of what each stage makes
+//! (`ShadowMaps`, `GBuffer`, `Indirect`, `Output`), the settings (`settings.som`), and what more than one stage needs (`shared.som`, `probe_grid.som`). The stages, in order (`renderer::passes`, `renderer/`), each a module of its own, in a folder of its own, using this one for the `Frame` and what the stages share:
+//! setup; the shadow maps of the sun and the lamps; the G-buffer (what each pixel sees); the indirect light (how much of the sky each
+//! pixel keeps, the light each gets from everywhere else); the direct light (the lights' own, forward shaded with the same `pbr::Brdf`
+//! the path tracer uses); the composite (the two put together, with the air over it); the transparency (the glass drawn over that,
+//! `transmission.som`); the post (antialiasing, and the exposure of `libs/rndr/post`); the inspection of the renderer itself; and what the window shows.
 //!
 //! ```
 //! use rndr::realtime
+//! use rndr::realtime::renderer
 //! let mut frame = realtime::Frame::new(&mut gpu)
 //!     frame.set_model(&model)
-//! let mut passes = realtime::Frame::passes(&mut gpu)
+//! let mut passes = renderer::passes(&mut gpu)
 //! while window.frame() {
 //!     gpu.frame(&window)
 //!     frame.camera = camera
@@ -20,31 +23,41 @@
 //! ```
 //!
 //! Where there is more than one way to do a step, the ways are techniques of a setting (`GraphicsSettings`,
-//! `settings.som`, what a game's settings menu has): each a pass that runs only when `frame.settings` says it is the
+//! `settings.som`, what a game's settings menu has), together a `pipeline::Slot`: each a pass that runs only when `frame.settings` says it is the
 //! one picked, and that makes what the others make, in the same place, so what follows doesn't care which it was.
 //! Swapping one for another changes the picture and what it costs, and nothing else: that is how techniques are
 //! compared (`docs/global-illumination.md`).
 //!
 //! What each slot's pass makes:
 //!
-//! - occlusion: `frame.occlusion`, the share of the sky each pixel keeps, in `x`, 0 to 1.
-//! - diffuse: `frame.diffuse`, the light each pixel's matte part gets from everywhere else (the sky, and the
+//! - occlusion: `frame.indirect.occlusion`, the share of the sky each pixel keeps, in `x`, 0 to 1.
+//! - diffuse: `frame.indirect.diffuse`, the light each pixel's matte part gets from everywhere else (the sky, and the
 //!   light bounced off the model), already times what the surface keeps of it.
-//! - specular: `frame.specular`, the light its shine and coat get from the sky, the same way.
+//! - specular: `frame.indirect.specular`, the light its shine and coat get from the sky, the same way.
 //!
 //! The diffuse alternatives that look at the model itself (light probes, a ray for every pixel) trace rays with
 //! `reallife::incoming`, which finds light the way the path tracer does.
 
 use som::gpu
+
 use som::gpu::ray
+
 use som::mem
+
 use som::noise
+
 use wgpu
+
 use rndr::scene
+
 use rndr::gbuffer
+
 use rndr::pbr
+
 use rndr::reallife
+
 use rndr::post
+
 use rndr::pipeline
 
 /// How many pixels across and down the sun's shadow map is.
@@ -55,16 +68,21 @@ pub @const MOST_LIGHTS: usize = 128
 
 /// What the window shows: the picture, or one of what a slot made.
 pub @const SHOW_PICTURE: i32 = 0
+
 pub @const SHOW_INDIRECT: i32 = 1
+
 pub @const SHOW_OCCLUSION: i32 = 2
+
 /// How many times each pixel is drawn (`overdraw.som`): the fragments that pass the depth test, or every triangle over it.
 pub @const SHOW_OVERDRAW: i32 = 3
+
 pub @const SHOW_LAYERS: i32 = 4
 
 /// How many pixels across and down the picture of the shadow map is.
-mod @const PICTURE_SIZE: i32 = 256
+pub @const PICTURE_SIZE: i32 = 256
 
-/// Everything a frame's passes share: what's asked of it, the scene, and the images between them.
+/// Everything a frame's passes share: what's asked of it (set by the application each frame), and what each stage makes and keeps, a
+/// struct for each: `gbuffer`, `shadows`, `indirect`, `output`.
 pub struct Frame {
     /// The scene drawn (`set_model`), and where it's seen from and by which lights. Set each frame, before the passes run.
     pub model: *scene::Model,
@@ -83,50 +101,105 @@ pub struct Frame {
     pub view: i32,
     /// How much of the sky's light there is: the indirect passes' scale for it, 1 for as much as the path tracer's sky has.
     pub ambient: f32,
-    /// What each pixel sees, the share of the sky each keeps, the light its matte part and its shine get from everywhere
-    /// else, and the picture the exposure and the display read: all the window's size.
-    pub surfaces: gpu::Image<gbuffer::Surface>,
-    pub occlusion: gpu::Image<Vec4>,
-    pub diffuse: gpu::Image<Vec4>,
-    pub specular: gpu::Image<Vec4>,
-    pub picture: gpu::Image<Vec4>,
-    /// The light of the lights themselves on each pixel, as big as the window: its weight (`w`) is how much of the pixel is
-    /// something drawn, 0 where there is only the sky. What the direct slot makes.
-    pub direct: gpu::Image<Vec4>,
-    /// The picture with its edges smoothed, if the antialiasing slot does: what is shown. All the window's size.
-    pub finished: gpu::Image<Vec4>,
-    /// Where, in pixels from -0.5 to 0.5, this frame looks through each pixel, whether the camera is the one the frame before had, and
-    /// where it was (to know).
-    pub jitter: Vec2,
-    pub still: bool,
-    pub seen: gpu::Camera,
-    /// The G-buffer of the frame before and where its camera was: what a pass that keeps something from frame to frame finds the surface a pixel shows in (`gpu::Reprojection`). `surfaces` and it
-    /// are swapped each frame, so it costs no copy.
-    pub previous: gpu::Image<gbuffer::Surface>,
-    pub last_camera: gpu::Camera,
-    /// The sun's shadow map, where the sun is from the model, which of `lights` it is (`lights.len` for none),
-    /// and how big a pixel of the map is in the world.
-    pub shadows: gpu::DepthMap,
+    /// What the shadow stage makes.
+    pub shadows: ShadowMaps,
+    /// What the G-buffer stage makes, and the frame before's.
+    pub gbuffer: GBuffer,
+    /// What the passes that trace rays go by: the model, what it is made of and its lamps, on the GPU (`Frame::ready_to_trace`).
+    pub rays: Rays,
+    traced_for: Fingerprint,
+    traced_at: u32,
+    /// What the indirect stage makes and keeps.
+    pub indirect: Indirect,
+    /// What the direct, composite, transparency and post stages make.
+    pub output: Output,
+    /// What is drawn to look at the renderer itself, not part of a picture.
+    pub inspect: Inspect,
+}
+
+/// What the shadow stage makes: the sun's shadow map, where the sun is from the model, which of `Frame::lights` it is (`lights.len` for
+/// none), and how big a pixel of the map is in the world; and the lights with where each one's shadow is, and the map the point and spot
+/// lights' shadows share.
+pub struct ShadowMaps {
+    pub map: gpu::DepthMap,
     pub sun_view: Mat4,
     pub texel: f32,
     pub sun: u32,
     pub shadowed: bool,
     pub lights_on_gpu: gpu::Buffer<Caster>,
-    /// What the passes that trace rays go by: the model, what it is made of and its lamps, on the GPU (`Frame::ready_to_trace`).
-    pub rays: Rays,
-    /// The light probes (`probes.som`): what they hold and where they are.
-    pub cache: Cache,
-    pub grid: Grid,
-    /// Whether the air was put over the picture this frame (`volume.som`), which what is drawn over it then has to take the air to itself from.
-    pub air: bool,
-    traced_for: Fingerprint,
-    traced_at: u32,
-    /// The lights with where each one's shadow is, and the map the point and spot lights' shadows share.
     pub casters: List<Caster>,
     pub local: gpu::DepthMap,
+    /// How much of the sun each pixel sees, in `x`, when the shadows are rays (`shadows::SunRays`), as big as the window.
+    pub sun_seen: gpu::Image<Vec4>,
+}
+
+impl ShadowMaps {
+    /// The image as big as the window.
+    pub fn fit(&mut self, gpu: &mut wgpu::Gpu) {
+        gpu.fit_points(&mut self.sun_seen)
+    }
+}
+
+/// What the G-buffer stage makes: what each pixel sees, all the window's size, and what it was drawn with: where, in pixels from -0.5 to 0.5,
+/// this frame looks through each pixel, whether the camera is the one the frame before had, and where it was (to know). `previous` is
+/// the G-buffer of the frame before and `last_camera` where its camera was: what a pass that keeps something from frame to frame
+/// finds the surface a pixel shows in (`gpu::Reprojection`). `surfaces` and it are swapped each frame, so it costs no copy.
+pub struct GBuffer {
+    pub surfaces: gpu::Image<gbuffer::Surface>,
+    pub previous: gpu::Image<gbuffer::Surface>,
+    pub last_camera: gpu::Camera,
+    pub jitter: Vec2,
+    pub still: bool,
+    pub seen: gpu::Camera,
+}
+
+impl GBuffer {
+    /// Starts a frame's: this frame's G-buffer is the one from two frames before, drawn over, and the one before it is what that was, each as big as the window.
+    pub fn begin(&mut self, gpu: &mut wgpu::Gpu) {
+        mem::swap(&mut self.surfaces, &mut self.previous)
+        gpu.fit_points(&mut self.surfaces)
+        gpu.fit_points(&mut self.previous)
+    }
+}
+
+/// What the indirect stage makes: the share of the sky each pixel keeps, and the light its matte part and its shine get from
+/// everywhere else, all the window's size; and the light probes (`probes.som`) it keeps, what they hold and where they are.
+pub struct Indirect {
+    pub occlusion: gpu::Image<Vec4>,
+    pub diffuse: gpu::Image<Vec4>,
+    pub specular: gpu::Image<Vec4>,
+    pub cache: Cache,
+    pub grid: Grid,
+}
+
+impl Indirect {
+    /// Every image as big as the window.
+    pub fn fit(&mut self, gpu: &mut wgpu::Gpu) {
+        gpu.fit_points(&mut self.occlusion)
+        gpu.fit_points(&mut self.diffuse)
+        gpu.fit_points(&mut self.specular)
+    }
+}
+
+/// What the stages from the direct light on make, all the window's size: the light of the lights themselves on each pixel, which weight (`w`)
+/// is how much of the pixel is something drawn, 0 where there is only the sky; the picture they are put together into, which the exposure
+/// reads; the picture with its edges smoothed, if the antialiasing slot does, which is what is shown; and whether the air was put over the
+/// picture this frame (`volume.som`), which what is drawn over it then has to take the air to itself from.
+pub struct Output {
+    pub direct: gpu::Image<Vec4>,
+    pub picture: gpu::Image<Vec4>,
+    pub finished: gpu::Image<Vec4>,
     pub exposure: post::Exposure,
-    /// What is drawn to look at the renderer itself, not part of a picture.
-    pub inspect: Inspect,
+    pub air: bool,
+}
+
+impl Output {
+    /// Every image as big as the window.
+    pub fn fit(&mut self, gpu: &mut wgpu::Gpu) {
+        gpu.fit_points(&mut self.direct)
+        gpu.fit_points(&mut self.picture)
+        gpu.fit_points(&mut self.finished)
+    }
 }
 
 /// What a panel asks to see of the renderer's insides, and what is drawn for it.
@@ -135,13 +208,13 @@ pub struct Inspect {
     pub show_shadow_map: bool,
     /// Whether the light probes are drawn as balls over the picture (`ProbeOverlay`), when they are the diffuse light.
     pub show_probes: bool,
-    mod shadow_map_target: wgpu::Target,
+    pub shadow_map_target: wgpu::Target,
     /// How many fragments were drawn to each pixel, in `x`, while the view is `SHOW_OVERDRAW` or `SHOW_LAYERS`.
-    mod overdraw: wgpu::Target,
+    pub overdraw: wgpu::Target,
 }
 
 impl Inspect {
-    mod fn new(gpu: &mut wgpu::Gpu) -> Inspect {
+    pub fn new(gpu: &mut wgpu::Gpu) -> Inspect {
         Inspect {
             show_shadow_map: false,
             show_probes: false,
@@ -165,33 +238,42 @@ impl Frame {
             settings: GraphicsSettings::default(),
             view: SHOW_PICTURE,
             ambient: 1.0,
-            surfaces: gpu.image(1, 1),
-            occlusion: gpu.image(1, 1),
-            diffuse: gpu.image(1, 1),
-            specular: gpu.image(1, 1),
-            picture: gpu.image(1, 1),
-            direct: gpu.image(1, 1),
-            finished: gpu.image(1, 1),
-            jitter: vec2(0.0, 0.0),
-            still: false,
-            seen: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
-            previous: gpu.image(1, 1),
-            last_camera: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
-            shadows: gpu.depth_map(SHADOW_SIZE, SHADOW_SIZE, 1),
-            sun_view: Mat4::identity(),
-            texel: 1.0,
-            sun: 0,
-            shadowed: false,
-            lights_on_gpu: gpu.buffer(MOST_LIGHTS),
+            shadows: ShadowMaps {
+                map: gpu.depth_map(SHADOW_SIZE, SHADOW_SIZE, 1),
+                sun_view: Mat4::identity(),
+                texel: 1.0,
+                sun: 0,
+                shadowed: false,
+                lights_on_gpu: gpu.buffer(MOST_LIGHTS),
+                casters: List::empty(),
+                local: gpu.depth_map(LOCAL_SIZE, LOCAL_SIZE, LOCAL_LAYERS),
+                sun_seen: gpu.image(1, 1),
+            },
+            gbuffer: GBuffer {
+                surfaces: gpu.image(1, 1),
+                previous: gpu.image(1, 1),
+                last_camera: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
+                jitter: vec2(0.0, 0.0),
+                still: false,
+                seen: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
+            },
             rays: Rays { scene: gpu.upload(&ray::Scene::empty()), materials: gpu.buffer(1), lamps: gpu.buffer(MOST_LIGHTS), looks: reallife::Looks { albedos: gpu.texture_array(1, 1, 1, 1, true), uvs: gpu.buffer(1), normals: gpu.buffer(1) } },
-            cache: Cache::new(gpu),
-            grid: Grid::around(vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 1.0)),
-            air: false,
             traced_for: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
             traced_at: 0,
-            casters: List::empty(),
-            local: gpu.depth_map(LOCAL_SIZE, LOCAL_SIZE, LOCAL_LAYERS),
-            exposure: post::Exposure::new(gpu),
+            indirect: Indirect {
+                occlusion: gpu.image(1, 1),
+                diffuse: gpu.image(1, 1),
+                specular: gpu.image(1, 1),
+                cache: Cache::new(gpu),
+                grid: Grid::around(vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 1.0)),
+            },
+            output: Output {
+                direct: gpu.image(1, 1),
+                picture: gpu.image(1, 1),
+                finished: gpu.image(1, 1),
+                exposure: post::Exposure::new(gpu),
+                air: false,
+            },
             inspect: Inspect::new(gpu),
         }
     }
@@ -214,79 +296,6 @@ impl Frame {
     /// The picture of the shadow map, which is drawn while `show_shadow_map` is set.
     pub fn shadow_picture(&self) -> gpu::Texture = self.inspect.shadow_map_target.colour;
 
-    /// The passes of a frame, in order.
-    pub fn passes(gpu: &mut wgpu::Gpu) -> pipeline::Pipeline<Frame> {
-        let mut passes: pipeline::Pipeline<Frame> = pipeline::Pipeline::new()
-        passes.add(Prepare {})
-        gpu.set_owner(string::from("pass: ShadowMap"))
-        passes.add(ShadowMap::new(gpu))
-        gpu.set_owner(string::from("pass: LocalShadows"))
-        passes.add(LocalShadows::new(gpu))
-        gpu.set_owner(string::from("pass: Raster"))
-        passes.add(Raster::new())
-        gpu.set_owner(string::from("pass: Overdraw"))
-        passes.add(Overdraw::new())
-        gpu.set_owner(string::from("pass: MaterialOcclusion"))
-        passes.add(MaterialOcclusion::new())
-        gpu.set_owner(string::from("pass: TracedOcclusion"))
-        passes.add(TracedOcclusion::new(gpu))
-        gpu.set_owner(string::from("pass: GroundTruthOcclusion"))
-        passes.add(GroundTruthOcclusion::new(gpu))
-        gpu.set_owner(string::from("pass: DepthOcclusion, medium"))
-        passes.add(DepthOcclusion::new(gpu, Quality::Medium))
-        gpu.set_owner(string::from("pass: DepthOcclusion, low"))
-        passes.add(DepthOcclusion::new(gpu, Quality::Low))
-        gpu.set_owner(string::from("pass: SkyDiffuse"))
-        passes.add(SkyDiffuse::new(gpu))
-        gpu.set_owner(string::from("pass: ProbeUpdate"))
-        passes.add(ProbeUpdate::new())
-        gpu.set_owner(string::from("pass: ProbeLight"))
-        passes.add(ProbeLight::new(gpu))
-        gpu.set_owner(string::from("pass: ScreenProbes"))
-        passes.add(ScreenProbes::new(gpu))
-        gpu.set_owner(string::from("pass: TracedBounce"))
-        passes.add(TracedBounce::new(gpu))
-        gpu.set_owner(string::from("pass: NoDiffuse"))
-        passes.add(NoDiffuse::new())
-        gpu.set_owner(string::from("pass: SkySpecular, high"))
-        passes.add(SkySpecular::new(gpu, Quality::High))
-        gpu.set_owner(string::from("pass: SkySpecular, medium"))
-        passes.add(SkySpecular::new(gpu, Quality::Medium))
-        gpu.set_owner(string::from("pass: SkySpecular, low"))
-        passes.add(SkySpecular::new(gpu, Quality::Low))
-        gpu.set_owner(string::from("pass: TracedReflection"))
-        passes.add(TracedReflection::new(gpu))
-        gpu.set_owner(string::from("pass: ScreenReflection"))
-        passes.add(ScreenReflection::new(gpu))
-        gpu.set_owner(string::from("pass: NoSpecular"))
-        passes.add(NoSpecular::new())
-        gpu.set_owner(string::from("pass: ForwardDirect"))
-        passes.add(ForwardDirect::new(gpu))
-        gpu.set_owner(string::from("pass: DeferredDirect"))
-        passes.add(DeferredDirect::new(gpu))
-        gpu.set_owner(string::from("pass: ShadowPicture"))
-        passes.add(ShadowPicture::new(gpu))
-        gpu.set_owner(string::from("pass: Combine"))
-        passes.add(Combine::new())
-        gpu.set_owner(string::from("pass: AnalyticFog"))
-        passes.add(AnalyticFog::new())
-        gpu.set_owner(string::from("pass: FroxelFog"))
-        passes.add(FroxelFog::new(gpu))
-        gpu.set_owner(string::from("pass: Transmission"))
-        passes.add(Transmission::new(gpu))
-        gpu.set_owner(string::from("pass: TemporalAntialias"))
-        passes.add(TemporalAntialias::new(gpu))
-        gpu.set_owner(string::from("pass: NoAntialias"))
-        passes.add(NoAntialias::new())
-        gpu.set_owner(string::from("pass: FxaaAntialias"))
-        passes.add(FxaaAntialias::new())
-        gpu.set_owner(string::from("pass: ProbeOverlay"))
-        passes.add(ProbeOverlay::new())
-        gpu.set_owner(string::from("pass: Expose"))
-        passes.add(Expose::new(gpu))
-        passes.add(Display {})
-        passes
-    }
 }
 
 /// What a kernel that traces rays is given besides images: a struct of handles alone, as a kernel captures. The model's
@@ -302,7 +311,7 @@ impl Frame {
     /// Puts on the GPU what the passes that trace rays go by (`rays`), for the frame: the model's triangles, when it is
     /// another model than the last, and the lamps, which can be others each frame. Does it once a frame, whichever
     /// pass asks.
-    mod fn ready_to_trace(&mut self, gpu: &mut wgpu::Gpu) {
+    pub fn ready_to_trace(&mut self, gpu: &mut wgpu::Gpu) {
         if self.traced_at == self.counter { return }
         self.traced_at = self.counter
         let model = self.model.at(0)
@@ -320,51 +329,5 @@ impl Frame {
         // A buffer has at least one item: an unlit lamp that no ray picks.
         if lamps.len == 0 { lamps.push(scene::Light::point(vec3(0.0, 0.0, 0.0), linear(0.0, 0.0, 0.0), 0.0, 0.0)) }
         gpu.write(&mut self.rays.lamps, lamps.as_slice())
-    }
-}
-
-/// Sizes what's the window's size to it, a pixel for each point (a quarter of a high density screen's pixels; `Display` stretches the picture over them), takes the lights to the GPU, and finds the sun.
-mod struct Prepare {}
-
-impl pipeline::Pass<Frame> for Prepare {
-    fn name(&self) -> string = string::from("prepare")
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        frame.counter += 1
-        // The pass that puts the air over the picture says so, if it does.
-        frame.air = false
-        // Every image the passes fit to the window is that much of it from here on.
-        gpu.render_scale = frame.settings.render_scale.share()
-        mem::swap(&mut frame.surfaces, &mut frame.previous)
-        gpu.fit_points(&mut frame.surfaces)
-        gpu.fit_points(&mut frame.previous)
-        gpu.fit_points(&mut frame.occlusion)
-        gpu.fit_points(&mut frame.diffuse)
-        gpu.fit_points(&mut frame.specular)
-        gpu.fit_points(&mut frame.direct)
-        gpu.fit_points(&mut frame.finished)
-        // Every frame looks through somewhere else in each pixel if it's asked to smooth by it, moving or not (`post::antialiased` looks the history up with the jitter taken in).
-        frame.still = frame.camera.same_view(&frame.seen)
-        frame.last_camera = frame.seen
-        frame.seen = frame.camera
-        frame.jitter = if frame.settings.anti_aliasing == AntiAliasing::Temporal { jitter_of(frame.counter) } else { vec2(0.0, 0.0) }
-        gpu.fit_points(&mut frame.picture)
-        if frame.lights.len > MOST_LIGHTS { @fail("too many lights") }
-        let count = frame.lights.len
-        frame.sun = count as u32
-        frame.shadowed = false
-        // The sun's map is as big as its shadows' quality says.
-        let map_size = shadow_map_size(frame.settings.shadows)
-        if frame.shadows.width != map_size { frame.shadows = gpu.depth_map(map_size, map_size, 1) }
-        let model = frame.model.at(0)
-        for i in 0..count {
-            let lamp = frame.lights.get(i) else continue
-            if !frame.shadowed && lamp.kind == scene::DIRECTIONAL {
-                frame.sun = i as u32
-                frame.shadowed = true
-                let (matrix, size) = sun_view(model.low, model.high, -lamp.direction)
-                frame.sun_view = matrix
-                frame.texel = size * (SHADOW_SIZE as f32 / map_size as f32)
-            }
-        }
     }
 }

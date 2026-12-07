@@ -1,0 +1,66 @@
+/// How big a probe is drawn, as a share of how far apart they are, and how far along a ray, in the same, a step is.
+@const DOT_SIZE: f32 = 0.06
+
+@const DOT_STEP: f32 = 0.1
+
+/// Pixel `p`, which `old` is, with the light probe the eye sees there drawn over it as a ball, in the light that comes to it
+/// from the way each part of it faces, if one is in the way: nearer than the surface seen there (`g`) and within a ray's reach. For seeing where the
+/// probes are and what they hold.
+fn probe_dots(old: Vec4, g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, down: f32, grid: realtime::Grid, irradiance: &gpu::Image<Vec4>) -> Vec4 {
+    let dir = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
+    let reach = if g.part == 0 { grid.spacing * 60.0 } else { (g.position - camera.eye).length }
+    let radius = grid.spacing * DOT_SIZE
+    let step = grid.spacing * DOT_STEP
+    let mut t: f32 = 0.0
+    let mut shown = old
+    let mut found = false
+    for _ in 0..800 {
+        if found || t > reach { break }
+        let at = camera.eye + dir * t
+        let cell = (at - grid.low) / grid.spacing
+        let x = (cell.x + 0.5).floor() as i32
+        let y = (cell.y + 0.5).floor() as i32
+        let z = (cell.z + 0.5).floor() as i32
+        if x >= 0 && x < grid.across && y >= 0 && y < grid.up && z >= 0 && z < grid.deep {
+            let i = grid.index(x, y, z)
+            let centre = grid.position(i)
+            let to = centre - camera.eye
+            let along = to.dot(dir)
+            let off = to.dot(to) - along * along
+            if along > 0.0 && along < reach && off < radius * radius {
+                let at_surface = along - (radius * radius - off).max(0.0).sqrt()
+                let n = ((camera.eye + dir * at_surface) - centre) / radius
+                let light = indirect::tile_sample(irradiance, i, n.normalized).xyz
+                let round = 0.4 + 0.6 * n.dot(-dir).max(0.0)
+                shown = vec4(light.x * round, light.y * round, light.z * round, 1.0)
+                found = true
+            }
+        }
+        t += step
+    }
+    shown
+}
+
+/// Draws the light probes as balls over the picture, in the light they hold, for seeing where they are: when `Frame::show_probes` is set.
+pub struct ProbeOverlay {
+    kernel: wgpu::Kernel<Vec4>,
+}
+
+impl ProbeOverlay {
+    pub fn new() -> ProbeOverlay = ProbeOverlay { kernel: wgpu::Kernel::empty() };
+}
+
+impl pipeline::Pass<realtime::Frame> for ProbeOverlay {
+    fn name(&self) -> string = string::from("probes: overlay")
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.inspect.show_probes && frame.settings.global_illumination == realtime::GlobalIllumination::LightProbes
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        let irradiance = &frame.indirect.cache.irradiance
+        let surfaces = &frame.gbuffer.surfaces
+        let camera = frame.camera
+        let across = frame.output.finished.width as f32
+        let down = frame.output.finished.height as f32
+        let grid = frame.indirect.grid
+        self.kernel.update(gpu, &mut frame.output.finished, (p, old) => probe_dots(old, surfaces.get(p), p, camera, across, down, grid, &*irradiance))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.kernel.time_ms(gpu)
+}

@@ -4,10 +4,6 @@
 // Only the brightest lamps at the camera have a shadow (`LOCAL_LAYERS` layers are all there are), and what they
 // give is drawn again only when which they are, or where, or the model, changes.
 
-/// How many pixels across and down each layer of the lamps' shadow map is, and how many layers it has.
-pub @const LOCAL_SIZE: i32 = 1024
-pub @const LOCAL_LAYERS: i32 = 24
-
 /// How far, in a layer's pixels, a point is moved along its normal before it's looked up, so a surface isn't in its own
 /// shadow.
 @const LOCAL_NORMAL_OFFSET: f32 = 2.5
@@ -22,23 +18,6 @@ pub @const LOCAL_LAYERS: i32 = 24
 /// How much a face of a point light's view is magnified by: a little less than a square a quarter round, so that a lookup at the edge of a face, moved off the surface,
 /// is still in it and not on the seam, where it would find no shadow and the light would show through as a line.
 @const POINT_FACE_SCALE: f32 = 0.92
-
-/// A light as the forward shader has it: the light, and where its shadow is, if it has one.
-pub struct Caster {
-    pub light: scene::Light,
-    /// The first layer of the lamps' shadow map it's drawn in, -1 for none: a point light has six, from here.
-    pub layer: i32,
-    pub near: f32,
-    pub far: f32,
-    /// How much the view is magnified by: 1 over the tangent of half the angle it sees across.
-    pub scale: f32,
-    /// A spot light's view: the way it looks, and the two ways across what it sees.
-    pub forward: Vec3,
-    pub right: Vec3,
-    pub up: Vec3,
-}
-
-impl Copy for Caster {}
 
 /// A view's three ways: where it looks, across it, and up it.
 pub struct Axes {
@@ -106,7 +85,7 @@ fn from_the_lamp(c: scene::Silhouette, u: &LocalView) -> gpu::Vertex<f32> {
 }
 
 /// How much of `caster`'s light reaches `point`, 0 to 1, from its shadow: 1 where it has none.
-mod fn local_visible(shadows: &gpu::DepthMap, caster: Caster, point: Vec3, normal: Vec3) -> f32 {
+pub fn local_visible(shadows: &gpu::DepthMap, caster: realtime::Caster, point: Vec3, normal: Vec3) -> f32 {
     if caster.layer < 0 { return 1.0 }
     let lamp = caster.light
     let to = point - lamp.position
@@ -121,7 +100,7 @@ mod fn local_visible(shadows: &gpu::DepthMap, caster: Caster, point: Vec3, norma
     }
     // How big a pixel of the layer is in the world at that distance, for moving the point off the surface.
     let along = to.dot(axes.forward).max(caster.near)
-    let texel = 2.0 * along / (scale * LOCAL_SIZE as f32)
+    let texel = 2.0 * along / (scale * realtime::LOCAL_SIZE as f32)
     let clip = local_clip(axes, scale, caster.near, caster.far, to + normal * (texel * LOCAL_NORMAL_OFFSET))
     if clip.w <= caster.near { return 1.0 }
     let uv = vec2(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5)
@@ -149,37 +128,37 @@ fn same_lamp(a: scene::Light, b: scene::Light) -> bool {
 }
 
 /// The `Caster` of `light`, with no shadow, to begin with.
-fn unshadowed_caster(light: scene::Light) -> Caster {
+fn unshadowed_caster(light: scene::Light) -> realtime::Caster {
     let axes = Axes::of_spot(light.direction)
-    Caster { light, layer: -1, near: 0.0, far: 1.0, scale: 1.0, forward: axes.forward, right: axes.right, up: axes.up }
+    realtime::Caster { light, layer: -1, near: 0.0, far: 1.0, scale: 1.0, forward: axes.forward, right: axes.right, up: axes.up }
 }
 
 /// Gives the brightest lamps at the camera a shadow each, as many as there are layers, and draws the shadows again if it's
 /// not the ones drawn.
-mod struct LocalShadows {
+pub struct LocalShadows {
     material: wgpu::Material<scene::Silhouette, LocalView>,
     time: wgpu::Span,
-    drawn: List<Caster>,
-    seen: Fingerprint,
+    drawn: List<realtime::Caster>,
+    seen: realtime::Fingerprint,
 }
 
 impl LocalShadows {
-    mod fn new(gpu: &wgpu::Gpu) -> LocalShadows {
+    pub fn new(gpu: &wgpu::Gpu) -> LocalShadows {
         let mut material = wgpu::Material::depth(from_the_lamp)
         material.bias(2, 2.0)
-        LocalShadows { material, time: wgpu::Span::new(gpu), drawn: List::empty(), seen: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) } }
+        LocalShadows { material, time: wgpu::Span::new(gpu), drawn: List::empty(), seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) } }
     }
 }
 
-impl pipeline::Pass<Frame> for LocalShadows {
+impl pipeline::Pass<realtime::Frame> for LocalShadows {
     fn name(&self) -> string = string::from("lamp shadows")
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
-        frame.casters.clear()
-        for lamp in &frame.lights { frame.casters.push(unshadowed_caster(lamp)) }
+        frame.shadows.casters.clear()
+        for lamp in &frame.lights { frame.shadows.casters.push(unshadowed_caster(lamp)) }
         // Which lamps have a shadow: the brightest at the camera that fit in the layers left.
-        let off = frame.shadow_mode() == SHADOWS_OFF
-        let count = if off { 0 } else { frame.casters.len }
+        let off = frame.shadow_mode() == realtime::SHADOWS_OFF
+        let count = if off { 0 } else { frame.shadows.casters.len }
         let mut taken: List<bool> = List::empty()
         for _ in 0..count { taken.push(false) }
         let mut layers = 0
@@ -189,7 +168,7 @@ impl pipeline::Pass<Frame> for LocalShadows {
             let mut best_rank: f32 = 0.0
             for i in 0..count {
                 let there = taken.get(i) else continue
-                let caster = frame.casters.get(i) else continue
+                let caster = frame.shadows.casters.get(i) else continue
                 if *there || caster.light.kind == scene::DIRECTIONAL { continue }
                 let rank = lamp_rank(caster.light, frame.camera.eye)
                 if rank > best_rank {
@@ -200,9 +179,9 @@ impl pipeline::Pass<Frame> for LocalShadows {
             if best >= count { break }
             let slot = taken.get_mut(best) else break
             *slot = true
-            let caster = frame.casters.get_mut(best) else break
+            let caster = frame.shadows.casters.get_mut(best) else break
             let cost = if caster.light.kind == scene::POINT { 6 } else { 1 }
-            if layers + cost > LOCAL_LAYERS { continue }
+            if layers + cost > realtime::LOCAL_LAYERS { continue }
             caster.layer = layers
             layers += cost
             let far = if caster.light.range > 0.0 { caster.light.range } else { diameter }
@@ -213,17 +192,17 @@ impl pipeline::Pass<Frame> for LocalShadows {
                 caster.scale = 1.0 / half.tan()
             }
         }
-        gpu.write(&mut frame.lights_on_gpu, frame.casters.as_slice())
+        gpu.write(&mut frame.shadows.lights_on_gpu, frame.shadows.casters.as_slice())
         // Rays need no maps (unless the glass is drawn): the lamps that have a shadow are the ones picked, and the maps are drawn again if the shadows go back to them.
         if !frame.draws_shadow_maps() {
             self.drawn = List::empty()
             return
         }
         // What's drawn is what's drawn again when it isn't what was.
-        let now = Fingerprint::of(model)
+        let now = realtime::Fingerprint::of(model)
         let mut changed = !self.seen.is(&now) || self.drawn.len == 0 && layers > 0
-        let mut chosen: List<Caster> = List::empty()
-        for caster in &frame.casters { if caster.layer >= 0 { chosen.push(caster) } }
+        let mut chosen: List<realtime::Caster> = List::empty()
+        for caster in &frame.shadows.casters { if caster.layer >= 0 { chosen.push(caster) } }
         if chosen.len != self.drawn.len { changed = true }
         for i in 0..chosen.len {
             let now_caster = chosen.get(i) else continue
@@ -237,12 +216,12 @@ impl pipeline::Pass<Frame> for LocalShadows {
             for face in 0..faces {
                 let axes = if caster.light.kind == scene::POINT { Axes::of_face(face) } else { Axes { forward: caster.forward, right: caster.right, up: caster.up } }
                 let scale = if caster.light.kind == scene::POINT { POINT_FACE_SCALE } else { caster.scale }
-                self.material.draw_depth(gpu, &frame.local, caster.layer + face, &model.depth, LocalView { eye: caster.light.position, forward: axes.forward, right: axes.right, up: axes.up, scale, near: caster.near, far: caster.far })
+                self.material.draw_depth(gpu, &frame.shadows.local, caster.layer + face, &model.depth, LocalView { eye: caster.light.position, forward: axes.forward, right: axes.right, up: axes.up, scale, near: caster.near, far: caster.far })
             }
         }
         self.time.end(gpu)
         self.drawn = chosen
         self.seen = now
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.time.ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.time.ms(gpu)
 }

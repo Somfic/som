@@ -6,7 +6,7 @@
 //! made less noisy by sharing it between pixels of one surface (a denoiser), the colours put back, the
 //! edges smoothed, and the picture exposed.
 //!
-//! A frame is a `pipeline` of passes over a `Frame`, which holds what they share and what's asked of
+//! A frame is a `pipeline` of stages of passes over a `Frame`, which holds what they share and what's asked of
 //! them (the bounces, whether to denoise), and which the application changes between frames:
 //!
 //! ```
@@ -796,20 +796,30 @@ impl Frame {
         self.models.len - 1
     }
 
-    /// The passes of a frame, in order. Which run depends on what the frame shows.
+    /// The stages of a frame, in order, each with its passes. Which run depends on what the frame shows.
     pub fn passes(gpu: &mut wgpu::Gpu) -> pipeline::Pipeline<Frame> {
+        let mut setup: pipeline::Stage<Frame> = pipeline::Stage::new("setup")
+        setup.add(Prepare {})
+        let mut surfaces: pipeline::Stage<Frame> = pipeline::Stage::new("G-buffer")
+        surfaces.add(Raster {})
+        surfaces.add(Pack {})
+        let mut paths: pipeline::Stage<Frame> = pipeline::Stage::new("paths")
+        paths.add(Reproject { kernel: wgpu::Kernel::empty() })
+        paths.add(Trace { kernel: wgpu::Kernel::empty() })
+        paths.add(Denoise { denoiser: Denoiser::new(gpu) })
+        let mut post: pipeline::Stage<Frame> = pipeline::Stage::new("post")
+        post.add(Compose { kernel: wgpu::Kernel::empty() })
+        post.add(Antialias { kernel: wgpu::Kernel::empty() })
+        post.add(Expose {})
+        let mut present: pipeline::Stage<Frame> = pipeline::Stage::new("present")
+        present.add(Display {})
+        present.add(Settle {})
         let mut passes: pipeline::Pipeline<Frame> = pipeline::Pipeline::new()
-        passes.add(Prepare {})
-        passes.add(Raster {})
-        passes.add(Pack {})
-        passes.add(Reproject { kernel: wgpu::Kernel::empty() })
-        passes.add(Trace { kernel: wgpu::Kernel::empty() })
-        passes.add(Denoise { denoiser: Denoiser::new(gpu) })
-        passes.add(Compose { kernel: wgpu::Kernel::empty() })
-        passes.add(Antialias { kernel: wgpu::Kernel::empty() })
-        passes.add(Expose {})
-        passes.add(Display {})
-        passes.add(Settle {})
+        passes.add(setup)
+        passes.add(surfaces)
+        passes.add(paths)
+        passes.add(post)
+        passes.add(present)
         passes
     }
 }

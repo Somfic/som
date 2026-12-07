@@ -9,13 +9,14 @@ use rndr::gbuffer
 use rndr::reallife
 use rndr::debug
 use rndr::realtime
+use rndr::realtime::renderer
 use rndr::pipeline
 use cui
 
 // Scenes drawn the way a game would: what each pixel sees, its position, which way it faces and
 // its colour from the model's textures, is rasterised into a G-buffer, and only the rays that
-// need tracing are: one from each pixel towards the sun, for its shadow. Crytek Sponza (Frank
-// Meinl, Crytek; CC BY 3.0), a quarter of a million triangles of columns, arches and curtains,
+// need tracing are: one from each pixel towards the sun, for its shadow. Sponza (Frank
+// Meinl, Crytek; CC BY 3.0) as the Khronos Group's glTF sample asset has it, with PBR materials: columns, arches and curtains,
 // and Sibenik Cathedral (Marko Dabrovic; free for non-commercial use), whose coloured windows
 // are the only light there is. Nothing moves, so each frame takes as long. Run `download.sh`
 // first.
@@ -136,18 +137,19 @@ fn sample_model(name: string, file: string, at: Vec3, distance: f32) -> Scene {
 /// The scenes, in the order ] goes through them.
 fn scenes() -> List<Scene> {
     let mut all: List<Scene> = List::empty()
-    // Inside the hall, near its west end (its walls are at x = -1375 and 1250), looking down its
-    // middle and a little up, at the arches and the open roof. The sun comes in through that.
+    // Sponza as the Khronos Group's glTF sample asset has it, with PBR materials and normal maps, in metres: the hall 30 long, its
+    // floor at y = 0, from near its west end down the middle and a little up, at the arches and the open roof. The sun comes in
+    // through that. The first scene, so the one shown to start with.
     all.push(Scene {
         name: string::from("sponza"),
         group: string::from("Levels"),
-        file: string::from("sponza.obj"),
-        camera: gpu::Camera::looking(vec3(-1100.0, 180.0, -40.0), vec3(1200.0, 450.0, -40.0)),
+        file: string::from("khronos/Sponza.gltf"),
+        camera: gpu::Camera::looking(vec3(-9.0, 1.5, 0.0), vec3(9.0, 3.0, 0.0)).range(0.01, 200.0),
         sun: vec3(0.3, 1.0, 0.15),
-        bias: 0.02,
+        bias: 0.001,
         glass: List::empty(),
         own_lights: false,
-        speed: 400.0,
+        speed: 4.0,
     })
     // In the nave, eye high above its low floor, looking west and up at the rose window (the model
     // is in metres, 40 long: x from -20 to 20, y up from the floor at -15.3; the east end is raised
@@ -167,19 +169,6 @@ fn scenes() -> List<Scene> {
         sun: vec3(0.15, 0.7, 0.7),
         bias: 0.001,
         glass: panes,
-        own_lights: false,
-        speed: 4.0,
-    })
-    // The Khronos Group's Sponza, a glTF in metres: the same hall, 30 long, its floor at y = 0, from
-    // near its west end down the middle and a little up.
-    all.push(Scene {
-        name: string::from("sponza (glTF)"),
-        group: string::from("Levels"),
-        file: string::from("khronos/Sponza.gltf"),
-        camera: gpu::Camera::looking(vec3(-9.0, 1.5, 0.0), vec3(9.0, 3.0, 0.0)).range(0.01, 200.0),
-        sun: vec3(0.3, 1.0, 0.15),
-        bias: 0.001,
-        glass: List::empty(),
         own_lights: false,
         speed: 4.0,
     })
@@ -402,9 +391,6 @@ struct Asked {
     scene: usize,
     screenshot: bool,
     fly: bool,
-    /// A pass of the pipeline to turn on or off (its place in the rows), -1 for none, and whether on.
-    toggle: i32,
-    toggle_on: bool,
 }
 
 /// How the dock is laid out at first, and by View, Reset layout: the viewport on the left, the
@@ -418,9 +404,11 @@ struct Dev {
     inspector: bool,
     pipeline: bool,
     show_skipped: bool,
-    /// The pass of the real-time pipeline whose outputs are looked at (its place in the rows), -1 for none, whether the panel of them is open,
+    /// Which stages of the pipeline's panel are folded open, by their number: a stage that isn't here yet is open.
+    stage_open: List<bool>,
+    /// The pass of the real-time pipeline whose outputs are looked at, none for none, whether the panel of them is open,
     /// and how that picture is zoomed and panned.
-    watched: i32,
+    watched: pipeline::Place?,
     output: bool,
     output_view: CuiImageView,
     memory: bool,
@@ -444,7 +432,7 @@ struct Dev {
 }
 
 impl Dev {
-    fn new() -> Dev = Dev { shown: true, inspector: true, pipeline: true, show_skipped: false, watched: -1, output: true, output_view: zeroed(), memory: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 0.8, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0 }
+    fn new() -> Dev = Dev { shown: true, inspector: true, pipeline: true, show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), memory: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0 }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
@@ -549,9 +537,9 @@ fn scrolled(ctx: CuiCtx, id: cstr) {
 /// and a status bar. The panels can be dragged to other places, stacked as tabs, resized and closed
 /// (View opens them again), and scroll what doesn't fit. Changes `frame`, `controls` and `rt`
 /// where it's asked to; the rest it gives back.
-fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut reallife::Frame, controls: &mut Controls, rt: &mut realtime::Frame, shadow_image: usize, viewer: &mut debug::Viewer, viewer_image: usize, ms: f32, rows: &List<pipeline::Row>, memory: &List<wgpu::Held>, area: (i32, i32, i32, i32)) -> Asked {
+fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, frame: &mut reallife::Frame, controls: &mut Controls, rt: &mut realtime::Frame, shadow_image: usize, viewer: &mut debug::Viewer, viewer_image: usize, ms: f32, rows: &List<pipeline::StageRow>, memory: &List<wgpu::Held>, area: (i32, i32, i32, i32)) -> Asked {
     let ctx = ui.ctx
-    let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false, toggle: -1, toggle_on: false }
+    let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false }
 
     let fps = if ms > 0.0 { (1000.0 / ms + 0.5) as i32 } else { 0 }
 
@@ -656,7 +644,7 @@ fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize
 
     if cui_dock_panel_begin_ex(ctx, "Pipeline", &mut dev.pipeline, &zeroed()) {
         scrolled(ctx, "pipeline scroll")
-        pipeline_panel(ctx, dev, viewer, frame, controls, rt, ms, fps, rows, area, &mut asked)
+        pipeline_panel(ctx, dev, viewer, frame, controls, rt, ms, fps, rows, area)
         cui_scroll_end(ctx)
         cui_dock_panel_end(ctx)
     }
@@ -701,6 +689,136 @@ fn dev_ui(ui: &mut cui::Ui, dev: &mut Dev, all: &List<Scene>, shown_scene: usize
 
     cui_box_end(ctx)
     asked
+}
+
+/// The occlusion slot's options: which technique, and GTAO's quality and strength.
+fn ambient_occlusion_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
+    let mut s = rt.settings
+    let qualities: [cstr; 3] = ["Low", "Medium", "High"]
+    let ao_names: [cstr; 3] = ["Material maps", "GTAO", "Ray traced"]
+    match s.ambient_occlusion { realtime::AmbientOcclusion::Gtao(g) => { dev.gtao = g }, _ => {} }
+    let mut ao_quality = dev.gtao.quality as i32
+    let ao = choose_with(ctx, "Ambient occlusion", &ao_names, s.ambient_occlusion as i32, &qualities, &mut ao_quality, s.ambient_occlusion as i32 == 1)
+    dev.gtao.quality = quality_of(ao_quality)
+    if ao == 1 {
+        cui_push_id(ctx, "ao")
+        let mut strength = dev.gtao.strength
+        let mut share: CuiPropOpts = zeroed()
+        share.min = 0.0
+        share.max = 1.0
+        share.step = 0.01
+        share.tooltip = "how dark it is: 0 none, 1 as measured"
+        if cui_prop_float_ex(ctx, "Strength", &mut strength, &share) { dev.gtao.strength = strength.clamp(0.0, 1.0) }
+        cui_pop_id(ctx)
+    }
+    s.ambient_occlusion = ambient_occlusion_of(ao, dev.gtao)
+    rt.settings = s
+}
+
+/// The diffuse slot's options: which technique gives the light from everywhere else.
+fn global_illumination_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
+    let mut s = rt.settings
+    let plain: CuiPropOpts = zeroed()
+    let gi_names: [cstr; 5] = ["Sky", "Light probes", "Screen probes", "Ray traced", "Off"]
+    s.global_illumination = global_illumination_of(choose(ctx, "Global illumination", &gi_names, s.global_illumination as i32))
+    if s.global_illumination == realtime::GlobalIllumination::LightProbes { cui_prop_bool_ex(ctx, "Show probes", &mut rt.inspect.show_probes, &plain) }
+    rt.settings = s
+}
+
+/// The specular slot's options: which technique, and how much it spends.
+fn reflection_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
+    let mut s = rt.settings
+    let qualities: [cstr; 3] = ["Low", "Medium", "High"]
+    let reflection_names: [cstr; 4] = ["Sky", "Screen space", "Ray traced", "Off"]
+    match s.reflections { realtime::Reflections::Sky(q) => { dev.sky_quality = q }, realtime::Reflections::ScreenSpace(q) => { dev.sky_quality = q }, _ => {} }
+    let mut sky_quality = dev.sky_quality as i32
+    let picked = s.reflections as i32
+    let reflections = reflection_number(choose_with(ctx, "Reflections", &reflection_names, reflection_place(picked), &qualities, &mut sky_quality, picked == 0 || picked == 3))
+    dev.sky_quality = quality_of(sky_quality)
+    s.reflections = reflections_of(reflections, dev.sky_quality)
+    rt.settings = s
+}
+
+/// The shadow pass's options: a shadow map and how sharp it is, rays, or none.
+fn shadow_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
+    let mut s = rt.settings
+    let qualities: [cstr; 3] = ["Low", "Medium", "High"]
+    let shadow_names: [cstr; 3] = ["Shadow map", "Ray traced", "Off"]
+    match s.shadows { realtime::Shadows::Map(q) => { dev.shadow_quality = q }, _ => {} }
+    let mut shadow_quality = dev.shadow_quality as i32
+    let shadows = choose_with(ctx, "Shadows", &shadow_names, s.shadows as i32, &qualities, &mut shadow_quality, s.shadows as i32 == 0)
+    dev.shadow_quality = quality_of(shadow_quality)
+    s.shadows = shadows_of(shadows, dev.shadow_quality)
+    rt.settings = s
+}
+
+/// The air slot's options: none, a fog, or a grid of the air and how fine it is.
+fn volumetrics_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
+    let mut s = rt.settings
+    let qualities: [cstr; 3] = ["Low", "Medium", "High"]
+    let volume_names: [cstr; 3] = ["Off", "Fog", "Froxel"]
+    match s.volumetrics { realtime::Volumetrics::Froxel(q) => { dev.volume_quality = q }, _ => {} }
+    let mut volume_quality = dev.volume_quality as i32
+    let volume_picked = s.volumetrics as i32
+    let volumetrics = choose_with(ctx, "Volumetrics", &volume_names, volume_picked, &qualities, &mut volume_quality, volume_picked == 2)
+    dev.volume_quality = quality_of(volume_quality)
+    s.volumetrics = volumetrics_of(volumetrics, dev.volume_quality)
+    rt.settings = s
+}
+
+/// The lighting slot's options: every pixel lit from the G-buffer, or the model drawn lit.
+fn direct_lighting_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
+    let mut s = rt.settings
+    let direct_names: [cstr; 2] = ["Deferred", "Forward"]
+    s.direct_lighting = direct_lighting_of(choose(ctx, "Direct lighting", &direct_names, s.direct_lighting as i32))
+    rt.settings = s
+}
+
+/// The antialiasing slot's options.
+fn anti_aliasing_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
+    let mut s = rt.settings
+    let aa_names: [cstr; 3] = ["Temporal", "FXAA", "Off"]
+    s.anti_aliasing = anti_aliasing_of(off_last_number(choose(ctx, "Anti-aliasing", &aa_names, off_last_place(s.anti_aliasing as i32))))
+    rt.settings = s
+}
+
+/// The transmission pass's options: the glass drawn from the picture, or by rays and how many colours.
+fn glass_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
+    let mut s = rt.settings
+    let qualities: [cstr; 3] = ["Low", "Medium", "High"]
+    let glass_names: [cstr; 3] = ["Screen space", "Ray traced", "Off"]
+    match s.glass { realtime::Glass::RayTraced(q) => { dev.glass_quality = q }, _ => {} }
+    let mut glass_quality = dev.glass_quality as i32
+    let glass_picked = s.glass as i32
+    let glass = off_last_number(choose_with(ctx, "Glass", &glass_names, off_last_place(glass_picked), &qualities, &mut glass_quality, glass_picked == 2))
+    dev.glass_quality = quality_of(glass_quality)
+    s.glass = glass_of(glass, dev.glass_quality)
+    rt.settings = s
+}
+
+/// Whether the pass called `id` (`pipeline::Row::id`) has settings of its own, shown under it whether it ran or not: what the pass does with the
+/// technique it is, not which pass is run.
+fn has_pass_options(id: &string) -> bool = *id == "air" || *id == "transmission";
+
+/// The settings of the pass called `id`, as rows: the air's, which are the froxels' grid and the fog; the glass's.
+fn pass_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame, id: &string) {
+    if *id == "air" { volumetrics_options(ctx, dev, rt) }
+    else if *id == "transmission" { glass_options(ctx, dev, rt) }
+}
+
+/// The settings of the stage called `name`, as rows, under its header: those that say which pass of it runs, and how much it spends.
+fn stage_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame, name: &string) {
+    if *name == "shadows" {
+        shadow_options(ctx, dev, rt)
+    } else if *name == "indirect" {
+        ambient_occlusion_options(ctx, dev, rt)
+        global_illumination_options(ctx, dev, rt)
+        reflection_options(ctx, dev, rt)
+    } else if *name == "direct" {
+        direct_lighting_options(ctx, dev, rt)
+    } else if *name == "post" {
+        anti_aliasing_options(ctx, dev, rt)
+    }
 }
 
 /// The inspector: what's shown and how, in groups that fold. Each row does what its key does.
@@ -839,66 +957,8 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
     // a quality for those that have one. Then the sun's shadow map.
     if controls.realtime() && cui_inspector_group(ctx, "Graphics", &mut dev.lighting_open) {
         let mut s = rt.settings
-        let qualities: [cstr; 3] = ["Low", "Medium", "High"]
-
-        let ao_names: [cstr; 3] = ["Material maps", "GTAO", "Ray traced"]
-        match s.ambient_occlusion { realtime::AmbientOcclusion::Gtao(g) => { dev.gtao = g }, _ => {} }
-        let mut ao_quality = dev.gtao.quality as i32
-        let ao = choose_with(ctx, "Ambient occlusion", &ao_names, s.ambient_occlusion as i32, &qualities, &mut ao_quality, s.ambient_occlusion as i32 == 1)
-        dev.gtao.quality = quality_of(ao_quality)
-        if ao == 1 {
-            cui_push_id(ctx, "ao")
-            let mut strength = dev.gtao.strength
-            let mut share: CuiPropOpts = zeroed()
-            share.min = 0.0
-            share.max = 1.0
-            share.step = 0.01
-            share.tooltip = "how dark it is: 0 none, 1 as measured"
-            if cui_prop_float_ex(ctx, "Strength", &mut strength, &share) { dev.gtao.strength = strength.clamp(0.0, 1.0) }
-            cui_pop_id(ctx)
-        }
-        s.ambient_occlusion = ambient_occlusion_of(ao, dev.gtao)
-
-        let gi_names: [cstr; 5] = ["Sky", "Light probes", "Screen probes", "Ray traced", "Off"]
-        s.global_illumination = global_illumination_of(choose(ctx, "Global illumination", &gi_names, s.global_illumination as i32))
-        if s.global_illumination == realtime::GlobalIllumination::LightProbes { cui_prop_bool_ex(ctx, "Show probes", &mut rt.inspect.show_probes, &plain) }
-
-        let reflection_names: [cstr; 4] = ["Sky", "Screen space", "Ray traced", "Off"]
-        match s.reflections { realtime::Reflections::Sky(q) => { dev.sky_quality = q }, realtime::Reflections::ScreenSpace(q) => { dev.sky_quality = q }, _ => {} }
-        let mut sky_quality = dev.sky_quality as i32
-        let picked = s.reflections as i32
-        let reflections = reflection_number(choose_with(ctx, "Reflections", &reflection_names, reflection_place(picked), &qualities, &mut sky_quality, picked == 0 || picked == 3))
-        dev.sky_quality = quality_of(sky_quality)
-        s.reflections = reflections_of(reflections, dev.sky_quality)
-
-        let shadow_names: [cstr; 3] = ["Shadow map", "Ray traced", "Off"]
-        match s.shadows { realtime::Shadows::Map(q) => { dev.shadow_quality = q }, _ => {} }
-        let mut shadow_quality = dev.shadow_quality as i32
-        let shadows = choose_with(ctx, "Shadows", &shadow_names, s.shadows as i32, &qualities, &mut shadow_quality, s.shadows as i32 == 0)
-        dev.shadow_quality = quality_of(shadow_quality)
-        s.shadows = shadows_of(shadows, dev.shadow_quality)
-
-        let volume_names: [cstr; 3] = ["Off", "Fog", "Froxel"]
-        match s.volumetrics { realtime::Volumetrics::Froxel(q) => { dev.volume_quality = q }, _ => {} }
-        let mut volume_quality = dev.volume_quality as i32
-        let volume_picked = s.volumetrics as i32
-        let volumetrics = choose_with(ctx, "Volumetrics", &volume_names, volume_picked, &qualities, &mut volume_quality, volume_picked == 2)
-        dev.volume_quality = quality_of(volume_quality)
-        s.volumetrics = volumetrics_of(volumetrics, dev.volume_quality)
-
-        let direct_names: [cstr; 2] = ["Deferred", "Forward"]
-        s.direct_lighting = direct_lighting_of(choose(ctx, "Direct lighting", &direct_names, s.direct_lighting as i32))
-        let aa_names: [cstr; 3] = ["Temporal", "FXAA", "Off"]
-        s.anti_aliasing = anti_aliasing_of(off_last_number(choose(ctx, "Anti-aliasing", &aa_names, off_last_place(s.anti_aliasing as i32))))
         let scale_names: [cstr; 3] = ["100%", "75%", "50%"]
         s.render_scale = render_scale_of(choose(ctx, "Resolution", &scale_names, s.render_scale as i32))
-        let glass_names: [cstr; 3] = ["Screen space", "Ray traced", "Off"]
-        match s.glass { realtime::Glass::RayTraced(q) => { dev.glass_quality = q }, _ => {} }
-        let mut glass_quality = dev.glass_quality as i32
-        let glass_picked = s.glass as i32
-        let glass = off_last_number(choose_with(ctx, "Glass", &glass_names, off_last_place(glass_picked), &qualities, &mut glass_quality, glass_picked == 2))
-        dev.glass_quality = quality_of(glass_quality)
-        s.glass = glass_of(glass, dev.glass_quality)
         rt.settings = s
 
         let mut ambient = rt.ambient
@@ -908,6 +968,7 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
         amount.step = 0.01
         if cui_prop_float_ex(ctx, "Ambient", &mut ambient, &amount) { rt.ambient = ambient.clamp(0.0, 1.0) }
         cui_prop_bool_ex(ctx, "Shadow map", &mut rt.inspect.show_shadow_map, &plain)
+        cui_muted(ctx, "The techniques are picked in the Pipeline panel: Options, on a pass.".c_str)
     }
 
     // The paths: more bounces, or fewer, are another picture, so they start again.
@@ -942,16 +1003,93 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
     }
 }
 
-/// The pipeline: how fast frames come, `ms` milliseconds each; where the GPU spends them, in the order the
-/// passes run (each of the pipeline's `rows` with its time and a bar of how much of the frame it is, a box to turn it
-/// off, and, for the ones that weren't wanted this frame, a dimmed line if `dev.show_skipped`); and what's drawn.
-fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, frame: &reallife::Frame, controls: &Controls, rt: &realtime::Frame, ms: f32, fps: i32, rows: &List<pipeline::Row>, area: (i32, i32, i32, i32), asked: &mut Asked) {
+/// Whether the stage's passes are shown in the panel: they are, until it's folded.
+fn stage_is_open(dev: &mut Dev, stage: usize) -> bool {
+    while dev.stage_open.len <= stage { dev.stage_open.push(true) }
+    let open = dev.stage_open.get(stage) else return true
+    *open
+}
+
+/// Folds the stage's passes away, or opens them.
+fn set_stage_open(dev: &mut Dev, stage: usize, open: bool) {
+    let slot = dev.stage_open.get_mut(stage) else return
+    *slot = open
+}
+
+/// Whether the pass at `place` is the one whose outputs are looked at.
+fn is_watched(dev: &Dev, place: pipeline::Place) -> bool {
+    let watched = dev.watched else return false
+    watched.is(&place)
+}
+
+/// A pass, under its stage: its name, its time, and a bar of its share of the longest, `most`.
+fn pass_line(ctx: CuiCtx, row: &pipeline::Row, most: f32, can_view: bool, dev: &mut Dev, viewer: &mut debug::Viewer, rt: &mut realtime::Frame) {
+    // Under its stage: one level in.
+    let mut indent: CuiBox = zeroed()
+    indent.width = grow()
+    indent.pad_left = 20.0
+    cui_box_begin(ctx, &indent)
+    let mut line: CuiBox = zeroed()
+    line.dir = CuiDir::Row
+    line.width = grow()
+    line.gap = 6.0
+    line.align = CuiAlign::Center
+    if !row.ran { line.opacity = 0.5 }
+    cui_box_begin(ctx, &line)
+    cui_label(ctx, row.name.c_str)
+    cui_spacer(ctx)
+    // The time in a column of a width of its own, its end at the same place in every row, and the button the same size and in the same place:
+    // the numbers change each frame, and what is beside them must not move with them.
+    let mut time: CuiBox = zeroed()
+    time.dir = CuiDir::Row
+    time.width = CuiSize { kind: CuiSizeKind::Fixed, value: 64.0 }
+    time.justify = CuiJustify::End
+    cui_box_begin(ctx, &time)
+    if row.ran { cui_muted(ctx, "{hundredths(row.ms)} ms".c_str) } else { cui_muted(ctx, "skipped".c_str) }
+    cui_box_end(ctx)
+    if row.ran && can_view {
+        let mut look: CuiButtonOpts = zeroed()
+        look.variant = CuiButtonVariant::Ghost
+        look.selected = is_watched(dev, row.place)
+        look.tooltip = "Look at what this pass made"
+        look.width = CuiSize { kind: CuiSizeKind::Fixed, value: 52.0 }
+        if cui_button_ex(ctx, "View", &look) {
+            if is_watched(dev, row.place) { dev.watched = none } else { dev.watched = row.place }
+            dev.output = is_watched(dev, row.place)
+            viewer.which = 0
+        }
+    } else {
+        cui_gap(ctx, 52.0)
+    }
+    cui_box_end(ctx)
+    if row.ran {
+        let mut bar: CuiProgressOpts = zeroed()
+        bar.height = 4.0
+        bar.width = grow()
+        cui_progress_ex(ctx, row.ms / most, &bar)
+    }
+    // What this step does, set: one level further in than the step.
+    if can_view && has_pass_options(&row.id) {
+        let mut inner: CuiBox = zeroed()
+        inner.width = grow()
+        inner.pad_left = 12.0
+        cui_box_begin(ctx, &inner)
+        pass_options(ctx, dev, rt, &row.id)
+        cui_box_end(ctx)
+    }
+    cui_box_end(ctx)
+}
+
+/// The pipeline: how fast frames come, `ms` milliseconds each; where the GPU spends them, stage by stage in the order they
+/// run, each a group that folds with its time, and in it its passes (each of the pipeline's `rows` with its time and a bar of how much of the
+/// frame it is, and, for the ones that weren't wanted this frame, a dimmed line if `dev.show_skipped`); and what's drawn.
+fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, frame: &reallife::Frame, controls: &Controls, rt: &mut realtime::Frame, ms: f32, fps: i32, rows: &List<pipeline::StageRow>, area: (i32, i32, i32, i32)) {
     let mut gpu_ms: f32 = 0.0
     let mut most: f32 = 0.01
-    for row in rows {
-        if row.ran {
-            gpu_ms += row.ms
-            most = most.max(row.ms)
+    for stage in rows {
+        gpu_ms += stage.ms
+        for row in &stage.rows {
+            if row.ran { most = most.max(row.ms) }
         }
     }
     // How fast frames come, and how much of that the passes took on the GPU.
@@ -966,61 +1104,38 @@ fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, frame:
     cui_box_end(ctx)
 
     cui_checkbox_ex(ctx, "Show passes that didn't run", &mut dev.show_skipped, &zeroed())
-    // Only the real-time renderer's and the path tracer's passes can be turned off.
-    let can_turn_off = controls.realtime() || controls.mode == PATH_TRACING
-
-    // Each pass: its name, its time, and a bar of its share of the longest.
-    for i in 0..rows.len {
-        let row = rows.get(i) else continue
-        if row.ran || !row.enabled || dev.show_skipped {
-            cui_push_id_int(ctx, i as i32)
-            let mut line: CuiBox = zeroed()
-            line.dir = CuiDir::Row
-            line.width = grow()
-            line.gap = 6.0
-            line.align = CuiAlign::Center
-            if !row.ran { line.opacity = 0.5 }
-            cui_box_begin(ctx, &line)
-            let mut on = row.enabled
-            let mut check: CuiCheckOpts = zeroed()
-            check.disabled = !can_turn_off
-            if cui_checkbox_ex(ctx, row.name.c_str, &mut on, &check) {
-                asked.toggle = i as i32
-                asked.toggle_on = on
-            }
-            cui_spacer(ctx)
-            // The time in a column of a width of its own, its end at the same place in every row, and the button the same size and in the same place:
-            // the numbers change each frame, and what is beside them must not move with them.
-            let mut time: CuiBox = zeroed()
-            time.dir = CuiDir::Row
-            time.width = CuiSize { kind: CuiSizeKind::Fixed, value: 64.0 }
-            time.justify = CuiJustify::End
-            cui_box_begin(ctx, &time)
-            if row.ran { cui_muted(ctx, "{hundredths(row.ms)} ms".c_str) } else { cui_muted(ctx, "skipped".c_str) }
-            cui_box_end(ctx)
-            if row.ran && controls.realtime() {
-                let mut look: CuiButtonOpts = zeroed()
-                look.variant = CuiButtonVariant::Ghost
-                look.selected = dev.watched == i as i32
-                look.tooltip = "Look at what this pass made"
-                look.width = CuiSize { kind: CuiSizeKind::Fixed, value: 52.0 }
-                if cui_button_ex(ctx, "View", &look) {
-                    dev.watched = if dev.watched == i as i32 { -1 } else { i as i32 }
-                    dev.output = dev.watched >= 0
-                    viewer.which = 0
+    // Each stage a group that folds, its time at the end of its header, and in it its passes.
+    let stages_opts: CuiInspectorOpts = zeroed()
+    if cui_inspector_begin_ex(ctx, "stages", &stages_opts) {
+        for stage in rows {
+            if stage.ran || dev.show_skipped {
+                let mut open = stage_is_open(dev, stage.stage)
+                let time = "{hundredths(stage.ms)} ms"
+                let mut head: CuiInspectorGroupOpts = zeroed()
+                head.detail = time.c_str
+                let shown = cui_inspector_group_ex(ctx, stage.name.c_str, &mut open, &head)
+                set_stage_open(dev, stage.stage, open)
+                if shown {
+                    // Which pass runs, and how much it spends: the stage's, one level in.
+                    if controls.realtime() {
+                        let mut inner: CuiBox = zeroed()
+                        inner.width = grow()
+                        inner.pad_left = 20.0
+                        cui_box_begin(ctx, &inner)
+                        stage_options(ctx, dev, rt, &stage.name)
+                        cui_box_end(ctx)
+                    }
+                    for row in &stage.rows {
+                        if row.ran || dev.show_skipped || has_pass_options(&row.id) {
+                            cui_push_id_int(ctx, row.place.pass as i32)
+                            pass_line(ctx, row, most, controls.realtime(), dev, viewer, rt)
+                            cui_pop_id(ctx)
+                        }
+                    }
                 }
-            } else {
-                cui_gap(ctx, 52.0)
             }
-            cui_box_end(ctx)
-            if row.ran {
-                let mut bar: CuiProgressOpts = zeroed()
-                bar.height = 4.0
-                bar.width = grow()
-                cui_progress_ex(ctx, row.ms / most, &bar)
-            }
-            cui_pop_id(ctx)
         }
+        cui_inspector_end(ctx)
     }
     let mut total_line: CuiBox = zeroed()
     total_line.dir = CuiDir::Row
@@ -1061,7 +1176,7 @@ fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, frame:
 /// What the pass picked in the pipeline's panel made (`viewer`, which the pipeline told as the pass ran): which of its outputs, how the numbers are
 /// turned to colours, and the picture, which zooms and pans.
 fn output_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, viewer_image: usize) {
-    if dev.watched < 0 {
+    let watched = dev.watched else {
         cui_muted(ctx, "Press View on a pass in the Pipeline panel to look at what it made.".c_str)
         return
     }
@@ -1273,7 +1388,7 @@ fn main() {
     let mut sky_maker = scene::SkyMaker::new(&mut gpu)
     let mut sky_made_for: (i32, f32, usize) = (-1, -1.0, 0)
     let mut fog_made_for: (f32, f32, usize) = (-1.0, -1.0, 0)
-    let mut rt_passes = realtime::Frame::passes(&mut gpu)
+    let mut rt_passes = renderer::passes(&mut gpu)
     gpu.set_owner(string::from("interface"))
     let mut inspector = debug::Inspector::new(&mut gpu)
 
@@ -1282,12 +1397,14 @@ fn main() {
     // camera's flown for as long as the right button's held, as it was pressed in the viewport.
     let mut ui = cui::Ui::themed(&mut window, CuiThemeMode::Dark)
     let mut dev = Dev::new()
-    // `SOM_INSPECT=3` opens the output of the fourth pass of the real-time pipeline: for a picture of it.
+    // `SOM_INSPECT_STAGE=3 SOM_INSPECT=0` opens the output of the first pass of the fourth stage of the real-time pipeline: for a picture of it.
+    let inspect_stage_text: string? = io::get_env("SOM_INSPECT_STAGE")
     let inspect_text: string? = io::get_env("SOM_INSPECT")
-    if inspect_text {
-        let n: i32? = i32::parse(inspect_text)
-        if n {
-            dev.watched = n as i32
+    if inspect_stage_text && inspect_text {
+        let stage: usize? = usize::parse(inspect_stage_text)
+        let pass: usize? = usize::parse(inspect_text)
+        if stage && pass {
+            dev.watched = pipeline::Place { stage, pass }
             dev.output = true
         }
     }
@@ -1616,7 +1733,7 @@ fn main() {
         let area = dev.area(&ui, &gpu)
         let (ax, ay, aw, ah) = area
         if dev.shown { gpu.draw_in(ax, ay, aw, ah) } else { gpu.draw_in_window() }
-        let mut rows: List<pipeline::Row> = List::empty()
+        let mut rows: List<pipeline::StageRow> = List::empty()
         let memory = gpu.memory()
         if controls.realtime() {
             let shown_model = frame.models.get(frame.at) else break
@@ -1659,7 +1776,7 @@ fn main() {
         let scene = all.get(shown_scene) else break
         // The mouse steers the camera while flying, so the UI gets no input then.
         if controls.flying { window.events = List::empty() }
-        let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false, toggle: -1, toggle_on: false }
+        let mut asked = Asked { scene: shown_scene, screenshot: false, fly: false }
         if dev.shown {
             ui.set_zoom(dev.zoom)
             ui.begin(&window)
@@ -1673,10 +1790,6 @@ fn main() {
         }
         if asked.scene != shown_scene { wanted = asked.scene }
         if asked.fly { toggle_flight = true }
-        // A pass of the pipeline turned on or off in its panel.
-        if asked.toggle >= 0 {
-            if controls.realtime() { rt_passes.set_enabled(asked.toggle as usize, asked.toggle_on) } else if controls.mode == PATH_TRACING { passes.set_enabled(asked.toggle as usize, asked.toggle_on) }
-        }
         // The frame as it is shown, the panel too, saved beside where this was run.
         if (!typing && window.pressed(sdl::Key::P)) || asked.screenshot {
             let file = "{scene.name}.png"
@@ -1689,7 +1802,7 @@ fn main() {
         if shot && shown_frames == shot_after && wanted == shown_scene {
             gpu.screenshot(shot)
             // What each pass took on the GPU this frame, for comparing builds.
-            for row in &rows { if row.ran { println("  {row.name}: {row.ms} ms") } }
+            for stage in &rows { for row in &stage.rows { if row.ran { println("  {stage.name}, {row.name}: {row.ms} ms") } } }
             println("  frame: {ms} ms")
             for row in &memory { println("  memory: {row.owner}, {wgpu::memory_kind_name(row.kind)}: {row.bytes / 1048576} MB") }
         }

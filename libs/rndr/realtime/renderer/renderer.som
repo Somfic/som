@@ -1,0 +1,40 @@
+//! The stages in order, as a `pipeline::Pipeline` over a `realtime::Frame`, and what starts a frame.
+
+use som::gpu
+use som::gpu::ray
+use som::mem
+use som::noise
+use wgpu
+use rndr::scene
+use rndr::gbuffer
+use rndr::pbr
+use rndr::reallife
+use rndr::post
+use rndr::pipeline
+use rndr::realtime
+use rndr::realtime::composite
+use rndr::realtime::direct
+use rndr::realtime::indirect
+use rndr::realtime::inspect
+use rndr::realtime::postprocess
+use rndr::realtime::present
+use rndr::realtime::shadows
+use rndr::realtime::surfaces
+use rndr::realtime::transparency
+
+
+/// The stages of a frame, in order, each with its passes; where a step has more than one technique they are a `pipeline::Slot`.
+pub fn passes(gpu: &mut wgpu::Gpu) -> pipeline::Pipeline<realtime::Frame> {
+    let mut passes: pipeline::Pipeline<realtime::Frame> = pipeline::Pipeline::new()
+    passes.add(setup_stage())
+    passes.add(shadow_stage(gpu))
+    passes.add(surface_stage())
+    passes.add(indirect_stage(gpu))
+    passes.add(direct_stage(gpu))
+    passes.add(composite_stage(gpu))
+    passes.add(transparency_stage(gpu))
+    passes.add(post_stage(gpu))
+    passes.add(inspect_stage(gpu))
+    passes.add(present_stage())
+    passes
+}

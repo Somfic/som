@@ -1,0 +1,93 @@
+/// Another name for `buffer`, for a draw's uniforms to hold: a buffer doesn't copy, and the
+/// frame keeps its own.
+pub fn handle<T>(buffer: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: buffer.id, len: buffer.len };
+
+impl Frame {
+    /// How the lights' shadows are found this frame.
+    pub fn shadow_mode(&self) -> u32 = settings_mode(self.settings)
+
+    /// Whether the glass is drawn: it's shaded as it's drawn, which can't trace, so it looks the shadow maps up.
+    pub fn draws_glass(&self) -> bool = !self.settings.glass.is_off() && self.model.at(0).glass.len > 0
+
+    /// Whether the shadow maps are drawn: when they're the shadows, and when the glass needs them though the shadows are rays.
+    pub fn draws_shadow_maps(&self) -> bool {
+        let mode = self.shadow_mode()
+        mode == SHADOWS_BY_MAP || mode == SHADOWS_BY_RAYS && self.draws_glass()
+    }
+}
+
+/// How many pixels across and down each layer of the lamps' shadow map is, and how many layers it has.
+pub @const LOCAL_SIZE: i32 = 1024
+
+pub @const LOCAL_LAYERS: i32 = 24
+
+/// A light as the forward shader has it: the light, and where its shadow is, if it has one.
+pub struct Caster {
+    pub light: scene::Light,
+    /// The first layer of the lamps' shadow map it's drawn in, -1 for none: a point light has six, from here.
+    pub layer: i32,
+    pub near: f32,
+    pub far: f32,
+    /// How much the view is magnified by: 1 over the tangent of half the angle it sees across.
+    pub scale: f32,
+    /// A spot light's view: the way it looks, and the two ways across what it sees.
+    pub forward: Vec3,
+    pub right: Vec3,
+    pub up: Vec3,
+}
+
+impl Copy for Caster {}
+
+/// A model's identity, by what no other model has the same of: how many triangles and parts, and how far across it
+/// goes. What a pass that keeps something of the model goes by to know it's another.
+pub struct Fingerprint {
+    pub triangles: usize,
+    pub parts: usize,
+    pub low: Vec3,
+    pub high: Vec3,
+}
+
+impl Fingerprint {
+    pub fn of(model: &scene::Model) -> Fingerprint = Fingerprint { triangles: model.triangles, parts: model.parts, low: model.low, high: model.high };
+
+    pub fn is(&self, other: &Fingerprint) -> bool {
+        self.triangles == other.triangles && self.parts == other.parts && self.low.x == other.low.x && self.low.y == other.low.y
+            && self.low.z == other.low.z && self.high.x == other.high.x && self.high.y == other.high.y && self.high.z == other.high.z
+    }
+}
+
+/// What a pass that made one image made, for the pipeline's viewer (`pipeline::Observer`).
+pub fn showing(name: string, image: &gpu::Image<Vec4>) -> List<pipeline::Output> {
+    let mut list: List<pipeline::Output> = List::empty()
+    adding(&mut list, name, image)
+    list
+}
+
+/// `showing`, for a pass that made more than one: adds `image` to what it made.
+pub fn adding(list: &mut List<pipeline::Output>, name: string, image: &gpu::Image<Vec4>) {
+    list.push(pipeline::Output { name, shown: pipeline::Shown::Colour(pipeline::alias(image)) })
+}
+
+impl Frame {
+    /// Whether the world probes are needed: for the diffuse light that is them or ends its rays on them, and for the specular light's idea of how much sky a
+    /// surface can see (`probe_sample`), which the sky's reflection and the traced one's that missed would otherwise show everywhere.
+    pub fn wants_world_probes(&self) -> bool {
+        let s = self.settings
+        s.global_illumination == GlobalIllumination::LightProbes || s.global_illumination == GlobalIllumination::ScreenProbes || match s.volumetrics { Volumetrics::Froxel(_) => true, _ => false } || match s.reflections { Reflections::Sky(quality) => quality != Quality::Low, Reflections::RayTraced => true, Reflections::ScreenSpace(quality) => quality != Quality::Low, Reflections::Off => false }
+    }
+}
+
+/// How shadows are found, a `Lighting`'s `mode`.
+pub @const SHADOWS_OFF: u32 = 0
+
+pub @const SHADOWS_BY_MAP: u32 = 1
+
+pub @const SHADOWS_BY_RAYS: u32 = 2
+
+/// How the lights' shadows are found with `settings` (`Lighting::mode`): rays are for a kernel to trace, so forward lighting, which draws, uses the maps.
+pub fn settings_mode(settings: GraphicsSettings) -> u32 {
+    if settings.shadows.is_off() { return SHADOWS_OFF }
+    if settings.shadows.is_traced() && settings.direct_lighting == DirectLighting::Deferred { return SHADOWS_BY_RAYS }
+    SHADOWS_BY_MAP
+}
+

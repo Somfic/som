@@ -1,0 +1,72 @@
+// `som test libs/rndr` runs these, with the rest of the engine's: what a slot wants and is called, and where a pass is, which need no GPU.
+
+struct Toy {
+    wanted: i32,
+}
+
+struct Technique {
+    which: i32,
+}
+
+impl Pass<Toy> for Technique {
+    fn name(&self) -> string = "technique {self.which}"
+    fn runs(&self, frame: &Toy) -> bool = frame.wanted == self.which
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Toy) {}
+}
+
+fn slot_of_three() -> Slot<Toy> {
+    let mut slot: Slot<Toy> = Slot::new("step")
+    slot.add(Technique { which: 0 })
+    slot.add(Technique { which: 1 })
+    slot.add(Technique { which: 2 })
+    slot
+}
+
+@test
+fn a_place_is_the_same_pass_only_in_its_stage_and_its_number() {
+    let here = Place { stage: 2, pass: 1 }
+    assert(here.is(&Place { stage: 2, pass: 1 }), "a place isn't itself")
+    assert(!here.is(&Place { stage: 2, pass: 0 }), "another pass of the stage is the same")
+    assert(!here.is(&Place { stage: 1, pass: 1 }), "the same number in another stage is the same")
+}
+
+@test
+fn a_slot_wants_to_run_when_one_of_its_techniques_does() {
+    let slot = slot_of_three()
+    for i in 0..3 {
+        assert(slot.runs(&Toy { wanted: i }), "the slot doesn't run for technique {i}")
+    }
+}
+
+@test
+fn a_slot_none_of_whose_techniques_run_does_not() {
+    let slot = slot_of_three()
+    assert(!slot.runs(&Toy { wanted: 7 }), "the slot runs for a technique it hasn't")
+    assert(!slot.runs(&Toy { wanted: -1 }), "the slot runs for none")
+}
+
+@test
+fn a_slot_is_called_what_it_is_until_a_technique_has_run() {
+    let slot = slot_of_three()
+    assert(slot.name() == "step", "it is called {slot.name()}")
+}
+
+fn never(frame: &Toy) -> bool = false;
+
+fn when_two(frame: &Toy) -> bool = frame.wanted == 2;
+
+@test
+fn a_stage_is_wanted_by_every_frame_unless_it_says_otherwise() {
+    let stage: Stage<Toy> = Stage::new("step")
+    assert(stage.wants(&Toy { wanted: 0 }), "a stage without a say isn't wanted")
+}
+
+@test
+fn a_stage_that_says_when_is_wanted_only_then() {
+    let mut stage: Stage<Toy> = Stage::new("step")
+    stage.when(when_two)
+    assert(stage.wants(&Toy { wanted: 2 }), "a stage isn't wanted when it says it is")
+    assert(!stage.wants(&Toy { wanted: 1 }), "a stage is wanted when it says it isn't")
+    stage.when(never)
+    assert(!stage.wants(&Toy { wanted: 2 }), "a stage that is never wanted is")
+}

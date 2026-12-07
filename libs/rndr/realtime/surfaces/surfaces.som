@@ -1,0 +1,15 @@
+//! What each pixel sees: the model drawn into the G-buffer, with the jitter its antialiasing looks through.
+
+use som::gpu
+use som::gpu::ray
+use som::mem
+use som::noise
+use wgpu
+use rndr::scene
+use rndr::gbuffer
+use rndr::pbr
+use rndr::reallife
+use rndr::post
+use rndr::pipeline
+use rndr::realtime
+

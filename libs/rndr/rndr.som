@@ -8,7 +8,7 @@
 //! - `post`: what's done to a picture once it's drawn: exposure, temporal antialiasing, the tonemap.
 //! - `pipeline`: a frame as passes run in order, each timed on the GPU.
 //! - `reallife`: the path tracer, the reference the real-time renderer is compared with.
-//! - `realtime`: the real-time renderer, what a game draws with.
+//! - `realtime`: the real-time renderer, what a game draws with: its `Frame` and settings, and a module for each stage of drawing a frame in a folder of its own (`shadows`, `surfaces`, `indirect`, `direct`, `composite`, `transparency`, `postprocess`, `inspect`, `present`), put in order by `realtime::renderer`.
 //! - `debug`: the G-buffer's own maps, drawn straight to the window, to see what a scene is doing.
 //!
 //! ```
@@ -31,4 +31,5 @@ use rndr::post
 use rndr::pipeline
 use rndr::reallife
 use rndr::realtime
+use rndr::realtime::renderer
 use rndr::debug

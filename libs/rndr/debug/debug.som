@@ -90,13 +90,19 @@ impl Inspector {
     }
 
     /// How long each step of the last frames took on the GPU, in milliseconds, as the GPU has said (a frame
-    /// or so behind): a row for each, for a panel to show.
-    pub fn rows(&mut self, gpu: &mut wgpu::Gpu) -> List<pipeline::Row> {
+    /// or so behind): a stage with a row for each, for a panel to show.
+    pub fn rows(&mut self, gpu: &mut wgpu::Gpu) -> List<pipeline::StageRow> {
         let mut rows: List<pipeline::Row> = List::empty()
-        rows.push(pipeline::Row { name: string::from("raster"), enabled: true, ran: true, ms: gpu.draw_ms(&self.surfaces) })
-        rows.push(pipeline::Row { name: string::from("pack"), enabled: true, ran: true, ms: gpu.pack_ms(&self.surfaces) })
-        rows.push(pipeline::Row { name: string::from("map"), enabled: true, ran: true, ms: self.map.time_ms(gpu) })
-        rows
+        let raster = gpu.draw_ms(&self.surfaces)
+        let pack = gpu.pack_ms(&self.surfaces)
+        let map = self.map.time_ms(gpu)
+        rows.push(pipeline::Row { name: string::from("raster"), id: string::from("raster"), place: pipeline::Place { stage: 0, pass: 0 }, ran: true, ms: raster })
+        rows.push(pipeline::Row { name: string::from("pack"), id: string::from("pack"), place: pipeline::Place { stage: 0, pass: 1 }, ran: true, ms: pack })
+        rows.push(pipeline::Row { name: string::from("map"), id: string::from("map"), place: pipeline::Place { stage: 0, pass: 2 }, ran: true, ms: map })
+        let ms = raster + pack + map
+        let mut stages: List<pipeline::StageRow> = List::empty()
+        stages.push(pipeline::StageRow { name: string::from("G-buffer view"), stage: 0, ran: true, ms, rows })
+        stages
     }
 
     /// Shows `map` of `model` as `camera` sees it, over the whole window.

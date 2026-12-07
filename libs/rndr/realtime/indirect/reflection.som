@@ -8,6 +8,7 @@
 /// How rough a surface can be and still have its reflection traced, and how bright its shine (what it keeps of light, from 0 to 1) has to be
 /// to be worth it. Below either it doesn't show, and has the sky's.
 @const REFLECT_ROUGHEST: f32 = 0.55
+
 @const REFLECT_FAINTEST: f32 = 0.08
 
 /// How many frames at most a reflection is the average of.
@@ -24,7 +25,7 @@ mod fn reflects(ambient: pbr::Ambient) -> bool {
 
 /// One sample of the reflection on `g`, as seen from `eye`: the light along a ray in a way its shine sends it from, in `x`, `y` and `z`. Dark for
 /// a surface that isn't traced for (`reflects`), and the sky.
-fn traced_reflection(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &reallife::Looks, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, grid: Grid, eye: Vec3, lift: f32, p: Vec2i, frame: u32) -> Vec4 {
+fn traced_reflection(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &reallife::Looks, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, grid: realtime::Grid, eye: Vec3, lift: f32, p: Vec2i, frame: u32) -> Vec4 {
     let dark = vec4(0.0, 0.0, 0.0, 1.0)
     if g.part == 0 { return dark }
     let r = receiver_of(g, materials, eye)
@@ -70,7 +71,7 @@ fn traced_reflection(g: gbuffer::Surface, scene: &ray::Traced, materials: &gpu::
 
 /// The specular light of `g`: what its shine keeps of the reflection `light` (traced and averaged) if it's traced for, else of the sky reflected at its
 /// roughness, and what its coat keeps of the sky, darkened by what it keeps of the sky (`kept`), and `scale` of it, seen from `eye`.
-fn reflected_light(g: gbuffer::Surface, light: Vec4, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32, sky: &scene::Sky, grid: Grid, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> Vec4 {
+fn reflected_light(g: gbuffer::Surface, light: Vec4, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32, sky: &scene::Sky, grid: realtime::Grid, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let r = receiver_of(g, materials, eye)
     let cos_v = r.shading.dot(r.to_eye).max(0.0001)
@@ -93,7 +94,7 @@ fn reflected_light(g: gbuffer::Surface, light: Vec4, kept: Vec4, materials: &gpu
 }
 
 /// Specular light from the model by rays, one a pixel. The world probes it ends its rays on are kept up (`ProbeUpdate`), and it runs after them.
-mod struct TracedReflection {
+pub struct TracedReflection {
     trace: wgpu::Kernel<Vec4>,
     accumulator: Accumulator,
     apply: wgpu::Kernel<Vec4>,
@@ -102,47 +103,47 @@ mod struct TracedReflection {
 }
 
 impl TracedReflection {
-    mod fn new(gpu: &mut wgpu::Gpu) -> TracedReflection {
+    pub fn new(gpu: &mut wgpu::Gpu) -> TracedReflection {
         TracedReflection { trace: wgpu::Kernel::empty(), accumulator: Accumulator::new(gpu), apply: wgpu::Kernel::empty(), raw: gpu.image(1, 1), light: gpu.image(1, 1) }
     }
 }
 
-impl pipeline::Pass<Frame> for TracedReflection {
-    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("specular"), &frame.specular)
-    fn name(&self) -> string = string::from("specular: ray traced")
-    fn runs(&self, frame: &Frame) -> bool = match frame.settings.reflections { Reflections::RayTraced => true, _ => false }
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+impl pipeline::Pass<realtime::Frame> for TracedReflection {
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(string::from("specular"), &frame.indirect.specular)
+    fn name(&self) -> string = string::from("ray traced")
+    fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.reflections { realtime::Reflections::RayTraced => true, _ => false }
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
         frame.ready_to_trace(gpu)
         gpu.fit_points(&mut self.raw)
         gpu.fit_points(&mut self.light)
         {
             let held = &frame.rays
-            let surfaces = &frame.surfaces
-            let irradiance = &frame.cache.irradiance
-            let depth = &frame.cache.depth
-            let grid = frame.grid
+            let surfaces = &frame.gbuffer.surfaces
+            let irradiance = &frame.indirect.cache.irradiance
+            let depth = &frame.indirect.cache.depth
+            let grid = frame.indirect.grid
             let eye = frame.camera.eye
             let lift = (model.high - model.low).length * 0.00001
             let counter = frame.counter
             let sky = frame.sky
             self.trace.fill(gpu, &mut self.raw, (p) => traced_reflection(surfaces.get(p), &held.scene, &held.materials, &held.lamps, &held.looks, &sky, &*irradiance, &*depth, grid, eye, lift, p, counter))
         }
-        self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.surfaces, &frame.previous, frame.last_camera, &self.raw, &mut self.light, 0.0, false, REFLECT_HISTORY)
+        self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.gbuffer.surfaces, &frame.gbuffer.previous, frame.gbuffer.last_camera, &self.raw, &mut self.light, 0.0, false, REFLECT_HISTORY)
         {
             let held = &frame.rays
-            let surfaces = &frame.surfaces
+            let surfaces = &frame.gbuffer.surfaces
             let light = &self.light
-            let occlusion = &frame.occlusion
-            let irradiance = &frame.cache.irradiance
-            let depth = &frame.cache.depth
-            let grid = frame.grid
+            let occlusion = &frame.indirect.occlusion
+            let irradiance = &frame.indirect.cache.irradiance
+            let depth = &frame.indirect.cache.depth
+            let grid = frame.indirect.grid
             let lift = (model.high - model.low).length * 0.00001
             let eye = frame.camera.eye
             let scale = frame.ambient
             let sky = frame.sky
-            self.apply.fill(gpu, &mut frame.specular, (p) => reflected_light(surfaces.get(p), light.get(p), occlusion.get(p), &held.materials, eye, scale, &sky, grid, &held.scene, &*irradiance, &*depth, lift))
+            self.apply.fill(gpu, &mut frame.indirect.specular, (p) => reflected_light(surfaces.get(p), light.get(p), occlusion.get(p), &held.materials, eye, scale, &sky, grid, &held.scene, &*irradiance, &*depth, lift))
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.trace.time_ms(gpu) + self.accumulator.ms(gpu) + self.apply.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.trace.time_ms(gpu) + self.accumulator.ms(gpu) + self.apply.time_ms(gpu)
 }

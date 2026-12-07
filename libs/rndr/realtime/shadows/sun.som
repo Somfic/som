@@ -1,0 +1,75 @@
+/// How far, in the shadow map's pixels, a point is moved along its normal before it's looked up,
+/// and how far in depth: so a surface isn't in its own shadow.
+pub @const NORMAL_OFFSET: f32 = 1.5
+
+pub @const DEPTH_BIAS: f32 = 0.0004
+
+/// What the shadow pass is told: where a point is from the sun.
+struct Shadow {
+    pub view: Mat4,
+}
+
+@vertex
+fn from_the_sun(c: scene::Silhouette, s: &Shadow) -> gpu::Vertex<f32> {
+    gpu::Vertex { position: s.view * vec4(c.position.x, c.position.y, c.position.z, 1.0), passed: 0.0 }
+}
+
+/// The sun's view of the box from `low` to `high`: from beyond its bounding sphere, along `towards` the sun, taking in
+/// all of it, and how big a pixel of the map is in the world.
+pub fn sun_view(low: Vec3, high: Vec3, towards: Vec3) -> (Mat4, f32) {
+    let middle = (low + high) * 0.5
+    let radius = ((high - low).length * 0.5).max(1.0)
+    let way = towards.normalized
+    let upwards = if way.y.abs() > 0.99 { vec3(0.0, 0.0, 1.0) } else { vec3(0.0, 1.0, 0.0) }
+    let view = Mat4::look_at(middle + way * radius, middle, upwards)
+    let projection = Mat4::orthographic(-radius, radius, -radius, radius, 0.0, radius * 2.0)
+    (projection * view, radius * 2.0 / realtime::SHADOW_SIZE as f32)
+}
+
+/// Draws the model from the sun, for the shadow it casts, again only when the map has what it was drawn with different: the sun's view, the model, or
+/// the map itself (another size). A map that isn't drawn keeps what it holds.
+pub struct ShadowMap {
+    material: wgpu::Material<scene::Silhouette, Shadow>,
+    time: wgpu::Span,
+    drawn: bool,
+    drawn_view: Mat4,
+    drawn_size: i32,
+    seen: realtime::Fingerprint,
+}
+
+impl ShadowMap {
+    pub fn new(gpu: &wgpu::Gpu) -> ShadowMap {
+        ShadowMap {
+            material: wgpu::Material::depth(from_the_sun),
+            time: wgpu::Span::new(gpu),
+            drawn: false,
+            drawn_view: Mat4::identity(),
+            drawn_size: 0,
+            seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
+        }
+    }
+}
+
+impl pipeline::Pass<realtime::Frame> for ShadowMap {
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> {
+        let mut list: List<pipeline::Output> = List::empty()
+        list.push(pipeline::Output { name: string::from("sun shadow map"), shown: pipeline::Shown::Depth(frame.shadows.map) })
+        list
+    }
+    fn name(&self) -> string = string::from("shadow")
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.shadows.shadowed && frame.draws_shadow_maps()
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        let model = frame.model.at(0)
+        let view = frame.shadows.sun_view
+        let now = realtime::Fingerprint::of(model)
+        if self.drawn && self.drawn_view == view && self.drawn_size == frame.shadows.map.width && self.seen.is(&now) { return }
+        self.time.begin(gpu)
+        self.material.draw_depth(gpu, &frame.shadows.map, 0, &model.depth, Shadow { view })
+        self.time.end(gpu)
+        self.drawn = true
+        self.drawn_view = view
+        self.drawn_size = frame.shadows.map.width
+        self.seen = now
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.time.ms(gpu)
+}

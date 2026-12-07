@@ -1,0 +1,153 @@
+/// Sizes the images to the window, finds the sun.
+mod fn setup_stage() -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("setup")
+    stage.add(Prepare {})
+    stage
+}
+
+/// The shadow maps of the sun and of the lamps: what the lights' passes read, from where the lights are, not the camera.
+mod fn shadow_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("shadows")
+    gpu.set_owner(string::from("pass: ShadowMap"))
+    stage.add(shadows::ShadowMap::new(gpu))
+    gpu.set_owner(string::from("pass: LocalShadows"))
+    stage.add(shadows::LocalShadows::new(gpu))
+    gpu.set_owner(string::from("pass: SunRays"))
+    stage.add(shadows::SunRays::new(gpu))
+    stage
+}
+
+/// What each pixel sees: the model drawn into the G-buffer.
+mod fn surface_stage() -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("G-buffer")
+    stage.add(surfaces::Raster::new())
+    stage
+}
+
+/// The light from everywhere else, from the G-buffer: how much of the sky each pixel keeps, and the light its matte part and its shine get.
+mod fn indirect_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("indirect")
+
+    let mut occlusion: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("occlusion")
+    gpu.set_owner(string::from("pass: MaterialOcclusion"))
+    occlusion.add(indirect::MaterialOcclusion::new())
+    gpu.set_owner(string::from("pass: TracedOcclusion"))
+    occlusion.add(indirect::TracedOcclusion::new(gpu))
+    gpu.set_owner(string::from("pass: GroundTruthOcclusion"))
+    occlusion.add(indirect::GroundTruthOcclusion::new(gpu))
+    gpu.set_owner(string::from("pass: DepthOcclusion, medium"))
+    occlusion.add(indirect::DepthOcclusion::new(gpu, realtime::Quality::Medium))
+    gpu.set_owner(string::from("pass: DepthOcclusion, low"))
+    occlusion.add(indirect::DepthOcclusion::new(gpu, realtime::Quality::Low))
+    stage.add(occlusion)
+
+    // What the light probes and the reflections of the world go by, kept up to date for whichever of them is picked.
+    gpu.set_owner(string::from("pass: ProbeUpdate"))
+    stage.add(indirect::ProbeUpdate::new())
+
+    let mut diffuse: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("diffuse")
+    gpu.set_owner(string::from("pass: SkyDiffuse"))
+    diffuse.add(indirect::SkyDiffuse::new(gpu))
+    gpu.set_owner(string::from("pass: ProbeLight"))
+    diffuse.add(indirect::ProbeLight::new(gpu))
+    gpu.set_owner(string::from("pass: ScreenProbes"))
+    diffuse.add(indirect::ScreenProbes::new(gpu))
+    gpu.set_owner(string::from("pass: TracedBounce"))
+    diffuse.add(indirect::TracedBounce::new(gpu))
+    gpu.set_owner(string::from("pass: NoDiffuse"))
+    diffuse.add(indirect::NoDiffuse::new())
+    stage.add(diffuse)
+
+    let mut specular: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("specular")
+    gpu.set_owner(string::from("pass: SkySpecular, high"))
+    specular.add(indirect::SkySpecular::new(gpu, realtime::Quality::High))
+    gpu.set_owner(string::from("pass: SkySpecular, medium"))
+    specular.add(indirect::SkySpecular::new(gpu, realtime::Quality::Medium))
+    gpu.set_owner(string::from("pass: SkySpecular, low"))
+    specular.add(indirect::SkySpecular::new(gpu, realtime::Quality::Low))
+    gpu.set_owner(string::from("pass: TracedReflection"))
+    specular.add(indirect::TracedReflection::new(gpu))
+    gpu.set_owner(string::from("pass: ScreenReflection"))
+    specular.add(indirect::ScreenReflection::new(gpu))
+    gpu.set_owner(string::from("pass: NoSpecular"))
+    specular.add(indirect::NoSpecular::new())
+    stage.add(specular)
+    stage
+}
+
+/// The light of the lights themselves on each pixel.
+mod fn direct_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("direct")
+    let mut lighting: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("lighting")
+    gpu.set_owner(string::from("pass: ForwardDirect"))
+    lighting.add(direct::ForwardDirect::new(gpu))
+    gpu.set_owner(string::from("pass: DeferredDirect"))
+    lighting.add(direct::DeferredDirect::new(gpu))
+    stage.add(lighting)
+    stage
+}
+
+/// The light put together into the picture, with the air over it.
+mod fn composite_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("composite")
+    gpu.set_owner(string::from("pass: Combine"))
+    stage.add(composite::Combine::new())
+    let mut air: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("air")
+    gpu.set_owner(string::from("pass: AnalyticFog"))
+    air.add(composite::AnalyticFog::new())
+    gpu.set_owner(string::from("pass: FroxelFog"))
+    air.add(composite::FroxelFog::new(gpu))
+    stage.add(air)
+    stage
+}
+
+/// Whether the model has any glass to draw this frame.
+mod fn has_glass(frame: &realtime::Frame) -> bool = frame.draws_glass();
+
+/// What is drawn over the picture, showing what is behind it.
+mod fn transparency_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("transparency")
+    stage.when(has_glass)
+    gpu.set_owner(string::from("pass: Transmission"))
+    stage.add(transparency::Transmission::new(gpu))
+    stage
+}
+
+/// What is done to the finished picture: its edges smoothed, and the exposure measured.
+mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("post")
+    let mut antialiasing: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("antialiasing")
+    gpu.set_owner(string::from("pass: TemporalAntialias"))
+    antialiasing.add(postprocess::TemporalAntialias::new(gpu))
+    gpu.set_owner(string::from("pass: NoAntialias"))
+    antialiasing.add(postprocess::NoAntialias::new())
+    gpu.set_owner(string::from("pass: FxaaAntialias"))
+    antialiasing.add(postprocess::FxaaAntialias::new())
+    stage.add(antialiasing)
+    gpu.set_owner(string::from("pass: Expose"))
+    stage.add(postprocess::Expose::new(gpu))
+    stage
+}
+
+/// Whether anything of the renderer itself is looked at this frame: a view of how many times pixels are drawn, the shadow map, the probes.
+mod fn is_inspecting(frame: &realtime::Frame) -> bool = frame.view == realtime::SHOW_OVERDRAW || frame.view == realtime::SHOW_LAYERS || frame.inspect.show_shadow_map || frame.inspect.show_probes;
+
+/// What is drawn to look at the renderer itself, not part of a picture: each only when asked for.
+mod fn inspect_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("inspect")
+    stage.when(is_inspecting)
+    gpu.set_owner(string::from("pass: Overdraw"))
+    stage.add(inspect::Overdraw::new())
+    gpu.set_owner(string::from("pass: ShadowPicture"))
+    stage.add(inspect::ShadowPicture::new(gpu))
+    gpu.set_owner(string::from("pass: ProbeOverlay"))
+    stage.add(inspect::ProbeOverlay::new())
+    stage
+}
+
+/// What the window shows.
+mod fn present_stage() -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("present")
+    stage.add(present::Display {})
+    stage
+}

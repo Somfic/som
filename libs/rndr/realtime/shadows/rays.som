@@ -1,0 +1,73 @@
+// The sun's shadow found by rays: for each pixel, how much of the sun shows from it, the share of a few rays towards its disc that
+// nothing solid is in the way of. What the deferred lighting reads in place of a shadow map (`SHADOWS_BY_RAYS`): the lamps' are traced in
+// that pass, as there can be many, but the sun's is the same for every pixel, so it is a pass of its own, and its time is its own.
+
+/// How many rays a pixel sends towards the sun.
+@const SUN_RAYS: i32 = 4
+
+/// How much of the sun, `towards` it, shows from `origin`: the share of a few rays to points on its disc that nothing solid is in the way of.
+fn sun_by_rays(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, origin: Vec3, towards: Vec3, lift: f32, rng: &mut Random) -> f32 {
+    let mut seen = 0.0
+    for _ in 0..SUN_RAYS {
+        let dir = reallife::towards_sun(rng, towards)
+        if reallife::open(scene, materials, ray::Ray::new(origin, dir), lift, rng) { seen += 1.0 }
+    }
+    seen / SUN_RAYS as f32
+}
+
+/// How much of the sun shows at the surface `g`, seen from `eye`, in `x`: 1 where nothing is drawn, where the surface faces away from the sun
+/// (it gets none of its light whatever there is in the way), and where the sun is.
+fn sun_seen_at(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, sun: u32, lift: f32, scene: &ray::Traced, p: Vec2i, frame: u32) -> Vec4 {
+    if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+    let l = -lights.clamped(sun as usize).light.direction
+    let away = g.position - eye
+    let mut normal = g.normal().normalized
+    let mut shading = g.shading_normal()
+    if normal.dot(away) > 0.0 {
+        normal = -normal
+        shading = -shading
+    }
+    // Only the side of the surface that faces the sun, and shades towards it, is worth a ray.
+    if shading.dot(l) <= 0.0 || normal.dot(l) <= 0.0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+    let mut rng = Random::new(p.x as u32, p.y as u32, frame + 9001)
+    let origin = g.position + normal * (lift + 0.0005 * away.length)
+    let seen = sun_by_rays(scene, materials, origin, l, lift, &mut rng)
+    vec4(seen, seen, seen, 1.0)
+}
+
+/// What the kernel is given besides images: handles alone, as a kernel captures.
+pub struct SunHeld {
+    pub materials: gpu::Buffer<scene::Material>,
+    pub lights: gpu::Buffer<realtime::Caster>,
+}
+
+/// Makes `frame.shadows.sun_seen`: how much of the sun each pixel sees, by rays, when the shadows are rays and lighting is deferred.
+pub struct SunRays {
+    kernel: wgpu::Kernel<Vec4>,
+    held: SunHeld,
+}
+
+impl SunRays {
+    pub fn new(gpu: &mut wgpu::Gpu) -> SunRays = SunRays { kernel: wgpu::Kernel::empty(), held: SunHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) } };
+}
+
+impl pipeline::Pass<realtime::Frame> for SunRays {
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(string::from("sun seen"), &frame.shadows.sun_seen)
+    fn name(&self) -> string = string::from("sun rays")
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.shadows.shadowed && frame.shadow_mode() == realtime::SHADOWS_BY_RAYS
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        let model = frame.model.at(0)
+        self.held.materials = realtime::handle(&model.material_buffer)
+        self.held.lights = realtime::handle(&frame.shadows.lights_on_gpu)
+        frame.ready_to_trace(gpu)
+        let eye = frame.camera.eye
+        let counter = frame.counter
+        let sun = frame.shadows.sun
+        let lift = (model.high - model.low).length * 0.00001
+        let held = &self.held
+        let rays = &frame.rays
+        let surfaces = &frame.gbuffer.surfaces
+        self.kernel.fill(gpu, &mut frame.shadows.sun_seen, (p) => sun_seen_at(surfaces.get(p), eye, &held.materials, &held.lights, sun, lift, &rays.scene, p, counter))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.kernel.time_ms(gpu)
+}

@@ -1,0 +1,23 @@
+/// Draws what each pixel sees into the G-buffer, for the passes that light it from everywhere else.
+pub struct Raster {
+    rasteriser: gbuffer::Rasteriser,
+}
+
+impl Raster {
+    pub fn new() -> Raster = Raster { rasteriser: gbuffer::Rasteriser::new() };
+}
+
+impl pipeline::Pass<realtime::Frame> for Raster {
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> {
+        let mut list: List<pipeline::Output> = List::empty()
+        list.push(pipeline::Output { name: string::from("G-buffer"), shown: pipeline::Shown::Surfaces(pipeline::alias(&frame.gbuffer.surfaces), frame.camera) })
+        list
+    }
+    fn name(&self) -> string = string::from("raster")
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        let model = frame.model.at(0)
+        self.rasteriser.draw(gpu, model, &mut frame.gbuffer.surfaces, frame.camera, frame.gbuffer.jitter)
+        gpu.pack(&frame.gbuffer.surfaces)
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = gpu.draw_ms(&frame.gbuffer.surfaces) + gpu.pack_ms(&frame.gbuffer.surfaces)
+}

@@ -9,8 +9,8 @@
 struct Panes {
     pub draw: gbuffer::Draw,
     pub materials: gpu::Buffer<scene::Material>,
-    pub lights: gpu::Buffer<Caster>,
-    pub lighting: Lighting,
+    pub lights: gpu::Buffer<realtime::Caster>,
+    pub lighting: direct::Lighting,
     pub behind: gpu::Image<Vec4>,
     pub surfaces: gpu::Image<gbuffer::Surface>,
     pub sky: scene::Sky,
@@ -39,7 +39,7 @@ fn shade_glass(p: gbuffer::Passed, u: &Panes) -> Vec4 {
     let seen = u.surfaces.get(here)
     if seen.part != 0 && (seen.position - eye).dot(camera.forward) < at.z * 0.999 { gpu::discard() }
 
-    let r = receiver_of(g, &u.materials, eye)
+    let r = indirect::receiver_of(g, &u.materials, eye)
     let cos_v = r.shading.dot(r.to_eye).max(0.0001)
     let ambient = r.brdf.environment(cos_v)
     let reflected = r.shading * (2.0 * r.shading.dot(r.to_eye)) - r.to_eye
@@ -55,13 +55,13 @@ fn shade_glass(p: gbuffer::Passed, u: &Panes) -> Vec4 {
     // of the air to what is behind: the pane's own light has that much of it to take, and what's behind the pane only the part past it, so the part before is
     // taken off what is behind (it isn't the pane's to let through) and put on once.
     let to_pane = g.position - eye
-    let air = if u.air { analytic_air(&u.sky, &u.lights, u.lighting.count, u.lighting.sun, u.scale, eye, to_pane / to_pane.length.max(0.0001), to_pane.length) } else { vec4(0.0, 0.0, 0.0, 1.0) }
+    let air = if u.air { composite::analytic_air(&u.sky, &u.lights, u.lighting.count, u.lighting.sun, u.scale, eye, to_pane / to_pane.length.max(0.0001), to_pane.length) } else { vec4(0.0, 0.0, 0.0, 1.0) }
     let before = linear(air.x, air.y, air.z)
     let behind = u.behind.get(here)
     let past = linear((behind.x - air.x).max(0.0), (behind.y - air.y).max(0.0), (behind.z - air.z).max(0.0))
     let transmitted = r.brdf.through_tint * through_share * past
 
-    let lit = lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting)
+    let lit = direct::lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting)
     let light = (lit + sky_light) * air.w + before + transmitted
     vec4(light.r, light.g, light.b, 1.0)
 }
@@ -159,9 +159,9 @@ fn glass_light(path: GlassPath, picture: &gpu::Image<Vec4>, surfaces: &gpu::Imag
 mod fn colour_of_spread(spread: f32) -> Vec3 = vec3((1.0 - (spread + 1.0).abs()).max(0.0), (1.0 - spread.abs()).max(0.0), (1.0 - (spread - 1.0).abs()).max(0.0));
 
 /// How many colours the glass's rays are of: one without dispersion, else as many as `Quality` says.
-mod fn dispersion_samples(glass: Glass) -> i32 {
+mod fn dispersion_samples(glass: realtime::Glass) -> i32 {
     match glass {
-        Glass::RayTraced(quality) => if quality == Quality::Low { 1 } else if quality == Quality::Medium { 3 } else { 6 },
+        realtime::Glass::RayTraced(quality) => if quality == realtime::Quality::Low { 1 } else if quality == realtime::Quality::Medium { 3 } else { 6 },
         _ => 1,
     }
 }
@@ -197,7 +197,7 @@ fn refracted_behind(p: Vec2i, picture: &gpu::Image<Vec4>, surfaces: &gpu::Image<
 
 /// Draws the model's glass into a target with 4 samples a pixel, lit and showing the picture through it, and lays that over the
 /// picture: where a pane covers part of a pixel, that share of it is the pane's. With `Glass::RayTraced` what shows through is `refracted`, found by rays.
-mod struct Transmission {
+pub struct Transmission {
     material: wgpu::Material<scene::Corner, Panes>,
     target: wgpu::Target,
     lay: wgpu::Kernel<Vec4>,
@@ -208,7 +208,7 @@ mod struct Transmission {
 }
 
 impl Transmission {
-    mod fn new(gpu: &mut wgpu::Gpu) -> Transmission {
+    pub fn new(gpu: &mut wgpu::Gpu) -> Transmission {
         Transmission {
             material: wgpu::Material::new(place_glass, shade_glass),
             target: gpu.target(1, 1, 4, true),
@@ -221,12 +221,12 @@ impl Transmission {
     }
 }
 
-impl pipeline::Pass<Frame> for Transmission {
-    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> = showing(string::from("picture"), &frame.picture)
+impl pipeline::Pass<realtime::Frame> for Transmission {
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(string::from("picture"), &frame.output.picture)
     fn name(&self) -> string = string::from("transmission")
-    fn runs(&self, frame: &Frame) -> bool = frame.draws_glass()
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        let (width, height) = (frame.picture.width as i32, frame.picture.height as i32)
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.draws_glass()
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        let (width, height) = (frame.output.picture.width as i32, frame.output.picture.height as i32)
         if self.target.width != width || self.target.height != height {
             self.target = gpu.target(width, height, 4, true)
         }
@@ -236,12 +236,12 @@ impl pipeline::Pass<Frame> for Transmission {
         // What shows through the glass is always `refracted`: the picture behind it as it is, or bent by rays.
         gpu.fit_points(&mut self.refracted)
         if !traced {
-            let picture = &frame.picture
+            let picture = &frame.output.picture
             self.copy.fill(gpu, &mut self.refracted, (p) => picture.get(p))
         } else {
             frame.ready_to_trace(gpu)
-            let picture = &frame.picture
-            let surfaces = &frame.surfaces
+            let picture = &frame.output.picture
+            let surfaces = &frame.gbuffer.surfaces
             let rays = &frame.rays
             let sky = frame.sky
             let camera = frame.camera
@@ -249,22 +249,22 @@ impl pipeline::Pass<Frame> for Transmission {
             let counter = frame.counter
             self.refract.fill(gpu, &mut self.refracted, (p) => refracted_behind(p, &*picture, &*surfaces, &rays.scene, &rays.materials, &rays.lamps, &rays.looks, &sky, camera, lift, counter, samples))
         }
-        let seen = gbuffer::View { camera: frame.camera, aspect: width as f32 / height as f32, jitter: jitter_in_clip(frame.jitter, width as f32, height as f32) }
+        let seen = gbuffer::View { camera: frame.camera, aspect: width as f32 / height as f32, jitter: surfaces::jitter_in_clip(frame.gbuffer.jitter, width as f32, height as f32) }
         self.time.begin(gpu)
         for i in 0..model.glass.len {
             let mesh = model.glass.get(i) else continue
             let skin = model.glass_skins.get(i) else continue
             let uniforms = Panes {
                 draw: gbuffer::Draw::of(skin, seen),
-                materials: handle(&model.material_buffer),
-                lights: handle(&frame.lights_on_gpu),
-                lighting: lighting_for_draws(frame),
+                materials: realtime::handle(&model.material_buffer),
+                lights: realtime::handle(&frame.shadows.lights_on_gpu),
+                lighting: direct::lighting_for_draws(frame),
                 behind: image_handle(&self.refracted),
-                surfaces: image_handle(&frame.surfaces),
+                surfaces: image_handle(&frame.gbuffer.surfaces),
                 sky: frame.sky,
-                air: frame.air,
+                air: frame.output.air,
                 scale: frame.ambient,
-                jitter: frame.jitter,
+                jitter: frame.gbuffer.jitter,
             }
             self.material.draw_target(gpu, &mut self.target, mesh, uniforms)
         }
@@ -273,11 +273,11 @@ impl pipeline::Pass<Frame> for Transmission {
         let across = width as f32
         let down = height as f32
         // What the target holds is premultiplied: its alpha is the share of the pixel that is glass.
-        self.lay.update(gpu, &mut frame.picture, (p, was) => {
+        self.lay.update(gpu, &mut frame.output.picture, (p, was) => {
             let pane = panes.sample(vec2((p.x as f32 + 0.5) / across, (p.y as f32 + 0.5) / down)) as Vec4
             let kept = 1.0 - pane.w
             vec4(pane.x + was.x * kept, pane.y + was.y * kept, pane.z + was.z * kept, 1.0)
         })
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.time.ms(gpu) + self.lay.time_ms(gpu) + self.refract.time_ms(gpu) + self.copy.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.time.ms(gpu) + self.lay.time_ms(gpu) + self.refract.time_ms(gpu) + self.copy.time_ms(gpu)
 }

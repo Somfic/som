@@ -157,7 +157,7 @@ impl Viewer {
 }
 
 impl pipeline::Observer for Viewer {
-    fn ran(&mut self, gpu: &mut wgpu::Gpu, index: usize, name: string, outputs: List<pipeline::Output>) {
+    fn ran(&mut self, gpu: &mut wgpu::Gpu, place: pipeline::Place, name: string, outputs: List<pipeline::Output>) {
         self.pass = name
         self.names = List::empty()
         for out in &outputs { self.names.push("{out.name}") }
