@@ -1,0 +1,22 @@
+/// Draws the depths of what the model has, before the G-buffer pass shades it, into the G-buffer's own depths: with no pictures looked up, so
+/// cheap. The G-buffer pass then shades a pixel once, for the surface that is seen, where it would have shaded it for each surface drawn
+/// over it that was nearer later. What is cut out by a mask is left out, and drawn by the G-buffer pass as it is without this.
+pub struct DepthPrepass {
+    time: wgpu::Span,
+}
+
+impl DepthPrepass {
+    pub fn new(gpu: &wgpu::Gpu) -> DepthPrepass = DepthPrepass { time: wgpu::Span::new(gpu) };
+}
+
+impl pipeline::Pass<realtime::Frame> for DepthPrepass {
+    fn name(&self) -> string = string::from("depths")
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.prepass == realtime::Prepass::On
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        let model = frame.model.at(0)
+        self.time.begin(gpu)
+        frame.gbuffer.rasteriser.prepass(gpu, model, &mut frame.gbuffer.surfaces, frame.camera, frame.gbuffer.jitter)
+        self.time.end(gpu)
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.time.ms(gpu)
+}

@@ -321,6 +321,8 @@ impl Copy for TriangleNormals {}
 pub struct Skin {
     pub diffuse: gpu::Texture,
     pub mask: gpu::Texture,
+    /// Whether `mask` is a mask: a picture that says, pixel by pixel, where the part isn't, so a pass that draws depths with no pictures looked up can't draw it.
+    pub masked: bool,
     pub relief: Relief,
     pub tint: Color<ColorSpace::Linear>,
     pub metal_rough: gpu::Texture,
@@ -385,6 +387,7 @@ impl Skin {
         Skin {
             diffuse: white,
             mask: white,
+            masked: false,
             relief: Relief { texture: white, texel: vec2(0.0, 0.0), strength: 0.0, kind: 0.0 },
             tint: linear(1.0, 1.0, 1.0),
             metal_rough: white,
@@ -679,6 +682,7 @@ fn read_obj(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>, List
         let mut skin = Skin::plain(white)
         skin.diffuse = texture
         skin.mask = mask
+        skin.masked = material.mask_map != ""
         skin.relief = relief
         skin.tint = material.diffuse
         let mut hit = Material::matte(average * material.diffuse)
@@ -848,6 +852,7 @@ fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>, Lis
                 let cut = cutout(gpu, &doc, base.index, material.alpha_cutoff)
                 if cut {
                     skin.mask = cut.texture
+                    skin.masked = true
                     coverage = cut.coverage
                 }
             }

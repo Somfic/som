@@ -17,6 +17,7 @@ row (`cui_prop_enum_pair_ex`). This is what is missing, in the order to do it.*
 | Direct lighting | deferred, forward | none |
 | Anti-aliasing | temporal, FXAA, off | none |
 | Resolution | 100%, 75%, 50% | none |
+| Prepass | off, on | none |
 | Glass | screen space, ray traced, off | ray traced (dispersion) |
 
 Not settings yet: the `expose` pass, the only post-processing (item 6). The "Shadow map" checkbox in the panel

@@ -17,6 +17,14 @@ mod fn shadow_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     stage
 }
 
+/// The depths of what is drawn, before the G-buffer pass shades it.
+mod fn prepass_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("prepass")
+    gpu.set_owner(string::from("pass: DepthPrepass"))
+    stage.add(prepass::DepthPrepass::new(gpu))
+    stage
+}
+
 /// What each pixel sees: the model drawn into the G-buffer.
 mod fn surface_stage() -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("G-buffer")

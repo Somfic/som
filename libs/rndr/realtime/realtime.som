@@ -1,7 +1,7 @@
 //! A real-time renderer, next to the path tracer: what a game draws with. A `scene::Model` is a
 //! `pipeline` of stages over a `Frame`, each stage some passes making what the next reads. This module is the base: the `Frame` and the groups of what each stage makes
 //! (`ShadowMaps`, `GBuffer`, `Indirect`, `Output`), the settings (`settings.som`), and what more than one stage needs (`shared.som`, `probe_grid.som`). The stages, in order (`renderer::passes`, `renderer/`), each a module of its own, in a folder of its own, using this one for the `Frame` and what the stages share:
-//! setup; the shadow maps of the sun and the lamps; the G-buffer (what each pixel sees); the indirect light (how much of the sky each
+//! setup; the prepass (the depths of what is drawn, before it is shaded); the G-buffer (what each pixel sees); the shadows (the maps of the sun and the lamps, and the sun's rays from what each pixel sees); the indirect light (how much of the sky each
 //! pixel keeps, the light each gets from everywhere else); the direct light (the lights' own, forward shaded with the same `pbr::Brdf`
 //! the path tracer uses); the composite (the two put together, with the air over it); the transparency (the glass drawn over that,
 //! `transmission.som`); the post (antialiasing, and the exposure of `libs/rndr/post`); the inspection of the renderer itself; and what the window shows.
@@ -152,6 +152,8 @@ pub struct GBuffer {
     pub jitter: Vec2,
     pub still: bool,
     pub seen: gpu::Camera,
+    /// What draws the model into the G-buffer, which the prepass and the G-buffer pass both do.
+    pub rasteriser: gbuffer::Rasteriser,
 }
 
 impl GBuffer {
@@ -257,6 +259,7 @@ impl Frame {
                 jitter: vec2(0.0, 0.0),
                 still: false,
                 seen: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
+                rasteriser: gbuffer::Rasteriser::new(),
             },
             rays: Rays { scene: gpu.upload(&ray::Scene::empty()), materials: gpu.buffer(1), lamps: gpu.buffer(MOST_LIGHTS), looks: tracing::Looks { albedos: gpu.texture_array(1, 1, 1, 1, true), uvs: gpu.buffer(1), normals: gpu.buffer(1) } },
             traced_for: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },

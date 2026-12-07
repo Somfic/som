@@ -501,6 +501,7 @@ fn reflection_number(place: i32) -> i32 = if place == 1 { 3 } else if place == 2
 fn shadows_of(n: i32, map: realtime::Quality) -> realtime::Shadows = if n == 1 { realtime::Shadows::RayTraced } else if n == 2 { realtime::Shadows::Off } else { realtime::Shadows::Map(map) }
 fn volumetrics_of(n: i32, grid: realtime::Quality) -> realtime::Volumetrics = if n == 1 { realtime::Volumetrics::Fog } else if n == 2 { realtime::Volumetrics::Froxel(grid) } else { realtime::Volumetrics::Off }
 fn direct_lighting_of(n: i32) -> realtime::DirectLighting = if n == 1 { realtime::DirectLighting::Forward } else { realtime::DirectLighting::Deferred }
+fn prepass_of(n: i32) -> realtime::Prepass = if n == 0 { realtime::Prepass::Off } else { realtime::Prepass::On }
 fn anti_aliasing_of(n: i32) -> realtime::AntiAliasing = if n == 1 { realtime::AntiAliasing::Off } else if n == 2 { realtime::AntiAliasing::Fxaa } else { realtime::AntiAliasing::Temporal }
 /// A list that has what is numbered 2 second, before Off (1): FXAA after Temporal, ray traced glass after screen space.
 fn off_last_place(n: i32) -> i32 = if n == 2 { 1 } else if n == 1 { 2 } else { 0 }
@@ -806,6 +807,14 @@ fn resolution_options(ctx: CuiCtx, rt: &mut realtime::Frame) {
     rt.settings = s
 }
 
+/// The prepass's setting: whether the depths are drawn before the G-buffer.
+fn prepass_options(ctx: CuiCtx, rt: &mut realtime::Frame) {
+    let mut s = rt.settings
+    let names: [cstr; 2] = ["Off", "On"]
+    s.prepass = prepass_of(choose(ctx, "Prepass", &names, s.prepass as i32))
+    rt.settings = s
+}
+
 /// The settings of the stage called `name`, as rows, under its header: those that say which pass of it runs, and how much it spends. `realtime` for the
 /// real-time renderer's, which has more of them than the path tracer's, which has the resolution too.
 fn stage_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame, name: &string, realtime: bool) {
@@ -813,6 +822,8 @@ fn stage_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame, name: &st
         resolution_options(ctx, rt)
     } else if !realtime {
         return
+    } else if *name == "prepass" {
+        prepass_options(ctx, rt)
     } else if *name == "shadows" {
         shadow_options(ctx, dev, rt)
     } else if *name == "indirect" {
@@ -1561,6 +1572,8 @@ fn main() {
     if volumetrics >= 0 { settings.volumetrics = volumetrics_of(volumetrics, if volume_quality >= 0 { quality_of(volume_quality) } else { realtime::Quality::Medium }) }
     let direct = env_number("SOM_DIRECT")
     if direct >= 0 { settings.direct_lighting = direct_lighting_of(direct) }
+    let prepass = env_number("SOM_PREPASS")
+    if prepass >= 0 { settings.prepass = prepass_of(prepass) }
     let aa = env_number("SOM_AA")
     if aa >= 0 { settings.anti_aliasing = anti_aliasing_of(aa) }
     let scale = env_number("SOM_SCALE")

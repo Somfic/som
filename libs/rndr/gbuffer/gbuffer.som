@@ -504,10 +504,56 @@ fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<scene::Corner,
 /// loaded the first time it draws.
 pub struct Rasteriser {
     drawn: wgpu::Material<scene::Corner, Draw>,
+    /// The same, drawn after a prepass: only where it is the depth the prepass found (`prepass`).
+    after: wgpu::Material<scene::Corner, Draw>,
+    /// The prepass's: the depths of the model's parts, drawn into the image's depths.
+    depths: wgpu::Material<scene::Corner, Draw>,
 }
 
 impl Rasteriser {
-    pub fn new() -> Rasteriser = Rasteriser { drawn: wgpu::Material::targets(project, surface) };
+    pub fn new() -> Rasteriser {
+        let drawn = wgpu::Material::targets(project, surface)
+        let mut after = wgpu::Material::targets(project, surface)
+        after.after_prepass()
+        let mut depths = wgpu::Material::depth(project)
+        depths.mirror(&after)
+        Rasteriser { drawn, after, depths }
+    }
+
+    /// The view `camera` and `jitter` make of a picture the size of `image`.
+    fn view_of(image: &gpu::Image<Surface>, camera: gpu::Camera, jitter: Vec2) -> View {
+        let width = image.width as f32
+        let height = image.height as f32
+        View { camera, aspect: width / height, jitter: vec2(jitter.x * 2.0 / width, -jitter.y * 2.0 / height) }
+    }
+
+    /// A prepass: draws the depths of the parts of `model` that aren't cut out by a mask into the depths of `image`, cheaply, with no
+    /// pictures looked up, as `camera` sees it. `draw_prepassed` then shades each pixel of them once, for the surface that is seen.
+    /// A part that is cut out is left to it, which draws it as it does without a prepass.
+    pub fn prepass(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, image: &mut gpu::Image<Surface>, camera: gpu::Camera, jitter: Vec2) {
+        let view = Rasteriser::view_of(image, camera, jitter)
+        for i in 0..model.meshes.len {
+            let mesh = model.meshes.get(i) else continue
+            let skin = model.skins.get(i) else continue
+            if skin.masked { continue }
+            self.depths.draw_depth_to(gpu, image, mesh, Draw::of(skin, view))
+        }
+    }
+
+    /// `draw`, after `prepass` drew the depths: a part that isn't cut out is shaded where it is the depth the prepass found, and a part
+    /// that is, as `draw` does. The same picture as `draw` gives, with each pixel of the opaque parts shaded once.
+    pub fn draw_prepassed(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, image: &mut gpu::Image<Surface>, camera: gpu::Camera, jitter: Vec2) {
+        let view = Rasteriser::view_of(image, camera, jitter)
+        for i in 0..model.meshes.len {
+            let mesh = model.meshes.get(i) else continue
+            let skin = model.skins.get(i) else continue
+            if skin.masked {
+                self.drawn.draw_to(gpu, image, mesh, Draw::of(skin, view))
+            } else {
+                self.after.draw_to(gpu, image, mesh, Draw::of(skin, view))
+            }
+        }
+    }
 
     /// Draws `model` into `image`, a `Surface` for each pixel, as `camera` sees it, with the
     /// picture moved `jitter` pixels right and down: through somewhere else in each pixel, for

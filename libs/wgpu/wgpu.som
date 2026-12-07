@@ -3383,6 +3383,8 @@ pub struct Material<A, U> {
     /// Drawn to a `Target`, `draw_target`: with a depth test, and this many samples a pixel.
     target_depth: bool,
     samples: u32,
+    /// Drawn to an image whose depths a prepass drew (`draw_depth_to`), where it is the same, nothing written: `after_prepass`.
+    equal: bool,
 }
 
 impl<A> Material<A, ()> {
@@ -3409,6 +3411,7 @@ impl<A> Material<A, ()> {
             layer_format: WGPUTextureFormat::Undefined,
             target_depth: false,
             samples: 1,
+            equal: false,
         }
     }
 
@@ -3436,6 +3439,7 @@ impl<A> Material<A, ()> {
             layer_format: WGPUTextureFormat::Undefined,
             target_depth: false,
             samples: 1,
+            equal: false,
         }
     }
 }
@@ -3464,6 +3468,7 @@ impl<A, U> Material<A, U> {
             layer_format: WGPUTextureFormat::Undefined,
             target_depth: false,
             samples: 1,
+            equal: false,
         }
     }
 
@@ -3496,6 +3501,7 @@ impl<A, U> Material<A, U> {
             layer_format: WGPUTextureFormat::Undefined,
             target_depth: false,
             samples: 1,
+            equal: false,
         }
     }
 
@@ -3524,6 +3530,7 @@ impl<A, U> Material<A, U> {
             layer_format: WGPUTextureFormat::Undefined,
             target_depth: false,
             samples: 1,
+            equal: false,
         }
     }
 
@@ -3823,6 +3830,79 @@ impl<A, U> Material<A, U> {
         wgpu_render_pass_encoder_release(pass);
     }
 
+    /// Drawn after a prepass from now on: where its pixels are the same depth as those in the image's depths, as the prepass's
+    /// `draw_depth_to` left them, and nothing nearer or farther, so a pixel is shaded for the one surface that is seen and no
+    /// other. Set before the first draw. Its vertex shader and the prepass's have to give the same depths (the same function does).
+    pub fn after_prepass(&mut self) {
+        self.equal = true;
+    }
+
+    /// Takes after `other`, a material made by `Material::targets`, in what it draws the depths of: its image's items, so that the
+    /// depths `draw_depth_to` draws are those of the image `other` is drawn to.
+    pub fn mirror<V>(&mut self, other: &Material<A, V>) {
+        let mut outputs: Array<Output, MOST_TARGETS> = Array::empty();
+        for output in other.outputs.as_slice() {
+            outputs.push(output);
+        }
+        self.outputs = outputs;
+        self.item_bytes = other.item_bytes;
+        self.resolve = "{other.resolve}";
+    }
+
+    /// `mesh`'s depths, with `uniforms`, into the depths of `image`, which what `draw_to` draws to it is tested against: nearer
+    /// pixels hiding those behind. The first draw to the image each frame, this or `draw_to`, clears them. A prepass: what is drawn
+    /// to the image after it by a material that is `after_prepass` shades each pixel once. Made by `Material::depth`, which
+    /// `mirror`s the material drawn to the image.
+    pub fn draw_depth_to<T>(&mut self, gpu: &mut Gpu, image: &mut gpu::Image<T>, mesh: &Mesh<A>, uniforms: U) {
+        if !self.depth_only {
+            @fail("`draw_depth_to` draws what a material made by `Material::depth` gives");
+        }
+        if self.outputs.len == 0 {
+            @fail("`draw_depth_to` draws the depths of an image the material `mirror`s");
+        }
+        if mesh.index_count == 0 || image.len == 0 {
+            return;
+        }
+        let mut packing = Packing::new();
+        let into = &mut packing as *;
+        gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value));
+        if !self.loaded {
+            self.load(gpu, &packing);
+        }
+        let group = self.bindings.group(gpu, &packing, 0);
+        let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize);
+        let target = gpu.rendered_for(image.id, image.width, image.height, &self.outputs, self.resolve);
+        let stamp = gpu.frames + 1;
+        let first = target.depth_drawn != stamp;
+        for r in gpu.rendered.as_slice_mut() if r.image == image.id {
+            r.depth_drawn = stamp;
+        }
+        let encoder = gpu.encoder();
+        let depth = WGPURenderPassDepthStencilAttachment {
+            view: target.depth_view,
+            depth_load_op: if first { WGPULoadOp::Clear } else { WGPULoadOp::Load },
+            depth_store_op: WGPUStoreOp::Store,
+            depth_clear_value: 1.0,
+            ..WGPURenderPassDepthStencilAttachment::INIT
+        };
+        let mut pass_descriptor = WGPURenderPassDescriptor {
+            color_attachment_count: 0,
+            depth_stencil_attachment: &depth as *,
+            ..WGPURenderPassDescriptor::INIT
+        };
+        let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.vertex.c_str, 0, self.bindings.tallies);
+        wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline);
+        wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset);
+        @if PROFILING {
+            wgpu_render_pass_encoder_set_bind_group(pass, 1, self.bindings.tallies_group, 0, &offset);
+        }
+        wgpu_render_pass_encoder_set_vertex_buffer(pass, 0, mesh.vertices, 0, mesh.vertex_bytes);
+        wgpu_render_pass_encoder_set_index_buffer(pass, mesh.indices, WGPUIndexFormat::Uint32, 0, mesh.index_count as u64 * 4);
+        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, 1, 0, 0, 0);
+        wgpu_render_pass_encoder_end(pass);
+        wgpu_render_pass_encoder_release(pass);
+    }
+
     /// `mesh`'s triangles, with `uniforms`, drawn into `image` instead of the screen: each
     /// pixel's fields are those the fragment shader gave for the nearest triangle there, all 0
     /// where there's none. The first draw to an image each frame clears it (`clear` does, for
@@ -3854,8 +3934,11 @@ impl<A, U> Material<A, U> {
         let target = gpu.rendered_for(image.id, image.width, image.height, &self.outputs, self.resolve);
         let first = target.drawn != gpu.frames + 1;
         let drawn = gpu.frames + 1;
+        // Its depths are as a prepass left them, if one drew them this frame.
+        let depths_first = target.depth_drawn != drawn;
         for r in gpu.rendered.as_slice_mut() if r.image == image.id {
             r.drawn = drawn;
+            r.depth_drawn = drawn;
             r.dirty = true;
         }
         let encoder = gpu.encoder();
@@ -3871,7 +3954,7 @@ impl<A, U> Material<A, U> {
         }
         let depth = WGPURenderPassDepthStencilAttachment {
             view: target.depth_view,
-            depth_load_op: if first { WGPULoadOp::Clear } else { WGPULoadOp::Load },
+            depth_load_op: if depths_first { WGPULoadOp::Clear } else { WGPULoadOp::Load },
             depth_store_op: WGPUStoreOp::Store,
             depth_clear_value: 1.0,
             ..WGPURenderPassDepthStencilAttachment::INIT
@@ -3945,8 +4028,8 @@ impl<A, U> Material<A, U> {
         };
         let depth = WGPUDepthStencilState {
             format: WGPUTextureFormat::Depth32Float,
-            depth_write_enabled: if self.flat { WGPUOptionalBool::False } else { WGPUOptionalBool::True },
-            depth_compare: if self.flat { WGPUCompareFunction::Always } else { WGPUCompareFunction::Less },
+            depth_write_enabled: if self.flat || self.equal { WGPUOptionalBool::False } else { WGPUOptionalBool::True },
+            depth_compare: if self.flat { WGPUCompareFunction::Always } else if self.equal { WGPUCompareFunction::Equal } else { WGPUCompareFunction::Less },
             depth_bias: self.bias,
             depth_bias_slope_scale: self.slope_bias,
             ..WGPUDepthStencilState::INIT
@@ -4172,6 +4255,8 @@ struct Rendered {
     pipeline: WGPUComputePipelineImpl,
     /// The frame it was last drawn to, one past `Gpu::frames`; 0 if not yet, or cleared.
     drawn: u32,
+    /// The same for its depths alone, which `draw_depth_to` draws before what is drawn to the image does (`draw_to` clears them if this isn't the frame).
+    depth_drawn: u32,
     /// Whether it's been drawn to since it was packed into the image's items, which is done
     /// when they're next read (`resolve_pending`), not after each draw.
     dirty: bool,
@@ -4337,6 +4422,7 @@ impl Gpu {
     pub fn clear<T>(&mut self, image: &gpu::Image<T>) {
         for r in self.rendered.as_slice_mut() if r.image == image.id {
             r.drawn = 0;
+            r.depth_drawn = 0;
         }
     }
 
@@ -4425,6 +4511,7 @@ impl Gpu {
         r.width = width;
         r.height = height;
         r.drawn = 0;
+        r.depth_drawn = 0;
         r.dirty = false;
         r.bytes = 0;
         r.count = outputs.len;

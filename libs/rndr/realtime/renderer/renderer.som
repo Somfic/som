@@ -17,6 +17,7 @@ use rndr::realtime::direct
 use rndr::realtime::indirect
 use rndr::realtime::inspect
 use rndr::realtime::postprocess
+use rndr::realtime::prepass
 use rndr::realtime::present
 use rndr::realtime::shadows
 use rndr::realtime::surfaces
@@ -27,8 +28,10 @@ use rndr::realtime::transparency
 pub fn passes(gpu: &mut wgpu::Gpu) -> pipeline::Pipeline<realtime::Frame> {
     let mut passes: pipeline::Pipeline<realtime::Frame> = pipeline::Pipeline::new()
     passes.add(setup_stage())
-    passes.add(shadow_stage(gpu))
+    passes.add(prepass_stage(gpu))
     passes.add(surface_stage())
+    // After the G-buffer, which the sun's rays go from; the maps need nothing of it, and what lights from them comes later.
+    passes.add(shadow_stage(gpu))
     passes.add(indirect_stage(gpu))
     passes.add(direct_stage(gpu))
     passes.add(composite_stage(gpu))

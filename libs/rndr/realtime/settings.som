@@ -60,6 +60,11 @@ pub enum DirectLighting { Deferred = 0, Forward = 1 }
 @Eq
 pub enum AntiAliasing { Temporal = 0, Off = 1, Fxaa = 2 }
 
+/// Whether the depths of what is drawn are drawn first, cheaply, before the G-buffer (`prepass/`), so that every pixel of what isn't cut out by a mask is shaded once, for the
+/// surface that is seen, and not for each that was drawn over it; at the price of drawing the model twice, the first time with no pictures looked up.
+@Eq
+pub enum Prepass { Off = 0, On = 1 }
+
 /// The air's own light (`volume.som`), what the sun and the lamps light in it: shafts in a hall, a halo round a lamp. `scene::Fog` says how thick the air is
 /// (`Frame::sky`), never less than a faint haze. None; the air's light as if nothing were in its way (no shafts, no shadows: the sun's as far as it
 /// reaches, and the lamps' haloes); or a grid of the air in front of the camera, lit where the shadows are (the maps, or rays if that is how shadows
@@ -86,6 +91,7 @@ impl Copy for Volumetrics {}
 impl Copy for DirectLighting {}
 impl Copy for AntiAliasing {}
 impl Copy for Glass {}
+impl Copy for Prepass {}
 impl Copy for Quality {}
 
 /// What the picture is made with: a technique for each part of it, each holding the settings of its own it has.
@@ -98,6 +104,7 @@ pub struct GraphicsSettings {
     pub direct_lighting: DirectLighting,
     pub anti_aliasing: AntiAliasing,
     pub render_scale: resolution::RenderScale,
+    pub prepass: Prepass,
     pub glass: Glass,
 }
 
@@ -130,6 +137,7 @@ impl GraphicsSettings {
         direct_lighting: DirectLighting::Deferred,
         anti_aliasing: AntiAliasing::Temporal,
         render_scale: resolution::RenderScale::Full,
+        prepass: Prepass::On,
         glass: Glass::ScreenSpace,
     };
 }
