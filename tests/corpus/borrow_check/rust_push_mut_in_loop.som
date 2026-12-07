@@ -1,0 +1,4 @@
+// expect: error ConflictingBorrow
+
+/// From rustc's borrow-checking cases. `refs.push(&mut x)` each time round a loop: the second `&mut x` while the first is kept.
+fn f() { let mut x = 1; let mut refs: List<&mut i32> = List::empty(); let mut i = 0; while i < 2 { refs.push(&mut x); i += 1 } }

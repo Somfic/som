@@ -405,8 +405,9 @@ impl<'a> FnChecker<'a> {
         for other in state.active() {
             let existing = &self.loans[other];
             let existing_mutable = existing.mutable && !state.reserved.contains(&other);
-            // A loop can reach the same borrow again while its previous loan is still held.
-            if other != id && overlaps(&existing.place, place) && (mutable || existing_mutable) {
+            // The same borrow still held is the one made going round a loop before, kept by
+            // something still to be used: `refs.push(&mut x)` each time round.
+            if overlaps(&existing.place, place) && (mutable || existing_mutable) {
                 self.error(BorrowError::ConflictingBorrow {
                     name: self.name(place),
                     span: span.clone(),
