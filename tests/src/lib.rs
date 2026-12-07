@@ -70,6 +70,13 @@ pub fn run_case(path: &str) {
         );
     }
 
+    // A program that needs a C library or header that isn't here can't be checked.
+    if let (Expect::Ok | Expect::Exit(_), Err(Failed { errors, .. })) = (&header.expect, &result) {
+        if skip_missing(path, errors) {
+            return;
+        }
+    }
+
     match (&header.expect, result) {
         (Expect::Ok, Ok(_)) => {}
         (Expect::Exit(expected), Ok(checked)) => {
@@ -125,23 +132,32 @@ pub fn check_project(path: &str) {
     let Err(Failed { errors, .. }) = result else {
         return;
     };
+    if skip_missing(path, &errors) {
+        return;
+    }
+    panic!("{} has errors:\n{}", path.display(), describe(&errors));
+}
+
+/// Whether the errors say a C library isn't built here or a header isn't installed, so what has
+/// them can't be checked: it is said, and passes.
+fn skip_missing(path: &Path, errors: &[Error]) -> bool {
     let missing: Vec<&Error> = errors
         .iter()
         .filter(|e| matches!(e.kind().as_str(), "LibraryNotFound" | "HeaderNotFound"))
         .collect();
-    if !missing.is_empty() {
-        eprintln!(
-            "skipped {}: what it needs isn't here\n{}",
-            path.display(),
-            missing
-                .iter()
-                .map(|e| som_term::plain(&e.to_diagnostic()))
-                .collect::<Vec<_>>()
-                .join("\n")
-        );
-        return;
+    if missing.is_empty() {
+        return false;
     }
-    panic!("{} has errors:\n{}", path.display(), describe(&errors));
+    eprintln!(
+        "skipped {}: what it needs isn't here\n{}",
+        path.display(),
+        missing
+            .iter()
+            .map(|e| som_term::plain(&e.to_diagnostic()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    true
 }
 
 /// The standard library for the cases' system, checked once.
