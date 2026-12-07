@@ -204,8 +204,10 @@ mod fn probe_ray(i: usize, k: u32, counter: u32) -> Vec3 {
 mod fn looked_at(row: i32, stride: u32, phase: u32) -> usize = row as usize * stride as usize + phase as usize;
 
 /// The light of ray `p.x` of the row `p.y` of the rays' picture, and in `w` how far it went (to `far`): the ray of the probe that the row is,
-/// if it's one looked at. What a surface it meets gives out and what the probes hold there, lit by what falls on it.
-fn traced_ray(p: Vec2i, grid: realtime::Grid, stride: u32, phase: u32, counter: u32, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &tracing::Looks, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> Vec4 {
+/// if it's one looked at. What a surface it meets gives out and what the probes hold there, lit by what falls on it. Where no probe can say (`held.w` is 0),
+/// it's the sky's, once the probes hold something (`seeded`): the first frame's depths are empty, so no probe sees anything, and the sky's light, which knows nothing of what is
+/// in the way, would seed every probe in a room many times too bright, and the average take as many frames to forget it.
+fn traced_ray(p: Vec2i, grid: realtime::Grid, stride: u32, phase: u32, counter: u32, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &tracing::Looks, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32, seeded: bool) -> Vec4 {
     let i = looked_at(p.y, stride, phase)
     if i >= grid.count() { return vec4(0.0, 0.0, 0.0, 0.0) }
     let k = p.x as u32
@@ -217,7 +219,7 @@ fn traced_ray(p: Vec2i, grid: realtime::Grid, stride: u32, phase: u32, counter: 
     if found.hit {
         let near = found.point + found.normal * (grid.spacing * 0.1)
         let held = probe_irradiance(near, found.normal, grid, scene, false, irradiance, depth)
-        let more = if held.w > 0.0 { held.xyz } else { sky.harmonics.irradiance(found.normal) }
+        let more = if held.w > 0.0 { held.xyz } else if seeded { sky.harmonics.irradiance(found.normal) } else { vec3(0.0, 0.0, 0.0) }
         let matte = found.matte as Vec3
         light = light + vec3(matte.x * more.x, matte.y * more.y, matte.z * more.z)
     }
@@ -339,7 +341,7 @@ impl pipeline::Pass<realtime::Frame> for ProbeUpdate {
             let held = &frame.rays
             let irradiance = &frame.indirect.cache.irradiance
             let depth = &frame.indirect.cache.depth
-            self.trace.fill(gpu, &mut frame.indirect.cache.rays, (p) => traced_ray(p, grid, stride, phase, counter, &held.scene, &held.materials, &held.lamps, &held.looks, &sky, &*irradiance, &*depth, lift))
+            self.trace.fill(gpu, &mut frame.indirect.cache.rays, (p) => traced_ray(p, grid, stride, phase, counter, &held.scene, &held.materials, &held.lamps, &held.looks, &sky, &*irradiance, &*depth, lift, !fresh))
         }
         {
             let rays = &frame.indirect.cache.rays
