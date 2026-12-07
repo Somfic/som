@@ -48,6 +48,56 @@ fn view_colour(uv: Vec2, u: &Look) -> Vec4 {
     vec4(screen.x, screen.y, screen.z, 1.0)
 }
 
+
+/// What the G-buffer draw is told: what each pixel sees, the camera, and which map of it (`debug::ALBEDO` and the rest).
+struct SurfacesLook {
+    pub surfaces: gpu::Image<gbuffer::Surface>,
+    pub camera: gpu::Camera,
+    pub width: f32,
+    pub height: f32,
+    pub map: i32,
+}
+
+@fragment
+fn view_surfaces(uv: Vec2, u: &SurfacesLook) -> Vec4 {
+    let x = ((uv.x * u.width) as i32).clamp(0, u.width as i32 - 1)
+    let y = ((uv.y * u.height) as i32).clamp(0, u.height as i32 - 1)
+    let light = shown(u.camera, u.surfaces.get(vec2i(x, y)), u.map)
+    let screen = (vec3(light.x, light.y, light.z) as Color<Linear>).to_screen() as Vec3
+    vec4(screen.x, screen.y, screen.z, 1.0)
+}
+
+/// What the depth draw is told: the shadow map.
+struct DepthLook {
+    pub depth: gpu::DepthMap,
+    pub width: f32,
+    pub height: f32,
+}
+
+@vertex
+fn view_depth_corner(c: ViewSpot, u: &DepthLook) -> gpu::Vertex<Vec2> {
+    gpu::Vertex { position: vec4(c.position.x, c.position.y, 0.0, 1.0), passed: vec2(c.position.x * 0.5 + 0.5, 0.5 - c.position.y * 0.5) }
+}
+
+@vertex
+fn view_surfaces_corner(c: ViewSpot, u: &SurfacesLook) -> gpu::Vertex<Vec2> {
+    gpu::Vertex { position: vec4(c.position.x, c.position.y, 0.0, 1.0), passed: vec2(c.position.x * 0.5 + 0.5, 0.5 - c.position.y * 0.5) }
+}
+
+/// A pixel of the map: how far from the light, near it dark and far light, white where nothing was drawn.
+@fragment
+fn view_depth(uv: Vec2, u: &DepthLook) -> Vec4 {
+    let x = ((uv.x * u.width) as i32).clamp(0, u.width as i32 - 1)
+    let y = ((uv.y * u.height) as i32).clamp(0, u.height as i32 - 1)
+    let d = u.depth.load(x, y, 0)
+    vec4(d, d, d, 1.0)
+}
+
+/// What is shown: an image of light, what each pixel sees, or a shadow map.
+pub @const KIND_NOTHING: i32 = 0
+pub @const KIND_COLOUR: i32 = 1
+pub @const KIND_SURFACES: i32 = 2
+pub @const KIND_DEPTH: i32 = 3
 /// The most pixels across or down the picture of an output is made at.
 @const MOST_PIXELS: i32 = 4096
 
@@ -65,7 +115,12 @@ pub struct Viewer {
     pub channel: i32,
     pub stops: f32,
     pub curve: bool,
+    /// What the output shown is (`KIND_COLOUR` and the rest), and, for what each pixel sees, which map of it (`ALBEDO` and the rest).
+    pub kind: i32,
+    pub map: i32,
     colour: wgpu::Material<ViewSpot, Look>,
+    surfaces: wgpu::Material<ViewSpot, SurfacesLook>,
+    depth: wgpu::Material<ViewSpot, DepthLook>,
     mesh: wgpu::Mesh<ViewSpot>,
 }
 
@@ -82,7 +137,11 @@ impl Viewer {
             channel: CHANNEL_COLOUR,
             stops: 0.0,
             curve: true,
+            kind: KIND_NOTHING,
+            map: ALBEDO,
             colour: wgpu::Material::new(view_corner, view_colour),
+            surfaces: wgpu::Material::new(view_surfaces_corner, view_surfaces),
+            depth: wgpu::Material::new(view_depth_corner, view_depth),
             mesh: gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3]),
         }
     }
@@ -105,6 +164,7 @@ impl pipeline::Observer for Viewer {
         if outputs.len == 0 {
             self.width = 0
             self.height = 0
+            self.kind = KIND_NOTHING
             return
         }
         let pick = self.which.clamp(0, outputs.len as i32 - 1)
@@ -112,6 +172,7 @@ impl pipeline::Observer for Viewer {
         match &out.shown {
             pipeline::Shown::Colour(shown) => {
                 let image = pipeline::alias(shown)
+                self.kind = KIND_COLOUR
                 self.fit(gpu, image.width as i32, image.height as i32)
                 let look = Look {
                     image,
@@ -122,6 +183,19 @@ impl pipeline::Observer for Viewer {
                     curve: if self.curve { 1 } else { 0 },
                 }
                 self.colour.draw_target(gpu, &mut self.target, &self.mesh, look)
+            }
+            pipeline::Shown::Surfaces(shown, camera) => {
+                let surfaces = pipeline::alias(shown)
+                self.kind = KIND_SURFACES
+                self.fit(gpu, surfaces.width as i32, surfaces.height as i32)
+                let look = SurfacesLook { surfaces, camera, width: shown.width as f32, height: shown.height as f32, map: self.map }
+                self.surfaces.draw_target(gpu, &mut self.target, &self.mesh, look)
+            }
+            pipeline::Shown::Depth(shown) => {
+                self.kind = KIND_DEPTH
+                self.fit(gpu, shown.width, shown.height)
+                let look = DepthLook { depth: shown, width: shown.width as f32, height: shown.height as f32 }
+                self.depth.draw_target(gpu, &mut self.target, &self.mesh, look)
             }
         }
     }

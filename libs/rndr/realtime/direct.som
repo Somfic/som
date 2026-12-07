@@ -52,6 +52,11 @@ impl ShadowMap {
 }
 
 impl pipeline::Pass<Frame> for ShadowMap {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> {
+        let mut list: List<pipeline::Output> = List::empty()
+        list.push(pipeline::Output { name: string::from("sun shadow map"), shown: pipeline::Shown::Depth(frame.shadows) })
+        list
+    }
     fn name(&self) -> string = string::from("shadow")
     fn runs(&self, frame: &Frame) -> bool = frame.shadowed && frame.draws_shadow_maps()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
@@ -80,6 +85,11 @@ impl Raster {
 }
 
 impl pipeline::Pass<Frame> for Raster {
+    fn outputs(&self, frame: &Frame) -> List<pipeline::Output> {
+        let mut list: List<pipeline::Output> = List::empty()
+        list.push(pipeline::Output { name: string::from("G-buffer"), shown: pipeline::Shown::Surfaces(pipeline::alias(&frame.surfaces), frame.camera) })
+        list
+    }
     fn name(&self) -> string = string::from("raster")
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.model.at(0)

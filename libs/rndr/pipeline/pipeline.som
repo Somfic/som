@@ -35,6 +35,7 @@
 
 use som::gpu
 use wgpu
+use rndr::gbuffer
 
 /// One step of a frame, over the application's frame `F`.
 pub trait Pass<F> {
@@ -73,6 +74,10 @@ pub struct Row {
 pub enum Shown {
     /// An image of light or colours, `x`, `y` and `z` the colour and `w` how much of the pixel it's of (1 if it has no say).
     Colour(gpu::Image<Vec4>),
+    /// What each pixel sees (the G-buffer), and the camera it is seen from.
+    Surfaces(gpu::Image<gbuffer::Surface>, gpu::Camera),
+    /// A shadow map: its first layer, as how far from the light each pixel is.
+    Depth(gpu::DepthMap),
 }
 
 

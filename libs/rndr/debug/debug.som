@@ -39,7 +39,7 @@ pub @const MAPS: usize = 9
 @const DEPTH_SHOWN: f32 = 0.15
 
 /// `g`'s pixel, as the colour `map` shows it: white where nothing is drawn for depth, black for the rest.
-fn shown(camera: gpu::Camera, g: gbuffer::Surface, map: i32) -> Vec4 {
+mod fn shown(camera: gpu::Camera, g: gbuffer::Surface, map: i32) -> Vec4 {
     if map == DEPTH {
         if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
         let depth = (g.position - camera.eye).dot(camera.forward)

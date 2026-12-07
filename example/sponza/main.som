@@ -989,18 +989,29 @@ fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, frame:
                 asked.toggle_on = on
             }
             cui_spacer(ctx)
+            // The time in a column of a width of its own, its end at the same place in every row, and the button the same size and in the same place:
+            // the numbers change each frame, and what is beside them must not move with them.
+            let mut time: CuiBox = zeroed()
+            time.dir = CuiDir::Row
+            time.width = CuiSize { kind: CuiSizeKind::Fixed, value: 64.0 }
+            time.justify = CuiJustify::End
+            cui_box_begin(ctx, &time)
+            if row.ran { cui_muted(ctx, "{hundredths(row.ms)} ms".c_str) } else { cui_muted(ctx, "skipped".c_str) }
+            cui_box_end(ctx)
             if row.ran && controls.realtime() {
                 let mut look: CuiButtonOpts = zeroed()
                 look.variant = CuiButtonVariant::Ghost
                 look.selected = dev.watched == i as i32
                 look.tooltip = "Look at what this pass made"
-                if cui_button_ex(ctx, "Inspect", &look) {
+                look.width = CuiSize { kind: CuiSizeKind::Fixed, value: 52.0 }
+                if cui_button_ex(ctx, "View", &look) {
                     dev.watched = if dev.watched == i as i32 { -1 } else { i as i32 }
                     dev.output = dev.watched >= 0
                     viewer.which = 0
                 }
+            } else {
+                cui_gap(ctx, 52.0)
             }
-            if row.ran { cui_muted(ctx, "{hundredths(row.ms)} ms".c_str) } else { cui_muted(ctx, "skipped".c_str) }
             cui_box_end(ctx)
             if row.ran {
                 let mut bar: CuiProgressOpts = zeroed()
@@ -1051,7 +1062,7 @@ fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, frame:
 /// turned to colours, and the picture, which zooms and pans.
 fn output_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, viewer_image: usize) {
     if dev.watched < 0 {
-        cui_muted(ctx, "Press Inspect on a pass in the Pipeline panel to look at what it made.".c_str)
+        cui_muted(ctx, "Press View on a pass in the Pipeline panel to look at what it made.".c_str)
         return
     }
     cui_label(ctx, "{viewer.pass}".c_str)
@@ -1078,18 +1089,38 @@ fn output_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, viewer_i
         }
         cui_box_end(ctx)
     }
-    // How it's shown.
-    let channels: [cstr; 5] = ["Colour", "Red", "Green", "Blue", "Weight"]
-    let mut channel = viewer.channel
-    let mut segmented: CuiSegmentedOpts = zeroed()
-    segmented.size = CuiControlSize::Sm
-    if cui_segmented_ex(ctx, "channel", &channels[0] as *, 5, &mut channel, &segmented) { viewer.channel = channel }
-    let mut stops_opts: CuiSliderOpts = zeroed()
-    stops_opts.show_value = true
-    stops_opts.format = "%.1f"
-    stops_opts.step = 0.5
-    cui_slider_ex(ctx, "Stops", &mut viewer.stops, -8.0, 8.0, &stops_opts)
-    cui_checkbox_ex(ctx, "Film curve", &mut viewer.curve, &zeroed())
+    // How it's shown, by what it is.
+    if viewer.kind == debug::KIND_COLOUR {
+        let channels: [cstr; 5] = ["Colour", "Red", "Green", "Blue", "Weight"]
+        let mut channel = viewer.channel
+        let mut segmented: CuiSegmentedOpts = zeroed()
+        segmented.size = CuiControlSize::Sm
+        if cui_segmented_ex(ctx, "channel", &channels[0] as *, 5, &mut channel, &segmented) { viewer.channel = channel }
+        let mut stops_opts: CuiSliderOpts = zeroed()
+        stops_opts.show_value = true
+        stops_opts.format = "%.1f"
+        stops_opts.step = 0.5
+        cui_slider_ex(ctx, "Stops", &mut viewer.stops, -8.0, 8.0, &stops_opts)
+        cui_checkbox_ex(ctx, "Film curve", &mut viewer.curve, &zeroed())
+    } else if viewer.kind == debug::KIND_SURFACES {
+        // Which map of what each pixel sees.
+        let mut maps: CuiBox = zeroed()
+        maps.dir = CuiDir::Row
+        maps.width = grow()
+        maps.gap = 4.0
+        maps.wrap = true
+        cui_box_begin(ctx, &maps)
+        for m in 0..debug::MAPS {
+            let name = debug::Inspector::name(m as i32)
+            cui_push_id_int(ctx, 100 + m as i32)
+            let mut pick: CuiButtonOpts = zeroed()
+            pick.size = CuiControlSize::Sm
+            pick.selected = viewer.map == m as i32
+            if cui_button_ex(ctx, name.c_str, &pick) { viewer.map = m as i32 }
+            cui_pop_id(ctx)
+        }
+        cui_box_end(ctx)
+    }
     cui_muted(ctx, "{viewer.width} x {viewer.height}".c_str)
     let mut picture: CuiImageViewerOpts = zeroed()
     picture.width = grow()
