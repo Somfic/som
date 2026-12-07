@@ -846,7 +846,7 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
 
         let gi_names: [cstr; 5] = ["Sky", "Light probes", "Screen probes", "Ray traced", "Off"]
         s.global_illumination = global_illumination_of(choose(ctx, "Global illumination", &gi_names, s.global_illumination as i32))
-        if s.global_illumination == realtime::GlobalIllumination::LightProbes { cui_prop_bool_ex(ctx, "Show probes", &mut rt.show_probes, &plain) }
+        if s.global_illumination == realtime::GlobalIllumination::LightProbes { cui_prop_bool_ex(ctx, "Show probes", &mut rt.inspect.show_probes, &plain) }
 
         let reflection_names: [cstr; 4] = ["Sky", "Screen space", "Ray traced", "Off"]
         match s.reflections { realtime::Reflections::Sky(q) => { dev.sky_quality = q }, realtime::Reflections::ScreenSpace(q) => { dev.sky_quality = q }, _ => {} }
@@ -892,7 +892,7 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
         amount.max = 1.0
         amount.step = 0.01
         if cui_prop_float_ex(ctx, "Ambient", &mut ambient, &amount) { rt.ambient = ambient.clamp(0.0, 1.0) }
-        cui_prop_bool_ex(ctx, "Shadow map", &mut rt.show_shadow_map, &plain)
+        cui_prop_bool_ex(ctx, "Shadow map", &mut rt.inspect.show_shadow_map, &plain)
     }
 
     // The paths: more bounces, or fewer, are another picture, so they start again.
@@ -919,7 +919,7 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
     if controls.mode == OVERDRAW || controls.mode == LAYERS { cui_muted(ctx, "fragments a pixel: blue 1, green 2, yellow 3, orange 4, red 6, white 10+".c_str) }
     // The sun's shadow map, as the real-time renderer drew it, nearer the sun darker: as wide as the
     // panel lets it be.
-    if controls.realtime() && rt.show_shadow_map {
+    if controls.realtime() && rt.inspect.show_shadow_map {
         let mut picture: CuiImageOpts = zeroed()
         picture.width = grow()
         picture.height = CuiSize { kind: CuiSizeKind::Fixed, value: 260.0 }
@@ -1170,8 +1170,8 @@ fn main() {
         let n: i32? = i32::parse(scene_text)
         if n && n >= 0 && (n as usize) < all.len { wanted = n as usize }
     }
-    if io::get_env("SOM_SHADOW_MAP") { rt_frame.show_shadow_map = true }
-    if io::get_env("SOM_PROBES") { rt_frame.show_probes = true }
+    if io::get_env("SOM_SHADOW_MAP") { rt_frame.inspect.show_shadow_map = true }
+    if io::get_env("SOM_PROBES") { rt_frame.inspect.show_probes = true }
     let spin_text: string? = io::get_env("SOM_SPIN")
     let mut spin: f32 = 0.0
     if spin_text {

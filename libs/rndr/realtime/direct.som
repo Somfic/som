@@ -452,9 +452,9 @@ impl ShadowPicture {
 
 impl pipeline::Pass<Frame> for ShadowPicture {
     fn name(&self) -> string = string::from("shadow map picture")
-    fn runs(&self, frame: &Frame) -> bool = frame.show_shadow_map && frame.shadowed && frame.draws_shadow_maps()
+    fn runs(&self, frame: &Frame) -> bool = frame.inspect.show_shadow_map && frame.shadowed && frame.draws_shadow_maps()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let shadows = frame.shadows
-        self.material.draw_target(gpu, &mut frame.shadow_map_target, &self.mesh, Preview { shadows, stride: shadows.width / PICTURE_SIZE })
+        self.material.draw_target(gpu, &mut frame.inspect.shadow_map_target, &self.mesh, Preview { shadows, stride: shadows.width / PICTURE_SIZE })
     }
 }

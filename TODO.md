@@ -1068,24 +1068,29 @@ Found reading `libs/rndr` (the realtime part most). Numbers are not measured: th
   (`realtime.som`), so a moving camera has one unjittered sample a pixel in the G-buffer, which the deferred lighting reads:
   edges are aliased. The blend only steadies the history. Jitter always and have `gpu::Reprojection` take the jitter
   difference off; or fall back to FXAA while moving.
-- [ ] **2. `lit_by_lights` has no early-out per light** (`direct.som`). Each light on each pixel does `local_visible` (a shadow
+- [x] **2. `lit_by_lights` has no early-out per light** (`direct.som`). Each light on each pixel does `local_visible` (a shadow
   lookup, six-face selection for a point light) and the full BRDF even when `reach` is 0 or `n.l <= 0`. `lit_by_rays` checks
   before tracing but still evaluates the BRDF. `MOST_LIGHTS` is 128 with no culling; the Bistro has 71 lamps.
-- [ ] **3. The sun's shadow map is redrawn every frame** (`ShadowMap::runs`), where `LocalShadows` redraws only when the lamps
+- [x] **3. The sun's shadow map is redrawn every frame** (`ShadowMap::runs`), where `LocalShadows` redraws only when the lamps
   or the model change. Also: the map is fitted to the whole model's bounding sphere (`sun_view`), so the texel is big on the
   Bistro; cascades, or fitting to the camera's frustum.
 - [ ] **4. The G-buffer is fat and every pass reads all of it.** `Surface` is about 60 bytes (a `Vec3` position, two ids, ten packed
   words), `previous` doubles it, and nearly every kernel does `surfaces.get(p)`. Position could be rebuilt from depth and the
   camera (about 12 bytes a pixel), but rays use `position`: measure whether bandwidth matters first.
-- [ ] **5. Typed settings bypassed with magic numbers.** `settings_mode` does `settings.shadows as i32 == 2` and `== 1`,
+- [x] **5. Typed settings bypassed with magic numbers.** `settings_mode` does `settings.shadows as i32 == 2` and `== 1`,
   `draws_glass` does `glass as i32 != 1`. Elsewhere it is a `match`. Helpers on the enums (`Shadows::is_off`, ...) so that
   renumbering a variant can't change what the check means.
 - [ ] **6. GTAO is copy-pasted.** `ground_truth_occlusion` and `depth_occlusion`, `blurred` and `blurred_points`, `resolve` and
   `resolve_points` are the same code reading a `Surface` or a `Point`. A fix in one is easy to miss in the other.
-- [ ] **7. `Frame` carries too much** (about 45 fields): per-frame inputs, shared images, technique-private state (`cache`, `grid`,
+- [x] **7. `Frame` carries too much** (about 45 fields): per-frame inputs, shared images, technique-private state (`cache`, `grid`,
   `show_probes`, the `air` flag, `traced_for`/`traced_at`) and debug views (`overdraw`, `shadow_map_target`). The `air` flag is
   a hidden ordering contract between the fog passes and `Transmission`. A new technique takes three edits (a constant, a
   pass, a line in `passes()`), and `passes()` repeats `set_owner` names ("DepthOcclusion" twice, "SkySpecular" three times).
 - [ ] **8. Housekeeping.** `docs/graphics-settings.md`'s "What there is" table lacks Shadows, Volumetrics, Resolution, FXAA,
   screen space reflections and ray traced glass, and says the sun's shadow map isn't a setting. A doc comment in `volume.som`
   is split by a blank line (before `sample_grid`). `gbuffer::Frame` (the tangent frame) and `realtime::Frame` share a name.
+  - Done 2026-12-07: 2 (a light that doesn't reach, or is behind the shading normal, is skipped before its shadow lookup and BRDF),
+    5 (`Shadows::is_off/is_traced`, `Glass::is_off/is_traced`; the sponza panel's `as i32` are its own list's numbers, left),
+    7 (the debug views are `Frame::inspect`, an `Inspect`; the owners of the passes with a quality are named apart).
+  - Left of 3: the sun's map is still fitted to the whole model (cascades or a camera-fitted map). Left of 7: `air` stays a flag
+    (what follows the fog passes reads it), and the probes' `cache` and `grid` stay on `Frame`, where six passes read them.

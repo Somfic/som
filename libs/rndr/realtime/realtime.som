@@ -116,8 +116,6 @@ pub struct Frame {
     pub rays: Rays,
     /// The light probes (`probes.som`): what they hold and where they are.
     pub cache: Cache,
-    /// Whether the light probes are drawn as balls over the picture (`ProbeOverlay`), when they are the diffuse light.
-    pub show_probes: bool,
     pub grid: Grid,
     /// Whether the air was put over the picture this frame (`volume.som`), which what is drawn over it then has to take the air to itself from.
     pub air: bool,
@@ -127,11 +125,30 @@ pub struct Frame {
     pub casters: List<Caster>,
     pub local: gpu::DepthMap,
     pub exposure: post::Exposure,
-    /// Whether the shadow map is drawn as a picture, `shadow_picture`, for a panel to show.
+    /// What is drawn to look at the renderer itself, not part of a picture.
+    pub inspect: Inspect,
+}
+
+/// What a panel asks to see of the renderer's insides, and what is drawn for it.
+pub struct Inspect {
+    /// Whether the shadow map is drawn as a picture, `Frame::shadow_picture`, for a panel to show.
     pub show_shadow_map: bool,
-    pub shadow_map_target: wgpu::Target,
+    /// Whether the light probes are drawn as balls over the picture (`ProbeOverlay`), when they are the diffuse light.
+    pub show_probes: bool,
+    mod shadow_map_target: wgpu::Target,
     /// How many fragments were drawn to each pixel, in `x`, while the view is `SHOW_OVERDRAW` or `SHOW_LAYERS`.
-    pub overdraw: wgpu::Target,
+    mod overdraw: wgpu::Target,
+}
+
+impl Inspect {
+    mod fn new(gpu: &mut wgpu::Gpu) -> Inspect {
+        Inspect {
+            show_shadow_map: false,
+            show_probes: false,
+            shadow_map_target: gpu.target(PICTURE_SIZE, PICTURE_SIZE, 1, false),
+            overdraw: gpu.target(1, 1, 1, true),
+        }
+    }
 }
 
 impl Frame {
@@ -168,7 +185,6 @@ impl Frame {
             lights_on_gpu: gpu.buffer(MOST_LIGHTS),
             rays: Rays { scene: gpu.upload(&ray::Scene::empty()), materials: gpu.buffer(1), lamps: gpu.buffer(MOST_LIGHTS), looks: reallife::Looks { albedos: gpu.texture_array(1, 1, 1, 1, true), uvs: gpu.buffer(1), normals: gpu.buffer(1) } },
             cache: Cache::new(gpu),
-            show_probes: false,
             grid: Grid::around(vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 1.0)),
             air: false,
             traced_for: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
@@ -176,9 +192,7 @@ impl Frame {
             casters: List::empty(),
             local: gpu.depth_map(LOCAL_SIZE, LOCAL_SIZE, LOCAL_LAYERS),
             exposure: post::Exposure::new(gpu),
-            show_shadow_map: false,
-            shadow_map_target: gpu.target(PICTURE_SIZE, PICTURE_SIZE, 1, false),
-            overdraw: gpu.target(1, 1, 1, true),
+            inspect: Inspect::new(gpu),
         }
     }
 
@@ -198,7 +212,7 @@ impl Frame {
     }
 
     /// The picture of the shadow map, which is drawn while `show_shadow_map` is set.
-    pub fn shadow_picture(&self) -> gpu::Texture = self.shadow_map_target.colour;
+    pub fn shadow_picture(&self) -> gpu::Texture = self.inspect.shadow_map_target.colour;
 
     /// The passes of a frame, in order.
     pub fn passes(gpu: &mut wgpu::Gpu) -> pipeline::Pipeline<Frame> {
@@ -218,9 +232,9 @@ impl Frame {
         passes.add(TracedOcclusion::new(gpu))
         gpu.set_owner(string::from("pass: GroundTruthOcclusion"))
         passes.add(GroundTruthOcclusion::new(gpu))
-        gpu.set_owner(string::from("pass: DepthOcclusion"))
+        gpu.set_owner(string::from("pass: DepthOcclusion, medium"))
         passes.add(DepthOcclusion::new(gpu, Quality::Medium))
-        gpu.set_owner(string::from("pass: DepthOcclusion"))
+        gpu.set_owner(string::from("pass: DepthOcclusion, low"))
         passes.add(DepthOcclusion::new(gpu, Quality::Low))
         gpu.set_owner(string::from("pass: SkyDiffuse"))
         passes.add(SkyDiffuse::new(gpu))
@@ -234,11 +248,11 @@ impl Frame {
         passes.add(TracedBounce::new(gpu))
         gpu.set_owner(string::from("pass: NoDiffuse"))
         passes.add(NoDiffuse::new())
-        gpu.set_owner(string::from("pass: SkySpecular"))
+        gpu.set_owner(string::from("pass: SkySpecular, high"))
         passes.add(SkySpecular::new(gpu, Quality::High))
-        gpu.set_owner(string::from("pass: SkySpecular"))
+        gpu.set_owner(string::from("pass: SkySpecular, medium"))
         passes.add(SkySpecular::new(gpu, Quality::Medium))
-        gpu.set_owner(string::from("pass: SkySpecular"))
+        gpu.set_owner(string::from("pass: SkySpecular, low"))
         passes.add(SkySpecular::new(gpu, Quality::Low))
         gpu.set_owner(string::from("pass: TracedReflection"))
         passes.add(TracedReflection::new(gpu))

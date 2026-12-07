@@ -16,7 +16,7 @@ fn counted(p: gbuffer::Passed, draw: &gbuffer::Draw) -> Vec4 {
 fn layered(p: gbuffer::Passed, draw: &gbuffer::Draw) -> Vec4 = vec4(1.0, 0.0, 0.0, 0.0);
 
 /// Draws the model again, as the G-buffer does, adding 1 to a pixel for each fragment drawn there, into
-/// `frame.overdraw`. For `SHOW_OVERDRAW`, with the depth test in the order the meshes are drawn: the fragments
+/// `frame.inspect.overdraw`. For `SHOW_OVERDRAW`, with the depth test in the order the meshes are drawn: the fragments
 /// that pass it, each of which a GPU without hidden surface removal shades. For `SHOW_LAYERS`, with none: every
 /// triangle over the pixel, which is as many as could be shaded, and what drawing nearest first or a depth
 /// prepass would bring down to 1. The glass, drawn after, isn't counted.
@@ -42,8 +42,8 @@ impl pipeline::Pass<Frame> for Overdraw {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         // As big as the G-buffer, which `Prepare` sized.
         let (width, height) = (frame.surfaces.width as i32, frame.surfaces.height as i32)
-        if frame.overdraw.width != width || frame.overdraw.height != height {
-            frame.overdraw = gpu.target(width, height, 1, true)
+        if frame.inspect.overdraw.width != width || frame.inspect.overdraw.height != height {
+            frame.inspect.overdraw = gpu.target(width, height, 1, true)
         }
         let model = frame.model.at(0)
         let seen = gbuffer::View { camera: frame.camera, aspect: width as f32 / height as f32, jitter: jitter_in_clip(frame.jitter, width as f32, height as f32) }
@@ -51,10 +51,10 @@ impl pipeline::Pass<Frame> for Overdraw {
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue
             let skin = model.skins.get(i) else continue
-            material.draw_target(gpu, &mut frame.overdraw, mesh, gbuffer::Draw::of(skin, seen))
+            material.draw_target(gpu, &mut frame.inspect.overdraw, mesh, gbuffer::Draw::of(skin, seen))
         }
         // Nothing drawn still clears it, to no fragments anywhere.
-        if model.meshes.len == 0 { frame.overdraw.clear() }
+        if model.meshes.len == 0 { frame.inspect.overdraw.clear() }
     }
 }
 

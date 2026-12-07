@@ -61,7 +61,7 @@ impl pipeline::Pass<Frame> for Display {
         let diffuse = &frame.diffuse
         let specular = &frame.specular
         let occlusion = &frame.occlusion
-        let counts = frame.overdraw.colour
+        let counts = frame.inspect.overdraw.colour
         if frame.view == SHOW_INDIRECT {
             gpu.fullscreen((frag) => post::finish_at(diffuse.sample(frag.uv) + specular.sample(frag.uv), &exposed.value, frag.position.xy))
         } else if frame.view == SHOW_OCCLUSION {

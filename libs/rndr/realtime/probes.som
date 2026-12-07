@@ -517,7 +517,7 @@ impl ProbeOverlay {
 
 impl pipeline::Pass<Frame> for ProbeOverlay {
     fn name(&self) -> string = string::from("probes: overlay")
-    fn runs(&self, frame: &Frame) -> bool = frame.show_probes && frame.settings.global_illumination == GlobalIllumination::LightProbes
+    fn runs(&self, frame: &Frame) -> bool = frame.inspect.show_probes && frame.settings.global_illumination == GlobalIllumination::LightProbes
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let irradiance = &frame.cache.irradiance
         let surfaces = &frame.surfaces
