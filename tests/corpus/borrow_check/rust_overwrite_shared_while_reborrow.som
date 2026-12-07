@@ -1,0 +1,4 @@
+// expect: ok
+
+/// From rustc's borrow-checking cases. `rc = &**rb` through a shared `rb = &ra` reaches `foo`, not `ra`: `ra` can be given another value (RFC 2094).
+fn f() -> i32 { let foo = 1; let bar = 2; let mut ra = &foo; let rb = &ra; let rc: &i32 = &**rb; ra = &bar; *rc + *ra }

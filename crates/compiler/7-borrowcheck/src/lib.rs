@@ -426,11 +426,20 @@ impl<'a> FnChecker<'a> {
         // temporary is used once, as when it's read: its loans move to the reborrow.
         if place.projection.contains(&Projection::Deref) {
             let holds = &mut state.holds[place.local.index()];
-            if self.is_temp(place.local) {
-                flows.extend(std::mem::take(holds));
-            } else {
-                flows.extend(holds.iter().copied());
-            }
+            let held = match self.is_temp(place.local) {
+                true => std::mem::take(holds),
+                false => holds.clone(),
+            };
+            // `&**rb` of `rb = &ra`: through a shared reference what's reached is `*ra`, which
+            // stays as it is while `rc` is held whatever happens to `ra`; so `ra` isn't kept lent.
+            let through_shared = place.projection.iter().filter(|p| **p == Projection::Deref).count() > 1
+                && matches!(self.mir.types.get(self.body.local(place.local).ty), Ty::Ref { mutable: false, .. });
+            flows.extend(held.into_iter().filter(|&other| {
+                let l = &self.loans[other];
+                !(through_shared
+                    && !l.mutable
+                    && matches!(self.mir.types.get(self.place_ty(&l.place)), Ty::Ref { .. }))
+            }));
         } else if self.has_ref(self.place_ty(place)) {
             // `&r` of `r = &x`: reading through it reads `x`.
             flows.extend(state.holds[place.local.index()].iter().copied());
