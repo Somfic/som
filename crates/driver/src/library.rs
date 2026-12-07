@@ -82,13 +82,17 @@ impl Library {
             return Err(failed(errors.into_iter().map(Error::Resolve).collect()));
         }
         let pointer_bytes = options.toolchain.target.pointer_bytes();
-        let (_, errors, typeck) = timings::time_in(Some("std"), "typecheck", || {
+        let (typed, errors, typeck) = timings::time_in(Some("std"), "typecheck", || {
             pipeline::typecheck_unit_rounds(&ast, &resolved.names, pointer_bytes, pipeline::Rounds::Keep)
         });
         if !errors.is_empty() {
             return Err(failed(errors));
         }
-        let typeck = typeck.expect("kept");
+        let mut typeck = typeck.expect("kept");
+        // Which of its `+`s need no check, for the programs it's lowered into. What else
+        // proving finds is said when it's checked on its own.
+        let proven = timings::time_in(Some("std"), "prove", || som_prove::prove_all(&ast, &resolved.names, &typed, false));
+        typeck.mark_fits(proven.fits);
         Ok(Library {
             std_types: typeck.table().count(),
             ast,
@@ -133,10 +137,12 @@ impl Library {
         }
         let mut units = self.units.clone();
         units.push(name.clone());
+        let mut typeck = typeck.expect("kept");
+        typeck.mark_fits(typed.all_fits());
         Ok(Library {
             ast,
             resolved,
-            typeck: typeck.expect("kept"),
+            typeck,
             toolchain: toolchain.clone(),
             units,
             std_types: self.std_types,

@@ -168,6 +168,12 @@ pub struct Base {
 }
 
 impl Base {
+    /// Says `exprs`, plain `+`, `-` and `*`, never go past an end of their type, as the
+    /// prover showed: kept with the library for the programs that use it.
+    pub fn mark_fits(&mut self, exprs: impl IntoIterator<Item = Id<Expr>>) {
+        self.records.fits.extend(exprs);
+    }
+
     /// Checks what's loaded after it from unit `unit` on: after units taken in.
     pub fn continue_at(&mut self, unit: som_ast::UnitId) {
         self.from.unit = unit;

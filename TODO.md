@@ -1074,8 +1074,13 @@ Unsound (accepted, but not safe):
   usize::MAX` reads before the slice; so does `if start + 4 <= a.len { a[start + 3] }`. Sound only where `i <= len` is known (as
   in `while i + 4 <= len` from 0): otherwise the sum needs a no-wrap fact.
   Fixed (2026-12-08): a plain `+`, `-` or `*` that goes past an end of its type fails the program, so `i + 1` never wraps;
-  `+%` wraps and `+|` saturates where that's meant. Still to do: drop the check where the prover shows it can't go past,
-  and let the prover take the no-wrap fact after a plain one. On the GPU, which can't stop, a plain one still wraps.
+  `+%` wraps and `+|` saturates where that's meant. The check is left out where the prover shows it can't go past (by
+  the ranges of both sides, `a >= b` for an unsigned `a - b`, or `i + 1 <= n` of a place `n` its type holds). On the GPU,
+  which can't stop, a plain one still wraps.
+- [ ] The prover could take the no-wrap fact after a plain `+` or `-` rather than needing it (`xs.len - 1` needs
+  `xs.len >= 1` now): sound on the CPU, which stops, but not on the GPU, where a plain one wraps and an index isn't checked.
+- [ ] Checks the prover can't drop yet: a reference count's `+ 1` and `- 1` in `string`'s `share` and `drop`, and
+  `IndexIter::next`'s `.index + 1`, which runs past the end too.
 - [x] **A `&mut` call on the right of `&&` doesn't forget what's known.** `if i < a.len && bump(&mut i) { return a[i] }` is
   accepted; nested as two `if`s it's rejected.
 - [x] **A field written from outside its impl isn't checked against the struct's `@contract`.** `c.at = 9` in `main`, with

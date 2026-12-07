@@ -734,7 +734,10 @@ impl Prover<'_> {
             | Expr::Neg(inner)
             | Expr::BitNot(inner)
             | Expr::Deref(inner) => self.expr(*inner),
-            Expr::Binary { op, lhs, rhs } => self.binary(*op, *lhs, *rhs),
+            Expr::Binary { op, lhs, rhs } => {
+                self.binary(*op, *lhs, *rhs);
+                self.note_fits(id, *op, *lhs, *rhs);
+            }
             Expr::Borrow { mutable, expr } => {
                 self.expr(*expr);
                 if *mutable {

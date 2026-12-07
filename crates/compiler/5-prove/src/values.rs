@@ -149,6 +149,9 @@ impl Prover<'_> {
         if value.minus == Term::Zero
             && let Term::Place(place) = &value.term
         {
+            if let Some(int) = self.int_ty(expr) {
+                self.note_place_int(&place.clone(), int);
+            }
             if self.is_unsigned(expr) {
                 self.facts.unsigned(place.clone());
             }
@@ -426,6 +429,7 @@ impl Prover<'_> {
             Ty::Value(som_typeck::Value::Int(n)) => Some(Value::number(n as i128)),
             Ty::Param(def) => {
                 self.facts.unsigned(Place::Len(def));
+                self.note_place_int(&Place::Len(def), som_lang::IntTy::USize);
                 Some(Value::place(Place::Len(def)))
             }
             _ => None,
@@ -723,7 +727,7 @@ fn into_place(value: Value<Place>) -> Option<Place> {
 }
 
 /// The range of `a op b`, of `a` and `b` in ranges `a` and `b`. `None` where it could wrap.
-fn arithmetic_range(op: BinOp, a: (i128, i128), b: (i128, i128)) -> Option<(i128, i128)> {
+pub(crate) fn arithmetic_range(op: BinOp, a: (i128, i128), b: (i128, i128)) -> Option<(i128, i128)> {
     // Of `*` and `/`, the extremes are among the ends' combinations.
     let corners = |f: fn(i128, i128) -> Option<i128>| {
         let all = [f(a.0, b.0)?, f(a.0, b.1)?, f(a.1, b.0)?, f(a.1, b.1)?];

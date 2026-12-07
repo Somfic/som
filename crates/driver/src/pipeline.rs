@@ -151,9 +151,12 @@ impl<'a> Passes<'a> {
         let Front {
             ast, names, typed, ..
         } = front;
-        let (proved, needless) = time("prove", || som_prove::prove_with_casts(ast, names, typed));
-        self.warnings.extend(needless.into_iter().map(Warning::NeedlessCast));
-        self.report(proved.into_iter().map(Error::Prove))?;
+        // Without the standard library precompiled, which of its `+`s fit is found now too.
+        let precompiled_too = self.library.is_none();
+        let proven = time("prove", || som_prove::prove_all(ast, names, typed, precompiled_too));
+        self.warnings.extend(proven.needless_casts.into_iter().map(Warning::NeedlessCast));
+        typed.mark_fits(proven.fits);
+        self.report(proven.errors.into_iter().map(Error::Prove))?;
         if !self.errors.is_empty() {
             return Ok(None);
         }
@@ -684,9 +687,9 @@ pub(crate) fn check_bodies(
     typed: &mut Typed,
     pointer_bytes: usize,
 ) -> Vec<Error> {
-    let proved: Vec<Error> = (som_prove::prove(ast, names, typed).into_iter())
-        .map(Error::Prove)
-        .collect();
+    let proven = som_prove::prove_all(ast, names, typed, false);
+    typed.mark_fits(proven.fits);
+    let proved: Vec<Error> = (proven.errors.into_iter()).map(Error::Prove).collect();
     if !proved.is_empty() {
         return proved;
     }

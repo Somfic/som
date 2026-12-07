@@ -16,6 +16,7 @@ pub mod error;
 pub mod facts;
 mod index;
 mod invariants;
+mod overflow;
 mod values;
 mod walk;
 mod writes;
@@ -33,12 +34,23 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 pub fn prove(ast: &Ast, names: &Names, typed: &Typed) -> Vec<ProveError> {
-    prove_with_casts(ast, names, typed).0
+    prove_all(ast, names, typed, false).errors
 }
 
-/// `prove`, and where each `as` conversion is that converts nothing that wouldn't be
-/// without it: ` as u16` of `let wide: u16 = byte as u16`.
-pub fn prove_with_casts(ast: &Ast, names: &Names, typed: &Typed) -> (Vec<ProveError>, Vec<Span>) {
+/// What proving a program finds besides what's wrong.
+pub struct Proven {
+    pub errors: Vec<ProveError>,
+    /// Where each `as` conversion is that converts nothing that wouldn't be without it:
+    /// ` as u16` of `let wide: u16 = byte as u16`.
+    pub needless_casts: Vec<Span>,
+    /// The plain `+`, `-` and `*` that never go past an end of their type.
+    pub fits: Vec<Id<Expr>>,
+}
+
+/// `prove`, with what else it finds. With `precompiled_too`, the standard library's
+/// functions are gone through as well, for which of their `+`s fit: where it wasn't
+/// precompiled with them worked out. What's wrong in them was said when it was checked.
+pub fn prove_all(ast: &Ast, names: &Names, typed: &Typed, precompiled_too: bool) -> Proven {
     let mut prover = Prover::new(ast, names, typed, HashMap::new());
     // The standard library was proven when it was checked on its own.
     let own = |id: Id<Func>| !ast.is_precompiled(names.def(names.func(id)).module);
@@ -47,7 +59,8 @@ pub fn prove_with_casts(ast: &Ast, names: &Names, typed: &Typed) -> (Vec<ProveEr
             prover.check_wheres(id);
         }
     }
-    for (id, func) in ast.funcs.iter().filter(|&(id, _)| own(id)) {
+    for (id, func) in ast.funcs.iter().filter(|&(id, _)| precompiled_too || own(id)) {
+        let errors_before = prover.errors.len();
         // A member only some instances have is proven for each: what's in it depends on them.
         if typed.is_per_instance(id) && !func.when.is_empty() {
             continue;
@@ -63,6 +76,9 @@ pub fn prove_with_casts(ast: &Ast, names: &Names, typed: &Typed) -> (Vec<ProveEr
                 prover.check_ensures(id, Some(body), &ast.funcs[id].name.span);
                 prover.check_invariants_at_end(id, &ast.funcs[id].name.span);
             }
+        }
+        if !own(id) {
+            prover.errors.truncate(errors_before);
         }
     }
     // A constant's value, worked out while compiling: its calls' `@require`s too, `at(5)` of
@@ -80,7 +96,12 @@ pub fn prove_with_casts(ast: &Ast, names: &Names, typed: &Typed) -> (Vec<ProveEr
         .filter_map(|(&cast, _)| as_part(ast.exprs.span(cast)))
         .collect();
     needless.sort_by_key(|span| (span.source.identifier().to_string(), span.start_offset));
-    (prover.errors, needless)
+    let fits = (prover.fits.iter()).filter(|&(_, &fits)| fits).map(|(&expr, _)| expr).collect();
+    Proven {
+        errors: prover.errors,
+        needless_casts: needless,
+        fits,
+    }
 }
 
 /// The ` as T` of conversion `cast`.
@@ -192,6 +213,11 @@ struct Prover<'a> {
     errors: Vec<ProveError>,
     /// Each `as` conversion gone through → whether it converted nothing, every time it was.
     needless_casts: HashMap<Id<Expr>, bool>,
+    /// Each plain `+`, `-` and `*` gone through → whether it fit its type, every time it was.
+    fits: HashMap<Id<Expr>, bool>,
+    /// The integer type of each place read: what a place bounds `i + 1` below says whether
+    /// its type holds it.
+    place_ints: Vec<(Place, som_lang::IntTy)>,
     /// The statements being gone through, innermost last: where a fix puts a check.
     within: Vec<Within>,
     /// Proving one instance: the numbers its generic value parameters stand for.
@@ -247,6 +273,8 @@ impl<'a> Prover<'a> {
             facts: Facts::default(),
             errors: Vec::new(),
             needless_casts: HashMap::new(),
+            fits: HashMap::new(),
+            place_ints: Vec::new(),
             within: Vec::new(),
             bound,
             impl_block: None,

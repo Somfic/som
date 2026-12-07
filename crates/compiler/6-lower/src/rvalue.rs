@@ -167,11 +167,11 @@ impl FnBuilder<'_, '_> {
     }
 
     /// Before a plain `+`, `-` or `*` of integers: fails if it goes past an end of their
-    /// type. Not on the GPU, which can't stop, and where it wraps; nor without the standard
-    /// library, which says what failed.
+    /// type. Not where the prover showed it can't; nor on the GPU, which can't stop, and where
+    /// it wraps; nor without the standard library, which says what failed.
     fn fail_on_overflow(&mut self, expr: Id<Expr>, op: BinOp, lhs: &Operand, rhs: &Operand) {
         let ty = self.expr_ty(expr);
-        if self.l.gpu() || !matches!(self.l.mir.types.get(ty), Ty::Int(_)) {
+        if self.l.gpu() || !matches!(self.l.mir.types.get(ty), Ty::Int(_)) || self.typed.fits(expr) {
             return;
         }
         // Without the standard library there's nothing to say it with.

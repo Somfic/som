@@ -271,6 +271,9 @@ pub(crate) struct Records {
     /// Operands read through the references they are, with how many: `self * self` of a
     /// `&i32` through one, `x % 2` of a `&&i32` through two.
     pub(crate) read_through: HashMap<Id<Expr>, usize>,
+    /// Plain `+`, `-` and `*` the prover showed never go past an end of their type: they're
+    /// worked out without a check.
+    pub(crate) fits: HashSet<Id<Expr>>,
     /// Integers used where another integer type is expected → that type: `a` in
     /// `let b: u16 = a` of a `u8`. One that may not fit is for the prover to show does.
     pub(crate) int_conversions: HashMap<Id<Expr>, TypeId>,
@@ -526,6 +529,21 @@ impl Typed {
 
     pub fn expr(&self, expr: Id<Expr>) -> TypeId {
         self.exprs[expr]
+    }
+
+    /// Whether plain `+`, `-` or `*` `expr` was shown never to go past an end of its type.
+    pub fn fits(&self, expr: Id<Expr>) -> bool {
+        self.records.fits.contains(&expr)
+    }
+
+    /// Says `exprs` never go past an end of their type, as the prover showed.
+    pub fn mark_fits(&mut self, exprs: impl IntoIterator<Item = Id<Expr>>) {
+        self.records.fits.extend(exprs);
+    }
+
+    /// Every plain `+`, `-` and `*` shown never to go past an end of its type.
+    pub fn all_fits(&self) -> impl Iterator<Item = Id<Expr>> + '_ {
+        self.records.fits.iter().copied()
     }
 
     /// False in an `@if` checked for each instance, or where checking failed.
