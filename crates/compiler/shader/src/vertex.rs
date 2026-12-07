@@ -288,7 +288,7 @@ impl Translator<'_> {
             span,
             "passed to the fragment shader",
         )?;
-        let mut lines = vec!["    @builtin(position) position: vec4<f32>,".to_string()];
+        let mut lines = vec!["    @builtin(position) @invariant position: vec4<f32>,".to_string()];
         for (i, (native, integer)) in leaves.iter().enumerate() {
             let flat = if *integer { " @interpolate(flat)" } else { "" };
             lines.push(format!("    @location({i}){flat} v{i}: {native},"));
