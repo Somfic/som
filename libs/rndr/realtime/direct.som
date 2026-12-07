@@ -195,6 +195,8 @@ fn sun_by_rays(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, or
 
 /// Whether `lamp`'s light gets to `origin`: 1 if nothing solid is between, short of the lamp's own housing, else 0.
 fn lamp_by_ray(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamp: scene::Light, origin: Vec3, lift: f32, rng: &mut Random) -> f32 {
+        // A light that doesn't reach, or is behind the way the surface shades, gives nothing (`lit_by` is 0 there): no shadow lookup, no BRDF.
+        if reach <= 0.0 || s.shading.dot(l) <= 0.0 { continue }
     let to = lamp.position - origin
     let far = to.length
     let mut shadow = ray::Ray::new(origin, to / far.max(0.0001))
@@ -215,8 +217,10 @@ mod fn lit_by_rays(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene
         let caster = lights.clamped(i as usize)
         let lamp = caster.light
         let (l, mut reach) = toward_light(caster, g.position)
-        // Only a light that reaches, on the side that faces it, is worth a ray.
-        if reach > 0.0 && s.normal.dot(l) > 0.0 {
+        // A light that doesn't reach, or is behind the way the surface shades, gives nothing (`lit_by` is 0 there): no ray, no BRDF.
+        if reach <= 0.0 || s.shading.dot(l) <= 0.0 { continue }
+        // Only the side of the surface that faces it is worth a ray.
+        if s.normal.dot(l) > 0.0 {
             if i == lighting.sun {
                 reach = reach * sun_by_rays(scene, materials, origin, l, lighting.lift, &mut rng)
             } else if lamp.kind != scene::DIRECTIONAL && caster.layer >= 0 {
