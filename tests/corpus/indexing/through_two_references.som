@@ -1,0 +1,18 @@
+// expect: exit 15
+
+/// `s[0]` of a `&&[i32]`, `l[1]` of a `&&List<i32>` and `s[0] = 9` of a `&mut &mut [i32]`: indexing
+/// reads through references to references, as `s.len` does.
+fn first(s: &&[i32]) -> i32 { if s.len > 0 { s[0] } else { 0 } }
+fn second(l: &&List<i32>) -> i32 { if l.len > 1 { l[1] } else { 0 } }
+fn set(s: &mut &mut [i32]) { if s.len > 0 { s[0] = 9 } }
+fn main() -> i32 {
+    let a = [4, 5]
+    let sl: &[i32] = &a
+    let mut l: List<i32> = List::empty()
+    l.push(1)
+    l.push(2)
+    let mut b = [0, 0]
+    let mut m: &mut [i32] = &mut b
+    set(&mut m)
+    first(&sl) + second(&&l) + b[0]
+}

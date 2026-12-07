@@ -213,6 +213,8 @@ impl Checker<'_> {
     pub(super) fn index(&mut self, id: Id<Expr>, object: Id<Expr>, index: Id<Expr>) -> TypeId {
         let error = self.u.table.error;
         let object_ty = self.infer_object(object);
+        // `s[0]` of a `&&[i32]`: read through to the `&[i32]`, as `s.len` is.
+        let object_ty = self.through_references(object, object_ty);
         // `" "[0]`: text in quotes is a `string`, indexed as one.
         self.text_as_string(object_ty);
         // What `Index::at` lends, as a place; `at_mut`'s where it's changed (see `index_mut`).
