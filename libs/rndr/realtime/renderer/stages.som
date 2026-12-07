@@ -8,8 +8,12 @@ mod fn setup_stage() -> pipeline::Stage<realtime::Frame> {
 /// The shadow maps of the sun and of the lamps: what the lights' passes read, from where the lights are, not the camera.
 mod fn shadow_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("shadows")
+    let mut sun: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("sun shadow")
     gpu.set_owner(string::from("pass: ShadowMap"))
-    stage.add(shadows::ShadowMap::new(gpu))
+    sun.add(shadows::ShadowMap::new(gpu))
+    gpu.set_owner(string::from("pass: SunCascadeMaps"))
+    sun.add(shadows::SunCascadeMaps::new(gpu))
+    stage.add(sun)
     gpu.set_owner(string::from("pass: LocalShadows"))
     stage.add(shadows::LocalShadows::new(gpu))
     gpu.set_owner(string::from("pass: SunRays"))

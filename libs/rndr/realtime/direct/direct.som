@@ -23,6 +23,8 @@ use rndr::realtime::shadows
 pub struct Lighting {
     pub shadows: gpu::DepthMap,
     pub local: gpu::DepthMap,
+    pub cascade_map: gpu::DepthMap,
+    pub cascades: realtime::SunCascades,
     pub sun_view: Mat4,
     pub texel: f32,
     pub count: u32,
@@ -51,6 +53,11 @@ fn place(c: scene::Corner, u: &Forward) -> gpu::Vertex<gbuffer::Passed> = gbuffe
 
 /// How much of the sun reaches `point`, 0 to 1, from the shadow map.
 pub fn unshadowed(l: &Lighting, point: Vec3, normal: Vec3) -> f32 {
+    // The sun's shadow in cascades is the one lookup of its own.
+    if l.cascades.count > 0 {
+        if l.mode != realtime::SHADOWS_BY_MAP { return 1.0 }
+        return shadows::cascaded_visible(&l.cascade_map, &l.cascades, l.filter, l.map_step, point, normal)
+    }
     let moved = point + normal * (l.texel * shadows::NORMAL_OFFSET)
     let clip = l.sun_view * vec4(moved.x, moved.y, moved.z, 1.0)
     let uv = vec2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
@@ -179,13 +186,15 @@ pub fn lighting_of(frame: &realtime::Frame) -> Lighting {
     Lighting {
         shadows: frame.shadows.map,
         local: frame.shadows.local,
+        cascade_map: frame.shadows.cascade_map,
+        cascades: frame.shadows.cascades,
         sun_view: frame.shadows.sun_view,
         texel: frame.shadows.texel,
         count: frame.lights.len as u32,
         sun: frame.shadows.sun,
         mode: frame.shadow_mode(),
         filter: realtime::shadow_filter(frame.settings.shadows),
-        map_step: 1.0 / frame.shadows.map.width as f32,
+        map_step: if frame.settings.shadows.is_cascaded() { 1.0 / frame.shadows.cascade_map.width as f32 } else { 1.0 / frame.shadows.map.width as f32 },
         lift: (model.high - model.low).length * 0.00001,
     }
 }

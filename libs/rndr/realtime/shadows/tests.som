@@ -72,3 +72,88 @@ fn a_spot_lights_view_is_square_and_looks_where_it_shines() {
         assert(near(axes.right.length, 1.0) && near(axes.up.length, 1.0), "way {i} isn't a length of 1")
     }
 }
+
+@test
+fn the_slices_run_from_the_near_edge_to_the_far_and_each_is_longer_than_the_one_before() {
+    let splits = split_distances(0.5, 100.0, 4)
+    assert(splits.len == 5, "{splits.len} distances")
+    let mut before = 0.0
+    let mut length = 0.0
+    let mut first = 0.0
+    let mut seen = 0
+    for d in &splits {
+        if seen == 0 { first = d }
+        if seen > 0 {
+            assert(d - before > length, "slice {seen} isn't longer than the one before it")
+            length = d - before
+        }
+        before = d
+        seen += 1
+    }
+    assert(near(first, 0.5) && near(before, 100.0), "from {first} to {before}")
+}
+
+@test
+fn a_slices_sphere_takes_in_its_corners() {
+    let eye = vec3(3.0, 2.0, -4.0)
+    let forward = vec3(0.0, 0.0, 1.0)
+    let right = vec3(-1.0, 0.0, 0.0)
+    let up = vec3(0.0, 1.0, 0.0)
+    let across = 1.6 / gpu::Camera::FOCAL
+    let high = 1.0 / gpu::Camera::FOCAL
+    for slice in 0..3 {
+        let (a, b) = if slice == 0 { (0.1, 2.0) } else if slice == 1 { (2.0, 20.0) } else { (20.0, 25.0) }
+        let (middle, radius) = slice_sphere(eye, forward, across, high, a, b)
+        for i in 0..8 {
+            let d = if i & 1 == 0 { a } else { b }
+            let corner = eye + forward * d + right * (d * across * if i & 2 == 0 { -1.0 } else { 1.0 }) + up * (d * high * if i & 4 == 0 { -1.0 } else { 1.0 })
+            assert((corner - middle).length <= radius * 1.0001, "slice {slice}: corner {i} is {(corner - middle).length} from the middle of a sphere of {radius}")
+        }
+    }
+}
+
+@test
+fn a_cascade_sees_what_its_slice_of_the_camera_does_and_is_sharper_the_nearer_it_is() {
+    let low = vec3(-200.0, 0.0, -200.0)
+    let high = vec3(200.0, 60.0, 200.0)
+    let camera = gpu::Camera::looking(vec3(0.0, 2.0, 0.0), vec3(1.0, 2.0, 1.0)).range(0.1, 1000.0)
+    let sun = vec3(0.3, 1.0, 0.15)
+    let cascades = fit_cascades(camera, 1.6, low, high, sun, 2048)
+    assert(cascades.count >= 2 && cascades.count <= realtime::CASCADES, "{cascades.count} cascades")
+    for i in 1..cascades.count {
+        assert(cascades.texel(i) > cascades.texel(i - 1), "cascade {i} isn't coarser than the one before it")
+    }
+    // Straight ahead, near the camera, and so in the first: well inside its map.
+    let ahead = camera.eye + camera.forward * 1.0
+    let clip = cascades.view(0) * vec4(ahead.x, ahead.y, ahead.z, 1.0)
+    assert(clip.x.abs() < 0.9 && clip.y.abs() < 0.9 && clip.z > 0.0 && clip.z < 1.0, "a point ahead is at {clip.x} {clip.y} {clip.z} in the first cascade")
+}
+
+@test
+fn the_cascades_stay_where_they_are_for_a_camera_that_turns_and_for_one_that_moves_less_than_a_pixel() {
+    let low = vec3(-200.0, 0.0, -200.0)
+    let high = vec3(200.0, 60.0, 200.0)
+    let sun = vec3(0.3, 1.0, 0.15)
+    let one = fit_cascades(gpu::Camera::looking(vec3(0.0, 2.0, 0.0), vec3(1.0, 2.0, 1.0)).range(0.1, 1000.0), 1.6, low, high, sun, 2048)
+    let turned = fit_cascades(gpu::Camera::looking(vec3(0.0, 2.0, 0.0), vec3(-1.0, 2.0, 0.3)).range(0.1, 1000.0), 1.6, low, high, sun, 2048)
+    for i in 0..one.count {
+        assert(near(one.texel(i), turned.texel(i)), "a pixel of cascade {i} is {one.texel(i)} and {turned.texel(i)} once turned")
+    }
+    // A camera moved by a thousandth of the first cascade's pixel is in the same pixel of it, as long as it stays on the same side of the grid's line.
+    let moved = fit_cascades(gpu::Camera::looking(vec3(0.0, 2.0, 0.0) + vec3(one.texel(0) * 0.001, 0.0, 0.0), vec3(1.0, 2.0, 1.0) + vec3(one.texel(0) * 0.001, 0.0, 0.0)).range(0.1, 1000.0), 1.6, low, high, sun, 2048)
+    assert(one.view(0) == moved.view(0), "the first cascade moved for a camera that moved a thousandth of its pixel")
+}
+
+@test
+fn a_model_smaller_than_a_slice_is_one_cascade() {
+    let camera = gpu::Camera::looking(vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 5.0)).range(0.1, 1000.0)
+    let cascades = fit_cascades(camera, 1.6, vec3(-3.0, 0.0, -3.0), vec3(3.0, 3.0, 3.0), vec3(0.2, 1.0, 0.1), 1024)
+    assert(cascades.count >= 1 && cascades.count <= realtime::CASCADES, "{cascades.count} cascades")
+    // The last of them is the model's whole box: every corner of it is in its map.
+    let last = cascades.count - 1
+    for i in 0..8 {
+        let corner = vec3(if i & 1 == 0 { -3.0 } else { 3.0 }, if i & 2 == 0 { 0.0 } else { 3.0 }, if i & 4 == 0 { -3.0 } else { 3.0 })
+        let clip = cascades.view(last) * vec4(corner.x, corner.y, corner.z, 1.0)
+        assert(clip.x.abs() <= 1.0 && clip.y.abs() <= 1.0 && clip.z >= 0.0 && clip.z <= 1.0, "corner {i} is at {clip.x} {clip.y} {clip.z}")
+    }
+}

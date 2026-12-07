@@ -23,6 +23,7 @@ impl pipeline::Pass<realtime::Frame> for Prepare {
         let count = frame.lights.len
         frame.shadows.sun = count as u32
         frame.shadows.shadowed = false
+        frame.shadows.cascades.count = 0
         // The sun's map is as big as its shadows' quality says.
         let map_size = realtime::shadow_map_size(frame.settings.shadows)
         if frame.shadows.map.width != map_size { frame.shadows.map = gpu.depth_map(map_size, map_size, 1) }
@@ -35,6 +36,12 @@ impl pipeline::Pass<realtime::Frame> for Prepare {
                 let (matrix, size) = shadows::sun_view(model.low, model.high, -lamp.direction)
                 frame.shadows.sun_view = matrix
                 frame.shadows.texel = size * (realtime::SHADOW_SIZE as f32 / map_size as f32)
+                if frame.settings.shadows.is_cascaded() {
+                    let cascade_size = realtime::cascade_size(frame.settings.shadows)
+                    if frame.shadows.cascade_map.width != cascade_size { frame.shadows.cascade_map = gpu.depth_map(cascade_size, cascade_size, realtime::CASCADES) }
+                    let aspect = frame.gbuffer.surfaces.width as f32 / (frame.gbuffer.surfaces.height as f32).max(1.0)
+                    frame.shadows.cascades = shadows::fit_cascades(frame.camera, aspect, model.low, model.high, -lamp.direction, cascade_size)
+                }
             }
         }
     }

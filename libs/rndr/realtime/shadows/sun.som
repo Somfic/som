@@ -5,12 +5,12 @@ pub @const NORMAL_OFFSET: f32 = 1.5
 pub @const DEPTH_BIAS: f32 = 0.0004
 
 /// What the shadow pass is told: where a point is from the sun.
-struct Shadow {
+mod struct Shadow {
     pub view: Mat4,
 }
 
 @vertex
-fn from_the_sun(c: scene::Silhouette, s: &Shadow) -> gpu::Vertex<f32> {
+mod fn from_the_sun(c: scene::Silhouette, s: &Shadow) -> gpu::Vertex<f32> {
     gpu::Vertex { position: s.view * vec4(c.position.x, c.position.y, c.position.z, 1.0), passed: 0.0 }
 }
 
@@ -57,7 +57,7 @@ impl pipeline::Pass<realtime::Frame> for ShadowMap {
         list
     }
     fn name(&self) -> string = string::from("shadow")
-    fn runs(&self, frame: &realtime::Frame) -> bool = frame.shadows.shadowed && frame.draws_shadow_maps()
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.shadows.shadowed && frame.draws_shadow_maps() && !frame.settings.shadows.is_cascaded()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
         let view = frame.shadows.sun_view

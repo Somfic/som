@@ -8,6 +8,8 @@ struct Preview {
     pub shadows: gpu::DepthMap,
     /// How many of the map's pixels one of the picture's is.
     pub stride: i32,
+    /// Whether the map is the sun's cascades, which the picture shows two by two, the nearest at the top left.
+    pub cascaded: bool,
 }
 
 @vertex
@@ -19,9 +21,17 @@ fn across(c: Spot, u: &Preview) -> gpu::Vertex<Vec2> {
 /// where nothing was drawn.
 @fragment
 fn depth_shown(uv: Vec2, u: &Preview) -> Vec4 {
-    let x = (uv.x * realtime::PICTURE_SIZE as f32) as i32 * u.stride
-    let y = (uv.y * realtime::PICTURE_SIZE as f32) as i32 * u.stride
-    let depth = u.shadows.load(x, y, 0)
+    let size = realtime::PICTURE_SIZE as f32
+    let mut x = (uv.x * size) as i32 * u.stride
+    let mut y = (uv.y * size) as i32 * u.stride
+    let mut layer = 0
+    if u.cascaded {
+        let cell = (uv.x * 2.0) as i32 + 2 * ((uv.y * 2.0) as i32)
+        layer = cell
+        x = ((uv.x * 2.0).fract() * size) as i32 * u.stride
+        y = ((uv.y * 2.0).fract() * size) as i32 * u.stride
+    }
+    let depth = u.shadows.load(x, y, layer)
     vec4(depth, depth, depth, 1.0)
 }
 
@@ -42,7 +52,8 @@ impl pipeline::Pass<realtime::Frame> for ShadowPicture {
     fn name(&self) -> string = string::from("shadow map picture")
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.inspect.show_shadow_map && frame.shadows.shadowed && frame.draws_shadow_maps()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
-        let shadows = frame.shadows.map
-        self.material.draw_target(gpu, &mut frame.inspect.shadow_map_target, &self.mesh, Preview { shadows, stride: shadows.width / realtime::PICTURE_SIZE })
+        let cascaded = frame.settings.shadows.is_cascaded() && frame.shadows.cascades.count > 0
+        let shadows = if cascaded { frame.shadows.cascade_map } else { frame.shadows.map }
+        self.material.draw_target(gpu, &mut frame.inspect.shadow_map_target, &self.mesh, Preview { shadows, stride: shadows.width / realtime::PICTURE_SIZE, cascaded })
     }
 }

@@ -64,6 +64,11 @@ use rndr::resolution
 /// How many pixels across and down the sun's shadow map is.
 pub @const SHADOW_SIZE: i32 = 4096
 
+/// How many pixels across and down each of the sun's cascades is, and how many there are (`cascades.som`).
+pub @const CASCADE_SIZE: i32 = 2048
+
+pub @const CASCADES: i32 = 4
+
 /// The most lights a draw takes: every pixel is lit by each of them, with no culling yet. The Bistro has 71.
 pub @const MOST_LIGHTS: usize = 128
 
@@ -125,6 +130,9 @@ pub struct ShadowMaps {
     pub map: gpu::DepthMap,
     pub sun_view: Mat4,
     pub texel: f32,
+    /// The sun's shadow in cascades (`Shadows::Cascaded`), a layer each, and where each is seen from.
+    pub cascade_map: gpu::DepthMap,
+    pub cascades: SunCascades,
     pub sun: u32,
     pub shadowed: bool,
     pub lights_on_gpu: gpu::Buffer<Caster>,
@@ -245,6 +253,8 @@ impl Frame {
                 map: gpu.depth_map(SHADOW_SIZE, SHADOW_SIZE, 1),
                 sun_view: Mat4::identity(),
                 texel: 1.0,
+                cascade_map: gpu.depth_map(1, 1, CASCADES),
+                cascades: SunCascades::empty(),
                 sun: 0,
                 shadowed: false,
                 lights_on_gpu: gpu.buffer(MOST_LIGHTS),

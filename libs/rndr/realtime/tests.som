@@ -24,3 +24,15 @@ fn rays_for_shadows_are_for_a_kernel_and_forward_lighting_uses_the_maps() {
     assert(settings_mode(GraphicsSettings::default()) == SHADOWS_BY_MAP, "the default isn't the maps")
 }
 
+
+@test
+fn the_sun_in_cascades_has_a_size_and_a_filter_by_its_quality() {
+    let low = Shadows::Cascaded(Quality::Low)
+    let high = Shadows::Cascaded(Quality::High)
+    assert(cascade_size(low) * 2 == CASCADE_SIZE && cascade_size(high) == CASCADE_SIZE, "the sizes are {cascade_size(low)} and {cascade_size(high)}")
+    assert(shadow_filter(low) == 0 && shadow_filter(high) == 1, "the filters are {shadow_filter(low)} and {shadow_filter(high)}")
+    assert(high.is_cascaded() && !Shadows::Map(Quality::High).is_cascaded(), "which is cascaded")
+    let mut settings = GraphicsSettings::default()
+    settings.shadows = high
+    assert(settings_mode(settings) == SHADOWS_BY_MAP, "cascades are maps")
+}

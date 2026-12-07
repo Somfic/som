@@ -1,0 +1,206 @@
+// The sun's shadow in cascades: not one map over the whole model, which is as coarse as the model is big, but several, each a slice of
+// what the camera sees (the first the nearest, so the smallest and sharpest), each seen from the sun through a box that takes the slice in.
+// A pixel looks itself up in the first cascade it is well inside of, and a little of the next where it is near the edge, so the seam doesn't show.
+
+/// The share of the way between a slice's near and far edge that the next slice begins at, in the way `practical split` says: 0 the same distance
+/// apart, 1 each a multiple of the one before.
+@const SPLIT_LOG: f32 = 0.75
+
+/// How many pixels of a cascade's edge are left over for the box to be moved by (to stay on a grid, so an edge doesn't crawl as the camera moves), and for the
+/// filter to look over, outside what the slice needs.
+@const EDGE_TEXELS: f32 = 4.0
+
+/// How far in depth, in the cascade's pixels, a point is moved before it's looked up: what a constant share of the depth range is in `DEPTH_BIAS`, but the same however big the model is.
+@const BIAS_TEXELS: f32 = 1.5
+
+/// How far from a cascade's edge, as a share of its width, the next one begins to be mixed in.
+@const BLEND: f32 = 0.08
+
+/// The distances from the camera the cascades' slices begin and end at: `count` slices between `near` and `far`, a mix of evenly and each a
+/// multiple of the one before (the nearest cascades are the ones whose pixels count most). `count + 1` of them, the first `near` and the last `far`.
+pub fn split_distances(near: f32, far: f32, count: i32) -> List<f32> {
+    let mut list: List<f32> = List::empty()
+    for i in 0..count + 1 {
+        let share = i as f32 / count as f32
+        let evenly = near + (far - near) * share
+        let by_multiples = near * (far / near).pow(share)
+        list.push(evenly.mix(by_multiples, SPLIT_LOG))
+    }
+    list
+}
+
+/// The middle and the radius of the smallest sphere round the slice of the camera's view from `near` to `far` away, a camera that
+/// looks along `forward` from `eye` and sees `across` and `up` as far to each side for each unit it goes ahead. A sphere, not the slice's
+/// own box, so it is the same size whichever way the camera turns, and the cascade's pixels don't change size.
+pub fn slice_sphere(eye: Vec3, forward: Vec3, across: f32, up: f32, near: f32, far: f32) -> (Vec3, f32) {
+    let k2 = across * across + up * up
+    let mut along = 0.5 * (near + far) * (1.0 + k2)
+    if along > far { along = far }
+    let radius = ((far - along) * (far - along) + far * far * k2).sqrt()
+    (eye + forward * along, radius)
+}
+
+/// The view that sees the sphere at `middle` of `radius` from the sun, which is `towards` it, through `size` pixels across, and how big a pixel is in the world. The
+/// middle is moved to a grid of the pixels, so the same part of the world is in the same pixel as the camera moves; `scene_middle` and `scene_radius` say
+/// how far back it looks, so everything of the model that can cast a shadow into it is drawn.
+pub fn fit_sphere(middle: Vec3, radius: f32, scene_middle: Vec3, scene_radius: f32, towards: Vec3, size: i32) -> (Mat4, f32) {
+    let way = towards.normalized
+    let upwards = if way.y.abs() > 0.99 { vec3(0.0, 0.0, 1.0) } else { vec3(0.0, 1.0, 0.0) }
+    let right = (-way).cross(upwards).normalized
+    let above = right.cross(-way)
+    let texel = 2.0 * radius / (size as f32 - 2.0 * EDGE_TEXELS)
+    let across = middle.dot(right)
+    let high = middle.dot(above)
+    let grid_across = (across / texel).floor() * texel
+    let grid_up = (high / texel).floor() * texel
+    let half = texel * size as f32 * 0.5
+    // Made from the grid cell alone (not from the camera's place, which would differ by rounding), so the view is the same, to the bit, while the camera stays in a cell: the map isn't drawn again.
+    // Back from the model's middle by its radius, so all of it is in front of the view.
+    let eye = scene_middle + way * scene_radius + right * (grid_across - scene_middle.dot(right)) + above * (grid_up - scene_middle.dot(above))
+    let projection = Mat4::orthographic(-half, half, -half, half, 0.0, scene_radius * 2.0)
+    (projection * Mat4::look_at(eye, eye - way, upwards), texel)
+}
+
+/// Where the cascades are seen from for `camera`, which sees `aspect` as wide as it is high, of a model that is the box `low` to `high`, with
+/// the sun `towards` it, each cascade `size` pixels across. A slice whose sphere is bigger than the model's is the model's own, and the last: no
+/// slice past it needs a cascade.
+pub fn fit_cascades(camera: gpu::Camera, aspect: f32, low: Vec3, high: Vec3, towards: Vec3, size: i32) -> realtime::SunCascades {
+    let middle = (low + high) * 0.5
+    let radius = ((high - low).length * 0.5).max(1.0)
+    // As far as the model goes, and not as far as it does from where the camera is: where the slices end doesn't change with the camera's place.
+    let far = (radius * 2.0).min(camera.far)
+    let near = camera.near.min(far * 0.5)
+    let splits = split_distances(near, far, realtime::CASCADES)
+    let across = aspect / gpu::Camera::FOCAL
+    let up = 1.0 / gpu::Camera::FOCAL
+    let mut cascades = realtime::SunCascades::empty()
+    cascades.depth = radius * 2.0
+    for i in 0..realtime::CASCADES {
+        let a = splits.get(i as usize) else continue
+        let b = splits.get(i as usize + 1) else continue
+        let (centre, round) = slice_sphere(camera.eye, camera.forward, across, up, *a, *b)
+        // The whole model is a smaller box than this: the last cascade.
+        let whole = round >= radius
+        let (view, texel) = if whole { fit_sphere(middle, radius, middle, radius, towards, size) } else { fit_sphere(centre, round, middle, radius, towards, size) }
+        cascades.set(i, view, texel)
+        cascades.count = i + 1
+        if whole { break }
+    }
+    cascades
+}
+
+/// How far inside cascade `i` the clip position is, as a share of its width, from the nearest edge: negative outside it, and where it's deeper than the cascade goes.
+fn inside(clip: Vec4) -> f32 {
+    if clip.z < 0.0 || clip.z > 1.0 { return -1.0 }
+    let u = clip.x * 0.5 + 0.5
+    let v = 0.5 - clip.y * 0.5
+    u.min(1.0 - u).min(v).min(1.0 - v)
+}
+
+/// Where `point`, moved off its surface along `normal` as far as a pixel of cascade `i` says, is in the cascade's clip space.
+fn clip_in(cascades: &realtime::SunCascades, i: i32, point: Vec3, normal: Vec3) -> Vec4 {
+    let moved = point + normal * (cascades.texel(i) * NORMAL_OFFSET)
+    cascades.view(i) * vec4(moved.x, moved.y, moved.z, 1.0)
+}
+
+/// How much of the sun reaches the point at `clip` of cascade `i`, from its map, looked up over `filter` pixels each way beside it, `step` apart.
+fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: Vec4, filter: i32, step: f32) -> f32 {
+    let uv = vec2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
+    let depth = clip.z - BIAS_TEXELS * cascades.texel(i) / cascades.depth
+    let width = 2 * filter + 1
+    let mut total = 0.0
+    for row in 0..width {
+        for column in 0..width {
+            let across = (column - filter) as f32
+            let down = (row - filter) as f32
+            total += map.compare(uv + vec2(across, down) * step, i, depth)
+        }
+    }
+    total / (width * width) as f32
+}
+
+/// How much of the sun reaches `point`, 0 to 1, from the cascades: the first it is inside of, and where it is near its edge a little of the next, which
+/// is where its own cascade stops being the best. 1 where it's inside none.
+pub fn cascaded_visible(map: &gpu::DepthMap, cascades: &realtime::SunCascades, filter: i32, step: f32, point: Vec3, normal: Vec3) -> f32 {
+    // Far enough in that the filter stays in the map.
+    let edge = (filter + 1) as f32 * step
+    let mut chosen = -1
+    let mut at = vec4(0.0, 0.0, 0.0, 1.0)
+    for i in 0..cascades.count {
+        if chosen < 0 {
+            let clip = clip_in(cascades, i, point, normal)
+            if inside(clip) > edge {
+                chosen = i
+                at = clip
+            }
+        }
+    }
+    if chosen < 0 { return 1.0 }
+    let seen = look_up(map, cascades, chosen, at, filter, step)
+    let deep = inside(at)
+    if deep < BLEND && chosen + 1 < cascades.count {
+        let after = clip_in(cascades, chosen + 1, point, normal)
+        if inside(after) > edge {
+            return look_up(map, cascades, chosen + 1, after, filter, step).mix(seen, deep / BLEND)
+        }
+    }
+    seen
+}
+
+/// Draws the model from the sun for each cascade, again only for those that have what they were drawn with different: their view (the camera has moved
+/// by a pixel's worth, or the sun has), the model, or the map itself.
+pub struct SunCascadeMaps {
+    material: wgpu::Material<scene::Silhouette, Shadow>,
+    time: wgpu::Span,
+    drawn: List<Mat4>,
+    drawn_size: i32,
+    seen: realtime::Fingerprint,
+}
+
+impl SunCascadeMaps {
+    pub fn new(gpu: &wgpu::Gpu) -> SunCascadeMaps {
+        let mut drawn: List<Mat4> = List::empty()
+        for _ in 0..realtime::CASCADES { drawn.push(Mat4::identity()) }
+        SunCascadeMaps {
+            material: wgpu::Material::depth(from_the_sun),
+            time: wgpu::Span::new(gpu),
+            drawn,
+            drawn_size: 0,
+            seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
+        }
+    }
+}
+
+impl pipeline::Pass<realtime::Frame> for SunCascadeMaps {
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> {
+        let mut list: List<pipeline::Output> = List::empty()
+        list.push(pipeline::Output { name: string::from("sun cascades"), shown: pipeline::Shown::Depth(frame.shadows.cascade_map) })
+        list
+    }
+    fn name(&self) -> string = string::from("sun cascades")
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.shadows.shadowed && frame.draws_shadow_maps() && frame.settings.shadows.is_cascaded()
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        let model = frame.model.at(0)
+        let now = realtime::Fingerprint::of(model)
+        let size = frame.shadows.cascade_map.width
+        let unchanged = self.drawn_size == size && self.seen.is(&now)
+        let count = frame.shadows.cascades.count
+        let mut timed = false
+        for i in 0..count {
+            let view = frame.shadows.cascades.view(i)
+            let before = self.drawn.get(i as usize) else continue
+            if unchanged && *before == view { continue }
+            if !timed {
+                self.time.begin(gpu)
+                timed = true
+            }
+            self.material.draw_depth(gpu, &frame.shadows.cascade_map, i, &model.depth, Shadow { view })
+            let slot = self.drawn.get_mut(i as usize) else continue
+            *slot = view
+        }
+        if timed { self.time.end(gpu) }
+        self.drawn_size = size
+        self.seen = now
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.time.ms(gpu)
+}
