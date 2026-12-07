@@ -138,8 +138,8 @@ while window.frame() {
 
   for _ in 0..STEPS_PER_FRAME {
     let byte1 = memory[counter]
-    let byte2 = memory[counter + 1]
-    counter += 2
+    let byte2 = memory[counter +% 1]
+    counter +%= 2
 
     let nibbles = [ (byte1 >> 4) as u4, byte1 as u4, (byte2 >> 4) as u4, byte2 as u4 ]
     let x = nibbles[1] as RegistryAddress
@@ -203,7 +203,7 @@ while window.frame() {
       },
       Jump(address) => counter = address,
       JumpWithOffset(address, registry) => {
-        counter = address + variable_registry[registry]
+        counter = address +% variable_registry[registry]
       },
       EnterSubroutine(address) => {
         stack.push(counter)
@@ -217,7 +217,7 @@ while window.frame() {
         let value = variable_registry[value]
         variable_registry[address] = value
       }
-      AddValue(address, value) => variable_registry[address] += value,
+      AddValue(address, value) => variable_registry[address] +%= value,
       SetIndex(address) => index_register = address,
       Draw(address_x, address_y, height) => {
         let screen_width = columns(hires)
@@ -235,10 +235,10 @@ while window.frame() {
           break if pixel_y >= screen_height
 
           let sprite = if big {
-            let at = index_register + (row * 2) as u12
-            memory[at] as u16 << 8 | memory[at + 1]
+            let at = index_register +% (row * 2) as u12
+            memory[at] as u16 << 8 | memory[at +% 1]
           } else {
-            memory[index_register + row as u12] as u16 << 8
+            memory[index_register +% row as u12] as u16 << 8
           }
           for column in 0..sprite_width {
             let pixel_x = x + column
@@ -255,18 +255,18 @@ while window.frame() {
       },
       SkipIf(registry, v, equal) => {
         if (variable_registry[registry] == v) == equal {
-          counter += 2
+          counter +%= 2
         }
       },
       SkipIfRegistries(a, b, equal) => {
         if (variable_registry[a] == variable_registry[b]) == equal {
-          counter += 2
+          counter +%= 2
         }
       },
       SkipIfKey(registry, pressed) => {
         let key = KEYPAD[variable_registry[registry] % 16]
         if window.held(key) == pressed {
-          counter += 2
+          counter +%= 2
         }
       },
       WaitForKey(registry) => {
@@ -278,7 +278,7 @@ while window.frame() {
           }
         }
         if !found {
-          counter -= 2
+          counter -%= 2
         }
       },
       Logic(a, b, op) => {
@@ -344,23 +344,23 @@ while window.frame() {
       StoreDecimal(registry) => {
         let value = variable_registry[registry]
         memory[index_register] = value / 100
-        memory[index_register + 1] = value / 10 % 10
-        memory[index_register + 2] = value % 10
+        memory[index_register +% 1] = value / 10 % 10
+        memory[index_register +% 2] = value % 10
       },
       Store(last) => {
         for i in 0..=last {
-          memory[index_register + i as u12] = variable_registry[i]
+          memory[index_register +% i as u12] = variable_registry[i]
         }
         if STORE_LOAD_INCREMENTS_INDEX {
-          index_register += last as MemoryAddress + 1
+          index_register +%= last as MemoryAddress + 1
         }
       },
       Load(last) => {
         for i in 0..=last {
-          variable_registry[i] = memory[index_register + i as u12]
+          variable_registry[i] = memory[index_register +% i as u12]
         }
         if STORE_LOAD_INCREMENTS_INDEX {
-          index_register += last as MemoryAddress + 1
+          index_register +%= last as MemoryAddress + 1
         }
       },
     }

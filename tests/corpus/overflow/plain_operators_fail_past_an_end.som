@@ -1,0 +1,41 @@
+// expect: exit 1
+// not on web: tests run in one process there (no fork), so a failing test stops the rest
+// run: tests
+
+/// A plain `+`, `-` or `*` that goes past an end of its type fails the program, rather than
+/// giving a number that's wrong: `+%` is there for wrapping round, `+|` for staying at the
+/// end.
+fn add(a: u8, b: u8) -> u8 = a + b;
+fn sub(a: u32, b: u32) -> u32 = a - b;
+fn mul(a: i16, b: i16) -> i16 = a * b;
+fn bump(a: u4) -> u4 { let mut b = a; b += 1; b }
+
+@test
+fn up_to_the_end_is_fine() {
+    assert(add(250, 5) == 255);
+    assert(sub(5, 5) == 0);
+    assert(mul(-128, 256) == -32768);
+    assert(bump(14) == 15);
+}
+
+@test
+fn past_the_top_fails() {
+    add(250, 6);
+}
+
+@test
+fn past_the_bottom_fails() {
+    sub(5, 6);
+}
+
+@test
+fn past_a_signed_end_fails() {
+    mul(-128, 257);
+}
+
+@test
+fn past_its_own_width_fails() {
+    bump(15);
+}
+
+fn main() -> i32 = 0;

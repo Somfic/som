@@ -64,6 +64,18 @@ fn token_color(kind: TokenKind) -> Rgb {
         | TokenKind::DotDot
         | TokenKind::DotDotEquals
         | TokenKind::PlusEquals
+        | TokenKind::PlusPercent
+        | TokenKind::MinusPercent
+        | TokenKind::StarPercent
+        | TokenKind::PlusPipe
+        | TokenKind::MinusPipe
+        | TokenKind::StarPipe
+        | TokenKind::PlusPercentEquals
+        | TokenKind::MinusPercentEquals
+        | TokenKind::StarPercentEquals
+        | TokenKind::PlusPipeEquals
+        | TokenKind::MinusPipeEquals
+        | TokenKind::StarPipeEquals
         | TokenKind::MinusEquals
         | TokenKind::StarEquals
         | TokenKind::SlashEquals

@@ -275,6 +275,7 @@ fn has_effect(dest: &Place, rvalue: &Rvalue) -> bool {
         | Rvalue::Some(_)
         | Rvalue::Ref { .. }
         | Rvalue::Binary { .. }
+        | Rvalue::Overflows { .. }
         | Rvalue::Struct { .. } => false,
     }
 }

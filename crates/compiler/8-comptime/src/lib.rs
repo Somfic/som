@@ -421,6 +421,8 @@ enum Fault {
     Unreachable,
     /// With `true`, `MIN / -1`.
     DividedByZero(bool),
+    /// A plain `+`, `-` or `*` went past an end of its type: the operator, and the type.
+    Overflowed(&'static str, String),
     TooLong,
     /// A call of C's that would do something outside the program: print, read the terminal,
     /// exit, change the environment.
@@ -456,6 +458,7 @@ impl Fault {
                 span,
                 trace,
             },
+            Fault::Overflowed(op, ty) => ComptimeError::ConstOverflowed { op, ty, span, trace },
             Fault::TooLong => ComptimeError::ConstTooLong { span, trace },
             Fault::TooDeep => ComptimeError::ConstTooDeep { span, trace },
             Fault::Effect(function) => ComptimeError::ConstHasEffect {

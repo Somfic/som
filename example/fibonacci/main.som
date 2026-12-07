@@ -14,18 +14,18 @@ use wgpu from "../../libs/wgpu"
 ///     F(2k)     = F(k) * (2 F(k + 1) - F(k))
 ///     F(2k + 1) = F(k)² + F(k + 1)²
 /// going through `n`'s bits from the top, so it takes 32 steps rather than `n`. Past the
-/// last that fits, it's the low 32 bits of the number, as `u32`s wrap.
+/// last that fits, it's the low 32 bits of the number, as `*%`, `+%` and `-%` wrap.
 fn fibonacci(n: u32) -> u32 {
     let mut a: u32 = 0
     let mut b: u32 = 1
     let mut bit: u32 = 32
     while bit > 0 {
         bit = bit - 1
-        let twice = a * (2 * b - a)
-        let plus_one = a * a + b * b
+        let twice = a *% (2 *% b -% a)
+        let plus_one = a *% a +% b *% b
         if (n >> bit) & 1 == 1 {
             a = plus_one
-            b = twice + plus_one
+            b = twice +% plus_one
         } else {
             a = twice
             b = plus_one

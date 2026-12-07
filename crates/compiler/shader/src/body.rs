@@ -1011,6 +1011,8 @@ impl Body<'_> {
                 }
                 binary(*op, scalar, &a, &b)
             }
+            // Not made for the GPU, which can't stop: its `+` wraps.
+            Rvalue::Overflows { .. } => "false".into(),
             Rvalue::Not(op) => {
                 let operand_ty = t.mir.operand_ty(&self.body.locals, op);
                 let text = self.operand(t, op)?;
@@ -1782,7 +1784,11 @@ fn declare(name: &str, ty: &str) -> String {
 }
 
 fn binary(op: BinOp, scalar: Option<Scalar>, a: &str, b: &str) -> String {
-    let symbol = match (op, scalar) {
+    // WGSL's integers wrap, and a shader can't stop: a plain `+` wraps there, as `+%` does.
+    if op.overflow() == Some(som_mir::Overflow::Saturate) {
+        return saturating(op.plain(), scalar, a, b);
+    }
+    let symbol = match (op.plain(), scalar) {
         (BinOp::Add, _) => "+",
         (BinOp::Subtract, _) => "-",
         (BinOp::Multiply, _) => "*",
@@ -1803,8 +1809,33 @@ fn binary(op: BinOp, scalar: Option<Scalar>, a: &str, b: &str) -> String {
         (BinOp::BitXor, _) => "^",
         (BinOp::ShiftLeft, _) => "<<",
         (BinOp::ShiftRight, _) => ">>",
+        _ => unreachable!("`plain` gives a plain operator"),
     };
     format!("({a} {symbol} {b})")
+}
+
+/// `a +| b`, `a -| b` or `a *| b` of WGSL's `i32` or `u32`: worked out wrapping, then put at the
+/// end it went past, where it did.
+fn saturating(op: BinOp, scalar: Option<Scalar>, a: &str, b: &str) -> String {
+    let wrapped = binary(op, scalar, a, b);
+    let s = &wrapped;
+    match (op, scalar) {
+        (BinOp::Add, Some(Scalar::Uint)) => format!("select({s}, 0xffffffffu, {s} < {a})"),
+        (BinOp::Subtract, Some(Scalar::Uint)) => format!("select({s}, 0u, {b} > {a})"),
+        (BinOp::Multiply, Some(Scalar::Uint)) => {
+            format!("select({s}, 0xffffffffu, {a} != 0u && {s} / {a} != {b})")
+        }
+        // Past an end where both have the sign the answer doesn't.
+        (BinOp::Add, _) => format!(
+            "select({s}, select(i32(-2147483648), 2147483647, {a} > 0), (({a} ^ {s}) & ({b} ^ {s})) < 0)"
+        ),
+        (BinOp::Subtract, _) => format!(
+            "select({s}, select(i32(-2147483648), 2147483647, {a} >= 0), (({a} ^ {b}) & ({a} ^ {s})) < 0)"
+        ),
+        _ => format!(
+            "select({s}, select(i32(-2147483648), 2147483647, ({a} < 0) == ({b} < 0)), {a} != 0 && ({s} / {a} != {b} || ({a} == -1 && {b} == i32(-2147483648))))"
+        ),
+    }
 }
 
 /// The path of field `index` of `ty`, the part of the uniforms at `path`.

@@ -98,6 +98,30 @@ pub enum TokenKind {
     #[token("none")]
     None,
 
+    #[token("+%")]
+    PlusPercent,
+    #[token("-%")]
+    MinusPercent,
+    #[token("*%")]
+    StarPercent,
+    #[token("+|")]
+    PlusPipe,
+    #[token("-|")]
+    MinusPipe,
+    #[token("*|")]
+    StarPipe,
+    #[token("+%=")]
+    PlusPercentEquals,
+    #[token("-%=")]
+    MinusPercentEquals,
+    #[token("*%=")]
+    StarPercentEquals,
+    #[token("+|=")]
+    PlusPipeEquals,
+    #[token("-|=")]
+    MinusPipeEquals,
+    #[token("*|=")]
+    StarPipeEquals,
     #[token("+=")]
     PlusEquals,
     #[token("-=")]
@@ -306,6 +330,18 @@ impl std::fmt::Display for TokenKind {
             TokenKind::Dot => write!(f, "."),
             TokenKind::DotDot => write!(f, ".."),
             TokenKind::DotDotEquals => write!(f, "..="),
+            TokenKind::PlusPercent => write!(f, "+%"),
+            TokenKind::MinusPercent => write!(f, "-%"),
+            TokenKind::StarPercent => write!(f, "*%"),
+            TokenKind::PlusPipe => write!(f, "+|"),
+            TokenKind::MinusPipe => write!(f, "-|"),
+            TokenKind::StarPipe => write!(f, "*|"),
+            TokenKind::PlusPercentEquals => write!(f, "+%="),
+            TokenKind::MinusPercentEquals => write!(f, "-%="),
+            TokenKind::StarPercentEquals => write!(f, "*%="),
+            TokenKind::PlusPipeEquals => write!(f, "+|="),
+            TokenKind::MinusPipeEquals => write!(f, "-|="),
+            TokenKind::StarPipeEquals => write!(f, "*|="),
             TokenKind::PlusEquals => write!(f, "+="),
             TokenKind::MinusEquals => write!(f, "-="),
             TokenKind::StarEquals => write!(f, "*="),

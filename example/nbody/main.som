@@ -107,8 +107,8 @@ impl Near {
 /// PCG, on whole numbers: no pattern whatever the cell, which a sin-based hash has once
 /// the numbers are large.
 fn pcg(v: u32) -> u32 {
-    let state = v * 747796405 + 2891336453
-    let word = ((state >> ((state >> 28) + 4)) ^ state) * 277803737
+    let state = v *% 747796405 +% 2891336453
+    let word = ((state >> ((state >> 28) + 4)) ^ state) *% 277803737
     (word >> 22) ^ word
 }
 

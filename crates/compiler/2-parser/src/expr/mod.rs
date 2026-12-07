@@ -331,6 +331,12 @@ impl Parser<'_> {
     }
 
     fn parse_binary(&mut self, lhs: Id<Expr>, start: &Span, min_bp: u8) -> Option<Step> {
+        if let Some(op) = grammar::compound_assignment(self.peek()) {
+            if Bp::ASSIGN.left < min_bp {
+                return Some(Step::Stop);
+            }
+            return self.parse_compound_assignment_of(op, 1, lhs, start);
+        }
         if let Some(op) = self.bitwise_assignment() {
             if Bp::ASSIGN.left < min_bp {
                 return Some(Step::Stop);

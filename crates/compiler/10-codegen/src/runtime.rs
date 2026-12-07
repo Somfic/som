@@ -118,6 +118,60 @@ impl Emitter<'_> {
     }
 }
 
+impl Emitter<'_> {
+    /// A function giving whether `a op b`, of `op`'s plain `+`, `-` or `*`, goes past an end
+    /// of `ty`, or with `saturate` giving the result, the end it went past if it did. Its name.
+    pub(crate) fn overflow_helper(&self, op: BinOp, ty: TypeId, saturate: bool) -> String {
+        let Ty::Int(int) = *self.mir.types.get(ty) else {
+            unreachable!("checked: only integers overflow")
+        };
+        let verb = match op.plain() {
+            BinOp::Add => "add",
+            BinOp::Subtract => "sub",
+            _ => "mul",
+        };
+        let name = format!(
+            "som_{verb}_{}_{}",
+            if saturate { "saturating" } else { "overflows" },
+            identifier(&self.mir.display_ty(ty))
+        );
+        let c_ty = self.ty(ty);
+        let min = self.int_literal(int.min(), ty);
+        let max = match i128::try_from(int.max()) {
+            Ok(max) => self.int_literal(max, ty),
+            Err(_) => format!("(({c_ty})~({c_ty})0)"),
+        };
+        // A `u12` is kept in a `uint16_t`, which it can go past the end of without C's.
+        let mut check = format!("__builtin_{verb}_overflow(a, b, &r)");
+        if !int.is_standard() {
+            check.push_str(&format!(" || r > {max}"));
+            if int.is_signed() {
+                check.push_str(&format!(" || r < {min}"));
+            }
+        }
+        let body = match saturate {
+            false => format!("{c_ty} r; return __builtin_expect({check}, 0);"),
+            true => {
+                // Whether the end it goes past is the top one.
+                let top = match (op.plain(), int.is_signed()) {
+                    (BinOp::Add, true) => "b > 0",
+                    (BinOp::Subtract, true) => "b < 0",
+                    (BinOp::Subtract, false) => "0",
+                    (_, true) => "(a < 0) == (b < 0)",
+                    (_, false) => "1",
+                };
+                format!("{c_ty} r; if ({check}) return {top} ? {max} : {min}; return r;")
+            }
+        };
+        let returns = if saturate { c_ty.clone() } else { "bool".into() };
+        self.helpers
+            .borrow_mut()
+            .entry(name.clone())
+            .or_insert_with(|| format!("static {returns} {name}({c_ty} a, {c_ty} b) {{ {body} }}\n"));
+        name
+    }
+}
+
 /// A C string literal with the same bytes as `s`.
 pub(crate) fn c_string(s: &[u8]) -> String {
     let mut out = String::from("\"");

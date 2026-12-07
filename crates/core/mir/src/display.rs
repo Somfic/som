@@ -198,6 +198,12 @@ impl Mir {
                 self.display_operand(rhs)
             ),
             Rvalue::Not(op) => format!("Not({})", self.display_operand(op)),
+            Rvalue::Overflows { op, lhs, rhs } => format!(
+                "Overflows({} {} {})",
+                self.display_operand(lhs),
+                op.symbol(),
+                self.display_operand(rhs)
+            ),
             Rvalue::Some(op) => format!("Some({})", self.display_operand(op)),
             Rvalue::Array { items, .. } => {
                 let items: Vec<String> = items.iter().map(|op| self.display_operand(op)).collect();

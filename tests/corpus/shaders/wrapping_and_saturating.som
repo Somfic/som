@@ -1,0 +1,28 @@
+// expect: exit 0
+
+/// A shader's `+%` wraps, as its plain `+` does: the GPU can't stop the program. Its `+|`
+/// stays at the end, worked out with `select`, for `u32`s and `i32`s alike.
+use som::gpu;
+
+fn spread(x: u32) -> u32 = x *% 747796405 +% 2891336453;
+
+fn level(x: u32, y: i32) -> f32 {
+    let up = x +| 4000000000;
+    let down = x -| 7;
+    let times = x *| 3000000000;
+    let below = y -| 2147483647;
+    let above = y +| 2147483647;
+    let flipped = y *| -3;
+    ((up >> 24) + (down >> 24) + (times >> 24) + spread(x) % 3) as f32 + (below / 65536 + above / 65536 + flipped / 65536) as f32
+}
+
+fn main() -> i32 {
+    if level(10, -10) != level(10, -10) { return 1; }
+    let draw = (frag: Fragment) => {
+        let v = level(frag.position.x as u32, frag.position.y as i32);
+        rgba(v, v, v, 1.0)
+    };
+    let wgsl = gpu::shader(&draw);
+    if !wgsl.contains(&"select") { return 2; }
+    0
+}

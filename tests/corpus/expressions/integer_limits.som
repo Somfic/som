@@ -4,9 +4,9 @@
 /// `isize` are as wide as a pointer: theirs are the target's own.
 fn main() -> i32 {
     let a = usize::MAX;
-    let b = a + 1;
+    let b = a +% 1;
     let r = &usize::MAX;
     let wraps = a == 18446744073709551615 && b == 0 && *r == a;
-    let small = u8::MAX as i32 + i8::MIN as i32 + i32::MAX - 2147483647;
+    let small = i32::MAX - 2147483647 + u8::MAX as i32 + i8::MIN as i32;
     (if wraps 1 else 0) * 100 + small
 }

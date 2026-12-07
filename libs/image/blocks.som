@@ -282,11 +282,11 @@ fn bc1_block(block: &[u8], out: &mut List<u8>) {
 pub fn key_of(pixels: &[u8], width: i32, height: i32, format: u32) -> u64 {
     let mut hash: u64 = 14695981039346656037
     for i in 0..pixels.len {
-        hash = (hash ^ ((pixels.get(i) else 0) as u64)) * 1099511628211
+        hash = (hash ^ ((pixels.get(i) else 0) as u64)) *% 1099511628211
     }
-    hash = (hash ^ (width as u64)) * 1099511628211
-    hash = (hash ^ (height as u64)) * 1099511628211
-    (hash ^ (format as u64)) * 1099511628211
+    hash = (hash ^ (width as u64)) *% 1099511628211
+    hash = (hash ^ (height as u64)) *% 1099511628211
+    (hash ^ (format as u64)) *% 1099511628211
 }
 
 /// What a file of blocks starts with, so that a file that isn't one isn't read as one.

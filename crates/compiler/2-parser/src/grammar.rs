@@ -94,6 +94,12 @@ pub(crate) fn infix_op(kind: TokenKind) -> Option<(BinOp, Bp)> {
         TokenKind::Plus => (BinOp::Add, left(Precedence::ADDITIVE)),
         TokenKind::Minus => (BinOp::Subtract, left(Precedence::ADDITIVE)),
         TokenKind::Star => (BinOp::Multiply, left(Precedence::MULTIPLICATIVE)),
+        TokenKind::PlusPercent => (BinOp::AddWrapping, left(Precedence::ADDITIVE)),
+        TokenKind::MinusPercent => (BinOp::SubtractWrapping, left(Precedence::ADDITIVE)),
+        TokenKind::StarPercent => (BinOp::MultiplyWrapping, left(Precedence::MULTIPLICATIVE)),
+        TokenKind::PlusPipe => (BinOp::AddSaturating, left(Precedence::ADDITIVE)),
+        TokenKind::MinusPipe => (BinOp::SubtractSaturating, left(Precedence::ADDITIVE)),
+        TokenKind::StarPipe => (BinOp::MultiplySaturating, left(Precedence::MULTIPLICATIVE)),
         TokenKind::Slash => (BinOp::Divide, left(Precedence::MULTIPLICATIVE)),
         // With `*` and `/`, left to right: `2 * 7 % 4` is `(2 * 7) % 4`.
         TokenKind::Percentage => (BinOp::Modulo, left(Precedence::MULTIPLICATIVE)),
@@ -127,6 +133,7 @@ pub(crate) fn continues_expr(kind: TokenKind) -> bool {
         | TokenKind::StarEquals
         | TokenKind::SlashEquals
         | TokenKind::PercentageEquals => true,
+        _ if compound_assignment(kind).is_some() => true,
         // `&&x` borrows a borrow, but a statement of only that would do nothing.
         TokenKind::AndAnd => true,
         _ => infix_op(kind).is_some() && !is_prefix_op(kind),
@@ -273,4 +280,18 @@ pub(crate) fn can_start_item(kind: TokenKind) -> bool {
             | TokenKind::Mod
     ) || is_prefix_op(kind)
         || primitive(kind).is_some()
+}
+
+/// `+%=` and the rest: the operator a compound assignment of wrapping or saturating arithmetic
+/// applies.
+pub(crate) fn compound_assignment(kind: TokenKind) -> Option<BinOp> {
+    Some(match kind {
+        TokenKind::PlusPercentEquals => BinOp::AddWrapping,
+        TokenKind::MinusPercentEquals => BinOp::SubtractWrapping,
+        TokenKind::StarPercentEquals => BinOp::MultiplyWrapping,
+        TokenKind::PlusPipeEquals => BinOp::AddSaturating,
+        TokenKind::MinusPipeEquals => BinOp::SubtractSaturating,
+        TokenKind::StarPipeEquals => BinOp::MultiplySaturating,
+        _ => return None,
+    })
 }

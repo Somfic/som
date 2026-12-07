@@ -1,5 +1,6 @@
 use som_ast::{BinOp, Expr, Id, Ident, Span, Struct};
 use som_mir::*;
+use som_lang::LangStruct;
 use som_resolve::DefKind;
 use som_typeck::Value;
 
@@ -40,11 +41,13 @@ impl FnBuilder<'_, '_> {
             {
                 call
             }
-            Expr::Binary { op, lhs, rhs } => Rvalue::Binary {
-                op: *op,
-                lhs: self.number(*lhs),
-                rhs: self.number(*rhs),
-            },
+            Expr::Binary { op, lhs, rhs } => {
+                let (lhs, rhs) = (self.number(*lhs), self.number(*rhs));
+                if op.overflow() == Some(Overflow::Stop) {
+                    self.fail_on_overflow(expr, *op, &lhs, &rhs);
+                }
+                Rvalue::Binary { op: *op, lhs, rhs }
+            }
             Expr::Not(inner) => Rvalue::Not(self.condition(*inner)),
             // `~x`: `Not` of an integer flips its bits.
             Expr::BitNot(inner) => Rvalue::Not(self.number(*inner)),
@@ -161,6 +164,48 @@ impl FnBuilder<'_, '_> {
             BinOp::NotEquals => Rvalue::Use(holds_value),
             _ => Rvalue::Not(holds_value),
         }
+    }
+
+    /// Before a plain `+`, `-` or `*` of integers: fails if it goes past an end of their
+    /// type. Not on the GPU, which can't stop, and where it wraps; nor without the standard
+    /// library, which says what failed.
+    fn fail_on_overflow(&mut self, expr: Id<Expr>, op: BinOp, lhs: &Operand, rhs: &Operand) {
+        let ty = self.expr_ty(expr);
+        if self.l.gpu() || !matches!(self.l.mir.types.get(ty), Ty::Int(_)) {
+            return;
+        }
+        // Without the standard library there's nothing to say it with.
+        let Some(overflowed) = self.l.overflowed() else {
+            return;
+        };
+        let span = self.span(expr);
+        let bool = self.l.mir.types.bool;
+        let overflows = Rvalue::Overflows {
+            op,
+            lhs: lhs.clone(),
+            rhs: rhs.clone(),
+        };
+        let condition = self.temp_copy(bool, overflows, span.clone());
+        let (past, fine) = (self.new_block(), self.new_block());
+        let branch = TerminatorKind::Branch {
+            condition,
+            then: past,
+            otherwise: fine,
+        };
+        self.terminate(branch, span.clone());
+        self.current = past;
+        let name = self.l.mir.display_ty(ty);
+        let article = if name.starts_with('i') { "an" } else { "a" };
+        let message = format!("`{}` went past what {article} `{name}` holds", op.symbol());
+        let message = (self.l.names.lang_struct(LangStruct::String)).map(|string| {
+            let string = self.l.mir.types.intern(Ty::Struct(string, Vec::new()));
+            Operand::Const(Const {
+                kind: ConstKind::Str(message),
+                ty: string,
+            })
+        });
+        self.fail_with(Some(overflowed), message, span);
+        self.current = fine;
     }
 
     /// `@unreachable` and `@fail(message)`. Nothing after runs, so the value is never read:

@@ -34,6 +34,7 @@ fn fold_body(types: &TypeTable, body: &mut Body) {
         changed |= propagate(body);
         changed |= fold_branches(body);
         changed |= remove_unreachable(body);
+        changed |= merge_straight_lines(body);
         if !changed {
             break;
         }
@@ -53,6 +54,15 @@ fn fold_rvalues(types: &TypeTable, body: &mut Body) -> bool {
                     lhs: Operand::Const(lhs),
                     rhs: Operand::Const(rhs),
                 } => binary(types, *op, lhs, rhs),
+                // Known not to go past an end: the check goes, and the branch to failing.
+                Rvalue::Overflows {
+                    op,
+                    lhs: Operand::Const(lhs),
+                    rhs: Operand::Const(rhs),
+                } => binary(types, op.plain(), lhs, rhs).map(|_| Const {
+                    kind: ConstKind::Bool(false),
+                    ty: types.bool,
+                }),
                 Rvalue::Not(Operand::Const(Const {
                     kind: ConstKind::Bool(b),
                     ty,
@@ -108,11 +118,17 @@ fn binary(types: &TypeTable, op: BinOp, lhs: &Const, rhs: &Const) -> Option<Cons
                 BinOp::BitOr => arithmetic(ConstKind::Int(wrap(a | b, *int)?)),
                 BinOp::BitXor => arithmetic(ConstKind::Int(wrap(a ^ b, *int)?)),
                 BinOp::ShiftLeft | BinOp::ShiftRight => unreachable!("folded above"),
-                // Wrapping at 128 bits keeps every narrower width's result: those widths divide
-                // it. `wrap` then takes it to the type's.
-                BinOp::Add => arithmetic(ConstKind::Int(wrap(a.wrapping_add(b), *int)?)),
-                BinOp::Subtract => arithmetic(ConstKind::Int(wrap(a.wrapping_sub(b), *int)?)),
-                BinOp::Multiply => arithmetic(ConstKind::Int(wrap(a.wrapping_mul(b), *int)?)),
+                BinOp::Add
+                | BinOp::Subtract
+                | BinOp::Multiply
+                | BinOp::AddWrapping
+                | BinOp::SubtractWrapping
+                | BinOp::MultiplyWrapping
+                | BinOp::AddSaturating
+                | BinOp::SubtractSaturating
+                | BinOp::MultiplySaturating => {
+                    arithmetic(ConstKind::Int(overflowing(op, a, b, *int)?))
+                }
                 // Dividing by zero, and `MIN / -1`, trap at run time.
                 BinOp::Divide | BinOp::Modulo if b == 0 || traps(a, b, *int) => None,
                 // Both truncate towards zero.
@@ -127,6 +143,7 @@ fn binary(types: &TypeTable, op: BinOp, lhs: &Const, rhs: &Const) -> Option<Cons
                 BinOp::And | BinOp::Or => None,
             }
         }
+        (ConstKind::Float(_), ConstKind::Float(_), _) if op.integers_only() => None,
         (ConstKind::Float(a), ConstKind::Float(b), Ty::Float(float)) => {
             let (a, b) = (*a, *b);
             let result = |x: f64| {
@@ -166,7 +183,13 @@ fn binary(types: &TypeTable, op: BinOp, lhs: &Const, rhs: &Const) -> Option<Cons
                     | BinOp::BitOr
                     | BinOp::BitXor
                     | BinOp::ShiftLeft
-                    | BinOp::ShiftRight,
+                    | BinOp::ShiftRight
+                    | BinOp::AddWrapping
+                    | BinOp::SubtractWrapping
+                    | BinOp::MultiplyWrapping
+                    | BinOp::AddSaturating
+                    | BinOp::SubtractSaturating
+                    | BinOp::MultiplySaturating,
                     _,
                 ) => None,
             }
@@ -211,6 +234,33 @@ fn shift(op: BinOp, a: i128, n: i128, int: IntTy) -> Option<i128> {
 /// The value of the literal `n` as an `int`: `-1` as a `u8` is 255.
 fn value(n: i128, int: IntTy) -> Option<i128> {
     wrap(n, int)
+}
+
+/// `a + b`, `a - b` or `a * b` of type `int`, as `op` says past either end: `None` where a plain
+/// one goes past, which stops the program as it runs, and where the answer depends on the
+/// target's pointer width.
+fn overflowing(op: BinOp, a: i128, b: i128, int: IntTy) -> Option<i128> {
+    let exact = match op.plain() {
+        BinOp::Add => a.checked_add(b)?,
+        BinOp::Subtract => a.checked_sub(b)?,
+        _ => a.checked_mul(b)?,
+    };
+    // `usize` is 32 bits on some targets: what's past that isn't the same everywhere.
+    let (min, max) = match int {
+        IntTy::USize => (0, u32::MAX as i128),
+        IntTy::ISize => (i32::MIN as i128, i32::MAX as i128),
+        IntTy::I128 | IntTy::U128 => return None,
+        _ => (int.min(), int.max() as i128),
+    };
+    if (min..=max).contains(&exact) {
+        return Some(exact);
+    }
+    match op.overflow()? {
+        Overflow::Stop => None,
+        Overflow::Wrap => wrap(exact, int),
+        Overflow::Saturate if int.is_pointer_sized() => None,
+        Overflow::Saturate => Some(exact.clamp(min, max)),
+    }
 }
 
 /// Whether `a / b` is `MIN / -1` in a signed type, which traps on most CPUs. C widens
@@ -312,6 +362,37 @@ fn fold_branches(body: &mut Body) -> bool {
             block.terminator.kind = TerminatorKind::Goto(if b { then } else { otherwise });
             changed = true;
         }
+    }
+    changed
+}
+
+/// Puts a block that's only gone to from one other, by a `Goto`, at the end of that one: what
+/// a check worked out to always pass leaves behind.
+fn merge_straight_lines(body: &mut Body) -> bool {
+    let entry = Id::new(0);
+    let mut into = std::collections::HashMap::new();
+    for block in body.blocks.iter() {
+        for next in block.terminator.kind.successors() {
+            *into.entry(next).or_insert(0) += 1;
+        }
+    }
+    let mut changed = false;
+    let ids: Vec<BlockId> = body.blocks.iter_with_ids().map(|(id, _)| id).collect();
+    for id in ids {
+        let Some(TerminatorKind::Goto(next)) = body.blocks.get(id).map(|b| &b.terminator.kind) else {
+            continue;
+        };
+        let next = *next;
+        if next == id || next == entry || into.get(&next) != Some(&1) {
+            continue;
+        }
+        let Some(merged) = body.blocks.remove(next) else {
+            continue;
+        };
+        let block = &mut body.blocks[id];
+        block.stmts.extend(merged.stmts);
+        block.terminator = merged.terminator;
+        changed = true;
     }
     changed
 }

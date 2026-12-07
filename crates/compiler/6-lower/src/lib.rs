@@ -168,6 +168,9 @@ struct Lowerer<'a> {
     at: Option<Span>,
     /// `Some(None)` if there's no standard library to say what a failure is.
     failed: Option<Option<FuncId>>,
+    /// The same, for a plain `+`, `-` or `*` going past an end of its type: a function of its
+    /// own, so it's said to fail where it is, never where it was called from.
+    overflowed: Option<Option<FuncId>>,
     /// Method → its impl's type, as a name C can have.
     owners: HashMap<Id<Func>, String>,
     /// A trait's method → the trait, and how many generic parameters it has.
@@ -212,6 +215,7 @@ impl<'a> Lowerer<'a> {
             requested_at: HashMap::new(),
             at: None,
             failed: None,
+            overflowed: None,
             owners: HashMap::new(),
             trait_methods: HashMap::new(),
             drop_glues: HashMap::new(),

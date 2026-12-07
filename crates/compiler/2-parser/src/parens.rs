@@ -191,7 +191,7 @@ fn binds(ast: &Ast, expr: Id<Expr>) -> u8 {
 }
 
 fn level(op: BinOp) -> u8 {
-    match op {
+    match op.plain() {
         BinOp::Or => Precedence::OR,
         BinOp::And => Precedence::AND,
         BinOp::Equals | BinOp::NotEquals => Precedence::EQUALITY,
@@ -205,5 +205,6 @@ fn level(op: BinOp) -> u8 {
         BinOp::ShiftLeft | BinOp::ShiftRight => Precedence::SHIFT,
         BinOp::Add | BinOp::Subtract => Precedence::ADDITIVE,
         BinOp::Multiply | BinOp::Divide | BinOp::Modulo => Precedence::MULTIPLICATIVE,
+        _ => unreachable!("`plain` gives a plain operator"),
     }
 }

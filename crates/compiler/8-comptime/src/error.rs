@@ -1,6 +1,6 @@
 use crate::limits::{DEPTH_LIMIT, STEP_LIMIT};
 use som_base::message::code;
-use som_base::{Diagnostic, Label, Span, msg};
+use som_base::{Diagnostic, Fix, Label, Span, msg};
 
 /// One step of the code running while compiling, from the innermost out: a call, at `span`,
 /// working out `name`; last, the `@const` being worked out, at its declaration.
@@ -31,6 +31,13 @@ pub enum ComptimeError {
     /// It divided by zero, or, with `overflow`, worked out `MIN / -1`.
     ConstDividedByZero {
         overflow: bool,
+        span: Span,
+        trace: Vec<Working>,
+    },
+    /// A plain `+`, `-` or `*` went past an end of its type.
+    ConstOverflowed {
+        op: &'static str,
+        ty: String,
         span: Span,
         trace: Vec<Working>,
     },
@@ -139,6 +146,33 @@ impl ComptimeError {
                 msg!["divides here"],
                 trace,
             ),
+            ComptimeError::ConstOverflowed { op, ty, span, trace } => {
+                let article = if ty.starts_with('i') { "an" } else { "a" };
+                let mut d = Diagnostic::error(msg![
+                    "this constant's ",
+                    code(*op),
+                    " goes past what ",
+                    article,
+                    " ",
+                    code(ty.clone()),
+                    " holds"
+                ])
+                .with_hint(msg![
+                    "where that's meant, ",
+                    code(format!("{op}%")),
+                    " wraps round and ",
+                    code(format!("{op}|")),
+                    " stays at the end"
+                ]);
+                if let Some(at) = operator_at(span, op) {
+                    for (suffix, does) in [("%", "wrap round"), ("|", "stay at the end")] {
+                        let to = format!("{op}{suffix}");
+                        let title = msg!["change to ", code(to.clone()), ", to ", does];
+                        d = d.with_fix(Fix::replace(title, at.clone(), to));
+                    }
+                }
+                (d, span, msg!["goes past here"], trace)
+            }
             ComptimeError::ConstTooLong { span, trace } => (
                 Diagnostic::error("this constant takes too long to work out").with_hint(format!(
                     "it ran {STEP_LIMIT} steps without finishing: it may never end"
@@ -264,4 +298,35 @@ impl ComptimeError {
         }
         d
     }
+}
+
+/// Where `op` is in `lhs op rhs` at `span`: the last one outside brackets and quotes, with
+/// something it's worked out of before it, so not a `-` that negates.
+fn operator_at(span: &Span, op: &str) -> Option<Span> {
+    let text = span.get_text();
+    let bytes = text.as_bytes();
+    let (mut depth, mut quote, mut found) = (0usize, None, None);
+    let mut last = None;
+    for (i, &byte) in bytes.iter().enumerate() {
+        match (quote, byte) {
+            (Some(q), b) if b == q && bytes.get(i.wrapping_sub(1)) != Some(&b'\\') => quote = None,
+            (Some(_), _) => continue,
+            (None, b'"' | b'\'') => quote = Some(byte),
+            (None, b'(' | b'[' | b'{') => depth += 1,
+            (None, b')' | b']' | b'}') => depth = depth.saturating_sub(1),
+            (None, _) if depth == 0 && text[i..].starts_with(op) => {
+                let after = bytes.get(i + op.len());
+                let operand_before = last.is_some_and(|b: u8| b.is_ascii_alphanumeric() || b"_)]}\"'".contains(&b));
+                if operand_before && !matches!(after, Some(b'%' | b'|' | b'*')) {
+                    found = Some(i);
+                }
+            }
+            _ => {}
+        }
+        if quote.is_none() && !byte.is_ascii_whitespace() {
+            last = Some(byte);
+        }
+    }
+    let start = span.start_offset + found?;
+    Some(Span::from_range(start..start + op.len(), span.source.clone()))
 }

@@ -269,6 +269,14 @@ impl Machine<'_, '_> {
                 let (a, b) = (self.operand(lhs, span)?, self.operand(rhs, span)?);
                 self.binary(*op, a, b, ty, span)?
             }
+            // Working it out says if it goes past an end, as the error this constant has: the
+            // program's failing for it is never reached.
+            Rvalue::Overflows { op, lhs, rhs } => {
+                let ty = self.operand_ty(lhs);
+                let (a, b) = (self.operand(lhs, span)?, self.operand(rhs, span)?);
+                self.binary(op.plain(), a, b, ty, span)?;
+                Value::Bool(false)
+            }
             Rvalue::Not(op) => {
                 let ty = self.operand_ty(op);
                 match (self.operand(op, span)?, self.mir().types.get(ty)) {
@@ -360,9 +368,47 @@ impl Machine<'_, '_> {
                 Value::Ref(loc)
             }
             (Value::Int(a), Value::Int(b), Ty::Int(int)) => match op {
-                BinOp::Add => Value::Int(wrap(a.wrapping_add(b), *int, self.pointer())),
-                BinOp::Subtract => Value::Int(wrap(a.wrapping_sub(b), *int, self.pointer())),
-                BinOp::Multiply => Value::Int(wrap(a.wrapping_mul(b), *int, self.pointer())),
+                BinOp::Add
+                | BinOp::Subtract
+                | BinOp::Multiply
+                | BinOp::AddWrapping
+                | BinOp::SubtractWrapping
+                | BinOp::MultiplyWrapping
+                | BinOp::AddSaturating
+                | BinOp::SubtractSaturating
+                | BinOp::MultiplySaturating => {
+                    let (min, max) = bounds(*int, self.pointer());
+                    let exact = match op.plain() {
+                        BinOp::Add => a.checked_add(b),
+                        BinOp::Subtract => a.checked_sub(b),
+                        _ => a.checked_mul(b),
+                    };
+                    match (exact, op.overflow()) {
+                        (Some(n), _) if (min..=max).contains(&n) => Value::Int(n),
+                        (_, Some(Overflow::Wrap)) => {
+                            let n = match op.plain() {
+                                BinOp::Add => a.wrapping_add(b),
+                                BinOp::Subtract => a.wrapping_sub(b),
+                                _ => a.wrapping_mul(b),
+                            };
+                            Value::Int(wrap(n, *int, self.pointer()))
+                        }
+                        (Some(n), Some(Overflow::Saturate)) => Value::Int(n.clamp(min, max)),
+                        // Past what an `i128` holds: at the end it's past.
+                        (None, Some(Overflow::Saturate)) => {
+                            let up = match op.plain() {
+                                BinOp::Add => b > 0,
+                                BinOp::Subtract => b < 0,
+                                _ => (a < 0) == (b < 0),
+                            };
+                            Value::Int(if up { max } else { min })
+                        }
+                        _ => {
+                            let fault = Fault::Overflowed(op.symbol(), int.name().to_string());
+                            return Err(Stop::Report(fault, span.clone()));
+                        }
+                    }
+                }
                 BinOp::Divide | BinOp::Modulo if b == 0 || traps(a, b, *int, self.pointer()) => {
                     let overflow = b != 0;
                     return Err(Stop::Report(Fault::DividedByZero(overflow), span.clone()));

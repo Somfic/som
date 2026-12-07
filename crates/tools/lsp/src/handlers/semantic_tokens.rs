@@ -185,6 +185,18 @@ fn token_type(visible: &[&Token], i: usize) -> Option<u32> {
         | TokenKind::DotDot
         | TokenKind::DotDotEquals
         | TokenKind::PlusEquals
+        | TokenKind::PlusPercent
+        | TokenKind::MinusPercent
+        | TokenKind::StarPercent
+        | TokenKind::PlusPipe
+        | TokenKind::MinusPipe
+        | TokenKind::StarPipe
+        | TokenKind::PlusPercentEquals
+        | TokenKind::MinusPercentEquals
+        | TokenKind::StarPercentEquals
+        | TokenKind::PlusPipeEquals
+        | TokenKind::MinusPipeEquals
+        | TokenKind::StarPipeEquals
         | TokenKind::MinusEquals
         | TokenKind::StarEquals
         | TokenKind::SlashEquals

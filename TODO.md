@@ -393,10 +393,12 @@ matched to parameters by their enum: `Color<Linear>`.)
       its arguments are seen ("expected `f64`, found `f32`"), and `(1.0 as f32)` is still an
       `f64` literal converted, which a shader can't have. A method on a literal could take
       its type from the arguments, as `1.0 + x` does.
-- [ ] A constant worked out while compiling wraps without a word: `@const PIXELS =
+- [x] A constant worked out while compiling wraps without a word: `@const PIXELS =
       SIZE.width * SIZE.height` of two `u8`s is 0, where `[0; SIZE.width * SIZE.height]`
       counts 2048. Arithmetic on constants that wraps could be an error, with the fix
       converting first, as a shift past the width is.
+      Fixed (2026-12-08): a plain `+`, `-` or `*` going past is `ConstOverflowed`, with fixes
+      to `+%` (wraps) and `+|` (stays at the end).
 
 ## Semicolons optional (2026-12-03)
 
@@ -1068,12 +1070,15 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
 77 programs in the scratchpad's `prover/` (not kept in the repo): 61 as expected.
 
 Unsound (accepted, but not safe):
-- [ ] **`i + 1 < a.len` is taken to mean `i < a.len`, though `i + 1` can wrap.** `if i + 1 < a.len { return a[i] }` with `i ==
+- [x] **`i + 1 < a.len` is taken to mean `i < a.len`, though `i + 1` can wrap.** `if i + 1 < a.len { return a[i] }` with `i ==
   usize::MAX` reads before the slice; so does `if start + 4 <= a.len { a[start + 3] }`. Sound only where `i <= len` is known (as
   in `while i + 4 <= len` from 0): otherwise the sum needs a no-wrap fact.
-- [ ] **A `&mut` call on the right of `&&` doesn't forget what's known.** `if i < a.len && bump(&mut i) { return a[i] }` is
+  Fixed (2026-12-08): a plain `+`, `-` or `*` that goes past an end of its type fails the program, so `i + 1` never wraps;
+  `+%` wraps and `+|` saturates where that's meant. Still to do: drop the check where the prover shows it can't go past,
+  and let the prover take the no-wrap fact after a plain one. On the GPU, which can't stop, a plain one still wraps.
+- [x] **A `&mut` call on the right of `&&` doesn't forget what's known.** `if i < a.len && bump(&mut i) { return a[i] }` is
   accepted; nested as two `if`s it's rejected.
-- [ ] **A field written from outside its impl isn't checked against the struct's `@contract`.** `c.at = 9` in `main`, with
+- [x] **A field written from outside its impl isn't checked against the struct's `@contract`.** `c.at = 9` in `main`, with
   `@contract .at < 4`, then `c.get()` reads `[1,2,3,4][.at]` out of bounds. `fn set(c: &mut C) { c.at = 9 }` is caught.
 
 False errors (safe, but rejected):

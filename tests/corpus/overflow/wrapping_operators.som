@@ -1,0 +1,28 @@
+// expect: exit 0
+
+/// `+%`, `-%` and `*%` wrap round past an end of their type, at its own width: what a hash
+/// or a pseudo-random number counts on. `+%=` and the rest do the same in place.
+fn main() -> i32 {
+    let a: u8 = 250;
+    if a +% 10 != 4 { return 1; }
+    let zero: u8 = 0;
+    if zero -% 1 != 255 { return 2; }
+    let b: i8 = -100;
+    if b *% 3 != -44 { return 3; }
+    if b -% 100 != 56 { return 4; }
+    let c: u4 = 15;
+    if c +% 3 != 2 { return 5; }
+    let d: i12 = 2047;
+    if d +% 1 != -2048 { return 6; }
+    let mut e: u16 = 65535;
+    e +%= 2;
+    if e != 1 { return 7; }
+    e -%= 3;
+    if e != 65534 { return 8; }
+    e *%= 2;
+    if e != 65532 { return 9; }
+    // With plain `+` in the same expression: `+%` binds like `+`, `*%` like `*`.
+    let f: u8 = 2 + 100 *% 3;
+    if f != 46 { return 10; }
+    0
+}

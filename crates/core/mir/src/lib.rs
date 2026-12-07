@@ -7,7 +7,7 @@ mod layout;
 mod validate;
 
 pub use layout::{Layout, kept_in_any, layout};
-pub use som_ast::BinOp;
+pub use som_ast::{BinOp, Overflow};
 pub use som_resolve::DefId;
 pub use som_typeck::{FloatTy, IntTy, Ty, TypeId, TypeTable, Value};
 
@@ -33,6 +33,8 @@ pub struct Mir {
     pub drop_types: HashSet<TypeId>,
     /// Called by `@fail` and `@unreachable`: tells the `@on fail` functions, then stops.
     pub fail: Option<FuncId>,
+    /// The same, called when a plain `+`, `-` or `*` goes past an end of its type.
+    pub overflowed: Option<FuncId>,
     /// Every `@const` initializer and `@assert(…);`, run while compiling whether used or not.
     pub checks: Vec<FuncId>,
     /// What `som test` starts at instead of `main`: each `@test`, then a summary. Nothing
@@ -87,6 +89,7 @@ impl Mir {
             structs: Vec::new(),
             drop_types: HashSet::new(),
             fail: None,
+            overflowed: None,
             checks: Vec::new(),
             tests: None,
             stages: HashMap::new(),
@@ -498,6 +501,13 @@ pub enum Rvalue {
         rhs: Operand,
     },
     Not(Operand),
+    /// Whether `lhs op rhs`, of integers, goes past an end of their type: a plain `+`, `-`
+    /// or `*` is checked with it before it's worked out, and the program fails if it does.
+    Overflows {
+        op: BinOp,
+        lhs: Operand,
+        rhs: Operand,
+    },
     /// An optional without a value is `Zeroed`.
     Some(Operand),
     Array {
@@ -556,6 +566,7 @@ impl Rvalue {
             | Rvalue::Repeat { operand: op, .. }
             | Rvalue::Cast { operand: op, .. } => vec![op],
             Rvalue::Binary { lhs, rhs, .. }
+            | Rvalue::Overflows { lhs, rhs, .. }
             | Rvalue::MakeSlice {
                 start: lhs,
                 len: rhs,
@@ -578,6 +589,7 @@ impl Rvalue {
             | Rvalue::Repeat { operand: op, .. }
             | Rvalue::Cast { operand: op, .. } => vec![op],
             Rvalue::Binary { lhs, rhs, .. }
+            | Rvalue::Overflows { lhs, rhs, .. }
             | Rvalue::MakeSlice {
                 start: lhs,
                 len: rhs,

@@ -295,8 +295,8 @@ enum Value {
   interpreter-owned heap: `Vec<Option<Vec<Value>>>`, one entry per allocation. This means
   `List`, `Map` and `string` work while compiling as long as they don't end up in the result
   (see 4.3).
-- **Arithmetic** matches what the program would do at run time: integers wrap to their width,
-  floats are IEEE `f64`/`f32`. `usize` and `isize` take the target's width, which for now is
+- **Arithmetic** matches what the program would do at run time: `+%` wraps to the width,
+  `+|` stays at the end, and a plain `+` going past is an error (`ConstOverflowed`); floats are IEEE `f64`/`f32`. `usize` and `isize` take the target's width, which for now is
   the host's, the same as the C backend.
 
 Things that stop evaluation, each with its own error:
@@ -1109,7 +1109,7 @@ they're listed here so every error kind has a test:
 | `array_length.som`: `[i32; computed()]` | `exit 0` (was `error ConstNeededTooEarly`) |
 | `calls_itself.som`: `@const A = f(); fn f() = A` | `error ConstCycle` |
 | `assert.som`: `@assert(SIZE % 8 == 0, "…")` with `SIZE` 12 | `error ConstFailed` |
-| `wraps.som`: `i8` overflow while compiling equals run time | `exit …` |
+| `wraps.som`: `+%` of an `i8` while compiling equals run time | `exit …` |
 
 There's also one property worth testing outside the corpus: for any function in the corpus,
 `@const f(args)` and `f(args)` give the same value. That catches the interpreter and the C

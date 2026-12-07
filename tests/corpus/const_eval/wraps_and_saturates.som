@@ -1,0 +1,14 @@
+// expect: exit 0
+
+/// `+%` wraps and `+|` stays at the end while compiling as they do when the program runs.
+fn wrapped(n: u8) -> u8 = n +% 10;
+fn kept(n: i8) -> i8 = n *| 2;
+
+@const WRAPPED = wrapped(250);
+@const KEPT = kept(-100);
+
+fn main() -> i32 {
+    if WRAPPED != wrapped(250) || WRAPPED != 4 { return 1; }
+    if KEPT != kept(-100) || KEPT != -128 { return 2; }
+    0
+}

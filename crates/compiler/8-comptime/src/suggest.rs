@@ -47,6 +47,7 @@ pub fn could_be_const(mir: &Mir) -> Vec<CouldBeConst> {
             || function.name.starts_with(Builtin::Const.name())
             || function.name.contains('<')
             || Some(id) == mir.fail
+            || Some(id) == mir.overflowed
         {
             continue;
         }
@@ -267,6 +268,10 @@ impl Facts<'_> {
     fn pure(&mut self, func: FuncId) -> bool {
         if let Some(&known) = self.pure.get(&func) {
             return known;
+        }
+        // Failing while compiling is an error, not something done outside the program.
+        if Some(func) == self.mir.fail || Some(func) == self.mir.overflowed {
+            return true;
         }
         let function = &self.mir.funcs[func];
         let Some(body) = &function.body else {

@@ -5,7 +5,7 @@
 /// parameter is known, as of any variable.
 @const CORNERS: [i32; 4] = [1, 2, 3, 4];
 
-fn hash(x: u32) -> u32 = x * 747796405 + 2891336453;
+fn hash(x: u32) -> u32 = x *% 747796405 +% 2891336453;
 
 fn apply<F: fn(usize) -> i32>(f: F) -> i32 = f(6);
 

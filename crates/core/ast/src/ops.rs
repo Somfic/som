@@ -1,4 +1,4 @@
-use crate::BinOp;
+use crate::{BinOp, Overflow};
 use som_lang::LangTrait;
 
 impl BinOp {
@@ -22,7 +22,43 @@ impl BinOp {
             BinOp::BitXor => "^",
             BinOp::ShiftLeft => "<<",
             BinOp::ShiftRight => ">>",
+            BinOp::AddWrapping => "+%",
+            BinOp::SubtractWrapping => "-%",
+            BinOp::MultiplyWrapping => "*%",
+            BinOp::AddSaturating => "+|",
+            BinOp::SubtractSaturating => "-|",
+            BinOp::MultiplySaturating => "*|",
         }
+    }
+
+    /// The operator without what it does past an end: `+` of `+%` and `+|`.
+    pub fn plain(self) -> BinOp {
+        match self {
+            BinOp::AddWrapping | BinOp::AddSaturating => BinOp::Add,
+            BinOp::SubtractWrapping | BinOp::SubtractSaturating => BinOp::Subtract,
+            BinOp::MultiplyWrapping | BinOp::MultiplySaturating => BinOp::Multiply,
+            op => op,
+        }
+    }
+
+    /// What it does past either end of an integer type, for `+`, `-` and `*` and their
+    /// wrapping and saturating forms; `None` for the rest, which can't go past one.
+    pub fn overflow(self) -> Option<Overflow> {
+        match self {
+            BinOp::Add | BinOp::Subtract | BinOp::Multiply => Some(Overflow::Stop),
+            BinOp::AddWrapping | BinOp::SubtractWrapping | BinOp::MultiplyWrapping => {
+                Some(Overflow::Wrap)
+            }
+            BinOp::AddSaturating | BinOp::SubtractSaturating | BinOp::MultiplySaturating => {
+                Some(Overflow::Saturate)
+            }
+            _ => None,
+        }
+    }
+
+    /// `+%` or `+|` and the like: only integers have them.
+    pub fn integers_only(self) -> bool {
+        self.plain() != self
     }
 
     pub fn lang_trait(self) -> Option<LangTrait> {
@@ -43,7 +79,13 @@ impl BinOp {
             | BinOp::BitOr
             | BinOp::BitXor
             | BinOp::ShiftLeft
-            | BinOp::ShiftRight => return None,
+            | BinOp::ShiftRight
+            | BinOp::AddWrapping
+            | BinOp::SubtractWrapping
+            | BinOp::MultiplyWrapping
+            | BinOp::AddSaturating
+            | BinOp::SubtractSaturating
+            | BinOp::MultiplySaturating => return None,
         })
     }
 
@@ -51,7 +93,8 @@ impl BinOp {
         matches!(
             self,
             BinOp::Add | BinOp::Subtract | BinOp::Multiply | BinOp::Divide | BinOp::Modulo
-        ) || self.is_bitwise()
+        ) || self.integers_only()
+            || self.is_bitwise()
     }
 
     pub fn is_bitwise(self) -> bool {

@@ -113,7 +113,7 @@ impl Usage {
             // Read once per element, by a loop.
             Rvalue::Repeat { operand, .. } => self.operand(operand, Use::Other),
             Rvalue::Cast { operand, .. } => self.operand(operand, Use::Operand),
-            Rvalue::Binary { lhs, rhs, .. } => {
+            Rvalue::Binary { lhs, rhs, .. } | Rvalue::Overflows { lhs, rhs, .. } => {
                 self.operand(lhs, Use::Operand);
                 self.operand(rhs, Use::Operand);
             }
@@ -176,7 +176,7 @@ pub(crate) enum Prec {
 
 impl Prec {
     pub fn of(op: BinOp) -> Prec {
-        match op {
+        match op.plain() {
             BinOp::Or => Prec::Or,
             BinOp::And => Prec::And,
             BinOp::Equals | BinOp::NotEquals => Prec::Equality,
@@ -190,6 +190,7 @@ impl Prec {
             BinOp::BitOr => Prec::BitOr,
             BinOp::BitXor => Prec::BitXor,
             BinOp::ShiftLeft | BinOp::ShiftRight => Prec::Shift,
+            _ => unreachable!("`plain` gives a plain operator"),
         }
     }
 

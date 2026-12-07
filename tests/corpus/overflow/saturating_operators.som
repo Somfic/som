@@ -1,0 +1,32 @@
+// expect: exit 0
+
+/// `+|`, `-|` and `*|` stay at the end of their type that they'd go past: at its own width,
+/// and at the bottom for a signed type too. `+|=` and the rest do the same in place.
+fn main() -> i32 {
+    let a: u8 = 250;
+    if a +| 10 != 255 { return 1; }
+    if a +| 5 != 255 { return 2; }
+    if a +| 4 != 254 { return 3; }
+    let zero: u8 = 3;
+    if zero -| 10 != 0 { return 4; }
+    let b: i8 = -100;
+    if b -| 100 != -128 { return 5; }
+    if b +| -100 != -128 { return 6; }
+    if b -| -100 != 0 { return 7; }
+    if b *| 3 != -128 { return 8; }
+    if b *| -3 != 127 { return 9; }
+    let c: u4 = 15;
+    if c +| 3 != 15 { return 10; }
+    let d: i12 = -2000;
+    if d *| 2 != -2048 { return 11; }
+    let mut e: u32 = 4000000000;
+    e +|= 1000000000;
+    if e != 4294967295 { return 12; }
+    e *|= 2;
+    if e != 4294967295 { return 13; }
+    let big: i64 = 9223372036854775807;
+    if big +| 1 != big { return 14; }
+    let small: i64 = -9223372036854775807 - 1;
+    if small -| 1 != small { return 15; }
+    0
+}

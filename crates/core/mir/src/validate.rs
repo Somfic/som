@@ -204,6 +204,13 @@ impl Validator<'_> {
                 Some(*ty)
             }
             Rvalue::MakeSlice { ty, start, len } => self.make_slice_ty(*ty, start, len),
+            Rvalue::Overflows { lhs, rhs, .. } => {
+                let (lhs, rhs) = (self.operand_ty(lhs)?, self.operand_ty(rhs)?);
+                if !self.same(lhs, rhs) || !matches!(self.mir.types.get(lhs), Ty::Int(_)) {
+                    self.problem("overflow check of values that aren't integers of one type".into());
+                }
+                Some(self.mir.types.bool)
+            }
             Rvalue::Cast { operand, ty } => self.cast_ty(operand, *ty),
             Rvalue::Some(op) => {
                 let inner = self.operand_ty(op)?;

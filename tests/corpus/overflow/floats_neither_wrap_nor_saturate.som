@@ -1,0 +1,8 @@
+// expect: error InvalidOperands
+
+/// `+%` and `+|` are of integers only: a float goes on to infinity instead.
+fn main() -> i32 {
+    let x: f32 = 1.5;
+    let y = x +% 2.0;
+    y as i32
+}

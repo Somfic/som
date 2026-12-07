@@ -66,6 +66,15 @@ let half = answer as f64 * ratio
 println("{count} {total} {half} {precise} {yes}")   // 10 242 21 640 true
 ```
 
+A whole number that `+`, `-` or `*` takes past what its type holds stops the program, saying where: `200 + 100` isn't a `u8`. Where going round or stopping at the end is what's meant, the operator says so: `+%`, `-%` and `*%` wrap round, as a hash wants, and `+|`, `-|` and `*|` stay at the end. Each has its `+%=` too. While compiling, a constant that goes past is an error.
+
+```som
+let level: u8 = 250
+let wrapped = level +% 10      // 4
+let kept = level +| 10         // 255
+let crashes = level + 10       // fails here: `+` went past what a `u8` holds
+```
+
 ## 3. Text
 
 `string` is text. Writing `{…}` inside text puts a value there; that works for anything that implements `Display`.

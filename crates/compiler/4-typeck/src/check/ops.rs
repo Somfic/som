@@ -673,7 +673,7 @@ impl Checker<'_> {
             return match kind {
                 VarKind::Any => None,
                 VarKind::Int | VarKind::Integer => Some(true),
-                VarKind::Float => Some(!op.is_bitwise()),
+                VarKind::Float => Some(!op.is_bitwise() && !op.integers_only()),
                 VarKind::Collection { .. } | VarKind::Text => Some(false),
                 // Compared, as a `char` or a byte: `c == 'a'`, `c < 'z'`.
                 VarKind::Character { .. } => Some(op.is_comparison()),
@@ -698,6 +698,8 @@ impl Checker<'_> {
             BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::ShiftLeft | BinOp::ShiftRight => {
                 matches!(ty, Ty::Int(_))
             }
+            // `+%`, `+|`: what they do past an end is only an integer's.
+            _ => matches!(ty, Ty::Int(_)),
         })
     }
 }

@@ -7,6 +7,7 @@ use super::instances::internal_function;
 use super::{FnBuilder, Lowerer};
 
 const FAILED: &str = "som::failed";
+const OVERFLOWED: &str = "som::overflowed";
 
 impl Lowerer<'_> {
     /// What `@fail` and `@unreachable` call with a `Failure`: the standard library's
@@ -15,12 +16,26 @@ impl Lowerer<'_> {
         if let Some(failed) = self.failed {
             return failed;
         }
-        let failed = self.make_failed();
+        let failed = self.make_failed(FAILED);
+        if let Some(id) = failed {
+            self.mir.fail = Some(id);
+        }
         self.failed = Some(failed);
         failed
     }
 
-    fn make_failed(&mut self) -> Option<FuncId> {
+    /// The same as `failed`, for overflow: tracking where it was called from leaves it out.
+    pub(super) fn overflowed(&mut self) -> Option<FuncId> {
+        if let Some(overflowed) = self.overflowed {
+            return overflowed;
+        }
+        let overflowed = self.make_failed(OVERFLOWED);
+        self.mir.overflowed = overflowed;
+        self.overflowed = Some(overflowed);
+        overflowed
+    }
+
+    fn make_failed(&mut self, name: &str) -> Option<FuncId> {
         let def = self.names.lang_struct(LangStruct::Failure)?;
         let DefKind::Func(print) = self.names.def(self.names.lang_func(LangFunc::PrintFailure)?).kind else {
             return None;
@@ -35,9 +50,8 @@ impl Lowerer<'_> {
         });
         let unit = self.mir.types.unit;
         let span = self.names.def(def).span.clone();
-        let function = internal_function(FAILED.into(), vec![failure], unit, span.clone());
+        let function = internal_function(name.into(), vec![failure], unit, span.clone());
         let id = self.mir.funcs.alloc(function);
-        self.mir.fail = Some(id);
         let print = self.instance(print, Vec::new());
         let halt = self.instance(halt, Vec::new());
         let body = failed_body([unit, failure, by_ref], print, halt, span);
@@ -119,7 +133,13 @@ impl FnBuilder<'_, '_> {
     /// Tells `print_failure` what failed, `message` (`None` for
     /// `@unreachable`), and where, then stops the program.
     pub(super) fn fail(&mut self, message: Option<Operand>, span: Span) {
-        if let Some(failed) = self.l.failed()
+        let failed = self.l.failed();
+        self.fail_with(failed, message, span);
+    }
+
+    /// `fail`, calling `failed`.
+    pub(super) fn fail_with(&mut self, failed: Option<FuncId>, message: Option<Operand>, span: Span) {
+        if let Some(failed) = failed
             && let Some(location) = self.l.names.lang_struct(LangStruct::Location)
             && let Some(failure) = self.l.names.lang_struct(LangStruct::Failure)
         {

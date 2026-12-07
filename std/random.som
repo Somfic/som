@@ -1,15 +1,15 @@
 /// Random numbers from a seed: the same seed gives the same numbers, on the CPU and in a
 /// shader or kernel, where each pixel or item can have its own, `Random::new(x, y, frame)`.
 /// Each is a PCG hash of the last (Jarcke and Olano's): quick and well spread, not for secrets.
-/// It counts on `u32` arithmetic wrapping around, as all of som's integer arithmetic does.
+/// It counts on `u32` arithmetic wrapping around: `*%` and `+%`.
 pub struct Random {
     state: u32,
 }
 
 /// `x` scrambled: close inputs give far apart outputs.
 fn scramble(x: u32) -> u32 {
-    let h = x * 747796405 + 2891336453;
-    let w = ((h >> ((h >> 28) + 4)) ^ h) * 277803737;
+    let h = x *% 747796405 +% 2891336453;
+    let w = ((h >> ((h >> 28) + 4)) ^ h) *% 277803737;
     (w >> 22) ^ w
 }
 

@@ -50,6 +50,16 @@ impl Emitter<'_> {
                 let value = self.operand(f, op).text;
                 Expr::atom(format!("({}){{true, {value}}}", self.ty(optional)))
             }
+            Rvalue::Overflows { op, lhs, rhs } => {
+                let helper = self.overflow_helper(*op, self.operand_ty(f, lhs), false);
+                let (l, r) = (self.operand(f, lhs).text, self.operand(f, rhs).text);
+                Expr::atom(format!("{helper}({l}, {r})"))
+            }
+            Rvalue::Binary { op, lhs, rhs } if op.overflow() == Some(Overflow::Saturate) => {
+                let helper = self.overflow_helper(*op, self.operand_ty(f, lhs), true);
+                let (l, r) = (self.operand(f, lhs).text, self.operand(f, rhs).text);
+                Expr::atom(format!("{helper}({l}, {r})"))
+            }
             Rvalue::Binary { op, lhs, rhs } => {
                 let value = self.binary(f, *op, lhs, rhs);
                 // What a `u4` comes to past its width: `&`, `|`, `^` and `>>` stay inside it.
@@ -57,6 +67,9 @@ impl Emitter<'_> {
                     BinOp::Add
                     | BinOp::Subtract
                     | BinOp::Multiply
+                    | BinOp::AddWrapping
+                    | BinOp::SubtractWrapping
+                    | BinOp::MultiplyWrapping
                     | BinOp::Divide
                     | BinOp::Modulo
                     | BinOp::ShiftLeft => self.wrap_width(value, self.operand_ty(f, lhs)),
@@ -205,7 +218,7 @@ impl Emitter<'_> {
         let symbol = match op {
             BinOp::And => "&&",
             BinOp::Or => "||",
-            op => op.symbol(),
+            op => op.plain().symbol(),
         };
         Expr {
             text: format!("{l} {symbol} {r}"),

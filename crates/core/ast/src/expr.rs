@@ -208,6 +208,26 @@ pub enum BinOp {
     /// number, `-1`.
     ShiftLeft,
     ShiftRight,
+    /// `+%`, `-%`, `*%`: integers only, wrapping round past either end of their type, as hashes and
+    /// random numbers want. A plain `+` that goes past an end stops the program.
+    AddWrapping,
+    SubtractWrapping,
+    MultiplyWrapping,
+    /// `+|`, `-|`, `*|`: integers only, kept at the end of their type they'd go past.
+    AddSaturating,
+    SubtractSaturating,
+    MultiplySaturating,
+}
+
+/// What `+`, `-` or `*` does past either end of its integer type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Overflow {
+    /// Stops the program: a plain `+`.
+    Stop,
+    /// Goes round to the other end: `+%`.
+    Wrap,
+    /// Stays at the end: `+|`.
+    Saturate,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]

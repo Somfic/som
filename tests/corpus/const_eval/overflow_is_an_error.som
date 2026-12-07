@@ -1,0 +1,9 @@
+// expect: error ConstOverflowed
+
+/// A constant whose plain `+` goes past what its type holds is an error while compiling,
+/// as the program would fail there when it ran.
+fn grow(n: i8) -> i8 = n + 100;
+
+@const GROWN = grow(100);
+
+fn main() -> i32 = GROWN as i32;
