@@ -313,8 +313,8 @@ fn air_at(integrated: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>
     }
     if open_weight > 0.0001 { open * (1.0 / open_weight) } else { every }
 }
-/// The injected grid (`scattered`, slice `k`'s middle at `k`) at column (`u`, `v`) in froxels and slice `k`, between the froxels round it, and past the edge
 
+/// The injected grid (`scattered`, slice `k`'s middle at `k`) at column (`u`, `v`) in froxels and slice `k`, between the froxels round it, and past the edge
 /// the froxel at it.
 fn sample_grid(grid: &gpu::Image<Vec4>, width: i32, height: i32, depth: i32, u: f32, v: f32, k: f32) -> Vec4 {
     let rows = height.max(1)
