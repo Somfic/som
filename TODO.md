@@ -122,7 +122,7 @@ Rust users hit these first; give them the same treatment as `const` → `@const`
 - [ ] The "expected a type" list says `str`; the type is `string` everywhere else.
 - [x] Bounds proof can't see that a string literal's length is known (`let s = "abc"; s[1]`).
   Fixed (2026-12-06).
-- [ ] No `|=`, `&=`, `^=`, `<<=`, `>>=`: `trail |= bit` is "expected an expression" at the `=`. Add them, or at least say `trail = trail | bit`.
+- [x] No `|=`, `&=`, `^=`, `<<=`, `>>=`: `trail |= bit` is "expected an expression" at the `=`. Add them, or at least say `trail = trail | bit`. Done (2026-12-07): `|=`, `&=`, `^=`, `<<=` and `>>=` are two tokens side by side, as `<<` is (`bitwise_assignment`). Test: `bitwise/assign_in_place`.
 - [ ] Prover: `1 << k` isn't known to be at least 1 (for `k` below the width), so dividing by it asks for an `if … != 0` guard. Shifts of a nonzero constant should carry their range.
 - [ ] Explicit generic arguments must all be given: `size<16>(x, f)` for `fn size<N: usize, T, F>` fails with "`16` is a value, not a type" before "takes 3 type arguments, but 1 was given". Allow giving the leading ones and inferring the rest, or at least say that first.
 - [ ] `first += mesh.triangles` (a `u32` plus a `usize`) suggests `(first += mesh.triangles) as u32`, a cast of the assignment: it should suggest `first += mesh.triangles as u32`.

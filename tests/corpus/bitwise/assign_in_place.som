@@ -1,0 +1,21 @@
+// expect: exit 16
+
+/// `|=`, `&=`, `^=`, `<<=` and `>>=` change a variable or field in place, as `+=` does. `<<=` is
+/// `<` and `<=` side by side, as `<<` is two `<`, so `List<List<i32>>` still parses.
+struct Flags { bits: u32 }
+
+fn main() -> i32 {
+    let mut x: u32 = 1
+    x |= 6
+    x &= 5
+    x ^= 1
+    x <<= 3
+    x >>= 1
+    let mut f = Flags { bits: 0 }
+    f.bits |= 1 << 4
+    let lists: List<List<i32>> = List::empty()
+    if f.bits != 16 || lists.len != 0 {
+        return 1
+    }
+    x as i32
+}

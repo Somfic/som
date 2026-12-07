@@ -291,8 +291,19 @@ impl Parser<'_> {
         target: Id<Expr>,
         start: &Span,
     ) -> Option<Step> {
+        self.parse_compound_assignment_of(op, 1, target, start)
+    }
+
+    /// `target op= value`, its operator `tokens` long: `|=` is `|` and `=`, `<<=` is `<` and `<=`.
+    fn parse_compound_assignment_of(
+        &mut self,
+        op: BinOp,
+        tokens: usize,
+        target: Id<Expr>,
+        start: &Span,
+    ) -> Option<Step> {
         let at = self.current_span();
-        self.advance();
+        self.advance_by(tokens);
         let value = self.parse_expr_bp(Bp::ASSIGN.right)?;
         let Some(read) = self.copy_place(target) else {
             self.error_at(
@@ -320,6 +331,12 @@ impl Parser<'_> {
     }
 
     fn parse_binary(&mut self, lhs: Id<Expr>, start: &Span, min_bp: u8) -> Option<Step> {
+        if let Some(op) = self.bitwise_assignment() {
+            if Bp::ASSIGN.left < min_bp {
+                return Some(Step::Stop);
+            }
+            return self.parse_compound_assignment_of(op, 2, lhs, start);
+        }
         let shift = grammar::shift_op(self.peek())
             .filter(|_| self.tokens.get(self.pos + 1).map(|t| t.kind) == Some(self.peek()));
         let (op, bp) = match shift {
@@ -337,6 +354,20 @@ impl Parser<'_> {
         Some(Step::Next(
             self.alloc_expr(Expr::Binary { op, lhs, rhs }, start),
         ))
+    }
+
+    /// At `|=`, `&=`, `^=`, `<<=` or `>>=`, which are two tokens right next to each other (one
+    /// token for `>>=` would end `List<List<i32>>` too soon): the operator applied.
+    fn bitwise_assignment(&self) -> Option<BinOp> {
+        let next = self.tokens.get(self.pos + 1).map(|t| t.kind)?;
+        match (self.peek(), next) {
+            (TokenKind::Pipe, TokenKind::Equals) => Some(BinOp::BitOr),
+            (TokenKind::Ampersand, TokenKind::Equals) => Some(BinOp::BitAnd),
+            (TokenKind::Caret, TokenKind::Equals) => Some(BinOp::BitXor),
+            (TokenKind::LessThan, TokenKind::LessThanOrEqual) => Some(BinOp::ShiftLeft),
+            (TokenKind::GreaterThan, TokenKind::GreaterThanOrEqual) => Some(BinOp::ShiftRight),
+            _ => None,
+        }
     }
 
     /// After `..` or `..=`, at it: the range's end, if it has one, and whether the range
