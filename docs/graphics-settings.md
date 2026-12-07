@@ -12,7 +12,7 @@ row (`cui_prop_enum_pair_ex`). This is what is missing, in the order to do it.*
 | Ambient occlusion | material maps, GTAO, ray traced | GTAO (and its strength) |
 | Global illumination | sky, light probes, screen probes, ray traced, off | none |
 | Reflections | sky, ray traced, screen space, off | sky, screen space |
-| Shadows | shadow map, ray traced, off | shadow map |
+| Shadows | shadow map, cascaded shadow map (the default), ray traced, off | shadow map; cascades (quality, softness) |
 | Volumetrics | off, fog, froxel | froxel (the grid's size) |
 | Direct lighting | deferred, forward | none |
 | Anti-aliasing | temporal, FXAA, off | none |

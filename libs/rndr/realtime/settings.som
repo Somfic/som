@@ -153,7 +153,7 @@ impl GraphicsSettings {
         ambient_occlusion: AmbientOcclusion::Gtao(Gtao::default()),
         global_illumination: GlobalIllumination::LightProbes,
         reflections: Reflections::RayTraced,
-        shadows: Shadows::Map(Quality::High),
+        shadows: Shadows::Cascaded(Cascades { quality: Quality::High, softness: 1.0 }),
         volumetrics: Volumetrics::Froxel(Quality::Medium),
         direct_lighting: DirectLighting::Deferred,
         anti_aliasing: AntiAliasing::Temporal,
