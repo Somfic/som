@@ -44,7 +44,12 @@ impl FnBuilder<'_, '_> {
             Expr::Binary { op, lhs, rhs } => {
                 let (lhs, rhs) = (self.number(*lhs), self.number(*rhs));
                 if op.overflow() == Some(Overflow::Stop) {
-                    self.fail_on_overflow(expr, *op, &lhs, &rhs);
+                    self.fail_on_overflow(expr, *op, &lhs, &rhs, None);
+                }
+                // `MIN / -1`, and `MIN % -1`, which C leaves undefined.
+                if matches!(op, BinOp::Divide | BinOp::Modulo) && self.is_signed_int(expr) {
+                    let what = format!("`{}` of the smallest", op.symbol());
+                    self.fail_on_overflow(expr, *op, &lhs, &rhs, Some((what, " by -1")));
                 }
                 Rvalue::Binary { op: *op, lhs, rhs }
             }
@@ -169,7 +174,16 @@ impl FnBuilder<'_, '_> {
     /// Before a plain `+`, `-` or `*` of integers: fails if it goes past an end of their
     /// type. Not where the prover showed it can't; nor on the GPU, which can't stop, and where
     /// it wraps; nor without the standard library, which says what failed.
-    fn fail_on_overflow(&mut self, expr: Id<Expr>, op: BinOp, lhs: &Operand, rhs: &Operand) {
+    /// `said` says what went past: what's before the type, and after it, `-` of the smallest
+    /// `i32`; by default, `+` went past what an `i32` holds.
+    fn fail_on_overflow(
+        &mut self,
+        expr: Id<Expr>,
+        op: BinOp,
+        lhs: &Operand,
+        rhs: &Operand,
+        said: Option<(String, &str)>,
+    ) {
         let ty = self.expr_ty(expr);
         if self.l.gpu() || !matches!(self.l.mir.types.get(ty), Ty::Int(_)) || self.typed.fits(expr) {
             return;
@@ -196,7 +210,10 @@ impl FnBuilder<'_, '_> {
         self.current = past;
         let name = self.l.mir.display_ty(ty);
         let article = if name.starts_with('i') { "an" } else { "a" };
-        let message = format!("`{}` went past what {article} `{name}` holds", op.symbol());
+        let message = match said {
+            Some((before, after)) => format!("{before} `{name}`{after} went past what one holds"),
+            None => format!("`{}` went past what {article} `{name}` holds", op.symbol()),
+        };
         let message = (self.l.names.lang_struct(LangStruct::String)).map(|string| {
             let string = self.l.mir.types.intern(Ty::Struct(string, Vec::new()));
             Operand::Const(Const {
@@ -206,6 +223,11 @@ impl FnBuilder<'_, '_> {
         });
         self.fail_with(Some(overflowed), message, span);
         self.current = fine;
+    }
+
+    fn is_signed_int(&mut self, expr: Id<Expr>) -> bool {
+        let ty = self.expr_ty(expr);
+        matches!(self.l.mir.types.get(ty), Ty::Int(int) if int.is_signed())
     }
 
     /// `@unreachable` and `@fail(message)`. Nothing after runs, so the value is never read:
@@ -255,10 +277,16 @@ impl FnBuilder<'_, '_> {
             Ty::Float(_) => ConstKind::Float(0.0),
             _ => ConstKind::Int(0),
         };
+        let (zero, value) = (self.constant(zero, ty), self.operand(inner));
+        // `-x` of the smallest signed number, which no number of its type is.
+        if self.is_signed_int(expr) {
+            let said = Some(("`-` of the smallest".to_string(), ""));
+            self.fail_on_overflow(expr, BinOp::Subtract, &zero, &value, said);
+        }
         Rvalue::Binary {
             op: BinOp::Subtract,
-            lhs: self.constant(zero, ty),
-            rhs: self.operand(inner),
+            lhs: zero,
+            rhs: value,
         }
     }
 

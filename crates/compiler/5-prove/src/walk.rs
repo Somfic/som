@@ -731,12 +731,15 @@ impl Prover<'_> {
             | Expr::ArrayRepeat { value: inner, .. }
             | Expr::Not(inner)
             | Expr::Each(inner)
-            | Expr::Neg(inner)
             | Expr::BitNot(inner)
             | Expr::Deref(inner) => self.expr(*inner),
             Expr::Binary { op, lhs, rhs } => {
                 self.binary(*op, *lhs, *rhs);
                 self.note_fits(id, *op, *lhs, *rhs);
+            }
+            Expr::Neg(inner) => {
+                self.expr(*inner);
+                self.note_negation_fits(id, *inner);
             }
             Expr::Borrow { mutable, expr } => {
                 self.expr(*expr);

@@ -62,6 +62,7 @@ Found by writing programs blind (only `som --help` and compiler output), 2026-11
   // run-time call with a = MIN, b = -1 prints 1
   ```
   Fixed (2026-12-06): it was C's undefined behaviour (a hang at `-O 0`); a signed `/` or `%` whose divisor may be -1 goes through `som_div_*`/`som_rem_*`, wrapping as `-x` does.
+  Since 2026-12-08 it fails the program instead, as compile time does (and so does `-x` of the smallest).
 
 ### Rough edges
 
@@ -1076,7 +1077,7 @@ Unsound (accepted, but not safe):
   Fixed (2026-12-08): a plain `+`, `-` or `*` that goes past an end of its type fails the program, so `i + 1` never wraps;
   `+%` wraps and `+|` saturates where that's meant. The check is left out where the prover shows it can't go past (by
   the ranges of both sides, `a >= b` for an unsigned `a - b`, or `i + 1 <= n` of a place `n` its type holds). On the GPU,
-  which can't stop, a plain one still wraps.
+  which can't stop, a plain one still wraps. `-x` of the smallest signed number and `MIN / -1` (and `% -1`) fail too.
 - [ ] The prover could take the no-wrap fact after a plain `+` or `-` rather than needing it (`xs.len - 1` needs
   `xs.len >= 1` now): sound on the CPU, which stops, but not on the GPU, where a plain one wraps and an index isn't checked.
 - [ ] Checks the prover can't drop yet: a reference count's `+ 1` and `- 1` in `string`'s `share` and `drop`, and

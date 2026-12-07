@@ -1,5 +1,5 @@
-//! Which plain `+`, `-` and `*` never go past an end of their type, where they're worked
-//! out: those need no check as the program runs. One is only said to fit if it does every
+//! Which plain `+`, `-` and `*`, negations, and signed `/` and `%` never go past an end of
+//! their type, where they're worked out: those need no check as the program runs. One is only said to fit if it does every
 //! time it's gone through, a loop's body once for what holds each time round too.
 
 use som_ast::{BinOp, Expr, Id, Overflow};
@@ -13,13 +13,36 @@ use crate::{Place, Prover};
 impl Prover<'_> {
     /// Notes whether `expr`, `lhs op rhs`, fits its type with what's known now.
     pub(crate) fn note_fits(&mut self, expr: Id<Expr>, op: BinOp, lhs: Id<Expr>, rhs: Id<Expr>) {
-        if op.overflow() != Some(Overflow::Stop) || self.typed.operator_trait(expr).is_some() {
+        if self.typed.operator_trait(expr).is_some() {
             return;
         }
         let Some(int) = self.int_ty(expr) else {
             return;
         };
-        let fits = self.fits(int, op, lhs, rhs);
+        let fits = match op {
+            // Only the smallest signed number by -1 goes past an end.
+            BinOp::Divide | BinOp::Modulo if int.is_signed() => {
+                let (min, _) = everywhere(int);
+                let not_minus_one = self.range_of(rhs).is_some_and(|(least, most)| least > -1 || most < -1);
+                not_minus_one || self.range_of(lhs).is_some_and(|(least, _)| least > min)
+            }
+            _ if op.overflow() == Some(Overflow::Stop) => self.fits(int, op, lhs, rhs),
+            _ => return,
+        };
+        *self.fits.entry(expr).or_insert(true) &= fits;
+    }
+
+    /// Notes whether `-inner`, `expr`, fits its type: whether `inner` is known to be above the
+    /// smallest number of it, which nothing of its type is minus.
+    pub(crate) fn note_negation_fits(&mut self, expr: Id<Expr>, inner: Id<Expr>) {
+        if self.typed.operator_trait(expr).is_some() {
+            return;
+        }
+        let Some(int) = self.int_ty(expr).filter(|int| int.is_signed()) else {
+            return;
+        };
+        let (min, _) = everywhere(int);
+        let fits = self.range_of(inner).is_some_and(|(least, _)| least > min);
         *self.fits.entry(expr).or_insert(true) &= fits;
     }
 

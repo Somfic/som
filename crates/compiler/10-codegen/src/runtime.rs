@@ -128,6 +128,8 @@ impl Emitter<'_> {
         let verb = match op.plain() {
             BinOp::Add => "add",
             BinOp::Subtract => "sub",
+            BinOp::Divide => "div",
+            BinOp::Modulo => "rem",
             _ => "mul",
         };
         let name = format!(
@@ -150,6 +152,10 @@ impl Emitter<'_> {
             }
         }
         let body = match saturate {
+            // Only the smallest by -1 goes past an end.
+            false if matches!(op, BinOp::Divide | BinOp::Modulo) => {
+                format!("return __builtin_expect(a == {min} && b == -1, 0);")
+            }
             false => format!("{c_ty} r; return __builtin_expect({check}, 0);"),
             true => {
                 // Whether the end it goes past is the top one.

@@ -1,0 +1,37 @@
+// expect: exit 1
+// not on web: tests run in one process there (no fork), so a failing test stops the rest
+// run: tests
+
+/// `-x` of the smallest signed number, and that number divided by -1, give a number its
+/// type doesn't hold: the program fails there, as for `+`. `0 -% x` wraps where that's meant.
+fn neg(x: i8) -> i8 = -x;
+@require b != 0
+fn div(a: i32, b: i32) -> i32 = a / b;
+@require b != 0
+fn rem(a: i64, b: i64) -> i64 = a % b;
+
+@test
+fn everything_else_is_fine() {
+    assert(neg(-127) == 127 && neg(5) == -5);
+    assert(div(-7, 2) == -3 && div(-2147483647 - 1, 1) == -2147483647 - 1);
+    assert(rem(-7, 2) == -1 && rem(7, -1) == 0);
+    let smallest: i8 = -128;
+    assert(0 -% smallest == -128);
+}
+
+@test
+fn negating_the_smallest_fails() {
+    neg(-128);
+}
+
+@test
+fn the_smallest_by_minus_one_fails() {
+    div(-2147483647 - 1, -1);
+}
+
+@test
+fn its_remainder_by_minus_one_fails() {
+    rem(-9223372036854775807 - 1, -1);
+}
+
+fn main() -> i32 = 0;
