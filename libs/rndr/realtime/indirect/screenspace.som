@@ -175,5 +175,5 @@ impl pipeline::Pass<realtime::Frame> for ScreenReflection {
             self.apply.fill(gpu, &mut frame.indirect.specular, (p) => picture_reflected_light(surfaces.get(p), hits.get(p), occlusion.get(p), &held.materials, eye, scale, &sky, grid, &rays.scene, &*irradiance, &*depth, lift, how))
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.trace.time_ms(gpu) + self.apply.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.time_ms(gpu) + self.apply.time_ms(gpu)
 }

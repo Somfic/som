@@ -387,6 +387,9 @@ fn hundredths(ms: f32) -> string {
     "{h / 100}.{h % 100 / 10}{h % 10}"
 }
 
+/// What a pass or a stage took, as the panel says it: its time, or that it did no work this frame (none), its shadow map still good.
+fn spent(ms: f32?) -> string = if ms { "{hundredths(ms)} ms" } else { string::from("cached") }
+
 /// What the dev UI asks for this frame, which the keys ask for as well.
 struct Asked {
     /// The scene to show, as its place in the list.
@@ -1103,7 +1106,7 @@ fn pass_line(ctx: CuiCtx, row: &pipeline::Row, most: f32, can_view: bool, dev: &
     time.width = CuiSize { kind: CuiSizeKind::Fixed, value: 64.0 }
     time.justify = CuiJustify::End
     cui_box_begin(ctx, &time)
-    if row.ran { cui_muted(ctx, "{hundredths(row.ms)} ms".c_str) } else { cui_muted(ctx, "skipped".c_str) }
+    if row.ran { cui_muted(ctx, spent(row.ms).c_str) } else { cui_muted(ctx, "skipped".c_str) }
     cui_box_end(ctx)
     if row.ran && can_view {
         let mut look: CuiButtonOpts = zeroed()
@@ -1120,11 +1123,13 @@ fn pass_line(ctx: CuiCtx, row: &pipeline::Row, most: f32, can_view: bool, dev: &
         cui_gap(ctx, 52.0)
     }
     cui_box_end(ctx)
-    if row.ran {
+    // No bar for what did no work this frame.
+    let took = row.ms
+    if row.ran && took {
         let mut bar: CuiProgressOpts = zeroed()
         bar.height = 4.0
         bar.width = grow()
-        cui_progress_ex(ctx, row.ms / most, &bar)
+        cui_progress_ex(ctx, took / most, &bar)
     }
     cui_box_end(ctx)
 }
@@ -1136,9 +1141,11 @@ fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, frame:
     let mut gpu_ms: f32 = 0.0
     let mut most: f32 = 0.01
     for stage in rows {
-        gpu_ms += stage.ms
+        let stage_ms = stage.ms
+        if stage_ms { gpu_ms += stage_ms }
         for row in &stage.rows {
-            if row.ran { most = most.max(row.ms) }
+            let took = row.ms
+            if row.ran && took { most = most.max(took) }
         }
     }
     // How fast frames come, and how much of that the passes took on the GPU.
@@ -1163,7 +1170,7 @@ fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, frame:
         if stage.wanted || dev.show_skipped {
             cui_push_id_int(ctx, stage.stage as i32)
             let mut open = stage_is_open(dev, stage.stage)
-            let time = "{hundredths(stage.ms)} ms"
+            let time = spent(stage.ms)
             let shown = card_begin(ctx, stage.name.c_str, time.c_str, &mut open)
             set_stage_open(dev, stage.stage, open)
             if shown {
@@ -1858,7 +1865,9 @@ fn main() {
         if shot && shown_frames == shot_after && wanted == shown_scene {
             gpu.screenshot(shot)
             // What each pass took on the GPU this frame, for comparing builds.
-            for stage in &rows { for row in &stage.rows { if row.ran { println("  {stage.name}, {row.name}: {row.ms} ms") } } }
+            for stage in &rows { for row in &stage.rows { if row.ran {
+                println("  {stage.name}, {row.name}: {spent(row.ms)}")
+            } } }
             println("  frame: {ms} ms")
             for row in &memory { println("  memory: {row.owner}, {wgpu::memory_kind_name(row.kind)}: {row.bytes / 1048576} MB") }
         }

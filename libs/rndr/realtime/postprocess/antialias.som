@@ -27,7 +27,7 @@ impl pipeline::Pass<realtime::Frame> for NoAntialias {
         let picture = &frame.output.picture
         self.kernel.fill(gpu, &mut frame.output.finished, (p) => picture.get(p))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
 }
 
 /// Each frame blended with the one before's, a surface from where it was (`post::antialiased`, with the jitter taken in), and looking
@@ -72,7 +72,7 @@ impl pipeline::Pass<realtime::Frame> for TemporalAntialias {
             self.publish.fill(gpu, &mut frame.output.finished, (p) => done.get(p))
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.smooth.time_ms(gpu) + self.publish.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.smooth.time_ms(gpu) + self.publish.time_ms(gpu)
 }
 
 /// How much of the picture's contrast has to be an edge before it's smoothed (FXAA's own numbers): none under `FXAA_LEAST`, and a share of the
@@ -156,5 +156,5 @@ impl pipeline::Pass<realtime::Frame> for FxaaAntialias {
         let exposed = &frame.output.exposure
         self.kernel.fill(gpu, &mut frame.output.finished, (p) => fxaa(&*picture, &exposed.value, p))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
 }

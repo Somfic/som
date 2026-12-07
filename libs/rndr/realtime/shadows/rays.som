@@ -69,5 +69,5 @@ impl pipeline::Pass<realtime::Frame> for SunRays {
         let surfaces = &frame.gbuffer.surfaces
         self.kernel.fill(gpu, &mut frame.shadows.sun_seen, (p) => sun_seen_at(surfaces.get(p), eye, &held.materials, &held.lights, sun, lift, &rays.scene, p, counter))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
 }

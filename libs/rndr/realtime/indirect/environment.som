@@ -140,7 +140,7 @@ impl pipeline::Pass<realtime::Frame> for SkyDiffuse {
         let sky = frame.sky
         self.kernel.fill(gpu, &mut frame.indirect.diffuse, (p) => sky_diffuse(surfaces.get(p), occlusion.get(p), &held.materials, eye, scale, &sky))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
 }
 
 /// How `sky_specular` finds how much of the sky a surface sees: by the occlusion alone, the world probes too, or the probes and rays
@@ -183,5 +183,5 @@ impl pipeline::Pass<realtime::Frame> for SkySpecular {
         let how = if self.quality == realtime::Quality::Low { SKY_BY_OCCLUSION } else if self.quality == realtime::Quality::Medium { SKY_BY_PROBES } else { SKY_BY_RAYS }
         self.kernel.fill(gpu, &mut frame.indirect.specular, (p) => sky_specular(surfaces.get(p), occlusion.get(p), &held.materials, eye, scale, &sky, grid, &rays.scene, &*irradiance, &*depth, lift, how))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
 }

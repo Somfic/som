@@ -62,5 +62,5 @@ impl pipeline::Pass<realtime::Frame> for ProbeOverlay {
         let grid = frame.indirect.grid
         self.kernel.update(gpu, &mut frame.output.finished, (p, old) => probe_dots(old, surfaces.get(p), p, camera, across, down, grid, &*irradiance))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
 }

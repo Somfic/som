@@ -155,6 +155,7 @@ pub struct SunCascadeMaps {
     drawn: List<Mat4>,
     drawn_size: i32,
     seen: realtime::Fingerprint,
+    idle: bool,
 }
 
 impl SunCascadeMaps {
@@ -167,6 +168,7 @@ impl SunCascadeMaps {
             drawn,
             drawn_size: 0,
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
+            idle: false,
         }
     }
 }
@@ -199,8 +201,12 @@ impl pipeline::Pass<realtime::Frame> for SunCascadeMaps {
             *slot = view
         }
         if timed { self.time.end(gpu) }
+        self.idle = !timed
         self.drawn_size = size
         self.seen = now
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.time.ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? {
+        if self.idle { return none }
+        self.time.ms(gpu)
+    }
 }

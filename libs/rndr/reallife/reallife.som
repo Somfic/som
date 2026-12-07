@@ -150,7 +150,7 @@ impl pipeline::Pass<Frame> for Raster {
         frame.rasteriser.draw(gpu, model, &mut frame.surfaces, frame.camera, frame.jitter)
         frame.rasteriser.draw(gpu, model, &mut frame.guide, frame.camera, vec2(0.0, 0.0))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = gpu.draw_ms(&frame.surfaces)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = gpu.draw_ms(&frame.surfaces)
 }
 
 /// Packs what's drawn into the G-buffer's items, for the kernels to read.
@@ -162,7 +162,7 @@ impl pipeline::Pass<Frame> for Pack {
         gpu.pack(&frame.surfaces)
         gpu.pack(&frame.guide)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = gpu.pack_ms(&frame.surfaces)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = gpu.pack_ms(&frame.surfaces)
 }
 
 /// Starts each pixel's sum from what the frame before had for the same surface, so that the paths
@@ -186,7 +186,7 @@ impl pipeline::Pass<Frame> for Reproject {
             reprojected(&*history, &*last, from, surfaces.get(p), p, most, still)
         })
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.time_ms(gpu)
 }
 
 /// Follows a path on from each pixel and adds what it brings to the pixel's sum.
@@ -217,7 +217,7 @@ impl pipeline::Pass<Frame> for Trace {
         })
         frame.accumulated += 1
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.time_ms(gpu)
 }
 
 /// Makes the paths' sums less noisy: light shared between pixels of one surface.
@@ -231,7 +231,7 @@ impl pipeline::Pass<Frame> for Denoise {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         self.denoiser.run(gpu, &frame.sums, &frame.guide, frame.camera, &mut frame.denoised)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.denoiser.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.denoiser.time_ms(gpu)
 }
 
 /// Turns the paths' sums into the picture's light: the irradiance (made less noisy, if it's
@@ -255,7 +255,7 @@ impl pipeline::Pass<Frame> for Compose {
         // `raw`, and `picture` still holds the frame before's, for `Antialias` to go by.
         if !smoothing(frame) { mem::swap(&mut frame.picture, &mut frame.raw) }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.time_ms(gpu)
 }
 
 /// `light`, a pixel's picture, with what the surface `g` there gives out of itself added.
@@ -287,7 +287,7 @@ impl pipeline::Pass<Frame> for Antialias {
         }
         mem::swap(&mut frame.picture, &mut frame.smoothed)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.time_ms(gpu)
 }
 
 /// Measures how bright the light is and moves the exposure towards what suits it.

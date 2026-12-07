@@ -140,19 +140,22 @@ pub struct LocalShadows {
     time: wgpu::Span,
     drawn: List<realtime::Caster>,
     seen: realtime::Fingerprint,
+    idle: bool,
 }
 
 impl LocalShadows {
     pub fn new(gpu: &wgpu::Gpu) -> LocalShadows {
         let mut material = wgpu::Material::depth(from_the_lamp)
         material.bias(2, 2.0)
-        LocalShadows { material, time: wgpu::Span::new(gpu), drawn: List::empty(), seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) } }
+        LocalShadows { material, time: wgpu::Span::new(gpu), drawn: List::empty(), seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }, idle: false }
     }
 }
 
 impl pipeline::Pass<realtime::Frame> for LocalShadows {
     fn name(&self) -> string = string::from("lamp shadows")
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        // Idle unless the maps are drawn below.
+        self.idle = true
         let model = frame.model.at(0)
         frame.shadows.casters.clear()
         for lamp in &frame.lights { frame.shadows.casters.push(unshadowed_caster(lamp)) }
@@ -210,6 +213,7 @@ impl pipeline::Pass<realtime::Frame> for LocalShadows {
             if now_caster.layer != before.layer || !same_lamp(now_caster.light, before.light) { changed = true }
         }
         if !changed { return }
+        self.idle = false
         self.time.begin(gpu)
         for caster in &chosen {
             let faces = if caster.light.kind == scene::POINT { 6 } else { 1 }
@@ -223,5 +227,8 @@ impl pipeline::Pass<realtime::Frame> for LocalShadows {
         self.drawn = chosen
         self.seen = now
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.time.ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? {
+        if self.idle { return none }
+        self.time.ms(gpu)
+    }
 }

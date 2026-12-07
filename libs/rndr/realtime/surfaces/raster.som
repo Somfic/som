@@ -22,5 +22,5 @@ impl pipeline::Pass<realtime::Frame> for Raster {
         }
         gpu.pack(&frame.gbuffer.surfaces)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = gpu.draw_ms(&frame.gbuffer.surfaces) + gpu.pack_ms(&frame.gbuffer.surfaces)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = gpu.draw_ms(&frame.gbuffer.surfaces) + gpu.pack_ms(&frame.gbuffer.surfaces)
 }

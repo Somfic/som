@@ -10,7 +10,7 @@ impl pipeline::Pass<realtime::Frame> for Expose {
         frame.output.exposure.adapt(gpu, &frame.output.picture, frame.seconds)
         self.time.end(gpu)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.time.ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.time.ms(gpu)
 }
 
 impl Expose {

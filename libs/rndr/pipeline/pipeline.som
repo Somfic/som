@@ -17,7 +17,7 @@
 //!         let bounces = frame.bounces
 //!         self.kernel.fill(gpu, &mut frame.light, (p) => light_at(p, bounces))
 //!     }
-//!     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32 = self.kernel.time_ms(gpu)
+//!     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.time_ms(gpu)
 //! }
 //!
 //! let mut light: pipeline::Stage<Frame> = pipeline::Stage::new("light")
@@ -75,9 +75,10 @@ pub trait Pass<F> {
     pub fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F)
 
     /// How long its last run took on the GPU, in milliseconds, as far as the GPU has said (a
-    /// frame or so behind); 0 for a pass that isn't timed. `frame` is for one that asks the GPU
+    /// frame or so behind); 0 for a pass that isn't timed; none for one that ran but did no work, what it made before still being what it should be
+    /// (a shadow map whose light and model haven't moved), which cost nothing this frame, not what the GPU last measured. `frame` is for one that asks the GPU
     /// about what it drew to.
-    pub fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32 = 0.0
+    pub fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? = 0.0
 
     /// What it made, for a viewer to draw (`Observer`): what is in each image or buffer once it's run, before another
     /// pass changes it. None for one that makes nothing worth looking at. `frame` is where it keeps them.
@@ -93,8 +94,8 @@ pub struct Row {
     pub place: Place,
     /// Whether it ran the last time the pipeline did: wanted by the frame.
     pub ran: bool,
-    /// How long it took on the GPU, in milliseconds.
-    pub ms: f32,
+    /// How long it took on the GPU, in milliseconds; none if it ran and did no work (`Pass::gpu_ms`).
+    pub ms: f32?,
 }
 
 /// What `Pipeline::report` says of a stage: what it says of the stage itself, and a row for each of its passes.
@@ -106,8 +107,8 @@ pub struct StageRow {
     pub wanted: bool,
     /// Whether any of its passes ran.
     pub ran: bool,
-    /// How long its passes that ran took on the GPU together, in milliseconds.
-    pub ms: f32,
+    /// How long its passes that ran took on the GPU together, in milliseconds; none if they all did no work.
+    pub ms: f32?,
     pub rows: List<Row>,
 }
 
@@ -197,17 +198,23 @@ impl<F> Stage<F> {
         let mut rows: List<Row> = List::with_capacity(self.passes.len)
         let mut ms: f32 = 0.0
         let mut any = false
+        let mut worked = false
         for i in 0..self.passes.len {
             let pass = self.passes.get_mut(i) else continue
             let ran = self.ran.get(i) else continue
             let took = pass.gpu_ms(gpu, frame)
             if *ran {
-                ms += took
                 any = true
+                if took {
+                    ms += took
+                    worked = true
+                }
             }
             rows.push(Row { name: pass.name(), id: pass.id(), place: Place { stage: at, pass: i }, ran: *ran, ms: took })
         }
-        StageRow { name: "{self.name}", stage: at, wanted: self.wants(frame), ran: any, ms, rows }
+        // A stage whose passes all did no work cost nothing: not 0 ms, which is a time.
+        let took: f32? = if any && !worked { none } else { ms }
+        StageRow { name: "{self.name}", stage: at, wanted: self.wants(frame), ran: any, ms: took, rows }
     }
 }
 
@@ -258,7 +265,7 @@ impl<F> Pass<F> for Slot<F> {
         let technique = self.techniques.get_mut(self.chosen as usize) else return
         technique.run(gpu, frame)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32 {
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? {
         if self.chosen < 0 { return 0.0 }
         let technique = self.techniques.get_mut(self.chosen as usize) else return 0.0
         technique.gpu_ms(gpu, frame)

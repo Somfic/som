@@ -35,6 +35,7 @@ pub struct ShadowMap {
     drawn_view: Mat4,
     drawn_size: i32,
     seen: realtime::Fingerprint,
+    idle: bool,
 }
 
 impl ShadowMap {
@@ -46,6 +47,7 @@ impl ShadowMap {
             drawn_view: Mat4::identity(),
             drawn_size: 0,
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
+            idle: false,
         }
     }
 }
@@ -62,7 +64,8 @@ impl pipeline::Pass<realtime::Frame> for ShadowMap {
         let model = frame.model.at(0)
         let view = frame.shadows.sun_view
         let now = realtime::Fingerprint::of(model)
-        if self.drawn && self.drawn_view == view && self.drawn_size == frame.shadows.map.width && self.seen.is(&now) { return }
+        if self.drawn && self.drawn_view == view && self.drawn_size == frame.shadows.map.width && self.seen.is(&now) { self.idle = true; return }
+        self.idle = false
         self.time.begin(gpu)
         self.material.draw_depth(gpu, &frame.shadows.map, 0, &model.depth, Shadow { view })
         self.time.end(gpu)
@@ -71,5 +74,8 @@ impl pipeline::Pass<realtime::Frame> for ShadowMap {
         self.drawn_size = frame.shadows.map.width
         self.seen = now
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.time.ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? {
+        if self.idle { return none }
+        self.time.ms(gpu)
+    }
 }

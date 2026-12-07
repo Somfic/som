@@ -242,7 +242,7 @@ impl pipeline::Pass<realtime::Frame> for TracedOcclusion {
         }
         self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.gbuffer.surfaces, &frame.gbuffer.previous, frame.gbuffer.last_camera, &self.raw, &mut frame.indirect.occlusion, 1.0, true, HISTORY)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.trace.time_ms(gpu) + self.accumulator.ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.time_ms(gpu) + self.accumulator.ms(gpu)
 }
 
 // ---- Ground truth ambient occlusion, from the G-buffer alone.
@@ -487,7 +487,7 @@ impl pipeline::Pass<realtime::Frame> for DepthOcclusion {
         }
         self.accumulator.resolve_points(gpu, model, frame.counter, frame.camera, &frame.gbuffer.surfaces, &frame.gbuffer.previous, &self.points, frame.gbuffer.last_camera, &self.raw, half, &mut frame.indirect.occlusion)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.points_kernel.time_ms(gpu) + self.gtao.time_ms(gpu) + self.accumulator.ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.points_kernel.time_ms(gpu) + self.gtao.time_ms(gpu) + self.accumulator.ms(gpu)
 }
 
 /// Occlusion by GTAO: the G-buffer's positions and normals, and nothing else. What's off the screen or hidden behind
@@ -523,7 +523,7 @@ impl pipeline::Pass<realtime::Frame> for GroundTruthOcclusion {
         }
         self.accumulator.resolve(gpu, model, frame.counter, frame.camera, &frame.gbuffer.surfaces, &frame.gbuffer.previous, frame.gbuffer.last_camera, &self.raw, &mut frame.indirect.occlusion, 1.0, true, HISTORY)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.gtao.time_ms(gpu) + self.accumulator.ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.gtao.time_ms(gpu) + self.accumulator.ms(gpu)
 }
 
 /// How much of the sky `g` keeps, as the model's own occlusion picture says: in `x`, and 1 where nothing is drawn.
@@ -549,5 +549,5 @@ impl pipeline::Pass<realtime::Frame> for MaterialOcclusion {
         let surfaces = &frame.gbuffer.surfaces
         self.kernel.fill(gpu, &mut frame.indirect.occlusion, (p) => material_occlusion(surfaces.get(p)))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
 }

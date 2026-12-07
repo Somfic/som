@@ -257,7 +257,7 @@ impl pipeline::Pass<realtime::Frame> for ForwardDirect {
         let down = frame.output.direct.height as f32
         self.resolve.fill(gpu, &mut frame.output.direct, (p) => lit.sample(vec2((p.x as f32 + 0.5) / across, (p.y as f32 + 0.5) / down)) as Vec4)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.time.ms(gpu) + self.resolve.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.time.ms(gpu) + self.resolve.time_ms(gpu)
 }
 
 /// The light of the lights on `g`: what `lit_by_lights` gives, with the weight 1 where something is drawn and nothing where
@@ -304,5 +304,5 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
         let sun_seen = &frame.shadows.sun_seen
         self.kernel.fill(gpu, &mut frame.output.direct, (p) => deferred_light(surfaces.get(p), eye, &held.materials, &held.lights, &lighting, &rays.scene, sun_seen.get(p).x, p, counter))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
 }

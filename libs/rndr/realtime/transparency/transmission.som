@@ -279,5 +279,5 @@ impl pipeline::Pass<realtime::Frame> for Transmission {
             vec4(pane.x + was.x * kept, pane.y + was.y * kept, pane.z + was.z * kept, 1.0)
         })
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32 = self.time.ms(gpu) + self.lay.time_ms(gpu) + self.refract.time_ms(gpu) + self.copy.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.time.ms(gpu) + self.lay.time_ms(gpu) + self.refract.time_ms(gpu) + self.copy.time_ms(gpu)
 }
