@@ -167,6 +167,7 @@ fn main() {
     let mut shown: u32 = 0
     let mut ms: f32 = 0.0
     let mut mouse_was_down = false
+    let mut ragdolls_seen: u64 = 0
     let fly_camera = camera
 
     while window.frame() {
@@ -196,8 +197,8 @@ fn main() {
             air.update_over(&mut gpu, TOWARDS_SUN, focus_low, focus_high)
             sky = air.sky()
         }
-        // What each ragdoll's component says goes to the simulation, and what the simulation knows of it comes back: the component is what the Properties panel shows.
-        for e in world.with<Ragdoll>() {
+        // A ragdoll's component is what the Properties panel shows and edits: what it says goes to the simulation when it was changed (and the first time), and what the simulation knows of the ragdoll goes back into it.
+        for e in world.changed<Ragdoll>(ragdolls_seen) {
             let mut tension = 1.0
             let mut tolerance = 0.2
             let mut build = ragdoll::Build::man(40.0)
@@ -207,10 +208,13 @@ fn main() {
                 tolerance = r.tolerance
                 build = r.build()
             }
+            let simulation = world.get_mut<Simulation>(physics) else return
+            simulation.settle(e, tension, tolerance, &build)
+        }
+        for e in world.with<Ragdoll>() {
             let mut known: Report? = none
             {
-                let simulation = world.get_mut<Simulation>(physics) else return
-                simulation.settle(e, tension, tolerance, &build)
+                let simulation = world.get<Simulation>(physics) else return
                 known = simulation.report(e)
             }
             let r = world.get_mut<Ragdoll>(e) else continue
@@ -220,6 +224,8 @@ fn main() {
                 r.root = known.root
             }
         }
+        // Its own writes above are not changes for next time.
+        ragdolls_seen = world.clock()
         // The physics: G puts gravity on and off, then the bodies are stepped and each ragdoll is drawn by the pose they have.
         let mut dolls: List<Shown> = List::empty()
         {

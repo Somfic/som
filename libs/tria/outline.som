@@ -34,6 +34,8 @@ struct Rows {
     drawn: bool,
     /// The group the last field was in: "" for none.
     group: string,
+    /// Whether a row changed a value, or a button was pressed, since `edited` was last asked: what tells a world a component was edited and not only drawn.
+    changed: bool,
 }
 
 impl Rows {
@@ -98,19 +100,25 @@ impl ecs::Visitor for Rows {
     fn float(&mut self, name: string, value: &mut f32, look: &ecs::Look) {
         if !self.start_row(look) { return }
         let opts = prop_opts(look)
-        if cui_prop_float_ex(self.ctx, self.path_label(name, look).c_str, value, &opts) { *value = look.bounded(*value) }
+        if cui_prop_float_ex(self.ctx, self.path_label(name, look).c_str, value, &opts) {
+            *value = look.bounded(*value)
+            self.changed = true
+        }
     }
 
     fn int(&mut self, name: string, value: &mut i32, look: &ecs::Look) {
         if !self.start_row(look) { return }
         let opts = prop_opts(look)
-        if cui_prop_int_ex(self.ctx, self.path_label(name, look).c_str, value, &opts) { *value = look.bounded(*value as f32) as i32 }
+        if cui_prop_int_ex(self.ctx, self.path_label(name, look).c_str, value, &opts) {
+            *value = look.bounded(*value as f32) as i32
+            self.changed = true
+        }
     }
 
     fn boolean(&mut self, name: string, value: &mut bool, look: &ecs::Look) {
         if !self.start_row(look) { return }
         let opts = prop_opts(look)
-        cui_prop_bool_ex(self.ctx, self.path_label(name, look).c_str, value, &opts)
+        if cui_prop_bool_ex(self.ctx, self.path_label(name, look).c_str, value, &opts) { self.changed = true }
     }
 
     fn text(&mut self, name: string, value: &mut string, look: &ecs::Look) {
@@ -130,6 +138,7 @@ impl ecs::Visitor for Rows {
         if cui_prop_vec_ex(self.ctx, self.path_label(name, look).c_str, &mut value.x, 2, &opts) {
             value.x = look.bounded(value.x)
             value.y = look.bounded(value.y)
+            self.changed = true
         }
     }
 
@@ -140,6 +149,7 @@ impl ecs::Visitor for Rows {
             value.x = look.bounded(value.x)
             value.y = look.bounded(value.y)
             value.z = look.bounded(value.z)
+            self.changed = true
         }
     }
 
@@ -151,6 +161,7 @@ impl ecs::Visitor for Rows {
             value.y = look.bounded(value.y)
             value.z = look.bounded(value.z)
             value.w = look.bounded(value.w)
+            self.changed = true
         }
     }
 
@@ -162,6 +173,7 @@ impl ecs::Visitor for Rows {
         if cui_prop_color_ex(self.ctx, self.path_label(name, look).c_str, &mut picked, &opts) {
             let made = vec3(picked.r as f32 / 255.0, picked.g as f32 / 255.0, picked.b as f32 / 255.0)
             *value = made as Color
+            self.changed = true
         }
     }
 
@@ -173,6 +185,7 @@ impl ecs::Visitor for Rows {
         if cui_prop_color_ex(self.ctx, self.path_label(name, look).c_str, &mut picked, &opts) {
             let made = vec4(picked.r as f32 / 255.0, picked.g as f32 / 255.0, picked.b as f32 / 255.0, picked.a as f32 / 255.0)
             *value = made as Color<Translucent>
+            self.changed = true
         }
     }
 
@@ -190,7 +203,10 @@ impl ecs::Visitor for Rows {
         }
         let mut at = *index as i32
         let opts = prop_opts(look)
-        if cui_prop_enum_ex(self.ctx, self.path_label(name, look).c_str, &items[0] as *, count as i32, &mut at, &opts) { *index = at.max(0) as usize }
+        if cui_prop_enum_ex(self.ctx, self.path_label(name, look).c_str, &items[0] as *, count as i32, &mut at, &opts) {
+            *index = at.max(0) as usize
+            self.changed = true
+        }
     }
 
     fn action(&mut self, name: string, label: string) -> bool {
@@ -202,6 +218,7 @@ impl ecs::Visitor for Rows {
         button.size = CuiControlSize::Sm
         let pressed = cui_button_ex(self.ctx, label.c_str, &button)
         cui_pop_id(self.ctx)
+        if pressed { self.changed = true }
         pressed
     }
 
@@ -210,7 +227,16 @@ impl ecs::Visitor for Rows {
         let mut degrees = euler(*value)
         let mut opts = prop_opts(look)
         if !look.step { opts.step = 0.5 }
-        if cui_prop_vec_ex(self.ctx, self.path_label(name, look).c_str, &mut degrees.x, 3, &opts) { *value = from_euler(degrees) }
+        if cui_prop_vec_ex(self.ctx, self.path_label(name, look).c_str, &mut degrees.x, 3, &opts) {
+            *value = from_euler(degrees)
+            self.changed = true
+        }
+    }
+
+    fn edited(&mut self) -> bool {
+        let was = self.changed
+        self.changed = false
+        was
     }
 }
 
@@ -331,7 +357,7 @@ impl Dev {
             if !self.selected.is_nobody {
                 cui_label(ctx, self.name_of(world, self.selected).c_str)
                 cui_muted(ctx, "entity {self.selected.index}, {world.components_of(self.selected).len} components".c_str)
-                let mut rows: any ecs::Visitor = Rows { ctx, folded: List::empty(), entity: self.selected.index, path: List::empty(), drawn: false, group: string::from("") }
+                let mut rows: any ecs::Visitor = Rows { ctx, folded: List::empty(), entity: self.selected.index, path: List::empty(), drawn: false, group: string::from(""), changed: false }
                 self.show_components(&mut rows, world)
             } else {
                 cui_muted(ctx, "Pick an entity in the Scene panel to see its components.".c_str)
