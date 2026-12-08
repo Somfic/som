@@ -39,6 +39,12 @@ pub struct Tension {
 }
 
 impl Tension {
+    /// Gives it other limits, as a posture fitted again has: what the bones are driven to is made again from their rests.
+    pub fn set_limits(&mut self, limits: List<anim::Limits>) {
+        self.neutral = self.skeleton.neutral_pose(&limits)
+        self.limits = limits
+    }
+
     /// The tension of a skeleton whose joints have `limits`, all of it used.
     pub fn new(skeleton: anim::Skeleton, limits: List<anim::Limits>) -> Tension {
         let neutral = skeleton.neutral_pose(&limits)

@@ -103,7 +103,8 @@ fn main() {
         world.add(person, Transform::new(at, Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), FACING)))
         if ragdoll {
             // Made from the skeleton, standing where it is put, and let go.
-            if !sim.add_doll(person, &made.rig.skeleton, Transform::at(at)) { println("couldn't make a ragdoll of {name}") }
+            if !sim.add_doll(person, &made.rig.skeleton, Transform::at(at), &bone_points_of(path)) { println("couldn't make a ragdoll of {name}") }
+            world.add(person, Ragdoll::new())
         }
         world.add(person, Actor { character: made })
         world.set_parent(person, people)
@@ -193,6 +194,29 @@ fn main() {
             let air = world.get_mut<Atmosphere>(sky_entity) else return
             air.update_over(&mut gpu, TOWARDS_SUN, focus_low, focus_high)
             sky = air.sky()
+        }
+        // What each ragdoll's component says goes to the simulation, and what the simulation knows of it comes back: the component is what the Properties panel shows.
+        for e in world.with<Ragdoll>() {
+            let mut tension = 1.0
+            let mut tolerance = 0.2
+            {
+                let r = world.get<Ragdoll>(e) else continue
+                tension = r.tension
+                tolerance = r.tolerance
+            }
+            let mut known: Report? = none
+            {
+                let simulation = world.get_mut<Simulation>(physics) else return
+                simulation.settle(e, tension, tolerance)
+                known = simulation.report(e)
+            }
+            let r = world.get_mut<Ragdoll>(e) else continue
+            if known {
+                r.bones = known.bones
+                r.mass = known.mass
+                r.held = Share::share(&known.held)
+                r.root = known.root
+            }
         }
         // The physics: G puts gravity on and off, then the bodies are stepped and each ragdoll is drawn by the pose they have.
         let mut dolls: List<Shown> = List::empty()

@@ -19,6 +19,9 @@ pub struct Doll {
     pub tension: ragdoll::Tension,
     /// How heavy each of its bodies is, in kilograms, by bone: what a pull on one is made by.
     pub masses: List<f32>,
+    /// How much of its own joints' tension is used (times the simulation's), and how wide a share of the crew's spread each joint is left alone in: what its `Ragdoll` component says.
+    pub weight: f32,
+    pub tolerance: f32,
 }
 
 /// A bone of a ragdoll held by the mouse: which, how far along the ray it was taken, and where it is pulled to.
@@ -46,6 +49,38 @@ fn doll_made<W: physics::World>(world: &mut W, desc: &physics::RagdollDesc, pose
 /// How hard the earth pulls, in metres a second each second.
 @const EARTH: f32 = 9.81
 
+/// The bone of doll `doll` that is held, if one is.
+fn held_bone(held: &(Held?), doll: usize) -> usize? {
+    let h = held else return none
+    if h.doll == doll { return h.bone }
+    none
+}
+
+/// What a ragdoll is, now, for its component to show.
+pub struct Report {
+    pub bones: usize,
+    pub mass: f32,
+    pub held: string,
+    pub root: Vec3,
+}
+
+/// The component of a ragdoll's entity: what can be changed of it, and what is so. The ragdoll itself is in the `Simulation`, which steps all of them with the world (one thing can't be borrowed twice): this is what the Properties
+/// panel shows and edits, and the level copies it into the simulation each frame and the simulation's report back.
+pub struct Ragdoll {
+    /// How much of its joints' tension is used, 0 to 1: 0 is limp.
+    pub tension: f32,
+    /// How wide a share of the crew's spread of NASA's neutral body posture each joint is left alone in: 0 pulls to the one posture exactly, 1 leaves a joint anywhere the crew's differ.
+    pub tolerance: f32,
+    pub bones: usize,
+    pub mass: f32,
+    pub held: string,
+    pub root: Vec3,
+}
+
+impl Ragdoll {
+    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, bones: 0, mass: 0.0, held: string::from(""), root: vec3(0.0, 0.0, 0.0) };
+}
+
 /// How quickly a held bone comes to where the mouse is, as the spring that pulls it turns in a second (radians): critically damped, so it arrives and stops, and a bone taken far goes at some speed.
 @const PULL: f32 = 14.0
 
@@ -54,6 +89,12 @@ fn doll_made<W: physics::World>(world: &mut W, desc: &physics::RagdollDesc, pose
 
 /// How long each step of the world is, in seconds: a sixtieth.
 @const STEP: f32 = 0.016666668
+
+/// How wide a share of the crew's spread (`Posture::tolerance`) a joint is left alone in, to start with.
+@const TOLERANCE: f32 = 0.2
+
+/// How heavy a ragdoll of the figure is, in kilograms, shared out by how much room each bone takes: the figure is a child's size.
+@const FIGURE_MASS: f32 = 35.0
 
 /// How much of the tension of the joints is used to start with: enough to hold a posture, not to stand against gravity.
 @const WEIGHT: f32 = 1.0
@@ -86,23 +127,24 @@ impl Simulation {
         self.world.add_static_mesh(points.as_slice(), corners.as_slice())
     }
 
-    /// A ragdoll for `entity`, made from `skeleton` (standing in its bind pose, RiggedFigure's names) with its root moved to `at`, pulled to the neutral body posture. False if it couldn't be made.
-    pub fn add_doll(&mut self, entity: ecs::Entity, skeleton: &anim::Skeleton, at: Transform) -> bool {
+    /// A ragdoll for `entity`, made from `skeleton` (standing in its bind pose, RiggedFigure's names) with its root moved to `at`, pulled to the neutral body posture. `points` are the points of the model
+    /// each bone holds (`bone_points_of`), which its capsule is fitted to; none, and a bone has the shape one usually has. False if it couldn't be made.
+    pub fn add_doll(&mut self, entity: ecs::Entity, skeleton: &anim::Skeleton, at: Transform, points: &List<List<Vec3>>) -> bool {
         let bind = skeleton.bind_pose().places(skeleton)
         let joints = @ragdoll::Joints::figure()
         let axes = ragdoll::BodyAxes::y_up_facing_z()
-        let desc = ragdoll::body_of(skeleton, &bind, &joints, 25.0, axes.forward)
+        let desc = ragdoll::body_fitted(skeleton, &bind, &joints, FIGURE_MASS, axes.forward, points)
         let mut placed: List<Transform> = List::with_capacity(bind.len)
         for p in &bind { placed.push(at * p) }
         let made = doll_made(&mut self.world, &desc, placed.as_slice()) else return false
         let id = made
         let mut limits: List<anim::Limits> = List::empty()
-        ragdoll::Posture::msis().fit_by_directions(skeleton, &bind, &joints, &axes, &ragdoll::Posture::tolerance().scaled(0.2), 0.35, &mut limits)
+        ragdoll::Posture::msis().fit_by_directions(skeleton, &bind, &joints, &axes, &ragdoll::Posture::tolerance().scaled(TOLERANCE), 0.35, &mut limits)
         let mut tension = ragdoll::Tension::new(skeleton.copy(), limits)
         tension.weight = self.weight
         let mut masses: List<f32> = List::with_capacity(desc.bones.len)
         for b in &desc.bones { masses.push(b.mass) }
-        self.dolls.push(Doll { entity, id, tension, masses })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE })
         true
     }
 
@@ -125,6 +167,48 @@ impl Simulation {
     /// Lets go of what is held.
     pub fn let_go(&mut self) {
         self.held = none
+    }
+
+    /// What `entity`'s `Ragdoll` component says of its ragdoll: how much of its joints' tension to use, and how wide a share of the crew's spread a joint is left alone in, which fits its rests again if it changed.
+    pub fn settle(&mut self, entity: ecs::Entity, tension: f32, tolerance: f32) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.entity != entity { continue }
+            d.weight = tension.clamp(0.0, 1.0)
+            if (tolerance - d.tolerance).abs() > 0.0001 {
+                d.tolerance = tolerance.max(0.0)
+                let skeleton = d.tension.skeleton.copy()
+                let bind = skeleton.bind_pose().places(&skeleton)
+                let mut limits: List<anim::Limits> = List::empty()
+                let joints = @ragdoll::Joints::figure()
+                ragdoll::Posture::msis().fit_by_directions(&skeleton, &bind, &joints, &ragdoll::BodyAxes::y_up_facing_z(), &ragdoll::Posture::tolerance().scaled(d.tolerance), 0.35, &mut limits)
+                d.tension.set_limits(limits)
+            }
+        }
+    }
+
+    /// What is true of `entity`'s ragdoll now, for its `Ragdoll` component to show: how many bones, how heavy, where its root is, and which bone is held, by name.
+    pub fn report(&self, entity: ecs::Entity) -> Report? {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get(i) else continue
+            if d.entity != entity { continue }
+            let mut mass: f32 = 0.0
+            for m in &d.masses { mass += m }
+            let mut held = string::from("")
+            let mut root = vec3(0.0, 0.0, 0.0)
+            let mut read: List<Transform> = List::with_capacity(d.masses.len)
+            for _ in 0..d.masses.len { read.push(Transform::identity()) }
+            physics::World::read_pose(&self.world, d.id, read.as_slice_mut())
+            let first = read.get(0)
+            if first { root = first.position }
+            let bone = held_bone(&self.held, i)
+            if bone {
+                let name = d.tension.skeleton.names.get(bone)
+                if name { held = Share::share(name) }
+            }
+            return Report { bones: d.masses.len, mass, held, root }
+        }
+        none
     }
 
     /// Whether `entity` is a doll's: what its own `Actor` shouldn't also be moved by.
@@ -152,7 +236,7 @@ impl Simulation {
         }
         for i in 0..self.dolls.len {
             let d = self.dolls.get_mut(i) else continue
-            d.tension.weight = self.weight
+            d.tension.weight = self.weight * d.weight
             d.tension.relax(&mut self.world, d.id)
         }
         self.pull_held(dt)
@@ -211,5 +295,31 @@ impl ecs::Inspect for Simulation {
         let pull = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of its joints' tension a ragdoll uses: 0 is limp"), none).named(none, ecs::Group::of("Joints"))
         v.float("tension", &mut self.weight, &pull)
         v.label("ragdolls", "{self.dolls.len}", &plain)
+    }
+}
+
+/// The points of the skinned model in the file `path` that each bone of its skeleton holds, for a ragdoll's capsules: the vertices each moves by a third of its weight or more (`Gltf::bone_points`). None for a
+/// bone, or for all of them, if the file can't be read.
+pub fn bone_points_of(path: string) -> List<List<Vec3>> {
+    let doc = model::gltf::Gltf::load(path) else return List::empty()
+    let rig = doc.rig(0) else return List::empty()
+    let held = doc.bone_points(&rig, 0.3) else return List::empty()
+    held
+}
+
+impl ecs::Inspect for Ragdoll {
+    fn icon() -> string = string::from("activity");
+
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        let plain = ecs::Look::plain()
+        let pull = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of this ragdoll's joints' tension is used: 0 is limp"), none).named(none, ecs::Group::of("Posture"))
+        v.float("tension", &mut self.tension, &pull)
+        let band = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how wide a share of the crew's spread of NASA's neutral body posture a joint is left alone in"), none).named(none, ecs::Group::of("Posture"))
+        v.float("tolerance", &mut self.tolerance, &band)
+        let info = ecs::Look::plain().named(none, ecs::Group::of("Body"))
+        v.label("bones", "{self.bones}", &info)
+        v.label("mass", "{self.mass} kg", &info)
+        v.vec3("root", &mut self.root, &ecs::Look::of(none, none, none, none, none, none, none, ecs::Readonly::of()).named(none, ecs::Group::of("Body")))
+        v.label("held", if self.held.len > 0 { Share::share(&self.held) } else { string::from("nothing") }, &info)
     }
 }
