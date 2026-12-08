@@ -26,6 +26,10 @@ pub trait Visitor {
     pub fn action(&mut self, name: string, label: string) -> bool
     /// A turn, which a user interface shows as angles and not as the quaternion's four numbers.
     pub fn rotation(&mut self, name: string, value: &mut Quat, look: &Look)
+
+    /// Whether it changed a value, or pressed a button, since it was last asked, which clears it: what lets a world know a component was edited and not only shown (`World::changed`).
+    /// A visitor that never changes what it is shown has no need to say.
+    pub fn edited(&mut self) -> bool = false;
 }
 
 /// A value that shows itself to a visitor, as the field `name` of something that's `look`ed at like that.

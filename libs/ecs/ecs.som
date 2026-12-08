@@ -20,6 +20,8 @@
 //! - **Entities** carry a generation, so an `Entity` kept after it was despawned is no longer alive (`alive`), though its number is used again.
 //! - **Components** are found by type: `get`, `get_mut`, `has`, `remove`, `with` (the entities that have one). A column is a sparse set, so those are one lookup, and `with` lists the
 //!   entities of one column. Two components can't be borrowed from a world at once (it is borrowed to give either); a system reads what it needs of one entity and then the other.
+//! - **Changes** are counted: every write (`add`, `get_mut`, an edit a `Visitor` says it made) is the next number of `clock`, and a component is stamped with the number of its last. A system keeps the clock as it was when it last ran and asks
+//!   `changed<T>(since)` for the entities written after it, then keeps the clock as it is, which leaves out its own writes; a new component is a change, so a system that starts from 0 sees them all.
 //! - **A hierarchy** is a `Parent` component: `set_parent`, `parent_of`, `children`, `roots`. Despawning an entity despawns what hangs from it.
 //! - **Looking in**: every component is `Inspect`, which shows a value's fields to a `Visitor` (`inspect.som`); a user interface, a saver or a printer is one, and `World::inspect`
 //!   shows an entity's components to it without knowing their types. `Name` is what an entity is called.
@@ -52,11 +54,13 @@ pub struct World {
     columns: Map<u64, any Storage>,
     /// In what order the columns were made, which is the order an entity's components are shown in.
     order: List<u64>,
+    /// How many times a component has been written: each write is the next number, which the value is stamped with, so what was written after a moment is what has a higher one than the count was then.
+    clock: u64,
 }
 
 impl World {
     /// A world with nothing in it.
-    pub fn new() -> World = World { generations: List::empty(), alive: List::empty(), free: List::empty(), columns: Map::empty(), order: List::empty() };
+    pub fn new() -> World = World { generations: List::empty(), alive: List::empty(), free: List::empty(), columns: Map::empty(), order: List::empty(), clock: 0 };
 
     /// A new entity, with no components.
     pub fn spawn(&mut self) -> Entity {
@@ -132,9 +136,11 @@ impl World {
             self.columns.insert(id, fresh)
             self.order.push(id)
         }
+        self.clock += 1
+        let stamp = self.clock
         let storage = self.columns.get_mut(&id) else return
         let column = storage as? &mut Column<T> else return
-        column.insert(e, value)
+        column.insert(e, value, stamp)
     }
 
     /// `e`'s component of type `T`, if it has one.
@@ -145,12 +151,14 @@ impl World {
         column.get(e)
     }
 
-    /// `e`'s component of type `T`, to change, if it has one.
+    /// `e`'s component of type `T`, to change, if it has one. Asking for it counts as writing it (`changed`), whether it is changed or not: `get` to only look.
     pub fn get_mut<T: Inspect>(&mut self, e: Entity) -> &mut T? {
         let id = mem::type_id<T>()
+        self.clock += 1
+        let stamp = self.clock
         let storage = self.columns.get_mut(&id) else return none
         let column = storage as? &mut Column<T> else return none
-        column.get_mut(e)
+        column.get_marked(e, stamp)
     }
 
     /// Whether `e` has a component of type `T`.
@@ -172,6 +180,17 @@ impl World {
         let id = mem::type_id<T>()
         let storage = self.columns.get(&id) else return List::empty()
         storage.entities()
+    }
+
+    /// How many times a component has been written, `add` and `get_mut` and an edit through `inspect` (a visitor that says it changed something) each counting one. What a system keeps to ask what changed since it last ran:
+    /// it asks `changed` with the clock it kept, and keeps the clock as it is when it is done, which leaves out its own writes. A clock of 0 is before anything: every component is changed since.
+    pub fn clock(&self) -> u64 = self.clock;
+
+    /// The entities whose component of type `T` was written after `since`, a clock `clock` gave: a new component is written, so a system asking from 0 sees all of them. They are "maybe changed": `get_mut` marks without knowing what is done with it.
+    pub fn changed<T: Inspect>(&self, since: u64) -> List<Entity> {
+        let id = mem::type_id<T>()
+        let storage = self.columns.get(&id) else return List::empty()
+        storage.changed(since)
     }
 
     /// The first entity that has a component of type `T`, if there is one.
@@ -213,7 +232,13 @@ impl World {
             let column = self.columns.get_mut(id) else continue
             if column.has(e) {
                 visitor.begin(column.name(), column.icon())
+                // What the visitor changed of an earlier component isn't this one's.
+                let before = visitor.edited()
                 column.inspect(e, visitor)
+                if visitor.edited() {
+                    self.clock += 1
+                    column.mark(e, self.clock)
+                }
                 visitor.end()
             }
         }
