@@ -210,3 +210,59 @@ fn without_the_tension_a_ragdoll_in_zero_gravity_stays_as_it_was_made() {
     physics::World::read_pose(&world, id, read.as_slice_mut())
     assert(leg_turn(&read, 1) < 0.05 && leg_turn(&read, 2) < 0.05, "straight still: {leg_turn(&read, 1)} {leg_turn(&read, 2)}")
 }
+
+// The Khronos RiggedFigure as a ragdoll in the level's simulation, if it is downloaded (`example/level/download.sh`).
+
+fn rigged_figure() -> anim::Skeleton? {
+    let path = "example/level/RiggedFigure.glb"
+    if !io::File::exists(Share::share(&path)) { return none }
+    let doc = model::gltf::Gltf::load(path) else e => @fail("RiggedFigure: {e}")
+    let rig = doc.rig(0) else e => @fail("rig: {e}")
+    rig.skeleton
+}
+
+/// The angle in degrees between the bone from joint `a` to `b` and the one from `b` to `c`, by name, in the model.
+fn bend(skeleton: &anim::Skeleton, pose: &anim::Pose, a: string, b: string, c: string) -> f32 {
+    let places = pose.places(skeleton)
+    let ia = skeleton.index_of(&a) else return -1.0
+    let ib = skeleton.index_of(&b) else return -1.0
+    let ic = skeleton.index_of(&c) else return -1.0
+    let pa = places.get(ia) else return -1.0
+    let pb = places.get(ib) else return -1.0
+    let pc = places.get(ic) else return -1.0
+    let upper = (pb.position - pa.position).normalized
+    let lower = (pc.position - pb.position).normalized
+    upper.dot(lower).clamp(-1.0, 1.0).acos() * 57.29578
+}
+
+@test
+fn the_figure_in_zero_gravity_is_pulled_toward_the_neutral_posture_and_holds_together() {
+    let skeleton = rigged_figure() else return
+    let mut sim = Simulation::new()
+    sim.gravity = false
+    let who = ecs::Entity { index: 0, generation: 0 }
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0))), "a ragdoll from the skeleton")
+    let straight = sim.poses()
+    let first = straight.get(0) else @fail("no pose")
+    assert(bend(&skeleton, &first.pose, string::from("leg_joint_L_1"), string::from("leg_joint_L_2"), string::from("leg_joint_L_3")) < 25.0, "it starts with nearly straight legs")
+    for _ in 0..900 { sim.step(1.0 / 60.0) }
+    let after = sim.poses()
+    let now = after.get(0) else @fail("no pose")
+    let knee = bend(&skeleton, &now.pose, string::from("leg_joint_L_1"), string::from("leg_joint_L_2"), string::from("leg_joint_L_3"))
+    assert(knee > 30.0 && knee < 70.0, "the knee came toward its 50 degrees: {knee}")
+    // And it is whole: its root is where a floating thing in a room is, not flung away or gone to nothing.
+    assert(now.centre.length < 10.0 && now.centre.y > 0.0, "{now.centre.x} {now.centre.y} {now.centre.z}")
+}
+
+@test
+fn the_figure_falls_onto_the_floor_with_gravity_and_comes_to_rest_above_it() {
+    let skeleton = rigged_figure() else return
+    let mut sim = Simulation::new()
+    sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
+    let who = ecs::Entity { index: 0, generation: 0 }
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0))), "a ragdoll from the skeleton")
+    for _ in 0..600 { sim.step(1.0 / 60.0) }
+    let after = sim.poses()
+    let now = after.get(0) else @fail("no pose")
+    assert(now.centre.y > 0.02 && now.centre.y < 1.0, "the pelvis is above the floor and has come down: {now.centre.y}")
+}

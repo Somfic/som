@@ -54,6 +54,19 @@ impl Skeleton {
         true
     }
 
+    /// Another skeleton the same as this one: for what keeps its own, as a ragdoll's tension does.
+    pub fn copy(&self) -> Skeleton {
+        let mut names: List<string> = List::with_capacity(self.names.len)
+        for n in &self.names { names.push(Share::share(n)) }
+        let mut parents: List<i32> = List::with_capacity(self.parents.len)
+        for p in &self.parents { parents.push(p) }
+        let mut bind: List<Transform> = List::with_capacity(self.bind.len)
+        for b in &self.bind { bind.push(b) }
+        let mut inverse_bind: List<Mat4> = List::with_capacity(self.inverse_bind.len)
+        for m in &self.inverse_bind { inverse_bind.push(m) }
+        Skeleton { names, parents, bind, inverse_bind, origin: self.origin }
+    }
+
     /// The pose of the model as it was built.
     pub fn bind_pose(&self) -> Pose {
         let mut locals: List<Transform> = List::with_capacity(self.bind.len)

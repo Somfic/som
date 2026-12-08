@@ -104,6 +104,13 @@ impl Posture {
         }
     }
 
+    /// Every joint's angle `by` times what it is: a tolerance made tighter (0.2 leaves a joint a fifth of the crew's spread to wander in, so it comes nearer the posture it is pulled to) or wider.
+    pub fn scaled(&self, by: f32) -> Posture = Posture {
+        hip_flexion: self.hip_flexion * by, hip_abduction: self.hip_abduction * by, knee_flexion: self.knee_flexion * by, ankle_plantar: self.ankle_plantar * by,
+        waist_flexion: self.waist_flexion * by, neck_flexion: self.neck_flexion * by, shoulder_flexion: self.shoulder_flexion * by,
+        shoulder_abduction: self.shoulder_abduction * by, shoulder_rotation: self.shoulder_rotation * by, elbow_flexion: self.elbow_flexion * by,
+    };
+
     /// Each joint the larger of the two's, or the smaller.
     fn combined(a: Posture, b: Posture, larger: bool) -> Posture {
         let pick = (x: f32, y: f32) => if larger { x.max(y) } else { x.min(y) }

@@ -1,0 +1,143 @@
+//! The level's physics, as one component of the world: a Jolt world with the level in it as solid, and ragdolls (`Doll`) that stand for entities with an `Actor`, each pulled to NASA's neutral
+//! body posture by a `ragdoll::Tension`, drawn by the pose their bodies have. One component and not several, since a world can't be borrowed twice at once: the physics and the ragdolls it steps are one thing to step.
+//!
+//! ```
+//! let mut sim = Simulation::new()
+//! sim.add_level(&points, &corners)
+//! sim.add_doll(entity, &skeleton, Transform::at(vec3(0.0, 0.03, 0.0)))
+//! // each frame:
+//! sim.step(dt)
+//! for shown in &sim.poses() { /* actor.character.show_pose(gpu, &shown.pose) */ }
+//! ```
+//!
+//! Gravity and the tension are fields the Properties panel shows: gravity off is zero g, in which a ragdoll with a tension drifts to its rest, and with none it floats as it was.
+
+/// A ragdoll in a simulation: the entity it is the pose of, its bodies in the physics, and the tension that pulls its joints.
+pub struct Doll {
+    pub entity: ecs::Entity,
+    pub id: physics::RagdollId,
+    pub tension: ragdoll::Tension,
+}
+
+/// What a doll's bodies make of a pose: the entity, and the pose of its skeleton, and where its root is.
+pub struct Shown {
+    pub entity: ecs::Entity,
+    pub pose: anim::Pose,
+    pub centre: Vec3,
+}
+
+/// The ragdoll `desc` made in `pose`, if there is a transform for each bone.
+fn doll_made<W: physics::World>(world: &mut W, desc: &physics::RagdollDesc, pose: &[Transform]) -> physics::RagdollId? {
+    if pose.len != desc.bones.len { return none }
+    world.add_ragdoll(desc, pose)
+}
+
+/// How hard the earth pulls, in metres a second each second.
+@const EARTH: f32 = 9.81
+
+/// How much of the tension of the joints is used to start with: enough to hold a posture, not to stand against gravity.
+@const WEIGHT: f32 = 1.0
+
+pub struct Simulation {
+    pub world: jolt::World,
+    pub dolls: List<Doll>,
+    /// Whether the world pulls things down: off is zero g.
+    pub gravity: bool,
+    /// How much of the tension of every joint is used, 0 to 1: 0 is limp.
+    pub weight: f32,
+    /// What the world's gravity is set to, for knowing when `gravity` changed.
+    applied: bool,
+}
+
+impl Simulation {
+    /// A world with nothing in it, with gravity.
+    pub fn new() -> Simulation {
+        let mut world = jolt::World::new()
+        physics::World::set_gravity(&mut world, vec3(0.0, -EARTH, 0.0))
+        Simulation { world, dolls: List::empty(), gravity: true, weight: WEIGHT, applied: true }
+    }
+
+    /// The level, solid: its triangles in the world (`Gltf::triangles`), which don't move.
+    pub fn add_level(&mut self, points: &List<Vec3>, corners: &List<u32>) {
+        self.world.add_static_mesh(points.as_slice(), corners.as_slice())
+    }
+
+    /// A ragdoll for `entity`, made from `skeleton` (standing in its bind pose, RiggedFigure's names) with its root moved to `at`, pulled to the neutral body posture. False if it couldn't be made.
+    pub fn add_doll(&mut self, entity: ecs::Entity, skeleton: &anim::Skeleton, at: Transform) -> bool {
+        let bind = skeleton.bind_pose().places(skeleton)
+        let joints = ragdoll::Joints::figure()
+        let axes = ragdoll::BodyAxes::y_up_facing_z()
+        let desc = ragdoll::body_of(skeleton, &bind, &joints, 25.0, axes.forward)
+        let mut placed: List<Transform> = List::with_capacity(bind.len)
+        for p in &bind { placed.push(at * p) }
+        let made = doll_made(&mut self.world, &desc, placed.as_slice()) else return false
+        let id = made
+        let mut limits: List<anim::Limits> = List::empty()
+        ragdoll::Posture::msis().fit_by_directions(skeleton, &bind, &joints, &axes, &ragdoll::Posture::tolerance().scaled(0.2), 0.35, &mut limits)
+        let mut tension = ragdoll::Tension::new(skeleton.copy(), limits)
+        tension.weight = self.weight
+        self.dolls.push(Doll { entity, id, tension })
+        true
+    }
+
+    /// Whether `entity` is a doll's: what its own `Actor` shouldn't also be moved by.
+    pub fn has(&self, entity: ecs::Entity) -> bool {
+        for d in &self.dolls { if d.entity == entity { return true } }
+        false
+    }
+
+    /// The world `dt` seconds on: gravity as it is set, each doll pulled by its joints' tension, then the step.
+    pub fn step(&mut self, dt: f32) {
+        if self.gravity != self.applied {
+            self.applied = self.gravity
+            physics::World::set_gravity(&mut self.world, vec3(0.0, if self.gravity { -EARTH } else { 0.0 }, 0.0))
+            for d in &self.dolls { physics::World::wake(&mut self.world, d.id) }
+        }
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            d.tension.weight = self.weight
+            d.tension.relax(&mut self.world, d.id)
+        }
+        physics::World::step(&mut self.world, dt)
+    }
+
+    /// What each doll's bodies make of its skeleton's pose now: each joint's rotation from its parent's, as the bodies have them, its place from its parent as it was built, and the root where its body is.
+    pub fn poses(&self) -> List<Shown> {
+        let mut out: List<Shown> = List::empty()
+        for d in &self.dolls {
+            let skeleton = &d.tension.skeleton
+            let count = skeleton.count
+            let mut read: List<Transform> = List::with_capacity(count)
+            for _ in 0..count { read.push(Transform::identity()) }
+            physics::World::read_pose(&self.world, d.id, read.as_slice_mut())
+            let mut locals: List<Transform> = List::with_capacity(count)
+            for i in 0..count {
+                let here = read.get(i) else break
+                let parent = skeleton.parents.get(i) else break
+                let bind = skeleton.bind.get(i) else break
+                if *parent < 0 {
+                    locals.push(skeleton.origin.inverse * *here)
+                } else {
+                    let above = read.get(*parent as usize) else break
+                    locals.push(Transform::scaled(bind.position, (above.rotation.inverse * here.rotation).normalized, bind.scale))
+                }
+            }
+            let root = read.get(0) else continue
+            out.push(Shown { entity: d.entity, pose: anim::Pose { locals }, centre: root.position })
+        }
+        out
+    }
+}
+
+impl ecs::Inspect for Simulation {
+    fn icon() -> string = string::from("zap");
+
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        let plain = ecs::Look::plain()
+        let on = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("G toggles it: off is zero gravity, where a ragdoll drifts to the neutral body posture"), none).named(none, ecs::Group::of("World"))
+        v.boolean("gravity", &mut self.gravity, &on)
+        let pull = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of its joints' tension a ragdoll uses: 0 is limp"), none).named(none, ecs::Group::of("Joints"))
+        v.float("tension", &mut self.weight, &pull)
+        v.label("ragdolls", "{self.dolls.len}", &plain)
+    }
+}

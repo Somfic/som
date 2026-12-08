@@ -459,3 +459,10 @@ fn a_figure_fitted_by_directions_is_pulled_to_the_posture_from_straight() {
     let root = plan.strengths.get(0) else @fail("no strength")
     assert(near(*root, 0.0), "the root isn't")
 }
+
+@test
+fn a_tolerance_scaled_is_each_joint_that_much_of_it() {
+    let t = Posture::tolerance()
+    let tight = t.scaled(0.2)
+    assert(near(tight.knee_flexion, t.knee_flexion * 0.2) && near(tight.hip_flexion, t.hip_flexion * 0.2) && near(tight.shoulder_rotation, t.shoulder_rotation * 0.2), "a fifth")
+}
