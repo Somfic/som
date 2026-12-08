@@ -10,9 +10,9 @@ use tria
 //
 // The air is `tria`'s `Atmosphere`: its card on the F1 screen has the sky, the time of day, the haze, the light shafts and the clouds, and `SOM_HOUR=16`, `SOM_HAZE=50`,
 // `SOM_SHAFTS=250` and `SOM_BREAKUP=100` set them to start with: a low sun has long shadows. `SOM_SHOT=level.png` saves the picture after `SOM_FRAMES` frames (60 if it isn't said) and quits, with the debug screen hidden unless `SOM_UI=1`.
-// RiggedFigure is a ragdoll: it falls onto the level (the level's triangles are solid in a Jolt world) and its joints are pulled to NASA's neutral body posture. The left mouse takes hold of a bone of it and pulls
-// it about; G puts gravity on and off (in zero g it drifts to the posture), and the Physics entity in the Scene panel has the same, with how strong the joints' tension is.
-// `SOM_SELECT=CesiumMan` picks that entity in the Scene panel (F1) at the start. `SOM_VIEW=side` looks along the lanes, from the end, at the ramps and stairs in profile; `SOM_VIEW=tunnel` from inside the ceiling's tunnel;
+// The man is a ragdoll: it falls onto the level (the level's triangles are solid in a Jolt world) and its joints are pulled to NASA's neutral body posture. The left mouse picks up a bone of it
+// and carries it about; G puts gravity on and off (in zero g it drifts to the posture), and the Physics entity in the Scene panel has the same, with how strong the joints' tension is.
+// `SOM_SELECT=Man` picks that entity in the Scene panel (F1) at the start. `SOM_VIEW=side` looks along the lanes, from the end, at the ramps and stairs in profile; `SOM_VIEW=tunnel` from inside the ceiling's tunnel;
 // `SOM_VIEW=close` at the ramps and stairs from the floor in front of them, where their materials show; `SOM_VIEW=high` over the floor, from sixty
 // metres up.
 
@@ -25,9 +25,9 @@ use tria
 /// Which way the figure faces: turned this far about the way up from the way he is modelled, which is along +x.
 @const FACING: f32 = 3.1415927
 
-/// The figures to put in the level, as far as they're downloaded: what each is called, its file beside this one, where it stands, and whether it plays its animation (false) or is a ragdoll (true), which falls and
-/// is pulled to NASA's neutral body posture, and can be pushed about.
-@const FIGURES: [(string, string, Vec3, bool); 3] = [("CesiumMan", "CesiumMan.glb", vec3(-6.0, 0.0, 0.0), false), ("BrainStem", "BrainStem.glb", vec3(-6.0, 0.0, -3.0), false), ("RiggedFigure", "RiggedFigure.glb", vec3(-4.5, 1.0, 0.8), true)]
+/// The figures to put in the level, as far as they're downloaded: what each is called, its file beside this one, where it stands, and how many kilograms it weighs if it is a ragdoll, which falls and
+/// is pulled to NASA's neutral body posture, and can be picked up; or 0 if it plays its animation. Grab3D's base mesh of a man, 1.79 metres, 80 kilograms, dropped from a little way up.
+@const FIGURES: [(string, string, Vec3, f32); 1] = [("Man", "ManBaseRigged.glb", vec3(-4.5, 0.4, 0.8), 80.0)]
 
 /// A file beside this one, when run from the repository or from here, if it is there.
 fn beside(name: string) -> string? {
@@ -91,7 +91,7 @@ fn main() {
     let people = world.spawn()
     world.add(people, ecs::Name::of("Characters"))
     for figure in FIGURES {
-        let (name, file, at, ragdoll) = figure
+        let (name, file, at, kilos) = figure
         let path = beside(file) else {
             println("no {file}: run example/level/download.sh to put {name} in the level")
             continue
@@ -101,10 +101,11 @@ fn main() {
         let person = world.spawn()
         world.add(person, ecs::Name::of(name))
         world.add(person, Transform::new(at, Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), FACING)))
-        if ragdoll {
+        if kilos > 0.0 {
             // Made from the skeleton, standing where it is put, and let go.
-            let made_ragdoll = Ragdoll::new()
-            if !sim.add_doll(person, &made.rig.skeleton, Transform::at(at), &bone_points_of(path), &made_ragdoll.build()) { println("couldn't make a ragdoll of {name}") }
+            let mut made_ragdoll = Ragdoll::new()
+            made_ragdoll.kilos = kilos
+            if !sim.add_doll(person, &made.rig.skeleton, Transform::at(at), &bone_points_of(path), &made_ragdoll.build(), &ragdoll::Joints::base_mesh()) { println("couldn't make a ragdoll of {name}") }
             world.add(person, made_ragdoll)
         }
         world.add(person, Actor { character: made })
@@ -142,7 +143,7 @@ fn main() {
     let mut dev = Dev::new(&gpu)
     dev.with_scene()
     dev.read_env()
-    // `SOM_SELECT=CesiumMan` starts with that entity picked in the Scene panel, for a picture of its components.
+    // `SOM_SELECT=Man` starts with that entity picked in the Scene panel, for a picture of its components.
     let select: string? = io::get_env("SOM_SELECT")
     if select {
         for e in world.with<ecs::Name>() {

@@ -11,6 +11,20 @@ struct Allowed {
 
 /// The names a skeleton gives its joints that matter to how a ragdoll hangs: for a rig that has names `Joints::humanoid()` doesn't, as RiggedFigure's.
 impl Joints {
+    /// The base meshes of Grab3D (a man and a woman, CC0): Mixamo's names, `Hips`, `LeftUpLeg`, `LeftLeg`, `LeftFoot` and the like, with a lowercase `neck`, and its upper spine `Spine` the waist.
+    pub fn base_mesh() -> Joints {
+        let mut j = Joints::humanoid()
+        j.neck = string::from("neck")
+        j
+    }
+
+    /// Another the same as this: for what keeps its own, as a doll does.
+    pub fn copy(&self) -> Joints = Joints {
+        left_hip: Share::share(&self.left_hip), right_hip: Share::share(&self.right_hip), left_knee: Share::share(&self.left_knee), right_knee: Share::share(&self.right_knee),
+        left_ankle: Share::share(&self.left_ankle), right_ankle: Share::share(&self.right_ankle), waist: Share::share(&self.waist), neck: Share::share(&self.neck),
+        left_shoulder: Share::share(&self.left_shoulder), right_shoulder: Share::share(&self.right_shoulder), left_elbow: Share::share(&self.left_elbow), right_elbow: Share::share(&self.right_elbow),
+    };
+
     /// RiggedFigure's, the Khronos sample humanoid: a torso of three joints, a neck of two, an arm and a leg each of three (and a foot).
     pub fn figure() -> Joints = Joints {
         left_hip: string::from("leg_joint_L_1"), right_hip: string::from("leg_joint_R_1"), left_knee: string::from("leg_joint_L_2"), right_knee: string::from("leg_joint_R_2"),
@@ -164,7 +178,7 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
         let end = ends.get(i) else break
         let across = *end - place.position
         let direction = if across.length > 0.00001 { across.normalized } else { vec3(0.0, 1.0, 0.0) }
-        let fit = capsule_over(points.get(i), place.position, direction, *length)
+        let fit = if is_helper(points, i) { speck(*length) } else { capsule_over(points.get(i), place.position, direction, *length) }
         let v = capsule_volume(fit.radius, fit.half)
         volumes.push(v)
     }
@@ -187,7 +201,13 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
             let before = anchors.get(j) else break
             if *before == *anchor { first = false }
         }
-        if first { present += kind.fraction(build.woman) }
+        // A part with nothing but helpers has no weight to share.
+        let mut real = false
+        for j in 0..count {
+            let other = anchors.get(j) else break
+            if *other == *anchor && !is_helper(points, j) { real = true }
+        }
+        if first && real { present += kind.fraction(build.woman) }
     }
     for i in 0..count {
         let anchor = anchors.get(i) else break
@@ -198,14 +218,16 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
         for j in 0..count {
             let other = anchors.get(j) else break
             let size = volumes.get(j) else break
-            if *other == *anchor {
+            if *other == *anchor && !is_helper(points, j) {
                 together += *size
                 bones_in_part += 1.0
             }
         }
-        // A part's weight goes to its bones half by how big each is and half the same to each: a thin neck is not a bone with no weight to hold a head by.
-        let own = 0.5 * *share / together.max(0.000001) + 0.5 / bones_in_part.max(1.0)
-        masses.push(build.kilos * kind.fraction(build.woman) / present.max(0.000001) * own)
+        // A part's weight goes to its bones half by how big each is and half the same to each: a thin neck is not a bone with no weight to hold a head by. A bone that holds no vertex has none of it,
+        // but a body must weigh something: 10 grams.
+        let mut own = 0.5 * *share / together.max(0.000001) + 0.5 / bones_in_part.max(1.0)
+        if is_helper(points, i) { own = 0.0 }
+        masses.push((build.kilos * kind.fraction(build.woman) / present.max(0.000001) * own).max(0.01))
     }
     let mut bones: List<physics::BoneDesc> = List::with_capacity(count)
     for i in 0..count {
@@ -220,7 +242,7 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
         let mass = masses.get(i) else break
         let local = place.rotation.inverse.rotate(direction)
         // Where it is, along the bone and round it: fitted to the points it holds, or the shape a bone usually has.
-        let fit = capsule_over(points.get(i), place.position, direction, *length)
+        let fit = if is_helper(points, i) { speck(*length) } else { capsule_over(points.get(i), place.position, direction, *length) }
         let radius = fit.radius
         let half = fit.half
         let offset = Transform::new(local * fit.middle, ik::turn_between(vec3(0.0, 1.0, 0.0), local))
@@ -249,6 +271,17 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
     }
     physics::RagdollDesc { bones }
 }
+
+/// Whether bone `i` is one that no vertex is moved by, when `points` says which each bone holds: a helper a rig has to aim or to mark something with (the top of a head, where a face is), not part of the body. Nothing is known
+/// of a bone when `points` has none for it.
+fn is_helper(points: &List<List<Vec3>>, i: usize) -> bool {
+    if points.len == 0 { return false }
+    let held = points.get(i) else return false
+    held.len < FEWEST
+}
+
+/// The capsule of a helper bone: a speck at its middle.
+fn speck(length: f32) -> Fit = Fit { radius: 0.01, half: 0.005, middle: length * 0.5 };
 
 /// A capsule fitted to some points: how wide, how long its straight part is, and where its middle is along the bone from the joint.
 struct Fit {

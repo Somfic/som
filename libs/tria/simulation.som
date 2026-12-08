@@ -27,6 +27,8 @@ pub struct Doll {
     /// Where it was put, which it is put back at when it is made again, and the points of the model each of its bones holds, which its bodies are fitted to.
     pub start: Transform,
     pub points: List<List<Vec3>>,
+    /// What the skeleton calls the joints that matter to a body (`Joints`).
+    pub joints: ragdoll::Joints,
 }
 
 /// A bone of a ragdoll held by the mouse: which, how far along the ray it was taken, and where it is carried to.
@@ -133,25 +135,24 @@ impl Simulation {
         self.world.add_static_mesh(points.as_slice(), corners.as_slice())
     }
 
-    /// A ragdoll for `entity`, made from `skeleton` (standing in its bind pose, RiggedFigure's names) with its root moved to `at`, pulled to the neutral body posture. `points` are the points of the model
+    /// A ragdoll for `entity`, made from `skeleton` (standing in its bind pose, its joints called what `joints` says) with its root moved to `at`, pulled to the neutral body posture. `points` are the points of the model
     /// each bone holds (`bone_points_of`), which its capsule is fitted to; none, and a bone has the shape one usually has. False if it couldn't be made.
-    pub fn add_doll(&mut self, entity: ecs::Entity, skeleton: &anim::Skeleton, at: Transform, points: &List<List<Vec3>>, build: &ragdoll::Build) -> bool {
+    pub fn add_doll(&mut self, entity: ecs::Entity, skeleton: &anim::Skeleton, at: Transform, points: &List<List<Vec3>>, build: &ragdoll::Build, joints: &ragdoll::Joints) -> bool {
         let bind = skeleton.bind_pose().places(skeleton)
-        let joints = @ragdoll::Joints::figure()
         let axes = ragdoll::BodyAxes::y_up_facing_z()
-        let desc = ragdoll::body_fitted(skeleton, &bind, &joints, build, axes.forward, points)
+        let desc = ragdoll::body_fitted(skeleton, &bind, joints, build, axes.forward, points)
         let mut placed: List<Transform> = List::with_capacity(bind.len)
         for p in &bind { placed.push(at * p) }
         let made = doll_made(&mut self.world, &desc, placed.as_slice()) else return false
         let id = made
         let mut limits: List<anim::Limits> = List::empty()
-        ragdoll::Posture::msis().fit_by_directions(skeleton, &bind, &joints, &axes, &ragdoll::Posture::tolerance().scaled(TOLERANCE), 0.35, &mut limits)
+        ragdoll::Posture::msis().fit_by_directions(skeleton, &bind, joints, &axes, &ragdoll::Posture::tolerance().scaled(TOLERANCE), 0.35, &mut limits)
         let mut tension = ragdoll::Tension::new(skeleton.copy(), limits)
         tension.weight = self.weight
-        tension.set_capacities(ragdoll::capacities(&desc, skeleton, &bind, &joints, build.kilos))
+        tension.set_capacities(ragdoll::capacities(&desc, skeleton, &bind, joints, build.kilos))
         let mut masses: List<f32> = List::with_capacity(desc.bones.len)
         for b in &desc.bones { masses.push(b.mass) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: ragdoll::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points) })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: ragdoll::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), joints: joints.copy() })
         true
     }
 
@@ -186,8 +187,7 @@ impl Simulation {
                 // Another body: its bodies are made again, put back where it began, and what was held of it is let go of.
                 let skeleton = d.tension.skeleton.copy()
                 let bind = skeleton.bind_pose().places(&skeleton)
-                let joints = @ragdoll::Joints::figure()
-                let desc = ragdoll::body_fitted(&skeleton, &bind, &joints, build, ragdoll::BodyAxes::y_up_facing_z().forward, &d.points)
+                let desc = ragdoll::body_fitted(&skeleton, &bind, &d.joints, build, ragdoll::BodyAxes::y_up_facing_z().forward, &d.points)
                 let mut placed: List<Transform> = List::with_capacity(bind.len)
                 for p in &bind { placed.push(d.start * p) }
                 physics::World::remove_ragdoll(&mut self.world, d.id)
@@ -197,7 +197,7 @@ impl Simulation {
                 let mut masses: List<f32> = List::with_capacity(desc.bones.len)
                 for b in &desc.bones { masses.push(b.mass) }
                 d.masses = masses
-                d.tension.set_capacities(ragdoll::capacities(&desc, &skeleton, &bind, &joints, build.kilos))
+                d.tension.set_capacities(ragdoll::capacities(&desc, &skeleton, &bind, &d.joints, build.kilos))
                 d.build = ragdoll::Build { kilos: build.kilos, woman: build.woman }
             }
             d.weight = tension.clamp(0.0, 1.0)
@@ -206,8 +206,7 @@ impl Simulation {
                 let skeleton = d.tension.skeleton.copy()
                 let bind = skeleton.bind_pose().places(&skeleton)
                 let mut limits: List<anim::Limits> = List::empty()
-                let joints = @ragdoll::Joints::figure()
-                ragdoll::Posture::msis().fit_by_directions(&skeleton, &bind, &joints, &ragdoll::BodyAxes::y_up_facing_z(), &ragdoll::Posture::tolerance().scaled(d.tolerance), 0.35, &mut limits)
+                ragdoll::Posture::msis().fit_by_directions(&skeleton, &bind, &d.joints, &ragdoll::BodyAxes::y_up_facing_z(), &ragdoll::Posture::tolerance().scaled(d.tolerance), 0.35, &mut limits)
                 d.tension.set_limits(limits)
             }
         }
@@ -294,7 +293,9 @@ impl Simulation {
                 let parent = skeleton.parents.get(i) else break
                 let bind = skeleton.bind.get(i) else break
                 if *parent < 0 {
-                    locals.push(skeleton.origin.inverse * *here)
+                    // Where the root is in the skeleton's own space, which a file may give in other units than the world's (centimetres, with a scale in the origin). Its own scale is the bone's: the origin's isn't passed down to the joints below.
+                    let at = skeleton.origin.inverse.point(here.position)
+                    locals.push(Transform::scaled(at, (skeleton.origin.rotation.inverse * here.rotation).normalized, bind.scale))
                 } else {
                     let above = read.get(*parent as usize) else break
                     locals.push(Transform::scaled(bind.position, (above.rotation.inverse * here.rotation).normalized, bind.scale))

@@ -343,12 +343,14 @@ impl Gltf {
 }
 
 impl Gltf {
-    /// The points of the skin's meshes (every primitive of the nodes that use skin 0), in the skeleton's model space as it was built, shared out among the joints that hold them: for joint `j` of `rig`'s skeleton, each vertex
+    /// The points of the skin's meshes (every primitive of the nodes that use skin 0), where skinning puts them in the bind pose (the file's world, as `Pose::palette` has it), shared out among the joints that hold them: for joint `j` of `rig`'s skeleton, each vertex
     /// that holds `j` by at least `least` of its weight (0 to 1: 0.5 is the vertices it holds more than all the others together; 0.3 takes in those it shares). A vertex can be in several. What shows which part of the body each
     /// bone is: a ragdoll's bodies are fitted to it.
     /// Fails for a primitive without its joints and weights.
     pub fn bone_points(&self, rig: &Rig, least: f32) -> List<List<Vec3>>! {
         let count = rig.skeleton.count
+        // Where skinning puts a vertex in the bind pose, which is in the file's world whatever units the mesh and the joints are in: through the joints that hold it, by their weights.
+        let palette = rig.skeleton.bind_pose().palette(&rig.skeleton)
         let mut by: List<List<Vec3>> = List::with_capacity(count)
         for _ in 0..count { by.push(List::empty()) }
         for node in &self.nodes {
@@ -367,8 +369,12 @@ impl Gltf {
                     let w = weights.get(i) else continue
                     let held = rig.remap(*j)
                     let total = (w.x + w.y + w.z + w.w).max(0.00001)
-                    let place = rig.skeleton.origin.point(*p)
                     let shares = [w.x, w.y, w.z, w.w]
+                    let mut place = vec3(0.0, 0.0, 0.0)
+                    for k in 0..4 {
+                        let skin = palette.get(held[k] as usize) else continue
+                        place += (*skin * vec4(*p, 1.0)).xyz * (shares[k] / total)
+                    }
                     for k in 0..4 {
                         if shares[k] / total >= least {
                             let list = by.get_mut(held[k] as usize) else continue
