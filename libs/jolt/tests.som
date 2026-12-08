@@ -261,3 +261,24 @@ fn nothing_falls_in_zero_gravity() {
     for _ in 0..60 { world.step(1.0 / 60.0) }
     assert(near(world.transform_of(id).position.y, 5.0), "it stayed: {world.transform_of(id).position.y}")
 }
+
+@test
+fn a_ragdoll_that_has_settled_and_gone_to_sleep_is_woken_to_float_in_zero_gravity() {
+    let mut world = floor_world()
+    let id = made_leg(&mut world, 1.0) else return
+    // Left to fall onto the floor and settle until Jolt puts it to sleep.
+    for _ in 0..600 { world.step(1.0 / 60.0) }
+    let mut before = leg_pose(0.0)
+    physics::World::read_pose(&world, id, before.as_slice_mut())
+    let on_floor = before.get(0) else return
+    let rest = on_floor.position.y
+    world.set_gravity(vec3(0.0, 0.0, 0.0))
+    world.wake(id)
+    // Nudged: drive it a little so it has something to do in no gravity.
+    driven(&mut world, id, leg_pose(1.0).as_slice(), 0.5)
+    for _ in 0..120 { world.step(1.0 / 60.0) }
+    let mut after = leg_pose(0.0)
+    physics::World::read_pose(&world, id, after.as_slice_mut())
+    let pelvis = after.get(0) else return
+    assert(pelvis.position.y > rest - 0.001, "it didn't fall further: {rest} then {pelvis.position.y}")
+}

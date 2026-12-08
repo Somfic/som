@@ -406,6 +406,11 @@ impl physics::World for World {
         physics::RagdollId { index: (self.ragdolls.len - 1) as u32 }
     }
 
+    fn wake(&mut self, id: physics::RagdollId) {
+        let ragdoll = self.ragdolls.get(id.index as usize) else return
+        jph_ragdoll_activate(ragdoll.handle, true)
+    }
+
     fn set_gravity(&mut self, gravity: Vec3) {
         let g = vec(gravity)
         jph_physics_system_set_gravity(self.system, &g)

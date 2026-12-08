@@ -157,7 +157,7 @@ pub struct RagdollDesc {
 /// then drives to a pose.
 pub trait World {
     /// Which way the world pulls everything, and how hard, in metres a second each second: `(0, -9.81, 0)` by default, nothing in zero gravity.
-    /// A body a backend has put to sleep stays asleep when this changes: set it before there is anything, or while what it is for is moving.
+    /// A body a backend has put to sleep stays asleep when this changes (`wake` a ragdoll): set it before there is anything, or while what it is for is moving.
     pub fn set_gravity(&mut self, gravity: Vec3);
 
     /// The world `dt` seconds on, which is more than 0. A backend may take it in smaller steps; the program keeps `dt`
@@ -180,6 +180,9 @@ pub trait World {
     /// joints go.
     @require pose.len == strength.len, "a strength for each bone's transform"
     pub fn drive(&mut self, id: RagdollId, pose: &[Transform], strength: &[f32]);
+
+    /// Wakes the ragdoll if the backend has put it to sleep (it does, when nothing moves it for a while): for when the world it is in changes, its gravity or what it rests on.
+    pub fn wake(&mut self, id: RagdollId);
 
     /// Where each bone is now, written to `into`, a transform for each.
     pub fn read_pose(&self, id: RagdollId, into: &mut [Transform]);

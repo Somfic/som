@@ -38,6 +38,8 @@ impl World for FakeWorld {
         self.gravity = gravity
     }
 
+    fn wake(&mut self, id: RagdollId) {}
+
     fn step(&mut self, dt: f32) {
         self.steps += 1
         self.time += dt
