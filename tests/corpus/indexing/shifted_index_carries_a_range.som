@@ -1,0 +1,10 @@
+// expect: exit 27
+
+/// `h >> 28` of a `u32` is at most 15, and `1 << k` under `k < 32` at least 1, so neither needs
+/// a guard.
+fn nibble(t: &[i32; 16], h: u32) -> i32 = t[h >> 28];
+fn per(x: u32, k: u32) -> u32 = if k < 32 { x / (1 << k) } else { 0 };
+fn main() -> i32 {
+    let t = [15; 16];
+    nibble(&t, 0xF0000000) + per(100, 3) as i32
+}

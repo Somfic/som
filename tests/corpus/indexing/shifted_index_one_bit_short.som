@@ -1,0 +1,5 @@
+// expect: error MaybeOutOfBounds
+
+/// `h >> 27` of a `u32` can be 31.
+fn nibble(t: &[i32; 16], h: u32) -> i32 = t[h >> 27];
+fn main() -> i32 = nibble(&[0; 16], 0);

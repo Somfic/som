@@ -125,7 +125,7 @@ Rust users hit these first; give them the same treatment as `const` → `@const`
 - [x] Bounds proof can't see that a string literal's length is known (`let s = "abc"; s[1]`).
   Fixed (2026-12-06).
 - [x] No `|=`, `&=`, `^=`, `<<=`, `>>=`: `trail |= bit` is "expected an expression" at the `=`. Add them, or at least say `trail = trail | bit`. Done (2026-12-07): `|=`, `&=`, `^=`, `<<=` and `>>=` are two tokens side by side, as `<<` is (`bitwise_assignment`). Test: `bitwise/assign_in_place`.
-- [ ] Prover: `1 << k` isn't known to be at least 1 (for `k` below the width), so dividing by it asks for an `if … != 0` guard. Shifts of a nonzero constant should carry their range.
+- [x] Prover: `1 << k` isn't known to be at least 1 (for `k` below the width), so dividing by it asks for an `if … != 0` guard. Shifts of a nonzero constant should carry their range. Fixed (2026-12-08): a shift carries a range.
 - [ ] Explicit generic arguments must all be given: `size<16>(x, f)` for `fn size<N: usize, T, F>` fails with "`16` is a value, not a type" before "takes 3 type arguments, but 1 was given". Allow giving the leading ones and inferring the rest, or at least say that first.
 - [ ] `first += mesh.triangles` (a `u32` plus a `usize`) suggests `(first += mesh.triangles) as u32`, a cast of the assignment: it should suggest `first += mesh.triangles as u32`.
 
@@ -1096,7 +1096,7 @@ False errors (safe, but rejected):
   Fixed (2026-12-08, with the three above): what an index worked out of others is at most and least (`bounds.rs`), for an
   index, an argument and a `let`; `hi = mid` keeps what `mid` was known to be below; and after two branches, what either
   wrote out that the other knows too is kept.
-- [ ] `t[h >> 28]` of a `u32` `h` into `[i32; 16]`: a right shift carries no range (`h & 15` does).
+- [x] `t[h >> 28]` of a `u32` `h` into `[i32; 16]`: a right shift carries no range (`h & 15` does). Fixed (2026-12-08).
 - [ ] `push` a constant number of times in a `for i in 0..2` doesn't give a known length.
 - [ ] A `match` whose arms are each a constant below 3 doesn't prove `@contract result < 3` (as an `if` it does).
 - [ ] `(h % size as u64) as usize < size`: a widening cast of the divisor, then the result cast back, loses the bound.

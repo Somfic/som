@@ -544,6 +544,7 @@ impl Prover<'_> {
                         | BinOp::Divide
                         | BinOp::Modulo
                         | BinOp::BitAnd
+                        | BinOp::ShiftRight
                 ) =>
             {
                 // `index + n` of a `u12`: whatever the parts are, never past what a `u12` holds.
@@ -551,6 +552,19 @@ impl Prover<'_> {
                     return self.int_limits(expr);
                 };
                 arithmetic_range(op, a, b).unwrap_or(self.int_limits(expr)?)
+            }
+            // `1 << k` of a `u32` under `k < 32`: the bits moved up, while none goes past the top
+            // and the shift is below the width; past it, C's `0`.
+            Expr::Binary {
+                op: BinOp::ShiftLeft,
+                lhs,
+                rhs,
+            } => {
+                let limits = self.int_limits(expr)?;
+                let (Some(a), Some(n)) = (self.range_of(lhs), self.range_of(rhs)) else {
+                    return Some(limits);
+                };
+                shifted_left(a, n, limits).unwrap_or(limits)
             }
             // `if i >= 2 { 2 } else { 1 }`: from the least either branch can be to the most,
             // each from what's known where it runs.
@@ -776,6 +790,20 @@ pub(crate) fn arithmetic_range(op: BinOp, a: (i128, i128), b: (i128, i128)) -> O
         BinOp::BitAnd if a.0 >= 0 && b.0 >= 0 => Some((0, a.1.min(b.1))),
         BinOp::BitAnd if a.0 >= 0 => Some((0, a.1)),
         BinOp::BitAnd if b.0 >= 0 => Some((0, b.1)),
+        // `h >> 28`: of something not below 0, from 0 to the most moved down the least; by the
+        // width or more, or by less than 0, it's 0.
+        BinOp::ShiftRight if a.0 >= 0 => Some((0, a.1 >> b.0.clamp(0, 127))),
         _ => None,
     }
+}
+
+/// What `a << n` can be, of a type holding `limits`: `None` where a bit can go past the top or
+/// the shift can be the width or more.
+fn shifted_left(a: (i128, i128), n: (i128, i128), limits: (i128, i128)) -> Option<(i128, i128)> {
+    let width = i128::BITS - (limits.1 - limits.0).leading_zeros();
+    if a.0 < 0 || n.0 < 0 || n.1 >= width as i128 {
+        return None;
+    }
+    let most = a.1.checked_shl(n.1 as u32).filter(|most| *most <= limits.1 && most >> n.1 == a.1)?;
+    Some((a.0 << n.0, most))
 }
