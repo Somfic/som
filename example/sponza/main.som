@@ -563,17 +563,7 @@ fn main() {
     let mut dev = Dev::new(&gpu)
     dev.own_inspector()
     let mut cards = Cards { scene: true, camera: false, view: true, paths: true }
-    // `SOM_INSPECT_STAGE=3 SOM_INSPECT=0` opens the output of the first pass of the fourth stage of the real-time pipeline: for a picture of it.
-    let inspect_stage_text: string? = io::get_env("SOM_INSPECT_STAGE")
-    let inspect_text: string? = io::get_env("SOM_INSPECT")
-    if inspect_stage_text && inspect_text {
-        let stage: usize? = usize::parse(inspect_stage_text)
-        let pass: usize? = usize::parse(inspect_text)
-        if stage && pass {
-            dev.watched = pipeline::Place { stage, pass }
-            dev.output = true
-        }
-    }
+    dev.read_env()
     compact(&mut ui)
     let mut toggle_flight = false
     let mut flying_by_drag = false
@@ -967,8 +957,8 @@ fn main() {
                 status: "{scene.group}: {scene.name}",
             }
             asked = dev.begin(&mut ui, &facts)
-            // The Inspector is this program's: its scenes, camera and path tracer, with the renderer's own graphics card in it.
-            if cui_dock_panel_begin_ex(ui.ctx, "Inspector", &mut dev.inspector, &zeroed()) {
+            // The Settings panel is this program's: its scenes, camera and path tracer, with the renderer's own graphics card in it.
+            if cui_dock_panel_begin_ex(ui.ctx, "Settings", &mut dev.inspector, &zeroed()) {
                 scrolled(ui.ctx, "inspector scroll")
                 inspector_panel(ui.ctx, &mut dev, &mut cards, &mut air, &all, shown_scene, &mut frame, &mut controls, &mut rt_frame, shadow_image, &mut wants)
                 cui_scroll_end(ui.ctx)

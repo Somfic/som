@@ -1,5 +1,5 @@
-//! The F1 screen: the dock of panels a game is looked into with. A menu bar, the viewport the picture is drawn in, the settings of the real-time
-//! renderer, the pipeline and where the frame's time goes by stage and pass, the GPU's memory, and what a pass made, which can be looked at, zoomed and
+//! The F1 screen: the dock of panels a game is looked into with. A menu bar, the viewport the picture is drawn in, the Settings of the real-time
+//! renderer, the Performance panel (the pipeline and where the frame's time goes by stage and pass, the GPU's memory), a Scene tree and the Properties of its picked entity for a program with a world (`with_scene`), and what a pass made, a dialog, which can be looked at, zoomed and
 //! panned. It's CUI's, drawn over the window by `cui::Ui`.
 //!
 //! ```
@@ -22,9 +22,10 @@
 //! ```
 //!
 //! A program with panels of its own (what Sponza has: its scenes, its path tracer) puts them in the dock between `begin` and `end`, which `show` is
-//! the two of with nothing between: `dev.own_inspector()` says the program draws the Inspector panel, as `graphics_card` has the renderer's
+//! the two of with nothing between: `dev.own_inspector()` says the program draws the Settings panel, as `graphics_card` has the renderer's
 //! settings for it to put in.
 
+use som::io
 use som::mem
 
 /// What's said of the frame that the panels show, each frame.
@@ -62,18 +63,20 @@ pub fn hundredths(ms: f32) -> string {
 /// What a pass or a stage took, as the panel says it: its time, or that it did no work this frame (none), its shadow map still good.
 pub fn spent(ms: f32?) -> string = if ms { "{hundredths(ms)} ms" } else { string::from("cached") }
 
-/// How the dock is laid out at first, and by View, Reset layout: the viewport on the left, the
-/// inspector over the pipeline and the VRAM (two tabs) in the middle, and what a pass made on the right (`cui_dock_save`'s format).
-@const LAYOUT: cstr = "dock1 h0.56([*Viewport],h0.5(v0.45([*Inspector],[*Pipeline,VRAM]),[*Pass output]))"
+/// How the dock is laid out at first, and by View, Reset layout (`cui_dock_save`'s format): the viewport on the left, and on the right the program's Settings
+/// (the renderer's graphics, its own panels) over the Performance panel (the pipeline and the VRAM). What a pass made is a dialog over it all, not a panel.
+@const LAYOUT: cstr = "dock1 h0.64([*Viewport],v0.55([*Settings],[*Performance]))"
 
-/// The same with a Scene panel, for a program that has a world (`Dev::with_scene`): it's a tab of the Inspector's.
-@const LAYOUT_WITH_SCENE: cstr = "dock1 h0.56([*Viewport],h0.5(v0.72([*Scene,Inspector],[*Pipeline,VRAM]),[*Pass output]))"
+/// The same for a program that has a world (`Dev::with_scene`): the Scene tree on the left, the picked entity's Properties on the right over the Settings and the
+/// Performance as tabs.
+@const LAYOUT_WITH_SCENE: cstr = "dock1 h0.16([*Scene],h0.68([*Viewport],v0.58([*Properties],[*Settings,Performance])))"
 
 /// The dev UI's own state between frames: whether it shows at all (F1), which of its panels are
 /// open, which of the inspector's groups are, and the viewport's place in the layout.
 pub struct Dev {
     pub shown: bool,
     pub inspector: bool,
+    /// Whether the Performance panel is open (the pipeline and the VRAM in it).
     pub pipeline: bool,
     pub show_skipped: bool,
     /// Which stages of the pipeline's panel are folded open, by their number: a stage that isn't here yet is open.
@@ -81,9 +84,9 @@ pub struct Dev {
     /// The pass of the real-time pipeline whose outputs are looked at, none for none, whether the panel of them is open,
     /// and how that picture is zoomed and panned.
     pub watched: pipeline::Place?,
+    /// Whether the dialog showing what that pass made is open.
     pub output: bool,
     pub output_view: CuiImageView,
-    pub memory: bool,
     /// Whether the Graphics and the Atmosphere cards are open, and whether the program draws the Inspector panel itself.
     pub graphics_open: bool,
     pub atmosphere_open: bool,
@@ -108,13 +111,14 @@ pub struct Dev {
     /// nodes are folded shut, and which component cards are ("entity:component").
     pub scene_wanted: bool,
     pub scene: bool,
+    pub properties: bool,
     pub selected: ecs::Entity,
     closed_nodes: List<ecs::Entity>,
     folded: List<string>,
 }
 
 impl Dev {
-    pub fn new(gpu: &wgpu::Gpu) -> Dev = Dev { preset_line: preset_line(gpu), shown: true, inspector: true, pipeline: true, show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), memory: true, graphics_open: true, atmosphere_open: true, own_inspector: false, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: true, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0, scene_wanted: false, scene: true, selected: ecs::Entity::nobody(), closed_nodes: List::empty(), folded: List::empty() }
+    pub fn new(gpu: &wgpu::Gpu) -> Dev = Dev { preset_line: preset_line(gpu), shown: true, inspector: true, pipeline: true, show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), graphics_open: true, atmosphere_open: true, own_inspector: false, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: true, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0, scene_wanted: false, scene: true, properties: true, selected: ecs::Entity::nobody(), closed_nodes: List::empty(), folded: List::empty() }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
@@ -592,7 +596,7 @@ fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, rt: &m
 /// turned to colours, and the picture, which zooms and pans.
 fn output_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, viewer_image: usize) {
     let watched = dev.watched else {
-        cui_muted(ctx, "Press View on a pass in the Pipeline panel to look at what it made.".c_str)
+        cui_muted(ctx, "Press View on a pass in the Performance panel to look at what it made.".c_str)
         return
     }
     cui_label(ctx, "{viewer.pass}".c_str)
@@ -752,7 +756,21 @@ fn memory_section(ctx: CuiCtx, memory: &List<wgpu::Held>) {
 }
 
 impl Dev {
-    /// Says that the program draws the Inspector panel itself (between `begin` and `end`): `end` doesn't make one.
+    /// `SOM_INSPECT_STAGE=3 SOM_INSPECT=0` opens the output of the first pass of the fourth stage of the real-time pipeline: for a picture of it.
+    pub fn read_env(&mut self) {
+        let stage_text: string? = io::get_env("SOM_INSPECT_STAGE")
+        let pass_text: string? = io::get_env("SOM_INSPECT")
+        if stage_text && pass_text {
+            let stage: usize? = usize::parse(stage_text)
+            let pass: usize? = usize::parse(pass_text)
+            if stage && pass {
+                self.watched = pipeline::Place { stage, pass }
+                self.output = true
+            }
+        }
+    }
+
+    /// Says that the program draws the Settings panel itself (between `begin` and `end`): `end` doesn't make one.
     pub fn own_inspector(&mut self) {
         self.own_inspector = true
     }
@@ -795,24 +813,23 @@ impl Dev {
         if cui_menu_bar_menu_begin(ctx, "View", &menu) {
             let mut item: CuiMenuItemOpts = zeroed()
             item.checked = self.inspector
-            if cui_menu_item_ex(ctx, "Inspector", &item) { self.inspector = !self.inspector }
             if self.scene_wanted {
                 item.checked = self.scene
                 if cui_menu_item_ex(ctx, "Scene", &item) { self.scene = !self.scene }
+                item.checked = self.properties
+                if cui_menu_item_ex(ctx, "Properties", &item) { self.properties = !self.properties }
             }
+            item.checked = self.inspector
+            if cui_menu_item_ex(ctx, "Settings", &item) { self.inspector = !self.inspector }
             item.checked = self.pipeline
-            if cui_menu_item_ex(ctx, "Pipeline", &item) { self.pipeline = !self.pipeline }
-            item.checked = self.memory
-            if cui_menu_item_ex(ctx, "VRAM", &item) { self.memory = !self.memory }
-            item.checked = self.output
-            if cui_menu_item_ex(ctx, "Pass output", &item) { self.output = !self.output }
+            if cui_menu_item_ex(ctx, "Performance", &item) { self.pipeline = !self.pipeline }
             cui_menu_separator(ctx)
             let plain: CuiMenuItemOpts = zeroed()
             if cui_menu_item_ex(ctx, "Reset layout", &plain) {
                 self.inspector = true
                 self.pipeline = true
-                self.memory = true
                 self.scene = true
+                self.properties = true
                 cui_dock_load(ctx, "dock", if self.scene_wanted { LAYOUT_WITH_SCENE } else { LAYOUT })
             }
             cui_menu_separator(ctx)
@@ -876,8 +893,8 @@ impl Dev {
     /// and the status bar.
     pub fn end(&mut self, ui: &mut cui::Ui, rt: &mut realtime::Frame, air: &mut Atmosphere, viewer: &mut debug::Viewer, viewer_image: usize, shadow_image: usize, facts: &Facts, rows: &List<pipeline::StageRow>, memory: &List<wgpu::Held>) {
         let ctx = ui.ctx
-        if !self.own_inspector && cui_dock_panel_begin_ex(ctx, "Inspector", &mut self.inspector, &zeroed()) {
-            scrolled(ctx, "inspector scroll")
+        if !self.own_inspector && cui_dock_panel_begin_ex(ctx, "Settings", &mut self.inspector, &zeroed()) {
+            scrolled(ctx, "settings scroll")
             let mut stack: CuiBox = zeroed()
             stack.width = grow()
             stack.gap = 8.0
@@ -890,33 +907,35 @@ impl Dev {
             cui_dock_panel_end(ctx)
         }
 
-        if cui_dock_panel_begin_ex(ctx, "Pipeline", &mut self.pipeline, &zeroed()) {
-            scrolled(ctx, "pipeline scroll")
+        if cui_dock_panel_begin_ex(ctx, "Performance", &mut self.pipeline, &zeroed()) {
+            scrolled(ctx, "performance scroll")
             pipeline_panel(ctx, self, viewer, rt, facts, rows)
-            cui_scroll_end(ctx)
-            cui_dock_panel_end(ctx)
-        }
-
-        if cui_dock_panel_begin_ex(ctx, "VRAM", &mut self.memory, &zeroed()) {
-            scrolled(ctx, "memory scroll")
+            cui_muted(ctx, "VRAM".c_str)
             memory_section(ctx, memory)
             cui_scroll_end(ctx)
             cui_dock_panel_end(ctx)
         }
-
-        if cui_dock_panel_begin_ex(ctx, "Pass output", &mut self.output, &zeroed()) {
-            // Not scrolled: the picture takes what room there is.
-            let mut column: CuiBox = zeroed()
-            column.width = grow()
-            column.height = grow()
-            column.pad = 8.0
-            column.gap = 6.0
-            cui_box_begin(ctx, &column)
-            output_panel(ctx, self, viewer, viewer_image)
-            cui_box_end(ctx)
-            cui_dock_panel_end(ctx)
-        }
         cui_dockspace_end(ctx)
+
+        // What the pass picked in the Performance panel made: a dialog, moved and resized as a window is, closed by its x, Escape or a click outside.
+        if self.output && self.watched {
+            let mut look: CuiDialogOpts = zeroed()
+            look.width = 760.0
+            look.draggable = true
+            look.resizable = true
+            if cui_dialog_begin(ctx, "Pass output", &mut self.output, &look) {
+                let mut column: CuiBox = zeroed()
+                column.width = grow()
+                column.height = CuiSize { kind: CuiSizeKind::Fixed, value: 520.0 }
+                column.gap = 6.0
+                cui_box_begin(ctx, &column)
+                output_panel(ctx, self, viewer, viewer_image)
+                cui_box_end(ctx)
+                cui_dialog_end(ctx)
+            }
+            // Closed: the pass isn't looked at any more, which stops the pipeline making its picture.
+            if !self.output { self.watched = none }
+        }
 
         // The status bar: what's shown, and what the camera's doing and how to fly it.
         let mut foot: CuiBox = zeroed()
@@ -939,7 +958,7 @@ impl Dev {
 }
 
 /// The real-time renderer's graphics settings, as a game's menu has them: the preset, how much of the sky's light there is, and the sun's shadow map to look at. The
-/// techniques themselves are picked on the stages in the Pipeline panel. A card for the Inspector panel, among others in a column.
+/// techniques themselves are picked on the stages in the Performance panel. A card for the Settings panel, among others in a column.
 pub fn graphics_card(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
     let plain: CuiPropOpts = zeroed()
     if card_begin(ctx, "Graphics", "", &mut dev.graphics_open) {
@@ -951,7 +970,7 @@ pub fn graphics_card(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
         amount.step = 0.01
         if cui_prop_float_ex(ctx, "Ambient", &mut ambient, &amount) { rt.ambient = ambient.clamp(0.0, 1.0) }
         cui_prop_bool_ex(ctx, "Shadow map", &mut rt.inspect.show_shadow_map, &plain)
-        cui_muted(ctx, "The techniques are picked in the Pipeline panel: Options, on a pass.".c_str)
+        cui_muted(ctx, "The techniques are picked in the Performance panel: Options, on a pass.".c_str)
     }
     card_end(ctx)
 }

@@ -1,4 +1,4 @@
-//! The scene as the F1 screen shows it: a tree of the world's entities, and under it the components of the one picked, each in a card of its
+//! The scene as the F1 screen shows it: the Scene panel, a tree of the world's entities, and the Properties panel, the components of the one picked, each in a card of its
 //! own whose rows are what its `Inspect` says. The rows are drawn by `Rows`, an `ecs::Visitor` that makes a CUI row of each field and
 //! writes a change back to it, so a component needs nothing for being shown but its `Inspect`.
 
@@ -126,7 +126,6 @@ impl ecs::Visitor for Rows {
         if !self.drawn { return }
         let mut degrees = euler(*value)
         let mut opts: CuiPropOpts = zeroed()
-        opts.suffix = "deg"
         opts.step = 0.5
         if cui_prop_vec_ex(self.ctx, self.path_label(name).c_str, &mut degrees.x, 3, &opts) { *value = from_euler(degrees) }
     }
@@ -158,7 +157,7 @@ fn short_type(full: string) -> string {
 }
 
 impl Dev {
-    /// Gives the F1 screen a Scene panel, which `scene_panel` draws: the tree of a world's entities, and the picked one's components.
+    /// Gives the F1 screen a Scene panel and a Properties panel, which `scene_panel` draws: the tree of a world's entities, and the picked one's components.
     pub fn with_scene(&mut self) {
         self.scene_wanted = true
     }
@@ -201,30 +200,37 @@ impl Dev {
         cui_pop_id(ctx)
     }
 
-    /// The Scene panel of the F1 screen, if `with_scene` said there is one: the world's entities as a tree (what hangs from what), and under it
-    /// the picked entity's components, which can be changed there. Between `begin` and `end`, like a program's own panels.
+    /// The Scene and Properties panels of the F1 screen, if `with_scene` said there is a world: Scene is its entities as a tree (what hangs from what),
+    /// and Properties the components of the one picked there, which can be changed. Between `begin` and `end`, like a program's own panels.
     pub fn scene_panel(&mut self, ui: &mut cui::Ui, world: &mut ecs::World) {
         let ctx = ui.ctx
         if !self.scene_wanted { return }
         if !world.alive(self.selected) { self.selected = ecs::Entity::nobody() }
         if cui_dock_panel_begin_ex(ctx, "Scene", &mut self.scene, &zeroed()) {
             scrolled(ctx, "scene scroll")
+            let mut tree: CuiBox = zeroed()
+            tree.width = grow()
+            tree.pad = 6.0
+            cui_box_begin(ctx, &tree)
+            for root in &world.roots() { self.tree_below(ctx, world, root) }
+            cui_box_end(ctx)
+            cui_scroll_end(ctx)
+            cui_dock_panel_end(ctx)
+        }
+        if cui_dock_panel_begin_ex(ctx, "Properties", &mut self.properties, &zeroed()) {
+            scrolled(ctx, "properties scroll")
             let mut stack: CuiBox = zeroed()
             stack.width = grow()
             stack.gap = 8.0
             stack.pad = 6.0
             cui_box_begin(ctx, &stack)
-            let mut tree: CuiBox = zeroed()
-            tree.width = grow()
-            cui_box_begin(ctx, &tree)
-            for root in &world.roots() { self.tree_below(ctx, world, root) }
-            cui_box_end(ctx)
             if !self.selected.is_nobody {
-                cui_muted(ctx, "{self.name_of(world, self.selected)}: {world.components_of(self.selected).len} components".c_str)
+                cui_label(ctx, self.name_of(world, self.selected).c_str)
+                cui_muted(ctx, "entity {self.selected.index}, {world.components_of(self.selected).len} components".c_str)
                 let mut rows: any ecs::Visitor = Rows { ctx, folded: List::empty(), entity: self.selected.index, path: List::empty(), drawn: false }
                 self.show_components(&mut rows, world)
             } else {
-                cui_muted(ctx, "pick an entity to see its components".c_str)
+                cui_muted(ctx, "Pick an entity in the Scene panel to see its components.".c_str)
             }
             cui_box_end(ctx)
             cui_scroll_end(ctx)

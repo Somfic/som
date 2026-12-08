@@ -109,6 +109,7 @@ fn main() {
     let mut ui = cui::Ui::themed(&mut window, CuiThemeMode::Dark)
     let mut dev = Dev::new(&gpu)
     dev.with_scene()
+    dev.read_env()
     // `SOM_SELECT=CesiumMan` starts with that entity picked in the Scene panel, for a picture of its components.
     let select: string? = io::get_env("SOM_SELECT")
     if select {
