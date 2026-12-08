@@ -1,0 +1,15 @@
+// expect: exit 0
+
+/// A capacity made by `with_capacity(1)` and moved into a field, kept by the struct's `@contract`: each
+/// method's `at_mut(0)` needs no check.
+use som::mem;
+@contract .shared.capacity >= 1
+struct S { shared: mem::Alloc<i32> }
+impl S {
+    fn make() -> S {
+        let shared = mem::Alloc::with_capacity(1);
+        S { shared }
+    }
+    fn first(&mut self) -> &mut i32 = self.shared.at_mut(0);
+}
+fn main() -> i32 { let mut s = S::make(); *s.first() = 2; 0 }

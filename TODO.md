@@ -443,12 +443,14 @@ and what they do instead. Where a fix wasn't tried, it says so.
   "can't tell `1 < sums.len` holds here" for `sums` made by `gpu.atomics(2)` and kept in a
   struct. `libs/rndr/post` guards with `if 1 < sums.len { … }` and reads its one-item buffer with
   `clamped(0)`. A fact on the call that made it (`.len == len`) might carry it; not tried.
-- [ ] **A count that's an invariant of a struct isn't known to the prover.** In `Rendered`,
+- [x] **A count that's an invariant of a struct isn't known to the prover.** In `Rendered`,
   `views: [V; MOST_TARGETS]` with `count <= MOST_TARGETS`, `views[i]` for `i in 0..count` is
   "possibly out of bounds"; `libs/wgpu` loops `for i in 0..MOST_TARGETS if i < count`. The same
   for an index a function returns into a list it searched (`rendered.as_slice()[at]`):
   `rendered_for` returns the item itself. A struct `@contract` (`count <= N`) or a result that
   says "below `list.len`" may be what to use here; not tried.
+  Works (2026-12-08) where the struct says it: `@contract .count <= MOST_TARGETS` (`invariants/count_below_an_array_length`);
+  `libs/wgpu` doesn't say it yet.
 - [x] **No assignment through a list or slice index.** `list.as_slice_mut()[i] = x` and
   `…[i].field = x` are "cannot assign to this expression: expected a variable, field or
   dereference" (an array's `self.buffers[at] = b` is fine). `libs/wgpu` loops `for r in
@@ -597,11 +599,13 @@ folder, against `target/debug/som` built from the working tree that day.
   `(` or `[` after an expression could be a new statement when the line before is a complete
   `let`, or the error could say "this `(` continues `lamp.color` as a call; start the line with
   a `let`, or put the expression in a function".
-- [ ] **Proving `0 < capacity` is needed again after every `with_capacity(1)`.** A `mem::Alloc<T>`
+- [x] **Proving `0 < capacity` is needed again after every `with_capacity(1)`.** A `mem::Alloc<T>`
   made with `with_capacity(1)` and kept in a struct field needs `if self.shared.capacity == 0 {
   return }` before each `self.shared.at_mut(0)`: the compiler can't carry the capacity through
   the field. Slices and `Alloc` also have different methods for the same thing (`Alloc::at_mut`,
   `put_at`; slices `get_mut`, `set`), so code that moves between them rewrites its accessors.
+  Works (2026-12-08) with `@contract .shared.capacity >= 1` on the struct: `S { shared }` keeps what's known of `shared`
+  (`invariants/capacity_kept_in_a_field`). The accessors' names are still apart.
 - [ ] **Fieldless enums need `@Eq` to use `==`.** The error is clear and offers the fix, so this is
   a question, not a bug: should `enum Cursor { Arrow, Hand }` compare without a mark, as the
   `distinct i32` enums the header importer makes do?

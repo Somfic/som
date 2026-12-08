@@ -1,0 +1,12 @@
+// expect: exit 3
+
+/// `count <= MOST` said by the struct's `@contract`: `views[i]` for `i` below `count` is inside.
+@const MOST: usize = 4;
+@contract .count <= MOST
+struct R { views: [i32; MOST], count: usize }
+fn total(r: &R) -> i32 {
+    let mut s = 0;
+    for i in 0..r.count { s = s +% r.views[i]; }
+    s
+}
+fn main() -> i32 = total(&R { views: [1, 2, 3, 4], count: 2 });
