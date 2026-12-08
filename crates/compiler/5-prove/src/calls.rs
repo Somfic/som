@@ -22,6 +22,10 @@ pub(crate) struct Unmet {
     never: bool,
 }
 
+/// A parameter, its argument as written, and that argument's length where it's an array
+/// written out.
+pub(crate) type Written = (DefId, String, Option<i128>);
+
 impl Prover<'_> {
     /// Function `func`'s own `@require`s: none on a trait's method in an implementation, and
     /// each one that can be followed.
@@ -130,7 +134,7 @@ impl Prover<'_> {
                 .map(|arg| arg.is_some_and(|a| matches!(self.ast.exprs[a], Expr::Binary { .. })))
                 .collect();
             let tries = if worked_out.iter().any(|&w| w) { 2 } else { 1 };
-            let (mut holds, mut all) = (false, Cond::Unknown);
+            let (mut holds, mut never) = (false, false);
             for attempt in 0..tries {
                 let values_now: Vec<Option<Value<Place>>> = (values.iter().enumerate())
                     .map(|(i, v)| if attempt == 1 && worked_out[i] { None } else { v.clone() })
@@ -161,7 +165,7 @@ impl Prover<'_> {
                 let cond = self.cond(condition, true, &subst);
                 self.impl_block = caller_block;
                 self.receiver_ty = caller_receiver;
-                all = Cond::All(needs.iter().cloned().chain([cond]).collect());
+                let all = Cond::All(needs.iter().cloned().chain([cond]).collect());
                 // `get(i % 8)`: no sum of places, but from 0 to 7, which may be enough.
                 let mark = self.facts.mark();
                 for (index, arg) in given.iter().enumerate() {
@@ -196,6 +200,8 @@ impl Prover<'_> {
                     }
                 }
                 holds = self.facts.holds(&all);
+                // False, with what's known of the arguments: `2 + 3 <= 4`.
+                never = never || (!holds && self.facts.refuted(&all));
                 self.facts.forget_since(mark);
                 if holds {
                     break;
@@ -209,7 +215,7 @@ impl Prover<'_> {
                 condition,
                 text: self.condition_text(condition, &written),
                 reason: clause.reason.as_deref().map(String::from),
-                never: self.facts.refuted(&all),
+                never,
             });
         }
         failed
@@ -222,21 +228,36 @@ impl Prover<'_> {
         params: &[DefId],
         given: &[Option<Id<Expr>>],
         generics: &[(DefId, Value<Place>)],
-    ) -> Vec<(DefId, String)> {
+    ) -> Vec<Written> {
         let args = (params.iter().copied())
             .zip(given)
             .filter_map(|(def, arg)| {
-                Some((def, self.ast.exprs.span((*arg)?).get_text().to_string()))
+                let (text, len) = self.written_arg((*arg)?);
+                Some((def, text, len))
             });
         let own = generics
             .iter()
             .filter_map(|(param, value)| match &value.term {
                 Term::Place(Place::Len(own)) if value.offset == 0 => {
-                    Some((*param, self.names.def(*own).name.to_string()))
+                    Some((*param, self.names.def(*own).name.to_string(), None))
                 }
                 _ => None,
             });
         args.chain(own).collect()
+    }
+
+    /// An argument as written, and its length where it's an array written out: `&[1, 2]`'s
+    /// `.len` reads as `2`.
+    pub(crate) fn written_arg(&self, arg: Id<Expr>) -> (String, Option<i128>) {
+        let mut inner = arg;
+        while let Expr::Borrow { expr, .. } = self.ast.exprs[inner] {
+            inner = expr;
+        }
+        let len = match &self.ast.exprs[inner] {
+            Expr::Array(values) => Some(values.len() as i128),
+            _ => None,
+        };
+        (self.ast.exprs.span(arg).get_text().to_string(), len)
     }
 
     /// That `.len` of what `arg` is, a `[T; N]`, is `N`.
@@ -337,23 +358,31 @@ impl Prover<'_> {
 
     /// Condition `expr` as it reads with each parameter in `written` replaced by its
     /// argument: `i < self.len` at `xs.at(k)` is `k < xs.len`.
-    pub(crate) fn condition_text(&self, expr: Id<Expr>, written: &[(DefId, String)]) -> String {
+    pub(crate) fn condition_text(&self, expr: Id<Expr>, written: &[Written]) -> String {
         let text = |e: Id<Expr>| self.condition_text(e, written);
         match &self.ast.exprs[expr] {
             Expr::Int(n) => n.to_string(),
             Expr::Bool(b) => b.to_string(),
             Expr::Var(path) => {
                 let arg =
-                    (self.names.expr(expr)).and_then(|def| written.iter().find(|(d, _)| *d == def));
+                    (self.names.expr(expr)).and_then(|def| written.iter().find(|(d, ..)| *d == def));
                 match arg {
-                    Some((_, arg))
+                    Some((_, arg, _))
                         if arg.chars().all(|c| c.is_alphanumeric() || "_.".contains(c)) =>
                     {
                         arg.clone()
                     }
-                    Some((_, arg)) => format!("({arg})"),
+                    Some((_, arg, _)) => format!("({arg})"),
                     None => path.to_string(),
                 }
+            }
+            // `a.len` of `&[1, 2, 3]` given for `a`: 3.
+            Expr::Field { object, field }
+                if &*field.name == som_lang::LEN
+                    && let Some(def) = self.names.expr(*object)
+                    && let Some((.., Some(len))) = written.iter().find(|(d, ..)| *d == def) =>
+            {
+                len.to_string()
             }
             Expr::Field { object, field } => format!("{}.{}", text(*object), field.name),
             Expr::Deref(inner) => text(*inner),

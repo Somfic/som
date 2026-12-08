@@ -14,6 +14,8 @@ pub enum ProveError {
         written: bool,
         /// The index can be negative, so it has to be known not to be.
         signed: bool,
+        /// `t.len - 1`: below the length where it doesn't go below 0, which isn't known.
+        wraps: bool,
         /// What is known: `xs.len` is only known to be at least 3.
         known: Message,
         span: Span,
@@ -128,6 +130,7 @@ impl ProveError {
                 len,
                 written,
                 signed,
+                wraps,
                 known,
                 span,
                 get_fix,
@@ -142,8 +145,21 @@ impl ProveError {
                         false => " is possibly out of bounds",
                     }
                 ])
-                .with_label(Label::primary(span.clone(), known.clone()))
-                .with_hint(match written {
+                .with_label(Label::primary(span.clone(), known.clone()));
+                // `t[t.len]`: no check makes it inside, and `get` always gives `none`.
+                if *never {
+                    return d.with_hint(match written {
+                        true => msg![code(len.clone()), " is never more than ", code(index.clone()), " here"],
+                        false => msg![code(index.clone()), " is never below ", code(len.clone()), " here"],
+                    });
+                }
+                let d = d.with_hint(match written {
+                    _ if *wraps => msg![
+                        code(index.clone()),
+                        " is below ",
+                        code(len.clone()),
+                        " where it doesn't go below 0, but that isn't known here"
+                    ],
                     true => msg![
                         code(len.clone()),
                         " is required to be more than ",

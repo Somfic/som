@@ -14,7 +14,7 @@ use som_base::msg;
 use som_resolve::{DefId, DefKind};
 use som_typeck::Ty;
 
-use crate::calls::UNFOLLOWED;
+use crate::calls::{UNFOLLOWED, Written};
 use crate::facts::{Cond, Value};
 use crate::{Place, ProveError, Prover, Subst, as_is};
 
@@ -133,8 +133,9 @@ impl Prover<'_> {
             if self.facts.holds(&all) {
                 continue;
             }
-            let written: Vec<(DefId, String)> = (called_with.iter().copied())
-                .zip(args.iter().map(|&a| self.ast.exprs.span(a).get_text().to_string()))
+            let written: Vec<Written> = (called_with.iter().copied())
+                .zip(args.iter().map(|&a| self.written_arg(a)))
+                .map(|(def, (text, len))| (def, text, len))
                 .collect();
             let text = self.condition_text(fact.fact.condition, &written);
             let title = msg!["check it first: ", code(format!("if {text} {{ … }}"))];

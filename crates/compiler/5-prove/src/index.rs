@@ -75,13 +75,16 @@ impl Prover<'_> {
         let object_text = self.ast.receiver_text(object);
         let index_text = self.ast.exprs.span(index).get_text();
         let len_text = format!("{object_text}.{}", som_lang::LEN);
-        let known = self.known_about(object, index, &index_text, &len_text);
+        let mut known = self.known_about(object, index, &index_text, &len_text);
         // Known to be outside, not just not known to be inside.
         let never = self.index_outside(object, index);
         let written = matches!(self.ast.exprs[index], Expr::Int(_));
         // A signed index known not to be below 0 only needs the length checked.
         let signed = !written && !self.is_unsigned(index) && !self.at_least_zero(index);
+        // `t.len - 1`: inside wherever it doesn't go below 0, so that's the check.
+        let wraps = self.below_len_unless_it_wraps(object, index);
         let check = match (written, signed) {
+            _ if let Some(need) = &wraps => need.clone(),
             (true, _) => format!("{len_text} > {index_text}"),
             (false, true) => format!("{index_text} >= 0 && {index_text} < {len_text}"),
             (false, false) => format!("{index_text} < {len_text}"),
@@ -93,8 +96,11 @@ impl Prover<'_> {
             ],
             false => msg!["check it first: ", code(format!("if {check} {{ … }}"))],
         };
-        let fix = self.check_fix(&check, title);
-        let get_fix = get.then(|| {
+        if let Some(need) = &wraps {
+            known = msg![code(index_text.to_string()), " goes below 0 unless ", code(need.clone())];
+        }
+        let fix = (!never).then(|| self.check_fix(&check, title)).flatten();
+        let get_fix = (get && !never).then(|| {
             let get = format!("{object_text}.get({index_text})");
             Fix::replace(
                 msg!["use ", code(get.clone()), ", which gives an optional"],
@@ -108,6 +114,7 @@ impl Prover<'_> {
             check,
             written,
             signed,
+            wraps: wraps.is_some(),
             len: len_text,
             known,
             span: self.ast.exprs.span(index).clone(),
@@ -125,6 +132,28 @@ impl Prover<'_> {
             return false;
         };
         self.facts.refuted(&Cond::compare(&at, Compare::Less, &len))
+    }
+
+    /// `t.len - 1` of unsigned numbers, below `t.len` wherever it doesn't go below 0, which
+    /// isn't known: what has to be, `t.len >= 1`.
+    fn below_len_unless_it_wraps(&mut self, object: Id<Expr>, index: Id<Expr>) -> Option<String> {
+        let Expr::Binary { op: som_ast::BinOp::Subtract, lhs, rhs } = self.ast.exprs[index] else {
+            return None;
+        };
+        if !self.is_unsigned(index) {
+            return None;
+        }
+        let len = self.len_of(object)?;
+        let (at, needs) = self.value_of(index, &as_is)?;
+        if needs.is_empty() || self.all_hold(&needs) {
+            return None;
+        }
+        let mark = self.facts.mark();
+        needs.iter().for_each(|need| self.facts.assume(need));
+        let inside = self.facts.holds(&Cond::compare(&at, Compare::Less, &len)) || self.bounded_below(index, &len);
+        self.facts.forget_since(mark);
+        let text = |e: Id<Expr>| self.ast.exprs.span(e).get_text().to_string();
+        inside.then(|| format!("{} >= {}", text(lhs), text(rhs)))
     }
 
     /// What is known about index `index` of `object`, for when it isn't enough: how it
@@ -147,6 +176,10 @@ impl Prover<'_> {
         };
         if at.is_number() {
             return len_known;
+        }
+        // `xs[xs.len]`: the length itself, or past it; where the last one is.
+        if at.term == len.term && at.minus == len.minus && at.offset >= len.offset {
+            return msg!["the last element is at ", code(format!("{len_text} - 1"))];
         }
         // `i <= xs.len`: how the index compares with the length, when it's no number.
         let at_range = self.known_range(&at);

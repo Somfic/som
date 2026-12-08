@@ -116,7 +116,10 @@ Rust users hit these first; give them the same treatment as `const` → `@const`
 
 ### Diagnostic wording
 
-- [ ] Bounds proof: "`t.len - 1` is only known to be at most `t.len - 1`" is a tautology. The suggested guard `if t.len - 1 < t.len` makes sense only to the prover; suggest `if t.len >= 2`.
+- [x] Bounds proof: "`t.len - 1` is only known to be at most `t.len - 1`" is a tautology. The suggested guard `if t.len - 1 < t.len` makes sense only to the prover; suggest `if t.len >= 2`.
+  Fixed (2026-12-08): "`t.len - 1` goes below 0 unless `t.len >= 1`", check `if t.len >= 1`; `t[t.len]` says where the last
+  element is, with no check or `get` offered; a `@require` false of what's given, `2 + 3 <= 4`, says so, with an array
+  written out's `.len` as its number.
 - [ ] A `PLUS =>` pattern when `@const PLUS` is in scope: the unreachable-arm error is right, but should say that `PLUS` binds a new name and doesn't compare against the constant.
 - [ ] Integer widths: `usize < i64` says "no such operation"; suggest `as`.
 - [ ] Root cause last: "cannot infer the type of `Map::empty()`" was printed after the 8 errors it caused.
