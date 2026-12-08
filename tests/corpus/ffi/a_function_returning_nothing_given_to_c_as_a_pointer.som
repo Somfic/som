@@ -1,0 +1,16 @@
+// expect: exit 9
+
+/// The same, given as an address, `done as *`.
+extern {
+    fn atexit(callback: *) -> i32;
+    fn _exit(code: i32);
+}
+
+fn done() {
+    _exit(9)
+}
+
+fn main() -> i32 {
+    atexit(done as *);
+    0
+}

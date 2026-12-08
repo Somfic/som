@@ -1,0 +1,5 @@
+// expect: error InvalidCast
+
+extern struct Window;
+
+fn id(w: Window) -> i32 { w as i32 }

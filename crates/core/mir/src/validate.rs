@@ -305,7 +305,12 @@ impl Validator<'_> {
                 viewed(from),
                 Some(Ty::Array { .. } | Ty::Slice(_) | Ty::Str)
             );
-        let pointer = |t: TypeId| matches!(types.get(t), Ty::Pointer | Ty::Ptr(_));
+        // A C handle (an `extern struct`) is a pointer too.
+        let pointer = |t: TypeId| match types.get(t) {
+            Ty::Pointer | Ty::Ptr(_) => true,
+            Ty::Struct(def, args) => self.mir.struct_def(*def, args).handle,
+            _ => false,
+        };
         let reference = |t: TypeId| matches!(types.get(t), Ty::Ref { .. });
         // C's text is a pointer to its bytes: `bytes as cstr`, `text as *u8`.
         let cstr = |t: TypeId| matches!(types.get(t), Ty::CStr);

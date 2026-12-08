@@ -324,6 +324,11 @@ impl Converter {
         if self.is_internal(pointee) {
             return Ok(POINTER.into());
         }
+        // `Callback *`, where `typedef float Callback(void *)` is a function type, not a pointer to one:
+        // what C gives a function's address as. It's the function type, `fn(*) -> f32`.
+        if let Some(function) = self.function_type(pointee) {
+            return Ok(self.function_pointer(&function).unwrap_or_else(|| POINTER.into()));
+        }
         let constant = pointee.starts_with("const ") || pointee.ends_with(" const");
         match self.ty(pointee) {
             Ok(to)
@@ -506,6 +511,19 @@ impl Converter {
         POINTER.into()
     }
 
+    /// `name` as `ret (*)(params)`, if it's a typedef of a function type, `ret (params)`.
+    fn function_type(&self, name: &str) -> Option<String> {
+        let mut ty = name.trim().trim_start_matches("const ").trim().to_string();
+        while let Some(underlying) = self.typedefs.get(&ty).filter(|u| **u != ty) {
+            ty = underlying.trim().to_string();
+        }
+        let at = ty.find('(')?;
+        if ty.contains("(*)") || ty.ends_with('*') {
+            return None;
+        }
+        Some(format!("{} (*){}", ty[..at].trim(), &ty[at..]))
+    }
+
     /// The handle type for pointers to the opaque `struct tag`, or `None` if its som name
     /// is taken by another struct.
     fn handle(&mut self, tag: &str) -> Option<String> {
@@ -664,5 +682,21 @@ mod tests {
         assert_eq!(c.param_ty("struct opaque *").unwrap(), "Opaque");
         assert_eq!(c.param_ty("void (*)(int)").unwrap(), "fn(i32)");
         assert_eq!(c.param_ty("int").unwrap(), "i32");
+    }
+}
+
+#[cfg(test)]
+mod function_type_tests {
+    use super::*;
+
+    #[test]
+    fn a_pointer_to_a_function_typedef_is_a_function() {
+        let mut c = Converter::default();
+        c.typedefs.insert("Visit".into(), "float (void *, const int *)".into());
+        assert_eq!(c.param_ty("Visit *").unwrap(), "fn(*, *) -> f32");
+        assert_eq!(c.param_ty("const Visit *").unwrap(), "fn(*, *) -> f32");
+        // A typedef of a pointer to a function was already one.
+        c.typedefs.insert("Proc".into(), "void (*)(int)".into());
+        assert_eq!(c.param_ty("Proc").unwrap(), "fn(i32)");
     }
 }

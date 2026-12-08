@@ -1,0 +1,17 @@
+// expect: exit 7
+
+/// A function that returns nothing, given to C as a callback, is called as C calls one: `atexit` runs `done` when
+/// `main` returns, and it ends the program with 7.
+extern {
+    fn atexit(callback: fn()) -> i32;
+    fn _exit(code: i32);
+}
+
+fn done() {
+    _exit(7)
+}
+
+fn main() -> i32 {
+    atexit(done);
+    0
+}

@@ -4,7 +4,7 @@
 //!
 //! A C library's folder holds its header, `<name>.h` anywhere in it, and what it builds,
 //! `lib<name>.a` in it or in its `build/`. Every directory in it with a header is where the
-//! header's own `#include`s are looked for.
+//! header's own `#include`s are looked for. Its `link` file names more to link with: `-lstdc++`.
 
 use std::path::{Path, PathBuf};
 
@@ -37,6 +37,24 @@ pub(crate) fn containing(path: &Path) -> Option<PathBuf> {
 /// Where a C library folder's library file is looked for: the folder and its `build/`.
 pub(crate) fn library_dirs(folder: &Path) -> Vec<PathBuf> {
     vec![folder.to_path_buf(), folder.join(BUILD)]
+}
+
+/// The flags a C library's folder says the program is linked with besides the library itself:
+/// the words of its `link` file, and of `link.<os>` (`link.linux`, `link.macos`, `link.windows`,
+/// `link.web`) for the system being built for, where the library needs what it doesn't hold, such
+/// as `-lstdc++` for one written in C++. A `#` starts a comment that goes to the end of its line.
+pub(crate) fn link_flags(folder: &Path, os: &str) -> Vec<String> {
+    let mut flags = Vec::new();
+    for name in ["link".to_string(), format!("link.{os}")] {
+        let Ok(text) = std::fs::read_to_string(folder.join(name)) else {
+            continue;
+        };
+        for line in text.lines() {
+            let line = line.split('#').next().unwrap_or_default();
+            flags.extend(line.split_whitespace().map(str::to_string));
+        }
+    }
+    flags
 }
 
 /// Every directory in `folder` holding a header, and each named `include`, which a header's
@@ -96,4 +114,39 @@ pub(crate) fn build_command(folder: &Path) -> Option<String> {
             .unwrap_or_else(|| folder.to_path_buf());
         format!("make -C {}", shown.display())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("som-libs-dir-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_folder_with_no_link_file_adds_nothing() {
+        assert_eq!(link_flags(&folder("none"), "linux"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_link_file_and_the_one_for_the_system_are_read() {
+        let dir = folder("both");
+        std::fs::write(dir.join("link"), "-lm # the maths\n-lpthread\n").unwrap();
+        std::fs::write(dir.join("link.linux"), "# the C++ runtime\n-lstdc++\n").unwrap();
+        std::fs::write(dir.join("link.macos"), "-lc++\n").unwrap();
+        assert_eq!(link_flags(&dir, "linux"), ["-lm", "-lpthread", "-lstdc++"]);
+        assert_eq!(link_flags(&dir, "macos"), ["-lm", "-lpthread", "-lc++"]);
+        assert_eq!(link_flags(&dir, "windows"), ["-lm", "-lpthread"]);
+    }
+
+    #[test]
+    fn several_flags_on_one_line_are_each_a_word() {
+        let dir = folder("words");
+        std::fs::write(dir.join("link"), "-L/opt/lib   -lfoo\n\n").unwrap();
+        assert_eq!(link_flags(&dir, "linux"), ["-L/opt/lib", "-lfoo"]);
+    }
 }

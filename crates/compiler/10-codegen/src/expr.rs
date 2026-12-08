@@ -113,7 +113,7 @@ impl Emitter<'_> {
             Rvalue::Call { func, args } => {
                 let callee = self.mir.func(*func);
                 let Some(c) = self.c_type(callee) else {
-                    let args: Vec<String> = args.iter().map(|a| self.operand(f, a).text).collect();
+                    let args: Vec<String> = args.iter().map(|a| self.argument(f, callee, a).text).collect();
                     let call = format!("{}({})", self.func_name(*func), args.join(", "));
                     return Expr::atom(self.profile_c_call(*func, call));
                 };
@@ -123,7 +123,7 @@ impl Emitter<'_> {
                 let args: Vec<String> = (args.iter().enumerate())
                     .map(|(i, a)| {
                         let ty = self.ty(self.operand_ty(f, a));
-                        let value = self.operand(f, a);
+                        let value = self.argument(f, callee, a);
                         match c.params.get(i) {
                             Some(&param) if !same_pointer(param, &ty) => {
                                 format!("({param}){}", value.operand())
@@ -170,8 +170,55 @@ impl Emitter<'_> {
         }
     }
 
+    /// The C function to give C where a som function returning `()` is given as `f as *`: one that
+    /// calls it and returns `void`, which is what a C callback returns. A `()` is a byte here, and where a
+    /// call through a pointer has to match its type (WebAssembly's does), a function of another return
+    /// type traps. Made once, with the helpers.
+    fn void_callback(&self, id: FuncId) -> String {
+        let name = format!("{}_void", self.func_name(id));
+        let func = &self.mir.funcs[id];
+        self.helpers.borrow_mut().entry(name.clone()).or_insert_with(|| {
+            let params: Vec<String> = (func.params.iter().enumerate())
+                .map(|(i, &p)| format!("{} a{i}", self.ty(p)))
+                .collect();
+            let args: Vec<String> = (0..params.len()).map(|i| format!("a{i}")).collect();
+            let declared = if params.is_empty() { "void".to_string() } else { params.join(", ") };
+            format!(
+                "static void {name}({declared}) {{ {}({}); }}\n",
+                self.func_name(id),
+                args.join(", ")
+            )
+        });
+        name
+    }
+
+    /// A som function returning `()` that `operand` is the address of, if it is one.
+    fn unit_function(&self, operand: &Operand) -> Option<FuncId> {
+        let Operand::Const(Const { kind: ConstKind::Func(id), .. }) = operand else {
+            return None;
+        };
+        let func = &self.mir.funcs[*id];
+        (func.link_name.is_none() && self.is_unit(func.ret)).then_some(*id)
+    }
+
+    /// An argument of a call to `callee`: as it is, but where a C function takes a som function that
+    /// returns `()`, the one that returns `void` (see `void_callback`).
+    fn argument(&self, f: &mut FnState, callee: &Function, operand: &Operand) -> Expr {
+        if callee.link_name.is_some()
+            && let Some(id) = self.unit_function(operand)
+        {
+            return Expr::atom(format!("(void*)&{}", self.void_callback(id)));
+        }
+        self.operand(f, operand)
+    }
+
     fn cast(&self, f: &mut FnState, operand: &Operand, ty: TypeId) -> Expr {
         let from = self.operand_ty(f, operand);
+        if ty == self.mir.types.pointer
+            && let Some(id) = self.unit_function(operand)
+        {
+            return Expr::atom(format!("(void*)&{}", self.void_callback(id)));
+        }
         let value = self.operand(f, operand);
         let viewed = |t: TypeId| match self.mir.types.get(t) {
             Ty::Ref { to, .. } => Some(self.mir.types.get(*to)),

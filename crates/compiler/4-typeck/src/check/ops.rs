@@ -70,7 +70,11 @@ impl Checker<'_> {
         // behind.
         let enum_number = self.is_enum_ty(self.u.shallow_ty(found))
             && matches!(self.u.shallow_ty(target), Ty::Int(_));
-        let pointer = |c: &Self, ty: TypeId| matches!(c.u.shallow_ty(ty), Ty::Pointer | Ty::Ptr(_));
+        // A C handle (an `extern struct`) is a pointer too, so it converts to one, and to another
+        // handle, as C casts one: `sphere as Shape`.
+        let pointer = |c: &Self, ty: TypeId| {
+            matches!(c.u.shallow_ty(ty), Ty::Pointer | Ty::Ptr(_)) || c.is_handle_ty(c.u.shallow_ty(ty))
+        };
         let reference = |c: &Self, ty: TypeId| matches!(c.u.shallow_ty(ty), Ty::Ref { .. });
         // A function's address, for C to call: `on_done as *`, a callback.
         let function =
@@ -644,6 +648,17 @@ impl Checker<'_> {
     }
 
     /// Whether `ty` is an enum, whatever its variants hold.
+    /// Whether `ty` is an `extern struct`: a pointer to what only C sees inside.
+    pub(super) fn is_handle_ty(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Struct(def, _) => match self.names.def(*def).kind {
+                DefKind::Struct(s) => self.ast.structs[s].handle,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     pub(super) fn is_enum_ty(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Struct(def, _) => match self.names.def(*def).kind {

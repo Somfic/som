@@ -1,0 +1,21 @@
+// expect: exit 0
+
+/// A C handle is a pointer, so `as` converts it to another handle, as C casts one (`(Other *)block`), and to
+/// `*` and back. Here two handle types of one block of memory.
+extern struct Block;
+extern struct Other;
+
+extern {
+    fn malloc(size: usize) -> Block;
+    fn free(block: Block);
+}
+
+fn main() -> i32 {
+    let block = malloc(16);
+    let other = block as Other;
+    let raw = other as *;
+    let back = raw as Block;
+    if (back as *) != (block as *) { return 1 }
+    free(back);
+    0
+}

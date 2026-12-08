@@ -196,7 +196,26 @@ pub fn build_c(
     // modules aren't linked: they go beside the program.
     let (js, libraries): (Vec<&PathBuf>, Vec<&PathBuf>) =
         (checked.libraries.iter()).partition(|l| is_js(l));
+    // What the libraries' own folders say to link besides them (`-lstdc++`), once each.
+    let os = match toolchain.target.os() {
+        toolchain::Os::Linux => "linux",
+        toolchain::Os::MacOs => "macos",
+        toolchain::Os::Windows => "windows",
+        toolchain::Os::Web => "web",
+    };
+    let mut also: Vec<String> = Vec::new();
+    for library in &libraries {
+        let Some(folder) = crate::libs_dir::containing(library) else {
+            continue;
+        };
+        for flag in crate::libs_dir::link_flags(&folder, os) {
+            if !also.contains(&flag) {
+                also.push(flag);
+            }
+        }
+    }
     cmd.args(libraries);
+    cmd.args(also);
     cmd.args(toolchain.target.link_flags());
     let mut weak: Vec<String> = som_codegen::weak_symbols(&checked.mir).into_iter().collect();
     weak.sort();

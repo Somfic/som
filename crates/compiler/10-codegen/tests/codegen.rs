@@ -202,3 +202,43 @@ fn externs_come_before_the_programs_functions() {
     );
     assert!(externs < own, "{c}");
 }
+
+#[test]
+fn a_function_returning_nothing_given_to_c_is_called_through_one_returning_void() {
+    // `visit as *` is what C calls back: a `()` is a byte, so C gets a function of its own that returns `void`.
+    let c = c("extern { fn atexit(callback: *) -> i32; }
+               fn visit(n: i32) { }
+               fn main() { atexit(visit as *); }")
+    .unwrap();
+    assert!(c.contains("static void visit_void(int32_t a0) { visit(a0); }"), "{c}");
+    assert!(c.contains("(void*)&visit_void"), "{c}");
+    assert!(!c.contains("(void*)&visit)"), "{c}");
+}
+
+#[test]
+fn a_function_returning_a_value_given_to_c_is_given_as_it_is() {
+    let c = c("extern { fn atexit(callback: *) -> i32; }
+               fn compare(n: i32) -> i32 { n }
+               fn main() { atexit(compare as *); }")
+    .unwrap();
+    assert!(c.contains("(void*)&compare"), "{c}");
+    assert!(!c.contains("compare_void"), "{c}");
+}
+
+#[test]
+fn a_function_returning_nothing_passed_to_a_c_function_taking_one_is_the_void_one() {
+    let c = c("extern { fn on_event(callback: fn(i32)); }
+               fn visit(n: i32) { }
+               fn main() { on_event(visit); }")
+    .unwrap();
+    assert!(c.contains("static void visit_void(int32_t a0) { visit(a0); }"), "{c}");
+    assert!(c.contains("(void*)&visit_void"), "{c}");
+}
+
+#[test]
+fn a_function_returning_nothing_called_by_som_is_called_as_it_is() {
+    let c = c("fn visit(n: i32) { }
+               fn main() { let f = visit; f(1); }")
+    .unwrap();
+    assert!(!c.contains("visit_void"), "{c}");
+}
