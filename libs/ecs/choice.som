@@ -1,0 +1,44 @@
+// An enum with nothing in its variants as a field: `@Choice` above it, and a component with a field of it shows a list to pick one from. The variants are found in
+// their order as they're written, and the `i`th is made by an `@for` over them among a `match`'s arms, so what's picked in the list is a variant of the enum, whichever
+// module it's in.
+
+pub attribute Choice
+
+@for T in @attribute(Choice) {
+    /// Its variants in a list to pick from, the one it is picked.
+    impl Field for T {
+        fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) {
+            // What it is, by its place among the variants.
+            let was: usize = match *self {
+                @for (k, v) in T { v => k, }
+            }
+            // The names of them all, from the first to where there are no more.
+            let mut names: List<string> = List::empty()
+            let mut i: usize = 0
+            while i < MOST_VARIANTS {
+                let found: T? = match i {
+                    @for (k, v) in T { k => v, }
+                    _ => none,
+                }
+                let variant = found else break
+                let called: string = match variant {
+                    @for (k, v) in T { v => string::from(@name(v)), }
+                }
+                names.push(called)
+                i += 1
+            }
+            let mut index = was
+            v.choice(name, &names, &mut index, look)
+            if index != was {
+                let picked: T? = match index {
+                    @for (k, v) in T { k => v, }
+                    _ => none,
+                }
+                if picked { *self = picked }
+            }
+        }
+    }
+}
+
+/// How many variants an enum shown as a list can have: a list longer than this isn't a list to pick from.
+@const MOST_VARIANTS: usize = 64

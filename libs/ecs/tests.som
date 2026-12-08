@@ -39,6 +39,7 @@ impl Visitor for Notes {
     fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) { self.lines.push("{name} = {value.x}, {value.y}, {value.z}, {value.w}") }
     fn color(&mut self, name: string, value: &mut Color, look: &Look) { let v = *value as Vec3; self.lines.push("{name} = {v.x}, {v.y}, {v.z}") }
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { let v = *value as Vec4; self.lines.push("{name} = {v.x}, {v.y}, {v.z}, {v.w}") }
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.lines.push("{name} turns") }
 }
 
@@ -58,6 +59,7 @@ impl Visitor for Changer {
     fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
     fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
 }
 
@@ -319,6 +321,7 @@ impl Visitor for Looks {
     fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) { self.note(name, look) }
     fn color(&mut self, name: string, value: &mut Color, look: &Look) { self.note(name, look) }
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { self.note(name, look) }
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.note(name, look) }
 }
 
@@ -441,6 +444,7 @@ impl Visitor for Icons {
     fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
     fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
 }
 
@@ -469,6 +473,7 @@ impl Visitor for Titles {
     fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) { self.note(name, look) }
     fn color(&mut self, name: string, value: &mut Color, look: &Look) { self.note(name, look) }
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { self.note(name, look) }
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.note(name, look) }
 }
 
@@ -522,4 +527,70 @@ fn a_field_of_the_type_color_is_shown_as_one_with_no_annotation() {
     let lines = lines_of(&notes)
     assert(has_line(&lines, string::from("wall = 1, 0.5, 0")), "an opaque colour has three amounts")
     assert(has_line(&lines, string::from("glass = 0, 0.25, 1, 0.5")), "a translucent one has an alpha too")
+}
+
+@Choice @Eq @Copy
+enum Gait { Walk, Run, Fly }
+
+@Choice @Eq @Copy
+enum Grade { Low = 3, Medium = 7, High }
+
+@Inspect
+struct Mover {
+    gait: Gait,
+    grade: Grade,
+    speed: f32,
+}
+
+/// A visitor that takes the choice at `pick` for each list it's shown, and writes down the names and where it was.
+struct Chooser {
+    pick: usize,
+    seen: List<string>,
+}
+
+impl Visitor for Chooser {
+    fn begin(&mut self, name: string, icon: string) {}
+    fn end(&mut self) {}
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) {}
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) {}
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) {}
+    fn text(&mut self, name: string, value: &mut string, look: &Look) {}
+    fn label(&mut self, name: string, text: string, look: &Look) {}
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) {}
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) {}
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {
+        let mut line = "{name}: "
+        for n in names { line = "{line}{n} " }
+        self.seen.push("{line}at {*index}")
+        if self.pick < names.len { *index = self.pick }
+    }
+}
+
+@test
+fn an_enum_marked_choice_is_a_list_of_its_variants_with_the_one_it_is_picked() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Mover { gait: Gait::Run, grade: Grade::High, speed: 1.0 })
+    // Asked for the one it is already, it keeps it, and says what there is: the names as they're written, and where it is, which isn't what a number written for it says.
+    let mut visitor: any Visitor = Chooser { pick: 99, seen: List::empty() }
+    world.inspect(e, &mut visitor)
+    let chooser = &visitor as? &Chooser else return
+    assert(has_line(&chooser.seen, string::from("gait: Walk Run Fly at 1")), "the gait")
+    assert(has_line(&chooser.seen, string::from("grade: Low Medium High at 2")), "the grade, by place and not by the 3, 7 and 8 it is written with")
+}
+
+@test
+fn picking_from_the_list_makes_that_variant_of_the_enum() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Mover { gait: Gait::Walk, grade: Grade::Low, speed: 1.0 })
+    let mut visitor: any Visitor = Chooser { pick: 2, seen: List::empty() }
+    world.inspect(e, &mut visitor)
+    let m = world.get<Mover>(e) else @fail("no mover")
+    assert(m.gait == Gait::Fly && m.grade == Grade::High, "the third of each")
+    assert(m.speed == 1.0, "and nothing else is touched")
 }

@@ -20,6 +20,8 @@ pub trait Visitor {
     /// A colour, which a user interface shows as a swatch to pick one with: opaque, or with an alpha, how opaque it is.
     pub fn color(&mut self, name: string, value: &mut Color, look: &Look)
     pub fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look)
+    /// One of a few things to pick, by the names of the things and the place of the one that is: an enum's variants (`@Choice`).
+    pub fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look)
     /// A turn, which a user interface shows as angles and not as the quaternion's four numbers.
     pub fn rotation(&mut self, name: string, value: &mut Quat, look: &Look)
 }

@@ -73,6 +73,14 @@ impl ecs::Inspect for Atmosphere {
         let haze = ecs::Look::of(ecs::Min::of(0.0), none, none, none, ecs::Step::of(0.01), none, ecs::Tooltip::of("how much light the air takes from one end of the scene to the other"), none).named(none, ecs::Group::of("Air"))
         let shafts = ecs::Look::of(ecs::Min::of(0.0), none, none, none, ecs::Step::of(0.1), none, ecs::Tooltip::of("how much more than it is the light in the air is"), none).named(none, ecs::Group::of("Air"))
         let breakup = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much the air is broken up into clouds"), none).named(none, ecs::Group::of("Air"))
+        // Which sky: a list of the two, by their numbers.
+        let sky = ecs::Look::plain().named(none, ecs::Group::of("Sun"))
+        let mut skies: List<string> = List::empty()
+        skies.push(string::from("gradient"))
+        skies.push(string::from("atmosphere"))
+        let mut picked = if self.kind == scene::ATMOSPHERE { 1 } else { 0 }
+        v.choice("sky", &skies, &mut picked, &sky)
+        self.kind = if picked == 1 { scene::ATMOSPHERE } else { scene::GRADIENT }
         v.float("hour", &mut self.hour, &hour)
         v.float("haze", &mut self.haze, &haze)
         v.float("shafts", &mut self.shafts, &shafts)

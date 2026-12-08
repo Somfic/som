@@ -176,6 +176,23 @@ impl ecs::Visitor for Rows {
         }
     }
 
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &ecs::Look) {
+        if !self.start_row(look) { return }
+        // The variants' names as a person reads them, for the list to point to.
+        let mut readable: List<string> = List::with_capacity(names.len)
+        for n in names { readable.push(ecs::humanize(Share::share(n))) }
+        let mut items: [cstr; 64] = zeroed()
+        let mut count: usize = 0
+        for i in 0..64 {
+            let s = readable.get(i) else break
+            items[i] = s.c_str
+            count += 1
+        }
+        let mut at = *index as i32
+        let opts = prop_opts(look)
+        if cui_prop_enum_ex(self.ctx, self.path_label(name, look).c_str, &items[0] as *, count as i32, &mut at, &opts) { *index = at.max(0) as usize }
+    }
+
     fn rotation(&mut self, name: string, value: &mut Quat, look: &ecs::Look) {
         if !self.start_row(look) { return }
         let mut degrees = euler(*value)
