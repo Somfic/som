@@ -414,6 +414,22 @@ pub fn card_begin(ctx: CuiCtx, title: cstr, detail: cstr, open: &mut bool) -> bo
     cui_inspector_group_ex(ctx, title, open, &head)
 }
 
+/// How far in a card's rows are from its edge: what a card's body (`card_body_begin`) is put in by, as the Performance panel's stages have theirs.
+@const CARD_INDENT: f32 = 20.0
+
+/// The rows of a card, in a box that puts them in from the card's edge by `CARD_INDENT`: begun after `card_begin` says they are built, ended by `card_body_end`.
+pub fn card_body_begin(ctx: CuiCtx) {
+    let mut body: CuiBox = zeroed()
+    body.width = grow()
+    body.pad_left = CARD_INDENT
+    cui_box_begin(ctx, &body)
+}
+
+/// Ends the box `card_body_begin` began.
+pub fn card_body_end(ctx: CuiCtx) {
+    cui_box_end(ctx)
+}
+
 /// Ends the card `card_begin` began.
 pub fn card_end(ctx: CuiCtx) {
     cui_inspector_end(ctx)
@@ -536,12 +552,9 @@ fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, rt: &m
             if shown {
                 // Which pass runs, and how much it spends: the stage's, starting where its name does.
                 if facts.options {
-                    let mut inner: CuiBox = zeroed()
-                    inner.width = grow()
-                    inner.pad_left = 20.0
-                    cui_box_begin(ctx, &inner)
+                    card_body_begin(ctx)
                     stage_options(ctx, dev, rt, &stage.name, facts.realtime)
-                    cui_box_end(ctx)
+                    card_body_end(ctx)
                 }
                 for row in &stage.rows {
                     if row.ran || dev.show_skipped {
@@ -962,6 +975,7 @@ impl Dev {
 pub fn graphics_card(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
     let plain: CuiPropOpts = zeroed()
     if card_begin(ctx, "Graphics", "", &mut dev.graphics_open) {
+        card_body_begin(ctx)
         preset_options(ctx, dev, rt)
         let mut ambient = rt.ambient
         let mut amount: CuiPropOpts = zeroed()
@@ -971,6 +985,7 @@ pub fn graphics_card(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
         if cui_prop_float_ex(ctx, "Ambient", &mut ambient, &amount) { rt.ambient = ambient.clamp(0.0, 1.0) }
         cui_prop_bool_ex(ctx, "Shadow map", &mut rt.inspect.show_shadow_map, &plain)
         cui_muted(ctx, "The techniques are picked in the Performance panel: Options, on a pass.".c_str)
+        card_body_end(ctx)
     }
     card_end(ctx)
 }
@@ -991,6 +1006,7 @@ pub fn shadow_map_picture(ctx: CuiCtx, rt: &realtime::Frame, shadow_image: usize
 pub fn atmosphere_card(ctx: CuiCtx, dev: &mut Dev, air: &mut Atmosphere) {
     let plain: CuiPropOpts = zeroed()
     if card_begin(ctx, "Atmosphere", "", &mut dev.atmosphere_open) {
+        card_body_begin(ctx)
         let mut skies: [cstr; 2] = zeroed()
         skies[0] = "gradient".c_str
         skies[1] = "atmosphere".c_str
@@ -1031,6 +1047,7 @@ pub fn atmosphere_card(ctx: CuiCtx, dev: &mut Dev, air: &mut Atmosphere) {
         clouds.format = "%.2f"
         clouds.tooltip = "how much the air is broken up into drifting clouds of thicker and thinner, which the real-time froxel air shows (0 is the same all through, 1 from nothing to twice as thick; the thickness on average is the same)"
         if cui_prop_float_ex(ctx, "Breakup", &mut breakup, &clouds) { air.breakup = breakup.clamp(0.0, 1.0) }
+        card_body_end(ctx)
     }
     card_end(ctx)
 }

@@ -65,6 +65,7 @@ impl ecs::Visitor for Rows {
             let was = !self.is_folded(&key)
             let mut open = was
             self.drawn = card_begin(self.ctx, short_type(name).c_str, "", &mut open)
+            if self.drawn { card_body_begin(self.ctx) }
             if open != was { self.set_folded(key, !open) }
         }
         self.path.push(name)
@@ -72,7 +73,10 @@ impl ecs::Visitor for Rows {
 
     fn end(&mut self) {
         self.path.pop()
-        if self.path.len == 0 { card_end(self.ctx) }
+        if self.path.len == 0 {
+            if self.drawn { card_body_end(self.ctx) }
+            card_end(self.ctx)
+        }
     }
 
     fn float(&mut self, name: string, value: &mut f32) {
