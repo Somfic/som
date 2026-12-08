@@ -193,6 +193,18 @@ impl ecs::Visitor for Rows {
         if cui_prop_enum_ex(self.ctx, self.path_label(name, look).c_str, &items[0] as *, count as i32, &mut at, &opts) { *index = at.max(0) as usize }
     }
 
+    fn action(&mut self, name: string, label: string) -> bool {
+        if !self.drawn { return false }
+        let plain = ecs::Look::plain()
+        // Where it is in the card tells it from the same button of another list in it.
+        cui_push_id(self.ctx, self.path_label(name, &plain).c_str)
+        let mut button: CuiButtonOpts = zeroed()
+        button.size = CuiControlSize::Sm
+        let pressed = cui_button_ex(self.ctx, label.c_str, &button)
+        cui_pop_id(self.ctx)
+        pressed
+    }
+
     fn rotation(&mut self, name: string, value: &mut Quat, look: &ecs::Look) {
         if !self.start_row(look) { return }
         let mut degrees = euler(*value)

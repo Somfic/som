@@ -40,6 +40,7 @@ impl Visitor for Notes {
     fn color(&mut self, name: string, value: &mut Color, look: &Look) { let v = *value as Vec3; self.lines.push("{name} = {v.x}, {v.y}, {v.z}") }
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { let v = *value as Vec4; self.lines.push("{name} = {v.x}, {v.y}, {v.z}, {v.w}") }
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
+    fn action(&mut self, name: string, label: string) -> bool = false;
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.lines.push("{name} turns") }
 }
 
@@ -60,6 +61,7 @@ impl Visitor for Changer {
     fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
+    fn action(&mut self, name: string, label: string) -> bool = false;
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
 }
 
@@ -322,6 +324,7 @@ impl Visitor for Looks {
     fn color(&mut self, name: string, value: &mut Color, look: &Look) { self.note(name, look) }
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { self.note(name, look) }
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
+    fn action(&mut self, name: string, label: string) -> bool = false;
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.note(name, look) }
 }
 
@@ -445,6 +448,7 @@ impl Visitor for Icons {
     fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
+    fn action(&mut self, name: string, label: string) -> bool = false;
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
 }
 
@@ -474,6 +478,7 @@ impl Visitor for Titles {
     fn color(&mut self, name: string, value: &mut Color, look: &Look) { self.note(name, look) }
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { self.note(name, look) }
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
+    fn action(&mut self, name: string, label: string) -> bool = false;
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.note(name, look) }
 }
 
@@ -568,6 +573,7 @@ impl Visitor for Chooser {
         self.seen.push("{line}at {*index}")
         if self.pick < names.len { *index = self.pick }
     }
+    fn action(&mut self, name: string, label: string) -> bool = false;
 }
 
 @test
@@ -593,4 +599,101 @@ fn picking_from_the_list_makes_that_variant_of_the_enum() {
     let m = world.get<Mover>(e) else @fail("no mover")
     assert(m.gait == Gait::Fly && m.grade == Grade::High, "the third of each")
     assert(m.speed == 1.0, "and nothing else is touched")
+}
+
+@Inspect
+struct Limits {
+    cap: f32?,
+    steps: List<i32>,
+}
+
+/// A visitor that writes down what it's shown, flips each switch if `flip`, and presses the button called `press`.
+struct Edits {
+    lines: List<string>,
+    flip: bool,
+    press: string,
+}
+
+impl Visitor for Edits {
+    fn begin(&mut self, name: string, icon: string) { self.lines.push("begin {name}") }
+    fn end(&mut self) { self.lines.push(string::from("end")) }
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) { self.lines.push("{name} = {*value}") }
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) { self.lines.push("{name} = {*value}") }
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) {
+        self.lines.push("{name} is {*value}")
+        if self.flip { *value = !*value }
+    }
+    fn text(&mut self, name: string, value: &mut string, look: &Look) {}
+    fn label(&mut self, name: string, text: string, look: &Look) { self.lines.push("{name} has {text}") }
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) {}
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) {}
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
+    fn action(&mut self, name: string, label: string) -> bool {
+        self.lines.push("button {name}")
+        name == self.press
+    }
+}
+
+fn edited(world: &mut World, e: Entity, flip: bool, press: string) -> List<string> {
+    let mut visitor: any Visitor = Edits { lines: List::empty(), flip, press }
+    world.inspect(e, &mut visitor)
+    let edits = &visitor as? &Edits else return List::empty()
+    let mut out: List<string> = List::empty()
+    for line in &edits.lines { out.push(Share::share(line)) }
+    out
+}
+
+@test
+fn an_optional_is_a_switch_and_the_value_when_it_has_one() {
+    let mut world = World::new()
+    let without = world.spawn()
+    world.add(without, Limits { cap: none, steps: List::empty() })
+    let lines = edited(&mut world, without, false, string::from(""))
+    assert(has_line(&lines, string::from("cap is false")), "a switch, off")
+    assert(!has_line(&lines, string::from("begin cap")), "no value to show")
+    let with = world.spawn()
+    world.add(with, Limits { cap: 2.5, steps: List::empty() })
+    let shown = edited(&mut world, with, false, string::from(""))
+    assert(has_line(&shown, string::from("cap is true")) && has_line(&shown, string::from("begin cap")) && has_line(&shown, string::from("value = 2.5")), "a switch, on, and the value in a group")
+}
+
+@test
+fn switching_an_optional_on_gives_it_a_default_and_off_takes_it_away() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Limits { cap: none, steps: List::empty() })
+    edited(&mut world, e, true, string::from(""))
+    let on = world.get<Limits>(e) else @fail("no limits")
+    assert(on.cap != none, "on")
+    edited(&mut world, e, true, string::from(""))
+    let off = world.get<Limits>(e) else @fail("no limits")
+    assert(off.cap == none, "off again")
+}
+
+@test
+fn a_list_shows_its_elements_and_two_buttons_add_and_take_the_last_away() {
+    let mut world = World::new()
+    let e = world.spawn()
+    let mut steps: List<i32> = List::empty()
+    steps.push(4)
+    steps.push(9)
+    world.add(e, Limits { cap: none, steps })
+    let lines = edited(&mut world, e, false, string::from(""))
+    assert(has_line(&lines, string::from("count has 2")) && has_line(&lines, string::from("0 = 4")) && has_line(&lines, string::from("1 = 9")), "its count and elements")
+    assert(has_line(&lines, string::from("button add")) && has_line(&lines, string::from("button remove")), "both buttons")
+    edited(&mut world, e, false, string::from("add"))
+    let added = world.get<Limits>(e) else @fail("no limits")
+    assert(added.steps.len == 3 && added.steps[2] == 0, "one more, a default")
+    edited(&mut world, e, false, string::from("remove"))
+    edited(&mut world, e, false, string::from("remove"))
+    let taken = world.get<Limits>(e) else @fail("no limits")
+    assert(taken.steps.len == 1 && taken.steps[0] == 4, "two taken from the end")
+    // None left: there is nothing to take away, so no button for it.
+    edited(&mut world, e, false, string::from("remove"))
+    let none_left = edited(&mut world, e, false, string::from(""))
+    assert(!has_line(&none_left, string::from("button remove")), "no button with nothing to take")
 }

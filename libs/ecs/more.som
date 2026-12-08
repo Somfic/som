@@ -1,0 +1,38 @@
+// More types of field that show themselves: an optional (`T?`) as a switch for whether it has a value and the value if it has, and a list (`List<T>`) as its elements
+// and a button to add one and another to take the last away. Each needs `T: Default`, what a value starts as when it's put in: an optional's, when it's switched on, and a new element.
+
+/// Whether an optional has a value, asked through a reference to it.
+fn has_value<T>(optional: &(T?)) -> bool {
+    let value = optional else return false
+    true
+}
+
+/// An optional: a switch, and in a group of its own the value when there is one.
+impl<T: Field + Default> Field for T? {
+    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) {
+        let present = has_value(&*self)
+        let mut has = present
+        v.boolean(name, &mut has, look)
+        if has && !present { *self = T::default() }
+        if !has && present { *self = none }
+        let value = self else return
+        v.begin(name, string::from(""))
+        value.show("value", look, v)
+        v.end()
+    }
+}
+
+/// A list: how many there are, each in a group of its own, numbered from 0, and the two buttons.
+impl<T: Field + Default> Field for List<T> {
+    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) {
+        v.begin(name, string::from(""))
+        v.label("count", "{self.len}", look)
+        for i in 0..self.len {
+            let element = self.get_mut(i) else continue
+            element.show("{i}", look, v)
+        }
+        if v.action("add", "Add") { self.push(T::default()) }
+        if self.len > 0 && v.action("remove", "Remove last") { self.pop() }
+        v.end()
+    }
+}

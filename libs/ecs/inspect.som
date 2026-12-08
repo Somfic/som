@@ -22,6 +22,8 @@ pub trait Visitor {
     pub fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look)
     /// One of a few things to pick, by the names of the things and the place of the one that is: an enum's variants (`@Choice`).
     pub fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look)
+    /// A button called `label`, which says whether it was pressed; `name` tells it from the others in the same group.
+    pub fn action(&mut self, name: string, label: string) -> bool
     /// A turn, which a user interface shows as angles and not as the quaternion's four numbers.
     pub fn rotation(&mut self, name: string, value: &mut Quat, look: &Look)
 }
