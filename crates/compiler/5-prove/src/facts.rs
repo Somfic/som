@@ -322,6 +322,21 @@ impl<P: Clone + PartialEq> Facts<P> {
         self.learned = self.learned.max(other.learned);
     }
 
+    /// What `other` knows is known too: both are so of the same moment.
+    pub fn join_known(&mut self, other: &Facts<P>) {
+        for fact in &other.facts {
+            let cond = match &fact.kind {
+                FactKind::Le(a, b, d) => Cond::Le(a.clone(), b.clone(), *d),
+                FactKind::Ne(a, b, d) => Cond::Ne(a.clone(), b.clone(), *d),
+                FactKind::Is(p, truth) => Cond::Is(p.clone(), *truth),
+            };
+            self.assume(&cond);
+        }
+        for place in &other.unsigned {
+            self.unsigned(place.clone());
+        }
+    }
+
     /// Where a scope starts: what's learned after it is forgotten by `forget_since`.
     pub fn mark(&self) -> usize {
         self.learned

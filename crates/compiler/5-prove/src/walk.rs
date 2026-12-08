@@ -1,6 +1,6 @@
 //! Going through a body in the order it runs, learning what holds as it goes.
 
-use som_ast::{BinOp, Expr, Func, Id, Stmt};
+use som_ast::{BinOp, Child, Expr, Func, Id, Stmt};
 use som_base::{Fix, Message, Span};
 use som_resolve::DefId;
 use som_typeck::Ty;
@@ -171,12 +171,18 @@ impl Prover<'_> {
                 self.assume_range(id, iterable);
                 self.assume_counted(id, iterable, &counters);
                 held.iter().for_each(|cond| self.facts.assume(cond));
+                let before = self.facts.clone();
                 let breaks = self.loop_body(body);
                 self.facts.forget_since(mark);
                 self.assume_counted_after(id, iterable, body, &counters);
                 let mut ended = self.facts.clone();
                 held.iter().for_each(|cond| ended.assume(cond));
+                let unrolled = breaks.is_empty().then(|| self.each_time(id, iterable, body, before)).flatten();
                 self.after_breaks(breaks, Some(ended));
+                // `for i in 0..2 { v.push(i) }`: as it is after going round each time.
+                if let Some(unrolled) = unrolled {
+                    self.facts.join_known(&unrolled);
+                }
             }
         }
     }
@@ -506,6 +512,81 @@ impl Prover<'_> {
         self.loops.push(crate::LoopExits::default());
         self.stmts(body, false);
         self.loops.pop().unwrap_or_default().breaks
+    }
+
+    /// `for i in a..b` of numbers, a few times round: what's known after going round each
+    /// time, from `before`, with `i` each number in turn; `None` where a time round can end
+    /// early or leave. What's checked in it is checked by the walk of any time round.
+    fn each_time(
+        &mut self,
+        stmt: Id<Stmt>,
+        iterable: Id<Expr>,
+        body: &[Id<Stmt>],
+        before: Facts<Place>,
+    ) -> Option<Facts<Place>> {
+        const MOST_TIMES: i128 = 8;
+        if self.each_time {
+            return None;
+        }
+        let Expr::Range { start, end: Some(end), inclusive } = self.ast.exprs[iterable] else {
+            return None;
+        };
+        let start = match start {
+            Some(start) => self.const_int(start)?,
+            None => 0,
+        };
+        let end = self.const_int(end)? + inclusive as i128;
+        if end - start > MOST_TIMES {
+            return None;
+        }
+        // Only where it changes something by an amount each time: a call with an `@effect`.
+        if !body.iter().any(|&s| self.has_effect_call(Child::Stmt(s))) {
+            return None;
+        }
+        let def = self.names.local(stmt)?;
+        let (errors, around) = (self.errors.len(), std::mem::replace(&mut self.facts, before));
+        let mut whole = true;
+        self.each_time = true;
+        for at in start..end {
+            let var = Value::place(Place::var(def));
+            self.facts.forget(|p| p.within(var.term_place()));
+            self.facts.assume(&Cond::compare(&var, Compare::Equal, &Value::number(at)));
+            self.loops.push(crate::LoopExits::default());
+            self.stmts(body, false);
+            let exits = self.loops.pop().unwrap_or_default();
+            if !exits.breaks.is_empty() || !exits.continues.is_empty() || self.flow().leaves(body) {
+                whole = false;
+                break;
+            }
+        }
+        self.each_time = false;
+        // The loop's variable and its body's `let`s are gone after it.
+        let own: Vec<DefId> = (body.iter())
+            .filter(|&&s| matches!(self.ast.stmts[s], Stmt::Let { .. }))
+            .filter_map(|&s| self.names.local(s))
+            .chain([def])
+            .collect();
+        self.facts.forget(|p| p.roots().iter().any(|root| own.contains(root)));
+        self.errors.truncate(errors);
+        let after = std::mem::replace(&mut self.facts, around);
+        whole.then_some(after)
+    }
+
+    /// Whether `child` calls a method with an `@effect`, `push`, anywhere in it.
+    fn has_effect_call(&self, child: Child) -> bool {
+        if let Child::Expr(e) = child
+            && matches!(self.ast.exprs[e], Expr::MethodCall { .. })
+            && self.method(e).is_some_and(|f| !self.ast.funcs[f].effects.is_empty())
+        {
+            return true;
+        }
+        let mut found = false;
+        let mut look = |c: Child| found = found || self.has_effect_call(c);
+        match child {
+            Child::Expr(e) => self.ast.exprs[e].for_each_child(&mut look),
+            Child::Stmt(s) => self.ast.stmts[s].for_each_child(&mut look),
+        }
+        found
     }
 
     /// After a loop: what holds wherever it's left, at each `break` and, for one that can end

@@ -1,0 +1,10 @@
+// expect: exit 3
+
+/// `for i in 0..2 { v.push(…) }` goes round twice, each time adding 1 to `v.len`: after it,
+/// `v[1]` is inside.
+fn f() -> i32 {
+    let mut v: List<i32> = List::empty();
+    for i in 0..2 { v.push(i as i32 + 1); }
+    v[0] + v[1]
+}
+fn main() -> i32 = f();

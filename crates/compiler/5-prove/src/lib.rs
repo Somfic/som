@@ -267,6 +267,8 @@ struct Prover<'a> {
     /// For each loop being gone through, innermost last: what's known at each `continue`
     /// and each `break`.
     loops: Vec<LoopExits>,
+    /// Going round a loop of a few times once for each: one inside isn't gone round so too.
+    each_time: bool,
     /// Each `&mut self` method's fields of `self` it may change, as `writes` finds them.
     writes: RefCell<HashMap<Id<Func>, Option<Rc<[Box<str>]>>>>,
     /// Closures written at a call for a parameter with a `@contract kernel(i) => …`: what
@@ -316,6 +318,7 @@ impl<'a> Prover<'a> {
             loops: Vec::new(),
             writes: RefCell::default(),
             closure_facts: HashMap::new(),
+            each_time: false,
         }
     }
 }

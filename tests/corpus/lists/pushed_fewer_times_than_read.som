@@ -1,0 +1,9 @@
+// expect: error MaybeOutOfBounds
+
+/// Twice round is two elements, and `v[2]` is a third.
+fn f() -> i32 {
+    let mut v: List<i32> = List::empty();
+    for i in 0..2 { v.push(i as i32); }
+    v[2]
+}
+fn main() -> i32 = f();

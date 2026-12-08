@@ -1,0 +1,12 @@
+// expect: error MaybeOutOfBounds
+
+/// A `break` can leave before the second `push`.
+fn f(stop: bool) -> i32 {
+    let mut v: List<i32> = List::empty();
+    for i in 0..2 {
+        if stop && i == 1 { break }
+        v.push(i as i32);
+    }
+    v[1]
+}
+fn main() -> i32 = f(false);

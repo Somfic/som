@@ -702,7 +702,7 @@ impl Prover<'_> {
 
     /// The integer a constant's value is: `W * H` of `@const W = 60;` and `@const H = 20;`
     /// is 1200. `None` where it isn't one, or a step wraps around.
-    fn const_int(&self, expr: Id<Expr>) -> Option<i128> {
+    pub(crate) fn const_int(&self, expr: Id<Expr>) -> Option<i128> {
         let n = match self.ast.exprs[expr] {
             Expr::Int(n) => n,
             Expr::Neg(inner) => self.const_int(inner)?.checked_neg()?,
