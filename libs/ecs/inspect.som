@@ -42,7 +42,7 @@ pub attribute Inspect
             @for f in T {
                 let hidden = Look::hides(@annotation(f, Hidden))
                 if !hidden {
-                    let look = Look::of(@annotation(f, Min), @annotation(f, Max), @annotation(f, Range), @annotation(f, Slider), @annotation(f, Step), @annotation(f, Suffix), @annotation(f, Tooltip), @annotation(f, Readonly))
+                    let look = Look::of(@annotation(f, Min), @annotation(f, Max), @annotation(f, Range), @annotation(f, Slider), @annotation(f, Step), @annotation(f, Suffix), @annotation(f, Tooltip), @annotation(f, Readonly)).named(@annotation(f, Label), @annotation(f, Group))
                     self.f.show(@name(f), &look, v)
                 }
             }

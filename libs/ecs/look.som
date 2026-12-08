@@ -82,6 +82,24 @@ impl Tooltip {
     pub fn of(text: string) -> Tooltip = Tooltip { text };
 }
 
+/// `@Label("Max health")`: what the field is called where it's shown, in place of its name made readable (`max_health` is "Max health").
+pub struct Label {
+    pub text: string,
+}
+
+impl Label {
+    pub fn of(text: string) -> Label = Label { text };
+}
+
+/// `@Group("Movement")`: the field is shown under a heading of that name, with the fields after it that are in the same group.
+pub struct Group {
+    pub name: string,
+}
+
+impl Group {
+    pub fn of(name: string) -> Group = Group { name };
+}
+
 /// `@Hidden`: the field isn't shown.
 pub struct Hidden {}
 
@@ -114,11 +132,15 @@ pub struct Look {
     pub suffix: string?,
     pub tooltip: string?,
     pub readonly: bool,
+    /// What it's called where it's shown, if it's said: else `title` makes its name readable.
+    pub label: string?,
+    /// The heading of the group it's in, if it's in one.
+    pub group: string?,
 }
 
 impl Look {
     /// A field with nothing said of it.
-    pub fn plain() -> Look = Look { min: none, max: none, slider: false, step: none, suffix: none, tooltip: none, readonly: false };
+    pub fn plain() -> Look = Look { min: none, max: none, slider: false, step: none, suffix: none, tooltip: none, readonly: false, label: none, group: none };
 
     /// What a field's annotations make of it: where the derive reads each (`@annotation(f, Min)`) and gives it, or `none`.
     pub fn of(min: Min?, max: Max?, range: Range?, slider: Slider?, step: Step?, suffix: Suffix?, tooltip: Tooltip?, readonly: Readonly?) -> Look {
@@ -142,6 +164,20 @@ impl Look {
         look
     }
 
+    /// This look with the field's `@Label` and `@Group`, where it has them.
+    pub fn named(self, label: Label?, group: Group?) -> Look {
+        let mut look = self
+        if label { look.label = Share::share(&label.text) }
+        if group { look.group = Share::share(&group.name) }
+        look
+    }
+
+    /// What the field `name` is called where it's shown: its label, or its name made readable.
+    pub fn title(&self, name: string) -> string {
+        if self.label { return Share::share(&self.label) }
+        humanize(name)
+    }
+
     /// Whether the field is annotated `@Hidden`.
     pub fn hides(hidden: Hidden?) -> bool = hidden != none;
 
@@ -152,4 +188,21 @@ impl Look {
         if self.max { out = out.min(self.max) }
         out
     }
+}
+
+/// `max_health` as a person reads it, "Max health": the first letter a capital, an underscore a space.
+pub fn humanize(name: string) -> string {
+    let source = name.bytes
+    let mut bytes: List<u8> = List::with_capacity(source.len)
+    for i in 0..source.len {
+        let b = source[i]
+        if b == 95 {
+            bytes.push(32)
+        } else if i == 0 {
+            bytes.push(b.to_upper())
+        } else {
+            bytes.push(b)
+        }
+    }
+    string::from_bytes(bytes.as_slice())
 }

@@ -435,3 +435,63 @@ impl Visitor for Icons {
     fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
 }
+
+/// A visitor that writes down the title and group each field is shown with: `title [group]`.
+struct Titles {
+    lines: List<string>,
+}
+
+impl Titles {
+    fn note(&mut self, name: string, look: &Look) {
+        let group = if look.group { Share::share(&look.group) } else { string::from("-") }
+        self.lines.push("{look.title(name)} [{group}]")
+    }
+}
+
+impl Visitor for Titles {
+    fn begin(&mut self, name: string, icon: string) {}
+    fn end(&mut self) {}
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) { self.note(name, look) }
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) { self.note(name, look) }
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) { self.note(name, look) }
+    fn text(&mut self, name: string, value: &mut string, look: &Look) { self.note(name, look) }
+    fn label(&mut self, name: string, text: string, look: &Look) { self.note(name, look) }
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) { self.note(name, look) }
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) { self.note(name, look) }
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) { self.note(name, look) }
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.note(name, look) }
+}
+
+@Inspect
+struct Tuning {
+    @Group("Movement")
+    walk_speed: f32,
+    @Group("Movement")
+    run_speed: f32,
+    @Label("Max HP") @Group("Combat")
+    max_health: i32,
+    plain_field: i32,
+}
+
+@test
+fn a_field_is_titled_by_its_label_or_its_name_made_readable_and_grouped() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Tuning { walk_speed: 1.0, run_speed: 3.0, max_health: 10, plain_field: 0 })
+    let mut visitor: any Visitor = Titles { lines: List::empty() }
+    world.inspect(e, &mut visitor)
+    let titles = &visitor as? &Titles else return
+    let lines = &titles.lines
+    assert(has_line(lines, string::from("Walk speed [Movement]")), "an unlabelled field in a group")
+    assert(has_line(lines, string::from("Run speed [Movement]")), "and the next in it")
+    assert(has_line(lines, string::from("Max HP [Combat]")), "a label wins over the name")
+    assert(has_line(lines, string::from("Plain field [-]")), "no group")
+}
+
+@test
+fn a_name_is_made_readable_by_a_capital_and_spaces() {
+    assert(humanize(string::from("max_health")) == "Max health", "two words")
+    assert(humanize(string::from("x")) == "X", "one letter")
+    assert(humanize(string::from("hp")) == "Hp", "one word")
+    assert(humanize(string::from("")) == "", "none")
+}
