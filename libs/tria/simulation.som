@@ -35,6 +35,9 @@ fn doll_made<W: physics::World>(world: &mut W, desc: &physics::RagdollDesc, pose
 /// How hard the earth pulls, in metres a second each second.
 @const EARTH: f32 = 9.81
 
+/// How long each step of the world is, in seconds: a sixtieth.
+@const STEP: f32 = 0.016666668
+
 /// How much of the tension of the joints is used to start with: enough to hold a posture, not to stand against gravity.
 @const WEIGHT: f32 = 1.0
 
@@ -47,6 +50,8 @@ pub struct Simulation {
     pub weight: f32,
     /// What the world's gravity is set to, for knowing when `gravity` changed.
     applied: bool,
+    /// Time given to `advance` that hasn't been stepped through yet.
+    owed: f32,
 }
 
 impl Simulation {
@@ -54,7 +59,7 @@ impl Simulation {
     pub fn new() -> Simulation {
         let mut world = jolt::World::new()
         physics::World::set_gravity(&mut world, vec3(0.0, -EARTH, 0.0))
-        Simulation { world, dolls: List::empty(), gravity: true, weight: WEIGHT, applied: true }
+        Simulation { world, dolls: List::empty(), gravity: true, weight: WEIGHT, applied: true, owed: 0.0 }
     }
 
     /// The level, solid: its triangles in the world (`Gltf::triangles`), which don't move.
@@ -65,7 +70,7 @@ impl Simulation {
     /// A ragdoll for `entity`, made from `skeleton` (standing in its bind pose, RiggedFigure's names) with its root moved to `at`, pulled to the neutral body posture. False if it couldn't be made.
     pub fn add_doll(&mut self, entity: ecs::Entity, skeleton: &anim::Skeleton, at: Transform) -> bool {
         let bind = skeleton.bind_pose().places(skeleton)
-        let joints = ragdoll::Joints::figure()
+        let joints = @ragdoll::Joints::figure()
         let axes = ragdoll::BodyAxes::y_up_facing_z()
         let desc = ragdoll::body_of(skeleton, &bind, &joints, 25.0, axes.forward)
         let mut placed: List<Transform> = List::with_capacity(bind.len)
@@ -84,6 +89,16 @@ impl Simulation {
     pub fn has(&self, entity: ecs::Entity) -> bool {
         for d in &self.dolls { if d.entity == entity { return true } }
         false
+    }
+
+    /// `seconds` of time to go through, in steps of a fixed size (`STEP`, since a physics world is stepped the same each time) and what is left over carried to the next call, so a frame that
+    /// takes longer or shorter doesn't change what happens. At most a tenth of a second at once, for a frame that took very long (a window dragged).
+    pub fn advance(&mut self, seconds: f32) {
+        self.owed += seconds.clamp(0.0, 0.1)
+        while self.owed >= STEP {
+            self.step(STEP)
+            self.owed -= STEP
+        }
     }
 
     /// The world `dt` seconds on: gravity as it is set, each doll pulled by its joints' tension, then the step.

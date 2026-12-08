@@ -23,8 +23,9 @@ use tria
 /// Which way the figure faces: turned this far about the way up from the way he is modelled, which is along +x.
 @const FACING: f32 = 3.1415927
 
-/// The figures to put in the level, as far as they're downloaded: what each is called, its file beside this one, and where it stands.
-@const FIGURES: [(string, string, Vec3); 2] = [("CesiumMan", "CesiumMan.glb", vec3(-6.0, 0.0, 0.0)), ("BrainStem", "BrainStem.glb", vec3(-6.0, 0.0, -3.0))]
+/// The figures to put in the level, as far as they're downloaded: what each is called, its file beside this one, where it stands, and whether it plays its animation (false) or is a ragdoll (true), which falls and
+/// is pulled to NASA's neutral body posture, and can be pushed about.
+@const FIGURES: [(string, string, Vec3, bool); 3] = [("CesiumMan", "CesiumMan.glb", vec3(-6.0, 0.0, 0.0), false), ("BrainStem", "BrainStem.glb", vec3(-6.0, 0.0, -3.0), false), ("RiggedFigure", "RiggedFigure.glb", vec3(-4.5, 1.0, 0.8), true)]
 
 /// A file beside this one, when run from the repository or from here, if it is there.
 fn beside(name: string) -> string? {
@@ -52,6 +53,21 @@ fn main() {
     let mut window = sdl::Window::open("test level", 1280, 720)
     let mut gpu = wgpu::Gpu::open(&window)
     gpu.set_owner(string::from("level"))
+    // The level as solid, for what falls on it: its triangles in the world, in a physics world that the ragdolls are in too.
+    let mut sim = Simulation::new()
+    match model::gltf::Gltf::load(path) {
+        fail e => println("no solid level: {e}"),
+        solid => {
+            let scene = solid.default_scene() else 0
+            match solid.triangles(scene) {
+                fail e => println("no solid level: {e}"),
+                triangles => {
+                    let (points, corners) = triangles
+                    sim.add_level(&points, &corners)
+                }
+            }
+        },
+    }
     let model = scene::Model::load(&mut gpu, path) else e => {
         println("couldn't load the level: {e}")
         return
@@ -73,7 +89,7 @@ fn main() {
     let people = world.spawn()
     world.add(people, ecs::Name::of("Characters"))
     for figure in FIGURES {
-        let (name, file, at) = figure
+        let (name, file, at, ragdoll) = figure
         let path = beside(file) else {
             println("no {file}: run example/level/download.sh to put {name} in the level")
             continue
@@ -83,9 +99,16 @@ fn main() {
         let person = world.spawn()
         world.add(person, ecs::Name::of(name))
         world.add(person, Transform::new(at, Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), FACING)))
+        if ragdoll {
+            // Made from the skeleton, standing where it is put, and let go.
+            if !sim.add_doll(person, &made.rig.skeleton, Transform::at(at)) { println("couldn't make a ragdoll of {name}") }
+        }
         world.add(person, Actor { character: made })
         world.set_parent(person, people)
     }
+    let physics = world.spawn()
+    world.add(physics, ecs::Name::of("Physics"))
+    world.add(physics, sim)
 
     let mut frame = realtime::Frame::new(&mut gpu)
     let mut passes = renderer::passes(&mut gpu)
@@ -165,9 +188,31 @@ fn main() {
             air.update_over(&mut gpu, TOWARDS_SUN, focus_low, focus_high)
             sky = air.sky()
         }
+        // The physics: G puts gravity on and off, then the bodies are stepped and each ragdoll is drawn by the pose they have.
+        let mut dolls: List<Shown> = List::empty()
+        {
+            let simulation = world.get_mut<Simulation>(physics) else return
+            if !typing && window.pressed(sdl::Key::G) { simulation.gravity = !simulation.gravity }
+            simulation.advance(seconds)
+            dolls = simulation.poses()
+        }
+        for shown in &dolls {
+            let actor = world.get_mut<Actor>(shown.entity) else continue
+            actor.character.show_pose(&mut gpu, &shown.pose)
+            // What the shadows are fitted to goes with it.
+            actor.character.extent_low = shown.centre - vec3(1.5, 1.5, 1.5)
+            actor.character.extent_high = shown.centre + vec3(1.5, 1.5, 1.5)
+        }
         // The figures: each a frame on in its walk, where its entity is, and drawn by the matrices of its joints.
         frame.clear_characters()
         for e in world.with<Actor>() {
+            let mut is_doll = false
+            for shown in &dolls { if shown.entity == e { is_doll = true } }
+            if is_doll {
+                let actor = world.get_mut<Actor>(e) else continue
+                frame.show_character(&actor.character)
+                continue
+            }
             let mut place = Transform::identity()
             let at = world.get<Transform>(e)
             if at { place = *at }
