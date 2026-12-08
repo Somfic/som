@@ -269,8 +269,10 @@ impl Facts<'_> {
         if let Some(&known) = self.pure.get(&func) {
             return known;
         }
-        // Failing while compiling is an error, not something done outside the program.
-        if Some(func) == self.mir.fail || Some(func) == self.mir.overflowed {
+        // A plain `+` checked for going past an end of its type is as pure as it was before
+        // the check. `som::fail` itself isn't: what can fail (an `assert`, a test's) is left
+        // as it was, as before overflow was checked, or every test's calls would be said.
+        if Some(func) == self.mir.overflowed {
             return true;
         }
         let function = &self.mir.funcs[func];
