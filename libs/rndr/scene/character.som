@@ -43,6 +43,10 @@ pub struct Character {
     /// The box round the mesh in the pose it was made in, in the skeleton's own space, before the `origin` and the `place`: what `world_bounds` is made from.
     pub extent_low: Vec3,
     pub extent_high: Vec3,
+    /// Where it was in the world the frame before, which `advance` notes: what a corner's movement is made from, with the palette's pose before this one.
+    last_place: Transform,
+    before_place: Transform,
+    advanced: u32,
 }
 
 /// The box from `low` to `high`, put through `origin` and then `place`, and made as much bigger again in each direction as it then is across: the box a character's mesh is in
@@ -134,7 +138,7 @@ impl Character {
         let mut both: List<Mat4> = List::with_capacity(first.len * PALETTE_POSES)
         for _ in 0..PALETTE_POSES { for m in &first { both.push(m) } }
         let palette = gpu.upload(both.as_slice())
-        Character { rig, clips, meshes, skins, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high }
+        Character { rig, clips, meshes, skins, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high, last_place: Transform::identity(), before_place: Transform::identity(), advanced: 0 }
     }
 
     /// The clip called `name` is the one that plays, from its start; false if there's none.
@@ -152,6 +156,10 @@ impl Character {
 
     /// `seconds` on in the clip that plays: its pose now, and the palette it makes, this frame's and the one before's written to the GPU, once.
     pub fn advance(&mut self, gpu: &mut wgpu::Gpu, seconds: f32) {
+        // Where it is now is where it was, for the next frame to ask: and before the first there is no before.
+        self.before_place = if self.advanced == 0 { self.place } else { self.last_place }
+        self.last_place = self.place
+        self.advanced += 1
         self.time += seconds
         let clip = self.clips.get(self.clip)
         if clip { clip.sample(self.time, self.looped, &mut self.pose) }
@@ -165,6 +173,9 @@ impl Character {
 
     /// Where it is in the world, as a matrix.
     pub fn matrix(&self) -> Mat4 = self.place as Mat4;
+
+    /// Where it was a frame before, as a matrix: what its movement since is, by `Surface::motion`.
+    pub fn before_matrix(&self) -> Mat4 = self.before_place as Mat4;
 
     /// A box in the world with all of the character in it, in whatever pose it's in: the mesh's box as it was made, through the skeleton's origin and its place, made as much bigger again in each
     /// direction as it is across, which a pose swings its limbs out by and a bind pose doesn't say. What the sun's shadows are fitted to, with the model's.
