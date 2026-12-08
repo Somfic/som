@@ -324,6 +324,18 @@ impl Prover<'_> {
     }
 
     fn expr_ty(&self, expr: Id<Expr>) -> Option<TypeId> {
+        // `a.len` of an array or slice is typed as whatever integer it's used as, `i32` where
+        // nothing says; what it is is a `usize`.
+        if let Expr::Field { object, ref field } = self.ast.exprs[expr]
+            && &*field.name == som_lang::LEN
+            && matches!(
+                self.typed.ty(self.through_ref(self.typed.expr(object))),
+                Ty::Array { .. } | Ty::Slice(_)
+            )
+            && let Some(usize) = self.typed.table.lookup(&Ty::Int(som_lang::IntTy::USize))
+        {
+            return Some(usize);
+        }
         Some(self.typed.expr(expr))
     }
 

@@ -1,0 +1,8 @@
+// expect: error MaybeOutOfBounds
+
+/// Through a `u8` the remainder can lose its top bits.
+fn pick(a: &[i32], h: u64) -> i32 {
+    if a.len == 0 { return 0 }
+    a[(h % a.len as u64) as u8 as usize]
+}
+fn main() -> i32 = pick(&[1, 2, 3], 7);

@@ -1,0 +1,15 @@
+// expect: exit 5
+
+/// `(h % a.len as u64) as usize`: the remainder is below `a.len`, a `usize`, so casting it
+/// back keeps the number, and it's still below `a.len`.
+fn pick(a: &[i32], h: u64) -> i32 {
+    let size = a.len;
+    if size == 0 { return 0 }
+    a[(h % size as u64) as usize]
+}
+fn pick2(a: &[i32], h: u64) -> i32 {
+    if a.len == 0 { return 0 }
+    let i = (h % a.len as u64) as usize;
+    a[i]
+}
+fn main() -> i32 = pick(&[1, 2, 3], 7) + pick2(&[1, 2, 3], 8);

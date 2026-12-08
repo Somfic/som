@@ -41,6 +41,9 @@ impl Prover<'_> {
         let more = match self.ast.exprs[expr] {
             Expr::Binary { op, lhs, rhs } => self.binary_bounds(expr, op, lhs, rhs, upper, depth),
             Expr::Cast { value, .. } if self.widens(value, expr) => self.bounds(value, upper, depth + 1),
+            Expr::Cast { value, .. } if self.keeps_number(value, expr, depth) => {
+                self.bounds(value, upper, depth + 1)
+            }
             Expr::Block {
                 ref stmts,
                 value: Some(value),
@@ -201,6 +204,18 @@ impl Prover<'_> {
             }
         }
         found
+    }
+
+    /// Whether casting `value` to the type of `cast` keeps its number though the type is
+    /// narrower: it's never below 0 and at most a place of a type `cast`'s holds all of.
+    /// `(h % size as u64) as usize` of a `usize` `size`.
+    fn keeps_number(&mut self, value: Id<Expr>, cast: Id<Expr>, depth: usize) -> bool {
+        let Some(to) = self.int_ty(cast) else {
+            return false;
+        };
+        self.is_integer(value)
+            && self.not_negative(value)
+            && (self.bounds(value, true, depth + 1).iter()).any(|most| self.below_a_place(most, to))
     }
 
     /// Whether `expr` is never below 0: unsigned, or known not to be.

@@ -79,7 +79,7 @@ impl Prover<'_> {
 
     /// Whether `value` is known to be at most a place of a type whose values `int` holds
     /// all of.
-    fn below_a_place(&self, value: &Value<Place>, int: IntTy) -> bool {
+    pub(crate) fn below_a_place(&self, value: &Value<Place>, int: IntTy) -> bool {
         // Only a place something's known of can be known to be above it.
         let known = self.facts.places();
         (self.place_ints.iter())
