@@ -706,13 +706,17 @@ fn a_man_falling_forward_puts_his_hands_out_in_front_and_one_falling_backward_do
 }
 
 @test
-fn a_ragdoll_has_a_fall_reflex_to_start_with_and_sources_can_be_added_and_weighed() {
+fn a_ragdoll_has_a_fall_reflex_that_is_off_to_start_with_and_sources_can_be_added_and_weighed() {
     let skeleton = rigged_figure() else return
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
     sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &ragdoll::Build::man(40.0), &ragdoll::Joints::figure())
     let doll = sim.dolls.get(0) else @fail("no doll")
-    assert(doll.layers.weight_of(&string::from("fall")) == 1.0, "the reflex, all of it")
+    assert(doll.layers.weight_of(&string::from("fall")) == 0.0, "the reflex is there, and off")
+    let mut ragdoll_component = Ragdoll::new()
+    assert(!ragdoll_component.reflexes, "and the component says so")
+    ragdoll_component.reflexes = true
+    sim.set_layer_weight(who, string::from("fall"), 1.0)
     let mut pose = skeleton.bind_pose()
     let first = pose.locals.get_mut(1) else @fail("no joint")
     first.rotation = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), 0.5)

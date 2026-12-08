@@ -127,7 +127,7 @@ pub struct Ragdoll {
 
 impl Ragdoll {
     /// A man of a child's size, as the figure is.
-    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0), show_colliders: false, show_bones: false, reflexes: true, animation: 0.0, dual_skinning: true };
+    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0), show_colliders: false, show_bones: false, reflexes: false, animation: 0.0, dual_skinning: true };
 
     pub fn build(&self) -> ragdoll::Build = ragdoll::Build { kilos: self.kilos, woman: self.woman };
 }
@@ -547,10 +547,10 @@ fn copied(points: &List<List<Vec3>>) -> List<List<Vec3>> {
 /// What a doll's sources are told before there has been a step.
 fn blank_view() -> ragdoll::View = ragdoll::View { current: List::empty(), speed: 0.0, height: none, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 0.0 };
 
-/// The sources a ragdoll starts with: the fall reflex, which braces it when it falls.
+/// The sources a ragdoll starts with: the fall reflex, which braces it when it falls, none of it used to start with (`Ragdoll::reflexes`).
 fn reflexes_of(skeleton: &anim::Skeleton, joints: &ragdoll::Joints) -> ragdoll::Layers {
     let mut layers = ragdoll::Layers::new()
-    layers.add(ragdoll::FallReflex::new(skeleton, joints, &ragdoll::BodyAxes::y_up_facing_z()), 1.0)
+    layers.add(ragdoll::FallReflex::new(skeleton, joints, &ragdoll::BodyAxes::y_up_facing_z()), 0.0)
     layers
 }
 
