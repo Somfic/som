@@ -24,20 +24,8 @@ impl Quat {
         Quat { x: a.x * s, y: a.y * s, z: a.z * s, w: (angle * 0.5).cos() }
     }
 
-    /// The turn undone: `q.inverse.compose(q)` is `identity()`.
+    /// The turn undone: `q.inverse * q` is `identity()`.
     pub prop inverse: Quat = Quat { x: -.x, y: -.y, z: -.z, w: .w };
-
-    /// `self` after `then`: the turn that rotating by `then` first and by `self` second makes.
-    pub fn compose(&self, then: Quat) -> Quat {
-        let a = *self
-        let b = then
-        Quat {
-            x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
-            y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
-            z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
-            w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
-        }.normalized
-    }
 
     /// `v` turned.
     pub fn rotate(&self, v: Vec3) -> Vec3 {
@@ -61,11 +49,94 @@ impl Quat {
     pub fn nlerp(&self, to: Quat, t: f32) -> Quat {
         let sign = if self.dot(to) < 0.0 { -1.0 } else { 1.0 }
         Quat {
-            x: .x + (to.x * sign - .x) * t
-            y: .y + (to.y * sign - .y) * t
-            z: .z + (to.z * sign - .z) * t
-            w: .w + (to.w * sign - .w) * t
+            x: .x + (to.x * sign - .x) * t,
+            y: .y + (to.y * sign - .y) * t,
+            z: .z + (to.z * sign - .z) * t,
+            w: .w + (to.w * sign - .w) * t,
         }.normalized
+    }
+
+    /// From `self` to `to` by `t` turning at a constant speed, where `nlerp` is slower at the ends than in
+    /// the middle: for a turn that is seen all the way through. Takes the short
+    /// way round as `nlerp` does.
+    pub fn slerp(&self, to: Quat, t: f32) -> Quat {
+        let mut cos = self.dot(to)
+        let sign = if cos < 0.0 { -1.0 } else { 1.0 }
+        cos = cos * sign
+        // Close enough that the angle between is nearly 0, where dividing by its sine is dividing
+        // by nothing: the straight line is the arc.
+        if cos > 0.9995 { return self.nlerp(to, t) }
+        let angle = cos.acos()
+        let sine = angle.sin()
+        let from_by = ((1.0 - t) * angle).sin() / sine
+        let to_by = (t * angle).sin() / sine * sign
+        Quat {
+            x: .x * from_by + to.x * to_by,
+            y: .y * from_by + to.y * to_by,
+            z: .z * from_by + to.z * to_by,
+            w: .w * from_by + to.w * to_by,
+        }.normalized
+    }
+
+    /// The turn split into the part about `axis` (the twist) and the rest (the swing), which
+    /// `swing * twist` puts back together: `(swing, twist)`. The twist is how a shoulder or a
+    /// hip's joint limit reads a turn about the bone, the swing how far its axis has moved.
+    /// Where the turn is half a turn from the axis there is no twist to speak of and `twist` is
+    /// `identity()`.
+    pub fn swing_twist(&self, axis: Vec3) -> (Quat, Quat) {
+        let a = axis.normalized
+        let along = a * (vec3(.x, .y, .z).dot(a))
+        let length = along.dot(along) + .w * .w
+        if length < 0.000001 { return (*self, Quat::identity()) }
+        let twist = Quat { x: along.x, y: along.y, z: along.z, w: .w }.normalized
+        let swing = *self * twist.inverse;
+        (swing, twist)
+    }
+}
+
+/// `a * b`: the turn that turning by `b` first and by `a` second makes, as matrices multiply:
+/// `(a * b).rotate(v)` is `a.rotate(b.rotate(v))`.
+impl Multiply for Quat {
+    fn multiply(&self, other: &Quat) -> Quat {
+        let a = *self
+        let b = *other
+        Quat {
+            x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+            y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+            z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+            w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+        }.normalized
+    }
+}
+
+/// `m as Quat`: the turn a matrix makes, for one that only turns. A matrix that scales or
+/// shears has no quaternion, and one that moves loses that, so this is `as` and not `From`.
+impl Cast<Quat> for Matrix<4, 4> {
+    fn cast(self) -> Quat {
+        let m00 = self.columns[0].x
+        let m10 = self.columns[0].y
+        let m20 = self.columns[0].z
+        let m01 = self.columns[1].x
+        let m11 = self.columns[1].y
+        let m21 = self.columns[1].z
+        let m02 = self.columns[2].x
+        let m12 = self.columns[2].y
+        let m22 = self.columns[2].z
+        let trace = m00 + m11 + m22
+        // Whichever of w, x, y and z is the biggest is divided by, so none of them is nearly 0.
+        if trace > 0.0 {
+            let s = (trace + 1.0).sqrt() * 2.0
+            Quat { x: (m21 - m12) / s, y: (m02 - m20) / s, z: (m10 - m01) / s, w: s * 0.25 }.normalized
+        } else if m00 > m11 && m00 > m22 {
+            let s = (1.0 + m00 - m11 - m22).sqrt() * 2.0
+            Quat { x: s * 0.25, y: (m01 + m10) / s, z: (m02 + m20) / s, w: (m21 - m12) / s }.normalized
+        } else if m11 > m22 {
+            let s = (1.0 + m11 - m00 - m22).sqrt() * 2.0
+            Quat { x: (m01 + m10) / s, y: s * 0.25, z: (m12 + m21) / s, w: (m02 - m20) / s }.normalized
+        } else {
+            let s = (1.0 + m22 - m00 - m11).sqrt() * 2.0
+            Quat { x: (m02 + m20) / s, y: (m12 + m21) / s, z: s * 0.25, w: (m10 - m01) / s }.normalized
+        }
     }
 }
 

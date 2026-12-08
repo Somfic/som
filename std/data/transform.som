@@ -28,7 +28,7 @@ impl Transform {
     /// `self` placed in `parent`: what `parent.point(self.point(p))` is, as one.
     pub fn in_space_of(&self, parent: Transform) -> Transform = Transform {
         position: parent.point(.position),
-        rotation: parent.rotation.compose(.rotation),
+        rotation: parent.rotation * .rotation,
     };
 
     /// The way back: `t.inverse().in_space_of(t)` is `identity()`.

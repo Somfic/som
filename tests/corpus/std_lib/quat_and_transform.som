@@ -1,7 +1,7 @@
 // expect: exit 0
 
 // `Quat` and `Transform`: a `Quat` turns vectors as `Mat4::rotation_y` does, undoes with its inverse,
-// composes in order and takes the short way round; a `Transform` places a point, goes back with
+// multiplies in order and takes the short way round; a `Transform` places a point, goes back with
 // its inverse and has a matrix that agrees.
 
 fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
@@ -23,13 +23,13 @@ fn main() -> i32 {
 
     // Its inverse undoes it, and two quarters are a half.
     if !near3(q.inverse.rotate(q.rotate(vec3(1.0, 2.0, 3.0))), vec3(1.0, 2.0, 3.0)) { return 4 }
-    if !near3(q.compose(q).rotate(vec3(0.0, 0.0, 1.0)), vec3(0.0, 0.0, -1.0)) { return 5 }
+    if !near3((q * q).rotate(vec3(0.0, 0.0, 1.0)), vec3(0.0, 0.0, -1.0)) { return 5 }
 
-    // `a.compose(b)` turns by `b` first, so the order matters: y goes to z and then to x, or stays
+    // `a * b` turns by `b` first, so the order matters: y goes to z and then to x, or stays
     // where it is and then goes to z.
     let about_x = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), quarter)
-    let x_then_y = q.compose(about_x).rotate(vec3(0.0, 1.0, 0.0))
-    let y_then_x = about_x.compose(q).rotate(vec3(0.0, 1.0, 0.0))
+    let x_then_y = (q * about_x).rotate(vec3(0.0, 1.0, 0.0))
+    let y_then_x = (about_x * q).rotate(vec3(0.0, 1.0, 0.0))
     if !near3(x_then_y, vec3(1.0, 0.0, 0.0)) { return 6 }
     if !near3(y_then_x, vec3(0.0, 0.0, 1.0)) { return 7 }
 

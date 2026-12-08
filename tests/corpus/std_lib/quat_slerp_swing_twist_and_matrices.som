@@ -1,0 +1,86 @@
+// expect: exit 0
+
+// `Quat`'s slerp, its swing-twist split, and the way to and from a `Mat4`.
+
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
+
+fn near3(a: Vec3, b: Vec3) -> bool = near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z)
+
+/// Whether `a` and `b` turn `v` the same way, which is whether they're the same turn.
+fn same_turn(a: Quat, b: Quat) -> bool {
+    let v = vec3(0.3, 0.5, 0.8)
+    near3(a.rotate(v), b.rotate(v))
+}
+
+fn main() -> i32 {
+    let quarter = 1.5707964
+    let up = vec3(0.0, 1.0, 0.0)
+    let z = vec3(0.0, 0.0, 1.0)
+
+    // slerp: ends, middle, and the angle goes steadily.
+    let a = Quat::identity()
+    let b = Quat::from_axis_angle(up, quarter)
+    if !same_turn(a.slerp(b, 0.0), a) { return 1 }
+    if !same_turn(a.slerp(b, 1.0), b) { return 2 }
+    if !same_turn(a.slerp(b, 0.5), Quat::from_axis_angle(up, quarter * 0.5)) { return 3 }
+    if !same_turn(a.slerp(b, 0.25), Quat::from_axis_angle(up, quarter * 0.25)) { return 4 }
+
+    // slerp takes the short way: from 10 degrees to 350 is 20 degrees back, not 340 forwards,
+    // so the middle is 0, and so it is when the target is written as its negation.
+    let ten = Quat::from_axis_angle(up, 0.1745329)
+    let far = Quat::from_axis_angle(up, 6.1086524)
+    if !same_turn(ten.slerp(far, 0.5), Quat::identity()) { return 5 }
+    let negated = Quat { x: -far.x, y: -far.y, z: -far.z, w: -far.w }
+    if !same_turn(ten.slerp(negated, 0.5), Quat::identity()) { return 6 }
+    // And it ends where it was going, whichever sign the target has.
+    if !same_turn(ten.slerp(negated, 1.0), far) { return 7 }
+
+    // Two turns that are the same one are slerped without a division by nothing.
+    let same = a.slerp(a, 0.5)
+    if !near(same.w, 1.0) { return 8 }
+
+    // Swing and twist put the turn back: swing * twist is where it started.
+    let turn = Quat::from_axis_angle(vec3(1.0, 2.0, 3.0), 2.1)
+    let (swing, twist) = turn.swing_twist(up)
+    if !same_turn(swing * twist, turn) { return 9 }
+    // The twist is about the axis, and the swing has none of it.
+    if !near3(twist.rotate(up), up) { return 10 }
+    let (_, none_left) = swing.swing_twist(up)
+    if !near(none_left.w.abs(), 1.0) { return 11 }
+
+    // A turn about the axis is all twist, one across it all swing.
+    let (s1, t1) = Quat::from_axis_angle(up, 0.9).swing_twist(up)
+    if !same_turn(s1, Quat::identity()) { return 12 }
+    if !same_turn(t1, Quat::from_axis_angle(up, 0.9)) { return 13 }
+    let (s2, t2) = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), 0.9).swing_twist(up)
+    if !same_turn(t2, Quat::identity()) { return 14 }
+    if !same_turn(s2, Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), 0.9)) { return 15 }
+
+    // A half turn across the axis has no twist to find, and still recombines.
+    let flip = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), 3.1415927)
+    let (s3, t3) = flip.swing_twist(up)
+    if !same_turn(s3 * t3, flip) { return 16 }
+
+    // The axis needn't be length 1.
+    let (s4, t4) = turn.swing_twist(vec3(0.0, 7.0, 0.0))
+    if !same_turn(s4 * t4, turn) || !same_turn(t4, twist) { return 17 }
+
+    // A matrix goes to a quaternion and back, in every case of the conversion: a turn of any size
+    // about each axis (the biggest of w, x, y and z differs), and a general one.
+    let axes = [vec3(1.0, 0.0, 0.0), up, z, vec3(1.0, 2.0, 3.0), vec3(-3.0, 1.0, -2.0)]
+    let angles = [0.0, 0.7, 2.0, 3.1415927, 4.5, 6.0]
+    let mut at = 0
+    for i in 0..5 {
+        for j in 0..6 {
+            let q = Quat::from_axis_angle(axes[i], angles[j])
+            let m = q as Mat4
+            let back = m as Quat
+            if !same_turn(back, q) { return 20 + at }
+            // And the matrix does what the quaternion does.
+            let v = vec3(0.3, 0.5, 0.8)
+            if !near3((m * vec4(v, 0.0)).xyz, q.rotate(v)) { return 80 + at }
+            at += 1
+        }
+    }
+    0
+}
