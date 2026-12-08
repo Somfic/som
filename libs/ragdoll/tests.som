@@ -193,3 +193,155 @@ fn relaxing_a_ragdoll_every_frame_brings_it_to_its_neutral_posture() {
     assert((turned(&world, id, 1) - 0.4).abs() < 0.03, "the hip came to 0.4: {turned(&world, id, 1)}")
     assert((turned(&world, id, 2) - 0.8).abs() < 0.03, "the knee to 0.8: {turned(&world, id, 2)}")
 }
+
+// The neutral body posture (`posture.som`): NASA's numbers, and the turns that make a skeleton rest in it.
+
+fn rad(degrees: f32) -> f32 = degrees * 0.017453292
+
+@test
+fn the_msis_posture_is_the_one_in_table_1_of_the_report() {
+    let p = Posture::msis()
+    assert(near(p.hip_flexion, 50.0) && near(p.hip_abduction, 18.5) && near(p.knee_flexion, 50.0) && near(p.ankle_plantar, 21.0), "the legs")
+    assert(near(p.waist_flexion, 0.0) && near(p.neck_flexion, 24.0), "the trunk")
+    assert(near(p.shoulder_flexion, 36.0) && near(p.shoulder_abduction, 50.0) && near(p.shoulder_rotation, 86.6) && near(p.elbow_flexion, 90.0), "the arms")
+}
+
+@test
+fn six_crew_members_are_in_the_table_each_side_averaged() {
+    let crew = Posture::crew()
+    assert(crew.len == 6, "six")
+    // Crew 2's knees are 83 and 87: 85. Crew 6's are 11 and 12.
+    let two = crew.get(1) else @fail("no crew 2")
+    let six = crew.get(5) else @fail("no crew 6")
+    assert(near(two.knee_flexion, 85.0) && near(six.knee_flexion, 11.5), "knees: {two.knee_flexion} {six.knee_flexion}")
+    // Crew 3's ankles are 29 and 30; crew 4's shoulders are 33 and 35 of flexion.
+    let three = crew.get(2) else @fail("no crew 3")
+    let four = crew.get(3) else @fail("no crew 4")
+    assert(near(three.ankle_plantar, 29.5) && near(four.shoulder_flexion, 34.0), "ankle and shoulder")
+}
+
+@test
+fn the_tolerance_is_half_the_spread_of_the_crew_in_each_joint() {
+    let t = Posture::tolerance()
+    // The knee goes from crew 6's 11.5 to crew 2's 85; the hip from 12 to 33; the waist from 0 to crew 1's 13.
+    assert(near(t.knee_flexion, 36.75), "knee {t.knee_flexion}")
+    assert(near(t.hip_flexion, 10.5), "hip {t.hip_flexion}")
+    assert(near(t.waist_flexion, 6.5), "waist {t.waist_flexion}")
+    assert(t.shoulder_rotation > 20.0 && t.neck_flexion > 5.0, "the arms and neck differ too")
+}
+
+@test
+fn a_hip_flexed_swings_the_thigh_forward_and_abducted_out_to_its_own_side() {
+    let axes = BodyAxes::y_up_facing_z()
+    let mut p = Posture::msis()
+    p.hip_abduction = 0.0
+    // A thigh hangs down; flexed 50 it goes forward by sin 50 and up by cos 50 of its length.
+    let thigh = p.hip(&axes, Side::Left).rotate(vec3(0.0, -1.0, 0.0))
+    assert(near(thigh.z, 0.766044) && near(thigh.y, -0.642788) && near(thigh.x, 0.0), "{thigh.x} {thigh.y} {thigh.z}")
+    p.hip_flexion = 0.0
+    p.hip_abduction = 30.0
+    let left = p.hip(&axes, Side::Left).rotate(vec3(0.0, -1.0, 0.0))
+    let right = p.hip(&axes, Side::Right).rotate(vec3(0.0, -1.0, 0.0))
+    assert(near(left.x, 0.5) && near(right.x, -0.5), "the left leg goes left and the right goes right: {left.x} {right.x}")
+}
+
+@test
+fn a_knee_folds_the_shin_back_and_a_foot_points_its_toes_down() {
+    let axes = BodyAxes::y_up_facing_z()
+    let p = Posture::msis()
+    let shin = p.knee(&axes).rotate(vec3(0.0, -1.0, 0.0))
+    assert(shin.z < -0.7 && near(shin.z, -0.766044), "back: {shin.z}")
+    let toes = p.ankle(&axes).rotate(vec3(0.0, 0.0, 1.0))
+    assert(toes.y < -0.3 && near(toes.y, -0.358368), "down: {toes.y}")
+}
+
+@test
+fn a_trunk_and_a_neck_bend_forward_and_a_forearm_folds_forward() {
+    let axes = BodyAxes::y_up_facing_z()
+    let mut p = Posture::msis()
+    p.waist_flexion = 20.0
+    let trunk = p.waist(&axes).rotate(vec3(0.0, 1.0, 0.0))
+    assert(trunk.z > 0.3 && near(trunk.z, 0.342020), "the trunk leans forward: {trunk.z}")
+    let head = p.neck(&axes).rotate(vec3(0.0, 1.0, 0.0))
+    assert(head.z > 0.3, "and the head")
+    let forearm = p.elbow(&axes).rotate(vec3(0.0, -1.0, 0.0))
+    assert(near(forearm.z, 1.0) && near(forearm.y, 0.0), "90 at the elbow is level and forward: {forearm.y} {forearm.z}")
+}
+
+@test
+fn a_shoulder_abducts_out_to_its_own_side_and_flexes_forward() {
+    let axes = BodyAxes::y_up_facing_z()
+    let mut p = Posture::msis()
+    p.shoulder_rotation = 0.0
+    p.shoulder_flexion = 0.0
+    p.shoulder_abduction = 50.0
+    let left = p.shoulder(&axes, Side::Left).rotate(vec3(0.0, -1.0, 0.0))
+    let right = p.shoulder(&axes, Side::Right).rotate(vec3(0.0, -1.0, 0.0))
+    assert(near(left.x, 0.766044) && near(right.x, -0.766044), "out: {left.x} {right.x}")
+    p.shoulder_abduction = 0.0
+    p.shoulder_flexion = 36.0
+    let forward = p.shoulder(&axes, Side::Left).rotate(vec3(0.0, -1.0, 0.0))
+    assert(near(forward.z, 0.587785), "forward: {forward.z}")
+}
+
+/// A skeleton with a root and a few joints named as a humanoid rig names them, none turned from the root, the rest not named so.
+fn person() -> anim::Skeleton {
+    let names = ["Hips", "LeftUpLeg", "LeftLeg", "Neck", "LeftArm", "Tail"]
+    let mut list: List<string> = List::empty()
+    let mut parents: List<i32> = List::empty()
+    let mut bind: List<Transform> = List::empty()
+    let mut inverse_bind: List<Mat4> = List::empty()
+    for i in 0..6 {
+        list.push(string::from(names[i]))
+        parents.push(if i == 0 { -1 } else { 0 })
+        bind.push(Transform::identity())
+        inverse_bind.push(Mat4::identity())
+    }
+    anim::Skeleton { names: list, parents, bind, inverse_bind, origin: Transform::identity() }
+}
+
+@test
+fn fitting_a_skeleton_gives_the_named_joints_their_rest_and_leaves_the_others() {
+    let skeleton = person()
+    let mut limits: List<anim::Limits> = List::empty()
+    Posture::msis().fit(&skeleton, &Joints::humanoid(), &BodyAxes::y_up_facing_z(), &Posture::tolerance(), 0.3, &mut limits)
+    assert(limits.len == 6, "a limit for each joint")
+    let knee = limits.get(2) else @fail("no knee")
+    assert(knee.neutral.dot(Posture::msis().knee(&BodyAxes::y_up_facing_z())).abs() > 0.9999, "the knee rests bent 50")
+    assert(near(knee.dead_band, rad(36.75)), "and isn't pulled within the crew's spread of it: {knee.dead_band}")
+    let hip = limits.get(1) else @fail("no hip")
+    assert(hip.neutral.dot(Quat::identity()).abs() < 0.99, "the hip is off straight")
+    // The root and the one that isn't a joint of a person are as they were.
+    let root = limits.get(0) else @fail("no root")
+    let tail = limits.get(5) else @fail("no tail")
+    assert(root.neutral.dot(Quat::identity()).abs() > 0.9999 && near(root.tension, 0.0), "the root")
+    assert(tail.neutral.dot(Quat::identity()).abs() > 0.9999 && near(tail.dead_band, 0.0), "the tail")
+}
+
+@test
+fn a_joint_the_crew_agree_on_still_has_a_dead_band_of_a_few_degrees() {
+    let skeleton = person()
+    let mut limits: List<anim::Limits> = List::empty()
+    let mut agreed = Posture::msis()
+    agreed.knee_flexion = 40.0
+    let none_apart = Posture { hip_flexion: 0.0, hip_abduction: 0.0, knee_flexion: 0.0, ankle_plantar: 0.0, waist_flexion: 0.0, neck_flexion: 0.0, shoulder_flexion: 0.0, shoulder_abduction: 0.0, shoulder_rotation: 0.0, elbow_flexion: 0.0 }
+    agreed.fit(&skeleton, &Joints::humanoid(), &BodyAxes::y_up_facing_z(), &none_apart, 0.3, &mut limits)
+    let knee = limits.get(2) else @fail("no knee")
+    assert(near(knee.dead_band, 0.05), "{knee.dead_band}")
+}
+
+@test
+fn a_fitted_skeleton_relaxes_a_ragdoll_to_the_nasa_posture() {
+    // The knee of the fitted person is pulled to 50 degrees: planned from a straight leg, it pulls.
+    let skeleton = person()
+    let mut limits: List<anim::Limits> = List::empty()
+    Posture::msis().fit(&skeleton, &Joints::humanoid(), &BodyAxes::y_up_facing_z(), &Posture::tolerance(), 0.3, &mut limits)
+    let tension = Tension::new(skeleton, limits)
+    let mut straight: List<Transform> = List::empty()
+    for _ in 0..6 { straight.push(Transform::identity()) }
+    let plan = tension.plan(straight.as_slice())
+    let knee = plan.strengths.get(2) else @fail("no strength")
+    assert(*knee > 0.0, "a straight knee is pulled: {*knee}")
+    let target = plan.targets.get(2) else @fail("no target")
+    assert(target.rotation.dot(Posture::msis().knee(&BodyAxes::y_up_facing_z())).abs() > 0.9999, "to 50 degrees of flexion")
+}
