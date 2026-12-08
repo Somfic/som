@@ -66,6 +66,9 @@ pub fn spent(ms: f32?) -> string = if ms { "{hundredths(ms)} ms" } else { string
 /// inspector over the pipeline and the VRAM (two tabs) in the middle, and what a pass made on the right (`cui_dock_save`'s format).
 @const LAYOUT: cstr = "dock1 h0.56([*Viewport],h0.5(v0.45([*Inspector],[*Pipeline,VRAM]),[*Pass output]))"
 
+/// The same with a Scene panel, for a program that has a world (`Dev::with_scene`): it's a tab of the Inspector's.
+@const LAYOUT_WITH_SCENE: cstr = "dock1 h0.56([*Viewport],h0.5(v0.72([*Scene,Inspector],[*Pipeline,VRAM]),[*Pass output]))"
+
 /// The dev UI's own state between frames: whether it shows at all (F1), which of its panels are
 /// open, which of the inspector's groups are, and the viewport's place in the layout.
 pub struct Dev {
@@ -101,10 +104,17 @@ pub struct Dev {
     /// The box filling the viewport panel, whose rectangle in the last layout is where the
     /// picture's drawn: 0 before the first layout, or while the panel isn't showing.
     pub viewport: u32,
+    /// The Scene panel (`with_scene`, `scene_panel`): whether the program has one, whether it is open, the entity picked in its tree, which of the tree's
+    /// nodes are folded shut, and which component cards are ("entity:component").
+    pub scene_wanted: bool,
+    pub scene: bool,
+    pub selected: ecs::Entity,
+    closed_nodes: List<ecs::Entity>,
+    folded: List<string>,
 }
 
 impl Dev {
-    pub fn new(gpu: &wgpu::Gpu) -> Dev = Dev { preset_line: preset_line(gpu), shown: true, inspector: true, pipeline: true, show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), memory: true, graphics_open: true, atmosphere_open: true, own_inspector: false, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: true, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0 }
+    pub fn new(gpu: &wgpu::Gpu) -> Dev = Dev { preset_line: preset_line(gpu), shown: true, inspector: true, pipeline: true, show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), memory: true, graphics_open: true, atmosphere_open: true, own_inspector: false, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: true, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0, scene_wanted: false, scene: true, selected: ecs::Entity::nobody(), closed_nodes: List::empty(), folded: List::empty() }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
@@ -786,6 +796,10 @@ impl Dev {
             let mut item: CuiMenuItemOpts = zeroed()
             item.checked = self.inspector
             if cui_menu_item_ex(ctx, "Inspector", &item) { self.inspector = !self.inspector }
+            if self.scene_wanted {
+                item.checked = self.scene
+                if cui_menu_item_ex(ctx, "Scene", &item) { self.scene = !self.scene }
+            }
             item.checked = self.pipeline
             if cui_menu_item_ex(ctx, "Pipeline", &item) { self.pipeline = !self.pipeline }
             item.checked = self.memory
@@ -798,7 +812,8 @@ impl Dev {
                 self.inspector = true
                 self.pipeline = true
                 self.memory = true
-                cui_dock_load(ctx, "dock", LAYOUT)
+                self.scene = true
+                cui_dock_load(ctx, "dock", if self.scene_wanted { LAYOUT_WITH_SCENE } else { LAYOUT })
             }
             cui_menu_separator(ctx)
             let zooms: [f32; 5] = [0.7, 0.8, 0.9, 1.0, 1.25]
@@ -825,7 +840,7 @@ impl Dev {
         cui_box_end(ctx)
 
         let mut dock: CuiDockspaceOpts = zeroed()
-        dock.layout = LAYOUT
+        dock.layout = if self.scene_wanted { LAYOUT_WITH_SCENE } else { LAYOUT }
         dock.min_panel_width = 200.0
         cui_dockspace_begin_ex(ctx, "dock", &dock)
 

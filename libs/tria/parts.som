@@ -1,0 +1,60 @@
+//! What tria's own things are as components of an `ecs::World`, each shown in the Scene panel by its `Inspect`: the level's geometry (`Level`), a
+//! walking figure (`Actor`), the camera a program flies (`Eye`) and the air (`Atmosphere`, in its own file). `ecs::Transform` and `ecs::Name`
+//! go with them for where an entity is and what it is called.
+
+/// The geometry a scene is drawn from, as an entity has it: a loaded model and what it is made of.
+pub struct Level {
+    pub model: scene::Model,
+}
+
+impl ecs::Inspect for Level {
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        v.label("triangles", "{self.model.triangles}")
+        v.label("parts", "{self.model.parts}")
+        v.label("lights", "{self.model.lights.len}")
+    }
+}
+
+/// A figure that moves by its joints: a skinned `Character` and the clip it plays. Where it stands is the entity's `Transform`, which the
+/// program puts into `character.place` before the figure is shown.
+pub struct Actor {
+    pub character: scene::Character,
+}
+
+impl ecs::Inspect for Actor {
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        v.label("joints", "{self.character.rig.skeleton.count}")
+        v.label("triangles", "{self.character.triangles}")
+        let mut clip = self.character.clip as i32
+        v.int("clip", &mut clip)
+        let last = self.character.clips.len as i32 - 1
+        self.character.clip = clip.clamp(0, last.max(0)) as usize
+        v.float("time", &mut self.character.time)
+        v.boolean("looped", &mut self.character.looped)
+    }
+}
+
+/// The camera a program flies, as an entity has it: where it is, how far it sees, and how fast it flies.
+pub struct Eye {
+    pub fly: Fly,
+}
+
+impl ecs::Inspect for Eye {
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        v.vec3("position", &mut self.fly.camera.eye)
+        v.float("near", &mut self.fly.camera.near)
+        v.float("far", &mut self.fly.camera.far)
+        v.float("speed", &mut self.fly.speed)
+        v.label("flying", if self.fly.flying { "yes" } else { "no" })
+    }
+}
+
+/// The air: the hour of the day, the haze, the light shafts and the clouds. A change is picked up by the program's next `update`.
+impl ecs::Inspect for Atmosphere {
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        v.float("hour", &mut self.hour)
+        v.float("haze", &mut self.haze)
+        v.float("shafts", &mut self.shafts)
+        v.float("breakup", &mut self.breakup)
+    }
+}

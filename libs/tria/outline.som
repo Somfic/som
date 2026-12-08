@@ -1,0 +1,243 @@
+//! The scene as the F1 screen shows it: a tree of the world's entities, and under it the components of the one picked, each in a card of its
+//! own whose rows are what its `Inspect` says. The rows are drawn by `Rows`, an `ecs::Visitor` that makes a CUI row of each field and
+//! writes a change back to it, so a component needs nothing for being shown but its `Inspect`.
+
+use som::mem
+
+/// A turn as the three angles a person reads, in degrees: about x (pitch), y (yaw, about the way up) and z (roll), taken in the order y, x, z.
+pub fn euler(q: Quat) -> Vec3 {
+    let sx = (-2.0 * (q.y * q.z - q.w * q.x)).clamp(-1.0, 1.0)
+    let pitch = sx.asin()
+    let yaw = f32::atan2(2.0 * (q.x * q.z + q.w * q.y), 1.0 - 2.0 * (q.x * q.x + q.y * q.y))
+    let roll = f32::atan2(2.0 * (q.x * q.y + q.w * q.z), 1.0 - 2.0 * (q.x * q.x + q.z * q.z))
+    vec3(pitch.to_degrees(), yaw.to_degrees(), roll.to_degrees())
+}
+
+/// The turn `euler` gives these angles for.
+pub fn from_euler(degrees: Vec3) -> Quat {
+    let about_x = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), degrees.x.to_radians())
+    let about_y = Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), degrees.y.to_radians())
+    let about_z = Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), degrees.z.to_radians())
+    about_y * about_x * about_z
+}
+
+/// What is drawn of one entity's components: each is a card, `begin` at the top of a component opens it and the groups in it make
+/// their fields' labels longer, `position.x`.
+struct Rows {
+    ctx: CuiCtx,
+    /// Which cards are folded, as `Dev` keeps them, put here while the rows are made: "entity:component".
+    folded: List<string>,
+    entity: u32,
+    /// The groups being shown, from the component down.
+    path: List<string>,
+    /// Whether the card the rows are in is open.
+    drawn: bool,
+}
+
+impl Rows {
+    /// The label of the field `name` in the groups it's in, without the component's own.
+    fn path_label(&self, name: string) -> string {
+        let mut out = string::from("")
+        for i in 1..self.path.len {
+            let part = self.path.get(i) else continue
+            out = "{out}{*part}."
+        }
+        "{out}{name}"
+    }
+
+    fn is_folded(&self, key: &string) -> bool {
+        for k in &self.folded { if k == *key { return true } }
+        false
+    }
+
+    fn set_folded(&mut self, key: string, folded: bool) {
+        let mut kept: List<string> = List::empty()
+        for k in &self.folded { if *k != key { kept.push(Share::share(k)) } }
+        if folded { kept.push(key) }
+        self.folded = kept
+    }
+}
+
+impl ecs::Visitor for Rows {
+    fn begin(&mut self, name: string) {
+        if self.path.len == 0 {
+            let key = "{self.entity}:{name}"
+            let was = !self.is_folded(&key)
+            let mut open = was
+            self.drawn = card_begin(self.ctx, short_type(name).c_str, "", &mut open)
+            if open != was { self.set_folded(key, !open) }
+        }
+        self.path.push(name)
+    }
+
+    fn end(&mut self) {
+        self.path.pop()
+        if self.path.len == 0 { card_end(self.ctx) }
+    }
+
+    fn float(&mut self, name: string, value: &mut f32) {
+        if !self.drawn { return }
+        let plain: CuiPropOpts = zeroed()
+        cui_prop_float_ex(self.ctx, self.path_label(name).c_str, value, &plain)
+    }
+
+    fn int(&mut self, name: string, value: &mut i32) {
+        if !self.drawn { return }
+        let plain: CuiPropOpts = zeroed()
+        cui_prop_int_ex(self.ctx, self.path_label(name).c_str, value, &plain)
+    }
+
+    fn boolean(&mut self, name: string, value: &mut bool) {
+        if !self.drawn { return }
+        let plain: CuiPropOpts = zeroed()
+        cui_prop_bool_ex(self.ctx, self.path_label(name).c_str, value, &plain)
+    }
+
+    fn text(&mut self, name: string, value: &mut string) {
+        if !self.drawn { return }
+        let shown = Share::share(value)
+        self.label_row(name, shown)
+    }
+
+    fn label(&mut self, name: string, text: string) {
+        if !self.drawn { return }
+        self.label_row(name, text)
+    }
+
+    fn vec2(&mut self, name: string, value: &mut Vec2) {
+        if !self.drawn { return }
+        let plain: CuiPropOpts = zeroed()
+        cui_prop_vec_ex(self.ctx, self.path_label(name).c_str, &mut value.x, 2, &plain)
+    }
+
+    fn vec3(&mut self, name: string, value: &mut Vec3) {
+        if !self.drawn { return }
+        let plain: CuiPropOpts = zeroed()
+        cui_prop_vec_ex(self.ctx, self.path_label(name).c_str, &mut value.x, 3, &plain)
+    }
+
+    fn vec4(&mut self, name: string, value: &mut Vec4) {
+        if !self.drawn { return }
+        let plain: CuiPropOpts = zeroed()
+        cui_prop_vec_ex(self.ctx, self.path_label(name).c_str, &mut value.x, 4, &plain)
+    }
+
+    fn rotation(&mut self, name: string, value: &mut Quat) {
+        if !self.drawn { return }
+        let mut degrees = euler(*value)
+        let mut opts: CuiPropOpts = zeroed()
+        opts.suffix = "deg"
+        opts.step = 0.5
+        if cui_prop_vec_ex(self.ctx, self.path_label(name).c_str, &mut degrees.x, 3, &opts) { *value = from_euler(degrees) }
+    }
+}
+
+impl Rows {
+    /// A row that shows text and lets none be typed.
+    fn label_row(&mut self, name: string, text: string) {
+        let mut opts: CuiPropOpts = zeroed()
+        opts.disabled = true
+        let mut buffer: [i8; 256] = zeroed()
+        let bytes = text.bytes
+        let mut at = 0
+        for i in 0..bytes.len {
+            if at < 255 { buffer[at] = bytes[i] as i8; at += 1 }
+        }
+        cui_prop_text_ex(self.ctx, self.path_label(name).c_str, &mut buffer[0], 256, &opts)
+    }
+}
+
+/// A component type's name as its card says it: without the module, `Transform` for `std::data::Transform`.
+fn short_type(full: string) -> string {
+    let bytes = full.bytes
+    let mut start: usize = 0
+    for i in 0..bytes.len {
+        if bytes[i] == 58 { start = i + 1 }
+    }
+    full.slice(start, bytes.len) else full
+}
+
+impl Dev {
+    /// Gives the F1 screen a Scene panel, which `scene_panel` draws: the tree of a world's entities, and the picked one's components.
+    pub fn with_scene(&mut self) {
+        self.scene_wanted = true
+    }
+
+    /// What `e` is called in the tree: its `ecs::Name`, or its number.
+    fn name_of(&self, world: &ecs::World, e: ecs::Entity) -> string {
+        let name = world.get<ecs::Name>(e) else return "entity {e.index}"
+        Share::share(&name.text)
+    }
+
+    fn node_closed(&self, e: ecs::Entity) -> bool {
+        for k in &self.closed_nodes { if k == e { return true } }
+        false
+    }
+
+    fn set_node_closed(&mut self, e: ecs::Entity, closed: bool) {
+        let mut kept: List<ecs::Entity> = List::empty()
+        for k in &self.closed_nodes { if k != e { kept.push(k) } }
+        if closed { kept.push(e) }
+        self.closed_nodes = kept
+    }
+
+    /// The tree below `e`: a row for it, picked by a click, and its children under it if it is open.
+    fn tree_below(&mut self, ctx: CuiCtx, world: &ecs::World, e: ecs::Entity) {
+        let kids = world.children(e)
+        let label = self.name_of(world, e)
+        let was = !self.node_closed(e)
+        let mut open = was
+        let mut opts: CuiTreeOpts = zeroed()
+        opts.selected = self.selected == e
+        opts.leaf = kids.len == 0
+        cui_push_id(ctx, "entity {e.index}".c_str)
+        let is_open = cui_tree_begin(ctx, label.c_str, &mut open, &opts)
+        if cui_tree_clicked(ctx) { self.selected = e }
+        if open != was { self.set_node_closed(e, !open) }
+        if is_open {
+            for kid in &kids { self.tree_below(ctx, world, kid) }
+            cui_tree_end(ctx)
+        }
+        cui_pop_id(ctx)
+    }
+
+    /// The Scene panel of the F1 screen, if `with_scene` said there is one: the world's entities as a tree (what hangs from what), and under it
+    /// the picked entity's components, which can be changed there. Between `begin` and `end`, like a program's own panels.
+    pub fn scene_panel(&mut self, ui: &mut cui::Ui, world: &mut ecs::World) {
+        let ctx = ui.ctx
+        if !self.scene_wanted { return }
+        if !world.alive(self.selected) { self.selected = ecs::Entity::nobody() }
+        if cui_dock_panel_begin_ex(ctx, "Scene", &mut self.scene, &zeroed()) {
+            scrolled(ctx, "scene scroll")
+            let mut stack: CuiBox = zeroed()
+            stack.width = grow()
+            stack.gap = 8.0
+            stack.pad = 6.0
+            cui_box_begin(ctx, &stack)
+            let mut tree: CuiBox = zeroed()
+            tree.width = grow()
+            cui_box_begin(ctx, &tree)
+            for root in &world.roots() { self.tree_below(ctx, world, root) }
+            cui_box_end(ctx)
+            if !self.selected.is_nobody {
+                cui_muted(ctx, "{self.name_of(world, self.selected)}: {world.components_of(self.selected).len} components".c_str)
+                let mut rows: any ecs::Visitor = Rows { ctx, folded: List::empty(), entity: self.selected.index, path: List::empty(), drawn: false }
+                self.show_components(&mut rows, world)
+            } else {
+                cui_muted(ctx, "pick an entity to see its components".c_str)
+            }
+            cui_box_end(ctx)
+            cui_scroll_end(ctx)
+            cui_dock_panel_end(ctx)
+        }
+    }
+
+    /// Shows the picked entity's components to `rows`, with the folded cards `Dev` keeps handed to it and taken back.
+    fn show_components(&mut self, rows: &mut any ecs::Visitor, world: &mut ecs::World) {
+        let this = rows as? &mut Rows else return
+        mem::swap(&mut self.folded, &mut this.folded)
+        world.inspect(self.selected, rows)
+        let back = rows as? &mut Rows else return
+        mem::swap(&mut self.folded, &mut back.folded)
+    }
+}

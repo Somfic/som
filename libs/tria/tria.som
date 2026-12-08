@@ -49,3 +49,4 @@ pub use rndr::debug
 
 pub use physics from "../physics"
 pub use jolt from "../jolt"
+pub use ecs from "../ecs"

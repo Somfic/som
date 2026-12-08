@@ -72,3 +72,28 @@ fn the_lists_places_and_the_settings_numbers_are_each_others_inverse() {
         assert(off_last_number(off_last_place(n)) == n, "off last {n}")
     }
 }
+
+@test
+fn angles_give_the_turn_they_were_made_from() {
+    let angles = [vec3(0.0, 0.0, 0.0), vec3(30.0, 0.0, 0.0), vec3(0.0, 90.0, 0.0), vec3(0.0, 0.0, 45.0), vec3(20.0, -70.0, 15.0), vec3(-45.0, 170.0, -30.0)]
+    for a in angles {
+        let back = euler(from_euler(a))
+        assert(near(back.x, a.x) && near(back.y, a.y) && near(back.z, a.z), "{a.x}, {a.y}, {a.z} came back as {back.x}, {back.y}, {back.z}")
+    }
+}
+
+@test
+fn a_turn_about_the_way_up_is_the_yaw() {
+    let q = Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), 1.5707964)
+    let a = euler(q)
+    assert(near(a.x, 0.0) && near(a.y, 90.0) && near(a.z, 0.0), "{a.x}, {a.y}, {a.z}")
+}
+
+@test
+fn the_scene_tree_has_what_the_world_has() {
+    let mut world = ecs::World::new()
+    let level = world.spawn()
+    world.add(level, ecs::Name::of("level"))
+    world.add(level, Transform::new(vec3(0.0, 0.0, 0.0), Quat::identity()))
+    assert(world.components_of(level).len == 2, "two components")
+}

@@ -10,7 +10,7 @@ use tria
 //
 // The air is `tria`'s `Atmosphere`: its card on the F1 screen has the sky, the time of day, the haze, the light shafts and the clouds, and `SOM_HOUR=16`, `SOM_HAZE=50`,
 // `SOM_SHAFTS=250` and `SOM_BREAKUP=100` set them to start with: a low sun has long shadows. `SOM_SHOT=level.png` saves the picture after `SOM_FRAMES` frames (60 if it isn't said) and quits, with the debug screen hidden unless `SOM_UI=1`.
-// `SOM_VIEW=side` looks along the lanes, from the end, at the ramps and stairs in profile; `SOM_VIEW=tunnel` from inside the ceiling's tunnel;
+// `SOM_SELECT=CesiumMan` picks that entity in the Scene panel (F1) at the start. `SOM_VIEW=side` looks along the lanes, from the end, at the ramps and stairs in profile; `SOM_VIEW=tunnel` from inside the ceiling's tunnel;
 // `SOM_VIEW=close` at the ramps and stairs from the floor in front of them, where their materials show; `SOM_VIEW=high` over the floor, from sixty
 // metres up.
 
@@ -54,20 +54,32 @@ fn main() {
         return
     }
     println("level: {model.triangles} triangles in {model.parts} parts")
+    // What the air is fitted to, which the model's place in the world doesn't need to be at hand for.
+    let focus_low = model.focus_low
+    let focus_high = model.focus_high
+
+    // Everything in the level is an entity of one world: the geometry, the sky, the camera, and the figures under a group of their own. The F1
+    // screen's Scene panel shows them as a tree, and what each has as components, which it can change.
+    let mut world = ecs::World::new()
+    let level = world.spawn()
+    world.add(level, ecs::Name::of("Level"))
+    world.add(level, Transform::identity())
+    world.add(level, Level { model })
 
     // The figure, if it's downloaded: he stands in front of the first camera, facing it, walking in place.
-    let mut people: List<scene::Character> = List::empty()
+    let people = world.spawn()
+    world.add(people, ecs::Name::of("Characters"))
     let man_path = beside("CesiumMan.glb")
     if man_path {
         let made = scene::Character::load(&mut gpu, man_path) else e => { println("couldn't load the figure: {e}"); return }
         println("figure: {made.triangles} triangles, {made.rig.skeleton.count} joints, {made.clips.len} clips")
-        people.push(made)
+        let man = world.spawn()
+        world.add(man, ecs::Name::of("CesiumMan"))
+        world.add(man, Transform::new(vec3(-6.0, 0.0, 0.0), Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), FACING)))
+        world.add(man, Actor { character: made })
+        world.set_parent(man, people)
     } else {
         println("no CesiumMan.glb: run example/level/download.sh to put a figure in the level")
-    }
-    for i in 0..people.len {
-        let person = people.get_mut(i) else continue
-        person.place = Transform::new(vec3(-6.0, 0.0, 0.0), Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), FACING))
     }
 
     let mut frame = realtime::Frame::new(&mut gpu)
@@ -76,6 +88,9 @@ fn main() {
     air.hour = 10.0
     air.haze = 0.05
     air.read_env()
+    let sky_entity = world.spawn()
+    world.add(sky_entity, ecs::Name::of("Atmosphere"))
+    world.add(sky_entity, air)
 
     // From the flat floor before the features, up, looking along the lanes at them.
     let view: string? = io::get_env("SOM_VIEW")
@@ -85,12 +100,23 @@ fn main() {
     if view == "close" { camera = gpu::Camera::looking(vec3(1.0, 1.7, -3.0), vec3(8.0, 0.6, -3.0)).range(0.05, 12000.0) }
     if view == "man" { camera = gpu::Camera::looking(vec3(-3.0, 1.5, 2.2), vec3(-6.0, 1.0, 0.0)).range(0.05, 12000.0) }
     if view == "tunnel" { camera = gpu::Camera::looking(vec3(3.0, 0.9, 9.0), vec3(12.0, 0.9, 9.0)).range(0.05, 12000.0) }
-    let mut fly = Fly::new(camera, SPEED)
+    let camera_entity = world.spawn()
+    world.add(camera_entity, ecs::Name::of("Camera"))
+    world.add(camera_entity, Eye { fly: Fly::new(camera, SPEED) })
 
     // The debug screen: CUI over the window, the picture in its viewport, and what a pass made, looked at.
     gpu.set_owner(string::from("interface"))
     let mut ui = cui::Ui::themed(&mut window, CuiThemeMode::Dark)
     let mut dev = Dev::new(&gpu)
+    dev.with_scene()
+    // `SOM_SELECT=CesiumMan` starts with that entity picked in the Scene panel, for a picture of its components.
+    let select: string? = io::get_env("SOM_SELECT")
+    if select {
+        for e in world.with<ecs::Name>() {
+            let name = world.get<ecs::Name>(e) else continue
+            if name.text == select { dev.selected = e }
+        }
+    }
     compact(&mut ui)
     let shadow_image = ui.image_of(frame.shadow_picture())
     let mut viewer = debug::Viewer::new(&mut gpu)
@@ -112,29 +138,47 @@ fn main() {
         gpu.frame(&window)
         let typing = dev.shown && cui_wants_keyboard(ui.ctx)
         if !typing && window.pressed(sdl::Key::F1) { dev.shown = !dev.shown }
-        fly.update(&mut window, window.frame_time(), !typing)
+        let seconds = window.frame_time()
+        let mut flying = false
+        {
+            let eye = world.get_mut<Eye>(camera_entity) else return
+            eye.fly.update(&mut window, seconds, !typing)
+            flying = eye.fly.flying
+        }
         // The mouse steers the camera while flying, so the UI gets no input then.
-        if fly.flying { window.events = List::empty() }
+        if flying { window.events = List::empty() }
         ms = ms + (window.frame_time() * 1000.0 - ms) * 0.1
 
         // The picture is drawn in the viewport, where it was in the last layout, or over the whole window with the screen hidden.
         let area = dev.area(&ui, &gpu)
         if dev.shown { gpu.draw_in(area[0], area[1], area[2], area[3]) } else { gpu.draw_in_window() }
 
-        air.update(&mut gpu, TOWARDS_SUN, &model)
-        let sky = air.sky()
-        // The figures: each a frame on in its walk, and drawn by the matrices of its joints.
-        frame.clear_characters()
-        for i in 0..people.len {
-            let person = people.get_mut(i) else continue
-            person.advance(&mut gpu, window.frame_time())
-            frame.show_character(person)
+        let mut sky = frame.sky
+        {
+            let air = world.get_mut<Atmosphere>(sky_entity) else return
+            air.update_over(&mut gpu, TOWARDS_SUN, focus_low, focus_high)
+            sky = air.sky()
         }
-        frame.set_model(&model)
+        // The figures: each a frame on in its walk, where its entity is, and drawn by the matrices of its joints.
+        frame.clear_characters()
+        for e in world.with<Actor>() {
+            let mut place = Transform::identity()
+            let at = world.get<Transform>(e)
+            if at { place = *at }
+            let actor = world.get_mut<Actor>(e) else continue
+            actor.character.place = place
+            actor.character.advance(&mut gpu, seconds)
+            frame.show_character(&actor.character)
+        }
+        let geometry = world.get<Level>(level) else return
+        frame.set_model(&geometry.model)
         frame.sky = sky
-        frame.camera = fly.camera
-        frame.lights = lights(&sky, &model, true)
-        frame.seconds = window.frame_time()
+        frame.lights = lights(&sky, &geometry.model, true)
+        {
+            let eye = world.get<Eye>(camera_entity) else return
+            frame.camera = eye.fly.camera
+        }
+        frame.seconds = seconds
         // Told again by the pass looked at, if it runs.
         viewer.width = 0
         passes.run_observed(&mut gpu, &mut frame, dev.watched, &mut viewer)
@@ -153,21 +197,39 @@ fn main() {
             let facts = Facts {
                 ms,
                 area,
-                model: (model.triangles as usize, model.parts as usize),
+                model: (focus_triangles(&world, level), focus_parts(&world, level)),
                 realtime: true,
                 options: true,
-                flying: fly.flying,
+                flying,
                 drag_to_fly: false,
                 status: string::from("test level"),
             }
-            asked = dev.show(&mut ui, &mut frame, &mut air, &mut viewer, viewer_image, shadow_image, &facts, &rows, &memory)
+            asked = dev.begin(&mut ui, &facts)
+            dev.scene_panel(&mut ui, &mut world)
+            let air = world.get_mut<Atmosphere>(sky_entity) else return
+            dev.end(&mut ui, &mut frame, air, &mut viewer, viewer_image, shadow_image, &facts, &rows, &memory)
             ui.end_over(&mut window, &mut gpu)
         }
-        if asked.fly { fly.toggle(&mut window) }
+        if asked.fly {
+            let eye = world.get_mut<Eye>(camera_entity) else return
+            eye.fly.toggle(&mut window)
+        }
         if (!typing && window.pressed(sdl::Key::P)) || asked.screenshot { gpu.screenshot("level.png") }
         shown += 1
         if shot && shown == shot_after { gpu.screenshot(shot) }
         if shot && shown >= shot_after + 3 { break }
         gpu.present()
     }
+}
+
+/// How many triangles the level entity's model has, for the status line.
+fn focus_triangles(world: &ecs::World, level: ecs::Entity) -> usize {
+    let l = world.get<Level>(level) else return 0
+    l.model.triangles
+}
+
+/// How many parts it has.
+fn focus_parts(world: &ecs::World, level: ecs::Entity) -> usize {
+    let l = world.get<Level>(level) else return 0
+    l.model.parts
 }

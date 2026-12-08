@@ -75,7 +75,10 @@ impl Atmosphere {
 
     /// Makes the sky again if its kind, the hour or `towards_sun` (the way the scene's sun is, at noon) has changed, and puts the fog over
     /// `model`'s focus, as thick as the haze says. Whether either changed, which makes what was drawn before (a path tracer's paths) out of date.
-    pub fn update(&mut self, gpu: &mut wgpu::Gpu, towards_sun: Vec3, model: &scene::Model) -> bool {
+    pub fn update(&mut self, gpu: &mut wgpu::Gpu, towards_sun: Vec3, model: &scene::Model) -> bool = self.update_over(gpu, towards_sun, model.focus_low, model.focus_high);
+
+    /// `update` for a scene whose focus (`scene::Model::focus_low` and `focus_high`) is known and the model itself is not at hand: kept in a world beside the air, say.
+    pub fn update_over(&mut self, gpu: &mut wgpu::Gpu, towards_sun: Vec3, focus_low: Vec3, focus_high: Vec3) -> bool {
         let mut changed = false
         let sky_now = (self.kind, self.hour, towards_sun)
         if sky_now != self.sky_for {
@@ -85,12 +88,12 @@ impl Atmosphere {
             changed = true
         }
         // The air: thick as the haze says, over the scene shown; what the paths have is the paths of another air.
-        let fog_now = (self.haze, self.shafts, model.focus_low, model.focus_high)
+        let fog_now = (self.haze, self.shafts, focus_low, focus_high)
         if fog_now != self.fog_for {
             self.fog_for = fog_now
             changed = true
         }
-        let mut air = scene::Fog::haze(self.haze, model.focus_low, model.focus_high)
+        let mut air = scene::Fog::haze(self.haze, focus_low, focus_high)
         air.shafts = self.shafts
         air.breakup = self.breakup
         self.maker.set_fog(air)
