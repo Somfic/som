@@ -215,14 +215,16 @@ impl GraphicsSettings {
 /// How much `gpu` can be asked to do, for the settings a frame starts with: `SOM_GRAPHICS` (`low`, `medium` or `high`)
 /// if it says; `High` where it traces rays in hardware (`ray_queries`), the only GPU the ray traced techniques are picked
 /// for by default, since walking the trees in a kernel every frame is too much for the rest (an M1's is stopped by
-/// the system); `Medium` on a card of its own, or an Apple GPU; `Low` on the rest, a GPU that is a part of the
-/// processor, the processor itself, or one that doesn't say (the web's).
+/// the system); `Low` on an Apple M1 or M2, which can't keep up with `Medium`; `Medium` on a card of its own, or a later
+/// Apple GPU; `Low` on the rest, a GPU that is a part of the processor, the processor itself, or one that doesn't say
+/// (the web's).
 pub fn gpu_quality(gpu: &wgpu::Gpu) -> Quality {
     let asked: string? = io::get_env("SOM_GRAPHICS");
     if asked == "low" { return Quality::Low }
     if asked == "medium" { return Quality::Medium }
     if asked == "high" { return Quality::High }
     if gpu.ray_queries { return Quality::High }
+    if gpu.name.contains(&string::from("Apple M1")) || gpu.name.contains(&string::from("Apple M2")) { return Quality::Low }
     if gpu.kind == wgpu::GpuKind::Discrete || gpu.name.contains(&string::from("Apple")) { return Quality::Medium }
     Quality::Low
 }
