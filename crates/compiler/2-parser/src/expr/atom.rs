@@ -75,6 +75,7 @@ impl Parser<'_> {
             TokenKind::Dot => return self.parse_self_dot(),
             TokenKind::SelfValue => Expr::Var(Path {
                 segments: vec![self.parse_self()],
+                variant: None,
             }),
             // `i32::parse(…)`: a built-in type's own function.
             kind if primitive(kind).is_some() && self.peek_nth(1) == TokenKind::DoubleColon => {
@@ -340,6 +341,7 @@ impl Parser<'_> {
             let span = dot.merge(&name.span);
             let path = Path {
                 segments: vec![name],
+                variant: None,
             };
             return Some(self.ast.exprs.alloc(Expr::Var(path), span));
         }
@@ -356,6 +358,7 @@ impl Parser<'_> {
                 name: som_lang::SELF_VALUE.into(),
                 span: dot.clone(),
             }],
+            variant: None,
         };
         let receiver = self.ast.exprs.alloc(Expr::Var(path), dot.clone());
         let Some(name) = self.parse_ident("a field or method name") else {
@@ -375,7 +378,7 @@ impl Parser<'_> {
         while self.eat(TokenKind::DoubleColon) {
             segments.push(self.parse_ident("a function name")?);
         }
-        Some(Expr::Var(Path { segments }))
+        Some(Expr::Var(Path { segments, variant: None }))
     }
 
     /// `foo(i32)`: a type where a value goes.
@@ -508,6 +511,7 @@ impl Parser<'_> {
             } else {
                 let path = Path {
                     segments: vec![name.clone()],
+                    variant: None,
                 };
                 p.ast.exprs.alloc(Expr::Var(path), name.span.clone())
             };

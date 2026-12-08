@@ -12,7 +12,7 @@ use som_ast::{
 use som_base::message::code;
 use som_base::{Source, Span, UnitId, msg};
 use som_lang::Builtin;
-use som_lexer::{Token, TokenKind, lex};
+use som_lexer::{Token, TokenKind, VariantAt, lex};
 use std::sync::Arc;
 
 use crate::report::RecoveryLevel;
@@ -99,6 +99,7 @@ impl Parser<'_> {
                         text: i.to_string().into(),
                         span: token.span.clone(),
                         layout: token.layout.clone(),
+                        variant: None,
                     });
                 } else {
                     written.push(token.clone());
@@ -308,6 +309,7 @@ impl Parser<'_> {
             text: n.to_string().into(),
             span: first.span.clone(),
             layout: first.layout.clone(),
+            variant: None,
         };
         Some((from..to).map(|n| vec![token(n)]).collect())
     }
@@ -354,6 +356,7 @@ fn fold_idents(tokens: Vec<Token>) -> Vec<Token> {
                         text: name.into(),
                         span: t.span.clone(),
                         layout: t.layout.clone(),
+                        variant: None,
                     });
                     k = close + 1;
                     continue;
@@ -897,6 +900,7 @@ fn text_copy(
         span: Span::from_range(0..text.len(), source),
         layout: None,
         text: text.into(),
+        variant: None,
     })
 }
 
@@ -1159,6 +1163,7 @@ fn field_copy(
                 text: format!("\"{name}\"").into(),
                 span: t.span.clone(),
                 layout: t.layout.clone(),
+                variant: None,
             });
             k = close + 1;
             continue;
@@ -1296,6 +1301,7 @@ fn write_copies(
                     text: format!("\"{}\"", names[i]).into(),
                     span: token.span.clone(),
                     layout: token.layout.clone(),
+                    variant: None,
                 });
                 at = close + 1;
                 continue;
@@ -1326,9 +1332,26 @@ fn write_copies(
                     text: i.to_string().into(),
                     span: token.span.clone(),
                     layout: token.layout.clone(),
+                    variant: None,
                 });
             } else if is(element) {
-                // Said to be where `v` is.
+                // Said to be where `v` is: for an enum's variant, as a pattern where one is (an arm's, before its `=>`), and as an expression elsewhere (after it, or in a body), the variant itself by its name, and
+                // where it is, since the name alone is nothing in another module than the enum's, and a pattern (`Circle(_)`, `Rect { .. }`) is no expression, which the copy for every enum has to be.
+                let next = (at..body.len()).find(|&k| !body[k].kind.is_trivia()).map(|k| body[k].kind);
+                // Among a `match`'s arms it's an expression after the `=>`, `k => v`: the variant made, where before it, it matches.
+                let after_arrow = written.iter().rev().find(|t| !t.kind.is_trivia()).is_some_and(|t| t.kind == TokenKind::FatArrow);
+                let in_pattern = if arms { !after_arrow } else { matches!(next, Some(TokenKind::FatArrow | TokenKind::Pipe)) };
+                let variant = ast.structs[s].variants().get(i).filter(|_| !in_pattern && r.walk == Walk::Fields);
+                if let Some(variant) = variant {
+                    written.push(Token {
+                        kind: TokenKind::Ident,
+                        text: variant.name.name.to_string().into(),
+                        span: token.span.clone(),
+                        layout: token.layout.clone(),
+                        variant: Some(VariantAt { unit: s.unit(), strukt: s.index() as u32, index: i as u32 }),
+                    });
+                    continue;
+                }
                 let pattern = lex(Arc::new(Source::from_raw(pattern.as_str())));
                 written.extend(
                     (pattern.into_iter())
@@ -1349,6 +1372,7 @@ fn write_copies(
         text: "".into(),
         span: r.body.clone(),
         layout: None,
+        variant: None,
     });
     Ok(written)
 }

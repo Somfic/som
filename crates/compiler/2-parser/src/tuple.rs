@@ -129,6 +129,7 @@ fn tuple_path(len: usize, span: &Span) -> Path {
     };
     Path {
         segments: vec![segment(PRELUDE_MODULE), segment(tuple.name())],
+        variant: None,
     }
 }
 
@@ -250,6 +251,7 @@ impl Parser<'_> {
                 for (i, (field, names)) in names.into_iter().enumerate() {
                     let object = Expr::Var(Path {
                         segments: vec![hidden.clone()],
+                        variant: None,
                     });
                     let object = self.ast.exprs.alloc(object, at.clone());
                     let value = match field {

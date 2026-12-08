@@ -10,6 +10,10 @@ use crate::{Expect, ResolveError, Resolver, visibility};
 impl<'a> Resolver<'a> {
     /// Resolves `path`, reporting an error and returning `None` if it doesn't name an `expect`.
     pub(crate) fn resolve_path(&mut self, path: &Path, expect: Expect) -> Option<DefId> {
+        // The variant an `@for` over an enum wrote, which is that one wherever it's written.
+        if let Some(variant) = path.variant {
+            return self.names.variants(variant.strukt).get(variant.index).copied();
+        }
         // `c::puts` without `extern "c"`: what a library has is there once it's declared.
         if let Some(library) = self.undeclared_library(path) {
             let span = path.span();

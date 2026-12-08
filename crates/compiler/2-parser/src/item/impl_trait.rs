@@ -61,6 +61,7 @@ impl Parser<'_> {
                 name: span.get_text().as_ref().into(),
                 span,
             }],
+            variant: None,
         }
     }
 
@@ -211,7 +212,7 @@ impl Parser<'_> {
             self.expect(TokenKind::CloseBrace, "`}` after the methods")?;
             self.expect_terminator("a semicolon after the methods")?;
             members.uses.push(som_ast::MethodUse {
-                from: som_ast::Path { segments },
+                from: som_ast::Path { segments, variant: None },
                 names,
             });
             return Some(());
@@ -421,6 +422,7 @@ impl Parser<'_> {
             signature: None,
             bounds: std::iter::once(Path {
                 segments: vec![trait_name.clone()],
+                variant: None,
             })
             .chain(self.trait_supers.iter().cloned())
             .map(Bound::of)

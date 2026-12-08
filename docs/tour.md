@@ -262,6 +262,8 @@ A struct moves and doesn't compare until it says so: an attribute above it, `@Eq
 
 A field or a type can also be annotated, with something to say rather than a mark to make: `@Range(0..10)` above a field, `@Label("A person")` above a struct. The language does nothing with it. A `@for` that goes through the fields reads it, `@annotation(f, Range)`, which is `Range::of(0..10)` where the field has one and `none` where it doesn't (`let r: Range? = @annotation(f, Range)`), so a derive can show a number as a slider by its range and a type by its label. `Range` is a type of the program's own with an `of` that takes what's in the parentheses. For the type's own, `@for t in @itself(T) { … @annotation(t, Label) … }` is one copy of its body for `T`, and works for a type with no fields.
 
+A `@for (k, v) in T` among a `match`'s arms goes through an enum's variants, `k` the variant's place and `v` the variant, and it can *make* one as well as match one: `match i { @for (k, v) in T { k => v, } _ => none }` is the `i`th variant of any enum `T` it's written for, in whichever module the enum is in. After the `=>` the `v` is the variant itself, by what it is and not by what it's called where it's written (which, in another module than the enum's, is nothing); before it, it's the pattern as always. A variant that holds values is the function that makes it.
+
 ```som
 @Copy @Eq @Hash
 struct Point { x: i32, y: i32 }

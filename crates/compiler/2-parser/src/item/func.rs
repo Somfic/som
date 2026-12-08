@@ -313,6 +313,7 @@ impl Parser<'_> {
                 name: som_lang::SELF_TYPE.into(),
                 span: span.clone(),
             }],
+            variant: None,
         };
         let named = TypeExpr::Named {
             path,
@@ -443,6 +444,7 @@ impl Parser<'_> {
                     segment(som_lang::PRELUDE_MODULE),
                     segment(som_lang::LangTrait::Enum.name()),
                 ],
+                variant: None,
             }
         } else {
             self.parse_path("a trait")?

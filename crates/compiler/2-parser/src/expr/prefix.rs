@@ -176,7 +176,7 @@ impl Parser<'_> {
         };
         let args = self.parse_args()?;
         let call = Expr::Call {
-            callee: Path { segments },
+            callee: Path { segments, variant: None },
             owner_args: Vec::new(),
             type_args,
             args,

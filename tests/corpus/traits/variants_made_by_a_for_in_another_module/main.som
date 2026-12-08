@@ -1,0 +1,27 @@
+// expect: exit 0
+
+/// An `@for` over an enum's variants, written in another module than the enum's, can make a variant (`k => v` among a
+/// `match`'s arms, the value after the `=>`) as well as match one: the variant it writes is that one wherever the body is, with
+/// a number each variant has as it's declared, whether it's given one or not.
+use choice;
+
+@Choice
+enum Mode { Walk, Run, Fly }
+
+@Choice
+enum Quality { Low = 3, Medium = 7, High }
+
+fn main() -> i32 {
+    let run = Mode::Run;
+    if run.index() != 1 || run.name() != "Run" { return 1; }
+    let third: Mode? = choice::nth<Mode>(2);
+    let fly = third else { return 2; };
+    if fly.name() != "Fly" { return 3; }
+    let past: Mode? = choice::nth<Mode>(3);
+    if past != none { return 4; }
+    // Declared numbers don't change which one comes `i`th.
+    let high: Quality? = choice::nth<Quality>(2);
+    let last = high else { return 5; };
+    if last.name() != "High" || last.index() != 2 || last as i32 != 8 { return 6; }
+    0
+}

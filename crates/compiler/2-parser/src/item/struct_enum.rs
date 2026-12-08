@@ -71,6 +71,7 @@ impl Parser<'_> {
             .map(|g| {
                 let path = som_ast::Path {
                     segments: vec![g.name.clone()],
+                    variant: None,
                 };
                 self.ast.types.alloc(
                     som_ast::TypeExpr::Named {
@@ -113,6 +114,7 @@ impl Parser<'_> {
         self.add_item(som_ast::Item::Impl(som_ast::Impl {
             target: som_ast::Path {
                 segments: vec![name],
+                variant: None,
             },
             target_args,
             target_ty: None,
@@ -413,6 +415,7 @@ impl Parser<'_> {
         self.add_item(som_ast::Item::Impl(som_ast::Impl {
             target: som_ast::Path {
                 segments: vec![name],
+                variant: None,
             },
             target_args: Vec::new(),
             target_ty: None,

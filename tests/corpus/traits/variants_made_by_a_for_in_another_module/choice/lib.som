@@ -1,0 +1,34 @@
+/// An enum's variants by their number, written in a module of its own: the enum is in another, so what a variant is called
+/// here is nothing, and what the `@for` writes is the variant itself.
+pub trait Choice {
+    pub fn name(&self) -> string;
+    pub fn index(&self) -> usize;
+    pub fn made(i: usize) -> Self?;
+}
+
+pub attribute Choice
+
+@for T in @attribute(Choice) {
+    impl Choice for T {
+        fn name(&self) -> string {
+            match *self {
+                @for (k, v) in T { v => string::from(@name(v)), }
+            }
+        }
+        fn index(&self) -> usize {
+            match *self {
+                @for (k, v) in T { v => k, }
+            }
+        }
+        fn made(i: usize) -> T? {
+            let found: T? = match i {
+                @for (k, v) in T { k => v, }
+                _ => none,
+            };
+            found
+        }
+    }
+}
+
+/// The variant `i`th of `T`, if there is one: a trait's function with no `self` is called through a type parameter.
+pub fn nth<T: Choice>(i: usize) -> T? = T::made(i);

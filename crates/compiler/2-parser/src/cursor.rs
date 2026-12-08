@@ -333,6 +333,8 @@ impl Parser<'_> {
     /// `name`, `a::b`, or one starting with `Self`: `Self::new`.
     pub(crate) fn parse_path(&mut self, expected: impl Into<String>) -> Option<Path> {
         let expected = expected.into();
+        // A name an `@for` over an enum's variants wrote is the variant itself, wherever it is.
+        let written = self.peek_token().variant;
         let first = match self.at(TokenKind::SelfType) {
             true => self.parse_keyword_name(som_lang::SELF_TYPE),
             false => self.parse_ident(expected.clone())?,
@@ -341,7 +343,11 @@ impl Parser<'_> {
         while self.eat(TokenKind::DoubleColon) {
             segments.push(self.parse_ident(expected.clone())?);
         }
-        Some(Path { segments })
+        let variant = match (segments.len(), written) {
+            (1, Some(at)) => Some(som_ast::VariantRef { strukt: som_base::Id::in_unit(at.unit, at.strukt as usize), index: at.index as usize }),
+            _ => None,
+        };
+        Some(Path { segments, variant })
     }
 
     /// `item, item, item` up to (not including) `close`, allowing a trailing comma. Items on
