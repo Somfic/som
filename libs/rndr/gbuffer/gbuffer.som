@@ -330,8 +330,13 @@ pub struct Passed {
 /// A corner where the camera sees it: what `Camera::ray` goes through, the other way round.
 @vertex
 pub fn project(c: scene::Corner, draw: &Draw) -> gpu::Vertex<Passed> {
-    let view = draw.view
-    let d = c.position - view.camera.eye
+    projected(draw.view, c.position, unpack_normal(c.normal), unpack_normal(c.tangent), c.uv, c.uv1, c.part, c.triangle, c.color)
+}
+
+/// A corner at `position`, which faces `normal` with its picture's across along `tangent`, as `view` sees it. What `project` and the skinned vertex shader both make: the first
+/// of the corner as it is in the model, the second where its joints have moved it.
+fn projected(view: View, position: Vec3, normal: Vec3, tangent: Vec3, uv: Vec2, uv1: Vec2, part: u32, triangle: u32, color: u32) -> gpu::Vertex<Passed> {
+    let d = position - view.camera.eye
     let across = d.dot(view.camera.right)
     let up = d.dot(view.camera.up)
     let depth = d.dot(view.camera.forward)
@@ -340,9 +345,43 @@ pub fn project(c: scene::Corner, draw: &Draw) -> gpu::Vertex<Passed> {
     gpu::Vertex {
         // Clip space's `x` and `y` are divided by `depth`, so the jitter is as much of it.
         position: vec4(gpu::Camera::FOCAL * across / view.aspect + view.jitter.x * depth, gpu::Camera::FOCAL * up + view.jitter.y * depth, slope * depth - slope * near, depth),
-        passed: Passed { position: c.position, normal: unpack_normal(c.normal), uv: c.uv, part: (c.part & 2147483647) + 1, triangle: c.triangle, tangent: unpack_normal(c.tangent), handed: if c.part & scene::AGAINST != 0 { -1.0 } else { 1.0 }, uv1: c.uv1, color: scene::unpack_colour(c.color) },
+        passed: Passed { position, normal, uv, part: (part & 2147483647) + 1, triangle, tangent, handed: if part & scene::AGAINST != 0 { -1.0 } else { 1.0 }, uv1, color: scene::unpack_colour(color) },
     }
 }
+
+/// What a skinned character is drawn with: what any material is (`Draw`), where the character is in the world, and the matrices of its joints, this frame's first.
+pub struct SkinnedDraw {
+    pub draw: Draw,
+    pub instance: Mat4,
+    pub palette: gpu::Buffer<Mat4>,
+}
+
+/// The matrix a corner is moved by: each of the four joints that hold it, by its weight (a byte of `weights`, the bytes adding up to 255), put through where the
+/// character is. `palette` is the joints' matrices, and the joint numbers are in `joints`, a byte each.
+pub fn skinning(palette: &gpu::Buffer<Mat4>, instance: Mat4, joints: u32, weights: u32) -> Mat4 {
+    let a = palette.clamped((joints & 255) as usize) * ((weights & 255) as f32 / 255.0)
+    let b = palette.clamped(((joints >> 8) & 255) as usize) * (((weights >> 8) & 255) as f32 / 255.0)
+    let c = palette.clamped(((joints >> 16) & 255) as usize) * (((weights >> 16) & 255) as f32 / 255.0)
+    let d = palette.clamped(((joints >> 24) & 255) as usize) * (((weights >> 24) & 255) as f32 / 255.0)
+    instance * (a + b + c + d)
+}
+
+/// A corner of a skinned mesh where the camera sees it, once the joints that hold it have moved it. The normal and the tangent are turned by the same matrix, which
+/// keeps them true for a rigid joint and a joint of one size, as a skeleton's are.
+@vertex
+pub fn project_skinned(c: scene::SkinnedCorner, d: &SkinnedDraw) -> gpu::Vertex<Passed> {
+    let m = skinning(&d.palette, d.instance, c.joints, c.weights)
+    let position = (m * vec4(c.position.x, c.position.y, c.position.z, 1.0)).xyz
+    let n = unpack_normal(c.normal)
+    let t = unpack_normal(c.tangent)
+    let normal = (m * vec4(n.x, n.y, n.z, 0.0)).xyz.normalized
+    let tangent = (m * vec4(t.x, t.y, t.z, 0.0)).xyz.normalized
+    projected(d.draw.view, position, normal, tangent, c.uv, c.uv1, c.part, c.triangle, c.color)
+}
+
+/// What a skinned character's pixel is: the same as any surface's.
+@fragment
+pub fn surface_skinned(p: Passed, d: &SkinnedDraw) -> Surface = surface(p, &d.draw);
 
 /// Each pixel of a triangle: where it is, and the material's picture there, smoothed to the
 /// size a pixel is (mipmaps, and at a slant), repeated past the edges as models expect, and the
@@ -508,6 +547,8 @@ pub struct Rasteriser {
     after: wgpu::Material<scene::Corner, Draw>,
     /// The prepass's: the depths of the model's parts, drawn into the image's depths.
     depths: wgpu::Material<scene::Corner, Draw>,
+    /// The same for a skinned character's meshes, which a vertex shader moves by the matrices of their joints.
+    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedDraw>,
 }
 
 impl Rasteriser {
@@ -517,7 +558,8 @@ impl Rasteriser {
         after.after_prepass()
         let mut depths = wgpu::Material::depth(project)
         depths.mirror(&after)
-        Rasteriser { drawn, after, depths }
+        let skinned = wgpu::Material::targets(project_skinned, surface_skinned)
+        Rasteriser { drawn, after, depths, skinned }
     }
 
     /// The view `camera` and `jitter` make of a picture the size of `image`.
@@ -551,6 +593,21 @@ impl Rasteriser {
                 self.drawn.draw_to(gpu, image, mesh, Draw::of(skin, view))
             } else {
                 self.after.draw_to(gpu, image, mesh, Draw::of(skin, view))
+            }
+        }
+    }
+
+    /// Draws each of `characters` into `image`, as `camera` sees it, after what `draw` or `draw_prepassed` drew: with the model's depths to hide behind. Each mesh of a
+    /// character is moved by its palette (`Character::advance` wrote it) and put where the character is.
+    pub fn draw_characters(&mut self, gpu: &mut wgpu::Gpu, characters: &List<*scene::Character>, image: &mut gpu::Image<Surface>, camera: gpu::Camera, jitter: Vec2) {
+        let view = Rasteriser::view_of(image, camera, jitter)
+        for pointer in characters {
+            let character = pointer.at(0)
+            let instance = character.matrix()
+            for i in 0..character.meshes.len {
+                let mesh = character.meshes.get(i) else continue
+                let skin = character.skins.get(i) else continue
+                self.skinned.draw_to(gpu, image, mesh, SkinnedDraw { draw: Draw::of(skin, view), instance, palette: gpu::Buffer { id: character.palette.id, len: character.palette.len } })
             }
         }
     }

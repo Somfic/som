@@ -1,0 +1,224 @@
+// A character: a skinned glTF (a figure moved by a skeleton) with its clips, drawn by a vertex shader that moves each vertex by the matrices of the joints that hold
+// it, so the CPU works out a pose and a few kilobytes of matrices a frame, and the GPU does every vertex.
+
+/// What the vertex shader takes of a corner of a skinned mesh: a `Corner`'s, and the four joints that hold it (a byte each, as the skeleton counts them) and how much
+/// each of them does (a byte each, 255 for all of it). Packed, 52 bytes.
+pub struct SkinnedCorner {
+    pub position: Vec3,
+    pub normal: u32,
+    pub uv: Vec2,
+    pub part: u32,
+    pub triangle: u32,
+    pub tangent: u32,
+    pub uv1: Vec2,
+    pub color: u32,
+    pub joints: u32,
+    pub weights: u32,
+}
+
+/// How many joints a skinned corner can name: a byte's worth.
+pub @const MOST_JOINTS: usize = 256
+
+/// How many poses of matrices the palette holds: this frame's and last frame's, which what keeps its history over a moving character (reprojection) goes by.
+pub @const PALETTE_POSES: usize = 2
+
+/// A skinned character, loaded: its meshes and what they're drawn with, its skeleton and clips, and its palette on the GPU, which `advance` writes.
+pub struct Character {
+    pub rig: gltf::Rig,
+    pub clips: List<anim::Clip>,
+    pub meshes: List<wgpu::Mesh<SkinnedCorner>>,
+    pub skins: List<Skin>,
+    /// Where it is in the world: what its palette's matrices are put through.
+    pub place: Transform,
+    /// The matrices of its joints this frame, then the frame before's: `PALETTE_POSES` of `rig.skeleton.count` each. In one buffer, written once a frame.
+    pub palette: gpu::Buffer<Mat4>,
+    /// Which clip plays and how many seconds into it, and whether it goes round again at the end.
+    pub clip: usize,
+    pub time: f32,
+    pub looped: bool,
+    pose: anim::Pose,
+    before: List<Mat4>,
+    /// How many triangles it has, for what a program says of it.
+    pub triangles: usize,
+}
+
+/// A byte of `v`, from 0 to 1.
+fn byte_of(v: f32) -> u32 = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+
+impl Character {
+    /// The first skinned model of the file at `path`: its mesh (every primitive of the nodes that name the first skin), the skeleton and clips of the skin, and the pictures of the
+    /// materials. Fails if there's no skin, a primitive has no joints and weights, or the skeleton is more than `MOST_JOINTS` joints.
+    pub fn load(gpu: &mut wgpu::Gpu, path: string) -> Character! {
+        let doc = gltf::Gltf::load(path)?
+        if doc.skins.len == 0 { fail "{path} has no skin" }
+        let rig = doc.rig(0)?
+        if rig.skeleton.count > MOST_JOINTS { fail "{path}: the skeleton has {rig.skeleton.count} joints, and a corner names a joint in a byte" }
+        let clips = doc.clips(&rig)?
+        let looks = looks_of(gpu, &doc)
+
+        let mut meshes: List<wgpu::Mesh<SkinnedCorner>> = List::empty()
+        let mut skins: List<Skin> = List::empty()
+        let mut triangles = 0
+        for node in &doc.nodes {
+            if node.skin != 0 { continue }
+            let at = node.mesh else continue
+            let mesh = doc.meshes.get(at) else continue
+            for primitive in &mesh.primitives {
+                if !primitive.is_triangles() { continue }
+                let positions = doc.positions(&primitive)?
+                let order = doc.indices(&primitive)?
+                let normals = doc.normals(&primitive)?
+                let uvs = doc.uvs(&primitive, 0)?
+                let uvs_two = doc.uvs(&primitive, 1)?
+                let colours = doc.colors(&primitive)?
+                let joints = doc.joints(&primitive)?
+                let weights = doc.weights(&primitive)?
+                if joints.len != positions.len || weights.len != positions.len { fail "{path}: a primitive of a skinned mesh has no JOINTS_0 and WEIGHTS_0" }
+                // The numbers of the file's joints are the skin's; the skeleton's are in another order.
+                let mut held: List<u32> = List::with_capacity(joints.len)
+                for j in &joints {
+                    let m = rig.remap(j)
+                    held.push(m[0] | (m[1] << 8) | (m[2] << 16) | (m[3] << 24))
+                }
+                let mut shares: List<u32> = List::with_capacity(weights.len)
+                for w in &weights {
+                    let total = (w.x + w.y + w.z + w.w).max(0.00001)
+                    shares.push(byte_of(w.x / total) | (byte_of(w.y / total) << 8) | (byte_of(w.z / total) << 16) | (byte_of(w.w / total) << 24))
+                }
+                let mut flipped: List<Vec2> = List::with_capacity(uvs.len)
+                for uv in &uvs { flipped.push(vec2(uv.x, 1.0 - uv.y)) }
+                let mut flipped_two: List<Vec2> = List::with_capacity(uvs_two.len)
+                for uv in &uvs_two { flipped_two.push(vec2(uv.x, 1.0 - uv.y)) }
+                let mut tints: List<Vec3> = List::with_capacity(colours.len)
+                for c in &colours { tints.push(vec3(c.x, c.y, c.z)) }
+                let made = primitive.material else looks.len - 1
+                let piece = Piece { material: made, positions, normals, uvs: flipped, uvs1: flipped_two, colors: tints, indices: order }
+                let look = looks.get(made) else continue
+                let (corners, indices) = skinned_corners(&piece, &look.skin, &held, &shares)
+                triangles += indices.len / 3
+                if indices.len > 0 {
+                    meshes.push(gpu.mesh(corners.as_slice(), indices.as_slice()))
+                    skins.push(look.skin)
+                }
+            }
+        }
+        if meshes.len == 0 { fail "{path}: no mesh of the first skin" }
+
+        let pose = rig.skeleton.bind_pose()
+        let first = pose.palette(&rig.skeleton)
+        let mut both: List<Mat4> = List::with_capacity(first.len * PALETTE_POSES)
+        for _ in 0..PALETTE_POSES { for m in &first { both.push(m) } }
+        let palette = gpu.upload(both.as_slice())
+        Character { rig, clips, meshes, skins, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles }
+    }
+
+    /// The clip called `name` is the one that plays, from its start; false if there's none.
+    pub fn play(&mut self, name: &string) -> bool {
+        for i in 0..self.clips.len {
+            let c = self.clips.get(i) else continue
+            if c.name == *name {
+                self.clip = i
+                self.time = 0.0
+                return true
+            }
+        }
+        false
+    }
+
+    /// `seconds` on in the clip that plays: its pose now, and the palette it makes, this frame's and the one before's written to the GPU, once.
+    pub fn advance(&mut self, gpu: &mut wgpu::Gpu, seconds: f32) {
+        self.time += seconds
+        let clip = self.clips.get(self.clip)
+        if clip { clip.sample(self.time, self.looped, &mut self.pose) }
+        let now = self.pose.palette(&self.rig.skeleton)
+        let mut both: List<Mat4> = List::with_capacity(now.len * PALETTE_POSES)
+        for m in &now { both.push(m) }
+        for m in &self.before { both.push(m) }
+        if both.len == now.len * PALETTE_POSES { gpu.write(&mut self.palette, both.as_slice()) }
+        self.before = now
+    }
+
+    /// Where it is in the world, as a matrix.
+    pub fn matrix(&self) -> Mat4 = self.place as Mat4;
+}
+
+/// The corners of a skinned `piece`, and the triangles of them: a corner shared between the triangles that meet at a vertex, if the file gives each vertex a normal, and
+/// else one for each corner of each triangle, as `Model::assemble` has them, each with the joints and weights of its vertex.
+fn skinned_corners(piece: &Piece, skin: &Skin, joints: &List<u32>, weights: &List<u32>) -> (List<SkinnedCorner>, List<u32>) {
+    let mut list: List<SkinnedCorner> = List::empty()
+    let mut order: List<u32> = List::empty()
+    let shared = shares_corners(piece)
+    let verts = piece.positions.len
+    let mut corner_at: List<i32> = List::with_capacity(verts)
+    let mut tangent_sum: List<Vec3> = List::with_capacity(verts)
+    let mut hand_of: List<f32> = List::with_capacity(verts)
+    for _ in 0..verts {
+        corner_at.push(-1)
+        tangent_sum.push(vec3(0.0, 0.0, 0.0))
+        hand_of.push(1.0)
+    }
+    let second = skin.places.relief.set > 0.5
+    for t in 0..piece.indices.len / 3 {
+        let ia = piece.indices.get(3 * t) else break
+        let ib = piece.indices.get(3 * t + 1) else break
+        let ic = piece.indices.get(3 * t + 2) else break
+        let a = piece.positions.get(*ia as usize) else continue
+        let b = piece.positions.get(*ib as usize) else continue
+        let c = piece.positions.get(*ic as usize) else continue
+        let flat = flat_normal(*a, *b, *c)
+        let (tangent, handed) = triangle_tangent(*a, *b, *c, uv_in(piece, *ia as usize, second), uv_in(piece, *ib as usize, second), uv_in(piece, *ic as usize, second), flat)
+        if shared {
+            add_tangent(&mut tangent_sum, &mut hand_of, *ia as usize, tangent, handed)
+            add_tangent(&mut tangent_sum, &mut hand_of, *ib as usize, tangent, handed)
+            add_tangent(&mut tangent_sum, &mut hand_of, *ic as usize, tangent, handed)
+        } else {
+            let first = list.len as u32
+            for index in [*ia, *ib, *ic] {
+                list.push(skinned(corner_of(piece, index, flat, 0, t as u32, tangent, handed), joints, weights, index))
+            }
+            order.push(first)
+            order.push(first + 1)
+            order.push(first + 2)
+        }
+    }
+    if shared {
+        for t in 0..piece.indices.len / 3 {
+            let ia = piece.indices.get(3 * t) else break
+            let ib = piece.indices.get(3 * t + 1) else break
+            let ic = piece.indices.get(3 * t + 2) else break
+            if *ia as usize >= verts || *ib as usize >= verts || *ic as usize >= verts { continue }
+            let three = [*ia, *ib, *ic]
+            for k in 0..3 {
+                let vertex = three[k] as usize
+                let slot = corner_at.get_mut(vertex) else continue
+                if *slot < 0 {
+                    *slot = list.len as i32
+                    let sum = tangent_sum.get(vertex) else continue
+                    let hand = hand_of.get(vertex) else continue
+                    let along = if sum.length > 0.0001 { sum.normalized } else { vec3(1.0, 0.0, 0.0) }
+                    list.push(skinned(corner_of(piece, vertex as u32, vec3(0.0, 1.0, 0.0), 0, t as u32, along, *hand), joints, weights, vertex as u32))
+                }
+                order.push(*slot as u32)
+            }
+        }
+    }
+    (list, order)
+}
+
+/// `corner`, with the joints and weights of vertex `vertex`.
+fn skinned(corner: Corner, joints: &List<u32>, weights: &List<u32>, vertex: u32) -> SkinnedCorner {
+    let j = joints.get(vertex as usize)
+    let w = weights.get(vertex as usize)
+    SkinnedCorner {
+        position: corner.position,
+        normal: corner.normal,
+        uv: corner.uv,
+        part: corner.part,
+        triangle: corner.triangle,
+        tangent: corner.tangent,
+        uv1: corner.uv1,
+        color: corner.color,
+        joints: if j { *j } else { 0 },
+        weights: if w { *w } else { 255 },
+    }
+}

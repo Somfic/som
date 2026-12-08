@@ -84,6 +84,22 @@ fn from_the_lamp(c: scene::Silhouette, u: &LocalView) -> gpu::Vertex<f32> {
     gpu::Vertex { position: local_clip(axes, u.scale, u.near, u.far, c.position - u.eye), passed: 0.0 }
 }
 
+/// What the shadow pass is told of a skinned character: the lamp's view, where the character is in the world, and the matrices of its joints.
+struct SkinnedLocalView {
+    pub view: LocalView,
+    pub instance: Mat4,
+    pub palette: gpu::Buffer<Mat4>,
+}
+
+/// A corner of a skinned mesh from the lamp, once the joints that hold it have moved it.
+@vertex
+fn from_the_lamp_skinned(c: scene::SkinnedCorner, u: &SkinnedLocalView) -> gpu::Vertex<f32> {
+    let m = gbuffer::skinning(&u.palette, u.instance, c.joints, c.weights)
+    let p = (m * vec4(c.position.x, c.position.y, c.position.z, 1.0)).xyz
+    let axes = Axes { forward: u.view.forward, right: u.view.right, up: u.view.up }
+    gpu::Vertex { position: local_clip(axes, u.view.scale, u.view.near, u.view.far, p - u.view.eye), passed: 0.0 }
+}
+
 /// How much of `caster`'s light reaches `point`, 0 to 1, from its shadow: 1 where it has none.
 pub fn local_visible(shadows: &gpu::DepthMap, caster: realtime::Caster, point: Vec3, normal: Vec3) -> f32 {
     if caster.layer < 0 { return 1.0 }
@@ -137,6 +153,7 @@ fn unshadowed_caster(light: scene::Light) -> realtime::Caster {
 /// not the ones drawn.
 pub struct LocalShadows {
     material: wgpu::Material<scene::Silhouette, LocalView>,
+    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedLocalView>,
     time: wgpu::Span,
     drawn: List<realtime::Caster>,
     seen: realtime::Fingerprint,
@@ -147,7 +164,9 @@ impl LocalShadows {
     pub fn new(gpu: &wgpu::Gpu) -> LocalShadows {
         let mut material = wgpu::Material::depth(from_the_lamp)
         material.bias(2, 2.0)
-        LocalShadows { material, time: wgpu::Span::new(gpu), drawn: List::empty(), seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }, idle: false }
+        let mut skinned = wgpu::Material::depth(from_the_lamp_skinned)
+        skinned.bias(2, 2.0)
+        LocalShadows { material, skinned, time: wgpu::Span::new(gpu), drawn: List::empty(), seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }, idle: false }
     }
 }
 
@@ -203,7 +222,8 @@ impl pipeline::Pass<realtime::Frame> for LocalShadows {
         }
         // What's drawn is what's drawn again when it isn't what was.
         let now = realtime::Fingerprint::of(model)
-        let mut changed = !self.seen.is(&now) || self.drawn.len == 0 && layers > 0
+        // A lamp's maps with a character in them are drawn each frame: it moves.
+        let mut changed = !self.seen.is(&now) || self.drawn.len == 0 && layers > 0 || frame.characters.len > 0
         let mut chosen: List<realtime::Caster> = List::empty()
         for caster in &frame.shadows.casters { if caster.layer >= 0 { chosen.push(caster) } }
         if chosen.len != self.drawn.len { changed = true }
@@ -221,6 +241,16 @@ impl pipeline::Pass<realtime::Frame> for LocalShadows {
                 let axes = if caster.light.kind == scene::POINT { Axes::of_face(face) } else { Axes { forward: caster.forward, right: caster.right, up: caster.up } }
                 let scale = if caster.light.kind == scene::POINT { POINT_FACE_SCALE } else { caster.scale }
                 self.material.draw_depth(gpu, &frame.shadows.local, caster.layer + face, &model.depth, LocalView { eye: caster.light.position, forward: axes.forward, right: axes.right, up: axes.up, scale, near: caster.near, far: caster.far })
+                for pointer in &frame.characters {
+                    let character = pointer.at(0)
+                    let instance = character.matrix()
+                    for m in 0..character.meshes.len {
+                        let mesh = character.meshes.get(m) else continue
+                        let palette = gpu::Buffer { id: character.palette.id, len: character.palette.len }
+                        let view = LocalView { eye: caster.light.position, forward: axes.forward, right: axes.right, up: axes.up, scale, near: caster.near, far: caster.far }
+                        self.skinned.draw_depth(gpu, &frame.shadows.local, caster.layer + face, mesh, SkinnedLocalView { view, instance, palette })
+                    }
+                }
             }
         }
         self.time.end(gpu)

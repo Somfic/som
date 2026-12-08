@@ -416,7 +416,7 @@ impl Copy for Layers {}
 /// A mesh of a model, whichever file it came from: where its corners are in the model's space, a
 /// normal and a texture coordinate for each (or none), its triangles as three indices each, and the
 /// place of its material among the model's looks.
-struct Piece {
+mod struct Piece {
     pub material: usize,
     pub positions: List<Vec3>,
     pub normals: List<Vec3>,
@@ -428,7 +428,7 @@ struct Piece {
 }
 
 /// A material as it looks: how the rasteriser draws it, and what a bounce finds.
-struct Look {
+mod struct Look {
     pub name: string,
     pub skin: Skin,
     pub hit: Material,
@@ -890,164 +890,7 @@ fn cutout(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf, texture: usize, cutoff: f32) ->
 fn read_gltf(gpu: &mut wgpu::Gpu, path: string) -> (List<Piece>, List<Look>, List<Light>)! {
     let doc = gltf::Gltf::load(path)?
     let scene = doc.scene else 0
-    let white = gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0))
-
-    let mut kept: List<Kept> = List::empty()
-    let mut looks: List<Look> = List::empty()
-    for material in &doc.materials {
-        let mut skin = Skin::plain(white)
-        let mut average = linear(1.0, 1.0, 1.0)
-        let mut coverage = 1.0
-        let base = material.base_color_texture
-        if base {
-            let got = kept_picture(gpu, &doc, &mut kept, base.index, wgpu::PICTURE_COLOUR)
-            if got {
-                skin.diffuse = got.texture
-                skin.places.diffuse = place_of(base.transform, base.tex_coord)
-                skin.places.mask = skin.places.diffuse
-                average = got.average
-            }
-            if material.alpha_mode == AlphaMode::Mask {
-                let cut = cutout(gpu, &doc, base.index, material.alpha_cutoff)
-                if cut {
-                    skin.mask = cut.texture
-                    skin.masked = true
-                    coverage = cut.coverage
-                }
-            }
-        }
-        let bumps = material.normal_texture
-        if bumps {
-            let got = kept_picture(gpu, &doc, &mut kept, bumps.index, wgpu::PICTURE_NORMAL)
-            if got {
-                skin.relief = Relief { texture: got.texture, texel: got.texel, strength: bumps.scale, kind: 2.0 }
-                skin.places.relief = place_of(bumps.transform, bumps.tex_coord)
-            }
-        }
-        skin.tint = linear(material.base_color_factor.x, material.base_color_factor.y, material.base_color_factor.z)
-        skin.metallic = material.metallic_factor
-        skin.roughness = material.roughness_factor
-        // What a bounce finds is the pictures' averages times the factors, as the pixels would be.
-        let mut metal_average = 1.0
-        let mut rough_average = 1.0
-        let numbers = material.metallic_roughness_texture
-        if numbers {
-            let got = kept_picture(gpu, &doc, &mut kept, numbers.index, wgpu::PICTURE_DATA)
-            if got {
-                skin.metal_rough = got.texture
-                skin.places.metal_rough = place_of(numbers.transform, numbers.tex_coord)
-                rough_average = got.raw.y
-                metal_average = got.raw.z
-            }
-        }
-        let occluding = material.occlusion_texture
-        if occluding {
-            let got = kept_picture(gpu, &doc, &mut kept, occluding.index, wgpu::PICTURE_DATA)
-            if got {
-                skin.occluded = got.texture
-                skin.places.occluded = place_of(occluding.transform, occluding.tex_coord)
-            }
-            skin.occlusion = occluding.strength
-        }
-        let glow = material.emissive()
-        let mut glow_average = linear(1.0, 1.0, 1.0)
-        let shining = material.emissive_texture
-        if shining {
-            let got = kept_picture(gpu, &doc, &mut kept, shining.index, wgpu::PICTURE_COLOUR)
-            if got {
-                skin.glowing = got.texture
-                skin.places.glowing = place_of(shining.transform, shining.tex_coord)
-                glow_average = got.average
-            }
-        }
-        skin.glows = linear(glow.x, glow.y, glow.z)
-        let emissive = glow_average * skin.glows
-        let mut params = pbr::Params::plain(average * skin.tint, metal_average * skin.metallic, rough_average * skin.roughness)
-        params.ior = material.ior
-        // The extras: their factors in the material's numbers, their pictures in the skin. A
-        // picture that can't be read is left out, which leaves all of the factor.
-        let specular = material.specular
-        if specular {
-            params.specular = specular.factor
-            params.specular_color = linear(specular.color_factor.x, specular.color_factor.y, specular.color_factor.z)
-            skin.layers.specular = layer_texture(gpu, &doc, &mut kept, specular.texture, white)
-            skin.places.specular = layer_place(specular.texture)
-            skin.layers.specular_colour = layer_texture(gpu, &doc, &mut kept, specular.color_texture, white)
-            skin.places.specular_colour = layer_place(specular.color_texture)
-        }
-        let coat = material.clearcoat
-        if coat {
-            params.coat = coat.factor
-            params.coat_roughness = coat.roughness_factor
-            skin.layers.coat = layer_texture(gpu, &doc, &mut kept, coat.texture, white)
-            skin.places.coat = layer_place(coat.texture)
-            skin.layers.coat_roughness = layer_texture(gpu, &doc, &mut kept, coat.roughness_texture, white)
-            skin.places.coat_roughness = layer_place(coat.roughness_texture)
-        }
-        let sheen = material.sheen
-        if sheen {
-            params.sheen_color = linear(sheen.color_factor.x, sheen.color_factor.y, sheen.color_factor.z)
-            params.sheen_roughness = sheen.roughness_factor
-            skin.layers.sheen_colour = layer_texture(gpu, &doc, &mut kept, sheen.color_texture, white)
-            skin.places.sheen_colour = layer_place(sheen.color_texture)
-            skin.layers.sheen_roughness = layer_texture(gpu, &doc, &mut kept, sheen.roughness_texture, white)
-            skin.places.sheen_roughness = layer_place(sheen.roughness_texture)
-        }
-        let see_through = material.transmission
-        if see_through {
-            params.transmission = see_through.factor
-            skin.layers.transmission = layer_texture(gpu, &doc, &mut kept, see_through.texture, white)
-            skin.places.transmission = layer_place(see_through.texture)
-        }
-        let volume = material.volume
-        if volume {
-            params.volume_thickness = volume.thickness_factor
-            params.attenuation_color = linear(volume.attenuation_color.x, volume.attenuation_color.y, volume.attenuation_color.z)
-            let distance = volume.attenuation_distance
-            if distance { params.attenuation_distance = distance }
-        }
-        params.dispersion = material.dispersion
-        let scatter = material.scatter
-        if scatter {
-            params.scatter_strength = scatter.scatter_strength_factor
-            params.scatter_color = linear(scatter.multiscatter_color_factor.x, scatter.multiscatter_color_factor.y, scatter.multiscatter_color_factor.z)
-            params.scatter_anisotropy = scatter.scatter_anisotropy
-            skin.layers.scatter_colour = layer_texture(gpu, &doc, &mut kept, scatter.multiscatter_color_texture, white)
-            skin.places.scatter_colour = layer_place(scatter.multiscatter_color_texture)
-        }
-        let stretched = material.anisotropy
-        if stretched {
-            params.anisotropy = stretched.strength
-            skin.aniso_strength = stretched.strength
-            skin.aniso_rotation = stretched.rotation
-            let reference = stretched.texture
-            if reference {
-                let got = kept_picture(gpu, &doc, &mut kept, reference.index, wgpu::PICTURE_DATA)
-                if got {
-                    skin.layers.anisotropy = got.texture
-                    skin.places.anisotropy = place_of(reference.transform, reference.tex_coord)
-                    skin.aniso_textured = 1.0
-                }
-            }
-        }
-        let film = material.iridescence
-        if film {
-            params.film = film.factor
-            params.film_ior = film.ior
-            params.film_thickness_least = film.thickness_minimum
-            params.film_thickness_most = film.thickness_maximum
-            skin.layers.film = layer_texture(gpu, &doc, &mut kept, film.texture, white)
-            skin.places.film = layer_place(film.texture)
-            skin.layers.film_thickness = layer_texture(gpu, &doc, &mut kept, film.thickness_texture, white)
-            skin.places.film_thickness = layer_place(film.thickness_texture)
-        }
-        looks.push(Look {
-            name: Share::share(&material.name),
-            skin,
-            hit: Material { params, emissive, coverage, layer: 0, first: 0 },
-        })
-    }
-    looks.push(Look { name: string::from(""), skin: Skin::plain(white), hit: Material::matte(linear(1.0, 1.0, 1.0)) })
+    let looks = looks_of(gpu, &doc)
 
     let mut pieces: List<Piece> = List::empty()
     let instances = doc.instances(scene)?
@@ -1128,7 +971,7 @@ fn directory(path: &string) -> string {
 /// The normal of the triangle `a`, `b`, `c`. A triangle with no area has none to give, and a
 /// pixel that lands on one (a sliver the jitter moves a pixel onto for a frame) would be given
 /// one of NaNs, which a filter spreads: it faces up.
-fn flat_normal(a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
+mod fn flat_normal(a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
     let across = (b - a).cross(c - a)
     if across.length > 0.0 { across.normalized } else { vec3(0.0, 1.0, 0.0) }
 }
@@ -1137,7 +980,7 @@ fn flat_normal(a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
 /// with the normal the model gives it if it does, else `flat`, its triangle's.
 /// Whether the triangles of `part` that meet at a vertex can share its corner: the file gives a normal at every vertex. Without, each triangle has the flat
 /// normal of its own, which is part of its corners.
-fn shares_corners(part: &Piece) -> bool {
+mod fn shares_corners(part: &Piece) -> bool {
     if part.positions.len == 0 || part.normals.len != part.positions.len { return false }
     for normal in &part.normals {
         if normal.length <= 0.0 { return false }
@@ -1147,14 +990,14 @@ fn shares_corners(part: &Piece) -> bool {
 
 /// `tangent`, of a triangle that has vertex `at`, added to what its triangles make of its tangent together (`along` of it, normalized, when they're all in), and
 /// the `handed` that went with it.
-fn add_tangent(sums: &mut List<Vec3>, hands: &mut List<f32>, at: usize, tangent: Vec3, handed: f32) {
+mod fn add_tangent(sums: &mut List<Vec3>, hands: &mut List<f32>, at: usize, tangent: Vec3, handed: f32) {
     let sum = sums.get_mut(at) else return
     *sum = *sum + tangent
     let hand = hands.get_mut(at) else return
     *hand = handed
 }
 
-fn corner_of(part: &Piece, index: u32, flat: Vec3, part_number: u32, triangle: u32, tangent: Vec3, handed: f32) -> Corner {
+mod fn corner_of(part: &Piece, index: u32, flat: Vec3, part_number: u32, triangle: u32, tangent: Vec3, handed: f32) -> Corner {
     let at = index as usize
     let marked = if handed < 0.0 { part_number | AGAINST } else { part_number }
     let nowhere = Corner { position: vec3(0.0, 0.0, 0.0), normal: pack_direction(flat), uv: vec2(0.0, 0.0), part: marked, triangle, tangent: pack_direction(tangent), uv1: vec2(0.0, 0.0), color: pack_colour(vec3(1.0, 1.0, 1.0)) }
@@ -1166,7 +1009,7 @@ fn corner_of(part: &Piece, index: u32, flat: Vec3, part_number: u32, triangle: u
 /// runs with `flat` crossed with that (1) or against it (-1). Down is the way the pictures are
 /// looked up, `1 - v`. A triangle whose coordinates are a point or a line has no way: any way
 /// along it will do, as no picture is on it to bend anything.
-fn triangle_tangent(a: Vec3, b: Vec3, c: Vec3, uva: Vec2, uvb: Vec2, uvc: Vec2, flat: Vec3) -> (Vec3, f32) {
+mod fn triangle_tangent(a: Vec3, b: Vec3, c: Vec3, uva: Vec2, uvb: Vec2, uvc: Vec2, flat: Vec3) -> (Vec3, f32) {
     let one = b - a
     let two = c - a
     let across_one = uvb.x - uva.x
@@ -1189,28 +1032,28 @@ fn triangle_tangent(a: Vec3, b: Vec3, c: Vec3, uva: Vec2, uvb: Vec2, uvc: Vec2, 
 }
 
 /// The normal `part` gives vertex `at`, or `flat` if it gives none.
-fn normal_of(part: &Piece, at: usize, flat: Vec3) -> Vec3 {
+mod fn normal_of(part: &Piece, at: usize, flat: Vec3) -> Vec3 {
     let normal = part.normals.get(at) else return flat
     if normal.length > 0.0 { *normal } else { flat }
 }
 
 /// The texture coordinate `part` gives vertex `at`, or the corner if it gives none.
-fn uv_of(part: &Piece, at: usize) -> Vec2 {
+mod fn uv_of(part: &Piece, at: usize) -> Vec2 {
     let uv = part.uvs.get(at) else return vec2(0.0, 0.0)
     *uv
 }
 
 /// The second set of texture coordinates of corner `at`: the first's, where the model has no second.
-fn uv1_of(part: &Piece, at: usize) -> Vec2 {
+mod fn uv1_of(part: &Piece, at: usize) -> Vec2 {
     let uv = part.uvs1.get(at) else return uv_of(part, at)
     *uv
 }
 
 /// The first or the second set of texture coordinates of corner `at`.
-fn uv_in(part: &Piece, at: usize, second: bool) -> Vec2 = if second { uv1_of(part, at) } else { uv_of(part, at) };
+mod fn uv_in(part: &Piece, at: usize, second: bool) -> Vec2 = if second { uv1_of(part, at) } else { uv_of(part, at) };
 
 /// Where corner `at` of `part` is in the picture that `place` says: the coordinates the rasteriser looks the picture up at (the second one up from the bottom).
-fn tex_uv(part: &Piece, at: usize, place: Place) -> Vec2 {
+mod fn tex_uv(part: &Piece, at: usize, place: Place) -> Vec2 {
     let uv = uv_of(part, at)
     let uv1 = uv1_of(part, at)
     place.apply(vec2(uv.x, 1.0 - uv.y), vec2(uv1.x, 1.0 - uv1.y))
@@ -1257,7 +1100,7 @@ fn bake_albedos(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> gpu::TextureArray {
 }
 
 /// The colour the model gives corner `at`: white, where it gives none.
-fn color_of(part: &Piece, at: usize) -> Vec3 {
+mod fn color_of(part: &Piece, at: usize) -> Vec3 {
     let color = part.colors.get(at) else return vec3(1.0, 1.0, 1.0)
     *color
 }
@@ -1283,4 +1126,168 @@ fn lights_of(doc: &gltf::Gltf, scene: usize) -> List<Light>! {
         }
     }
     lights
+}
+
+/// What each of a glTF's materials looks like, a `Look` for each, in the file's order and then one plain white one, for a mesh that has no material: its pictures loaded, its
+/// factors and extensions read into the skin the rasteriser draws it by and the numbers a bounce finds.
+mod fn looks_of(gpu: &mut wgpu::Gpu, doc: &gltf::Gltf) -> List<Look> {
+    let white = gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0))
+
+    let mut kept: List<Kept> = List::empty()
+    let mut looks: List<Look> = List::empty()
+    for material in &doc.materials {
+        let mut skin = Skin::plain(white)
+        let mut average = linear(1.0, 1.0, 1.0)
+        let mut coverage = 1.0
+        let base = material.base_color_texture
+        if base {
+            let got = kept_picture(gpu, doc, &mut kept, base.index, wgpu::PICTURE_COLOUR)
+            if got {
+                skin.diffuse = got.texture
+                skin.places.diffuse = place_of(base.transform, base.tex_coord)
+                skin.places.mask = skin.places.diffuse
+                average = got.average
+            }
+            if material.alpha_mode == AlphaMode::Mask {
+                let cut = cutout(gpu, doc, base.index, material.alpha_cutoff)
+                if cut {
+                    skin.mask = cut.texture
+                    skin.masked = true
+                    coverage = cut.coverage
+                }
+            }
+        }
+        let bumps = material.normal_texture
+        if bumps {
+            let got = kept_picture(gpu, doc, &mut kept, bumps.index, wgpu::PICTURE_NORMAL)
+            if got {
+                skin.relief = Relief { texture: got.texture, texel: got.texel, strength: bumps.scale, kind: 2.0 }
+                skin.places.relief = place_of(bumps.transform, bumps.tex_coord)
+            }
+        }
+        skin.tint = linear(material.base_color_factor.x, material.base_color_factor.y, material.base_color_factor.z)
+        skin.metallic = material.metallic_factor
+        skin.roughness = material.roughness_factor
+        // What a bounce finds is the pictures' averages times the factors, as the pixels would be.
+        let mut metal_average = 1.0
+        let mut rough_average = 1.0
+        let numbers = material.metallic_roughness_texture
+        if numbers {
+            let got = kept_picture(gpu, doc, &mut kept, numbers.index, wgpu::PICTURE_DATA)
+            if got {
+                skin.metal_rough = got.texture
+                skin.places.metal_rough = place_of(numbers.transform, numbers.tex_coord)
+                rough_average = got.raw.y
+                metal_average = got.raw.z
+            }
+        }
+        let occluding = material.occlusion_texture
+        if occluding {
+            let got = kept_picture(gpu, doc, &mut kept, occluding.index, wgpu::PICTURE_DATA)
+            if got {
+                skin.occluded = got.texture
+                skin.places.occluded = place_of(occluding.transform, occluding.tex_coord)
+            }
+            skin.occlusion = occluding.strength
+        }
+        let glow = material.emissive()
+        let mut glow_average = linear(1.0, 1.0, 1.0)
+        let shining = material.emissive_texture
+        if shining {
+            let got = kept_picture(gpu, doc, &mut kept, shining.index, wgpu::PICTURE_COLOUR)
+            if got {
+                skin.glowing = got.texture
+                skin.places.glowing = place_of(shining.transform, shining.tex_coord)
+                glow_average = got.average
+            }
+        }
+        skin.glows = linear(glow.x, glow.y, glow.z)
+        let emissive = glow_average * skin.glows
+        let mut params = pbr::Params::plain(average * skin.tint, metal_average * skin.metallic, rough_average * skin.roughness)
+        params.ior = material.ior
+        // The extras: their factors in the material's numbers, their pictures in the skin. A
+        // picture that can't be read is left out, which leaves all of the factor.
+        let specular = material.specular
+        if specular {
+            params.specular = specular.factor
+            params.specular_color = linear(specular.color_factor.x, specular.color_factor.y, specular.color_factor.z)
+            skin.layers.specular = layer_texture(gpu, doc, &mut kept, specular.texture, white)
+            skin.places.specular = layer_place(specular.texture)
+            skin.layers.specular_colour = layer_texture(gpu, doc, &mut kept, specular.color_texture, white)
+            skin.places.specular_colour = layer_place(specular.color_texture)
+        }
+        let coat = material.clearcoat
+        if coat {
+            params.coat = coat.factor
+            params.coat_roughness = coat.roughness_factor
+            skin.layers.coat = layer_texture(gpu, doc, &mut kept, coat.texture, white)
+            skin.places.coat = layer_place(coat.texture)
+            skin.layers.coat_roughness = layer_texture(gpu, doc, &mut kept, coat.roughness_texture, white)
+            skin.places.coat_roughness = layer_place(coat.roughness_texture)
+        }
+        let sheen = material.sheen
+        if sheen {
+            params.sheen_color = linear(sheen.color_factor.x, sheen.color_factor.y, sheen.color_factor.z)
+            params.sheen_roughness = sheen.roughness_factor
+            skin.layers.sheen_colour = layer_texture(gpu, doc, &mut kept, sheen.color_texture, white)
+            skin.places.sheen_colour = layer_place(sheen.color_texture)
+            skin.layers.sheen_roughness = layer_texture(gpu, doc, &mut kept, sheen.roughness_texture, white)
+            skin.places.sheen_roughness = layer_place(sheen.roughness_texture)
+        }
+        let see_through = material.transmission
+        if see_through {
+            params.transmission = see_through.factor
+            skin.layers.transmission = layer_texture(gpu, doc, &mut kept, see_through.texture, white)
+            skin.places.transmission = layer_place(see_through.texture)
+        }
+        let volume = material.volume
+        if volume {
+            params.volume_thickness = volume.thickness_factor
+            params.attenuation_color = linear(volume.attenuation_color.x, volume.attenuation_color.y, volume.attenuation_color.z)
+            let distance = volume.attenuation_distance
+            if distance { params.attenuation_distance = distance }
+        }
+        params.dispersion = material.dispersion
+        let scatter = material.scatter
+        if scatter {
+            params.scatter_strength = scatter.scatter_strength_factor
+            params.scatter_color = linear(scatter.multiscatter_color_factor.x, scatter.multiscatter_color_factor.y, scatter.multiscatter_color_factor.z)
+            params.scatter_anisotropy = scatter.scatter_anisotropy
+            skin.layers.scatter_colour = layer_texture(gpu, doc, &mut kept, scatter.multiscatter_color_texture, white)
+            skin.places.scatter_colour = layer_place(scatter.multiscatter_color_texture)
+        }
+        let stretched = material.anisotropy
+        if stretched {
+            params.anisotropy = stretched.strength
+            skin.aniso_strength = stretched.strength
+            skin.aniso_rotation = stretched.rotation
+            let reference = stretched.texture
+            if reference {
+                let got = kept_picture(gpu, doc, &mut kept, reference.index, wgpu::PICTURE_DATA)
+                if got {
+                    skin.layers.anisotropy = got.texture
+                    skin.places.anisotropy = place_of(reference.transform, reference.tex_coord)
+                    skin.aniso_textured = 1.0
+                }
+            }
+        }
+        let film = material.iridescence
+        if film {
+            params.film = film.factor
+            params.film_ior = film.ior
+            params.film_thickness_least = film.thickness_minimum
+            params.film_thickness_most = film.thickness_maximum
+            skin.layers.film = layer_texture(gpu, doc, &mut kept, film.texture, white)
+            skin.places.film = layer_place(film.texture)
+            skin.layers.film_thickness = layer_texture(gpu, doc, &mut kept, film.thickness_texture, white)
+            skin.places.film_thickness = layer_place(film.thickness_texture)
+        }
+        looks.push(Look {
+            name: Share::share(&material.name),
+            skin,
+            hit: Material { params, emissive, coverage, layer: 0, first: 0 },
+        })
+    }
+    looks.push(Look { name: string::from(""), skin: Skin::plain(white), hit: Material::matte(linear(1.0, 1.0, 1.0)) })
+    looks
 }

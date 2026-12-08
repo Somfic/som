@@ -24,6 +24,7 @@
 use wgpu from "../wgpu"
 use image from "../image"
 use model from "../model"
+use anim from "../anim"
 
 // Every part, so that checking the engine checks all of it.
 use rndr::pbr

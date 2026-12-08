@@ -214,6 +214,7 @@ pub fn cascaded_visible(map: &gpu::DepthMap, cascades: &realtime::SunCascades, s
 /// by a pixel's worth, or the sun has), the model, or the map itself.
 pub struct SunCascadeMaps {
     material: wgpu::Material<scene::Silhouette, Shadow>,
+    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedShadow>,
     time: wgpu::Span,
     drawn: List<Mat4>,
     drawn_size: i32,
@@ -227,6 +228,7 @@ impl SunCascadeMaps {
         for _ in 0..realtime::CASCADES { drawn.push(Mat4::identity()) }
         SunCascadeMaps {
             material: wgpu::Material::depth(from_the_sun),
+            skinned: wgpu::Material::depth(from_the_sun_skinned),
             time: wgpu::Span::new(gpu),
             drawn,
             drawn_size: 0,
@@ -248,7 +250,8 @@ impl pipeline::Pass<realtime::Frame> for SunCascadeMaps {
         let model = frame.model.at(0)
         let now = realtime::Fingerprint::of(model)
         let size = frame.shadows.cascade_map.width
-        let unchanged = self.drawn_size == size && self.seen.is(&now)
+        // A cascade with a character in it is drawn each frame: it moves.
+        let unchanged = self.drawn_size == size && self.seen.is(&now) && frame.characters.len == 0
         let count = frame.shadows.cascades.count
         let mut timed = false
         for i in 0..count {
@@ -260,6 +263,7 @@ impl pipeline::Pass<realtime::Frame> for SunCascadeMaps {
                 timed = true
             }
             self.material.draw_depth(gpu, &frame.shadows.cascade_map, i, &model.depth, Shadow { view })
+            draw_characters_from(&mut self.skinned, gpu, &frame.shadows.cascade_map, i, &frame.characters, view)
             let slot = self.drawn.get_mut(i as usize) else continue
             *slot = view
         }
