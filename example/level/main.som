@@ -23,6 +23,9 @@ use tria
 /// Which way the figure faces: turned this far about the way up from the way he is modelled, which is along +x.
 @const FACING: f32 = 3.1415927
 
+/// The figures to put in the level, as far as they're downloaded: what each is called, its file beside this one, and where it stands.
+@const FIGURES: [(string, string, Vec3); 2] = [("CesiumMan", "CesiumMan.glb", vec3(-6.0, 0.0, 0.0)), ("BrainStem", "BrainStem.glb", vec3(-6.0, 0.0, -3.0))]
+
 /// A file beside this one, when run from the repository or from here, if it is there.
 fn beside(name: string) -> string? {
     for dir in ["example/level", "."] {
@@ -66,20 +69,22 @@ fn main() {
     world.add(level, Transform::identity())
     world.add(level, Level { model })
 
-    // The figure, if it's downloaded: he stands in front of the first camera, facing it, walking in place.
+    // The figures, the ones that are downloaded: each stands in front of the first camera, facing it, playing its animation in place.
     let people = world.spawn()
     world.add(people, ecs::Name::of("Characters"))
-    let man_path = beside("CesiumMan.glb")
-    if man_path {
-        let made = scene::Character::load(&mut gpu, man_path) else e => { println("couldn't load the figure: {e}"); return }
-        println("figure: {made.triangles} triangles, {made.rig.skeleton.count} joints, {made.clips.len} clips")
-        let man = world.spawn()
-        world.add(man, ecs::Name::of("CesiumMan"))
-        world.add(man, Transform::new(vec3(-6.0, 0.0, 0.0), Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), FACING)))
-        world.add(man, Actor { character: made })
-        world.set_parent(man, people)
-    } else {
-        println("no CesiumMan.glb: run example/level/download.sh to put a figure in the level")
+    for figure in FIGURES {
+        let (name, file, at) = figure
+        let path = beside(file) else {
+            println("no {file}: run example/level/download.sh to put {name} in the level")
+            continue
+        }
+        let made = scene::Character::load(&mut gpu, path) else e => { println("couldn't load {name}: {e}"); continue }
+        println("{name}: {made.triangles} triangles, {made.rig.skeleton.count} joints, {made.clips.len} clips")
+        let person = world.spawn()
+        world.add(person, ecs::Name::of(name))
+        world.add(person, Transform::new(at, Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), FACING)))
+        world.add(person, Actor { character: made })
+        world.set_parent(person, people)
     }
 
     let mut frame = realtime::Frame::new(&mut gpu)

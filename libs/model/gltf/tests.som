@@ -2269,16 +2269,27 @@ fn error_of_rig(gltf: &Gltf, skin: usize) -> string {
     string::from("")
 }
 
-/// The Khronos CesiumMan, a walking figure of 19 joints, if it's downloaded: `GLTF_SAMPLES` is the folder, else `example/sponza/model/samples/`.
-fn cesium_man() -> Gltf? {
+/// A Khronos sample, `CesiumMan.glb`, if it's downloaded: `GLTF_SAMPLES` is the folder, else `example/sponza/model/samples/`, or `example/level/` (`download.sh`).
+fn sample(file: string) -> Gltf? {
     let named: string? = io::get_env("GLTF_SAMPLES")
-    let mut folder = string::from("example/sponza/model/samples/")
-    if named { folder = Share::share(&named) }
-    let path = folder + "CesiumMan.glb"
-    if !io::File::exists(Share::share(&path)) { return none }
-    let loaded = Gltf::load(path) else e => @fail("CesiumMan: {e}")
-    loaded
+    let mut folders: List<string> = List::empty()
+    if named { folders.push(Share::share(&named)) }
+    folders.push(string::from("example/sponza/model/samples/"))
+    folders.push(string::from("example/level/"))
+    for folder in &folders {
+        let path = "{folder}{file}"
+        if !io::File::exists(Share::share(&path)) { continue }
+        let loaded = Gltf::load(path) else e => @fail("{file}: {e}")
+        return loaded
+    }
+    none
 }
+
+/// The Khronos CesiumMan, a walking figure of 19 joints, if it's downloaded.
+fn cesium_man() -> Gltf? = sample(string::from("CesiumMan.glb"));
+
+/// The Khronos BrainStem, a robot of 18 joints and 59 pieces, each its own material, if it's downloaded.
+fn brain_stem() -> Gltf? = sample(string::from("BrainStem.glb"));
 
 /// Where each vertex of `primitive` is moved to by `palette`: each of its four joints' matrices on it, by its weight.
 fn skinned(gltf: &Gltf, rig: &Rig, primitive: &Primitive, palette: &List<Mat4>) -> List<Vec3> {
@@ -2418,4 +2429,21 @@ fn cesium_mans_walk_moves_his_legs() {
     // A foot swings back and forth along the way he walks (in front of him, then behind): by a good part of a metre.
     let swing = high - low
     assert(swing > 0.3, "the left foot only moves {swing} metres through the walk")
+}
+
+@test
+fn brain_stems_skin_and_animation_are_read() {
+    let gltf = brain_stem() else return
+    assert(gltf.skins.len == 1 && gltf.animations.len == 1, "one skin, one animation")
+    let skin = gltf.skins.get(0) else @fail("no skin")
+    assert(skin.joints.len == 18 && skin.inverse_bind_matrices != none, "18 joints with inverse bind matrices")
+    let rig = gltf.rig(0) else e => @fail("rig: {e}")
+    assert(rig.skeleton.count == 18, "{rig.skeleton.count} joints in the skeleton")
+    let clips = gltf.clips(&rig) else e => @fail("clips: {e}")
+    assert(clips.len == 1, "one clip")
+    let clip = clips.get(0) else @fail("no clip")
+    assert(clip.duration > 0.0, "it takes some time")
+    // One mesh, a primitive for each of its 59 materials.
+    let mesh = gltf.meshes.get(0) else @fail("no mesh")
+    assert(mesh.primitives.len == 59 && gltf.materials.len == 59, "{mesh.primitives.len} primitives, {gltf.materials.len} materials")
 }
