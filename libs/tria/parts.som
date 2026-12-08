@@ -1,6 +1,7 @@
 //! What tria's own things are as components of an `ecs::World`, each shown in the Scene panel by its `Inspect`: the level's geometry (`Level`), a
-//! walking figure (`Actor`), the camera a program flies (`Eye`) and the air (`Atmosphere`, in its own file). `ecs::Transform` and `ecs::Name`
-//! go with them for where an entity is and what it is called.
+//! walking figure (`Actor`), the camera a program flies (`Eye`) and the air (`Atmosphere`). `Transform` and `ecs::Name`
+//! go with them for where an entity is and what it is called. These are written out, not derived, for what they hold isn't fields that show themselves: the way a
+//! field is `look`ed at is made by hand with `ecs::Look::of`, as `@Range(0..24)` above a derived struct's field would.
 
 /// The geometry a scene is drawn from, as an entity has it: a loaded model and what it is made of.
 pub struct Level {
@@ -9,9 +10,10 @@ pub struct Level {
 
 impl ecs::Inspect for Level {
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
-        v.label("triangles", "{self.model.triangles}")
-        v.label("parts", "{self.model.parts}")
-        v.label("lights", "{self.model.lights.len}")
+        let look = ecs::Look::plain()
+        v.label("triangles", "{self.model.triangles}", &look)
+        v.label("parts", "{self.model.parts}", &look)
+        v.label("lights", "{self.model.lights.len}", &look)
     }
 }
 
@@ -23,14 +25,17 @@ pub struct Actor {
 
 impl ecs::Inspect for Actor {
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
-        v.label("joints", "{self.character.rig.skeleton.count}")
-        v.label("triangles", "{self.character.triangles}")
+        let plain = ecs::Look::plain()
+        v.label("joints", "{self.character.rig.skeleton.count}", &plain)
+        v.label("triangles", "{self.character.triangles}", &plain)
         let mut clip = self.character.clip as i32
-        v.int("clip", &mut clip)
-        let last = self.character.clips.len as i32 - 1
-        self.character.clip = clip.clamp(0, last.max(0)) as usize
-        v.float("time", &mut self.character.time)
-        v.boolean("looped", &mut self.character.looped)
+        let last = (self.character.clips.len as i32 - 1).max(0)
+        let which = ecs::Look::of(ecs::Min::of(0.0), ecs::Max::of(last as f32), none, none, none, none, ecs::Tooltip::of("which of the file's animations plays"), none)
+        v.int("clip", &mut clip, &which)
+        self.character.clip = clip.clamp(0, last) as usize
+        let seconds = ecs::Look::of(ecs::Min::of(0.0), none, none, none, none, ecs::Suffix::of("s"), none, none)
+        v.float("time", &mut self.character.time, &seconds)
+        v.boolean("looped", &mut self.character.looped, &plain)
     }
 }
 
@@ -41,20 +46,28 @@ pub struct Eye {
 
 impl ecs::Inspect for Eye {
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
-        v.vec3("position", &mut self.fly.camera.eye)
-        v.float("near", &mut self.fly.camera.near)
-        v.float("far", &mut self.fly.camera.far)
-        v.float("speed", &mut self.fly.speed)
-        v.label("flying", if self.fly.flying { "yes" } else { "no" })
+        let plain = ecs::Look::plain()
+        let near = ecs::Look::of(ecs::Min::of(0.001), none, none, none, none, ecs::Suffix::of("m"), ecs::Tooltip::of("the nearest it draws"), none)
+        let far = ecs::Look::of(ecs::Min::of(1.0), none, none, none, none, ecs::Suffix::of("m"), ecs::Tooltip::of("the farthest it draws"), none)
+        let speed = ecs::Look::of(ecs::Min::of(0.0), none, none, none, none, ecs::Suffix::of("m/s"), ecs::Tooltip::of("how fast it flies"), none)
+        v.vec3("position", &mut self.fly.camera.eye, &plain)
+        v.float("near", &mut self.fly.camera.near, &near)
+        v.float("far", &mut self.fly.camera.far, &far)
+        v.float("speed", &mut self.fly.speed, &speed)
+        v.label("flying", if self.fly.flying { "yes" } else { "no" }, &plain)
     }
 }
 
 /// The air: the hour of the day, the haze, the light shafts and the clouds. A change is picked up by the program's next `update`.
 impl ecs::Inspect for Atmosphere {
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
-        v.float("hour", &mut self.hour)
-        v.float("haze", &mut self.haze)
-        v.float("shafts", &mut self.shafts)
-        v.float("breakup", &mut self.breakup)
+        let hour = ecs::Look::of(none, none, ecs::Range::of(0..24), none, none, ecs::Suffix::of("h"), ecs::Tooltip::of("the sun's place in the sky, for an atmosphere"), none)
+        let haze = ecs::Look::of(ecs::Min::of(0.0), none, none, none, ecs::Step::of(0.01), none, ecs::Tooltip::of("how much light the air takes from one end of the scene to the other"), none)
+        let shafts = ecs::Look::of(ecs::Min::of(0.0), none, none, none, ecs::Step::of(0.1), none, ecs::Tooltip::of("how much more than it is the light in the air is"), none)
+        let breakup = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much the air is broken up into clouds"), none)
+        v.float("hour", &mut self.hour, &hour)
+        v.float("haze", &mut self.haze, &haze)
+        v.float("shafts", &mut self.shafts, &shafts)
+        v.float("breakup", &mut self.breakup, &breakup)
     }
 }

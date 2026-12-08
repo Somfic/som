@@ -13,7 +13,7 @@ struct Health {
 }
 
 @Inspect
-struct Look {
+struct Appearance {
     name: string,
     tint: Vec3,
     turn: Quat,
@@ -29,15 +29,15 @@ struct Notes {
 impl Visitor for Notes {
     fn begin(&mut self, name: string) { self.lines.push("begin {name}"); self.depth += 1 }
     fn end(&mut self) { self.lines.push(string::from("end")); self.depth -= 1 }
-    fn float(&mut self, name: string, value: &mut f32) { self.lines.push("{name} = {*value}") }
-    fn int(&mut self, name: string, value: &mut i32) { self.lines.push("{name} = {*value}") }
-    fn boolean(&mut self, name: string, value: &mut bool) { self.lines.push("{name} = {*value}") }
-    fn text(&mut self, name: string, value: &mut string) { self.lines.push("{name} = {*value}") }
-    fn label(&mut self, name: string, text: string) { self.lines.push("{name} is {text}") }
-    fn vec2(&mut self, name: string, value: &mut Vec2) { self.lines.push("{name} = {value.x}, {value.y}") }
-    fn vec3(&mut self, name: string, value: &mut Vec3) { self.lines.push("{name} = {value.x}, {value.y}, {value.z}") }
-    fn vec4(&mut self, name: string, value: &mut Vec4) { self.lines.push("{name} = {value.x}, {value.y}, {value.z}, {value.w}") }
-    fn rotation(&mut self, name: string, value: &mut Quat) { self.lines.push("{name} turns") }
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) { self.lines.push("{name} = {*value}") }
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) { self.lines.push("{name} = {*value}") }
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) { self.lines.push("{name} = {*value}") }
+    fn text(&mut self, name: string, value: &mut string, look: &Look) { self.lines.push("{name} = {*value}") }
+    fn label(&mut self, name: string, text: string, look: &Look) { self.lines.push("{name} is {text}") }
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) { self.lines.push("{name} = {value.x}, {value.y}") }
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) { self.lines.push("{name} = {value.x}, {value.y}, {value.z}") }
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) { self.lines.push("{name} = {value.x}, {value.y}, {value.z}, {value.w}") }
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.lines.push("{name} turns") }
 }
 
 /// A visitor that changes what it is shown: every float one more, every whole number doubled, every flag turned.
@@ -46,15 +46,15 @@ struct Changer {}
 impl Visitor for Changer {
     fn begin(&mut self, name: string) {}
     fn end(&mut self) {}
-    fn float(&mut self, name: string, value: &mut f32) { *value += 1.0 }
-    fn int(&mut self, name: string, value: &mut i32) { *value = *value * 2 }
-    fn boolean(&mut self, name: string, value: &mut bool) { *value = !*value }
-    fn text(&mut self, name: string, value: &mut string) {}
-    fn label(&mut self, name: string, text: string) {}
-    fn vec2(&mut self, name: string, value: &mut Vec2) {}
-    fn vec3(&mut self, name: string, value: &mut Vec3) {}
-    fn vec4(&mut self, name: string, value: &mut Vec4) {}
-    fn rotation(&mut self, name: string, value: &mut Quat) {}
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) { *value += 1.0 }
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) { *value = *value * 2 }
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) { *value = !*value }
+    fn text(&mut self, name: string, value: &mut string, look: &Look) {}
+    fn label(&mut self, name: string, text: string, look: &Look) {}
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) {}
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) {}
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
 }
 
 fn lines_of(visitor: &any Visitor) -> List<string> {
@@ -122,7 +122,7 @@ fn each_type_has_a_column_of_its_own_and_with_lists_who_has_one() {
     let with_health = world.with<Health>()
     assert(with_health.len == 2 && with_health[0] == b && with_health[1] == c, "health")
     assert(world.first<Health>() == b, "first")
-    assert(world.first<Look>() == none, "none have a look")
+    assert(world.first<Appearance>() == none, "none have a look")
 }
 
 @test
@@ -238,7 +238,7 @@ fn a_visitor_is_shown_each_component_and_its_fields() {
 fn fields_of_every_kind_and_structs_in_structs_are_shown() {
     let mut world = World::new()
     let e = world.spawn()
-    world.add(e, Look { name: string::from("red"), tint: vec3(1.0, 0.5, 0.0), turn: Quat::identity(), place: Position { x: 3.0, y: 4.0 } })
+    world.add(e, Appearance { name: string::from("red"), tint: vec3(1.0, 0.5, 0.0), turn: Quat::identity(), place: Position { x: 3.0, y: 4.0 } })
     let mut notes: any Visitor = Notes { lines: List::empty(), depth: 0 }
     world.inspect(e, &mut notes)
     let lines = lines_of(&notes)
@@ -284,4 +284,103 @@ fn an_entity_shows_as_where_it_is() {
     world.inspect(child, &mut notes)
     let lines = lines_of(&notes)
     assert(has_line(&lines, string::from("entity is 0:0")), "the parent")
+}
+
+/// A visitor that writes down how each field was to be shown: `name: min max slider step suffix tooltip readonly`.
+struct Looks {
+    lines: List<string>,
+}
+
+impl Looks {
+    fn note(&mut self, name: string, look: &Look) {
+        let min = if look.min { "{look.min}" } else { string::from("-") }
+        let max = if look.max { "{look.max}" } else { string::from("-") }
+        let step = if look.step { "{look.step}" } else { string::from("-") }
+        let suffix = if look.suffix { Share::share(&look.suffix) } else { string::from("-") }
+        let tooltip = if look.tooltip { Share::share(&look.tooltip) } else { string::from("-") }
+        self.lines.push("{name}: {min} {max} {look.slider} {step} {suffix} {tooltip} {look.readonly}")
+    }
+}
+
+impl Visitor for Looks {
+    fn begin(&mut self, name: string) {}
+    fn end(&mut self) {}
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) { self.note(name, look) }
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) { self.note(name, look) }
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) { self.note(name, look) }
+    fn text(&mut self, name: string, value: &mut string, look: &Look) { self.note(name, look) }
+    fn label(&mut self, name: string, text: string, look: &Look) { self.note(name, look) }
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) { self.note(name, look) }
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) { self.note(name, look) }
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) { self.note(name, look) }
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.note(name, look) }
+}
+
+@Inspect
+@Icon("heart")
+struct Vitals {
+    @Range(0..100) @Suffix("hp")
+    current: i32,
+    @Min(1) @Max(500) @Tooltip("how much it can have")
+    capacity: f32,
+    @Slider(0.0, 1.0) @Step(0.05)
+    fraction: f32,
+    @Hidden
+    ticks: u32,
+    @Readonly
+    id: i32,
+    plain: f32,
+}
+
+@Inspect
+struct Untitled {
+    n: i32,
+}
+
+fn looks_of(world: &mut World, e: Entity) -> List<string> {
+    let mut visitor: any Visitor = Looks { lines: List::empty() }
+    world.inspect(e, &mut visitor)
+    let looks = &visitor as? &Looks else return List::empty()
+    let mut out: List<string> = List::empty()
+    for line in &looks.lines { out.push(Share::share(line)) }
+    out
+}
+
+@test
+fn a_field_is_shown_as_its_annotations_say() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Vitals { current: 5, capacity: 100.0, fraction: 0.5, ticks: 9, id: 3, plain: 1.0 })
+    let lines = looks_of(&mut world, e)
+    assert(has_line(&lines, string::from("current: 0 100 true - hp - false")), "range and suffix")
+    assert(has_line(&lines, string::from("capacity: 1 500 false - - how much it can have false")), "min, max and tooltip")
+    assert(has_line(&lines, string::from("fraction: 0 1 true 0.05 - - false")), "slider and step")
+    assert(has_line(&lines, string::from("id: - - false - - - true")), "read only")
+    assert(has_line(&lines, string::from("plain: - - false - - - false")), "nothing said of it")
+}
+
+@test
+fn a_hidden_field_is_not_shown() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Vitals { current: 5, capacity: 100.0, fraction: 0.5, ticks: 9, id: 3, plain: 1.0 })
+    let lines = looks_of(&mut world, e)
+    assert(lines.len == 5, "five of six: {lines.len}")
+    for line in &lines { assert(!line.contains(&"ticks"), "ticks") }
+}
+
+fn icon_of<T: Inspect>() -> string = T::icon();
+
+@test
+fn a_type_has_the_icon_it_is_annotated_with() {
+    assert(icon_of<Vitals>() == "heart", "annotated")
+    assert(icon_of<Untitled>() == "", "none")
+    assert(icon_of<Transform>() == "move", "by hand")
+}
+
+@test
+fn bounds_clamp_a_number() {
+    let look = Look::of(Min::of(1.0), Max::of(5.0), none, none, none, none, none, none)
+    assert(look.bounded(0.0) == 1.0 && look.bounded(9.0) == 5.0 && look.bounded(3.0) == 3.0, "min and max")
+    assert(Look::plain().bounded(123.0) == 123.0, "none")
 }

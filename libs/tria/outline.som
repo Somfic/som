@@ -79,66 +79,93 @@ impl ecs::Visitor for Rows {
         }
     }
 
-    fn float(&mut self, name: string, value: &mut f32) {
+    fn float(&mut self, name: string, value: &mut f32, look: &ecs::Look) {
         if !self.drawn { return }
-        let plain: CuiPropOpts = zeroed()
-        cui_prop_float_ex(self.ctx, self.path_label(name).c_str, value, &plain)
+        let opts = prop_opts(look)
+        if cui_prop_float_ex(self.ctx, self.path_label(name).c_str, value, &opts) { *value = look.bounded(*value) }
     }
 
-    fn int(&mut self, name: string, value: &mut i32) {
+    fn int(&mut self, name: string, value: &mut i32, look: &ecs::Look) {
         if !self.drawn { return }
-        let plain: CuiPropOpts = zeroed()
-        cui_prop_int_ex(self.ctx, self.path_label(name).c_str, value, &plain)
+        let opts = prop_opts(look)
+        if cui_prop_int_ex(self.ctx, self.path_label(name).c_str, value, &opts) { *value = look.bounded(*value as f32) as i32 }
     }
 
-    fn boolean(&mut self, name: string, value: &mut bool) {
+    fn boolean(&mut self, name: string, value: &mut bool, look: &ecs::Look) {
         if !self.drawn { return }
-        let plain: CuiPropOpts = zeroed()
-        cui_prop_bool_ex(self.ctx, self.path_label(name).c_str, value, &plain)
+        let opts = prop_opts(look)
+        cui_prop_bool_ex(self.ctx, self.path_label(name).c_str, value, &opts)
     }
 
-    fn text(&mut self, name: string, value: &mut string) {
+    fn text(&mut self, name: string, value: &mut string, look: &ecs::Look) {
         if !self.drawn { return }
         let shown = Share::share(value)
-        self.label_row(name, shown)
+        self.label_row(name, shown, look)
     }
 
-    fn label(&mut self, name: string, text: string) {
+    fn label(&mut self, name: string, text: string, look: &ecs::Look) {
         if !self.drawn { return }
-        self.label_row(name, text)
+        self.label_row(name, text, look)
     }
 
-    fn vec2(&mut self, name: string, value: &mut Vec2) {
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &ecs::Look) {
         if !self.drawn { return }
-        let plain: CuiPropOpts = zeroed()
-        cui_prop_vec_ex(self.ctx, self.path_label(name).c_str, &mut value.x, 2, &plain)
+        let opts = prop_opts(look)
+        if cui_prop_vec_ex(self.ctx, self.path_label(name).c_str, &mut value.x, 2, &opts) {
+            value.x = look.bounded(value.x)
+            value.y = look.bounded(value.y)
+        }
     }
 
-    fn vec3(&mut self, name: string, value: &mut Vec3) {
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &ecs::Look) {
         if !self.drawn { return }
-        let plain: CuiPropOpts = zeroed()
-        cui_prop_vec_ex(self.ctx, self.path_label(name).c_str, &mut value.x, 3, &plain)
+        let opts = prop_opts(look)
+        if cui_prop_vec_ex(self.ctx, self.path_label(name).c_str, &mut value.x, 3, &opts) {
+            value.x = look.bounded(value.x)
+            value.y = look.bounded(value.y)
+            value.z = look.bounded(value.z)
+        }
     }
 
-    fn vec4(&mut self, name: string, value: &mut Vec4) {
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &ecs::Look) {
         if !self.drawn { return }
-        let plain: CuiPropOpts = zeroed()
-        cui_prop_vec_ex(self.ctx, self.path_label(name).c_str, &mut value.x, 4, &plain)
+        let opts = prop_opts(look)
+        if cui_prop_vec_ex(self.ctx, self.path_label(name).c_str, &mut value.x, 4, &opts) {
+            value.x = look.bounded(value.x)
+            value.y = look.bounded(value.y)
+            value.z = look.bounded(value.z)
+            value.w = look.bounded(value.w)
+        }
     }
 
-    fn rotation(&mut self, name: string, value: &mut Quat) {
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &ecs::Look) {
         if !self.drawn { return }
         let mut degrees = euler(*value)
-        let mut opts: CuiPropOpts = zeroed()
-        opts.step = 0.5
+        let mut opts = prop_opts(look)
+        if !look.step { opts.step = 0.5 }
         if cui_prop_vec_ex(self.ctx, self.path_label(name).c_str, &mut degrees.x, 3, &opts) { *value = from_euler(degrees) }
     }
 }
 
+/// The row a field is drawn as, from how it's `look`ed at: a number with both of its bounds is a slider between them, and one with a step moves by it; a unit goes
+/// after it and a tooltip on its name, and a field that's read only can't be changed. What the pointers in it point to are the look's, which has to be where the row is drawn.
+fn prop_opts(look: &ecs::Look) -> CuiPropOpts {
+    let mut opts: CuiPropOpts = zeroed()
+    if look.min && look.max {
+        opts.min = look.min
+        opts.max = look.max
+    }
+    if look.step { opts.step = look.step }
+    if look.suffix { opts.suffix = look.suffix.c_str }
+    if look.tooltip { opts.tooltip = look.tooltip.c_str }
+    opts.disabled = look.readonly
+    opts
+}
+
 impl Rows {
     /// A row that shows text and lets none be typed.
-    fn label_row(&mut self, name: string, text: string) {
-        let mut opts: CuiPropOpts = zeroed()
+    fn label_row(&mut self, name: string, text: string, look: &ecs::Look) {
+        let mut opts = prop_opts(look)
         opts.disabled = true
         let mut buffer: [i8; 256] = zeroed()
         let bytes = text.bytes
