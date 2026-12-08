@@ -310,11 +310,14 @@ impl Prover<'_> {
             self.facts.unsigned(local.term_place().clone());
         }
         if let Some((known, needs)) = self.value_of(value, &as_is) {
-            if self.all_hold(&needs) {
-                self.facts
-                    .assume(&Cond::compare(&local, Compare::Equal, &known));
+            let is = Cond::compare(&local, Compare::Equal, &known);
+            // `let b = BINS - k` is `b + k == BINS`, no difference: what it's at most and least.
+            if !is.has_unknown() {
+                if self.all_hold(&needs) {
+                    self.facts.assume(&is);
+                }
+                return;
             }
-            return;
         }
         // `let at = y * 64 + x`, no sum of what it's made of: from what's known of each.
         if let Some((least, most)) = self.range_of(value)

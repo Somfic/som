@@ -1,0 +1,14 @@
+// expect: exit 11
+
+/// `let b = BINS - k` with `k` from 1 is `b + k == BINS`, no difference, but `b` is at most
+/// `BINS - 1` and never below 0.
+@const BINS: usize = 12;
+fn f(sizes: &[i32; BINS]) -> i32 {
+    let mut s = 0;
+    for k in 1..BINS {
+        let b = BINS - k;
+        s = s +% sizes[b];
+    }
+    s
+}
+fn main() -> i32 = f(&[1; BINS]);
