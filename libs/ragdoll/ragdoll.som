@@ -1,0 +1,87 @@
+//! A ragdoll that isn't limp: its joints have a tension, a pull to where they rest, that grows as they near their limits, so left alone with nothing on it (in zero gravity)
+//! it drifts to its neutral posture, and with gravity on it, it still holds a shape and not a heap.
+//!
+//! A `Tension` is a skeleton and a `anim::Limits` for each of its joints: where each rests, how far it can go, and how hard it is pulled back. `relax`, each frame before the world steps,
+//! reads the ragdoll's pose, works out how hard each joint should pull from how far it has gone (`Limits::pull`: nothing inside its dead band, the tension past it, more through the soft zone before
+//! the hard limit, all of it at the limit), and drives every bone to the neutral pose by that. What stops a joint, its hard limit, is the backend's own: this is the spring before it.
+//!
+//! ```
+//! let tension = ragdoll::Tension::new(skeleton, limits)
+//! // each frame:
+//! tension.relax(&mut world, id)
+//! world.step(dt)
+//! ```
+//!
+//! A joint's hard limit in a backend is measured from the pose the ragdoll was made in, and a `Limits` from where the joint rests: make the ragdoll in its neutral posture
+//! (`skeleton.neutral_pose`) and they are the same, or make it in another and give the backend's the offset.
+//!
+//! The ragdoll's bones are the skeleton's joints, in its order (`RagdollDesc::bones` made from it). Nothing here knows which backend: it asks a `physics::World` for the pose and drives it.
+
+use anim from "../anim"
+use physics from "../physics"
+
+/// What a world is told to drive a ragdoll by: where each bone should be, and how hard to pull it there.
+pub struct Plan {
+    pub targets: List<Transform>,
+    pub strengths: List<f32>,
+}
+
+/// A skeleton's joints with their limits, which pull a ragdoll to its neutral posture.
+pub struct Tension {
+    /// The skeleton the ragdoll's bones are of, in the same order.
+    pub skeleton: anim::Skeleton,
+    /// A `Limits` for each joint, in the skeleton's order. A joint without one is pulled by nothing.
+    pub limits: List<anim::Limits>,
+    /// How much of every joint's pull is used, from 1, all of it, to 0, none, which is limp: a ragdoll can be let go of slowly, or held to its posture to be carried.
+    pub weight: f32,
+    /// The pose of every joint at its rest: what the bones are driven to.
+    neutral: anim::Pose,
+}
+
+impl Tension {
+    /// The tension of a skeleton whose joints have `limits`, all of it used.
+    pub fn new(skeleton: anim::Skeleton, limits: List<anim::Limits>) -> Tension {
+        let neutral = skeleton.neutral_pose(&limits)
+        Tension { skeleton, limits, weight: 1.0, neutral }
+    }
+
+    /// Where each bone should be and how hard to pull it, for a ragdoll whose bones are at `current` in the world (a transform for each): each joint's turn from its parent is
+    /// read off, its pull is what its limits say of that, and the targets are the neutral pose put where the root is, which is left to go where it goes (no pull on it).
+    pub fn plan(&self, current: &[Transform]) -> Plan {
+        let count = self.skeleton.count
+        let mut targets: List<Transform> = List::with_capacity(count)
+        let mut strengths: List<f32> = List::with_capacity(count)
+        for i in 0..count {
+            let parent = self.skeleton.parents.get(i) else break
+            let here = current.get(i) else break
+            if *parent < 0 {
+                targets.push(here)
+                strengths.push(0.0)
+                continue
+            }
+            let above = current.get(*parent as usize) else break
+            let local = above.rotation.inverse * here.rotation
+            let mut pull = 0.0
+            let limit = self.limits.get(i)
+            if limit { pull = limit.pull(local) }
+            strengths.push((pull * self.weight).clamp(0.0, 1.0))
+            let rest = self.neutral.locals.get(i) else break
+            let up = targets.get(*parent as usize) else break
+            targets.push(*up * *rest)
+        }
+        Plan { targets, strengths }
+    }
+
+    /// Reads the ragdoll `id`'s pose from `world`, and drives it to its neutral posture by the pull of each joint. Once a frame, before `step`.
+    pub fn relax<W: physics::World>(&self, world: &mut W, id: physics::RagdollId) {
+        let count = self.skeleton.count
+        let mut read: List<Transform> = List::with_capacity(count)
+        for _ in 0..count { read.push(Transform::identity()) }
+        world.read_pose(id, read.as_slice_mut())
+        let plan = self.plan(read.as_slice())
+        let targets = plan.targets.as_slice()
+        let strengths = plan.strengths.as_slice()
+        if targets.len != strengths.len || targets.len != count { return }
+        world.drive(id, targets, strengths)
+    }
+}

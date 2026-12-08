@@ -1,0 +1,195 @@
+// `som test libs/ragdoll` runs these: the pull of each joint of a skeleton on a ragdoll, planned from its pose, and driven through the fake world.
+
+
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.001
+
+/// A turn of `angle` radians about x: how a thigh swings forward and a knee bends.
+fn about_x(angle: f32) -> Quat = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), angle);
+
+/// A pelvis 1 up, a thigh 0.1 below it, a shin 0.4 below the thigh: a leg standing, hung from the pelvis.
+fn leg() -> anim::Skeleton {
+    let mut names: List<string> = List::empty()
+    names.push(string::from("pelvis"))
+    names.push(string::from("thigh"))
+    names.push(string::from("shin"))
+    let mut parents: List<i32> = List::empty()
+    parents.push(-1)
+    parents.push(0)
+    parents.push(1)
+    let mut bind: List<Transform> = List::empty()
+    bind.push(Transform::at(vec3(0.0, 1.0, 0.0)))
+    bind.push(Transform::at(vec3(0.0, -0.1, 0.0)))
+    bind.push(Transform::at(vec3(0.0, -0.4, 0.0)))
+    let mut inverse_bind: List<Mat4> = List::empty()
+    for _ in 0..3 { inverse_bind.push(Mat4::identity()) }
+    anim::Skeleton { names, parents, bind, inverse_bind, origin: Transform::identity() }
+}
+
+/// The leg's limits, each an offset from where the joint rests: a hip that rests swung forward 0.4 and a knee that rests bent 0.8 (about x, which is a negative turn for it). The hip goes a radian off its rest any
+/// way and half a radian either side in twist, stiffening in the last third, and pulls by 0.3; the knee goes 1.2 further bent and 0.8 straighter, with no room to swing, and pulls by 0.6. Neither pulls inside 0.02.
+fn limits() -> List<anim::Limits> {
+    let mut all: List<anim::Limits> = List::empty()
+    all.push(anim::Limits::free())
+    let mut hip = anim::Limits::free()
+    hip.neutral = about_x(0.4)
+    hip.swing = 1.0
+    hip.twist_min = -0.5
+    hip.twist_max = 0.5
+    hip.soft = 0.7
+    hip.tension = 0.3
+    hip.dead_band = 0.02
+    all.push(hip)
+    let mut knee = anim::Limits::free()
+    knee.neutral = about_x(-0.8)
+    knee.axis = vec3(1.0, 0.0, 0.0)
+    knee.swing = 0.05
+    knee.twist_min = -1.2
+    knee.twist_max = 0.8
+    knee.soft = 0.7
+    knee.tension = 0.6
+    knee.dead_band = 0.02
+    all.push(knee)
+    all
+}
+
+/// The leg's bones in the world, the thigh turned `hip` and the shin `knee` radians about x from its parent.
+fn standing(hip: f32, knee: f32) -> List<Transform> {
+    let pelvis = Transform::at(vec3(0.0, 1.0, 0.0))
+    let thigh = pelvis * Transform::new(vec3(0.0, -0.1, 0.0), about_x(hip))
+    let shin = thigh * Transform::new(vec3(0.0, -0.4, 0.0), about_x(knee))
+    let mut world: List<Transform> = List::empty()
+    world.push(pelvis)
+    world.push(thigh)
+    world.push(shin)
+    world
+}
+
+@test
+fn a_leg_at_its_rest_is_pulled_by_nothing_and_driven_to_where_it_is() {
+    let tension = Tension::new(leg(), limits())
+    let now = standing(0.4, -0.8)
+    let plan = tension.plan(now.as_slice())
+    assert(plan.strengths.len == 3 && plan.targets.len == 3, "a bone's worth each")
+    for i in 0..3 {
+        let s = plan.strengths.get(i) else @fail("no strength")
+        assert(near(*s, 0.0), "bone {i} is pulled by {*s} at its rest")
+        let target = plan.targets.get(i) else @fail("no target")
+        let here = now.get(i) else @fail("no bone")
+        assert((target.position - here.position).length < 0.001, "bone {i}'s target is where it is")
+    }
+}
+
+@test
+fn a_joint_off_its_rest_is_pulled_by_its_tension_and_the_root_by_nothing() {
+    let tension = Tension::new(leg(), limits())
+    // The hip a third of a radian past its rest, the knee at its own.
+    let plan = tension.plan(standing(0.7, -0.8).as_slice())
+    let root = plan.strengths.get(0) else @fail("no strength")
+    let hip = plan.strengths.get(1) else @fail("no strength")
+    let knee = plan.strengths.get(2) else @fail("no strength")
+    assert(near(*root, 0.0), "the root isn't pulled")
+    assert(near(*hip, 0.3), "the hip by its tension: {*hip}")
+    assert(near(*knee, 0.0), "the knee is at rest")
+    // The thigh's target is the rest, hung from where the pelvis is.
+    let thigh = plan.targets.get(1) else @fail("no target")
+    assert(thigh.rotation.dot(about_x(0.4)).abs() > 0.9999, "the rest")
+    let shin = plan.targets.get(2) else @fail("no target")
+    // The shin hangs from that rest: 0.4 down the thigh's own way, which is turned 0.4.
+    let down = about_x(0.4).rotate(vec3(0.0, -0.4, 0.0)) + thigh.position
+    assert((shin.position - down).length < 0.001, "the shin hangs from the thigh at rest")
+}
+
+@test
+fn a_joint_at_its_limit_is_pulled_as_hard_as_it_can_be() {
+    let tension = Tension::new(leg(), limits())
+    // The hip a radian past its rest (the swing limit), the knee 1.2 bent past its (the twist limit that way).
+    let plan = tension.plan(standing(1.4, -2.0).as_slice())
+    let hip = plan.strengths.get(1) else @fail("no strength")
+    let knee = plan.strengths.get(2) else @fail("no strength")
+    assert(near(*hip, 1.0) && near(*knee, 1.0), "all of it at the limits: {*hip} {*knee}")
+}
+
+@test
+fn the_pull_rises_through_the_soft_zone_before_the_limit() {
+    let tension = Tension::new(leg(), limits())
+    let mut last: f32 = 0.0
+    // The hip from 0.7 to 1 radian past its rest.
+    for step in 0..7 {
+        let past = 0.7 + 0.05 * step as f32
+        let plan = tension.plan(standing(0.4 + past, -0.8).as_slice())
+        let s = plan.strengths.get(1) else @fail("no strength")
+        assert(*s >= last - 0.0001, "the pull fell at {past}: {last} then {*s}")
+        last = *s
+    }
+    assert(near(last, 1.0), "all of it at the limit: {last}")
+}
+
+@test
+fn the_weight_scales_every_pull_and_none_is_limp() {
+    let mut tension = Tension::new(leg(), limits())
+    let off = standing(0.7, -0.5)
+    tension.weight = 0.5
+    let half = tension.plan(off.as_slice())
+    let hip = half.strengths.get(1) else @fail("no strength")
+    assert(near(*hip, 0.15), "half the hip's tension: {*hip}")
+    tension.weight = 0.0
+    let limp = tension.plan(off.as_slice())
+    for i in 0..3 {
+        let s = limp.strengths.get(i) else @fail("no strength")
+        assert(near(*s, 0.0), "bone {i} is limp")
+    }
+}
+
+@test
+fn a_joint_with_no_limits_is_pulled_by_nothing() {
+    let mut few: List<anim::Limits> = List::empty()
+    few.push(anim::Limits::free())
+    let tension = Tension::new(leg(), few)
+    let plan = tension.plan(standing(1.0, -1.0).as_slice())
+    assert(plan.strengths.len == 3, "still a strength for each")
+    for i in 0..3 {
+        let s = plan.strengths.get(i) else @fail("no strength")
+        assert(near(*s, 0.0), "bone {i}")
+    }
+}
+
+/// A ragdoll of three bones, shaped as nothing matters to the fake world.
+fn desc() -> physics::RagdollDesc {
+    let mut bones: List<physics::BoneDesc> = List::empty()
+    bones.push(physics::BoneDesc { name: string::from("pelvis"), parent: none, shape: physics::Shape::Sphere(0.1), offset: Transform::identity(), mass: 10.0, joint: physics::Joint::Fixed })
+    bones.push(physics::BoneDesc { name: string::from("thigh"), parent: 0, shape: physics::Shape::Sphere(0.1), offset: Transform::identity(), mass: 5.0, joint: physics::Joint::SwingTwist { swing: 1.0, twist_min: -0.5, twist_max: 0.5 } })
+    bones.push(physics::BoneDesc { name: string::from("shin"), parent: 1, shape: physics::Shape::Sphere(0.1), offset: Transform::identity(), mass: 3.0, joint: physics::Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: -2.0, max: 0.0 } })
+    physics::RagdollDesc { bones }
+}
+
+/// The ragdoll `desc` made in `pose`, if there is a transform for each bone.
+fn made<W: physics::World>(world: &mut W, desc: &physics::RagdollDesc, pose: &[Transform]) -> physics::RagdollId? {
+    if pose.len != desc.bones.len { return none }
+    world.add_ragdoll(desc, pose)
+}
+
+/// How far bone `i` is turned from its parent, in radians, in the ragdoll `id` of `world`.
+fn turned<W: physics::World>(world: &W, id: physics::RagdollId, i: usize) -> f32 {
+    let mut read = standing(0.0, 0.0)
+    world.read_pose(id, read.as_slice_mut())
+    let here = read.get(i) else return 0.0
+    let above = read.get(i - 1) else return 0.0
+    let between = above.rotation.inverse * here.rotation
+    2.0 * between.w.abs().min(1.0).acos()
+}
+
+@test
+fn relaxing_a_ragdoll_every_frame_brings_it_to_its_neutral_posture() {
+    let mut world = physics::FakeWorld::flat(-10.0)
+    world.set_gravity(vec3(0.0, 0.0, 0.0))
+    let id = made(&mut world, &desc(), standing(0.0, 0.0).as_slice()) else @fail("no ragdoll")
+    let tension = Tension::new(leg(), limits())
+    // Straight, a hip 0.4 and a knee 0.8 away from its rest.
+    assert(turned(&world, id, 1) < 0.01 && turned(&world, id, 2) < 0.01, "straight to start")
+    for _ in 0..200 {
+        tension.relax(&mut world, id)
+        physics::World::step(&mut world, 1.0 / 60.0)
+    }
+    assert((turned(&world, id, 1) - 0.4).abs() < 0.03, "the hip came to 0.4: {turned(&world, id, 1)}")
+    assert((turned(&world, id, 2) - 0.8).abs() < 0.03, "the knee to 0.8: {turned(&world, id, 2)}")
+}
