@@ -51,18 +51,38 @@ fn main() -> i32 {
     if !near3(t.direction(vec3(0.0, 0.0, 1.0)), vec3(1.0, 0.0, 0.0)) { return 13 }
 
     // Its inverse goes back, and in its own space it's the identity.
-    if !near3(t.inverse().point(t.point(vec3(1.0, 2.0, 3.0))), vec3(1.0, 2.0, 3.0)) { return 14 }
-    let again = t.inverse().in_space_of(t)
+    if !near3(t.inverse.point(t.point(vec3(1.0, 2.0, 3.0))), vec3(1.0, 2.0, 3.0)) { return 14 }
+    let again = t.inverse * t
     if !near3(again.position, vec3(0.0, 0.0, 0.0)) { return 15 }
     if !near3(again.rotation.rotate(vec3(1.0, 2.0, 3.0)), vec3(1.0, 2.0, 3.0)) { return 16 }
 
     // Placed in a parent, it's where the parent puts it.
     let parent = Transform::new(vec3(0.0, 5.0, 0.0), q)
-    let child = Transform::at(vec3(0.0, 0.0, 2.0)).in_space_of(parent)
+    let child = parent * Transform::at(vec3(0.0, 0.0, 2.0))
     if !near3(child.position, vec3(2.0, 5.0, 0.0)) { return 17 }
 
     // Its matrix agrees.
     let at = (t as Mat4) * vec4(1.0, 2.0, 3.0, 1.0)
     if !near3(at.xyz, t.point(vec3(1.0, 2.0, 3.0))) { return 18 }
+
+    // A scale makes it bigger before it turns and moves, and the inverse undoes that too.
+    let big = Transform::scaled(vec3(10.0, 0.0, 0.0), q, 2.0)
+    if !near3(big.point(vec3(0.0, 0.0, 1.0)), vec3(12.0, 0.0, 0.0)) { return 19 }
+    if !near3(big.direction(vec3(0.0, 0.0, 1.0)), vec3(2.0, 0.0, 0.0)) { return 20 }
+    if !near(big.inverse.scale, 0.5) { return 21 }
+    if !near3(big.inverse.point(big.point(vec3(1.0, 2.0, 3.0))), vec3(1.0, 2.0, 3.0)) { return 22 }
+    let unit = big.inverse * big
+    if !near3(unit.position, vec3(0.0, 0.0, 0.0)) || !near(unit.scale, 1.0) { return 23 }
+
+    // Multiplying puts one in the space of the other, scale and all: the child's own size and
+    // place are as the parent has them.
+    let nested = big * Transform::scaled(vec3(0.0, 0.0, 1.0), Quat::identity(), 3.0)
+    if !near(nested.scale, 6.0) { return 24 }
+    if !near3(nested.position, vec3(12.0, 0.0, 0.0)) { return 25 }
+    if !near3(nested.point(vec3(0.0, 1.0, 0.0)), big.point(vec3(0.0, 3.0, 1.0))) { return 26 }
+
+    // The matrix scales as well.
+    let b = (big as Mat4) * vec4(1.0, 2.0, 3.0, 1.0)
+    if !near3(b.xyz, big.point(vec3(1.0, 2.0, 3.0))) { return 27 }
     0
 }

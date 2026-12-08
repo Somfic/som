@@ -39,10 +39,11 @@ impl World for FakeWorld {
             let bones = &mut self.ragdolls[r]
             for b in 0..bones.len {
                 let bone = &mut bones[b]
-                bone.pose = Transform {
-                    position: bone.pose.position.mix(bone.target.position, bone.strength),
-                    rotation: bone.pose.rotation.nlerp(bone.target.rotation, bone.strength),
-                }
+                bone.pose = Transform::scaled(
+                    bone.pose.position.mix(bone.target.position, bone.strength),
+                    bone.pose.rotation.nlerp(bone.target.rotation, bone.strength),
+                    bone.pose.scale.mix(bone.target.scale, bone.strength),
+                )
             }
         }
     }
