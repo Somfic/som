@@ -1,0 +1,74 @@
+// `som test libs/tria` runs these: the flown camera, which is what both of the examples fly by.
+
+/// Whether `a` and `b` are within a thousandth.
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.001
+
+fn near3(a: Vec3, b: Vec3) -> bool = near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z)
+
+fn start() -> gpu::Camera = gpu::Camera::looking(vec3(1.0, 2.0, 3.0), vec3(11.0, 2.0, 3.0)).range(0.1, 100.0)
+
+@test
+fn heading_is_the_angle_from_the_x_axis_and_the_tip() {
+    let looking_along_x = heading(start())
+    assert(near(looking_along_x.x, 0.0) && near(looking_along_x.y, 0.0), "{looking_along_x.x}, {looking_along_x.y}")
+    let up_and_along_z = heading(gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 1.0)))
+    assert(near(up_and_along_z.x, 1.5707964) && near(up_and_along_z.y, 0.7853982), "{up_and_along_z.x}, {up_and_along_z.y}")
+}
+
+@test
+fn flying_ahead_moves_the_eye_along_where_it_looks() {
+    let went = flown(start(), heading(start()), vec2(0.0, 0.0), vec3(0.0, 0.0, 2.0))
+    assert(near3(went.camera.eye, vec3(3.0, 2.0, 3.0)), "{went.camera.eye.x}")
+    assert(near3(went.camera.forward, vec3(1.0, 0.0, 0.0)), "still looking along x")
+}
+
+@test
+fn flying_across_is_to_the_right_and_up_is_up() {
+    let went = flown(start(), heading(start()), vec2(0.0, 0.0), vec3(1.0, 3.0, 0.0))
+    // Looking along +x, right is +z.
+    assert(near3(went.camera.eye, vec3(1.0, 5.0, 4.0)), "{went.camera.eye.x}, {went.camera.eye.y}, {went.camera.eye.z}")
+}
+
+@test
+fn the_mouse_turns_the_camera_and_it_cant_look_straight_up() {
+    let right = flown(start(), heading(start()), vec2(100.0, 0.0), vec3(0.0, 0.0, 0.0))
+    assert(near(right.heading.x, 100.0 * MOUSE_TURN), "turned {right.heading.x}")
+    // Up is down the screen, so a mouse moved far up tips it to the limit and no further.
+    let tipped = flown(start(), heading(start()), vec2(0.0, -100000.0), vec3(0.0, 0.0, 0.0))
+    assert(near(tipped.heading.y, 1.5), "tipped {tipped.heading.y}")
+}
+
+@test
+fn the_range_is_kept() {
+    let went = flown(start(), heading(start()), vec2(5.0, 5.0), vec3(1.0, 1.0, 1.0))
+    assert(went.camera.near == 0.1 && went.camera.far == 100.0, "{went.camera.near}, {went.camera.far}")
+}
+
+@test
+fn a_time_is_said_to_the_hundredth() {
+    assert(hundredths(0.284) == "0.28", "{hundredths(0.284)}")
+    assert(hundredths(12.0) == "12.00", "{hundredths(12.0)}")
+    assert(hundredths(0.005) == "0.01", "{hundredths(0.005)}")
+    let none_took: f32? = none
+    assert(spent(none_took) == "cached", "a stage that did no work is cached")
+    assert(spent(1.5) == "1.50 ms", "{spent(1.5)}")
+}
+
+@test
+fn the_lists_numbers_make_the_settings_they_name() {
+    assert(quality_of(0) == realtime::Quality::Low && quality_of(1) == realtime::Quality::Medium && quality_of(2) == realtime::Quality::High, "qualities")
+    assert(prepass_of(0) == realtime::Prepass::Off && prepass_of(1) == realtime::Prepass::On, "prepass")
+    assert(direct_lighting_of(1) == realtime::DirectLighting::Forward && direct_lighting_of(0) == realtime::DirectLighting::Deferred, "direct lighting")
+    assert(anti_aliasing_of(1) == realtime::AntiAliasing::Off && anti_aliasing_of(2) == realtime::AntiAliasing::Fxaa, "anti-aliasing")
+}
+
+@test
+fn the_lists_places_and_the_settings_numbers_are_each_others_inverse() {
+    for n in 0..4 {
+        assert(reflection_number(reflection_place(n)) == n, "reflections {n}")
+        assert(shadow_number(shadow_place(n)) == n, "shadows {n}")
+    }
+    for n in 0..3 {
+        assert(off_last_number(off_last_place(n)) == n, "off last {n}")
+    }
+}

@@ -1,0 +1,10 @@
+//! The lights of a frame.
+
+/// The lights `model` is drawn by: the sky's sun, unless `sun` is false (a model whose own lights are all there is), and the
+/// lamps the model has.
+pub fn lights(sky: &scene::Sky, model: &scene::Model, sun: bool) -> List<scene::Light> {
+    let mut made: List<scene::Light> = List::empty()
+    if sun { made.push(scene::Light::sun(sky.sun, sky.sun_light, 1.0)) }
+    for lamp in &model.lights { made.push(lamp) }
+    made
+}

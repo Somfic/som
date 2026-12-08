@@ -1,0 +1,83 @@
+//! The camera that is flown through a world: turned by the mouse, moved by the keys. `Fly` is one a program keeps and
+//! calls each frame; `heading` and `flown` are what it is made of, for one that has more to say about how.
+
+use som::gpu
+
+/// How far the camera turns for each point the mouse moves, in radians.
+pub @const MOUSE_TURN: f32 = 0.0025
+
+/// How many times faster the camera flies with Control held.
+pub @const FASTER: f32 = 4.0
+
+/// A camera and the way it looks, as `heading` says.
+pub struct Flight {
+    pub camera: gpu::Camera,
+    pub heading: Vec2,
+}
+
+/// Which way `camera` looks as the angle it's turned from the x axis about the way up, and how far
+/// up it's tipped: what the mouse changes.
+pub fn heading(camera: gpu::Camera) -> Vec2 {
+    let f = camera.forward
+    vec2(f32::atan2(f.z, f.x), f32::atan2(f.y, (f.x * f.x + f.z * f.z).sqrt()))
+}
+
+/// `camera` after the mouse moved `turned` points and it flew `by`: across, up and ahead, as many
+/// of the model's units as the vector is long, ahead being the way it's turned to. It can't be
+/// tipped past nearly straight up or down, where "across" would have no meaning.
+pub fn flown(camera: gpu::Camera, heading: Vec2, turned: Vec2, by: Vec3) -> Flight {
+    let yaw = heading.x + turned.x * MOUSE_TURN
+    let pitch = (heading.y - turned.y * MOUSE_TURN).clamp(-1.5, 1.5)
+    let forward = vec3(pitch.cos() * yaw.cos(), pitch.sin(), pitch.cos() * yaw.sin())
+    let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized
+    let eye = camera.eye + right * by.x + vec3(0.0, 1.0, 0.0) * by.y + forward * by.z
+    Flight { camera: gpu::Camera::looking(eye, eye + forward).range(camera.near, camera.far), heading: vec2(yaw, pitch) }
+}
+
+/// A camera flown by the keyboard and mouse: Tab gives the mouse to it (Escape takes it back), which W, A, S
+/// and D then fly (Space up, Shift down, Control `FASTER`).
+pub struct Fly {
+    pub camera: gpu::Camera,
+    pub heading: Vec2,
+    /// Whether the mouse is the camera's.
+    pub flying: bool,
+    /// How fast it flies, in the model's units a second.
+    pub speed: f32,
+}
+
+impl Fly {
+    /// Flying from `camera`, `speed` units a second, with the mouse its own again.
+    pub fn new(camera: gpu::Camera, speed: f32) -> Fly = Fly { camera, heading: heading(camera), flying: false, speed };
+
+    /// Gives the mouse to the camera, or takes it back.
+    pub fn toggle(&mut self, window: &mut sdl::Window) {
+        self.flying = !self.flying
+        if self.flying { window.grab_mouse() } else { window.release_mouse() }
+    }
+
+    /// One frame of it, `seconds` long: gives and takes back the mouse as Tab and Escape say, and flies by what is held. `keyboard` is whether the
+    /// keys are the camera's: not while a field of the user interface is being typed in. Whether the camera moved.
+    pub fn update(&mut self, window: &mut sdl::Window, seconds: f32, keyboard: bool) -> bool {
+        if keyboard && window.pressed(sdl::Key::Tab) { self.toggle(window) }
+        if self.flying && window.pressed(sdl::Key::Escape) {
+            self.flying = false
+            window.release_mouse()
+        }
+        if !self.flying { return false }
+        let turned = window.mouse_moved()
+        let mut fly = vec3(0.0, 0.0, 0.0)
+        if window.held(sdl::Key::W) { fly.z += 1.0 }
+        if window.held(sdl::Key::S) { fly.z -= 1.0 }
+        if window.held(sdl::Key::D) { fly.x += 1.0 }
+        if window.held(sdl::Key::A) { fly.x -= 1.0 }
+        if window.held(sdl::Key::Space) { fly.y += 1.0 }
+        if window.held(sdl::Key::LeftShift) { fly.y -= 1.0 }
+        let faster = if window.held(sdl::Key::LeftControl) { FASTER } else { 1.0 }
+        let by = if fly.length > 0.0 { fly.normalized * (self.speed * faster * seconds) } else { fly }
+        if turned.x == 0.0 && turned.y == 0.0 && fly.length == 0.0 { return false }
+        let went = flown(self.camera, self.heading, turned, by)
+        self.camera = went.camera
+        self.heading = went.heading
+        true
+    }
+}
