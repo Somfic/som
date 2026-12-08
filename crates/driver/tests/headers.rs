@@ -50,6 +50,8 @@ int demo_key(int key);
 #define DEMO_MASK (~0u >> 28)
 #define DEMO_NAME \"demo\"
 #define DEMO_CLEAR \"\\033[2J\\x1b[H{}\\n\"
+#define DEMO_ICON \"\\xee\\x85\\xb8\"
+#define DEMO_BYTES \"\\xff\\xfe\"
 #define DEMO_PAIR (Pair){ 2, 0.25f } // Two and a quarter
 #define DEMO_SQUARE(x) ((x) * (x))
 #define DEMO_CALL demo_add(1, 2)
@@ -642,6 +644,8 @@ fn defines_that_stand_for_values_become_constants() {
         "pub @const DEMO_MASK: u32 = 15;",
         "pub @const DEMO_NAME: cstr = \"demo\";",
         "pub @const DEMO_CLEAR: cstr = \"\\x1b[2J\\x1b[H{{}}\\n\";",
+        // A character written out in UTF-8, as an icon font's names are.
+        "pub @const DEMO_ICON: cstr = \"\u{e178}\";",
         "impl Pair {\n    /// Two and a quarter\n    pub @const DEMO_PAIR = Pair { left: 2, right: 0.25 };\n}",
     ] {
         assert!(
@@ -651,6 +655,8 @@ fn defines_that_stand_for_values_become_constants() {
     }
     // Macros taking arguments, and calls, aren't values.
     assert!(!generated.contains("DEMO_SQUARE") && !generated.contains("DEMO_CALL"));
+    // Bytes that aren't text are left out.
+    assert!(!generated.contains("DEMO_BYTES"));
     let exe =
         som_driver::build(&checked, &dir.path().join("program"), &Default::default()).unwrap();
     assert_eq!(
@@ -774,4 +780,51 @@ fn the_fix_keeps_the_declarations_that_differ() {
     }
 "
     );
+}
+
+#[test]
+fn a_header_in_its_own_folder_brings_in_the_constants_of_the_folder() {
+    // `include/demo/demo.h` includes `demo_more.h`, as CUI's `cui.h` does `cui_icons.h`: `extern "demo";` finds the first as
+    // `demo/demo.h`, and the constants of the second are as much the library's.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("demo")).unwrap();
+    std::fs::write(
+        dir.path().join("demo/demo.h"),
+        "#include \"demo_more.h\"\n#define DEMO_OWN 5\nint demo_zero(void);\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("demo/demo_more.h"),
+        "#define DEMO_MORE 37\n#define DEMO_ICON \"\\xee\\x85\\xb8\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("demo.c"), "int demo_zero(void) { return 0; }").unwrap();
+    let library = if cfg!(target_os = "macos") {
+        "libdemo.dylib"
+    } else {
+        "libdemo.so"
+    };
+    let status = Command::new("cc")
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(dir.path().join(library))
+        .arg(dir.path().join("demo.c"))
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let main = write(
+        dir.path(),
+        "use extern \"demo\"; fn main() -> i32 { demo_zero() + DEMO_OWN + DEMO_MORE }",
+    );
+    let checked = check(&main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    let generated = std::fs::read_to_string(dir.path().join(".build/imports/demo.som")).unwrap();
+    for expected in [
+        "pub @const DEMO_OWN: i32 = 5;",
+        "pub @const DEMO_MORE: i32 = 37;",
+        "pub @const DEMO_ICON: cstr = \"\u{e178}\";",
+    ] {
+        assert!(generated.contains(expected), "{expected:?} in:\n{generated}");
+    }
+    let exe =
+        som_driver::build(&checked, &dir.path().join("program"), &Default::default()).unwrap();
+    assert_eq!(som_driver::run(&checked, &exe, &[]).unwrap().code(), Some(42));
 }

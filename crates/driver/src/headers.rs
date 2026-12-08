@@ -261,22 +261,35 @@ impl HeaderImport<'_> {
         let exported: Option<HashSet<String>> = library_file
             .and_then(|file| libraries::read_symbols(file).ok())
             .map(|names| names.into_iter().collect());
+        // A bare `demo.h` found as `demo/demo.h` is the library's folder's, as if it were written that way: the headers beside it count, as the ones it includes.
+        let header = &folder_named(self.header, path);
         // Without the `#define`s, there are no constants.
         let preprocessed = clang::preprocessed(path, self.root, self.toolchain).unwrap_or_default();
         let json = clang::syntax_tree(path, self.root, self.toolchain)?;
         // What the macros stand for, worked out by clang: those through macros taking
         // arguments, `WGPU_BUFFER_DESCRIPTOR_INIT`, too.
-        let values = macros::values(&preprocessed, self.header);
+        let values = macros::values(&preprocessed, header);
         let probes = clang::probe(path, &values, self.root, self.toolchain);
         Ok(emit::generate(
             &json,
             library,
-            self.header,
+            header,
             exported.as_ref(),
             &preprocessed,
             &probes,
             &self.toolchain.target,
         ))
+    }
+}
+
+/// `header` as it names a folder, if it was found in one called for it: `demo.h` found at `include/demo/demo.h` is `demo/demo.h`, which is how a library whose headers
+/// include each other is written (`SDL3/SDL.h`). What it is written as otherwise.
+fn folder_named(header: &str, found: &Path) -> String {
+    let stem = Path::new(header).file_stem();
+    let folder = found.parent().and_then(Path::file_name);
+    match (header.contains('/'), stem, folder) {
+        (false, Some(stem), Some(folder)) if stem == folder => format!("{}/{header}", folder.to_string_lossy()),
+        _ => header.to_string(),
     }
 }
 

@@ -337,23 +337,22 @@ fn lex(body: &str) -> Option<Vec<Tok>> {
             }
             tokens.push(Tok::Ident(chars[start..i].iter().collect()));
         } else if c == '"' {
-            // The text it stands for, C's escapes worked out: written again as som's.
-            let mut text = String::new();
+            // The text it stands for, C's escapes worked out: written again as som's. Its bytes, so that a character written out in UTF-8,
+            // `"\xee\x85\xb8"`, is the one character it is; bytes that aren't text are left out.
+            let mut bytes: Vec<u8> = Vec::new();
             i += 1;
             while i < chars.len() && chars[i] != '"' {
                 if chars[i] != '\\' {
-                    text.push(chars[i]);
+                    let mut utf8 = [0u8; 4];
+                    bytes.extend_from_slice(chars[i].encode_utf8(&mut utf8).as_bytes());
                     i += 1;
                     continue;
                 }
                 let (byte, len) = c_escape(&chars[i + 1..])?;
-                // Past `\x7f` it's a byte of something, not a character: left out.
-                if byte > 0x7f {
-                    return None;
-                }
-                text.push(char::from_u32(byte)?);
+                bytes.push(u8::try_from(byte).ok()?);
                 i += 1 + len;
             }
+            let text = String::from_utf8(bytes).ok()?;
             if i >= chars.len() {
                 return None;
             }
