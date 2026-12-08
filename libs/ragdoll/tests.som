@@ -345,3 +345,59 @@ fn a_fitted_skeleton_relaxes_a_ragdoll_to_the_nasa_posture() {
     let target = plan.targets.get(2) else @fail("no target")
     assert(target.rotation.dot(Posture::msis().knee(&BodyAxes::y_up_facing_z())).abs() > 0.9999, "to 50 degrees of flexion")
 }
+
+// A ragdoll's bodies from a skeleton (`body.som`).
+
+/// The leg's joint names for `Joints`: a thigh that is a hip and a shin that is a knee, the other joints named as nothing.
+fn leg_joints() -> Joints {
+    let mut j = Joints::humanoid()
+    j.left_hip = string::from("thigh")
+    j.left_knee = string::from("shin")
+    j
+}
+
+/// The leg skeleton standing, as places in the model: a pelvis 1 up, a thigh 0.1 below it and a shin 0.4 below that.
+fn leg_places() -> List<Transform> {
+    let skeleton = leg()
+    skeleton.bind_pose().places(&skeleton)
+}
+
+@test
+fn a_ragdoll_has_a_capsule_along_each_bone_and_the_mass_shared_by_their_lengths() {
+    let skeleton = leg()
+    let desc = body_of(&skeleton, &leg_places(), &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0))
+    assert(desc.bones.len == 3, "a bone for each joint")
+    let mut sum: f32 = 0.0
+    for i in 0..3 {
+        let b = desc.bones.get(i) else @fail("no bone")
+        sum += b.mass
+    }
+    assert(near(sum, 30.0), "30 kilos in all: {sum}")
+    // The thigh is 0.4 long (to the shin), the shin gets 0.2 more (half of it on again): the thigh is the heavier.
+    let thigh = desc.bones.get(1) else @fail("no thigh")
+    let shin = desc.bones.get(2) else @fail("no shin")
+    assert(thigh.mass > shin.mass, "{thigh.mass} {shin.mass}")
+    // The thigh's capsule goes down from its joint: its middle is 0.2 below it.
+    assert(near(thigh.offset.position.y.abs(), 0.2) && thigh.offset.position.x.abs() < 0.001, "{thigh.offset.position.y}")
+}
+
+@test
+fn a_ragdoll_hangs_the_root_fixed_a_knee_on_a_hinge_and_the_rest_on_swings() {
+    let skeleton = leg()
+    let desc = body_of(&skeleton, &leg_places(), &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0))
+    let root = desc.bones.get(0) else @fail("no root")
+    let thigh = desc.bones.get(1) else @fail("no thigh")
+    let shin = desc.bones.get(2) else @fail("no shin")
+    assert(root.parent == none, "the root hangs from nothing")
+    assert(thigh.parent == 0 && shin.parent == 1, "each from the one before")
+    match root.joint { physics::Joint::Fixed => {}, _ => @fail("the root isn't fixed") }
+    match thigh.joint { physics::Joint::SwingTwist { swing, twist_min, twist_max } => assert(swing > 0.5 && twist_min < 0.0 && twist_max > 0.0, "a hip swings and twists"), _ => @fail("the hip isn't a swing and twist") }
+    // The shin hangs straight down and folds back: about x, the way a knee does, from straight to bent a long way.
+    match shin.joint {
+        physics::Joint::Hinge { axis, min, max } => {
+            assert(axis.x.abs() > 0.99 && axis.y.abs() < 0.01 && axis.z.abs() < 0.01, "a hinge about x: {axis.x} {axis.y} {axis.z}")
+            assert(min <= 0.0 && max > 2.0, "straight to bent: {min} {max}")
+        },
+        _ => @fail("the knee isn't a hinge"),
+    }
+}

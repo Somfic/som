@@ -1,0 +1,113 @@
+// A ragdoll's bodies made from a skeleton: a capsule along each bone, a hinge at the knees and elbows, and a swing and twist at every other joint, as wide as that part of a person goes.
+// The skeleton's joints are the ragdoll's bones, in its order, and the pose it's made in is the skeleton's bind pose, so `Tension` and a `Pose` read the same bones back.
+
+use ik from "../ik"
+
+/// How wide a joint can swing and how far it twists, in radians, by what it is: a shoulder goes round, a hip goes a good way, a spine bends a little.
+struct Allowed {
+    swing: f32,
+    twist: f32,
+}
+
+/// The names a skeleton gives its joints that matter to how a ragdoll hangs: for a rig that has names `Joints::humanoid()` doesn't, as RiggedFigure's.
+impl Joints {
+    /// RiggedFigure's, the Khronos sample humanoid: a torso of three joints, a neck of two, an arm and a leg each of three (and a foot).
+    pub fn figure() -> Joints = Joints {
+        left_hip: string::from("leg_joint_L_1"), right_hip: string::from("leg_joint_R_1"), left_knee: string::from("leg_joint_L_2"), right_knee: string::from("leg_joint_R_2"),
+        left_ankle: string::from("leg_joint_L_3"), right_ankle: string::from("leg_joint_R_3"), waist: string::from("torso_joint_2"), neck: string::from("neck_joint_1"),
+        left_shoulder: string::from("arm_joint_L_1"), right_shoulder: string::from("arm_joint_R_1"), left_elbow: string::from("arm_joint_L_2"), right_elbow: string::from("arm_joint_R_2"),
+    };
+}
+
+/// How far a joint goes, by which joint of the person it is, going by `joints`' names: the shoulders and hips round, the spine and neck little, the rest a middling amount.
+fn range_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> Allowed {
+    let name = skeleton.names.get(i) else return Allowed { swing: 0.8, twist: 0.5 }
+    if *name == joints.left_shoulder || *name == joints.right_shoulder { return Allowed { swing: 1.9, twist: 1.2 } }
+    if *name == joints.left_hip || *name == joints.right_hip { return Allowed { swing: 1.5, twist: 0.7 } }
+    if *name == joints.waist { return Allowed { swing: 0.5, twist: 0.4 } }
+    if *name == joints.neck { return Allowed { swing: 0.7, twist: 0.6 } }
+    if *name == joints.left_ankle || *name == joints.right_ankle { return Allowed { swing: 0.6, twist: 0.3 } }
+    Allowed { swing: 0.6, twist: 0.4 }
+}
+
+/// Whether joint `i` is one that folds one way only, like a knee or an elbow, and the way the bone beyond it folds, in the model: back for a knee, forward for an elbow.
+fn hinge_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize, forward: Vec3) -> Vec3? {
+    let name = skeleton.names.get(i) else return none
+    if *name == joints.left_knee || *name == joints.right_knee { return -forward }
+    if *name == joints.left_elbow || *name == joints.right_elbow { return forward }
+    none
+}
+
+/// The bodies of a ragdoll for `skeleton`, which is standing in the pose `bind` (a transform in the model for each joint, `Pose::places`), `mass` kilograms of it in all, shared out by how long each bone is. The model faces `forward`
+/// (the way a knee folds away from and an elbow folds toward). Bones are capsules along the line from a joint to its first child; a joint with none, a hand or a toe, is a short one carried on in the way of the bone before it.
+pub fn body_of(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joints, mass: f32, forward: Vec3) -> physics::RagdollDesc {
+    let count = skeleton.count
+    // Where each bone goes to: its first child's place, or on from its own by half the length of the bone it hangs from.
+    let mut lengths: List<f32> = List::with_capacity(count)
+    let mut ends: List<Vec3> = List::with_capacity(count)
+    let mut total: f32 = 0.0
+    for i in 0..count {
+        let place = bind.get(i) else break
+        let mut end = place.position
+        let mut found = false
+        for j in (i + 1)..count {
+            let parent = skeleton.parents.get(j) else break
+            if *parent == i as i32 {
+                let child = bind.get(j) else break
+                end = child.position
+                found = true
+                break
+            }
+        }
+        if !found {
+            let parent = skeleton.parents.get(i) else break
+            if *parent >= 0 {
+                let above = bind.get(*parent as usize) else break
+                let along = place.position - above.position
+                end = place.position + along * 0.5
+            }
+        }
+        let length = (end - place.position).length.max(0.03)
+        lengths.push(length)
+        ends.push(end)
+        total += length
+    }
+    let mut bones: List<physics::BoneDesc> = List::with_capacity(count)
+    for i in 0..count {
+        let place = bind.get(i) else break
+        let length = lengths.get(i) else break
+        let end = ends.get(i) else break
+        let name = skeleton.names.get(i) else break
+        let parent = skeleton.parents.get(i) else break
+        // The capsule runs from the joint to the end: in the bone's own space, along that line, its middle halfway.
+        let across = (*end - place.position)
+        let direction = if across.length > 0.00001 { across.normalized } else { vec3(0.0, 1.0, 0.0) }
+        let local = place.rotation.inverse.rotate(direction)
+        let radius = (*length * 0.2).clamp(0.02, 0.06)
+        let half = (*length * 0.5 - radius).max(0.005)
+        let offset = Transform::new(local * (*length * 0.5), ik::turn_between(vec3(0.0, 1.0, 0.0), local))
+        let mut joint = physics::Joint::Fixed
+        let mut above: usize? = none
+        if *parent >= 0 {
+            above = *parent as usize
+            let range = range_of(skeleton, joints, i)
+            joint = physics::Joint::SwingTwist { swing: range.swing, twist_min: -range.twist, twist_max: range.twist }
+            let bend = hinge_of(skeleton, joints, i, forward)
+            if bend {
+                // About the line across the way the bone beyond points and the way it folds, in the parent's own space.
+                let up = bind.get(*parent as usize) else break
+                let axis_world = direction.cross(bend).normalized
+                joint = physics::Joint::Hinge { axis: up.rotation.inverse.rotate(axis_world), min: -0.05, max: 2.5 }
+            }
+        }
+        bones.push(physics::BoneDesc {
+            name: Share::share(name),
+            parent: above,
+            shape: physics::Shape::Capsule { radius, half_height: half },
+            offset,
+            mass: mass * *length / total.max(0.0001),
+            joint,
+        })
+    }
+    physics::RagdollDesc { bones }
+}
