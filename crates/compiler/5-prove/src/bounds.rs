@@ -85,8 +85,13 @@ impl Prover<'_> {
                     found.extend(b.iter().filter_map(|y| x.plus(y)));
                 }
             }
-            // At most what's taken from at most less what's taken at least.
+            // At most what's taken from at most less what's taken at least. Of unsigned
+            // numbers, only where it's known not to go below 0: on the GPU a plain `-` wraps,
+            // and nothing checks an index there.
             BinOp::Subtract => {
+                if self.is_unsigned(expr) && !self.never_below(lhs, rhs, next) {
+                    return found;
+                }
                 let (a, b) = (self.bounds(lhs, upper, next), self.bounds(rhs, !upper, next));
                 for x in &a {
                     found.extend(b.iter().filter_map(|y| x.less(y)));
@@ -204,6 +209,15 @@ impl Prover<'_> {
             }
         }
         found
+    }
+
+    /// Whether `lhs` is known to be at least `rhs`: some least it is, at least some most the
+    /// other is.
+    fn never_below(&mut self, lhs: Id<Expr>, rhs: Id<Expr>, depth: usize) -> bool {
+        let (least, most) = (self.bounds(lhs, false, depth), self.bounds(rhs, true, depth));
+        (least.iter()).any(|l| {
+            (most.iter()).any(|m| self.facts.holds(&Cond::compare(l, Compare::GreaterOrEqual, m)))
+        })
     }
 
     /// Whether casting `value` to the type of `cast` keeps its number though the type is

@@ -1,0 +1,6 @@
+// expect: error MaybeOutOfBounds
+
+/// `i - j` of `usize`s is at most `i` only where `j <= i`: on the GPU a plain `-` wraps, and
+/// nothing checks an index there.
+fn diff(a: &[i32], i: usize, j: usize) -> i32 = if i < a.len { a[i - j] } else { 0 };
+fn main() -> i32 = diff(&[1, 2, 3], 2, 1);
