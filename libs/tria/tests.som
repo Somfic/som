@@ -616,3 +616,18 @@ fn the_man_base_meshs_neutral_posture_is_the_same_on_both_sides() {
         assert((a.x + b.x).abs() < 0.04 && (a.y - b.y).abs() < 0.04 && (a.z - b.z).abs() < 0.04, "{pair[0]} ({a.x}, {a.y}, {a.z}) and {pair[1]} ({b.x}, {b.y}, {b.z}) aren't mirrors")
     }
 }
+
+@test
+fn a_ragdoll_with_gravity_is_pulled_to_its_neutral_posture_by_a_tenth_of_what_it_is_in_zero_gravity() {
+    let skeleton = rigged_figure() else return
+    let mut sim = Simulation::new()
+    let who = ecs::Entity { index: 0, generation: 0 }
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &ragdoll::Build::man(40.0), &ragdoll::Joints::figure())
+    sim.advance(1.0 / 30.0)
+    let with = sim.dolls.get(0) else @fail("no doll")
+    assert(near(with.tension.rest_pull, 0.1), "with gravity: {with.tension.rest_pull}")
+    sim.gravity = false
+    sim.advance(1.0 / 30.0)
+    let without = sim.dolls.get(0) else @fail("no doll")
+    assert(near(without.tension.rest_pull, 1.0), "in zero gravity: {without.tension.rest_pull}")
+}

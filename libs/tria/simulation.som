@@ -120,6 +120,10 @@ impl Ragdoll {
     pub fn build(&self) -> ragdoll::Build = ragdoll::Build { kilos: self.kilos, woman: self.woman };
 }
 
+/// How much of the pull of the joints to NASA's neutral posture (a posture of no weight: arms out and forward, knees bent) is used with gravity on, of what it is without: a person lying down has their arms by their sides and their legs where
+/// they fall, and what holds the neutral posture up against gravity is the spine's and the neck's tone, not the limbs'.
+@const REST_PULL_IN_GRAVITY: f32 = 0.1
+
 /// The fastest a held bone is carried to where the mouse is, in metres a second: a bone taken far across the level isn't flung, and the joints that hang the rest of the body from it hold their limits (carried at thirty, the waist was forced to twice its; at five it is within a sixth).
 @const MOST_SPEED: f32 = 5.0
 
@@ -288,6 +292,7 @@ impl Simulation {
         for i in 0..self.dolls.len {
             let d = self.dolls.get_mut(i) else continue
             d.tension.weight = self.weight * d.weight
+            d.tension.rest_pull = if self.gravity { REST_PULL_IN_GRAVITY } else { 1.0 }
             d.tension.relax(&mut self.world, d.id)
         }
         self.pull_held(dt)

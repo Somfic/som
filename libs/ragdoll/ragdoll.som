@@ -36,6 +36,9 @@ pub struct Tension {
     pub limits: List<anim::Limits>,
     /// How much of every joint's pull is used, from 1, all of it, to 0, none, which is limp: a ragdoll can be let go of slowly, or held to its posture to be carried.
     pub weight: f32,
+    /// How much of each joint's pull to its rest, inside its limits, is used (`Limits::pull_scaled`), from 1 to 0: what a ragdoll in zero gravity is pulled to its posture by, and one lying down isn't, whose arms go where they are put. The soft
+    /// zone before a limit is always used, and a joint with a tone (`Capacity::tone`) holds it whatever this is.
+    pub rest_pull: f32,
     /// The pose of every joint at its rest: what the bones are driven to.
     neutral: anim::Pose,
     /// What each joint's muscles are, if it is known (`capacities`), in the skeleton's order; none, and a joint is pulled only by `strengths`' share of what a backend's joints go to.
@@ -57,7 +60,7 @@ impl Tension {
     /// The tension of a skeleton whose joints have `limits`, all of it used.
     pub fn new(skeleton: anim::Skeleton, limits: List<anim::Limits>) -> Tension {
         let neutral = skeleton.neutral_pose(&limits)
-        Tension { skeleton, limits, weight: 1.0, neutral, capacities: List::empty() }
+        Tension { skeleton, limits, weight: 1.0, rest_pull: 1.0, neutral, capacities: List::empty() }
     }
 
     /// Where each bone should be and how hard to pull it, for a ragdoll whose bones are at `current` in the world (a transform for each): each joint's turn from its parent is
@@ -80,7 +83,7 @@ impl Tension {
             let local = above.rotation.inverse * here.rotation
             let mut pull = 0.0
             let limit = self.limits.get(i)
-            if limit { pull = limit.pull(local) }
+            if limit { pull = limit.pull_scaled(local, self.rest_pull) }
             // A joint that has a tone is held to its rest even where its limits say nothing pulls it.
             let capacity = self.capacities.get(i)
             let mut used = pull

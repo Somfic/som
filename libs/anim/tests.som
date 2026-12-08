@@ -355,3 +355,15 @@ fn a_pose_run_through_the_limits_has_none_past_them() {
     let (swing, twist) = shoulder().turn(after.rotation)
     assert(near(swing, 1.0), "the knee is at the limit: {swing}")
 }
+
+@test
+fn a_scaled_pull_takes_a_share_of_the_tension_and_none_of_the_soft_zone_before_a_limit() {
+    let l = shoulder()
+    // Past the band, short of the soft zone: the tension, 0.2, so a tenth of it is 0.02, and none of it nothing.
+    assert(near(l.pull_scaled(swung(0.4), 0.1), 0.02), "a tenth: {l.pull_scaled(swung(0.4), 0.1)}")
+    assert(near(l.pull_scaled(swung(0.4), 0.0), 0.0), "none of it")
+    assert(near(l.pull_scaled(swung(0.4), 1.0), l.pull(swung(0.4))), "all of it is the pull")
+    // At the limit and past it all of the pull is there, whatever is taken of the tension: a joint with none of it is still stopped.
+    assert(near(l.pull_scaled(swung(1.0), 0.0), 1.0), "the limit: {l.pull_scaled(swung(1.0), 0.0)}")
+    assert(l.pull_scaled(swung(0.85), 0.0) > 0.3, "and the soft zone before it: {l.pull_scaled(swung(0.85), 0.0)}")
+}

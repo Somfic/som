@@ -59,14 +59,18 @@ impl Limits {
 
     /// How hard to pull a joint that has turned to `rotation` toward its rest, 0 to 1: nothing inside the dead band (faded in over its width, so a joint at its edge isn't pulled by a jump), `tension` past it,
     /// and from `tension` up to 1 across the soft zone as `reach` goes from `soft` to 1, smoothly, so the joint eases into its limit.
-    pub fn pull(&self, rotation: Quat) -> f32 {
+    pub fn pull(&self, rotation: Quat) -> f32 = self.pull_scaled(rotation, 1.0);
+
+    /// `pull`, with the part of it that is the tension (the pull to the rest, inside the limits) taken as `scale` of what it is: 1 is as it is, 0 is none of it, and the pull through the soft zone before a limit is all there is.
+    /// For a joint that is not to hold its rest against what it carries (a person lying down) but is still to be stopped at a limit.
+    pub fn pull_scaled(&self, rotation: Quat, scale: f32) -> f32 {
         let (swing, twist) = self.turn(rotation)
         let off = swing.max(twist.abs())
         if off <= self.dead_band { return 0.0 }
         let faded = smooth(((off - self.dead_band) / self.dead_band.max(0.02)).clamp(0.0, 1.0))
         let reach = self.reach(rotation)
         let zone = smooth(((reach - self.soft) / (1.0 - self.soft).max(LEAST_ZONE)).clamp(0.0, 1.0))
-        let base = self.tension * faded
+        let base = self.tension * scale.clamp(0.0, 1.0) * faded
         (base + (1.0 - base) * zone).clamp(0.0, 1.0)
     }
 

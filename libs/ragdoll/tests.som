@@ -697,3 +697,18 @@ fn the_waist_is_led_by_the_way_the_neck_goes_and_not_by_a_collar_bone_that_is_it
     let sideways = (waist.neutral.z).abs()
     assert(sideways < 0.05, "and isn't rolled sideways: {sideways}")
 }
+
+@test
+fn a_tension_that_uses_a_tenth_of_the_pull_to_rest_pulls_a_joint_off_its_rest_by_a_tenth_and_one_at_its_limit_as_hard() {
+    let mut tension = Tension::new(leg(), limits())
+    let whole = tension.plan(standing(0.7, -0.8).as_slice())
+    tension.rest_pull = 0.1
+    let tenth = tension.plan(standing(0.7, -0.8).as_slice())
+    let a = whole.strengths.get(1) else @fail("no strength")
+    let b = tenth.strengths.get(1) else @fail("no strength")
+    assert(near(*a, 0.3) && near(*b, 0.03), "the hip off its rest: {*a} then {*b}")
+    // At its limit: the same.
+    let at_a = tension.plan(standing(1.4, -2.0).as_slice())
+    let hip = at_a.strengths.get(1) else @fail("no strength")
+    assert(near(*hip, 1.0), "still stopped at the limit: {*hip}")
+}
