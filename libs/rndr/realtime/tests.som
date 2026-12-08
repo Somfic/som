@@ -36,3 +36,28 @@ fn the_sun_in_cascades_has_a_size_and_a_filter_by_its_quality() {
     settings.shadows = high
     assert(settings_mode(settings) == SHADOWS_BY_MAP, "cascades are maps")
 }
+
+/// Whether any of `settings`' techniques traces a ray for each pixel.
+fn traces_rays(settings: GraphicsSettings) -> bool {
+    let ao = match settings.ambient_occlusion { AmbientOcclusion::RayTraced => true, _ => false }
+    let reflections = match settings.reflections { Reflections::RayTraced => true, _ => false }
+    ao || reflections || settings.global_illumination == GlobalIllumination::RayTraced || settings.shadows.is_traced() || settings.glass.is_traced()
+}
+
+@test
+fn only_a_gpu_that_traces_rays_in_hardware_starts_with_rays() {
+    assert(traces_rays(GraphicsSettings::for_quality(Quality::High)), "the best settings trace no rays")
+    assert(!traces_rays(GraphicsSettings::for_quality(Quality::Medium)), "the medium settings trace rays")
+    assert(!traces_rays(GraphicsSettings::for_quality(Quality::Low)), "the low settings trace rays")
+    let low = GraphicsSettings::for_quality(Quality::Low)
+    assert(low.render_scale == resolution::RenderScale::ThreeQuarters && low.global_illumination == GlobalIllumination::Sky, "the low settings aren't the cheapest")
+}
+
+@test
+fn settings_are_the_preset_they_were_made_as_until_one_is_changed() {
+    assert(GraphicsSettings::preset_of(GraphicsSettings::for_quality(Quality::Medium)) == Quality::Medium, "medium isn't medium")
+    assert(GraphicsSettings::preset_of(GraphicsSettings::for_quality(Quality::Low)) == Quality::Low, "low isn't low")
+    let mut changed = GraphicsSettings::for_quality(Quality::High)
+    changed.reflections = Reflections::Off
+    assert(GraphicsSettings::preset_of(changed) == none, "a changed preset is still one")
+}

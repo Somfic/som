@@ -5,11 +5,13 @@
 
 /// How much of the sky each pixel keeps (`occlusion.som`): only what the model's own occlusion pictures say; GTAO from
 /// the G-buffer, as `Gtao` says; or rays over each pixel's hemisphere.
+@Eq
 pub enum AmbientOcclusion { MaterialMaps = 0, Gtao(Gtao) = 1, RayTraced = 2 }
 
 /// GTAO's own settings: how much it spends (`Quality::Low` at half the size, `Medium` at the window's, `High` the reference,
 /// many more samples), and how dark it is, from 0 (none) to 1 (as measured; the model's own occlusion pictures always count
 /// in full).
+@Eq
 pub struct Gtao {
     pub quality: Quality,
     pub strength: f32,
@@ -25,6 +27,7 @@ pub enum GlobalIllumination { Sky = 0, LightProbes = 1, ScreenProbes = 2, RayTra
 /// surface sees found by the occlusion alone (`Quality::Low`), the world probes too (`Medium`), or the probes and rays to
 /// them (`High`); a ray a pixel for the reflection of the model itself (`reflection.som`); the picture the frame before showed, followed along each
 /// reflection (`screenspace.som`, as many steps as `Quality` says, the sky where it finds nothing); or none.
+@Eq
 pub enum Reflections { Sky(Quality) = 0, RayTraced = 1, Off = 2, ScreenSpace(Quality) = 3 }
 
 /// What the sun and the lamps with a shadow (the brightest at the camera) cast: a shadow map each, as sharp as `Quality` makes it
@@ -32,6 +35,7 @@ pub enum Reflections { Sky(Quality) = 0, RayTraced = 1, Off = 2, ScreenSpace(Qua
 /// from every pixel to each light (`direct.som`), which a deferred kernel traces, so with forward lighting the maps are
 /// what's used; no shadows; or the sun's map in cascades (`cascades.som`), each fitted to a slice of what the camera sees, so the
 /// sun's shadows are sharp near it however big the model is (the lamps' are maps as before), and soft as far from what casts them as the sun's disc makes them: see `Cascades`.
+@Eq
 pub enum Shadows { Map(Quality) = 0, RayTraced = 1, Off = 2, Cascaded(Cascades) = 3 }
 
 /// How many pixels across and down the sun's shadow map is for `shadows`: `SHADOW_SIZE`, and half that for `Quality::Low`.
@@ -78,6 +82,7 @@ pub enum Prepass { Off = 0, On = 1 }
 /// (`Frame::sky`), never less than a faint haze. None; the air's light as if nothing were in its way (no shafts, no shadows: the sun's as far as it
 /// reaches, and the lamps' haloes); or a grid of the air in front of the camera, lit where the shadows are (the maps, or rays if that is how shadows
 /// are found), with `Quality` the grid's size.
+@Eq
 pub enum Volumetrics { Off = 0, Fog = 1, Froxel(Quality) = 2 }
 
 /// What shows through the model's glass, the materials that let light through: drawn over the picture, showing what is behind
@@ -85,11 +90,13 @@ pub enum Volumetrics { Off = 0, Fog = 1, Froxel(Quality) = 2 }
 /// off the screen and behind other glass, and with a `Quality` how much it does of dispersion, the glass bending each colour differently (a
 /// `Material`'s `dispersion`): `Low` none, `Medium` rays of red, green and blue, `High` six colours; or not drawn at all, so the picture is what
 /// is behind it.
+@Eq
 pub enum Glass { ScreenSpace = 0, Off = 1, RayTraced(Quality) = 2 }
 
 /// The sun's cascaded shadows' own settings: how much they spend (`Quality::Low` maps half the size and a few places looked up for each pixel, `High` many), and how soft they are:
 /// the penumbra is as wide, at some distance from what casts the shadow, as the sun's disc makes it (as wide as for the ray traced shadows with `softness` 1, twice as wide with 2),
 /// so a shadow is sharp where it starts and softer the further it goes. 0 for sharp edges throughout.
+@Eq
 pub struct Cascades {
     pub quality: Quality,
     pub softness: f32,
@@ -115,6 +122,7 @@ impl Copy for Prepass {}
 impl Copy for Quality {}
 
 /// What the picture is made with: a technique for each part of it, each holding the settings of its own it has.
+@Eq
 pub struct GraphicsSettings {
     pub ambient_occlusion: AmbientOcclusion,
     pub global_illumination: GlobalIllumination,
@@ -150,7 +158,7 @@ impl Glass {
 }
 
 impl GraphicsSettings {
-    /// What a frame starts with.
+    /// Everything at its best: what a frame starts with on a GPU that traces rays in hardware (`for_gpu`).
     pub fn default() -> GraphicsSettings = GraphicsSettings {
         ambient_occlusion: AmbientOcclusion::Gtao(Gtao::default()),
         global_illumination: GlobalIllumination::LightProbes,
@@ -163,6 +171,57 @@ impl GraphicsSettings {
         prepass: Prepass::On,
         glass: Glass::ScreenSpace,
     };
+
+    /// What a frame starts with on `gpu`: the settings for as much as `gpu_quality` says it can be asked to do.
+    pub fn for_gpu(gpu: &wgpu::Gpu) -> GraphicsSettings = GraphicsSettings::for_quality(gpu_quality(gpu));
+
+    /// What a frame starts with on a GPU that can be asked to do as much as `quality`: with `High`, `default`, rays
+    /// for the reflections; with `Medium`, nothing traced a pixel (the reflections from the picture, the shadows from
+    /// maps); with `Low`, the cheapest of each that still looks lit, the sky's light for the matte part and the shine,
+    /// at three quarters of the window's size.
+    pub fn for_quality(quality: Quality) -> GraphicsSettings {
+        if quality == Quality::High { return GraphicsSettings::default() }
+        if quality == Quality::Medium {
+            return GraphicsSettings {
+                reflections: Reflections::ScreenSpace(Quality::Medium),
+                shadows: Shadows::Cascaded(Cascades::default()),
+                volumetrics: Volumetrics::Froxel(Quality::Low),
+                ..GraphicsSettings::default()
+            };
+        }
+        GraphicsSettings {
+            ambient_occlusion: AmbientOcclusion::Gtao(Gtao { quality: Quality::Low, strength: 1.0 }),
+            global_illumination: GlobalIllumination::Sky,
+            reflections: Reflections::Sky(Quality::Low),
+            shadows: Shadows::Cascaded(Cascades { quality: Quality::Low, softness: 1.0, denoise: true }),
+            volumetrics: Volumetrics::Fog,
+            render_scale: resolution::RenderScale::ThreeQuarters,
+            ..GraphicsSettings::default()
+        }
+    }
+
+    /// Which of the presets (`for_quality`) `settings` are, if they are one: none once anything in them is changed.
+    pub fn preset_of(settings: GraphicsSettings) -> Quality? {
+        if settings == GraphicsSettings::for_quality(Quality::High) { return Quality::High }
+        if settings == GraphicsSettings::for_quality(Quality::Medium) { return Quality::Medium }
+        if settings == GraphicsSettings::for_quality(Quality::Low) { return Quality::Low }
+        none
+    }
+}
+
+/// How much `gpu` can be asked to do, for the settings a frame starts with: `SOM_GRAPHICS` (`low`, `medium` or `high`)
+/// if it says; `High` where it traces rays in hardware (`ray_queries`), the only GPU the ray traced techniques are picked
+/// for by default, since walking the trees in a kernel every frame is too much for the rest (an M1's is stopped by
+/// the system); `Medium` on a card of its own, or an Apple GPU; `Low` on the rest, a GPU that is a part of the
+/// processor, the processor itself, or one that doesn't say (the web's).
+pub fn gpu_quality(gpu: &wgpu::Gpu) -> Quality {
+    let asked: string? = io::get_env("SOM_GRAPHICS");
+    if asked == "low" { return Quality::Low }
+    if asked == "medium" { return Quality::Medium }
+    if asked == "high" { return Quality::High }
+    if gpu.ray_queries { return Quality::High }
+    if gpu.kind == wgpu::GpuKind::Discrete || gpu.name.contains(&string::from("Apple")) { return Quality::Medium }
+    Quality::Low
 }
 
 impl Gtao {

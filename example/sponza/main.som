@@ -433,13 +433,15 @@ struct Dev {
     shadow_denoise: bool,
     glass_quality: realtime::Quality,
     volume_quality: realtime::Quality,
+    /// Which preset the GPU was given (`realtime::gpu_quality`), with its name: the line under the Preset row.
+    preset_line: string,
     /// The box filling the viewport panel, whose rectangle in the last layout is where the
     /// picture's drawn: 0 before the first layout, or while the panel isn't showing.
     viewport: u32,
 }
 
 impl Dev {
-    fn new() -> Dev = Dev { shown: true, inspector: true, pipeline: true, show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), memory: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: true, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0 }
+    fn new(gpu: &wgpu::Gpu) -> Dev = Dev { preset_line: preset_line(gpu), shown: true, inspector: true, pipeline: true, show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), memory: true, scene_open: true, camera_open: false, view_open: true, lighting_open: true, paths_open: true, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: true, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0 }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
@@ -843,6 +845,25 @@ fn resolution_options(ctx: CuiCtx, rt: &mut realtime::Frame) {
     rt.settings = s
 }
 
+/// The preset the settings are, or Custom once one of them is changed: picking one sets every technique to it (`GraphicsSettings::for_quality`).
+/// Under it, which preset this GPU starts with.
+fn preset_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
+    let names: [cstr; 4] = ["Low", "Medium", "High", "Custom"]
+    let matched: realtime::Quality? = realtime::GraphicsSettings::preset_of(rt.settings)
+    let shown = if matched { matched as i32 } else { 3 }
+    let picked = choose(ctx, "Preset", &names, shown)
+    if picked != shown && picked < 3 { rt.settings = realtime::GraphicsSettings::for_quality(quality_of(picked)) }
+    cui_muted(ctx, dev.preset_line.c_str)
+}
+
+/// Which preset `gpu` starts with, and what it's called.
+fn preset_line(gpu: &wgpu::Gpu) -> string {
+    let quality = realtime::gpu_quality(gpu)
+    let preset = if quality == realtime::Quality::High { "High" } else if quality == realtime::Quality::Medium { "Medium" } else { "Low" }
+    let name = if gpu.name == "" { string::from("this GPU") } else { "the {gpu.name}" }
+    "{preset} for {name}"
+}
+
 /// The prepass's setting: whether the depths are drawn before the G-buffer.
 fn prepass_options(ctx: CuiCtx, rt: &mut realtime::Frame) {
     let mut s = rt.settings
@@ -1046,6 +1067,7 @@ fn inspector(ctx: CuiCtx, dev: &mut Dev, all: &List<Scene>, shown_scene: usize, 
     // a quality for those that have one. Then the sun's shadow map.
     if controls.realtime() {
         if card_begin(ctx, "Graphics", "", &mut dev.lighting_open) {
+            preset_options(ctx, dev, rt)
             let mut ambient = rt.ambient
             let mut amount: CuiPropOpts = zeroed()
             amount.min = 0.0
@@ -1484,7 +1506,7 @@ fn main() {
     // The dev UI, and whether it asked for the mouse to be given to the camera, and whether the
     // camera's flown for as long as the right button's held, as it was pressed in the viewport.
     let mut ui = cui::Ui::themed(&mut window, CuiThemeMode::Dark)
-    let mut dev = Dev::new()
+    let mut dev = Dev::new(&gpu)
     // `SOM_INSPECT_STAGE=3 SOM_INSPECT=0` opens the output of the first pass of the fourth stage of the real-time pipeline: for a picture of it.
     let inspect_stage_text: string? = io::get_env("SOM_INSPECT_STAGE")
     let inspect_text: string? = io::get_env("SOM_INSPECT")
@@ -1601,14 +1623,19 @@ fn main() {
     let reflections_quality = env_number("SOM_REFLECTIONS_QUALITY")
     if reflections_quality >= 0 { sky_quality = quality_of(reflections_quality) }
     let reflections = env_number("SOM_REFLECTIONS")
-    settings.reflections = reflections_of(if reflections >= 0 { reflections } else { settings.reflections as i32 }, sky_quality)
+    // Without either, what the GPU's preset picked, quality and all (`GraphicsSettings::for_gpu`).
+    if reflections >= 0 || reflections_quality >= 0 {
+        settings.reflections = reflections_of(if reflections >= 0 { reflections } else { settings.reflections as i32 }, sky_quality)
+    }
     let mut shadow_quality = realtime::Quality::High
     let shadows_quality = env_number("SOM_SHADOWS_QUALITY")
     if shadows_quality >= 0 { shadow_quality = quality_of(shadows_quality) }
     let shadows = env_number("SOM_SHADOWS")
     let shadows_softness = env_number("SOM_SHADOWS_SOFTNESS")
     let shadows_denoise = env_number("SOM_SHADOWS_DENOISE")
-    settings.shadows = shadows_of(if shadows >= 0 { shadows } else { settings.shadows as i32 }, shadow_quality, if shadows_softness >= 0 { shadows_softness as f32 / 100.0 } else { 1.0 }, shadows_denoise != 0)
+    if shadows >= 0 || shadows_quality >= 0 || shadows_softness >= 0 || shadows_denoise >= 0 {
+        settings.shadows = shadows_of(if shadows >= 0 { shadows } else { settings.shadows as i32 }, shadow_quality, if shadows_softness >= 0 { shadows_softness as f32 / 100.0 } else { 1.0 }, shadows_denoise != 0)
+    }
     let volumetrics = env_number("SOM_VOLUMETRICS")
     let volume_quality = env_number("SOM_VOLUMETRICS_QUALITY")
     if volumetrics >= 0 { settings.volumetrics = volumetrics_of(volumetrics, if volume_quality >= 0 { quality_of(volume_quality) } else { realtime::Quality::Medium }) }

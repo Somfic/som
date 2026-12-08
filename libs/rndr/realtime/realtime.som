@@ -42,6 +42,8 @@ use som::gpu
 
 use som::gpu::ray
 
+use som::io
+
 use som::mem
 
 use som::noise
@@ -252,7 +254,7 @@ impl Frame {
             sky: mem::zeroed(),
             seconds: 0.0,
             counter: 0,
-            settings: GraphicsSettings::default(),
+            settings: GraphicsSettings::for_gpu(gpu),
             view: SHOW_PICTURE,
             ambient: 1.0,
             shadows: ShadowMaps {

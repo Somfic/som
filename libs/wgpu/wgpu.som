@@ -374,6 +374,10 @@ pub struct Gpu {
     /// `0`. Each `gpu::ray::Traced` uploaded is then built into them too, and shaders and
     /// kernels are compiled in their copy for such a GPU (`gpu::shader_with_ray_queries`).
     pub ray_queries: bool,
+    /// What kind of GPU it is, and what it's called (`Apple M1 Pro`, `NVIDIA GeForce RTX 5070 Ti`): `Unknown` and empty on the
+    /// web, which doesn't say. For what's asked of it by default (`realtime::GraphicsSettings::for_gpu`).
+    pub kind: GpuKind,
+    pub name: string,
     /// Whether pictures can be kept as blocks (`load_texture_blocks`, `texture_as`): the GPU reads BC1, BC3 and BC5 textures, and it isn't turned off, `SOM_TEXTURES=0`.
     pub compressed: bool,
     /// What storage buffers are made for: an acceleration structure's build reads them too,
@@ -381,6 +385,50 @@ pub struct Gpu {
     storage: WGPUBufferUsage,
     /// Each `gpu::Accelerated`'s structures, its `id` one past its index.
     accelerated: List<Structures>,
+}
+
+/// What kind of GPU a `Gpu` is, as the graphics library says: a card of its own, a part of the processor, the processor
+/// itself drawing (no GPU at all), or not said.
+@Eq
+pub enum GpuKind { Discrete = 0, Integrated = 1, Software = 2, Unknown = 3 }
+
+impl Copy for GpuKind {}
+
+/// What the graphics library says an adapter is: its name, its kind, and whether it's reached through Metal.
+struct Described {
+    name: string,
+    kind: GpuKind,
+    metal: bool,
+}
+
+/// What `adapter` is. Nothing on the web, which doesn't say.
+fn describe(adapter: WGPUAdapterImpl) -> Described {
+    @if WEB {
+        return Described { name: string::from(""), kind: GpuKind::Unknown, metal: false };
+    } else {
+        let mut info = WGPUAdapterInfo::INIT;
+        if wgpu_adapter_get_info(adapter, &mut info) != WGPUStatus::Success {
+            return Described { name: string::from(""), kind: GpuKind::Unknown, metal: false };
+        }
+        let mut name = string::from("");
+        if info.device.data as * != null() {
+            if info.device.length == STRLEN {
+                name = string::from_c(info.device.data);
+            } else {
+                let mut bytes: List<u8> = List::empty();
+                let at = info.device.data as *u8;
+                for i in 0..info.device.length { bytes.push(*at.at(i)) }
+                name = string::from_bytes(bytes.as_slice());
+            }
+        }
+        let kind = if info.adapter_type == WGPUAdapterType::DiscreteGPU { GpuKind::Discrete }
+            else if info.adapter_type == WGPUAdapterType::IntegratedGPU { GpuKind::Integrated }
+            else if info.adapter_type == WGPUAdapterType::Cpu { GpuKind::Software }
+            else { GpuKind::Unknown };
+        let metal = info.backend_type == WGPUBackendType::Metal;
+        wgpu_adapter_info_free_members(info);
+        return Described { name, kind, metal };
+    }
 }
 
 /// With `--profile`: each pass recorded is timed on the GPU, and once the GPU says how long
@@ -522,9 +570,9 @@ fn compression_wanted() -> bool {
     if asked { asked != "0" } else { true }
 }
 
-/// `adapter` opened, mistakes in how it's used said when wgpu finds them; timing the GPU's
+/// `adapter`, which is `described`, opened, mistakes in how it's used said when wgpu finds them; timing the GPU's
 /// work, where it can.
-fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl) -> WGPUDeviceImpl {
+fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl, described: &Described) -> WGPUDeviceImpl {
     let mut features: Array<WGPUFeatureName, 4> = Array::empty();
     if wgpu_adapter_has_feature(adapter, WGPUFeatureName::TimestampQuery) != 0 {
         features.push(WGPUFeatureName::TimestampQuery);
@@ -543,7 +591,7 @@ fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl) -> WGPUDevi
     // walk: those only with `SOM_RAY_QUERIES=1`.
     let rays = RAY_QUERY_FEATURE as WGPUFeatureName;
     let asked: string? = io::get_env("SOM_RAY_QUERIES");
-    let wanted = if asked { asked != "0" } else { traces_in_hardware(adapter) };
+    let wanted = if asked { asked != "0" } else { traces_in_hardware(described) };
     if rays_linked() && wanted && wgpu_adapter_has_feature(adapter, rays) != 0 {
         features.push(rays);
     }
@@ -589,34 +637,19 @@ fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl) -> WGPUDevi
     made.value
 }
 
-/// Whether this build of wgpu-native has ray tracing: its functions are linked.
-/// Whether `adapter` has hardware to trace rays with. Through Metal only Apple's GPUs from the M3 on
+/// Whether the GPU `described` has hardware to trace rays with. Through Metal only Apple's GPUs from the M3 on
 /// have: an M1 or M2, or an Intel or AMD GPU in a Mac, walks the trees in software, which our walk is
 /// quicker at (an M1 traced the sky's specular light in 10 times as long). Through Vulkan a GPU has
-/// ray queries only where it has the hardware.
-fn traces_in_hardware(adapter: WGPUAdapterImpl) -> bool {
-    let mut info = WGPUAdapterInfo::INIT;
-    if wgpu_adapter_get_info(adapter, &mut info) != WGPUStatus::Success {
-        return false;
-    }
-    let mut name = string::from("");
-    if info.device.data as * != null() {
-        if info.device.length == STRLEN {
-            name = string::from_c(info.device.data);
-        } else {
-            let mut bytes: List<u8> = List::empty();
-            let at = info.device.data as *u8;
-            for i in 0..info.device.length { bytes.push(*at.at(i)) }
-            name = string::from_bytes(bytes.as_slice());
-        }
-    }
-    let metal = info.backend_type == WGPUBackendType::Metal;
-    wgpu_adapter_info_free_members(info);
-    if !metal { return true }
-    let apple = name.contains(&string::from("Apple"));
-    let emulated = name.contains(&string::from("Apple M1")) || name.contains(&string::from("Apple M2"));
+/// ray queries only where it has the hardware. Not where the GPU doesn't say what it is.
+fn traces_in_hardware(described: &Described) -> bool {
+    if described.name == "" { return false }
+    if !described.metal { return true }
+    let apple = described.name.contains(&string::from("Apple"));
+    let emulated = described.name.contains(&string::from("Apple M1")) || described.name.contains(&string::from("Apple M2"));
     apple && !emulated
 }
+
+/// Whether this build of wgpu-native has ray tracing: its functions are linked.
 
 fn rays_linked() -> bool {
     @if WEB {
@@ -662,7 +695,8 @@ impl Gpu {
         let instance = wgpu_create_instance(&WGPUInstanceDescriptor::INIT);
         let surface = window_surface(instance, window.handle());
         let adapter = find_adapter(instance, surface);
-        let device = open_device(instance, adapter);
+        let described = describe(adapter);
+        let device = open_device(instance, adapter, &described);
 
         // Plain 8-bit colour, as raylib draws: a shader's colours are written as they are.
         let mut capabilities = WGPUSurfaceCapabilities::INIT;
@@ -685,7 +719,7 @@ impl Gpu {
                 }
             }
         }
-        let mut gpu = Gpu { windowed: true, surface, format, present, ..Gpu::on(instance, adapter, device) };
+        let mut gpu = Gpu { windowed: true, surface, format, present, ..Gpu::on(instance, adapter, device, described) };
         gpu.fit(window);
         gpu
     }
@@ -695,12 +729,13 @@ impl Gpu {
     pub fn headless() -> Gpu {
         let instance = wgpu_create_instance(&WGPUInstanceDescriptor::INIT);
         let adapter = find_adapter(instance, zeroed());
-        let device = open_device(instance, adapter);
-        Gpu::on(instance, adapter, device)
+        let described = describe(adapter);
+        let device = open_device(instance, adapter, &described);
+        Gpu::on(instance, adapter, device, described)
     }
 
-    /// `device`, with nothing made on it yet, and no window.
-    fn on(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl, device: WGPUDeviceImpl) -> Gpu {
+    /// `device`, of the GPU `described`, with nothing made on it yet, and no window.
+    fn on(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl, device: WGPUDeviceImpl, described: Described) -> Gpu {
         Gpu {
             windowed: false,
             instance,
@@ -769,6 +804,8 @@ impl Gpu {
             shaders: List::empty(),
             profile: zeroed(),
             ray_queries: wgpu_device_has_feature(device, RAY_QUERY_FEATURE as WGPUFeatureName) != 0,
+            kind: described.kind,
+            name: described.name,
             compressed: wgpu_device_has_feature(device, WGPUFeatureName::TextureCompressionBC) != 0,
             storage: STORAGE,
             accelerated: List::empty(),
