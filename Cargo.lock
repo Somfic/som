@@ -1164,6 +1164,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "som-testlevel"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+ "serde_json",
+]
+
+[[package]]
 name = "som-zeroday"
 version = "0.1.0"
 dependencies = [

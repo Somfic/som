@@ -1,0 +1,136 @@
+use som::io
+use tria
+
+// The level a walking character is tried on (`crates/tools/testlevel` writes `level.gltf` and its pictures), drawn by the real-time renderer: a
+// flat floor of concrete tiles that goes to the horizon (5 km each way), and in a row across it, each in a lane of its own and a PBR material of its own, ramps of
+// 10, 25 and 35 degrees (painted, ribbed), stairs with risers of 15 and 20 centimetres (steel plate), a ledge of 30 (wood), and a ceiling 1.5
+// metres up (concrete). F1 shows and hides the debug screen: the renderer's settings, the pipeline and where the frame's time goes, memory. Tab gives the
+// mouse to the camera (Escape takes it back), which W, A, S and D then fly (Space up, Shift down, Control faster). P saves what's on the
+// screen as `level.png`.
+//
+// `SOM_SHOT=level.png` saves the picture after `SOM_FRAMES` frames (60 if it isn't said) and quits, with the debug screen hidden unless `SOM_UI=1`.
+// `SOM_VIEW=side` looks along the lanes, from the end, at the ramps and stairs in profile; `SOM_VIEW=tunnel` from inside the ceiling's tunnel;
+// `SOM_VIEW=close` at the ramps and stairs from the floor in front of them, where their materials show; `SOM_VIEW=high` over the floor, from sixty
+// metres up.
+
+/// How fast the camera flies, in metres a second.
+@const SPEED: f32 = 4.0
+
+/// Where the sun is from, and at what hour: high in the south-east, as a morning has it.
+@const TOWARDS_SUN: Vec3 = vec3(0.3, 1.0, 0.15)
+@const HOUR: f32 = 10.0
+
+/// Where the model is: beside this file, when run from the repository or from here.
+fn level_path() -> string? {
+    for dir in ["example/level", "."] {
+        let path = "{dir}/level.gltf"
+        if io::File::exists(path) { return path }
+    }
+    none
+}
+
+fn main() {
+    let path = level_path() else {
+        println("no level.gltf: run `cargo run -p som-testlevel -- example/level`")
+        return
+    }
+    let mut window = sdl::Window::open("test level", 1280, 720)
+    let mut gpu = wgpu::Gpu::open(&window)
+    gpu.set_owner(string::from("level"))
+    let model = scene::Model::load(&mut gpu, path) else e => {
+        println("couldn't load the level: {e}")
+        return
+    }
+    println("level: {model.triangles} triangles in {model.parts} parts")
+
+    let mut frame = realtime::Frame::new(&mut gpu)
+    let mut passes = renderer::passes(&mut gpu)
+    let mut sky_maker = scene::SkyMaker::new(&mut gpu)
+    sky_maker.make(&mut gpu, scene::ATMOSPHERE, scene::Sky::sun_at(TOWARDS_SUN, HOUR))
+    sky_maker.set_fog(scene::Fog::haze(0.05, model.low, model.high))
+    let sky = sky_maker.sky()
+
+    // From the flat floor before the features, up, looking along the lanes at them.
+    let view: string? = io::get_env("SOM_VIEW")
+    let mut camera = gpu::Camera::looking(vec3(-14.0, 5.5, 0.0), vec3(6.0, 0.3, 0.0)).range(0.05, 12000.0)
+    if view == "side" { camera = gpu::Camera::looking(vec3(8.5, 1.6, -18.0), vec3(8.5, 1.2, 0.0)).range(0.05, 12000.0) }
+    if view == "high" { camera = gpu::Camera::looking(vec3(-14.0, 60.0, 0.0), vec3(500.0, 40.0, 0.0)).range(0.05, 12000.0) }
+    if view == "close" { camera = gpu::Camera::looking(vec3(1.0, 1.7, -3.0), vec3(8.0, 0.6, -3.0)).range(0.05, 12000.0) }
+    if view == "tunnel" { camera = gpu::Camera::looking(vec3(3.0, 0.9, 9.0), vec3(12.0, 0.9, 9.0)).range(0.05, 12000.0) }
+    let mut fly = Fly::new(camera, SPEED)
+
+    // The debug screen: CUI over the window, the picture in its viewport, and what a pass made, looked at.
+    gpu.set_owner(string::from("interface"))
+    let mut ui = cui::Ui::themed(&mut window, CuiThemeMode::Dark)
+    let mut dev = Dev::new(&gpu)
+    compact(&mut ui)
+    let shadow_image = ui.image_of(frame.shadow_picture())
+    let mut viewer = debug::Viewer::new(&mut gpu)
+    let mut viewer_image: usize = ui.image_of(viewer.target.colour)
+    let mut viewer_texture = viewer.target.colour.id
+
+    let shot: string? = io::get_env("SOM_SHOT")
+    if shot && !io::get_env("SOM_UI") { dev.shown = false }
+    let frames_text: string? = io::get_env("SOM_FRAMES")
+    let mut shot_after: u32 = 60
+    if frames_text {
+        let n: u32? = u32::parse(frames_text)
+        if n { shot_after = n }
+    }
+    let mut shown: u32 = 0
+    let mut ms: f32 = 0.0
+
+    while window.frame() {
+        gpu.frame(&window)
+        let typing = dev.shown && cui_wants_keyboard(ui.ctx)
+        if !typing && window.pressed(sdl::Key::F1) { dev.shown = !dev.shown }
+        fly.update(&mut window, window.frame_time(), !typing)
+        // The mouse steers the camera while flying, so the UI gets no input then.
+        if fly.flying { window.events = List::empty() }
+        ms = ms + (window.frame_time() * 1000.0 - ms) * 0.1
+
+        // The picture is drawn in the viewport, where it was in the last layout, or over the whole window with the screen hidden.
+        let area = dev.area(&ui, &gpu)
+        if dev.shown { gpu.draw_in(area[0], area[1], area[2], area[3]) } else { gpu.draw_in_window() }
+
+        frame.set_model(&model)
+        frame.sky = sky
+        frame.camera = fly.camera
+        frame.lights = lights(&sky, &model, true)
+        frame.seconds = window.frame_time()
+        // Told again by the pass looked at, if it runs.
+        viewer.width = 0
+        passes.run_observed(&mut gpu, &mut frame, dev.watched, &mut viewer)
+        let rows = passes.report(&mut gpu, &frame)
+        let memory = gpu.memory()
+
+        let mut asked = Asked { screenshot: false, fly: false }
+        if dev.shown {
+            ui.set_zoom(dev.zoom)
+            ui.begin(&window)
+            if viewer.target.colour.id != viewer_texture {
+                cui_image_destroy(ui.ctx, viewer_image)
+                viewer_image = ui.image_of(viewer.target.colour)
+                viewer_texture = viewer.target.colour.id
+            }
+            let facts = Facts {
+                ms,
+                area,
+                model: (model.triangles as usize, model.parts as usize),
+                realtime: true,
+                options: true,
+                flying: fly.flying,
+                drag_to_fly: false,
+                status: string::from("test level"),
+            }
+            asked = dev.show(&mut ui, &mut frame, &mut viewer, viewer_image, shadow_image, &facts, &rows, &memory)
+            ui.end_over(&mut window, &mut gpu)
+        }
+        if asked.fly { fly.toggle(&mut window) }
+        if (!typing && window.pressed(sdl::Key::P)) || asked.screenshot { gpu.screenshot("level.png") }
+        shown += 1
+        if shot && shown == shot_after { gpu.screenshot(shot) }
+        if shot && shown >= shot_after + 3 { break }
+        gpu.present()
+    }
+}
