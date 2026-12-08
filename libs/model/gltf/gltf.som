@@ -50,7 +50,10 @@
 //!   A file that lists any other extension in `extensionsRequired` (Draco, meshopt, basis
 //!   textures) is refused, naming it; one only in `extensionsUsed` is read, its extension
 //!   data ignored.
-//! - Cameras, skins, animations, morph targets and extras are ignored without error.
+//! - Skins and animations are read (`Gltf::skins`, `Gltf::animations`): the joints a skin has, their inverse bind matrices, a primitive's
+//!   `JOINTS_0` and `WEIGHTS_0` (`joints`, `weights`), and the samplers and channels of an animation, in all three interpolations. `skeleton.som`
+//!   turns them into what animates a character (`Gltf::rig`, `Gltf::clips`: `libs/anim`'s `Skeleton` and `Clip`s).
+//! - Cameras, morph targets and extras are ignored without error.
 //! - Only triangles are meshes: a triangle strip or fan is turned into a triangle list by
 //!   `indices`, and points and lines are an error there (`Primitive::is_triangles`).
 //! - Sparse accessors are read, as every accessor is, by `accessor_numbers`.
@@ -72,6 +75,7 @@ use som::mem
 use som::io
 use json
 use image
+use anim
 
 /// The extensions a file can list in `extensionsRequired` and still be read.
 @const SUPPORTED_EXTENSIONS: [string; 15] = [
@@ -94,7 +98,7 @@ use image
 
 /// How many nodes deep a scene can go: deeper is an error, though a walk that keeps its own stack
 /// would cope, since no real model is.
-@const MAX_NODE_DEPTH: usize = 1000
+mod @const MAX_NODE_DEPTH: usize = 1000
 
 /// How many numbers an accessor with no `bufferView` (all zeros) may have, which no buffer
 /// bounds: a count of billions is an error rather than gigabytes of zeros.
@@ -120,6 +124,8 @@ pub struct Node {
     pub mesh: usize?,
     /// The light it carries, an index into `Gltf::lights`: from `KHR_lights_punctual`.
     pub light: usize?,
+    /// The skin that moves its mesh, an index into `Gltf::skins`.
+    pub skin: usize?,
     /// Relative to the parent: the file's `matrix`, or its `translation`, `rotation` and `scale` as
     /// the matrix `T * R * S` (the scale first, then the rotation). For points `vec4(p, 1.0)`.
     pub local: Mat4,
@@ -161,6 +167,70 @@ pub struct Attributes {
     pub texcoord_1: usize?,
     /// COLOR_0: a `VEC3` or `VEC4` accessor.
     pub color_0: usize?,
+    /// JOINTS_0: a `VEC4` accessor of whole numbers, the places in the skin's joints of the four joints that hold each vertex.
+    pub joints_0: usize?,
+    /// WEIGHTS_0: a `VEC4` accessor, how much of each of those joints holds the vertex.
+    pub weights_0: usize?,
+}
+
+/// What moves a mesh: joints, which are nodes, and what takes a vertex from where the mesh is built to its joint's space.
+pub struct Skin {
+    /// The skin's name, `""` if it has none.
+    pub name: string,
+    /// The nodes that are its joints, indices into `Gltf::nodes`, in the order a primitive's `JOINTS_0` counts them.
+    pub joints: List<usize>,
+    /// The accessor of its inverse bind matrices, a `MAT4` for each joint: none, for all of them the identity.
+    pub inverse_bind_matrices: usize?,
+    /// The node the joints hang from, if the file says.
+    pub skeleton: usize?,
+}
+
+/// What an animation moves of a node.
+@Copy @Eq
+pub enum ChannelPath {
+    Translation,
+    Rotation,
+    Scale,
+    Weights,
+}
+
+/// How the values of a sampler go from one time to the next: the file's `interpolation`.
+@Copy @Eq
+pub enum Interpolation {
+    /// In a straight line, and for a rotation the short way round (a slerp).
+    Linear,
+    /// The value of the time before, until the next time.
+    Step,
+    /// A cubic Hermite spline: each time has an in tangent, a value and an out tangent, three values where the others have one.
+    CubicSpline,
+}
+
+/// The values a node's translation, rotation or scale goes through, by time.
+@Copy
+pub struct AnimationSampler {
+    /// The accessor of the times, in seconds, a `SCALAR`, increasing.
+    pub input: usize,
+    /// The accessor of the values: a `VEC3` for a translation or scale, a `VEC4` rotation (x, y, z, w), a `SCALAR` for each weight of a morph.
+    pub output: usize,
+    pub interpolation: Interpolation,
+}
+
+/// A sampler's values set on one node's one property.
+@Copy
+pub struct AnimationChannel {
+    /// The sampler, an index into its animation's `samplers`.
+    pub sampler: usize,
+    /// The node, an index into `Gltf::nodes`: none for a channel whose target the file doesn't give.
+    pub node: usize?,
+    pub path: ChannelPath,
+}
+
+/// What moves nodes, over time.
+pub struct Animation {
+    /// The animation's name, `""` if it has none.
+    pub name: string,
+    pub channels: List<AnimationChannel>,
+    pub samplers: List<AnimationSampler>,
 }
 
 /// Shapes of one mesh made from the same vertex data and drawn with one material.
@@ -630,6 +700,10 @@ pub struct Gltf {
     pub nodes: List<Node>,
     /// The meshes, from 0.
     pub meshes: List<Mesh>,
+    /// The skins, from 0: what moves the meshes of the nodes that name them.
+    pub skins: List<Skin>,
+    /// The animations, from 0.
+    pub animations: List<Animation>,
     /// The lights of `KHR_lights_punctual`, from 0; none if the file doesn't have it.
     pub lights: List<Light>,
     /// The materials, from 0.
@@ -1190,6 +1264,8 @@ fn build(root: &json::Value, bin: &[u8], has_bin: bool, folder: string?) -> Gltf
         scenes: List::empty(),
         nodes: List::empty(),
         meshes: List::empty(),
+        skins: List::empty(),
+        animations: List::empty(),
         lights: List::empty(),
         materials: List::empty(),
         textures: List::empty(),
@@ -1229,6 +1305,24 @@ fn build(root: &json::Value, bin: &[u8], has_bin: bool, folder: string?) -> Gltf
             let item = meshes.at(i) else continue
             let made = read_mesh(item, i)?
             gltf.meshes.push(made)
+        }
+    }
+    let skins = root.get("skins")
+    check_array(root, "skins")?
+    if skins {
+        for i in 0..skins.len {
+            let item = skins.at(i) else continue
+            let made = read_skin(item, i)?
+            gltf.skins.push(made)
+        }
+    }
+    let animations = root.get("animations")
+    check_array(root, "animations")?
+    if animations {
+        for i in 0..animations.len {
+            let item = animations.at(i) else continue
+            let made = read_animation(item, i)?
+            gltf.animations.push(made)
         }
     }
     let extensions = root.get("extensions")
@@ -1368,7 +1462,7 @@ fn read_node(v: &json::Value, index: usize) -> Node! {
             light = need_usize(punctual, "light", &"{what}, KHR_lights_punctual")?
         }
     }
-    Node { name: text(v, "name"), children, mesh: v.get_usize("mesh"), light, local }
+    Node { name: text(v, "name"), children, mesh: v.get_usize("mesh"), light, skin: v.get_usize("skin"), local }
 }
 
 /// `T * R * S`: the scale, then the rotation by the quaternion `q` (x, y, z, w; made a unit
@@ -1388,6 +1482,49 @@ fn compose(t: Vec3, q: Vec4, s: Vec3) -> Mat4 {
         vec4(2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y), 0.0) * s.z,
         vec4(t.x, t.y, t.z, 1.0),
     )
+}
+
+fn read_skin(v: &json::Value, index: usize) -> Skin! {
+    let what = "skin {index}"
+    let mut joints: List<usize> = List::empty()
+    let found = v.get("joints") else fail "{what}: `joints` is missing"
+    let items = found.items() else fail "{what}: `joints` isn't an array"
+    for item in items {
+        let j = item.as_usize() else fail "{what}: `joints` has something that isn't a node index: {item}"
+        joints.push(j)
+    }
+    Skin { name: text(v, "name"), joints, inverse_bind_matrices: v.get_usize("inverseBindMatrices"), skeleton: v.get_usize("skeleton") }
+}
+
+fn read_animation(v: &json::Value, index: usize) -> Animation! {
+    let what = "animation {index}"
+    let mut samplers: List<AnimationSampler> = List::empty()
+    let found = v.get("samplers") else fail "{what}: `samplers` is missing"
+    let items = found.items() else fail "{what}: `samplers` isn't an array"
+    for i in 0..items.len {
+        let item = items.get_ref(i) else continue
+        let place = "{what}, sampler {i}"
+        let input = need_usize(item, "input", &place)?
+        let output = need_usize(item, "output", &place)?
+        let linear = string::from("LINEAR")
+        let name = item.get_str("interpolation") else &linear
+        let interpolation = if *name == "LINEAR" { Interpolation::Linear } else if *name == "STEP" { Interpolation::Step } else if *name == "CUBICSPLINE" { Interpolation::CubicSpline } else { fail "{place}: `interpolation` {name} isn't LINEAR, STEP or CUBICSPLINE" }
+        samplers.push(AnimationSampler { input, output, interpolation })
+    }
+    let mut channels: List<AnimationChannel> = List::empty()
+    let found = v.get("channels") else fail "{what}: `channels` is missing"
+    let items = found.items() else fail "{what}: `channels` isn't an array"
+    for i in 0..items.len {
+        let item = items.get_ref(i) else continue
+        let place = "{what}, channel {i}"
+        let sampler = need_usize(item, "sampler", &place)?
+        if sampler >= samplers.len { fail "{place}: sampler {sampler}, but the animation has {samplers.len}" }
+        let target = item.get("target") else fail "{place}: `target` is missing"
+        let name = target.get_str("path") else fail "{place}: the target has no `path`"
+        let path = if *name == "translation" { ChannelPath::Translation } else if *name == "rotation" { ChannelPath::Rotation } else if *name == "scale" { ChannelPath::Scale } else if *name == "weights" { ChannelPath::Weights } else { fail "{place}: the target's `path` {name} isn't translation, rotation, scale or weights" }
+        channels.push(AnimationChannel { sampler, node: target.get_usize("node"), path })
+    }
+    Animation { name: text(v, "name"), channels, samplers }
 }
 
 /// A light of `KHR_lights_punctual`: the defaults and limits are the extension's.
@@ -1453,6 +1590,8 @@ fn read_mesh(v: &json::Value, index: usize) -> Mesh! {
             texcoord_0: none,
             texcoord_1: none,
             color_0: none,
+            joints_0: none,
+            weights_0: none,
         }
         let a = item.get("attributes")
         if a {
@@ -1462,6 +1601,8 @@ fn read_mesh(v: &json::Value, index: usize) -> Mesh! {
             attributes.texcoord_0 = a.get_usize("TEXCOORD_0")
             attributes.texcoord_1 = a.get_usize("TEXCOORD_1")
             attributes.color_0 = a.get_usize("COLOR_0")
+            attributes.joints_0 = a.get_usize("JOINTS_0")
+            attributes.weights_0 = a.get_usize("WEIGHTS_0")
         } else {
             fail "{place}: `attributes` is missing"
         }
@@ -2351,6 +2492,99 @@ impl Gltf {
             let alpha = if width == 4 { float_at(&n, i * 4 + 3) } else { 1.0 }
             out.push(vec4(float_at(&n, i * width), float_at(&n, i * width + 1), float_at(&n, i * width + 2), alpha))
         }
+        out
+    }
+
+    /// The joints that hold each vertex, from JOINTS_0: four places in the skin's `joints` for each vertex, which `weights` says how much of each holds
+    /// it. Empty if the primitive has none. The numbers have to be whole, bytes or shorts, as the specification says, and are read as they are.
+    pub fn joints(&self, primitive: &Primitive) -> List<[u32; 4]>! {
+        let mut out: List<[u32; 4]> = List::empty()
+        let at = primitive.attributes.joints_0 else return out
+        let count = self.vertex_count(primitive)?
+        let a = self.accessors.get(at) else fail "JOINTS_0 is accessor {at}, which isn't there (the file has {self.accessors.len})"
+        if a.normalized || !(a.component_type == ComponentType::U8 || a.component_type == ComponentType::U16) {
+            fail "accessor {at} (JOINTS_0) isn't unsigned bytes or shorts that are whole numbers"
+        }
+        let n = self.attribute(at, AccessorKind::Vector4, &"JOINTS_0", count)?
+        out = List::with_capacity(count)
+        for i in 0..count {
+            out.push([float_at(&n, i * 4) as u32, float_at(&n, i * 4 + 1) as u32, float_at(&n, i * 4 + 2) as u32, float_at(&n, i * 4 + 3) as u32])
+        }
+        out
+    }
+
+    /// How much of each of those four joints holds each vertex, from WEIGHTS_0: floats, or bytes and shorts that are normalized, as the specification has it.
+    /// Empty if the primitive has none. They are as the file has them: they should add up to 1.
+    pub fn weights(&self, primitive: &Primitive) -> List<Vec4>! {
+        let mut out: List<Vec4> = List::empty()
+        let at = primitive.attributes.weights_0 else return out
+        let count = self.vertex_count(primitive)?
+        let n = self.attribute(at, AccessorKind::Vector4, &"WEIGHTS_0", count)?
+        out = List::with_capacity(count)
+        for i in 0..count {
+            out.push(vec4(float_at(&n, i * 4), float_at(&n, i * 4 + 1), float_at(&n, i * 4 + 2), float_at(&n, i * 4 + 3)))
+        }
+        out
+    }
+
+    /// What takes a vertex from where the mesh is built to the space of each of a skin's joints, a matrix for each: the file's inverse bind matrices, or
+    /// the identity for each if it has none.
+    pub fn inverse_bind_matrices(&self, skin: &Skin) -> List<Mat4>! {
+        let mut out: List<Mat4> = List::with_capacity(skin.joints.len)
+        let at = skin.inverse_bind_matrices else {
+            for _ in 0..skin.joints.len { out.push(Mat4::identity()) }
+            return out
+        }
+        let a = self.accessors.get(at) else fail "the skin's inverseBindMatrices is accessor {at}, which isn't there (the file has {self.accessors.len})"
+        if a.kind != AccessorKind::Matrix4 { fail "accessor {at} (inverseBindMatrices) is {a.kind.name()}, not MAT4" }
+        if a.count < skin.joints.len { fail "accessor {at} (inverseBindMatrices) has {a.count} matrices, for {skin.joints.len} joints" }
+        let n = self.accessor_numbers(at)?
+        for i in 0..skin.joints.len {
+            let k = i * 16
+            out.push(mat4(
+                vec4(float_at(&n, k), float_at(&n, k + 1), float_at(&n, k + 2), float_at(&n, k + 3)),
+                vec4(float_at(&n, k + 4), float_at(&n, k + 5), float_at(&n, k + 6), float_at(&n, k + 7)),
+                vec4(float_at(&n, k + 8), float_at(&n, k + 9), float_at(&n, k + 10), float_at(&n, k + 11)),
+                vec4(float_at(&n, k + 12), float_at(&n, k + 13), float_at(&n, k + 14), float_at(&n, k + 15)),
+            ))
+        }
+        out
+    }
+
+    /// The times a sampler has values for, in seconds. Fails if they aren't a `SCALAR` or don't increase.
+    pub fn animation_times(&self, sampler: &AnimationSampler) -> List<f32>! {
+        let a = self.accessors.get(sampler.input) else fail "a sampler's input is accessor {sampler.input}, which isn't there (the file has {self.accessors.len})"
+        if a.kind != AccessorKind::Scalar { fail "accessor {sampler.input} (a sampler's input) is {a.kind.name()}, not SCALAR" }
+        let n = self.accessor_numbers(sampler.input)?
+        let mut out: List<f32> = List::with_capacity(n.len)
+        let mut before = -1.0e30
+        for i in 0..n.len {
+            let t = float_at(&n, i)
+            if t < before { fail "accessor {sampler.input} (a sampler's input): the times go back, {before} then {t}" }
+            before = t
+            out.push(t)
+        }
+        out
+    }
+
+    /// The values a sampler has, one after another: three numbers for a translation or scale and four for a rotation (x, y, z, w), for each time, or for a
+    /// `CubicSpline` sampler three of each, the in tangent, the value and the out tangent. Fails if there aren't as many as the times say.
+    pub fn animation_values(&self, sampler: &AnimationSampler, path: ChannelPath) -> List<f32>! {
+        let a = self.accessors.get(sampler.output) else fail "a sampler's output is accessor {sampler.output}, which isn't there (the file has {self.accessors.len})"
+        let want = match path {
+            ChannelPath::Rotation => AccessorKind::Vector4,
+            ChannelPath::Weights => AccessorKind::Scalar,
+            _ => AccessorKind::Vector3,
+        }
+        if a.kind != want { fail "accessor {sampler.output} (a sampler's output) is {a.kind.name()}, not {want.name()}" }
+        let times = self.accessors.get(sampler.input) else fail "a sampler's input is accessor {sampler.input}, which isn't there"
+        let per = if sampler.interpolation == Interpolation::CubicSpline { 3 } else { 1 }
+        if path != ChannelPath::Weights && a.count != times.count * per {
+            fail "accessor {sampler.output} (a sampler's output) has {a.count} values, for {times.count} times of {per} each"
+        }
+        let n = self.accessor_numbers(sampler.output)?
+        let mut out: List<f32> = List::with_capacity(n.len)
+        for i in 0..n.len { out.push(float_at(&n, i)) }
         out
     }
 

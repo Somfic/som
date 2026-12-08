@@ -13,6 +13,7 @@
 // The libraries the formats use.
 use json from "../json"
 use image from "../image"
+use anim from "../anim"
 
 // Every format, so that checking the library checks all of it.
 use model::obj

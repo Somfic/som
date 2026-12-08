@@ -1,0 +1,343 @@
+// A skin and the animations of its joints as `libs/anim`'s `Skeleton` and `Clip`s: what a character is animated by, whatever file it came in. The joints are put in
+// an order that has each parent before its children (a file's list needn't), keep their names, hold their bind pose as local transforms, and each clip is drawn at 30
+// frames to the second, whatever the file's times and interpolation were, which `anim::Clip::sample` then looks up.
+
+/// How many frames a second a clip is resampled to.
+pub @const CLIP_FPS: f32 = 30.0
+
+/// A skin made into a skeleton, and how the file's numbers for its joints are the skeleton's.
+pub struct Rig {
+    pub skeleton: anim::Skeleton,
+    /// The node each joint of the skeleton is, in the skeleton's order: where an animation's channels find it.
+    pub nodes: List<usize>,
+    /// The joint of the skeleton for each place in the skin's `joints`: what a vertex's `JOINTS_0` numbers go through to be the skeleton's.
+    pub of_skin_joint: List<usize>,
+}
+
+impl Rig {
+    /// A vertex's four joints, as the file counts them (`Gltf::joints`), counted as the skeleton does.
+    pub fn remap(&self, joints: [u32; 4]) -> [u32; 4] {
+        let mut out = joints
+        for k in 0..4 {
+            let found = self.of_skin_joint.get(joints[k] as usize)
+            if found { out[k] = *found as u32 }
+        }
+        out
+    }
+
+    /// The joint of the skeleton that is node `node`, if one is.
+    pub fn joint_of_node(&self, node: usize) -> usize? {
+        for i in 0..self.nodes.len {
+            let n = self.nodes.get(i) else continue
+            if *n == node { return i }
+        }
+        none
+    }
+}
+
+/// Where a matrix puts things, as a `Transform`: its translation, the turn of its axes, and one size for the three, the mean of how long they are.
+fn placed(m: Mat4) -> Transform {
+    let x = m.columns[0].xyz
+    let y = m.columns[1].xyz
+    let z = m.columns[2].xyz
+    let sx = x.length.max(0.000001)
+    let sy = y.length.max(0.000001)
+    let sz = z.length.max(0.000001)
+    let nx = x * (1.0 / sx)
+    let ny = y * (1.0 / sy)
+    let nz = z * (1.0 / sz)
+    let turn = mat4(vec4(nx.x, nx.y, nx.z, 0.0), vec4(ny.x, ny.y, ny.z, 0.0), vec4(nz.x, nz.y, nz.z, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+    Transform { position: m.columns[3].xyz, rotation: turn as Quat, scale: (sx + sy + sz) / 3.0 }
+}
+
+/// The values of one property of one joint, by time.
+struct Curve {
+    times: List<f32>,
+    values: List<f32>,
+    interpolation: Interpolation,
+}
+
+/// The place in `times` before `t`, the one after, and how far between them `t` is, from 0 to 1: before the first time it is the first, and after the last the last.
+fn between(times: &List<f32>, t: f32) -> (usize, usize, f32) {
+    let n = times.len
+    if n == 0 { return (0, 0, 0.0) }
+    let first = times.get(0) else return (0, 0, 0.0)
+    let last = times.get(n - 1) else return (0, 0, 0.0)
+    if t <= *first { return (0, 0, 0.0) }
+    if t >= *last { return (n - 1, n - 1, 0.0) }
+    let mut i = 0
+    while i + 1 < n {
+        let a = times.get(i) else break
+        let b = times.get(i + 1) else break
+        if t >= *a && t < *b {
+            let gap = *b - *a
+            return (i, i + 1, if gap > 0.0 { (t - *a) / gap } else { 0.0 })
+        }
+        i += 1
+    }
+    (n - 1, n - 1, 0.0)
+}
+
+/// Number `k` of the `n` numbers from place `at` of `values`: 0 past `n`.
+fn pick(values: &List<f32>, at: usize, k: usize, n: usize) -> f32 {
+    if k >= n { return 0.0 }
+    let found = values.get(at + k) else return 0.0
+    *found
+}
+
+/// `n` numbers of `values` from place `at`, as a `Vec4`: the rest 0.
+fn take(values: &List<f32>, at: usize, n: usize) -> Vec4 = vec4(pick(values, at, 0, n), pick(values, at, 1, n), pick(values, at, 2, n), pick(values, at, 3, n));
+
+/// The value of key `k` of `curve`, `n` numbers of it: a cubic spline has an in tangent, the value and an out tangent for each.
+fn key_value(curve: &Curve, k: usize, n: usize) -> Vec4 {
+    let at = if curve.interpolation == Interpolation::CubicSpline { (k * 3 + 1) * n } else { k * n }
+    take(&curve.values, at, n)
+}
+
+/// What `curve` is at `t`, `n` numbers of it (3 for a place or a size, 4 for a turn). A turn is a unit quaternion; the others go by the curve's interpolation.
+fn curve_at(curve: &Curve, t: f32, n: usize) -> Vec4 {
+    let (a, b, s) = between(&curve.times, t)
+    let mut out = key_value(curve, a, n)
+    if a != b {
+        if curve.interpolation == Interpolation::Linear {
+            let to = key_value(curve, b, n)
+            if n == 4 {
+                let from_turn = Quat { x: out.x, y: out.y, z: out.z, w: out.w }
+                let turn = from_turn.slerp(Quat { x: to.x, y: to.y, z: to.z, w: to.w }, s)
+                out = vec4(turn.x, turn.y, turn.z, turn.w)
+            } else {
+                out = out + (to - out) * s
+            }
+        } else if curve.interpolation == Interpolation::CubicSpline {
+            // A cubic Hermite spline between the values, the tangents scaled by how long the segment is.
+            let ta = curve.times.get(a) else return out
+            let tb = curve.times.get(b) else return out
+            let gap = *tb - *ta
+            let p0 = key_value(curve, a, n)
+            let p1 = key_value(curve, b, n)
+            let m0 = take(&curve.values, (a * 3 + 2) * n, n) * gap
+            let m1 = take(&curve.values, (b * 3) * n, n) * gap
+            let s2 = s * s
+            let s3 = s2 * s
+            out = p0 * (2.0 * s3 - 3.0 * s2 + 1.0) + m0 * (s3 - 2.0 * s2 + s) + p1 * (-2.0 * s3 + 3.0 * s2) + m1 * (s3 - s2)
+        }
+        // Step: the value before, which `out` already is.
+    }
+    if n == 4 {
+        let length = out.dot(out).sqrt()
+        if length > 0.0 { out = out * (1.0 / length) }
+    }
+    out
+}
+
+/// The three properties of a joint an animation moves, each if it does.
+struct Tracks {
+    translation: List<Curve>,
+    rotation: List<Curve>,
+    scale: List<Curve>,
+}
+
+/// How deep node `n` is in the tree of nodes: how many parents it has.
+fn depth_of(parents: &List<i32>, n: usize) -> i32 {
+    let mut up = 0
+    let mut at = n as i32
+    while up < MAX_NODE_DEPTH as i32 {
+        let parent = parents.get(at as usize) else break
+        if *parent < 0 { break }
+        at = *parent
+        up += 1
+    }
+    up
+}
+
+impl Gltf {
+    /// Each node's parent, or -1 for one nothing has as a child.
+    fn parents(&self) -> List<i32> {
+        let mut parents: List<i32> = List::empty()
+        for _ in 0..self.nodes.len { parents.push(-1) }
+        for i in 0..self.nodes.len {
+            let node = self.nodes.get(i) else continue
+            for child in &node.children {
+                let slot = parents.get_mut(child) else continue
+                *slot = i as i32
+            }
+        }
+        parents
+    }
+
+    /// Where node `n` is in the world its file puts it in: its own place, and each parent's, put together.
+    fn world_of(&self, n: usize, parents: &List<i32>) -> Mat4 {
+        let mut matrix = Mat4::identity()
+        let mut at = n as i32
+        let mut steps = 0
+        while at >= 0 && steps < MAX_NODE_DEPTH {
+            let node = self.nodes.get(at as usize) else break
+            matrix = node.local * matrix
+            let up = parents.get(at as usize) else break
+            at = *up
+            steps += 1
+        }
+        matrix
+    }
+
+    /// The skeleton of skin `skin`: its joints in an order that has each parent before its children, the names the nodes have, their bind pose from the nodes' own
+    /// places, and the inverse bind matrices. A joint hangs from the nearest of its ancestors that is a joint; a joint that has none is a root, and the places of
+    /// the nodes above the roots are the skeleton's `origin`, which its palette includes, as the specification has a skin's vertices in the world. Fails if the skin
+    /// names a node that isn't there, or one twice.
+    pub fn rig(&self, skin: usize) -> Rig! {
+        let found = self.skins.get(skin) else fail "there is no skin {skin} (the file has {self.skins.len})"
+        let inverse = self.inverse_bind_matrices(found)?
+        let parents = self.parents()
+        let count = found.joints.len
+        // Each node's place in the skin's joints, -1 if it isn't one.
+        let mut place: List<i32> = List::empty()
+        for _ in 0..self.nodes.len { place.push(-1) }
+        for k in 0..count {
+            let node = found.joints.get(k) else continue
+            let slot = place.get_mut(*node) else fail "skin {skin}: joint {k} is node {node}, which isn't there (the file has {self.nodes.len})"
+            if *slot >= 0 { fail "skin {skin}: node {node} is a joint twice" }
+            *slot = k as i32
+        }
+        // A parent is shallower in the tree than its children, so putting the joints in order of depth puts each parent first.
+        let mut keyed: List<(i32, usize)> = List::empty()
+        for k in 0..count {
+            let node = found.joints.get(k) else continue
+            keyed.push((depth_of(&parents, *node), k))
+        }
+        keyed.sort(pair => pair[0])
+        let mut order: List<usize> = List::empty()
+        for pair in &keyed { order.push(pair[1]) }
+
+        // Where each node is in the skeleton, -1 if it isn't a joint; and each place in the skin's joints, where it went.
+        let mut seat: List<i32> = List::empty()
+        for _ in 0..self.nodes.len { seat.push(-1) }
+        let mut of_skin_joint: List<usize> = List::empty()
+        for _ in 0..count { of_skin_joint.push(0) }
+        for i in 0..order.len {
+            let k = order.get(i) else continue
+            let node = found.joints.get(*k) else continue
+            let slot = seat.get_mut(*node) else continue
+            *slot = i as i32
+            let to = of_skin_joint.get_mut(*k) else continue
+            *to = i
+        }
+
+        let mut names: List<string> = List::empty()
+        let mut joint_parents: List<i32> = List::empty()
+        let mut nodes: List<usize> = List::empty()
+        let mut bind: List<Transform> = List::empty()
+        let mut inverse_bind: List<Mat4> = List::empty()
+        let mut origin = Transform::identity()
+        let mut have_origin = false
+        for i in 0..order.len {
+            let k = order.get(i) else continue
+            let node_at = found.joints.get(*k) else continue
+            let node = self.nodes.get(*node_at) else continue
+            // Up from the joint to the nearest joint above it, putting together the places of the nodes in between (none, mostly), which is where it hangs from that joint.
+            // A joint with none above it ends at the top of the tree, with the world's place.
+            let mut matrix = node.local
+            let mut parent_joint: i32 = -1
+            let first_up = parents.get(*node_at) else continue
+            let mut at: i32 = *first_up
+            let mut steps = 0
+            while at >= 0 && steps < MAX_NODE_DEPTH {
+                let above = seat.get(at as usize) else break
+                if *above >= 0 {
+                    parent_joint = *above
+                    break
+                }
+                let between_node = self.nodes.get(at as usize) else break
+                matrix = between_node.local * matrix
+                let next = parents.get(at as usize) else break
+                at = *next
+                steps += 1
+            }
+            names.push(if node.name.len > 0 { Share::share(&node.name) } else { "joint {*k}" })
+            joint_parents.push(parent_joint)
+            nodes.push(*node_at)
+            if parent_joint < 0 {
+                // A root. The origin is where what is above the first of them is; the roots are from there.
+                if !have_origin {
+                    origin = placed(if *first_up >= 0 { self.world_of(*first_up as usize, &parents) } else { Mat4::identity() })
+                    have_origin = true
+                }
+                bind.push(placed((origin.inverse as Mat4) * matrix))
+            } else {
+                bind.push(placed(matrix))
+            }
+            let ibm = inverse.get(*k) else fail "skin {skin}: there is no inverse bind matrix for joint {k}"
+            inverse_bind.push(*ibm)
+        }
+        let skeleton = anim::Skeleton { names, parents: joint_parents, bind, inverse_bind, origin }
+        if !skeleton.is_valid() { fail "skin {skin}: its joints don't make a skeleton" }
+        Rig { skeleton, nodes, of_skin_joint }
+    }
+
+    /// Animation `animation` of `rig`'s joints as a clip, resampled to `CLIP_FPS`: each joint's place, turn and size at each frame, from the channels that
+    /// move its node, and from its bind pose for what no channel moves. Fails if a sampler reads wrongly.
+    pub fn clip(&self, animation: usize, rig: &Rig) -> anim::Clip! {
+        let found = self.animations.get(animation) else fail "there is no animation {animation} (the file has {self.animations.len})"
+        let joints = rig.skeleton.count
+        let mut tracks: List<Tracks> = List::empty()
+        for _ in 0..joints { tracks.push(Tracks { translation: List::empty(), rotation: List::empty(), scale: List::empty() }) }
+        let mut duration: f32 = 0.0
+        for channel in &found.channels {
+            let node = channel.node else continue
+            let joint = rig.joint_of_node(node) else continue
+            if channel.path == ChannelPath::Weights { continue }
+            let sampler = found.samplers.get(channel.sampler) else continue
+            let times = self.animation_times(sampler)?
+            let values = self.animation_values(sampler, channel.path)?
+            let last = times.get(times.len - 1)
+            if last { duration = duration.max(*last) }
+            let curve = Curve { times, values, interpolation: sampler.interpolation }
+            let track = tracks.get_mut(joint) else continue
+            if channel.path == ChannelPath::Translation { track.translation.push(curve) }
+            else if channel.path == ChannelPath::Rotation { track.rotation.push(curve) }
+            else { track.scale.push(curve) }
+        }
+        let frames = (duration * CLIP_FPS).ceil() as usize + 1
+        let mut locals: List<Transform> = List::with_capacity(frames * joints)
+        for f in 0..frames {
+            let t = (f as f32 / CLIP_FPS).min(duration)
+            for j in 0..joints {
+                let bind = rig.skeleton.bind.get(j) else continue
+                let track = tracks.get(j) else continue
+                let mut made = *bind
+                let translation = track.translation.get(0)
+                if translation {
+                    let v = curve_at(translation, t, 3)
+                    made.position = vec3(v.x, v.y, v.z)
+                }
+                let rotation = track.rotation.get(0)
+                if rotation {
+                    let v = curve_at(rotation, t, 4)
+                    made.rotation = Quat { x: v.x, y: v.y, z: v.z, w: v.w }
+                }
+                let scale = track.scale.get(0)
+                if scale {
+                    let v = curve_at(scale, t, 3)
+                    made.scale = (v.x + v.y + v.z) / 3.0
+                }
+                locals.push(made)
+            }
+        }
+        let name = if found.name.len > 0 { Share::share(&found.name) } else { "animation {animation}" }
+        anim::Clip { name, fps: CLIP_FPS, frames, joints, locals }
+    }
+
+    /// Every animation that moves a joint of `rig`, as clips, in the file's order.
+    pub fn clips(&self, rig: &Rig) -> List<anim::Clip>! {
+        let mut out: List<anim::Clip> = List::empty()
+        for a in 0..self.animations.len {
+            let found = self.animations.get(a) else continue
+            let mut moves = false
+            for channel in &found.channels {
+                let node = channel.node else continue
+                if rig.joint_of_node(node) { moves = true }
+            }
+            if moves { out.push(self.clip(a, rig)?) }
+        }
+        out
+    }
+}

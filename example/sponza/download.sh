@@ -11,7 +11,7 @@
 #     show one material property by a pair or a row of things differing in it, and ScatterTest.
 #   - Three of their models for texture coordinates and vertex colours, `model/uvtest/*.glb`:
 #     MultiUVTest (a second set of coordinates), VertexColorTest and TextureCoordinateTest.
-#   - Models of things from the same repository, `model/samples/*.glb`: the CommercialRefrigerator, a glass door and bottles.
+#   - Models of things from the same repository, `model/samples/*.glb`: the CommercialRefrigerator, a glass door and bottles, and the CesiumMan, a walking skinned figure.
 #   - Bistro-Demo-Tweaked (Godot project; CC BY 4.0), converted to one glTF by `crates/tools/bistro`:
 #     `model/bistro/Bistro.gltf`, its buffers and pictures. Only when asked for, as `bistro`.
 # Each once: it does nothing for a scene that's all there. Give a name, `sponza`, `sibenik` or
@@ -103,7 +103,7 @@ if [ "$wanted" = all ] || [ "$wanted" = samples ]; then
     base=https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models
     mkdir -p "$model/samples"
     fetched=0
-    for name in CommercialRefrigerator; do
+    for name in CommercialRefrigerator CesiumMan; do
         if [ ! -f "$model/samples/$name.glb" ]; then
             curl -fsSL -o "$model/samples/$name.glb" "$base/$name/glTF-Binary/$name.glb"
             fetched=1

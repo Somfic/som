@@ -1314,7 +1314,7 @@ fn reads_the_parts_of_the_document_a_loader_lists() {
             {{'attributes': {{}}, 'mode': 6}}]}}],
         'accessors': [{{'name': 'pos', 'bufferView': 0, 'byteOffset': 4, 'componentType': 5126, 'count': 3, 'type': 'VEC3', 'min': [0, 0, 0], 'max': [1, 2, 3]}}],
         'bufferViews': [{{'name': 'v', 'buffer': 0, 'byteOffset': 8, 'byteLength': 36, 'byteStride': 12, 'target': 34962}}],
-        'cameras': [{{}}], 'skins': [{{}}], 'animations': [{{}}]"
+        'cameras': [{{}}], 'skins': [{{'name': 'rig', 'joints': [1, 0]}}], 'animations': [{{'name': 'walk', 'samplers': [], 'channels': []}}]"
     let gltf = Gltf::from_glb(glb(doc(body), []).as_slice()) else e => @fail("{e}")
     assert(gltf.extensions_used.len == 2 && gltf.node_count() == 2 && gltf.accessor_count() == 1, "counts")
     assert(gltf.scene == 0 && gltf.scenes.len == 1, "scene")
@@ -1322,6 +1322,10 @@ fn reads_the_parts_of_the_document_a_loader_lists() {
     assert(scene.name == "S" && scene.nodes.len == 1, "the scene")
     let node = gltf.nodes.get(0) else @fail("no node")
     assert(node.name == "N" && node.mesh == 0 && node.children.len == 1, "the node")
+    let skin = gltf.skins.get(0) else @fail("no skin")
+    assert(gltf.skins.len == 1 && skin.name == "rig" && skin.joints.len == 2 && skin.inverse_bind_matrices == none, "the skin")
+    let animation = gltf.animations.get(0) else @fail("no animation")
+    assert(gltf.animations.len == 1 && animation.name == "walk", "the animation")
     let mesh = gltf.meshes.get(0) else @fail("no mesh")
     assert(mesh.name == "M" && mesh.primitives.len == 2, "the mesh")
     let first = mesh.primitives.get(0) else @fail("no primitive")
@@ -2058,4 +2062,360 @@ fn loads_the_khronos_light_models_if_the_folder_is_there() {
             assert(near(item.world.at(3, 1), 0.9077973), "the first is at y 0.9078")
         }
     }
+}
+// `som test libs/model` runs these too: a skin and its animations as a skeleton and clips (`skeleton.som`), on a small model made here, and on the Khronos CesiumMan if it's
+// downloaded (`example/sponza/download.sh samples`).
+
+
+
+/// A model of a leg: a node of the world above it at x = 5, the hip 2 up, the knee 1 below it, the ankle 1 below that, with the skin listing the joints in an order that isn't
+/// parents first (ankle, hip, knee). Its one animation moves the hip along x (linear), turns the knee a quarter about x at half a second (a step), and takes the
+/// ankle from 1 below the knee to 3 below it by a cubic spline with no tangents.
+fn leg_model() -> List<u8> {
+    let mut bin: List<u8> = List::empty()
+    // 0: times 0, 1 (8 bytes), at 0.
+    push_f32(&mut bin, 0.0)
+    push_f32(&mut bin, 1.0)
+    // 1: the hip's places, (0, 2, 0) then (2, 2, 0) (24 bytes), at 8.
+    for v in [0.0, 2.0, 0.0, 2.0, 2.0, 0.0] { push_f32(&mut bin, v) }
+    // 2: times 0, 0.5, 1 (12 bytes), at 32.
+    for v in [0.0, 0.5, 1.0] { push_f32(&mut bin, v) }
+    // 3: the knee's turns, no turn, a quarter about x, no turn (48 bytes), at 44.
+    for v in [0.0, 0.0, 0.0, 1.0, 0.7071068, 0.0, 0.0, 0.7071068, 0.0, 0.0, 0.0, 1.0] { push_f32(&mut bin, v) }
+    // 4: the ankle's places as a cubic spline: in tangent, value, out tangent for each of two times (72 bytes), at 92.
+    for v in [0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -3.0, 0.0, 0.0, 0.0, 0.0] { push_f32(&mut bin, v) }
+    let body = "'scene': 0, 'scenes': [{{'nodes': [0]}}],
+        'nodes': [
+            {{'name': 'world', 'translation': [5, 0, 0], 'children': [1]}},
+            {{'name': 'hip', 'translation': [0, 2, 0], 'children': [2]}},
+            {{'name': 'knee', 'translation': [0, -1, 0], 'children': [3]}},
+            {{'name': 'ankle', 'translation': [0, -1, 0]}}],
+        'skins': [{{'name': 'leg', 'joints': [3, 1, 2]}}],
+        'animations': [{{'name': 'step', 'channels': [
+                {{'sampler': 0, 'target': {{'node': 1, 'path': 'translation'}}}},
+                {{'sampler': 1, 'target': {{'node': 2, 'path': 'rotation'}}}},
+                {{'sampler': 2, 'target': {{'node': 3, 'path': 'translation'}}}}],
+            'samplers': [
+                {{'input': 0, 'output': 1, 'interpolation': 'LINEAR'}},
+                {{'input': 2, 'output': 3, 'interpolation': 'STEP'}},
+                {{'input': 0, 'output': 4, 'interpolation': 'CUBICSPLINE'}}]}}],
+        'accessors': [
+            {{'bufferView': 0, 'componentType': 5126, 'count': 2, 'type': 'SCALAR'}},
+            {{'bufferView': 1, 'componentType': 5126, 'count': 2, 'type': 'VEC3'}},
+            {{'bufferView': 2, 'componentType': 5126, 'count': 3, 'type': 'SCALAR'}},
+            {{'bufferView': 3, 'componentType': 5126, 'count': 3, 'type': 'VEC4'}},
+            {{'bufferView': 4, 'componentType': 5126, 'count': 6, 'type': 'VEC3'}}],
+        'bufferViews': [
+            {{'buffer': 0, 'byteOffset': 0, 'byteLength': 8}},
+            {{'buffer': 0, 'byteOffset': 8, 'byteLength': 24}},
+            {{'buffer': 0, 'byteOffset': 32, 'byteLength': 12}},
+            {{'buffer': 0, 'byteOffset': 44, 'byteLength': 48}},
+            {{'buffer': 0, 'byteOffset': 92, 'byteLength': 72}}]"
+    glb(doc_bin(body, bin.len), bin.as_slice())
+}
+
+fn leg() -> Gltf {
+    let bytes = leg_model()
+    Gltf::from_glb(bytes.as_slice()) else e => @fail("{e}")
+}
+
+fn close(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
+
+fn close3(a: Vec3, b: Vec3) -> bool = close(a.x, b.x) && close(a.y, b.y) && close(a.z, b.z)
+
+@test
+fn a_skin_and_an_animation_are_read() {
+    let gltf = leg()
+    assert(gltf.skins.len == 1 && gltf.animations.len == 1, "one of each")
+    let skin = gltf.skins.get(0) else @fail("no skin")
+    assert(skin.name == "leg" && skin.joints.len == 3, "the skin")
+    let animation = gltf.animations.get(0) else @fail("no animation")
+    assert(animation.channels.len == 3 && animation.samplers.len == 3, "the animation")
+    let cubic = animation.samplers.get(2) else @fail("no sampler")
+    assert(cubic.interpolation == Interpolation::CubicSpline, "the third is a cubic spline")
+    let step = animation.samplers.get(1) else @fail("no sampler")
+    assert(step.interpolation == Interpolation::Step, "the second is a step")
+}
+
+/// The name of joint `i` of `s`, or "?" if there isn't one.
+fn name_of(s: &anim::Skeleton, i: usize) -> string {
+    let n = s.names.get(i) else return string::from("?")
+    Share::share(n)
+}
+
+fn parent_of(s: &anim::Skeleton, i: usize) -> i32 {
+    let p = s.parents.get(i) else return -99
+    *p
+}
+
+@test
+fn the_joints_come_parents_first_with_their_names() {
+    let gltf = leg()
+    let rig = gltf.rig(0) else e => @fail("{e}")
+    let s = &rig.skeleton
+    assert(s.is_valid() && s.count == 3, "a skeleton of three")
+    // The skin lists ankle, hip, knee; the skeleton has hip, knee, ankle.
+    assert(name_of(s, 0) == "hip" && name_of(s, 1) == "knee" && name_of(s, 2) == "ankle", "the order: {name_of(s, 0)}, {name_of(s, 1)}, {name_of(s, 2)}")
+    assert(parent_of(s, 0) == -1 && parent_of(s, 1) == 0 && parent_of(s, 2) == 1, "each hangs from the one before")
+}
+
+@test
+fn a_vertexs_joints_are_counted_as_the_skeleton_does() {
+    let gltf = leg()
+    let rig = gltf.rig(0) else e => @fail("{e}")
+    // The file's joints 0, 1, 2 are the ankle, hip, knee: places 2, 0, 1 of the skeleton.
+    let remapped = rig.remap([0, 1, 2, 0])
+    assert(remapped[0] == 2 && remapped[1] == 0 && remapped[2] == 1 && remapped[3] == 2, "{remapped[0]}, {remapped[1]}, {remapped[2]}, {remapped[3]}")
+    // A joint that isn't there is left as it is.
+    assert(rig.remap([7, 0, 0, 0])[0] == 7, "past the joints")
+}
+
+@test
+fn the_nodes_above_the_roots_are_the_skeletons_origin_and_the_bind_pose_is_the_nodes_own() {
+    let gltf = leg()
+    let rig = gltf.rig(0) else e => @fail("{e}")
+    let s = &rig.skeleton
+    assert(close3(s.origin.position, vec3(5.0, 0.0, 0.0)), "origin {s.origin.position.x}")
+    let hip = s.bind.get(0) else @fail("no hip")
+    let knee = s.bind.get(1) else @fail("no knee")
+    assert(close3(hip.position, vec3(0.0, 2.0, 0.0)) && close3(knee.position, vec3(0.0, -1.0, 0.0)), "the bind pose is from the parent, the origin not in it")
+    // With no inverse bind matrices, they're the identity.
+    let ibm = s.inverse_bind.get(1) else @fail("no matrix")
+    assert(close((*ibm * vec4(1.0, 2.0, 3.0, 1.0)).y, 2.0), "the identity")
+    // And where the ankle is in the world: 5 over, 2 - 1 - 1 up.
+    let places = s.bind_pose().places(s)
+    let ankle = places.get(2) else @fail("no ankle")
+    assert(close3(ankle.position, vec3(5.0, 0.0, 0.0)), "{ankle.position.x}, {ankle.position.y}")
+}
+
+/// Joint `j` of the clip's frame `f`.
+fn at_frame(clip: &anim::Clip, f: usize, j: usize) -> Transform {
+    let t = clip.locals.get(f * clip.joints + j) else return Transform::identity()
+    *t
+}
+
+@test
+fn a_clip_is_resampled_to_thirty_frames_a_second() {
+    let gltf = leg()
+    let rig = gltf.rig(0) else e => @fail("{e}")
+    let clip = gltf.clip(0, &rig) else e => @fail("{e}")
+    assert(clip.name == "step" && clip.fps == 30.0 && clip.joints == 3, "the clip")
+    // One second long: 31 frames, the first and the last included.
+    assert(clip.frames == 31 && close(clip.duration, 1.0), "{clip.frames} frames, {clip.duration} s")
+    // The hip goes in a line from 0 to 2 along x.
+    assert(close(at_frame(&clip, 0, 0).position.x, 0.0) && close(at_frame(&clip, 15, 0).position.x, 1.0) && close(at_frame(&clip, 30, 0).position.x, 2.0), "linear")
+}
+
+@test
+fn a_step_holds_its_value_until_the_next_time() {
+    let gltf = leg()
+    let rig = gltf.rig(0) else e => @fail("{e}")
+    let clip = gltf.clip(0, &rig) else e => @fail("{e}")
+    let turned = (f: usize) => at_frame(&clip, f, 1).rotation.rotate(vec3(0.0, 1.0, 0.0))
+    // Before half a second (frame 15) the knee isn't turned; at it, a quarter about x, which takes y to z; and at the end, not turned again.
+    assert(close3(turned(14), vec3(0.0, 1.0, 0.0)), "before: {turned(14).y}")
+    assert(close3(turned(15), vec3(0.0, 0.0, 1.0)), "at half a second: {turned(15).z}")
+    assert(close3(turned(29), vec3(0.0, 0.0, 1.0)), "held: {turned(29).z}")
+    assert(close3(turned(30), vec3(0.0, 1.0, 0.0)), "at the end")
+}
+
+@test
+fn a_cubic_spline_goes_by_its_tangents_and_not_in_a_line() {
+    let gltf = leg()
+    let rig = gltf.rig(0) else e => @fail("{e}")
+    let clip = gltf.clip(0, &rig) else e => @fail("{e}")
+    assert(close(at_frame(&clip, 0, 2).position.y, -1.0) && close(at_frame(&clip, 30, 2).position.y, -3.0), "the ends")
+    // Half way, with no tangents, is half way; a quarter of the way it isn't a quarter: it's eased.
+    assert(close(at_frame(&clip, 15, 2).position.y, -2.0), "the middle: {at_frame(&clip, 15, 2).position.y}")
+    let s = 8.0 / 30.0
+    let h00 = 2.0 * s * s * s - 3.0 * s * s + 1.0
+    let wanted = -1.0 * h00 + -3.0 * (1.0 - h00)
+    assert(close(at_frame(&clip, 8, 2).position.y, wanted), "eased: {at_frame(&clip, 8, 2).position.y}, wanted {wanted}")
+    assert(!close(at_frame(&clip, 8, 2).position.y, -1.0 - 2.0 * s), "not a straight line")
+}
+
+@test
+fn what_no_channel_moves_stays_as_it_was_built() {
+    let gltf = leg()
+    let rig = gltf.rig(0) else e => @fail("{e}")
+    let clip = gltf.clip(0, &rig) else e => @fail("{e}")
+    // The knee's place isn't animated, only its turn; the hip is only moved.
+    assert(close3(at_frame(&clip, 7, 1).position, vec3(0.0, -1.0, 0.0)), "the knee's place")
+    assert(close3(at_frame(&clip, 7, 0).rotation.rotate(vec3(0.0, 1.0, 0.0)), vec3(0.0, 1.0, 0.0)), "the hip's turn")
+}
+
+@test
+fn clips_lists_the_animations_that_move_the_skeleton() {
+    let gltf = leg()
+    let rig = gltf.rig(0) else e => @fail("{e}")
+    let clips = gltf.clips(&rig) else e => @fail("{e}")
+    assert(clips.len == 1, "{clips.len}")
+}
+
+@test
+fn a_skin_that_names_a_joint_twice_or_a_node_that_isnt_there_is_refused() {
+    let body = "'nodes': [{{'name': 'a'}}], 'skins': [{{'joints': [0, 0]}}, {{'joints': [4]}}]"
+    let bytes = glb(doc(body), [])
+    let gltf = Gltf::from_glb(bytes.as_slice()) else e => @fail("{e}")
+    let twice = error_of_rig(&gltf, 0)
+    assert(mentions(&twice, "twice"), "{twice}")
+    let missing = error_of_rig(&gltf, 1)
+    assert(mentions(&missing, "isn't there"), "{missing}")
+}
+
+/// What making a rig of skin `skin` fails with: "" if it doesn't.
+fn error_of_rig(gltf: &Gltf, skin: usize) -> string {
+    gltf.rig(skin) else e => { return Share::share(&"{e}") }
+    string::from("")
+}
+
+/// The Khronos CesiumMan, a walking figure of 19 joints, if it's downloaded: `GLTF_SAMPLES` is the folder, else `example/sponza/model/samples/`.
+fn cesium_man() -> Gltf? {
+    let named: string? = io::get_env("GLTF_SAMPLES")
+    let mut folder = string::from("example/sponza/model/samples/")
+    if named { folder = Share::share(&named) }
+    let path = folder + "CesiumMan.glb"
+    if !io::File::exists(Share::share(&path)) { return none }
+    let loaded = Gltf::load(path) else e => @fail("CesiumMan: {e}")
+    loaded
+}
+
+/// Where each vertex of `primitive` is moved to by `palette`: each of its four joints' matrices on it, by its weight.
+fn skinned(gltf: &Gltf, rig: &Rig, primitive: &Primitive, palette: &List<Mat4>) -> List<Vec3> {
+    let positions = gltf.positions(primitive) else e => @fail("positions: {e}")
+    let joints = gltf.joints(primitive) else e => @fail("joints: {e}")
+    let weights = gltf.weights(primitive) else e => @fail("weights: {e}")
+    let mut out: List<Vec3> = List::with_capacity(positions.len)
+    for i in 0..positions.len {
+        let p = positions.get(i) else continue
+        let j = joints.get(i) else continue
+        let w = weights.get(i) else continue
+        let held = rig.remap(*j)
+        let mut sum = vec4(0.0, 0.0, 0.0, 0.0)
+        for k in 0..4 {
+            let m = palette.get(held[k] as usize) else continue
+            let by = if k == 0 { w.x } else if k == 1 { w.y } else if k == 2 { w.z } else { w.w }
+            sum = sum + (*m * vec4(p.x, p.y, p.z, 1.0)) * by
+        }
+        out.push(sum.xyz)
+    }
+    out
+}
+
+/// The box round points: lowest and highest.
+fn box_of(points: &List<Vec3>) -> (Vec3, Vec3) {
+    let mut low = vec3(1.0e30, 1.0e30, 1.0e30)
+    let mut high = vec3(-1.0e30, -1.0e30, -1.0e30)
+    for i in 0..points.len {
+        let p = points.get(i) else continue
+        low = vec3(low.x.min(p.x), low.y.min(p.y), low.z.min(p.z))
+        high = vec3(high.x.max(p.x), high.y.max(p.y), high.z.max(p.z))
+    }
+    (low, high)
+}
+
+@test
+fn cesium_mans_skin_and_animation_are_read() {
+    let gltf = cesium_man() else return
+    assert(gltf.skins.len == 1 && gltf.animations.len == 1, "one skin, one animation")
+    let skin = gltf.skins.get(0) else @fail("no skin")
+    assert(skin.joints.len == 19 && skin.inverse_bind_matrices != none, "19 joints with inverse bind matrices")
+    let animation = gltf.animations.get(0) else @fail("no animation")
+    // A place, a turn and a size for each of the 19 joints.
+    assert(animation.channels.len == 57 && animation.samplers.len == 57, "57 channels")
+    // The mesh's node is the skin's.
+    let mut skinned_nodes = 0
+    for node in &gltf.nodes { if node.skin == 0 && node.mesh == 0 { skinned_nodes += 1 } }
+    assert(skinned_nodes == 1, "one node shows the mesh by the skin")
+}
+
+@test
+fn cesium_mans_vertices_have_four_joints_and_weights_that_add_up() {
+    let gltf = cesium_man() else return
+    let mesh = gltf.meshes.get(0) else @fail("no mesh")
+    let primitive = mesh.primitives.get(0) else @fail("no primitive")
+    let positions = gltf.positions(primitive) else e => @fail("{e}")
+    let joints = gltf.joints(primitive) else e => @fail("{e}")
+    let weights = gltf.weights(primitive) else e => @fail("{e}")
+    assert(positions.len > 0 && joints.len == positions.len && weights.len == positions.len, "{positions.len} vertices, {joints.len} joints, {weights.len} weights")
+    for i in 0..weights.len {
+        let w = weights.get(i) else continue
+        assert(close(w.x + w.y + w.z + w.w, 1.0), "vertex {i}'s weights add up to {w.x + w.y + w.z + w.w}")
+        let j = joints.get(i) else continue
+        for k in 0..4 { assert(j[k] < 19, "vertex {i}'s joint {j[k]}") }
+    }
+}
+
+@test
+fn cesium_mans_skeleton_has_each_parent_first_and_the_bind_pose_palette_is_the_meshs_place() {
+    let gltf = cesium_man() else return
+    let rig = gltf.rig(0) else e => @fail("{e}")
+    let s = &rig.skeleton
+    assert(s.is_valid() && s.count == 19, "a skeleton of 19")
+    assert(name_of(s, 0) == "Skeleton_torso_joint_1" && parent_of(s, 0) == -1, "the torso is the root: {name_of(s, 0)}")
+    // At the bind pose a joint moves a vertex, which is in the mesh's space, to where the mesh is in the world, which here is what the nodes above the skeleton make: its
+    // `origin`. Every joint's matrix is that: the nodes are in the pose the inverse bind matrices say, and the origin and the bind pose agree with them.
+    let palette = s.bind_pose().palette(s)
+    let probe = vec4(0.3, 0.9, -0.2, 1.0)
+    for i in 0..palette.len {
+        let m = palette.get(i) else continue
+        let moved = (*m * probe).xyz
+        let there = (s.origin as Mat4 * probe).xyz
+        assert((moved - there).length < 0.001, "joint {i} ({name_of(s, i)}) puts a point {(moved - there).length} from where the mesh is")
+    }
+}
+
+@test
+fn cesium_man_keeps_his_shape_through_the_walk_and_his_joints_stay_inside_him() {
+    let gltf = cesium_man() else return
+    let rig = gltf.rig(0) else e => @fail("{e}")
+    let clips = gltf.clips(&rig) else e => @fail("{e}")
+    let clip = clips.get(0) else @fail("no clip")
+    assert(clip.frames == 61 && clip.joints == 19 && close(clip.duration, 2.0), "{clip.frames} frames of {clip.joints} joints, {clip.duration} s")
+    let mesh = gltf.meshes.get(0) else @fail("no mesh")
+    let primitive = mesh.primitives.get(0) else @fail("no primitive")
+    let s = &rig.skeleton
+    let (bind_low, bind_high) = box_of(&skinned(&gltf, &rig, primitive, &s.bind_pose().palette(s)))
+    let height = bind_high.y - bind_low.y
+    assert(height > 1.4 && height < 2.2, "he is {height} metres tall")
+    let mut f = 0
+    while f < clip.frames {
+        let mut pose = s.bind_pose()
+        clip.sample(f as f32 / clip.fps, true, &mut pose)
+        let (low, high) = box_of(&skinned(&gltf, &rig, primitive, &pose.palette(s)))
+        // Stays about as tall, and nothing flies off.
+        assert(high.y - low.y > height * 0.7 && high.y - low.y < height * 1.3, "frame {f}: {high.y - low.y} tall")
+        assert((high - low).length < 4.0, "frame {f}: the mesh is {(high - low).length} across")
+        // Each joint is in the box round the mesh, give or take a little: the skeleton is inside the figure.
+        let places = pose.places(s)
+        for j in 0..places.len {
+            let p = places.get(j) else continue
+            let at = p.position
+            assert(at.x > low.x - 0.15 && at.x < high.x + 0.15 && at.y > low.y - 0.15 && at.y < high.y + 0.15 && at.z > low.z - 0.15 && at.z < high.z + 0.15, "frame {f}: joint {j} ({name_of(s, j)}) is at {at.x}, {at.y}, {at.z}, outside {low.x}..{high.x}, {low.y}..{high.y}, {low.z}..{high.z}")
+        }
+        f += 6
+    }
+}
+
+@test
+fn cesium_mans_walk_moves_his_legs() {
+    let gltf = cesium_man() else return
+    let rig = gltf.rig(0) else e => @fail("{e}")
+    let clips = gltf.clips(&rig) else e => @fail("{e}")
+    let clip = clips.get(0) else @fail("no clip")
+    let s = &rig.skeleton
+    let foot = s.index_of(&string::from("leg_joint_L_5")) else @fail("no left foot")
+    let mut low: f32 = 1.0e30
+    let mut high: f32 = -1.0e30
+    for f in 0..clip.frames {
+        let mut pose = s.bind_pose()
+        clip.sample(f as f32 / clip.fps, true, &mut pose)
+        let places = pose.places(s)
+        let p = places.get(foot) else continue
+        low = low.min(p.position.z)
+        high = high.max(p.position.z)
+    }
+    // A foot swings back and forth along the way he walks (in front of him, then behind): by a good part of a metre.
+    let swing = high - low
+    assert(swing > 0.3, "the left foot only moves {swing} metres through the walk")
 }

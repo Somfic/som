@@ -15,7 +15,7 @@
 //! What it brings, each as a module of its own that is used by that name (and as `tria::scene`):
 //!
 //! - the window and the GPU: `gpu` (the standard library's, its cameras, images and buffers) and `ray` (its ray tracing), `sdl` (the window, its input), `wgpu` (drawing, compute, textures), `cui` (the user interface);
-//! - the world as data: `model` (glTF and OBJ files), `image` (pictures), `scene` (a model made ready to draw, its sky, lights and fog);
+//! - the world as data: `model` (glTF and OBJ files), `image` (pictures), `anim` (skeletons, poses and clips: what moves a skinned model), `scene` (a model made ready to draw, its sky, lights and fog);
 //! - drawing: `realtime` (the real-time renderer, its stages in `renderer`), `reallife` (the path tracer, the reference it is compared with),
 //!   `gbuffer`, `pbr`, `post`, `tracing`, `pipeline`, `resolution` and `debug`: the parts `rndr` is made of;
 //! - physics: `physics` (the interface, `World`, and a fake backend for tests), `jolt` (Jolt Physics behind it).
@@ -33,6 +33,7 @@ pub use wgpu from "../wgpu"
 pub use cui
 pub use image from "../image"
 pub use model from "../model"
+pub use anim from "../anim"
 
 pub use rndr::scene
 pub use rndr::pbr
