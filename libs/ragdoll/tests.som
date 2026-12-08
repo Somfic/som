@@ -363,7 +363,7 @@ fn leg_places() -> List<Transform> {
 }
 
 @test
-fn a_ragdoll_has_a_capsule_along_each_bone_and_the_mass_shared_by_their_lengths() {
+fn a_ragdoll_has_a_capsule_along_each_bone_and_the_mass_all_of_it() {
     let skeleton = leg()
     let desc = body_of(&skeleton, &leg_places(), &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0))
     assert(desc.bones.len == 3, "a bone for each joint")
@@ -488,7 +488,7 @@ fn a_bone_that_holds_points_has_a_capsule_as_wide_and_long_as_they_are() {
     held.push(List::empty())
     held.push(ring_of_points(vec3(0.0, 0.9, 0.0), [0.05, -0.45], 0.1))
     held.push(List::empty())
-    let desc = body_fitted(&skeleton, &places, &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0), &held)
+    let desc = body_fitted(&skeleton, &places, &leg_joints(), &Build::man(30.0), vec3(0.0, 0.0, 1.0), &held)
     let thigh = desc.bones.get(1) else @fail("no thigh")
     match thigh.shape {
         physics::Shape::Capsule { radius, half_height } => {
@@ -511,7 +511,7 @@ fn a_bone_that_goes_beyond_its_joint_has_its_capsule_go_beyond_it_a_head_over_it
     held.push(List::empty())
     held.push(List::empty())
     held.push(ring_of_points(vec3(0.0, 0.5, 0.0), [0.0, -0.3], 0.1))
-    let desc = body_fitted(&skeleton, &places, &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0), &held)
+    let desc = body_fitted(&skeleton, &places, &leg_joints(), &Build::man(30.0), vec3(0.0, 0.0, 1.0), &held)
     let shin = desc.bones.get(2) else @fail("no shin")
     match shin.shape {
         physics::Shape::Capsule { radius, half_height } => assert(radius > 0.08 && half_height * 2.0 + radius * 2.0 > 0.27, "{radius} {half_height}"),
@@ -530,7 +530,7 @@ fn a_bone_with_too_few_points_has_the_shape_a_bone_usually_has_and_mass_goes_by_
     few.push(vec3(0.1, 0.5, 0.0))
     held.push(few)
     held.push(List::empty())
-    let fitted = body_fitted(&skeleton, &places, &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0), &held)
+    let fitted = body_fitted(&skeleton, &places, &leg_joints(), &Build::man(30.0), vec3(0.0, 0.0, 1.0), &held)
     let usual = body_of(&skeleton, &places, &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0))
     let a = fitted.bones.get(1) else @fail("no bone")
     let b = usual.bones.get(1) else @fail("no bone")
@@ -538,4 +538,41 @@ fn a_bone_with_too_few_points_has_the_shape_a_bone_usually_has_and_mass_goes_by_
     let mut sum: f32 = 0.0
     for bone in &fitted.bones { sum += bone.mass }
     assert(near(sum, 30.0), "the kilos still add up: {sum}")
+}
+
+@test
+fn the_weight_is_shared_out_by_what_each_part_of_the_body_weighs_and_adds_up_to_the_build() {
+    let skeleton = leg()
+    let desc = body_of(&skeleton, &leg_places(), &leg_joints(), 80.0, vec3(0.0, 0.0, 1.0))
+    let pelvis = desc.bones.get(0) else @fail("no pelvis")
+    let thigh = desc.bones.get(1) else @fail("no thigh")
+    let shin = desc.bones.get(2) else @fail("no shin")
+    // Only a trunk, a thigh and a shank are there: the weight is shared among them by 0.4684, 0.105 and 0.0475.
+    let present = 0.4684 + 0.105 + 0.0475
+    assert(near(thigh.mass, 80.0 * 0.105 / present), "a thigh weighs a tenth of the body: {thigh.mass}")
+    assert(near(shin.mass, 80.0 * 0.0475 / present), "a shank half a thigh: {shin.mass}")
+    assert(near(pelvis.mass + thigh.mass + shin.mass, 80.0), "the weight adds up")
+}
+
+@test
+fn a_woman_has_heavier_thighs_and_a_lighter_trunk_than_a_man_of_the_same_weight() {
+    let skeleton = leg()
+    let man = body_fitted(&skeleton, &leg_places(), &leg_joints(), &Build::man(70.0), vec3(0.0, 0.0, 1.0), &List::empty())
+    let woman = body_fitted(&skeleton, &leg_places(), &leg_joints(), &Build::woman(70.0), vec3(0.0, 0.0, 1.0), &List::empty())
+    let m = man.bones.get(1) else @fail("no thigh")
+    let w = woman.bones.get(1) else @fail("no thigh")
+    assert(w.mass > m.mass, "{w.mass} against {m.mass}")
+    let a = man.bones.get(0) else @fail("no pelvis")
+    let b = woman.bones.get(0) else @fail("no pelvis")
+    assert(b.mass < a.mass, "{b.mass} against {a.mass}")
+}
+
+@test
+fn the_parts_of_the_human_body_weigh_all_of_it_for_a_man_and_for_a_woman() {
+    for woman in [false, true] {
+        let all = Segment::Trunk.fraction(woman) + Segment::HeadAndNeck.fraction(woman)
+            + 2.0 * (Segment::Hand.fraction(woman) + Segment::Forearm.fraction(woman) + Segment::UpperArm.fraction(woman)
+                + Segment::Foot.fraction(woman) + Segment::Shank.fraction(woman) + Segment::Thigh.fraction(woman))
+        assert(near(all, 1.0), "{all}")
+    }
 }

@@ -38,9 +38,93 @@ fn hinge_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize, forward: Vec3)
     none
 }
 
-/// The bodies of a ragdoll for `skeleton`, which is standing in the pose `bind` (a transform in the model for each joint, `Pose::places`), `mass` kilograms of it in all, shared out by how long each bone is. The model faces `forward`
+/// Who a ragdoll is: how much they weigh, and whether the body is a woman's or a man's, which is how the weight is shared out among the parts of the body.
+pub struct Build {
+    pub kilos: f32,
+    pub woman: bool,
+}
+
+impl Build {
+    pub fn man(kilos: f32) -> Build = Build { kilos, woman: false };
+
+    pub fn woman(kilos: f32) -> Build = Build { kilos, woman: true };
+}
+
+/// A part of the body that has a weight of its own, which the weight of a person is shared out by.
+pub enum Segment {
+    Hand,
+    Forearm,
+    UpperArm,
+    Foot,
+    Shank,
+    Thigh,
+    /// The head and the neck.
+    HeadAndNeck,
+    /// The trunk without the head and neck: the pelvis, the abdomen and the chest.
+    Trunk,
+}
+
+impl Copy for Segment {}
+
+impl Segment {
+    /// How much of the body's weight one of this segment is, from 0 to 1 (a person has two of each of the limb's). The numbers are Plagenhoef, Evans and Abdelnour's
+    /// ("Anatomical data for analyzing human motion", Research Quarterly for Exercise and Sport, 1983, Table 4: living people, 35 men and 100 women, measured by how much water they displace),
+    /// which add up to 1 for each: the trunk's is their whole trunk's less the head and neck's.
+    pub fn fraction(self, woman: bool) -> f32 {
+        if woman {
+            match self {
+                Segment::Hand => 0.0050,
+                Segment::Forearm => 0.0157,
+                Segment::UpperArm => 0.0290,
+                Segment::Foot => 0.0133,
+                Segment::Shank => 0.0535,
+                Segment::Thigh => 0.1175,
+                Segment::HeadAndNeck => 0.0820,
+                Segment::Trunk => 0.4500,
+            }
+        } else {
+            match self {
+                Segment::Hand => 0.0065,
+                Segment::Forearm => 0.0187,
+                Segment::UpperArm => 0.0325,
+                Segment::Foot => 0.0143,
+                Segment::Shank => 0.0475,
+                Segment::Thigh => 0.1050,
+                Segment::HeadAndNeck => 0.0826,
+                Segment::Trunk => 0.4684,
+            }
+        }
+    }
+}
+
+/// Which part of the body bone `i` is, and a number for that part that its other bones (a foot and its toes share a weight) have too: the joint of the hip, the knee, the ankle, the shoulder, the elbow or the neck that it is or hangs from, going by `joints`' names,
+/// else the trunk. What hangs from an elbow is a hand. The number is twice the bone the part starts at, and one more for a hand; the trunk's is twice the number of bones.
+fn segment_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> (Segment, usize) {
+    let mut at = i as i32
+    let mut steps = 0
+    while at >= 0 && steps < skeleton.count {
+        let name = skeleton.names.get(at as usize) else break
+        let own = at as usize == i
+        if *name == joints.left_hip || *name == joints.right_hip { return (Segment::Thigh, at as usize * 2) }
+        if *name == joints.left_knee || *name == joints.right_knee { return (Segment::Shank, at as usize * 2) }
+        if *name == joints.left_ankle || *name == joints.right_ankle { return (Segment::Foot, at as usize * 2) }
+        if *name == joints.left_shoulder || *name == joints.right_shoulder { return (Segment::UpperArm, at as usize * 2) }
+        if *name == joints.left_elbow || *name == joints.right_elbow {
+            if own { return (Segment::Forearm, at as usize * 2) }
+            // The hand is what hangs from the elbow: all of it, one weight.
+            return (Segment::Hand, at as usize * 2 + 1)
+        }
+        if *name == joints.neck { return (Segment::HeadAndNeck, at as usize * 2) }
+        let parent = skeleton.parents.get(at as usize) else break
+        at = *parent
+        steps += 1
+    }
+    (Segment::Trunk, skeleton.count * 2)
+}
+
+/// The bodies of a ragdoll for `skeleton`, which is standing in the pose `bind` (a transform in the model for each joint, `Pose::places`), of the `build` (how much it weighs in all, shared out by how much each part of a body weighs and, within a part, by how big each bone is). The model faces `forward`
 /// (the way a knee folds away from and an elbow folds toward). Bones are capsules along the line from a joint to its first child; a joint with none, a hand or a toe, is a short one carried on in the way of the bone before it.
-pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joints, mass: f32, forward: Vec3, points: &List<List<Vec3>>) -> physics::RagdollDesc {
+pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joints, build: &Build, forward: Vec3, points: &List<List<Vec3>>) -> physics::RagdollDesc {
     let count = skeleton.count
     // Where each bone goes to: its first child's place, or on from its own by half the length of the bone it hangs from.
     let mut lengths: List<f32> = List::with_capacity(count)
@@ -74,7 +158,6 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
     }
     // How big each bone's capsule is, to share the weight out by.
     let mut volumes: List<f32> = List::with_capacity(count)
-    let mut volume: f32 = 0.0
     for i in 0..count {
         let place = bind.get(i) else break
         let length = lengths.get(i) else break
@@ -84,7 +167,39 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
         let fit = capsule_over(points.get(i), place.position, direction, *length)
         let v = capsule_volume(fit.radius, fit.half)
         volumes.push(v)
-        volume += v
+    }
+    // How heavy each bone is: what the segment of the body it is part of weighs, by the build, shared among the bones of the segment by how big they are.
+    let mut kinds: List<Segment> = List::with_capacity(count)
+    let mut anchors: List<usize> = List::with_capacity(count)
+    for i in 0..count {
+        let found = segment_of(skeleton, joints, i)
+        kinds.push(found[0])
+        anchors.push(found[1])
+    }
+    let mut masses: List<f32> = List::with_capacity(count)
+    let mut present: f32 = 0.0
+    for i in 0..count {
+        let anchor = anchors.get(i) else break
+        let kind = kinds.get(i) else break
+        // Each part is counted once, at its first bone.
+        let mut first = true
+        for j in 0..i {
+            let before = anchors.get(j) else break
+            if *before == *anchor { first = false }
+        }
+        if first { present += kind.fraction(build.woman) }
+    }
+    for i in 0..count {
+        let anchor = anchors.get(i) else break
+        let kind = kinds.get(i) else break
+        let share = volumes.get(i) else break
+        let mut together: f32 = 0.0
+        for j in 0..count {
+            let other = anchors.get(j) else break
+            let size = volumes.get(j) else break
+            if *other == *anchor { together += *size }
+        }
+        masses.push(build.kilos * kind.fraction(build.woman) / present.max(0.000001) * *share / together.max(0.000001))
     }
     let mut bones: List<physics::BoneDesc> = List::with_capacity(count)
     for i in 0..count {
@@ -96,7 +211,7 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
         // The capsule runs from the joint to the end: in the bone's own space, along that line, its middle halfway.
         let across = (*end - place.position)
         let direction = if across.length > 0.00001 { across.normalized } else { vec3(0.0, 1.0, 0.0) }
-        let share = volumes.get(i) else break
+        let mass = masses.get(i) else break
         let local = place.rotation.inverse.rotate(direction)
         // Where it is, along the bone and round it: fitted to the points it holds, or the shape a bone usually has.
         let fit = capsule_over(points.get(i), place.position, direction, *length)
@@ -122,7 +237,7 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
             parent: above,
             shape: physics::Shape::Capsule { radius, half_height: half },
             offset,
-            mass: mass * *share / volume.max(0.000001),
+            mass: *mass,
             joint,
         })
     }
@@ -166,4 +281,4 @@ fn capsule_over(held: &List<Vec3>?, joint: Vec3, axis: Vec3, length: f32) -> Fit
 fn capsule_volume(radius: f32, half: f32) -> f32 = 3.1415927 * radius * radius * (2.0 * half + 1.3333334 * radius);
 
 /// `body_fitted` for a skeleton whose bones' points aren't known: each bone the shape a bone usually has.
-pub fn body_of(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joints, mass: f32, forward: Vec3) -> physics::RagdollDesc = body_fitted(skeleton, bind, joints, mass, forward, &List::empty());
+pub fn body_of(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joints, mass: f32, forward: Vec3) -> physics::RagdollDesc = body_fitted(skeleton, bind, joints, &Build::man(mass), forward, &List::empty());
