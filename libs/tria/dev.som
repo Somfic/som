@@ -188,6 +188,7 @@ mod fn shadow_place(n: i32) -> i32 = reflection_place(n)
 mod fn shadow_number(place: i32) -> i32 = reflection_number(place)
 pub fn volumetrics_of(n: i32, grid: realtime::Quality) -> realtime::Volumetrics = if n == 1 { realtime::Volumetrics::Fog } else if n == 2 { realtime::Volumetrics::Froxel(grid) } else { realtime::Volumetrics::Off }
 pub fn direct_lighting_of(n: i32) -> realtime::DirectLighting = if n == 1 { realtime::DirectLighting::Forward } else { realtime::DirectLighting::Deferred }
+pub fn diffuse_of(n: i32) -> pbr::Diffuse = if n == 1 { pbr::Diffuse::Burley } else { pbr::Diffuse::Lambert }
 pub fn prepass_of(n: i32) -> realtime::Prepass = if n == 0 { realtime::Prepass::Off } else { realtime::Prepass::On }
 pub fn anti_aliasing_of(n: i32) -> realtime::AntiAliasing = if n == 1 { realtime::AntiAliasing::Off } else if n == 2 { realtime::AntiAliasing::Fxaa } else { realtime::AntiAliasing::Temporal }
 /// A list that has what is numbered 2 second, before Off (1): FXAA after Temporal, ray traced glass after screen space.
@@ -307,6 +308,8 @@ fn direct_lighting_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame)
     let mut s = rt.settings
     let direct_names: [cstr; 2] = ["Deferred", "Forward"]
     s.direct_lighting = direct_lighting_of(choose(ctx, "Direct lighting", &direct_names, s.direct_lighting as i32))
+    let diffuse_names: [cstr; 2] = ["Lambert", "Burley"]
+    s.diffuse = diffuse_of(choose(ctx, "Diffuse", &diffuse_names, s.diffuse as i32))
     rt.settings = s
 }
 

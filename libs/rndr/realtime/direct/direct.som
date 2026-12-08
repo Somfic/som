@@ -38,6 +38,8 @@ pub struct Lighting {
     pub lift: f32,
     /// Whether the sun's shadow is in `sun_seen` (found by a pass of its own, `shadows::SunSoft`) for the deferred kernel to read, not looked up by each pixel.
     pub sun_filtered: bool,
+    /// Whether a matte surface sends the lights' light back as Burley's does, not Lambert's (`GraphicsSettings::diffuse`).
+    pub burley: bool,
 }
 
 impl Copy for Lighting {}
@@ -95,7 +97,7 @@ struct Lit {
 }
 
 /// The surface `g`, which isn't the sky, as `eye` sees it, with the way it faces turned to the eye if it's seen from behind.
-fn lit_seen_by(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>) -> Lit {
+fn lit_seen_by(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, burley: bool) -> Lit {
     let away = g.position - eye
     let mut normal = g.normal().normalized
     let mut shading = g.shading_normal()
@@ -103,7 +105,7 @@ fn lit_seen_by(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Ma
         normal = -normal
         shading = -shading
     }
-    let mut brdf = pbr::Brdf::new(g.params(materials.clamped((g.part - 1) as usize).params))
+    let mut brdf = pbr::Brdf::new(g.params(materials.clamped((g.part - 1) as usize).params)).with_diffuse(if burley { pbr::Diffuse::Burley } else { pbr::Diffuse::Lambert })
     if g.anisotropy_amount() > 0.0 { brdf = brdf.with_tangent(g.anisotropy_direction()) }
     Lit { normal, shading, to_eye: -away.normalized, brdf }
 }
@@ -124,7 +126,7 @@ mod fn toward_light(caster: realtime::Caster, point: Vec3) -> (Vec3, f32) {
 /// `turn` is for the sun's soft shadow (`unshadowed_turned`): negative where there is no pixel to go by. `seen` is how much of the sun reaches the surface where a pass found it
 /// already (`lighting.sun_filtered`), negative where it is looked up here.
 pub fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting, turn: f32, seen: f32) -> Color<Linear> {
-    let s = lit_seen_by(g, eye, materials)
+    let s = lit_seen_by(g, eye, materials, lighting.burley)
     let mut light = g.glow()
     for i in 0..lighting.count {
         let caster = lights.clamped(i as usize)
@@ -154,7 +156,7 @@ fn lamp_by_ray(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, la
 /// `lit_by_lights`, with each shadow a ray: to each lamp that has a shadow from the surface, and the sun's, which the shadow stage's rays found (`sun_seen`). For a
 /// kernel that can trace, so a deferred one.
 mod fn lit_by_rays(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting, scene: &ray::Traced, sun_seen: f32, p: Vec2i, frame: u32) -> Color<Linear> {
-    let s = lit_seen_by(g, eye, materials)
+    let s = lit_seen_by(g, eye, materials, lighting.burley)
     let mut rng = Random::new(p.x as u32, p.y as u32, frame + 9001)
     let away = (g.position - eye).length
     let origin = g.position + s.normal * (lighting.lift + 0.0005 * away)
@@ -206,6 +208,7 @@ pub fn lighting_of(frame: &realtime::Frame) -> Lighting {
         map_step: if frame.settings.shadows.is_cascaded() { 1.0 / frame.shadows.cascade_map.width as f32 } else { 1.0 / frame.shadows.map.width as f32 },
         lift: (model.focus_high - model.focus_low).length * 0.00001,
         sun_filtered: frame.shadows.sun_filtered,
+        burley: frame.settings.diffuse == pbr::Diffuse::Burley,
     }
 }
 

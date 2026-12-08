@@ -659,6 +659,8 @@ fn main() {
     if volumetrics >= 0 { settings.volumetrics = volumetrics_of(volumetrics, if volume_quality >= 0 { quality_of(volume_quality) } else { realtime::Quality::Medium }) }
     let direct = env_number("SOM_DIRECT")
     if direct >= 0 { settings.direct_lighting = direct_lighting_of(direct) }
+    let diffuse = env_number("SOM_DIFFUSE")
+    if diffuse >= 0 { settings.diffuse = diffuse_of(diffuse) }
     let prepass = env_number("SOM_PREPASS")
     if prepass >= 0 { settings.prepass = prepass_of(prepass) }
     let aa = env_number("SOM_AA")

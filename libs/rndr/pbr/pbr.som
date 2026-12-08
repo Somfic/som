@@ -163,6 +163,13 @@ impl Lit {
     pub fn total(&self) -> Color<ColorSpace::Linear> = .matte + .shine;
 }
 
+/// How a matte surface sends light back: the same everywhere (`Lambert`), or, as Disney's does, a little more towards the way the light came
+/// from the rougher the surface is, and less at a glance (`Burley`, "Physically Based Shading at Disney").
+@Eq
+pub enum Diffuse { Lambert = 0, Burley = 1 }
+
+impl Copy for Diffuse {}
+
 /// What a surface does to light.
 pub struct Brdf {
     /// What the matte part keeps of each colour.
@@ -193,6 +200,8 @@ pub struct Brdf {
     pub through_tint: Color<ColorSpace::Linear>,
     pub scatter_strength: f32,
     pub scatter_anisotropy: f32,
+    /// How the matte part sends light back, which `lit_by` goes by: Lambert's unless `with_diffuse` says otherwise.
+    pub diffuse: Diffuse,
 }
 
 impl Copy for Bounce {}
@@ -235,7 +244,26 @@ impl Brdf {
             film: p.film.clamp(0.0, 1.0),
             film_ior: p.film_ior.max(1.0),
             film_thickness: (p.film_thickness_least + (p.film_thickness_most - p.film_thickness_least) * p.film_thickness_at.clamp(0.0, 1.0)).max(0.0),
+            diffuse: Diffuse::Lambert,
         }
+    }
+
+    /// The same surface with its matte part sending light back as `diffuse` says.
+    pub fn with_diffuse(&self, diffuse: Diffuse) -> Brdf {
+        let mut brdf = *self
+        brdf.diffuse = diffuse
+        brdf
+    }
+
+    /// What the matte part's cosine is multiplied by for light from `l` seen from `v`, `l_dot_h` the light's cosine to the half vector: 1 for Lambert's,
+    /// and for Burley's the retro-reflection that grows with the roughness (`fd90`), falling off at a glance of either the light or the eye.
+    fn diffuse_share(&self, cos_l: f32, cos_v: f32, l_dot_h: f32) -> f32 {
+        if .diffuse == Diffuse::Lambert { return 1.0 }
+        let roughness = .alpha.sqrt()
+        let fd90 = 0.5 + 2.0 * roughness * l_dot_h * l_dot_h
+        let light = 1.0 + (fd90 - 1.0) * (1.0 - cos_l).clamp(0.0, 1.0).pow(5.0)
+        let eye = 1.0 + (fd90 - 1.0) * (1.0 - cos_v).clamp(0.0, 1.0).pow(5.0)
+        light * eye
     }
 
     /// The same surface with the way its highlight stretches along given: `tangent`, which need not
@@ -307,7 +335,7 @@ impl Brdf {
         let under = .covered(cos_v) * .unsheened(cos_v, cos_l)
         let spread = if .stretched() { .stretched_lobe(n, v, l, h, cos_l, cos_v, nh) } else { lobe(nh, cos_l, cos_v, .alpha) }
         let base = (f * .multiscattered(cos_v)) * (spread * under)
-        let matte = (.matte * (linear(1.0, 1.0, 1.0) - f)) * (cos_l * under)
+        let matte = (.matte * (linear(1.0, 1.0, 1.0) - f)) * (cos_l * under * .diffuse_share(cos_l, cos_v, l.dot(h).max(0.0)))
         let mut shine = base
         if .coat > 0.0 {
             shine += linear(1.0, 1.0, 1.0) * (.coat * coat_fresnel(v.dot(h).max(0.0)) * lobe(nh, cos_l, cos_v, .coat_alpha))

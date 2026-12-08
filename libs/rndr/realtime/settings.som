@@ -130,6 +130,8 @@ pub struct GraphicsSettings {
     pub shadows: Shadows,
     pub volumetrics: Volumetrics,
     pub direct_lighting: DirectLighting,
+    /// How the lights' own light is sent back by a matte surface: Lambert's, or Burley's (`pbr::Diffuse`). The light from everywhere else stays Lambert's.
+    pub diffuse: pbr::Diffuse,
     pub anti_aliasing: AntiAliasing,
     pub render_scale: resolution::RenderScale,
     pub prepass: Prepass,
@@ -166,6 +168,7 @@ impl GraphicsSettings {
         shadows: Shadows::Cascaded(Cascades { quality: Quality::High, softness: 1.0, denoise: false }),
         volumetrics: Volumetrics::Froxel(Quality::Medium),
         direct_lighting: DirectLighting::Deferred,
+        diffuse: pbr::Diffuse::Lambert,
         anti_aliasing: AntiAliasing::Temporal,
         render_scale: resolution::RenderScale::Full,
         prepass: Prepass::On,
