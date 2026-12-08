@@ -156,6 +156,10 @@ pub struct RagdollDesc {
 /// where they and the level are, and holds ragdolls, which a program makes from a skeleton and
 /// then drives to a pose.
 pub trait World {
+    /// Which way the world pulls everything, and how hard, in metres a second each second: `(0, -9.81, 0)` by default, nothing in zero gravity.
+    /// A body a backend has put to sleep stays asleep when this changes: set it before there is anything, or while what it is for is moving.
+    pub fn set_gravity(&mut self, gravity: Vec3);
+
     /// The world `dt` seconds on, which is more than 0. A backend may take it in smaller steps; the program keeps `dt`
     /// the same from frame to frame.
     pub fn step(&mut self, dt: f32);

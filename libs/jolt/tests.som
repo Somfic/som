@@ -252,3 +252,12 @@ fn a_world_on_worker_threads_steps_too() {
     for _ in 0..120 { world.step(1.0 / 60.0) }
     assert(near(world.transform_of(id).position.y, 0.5), "rests at {world.transform_of(id).position.y}")
 }
+
+@test
+fn nothing_falls_in_zero_gravity() {
+    let mut world = floor_world()
+    world.set_gravity(vec3(0.0, 0.0, 0.0))
+    let id = world.add_dynamic(physics::Shape::Sphere(0.5), Transform::at(vec3(0.0, 5.0, 0.0)))
+    for _ in 0..60 { world.step(1.0 / 60.0) }
+    assert(near(world.transform_of(id).position.y, 5.0), "it stayed: {world.transform_of(id).position.y}")
+}

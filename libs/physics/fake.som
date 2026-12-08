@@ -23,15 +23,21 @@ pub struct FakeWorld {
     pub steps: u32,
     /// How many seconds `step` has been given in all.
     pub time: f32,
+    /// What `set_gravity` was last given: nothing falls here, so it's only to be read back.
+    pub gravity: Vec3,
     ragdolls: List<List<Bone>>,
 }
 
 impl FakeWorld {
     /// A world with its floor `height` up and nothing else.
-    pub fn flat(height: f32) -> FakeWorld = FakeWorld { floor: height, steps: 0, time: 0.0, ragdolls: List::empty() };
+    pub fn flat(height: f32) -> FakeWorld = FakeWorld { floor: height, steps: 0, time: 0.0, gravity: vec3(0.0, -9.81, 0.0), ragdolls: List::empty() };
 }
 
 impl World for FakeWorld {
+    fn set_gravity(&mut self, gravity: Vec3) {
+        self.gravity = gravity
+    }
+
     fn step(&mut self, dt: f32) {
         self.steps += 1
         self.time += dt

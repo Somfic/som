@@ -218,3 +218,11 @@ fn ragdolls_are_told_apart_by_their_id() {
     assert(near(height_of(&world, a, 0), 1.0), "first {height_of(&world, a, 0)}")
     assert(near(height_of(&world, b, 0), 3.0), "second {height_of(&world, b, 0)}")
 }
+
+@test
+fn the_fake_world_keeps_the_gravity_it_is_given() {
+    let mut world = FakeWorld::flat(0.0)
+    assert(near(world.gravity.y, -9.81), "down to start with")
+    world.set_gravity(vec3(0.0, 0.0, 0.0))
+    assert(world.gravity.length < 0.0001, "none in zero gravity")
+}
