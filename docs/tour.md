@@ -260,6 +260,8 @@ println("{thin.area()}")
 
 A struct moves and doesn't compare until it says so: an attribute above it, `@Eq`, gives it the impls written for every type marked with that attribute, here `Eq` from its fields, if each of them has it. Anyone can declare an attribute, `attribute Count`, and write its impls in an `@for T in @attribute(Count) { impl Count for T where T: @fields Count { … } }` that goes through the fields.
 
+A field or a type can also be annotated, with something to say rather than a mark to make: `@Range(0..10)` above a field, `@Label("A person")` above a struct. The language does nothing with it. A `@for` that goes through the fields reads it, `@annotation(f, Range)`, which is `Range::of(0..10)` where the field has one and `none` where it doesn't (`let r: Range? = @annotation(f, Range)`), so a derive can show a number as a slider by its range and a type by its label. `Range` is a type of the program's own with an `of` that takes what's in the parentheses. For the type's own, `@for t in @itself(T) { … @annotation(t, Label) … }` is one copy of its body for `T`, and works for a type with no fields.
+
 ```som
 @Copy @Eq @Hash
 struct Point { x: i32, y: i32 }

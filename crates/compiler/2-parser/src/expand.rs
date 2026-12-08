@@ -7,7 +7,7 @@
 
 use som_ast::{
     Arm, Ast, Expr, Id, Ident, Path, PerType, Reflected, ReflectedInto, Stmt, Struct, TypeExpr,
-    Variant, VariantKind,
+    Variant, VariantKind, Walk, Annotation,
 };
 use som_base::message::code;
 use som_base::{Source, Span, UnitId, msg};
@@ -226,7 +226,7 @@ impl Parser<'_> {
 
     /// `@for (i, v) in Kind { … }`: what each copy calls the element, the type, and the
     /// body, kept to be written out once `Kind` is known.
-    pub(crate) fn parse_reflected_for(&mut self) -> Option<(Vec<Ident>, Path, bool, Span)> {
+    pub(crate) fn parse_reflected_for(&mut self) -> Option<(Vec<Ident>, Path, Walk, Span)> {
         self.advance();
         let mut names = Vec::new();
         if self.eat(TokenKind::OpenParen) {
@@ -242,8 +242,14 @@ impl Parser<'_> {
         }
         self.expect(TokenKind::In, "`in` and what to loop over")?;
         // `@leaves(T)`: its fields, and those of its fields that are the program's structs.
-        let leaves = self.at_builtin(Builtin::Leaves);
-        if leaves {
+        // `@itself(T)`: the type alone, one copy.
+        let walk = match (self.at_builtin(Builtin::Leaves), self.at_builtin(Builtin::Itself)) {
+            (true, _) => Walk::Leaves,
+            (_, true) => Walk::Itself,
+            _ => Walk::Fields,
+        };
+        let wrapped = walk != Walk::Fields;
+        if wrapped {
             self.advance();
             self.expect(TokenKind::OpenParen, "`(` and a type")?;
         }
@@ -255,7 +261,7 @@ impl Parser<'_> {
             return None;
         }
         let of = self.parse_path("a type")?;
-        if leaves {
+        if wrapped {
             self.expect(TokenKind::CloseParen, "`)` after the type")?;
         }
         let open = self.current_span();
@@ -280,7 +286,7 @@ impl Parser<'_> {
             self.advance();
         }
         let body = Span::from_range(body_start..body_end, open.source.clone());
-        Some((names, of, leaves, body))
+        Some((names, of, walk, body))
     }
 
     /// `0..4`, of literals: each number, as a token.
@@ -789,6 +795,37 @@ fn name_of(body: &[Token], at: usize, element: &Ident) -> Option<usize> {
     fits.then_some(close)
 }
 
+/// What element `name` of struct `s` is annotated with: the type's own going through `@itself`, a field's otherwise.
+fn annotations_of<'a>(ast: &'a Ast, r: &Reflected, s: Id<Struct>, name: &str) -> &'a [Annotation] {
+    let st = &ast.structs[s];
+    match r.walk {
+        Walk::Itself => &st.annotations,
+        Walk::Fields => (st.fields.iter().find(|f| *f.name.name == *name)).map_or(&[][..], |f| &f.annotations[..]),
+        Walk::Leaves => &[],
+    }
+}
+
+/// Whether `@annotation(element, Name)` starts at `body[at]`: where its `)` is, and the name, if it does.
+fn annotation_of(body: &[Token], at: usize, element: &Ident) -> Option<(usize, String)> {
+    let builtin = &body[at];
+    if builtin.kind != TokenKind::Builtin || *builtin.text != *Builtin::Annotation.name() {
+        return None;
+    }
+    let mut next = (at + 1..body.len()).filter(|&k| !body[k].kind.is_trivia());
+    let open = next.next()?;
+    let of = next.next()?;
+    let comma = next.next()?;
+    let name = next.next()?;
+    let close = next.next()?;
+    let fits = body[open].kind == TokenKind::OpenParen
+        && body[of].kind == TokenKind::Ident
+        && *body[of].text == *element.name
+        && body[comma].kind == TokenKind::Comma
+        && body[name].kind == TokenKind::Ident
+        && body[close].kind == TokenKind::CloseParen;
+    fits.then(|| (close, body[name].text.to_string()))
+}
+
 /// Text token `quoted` as it is in a copy: `{@name(f)}` in it is the element's name, and
 /// `f` in its other `{…}` values the element. `None` if that changes nothing. It gets a
 /// source of its own, since a value in text is read from where the text is.
@@ -1162,13 +1199,18 @@ fn write_copies(
     body: &[Token],
     s: Id<Struct>,
 ) -> Result<Vec<Token>, ParseError> {
-    let (elements, names) = match r.leaves && !ast.structs[s].is_enum() {
-        true => {
+    let (elements, names) = match r.walk {
+        Walk::Leaves if !ast.structs[s].is_enum() => {
             let mut paths = Vec::new();
             leaves(ast, s, "", &mut paths, 0);
             (paths.clone(), paths)
         }
-        false => (
+        // The type alone: one copy, called by its name.
+        Walk::Itself => {
+            let name = ast.structs[s].name.name.to_string();
+            (vec![name.clone()], vec![name])
+        }
+        _ => (
             element_texts(&ast.structs[s]),
             element_names(&ast.structs[s]),
         ),
@@ -1184,7 +1226,7 @@ fn write_copies(
         false => (elements, names),
     };
     // In a `@pub_fields` implementation: only the fields seen from it.
-    let (elements, names) = match r.seen_only && !ast.structs[s].is_enum() && !one_shape {
+    let (elements, names) = match r.seen_only && !ast.structs[s].is_enum() && !one_shape && r.walk != Walk::Itself {
         true => {
             let seen: Vec<bool> = (0..ast.structs[s].fields.len())
                 .map(|i| field_seen(ast, r, s, i))
@@ -1255,6 +1297,17 @@ fn write_copies(
                     span: token.span.clone(),
                     layout: token.layout.clone(),
                 });
+                at = close + 1;
+                continue;
+            }
+            // `@annotation(f, Range)`: what the field (or, over `@itself(T)`, the type) is annotated with, as the annotation's `of`, or `none`.
+            if let Some((close, wanted)) = annotation_of(&body, at - 1, element) {
+                let found = annotations_of(ast, r, s, &names[i]).iter().find(|a| *a.name.name == *wanted);
+                let text = match found {
+                    Some(a) => format!("{wanted}::of({})", a.args.as_ref().map_or("", |args| &args.text)),
+                    None => "none".to_string(),
+                };
+                written.extend(retokened(&text, &token.span));
                 at = close + 1;
                 continue;
             }

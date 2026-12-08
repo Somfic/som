@@ -465,7 +465,7 @@ impl Parser<'_> {
                 module: self.module,
                 names,
                 of,
-                leaves,
+                walk: leaves,
                 seen_only,
                 body,
                 into: som_ast::ReflectedInto::Stmts { stmt },

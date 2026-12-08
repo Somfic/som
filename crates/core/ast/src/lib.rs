@@ -146,14 +146,25 @@ pub struct PerType {
 
 /// `@for (i, v) in Kind { v => i, }` over an enum's variants, or `@for f in Point { … }` over
 /// a struct's fields.
+/// What an `@for` over a type goes through.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Walk {
+    /// `@for f in T`: its fields, or an enum's variants.
+    Fields,
+    /// `@for f in @leaves(T)`: into the fields of the program's own structs too.
+    Leaves,
+    /// `@for t in @itself(T)`: one copy, for the type itself.
+    Itself,
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Reflected {
     pub module: ModuleId,
     /// `v`, or `(i, v)`.
     pub names: Vec<Ident>,
     pub of: Path,
-    /// `@for f in @leaves(T)`: into the fields of the program's own structs too.
-    pub leaves: bool,
+    /// What it goes through: the fields, with `@leaves(T)` those of the program's own structs too, or with `@itself(T)` the type alone.
+    pub walk: Walk,
     /// In an implementation for every `T` whose fields are bound with `@pub_fields`: only
     /// the fields seen from here.
     pub seen_only: bool,

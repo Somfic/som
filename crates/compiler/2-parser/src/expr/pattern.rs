@@ -61,7 +61,7 @@ impl Parser<'_> {
                 module: self.module,
                 names,
                 of,
-                leaves,
+                walk: leaves,
                 seen_only,
                 body,
                 into: ReflectedInto::Arms { expr: id, at },

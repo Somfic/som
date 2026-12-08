@@ -17,6 +17,8 @@ named_enum! {
         Compute = "@compute",
         Name = "@name",
         Leaves = "@leaves",
+        Itself = "@itself",
+        Annotation = "@annotation",
         Fields = "@fields",
         PubFields = "@pub_fields",
         Attribute = "@attribute",
@@ -84,6 +86,15 @@ impl Builtin {
                 "In `@for f in @leaves(T) { … }`: `T`'s fields, going into those that are structs \
                  of the program's own (not the standard library's), so `f` is `camera.pos` and \
                  `@name(f)` is `\"camera.pos\"`. What a shader's uniforms are set from."
+            }
+            Builtin::Itself => {
+                "In `@for t in @itself(T) { … }`: one copy of the body, for `T` itself, so `@annotation(t, Icon)` reads what the type is annotated with even if it has no fields to @for over. \
+                 `@name(t)` is the type's name."
+            }
+            Builtin::Annotation => {
+                "In `@for f in T { … }`: what field `f` is annotated with, `@Range(0..10)` above it, as `Range::of(0..10)`, or `none` if it isn't: \
+                 `let r: Range? = @annotation(f, Range)`. In `@for t in @itself(T)`, what the type `T` is annotated with. Read by the program that wants the annotation: \
+                 `Range` is its own type with an `of`, taking what's in the parentheses."
             }
             Builtin::Fields => {
                 "In `@for T in @attribute(Eq) { impl Eq for T where T: @fields Eq { … } }`: \
