@@ -17,6 +17,9 @@ pub trait Visitor {
     pub fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look)
     pub fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look)
     pub fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look)
+    /// A colour, which a user interface shows as a swatch to pick one with: opaque, or with an alpha, how opaque it is.
+    pub fn color(&mut self, name: string, value: &mut Color, look: &Look)
+    pub fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look)
     /// A turn, which a user interface shows as angles and not as the quaternion's four numbers.
     pub fn rotation(&mut self, name: string, value: &mut Quat, look: &Look)
 }
@@ -110,6 +113,14 @@ impl Field for Vector<3, f32> {
 
 impl Field for Vector<4, f32> {
     fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) { v.vec4(name, self, look) }
+}
+
+impl Field for Color {
+    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) { v.color(name, self, look) }
+}
+
+impl Field for Color<Translucent> {
+    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) { v.color_alpha(name, self, look) }
 }
 
 impl Field for Quat {

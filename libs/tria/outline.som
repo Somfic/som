@@ -154,6 +154,28 @@ impl ecs::Visitor for Rows {
         }
     }
 
+    fn color(&mut self, name: string, value: &mut Color, look: &ecs::Look) {
+        if !self.start_row(look) { return }
+        let opts = prop_opts(look)
+        let c = *value as Vec3
+        let mut picked = CuiColor { r: byte_of(c.x), g: byte_of(c.y), b: byte_of(c.z), a: 255 }
+        if cui_prop_color_ex(self.ctx, self.path_label(name, look).c_str, &mut picked, &opts) {
+            let made = vec3(picked.r as f32 / 255.0, picked.g as f32 / 255.0, picked.b as f32 / 255.0)
+            *value = made as Color
+        }
+    }
+
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &ecs::Look) {
+        if !self.start_row(look) { return }
+        let opts = prop_opts(look)
+        let c = *value as Vec4
+        let mut picked = CuiColor { r: byte_of(c.x), g: byte_of(c.y), b: byte_of(c.z), a: byte_of(c.w) }
+        if cui_prop_color_ex(self.ctx, self.path_label(name, look).c_str, &mut picked, &opts) {
+            let made = vec4(picked.r as f32 / 255.0, picked.g as f32 / 255.0, picked.b as f32 / 255.0, picked.a as f32 / 255.0)
+            *value = made as Color<Translucent>
+        }
+    }
+
     fn rotation(&mut self, name: string, value: &mut Quat, look: &ecs::Look) {
         if !self.start_row(look) { return }
         let mut degrees = euler(*value)
@@ -192,6 +214,9 @@ impl Rows {
         cui_prop_text_ex(self.ctx, self.path_label(name, look).c_str, &mut buffer[0], 256, &opts)
     }
 }
+
+/// A number from 0 to 1 as a byte of a colour: 255 for all of it.
+fn byte_of(v: f32) -> u8 = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
 
 /// A component type's name as its card says it: without the module, `Transform` for `std::data::Transform`.
 fn short_type(full: string) -> string {

@@ -37,6 +37,8 @@ impl Visitor for Notes {
     fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) { self.lines.push("{name} = {value.x}, {value.y}") }
     fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) { self.lines.push("{name} = {value.x}, {value.y}, {value.z}") }
     fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) { self.lines.push("{name} = {value.x}, {value.y}, {value.z}, {value.w}") }
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) { let v = *value as Vec3; self.lines.push("{name} = {v.x}, {v.y}, {v.z}") }
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { let v = *value as Vec4; self.lines.push("{name} = {v.x}, {v.y}, {v.z}, {v.w}") }
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.lines.push("{name} turns") }
 }
 
@@ -54,6 +56,8 @@ impl Visitor for Changer {
     fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) {}
     fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) {}
     fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
 }
 
@@ -313,6 +317,8 @@ impl Visitor for Looks {
     fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) { self.note(name, look) }
     fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) { self.note(name, look) }
     fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) { self.note(name, look) }
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) { self.note(name, look) }
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { self.note(name, look) }
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.note(name, look) }
 }
 
@@ -433,6 +439,8 @@ impl Visitor for Icons {
     fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) {}
     fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) {}
     fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
 }
 
@@ -459,6 +467,8 @@ impl Visitor for Titles {
     fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) { self.note(name, look) }
     fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) { self.note(name, look) }
     fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) { self.note(name, look) }
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) { self.note(name, look) }
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { self.note(name, look) }
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.note(name, look) }
 }
 
@@ -494,4 +504,22 @@ fn a_name_is_made_readable_by_a_capital_and_spaces() {
     assert(humanize(string::from("x")) == "X", "one letter")
     assert(humanize(string::from("hp")) == "Hp", "one word")
     assert(humanize(string::from("")) == "", "none")
+}
+
+@Inspect
+struct Paint {
+    wall: Color,
+    glass: Color<Translucent>,
+}
+
+@test
+fn a_field_of_the_type_color_is_shown_as_one_with_no_annotation() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Paint { wall: rgb(1.0, 0.5, 0.0), glass: rgba(0.0, 0.25, 1.0, 0.5) })
+    let mut notes: any Visitor = Notes { lines: List::empty(), depth: 0 }
+    world.inspect(e, &mut notes)
+    let lines = lines_of(&notes)
+    assert(has_line(&lines, string::from("wall = 1, 0.5, 0")), "an opaque colour has three amounts")
+    assert(has_line(&lines, string::from("glass = 0, 0.25, 1, 0.5")), "a translucent one has an alpha too")
 }
