@@ -1,0 +1,9 @@
+// expect: error
+
+/// An enum with numbers of its own, `Low = 3`, is the number written, which is no place: a number isn't made one by `as`, but asked with a `match`.
+enum Grade { Low = 3, Medium = 7, High }
+
+fn main() -> i32 {
+    let g = 7 as Grade;
+    g as i32
+}

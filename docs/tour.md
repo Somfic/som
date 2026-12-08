@@ -264,6 +264,8 @@ A field or a type can also be annotated, with something to say rather than a mar
 
 A `@for (k, v) in T` among a `match`'s arms goes through an enum's variants, `k` the variant's place and `v` the variant, and it can *make* one as well as match one: `match i { @for (k, v) in T { k => v, } _ => none }` is the `i`th variant of any enum `T` it's written for, in whichever module the enum is in. After the `=>` the `v` is the variant itself, by what it is and not by what it's called where it's written (which, in another module than the enum's, is nothing); before it, it's the pattern as always. A variant that holds values is the function that makes it.
 
+A number is the variant at that place of an enum whose variants hold nothing and have no numbers of their own: `2 as Mode` is the third, and `as` back gives its place. A number that is no place, past the last, stops the program and says so. An enum with numbers written for it (`Low = 3`) is what those say, so a number isn't made into one by `as`; ask with a `match`.
+
 ```som
 @Copy @Eq @Hash
 struct Point { x: i32, y: i32 }

@@ -1,0 +1,28 @@
+// expect: exit 0
+
+/// A number as the variant at that place, of an enum whose variants hold nothing and have no numbers of their own:
+/// `2 as Mode` is the third, whatever integer type the number is, and `as` back is its place.
+enum Mode { Walk, Run, Fly }
+
+fn name(m: Mode) -> i32 {
+    match m {
+        Walk => 10,
+        Run => 11,
+        Fly => 12,
+    }
+}
+
+fn pick(n: i32) -> Mode = n as Mode;
+
+fn main() -> i32 {
+    let a = 2 as Mode;
+    let place: usize = 1;
+    let b = place as Mode;
+    let c: u8 = 0;
+    if name(a) + name(b) + name(c as Mode) != 33 { return 1; }
+    for n in 0..3 {
+        let m = pick(n);
+        if m as i32 != n { return 2; }
+    }
+    0
+}

@@ -96,7 +96,11 @@ impl Checker<'_> {
         };
         let char_code = (character(self, found) && integer(self, target))
             || (integer(self, found) && character(self, target));
+        // A number is the variant at that place of an enum whose variants hold nothing and have no numbers of their own: `2 as Mode`, the third. One with numbers, `Low = 3`, is
+        // what those say, which is no place, so it's asked with a `match`.
+        let number_enum = integer(self, found) && self.plain_enum_ty(self.u.shallow_ty(target));
         let built_in = enum_number
+            || number_enum
             || pointers
             || c_text
             || char_code
@@ -653,6 +657,20 @@ impl Checker<'_> {
         match ty {
             Ty::Struct(def, _) => match self.names.def(*def).kind {
                 DefKind::Struct(s) => self.ast.structs[s].handle,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Whether `ty` is an enum whose variants hold nothing and have no numbers written for them: one that a number can be made into the variant of.
+    pub(super) fn plain_enum_ty(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Struct(def, _) => match self.names.def(*def).kind {
+                DefKind::Struct(s) => {
+                    let strukt = &self.ast.structs[s];
+                    strukt.is_enum() && !strukt.has_values() && strukt.variants().iter().all(|v| matches!(v.kind, som_ast::VariantKind::Unit))
+                }
                 _ => false,
             },
             _ => false,

@@ -420,6 +420,14 @@ impl FnBuilder<'_, '_> {
         }
         let ty = self.expr_ty(expr);
         let from = self.expr_ty(value);
+        // A number as the variant at that place of an enum of nothing but variants: `2 as Mode`.
+        if let Ty::Struct(def, _) = *self.l.mir.types.get(ty)
+            && let DefKind::Struct(s) = self.l.names.def(def).kind
+            && self.l.ast.structs[s].is_enum()
+            && matches!(self.l.mir.types.get(from), Ty::Int(_))
+        {
+            return self.variant_from_number(s, ty, value, self.span(expr));
+        }
         // A slice as a pointer: where its elements start.
         if let Ty::Ref { to, .. } = *self.l.mir.types.get(from)
             && matches!(self.l.mir.types.get(to), Ty::Slice(_) | Ty::Str)
@@ -472,6 +480,39 @@ impl FnBuilder<'_, '_> {
         } else {
             Rvalue::Cast { operand, ty }
         }
+    }
+
+    /// The variant of enum `s` at the place `value` says, from a table of them all, indexed by it: for an enum that holds nothing and has no numbers of its own (`plain_enum_ty`), `2 as Mode`.
+    /// A number that is no place, past the last variant or below the first, stops the program.
+    fn variant_from_number(&mut self, s: Id<Struct>, ty: TypeId, value: Id<Expr>, span: Span) -> Rvalue {
+        let count = self.l.ast.structs[s].variants().len();
+        let items: Vec<Operand> = (0..count)
+            .map(|i| self.temp_read(ty, Rvalue::Struct { ty, variant: Some(i), fields: Vec::new() }, span.clone()))
+            .collect();
+        let len = self.l.mir.types.intern(Ty::Value(Value::Int(count as u128)));
+        let table_ty = self.l.mir.types.intern(Ty::Array { element: ty, len });
+        let table = self.temp(table_ty, span.clone());
+        self.assign(Place::local(table), Rvalue::Array { ty: table_ty, items }, span.clone());
+        let usize = self.l.mir.types.usize;
+        let operand = self.number(value);
+        let index = self.temp(usize, span.clone());
+        self.assign(Place::local(index), Rvalue::Cast { operand, ty: usize }, span.clone());
+        // Past the last (a number below the first wraps to a huge one): the program fails, saying so.
+        let bool = self.l.mir.types.bool;
+        let limit = self.constant(ConstKind::Int(count as i128), usize);
+        let past = Rvalue::Binary { op: BinOp::GreaterThanOrEqual, lhs: Operand::Copy(Place::local(index)), rhs: limit };
+        let condition = self.temp_copy(bool, past, span.clone());
+        let (bad, fine) = (self.new_block(), self.new_block());
+        self.terminate(TerminatorKind::Branch { condition, then: bad, otherwise: fine }, span.clone());
+        self.current = bad;
+        let name = self.l.mir.display_ty(ty);
+        let message = (self.l.names.lang_struct(LangStruct::String)).map(|string| {
+            let string = self.l.mir.types.intern(Ty::Struct(string, Vec::new()));
+            Operand::Const(Const { kind: ConstKind::Str(format!("a number that is no variant of `{name}`, of which there are {count}")), ty: string })
+        });
+        self.fail(message, span);
+        self.current = fine;
+        Rvalue::Use(Operand::Copy(Place::local(table).project(Projection::Index(index))))
     }
 
     /// The number written for variant `tag` of enum `s`, `W = 87`, as a `ty`: read from a

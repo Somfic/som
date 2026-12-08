@@ -1,0 +1,12 @@
+// expect: error
+
+/// A variant that holds values isn't one a number can be made into.
+enum Shape { Dot, Circle(f32) }
+
+fn main() -> i32 {
+    let s = 1 as Shape;
+    match s {
+        Dot => 0,
+        Circle(_) => 1,
+    }
+}
