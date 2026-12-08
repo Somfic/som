@@ -240,15 +240,6 @@ struct Controls {
     flying: bool,
     /// What the picture shows: `REAL_TIME`, `PATH_TRACING`, or 2 and up for a debug map.
     mode: usize,
-    /// The sky (`scene::GRADIENT` or `scene::ATMOSPHERE`) and, for an atmosphere, the hour of the day.
-    sky_kind: i32,
-    hour: f32,
-    /// How much light the air takes from one end of the scene to the other, never less than `scene::HAZE_LEAST` (`scene::Fog::haze`).
-    haze: f32,
-    /// How much more than it is the light of the sun and the lamps in the air is (`scene::Fog::shafts`).
-    shafts: f32,
-    /// How much the air is broken up into clouds (`scene::Fog::breakup`): the real-time renderer's grid shows it, the paths don't.
-    breakup: f32,
 }
 
 /// What the picture shows, by its place in the panel's list and the number keys: the real-time renderer,
@@ -375,7 +366,7 @@ fn env_number(name: string) -> i32 {
 }
 
 /// The inspector: what's shown and how, in groups that fold. Each row does what its key does.
-fn inspector_panel(ctx: CuiCtx, dev: &mut Dev, cards: &mut Cards, all: &List<Scene>, shown_scene: usize, frame: &mut reallife::Frame, controls: &mut Controls, rt: &mut realtime::Frame, shadow_image: usize, wants: &mut Wants) {
+fn inspector_panel(ctx: CuiCtx, dev: &mut Dev, cards: &mut Cards, air: &mut Atmosphere, all: &List<Scene>, shown_scene: usize, frame: &mut reallife::Frame, controls: &mut Controls, rt: &mut realtime::Frame, shadow_image: usize, wants: &mut Wants) {
     let plain: CuiPropOpts = zeroed()
     // Each part a card of its own.
     let mut stack: CuiBox = zeroed()
@@ -468,48 +459,11 @@ fn inspector_panel(ctx: CuiCtx, dev: &mut Dev, cards: &mut Cards, all: &List<Sce
         if cui_prop_enum_ex(ctx, "Show", &views[0] as *, MODES as i32, &mut view_at, &plain) {
             controls.show(frame, view_at as usize)
         }
-        let mut skies: [cstr; 2] = zeroed()
-        skies[0] = "gradient".c_str
-        skies[1] = "atmosphere".c_str
-        let mut sky_at = controls.sky_kind
-        if cui_prop_enum_ex(ctx, "Sky", &skies[0] as *, 2, &mut sky_at, &plain) { controls.sky_kind = sky_at }
-        if controls.sky_kind == scene::ATMOSPHERE {
-            let mut hour = controls.hour
-            let mut time: CuiPropOpts = zeroed()
-            time.min = 0.0
-            time.max = 24.0
-            time.step = 0.1
-            time.format = "%.1f"
-            time.suffix = "h"
-            if cui_prop_float_ex(ctx, "Time of day", &mut hour, &time) { controls.hour = hour.clamp(0.0, 24.0) }
-        }
-        // The air, whatever the sky: never thinner than a faint haze, which gives the sun faint shafts.
-        let mut haze = controls.haze
-        let mut thin: CuiPropOpts = zeroed()
-        thin.min = scene::HAZE_LEAST
-        thin.max = 10.0
-        thin.step = 0.01
-        thin.format = "%.2f"
-        thin.tooltip = "how much light the air takes from one end of the scene to the other: never less than the faintest, so the sun always has shafts"
-        if cui_prop_float_ex(ctx, "Haze", &mut haze, &thin) { controls.haze = haze.clamp(scene::HAZE_LEAST, 10.0) }
-        let mut shafts = controls.shafts
-        let mut stronger: CuiPropOpts = zeroed()
-        stronger.min = 0.0
-        stronger.max = 100.0
-        stronger.step = 0.1
-        stronger.format = "%.1f"
-        stronger.tooltip = "how much more than it is the light of the sun and the lamps is scattered in the air: shafts and haloes show in thinner air (1 is as it is)"
-        if cui_prop_float_ex(ctx, "Shafts", &mut shafts, &stronger) { controls.shafts = shafts.clamp(0.0, 100.0) }
-        let mut breakup = controls.breakup
-        let mut clouds: CuiPropOpts = zeroed()
-        clouds.min = 0.0
-        clouds.max = 1.0
-        clouds.step = 0.01
-        clouds.format = "%.2f"
-        clouds.tooltip = "how much the air is broken up into drifting clouds of thicker and thinner, which the real-time froxel air shows (0 is the same all through, 1 from nothing to twice as thick; the thickness on average is the same)"
-        if cui_prop_float_ex(ctx, "Breakup", &mut breakup, &clouds) { controls.breakup = breakup.clamp(0.0, 1.0) }
     }
     card_end(ctx)
+
+    // The sky and the air: the same whichever renderer shows them.
+    atmosphere_card(ctx, dev, air)
 
     // The real-time renderer's graphics settings, as a game's menu has them: a technique for each part of the picture, and
     // a quality for those that have one. Then the sun's shadow map.
@@ -583,7 +537,7 @@ fn main() {
     // What each frame's passes share. The scenes loaded are kept in it, as many as have been
     // asked for, each at a place among them (`places`: -1 for one that hasn't been loaded).
     let mut frame = reallife::Frame::new(&mut gpu, model, first.camera, first.sun, first.bias)
-    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME, sky_kind: scene::ATMOSPHERE, hour: 12.0, haze: 0.15, shafts: 2.5, breakup: 0.5 }
+    let mut controls = Controls { heading: heading(first.camera), speed: first.speed, flying: false, mode: REAL_TIME }
     let mut places: List<i32> = List::empty()
     for _ in 0..all.len { places.push(-1) }
     place(&mut places, 0, 0)
@@ -596,9 +550,8 @@ fn main() {
     // A frame, in order. Which run depends on what the frame shows.
     let mut passes = reallife::Frame::passes(&mut gpu)
     let mut rt_frame = realtime::Frame::new(&mut gpu)
-    let mut sky_maker = scene::SkyMaker::new(&mut gpu)
-    let mut sky_made_for: (i32, f32, usize) = (-1, -1.0, 0)
-    let mut fog_made_for: (f32, f32, usize) = (-1.0, -1.0, 0)
+    let mut air = Atmosphere::new(&mut gpu)
+    air.read_env()
     let mut rt_passes = renderer::passes(&mut gpu)
     gpu.set_owner(string::from("interface"))
     let mut inspector = debug::Inspector::new(&mut gpu)
@@ -685,34 +638,6 @@ fn main() {
         if n { strafe = n as f32 }
     }
     let lamps_text: string? = io::get_env("SOM_LAMPS")
-    let sky_text: string? = io::get_env("SOM_SKY")
-    if sky_text {
-        let n: i32? = i32::parse(sky_text)
-        if n { controls.sky_kind = n }
-    }
-    let hour_text: string? = io::get_env("SOM_HOUR")
-    if hour_text {
-        let n: i32? = i32::parse(hour_text)
-        if n { controls.hour = n as f32 }
-    }
-    // `SOM_HAZE=50`: the air takes half the light across the scene (in hundredths).
-    let haze_text: string? = io::get_env("SOM_HAZE")
-    if haze_text {
-        let n: i32? = i32::parse(haze_text)
-        if n { controls.haze = (n as f32 * 0.01).max(scene::HAZE_LEAST) }
-    }
-    // `SOM_SHAFTS=250`: the light of the sun and the lamps in the air is 2.5 times what it is (in hundredths).
-    let shafts_text: string? = io::get_env("SOM_SHAFTS")
-    if shafts_text {
-        let n: i32? = i32::parse(shafts_text)
-        if n { controls.shafts = (n as f32 * 0.01).max(0.0) }
-    }
-    // `SOM_BREAKUP=100`: the air breaks up into clouds as much as it can (in hundredths).
-    let breakup_text: string? = io::get_env("SOM_BREAKUP")
-    if breakup_text {
-        let n: i32? = i32::parse(breakup_text)
-        if n { controls.breakup = (n as f32 * 0.01).clamp(0.0, 1.0) }
-    }
     // The graphics settings, each by its enum's number (`realtime::GraphicsSettings`).
     let mut settings = rt_frame.settings
     let mut gtao = realtime::Gtao::default()
@@ -936,26 +861,12 @@ fn main() {
                 frame.moved = true
             }
         }
-        // The sky: made again when its kind, the hour or the scene (whose sun is the sun at noon) has changed, and what
-        // the renderers look up. The paths start again.
+        // The sky and the air (`tria::Atmosphere`): the sky made again when its kind, the hour or the scene (whose sun is the sun at noon) has
+        // changed, the fog thick as the haze says over the scene shown, and what the renderers look up. The paths start again.
         let scene_sun = all.get(shown_scene) else break
-        if sky_made_for[0] != controls.sky_kind || sky_made_for[1] != controls.hour || sky_made_for[2] != shown_scene {
-            let towards_sun = if controls.sky_kind == scene::ATMOSPHERE { scene::Sky::sun_at(scene_sun.sun, controls.hour) } else { scene_sun.sun }
-            sky_maker.make(&mut gpu, controls.sky_kind, towards_sun)
-            sky_made_for = (controls.sky_kind, controls.hour, shown_scene)
-            frame.accumulated = 0
-        }
-        // The air: thick as the haze says, over the scene shown; what the paths have is the paths of another air.
         let foggy = frame.models.get(frame.at) else break
-        if fog_made_for[0] != controls.haze || fog_made_for[1] != controls.shafts || fog_made_for[2] != shown_scene {
-            fog_made_for = (controls.haze, controls.shafts, shown_scene)
-            frame.accumulated = 0
-        }
-        let mut air = scene::Fog::haze(controls.haze, foggy.low, foggy.high)
-        air.shafts = controls.shafts
-        air.breakup = controls.breakup
-        sky_maker.set_fog(air)
-        let sky = sky_maker.sky()
+        if air.update(&mut gpu, scene_sun.sun, foggy) { frame.accumulated = 0 }
+        let sky = air.sky()
         frame.sky = sky
         frame.sun = sky.sun
         rt_frame.sky = sky
@@ -974,11 +885,11 @@ fn main() {
             let mut lights = tria::lights(&sky, shown_model, !scene_now.own_lights)
             // Two lamps of its own, to see shadows with (`SOM_LAMPS=1`): a point light high in the middle, a spot light from the camera.
             if lamps_text {
-                let middle = (shown_model.low + shown_model.high) * 0.5
-                let size = (shown_model.high - shown_model.low).length
+                let middle = (shown_model.focus_low + shown_model.focus_high) * 0.5
+                let size = (shown_model.focus_high - shown_model.focus_low).length
                 let reach = size * 0.15
                 if lamps_text != "2" {
-                    lights.push(scene::Light::point(vec3(middle.x, shown_model.low.y + (shown_model.high.y - shown_model.low.y) * 0.45, middle.z), linear(1.0, 0.85, 0.6), reach * reach * 0.6, 0.0))
+                    lights.push(scene::Light::point(vec3(middle.x, shown_model.focus_low.y + (shown_model.focus_high.y - shown_model.focus_low.y) * 0.45, middle.z), linear(1.0, 0.85, 0.6), reach * reach * 0.6, 0.0))
                 }
                 if lamps_text != "1" {
                     lights.push(scene::Light::spot(frame.camera.eye + frame.camera.up * (size * 0.01), frame.camera.forward, linear(0.7, 0.8, 1.0), reach * reach * 1.2, 0.0, 0.25, 0.5))
@@ -1059,11 +970,11 @@ fn main() {
             // The Inspector is this program's: its scenes, camera and path tracer, with the renderer's own graphics card in it.
             if cui_dock_panel_begin_ex(ui.ctx, "Inspector", &mut dev.inspector, &zeroed()) {
                 scrolled(ui.ctx, "inspector scroll")
-                inspector_panel(ui.ctx, &mut dev, &mut cards, &all, shown_scene, &mut frame, &mut controls, &mut rt_frame, shadow_image, &mut wants)
+                inspector_panel(ui.ctx, &mut dev, &mut cards, &mut air, &all, shown_scene, &mut frame, &mut controls, &mut rt_frame, shadow_image, &mut wants)
                 cui_scroll_end(ui.ctx)
                 cui_dock_panel_end(ui.ctx)
             }
-            dev.end(&mut ui, &mut rt_frame, &mut viewer, viewer_image, shadow_image, &facts, &rows, &memory)
+            dev.end(&mut ui, &mut rt_frame, &mut air, &mut viewer, viewer_image, shadow_image, &facts, &rows, &memory)
             ui.end_over(&mut window, &mut gpu)
         }
         if wants.scene != shown_scene { wanted = wants.scene }

@@ -8,7 +8,8 @@ use tria
 // mouse to the camera (Escape takes it back), which W, A, S and D then fly (Space up, Shift down, Control faster). P saves what's on the
 // screen as `level.png`.
 //
-// `SOM_SHOT=level.png` saves the picture after `SOM_FRAMES` frames (60 if it isn't said) and quits, with the debug screen hidden unless `SOM_UI=1`.
+// The air is `tria`'s `Atmosphere`: its card on the F1 screen has the sky, the time of day, the haze, the light shafts and the clouds, and `SOM_HOUR=16`, `SOM_HAZE=50`,
+// `SOM_SHAFTS=250` and `SOM_BREAKUP=100` set them to start with: a low sun has long shadows. `SOM_SHOT=level.png` saves the picture after `SOM_FRAMES` frames (60 if it isn't said) and quits, with the debug screen hidden unless `SOM_UI=1`.
 // `SOM_VIEW=side` looks along the lanes, from the end, at the ramps and stairs in profile; `SOM_VIEW=tunnel` from inside the ceiling's tunnel;
 // `SOM_VIEW=close` at the ramps and stairs from the floor in front of them, where their materials show; `SOM_VIEW=high` over the floor, from sixty
 // metres up.
@@ -16,9 +17,8 @@ use tria
 /// How fast the camera flies, in metres a second.
 @const SPEED: f32 = 4.0
 
-/// Where the sun is from, and at what hour: high in the south-east, as a morning has it.
+/// Where the sun is from at noon: high in the south-east. `Atmosphere` turns it with the hour.
 @const TOWARDS_SUN: Vec3 = vec3(0.3, 1.0, 0.15)
-@const HOUR: f32 = 10.0
 
 /// Where the model is: beside this file, when run from the repository or from here.
 fn level_path() -> string? {
@@ -45,10 +45,10 @@ fn main() {
 
     let mut frame = realtime::Frame::new(&mut gpu)
     let mut passes = renderer::passes(&mut gpu)
-    let mut sky_maker = scene::SkyMaker::new(&mut gpu)
-    sky_maker.make(&mut gpu, scene::ATMOSPHERE, scene::Sky::sun_at(TOWARDS_SUN, HOUR))
-    sky_maker.set_fog(scene::Fog::haze(0.05, model.low, model.high))
-    let sky = sky_maker.sky()
+    let mut air = Atmosphere::new(&mut gpu)
+    air.hour = 10.0
+    air.haze = 0.05
+    air.read_env()
 
     // From the flat floor before the features, up, looking along the lanes at them.
     let view: string? = io::get_env("SOM_VIEW")
@@ -93,6 +93,8 @@ fn main() {
         let area = dev.area(&ui, &gpu)
         if dev.shown { gpu.draw_in(area[0], area[1], area[2], area[3]) } else { gpu.draw_in_window() }
 
+        air.update(&mut gpu, TOWARDS_SUN, &model)
+        let sky = air.sky()
         frame.set_model(&model)
         frame.sky = sky
         frame.camera = fly.camera
@@ -123,7 +125,7 @@ fn main() {
                 drag_to_fly: false,
                 status: string::from("test level"),
             }
-            asked = dev.show(&mut ui, &mut frame, &mut viewer, viewer_image, shadow_image, &facts, &rows, &memory)
+            asked = dev.show(&mut ui, &mut frame, &mut air, &mut viewer, viewer_image, shadow_image, &facts, &rows, &memory)
             ui.end_over(&mut window, &mut gpu)
         }
         if asked.fly { fly.toggle(&mut window) }

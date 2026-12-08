@@ -14,7 +14,7 @@
 //!     if dev.shown {
 //!         ui.set_zoom(dev.zoom)
 //!         ui.begin(&window)
-//!         let asked = dev.show(&mut ui, &mut frame, &mut viewer, viewer_image, shadow_image, &facts, &rows, &memory)
+//!         let asked = dev.show(&mut ui, &mut frame, &mut air, &mut viewer, viewer_image, shadow_image, &facts, &rows, &memory)
 //!         ui.end_over(&mut window, &mut gpu)
 //!     }
 //!     gpu.present()
@@ -81,8 +81,9 @@ pub struct Dev {
     pub output: bool,
     pub output_view: CuiImageView,
     pub memory: bool,
-    /// Whether the Graphics card is open, and whether the program draws the Inspector panel itself.
+    /// Whether the Graphics and the Atmosphere cards are open, and whether the program draws the Inspector panel itself.
     pub graphics_open: bool,
+    pub atmosphere_open: bool,
     pub own_inspector: bool,
     /// How big the UI is, as `cui::Ui::set_zoom` has it: an editor's is compact.
     pub zoom: f32,
@@ -103,7 +104,7 @@ pub struct Dev {
 }
 
 impl Dev {
-    pub fn new(gpu: &wgpu::Gpu) -> Dev = Dev { preset_line: preset_line(gpu), shown: true, inspector: true, pipeline: true, show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), memory: true, graphics_open: true, own_inspector: false, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: true, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0 }
+    pub fn new(gpu: &wgpu::Gpu) -> Dev = Dev { preset_line: preset_line(gpu), shown: true, inspector: true, pipeline: true, show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), memory: true, graphics_open: true, atmosphere_open: true, own_inspector: false, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: true, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0 }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
@@ -747,9 +748,9 @@ impl Dev {
     }
 
     /// The whole screen, with no panel of the program's own: `begin`, and `end`. What the menus ask for comes back.
-    pub fn show(&mut self, ui: &mut cui::Ui, rt: &mut realtime::Frame, viewer: &mut debug::Viewer, viewer_image: usize, shadow_image: usize, facts: &Facts, rows: &List<pipeline::StageRow>, memory: &List<wgpu::Held>) -> Asked {
+    pub fn show(&mut self, ui: &mut cui::Ui, rt: &mut realtime::Frame, air: &mut Atmosphere, viewer: &mut debug::Viewer, viewer_image: usize, shadow_image: usize, facts: &Facts, rows: &List<pipeline::StageRow>, memory: &List<wgpu::Held>) -> Asked {
         let asked = self.begin(ui, facts)
-        self.end(ui, rt, viewer, viewer_image, shadow_image, facts, rows, memory)
+        self.end(ui, rt, air, viewer, viewer_image, shadow_image, facts, rows, memory)
         asked
     }
 
@@ -858,7 +859,7 @@ impl Dev {
 
     /// Ends the screen: the Inspector (the renderer's settings), unless the program draws its own, the Pipeline, the VRAM and what a pass made,
     /// and the status bar.
-    pub fn end(&mut self, ui: &mut cui::Ui, rt: &mut realtime::Frame, viewer: &mut debug::Viewer, viewer_image: usize, shadow_image: usize, facts: &Facts, rows: &List<pipeline::StageRow>, memory: &List<wgpu::Held>) {
+    pub fn end(&mut self, ui: &mut cui::Ui, rt: &mut realtime::Frame, air: &mut Atmosphere, viewer: &mut debug::Viewer, viewer_image: usize, shadow_image: usize, facts: &Facts, rows: &List<pipeline::StageRow>, memory: &List<wgpu::Held>) {
         let ctx = ui.ctx
         if !self.own_inspector && cui_dock_panel_begin_ex(ctx, "Inspector", &mut self.inspector, &zeroed()) {
             scrolled(ctx, "inspector scroll")
@@ -866,6 +867,7 @@ impl Dev {
             stack.width = grow()
             stack.gap = 8.0
             cui_box_begin(ctx, &stack)
+            atmosphere_card(ctx, self, air)
             graphics_card(ctx, self, rt)
             cui_box_end(ctx)
             shadow_map_picture(ctx, rt, shadow_image)
@@ -948,4 +950,53 @@ pub fn shadow_map_picture(ctx: CuiCtx, rt: &realtime::Frame, shadow_image: usize
         picture.height = CuiSize { kind: CuiSizeKind::Fixed, value: 260.0 }
         cui_image_ex(ctx, shadow_image, &picture)
     }
+}
+
+/// The air's settings, as the sky and the fog take them: which sky, the time of day for an atmosphere, how thick the haze is, how bright the shafts of light in it
+/// and how broken up into clouds. A card for the Inspector panel, among others in a column.
+pub fn atmosphere_card(ctx: CuiCtx, dev: &mut Dev, air: &mut Atmosphere) {
+    let plain: CuiPropOpts = zeroed()
+    if card_begin(ctx, "Atmosphere", "", &mut dev.atmosphere_open) {
+        let mut skies: [cstr; 2] = zeroed()
+        skies[0] = "gradient".c_str
+        skies[1] = "atmosphere".c_str
+        let mut sky_at = air.kind
+        if cui_prop_enum_ex(ctx, "Sky", &skies[0] as *, 2, &mut sky_at, &plain) { air.kind = sky_at }
+        if air.kind == scene::ATMOSPHERE {
+            let mut hour = air.hour
+            let mut time: CuiPropOpts = zeroed()
+            time.min = 0.0
+            time.max = 24.0
+            time.step = 0.1
+            time.format = "%.1f"
+            time.suffix = "h"
+            if cui_prop_float_ex(ctx, "Time of day", &mut hour, &time) { air.hour = hour.clamp(0.0, 24.0) }
+        }
+        // The air, whatever the sky: never thinner than a faint haze, which gives the sun faint shafts.
+        let mut haze = air.haze
+        let mut thin: CuiPropOpts = zeroed()
+        thin.min = scene::HAZE_LEAST
+        thin.max = 10.0
+        thin.step = 0.01
+        thin.format = "%.2f"
+        thin.tooltip = "how much light the air takes from one end of the scene to the other: never less than the faintest, so the sun always has shafts"
+        if cui_prop_float_ex(ctx, "Haze", &mut haze, &thin) { air.haze = haze.clamp(scene::HAZE_LEAST, 10.0) }
+        let mut shafts = air.shafts
+        let mut stronger: CuiPropOpts = zeroed()
+        stronger.min = 0.0
+        stronger.max = 100.0
+        stronger.step = 0.1
+        stronger.format = "%.1f"
+        stronger.tooltip = "how much more than it is the light of the sun and the lamps is scattered in the air: shafts and haloes show in thinner air (1 is as it is)"
+        if cui_prop_float_ex(ctx, "Shafts", &mut shafts, &stronger) { air.shafts = shafts.clamp(0.0, 100.0) }
+        let mut breakup = air.breakup
+        let mut clouds: CuiPropOpts = zeroed()
+        clouds.min = 0.0
+        clouds.max = 1.0
+        clouds.step = 0.01
+        clouds.format = "%.2f"
+        clouds.tooltip = "how much the air is broken up into drifting clouds of thicker and thinner, which the real-time froxel air shows (0 is the same all through, 1 from nothing to twice as thick; the thickness on average is the same)"
+        if cui_prop_float_ex(ctx, "Breakup", &mut breakup, &clouds) { air.breakup = breakup.clamp(0.0, 1.0) }
+    }
+    card_end(ctx)
 }
