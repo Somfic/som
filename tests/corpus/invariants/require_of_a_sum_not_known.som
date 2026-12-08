@@ -1,0 +1,7 @@
+// expect: error Unproven
+
+/// `x + y <= 11` doesn't say `x + y <= 10`.
+@require a + b <= 10
+fn f(a: usize, b: usize) -> usize = a + b;
+fn g(x: usize, y: usize) -> usize = if x + y <= 11 { f(x, y) } else { 0 };
+fn main() -> i32 = g(3, 4) as i32;

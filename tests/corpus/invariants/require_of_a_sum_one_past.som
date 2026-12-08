@@ -1,0 +1,6 @@
+// expect: error MaybeOutOfBounds
+
+/// `start + count` can be `a.len`, so `start + count` itself is past the end.
+@require start + count <= a.len
+fn last(a: &[i32], start: usize, count: usize) -> i32 = a[start + count];
+fn main() -> i32 = last(&[1, 2], 0, 1);

@@ -953,14 +953,15 @@ impl Prover<'_> {
                     .collect();
                 let names = self.names;
                 self.facts.forget_since_but(mark, |place| {
-                    let root = place.root();
-                    !own.contains(&root)
-                        && matches!(
-                            names.def(root).kind,
-                            som_resolve::DefKind::Local(_)
-                                | som_resolve::DefKind::Param { .. }
-                                | som_resolve::DefKind::Out(_)
-                        )
+                    place.roots().into_iter().all(|root| {
+                        !own.contains(&root)
+                            && matches!(
+                                names.def(root).kind,
+                                som_resolve::DefKind::Local(_)
+                                    | som_resolve::DefKind::Param { .. }
+                                    | som_resolve::DefKind::Out(_)
+                            )
+                    })
                 });
             }
         }
@@ -995,7 +996,7 @@ impl Prover<'_> {
             && self.is_integer(value)
             && let Some(n) = self.added(value, &place)
         {
-            self.forget_quotients_of(&place);
+            self.forget_worked_out_of(&place);
             self.facts.shift(&place, n);
             return;
         }
@@ -1009,7 +1010,7 @@ impl Prover<'_> {
                 &Value::number(n),
             ))
         {
-            self.forget_quotients_of(&place);
+            self.forget_worked_out_of(&place);
             self.facts.shift(&place, -n);
             return;
         }

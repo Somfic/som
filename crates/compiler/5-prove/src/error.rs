@@ -371,7 +371,7 @@ impl ProveError {
                     .with_label(Label::primary(span.clone(), "not followed"))
                     .with_hint(msg![
                         "a condition compares integers: parameters, their fields and properties, \
-                         and numbers, with ",
+                         and numbers, added or taken away, with ",
                         code("<"),
                         ", ",
                         code("<="),

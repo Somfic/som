@@ -417,7 +417,10 @@ impl Prover<'_> {
                 let (b, more) = self.value_of(rhs, subst)?;
                 needs.extend(more);
                 let value = match op {
-                    BinOp::Add => a.plus(&b)?,
+                    BinOp::Add => match a.plus(&b) {
+                        Some(value) => value,
+                        None => self.sum_place(expr, &a, &b)?,
+                    },
                     _ => {
                         // `a - b` doesn't wrap where `a >= b`.
                         if self.is_unsigned(expr) {
@@ -444,6 +447,61 @@ impl Prover<'_> {
             value.offset -= n;
         }
         Some((value, needs))
+    }
+
+    /// `a + b` of two places, plus a number: a place of its own, below and above each by
+    /// what the other is known to be, and a sum sharing one of them by how the others differ.
+    pub(crate) fn sum_place(&mut self, expr: Id<Expr>, a: &Value<Place>, b: &Value<Place>) -> Option<Value<Place>> {
+        let (Term::Place(x), Term::Zero, Term::Place(y), Term::Zero) = (&a.term, &a.minus, &b.term, &b.minus) else {
+            return None;
+        };
+        let sum = Place::sum(x.clone(), y.clone());
+        let s = Term::Place(sum.clone());
+        let mut known = Vec::new();
+        for (one, other) in [(x, y), (y, x)] {
+            let (one, other) = (Term::Place(one.clone()), Term::Place(other.clone()));
+            // `s - one` is `other`.
+            if let Some(most) = self.facts.bound(&other, &Term::Zero) {
+                known.push(Cond::Le(s.clone(), one.clone(), most));
+            }
+            if let Some(least) = self.facts.bound(&Term::Zero, &other) {
+                known.push(Cond::Le(one, s.clone(), least));
+            }
+        }
+        // `start + i` against `start + count`: as `i` is against `count`.
+        for place in self.facts.places() {
+            let Some((p, q)) = place.added() else {
+                continue;
+            };
+            let (mine, theirs) = match () {
+                _ if p == x => (y, q),
+                _ if p == y => (x, q),
+                _ if q == x => (y, p),
+                _ if q == y => (x, p),
+                _ => continue,
+            };
+            if place == sum {
+                continue;
+            }
+            let (mine, theirs) = (Term::Place(mine.clone()), Term::Place(theirs.clone()));
+            let other = Term::Place(place.clone());
+            if let Some(d) = self.facts.bound(&mine, &theirs) {
+                known.push(Cond::Le(s.clone(), other.clone(), d));
+            }
+            if let Some(d) = self.facts.bound(&theirs, &mine) {
+                known.push(Cond::Le(other, s.clone(), d));
+            }
+        }
+        for cond in &known {
+            self.facts.assume(cond);
+        }
+        if let Some(int) = self.int_ty(expr) {
+            self.note_place_int(&sum, int);
+        }
+        if self.is_unsigned(expr) {
+            self.facts.unsigned(sum.clone());
+        }
+        Some(Value { term: s, minus: Term::Zero, offset: a.offset.checked_add(b.offset)? })
     }
 
     /// The length of array `object`, if it is one: a number, or its length parameter.

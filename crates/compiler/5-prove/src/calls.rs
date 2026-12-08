@@ -175,6 +175,14 @@ impl Prover<'_> {
                         root: param,
                         path: vec![UNFOLLOWED.into()],
                     });
+                    // `&[1, 2, 3]` given for a slice: its length is in its type.
+                    if let Some(len) = self.array_len(arg).filter(Value::is_number) {
+                        let at_len = Value::place(Place::Path {
+                            root: param,
+                            path: vec![UNFOLLOWED.into(), som_lang::LEN.into()],
+                        });
+                        self.facts.assume(&Cond::compare(&at_len, Compare::Equal, &len));
+                    }
                     if let Some((least, most)) = self.range_of(arg) {
                         self.facts.assume(&Cond::compare(&at, Compare::GreaterOrEqual, &Value::number(least)));
                         self.facts.assume(&Cond::compare(&at, Compare::LessOrEqual, &Value::number(most)));

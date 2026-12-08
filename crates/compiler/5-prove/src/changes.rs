@@ -192,14 +192,15 @@ impl Prover<'_> {
         })
     }
 
-    /// Forgets what's known of what `place` divided by a number is, as it changes.
-    pub(crate) fn forget_quotients_of(&mut self, place: &Place) {
-        self.facts.forget(|p| matches!(p, Place::Quotient(of, _) if of.within(place)));
+    /// Forgets what's known of what's worked out of `place`, as it changes: it divided by a
+    /// number, it added to another.
+    pub(crate) fn forget_worked_out_of(&mut self, place: &Place) {
+        self.facts.forget(|p| matches!(p, Place::Quotient(..) | Place::Sum(..)) && p.within(place));
     }
 
     /// Makes what's known of `place` what `change` says.
     pub(crate) fn apply(&mut self, place: Place, change: Change) {
-        self.forget_quotients_of(&place);
+        self.forget_worked_out_of(&place);
         match change {
             Change::Shift(n) => self.facts.shift(&place, n),
             Change::Set(value) => {

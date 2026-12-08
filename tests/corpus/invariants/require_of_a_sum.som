@@ -1,0 +1,17 @@
+// expect: exit 15
+
+/// `@require start + count <= a.len`: a sum of two parameters is a place of its own, so the
+/// body's `start + i` under `i < count` is below `a.len`, and a caller's `if s + c <= a.len`
+/// says it.
+@require a + b <= 10
+fn f(a: usize, b: usize) -> usize = a + b;
+@require start + count <= a.len
+fn sum(a: &[i32], start: usize, count: usize) -> i32 {
+    let mut s = 0;
+    for i in 0..count { s = s +% a[start + i]; }
+    s
+}
+fn g(x: usize, y: usize) -> usize = if x + y <= 10 { f(y, x) } else { 0 };
+fn h(a: &[i32], s: usize, c: usize) -> i32 = if s + c <= a.len { sum(a, s, c) } else { 0 };
+fn k(a: &[i32], s: usize) -> i32 = if s < a.len { sum(a, s, a.len - s) } else { 0 };
+fn main() -> i32 = g(3, 4) as i32 + h(&[1, 2, 3, 4], 1, 2) + k(&[1, 2], 1) + sum(&[1, 2], 0, 1);
