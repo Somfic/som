@@ -17,6 +17,17 @@ pub struct Doll {
     pub entity: ecs::Entity,
     pub id: physics::RagdollId,
     pub tension: ragdoll::Tension,
+    /// How heavy each of its bodies is, in kilograms, by bone: what a pull on one is made by.
+    pub masses: List<f32>,
+}
+
+/// A bone of a ragdoll held by the mouse: which, how far along the ray it was taken, and where it is pulled to.
+pub struct Held {
+    pub doll: usize,
+    pub bone: usize,
+    pub body: physics::BodyId,
+    pub distance: f32,
+    pub target: Vec3,
 }
 
 /// What a doll's bodies make of a pose: the entity, and the pose of its skeleton, and where its root is.
@@ -35,6 +46,12 @@ fn doll_made<W: physics::World>(world: &mut W, desc: &physics::RagdollDesc, pose
 /// How hard the earth pulls, in metres a second each second.
 @const EARTH: f32 = 9.81
 
+/// How quickly a held bone comes to where the mouse is, as the spring that pulls it turns in a second (radians): critically damped, so it arrives and stops, and a bone taken far goes at some speed.
+@const PULL: f32 = 14.0
+
+/// The most a held bone is pulled by, as a number of times its own weight, so a bone taken far across the level isn't flung.
+@const MOST_PULL: f32 = 40.0
+
 /// How long each step of the world is, in seconds: a sixtieth.
 @const STEP: f32 = 0.016666668
 
@@ -52,6 +69,8 @@ pub struct Simulation {
     applied: bool,
     /// Time given to `advance` that hasn't been stepped through yet.
     owed: f32,
+    /// The bone the mouse has hold of, if it has one.
+    pub held: Held?,
 }
 
 impl Simulation {
@@ -59,7 +78,7 @@ impl Simulation {
     pub fn new() -> Simulation {
         let mut world = jolt::World::new()
         physics::World::set_gravity(&mut world, vec3(0.0, -EARTH, 0.0))
-        Simulation { world, dolls: List::empty(), gravity: true, weight: WEIGHT, applied: true, owed: 0.0 }
+        Simulation { world, dolls: List::empty(), gravity: true, weight: WEIGHT, applied: true, owed: 0.0, held: none }
     }
 
     /// The level, solid: its triangles in the world (`Gltf::triangles`), which don't move.
@@ -81,8 +100,31 @@ impl Simulation {
         ragdoll::Posture::msis().fit_by_directions(skeleton, &bind, &joints, &axes, &ragdoll::Posture::tolerance().scaled(0.2), 0.35, &mut limits)
         let mut tension = ragdoll::Tension::new(skeleton.copy(), limits)
         tension.weight = self.weight
-        self.dolls.push(Doll { entity, id, tension })
+        let mut masses: List<f32> = List::with_capacity(desc.bones.len)
+        for b in &desc.bones { masses.push(b.mass) }
+        self.dolls.push(Doll { entity, id, tension, masses })
         true
+    }
+
+    /// Takes hold of the bone of a ragdoll that `ray` (a mouse's, from the camera) meets first, if it meets one before anything else: it is pulled to where the ray goes from then on, `drag`. Whether it did.
+    pub fn grab(&mut self, ray: physics::Ray) -> bool {
+        let hit = physics::World::ray(&self.world, ray) else return false
+        let found = physics::World::ragdoll_bone(&self.world, hit.body) else return false
+        self.held = Held { doll: found[0].index as usize, bone: found[1], body: hit.body, distance: hit.distance, target: hit.point }
+        for d in &self.dolls { physics::World::wake(&mut self.world, d.id) }
+        true
+    }
+
+    /// Moves what is held to where `ray` is, as far along it as it was taken. Nothing if nothing is held.
+    pub fn drag(&mut self, ray: physics::Ray) {
+        let held = &self.held else return
+        let moved = Held { doll: held.doll, bone: held.bone, body: held.body, distance: held.distance, target: ray.at(held.distance) }
+        self.held = moved
+    }
+
+    /// Lets go of what is held.
+    pub fn let_go(&mut self) {
+        self.held = none
     }
 
     /// Whether `entity` is a doll's: what its own `Actor` shouldn't also be moved by.
@@ -113,7 +155,22 @@ impl Simulation {
             d.tension.weight = self.weight
             d.tension.relax(&mut self.world, d.id)
         }
+        self.pull_held(dt)
         physics::World::step(&mut self.world, dt)
+    }
+
+    /// The bone the mouse holds, pulled toward the mouse: by an impulse that makes it a critically damped spring (it goes where the mouse is and stops there), of at most `MOST_PULL` times the bone's weight, `dt` long.
+    fn pull_held(&mut self, dt: f32) {
+        let held = &self.held else return
+        let doll = self.dolls.get(held.doll) else return
+        let mass = doll.masses.get(held.bone) else return
+        let here = self.world.transform_of(held.body).position
+        let moving = self.world.velocity_of(held.body)
+        let toward = held.target - here
+        let mut force = (toward * (PULL * PULL) - moving * (2.0 * PULL)) * *mass
+        let most = *mass * EARTH * MOST_PULL
+        if force.length > most { force = force.normalized * most }
+        physics::World::push(&mut self.world, held.body, force * dt, here)
     }
 
     /// What each doll's bodies make of its skeleton's pose now: each joint's rotation from its parent's, as the bodies have them, its place from its parent as it was built, and the root where its body is.

@@ -162,6 +162,8 @@ fn main() {
     }
     let mut shown: u32 = 0
     let mut ms: f32 = 0.0
+    let mut mouse_was_down = false
+    let fly_camera = camera
 
     while window.frame() {
         gpu.frame(&window)
@@ -169,10 +171,12 @@ fn main() {
         if !typing && window.pressed(sdl::Key::F1) { dev.shown = !dev.shown }
         let seconds = window.frame_time()
         let mut flying = false
+        let mut looking = fly_camera
         {
             let eye = world.get_mut<Eye>(camera_entity) else return
             eye.fly.update(&mut window, seconds, !typing)
             flying = eye.fly.flying
+            looking = eye.fly.camera
         }
         // The mouse steers the camera while flying, so the UI gets no input then.
         if flying { window.events = List::empty() }
@@ -193,6 +197,14 @@ fn main() {
         {
             let simulation = world.get_mut<Simulation>(physics) else return
             if !typing && window.pressed(sdl::Key::G) { simulation.gravity = !simulation.gravity }
+            // The left mouse takes hold of a bone of a ragdoll under it, in the picture, and pulls it about; letting go lets go.
+            let down = window.left_held() && !flying && dev.over_viewport(&ui, &window, &gpu)
+            let m = window.mouse()
+            let ray_of = (wide: i32, high: i32, x0: i32, y0: i32) => physics::Ray::new(looking.eye, looking.pixel_direction(m.x * gpu.width as f32 - x0 as f32, m.y * gpu.height as f32 - y0 as f32, wide as f32, high as f32), 100.0)
+            if down && !mouse_was_down { simulation.grab(ray_of(area[2], area[3], area[0], area[1])) }
+            if down && mouse_was_down { simulation.drag(ray_of(area[2], area[3], area[0], area[1])) }
+            if !window.left_held() { simulation.let_go() }
+            mouse_was_down = down
             simulation.advance(seconds)
             dolls = simulation.poses()
         }
@@ -253,7 +265,7 @@ fn main() {
                 options: true,
                 flying,
                 drag_to_fly: false,
-                status: string::from("test level"),
+                status: string::from("drag the ragdoll with the left mouse, G for zero gravity"),
             }
             asked = dev.begin(&mut ui, &facts)
             dev.scene_panel(&mut ui, &mut world)
