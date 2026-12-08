@@ -12,9 +12,11 @@ pub fn success(what: &'static str, subject: impl Into<Message>) {
 }
 
 pub fn diagnostic(diagnostic: &Diagnostic) {
-    // Not under a build going on, but after it.
+    // Not in the box of a build going on, but above it: the box is drawn again under it, as the
+    // build may go on after a warning.
     crate::progress::hide();
     som_term::print_diagnostic(diagnostic, Some(som_driver::highlight));
+    crate::progress::show();
 }
 
 pub fn error(message: impl Into<Message>) {

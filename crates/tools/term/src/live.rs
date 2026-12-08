@@ -40,7 +40,7 @@ impl Live {
                         break;
                     }
                     let mut stderr = std::io::stderr().lock();
-                    let _ = write!(stderr, "{}{text}", erase(*drawn));
+                    let _ = stderr.write_all(over(*drawn, &text).as_bytes());
                     let _ = stderr.flush();
                     *drawn = text.lines().count();
                 }
@@ -75,10 +75,42 @@ impl Drop for Live {
     }
 }
 
+/// `text` drawn over the `drawn` lines drawn last, as one write: each line over the one that was
+/// there, the rest of it cleared, and what's left under it after. Nothing is cleared first, so it
+/// doesn't flash; and where the terminal can, it shows the whole of it at once (a synchronized
+/// update), not as it comes.
+fn over(drawn: usize, text: &str) -> String {
+    let mut out = String::from("\x1b[?2026h");
+    if drawn > 0 {
+        out += &format!("\x1b[{drawn}F");
+    }
+    for line in text.lines() {
+        out += line;
+        out += "\x1b[K\n";
+    }
+    out += "\x1b[J\x1b[?2026l";
+    out
+}
+
 /// Back to the start of the `lines` drawn last, and everything after it cleared.
 fn erase(lines: usize) -> String {
     match lines {
         0 => String::new(),
         lines => format!("\x1b[{lines}F\x1b[J"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_is_drawn_over_the_last_without_clearing_it_first() {
+        let frame = over(2, "one\ntwo\nthree\n");
+        assert!(frame.starts_with("\x1b[?2026h\x1b[2F"), "{frame:?}");
+        // Each line clears only what's left of itself; what's under all of them after.
+        assert!(!frame[..frame.find("three").unwrap()].contains("\x1b[J"), "{frame:?}");
+        assert!(frame.ends_with("three\x1b[K\n\x1b[J\x1b[?2026l"), "{frame:?}");
+        assert!(over(0, "one\n").starts_with("\x1b[?2026hone"), "nothing to go back over");
     }
 }

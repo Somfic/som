@@ -17,8 +17,6 @@ use std::fmt::Write;
 use crate::style::{dim, surface};
 use crate::text::{clip, width};
 
-/// Before each box: as far in as the rest of what's shown.
-const GUTTER: &str = "  ";
 /// How much wider a table is in its box: a side and a space on each.
 const BORDER: usize = 4;
 
@@ -103,7 +101,7 @@ pub struct Table {
 /// The tables, each in a box after an empty line, as wide as `width` if there's one, or as their
 /// widest row.
 pub fn render(tables: &[Table], width: Option<usize>) -> String {
-    let inner = width.map(|width| width.saturating_sub(GUTTER.len() + BORDER));
+    let inner = width.map(|width| width.saturating_sub(BORDER));
     let widths = layout(tables, inner);
     let mut out = String::new();
     for table in tables {
@@ -122,11 +120,18 @@ pub fn render(tables: &[Table], width: Option<usize>) -> String {
     out
 }
 
+/// `table`'s rows laid out as `render` lays them out in a box `width` wide, if there's one, without
+/// its header or box: for a box of one's own, `boxed`.
+pub fn rows(table: &Table, width: Option<usize>) -> Vec<String> {
+    let widths = layout(std::slice::from_ref(table), width.map(|width| width.saturating_sub(BORDER)));
+    (table.rows.iter()).map(|cells| row(&table.columns, &widths, cells).trim_end().to_string()).collect()
+}
+
 /// `parts`, each a run of lines, in a box with a line between each, as wide as `width` if
 /// there's one, or as its widest line: with `title` on the left of its top edge and `footer` on
 /// the left of its bottom edge, if they're not empty. Lines too wide for it are cut.
 pub fn boxed(title: &str, parts: &[Vec<String>], footer: &str, width: Option<usize>) -> String {
-    let inner = width.map(|width| width.saturating_sub(GUTTER.len() + BORDER)).unwrap_or_else(|| {
+    let inner = width.map(|width| width.saturating_sub(BORDER)).unwrap_or_else(|| {
         (parts.iter().flatten())
             .map(|line| self::width(line))
             .chain([self::width(title) + 2, self::width(footer) + 2])
@@ -142,17 +147,17 @@ pub fn boxed(title: &str, parts: &[Vec<String>], footer: &str, width: Option<usi
         };
         let lead = usize::from(!said.is_empty());
         let rule = (inner + 2).saturating_sub(self::width(&said) + lead);
-        format!("{GUTTER}{}{}{said}{}{}\n", surface(left), across(lead), across(rule), surface(right))
+        format!("{}{}{said}{}{}\n", surface(left), across(lead), across(rule), surface(right))
     };
     let mut out = edge("╭", title, "╮");
     for (i, part) in parts.iter().enumerate() {
         if i > 0 {
-            let _ = writeln!(out, "{GUTTER}{}{}{}", surface("├"), across(inner + 2), surface("┤"));
+            let _ = writeln!(out, "{}{}{}", surface("├"), across(inner + 2), surface("┤"));
         }
         for line in part {
             let line = clip(line, inner);
             let pad = inner.saturating_sub(self::width(&line));
-            let _ = writeln!(out, "{GUTTER}{} {line}{} {}", surface("│"), " ".repeat(pad), surface("│"));
+            let _ = writeln!(out, "{} {line}{} {}", surface("│"), " ".repeat(pad), surface("│"));
         }
     }
     out + &edge("╰", footer, "╯")
@@ -284,9 +289,9 @@ mod tests {
     fn tables_are_boxed_and_aligned() {
         let text = strip_ansi(&render(&[table(&["x"])], None));
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[1], format!("  ╭─ t {}╮", "─".repeat(30)));
-        assert_eq!(lines[2], format!("  │ time{}name │", " ".repeat(24)));
-        assert_eq!(lines[4], "  │ 1 ms  ####################  x    │");
-        assert_eq!(lines[5], format!("  ╰{}╯", "─".repeat(34)));
+        assert_eq!(lines[1], format!("╭─ t {}╮", "─".repeat(30)));
+        assert_eq!(lines[2], format!("│ time{}name │", " ".repeat(24)));
+        assert_eq!(lines[4], "│ 1 ms  ####################  x    │");
+        assert_eq!(lines[5], format!("╰{}╯", "─".repeat(34)));
     }
 }

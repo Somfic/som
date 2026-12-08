@@ -129,7 +129,7 @@ impl Library {
             return Err(failed(errors));
         }
         // Its own functions' bodies, once, here: not in every program that uses it.
-        let errors = timings::time_in(Some(name), "bodies", || {
+        let errors = timings::time_in(Some(name), "functions", || {
             pipeline::check_bodies(&ast, &resolved.names, &mut typed, pointer_bytes)
         });
         if !errors.is_empty() {
