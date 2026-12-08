@@ -59,12 +59,14 @@ impl Rows {
 }
 
 impl ecs::Visitor for Rows {
-    fn begin(&mut self, name: string) {
+    fn begin(&mut self, name: string, icon: string) {
         if self.path.len == 0 {
             let key = "{self.entity}:{name}"
             let was = !self.is_folded(&key)
             let mut open = was
-            self.drawn = card_begin(self.ctx, short_type(name).c_str, "", &mut open)
+            // The component's picture before its name, in the card's title.
+            let title = if icon.len > 0 { "{icon_glyph(icon)} {short_type(name)}" } else { short_type(name) }
+            self.drawn = card_begin(self.ctx, title.c_str, "", &mut open)
             if self.drawn { card_body_begin(self.ctx) }
             if open != was { self.set_folded(key, !open) }
         }
@@ -220,6 +222,9 @@ impl Dev {
         let mut opts: CuiTreeOpts = zeroed()
         opts.selected = self.selected == e
         opts.leaf = kids.len == 0
+        // The entity's own picture, or a folder for what has children and a file for what hasn't.
+        let icon = world.icon_of(e)
+        if icon.len > 0 { opts.icon = icon_glyph(icon) }
         cui_push_id(ctx, "entity {e.index}".c_str)
         let is_open = cui_tree_begin(ctx, label.c_str, &mut open, &opts)
         if cui_tree_clicked(ctx) { self.selected = e }

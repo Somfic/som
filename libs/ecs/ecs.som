@@ -192,13 +192,27 @@ impl World {
         out
     }
 
+    /// The picture `e` has in a list of entities: the one of the last of its components, in the order their types were first used, that has one, so what an entity is (a camera) wins over
+    /// what every entity has (a name, a place). "" if none does.
+    pub fn icon_of(&self, e: Entity) -> string {
+        let mut found = string::from("")
+        for i in 0..self.order.len {
+            let id = self.order.get(i) else continue
+            let column = self.columns.get(id) else continue
+            if !column.has(e) { continue }
+            let icon = column.icon()
+            if icon.len > 0 { found = icon }
+        }
+        found
+    }
+
     /// Shows each of `e`'s components to `visitor`, one group each (`begin` with its type's name, its fields, `end`). The way something that doesn't know the types looks into an entity.
     pub fn inspect(&mut self, e: Entity, visitor: &mut any Visitor) {
         for i in 0..self.order.len {
             let id = self.order.get(i) else continue
             let column = self.columns.get_mut(id) else continue
             if column.has(e) {
-                visitor.begin(column.name())
+                visitor.begin(column.name(), column.icon())
                 column.inspect(e, visitor)
                 visitor.end()
             }

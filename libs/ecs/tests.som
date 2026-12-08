@@ -27,7 +27,7 @@ struct Notes {
 }
 
 impl Visitor for Notes {
-    fn begin(&mut self, name: string) { self.lines.push("begin {name}"); self.depth += 1 }
+    fn begin(&mut self, name: string, icon: string) { self.lines.push("begin {name}"); self.depth += 1 }
     fn end(&mut self) { self.lines.push(string::from("end")); self.depth -= 1 }
     fn float(&mut self, name: string, value: &mut f32, look: &Look) { self.lines.push("{name} = {*value}") }
     fn int(&mut self, name: string, value: &mut i32, look: &Look) { self.lines.push("{name} = {*value}") }
@@ -44,7 +44,7 @@ impl Visitor for Notes {
 struct Changer {}
 
 impl Visitor for Changer {
-    fn begin(&mut self, name: string) {}
+    fn begin(&mut self, name: string, icon: string) {}
     fn end(&mut self) {}
     fn float(&mut self, name: string, value: &mut f32, look: &Look) { *value += 1.0 }
     fn int(&mut self, name: string, value: &mut i32, look: &Look) { *value = *value * 2 }
@@ -303,7 +303,7 @@ impl Looks {
 }
 
 impl Visitor for Looks {
-    fn begin(&mut self, name: string) {}
+    fn begin(&mut self, name: string, icon: string) {}
     fn end(&mut self) {}
     fn float(&mut self, name: string, value: &mut f32, look: &Look) { self.note(name, look) }
     fn int(&mut self, name: string, value: &mut i32, look: &Look) { self.note(name, look) }
@@ -383,4 +383,55 @@ fn bounds_clamp_a_number() {
     let look = Look::of(Min::of(1.0), Max::of(5.0), none, none, none, none, none, none)
     assert(look.bounded(0.0) == 1.0 && look.bounded(9.0) == 5.0 && look.bounded(3.0) == 3.0, "min and max")
     assert(Look::plain().bounded(123.0) == 123.0, "none")
+}
+
+@Inspect
+@Icon("camera")
+struct Lens {
+    zoom: f32,
+}
+
+@test
+fn an_entity_has_the_icon_of_what_it_is_not_what_every_entity_has() {
+    let mut world = World::new()
+    let camera = world.spawn()
+    world.add(camera, Name::of("camera"))
+    world.add(camera, Transform::identity())
+    world.add(camera, Lens { zoom: 1.0 })
+    assert(world.icon_of(camera) == "camera", "the last that has one: {world.icon_of(camera)}")
+    let bare = world.spawn()
+    world.add(bare, Name::of("bare"))
+    assert(world.icon_of(bare) == "", "a name has none: what every entity has isn't what it is")
+    let nothing = world.spawn()
+    assert(world.icon_of(nothing) == "", "none")
+}
+
+@test
+fn a_component_group_is_begun_with_its_icon() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Lens { zoom: 2.0 })
+    let mut visitor: any Visitor = Icons { seen: List::empty() }
+    world.inspect(e, &mut visitor)
+    let icons = &visitor as? &Icons else return
+    assert(icons.seen.len == 1 && icons.seen[0] == "camera", "{icons.seen.len}")
+}
+
+/// A visitor that writes down the icon each group begins with.
+struct Icons {
+    seen: List<string>,
+}
+
+impl Visitor for Icons {
+    fn begin(&mut self, name: string, icon: string) { self.seen.push(icon) }
+    fn end(&mut self) {}
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) {}
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) {}
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) {}
+    fn text(&mut self, name: string, value: &mut string, look: &Look) {}
+    fn label(&mut self, name: string, text: string, look: &Look) {}
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) {}
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) {}
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
 }

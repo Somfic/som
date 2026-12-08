@@ -4,6 +4,8 @@
 mod trait Storage {
     /// The name of the component type, as the program writes it.
     pub fn name(&self) -> string
+    /// The name of the picture the component type has, "" for none.
+    pub fn icon(&self) -> string
     /// Whether `e` has one.
     pub fn has(&self, e: Entity) -> bool
     /// Takes `e`'s value away, if it has one, and drops it.
@@ -81,6 +83,8 @@ impl<T> Column<T> {
 
 impl<T: Inspect> Storage for Column<T> {
     fn name(&self) -> string = mem::type_name<T>();
+
+    fn icon(&self) -> string = T::icon();
 
     fn has(&self, e: Entity) -> bool {
         let found = self.slot(e)

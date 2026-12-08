@@ -1,4 +1,4 @@
-// The components every world has use of: what an entity is called, and what it hangs from.
+// The components every world has use of: what an entity is called, and what it hangs from. They have no icon: an entity's is of what it is, not of what all of them have.
 
 /// What an entity is called, in a tree of them.
 @Inspect

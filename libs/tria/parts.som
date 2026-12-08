@@ -9,6 +9,8 @@ pub struct Level {
 }
 
 impl ecs::Inspect for Level {
+    fn icon() -> string = string::from("box");
+
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let look = ecs::Look::plain()
         v.label("triangles", "{self.model.triangles}", &look)
@@ -24,6 +26,8 @@ pub struct Actor {
 }
 
 impl ecs::Inspect for Actor {
+    fn icon() -> string = string::from("user");
+
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
         v.label("joints", "{self.character.rig.skeleton.count}", &plain)
@@ -45,6 +49,8 @@ pub struct Eye {
 }
 
 impl ecs::Inspect for Eye {
+    fn icon() -> string = string::from("camera");
+
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
         let near = ecs::Look::of(ecs::Min::of(0.001), none, none, none, none, ecs::Suffix::of("m"), ecs::Tooltip::of("the nearest it draws"), none)
@@ -60,6 +66,8 @@ impl ecs::Inspect for Eye {
 
 /// The air: the hour of the day, the haze, the light shafts and the clouds. A change is picked up by the program's next `update`.
 impl ecs::Inspect for Atmosphere {
+    fn icon() -> string = string::from("sun");
+
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let hour = ecs::Look::of(none, none, ecs::Range::of(0..24), none, none, ecs::Suffix::of("h"), ecs::Tooltip::of("the sun's place in the sky, for an atmosphere"), none)
         let haze = ecs::Look::of(ecs::Min::of(0.0), none, none, none, ecs::Step::of(0.01), none, ecs::Tooltip::of("how much light the air takes from one end of the scene to the other"), none)

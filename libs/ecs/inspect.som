@@ -5,8 +5,8 @@
 /// What looks at a component's fields. Each takes the field's name, a field that can be changed as it is, which the visitor changes if it's edited, and the `Look` its annotations
 /// give it: how it's bounded, whether it's a slider, its unit, tooltip, whether it's read only.
 pub trait Visitor {
-    /// A group of fields starts, a component or a struct in one, called `name`: `end` is where it stops. Groups nest.
-    pub fn begin(&mut self, name: string)
+    /// A group of fields starts, a component or a struct in one, called `name` and with the picture `icon` (a component's `@Icon`, or "" for none): `end` is where it stops. Groups nest.
+    pub fn begin(&mut self, name: string, icon: string)
     pub fn end(&mut self)
     pub fn float(&mut self, name: string, value: &mut f32, look: &Look)
     pub fn int(&mut self, name: string, value: &mut i32, look: &Look)
@@ -62,7 +62,7 @@ pub attribute Inspect
 /// A struct of fields that show themselves is a field: its fields in a group of its own.
 impl<T: Inspect> Field for T {
     fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) {
-        v.begin(name)
+        v.begin(name, string::from(""))
         self.inspect(v)
         v.end()
     }
