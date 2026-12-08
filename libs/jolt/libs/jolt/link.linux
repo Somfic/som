@@ -1,0 +1,2 @@
+# What linking a program that uses libjolt.a needs besides it: Jolt is C++, and som links with a C compiler.
+-lstdc++

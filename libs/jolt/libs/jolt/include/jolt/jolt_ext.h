@@ -1,0 +1,64 @@
+/* What joltc can't do from a language with no C++ callbacks. `use extern "jolt"` imports `jolt.h`,
+ * which brings this in beside joltc's own header. Everything here takes joltc's handles. */
+#ifndef JOLT_EXT_H_
+#define JOLT_EXT_H_ 1
+
+#include "joltc.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* What a ray met first. `fraction` is how far along it; `normal` faces
+ * back at the ray, length 1; `body` is the `JPH_BodyID`. */
+typedef struct JoltExtHit {
+	float fraction;
+	JPH_Vec3 point;
+	JPH_Vec3 normal;
+	JPH_BodyID body;
+} JoltExtHit;
+
+/* The closest thing the ray from `origin` along `direction` (its length is how far it goes) meets, with the
+ * surface's normal there. joltc's `JPH_NarrowPhaseQuery_CastRay` gives the body and the fraction, and
+ * the normal takes a lock on the body. */
+bool JoltExt_CastRayClosest(const JPH_PhysicsSystem* system, const JPH_RVec3* origin, const JPH_Vec3* direction, JoltExtHit* hit);
+
+/* A ragdoll part that hangs from its parent on a hinge: a knee or an elbow. joltc's
+ * `JPH_RagdollSettings_SetPartToParent` takes only a swing and twist. The positions and axes are in the space
+ * the ragdoll is made in, the world's, the way the settings say. */
+typedef struct JoltExtHinge {
+	JPH_RVec3 point1;
+	JPH_Vec3 hingeAxis1;
+	JPH_Vec3 normalAxis1;
+	JPH_RVec3 point2;
+	JPH_Vec3 hingeAxis2;
+	JPH_Vec3 normalAxis2;
+	float limitsMin;
+	float limitsMax;
+	float maxFrictionTorque;
+} JoltExtHinge;
+
+void JoltExt_RagdollSettings_SetPartToParentHinge(JPH_RagdollSettings* settings, int partIndex, const JoltExtHinge* hinge);
+
+/* How hard each bone's joint pulls towards the pose `JPH_Ragdoll_DriveToPoseUsingMotors` last gave it:
+ * `strength[b]` for bone `b`, from 0, which turns its motor off (the joint goes limp), to 1, a spring of
+ * `maxFrequency` hertz with `damping` (1 is critical). Call it after driving. joltc has no way to set a
+ * swing and twist joint's motor. */
+void JoltExt_Ragdoll_SetStrength(JPH_Ragdoll* ragdoll, const float* strength, int count, float maxFrequency, float damping);
+
+/* What Jolt needs set up once for the process before the first physics system, and taken down with the last:
+ * joltc's `JPH_RegisterDefaultAllocator`, `JPH_CreateFactory` and `JPH_RegisterTypes`, counted, so that worlds
+ * made and dropped one after another (a test's) don't make the factory twice. */
+void JoltExt_Init(void);
+void JoltExt_Exit(void);
+
+/* The memory a step takes its working space from, `bytes` of it, got once. joltc can't make one, and
+ * `JPH_PhysicsSystem_Update` wants it. */
+JPH_TempAllocator* JoltExt_TempAllocator_Create(uint32_t bytes);
+void JoltExt_TempAllocator_Destroy(JPH_TempAllocator* allocator);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

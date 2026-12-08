@@ -1,0 +1,143 @@
+// What joltc can't do from a language with no C++ callbacks: see jolt_ext.h.
+
+#include "jolt_ext.h"
+
+#include <mutex>
+
+#include <Jolt/Jolt.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Constraints/HingeConstraint.h>
+#include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
+#include <Jolt/Physics/Ragdoll/Ragdoll.h>
+#include <Jolt/Core/TempAllocator.h>
+
+using namespace JPH;
+
+static void Put(JPH_Vec3* to, Vec3 v)
+{
+	to->x = v.GetX();
+	to->y = v.GetY();
+	to->z = v.GetZ();
+}
+
+static Vec3 Get(const JPH_Vec3* v)
+{
+	return Vec3(v->x, v->y, v->z);
+}
+
+bool JoltExt_CastRayClosest(const JPH_PhysicsSystem* system, const JPH_RVec3* origin, const JPH_Vec3* direction, JoltExtHit* hit)
+{
+	auto physics = reinterpret_cast<const PhysicsSystem*>(system);
+	RRayCast ray(RVec3(origin->x, origin->y, origin->z), Get(direction));
+	RayCastResult result;
+	if (!physics->GetNarrowPhaseQuery().CastRay(ray, result))
+		return false;
+
+	RVec3 point = ray.GetPointOnRay(result.mFraction);
+	hit->fraction = result.mFraction;
+	hit->point = { (float)point.GetX(), (float)point.GetY(), (float)point.GetZ() };
+	hit->body = result.mBodyID.GetIndexAndSequenceNumber();
+
+	BodyLockRead lock(physics->GetBodyLockInterface(), result.mBodyID);
+	Vec3 normal = Vec3::sAxisY();
+	if (lock.SucceededAndIsInBroadPhase())
+		normal = lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point);
+	Put(&hit->normal, normal);
+	return true;
+}
+
+void JoltExt_RagdollSettings_SetPartToParentHinge(JPH_RagdollSettings* settings, int partIndex, const JoltExtHinge* hinge)
+{
+	auto ragdoll = reinterpret_cast<RagdollSettings*>(settings);
+	HingeConstraintSettings* joint = new HingeConstraintSettings();
+	joint->mSpace = EConstraintSpace::WorldSpace;
+	joint->mPoint1 = RVec3(hinge->point1.x, hinge->point1.y, hinge->point1.z);
+	joint->mHingeAxis1 = Get(&hinge->hingeAxis1);
+	joint->mNormalAxis1 = Get(&hinge->normalAxis1);
+	joint->mPoint2 = RVec3(hinge->point2.x, hinge->point2.y, hinge->point2.z);
+	joint->mHingeAxis2 = Get(&hinge->hingeAxis2);
+	joint->mNormalAxis2 = Get(&hinge->normalAxis2);
+	joint->mLimitsMin = hinge->limitsMin;
+	joint->mLimitsMax = hinge->limitsMax;
+	joint->mMaxFrictionTorque = hinge->maxFrictionTorque;
+	ragdoll->mParts[partIndex].mToParent = joint;
+}
+
+static void Spring(MotorSettings& motor, float frequency, float damping)
+{
+	motor.mSpringSettings.mMode = ESpringMode::FrequencyAndDamping;
+	motor.mSpringSettings.mFrequency = frequency;
+	motor.mSpringSettings.mDamping = damping;
+}
+
+void JoltExt_Ragdoll_SetStrength(JPH_Ragdoll* handle, const float* strength, int count, float maxFrequency, float damping)
+{
+	auto ragdoll = reinterpret_cast<Ragdoll*>(handle);
+	const RagdollSettings* settings = ragdoll->GetRagdollSettings();
+	for (int bone = 0; bone < count; ++bone)
+	{
+		int index = settings->GetConstraintIndexForBodyIndex(bone);
+		if (index < 0)
+			continue;
+
+		TwoBodyConstraint* constraint = ragdoll->GetConstraint(index);
+		float s = strength[bone];
+		float frequency = maxFrequency * (s < 1.0f ? s : 1.0f);
+		if (constraint->GetSubType() == EConstraintSubType::SwingTwist)
+		{
+			auto joint = static_cast<SwingTwistConstraint*>(constraint);
+			Spring(joint->GetSwingMotorSettings(), frequency, damping);
+			Spring(joint->GetTwistMotorSettings(), frequency, damping);
+			if (s <= 0.0f)
+			{
+				joint->SetSwingMotorState(EMotorState::Off);
+				joint->SetTwistMotorState(EMotorState::Off);
+			}
+		}
+		else if (constraint->GetSubType() == EConstraintSubType::Hinge)
+		{
+			auto joint = static_cast<HingeConstraint*>(constraint);
+			Spring(joint->GetMotorSettings(), frequency, damping);
+			if (s <= 0.0f)
+				joint->SetMotorState(EMotorState::Off);
+		}
+	}
+}
+
+static std::mutex sInitMutex;
+static int sInitCount = 0;
+
+void JoltExt_Init(void)
+{
+	std::lock_guard<std::mutex> lock(sInitMutex);
+	if (sInitCount++ == 0)
+	{
+		JPH_RegisterDefaultAllocator();
+		JPH_CreateFactory();
+		JPH_RegisterTypes();
+	}
+}
+
+void JoltExt_Exit(void)
+{
+	std::lock_guard<std::mutex> lock(sInitMutex);
+	if (--sInitCount == 0)
+	{
+		JPH_UnregisterTypes();
+		JPH_DestroyFactory();
+	}
+}
+
+JPH_TempAllocator* JoltExt_TempAllocator_Create(uint32_t bytes)
+{
+	return reinterpret_cast<JPH_TempAllocator*>(new TempAllocatorImpl(bytes));
+}
+
+void JoltExt_TempAllocator_Destroy(JPH_TempAllocator* allocator)
+{
+	delete reinterpret_cast<TempAllocatorImpl*>(allocator);
+}
