@@ -22,6 +22,11 @@ pub struct Doll {
     /// How much of its own joints' tension is used (times the simulation's), and how wide a share of the crew's spread each joint is left alone in: what its `Ragdoll` component says.
     pub weight: f32,
     pub tolerance: f32,
+    /// Who it is, by how much it weighs and whether the body is a woman's or a man's: what its bodies' masses are made by, and made again by when it changes.
+    pub build: ragdoll::Build,
+    /// Where it was put, which it is put back at when it is made again, and the points of the model each of its bones holds, which its bodies are fitted to.
+    pub start: Transform,
+    pub points: List<List<Vec3>>,
 }
 
 /// A bone of a ragdoll held by the mouse: which, how far along the ray it was taken, and where it is pulled to.
@@ -71,14 +76,19 @@ pub struct Ragdoll {
     pub tension: f32,
     /// How wide a share of the crew's spread of NASA's neutral body posture each joint is left alone in: 0 pulls to the one posture exactly, 1 leaves a joint anywhere the crew's differ.
     pub tolerance: f32,
+    /// How much the person weighs, in kilograms, and whether the body is a woman's or a man's: the weight is shared out among the parts of the body as theirs is (`ragdoll::Segment`). Changing either makes the ragdoll again, standing where it began.
+    pub kilos: f32,
+    pub woman: bool,
     pub bones: usize,
-    pub mass: f32,
     pub held: string,
     pub root: Vec3,
 }
 
 impl Ragdoll {
-    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, bones: 0, mass: 0.0, held: string::from(""), root: vec3(0.0, 0.0, 0.0) };
+    /// A man of a child's size, as the figure is.
+    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0) };
+
+    pub fn build(&self) -> ragdoll::Build = ragdoll::Build { kilos: self.kilos, woman: self.woman };
 }
 
 /// How quickly a held bone comes to where the mouse is, as the spring that pulls it turns in a second (radians): critically damped, so it arrives and stops, and a bone taken far goes at some speed.
@@ -92,9 +102,6 @@ impl Ragdoll {
 
 /// How wide a share of the crew's spread (`Posture::tolerance`) a joint is left alone in, to start with.
 @const TOLERANCE: f32 = 0.2
-
-/// How heavy a ragdoll of the figure is, in kilograms, shared out by how much room each bone takes: the figure is a child's size.
-@const FIGURE_MASS: f32 = 35.0
 
 /// How much of the tension of the joints is used to start with: enough to hold a posture, not to stand against gravity.
 @const WEIGHT: f32 = 1.0
@@ -129,11 +136,11 @@ impl Simulation {
 
     /// A ragdoll for `entity`, made from `skeleton` (standing in its bind pose, RiggedFigure's names) with its root moved to `at`, pulled to the neutral body posture. `points` are the points of the model
     /// each bone holds (`bone_points_of`), which its capsule is fitted to; none, and a bone has the shape one usually has. False if it couldn't be made.
-    pub fn add_doll(&mut self, entity: ecs::Entity, skeleton: &anim::Skeleton, at: Transform, points: &List<List<Vec3>>) -> bool {
+    pub fn add_doll(&mut self, entity: ecs::Entity, skeleton: &anim::Skeleton, at: Transform, points: &List<List<Vec3>>, build: &ragdoll::Build) -> bool {
         let bind = skeleton.bind_pose().places(skeleton)
         let joints = @ragdoll::Joints::figure()
         let axes = ragdoll::BodyAxes::y_up_facing_z()
-        let desc = ragdoll::body_fitted(skeleton, &bind, &joints, FIGURE_MASS, axes.forward, points)
+        let desc = ragdoll::body_fitted(skeleton, &bind, &joints, build, axes.forward, points)
         let mut placed: List<Transform> = List::with_capacity(bind.len)
         for p in &bind { placed.push(at * p) }
         let made = doll_made(&mut self.world, &desc, placed.as_slice()) else return false
@@ -144,7 +151,7 @@ impl Simulation {
         tension.weight = self.weight
         let mut masses: List<f32> = List::with_capacity(desc.bones.len)
         for b in &desc.bones { masses.push(b.mass) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: ragdoll::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points) })
         true
     }
 
@@ -170,10 +177,27 @@ impl Simulation {
     }
 
     /// What `entity`'s `Ragdoll` component says of its ragdoll: how much of its joints' tension to use, and how wide a share of the crew's spread a joint is left alone in, which fits its rests again if it changed.
-    pub fn settle(&mut self, entity: ecs::Entity, tension: f32, tolerance: f32) {
+    pub fn settle(&mut self, entity: ecs::Entity, tension: f32, tolerance: f32, build: &ragdoll::Build) {
         for i in 0..self.dolls.len {
             let d = self.dolls.get_mut(i) else continue
             if d.entity != entity { continue }
+            if (build.kilos - d.build.kilos).abs() > 0.0001 || build.woman != d.build.woman {
+                // Another body: its bodies are made again, put back where it began, and what was held of it is let go of.
+                let skeleton = d.tension.skeleton.copy()
+                let bind = skeleton.bind_pose().places(&skeleton)
+                let joints = @ragdoll::Joints::figure()
+                let desc = ragdoll::body_fitted(&skeleton, &bind, &joints, build, ragdoll::BodyAxes::y_up_facing_z().forward, &d.points)
+                let mut placed: List<Transform> = List::with_capacity(bind.len)
+                for p in &bind { placed.push(d.start * p) }
+                physics::World::remove_ragdoll(&mut self.world, d.id)
+                self.held = none
+                let made = doll_made(&mut self.world, &desc, placed.as_slice()) else continue
+                d.id = made
+                let mut masses: List<f32> = List::with_capacity(desc.bones.len)
+                for b in &desc.bones { masses.push(b.mass) }
+                d.masses = masses
+                d.build = ragdoll::Build { kilos: build.kilos, woman: build.woman }
+            }
             d.weight = tension.clamp(0.0, 1.0)
             if (tolerance - d.tolerance).abs() > 0.0001 {
                 d.tolerance = tolerance.max(0.0)
@@ -317,9 +341,22 @@ impl ecs::Inspect for Ragdoll {
         let band = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how wide a share of the crew's spread of NASA's neutral body posture a joint is left alone in"), none).named(none, ecs::Group::of("Posture"))
         v.float("tolerance", &mut self.tolerance, &band)
         let info = ecs::Look::plain().named(none, ecs::Group::of("Body"))
+        let heavy = ecs::Look::of(none, none, none, ecs::Slider::of(5.0, 150.0), ecs::Step::of(1.0), none, ecs::Tooltip::of("how much the person weighs, in kilograms: shared out among the parts of the body as a person's is"), none).named(none, ecs::Group::of("Body"))
+        v.float("kilos", &mut self.kilos, &heavy)
+        v.boolean("woman", &mut self.woman, &info)
         v.label("bones", "{self.bones}", &info)
-        v.label("mass", "{self.mass} kg", &info)
         v.vec3("root", &mut self.root, &ecs::Look::of(none, none, none, none, none, none, none, ecs::Readonly::of()).named(none, ecs::Group::of("Body")))
         v.label("held", if self.held.len > 0 { Share::share(&self.held) } else { string::from("nothing") }, &info)
     }
+}
+
+/// What `points` holds, as a list of its own.
+fn copied(points: &List<List<Vec3>>) -> List<List<Vec3>> {
+    let mut out: List<List<Vec3>> = List::with_capacity(points.len)
+    for held in points {
+        let mut one: List<Vec3> = List::with_capacity(held.len)
+        for p in held { one.push(p) }
+        out.push(one)
+    }
+    out
 }
