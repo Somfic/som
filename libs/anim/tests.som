@@ -1,0 +1,198 @@
+// `som test libs/anim` runs these: a skeleton's places from a pose, the palette, and a clip sampled.
+
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
+
+fn near3(a: Vec3, b: Vec3) -> bool = near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z)
+
+fn quarter() -> f32 = 1.5707964
+
+/// A hip, a knee 1 m below it, an ankle 1 m below that: a chain along -y, built standing, the hip 2 m up.
+fn leg() -> Skeleton {
+    let mut names: List<string> = List::empty()
+    names.push(string::from("hip"))
+    names.push(string::from("knee"))
+    names.push(string::from("ankle"))
+    let mut parents: List<i32> = List::empty()
+    parents.push(-1)
+    parents.push(0)
+    parents.push(1)
+    let mut bind: List<Transform> = List::empty()
+    bind.push(Transform::at(vec3(0.0, 2.0, 0.0)))
+    bind.push(Transform::at(vec3(0.0, -1.0, 0.0)))
+    bind.push(Transform::at(vec3(0.0, -1.0, 0.0)))
+    // Each joint's inverse bind: undoes where it is in the model as built: 2 up, 1 up, 0.
+    let mut inverse_bind: List<Mat4> = List::empty()
+    inverse_bind.push(Transform::at(vec3(0.0, -2.0, 0.0)) as Mat4)
+    inverse_bind.push(Transform::at(vec3(0.0, -1.0, 0.0)) as Mat4)
+    inverse_bind.push(Transform::at(vec3(0.0, 0.0, 0.0)) as Mat4)
+    Skeleton { names, parents, bind, inverse_bind, origin: Transform::identity() }
+}
+
+@test
+fn a_skeleton_with_each_parent_first_is_valid() {
+    assert(leg().is_valid(), "the leg")
+    let mut broken = leg()
+    broken.parents = List::empty()
+    broken.parents.push(1)
+    broken.parents.push(0)
+    broken.parents.push(1)
+    assert(!broken.is_valid(), "a parent after its child isn't a skeleton")
+    let mut short = leg()
+    short.bind.pop()
+    assert(!short.is_valid(), "a joint without a bind place")
+}
+
+@test
+fn joints_are_found_by_name() {
+    let skeleton = leg()
+    assert(skeleton.count == 3, "{skeleton.count}")
+    assert(skeleton.index_of(&string::from("knee")) == 1, "knee")
+    assert(skeleton.index_of(&string::from("elbow")) == none, "no elbow")
+}
+
+/// Where joint `i` is, or far away if there is no such joint.
+fn place_of(places: &List<Transform>, i: usize) -> Vec3 {
+    let p = places.get(i) else return vec3(99.0, 99.0, 99.0)
+    p.position
+}
+
+@test
+fn the_bind_pose_puts_each_joint_where_the_model_was_built() {
+    let skeleton = leg()
+    let places = skeleton.bind_pose().places(&skeleton)
+    let at = (i: usize) => place_of(&places, i)
+    assert(near3(at(0), vec3(0.0, 2.0, 0.0)), "hip")
+    assert(near3(at(1), vec3(0.0, 1.0, 0.0)), "knee")
+    assert(near3(at(2), vec3(0.0, 0.0, 0.0)), "ankle")
+}
+
+@test
+fn the_palette_of_the_bind_pose_moves_nothing() {
+    let skeleton = leg()
+    let palette = skeleton.bind_pose().palette(&skeleton)
+    let v = vec4(0.3, 0.7, -0.2, 1.0)
+    for i in 0..palette.len {
+        let m = palette.get(i) else continue
+        let moved = (*m * v).xyz
+        assert(near3(moved, v.xyz), "joint {i} moves a vertex to {moved.x}, {moved.y}, {moved.z}")
+    }
+}
+
+@test
+fn turning_a_joint_carries_what_hangs_from_it() {
+    let skeleton = leg()
+    let mut pose = skeleton.bind_pose()
+    // The knee turns a quarter about x: the ankle, 1 m below it, swings to be 1 m behind (-z) it, at the knee's height.
+    let turn = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), quarter())
+    let knee = pose.locals.get_mut(1) else return
+    knee.rotation = turn
+    let places = pose.places(&skeleton)
+    let ankle = places.get(2) else return
+    assert(near3(ankle.position, vec3(0.0, 1.0, -1.0)), "{ankle.position.x}, {ankle.position.y}, {ankle.position.z}")
+    // A vertex at the ankle in the bind pose, held by the ankle, goes with it.
+    let palette = pose.palette(&skeleton)
+    let m = palette.get(2) else return
+    let moved = (*m * vec4(0.0, 0.0, 0.0, 1.0)).xyz
+    assert(near3(moved, vec3(0.0, 1.0, -1.0)), "{moved.x}, {moved.y}, {moved.z}")
+}
+
+@test
+fn the_origin_places_the_whole_skeleton_in_its_world() {
+    let mut skeleton = leg()
+    skeleton.origin = Transform::at(vec3(10.0, 0.0, 0.0))
+    let places = skeleton.bind_pose().places(&skeleton)
+    let hip = places.get(0) else return
+    assert(near3(hip.position, vec3(10.0, 2.0, 0.0)), "{hip.position.x}")
+    // The palette carries it: a vertex at the hip's bind place is at the hip's place in the world.
+    let palette = skeleton.bind_pose().palette(&skeleton)
+    let m = palette.get(0) else return
+    let moved = (*m * vec4(0.0, 2.0, 0.0, 1.0)).xyz
+    assert(near3(moved, vec3(10.0, 2.0, 0.0)), "{moved.x}")
+}
+
+/// A clip of two joints over 3 frames at 2 a second: joint 0 moves 0, 1, 2 along x, joint 1 turns 0, a quarter, a half about y.
+fn walk() -> Clip {
+    let mut locals: List<Transform> = List::empty()
+    for f in 0..3 {
+        locals.push(Transform::at(vec3(f as f32, 0.0, 0.0)))
+        locals.push(Transform::new(vec3(0.0, 0.0, 0.0), Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), quarter() * f as f32)))
+    }
+    Clip { name: string::from("walk"), fps: 2.0, frames: 3, joints: 2, locals }
+}
+
+fn posed(clip: &Clip, time: f32, looped: bool) -> Pose {
+    let mut pose = Pose { locals: List::empty() }
+    clip.sample(time, looped, &mut pose)
+    pose
+}
+
+@test
+fn a_clip_is_as_long_as_its_frames_go() {
+    assert(near(walk().duration, 1.0), "{walk().duration}")
+}
+
+@test
+fn sampling_on_a_frame_gives_the_frame() {
+    let pose = posed(&walk(), 0.5, false)
+    let a = pose.locals.get(0) else return
+    assert(near3(a.position, vec3(1.0, 0.0, 0.0)), "{a.position.x}")
+}
+
+@test
+fn sampling_between_frames_blends_them() {
+    let pose = posed(&walk(), 0.25, false)
+    let a = pose.locals.get(0) else return
+    assert(near3(a.position, vec3(0.5, 0.0, 0.0)), "{a.position.x}")
+    let b = pose.locals.get(1) else return
+    // Half way from no turn to a quarter: an eighth.
+    let wanted = Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), quarter() * 0.5)
+    assert(near3(b.rotation.rotate(vec3(0.0, 0.0, 1.0)), wanted.rotate(vec3(0.0, 0.0, 1.0))), "an eighth")
+}
+
+@test
+fn past_the_end_a_clip_stays_there_or_goes_round() {
+    let stays = posed(&walk(), 5.0, false)
+    let a = stays.locals.get(0) else return
+    assert(near3(a.position, vec3(2.0, 0.0, 0.0)), "stays at the end: {a.position.x}")
+    // Looped, the clip is 3 frames long, 1.5 s: 1.75 s in is 0.25 s in, a frame and a half... of the way round.
+    let round = posed(&walk(), 1.75, true)
+    let b = round.locals.get(0) else return
+    assert(near3(b.position, vec3(0.5, 0.0, 0.0)), "round: {b.position.x}")
+}
+
+@test
+fn a_looped_clip_blends_its_last_frame_into_its_first() {
+    // 1.25 s is between the last frame (1.0 s, x = 2) and the first (1.5 s round, x = 0): half way is x = 1.
+    let pose = posed(&walk(), 1.25, true)
+    let a = pose.locals.get(0) else return
+    assert(near3(a.position, vec3(1.0, 0.0, 0.0)), "{a.position.x}")
+}
+
+@test
+fn before_the_start_is_the_start() {
+    let pose = posed(&walk(), -3.0, false)
+    let a = pose.locals.get(0) else return
+    assert(near3(a.position, vec3(0.0, 0.0, 0.0)), "{a.position.x}")
+}
+
+@test
+fn the_turn_goes_the_short_way_between_frames() {
+    let mut locals: List<Transform> = List::empty()
+    // 10 degrees, then 350: 20 degrees back, not 340 forward.
+    locals.push(Transform::new(vec3(0.0, 0.0, 0.0), Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), 0.1745329)))
+    locals.push(Transform::new(vec3(0.0, 0.0, 0.0), Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), 6.1086524)))
+    let clip = Clip { name: string::from("flip"), fps: 1.0, frames: 2, joints: 1, locals }
+    let pose = posed(&clip, 0.5, false)
+    let a = pose.locals.get(0) else return
+    assert(near3(a.rotation.rotate(vec3(0.0, 0.0, 1.0)), vec3(0.0, 0.0, 1.0)), "half way is no turn")
+}
+
+@test
+fn an_empty_clip_leaves_the_pose_be() {
+    let clip = Clip { name: string::from("none"), fps: 30.0, frames: 0, joints: 0, locals: List::empty() }
+    let skeleton = leg()
+    let mut pose = skeleton.bind_pose()
+    clip.sample(1.0, true, &mut pose)
+    let hip = pose.locals.get(0) else return
+    assert(near3(hip.position, vec3(0.0, 2.0, 0.0)), "untouched")
+}
