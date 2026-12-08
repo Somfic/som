@@ -2704,6 +2704,29 @@ impl Gltf {
         out
     }
 
+    /// The triangles of every mesh shown in scene `scene`, in the world: the points of all of them, each put through its node's world matrix, and the corners of the triangles by number, three to a triangle, into the points. For what
+    /// has to be solid, as a physics world's level is. A primitive that isn't triangles is left out; fails as `instances` does, and for a primitive whose points or indices can't be read.
+    pub fn triangles(&self, scene: usize) -> (List<Vec3>, List<u32>)! {
+        let placed = self.instances(scene)?
+        let mut points: List<Vec3> = List::empty()
+        let mut corners: List<u32> = List::empty()
+        for instance in &placed {
+            let mesh = self.meshes.get(instance.mesh) else fail "mesh {instance.mesh} isn't there"
+            for primitive in &mesh.primitives {
+                if !primitive.is_triangles() { continue }
+                let first = points.len as u32
+                let local = self.positions(&primitive)?
+                for p in &local {
+                    let moved = instance.world * vec4(p.x, p.y, p.z, 1.0)
+                    points.push(vec3(moved.x, moved.y, moved.z))
+                }
+                let order = self.indices(&primitive)?
+                for i in &order { corners.push(first + i) }
+            }
+        }
+        (points, corners)
+    }
+
     /// Every light shown in scene `scene`, with where it is, exactly as `instances` does it for the
     /// meshes: the same nodes in the same order with the same world matrices (a node can have both
     /// a mesh and a light). Fails as `instances` does, and for a light that isn't there.

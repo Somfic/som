@@ -9,6 +9,7 @@
 //! standing with the joints' own frames along the body's (`BodyAxes`), which is how a ragdoll's skeleton is made.
 
 use anim from "../anim"
+use ik from "../ik"
 
 /// Which side of the body a joint is: the abduction and the turn of an arm or a leg go the other way for the other.
 pub enum Side {
@@ -213,5 +214,103 @@ impl Posture {
         limit.neutral = bind.rotation * turn
         limit.dead_band = band.max(LEAST_BAND)
         limit.tension = tension
+    }
+}
+
+/// Where the bone of joint `i` points in the bind pose: from the joint to its first child, or for one with none, on from the way it hangs from its parent. Not of length 1 (it is the bone), and `i` may be a joint with
+/// no bone at all, which gives nothing.
+fn bone_of(skeleton: &anim::Skeleton, bind: &List<Transform>, i: usize) -> Vec3 {
+    let place = bind.get(i) else return vec3(0.0, 0.0, 0.0)
+    for j in (i + 1)..skeleton.count {
+        let parent = skeleton.parents.get(j) else break
+        if *parent == i as i32 {
+            let child = bind.get(j) else break
+            return child.position - place.position
+        }
+    }
+    let parent = skeleton.parents.get(i) else return vec3(0.0, 0.0, 0.0)
+    if *parent < 0 { return vec3(0.0, 0.0, 0.0) }
+    let above = bind.get(*parent as usize) else return vec3(0.0, 0.0, 0.0)
+    place.position - above.position
+}
+
+impl Posture {
+    /// `fit`, for any rig: the joints' own frames and the way the bind pose stands (arms down, out in a T, or between) don't matter. Each bone the posture speaks of is given the way it points in the posture (the thigh forward and out by the hip angles, the shin
+    /// folded back from it by the knee's, the foot's toes down by the ankle's, the upper arm raised and out by the shoulder's, the forearm folded forward from it by the elbow's, the trunk and neck bent forward), and each joint's rest is the turn
+    /// that takes the way its bone points in the bind pose (`bind`: `Pose::places`) to that, which leaves its twist as the bind pose had it. The joints it doesn't speak of keep their bind rotation, carried round with their parents. Every joint of `skeleton`
+    /// gets a rest in `limits` (a `Limits` for each, made if there isn't one); the dead band and tension are for the posture's joints.
+    pub fn fit_by_directions(&self, skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joints, axes: &BodyAxes, tolerance: &Posture, tension: f32, limits: &mut List<anim::Limits>) {
+        let count = skeleton.count
+        while limits.len < count { limits.push(anim::Limits::free()) }
+        // The way each bone the posture speaks of points, by joint, and how far from it the joint isn't pulled.
+        let mut wants: List<Vec3> = List::with_capacity(count)
+        let mut bands: List<f32> = List::with_capacity(count)
+        for _ in 0..count {
+            wants.push(vec3(0.0, 0.0, 0.0))
+            bands.push(-1.0)
+        }
+        let down = -axes.up
+        let legs = degrees(tolerance.hip_flexion.max(tolerance.hip_abduction))
+        let arm = degrees(tolerance.shoulder_flexion.max(tolerance.shoulder_abduction).max(tolerance.shoulder_rotation))
+        for side in [Side::Left, Side::Right] {
+            let left = match side { Side::Left => true, Side::Right => false }
+            let thigh = self.hip(axes, side).rotate(down)
+            // The shin is folded back from the thigh, and the foot is square to the shin and then toes down.
+            let shin = Quat::from_axis_angle(axes.left, degrees(self.knee_flexion)).rotate(thigh)
+            let square = shin.cross(axes.left).normalized
+            let foot = Quat::from_axis_angle(axes.left, degrees(self.ankle_plantar)).rotate(square)
+            let upper = self.shoulder(axes, side).rotate(down)
+            let fold = upper.cross(axes.forward).normalized
+            let fore = Quat::from_axis_angle(fold, degrees(self.elbow_flexion)).rotate(upper)
+            self.lead(skeleton, if left { &joints.left_hip } else { &joints.right_hip }, thigh, legs, &mut wants, &mut bands)
+            self.lead(skeleton, if left { &joints.left_knee } else { &joints.right_knee }, shin, degrees(tolerance.knee_flexion), &mut wants, &mut bands)
+            self.lead(skeleton, if left { &joints.left_ankle } else { &joints.right_ankle }, foot, degrees(tolerance.ankle_plantar), &mut wants, &mut bands)
+            self.lead(skeleton, if left { &joints.left_shoulder } else { &joints.right_shoulder }, upper, arm, &mut wants, &mut bands)
+            self.lead(skeleton, if left { &joints.left_elbow } else { &joints.right_elbow } , fore, degrees(tolerance.elbow_flexion), &mut wants, &mut bands)
+        }
+        let trunk = Quat::from_axis_angle(axes.left, degrees(self.waist_flexion)).rotate(axes.up)
+        self.lead(skeleton, &joints.waist, trunk, degrees(tolerance.waist_flexion), &mut wants, &mut bands)
+        let head = Quat::from_axis_angle(axes.left, degrees(self.waist_flexion + self.neck_flexion)).rotate(axes.up)
+        self.lead(skeleton, &joints.neck, head, degrees(tolerance.neck_flexion), &mut wants, &mut bands)
+        // Each joint's rotation in the model at rest, parents first.
+        let mut turned: List<Quat> = List::with_capacity(count)
+        for i in 0..count {
+            let place = bind.get(i) else break
+            let parent = skeleton.parents.get(i) else break
+            let want = wants.get(i) else break
+            let band = bands.get(i) else break
+            let bone = bone_of(skeleton, bind, i)
+            let led = *band >= 0.0 && bone.length > 0.00001
+            let rest = if led {
+                ik::turn_between(bone, *want) * place.rotation
+            } else if *parent < 0 {
+                place.rotation
+            } else {
+                // Not led: it keeps its own turn from its parent, which has been moved.
+                let was = bind.get(*parent as usize) else break
+                let moved = turned.get(*parent as usize) else break
+                *moved * (was.rotation.inverse * place.rotation)
+            }
+            turned.push(rest)
+            let local = if *parent < 0 { rest } else {
+                let above = turned.get(*parent as usize) else break
+                above.inverse * rest
+            }
+            let limit = limits.get_mut(i) else break
+            limit.neutral = local
+            if led {
+                limit.dead_band = band.max(LEAST_BAND)
+                limit.tension = tension
+            }
+        }
+    }
+
+    /// Notes that joint `name` is led by the posture: its bone points `way`, and the joint isn't pulled within `band` of it.
+    fn lead(&self, skeleton: &anim::Skeleton, name: &string, way: Vec3, band: f32, wants: &mut List<Vec3>, bands: &mut List<f32>) {
+        let at = skeleton.index_of(name) else return
+        let w = wants.get_mut(at) else return
+        *w = way
+        let b = bands.get_mut(at) else return
+        *b = band
     }
 }

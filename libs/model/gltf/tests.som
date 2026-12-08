@@ -2447,3 +2447,31 @@ fn brain_stems_skin_and_animation_are_read() {
     let mesh = gltf.meshes.get(0) else @fail("no mesh")
     assert(mesh.primitives.len == 59 && gltf.materials.len == 59, "{mesh.primitives.len} primitives, {gltf.materials.len} materials")
 }
+
+@test
+fn the_triangles_of_a_scene_are_in_the_world_three_corners_to_a_triangle() {
+    // The triangle (0,0,0) (1,0,0) (0,1,0) shown by two nodes: one moved 10 along x, the other 5 up.
+    let bin = triangle_bin()
+    let body = "'scenes': [{{'nodes': [0, 1]}}], 'nodes': [{{'mesh': 0, 'translation': [10, 0, 0]}}, {{'mesh': 0, 'translation': [0, 5, 0]}}],
+     'meshes': [{{'primitives': [{{'attributes': {{'POSITION': 0, 'NORMAL': 1, 'TEXCOORD_0': 2}}, 'indices': 3}}]}}],
+     'accessors': [
+        {{'bufferView': 0, 'componentType': 5126, 'count': 3, 'type': 'VEC3'}},
+        {{'bufferView': 1, 'componentType': 5126, 'count': 3, 'type': 'VEC3'}},
+        {{'bufferView': 2, 'componentType': 5126, 'count': 3, 'type': 'VEC2'}},
+        {{'bufferView': 3, 'componentType': 5123, 'count': 3, 'type': 'SCALAR'}}],
+     'bufferViews': [
+        {{'buffer': 0, 'byteOffset': 0, 'byteLength': 36}},
+        {{'buffer': 0, 'byteOffset': 36, 'byteLength': 36}},
+        {{'buffer': 0, 'byteOffset': 72, 'byteLength': 24}},
+        {{'buffer': 0, 'byteOffset': 96, 'byteLength': 6}}]"
+    let file = glb(doc_bin(body, bin.len), bin.as_slice())
+    let gltf = load(&file)
+    let (points, corners) = gltf.triangles(0) else e => @fail("triangles: {e}")
+    assert_eq(points.len, 6, "three points for each")
+    assert_eq(corners.len, 6, "two triangles")
+    assert(at3(&points, 1).x == 11.0 && at3(&points, 2).y == 1.0, "the first, moved along x")
+    assert(at3(&points, 3).y == 5.0 && at3(&points, 5).y == 6.0, "the second, moved up")
+    // The second's corners are numbered into the same list, after the first's points.
+    let ids = corners.get(3) else @fail("no corner")
+    assert_eq(*ids, 3, "numbered past the first's three points")
+}

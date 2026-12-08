@@ -401,3 +401,61 @@ fn a_ragdoll_hangs_the_root_fixed_a_knee_on_a_hinge_and_the_rest_on_swings() {
         _ => @fail("the knee isn't a hinge"),
     }
 }
+
+/// A hip, left leg and a foot standing: Hips, LeftUpLeg at (0.1, 0.95, 0), LeftLeg at (0.1, 0.5, 0), LeftFoot at (0.1, 0.1, 0), LeftToe at (0.1, 0.05, 0.15), straight, their own frames the model's.
+fn standing_leg() -> anim::Skeleton {
+    let names = ["Hips", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToe"]
+    let parents = [-1, 0, 1, 2, 3]
+    let places = [vec3(0.0, 1.0, 0.0), vec3(0.1, 0.95, 0.0), vec3(0.1, 0.5, 0.0), vec3(0.1, 0.1, 0.0), vec3(0.1, 0.05, 0.15)]
+    let mut list: List<string> = List::empty()
+    let mut up: List<i32> = List::empty()
+    let mut bind: List<Transform> = List::empty()
+    let mut inverse_bind: List<Mat4> = List::empty()
+    for i in 0..5 {
+        list.push(string::from(names[i]))
+        up.push(parents[i])
+        bind.push(Transform::at(if i == 0 { places[0] } else { places[i] - places[i - 1] }))
+        inverse_bind.push(Mat4::identity())
+    }
+    anim::Skeleton { names: list, parents: up, bind, inverse_bind, origin: Transform::identity() }
+}
+
+@test
+fn fitting_by_directions_points_the_bones_as_the_clinical_angles_say_whatever_the_bind_pose() {
+    let skeleton = standing_leg()
+    let bind = skeleton.bind_pose().places(&skeleton)
+    let mut limits: List<anim::Limits> = List::empty()
+    Posture::msis().fit_by_directions(&skeleton, &bind, &Joints::humanoid(), &BodyAxes::y_up_facing_z(), &Posture::tolerance(), 0.3, &mut limits)
+    let places = skeleton.neutral_pose(&limits).places(&skeleton)
+    let hip = places.get(1) else @fail("no hip")
+    let knee = places.get(2) else @fail("no knee")
+    let ankle = places.get(3) else @fail("no ankle")
+    let toe = places.get(4) else @fail("no toe")
+    // The thigh: flexed 50 forward and out 18.5 to the left of straight down. The shin: folded back 50 from it. The foot: square to the shin, toes down 21.
+    let thigh = (knee.position - hip.position).normalized
+    assert((thigh.x - 0.204).abs() < 0.02 && (thigh.y + 0.610).abs() < 0.02 && (thigh.z - 0.766).abs() < 0.02, "thigh {thigh.x} {thigh.y} {thigh.z}")
+    let shin = (ankle.position - knee.position).normalized
+    assert((shin.x - 0.204).abs() < 0.02 && (shin.y + 0.979).abs() < 0.02 && shin.z.abs() < 0.05, "shin {shin.x} {shin.y} {shin.z}")
+    let foot = (toe.position - ankle.position).normalized
+    assert(foot.y < -0.3 && foot.z > 0.85, "toes down and forward: {foot.x} {foot.y} {foot.z}")
+    // The bones are as long as they were.
+    let bone = (knee.position - hip.position).length
+    assert((bone - 0.45).abs() < 0.001, "{bone}")
+}
+
+@test
+fn a_figure_fitted_by_directions_is_pulled_to_the_posture_from_straight() {
+    let skeleton = standing_leg()
+    let bind = skeleton.bind_pose().places(&skeleton)
+    let mut limits: List<anim::Limits> = List::empty()
+    Posture::msis().fit_by_directions(&skeleton, &bind, &Joints::humanoid(), &BodyAxes::y_up_facing_z(), &Posture::tolerance(), 0.3, &mut limits)
+    let tension = Tension::new(skeleton, limits)
+    let mut straight: List<Transform> = List::empty()
+    for p in &bind { straight.push(p) }
+    let plan = tension.plan(straight.as_slice())
+    let knee = plan.strengths.get(2) else @fail("no strength")
+    let hip = plan.strengths.get(1) else @fail("no strength")
+    assert(*knee > 0.0 && *hip > 0.0, "straight legs are pulled: {*hip} {*knee}")
+    let root = plan.strengths.get(0) else @fail("no strength")
+    assert(near(*root, 0.0), "the root isn't")
+}
