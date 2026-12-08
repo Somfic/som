@@ -1,0 +1,5 @@
+// expect: error MaybeOutOfBounds
+
+/// `3 * t + 3` can be `n` where `t < n / 3`.
+fn third(a: &[i32], t: usize) -> i32 = if t < a.len / 3 { a[3 * t + 3] } else { 0 };
+fn main() -> i32 = third(&[1, 2, 3], 0);

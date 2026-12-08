@@ -268,6 +268,17 @@ impl<P: Clone + PartialEq> Facts<P> {
         self.facts.is_empty()
     }
 
+    /// Each place something is known of, once.
+    pub fn places(&self) -> Vec<P> {
+        let mut found: Vec<P> = Vec::new();
+        for place in self.facts.iter().flat_map(|f| f.kind.places()) {
+            if !found.contains(place) {
+                found.push(place.clone());
+            }
+        }
+        found
+    }
+
     /// What these facts say that `other` doesn't, each as a condition: what a loop's changes
     /// forgot, to try as what holds each time round it.
     pub fn missing_from(&self, other: &Facts<P>) -> Vec<Cond<P>> {
@@ -283,19 +294,28 @@ impl<P: Clone + PartialEq> Facts<P> {
 
     /// After two branches, one ending with these facts and the other with `other`'s: what
     /// holds either way. A fact of one is kept where the other knows it too, as it is or
-    /// more: `i <= 3` of one and `i <= 2` of the other is `i <= 3`.
+    /// more: `i <= 3` of one and `i <= 2` of the other is `i <= 3`. Either side's, so `hi <=
+    /// len` of one and `hi == mid`, `mid <= len` of the other keeps `hi <= len`.
     pub fn join(&mut self, other: &Facts<P>) {
-        let kept: Vec<Fact<P>> = (self.facts.iter())
-            .filter(|f| {
-                let cond = match &f.kind {
-                    FactKind::Le(a, b, d) => Cond::Le(a.clone(), b.clone(), *d),
-                    FactKind::Ne(a, b, d) => Cond::Ne(a.clone(), b.clone(), *d),
-                    FactKind::Is(p, truth) => Cond::Is(p.clone(), *truth),
-                };
-                other.holds(&cond)
-            })
-            .cloned()
-            .collect();
+        let held = |of: &Facts<P>, by: &Facts<P>| -> Vec<Fact<P>> {
+            (of.facts.iter())
+                .filter(|f| {
+                    let cond = match &f.kind {
+                        FactKind::Le(a, b, d) => Cond::Le(a.clone(), b.clone(), *d),
+                        FactKind::Ne(a, b, d) => Cond::Ne(a.clone(), b.clone(), *d),
+                        FactKind::Is(p, truth) => Cond::Is(p.clone(), *truth),
+                    };
+                    by.holds(&cond)
+                })
+                .cloned()
+                .collect()
+        };
+        let mut kept = held(self, other);
+        for fact in held(other, self) {
+            if !kept.iter().any(|k| k.kind == fact.kind) {
+                kept.push(fact);
+            }
+        }
         self.facts = kept;
         self.unsigned.retain(|p| other.unsigned.contains(p));
         self.limits.retain(|l| other.limits.contains(l));

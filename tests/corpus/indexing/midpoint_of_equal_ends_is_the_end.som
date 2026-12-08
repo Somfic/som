@@ -1,0 +1,5 @@
+// expect: error MaybeOutOfBounds
+
+/// `(lo + hi) / 2` is below `hi` only where `lo < hi`: with `lo == hi == a.len` it is `a.len`.
+fn middle(a: &[i32], lo: usize, hi: usize) -> i32 = if lo <= hi && hi <= a.len { a[(lo + hi) / 2] } else { 0 };
+fn main() -> i32 = middle(&[1], 0, 1);

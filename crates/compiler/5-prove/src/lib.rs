@@ -10,6 +10,7 @@
 
 mod called;
 mod calls;
+mod bounds;
 mod changes;
 mod elements;
 pub mod error;
@@ -67,6 +68,7 @@ pub fn prove_all(ast: &Ast, names: &Names, typed: &Typed, precompiled_too: bool)
         }
         if let Some(body) = func.body {
             prover.facts = Facts::default();
+            prover.place_ints.clear();
             prover.impl_block = names.impl_of(id);
             prover.proving = Some(id);
             prover.assume_requires(id);
@@ -152,6 +154,8 @@ fn starts_inside(span: &Span, region: &Span) -> bool {
 pub enum Place {
     Path { root: DefId, path: Vec<Box<str>> },
     Len(DefId),
+    /// What a place never below 0 divided by a number from 2 is: `n / 3`.
+    Quotient(Box<Place>, i128),
 }
 
 impl Place {
@@ -172,7 +176,17 @@ impl Place {
                     path: other_path,
                 },
             ) => root == other_root && path.starts_with(other_path),
+            // Changes with what it's of.
+            (Place::Quotient(of, _), _) => of.within(other),
             _ => false,
+        }
+    }
+
+    /// The variable it's of.
+    pub(crate) fn root(&self) -> DefId {
+        match self {
+            Place::Path { root, .. } | Place::Len(root) => *root,
+            Place::Quotient(of, _) => of.root(),
         }
     }
 }

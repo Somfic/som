@@ -53,9 +53,21 @@ impl Prover<'_> {
             || (len.is_number()
                 && (self.range_of(index))
                     .is_some_and(|(least, most)| least >= 0 && most < len.offset));
+        // `(lo + hi) / 2`, no value followed: at most `hi - 1`, below the length.
+        let known = known || self.bounded_below(index, &len);
         if !known {
             self.out_of_bounds(id, object, index, reading);
         }
+    }
+
+    /// Whether `index` is known to be from 0 to below `len`, by what it's at most and least.
+    fn bounded_below(&mut self, index: Id<Expr>, len: &Value<Place>) -> bool {
+        let at_least_zero = self.is_unsigned(index)
+            || (self.lower_bounds(index).iter())
+                .any(|least| self.facts.holds(&Cond::compare(least, Compare::GreaterOrEqual, &Value::number(0))));
+        at_least_zero
+            && (self.upper_bounds(index).iter())
+                .any(|most| self.facts.holds(&Cond::compare(most, Compare::Less, len)))
     }
 
     /// `object[index]` not known to be inside it.

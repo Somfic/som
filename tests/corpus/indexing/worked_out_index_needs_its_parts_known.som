@@ -1,0 +1,5 @@
+// expect: error MaybeOutOfBounds
+
+/// A worked-out index is only inside where its parts say so: `hi / 2` needs `hi > 0`, as an empty slice has no index 0.
+fn half(a: &[i32], hi: usize) -> i32 = if hi <= a.len { a[hi / 2] } else { 0 };
+fn main() -> i32 = half(&[1], 1);

@@ -822,8 +822,9 @@ they may come from that.
   `Linear` is a `ColorSpace` variant the prelude knows. Probably the variant names of imported
   enums are looked up unqualified and two of them make the name ambiguous, which is then reported as
   not found. Written `Color<ColorSpace::Linear>` in `libs/rndr/gbuffer` for now.
-- [ ] **The prover doesn't see that `3 * t + 2 < len` follows from `t < len / 3`:** indexing a list
+- [x] **The prover doesn't see that `3 * t + 2 < len` follows from `t < len / 3`:** indexing a list
   in a `for t in 0..order.len / 3` loop needs `get(..) else break` for each index.
+  Fixed (2026-12-08): `n / 3` is a place of its own, and `3 * t` is at most `n + 3 * d` where `t <= n / 3 + d`.
 
 ### Found adding PBR to the renderer (2026-12-05)
 
@@ -1088,10 +1089,13 @@ Unsound (accepted, but not safe):
   `@contract .at < 4`, then `c.get()` reads `[1,2,3,4][.at]` out of bounds. `fn set(c: &mut C) { c.at = 9 }` is caught.
 
 False errors (safe, but rejected):
-- [ ] `a[q % a.len]` after `if a.len == 0 { return }`: proven through a `let`, not written inline; nor `(q + 1) % a.len`.
-- [ ] `a[i - j]` under `i < a.len && j <= i`: `i - j <= i` isn't known.
-- [ ] `a[hi / 2]` under `0 < hi <= a.len`, and `(lo + hi) / 2`, `lo + (hi - lo) / 2` under `lo < hi <= a.len`; and `hi <= a.len`
+- [x] `a[q % a.len]` after `if a.len == 0 { return }`: proven through a `let`, not written inline; nor `(q + 1) % a.len`.
+- [x] `a[i - j]` under `i < a.len && j <= i`: `i - j <= i` isn't known.
+- [x] `a[hi / 2]` under `0 < hi <= a.len`, and `(lo + hi) / 2`, `lo + (hi - lo) / 2` under `lo < hi <= a.len`; and `hi <= a.len`
   is lost through a loop doing `hi = mid`.
+  Fixed (2026-12-08, with the three above): what an index worked out of others is at most and least (`bounds.rs`), for an
+  index, an argument and a `let`; `hi = mid` keeps what `mid` was known to be below; and after two branches, what either
+  wrote out that the other knows too is kept.
 - [ ] `t[h >> 28]` of a `u32` `h` into `[i32; 16]`: a right shift carries no range (`h & 15` does).
 - [ ] `push` a constant number of times in a `for i in 0..2` doesn't give a known length.
 - [ ] A `match` whose arms are each a constant below 3 doesn't prove `@contract result < 3` (as an `if` it does).

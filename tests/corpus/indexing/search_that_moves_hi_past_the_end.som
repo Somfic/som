@@ -1,0 +1,14 @@
+// expect: error MaybeOutOfBounds
+
+/// A binary search moving `hi` to `mid + 2` can take it past the end.
+fn search(a: &[i32]) -> i32 {
+    let mut lo: usize = 0;
+    let mut hi = a.len;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if a[mid] == 3 { return 1; }
+        if a[mid] < 3 { lo = mid + 1; } else { hi = mid + 2; }
+    }
+    0
+}
+fn main() -> i32 = search(&[1]);

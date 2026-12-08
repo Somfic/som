@@ -123,54 +123,76 @@ impl Prover<'_> {
         for (clause, declared) in self.requires_of(func) {
             let condition = clause.condition;
             let params = self.names.params(declared).to_vec();
-            let subst = |def: DefId| -> Option<Value<Place>> {
-                if let Some((_, value)) = generics.iter().find(|(p, _)| *p == def) {
-                    return Some(value.clone());
-                }
-                let index = params.iter().position(|&d| d == def)?;
-                let unfollowed = || {
-                    Value::place(Place::Path {
-                        root: def,
+            // First with what each argument is, then with each worked out of others, `i - j`
+            // or `hi / 2`, as only what it's at most and least: `i - j < a.len` is no
+            // comparison of two places, but `i - j` is at most `i`.
+            let worked_out: Vec<bool> = (given.iter())
+                .map(|arg| arg.is_some_and(|a| matches!(self.ast.exprs[a], Expr::Binary { .. })))
+                .collect();
+            let tries = if worked_out.iter().any(|&w| w) { 2 } else { 1 };
+            let (mut holds, mut all) = (false, Cond::Unknown);
+            for attempt in 0..tries {
+                let values_now: Vec<Option<Value<Place>>> = (values.iter().enumerate())
+                    .map(|(i, v)| if attempt == 1 && worked_out[i] { None } else { v.clone() })
+                    .collect();
+                let subst = |def: DefId| -> Option<Value<Place>> {
+                    if let Some((_, value)) = generics.iter().find(|(p, _)| *p == def) {
+                        return Some(value.clone());
+                    }
+                    let index = params.iter().position(|&d| d == def)?;
+                    let unfollowed = || {
+                        Value::place(Place::Path {
+                            root: def,
+                            path: vec![UNFOLLOWED.into()],
+                        })
+                    };
+                    Some(
+                        values_now
+                            .get(index)
+                            .cloned()
+                            .flatten()
+                            .unwrap_or_else(unfollowed),
+                    )
+                };
+                // A trait's `@require` reads the callee's implementation's properties.
+                let caller_block = std::mem::replace(&mut self.impl_block, self.names.impl_of(func));
+                let receiver_ty = receiver.and_then(|r| self.expr_ty(r));
+                let caller_receiver = std::mem::replace(&mut self.receiver_ty, receiver_ty);
+                let cond = self.cond(condition, true, &subst);
+                self.impl_block = caller_block;
+                self.receiver_ty = caller_receiver;
+                all = Cond::All(needs.iter().cloned().chain([cond]).collect());
+                // `get(i % 8)`: no sum of places, but from 0 to 7, which may be enough.
+                let mark = self.facts.mark();
+                for (index, arg) in given.iter().enumerate() {
+                    if values_now.get(index).is_some_and(Option::is_some) {
+                        continue;
+                    }
+                    let (Some(arg), Some(&param)) = (*arg, params.get(index)) else {
+                        continue;
+                    };
+                    let at = Value::place(Place::Path {
+                        root: param,
                         path: vec![UNFOLLOWED.into()],
-                    })
-                };
-                Some(
-                    values
-                        .get(index)
-                        .cloned()
-                        .flatten()
-                        .unwrap_or_else(unfollowed),
-                )
-            };
-            // A trait's `@require` reads the callee's implementation's properties.
-            let caller_block = std::mem::replace(&mut self.impl_block, self.names.impl_of(func));
-            let receiver_ty = receiver.and_then(|r| self.expr_ty(r));
-            let caller_receiver = std::mem::replace(&mut self.receiver_ty, receiver_ty);
-            let cond = self.cond(condition, true, &subst);
-            self.impl_block = caller_block;
-            self.receiver_ty = caller_receiver;
-            let all = Cond::All(needs.iter().cloned().chain([cond]).collect());
-            // `get(i % 8)`: no sum of places, but from 0 to 7, which may be enough.
-            let mark = self.facts.mark();
-            for (index, arg) in given.iter().enumerate() {
-                if values.get(index).is_some_and(Option::is_some) {
-                    continue;
+                    });
+                    if let Some((least, most)) = self.range_of(arg) {
+                        self.facts.assume(&Cond::compare(&at, Compare::GreaterOrEqual, &Value::number(least)));
+                        self.facts.assume(&Cond::compare(&at, Compare::LessOrEqual, &Value::number(most)));
+                    }
+                    // `(lo + hi) / 2`: at most `hi - 1` where `lo < hi`.
+                    for most in self.upper_bounds(arg) {
+                        self.facts.assume(&Cond::compare(&at, Compare::LessOrEqual, &most));
+                    }
+                    for least in self.lower_bounds(arg) {
+                        self.facts.assume(&Cond::compare(&at, Compare::GreaterOrEqual, &least));
+                    }
                 }
-                let (Some(arg), Some(&param)) = (*arg, params.get(index)) else {
-                    continue;
-                };
-                let Some((least, most)) = self.range_of(arg) else {
-                    continue;
-                };
-                let at = Value::place(Place::Path {
-                    root: param,
-                    path: vec![UNFOLLOWED.into()],
-                });
-                self.facts.assume(&Cond::compare(&at, Compare::GreaterOrEqual, &Value::number(least)));
-                self.facts.assume(&Cond::compare(&at, Compare::LessOrEqual, &Value::number(most)));
+                holds = self.facts.holds(&all);
+                self.facts.forget_since(mark);
+                if holds {
+                    break;
+                }
             }
-            let holds = self.facts.holds(&all);
-            self.facts.forget_since(mark);
             if holds {
                 continue;
             }

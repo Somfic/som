@@ -140,6 +140,36 @@ impl Prover<'_> {
                 lhs,
                 rhs,
             } => return self.sum_value(expr, op, lhs, rhs, subst),
+            // `n / 3` of a place `n` never below 0: a place of its own, which `3 * t` of a `t`
+            // below it is below `n`.
+            Expr::Binary {
+                op: BinOp::Divide,
+                lhs,
+                rhs,
+            } if self.is_unsigned(expr)
+                && let Some(by) = self.const_int(rhs).filter(|&by| by >= 2)
+                && let Some((Value { term: Term::Place(of), minus: Term::Zero, offset: 0 }, needs)) =
+                    self.value_of(lhs, subst)
+                && needs.is_empty() =>
+            {
+                let quotient = Place::Quotient(Box::new(of.clone()), by);
+                let value = Value::place(quotient.clone());
+                // Never above what it's of.
+                self.facts.unsigned(quotient.clone());
+                self.facts.assume(&Cond::compare(&value, Compare::LessOrEqual, &Value::place(of)));
+                // And as far as what it's of goes: `height / 2` of a `height` of 64 is 32.
+                if let Some((least, most)) = self.range_of(lhs)
+                    && least >= 0
+                {
+                    let (least, most) = (Value::number(least / by), Value::number(most / by));
+                    self.facts.assume(&Cond::compare(&value, Compare::GreaterOrEqual, &least));
+                    self.facts.assume(&Cond::compare(&value, Compare::LessOrEqual, &most));
+                }
+                if let Some(int) = self.int_ty(expr) {
+                    self.note_place_int(&quotient, int);
+                }
+                return Some((value, Vec::new()));
+            }
             // `key as usize` of a `u32`: the same number, which every value of it fits.
             Expr::Cast { value, .. } if self.widens(value, expr) => {
                 return self.value_of(value, subst);
@@ -168,7 +198,7 @@ impl Prover<'_> {
     /// Whether casting `from` to `to`'s type keeps every value as it is: an integer to one
     /// at least as wide, of the same sign, or unsigned to a wider signed one. `usize` counts
     /// as 32 bits here, the least it can be.
-    fn widens(&self, from: Id<Expr>, to: Id<Expr>) -> bool {
+    pub(crate) fn widens(&self, from: Id<Expr>, to: Id<Expr>) -> bool {
         let int = |expr| match self
             .expr_ty(expr)
             .map(|ty| self.typed.ty(self.as_int(ty)))

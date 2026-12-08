@@ -1,0 +1,34 @@
+// expect: exit 0
+
+/// An index worked out of others is inside where what it's at most is: `i - j` is at most `i`,
+/// `hi / 2` below `hi`, `(lo + hi) / 2` and `lo + (hi - lo) / 2` below `hi` where `lo < hi`,
+/// `3 * t + 2` below `n` where `t < n / 3`, and `q % a.len` below `a.len`. A binary search
+/// keeps `hi <= a.len` however it moves `lo` and `hi`.
+fn diff(a: &[i32], i: usize, j: usize) -> i32 = if i < a.len && j <= i { a[i - j] } else { 0 };
+fn half(a: &[i32], hi: usize) -> i32 = if 0 < hi && hi <= a.len { a[hi / 2] } else { 0 };
+fn middle(a: &[i32], lo: usize, hi: usize) -> i32 = if lo < hi && hi <= a.len { a[(lo + hi) / 2] } else { 0 };
+fn middle_safely(a: &[i32], lo: usize, hi: usize) -> i32 = if lo < hi && hi <= a.len { a[lo + (hi - lo) / 2] } else { 0 };
+fn third(a: &[i32], t: usize) -> i32 = if t < a.len / 3 { a[3 * t + 2] } else { 0 };
+fn wrapped(a: &[i32], q: usize) -> i32 = if a.len == 0 { 0 } else { a[q % a.len] };
+
+fn search(a: &[i32], key: i32) -> bool {
+    let mut lo: usize = 0;
+    let mut hi = a.len;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if a[mid] == key { return true; }
+        if a[mid] < key { lo = mid + 1; } else { hi = mid; }
+    }
+    false
+}
+
+fn main() -> i32 {
+    let a = [10, 20, 30, 40, 50, 60];
+    if diff(&a, 4, 1) != 40 { return 1; }
+    if half(&a, 5) != 30 { return 2; }
+    if middle(&a, 1, 4) != 30 || middle_safely(&a, 1, 4) != 30 { return 3; }
+    if third(&a, 1) != 60 { return 4; }
+    if wrapped(&a, 13) != 20 { return 5; }
+    if !search(&a, 50) || search(&a, 55) { return 6; }
+    0
+}

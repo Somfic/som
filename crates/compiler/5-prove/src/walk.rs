@@ -323,6 +323,13 @@ impl Prover<'_> {
             self.facts.assume(&at_least);
             self.facts.assume(&at_most);
         }
+        // `let mid = lo + (hi - lo) / 2`: at most `hi - 1`, and at least `lo`.
+        for most in self.upper_bounds(value) {
+            self.facts.assume(&Cond::compare(&local, Compare::LessOrEqual, &most));
+        }
+        for least in self.lower_bounds(value) {
+            self.facts.assume(&Cond::compare(&local, Compare::GreaterOrEqual, &least));
+        }
         self.learn_remainder(Place::var(def), value);
     }
 
@@ -920,9 +927,7 @@ impl Prover<'_> {
                     .collect();
                 let names = self.names;
                 self.facts.forget_since_but(mark, |place| {
-                    let root = match place {
-                        Place::Path { root, .. } | Place::Len(root) => *root,
-                    };
+                    let root = place.root();
                     !own.contains(&root)
                         && matches!(
                             names.def(root).kind,
@@ -964,6 +969,7 @@ impl Prover<'_> {
             && self.is_integer(value)
             && let Some(n) = self.added(value, &place)
         {
+            self.forget_quotients_of(&place);
             self.facts.shift(&place, n);
             return;
         }
@@ -977,9 +983,11 @@ impl Prover<'_> {
                 &Value::number(n),
             ))
         {
+            self.forget_quotients_of(&place);
             self.facts.shift(&place, -n);
             return;
         }
+        self.keep_through(target, value);
         self.changed(target);
         // `kept = Alloc::with_capacity(1)`: what `with_capacity` says of what it makes.
         if let Some(Place::Path { root, path }) = self.place_of(target) {
@@ -1007,6 +1015,39 @@ impl Prover<'_> {
             self.facts
                 .assume(&Cond::compare(&at, Compare::Equal, &known));
         }
+    }
+
+    /// Before `target = value` forgets what's known of `target`: what `value`, a place, is
+    /// known to be at most and least of every other place, said of it directly. `hi = mid`,
+    /// with `mid <= hi - 1` and `hi <= xs.len`, keeps `mid < xs.len`.
+    fn keep_through(&mut self, target: Id<Expr>, value: Id<Expr>) {
+        let Some(changed) = self.place_of(target) else {
+            return;
+        };
+        if !self.is_integer(value) {
+            return;
+        }
+        let Some(Value { term: Term::Place(of), minus: Term::Zero, .. }) = self.known_value(value) else {
+            return;
+        };
+        if of.within(&changed) || changed.within(&of) {
+            return;
+        }
+        let at = Term::Place(of.clone());
+        let mut kept = Vec::new();
+        let others = (self.facts.places().into_iter())
+            .filter(|place| *place != of && !place.within(&changed))
+            .map(Term::Place)
+            .chain([Term::Zero]);
+        for other in others {
+            if let Some(d) = self.facts.bound(&at, &other) {
+                kept.push(Cond::Le(at.clone(), other.clone(), d));
+            }
+            if let Some(d) = self.facts.bound(&other, &at) {
+                kept.push(Cond::Le(other, at.clone(), d));
+            }
+        }
+        kept.iter().for_each(|cond| self.facts.assume(cond));
     }
 
     /// An assignment's target: what's evaluated to find where it goes, `i` in `xs[i] = v`.
