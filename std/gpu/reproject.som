@@ -14,6 +14,12 @@ pub trait Seen {
 
     /// Whether nothing is there.
     pub fn is_sky(&self) -> bool
+
+    /// Where it was a frame before, if it moves: a character's skin, a thing carried by. Where it is, for what stays where it is, which is what it is unless this says.
+    pub fn before(&self) -> Vec3 = self.place();
+
+    /// Whether it moved since the frame before: if it did, where it was in the picture isn't where the camera's own movement says (nor the same, if the camera hasn't moved).
+    pub fn moved(&self) -> bool = false;
 }
 
 /// How much two surfaces' directions have to agree for one to be the other a frame on: the dot
@@ -55,16 +61,16 @@ impl Reprojection {
     pub fn total(&self) -> f32 = self.weights[0] + self.weights[1] + self.weights[2] + self.weights[3];
 
     /// Whether pixel `q` of `last` is where the surface `here`, `depth` from the camera, was a frame before:
-    /// a surface the same way round and in the same plane.
+    /// a surface the same way round and in the same plane, as it was then.
     pub fn same_surface<S: Seen>(last: &Image<S>, here: &S, q: Vec2i, depth: f32) -> bool {
         let there = last.get(q);
         if there.is_sky() { return false; }
         let normal = there.facing();
-        let apart = here.place() - there.place();
+        let apart = here.before() - there.place();
         here.facing().dot(normal) > SAME_WAY && normal.dot(apart).abs() < SAME_PLANE * depth + SAME_SLOPE * apart.length + 0.0001
     }
 
-    /// `find`, unless the camera hasn't moved (`now` looks as `from` did): then it's `exact(p)`, `p` being the pixel `here` is of,
+    /// `find`, unless the camera hasn't moved (`now` looks as `from` did) and the surface hasn't (`moved`): then it's `exact(p)`, `p` being the pixel `here` is of,
     /// without asking whether the surface is the same. Taking a mix of four then would blur what is kept a little more
     /// each frame, and at an edge that is a surface one frame and another the next (a picture looking through somewhere
     /// else in each pixel does that), asking would start it again each time. Where the camera has moved, the pixel is
@@ -76,7 +82,7 @@ impl Reprojection {
     /// `of`, for a surface seen through a picture that looks through somewhere else in each pixel (`shift`: how far, in pixels right and down,
     /// the picture is moved from where its pixels' middles are): the place the surface was is moved by it, to where the middle of the pixel was.
     pub fn of_shifted<S: Seen>(last: &Image<S>, from: Camera, now: Camera, here: &S, p: Vec2i, shift: Vec2) -> Reprojection {
-        if now.same_view(&from) { return Reprojection::exact(p); }
+        if now.same_view(&from) && !here.moved() { return Reprojection::exact(p); }
         Reprojection::find_shifted(last, from, here, shift)
     }
 
@@ -91,7 +97,7 @@ impl Reprojection {
     pub fn find_shifted<S: Seen>(last: &Image<S>, from: Camera, here: &S, shift: Vec2) -> Reprojection {
         let width = last.width as f32;
         let height = last.height as f32;
-        let c = from.project(here.place(), width, height);
+        let c = from.project(here.before(), width, height);
         let x = c.x + shift.x;
         let y = c.y + shift.y;
         if !(c.z > 0.0 && x >= 0.0 && y >= 0.0 && x < width && y < height) { return Reprojection::nowhere(); }
