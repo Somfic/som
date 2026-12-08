@@ -477,7 +477,7 @@ fn burley_sends_a_rough_surface_more_light_back_at_a_glance_and_a_smooth_one_les
     // The light and the eye together, low over the surface.
     let toward = vec3(0.9, 0.436, 0.0).normalized
     for rough in [0.0, 1.0] {
-        let lambert = Brdf::new(Params::plain(white(), 0.0, rough))
+        let lambert = Brdf::new(Params::plain(white(), 0.0, rough)).with_diffuse(Diffuse::Lambert)
         let burley = lambert.with_diffuse(Diffuse::Burley)
         let flat = lambert.lit_by(n, toward, toward).matte.g
         let retro = burley.lit_by(n, toward, toward).matte.g
@@ -489,7 +489,7 @@ fn burley_sends_a_rough_surface_more_light_back_at_a_glance_and_a_smooth_one_les
 fn burley_is_lamberts_head_on_for_any_roughness() {
     let n = vec3(0.0, 1.0, 0.0)
     for rough in [0.0, 0.5, 1.0] {
-        let lambert = Brdf::new(Params::plain(white(), 0.0, rough))
+        let lambert = Brdf::new(Params::plain(white(), 0.0, rough)).with_diffuse(Diffuse::Lambert)
         let burley = lambert.with_diffuse(Diffuse::Burley)
         assert(near(burley.lit_by(n, n, n).matte.g, lambert.lit_by(n, n, n).matte.g, 0.0001), "roughness {rough}")
     }

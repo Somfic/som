@@ -200,7 +200,7 @@ pub struct Brdf {
     pub through_tint: Color<ColorSpace::Linear>,
     pub scatter_strength: f32,
     pub scatter_anisotropy: f32,
-    /// How the matte part sends light back, which `lit_by` goes by: Lambert's unless `with_diffuse` says otherwise.
+    /// How the matte part sends light back, which `lit_by` goes by: Burley's unless `with_diffuse` says otherwise.
     pub diffuse: Diffuse,
 }
 
@@ -244,7 +244,7 @@ impl Brdf {
             film: p.film.clamp(0.0, 1.0),
             film_ior: p.film_ior.max(1.0),
             film_thickness: (p.film_thickness_least + (p.film_thickness_most - p.film_thickness_least) * p.film_thickness_at.clamp(0.0, 1.0)).max(0.0),
-            diffuse: Diffuse::Lambert,
+            diffuse: Diffuse::Burley,
         }
     }
 
