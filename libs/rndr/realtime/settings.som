@@ -163,7 +163,7 @@ impl GraphicsSettings {
         ambient_occlusion: AmbientOcclusion::Gtao(Gtao::default()),
         global_illumination: GlobalIllumination::LightProbes,
         reflections: Reflections::RayTraced,
-        shadows: Shadows::Cascaded(Cascades { quality: Quality::High, softness: 1.0, denoise: true }),
+        shadows: Shadows::Cascaded(Cascades { quality: Quality::High, softness: 1.0, denoise: false }),
         volumetrics: Volumetrics::Froxel(Quality::Medium),
         direct_lighting: DirectLighting::Deferred,
         anti_aliasing: AntiAliasing::Temporal,
@@ -193,7 +193,7 @@ impl GraphicsSettings {
             ambient_occlusion: AmbientOcclusion::Gtao(Gtao { quality: Quality::Low, strength: 1.0 }),
             global_illumination: GlobalIllumination::Sky,
             reflections: Reflections::Sky(Quality::Low),
-            shadows: Shadows::Cascaded(Cascades { quality: Quality::Low, softness: 1.0, denoise: true }),
+            shadows: Shadows::Cascaded(Cascades { quality: Quality::Low, softness: 1.0, denoise: false }),
             volumetrics: Volumetrics::Fog,
             render_scale: resolution::RenderScale::ThreeQuarters,
             ..GraphicsSettings::default()
@@ -231,7 +231,7 @@ impl Gtao {
 
 impl Cascades {
     /// What the cascades start with.
-    pub fn default() -> Cascades = Cascades { quality: Quality::Medium, softness: 1.0, denoise: true };
+    pub fn default() -> Cascades = Cascades { quality: Quality::Medium, softness: 1.0, denoise: false };
 
     /// How many of the map's depths are read for each pixel to find what is in the way.
     pub fn search_taps(&self) -> i32 = if self.quality == Quality::Low { 6 } else if self.quality == Quality::Medium { 10 } else { 16 };

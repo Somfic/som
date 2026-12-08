@@ -118,7 +118,7 @@ pub struct Dev {
 }
 
 impl Dev {
-    pub fn new(gpu: &wgpu::Gpu) -> Dev = Dev { preset_line: preset_line(gpu), shown: true, inspector: true, pipeline: true, show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), graphics_open: true, atmosphere_open: true, own_inspector: false, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: true, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0, scene_wanted: false, scene: true, properties: true, selected: ecs::Entity::nobody(), closed_nodes: List::empty(), folded: List::empty() }
+    pub fn new(gpu: &wgpu::Gpu) -> Dev = Dev { preset_line: preset_line(gpu), shown: true, inspector: true, pipeline: true, show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), graphics_open: true, atmosphere_open: true, own_inspector: false, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: false, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0, scene_wanted: false, scene: true, properties: true, selected: ecs::Entity::nobody(), closed_nodes: List::empty(), folded: List::empty() }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
