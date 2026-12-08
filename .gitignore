@@ -19,6 +19,8 @@ coverage-html/
 
 # `example/sponza/download.sh` puts Crytek Sponza here, not in the repo
 /example/sponza/model/
+# `example/level/download.sh` puts CesiumMan here, not in the repo
+/example/level/CesiumMan.glb
 
 # A library's own C, `libs/<name>/libs/<c>`: `make -C` there builds it here
 /libs/cui/libs/cui/build/

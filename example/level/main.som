@@ -20,6 +20,18 @@ use tria
 /// Where the sun is from at noon: high in the south-east. `Atmosphere` turns it with the hour.
 @const TOWARDS_SUN: Vec3 = vec3(0.3, 1.0, 0.15)
 
+/// Which way the figure faces: turned this far about the way up from the way he is modelled, which is along +x.
+@const FACING: f32 = 3.1415927
+
+/// A file beside this one, when run from the repository or from here, if it is there.
+fn beside(name: string) -> string? {
+    for dir in ["example/level", "."] {
+        let path = "{dir}/{name}"
+        if io::File::exists(path) { return path }
+    }
+    none
+}
+
 /// Where the model is: beside this file, when run from the repository or from here.
 fn level_path() -> string? {
     for dir in ["example/level", "."] {
@@ -43,6 +55,21 @@ fn main() {
     }
     println("level: {model.triangles} triangles in {model.parts} parts")
 
+    // The figure, if it's downloaded: he stands in front of the first camera, facing it, walking in place.
+    let mut people: List<scene::Character> = List::empty()
+    let man_path = beside("CesiumMan.glb")
+    if man_path {
+        let made = scene::Character::load(&mut gpu, man_path) else e => { println("couldn't load the figure: {e}"); return }
+        println("figure: {made.triangles} triangles, {made.rig.skeleton.count} joints, {made.clips.len} clips")
+        people.push(made)
+    } else {
+        println("no CesiumMan.glb: run example/level/download.sh to put a figure in the level")
+    }
+    for i in 0..people.len {
+        let person = people.get_mut(i) else continue
+        person.place = Transform::new(vec3(-6.0, 0.0, 0.0), Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), FACING))
+    }
+
     let mut frame = realtime::Frame::new(&mut gpu)
     let mut passes = renderer::passes(&mut gpu)
     let mut air = Atmosphere::new(&mut gpu)
@@ -56,6 +83,7 @@ fn main() {
     if view == "side" { camera = gpu::Camera::looking(vec3(8.5, 1.6, -18.0), vec3(8.5, 1.2, 0.0)).range(0.05, 12000.0) }
     if view == "high" { camera = gpu::Camera::looking(vec3(-14.0, 60.0, 0.0), vec3(500.0, 40.0, 0.0)).range(0.05, 12000.0) }
     if view == "close" { camera = gpu::Camera::looking(vec3(1.0, 1.7, -3.0), vec3(8.0, 0.6, -3.0)).range(0.05, 12000.0) }
+    if view == "man" { camera = gpu::Camera::looking(vec3(-3.0, 1.5, 2.2), vec3(-6.0, 1.0, 0.0)).range(0.05, 12000.0) }
     if view == "tunnel" { camera = gpu::Camera::looking(vec3(3.0, 0.9, 9.0), vec3(12.0, 0.9, 9.0)).range(0.05, 12000.0) }
     let mut fly = Fly::new(camera, SPEED)
 
@@ -95,6 +123,13 @@ fn main() {
 
         air.update(&mut gpu, TOWARDS_SUN, &model)
         let sky = air.sky()
+        // The figures: each a frame on in its walk, and drawn by the matrices of its joints.
+        frame.clear_characters()
+        for i in 0..people.len {
+            let person = people.get_mut(i) else continue
+            person.advance(&mut gpu, window.frame_time())
+            frame.show_character(person)
+        }
         frame.set_model(&model)
         frame.sky = sky
         frame.camera = fly.camera
