@@ -63,6 +63,8 @@ pub(crate) struct PendingWheres {
     pub stage: Option<som_lang::Stage>,
     /// `@Copy`, `@Eq`, above a struct or enum.
     pub attributes: Vec<som_ast::Ident>,
+    /// `@Icon("heart")`, with arguments, above a struct or enum.
+    pub annotations: Vec<som_ast::Annotation>,
     pub doc: Option<String>,
     pub start: Option<Span>,
 }

@@ -47,6 +47,7 @@ impl Parser<'_> {
             copy: handle,
             handle,
             attributes: wheres.attributes,
+            annotations: wheres.annotations,
         };
         let close = span.clone();
         let id = self.ast.structs.alloc(s, span);
@@ -170,6 +171,10 @@ impl Parser<'_> {
     /// the `name: Type,` it means. Whether that took its separator, the `;`, along.
     fn parse_field(&mut self) -> Option<(Field, bool)> {
         let doc = self.doc_comment();
+        let mut annotations = Vec::new();
+        while self.at_derive() {
+            annotations.push(self.parse_annotation()?);
+        }
         let visibility = self.parse_visibility();
         let type_first = (self.at(TokenKind::Ident) || primitive(self.peek()).is_some())
             && self.peek_nth(1) == TokenKind::Ident
@@ -197,6 +202,7 @@ impl Parser<'_> {
                 visibility,
                 name,
                 ty,
+                annotations,
             };
             return Some((field, false));
         }
@@ -222,6 +228,7 @@ impl Parser<'_> {
             visibility,
             name,
             ty,
+            annotations,
         };
         Some((field, separated))
     }
@@ -346,6 +353,7 @@ impl Parser<'_> {
             copy,
             handle: false,
             attributes: wheres.attributes,
+            annotations: wheres.annotations,
         };
         let close = span.clone();
         let id = self.ast.structs.alloc(s, span);
@@ -491,6 +499,7 @@ impl Parser<'_> {
         let fields = (fields.into_iter().enumerate())
             .map(|(i, (name, ty))| Field {
                 doc: None,
+                annotations: Vec::new(),
                 visibility: Visibility::Public,
                 name: name.filter(|_| all_named).unwrap_or_else(|| Ident {
                     name: i.to_string().into(),
@@ -514,6 +523,7 @@ impl Parser<'_> {
                 visibility: Visibility::Public,
                 name,
                 ty,
+                annotations: Vec::new(),
             })
         })?;
         self.expect(TokenKind::CloseBrace, "a closing brace after the fields")?;

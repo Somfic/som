@@ -30,6 +30,38 @@ impl Parser<'_> {
                 .is_some_and(|name| name.starts_with(|c: char| c.is_ascii_uppercase()))
     }
 
+    /// `@Range(0..10)` or `@Hidden`, at the `@`: the name, and the text of the arguments if there are parentheses, which are read to the one that closes them.
+    pub(crate) fn parse_annotation(&mut self) -> Option<som_ast::Annotation> {
+        let token = self.peek_token().clone();
+        let span = self.current_span();
+        self.advance();
+        let name = token.text.strip_prefix('@').unwrap_or(&token.text);
+        let name = som_ast::Ident { name: name.into(), span };
+        if !self.at(TokenKind::OpenParen) {
+            return Some(som_ast::Annotation { name, args: None });
+        }
+        self.advance();
+        let after_open = self.pos;
+        let first = self.current_span();
+        let mut depth = 0usize;
+        while !self.at_eof() {
+            match self.peek() {
+                TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace => depth += 1,
+                TokenKind::CloseBracket | TokenKind::CloseBrace => depth = depth.saturating_sub(1),
+                TokenKind::CloseParen if depth == 0 => break,
+                TokenKind::CloseParen => depth -= 1,
+                _ => {}
+            }
+            self.advance();
+        }
+        // Nothing between the parentheses is nothing, and anything is what it spans.
+        let empty = self.at(TokenKind::CloseParen) && self.pos == after_open;
+        let inner = if empty { first.clone() } else { self.span_from(&first) };
+        let text = if empty { String::new() } else { inner.get_text().to_string() };
+        self.expect(TokenKind::CloseParen, "`)` after the annotation's arguments")?;
+        Some(som_ast::Annotation { name, args: Some(som_ast::Arguments { text, span: inner }) })
+    }
+
     /// `@require i < self.len`, `@test`, each line of them: kept for the function
     /// after them, with the `///` comment above them.
     pub(crate) fn parse_wheres(&mut self) {
@@ -49,12 +81,11 @@ impl Parser<'_> {
                 self.wheres.test = true;
                 Some(())
             } else if self.at_derive() {
-                let token = self.peek_token().clone();
-                let span = self.current_span();
-                self.advance();
-                let name = token.text.strip_prefix('@').unwrap_or(&token.text);
-                self.wheres.attributes.push(som_ast::Ident { name: name.into(), span });
-                Some(())
+                // `@Copy` marks the type; `@Icon("heart")` annotates it.
+                self.parse_annotation().map(|annotation| match annotation.args {
+                    Some(_) => self.wheres.annotations.push(annotation),
+                    None => self.wheres.attributes.push(annotation.name),
+                })
             } else if let Some(&stage) = Stage::ALL.iter().find(|s| self.at_builtin(s.builtin())) {
                 self.advance();
                 self.wheres.stage = Some(stage);
@@ -110,6 +141,14 @@ impl Parser<'_> {
                 ],
             );
             return;
+        }
+        if let Some(first) = self.wheres.annotations.first().map(|a| a.name.clone()) {
+            self.wheres.annotations.clear();
+            self.error_at(
+                first.span,
+                msg![code(format!("@{}", first.name)), " is for a field, a struct or an enum"],
+                msg!["an annotation says something of a type or one of its fields, for a ", code("@for"), " that goes through them to read"],
+            );
         }
         if let Some(first) = self.wheres.attributes.first().cloned() {
             self.wheres.attributes.clear();

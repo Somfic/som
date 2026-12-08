@@ -1,0 +1,6 @@
+// expect: error
+
+/// An annotation says something of a type or its fields; a function isn't either.
+@Icon("heart")
+fn main() {
+}

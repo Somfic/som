@@ -357,6 +357,8 @@ pub struct Struct {
     pub handle: bool,
     /// `@Copy @Eq` above it: the attributes it's marked with.
     pub attributes: Vec<Ident>,
+    /// `@Icon("heart")` above it: what it's annotated with, which `@annotation(T, Icon)` reads in a `@for`.
+    pub annotations: Vec<Annotation>,
 }
 
 impl Struct {
@@ -442,4 +444,21 @@ pub struct Field {
     pub visibility: Visibility,
     pub name: Ident,
     pub ty: Id<TypeExpr>,
+    /// `@Range(0..10)` above it: what it's annotated with, which `@annotation(f, Range)` reads in a `@for` over the fields.
+    pub annotations: Vec<Annotation>,
+}
+
+/// `@Range(0..10)` or `@Hidden` above a field, a struct or an enum: a name, and what's in the parentheses if there are any, as it's written. The language does nothing
+/// with it: a `@for` over the type's fields reads it with `@annotation`, and writes it out as `Range::of(0..10)`, which is for the program that wants it to make of it what it likes.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+pub struct Annotation {
+    pub name: Ident,
+    pub args: Option<Arguments>,
+}
+
+/// What's between the parentheses of an annotation, as the text it's written in, and where.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+pub struct Arguments {
+    pub text: String,
+    pub span: Span,
 }
