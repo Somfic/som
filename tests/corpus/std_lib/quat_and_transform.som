@@ -1,0 +1,68 @@
+// expect: exit 0
+
+// `Quat` and `Transform`: a `Quat` turns vectors as `Mat4::rotation_y` does, undoes with its inverse,
+// composes in order and takes the short way round; a `Transform` places a point, goes back with
+// its inverse and has a matrix that agrees.
+
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
+
+fn near3(a: Vec3, b: Vec3) -> bool = near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z)
+
+fn main() -> i32 {
+    let quarter = 1.5707964
+    let up = vec3(0.0, 1.0, 0.0)
+
+    // A positive turn about y takes z towards x.
+    let q = Quat::from_axis_angle(up, quarter)
+    if !near3(q.rotate(vec3(0.0, 0.0, 1.0)), vec3(1.0, 0.0, 0.0)) { return 1 }
+    if !near3(Quat::identity().rotate(vec3(1.0, 2.0, 3.0)), vec3(1.0, 2.0, 3.0)) { return 2 }
+
+    // The axis needn't be length 1.
+    let long = Quat::from_axis_angle(vec3(0.0, 5.0, 0.0), quarter)
+    if !near3(long.rotate(vec3(0.0, 0.0, 1.0)), vec3(1.0, 0.0, 0.0)) { return 3 }
+
+    // Its inverse undoes it, and two quarters are a half.
+    if !near3(q.inverse.rotate(q.rotate(vec3(1.0, 2.0, 3.0))), vec3(1.0, 2.0, 3.0)) { return 4 }
+    if !near3(q.compose(q).rotate(vec3(0.0, 0.0, 1.0)), vec3(0.0, 0.0, -1.0)) { return 5 }
+
+    // `a.compose(b)` turns by `b` first, so the order matters: y goes to z and then to x, or stays
+    // where it is and then goes to z.
+    let about_x = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), quarter)
+    let x_then_y = q.compose(about_x).rotate(vec3(0.0, 1.0, 0.0))
+    let y_then_x = about_x.compose(q).rotate(vec3(0.0, 1.0, 0.0))
+    if !near3(x_then_y, vec3(1.0, 0.0, 0.0)) { return 6 }
+    if !near3(y_then_x, vec3(0.0, 0.0, 1.0)) { return 7 }
+
+    // The matrix turns as the quaternion does.
+    let m = (q as Mat4) * vec4(0.0, 0.0, 1.0, 0.0)
+    if !near3(m.xyz, vec3(1.0, 0.0, 0.0)) { return 8 }
+
+    // nlerp takes the short way round: a quaternion and its negation are the same turn.
+    let negated = Quat { x: -q.x, y: -q.y, z: -q.z, w: -q.w }
+    let halfway = Quat::identity().nlerp(negated, 0.5)
+    let eighth = Quat::from_axis_angle(up, quarter * 0.5)
+    if !near3(halfway.rotate(vec3(0.0, 0.0, 1.0)), eighth.rotate(vec3(0.0, 0.0, 1.0))) { return 9 }
+    if !near(Quat::identity().nlerp(q, 0.0).w, 1.0) { return 10 }
+    if !near3(Quat::identity().nlerp(q, 1.0).rotate(vec3(0.0, 0.0, 1.0)), vec3(1.0, 0.0, 0.0)) { return 11 }
+
+    // A transform turns, then moves.
+    let t = Transform::new(vec3(10.0, 0.0, 0.0), q)
+    if !near3(t.point(vec3(0.0, 0.0, 1.0)), vec3(11.0, 0.0, 0.0)) { return 12 }
+    if !near3(t.direction(vec3(0.0, 0.0, 1.0)), vec3(1.0, 0.0, 0.0)) { return 13 }
+
+    // Its inverse goes back, and in its own space it's the identity.
+    if !near3(t.inverse().point(t.point(vec3(1.0, 2.0, 3.0))), vec3(1.0, 2.0, 3.0)) { return 14 }
+    let again = t.inverse().in_space_of(t)
+    if !near3(again.position, vec3(0.0, 0.0, 0.0)) { return 15 }
+    if !near3(again.rotation.rotate(vec3(1.0, 2.0, 3.0)), vec3(1.0, 2.0, 3.0)) { return 16 }
+
+    // Placed in a parent, it's where the parent puts it.
+    let parent = Transform::new(vec3(0.0, 5.0, 0.0), q)
+    let child = Transform::at(vec3(0.0, 0.0, 2.0)).in_space_of(parent)
+    if !near3(child.position, vec3(2.0, 5.0, 0.0)) { return 17 }
+
+    // Its matrix agrees.
+    let at = (t as Mat4) * vec4(1.0, 2.0, 3.0, 1.0)
+    if !near3(at.xyz, t.point(vec3(1.0, 2.0, 3.0))) { return 18 }
+    0
+}

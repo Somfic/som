@@ -1,0 +1,94 @@
+// A turn in space, as every library's types share it: `Vec3` for where, `Quat` for which way, and
+// (in `transform.som`) `Transform` for both.
+//
+/// A turn in space as a unit quaternion: `w` the cosine of half the angle, `x`, `y` and `z` the
+/// axis times its sine. Right-handed, like `Mat4::rotation_y`: a positive angle turns z towards x
+/// about y. Every function here keeps it length 1, so there is no `normalize` to call between.
+pub struct Quat {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub w: f32,
+}
+
+impl Copy for Quat {}
+
+impl Quat {
+    /// No turn.
+    pub fn identity() -> Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+
+    /// Turned by `angle` radians about `axis`, which doesn't have to be length 1.
+    pub fn from_axis_angle(axis: Vec3, angle: f32) -> Quat {
+        let a = axis.normalized
+        let s = (angle * 0.5).sin()
+        Quat { x: a.x * s, y: a.y * s, z: a.z * s, w: (angle * 0.5).cos() }
+    }
+
+    /// The turn undone: `q.inverse.compose(q)` is `identity()`.
+    pub prop inverse: Quat = Quat { x: -.x, y: -.y, z: -.z, w: .w };
+
+    /// `self` after `then`: the turn that rotating by `then` first and by `self` second makes.
+    pub fn compose(&self, then: Quat) -> Quat {
+        let a = *self
+        let b = then
+        Quat {
+            x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
+            y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+            z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+            w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+        }.normalized
+    }
+
+    /// `v` turned.
+    pub fn rotate(&self, v: Vec3) -> Vec3 {
+        let q = vec3(.x, .y, .z)
+        let t = q.cross(v) * 2.0
+        v + t * .w + q.cross(t)
+    }
+
+    /// The same length-1 quaternion after the rounding of many products.
+    pub prop normalized: Quat {
+        let n = 1.0 / (.x * .x + .y * .y + .z * .z + .w * .w).sqrt()
+        Quat { x: .x * n, y: .y * n, z: .z * n, w: .w * n }
+    }
+
+    /// How much alike two turns are: 1 for the same, -1 for the same turn the long way round
+    /// (`q` and its negation face the same way).
+    pub fn dot(&self, other: Quat) -> f32 = .x * other.x + .y * other.y + .z * other.z + .w * other.w;
+
+    /// From `self` to `to` by `t`, straight and then made length 1. Takes the short way round:
+    /// where the two are on opposite sides (`dot` below 0), `to` is flipped first.
+    pub fn nlerp(&self, to: Quat, t: f32) -> Quat {
+        let sign = if self.dot(to) < 0.0 { -1.0 } else { 1.0 }
+        Quat {
+            x: .x + (to.x * sign - .x) * t
+            y: .y + (to.y * sign - .y) * t
+            z: .z + (to.z * sign - .z) * t
+            w: .w + (to.w * sign - .w) * t
+        }.normalized
+    }
+}
+
+/// `q as Mat4`: the matrix that turns `vec4(p, 1.0)` and `vec4(d, 0.0)` as `q` does.
+impl From<Quat> for Matrix<4, 4> {
+    fn from(q: Quat) -> Mat4 {
+        let x2 = q.x + q.x
+        let y2 = q.y + q.y
+        let z2 = q.z + q.z
+        let xx = q.x * x2
+        let yy = q.y * y2
+        let zz = q.z * z2
+        let xy = q.x * y2
+        let xz = q.x * z2
+        let yz = q.y * z2
+        let wx = q.w * x2
+        let wy = q.w * y2
+        let wz = q.w * z2
+        mat4(
+            vec4(1.0 - (yy + zz), xy + wz, xz - wy, 0.0),
+            vec4(xy - wz, 1.0 - (xx + zz), yz + wx, 0.0),
+            vec4(xz + wy, yz - wx, 1.0 - (xx + yy), 0.0),
+            vec4(0.0, 0.0, 0.0, 1.0),
+        )
+    }
+}

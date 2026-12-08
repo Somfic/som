@@ -1,0 +1,49 @@
+// A place and a way, next to `Quat`.
+
+/// A place and a way: turned first, then moved. Uniform scale isn't kept: a body's size is its
+/// shape's.
+pub struct Transform {
+    pub position: Vec3,
+    pub rotation: Quat,
+}
+
+impl Copy for Transform {}
+
+impl Transform {
+    /// At `position`, facing `rotation`.
+    pub fn new(position: Vec3, rotation: Quat) -> Transform = Transform { position, rotation };
+
+    /// Where it is, with no turn.
+    pub fn at(position: Vec3) -> Transform = Transform { position, rotation: Quat::identity() };
+
+    /// Nowhere, facing no way.
+    pub fn identity() -> Transform = Transform::at(vec3(0.0, 0.0, 0.0));
+
+    /// A point of its own space, as the world has it.
+    pub fn point(&self, p: Vec3) -> Vec3 = .rotation.rotate(p) + .position;
+
+    /// A direction of its own space, turned and not moved.
+    pub fn direction(&self, d: Vec3) -> Vec3 = .rotation.rotate(d);
+
+    /// `self` placed in `parent`: what `parent.point(self.point(p))` is, as one.
+    pub fn in_space_of(&self, parent: Transform) -> Transform = Transform {
+        position: parent.point(.position),
+        rotation: parent.rotation.compose(.rotation),
+    };
+
+    /// The way back: `t.inverse().in_space_of(t)` is `identity()`.
+    pub fn inverse(&self) -> Transform {
+        let back = .rotation.inverse
+        Transform { position: back.rotate(-.position), rotation: back }
+    }
+
+    /// As a matrix.
+}
+
+/// `t as Mat4`: the matrix that places `vec4(p, 1.0)` as `t.point(p)` does.
+impl From<Transform> for Matrix<4, 4> {
+    fn from(t: Transform) -> Mat4 {
+        let r: Mat4 = t.rotation as Mat4
+        mat4(r.columns[0], r.columns[1], r.columns[2], vec4(t.position.x, t.position.y, t.position.z, 1.0))
+    }
+}

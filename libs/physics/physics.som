@@ -1,0 +1,182 @@
+//! A physics engine as the rest of the engine sees it: the `World` trait, and the plain data that
+//! goes in and out of it. A backend (`libs/jolt`, later) implements `World` and nothing outside
+//! it names the engine behind; code that needs physics (`libs/character`) is written once, for
+//! any `W: World`, and the program picks the backend where it makes one.
+//!
+//! ```
+//! use physics from "../../libs/physics"
+//!
+//! fn ground_below<W: physics::World>(world: &W, at: Vec3) -> f32? {
+//!     let hit = world.ray(physics::Ray::new(at, vec3(0.0, -1.0, 0.0), 100.0)) else return none
+//!     hit.point.y
+//! }
+//!
+//! let mut world = physics::FakeWorld::flat(0.0)
+//! world.step(1.0 / 60.0)
+//! ```
+//!
+//! What crosses the seam is data and nothing else: ids, transforms and slices go in, slices come
+//! out. No callback is handed to a backend, so none of the program's code runs on a thread of
+//! its. A backend is picked while compiling, and a generic function is compiled for each; for a
+//! choice made while running, `dyn World` does the same with calls few and batched enough that
+//! the dispatch doesn't show.
+//!
+//! - Space is right-handed with y up, lengths in metres, angles in radians, time in seconds.
+//! - A ragdoll's `pose` is a slice with a `Transform` for each of its bones, in the order of
+//!   `RagdollDesc::bones`, in world space.
+//! - `FakeWorld` (`fake.som`): a backend for tests, a flat floor and bodies that go where they're told, so what is
+//!   written against `World` can be tested without an engine.
+
+
+
+/// A body in a world: what a query says it met. Made by the backend, so only a hit hands one
+/// out.
+pub struct BodyId {
+    pub index: u32,
+}
+
+impl Copy for BodyId {}
+
+/// A ragdoll in a world: what `add_ragdoll` gives back, to `drive` and `read_pose` it by.
+pub struct RagdollId {
+    pub index: u32,
+}
+
+impl Copy for RagdollId {}
+
+/// A ray: from `origin` along `dir` (which doesn't have to be length 1), up to `length` along it,
+/// in lengths of `dir`.
+pub struct Ray {
+    pub origin: Vec3,
+    pub dir: Vec3,
+    pub length: f32,
+}
+
+impl Copy for Ray {}
+
+impl Ray {
+    /// From `origin` along `dir`, `length` of it.
+    pub fn new(origin: Vec3, dir: Vec3, length: f32) -> Ray = Ray { origin, dir, length };
+
+    /// Where it is `t` along.
+    pub fn at(&self, t: f32) -> Vec3 = .origin + .dir * t;
+}
+
+/// What a ray met first.
+pub struct RayHit {
+    /// How far along the ray, in lengths of its `dir`.
+    pub distance: f32,
+    /// Where it met it.
+    pub point: Vec3,
+    /// Which way the surface faces there, length 1, towards the ray.
+    pub normal: Vec3,
+    /// What it met.
+    pub body: BodyId,
+}
+
+impl Copy for RayHit {}
+
+/// A shape to sweep or to make a body of, centred on its own origin. A capsule's axis is its y.
+pub enum Shape {
+    /// All round, of `radius`.
+    Sphere(f32),
+    /// A box of half its size along each axis: `Cuboid(vec3(0.5, 0.5, 0.5))` is a metre cube.
+    Cuboid(Vec3),
+    /// A cylinder of `radius` with a half sphere on each end, its straight part `half_height` each
+    /// way from the middle: the whole is `2 * (half_height + radius)` tall.
+    Capsule { radius: f32, half_height: f32 },
+}
+
+impl Copy for Shape {}
+
+impl Shape {
+    /// How far it reaches along `dir`, a direction of its own space of length 1: the support of
+    /// the shape, which is how far a sweep along `-dir` can go before it touches a floor.
+    pub fn reach(&self, dir: Vec3) -> f32 {
+        match *self {
+            Sphere(radius) => radius,
+            Cuboid(half) => half.x * dir.x.abs() + half.y * dir.y.abs() + half.z * dir.z.abs(),
+            Capsule { radius, half_height } => half_height * dir.y.abs() + radius,
+        }
+    }
+}
+
+/// Where a shape swept through the world first touched something.
+pub struct SweepHit {
+    /// How far along the motion it got, from 0 (already touching) to 1 (the whole motion).
+    pub fraction: f32,
+    /// The point of what it met that the shape touched.
+    pub point: Vec3,
+    /// Which way what it met faces there, length 1, towards the shape.
+    pub normal: Vec3,
+    /// What it met.
+    pub body: BodyId,
+}
+
+impl Copy for SweepHit {}
+
+/// How a bone of a ragdoll hangs from its parent. The joint sits at the bone's own origin, and
+/// its zero is where the pose given to `add_ragdoll` has the two.
+pub enum Joint {
+    /// No give at all.
+    Fixed,
+    /// Turns about `axis`, a direction of the parent's space, from `min` to `max` radians: a knee
+    /// or an elbow.
+    Hinge { axis: Vec3, min: f32, max: f32 },
+    /// Swings off the parent's axis `swing` radians at most in any direction, and twists about
+    /// its own from `twist_min` to `twist_max`: a shoulder or a hip.
+    SwingTwist { swing: f32, twist_min: f32, twist_max: f32 },
+}
+
+impl Copy for Joint {}
+
+/// One bone's body.
+pub struct BoneDesc {
+    /// What the skeleton calls it.
+    pub name: string,
+    /// Which bone it hangs from, by its place in `RagdollDesc::bones`, which has to come before
+    /// this one: none for the root.
+    pub parent: usize?,
+    /// The body's shape.
+    pub shape: Shape,
+    /// Where the shape is, from the bone's origin: a thigh's capsule is halfway to the knee.
+    pub offset: Transform,
+    /// Its mass in kilograms.
+    pub mass: f32,
+    /// How it hangs from its parent; for the root, nothing is read.
+    pub joint: Joint,
+}
+
+/// A ragdoll: the bodies of a skeleton's bones, parents before their children.
+pub struct RagdollDesc {
+    pub bones: List<BoneDesc>,
+}
+
+/// What every backend gives. A world holds bodies that move by `step`, answers questions about
+/// where they and the level are, and holds ragdolls, which a program makes from a skeleton and
+/// then drives to a pose.
+pub trait World {
+    /// The world `dt` seconds on, which is more than 0. A backend may take it in smaller steps; the program keeps `dt`
+    /// the same from frame to frame.
+    pub fn step(&mut self, dt: f32);
+
+    /// The first thing the ray meets, none if it meets nothing in its length.
+    pub fn ray(&self, ray: Ray) -> RayHit?;
+
+    /// The first thing `shape`, placed at `from`, meets as it moves by `motion` (a vector, so its
+    /// length is how far), none if it gets all the way.
+    pub fn sweep(&self, shape: Shape, from: Transform, motion: Vec3) -> SweepHit?;
+
+    /// A ragdoll as `desc` has it, its bones placed at `pose` in the world, a transform for each.
+    @require pose.len == desc.bones.len, "a transform for each bone"
+    pub fn add_ragdoll(&mut self, desc: &RagdollDesc, pose: &[Transform]) -> RagdollId;
+
+    /// Where each bone should be now, as `pose` says in the world, and how hard to pull it there:
+    /// each bone's `strength` from 0, no pull at all (limp), to 1, as hard as the backend's
+    /// joints go.
+    @require pose.len == strength.len, "a strength for each bone's transform"
+    pub fn drive(&mut self, id: RagdollId, pose: &[Transform], strength: &[f32]);
+
+    /// Where each bone is now, written to `into`, a transform for each.
+    pub fn read_pose(&self, id: RagdollId, into: &mut [Transform]);
+}

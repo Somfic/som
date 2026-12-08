@@ -1,0 +1,103 @@
+//! `FakeWorld`, a backend for tests: a flat floor at one height and ragdolls whose bones go the
+//! way they are driven. Nothing falls and nothing collides, so what a test sees is what it did:
+//! enough to check that what is written against `World` calls it as it should, without an engine
+//! behind.
+//!
+//! - `ray` and `sweep` meet the floor, and nothing else.
+//! - `step` only counts: `steps` and `time` say how many and how long.
+//! - A bone moves towards what it's driven to by its `strength` of the way each `step`: 1 gets
+//!   there in one, 0 stays where it was put.
+
+
+struct Bone {
+    pose: Transform,
+    target: Transform,
+    strength: f32,
+}
+
+/// The fake world.
+pub struct FakeWorld {
+    /// How high the floor is.
+    pub floor: f32,
+    /// How many times `step` has been called.
+    pub steps: u32,
+    /// How many seconds `step` has been given in all.
+    pub time: f32,
+    ragdolls: List<List<Bone>>,
+}
+
+impl FakeWorld {
+    /// A world with its floor `height` up and nothing else.
+    pub fn flat(height: f32) -> FakeWorld = FakeWorld { floor: height, steps: 0, time: 0.0, ragdolls: List::empty() };
+}
+
+impl World for FakeWorld {
+    fn step(&mut self, dt: f32) {
+        self.steps += 1
+        self.time += dt
+        for r in 0..self.ragdolls.len {
+            let bones = &mut self.ragdolls[r]
+            for b in 0..bones.len {
+                let bone = &mut bones[b]
+                bone.pose = Transform {
+                    position: bone.pose.position.mix(bone.target.position, bone.strength),
+                    rotation: bone.pose.rotation.nlerp(bone.target.rotation, bone.strength),
+                }
+            }
+        }
+    }
+
+    fn ray(&self, ray: Ray) -> RayHit? {
+        if ray.dir.y >= 0.0 { return none }
+        let t = (self.floor - ray.origin.y) / ray.dir.y
+        if t < 0.0 || t > ray.length { return none }
+        RayHit {
+            distance: t,
+            point: ray.at(t),
+            normal: vec3(0.0, 1.0, 0.0),
+            body: BodyId { index: 0 },
+        }
+    }
+
+    fn sweep(&self, shape: Shape, from: Transform, motion: Vec3) -> SweepHit? {
+        if motion.y >= 0.0 { return none }
+        // How far below its middle the shape goes: its reach along the world's down, in its own space.
+        let down = from.rotation.inverse.rotate(vec3(0.0, -1.0, 0.0))
+        let bottom = from.position.y - shape.reach(down)
+        let fraction = ((bottom - self.floor) / -motion.y).max(0.0)
+        if fraction > 1.0 { return none }
+        let at = from.position + motion * fraction
+        SweepHit {
+            fraction,
+            point: vec3(at.x, self.floor, at.z),
+            normal: vec3(0.0, 1.0, 0.0),
+            body: BodyId { index: 0 },
+        }
+    }
+
+    fn add_ragdoll(&mut self, desc: &RagdollDesc, pose: &[Transform]) -> RagdollId {
+        let mut bones: List<Bone> = List::empty()
+        for b in 0..pose.len {
+            bones.push(Bone { pose: pose[b], target: pose[b], strength: 0.0 })
+        }
+        self.ragdolls.push(bones)
+        RagdollId { index: (self.ragdolls.len - 1) as u32 }
+    }
+
+    fn drive(&mut self, id: RagdollId, pose: &[Transform], strength: &[f32]) {
+        let bones = self.ragdolls.get_mut(id.index as usize) else return
+        for b in 0..pose.len {
+            let bone = bones.get_mut(b) else continue
+            bone.target = pose[b]
+            bone.strength = strength[b]
+        }
+    }
+
+    fn read_pose(&self, id: RagdollId, into: &mut [Transform]) {
+        let bones = self.ragdolls.get(id.index as usize) else return
+        for b in 0..into.len {
+            let bone = bones.get(b) else continue
+            into[b] = bone.pose
+        }
+    }
+}
