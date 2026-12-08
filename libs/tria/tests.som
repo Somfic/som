@@ -574,3 +574,22 @@ fn a_bone_the_chest_is_skinned_past_still_weighs_what_a_body_does_so_its_joints_
 }
 
 
+
+@test
+fn a_joint_is_green_at_its_rest_yellow_halfway_and_red_at_its_limit_and_past_it() {
+    let rest = reach_colour(0.0)
+    let half = reach_colour(0.5)
+    let limit = reach_colour(1.0)
+    let past = reach_colour(2.5)
+    assert(rest.y > rest.x && rest.y > rest.z, "green at the rest: {rest.x} {rest.y} {rest.z}")
+    assert(half.x > 0.9 && half.y > 0.8, "yellow halfway: {half.x} {half.y}")
+    assert(limit.x > 0.9 && limit.y < 0.3, "red at the limit: {limit.x} {limit.y}")
+    assert(past.x == limit.x && past.y == limit.y && past.z == limit.z, "red stays red past it")
+    // It goes from green through yellow to red without going back: more red as it nears the limit.
+    let mut last: f32 = 1.0
+    for step in 0..11 {
+        let c = reach_colour(0.5 + 0.05 * step as f32)
+        assert(c.y <= last + 0.001, "the green fades from halfway on")
+        last = c.y
+    }
+}

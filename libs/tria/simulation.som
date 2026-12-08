@@ -74,6 +74,18 @@ fn held_bone(held: &(Held?), doll: usize) -> usize? {
     none
 }
 
+/// The colour of a joint that has turned `reach` of the way from its rest to its limit (`Limits::reach`): green at the rest, yellow halfway, red at the limit and past it.
+pub fn reach_colour(reach: f32) -> Vec4 {
+    let t = reach.clamp(0.0, 1.0)
+    if t < 0.5 {
+        let u = t / 0.5
+        vec4(0.2 + 0.8 * u, 0.9, 0.3 - 0.2 * u, 1.0)
+    } else {
+        let u = (t - 0.5) / 0.5
+        vec4(1.0, 0.9 - 0.75 * u, 0.1, 1.0)
+    }
+}
+
 /// What a ragdoll is, now, for its component to show.
 pub struct Report {
     pub bones: usize,
@@ -97,7 +109,7 @@ pub struct Ragdoll {
     pub root: Vec3,
     /// Whether the bodies the physics has for its bones are drawn over the picture, as translucent capsules, seen through the body: what it collides with.
     pub show_colliders: bool,
-    /// Whether the bones are drawn over the picture: a line from each joint to its parent's, a ball at each joint, the bone that is held in red.
+    /// Whether the bones are drawn over the picture: a line from each joint to its parent's and a ball at each joint, green at its rest, yellow halfway to its limit, red at it and bigger past it; the bone held is ringed. and its bone ringed.
     pub show_bones: bool,
 }
 
@@ -292,7 +304,7 @@ impl Simulation {
         physics::World::carry(&mut self.world, held.body, velocity)
     }
 
-    /// Draws `entity`'s ragdoll into `gizmos`: its colliders, as translucent capsules (the bone that is held in red), and its bones, a line from each joint to its parent's and a ball at each joint. Each only if asked for.
+    /// Draws `entity`'s ragdoll into `gizmos`: its colliders, as translucent capsules (the bone that is held in red, and its bone ringed., and its bones, a line from each joint to its parent's and a ball at each joint, green at its rest and red at its limit (`reach_colour`). Each only if asked for.
     pub fn draw(&self, entity: ecs::Entity, colliders: bool, bones: bool, gizmos: &mut realtime::Gizmos) {
         for n in 0..self.dolls.len {
             let d = self.dolls.get(n) else continue
@@ -314,11 +326,23 @@ impl Simulation {
                 }
                 if bones {
                     let parent = d.tension.skeleton.parents.get(i) else break
+                    // A joint is coloured by how far it is from its rest toward its limit: green at the rest, yellow halfway, red at the limit, and bigger past it. The root has no joint.
+                    let mut colour = vec4(1.0, 1.0, 1.0, 1.0)
+                    let mut size: f32 = 0.03
                     if *parent >= 0 {
                         let above = read.get(*parent as usize) else break
-                        gizmos.line(above.position, here.position, vec4(1.0, 0.85, 0.2, 1.0), true)
+                        size = 0.018
+                        let limit = d.tension.limits.get(i)
+                        if limit {
+                            let reach = limit.reach(above.rotation.inverse * here.rotation)
+                            colour = reach_colour(reach)
+                            if reach > 1.0 { size = 0.03 }
+                        }
+                        gizmos.line(above.position, here.position, colour, true)
                     }
-                    gizmos.sphere(here.position, if *parent >= 0 { 0.018 } else { 0.03 }, if hit { vec4(1.0, 0.35, 0.2, 1.0) } else { vec4(1.0, 1.0, 1.0, 1.0) }, true)
+                    gizmos.sphere(here.position, size, colour, true)
+                    // The one held, ringed.
+                    if hit { gizmos.sphere(here.position, 0.05, vec4(0.3, 0.9, 1.0, 0.35), true) }
                 }
             }
         }
