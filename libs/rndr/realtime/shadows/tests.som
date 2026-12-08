@@ -145,16 +145,18 @@ fn the_cascades_stay_where_they_are_for_a_camera_that_turns_and_for_one_that_mov
 }
 
 @test
-fn the_cascades_go_as_far_as_the_camera_sees_whatever_the_size_of_the_model() {
-    // A model 6 metres across, a camera that sees a kilometre: the cascades are of the camera's view, so all of them are, and the last reaches the far plane.
+fn the_cascades_are_of_the_cameras_view_whatever_the_size_of_the_model() {
+    // A model 6 metres across, a camera that sees a kilometre: the cascades are of the camera's view, so all of them are, and they go as far as a shadow of the model can reach.
     let camera = gpu::Camera::looking(vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 5.0)).range(0.1, 1000.0)
     let sun = vec3(0.2, 1.0, 0.1)
     let cascades = fit_cascades(camera, 1.6, vec3(-3.0, 0.0, -3.0), vec3(3.0, 3.0, 3.0), sun, 1024)
     assert(cascades.count == realtime::CASCADES, "{cascades.count} cascades")
-    let far_ahead = camera.eye + camera.forward * 990.0
+    // A model 6 metres across throws a shadow of a metre or two from this sun, so there is nothing to shade past 12 or so, and the cascades go that far, not to the kilometre the camera sees.
+    let near_ahead = camera.eye + camera.forward * 4.0
     let last = cascades.count - 1
-    let clip = cascades.view(last) * vec4(far_ahead.x, 0.0, far_ahead.z, 1.0)
-    assert(clip.x.abs() < 1.0 && clip.y.abs() < 1.0 && clip.z > 0.0 && clip.z < 1.0, "a point 990 metres ahead is at {clip.x} {clip.y} {clip.z} in the last cascade")
+    let clip = cascades.view(last) * vec4(near_ahead.x, 0.0, near_ahead.z, 1.0)
+    assert(clip.x.abs() < 1.0 && clip.y.abs() < 1.0 && clip.z > 0.0 && clip.z < 1.0, "a point 4 metres ahead is at {clip.x} {clip.y} {clip.z} in the last cascade")
+    assert(cascades.texel(last) < 0.5, "the last cascade has pixels {cascades.texel(last)} across: it is not for the whole kilometre")
 }
 
 @test
@@ -162,14 +164,14 @@ fn a_surface_anywhere_in_a_slice_is_inside_the_depth_of_its_cascade_even_on_the_
     let camera = gpu::Camera::looking(vec3(0.0, 1.7, 0.0), vec3(1.0, 1.7, 0.0)).range(0.1, 2000.0)
     let sun = vec3(-1.0, 0.5, 0.0)
     let cascades = fit_cascades(camera, 1.6, vec3(-3.0, 0.0, -3.0), vec3(3.0, 3.0, 3.0), sun, 1024)
-    // The floor 500 metres on, the way the sun shines (it is at the other side of the model), where the model's own shadow is long: in a cascade's depth, not past it.
-    let shadowed = vec3(500.0, 0.0, 0.0)
+    // The tip of the shadow the model throws, 9 metres on, the way the sun shines (it is at the other side of the model): in a cascade's depth, not past it.
+    let shadowed = vec3(9.0, 0.0, 0.0)
     let mut found = false
     for i in 0..cascades.count {
         let clip = cascades.view(i) * vec4(shadowed.x, shadowed.y, shadowed.z, 1.0)
         if clip.x.abs() < 1.0 && clip.y.abs() < 1.0 && clip.z > 0.0 && clip.z < 1.0 { found = true }
     }
-    assert(found, "a point on the floor 500 metres on is in no cascade's box")
+    assert(found, "the tip of the model's shadow is in no cascade's box")
 }
 
 @test
@@ -187,4 +189,44 @@ fn every_cascade_goes_as_deep_as_what_casts_a_shadow_is() {
     let top = vec4(0.0, 100.0, 0.0, 1.0)
     let clip = cascades.view(cascades.count - 1) * top
     assert(clip.z > 0.0 && clip.z < 1.0, "the top of it is at depth {clip.z} in the last cascade")
+}
+
+@test
+fn the_cascades_are_sharp_close_to_the_camera_however_far_it_sees() {
+    // A camera that sees 12 kilometres, as a level that goes to the horizon has: what's a few metres away is in a cascade whose pixels are a centimetre or two, and
+    // it's only far away that they're coarse.
+    let camera = gpu::Camera::looking(vec3(0.0, 1.7, 0.0), vec3(1.0, 1.7, 0.0)).range(0.05, 12000.0)
+    let sun = vec3(0.3, 1.0, 0.15)
+    let cascades = fit_cascades(camera, 1.6, vec3(-30.0, 0.0, -30.0), vec3(30.0, 20.0, 30.0), sun, 2048)
+    let splits = split_distances(0.05, 12000.0, realtime::CASCADES)
+    for d in [1.0, 3.0, 10.0] {
+        let mut texel = 1000.0
+        for i in 0..cascades.count {
+            let a = splits.get(i as usize) else continue
+            let b = splits.get(i as usize + 1) else continue
+            if d >= *a && d <= *b { texel = cascades.texel(i) }
+        }
+        assert(texel < 0.03, "{d} metres away is in a cascade of pixels {texel} across")
+    }
+}
+
+@test
+fn a_lower_sun_throws_longer_shadows_so_the_cascades_reach_further_and_are_coarser() {
+    let camera = gpu::Camera::looking(vec3(0.0, 1.7, 0.0), vec3(1.0, 1.7, 0.0)).range(0.05, 12000.0)
+    let low = vec3(-10.0, 0.0, -10.0)
+    let high = vec3(10.0, 10.0, 10.0)
+    let high_sun = fit_cascades(camera, 1.6, low, high, vec3(0.1, 1.0, 0.0), 2048)
+    let low_sun = fit_cascades(camera, 1.6, low, high, vec3(1.0, 0.15, 0.0), 2048)
+    let last = high_sun.count - 1
+    assert(low_sun.texel(last) > high_sun.texel(last), "the last cascade's pixels: high sun {high_sun.texel(last)}, low sun {low_sun.texel(last)}")
+}
+
+@test
+fn something_taller_throws_a_longer_shadow_so_its_cascades_reach_further() {
+    let camera = gpu::Camera::looking(vec3(0.0, 1.7, 0.0), vec3(1.0, 1.7, 0.0)).range(0.05, 12000.0)
+    let sun = vec3(0.5, 1.0, 0.0)
+    let small = fit_cascades(camera, 1.6, vec3(-5.0, 0.0, -5.0), vec3(5.0, 2.0, 5.0), sun, 2048)
+    let giant = fit_cascades(camera, 1.6, vec3(-5.0, 0.0, -5.0), vec3(5.0, 80.0, 5.0), sun, 2048)
+    let last = small.count - 1
+    assert(giant.texel(last) > small.texel(last), "the last cascade's pixels: small {small.texel(last)}, giant {giant.texel(last)}")
 }

@@ -7,9 +7,8 @@
 /// apart, 1 each a multiple of the one before. Each a multiple, since the cascades go as far as the camera sees, which can be thousands of times as far as it sees at its nearest.
 @const SPLIT_LOG: f32 = 1.0
 
-/// How near the slices start being multiples of each other, as a share of how far the camera sees: a metre of 1000, not a centimetre of it, since a cascade for what's closer than
-/// that would have pixels finer than anything needs, and the farther ones coarser than they have to be. The first slice goes from the camera's near plane to where the second begins.
-@const SPLIT_FLOOR: f32 = 0.003
+/// How low the sun is taken to be at most, as the share of its light's way that goes down, for how far a shadow reaches along the ground: a shadow 10 times as long as what casts it is the longest.
+@const MOST_SLANT: f32 = 0.1
 
 /// How far, in a cascade's pixels, the search for what is in the way and the filter reach at most: a penumbra wider than this is cut short. Wide enough that the finest
 /// cascade, whose pixels are small, still has the penumbra the next has (a cut short one shows as a ring where the cascades meet).
@@ -75,25 +74,28 @@ pub fn fit_sphere(middle: Vec3, radius: f32, scene_middle: Vec3, scene_radius: f
 }
 
 /// Where the cascades are seen from for `camera`, which sees `aspect` as wide as it is high, with the sun `towards` it, each cascade `size` pixels across: slices of what it sees from its near plane
-/// to its far, each a multiple of the one before (`split_distances`). `low` and `high` are the box round what casts a shadow, the model and the characters, which says how far toward the sun the
+/// to as far as a shadow of the casters can reach, or its far plane, each a multiple of the one before (`split_distances`). `low` and `high` are the box round what casts a shadow, the model and the characters, which says how far toward the sun the
 /// cascades go, and not where they are: a slice of the camera's view is a cascade whether or not the model is in it.
 pub fn fit_cascades(camera: gpu::Camera, aspect: f32, low: Vec3, high: Vec3, towards: Vec3, size: i32) -> realtime::SunCascades {
     let middle = (low + high) * 0.5
     let radius = ((high - low).length * 0.5).max(1.0)
-    let far = camera.far
+    // As far as a shadow can reach, and no farther: what the casters can throw as long a shadow as is no more than their height over the slope of the sun's light, so past
+    // that (and the casters' own distance from the camera, and their size) there's nothing the camera sees that they can shade. A low sun, or something taller, goes further,
+    // and the camera's far plane is as far as it ever does: all of the 4 cascades are for where there is a shadow to see, so they're as sharp as the distance allows.
+    let rise = towards.normalized.y.max(MOST_SLANT)
+    let run = (1.0 - rise * rise).sqrt() / rise
+    let reach = (high.y - low.y).max(0.0) * run
+    let far = ((middle - camera.eye).length + radius + reach).min(camera.far).max(camera.near * 4.0)
     let near = camera.near.min(far * 0.5)
-    let first = near.max(far * SPLIT_FLOOR).min(far * 0.5)
-    let splits = split_distances(first, far, realtime::CASCADES)
+    let splits = split_distances(near, far, realtime::CASCADES)
     let across = aspect / gpu::Camera::FOCAL
     let up = 1.0 / gpu::Camera::FOCAL
     let mut cascades = realtime::SunCascades::empty()
     cascades.towards = towards.normalized
     for i in 0..realtime::CASCADES {
-        // The first begins at the camera: the rest where the one before ends.
-        let from = splits.get(i as usize) else continue
-        let a = if i == 0 { near } else { *from }
+        let a = splits.get(i as usize) else continue
         let b = splits.get(i as usize + 1) else continue
-        let (centre, round) = slice_sphere(camera.eye, camera.forward, across, up, a, *b)
+        let (centre, round) = slice_sphere(camera.eye, camera.forward, across, up, *a, *b)
         let (view, texel, depth) = fit_sphere(centre, round, middle, radius, towards, size)
         cascades.set(i, view, texel, depth)
         cascades.count = i + 1
