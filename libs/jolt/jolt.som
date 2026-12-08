@@ -406,6 +406,28 @@ impl physics::World for World {
         physics::RagdollId { index: (self.ragdolls.len - 1) as u32 }
     }
 
+    fn push(&mut self, body: physics::BodyId, impulse: Vec3, at: Vec3) {
+        let bodies = jph_physics_system_get_body_interface(self.system)
+        let mut by = vec(impulse)
+        let mut place = vec(at)
+        jph_body_interface_add_impulse2(bodies, body.index, &mut by, &mut place)
+    }
+
+    fn ragdoll_body(&self, id: physics::RagdollId, bone: usize) -> physics::BodyId {
+        let ragdoll = self.ragdolls.get(id.index as usize) else return physics::BodyId { index: 0 }
+        physics::BodyId { index: jph_ragdoll_get_body_id(ragdoll.handle, bone as i32) }
+    }
+
+    fn ragdoll_bone(&self, body: physics::BodyId) -> (physics::RagdollId, usize)? {
+        for r in 0..self.ragdolls.len {
+            let ragdoll = self.ragdolls.get(r) else continue
+            for bone in 0..ragdoll.parents.len {
+                if jph_ragdoll_get_body_id(ragdoll.handle, bone as i32) == body.index { return (physics::RagdollId { index: r as u32 }, bone) }
+            }
+        }
+        none
+    }
+
     fn wake(&mut self, id: physics::RagdollId) {
         let ragdoll = self.ragdolls.get(id.index as usize) else return
         jph_ragdoll_activate(ragdoll.handle, true)

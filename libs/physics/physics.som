@@ -181,6 +181,15 @@ pub trait World {
     @require pose.len == strength.len, "a strength for each bone's transform"
     pub fn drive(&mut self, id: RagdollId, pose: &[Transform], strength: &[f32]);
 
+    /// Pushes `body` by `impulse` (kilograms times metres a second: a body of 5 kg pushed by 5 goes 1 metre a second the faster) at `at`, a point in the world, which turns it if it isn't at its middle.
+    pub fn push(&mut self, body: BodyId, impulse: Vec3, at: Vec3);
+
+    /// The body of bone `bone` of ragdoll `id`: what a hit on it (`RayHit::body`) is, to push it by.
+    pub fn ragdoll_body(&self, id: RagdollId, bone: usize) -> BodyId;
+
+    /// The ragdoll and bone `body` is, if it is a bone of one: what a ray that hits a ragdoll says it hit.
+    pub fn ragdoll_bone(&self, body: BodyId) -> (RagdollId, usize)?;
+
     /// Wakes the ragdoll if the backend has put it to sleep (it does, when nothing moves it for a while): for when the world it is in changes, its gravity or what it rests on.
     pub fn wake(&mut self, id: RagdollId);
 

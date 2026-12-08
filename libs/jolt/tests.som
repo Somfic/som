@@ -282,3 +282,28 @@ fn a_ragdoll_that_has_settled_and_gone_to_sleep_is_woken_to_float_in_zero_gravit
     let pelvis = after.get(0) else return
     assert(pelvis.position.y > rest - 0.001, "it didn't fall further: {rest} then {pelvis.position.y}")
 }
+
+@test
+fn a_ragdolls_bones_and_their_bodies_are_each_others() {
+    let mut world = floor_world()
+    let id = made_leg(&mut world, 2.0) else return
+    for bone in 0..3 {
+        let body = physics::World::ragdoll_body(&world, id, bone)
+        let found = physics::World::ragdoll_bone(&world, body) else @fail("body of bone {bone} isn't a bone")
+        assert(found[0].index == id.index && found[1] == bone, "bone {bone} came back as {found[1]}")
+    }
+    // The floor isn't a bone of anything.
+    let hit = physics::World::ray(&world, physics::Ray::new(vec3(10.0, 5.0, 0.0), vec3(0.0, -1.0, 0.0), 20.0)) else @fail("no floor under it")
+    assert(physics::World::ragdoll_bone(&world, hit.body) == none, "the floor")
+}
+
+@test
+fn a_push_sets_a_body_moving_the_way_it_was_pushed() {
+    let mut world = floor_world()
+    world.set_gravity(vec3(0.0, 0.0, 0.0))
+    let id = world.add_dynamic(physics::Shape::Sphere(0.5), Transform::at(vec3(0.0, 3.0, 0.0)))
+    physics::World::push(&mut world, id, vec3(2000.0, 0.0, 0.0), vec3(0.0, 3.0, 0.0))
+    world.step(1.0 / 60.0)
+    let v = world.velocity_of(id)
+    assert(v.x > 1.0 && v.y.abs() < 0.01, "it moves along x: {v.x} {v.y}")
+}

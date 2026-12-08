@@ -9,6 +9,9 @@
 //!   there in one, 0 stays where it was put.
 
 
+/// Where the bodies of ragdolls are numbered from, past the floor and whatever else a test makes.
+@const RAGDOLL_BODIES: u32 = 1000000
+
 struct Bone {
     pose: Transform,
     target: Transform,
@@ -39,6 +42,18 @@ impl World for FakeWorld {
     }
 
     fn wake(&mut self, id: RagdollId) {}
+
+    fn push(&mut self, body: BodyId, impulse: Vec3, at: Vec3) {}
+
+    fn ragdoll_body(&self, id: RagdollId, bone: usize) -> BodyId = BodyId { index: RAGDOLL_BODIES + id.index * 256 + bone as u32 };
+
+    fn ragdoll_bone(&self, body: BodyId) -> (RagdollId, usize)? {
+        if body.index < RAGDOLL_BODIES { return none }
+        let made = body.index - RAGDOLL_BODIES
+        let id = RagdollId { index: made / 256 }
+        if id.index as usize >= self.ragdolls.len { return none }
+        (id, (made % 256) as usize)
+    }
 
     fn step(&mut self, dt: f32) {
         self.steps += 1
