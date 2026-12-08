@@ -97,3 +97,116 @@ fn the_scene_tree_has_what_the_world_has() {
     world.add(level, Transform::new(vec3(0.0, 0.0, 0.0), Quat::identity()))
     assert(world.components_of(level).len == 2, "two components")
 }
+
+// A ragdoll in Jolt, with its joints pulled to their rest (`ragdoll::Tension`).
+
+fn about_x(angle: f32) -> Quat = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), angle)
+
+/// A pelvis, a thigh 0.1 below it and a shin 0.4 below that.
+fn leg_skeleton() -> anim::Skeleton {
+    let mut names: List<string> = List::empty()
+    names.push(string::from("pelvis"))
+    names.push(string::from("thigh"))
+    names.push(string::from("shin"))
+    let mut parents: List<i32> = List::empty()
+    parents.push(-1)
+    parents.push(0)
+    parents.push(1)
+    let mut bind: List<Transform> = List::empty()
+    bind.push(Transform::at(vec3(0.0, 1.0, 0.0)))
+    bind.push(Transform::at(vec3(0.0, -0.1, 0.0)))
+    bind.push(Transform::at(vec3(0.0, -0.4, 0.0)))
+    let mut inverse_bind: List<Mat4> = List::empty()
+    for _ in 0..3 { inverse_bind.push(Mat4::identity()) }
+    anim::Skeleton { names, parents, bind, inverse_bind, origin: Transform::identity() }
+}
+
+/// A hip that rests swung forward 0.4 and a knee that rests bent 0.8 about x, each pulling by 0.4 past a hundredth of a radian.
+fn leg_limits() -> List<anim::Limits> {
+    let mut all: List<anim::Limits> = List::empty()
+    all.push(anim::Limits::free())
+    let mut hip = anim::Limits::free()
+    hip.neutral = about_x(0.4)
+    hip.swing = 1.0
+    hip.twist_min = -0.5
+    hip.twist_max = 0.5
+    hip.soft = 0.7
+    hip.tension = 0.4
+    hip.dead_band = 0.01
+    all.push(hip)
+    let mut knee = anim::Limits::free()
+    knee.neutral = about_x(-0.8)
+    knee.axis = vec3(1.0, 0.0, 0.0)
+    knee.swing = 0.05
+    knee.twist_min = -1.2
+    knee.twist_max = 0.8
+    knee.soft = 0.7
+    knee.tension = 0.4
+    knee.dead_band = 0.01
+    all.push(knee)
+    all
+}
+
+fn leg_bodies() -> physics::RagdollDesc {
+    let mut bones: List<physics::BoneDesc> = List::empty()
+    bones.push(physics::BoneDesc { name: string::from("pelvis"), parent: none, shape: physics::Shape::Capsule { radius: 0.1, half_height: 0.1 }, offset: Transform::identity(), mass: 10.0, joint: physics::Joint::Fixed })
+    bones.push(physics::BoneDesc { name: string::from("thigh"), parent: 0, shape: physics::Shape::Capsule { radius: 0.08, half_height: 0.15 }, offset: Transform::at(vec3(0.0, -0.25, 0.0)), mass: 6.0, joint: physics::Joint::SwingTwist { swing: 1.0, twist_min: -0.5, twist_max: 0.5 } })
+    bones.push(physics::BoneDesc { name: string::from("shin"), parent: 1, shape: physics::Shape::Capsule { radius: 0.06, half_height: 0.15 }, offset: Transform::at(vec3(0.0, -0.25, 0.0)), mass: 4.0, joint: physics::Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: -2.0, max: 0.0 } })
+    physics::RagdollDesc { bones }
+}
+
+/// The leg standing straight, its pelvis a metre up.
+fn straight_leg() -> List<Transform> {
+    let mut pose: List<Transform> = List::empty()
+    pose.push(Transform::at(vec3(0.0, 1.0, 0.0)))
+    pose.push(Transform::at(vec3(0.0, 0.9, 0.0)))
+    pose.push(Transform::at(vec3(0.0, 0.5, 0.0)))
+    pose
+}
+
+/// The ragdoll `desc` made in `pose`, if there is a transform for each of its bones.
+fn leg_made<W: physics::World>(world: &mut W, desc: &physics::RagdollDesc, pose: &[Transform]) -> physics::RagdollId? {
+    if pose.len != desc.bones.len { return none }
+    world.add_ragdoll(desc, pose)
+}
+
+/// How far bone `i` is turned from the one above it, in radians.
+fn leg_turn(pose: &List<Transform>, i: usize) -> f32 {
+    let here = pose.get(i) else return 0.0
+    let above = pose.get(i - 1) else return 0.0
+    let between = above.rotation.inverse * here.rotation
+    2.0 * between.w.abs().min(1.0).acos()
+}
+
+@test
+fn a_ragdoll_with_nothing_on_it_drifts_to_the_posture_its_joints_rest_in() {
+    let mut world = jolt::World::with_threads(0)
+    world.set_gravity(vec3(0.0, 0.0, 0.0))
+    let desc = leg_bodies()
+    let pose = straight_leg()
+    let id = leg_made(&mut world, &desc, pose.as_slice()) else return
+    let tension = ragdoll::Tension::new(leg_skeleton(), leg_limits())
+    for _ in 0..600 {
+        tension.relax(&mut world, id)
+        physics::World::step(&mut world, 1.0 / 60.0)
+    }
+    let mut read = straight_leg()
+    physics::World::read_pose(&world, id, read.as_slice_mut())
+    let hip = leg_turn(&read, 1)
+    let knee = leg_turn(&read, 2)
+    assert((hip - 0.4).abs() < 0.08, "the hip came to {hip}, to rest at 0.4")
+    assert((knee - 0.8).abs() < 0.08, "the knee came to {knee}, to rest at 0.8")
+}
+
+@test
+fn without_the_tension_a_ragdoll_in_zero_gravity_stays_as_it_was_made() {
+    let mut world = jolt::World::with_threads(0)
+    world.set_gravity(vec3(0.0, 0.0, 0.0))
+    let desc = leg_bodies()
+    let pose = straight_leg()
+    let id = leg_made(&mut world, &desc, pose.as_slice()) else return
+    for _ in 0..300 { physics::World::step(&mut world, 1.0 / 60.0) }
+    let mut read = straight_leg()
+    physics::World::read_pose(&world, id, read.as_slice_mut())
+    assert(leg_turn(&read, 1) < 0.05 && leg_turn(&read, 2) < 0.05, "straight still: {leg_turn(&read, 1)} {leg_turn(&read, 2)}")
+}
