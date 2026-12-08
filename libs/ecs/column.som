@@ -1,0 +1,104 @@
+// What a world holds of one component type: a sparse set, which finds an entity's value with one lookup and keeps the values together.
+
+/// The values of the entities that have one component type, without the type: what a `World` keeps each column as, and how it asks of one.
+mod trait Storage {
+    /// The name of the component type, as the program writes it.
+    pub fn name(&self) -> string
+    /// Whether `e` has one.
+    pub fn has(&self, e: Entity) -> bool
+    /// Takes `e`'s value away, if it has one, and drops it.
+    pub fn remove(&mut self, e: Entity)
+    /// The entities that have one.
+    pub fn entities(&self) -> List<Entity>
+    /// Shows `e`'s value, if it has one, to `visitor`.
+    pub fn inspect(&mut self, e: Entity, visitor: &mut any Visitor)
+}
+
+/// A sparse set: `sparse[number]` is where an entity's value is in `values`, which are together, with `dense` saying whose each is.
+mod struct Column<T> {
+    sparse: List<i32>,
+    dense: List<Entity>,
+    values: List<T>,
+}
+
+impl<T> Column<T> {
+    mod fn empty() -> Column<T> = Column { sparse: List::empty(), dense: List::empty(), values: List::empty() };
+
+    /// Where `e`'s value is in `values`, if it has one: its number leads there, and the entity there is this one and not an earlier one of the number.
+    mod fn slot(&self, e: Entity) -> usize? {
+        let at = self.sparse.get(e.index as usize) else return none
+        if *at < 0 { return none }
+        let who = self.dense.get(*at as usize) else return none
+        if *who != e { return none }
+        *at as usize
+    }
+
+    mod fn get(&self, e: Entity) -> &T? {
+        let slot = self.slot(e) else return none
+        self.values.get(slot)
+    }
+
+    mod fn get_mut(&mut self, e: Entity) -> &mut T? {
+        let slot = self.slot(e) else return none
+        self.values.get_mut(slot)
+    }
+
+    /// `e`'s value is `value`: in place of the one it had, or a new one.
+    mod fn insert(&mut self, e: Entity, value: T) {
+        let found = self.slot(e)
+        if found {
+            let place = self.values.get_mut(found) else return
+            *place = value
+            return
+        }
+        while self.sparse.len <= e.index as usize { self.sparse.push(-1) }
+        let slot = self.sparse.get_mut(e.index as usize) else return
+        *slot = self.dense.len as i32
+        self.dense.push(e)
+        self.values.push(value)
+    }
+
+    /// Takes `e`'s value out and gives it: the last value takes its place, so the rest don't move.
+    mod fn take(&mut self, e: Entity) -> T? {
+        let slot = self.slot(e) else return none
+        let n = self.dense.len
+        if n == 0 || self.values.len != n || slot >= n { return none }
+        let last = n - 1
+        if slot != last {
+            self.dense.swap(slot, last)
+            self.values.swap(slot, last)
+            // The entity that was last is where `e` was.
+            let moved = self.dense.get(slot) else return none
+            let there = self.sparse.get_mut(moved.index as usize) else return none
+            *there = slot as i32
+        }
+        let gone = self.sparse.get_mut(e.index as usize) else return none
+        *gone = -1
+        self.dense.pop()
+        self.values.pop()
+    }
+}
+
+impl<T: Inspect> Storage for Column<T> {
+    fn name(&self) -> string = mem::type_name<T>();
+
+    fn has(&self, e: Entity) -> bool {
+        let found = self.slot(e)
+        found != none
+    }
+
+    fn remove(&mut self, e: Entity) {
+        let gone = self.take(e)
+    }
+
+    fn entities(&self) -> List<Entity> {
+        let mut out: List<Entity> = List::empty()
+        for e in &self.dense { out.push(e) }
+        out
+    }
+
+    fn inspect(&mut self, e: Entity, visitor: &mut any Visitor) {
+        let value = self.get_mut(e) else return
+        value.inspect(visitor)
+    }
+}
