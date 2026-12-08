@@ -29,19 +29,27 @@ impl pipeline::Pass<realtime::Frame> for Prepare {
         let map_size = realtime::shadow_map_size(frame.settings.shadows)
         if frame.shadows.map.width != map_size { frame.shadows.map = gpu.depth_map(map_size, map_size, 1) }
         let model = frame.model.at(0)
+        // What the sun's shadows are for: the model, and the characters, which can be bigger than it or outside it.
+        let mut low = model.focus_low
+        let mut high = model.focus_high
+        for pointer in &frame.characters {
+            let (character_low, character_high) = pointer.at(0).world_bounds()
+            low = vec3(low.x.min(character_low.x), low.y.min(character_low.y), low.z.min(character_low.z))
+            high = vec3(high.x.max(character_high.x), high.y.max(character_high.y), high.z.max(character_high.z))
+        }
         for i in 0..count {
             let lamp = frame.lights.get(i) else continue
             if !frame.shadows.shadowed && lamp.kind == scene::DIRECTIONAL {
                 frame.shadows.sun = i as u32
                 frame.shadows.shadowed = true
-                let (matrix, size) = shadows::sun_view(model.focus_low, model.focus_high, -lamp.direction)
+                let (matrix, size) = shadows::sun_view(low, high, -lamp.direction)
                 frame.shadows.sun_view = matrix
                 frame.shadows.texel = size * (realtime::SHADOW_SIZE as f32 / map_size as f32)
                 if frame.settings.shadows.is_cascaded() {
                     let cascade_size = realtime::cascade_size(frame.settings.shadows)
                     if frame.shadows.cascade_map.width != cascade_size { frame.shadows.cascade_map = gpu.depth_map(cascade_size, cascade_size, realtime::CASCADES) }
                     let aspect = frame.gbuffer.surfaces.width as f32 / (frame.gbuffer.surfaces.height as f32).max(1.0)
-                    let mut cascades = shadows::fit_cascades(frame.camera, aspect, model.focus_low, model.focus_high, -lamp.direction, cascade_size)
+                    let mut cascades = shadows::fit_cascades(frame.camera, aspect, low, high, -lamp.direction, cascade_size)
                     match frame.settings.shadows {
                         realtime::Shadows::Cascaded(settings) => {
                             cascades.softness = settings.softness.max(0.0)

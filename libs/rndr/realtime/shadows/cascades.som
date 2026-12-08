@@ -1,10 +1,15 @@
 // The sun's shadow in cascades: not one map over the whole model, which is as coarse as the model is big, but several, each a slice of
-// what the camera sees (the first the nearest, so the smallest and sharpest), each seen from the sun through a box that takes the slice in.
+// what the camera sees, all the way to as far as it sees (the first the nearest, so the smallest and sharpest, and the last the farthest and coarsest), each seen from the sun through a
+// box that takes the slice in, and the casters: the model and the characters. So there is a shadow wherever the camera sees, as sharp as the distance allows, and not only where the model is.
 // A pixel looks itself up in the first cascade it is well inside of, and a little of the next where it is near the edge, so the seam doesn't show.
 
 /// The share of the way between a slice's near and far edge that the next slice begins at, in the way `practical split` says: 0 the same distance
-/// apart, 1 each a multiple of the one before.
-@const SPLIT_LOG: f32 = 0.75
+/// apart, 1 each a multiple of the one before. Each a multiple, since the cascades go as far as the camera sees, which can be thousands of times as far as it sees at its nearest.
+@const SPLIT_LOG: f32 = 1.0
+
+/// How near the slices start being multiples of each other, as a share of how far the camera sees: a metre of 1000, not a centimetre of it, since a cascade for what's closer than
+/// that would have pixels finer than anything needs, and the farther ones coarser than they have to be. The first slice goes from the camera's near plane to where the second begins.
+@const SPLIT_FLOOR: f32 = 0.003
 
 /// How far, in a cascade's pixels, the search for what is in the way and the filter reach at most: a penumbra wider than this is cut short. Wide enough that the finest
 /// cascade, whose pixels are small, still has the penumbra the next has (a cut short one shows as a ring where the cascades meet).
@@ -44,10 +49,11 @@ pub fn slice_sphere(eye: Vec3, forward: Vec3, across: f32, up: f32, near: f32, f
     (eye + forward * along, radius)
 }
 
-/// The view that sees the sphere at `middle` of `radius` from the sun, which is `towards` it, through `size` pixels across, and how big a pixel is in the world. The
-/// middle is moved to a grid of the pixels, so the same part of the world is in the same pixel as the camera moves; `scene_middle` and `scene_radius` say
-/// how far back it looks, so everything of the model that can cast a shadow into it is drawn.
-pub fn fit_sphere(middle: Vec3, radius: f32, scene_middle: Vec3, scene_radius: f32, towards: Vec3, size: i32) -> (Mat4, f32) {
+/// The view that sees the sphere at `middle` of `radius` from the sun, which is `towards` it, through `size` pixels across, how big a pixel is in the world, and how deep the box is
+/// along the way to the sun. The middle is moved to a grid of the pixels, so the same part of the world is in the same pixel as the camera moves; `scene_middle` and `scene_radius` are
+/// the sphere round everything that can cast a shadow, so the box goes as far toward the sun as that does (all of it is drawn) and as far from it as the slice's sphere does, which a far
+/// slice has parts of beyond the casters: what's deeper than the box is outside it, and in no shadow. The box's depth is on the grid too, so it doesn't change for a camera that stays in a cell.
+pub fn fit_sphere(middle: Vec3, radius: f32, scene_middle: Vec3, scene_radius: f32, towards: Vec3, size: i32) -> (Mat4, f32, f32) {
     let way = towards.normalized
     let upwards = if way.y.abs() > 0.99 { vec3(0.0, 0.0, 1.0) } else { vec3(0.0, 1.0, 0.0) }
     let right = view_right(way)
@@ -59,37 +65,38 @@ pub fn fit_sphere(middle: Vec3, radius: f32, scene_middle: Vec3, scene_radius: f
     let grid_up = (high / texel).floor() * texel
     let half = texel * size as f32 * 0.5
     // Made from the grid cell alone (not from the camera's place, which would differ by rounding), so the view is the same, to the bit, while the camera stays in a cell: the map isn't drawn again.
-    // Back from the model's middle by its radius, so all of it is in front of the view.
-    let eye = scene_middle + way * scene_radius + right * (grid_across - scene_middle.dot(right)) + above * (grid_up - scene_middle.dot(above))
-    let projection = Mat4::orthographic(-half, half, -half, half, 0.0, scene_radius * 2.0)
-    (projection * Mat4::look_at(eye, eye - way, upwards), texel)
+    let top = ((scene_middle.dot(way) + scene_radius).max(middle.dot(way) + radius) / texel).ceil() * texel
+    let bottom = ((scene_middle.dot(way) - scene_radius).min(middle.dot(way) - radius) / texel).floor() * texel
+    let depth = top - bottom
+    let eye = right * grid_across + above * grid_up + way * top
+    let projection = Mat4::orthographic(-half, half, -half, half, 0.0, depth)
+    let view = (projection * Mat4::look_at(eye, eye - way, upwards), texel, depth)
+    view
 }
 
-/// Where the cascades are seen from for `camera`, which sees `aspect` as wide as it is high, of a model that is the box `low` to `high`, with
-/// the sun `towards` it, each cascade `size` pixels across. A slice whose sphere is bigger than the model's is the model's own, and the last: no
-/// slice past it needs a cascade.
+/// Where the cascades are seen from for `camera`, which sees `aspect` as wide as it is high, with the sun `towards` it, each cascade `size` pixels across: slices of what it sees from its near plane
+/// to its far, each a multiple of the one before (`split_distances`). `low` and `high` are the box round what casts a shadow, the model and the characters, which says how far toward the sun the
+/// cascades go, and not where they are: a slice of the camera's view is a cascade whether or not the model is in it.
 pub fn fit_cascades(camera: gpu::Camera, aspect: f32, low: Vec3, high: Vec3, towards: Vec3, size: i32) -> realtime::SunCascades {
     let middle = (low + high) * 0.5
     let radius = ((high - low).length * 0.5).max(1.0)
-    // As far as the model goes, and not as far as it does from where the camera is: where the slices end doesn't change with the camera's place.
-    let far = (radius * 2.0).min(camera.far)
+    let far = camera.far
     let near = camera.near.min(far * 0.5)
-    let splits = split_distances(near, far, realtime::CASCADES)
+    let first = near.max(far * SPLIT_FLOOR).min(far * 0.5)
+    let splits = split_distances(first, far, realtime::CASCADES)
     let across = aspect / gpu::Camera::FOCAL
     let up = 1.0 / gpu::Camera::FOCAL
     let mut cascades = realtime::SunCascades::empty()
-    cascades.depth = radius * 2.0
     cascades.towards = towards.normalized
     for i in 0..realtime::CASCADES {
-        let a = splits.get(i as usize) else continue
+        // The first begins at the camera: the rest where the one before ends.
+        let from = splits.get(i as usize) else continue
+        let a = if i == 0 { near } else { *from }
         let b = splits.get(i as usize + 1) else continue
-        let (centre, round) = slice_sphere(camera.eye, camera.forward, across, up, *a, *b)
-        // The whole model is a smaller box than this: the last cascade.
-        let whole = round >= radius
-        let (view, texel) = if whole { fit_sphere(middle, radius, middle, radius, towards, size) } else { fit_sphere(centre, round, middle, radius, towards, size) }
-        cascades.set(i, view, texel)
+        let (centre, round) = slice_sphere(camera.eye, camera.forward, across, up, a, *b)
+        let (view, texel, depth) = fit_sphere(centre, round, middle, radius, towards, size)
+        cascades.set(i, view, texel, depth)
         cascades.count = i + 1
-        if whole { break }
     }
     cascades
 }
@@ -126,10 +133,11 @@ fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: 
     let size = 1.0 / step
     let texel = cascades.texel(i)
     let uv = vec2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
-    let depth = clip.z - BIAS_TEXELS * texel / cascades.depth
+    let span = cascades.depth(i)
+    let depth = clip.z - BIAS_TEXELS * texel / span
     if cascades.softness <= 0.0 { return vec2(map.compare(uv, i, depth), 0.0) }
     // The widest penumbra there can be here, in the cascade's pixels: for what is in the way at the far end of the depths. Under a pixel, it's the edge of the map's own.
-    let widest = (cascades.depth * tracing::SUN_WIDTH * 0.5 * cascades.softness / texel).min(MAX_RADIUS)
+    let widest = (span * tracing::SUN_WIDTH * 0.5 * cascades.softness / texel).min(MAX_RADIUS)
     if widest < 1.0 { return vec2(map.compare(uv, i, depth), 0.0) }
     // The farther cascades, where a pixel of the picture is more of the map, don't need as many places.
     let far = i >= 2
@@ -139,7 +147,7 @@ fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: 
     let way = cascades.towards
     let mut facing = normal.dot(way)
     if facing.abs() < 0.2 { facing = if facing < 0.0 { -0.2 } else { 0.2 } }
-    let scale = texel / (facing * cascades.depth)
+    let scale = texel / (facing * span)
     let slope = vec2(normal.dot(view_right(way)) * scale, -normal.dot(view_up(way)) * scale)
     // The taps turn by a different amount for each pixel of the picture (`turn`, how far the search's and the filter's), so they show as fine grain, not as bands. The search's is the same
     // every frame, or what it finds, and so how wide the penumbra is, would change with it, and the filter's is another each frame, which the frames average out. Where
@@ -160,7 +168,7 @@ fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: 
         }
     }
     if blockers == 0 { return vec2(1.0, 0.0) }
-    let distance = (depth - total_depth / blockers as f32) * cascades.depth
+    let distance = (depth - total_depth / blockers as f32) * span
     let radius = (distance * tracing::SUN_WIDTH * 0.5 * cascades.softness / texel).min(widest)
     // All round it in the way: in the dark, whatever the penumbra.
     if blockers == search_taps { return vec2(0.0, radius * texel) }

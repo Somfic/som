@@ -100,7 +100,8 @@ pub struct SunCascades {
     pub v2: Mat4,
     pub v3: Mat4,
     pub texels: Vec4,
-    pub depth: f32,
+    /// How far each cascade's box goes along the way to the sun, in the world: what a depth in its map (0 to 1) is a share of.
+    pub depths: Vec4,
     pub count: i32,
     /// The way to the sun, a length of 1.
     pub towards: Vec3,
@@ -114,19 +115,22 @@ impl Copy for SunCascades {}
 
 impl SunCascades {
     /// No cascades.
-    pub fn empty() -> SunCascades = SunCascades { v0: Mat4::identity(), v1: Mat4::identity(), v2: Mat4::identity(), v3: Mat4::identity(), texels: vec4(1.0, 1.0, 1.0, 1.0), depth: 1.0, count: 0, towards: vec3(0.0, 1.0, 0.0), softness: 0.0, search_taps: 0, taps: 0 };
+    pub fn empty() -> SunCascades = SunCascades { v0: Mat4::identity(), v1: Mat4::identity(), v2: Mat4::identity(), v3: Mat4::identity(), texels: vec4(1.0, 1.0, 1.0, 1.0), depths: vec4(1.0, 1.0, 1.0, 1.0), count: 0, towards: vec3(0.0, 1.0, 0.0), softness: 0.0, search_taps: 0, taps: 0 };
 
     /// The view of cascade `i`.
     pub fn view(&self, i: i32) -> Mat4 = if i == 0 { self.v0 } else if i == 1 { self.v1 } else if i == 2 { self.v2 } else { self.v3 };
 
-    /// Gives cascade `i` this view, and a pixel of it this size.
-    pub fn set(&mut self, i: i32, view: Mat4, texel: f32) {
-        if i == 0 { self.v0 = view; self.texels.x = texel }
-        if i == 1 { self.v1 = view; self.texels.y = texel }
-        if i == 2 { self.v2 = view; self.texels.z = texel }
-        if i == 3 { self.v3 = view; self.texels.w = texel }
+    /// Gives cascade `i` this view, a pixel of it this size, and its box this much depth.
+    pub fn set(&mut self, i: i32, view: Mat4, texel: f32, depth: f32) {
+        if i == 0 { self.v0 = view; self.texels.x = texel; self.depths.x = depth }
+        if i == 1 { self.v1 = view; self.texels.y = texel; self.depths.y = depth }
+        if i == 2 { self.v2 = view; self.texels.z = texel; self.depths.z = depth }
+        if i == 3 { self.v3 = view; self.texels.w = texel; self.depths.w = depth }
     }
 
     /// How big a pixel of cascade `i` is in the world.
     pub fn texel(&self, i: i32) -> f32 = if i == 0 { self.texels.x } else if i == 1 { self.texels.y } else if i == 2 { self.texels.z } else { self.texels.w };
+
+    /// How far cascade `i`'s box goes along the way to the sun.
+    pub fn depth(&self, i: i32) -> f32 = if i == 0 { self.depths.x } else if i == 1 { self.depths.y } else if i == 2 { self.depths.z } else { self.depths.w };
 }

@@ -40,6 +40,25 @@ pub struct Character {
     before: List<Mat4>,
     /// How many triangles it has, for what a program says of it.
     pub triangles: usize,
+    /// The box round the mesh in the pose it was made in, in the skeleton's own space, before the `origin` and the `place`: what `world_bounds` is made from.
+    pub extent_low: Vec3,
+    pub extent_high: Vec3,
+}
+
+/// The box from `low` to `high`, put through `origin` and then `place`, and made as much bigger again in each direction as it then is across: the box a character's mesh is in
+/// as the world sees it, with room for a pose to swing its limbs out of it.
+mod fn bounds_through(low: Vec3, high: Vec3, origin: Transform, place: Transform) -> (Vec3, Vec3) {
+    let mut world_low = vec3(1000000000.0, 1000000000.0, 1000000000.0)
+    let mut world_high = vec3(-1000000000.0, -1000000000.0, -1000000000.0)
+    for i in 0..8 {
+        let corner = vec3(if i % 2 == 0 { low.x } else { high.x }, if (i / 2) % 2 == 0 { low.y } else { high.y }, if i / 4 == 0 { low.z } else { high.z })
+        let p = place.point(origin.point(corner))
+        world_low = vec3(world_low.x.min(p.x), world_low.y.min(p.y), world_low.z.min(p.z))
+        world_high = vec3(world_high.x.max(p.x), world_high.y.max(p.y), world_high.z.max(p.z))
+    }
+    let slack = (world_high - world_low).length
+    let widened = (world_low - vec3(slack, slack, slack), world_high + vec3(slack, slack, slack))
+    widened
 }
 
 /// A byte of `v`, from 0 to 1.
@@ -59,6 +78,8 @@ impl Character {
         let mut meshes: List<wgpu::Mesh<SkinnedCorner>> = List::empty()
         let mut skins: List<Skin> = List::empty()
         let mut triangles = 0
+        let mut extent_low = vec3(1000000.0, 1000000.0, 1000000.0)
+        let mut extent_high = vec3(-1000000.0, -1000000.0, -1000000.0)
         for node in &doc.nodes {
             if node.skin != 0 { continue }
             let at = node.mesh else continue
@@ -66,6 +87,10 @@ impl Character {
             for primitive in &mesh.primitives {
                 if !primitive.is_triangles() { continue }
                 let positions = doc.positions(&primitive)?
+                for p in &positions {
+                    extent_low = vec3(extent_low.x.min(p.x), extent_low.y.min(p.y), extent_low.z.min(p.z))
+                    extent_high = vec3(extent_high.x.max(p.x), extent_high.y.max(p.y), extent_high.z.max(p.z))
+                }
                 let order = doc.indices(&primitive)?
                 let normals = doc.normals(&primitive)?
                 let uvs = doc.uvs(&primitive, 0)?
@@ -109,7 +134,7 @@ impl Character {
         let mut both: List<Mat4> = List::with_capacity(first.len * PALETTE_POSES)
         for _ in 0..PALETTE_POSES { for m in &first { both.push(m) } }
         let palette = gpu.upload(both.as_slice())
-        Character { rig, clips, meshes, skins, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles }
+        Character { rig, clips, meshes, skins, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high }
     }
 
     /// The clip called `name` is the one that plays, from its start; false if there's none.
@@ -140,6 +165,10 @@ impl Character {
 
     /// Where it is in the world, as a matrix.
     pub fn matrix(&self) -> Mat4 = self.place as Mat4;
+
+    /// A box in the world with all of the character in it, in whatever pose it's in: the mesh's box as it was made, through the skeleton's origin and its place, made as much bigger again in each
+    /// direction as it is across, which a pose swings its limbs out by and a bind pose doesn't say. What the sun's shadows are fitted to, with the model's.
+    pub fn world_bounds(&self) -> (Vec3, Vec3) = bounds_through(self.extent_low, self.extent_high, self.rig.skeleton.origin, self.place);
 }
 
 /// The corners of a skinned `piece`, and the triangles of them: a corner shared between the triangles that meet at a vertex, if the file gives each vertex a normal, and
