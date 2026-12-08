@@ -51,6 +51,10 @@ use physics from "../physics"
 /// How long a collision step is: a step of more than this is taken as several.
 @const STEP: f32 = 1.0 / 60.0
 
+/// How many times the solver goes over the velocities and over the positions in each collision step.
+@const VELOCITY_STEPS: u32 = 20
+@const POSITION_STEPS: u32 = 6
+
 
 
 fn vec(v: Vec3) -> JPHVec3 = JPHVec3 { x: v.x, y: v.y, z: v.z };
@@ -156,6 +160,12 @@ impl World {
             object_vs_broad_phase_layer_filter: versus,
         }
         let system = jph_physics_system_create(&settings)
+        // A ragdoll's joint limits are constraints the solver reaches by iterating: more of them and a joint is more nearly a stop (Jolt's own are 10 and 2).
+        let mut solver: JPHPhysicsSettings = zeroed()
+        jph_physics_system_get_physics_settings(system, &mut solver)
+        solver.num_velocity_steps = VELOCITY_STEPS
+        solver.num_position_steps = POSITION_STEPS
+        jph_physics_system_set_physics_settings(system, &mut solver)
         let config = JobSystemThreadPoolConfig {
             max_jobs: JPH_MAX_PHYSICS_JOBS as u32,
             max_barriers: JPH_MAX_PHYSICS_BARRIERS as u32,

@@ -95,8 +95,8 @@ impl Ragdoll {
     pub fn build(&self) -> ragdoll::Build = ragdoll::Build { kilos: self.kilos, woman: self.woman };
 }
 
-/// The fastest a held bone is carried to where the mouse is, in metres a second, so a bone taken far across the level isn't flung.
-@const MOST_SPEED: f32 = 30.0
+/// The fastest a held bone is carried to where the mouse is, in metres a second: a bone taken far across the level isn't flung, and the joints that hang the rest of the body from it hold their limits (carried at thirty, the waist was forced to twice its; at five it is within a sixth).
+@const MOST_SPEED: f32 = 5.0
 
 /// How long each step of the world is, in seconds: a sixtieth.
 @const STEP: f32 = 0.016666668
