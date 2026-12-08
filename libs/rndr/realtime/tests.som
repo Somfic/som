@@ -61,3 +61,22 @@ fn settings_are_the_preset_they_were_made_as_until_one_is_changed() {
     changed.reflections = Reflections::Off
     assert(GraphicsSettings::preset_of(changed) == none, "a changed preset is still one")
 }
+
+fn gizmo_near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0005;
+
+@test
+fn gizmos_are_added_cleared_and_counted_and_a_frame_has_room_for_so_many() {
+    let mut shapes = Gizmos { shapes: List::empty(), on_gpu: gpu::Buffer { id: 0, len: 0 }, uploaded: 0 }
+    assert(shapes.is_empty, "nothing to start")
+    shapes.line(vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec4(1.0, 1.0, 1.0, 1.0), true)
+    shapes.sphere(vec3(0.0, 1.0, 0.0), 0.1, vec4(1.0, 0.0, 0.0, 0.5), false)
+    shapes.axes(Transform::identity(), 0.5, false)
+    assert(shapes.shapes.len == 5, "a line, a ball and three axes: {shapes.shapes.len}")
+    let first = shapes.shapes.get(0) else @fail("no shape")
+    assert(first.b.w > 0.5, "drawn through")
+    assert(gizmo_near(first.a.w, GIZMO_LINE), "as thick as a line")
+    shapes.clear()
+    assert(shapes.is_empty, "cleared")
+    for _ in 0..(MOST_GIZMOS + 10) { shapes.sphere(vec3(0.0, 0.0, 0.0), 0.1, vec4(1.0, 1.0, 1.0, 1.0), false) }
+    assert(shapes.shapes.len == MOST_GIZMOS, "no more than the buffer has room for: {shapes.shapes.len}")
+}

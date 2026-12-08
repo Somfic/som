@@ -144,7 +144,7 @@ mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 }
 
 /// Whether anything of the renderer itself is looked at this frame: a view of how many times pixels are drawn, the shadow map, the probes.
-mod fn is_inspecting(frame: &realtime::Frame) -> bool = frame.view == realtime::SHOW_OVERDRAW || frame.view == realtime::SHOW_LAYERS || frame.inspect.show_shadow_map || frame.inspect.show_probes;
+mod fn is_inspecting(frame: &realtime::Frame) -> bool = frame.view == realtime::SHOW_OVERDRAW || frame.view == realtime::SHOW_LAYERS || frame.inspect.show_shadow_map || frame.inspect.show_probes || !frame.inspect.gizmos.is_empty;
 
 /// What is drawn to look at the renderer itself, not part of a picture: each only when asked for.
 mod fn inspect_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
@@ -156,6 +156,8 @@ mod fn inspect_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     stage.add(inspect::ShadowPicture::new(gpu))
     gpu.set_owner(string::from("pass: ProbeOverlay"))
     stage.add(inspect::ProbeOverlay::new())
+    gpu.set_owner(string::from("pass: GizmoOverlay"))
+    stage.add(inspect::GizmoOverlay::new())
     stage
 }
 

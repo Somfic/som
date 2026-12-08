@@ -224,6 +224,71 @@ impl Output {
     }
 }
 
+/// The most shapes of gizmos drawn in a frame: what the buffer of them has room for.
+pub @const MOST_GIZMOS: usize = 2048
+
+/// How thick a line is drawn, as the radius of the capsule it is, in metres.
+pub @const GIZMO_LINE: f32 = 0.01
+
+/// One shape of a gizmo, as the GPU has it: a capsule from `a` to `b` (balls on a straight part), `a.w` its radius; `colour`'s `w` is how opaque it is where it is seen, and `b.w` is 1 for a shape drawn through whatever is in front of it
+/// (at a fifth as strong there), or 0 for one that what is in front hides.
+pub struct GizmoShape {
+    pub a: Vec4,
+    pub b: Vec4,
+    pub colour: Vec4,
+}
+
+/// What a program draws to see what it can't: lines, capsules, balls and axes, in the world, over the picture (`GizmoOverlay`), for a frame. `clear` it, add what there is to show, and the passes draw it.
+/// It is what a physics world's colliders and a skeleton's bones are looked at as.
+pub struct Gizmos {
+    pub shapes: List<GizmoShape>,
+    pub on_gpu: gpu::Buffer<GizmoShape>,
+    /// How many of `shapes` the GPU has, as of the last `upload`.
+    pub uploaded: u32,
+}
+
+impl Gizmos {
+    pub fn new(gpu: &mut wgpu::Gpu) -> Gizmos = Gizmos { shapes: List::empty(), on_gpu: gpu.buffer(MOST_GIZMOS), uploaded: 0 };
+
+    /// Takes everything away: for the start of a frame.
+    pub fn clear(&mut self) {
+        self.shapes.clear()
+    }
+
+    pub prop is_empty: bool = self.shapes.len == 0;
+
+    /// A capsule from `a` to `b`, `radius` round, of `colour` (its alpha how opaque it is); `through` draws it through what is in front of it as well, faintly there.
+    pub fn capsule(&mut self, a: Vec3, b: Vec3, radius: f32, colour: Vec4, through: bool) {
+        if self.shapes.len >= MOST_GIZMOS { return }
+        self.shapes.push(GizmoShape { a: vec4(a.x, a.y, a.z, radius), b: vec4(b.x, b.y, b.z, if through { 1.0 } else { 0.0 }), colour })
+    }
+
+    /// A ball.
+    pub fn sphere(&mut self, at: Vec3, radius: f32, colour: Vec4, through: bool) {
+        self.capsule(at, at, radius, colour, through)
+    }
+
+    /// A line, as thin as `GIZMO_LINE`.
+    pub fn line(&mut self, a: Vec3, b: Vec3, colour: Vec4, through: bool) {
+        self.capsule(a, b, GIZMO_LINE, colour, through)
+    }
+
+    /// The three axes of `place`, `size` long: red along x, green along y, blue along z.
+    pub fn axes(&mut self, place: Transform, size: f32, through: bool) {
+        let o = place.position
+        self.line(o, o + place.rotation.rotate(vec3(size, 0.0, 0.0)), vec4(1.0, 0.2, 0.2, 1.0), through)
+        self.line(o, o + place.rotation.rotate(vec3(0.0, size, 0.0)), vec4(0.2, 1.0, 0.2, 1.0), through)
+        self.line(o, o + place.rotation.rotate(vec3(0.0, 0.0, size)), vec4(0.3, 0.4, 1.0, 1.0), through)
+    }
+
+    /// Gives the GPU the shapes, what `GizmoOverlay` draws.
+    pub fn upload(&mut self, gpu: &mut wgpu::Gpu) {
+        if self.shapes.len == 0 { self.uploaded = 0; return }
+        gpu.write(&mut self.on_gpu, self.shapes.as_slice())
+        self.uploaded = self.shapes.len as u32
+    }
+}
+
 /// What a panel asks to see of the renderer's insides, and what is drawn for it.
 pub struct Inspect {
     /// Whether the shadow map is drawn as a picture, `Frame::shadow_picture`, for a panel to show.
@@ -233,6 +298,8 @@ pub struct Inspect {
     pub shadow_map_target: wgpu::Target,
     /// How many fragments were drawn to each pixel, in `x`, while the view is `SHOW_OVERDRAW` or `SHOW_LAYERS`.
     pub overdraw: wgpu::Target,
+    /// Lines, capsules and balls drawn over the picture, by whatever program has something to look at (`Gizmos`).
+    pub gizmos: Gizmos,
 }
 
 impl Inspect {
@@ -242,6 +309,7 @@ impl Inspect {
             show_probes: false,
             shadow_map_target: gpu.target(PICTURE_SIZE, PICTURE_SIZE, 1, false),
             overdraw: gpu.target(1, 1, 1, true),
+            gizmos: Gizmos::new(gpu),
         }
     }
 }

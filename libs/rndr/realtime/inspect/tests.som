@@ -1,0 +1,40 @@
+// `som test libs/rndr` runs these, with the rest of the engine's.
+
+fn gizmo_near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0005;
+
+@test
+fn a_ray_meets_a_ball_where_its_surface_is_and_misses_one_beside_it() {
+    let at = sphere_hit(vec3(0.0, 0.0, 5.0), vec3(0.0, 0.0, -1.0), vec3(0.0, 0.0, 0.0), 1.0)
+    assert(gizmo_near(at, 4.0), "the near side of a ball of 1 at the origin, from 5 away: {at}")
+    let beside = sphere_hit(vec3(2.0, 0.0, 5.0), vec3(0.0, 0.0, -1.0), vec3(0.0, 0.0, 0.0), 1.0)
+    assert(beside < 0.0, "a ray 2 to the side misses it")
+    let behind = sphere_hit(vec3(0.0, 0.0, -5.0), vec3(0.0, 0.0, -1.0), vec3(0.0, 0.0, 0.0), 1.0)
+    assert(behind < 0.0, "a ball behind the ray is not met")
+    let inside = sphere_hit(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), vec3(0.0, 0.0, 0.0), 1.0)
+    assert(inside < 0.0, "a ray that starts inside meets nothing")
+}
+
+@test
+fn a_ray_meets_a_capsule_on_its_straight_part_on_its_ends_and_not_beside_it() {
+    // A capsule 1 round along y from 0 to 2.
+    let a = vec3(0.0, 0.0, 0.0)
+    let b = vec3(0.0, 2.0, 0.0)
+    let side = capsule_hit(vec3(0.0, 1.0, 5.0), vec3(0.0, 0.0, -1.0), a, b, 1.0)
+    assert(gizmo_near(side, 4.0), "the middle's side: {side}")
+    let cap = capsule_hit(vec3(0.0, 6.0, 0.0), vec3(0.0, -1.0, 0.0), a, b, 1.0)
+    assert(gizmo_near(cap, 3.0), "down onto the top end, which is a ball 1 round at 2 up: {cap}")
+    let beyond = capsule_hit(vec3(0.0, 5.0, 5.0), vec3(0.0, 0.0, -1.0), a, b, 1.0)
+    assert(beyond < 0.0, "a ray past the end, higher than the ball, misses")
+    let rounded = capsule_hit(vec3(0.0, 2.9, 5.0), vec3(0.0, 0.0, -1.0), a, b, 1.0)
+    assert(rounded > 4.0 && rounded < 5.0, "the ray past the straight part, through the ball on the end, meets it further than the side: {rounded}")
+    let along = capsule_hit(vec3(0.0, 5.0, 0.0), vec3(0.0, -1.0, 0.0), a, b, 1.0)
+    assert(gizmo_near(along, 2.0), "straight down its length meets the top ball: {along}")
+}
+
+@test
+fn a_capsule_with_both_ends_at_one_place_is_a_ball() {
+    let c = vec3(1.0, 2.0, 3.0)
+    let t = capsule_hit(vec3(1.0, 2.0, 10.0), vec3(0.0, 0.0, -1.0), c, c, 0.5)
+    assert(gizmo_near(t, 6.5), "{t}")
+}
+
