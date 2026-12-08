@@ -28,3 +28,24 @@ fn depth_is_the_same_share_for_a_scene_of_any_size_when_the_near_to_far_ratio_is
     // 2 is 20 times the near plane of the first, 2000 of the second, which both see 1000 times as far as they start to: the same share of the way.
     assert((small - big).abs() < 0.05, "{small} and {big}")
 }
+
+@test
+fn the_motion_map_is_black_for_what_stays_and_bright_the_way_a_surface_moved() {
+    let camera = gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0))
+    let mut still = gbuffer::Surface::sky()
+    still.part = 1
+    let none_moved = shown(camera, still, MOTION)
+    assert(none_moved.x == 0.0 && none_moved.y == 0.0 && none_moved.z == 0.0, "black for a surface that stayed put")
+    let mut moving = gbuffer::Surface::sky()
+    moving.part = 1
+    moving.motion = vec3(0.05, 0.0, 0.0)
+    let along_x = shown(camera, moving, MOTION)
+    assert(along_x.x > along_x.y && along_x.x > 0.5, "it's red for the way of +x: {along_x.x} {along_x.y} {along_x.z}")
+    // Brighter the farther it went, and the other way is another colour.
+    moving.motion = vec3(0.005, 0.0, 0.0)
+    let slow = shown(camera, moving, MOTION)
+    assert(slow.x < along_x.x, "a tenth as far is dimmer")
+    moving.motion = vec3(-0.05, 0.0, 0.0)
+    let back = shown(camera, moving, MOTION)
+    assert(back.x < back.y, "-x isn't red: {back.x} {back.y}")
+}
