@@ -1,0 +1,161 @@
+// `som test libs/ik` runs these: the three solvers on small skeletons laid out along x.
+
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.002
+
+fn near3(a: Vec3, b: Vec3) -> bool = near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z)
+
+/// A chain of `count` joints along +x from the origin, a metre between each, none turned from the one before.
+fn chain_along_x(count: usize) -> anim::Skeleton {
+    let mut names: List<string> = List::empty()
+    let mut parents: List<i32> = List::empty()
+    let mut bind: List<Transform> = List::empty()
+    let mut inverse_bind: List<Mat4> = List::empty()
+    for i in 0..count {
+        names.push("joint {i}")
+        parents.push(i as i32 - 1)
+        bind.push(Transform::at(if i == 0 { vec3(0.0, 0.0, 0.0) } else { vec3(1.0, 0.0, 0.0) }))
+        inverse_bind.push(Mat4::identity())
+    }
+    anim::Skeleton { names, parents, bind, inverse_bind, origin: Transform::identity() }
+}
+
+/// Where joint `i` is in the model.
+fn at(skeleton: &anim::Skeleton, pose: &anim::Pose, i: usize) -> Vec3 {
+    let places = pose.places(skeleton)
+    let p = places.get(i) else return vec3(0.0, 0.0, 0.0)
+    p.position
+}
+
+@test
+fn the_turn_between_two_directions_takes_one_to_the_other() {
+    let turn = turn_between(vec3(1.0, 0.0, 0.0), vec3(0.0, 2.0, 0.0))
+    assert(near3(turn.rotate(vec3(1.0, 0.0, 0.0)), vec3(0.0, 1.0, 0.0)), "a quarter")
+    let same = turn_between(vec3(0.0, 0.0, 3.0), vec3(0.0, 0.0, 1.0))
+    assert(near3(same.rotate(vec3(1.0, 2.0, 3.0)), vec3(1.0, 2.0, 3.0)), "none for the same way")
+    let back = turn_between(vec3(1.0, 0.0, 0.0), vec3(-1.0, 0.0, 0.0))
+    assert(near3(back.rotate(vec3(1.0, 0.0, 0.0)), vec3(-1.0, 0.0, 0.0)), "half a turn for the opposite")
+    let nothing = turn_between(vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0))
+    assert(near3(nothing.rotate(vec3(0.0, 1.0, 0.0)), vec3(0.0, 1.0, 0.0)), "none for no direction")
+}
+
+@test
+fn two_bone_puts_the_tip_on_a_target_it_can_reach_and_keeps_the_bones_their_length() {
+    let skeleton = chain_along_x(3)
+    let mut pose = skeleton.bind_pose()
+    let reached = two_bone(&skeleton, &mut pose, 0, 1, 2, vec3(1.0, 1.0, 0.0), vec3(0.0, 0.0, 5.0))
+    assert(reached, "within reach")
+    assert(near3(at(&skeleton, &pose, 2), vec3(1.0, 1.0, 0.0)), "the tip is at the target: {at(&skeleton, &pose, 2).x} {at(&skeleton, &pose, 2).y} {at(&skeleton, &pose, 2).z}")
+    let elbow = at(&skeleton, &pose, 1)
+    assert(near(elbow.length, 1.0) && near((at(&skeleton, &pose, 2) - elbow).length, 1.0), "each bone a metre")
+}
+
+@test
+fn the_pole_says_which_way_the_elbow_points() {
+    let skeleton = chain_along_x(3)
+    let mut toward_z = skeleton.bind_pose()
+    two_bone(&skeleton, &mut toward_z, 0, 1, 2, vec3(1.0, 1.0, 0.0), vec3(0.0, 0.0, 5.0))
+    assert(at(&skeleton, &toward_z, 1).z > 0.3, "the elbow goes toward +z: {at(&skeleton, &toward_z, 1).z}")
+    let mut away = skeleton.bind_pose()
+    two_bone(&skeleton, &mut away, 0, 1, 2, vec3(1.0, 1.0, 0.0), vec3(0.0, 0.0, -5.0))
+    assert(at(&skeleton, &away, 1).z < -0.3, "and toward -z: {at(&skeleton, &away, 1).z}")
+    assert(near3(at(&skeleton, &away, 2), vec3(1.0, 1.0, 0.0)), "the tip is the same")
+}
+
+@test
+fn a_target_out_of_reach_has_the_limb_straight_at_it_and_one_too_close_has_it_folded() {
+    let skeleton = chain_along_x(3)
+    let mut far = skeleton.bind_pose()
+    let reached = two_bone(&skeleton, &mut far, 0, 1, 2, vec3(0.0, 5.0, 0.0), vec3(0.0, 0.0, 5.0))
+    assert(!reached, "5 is past 2")
+    assert(near3(at(&skeleton, &far, 2), vec3(0.0, 2.0, 0.0)), "straight at it: {at(&skeleton, &far, 2).y}")
+    // The bones are equal, so the nearest a folded limb gets is the root itself.
+    let mut near_root = skeleton.bind_pose()
+    two_bone(&skeleton, &mut near_root, 0, 1, 2, vec3(0.0, 0.0001, 0.0), vec3(0.0, 0.0, 5.0))
+    assert(at(&skeleton, &near_root, 2).length < 0.01, "folded back on itself: {at(&skeleton, &near_root, 2).length}")
+}
+
+@test
+fn two_bone_works_on_a_limb_whose_parents_are_turned_and_whose_bones_differ() {
+    // The hip is under a turned root: everything is turned a quarter about z, and the lower bone is 2.
+    let mut skeleton = chain_along_x(3)
+    skeleton.origin = Transform::new(vec3(0.0, 3.0, 0.0), Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), 1.5707964))
+    let lower = skeleton.bind.get_mut(2) else @fail("no joint")
+    lower.position = vec3(2.0, 0.0, 0.0)
+    let mut pose = skeleton.bind_pose()
+    let target = vec3(1.0, 4.0, 0.5)
+    assert(two_bone(&skeleton, &mut pose, 0, 1, 2, target, vec3(5.0, 3.0, 5.0)), "reachable")
+    assert(near3(at(&skeleton, &pose, 2), target), "at the target")
+    assert(near((at(&skeleton, &pose, 1) - at(&skeleton, &pose, 0)).length, 1.0) && near((at(&skeleton, &pose, 2) - at(&skeleton, &pose, 1)).length, 2.0), "the bones as long as they were")
+}
+
+@test
+fn aim_turns_a_joint_until_its_axis_points_at_the_target() {
+    let skeleton = chain_along_x(2)
+    let mut pose = skeleton.bind_pose()
+    // The first joint's x axis points along +x. Aimed at a point above it, it points up.
+    aim(&skeleton, &mut pose, 0, vec3(1.0, 0.0, 0.0), vec3(0.0, 5.0, 0.0), 1.0)
+    assert(near3(at(&skeleton, &pose, 1), vec3(0.0, 1.0, 0.0)), "the child, a metre along its axis, is straight up")
+}
+
+@test
+fn aim_by_half_goes_half_the_way_and_none_leaves_the_joint() {
+    let skeleton = chain_along_x(2)
+    let mut half = skeleton.bind_pose()
+    aim(&skeleton, &mut half, 0, vec3(1.0, 0.0, 0.0), vec3(0.0, 5.0, 0.0), 0.5)
+    // A quarter turn, by half: an eighth. The child is a metre along it.
+    assert(near3(at(&skeleton, &half, 1), vec3(0.707107, 0.707107, 0.0)), "halfway: {at(&skeleton, &half, 1).x} {at(&skeleton, &half, 1).y}")
+    let mut still = skeleton.bind_pose()
+    aim(&skeleton, &mut still, 0, vec3(1.0, 0.0, 0.0), vec3(0.0, 5.0, 0.0), 0.0)
+    assert(near3(at(&skeleton, &still, 1), vec3(1.0, 0.0, 0.0)), "not at all")
+}
+
+fn all_of(count: usize) -> List<usize> {
+    let mut chain: List<usize> = List::empty()
+    for i in 0..count { chain.push(i) }
+    chain
+}
+
+@test
+fn fabrik_reaches_a_target_within_the_chains_length_with_the_bones_as_long_as_they_were() {
+    let skeleton = chain_along_x(5)
+    let mut pose = skeleton.bind_pose()
+    let target = vec3(1.5, 2.0, 1.0)
+    let reached = fabrik(&skeleton, &mut pose, &all_of(5), target, &List::empty(), 30)
+    assert(reached, "within 4 metres: it's {(at(&skeleton, &pose, 4) - target).length} off")
+    assert((at(&skeleton, &pose, 4) - target).length < 0.01, "the tip is there")
+    assert(at(&skeleton, &pose, 0).length < 0.001, "the root didn't move")
+    for i in 1..5 {
+        assert(near((at(&skeleton, &pose, i) - at(&skeleton, &pose, i - 1)).length, 1.0), "bone {i} is a metre")
+    }
+}
+
+@test
+fn fabrik_stretches_a_chain_straight_at_a_target_it_cant_reach() {
+    let skeleton = chain_along_x(4)
+    let mut pose = skeleton.bind_pose()
+    let reached = fabrik(&skeleton, &mut pose, &all_of(4), vec3(0.0, 0.0, 10.0), &List::empty(), 10)
+    assert(!reached, "10 is past 3")
+    assert(near3(at(&skeleton, &pose, 3), vec3(0.0, 0.0, 3.0)), "straight at it: {at(&skeleton, &pose, 3).z}")
+}
+
+@test
+fn fabrik_keeps_each_joint_inside_its_limits_so_a_chain_that_cant_bend_far_enough_stops_short() {
+    let skeleton = chain_along_x(4)
+    let mut limits: List<anim::Limits> = List::empty()
+    for i in 0..4 {
+        let mut l = anim::Limits::free()
+        // Each joint swings a tenth of a radian off the way it points at rest, the bone's own axis along x.
+        l.axis = vec3(1.0, 0.0, 0.0)
+        l.swing = 0.1
+        limits.push(l)
+    }
+    let mut pose = skeleton.bind_pose()
+    let reached = fabrik(&skeleton, &mut pose, &all_of(4), vec3(0.0, 3.0, 0.0), &limits, 30)
+    assert(!reached, "a target at right angles can't be had by joints that bend a tenth of a radian")
+    for i in 0..3 {
+        let local = pose.locals.get(i) else @fail("no joint")
+        assert(limits[i].reach(local.rotation) < 1.05, "joint {i} stayed in its limit: {limits[i].reach(local.rotation)}")
+    }
+    // Nearly straight: the tip is still along +x for the most part.
+    assert(at(&skeleton, &pose, 3).x > 2.0, "{at(&skeleton, &pose, 3).x}")
+}

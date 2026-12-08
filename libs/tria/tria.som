@@ -15,7 +15,7 @@
 //! What it brings, each as a module of its own that is used by that name (and as `tria::scene`):
 //!
 //! - the window and the GPU: `gpu` (the standard library's, its cameras, images and buffers) and `ray` (its ray tracing), `sdl` (the window, its input), `wgpu` (drawing, compute, textures), `cui` (the user interface);
-//! - the world as data: `model` (glTF and OBJ files), `image` (pictures), `anim` (skeletons, poses and clips: what moves a skinned model), `scene` (a model made ready to draw, its sky, lights and fog);
+//! - the world as data: `model` (glTF and OBJ files), `image` (pictures), `anim` (skeletons, poses and clips: what moves a skinned model), `ik` (inverse kinematics over a pose: two-bone, aim, FABRIK within joint limits), `scene` (a model made ready to draw, its sky, lights and fog);
 //! - drawing: `realtime` (the real-time renderer, its stages in `renderer`), `reallife` (the path tracer, the reference it is compared with),
 //!   `gbuffer`, `pbr`, `post`, `tracing`, `pipeline`, `resolution` and `debug`: the parts `rndr` is made of;
 //! - physics: `physics` (the interface, `World`, and a fake backend for tests), `jolt` (Jolt Physics behind it), `ragdoll` (the tension that pulls a ragdoll's joints to their rest);
@@ -51,3 +51,4 @@ pub use physics from "../physics"
 pub use jolt from "../jolt"
 pub use ecs from "../ecs"
 pub use ragdoll from "../ragdoll"
+pub use ik from "../ik"
