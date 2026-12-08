@@ -124,7 +124,7 @@ impl pipeline::Pass<realtime::Frame> for TracedReflection {
             let depth = &frame.indirect.cache.depth
             let grid = frame.indirect.grid
             let eye = frame.camera.eye
-            let lift = (model.high - model.low).length * 0.00001
+            let lift = (model.focus_high - model.focus_low).length * 0.00001
             let counter = frame.counter
             let sky = frame.sky
             self.trace.fill(gpu, &mut self.raw, (p) => traced_reflection(surfaces.get(p), &held.scene, &held.materials, &held.lamps, &held.looks, &sky, &*irradiance, &*depth, grid, eye, lift, p, counter))
@@ -138,7 +138,7 @@ impl pipeline::Pass<realtime::Frame> for TracedReflection {
             let irradiance = &frame.indirect.cache.irradiance
             let depth = &frame.indirect.cache.depth
             let grid = frame.indirect.grid
-            let lift = (model.high - model.low).length * 0.00001
+            let lift = (model.focus_high - model.focus_low).length * 0.00001
             let eye = frame.camera.eye
             let scale = frame.ambient
             let sky = frame.sky

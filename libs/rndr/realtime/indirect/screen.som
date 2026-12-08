@@ -446,7 +446,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
         let eye = camera.eye
         let counter = frame.counter
         let grid = frame.indirect.grid
-        let lift = (model.high - model.low).length * 0.00001
+        let lift = (model.focus_high - model.focus_low).length * 0.00001
         let sky = frame.sky
         // Where the first level's probes aren't enough, the next level's, found in turn.
         {

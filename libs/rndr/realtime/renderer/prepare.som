@@ -34,14 +34,14 @@ impl pipeline::Pass<realtime::Frame> for Prepare {
             if !frame.shadows.shadowed && lamp.kind == scene::DIRECTIONAL {
                 frame.shadows.sun = i as u32
                 frame.shadows.shadowed = true
-                let (matrix, size) = shadows::sun_view(model.low, model.high, -lamp.direction)
+                let (matrix, size) = shadows::sun_view(model.focus_low, model.focus_high, -lamp.direction)
                 frame.shadows.sun_view = matrix
                 frame.shadows.texel = size * (realtime::SHADOW_SIZE as f32 / map_size as f32)
                 if frame.settings.shadows.is_cascaded() {
                     let cascade_size = realtime::cascade_size(frame.settings.shadows)
                     if frame.shadows.cascade_map.width != cascade_size { frame.shadows.cascade_map = gpu.depth_map(cascade_size, cascade_size, realtime::CASCADES) }
                     let aspect = frame.gbuffer.surfaces.width as f32 / (frame.gbuffer.surfaces.height as f32).max(1.0)
-                    let mut cascades = shadows::fit_cascades(frame.camera, aspect, model.low, model.high, -lamp.direction, cascade_size)
+                    let mut cascades = shadows::fit_cascades(frame.camera, aspect, model.focus_low, model.focus_high, -lamp.direction, cascade_size)
                     match frame.settings.shadows {
                         realtime::Shadows::Cascaded(settings) => {
                             cascades.softness = settings.softness.max(0.0)

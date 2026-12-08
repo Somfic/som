@@ -63,7 +63,7 @@ impl pipeline::Pass<realtime::Frame> for SunRays {
         let eye = frame.camera.eye
         let counter = frame.counter
         let sun = frame.shadows.sun
-        let lift = (model.high - model.low).length * 0.00001
+        let lift = (model.focus_high - model.focus_low).length * 0.00001
         let held = &self.held
         let rays = &frame.rays
         let surfaces = &frame.gbuffer.surfaces

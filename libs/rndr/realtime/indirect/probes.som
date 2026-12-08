@@ -320,7 +320,7 @@ impl pipeline::Pass<realtime::Frame> for ProbeUpdate {
         let changed = !self.seen.is(&now)
         let fresh = changed || self.at + 1 != frame.counter
         if changed {
-            frame.indirect.grid = realtime::Grid::around(model.low, model.high)
+            frame.indirect.grid = realtime::Grid::around(model.focus_low, model.focus_high)
             som::io::println("light probes: {frame.indirect.grid.count()} in a grid of {frame.indirect.grid.across} by {frame.indirect.grid.up} by {frame.indirect.grid.deep}, {frame.indirect.grid.spacing} apart")
         }
         let retuned = frame.sky.sun.dot(self.sun) < PROBE_MOVED || frame.sky.kind != self.kind
@@ -336,7 +336,7 @@ impl pipeline::Pass<realtime::Frame> for ProbeUpdate {
         let grid = frame.indirect.grid
         let counter = frame.counter
         let sky = frame.sky
-        let lift = (model.high - model.low).length * 0.00001
+        let lift = (model.focus_high - model.focus_low).length * 0.00001
         {
             let held = &frame.rays
             let irradiance = &frame.indirect.cache.irradiance
@@ -380,7 +380,7 @@ impl pipeline::Pass<realtime::Frame> for ProbeLight {
         let grid = frame.indirect.grid
         let rays = &frame.rays
         let eye = frame.camera.eye
-        let lift = (model.high - model.low).length * 0.00001
+        let lift = (model.focus_high - model.focus_low).length * 0.00001
         let scale = frame.ambient
         let sky = frame.sky
         self.kernel.fill(gpu, &mut frame.indirect.diffuse, (p) => probe_light(surfaces.get(p), occlusion.get(p), &*irradiance, &*depth, grid, &rays.scene, &held.materials, eye, lift, scale, &sky))

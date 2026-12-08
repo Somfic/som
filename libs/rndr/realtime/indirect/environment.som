@@ -176,7 +176,7 @@ impl pipeline::Pass<realtime::Frame> for SkySpecular {
         let irradiance = &frame.indirect.cache.irradiance
         let depth = &frame.indirect.cache.depth
         let grid = frame.indirect.grid
-        let lift = (model.high - model.low).length * 0.00001
+        let lift = (model.focus_high - model.focus_low).length * 0.00001
         let eye = frame.camera.eye
         let scale = frame.ambient
         let sky = frame.sky

@@ -165,7 +165,7 @@ impl pipeline::Pass<realtime::Frame> for LocalShadows {
         let mut taken: List<bool> = List::empty()
         for _ in 0..count { taken.push(false) }
         let mut layers = 0
-        let diameter = (model.high - model.low).length
+        let diameter = (model.focus_high - model.focus_low).length
         for _ in 0..count {
             let mut best = count
             let mut best_rank: f32 = 0.0

@@ -204,7 +204,7 @@ pub fn lighting_of(frame: &realtime::Frame) -> Lighting {
         mode: frame.shadow_mode(),
         filter: realtime::shadow_filter(frame.settings.shadows),
         map_step: if frame.settings.shadows.is_cascaded() { 1.0 / frame.shadows.cascade_map.width as f32 } else { 1.0 / frame.shadows.map.width as f32 },
-        lift: (model.high - model.low).length * 0.00001,
+        lift: (model.focus_high - model.focus_low).length * 0.00001,
         sun_filtered: frame.shadows.sun_filtered,
     }
 }

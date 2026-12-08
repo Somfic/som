@@ -77,7 +77,7 @@ impl pipeline::Pass<realtime::Frame> for TracedBounce {
             let held = &frame.rays
             let surfaces = &frame.gbuffer.surfaces
             let eye = frame.camera.eye
-            let lift = (model.high - model.low).length * 0.00001
+            let lift = (model.focus_high - model.focus_low).length * 0.00001
             let counter = frame.counter
             let sky = frame.sky
             self.trace.fill(gpu, &mut self.raw, (p) => traced_bounce(surfaces.get(p), &held.scene, &held.materials, &held.lamps, &held.looks, &sky, eye, lift, p, counter))

@@ -245,7 +245,7 @@ impl pipeline::Pass<realtime::Frame> for Transmission {
             let rays = &frame.rays
             let sky = frame.sky
             let camera = frame.camera
-            let lift = (model.high - model.low).length * 0.00001
+            let lift = (model.focus_high - model.focus_low).length * 0.00001
             let counter = frame.counter
             self.refract.fill(gpu, &mut self.refracted, (p) => refracted_behind(p, &*picture, &*surfaces, &rays.scene, &rays.materials, &rays.lamps, &rays.looks, &sky, camera, lift, counter, samples))
         }

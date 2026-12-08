@@ -236,7 +236,7 @@ impl pipeline::Pass<realtime::Frame> for TracedOcclusion {
             let held = &frame.rays
             let surfaces = &frame.gbuffer.surfaces
             let eye = frame.camera.eye
-            let lift = (model.high - model.low).length * 0.00001
+            let lift = (model.focus_high - model.focus_low).length * 0.00001
             let counter = frame.counter
             self.trace.fill(gpu, &mut self.raw, (p) => traced_occlusion(surfaces.get(p), &held.scene, eye, lift, p, counter))
         }
@@ -475,7 +475,7 @@ impl pipeline::Pass<realtime::Frame> for DepthOcclusion {
         {
             let points = &self.points
             let camera = frame.camera
-            let reach = (model.high - model.low).length * GTAO_REACH
+            let reach = (model.focus_high - model.focus_low).length * GTAO_REACH
             let w = width as i32
             let h = height as i32
             let counter = frame.counter
@@ -514,7 +514,7 @@ impl pipeline::Pass<realtime::Frame> for GroundTruthOcclusion {
         {
             let surfaces = &frame.gbuffer.surfaces
             let camera = frame.camera
-            let reach = (model.high - model.low).length * GTAO_REACH
+            let reach = (model.focus_high - model.focus_low).length * GTAO_REACH
             let width = frame.gbuffer.surfaces.width as i32
             let height = frame.gbuffer.surfaces.height as i32
             let counter = frame.counter

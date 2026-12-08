@@ -198,9 +198,62 @@ pub struct Model {
     /// Every triangle it keeps in one mesh, of positions alone: what a pass that draws only depths (a shadow) needs, in the one draw.
     pub depth: wgpu::Mesh<Silhouette>,
     /// The corners of the box that holds every triangle it keeps: lowest and highest in each of x, y
-    /// and z. What a renderer fits a sun's shadow to.
+    /// and z.
     pub low: Vec3,
     pub high: Vec3,
+    /// The corners of the box round the bulk of it (`bulk`): what a renderer makes its sizes from (how far a shadow reaches, how far
+    /// apart the light probes are, how far ambient occlusion looks), which a ground plane that goes to the horizon would
+    /// otherwise make as big as the horizon. The same as `low` and `high` for a model that has nothing so far from the rest.
+    pub focus_low: Vec3,
+    pub focus_high: Vec3,
+}
+
+/// How many times the typical distance from the middle of a model a point can be and still be of its bulk: past that is a ground plane to the
+/// horizon, a sky box, the edge of a world.
+@const BULK_REACH: f32 = 50.0
+
+/// How many of a model's points `bulk` looks at, at most: it takes every few if there are more, for the medians.
+@const BULK_SAMPLE: usize = 60000
+
+/// The box round the bulk of `points`: those within `BULK_REACH` times the median distance from the median place (of each of x, y and z), which leaves
+/// out what is far from all the rest, a floor that goes to the horizon, and keeps what a scene is made of, however it is spread. The lowest and highest corners; a box
+/// of nothing at the origin for no points, and the box round all of them if more than half are in one place.
+pub fn bulk(points: &List<Vec3>) -> (Vec3, Vec3) {
+    if points.len == 0 { return (vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0)) }
+    let step = (points.len / BULK_SAMPLE).max(1)
+    let mut xs: List<f32> = List::empty()
+    let mut ys: List<f32> = List::empty()
+    let mut zs: List<f32> = List::empty()
+    let mut i = 0
+    while i < points.len {
+        let p = points[i]
+        xs.push(p.x)
+        ys.push(p.y)
+        zs.push(p.z)
+        i += step
+    }
+    xs.sort(x => *x)
+    ys.sort(y => *y)
+    zs.sort(z => *z)
+    let middle = vec3(xs[xs.len / 2], ys[ys.len / 2], zs[zs.len / 2])
+    let mut away: List<f32> = List::empty()
+    let mut j = 0
+    while j < points.len {
+        away.push((points[j] - middle).length)
+        j += step
+    }
+    away.sort(d => *d)
+    let typical = away[away.len / 2]
+    let mut low = vec3(1.0e30, 1.0e30, 1.0e30)
+    let mut high = vec3(-1.0e30, -1.0e30, -1.0e30)
+    let reach = typical * BULK_REACH
+    for k in 0..points.len {
+        let p = points[k]
+        if typical > 0.0 && (p - middle).length > reach { continue }
+        low = vec3(low.x.min(p.x), low.y.min(p.y), low.z.min(p.z))
+        high = vec3(high.x.max(p.x), high.y.max(p.y), high.z.max(p.z))
+    }
+    (low, high)
 }
 
 /// What a light is, `Light::kind`: a directional light, which is the sun, as far away as light can
@@ -565,6 +618,7 @@ impl Model {
         // The box round every triangle kept.
         let mut low = vec3(1.0e30, 1.0e30, 1.0e30)
         let mut high = vec3(-1.0e30, -1.0e30, -1.0e30)
+        let mut kept: List<Vec3> = List::empty()
         for piece in &pieces {
             let look = looks.get(piece.material) else continue
             let mut left_out = false;
@@ -576,12 +630,15 @@ impl Model {
             for p in &piece.positions {
                 low = vec3(low.x.min(p.x), low.y.min(p.y), low.z.min(p.z))
                 high = vec3(high.x.max(p.x), high.y.max(p.y), high.z.max(p.z))
+                kept.push(p)
             }
         }
         if kept_triangles == 0 {
             low = vec3(0.0, 0.0, 0.0)
             high = vec3(0.0, 0.0, 0.0)
+            kept = List::empty()
         }
+        let (focus_low, focus_high) = bulk(&kept)
         // A model with nothing in it still has a mesh to draw, of one triangle that has no area.
         if silhouettes.len == 0 {
             silhouettes.push(Silhouette { position: vec3(0.0, 0.0, 0.0) })
@@ -614,6 +671,8 @@ impl Model {
             depth,
             low,
             high,
+            focus_low,
+            focus_high,
         }
     }
 
