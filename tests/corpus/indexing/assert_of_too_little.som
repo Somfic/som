@@ -1,0 +1,11 @@
+// expect: error MaybeOutOfBounds
+
+/// `v.len >= 3` leaves `v[3]` past the end where `v.len` is 3.
+fn f(v: &List<i32>) -> i32 {
+    assert(v.len >= 3);
+    v[3]
+}
+fn main() -> i32 {
+    let v: List<i32> = [1, 2, 3, 4];
+    f(&v)
+}

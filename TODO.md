@@ -763,9 +763,10 @@ they may come from that.
 - [ ] **Methods can't be chained on an optional:** `m.get("a").get("b")` and `x.at(0).as_f64()` are
   "might be `none`", which is why `libs/json` has `get_f64`, `get_usize` … beside `get`. An
   `?.`-like chain, or `else` in the middle of one, would do.
-- [ ] **`assert` proves nothing to the prover:** after `assert(v.len == 4)`, `v[3]` is still "possibly out
+- [x] **`assert` proves nothing to the prover:** after `assert(v.len == 4)`, `v[3]` is still "possibly out
   of bounds". `assert(v.len == 4 && v[3] == x)` works by short circuit. An `assert` of a condition
   could be a fact afterwards, as the `if … { return }` it stands for is.
+  Fixed (2026-12-08): after `assert(c)`, `c` holds.
 - [ ] **A `_ =>` arm before the `fail …` arms in a `match` makes them "never reached",** since `_`
   also matches failures; `_` has to be last.
 - [ ] **Every `{` and `}` in a string literal has to be doubled,** which JSON text is full of; the

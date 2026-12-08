@@ -1,0 +1,15 @@
+// expect: exit 6
+
+/// `assert(v.len == 4)` stops the program where `v.len` isn't 4, so after it, `v[3]` is inside.
+fn f(v: &List<i32>) -> i32 {
+    assert(v.len == 4);
+    v[3]
+}
+fn g(v: &[i32], i: usize) -> i32 {
+    assert(i < v.len, "in range");
+    v[i]
+}
+fn main() -> i32 {
+    let v: List<i32> = [1, 2, 3, 4];
+    f(&v) + g(&[1, 2], 1)
+}

@@ -838,6 +838,13 @@ impl Prover<'_> {
                     self.changed(expr);
                     self.element_written(expr, None);
                 }
+                // `assert(v.len == 4)`: the program stops where it isn't so, so after, it is.
+                if self.is_assert(id)
+                    && let Some(&predicate) = args.first()
+                {
+                    let cond = self.cond(predicate, true, &as_is);
+                    self.facts.assume(&cond);
+                }
             }
             // Its body runs later, called with values nothing's known of. What's known around it
             // still holds there: it only reads what it captures, copied or lent. Written for a
@@ -1103,6 +1110,18 @@ impl Prover<'_> {
             }
         }
         kept.iter().for_each(|cond| self.facts.assume(cond));
+    }
+
+    /// Whether `call` is of the standard library's `assert`, which stops the program where
+    /// what it's given is false.
+    fn is_assert(&self, call: Id<Expr>) -> bool {
+        let Some(def) = self.typed.callee(call, self.names) else {
+            return false;
+        };
+        let def = self.names.def(def);
+        &*def.name == "assert"
+            && matches!(def.kind, som_resolve::DefKind::Func(_))
+            && som_lang::is_std_module(&self.ast.modules[def.module].name)
     }
 
     /// An assignment's target: what's evaluated to find where it goes, `i` in `xs[i] = v`.
