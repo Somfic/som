@@ -272,8 +272,12 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
         masses.push((build.kilos * kind.fraction(build.woman) / present.max(0.000001) * own).max(0.01))
     }
     let mut bones: List<physics::BoneDesc> = List::with_capacity(count)
+    let mut hulls: List<List<Vec3>> = List::with_capacity(count)
     for i in 0..count {
         let place = bind.get(i) else break
+        // What the body is, as closely as a few points can say, if the bone holds enough of them to say.
+        let hull = if is_helper(skeleton, points, i) { List::empty() } else { hull_of(points.get(i), *place) }
+        hulls.push(hull)
         let length = lengths.get(i) else break
         let end = ends.get(i) else break
         let name = skeleton.names.get(i) else break
@@ -316,7 +320,7 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
             joint,
         })
     }
-    physics::RagdollDesc { bones }
+    physics::RagdollDesc { bones, hulls }
 }
 
 /// Whether bone `i` is one that no vertex is moved by and nothing hangs from, when `points` says which each bone holds: a helper a rig has to aim or to mark something with (the top of a head, where a face is), not part of the body.
@@ -335,6 +339,78 @@ fn is_helper(skeleton: &anim::Skeleton, points: &List<List<Vec3>>, i: usize) -> 
 
 /// The capsule of a helper bone: a speck at its middle.
 fn speck(length: f32) -> Fit = Fit { radius: 0.01, half: 0.005, middle: length * 0.5 };
+
+/// The directions a hull is fitted by: from the middle of a cube to its 26 corners, edges and faces.
+fn hull_directions() -> List<Vec3> {
+    let mut out: List<Vec3> = List::with_capacity(26)
+    for x in -1..2 {
+        for y in -1..2 {
+            for z in -1..2 {
+                if x == 0 && y == 0 && z == 0 { continue }
+                out.push(vec3(x as f32, y as f32, z as f32).normalized)
+            }
+        }
+    }
+    out
+}
+
+/// The fewest points a bone must hold to be given a hull, and the most that are looked at (every few of more are skipped): a hull is made of the furthest in each direction.
+@const HULL_FEWEST: usize = 40
+@const HULL_LOOKED_AT: usize = 1500
+
+/// How far out, as a share of the points in each direction, the hull goes: not the furthest, which is a hem or a blend of two bones' skin, but nearly.
+@const HULL_SHARE: f32 = 0.985
+
+/// The points of the convex hull of what a bone holds (`held`, in the world as the model was built), as it stands in `place`, in the bone's own space: in each of 26 directions the point that goes `HULL_SHARE` of the way out, joined where they are
+/// nearly the same one. Empty if the bone holds too few to say, or they have no thickness.
+fn hull_of(held: &List<Vec3>?, place: Transform) -> List<Vec3> {
+    let points = held else return List::empty()
+    if points.len < HULL_FEWEST { return List::empty() }
+    let step = points.len / HULL_LOOKED_AT + 1
+    let mut local: List<Vec3> = List::with_capacity(points.len / step + 1)
+    let mut i = 0
+    while i < points.len {
+        let p = points.get(i) else break
+        local.push(place.rotation.inverse.rotate(p - place.position))
+        i += step
+    }
+    let mut out: List<Vec3> = List::empty()
+    for d in hull_directions() {
+        let mut values: List<f32> = List::with_capacity(local.len)
+        for q in &local { values.push(q.dot(d)) }
+        let mut sorted: List<f32> = List::with_capacity(values.len)
+        for v in &values { sorted.push(v) }
+        sorted.sort()
+        let wanted = sorted.get(((sorted.len - 1) as f32 * HULL_SHARE) as usize) else continue
+        // The point whose reach is that one's.
+        let mut best: f32 = 1000000.0
+        let mut at = vec3(0.0, 0.0, 0.0)
+        for j in 0..local.len {
+            let v = values.get(j) else break
+            let q = local.get(j) else break
+            let off = (*v - *wanted).abs()
+            if off < best {
+                best = off
+                at = *q
+            }
+        }
+        let mut seen = false
+        for o in &out { if (o - at).length < 0.004 { seen = true } }
+        if !seen { out.push(at) }
+    }
+    if out.len < 8 { return List::empty() }
+    // They must have some thickness each way.
+    let mut low = out.get(0) else return List::empty()
+    let mut lows = *low
+    let mut highs = *low
+    for o in &out {
+        lows = vec3(lows.x.min(o.x), lows.y.min(o.y), lows.z.min(o.z))
+        highs = vec3(highs.x.max(o.x), highs.y.max(o.y), highs.z.max(o.z))
+    }
+    let across = highs - lows
+    if across.x < 0.01 || across.y < 0.01 || across.z < 0.01 { return List::empty() }
+    out
+}
 
 /// The share of a bone's points, nearest its line first, that the capsule's radius is how far out they go: 0.7 is a cylinder's surface with the cloth that hangs off it left out.
 @const ROUND_SHARE: f32 = 0.7

@@ -41,6 +41,9 @@ pub struct Collider {
     pub radius: f32,
     pub half: f32,
     pub offset: Transform,
+    /// The points of its hull, in the bone's own space, if it has one (and then that is its shape, not the capsule), and which of them are joined to draw it.
+    pub hull: List<Vec3>,
+    pub edges: List<(usize, usize)>,
 }
 
 /// A bone of a ragdoll held by the mouse: which, how far along the ray it was taken, and where it is carried to.
@@ -364,10 +367,19 @@ impl Simulation {
                 let hit = held == i
                 if colliders {
                     let c = d.colliders.get(i) else break
-                    let middle = here.position + here.rotation.rotate(c.offset.position)
-                    let along = here.rotation.rotate(c.offset.rotation.rotate(vec3(0.0, 1.0, 0.0)))
                     let colour = if hit { vec4(1.0, 0.35, 0.2, 0.45) } else { vec4(0.2, 0.85, 1.0, 0.3) }
-                    gizmos.capsule(middle - along * c.half, middle + along * c.half, c.radius, colour, true)
+                    if c.hull.len >= 8 {
+                        // Its hull, as the lines between its points.
+                        for e in &c.edges {
+                            let a = c.hull.get(e[0]) else continue
+                            let b = c.hull.get(e[1]) else continue
+                            gizmos.line(here.position + here.rotation.rotate(*a), here.position + here.rotation.rotate(*b), colour, true)
+                        }
+                    } else {
+                        let middle = here.position + here.rotation.rotate(c.offset.position)
+                        let along = here.rotation.rotate(c.offset.rotation.rotate(vec3(0.0, 1.0, 0.0)))
+                        gizmos.capsule(middle - along * c.half, middle + along * c.half, c.radius, colour, true)
+                    }
                 }
                 if bones {
                     let parent = d.tension.skeleton.parents.get(i) else break
@@ -476,13 +488,49 @@ impl ecs::Inspect for Ragdoll {
 /// What each bone of `desc` is as a capsule.
 fn colliders_of(desc: &physics::RagdollDesc) -> List<Collider> {
     let mut out: List<Collider> = List::with_capacity(desc.bones.len)
-    for b in &desc.bones {
+    for n in 0..desc.bones.len {
+        let b = desc.bones.get(n) else break
+        let mut hull: List<Vec3> = List::empty()
+        let mut edges: List<(usize, usize)> = List::empty()
+        let given = desc.hulls.get(n)
+        if given {
+            if given.len >= 8 {
+                for p in given { hull.push(p) }
+                edges = hull_edges(&hull)
+            }
+        }
         match b.shape {
-            physics::Shape::Capsule { radius, half_height } => out.push(Collider { radius, half: half_height, offset: b.offset }),
-            _ => out.push(Collider { radius: 0.01, half: 0.0, offset: b.offset }),
+            physics::Shape::Capsule { radius, half_height } => out.push(Collider { radius, half: half_height, offset: b.offset, hull, edges }),
+            _ => out.push(Collider { radius: 0.01, half: 0.0, offset: b.offset, hull, edges }),
         }
     }
     out
+}
+
+/// Which of the points of a hull to join to draw it: each pair that is no further apart than a quarter more than the points are from their nearest, which are a hull's edges for a few points spread about a body.
+pub fn hull_edges(points: &List<Vec3>) -> List<(usize, usize)> {
+    let mut edges: List<(usize, usize)> = List::empty()
+    if points.len < 2 { return edges }
+    let mut total: f32 = 0.0
+    for i in 0..points.len {
+        let a = points.get(i) else continue
+        let mut near: f32 = 1000000.0
+        for j in 0..points.len {
+            if i == j { continue }
+            let b = points.get(j) else continue
+            near = near.min((a - b).length)
+        }
+        total += near
+    }
+    let reach = 1.25 * total / points.len as f32
+    for i in 0..points.len {
+        let a = points.get(i) else continue
+        for j in (i + 1)..points.len {
+            let b = points.get(j) else continue
+            if (a - b).length <= reach { edges.push((i, j)) }
+        }
+    }
+    edges
 }
 
 /// What `points` holds, as a list of its own.

@@ -152,7 +152,7 @@ fn leg_bodies() -> physics::RagdollDesc {
     bones.push(physics::BoneDesc { name: string::from("pelvis"), parent: none, shape: physics::Shape::Capsule { radius: 0.1, half_height: 0.1 }, offset: Transform::identity(), mass: 10.0, joint: physics::Joint::Fixed })
     bones.push(physics::BoneDesc { name: string::from("thigh"), parent: 0, shape: physics::Shape::Capsule { radius: 0.08, half_height: 0.15 }, offset: Transform::at(vec3(0.0, -0.25, 0.0)), mass: 6.0, joint: physics::Joint::SwingTwist { swing: 1.0, twist_min: -0.5, twist_max: 0.5 } })
     bones.push(physics::BoneDesc { name: string::from("shin"), parent: 1, shape: physics::Shape::Capsule { radius: 0.06, half_height: 0.15 }, offset: Transform::at(vec3(0.0, -0.25, 0.0)), mass: 4.0, joint: physics::Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: -2.0, max: 0.0 } })
-    physics::RagdollDesc { bones }
+    physics::RagdollDesc { bones, hulls: List::empty() }
 }
 
 /// The leg standing straight, its pelvis a metre up.
@@ -655,8 +655,13 @@ fn the_man_base_meshs_joints_have_the_roles_a_body_has_and_the_collar_bones_and_
 }
 
 /// How far in front of the man's hips, along the way he faces, his hands are `at` seconds into a fall from 3 metres, tipped forward 50 degrees (or backward, for a negative `tip`), with the fall reflex's weight `reflex`: the mean of the two hands.
-fn hands_ahead(tip: f32, reflex: f32, at: f32) -> f32 {
-    let made = man_base() else return 0.0
+fn hands_ahead(tip: f32, reflex: f32, at: f32) -> f32 = hands_position(tip, reflex, at)[0];
+
+/// How far out to the sides of the hips, along the way his left is, the man's hands are, as `hands_ahead` does (the mean of the distance of each from the middle).
+fn hands_out(tip: f32, reflex: f32, at: f32) -> f32 = hands_position(tip, reflex, at)[1];
+
+fn hands_position(tip: f32, reflex: f32, at: f32) -> (f32, f32) {
+    let made = man_base() else return (0.0, 0.0)
     let skeleton = made[0]
     let points = made[1]
     let mut sim = Simulation::new()
@@ -665,24 +670,27 @@ fn hands_ahead(tip: f32, reflex: f32, at: f32) -> f32 {
     let turn = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), tip)
     sim.add_doll(who, &skeleton, Transform::new(vec3(0.0, 3.0, 0.0), turn), &points, &ragdoll::Build::man(80.0), &ragdoll::Joints::base_mesh())
     sim.set_layer_weight(who, string::from("fall"), reflex)
-    let doll = sim.dolls.get(0) else return 0.0
+    let doll = sim.dolls.get(0) else return (0.0, 0.0)
     let id = doll.id
-    let hips = bone_named(&skeleton, string::from("Hips")) else return 0.0
-    let left = bone_named(&skeleton, string::from("LeftHand")) else return 0.0
-    let right = bone_named(&skeleton, string::from("RightHand")) else return 0.0
+    let hips = bone_named(&skeleton, string::from("Hips")) else return (0.0, 0.0)
+    let left = bone_named(&skeleton, string::from("LeftHand")) else return (0.0, 0.0)
+    let right = bone_named(&skeleton, string::from("RightHand")) else return (0.0, 0.0)
     let bind = skeleton.bind_pose().places(&skeleton)
-    let was = bind.get(hips) else return 0.0
+    let was = bind.get(hips) else return (0.0, 0.0)
     for _ in 0..(at * 60.0) as i32 { sim.advance(1.0 / 60.0) }
     let mut places: List<Transform> = List::with_capacity(skeleton.count)
     for _ in 0..skeleton.count { places.push(Transform::identity()) }
     physics::World::read_pose(&sim.world, id, places.as_slice_mut())
-    let pelvis = places.get(hips) else return 0.0
+    let pelvis = places.get(hips) else return (0.0, 0.0)
     let model = pelvis.rotation * was.rotation.inverse
     let ahead = model.rotate(vec3(0.0, 0.0, 1.0))
-    let l = places.get(left) else return 0.0
-    let r = places.get(right) else return 0.0
+    let l = places.get(left) else return (0.0, 0.0)
+    let r = places.get(right) else return (0.0, 0.0)
     let mean = (l.position + r.position) * 0.5 - pelvis.position
-    mean.dot(ahead)
+    let sideways = model.rotate(vec3(1.0, 0.0, 0.0))
+    let out = ((l.position - pelvis.position).dot(sideways) - (r.position - pelvis.position).dot(sideways)) * 0.5
+    let both = (mean.dot(ahead), out)
+    both
 }
 
 
@@ -692,9 +700,9 @@ fn a_man_falling_forward_puts_his_hands_out_in_front_and_one_falling_backward_do
     let forward_without = hands_ahead(0.9, 0.0, 0.35)
     assert(forward_with > forward_without + 0.15, "falling forward, hands ahead of the hips by {forward_with} with the reflex and {forward_without} without")
     // Falling backward he doesn't reach in front of him: the arms go out to the sides, low.
-    let back_with = hands_ahead(-0.9, 1.0, 0.35)
-    let back_without = hands_ahead(-0.9, 0.0, 0.35)
-    assert(back_with < back_without, "falling backward, hands ahead by {back_with} with the reflex and {back_without} without")
+    let out_with = hands_out(-0.9, 1.0, 0.35)
+    let out_without = hands_out(-0.9, 0.0, 0.35)
+    assert(out_with > out_without + 0.05, "falling backward, hands out to the sides by {out_with} with the reflex and {out_without} without")
 }
 
 @test

@@ -51,6 +51,13 @@ use physics from "../physics"
 /// How long a collision step is: a step of more than this is taken as several.
 @const STEP: f32 = 1.0 / 60.0
 
+/// How much a hull's corners are rounded, in metres: Jolt wants some, and it is shrunk inside by it.
+@const HULL_RADIUS: f32 = 0.005
+
+/// How much a ragdoll's bodies grip what they touch and how little they bounce: skin on a floor, which is more than Jolt's 0.2 and nothing like rubber.
+@const FRICTION: f32 = 0.6
+@const BOUNCE: f32 = 0.0
+
 /// How many times the solver goes over the velocities and over the positions in each collision step.
 @const VELOCITY_STEPS: u32 = 20
 @const POSITION_STEPS: u32 = 6
@@ -93,6 +100,25 @@ fn keep_closest(context: *, hit: *) -> f32 {
 fn across(axis: Vec3) -> Vec3 {
     let other = if axis.x.abs() < 0.9 { vec3(1.0, 0.0, 0.0) } else { vec3(0.0, 1.0, 0.0) }
     axis.cross(other).normalized
+}
+
+/// Whether `hull` is a list of points that can make a hull: enough of them (a hull is a solid).
+fn has_hull(hull: &List<Vec3>?) -> bool {
+    let points = hull else return false
+    points.len >= 8
+}
+
+/// The convex hull of the points `hull`, a Jolt shape made new (the caller destroys it); a ball if there are none, which is never used (`has_hull`).
+fn hull_shape(hull: &List<Vec3>?) -> JPHShape {
+    let points = hull else return jph_sphere_shape_create(0.05) as JPHShape
+    let mut vs: List<JPHVec3> = List::with_capacity(points.len)
+    for p in points { vs.push(vec(p)) }
+    if vs.len < 8 { return jph_sphere_shape_create(0.05) as JPHShape }
+    let first = vs.at(0)
+    let settings = jph_convex_hull_shape_settings_create(first, vs.len as u32, HULL_RADIUS)
+    let made = jph_convex_hull_shape_settings_create_shape(settings)
+    jph_shape_settings_destroy(settings as JPHShapeSettings)
+    made as JPHShape
 }
 
 /// A Jolt shape of `shape`, made new: the caller destroys it.
@@ -386,12 +412,15 @@ impl physics::World for World {
             let at = pose[b]
             let i = b as i32
 
-            // The body is at the bone's origin; the shape sits off it by the bone's offset.
-            let shape = make_shape(bone.shape)
-            let offset = vec(bone.offset.position)
-            let turn = quat(bone.offset.rotation)
-            let placed = jph_rotated_translated_shape_create(&offset, &turn, shape) as JPHShape
-            jph_shape_destroy(shape)
+            // The body is at the bone's origin; the shape sits off it by the bone's offset, or if the bone has a hull it is the hull, in the bone's own space.
+            let mut placed = hull_shape(desc.hulls.get(b))
+            if !has_hull(desc.hulls.get(b)) {
+                let shape = make_shape(bone.shape)
+                let offset = vec(bone.offset.position)
+                let turn = quat(bone.offset.rotation)
+                placed = jph_rotated_translated_shape_create(&offset, &turn, shape) as JPHShape
+                jph_shape_destroy(shape)
+            }
             let position = vec(at.position)
             let rotation = quat(at.rotation)
             jph_ragdoll_settings_set_part_shape(settings, i, placed)
@@ -437,6 +466,13 @@ impl physics::World for World {
         self.made += 1
         let handle = jph_ragdoll_settings_create_ragdoll(settings, self.system, self.made, 0)
         jph_ragdoll_add_to_physics_system(handle, JPHActivation::JPHActivationActivate, true)
+
+        let bodies = jph_physics_system_get_body_interface(self.system)
+        for b in 0..count {
+            let body = jph_ragdoll_get_body_id(handle, b as i32)
+            jph_body_interface_set_friction(bodies, body, FRICTION)
+            jph_body_interface_set_restitution(bodies, body, BOUNCE)
+        }
 
         let skeleton_pose = jph_skeleton_pose_create()
         jph_skeleton_pose_set_skeleton(skeleton_pose, skeleton)

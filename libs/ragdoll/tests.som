@@ -159,7 +159,7 @@ fn desc() -> physics::RagdollDesc {
     bones.push(physics::BoneDesc { name: string::from("pelvis"), parent: none, shape: physics::Shape::Sphere(0.1), offset: Transform::identity(), mass: 10.0, joint: physics::Joint::Fixed })
     bones.push(physics::BoneDesc { name: string::from("thigh"), parent: 0, shape: physics::Shape::Sphere(0.1), offset: Transform::identity(), mass: 5.0, joint: physics::Joint::SwingTwist { swing: 1.0, twist_min: -0.5, twist_max: 0.5 } })
     bones.push(physics::BoneDesc { name: string::from("shin"), parent: 1, shape: physics::Shape::Sphere(0.1), offset: Transform::identity(), mass: 3.0, joint: physics::Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: -2.0, max: 0.0 } })
-    physics::RagdollDesc { bones }
+    physics::RagdollDesc { bones, hulls: List::empty() }
 }
 
 /// The ragdoll `desc` made in `pose`, if there is a transform for each bone.
@@ -981,4 +981,58 @@ fn a_reflex_asks_for_nothing_at_rest_braces_falling_and_lets_go_after_landing() 
     assert(*less < 1.0 && *less > 0.0, "letting go: {*less}")
     let later = View { current: List::empty(), speed: 0.0, height: 0.0, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 2.0 }
     assert(reflex.layer(&skeleton, &later) == none, "and then nothing")
+}
+
+/// Points on a cylinder round the y axis from `from`: `rings` rings of 8, from `top` down to `bottom`, `radius` out.
+fn cylinder_points(from: Vec3, top: f32, bottom: f32, radius: f32, rings: usize) -> List<Vec3> {
+    let mut points: List<Vec3> = List::empty()
+    for r in 0..rings {
+        let h = top + (bottom - top) * r as f32 / (rings - 1) as f32
+        for k in 0..8 {
+            let a = k as f32 * 0.7853982
+            points.push(from + vec3(radius * a.cos(), h, radius * a.sin()))
+        }
+    }
+    points
+}
+
+@test
+fn a_bone_that_holds_enough_points_has_a_hull_of_few_points_that_fits_them_in_its_own_space() {
+    let skeleton = leg()
+    let places = leg_places()
+    let mut held: List<List<Vec3>> = List::empty()
+    held.push(cylinder_points(vec3(0.0, 1.0, 0.0), 0.05, -0.05, 0.12, 8))
+    held.push(cylinder_points(vec3(0.0, 0.9, 0.0), 0.05, -0.45, 0.1, 8))
+    held.push(cylinder_points(vec3(0.0, 0.5, 0.0), 0.0, -0.3, 0.08, 8))
+    let desc = body_fitted(&skeleton, &places, &leg_joints(), &Build::man(30.0), vec3(0.0, 0.0, 1.0), &held)
+    let hull = desc.hulls.get(1) else @fail("no hull for the thigh")
+    assert(hull.len >= 8 && hull.len <= 26, "a few points: {hull.len}")
+    // In the thigh's own space, which has its origin at the joint: it goes 0.05 up and 0.45 down, and 0.1 out either way, nearly (the outermost couple of percent are left out).
+    let mut high: f32 = -1000.0
+    let mut low: f32 = 1000.0
+    let mut wide: f32 = 0.0
+    for p in hull {
+        high = high.max(p.y)
+        low = low.min(p.y)
+        wide = wide.max((p.x * p.x + p.z * p.z).sqrt())
+    }
+    assert(high > 0.0 && high < 0.06 && low < -0.4 && low > -0.46, "from {low} to {high}")
+    assert(wide > 0.07 && wide < 0.11, "0.1 out: {wide}")
+}
+
+@test
+fn a_bone_with_too_few_points_a_helper_and_a_body_with_no_points_have_no_hull() {
+    let skeleton = leg()
+    let places = leg_places()
+    let mut few: List<List<Vec3>> = List::empty()
+    few.push(cylinder_points(vec3(0.0, 1.0, 0.0), 0.05, -0.05, 0.12, 8))
+    few.push(cylinder_points(vec3(0.0, 0.9, 0.0), 0.05, -0.45, 0.1, 3))
+    few.push(List::empty())
+    let desc = body_fitted(&skeleton, &places, &leg_joints(), &Build::man(30.0), vec3(0.0, 0.0, 1.0), &few)
+    let thigh = desc.hulls.get(1) else @fail("no entry")
+    assert(thigh.len == 0, "24 points are too few")
+    let shin = desc.hulls.get(2) else @fail("no entry")
+    assert(shin.len == 0, "a helper has none")
+    let none_at_all = body_of(&skeleton, &places, &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0))
+    for h in &none_at_all.hulls { assert(h.len == 0, "no points, no hull") }
 }

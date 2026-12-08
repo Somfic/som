@@ -143,7 +143,7 @@ fn leg() -> physics::RagdollDesc {
         mass: 4.0,
         joint: physics::Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: -2.0, max: 0.0 },
     })
-    physics::RagdollDesc { bones }
+    physics::RagdollDesc { bones, hulls: List::empty() }
 }
 
 fn leg_pose(height: f32) -> List<Transform> {
@@ -327,7 +327,7 @@ fn ball_leg(flex_min: f32, flex_max: f32, side_min: f32, side_max: f32) -> physi
         mass: 6.0,
         joint: physics::Joint::Ball { bone: vec3(0.0, -1.0, 0.0), flex_axis: vec3(1.0, 0.0, 0.0), flex_min, flex_max, side_min, side_max, twist_min: -0.1, twist_max: 0.1 },
     })
-    physics::RagdollDesc { bones }
+    physics::RagdollDesc { bones, hulls: List::empty() }
 }
 
 /// Where the thigh's bone points, in the pelvis's own frame, after it hung for 3 seconds with the whole leg made turned `tilt` radians about `axis` (so that gravity pulls the bone against one side of its range) and the pelvis held still.
@@ -374,4 +374,36 @@ fn a_ball_joint_whose_side_range_is_not_the_same_either_way_stops_at_each_end() 
     let toward_minus_x = bone_hanging_against(&desc, vec3(0.0, 0.0, 1.0), 1.5707964)
     assert(toward_x.x > 0.55 && toward_x.x < 0.7, "toward +x by 0.7 (x of 0.64): {toward_x.x}")
     assert(toward_minus_x.x < -0.1 && toward_minus_x.x > -0.3, "toward -x by 0.2 (x of -0.20): {toward_minus_x.x}")
+}
+
+@test
+fn a_body_with_a_hull_rests_on_the_hull_and_not_on_the_capsule_it_would_have_had() {
+    let mut world = floor_world()
+    let mut bones: List<physics::BoneDesc> = List::empty()
+    // A capsule 0.5 round, which would rest 0.5 up; a hull that is a flat box 0.1 deep, which rests 0.05 up.
+    bones.push(physics::BoneDesc {
+        name: string::from("slab"),
+        parent: none,
+        shape: physics::Shape::Capsule { radius: 0.5, half_height: 0.1 },
+        offset: Transform::identity(),
+        mass: 10.0,
+        joint: physics::Joint::Fixed,
+    })
+    let mut corners: List<Vec3> = List::empty()
+    for x in [-0.3, 0.3] {
+        for y in [-0.05, 0.05] {
+            for z in [-0.3, 0.3] { corners.push(vec3(x, y, z)) }
+        }
+    }
+    let mut hulls: List<List<Vec3>> = List::empty()
+    hulls.push(corners)
+    let desc = physics::RagdollDesc { bones, hulls }
+    let mut pose: List<Transform> = List::empty()
+    pose.push(Transform::at(vec3(0.0, 1.0, 0.0)))
+    let id = made(&mut world, &desc, pose.as_slice()) else return
+    for _ in 0..240 { world.step(1.0 / 60.0) }
+    let mut read = pose
+    physics::World::read_pose(&world, id, read.as_slice_mut())
+    let slab = read.get(0) else return
+    assert(slab.position.y > 0.03 && slab.position.y < 0.12, "it lies on the hull, 0.05 up and not 0.5: {slab.position.y}")
 }

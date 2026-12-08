@@ -164,6 +164,9 @@ impl Copy for Muscle {}
 /// A ragdoll: the bodies of a skeleton's bones, parents before their children.
 pub struct RagdollDesc {
     pub bones: List<BoneDesc>,
+    /// For each bone, in its place in `bones` and in the bone's own space (from its origin, turned as it is), the points of a convex hull that is its body's shape in place of `BoneDesc::shape`: of what it is the shape of, as closely as a
+    /// few points can say. Empty for a bone with no hull (or none for any: an empty list). A backend that can't make hulls uses the shape.
+    pub hulls: List<List<Vec3>>,
 }
 
 /// What every backend gives. A world holds bodies that move by `step`, answers questions about
