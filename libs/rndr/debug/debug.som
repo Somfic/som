@@ -35,15 +35,21 @@ pub @const EMISSIVE: i32 = 8
 /// How many there are.
 pub @const MAPS: usize = 9
 
-/// How far from the camera depth is shown, as a share of how far the camera sees: white at that, past it.
-@const DEPTH_SHOWN: f32 = 0.15
+/// How far from the camera a surface is, as the depth map shows it: black at the camera's near plane, white at its far plane, and between them by the
+/// logarithm of the distance, so a metre from the camera and a hundred are both told apart however far it sees (a straight share of `far` has all of a
+/// scene of buildings in the first shade of black when the ground goes to the horizon).
+mod fn depth_shade(depth: f32, camera: gpu::Camera) -> f32 {
+    let near = camera.near.max(0.0001)
+    let span = (camera.far / near).ln().max(0.0001)
+    ((depth.max(near) / near).ln() / span).clamp(0.0, 1.0)
+}
 
 /// `g`'s pixel, as the colour `map` shows it: white where nothing is drawn for depth, black for the rest.
 mod fn shown(camera: gpu::Camera, g: gbuffer::Surface, map: i32) -> Vec4 {
     if map == DEPTH {
         if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
         let depth = (g.position - camera.eye).dot(camera.forward)
-        let far = (depth / (camera.far * DEPTH_SHOWN)).clamp(0.0, 1.0)
+        let far = depth_shade(depth, camera)
         return vec4(rgb(far, far, far).to_linear() as Vec3, 1.0)
     }
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 1.0) }
