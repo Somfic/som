@@ -242,6 +242,28 @@ impl World {
         physics::BodyId { index: id }
     }
 
+    /// Hangs part `part` of `settings` from its parent by a swing and twist with a person's ranges (`physics::Joint::Ball`), `bone`, `flex` and `side` being axes in the world: a pyramid of swing about `flex` and `side`, whose middle
+    /// is where the ranges' are, by turning the parent's frame to it, and a twist range of its own.
+    fn ball(settings: JPHRagdollSettings, part: i32, at: Transform, bone: Vec3, flex: Vec3, flex_min: f32, flex_max: f32, side_min: f32, side_max: f32, twist_min: f32, twist_max: f32) {
+        let mut joint: JPHSwingTwistConstraintSettings = zeroed()
+        jph_swing_twist_constraint_settings_init(&mut joint)
+        let plane = flex.cross(bone).normalized
+        let middle = Quat::from_axis_angle(plane, (side_min + side_max) * 0.5) * Quat::from_axis_angle(flex, (flex_min + flex_max) * 0.5)
+        joint.space = JPHConstraintSpace::JPHConstraintSpaceWorldSpace
+        joint.position1 = vec(at.position)
+        joint.twist_axis1 = vec(middle.rotate(bone))
+        joint.plane_axis1 = vec(middle.rotate(plane))
+        joint.position2 = vec(at.position)
+        joint.twist_axis2 = vec(bone)
+        joint.plane_axis2 = vec(plane)
+        joint.swing_type = JPHSwingType::JPHSwingTypePyramid
+        joint.plane_half_cone_angle = (flex_max - flex_min) * 0.5
+        joint.normal_half_cone_angle = (side_max - side_min) * 0.5
+        joint.twist_min_angle = twist_min
+        joint.twist_max_angle = twist_max
+        jph_ragdoll_settings_set_part_to_parent(settings, part, &joint)
+    }
+
     /// Hangs part `part` of `settings` from its parent by a swing and twist at the bone's origin: the twist
     /// about the bone's own y axis, the swing's plane along its own x.
     fn swing_twist(settings: JPHRagdollSettings, part: i32, at: Transform, swing: f32, twist_min: f32, twist_max: f32) {
@@ -386,6 +408,7 @@ impl physics::World for World {
                 match bone.joint {
                     Fixed => World::swing_twist(settings, i, at, 0.0, 0.0, 0.0),
                     SwingTwist { swing, twist_min, twist_max } => World::swing_twist(settings, i, at, swing, twist_min, twist_max),
+                    Ball { bone: along, flex_axis, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => World::ball(settings, i, at, parent.rotation.rotate(along).normalized, parent.rotation.rotate(flex_axis).normalized, flex_min, flex_max, side_min, side_max, twist_min, twist_max),
                     Hinge { axis, min, max } => {
                         let world_axis = parent.rotation.rotate(axis).normalized
                         let normal = across(world_axis)
@@ -406,7 +429,8 @@ impl physics::World for World {
             }
         }
 
-        jph_ragdoll_settings_stabilize(settings)
+        // Not `jph_ragdoll_settings_stabilize`: it redistributes the bodies' masses so that a parent weighs 0.8 to 1.2 times its child, which throws away the weights the body was given (a head is not a neck) and
+        // makes what a test sets up (a heavy pelvis, to hold) something else. With the masses and capsules made to fit the body the joints hold their limits without it.
         jph_ragdoll_settings_disable_parent_child_collisions(settings, null(), 0.0)
         jph_ragdoll_settings_calculate_body_index_to_constraint_index(settings)
 

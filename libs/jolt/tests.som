@@ -307,3 +307,71 @@ fn a_push_sets_a_body_moving_the_way_it_was_pushed() {
     let v = world.velocity_of(id)
     assert(v.x > 1.0 && v.y.abs() < 0.01, "it moves along x: {v.x} {v.y}")
 }
+
+/// A pelvis and a thigh hung from it by a ball joint with the ranges `flex_min` to `flex_max` about x (the bone points down, so a turn about x swings it back or forward), `side_min` to `side_max` across that, none in twist.
+fn ball_leg(flex_min: f32, flex_max: f32, side_min: f32, side_max: f32) -> physics::RagdollDesc {
+    let mut bones: List<physics::BoneDesc> = List::empty()
+    bones.push(physics::BoneDesc {
+        name: string::from("pelvis"),
+        parent: none,
+        shape: physics::Shape::Capsule { radius: 0.05, half_height: 0.01 },
+        offset: Transform::identity(),
+        mass: 2000.0,
+        joint: physics::Joint::Fixed,
+    })
+    bones.push(physics::BoneDesc {
+        name: string::from("thigh"),
+        parent: 0,
+        shape: physics::Shape::Capsule { radius: 0.08, half_height: 0.15 },
+        offset: Transform::at(vec3(0.0, -0.25, 0.0)),
+        mass: 6.0,
+        joint: physics::Joint::Ball { bone: vec3(0.0, -1.0, 0.0), flex_axis: vec3(1.0, 0.0, 0.0), flex_min, flex_max, side_min, side_max, twist_min: -0.1, twist_max: 0.1 },
+    })
+    physics::RagdollDesc { bones }
+}
+
+/// Where the thigh's bone points, in the pelvis's own frame, after it hung for 3 seconds with the whole leg made turned `tilt` radians about `axis` (so that gravity pulls the bone against one side of its range) and the pelvis held still.
+fn bone_hanging_against(desc: &physics::RagdollDesc, axis: Vec3, tilt: f32) -> Vec3 {
+    let mut world = World::with_threads(0)
+    let turn = Quat::from_axis_angle(axis, tilt)
+    let mut pose: List<Transform> = List::empty()
+    pose.push(Transform::new(vec3(0.0, 2.0, 0.0), turn))
+    pose.push(Transform::new(vec3(0.0, 2.0, 0.0) + turn.rotate(vec3(0.0, -0.1, 0.0)), turn))
+    let id = made(&mut world, desc, pose.as_slice()) else return vec3(0.0, 0.0, 0.0)
+    let pelvis = physics::World::ragdoll_body(&world, id, 0)
+    for _ in 0..180 {
+        physics::World::carry(&mut world, pelvis, vec3(0.0, 0.0, 0.0))
+        world.step(1.0 / 60.0)
+    }
+    let mut now = pose
+    physics::World::read_pose(&world, id, now.as_slice_mut())
+    let a = now.get(0) else return vec3(0.0, 0.0, 0.0)
+    let b = now.get(1) else return vec3(0.0, 0.0, 0.0)
+    (a.rotation.inverse * b.rotation).rotate(vec3(0.0, -1.0, 0.0))
+}
+
+@test
+fn a_ball_joint_stops_a_swing_where_its_range_does_and_not_the_same_either_way() {
+    // About x, from -0.3 to 1.2: a positive turn swings the bone, which points down, toward -z, a negative one toward +z. Across, about the other axis, -0.4 to 0.4.
+    let desc = ball_leg(-0.3, 1.2, -0.4, 0.4)
+    // Made turned a quarter about x, so that the bone points along +z or -z and gravity pulls it toward the other side's end of the range.
+    let to_flexed = bone_hanging_against(&desc, vec3(1.0, 0.0, 0.0), -1.5707964)
+    let to_extended = bone_hanging_against(&desc, vec3(1.0, 0.0, 0.0), 1.5707964)
+    assert(to_flexed.z < -0.8 && to_flexed.z > -0.97, "hung against flexion, the bone went to 1.2 (z of -0.93): {to_flexed.z}")
+    assert(to_extended.z > 0.2 && to_extended.z < 0.4, "hung against extension, to 0.3 (z of 0.30): {to_extended.z}")
+    // Across: made turned about z.
+    let out = bone_hanging_against(&desc, vec3(0.0, 0.0, 1.0), 1.5707964)
+    let back = bone_hanging_against(&desc, vec3(0.0, 0.0, 1.0), -1.5707964)
+    assert(out.x.abs() > 0.3 && out.x.abs() < 0.46, "across by 0.4 (x of 0.39): {out.x}")
+    assert(back.x.abs() > 0.3 && back.x.abs() < 0.46, "and the other way: {back.x}")
+}
+
+@test
+fn a_ball_joint_whose_side_range_is_not_the_same_either_way_stops_at_each_end() {
+    // Across (about the third axis, which is -z for a bone pointing down with x across it): from -0.7 to 0.2, a turn that is negative swinging the bone toward +x.
+    let desc = ball_leg(-0.3, 1.2, -0.7, 0.2)
+    let toward_x = bone_hanging_against(&desc, vec3(0.0, 0.0, 1.0), -1.5707964)
+    let toward_minus_x = bone_hanging_against(&desc, vec3(0.0, 0.0, 1.0), 1.5707964)
+    assert(toward_x.x > 0.55 && toward_x.x < 0.7, "toward +x by 0.7 (x of 0.64): {toward_x.x}")
+    assert(toward_minus_x.x < -0.1 && toward_minus_x.x > -0.3, "toward -x by 0.2 (x of -0.20): {toward_minus_x.x}")
+}

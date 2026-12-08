@@ -44,6 +44,12 @@ fn range_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> Allowed {
     Allowed { swing: 0.6, twist: 0.4 }
 }
 
+/// Whether joint `i` is an elbow.
+fn is_elbow(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> bool {
+    let name = skeleton.names.get(i) else return false
+    *name == joints.left_elbow || *name == joints.right_elbow
+}
+
 /// Whether joint `i` is one that folds one way only, like a knee or an elbow, and the way the bone beyond it folds, in the model: back for a knee, forward for an elbow.
 fn hinge_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize, forward: Vec3) -> Vec3? {
     let name = skeleton.names.get(i) else return none
@@ -288,12 +294,17 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
             above = *parent as usize
             let range = range_of(skeleton, joints, i)
             joint = physics::Joint::SwingTwist { swing: range.swing, twist_min: -range.twist, twist_max: range.twist }
+            let up = bind.get(*parent as usize) else break
+            // The joints that have a person's ranges of their own are given them.
+            let body_up = vec3(0.0, 1.0, 0.0)
+            let ball = anatomical_joint(skeleton, joints, i, direction, forward, body_up, body_up.cross(forward), up.rotation)
+            if ball { joint = ball }
             let bend = hinge_of(skeleton, joints, i, forward)
             if bend {
-                // About the line across the way the bone beyond points and the way it folds, in the parent's own space.
-                let up = bind.get(*parent as usize) else break
+                // About the line across the way the bone beyond points and the way it folds, in the parent's own space: a knee bends back 140 degrees and a little the other way, an elbow 145.
                 let axis_world = direction.cross(bend).normalized
-                joint = physics::Joint::Hinge { axis: up.rotation.inverse.rotate(axis_world), min: -0.05, max: 2.5 }
+                let elbow = is_elbow(skeleton, joints, i)
+                joint = physics::Joint::Hinge { axis: up.rotation.inverse.rotate(axis_world), min: if elbow { -0.05 } else { -0.09 }, max: if elbow { 2.53 } else { 2.44 } }
             }
         }
         bones.push(physics::BoneDesc {

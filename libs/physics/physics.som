@@ -126,6 +126,10 @@ pub enum Joint {
     /// Swings off the parent's axis `swing` radians at most in any direction, and twists about
     /// its own from `twist_min` to `twist_max`: a shoulder or a hip.
     SwingTwist { swing: f32, twist_min: f32, twist_max: f32 },
+    /// Swings and twists by a person's ranges, which are not the same either way (a hip goes 120 degrees forward and 20 back): `bone` is the way the bone points, `flex_axis` an axis across it (the other, `flex_axis` crossed with `bone`,
+    /// is across both), both in the parent's space. `flex_min` to `flex_max` is how far it turns about `flex_axis`, `side_min` to `side_max` about the one across both, and `twist_min` to `twist_max` about the bone,
+    /// each from the pose the ragdoll was made in, by the right hand rule, in radians: they needn't have 0 in them (a joint made bent already).
+    Ball { bone: Vec3, flex_axis: Vec3, flex_min: f32, flex_max: f32, side_min: f32, side_max: f32, twist_min: f32, twist_max: f32 },
 }
 
 impl Copy for Joint {}

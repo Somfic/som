@@ -631,3 +631,25 @@ fn a_ragdoll_with_gravity_is_pulled_to_its_neutral_posture_by_a_tenth_of_what_it
     let without = sim.dolls.get(0) else @fail("no doll")
     assert(near(without.tension.rest_pull, 1.0), "in zero gravity: {without.tension.rest_pull}")
 }
+
+
+@test
+fn the_man_base_meshs_joints_have_the_roles_a_body_has_and_the_collar_bones_and_helpers_have_none() {
+    let made = man_base() else return
+    let skeleton = made[0]
+    let joints = ragdoll::Joints::base_mesh()
+    let roles = [("LeftUpLeg", "hip"), ("RightUpLeg", "hip"), ("LeftArm", "shoulder"), ("RightArm", "shoulder"), ("Spine02", "spine"), ("Spine01", "spine"), ("Spine", "spine"), ("neck", "neck"), ("Head", "head"), ("LeftFoot", "ankle"), ("LeftShoulder", "spine"), ("Hips", "other"), ("LeftHand", "other"), ("head_end", "other")]
+    for pair in roles {
+        let at = bone_named(&skeleton, string::from(pair[0])) else @fail("no bone")
+        let role = match ragdoll::role_of(&skeleton, &joints, at) {
+            ragdoll::Role::Hip => "hip",
+            ragdoll::Role::Shoulder => "shoulder",
+            ragdoll::Role::Spine => "spine",
+            ragdoll::Role::Neck => "neck",
+            ragdoll::Role::Head => "head",
+            ragdoll::Role::Ankle => "ankle",
+            ragdoll::Role::Other => "other",
+        }
+        assert(role == pair[1], "{pair[0]} is a {role}, not a {pair[1]}")
+    }
+}

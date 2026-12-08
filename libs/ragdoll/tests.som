@@ -391,7 +391,7 @@ fn a_ragdoll_hangs_the_root_fixed_a_knee_on_a_hinge_and_the_rest_on_swings() {
     assert(root.parent == none, "the root hangs from nothing")
     assert(thigh.parent == 0 && shin.parent == 1, "each from the one before")
     match root.joint { physics::Joint::Fixed => {}, _ => @fail("the root isn't fixed") }
-    match thigh.joint { physics::Joint::SwingTwist { swing, twist_min, twist_max } => assert(swing > 0.5 && twist_min < 0.0 && twist_max > 0.0, "a hip swings and twists"), _ => @fail("the hip isn't a swing and twist") }
+    match thigh.joint { physics::Joint::Ball { bone, flex_axis, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => assert(flex_min < -1.0 && flex_max > 0.2 && twist_min < 0.0 && twist_max > 0.0, "a hip swings a long way forward and a short way back, and twists"), _ => @fail("the hip isn't a ball joint") }
     // The shin hangs straight down and folds back: about x, the way a knee does, from straight to bent a long way.
     match shin.joint {
         physics::Joint::Hinge { axis, min, max } => {
@@ -711,4 +711,93 @@ fn a_tension_that_uses_a_tenth_of_the_pull_to_rest_pulls_a_joint_off_its_rest_by
     let at_a = tension.plan(standing(1.4, -2.0).as_slice())
     let hip = at_a.strengths.get(1) else @fail("no strength")
     assert(near(*hip, 1.0), "still stopped at the limit: {*hip}")
+}
+
+/// A pelvis with a left and a right hip, a waist and a left shoulder, named as `Joints::humanoid` has them.
+fn named_body() -> anim::Skeleton {
+    let mut names: List<string> = List::empty()
+    names.push(string::from("Hips"))
+    names.push(string::from("LeftUpLeg"))
+    names.push(string::from("RightUpLeg"))
+    names.push(string::from("Spine"))
+    names.push(string::from("LeftArm"))
+    let mut parents: List<i32> = List::empty()
+    parents.push(-1)
+    parents.push(0)
+    parents.push(0)
+    parents.push(0)
+    parents.push(3)
+    let mut bind: List<Transform> = List::empty()
+    for _ in 0..5 { bind.push(Transform::identity()) }
+    let mut inverse_bind: List<Mat4> = List::empty()
+    for _ in 0..5 { inverse_bind.push(Mat4::identity()) }
+    anim::Skeleton { names, parents, bind, inverse_bind, origin: Transform::identity() }
+}
+
+fn ball_of(joint: physics::Joint?) -> (f32, f32, f32, f32, f32, f32) {
+    let j = joint else { return (9.0, 9.0, 9.0, 9.0, 9.0, 9.0) }
+    match j {
+        physics::Joint::Ball { bone, flex_axis, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => (flex_min, flex_max, side_min, side_max, twist_min, twist_max),
+        _ => (9.0, 9.0, 9.0, 9.0, 9.0, 9.0),
+    }
+}
+
+/// The ball joint of joint `i` of `named_body`, whose bone points `direction`, with the body facing z and standing up.
+fn joint_pointing(i: usize, direction: Vec3) -> (f32, f32, f32, f32, f32, f32) {
+    let skeleton = named_body()
+    let joints = Joints::humanoid()
+    ball_of(anatomical_joint(&skeleton, &joints, i, direction.normalized, vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), Quat::identity()))
+}
+
+fn degrees_of(r: f32) -> f32 = r / 0.017453292;
+
+@test
+fn a_hip_that_hangs_straight_down_goes_120_forward_and_20_back_and_45_out_and_30_across_on_the_left() {
+    let (flex_min, flex_max, side_min, side_max, twist_min, twist_max) = joint_pointing(1, vec3(0.0, -1.0, 0.0))
+    // About the left-right axis a turn forward is negative for a bone that points down: -120 to +20.
+    assert((degrees_of(flex_min) + 120.0).abs() < 0.5 && (degrees_of(flex_max) - 20.0).abs() < 0.5, "flexion {degrees_of(flex_min)} to {degrees_of(flex_max)}")
+    // Across: out is negative on the left, in positive: -45 to +30.
+    assert((degrees_of(side_min) + 45.0).abs() < 0.5 && (degrees_of(side_max) - 30.0).abs() < 0.5, "across {degrees_of(side_min)} to {degrees_of(side_max)}")
+    // About the bone: out 45 and in 35 (positive is in, on the left).
+    assert((degrees_of(twist_min) + 45.0).abs() < 0.5 && (degrees_of(twist_max) - 35.0).abs() < 0.5, "twist {degrees_of(twist_min)} to {degrees_of(twist_max)}")
+}
+
+@test
+fn the_right_hip_goes_the_other_way_across_and_about_its_bone() {
+    let (_, _, side_min, side_max, twist_min, twist_max) = joint_pointing(2, vec3(0.0, -1.0, 0.0))
+    assert((degrees_of(side_min) + 30.0).abs() < 0.5 && (degrees_of(side_max) - 45.0).abs() < 0.5, "across {degrees_of(side_min)} to {degrees_of(side_max)}")
+    assert((degrees_of(twist_min) + 35.0).abs() < 0.5 && (degrees_of(twist_max) - 45.0).abs() < 0.5, "twist {degrees_of(twist_min)} to {degrees_of(twist_max)}")
+}
+
+@test
+fn a_hip_built_already_out_to_the_side_has_that_much_less_to_go_out_and_more_to_go_back() {
+    // 17 degrees out on the left.
+    let out: f32 = 0.3
+    let (_, _, side_min, side_max, _, _) = joint_pointing(1, vec3(out.sin(), -out.cos(), 0.0))
+    let spare = 45.0 - degrees_of(out)
+    assert((degrees_of(side_min) + spare).abs() < 0.8, "out: {degrees_of(side_min)}, not {-spare}")
+    assert((degrees_of(side_max) - (30.0 + degrees_of(out))).abs() < 0.8, "and across: {degrees_of(side_max)}")
+}
+
+@test
+fn a_shoulder_built_in_a_t_can_go_down_130_degrees_across_and_up_60_more_out() {
+    // The left arm straight out to the side, along x: 90 degrees out. 150 out is possible, and 40 across the body from the neutral one.
+    let (_, _, side_min, side_max, _, _) = joint_pointing(4, vec3(1.0, 0.0, 0.0))
+    assert((degrees_of(side_min) + 60.0).abs() < 1.0, "60 more out: {degrees_of(side_min)}")
+    assert((degrees_of(side_max) - 130.0).abs() < 1.0, "130 back down and across: {degrees_of(side_max)}")
+}
+
+@test
+fn a_waist_bends_forward_25_and_back_12_and_to_either_side_12() {
+    let (flex_min, flex_max, side_min, side_max, _, _) = joint_pointing(3, vec3(0.0, 1.0, 0.0))
+    assert((degrees_of(flex_min) + 12.0).abs() < 0.5 && (degrees_of(flex_max) - 25.0).abs() < 0.5, "forward and back {degrees_of(flex_min)} to {degrees_of(flex_max)}")
+    assert((degrees_of(side_min) + 12.0).abs() < 0.5 && (degrees_of(side_max) - 12.0).abs() < 0.5, "sideways {degrees_of(side_min)} to {degrees_of(side_max)}")
+}
+
+@test
+fn a_joint_with_no_ranges_of_its_own_has_no_ball() {
+    let skeleton = named_body()
+    let joints = Joints::humanoid()
+    let none_for_root = anatomical_joint(&skeleton, &joints, 0, vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), Quat::identity())
+    assert(none_for_root == none, "the root hangs from nothing")
 }
