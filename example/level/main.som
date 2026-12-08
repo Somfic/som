@@ -10,6 +10,8 @@ use tria
 //
 // The air is `tria`'s `Atmosphere`: its card on the F1 screen has the sky, the time of day, the haze, the light shafts and the clouds, and `SOM_HOUR=16`, `SOM_HAZE=50`,
 // `SOM_SHAFTS=250` and `SOM_BREAKUP=100` set them to start with: a low sun has long shadows. `SOM_SHOT=level.png` saves the picture after `SOM_FRAMES` frames (60 if it isn't said) and quits, with the debug screen hidden unless `SOM_UI=1`.
+// RiggedFigure is a ragdoll: it falls onto the level (the level's triangles are solid in a Jolt world) and its joints are pulled to NASA's neutral body posture. The left mouse takes hold of a bone of it and pulls
+// it about; G puts gravity on and off (in zero g it drifts to the posture), and the Physics entity in the Scene panel has the same, with how strong the joints' tension is.
 // `SOM_SELECT=CesiumMan` picks that entity in the Scene panel (F1) at the start. `SOM_VIEW=side` looks along the lanes, from the end, at the ramps and stairs in profile; `SOM_VIEW=tunnel` from inside the ceiling's tunnel;
 // `SOM_VIEW=close` at the ramps and stairs from the floor in front of them, where their materials show; `SOM_VIEW=high` over the floor, from sixty
 // metres up.
