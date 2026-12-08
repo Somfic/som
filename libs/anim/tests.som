@@ -196,3 +196,162 @@ fn an_empty_clip_leaves_the_pose_be() {
     let hip = pose.locals.get(0) else return
     assert(near3(hip.position, vec3(0.0, 2.0, 0.0)), "untouched")
 }
+
+// Joint limits (`limits.som`): where a joint rests, how far it goes, and how hard it is pulled back.
+
+/// A joint about the y axis that swings 1 radian at most and twists half a radian either way, stiffening over its last third, pulled to rest by 0.2 past a tenth of a radian.
+fn shoulder() -> Limits {
+    let mut l = Limits::free()
+    l.swing = 1.0
+    l.twist_min = -0.5
+    l.twist_max = 0.5
+    l.soft = 0.7
+    l.tension = 0.2
+    l.dead_band = 0.1
+    l
+}
+
+/// A swing of `angle` radians, off the y axis towards z: the way a bone's axis moves.
+fn swung(angle: f32) -> Quat = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), angle);
+
+/// A twist of `angle` radians about the y axis.
+fn twisted(angle: f32) -> Quat = Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), angle);
+
+@test
+fn a_joint_at_rest_is_not_pulled_and_has_not_reached_anything() {
+    let l = shoulder()
+    assert(near(l.pull(Quat::identity()), 0.0) && near(l.reach(Quat::identity()), 0.0), "{l.pull(Quat::identity())}")
+    // The rest is where it says, not the identity.
+    let mut turned = shoulder()
+    turned.neutral = swung(0.4)
+    assert(near(turned.pull(swung(0.4)), 0.0) && near(turned.reach(swung(0.4)), 0.0), "at its own rest")
+    assert(turned.reach(Quat::identity()) > 0.3, "the identity is off it")
+}
+
+@test
+fn the_swing_and_the_twist_are_read_off_the_rest() {
+    let l = shoulder()
+    let (swing, twist) = l.turn(swung(0.6))
+    assert(near(swing, 0.6) && near(twist, 0.0), "{swing} {twist}")
+    let (s2, t2) = l.turn(twisted(-0.3))
+    assert(near(s2, 0.0) && near(t2, -0.3), "{s2} {t2}")
+    // Both: a swing and a twist together are each what they were.
+    let (s3, t3) = l.turn(swung(0.5) * twisted(0.25))
+    assert(near(s3, 0.5) && near(t3, 0.25), "{s3} {t3}")
+}
+
+@test
+fn reach_is_the_share_of_the_way_to_the_limit_of_whichever_is_further() {
+    let l = shoulder()
+    assert(near(l.reach(swung(0.5)), 0.5), "half the swing")
+    assert(near(l.reach(twisted(0.25)), 0.5), "half the twist, to the limit on its side")
+    assert(near(l.reach(twisted(-0.25)), 0.5), "and the other way")
+    assert(l.reach(swung(0.5) * twisted(0.45)) > 0.85, "the twist is the further: {l.reach(swung(0.5) * twisted(0.45))}")
+    assert(l.reach(swung(1.5)) > 1.4, "past it is over 1")
+}
+
+@test
+fn a_joint_inside_the_dead_band_is_left_alone_and_past_it_the_tension_pulls() {
+    let l = shoulder()
+    assert(near(l.pull(swung(0.05)), 0.0), "inside the band: nothing")
+    // Well past the band and short of the soft zone: the tension, 0.2.
+    assert(near(l.pull(swung(0.4)), 0.2), "past the band: {l.pull(swung(0.4))}")
+    // At the band's edge it's faded in, not jumped to.
+    let edge = l.pull(swung(0.11))
+    assert(edge > 0.0 && edge < 0.2, "faded in: {edge}")
+}
+
+@test
+fn the_pull_rises_smoothly_through_the_soft_zone_to_1_at_the_limit() {
+    let l = shoulder()
+    let mut last = l.pull(swung(0.69))
+    // The soft zone is the last 30%: from reach 0.7 to 1.
+    for step in 1..11 {
+        let angle = 0.7 + 0.03 * step as f32
+        let now = l.pull(swung(angle))
+        assert(now >= last - 0.0001, "the pull fell at {angle}: {last} then {now}")
+        last = now
+    }
+    assert(near(last, 1.0), "all of it at the limit: {last}")
+    assert(near(l.pull(swung(1.3)), 1.0), "and past it")
+    // Where the zone starts, the tension alone; the pull has no corner there.
+    assert(near(l.pull(swung(0.7)), 0.2), "the tension where the zone begins")
+    assert(l.pull(swung(0.72)) - l.pull(swung(0.7)) < 0.03, "no jump")
+}
+
+@test
+fn a_joint_with_no_soft_zone_pulls_by_the_tension_until_the_limit() {
+    let mut l = shoulder()
+    l.soft = 1.0
+    assert(near(l.pull(swung(0.9)), 0.2), "still the tension at 0.9: {l.pull(swung(0.9))}")
+}
+
+@test
+fn a_rotation_past_the_hard_limits_is_brought_back_to_them_and_one_inside_is_left() {
+    let l = shoulder()
+    let inside = swung(0.5) * twisted(0.3)
+    let kept = l.clamped(inside)
+    assert(kept.dot(inside).abs() > 0.99999, "inside is left as it is")
+    let (swing, twist) = l.turn(l.clamped(swung(1.8)))
+    assert(near(swing, 1.0) && near(twist, 0.0), "the swing comes back to the limit: {swing}")
+    let (s2, t2) = l.turn(l.clamped(twisted(-1.2)))
+    assert(near(s2, 0.0) && near(t2, -0.5), "the twist too, on its own side: {t2}")
+    let (s3, t3) = l.turn(l.clamped(swung(2.0) * twisted(0.9)))
+    assert(near(s3, 1.0) && near(t3, 0.5), "both: {s3} {t3}")
+}
+
+@test
+fn clamping_is_about_the_rest_not_the_identity() {
+    let mut l = shoulder()
+    l.neutral = swung(0.5)
+    // 0.5 off the rest (the other way, back through the identity) is 0.5 of swing: inside.
+    let back = l.clamped(Quat::identity())
+    assert(back.dot(Quat::identity()).abs() > 0.99999, "the identity is 0.5 from the rest, inside 1")
+    // 1.8 past the rest is past the limit, and comes back to it from the rest.
+    let far = l.clamped(swung(2.3))
+    let (swing, twist) = l.turn(far)
+    assert(near(swing, 1.0), "{swing}")
+}
+
+@test
+fn toward_neutral_goes_that_share_of_the_way() {
+    let mut l = shoulder()
+    l.neutral = swung(0.4)
+    let halfway = l.toward_neutral(Quat::identity(), 0.5)
+    let (swing, twist) = Limits::free().turn(halfway)
+    assert(near(swing, 0.2), "{swing}")
+    assert(l.toward_neutral(swung(1.0), 1.0).dot(swung(0.4)).abs() > 0.99999, "all the way is the rest")
+    assert(l.toward_neutral(swung(1.0), 0.0).dot(swung(1.0)).abs() > 0.99999, "none is where it is")
+}
+
+@test
+fn the_neutral_pose_has_each_joint_at_its_rest_and_its_own_place() {
+    let skeleton = leg()
+    let mut limits: List<Limits> = List::empty()
+    for i in 0..3 {
+        let mut l = Limits::free()
+        l.neutral = swung(0.1 * (i + 1) as f32)
+        limits.push(l)
+    }
+    let pose = skeleton.neutral_pose(&limits)
+    for i in 0..3 {
+        let place = pose.locals.get(i) else @fail("no joint {i}")
+        let b = skeleton.bind.get(i) else @fail("no bind {i}")
+        assert(place.rotation.dot(swung(0.1 * (i + 1) as f32)).abs() > 0.99999, "joint {i} at its rest")
+        assert(near3(place.position, b.position), "and where it hangs from its parent")
+    }
+}
+
+@test
+fn a_pose_run_through_the_limits_has_none_past_them() {
+    let skeleton = leg()
+    let mut limits: List<Limits> = List::empty()
+    for i in 0..3 { limits.push(shoulder()) }
+    let mut pose = skeleton.bind_pose()
+    let knee = pose.locals.get_mut(1) else @fail("no knee")
+    knee.rotation = swung(2.5)
+    pose.clamp_to(&limits)
+    let after = pose.locals.get(1) else @fail("no knee")
+    let (swing, twist) = shoulder().turn(after.rotation)
+    assert(near(swing, 1.0), "the knee is at the limit: {swing}")
+}
