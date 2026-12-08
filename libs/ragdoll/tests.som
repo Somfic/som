@@ -466,3 +466,76 @@ fn a_tolerance_scaled_is_each_joint_that_much_of_it() {
     let tight = t.scaled(0.2)
     assert(near(tight.knee_flexion, t.knee_flexion * 0.2) && near(tight.hip_flexion, t.hip_flexion * 0.2) && near(tight.shoulder_rotation, t.shoulder_rotation * 0.2), "a fifth")
 }
+
+/// Points round a straight bone: a ring of 4 at each of the heights in `at`, `radius` out, about the y axis from the point `from`.
+fn ring_of_points(from: Vec3, heights: [f32; 2], radius: f32) -> List<Vec3> {
+    let mut points: List<Vec3> = List::empty()
+    for h in heights {
+        points.push(from + vec3(radius, h, 0.0))
+        points.push(from + vec3(-radius, h, 0.0))
+        points.push(from + vec3(0.0, h, radius))
+        points.push(from + vec3(0.0, h, -radius))
+    }
+    points
+}
+
+@test
+fn a_bone_that_holds_points_has_a_capsule_as_wide_and_long_as_they_are() {
+    let skeleton = leg()
+    let places = leg_places()
+    // The thigh hangs 0.4 down from its joint (0.9 up) to the shin's (0.5): fit to a cylinder round it 0.1 out that goes from 0.05 above its joint to 0.45 below it, so a little past both ends.
+    let mut held: List<List<Vec3>> = List::empty()
+    held.push(List::empty())
+    held.push(ring_of_points(vec3(0.0, 0.9, 0.0), [0.05, -0.45], 0.1))
+    held.push(List::empty())
+    let desc = body_fitted(&skeleton, &places, &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0), &held)
+    let thigh = desc.bones.get(1) else @fail("no thigh")
+    match thigh.shape {
+        physics::Shape::Capsule { radius, half_height } => {
+            assert(radius > 0.085 && radius < 0.1, "as wide as the points: {radius}")
+            // 0.5 long in all, a ball of the radius on each end: the straight part is what is left.
+            assert(near(half_height * 2.0 + radius * 2.0, 0.5), "as long as they are: {half_height}")
+        },
+        _ => @fail("not a capsule"),
+    }
+    // Its middle is 0.2 below its joint, not 0.2 (half the bone) by chance: the points go from 0.05 above to 0.45 below, so their middle is 0.2 below.
+    assert(near(thigh.offset.position.y.abs(), 0.2), "{thigh.offset.position.y}")
+}
+
+@test
+fn a_bone_that_goes_beyond_its_joint_has_its_capsule_go_beyond_it_a_head_over_its_neck() {
+    let skeleton = leg()
+    let places = leg_places()
+    // The shin is the last bone: it holds points from its joint straight on down 0.3 (a foot below it) and 0.1 round.
+    let mut held: List<List<Vec3>> = List::empty()
+    held.push(List::empty())
+    held.push(List::empty())
+    held.push(ring_of_points(vec3(0.0, 0.5, 0.0), [0.0, -0.3], 0.1))
+    let desc = body_fitted(&skeleton, &places, &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0), &held)
+    let shin = desc.bones.get(2) else @fail("no shin")
+    match shin.shape {
+        physics::Shape::Capsule { radius, half_height } => assert(radius > 0.08 && half_height * 2.0 + radius * 2.0 > 0.27, "{radius} {half_height}"),
+        _ => @fail("not a capsule"),
+    }
+}
+
+@test
+fn a_bone_with_too_few_points_has_the_shape_a_bone_usually_has_and_mass_goes_by_volume() {
+    let skeleton = leg()
+    let places = leg_places()
+    let mut held: List<List<Vec3>> = List::empty()
+    held.push(List::empty())
+    let mut few: List<Vec3> = List::empty()
+    few.push(vec3(0.0, 0.8, 0.0))
+    few.push(vec3(0.1, 0.5, 0.0))
+    held.push(few)
+    held.push(List::empty())
+    let fitted = body_fitted(&skeleton, &places, &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0), &held)
+    let usual = body_of(&skeleton, &places, &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0))
+    let a = fitted.bones.get(1) else @fail("no bone")
+    let b = usual.bones.get(1) else @fail("no bone")
+    assert(near(a.mass, b.mass), "too few points change nothing: {a.mass} {b.mass}")
+    let mut sum: f32 = 0.0
+    for bone in &fitted.bones { sum += bone.mass }
+    assert(near(sum, 30.0), "the kilos still add up: {sum}")
+}

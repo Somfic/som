@@ -341,3 +341,43 @@ impl Gltf {
         out
     }
 }
+
+impl Gltf {
+    /// The points of the skin's meshes (every primitive of the nodes that use skin 0), in the skeleton's model space as it was built, shared out among the joints that hold them: for joint `j` of `rig`'s skeleton, each vertex
+    /// that holds `j` by at least `least` of its weight (0 to 1: 0.5 is the vertices it holds more than all the others together; 0.3 takes in those it shares). A vertex can be in several. What shows which part of the body each
+    /// bone is: a ragdoll's bodies are fitted to it.
+    /// Fails for a primitive without its joints and weights.
+    pub fn bone_points(&self, rig: &Rig, least: f32) -> List<List<Vec3>>! {
+        let count = rig.skeleton.count
+        let mut by: List<List<Vec3>> = List::with_capacity(count)
+        for _ in 0..count { by.push(List::empty()) }
+        for node in &self.nodes {
+            if node.skin != 0 { continue }
+            let at = node.mesh else continue
+            let mesh = self.meshes.get(at) else continue
+            for primitive in &mesh.primitives {
+                if !primitive.is_triangles() { continue }
+                let positions = self.positions(&primitive)?
+                let joints = self.joints(&primitive)?
+                let weights = self.weights(&primitive)?
+                if joints.len != positions.len || weights.len != positions.len { fail "a primitive of a skinned mesh has no JOINTS_0 and WEIGHTS_0" }
+                for i in 0..positions.len {
+                    let p = positions.get(i) else continue
+                    let j = joints.get(i) else continue
+                    let w = weights.get(i) else continue
+                    let held = rig.remap(*j)
+                    let total = (w.x + w.y + w.z + w.w).max(0.00001)
+                    let place = rig.skeleton.origin.point(*p)
+                    let shares = [w.x, w.y, w.z, w.w]
+                    for k in 0..4 {
+                        if shares[k] / total >= least {
+                            let list = by.get_mut(held[k] as usize) else continue
+                            list.push(place)
+                        }
+                    }
+                }
+            }
+        }
+        by
+    }
+}

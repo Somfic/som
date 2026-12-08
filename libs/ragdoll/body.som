@@ -40,7 +40,7 @@ fn hinge_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize, forward: Vec3)
 
 /// The bodies of a ragdoll for `skeleton`, which is standing in the pose `bind` (a transform in the model for each joint, `Pose::places`), `mass` kilograms of it in all, shared out by how long each bone is. The model faces `forward`
 /// (the way a knee folds away from and an elbow folds toward). Bones are capsules along the line from a joint to its first child; a joint with none, a hand or a toe, is a short one carried on in the way of the bone before it.
-pub fn body_of(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joints, mass: f32, forward: Vec3) -> physics::RagdollDesc {
+pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joints, mass: f32, forward: Vec3, points: &List<List<Vec3>>) -> physics::RagdollDesc {
     let count = skeleton.count
     // Where each bone goes to: its first child's place, or on from its own by half the length of the bone it hangs from.
     let mut lengths: List<f32> = List::with_capacity(count)
@@ -72,6 +72,20 @@ pub fn body_of(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joint
         ends.push(end)
         total += length
     }
+    // How big each bone's capsule is, to share the weight out by.
+    let mut volumes: List<f32> = List::with_capacity(count)
+    let mut volume: f32 = 0.0
+    for i in 0..count {
+        let place = bind.get(i) else break
+        let length = lengths.get(i) else break
+        let end = ends.get(i) else break
+        let across = *end - place.position
+        let direction = if across.length > 0.00001 { across.normalized } else { vec3(0.0, 1.0, 0.0) }
+        let fit = capsule_over(points.get(i), place.position, direction, *length)
+        let v = capsule_volume(fit.radius, fit.half)
+        volumes.push(v)
+        volume += v
+    }
     let mut bones: List<physics::BoneDesc> = List::with_capacity(count)
     for i in 0..count {
         let place = bind.get(i) else break
@@ -82,10 +96,13 @@ pub fn body_of(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joint
         // The capsule runs from the joint to the end: in the bone's own space, along that line, its middle halfway.
         let across = (*end - place.position)
         let direction = if across.length > 0.00001 { across.normalized } else { vec3(0.0, 1.0, 0.0) }
+        let share = volumes.get(i) else break
         let local = place.rotation.inverse.rotate(direction)
-        let radius = (*length * 0.2).clamp(0.02, 0.06)
-        let half = (*length * 0.5 - radius).max(0.005)
-        let offset = Transform::new(local * (*length * 0.5), ik::turn_between(vec3(0.0, 1.0, 0.0), local))
+        // Where it is, along the bone and round it: fitted to the points it holds, or the shape a bone usually has.
+        let fit = capsule_over(points.get(i), place.position, direction, *length)
+        let radius = fit.radius
+        let half = fit.half
+        let offset = Transform::new(local * fit.middle, ik::turn_between(vec3(0.0, 1.0, 0.0), local))
         let mut joint = physics::Joint::Fixed
         let mut above: usize? = none
         if *parent >= 0 {
@@ -105,9 +122,48 @@ pub fn body_of(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joint
             parent: above,
             shape: physics::Shape::Capsule { radius, half_height: half },
             offset,
-            mass: mass * *length / total.max(0.0001),
+            mass: mass * *share / volume.max(0.000001),
             joint,
         })
     }
     physics::RagdollDesc { bones }
 }
+
+/// A capsule fitted to some points: how wide, how long its straight part is, and where its middle is along the bone from the joint.
+struct Fit {
+    radius: f32,
+    half: f32,
+    middle: f32,
+}
+
+/// The fewest points a bone must hold to be fitted to them: with fewer it has the shape a bone usually has.
+@const FEWEST: usize = 4
+
+/// The capsule for a bone from `joint` along `axis` (length 1), `length` long to its end: where `held`, the points it holds (none, or too few), has them, as far along the bone as they go, and round it
+/// as far as most of them are (a little less than the furthest, the points being the corners of a low model's surface); else one of a fifth of the bone's length across.
+fn capsule_over(held: &List<Vec3>?, joint: Vec3, axis: Vec3, length: f32) -> Fit {
+    let usual = Fit { radius: (length * 0.2).clamp(0.02, 0.06), half: (length * 0.5 - (length * 0.2).clamp(0.02, 0.06)).max(0.005), middle: length * 0.5 }
+    let points = held else return usual
+    if points.len < FEWEST { return usual }
+    let mut low: f32 = 1000000.0
+    let mut high: f32 = -1000000.0
+    let mut widest: f32 = 0.0
+    for p in points {
+        let from = p - joint
+        let along = from.dot(axis)
+        low = low.min(along)
+        high = high.max(along)
+        widest = widest.max((from - axis * along).length)
+    }
+    let span = high - low
+    if span < 0.005 && widest < 0.005 { return usual }
+    // Round it by most of the furthest, but no more than the capsule can be and still be as long as the points: a flat thing is a ball as big as it is long.
+    let radius = (widest * 0.9).max(0.01).min((span * 0.5).max(0.02))
+    Fit { radius, half: (span * 0.5 - radius).max(0.005), middle: (low + high) * 0.5 }
+}
+
+/// How much room a capsule takes: its straight part (`2 * half` long) of `radius` across and a ball of the same on each end.
+fn capsule_volume(radius: f32, half: f32) -> f32 = 3.1415927 * radius * radius * (2.0 * half + 1.3333334 * radius);
+
+/// `body_fitted` for a skeleton whose bones' points aren't known: each bone the shape a bone usually has.
+pub fn body_of(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joints, mass: f32, forward: Vec3) -> physics::RagdollDesc = body_fitted(skeleton, bind, joints, mass, forward, &List::empty());
