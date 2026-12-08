@@ -1,0 +1,11 @@
+// expect: exit 21
+
+use lib;
+
+/// `lib` passes on `deep::inner` with `pub use`, so whoever uses `lib` names it `inner`, and as a part of `lib`'s own path,
+/// `lib::inner`, in a call, a type and a constant.
+fn main() -> i32 {
+    let made: inner::Point = inner::Point { x: 4 };
+    let again: lib::inner::Point = lib::inner::Point { x: 6 };
+    inner::double(made.x) + lib::inner::double(again.x) + inner::ONE
+}

@@ -199,10 +199,20 @@ impl<'a> Resolver<'a> {
         if let Some((m, _)) = blocks.chain(uses).find(|&used| called(used)) {
             return Some(m);
         }
-        (self.modules.imports[module].iter()).find_map(|&used| {
-            (self.modules.aliases[used].iter())
-                .find(|&(m, alias)| **alias == *name && self.modules.reexports[used].contains(m))
-                .map(|(&m, _)| m)
+        (self.modules.imports[module].iter()).find_map(|&used| self.reexported_module(used, name))
+    }
+
+    /// The module `owner` passes on with `pub use` (or one it passes on passes on) that's called `name`: by
+    /// the alias it's given, `pub use extern "stb" as image2d`, or else by its own last part, so `scene`
+    /// is `rndr::scene` for whoever uses a module that has `pub use rndr::scene`.
+    fn reexported_module(&self, owner: ModuleId, name: &str) -> Option<ModuleId> {
+        let passed = self.modules.with_reexports(std::iter::once(owner));
+        passed.iter().find_map(|&passer| {
+            self.modules.reexports[passer].iter().copied().find(|m| {
+                let called = (self.modules.aliases[passer].get(m).map(|a| &**a))
+                    .unwrap_or_else(|| self.ast.modules[*m].name.rsplit("::").next().unwrap_or(""));
+                called == name
+            })
         })
     }
 
@@ -236,6 +246,15 @@ impl<'a> Resolver<'a> {
             Some((m, len)) if len > 1 => Some((m, len)),
             absolute => imported.or(absolute),
         };
+        // `tria::scene::Model`: `scene` is a module that `tria` passes on, so the path goes on through it.
+        let module_prefix = module_prefix.map(|(mut m, mut len)| {
+            while len + 1 < segments.len()
+                && let Some(next) = self.reexported_module(m, &segments[len].name)
+            {
+                (m, len) = (next, len + 1);
+            }
+            (m, len)
+        });
 
         let (owner, rest) = match module_prefix {
             Some((m, len)) => {
