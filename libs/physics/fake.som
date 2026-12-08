@@ -43,6 +43,11 @@ impl World for FakeWorld {
 
     fn wake(&mut self, id: RagdollId) {}
 
+    fn remove_ragdoll(&mut self, id: RagdollId) {
+        let bones = self.ragdolls.get_mut(id.index as usize) else return
+        *bones = List::empty()
+    }
+
     fn push(&mut self, body: BodyId, impulse: Vec3, at: Vec3) {}
 
     fn ragdoll_body(&self, id: RagdollId, bone: usize) -> BodyId = BodyId { index: RAGDOLL_BODIES + id.index * 256 + bone as u32 };

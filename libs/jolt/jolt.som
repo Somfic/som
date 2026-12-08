@@ -113,6 +113,8 @@ struct Ragdoll {
     pose: JPHSkeletonPose,
     /// Each bone's parent, or -1.
     parents: List<i32>,
+    /// False once it has been taken out of the world: its slot stays, so the other ragdolls' ids stay.
+    alive: bool,
 }
 
 /// Jolt's world.
@@ -255,7 +257,9 @@ impl World {
 impl Drop for World {
     fn drop(&mut self) {
         for r in 0..self.ragdolls.len {
-            let ragdoll = &self.ragdolls[r]
+            let ragdoll = &mut self.ragdolls[r]
+            if !ragdoll.alive { continue }
+            ragdoll.alive = false
             jph_ragdoll_remove_from_physics_system(ragdoll.handle, true)
             jph_ragdoll_destroy(ragdoll.handle)
             jph_skeleton_pose_destroy(ragdoll.pose)
@@ -402,7 +406,7 @@ impl physics::World for World {
 
         let skeleton_pose = jph_skeleton_pose_create()
         jph_skeleton_pose_set_skeleton(skeleton_pose, skeleton)
-        self.ragdolls.push(Ragdoll { handle, settings, skeleton, pose: skeleton_pose, parents })
+        self.ragdolls.push(Ragdoll { handle, settings, skeleton, pose: skeleton_pose, parents, alive: true })
         physics::RagdollId { index: (self.ragdolls.len - 1) as u32 }
     }
 
@@ -413,14 +417,27 @@ impl physics::World for World {
         jph_body_interface_add_impulse2(bodies, body.index, &mut by, &mut place)
     }
 
+    fn remove_ragdoll(&mut self, id: physics::RagdollId) {
+        let ragdoll = self.ragdolls.get_mut(id.index as usize) else return
+        if !ragdoll.alive { return }
+        ragdoll.alive = false
+        jph_ragdoll_remove_from_physics_system(ragdoll.handle, true)
+        jph_ragdoll_destroy(ragdoll.handle)
+        jph_skeleton_pose_destroy(ragdoll.pose)
+        jph_ragdoll_settings_destroy(ragdoll.settings)
+        jph_skeleton_destroy(ragdoll.skeleton)
+    }
+
     fn ragdoll_body(&self, id: physics::RagdollId, bone: usize) -> physics::BodyId {
         let ragdoll = self.ragdolls.get(id.index as usize) else return physics::BodyId { index: 0 }
+        if !ragdoll.alive { return physics::BodyId { index: 0 } }
         physics::BodyId { index: jph_ragdoll_get_body_id(ragdoll.handle, bone as i32) }
     }
 
     fn ragdoll_bone(&self, body: physics::BodyId) -> (physics::RagdollId, usize)? {
         for r in 0..self.ragdolls.len {
             let ragdoll = self.ragdolls.get(r) else continue
+            if !ragdoll.alive { continue }
             for bone in 0..ragdoll.parents.len {
                 if jph_ragdoll_get_body_id(ragdoll.handle, bone as i32) == body.index { return (physics::RagdollId { index: r as u32 }, bone) }
             }
@@ -430,6 +447,7 @@ impl physics::World for World {
 
     fn wake(&mut self, id: physics::RagdollId) {
         let ragdoll = self.ragdolls.get(id.index as usize) else return
+        if !ragdoll.alive { return }
         jph_ragdoll_activate(ragdoll.handle, true)
     }
 
@@ -440,6 +458,7 @@ impl physics::World for World {
 
     fn drive(&mut self, id: physics::RagdollId, pose: &[Transform], strength: &[f32]) {
         let ragdoll = self.ragdolls.get(id.index as usize) else return
+        if !ragdoll.alive { return }
         let nowhere = JPHVec3 { x: 0.0, y: 0.0, z: 0.0 }
         jph_skeleton_pose_set_root_offset(ragdoll.pose, &nowhere)
         for b in 0..pose.len {
@@ -466,6 +485,7 @@ impl physics::World for World {
 
     fn read_pose(&self, id: physics::RagdollId, into: &mut [Transform]) {
         let ragdoll = self.ragdolls.get(id.index as usize) else return
+        if !ragdoll.alive { return }
         let bodies = jph_physics_system_get_body_interface(self.system)
         for b in 0..into.len {
             let body = jph_ragdoll_get_body_id(ragdoll.handle, b as i32)

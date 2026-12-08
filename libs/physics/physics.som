@@ -187,6 +187,9 @@ pub trait World {
     /// The body of bone `bone` of ragdoll `id`: what a hit on it (`RayHit::body`) is, to push it by.
     pub fn ragdoll_body(&self, id: RagdollId, bone: usize) -> BodyId;
 
+    /// Takes a ragdoll out of the world: its bodies are gone, and its id answers nothing from then on (the other ids stay what they were).
+    pub fn remove_ragdoll(&mut self, id: RagdollId);
+
     /// The ragdoll and bone `body` is, if it is a bone of one: what a ray that hits a ragdoll says it hit.
     pub fn ragdoll_bone(&self, body: BodyId) -> (RagdollId, usize)?;
 
