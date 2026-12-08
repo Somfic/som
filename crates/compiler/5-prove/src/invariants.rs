@@ -51,6 +51,13 @@ impl Prover<'_> {
         }
     }
 
+    /// What's always so of local `def`'s type, as it's made.
+    pub(crate) fn assume_invariants_of_local(&mut self, def: DefId) {
+        if let Some(ty) = self.typed.try_local(def) {
+            self.assume_held(ty, Value::place(Place::var(def)), 0);
+        }
+    }
+
     /// In the arm of a match whose pattern is `pattern`: what's always so of what it binds,
     /// `Set(register, value)`'s `register`.
     pub(crate) fn assume_invariants_bound(&mut self, pattern: Id<Pattern>) {

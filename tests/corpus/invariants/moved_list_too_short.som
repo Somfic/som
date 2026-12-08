@@ -1,0 +1,11 @@
+// expect: error InvariantBroken
+
+/// One element, so `at: 1` is past it.
+@contract .at < .items.len
+struct C { items: List<i32>, at: usize }
+fn make() -> C {
+    let mut items = List::empty();
+    items.push(1);
+    C { items, at: 1 }
+}
+fn main() -> i32 = make().at as i32;

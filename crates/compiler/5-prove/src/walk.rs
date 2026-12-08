@@ -67,6 +67,8 @@ impl Prover<'_> {
                 self.expr(*value);
                 if let Some(def) = self.names.local(id) {
                     self.learn_let(def, *value);
+                    // `let c = make()`: what's always so of a `C` is so of `c`.
+                    self.assume_invariants_of_local(def);
                 }
             }
             // `@for f in T` over a generic type, proving one instance: its copy.
@@ -554,7 +556,33 @@ impl Prover<'_> {
                 path: inner.clone(),
             });
             self.learn_field(place, *field);
+            self.learn_moved(root, &inner, *field);
             self.learn_fields(root, inner, *field);
+        }
+    }
+
+    /// `C { items, at: 0 }`: what's known of `items`, `items.len`, is known of `c.items`.
+    fn learn_moved(&mut self, root: DefId, path: &[Box<str>], value: Id<Expr>) {
+        if self.is_integer(value) {
+            return;
+        }
+        let Some(Place::Path { root: from, path: from_path }) = self.place_of(value) else {
+            return;
+        };
+        let source = Place::Path { root: from, path: from_path.clone() };
+        for known in self.facts.places() {
+            let Place::Path { root: at, path: at_path } = &known else {
+                continue;
+            };
+            if *at != from || !known.within(&source) {
+                continue;
+            }
+            let moved = Place::Path {
+                root,
+                path: [path, &at_path[from_path.len()..]].concat(),
+            };
+            let cond = Cond::compare(&Value::place(moved), Compare::Equal, &Value::place(known.clone()));
+            self.facts.assume(&cond);
         }
     }
 

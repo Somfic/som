@@ -1104,8 +1104,9 @@ False errors (safe, but rejected):
   is read as the `usize` it is (typed as any integer, `i32` where nothing says, `a.len as u64` didn't widen).
 - [x] `@require a + b <= 10`, a sum of two parameters, "can't be checked"; it blocks `@require start + count <= a.len`.
   Fixed (2026-12-08): a sum of two places is a place of its own; and `&[1, 2, 3]` given for a slice has its length known.
-- [ ] A local list's known length is lost when it's moved into a struct literal: `C { items, at: 0 }` doesn't prove
-  `@contract .at < .items.len`; `C { items: [1], at: 0 }` does.
+- [x] A local list's known length is lost when it's moved into a struct literal: `C { items, at: 0 }` doesn't prove
+  `@contract .at < .items.len`; `C { items: [1], at: 0 }` does. Fixed (2026-12-08), and `let c = make()` has what's
+  always so of a `C`.
 (Already listed above: `1 << k` as a divisor, `i + k` in a `@for` copy, `2 * i + 1 < len` from `i < len / 2`.)
 
 ## Found adding the soft cascaded sun shadows (2026-12-07)

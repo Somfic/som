@@ -1,0 +1,19 @@
+// expect: exit 3
+
+/// `C { items, at: 0 }`: what's known of `items`, its length, is known of the field it's moved
+/// into, as `C { items: [1], at: 0 }` is.
+@contract .at < .items.len
+struct C { items: List<i32>, at: usize }
+fn make() -> C {
+    let mut items = List::empty();
+    items.push(1);
+    C { items, at: 0 }
+}
+fn make2() -> C {
+    let items: List<i32> = [1, 2];
+    C { items: items, at: 1 }
+}
+fn main() -> i32 {
+    let c = make2();
+    make().at as i32 + c.at as i32 + c.items[c.at]
+}
