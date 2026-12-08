@@ -31,6 +31,9 @@ pub struct Doll {
     pub joints: ragdoll::Joints,
     /// The shape of each bone's body, for drawing it.
     pub colliders: List<Collider>,
+    /// The sources of the pose its joints are pulled to, blended over its neutral posture (the fall reflex, "fall", and what is added: an animation, a posture), and what they are told of its body each step.
+    pub layers: ragdoll::Layers,
+    pub view: ragdoll::View,
 }
 
 /// A bone's body as a capsule: how round and how long its straight part is (`half` either side of its middle), and where the middle is from the bone's origin.
@@ -111,11 +114,15 @@ pub struct Ragdoll {
     pub show_colliders: bool,
     /// Whether the bones are drawn over the picture: a line from each joint to its parent's and a ball at each joint, green at its rest, yellow halfway to its limit, red at it and bigger past it; the bone held is ringed. and its bone ringed.
     pub show_bones: bool,
+    /// Whether it braces for the ground when it falls: the arms out, the chin tucked (the "fall" source of its pose).
+    pub reflexes: bool,
+    /// How much of its animation its joints are pulled to, from 0, none, to 1 (the "animation" source, if it has one): blended with the ragdoll, by how hard they pull.
+    pub animation: f32,
 }
 
 impl Ragdoll {
     /// A man of a child's size, as the figure is.
-    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0), show_colliders: false, show_bones: false };
+    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0), show_colliders: false, show_bones: false, reflexes: true, animation: 0.0 };
 
     pub fn build(&self) -> ragdoll::Build = ragdoll::Build { kilos: self.kilos, woman: self.woman };
 }
@@ -181,7 +188,7 @@ impl Simulation {
         tension.set_capacities(ragdoll::capacities(&desc, skeleton, &bind, joints, build.kilos))
         let mut masses: List<f32> = List::with_capacity(desc.bones.len)
         for b in &desc.bones { masses.push(b.mass) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: ragdoll::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), joints: joints.copy(), colliders: colliders_of(&desc) })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: ragdoll::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), joints: joints.copy(), colliders: colliders_of(&desc), layers: reflexes_of(skeleton, joints), view: blank_view() })
         true
     }
 
@@ -293,7 +300,14 @@ impl Simulation {
             let d = self.dolls.get_mut(i) else continue
             d.tension.weight = self.weight * d.weight
             d.tension.rest_pull = if self.gravity { REST_PULL_IN_GRAVITY } else { 1.0 }
-            d.tension.relax(&mut self.world, d.id)
+            // What the sources are told: how fast it moves, how far above the ground, and which way down is in its own frame.
+            let root = physics::World::ragdoll_body(&self.world, d.id, 0)
+            let place = self.world.transform_of(root)
+            let bind = d.tension.skeleton.bind_pose().places(&d.tension.skeleton)
+            let was = bind.get(0) else continue
+            let model = place.rotation * was.rotation.inverse
+            d.view = ragdoll::View { current: List::empty(), speed: self.world.velocity_of(root).length, height: ground_below(&self.world, place.position), down: model.inverse.rotate(vec3(0.0, -1.0, 0.0)), forward: vec3(0.0, 0.0, 1.0), seconds: dt }
+            d.tension.relax_layered(&mut self.world, d.id, &mut d.layers, &mut d.view)
         }
         self.pull_held(dt)
         physics::World::step(&mut self.world, dt)
@@ -307,6 +321,30 @@ impl Simulation {
         let mut velocity = (held.target - held.offset - here) / dt
         if velocity.length > MOST_SPEED { velocity = velocity.normalized * MOST_SPEED }
         physics::World::carry(&mut self.world, held.body, velocity)
+    }
+
+    /// Adds a source of the pose `entity`'s ragdoll is pulled to (an animation clip, a posture: `ragdoll::ClipSource`, `ragdoll::PoseSource`) over the ones it has, `weight` of it used, from 0 to 1.
+    pub fn add_layer<S: ragdoll::Source>(&mut self, entity: ecs::Entity, source: S, weight: f32) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.entity != entity { continue }
+            d.layers.add(source, weight)
+            return
+        }
+    }
+
+    /// Gives `entity`'s ragdoll the animation `clip` as a source of its pose, called "animation", looped at its own speed and pulling the joints at `strength`, none of it used to start with (`Ragdoll::animation`).
+    pub fn add_animation(&mut self, entity: ecs::Entity, clip: anim::Clip, strength: f32) {
+        self.add_layer(entity, ragdoll::ClipSource::of(string::from("animation"), clip, 1.0, true, strength), 0.0)
+    }
+
+    /// How much of the source called `name` of `entity`'s ragdoll is used, 0 to 1.
+    pub fn set_layer_weight(&mut self, entity: ecs::Entity, name: string, weight: f32) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.entity != entity { continue }
+            d.layers.set_weight(&name, weight)
+        }
     }
 
     /// Draws `entity`'s ragdoll into `gizmos`: its colliders, as translucent capsules (the bone that is held in red, and its bone ringed., and its bones, a line from each joint to its parent's and a ball at each joint, green at its rest and red at its limit (`reach_colour`). Each only if asked for.
@@ -424,6 +462,10 @@ impl ecs::Inspect for Ragdoll {
         let debug = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("drawn over the picture, seen through the body"), none).named(none, ecs::Group::of("Debug"))
         v.boolean("show colliders", &mut self.show_colliders, &debug)
         v.boolean("show bones", &mut self.show_bones, &debug)
+        let poses = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("what the joints are pulled to, blended: the fall reflex, an animation"), none).named(none, ecs::Group::of("Poses"))
+        v.boolean("reflexes", &mut self.reflexes, &poses)
+        let blend = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of the animation the joints are pulled to: 0 is the ragdoll alone"), none).named(none, ecs::Group::of("Poses"))
+        v.float("animation", &mut self.animation, &blend)
     }
 }
 
@@ -448,4 +490,29 @@ fn copied(points: &List<List<Vec3>>) -> List<List<Vec3>> {
         out.push(one)
     }
     out
+}
+
+/// What a doll's sources are told before there has been a step.
+fn blank_view() -> ragdoll::View = ragdoll::View { current: List::empty(), speed: 0.0, height: none, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 0.0 };
+
+/// The sources a ragdoll starts with: the fall reflex, which braces it when it falls.
+fn reflexes_of(skeleton: &anim::Skeleton, joints: &ragdoll::Joints) -> ragdoll::Layers {
+    let mut layers = ragdoll::Layers::new()
+    layers.add(ragdoll::FallReflex::new(skeleton, joints, &ragdoll::BodyAxes::y_up_facing_z()), 1.0)
+    layers
+}
+
+/// How far below `from` the ground is, straight down, if there is any within 6 metres: the first thing the world has there that is not a ragdoll's body, which a ray from a body begins in.
+fn ground_below(world: &jolt::World, from: Vec3) -> f32? {
+    let mut origin = from
+    let mut gone: f32 = 0.0
+    for _ in 0..8 {
+        let hit = physics::World::ray(world, physics::Ray::new(origin, vec3(0.0, -1.0, 0.0), 6.0 - gone)) else return none
+        gone += hit.distance
+        let body = physics::World::ragdoll_bone(world, hit.body)
+        if !body { return gone }
+        origin = hit.point + vec3(0.0, -0.01, 0.0)
+        gone += 0.01
+    }
+    none
 }

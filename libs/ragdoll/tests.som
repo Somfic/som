@@ -801,3 +801,184 @@ fn a_joint_with_no_ranges_of_its_own_has_no_ball() {
     let none_for_root = anatomical_joint(&skeleton, &joints, 0, vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), Quat::identity())
     assert(none_for_root == none, "the root hangs from nothing")
 }
+
+@test
+fn a_body_falls_when_it_is_fast_and_clear_of_the_ground_and_has_landed_when_it_is_not() {
+    let rest = Stance::Resting
+    // Fast, but on the ground (or being carried along it): not falling.
+    match next_stance(rest, 3.0, 0.05, 0.0) { Stance::Resting => {}, _ => @fail("on the ground") }
+    // Slow, in the air: held, not falling.
+    match next_stance(rest, 0.5, 2.0, 0.0) { Stance::Resting => {}, _ => @fail("slow") }
+    // Fast and high: falling; with no ground below at all too.
+    match next_stance(rest, 3.0, 1.0, 0.0) { Stance::Falling => {}, _ => @fail("fast and high") }
+    match next_stance(rest, 3.0, none, 0.0) { Stance::Falling => {}, _ => @fail("fast over nothing") }
+    // Falling then the ground comes: landed. It stays landed for a while, and then rests.
+    match next_stance(Stance::Falling, 4.0, 0.1, 0.4) { Stance::Landed => {}, _ => @fail("landing") }
+    match next_stance(Stance::Falling, 4.0, 1.0, 0.4) { Stance::Falling => {}, _ => @fail("still falling") }
+    match next_stance(Stance::Landed, 0.2, 0.0, 1.0) { Stance::Landed => {}, _ => @fail("still bracing") }
+    match next_stance(Stance::Landed, 0.2, 0.0, 2.0) { Stance::Resting => {}, _ => @fail("rested") }
+}
+
+@test
+fn a_body_tips_forward_when_the_ground_is_toward_its_front_and_backward_when_it_is_toward_its_back() {
+    let facing = vec3(0.0, 0.0, 1.0)
+    match tip_of(vec3(0.0, -0.5, 0.8), facing) { Tip::Forward => {}, _ => @fail("ground in front") }
+    match tip_of(vec3(0.0, -0.5, -0.8), facing) { Tip::Backward => {}, _ => @fail("ground behind") }
+    // Straight down is no tip either way: it braces as for a forward fall.
+    match tip_of(vec3(0.0, -1.0, 0.0), facing) { Tip::Forward => {}, _ => @fail("straight down") }
+}
+
+@test
+fn a_body_that_is_falling_pulls_to_its_posture_with_all_it_has_and_lets_go_of_it_over_a_second_after_it_has_landed() {
+    assert((bracing(Stance::Resting, 0.0, 0.1) - 0.1).abs() < 0.001, "resting is as usual")
+    assert((bracing(Stance::Falling, 3.0, 0.1) - 1.0).abs() < 0.001, "falling is all of it")
+    assert((bracing(Stance::Landed, 0.2, 0.1) - 1.0).abs() < 0.001, "just landed, still all of it")
+    let later = bracing(Stance::Landed, 1.0, 0.1)
+    assert(later > 0.1 && later < 1.0, "relaxing: {later}")
+    assert((bracing(Stance::Landed, 5.0, 0.1) - 0.1).abs() < 0.001, "relaxed")
+}
+
+@test
+fn the_bracing_postures_reach_forward_when_falling_forward_and_tuck_the_chin_both_ways() {
+    let forward = Posture::brace_forward()
+    let back = Posture::brace_back()
+    assert(forward.shoulder_flexion > 60.0, "the arms out in front: {forward.shoulder_flexion}")
+    assert(back.shoulder_flexion < 30.0 && back.shoulder_abduction > 30.0, "the arms out to the side, low: {back.shoulder_flexion} {back.shoulder_abduction}")
+    assert(forward.neck_flexion > 25.0 && back.neck_flexion > 25.0, "the chin tucked both ways")
+}
+
+// Layers (`layers.som`): poses from sources, blended.
+
+/// A view of nothing in particular, `seconds` long.
+fn quiet(seconds: f32) -> View = View { current: List::empty(), speed: 0.0, height: 0.0, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds };
+
+/// The leg's pose with the thigh turned `angle` about x and everything else as it was built, and the muscle strength `strength` for every joint.
+fn leg_layer(angle: f32, strength: f32) -> Layer {
+    let skeleton = leg()
+    let mut pose = skeleton.bind_pose()
+    let thigh = pose.locals.get_mut(1) else @fail("no thigh")
+    thigh.rotation = about_x(angle)
+    Layer::of(pose, strength)
+}
+
+/// How far, in radians, joint `i` of `layer` is turned from where it was built.
+fn turned(layer: &Layer, i: usize) -> f32 {
+    let t = layer.pose.locals.get(i) else return 0.0
+    2.0 * t.rotation.w.abs().clamp(0.0, 1.0).acos()
+}
+
+@test
+fn a_source_at_half_weight_turns_a_joint_half_way_and_makes_the_muscles_half_way_as_strong() {
+    let skeleton = leg()
+    let mut layers = Layers::new()
+    layers.add(PoseSource::of(string::from("bent"), leg_layer(1.0, 1.0).pose, 1.0), 0.5)
+    let blended = layers.blend(&skeleton, &quiet(0.016), leg_layer(0.0, 0.2))
+    assert((turned(&blended, 1) - 0.5).abs() < 0.02, "half of a radian: {turned(&blended, 1)}")
+    let s = blended.strength.get(1) else @fail("no strength")
+    assert((*s - 0.6).abs() < 0.001, "between 0.2 and 1: {*s}")
+    // The root is left alone: a layer doesn't decide it.
+    let root = blended.strength.get(0) else @fail("no strength")
+    assert((*root - 0.2).abs() < 0.001, "the root is untouched: {*root}")
+}
+
+@test
+fn a_source_at_no_weight_changes_nothing_and_a_mask_takes_it_for_the_joints_it_names_only() {
+    let skeleton = leg()
+    let mut layers = Layers::new()
+    layers.add(PoseSource::of(string::from("bent"), leg_layer(1.0, 1.0).pose, 1.0), 0.0)
+    let none_of_it = layers.blend(&skeleton, &quiet(0.016), leg_layer(0.0, 0.2))
+    assert(turned(&none_of_it, 1) < 0.001, "no weight: nothing")
+    // All of it, but for the shin only (a mask of 0 for the thigh): the thigh stays.
+    layers.set_weight(&string::from("bent"), 1.0)
+    let mut mask: List<f32> = List::empty()
+    mask.push(0.0)
+    mask.push(0.0)
+    mask.push(1.0)
+    layers.set_mask(&string::from("bent"), mask)
+    let masked = layers.blend(&skeleton, &quiet(0.016), leg_layer(0.0, 0.2))
+    assert(turned(&masked, 1) < 0.001, "the thigh is masked out: {turned(&masked, 1)}")
+    // And with no mask, all of it.
+    layers.set_mask(&string::from("bent"), List::empty())
+    let all = layers.blend(&skeleton, &quiet(0.016), leg_layer(0.0, 0.2))
+    assert((turned(&all, 1) - 1.0).abs() < 0.02, "all of it: {turned(&all, 1)}")
+}
+
+@test
+fn sources_are_put_over_each_other_in_order_and_found_by_name() {
+    let skeleton = leg()
+    let mut layers = Layers::new()
+    layers.add(PoseSource::of(string::from("first"), leg_layer(1.0, 1.0).pose, 1.0), 1.0)
+    layers.add(PoseSource::of(string::from("second"), leg_layer(-1.0, 0.0).pose, 0.0), 0.5)
+    assert(layers.count == 2, "two")
+    assert(layers.weight_of(&string::from("second")) == 0.5, "its weight")
+    assert(layers.weight_of(&string::from("third")) == none, "no such source")
+    // The first takes the thigh to 1 and the second, half way from there to -1, takes it to 0.
+    let blended = layers.blend(&skeleton, &quiet(0.016), leg_layer(0.0, 0.5))
+    assert(turned(&blended, 1) < 0.05, "back to about where it started: {turned(&blended, 1)}")
+}
+
+/// A clip of the leg, 2 frames a second apart, the thigh turned 0 about x in the first and `angle` in the second.
+fn thigh_clip(angle: f32) -> anim::Clip {
+    let mut locals: List<Transform> = List::empty()
+    let skeleton = leg()
+    let bind = skeleton.bind_pose()
+    for j in 0..3 {
+        let t = bind.locals.get(j) else @fail("no bind")
+        locals.push(*t)
+    }
+    for j in 0..3 {
+        let t = bind.locals.get(j) else @fail("no bind")
+        let mut moved = *t
+        if j == 1 { moved.rotation = about_x(angle) }
+        locals.push(moved)
+    }
+    anim::Clip { name: string::from("swing"), fps: 1.0, frames: 2, joints: 3, locals }
+}
+
+@test
+fn a_clip_as_a_source_plays_on_by_the_step_and_asks_for_where_the_clip_is() {
+    let skeleton = leg()
+    let mut layers = Layers::new()
+    layers.add(ClipSource::of(string::from("swing"), thigh_clip(1.0), 1.0, false, 0.8), 1.0)
+    // Half a second in: the thigh is half way to 1 radian. It is played on a step at a time.
+    let mut now = layers.blend(&skeleton, &quiet(0.25), leg_layer(0.0, 0.1))
+    now = layers.blend(&skeleton, &quiet(0.25), leg_layer(0.0, 0.1))
+    assert((turned(&now, 1) - 0.5).abs() < 0.03, "half way: {turned(&now, 1)}")
+    let s = now.strength.get(1) else @fail("no strength")
+    assert((*s - 0.8).abs() < 0.001, "at the clip's strength: {*s}")
+    // A source that isn't used still plays on: when it is brought in it is where it should be.
+    layers.set_weight(&string::from("swing"), 0.0)
+    let _ = layers.blend(&skeleton, &quiet(0.5), leg_layer(0.0, 0.1))
+    layers.set_weight(&string::from("swing"), 1.0)
+    let end = layers.blend(&skeleton, &quiet(0.0), leg_layer(0.0, 0.1))
+    assert((turned(&end, 1) - 1.0).abs() < 0.03, "a second in: {turned(&end, 1)}")
+}
+
+@test
+fn a_reflex_asks_for_nothing_at_rest_braces_falling_and_lets_go_after_landing() {
+    let skeleton = leg()
+    let mut reflex = FallReflex::new(&skeleton, &leg_joints(), &BodyAxes::y_up_facing_z())
+    // At rest, on the ground: nothing.
+    assert(reflex.layer(&skeleton, &quiet(0.016)) == none, "at rest")
+    // Falling forward: it brace.
+    let falling = View { current: List::empty(), speed: 4.0, height: 1.5, down: vec3(0.0, -0.6, 0.8), forward: vec3(0.0, 0.0, 1.0), seconds: 0.016 }
+    let layer = reflex.layer(&skeleton, &falling) else @fail("falling asks for a pose")
+    let b = layer.blend.get(1) else @fail("no blend")
+    let s = layer.strength.get(1) else @fail("no strength")
+    assert((*b - 1.0).abs() < 0.001 && (*s - 1.0).abs() < 0.001, "all of it, as hard as it can: {*b} {*s}")
+    let root = layer.blend.get(0) else @fail("no blend")
+    assert(*root == 0.0, "the root is the physics'")
+    match reflex.stance() { Stance::Falling => {}, _ => @fail("falling") }
+    // The ground comes: landed, still all of it, and then less as it lets go.
+    let landing = View { current: List::empty(), speed: 4.0, height: 0.05, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 0.016 }
+    let landed = reflex.layer(&skeleton, &landing) else @fail("landed still braces")
+    match reflex.stance() { Stance::Landed => {}, _ => @fail("landed") }
+    let held = landed.blend.get(1) else @fail("no blend")
+    assert((*held - 1.0).abs() < 0.001, "still all of it just after: {*held}")
+    let slow = View { current: List::empty(), speed: 0.1, height: 0.0, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 0.9 }
+    let easing = reflex.layer(&skeleton, &slow) else @fail("easing")
+    let less = easing.blend.get(1) else @fail("no blend")
+    assert(*less < 1.0 && *less > 0.0, "letting go: {*less}")
+    let later = View { current: List::empty(), speed: 0.0, height: 0.0, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 2.0 }
+    assert(reflex.layer(&skeleton, &later) == none, "and then nothing")
+}

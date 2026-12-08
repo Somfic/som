@@ -1,0 +1,135 @@
+// What a person does falling: braces for the ground. A `Stance` says which part of a fall a body is in, from what it is doing and how far above the ground it is, and which way it is falling, in its own frame, says how it braces.
+
+/// Which part of a fall a body is in.
+pub enum Stance {
+    /// Not falling: standing, lying, being carried.
+    Resting,
+    /// Falling: moving fast and well above the ground. It braces.
+    Falling,
+    /// Has landed, and stays braced a moment as the ground takes it.
+    Landed,
+}
+
+impl Copy for Stance {}
+
+/// Which way a body that is falling is tipping, as the way the ground is in its own frame, which says how it braces.
+pub enum Tip {
+    Forward,
+    Backward,
+}
+
+impl Copy for Tip {}
+
+/// How fast, in metres a second, a body is falling to be falling and not being moved.
+@const FALL_SPEED: f32 = 1.6
+
+/// How far above the ground, in metres, a body is to be falling and not on it.
+@const FALL_HEIGHT: f32 = 0.3
+
+/// How long a body that has landed stays braced, in seconds, and then takes to relax.
+@const LANDED_HOLD: f32 = 0.5
+@const LANDED_RELAX: f32 = 1.0
+
+/// What part of a fall a body is in next: `speed` metres a second, `height` above the ground (none if there isn't one below), `held` the seconds it has been in `stance`.
+pub fn next_stance(stance: Stance, speed: f32, height: f32?, held: f32) -> Stance {
+    let mut clear = true
+    if height { clear = height > FALL_HEIGHT }
+    match stance {
+        Stance::Resting => {
+            if speed > FALL_SPEED && clear { return Stance::Falling }
+            Stance::Resting
+        },
+        Stance::Falling => {
+            if !clear { return Stance::Landed }
+            Stance::Falling
+        },
+        Stance::Landed => {
+            if held > LANDED_HOLD + LANDED_RELAX { return Stance::Resting }
+            Stance::Landed
+        },
+    }
+}
+
+/// Which way a body that is falling is tipping, from where the ground is in its own frame (`down`, the world's down turned into it, with `forward` the way it faces): toward its front, or its back.
+pub fn tip_of(down: Vec3, forward: Vec3) -> Tip = if down.dot(forward) >= -0.1 { Tip::Forward } else { Tip::Backward };
+
+/// How much of its pull to its posture a body has in `stance`, `held` seconds in, when it is `usual` otherwise: all of it while falling and as it lands, and then back to what it is usually over the time it takes to relax.
+pub fn bracing(stance: Stance, held: f32, usual: f32) -> f32 {
+    match stance {
+        Stance::Resting => usual,
+        Stance::Falling => 1.0,
+        Stance::Landed => {
+            if held <= LANDED_HOLD { return 1.0 }
+            let along = ((held - LANDED_HOLD) / LANDED_RELAX).clamp(0.0, 1.0)
+            1.0 + (usual - 1.0) * along
+        },
+    }
+}
+
+fn stance_number(stance: Stance) -> i32 = match stance {
+    Stance::Resting => 0,
+    Stance::Falling => 1,
+    Stance::Landed => 2,
+};
+
+/// How much of a reflex a body in `stance`, `held` seconds in, has on: all of it falling and as it lands, then less over the time it takes to relax.
+pub fn envelope(stance: Stance, held: f32) -> f32 {
+    match stance {
+        Stance::Resting => 0.0,
+        Stance::Falling => 1.0,
+        Stance::Landed => {
+            if held <= LANDED_HOLD { return 1.0 }
+            (1.0 - (held - LANDED_HOLD) / LANDED_RELAX).clamp(0.0, 1.0)
+        },
+    }
+}
+
+/// A fall as a source: while the body falls it asks for the pose of a person bracing, the way it is tipping (`Posture::brace_forward` or `brace_back`), at full strength, and when it lands lets go of it over a second. At rest it asks for nothing.
+pub struct FallReflex {
+    forward: anim::Pose,
+    back: anim::Pose,
+    stance: Stance,
+    tip: Tip,
+    held: f32,
+}
+
+impl FallReflex {
+    /// The reflex of the skeleton whose joints are called what `joints` says.
+    pub fn new(skeleton: &anim::Skeleton, joints: &Joints, axes: &BodyAxes) -> FallReflex {
+        let forward = PoseSource::of_posture(string::from("brace forward"), skeleton, joints, axes, &Posture::brace_forward(), 1.0)
+        let back = PoseSource::of_posture(string::from("brace back"), skeleton, joints, axes, &Posture::brace_back(), 1.0)
+        FallReflex { forward: forward.pose, back: back.pose, stance: Stance::Resting, tip: Tip::Forward, held: 0.0 }
+    }
+
+    /// Which part of a fall the body is in.
+    pub fn stance(&self) -> Stance = self.stance;
+}
+
+impl Source for FallReflex {
+    fn name(&self) -> string = string::from("fall");
+
+    fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer? {
+        self.held += view.seconds
+        let next = next_stance(self.stance, view.speed, view.height, self.held)
+        if stance_number(next) != stance_number(self.stance) {
+            // It starts falling tipping one way or the other, and braces that way until it is done.
+            if stance_number(next) == 1 { self.tip = tip_of(view.down, view.forward) }
+            self.held = 0.0
+            self.stance = next
+        }
+        let amount = envelope(self.stance, self.held)
+        if amount <= 0.0 { return none }
+        let source = match self.tip {
+            Tip::Forward => &self.forward,
+            Tip::Backward => &self.back,
+        }
+        let mut locals: List<Transform> = List::with_capacity(source.locals.len)
+        for l in &source.locals { locals.push(l) }
+        let mut layer = Layer::of(anim::Pose { locals }, 1.0)
+        for b in 0..layer.blend.len {
+            let w = layer.blend.get_mut(b) else continue
+            *w = *w * amount
+        }
+        layer
+    }
+}

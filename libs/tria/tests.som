@@ -653,3 +653,123 @@ fn the_man_base_meshs_joints_have_the_roles_a_body_has_and_the_collar_bones_and_
         assert(role == pair[1], "{pair[0]} is a {role}, not a {pair[1]}")
     }
 }
+
+/// How far in front of the man's hips, along the way he faces, his hands are `at` seconds into a fall from 3 metres, tipped forward 50 degrees (or backward, for a negative `tip`), with the fall reflex's weight `reflex`: the mean of the two hands.
+fn hands_ahead(tip: f32, reflex: f32, at: f32) -> f32 {
+    let made = man_base() else return 0.0
+    let skeleton = made[0]
+    let points = made[1]
+    let mut sim = Simulation::new()
+    sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
+    let who = ecs::Entity { index: 0, generation: 0 }
+    let turn = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), tip)
+    sim.add_doll(who, &skeleton, Transform::new(vec3(0.0, 3.0, 0.0), turn), &points, &ragdoll::Build::man(80.0), &ragdoll::Joints::base_mesh())
+    sim.set_layer_weight(who, string::from("fall"), reflex)
+    let doll = sim.dolls.get(0) else return 0.0
+    let id = doll.id
+    let hips = bone_named(&skeleton, string::from("Hips")) else return 0.0
+    let left = bone_named(&skeleton, string::from("LeftHand")) else return 0.0
+    let right = bone_named(&skeleton, string::from("RightHand")) else return 0.0
+    let bind = skeleton.bind_pose().places(&skeleton)
+    let was = bind.get(hips) else return 0.0
+    for _ in 0..(at * 60.0) as i32 { sim.advance(1.0 / 60.0) }
+    let mut places: List<Transform> = List::with_capacity(skeleton.count)
+    for _ in 0..skeleton.count { places.push(Transform::identity()) }
+    physics::World::read_pose(&sim.world, id, places.as_slice_mut())
+    let pelvis = places.get(hips) else return 0.0
+    let model = pelvis.rotation * was.rotation.inverse
+    let ahead = model.rotate(vec3(0.0, 0.0, 1.0))
+    let l = places.get(left) else return 0.0
+    let r = places.get(right) else return 0.0
+    let mean = (l.position + r.position) * 0.5 - pelvis.position
+    mean.dot(ahead)
+}
+
+
+@test
+fn a_man_falling_forward_puts_his_hands_out_in_front_and_one_falling_backward_does_not_with_the_fall_reflex_and_not_without() {
+    let forward_with = hands_ahead(0.9, 1.0, 0.35)
+    let forward_without = hands_ahead(0.9, 0.0, 0.35)
+    assert(forward_with > forward_without + 0.15, "falling forward, hands ahead of the hips by {forward_with} with the reflex and {forward_without} without")
+    // Falling backward he doesn't reach in front of him: the arms go out to the sides, low.
+    let back_with = hands_ahead(-0.9, 1.0, 0.35)
+    let back_without = hands_ahead(-0.9, 0.0, 0.35)
+    assert(back_with < back_without, "falling backward, hands ahead by {back_with} with the reflex and {back_without} without")
+}
+
+@test
+fn a_ragdoll_has_a_fall_reflex_to_start_with_and_sources_can_be_added_and_weighed() {
+    let skeleton = rigged_figure() else return
+    let mut sim = Simulation::new()
+    let who = ecs::Entity { index: 0, generation: 0 }
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &ragdoll::Build::man(40.0), &ragdoll::Joints::figure())
+    let doll = sim.dolls.get(0) else @fail("no doll")
+    assert(doll.layers.weight_of(&string::from("fall")) == 1.0, "the reflex, all of it")
+    let mut pose = skeleton.bind_pose()
+    let first = pose.locals.get_mut(1) else @fail("no joint")
+    first.rotation = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), 0.5)
+    sim.add_layer(who, ragdoll::PoseSource::of(string::from("bent"), pose, 0.7), 0.25)
+    sim.set_layer_weight(who, string::from("fall"), 0.0)
+    let after = sim.dolls.get(0) else @fail("no doll")
+    assert(after.layers.count == 2, "two sources")
+    assert(after.layers.weight_of(&string::from("bent")) == 0.25, "its weight")
+    assert(after.layers.weight_of(&string::from("fall")) == 0.0, "and the reflex turned off")
+}
+
+/// The man's first animation clip, if his file is downloaded and has one.
+fn man_clip() -> anim::Clip? {
+    let path = "example/level/ManBaseRigged.glb"
+    if !io::File::exists(Share::share(&path)) { return none }
+    let doc = model::gltf::Gltf::load(path) else e => @fail("ManBaseRigged: {e}")
+    let rig = doc.rig(0) else e => @fail("rig: {e}")
+    let clips = doc.clips(&rig) else e => @fail("clips: {e}")
+    let first = clips.get(0) else return none
+    first.copy()
+}
+
+/// How far, in radians, the man's arms are from where his clip has them, `seconds` into it (the mean of the turns of the two shoulders' and the two elbows' joints from their parents', against the clip's), when he has been in zero gravity for that
+/// long with the clip's weight `weight` and its muscles at 0.9.
+fn arms_off_the_clip(weight: f32, seconds: f32) -> f32 {
+    let made = man_base() else return 0.0
+    let skeleton = made[0]
+    let points = made[1]
+    let clip = man_clip() else return 0.0
+    let mut sim = Simulation::new()
+    sim.gravity = false
+    let who = ecs::Entity { index: 0, generation: 0 }
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 3.0, 0.0)), &points, &ragdoll::Build::man(80.0), &ragdoll::Joints::base_mesh())
+    sim.add_animation(who, clip.copy(), 0.9)
+    sim.set_layer_weight(who, string::from("animation"), weight)
+    let doll = sim.dolls.get(0) else return 0.0
+    let id = doll.id
+    for _ in 0..(seconds * 60.0) as i32 { sim.advance(1.0 / 60.0) }
+    let mut places: List<Transform> = List::with_capacity(skeleton.count)
+    for _ in 0..skeleton.count { places.push(Transform::identity()) }
+    physics::World::read_pose(&sim.world, id, places.as_slice_mut())
+    // The clip, as far in as the ragdoll was stepped (a step at a time, the clock of the source, which runs from the start).
+    let mut asked = skeleton.bind_pose()
+    clip.sample(seconds, true, &mut asked)
+    let mut total: f32 = 0.0
+    let mut n: f32 = 0.0
+    for name in ["LeftArm", "RightArm", "LeftForeArm", "RightForeArm"] {
+        let at = bone_named(&skeleton, string::from(name)) else continue
+        let p = skeleton.parents.get(at) else continue
+        let a = places.get(*p as usize) else continue
+        let b = places.get(at) else continue
+        let want = asked.locals.get(at) else continue
+        let now = a.rotation.inverse * b.rotation
+        total += (now.dot(want.rotation)).abs().clamp(0.0, 1.0).acos() * 2.0
+        n += 1.0
+    }
+    total / n.max(1.0)
+}
+
+@test
+fn a_man_pulled_to_his_animation_ends_up_much_nearer_it_than_one_who_is_not() {
+    let without = arms_off_the_clip(0.0, 2.0)
+    let with = arms_off_the_clip(1.0, 2.0)
+    let half = arms_off_the_clip(0.5, 2.0)
+    assert(with < without * 0.85, "his arms are {with} rad off the clip with it and {without} without")
+    // Half of it is between: the blend is a blend.
+    assert(half < without && half > with - 0.02, "and {half} with half of it")
+}

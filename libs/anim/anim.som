@@ -138,6 +138,13 @@ pub struct Clip {
 }
 
 impl Clip {
+    /// Another the same as this: for what keeps its own, as a source of poses does.
+    pub fn copy(&self) -> Clip {
+        let mut locals: List<Transform> = List::with_capacity(self.locals.len)
+        for t in &self.locals { locals.push(t) }
+        Clip { name: Share::share(&self.name), fps: self.fps, frames: self.frames, joints: self.joints, locals }
+    }
+
     /// How long it is, in seconds: from the first frame to the last.
     pub prop duration: f32 = if self.fps > 0.0 && self.frames > 1 { (self.frames - 1) as f32 / self.fps } else { 0.0 };
 

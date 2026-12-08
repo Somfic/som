@@ -1,0 +1,187 @@
+// Poses a ragdoll's muscles pull its joints toward, from whatever can say one, blended: an animation clip, a posture, a reflex. Each is a `Source`, which says for every joint what rotation it wants, how much it is deciding that
+// joint (its blend), and how hard the muscles pull to it; `Layers` puts them over a base one by weights (one for the source, and one for each joint, a mask), and what comes out is what the ragdoll is driven to.
+
+/// What a source is told of the body it is asking things of, each step.
+pub struct View {
+    /// Each joint's body in the world now, a transform for each.
+    pub current: List<Transform>,
+    /// How fast the root is moving, in metres a second, and how far it is above the ground (none for nothing below it).
+    pub speed: f32,
+    pub height: f32?,
+    /// Which way down is, in the root's own frame (length 1), and which way the body faces in it.
+    pub down: Vec3,
+    pub forward: Vec3,
+    /// How long the step is, in seconds.
+    pub seconds: f32,
+}
+
+/// What one source asks for: a rotation for each joint (`pose`, local to the parent), how much of each it is deciding (`blend`, from 0 to 1), and how hard the muscles pull to it (`strength`, from 0 to 1, a share of what they can).
+pub struct Layer {
+    pub pose: anim::Pose,
+    pub blend: List<f32>,
+    pub strength: List<f32>,
+}
+
+impl Layer {
+    /// A layer that decides every joint but the root as `pose` has it, with muscles of `strength`.
+    pub fn of(pose: anim::Pose, strength: f32) -> Layer {
+        let mut blend: List<f32> = List::with_capacity(pose.locals.len)
+        let mut pull: List<f32> = List::with_capacity(pose.locals.len)
+        for i in 0..pose.locals.len {
+            blend.push(if i == 0 { 0.0 } else { 1.0 })
+            pull.push(strength)
+        }
+        Layer { pose, blend, strength: pull }
+    }
+}
+
+/// Something that says what pose a ragdoll's joints are pulled to.
+pub trait Source {
+    /// What it is called: how `Layers` finds it to say how much of it there is.
+    pub fn name(&self) -> string
+
+    /// What it asks for now, none if it has nothing to say. Called each step, in order, so what has a clock or a state moves it on by `view.seconds`.
+    pub fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer?
+}
+
+/// The sources of a ragdoll, with how much of each is used.
+pub struct Layers {
+    sources: List<any Source>,
+    names: List<string>,
+    weights: List<f32>,
+    masks: List<List<f32>>,
+}
+
+impl Layers {
+    pub fn new() -> Layers = Layers { sources: List::empty(), names: List::empty(), weights: List::empty(), masks: List::empty() };
+
+    /// Adds `source` over the ones before it, with `weight` (0 to 1) of it used and every joint of it.
+    pub fn add<S: Source>(&mut self, source: S, weight: f32) {
+        self.names.push(source.name())
+        self.sources.push(source)
+        self.weights.push(weight)
+        self.masks.push(List::empty())
+    }
+
+    /// How many sources there are.
+    pub prop count: usize = self.sources.len;
+
+    fn place_of(&self, name: &string) -> usize? {
+        for i in 0..self.names.len {
+            let n = self.names.get(i) else continue
+            if *n == *name { return i }
+        }
+        none
+    }
+
+    /// How much of the source called `name` is used, none if there is no such source.
+    pub fn weight_of(&self, name: &string) -> f32? {
+        let at = self.place_of(name) else return none
+        let w = self.weights.get(at) else return none
+        *w
+    }
+
+    /// Uses `weight` (0 to 1) of the source called `name`: 0 is none of it, and the ragdoll goes as it did without it.
+    pub fn set_weight(&mut self, name: &string, weight: f32) {
+        let at = self.place_of(name) else return
+        let w = self.weights.get_mut(at) else return
+        *w = weight.clamp(0.0, 1.0)
+    }
+
+    /// Takes the source called `name` for only the joints `mask` says (a share from 0 to 1 for each, in the skeleton's order): an animation of the arms alone, a posture of the legs. An empty mask is every joint.
+    pub fn set_mask(&mut self, name: &string, mask: List<f32>) {
+        let at = self.place_of(name) else return
+        let m = self.masks.get_mut(at) else return
+        *m = mask
+    }
+
+    /// `base` with each source's layer put over it in turn: a joint is turned from what it was toward what the source says by the source's weight, its mask for the joint and the layer's own blend of it, and its muscles are as strong
+    /// as the same share between theirs and the source's.
+    pub fn blend(&mut self, skeleton: &anim::Skeleton, view: &View, base: Layer) -> Layer {
+        let mut result = base
+        for s in 0..self.sources.len {
+            let weight = self.weights.get(s) else continue
+            let source = self.sources.get_mut(s) else continue
+            // A source is asked even at no weight, for what keeps a clock or a state to go on.
+            let layer = source.layer(skeleton, view) else continue
+            if *weight <= 0.0 { continue }
+            let mask = self.masks.get(s) else continue
+            for j in 0..result.pose.locals.len {
+                let own = layer.pose.locals.get(j) else continue
+                let blended = layer.blend.get(j) else continue
+                let said = layer.strength.get(j) else continue
+                let mut share = *weight * *blended
+                if mask.len > 0 {
+                    let m = mask.get(j) else continue
+                    share = share * *m
+                }
+                let share = share.clamp(0.0, 1.0)
+                if share <= 0.0 { continue }
+                let here = result.pose.locals.get_mut(j) else continue
+                here.rotation = here.rotation.nlerp(own.rotation, share)
+                let pull = result.strength.get_mut(j) else continue
+                *pull = *pull + (*said - *pull) * share
+            }
+        }
+        result
+    }
+}
+
+/// A fixed pose as a source: a posture (arms up, a crouch), or any pose, at a strength. It has no clock.
+pub struct PoseSource {
+    name: string,
+    pub pose: anim::Pose,
+    strength: f32,
+}
+
+impl PoseSource {
+    /// `pose` held at `strength`, called `name`.
+    pub fn of(name: string, pose: anim::Pose, strength: f32) -> PoseSource = PoseSource { name, pose, strength };
+
+    /// The pose of `posture` (`Posture::fit_by_directions`, so for any rig, whatever pose it was built in) of the skeleton whose joints are called what `joints` says.
+    pub fn of_posture(name: string, skeleton: &anim::Skeleton, joints: &Joints, axes: &BodyAxes, posture: &Posture, strength: f32) -> PoseSource {
+        let bind = skeleton.bind_pose().places(skeleton)
+        let mut limits: List<anim::Limits> = List::empty()
+        posture.fit_by_directions(skeleton, &bind, joints, axes, &Posture::tolerance().scaled(0.0), 0.9, &mut limits)
+        PoseSource { name, pose: skeleton.neutral_pose(&limits), strength }
+    }
+}
+
+impl Source for PoseSource {
+    fn name(&self) -> string = Share::share(&self.name);
+
+    fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer? {
+        let mut locals: List<Transform> = List::with_capacity(self.pose.locals.len)
+        for l in &self.pose.locals { locals.push(l) }
+        Layer::of(anim::Pose { locals }, self.strength)
+    }
+}
+
+/// An animation clip as a source: played at `speed` times its own, looped or not, and what it asks of each joint is where the clip has it. Its first joint (the root, which a clip moves through the world) is left to the physics.
+pub struct ClipSource {
+    name: string,
+    clip: anim::Clip,
+    time: f32,
+    speed: f32,
+    looped: bool,
+    strength: f32,
+}
+
+impl ClipSource {
+    /// `clip` played from its start, called `name`, at `strength`.
+    pub fn of(name: string, clip: anim::Clip, speed: f32, looped: bool, strength: f32) -> ClipSource = ClipSource { name, clip, time: 0.0, speed, looped, strength };
+
+    /// Where in the clip it is, in seconds.
+    pub fn at(&self) -> f32 = self.time;
+}
+
+impl Source for ClipSource {
+    fn name(&self) -> string = Share::share(&self.name);
+
+    fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer? {
+        self.time += view.seconds * self.speed
+        let mut pose = skeleton.bind_pose()
+        self.clip.sample(self.time, self.looped, &mut pose)
+        Layer::of(pose, self.strength)
+    }
+}

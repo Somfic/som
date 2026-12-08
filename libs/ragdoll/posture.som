@@ -62,6 +62,18 @@ impl Posture {
         shoulder_flexion: 36.0, shoulder_abduction: 50.0, shoulder_rotation: 86.6, elbow_flexion: 90.0,
     };
 
+    /// A person falling forward braces: the arms out in front and down to meet the ground, the elbows a little bent to give, the chin tucked, the hips and knees a little bent. Not from a report: the usual teaching of how to fall.
+    pub fn brace_forward() -> Posture = Posture {
+        hip_flexion: 25.0, hip_abduction: 12.0, knee_flexion: 35.0, ankle_plantar: 10.0, waist_flexion: 10.0, neck_flexion: 35.0,
+        shoulder_flexion: 85.0, shoulder_abduction: 18.0, shoulder_rotation: 0.0, elbow_flexion: 25.0,
+    };
+
+    /// A person falling backward tucks the chin so the head doesn't hit, and puts the arms out low to the sides to slap the ground, the hips and knees bent: the usual teaching of how to fall.
+    pub fn brace_back() -> Posture = Posture {
+        hip_flexion: 40.0, hip_abduction: 15.0, knee_flexion: 55.0, ankle_plantar: 10.0, waist_flexion: 20.0, neck_flexion: 45.0,
+        shoulder_flexion: 10.0, shoulder_abduction: 40.0, shoulder_rotation: 0.0, elbow_flexion: 8.0,
+    };
+
     /// The six STS-57 crew members', each joint the mean of the two sides where the report has both.
     pub fn crew() -> List<Posture> {
         let mut all: List<Posture> = List::with_capacity(6)
