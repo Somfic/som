@@ -86,6 +86,7 @@ pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
     }
     let mut c = Emitter {
         mir,
+        function_names: names.funcs.values().cloned().collect(),
         names,
         weak: weak_symbols(mir),
         out: String::new(),
@@ -126,6 +127,8 @@ pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
 struct Emitter<'a> {
     mir: &'a Mir,
     names: Names,
+    /// Every function's C name, which a local's name mustn't be: made once, not for each function.
+    function_names: HashSet<String>,
     out: String,
     /// Definitions the code needs besides the program's, by name: shift helpers and the
     /// blocks of `string` literals.

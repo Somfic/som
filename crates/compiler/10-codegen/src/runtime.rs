@@ -47,17 +47,19 @@ impl Emitter<'_> {
         // FNV-1a: a name from the bytes, so the same literal shares one block.
         let hash = (text.iter()).fold(FNV_OFFSET, |h, &b| (h ^ b as u64).wrapping_mul(FNV_PRIME));
         let name = format!("som_text_{hash:016x}");
-        let block = format!(
-            "static struct {{ uintptr_t count; uintptr_t len; uintptr_t capacity; uint8_t bytes[{}]; }} {name} = {{{STATIC_COUNT}, {}, {}, {}}};\n",
-            text.len() + 1,
-            text.len(),
-            text.len(),
-            c_string(text)
-        );
+        // Escaped only the first time: a shader's source is hundreds of kilobytes.
         self.helpers
             .borrow_mut()
             .entry(name.clone())
-            .or_insert(block);
+            .or_insert_with(|| {
+                format!(
+                    "static struct {{ uintptr_t count; uintptr_t len; uintptr_t capacity; uint8_t bytes[{}]; }} {name} = {{{STATIC_COUNT}, {}, {}, {}}};\n",
+                    text.len() + 1,
+                    text.len(),
+                    text.len(),
+                    c_string(text)
+                )
+            });
         name
     }
 

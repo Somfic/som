@@ -14,10 +14,9 @@ type Returned = Option<(usize, String)>;
 
 impl<'a> Emitter<'a> {
     pub(crate) fn function(&mut self, id: FuncId, func: &Function, body: &'a Body) {
-        let functions: HashSet<String> = self.names.funcs.values().cloned().collect();
         let mut f = FnState {
             body,
-            locals: local_names(self.mir, body, &functions),
+            locals: local_names(self.mir, body, &self.function_names),
             usage: Usage::of(self.mir, body),
             pending: RefCell::new(HashMap::new()),
             folded: RefCell::default(),
