@@ -170,8 +170,8 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
         ends.push(end)
         total += length
     }
-    // How big each bone's capsule is, to share the weight out by.
-    let mut volumes: List<f32> = List::with_capacity(count)
+    // The capsule of each bone: fitted to the points it holds, or the shape a bone usually has, or for a helper a speck.
+    let mut fits: List<Fit> = List::with_capacity(count)
     for i in 0..count {
         let place = bind.get(i) else break
         let length = lengths.get(i) else break
@@ -179,9 +179,45 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
         let across = *end - place.position
         let direction = if across.length > 0.00001 { across.normalized } else { vec3(0.0, 1.0, 0.0) }
         let fit = if is_helper(skeleton, points, i) { speck(*length) } else { capsule_over(points.get(i), place.position, direction, *length) }
-        let v = capsule_volume(fit.radius, fit.half)
-        volumes.push(v)
+        fits.push(fit)
     }
+    // A bone that holds no vertex of its own but has others hanging from it (a waist the chest is skinned past) is as thick as the bones round it, not the thin shape a bone usually has: a few kilograms in a capsule
+    // a couple of centimetres across turn about nothing, and a solver can't hold a joint's limit on that.
+    if points.len > 0 {
+        let mut radii: List<f32> = List::with_capacity(count)
+        for f in &fits { radii.push(f.radius) }
+        for i in 0..count {
+            let held = points.get(i) else continue
+            if held.len >= FEWEST || is_helper(skeleton, points, i) { continue }
+            let mut sum: f32 = 0.0
+            let mut n: f32 = 0.0
+            let parent = skeleton.parents.get(i) else continue
+            if *parent >= 0 && !is_helper(skeleton, points, *parent as usize) {
+                let r = radii.get(*parent as usize) else continue
+                sum += *r
+                n += 1.0
+            }
+            for j in (i + 1)..count {
+                let above = skeleton.parents.get(j) else break
+                if *above == i as i32 && !is_helper(skeleton, points, j) {
+                    let r = radii.get(j) else break
+                    sum += *r
+                    n += 1.0
+                    break
+                }
+            }
+            if n > 0.0 {
+                let length = lengths.get(i) else continue
+                let f = fits.get_mut(i) else continue
+                f.radius = sum / n
+                f.half = (*length * 0.5 - f.radius).max(0.005)
+                f.middle = *length * 0.5
+            }
+        }
+    }
+    // How big each bone's capsule is, to share the weight out by.
+    let mut volumes: List<f32> = List::with_capacity(count)
+    for f in &fits { volumes.push(capsule_volume(f.radius, f.half)) }
     // How heavy each bone is: what the segment of the body it is part of weighs, by the build, shared among the bones of the segment by how big they are.
     let mut kinds: List<Segment> = List::with_capacity(count)
     let mut anchors: List<usize> = List::with_capacity(count)
@@ -241,8 +277,8 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
         let direction = if across.length > 0.00001 { across.normalized } else { vec3(0.0, 1.0, 0.0) }
         let mass = masses.get(i) else break
         let local = place.rotation.inverse.rotate(direction)
-        // Where it is, along the bone and round it: fitted to the points it holds, or the shape a bone usually has.
-        let fit = if is_helper(skeleton, points, i) { speck(*length) } else { capsule_over(points.get(i), place.position, direction, *length) }
+        // Where it is, along the bone and round it.
+        let fit = fits.get(i) else break
         let radius = fit.radius
         let half = fit.half
         let offset = Transform::new(local * fit.middle, ik::turn_between(vec3(0.0, 1.0, 0.0), local))
@@ -289,6 +325,12 @@ fn is_helper(skeleton: &anim::Skeleton, points: &List<List<Vec3>>, i: usize) -> 
 /// The capsule of a helper bone: a speck at its middle.
 fn speck(length: f32) -> Fit = Fit { radius: 0.01, half: 0.005, middle: length * 0.5 };
 
+/// The share of a bone's points, nearest its line first, that the capsule's radius is how far out they go: 0.7 is a cylinder's surface with the cloth that hangs off it left out.
+@const ROUND_SHARE: f32 = 0.7
+
+/// The share of its points at each end of a bone that its length leaves out.
+@const TRIM: f32 = 0.02
+
 /// A capsule fitted to some points: how wide, how long its straight part is, and where its middle is along the bone from the joint.
 struct Fit {
     radius: f32,
@@ -305,21 +347,28 @@ fn capsule_over(held: &List<Vec3>?, joint: Vec3, axis: Vec3, length: f32) -> Fit
     let usual = Fit { radius: (length * 0.2).clamp(0.02, 0.06), half: (length * 0.5 - (length * 0.2).clamp(0.02, 0.06)).max(0.005), middle: length * 0.5 }
     let points = held else return usual
     if points.len < FEWEST { return usual }
-    let mut low: f32 = 1000000.0
-    let mut high: f32 = -1000000.0
-    let mut widest: f32 = 0.0
+    // How far each point is along the bone and from it. The furthest are not the body: a hem, a blend of two bones' vertices, a bit of cloth. So the length is where most of them are, and the radius is how far a share of them are from the line.
+    let mut alongs: List<f32> = List::with_capacity(points.len)
+    let mut distances: List<f32> = List::with_capacity(points.len)
     for p in points {
         let from = p - joint
         let along = from.dot(axis)
-        low = low.min(along)
-        high = high.max(along)
-        widest = widest.max((from - axis * along).length)
+        alongs.push(along)
+        distances.push((from - axis * along).length)
     }
-    let span = high - low
-    if span < 0.005 && widest < 0.005 { return usual }
-    // Round it by most of the furthest, but no more than the capsule can be and still be as long as the points: a flat thing is a ball as big as it is long.
-    let radius = (widest * 0.9).max(0.01).min((span * 0.5).max(0.02))
-    Fit { radius, half: (span * 0.5 - radius).max(0.005), middle: (low + high) * 0.5 }
+    alongs.sort()
+    distances.sort()
+    let n = points.len
+    let trim = (n as f32 * TRIM) as usize
+    let low = alongs.get(trim) else return usual
+    let high = alongs.get(n - 1 - trim) else return usual
+    let nearly = ((n - 1) as f32 * ROUND_SHARE) as usize
+    let widest = distances.get(nearly) else return usual
+    let span = *high - *low
+    if span < 0.005 && *widest < 0.005 { return usual }
+    // Round it by that, but no more than the capsule can be and still be as long as the points: a flat thing is a ball as big as it is long.
+    let radius = widest.max(0.01).min((span * 0.5).max(0.02))
+    Fit { radius, half: (span * 0.5 - radius).max(0.005), middle: (*low + *high) * 0.5 }
 }
 
 /// How much room a capsule takes: its straight part (`2 * half` long) of `radius` across and a ball of the same on each end.

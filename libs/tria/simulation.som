@@ -29,6 +29,15 @@ pub struct Doll {
     pub points: List<List<Vec3>>,
     /// What the skeleton calls the joints that matter to a body (`Joints`).
     pub joints: ragdoll::Joints,
+    /// The shape of each bone's body, for drawing it.
+    pub colliders: List<Collider>,
+}
+
+/// A bone's body as a capsule: how round and how long its straight part is (`half` either side of its middle), and where the middle is from the bone's origin.
+pub struct Collider {
+    pub radius: f32,
+    pub half: f32,
+    pub offset: Transform,
 }
 
 /// A bone of a ragdoll held by the mouse: which, how far along the ray it was taken, and where it is carried to.
@@ -86,11 +95,15 @@ pub struct Ragdoll {
     pub bones: usize,
     pub held: string,
     pub root: Vec3,
+    /// Whether the bodies the physics has for its bones are drawn over the picture, as translucent capsules, seen through the body: what it collides with.
+    pub show_colliders: bool,
+    /// Whether the bones are drawn over the picture: a line from each joint to its parent's, a ball at each joint, the bone that is held in red.
+    pub show_bones: bool,
 }
 
 impl Ragdoll {
     /// A man of a child's size, as the figure is.
-    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0) };
+    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0), show_colliders: false, show_bones: false };
 
     pub fn build(&self) -> ragdoll::Build = ragdoll::Build { kilos: self.kilos, woman: self.woman };
 }
@@ -152,7 +165,7 @@ impl Simulation {
         tension.set_capacities(ragdoll::capacities(&desc, skeleton, &bind, joints, build.kilos))
         let mut masses: List<f32> = List::with_capacity(desc.bones.len)
         for b in &desc.bones { masses.push(b.mass) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: ragdoll::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), joints: joints.copy() })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: ragdoll::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), joints: joints.copy(), colliders: colliders_of(&desc) })
         true
     }
 
@@ -197,6 +210,7 @@ impl Simulation {
                 let mut masses: List<f32> = List::with_capacity(desc.bones.len)
                 for b in &desc.bones { masses.push(b.mass) }
                 d.masses = masses
+                d.colliders = colliders_of(&desc)
                 d.tension.set_capacities(ragdoll::capacities(&desc, &skeleton, &bind, &d.joints, build.kilos))
                 d.build = ragdoll::Build { kilos: build.kilos, woman: build.woman }
             }
@@ -278,6 +292,38 @@ impl Simulation {
         physics::World::carry(&mut self.world, held.body, velocity)
     }
 
+    /// Draws `entity`'s ragdoll into `gizmos`: its colliders, as translucent capsules (the bone that is held in red), and its bones, a line from each joint to its parent's and a ball at each joint. Each only if asked for.
+    pub fn draw(&self, entity: ecs::Entity, colliders: bool, bones: bool, gizmos: &mut realtime::Gizmos) {
+        for n in 0..self.dolls.len {
+            let d = self.dolls.get(n) else continue
+            if d.entity != entity { continue }
+            let count = d.colliders.len
+            let mut read: List<Transform> = List::with_capacity(count)
+            for _ in 0..count { read.push(Transform::identity()) }
+            physics::World::read_pose(&self.world, d.id, read.as_slice_mut())
+            let held = held_bone(&self.held, n)
+            for i in 0..count {
+                let here = read.get(i) else break
+                let hit = held == i
+                if colliders {
+                    let c = d.colliders.get(i) else break
+                    let middle = here.position + here.rotation.rotate(c.offset.position)
+                    let along = here.rotation.rotate(c.offset.rotation.rotate(vec3(0.0, 1.0, 0.0)))
+                    let colour = if hit { vec4(1.0, 0.35, 0.2, 0.45) } else { vec4(0.2, 0.85, 1.0, 0.3) }
+                    gizmos.capsule(middle - along * c.half, middle + along * c.half, c.radius, colour, true)
+                }
+                if bones {
+                    let parent = d.tension.skeleton.parents.get(i) else break
+                    if *parent >= 0 {
+                        let above = read.get(*parent as usize) else break
+                        gizmos.line(above.position, here.position, vec4(1.0, 0.85, 0.2, 1.0), true)
+                    }
+                    gizmos.sphere(here.position, if *parent >= 0 { 0.018 } else { 0.03 }, if hit { vec4(1.0, 0.35, 0.2, 1.0) } else { vec4(1.0, 1.0, 1.0, 1.0) }, true)
+                }
+            }
+        }
+    }
+
     /// What each doll's bodies make of its skeleton's pose now: each joint's rotation from its parent's, as the bodies have them, its place from its parent as it was built, and the root where its body is.
     pub fn poses(&self) -> List<Shown> {
         let mut out: List<Shown> = List::empty()
@@ -346,7 +392,22 @@ impl ecs::Inspect for Ragdoll {
         v.label("bones", "{self.bones}", &info)
         v.vec3("root", &mut self.root, &ecs::Look::of(none, none, none, none, none, none, none, ecs::Readonly::of()).named(none, ecs::Group::of("Body")))
         v.label("held", if self.held.len > 0 { Share::share(&self.held) } else { string::from("nothing") }, &info)
+        let debug = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("drawn over the picture, seen through the body"), none).named(none, ecs::Group::of("Debug"))
+        v.boolean("show colliders", &mut self.show_colliders, &debug)
+        v.boolean("show bones", &mut self.show_bones, &debug)
     }
+}
+
+/// What each bone of `desc` is as a capsule.
+fn colliders_of(desc: &physics::RagdollDesc) -> List<Collider> {
+    let mut out: List<Collider> = List::with_capacity(desc.bones.len)
+    for b in &desc.bones {
+        match b.shape {
+            physics::Shape::Capsule { radius, half_height } => out.push(Collider { radius, half: half_height, offset: b.offset }),
+            _ => out.push(Collider { radius: 0.01, half: 0.0, offset: b.offset }),
+        }
+    }
+    out
 }
 
 /// What `points` holds, as a list of its own.

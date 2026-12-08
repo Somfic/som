@@ -250,6 +250,20 @@ fn main() {
             actor.character.extent_low = shown.centre - vec3(1.5, 1.5, 1.5)
             actor.character.extent_high = shown.centre + vec3(1.5, 1.5, 1.5)
         }
+        // What a ragdoll's component asks to be looked at, drawn over the picture: its colliders and its bones.
+        frame.inspect.gizmos.clear()
+        for e in world.with<Ragdoll>() {
+            let mut colliders = false
+            let mut bones = false
+            {
+                let r = world.get<Ragdoll>(e) else continue
+                colliders = r.show_colliders
+                bones = r.show_bones
+            }
+            if !colliders && !bones { continue }
+            let simulation = world.get<Simulation>(physics) else return
+            simulation.draw(e, colliders, bones, &mut frame.inspect.gizmos)
+        }
         // The figures: each a frame on in its walk, where its entity is, and drawn by the matrices of its joints.
         frame.clear_characters()
         for e in world.with<Actor>() {

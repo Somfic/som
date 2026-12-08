@@ -492,7 +492,7 @@ fn a_bone_that_holds_points_has_a_capsule_as_wide_and_long_as_they_are() {
     let thigh = desc.bones.get(1) else @fail("no thigh")
     match thigh.shape {
         physics::Shape::Capsule { radius, half_height } => {
-            assert(radius > 0.085 && radius < 0.1, "as wide as the points: {radius}")
+            assert(radius > 0.095 && radius < 0.105, "as wide as the points: {radius}")
             // 0.5 long in all, a ball of the radius on each end: the straight part is what is left.
             assert(near(half_height * 2.0 + radius * 2.0, 0.5), "as long as they are: {half_height}")
         },
