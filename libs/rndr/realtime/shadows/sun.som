@@ -19,12 +19,13 @@ mod struct SkinnedShadow {
     pub view: Mat4,
     pub instance: Mat4,
     pub palette: gpu::Buffer<Mat4>,
+    pub dual: u32,
 }
 
 /// A corner of a skinned mesh from the sun, once the joints that hold it have moved it.
 @vertex
 mod fn from_the_sun_skinned(c: scene::SkinnedCorner, s: &SkinnedShadow) -> gpu::Vertex<f32> {
-    let m = gbuffer::skinning(&s.palette, s.instance, c.joints, c.weights)
+    let m = gbuffer::skinning(&s.palette, s.instance, s.dual, c.joints, c.weights)
     gpu::Vertex { position: s.view * (m * vec4(c.position.x, c.position.y, c.position.z, 1.0)), passed: 0.0 }
 }
 
@@ -35,7 +36,7 @@ mod fn draw_characters_from(material: &mut wgpu::Material<scene::SkinnedCorner, 
         let instance = character.matrix()
         for i in 0..character.meshes.len {
             let mesh = character.meshes.get(i) else continue
-            material.draw_depth(gpu, map, layer, mesh, SkinnedShadow { view, instance, palette: gpu::Buffer { id: character.palette.id, len: character.palette.len } })
+            material.draw_depth(gpu, map, layer, mesh, SkinnedShadow { view, instance, palette: gpu::Buffer { id: character.palette.id, len: character.palette.len }, dual: if character.dual { 1 } else { 0 } })
         }
     }
 }

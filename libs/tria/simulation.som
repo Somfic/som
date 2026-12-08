@@ -118,11 +118,13 @@ pub struct Ragdoll {
     pub reflexes: bool,
     /// How much of its animation its joints are pulled to, from 0, none, to 1 (the "animation" source, if it has one): blended with the ragdoll, by how hard they pull.
     pub animation: f32,
+    /// Whether the skin is blended between the joints as dual quaternions, which keeps a twisted arm round, or by adding their matrices, which folds it in (`Character::dual`).
+    pub dual_skinning: bool,
 }
 
 impl Ragdoll {
     /// A man of a child's size, as the figure is.
-    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0), show_colliders: false, show_bones: false, reflexes: true, animation: 0.0 };
+    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0), show_colliders: false, show_bones: false, reflexes: true, animation: 0.0, dual_skinning: true };
 
     pub fn build(&self) -> ragdoll::Build = ragdoll::Build { kilos: self.kilos, woman: self.woman };
 }
@@ -466,6 +468,8 @@ impl ecs::Inspect for Ragdoll {
         v.boolean("reflexes", &mut self.reflexes, &poses)
         let blend = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of the animation the joints are pulled to: 0 is the ragdoll alone"), none).named(none, ecs::Group::of("Poses"))
         v.float("animation", &mut self.animation, &blend)
+        let skin = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("dual quaternion skinning keeps a twisted arm round; off adds the joints' matrices, which folds it in"), none).named(none, ecs::Group::of("Skin"))
+        v.boolean("dual quaternion skinning", &mut self.dual_skinning, &skin)
     }
 }
 

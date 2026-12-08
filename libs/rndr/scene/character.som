@@ -25,6 +25,8 @@ pub @const PALETTE_POSES: usize = 2
 /// A skinned character, loaded: its meshes and what they're drawn with, its skeleton and clips, and its palette on the GPU, which `advance` writes.
 pub struct Character {
     pub rig: gltf::Rig,
+    /// Whether the joints that hold a vertex are blended as dual quaternions, which keeps a twisted limb round (a forearm, a shoulder), and not by adding their matrices, which folds the skin in on a half turn.
+    pub dual: bool,
     pub clips: List<anim::Clip>,
     pub meshes: List<wgpu::Mesh<SkinnedCorner>>,
     pub skins: List<Skin>,
@@ -148,7 +150,7 @@ impl Character {
         let mut both: List<Mat4> = List::with_capacity(first.len * PALETTE_POSES)
         for _ in 0..PALETTE_POSES { for m in &first { both.push(m) } }
         let palette = gpu.upload(both.as_slice())
-        Character { rig, clips, meshes, skins, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high, last_place: Transform::identity(), before_place: Transform::identity(), advanced: 0 }
+        Character { rig, dual: true, clips, meshes, skins, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high, last_place: Transform::identity(), before_place: Transform::identity(), advanced: 0 }
     }
 
     /// The clip called `name` is the one that plays, from its start; false if there's none.

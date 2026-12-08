@@ -208,6 +208,7 @@ fn main() {
             let mut build = ragdoll::Build::man(40.0)
             let mut reflexes = true
             let mut animation: f32 = 0.0
+            let mut dual = true
             {
                 let r = world.get<Ragdoll>(e) else continue
                 tension = r.tension
@@ -215,6 +216,11 @@ fn main() {
                 build = r.build()
                 reflexes = r.reflexes
                 animation = r.animation
+                dual = r.dual_skinning
+            }
+            {
+                let actor = world.get_mut<Actor>(e) else continue
+                actor.character.dual = dual
             }
             let simulation = world.get_mut<Simulation>(physics) else return
             simulation.settle(e, tension, tolerance, &build)
