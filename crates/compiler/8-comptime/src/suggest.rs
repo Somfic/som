@@ -32,8 +32,17 @@ pub fn could_be_const(mir: &Mir) -> Vec<CouldBeConst> {
         pure: HashMap::new(),
         works: HashMap::new(),
     };
+    // The `@test`s, which `som test`'s runner calls: what one calls is what it tests, run as
+    // the program runs it, so working it out while compiling would leave that untested.
+    let tests: Vec<FuncId> = (mir.tests)
+        .and_then(|runner| mir.funcs[runner].body.as_ref())
+        .map(callees)
+        .unwrap_or_default();
     let mut found: Vec<CouldBeConst> = Vec::new();
     for (id, function) in mir.funcs.iter_with_ids() {
+        if tests.contains(&id) {
+            continue;
+        }
         let Some(body) = &function.body else {
             continue;
         };
@@ -269,10 +278,8 @@ impl Facts<'_> {
         if let Some(&known) = self.pure.get(&func) {
             return known;
         }
-        // A plain `+` checked for going past an end of its type is as pure as it was before
-        // the check. `som::fail` itself isn't: what can fail (an `assert`, a test's) is left
-        // as it was, as before overflow was checked, or every test's calls would be said.
-        if Some(func) == self.mir.overflowed {
+        // Failing while compiling is an error, not something done outside the program.
+        if Some(func) == self.mir.fail || Some(func) == self.mir.overflowed {
             return true;
         }
         let function = &self.mir.funcs[func];

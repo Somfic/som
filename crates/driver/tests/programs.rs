@@ -228,6 +228,32 @@ fn calls_that_change_little_or_arent_known_are_not_hinted() {
     assert_eq!(hints, []);
 }
 
+
+#[test]
+fn a_call_in_a_test_is_not_hinted() {
+    // A test checks what it calls as the program runs it: worked out while compiling, it would
+    // check the interpreter instead.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.som");
+    std::fs::write(
+        &file,
+        format!(
+            "{COUNT_PRIMES}@test\nfn fifteen_below_fifty() {{\n    assert(count_primes(50) == 15, \"15\");\n}}\n\
+             fn main() -> i32 = count_primes(100);\n"
+        ),
+    )
+    .unwrap();
+    let options = Options { test: true, ..Options::default() };
+    let analysis = analyze(&program_root(&file), &options);
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    let hinted: Vec<String> = (analysis.warnings.iter())
+        .filter_map(|w| match w {
+            som_driver::Warning::CouldBeConst(c) => Some(c.call.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(!hinted.contains(&"count_primes(50)".to_string()), "{hinted:?}");
+}
 #[test]
 fn a_distinct_value_unwrapped_in_an_index_sum_is_needless() {
     let casts = needless_casts(
