@@ -68,6 +68,19 @@ mod fn bounds_through(low: Vec3, high: Vec3, origin: Transform, place: Transform
 /// A byte of `v`, from 0 to 1.
 fn byte_of(v: f32) -> u32 = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
 
+/// A vertex's four weights as a byte each in a word, which add up to exactly 255. Rounded one by one they can add up to 253 or 257, and a vertex is the sum of what its joints' matrices make of it, each carrying
+/// where the model is in the world: the vertex is out by what is missing of the whole times how far from the origin it is, which is half a metre at sixty. The largest takes up what rounding left over.
+mod fn packed_weights(w: Vec4) -> u32 {
+    let total = (w.x + w.y + w.z + w.w).max(0.00001)
+    let mut a = byte_of(w.x / total) as i32
+    let mut b = byte_of(w.y / total) as i32
+    let mut c = byte_of(w.z / total) as i32
+    let mut d = byte_of(w.w / total) as i32
+    let over = 255 - (a + b + c + d)
+    if a >= b && a >= c && a >= d { a += over } else if b >= c && b >= d { b += over } else if c >= d { c += over } else { d += over }
+    (a as u32) | ((b as u32) << 8) | ((c as u32) << 16) | ((d as u32) << 24)
+}
+
 impl Character {
     /// The first skinned model of the file at `path`: its mesh (every primitive of the nodes that name the first skin), the skeleton and clips of the skin, and the pictures of the
     /// materials. Fails if there's no skin, a primitive has no joints and weights, or the skeleton is more than `MOST_JOINTS` joints.
@@ -110,10 +123,7 @@ impl Character {
                     held.push(m[0] | (m[1] << 8) | (m[2] << 16) | (m[3] << 24))
                 }
                 let mut shares: List<u32> = List::with_capacity(weights.len)
-                for w in &weights {
-                    let total = (w.x + w.y + w.z + w.w).max(0.00001)
-                    shares.push(byte_of(w.x / total) | (byte_of(w.y / total) << 8) | (byte_of(w.z / total) << 16) | (byte_of(w.w / total) << 24))
-                }
+                for w in &weights { shares.push(packed_weights(w)) }
                 let mut flipped: List<Vec2> = List::with_capacity(uvs.len)
                 for uv in &uvs { flipped.push(vec2(uv.x, 1.0 - uv.y)) }
                 let mut flipped_two: List<Vec2> = List::with_capacity(uvs_two.len)

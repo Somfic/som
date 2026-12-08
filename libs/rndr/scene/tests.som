@@ -368,3 +368,21 @@ fn a_characters_box_goes_through_its_skeletons_origin_first() {
     let (low, high) = bounds_through(vec3(0.0, 0.0, 0.0), vec3(0.2, 2.0, 0.2), origin, Transform::identity())
     assert(high.z - low.z > 2.0 && high.y - low.y < 5.0, "z {low.z} .. {high.z}, y {low.y} .. {high.y}")
 }
+
+/// What the four bytes of a packed word add up to.
+fn byte_sum(word: u32) -> u32 = (word & 255) + ((word >> 8) & 255) + ((word >> 16) & 255) + ((word >> 24) & 255);
+
+@test
+fn a_vertexs_weights_are_packed_to_bytes_that_add_up_to_exactly_255_whatever_they_round_to() {
+    // Each of these rounds, one by one, to a total of 253 or 257: 0.3 is 76.5, three of them and 0.1 is 25.5.
+    let cases = [vec4(0.3, 0.3, 0.3, 0.1), vec4(0.1, 0.1, 0.4, 0.4), vec4(0.26, 0.26, 0.26, 0.22), vec4(1.0, 0.0, 0.0, 0.0), vec4(0.333, 0.333, 0.334, 0.0), vec4(0.0, 0.0, 0.0, 0.0)]
+    for w in cases {
+        let word = packed_weights(w)
+        assert(byte_sum(word) == 255, "{w.x} {w.y} {w.z} {w.w} pack to {byte_sum(word)}")
+    }
+    // Weights that don't add up to 1 are taken as shares of what they do add up to.
+    assert(byte_sum(packed_weights(vec4(0.6, 0.6, 0.0, 0.0))) == 255, "shares of 1.2")
+    // The largest is still the largest, near what it was.
+    let word = packed_weights(vec4(0.7, 0.2, 0.05, 0.05))
+    assert((word & 255) >= 177 && (word & 255) <= 180, "0.7 is about 178 of 255: {word & 255}")
+}
