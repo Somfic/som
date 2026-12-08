@@ -99,7 +99,7 @@ impl Segment {
 
 /// Which part of the body bone `i` is, and a number for that part that its other bones (a foot and its toes share a weight) have too: the joint of the hip, the knee, the ankle, the shoulder, the elbow or the neck that it is or hangs from, going by `joints`' names,
 /// else the trunk. What hangs from an elbow is a hand. The number is twice the bone the part starts at, and one more for a hand; the trunk's is twice the number of bones.
-fn segment_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> (Segment, usize) {
+mod fn segment_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> (Segment, usize) {
     let mut at = i as i32
     let mut steps = 0
     while at >= 0 && steps < skeleton.count {
@@ -194,12 +194,18 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &J
         let kind = kinds.get(i) else break
         let share = volumes.get(i) else break
         let mut together: f32 = 0.0
+        let mut bones_in_part: f32 = 0.0
         for j in 0..count {
             let other = anchors.get(j) else break
             let size = volumes.get(j) else break
-            if *other == *anchor { together += *size }
+            if *other == *anchor {
+                together += *size
+                bones_in_part += 1.0
+            }
         }
-        masses.push(build.kilos * kind.fraction(build.woman) / present.max(0.000001) * *share / together.max(0.000001))
+        // A part's weight goes to its bones half by how big each is and half the same to each: a thin neck is not a bone with no weight to hold a head by.
+        let own = 0.5 * *share / together.max(0.000001) + 0.5 / bones_in_part.max(1.0)
+        masses.push(build.kilos * kind.fraction(build.woman) / present.max(0.000001) * own)
     }
     let mut bones: List<physics::BoneDesc> = List::with_capacity(count)
     for i in 0..count {

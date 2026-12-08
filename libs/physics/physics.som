@@ -147,6 +147,16 @@ pub struct BoneDesc {
     pub joint: Joint,
 }
 
+/// What pulls a bone's joint to the pose it is driven to, as a muscle does: a spring of `stiffness` newton metres for each radian it is off, damped by `damping`, that cannot
+/// turn the joint with more than `limit` newton metres however far it is off. A `stiffness` of 0 is no muscle at all (limp).
+pub struct Muscle {
+    pub stiffness: f32,
+    pub damping: f32,
+    pub limit: f32,
+}
+
+impl Copy for Muscle {}
+
 /// A ragdoll: the bodies of a skeleton's bones, parents before their children.
 pub struct RagdollDesc {
     pub bones: List<BoneDesc>,
@@ -181,8 +191,15 @@ pub trait World {
     @require pose.len == strength.len, "a strength for each bone's transform"
     pub fn drive(&mut self, id: RagdollId, pose: &[Transform], strength: &[f32]);
 
+    /// What pulls each bone's joint to the pose it was last driven to, in place of its `strength`'s spring (a bone that had none, `strength` 0, stays limp whatever its muscle is): in newton metres,
+    /// as the strength of a person's is, not a share of what a backend's joints go to. Call it after `drive`, which sets the pose.
+    pub fn set_muscles(&mut self, id: RagdollId, muscles: &[Muscle]);
+
     /// Pushes `body` by `impulse` (kilograms times metres a second: a body of 5 kg pushed by 5 goes 1 metre a second the faster) at `at`, a point in the world, which turns it if it isn't at its middle.
     pub fn push(&mut self, body: BodyId, impulse: Vec3, at: Vec3);
+
+    /// Gives `body` the velocity `velocity` (metres a second) and no turn, and wakes it if it was asleep: what a body that is carried is moved by, each step, to where it is carried to; it is still a body of the world and is stopped by what it meets.
+    pub fn carry(&mut self, body: BodyId, velocity: Vec3);
 
     /// The body of bone `bone` of ragdoll `id`: what a hit on it (`RayHit::body`) is, to push it by.
     pub fn ragdoll_body(&self, id: RagdollId, bone: usize) -> BodyId;

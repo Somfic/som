@@ -46,6 +46,12 @@ void JoltExt_RagdollSettings_SetPartToParentHinge(JPH_RagdollSettings* settings,
  * swing and twist joint's motor. */
 void JoltExt_Ragdoll_SetStrength(JPH_Ragdoll* ragdoll, const float* strength, int count, float maxFrequency, float damping);
 
+/* How hard each bone's joint pulls, as a muscle does, instead of by `JoltExt_Ragdoll_SetStrength`'s frequency: for
+ * bone `b`, a spring of `stiffness[b]` newton metres a radian and `damping[b]` newton metres a second a radian
+ * that can't turn it with more than `limit[b]` newton metres. A stiffness of 0 turns its motor off. Call it
+ * after `JoltExt_Ragdoll_SetStrength`, which it replaces the spring of. */
+void JoltExt_Ragdoll_SetMuscles(JPH_Ragdoll* ragdoll, const float* stiffness, const float* damping, const float* limit, int count);
+
 /* What Jolt needs set up once for the process before the first physics system, and taken down with the last:
  * joltc's `JPH_RegisterDefaultAllocator`, `JPH_CreateFactory` and `JPH_RegisterTypes`, counted, so that worlds
  * made and dropped one after another (a test's) don't make the factory twice. */

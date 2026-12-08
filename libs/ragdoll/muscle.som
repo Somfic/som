@@ -1,0 +1,122 @@
+// What a person's muscles do at each joint: a spring that pulls it to where it should be, as stiff as holding up what it carries takes, and as strong as a person's is at most.
+
+/// How hard gravity pulls, in metres a second each second.
+@const GRAVITY: f32 = 9.81
+
+/// How far a joint may be let down by the weight it carries and still be called held, in radians (about 11 degrees): what its stiffness is made to hold it within.
+@const SAG: f32 = 0.2
+
+/// How many times the weight it carries a joint's muscles are strong enough to hold: a person holds more than their own head up.
+@const MARGIN: f32 = 2.0
+
+/// The fastest a joint's spring may swing, in hertz, whatever holding what it carries would take: a spring stiffer than the two bodies it joins can follow at the rate the world is stepped goes unstable, and rings.
+@const STABLE_HZ: f32 = 20.0
+
+/// How much more than the weight it carries a joint with no measured strength may turn with, at most.
+@const UNMEASURED_MARGIN: f32 = 4.0
+
+/// What the six men NASA measured weighed, in kilograms (135 to 170 pounds, 155 on average): what the torques below are of, which a heavier or lighter person's go by.
+@const MEASURED_KILOS: f32 = 70.0
+
+/// Newton metres in a foot pound, which NASA's torques are in.
+@const NEWTON_METRES_A_FOOT_POUND: f32 = 1.3558;
+
+/// What a joint's muscles are, for a body: how stiff they are at full strength, what they are as heavy to turn as, how much they can turn with and how much of that they use whatever the pose is.
+pub struct Capacity {
+    /// Newton metres a radian that hold what the joint carries within `SAG` with `MARGIN` to spare.
+    pub stiffness: f32,
+    /// Kilograms metres squared the two bodies the joint joins weigh turning against each other: what its damping is made from, and what bounds its stiffness.
+    pub inertia: f32,
+    /// The most newton metres the joint's muscles turn it with.
+    pub limit: f32,
+    /// How much of its stiffness a joint uses when it is not off its rest at all, from 0 to 1: the joints of the spine and the neck hold the chest and the head up, and a knee lets go.
+    pub tone: f32,
+}
+
+/// The strongest a joint is of a person of `MEASURED_KILOS`, in newton metres, from NASA TP 3613 (Comparison of Extravehicular Mobility Unit (EMU) Suited and Unsuited Isolated Joint Strength Measurements, 1996):
+/// six men's concentric torque at a constant speed over the joint's range, unsuited, the best of the directions the joint turns in, in pounds feet there (knee extension 110, shoulder extension 55, elbow flexion
+/// and extension 29). Joints that paper didn't measure (the hip, ankle, waist and neck) have none.
+fn measured_strength(joints: &Joints, name: string) -> f32? {
+    if name == joints.left_knee || name == joints.right_knee { return 110.0 * NEWTON_METRES_A_FOOT_POUND }
+    if name == joints.left_shoulder || name == joints.right_shoulder { return 55.0 * NEWTON_METRES_A_FOOT_POUND }
+    if name == joints.left_elbow || name == joints.right_elbow { return 29.0 * NEWTON_METRES_A_FOOT_POUND }
+    none
+}
+
+/// How strong a person of `kilos` is next to one of `MEASURED_KILOS`: strength goes as the area of a muscle's section, which goes as weight to the power of two thirds.
+fn strength_of(kilos: f32) -> f32 = (kilos / MEASURED_KILOS).pow(0.6666667);
+
+/// Whether bone `j` is bone `i` or hangs from it.
+fn hangs_from(skeleton: &anim::Skeleton, j: usize, i: usize) -> bool {
+    let mut at = j as i32
+    let mut steps = 0
+    while at >= 0 && steps < skeleton.count {
+        if at as usize == i { return true }
+        let parent = skeleton.parents.get(at as usize) else return false
+        at = *parent
+        steps += 1
+    }
+    false
+}
+
+/// How hard gravity turns joint `i` at the worst, in newton metres, and how heavy to turn it is, in kilograms metres squared: everything that hangs from it (its own bone and all beyond) held out level, each weighing what it does
+/// at the middle of its capsule.
+pub fn load_on(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: &List<Transform>, i: usize) -> f32 {
+    let joint = bind.get(i) else return 0.0
+    let mut torque: f32 = 0.0
+    for j in 0..desc.bones.len {
+        if !hangs_from(skeleton, j, i) { continue }
+        let bone = desc.bones.get(j) else continue
+        let place = bind.get(j) else continue
+        let middle = place.position + place.rotation.rotate(bone.offset.position)
+        torque += bone.mass * GRAVITY * (middle - joint.position).length
+    }
+    torque
+}
+
+/// How heavy bone `i`'s body is to turn about its own middle, in kilograms metres squared: a capsule, as a rod with its ends rounded.
+fn body_inertia(bone: &physics::BoneDesc) -> f32 {
+    match bone.shape {
+        physics::Shape::Capsule { radius, half_height } => {
+            let long = 2.0 * (half_height + radius)
+            bone.mass * (long * long / 12.0 + radius * radius / 4.0)
+        },
+        _ => bone.mass * 0.01,
+    }
+}
+
+/// The muscles of a body of the `desc`, standing in `bind`: for each joint what holds the weight that hangs from it (`load_on`) and what it can at most turn with.
+/// A person of `kilos` is stronger than a lighter one (`strength_of`). The joints of the trunk and of the head and neck keep their tone.
+pub fn capacities(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joints, kilos: f32) -> List<Capacity> {
+    let mut out: List<Capacity> = List::with_capacity(desc.bones.len)
+    for i in 0..desc.bones.len {
+        let bone = desc.bones.get(i) else break
+        let place = bind.get(i) else break
+        let load = load_on(desc, skeleton, bind, i)
+        // What the two bodies the joint joins weigh turning against each other: the joint can't be stiffer than they can follow.
+        let own = body_inertia(bone)
+        let mut inertia = own
+        let above = bone.parent
+        if above {
+            let parent_bone = desc.bones.get(above) else break
+            let theirs = body_inertia(parent_bone)
+            inertia = own * theirs / (own + theirs).max(0.000001)
+        }
+        inertia = inertia.max(0.00001)
+        let swing = 2.0 * 3.1415927 * STABLE_HZ
+        let stiffness = (MARGIN * load / SAG).min(inertia * swing * swing)
+        let name = skeleton.names.get(i) else break
+        let mut limit = UNMEASURED_MARGIN * load
+        let measured = measured_strength(joints, Share::share(name))
+        if measured { limit = measured * strength_of(kilos) }
+        // The spine and the neck and head hold what is above them up; the rest let go.
+        let part = segment_of(skeleton, joints, i)
+        let postural = match part[0] {
+            Segment::Trunk => true,
+            Segment::HeadAndNeck => true,
+            _ => false,
+        }
+        out.push(Capacity { stiffness, inertia, limit, tone: if postural { 1.0 } else { 0.0 } })
+    }
+    out
+}

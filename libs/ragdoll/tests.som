@@ -576,3 +576,70 @@ fn the_parts_of_the_human_body_weigh_all_of_it_for_a_man_and_for_a_woman() {
         assert(near(all, 1.0), "{all}")
     }
 }
+
+/// The leg's body of `kilos`, and its muscles, with the shin as the knee and the thigh as the neck of a figure that has nothing else.
+fn leg_muscles(kilos: f32) -> List<Capacity> {
+    let skeleton = leg()
+    let places = leg_places()
+    let desc = body_of(&skeleton, &places, &leg_joints(), kilos, vec3(0.0, 0.0, 1.0))
+    capacities(&desc, &skeleton, &places, &leg_joints(), kilos)
+}
+
+@test
+fn a_joint_carries_what_hangs_from_it_so_the_higher_one_carries_more() {
+    let skeleton = leg()
+    let places = leg_places()
+    let desc = body_of(&skeleton, &places, &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0))
+    let hip = load_on(&desc, &skeleton, &places, 1)
+    let knee = load_on(&desc, &skeleton, &places, 2)
+    assert(knee > 0.0, "the shin weighs something: {knee}")
+    assert(hip > knee, "the thigh carries the shin as well: {hip} against {knee}")
+    // The shin alone: its mass times gravity times how far out its middle is, which is no more than the bone's length and the capsule's ends past it.
+    let shin = desc.bones.get(2) else @fail("no shin")
+    assert(knee <= shin.mass * 9.81 * 0.45, "no more than the whole length out: {knee}")
+}
+
+@test
+fn a_joint_is_as_stiff_as_holding_what_it_carries_takes_and_as_strong_as_the_measured_men_scaled() {
+    let at_70 = leg_muscles(70.0)
+    let at_35 = leg_muscles(35.0)
+    let knee70 = at_70.get(2) else @fail("no knee")
+    let knee35 = at_35.get(2) else @fail("no knee")
+    // The shin is the knee of the leg: NASA's knee, 110 pounds feet, at the weight they measured.
+    assert((knee70.limit - 110.0 * 1.3558).abs() < 0.5, "{knee70.limit}")
+    // Half the weight is 0.63 the strength: weight to the power of two thirds.
+    assert((knee35.limit / knee70.limit - 0.63).abs() < 0.01, "{knee35.limit} {knee70.limit}")
+    // The hip, which was not measured, can turn with four times the weight it carries.
+    let hip = at_70.get(1) else @fail("no hip")
+    assert(hip.limit > 0.0 && hip.stiffness > 0.0, "muscles")
+    assert(hip.stiffness > knee70.stiffness, "the hip holds more: {hip.stiffness} {knee70.stiffness}")
+    assert(near(hip.tone, 0.0), "a hip lets go")
+}
+
+@test
+fn the_neck_and_the_waist_hold_to_their_rest_where_nothing_else_does() {
+    let skeleton = leg()
+    let places = leg_places()
+    let mut joints = leg_joints()
+    // This figure's thigh is its neck.
+    joints.neck = string::from("thigh")
+    joints.left_hip = string::from("nothing")
+    let desc = body_of(&skeleton, &places, &joints, 30.0, vec3(0.0, 0.0, 1.0))
+    let mut tension = Tension::new(leg(), limits())
+    tension.set_capacities(capacities(&desc, &skeleton, &places, &joints, 30.0))
+    // Everything at its rest: no limit pulls, and the neck holds.
+    let plan = tension.plan(standing(0.4, -0.8).as_slice())
+    assert(plan.muscles.len == 3, "a muscle each")
+    let root = plan.muscles.get(0) else @fail("no muscle")
+    let neck = plan.muscles.get(1) else @fail("no muscle")
+    let knee = plan.muscles.get(2) else @fail("no muscle")
+    assert(near(root.stiffness, 0.0), "the root has none")
+    assert(neck.stiffness > 1.0, "the neck holds at its rest: {neck.stiffness}")
+    assert(neck.damping > 0.0 && neck.limit > 0.0, "damped, and able to turn it")
+    assert(near(knee.stiffness, 0.0), "the knee lets go at its rest")
+    // Limp is limp, whatever the tone.
+    tension.weight = 0.0
+    let limp = tension.plan(standing(0.4, -0.8).as_slice())
+    let still = limp.muscles.get(1) else @fail("no muscle")
+    assert(near(still.stiffness, 0.0), "a limp ragdoll has no tone")
+}

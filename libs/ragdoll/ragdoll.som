@@ -24,6 +24,8 @@ use physics from "../physics"
 pub struct Plan {
     pub targets: List<Transform>,
     pub strengths: List<f32>,
+    /// What pulls each joint, if the tension has the body's muscles (`set_capacities`): empty if not, and the strengths are all there is.
+    pub muscles: List<physics::Muscle>,
 }
 
 /// A skeleton's joints with their limits, which pull a ragdoll to its neutral posture.
@@ -36,6 +38,8 @@ pub struct Tension {
     pub weight: f32,
     /// The pose of every joint at its rest: what the bones are driven to.
     neutral: anim::Pose,
+    /// What each joint's muscles are, if it is known (`capacities`), in the skeleton's order; none, and a joint is pulled only by `strengths`' share of what a backend's joints go to.
+    capacities: List<Capacity>,
 }
 
 impl Tension {
@@ -45,10 +49,15 @@ impl Tension {
         self.limits = limits
     }
 
+    /// Gives the joints the muscles of a body (`capacities`), so each is pulled as hard as a person's is and not by the same spring as every other: the strength a joint is pulled with is then the share of its stiffness.
+    pub fn set_capacities(&mut self, capacities: List<Capacity>) {
+        self.capacities = capacities
+    }
+
     /// The tension of a skeleton whose joints have `limits`, all of it used.
     pub fn new(skeleton: anim::Skeleton, limits: List<anim::Limits>) -> Tension {
         let neutral = skeleton.neutral_pose(&limits)
-        Tension { skeleton, limits, weight: 1.0, neutral }
+        Tension { skeleton, limits, weight: 1.0, neutral, capacities: List::empty() }
     }
 
     /// Where each bone should be and how hard to pull it, for a ragdoll whose bones are at `current` in the world (a transform for each): each joint's turn from its parent is
@@ -57,12 +66,14 @@ impl Tension {
         let count = self.skeleton.count
         let mut targets: List<Transform> = List::with_capacity(count)
         let mut strengths: List<f32> = List::with_capacity(count)
+        let mut muscles: List<physics::Muscle> = List::with_capacity(count)
         for i in 0..count {
             let parent = self.skeleton.parents.get(i) else break
             let here = current.get(i) else break
             if *parent < 0 {
                 targets.push(here)
                 strengths.push(0.0)
+                muscles.push(physics::Muscle { stiffness: 0.0, damping: 0.0, limit: 0.0 })
                 continue
             }
             let above = current.get(*parent as usize) else break
@@ -70,12 +81,21 @@ impl Tension {
             let mut pull = 0.0
             let limit = self.limits.get(i)
             if limit { pull = limit.pull(local) }
-            strengths.push((pull * self.weight).clamp(0.0, 1.0))
+            // A joint that has a tone is held to its rest even where its limits say nothing pulls it.
+            let capacity = self.capacities.get(i)
+            let mut used = pull
+            if capacity { used = pull.max(capacity.tone) }
+            let strength = (used * self.weight).clamp(0.0, 1.0)
+            strengths.push(strength)
+            if capacity {
+                let stiffness = strength * capacity.stiffness
+                muscles.push(physics::Muscle { stiffness, damping: 8.0 * (stiffness * capacity.inertia).sqrt(), limit: capacity.limit })
+            }
             let rest = self.neutral.locals.get(i) else break
             let up = targets.get(*parent as usize) else break
             targets.push(*up * *rest)
         }
-        Plan { targets, strengths }
+        Plan { targets, strengths, muscles }
     }
 
     /// Reads the ragdoll `id`'s pose from `world`, and drives it to its neutral posture by the pull of each joint. Once a frame, before `step`.
@@ -89,5 +109,6 @@ impl Tension {
         let strengths = plan.strengths.as_slice()
         if targets.len != strengths.len || targets.len != count { return }
         world.drive(id, targets, strengths)
+        if plan.muscles.len == count { world.set_muscles(id, plan.muscles.as_slice()) }
     }
 }

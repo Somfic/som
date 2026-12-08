@@ -417,6 +417,14 @@ impl physics::World for World {
         jph_body_interface_add_impulse2(bodies, body.index, &mut by, &mut place)
     }
 
+    fn carry(&mut self, body: physics::BodyId, velocity: Vec3) {
+        let bodies = jph_physics_system_get_body_interface(self.system)
+        let mut v = vec(velocity)
+        let mut still = vec(vec3(0.0, 0.0, 0.0))
+        jph_body_interface_activate_body(bodies, body.index)
+        jph_body_interface_set_linear_and_angular_velocity(bodies, body.index, &mut v, &mut still)
+    }
+
     fn remove_ragdoll(&mut self, id: physics::RagdollId) {
         let ragdoll = self.ragdolls.get_mut(id.index as usize) else return
         if !ragdoll.alive { return }
@@ -454,6 +462,15 @@ impl physics::World for World {
     fn set_gravity(&mut self, gravity: Vec3) {
         let g = vec(gravity)
         jph_physics_system_set_gravity(self.system, &g)
+        // With nothing pulling, a body that drifts slowly is not at rest: it would be put to sleep, and stop dead, at a speed that is only a slow drift. So nothing sleeps then, and what already does is woken.
+        let mut settings: JPHPhysicsSettings = zeroed()
+        jph_physics_system_get_physics_settings(self.system, &mut settings)
+        settings.allow_sleeping = gravity.length > 0.001
+        jph_physics_system_set_physics_settings(self.system, &mut settings)
+        for r in 0..self.ragdolls.len {
+            let ragdoll = self.ragdolls.get(r) else continue
+            if ragdoll.alive { jph_ragdoll_activate(ragdoll.handle, true) }
+        }
     }
 
     fn drive(&mut self, id: physics::RagdollId, pose: &[Transform], strength: &[f32]) {
@@ -481,6 +498,24 @@ impl physics::World for World {
         if strength.len == 0 { return }
         let first = strength.at(0)
         jolt_ext_ragdoll_set_strength(ragdoll.handle, first, strength.len as i32, MAX_FREQUENCY, DAMPING)
+    }
+
+    fn set_muscles(&mut self, id: physics::RagdollId, muscles: &[physics::Muscle]) {
+        let ragdoll = self.ragdolls.get(id.index as usize) else return
+        if !ragdoll.alive { return }
+        let mut stiffness: List<f32> = List::with_capacity(muscles.len)
+        let mut damping: List<f32> = List::with_capacity(muscles.len)
+        let mut limit: List<f32> = List::with_capacity(muscles.len)
+        for m in muscles {
+            stiffness.push(m.stiffness)
+            damping.push(m.damping)
+            limit.push(m.limit)
+        }
+        if stiffness.len == 0 || damping.len != stiffness.len || limit.len != stiffness.len { return }
+        let k = stiffness.at(0)
+        let c = damping.at(0)
+        let t = limit.at(0)
+        jolt_ext_ragdoll_set_muscles(ragdoll.handle, k, c, t, muscles.len as i32)
     }
 
     fn read_pose(&self, id: physics::RagdollId, into: &mut [Transform]) {

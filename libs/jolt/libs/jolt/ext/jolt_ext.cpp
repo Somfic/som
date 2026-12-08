@@ -108,6 +108,47 @@ void JoltExt_Ragdoll_SetStrength(JPH_Ragdoll* handle, const float* strength, int
 	}
 }
 
+static void Muscle(MotorSettings& motor, float stiffness, float damping, float limit)
+{
+	motor.mSpringSettings.mMode = ESpringMode::StiffnessAndDamping;
+	motor.mSpringSettings.mStiffness = stiffness;
+	motor.mSpringSettings.mDamping = damping;
+	motor.SetTorqueLimit(limit);
+}
+
+void JoltExt_Ragdoll_SetMuscles(JPH_Ragdoll* handle, const float* stiffness, const float* damping, const float* limit, int count)
+{
+	auto ragdoll = reinterpret_cast<Ragdoll*>(handle);
+	const RagdollSettings* settings = ragdoll->GetRagdollSettings();
+	for (int bone = 0; bone < count; ++bone)
+	{
+		int index = settings->GetConstraintIndexForBodyIndex(bone);
+		if (index < 0)
+			continue;
+
+		TwoBodyConstraint* constraint = ragdoll->GetConstraint(index);
+		float k = stiffness[bone];
+		if (constraint->GetSubType() == EConstraintSubType::SwingTwist)
+		{
+			auto joint = static_cast<SwingTwistConstraint*>(constraint);
+			Muscle(joint->GetSwingMotorSettings(), k, damping[bone], limit[bone]);
+			Muscle(joint->GetTwistMotorSettings(), k, damping[bone], limit[bone]);
+			if (k <= 0.0f)
+			{
+				joint->SetSwingMotorState(EMotorState::Off);
+				joint->SetTwistMotorState(EMotorState::Off);
+			}
+		}
+		else if (constraint->GetSubType() == EConstraintSubType::Hinge)
+		{
+			auto joint = static_cast<HingeConstraint*>(constraint);
+			Muscle(joint->GetMotorSettings(), k, damping[bone], limit[bone]);
+			if (k <= 0.0f)
+				joint->SetMotorState(EMotorState::Off);
+		}
+	}
+}
+
 static std::mutex sInitMutex;
 static int sInitCount = 0;
 

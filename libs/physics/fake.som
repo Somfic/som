@@ -50,6 +50,8 @@ impl World for FakeWorld {
 
     fn push(&mut self, body: BodyId, impulse: Vec3, at: Vec3) {}
 
+    fn carry(&mut self, body: BodyId, velocity: Vec3) {}
+
     fn ragdoll_body(&self, id: RagdollId, bone: usize) -> BodyId = BodyId { index: RAGDOLL_BODIES + id.index * 256 + bone as u32 };
 
     fn ragdoll_bone(&self, body: BodyId) -> (RagdollId, usize)? {
@@ -111,6 +113,15 @@ impl World for FakeWorld {
         }
         self.ragdolls.push(bones)
         RagdollId { index: (self.ragdolls.len - 1) as u32 }
+    }
+
+    /// A muscle of 100 newton metres a radian goes all the way each step, as a strength of 1 does: its stiffness over that is the share of the way, and none at all is limp.
+    fn set_muscles(&mut self, id: RagdollId, muscles: &[Muscle]) {
+        let bones = self.ragdolls.get_mut(id.index as usize) else return
+        for b in 0..muscles.len {
+            let bone = bones.get_mut(b) else continue
+            if bone.strength > 0.0 { bone.strength = (muscles[b].stiffness / 100.0).clamp(0.0, 1.0) }
+        }
     }
 
     fn drive(&mut self, id: RagdollId, pose: &[Transform], strength: &[f32]) {

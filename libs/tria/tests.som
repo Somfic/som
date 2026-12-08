@@ -320,3 +320,121 @@ fn a_ragdoll_whose_build_changes_is_made_again_to_weigh_what_the_new_one_does() 
     for _ in 0..60 { sim.advance(1.0 / 60.0) }
     assert(sim.poses().len == 1, "still shown")
 }
+
+/// The place of the bone called `name` in the skeleton.
+fn bone_named(skeleton: &anim::Skeleton, name: string) -> usize? {
+    for i in 0..skeleton.names.len {
+        let it = skeleton.names.get(i) else continue
+        if *it == name { return i }
+    }
+    none
+}
+
+/// How far the figure's head is turned from where it rests on its chest, in radians, after it hangs by the chest for two seconds: the head's turn from the chest's, against what they are in the bind pose.
+fn head_droop_hanging_by_the_chest(kilos: f32, muscles: bool) -> f32 {
+    let skeleton = rigged_figure() else return 0.0
+    let mut sim = Simulation::new()
+    let who = ecs::Entity { index: 0, generation: 0 }
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &ragdoll::Build::man(kilos))
+    if !muscles {
+        let d = sim.dolls.get_mut(0) else return 0.0
+        d.tension.set_capacities(List::empty())
+    }
+    let chest = bone_named(&skeleton, string::from("torso_joint_3")) else return 0.0
+    let head = bone_named(&skeleton, string::from("neck_joint_2")) else return 0.0
+    let doll = sim.dolls.get(0) else return 0.0
+    let body = physics::World::ragdoll_body(&sim.world, doll.id, chest)
+    let bind = skeleton.bind_pose().places(&skeleton)
+    let mut places: List<Transform> = List::with_capacity(skeleton.count)
+    for _ in 0..skeleton.count { places.push(Transform::identity()) }
+    physics::World::read_pose(&sim.world, doll.id, places.as_slice_mut())
+    let start = places.get(chest) else return 0.0
+    sim.held = Held { doll: 0, bone: chest, body, distance: 1.0, target: start.position + vec3(0.0, 0.5, 0.0), offset: vec3(0.0, 0.0, 0.0) }
+    for _ in 0..120 { sim.advance(1.0 / 60.0) }
+    let after = sim.dolls.get(0) else return 0.0
+    physics::World::read_pose(&sim.world, after.id, places.as_slice_mut())
+    let c = places.get(chest) else return 0.0
+    let h = places.get(head) else return 0.0
+    let bc = bind.get(chest) else return 0.0
+    let bh = bind.get(head) else return 0.0
+    let now = c.rotation.inverse * h.rotation
+    let rest = bc.rotation.inverse * bh.rotation
+    now.dot(rest).abs().clamp(0.0, 1.0).acos() * 2.0
+}
+
+@test
+fn a_figure_hung_by_its_chest_keeps_its_head_nearer_its_rest_than_without_muscles() {
+    let without = head_droop_hanging_by_the_chest(40.0, false)
+    let with = head_droop_hanging_by_the_chest(40.0, true)
+    println("head off its rest: {without} rad with the old springs, {with} with muscles")
+    assert(with < without, "the neck holds: {with} against {without}")
+}
+
+/// How fast the figure's bones are still turning, in radians a second on average, after it has hung by the chest for `settle` seconds, watched for one more: nearly none if it has come to rest, much if its joints ring.
+fn restlessness_hanging_by_the_chest(kilos: f32, settle: f32, muscles: bool) -> f32 {
+    let skeleton = rigged_figure() else return 0.0
+    let mut sim = Simulation::new()
+    let who = ecs::Entity { index: 0, generation: 0 }
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &ragdoll::Build::man(kilos))
+    let chest = bone_named(&skeleton, string::from("torso_joint_3")) else return 0.0
+    let doll = sim.dolls.get(0) else return 0.0
+    let id = doll.id
+    if !muscles {
+        let d = sim.dolls.get_mut(0) else return 0.0
+        d.tension.set_capacities(List::empty())
+    }
+    let body = physics::World::ragdoll_body(&sim.world, id, chest)
+    let mut places: List<Transform> = List::with_capacity(skeleton.count)
+    for _ in 0..skeleton.count { places.push(Transform::identity()) }
+    physics::World::read_pose(&sim.world, id, places.as_slice_mut())
+    let start = places.get(chest) else return 0.0
+    sim.held = Held { doll: 0, bone: chest, body, distance: 1.0, target: start.position + vec3(0.0, 0.5, 0.0), offset: vec3(0.0, 0.0, 0.0) }
+    for _ in 0..(settle * 60.0) as i32 { sim.advance(1.0 / 60.0) }
+    let mut before: List<Transform> = List::with_capacity(skeleton.count)
+    for _ in 0..skeleton.count { before.push(Transform::identity()) }
+    physics::World::read_pose(&sim.world, id, before.as_slice_mut())
+    let mut turned: f32 = 0.0
+    for _ in 0..60 {
+        sim.advance(1.0 / 60.0)
+        physics::World::read_pose(&sim.world, id, places.as_slice_mut())
+        for i in 0..skeleton.count {
+            let a = places.get(i) else continue
+            let b = before.get(i) else continue
+            turned += (a.rotation.dot(b.rotation)).abs().clamp(0.0, 1.0).acos() * 2.0
+        }
+        physics::World::read_pose(&sim.world, id, before.as_slice_mut())
+    }
+    turned / skeleton.count as f32
+}
+
+@test
+fn a_figure_hung_by_its_chest_comes_to_rest_with_muscles_nearly_as_calmly_as_with_the_old_springs() {
+    let old = restlessness_hanging_by_the_chest(40.0, 3.0, false)
+    let with = restlessness_hanging_by_the_chest(40.0, 3.0, true)
+    println("bones turning after 3 s: {old} rad/s with the old springs, {with} with muscles")
+    assert(with < old * 2.0, "nearly as calm: {with} against {old}")
+}
+
+
+@test
+fn a_figure_drifting_slowly_in_zero_gravity_keeps_drifting_and_is_not_put_to_sleep() {
+    let skeleton = rigged_figure() else return
+    let mut sim = Simulation::new()
+    sim.gravity = false
+    // Limp, so that only the drift moves it.
+    sim.weight = 0.0
+    let who = ecs::Entity { index: 0, generation: 0 }
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &ragdoll::Build::man(40.0))
+    let doll = sim.dolls.get(0) else @fail("no doll")
+    // Every body 5 millimetres a second along x: well below what a world puts a body to sleep at.
+    for i in 0..skeleton.count {
+        let body = physics::World::ragdoll_body(&sim.world, doll.id, i)
+        physics::World::carry(&mut sim.world, body, vec3(0.005, 0.0, 0.0))
+    }
+    for _ in 0..90 { sim.advance(1.0 / 60.0) }
+    let early = sim.poses().get(0) else @fail("no pose")
+    let at = early.centre.x
+    for _ in 0..180 { sim.advance(1.0 / 60.0) }
+    let late = sim.poses().get(0) else @fail("no pose")
+    assert(late.centre.x - at > 0.008, "it kept moving: {at} to {late.centre.x}")
+}
