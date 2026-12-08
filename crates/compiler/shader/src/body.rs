@@ -4,7 +4,7 @@ use som_base::message::code;
 use som_base::{Message, Span, msg};
 use som_lang::LangStruct;
 use som_mir::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::error::{NoGpu, Problem};
 use crate::names::ident;
@@ -30,7 +30,7 @@ impl Translator<'_> {
             constants: HashMap::new(),
             uniform: HashMap::new(),
             bound,
-            snapshots: HashMap::new(),
+            snapshots: BTreeMap::new(),
             span: function.span.clone(),
         };
         match b.translate(self) {
@@ -69,7 +69,7 @@ struct Body<'a> {
     /// The copies of indexes a reference's place reads, made where the reference is: each
     /// copy's name and the local it copies. The place stays the one borrowed even if the
     /// local holding the index changes after.
-    snapshots: HashMap<Local, Vec<(String, Local)>>,
+    snapshots: BTreeMap<Local, Vec<(String, Local)>>,
     /// The statement being translated, for problems.
     span: Span,
 }

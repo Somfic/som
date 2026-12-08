@@ -4,7 +4,7 @@
 //! only gets a flag saying whether it's still there, and of a struct with some fields moved
 //! out only the rest are dropped. It also drops what an assignment replaces.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
 use som_base::Span;
@@ -116,7 +116,8 @@ fn transfer(state: &mut State, kind: &StatementKind) {
 }
 
 /// The flag saying whether each place dropped on some paths only is still there.
-type Flags = HashMap<Place, Local>;
+/// Ordered, so the flags are set and cleared in the same order on every build.
+type Flags = BTreeMap<Place, Local>;
 
 impl FnBuilder<'_, '_> {
     /// Whether it's still there is worked out later.
