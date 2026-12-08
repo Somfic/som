@@ -226,15 +226,34 @@ impl Posture {
 
 /// Where the bone of joint `i` points in the bind pose: from the joint to its first child, or for one with none, on from the way it hangs from its parent. Not of length 1 (it is the bone), and `i` may be a joint with
 /// no bone at all, which gives nothing.
-fn bone_of(skeleton: &anim::Skeleton, bind: &List<Transform>, i: usize) -> Vec3 {
+fn bone_of(skeleton: &anim::Skeleton, bind: &List<Transform>, i: usize) -> Vec3 = bone_toward(skeleton, bind, i, vec3(0.0, 0.0, 0.0));
+
+/// `bone_of`, but of the joint's children the one that goes the way `way` does, when it has several and `way` isn't nothing: the waist of a rig whose chest is skinned to collar bones has them as children before the neck, and a trunk
+/// that is led by the way a collar bone points is rolled on its side.
+fn bone_toward(skeleton: &anim::Skeleton, bind: &List<Transform>, i: usize, way: Vec3) -> Vec3 {
     let place = bind.get(i) else return vec3(0.0, 0.0, 0.0)
+    let mut found = vec3(0.0, 0.0, 0.0)
+    let mut has = false
+    let mut best: f32 = -2.0
     for j in (i + 1)..skeleton.count {
         let parent = skeleton.parents.get(j) else break
         if *parent == i as i32 {
             let child = bind.get(j) else break
-            return child.position - place.position
+            let along = child.position - place.position
+            if way.length < 0.00001 || along.length < 0.00001 {
+                if !has { found = along; has = true }
+                if way.length < 0.00001 { break }
+                continue
+            }
+            let how = along.normalized.dot(way.normalized)
+            if how > best {
+                best = how
+                found = along
+                has = true
+            }
         }
     }
+    if has { return found }
     let parent = skeleton.parents.get(i) else return vec3(0.0, 0.0, 0.0)
     if *parent < 0 { return vec3(0.0, 0.0, 0.0) }
     let above = bind.get(*parent as usize) else return vec3(0.0, 0.0, 0.0)
@@ -286,7 +305,7 @@ impl Posture {
             let parent = skeleton.parents.get(i) else break
             let want = wants.get(i) else break
             let band = bands.get(i) else break
-            let bone = bone_of(skeleton, bind, i)
+            let bone = bone_toward(skeleton, bind, i, *want)
             let led = *band >= 0.0 && bone.length > 0.00001
             let rest = if led {
                 ik::turn_between(bone, *want) * place.rotation

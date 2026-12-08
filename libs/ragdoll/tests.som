@@ -658,3 +658,42 @@ fn the_neck_and_the_waist_hold_to_their_rest_where_nothing_else_does() {
     let still = limp.muscles.get(1) else @fail("no muscle")
     assert(near(still.stiffness, 0.0), "a limp ragdoll has no tone")
 }
+
+/// A trunk whose waist has a collar bone to the side as its first child and the neck, up, after it: pelvis, waist ("Spine"), left collar, neck.
+fn trunk_with_collars() -> anim::Skeleton {
+    let mut names: List<string> = List::empty()
+    names.push(string::from("pelvis"))
+    names.push(string::from("Spine"))
+    names.push(string::from("collar"))
+    names.push(string::from("neck"))
+    let mut parents: List<i32> = List::empty()
+    parents.push(-1)
+    parents.push(0)
+    parents.push(1)
+    parents.push(1)
+    let mut bind: List<Transform> = List::empty()
+    bind.push(Transform::at(vec3(0.0, 1.0, 0.0)))
+    bind.push(Transform::at(vec3(0.0, 0.3, 0.0)))
+    bind.push(Transform::at(vec3(0.15, 0.05, 0.0)))
+    bind.push(Transform::at(vec3(0.0, 0.2, 0.0)))
+    let mut inverse_bind: List<Mat4> = List::empty()
+    for _ in 0..4 { inverse_bind.push(Mat4::identity()) }
+    anim::Skeleton { names, parents, bind, inverse_bind, origin: Transform::identity() }
+}
+
+@test
+fn the_waist_is_led_by_the_way_the_neck_goes_and_not_by_a_collar_bone_that_is_its_first_child() {
+    let skeleton = trunk_with_collars()
+    let places = skeleton.bind_pose().places(&skeleton)
+    let mut joints = Joints::humanoid()
+    joints.waist = string::from("Spine")
+    joints.neck = string::from("neck")
+    let mut limits: List<anim::Limits> = List::empty()
+    Posture::msis().fit_by_directions(&skeleton, &places, &joints, &BodyAxes::y_up_facing_z(), &Posture::tolerance().scaled(0.2), 0.35, &mut limits)
+    let waist = limits.get(1) else @fail("no limits")
+    // The trunk is bent forward a little by the waist angle (a few degrees); not rolled on its side by a quarter turn.
+    let turn = waist.neutral.w.abs().clamp(0.0, 1.0).acos() * 2.0
+    assert(turn < 0.3, "the waist rests {turn} radians from where it was built, which has the trunk up")
+    let sideways = (waist.neutral.z).abs()
+    assert(sideways < 0.05, "and isn't rolled sideways: {sideways}")
+}

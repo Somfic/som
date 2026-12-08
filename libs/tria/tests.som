@@ -593,3 +593,26 @@ fn a_joint_is_green_at_its_rest_yellow_halfway_and_red_at_its_limit_and_past_it(
         last = c.y
     }
 }
+
+
+@test
+fn the_man_base_meshs_neutral_posture_is_the_same_on_both_sides() {
+    let made = man_base() else return
+    let skeleton = made[0]
+    let bind = skeleton.bind_pose().places(&skeleton)
+    let mut limits: List<anim::Limits> = List::empty()
+    ragdoll::Posture::msis().fit_by_directions(&skeleton, &bind, &ragdoll::Joints::base_mesh(), &ragdoll::BodyAxes::y_up_facing_z(), &ragdoll::Posture::tolerance().scaled(0.2), 0.35, &mut limits)
+    let places = skeleton.neutral_pose(&limits).places(&skeleton)
+    let hips = places.get(0) else @fail("no hips")
+    let pairs = [("LeftShoulder", "RightShoulder"), ("LeftArm", "RightArm"), ("LeftForeArm", "RightForeArm"), ("LeftHand", "RightHand"), ("LeftUpLeg", "RightUpLeg"), ("LeftLeg", "RightLeg"), ("LeftFoot", "RightFoot")]
+    for pair in pairs {
+        let l = bone_named(&skeleton, string::from(pair[0])) else @fail("no left")
+        let r = bone_named(&skeleton, string::from(pair[1])) else @fail("no right")
+        let pl = places.get(l) else @fail("no place")
+        let pr = places.get(r) else @fail("no place")
+        let a = pl.position - hips.position
+        let b = pr.position - hips.position
+        // Mirrored across the body's middle: the same height and depth, the same distance out the other way.
+        assert((a.x + b.x).abs() < 0.04 && (a.y - b.y).abs() < 0.04 && (a.z - b.z).abs() < 0.04, "{pair[0]} ({a.x}, {a.y}, {a.z}) and {pair[1]} ({b.x}, {b.y}, {b.z}) aren't mirrors")
+    }
+}
