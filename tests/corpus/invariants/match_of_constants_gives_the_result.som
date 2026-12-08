@@ -1,0 +1,14 @@
+// expect: exit 5
+
+/// A `match` whose arms are each a constant below 3 gives a result below 3: each arm is checked
+/// where its pattern matches.
+enum E { A, B, C }
+@contract result < 3
+fn rank(e: E) -> usize = match e { A => 0, B => 1, C => 2 };
+@contract result < 3
+fn rank2(e: E) -> usize {
+    match e { A => 0, B => 1, C => 2 }
+}
+@contract result < 3
+fn rank3(n: i32) -> usize = match n { 0 => 0, 1 => 1, _ => 2 };
+fn main() -> i32 = rank(E::B) as i32 + rank2(E::C) as i32 + rank3(5) as i32;

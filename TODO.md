@@ -1098,7 +1098,7 @@ False errors (safe, but rejected):
   wrote out that the other knows too is kept.
 - [x] `t[h >> 28]` of a `u32` `h` into `[i32; 16]`: a right shift carries no range (`h & 15` does). Fixed (2026-12-08).
 - [ ] `push` a constant number of times in a `for i in 0..2` doesn't give a known length.
-- [ ] A `match` whose arms are each a constant below 3 doesn't prove `@contract result < 3` (as an `if` it does).
+- [x] A `match` whose arms are each a constant below 3 doesn't prove `@contract result < 3` (as an `if` it does). Fixed (2026-12-08).
 - [ ] `(h % size as u64) as usize < size`: a widening cast of the divisor, then the result cast back, loses the bound.
 - [ ] `@require a + b <= 10`, a sum of two parameters, "can't be checked"; it blocks `@require start + count <= a.len`.
 - [ ] A local list's known length is lost when it's moved into a struct literal: `C { items, at: 0 }` doesn't prove

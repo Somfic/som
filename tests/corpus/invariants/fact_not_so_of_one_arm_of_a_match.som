@@ -1,0 +1,7 @@
+// expect: error EnsuresUnmet
+
+/// Two arms give 3 or more, which isn't below 3.
+enum E { A, B, C }
+@contract result < 3
+fn rank(e: E) -> usize = match e { A => 3, B => 1, C => 4 };
+fn main() -> i32 = rank(E::B) as i32;

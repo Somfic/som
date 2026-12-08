@@ -409,6 +409,14 @@ impl Prover<'_> {
 
     /// Where function `func` gives `value`, at `span`: what its `@contract` say of it has to
     /// hold. Learned of a place standing for it, named by the function's definition.
+    /// Where a branch's value is: its block's last value, not the whole block.
+    fn given_at(&self, value: Id<Expr>) -> Span {
+        match &self.ast.exprs[value] {
+            Expr::Block { stmts, value: Some(inner) } if stmts.is_empty() => self.given_at(*inner),
+            _ => self.ast.exprs.span(value).clone(),
+        }
+    }
+
     pub(crate) fn check_ensures(&mut self, func: Id<Func>, value: Option<Id<Expr>>, span: &Span) {
         let Some(result) = self.names.result_of(func) else {
             return;
@@ -420,14 +428,32 @@ impl Prover<'_> {
                 then,
                 otherwise,
             }) => {
-                self.branch(condition, true, |p| p.check_ensures(func, Some(then), span));
+                // Each side pointed at where it's the one given.
+                let (then_at, otherwise_at) = (self.given_at(then), self.given_at(otherwise));
+                self.branch(condition, true, |p| p.check_ensures(func, Some(then), &then_at));
                 self.branch(condition, false, |p| {
-                    p.check_ensures(func, Some(otherwise), span)
+                    p.check_ensures(func, Some(otherwise), &otherwise_at)
                 });
                 return;
             }
             Some(Expr::Block { stmts, value: Some(inner) }) if stmts.is_empty() => {
                 return self.check_ensures(func, Some(*inner), span);
+            }
+            // `match e { A => 0, B => 1 }`: each arm gives it, where its pattern matches.
+            Some(Expr::Match { .. }) if let Some(copy) = value.and_then(|v| self.typed.chosen_match(v)) => {
+                return self.check_ensures(func, Some(copy), span);
+            }
+            Some(Expr::Match { scrutinee, arms }) => {
+                let scrutinee = *scrutinee;
+                for arm in arms.clone() {
+                    let mark = self.facts.mark();
+                    self.assume_invariants_bound(arm.pattern);
+                    self.assume_variant_facts(scrutinee, arm.pattern);
+                    let at = self.given_at(arm.body);
+                    self.check_ensures(func, Some(arm.body), &at);
+                    self.facts.forget_since(mark);
+                }
+                return;
             }
             _ => {}
         }
