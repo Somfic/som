@@ -156,13 +156,35 @@ impl Character {
 
     /// `seconds` on in the clip that plays: its pose now, and the palette it makes, this frame's and the one before's written to the GPU, once.
     pub fn advance(&mut self, gpu: &mut wgpu::Gpu, seconds: f32) {
-        // Where it is now is where it was, for the next frame to ask: and before the first there is no before.
+        self.moved()
+        self.time += seconds
+        {
+            let clip = self.clips.get(self.clip)
+            if clip { clip.sample(self.time, self.looped, &mut self.pose) }
+        }
+        self.write_palette(gpu)
+    }
+
+    /// It in `pose`, from now on and for this frame, in place of a clip's: for what moves a character some other way, a ragdoll's bodies or an IK solver. The palette is written as `advance` writes it, this
+    /// frame's and the one before's, so what keeps history over it (`Surface::motion`) has the movement. `pose` has a transform for each joint, as `Skeleton::bind_pose` does.
+    pub fn show_pose(&mut self, gpu: &mut wgpu::Gpu, pose: &anim::Pose) {
+        if pose.locals.len != self.pose.locals.len { return }
+        self.moved()
+        let mut locals: List<Transform> = List::with_capacity(pose.locals.len)
+        for l in &pose.locals { locals.push(l) }
+        self.pose = anim::Pose { locals }
+        self.write_palette(gpu)
+    }
+
+    /// Where it is now is where it was, for the next frame to ask: and before the first there is no before.
+    fn moved(&mut self) {
         self.before_place = if self.advanced == 0 { self.place } else { self.last_place }
         self.last_place = self.place
         self.advanced += 1
-        self.time += seconds
-        let clip = self.clips.get(self.clip)
-        if clip { clip.sample(self.time, self.looped, &mut self.pose) }
+    }
+
+    /// The palette of `pose`, this frame's and the one before's, written to the GPU.
+    fn write_palette(&mut self, gpu: &mut wgpu::Gpu) {
         let now = self.pose.palette(&self.rig.skeleton)
         let mut both: List<Mat4> = List::with_capacity(now.len * PALETTE_POSES)
         for m in &now { both.push(m) }
