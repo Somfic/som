@@ -113,3 +113,32 @@ impl Posture {
         skeleton.neutral_pose(&limits)
     }
 }
+
+/// The pose of a person standing, for the skeleton whose joints are called what `joints` says: the legs, trunk and head as the model was built, which stands on its feet with them flat on the floor whatever angle its foot bones
+/// are at, and the arms hanging by the sides (`Posture::standing`), whatever pose they were built in (a T, an A).
+pub fn standing_pose(skeleton: &anim::Skeleton, joints: &Joints, axes: &ragdoll::BodyAxes) -> anim::Pose {
+    let mut pose = skeleton.bind_pose()
+    let arms = Posture::standing().pose(skeleton, joints, axes)
+    for shoulder in [&joints.left_shoulder, &joints.right_shoulder] {
+        let top = skeleton.index_of(shoulder) else continue
+        for j in 0..skeleton.count {
+            if !hangs_from_joint(skeleton, j, top) { continue }
+            let from = arms.locals.get(j) else continue
+            let to = pose.locals.get_mut(j) else continue
+            *to = *from
+        }
+    }
+    pose
+}
+
+/// Whether joint `j` is joint `i` or hangs from it.
+fn hangs_from_joint(skeleton: &anim::Skeleton, j: usize, i: usize) -> bool {
+    let mut at = j as i32
+    while at >= 0 {
+        if at as usize == i { return true }
+        let parent = skeleton.parents.get(at as usize) else return false
+        at = *parent
+    }
+    false
+}
+

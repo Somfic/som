@@ -22,6 +22,9 @@
 use anim from "../anim"
 use physics from "../physics"
 
+/// How much a joint's muscle is damped, of what stops a spring turning what it turns with no overshoot: 2 is just that.
+@const CRITICAL: f32 = 2.0
+
 /// What a world is told to drive a ragdoll by: where each bone should be, and how hard to pull it there.
 pub struct Plan {
     pub targets: List<Transform>,
@@ -120,7 +123,7 @@ impl Tension {
             let capacity = self.capacities.get(i)
             if capacity {
                 let stiffness = strength * capacity.stiffness
-                muscles.push(physics::Muscle { stiffness, damping: 8.0 * (stiffness * capacity.inertia).sqrt(), limit: capacity.limit })
+                muscles.push(physics::Muscle { stiffness, damping: CRITICAL * (stiffness * capacity.inertia).sqrt(), limit: capacity.limit })
             }
             let rest = self.neutral.locals.get(i) else break
             let up = targets.get(*parent as usize) else break

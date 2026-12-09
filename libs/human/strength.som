@@ -6,13 +6,20 @@
 /// Newton metres in a foot pound, which NASA's torques are in.
 @const NEWTON_METRES_A_FOOT_POUND: f32 = 1.3558
 
+/// The ankle's and the hip's strongest turn of a man of `MEASURED_KILOS`, in newton metres: see `measured_strength`.
+@const ANKLE_PLANTAR_FLEXION: f32 = 140.0
+@const HIP_EXTENSION: f32 = 175.0
+
 /// The strongest a joint is of a person of `MEASURED_KILOS`, in newton metres, from NASA TP 3613 (Comparison of Extravehicular Mobility Unit (EMU) Suited and Unsuited Isolated Joint Strength Measurements, 1996):
 /// six men's concentric torque at a constant speed over the joint's range, unsuited, the best of the directions the joint turns in, in pounds feet there (knee extension 110, shoulder extension 55, elbow flexion
-/// and extension 29). Joints that paper didn't measure (the hip, ankle, waist and neck) have none.
+/// and extension 29), and the ankle and hip as other studies have them. The waist and neck have none.
 mod fn measured_strength(joints: &Joints, name: &string) -> f32? {
     if *name == joints.left_knee || *name == joints.right_knee { return 110.0 * NEWTON_METRES_A_FOOT_POUND }
     if *name == joints.left_shoulder || *name == joints.right_shoulder { return 55.0 * NEWTON_METRES_A_FOOT_POUND }
     if *name == joints.left_elbow || *name == joints.right_elbow { return 29.0 * NEWTON_METRES_A_FOOT_POUND }
+    // Not in that paper: rough values for healthy men of that weight, isometric, the strongest way each turns (pushing the toes down, the thigh back), as normative studies put them, about 2 and 2.5 newton metres for each kilogram.
+    if *name == joints.left_ankle || *name == joints.right_ankle { return ANKLE_PLANTAR_FLEXION }
+    if *name == joints.left_hip || *name == joints.right_hip { return HIP_EXTENSION }
     none
 }
 

@@ -884,3 +884,48 @@ fn a_ragdoll_in_the_fake_world_is_read_standing_on_its_floor() {
     assert(stand.support.len == 1, "the shin's one point: {stand.support.len}")
     assert(near(stand.velocity.y, -0.8), "it came down 0.4 in half a second: {stand.velocity.y}")
 }
+
+@test
+fn a_bone_with_several_children_points_to_the_one_that_carries_on_its_way_and_not_the_first() {
+    // A pelvis, a spine up from it, and from the spine a collar bone out to the side first and then a neck up.
+    let mut names: List<string> = List::empty()
+    let mut parents: List<i32> = List::empty()
+    let mut bind: List<Transform> = List::empty()
+    let called = ["pelvis", "spine", "collar", "neck"]
+    let from = [-1, 0, 1, 1]
+    let at = [vec3(0.0, 1.0, 0.0), vec3(0.0, 0.3, 0.0), vec3(0.15, 0.05, 0.0), vec3(0.0, 0.2, 0.0)]
+    for i in 0..4 {
+        names.push(called[i])
+        parents.push(from[i])
+        bind.push(Transform::at(at[i]))
+    }
+    let mut inverse_bind: List<Mat4> = List::empty()
+    for _ in 0..4 { inverse_bind.push(Mat4::identity()) }
+    let skeleton = anim::Skeleton { names, parents, bind, inverse_bind, origin: Transform::identity() }
+    let places = skeleton.bind_pose().places(&skeleton)
+    let directions = bone_directions(&skeleton, &places)
+    let spine = directions.get(1) else @fail("no spine")
+    assert(spine.y > 0.999, "the spine points up to the neck: {spine.x} {spine.y}")
+    let desc = body_of(&skeleton, &places, &Morphology::plain(4, 40.0, BodyAxes::y_up_facing_z()))
+    let body = desc.bones.get(1) else @fail("no spine")
+    assert(body.offset.position.y > 0.09 && body.offset.position.x.abs() < 0.001, "its body goes up along it: {body.offset.position.x} {body.offset.position.y}")
+}
+
+@test
+fn a_legs_joints_hold_up_the_body_they_stand_under_and_turn_it_not_the_hoof() {
+    let skeleton = quadruped()
+    let places = skeleton.bind_pose().places(&skeleton)
+    let body = quadruped_body(500.0)
+    let desc = body_of(&skeleton, &places, &body)
+    let muscles = capacities(&desc, &skeleton, &places, &body)
+    // The front left fetlock (the hoof's joint, 5) holds up 495 kilos standing, against a hoof's own weight hanging; the tail holds only itself.
+    let fetlock = muscles.get(5) else @fail("no fetlock")
+    let hanging = load_on(&desc, &skeleton, &places, 5)
+    let standing = stance_load_on(&desc, &skeleton, &places, 5)
+    assert(standing > 100.0 * hanging, "the body is far more than the hoof: {standing} {hanging}")
+    assert(near(fetlock.limit, 4.0 * standing), "a joint of no known strength turns with a few times what it holds up: {fetlock.limit}")
+    let tail = muscles.get(skeleton.count - 1) else @fail("no tail")
+    assert(near(tail.limit, 4.0 * load_on(&desc, &skeleton, &places, skeleton.count - 1)), "the tail only what hangs from it")
+    // What it turns is the body, whose inertia is far more than the hoof's.
+    assert(fetlock.inertia > 50.0, "the body above it: {fetlock.inertia}")
+}

@@ -38,6 +38,12 @@ impl Posture {
         shoulder_flexion: 36.0, shoulder_abduction: 50.0, shoulder_rotation: 86.6, elbow_flexion: 90.0,
     };
 
+    /// A person standing with the arms hanging by the sides, a little out from the body, the elbows a little bent: what `standing_pose` puts the arms in. The legs, trunk and head it leaves as the model was built.
+    pub fn standing() -> Posture = Posture {
+        hip_flexion: 0.0, hip_abduction: 0.0, knee_flexion: 0.0, ankle_plantar: 0.0, waist_flexion: 0.0, neck_flexion: 0.0,
+        shoulder_flexion: 0.0, shoulder_abduction: 8.0, shoulder_rotation: 0.0, elbow_flexion: 10.0,
+    };
+
     /// A person falling forward braces: the arms out in front and down to meet the ground, the elbows a little bent to give, the chin tucked, the hips and knees a little bent. Not from a report: the usual teaching of how to fall.
     pub fn brace_forward() -> Posture = Posture {
         hip_flexion: 25.0, hip_abduction: 12.0, knee_flexion: 35.0, ankle_plantar: 10.0, waist_flexion: 10.0, neck_flexion: 35.0,

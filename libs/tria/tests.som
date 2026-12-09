@@ -806,3 +806,39 @@ fn the_man_lying_on_the_floor_is_known_to_stand_on_it_low_and_still_with_his_cen
     assert(margin > 0.0, "over what he lies on: {margin}")
     assert(stand.planted.len == 4, "a word for each limb: {stand.planted.len}")
 }
+
+@test
+fn the_man_held_to_his_standing_pose_holds_his_weight_up_with_every_joint_where_it_is_told() {
+    let made = man_base() else return
+    let skeleton = made[0]
+    let points = made[1]
+    let mut lowest: f32 = 1000.0
+    for bone in &points { for p in bone { lowest = lowest.min(p.y) } }
+    let mut sim = Simulation::new()
+    sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
+    let who = ecs::Entity { index: 0, generation: 0 }
+    let joints = human::Joints::base_mesh()
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.005 - lowest, 0.0)), &points, &human::Build::man(80.0), &joints), "a ragdoll from the skeleton")
+    let axes = ragdoll::BodyAxes::y_up_facing_z()
+    let pose = human::standing_pose(&skeleton, &joints, &axes)
+    sim.add_layer(who, ragdoll::PoseSource::of(string::from("stand"), human::standing_pose(&skeleton, &joints, &axes), 1.0), 1.0)
+    sim.advance(1.0 / 60.0)
+    let first = sim.dolls.get(0) else @fail("no doll")
+    let start = &first.view.stand else @fail("no stand")
+    let tall = start.height() else @fail("not standing")
+    for _ in 0..30 { sim.advance(1.0 / 60.0) }
+    let doll = sim.dolls.get(0) else @fail("no doll")
+    let stand = &doll.view.stand else @fail("no stand")
+    let height = stand.height() else @fail("not standing")
+    assert(tall - height < 0.03, "he doesn't sag under his weight: {tall} then {height}")
+    // Every joint of the legs and trunk is within a few degrees of where it is told, holding up what is above it.
+    for name in ["LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot", "Spine02", "Spine01", "Spine", "neck"] {
+        let at = bone_named(&skeleton, string::from(name)) else @fail("no {name}")
+        let parent = skeleton.parents.get(at) else @fail("no parent")
+        let here = doll.view.current.get(at) else @fail("no pose")
+        let above = doll.view.current.get(*parent as usize) else @fail("no pose")
+        let want = pose.locals.get(at) else @fail("no target")
+        let off = 2.0 * (above.rotation.inverse * here.rotation).dot(want.rotation).abs().min(1.0).acos()
+        assert(off < 0.07, "{name} is {off} radians off")
+    }
+}

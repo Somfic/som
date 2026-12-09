@@ -551,7 +551,7 @@ fn the_bracing_postures_reach_forward_when_falling_forward_and_tuck_the_chin_bot
 }
 
 @test
-fn a_persons_leg_is_a_limb_from_the_hip_to_the_ankle_and_its_parts_have_a_persons_strengths_and_tone() {
+fn a_persons_leg_is_a_limb_from_the_hip_to_the_ankle_and_its_joints_have_a_persons_strengths_and_tone() {
     let skeleton = standing_leg()
     let bind = skeleton.bind_pose().places(&skeleton)
     let body = morphology(&skeleton, &bind, &Joints::humanoid(), &ragdoll::BodyAxes::y_up_facing_z(), &Build::man(70.0))
@@ -567,5 +567,22 @@ fn a_persons_leg_is_a_limb_from_the_hip_to_the_ankle_and_its_parts_have_a_person
     let hips = body.parts.get(0) else @fail("no hips")
     assert(hips.tone == 1.0, "the trunk holds itself up")
     let thigh = body.parts.get(1) else @fail("no thigh")
-    assert(thigh.tone == 0.0 && thigh.strength == none, "a hip lets go and wasn't measured")
+    let hip = thigh.strength else @fail("the hip has a strength")
+    assert(thigh.tone == 0.0 && hip > 150.0 && hip < 200.0, "a hip lets go, and is strong: {hip}")
+}
+
+@test
+fn a_mans_ankle_and_hip_are_as_strong_as_a_mans_and_stronger_for_a_heavier_one() {
+    let skeleton = standing_leg()
+    let bind = skeleton.bind_pose().places(&skeleton)
+    let light = morphology(&skeleton, &bind, &Joints::humanoid(), &ragdoll::BodyAxes::y_up_facing_z(), &Build::man(70.0))
+    let heavy = morphology(&skeleton, &bind, &Joints::humanoid(), &ragdoll::BodyAxes::y_up_facing_z(), &Build::man(100.0))
+    let ankle = light.parts.get(3) else @fail("no ankle")
+    let hip = light.parts.get(1) else @fail("no hip")
+    let a = ankle.strength else @fail("no ankle strength")
+    let h = hip.strength else @fail("no hip strength")
+    assert(near(a, 140.0) && near(h, 175.0), "at 70 kilos: {a} {h}")
+    let stronger = heavy.parts.get(3) else @fail("no ankle")
+    let b = stronger.strength else @fail("no ankle strength")
+    assert(b > a, "a heavier man is stronger: {b}")
 }

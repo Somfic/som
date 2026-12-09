@@ -3,30 +3,36 @@
 
 use ik from "../ik"
 
-/// Where each bone of `skeleton`, standing in `bind` (a transform in the model for each joint), goes to: its first child's place, or for one with none, on from its own by half the length of the bone it hangs from.
+/// Where each bone of `skeleton`, standing in `bind` (a transform in the model for each joint), goes to: the place of the child that carries on most nearly the way the bone into it goes (the neck from a chest that also has collar
+/// bones, not whichever was listed first), the first child for the root, or for one with none, on from its own by half the length of the bone it hangs from.
 fn bone_ends(skeleton: &anim::Skeleton, bind: &List<Transform>) -> List<Vec3> {
     let count = skeleton.count
     let mut ends: List<Vec3> = List::with_capacity(count)
     for i in 0..count {
         let place = bind.get(i) else break
+        let parent = skeleton.parents.get(i) else break
+        let mut incoming = vec3(0.0, 0.0, 0.0)
+        if *parent >= 0 {
+            let above = bind.get(*parent as usize) else break
+            incoming = place.position - above.position
+        }
         let mut end = place.position
         let mut found = false
+        let mut best: f32 = -2.0
         for j in (i + 1)..count {
-            let parent = skeleton.parents.get(j) else break
-            if *parent == i as i32 {
-                let child = bind.get(j) else break
+            let up = skeleton.parents.get(j) else break
+            if *up != i as i32 { continue }
+            let child = bind.get(j) else break
+            let along = child.position - place.position
+            let how = if incoming.length > 0.00001 && along.length > 0.00001 { along.normalized.dot(incoming.normalized) } else { -1.0 }
+            if !found || how > best {
                 end = child.position
+                best = how
                 found = true
-                break
             }
+            if incoming.length <= 0.00001 { break }
         }
-        if !found {
-            let parent = skeleton.parents.get(i) else break
-            if *parent >= 0 {
-                let above = bind.get(*parent as usize) else break
-                end = place.position + (place.position - above.position) * 0.5
-            }
-        }
+        if !found && *parent >= 0 { end = place.position + incoming * 0.5 }
         ends.push(end)
     }
     ends
