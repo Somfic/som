@@ -161,7 +161,7 @@ pub fn capacities(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: 
         let mut inertia = (beyond * before / (beyond + before).max(0.000001)).max(0.00001)
         // A leg standing on the ground turns the body above it, not its foot.
         if in_leg(skeleton, morphology, i) { inertia = inertia.max(before) }
-        let swing = 2.0 * 3.1415927 * STABLE_HZ
+        let swing = 2.0 * f32::PI * STABLE_HZ
         let stiffness = (MARGIN * load / SAG).min(inertia * swing * swing)
         let mut limit = UNMEASURED_MARGIN * load
         let mut tone: f32 = 0.0

@@ -69,8 +69,6 @@ fn standing(hip: f32, knee: f32) -> List<Transform> {
 
 // The neutral body posture (`posture.som`): NASA's numbers, and the turns that make a skeleton rest in it.
 
-fn rad(degrees: f32) -> f32 = degrees * 0.017453292
-
 @test
 fn the_msis_posture_is_the_one_in_table_1_of_the_report() {
     let p = Posture::msis()
@@ -181,7 +179,7 @@ fn fitting_a_skeleton_gives_the_named_joints_their_rest_and_leaves_the_others() 
     assert(limits.len == 6, "a limit for each joint")
     let knee = limits.get(2) else @fail("no knee")
     assert(knee.neutral.dot(Posture::msis().knee(&ragdoll::BodyAxes::y_up_facing_z())).abs() > 0.9999, "the knee rests bent 50")
-    assert(near(knee.dead_band, rad(36.75)), "and isn't pulled within the crew's spread of it: {knee.dead_band}")
+    assert(near(knee.dead_band, 36.75.to_radians()), "and isn't pulled within the crew's spread of it: {knee.dead_band}")
     let hip = limits.get(1) else @fail("no hip")
     assert(hip.neutral.dot(Quat::identity()).abs() < 0.99, "the hip is off straight")
     // The root and the one that isn't a joint of a person are as they were.
@@ -488,24 +486,22 @@ fn joint_pointing(i: usize, direction: Vec3) -> (f32, f32, f32, f32, f32, f32) {
     ball_of(ranged.joint(direction.normalized, Quat::identity()))
 }
 
-fn degrees_of(r: f32) -> f32 = r / 0.017453292;
-
 @test
 fn a_hip_that_hangs_straight_down_goes_120_forward_and_20_back_and_45_out_and_30_across_on_the_left() {
     let (flex_min, flex_max, side_min, side_max, twist_min, twist_max) = joint_pointing(1, vec3(0.0, -1.0, 0.0))
     // About the left-right axis a turn forward is negative for a bone that points down: -120 to +20.
-    assert((degrees_of(flex_min) + 120.0).abs() < 0.5 && (degrees_of(flex_max) - 20.0).abs() < 0.5, "flexion {degrees_of(flex_min)} to {degrees_of(flex_max)}")
+    assert((flex_min.to_degrees() + 120.0).abs() < 0.5 && (flex_max.to_degrees() - 20.0).abs() < 0.5, "flexion {flex_min.to_degrees()} to {flex_max.to_degrees()}")
     // Across: out is negative on the left, in positive: -45 to +30.
-    assert((degrees_of(side_min) + 45.0).abs() < 0.5 && (degrees_of(side_max) - 30.0).abs() < 0.5, "across {degrees_of(side_min)} to {degrees_of(side_max)}")
+    assert((side_min.to_degrees() + 45.0).abs() < 0.5 && (side_max.to_degrees() - 30.0).abs() < 0.5, "across {side_min.to_degrees()} to {side_max.to_degrees()}")
     // About the bone: out 45 and in 35 (positive is in, on the left).
-    assert((degrees_of(twist_min) + 45.0).abs() < 0.5 && (degrees_of(twist_max) - 35.0).abs() < 0.5, "twist {degrees_of(twist_min)} to {degrees_of(twist_max)}")
+    assert((twist_min.to_degrees() + 45.0).abs() < 0.5 && (twist_max.to_degrees() - 35.0).abs() < 0.5, "twist {twist_min.to_degrees()} to {twist_max.to_degrees()}")
 }
 
 @test
 fn the_right_hip_goes_the_other_way_across_and_about_its_bone() {
     let (_, _, side_min, side_max, twist_min, twist_max) = joint_pointing(2, vec3(0.0, -1.0, 0.0))
-    assert((degrees_of(side_min) + 30.0).abs() < 0.5 && (degrees_of(side_max) - 45.0).abs() < 0.5, "across {degrees_of(side_min)} to {degrees_of(side_max)}")
-    assert((degrees_of(twist_min) + 35.0).abs() < 0.5 && (degrees_of(twist_max) - 45.0).abs() < 0.5, "twist {degrees_of(twist_min)} to {degrees_of(twist_max)}")
+    assert((side_min.to_degrees() + 30.0).abs() < 0.5 && (side_max.to_degrees() - 45.0).abs() < 0.5, "across {side_min.to_degrees()} to {side_max.to_degrees()}")
+    assert((twist_min.to_degrees() + 35.0).abs() < 0.5 && (twist_max.to_degrees() - 45.0).abs() < 0.5, "twist {twist_min.to_degrees()} to {twist_max.to_degrees()}")
 }
 
 @test
@@ -513,24 +509,24 @@ fn a_hip_built_already_out_to_the_side_has_that_much_less_to_go_out_and_more_to_
     // 17 degrees out on the left.
     let out: f32 = 0.3
     let (_, _, side_min, side_max, _, _) = joint_pointing(1, vec3(out.sin(), -out.cos(), 0.0))
-    let spare = 45.0 - degrees_of(out)
-    assert((degrees_of(side_min) + spare).abs() < 0.8, "out: {degrees_of(side_min)}, not {-spare}")
-    assert((degrees_of(side_max) - (30.0 + degrees_of(out))).abs() < 0.8, "and across: {degrees_of(side_max)}")
+    let spare = 45.0 - out.to_degrees()
+    assert((side_min.to_degrees() + spare).abs() < 0.8, "out: {side_min.to_degrees()}, not {-spare}")
+    assert((side_max.to_degrees() - (30.0 + out.to_degrees())).abs() < 0.8, "and across: {side_max.to_degrees()}")
 }
 
 @test
 fn a_shoulder_built_in_a_t_can_go_down_130_degrees_across_and_up_60_more_out() {
     // The left arm straight out to the side, along x: 90 degrees out. 150 out is possible, and 40 across the body from the neutral one.
     let (_, _, side_min, side_max, _, _) = joint_pointing(4, vec3(1.0, 0.0, 0.0))
-    assert((degrees_of(side_min) + 60.0).abs() < 1.0, "60 more out: {degrees_of(side_min)}")
-    assert((degrees_of(side_max) - 130.0).abs() < 1.0, "130 back down and across: {degrees_of(side_max)}")
+    assert((side_min.to_degrees() + 60.0).abs() < 1.0, "60 more out: {side_min.to_degrees()}")
+    assert((side_max.to_degrees() - 130.0).abs() < 1.0, "130 back down and across: {side_max.to_degrees()}")
 }
 
 @test
 fn a_waist_bends_forward_25_and_back_12_and_to_either_side_12() {
     let (flex_min, flex_max, side_min, side_max, _, _) = joint_pointing(3, vec3(0.0, 1.0, 0.0))
-    assert((degrees_of(flex_min) + 12.0).abs() < 0.5 && (degrees_of(flex_max) - 25.0).abs() < 0.5, "forward and back {degrees_of(flex_min)} to {degrees_of(flex_max)}")
-    assert((degrees_of(side_min) + 12.0).abs() < 0.5 && (degrees_of(side_max) - 12.0).abs() < 0.5, "sideways {degrees_of(side_min)} to {degrees_of(side_max)}")
+    assert((flex_min.to_degrees() + 12.0).abs() < 0.5 && (flex_max.to_degrees() - 25.0).abs() < 0.5, "forward and back {flex_min.to_degrees()} to {flex_max.to_degrees()}")
+    assert((side_min.to_degrees() + 12.0).abs() < 0.5 && (side_max.to_degrees() - 12.0).abs() < 0.5, "sideways {side_min.to_degrees()} to {side_max.to_degrees()}")
 }
 
 @test

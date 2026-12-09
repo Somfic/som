@@ -40,8 +40,6 @@ impl Role {
     }
 }
 
-fn radians(degrees: f32) -> f32 = degrees * 0.017453292;
-
 /// What role joint `i` has, going by `joints`' names and where it is in the body: the hips and the shoulders by name, the ankle (the foot's own joint), the neck and what hangs from it (the head), the joints of the trunk
 /// (the waist and the ones before it) a collar bone, which points to the side and not up, is told from them by `anatomical_joint`, which knows which way a bone points.
 pub fn role_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> Role {
@@ -94,37 +92,37 @@ pub fn ranged_articulation(skeleton: &anim::Skeleton, joints: &Joints, axes: &ra
         Role::Other => return none,
     }
     // About the left-right axis a turn forward (flexion) is negative for a bone that points down and positive for one that points up; and a foot, which points forward, turns down (flexion of the ankle, plantar) by a positive one.
-    let mut low_across = -radians(r.flex)
-    let mut high_across = radians(r.extend)
+    let mut low_across = -r.flex.to_radians()
+    let mut high_across = r.extend.to_radians()
     // Across that, for a limb, a turn toward the middle of the body is positive on the left and away from it on the right.
-    let mut low_along = -radians(r.side_out)
-    let mut high_along = radians(r.side_in)
+    let mut low_along = -r.side_out.to_radians()
+    let mut high_along = r.side_in.to_radians()
     // About the bone itself, in the bone's own frame: the same way for twisting toward the middle as for going away.
-    let mut low_twist = -radians(r.turn_out)
-    let mut high_twist = radians(r.turn_in)
+    let mut low_twist = -r.turn_out.to_radians()
+    let mut high_twist = r.turn_in.to_radians()
     match role {
         Role::Ankle => {
-            low_along = -radians(r.side_in)
-            high_along = radians(r.side_out)
+            low_along = -r.side_in.to_radians()
+            high_along = r.side_out.to_radians()
         },
         Role::Spine => {
             // Up: a turn forward is positive about the left-right axis.
-            low_across = -radians(r.extend)
-            high_across = radians(r.flex)
-            low_along = -radians(r.side_out)
-            high_along = radians(r.side_in)
+            low_across = -r.extend.to_radians()
+            high_across = r.flex.to_radians()
+            low_along = -r.side_out.to_radians()
+            high_along = r.side_in.to_radians()
         },
         Role::Neck => {
-            low_across = -radians(r.extend)
-            high_across = radians(r.flex)
-            low_along = -radians(r.side_out)
-            high_along = radians(r.side_in)
+            low_across = -r.extend.to_radians()
+            high_across = r.flex.to_radians()
+            low_along = -r.side_out.to_radians()
+            high_along = r.side_in.to_radians()
         },
         Role::Head => {
-            low_across = -radians(r.extend)
-            high_across = radians(r.flex)
-            low_along = -radians(r.side_out)
-            high_along = radians(r.side_in)
+            low_across = -r.extend.to_radians()
+            high_across = r.flex.to_radians()
+            low_along = -r.side_out.to_radians()
+            high_along = r.side_in.to_radians()
         },
         _ => {},
     }

@@ -343,7 +343,7 @@ fn capsule_over(held: &List<Vec3>?, joint: Vec3, axis: Vec3, length: f32) -> Fit
 }
 
 /// How much room a capsule takes: its straight part (`2 * half` long) of `radius` across and a ball of the same on each end.
-fn capsule_volume(radius: f32, half: f32) -> f32 = 3.1415927 * radius * radius * (2.0 * half + 1.3333334 * radius);
+fn capsule_volume(radius: f32, half: f32) -> f32 = f32::PI * radius * radius * (2.0 * half + 1.3333334 * radius);
 
 /// `body_fitted` for a skeleton whose bones' points aren't known: each bone the shape a bone usually has.
 pub fn body_of(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology: &Morphology) -> physics::RagdollDesc = body_fitted(skeleton, bind, morphology, &List::empty());
