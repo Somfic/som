@@ -298,6 +298,9 @@ impl Simulation {
         }
     }
 
+    /// Which way and how hard the world pulls now.
+    pub fn gravity_now(&self) -> Vec3 = vec3(0.0, if self.applied { -EARTH } else { 0.0 }, 0.0);
+
     /// The world `dt` seconds on: gravity as it is set, each doll pulled by its joints' tension, then the step.
     pub fn step(&mut self, dt: f32) {
         if self.gravity != self.applied {
@@ -315,7 +318,7 @@ impl Simulation {
             let bind = d.tension.skeleton.bind_pose().places(&d.tension.skeleton)
             let was = bind.get(0) else continue
             let model = place.rotation * was.rotation.inverse
-            d.view = ragdoll::View { current: List::empty(), speed: self.world.velocity_of(root).length, height: ground_below(&self.world, place.position), down: model.inverse.rotate(vec3(0.0, -1.0, 0.0)), forward: vec3(0.0, 0.0, 1.0), seconds: dt }
+            d.view = ragdoll::View { current: List::empty(), speed: self.world.velocity_of(root).length, height: ground_below(&self.world, place.position), down: model.inverse.rotate(vec3(0.0, -1.0, 0.0)), forward: vec3(0.0, 0.0, 1.0), seconds: dt, stand: ragdoll::Stand::read(&self.world, d.id, &d.tension.skeleton, &d.morphology, d.masses.as_slice(), self.gravity_now()) }
             d.tension.relax_layered(&mut self.world, d.id, &mut d.layers, &mut d.view)
         }
         self.pull_held(dt)
@@ -549,7 +552,7 @@ fn copied(points: &List<List<Vec3>>) -> List<List<Vec3>> {
 }
 
 /// What a doll's sources are told before there has been a step.
-fn blank_view() -> ragdoll::View = ragdoll::View { current: List::empty(), speed: 0.0, height: none, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 0.0 };
+fn blank_view() -> ragdoll::View = ragdoll::View { current: List::empty(), speed: 0.0, height: none, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 0.0, stand: none };
 
 /// The sources a ragdoll starts with: the fall reflex, which braces it when it falls, none of it used to start with (`Ragdoll::reflexes`).
 fn reflexes_of(skeleton: &anim::Skeleton, joints: &human::Joints) -> ragdoll::Layers {

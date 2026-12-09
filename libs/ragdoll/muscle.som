@@ -28,7 +28,7 @@ pub struct Capacity {
 }
 
 /// Whether bone `j` is bone `i` or hangs from it.
-fn hangs_from(skeleton: &anim::Skeleton, j: usize, i: usize) -> bool {
+mod fn hangs_from(skeleton: &anim::Skeleton, j: usize, i: usize) -> bool {
     let mut at = j as i32
     let mut steps = 0
     while at >= 0 && steps < skeleton.count {

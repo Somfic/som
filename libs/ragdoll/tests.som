@@ -559,7 +559,7 @@ fn a_body_that_is_falling_pulls_to_its_posture_with_all_it_has_and_lets_go_of_it
 // Layers (`layers.som`): poses from sources, blended.
 
 /// A view of nothing in particular, `seconds` long.
-fn quiet(seconds: f32) -> View = View { current: List::empty(), speed: 0.0, height: 0.0, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds };
+fn quiet(seconds: f32) -> View = View { current: List::empty(), speed: 0.0, height: 0.0, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds, stand: none };
 
 /// The leg's pose with the thigh turned `angle` about x and everything else as it was built, and the muscle strength `strength` for every joint.
 fn leg_layer(angle: f32, strength: f32) -> Layer {
@@ -670,7 +670,7 @@ fn a_reflex_asks_for_nothing_at_rest_braces_falling_and_lets_go_after_landing() 
     // At rest, on the ground: nothing.
     assert(reflex.layer(&skeleton, &quiet(0.016)) == none, "at rest")
     // Falling forward: it brace.
-    let falling = View { current: List::empty(), speed: 4.0, height: 1.5, down: vec3(0.0, -0.6, 0.8), forward: vec3(0.0, 0.0, 1.0), seconds: 0.016 }
+    let falling = View { current: List::empty(), speed: 4.0, height: 1.5, down: vec3(0.0, -0.6, 0.8), forward: vec3(0.0, 0.0, 1.0), seconds: 0.016, stand: none }
     let layer = reflex.layer(&skeleton, &falling) else @fail("falling asks for a pose")
     let b = layer.blend.get(1) else @fail("no blend")
     let s = layer.strength.get(1) else @fail("no strength")
@@ -679,16 +679,16 @@ fn a_reflex_asks_for_nothing_at_rest_braces_falling_and_lets_go_after_landing() 
     assert(*root == 0.0, "the root is the physics'")
     match reflex.stance() { Stance::Falling => {}, _ => @fail("falling") }
     // The ground comes: landed, still all of it, and then less as it lets go.
-    let landing = View { current: List::empty(), speed: 4.0, height: 0.05, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 0.016 }
+    let landing = View { current: List::empty(), speed: 4.0, height: 0.05, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 0.016, stand: none }
     let landed = reflex.layer(&skeleton, &landing) else @fail("landed still braces")
     match reflex.stance() { Stance::Landed => {}, _ => @fail("landed") }
     let held = landed.blend.get(1) else @fail("no blend")
     assert((*held - 1.0).abs() < 0.001, "still all of it just after: {*held}")
-    let slow = View { current: List::empty(), speed: 0.1, height: 0.0, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 0.9 }
+    let slow = View { current: List::empty(), speed: 0.1, height: 0.0, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 0.9, stand: none }
     let easing = reflex.layer(&skeleton, &slow) else @fail("easing")
     let less = easing.blend.get(1) else @fail("no blend")
     assert(*less < 1.0 && *less > 0.0, "letting go: {*less}")
-    let later = View { current: List::empty(), speed: 0.0, height: 0.0, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 2.0 }
+    let later = View { current: List::empty(), speed: 0.0, height: 0.0, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 2.0, stand: none }
     assert(reflex.layer(&skeleton, &later) == none, "and then nothing")
 }
 
@@ -746,3 +746,141 @@ fn a_bone_with_too_few_points_a_helper_and_a_body_with_no_points_have_no_hull() 
     for h in &none_at_all.hulls { assert(h.len == 0, "no points, no hull") }
 }
 
+
+// How a body stands (`sense.som`).
+
+/// A body standing still, its bodies' middles at `centres`, each weighing `masses`.
+fn still(centres: &List<Vec3>) -> List<physics::Motion> {
+    let mut out: List<physics::Motion> = List::empty()
+    for c in centres { out.push(physics::Motion { centre: c, velocity: vec3(0.0, 0.0, 0.0), spin: vec3(0.0, 0.0, 0.0) }) }
+    out
+}
+
+/// The corners of a foot flat on the floor, its middle at `x`, `z`: 0.1 wide and 0.24 long, touched by bone `bone`.
+fn foot_on_floor(bone: usize, x: f32, z: f32, into: &mut List<physics::Contact>) {
+    for corner in 0..4 {
+        let dx = if corner % 2 == 0 { -0.05 } else { 0.05 }
+        let dz = if corner < 2 { -0.12 } else { 0.12 }
+        into.push(physics::Contact { bone, point: vec3(x + dx, 0.0, z + dz), normal: vec3(0.0, 1.0, 0.0), depth: 0.002, body: physics::BodyId { index: 0 } })
+    }
+}
+
+@test
+fn a_leg_standing_on_its_foot_has_the_foot_under_it_and_its_centre_of_mass_is_its_bodies_weighed() {
+    let skeleton = leg()
+    let mut body = leg_body(30.0)
+    let mut chain: List<usize> = List::empty()
+    chain.push(1)
+    chain.push(2)
+    body.limbs.push(Limb { kind: LimbKind::Leg, side: Side::Left, chain })
+    let mut centres: List<Vec3> = List::empty()
+    centres.push(vec3(0.0, 1.0, 0.0))
+    centres.push(vec3(0.0, 0.7, 0.0))
+    centres.push(vec3(0.0, 0.3, 0.0))
+    let masses = [20.0, 6.0, 4.0]
+    let mut contacts: List<physics::Contact> = List::empty()
+    foot_on_floor(2, 0.0, 0.0, &mut contacts)
+    let stand = Stand::of(&skeleton, &body, &masses, still(&centres).as_slice(), contacts.as_slice(), vec3(0.0, -9.81, 0.0))
+    // (20 + 4.2 + 1.2) / 30.
+    assert(near(stand.centre.y, 25.4 / 30.0), "the centre of mass: {stand.centre.y}")
+    assert(stand.up.y > 0.999, "up is against gravity")
+    assert(stand.support.len == 4, "the foot's four corners: {stand.support.len}")
+    let planted = stand.planted.get(0) else @fail("no limb")
+    assert(*planted, "the leg is planted")
+    let capture = stand.capture else @fail("no capture point")
+    assert(capture.length < 0.001, "standing still, it is under the centre: {capture.x} {capture.z}")
+    let margin = stand.margin else @fail("no margin")
+    assert(near(margin, 0.05), "as far as the nearest edge, half the foot's width: {margin}")
+    let height = stand.height() else @fail("no height")
+    assert(near(height, 25.4 / 30.0), "{height}")
+}
+
+@test
+fn moving_forward_carries_the_capture_point_ahead_and_off_the_feet_when_it_is_fast_enough() {
+    let skeleton = leg()
+    let body = leg_body(30.0)
+    let mut motion: List<physics::Motion> = List::empty()
+    for _ in 0..3 { motion.push(physics::Motion { centre: vec3(0.0, 0.981, 0.0), velocity: vec3(0.0, 0.0, 0.05), spin: vec3(0.0, 0.0, 0.0) }) }
+    let mut contacts: List<physics::Contact> = List::empty()
+    foot_on_floor(2, 0.1, 0.0, &mut contacts)
+    foot_on_floor(2, -0.1, 0.0, &mut contacts)
+    let masses = [10.0, 10.0, 10.0]
+    let slow = Stand::of(&skeleton, &body, &masses, motion.as_slice(), contacts.as_slice(), vec3(0.0, -9.81, 0.0))
+    // A pendulum 0.981 tall: sqrt(0.1) of a second ahead.
+    let ahead = slow.capture else @fail("no capture point")
+    assert(near(ahead.z, 0.05 * (0.1 as f32).sqrt()), "{ahead.z}")
+    assert(slow.support.len == 4, "the outer corners of the two feet: {slow.support.len}")
+    let inside = slow.margin else @fail("no margin")
+    assert(inside > 0.0, "slowly, still over the feet: {inside}")
+    for m in 0..3 {
+        let each = motion.get_mut(m) else @fail("no motion")
+        each.velocity = vec3(0.0, 0.0, 1.0)
+    }
+    let fast = Stand::of(&skeleton, &body, &masses, motion.as_slice(), contacts.as_slice(), vec3(0.0, -9.81, 0.0))
+    let off = fast.margin else @fail("no margin")
+    assert(off < 0.0 && near(off, 0.12 - (0.1 as f32).sqrt()), "a metre a second is off the front of the feet: {off}")
+}
+
+@test
+fn a_wall_leant_on_and_a_floor_a_little_way_off_are_not_stood_on_and_nothing_is_none() {
+    let skeleton = leg()
+    let body = leg_body(30.0)
+    let mut centres: List<Vec3> = List::empty()
+    for _ in 0..3 { centres.push(vec3(0.0, 1.0, 0.0)) }
+    let masses = [10.0, 10.0, 10.0]
+    let mut contacts: List<physics::Contact> = List::empty()
+    contacts.push(physics::Contact { bone: 1, point: vec3(0.3, 1.0, 0.0), normal: vec3(-1.0, 0.0, 0.0), depth: 0.0, body: physics::BodyId { index: 0 } })
+    contacts.push(physics::Contact { bone: 2, point: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 1.0, 0.0), depth: -0.05, body: physics::BodyId { index: 0 } })
+    let stand = Stand::of(&skeleton, &body, &masses, still(&centres).as_slice(), contacts.as_slice(), vec3(0.0, -9.81, 0.0))
+    assert(stand.support.len == 0 && stand.capture == none && stand.margin == none && stand.height() == none, "stands on nothing")
+    // In zero gravity there is no capture point, whatever it touches.
+    let mut floor: List<physics::Contact> = List::empty()
+    foot_on_floor(2, 0.0, 0.0, &mut floor)
+    let floating = Stand::of(&skeleton, &body, &masses, still(&centres).as_slice(), floor.as_slice(), vec3(0.0, 0.0, 0.0))
+    assert(floating.support.len == 4 && floating.capture == none, "no gravity, nothing to fall over")
+}
+
+@test
+fn a_four_legged_body_stands_on_the_hooves_that_touch_and_its_support_is_between_them() {
+    let skeleton = quadruped()
+    let body = quadruped_body(500.0)
+    let places = skeleton.bind_pose().places(&skeleton)
+    let mut centres: List<Vec3> = List::empty()
+    for p in &places { centres.push(p.position) }
+    let mut masses: List<f32> = List::empty()
+    for _ in 0..skeleton.count { masses.push(1.0) }
+    // The hooves are joints 5, 8, 11 and 14; the hind right (14) is lifted.
+    let mut contacts: List<physics::Contact> = List::empty()
+    for hoof in [5, 8, 11] {
+        let at = places.get(hoof) else @fail("no hoof")
+        contacts.push(physics::Contact { bone: hoof, point: vec3(at.position.x, 0.0, at.position.z), normal: vec3(0.0, 1.0, 0.0), depth: 0.0, body: physics::BodyId { index: 0 } })
+    }
+    let stand = Stand::of(&skeleton, &body, masses.as_slice(), still(&centres).as_slice(), contacts.as_slice(), vec3(0.0, -9.81, 0.0))
+    assert(stand.planted.len == 4, "a word for each leg")
+    let mut down = 0
+    for p in &stand.planted { if p { down += 1 } }
+    let lifted = stand.planted.get(3) else @fail("no leg")
+    assert(down == 3 && !*lifted, "three hooves down and the hind right up")
+    assert(stand.support.len == 3, "a triangle between them: {stand.support.len}")
+}
+
+@test
+fn a_ragdoll_in_the_fake_world_is_read_standing_on_its_floor() {
+    let mut world = physics::FakeWorld::flat(0.0)
+    let id = made(&mut world, &desc(), standing(0.0, 0.0).as_slice()) else @fail("no ragdoll")
+    let skeleton = leg()
+    let masses = [10.0, 5.0, 3.0]
+    // The shin's sphere is at 0.5, 0.1 round: lowered to the floor it touches it.
+    let mut low: List<Transform> = List::empty()
+    for t in &standing(0.0, 0.0) { low.push(Transform::at(t.position - vec3(0.0, 0.4, 0.0))) }
+    let mut all: List<f32> = List::empty()
+    for _ in 0..low.len { all.push(1.0) }
+    let targets = low.as_slice()
+    let strengths = all.as_slice()
+    if targets.len != strengths.len { @fail("a strength each") }
+    world.drive(id, targets, strengths)
+    physics::World::step(&mut world, 0.5)
+    let stand = Stand::read(&world, id, &skeleton, &leg_body(18.0), &masses, vec3(0.0, -9.81, 0.0))
+    assert(stand.support.len == 1, "the shin's one point: {stand.support.len}")
+    assert(near(stand.velocity.y, -0.8), "it came down 0.4 in half a second: {stand.velocity.y}")
+}

@@ -23,6 +23,21 @@ typedef struct JoltExtHit {
  * the normal takes a lock on the body. */
 bool JoltExt_CastRayClosest(const JPH_PhysicsSystem* system, const JPH_RVec3* origin, const JPH_Vec3* direction, JoltExtHit* hit);
 
+/* Where a body touches another: a point on the other's surface, the other's normal there (length 1, toward the
+ * body), how far the body is into it (less than 0 for a gap), and the other's `JPH_BodyID`. */
+typedef struct JoltExtContact {
+	JPH_Vec3 point;
+	JPH_Vec3 normal;
+	float depth;
+	JPH_BodyID body;
+} JoltExtContact;
+
+/* What `body` touches, or comes within `margin` of, other than the bodies of its own collision group (the rest of
+ * its ragdoll), as the solver would see it: for each body it touches, the corners of where their faces meet, four at
+ * most. Up to `max` are written to `contacts`; how many there were. joltc's `JPH_NarrowPhaseQuery_CollideShape` gives
+ * each hit to a C callback and no faces to make the corners from. */
+int JoltExt_BodyContacts(const JPH_PhysicsSystem* system, JPH_BodyID body, float margin, JoltExtContact* contacts, int max);
+
 /* A ragdoll part that hangs from its parent on a hinge: a knee or an elbow. joltc's
  * `JPH_RagdollSettings_SetPartToParent` takes only a swing and twist. The positions and axes are in the space
  * the ragdoll is made in, the world's, the way the settings say. */

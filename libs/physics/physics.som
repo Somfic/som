@@ -161,6 +161,24 @@ pub struct Muscle {
 
 impl Copy for Muscle {}
 
+/// How a body moves: where its middle (its centre of mass) is, how fast that goes in metres a second, and how fast it turns, in radians a second about the axis it turns on.
+@Copy
+pub struct Motion {
+    pub centre: Vec3,
+    pub velocity: Vec3,
+    pub spin: Vec3,
+}
+
+/// Where a bone of a ragdoll touches something that isn't the ragdoll: a point on what it touches, which way that faces there (length 1, toward the bone), how far the bone is into it (less than 0 for a gap), and what it is.
+@Copy
+pub struct Contact {
+    pub bone: usize,
+    pub point: Vec3,
+    pub normal: Vec3,
+    pub depth: f32,
+    pub body: BodyId,
+}
+
 /// A ragdoll: the bodies of a skeleton's bones, parents before their children.
 pub struct RagdollDesc {
     pub bones: List<BoneDesc>,
@@ -222,4 +240,10 @@ pub trait World {
 
     /// Where each bone is now, written to `into`, a transform for each.
     pub fn read_pose(&self, id: RagdollId, into: &mut [Transform]);
+
+    /// How each bone's body moves now, written to `into`, one for each.
+    pub fn read_motion(&self, id: RagdollId, into: &mut [Motion]);
+
+    /// Where the ragdoll's bodies touch something other than the ragdoll, or come within `margin` metres of it, added to `into`: the points a body rests on, a few for each thing it touches (the corners of a foot flat on a floor).
+    pub fn ragdoll_contacts(&self, id: RagdollId, margin: f32, into: &mut List<Contact>);
 }

@@ -407,3 +407,80 @@ fn a_body_with_a_hull_rests_on_the_hull_and_not_on_the_capsule_it_would_have_had
     let slab = read.get(0) else return
     assert(slab.position.y > 0.03 && slab.position.y < 0.12, "it lies on the hull, 0.05 up and not 0.5: {slab.position.y}")
 }
+
+/// A ragdoll of one body, a box 0.2 wide and 0.3 long, its middle `height` up: a foot on its own.
+fn foot(world: &mut World, height: f32) -> physics::RagdollId {
+    let mut bones: List<physics::BoneDesc> = List::empty()
+    bones.push(physics::BoneDesc { name: string::from("foot"), parent: none, shape: physics::Shape::Cuboid(vec3(0.1, 0.04, 0.15)), offset: Transform::identity(), mass: 2.0, joint: physics::Joint::Fixed })
+    let desc = physics::RagdollDesc { bones, hulls: List::empty() }
+    let mut pose: List<Transform> = List::empty()
+    pose.push(Transform::at(vec3(0.0, height, 0.0)))
+    made(world, &desc, pose.as_slice()) else @fail("no foot")
+}
+
+@test
+fn a_foot_flat_on_the_floor_touches_it_at_its_four_corners() {
+    let mut world = floor_world()
+    let id = foot(&mut world, 0.2)
+    for _ in 0..90 { world.step(1.0 / 60.0) }
+    let mut contacts: List<physics::Contact> = List::empty()
+    physics::World::ragdoll_contacts(&world, id, 0.01, &mut contacts)
+    assert(contacts.len == 4, "four corners: {contacts.len}")
+    let mut low = vec3(1.0, 1.0, 1.0)
+    let mut high = vec3(-1.0, -1.0, -1.0)
+    for c in &contacts {
+        assert(c.bone == 0 && c.point.y.abs() < 0.02 && c.normal.y > 0.99, "on the floor, which faces up: {c.point.y} {c.normal.y}")
+        low = vec3(low.x.min(c.point.x), 0.0, low.z.min(c.point.z))
+        high = vec3(high.x.max(c.point.x), 0.0, high.z.max(c.point.z))
+    }
+    assert(near(high.x - low.x, 0.2) && near(high.z - low.z, 0.3), "as wide and long as the foot: {high.x - low.x} {high.z - low.z}")
+}
+
+@test
+fn a_body_in_the_air_touches_nothing_until_it_is_within_the_margin() {
+    let mut world = floor_world()
+    let id = foot(&mut world, 0.2)
+    let mut contacts: List<physics::Contact> = List::empty()
+    // Its bottom is 0.16 up.
+    physics::World::ragdoll_contacts(&world, id, 0.05, &mut contacts)
+    assert(contacts.len == 0, "out of reach: {contacts.len}")
+    physics::World::ragdoll_contacts(&world, id, 0.2, &mut contacts)
+    assert(contacts.len > 0, "within a margin that reaches")
+    let gap = contacts.get(0) else @fail("no contact")
+    assert((gap.depth + 0.16).abs() < 0.02, "a gap is a depth below 0: {gap.depth}")
+}
+
+@test
+fn a_ragdoll_lying_on_the_floor_touches_it_and_not_itself() {
+    let mut world = floor_world()
+    let id = made_leg(&mut world, 1.0) else @fail("no leg")
+    for _ in 0..240 { world.step(1.0 / 60.0) }
+    let mut contacts: List<physics::Contact> = List::empty()
+    physics::World::ragdoll_contacts(&world, id, 0.01, &mut contacts)
+    assert(contacts.len > 0, "it lies on the floor")
+    for c in &contacts {
+        assert(physics::World::ragdoll_bone(&world, c.body) == none, "what it touches is not its own body")
+        assert(c.point.y.abs() < 0.03, "on the floor: {c.point.y}")
+    }
+}
+
+@test
+fn a_falling_ragdolls_bodies_move_down_as_fast_as_gravity_has_made_them_and_their_middles_are_their_shapes() {
+    let mut world = floor_world()
+    let id = made_leg(&mut world, 5.0) else @fail("no leg")
+    for _ in 0..30 { world.step(1.0 / 60.0) }
+    let mut motion: List<physics::Motion> = List::empty()
+    for _ in 0..3 { motion.push(physics::Motion { centre: vec3(0.0, 0.0, 0.0), velocity: vec3(0.0, 0.0, 0.0), spin: vec3(0.0, 0.0, 0.0) }) }
+    physics::World::read_motion(&world, id, motion.as_slice_mut())
+    let mut pose = leg_pose(0.0)
+    physics::World::read_pose(&world, id, pose.as_slice_mut())
+    for b in 0..3 {
+        let m = motion.get(b) else @fail("no motion")
+        assert((m.velocity.y + 4.905).abs() < 0.1, "half a second of gravity: {m.velocity.y}")
+        assert(m.spin.length < 0.1, "not turning: {m.spin.length}")
+    }
+    // The thigh's middle is its capsule's, a quarter metre below its joint.
+    let thigh = motion.get(1) else @fail("no thigh")
+    let joint = pose.get(1) else @fail("no thigh")
+    assert(near(joint.position.y - thigh.centre.y, 0.25), "{joint.position.y} {thigh.centre.y}")
+}

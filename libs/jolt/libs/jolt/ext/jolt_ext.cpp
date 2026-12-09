@@ -10,6 +10,9 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/ManifoldBetweenTwoFaces.h>
+#include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 #include <Jolt/Physics/Ragdoll/Ragdoll.h>
@@ -48,6 +51,85 @@ bool JoltExt_CastRayClosest(const JPH_PhysicsSystem* system, const JPH_RVec3* or
 		normal = lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point);
 	Put(&hit->normal, normal);
 	return true;
+}
+
+// Every body but `self` and the others of its collision group.
+class OtherThanGroup : public BodyFilter
+{
+public:
+	OtherThanGroup(BodyID self, const CollisionGroup& group) : mSelf(self), mGroup(group) {}
+
+	bool ShouldCollide(const BodyID& body) const override
+	{
+		return body != mSelf;
+	}
+
+	bool ShouldCollideLocked(const Body& body) const override
+	{
+		const CollisionGroup& other = body.GetCollisionGroup();
+		if (mGroup.GetGroupID() == CollisionGroup::cInvalidGroup)
+			return true;
+		return other.GetGroupID() != mGroup.GetGroupID() || other.GetGroupFilter() != mGroup.GetGroupFilter();
+	}
+
+private:
+	BodyID mSelf;
+	CollisionGroup mGroup;
+};
+
+int JoltExt_BodyContacts(const JPH_PhysicsSystem* system, JPH_BodyID body, float margin, JoltExtContact* contacts, int max)
+{
+	auto physics = reinterpret_cast<const PhysicsSystem*>(system);
+	BodyID id(body);
+	RefConst<Shape> shape;
+	RMat44 transform;
+	CollisionGroup group;
+	{
+		// Let go of it before the query, which locks the bodies it meets.
+		BodyLockRead lock(physics->GetBodyLockInterface(), id);
+		if (!lock.Succeeded())
+			return 0;
+		const Body& found = lock.GetBody();
+		shape = found.GetShape();
+		transform = found.GetCenterOfMassTransform();
+		group = found.GetCollisionGroup();
+	}
+
+	CollideShapeSettings settings;
+	settings.mMaxSeparationDistance = margin;
+	settings.mCollectFacesMode = ECollectFacesMode::CollectFaces;
+	RVec3 base = transform.GetTranslation();
+	AllHitCollisionCollector<CollideShapeCollector> collector;
+	OtherThanGroup filter(id, group);
+	physics->GetNarrowPhaseQuery().CollideShape(shape, Vec3::sOne(), transform, settings, base, collector, { }, { }, filter);
+
+	int count = 0;
+	for (const CollideShapeResult& hit : collector.mHits)
+	{
+		Vec3 axis = hit.mPenetrationAxis.NormalizedOr(Vec3::sAxisY());
+		ContactPoints on1, on2;
+		ManifoldBetweenTwoFaces(hit.mContactPointOn1, hit.mContactPointOn2, axis, margin, hit.mShape1Face, hit.mShape2Face, on1, on2, base);
+		if (on2.empty())
+		{
+			on1.push_back(hit.mContactPointOn1);
+			on2.push_back(hit.mContactPointOn2);
+		}
+		if (on2.size() > 4)
+			PruneContactPoints(axis, on1, on2, base);
+		for (Vec3 point : on2)
+		{
+			if (count >= max)
+				return count;
+			RVec3 world = base + point;
+			JoltExtContact& contact = contacts[count++];
+			contact.point = { (float)world.GetX(), (float)world.GetY(), (float)world.GetZ() };
+			// The axis moves the other out of this body, so its surface faces back along it.
+			Put(&contact.normal, -axis);
+			contact.depth = hit.mPenetrationDepth;
+			contact.body = hit.mBodyID2.GetIndexAndSequenceNumber();
+		}
+	}
+	return count;
 }
 
 void JoltExt_RagdollSettings_SetPartToParentHinge(JPH_RagdollSettings* settings, int partIndex, const JoltExtHinge* hinge)

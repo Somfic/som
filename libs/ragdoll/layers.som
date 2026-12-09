@@ -13,6 +13,8 @@ pub struct View {
     pub forward: Vec3,
     /// How long the step is, in seconds.
     pub seconds: f32,
+    /// How it stands (`Stand`): where its centre of mass is, what it stands on, which limbs are planted. None if it isn't known.
+    pub stand: Stand?,
 }
 
 /// What one source asks for: a rotation for each joint (`pose`, local to the parent), how much of each it is deciding (`blend`, from 0 to 1), and how hard the muscles pull to it (`strength`, from 0 to 1, a share of what they can).

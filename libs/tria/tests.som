@@ -785,3 +785,24 @@ fn a_man_pulled_to_his_animation_ends_up_much_nearer_it_than_one_who_is_not() {
     // Half of it is between: the blend is a blend.
     assert(half < without && half > with - 0.02, "and {half} with half of it")
 }
+
+@test
+fn the_man_lying_on_the_floor_is_known_to_stand_on_it_low_and_still_with_his_centre_of_mass_over_where_he_lies() {
+    let made = man_base() else return
+    let skeleton = made[0]
+    let points = made[1]
+    let mut sim = Simulation::new()
+    sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
+    let who = ecs::Entity { index: 0, generation: 0 }
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.4, 0.0)), &points, &human::Build::man(80.0), &human::Joints::base_mesh()), "a ragdoll from the skeleton")
+    for _ in 0..240 { sim.advance(1.0 / 60.0) }
+    let doll = sim.dolls.get(0) else @fail("no doll")
+    let stand = &doll.view.stand else @fail("the sources aren't told how he stands")
+    assert(stand.support.len >= 3, "he lies on an area: {stand.support.len} corners")
+    let height = stand.height() else @fail("no height")
+    assert(height > 0.03 && height < 0.4, "his centre of mass is near the floor: {height}")
+    assert(stand.velocity.length < 0.3, "and still: {stand.velocity.length}")
+    let margin = stand.margin else @fail("no margin")
+    assert(margin > 0.0, "over what he lies on: {margin}")
+    assert(stand.planted.len == 4, "a word for each limb: {stand.planted.len}")
+}

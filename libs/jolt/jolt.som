@@ -58,6 +58,9 @@ use physics from "../physics"
 @const FRICTION: f32 = 0.6
 @const BOUNCE: f32 = 0.0
 
+/// The most points a body of a ragdoll is said to touch things at: four for each of a few things.
+@const CONTACTS_A_BODY: usize = 16
+
 /// How many times the solver goes over the velocities and over the positions in each collision step.
 @const VELOCITY_STEPS: u32 = 20
 @const POSITION_STEPS: u32 = 6
@@ -598,6 +601,36 @@ impl physics::World for World {
             let mut rotation = JPHQuat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
             jph_body_interface_get_position_and_rotation(bodies, body, &mut position, &mut rotation)
             into[b] = Transform::new(vec3_of(&position), quat_of(&rotation))
+        }
+    }
+
+    fn read_motion(&self, id: physics::RagdollId, into: &mut [physics::Motion]) {
+        let ragdoll = self.ragdolls.get(id.index as usize) else return
+        if !ragdoll.alive { return }
+        let bodies = jph_physics_system_get_body_interface(self.system)
+        for b in 0..into.len {
+            let body = jph_ragdoll_get_body_id(ragdoll.handle, b as i32)
+            let mut centre = JPHVec3 { x: 0.0, y: 0.0, z: 0.0 }
+            let mut velocity = JPHVec3 { x: 0.0, y: 0.0, z: 0.0 }
+            let mut spin = JPHVec3 { x: 0.0, y: 0.0, z: 0.0 }
+            jph_body_interface_get_center_of_mass_position(bodies, body, &mut centre)
+            jph_body_interface_get_linear_velocity(bodies, body, &mut velocity)
+            jph_body_interface_get_angular_velocity(bodies, body, &mut spin)
+            into[b] = physics::Motion { centre: vec3_of(&centre), velocity: vec3_of(&velocity), spin: vec3_of(&spin) }
+        }
+    }
+
+    fn ragdoll_contacts(&self, id: physics::RagdollId, margin: f32, into: &mut List<physics::Contact>) {
+        let ragdoll = self.ragdolls.get(id.index as usize) else return
+        if !ragdoll.alive { return }
+        let mut found: [JoltExtContact; CONTACTS_A_BODY] = zeroed()
+        for b in 0..ragdoll.parents.len {
+            let body = jph_ragdoll_get_body_id(ragdoll.handle, b as i32)
+            let count = jolt_ext_body_contacts(self.system, body, margin, &mut found[0], CONTACTS_A_BODY as i32)
+            for c in 0..(count as usize).min(CONTACTS_A_BODY) {
+                let contact = found.get(c) else break
+                into.push(physics::Contact { bone: b, point: vec3_of(&contact.point), normal: vec3_of(&contact.normal), depth: contact.depth, body: physics::BodyId { index: contact.body } })
+            }
         }
     }
 }
