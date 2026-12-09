@@ -6,32 +6,8 @@
 //! `Posture::tolerance()` is how far the crew's differ, half the spread of each joint across the six, which is the dead band a joint isn't pulled inside (`anim::Limits::dead_band`).
 //!
 //! The angles are the report's, clinical ones: flexion, abduction, plantar extension. `fit` turns them into each joint's rest in a skeleton, for the joints a human skeleton calls by name (`Joints`), if its bind pose is a person
-//! standing with the joints' own frames along the body's (`BodyAxes`), which is how a ragdoll's skeleton is made.
+//! standing with the joints' own frames along the body's (`ragdoll::BodyAxes`), which is how a ragdoll's skeleton is made.
 
-use anim from "../anim"
-use ik from "../ik"
-
-/// Which side of the body a joint is: the abduction and the turn of an arm or a leg go the other way for the other.
-pub enum Side {
-    Left,
-    Right,
-}
-
-impl Copy for Side {}
-
-/// The body's directions in the skeleton's space, each of length 1: up, the way it faces, and to its left. Right-handed, so `left` is `up.cross(forward)`... for y up, facing +z, the left is +x.
-pub struct BodyAxes {
-    pub up: Vec3,
-    pub forward: Vec3,
-    pub left: Vec3,
-}
-
-impl Copy for BodyAxes {}
-
-impl BodyAxes {
-    /// y up, facing +z, so the left is +x.
-    pub fn y_up_facing_z() -> BodyAxes = BodyAxes { up: vec3(0.0, 1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), left: vec3(1.0, 0.0, 0.0) };
-}
 
 /// A posture, in degrees, as Table 1 of the report has it: what each joint is bent by from the person standing straight with the arms down.
 pub struct Posture {
@@ -137,27 +113,27 @@ impl Posture {
     // The turns, which depend on which way a bone points: a limb hangs down, so its flexion carries its end forward, and the trunk and neck point up, so theirs does by the other turn about the same axis.
 
     /// The hip: the thigh swung forward, then out to the side.
-    pub fn hip(&self, axes: &BodyAxes, side: Side) -> Quat {
+    pub fn hip(&self, axes: &ragdoll::BodyAxes, side: ragdoll::Side) -> Quat {
         let flexed = Quat::from_axis_angle(axes.left, -degrees(self.hip_flexion))
         away(axes, side, self.hip_abduction) * flexed
     }
 
     /// The knee: the shin folded back.
-    pub fn knee(&self, axes: &BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, degrees(self.knee_flexion));
+    pub fn knee(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, degrees(self.knee_flexion));
 
     /// The ankle: the foot's toes down.
-    pub fn ankle(&self, axes: &BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, degrees(self.ankle_plantar));
+    pub fn ankle(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, degrees(self.ankle_plantar));
 
     /// The waist: the trunk bent forward.
-    pub fn waist(&self, axes: &BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, degrees(self.waist_flexion));
+    pub fn waist(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, degrees(self.waist_flexion));
 
     /// The neck: the head bent forward.
-    pub fn neck(&self, axes: &BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, degrees(self.neck_flexion));
+    pub fn neck(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, degrees(self.neck_flexion));
 
     /// The shoulder: the arm turned in about itself, then out to the side, then raised forward. (The report doesn't say in what order its angles were measured: this is the order that
     /// puts an arm that is turned in, out and forward where a person's rests.)
-    pub fn shoulder(&self, axes: &BodyAxes, side: Side) -> Quat {
-        let inward = match side { Side::Left => -1.0, Side::Right => 1.0 }
+    pub fn shoulder(&self, axes: &ragdoll::BodyAxes, side: ragdoll::Side) -> Quat {
+        let inward = match side { ragdoll::Side::Left => -1.0, ragdoll::Side::Right => 1.0 }
         let turned = Quat::from_axis_angle(axes.up, inward * degrees(self.shoulder_rotation))
         let out = away(axes, side, self.shoulder_abduction)
         let raised = Quat::from_axis_angle(axes.left, -degrees(self.shoulder_flexion))
@@ -165,41 +141,16 @@ impl Posture {
     }
 
     /// The elbow: the forearm folded forward.
-    pub fn elbow(&self, axes: &BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, -degrees(self.elbow_flexion));
+    pub fn elbow(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, -degrees(self.elbow_flexion));
 }
 
 /// `angle` degrees as radians.
 fn degrees(angle: f32) -> f32 = angle * 0.017453292;
 
 /// A limb hanging down, turned out from the middle of the body by `angle` degrees: about the way it faces, the left one one way and the right the other.
-fn away(axes: &BodyAxes, side: Side, angle: f32) -> Quat {
-    let outward = match side { Side::Left => 1.0, Side::Right => -1.0 }
+fn away(axes: &ragdoll::BodyAxes, side: ragdoll::Side, angle: f32) -> Quat {
+    let outward = match side { ragdoll::Side::Left => 1.0, ragdoll::Side::Right => -1.0 }
     Quat::from_axis_angle(axes.forward, outward * degrees(angle))
-}
-
-/// What a skeleton calls the joints that have a posture: a name for each, which `fit` looks up. `Joints::humanoid()` is the common rig naming.
-pub struct Joints {
-    pub left_hip: string,
-    pub right_hip: string,
-    pub left_knee: string,
-    pub right_knee: string,
-    pub left_ankle: string,
-    pub right_ankle: string,
-    pub waist: string,
-    pub neck: string,
-    pub left_shoulder: string,
-    pub right_shoulder: string,
-    pub left_elbow: string,
-    pub right_elbow: string,
-}
-
-impl Joints {
-    /// The names a humanoid rig usually has (Mixamo's, without its prefix).
-    pub fn humanoid() -> Joints = Joints {
-        left_hip: string::from("LeftUpLeg"), right_hip: string::from("RightUpLeg"), left_knee: string::from("LeftLeg"), right_knee: string::from("RightLeg"),
-        left_ankle: string::from("LeftFoot"), right_ankle: string::from("RightFoot"), waist: string::from("Spine"), neck: string::from("Neck"),
-        left_shoulder: string::from("LeftArm"), right_shoulder: string::from("RightArm"), left_elbow: string::from("LeftForeArm"), right_elbow: string::from("RightForeArm"),
-    };
 }
 
 /// Where a joint is let to move inside, in radians, whatever the report's spread of it: a joint with no difference between the crew isn't pulled by a hair's breadth off it.
@@ -207,11 +158,11 @@ impl Joints {
 
 impl Posture {
     /// Gives each of `joints` the posture as its rest, pulled to by `tension`: `limits[i].neutral` is the joint's bind rotation turned by the posture's angle for it, and its dead band is `tolerance`'s angle for it, in a `Limits` for each joint of
-    /// `skeleton` (made `free` where there is none yet). The joint frames are taken to be along the body's in the bind pose (`BodyAxes`): a rig whose frames aren't needs its own offsets.
-    pub fn fit(&self, skeleton: &anim::Skeleton, joints: &Joints, axes: &BodyAxes, tolerance: &Posture, tension: f32, limits: &mut List<anim::Limits>) {
+    /// `skeleton` (made `free` where there is none yet). The joint frames are taken to be along the body's in the bind pose (`ragdoll::BodyAxes`): a rig whose frames aren't needs its own offsets.
+    pub fn fit(&self, skeleton: &anim::Skeleton, joints: &Joints, axes: &ragdoll::BodyAxes, tolerance: &Posture, tension: f32, limits: &mut List<anim::Limits>) {
         while limits.len < skeleton.count { limits.push(anim::Limits::free()) }
-        self.set(skeleton, &joints.left_hip, self.hip(axes, Side::Left), degrees(tolerance.hip_flexion.max(tolerance.hip_abduction)), tension, limits)
-        self.set(skeleton, &joints.right_hip, self.hip(axes, Side::Right), degrees(tolerance.hip_flexion.max(tolerance.hip_abduction)), tension, limits)
+        self.set(skeleton, &joints.left_hip, self.hip(axes, ragdoll::Side::Left), degrees(tolerance.hip_flexion.max(tolerance.hip_abduction)), tension, limits)
+        self.set(skeleton, &joints.right_hip, self.hip(axes, ragdoll::Side::Right), degrees(tolerance.hip_flexion.max(tolerance.hip_abduction)), tension, limits)
         self.set(skeleton, &joints.left_knee, self.knee(axes), degrees(tolerance.knee_flexion), tension, limits)
         self.set(skeleton, &joints.right_knee, self.knee(axes), degrees(tolerance.knee_flexion), tension, limits)
         self.set(skeleton, &joints.left_ankle, self.ankle(axes), degrees(tolerance.ankle_plantar), tension, limits)
@@ -219,8 +170,8 @@ impl Posture {
         self.set(skeleton, &joints.waist, self.waist(axes), degrees(tolerance.waist_flexion), tension, limits)
         self.set(skeleton, &joints.neck, self.neck(axes), degrees(tolerance.neck_flexion), tension, limits)
         let arm = degrees(tolerance.shoulder_flexion.max(tolerance.shoulder_abduction).max(tolerance.shoulder_rotation))
-        self.set(skeleton, &joints.left_shoulder, self.shoulder(axes, Side::Left), arm, tension, limits)
-        self.set(skeleton, &joints.right_shoulder, self.shoulder(axes, Side::Right), arm, tension, limits)
+        self.set(skeleton, &joints.left_shoulder, self.shoulder(axes, ragdoll::Side::Left), arm, tension, limits)
+        self.set(skeleton, &joints.right_shoulder, self.shoulder(axes, ragdoll::Side::Right), arm, tension, limits)
         self.set(skeleton, &joints.left_elbow, self.elbow(axes), degrees(tolerance.elbow_flexion), tension, limits)
         self.set(skeleton, &joints.right_elbow, self.elbow(axes), degrees(tolerance.elbow_flexion), tension, limits)
     }
@@ -277,7 +228,7 @@ impl Posture {
     /// folded back from it by the knee's, the foot's toes down by the ankle's, the upper arm raised and out by the shoulder's, the forearm folded forward from it by the elbow's, the trunk and neck bent forward), and each joint's rest is the turn
     /// that takes the way its bone points in the bind pose (`bind`: `Pose::places`) to that, which leaves its twist as the bind pose had it. The joints it doesn't speak of keep their bind rotation, carried round with their parents. Every joint of `skeleton`
     /// gets a rest in `limits` (a `Limits` for each, made if there isn't one); the dead band and tension are for the posture's joints.
-    pub fn fit_by_directions(&self, skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joints, axes: &BodyAxes, tolerance: &Posture, tension: f32, limits: &mut List<anim::Limits>) {
+    pub fn fit_by_directions(&self, skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joints, axes: &ragdoll::BodyAxes, tolerance: &Posture, tension: f32, limits: &mut List<anim::Limits>) {
         let count = skeleton.count
         while limits.len < count { limits.push(anim::Limits::free()) }
         // The way each bone the posture speaks of points, by joint, and how far from it the joint isn't pulled.
@@ -290,8 +241,8 @@ impl Posture {
         let down = -axes.up
         let legs = degrees(tolerance.hip_flexion.max(tolerance.hip_abduction))
         let arm = degrees(tolerance.shoulder_flexion.max(tolerance.shoulder_abduction).max(tolerance.shoulder_rotation))
-        for side in [Side::Left, Side::Right] {
-            let left = match side { Side::Left => true, Side::Right => false }
+        for side in [ragdoll::Side::Left, ragdoll::Side::Right] {
+            let left = match side { ragdoll::Side::Left => true, ragdoll::Side::Right => false }
             let thigh = self.hip(axes, side).rotate(down)
             // The shin is folded back from the thigh, and the foot is square to the shin and then toes down.
             let shin = Quat::from_axis_angle(axes.left, degrees(self.knee_flexion)).rotate(thigh)

@@ -1,4 +1,4 @@
-// What a person does falling: braces for the ground. A `Stance` says which part of a fall a body is in, from what it is doing and how far above the ground it is, and which way it is falling, in its own frame, says how it braces.
+// What a body does falling: braces for the ground. A `Stance` says which part of a fall a body is in, from what it is doing and how far above the ground it is, and which way it is falling, in its own frame, says how it braces.
 
 /// Which part of a fall a body is in.
 pub enum Stance {
@@ -84,7 +84,7 @@ pub fn envelope(stance: Stance, held: f32) -> f32 {
     }
 }
 
-/// A fall as a source: while the body falls it asks for the pose of a person bracing, the way it is tipping (`Posture::brace_forward` or `brace_back`), at full strength, and when it lands lets go of it over a second. At rest it asks for nothing.
+/// A fall as a source: while the body falls it asks for the pose of bracing the way it is tipping, at full strength, and when it lands lets go of it over a second. At rest it asks for nothing.
 pub struct FallReflex {
     forward: anim::Pose,
     back: anim::Pose,
@@ -94,12 +94,8 @@ pub struct FallReflex {
 }
 
 impl FallReflex {
-    /// The reflex of the skeleton whose joints are called what `joints` says.
-    pub fn new(skeleton: &anim::Skeleton, joints: &Joints, axes: &BodyAxes) -> FallReflex {
-        let forward = PoseSource::of_posture(string::from("brace forward"), skeleton, joints, axes, &Posture::brace_forward(), 1.0)
-        let back = PoseSource::of_posture(string::from("brace back"), skeleton, joints, axes, &Posture::brace_back(), 1.0)
-        FallReflex { forward: forward.pose, back: back.pose, stance: Stance::Resting, tip: Tip::Forward, held: 0.0 }
-    }
+    /// The reflex that braces in the pose `forward` when the body tips toward its front, and `back` toward its back: a creature's library says what those are for it (`human::fall_reflex`).
+    pub fn new(forward: anim::Pose, back: anim::Pose) -> FallReflex = FallReflex { forward, back, stance: Stance::Resting, tip: Tip::Forward, held: 0.0 };
 
     /// Which part of a fall the body is in.
     pub fn stance(&self) -> Stance = self.stance;

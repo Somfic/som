@@ -1,0 +1,20 @@
+// How strong a person's joints are, as measured.
+
+/// What the six men NASA measured weighed, in kilograms (135 to 170 pounds, 155 on average): what the torques below are of, which a heavier or lighter person's go by.
+@const MEASURED_KILOS: f32 = 70.0
+
+/// Newton metres in a foot pound, which NASA's torques are in.
+@const NEWTON_METRES_A_FOOT_POUND: f32 = 1.3558
+
+/// The strongest a joint is of a person of `MEASURED_KILOS`, in newton metres, from NASA TP 3613 (Comparison of Extravehicular Mobility Unit (EMU) Suited and Unsuited Isolated Joint Strength Measurements, 1996):
+/// six men's concentric torque at a constant speed over the joint's range, unsuited, the best of the directions the joint turns in, in pounds feet there (knee extension 110, shoulder extension 55, elbow flexion
+/// and extension 29). Joints that paper didn't measure (the hip, ankle, waist and neck) have none.
+mod fn measured_strength(joints: &Joints, name: &string) -> f32? {
+    if *name == joints.left_knee || *name == joints.right_knee { return 110.0 * NEWTON_METRES_A_FOOT_POUND }
+    if *name == joints.left_shoulder || *name == joints.right_shoulder { return 55.0 * NEWTON_METRES_A_FOOT_POUND }
+    if *name == joints.left_elbow || *name == joints.right_elbow { return 29.0 * NEWTON_METRES_A_FOOT_POUND }
+    none
+}
+
+/// How strong a person of `kilos` is next to one of `MEASURED_KILOS`: strength goes as the area of a muscle's section, which goes as weight to the power of two thirds.
+mod fn strength_of(kilos: f32) -> f32 = (kilos / MEASURED_KILOS).pow(0.6666667);

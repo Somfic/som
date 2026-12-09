@@ -194,167 +194,7 @@ fn relaxing_a_ragdoll_every_frame_brings_it_to_its_neutral_posture() {
     assert((turned(&world, id, 2) - 0.8).abs() < 0.03, "the knee to 0.8: {turned(&world, id, 2)}")
 }
 
-// The neutral body posture (`posture.som`): NASA's numbers, and the turns that make a skeleton rest in it.
-
-fn rad(degrees: f32) -> f32 = degrees * 0.017453292
-
-@test
-fn the_msis_posture_is_the_one_in_table_1_of_the_report() {
-    let p = Posture::msis()
-    assert(near(p.hip_flexion, 50.0) && near(p.hip_abduction, 18.5) && near(p.knee_flexion, 50.0) && near(p.ankle_plantar, 21.0), "the legs")
-    assert(near(p.waist_flexion, 0.0) && near(p.neck_flexion, 24.0), "the trunk")
-    assert(near(p.shoulder_flexion, 36.0) && near(p.shoulder_abduction, 50.0) && near(p.shoulder_rotation, 86.6) && near(p.elbow_flexion, 90.0), "the arms")
-}
-
-@test
-fn six_crew_members_are_in_the_table_each_side_averaged() {
-    let crew = Posture::crew()
-    assert(crew.len == 6, "six")
-    // Crew 2's knees are 83 and 87: 85. Crew 6's are 11 and 12.
-    let two = crew.get(1) else @fail("no crew 2")
-    let six = crew.get(5) else @fail("no crew 6")
-    assert(near(two.knee_flexion, 85.0) && near(six.knee_flexion, 11.5), "knees: {two.knee_flexion} {six.knee_flexion}")
-    // Crew 3's ankles are 29 and 30; crew 4's shoulders are 33 and 35 of flexion.
-    let three = crew.get(2) else @fail("no crew 3")
-    let four = crew.get(3) else @fail("no crew 4")
-    assert(near(three.ankle_plantar, 29.5) && near(four.shoulder_flexion, 34.0), "ankle and shoulder")
-}
-
-@test
-fn the_tolerance_is_half_the_spread_of_the_crew_in_each_joint() {
-    let t = Posture::tolerance()
-    // The knee goes from crew 6's 11.5 to crew 2's 85; the hip from 12 to 33; the waist from 0 to crew 1's 13.
-    assert(near(t.knee_flexion, 36.75), "knee {t.knee_flexion}")
-    assert(near(t.hip_flexion, 10.5), "hip {t.hip_flexion}")
-    assert(near(t.waist_flexion, 6.5), "waist {t.waist_flexion}")
-    assert(t.shoulder_rotation > 20.0 && t.neck_flexion > 5.0, "the arms and neck differ too")
-}
-
-@test
-fn a_hip_flexed_swings_the_thigh_forward_and_abducted_out_to_its_own_side() {
-    let axes = BodyAxes::y_up_facing_z()
-    let mut p = Posture::msis()
-    p.hip_abduction = 0.0
-    // A thigh hangs down; flexed 50 it goes forward by sin 50 and up by cos 50 of its length.
-    let thigh = p.hip(&axes, Side::Left).rotate(vec3(0.0, -1.0, 0.0))
-    assert(near(thigh.z, 0.766044) && near(thigh.y, -0.642788) && near(thigh.x, 0.0), "{thigh.x} {thigh.y} {thigh.z}")
-    p.hip_flexion = 0.0
-    p.hip_abduction = 30.0
-    let left = p.hip(&axes, Side::Left).rotate(vec3(0.0, -1.0, 0.0))
-    let right = p.hip(&axes, Side::Right).rotate(vec3(0.0, -1.0, 0.0))
-    assert(near(left.x, 0.5) && near(right.x, -0.5), "the left leg goes left and the right goes right: {left.x} {right.x}")
-}
-
-@test
-fn a_knee_folds_the_shin_back_and_a_foot_points_its_toes_down() {
-    let axes = BodyAxes::y_up_facing_z()
-    let p = Posture::msis()
-    let shin = p.knee(&axes).rotate(vec3(0.0, -1.0, 0.0))
-    assert(shin.z < -0.7 && near(shin.z, -0.766044), "back: {shin.z}")
-    let toes = p.ankle(&axes).rotate(vec3(0.0, 0.0, 1.0))
-    assert(toes.y < -0.3 && near(toes.y, -0.358368), "down: {toes.y}")
-}
-
-@test
-fn a_trunk_and_a_neck_bend_forward_and_a_forearm_folds_forward() {
-    let axes = BodyAxes::y_up_facing_z()
-    let mut p = Posture::msis()
-    p.waist_flexion = 20.0
-    let trunk = p.waist(&axes).rotate(vec3(0.0, 1.0, 0.0))
-    assert(trunk.z > 0.3 && near(trunk.z, 0.342020), "the trunk leans forward: {trunk.z}")
-    let head = p.neck(&axes).rotate(vec3(0.0, 1.0, 0.0))
-    assert(head.z > 0.3, "and the head")
-    let forearm = p.elbow(&axes).rotate(vec3(0.0, -1.0, 0.0))
-    assert(near(forearm.z, 1.0) && near(forearm.y, 0.0), "90 at the elbow is level and forward: {forearm.y} {forearm.z}")
-}
-
-@test
-fn a_shoulder_abducts_out_to_its_own_side_and_flexes_forward() {
-    let axes = BodyAxes::y_up_facing_z()
-    let mut p = Posture::msis()
-    p.shoulder_rotation = 0.0
-    p.shoulder_flexion = 0.0
-    p.shoulder_abduction = 50.0
-    let left = p.shoulder(&axes, Side::Left).rotate(vec3(0.0, -1.0, 0.0))
-    let right = p.shoulder(&axes, Side::Right).rotate(vec3(0.0, -1.0, 0.0))
-    assert(near(left.x, 0.766044) && near(right.x, -0.766044), "out: {left.x} {right.x}")
-    p.shoulder_abduction = 0.0
-    p.shoulder_flexion = 36.0
-    let forward = p.shoulder(&axes, Side::Left).rotate(vec3(0.0, -1.0, 0.0))
-    assert(near(forward.z, 0.587785), "forward: {forward.z}")
-}
-
-/// A skeleton with a root and a few joints named as a humanoid rig names them, none turned from the root, the rest not named so.
-fn person() -> anim::Skeleton {
-    let names = ["Hips", "LeftUpLeg", "LeftLeg", "Neck", "LeftArm", "Tail"]
-    let mut list: List<string> = List::empty()
-    let mut parents: List<i32> = List::empty()
-    let mut bind: List<Transform> = List::empty()
-    let mut inverse_bind: List<Mat4> = List::empty()
-    for i in 0..6 {
-        list.push(string::from(names[i]))
-        parents.push(if i == 0 { -1 } else { 0 })
-        bind.push(Transform::identity())
-        inverse_bind.push(Mat4::identity())
-    }
-    anim::Skeleton { names: list, parents, bind, inverse_bind, origin: Transform::identity() }
-}
-
-@test
-fn fitting_a_skeleton_gives_the_named_joints_their_rest_and_leaves_the_others() {
-    let skeleton = person()
-    let mut limits: List<anim::Limits> = List::empty()
-    Posture::msis().fit(&skeleton, &Joints::humanoid(), &BodyAxes::y_up_facing_z(), &Posture::tolerance(), 0.3, &mut limits)
-    assert(limits.len == 6, "a limit for each joint")
-    let knee = limits.get(2) else @fail("no knee")
-    assert(knee.neutral.dot(Posture::msis().knee(&BodyAxes::y_up_facing_z())).abs() > 0.9999, "the knee rests bent 50")
-    assert(near(knee.dead_band, rad(36.75)), "and isn't pulled within the crew's spread of it: {knee.dead_band}")
-    let hip = limits.get(1) else @fail("no hip")
-    assert(hip.neutral.dot(Quat::identity()).abs() < 0.99, "the hip is off straight")
-    // The root and the one that isn't a joint of a person are as they were.
-    let root = limits.get(0) else @fail("no root")
-    let tail = limits.get(5) else @fail("no tail")
-    assert(root.neutral.dot(Quat::identity()).abs() > 0.9999 && near(root.tension, 0.0), "the root")
-    assert(tail.neutral.dot(Quat::identity()).abs() > 0.9999 && near(tail.dead_band, 0.0), "the tail")
-}
-
-@test
-fn a_joint_the_crew_agree_on_still_has_a_dead_band_of_a_few_degrees() {
-    let skeleton = person()
-    let mut limits: List<anim::Limits> = List::empty()
-    let mut agreed = Posture::msis()
-    agreed.knee_flexion = 40.0
-    let none_apart = Posture { hip_flexion: 0.0, hip_abduction: 0.0, knee_flexion: 0.0, ankle_plantar: 0.0, waist_flexion: 0.0, neck_flexion: 0.0, shoulder_flexion: 0.0, shoulder_abduction: 0.0, shoulder_rotation: 0.0, elbow_flexion: 0.0 }
-    agreed.fit(&skeleton, &Joints::humanoid(), &BodyAxes::y_up_facing_z(), &none_apart, 0.3, &mut limits)
-    let knee = limits.get(2) else @fail("no knee")
-    assert(near(knee.dead_band, 0.05), "{knee.dead_band}")
-}
-
-@test
-fn a_fitted_skeleton_relaxes_a_ragdoll_to_the_nasa_posture() {
-    // The knee of the fitted person is pulled to 50 degrees: planned from a straight leg, it pulls.
-    let skeleton = person()
-    let mut limits: List<anim::Limits> = List::empty()
-    Posture::msis().fit(&skeleton, &Joints::humanoid(), &BodyAxes::y_up_facing_z(), &Posture::tolerance(), 0.3, &mut limits)
-    let tension = Tension::new(skeleton, limits)
-    let mut straight: List<Transform> = List::empty()
-    for _ in 0..6 { straight.push(Transform::identity()) }
-    let plan = tension.plan(straight.as_slice())
-    let knee = plan.strengths.get(2) else @fail("no strength")
-    assert(*knee > 0.0, "a straight knee is pulled: {*knee}")
-    let target = plan.targets.get(2) else @fail("no target")
-    assert(target.rotation.dot(Posture::msis().knee(&BodyAxes::y_up_facing_z())).abs() > 0.9999, "to 50 degrees of flexion")
-}
-
 // A ragdoll's bodies from a skeleton (`body.som`).
-
-/// The leg's joint names for `Joints`: a thigh that is a hip and a shin that is a knee, the other joints named as nothing.
-fn leg_joints() -> Joints {
-    let mut j = Joints::humanoid()
-    j.left_hip = string::from("thigh")
-    j.left_knee = string::from("shin")
-    j
-}
 
 /// The leg skeleton standing, as places in the model: a pelvis 1 up, a thigh 0.1 below it and a shin 0.4 below that.
 fn leg_places() -> List<Transform> {
@@ -362,10 +202,60 @@ fn leg_places() -> List<Transform> {
     skeleton.bind_pose().places(&skeleton)
 }
 
+/// A body of `kilos` for the leg that is nothing in particular: one segment, the thigh swinging every way, and the shin folding back on a hinge, as a knee does.
+fn leg_body(kilos: f32) -> Morphology {
+    let mut body = Morphology::plain(3, kilos, BodyAxes::y_up_facing_z())
+    let shin = body.parts.get_mut(2) else @fail("no shin")
+    shin.articulation = Articulation::Hinge { fold: vec3(0.0, 0.0, -1.0), min: -0.09, max: 2.44 }
+    body
+}
+
+@test
+fn a_ragdoll_hangs_the_root_from_nothing_and_each_joint_as_its_morphology_says() {
+    let skeleton = leg()
+    let desc = body_of(&skeleton, &leg_places(), &leg_body(30.0))
+    let root = desc.bones.get(0) else @fail("no root")
+    let thigh = desc.bones.get(1) else @fail("no thigh")
+    let shin = desc.bones.get(2) else @fail("no shin")
+    assert(root.parent == none && thigh.parent == 0 && shin.parent == 1, "each from the one before")
+    match root.joint { physics::Joint::Fixed => {}, _ => @fail("the root isn't fixed") }
+    match thigh.joint {
+        physics::Joint::SwingTwist { swing, twist_min, twist_max } => assert(near(swing, 0.6) && near(twist_min, -0.4) && near(twist_max, 0.4), "a loose joint swings and twists as wide as it says"),
+        _ => @fail("the thigh isn't loose"),
+    }
+    // The shin hangs straight down and folds back (toward -z): about x.
+    match shin.joint {
+        physics::Joint::Hinge { axis, min, max } => {
+            assert(axis.x.abs() > 0.99 && axis.y.abs() < 0.01 && axis.z.abs() < 0.01, "a hinge about x: {axis.x} {axis.y} {axis.z}")
+            assert(near(min, -0.09) && near(max, 2.44), "as far as it says: {min} {max}")
+        },
+        _ => @fail("the shin isn't a hinge"),
+    }
+}
+
+@test
+fn a_ranged_joint_is_measured_from_the_neutral_stance_so_a_bone_built_off_it_has_that_much_less_to_go() {
+    // A limb that hangs down in the neutral stance, 90 forward to 20 back about x, built pointing forward (as far forward as it goes already).
+    let ranged = Articulation::Ranged { neutral: vec3(0.0, -1.0, 0.0), across: vec3(1.0, 0.0, 0.0), flex_min: -1.5707964, flex_max: 0.35, side_min: -0.5, side_max: 0.5, twist_min: -0.3, twist_max: 0.3 }
+    let down = ranged.joint(vec3(0.0, -1.0, 0.0), Quat::identity())
+    let forward = ranged.joint(vec3(0.0, 0.0, 1.0), Quat::identity())
+    match down {
+        physics::Joint::Ball { bone, flex_axis, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => assert(near(flex_min, -1.5707964) && near(flex_max, 0.35), "built in the stance, the ranges as they are: {flex_min} {flex_max}"),
+        _ => @fail("not a ball"),
+    }
+    match forward {
+        physics::Joint::Ball { bone, flex_axis, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => {
+            assert(near(flex_min, 0.0) && near(flex_max, 1.5707964 + 0.35), "built forward, nothing more forward and all of it back: {flex_min} {flex_max}")
+            assert(bone.z > 0.99, "along the bone as it is: {bone.z}")
+        },
+        _ => @fail("not a ball"),
+    }
+}
+
 @test
 fn a_ragdoll_has_a_capsule_along_each_bone_and_the_mass_all_of_it() {
     let skeleton = leg()
-    let desc = body_of(&skeleton, &leg_places(), &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0))
+    let desc = body_of(&skeleton, &leg_places(), &leg_body(30.0))
     assert(desc.bones.len == 3, "a bone for each joint")
     let mut sum: f32 = 0.0
     for i in 0..3 {
@@ -379,92 +269,6 @@ fn a_ragdoll_has_a_capsule_along_each_bone_and_the_mass_all_of_it() {
     assert(thigh.mass > shin.mass, "{thigh.mass} {shin.mass}")
     // The thigh's capsule goes down from its joint: its middle is 0.2 below it.
     assert(near(thigh.offset.position.y.abs(), 0.2) && thigh.offset.position.x.abs() < 0.001, "{thigh.offset.position.y}")
-}
-
-@test
-fn a_ragdoll_hangs_the_root_fixed_a_knee_on_a_hinge_and_the_rest_on_swings() {
-    let skeleton = leg()
-    let desc = body_of(&skeleton, &leg_places(), &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0))
-    let root = desc.bones.get(0) else @fail("no root")
-    let thigh = desc.bones.get(1) else @fail("no thigh")
-    let shin = desc.bones.get(2) else @fail("no shin")
-    assert(root.parent == none, "the root hangs from nothing")
-    assert(thigh.parent == 0 && shin.parent == 1, "each from the one before")
-    match root.joint { physics::Joint::Fixed => {}, _ => @fail("the root isn't fixed") }
-    match thigh.joint { physics::Joint::Ball { bone, flex_axis, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => assert(flex_min < -1.0 && flex_max > 0.2 && twist_min < 0.0 && twist_max > 0.0, "a hip swings a long way forward and a short way back, and twists"), _ => @fail("the hip isn't a ball joint") }
-    // The shin hangs straight down and folds back: about x, the way a knee does, from straight to bent a long way.
-    match shin.joint {
-        physics::Joint::Hinge { axis, min, max } => {
-            assert(axis.x.abs() > 0.99 && axis.y.abs() < 0.01 && axis.z.abs() < 0.01, "a hinge about x: {axis.x} {axis.y} {axis.z}")
-            assert(min <= 0.0 && max > 2.0, "straight to bent: {min} {max}")
-        },
-        _ => @fail("the knee isn't a hinge"),
-    }
-}
-
-/// A hip, left leg and a foot standing: Hips, LeftUpLeg at (0.1, 0.95, 0), LeftLeg at (0.1, 0.5, 0), LeftFoot at (0.1, 0.1, 0), LeftToe at (0.1, 0.05, 0.15), straight, their own frames the model's.
-fn standing_leg() -> anim::Skeleton {
-    let names = ["Hips", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToe"]
-    let parents = [-1, 0, 1, 2, 3]
-    let places = [vec3(0.0, 1.0, 0.0), vec3(0.1, 0.95, 0.0), vec3(0.1, 0.5, 0.0), vec3(0.1, 0.1, 0.0), vec3(0.1, 0.05, 0.15)]
-    let mut list: List<string> = List::empty()
-    let mut up: List<i32> = List::empty()
-    let mut bind: List<Transform> = List::empty()
-    let mut inverse_bind: List<Mat4> = List::empty()
-    for i in 0..5 {
-        list.push(string::from(names[i]))
-        up.push(parents[i])
-        bind.push(Transform::at(if i == 0 { places[0] } else { places[i] - places[i - 1] }))
-        inverse_bind.push(Mat4::identity())
-    }
-    anim::Skeleton { names: list, parents: up, bind, inverse_bind, origin: Transform::identity() }
-}
-
-@test
-fn fitting_by_directions_points_the_bones_as_the_clinical_angles_say_whatever_the_bind_pose() {
-    let skeleton = standing_leg()
-    let bind = skeleton.bind_pose().places(&skeleton)
-    let mut limits: List<anim::Limits> = List::empty()
-    Posture::msis().fit_by_directions(&skeleton, &bind, &Joints::humanoid(), &BodyAxes::y_up_facing_z(), &Posture::tolerance(), 0.3, &mut limits)
-    let places = skeleton.neutral_pose(&limits).places(&skeleton)
-    let hip = places.get(1) else @fail("no hip")
-    let knee = places.get(2) else @fail("no knee")
-    let ankle = places.get(3) else @fail("no ankle")
-    let toe = places.get(4) else @fail("no toe")
-    // The thigh: flexed 50 forward and out 18.5 to the left of straight down. The shin: folded back 50 from it. The foot: square to the shin, toes down 21.
-    let thigh = (knee.position - hip.position).normalized
-    assert((thigh.x - 0.204).abs() < 0.02 && (thigh.y + 0.610).abs() < 0.02 && (thigh.z - 0.766).abs() < 0.02, "thigh {thigh.x} {thigh.y} {thigh.z}")
-    let shin = (ankle.position - knee.position).normalized
-    assert((shin.x - 0.204).abs() < 0.02 && (shin.y + 0.979).abs() < 0.02 && shin.z.abs() < 0.05, "shin {shin.x} {shin.y} {shin.z}")
-    let foot = (toe.position - ankle.position).normalized
-    assert(foot.y < -0.3 && foot.z > 0.85, "toes down and forward: {foot.x} {foot.y} {foot.z}")
-    // The bones are as long as they were.
-    let bone = (knee.position - hip.position).length
-    assert((bone - 0.45).abs() < 0.001, "{bone}")
-}
-
-@test
-fn a_figure_fitted_by_directions_is_pulled_to_the_posture_from_straight() {
-    let skeleton = standing_leg()
-    let bind = skeleton.bind_pose().places(&skeleton)
-    let mut limits: List<anim::Limits> = List::empty()
-    Posture::msis().fit_by_directions(&skeleton, &bind, &Joints::humanoid(), &BodyAxes::y_up_facing_z(), &Posture::tolerance(), 0.3, &mut limits)
-    let tension = Tension::new(skeleton, limits)
-    let mut straight: List<Transform> = List::empty()
-    for p in &bind { straight.push(p) }
-    let plan = tension.plan(straight.as_slice())
-    let knee = plan.strengths.get(2) else @fail("no strength")
-    let hip = plan.strengths.get(1) else @fail("no strength")
-    assert(*knee > 0.0 && *hip > 0.0, "straight legs are pulled: {*hip} {*knee}")
-    let root = plan.strengths.get(0) else @fail("no strength")
-    assert(near(*root, 0.0), "the root isn't")
-}
-
-@test
-fn a_tolerance_scaled_is_each_joint_that_much_of_it() {
-    let t = Posture::tolerance()
-    let tight = t.scaled(0.2)
-    assert(near(tight.knee_flexion, t.knee_flexion * 0.2) && near(tight.hip_flexion, t.hip_flexion * 0.2) && near(tight.shoulder_rotation, t.shoulder_rotation * 0.2), "a fifth")
 }
 
 /// Points round a straight bone: a ring of 4 at each of the heights in `at`, `radius` out, about the y axis from the point `from`.
@@ -488,7 +292,7 @@ fn a_bone_that_holds_points_has_a_capsule_as_wide_and_long_as_they_are() {
     held.push(List::empty())
     held.push(ring_of_points(vec3(0.0, 0.9, 0.0), [0.05, -0.45], 0.1))
     held.push(List::empty())
-    let desc = body_fitted(&skeleton, &places, &leg_joints(), &Build::man(30.0), vec3(0.0, 0.0, 1.0), &held)
+    let desc = body_fitted(&skeleton, &places, &leg_body(30.0), &held)
     let thigh = desc.bones.get(1) else @fail("no thigh")
     match thigh.shape {
         physics::Shape::Capsule { radius, half_height } => {
@@ -511,7 +315,7 @@ fn a_bone_that_goes_beyond_its_joint_has_its_capsule_go_beyond_it_a_head_over_it
     held.push(List::empty())
     held.push(List::empty())
     held.push(ring_of_points(vec3(0.0, 0.5, 0.0), [0.0, -0.3], 0.1))
-    let desc = body_fitted(&skeleton, &places, &leg_joints(), &Build::man(30.0), vec3(0.0, 0.0, 1.0), &held)
+    let desc = body_fitted(&skeleton, &places, &leg_body(30.0), &held)
     let shin = desc.bones.get(2) else @fail("no shin")
     match shin.shape {
         physics::Shape::Capsule { radius, half_height } => assert(radius > 0.08 && half_height * 2.0 + radius * 2.0 > 0.27, "{radius} {half_height}"),
@@ -531,7 +335,7 @@ fn a_leaf_bone_that_no_vertex_moves_is_a_speck_that_weighs_ten_grams_and_the_oth
     few.push(vec3(0.0, 0.8, 0.0))
     few.push(vec3(0.1, 0.5, 0.0))
     held.push(few)
-    let fitted = body_fitted(&skeleton, &places, &leg_joints(), &Build::man(30.0), vec3(0.0, 0.0, 1.0), &held)
+    let fitted = body_fitted(&skeleton, &places, &leg_body(30.0), &held)
     let helper = fitted.bones.get(2) else @fail("no bone")
     assert(near(helper.mass, 0.01), "a helper weighs 10 grams: {helper.mass}")
     match helper.shape {
@@ -546,65 +350,20 @@ fn a_leaf_bone_that_no_vertex_moves_is_a_speck_that_weighs_ten_grams_and_the_oth
     middle.push(ring_of_points(vec3(0.0, 1.0, 0.0), [0.05, -0.05], 0.12))
     middle.push(List::empty())
     middle.push(ring_of_points(vec3(0.0, 0.5, 0.0), [0.0, -0.3], 0.08))
-    let body = body_fitted(&skeleton, &places, &leg_joints(), &Build::man(30.0), vec3(0.0, 0.0, 1.0), &middle)
+    let body = body_fitted(&skeleton, &places, &leg_body(30.0), &middle)
     let thigh = body.bones.get(1) else @fail("no bone")
     assert(thigh.mass > 1.0, "a bone with another hanging from it weighs something: {thigh.mass}")
     // Nothing known of the bones is not a helper either.
-    let unknown = body_of(&skeleton, &places, &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0))
+    let unknown = body_of(&skeleton, &places, &leg_body(30.0))
     let bone = unknown.bones.get(2) else @fail("no bone")
     assert(bone.mass > 1.0, "a bone of a body with no points is not a helper: {bone.mass}")
-}
-
-@test
-fn the_weight_is_shared_out_by_what_each_part_of_the_body_weighs_and_adds_up_to_the_build() {
-    let skeleton = leg()
-    let desc = body_of(&skeleton, &leg_places(), &leg_joints(), 80.0, vec3(0.0, 0.0, 1.0))
-    let pelvis = desc.bones.get(0) else @fail("no pelvis")
-    let thigh = desc.bones.get(1) else @fail("no thigh")
-    let shin = desc.bones.get(2) else @fail("no shin")
-    // Only a trunk, a thigh and a shank are there: the weight is shared among them by 0.4684, 0.105 and 0.0475.
-    let present = 0.4684 + 0.105 + 0.0475
-    assert(near(thigh.mass, 80.0 * 0.105 / present), "a thigh weighs a tenth of the body: {thigh.mass}")
-    assert(near(shin.mass, 80.0 * 0.0475 / present), "a shank half a thigh: {shin.mass}")
-    assert(near(pelvis.mass + thigh.mass + shin.mass, 80.0), "the weight adds up")
-}
-
-@test
-fn a_woman_has_heavier_thighs_and_a_lighter_trunk_than_a_man_of_the_same_weight() {
-    let skeleton = leg()
-    let man = body_fitted(&skeleton, &leg_places(), &leg_joints(), &Build::man(70.0), vec3(0.0, 0.0, 1.0), &List::empty())
-    let woman = body_fitted(&skeleton, &leg_places(), &leg_joints(), &Build::woman(70.0), vec3(0.0, 0.0, 1.0), &List::empty())
-    let m = man.bones.get(1) else @fail("no thigh")
-    let w = woman.bones.get(1) else @fail("no thigh")
-    assert(w.mass > m.mass, "{w.mass} against {m.mass}")
-    let a = man.bones.get(0) else @fail("no pelvis")
-    let b = woman.bones.get(0) else @fail("no pelvis")
-    assert(b.mass < a.mass, "{b.mass} against {a.mass}")
-}
-
-@test
-fn the_parts_of_the_human_body_weigh_all_of_it_for_a_man_and_for_a_woman() {
-    for woman in [false, true] {
-        let all = Segment::Trunk.fraction(woman) + Segment::HeadAndNeck.fraction(woman)
-            + 2.0 * (Segment::Hand.fraction(woman) + Segment::Forearm.fraction(woman) + Segment::UpperArm.fraction(woman)
-                + Segment::Foot.fraction(woman) + Segment::Shank.fraction(woman) + Segment::Thigh.fraction(woman))
-        assert(near(all, 1.0), "{all}")
-    }
-}
-
-/// The leg's body of `kilos`, and its muscles, with the shin as the knee and the thigh as the neck of a figure that has nothing else.
-fn leg_muscles(kilos: f32) -> List<Capacity> {
-    let skeleton = leg()
-    let places = leg_places()
-    let desc = body_of(&skeleton, &places, &leg_joints(), kilos, vec3(0.0, 0.0, 1.0))
-    capacities(&desc, &skeleton, &places, &leg_joints(), kilos)
 }
 
 @test
 fn a_joint_carries_what_hangs_from_it_so_the_higher_one_carries_more() {
     let skeleton = leg()
     let places = leg_places()
-    let desc = body_of(&skeleton, &places, &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0))
+    let desc = body_of(&skeleton, &places, &leg_body(30.0))
     let hip = load_on(&desc, &skeleton, &places, 1)
     let knee = load_on(&desc, &skeleton, &places, 2)
     assert(knee > 0.0, "the shin weighs something: {knee}")
@@ -615,87 +374,135 @@ fn a_joint_carries_what_hangs_from_it_so_the_higher_one_carries_more() {
 }
 
 @test
-fn a_joint_is_as_stiff_as_holding_what_it_carries_takes_and_as_strong_as_the_measured_men_scaled() {
-    let at_70 = leg_muscles(70.0)
-    let at_35 = leg_muscles(35.0)
-    let knee70 = at_70.get(2) else @fail("no knee")
-    let knee35 = at_35.get(2) else @fail("no knee")
-    // The shin is the knee of the leg: NASA's knee, 110 pounds feet, at the weight they measured.
-    assert((knee70.limit - 110.0 * 1.3558).abs() < 0.5, "{knee70.limit}")
-    // Half the weight is 0.63 the strength: weight to the power of two thirds.
-    assert((knee35.limit / knee70.limit - 0.63).abs() < 0.01, "{knee35.limit} {knee70.limit}")
-    // The hip, which was not measured, can turn with four times the weight it carries.
-    let hip = at_70.get(1) else @fail("no hip")
-    assert(hip.limit > 0.0 && hip.stiffness > 0.0, "muscles")
-    assert(hip.stiffness > knee70.stiffness, "the hip holds more: {hip.stiffness} {knee70.stiffness}")
-    assert(near(hip.tone, 0.0), "a hip lets go")
-}
-
-@test
-fn the_neck_and_the_waist_hold_to_their_rest_where_nothing_else_does() {
+fn a_joint_turns_with_its_parts_strength_or_a_few_times_what_it_carries_and_holds_to_its_rest_by_its_tone() {
     let skeleton = leg()
     let places = leg_places()
-    let mut joints = leg_joints()
-    // This figure's thigh is its neck.
-    joints.neck = string::from("thigh")
-    joints.left_hip = string::from("nothing")
-    let desc = body_of(&skeleton, &places, &joints, 30.0, vec3(0.0, 0.0, 1.0))
+    let mut body = leg_body(30.0)
+    let shin = body.parts.get_mut(2) else @fail("no shin")
+    shin.strength = 120.0
+    let thigh = body.parts.get_mut(1) else @fail("no thigh")
+    thigh.tone = 1.0
+    let desc = body_of(&skeleton, &places, &body)
+    let muscles = capacities(&desc, &skeleton, &places, &body)
+    let hip = muscles.get(1) else @fail("no hip")
+    let knee = muscles.get(2) else @fail("no knee")
+    assert(near(knee.limit, 120.0), "the knee as strong as its part says: {knee.limit}")
+    assert(near(hip.limit, 4.0 * load_on(&desc, &skeleton, &places, 1)), "the hip, not known, four times what it carries: {hip.limit}")
+    assert(near(hip.tone, 1.0) && near(knee.tone, 0.0), "the tone each part has")
+    // The thigh holds to its rest where no limit pulls it, and the knee lets go.
     let mut tension = Tension::new(leg(), limits())
-    tension.set_capacities(capacities(&desc, &skeleton, &places, &joints, 30.0))
-    // Everything at its rest: no limit pulls, and the neck holds.
+    tension.set_capacities(muscles)
     let plan = tension.plan(standing(0.4, -0.8).as_slice())
-    assert(plan.muscles.len == 3, "a muscle each")
-    let root = plan.muscles.get(0) else @fail("no muscle")
-    let neck = plan.muscles.get(1) else @fail("no muscle")
-    let knee = plan.muscles.get(2) else @fail("no muscle")
-    assert(near(root.stiffness, 0.0), "the root has none")
-    assert(neck.stiffness > 1.0, "the neck holds at its rest: {neck.stiffness}")
-    assert(neck.damping > 0.0 && neck.limit > 0.0, "damped, and able to turn it")
-    assert(near(knee.stiffness, 0.0), "the knee lets go at its rest")
-    // Limp is limp, whatever the tone.
+    let held = plan.muscles.get(1) else @fail("no muscle")
+    let free = plan.muscles.get(2) else @fail("no muscle")
+    assert(held.stiffness > 1.0 && held.damping > 0.0, "held at its rest: {held.stiffness}")
+    assert(near(free.stiffness, 0.0), "let go at its rest")
     tension.weight = 0.0
     let limp = tension.plan(standing(0.4, -0.8).as_slice())
     let still = limp.muscles.get(1) else @fail("no muscle")
     assert(near(still.stiffness, 0.0), "a limp ragdoll has no tone")
 }
 
-/// A trunk whose waist has a collar bone to the side as its first child and the neck, up, after it: pelvis, waist ("Spine"), left collar, neck.
-fn trunk_with_collars() -> anim::Skeleton {
+/// A four-legged creature, nothing like a person: a trunk along z 1 up, a neck and a head forward of it, and four legs of three joints down to a hoof, the front ones at z 0.5 and the hind at -0.5, a tail behind.
+fn quadruped() -> anim::Skeleton {
     let mut names: List<string> = List::empty()
-    names.push(string::from("pelvis"))
-    names.push(string::from("Spine"))
-    names.push(string::from("collar"))
-    names.push(string::from("neck"))
     let mut parents: List<i32> = List::empty()
-    parents.push(-1)
-    parents.push(0)
-    parents.push(1)
-    parents.push(1)
     let mut bind: List<Transform> = List::empty()
+    names.push(string::from("trunk"))
+    parents.push(-1)
     bind.push(Transform::at(vec3(0.0, 1.0, 0.0)))
-    bind.push(Transform::at(vec3(0.0, 0.3, 0.0)))
-    bind.push(Transform::at(vec3(0.15, 0.05, 0.0)))
-    bind.push(Transform::at(vec3(0.0, 0.2, 0.0)))
+    names.push(string::from("neck"))
+    parents.push(0)
+    bind.push(Transform::at(vec3(0.0, 0.1, 0.6)))
+    names.push(string::from("head"))
+    parents.push(1)
+    bind.push(Transform::at(vec3(0.0, 0.3, 0.3)))
+    for leg in 0..4 {
+        let x = if leg % 2 == 0 { 0.2 } else { -0.2 }
+        let z = if leg < 2 { 0.5 } else { -0.5 }
+        let top = parents.len as i32
+        names.push("upper{leg}")
+        parents.push(0)
+        bind.push(Transform::at(vec3(x, -0.1, z)))
+        names.push("lower{leg}")
+        parents.push(top)
+        bind.push(Transform::at(vec3(0.0, -0.4, 0.0)))
+        names.push("hoof{leg}")
+        parents.push(top + 1)
+        bind.push(Transform::at(vec3(0.0, -0.4, 0.0)))
+    }
+    names.push(string::from("tail"))
+    parents.push(0)
+    bind.push(Transform::at(vec3(0.0, 0.0, -0.7)))
     let mut inverse_bind: List<Mat4> = List::empty()
-    for _ in 0..4 { inverse_bind.push(Mat4::identity()) }
+    for _ in 0..names.len { inverse_bind.push(Mat4::identity()) }
     anim::Skeleton { names, parents, bind, inverse_bind, origin: Transform::identity() }
 }
 
+/// The quadruped's body, of `kilos`: the trunk and tail half of it, the neck and head a tenth, each leg a tenth (the upper part 0.06, the lower and the hoof 0.04 between them); the front legs fold back at the knee
+/// and the hind forward at the hock, and the legs are its limbs, front left, front right, hind left, hind right.
+fn quadruped_body(kilos: f32) -> Morphology {
+    let skeleton = quadruped()
+    let mut body = Morphology::plain(skeleton.count, kilos, BodyAxes::y_up_facing_z())
+    body.segments = List::empty()
+    body.segments.push(0.5)
+    body.segments.push(0.1)
+    for leg in 0..4 {
+        body.segments.push(0.06)
+        body.segments.push(0.04)
+        let top = 3 + leg * 3
+        let upper = body.parts.get_mut(top) else @fail("no upper leg")
+        upper.segment = 2 + leg * 2
+        let lower = body.parts.get_mut(top + 1) else @fail("no lower leg")
+        lower.segment = 3 + leg * 2
+        lower.articulation = Articulation::Hinge { fold: if leg < 2 { vec3(0.0, 0.0, -1.0) } else { vec3(0.0, 0.0, 1.0) }, min: -0.05, max: 2.0 }
+        let hoof = body.parts.get_mut(top + 2) else @fail("no hoof")
+        hoof.segment = 3 + leg * 2
+        let mut chain: List<usize> = List::empty()
+        chain.push(top)
+        chain.push(top + 1)
+        chain.push(top + 2)
+        body.limbs.push(Limb { kind: LimbKind::Leg, side: if leg % 2 == 0 { Side::Left } else { Side::Right }, chain })
+    }
+    for head in 1..3 {
+        let part = body.parts.get_mut(head) else @fail("no neck")
+        part.segment = 1
+    }
+    body
+}
+
 @test
-fn the_waist_is_led_by_the_way_the_neck_goes_and_not_by_a_collar_bone_that_is_its_first_child() {
-    let skeleton = trunk_with_collars()
+fn a_four_legged_body_weighs_what_its_segments_say_and_its_legs_fold_the_way_it_says() {
+    let skeleton = quadruped()
     let places = skeleton.bind_pose().places(&skeleton)
-    let mut joints = Joints::humanoid()
-    joints.waist = string::from("Spine")
-    joints.neck = string::from("neck")
-    let mut limits: List<anim::Limits> = List::empty()
-    Posture::msis().fit_by_directions(&skeleton, &places, &joints, &BodyAxes::y_up_facing_z(), &Posture::tolerance().scaled(0.2), 0.35, &mut limits)
-    let waist = limits.get(1) else @fail("no limits")
-    // The trunk is bent forward a little by the waist angle (a few degrees); not rolled on its side by a quarter turn.
-    let turn = waist.neutral.w.abs().clamp(0.0, 1.0).acos() * 2.0
-    assert(turn < 0.3, "the waist rests {turn} radians from where it was built, which has the trunk up")
-    let sideways = (waist.neutral.z).abs()
-    assert(sideways < 0.05, "and isn't rolled sideways: {sideways}")
+    let body = quadruped_body(500.0)
+    let desc = body_of(&skeleton, &places, &body)
+    assert(desc.bones.len == skeleton.count, "a body for each joint")
+    let mut sum: f32 = 0.0
+    for b in &desc.bones { sum += b.mass }
+    assert((sum - 500.0).abs() < 0.1, "500 kilos in all: {sum}")
+    // Each leg is a tenth of it.
+    let mut leg: f32 = 0.0
+    for j in 3..6 {
+        let b = desc.bones.get(j) else @fail("no bone")
+        leg += b.mass
+    }
+    assert((leg - 50.0).abs() < 0.1, "a leg weighs a tenth: {leg}")
+    // The front leg's lower joint folds back and the hind's forward: about x, the other way round.
+    let front = desc.bones.get(4) else @fail("no front leg")
+    let hind = desc.bones.get(10) else @fail("no hind leg")
+    match (front.joint, hind.joint) {
+        (physics::Joint::Hinge { axis: a, min: _, max: _ }, physics::Joint::Hinge { axis: b, min: _, max: _ }) => assert(a.x.abs() > 0.99 && a.x * b.x < 0.0, "folding opposite ways: {a.x} {b.x}"),
+        _ => @fail("the lower legs aren't hinges"),
+    }
+    let legs = body.limbs_of(LimbKind::Leg)
+    assert(legs.len == 4 && body.limbs_of(LimbKind::Arm).len == 0, "four legs and no arms")
+    let first = body.limbs.get(0) else @fail("no limb")
+    assert(first.end() == 5, "a leg ends at its hoof")
+    // Its muscles are made from the same, with nothing of a person in them.
+    let muscles = capacities(&desc, &skeleton, &places, &body)
+    let shoulder = muscles.get(3) else @fail("no muscle")
+    assert(shoulder.stiffness > 0.0 && shoulder.limit > 0.0, "a leg holds what hangs from it")
 }
 
 @test
@@ -711,95 +518,6 @@ fn a_tension_that_uses_a_tenth_of_the_pull_to_rest_pulls_a_joint_off_its_rest_by
     let at_a = tension.plan(standing(1.4, -2.0).as_slice())
     let hip = at_a.strengths.get(1) else @fail("no strength")
     assert(near(*hip, 1.0), "still stopped at the limit: {*hip}")
-}
-
-/// A pelvis with a left and a right hip, a waist and a left shoulder, named as `Joints::humanoid` has them.
-fn named_body() -> anim::Skeleton {
-    let mut names: List<string> = List::empty()
-    names.push(string::from("Hips"))
-    names.push(string::from("LeftUpLeg"))
-    names.push(string::from("RightUpLeg"))
-    names.push(string::from("Spine"))
-    names.push(string::from("LeftArm"))
-    let mut parents: List<i32> = List::empty()
-    parents.push(-1)
-    parents.push(0)
-    parents.push(0)
-    parents.push(0)
-    parents.push(3)
-    let mut bind: List<Transform> = List::empty()
-    for _ in 0..5 { bind.push(Transform::identity()) }
-    let mut inverse_bind: List<Mat4> = List::empty()
-    for _ in 0..5 { inverse_bind.push(Mat4::identity()) }
-    anim::Skeleton { names, parents, bind, inverse_bind, origin: Transform::identity() }
-}
-
-fn ball_of(joint: physics::Joint?) -> (f32, f32, f32, f32, f32, f32) {
-    let j = joint else { return (9.0, 9.0, 9.0, 9.0, 9.0, 9.0) }
-    match j {
-        physics::Joint::Ball { bone, flex_axis, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => (flex_min, flex_max, side_min, side_max, twist_min, twist_max),
-        _ => (9.0, 9.0, 9.0, 9.0, 9.0, 9.0),
-    }
-}
-
-/// The ball joint of joint `i` of `named_body`, whose bone points `direction`, with the body facing z and standing up.
-fn joint_pointing(i: usize, direction: Vec3) -> (f32, f32, f32, f32, f32, f32) {
-    let skeleton = named_body()
-    let joints = Joints::humanoid()
-    ball_of(anatomical_joint(&skeleton, &joints, i, direction.normalized, vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), Quat::identity()))
-}
-
-fn degrees_of(r: f32) -> f32 = r / 0.017453292;
-
-@test
-fn a_hip_that_hangs_straight_down_goes_120_forward_and_20_back_and_45_out_and_30_across_on_the_left() {
-    let (flex_min, flex_max, side_min, side_max, twist_min, twist_max) = joint_pointing(1, vec3(0.0, -1.0, 0.0))
-    // About the left-right axis a turn forward is negative for a bone that points down: -120 to +20.
-    assert((degrees_of(flex_min) + 120.0).abs() < 0.5 && (degrees_of(flex_max) - 20.0).abs() < 0.5, "flexion {degrees_of(flex_min)} to {degrees_of(flex_max)}")
-    // Across: out is negative on the left, in positive: -45 to +30.
-    assert((degrees_of(side_min) + 45.0).abs() < 0.5 && (degrees_of(side_max) - 30.0).abs() < 0.5, "across {degrees_of(side_min)} to {degrees_of(side_max)}")
-    // About the bone: out 45 and in 35 (positive is in, on the left).
-    assert((degrees_of(twist_min) + 45.0).abs() < 0.5 && (degrees_of(twist_max) - 35.0).abs() < 0.5, "twist {degrees_of(twist_min)} to {degrees_of(twist_max)}")
-}
-
-@test
-fn the_right_hip_goes_the_other_way_across_and_about_its_bone() {
-    let (_, _, side_min, side_max, twist_min, twist_max) = joint_pointing(2, vec3(0.0, -1.0, 0.0))
-    assert((degrees_of(side_min) + 30.0).abs() < 0.5 && (degrees_of(side_max) - 45.0).abs() < 0.5, "across {degrees_of(side_min)} to {degrees_of(side_max)}")
-    assert((degrees_of(twist_min) + 35.0).abs() < 0.5 && (degrees_of(twist_max) - 45.0).abs() < 0.5, "twist {degrees_of(twist_min)} to {degrees_of(twist_max)}")
-}
-
-@test
-fn a_hip_built_already_out_to_the_side_has_that_much_less_to_go_out_and_more_to_go_back() {
-    // 17 degrees out on the left.
-    let out: f32 = 0.3
-    let (_, _, side_min, side_max, _, _) = joint_pointing(1, vec3(out.sin(), -out.cos(), 0.0))
-    let spare = 45.0 - degrees_of(out)
-    assert((degrees_of(side_min) + spare).abs() < 0.8, "out: {degrees_of(side_min)}, not {-spare}")
-    assert((degrees_of(side_max) - (30.0 + degrees_of(out))).abs() < 0.8, "and across: {degrees_of(side_max)}")
-}
-
-@test
-fn a_shoulder_built_in_a_t_can_go_down_130_degrees_across_and_up_60_more_out() {
-    // The left arm straight out to the side, along x: 90 degrees out. 150 out is possible, and 40 across the body from the neutral one.
-    let (_, _, side_min, side_max, _, _) = joint_pointing(4, vec3(1.0, 0.0, 0.0))
-    assert((degrees_of(side_min) + 60.0).abs() < 1.0, "60 more out: {degrees_of(side_min)}")
-    assert((degrees_of(side_max) - 130.0).abs() < 1.0, "130 back down and across: {degrees_of(side_max)}")
-}
-
-@test
-fn a_waist_bends_forward_25_and_back_12_and_to_either_side_12() {
-    let (flex_min, flex_max, side_min, side_max, _, _) = joint_pointing(3, vec3(0.0, 1.0, 0.0))
-    assert((degrees_of(flex_min) + 12.0).abs() < 0.5 && (degrees_of(flex_max) - 25.0).abs() < 0.5, "forward and back {degrees_of(flex_min)} to {degrees_of(flex_max)}")
-    assert((degrees_of(side_min) + 12.0).abs() < 0.5 && (degrees_of(side_max) - 12.0).abs() < 0.5, "sideways {degrees_of(side_min)} to {degrees_of(side_max)}")
-}
-
-@test
-fn a_joint_with_no_ranges_of_its_own_has_no_ball() {
-    let skeleton = named_body()
-    let joints = Joints::humanoid()
-    let none_for_root = anatomical_joint(&skeleton, &joints, 0, vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), Quat::identity())
-    assert(none_for_root == none, "the root hangs from nothing")
 }
 
 @test
@@ -836,15 +554,6 @@ fn a_body_that_is_falling_pulls_to_its_posture_with_all_it_has_and_lets_go_of_it
     let later = bracing(Stance::Landed, 1.0, 0.1)
     assert(later > 0.1 && later < 1.0, "relaxing: {later}")
     assert((bracing(Stance::Landed, 5.0, 0.1) - 0.1).abs() < 0.001, "relaxed")
-}
-
-@test
-fn the_bracing_postures_reach_forward_when_falling_forward_and_tuck_the_chin_both_ways() {
-    let forward = Posture::brace_forward()
-    let back = Posture::brace_back()
-    assert(forward.shoulder_flexion > 60.0, "the arms out in front: {forward.shoulder_flexion}")
-    assert(back.shoulder_flexion < 30.0 && back.shoulder_abduction > 30.0, "the arms out to the side, low: {back.shoulder_flexion} {back.shoulder_abduction}")
-    assert(forward.neck_flexion > 25.0 && back.neck_flexion > 25.0, "the chin tucked both ways")
 }
 
 // Layers (`layers.som`): poses from sources, blended.
@@ -957,7 +666,7 @@ fn a_clip_as_a_source_plays_on_by_the_step_and_asks_for_where_the_clip_is() {
 @test
 fn a_reflex_asks_for_nothing_at_rest_braces_falling_and_lets_go_after_landing() {
     let skeleton = leg()
-    let mut reflex = FallReflex::new(&skeleton, &leg_joints(), &BodyAxes::y_up_facing_z())
+    let mut reflex = FallReflex::new(leg_layer(0.8, 1.0).pose, leg_layer(-0.5, 1.0).pose)
     // At rest, on the ground: nothing.
     assert(reflex.layer(&skeleton, &quiet(0.016)) == none, "at rest")
     // Falling forward: it brace.
@@ -1004,7 +713,7 @@ fn a_bone_that_holds_enough_points_has_a_hull_of_few_points_that_fits_them_in_it
     held.push(cylinder_points(vec3(0.0, 1.0, 0.0), 0.05, -0.05, 0.12, 8))
     held.push(cylinder_points(vec3(0.0, 0.9, 0.0), 0.05, -0.45, 0.1, 8))
     held.push(cylinder_points(vec3(0.0, 0.5, 0.0), 0.0, -0.3, 0.08, 8))
-    let desc = body_fitted(&skeleton, &places, &leg_joints(), &Build::man(30.0), vec3(0.0, 0.0, 1.0), &held)
+    let desc = body_fitted(&skeleton, &places, &leg_body(30.0), &held)
     let hull = desc.hulls.get(1) else @fail("no hull for the thigh")
     assert(hull.len >= 8 && hull.len <= 26, "a few points: {hull.len}")
     // In the thigh's own space, which has its origin at the joint: it goes 0.05 up and 0.45 down, and 0.1 out either way, nearly (the outermost couple of percent are left out).
@@ -1028,11 +737,12 @@ fn a_bone_with_too_few_points_a_helper_and_a_body_with_no_points_have_no_hull() 
     few.push(cylinder_points(vec3(0.0, 1.0, 0.0), 0.05, -0.05, 0.12, 8))
     few.push(cylinder_points(vec3(0.0, 0.9, 0.0), 0.05, -0.45, 0.1, 3))
     few.push(List::empty())
-    let desc = body_fitted(&skeleton, &places, &leg_joints(), &Build::man(30.0), vec3(0.0, 0.0, 1.0), &few)
+    let desc = body_fitted(&skeleton, &places, &leg_body(30.0), &few)
     let thigh = desc.hulls.get(1) else @fail("no entry")
     assert(thigh.len == 0, "24 points are too few")
     let shin = desc.hulls.get(2) else @fail("no entry")
     assert(shin.len == 0, "a helper has none")
-    let none_at_all = body_of(&skeleton, &places, &leg_joints(), 30.0, vec3(0.0, 0.0, 1.0))
+    let none_at_all = body_of(&skeleton, &places, &leg_body(30.0))
     for h in &none_at_all.hulls { assert(h.len == 0, "no points, no hull") }
 }
+

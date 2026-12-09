@@ -16,6 +16,8 @@
 //! (`skeleton.neutral_pose`) and they are the same, or make it in another and give the backend's the offset.
 //!
 //! The ragdoll's bones are the skeleton's joints, in its order (`RagdollDesc::bones` made from it). Nothing here knows which backend: it asks a `physics::World` for the pose and drives it.
+//!
+//! Nor does anything here know what creature it is: a ragdoll's bodies and muscles are made from a skeleton and its `Morphology` (`body_fitted`, `capacities`), which a creature's library makes, `libs/human` for a person.
 
 use anim from "../anim"
 use physics from "../physics"
@@ -52,7 +54,7 @@ impl Tension {
         self.limits = limits
     }
 
-    /// Gives the joints the muscles of a body (`capacities`), so each is pulled as hard as a person's is and not by the same spring as every other: the strength a joint is pulled with is then the share of its stiffness.
+    /// Gives the joints the muscles of a body (`capacities`), so each is pulled as hard as the body's is and not by the same spring as every other: the strength a joint is pulled with is then the share of its stiffness.
     pub fn set_capacities(&mut self, capacities: List<Capacity>) {
         self.capacities = capacities
     }

@@ -105,7 +105,7 @@ fn main() {
             // Made from the skeleton, standing where it is put, and let go.
             let mut made_ragdoll = Ragdoll::new()
             made_ragdoll.kilos = kilos
-            if !sim.add_doll(person, &made.rig.skeleton, Transform::at(at), &bone_points_of(path), &made_ragdoll.build(), &ragdoll::Joints::base_mesh()) { println("couldn't make a ragdoll of {name}") }
+            if !sim.add_doll(person, &made.rig.skeleton, Transform::at(at), &bone_points_of(path), &made_ragdoll.build(), &human::Joints::base_mesh()) { println("couldn't make a ragdoll of {name}") }
             // Its own first animation is a source of the pose its joints are pulled to, which the component blends in (none of it to start with).
             let clip = made.clips.get(0)
             if clip { sim.add_animation(person, clip.copy(), 0.9) }
@@ -205,7 +205,7 @@ fn main() {
         for e in world.changed<Ragdoll>(ragdolls_seen) {
             let mut tension = 1.0
             let mut tolerance = 0.2
-            let mut build = ragdoll::Build::man(40.0)
+            let mut build = human::Build::man(40.0)
             let mut reflexes = true
             let mut animation: f32 = 0.0
             let mut dual = true

@@ -1,7 +1,8 @@
-// The ranges a person's joints go through, and the ball joint with them that a bone is hung from its parent by: not the same either way (a hip goes 120 degrees forward and 20 back), measured from a neutral
+// The ranges a person's joints go through, which a bone is hung from its parent by: not the same either way (a hip goes 120 degrees forward and 20 back), measured from a neutral
 // stance (standing, arms by the sides) whatever pose the skeleton was built in, which a bone's own angle from it is taken off.
 
 /// What a joint is, as far as how it moves: the ones that have ranges of their own. Anything else is `Other`, and swings a little every way.
+@Copy @Eq
 pub enum Role {
     Hip,
     Shoulder,
@@ -11,8 +12,6 @@ pub enum Role {
     Ankle,
     Other,
 }
-
-impl Copy for Role {}
 
 /// How far a joint goes each way, in degrees. `flex` and `extend` are about the axis across the body from side to side (forward and back), `side_in` and `side_out` across that (toward the middle of the body and away from it,
 /// for a limb; to either side, the same, for a spine) and `turn_in` and `turn_out` about the bone (toward the middle and away). They are the usual norms (the American Academy of Orthopaedic Surgeons'), which the sources
@@ -77,37 +76,23 @@ fn is_left(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> bool {
     *name == joints.left_hip || *name == joints.left_shoulder || *name == joints.left_ankle
 }
 
-/// The ball joint that bone `i`, pointing `direction` (length 1) in the pose the ragdoll is made in, hangs from its parent by, with a person's ranges for what joint it is, or none if it has no ranges of its own (`Role::Other`).
-/// `forward`, `up` and `left` are the body's axes, and `parent` the turn of the bone it hangs from, to give the axes in its space. A bone that isn't standing in the neutral stance (a model built in a T) is that far into its
-/// range already, which is taken off.
-pub fn anatomical_joint(skeleton: &anim::Skeleton, joints: &Joints, i: usize, direction: Vec3, forward: Vec3, up: Vec3, left: Vec3, parent: Quat) -> physics::Joint? {
+/// The ranges of joint `i`, whose bone points `direction` (length 1) in the pose the ragdoll is made in, measured from the neutral stance (`ragdoll::Articulation::Ranged`), or none if it has no ranges of its own (`Role::Other`).
+/// `axes` are the body's.
+pub fn ranged_articulation(skeleton: &anim::Skeleton, joints: &Joints, axes: &ragdoll::BodyAxes, i: usize, direction: Vec3) -> ragdoll::Articulation? {
     let mut role = role_of(skeleton, joints, i)
     // A bone of the trunk that points to the side and not up is a collar bone, which has no ranges of its own.
-    let spine = match role {
-        Role::Spine => true,
-        _ => false,
-    }
-    if spine && direction.dot(up) < 0.5 { role = Role::Other }
+    if role == Role::Spine && direction.dot(axes.up) < 0.5 { role = Role::Other }
     let r = role.ranges()
-    let side = is_left(skeleton, joints, i)
     // Which way the bone points in the neutral stance: down for a limb, forward for a foot, up for the spine and the neck.
     let neutral = match role {
-        Role::Hip => -up,
-        Role::Shoulder => -up,
-        Role::Ankle => forward,
-        Role::Spine => up,
-        Role::Neck => up,
-        Role::Head => up,
+        Role::Hip => -axes.up,
+        Role::Shoulder => -axes.up,
+        Role::Ankle => axes.forward,
+        Role::Spine => axes.up,
+        Role::Neck => axes.up,
+        Role::Head => axes.up,
         Role::Other => return none,
     }
-    // The axes across it there: from side to side, and across that. The bone is turned from there to where it is, and so are they.
-    let across = left
-    let along = across.cross(neutral).normalized
-    let moved = ik::turn_between(neutral, direction)
-    let flex_axis = moved.rotate(across)
-    // How far the bone already is, in the pose, about each of the two axes, taken off the ranges.
-    let about_across = (direction.dot(along)).atan2(direction.dot(neutral))
-    let about_along = (-direction.dot(across)).atan2((direction.dot(neutral) * direction.dot(neutral) + direction.dot(along) * direction.dot(along)).sqrt())
     // About the left-right axis a turn forward (flexion) is negative for a bone that points down and positive for one that points up; and a foot, which points forward, turns down (flexion of the ankle, plantar) by a positive one.
     let mut low_across = -radians(r.flex)
     let mut high_across = radians(r.extend)
@@ -118,12 +103,7 @@ pub fn anatomical_joint(skeleton: &anim::Skeleton, joints: &Joints, i: usize, di
     let mut low_twist = -radians(r.turn_out)
     let mut high_twist = radians(r.turn_in)
     match role {
-        Role::Hip => {},
-        Role::Shoulder => {},
         Role::Ankle => {
-            // A foot points forward: a positive turn about the left-right axis is toes down, and its range is the other way up.
-            low_across = -radians(r.flex)
-            high_across = radians(r.extend)
             low_along = -radians(r.side_in)
             high_along = radians(r.side_out)
         },
@@ -146,15 +126,11 @@ pub fn anatomical_joint(skeleton: &anim::Skeleton, joints: &Joints, i: usize, di
             low_along = -radians(r.side_out)
             high_along = radians(r.side_in)
         },
-        Role::Other => {},
+        _ => {},
     }
     // On the right side of the body, the limbs' ranges across the body, and about the bone, are the other way round.
-    let limb = match role {
-        Role::Hip => true,
-        Role::Shoulder => true,
-        _ => false,
-    }
-    if !side && limb {
+    let limb = role == Role::Hip || role == Role::Shoulder
+    if !is_left(skeleton, joints, i) && limb {
         let low = low_along
         low_along = -high_along
         high_along = -low
@@ -162,15 +138,5 @@ pub fn anatomical_joint(skeleton: &anim::Skeleton, joints: &Joints, i: usize, di
         low_twist = -high_twist
         high_twist = -twist
     }
-    let joint = physics::Joint::Ball {
-        bone: parent.inverse.rotate(direction),
-        flex_axis: parent.inverse.rotate(flex_axis),
-        flex_min: low_across - about_across,
-        flex_max: high_across - about_across,
-        side_min: low_along - about_along,
-        side_max: high_along - about_along,
-        twist_min: low_twist,
-        twist_max: high_twist,
-    }
-    joint
+    ragdoll::Articulation::Ranged { neutral, across: axes.left, flex_min: low_across, flex_max: high_across, side_min: low_along, side_max: high_along, twist_min: low_twist, twist_max: high_twist }
 }

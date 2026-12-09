@@ -1,0 +1,76 @@
+// What a rig calls the joints of a person that matter to how a ragdoll of them hangs, and how far each goes.
+
+/// What a skeleton calls the joints that have a posture: a name for each, which `fit` looks up. `Joints::humanoid()` is the common rig naming.
+pub struct Joints {
+    pub left_hip: string,
+    pub right_hip: string,
+    pub left_knee: string,
+    pub right_knee: string,
+    pub left_ankle: string,
+    pub right_ankle: string,
+    pub waist: string,
+    pub neck: string,
+    pub left_shoulder: string,
+    pub right_shoulder: string,
+    pub left_elbow: string,
+    pub right_elbow: string,
+}
+
+impl Joints {
+    /// The names a humanoid rig usually has (Mixamo's, without its prefix).
+    pub fn humanoid() -> Joints = Joints {
+        left_hip: string::from("LeftUpLeg"), right_hip: string::from("RightUpLeg"), left_knee: string::from("LeftLeg"), right_knee: string::from("RightLeg"),
+        left_ankle: string::from("LeftFoot"), right_ankle: string::from("RightFoot"), waist: string::from("Spine"), neck: string::from("Neck"),
+        left_shoulder: string::from("LeftArm"), right_shoulder: string::from("RightArm"), left_elbow: string::from("LeftForeArm"), right_elbow: string::from("RightForeArm"),
+    };
+}
+
+/// The names other rigs give them: for a rig that has names `Joints::humanoid()` doesn't, as RiggedFigure's.
+impl Joints {
+    /// The base meshes of Grab3D (a man and a woman, CC0): Mixamo's names, `Hips`, `LeftUpLeg`, `LeftLeg`, `LeftFoot` and the like, with a lowercase `neck`, and its upper spine `Spine` the waist.
+    pub fn base_mesh() -> Joints {
+        let mut j = Joints::humanoid()
+        j.neck = string::from("neck")
+        j
+    }
+
+    /// Another the same as this: for what keeps its own, as a doll does.
+    pub fn copy(&self) -> Joints = Joints {
+        left_hip: Share::share(&self.left_hip), right_hip: Share::share(&self.right_hip), left_knee: Share::share(&self.left_knee), right_knee: Share::share(&self.right_knee),
+        left_ankle: Share::share(&self.left_ankle), right_ankle: Share::share(&self.right_ankle), waist: Share::share(&self.waist), neck: Share::share(&self.neck),
+        left_shoulder: Share::share(&self.left_shoulder), right_shoulder: Share::share(&self.right_shoulder), left_elbow: Share::share(&self.left_elbow), right_elbow: Share::share(&self.right_elbow),
+    };
+
+    /// RiggedFigure's, the Khronos sample humanoid: a torso of three joints, a neck of two, an arm and a leg each of three (and a foot).
+    pub fn figure() -> Joints = Joints {
+        left_hip: string::from("leg_joint_L_1"), right_hip: string::from("leg_joint_R_1"), left_knee: string::from("leg_joint_L_2"), right_knee: string::from("leg_joint_R_2"),
+        left_ankle: string::from("leg_joint_L_3"), right_ankle: string::from("leg_joint_R_3"), waist: string::from("torso_joint_2"), neck: string::from("neck_joint_1"),
+        left_shoulder: string::from("arm_joint_L_1"), right_shoulder: string::from("arm_joint_R_1"), left_elbow: string::from("arm_joint_L_2"), right_elbow: string::from("arm_joint_R_2"),
+    };
+}
+
+/// How wide a joint swings and how far it twists, by which joint of the person it is, going by `joints`' names: the shoulders and hips round, the spine and neck little, the rest a middling amount.
+mod fn range_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> ragdoll::Articulation {
+    let name = skeleton.names.get(i) else return ragdoll::Articulation::Loose { swing: 0.8, twist: 0.5 }
+    if *name == joints.left_shoulder || *name == joints.right_shoulder { return ragdoll::Articulation::Loose { swing: 1.9, twist: 1.2 } }
+    if *name == joints.left_hip || *name == joints.right_hip { return ragdoll::Articulation::Loose { swing: 1.5, twist: 0.7 } }
+    if *name == joints.waist { return ragdoll::Articulation::Loose { swing: 0.5, twist: 0.4 } }
+    if *name == joints.neck { return ragdoll::Articulation::Loose { swing: 0.7, twist: 0.6 } }
+    if *name == joints.left_ankle || *name == joints.right_ankle { return ragdoll::Articulation::Loose { swing: 0.6, twist: 0.3 } }
+    ragdoll::Articulation::Loose { swing: 0.6, twist: 0.4 }
+}
+
+/// Whether joint `i` is an elbow.
+mod fn is_elbow(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> bool {
+    let name = skeleton.names.get(i) else return false
+    *name == joints.left_elbow || *name == joints.right_elbow
+}
+
+/// Whether joint `i` is one that folds one way only, like a knee or an elbow, and the way the bone beyond it folds, in the model: back for a knee, forward for an elbow.
+mod fn hinge_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize, forward: Vec3) -> Vec3? {
+    let name = skeleton.names.get(i) else return none
+    if *name == joints.left_knee || *name == joints.right_knee { return -forward }
+    if *name == joints.left_elbow || *name == joints.right_elbow { return forward }
+    none
+}
+

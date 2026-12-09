@@ -1,0 +1,137 @@
+// A body of any creature, as a ragdoll is made from it: what each joint of its skeleton is (how it hangs from its parent, what share of the body's weight it is part of, how strong its muscles are) and which joints are its limbs.
+// Nothing here knows what a person or a horse is: a library of one (`libs/human`) says it, from the names its rigs give their joints, and everything that makes and moves a ragdoll reads only this.
+
+use ik from "../ik"
+
+/// Which side of the body something is on.
+@Copy @Eq
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// The body's directions in the skeleton's space, each of length 1: up, the way it faces, and to its left. Right-handed, so `left` is `up.cross(forward)`... for y up, facing +z, the left is +x.
+pub struct BodyAxes {
+    pub up: Vec3,
+    pub forward: Vec3,
+    pub left: Vec3,
+}
+
+impl Copy for BodyAxes {}
+
+impl BodyAxes {
+    /// y up, facing +z, so the left is +x.
+    pub fn y_up_facing_z() -> BodyAxes = BodyAxes { up: vec3(0.0, 1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), left: vec3(1.0, 0.0, 0.0) };
+}
+
+/// How a joint can turn on its parent. Directions are in the skeleton's space as the body stands in the pose the ragdoll is made in, angles in radians by the right hand rule.
+pub enum Articulation {
+    /// Swings off its parent's axis `swing` at most in any direction, and twists `twist` either way about its own.
+    Loose { swing: f32, twist: f32 },
+    /// Ranges measured from where the bone points when the creature stands in its neutral stance (`neutral`, length 1), which needn't be where it points in the pose the ragdoll is made in: a person's arm hangs down
+    /// in theirs and a rig may be built in a T, which is that far into the shoulder's range already and is taken off. `flex_min` to `flex_max` is about `across` (length 1, across the bone), `side_min` to `side_max` about
+    /// `across` crossed with `neutral`, and `twist_min` to `twist_max` about the bone.
+    Ranged { neutral: Vec3, across: Vec3, flex_min: f32, flex_max: f32, side_min: f32, side_max: f32, twist_min: f32, twist_max: f32 },
+    /// Folds one way only, as a knee or an elbow does: the bone beyond swings toward `fold` (a direction across it), from `min` to `max`. Jolt's hinges go past 0 one way only (`min` is taken as at most 0, `max` as at least 0).
+    Hinge { fold: Vec3, min: f32, max: f32 },
+}
+
+impl Copy for Articulation {}
+
+impl Articulation {
+    /// The joint that hangs a bone pointing `direction` (length 1) from a parent turned `parent`, both in the pose the ragdoll is made in.
+    pub fn joint(self, direction: Vec3, parent: Quat) -> physics::Joint {
+        match self {
+            Articulation::Loose { swing, twist } => physics::Joint::SwingTwist { swing, twist_min: -twist, twist_max: twist },
+            Articulation::Ranged { neutral, across, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => {
+                let along = across.cross(neutral).normalized
+                let flex_axis = ik::turn_between(neutral, direction).rotate(across)
+                // How far the bone already is from the neutral stance about each of the two axes, taken off the ranges.
+                let about_across = (direction.dot(along)).atan2(direction.dot(neutral))
+                let about_along = (-direction.dot(across)).atan2((direction.dot(neutral) * direction.dot(neutral) + direction.dot(along) * direction.dot(along)).sqrt())
+                physics::Joint::Ball {
+                    bone: parent.inverse.rotate(direction),
+                    flex_axis: parent.inverse.rotate(flex_axis),
+                    flex_min: flex_min - about_across,
+                    flex_max: flex_max - about_across,
+                    side_min: side_min - about_along,
+                    side_max: side_max - about_along,
+                    twist_min,
+                    twist_max,
+                }
+            },
+            Articulation::Hinge { fold, min, max } => physics::Joint::Hinge { axis: parent.inverse.rotate(direction.cross(fold).normalized), min, max },
+        }
+    }
+}
+
+/// What one joint of a body is.
+pub struct Part {
+    /// Which of the body's `segments` it is part of: a segment's weight is shared among its parts by how big each is.
+    pub segment: usize,
+    pub articulation: Articulation,
+    /// The most newton metres its muscles turn it with, none if it isn't known: then it is a few times what it carries.
+    pub strength: f32?,
+    /// How much of its stiffness the joint uses when it isn't off its rest at all, from 0 to 1: a spine that holds up what is above it has all of it, a knee none.
+    pub tone: f32,
+}
+
+impl Copy for Part {}
+
+/// What a limb is for.
+@Copy @Eq
+pub enum LimbKind {
+    /// Stands on its end: a leg, a horse's foreleg.
+    Leg,
+    /// Reaches with its end and holds no weight up: an arm.
+    Arm,
+}
+
+/// A limb: its joints, from where it hangs off the trunk to the end that stands or reaches (a hip, a knee and an ankle; a horse's hind leg has a stifle, a hock and a fetlock between).
+pub struct Limb {
+    pub kind: LimbKind,
+    pub side: Side,
+    /// Joint indices, in the skeleton's order, each the parent of the next.
+    pub chain: List<usize>,
+}
+
+impl Limb {
+    /// The joint whose body is the limb's end: a foot, a hoof, a hand.
+    pub fn end(&self) -> usize? {
+        if self.chain.len == 0 { return none }
+        let last = self.chain.get(self.chain.len - 1) else return none
+        *last
+    }
+}
+
+/// A body: what each joint of a skeleton is, the segments its weight is shared among, its limbs, and how heavy it is.
+pub struct Morphology {
+    /// A part for each joint, in the skeleton's order. The root's articulation isn't read: it hangs from nothing.
+    pub parts: List<Part>,
+    /// How much of the body's weight each segment is, from 0 to 1, together 1 for a whole body: the shares of the ones a skeleton has are made to add up to all of it.
+    pub segments: List<f32>,
+    pub limbs: List<Limb>,
+    pub axes: BodyAxes,
+    pub kilos: f32,
+}
+
+impl Morphology {
+    /// A body of `count` joints and `kilos` that nothing is known of: one segment, every joint swinging a little every way, no limbs. What a creature's library starts from.
+    pub fn plain(count: usize, kilos: f32, axes: BodyAxes) -> Morphology {
+        let mut parts: List<Part> = List::with_capacity(count)
+        for _ in 0..count { parts.push(Part { segment: 0, articulation: Articulation::Loose { swing: 0.6, twist: 0.4 }, strength: none, tone: 0.0 }) }
+        let mut segments: List<f32> = List::empty()
+        segments.push(1.0)
+        Morphology { parts, segments, limbs: List::empty(), axes, kilos }
+    }
+
+    /// Where its limbs of `kind` are in `limbs`.
+    pub fn limbs_of(&self, kind: LimbKind) -> List<usize> {
+        let mut out: List<usize> = List::empty()
+        for i in 0..self.limbs.len {
+            let limb = self.limbs.get(i) else break
+            if limb.kind == kind { out.push(i) }
+        }
+        out
+    }
+}

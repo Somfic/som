@@ -137,14 +137,6 @@ pub struct PoseSource {
 impl PoseSource {
     /// `pose` held at `strength`, called `name`.
     pub fn of(name: string, pose: anim::Pose, strength: f32) -> PoseSource = PoseSource { name, pose, strength };
-
-    /// The pose of `posture` (`Posture::fit_by_directions`, so for any rig, whatever pose it was built in) of the skeleton whose joints are called what `joints` says.
-    pub fn of_posture(name: string, skeleton: &anim::Skeleton, joints: &Joints, axes: &BodyAxes, posture: &Posture, strength: f32) -> PoseSource {
-        let bind = skeleton.bind_pose().places(skeleton)
-        let mut limits: List<anim::Limits> = List::empty()
-        posture.fit_by_directions(skeleton, &bind, joints, axes, &Posture::tolerance().scaled(0.0), 0.9, &mut limits)
-        PoseSource { name, pose: skeleton.neutral_pose(&limits), strength }
-    }
 }
 
 impl Source for PoseSource {

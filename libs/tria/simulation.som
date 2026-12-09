@@ -23,12 +23,13 @@ pub struct Doll {
     pub weight: f32,
     pub tolerance: f32,
     /// Who it is, by how much it weighs and whether the body is a woman's or a man's: what its bodies' masses are made by, and made again by when it changes.
-    pub build: ragdoll::Build,
+    pub build: human::Build,
     /// Where it was put, which it is put back at when it is made again, and the points of the model each of its bones holds, which its bodies are fitted to.
     pub start: Transform,
     pub points: List<List<Vec3>>,
-    /// What the skeleton calls the joints that matter to a body (`Joints`).
-    pub joints: ragdoll::Joints,
+    /// What the skeleton calls the joints that matter to a body (`human::Joints`), and the body it is (`human::morphology`), made again when the build is.
+    pub joints: human::Joints,
+    pub morphology: ragdoll::Morphology,
     /// The shape of each bone's body, for drawing it.
     pub colliders: List<Collider>,
     /// The sources of the pose its joints are pulled to, blended over its neutral posture (the fall reflex, "fall", and what is added: an animation, a posture), and what they are told of its body each step.
@@ -107,7 +108,7 @@ pub struct Ragdoll {
     pub tension: f32,
     /// How wide a share of the crew's spread of NASA's neutral body posture each joint is left alone in: 0 pulls to the one posture exactly, 1 leaves a joint anywhere the crew's differ.
     pub tolerance: f32,
-    /// How much the person weighs, in kilograms, and whether the body is a woman's or a man's: the weight is shared out among the parts of the body as theirs is (`ragdoll::Segment`). Changing either makes the ragdoll again, standing where it began.
+    /// How much the person weighs, in kilograms, and whether the body is a woman's or a man's: the weight is shared out among the parts of the body as theirs is (`human::Segment`). Changing either makes the ragdoll again, standing where it began.
     pub kilos: f32,
     pub woman: bool,
     pub bones: usize,
@@ -129,7 +130,7 @@ impl Ragdoll {
     /// A man of a child's size, as the figure is.
     pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0), show_colliders: false, show_bones: false, reflexes: false, animation: 0.0, dual_skinning: true };
 
-    pub fn build(&self) -> ragdoll::Build = ragdoll::Build { kilos: self.kilos, woman: self.woman };
+    pub fn build(&self) -> human::Build = human::Build { kilos: self.kilos, woman: self.woman };
 }
 
 /// How much of the pull of the joints to NASA's neutral posture (a posture of no weight: arms out and forward, knees bent) is used with gravity on, of what it is without: a person lying down has their arms by their sides and their legs where
@@ -178,22 +179,23 @@ impl Simulation {
 
     /// A ragdoll for `entity`, made from `skeleton` (standing in its bind pose, its joints called what `joints` says) with its root moved to `at`, pulled to the neutral body posture. `points` are the points of the model
     /// each bone holds (`bone_points_of`), which its capsule is fitted to; none, and a bone has the shape one usually has. False if it couldn't be made.
-    pub fn add_doll(&mut self, entity: ecs::Entity, skeleton: &anim::Skeleton, at: Transform, points: &List<List<Vec3>>, build: &ragdoll::Build, joints: &ragdoll::Joints) -> bool {
+    pub fn add_doll(&mut self, entity: ecs::Entity, skeleton: &anim::Skeleton, at: Transform, points: &List<List<Vec3>>, build: &human::Build, joints: &human::Joints) -> bool {
         let bind = skeleton.bind_pose().places(skeleton)
         let axes = ragdoll::BodyAxes::y_up_facing_z()
-        let desc = ragdoll::body_fitted(skeleton, &bind, joints, build, axes.forward, points)
+        let morphology = human::morphology(skeleton, &bind, joints, &axes, build)
+        let desc = ragdoll::body_fitted(skeleton, &bind, &morphology, points)
         let mut placed: List<Transform> = List::with_capacity(bind.len)
         for p in &bind { placed.push(at * p) }
         let made = doll_made(&mut self.world, &desc, placed.as_slice()) else return false
         let id = made
         let mut limits: List<anim::Limits> = List::empty()
-        ragdoll::Posture::msis().fit_by_directions(skeleton, &bind, joints, &axes, &ragdoll::Posture::tolerance().scaled(TOLERANCE), 0.35, &mut limits)
+        human::Posture::msis().fit_by_directions(skeleton, &bind, joints, &axes, &human::Posture::tolerance().scaled(TOLERANCE), 0.35, &mut limits)
         let mut tension = ragdoll::Tension::new(skeleton.copy(), limits)
         tension.weight = self.weight
-        tension.set_capacities(ragdoll::capacities(&desc, skeleton, &bind, joints, build.kilos))
+        tension.set_capacities(ragdoll::capacities(&desc, skeleton, &bind, &morphology))
         let mut masses: List<f32> = List::with_capacity(desc.bones.len)
         for b in &desc.bones { masses.push(b.mass) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: ragdoll::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), joints: joints.copy(), colliders: colliders_of(&desc), layers: reflexes_of(skeleton, joints), view: blank_view() })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers: reflexes_of(skeleton, joints), view: blank_view() })
         true
     }
 
@@ -220,7 +222,7 @@ impl Simulation {
     }
 
     /// What `entity`'s `Ragdoll` component says of its ragdoll: how much of its joints' tension to use, and how wide a share of the crew's spread a joint is left alone in, which fits its rests again if it changed.
-    pub fn settle(&mut self, entity: ecs::Entity, tension: f32, tolerance: f32, build: &ragdoll::Build) {
+    pub fn settle(&mut self, entity: ecs::Entity, tension: f32, tolerance: f32, build: &human::Build) {
         for i in 0..self.dolls.len {
             let d = self.dolls.get_mut(i) else continue
             if d.entity != entity { continue }
@@ -228,7 +230,8 @@ impl Simulation {
                 // Another body: its bodies are made again, put back where it began, and what was held of it is let go of.
                 let skeleton = d.tension.skeleton.copy()
                 let bind = skeleton.bind_pose().places(&skeleton)
-                let desc = ragdoll::body_fitted(&skeleton, &bind, &d.joints, build, ragdoll::BodyAxes::y_up_facing_z().forward, &d.points)
+                let morphology = human::morphology(&skeleton, &bind, &d.joints, &ragdoll::BodyAxes::y_up_facing_z(), build)
+                let desc = ragdoll::body_fitted(&skeleton, &bind, &morphology, &d.points)
                 let mut placed: List<Transform> = List::with_capacity(bind.len)
                 for p in &bind { placed.push(d.start * p) }
                 physics::World::remove_ragdoll(&mut self.world, d.id)
@@ -239,8 +242,9 @@ impl Simulation {
                 for b in &desc.bones { masses.push(b.mass) }
                 d.masses = masses
                 d.colliders = colliders_of(&desc)
-                d.tension.set_capacities(ragdoll::capacities(&desc, &skeleton, &bind, &d.joints, build.kilos))
-                d.build = ragdoll::Build { kilos: build.kilos, woman: build.woman }
+                d.tension.set_capacities(ragdoll::capacities(&desc, &skeleton, &bind, &morphology))
+                d.morphology = morphology
+                d.build = human::Build { kilos: build.kilos, woman: build.woman }
             }
             d.weight = tension.clamp(0.0, 1.0)
             if (tolerance - d.tolerance).abs() > 0.0001 {
@@ -248,7 +252,7 @@ impl Simulation {
                 let skeleton = d.tension.skeleton.copy()
                 let bind = skeleton.bind_pose().places(&skeleton)
                 let mut limits: List<anim::Limits> = List::empty()
-                ragdoll::Posture::msis().fit_by_directions(&skeleton, &bind, &d.joints, &ragdoll::BodyAxes::y_up_facing_z(), &ragdoll::Posture::tolerance().scaled(d.tolerance), 0.35, &mut limits)
+                human::Posture::msis().fit_by_directions(&skeleton, &bind, &d.joints, &ragdoll::BodyAxes::y_up_facing_z(), &human::Posture::tolerance().scaled(d.tolerance), 0.35, &mut limits)
                 d.tension.set_limits(limits)
             }
         }
@@ -548,9 +552,9 @@ fn copied(points: &List<List<Vec3>>) -> List<List<Vec3>> {
 fn blank_view() -> ragdoll::View = ragdoll::View { current: List::empty(), speed: 0.0, height: none, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 0.0 };
 
 /// The sources a ragdoll starts with: the fall reflex, which braces it when it falls, none of it used to start with (`Ragdoll::reflexes`).
-fn reflexes_of(skeleton: &anim::Skeleton, joints: &ragdoll::Joints) -> ragdoll::Layers {
+fn reflexes_of(skeleton: &anim::Skeleton, joints: &human::Joints) -> ragdoll::Layers {
     let mut layers = ragdoll::Layers::new()
-    layers.add(ragdoll::FallReflex::new(skeleton, joints, &ragdoll::BodyAxes::y_up_facing_z()), 0.0)
+    layers.add(human::fall_reflex(skeleton, joints, &ragdoll::BodyAxes::y_up_facing_z()), 0.0)
     layers
 }
 

@@ -244,7 +244,7 @@ fn the_figure_in_zero_gravity_is_pulled_toward_the_neutral_posture_and_holds_tog
     let mut sim = Simulation::new()
     sim.gravity = false
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &ragdoll::Build::man(40.0), &ragdoll::Joints::figure()), "a ragdoll from the skeleton")
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll from the skeleton")
     let straight = sim.poses()
     let first = straight.get(0) else @fail("no pose")
     assert(bend(&skeleton, &first.pose, string::from("leg_joint_L_1"), string::from("leg_joint_L_2"), string::from("leg_joint_L_3")) < 25.0, "it starts with nearly straight legs")
@@ -263,7 +263,7 @@ fn the_figure_falls_onto_the_floor_with_gravity_and_comes_to_rest_above_it() {
     let mut sim = Simulation::new()
     sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &ragdoll::Build::man(40.0), &ragdoll::Joints::figure()), "a ragdoll from the skeleton")
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll from the skeleton")
     for _ in 0..600 { sim.step(1.0 / 60.0) }
     let after = sim.poses()
     let now = after.get(0) else @fail("no pose")
@@ -277,7 +277,7 @@ fn a_ragdoll_is_taken_hold_of_by_a_ray_that_hits_a_bone_and_pulled_to_where_the_
     sim.gravity = false
     sim.weight = 0.0
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &ragdoll::Build::man(40.0), &ragdoll::Joints::figure()), "a ragdoll")
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll")
     // A ray straight down from above, through the middle of the figure: it hits a bone.
     assert(!sim.grab(physics::Ray::new(vec3(30.0, 5.0, 30.0), vec3(0.0, -1.0, 0.0), 100.0)), "a ray that misses holds nothing")
     assert(sim.grab(physics::Ray::new(vec3(0.0, 5.0, 0.0), vec3(0.0, -1.0, 0.0), 100.0)), "a ray through it holds a bone")
@@ -301,7 +301,7 @@ fn a_ragdoll_whose_build_changes_is_made_again_to_weigh_what_the_new_one_does() 
     let skeleton = rigged_figure() else return
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &ragdoll::Build::man(40.0), &ragdoll::Joints::figure()), "a ragdoll")
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll")
     let mut light: f32 = 0.0
     {
         let first = sim.dolls.get(0) else @fail("no doll")
@@ -310,7 +310,7 @@ fn a_ragdoll_whose_build_changes_is_made_again_to_weigh_what_the_new_one_does() 
     assert(near(light, 40.0), "{light}")
     // Taken hold of, then a 90 kilo woman: let go of, made again, and it still falls and is shown.
     sim.grab(physics::Ray::new(vec3(0.0, 5.0, 0.0), vec3(0.0, -1.0, 0.0), 100.0))
-    sim.settle(who, 1.0, 0.2, &ragdoll::Build::woman(90.0))
+    sim.settle(who, 1.0, 0.2, &human::Build::woman(90.0))
     assert(sim.held == none, "what was held is let go of")
     let doll = sim.dolls.get(0) else @fail("no doll")
     let mut heavy: f32 = 0.0
@@ -335,7 +335,7 @@ fn head_droop_hanging_by_the_chest(kilos: f32, muscles: bool) -> f32 {
     let skeleton = rigged_figure() else return 0.0
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &ragdoll::Build::man(kilos), &ragdoll::Joints::figure())
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &human::Build::man(kilos), &human::Joints::figure())
     if !muscles {
         let d = sim.dolls.get_mut(0) else return 0.0
         d.tension.set_capacities(List::empty())
@@ -375,7 +375,7 @@ fn restlessness_hanging_by_the_chest(kilos: f32, settle: f32, muscles: bool) -> 
     let skeleton = rigged_figure() else return 0.0
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &ragdoll::Build::man(kilos), &ragdoll::Joints::figure())
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &human::Build::man(kilos), &human::Joints::figure())
     let chest = bone_named(&skeleton, string::from("torso_joint_3")) else return 0.0
     let doll = sim.dolls.get(0) else return 0.0
     let id = doll.id
@@ -424,7 +424,7 @@ fn a_figure_drifting_slowly_in_zero_gravity_keeps_drifting_and_is_not_put_to_sle
     // Limp, so that only the drift moves it.
     sim.weight = 0.0
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &ragdoll::Build::man(40.0), &ragdoll::Joints::figure())
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure())
     let doll = sim.dolls.get(0) else @fail("no doll")
     // Every body 5 millimetres a second along x: well below what a world puts a body to sleep at.
     for i in 0..skeleton.count {
@@ -457,7 +457,7 @@ fn the_man_base_mesh_makes_a_ragdoll_of_80_kilos_with_specks_for_its_helper_bone
     let mut sim = Simulation::new()
     sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.4, 0.0)), &points, &ragdoll::Build::man(80.0), &ragdoll::Joints::base_mesh()), "a ragdoll from the skeleton")
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.4, 0.0)), &points, &human::Build::man(80.0), &human::Joints::base_mesh()), "a ragdoll from the skeleton")
     let doll = sim.dolls.get(0) else @fail("no doll")
     let mut sum: f32 = 0.0
     for m in &doll.masses { sum += m }
@@ -483,7 +483,7 @@ fn the_man_base_meshs_pose_is_in_the_worlds_units_though_its_file_is_in_centimet
     let mut sim = Simulation::new()
     sim.gravity = false
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.0, 0.0)), &points, &ragdoll::Build::man(80.0), &ragdoll::Joints::base_mesh()), "a ragdoll")
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.0, 0.0)), &points, &human::Build::man(80.0), &human::Joints::base_mesh()), "a ragdoll")
     let shown = sim.poses()
     let now = shown.get(0) else @fail("no pose")
     let places = now.pose.places(&skeleton)
@@ -504,7 +504,7 @@ fn most_off_rest_carrying(bone: string, target: Vec3) -> List<f32> {
     let mut sim = Simulation::new()
     sim.gravity = false
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.0, 0.0)), &points, &ragdoll::Build::man(80.0), &ragdoll::Joints::base_mesh())
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.0, 0.0)), &points, &human::Build::man(80.0), &human::Joints::base_mesh())
     let grabbed = bone_named(&skeleton, bone) else return List::empty()
     let doll = sim.dolls.get(0) else return List::empty()
     let id = doll.id
@@ -565,7 +565,7 @@ fn a_bone_the_chest_is_skinned_past_still_weighs_what_a_body_does_so_its_joints_
     let points = made[1]
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.0, 0.0)), &points, &ragdoll::Build::man(80.0), &ragdoll::Joints::base_mesh())
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.0, 0.0)), &points, &human::Build::man(80.0), &human::Joints::base_mesh())
     let doll = sim.dolls.get(0) else @fail("no doll")
     let waist = bone_named(&skeleton, string::from("Spine")) else @fail("no waist")
     let m = doll.masses.get(waist) else @fail("no mass")
@@ -601,7 +601,7 @@ fn the_man_base_meshs_neutral_posture_is_the_same_on_both_sides() {
     let skeleton = made[0]
     let bind = skeleton.bind_pose().places(&skeleton)
     let mut limits: List<anim::Limits> = List::empty()
-    ragdoll::Posture::msis().fit_by_directions(&skeleton, &bind, &ragdoll::Joints::base_mesh(), &ragdoll::BodyAxes::y_up_facing_z(), &ragdoll::Posture::tolerance().scaled(0.2), 0.35, &mut limits)
+    human::Posture::msis().fit_by_directions(&skeleton, &bind, &human::Joints::base_mesh(), &ragdoll::BodyAxes::y_up_facing_z(), &human::Posture::tolerance().scaled(0.2), 0.35, &mut limits)
     let places = skeleton.neutral_pose(&limits).places(&skeleton)
     let hips = places.get(0) else @fail("no hips")
     let pairs = [("LeftShoulder", "RightShoulder"), ("LeftArm", "RightArm"), ("LeftForeArm", "RightForeArm"), ("LeftHand", "RightHand"), ("LeftUpLeg", "RightUpLeg"), ("LeftLeg", "RightLeg"), ("LeftFoot", "RightFoot")]
@@ -622,7 +622,7 @@ fn a_ragdoll_with_gravity_is_pulled_to_its_neutral_posture_by_a_tenth_of_what_it
     let skeleton = rigged_figure() else return
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &ragdoll::Build::man(40.0), &ragdoll::Joints::figure())
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure())
     sim.advance(1.0 / 30.0)
     let with = sim.dolls.get(0) else @fail("no doll")
     assert(near(with.tension.rest_pull, 0.1), "with gravity: {with.tension.rest_pull}")
@@ -637,18 +637,18 @@ fn a_ragdoll_with_gravity_is_pulled_to_its_neutral_posture_by_a_tenth_of_what_it
 fn the_man_base_meshs_joints_have_the_roles_a_body_has_and_the_collar_bones_and_helpers_have_none() {
     let made = man_base() else return
     let skeleton = made[0]
-    let joints = ragdoll::Joints::base_mesh()
+    let joints = human::Joints::base_mesh()
     let roles = [("LeftUpLeg", "hip"), ("RightUpLeg", "hip"), ("LeftArm", "shoulder"), ("RightArm", "shoulder"), ("Spine02", "spine"), ("Spine01", "spine"), ("Spine", "spine"), ("neck", "neck"), ("Head", "head"), ("LeftFoot", "ankle"), ("LeftShoulder", "spine"), ("Hips", "other"), ("LeftHand", "other"), ("head_end", "other")]
     for pair in roles {
         let at = bone_named(&skeleton, string::from(pair[0])) else @fail("no bone")
-        let role = match ragdoll::role_of(&skeleton, &joints, at) {
-            ragdoll::Role::Hip => "hip",
-            ragdoll::Role::Shoulder => "shoulder",
-            ragdoll::Role::Spine => "spine",
-            ragdoll::Role::Neck => "neck",
-            ragdoll::Role::Head => "head",
-            ragdoll::Role::Ankle => "ankle",
-            ragdoll::Role::Other => "other",
+        let role = match human::role_of(&skeleton, &joints, at) {
+            human::Role::Hip => "hip",
+            human::Role::Shoulder => "shoulder",
+            human::Role::Spine => "spine",
+            human::Role::Neck => "neck",
+            human::Role::Head => "head",
+            human::Role::Ankle => "ankle",
+            human::Role::Other => "other",
         }
         assert(role == pair[1], "{pair[0]} is a {role}, not a {pair[1]}")
     }
@@ -668,7 +668,7 @@ fn hands_position(tip: f32, reflex: f32, at: f32) -> (f32, f32) {
     sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     let who = ecs::Entity { index: 0, generation: 0 }
     let turn = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), tip)
-    sim.add_doll(who, &skeleton, Transform::new(vec3(0.0, 3.0, 0.0), turn), &points, &ragdoll::Build::man(80.0), &ragdoll::Joints::base_mesh())
+    sim.add_doll(who, &skeleton, Transform::new(vec3(0.0, 3.0, 0.0), turn), &points, &human::Build::man(80.0), &human::Joints::base_mesh())
     sim.set_layer_weight(who, string::from("fall"), reflex)
     let doll = sim.dolls.get(0) else return (0.0, 0.0)
     let id = doll.id
@@ -710,7 +710,7 @@ fn a_ragdoll_has_a_fall_reflex_that_is_off_to_start_with_and_sources_can_be_adde
     let skeleton = rigged_figure() else return
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &ragdoll::Build::man(40.0), &ragdoll::Joints::figure())
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure())
     let doll = sim.dolls.get(0) else @fail("no doll")
     assert(doll.layers.weight_of(&string::from("fall")) == 0.0, "the reflex is there, and off")
     let mut ragdoll_component = Ragdoll::new()
@@ -749,7 +749,7 @@ fn arms_off_the_clip(weight: f32, seconds: f32) -> f32 {
     let mut sim = Simulation::new()
     sim.gravity = false
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 3.0, 0.0)), &points, &ragdoll::Build::man(80.0), &ragdoll::Joints::base_mesh())
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 3.0, 0.0)), &points, &human::Build::man(80.0), &human::Joints::base_mesh())
     sim.add_animation(who, clip.copy(), 0.9)
     sim.set_layer_weight(who, string::from("animation"), weight)
     let doll = sim.dolls.get(0) else return 0.0

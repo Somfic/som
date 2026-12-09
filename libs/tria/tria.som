@@ -18,7 +18,7 @@
 //! - the world as data: `model` (glTF and OBJ files), `image` (pictures), `anim` (skeletons, poses and clips: what moves a skinned model), `ik` (inverse kinematics over a pose: two-bone, aim, FABRIK within joint limits), `scene` (a model made ready to draw, its sky, lights and fog);
 //! - drawing: `realtime` (the real-time renderer, its stages in `renderer`), `reallife` (the path tracer, the reference it is compared with),
 //!   `gbuffer`, `pbr`, `post`, `tracing`, `pipeline`, `resolution` and `debug`: the parts `rndr` is made of;
-//! - physics: `physics` (the interface, `World`, and a fake backend for tests), `jolt` (Jolt Physics behind it), `ragdoll` (the tension that pulls a ragdoll's joints to their rest);
+//! - physics: `physics` (the interface, `World`, and a fake backend for tests), `jolt` (Jolt Physics behind it), `ragdoll` (a ragdoll's body made from a skeleton and the tension that pulls its joints to their rest), `human` (what a person's body is, for a ragdoll);
 //!
 //! And what it adds, written once for every program: `Fly` (and `flown`, `heading`), the camera that is flown through a world by the keys and the mouse; `lights`, the lights of
 //! a frame; and `Dev`, the F1 screen (`dev.som`): a dock of panels over the window, with the Scene tree and the Properties of an entity (`outline.som`), the renderer's Settings, Performance (the pipeline, where the frame's time goes, memory), and what a pass made as a dialog.
@@ -51,4 +51,5 @@ pub use physics from "../physics"
 pub use jolt from "../jolt"
 pub use ecs from "../ecs"
 pub use ragdoll from "../ragdoll"
+pub use human from "../human"
 pub use ik from "../ik"
