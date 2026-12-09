@@ -210,11 +210,11 @@ pub trait World {
     @require pose.len == desc.bones.len, "a transform for each bone"
     pub fn add_ragdoll(&mut self, desc: &RagdollDesc, pose: &[Transform]) -> RagdollId;
 
-    /// Where each bone should be now, as `pose` says in the world, and how hard to pull it there:
+    /// How each bone's joint should be turned now, `turns` its rotation from its parent's (the root's, which has no joint, isn't read), and how hard to pull it there:
     /// each bone's `strength` from 0, no pull at all (limp), to 1, as hard as the backend's
     /// joints go.
-    @require pose.len == strength.len, "a strength for each bone's transform"
-    pub fn drive(&mut self, id: RagdollId, pose: &[Transform], strength: &[f32]);
+    @require turns.len == strength.len, "a strength for each bone's turn"
+    pub fn drive(&mut self, id: RagdollId, turns: &[Quat], strength: &[f32]);
 
     /// What pulls each bone's joint to the pose it was last driven to, in place of its `strength`'s spring (a bone that had none, `strength` 0, stays limp whatever its muscle is): in newton metres,
     /// as the strength of a person's is, not a share of what a backend's joints go to. Call it after `drive`, which sets the pose.

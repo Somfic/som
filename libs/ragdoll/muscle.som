@@ -15,6 +15,9 @@
 /// How much more than the weight it carries a joint with no measured strength may turn with, at most.
 @const UNMEASURED_MARGIN: f32 = 4.0
 
+/// How much a joint's muscle is damped, of what stops a spring turning what it turns with no overshoot: 2 is just that.
+@const CRITICAL: f32 = 2.0
+
 /// What a joint's muscles are, for a body: how stiff they are at full strength, what they are as heavy to turn as, how much they can turn with and how much of that they use whatever the pose is.
 pub struct Capacity {
     /// Newton metres a radian that hold what the joint carries within `SAG` with `MARGIN` to spare.
@@ -25,6 +28,14 @@ pub struct Capacity {
     pub limit: f32,
     /// How much of its stiffness a joint uses when it is not off its rest at all, from 0 to 1: the joints of the spine and the neck hold the chest and the head up, and a knee lets go.
     pub tone: f32,
+}
+
+impl Capacity {
+    /// The muscle of this joint pulling with `strength` (0 to 1) of its stiffness, damped critically (`CRITICAL`) for what it turns.
+    pub fn muscle(&self, strength: f32) -> physics::Muscle {
+        let stiffness = strength * self.stiffness
+        physics::Muscle { stiffness, damping: CRITICAL * (stiffness * self.inertia).sqrt(), limit: self.limit }
+    }
 }
 
 /// Whether bone `j` is bone `i` or hangs from it.
@@ -41,7 +52,7 @@ mod fn hangs_from(skeleton: &anim::Skeleton, j: usize, i: usize) -> bool {
 }
 
 /// How hard gravity turns joint `i` at the worst, in newton metres, and how heavy to turn it is, in kilograms metres squared: everything that hangs from it (its own bone and all beyond) held out level, each weighing what it does
-/// at the middle of its capsule.
+/// at its body's middle (`mass_of`).
 pub fn load_on(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: &List<Transform>, i: usize) -> f32 {
     let joint = bind.get(i) else return 0.0
     let mut torque: f32 = 0.0
@@ -49,21 +60,51 @@ pub fn load_on(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: &Li
         if !hangs_from(skeleton, j, i) { continue }
         let bone = desc.bones.get(j) else continue
         let place = bind.get(j) else continue
-        let middle = place.position + place.rotation.rotate(bone.offset.position)
+        let middle = place.position + place.rotation.rotate(mass_of(desc, j).centre)
         torque += bone.mass * GRAVITY * (middle - joint.position).length
     }
     torque
 }
 
-/// How heavy bone `i`'s body is to turn about its own middle, in kilograms metres squared: a capsule, as a rod with its ends rounded.
-fn body_inertia(bone: &physics::BoneDesc) -> f32 {
-    match bone.shape {
+/// Where a bone's body has its weight, in the bone's own space, and how heavy it is to swing about there, in kilograms metres squared.
+mod struct Mass {
+    mod centre: Vec3,
+    mod inertia: f32,
+}
+
+/// The `Mass` of bone `i`'s body as a backend makes it: of its hull, if it has one (`RagdollDesc::hulls`), and else its capsule. A hull is taken as a solid as round as a cylinder, along the bone, as long and as wide each way as
+/// its points go, swung the easier of the two ways across it (a flat trunk about its width): near what the hull is, which a few points can't say exactly.
+mod fn mass_of(desc: &physics::RagdollDesc, i: usize) -> Mass {
+    let bone = desc.bones.get(i) else return Mass { centre: vec3(0.0, 0.0, 0.0), inertia: 0.0 }
+    let hull = desc.hulls.get(i)
+    if hull && hull.len > 0 {
+        // The capsule's frame: its y is along the bone.
+        let turn = bone.offset.rotation
+        let axes = [turn.rotate(vec3(0.0, 1.0, 0.0)), turn.rotate(vec3(1.0, 0.0, 0.0)), turn.rotate(vec3(0.0, 0.0, 1.0))]
+        let mut lows: [f32; 3] = [1000000.0, 1000000.0, 1000000.0]
+        let mut highs: [f32; 3] = [-1000000.0, -1000000.0, -1000000.0]
+        for p in hull {
+            for k in 0..3 {
+                let d = p.dot(axes[k])
+                lows[k] = lows[k].min(d)
+                highs[k] = highs[k].max(d)
+            }
+        }
+        let long = highs[0] - lows[0]
+        let a = highs[1] - lows[1]
+        let b = highs[2] - lows[2]
+        let centre = axes[0] * ((lows[0] + highs[0]) * 0.5) + axes[1] * ((lows[1] + highs[1]) * 0.5) + axes[2] * ((lows[2] + highs[2]) * 0.5)
+        return Mass { centre, inertia: bone.mass * (long * long / 12.0 + a.min(b) * a.min(b) / 16.0) }
+    }
+    let inertia = match bone.shape {
+        // A rod with its ends rounded.
         physics::Shape::Capsule { radius, half_height } => {
             let long = 2.0 * (half_height + radius)
             bone.mass * (long * long / 12.0 + radius * radius / 4.0)
         },
         _ => bone.mass * 0.01,
     }
+    Mass { centre: bone.offset.position, inertia }
 }
 
 /// How hard gravity turns joint `i` of a leg at the worst when the body stands on that leg alone, in newton metres: everything that doesn't hang from it, which the leg holds up, at its centre of mass, held out level from the joint.
@@ -76,13 +117,13 @@ pub fn stance_load_on(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bi
         let bone = desc.bones.get(j) else continue
         let place = bind.get(j) else continue
         mass += bone.mass
-        weighed = weighed + (place.position + place.rotation.rotate(bone.offset.position)) * bone.mass
+        weighed = weighed + (place.position + place.rotation.rotate(mass_of(desc, j).centre)) * bone.mass
     }
     if mass <= 0.0 { return 0.0 }
     mass * GRAVITY * (weighed / mass - joint.position).length
 }
 
-/// How heavy to turn about joint `i` the bodies on one side of it are, in kilograms metres squared: those that hang from it (`hanging`), or all the others. Each is its own inertia and its mass as far out as its middle is.
+/// How heavy to turn about joint `i` the bodies on one side of it are, in kilograms metres squared: those that hang from it (`hanging`), or all the others. Each is its own inertia and its mass as far out as its middle is (`mass_of`).
 fn side_inertia(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: &List<Transform>, i: usize, hanging: bool) -> f32 {
     let joint = bind.get(i) else return 0.0
     let mut inertia: f32 = 0.0
@@ -90,8 +131,8 @@ fn side_inertia(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: &L
         if hangs_from(skeleton, j, i) != hanging { continue }
         let bone = desc.bones.get(j) else continue
         let place = bind.get(j) else continue
-        let out = (place.position + place.rotation.rotate(bone.offset.position) - joint.position).length
-        inertia += body_inertia(bone) + bone.mass * out * out
+        let out = (place.position + place.rotation.rotate(mass_of(desc, j).centre) - joint.position).length
+        inertia += mass_of(desc, j).inertia + bone.mass * out * out
     }
     inertia
 }

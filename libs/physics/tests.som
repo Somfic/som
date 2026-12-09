@@ -51,10 +51,24 @@ fn made<W: World>(world: &mut W, desc: &RagdollDesc, pose: &[Transform]) -> Ragd
     world.add_ragdoll(desc, pose)
 }
 
-/// `pose` driven at `strength`, if there is one for each.
-fn pulled<W: World>(world: &mut W, id: RagdollId, pose: &[Transform], strength: &[f32]) {
-    if pose.len != strength.len { return }
-    world.drive(id, pose, strength)
+/// The thigh turned `angle` radians about x at its joint, driven at `strength` (the root's, which has no joint, too), if there is one for each.
+fn pulled<W: World>(world: &mut W, id: RagdollId, angle: f32, strength: &[f32]) {
+    let mut turns: List<Quat> = List::empty()
+    turns.push(Quat::identity())
+    turns.push(Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), angle))
+    let all = turns.as_slice()
+    if all.len != strength.len { return }
+    world.drive(id, all, strength)
+}
+
+/// How far the thigh of `id` is turned from the pelvis, in radians.
+fn thigh_turn<W: World>(world: &W, id: RagdollId) -> f32 {
+    let mut read = pose_at(0.0)
+    world.read_pose(id, read.as_slice_mut())
+    let pelvis = read.get(0) else return -1.0
+    let thigh = read.get(1) else return -1.0
+    let between = pelvis.rotation.inverse * thigh.rotation
+    2.0 * between.w.abs().min(1.0).acos()
 }
 
 /// Where the ragdoll `id` has bone `bone`, as high up as it is; -1000 if it has no such bone.
@@ -184,15 +198,21 @@ fn a_driven_ragdoll_moves_by_its_strength() {
     let mut world = FakeWorld::flat(0.0)
     let desc = two_bones()
     let id = made(&mut world, &desc, pose_at(1.0).as_slice()) else return
-    let mut strength: List<f32> = List::empty()
-    strength.push(1.0)
-    strength.push(0.5)
-    pulled(&mut world, id, pose_at(2.0).as_slice(), strength.as_slice())
+    let mut half: List<f32> = List::empty()
+    half.push(1.0)
+    half.push(0.5)
+    pulled(&mut world, id, 1.0, half.as_slice())
     world.step(1.0 / 60.0)
-    let pelvis = height_of(&world, id, 0)
-    let thigh = height_of(&world, id, 1)
-    assert(near(pelvis, 2.0), "full strength gets there: {pelvis}")
-    assert(near(thigh, 0.6 + 0.5 * (1.6 - 0.6)), "half way: {thigh}")
+    assert(near(thigh_turn(&world, id), 0.5), "half way: {thigh_turn(&world, id)}")
+    assert(near(height_of(&world, id, 0), 1.0), "the root has no joint to be driven by: {height_of(&world, id, 0)}")
+    let mut full: List<f32> = List::empty()
+    full.push(1.0)
+    full.push(1.0)
+    pulled(&mut world, id, 1.0, full.as_slice())
+    world.step(1.0 / 60.0)
+    assert(near(thigh_turn(&world, id), 1.0), "full strength gets there: {thigh_turn(&world, id)}")
+    // Hung from the pelvis where it was made, 0.4 below it, turned about its own joint.
+    assert(near(height_of(&world, id, 1), 0.6), "{height_of(&world, id, 1)}")
 }
 
 @test
@@ -203,9 +223,10 @@ fn a_limp_ragdoll_stays_put() {
     let mut limp: List<f32> = List::empty()
     limp.push(0.0)
     limp.push(0.0)
-    pulled(&mut world, id, pose_at(5.0).as_slice(), limp.as_slice())
+    pulled(&mut world, id, 1.0, limp.as_slice())
     world.step(0.1)
     assert(near(height_of(&world, id, 0), 1.0), "{height_of(&world, id, 0)}")
+    assert(near(thigh_turn(&world, id), 0.0), "{thigh_turn(&world, id)}")
 }
 
 @test

@@ -25,12 +25,10 @@
 use anim from "../anim"
 use physics from "../physics"
 
-/// How much a joint's muscle is damped, of what stops a spring turning what it turns with no overshoot: 2 is just that.
-@const CRITICAL: f32 = 2.0
-
-/// What a world is told to drive a ragdoll by: where each bone should be, and how hard to pull it there.
+/// What a world is told to drive a ragdoll by: how each joint should be turned, and how hard to pull it there.
 pub struct Plan {
-    pub targets: List<Transform>,
+    /// Each joint's turn from its parent (`physics::World::drive`); the root's, which has no joint, is none at all.
+    pub turns: List<Quat>,
     pub strengths: List<f32>,
     /// What pulls each joint, if the tension has the body's muscles (`set_capacities`): empty if not, and the strengths are all there is.
     pub muscles: List<physics::Muscle>,
@@ -106,18 +104,17 @@ impl Tension {
         Layer { pose: anim::Pose { locals }, blend, strength }
     }
 
-    /// Where each bone should be and how hard to pull it, for a ragdoll whose bones are at `current` in the world (a transform for each), to go as `layer` says (a rotation for each joint and how hard its muscle pulls to it: `Layers::blend`):
-    /// the targets are its rotations hung from where the root is, and a joint's muscles are as stiff as that share of what they can be.
-    pub fn plan_layer(&self, current: &[Transform], layer: &Layer) -> Plan {
+    /// How each joint should be turned and how hard to pull it, to go as `layer` says (a rotation for each joint and how hard its muscle pulls to it: `Layers::blend`): a joint's muscles are as stiff as
+    /// that share of what they can be.
+    pub fn plan_layer(&self, layer: &Layer) -> Plan {
         let count = self.skeleton.count
-        let mut targets: List<Transform> = List::with_capacity(count)
+        let mut turns: List<Quat> = List::with_capacity(count)
         let mut strengths: List<f32> = List::with_capacity(count)
         let mut muscles: List<physics::Muscle> = List::with_capacity(count)
         for i in 0..count {
             let parent = self.skeleton.parents.get(i) else break
-            let here = current.get(i) else break
             if *parent < 0 {
-                targets.push(here)
+                turns.push(Quat::identity())
                 strengths.push(0.0)
                 muscles.push(physics::Muscle { stiffness: 0.0, damping: 0.0, limit: 0.0 })
                 continue
@@ -125,55 +122,50 @@ impl Tension {
             let asked = layer.pose.locals.get(i) else break
             let said = layer.strength.get(i) else break
             let strength = said.clamp(0.0, 1.0)
+            turns.push(asked.rotation)
             strengths.push(strength)
             let capacity = self.capacities.get(i)
-            if capacity {
-                let stiffness = strength * capacity.stiffness
-                muscles.push(physics::Muscle { stiffness, damping: CRITICAL * (stiffness * capacity.inertia).sqrt(), limit: capacity.limit })
-            }
-            let rest = self.neutral.locals.get(i) else break
-            let up = targets.get(*parent as usize) else break
-            let hung = Transform::scaled(rest.position, asked.rotation, rest.scale)
-            targets.push(*up * hung)
+            if capacity { muscles.push(capacity.muscle(strength)) }
         }
-        Plan { targets, strengths, muscles }
+        Plan { turns, strengths, muscles }
     }
 
-    /// Where each bone should be and how hard to pull it, for a ragdoll whose bones are at `current` in the world: to its neutral posture, by the pull of each joint (`rest_layer`).
+    /// How each joint should be turned and how hard to pull it, for a ragdoll whose bones are at `current` in the world: to its neutral posture, by the pull of each joint (`rest_layer`).
     pub fn plan(&self, current: &[Transform]) -> Plan {
         let base = self.rest_layer(current)
-        self.plan_layer(current, &base)
+        self.plan_layer(&base)
     }
 
     /// Reads the ragdoll `id`'s pose from `world` and drives it to what `layers` put over its neutral posture say (`Layers::blend`): an animation, a pose, a reflex, by their weights. `view` is what they are told of the body, whose `current` this fills in.
     /// Once a frame, before `step`.
     pub fn relax_layered<W: physics::World>(&self, world: &mut W, id: physics::RagdollId, layers: &mut Layers, view: &mut View) {
-        let count = self.skeleton.count
-        let mut read: List<Transform> = List::with_capacity(count)
-        for _ in 0..count { read.push(Transform::identity()) }
-        world.read_pose(id, read.as_slice_mut())
-        view.current = read
+        view.current = self.read(world, id)
         let base = self.rest_layer(view.current.as_slice())
         let blended = layers.blend(&self.skeleton, view, base)
-        let plan = self.plan_layer(view.current.as_slice(), &blended)
-        let targets = plan.targets.as_slice()
-        let strengths = plan.strengths.as_slice()
-        if targets.len != strengths.len || targets.len != count { return }
-        world.drive(id, targets, strengths)
-        if plan.muscles.len == count { world.set_muscles(id, plan.muscles.as_slice()) }
+        self.drive(world, id, &self.plan_layer(&blended))
     }
 
     /// Reads the ragdoll `id`'s pose from `world`, and drives it to its neutral posture by the pull of each joint. Once a frame, before `step`.
     pub fn relax<W: physics::World>(&self, world: &mut W, id: physics::RagdollId) {
-        let count = self.skeleton.count
-        let mut read: List<Transform> = List::with_capacity(count)
-        for _ in 0..count { read.push(Transform::identity()) }
+        let current = self.read(world, id)
+        self.drive(world, id, &self.plan(current.as_slice()))
+    }
+
+    /// Where each of the ragdoll `id`'s bones is in `world` now.
+    fn read<W: physics::World>(&self, world: &W, id: physics::RagdollId) -> List<Transform> {
+        let mut read: List<Transform> = List::with_capacity(self.skeleton.count)
+        for _ in 0..self.skeleton.count { read.push(Transform::identity()) }
         world.read_pose(id, read.as_slice_mut())
-        let plan = self.plan(read.as_slice())
-        let targets = plan.targets.as_slice()
+        read
+    }
+
+    /// Drives the ragdoll `id` in `world` as `plan` says, its muscles too if it has one for each joint.
+    fn drive<W: physics::World>(&self, world: &mut W, id: physics::RagdollId, plan: &Plan) {
+        let count = self.skeleton.count
+        let turns = plan.turns.as_slice()
         let strengths = plan.strengths.as_slice()
-        if targets.len != strengths.len || targets.len != count { return }
-        world.drive(id, targets, strengths)
+        if turns.len != strengths.len || turns.len != count { return }
+        world.drive(id, turns, strengths)
         if plan.muscles.len == count { world.set_muscles(id, plan.muscles.as_slice()) }
     }
 }

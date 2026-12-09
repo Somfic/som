@@ -58,6 +58,7 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
     let count = skeleton.count
     let ends = bone_ends(skeleton, bind)
     let directions = bone_directions(skeleton, bind)
+    let helpers = helpers_of(skeleton, points)
     let mut lengths: List<f32> = List::with_capacity(count)
     for i in 0..count {
         let place = bind.get(i) else break
@@ -70,7 +71,7 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
         let place = bind.get(i) else break
         let length = lengths.get(i) else break
         let direction = directions.get(i) else break
-        let fit = if is_helper(skeleton, points, i) { speck(*length) } else { capsule_over(points.get(i), place.position, *direction, *length) }
+        let fit = if helper_at(&helpers, i) { speck(*length) } else { capsule_over(points.get(i), place.position, *direction, *length) }
         fits.push(fit)
     }
     // A bone that holds no vertex of its own but has others hanging from it (a waist the chest is skinned past) is as thick as the bones round it, not the thin shape a bone usually has: a few kilograms in a capsule
@@ -80,18 +81,18 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
         for f in &fits { radii.push(f.radius) }
         for i in 0..count {
             let held = points.get(i) else continue
-            if held.len >= FEWEST || is_helper(skeleton, points, i) { continue }
+            if held.len >= FEWEST || helper_at(&helpers, i) { continue }
             let mut sum: f32 = 0.0
             let mut n: f32 = 0.0
             let parent = skeleton.parents.get(i) else continue
-            if *parent >= 0 && !is_helper(skeleton, points, *parent as usize) {
+            if *parent >= 0 && !helper_at(&helpers, *parent as usize) {
                 let r = radii.get(*parent as usize) else continue
                 sum += *r
                 n += 1.0
             }
             for j in (i + 1)..count {
                 let above = skeleton.parents.get(j) else break
-                if *above == i as i32 && !is_helper(skeleton, points, j) {
+                if *above == i as i32 && !helper_at(&helpers, j) {
                     let r = radii.get(j) else break
                     sum += *r
                     n += 1.0
@@ -107,13 +108,13 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
             }
         }
     }
-    let masses = masses_of(skeleton, morphology, points, &fits)
+    let masses = masses_of(morphology, &helpers, &fits)
     let mut bones: List<physics::BoneDesc> = List::with_capacity(count)
     let mut hulls: List<List<Vec3>> = List::with_capacity(count)
     for i in 0..count {
         let place = bind.get(i) else break
         // What the body is, as closely as a few points can say, if the bone holds enough of them to say.
-        let hull = if is_helper(skeleton, points, i) { List::empty() } else { hull_of(points.get(i), *place) }
+        let hull = if helper_at(&helpers, i) { List::empty() } else { hull_of(points.get(i), *place) }
         hulls.push(hull)
         let name = skeleton.names.get(i) else break
         let parent = skeleton.parents.get(i) else break
@@ -145,8 +146,8 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
 
 /// How heavy each bone is: what the segment of the body it is part of weighs, shared among the bones of the segment by how big their capsules (`fits`) are. The segments a skeleton has are made to weigh the whole body
 /// between them, a skeleton of a leg and a pelvis all of its weight.
-fn masses_of(skeleton: &anim::Skeleton, morphology: &Morphology, points: &List<List<Vec3>>, fits: &List<Fit>) -> List<f32> {
-    let count = skeleton.count
+fn masses_of(morphology: &Morphology, helpers: &List<bool>, fits: &List<Fit>) -> List<f32> {
+    let count = fits.len
     let mut volumes: List<f32> = List::with_capacity(count)
     for f in fits { volumes.push(capsule_volume(f.radius, f.half)) }
     let mut segments: List<usize> = List::with_capacity(count)
@@ -160,7 +161,7 @@ fn masses_of(skeleton: &anim::Skeleton, morphology: &Morphology, points: &List<L
         let mut real = false
         for j in 0..count {
             let other = segments.get(j) else break
-            if *other == s && !is_helper(skeleton, points, j) { real = true }
+            if *other == s && !helper_at(helpers, j) { real = true }
         }
         let fraction = morphology.segments.get(s) else break
         if real { present += *fraction }
@@ -174,7 +175,7 @@ fn masses_of(skeleton: &anim::Skeleton, morphology: &Morphology, points: &List<L
         for j in 0..count {
             let other = segments.get(j) else break
             let size = volumes.get(j) else break
-            if *other == *segment && !is_helper(skeleton, points, j) {
+            if *other == *segment && !helper_at(helpers, j) {
                 together += *size
                 bones_in_part += 1.0
             }
@@ -182,7 +183,7 @@ fn masses_of(skeleton: &anim::Skeleton, morphology: &Morphology, points: &List<L
         // A segment's weight goes to its bones half by how big each is and half the same to each: a thin neck is not a bone with no weight to hold a head by. A bone that holds no vertex has none of it,
         // but a body must weigh something: 10 grams.
         let mut own = 0.5 * *share / together.max(0.000001) + 0.5 / bones_in_part.max(1.0)
-        if is_helper(skeleton, points, i) { own = 0.0 }
+        if helper_at(helpers, i) { own = 0.0 }
         let mut fraction: f32 = 0.0
         let f = morphology.segments.get(*segment)
         if f { fraction = *f }
@@ -191,18 +192,33 @@ fn masses_of(skeleton: &anim::Skeleton, morphology: &Morphology, points: &List<L
     masses
 }
 
-/// Whether bone `i` is one that no vertex is moved by and nothing hangs from, when `points` says which each bone holds: a helper a rig has to aim or to mark something with (the top of a head, where a face is), not part of the body.
+/// Whether each bone is one that no vertex is moved by and nothing hangs from, when `points` says which each bone holds: a helper a rig has to aim or to mark something with (the top of a head, where a face is), not part of the body.
 /// A bone with others hanging from it is the body even if its own skin is none (a waist the chest is skinned past, to the shoulders): it weighs what a bone does, or a body of ten grams between bodies of kilos won't hold a joint's limit.
 /// Nothing is known of a bone when `points` has none for it.
-fn is_helper(skeleton: &anim::Skeleton, points: &List<List<Vec3>>, i: usize) -> bool {
-    if points.len == 0 { return false }
-    let held = points.get(i) else return false
-    if held.len >= FEWEST { return false }
-    for j in 0..skeleton.parents.len {
-        let parent = skeleton.parents.get(j) else break
-        if *parent == i as i32 { return false }
+fn helpers_of(skeleton: &anim::Skeleton, points: &List<List<Vec3>>) -> List<bool> {
+    let count = skeleton.count
+    let mut parents: List<bool> = List::with_capacity(count)
+    for _ in 0..count { parents.push(false) }
+    for p in &skeleton.parents {
+        if p < 0 { continue }
+        let has = parents.get_mut(p as usize) else continue
+        *has = true
     }
-    true
+    let mut out: List<bool> = List::with_capacity(count)
+    for i in 0..count {
+        let mut helper = false
+        let held = points.get(i)
+        let has_children = parents.get(i)
+        if held && has_children { helper = held.len < FEWEST && !*has_children }
+        out.push(helper)
+    }
+    out
+}
+
+/// Whether bone `i` is a helper, as `helpers_of` has it.
+fn helper_at(helpers: &List<bool>, i: usize) -> bool {
+    let h = helpers.get(i) else return false
+    *h
 }
 
 /// The capsule of a helper bone: a speck at its middle.

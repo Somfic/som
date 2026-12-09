@@ -69,13 +69,16 @@ fn a_leg_at_its_rest_is_pulled_by_nothing_and_driven_to_where_it_is() {
     let tension = Tension::new(leg(), limits())
     let now = standing(0.4, -0.8)
     let plan = tension.plan(now.as_slice())
-    assert(plan.strengths.len == 3 && plan.targets.len == 3, "a bone's worth each")
+    assert(plan.strengths.len == 3 && plan.turns.len == 3, "a bone's worth each")
     for i in 0..3 {
         let s = plan.strengths.get(i) else @fail("no strength")
         assert(near(*s, 0.0), "bone {i} is pulled by {*s} at its rest")
-        let target = plan.targets.get(i) else @fail("no target")
+    }
+    for i in 1..3 {
+        let turn = plan.turns.get(i) else @fail("no turn")
         let here = now.get(i) else @fail("no bone")
-        assert((target.position - here.position).length < 0.001, "bone {i}'s target is where it is")
+        let above = now.get(i - 1) else @fail("no bone")
+        assert(turn.dot(above.rotation.inverse * here.rotation).abs() > 0.9999, "joint {i} is driven to how it is turned")
     }
 }
 
@@ -90,13 +93,11 @@ fn a_joint_off_its_rest_is_pulled_by_its_tension_and_the_root_by_nothing() {
     assert(near(*root, 0.0), "the root isn't pulled")
     assert(near(*hip, 0.3), "the hip by its tension: {*hip}")
     assert(near(*knee, 0.0), "the knee is at rest")
-    // The thigh's target is the rest, hung from where the pelvis is.
-    let thigh = plan.targets.get(1) else @fail("no target")
-    assert(thigh.rotation.dot(about_x(0.4)).abs() > 0.9999, "the rest")
-    let shin = plan.targets.get(2) else @fail("no target")
-    // The shin hangs from that rest: 0.4 down the thigh's own way, which is turned 0.4.
-    let down = about_x(0.4).rotate(vec3(0.0, -0.4, 0.0)) + thigh.position
-    assert((shin.position - down).length < 0.001, "the shin hangs from the thigh at rest")
+    // Each joint is driven to its rest, from its parent.
+    let thigh = plan.turns.get(1) else @fail("no turn")
+    assert(thigh.dot(about_x(0.4)).abs() > 0.9999, "the hip's rest")
+    let shin = plan.turns.get(2) else @fail("no turn")
+    assert(shin.dot(about_x(-0.8)).abs() > 0.9999, "the knee's rest")
 }
 
 @test
@@ -870,15 +871,8 @@ fn a_ragdoll_in_the_fake_world_is_read_standing_on_its_floor() {
     let id = made(&mut world, &desc(), standing(0.0, 0.0).as_slice()) else @fail("no ragdoll")
     let skeleton = leg()
     let masses = [10.0, 5.0, 3.0]
-    // The shin's sphere is at 0.5, 0.1 round: lowered to the floor it touches it.
-    let mut low: List<Transform> = List::empty()
-    for t in &standing(0.0, 0.0) { low.push(Transform::at(t.position - vec3(0.0, 0.4, 0.0))) }
-    let mut all: List<f32> = List::empty()
-    for _ in 0..low.len { all.push(1.0) }
-    let targets = low.as_slice()
-    let strengths = all.as_slice()
-    if targets.len != strengths.len { @fail("a strength each") }
-    world.drive(id, targets, strengths)
+    // The shin's sphere is at 0.5, 0.1 round: carried down 0.4 to the floor, the leg hanging from the pelvis, it touches it.
+    physics::World::carry(&mut world, physics::World::ragdoll_body(&world, id, 0), vec3(0.0, -0.8, 0.0))
     physics::World::step(&mut world, 0.5)
     let stand = Stand::read(&world, id, &skeleton, &leg_body(18.0), &masses, vec3(0.0, -9.81, 0.0))
     assert(stand.support.len == 1, "the shin's one point: {stand.support.len}")
@@ -1000,4 +994,41 @@ fn a_body_stood_on_nothing_is_held_in_its_posture() {
         let rest = skeleton.bind.get(i) else @fail("no joint")
         assert(local.rotation.dot(rest.rotation).abs() > 0.99999, "joint {i} is as the posture has it")
     }
+}
+
+@test
+fn a_body_with_a_hull_is_weighed_and_turned_as_its_hull_and_not_its_capsule() {
+    // A capsule a little up the bone, and a hull of a box higher up it: 0.4 along the bone, 0.2 across one way and 0.1 the other.
+    let mut bones: List<physics::BoneDesc> = List::empty()
+    bones.push(physics::BoneDesc { name: string::from("bone"), parent: none, shape: physics::Shape::Capsule { radius: 0.05, half_height: 0.1 }, offset: Transform::at(vec3(0.0, 0.2, 0.0)), mass: 2.0, joint: physics::Joint::Fixed })
+    let mut corners: List<Vec3> = List::empty()
+    for x in [-0.1, 0.1] {
+        for y in [0.5, 0.9] {
+            for z in [-0.05, 0.05] { corners.push(vec3(x, y, z)) }
+        }
+    }
+    let mut hulls: List<List<Vec3>> = List::empty()
+    hulls.push(corners)
+    let with_hull = physics::RagdollDesc { bones, hulls }
+    let mass = mass_of(&with_hull, 0)
+    assert((mass.centre - vec3(0.0, 0.7, 0.0)).length < 0.001, "its weight is at the hull's middle: {mass.centre.x} {mass.centre.y} {mass.centre.z}")
+    // Swung the easier way, about the wide side: the length and the narrow width.
+    let swung = 2.0 * (0.4 * 0.4 / 12.0 + 0.1 * 0.1 / 16.0)
+    assert(near(mass.inertia, swung), "{mass.inertia} against {swung}")
+    // Without the hull it is its capsule.
+    let mut capsule_only: List<physics::BoneDesc> = List::empty()
+    capsule_only.push(physics::BoneDesc { name: string::from("bone"), parent: none, shape: physics::Shape::Capsule { radius: 0.05, half_height: 0.1 }, offset: Transform::at(vec3(0.0, 0.2, 0.0)), mass: 2.0, joint: physics::Joint::Fixed })
+    let plain = mass_of(&physics::RagdollDesc { bones: capsule_only, hulls: List::empty() }, 0)
+    assert((plain.centre - vec3(0.0, 0.2, 0.0)).length < 0.001, "the capsule's middle")
+    assert(near(plain.inertia, 2.0 * (0.3 * 0.3 / 12.0 + 0.05 * 0.05 / 4.0)), "a rounded rod: {plain.inertia}")
+}
+
+@test
+fn a_muscle_is_damped_as_much_as_settles_it_with_no_overshoot() {
+    let capacity = Capacity { stiffness: 100.0, inertia: 0.04, limit: 50.0, tone: 0.0 }
+    let half = capacity.muscle(0.5)
+    assert(near(half.stiffness, 50.0) && near(half.limit, 50.0), "half its stiffness, all its strength")
+    // Critical damping is 2 * sqrt(50 * 0.04) = 2.828.
+    assert(near(half.damping, 2.828427), "{half.damping}")
+    assert(near(capacity.muscle(0.0).damping, 0.0), "none when limp")
 }

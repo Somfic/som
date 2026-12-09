@@ -200,13 +200,20 @@ fn knee_angle<W: physics::World>(world: &W, id: physics::RagdollId) -> f32 {
     2.0 * between.w.abs().min(1.0).acos()
 }
 
-/// `desc` driven to `pose` at `strength`, for each of its bones, if there's one for each.
+/// The leg driven to `pose` (each bone in the world, each hung from the one before) at `strength`, for each of its bones, if there's one for each.
 fn driven<W: physics::World>(world: &mut W, id: physics::RagdollId, pose: &[Transform], strength: f32) {
+    let mut turns: List<Quat> = List::empty()
     let mut each: List<f32> = List::empty()
-    for _ in 0..pose.len { each.push(strength) }
+    for b in 0..pose.len {
+        let here = pose[b]
+        let above = if b > 0 { pose.get(b - 1) } else { none }
+        turns.push(if above { above.rotation.inverse * here.rotation } else { here.rotation })
+        each.push(strength)
+    }
+    let all = turns.as_slice()
     let strengths = each.as_slice()
-    if pose.len != strengths.len { return }
-    world.drive(id, pose, strengths)
+    if all.len != strengths.len { return }
+    world.drive(id, all, strengths)
 }
 
 /// The leg with its shin turned `bend` radians about x from the thigh.

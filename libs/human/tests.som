@@ -215,8 +215,8 @@ fn a_fitted_skeleton_relaxes_a_ragdoll_to_the_nasa_posture() {
     let plan = tension.plan(straight.as_slice())
     let knee = plan.strengths.get(2) else @fail("no strength")
     assert(*knee > 0.0, "a straight knee is pulled: {*knee}")
-    let target = plan.targets.get(2) else @fail("no target")
-    assert(target.rotation.dot(Posture::msis().knee(&ragdoll::BodyAxes::y_up_facing_z())).abs() > 0.9999, "to 50 degrees of flexion")
+    let turn = plan.turns.get(2) else @fail("no turn")
+    assert(turn.dot(Posture::msis().knee(&ragdoll::BodyAxes::y_up_facing_z())).abs() > 0.9999, "to 50 degrees of flexion")
 }
 
 /// The leg's joint names for `Joints`: a thigh that is a hip and a shin that is a knee, the other joints named as nothing.

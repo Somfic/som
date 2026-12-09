@@ -5,8 +5,10 @@
 //!
 //! - `ray` and `sweep` meet the floor, and nothing else.
 //! - `step` only counts: `steps` and `time` say how many and how long.
-//! - A bone moves towards what it's driven to by its `strength` of the way each `step`: 1 gets
-//!   there in one, 0 stays where it was put. Its motion is how far that step took it.
+//! - A bone's joint turns towards what it's driven to by its `strength` of the way each `step` (1
+//!   gets there in one, 0 stays as it was), and the bone hangs from its parent where it was made.
+//!   The root, which has no joint, moves only as it is carried (`carry`). A bone's motion is how
+//!   far that step took it.
 //! - A bone touches the floor where the lowest point of its shape is within the margin asked of it:
 //!   one point, below its middle.
 
@@ -16,8 +18,13 @@
 
 struct Bone {
     pose: Transform,
-    target: Transform,
+    /// Which bone it hangs from (-1 for the root), and where its joint is on it, in that bone's own space as it was made.
+    parent: i32,
+    joint: Vec3,
+    target: Quat,
     strength: f32,
+    /// The velocity it is carried at, which moves a root.
+    carried: Vec3,
     shape: Shape,
     offset: Transform,
     velocity: Vec3,
@@ -28,7 +35,6 @@ impl Bone {
     /// Where its shape's middle is in the world.
     fn centre(&self) -> Vec3 = self.pose.position + self.pose.rotation.rotate(self.offset.position);
 }
-
 /// The fake world.
 pub struct FakeWorld {
     /// How high the floor is.
@@ -61,7 +67,12 @@ impl World for FakeWorld {
 
     fn push(&mut self, body: BodyId, impulse: Vec3, at: Vec3) {}
 
-    fn carry(&mut self, body: BodyId, velocity: Vec3) {}
+    fn carry(&mut self, body: BodyId, velocity: Vec3) {
+        let found = self.ragdoll_bone(body) else return
+        let bones = self.ragdolls.get_mut(found[0].index as usize) else return
+        let bone = bones.get_mut(found[1]) else return
+        bone.carried = velocity
+    }
 
     fn ragdoll_body(&self, id: RagdollId, bone: usize) -> BodyId = BodyId { index: RAGDOLL_BODIES + id.index * 256 + bone as u32 };
 
@@ -78,26 +89,32 @@ impl World for FakeWorld {
         self.time += dt
         for r in 0..self.ragdolls.len {
             let bones = &mut self.ragdolls[r]
+            // Parents first, so each bone hangs from where its parent has gone.
             for b in 0..bones.len {
-                let bone = &mut bones[b]
+                let bone = bones.get(b) else break
                 let was = bone.centre()
                 let turned = bone.pose.rotation
-                bone.pose = Transform::scaled(
-                    bone.pose.position.mix(bone.target.position, bone.strength),
-                    bone.pose.rotation.nlerp(bone.target.rotation, bone.strength),
-                    bone.pose.scale.mix(bone.target.scale, bone.strength),
-                )
+                let mut moved = bone.pose
+                if bone.parent < 0 {
+                    moved.position = moved.position + bone.carried * dt
+                } else {
+                    let above = bones.get(bone.parent as usize) else continue
+                    let up = above.pose
+                    let turn = (up.rotation.inverse * bone.pose.rotation).nlerp(bone.target, bone.strength)
+                    moved = up * Transform::new(bone.joint, turn)
+                }
+                let here = bones.get_mut(b) else break
+                here.pose = moved
                 if dt > 0.0 {
-                    bone.velocity = (bone.centre() - was) / dt
+                    here.velocity = (here.centre() - was) / dt
                     // The turn this step took it through, as an axis as long as its angle, over the time.
-                    let mut by = bone.pose.rotation * turned.inverse
+                    let mut by = here.pose.rotation * turned.inverse
                     if by.w < 0.0 { by = Quat { x: -by.x, y: -by.y, z: -by.z, w: -by.w } }
-                    bone.spin = vec3(by.x, by.y, by.z) * (2.0 / dt)
+                    here.spin = vec3(by.x, by.y, by.z) * (2.0 / dt)
                 }
             }
         }
     }
-
     fn ray(&self, ray: Ray) -> RayHit? {
         if ray.dir.y >= 0.0 { return none }
         let t = (self.floor - ray.origin.y) / ray.dir.y
@@ -129,13 +146,21 @@ impl World for FakeWorld {
     fn add_ragdoll(&mut self, desc: &RagdollDesc, pose: &[Transform]) -> RagdollId {
         let mut bones: List<Bone> = List::empty()
         for b in 0..pose.len {
-            let bone = desc.bones.get(b) else break
-            bones.push(Bone { pose: pose[b], target: pose[b], strength: 0.0, shape: bone.shape, offset: bone.offset, velocity: vec3(0.0, 0.0, 0.0), spin: vec3(0.0, 0.0, 0.0) })
+            let made = desc.bones.get(b) else break
+            let here = pose[b]
+            let mut bone = Bone { pose: here, parent: -1, joint: vec3(0.0, 0.0, 0.0), target: Quat::identity(), strength: 0.0, carried: vec3(0.0, 0.0, 0.0), shape: made.shape, offset: made.offset, velocity: vec3(0.0, 0.0, 0.0), spin: vec3(0.0, 0.0, 0.0) }
+            let above = made.parent
+            if above && above < b {
+                let up = pose[above]
+                bone.parent = above as i32
+                bone.joint = up.rotation.inverse.rotate(here.position - up.position)
+                bone.target = up.rotation.inverse * here.rotation
+            }
+            bones.push(bone)
         }
         self.ragdolls.push(bones)
         RagdollId { index: (self.ragdolls.len - 1) as u32 }
     }
-
     /// A muscle of 100 newton metres a radian goes all the way each step, as a strength of 1 does: its stiffness over that is the share of the way, and none at all is limp.
     fn set_muscles(&mut self, id: RagdollId, muscles: &[Muscle]) {
         let bones = self.ragdolls.get_mut(id.index as usize) else return
@@ -145,11 +170,11 @@ impl World for FakeWorld {
         }
     }
 
-    fn drive(&mut self, id: RagdollId, pose: &[Transform], strength: &[f32]) {
+    fn drive(&mut self, id: RagdollId, turns: &[Quat], strength: &[f32]) {
         let bones = self.ragdolls.get_mut(id.index as usize) else return
-        for b in 0..pose.len {
+        for b in 0..turns.len {
             let bone = bones.get_mut(b) else continue
-            bone.target = pose[b]
+            bone.target = turns[b]
             bone.strength = strength[b]
         }
     }

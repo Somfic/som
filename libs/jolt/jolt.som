@@ -25,7 +25,7 @@
 //!   bone's own origin, the twist of a swing-twist about the bone's own y axis, a hinge's `axis` in
 //!   the parent's space, its limits from the pose the ragdoll was made in. A hinge's limits go past 0
 //!   one way or the other only (Jolt's): `min` is taken as at most 0 and `max` as at least 0.
-//! - `drive` pulls each bone's joint to the pose by a motor of `strength` (`MAX_FREQUENCY` hertz at 1,
+//! - `drive` pulls each bone's joint to its turn by a motor of `strength` (`MAX_FREQUENCY` hertz at 1,
 //!   off at 0, so the bone goes limp); the root has no joint and is carried by what hits it.
 
 use som::mem
@@ -551,26 +551,14 @@ impl physics::World for World {
         }
     }
 
-    fn drive(&mut self, id: physics::RagdollId, pose: &[Transform], strength: &[f32]) {
+    fn drive(&mut self, id: physics::RagdollId, turns: &[Quat], strength: &[f32]) {
         let ragdoll = self.ragdolls.get(id.index as usize) else return
         if !ragdoll.alive { return }
+        // A joint's state is its turn from its parent's, which is all Jolt's motors read of it.
         let nowhere = JPHVec3 { x: 0.0, y: 0.0, z: 0.0 }
-        jph_skeleton_pose_set_root_offset(ragdoll.pose, &nowhere)
-        for b in 0..pose.len {
-            // A joint's state is its turn from its parent's, and a root's its place and turn.
-            let parent = ragdoll.parents.get(b) else continue
-            let here = pose[b]
-            let mut translation = here.position
-            let mut rotation = here.rotation
-            if *parent >= 0 {
-                let above = pose.get(*parent as usize) else continue
-                let back = above.rotation.inverse
-                translation = back.rotate(here.position - above.position)
-                rotation = back * here.rotation
-            }
-            let t = vec(translation)
-            let r = quat(rotation)
-            jph_skeleton_pose_set_joint_state(ragdoll.pose, b as i32, &t, &r)
+        for b in 0..turns.len {
+            let r = quat(turns[b])
+            jph_skeleton_pose_set_joint_state(ragdoll.pose, b as i32, &nowhere, &r)
         }
         jph_ragdoll_drive_to_pose_using_motors(ragdoll.handle, ragdoll.pose)
         if strength.len == 0 { return }
