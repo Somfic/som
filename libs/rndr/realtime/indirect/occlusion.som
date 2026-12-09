@@ -18,6 +18,12 @@
 
 @const DEPTH_GTAO_STEPS: u32 = 6
 
+/// How many places round a pixel SSAO (`ssao_occlusion`) looks at, and how many turns the spiral
+/// they are on makes.
+@const SSAO_SAMPLES: u32 = 8
+
+@const SSAO_TURNS: f32 = 3.0
+
 /// How far, as a share of how big the model is across, GTAO looks for something in the way, and the least and
 /// most pixels that is.
 @const GTAO_REACH: f32 = 0.025
@@ -435,27 +441,72 @@ fn depth_occlusion(points: &gpu::Image<Point>, camera: gpu::Camera, reach: f32, 
     vec4(open, open, open, 1.0)
 }
 
+/// How much of the sky the surface at `p` keeps by SSAO, from `points`: `SSAO_SAMPLES` places on a spiral round
+/// it, within `reach` of it, and for each how far over the surface's plane it is, as the cosine to the normal, less for the further it is,
+/// averaged: the Alchemy variant (McGuire et al., "The Alchemy Screen-Space Ambient Obscurance Algorithm"). No horizons and no arcs: cheaper than
+/// `depth_occlusion`, and cruder, a surface seen at a slant darker than it is. `p` and `at` as `depth_occlusion` has them.
+fn ssao_occlusion(points: &gpu::Image<Point>, camera: gpu::Camera, reach: f32, p: Vec2i, at: Vec2i, width: i32, height: i32, frame: u32) -> Vec4 {
+    let here = points.get(p)
+    if here.normal == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+    let position = in_view(camera, here.offset)
+    let n = in_view(camera, point_facing(here)).normalized
+    let depth = (-position.z).max(0.0001)
+    let pixels = (reach * gpu::Camera::FOCAL * height as f32 * 0.5 / depth).clamp(GTAO_LEAST_PIXELS, GTAO_MOST_PIXELS)
+    let jitter = noise::pair(vec2(at.x as f32, at.y as f32), frame)
+    let mut shut = 0.0
+    for i in 0..SSAO_SAMPLES {
+        let along = (i as f32 + jitter.y) / SSAO_SAMPLES as f32
+        let around = (along * SSAO_TURNS + jitter.x) * 2.0 * f32::PI
+        let offset = (along * along + 1.0 / pixels) * pixels
+        let q = vec2i((p.x as f32 + around.cos() * offset + 0.5).floor() as i32, (p.y as f32 + around.sin() * offset + 0.5).floor() as i32)
+        if q.x >= 0 && q.x < width && q.y >= 0 && q.y < height {
+            let there = points.get(q)
+            if there.normal != 0 {
+                let v = in_view(camera, there.offset) - position
+                let far = v.length
+                if far > 0.0001 {
+                    // Over the plane by more than a little, so a flat surface's own pixels don't shut it in; and nothing at `reach`.
+                    let over = (n.dot(v) / far - 0.1).max(0.0)
+                    let falloff = (1.0 - far * far / (reach * reach)).max(0.0)
+                    shut += over * falloff
+                }
+            }
+        }
+    }
+    let open = (1.0 - 2.0 * shut / SSAO_SAMPLES as f32).clamp(0.0, 1.0)
+    vec4(open, open, open, 1.0)
+}
+
 /// Occlusion by GTAO from `Point`s at `quality`: `Quality::Medium`, or `Low`, worked out at half the size. What
-/// `GroundTruthOcclusion` does, for a third of the time, or a fifth.
+/// `GroundTruthOcclusion` does, for a third of the time, or a fifth. Or, if it's `ssao`, by `ssao_occlusion`, at half the size.
 pub struct DepthOcclusion {
     points_kernel: wgpu::Kernel<Point>,
     gtao: wgpu::Kernel<Vec4>,
+    obscurance: wgpu::Kernel<Vec4>,
     accumulator: Accumulator,
     points: gpu::Image<Point>,
     raw: gpu::Image<Vec4>,
     quality: realtime::Quality,
+    ssao: bool,
 }
 
 impl DepthOcclusion {
     pub fn new(gpu: &mut wgpu::Gpu, quality: realtime::Quality) -> DepthOcclusion {
-        DepthOcclusion { points_kernel: wgpu::Kernel::empty(), gtao: wgpu::Kernel::empty(), accumulator: Accumulator::new(gpu), points: gpu.image(1, 1), raw: gpu.image(1, 1), quality }
+        DepthOcclusion { points_kernel: wgpu::Kernel::empty(), gtao: wgpu::Kernel::empty(), obscurance: wgpu::Kernel::empty(), accumulator: Accumulator::new(gpu), points: gpu.image(1, 1), raw: gpu.image(1, 1), quality, ssao: false }
     }
+
+    /// SSAO (`AmbientOcclusion::Ssao`).
+    pub fn new_ssao(gpu: &mut wgpu::Gpu) -> DepthOcclusion = DepthOcclusion { ssao: true, ..DepthOcclusion::new(gpu, realtime::Quality::Low) };
 }
 
 impl pipeline::Pass<realtime::Frame> for DepthOcclusion {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(string::from("occlusion"), &frame.indirect.occlusion)
-    fn name(&self) -> string = if self.quality == realtime::Quality::Low { string::from("GTAO, low") } else { string::from("GTAO, medium") }
-    fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.ambient_occlusion { realtime::AmbientOcclusion::Gtao(g) => g.quality == self.quality, _ => false }
+    fn name(&self) -> string = if self.ssao { string::from("SSAO") } else if self.quality == realtime::Quality::Low { string::from("GTAO, low") } else { string::from("GTAO, medium") }
+    fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.ambient_occlusion {
+        realtime::AmbientOcclusion::Gtao(g) => !self.ssao && g.quality == self.quality,
+        realtime::AmbientOcclusion::Ssao => self.ssao,
+        _ => false,
+    }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
         let half = self.quality == realtime::Quality::Low
@@ -483,11 +534,15 @@ impl pipeline::Pass<realtime::Frame> for DepthOcclusion {
             let slices = DEPTH_GTAO_SLICES
             let steps = DEPTH_GTAO_STEPS
             let scale: i32 = if half { 2 } else { 1 }
-            self.gtao.fill(gpu, &mut self.raw, (at) => depth_occlusion(&*points, camera, reach, vec2i((at.x * scale).min(w - 1), (at.y * scale).min(h - 1)), at, w, h, counter, strength, slices, steps))
+            if self.ssao {
+                self.obscurance.fill(gpu, &mut self.raw, (at) => ssao_occlusion(&*points, camera, reach, vec2i((at.x * scale).min(w - 1), (at.y * scale).min(h - 1)), at, w, h, counter))
+            } else {
+                self.gtao.fill(gpu, &mut self.raw, (at) => depth_occlusion(&*points, camera, reach, vec2i((at.x * scale).min(w - 1), (at.y * scale).min(h - 1)), at, w, h, counter, strength, slices, steps))
+            }
         }
         self.accumulator.resolve_points(gpu, model, frame.counter, frame.camera, &frame.gbuffer.surfaces, &frame.gbuffer.previous, &self.points, frame.gbuffer.last_camera, &self.raw, half, &mut frame.indirect.occlusion)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.points_kernel.time_ms(gpu) + self.gtao.time_ms(gpu) + self.accumulator.ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.points_kernel.time_ms(gpu) + (if self.ssao { self.obscurance.time_ms(gpu) } else { self.gtao.time_ms(gpu) }) + self.accumulator.ms(gpu)
 }
 
 /// Occlusion by GTAO: the G-buffer's positions and normals, and nothing else. What's off the screen or hidden behind

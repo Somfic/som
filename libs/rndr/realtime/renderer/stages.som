@@ -53,6 +53,8 @@ mod fn indirect_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     occlusion.add(indirect::DepthOcclusion::new(gpu, realtime::Quality::Medium))
     gpu.set_owner(string::from("pass: DepthOcclusion, low"))
     occlusion.add(indirect::DepthOcclusion::new(gpu, realtime::Quality::Low))
+    gpu.set_owner(string::from("pass: DepthOcclusion, SSAO"))
+    occlusion.add(indirect::DepthOcclusion::new_ssao(gpu))
     stage.add(occlusion)
 
     // What the light probes and the reflections of the world go by, kept up to date for whichever of them is picked.

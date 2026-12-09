@@ -4,9 +4,10 @@
 // running only for what's picked.
 
 /// How much of the sky each pixel keeps (`occlusion.som`): only what the model's own occlusion pictures say; GTAO from
-/// the G-buffer, as `Gtao` says; or rays over each pixel's hemisphere.
+/// the G-buffer, as `Gtao` says; rays over each pixel's hemisphere; or SSAO from the G-buffer, a few places round each
+/// pixel at half the size, no horizons found: cheaper than GTAO, and cruder.
 @Eq
-pub enum AmbientOcclusion { MaterialMaps = 0, Gtao(Gtao) = 1, RayTraced = 2 }
+pub enum AmbientOcclusion { MaterialMaps = 0, Gtao(Gtao) = 1, RayTraced = 2, Ssao = 3 }
 
 /// GTAO's own settings: how much it spends (`Quality::Low` at half the size, `Medium` at the window's, `High` the reference,
 /// many more samples), and how dark it is, from 0 (none) to 1 (as measured; the model's own occlusion pictures always count
@@ -181,7 +182,7 @@ impl GraphicsSettings {
     /// What a frame starts with on a GPU that can be asked to do as much as `quality`: with `High`, `default`, rays
     /// for the reflections; with `Medium`, nothing traced a pixel (the reflections from the picture, the shadows from
     /// maps); with `Low`, the cheapest of each that still looks lit, the sky's light for the matte part and the shine,
-    /// at three quarters of the window's size.
+    /// SSAO, at three quarters of the window's size.
     pub fn for_quality(quality: Quality) -> GraphicsSettings {
         if quality == Quality::High { return GraphicsSettings::default() }
         if quality == Quality::Medium {
@@ -193,7 +194,7 @@ impl GraphicsSettings {
             };
         }
         GraphicsSettings {
-            ambient_occlusion: AmbientOcclusion::Gtao(Gtao { quality: Quality::Low, strength: 1.0 }),
+            ambient_occlusion: AmbientOcclusion::Ssao,
             global_illumination: GlobalIllumination::Sky,
             reflections: Reflections::Sky(Quality::Low),
             shadows: Shadows::Cascaded(Cascades { quality: Quality::Low, softness: 1.0, denoise: false }),
