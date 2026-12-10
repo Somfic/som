@@ -1039,3 +1039,20 @@ fn hiding_a_part_of_the_figure_makes_its_ragdoll_again_fitted_to_what_is_left() 
     let back = doll_radius(&sim, chest)
     assert((back - wide).abs() < 0.001, "with it, as wide as before: {back} against {wide}")
 }
+
+@test
+fn an_interactions_clock_goes_round_or_stops_at_the_end() {
+    let (a, going) = clock_after(1.0, 0.5, 4.0, true)
+    assert((a - 1.5).abs() < 0.0001 && going, "{a}")
+    // Past the end it goes round, as many times as it has to.
+    let (b, round) = clock_after(3.9, 0.3, 4.0, true)
+    assert((b - 0.2).abs() < 0.0001 && round, "{b}")
+    let (c, many) = clock_after(0.0, 9.0, 4.0, true)
+    assert((c - 1.0).abs() < 0.0001 && many, "{c}")
+    // Not looped, it stops on the last moment.
+    let (d, stopped) = clock_after(3.9, 0.3, 4.0, false)
+    assert((d - 4.0).abs() < 0.0001 && !stopped, "{d}")
+    // Going backwards isn't a thing: a speed of 0 stays put.
+    let (e, still) = clock_after(2.0, 0.0, 4.0, false)
+    assert((e - 2.0).abs() < 0.0001 && still, "{e}")
+}
