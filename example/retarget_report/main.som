@@ -2,12 +2,19 @@ use som::io
 use tria
 
 fn main() {
-    let read = model::Model::load("example/level/dante/xps.xps") else e => {
-        println("dante: {e}")
+    report("example/level/dante/xps.xps")
+    report("example/level/characters/nero_by_lorisc93_dekifrv/Character.mesh")
+    report("example/level/characters/dmc nico/xps.xps")
+}
+
+fn report(path: string) {
+    println("== {path}")
+    let read = model::Model::load(Share::share(&path)) else e => {
+        println("model: {e}")
         return
     }
     let skeleton = &read.skeleton else {
-        println("dante has no skeleton")
+        println("no skeleton")
         return
     }
     let library = anim::Library::open(string::from("example/level/sims")) else e => {
@@ -33,6 +40,12 @@ fn main() {
         println("no body at rest")
         return
     }
+    let mut after: usize = 0
+    for i in 0..skeleton.count {
+        let p = skeleton.parents.get(i) else continue
+        if *p >= 0 && *p as usize > i { after += 1 }
+    }
+    println("joints listed before their parent: {after} of {skeleton.count}")
     let map = anim::JointMap::humanoid(rest, skeleton)
     let report = map.coverage(&take, skeleton)
     println("bones the animation moves: {report.bones}, played: {report.driven}")

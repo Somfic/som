@@ -120,7 +120,8 @@ fn main() {
         let read = model::Model::load(path) else e => { println("couldn't load {name}: {e}"); continue }
         // Its joints by name: an XPS rig names them its own way.
         let xps = path.ends_with(&".xps")
-        let joints = if xps { human::Joints::xps() } else { human::Joints::base_mesh() }
+        let mut joints = if xps { human::Joints::xps() } else { human::Joints::base_mesh() }
+        joints = human::Joints::of_skeleton(&read.skeleton, joints)
         let points = if kilos > 0.0 { bone_points_of(&read) } else { List::empty() }
         // The same by mesh, for the ragdoll to be fitted again to the ones that are shown (the figure's Parts in Properties).
         let by_part = if kilos > 0.0 { read.bone_points_by_mesh(0.3) } else { List::empty() }

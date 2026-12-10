@@ -652,3 +652,22 @@ fn a_finger_curls_toward_the_palm_a_thumb_swings_and_a_toe_curls_down_each_holdi
         _ => @fail("the toe isn't a hinge"),
     }
 }
+
+@test
+fn the_joints_of_a_rig_are_told_by_the_names_only_it_has() {
+    let mut names: List<string> = List::empty()
+    names.push(string::from("root ground"))
+    names.push(string::from("body lower"))
+    let mut parents: List<i32> = List::empty()
+    parents.push(-1)
+    parents.push(0)
+    let mut locals: List<Transform> = List::empty()
+    locals.push(Transform::identity())
+    locals.push(Transform::identity())
+    let skeleton: anim::Skeleton? = anim::Skeleton::from_locals(names, parents, locals)
+    let nero = Joints::of_skeleton(&skeleton, Joints::xps())
+    assert(nero.waist == "body spine1", "{nero.waist}")
+    let nothing: anim::Skeleton? = none
+    let kept = Joints::of_skeleton(&nothing, Joints::base_mesh())
+    assert(kept.neck == "neck", "{kept.neck}")
+}

@@ -107,7 +107,8 @@ impl ecs::Inspect for Casting {
 fn recast(world: &mut ecs::World, gpu: &mut wgpu::Gpu, e: ecs::Entity, path: &string) -> string! {
     let read = model::Model::load(Share::share(path))?
     let xps = path.ends_with(&".xps") || path.ends_with(&".mesh")
-    let joints = if xps { human::Joints::xps() } else { human::Joints::base_mesh() }
+    let mut joints = if xps { human::Joints::xps() } else { human::Joints::base_mesh() }
+    joints = human::Joints::of_skeleton(&read.skeleton, joints)
     let mut at = Transform::identity()
     {
         let t = world.get<Transform>(e)

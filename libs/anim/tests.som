@@ -827,3 +827,32 @@ fn the_joints_with_nothing_animated_at_or_below_them_are_the_loose_ones() {
     }
     for j in &loose { assert(j != 0, "the root is never loose") }
 }
+
+@test
+fn a_skeleton_with_no_pelvis_has_its_hips_carried_by_the_takes_pelvis() {
+    // Nero's rig: the hips are `body lower` and there is no pelvis under it, so where a take puts the body by its pelvis is where the hips go.
+    let nero: [string; 9] = ["body lower", "leg left leg1", "leg right leg1", "leg left foot", "head head", "arm left arm1", "arm left arm2", "head mouth corner left", "body spine1"]
+    let (names, parents, locals) = body(nero, true, 2.0)
+    let skeleton = Skeleton::from_locals(names, parents, locals)
+    let rest = rig_at_rest()
+    let map = JointMap::humanoid(&rest, &skeleton)
+    assert(map.has(&"hips") && map.has(&"thigh.l") && map.has(&"forearm.l"), "the body isn't mapped by Nero's names")
+    assert(!map.has(&"pelvis"), "there is no pelvis in it")
+    let mut motion = take_of(0.0, 0.0)
+    let mut pelvis = take::Track::new(string::from("b__Pelvis__"), 4)
+    pelvis.positions.push(take::Key { time: 0.0, value: vec3(0.0, -0.05, 0.0) })
+    pelvis.positions.push(take::Key { time: 1.0, value: vec3(0.5, -0.05, 0.0) })
+    motion.tracks.push(pelvis)
+    let clip = Clip::from_take(&motion, &skeleton, &map) else e => @fail("{e}")
+    let mut at_start = skeleton.bind_pose()
+    clip.sample(0.0, false, &mut at_start)
+    let mut at_end = skeleton.bind_pose()
+    clip.sample(1.0, false, &mut at_end)
+    let from = at_start.places(&skeleton)
+    let to = at_end.places(&skeleton)
+    let a = from.get(0) else return
+    let b = to.get(0) else return
+    let moved = b.position - a.position
+    assert(near3(moved, vec3(0.0, 0.0, -1.0)), "{moved.x} {moved.y} {moved.z}")
+}
+

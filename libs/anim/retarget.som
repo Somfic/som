@@ -37,6 +37,22 @@ fn part_names() -> Parts {
         "hips", "spine1", "spine2", "spine3", "neck", "head",
     ]
     for i in 0..20 { names.add(Share::share(&spine_names[i]), Share::share(&spine_parts[i])) }
+    names.add(string::from("body lower"), string::from("hips"))
+    names.add(string::from("Hip"), string::from("hips"))
+    names.add(string::from("FACIAL LOD1 C Chin"), string::from("face.jaw"))
+    names.add(string::from("Waist"), string::from("spine1"))
+    names.add(string::from("Stomach"), string::from("spine2"))
+    names.add(string::from("Chest"), string::from("spine3"))
+    names.add(string::from("Neck"), string::from("neck"))
+    names.add(string::from("FACIAL LOD1 C LipUpper"), string::from("face.uplip"))
+    names.add(string::from("FACIAL LOD1 C LipLower"), string::from("face.lolip"))
+    names.add(string::from("body spine1"), string::from("spine1"))
+    names.add(string::from("body spine2"), string::from("spine2"))
+    names.add(string::from("body spine3"), string::from("spine3"))
+    names.add(string::from("head neck"), string::from("neck"))
+    names.add(string::from("head head"), string::from("head"))
+    names.add(string::from("head mouth upper center"), string::from("face.uplip"))
+    names.add(string::from("head mouth lower center"), string::from("face.lolip"))
     // The middle of the face.
     names.add(string::from("b__Jaw__"), string::from("face.jaw"))
     names.add(string::from("head jaw"), string::from("face.jaw"))
@@ -98,6 +114,52 @@ fn part_names() -> Parts {
         names.add("head cheek {long} middle", "face.cheek.{side}")
         names.add("b__{short}_Squint__", "face.squint.{side}")
         names.add("head cheek {long} upper", "face.squint.{side}")
+        // Nero's rig (the Devil May Cry 4 and 5 one): the body as `body lower`, `leg left leg1`, `arm left arm1`, the fingers `arm left finger index 1`, the face as `head mouth ...`. It has no pelvis apart from the hips, `body lower`.
+        names.add("arm {long} shoulder", "clavicle.{side}")
+        names.add("arm {long} arm1", "arm.{side}")
+        names.add("arm {long} arm2", "forearm.{side}")
+        names.add("arm {long} hand", "hand.{side}")
+        names.add("leg {long} leg1", "thigh.{side}")
+        names.add("leg {long} leg2", "calf.{side}")
+        names.add("leg {long} foot", "foot.{side}")
+        names.add("leg {long} toes", "toe.{side}")
+        names.add("head eye {long} eyeball", "face.eye.{side}")
+        names.add("head forehead {long} in", "face.brow1.{side}")
+        names.add("head forehead {long} mid", "face.brow2.{side}")
+        names.add("head mouth corner {long}", "face.corner.{side}")
+        names.add("head mouth upper {long}", "face.uplip.{side}")
+        names.add("head mouth lower {long}", "face.lolip.{side}")
+        names.add("head cheek {long} lower", "face.cheek.{side}")
+        names.add("head cheek {long} outer eye", "face.squint.{side}")
+        let nero_fingers: [string; 5] = ["thumb", "index", "middle", "ring", "pinky"]
+        let known: [string; 5] = ["Thumb", "Index", "Mid", "Ring", "Pinky"]
+        for f in 0..5 {
+            for k in 0..3 { names.add("arm {long} finger {nero_fingers[f]} {k + 1}", "finger.{known[f]}{k}.{side}") }
+        }
+        // Nico's (also Devil May Cry, with the game's own names): `Hip`, `Waist`, `Stomach` and `Chest` the trunk, `L UpperArm`, `L Shin`, the face `FACIAL LOD1 L LipCorner`.
+        names.add("{short} Shoulder", "clavicle.{side}")
+        names.add("{short} UpperArm", "arm.{side}")
+        names.add("{short} Forearm", "forearm.{side}")
+        names.add("{short} Hand", "hand.{side}")
+        names.add("{short} Thigh", "thigh.{side}")
+        names.add("{short} Shin", "calf.{side}")
+        names.add("{short} Foot", "foot.{side}")
+        names.add("{short} Toe", "toe.{side}")
+        names.add("FACIAL LOD1 {short} Eyeball", "face.eye.{side}")
+        names.add("FACIAL LOD1 {short} EyelidUpper", "face.uplid.{side}")
+        names.add("FACIAL LOD1 {short} EyelidLower", "face.lolid.{side}")
+        names.add("FACIAL LOD1 {short} ForeheadIn", "face.brow1.{side}")
+        names.add("FACIAL LOD1 {short} ForeheadMid", "face.brow2.{side}")
+        names.add("FACIAL LOD1 {short} LipCorner", "face.corner.{side}")
+        names.add("FACIAL LOD1 {short} LipUpper", "face.uplip.{side}")
+        names.add("FACIAL LOD1 {short} LipLower", "face.lolip.{side}")
+        names.add("FACIAL LOD1 {short} CheekLower", "face.cheek.{side}")
+        names.add("FACIAL LOD0 {short} CheekEyeOuterSkin", "face.squint.{side}")
+        let nico_fingers: [string; 5] = ["Thumb", "IndexF", "MiddleF", "RingF", "PinkyF"]
+        let nico_known: [string; 5] = ["Thumb", "Index", "Mid", "Ring", "Pinky"]
+        for f in 0..5 {
+            for k in 0..3 { names.add("{short} {nico_fingers[f]}{k + 1}", "finger.{nico_known[f]}{k}.{side}") }
+        }
         // The fingers, each of three bones from its knuckle: the Sims 4 rig calls them `Thumb0` to `Pinky2`, XNALara's `finger 1a` to `5c` (1 the thumb, 5 the little finger; what it calls `l_pinky_00` and the extra bone before the knuckle is left to turn with the hand).
         let fingers: [string; 5] = ["Thumb", "Index", "Mid", "Ring", "Pinky"]
         let letters: [string; 3] = ["a", "b", "c"]
@@ -181,6 +243,14 @@ impl JointMap {
             }
         }
         map
+    }
+
+    /// Whether the map has a joint that is `part`.
+    pub fn has(&self, part: &string) -> bool {
+        for p in &self.parts {
+            if p == part { return true }
+        }
+        false
     }
 
     /// The skeleton's joints the animation has nothing for and has nothing under: the tails of a coat, a cape, hair. They hang from what is animated and are moved by the world, not by the take, so a ragdoll's pose is the one for them.
@@ -311,7 +381,19 @@ impl Clip {
         // The turn from the take's world to the skeleton's, by how each stands, and how many times the skeleton's legs are as long.
         let turn = body_frame(&target_rest, map, false)? * body_frame(&source_rest, map, true)?.inverse
         let size = leg_length(&target_rest, map, false)? / leg_length(&source_rest, map, true)?
-        let hips_source = map.find(&"hips", true) else fail "no hips"
+        let mut hips_source = map.find(&"hips", true) else fail "no hips"
+        // A skeleton with no pelvis of its own has the hips carry what the rig's pelvis does: where the body is, in a take that moves it by the pelvis from its root.
+        if !map.has(&"pelvis") {
+            let table = part_names()
+            for i in 0..rest.names.len {
+                let name = rest.names.get(i) else continue
+                let part = part_of(&table, name) else continue
+                if part == "pelvis" {
+                    hips_source = i
+                    break
+                }
+            }
+        }
         let hips_target = map.find(&"hips", false) else fail "no hips"
 
         // Which joint of the rig each of the skeleton's is, or -1, and where each of the rig's joints' keys are.

@@ -43,6 +43,31 @@ impl Joints {
         left_shoulder: string::from("arm left shoulder 2"), right_shoulder: string::from("arm right shoulder 2"), left_elbow: string::from("arm left elbow"), right_elbow: string::from("arm right elbow"),
     };
 
+    /// Nero's (the Devil May Cry rig, also XNALara): `body lower` the hips, `leg left leg1` the thigh, `arm left arm1` the upper arm, `head neck` and `head head` above `body spine1`.
+    pub fn nero() -> Joints = Joints {
+        left_hip: string::from("leg left leg1"), right_hip: string::from("leg right leg1"), left_knee: string::from("leg left leg2"), right_knee: string::from("leg right leg2"),
+        left_ankle: string::from("leg left foot"), right_ankle: string::from("leg right foot"), waist: string::from("body spine1"), neck: string::from("head neck"), head: string::from("head head"),
+        left_shoulder: string::from("arm left arm1"), right_shoulder: string::from("arm right arm1"), left_elbow: string::from("arm left arm2"), right_elbow: string::from("arm right arm2"),
+    };
+
+    /// Nico's (the game's own names): `Hip`, `Waist`, `L Thigh`, `L Shin`, `L UpperArm`, `L Forearm`, `Neck` and `Head`.
+    pub fn nico() -> Joints = Joints {
+        left_hip: string::from("L Thigh"), right_hip: string::from("R Thigh"), left_knee: string::from("L Shin"), right_knee: string::from("R Shin"),
+        left_ankle: string::from("L Foot"), right_ankle: string::from("R Foot"), waist: string::from("Waist"), neck: string::from("Neck"), head: string::from("Head"),
+        left_shoulder: string::from("L UpperArm"), right_shoulder: string::from("R UpperArm"), left_elbow: string::from("L Forearm"), right_elbow: string::from("R Forearm"),
+    };
+
+    /// The names a skeleton uses, told by a joint only that rig has; `fallback` if it is none of those known.
+    pub fn of_skeleton(skeleton: &(anim::Skeleton?), fallback: Joints) -> Joints {
+        let named = skeleton else return fallback
+        for name in &named.names {
+            if *name == "body lower" { return Joints::nero() }
+            if *name == "L Shin" { return Joints::nico() }
+            if *name == "leg left thigh" { return Joints::xps() }
+        }
+        fallback
+    }
+
     /// Another the same as this: for what keeps its own, as a doll does.
     pub fn copy(&self) -> Joints = Joints {
         left_hip: Share::share(&self.left_hip), right_hip: Share::share(&self.right_hip), left_knee: Share::share(&self.left_knee), right_knee: Share::share(&self.right_knee),
