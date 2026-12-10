@@ -85,11 +85,9 @@ impl ecs::Inspect for Wearer {
 /// How many triangles a wearer's body is made coarse to.
 @const BODY_TRIANGLES: usize = 4000
 
-/// The wearer of the skinned model in the file `path`: its skin, welded and made coarse. None if the file can't be read.
-pub fn wearer_of(path: string) -> Wearer? {
-    let doc = model::gltf::Gltf::load(path) else return none
-    let rig = doc.rig(0) else return none
-    let skin = doc.skinned_mesh(&rig) else return none
+/// The wearer of the skinned model `read`: its skin, welded and made coarse. None if it has no skeleton.
+pub fn wearer_of(read: &model::Model) -> Wearer? {
+    let skin = read.skin() else return none
     let whole = cloth::Garment { positions: skin.positions, normals: skin.normals, indices: skin.indices, joints: skin.joints, weights: skin.weights }
     let body = coarse(&whole, BODY_TRIANGLES)
     Wearer { body, skin: whole }

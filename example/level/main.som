@@ -96,7 +96,12 @@ fn main() {
             println("no {file}: run example/level/download.sh to put {name} in the level")
             continue
         }
-        let made = scene::Character::load(&mut gpu, path) else e => { println("couldn't load {name}: {e}"); continue }
+        // Read once: what the ragdoll and the shirt are made of is taken from it before it becomes the character.
+        let read = model::Model::load(path) else e => { println("couldn't load {name}: {e}"); continue }
+        let points = if kilos > 0.0 { bone_points_of(&read) } else { List::empty() }
+        let shirt = if kilos > 0.0 { shirt_of(&read, &human::Joints::base_mesh()) } else { none }
+        let body = if kilos > 0.0 { wearer_of(&read) } else { none }
+        let made = scene::Character::of(&mut gpu, read) else e => { println("couldn't load {name}: {e}"); continue }
         println("{name}: {made.triangles} triangles, {made.skeleton.count} joints, {made.clips.len} clips")
         let person = world.spawn()
         world.add(person, ecs::Name::of(name))
@@ -105,14 +110,12 @@ fn main() {
             // Made from the skeleton, standing where it is put, and let go.
             let mut made_ragdoll = Ragdoll::new()
             made_ragdoll.kilos = kilos
-            if !sim.add_doll(person, &made.skeleton, Transform::at(at), &bone_points_of(path), &made_ragdoll.build(), &human::Joints::base_mesh()) { println("couldn't make a ragdoll of {name}") }
+            if !sim.add_doll(person, &made.skeleton, Transform::at(at), &points, &made_ragdoll.build(), &human::Joints::base_mesh()) { println("couldn't make a ragdoll of {name}") }
             // Its own first animation is a source of the pose its joints are pulled to, which the component blends in (none of it to start with).
             let clip = made.clips.get(0)
             if clip { sim.add_animation(person, clip.copy(), 0.9) }
             world.add(person, made_ragdoll)
             // A shirt cut from the skin, an entity of its own that hangs from the person, simulated against the body made coarse (`docs/cloth.md`).
-            let shirt = shirt_of(Share::share(&path), &human::Joints::base_mesh())
-            let body = wearer_of(Share::share(&path))
             if shirt && body {
                 world.add(person, body)
                 let worn = world.spawn()

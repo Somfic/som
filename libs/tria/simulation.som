@@ -455,27 +455,21 @@ impl ecs::Inspect for Simulation {
     }
 }
 
-/// The points of the skinned model in the file `path` that each bone of its skeleton holds, for a ragdoll's capsules: the vertices each moves by a third of its weight or more (`Gltf::bone_points`). None for a
-/// bone, or for all of them, if the file can't be read.
-pub fn bone_points_of(path: string) -> List<List<Vec3>> {
-    let doc = model::gltf::Gltf::load(path) else return List::empty()
-    let rig = doc.rig(0) else return List::empty()
-    let held = doc.bone_points(&rig, 0.3) else return List::empty()
-    held
-}
+/// The points of the skinned model `read` that each bone of its skeleton holds, for a ragdoll's capsules: the vertices each moves by a third of its weight or more (`model::Model::bone_points`). None for a
+/// bone, or for all of them, if it has no skeleton.
+pub fn bone_points_of(read: &model::Model) -> List<List<Vec3>> = read.bone_points(0.3);
 
 /// How much of a vertex's weight the joints a shirt covers must hold for it to be the shirt's, and how far the shirt stands off the skin, in metres: not at all. A skin made in high detail is creased finer than a centimetre (the
 /// navel, the armpits, the folds of the shorts), and pushed out along its normals, a fifth of its triangles turned over: the cloth keeps itself off the skin (`cloth::Worn`'s backstop) instead.
 @const SHIRT_LEAST: f32 = 0.6
 @const SHIRT_OFFSET: f32 = 0.0
 
-/// A shirt for the skinned model in the file `path`, whose rig calls its joints what `joints` says: its skin over the trunk and the upper arms (`human::shirt`), as the skin is. None if the file can't be read.
-pub fn shirt_of(path: string, joints: &human::Joints) -> cloth::Garment? {
-    let doc = model::gltf::Gltf::load(path) else return none
-    let rig = doc.rig(0) else return none
-    let skin = doc.skinned_mesh(&rig) else return none
+/// A shirt for the skinned model `read`, whose skeleton calls its joints what `joints` says: its skin over the trunk and the upper arms (`human::shirt`), as the skin is. None if it has no skeleton.
+pub fn shirt_of(read: &model::Model, joints: &human::Joints) -> cloth::Garment? {
+    let skeleton = &read.skeleton else return none
+    let skin = read.skin() else return none
     let body = cloth::Body { positions: skin.positions, normals: skin.normals, indices: skin.indices, joints: skin.joints, weights: skin.weights, palette: skin.palette }
-    cloth::Garment::cut(&body, &human::shirt(&rig.skeleton, joints), SHIRT_LEAST, SHIRT_OFFSET)
+    cloth::Garment::cut(&body, &human::shirt(skeleton, joints), SHIRT_LEAST, SHIRT_OFFSET)
 }
 
 impl ecs::Inspect for Ragdoll {

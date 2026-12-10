@@ -214,7 +214,10 @@ fn without_the_tension_a_ragdoll_in_zero_gravity_stays_as_it_was_made() {
 // The Khronos RiggedFigure as a ragdoll in the level's simulation, if it is downloaded (`example/level/download.sh`).
 
 /// The points of RiggedFigure each of its bones holds, for fitting a ragdoll to it; none if it isn't downloaded.
-fn figure_points() -> List<List<Vec3>> = bone_points_of(string::from("example/level/RiggedFigure.glb"));
+fn figure_points() -> List<List<Vec3>> {
+    let read = model::Model::load(string::from("example/level/RiggedFigure.glb")) else return List::empty()
+    bone_points_of(&read)
+}
 
 fn rigged_figure() -> anim::Skeleton? {
     let path = "example/level/RiggedFigure.glb"
@@ -914,7 +917,8 @@ fn worn_at(garment: &cloth::Garment, palette: &List<Mat4>, i: usize) -> Vec3? {
 fn the_man_has_a_shirt_from_his_knees_to_his_neck_with_both_arms_in_it() {
     let path = "example/level/ManBaseRigged.glb"
     if !io::File::exists(Share::share(&path)) { return }
-    let shirt = shirt_of(Share::share(&path), &human::Joints::base_mesh()) else @fail("no shirt")
+    let read = model::Model::load(Share::share(&path)) else e => @fail("ManBaseRigged: {e}")
+    let shirt = shirt_of(&read, &human::Joints::base_mesh()) else @fail("no shirt")
     let doc = model::gltf::Gltf::load(path) else e => @fail("ManBaseRigged: {e}")
     let rig = doc.rig(0) else e => @fail("rig: {e}")
     let palette = rig.skeleton.bind_pose().palette(&rig.skeleton)

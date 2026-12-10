@@ -443,7 +443,7 @@ impl Gltf {
 }
 
 /// Which way each of `positions` faces, for a mesh that doesn't say: the sum of the normals of the triangles that meet at it, each as long as the triangle is big, made of length 1.
-fn summed_normals(positions: &List<Vec3>, indices: &List<u32>) -> List<Vec3> {
+pub fn summed_normals(positions: &List<Vec3>, indices: &List<u32>) -> List<Vec3> {
     let mut sums: List<Vec3> = List::with_capacity(positions.len)
     for _ in 0..positions.len { sums.push(vec3(0.0, 0.0, 0.0)) }
     for t in 0..indices.len / 3 {
@@ -465,7 +465,7 @@ fn summed_normals(positions: &List<Vec3>, indices: &List<u32>) -> List<Vec3> {
 }
 
 /// Whether the triangle `a`, `b`, `c` of `positions` is wound against its corners' `normals`: its face, by the winding, points away from where they do together.
-fn against_normals(positions: &List<Vec3>, normals: &List<Vec3>, a: u32, b: u32, c: u32) -> bool {
+pub fn against_normals(positions: &List<Vec3>, normals: &List<Vec3>, a: u32, b: u32, c: u32) -> bool {
     let pa = positions.get(a as usize) else return false
     let pb = positions.get(b as usize) else return false
     let pc = positions.get(c as usize) else return false
