@@ -1079,3 +1079,17 @@ fn a_ragdoll_can_be_taken_out_and_made_again_of_another_body() {
     for _ in 0..30 { sim.advance(1.0 / 60.0) }
     assert(sim.poses().len == 2, "{sim.poses().len} posed")
 }
+
+@test
+fn a_model_file_is_told_by_its_ending_and_listed_by_where_it_is_in_its_folder() {
+    assert(is_model(&string::from("xps.xps")) && is_model(&string::from("man.glb")), "xps and glb are models")
+    assert(is_model(&string::from("a.mesh")) && is_model(&string::from("level.gltf")), "mesh and gltf are")
+    assert(!is_model(&string::from("t_dante_vest_d.png")) && !is_model(&string::from("Thumbs.db")) && !is_model(&string::from("notes")), "pictures and the rest aren't")
+    // Named for where it is in the folder, without its ending: a model in a folder of its own is the folder and the file.
+    let folder = string::from("example/level/characters")
+    assert(label_of(&folder, &string::from("example/level/characters/dante/xps.xps")) == "dante/xps", "folder of its own")
+    assert(label_of(&folder, &string::from("example/level/characters/CesiumMan.glb")) == "CesiumMan", "loose")
+    assert(label_of(&folder, &string::from("example/level/characters/a/b.gltf")) == "a/b", "gltf")
+    // A path that isn't in the folder keeps all its name.
+    assert(label_of(&folder, &string::from("elsewhere/x.mesh")) == "elsewhere/x", "elsewhere")
+}

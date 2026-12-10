@@ -154,6 +154,11 @@ impl Interaction {
         out
     }
 
+    /// Makes the animation that is picked be given out again, from the start, for the figures as they are now: when one of them has become another model, whose skeleton the clips weren't made for.
+    pub fn refresh(&mut self) {
+        if self.given > 0 { self.again = true }
+    }
+
     /// The clock `seconds` on, when it is playing: at the end it goes round if it is to, and otherwise stops there.
     pub fn tick(&mut self, seconds: f32) {
         if !self.playing || self.length <= 0.0 { return }
