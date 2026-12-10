@@ -2,8 +2,8 @@
 // it, so the CPU works out a pose and a few kilobytes of matrices a frame, and the GPU does every vertex. `Character::of` makes one of any `model::Model` with a skeleton;
 // `Character::load` reads one from any file `model::Model::load` does.
 
-/// What the vertex shader takes of a corner of a skinned mesh: a `Corner`'s, and the four joints that hold it (a byte each, as the skeleton counts them) and how much
-/// each of them does (a byte each, 255 for all of it). Packed, 52 bytes.
+/// What the vertex shader takes of a corner of a skinned mesh: a `Corner`'s, and the four joints that hold it (two bytes each, as the skeleton counts them: the first two in `joints`, the other two in `joints_more`) and how much
+/// each of them does (a byte each, 255 for all of it). Packed, 56 bytes.
 @Copy
 pub struct SkinnedCorner {
     pub position: Vec3,
@@ -15,11 +15,12 @@ pub struct SkinnedCorner {
     pub uv1: Vec2,
     pub color: u32,
     pub joints: u32,
+    pub joints_more: u32,
     pub weights: u32,
 }
 
-/// How many joints a skinned corner can name: a byte's worth.
-pub @const MOST_JOINTS: usize = 256
+/// How many joints a skinned corner can name: 16 bits' worth.
+pub @const MOST_JOINTS: usize = 65536
 
 /// How many poses of matrices the palette holds: this frame's and last frame's, which what keeps its history over a moving character (reprojection) goes by.
 pub @const PALETTE_POSES: usize = 2
@@ -103,7 +104,7 @@ impl Character {
         let mut skins: List<Skin> = List::empty()
         for look in &looks_of(gpu, &read) { skins.push(look.skin) }
         let skeleton = read.skeleton else fail "it has no skeleton"
-        if skeleton.count > MOST_JOINTS { fail "the skeleton has {skeleton.count} joints, and a corner names a joint in a byte" }
+        if skeleton.count > MOST_JOINTS { fail "the skeleton has {skeleton.count} joints, and a corner names a joint in 16 bits" }
         let plain = skins.len - 1
         let mut made: List<wgpu::Mesh<SkinnedCorner>> = List::empty()
         let mut drawn: List<Skin> = List::empty()
@@ -118,8 +119,8 @@ impl Character {
                 extent_low = vec3(extent_low.x.min(p.x), extent_low.y.min(p.y), extent_low.z.min(p.z))
                 extent_high = vec3(extent_high.x.max(p.x), extent_high.y.max(p.y), extent_high.z.max(p.z))
             }
-            let mut held: List<u32> = List::with_capacity(mesh.joints.len)
-            for j in &mesh.joints { held.push(j[0] | (j[1] << 8) | (j[2] << 16) | (j[3] << 24)) }
+            let mut held: List<[u32; 2]> = List::with_capacity(mesh.joints.len)
+            for j in &mesh.joints { held.push(packed_joints(j)) }
             let mut shares: List<u32> = List::with_capacity(mesh.weights.len)
             for w in &mesh.weights { shares.push(packed_weights(w)) }
             let label = Share::share(&mesh.name)
@@ -277,7 +278,7 @@ impl Character {
 
 /// The corners of a skinned `piece`, and the triangles of them: a corner shared between the triangles that meet at a vertex, if the file gives each vertex a normal, and
 /// else one for each corner of each triangle, as `Model::assemble` has them, each with the joints and weights of its vertex.
-fn skinned_corners(piece: &Piece, skin: &Skin, joints: &List<u32>, weights: &List<u32>) -> (List<SkinnedCorner>, List<u32>) {
+fn skinned_corners(piece: &Piece, skin: &Skin, joints: &List<[u32; 2]>, weights: &List<u32>) -> (List<SkinnedCorner>, List<u32>) {
     let mut list: List<SkinnedCorner> = List::empty()
     let mut order: List<u32> = List::empty()
     let shared = shares_corners(piece)
@@ -339,7 +340,7 @@ fn skinned_corners(piece: &Piece, skin: &Skin, joints: &List<u32>, weights: &Lis
 }
 
 /// `corner`, with the joints and weights of vertex `vertex`.
-fn skinned(corner: Corner, joints: &List<u32>, weights: &List<u32>, vertex: u32) -> SkinnedCorner {
+fn skinned(corner: Corner, joints: &List<[u32; 2]>, weights: &List<u32>, vertex: u32) -> SkinnedCorner {
     let j = joints.get(vertex as usize)
     let w = weights.get(vertex as usize)
     SkinnedCorner {
@@ -351,15 +352,19 @@ fn skinned(corner: Corner, joints: &List<u32>, weights: &List<u32>, vertex: u32)
         tangent: corner.tangent,
         uv1: corner.uv1,
         color: corner.color,
-        joints: if j { *j } else { 0 },
+        joints: if j { j[0] } else { 0 },
+        joints_more: if j { j[1] } else { 0 },
         weights: if w { *w } else { 255 },
     }
 }
 
+/// Four joints as two words, two of 16 bits in each.
+mod fn packed_joints(j: [u32; 4]) -> [u32; 2] = [j[0] | (j[1] << 16), j[2] | (j[3] << 16)];
+
 /// The corners and triangles of a worn mesh (`Character::wear`): its vertices at `positions`, facing `normals`, held by `joints` (as the skeleton counts them) and `weights`, drawn in `skin`.
 fn worn_corners(skin: &Skin, positions: List<Vec3>, normals: List<Vec3>, indices: List<u32>, joints: &List<[u32; 4]>, weights: &List<Vec4>) -> (List<SkinnedCorner>, List<u32>) {
-    let mut held: List<u32> = List::with_capacity(joints.len)
-    for j in joints { held.push(j[0] | (j[1] << 8) | (j[2] << 16) | (j[3] << 24)) }
+    let mut held: List<[u32; 2]> = List::with_capacity(joints.len)
+    for j in joints { held.push(packed_joints(j)) }
     let mut shares: List<u32> = List::with_capacity(weights.len)
     for w in weights { shares.push(packed_weights(w)) }
     let piece = Piece { material: 0, positions, normals, uvs: List::empty(), uvs1: List::empty(), colors: List::empty(), indices }
@@ -400,6 +405,7 @@ impl MovingMesh {
                 uv1: corner.uv1,
                 color: corner.color,
                 joints: corner.joints,
+                joints_more: corner.joints_more,
                 weights: corner.weights,
             }
         })

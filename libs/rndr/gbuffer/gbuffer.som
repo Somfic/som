@@ -373,17 +373,17 @@ pub fn blend_dual(a: Mat4, wa: f32, b: Mat4, wb: f32, c: Mat4, wc: f32, d: Mat4,
 pub fn blend_linear(a: Mat4, wa: f32, b: Mat4, wb: f32, c: Mat4, wc: f32, d: Mat4, wd: f32) -> Mat4 = anim::blend_linear(a, wa, b, wb, c, wc, d, wd);
 
 /// The matrix a corner is moved by: each of the four joints that hold it, by its weight (a byte of `weights`, the bytes adding up to 255), put through where the
-/// character is. `palette` is the joints' matrices, and the joint numbers are in `joints`, a byte each. `dual` 1 blends them as dual quaternions, which keeps a twisted limb round, and 0 adds the matrices.
-pub fn skinning(palette: &gpu::Buffer<Mat4>, instance: Mat4, dual: u32, joints: u32, weights: u32) -> Mat4 = skinning_from(palette, instance, 0, dual, joints, weights);
+/// character is. `palette` is the joints' matrices, and the joint numbers are in `joints` and `more`, two bytes each (the first two, then the other two). `dual` 1 blends them as dual quaternions, which keeps a twisted limb round, and 0 adds the matrices.
+pub fn skinning(palette: &gpu::Buffer<Mat4>, instance: Mat4, dual: u32, joints: u32, more: u32, weights: u32) -> Mat4 = skinning_from(palette, instance, 0, dual, joints, more, weights);
 
 /// `skinning` as the character was a frame before: the pose before the palette's first, `count` joints further in, put through where the character was then.
-pub fn skinning_before(palette: &gpu::Buffer<Mat4>, instance: Mat4, count: u32, dual: u32, joints: u32, weights: u32) -> Mat4 = skinning_from(palette, instance, count, dual, joints, weights);
+pub fn skinning_before(palette: &gpu::Buffer<Mat4>, instance: Mat4, count: u32, dual: u32, joints: u32, more: u32, weights: u32) -> Mat4 = skinning_from(palette, instance, count, dual, joints, more, weights);
 
-fn skinning_from(palette: &gpu::Buffer<Mat4>, instance: Mat4, start: u32, dual: u32, joints: u32, weights: u32) -> Mat4 {
-    let a = palette.clamped(((joints & 255) + start) as usize)
-    let b = palette.clamped((((joints >> 8) & 255) + start) as usize)
-    let c = palette.clamped((((joints >> 16) & 255) + start) as usize)
-    let d = palette.clamped((((joints >> 24) & 255) + start) as usize)
+fn skinning_from(palette: &gpu::Buffer<Mat4>, instance: Mat4, start: u32, dual: u32, joints: u32, more: u32, weights: u32) -> Mat4 {
+    let a = palette.clamped(((joints & 65535) + start) as usize)
+    let b = palette.clamped(((joints >> 16) + start) as usize)
+    let c = palette.clamped(((more & 65535) + start) as usize)
+    let d = palette.clamped(((more >> 16) + start) as usize)
     let wa = (weights & 255) as f32 / 255.0
     let wb = ((weights >> 8) & 255) as f32 / 255.0
     let wc = ((weights >> 16) & 255) as f32 / 255.0
@@ -396,9 +396,9 @@ fn skinning_from(palette: &gpu::Buffer<Mat4>, instance: Mat4, start: u32, dual: 
 /// keeps them true for a rigid joint and a joint of one size, as a skeleton's are.
 @vertex
 pub fn project_skinned(c: scene::SkinnedCorner, d: &SkinnedDraw) -> gpu::Vertex<Passed> {
-    let m = skinning(&d.palette, d.instance, d.dual, c.joints, c.weights)
+    let m = skinning(&d.palette, d.instance, d.dual, c.joints, c.joints_more, c.weights)
     let position = (m * vec4(c.position.x, c.position.y, c.position.z, 1.0)).xyz
-    let was = skinning_before(&d.palette, d.before_instance, d.joints, d.dual, c.joints, c.weights)
+    let was = skinning_before(&d.palette, d.before_instance, d.joints, d.dual, c.joints, c.joints_more, c.weights)
     let before = (was * vec4(c.position.x, c.position.y, c.position.z, 1.0)).xyz
     let n = unpack_normal(c.normal)
     let t = unpack_normal(c.tangent)

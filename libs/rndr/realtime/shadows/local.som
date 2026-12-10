@@ -95,7 +95,7 @@ struct SkinnedLocalView {
 /// A corner of a skinned mesh from the lamp, once the joints that hold it have moved it.
 @vertex
 fn from_the_lamp_skinned(c: scene::SkinnedCorner, u: &SkinnedLocalView) -> gpu::Vertex<f32> {
-    let m = gbuffer::skinning(&u.palette, u.instance, u.dual, c.joints, c.weights)
+    let m = gbuffer::skinning(&u.palette, u.instance, u.dual, c.joints, c.joints_more, c.weights)
     let p = (m * vec4(c.position.x, c.position.y, c.position.z, 1.0)).xyz
     let axes = Axes { forward: u.view.forward, right: u.view.right, up: u.view.up }
     gpu::Vertex { position: local_clip(axes, u.view.scale, u.view.near, u.view.far, p - u.view.eye), passed: 0.0 }

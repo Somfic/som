@@ -1,0 +1,54 @@
+use som::io
+use tria
+
+// What `recast` does to a model but for the GPU's part: reads it, and makes its ragdoll, to say which step refuses a model that "couldn't be made".
+
+fn main() {
+    check("example/level/dante/xps.xps")
+    check("example/level/characters/nero_by_lorisc93_dekifrv/Character.mesh")
+    check("example/level/characters/nero_by_lorisc93_dekifrv/xps.xps")
+    check("example/level/characters/dmc nico/xps.xps")
+}
+
+fn check(path: string) {
+    println("== {path}")
+    let read = model::Model::load(Share::share(&path)) else e => {
+        println("  load: {e}")
+        return
+    }
+    let skeleton = &read.skeleton else {
+        println("  no skeleton")
+        return
+    }
+    println("  {skeleton.count} joints, {read.meshes.len} meshes")
+    let joints = human::Joints::of_skeleton(&read.skeleton, human::Joints::xps())
+    let points = bone_points_of(&read)
+    let by_part = read.bone_points_by_mesh(0.3)
+    let mut world = ecs::World::new()
+    let e = world.spawn()
+    let mut sim = Simulation::new()
+    let made = Ragdoll::new()
+    if !sim.add_doll(e, skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &points, &made.build(), &joints) {
+        println("  add_doll: no ragdoll could be made of it")
+        return
+    }
+    sim.set_parts(e, by_part)
+    println("  ragdoll made")
+    let mut used: List<bool> = List::empty()
+    for _ in 0..skeleton.count { used.push(false) }
+    for mesh in &read.meshes {
+        for v in 0..mesh.joints.len {
+            let four = mesh.joints.get(v) else continue
+            let weight = mesh.weights.get(v) else continue
+            let shares: [f32; 4] = [weight.x, weight.y, weight.z, weight.w]
+            for k in 0..4 {
+                if shares[k] <= 0.0 { continue }
+                let u = used.get_mut(four[k] as usize) else continue
+                *u = true
+            }
+        }
+    }
+    let mut count: usize = 0
+    for u in &used { if u { count += 1 } }
+    println("  joints a vertex is moved by: {count}")
+}

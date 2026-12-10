@@ -386,3 +386,16 @@ fn a_vertexs_weights_are_packed_to_bytes_that_add_up_to_exactly_255_whatever_the
     let word = packed_weights(vec4(0.7, 0.2, 0.05, 0.05))
     assert((word & 255) >= 177 && (word & 255) <= 180, "0.7 is about 178 of 255: {word & 255}")
 }
+
+@test
+fn four_joints_are_packed_two_to_a_word_of_16_bits_each() {
+    // Past a byte's worth: a rig of 600 joints names them like this.
+    let both = packed_joints([600, 5, 300, 65535])
+    assert(both[0] & 65535 == 600 && both[0] >> 16 == 5, "the first word: {both[0]}")
+    assert(both[1] & 65535 == 300 && both[1] >> 16 == 65535, "the second word: {both[1]}")
+}
+
+@test
+fn a_skeleton_of_a_few_hundred_joints_is_one_a_corner_can_name() {
+    assert(MOST_JOINTS >= 1024, "{MOST_JOINTS} joints")
+}
