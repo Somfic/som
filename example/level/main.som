@@ -30,7 +30,7 @@ use tria
 
 /// The figures to put in the level, as far as they're downloaded: what each is called, its file beside this one, where it stands, and how many kilograms it weighs if it is a ragdoll, which falls and
 /// is pulled to NASA's neutral body posture, and can be picked up; or 0 if it plays its animation. Grab3D's base mesh of a man, 1.79 metres, 80 kilograms, dropped from a little way up.
-@const FIGURES: [(string, string, Vec3, f32); 1] = [("Dante", "/Users/lucas/Downloads/DmC Dante default XNALara v2/xps.xps", vec3(-4.5, 0.4, 0.8), 80.0)]
+@const FIGURES: [(string, string, Vec3, f32); 1] = [("Dante", "dante/xps.xps", vec3(-4.5, 0.4, 0.8), 80.0)]
 
 /// A file beside this one, when run from the repository or from here, if it is there.
 fn beside(name: string) -> string? {
