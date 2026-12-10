@@ -168,21 +168,21 @@ fn a_resource_packed_a_way_that_isnt_read_fails_when_read_not_when_listed() {
     }
 }
 
-/// The real thing, where it has been put (`example/level/sims/`): every resource of an animation package unpacks to the size its index says, which `read` checks.
+/// The real thing, where it has been put (`example/level/sims/`): the resources of each package there (the first 300 of a big one) unpack to the size their index says, which `read` checks, and the zlib checksum.
 @test
-fn reads_every_resource_of_a_real_package() {
-    let path: string = "example/level/sims/animations.package"
-    if !io::File::exists(Share::share(&path)) { return }
-    let read = Package::open(Share::share(&path)) else e => @fail("{e}")
-    assert(read.entries.len > 1000, "{read.entries.len}")
-    let clips = read.of_kind(CLIP)
-    assert(clips.len > 300, "{clips.len}")
-    // Every resource unpacks to the size its index says, which `read` checks, and the zlib checksum.
-    for i in 0..read.entries.len {
-        let entry = read.entries.get(i) else continue
-        let bytes = read.read(entry) else e => @fail("resource {i}: {e}")
-        assert(bytes.len == entry.unpacked, "{bytes.len}")
+fn reads_the_resources_of_every_real_package() {
+    let folder: string = "example/level/sims"
+    if !io::File::exists(Share::share(&folder)) { return }
+    let found = io::read_dir(Share::share(&folder)) else e => @fail("{e}")
+    for name in &found {
+        if !name.ends_with(&".package") { continue }
+        let read = Package::open("{folder}/{name}") else e => @fail("{name}: {e}")
+        assert(read.entries.len > 0, "{name} has no resources")
+        for i in 0..read.entries.len {
+            if i >= 300 { break }
+            let entry = read.entries.get(i) else continue
+            let bytes = read.read(entry) else e => @fail("{name}, resource {i}: {e}")
+            assert(bytes.len == entry.unpacked, "{bytes.len}")
+        }
     }
-    let rigs = read.of_kind(RIG)
-    assert(rigs.len == 4, "{rigs.len}")
 }

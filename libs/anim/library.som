@@ -1,14 +1,18 @@
-// Animations kept in a file, listed so that one can be picked and read: a `Library` is opened from a file, says what it holds (`listings`: a name, who it is for, how long) without reading any of
-// the motion, and gives the `Take` of one when asked. The file is told by its name, `.package` for what The Sims 4 keeps its animations in (`sims4`); another format is a module of its own and a
-// line in `open`, and everything after a take (`Clip::from_take`) is the same for it.
+// Animations kept in files, listed so that one can be picked and read: a `Library` is opened from a folder of them (or one file), says what it holds (`listings`: a name, who it is for, how long) without
+// reading any of the motion, and gives the `Take` of one when asked. A file is told by its name, `.package` for what The Sims 4 keeps its animations and rigs in (`sims4`); another format is a module of
+// its own and a line in `add`, and everything after a take (`Clip::from_take`) is the same for it.
+//
+// A folder is every file in it: the animations of the ones that have some, and the rigs of the ones that have those, which name the bones the animations are of and say what body they are of. So
+// what a download is called doesn't matter, and the animations of several can be had at once.
 //
 // ```
-// let mut library = Library::open("animations.package")?
-// library.learn_rigs("wickedwhims.package")?           // the bones the clips name, and the body they are of
+// let library = Library::open("sims")?
 // for l in &library.listings { println("{l.name} ({l.actor}, {l.seconds} s)") }
 // let take = library.take(3)?
 // let clip = Clip::from_take(&take, &skeleton, &JointMap::humanoid(&take.rest, &skeleton))?
 // ```
+
+use som::io
 
 /// One animation of a library, as it is listed.
 pub struct Listing {
@@ -20,63 +24,95 @@ pub struct Listing {
     pub seconds: f32,
 }
 
-/// The animations of a file.
+/// The animations of a folder, or a file.
 pub struct Library {
     pub path: string,
     pub listings: List<Listing>,
-    package: dbpf::Package,
-    /// Where each listing's clip is among the package's resources.
+    /// How many animations the files have that this can't read (a version of the format it doesn't know), and so aren't listed.
+    pub skipped: usize,
+    packages: List<dbpf::Package>,
+    /// Where each listing's clip is: which package, and which of its resources.
+    homes: List<usize>,
     clips: List<usize>,
     names: sims4::Names,
-    /// The body the humanoid clips are of, when `learn_rigs` has been given it.
+    /// The body the humanoid clips are of, when a rig of one has been read, and how many bones it has.
     body: take::Rest?,
+    body_bones: usize,
 }
 
 impl Library {
-    /// The animations in the file at `path`, listed: none of their motion is read.
+    /// The animations in the folder at `path`, or in the file if it is one (a name that ends in `.package`): each file in a folder with the name of one is read, those with animations listed and those
+    /// with rigs learned from. None of the motion is read.
     pub fn open(path: string) -> Library! {
-        if !path.ends_with(&".package") { fail "{path}: isn't an animation file this reads: only a `.package` of The Sims 4 is" }
+        let mut library = Library {
+            path: Share::share(&path),
+            listings: List::empty(),
+            skipped: 0,
+            packages: List::empty(),
+            homes: List::empty(),
+            clips: List::empty(),
+            names: sims4::Names::new(),
+            body: none,
+            body_bones: 0,
+        }
+        if path.ends_with(&".package") {
+            library.add(path)?
+            return library
+        }
+        let found = io::read_dir(Share::share(&path))?
+        for name in &found {
+            if !name.ends_with(&".package") { continue }
+            let file = if path.ends_with(&"/") { "{path}{name}" } else { "{path}/{name}" }
+            library.add(file)?
+        }
+        library
+    }
+
+    /// Whether a body to play the humanoid animations on has been found: a rig with a pelvis, in one of the files.
+    pub prop has_body: bool = self.body_bones > 0;
+
+    /// The package in the file at `path`: its animations listed, and its rigs learned.
+    fn add(&mut self, path: string) -> ! {
         let package = dbpf::Package::open(Share::share(&path))?
-        let mut listings: List<Listing> = List::empty()
-        let mut clips: List<usize> = List::empty()
+        let home = self.packages.len
         for h in package.of_kind(dbpf::CLIP_HEADER) {
             let header_entry = package.entries.get(h) else continue
             // The clip it says of: the same group and instance.
             let clip = package.find(dbpf::Key { kind: dbpf::CLIP, group: header_entry.key.group, instance: header_entry.key.instance }) else continue
             let bytes = package.read(header_entry)?
-            let header = sims4::header(bytes.as_slice()) else e => fail "{path}: {e}"
+            let header = sims4::header(bytes.as_slice()) else {
+                self.skipped += 1
+                continue
+            }
             let group = group_of(&header.name, &header.actor)
-            listings.push(Listing { name: header.name, actor: header.actor, group, seconds: header.seconds })
-            clips.push(clip)
+            self.listings.push(Listing { name: header.name, actor: header.actor, group, seconds: header.seconds })
+            self.homes.push(home)
+            self.clips.push(clip)
         }
-        Library { path, listings, package, clips, names: sims4::Names::new(), body: none }
-    }
-
-    /// Learns the rigs in the package at `path` (the file of a mod that has them, as an animation file has none): the names of the bones the clips are of, by their hashes, and the largest rig
-    /// with a pelvis as the body the humanoid clips are of, which playing one on another skeleton needs.
-    pub fn learn_rigs(&mut self, path: string) -> ! {
-        let rigs = dbpf::Package::open(Share::share(&path))?
-        let mut most: usize = 0
-        for i in rigs.of_kind(dbpf::RIG) {
-            let entry = rigs.entries.get(i) else continue
-            let bytes = rigs.read(entry)?
+        // The names of the bones the clips are of, and the largest rig with a pelvis as the body the humanoid clips are of, which playing one on another skeleton needs.
+        for i in package.of_kind(dbpf::RIG) {
+            let entry = package.entries.get(i) else continue
+            let bytes = package.read(entry)?
             let rig = sims4::Rig::parse(bytes.as_slice()) else e => fail "{path}: {e}"
             self.names.add(&rig)
             let mut human = false
             for b in &rig.bones { if b.name == "b__Pelvis__" { human = true } }
-            if human && rig.bones.len > most {
-                most = rig.bones.len
+            if human && rig.bones.len > self.body_bones {
+                self.body_bones = rig.bones.len
                 self.body = rig.rest()
             }
         }
+        self.packages.push(package)
     }
 
     /// The animation that is listing `i`, with its bones named and, for one of a body, the body at rest.
     pub fn take(&self, i: usize) -> take::Take! {
+        let home = self.homes.get(i) else fail "the library has no animation {i}: it has {self.clips.len}"
+        let package = self.packages.get(*home) else fail "the library's animation {i} isn't in a package it has"
         let at = self.clips.get(i) else fail "the library has no animation {i}: it has {self.clips.len}"
-        let entry = self.package.entries.get(*at) else fail "the library's animation {i} isn't in its package"
-        let bytes = self.package.read(entry)?
-        let mut found = sims4::clip(bytes.as_slice(), &self.names) else e => fail "{self.path}: {e}"
+        let entry = package.entries.get(*at) else fail "the library's animation {i} isn't in its package"
+        let bytes = package.read(entry)?
+        let mut found = sims4::clip(bytes.as_slice(), &self.names) else e => fail "{package.path}: {e}"
         let mut human = false
         for t in &found.tracks { if t.joint == "b__Pelvis__" { human = true } }
         if human {
