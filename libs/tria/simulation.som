@@ -516,20 +516,36 @@ impl Simulation {
             if d.bones.len == 0 && !d.bones_held { continue }
             physics::World::wake(&mut self.world, d.id)
             let count = d.tension.skeleton.count
+            // A body is held by the first joint that has it, which is the one that carries it: the bones welded to it (riders) share it, and held at places of their own it would be pulled between them.
+            let mut seen: List<u32> = List::with_capacity(count)
+            let mut firsts: List<bool> = List::with_capacity(count)
+            for j in 0..count {
+                let body = physics::World::ragdoll_body(&self.world, d.id, j)
+                let mut first = true
+                for s in &seen { if s == body.index { first = false } }
+                if first { seen.push(body.index) }
+                firsts.push(first)
+            }
             // The first step of a hold: the whole body is put where the animation has it, at rest, so that nothing is carried there across the room at the speed of one step and flings what it meets.
             if !d.bones_held {
                 for j in 0..count {
+                    let own = firsts.get(j) else continue
+                    if !*own { continue }
                     let body = physics::World::ragdoll_body(&self.world, d.id, j)
                     let place = d.bones.get(j) else continue
                     physics::World::place(&mut self.world, body, *place)
-                    physics::World::isolate(&mut self.world, body, true)
+                    let driven = d.bones_on.get(j)
+                    let is_held = if driven { *driven } else { false }
+                    physics::World::isolate(&mut self.world, body, if is_held { physics::Role::Held } else { physics::Role::Free })
                 }
             }
             for j in 0..count {
+                let own = firsts.get(j) else continue
+                if !*own { continue }
                 let body = physics::World::ragdoll_body(&self.world, d.id, j)
                 if d.bones.len == 0 {
                     physics::World::pin(&mut self.world, body, none, dt)
-                    physics::World::isolate(&mut self.world, body, false)
+                    physics::World::isolate(&mut self.world, body, physics::Role::Off)
                     continue
                 }
                 let wanted = d.bones_on.get(j)

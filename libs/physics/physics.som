@@ -115,6 +115,13 @@ pub struct SweepHit {
 
 impl Copy for SweepHit {}
 
+/// How a body of a ragdoll takes part in collisions while an animation holds the ragdoll (`World::isolate`): not held, one of the animation's, or one it leaves be.
+pub enum Role {
+    Off,
+    Held,
+    Free,
+}
+
 /// How a bone of a ragdoll hangs from its parent. The joint sits at the bone's own origin, and
 /// its zero is where the pose given to `add_ragdoll` has the two.
 pub enum Joint {
@@ -234,8 +241,9 @@ pub trait World {
     /// Gives `body` the velocity `velocity` (metres a second) and no turn, and wakes it if it was asleep: what a body that is carried is moved by, each step, to where it is carried to; it is still a body of the world and is stopped by what it meets.
     pub fn carry(&mut self, body: BodyId, velocity: Vec3);
 
-    /// Has `body` collide with what is static (the level) and nothing that moves, or as any moving body does again: what a ragdoll held by an animation is, so that two people it puts in contact don't push each other about, or themselves.
-    pub fn isolate(&mut self, body: BodyId, isolated: bool);
+    /// Has `body` take part in collisions as `role` says: a body of a ragdoll held by an animation is `Held` (the animation's: nothing moves it) or `Free` (what it leaves be: a cape), and a free body collides with the level and with held ones, so that a cape
+    /// lies on the body it hangs from, but not with other free ones, nor does a held one with a held one, which is what two people an animation puts in contact would otherwise push each other about by. `Off` is as any moving body.
+    pub fn isolate(&mut self, body: BodyId, role: Role);
 
     /// Puts `body` at `at` at once, at rest, and wakes it: a body started where something else has it, not carried there at the speed that covers the way in one step.
     pub fn place(&mut self, body: BodyId, at: Transform);

@@ -50,6 +50,28 @@ fn play(only: string, first: usize, count: usize) {
         println("  no such pair")
         return
     }
+    for k in 0..count {
+        let clip = clips.get(k) else continue
+        let mask = masks.get(k) else continue
+        let bind = skeleton.bind_pose()
+        let mut added = string::from("")
+        for j in 0..skeleton.count {
+            let m = mask.get(j) else continue
+            if *m < 0.5 { continue }
+            let held = bind.locals.get(j) else continue
+            let mut differs = false
+            for f in 0..clip.frames {
+                let l = clip.locals.get(f * clip.joints + j) else break
+                let turn = (l.rotation * held.rotation.inverse).w.abs().min(1.0).acos() * 2.0
+                if turn > 0.0175 || (l.position - held.position).length > 0.01 { differs = true }
+            }
+            if !differs {
+                let name = skeleton.names.get(j) else continue
+                added = "{added}[{name}] "
+            }
+        }
+        println("  person {k + 1} driven only as carriers: {added}")
+    }
     let frames = (seconds * 60.0) as usize
     let mut worst_all: f32 = 0.0
     let mut broken = false
@@ -110,20 +132,27 @@ fn play(only: string, first: usize, count: usize) {
             let wanted = pose.places(skeleton)
             let doll = shown.get(k) else continue
             let got = doll.pose.places(skeleton)
+            let hip_index = sim.hips_of(*(people.get(k) else continue)) else continue
+            let want_hip = wanted.get(hip_index) else continue
+            let got_hip = got.get(hip_index) else continue
             let mut moved: usize = 0
             let mut total: f32 = 0.0
             let mut worst: f32 = 0.0
+            let mut worst_name = string::from("")
             let mut free: usize = 0
             let mut free_worst: f32 = 0.0
             for j in 1..skeleton.count {
                 let m = mask.get(j) else continue
                 let a = wanted.get(j) else continue
                 let b = got.get(j) else continue
-                let off = (a.position - b.position).length
+                let off = ((a.position - want_hip.position) - (b.position - got_hip.position)).length
                 if *m >= 0.5 {
                     moved += 1
                     total += off
-                    if off > worst { worst = off }
+                    if off > worst {
+                        worst = off
+                        worst_name = Share::share(skeleton.names.get(j) else continue)
+                    }
                 } else {
                     free += 1
                     if off > free_worst { free_worst = off }
@@ -134,7 +163,7 @@ fn play(only: string, first: usize, count: usize) {
             let h1 = wanted.get(hip) else continue
             let h2 = got.get(hip) else continue
             let hips_off = (h1.position - h2.position).length
-            println("  t={time}: person {k + 1} the {moved} joints the clip moves are {total / moved.max(1) as f32} m from the animation on average, {worst} at worst; the {free} it leaves be go as far as {free_worst} m; hips {hips_off} m off")
+            println("  t={time}: person {k + 1} the {moved} joints the clip moves are {total / moved.max(1) as f32} m from the animation on average, {worst} at worst; the {free} it leaves be go as far as {free_worst} m; hips {hips_off} m off; worst moved joint: {worst_name}")
         }
     }
     println("  worst of all: {worst_all} m")
