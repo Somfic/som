@@ -136,6 +136,21 @@ impl Pose {
         made
     }
 
+    /// This pose and `other` blended by `by`: 0 is this, 1 is `other`. Each joint's place and size are mixed and its turn goes the short way between the two (`nlerp`). A joint one has and the other hasn't is this one's.
+    pub fn blended(&self, other: &Pose, by: f32) -> Pose {
+        let by = by.clamp(0.0, 1.0)
+        let mut locals: List<Transform> = List::with_capacity(self.locals.len)
+        for i in 0..self.locals.len {
+            let a = self.locals.get(i) else continue
+            let b = other.locals.get(i) else {
+                locals.push(*a)
+                continue
+            }
+            locals.push(Transform { position: a.position.mix(b.position, by), rotation: a.rotation.nlerp(b.rotation, by), scale: a.scale + (b.scale - a.scale) * by })
+        }
+        Pose { locals }
+    }
+
     /// What a vertex is moved by, a matrix for each joint: where the joint is now, times what undoes where it was when the model was built. A
     /// vertex held by a joint (and weighted to others), in the model as it was built, is where it is now by the sum of these, each by its weight.
     pub fn palette(&self, skeleton: &Skeleton) -> List<Mat4> {

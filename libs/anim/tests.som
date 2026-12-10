@@ -701,3 +701,58 @@ fn the_fingers_of_the_two_rigs_are_matched_knuckle_to_knuckle_by_which_finger_th
     let little = map.find(&"finger.Pinky2.l", false) else @fail("no little finger")
     assert(little == 4, "{little}")
 }
+
+@test
+fn two_poses_are_blended_joint_by_joint_from_the_first_to_the_other() {
+    let skeleton = leg()
+    let mut bent = skeleton.bind_pose()
+    let knee = bent.locals.get_mut(1) else return
+    knee.rotation = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), 1.0)
+    knee.position = vec3(0.0, -1.0, 0.5)
+    let straight = skeleton.bind_pose()
+    let same = straight.blended(&bent, 0.0)
+    let all = straight.blended(&bent, 1.0)
+    let half = straight.blended(&bent, 0.5)
+    let a = same.locals.get(1) else return
+    assert(near(a.rotation.w, 1.0) && near(a.position.z, 0.0), "0 is the first: {a.position.z}")
+    let b = all.locals.get(1) else return
+    assert(near(b.rotation.dot(Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), 1.0)).abs(), 1.0) && near(b.position.z, 0.5), "1 is the other: {b.position.z}")
+    let c = half.locals.get(1) else return
+    // Half way: the turn is half the angle, and the place half of the way.
+    assert(near(c.position.z, 0.25), "{c.position.z}")
+    assert(near(c.rotation.dot(Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), 0.5)).abs(), 1.0), "half the turn")
+    // Joints that don't differ stay put, and the hip is the first's.
+    let hip = half.locals.get(0) else return
+    assert(near3(hip.position, vec3(0.0, 2.0, 0.0)), "{hip.position.y}")
+    // Beyond 0 and 1 is held at them, and a shorter other leaves the rest as it is.
+    let over = straight.blended(&bent, 3.0)
+    let d = over.locals.get(1) else return
+    assert(near(d.position.z, 0.5), "held at 1")
+    let short = Pose { locals: List::empty() }
+    let kept = straight.blended(&short, 0.5)
+    assert(kept.locals.len == 3, "{kept.locals.len}")
+}
+
+@test
+fn animations_of_people_are_grouped_by_what_they_are_of_in_the_order_of_their_actors() {
+    let library = sims_library() else return
+    let groups = library.groups()
+    assert(groups.len > 300, "{groups.len}")
+    let mut pairs = 0
+    for g in &groups {
+        assert(g.members.len > 0, "{g.name} has nobody")
+        // The people in it are in the order of their actors, and all are of one thing.
+        for k in 0..g.members.len {
+            let m = g.members.get(k) else continue
+            let l = library.listings.get(*m) else continue
+            assert(l.group == g.name, "{l.group} is in {g.name}")
+            if k > 0 {
+                let before = g.members.get(k - 1) else continue
+                let earlier = library.listings.get(*before) else continue
+                assert(earlier.actor <= l.actor, "{earlier.actor} then {l.actor}")
+            }
+        }
+        if g.members.len >= 2 { pairs += 1 }
+    }
+    assert(pairs > 20, "{pairs} groups of two or more")
+}

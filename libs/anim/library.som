@@ -158,3 +158,48 @@ fn group_of(name: &string, actor: &string) -> string {
     }
     Share::share(name)
 }
+
+/// The animations of one thing that are played together: each person's, by the actor they are for, in order (`a0` before `a1`), so that the first is the first person's.
+pub struct Group {
+    pub name: string,
+    /// The listings of the people in it, in the order of their actors: who plays which, by their place.
+    pub members: List<usize>,
+    /// How long the longest of them is, in seconds.
+    pub seconds: f32,
+    /// The file the first of them is in.
+    pub file: string,
+}
+
+/// Whether `actor` is a person's: of the actors a clip is for, the ones that are bodies and not what they use.
+fn is_person(actor: &string) -> bool = *actor == "a0" || *actor == "a1" || *actor == "a2" || *actor == "a3" || *actor == "x" || *actor == "y";
+
+impl Library {
+    /// The animations of people, put together by what they are of: one `Group` for each, the people in it in order of their actors. An animation of what a person uses (a bed, a door) isn't in one.
+    pub fn groups(&self) -> List<Group> {
+        let mut found: List<Group> = List::empty()
+        let mut place: Map<string, usize> = Map::empty()
+        for i in 0..self.listings.len {
+            let l = self.listings.get(i) else continue
+            if !is_person(&l.actor) { continue }
+            let at = place.get(&l.group)
+            if at {
+                let g = found.get_mut(*at) else continue
+                // In the order of the actors: placed before the first member whose actor is after this one's.
+                let mut spot = g.members.len
+                for k in 0..g.members.len {
+                    let m = g.members.get(k) else continue
+                    let other = self.listings.get(*m) else continue
+                    if other.actor > l.actor { spot = k; break }
+                }
+                g.members.insert(spot, i)
+                if l.seconds > g.seconds { g.seconds = l.seconds }
+            } else {
+                place.insert(Share::share(&l.group), found.len)
+                let mut members: List<usize> = List::empty()
+                members.push(i)
+                found.push(Group { name: Share::share(&l.group), members, seconds: l.seconds, file: Share::share(&l.file) })
+            }
+        }
+        found
+    }
+}
