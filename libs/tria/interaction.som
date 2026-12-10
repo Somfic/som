@@ -244,7 +244,7 @@ impl ecs::Inspect for Interaction {
         let speed = ecs::Look::of(ecs::Min::of(0.0), ecs::Max::of(4.0), none, ecs::Slider::of(0.0, 4.0), ecs::Step::of(0.05), none, ecs::Tooltip::of("how fast: 1 is as it was made"), none).named(none, ecs::Group::of("Clock"))
         v.float("speed", &mut self.speed, &speed)
         let follow = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of how each figure is posed is the animation's: 0 is its ragdoll's, 1 the animation alone, which places it too"), none).named(none, ecs::Group::of("Poses"))
-        v.float("animation", &mut self.follow, &follow)
+        v.float("follow", &mut self.follow, &follow)
         let shown = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("how much of the animation is played on each figure"), none).named(none, ecs::Group::of("Retargeting"))
         for i in 0..self.report_names.len {
             let name = self.report_names.get(i) else continue
