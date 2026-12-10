@@ -280,3 +280,10 @@ fn keeps_the_four_bones_that_weigh_most_and_makes_them_add_up_to_1() {
     assert(joints[0] == 1 && joints[1] == 4 && joints[2] == 3 && joints[3] == 0, "the bones are {joints[0]}, {joints[1]}, {joints[2]}, {joints[3]}")
     assert(near(weights.x, 0.3 / 0.85) && near(weights.w, 0.1 / 0.85), "the weights")
 }
+
+@test
+fn a_mesh_in_an_alpha_render_group_is_cut_out_by_its_colours_alpha_and_one_in_another_is_not() {
+    assert(drawn_with_alpha(&string::from("25_Material175_1_0_0")) && drawn_with_alpha(&string::from("7_caruncles")), "the hair's group and the eyes' corners' are drawn with alpha")
+    assert(!drawn_with_alpha(&string::from("24_Material168_1_0_0")) && !drawn_with_alpha(&string::from("2_eye")), "a body's isn't")
+    assert(!drawn_with_alpha(&string::from("hair")) && !drawn_with_alpha(&string::from("12345_x")), "a name without a group, or no group XNALara has, isn't")
+}

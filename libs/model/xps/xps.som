@@ -347,3 +347,23 @@ fn text_at(bytes: &[u8], at: &mut usize) -> string! {
     *at = end
     string::from_bytes(text)
 }
+
+/// XNALara's render groups drawn with their colour's alpha.
+@const XPS_ALPHA_GROUPS: [u32; 20] = [6, 7, 8, 9, 12, 15, 18, 19, 20, 21, 23, 25, 27, 29, 31, 33, 37, 39, 41, 43]
+
+/// Whether the XNALara mesh called `name` is drawn with its colour's alpha: what its render group, the number its name starts with (`"25_hair"`), says. XNALara's
+/// groups, as the XPS Blender add-on has them (`xps_material.py`): 6 to 9, 12, 15, 18 to 21, and from 23 on each odd one up to 33, then 37, 39, 41 and 43.
+lib fn drawn_with_alpha(name: &string) -> bool {
+    let mut group: u32 = 0
+    let mut digits = 0
+    for i in 0..name.len {
+        let b = name.get(i) else break
+        if b < 48 || b > 57 { break }
+        group = group * 10 + (b - 48) as u32
+        digits += 1
+        if digits > 3 { return false }
+    }
+    if digits == 0 { return false }
+    for alpha in XPS_ALPHA_GROUPS { if group == alpha { return true } }
+    false
+}

@@ -240,7 +240,8 @@ impl Model {
 
     /// The XNALara model `read`, whose pictures are in the folder `beside` (with its last slash, or `""`): its bones as the
     /// skeleton, and a mesh and a material for each of its meshes, matte, with its first texture as its colour, which every
-    /// XNALara render group has first. Its other pictures (light maps, normal maps, masks) aren't used yet, and it has no clips.
+    /// XNALara render group has first, cut out by the colour's alpha where the render group says it's drawn with it (hair, lashes).
+    /// Its other pictures (light maps, normal maps, masks) aren't used yet, and it has no clips.
     pub fn from_xps(read: xps::Xps, beside: &string) -> Model! {
         let skeleton = read.skeleton()?
         let mut pictures: List<Picture> = List::empty()
@@ -250,6 +251,11 @@ impl Model {
             let mut pbr = gltf::Material::new()
             pbr.name = Share::share(&mesh.name)
             pbr.metallic_factor = 0.0
+            if xps::drawn_with_alpha(&mesh.name) {
+                pbr.alpha_mode = gltf::AlphaMode::Mask
+                pbr.alpha_cutoff = XPS_ALPHA_CUTOFF
+                pbr.double_sided = true
+            }
             let first = mesh.textures.get(0)
             if first {
                 let colour = picture_of(&mut pictures, beside, &first.file)
@@ -365,6 +371,9 @@ impl Model {
 
 /// The place among `pictures` of the picture in the file `name`, in the folder `beside`: read and added the first time, and
 /// none for no name. One that can't be read is there without an image.
+/// Where an XNALara mesh drawn with alpha is cut out: what's under half there isn't drawn.
+@const XPS_ALPHA_CUTOFF: f32 = 0.5
+
 fn picture_of(pictures: &mut List<Picture>, beside: &string, name: &string) -> usize? {
     if name.len == 0 { return none }
     for i in 0..pictures.len {
