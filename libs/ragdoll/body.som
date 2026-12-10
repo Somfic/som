@@ -325,24 +325,29 @@ fn carried_points(points: &List<List<Vec3>>, carriers: &List<usize>) -> List<Lis
 }
 
 /// Whether each bone is one that no vertex is moved by and nothing hangs from, when `points` says which each bone holds: a helper a rig has to aim or to mark something with (the top of a head, where a face is), not part of the body.
+/// That goes for a whole chain of them (a rig's cloth or helper bones hang from one another): a bone is a helper if it and everything below it hold none, and the first of them is a speck like the rest, not a capsule of the shape a bone usually has laid over the others.
 /// A bone with others hanging from it is the body even if its own skin is none (a waist the chest is skinned past, to the shoulders): it weighs what a bone does, or a body of ten grams between bodies of kilos won't hold a joint's limit.
 /// Nothing is known of a bone when `points` has none for it.
 fn helpers_of(skeleton: &anim::Skeleton, points: &List<List<Vec3>>) -> List<bool> {
     let count = skeleton.count
-    let mut parents: List<bool> = List::with_capacity(count)
-    for _ in 0..count { parents.push(false) }
-    for p in &skeleton.parents {
-        if p < 0 { continue }
-        let has = parents.get_mut(p as usize) else continue
-        *has = true
-    }
+    // Whether everything below a bone holds none, found from the last bone up: parents come before their children.
+    let mut below_bare: List<bool> = List::with_capacity(count)
+    for _ in 0..count { below_bare.push(true) }
     let mut out: List<bool> = List::with_capacity(count)
-    for i in 0..count {
-        let mut helper = false
-        let held = points.get(i)
-        let has_children = parents.get(i)
-        if held && has_children { helper = held.len < FEWEST && !*has_children }
-        out.push(helper)
+    for _ in 0..count { out.push(false) }
+    let mut i = count
+    while i > 0 {
+        i -= 1
+        let held = points.get(i) else continue
+        let under = below_bare.get(i) else continue
+        let bare = held.len < FEWEST && *under
+        let helper = out.get_mut(i) else continue
+        *helper = bare
+        if bare { continue }
+        let parent = skeleton.parents.get(i) else continue
+        if *parent < 0 { continue }
+        let above = below_bare.get_mut(*parent as usize) else continue
+        *above = false
     }
     out
 }
