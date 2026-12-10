@@ -53,6 +53,8 @@ pub fn morphology(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Jo
             articulation = digit
             tone = DIGIT_TONE
         }
+        // A wrist holds the hand where it rests, in line with the forearm: with no tone it is a joint nothing pulls (it has no place in the posture), and the hand hangs from it limp.
+        if is_wrist(&limbs, i) { tone = WRIST_TONE }
         parts.push(ragdoll::Part { segment, articulation, strength, tone })
     }
     // The head: its face, eyes and jaw are bones a rig moves them with, not joints of the body.
@@ -77,6 +79,19 @@ fn articulation_of(skeleton: &anim::Skeleton, joints: &Joints, axes: &ragdoll::B
 
 /// How much of its stiffness a finger or a toe holds its rest with: most of it, as a hand at rest is curled, not limp.
 @const DIGIT_TONE: f32 = 0.8
+
+/// How much of its stiffness a wrist holds the hand in line with the forearm with: as a finger holds its curl.
+@const WRIST_TONE: f32 = 0.8
+
+/// Whether joint `i` is the end of an arm in `limbs`: the hand, which its wrist is.
+fn is_wrist(limbs: &List<ragdoll::Limb>, i: usize) -> bool {
+    for limb in limbs {
+        if limb.kind != ragdoll::LimbKind::Arm { continue }
+        let end = limb.end() else continue
+        if end == i { return true }
+    }
+    false
+}
 
 /// How joint `i` turns if it's a finger's or a toe's, one below a limb's end in `limbs`: none if it isn't. A finger curls toward the palm, 95 degrees, and goes a little back, a toe curls toward the sole and bends further up
 /// (the AAOS norms: a finger's joints 90 to 110 degrees of flexion, a big toe's 45 of flexion and 70 of extension). A hand's palm is found from the way it points (`directions`, the pose the ragdoll is made in) and the body's
