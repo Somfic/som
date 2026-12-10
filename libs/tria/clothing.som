@@ -290,9 +290,9 @@ impl Wardrobe {
             }
         }
         let actor = world.get_mut<Actor>(wearer) else return
-        let palette = pose.palette(&actor.character.rig.skeleton)
+        let palette = pose.palette(&actor.character.skeleton)
         let dual = actor.character.dual
-        let bind = actor.character.rig.skeleton.bind_pose().palette(&actor.character.rig.skeleton)
+        let bind = actor.character.skeleton.bind_pose().palette(&actor.character.skeleton)
         let rest = cloth::carried_by(&garment, &bind, dual)
         // The cloth: the garment welded and made coarse, each vertex as loose as it is far down the garment.
         let made = simplify::simplify_joining(&garment.positions, &garment.normals, &simplify::weld(&garment.positions, &garment.indices, 0.000001), triangles, (a: usize, b: usize) => carried_alike(&garment, a, b))
@@ -479,7 +479,7 @@ fn dual_of(world: &ecs::World, wearer: ecs::Entity) -> bool {
 fn palette_of(world: &ecs::World, poses: &List<Shown>, wearer: ecs::Entity) -> List<Mat4>? {
     let pose = pose_of(poses, wearer) else return none
     let actor = world.get<Actor>(wearer) else return none
-    pose.palette(&actor.character.rig.skeleton)
+    pose.palette(&actor.character.skeleton)
 }
 
 /// How loose each of a garment's vertices at `rest` (where its wearer stands at rest) is: `COLLAR` at its top, and `hem` more at its bottom, by how far down between them it is.

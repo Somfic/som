@@ -30,7 +30,7 @@ impl ecs::Inspect for Actor {
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
-        v.label("joints", "{self.character.rig.skeleton.count}", &plain)
+        v.label("joints", "{self.character.skeleton.count}", &plain)
         v.label("triangles", "{self.character.triangles}", &plain)
         let mut clip = self.character.clip as i32
         let last = (self.character.clips.len as i32 - 1).max(0)

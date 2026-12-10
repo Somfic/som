@@ -23,3 +23,301 @@ use anim from "../anim"
 use model::obj
 use model::gltf
 use model::xps
+
+// One model, whatever file it came from: what a renderer builds from, so that it reads no format of its own. `Model::load` reads
+// any of the formats into it; each mesh is placed in the model's space, and the materials are glTF's, with all of PBR.
+
+/// A mesh, of one material: its vertices (a point, and a normal, two texture coordinates and a colour for each, or none), its triangles as
+/// three indices each, and, if the model has a skeleton and the mesh is moved by it, the four joints that hold each vertex (as the
+/// skeleton counts them) and how much each does. Texture coordinates are as glTF's are, `v` down from the top.
+pub struct Mesh {
+    pub name: string,
+    /// Its place among the model's materials; none for a mesh drawn plain white.
+    pub material: usize?,
+    pub positions: List<Vec3>,
+    pub normals: List<Vec3>,
+    pub uvs: List<Vec2>,
+    pub uvs1: List<Vec2>,
+    pub colours: List<Vec4>,
+    pub indices: List<u32>,
+    /// Empty for a mesh the skeleton doesn't move: it stays where it is put.
+    pub joints: List<[u32; 4]>,
+    pub weights: List<Vec4>,
+}
+
+impl Mesh {
+    /// Whether the skeleton moves it.
+    pub prop skinned: bool = self.joints.len > 0 && self.joints.len == self.positions.len && self.weights.len == self.positions.len;
+}
+
+/// A material: glTF's, every texture of it (`TextureRef::index`) a place among the model's pictures, and what an OBJ has
+/// that glTF doesn't.
+pub struct Material {
+    pub pbr: gltf::Material,
+    /// A picture of where the surface is, by its red, apart from the base colour's alpha: an OBJ's `map_d`.
+    pub mask: gltf::TextureRef?,
+    /// A picture of the surface's bumps as heights, white high, and how much they count: an OBJ's `bump`.
+    pub bumps: gltf::NormalTexture?,
+}
+
+/// A picture a material uses, decoded: none if its file couldn't be read, and the material is drawn without it.
+pub struct Picture {
+    /// Where it came from, for what a program says of it: a file's name, or the texture's place in a glTF.
+    pub name: string,
+    pub image: image::Image?,
+}
+
+/// A light placed in the model, glTF's, as `KHR_lights_punctual` has it: it looks along -Z of `world`.
+pub struct Lamp {
+    pub light: gltf::Light,
+    pub world: Mat4,
+}
+
+/// A model: its meshes, what they're made of, the pictures that are of, its lights, and its skeleton and the clips that animate it, if
+/// it has one.
+pub struct Model {
+    pub meshes: List<Mesh>,
+    pub materials: List<Material>,
+    pub pictures: List<Picture>,
+    pub lamps: List<Lamp>,
+    pub skeleton: anim::Skeleton?,
+    pub clips: List<anim::Clip>,
+}
+
+impl Model {
+    /// The model in the file at `path`, by how its name ends: `.glb` and `.gltf` a glTF, `.xps` and `.mesh` an XNALara model,
+    /// anything else an OBJ.
+    pub fn load(path: string) -> Model! {
+        if ends_with(&path, ".glb") || ends_with(&path, ".gltf") {
+            let doc = gltf::Gltf::load(path)?
+            return Model::from_gltf(doc) else e => fail "{path}: {e}"
+        }
+        if ends_with(&path, ".xps") || ends_with(&path, ".mesh") {
+            let read = xps::Xps::load(path)?
+            return Model::from_xps(read, &folder(&path)) else e => fail "{path}: {e}"
+        }
+        Model::from_obj(path)
+    }
+
+    /// The meshes of `doc`'s default scene (or its first), each placed where its node puts it, its triangles turned over where
+    /// that mirrors, and the lights it places. The first skin is the skeleton, with every animation as a clip, and a mesh it
+    /// moves is left where the skeleton has it, as glTF says, with its joints counted as the skeleton does; a mesh of another
+    /// skin is placed as any other. A picture for each texture, in the file's order, as the materials count them.
+    pub fn from_gltf(doc: gltf::Gltf) -> Model! {
+        let scene = doc.scene else 0
+        let mut pictures: List<Picture> = List::with_capacity(doc.textures.len)
+        for t in 0..doc.textures.len {
+            let texture = doc.textures.get(t) else continue
+            let mut image: image::Image? = none
+            let source = texture.source
+            if source {
+                let decoded = doc.image(source) else e => { image::Image::from_rgba8(1, 1, &[0xFFFFFFFF]) }
+                image = decoded
+            }
+            pictures.push(Picture { name: "texture {t}", image })
+        }
+
+        let mut rig: gltf::Rig? = none
+        let mut clips: List<anim::Clip> = List::empty()
+        if doc.skins.len > 0 {
+            let made = doc.rig(0)?
+            clips = doc.clips(&made)?
+            rig = made
+        }
+
+        let mut meshes: List<Mesh> = List::empty()
+        for instance in &doc.instances(scene)? {
+            let node = doc.nodes.get(instance.node) else continue
+            let skinned = rig && node.skin == 0
+            let world = instance.world
+            let inverse = world.inverse() else continue
+            let normal_matrix = inverse.transposed()
+            let flips = !skinned && world_flips(&world)
+            let shown = doc.meshes.get(instance.mesh) else continue
+            for primitive in &shown.primitives {
+                if !primitive.is_triangles() { continue }
+                let local = doc.positions(&primitive)?
+                let order = doc.indices(&primitive)?
+                let facing = doc.normals(&primitive)?
+                let mut positions: List<Vec3> = List::with_capacity(local.len)
+                let mut normals: List<Vec3> = List::with_capacity(facing.len)
+                if skinned {
+                    positions = local
+                    normals = facing
+                } else {
+                    for p in &local { positions.push((world * vec4(p, 1.0)).xyz) }
+                    for n in &facing { normals.push((normal_matrix * vec4(n, 0.0)).xyz.normalized) }
+                }
+                let mut indices: List<u32> = List::with_capacity(order.len)
+                for t in 0..order.len / 3 {
+                    let a = order.get(3 * t) else break
+                    let b = order.get(3 * t + 1) else break
+                    let c = order.get(3 * t + 2) else break
+                    indices.push(*a)
+                    indices.push(if flips { *c } else { *b })
+                    indices.push(if flips { *b } else { *c })
+                }
+                let mut joints: List<[u32; 4]> = List::empty()
+                let mut weights: List<Vec4> = List::empty()
+                if skinned {
+                    let held = doc.joints(&primitive)?
+                    weights = doc.weights(&primitive)?
+                    if held.len != positions.len || weights.len != positions.len { fail "a primitive of a skinned mesh has no JOINTS_0 and WEIGHTS_0" }
+                    if !rig { continue }
+                    // The numbers of the file's joints are the skin's; the skeleton's are in another order.
+                    for j in &held { joints.push(rig.remap(j)) }
+                }
+                meshes.push(Mesh {
+                    name: Share::share(&node.name),
+                    material: primitive.material,
+                    positions,
+                    normals,
+                    uvs: doc.uvs(&primitive, 0)?,
+                    uvs1: doc.uvs(&primitive, 1)?,
+                    colours: doc.colors(&primitive)?,
+                    indices,
+                    joints,
+                    weights,
+                })
+            }
+        }
+
+        let mut lamps: List<Lamp> = List::empty()
+        for placed in &doc.light_instances(scene)? {
+            let light = doc.lights.get(placed.light) else continue
+            let copy = gltf::Light { name: Share::share(&light.name), kind: light.kind, color: light.color, intensity: light.intensity, range: light.range, inner_cone: light.inner_cone, outer_cone: light.outer_cone }
+            lamps.push(Lamp { light: copy, world: placed.world })
+        }
+        let mut skeleton: anim::Skeleton? = none
+        if rig { skeleton = rig.skeleton }
+        let mut materials: List<Material> = List::with_capacity(doc.materials.len)
+        for m in doc.materials { materials.push(Material { pbr: m, mask: none, bumps: none }) }
+        Model { meshes, materials, pictures, lamps, skeleton, clips }
+    }
+
+    /// The OBJ file at `path`, a mesh for each of its parts, and the materials of its `mtllib`, found beside it, their pictures
+    /// read from the files they name, beside it too: each matte (not metal, as rough as can be) in its diffuse colour, with
+    /// its picture, its mask, its normal map or else its bumps. A part whose material isn't there is plain white.
+    pub fn from_obj(path: string) -> Model! {
+        let read = obj::Model::read(path) else fail "reading the model"
+        let beside = folder(&path)
+        let found = obj::read_materials(beside + read.library) else fail "reading the model's materials"
+        let mut pictures: List<Picture> = List::empty()
+        let mut materials: List<Material> = List::with_capacity(found.len)
+        for m in &found {
+            let mut pbr = gltf::Material::new()
+            pbr.name = Share::share(&m.name)
+            pbr.base_color_factor = vec4(m.diffuse.r, m.diffuse.g, m.diffuse.b, 1.0)
+            pbr.metallic_factor = 0.0
+            let colour = picture_of(&mut pictures, &beside, &m.diffuse_map)
+            if colour { pbr.base_color_texture = gltf::TextureRef { index: colour, tex_coord: 0, transform: none } }
+            let mut material = Material { pbr, mask: none, bumps: none }
+            let mask = picture_of(&mut pictures, &beside, &m.mask_map)
+            if mask { material.mask = gltf::TextureRef { index: mask, tex_coord: 0, transform: none } }
+            let normal = picture_of(&mut pictures, &beside, &m.normal_map)
+            if normal {
+                material.pbr.normal_texture = gltf::NormalTexture { index: normal, tex_coord: 0, scale: m.bump_scale, transform: none }
+            } else {
+                let heights = picture_of(&mut pictures, &beside, &m.bump_map)
+                if heights { material.bumps = gltf::NormalTexture { index: heights, tex_coord: 0, scale: m.bump_scale, transform: none } }
+            }
+            materials.push(material)
+        }
+        let mut meshes: List<Mesh> = List::with_capacity(read.parts.len)
+        for part in read.parts {
+            let mut made: usize? = none
+            for i in 0..materials.len {
+                let m = materials.get(i) else continue
+                if m.pbr.name == part.material { made = i }
+            }
+            // An OBJ's `v` goes up from the bottom.
+            let mut uvs: List<Vec2> = List::with_capacity(part.uvs.len)
+            for uv in &part.uvs { uvs.push(vec2(uv.x, 1.0 - uv.y)) }
+            meshes.push(Mesh { name: part.name, material: made, positions: part.positions, normals: part.normals, uvs, uvs1: List::empty(), colours: List::empty(), indices: part.indices, joints: List::empty(), weights: List::empty() })
+        }
+        Model { meshes, materials, pictures, lamps: List::empty(), skeleton: none, clips: List::empty() }
+    }
+
+    /// The XNALara model `read`, whose pictures are in the folder `beside` (with its last slash, or `""`): its bones as the
+    /// skeleton, and a mesh and a material for each of its meshes, matte, with its first texture as its colour, which every
+    /// XNALara render group has first. Its other pictures (light maps, normal maps, masks) aren't used yet, and it has no clips.
+    pub fn from_xps(read: xps::Xps, beside: &string) -> Model! {
+        let skeleton = read.skeleton()?
+        let mut pictures: List<Picture> = List::empty()
+        let mut materials: List<Material> = List::with_capacity(read.meshes.len)
+        let mut meshes: List<Mesh> = List::with_capacity(read.meshes.len)
+        for mesh in read.meshes {
+            let mut pbr = gltf::Material::new()
+            pbr.name = Share::share(&mesh.name)
+            pbr.metallic_factor = 0.0
+            let first = mesh.textures.get(0)
+            if first {
+                let colour = picture_of(&mut pictures, beside, &first.file)
+                if colour { pbr.base_color_texture = gltf::TextureRef { index: colour, tex_coord: first.uv_layer as usize, transform: none } }
+            }
+            materials.push(Material { pbr, mask: none, bumps: none })
+            let mut layers = mesh.uvs
+            let uvs = layers.remove(0) else List::empty()
+            let uvs1 = layers.remove(0) else List::empty()
+            meshes.push(Mesh {
+                name: mesh.name,
+                material: materials.len - 1,
+                positions: mesh.positions,
+                normals: mesh.normals,
+                uvs,
+                uvs1,
+                colours: mesh.colours,
+                indices: mesh.indices,
+                joints: mesh.joints,
+                weights: mesh.weights,
+            })
+        }
+        Model { meshes, materials, pictures, lamps: List::empty(), skeleton, clips: List::empty() }
+    }
+
+    /// How many triangles all its meshes have.
+    pub prop triangles: usize {
+        let mut count: usize = 0
+        for mesh in &.meshes { count += mesh.indices.len / 3 }
+        count
+    }
+}
+
+/// The place among `pictures` of the picture in the file `name`, in the folder `beside`: read and added the first time, and
+/// none for no name. One that can't be read is there without an image.
+fn picture_of(pictures: &mut List<Picture>, beside: &string, name: &string) -> usize? {
+    if name.len == 0 { return none }
+    for i in 0..pictures.len {
+        let p = pictures.get(i) else continue
+        if p.name == *name { return i }
+    }
+    let read: image::Image? = match image::Image::load(*beside + *name) {
+        fail _ => none,
+        loaded => loaded,
+    }
+    pictures.push(Picture { name: Share::share(name), image: read })
+    pictures.len - 1
+}
+
+/// Whether `world` turns shapes inside out, which turns their triangles over: a mirror.
+fn world_flips(world: &Mat4) -> bool {
+    let x = vec3(world.at(0, 0), world.at(0, 1), world.at(0, 2))
+    let y = vec3(world.at(1, 0), world.at(1, 1), world.at(1, 2))
+    let z = vec3(world.at(2, 0), world.at(2, 1), world.at(2, 2))
+    x.cross(y).dot(z) < 0.0
+}
+
+/// The folder `path` is in, with its last slash: `""` for one in the working folder.
+fn folder(path: &string) -> string {
+    let bytes = path.bytes
+    let mut cut: usize = 0
+    for i in 0..bytes.len { if bytes[i] == 47 || bytes[i] == 92 { cut = i + 1 } }
+    path.slice(0, cut) else string::from("")
+}
+
+/// Whether `text` ends in `end`.
+fn ends_with(text: &string, end: string) -> bool {
+    if end.len > text.len { return false }
+    let tail = text.slice(text.len - end.len, text.len) else return false
+    tail == end
+}

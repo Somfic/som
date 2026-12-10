@@ -638,7 +638,7 @@ impl Rasteriser {
                 if !character.shows(i) { continue }
                 let mesh = character.meshes.get(i) else continue
                 let skin = character.skins.get(i) else continue
-                self.skinned.draw_to(gpu, image, mesh, SkinnedDraw { draw: Draw::of(skin, view), instance, before_instance, joints: character.rig.skeleton.count as u32, palette: gpu::Buffer { id: character.palette.id, len: character.palette.len }, dual: if character.dual { 1 } else { 0 } })
+                self.skinned.draw_to(gpu, image, mesh, SkinnedDraw { draw: Draw::of(skin, view), instance, before_instance, joints: character.skeleton.count as u32, palette: gpu::Buffer { id: character.palette.id, len: character.palette.len }, dual: if character.dual { 1 } else { 0 } })
             }
         }
     }

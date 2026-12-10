@@ -39,7 +39,7 @@ pub fn ride(world: &mut ecs::World, poses: &List<Shown>) {
         let offset = mount.offset
         let turns = mount.turns
         let actor = world.get<Actor>(parent) else continue
-        let skeleton = &actor.character.rig.skeleton
+        let skeleton = &actor.character.skeleton
         let at = skeleton.index_of(&bone_name) else continue
         let places = posed.places(skeleton)
         let bone = *(places.get(at) else continue)

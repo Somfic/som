@@ -1,5 +1,6 @@
-// A character: a skinned glTF (a figure moved by a skeleton) with its clips, drawn by a vertex shader that moves each vertex by the matrices of the joints that hold
-// it, so the CPU works out a pose and a few kilobytes of matrices a frame, and the GPU does every vertex.
+// A character: a skinned mesh (a figure moved by a skeleton) with its clips, drawn by a vertex shader that moves each vertex by the matrices of the joints that hold
+// it, so the CPU works out a pose and a few kilobytes of matrices a frame, and the GPU does every vertex. `Character::of` makes one of any `model::Model` with a skeleton;
+// `Character::load` reads one from any file `model::Model::load` does.
 
 /// What the vertex shader takes of a corner of a skinned mesh: a `Corner`'s, and the four joints that hold it (a byte each, as the skeleton counts them) and how much
 /// each of them does (a byte each, 255 for all of it). Packed, 52 bytes.
@@ -24,7 +25,7 @@ pub @const PALETTE_POSES: usize = 2
 
 /// A skinned character, loaded: its meshes and what they're drawn with, its skeleton and clips, and its palette on the GPU, which `advance` writes.
 pub struct Character {
-    pub rig: gltf::Rig,
+    pub skeleton: anim::Skeleton,
     /// Whether the joints that hold a vertex are blended as dual quaternions, which keeps a twisted limb round (a forearm, a shoulder), and not by adding their matrices, which folds the skin in on a half turn.
     pub dual: bool,
     pub clips: List<anim::Clip>,
@@ -87,73 +88,54 @@ mod fn packed_weights(w: Vec4) -> u32 {
 }
 
 impl Character {
-    /// The first skinned model of the file at `path`: its mesh (every primitive of the nodes that name the first skin), the skeleton and clips of the skin, and the pictures of the
-    /// materials. Fails if there's no skin, a primitive has no joints and weights, or the skeleton is more than `MOST_JOINTS` joints.
+    /// The skinned model of the file at `path`, any `model::Model::load` reads: a glTF's first skin, or an XNALara model. Fails as `of` does.
     pub fn load(gpu: &mut wgpu::Gpu, path: string) -> Character! {
-        let doc = gltf::Gltf::load(path)?
-        if doc.skins.len == 0 { fail "{path} has no skin" }
-        let rig = doc.rig(0)?
-        if rig.skeleton.count > MOST_JOINTS { fail "{path}: the skeleton has {rig.skeleton.count} joints, and a corner names a joint in a byte" }
-        let clips = doc.clips(&rig)?
-        let looks = looks_of(gpu, &doc)
+        let read = model::Model::load(path)?
+        Character::of(gpu, read) else e => fail "{path}: {e}"
+    }
 
-        let mut meshes: List<wgpu::Mesh<SkinnedCorner>> = List::empty()
+    /// `read` moved by its skeleton, which its clips animate: each mesh the skeleton moves, drawn as its material looks. Fails if it has no skeleton, the
+    /// skeleton is more than `MOST_JOINTS` joints, or no mesh it moves has a triangle.
+    pub fn of(gpu: &mut wgpu::Gpu, read: model::Model) -> Character! {
         let mut skins: List<Skin> = List::empty()
+        for look in &looks_of(gpu, &read) { skins.push(look.skin) }
+        let skeleton = read.skeleton else fail "it has no skeleton"
+        if skeleton.count > MOST_JOINTS { fail "the skeleton has {skeleton.count} joints, and a corner names a joint in a byte" }
+        let plain = skins.len - 1
+        let mut made: List<wgpu::Mesh<SkinnedCorner>> = List::empty()
+        let mut drawn: List<Skin> = List::empty()
         let mut triangles = 0
         let mut extent_low = vec3(1000000.0, 1000000.0, 1000000.0)
         let mut extent_high = vec3(-1000000.0, -1000000.0, -1000000.0)
-        for node in &doc.nodes {
-            if node.skin != 0 { continue }
-            let at = node.mesh else continue
-            let mesh = doc.meshes.get(at) else continue
-            for primitive in &mesh.primitives {
-                if !primitive.is_triangles() { continue }
-                let positions = doc.positions(&primitive)?
-                for p in &positions {
-                    extent_low = vec3(extent_low.x.min(p.x), extent_low.y.min(p.y), extent_low.z.min(p.z))
-                    extent_high = vec3(extent_high.x.max(p.x), extent_high.y.max(p.y), extent_high.z.max(p.z))
-                }
-                let order = doc.indices(&primitive)?
-                let normals = doc.normals(&primitive)?
-                let uvs = doc.uvs(&primitive, 0)?
-                let uvs_two = doc.uvs(&primitive, 1)?
-                let colours = doc.colors(&primitive)?
-                let joints = doc.joints(&primitive)?
-                let weights = doc.weights(&primitive)?
-                if joints.len != positions.len || weights.len != positions.len { fail "{path}: a primitive of a skinned mesh has no JOINTS_0 and WEIGHTS_0" }
-                // The numbers of the file's joints are the skin's; the skeleton's are in another order.
-                let mut held: List<u32> = List::with_capacity(joints.len)
-                for j in &joints {
-                    let m = rig.remap(j)
-                    held.push(m[0] | (m[1] << 8) | (m[2] << 16) | (m[3] << 24))
-                }
-                let mut shares: List<u32> = List::with_capacity(weights.len)
-                for w in &weights { shares.push(packed_weights(w)) }
-                let mut flipped: List<Vec2> = List::with_capacity(uvs.len)
-                for uv in &uvs { flipped.push(vec2(uv.x, 1.0 - uv.y)) }
-                let mut flipped_two: List<Vec2> = List::with_capacity(uvs_two.len)
-                for uv in &uvs_two { flipped_two.push(vec2(uv.x, 1.0 - uv.y)) }
-                let mut tints: List<Vec3> = List::with_capacity(colours.len)
-                for c in &colours { tints.push(vec3(c.x, c.y, c.z)) }
-                let made = primitive.material else looks.len - 1
-                let piece = Piece { material: made, positions, normals, uvs: flipped, uvs1: flipped_two, colors: tints, indices: order }
-                let look = looks.get(made) else continue
-                let (corners, indices) = skinned_corners(&piece, &look.skin, &held, &shares)
-                triangles += indices.len / 3
-                if indices.len > 0 {
-                    meshes.push(gpu.mesh(corners.as_slice(), indices.as_slice()))
-                    skins.push(look.skin)
-                }
+        for mesh in read.meshes {
+            if !mesh.skinned { continue }
+            let skin = *(skins.get(mesh.material else plain) else continue)
+            for p in &mesh.positions {
+                extent_low = vec3(extent_low.x.min(p.x), extent_low.y.min(p.y), extent_low.z.min(p.z))
+                extent_high = vec3(extent_high.x.max(p.x), extent_high.y.max(p.y), extent_high.z.max(p.z))
+            }
+            let mut held: List<u32> = List::with_capacity(mesh.joints.len)
+            for j in &mesh.joints { held.push(j[0] | (j[1] << 8) | (j[2] << 16) | (j[3] << 24)) }
+            let mut shares: List<u32> = List::with_capacity(mesh.weights.len)
+            for w in &mesh.weights { shares.push(packed_weights(w)) }
+            let mut meshes: List<model::Mesh> = List::empty()
+            meshes.push(mesh)
+            let piece = pieces_of(meshes, plain).pop() else continue
+            let (corners, indices) = skinned_corners(&piece, &skin, &held, &shares)
+            triangles += indices.len / 3
+            if indices.len > 0 {
+                made.push(gpu.mesh(corners.as_slice(), indices.as_slice()))
+                drawn.push(skin)
             }
         }
-        if meshes.len == 0 { fail "{path}: no mesh of the first skin" }
+        if made.len == 0 { fail "no mesh its skeleton moves has a triangle" }
 
-        let pose = rig.skeleton.bind_pose()
-        let first = pose.palette(&rig.skeleton)
+        let pose = skeleton.bind_pose()
+        let first = pose.palette(&skeleton)
         let mut both: List<Mat4> = List::with_capacity(first.len * PALETTE_POSES)
         for _ in 0..PALETTE_POSES { for m in &first { both.push(m) } }
         let palette = gpu.upload(both.as_slice())
-        Character { rig, dual: true, clips, hidden: all_shown(meshes.len), own: meshes.len, meshes, skins, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high, last_place: Transform::identity(), before_place: Transform::identity(), advanced: 0 }
+        Character { skeleton, dual: true, clips: read.clips, hidden: all_shown(made.len), own: made.len, meshes: made, skins: drawn, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high, last_place: Transform::identity(), before_place: Transform::identity(), advanced: 0 }
     }
 
     /// Puts on one more mesh held by the skeleton, drawn matte in `tint`: a garment. Its vertices are at `positions` in the space of the character's own mesh, face `normals`, are held by `joints` (counted as the
@@ -240,7 +222,7 @@ impl Character {
 
     /// The palette of `pose`, this frame's and the one before's, written to the GPU.
     fn write_palette(&mut self, gpu: &mut wgpu::Gpu) {
-        let now = self.pose.palette(&self.rig.skeleton)
+        let now = self.pose.palette(&self.skeleton)
         let mut both: List<Mat4> = List::with_capacity(now.len * PALETTE_POSES)
         for m in &now { both.push(m) }
         for m in &self.before { both.push(m) }
@@ -256,7 +238,7 @@ impl Character {
 
     /// A box in the world with all of the character in it, in whatever pose it's in: the mesh's box as it was made, through the skeleton's origin and its place, made as much bigger again in each
     /// direction as it is across, which a pose swings its limbs out by and a bind pose doesn't say. What the sun's shadows are fitted to, with the model's.
-    pub fn world_bounds(&self) -> (Vec3, Vec3) = bounds_through(self.extent_low, self.extent_high, self.rig.skeleton.origin, self.place);
+    pub fn world_bounds(&self) -> (Vec3, Vec3) = bounds_through(self.extent_low, self.extent_high, self.skeleton.origin, self.place);
 }
 
 /// The corners of a skinned `piece`, and the triangles of them: a corner shared between the triangles that meet at a vertex, if the file gives each vertex a normal, and

@@ -97,7 +97,7 @@ fn main() {
             continue
         }
         let made = scene::Character::load(&mut gpu, path) else e => { println("couldn't load {name}: {e}"); continue }
-        println("{name}: {made.triangles} triangles, {made.rig.skeleton.count} joints, {made.clips.len} clips")
+        println("{name}: {made.triangles} triangles, {made.skeleton.count} joints, {made.clips.len} clips")
         let person = world.spawn()
         world.add(person, ecs::Name::of(name))
         world.add(person, Transform::new(at, Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), FACING)))
@@ -105,7 +105,7 @@ fn main() {
             // Made from the skeleton, standing where it is put, and let go.
             let mut made_ragdoll = Ragdoll::new()
             made_ragdoll.kilos = kilos
-            if !sim.add_doll(person, &made.rig.skeleton, Transform::at(at), &bone_points_of(path), &made_ragdoll.build(), &human::Joints::base_mesh()) { println("couldn't make a ragdoll of {name}") }
+            if !sim.add_doll(person, &made.skeleton, Transform::at(at), &bone_points_of(path), &made_ragdoll.build(), &human::Joints::base_mesh()) { println("couldn't make a ragdoll of {name}") }
             // Its own first animation is a source of the pose its joints are pulled to, which the component blends in (none of it to start with).
             let clip = made.clips.get(0)
             if clip { sim.add_animation(person, clip.copy(), 0.9) }
