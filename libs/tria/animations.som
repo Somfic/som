@@ -21,6 +21,9 @@ pub struct Animations {
     again: bool,
     /// What became of the last pick, to say.
     status: string,
+    /// How much of it is played on the figure, as lines to show: what each is, and what is counted.
+    report_names: List<string>,
+    report_values: List<string>,
 }
 
 impl Animations {
@@ -40,6 +43,8 @@ impl Animations {
             given: 0,
             again: false,
             status: string::from("pick an animation"),
+            report_names: List::empty(),
+            report_values: List::empty(),
         }
         made.narrow()
         made
@@ -75,6 +80,22 @@ impl Animations {
         }
     }
 
+    /// Writes what `coverage` says of the animation just given as the lines the Properties panel shows.
+    fn report(&mut self, coverage: &anim::Coverage) {
+        self.report_names.clear()
+        self.report_values.clear()
+        self.report_names.push(string::from("bones played"))
+        self.report_values.push("{coverage.driven} of {coverage.bones} animated bones")
+        self.report_names.push(string::from("joints moved"))
+        self.report_values.push("{coverage.moved} of {coverage.joints} joints; the rest turn with what they hang from")
+        for k in 0..coverage.kinds.len {
+            let kind = coverage.kinds.get(k) else continue
+            let count = coverage.counts.get(k) else continue
+            self.report_names.push("not played: {kind}")
+            self.report_values.push("{count} bones")
+        }
+    }
+
     /// The picked animation on `skeleton`, if it is another than the one last given (or it was asked to be played again): the clip of it, or none, with what went wrong said in the panel. The first time, the animation
     /// that is picked is taken as the one that plays, and nothing is given until another is picked or it is played.
     pub fn next(&mut self, skeleton: &anim::Skeleton) -> anim::Clip? {
@@ -102,6 +123,7 @@ impl Animations {
             return none
         }
         self.status = "playing {found.name}"
+        self.report(&map.coverage(&found, skeleton))
         clip
     }
 }
@@ -118,6 +140,12 @@ impl ecs::Inspect for Animations {
         v.choice("animation", &self.labels, &mut self.chosen, &pick)
         if v.action("play", "play again") { self.again = true }
         v.label("now", Share::share(&self.status), &plain)
+        let shown = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("how much of the picked animation is played on this figure"), none).named(none, ecs::Group::of("Retargeting"))
+        for i in 0..self.report_names.len {
+            let name = self.report_names.get(i) else continue
+            let value = self.report_values.get(i) else continue
+            v.label(Share::share(name), Share::share(value), &shown)
+        }
         v.label("listed", "{self.shown.len} of {self.library.listings.len}", &plain)
     }
 }
