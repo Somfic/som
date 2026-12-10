@@ -1,0 +1,349 @@
+//! XNALara and XPS models, as the binary `.xps` and `.mesh` files have them: the bones, each a
+//! point with a parent, and the meshes, each with its textures, its vertices (a point, a normal,
+//! a colour, a texture coordinate for each of its UV layers, and up to four bones that move it)
+//! and its triangles. A `.xps` starts with a header saying its version; a `.mesh` is the same
+//! without one, as the oldest files are. The text `.mesh.ascii` isn't read.
+//!
+//! ```
+//! use model::xps
+//! let model = xps::Xps::load("model.xps")?
+//! let skeleton = model.skeleton()?          // anim::Skeleton, by the bones' names
+//! for mesh in &model.meshes {
+//!     println("{mesh.name}: {mesh.positions.len} vertices, {mesh.indices.len / 3} triangles")
+//! }
+//! ```
+//!
+//! What the numbers are: points are where the bones and vertices are in the model as it is
+//! built, +Y up, in the file's units (XNALara's are about a decimetre). A bone has no turn of
+//! its own, only a place; a vertex's texture coordinates are as the file has them, `v` down
+//! from the top, as glTF's are. Version 3 files give a vertex as many bones as it likes: the four
+//! weighing most are kept, their weights made to add up to 1. The header's settings (the
+//! default pose, flags) are read past.
+//!
+//! Every read is checked against the end of the file: a file cut short or with a count it can't
+//! have fails, naming the byte, and nothing is read outside it.
+
+use som::io
+
+/// What the header of a `.xps` starts with.
+@const MAGIC: u32 = 323232
+
+/// A point of the skeleton: where it is in the model as built, and the bone it hangs from.
+pub struct Bone {
+    pub name: string,
+    /// Its parent's place among the bones, -1 for one that hangs from nothing.
+    pub parent: i32,
+    pub position: Vec3,
+}
+
+/// A picture a mesh is drawn with: its file, as named (only the name: a folder in front is
+/// taken off), and the UV layer it is laid by. Which slot it fills (colour, light map, normal
+/// map, …) is said by the mesh's name and the texture's place, as XNALara's render groups have it.
+pub struct Texture {
+    pub file: string,
+    pub uv_layer: u32,
+}
+
+/// A mesh: its own vertices, and three of them for each triangle.
+pub struct Mesh {
+    /// Its name, which in XNALara starts with its render group (`"1_hair"`) and says how it
+    /// is drawn.
+    pub name: string,
+    pub textures: List<Texture>,
+    pub positions: List<Vec3>,
+    pub normals: List<Vec3>,
+    /// Each vertex's colour, from 0 to 1.
+    pub colours: List<Vec4>,
+    /// Each UV layer's texture coordinates, one for each vertex.
+    pub uvs: List<List<Vec2>>,
+    /// Each vertex's four bones, by their place among the model's bones, and how much each
+    /// moves it. Empty if the model has no bones.
+    pub joints: List<[u32; 4]>,
+    pub weights: List<Vec4>,
+    pub indices: List<u32>,
+}
+
+/// A model: its bones and its meshes.
+pub struct Xps {
+    /// The version the header says, `(0, 0)` for a `.mesh` without one.
+    pub version: (u32, u32),
+    pub bones: List<Bone>,
+    pub meshes: List<Mesh>,
+}
+
+impl Xps {
+    /// The model in the file at `path`.
+    pub fn load(path: string) -> Xps! {
+        let text = io::File::read(path)?
+        Xps::parse(text.bytes)
+    }
+
+    /// The model in a file's `bytes`: a `.xps`, told by its header, or a `.mesh` without one.
+    /// Bytes after the last mesh are an error, for they mean it was read wrongly.
+    pub fn parse(bytes: &[u8]) -> Xps! {
+        let mut at: usize = 0
+        let mut version = (0, 0)
+        let headed = (u32_at(bytes, 0) else 0) == MAGIC
+        if headed {
+            at = 4
+            let major = u16_at(bytes, &mut at)?
+            let minor = u16_at(bytes, &mut at)?
+            version = (major, minor)
+            // The program that wrote it, then how long the settings are, in fours of bytes, the
+            // machine, the user and the file, and the settings.
+            text_at(bytes, &mut at)?
+            let settings = u32_from(bytes, &mut at)?
+            text_at(bytes, &mut at)?
+            text_at(bytes, &mut at)?
+            text_at(bytes, &mut at)?
+            skip(bytes, &mut at, settings as usize * 4, "the header's settings")?
+        }
+        let (major, minor) = version
+        // Up to 2.12 a vertex has a tangent for each UV layer, as a `.mesh` does; from 3 it has
+        // as many bones as it says.
+        let tangents = !headed || (major <= 2 && minor <= 12)
+        let variable = headed && major >= 3
+
+        let bone_count = count_at(bytes, &mut at, 6, "bones")?
+        let mut bones: List<Bone> = List::with_capacity(bone_count)
+        for _ in 0..bone_count {
+            let name = text_at(bytes, &mut at)?
+            let parent = i16_at(bytes, &mut at)?
+            let position = vec3_at(bytes, &mut at)?
+            bones.push(Bone { name, parent, position })
+        }
+        for i in 0..bones.len {
+            let bone = bones.get(i) else continue
+            if bone.parent >= bones.len as i32 { fail "bone {i}, `{bone.name}`, hangs from bone {bone.parent}, which isn't there (the file has {bones.len})" }
+        }
+
+        let mesh_count = count_at(bytes, &mut at, 12, "meshes")?
+        let mut meshes: List<Mesh> = List::with_capacity(mesh_count)
+        for _ in 0..mesh_count {
+            meshes.push(mesh_at(bytes, &mut at, bones.len, tangents, variable)?)
+        }
+        if at < bytes.len { fail "{bytes.len - at} bytes are left after the last mesh, at byte {at}" }
+        Xps { version, bones, meshes }
+    }
+
+    /// The bones as a skeleton, each joint called by its bone's name and placed where it is in
+    /// the model as built, without a turn. The joints are in the order the file has the bones,
+    /// which has each parent before its children, as XNALara writes them: a file that doesn't
+    /// fails.
+    pub fn skeleton(&self) -> anim::Skeleton! {
+        let mut names: List<string> = List::with_capacity(self.bones.len)
+        let mut parents: List<i32> = List::with_capacity(self.bones.len)
+        let mut bind: List<Transform> = List::with_capacity(self.bones.len)
+        let mut inverse_bind: List<Mat4> = List::with_capacity(self.bones.len)
+        for i in 0..self.bones.len {
+            let bone = self.bones.get(i) else continue
+            if bone.parent >= i as i32 { fail "bone {i}, `{bone.name}`, comes before its parent, bone {bone.parent}" }
+            let mut from = vec3(0.0, 0.0, 0.0)
+            if bone.parent >= 0 {
+                let parent = self.bones.get(bone.parent as usize) else continue
+                from = parent.position
+            }
+            names.push(bone.name.slice(0, bone.name.len) else string::from(""))
+            parents.push(if bone.parent < 0 { -1 } else { bone.parent })
+            bind.push(Transform::at(bone.position - from))
+            inverse_bind.push(Mat4::translation(vec3(0.0, 0.0, 0.0) - bone.position))
+        }
+        let skeleton = anim::Skeleton { names, parents, bind, inverse_bind, origin: Transform::identity() }
+        if !skeleton.is_valid() { fail "the bones don't make a skeleton" }
+        skeleton
+    }
+
+    /// How many triangles all its meshes have.
+    pub prop triangles: usize {
+        let mut count: usize = 0
+        for mesh in &.meshes { count += mesh.indices.len / 3 }
+        count
+    }
+}
+
+/// The mesh at `at`, of a model with `bones` bones: with a tangent for each UV layer of each
+/// vertex if `tangents`, and as many bones for each as it says if `variable`, else four.
+fn mesh_at(bytes: &[u8], at: &mut usize, bones: usize, tangents: bool, variable: bool) -> Mesh! {
+    let name = text_at(bytes, at)?
+    let layers = count_at(bytes, at, 0, "UV layers of mesh `{name}`")?
+    if layers > 8 { fail "mesh `{name}` says it has {layers} UV layers, at byte {*at - 4}" }
+    let texture_count = count_at(bytes, at, 5, "textures of mesh `{name}`")?
+    let mut textures: List<Texture> = List::with_capacity(texture_count)
+    for _ in 0..texture_count {
+        let file = base_name(&text_at(bytes, at)?)
+        let uv_layer = u32_from(bytes, at)?
+        textures.push(Texture { file, uv_layer })
+    }
+    // The fewest bytes a vertex can be: a point, a normal, a colour and its UV layers.
+    let least = 28 + layers * (if tangents { 24 } else { 8 })
+    let count = count_at(bytes, at, least, "vertices of mesh `{name}`")?
+    let mut mesh = Mesh {
+        name,
+        textures,
+        positions: List::with_capacity(count),
+        normals: List::with_capacity(count),
+        colours: List::with_capacity(count),
+        uvs: List::with_capacity(layers),
+        joints: List::empty(),
+        weights: List::empty(),
+        indices: List::empty(),
+    }
+    for _ in 0..layers { mesh.uvs.push(List::with_capacity(count)) }
+    for _ in 0..count {
+        mesh.positions.push(vec3_at(bytes, at)?)
+        mesh.normals.push(vec3_at(bytes, at)?)
+        let r = byte_at(bytes, at)?
+        let g = byte_at(bytes, at)?
+        let b = byte_at(bytes, at)?
+        let a = byte_at(bytes, at)?
+        mesh.colours.push(vec4(r as f32, g as f32, b as f32, a as f32) * (1.0 / 255.0))
+        for layer in 0..layers {
+            let u = f32_at(bytes, at)?
+            let v = f32_at(bytes, at)?
+            let list = mesh.uvs.get_mut(layer) else continue
+            list.push(vec2(u, v))
+        }
+        if tangents { skip(bytes, at, layers * 16, "tangents")? }
+        if bones > 0 {
+            let (joints, weights) = influence_at(bytes, at, bones, variable)?
+            mesh.joints.push(joints)
+            mesh.weights.push(weights)
+        }
+    }
+    let triangles = count_at(bytes, at, 12, "triangles of mesh `{mesh.name}`")?
+    mesh.indices = List::with_capacity(triangles * 3)
+    for _ in 0..triangles * 3 {
+        let index = u32_from(bytes, at)?
+        if index as usize >= count { fail "mesh `{mesh.name}`: a triangle has vertex {index}, and the mesh has {count}, at byte {*at - 4}" }
+        mesh.indices.push(index)
+    }
+    mesh
+}
+
+/// The bones that move a vertex, at `at`, of a model with `bones` bones: four, or as many as
+/// the file says if `variable`, of which the four weighing most are kept and made to add up to
+/// 1 (a vertex nothing moves is the first bone's). A bone that isn't there fails.
+fn influence_at(bytes: &[u8], at: &mut usize, bones: usize, variable: bool) -> ([u32; 4], Vec4)! {
+    let mut n: usize = 4
+    if variable {
+        let said = i16_at(bytes, at)?
+        if said < 0 { fail "a vertex says it has {said} bones, at byte {*at - 2}" }
+        n = said as usize
+    }
+    let mut which: List<u32> = List::with_capacity(n)
+    for _ in 0..n {
+        let bone = i16_at(bytes, at)?
+        if bone < 0 || bone as usize >= bones { fail "a vertex is moved by bone {bone}, and the model has {bones}, at byte {*at - 2}" }
+        which.push(bone as u32)
+    }
+    let mut how: List<f32> = List::with_capacity(n)
+    for _ in 0..n { how.push(f32_at(bytes, at)?) }
+    // The four that weigh most, each taken out as it is chosen.
+    let mut joints: [u32; 4] = [0, 0, 0, 0]
+    let mut weights: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    for k in 0..4 {
+        let mut best: usize = n
+        let mut most: f32 = 0.0
+        for i in 0..n {
+            let w = how.get(i) else continue
+            if *w > most { most = *w; best = i }
+        }
+        if best == n { break }
+        let bone = which.get(best) else break
+        joints[k] = *bone
+        weights[k] = most
+        let taken = how.get_mut(best) else break
+        *taken = 0.0
+    }
+    let total = weights[0] + weights[1] + weights[2] + weights[3]
+    if total <= 0.0 { return ([0, 0, 0, 0], vec4(1.0, 0.0, 0.0, 0.0)) }
+    (joints, vec4(weights[0], weights[1], weights[2], weights[3]) * (1.0 / total))
+}
+
+/// `path` without the folders in front of its name, `/` or `\`.
+fn base_name(path: &string) -> string {
+    let bytes = path.bytes
+    let mut start: usize = 0
+    for i in 0..bytes.len {
+        if bytes[i] == 47 || bytes[i] == 92 { start = i + 1 }
+    }
+    path.slice(start, bytes.len) else string::from("")
+}
+
+/// The four bytes at `at`, as a little-endian number, if they are there.
+fn u32_at(bytes: &[u8], at: usize) -> u32? {
+    let a = bytes.get(at) else return none
+    let b = bytes.get(at + 1) else return none
+    let c = bytes.get(at + 2) else return none
+    let d = bytes.get(at + 3) else return none
+    (a as u32) | ((b as u32) << 8) | ((c as u32) << 16) | ((d as u32) << 24)
+}
+
+/// The byte at `at`, and `at` moved past it.
+fn byte_at(bytes: &[u8], at: &mut usize) -> u8! {
+    let b = bytes.get(*at) else fail "the file is cut short at byte {*at}"
+    *at += 1
+    b
+}
+
+/// The little-endian `u32` at `at`, and `at` moved past it.
+fn u32_from(bytes: &[u8], at: &mut usize) -> u32! {
+    let v = u32_at(bytes, *at) else fail "the file is cut short at byte {*at}, inside a number"
+    *at += 4
+    v
+}
+
+/// The little-endian `u16` at `at`, and `at` moved past it.
+fn u16_at(bytes: &[u8], at: &mut usize) -> u32! {
+    let a = byte_at(bytes, at)?
+    let b = byte_at(bytes, at)?
+    (a as u32) | ((b as u32) << 8)
+}
+
+/// The little-endian `i16` at `at`, and `at` moved past it.
+fn i16_at(bytes: &[u8], at: &mut usize) -> i32! {
+    let v = u16_at(bytes, at)? as i32
+    if v >= 32768 { v - 65536 } else { v }
+}
+
+/// The little-endian `f32` at `at`, and `at` moved past it.
+fn f32_at(bytes: &[u8], at: &mut usize) -> f32! {
+    let mut bits = u32_from(bytes, at)?
+    (&mut bits as *f32).take(0)
+}
+
+fn vec3_at(bytes: &[u8], at: &mut usize) -> Vec3! {
+    let x = f32_at(bytes, at)?
+    let y = f32_at(bytes, at)?
+    let z = f32_at(bytes, at)?
+    vec3(x, y, z)
+}
+
+/// A count at `at` of things each at least `least` bytes long, and `at` moved past it: more
+/// than the rest of the file could hold fails, naming `what`.
+fn count_at(bytes: &[u8], at: &mut usize, least: usize, what: string) -> usize! {
+    let count = u32_from(bytes, at)? as usize
+    if least > 0 && count > (bytes.len - *at) / least { fail "the file says it has {count} {what}, at byte {*at - 4}, more than the {bytes.len - *at} bytes left can hold" }
+    count
+}
+
+/// Moves `at` past `n` bytes of `what`, if they are there.
+fn skip(bytes: &[u8], at: &mut usize, n: usize, what: string) -> ! {
+    if n > bytes.len - *at { fail "the file is cut short inside {what}, at byte {*at}: {n} bytes are needed and {bytes.len - *at} are left" }
+    *at += n
+}
+
+/// The text at `at`, its length before it in one byte, or two when the first is 128 or more
+/// (seven bits from each, the first byte's low), and `at` moved past it.
+fn text_at(bytes: &[u8], at: &mut usize) -> string! {
+    let first = byte_at(bytes, at)? as usize
+    let mut length = first
+    if first >= 128 {
+        let second = byte_at(bytes, at)? as usize
+        length = (first - 128) + second * 128
+    }
+    let end = *at + length
+    let text = bytes.slice(*at..end) else fail "the file is cut short at byte {*at}, inside a text {length} bytes long"
+    *at = end
+    string::from_bytes(text)
+}
