@@ -24,10 +24,11 @@ pub struct Animations {
 }
 
 impl Animations {
-    /// The animations of the package at `clips`, with the rigs of the package at `rigs`, which the clips need to name their bones and to be played on another skeleton (`Library::learn_rigs`).
-    pub fn open(clips: string, rigs: string) -> Animations! {
-        let mut library = anim::Library::open(clips)?
-        library.learn_rigs(rigs)?
+    /// The animations of the files in the folder at `folder` (or the one file), with the rigs in them, which the clips need to name their bones and to be played on another skeleton (`Library::open`). Fails if no
+    /// file has a body at rest: the animations of The Sims are of one the mod that plays them has, which is in a file of its own.
+    pub fn open(folder: string) -> Animations! {
+        let library = anim::Library::open(Share::share(&folder))?
+        if !library.has_body { fail "{folder}: no file in it has the rig the animations are of: put the mod's own package (the WickedWhims one) in it" }
         let mut made = Animations {
             library,
             search: string::from(""),

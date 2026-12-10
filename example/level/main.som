@@ -42,11 +42,10 @@ fn beside(name: string) -> string? {
     none
 }
 
-/// The animations of The Sims in `sims/`, if both packages are there: the animations (`animations.package`) and a package with the rigs they are of (`wickedwhims.package`).
+/// The animations of The Sims in the `sims/` folder, if there is one: every `.package` in it, whatever it is called (the animations, and the mod's own package with the rigs they are of).
 fn sims_animations() -> Animations? {
-    let clips = beside("sims/animations.package") else return none
-    let rigs = beside("sims/wickedwhims.package") else return none
-    let opened = Animations::open(clips, rigs) else e => {
+    let folder = beside("sims") else return none
+    let opened = Animations::open(folder) else e => {
         println("couldn't read the animations of The Sims: {e}")
         return none
     }
