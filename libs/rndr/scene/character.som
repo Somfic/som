@@ -213,6 +213,17 @@ impl Character {
         for i in 0..self.own { self.hide(i, hidden) }
     }
 
+    /// Made as tall and as long in each part as the skeleton `to` is, which is its own with the bones stretched (`human::stretched`): the bones' places and scales are `to`'s, and its clips are made to match (`Clip::stretched`).
+    /// The skin is the file's still, and the palette of the stretched bones is what stretches it.
+    pub fn stretch(&mut self, to: &anim::Skeleton) {
+        let mut clips: List<anim::Clip> = List::with_capacity(self.clips.len)
+        for c in &self.clips { clips.push(c.stretched(&self.skeleton, to)) }
+        self.clips = clips
+        let mut bind: List<Transform> = List::with_capacity(to.bind.len)
+        for b in &to.bind { bind.push(b) }
+        self.skeleton.bind = bind
+    }
+
     /// The clip called `name` is the one that plays, from its start; false if there's none.
     pub fn play(&mut self, name: &string) -> bool {
         for i in 0..self.clips.len {

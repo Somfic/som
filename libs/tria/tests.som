@@ -1120,3 +1120,34 @@ fn which_meshes_are_hidden_is_kept_as_a_digit_for_each() {
     let last = more.get(5) else @fail("no sixth")
     assert(!*last, "a mesh the file has no digit for is drawn")
 }
+
+fn doll_height(sim: &Simulation) -> f32 {
+    let d = sim.dolls.get(0) else @fail("no doll")
+    let stature = human::Stature::of_points(&d.points) else @fail("no points")
+    stature.height
+}
+
+@test
+fn a_person_given_a_height_is_that_tall_from_the_model_as_it_was_made_whatever_came_before() {
+    let skeleton = rigged_figure() else return
+    let mut sim = Simulation::new()
+    let who = ecs::Entity { index: 0, generation: 0 }
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll")
+    let modelled = sim.modelled_height(who) else @fail("no height")
+    assert(modelled > 0.5 && modelled < 3.0, "the model is a person's size: {modelled}")
+    assert((doll_height(&sim) - modelled).abs() < 0.001, "it starts as modelled")
+    // Told its own height with none of the table's proportions, it is as it was.
+    assert(sim.resize(who, modelled, 0.0) == none, "nothing to do")
+    let tall = sim.resize(who, modelled * 1.25, 0.0) else @fail("not made taller")
+    assert(tall.count == skeleton.count, "the same joints")
+    assert((doll_height(&sim) - modelled * 1.25).abs() < modelled * 0.03, "taller: {doll_height(&sim)} of {modelled}")
+    // A person's proportions at a height are as tall as that too, and made from the model, not from the taller.
+    let shaped = sim.resize(who, modelled, 1.0) else @fail("not shaped")
+    assert(shaped.count == skeleton.count, "the same joints")
+    assert((doll_height(&sim) - modelled).abs() < modelled * 0.05, "as tall as modelled again: {doll_height(&sim)} of {modelled}")
+    let back = sim.resize(who, modelled, 0.0) else @fail("not made as it was")
+    assert(back.count == skeleton.count, "the same joints")
+    assert((doll_height(&sim) - modelled).abs() < 0.001, "as it was made: {doll_height(&sim)} of {modelled}")
+    // Its ragdoll was made again each time, and stands.
+    assert(sim.poses().len == 1, "its pose")
+}

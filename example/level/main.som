@@ -298,8 +298,12 @@ fn main() {
             let mut hang = false
             let mut animation: f32 = 0.0
             let mut dual = true
+            let mut height: f32 = 0.0
+            let mut proportions: f32 = 0.0
             {
                 let r = world.get<Ragdoll>(e) else continue
+                height = r.height
+                proportions = r.proportions
                 tension = r.tension
                 tolerance = r.tolerance
                 build = r.build()
@@ -313,12 +317,27 @@ fn main() {
                 let actor = world.get_mut<Actor>(e) else continue
                 actor.character.dual = dual
             }
-            let simulation = world.get_mut<Simulation>(physics) else return
-            simulation.settle(e, tension, tolerance, &build)
-            simulation.set_layer_weight(e, string::from("fall"), if reflexes { 1.0 } else { 0.0 })
-            simulation.set_layer_weight(e, string::from("balance"), if balance { 1.0 } else { 0.0 })
-            simulation.hang(e, hang)
-            simulation.set_layer_weight(e, string::from("animation"), animation)
+            let mut stretched: anim::Skeleton? = none
+            {
+                let simulation = world.get_mut<Simulation>(physics) else return
+                simulation.settle(e, tension, tolerance, &build)
+                simulation.set_layer_weight(e, string::from("fall"), if reflexes { 1.0 } else { 0.0 })
+                simulation.set_layer_weight(e, string::from("balance"), if balance { 1.0 } else { 0.0 })
+                simulation.hang(e, hang)
+                simulation.set_layer_weight(e, string::from("animation"), animation)
+                // A height or proportions given: the person made that tall, and the skin with it.
+                stretched = simulation.resize(e, height, proportions)
+            }
+            if stretched {
+                let actor = world.get_mut<Actor>(e) else continue
+                actor.character.stretch(&stretched)
+            }
+            // What it wears was cut for the size it was: asking for the garment counts as changing it, and its cloth is made again, on the body as it is.
+            if stretched {
+                for g in world.children(e) {
+                    if world.has<Garment>(g) { let refit = world.get_mut<Garment>(g) }
+                }
+            }
         }
         // A figure's parts shown or hidden in Properties (a coat taken off) make its ragdoll again, fitted to the ones that are shown.
         for e in world.with<Actor>() {
@@ -336,7 +355,14 @@ fn main() {
                 let simulation = world.get<Simulation>(physics) else return
                 known = simulation.report(e)
             }
+            let mut modelled: f32? = none
+            {
+                let simulation = world.get<Simulation>(physics) else return
+                modelled = simulation.modelled_height(e)
+            }
             let r = world.get_mut<Ragdoll>(e) else continue
+            // The height it has until one is given is how tall the model is.
+            if r.height <= 0.0 && modelled { r.height = modelled }
             if known {
                 r.bones = known.bones
                 r.held = Share::share(&known.held)
