@@ -464,11 +464,12 @@ pub fn bone_points_of(path: string) -> List<List<Vec3>> {
     held
 }
 
-/// How much of a vertex's weight the joints a shirt covers must hold for it to be the shirt's, and how far the shirt stands off the skin, in metres.
+/// How much of a vertex's weight the joints a shirt covers must hold for it to be the shirt's, and how far the shirt stands off the skin, in metres: not at all. A skin made in high detail is creased finer than a centimetre (the
+/// navel, the armpits, the folds of the shorts), and pushed out along its normals, a fifth of its triangles turned over: the cloth keeps itself off the skin (`cloth::Worn`'s backstop) instead.
 @const SHIRT_LEAST: f32 = 0.6
-@const SHIRT_OFFSET: f32 = 0.01
+@const SHIRT_OFFSET: f32 = 0.0
 
-/// A shirt for the skinned model in the file `path`, whose rig calls its joints what `joints` says: its skin over the trunk and the upper arms (`human::shirt`), a centimetre out. None if the file can't be read.
+/// A shirt for the skinned model in the file `path`, whose rig calls its joints what `joints` says: its skin over the trunk and the upper arms (`human::shirt`), as the skin is. None if the file can't be read.
 pub fn shirt_of(path: string, joints: &human::Joints) -> cloth::Garment? {
     let doc = model::gltf::Gltf::load(path) else return none
     let rig = doc.rig(0) else return none

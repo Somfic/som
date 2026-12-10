@@ -17,7 +17,7 @@ pub struct Worn {
     pub cloth: Cloth,
     /// Whether the skin it is tied to is carried by its joints blended as dual quaternions (`anim::skin_matrix`), as the character is drawn: what it is tied to is where the skin is drawn.
     pub dual: bool,
-    /// How far in from where the skin carries it each vertex may go, in metres, along the skin's facing there: what keeps it out of the body, whatever shoves it. None for no such floor.
+    /// How far in from where the skin carries it each vertex may go, in metres, along the skin's facing there: what keeps it out of the body, whatever shoves it. Less than nothing keeps it that far off the skin. None for no such floor.
     pub backstop: f32?,
     /// For each vertex of the cloth, the garment's vertex it is: what carries it (its joints and weights), and where it rests on the body.
     pub kept: List<usize>,
@@ -26,13 +26,19 @@ pub struct Worn {
     limit: List<f32>,
     indices: List<u32>,
     hung: List<Hang>,
+    /// Which way the cloth faces at each of its vertices at rest, in the garment's mesh space: its own triangles round it, summed, and not the skin's normal there, which across a crease the cloth spans can lean far off
+    /// it. What it is put off the skin along, and its backstop faces: pushed along the skin's instead, a cloth's triangles that span a crease turned over.
+    rest_facing: List<Vec3>,
+    /// That facing where the body last was (`tie`): which way round the cloth's triangles are taken to face, whichever way they are wound.
+    facing_now: List<Vec3>,
 }
 
 /// How stiffly a worn cloth's vertex is pulled back past its slack, in newtons a metre: as stiff as the cloth itself, which a block descent needs (`Anchor`).
 @const TIED: f32 = 2000.0
 
-/// How far in from where the skin carries it a worn cloth's vertex may go, in metres, along the skin's facing (its anchor's backstop): a shirt cut a centimetre off the skin comes to 2 millimetres of it and no nearer.
-@const BACKSTOP: f32 = 0.008
+/// How far in from where the skin carries its garment vertex a worn cloth's vertex may go, in metres, along the skin's facing (its anchor's backstop): less than nothing, so a garment cut from the skin itself stays 5 millimetres
+/// off it, and is placed there.
+@const BACKSTOP: f32 = -0.005
 
 impl Worn {
     /// `garment`, whose vertices are where `palette` carries them (a matrix for each joint, `Pose::palette`), simulated as the coarse cloth of its vertices `kept` and their triangles `indices` (numbering the kept, three each:
@@ -51,9 +57,11 @@ impl Worn {
             limit.push(most)
         }
         let cloth = Cloth::new(positions, &indices, material)
-        let mut worn = Worn { cloth, dual: true, backstop: BACKSTOP, kept, slack, limit, indices, hung: List::empty() }
+        let rest_facing = facing_at_rest(garment, &kept, &indices)
+        let mut worn = Worn { cloth, dual: true, backstop: BACKSTOP, kept, slack, limit, indices, hung: List::empty(), rest_facing, facing_now: List::empty() }
+        let facing = worn.facing(garment, palette)
+        worn.tie(&carried, &facing)
         worn.hung = worn.hang(&carried)
-        worn.tie(&carried, &carried_normals(garment, palette, true))
         worn
     }
 
@@ -84,14 +92,28 @@ impl Worn {
                 let c = self.corners(t)
                 if c {
                     let (q, weights) = closest_on_triangle(p, c[0], c[1], c[2])
-                    let face = (c[1] - c[0]).cross(c[2] - c[0])
-                    let out = if face.length > 0.0 { (p - q).dot(face.normalized) } else { 0.0 }
+                    // Out along the way the cloth faces there (`tie`), whichever way the triangle is wound: as it is drawn.
+                    let face = self.oriented_face(t, c)
+                    let out = (p - q).dot(face)
                     hang = Hang { triangle: t, weights, out }
                 }
             }
             out.push(hang)
         }
         out
+    }
+
+    /// Which way the cloth's triangle `t`, its corners at `c`, faces, length 1: the way round its corners' facing is.
+    fn oriented_face(&self, t: usize, c: [Vec3; 3]) -> Vec3 {
+        let face = (c[1] - c[0]).cross(c[2] - c[0])
+        if face.length <= 0.0 { return vec3(0.0, 0.0, 0.0) }
+        let three = self.corner_numbers(t) else return face.normalized
+        let mut facing = vec3(0.0, 0.0, 0.0)
+        for k in 0..3 {
+            let f = self.facing_now.get(three[k]) else continue
+            facing = facing + *f
+        }
+        if face.dot(facing) < 0.0 { -face.normalized } else { face.normalized }
     }
 
     /// The corners of the cloth's triangle `t` where the cloth is now.
@@ -105,12 +127,15 @@ impl Worn {
         three
     }
 
-    /// Ties each of the cloth's vertices to where `carried` puts its garment vertex, its backstop facing as `facing` says the skin there does.
+    /// Ties each of the cloth's vertices to where `carried` puts its garment vertex, its backstop facing as `facing` says (one for each of the cloth's vertices, `facing`).
     fn tie(&mut self, carried: &List<Vec3>, facing: &List<Vec3>) {
+        let mut now: List<Vec3> = List::with_capacity(facing.len)
+        for f in facing { now.push(f) }
+        self.facing_now = now
         for i in 0..self.kept.len {
             let k = *(self.kept.get(i) else break)
             let target = *(carried.get(k) else continue)
-            let normal = *(facing.get(k) else continue)
+            let normal = *(facing.get(i) else continue)
             let slack = *(self.slack.get(i) else continue)
             let limit = *(self.limit.get(i) else continue)
             let held = self.cloth.anchor_of(i)
@@ -125,15 +150,18 @@ impl Worn {
         }
     }
 
-    /// Puts the cloth where `palette` carries the garment, still: for a body that has just been made, or has jumped.
+    /// Puts the cloth where `palette` carries the garment, still, as far off the skin as its backstop keeps it: for a body that has just been made, or has jumped, or a garment carried as the skin is and not simulated.
     pub fn place(&mut self, garment: &Garment, palette: &List<Mat4>) {
         let carried = carried_by(garment, palette, self.dual)
-        let facing = carried_normals(garment, palette, self.dual)
+        let facing = self.facing(garment, palette)
+        let back = self.backstop
+        let off = if back { (-back).max(0.0) } else { 0.0 }
         for i in 0..self.kept.len {
             let k = *(self.kept.get(i) else break)
             let target = *(carried.get(k) else continue)
+            let normal = *(facing.get(i) else continue)
             let p = self.cloth.positions.get_mut(i) else continue
-            *p = target
+            *p = target + normal * off
             let v = self.cloth.velocities.get_mut(i) else continue
             *v = vec3(0.0, 0.0, 0.0)
         }
@@ -144,27 +172,82 @@ impl Worn {
     /// The cloth `dt` seconds on, its vertices tied to where `palette` carries the garment now, lying on `obstacles` (the body, moved to where it is: `Surface::move_to`).
     pub fn step(&mut self, garment: &Garment, palette: &List<Mat4>, dt: f32, gravity: Vec3, iterations: usize, obstacles: &Obstacles) {
         let carried = carried_by(garment, palette, self.dual)
-        self.tie(&carried, &carried_normals(garment, palette, self.dual))
+        let facing = self.facing(garment, palette)
+        self.tie(&carried, &facing)
         self.cloth.step(dt, gravity, iterations, obstacles)
     }
 
-    /// Where each of the garment's vertices is drawn, hung from the cloth where it is now, and which way each faces (its triangle's).
+    /// Where each of the garment's vertices is drawn, hung from the cloth where it is now, and which way each faces: the cloth's facing at each of its triangle's corners (the triangles round it, summed), blended as the
+    /// vertex hangs, so a triangle of the cloth that faces oddly doesn't show as a patch.
     pub fn drawn(&self) -> (List<Vec3>, List<Vec3>) {
+        let facing = self.cloth_normals()
         let mut positions: List<Vec3> = List::with_capacity(self.hung.len)
         let mut normals: List<Vec3> = List::with_capacity(self.hung.len)
         for h in &self.hung {
             let c = self.corners(h.triangle)
-            if !c {
+            let three = self.corner_numbers(h.triangle)
+            if !c || !three {
                 positions.push(vec3(0.0, 0.0, 0.0))
                 normals.push(vec3(0.0, 1.0, 0.0))
                 continue
             }
-            let face = (c[1] - c[0]).cross(c[2] - c[0])
-            let n = if face.length > 0.0 { face.normalized } else { vec3(0.0, 1.0, 0.0) }
+            let mut n = vec3(0.0, 0.0, 0.0)
+            let w = [h.weights.x, h.weights.y, h.weights.z]
+            for k in 0..3 {
+                let f = facing.get(three[k]) else continue
+                n = n + *f * w[k]
+            }
+            let n = if n.length > 0.0 { n.normalized } else { vec3(0.0, 1.0, 0.0) }
             positions.push(c[0] * h.weights.x + c[1] * h.weights.y + c[2] * h.weights.z + n * h.out)
             normals.push(n)
         }
         (positions, normals)
+    }
+
+    /// Which way the cloth faces at each of its vertices as it rests where `palette` carries the garment: its facing at rest, carried as its vertex is.
+    fn facing(&self, garment: &Garment, palette: &List<Mat4>) -> List<Vec3> {
+        let mut out: List<Vec3> = List::with_capacity(self.kept.len)
+        for i in 0..self.kept.len {
+            let k = *(self.kept.get(i) else break)
+            let n = *(self.rest_facing.get(i) else break)
+            let j = *(garment.joints.get(k) else break)
+            let w = *(garment.weights.get(k) else break)
+            let turned = (anim::skin_matrix(palette, j, w, self.dual) * vec4(n, 0.0)).xyz
+            out.push(if turned.length > 0.0 { turned.normalized } else { n })
+        }
+        out
+    }
+
+    /// The cloth's vertices of its triangle `t`.
+    fn corner_numbers(&self, t: usize) -> [usize; 3]? {
+        let a = self.indices.get(3 * t) else return none
+        let b = self.indices.get(3 * t + 1) else return none
+        let c = self.indices.get(3 * t + 2) else return none
+        [*a as usize, *b as usize, *c as usize]
+    }
+
+    /// Which way the cloth faces at each of its vertices: the triangles round it, by how big each is, the way round its facing where it was last tied is.
+    fn cloth_normals(&self) -> List<Vec3> {
+        let mut sums: List<Vec3> = List::with_capacity(self.cloth.vertices)
+        for _ in 0..self.cloth.vertices { sums.push(vec3(0.0, 0.0, 0.0)) }
+        for t in 0..self.indices.len / 3 {
+            let c = self.corners(t) else continue
+            let three = self.corner_numbers(t) else continue
+            let face = (c[1] - c[0]).cross(c[2] - c[0])
+            for k in 0..3 {
+                let s = sums.get_mut(three[k]) else continue
+                *s = *s + face
+            }
+        }
+        // The way round its facing is, whichever way a triangle is wound.
+        let mut out: List<Vec3> = List::with_capacity(sums.len)
+        for i in 0..sums.len {
+            let s = *(sums.get(i) else break)
+            let f = if s.length > 0.0 { s.normalized } else { vec3(0.0, 1.0, 0.0) }
+            let now = self.facing_now.get(i)
+            out.push(if now && f.dot(*now) < 0.0 { -f } else { f })
+        }
+        out
     }
 }
 
@@ -189,6 +272,43 @@ pub fn carried_normals(garment: &Garment, palette: &List<Mat4>, dual: bool) -> L
         let w = *(garment.weights.get(i) else break)
         let turned = (anim::skin_matrix(palette, j, w, dual) * vec4(n, 0.0)).xyz
         out.push(if turned.length > 0.0 { turned.normalized } else { n })
+    }
+    out
+}
+
+// Which way the coarse cloth of `garment`'s vertices `kept`, in triangles `indices`, faces at each of them as the garment rests in its own mesh space: the triangles round it, by how big each is, the way round its own normal is.
+fn facing_at_rest(garment: &Garment, kept: &List<usize>, indices: &List<u32>) -> List<Vec3> {
+    let mut sums: List<Vec3> = List::with_capacity(kept.len)
+    for _ in 0..kept.len { sums.push(vec3(0.0, 0.0, 0.0)) }
+    for t in 0..indices.len / 3 {
+        let mut three: [usize; 3] = [0; 3]
+        let mut at = [vec3(0.0, 0.0, 0.0); 3]
+        let mut whole = true
+        for k in 0..3 {
+            let i = indices.get(3 * t + k)
+            if !i { whole = false; break }
+            three[k] = *i as usize
+            let v = kept.get(three[k])
+            if !v { whole = false; break }
+            let p = garment.positions.get(*v)
+            if !p { whole = false; break }
+            at[k] = *p
+        }
+        if !whole { continue }
+        let face = (at[1] - at[0]).cross(at[2] - at[0])
+        for k in 0..3 {
+            let s = sums.get_mut(three[k]) else continue
+            *s = *s + face
+        }
+    }
+    // The way round the garment's own normal there is: a mesh wound the other way faces the same.
+    let mut out: List<Vec3> = List::with_capacity(sums.len)
+    for i in 0..sums.len {
+        let s = *(sums.get(i) else break)
+        let k = *(kept.get(i) else break)
+        let n = *(garment.normals.get(k) else break)
+        let f = if s.length > 0.0 { s.normalized } else { n }
+        out.push(if f.dot(n) < 0.0 { -f } else { f })
     }
     out
 }

@@ -94,7 +94,7 @@ pub fn wearer_of(path: string) -> Wearer? {
 
 /// `garment` with as few as `triangles` triangles, welded: its vertices the ones of it that are kept.
 fn coarse(garment: &cloth::Garment, triangles: usize) -> cloth::Garment {
-    let made = simplify::simplify(&garment.positions, &simplify::weld(&garment.positions, &garment.indices, 0.000001), triangles)
+    let made = simplify::simplify_joining(&garment.positions, &garment.normals, &simplify::weld(&garment.positions, &garment.indices, 0.000001), triangles, (a: usize, b: usize) => carried_alike(garment, a, b))
     let mut out = cloth::Garment { positions: List::empty(), normals: List::empty(), indices: made.indices, joints: List::empty(), weights: List::empty() }
     for k in &made.kept {
         let p = garment.positions.get(k) else continue
@@ -139,8 +139,8 @@ struct Body {
 /// How long a step of the clothes is, in seconds.
 @const CLOTH_STEP: f32 = 0.016666668
 
-/// How loose the top of a garment is, in metres, however loose its hem: held to the skin, near enough.
-@const COLLAR: f32 = 0.005
+/// How loose the top of a garment is, in metres, however loose its hem: held to the skin, near enough, and more than its backstop keeps it off the skin (5 millimetres), or the two would fight.
+@const COLLAR: f32 = 0.01
 
 /// The colours the cloth that is simulated and the coarse body are drawn in when they are shown.
 @const CLOTH_COLOUR: Vec3 = vec3(0.9, 0.45, 0.1)
@@ -240,7 +240,7 @@ impl Wardrobe {
         let dual = actor.character.dual
         let rest = cloth::carried_by(&garment, &actor.character.rig.skeleton.bind_pose().palette(&actor.character.rig.skeleton), dual)
         // The cloth: the garment welded and made coarse, each vertex as loose as it is far down the garment.
-        let made = simplify::simplify(&garment.positions, &simplify::weld(&garment.positions, &garment.indices, 0.000001), triangles)
+        let made = simplify::simplify_joining(&garment.positions, &garment.normals, &simplify::weld(&garment.positions, &garment.indices, 0.000001), triangles, (a: usize, b: usize) => carried_alike(&garment, a, b))
         let mut worn = cloth::Worn::new(&garment, &palette, made.kept, made.indices, &loosenesses(&rest, looseness), cloth::Material::cotton())
         worn.dual = dual
         worn.place(&garment, &palette)
@@ -285,8 +285,13 @@ impl Wardrobe {
         let nothing = cloth::Obstacles::nothing()
         for i in 0..self.dressed.len {
             let d = self.dressed.get_mut(i) else break
-            if d.technique != Technique::Vbd { continue }
             let palette = palette_of(world, poses, d.wearer) else continue
+            // Carried as the skin is: its cloth put where the skin has it, as it rests, and nothing simulated.
+            if d.technique != Technique::Vbd {
+                d.worn.dual = dual_of(world, d.wearer)
+                d.worn.place(&d.garment, &palette)
+                continue
+            }
             let mut against = &nothing
             d.worn.dual = dual_of(world, d.wearer)
             for b in &self.bodies { if b.entity == d.wearer { against = &b.obstacles } }
@@ -301,7 +306,7 @@ impl Wardrobe {
             let palette = palette_of(world, poses, d.wearer) else continue
             let actor = world.get_mut<Actor>(d.wearer) else continue
             let character = &mut actor.character
-            if d.show_cloth && d.technique == Technique::Vbd {
+            if d.show_cloth {
                 let mut positions: List<Vec3> = List::with_capacity(d.worn.cloth.vertices)
                 for p in &d.worn.cloth.positions { positions.push(p) }
                 let indices = indices_of(d.worn.indices())
@@ -322,7 +327,8 @@ impl Wardrobe {
             let hidden = d.cloth_mesh
             if hidden { character.hide(hidden, true) }
             character.hide(d.mesh, false)
-            let (positions, normals) = if d.technique == Technique::Vbd { d.worn.drawn() } else { (cloth::carried_by(&d.garment, &palette, character.dual), normals_of(&d.garment, &palette, character.dual)) }
+            // Hung from its cloth, simulated or put where the skin has it: either way off the skin by as much.
+            let (positions, normals) = d.worn.drawn()
             let (positions, normals) = in_root(&palette, positions, normals)
             let (joints, weights) = all_root(d.garment.vertices)
             character.rewear(gpu, d.mesh, positions, normals, indices_of(&d.garment.indices), &joints, &weights)
@@ -474,4 +480,34 @@ fn indices_of(list: &List<u32>) -> List<u32> {
     let mut out: List<u32> = List::with_capacity(list.len)
     for i in list { out.push(i) }
     out
+}
+
+/// How much of their skin weights two vertices must share to be made one when a mesh is made coarse (`carried_alike`): what keeps the arm and the trunk apart where they meet.
+@const JOINED: f32 = 0.75
+
+/// Whether `garment`'s vertices `a` and `b` are carried alike by its joints: the weights they give the joints they share, the smaller of each, add up to `JOINED` of all. A triangle left with a corner on each of two
+/// that aren't is stretched as the joints between them turn.
+fn carried_alike(garment: &cloth::Garment, a: usize, b: usize) -> bool {
+    let ja = garment.joints.get(a) else return false
+    let jb = garment.joints.get(b) else return false
+    let wa = garment.weights.get(a) else return false
+    let wb = garment.weights.get(b) else return false
+    let sa = [wa.x, wa.y, wa.z, wa.w]
+    let sb = [wb.x, wb.y, wb.z, wb.w]
+    let ta = (sa[0] + sa[1] + sa[2] + sa[3]).max(0.00001)
+    let tb = (sb[0] + sb[1] + sb[2] + sb[3]).max(0.00001)
+    let mut shared: f32 = 0.0
+    for i in 0..4 {
+        if sa[i] <= 0.0 { continue }
+        // A joint named twice is counted once, at its first.
+        let mut first = true
+        for e in 0..i { if ja[e] == ja[i] && sa[e] > 0.0 { first = false } }
+        if !first { continue }
+        let mut mine: f32 = 0.0
+        for e in 0..4 { if ja[e] == ja[i] { mine += sa[e] / ta } }
+        let mut theirs: f32 = 0.0
+        for k in 0..4 { if jb[k] == ja[i] { theirs += sb[k] / tb } }
+        shared += mine.min(theirs)
+    }
+    shared >= JOINED
 }

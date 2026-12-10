@@ -157,3 +157,31 @@ fn crosses(positions: &List<Vec3>, out: &Simplified) -> bool {
     }
     false
 }
+
+@test
+fn a_mesh_simplified_by_its_facing_leaves_no_triangle_facing_against_its_corners() {
+    // A grid with a crease down it: a fold a centimetre deep, its normals as a creased skin's are.
+    let mut positions: List<Vec3> = List::empty()
+    let mut indices: List<u32> = List::empty()
+    grid(21, 0.0, &mut positions, &mut indices)
+    let mut normals: List<Vec3> = List::empty()
+    for i in 0..positions.len {
+        let p = positions.get_mut(i) else @fail("no vertex")
+        let x = p.x - 0.5
+        // A V-shaped crease: the sides lean toward it.
+        p.z = (x.abs() * 0.4).min(0.01) - 0.01
+        normals.push(if x.abs() * 0.4 < 0.01 { vec3(if x < 0.0 { 0.4 } else { -0.4 }, 0.0, 1.0).normalized } else { vec3(0.0, 0.0, 1.0) })
+    }
+    let out = simplify_facing(&positions, &normals, &indices, 40)
+    for t in 0..out.indices.len / 3 {
+        let c = corners(&positions, &out, t) else @fail("no triangle")
+        let mut facing = vec3(0.0, 0.0, 0.0)
+        for k in 0..3 {
+            let i = out.indices.get(3 * t + k) else @fail("no index")
+            let v = out.kept.get(*i as usize) else @fail("no vertex")
+            let n = normals.get(*v) else @fail("no normal")
+            facing = facing + *n
+        }
+        assert((c[1] - c[0]).cross(c[2] - c[0]).dot(facing) > 0.0, "triangle {t} faces with its corners")
+    }
+}
