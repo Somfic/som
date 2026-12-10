@@ -1093,3 +1093,12 @@ fn a_model_file_is_told_by_its_ending_and_listed_by_where_it_is_in_its_folder() 
     // A path that isn't in the folder keeps all its name.
     assert(label_of(&folder, &string::from("elsewhere/x.mesh")) == "elsewhere/x", "elsewhere")
 }
+
+@test
+fn a_list_of_matches_is_paged_at_least_one_page_long() {
+    assert(pages_of(0) == 1, "none is a page")
+    assert(pages_of(1) == 1 && pages_of(40) == 1, "up to a page")
+    assert(pages_of(41) == 2 && pages_of(80) == 2, "a few over")
+    assert(pages_of(81) == 3, "{pages_of(81)}")
+    assert(pages_of(1600) == 40, "{pages_of(1600)}")
+}
