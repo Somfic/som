@@ -1,5 +1,5 @@
 // Playing a `Take` on a skeleton it wasn't made for. The take is of the joints of one rig, by name, and a clip is of the joints of one skeleton, by place: `Clip::from_take` finds each of the
-// skeleton's joints that is a part of a body (`Map::humanoid`: the hips, the spine, the head, each arm and each leg) in the take's rig, and moves it as that one moves.
+// skeleton's joints that is a part of a body (`JointMap::humanoid`: the hips, the spine, the head, each arm and each leg) in the take's rig, and moves it as that one moves.
 //
 // How a joint moves is not copied: the two rigs' bones have axes of their own (a Sims bone's x runs along the limb, an XNALara bone has no turn at all), so the turns of two bones are not
 // the same turn. What is the same is how far the bone has turned *from rest, in the world*: that is taken from the take's joint, put into the target's body frame (the way it faces and
@@ -87,20 +87,20 @@ fn part_of(table: &Parts, name: &string) -> string? {
 }
 
 /// Which joints of a take's rig and of a skeleton are the same part of a body: `source[i]`, a joint of the rig, is `target[i]`, a joint of the skeleton, and `parts[i]` says which.
-pub struct Map {
+pub struct JointMap {
     pub parts: List<string>,
     pub source: List<usize>,
     pub target: List<usize>,
 }
 
-impl Map {
+impl JointMap {
     /// A map of nothing: no part of one is a part of the other. `from_take` refuses it.
-    pub fn empty() -> Map = Map { parts: List::empty(), source: List::empty(), target: List::empty() };
+    pub fn empty() -> JointMap = JointMap { parts: List::empty(), source: List::empty(), target: List::empty() };
 
     /// The parts of a body that `rest`'s joints and `skeleton`'s both have, by their names.
-    pub fn humanoid(rest: &take::Rest, skeleton: &Skeleton) -> Map {
+    pub fn humanoid(rest: &take::Rest, skeleton: &Skeleton) -> JointMap {
         let table = part_names()
-        let mut map = Map::empty()
+        let mut map = JointMap::empty()
         for j in 0..skeleton.names.len {
             let name = skeleton.names.get(j) else continue
             let part = part_of(&table, name) else continue
@@ -156,7 +156,7 @@ fn world_of(worlds: &List<Transform>, i: usize) -> Transform! {
 
 /// How a rig stands at rest: the turn from the world to its body, whose x is from its right side to its left, y up its body and z the way it faces, which is worked out from where its hips,
 /// the feet and the head are. The same for both rigs, so the turn from one to the other is that of one's body frame by the other's.
-fn body_frame(worlds: &List<Transform>, map: &Map, from_source: bool) -> Quat! {
+fn body_frame(worlds: &List<Transform>, map: &JointMap, from_source: bool) -> Quat! {
     let left = map.find(&"thigh.l", from_source) else fail "no left thigh to tell which way the body stands"
     let right = map.find(&"thigh.r", from_source) else fail "no right thigh to tell which way the body stands"
     let head = map.find(&"head", from_source) else fail "no head to tell which way the body stands"
@@ -172,7 +172,7 @@ fn body_frame(worlds: &List<Transform>, map: &Map, from_source: bool) -> Quat! {
 }
 
 /// How long the legs are at rest, from the hips to a foot: what the hips' travel is measured against.
-fn leg_length(worlds: &List<Transform>, map: &Map, from_source: bool) -> f32! {
+fn leg_length(worlds: &List<Transform>, map: &JointMap, from_source: bool) -> f32! {
     let hips = map.find(&"hips", from_source) else fail "no hips"
     let foot = map.find(&"foot.l", from_source) else fail "no left foot"
     let hips_at = world_of(worlds, hips)?.position
@@ -198,7 +198,7 @@ fn tracks_of(motion: &take::Take, rest: &take::Rest) -> List<i32> {
 impl Clip {
     /// `take` as the clip of `skeleton`, at 30 frames to the second: the parts of a body `map` says the two have are moved as the take moves them (see the top of this file), and the rest
     /// of the skeleton's joints turn with what they hang from. The take must have its rig at rest (`motion.rest`).
-    pub fn from_take(motion: &take::Take, skeleton: &Skeleton, map: &Map) -> Clip! {
+    pub fn from_take(motion: &take::Take, skeleton: &Skeleton, map: &JointMap) -> Clip! {
         let rest = &motion.rest else fail "the take `{motion.name}` has no rig at rest, which a motion is a change from"
         if rest.parents.len != rest.locals.len || rest.names.len != rest.locals.len { fail "the take's rig at rest has a different number of names, parents and places" }
         if map.parts.len == 0 { fail "the skeleton has no part of a body the take's rig has" }

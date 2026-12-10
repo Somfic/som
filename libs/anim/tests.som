@@ -432,7 +432,7 @@ fn take_of(swing: f32, travel: f32) -> take::Take {
 fn played(swing: f32, travel: f32, time: f32) -> List<Transform> {
     let skeleton = target_skeleton()
     let rest = rig_at_rest()
-    let map = Map::humanoid(&rest, &skeleton)
+    let map = JointMap::humanoid(&rest, &skeleton)
     let clip = Clip::from_take(&take_of(swing, travel), &skeleton, &map) else e => @fail("{e}")
     let mut pose = skeleton.bind_pose()
     clip.sample(time, false, &mut pose)
@@ -443,7 +443,7 @@ fn played(swing: f32, travel: f32, time: f32) -> List<Transform> {
 fn joints_are_matched_by_the_part_of_the_body_they_are() {
     let skeleton = target_skeleton()
     let rest = rig_at_rest()
-    let map = Map::humanoid(&rest, &skeleton)
+    let map = JointMap::humanoid(&rest, &skeleton)
     // All seven: the hips, both thighs, the foot, the head, the arm and the elbow, which is the forearm.
     assert(map.parts.len == 7, "{map.parts.len}")
     let from_rig = map.find(&"hips", true) else @fail("no hips in the rig")
@@ -500,7 +500,7 @@ fn the_hips_travel_as_far_as_the_takes_do_times_how_much_longer_the_legs_are() {
 fn a_take_without_its_rig_at_rest_or_a_skeleton_with_no_body_is_refused() {
     let skeleton = target_skeleton()
     let rest = rig_at_rest()
-    let map = Map::humanoid(&rest, &skeleton)
+    let map = JointMap::humanoid(&rest, &skeleton)
     let mut bare = take_of(0.0, 0.0)
     bare.rest = none
     match Clip::from_take(&bare, &skeleton, &map) {
@@ -515,10 +515,10 @@ fn a_take_without_its_rig_at_rest_or_a_skeleton_with_no_body_is_refused() {
     let mut locals: List<Transform> = List::empty()
     locals.push(Transform::identity())
     let nothing = Skeleton::from_locals(names, parents, locals)
-    let none_matched = Map::humanoid(&rest, &nothing)
+    let none_matched = JointMap::humanoid(&rest, &nothing)
     assert(none_matched.parts.len == 0, "{none_matched.parts.len}")
-    assert(Map::empty().parts.len == 0, "an empty map has parts")
-    match Clip::from_take(&take_of(0.0, 0.0), &skeleton, &Map::empty()) {
+    assert(JointMap::empty().parts.len == 0, "an empty map has parts")
+    match Clip::from_take(&take_of(0.0, 0.0), &skeleton, &JointMap::empty()) {
         fail e => { let m = "{e}"; assert(m.contains(&"no part of a body"), "message: {m}") }
         _ => ("an empty map played")
     }
@@ -592,7 +592,7 @@ fn a_take_played_on_the_rig_it_was_made_for_turns_each_joint_as_the_take_does() 
     let rest = &found.rest else @fail("no body at rest")
     let body = rest.copy()
     let skeleton = Skeleton::from_locals(body.names, body.parents, body.locals)
-    let map = Map::humanoid(rest, &skeleton)
+    let map = JointMap::humanoid(rest, &skeleton)
     assert(map.parts.len > 12, "{map.parts.len}")
     let clip = Clip::from_take(&found, &skeleton, &map) else e => @fail("{e}")
     assert(clip.joints == skeleton.count && clip.frames > 90, "{clip.frames}")
