@@ -31,7 +31,27 @@ pub struct Worn {
     rest_facing: List<Vec3>,
     /// That facing where the body last was (`tie`): which way round the cloth's triangles are taken to face, whichever way they are wound.
     facing_now: List<Vec3>,
+    /// The skin under the garment (`lie_on`): the triangles of it nearest the garment's vertices at rest, as a garment of their own carried as the skin is, and for each of the garment's vertices, where on them it lies over, none where
+    /// nothing is near. What a drawn vertex is kept outside of: the skin drawn at full detail bulges between the coarse cloth's vertices.
+    under: Garment,
+    over: List<Over?>,
 }
+
+/// Where on the skin a garment's vertex lies over: a triangle of `Worn::under` and how much of each of its corners.
+@Copy
+struct Over {
+    triangle: usize,
+    weights: Vec3,
+}
+
+/// How far outside the skin under it a drawn vertex is kept, in metres: enough that the skin, drawn between its vertices, doesn't show through.
+@const CLEARANCE: f32 = 0.003
+
+/// How far from the skin a garment's vertex may rest and still lie over it (`Worn::lie_on`), in metres: further, a cape's hem, it is free of it.
+@const OVER_REACH: f32 = 0.05
+
+/// How far a drawn vertex may have gone from over its point of the skin, along the skin or into it, and still be kept outside it, in metres: further, the cloth has slid or been pushed off it, over other skin.
+@const OVER_DRIFT: f32 = 0.03
 
 /// How stiffly a worn cloth's vertex is pulled back past its slack, in newtons a metre: as stiff as the cloth itself, which a block descent needs (`Anchor`).
 @const TIED: f32 = 2000.0
@@ -58,11 +78,92 @@ impl Worn {
         }
         let cloth = Cloth::new(positions, &indices, material)
         let rest_facing = facing_at_rest(garment, &kept, &indices)
-        let mut worn = Worn { cloth, dual: true, backstop: BACKSTOP, kept, slack, limit, indices, hung: List::empty(), rest_facing, facing_now: List::empty() }
+        let mut worn = Worn { cloth, dual: true, backstop: BACKSTOP, kept, slack, limit, indices, hung: List::empty(), rest_facing, facing_now: List::empty(), under: Garment { positions: List::empty(), normals: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty() }, over: List::empty() }
         let facing = worn.facing(garment, palette)
         worn.tie(&carried, &facing)
         worn.hung = worn.hang(&carried)
         worn
+    }
+
+    /// What the garment, where `palette` carries it at rest (`Pose::palette` of the bind pose), lies over of `skin`, a body's skin held by the same skeleton: for each of its vertices, the nearest point of the skin within
+    /// `OVER_REACH`, which `drawn` keeps it outside of however the skin moves. Nothing is hidden: where the cloth leaves the skin, a cape in the wind, the skin under it is there.
+    pub fn lie_on(&mut self, skin: &Garment, garment: &Garment, palette: &List<Mat4>) {
+        let body = carried_by(skin, palette, self.dual)
+        let at = carried_by(garment, palette, self.dual)
+        let triangles = skin.indices.len / 3
+        let mut boxes: List<ray::Bounds> = List::with_capacity(triangles)
+        for t in 0..triangles {
+            let c = corners_of(&body, &skin.indices, t)
+            boxes.push(if c { ray::Bounds::around(c[0], c[1], c[2]) } else { ray::Bounds::empty() })
+        }
+        let tree = ray::Tree::build_within(boxes.as_slice(), ray::DEPTH)
+        // Only the skin's triangles some vertex lies over are kept, numbered again as they come.
+        let mut under = Garment { positions: List::empty(), normals: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty() }
+        let mut vertex_of: Map<u64, u32> = Map::empty()
+        let mut triangle_of: Map<u64, usize> = Map::empty()
+        let mut over: List<Over?> = List::with_capacity(at.len)
+        for p in &at {
+            let found = tree.near(p, OVER_REACH, (t, within) => {
+                let c = corners_of(&body, &skin.indices, t as usize) else return none
+                let (q, _) = closest_on_triangle(p, c[0], c[1], c[2])
+                let d = (p - q).length
+                if d <= within { return d }
+                none
+            })
+            if !found {
+                over.push(none)
+                continue
+            }
+            let t = found[0] as usize
+            let c = corners_of(&body, &skin.indices, t) else { over.push(none); continue }
+            let (_, weights) = closest_on_triangle(p, c[0], c[1], c[2])
+            let had = triangle_of.get(&(t as u64))
+            if had {
+                over.push(Over { triangle: *had, weights })
+                continue
+            }
+            let made = under.indices.len / 3
+            for k in 0..3 {
+                let v = *(skin.indices.get(3 * t + k) else break)
+                let was = vertex_of.get(&(v as u64))
+                if was {
+                    under.indices.push(*was)
+                    continue
+                }
+                let n = under.positions.len as u32
+                under.positions.push(*(skin.positions.get(v as usize) else break))
+                under.normals.push(*(skin.normals.get(v as usize) else break))
+                under.joints.push(*(skin.joints.get(v as usize) else break))
+                under.weights.push(*(skin.weights.get(v as usize) else break))
+                vertex_of.insert(v as u64, n)
+                under.indices.push(n)
+            }
+            triangle_of.insert(t as u64, made)
+            over.push(Over { triangle: made, weights })
+        }
+        self.under = under
+        self.over = over
+    }
+
+    /// `x`, where garment vertex `i` is drawn, kept `CLEARANCE` outside the skin under it, which is at `skin` facing `facing` now (`under` carried): pushed out along the skin's facing, never pulled in. Left as it is where it lies
+    /// over nothing, or has gone more than `OVER_DRIFT` from over its point of the skin, along it or into it.
+    fn outside(&self, x: Vec3, i: usize, skin: &List<Vec3>, facing: &List<Vec3>) -> Vec3 {
+        let o = self.over.get(i) else return x
+        let over = *o else return x
+        let mut point = vec3(0.0, 0.0, 0.0)
+        let mut normal = vec3(0.0, 0.0, 0.0)
+        let w = [over.weights.x, over.weights.y, over.weights.z]
+        for k in 0..3 {
+            let v = *(self.under.indices.get(3 * over.triangle + k) else return x)
+            point = point + *(skin.get(v as usize) else return x) * w[k]
+            normal = normal + *(facing.get(v as usize) else return x) * w[k]
+        }
+        if normal.length <= 0.0 { return x }
+        let n = normal.normalized
+        let out = (x - point).dot(n)
+        if out >= CLEARANCE || out < -OVER_DRIFT { return x }
+        if (x - point - n * out).length > OVER_DRIFT { return x }
+        x + n * (CLEARANCE - out)
     }
 
     /// The cloth's triangles, three of its vertices each.
@@ -177,13 +278,16 @@ impl Worn {
         self.cloth.step(dt, gravity, iterations, obstacles)
     }
 
-    /// Where each of the garment's vertices is drawn, hung from the cloth where it is now, and which way each faces: the cloth's facing at each of its triangle's corners (the triangles round it, summed), blended as the
-    /// vertex hangs, so a triangle of the cloth that faces oddly doesn't show as a patch.
-    pub fn drawn(&self) -> (List<Vec3>, List<Vec3>) {
+    /// Where each of the garment's vertices is drawn, hung from the cloth where it is now, and kept outside the skin under it where `palette` carries the skin (`lie_on`), and which way each faces: the cloth's facing at each of
+    /// its triangle's corners (the triangles round it, summed), blended as the vertex hangs, so a triangle of the cloth that faces oddly doesn't show as a patch.
+    pub fn drawn(&self, palette: &List<Mat4>) -> (List<Vec3>, List<Vec3>) {
         let facing = self.cloth_normals()
+        let skin = carried_by(&self.under, palette, self.dual)
+        let skin_facing = carried_normals(&self.under, palette, self.dual)
         let mut positions: List<Vec3> = List::with_capacity(self.hung.len)
         let mut normals: List<Vec3> = List::with_capacity(self.hung.len)
-        for h in &self.hung {
+        for i in 0..self.hung.len {
+            let h = *(self.hung.get(i) else break)
             let c = self.corners(h.triangle)
             let three = self.corner_numbers(h.triangle)
             if !c || !three {
@@ -198,7 +302,8 @@ impl Worn {
                 n = n + *f * w[k]
             }
             let n = if n.length > 0.0 { n.normalized } else { vec3(0.0, 1.0, 0.0) }
-            positions.push(c[0] * h.weights.x + c[1] * h.weights.y + c[2] * h.weights.z + n * h.out)
+            let x = c[0] * h.weights.x + c[1] * h.weights.y + c[2] * h.weights.z + n * h.out
+            positions.push(self.outside(x, i, &skin, &skin_facing))
             normals.push(n)
         }
         (positions, normals)
@@ -311,4 +416,15 @@ fn facing_at_rest(garment: &Garment, kept: &List<usize>, indices: &List<u32>) ->
         out.push(if f.dot(n) < 0.0 { -f } else { f })
     }
     out
+}
+
+/// The corners of triangle `t` of `indices`, its vertices at `positions`.
+fn corners_of(positions: &List<Vec3>, indices: &List<u32>, t: usize) -> [Vec3; 3]? {
+    let mut three = [vec3(0.0, 0.0, 0.0); 3]
+    for k in 0..3 {
+        let i = indices.get(3 * t + k) else return none
+        let p = positions.get(*i as usize) else return none
+        three[k] = *p
+    }
+    three
 }

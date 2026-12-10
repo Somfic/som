@@ -67,7 +67,7 @@ impl ecs::Inspect for Clothing {
     }
 }
 
-/// The component of a character that wears clothes: its skin made coarse, a few thousand triangles, which they are held out of, and its skin as it is, what of which each covers isn't drawn (`cloth::covered`).
+/// The component of a character that wears clothes: its skin made coarse, a few thousand triangles, which they are held out of, and its skin as it is, which they are drawn outside of (`Worn::lie_on`).
 pub struct Wearer {
     pub body: cloth::Garment,
     pub skin: cloth::Garment,
@@ -129,8 +129,6 @@ struct Dressed {
     show_contacts: bool,
     mesh: usize,
     cloth_mesh: usize?,
-    /// Which of its wearer's skin's triangles it covers, which aren't drawn (`cloth::covered`, worked out as they rest when it is put on).
-    covers: List<bool>,
 }
 
 /// A wearer's body as its clothes meet it: its coarse skin, that skin as a surface where the body is (the one obstacle its clothes have), and the mesh of its character it is drawn as when it is shown.
@@ -172,7 +170,15 @@ impl Wardrobe {
         // What was taken off (its components taken away, or it despawned), and the bodies of what wears nothing any more.
         let mut off = world.removed<Garment>(self.seen)
         for e in world.removed<Clothing>(self.seen) { off.push(e) }
-        for e in &off { if !world.has<Garment>(e) || !world.has<Clothing>(e) { self.undress(world, gpu, e) } }
+        for e in &off { if !world.has<Garment>(e) || !world.has<Clothing>(e) { self.undress(world, e) } }
+        // What was taken off by moving it: hung from something else, or from nothing. Put on again below if it hangs from another wearer now.
+        let mut moved: List<ecs::Entity> = List::empty()
+        for d in &self.dressed {
+            let on = world.parent_of(d.entity)
+            let same = if on { on == d.wearer } else { false }
+            if !same { moved.push(d.entity) }
+        }
+        for e in &moved { self.undress(world, e) }
         for e in world.removed<Wearer>(self.seen) { if !world.has<Wearer>(e) { self.forget_body(world, e) } }
         let reshaped = world.changed<Garment>(self.seen)
         let rearranged = world.changed<Clothing>(self.seen)
@@ -199,8 +205,8 @@ impl Wardrobe {
         false
     }
 
-    /// Garment `e` taken off: its cloth let go of, its meshes on its wearer's character hidden (a character keeps its meshes: they're hidden, not dropped), and the skin it covered drawn again.
-    fn undress(&mut self, world: &mut ecs::World, gpu: &mut wgpu::Gpu, e: ecs::Entity) {
+    /// Garment `e` taken off: its cloth let go of, and its meshes on its wearer's character hidden (a character keeps its meshes: they're hidden, not dropped).
+    fn undress(&mut self, world: &mut ecs::World, e: ecs::Entity) {
         let mut i = 0
         while i < self.dressed.len {
             let d = self.dressed.get(i) else break
@@ -215,8 +221,6 @@ impl Wardrobe {
                 let shown = gone.cloth_mesh
                 if shown { actor.character.hide(shown, true) }
             }
-            // The skin it covered is drawn again.
-            self.mask(world, gpu, gone.wearer)
         }
     }
 
@@ -288,12 +292,16 @@ impl Wardrobe {
         let actor = world.get_mut<Actor>(wearer) else return
         let palette = pose.palette(&actor.character.rig.skeleton)
         let dual = actor.character.dual
-        let rest = cloth::carried_by(&garment, &actor.character.rig.skeleton.bind_pose().palette(&actor.character.rig.skeleton), dual)
+        let bind = actor.character.rig.skeleton.bind_pose().palette(&actor.character.rig.skeleton)
+        let rest = cloth::carried_by(&garment, &bind, dual)
         // The cloth: the garment welded and made coarse, each vertex as loose as it is far down the garment.
         let made = simplify::simplify_joining(&garment.positions, &garment.normals, &simplify::weld(&garment.positions, &garment.indices, 0.000001), triangles, (a: usize, b: usize) => carried_alike(&garment, a, b))
         let mut worn = cloth::Worn::new(&garment, &palette, made.kept, made.indices, &loosenesses(&rest, looseness), cloth::Material::cotton())
         worn.dual = dual
         worn.place(&garment, &palette)
+        // Drawn outside its wearer's skin, where it lies over it at rest.
+        let w = world.get<Wearer>(wearer)
+        if w { worn.lie_on(&w.skin, &garment, &bind) }
         // Drawn as a mesh of the wearer, all of it held by the root: its corners are written each frame where the cloth has them, in the root's space.
         if !mesh {
             let (positions, normals) = in_root(&palette, cloth::carried_by(&garment, &palette, dual), normals_of(&garment, &palette, dual))
@@ -301,13 +309,7 @@ impl Wardrobe {
             mesh = actor.character.wear(gpu, positions, normals, indices_of(&garment.indices), &joints, &weights, linear(colour.r, colour.g, colour.b))
         }
         let at = mesh else return
-        // What of its wearer's skin it covers, as both rest: looking out from the skin for it.
-        let actor = world.get<Actor>(wearer) else return
-        let bind = actor.character.rig.skeleton.bind_pose().palette(&actor.character.rig.skeleton)
-        let mut covers: List<bool> = List::empty()
-        let w = world.get<Wearer>(wearer)
-        if w { covers = cloth::covered(&w.skin, &garment, &bind, dual) }
-        let made = Dressed { entity: e, wearer, garment, worn, triangles, looseness, technique, iterations, show_cloth, show_body, show_contacts, mesh: at, cloth_mesh: none, covers }
+        let made = Dressed { entity: e, wearer, garment, worn, triangles, looseness, technique, iterations, show_cloth, show_body, show_contacts, mesh: at, cloth_mesh: none }
         if place {
             let slot = self.dressed.get_mut(place) else return
             *slot = made
@@ -315,24 +317,6 @@ impl Wardrobe {
             self.dressed.push(made)
         }
         if !self.has_body(wearer) { self.add_body(world, wearer, &palette, dual) }
-        self.mask(world, gpu, wearer)
-    }
-
-    /// `wearer`'s skin drawn without what its garments cover (`Dressed::covers`): skin drawn under cloth shows through it wherever the cloth comes nearer it than the skin is drawn round.
-    fn mask(&self, world: &mut ecs::World, gpu: &mut wgpu::Gpu, wearer: ecs::Entity) {
-        let mut hidden: List<bool> = List::empty()
-        for d in &self.dressed {
-            if d.wearer != wearer { continue }
-            for t in 0..d.covers.len {
-                let c = *(d.covers.get(t) else break)
-                if !c { continue }
-                while hidden.len <= t { hidden.push(false) }
-                let h = hidden.get_mut(t) else continue
-                *h = true
-            }
-        }
-        let actor = world.get_mut<Actor>(wearer) else return
-        actor.character.mask_skin(gpu, &hidden)
     }
 
     fn has_body(&self, wearer: ecs::Entity) -> bool {
@@ -402,7 +386,7 @@ impl Wardrobe {
             if hidden { character.hide(hidden, true) }
             character.hide(d.mesh, false)
             // Hung from its cloth, simulated or put where the skin has it: either way off the skin by as much.
-            let (positions, normals) = d.worn.drawn()
+            let (positions, normals) = d.worn.drawn(&palette)
             let (positions, normals) = in_root(&palette, positions, normals)
             let (joints, weights) = all_root(d.garment.vertices)
             character.rewear(gpu, d.mesh, positions, normals, indices_of(&d.garment.indices), &joints, &weights)

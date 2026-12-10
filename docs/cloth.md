@@ -105,13 +105,16 @@ without the GPU, and the debug views):
   the body the cloth lay on and in the cloth.
 - **Normals for drawing** from the cloth's vertices, blended as each drawn vertex hangs, facing the way the cloth
   does.
-- **The skin under the clothes isn't drawn** (`Character::mask_skin`), as games do: the drawn shirt hangs from a
-  cloth of 3 cm triangles, and the skin drawn at full detail under it bulged through between them by up to a
-  centimetre where a pose stretched it (the chest, with the arms up). What a garment covers is found when it is put
-  on (`cloth::covered`), for any garment: at rest, a ray out along the skin's normal from each of its vertices
-  meets the garment within 5 cm, nearly parallel to the skin; a triangle is hidden when all three corners are.
+- **Drawn outside the skin** (`Worn::lie_on`): the drawn shirt hangs from a cloth of 3 cm triangles, and the skin
+  drawn at full detail bulged through between them by up to a centimetre where a pose stretched it. Each drawn
+  vertex records the point of skin it lies over at rest (within 5 cm), and each frame is pushed out to 3 mm
+  outside that point as the skin is carried now, never pulled in, and left alone once it has gone 3 cm from over
+  it. Nothing of the skin is hidden, so a cape lifting in the wind, or a garment falling off, shows the body under
+  it (hiding the skin under clothes, as games often do, was tried and dropped for that). On the GPU this is a
+  few lines of the cloth's vertex shader.
 
-Still to do here: a backstop sphere in place of the plane (Chaos's radius, larger than the vertices
+Still to do here: the band of skin between the shirt's hem and the shorts (the cut stops where the hips carry
+less than 60% of a vertex); a backstop sphere in place of the plane (Chaos's radius, larger than the vertices
 are apart, so cloth can't slip round it); tethers to the nearest fixed point (Chaos's long-range attachments),
 against the sag a few sweeps leave; Offset Geometric Contact (Chen et al. 2025), bounds on each vertex's move that
 keep a VBD step from passing through anything, with the GPU step.
@@ -137,4 +140,4 @@ its 1/300 s step.
 
 1 to 5, each usable when it lands: Skinned first, since it is the data everything after works on. 1, 2 and 2b are
 done; the rest of 2b (the hem, the backstop sphere, tethers) before 3, since the GPU kernels are checked against
-the CPU. (The band of skin at the stand-in shirt's hem is left: garments will be made with their own hems.)
+the CPU.

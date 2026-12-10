@@ -3365,8 +3365,6 @@ pub struct Mesh<T> {
     vertex_bytes: u64,
     indices: WGPUBufferImpl,
     index_count: u32,
-    /// How many indices its buffer has room for: as many as it was made with, which `rewrite_indices` may draw fewer of.
-    index_room: u32,
     /// What it takes, and who counts it (`Gpu::memory`): the owner it was made for, in `live`.
     bytes: u64,
     owner: u32,
@@ -3399,17 +3397,6 @@ impl Gpu {
         @if PROFILING { som::profile::sent("meshes", bytes as usize); }
     }
 
-    /// `mesh` drawn with only the triangles `indices`, of its corners as they are: as many as it was made with, or fewer (what of a model is hidden under what covers it). Nothing if there are more.
-    pub fn rewrite_indices<T>(&mut self, mesh: &mut Mesh<T>, indices: &[u32]) {
-        if indices.len > mesh.index_room as usize { return }
-        if indices.len > 0 {
-            // After what's recorded, which may draw what it held before.
-            self.send();
-            wgpu_queue_write_buffer(self.queue, mesh.indices, 0, indices as *, indices.len * 4);
-        }
-        mesh.index_count = indices.len as u32
-    }
-
     /// `mesh` for corners and indices a C library gave: `vertex_count` `T`s at `vertices` and
     /// `index_count` indices at `indices`.
     pub fn mesh_raw<T>(&mut self, vertices: *, vertex_count: usize, indices: *, index_count: usize) -> Mesh<T> {
@@ -3433,7 +3420,7 @@ impl Gpu {
         let made = vertex_bytes + index_bytes;
         let cell = self.live_meshes.at_mut((self.owner as usize).min(MAX_OWNERS - 1));
         *cell = *cell + made;
-        Mesh { vertices: vertex_buffer, vertex_bytes, indices: index_buffer, index_count: index_count as u32, index_room: index_count as u32, bytes: made, owner: self.owner, live: self.live_meshes }
+        Mesh { vertices: vertex_buffer, vertex_bytes, indices: index_buffer, index_count: index_count as u32, bytes: made, owner: self.owner, live: self.live_meshes }
     }
 }
 
