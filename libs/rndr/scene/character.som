@@ -33,6 +33,9 @@ pub struct Character {
     /// Which of its meshes aren't drawn, and how many of them are its own skin, from its file, before what it wears.
     hidden: List<bool>,
     own: usize,
+    /// For each mesh of its own skin, its triangles (three corners each), and where they start among the skin's triangles as its file numbers them (`Gltf::skinned_mesh`'s order): what `mask_skin` draws some of.
+    skin_orders: List<List<u32>>,
+    skin_firsts: List<usize>,
     /// Where it is in the world: what its palette's matrices are put through.
     pub place: Transform,
     /// The matrices of its joints this frame, then the frame before's: `PALETTE_POSES` of `rig.skeleton.count` each. In one buffer, written once a frame.
@@ -100,6 +103,8 @@ impl Character {
         let mut meshes: List<wgpu::Mesh<SkinnedCorner>> = List::empty()
         let mut skins: List<Skin> = List::empty()
         let mut triangles = 0
+        let mut skin_orders: List<List<u32>> = List::empty()
+        let mut skin_firsts: List<usize> = List::empty()
         let mut extent_low = vec3(1000000.0, 1000000.0, 1000000.0)
         let mut extent_high = vec3(-1000000.0, -1000000.0, -1000000.0)
         for node in &doc.nodes {
@@ -139,10 +144,13 @@ impl Character {
                 let piece = Piece { material: made, positions, normals, uvs: flipped, uvs1: flipped_two, colors: tints, indices: order }
                 let look = looks.get(made) else continue
                 let (corners, indices) = skinned_corners(&piece, &look.skin, &held, &shares)
+                let first = triangles
                 triangles += indices.len / 3
                 if indices.len > 0 {
                     meshes.push(gpu.mesh(corners.as_slice(), indices.as_slice()))
                     skins.push(look.skin)
+                    skin_orders.push(indices)
+                    skin_firsts.push(first)
                 }
             }
         }
@@ -153,7 +161,7 @@ impl Character {
         let mut both: List<Mat4> = List::with_capacity(first.len * PALETTE_POSES)
         for _ in 0..PALETTE_POSES { for m in &first { both.push(m) } }
         let palette = gpu.upload(both.as_slice())
-        Character { rig, dual: true, clips, hidden: all_shown(meshes.len), own: meshes.len, meshes, skins, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high, last_place: Transform::identity(), before_place: Transform::identity(), advanced: 0 }
+        Character { rig, dual: true, clips, hidden: all_shown(meshes.len), own: meshes.len, skin_orders, skin_firsts, meshes, skins, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high, last_place: Transform::identity(), before_place: Transform::identity(), advanced: 0 }
     }
 
     /// Puts on one more mesh held by the skeleton, drawn matte in `tint`: a garment. Its vertices are at `positions` in the space of the character's own mesh, face `normals`, are held by `joints` (counted as the
@@ -189,6 +197,26 @@ impl Character {
     pub fn hide(&mut self, i: usize, hidden: bool) {
         let h = self.hidden.get_mut(i) else return
         *h = hidden
+    }
+
+    /// Its own skin drawn without the triangles `hidden` says (one for each of the skin's triangles, in `Gltf::skinned_mesh`'s order; all of them drawn past its end): the skin a garment covers, which drawn under it would show
+    /// through it wherever the cloth comes nearer the skin than the skin is drawn round (what games do under clothes). Hiding none draws all of it again.
+    pub fn mask_skin(&mut self, gpu: &mut wgpu::Gpu, hidden: &List<bool>) {
+        for m in 0..self.skin_orders.len {
+            let order = self.skin_orders.get(m) else break
+            let first = *(self.skin_firsts.get(m) else break)
+            let mut shown: List<u32> = List::with_capacity(order.len)
+            for t in 0..order.len / 3 {
+                let h = hidden.get(first + t)
+                if h && *h { continue }
+                for k in 0..3 {
+                    let i = order.get(3 * t + k) else break
+                    shown.push(*i)
+                }
+            }
+            let mesh = self.meshes.get_mut(m) else break
+            gpu.rewrite_indices(mesh, shown.as_slice())
+        }
     }
 
     /// Its own skin, the meshes of its file, drawn or not: to see what it wears, or what is under it.

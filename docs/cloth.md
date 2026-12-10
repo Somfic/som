@@ -105,9 +105,12 @@ without the GPU, and the debug views):
   the body the cloth lay on and in the cloth.
 - **Normals for drawing** from the cloth's vertices, blended as each drawn vertex hangs, facing the way the cloth
   does.
+- **The skin under the clothes isn't drawn** (`Character::mask_skin`, from the triangles each garment was cut from,
+  `Garment::cut_from`), as games do: the drawn shirt hangs from a cloth of 3 cm triangles, and the skin drawn at
+  full detail under it bulged through between them by up to a centimetre where a pose stretched it (the chest,
+  with the arms up). A garment that isn't cut from the skin will need what it covers worked out, or painted.
 
-Still to do here: the band of skin between the shirt's hem and the shorts (the cut stops where the hips carry
-less than 60% of a vertex); a backstop sphere in place of the plane (Chaos's radius, larger than the vertices
+Still to do here: a backstop sphere in place of the plane (Chaos's radius, larger than the vertices
 are apart, so cloth can't slip round it); tethers to the nearest fixed point (Chaos's long-range attachments),
 against the sag a few sweeps leave; Offset Geometric Contact (Chen et al. 2025), bounds on each vertex's move that
 keep a VBD step from passing through anything, with the GPU step.
@@ -133,4 +136,4 @@ its 1/300 s step.
 
 1 to 5, each usable when it lands: Skinned first, since it is the data everything after works on. 1, 2 and 2b are
 done; the rest of 2b (the hem, the backstop sphere, tethers) before 3, since the GPU kernels are checked against
-the CPU.
+the CPU. (The band of skin at the stand-in shirt's hem is left: garments will be made with their own hems.)

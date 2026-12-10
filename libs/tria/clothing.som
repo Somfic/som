@@ -88,14 +88,14 @@ pub fn wearer_of(path: string) -> Wearer? {
     let doc = model::gltf::Gltf::load(path) else return none
     let rig = doc.rig(0) else return none
     let skin = doc.skinned_mesh(&rig) else return none
-    let whole = cloth::Garment { positions: skin.positions, normals: skin.normals, indices: skin.indices, joints: skin.joints, weights: skin.weights }
+    let whole = cloth::Garment { positions: skin.positions, normals: skin.normals, indices: skin.indices, joints: skin.joints, weights: skin.weights, cut_from: List::empty() }
     Wearer { body: coarse(&whole, BODY_TRIANGLES) }
 }
 
 /// `garment` with as few as `triangles` triangles, welded: its vertices the ones of it that are kept.
 fn coarse(garment: &cloth::Garment, triangles: usize) -> cloth::Garment {
     let made = simplify::simplify_joining(&garment.positions, &garment.normals, &simplify::weld(&garment.positions, &garment.indices, 0.000001), triangles, (a: usize, b: usize) => carried_alike(garment, a, b))
-    let mut out = cloth::Garment { positions: List::empty(), normals: List::empty(), indices: made.indices, joints: List::empty(), weights: List::empty() }
+    let mut out = cloth::Garment { positions: List::empty(), normals: List::empty(), indices: made.indices, joints: List::empty(), weights: List::empty(), cut_from: List::empty() }
     for k in &made.kept {
         let p = garment.positions.get(k) else continue
         let n = garment.normals.get(k) else continue
@@ -167,7 +167,7 @@ impl Wardrobe {
         // What was taken off (its components taken away, or it despawned), and the bodies of what wears nothing any more.
         let mut off = world.removed<Garment>(self.seen)
         for e in world.removed<Clothing>(self.seen) { off.push(e) }
-        for e in &off { if !world.has<Garment>(e) || !world.has<Clothing>(e) { self.undress(world, e) } }
+        for e in &off { if !world.has<Garment>(e) || !world.has<Clothing>(e) { self.undress(world, gpu, e) } }
         for e in world.removed<Wearer>(self.seen) { if !world.has<Wearer>(e) { self.forget_body(world, e) } }
         let reshaped = world.changed<Garment>(self.seen)
         let rearranged = world.changed<Clothing>(self.seen)
@@ -194,8 +194,8 @@ impl Wardrobe {
         false
     }
 
-    /// Garment `e` taken off: its cloth let go of, and its meshes on its wearer's character hidden (a character keeps its meshes: they're hidden, not dropped).
-    fn undress(&mut self, world: &mut ecs::World, e: ecs::Entity) {
+    /// Garment `e` taken off: its cloth let go of, its meshes on its wearer's character hidden (a character keeps its meshes: they're hidden, not dropped), and the skin it covered drawn again.
+    fn undress(&mut self, world: &mut ecs::World, gpu: &mut wgpu::Gpu, e: ecs::Entity) {
         let mut i = 0
         while i < self.dressed.len {
             let d = self.dressed.get(i) else break
@@ -210,6 +210,8 @@ impl Wardrobe {
                 let shown = gone.cloth_mesh
                 if shown { actor.character.hide(shown, true) }
             }
+            // The skin it covered is drawn again.
+            self.mask(world, gpu, gone.wearer)
         }
     }
 
@@ -302,6 +304,22 @@ impl Wardrobe {
             self.dressed.push(made)
         }
         if !self.has_body(wearer) { self.add_body(world, wearer, &palette, dual) }
+        self.mask(world, gpu, wearer)
+    }
+
+    /// `wearer`'s skin drawn without what its garments cover (what each was cut from, `Garment::cut_from`): skin drawn under cloth shows through it wherever the cloth comes nearer it than the skin is drawn round.
+    fn mask(&self, world: &mut ecs::World, gpu: &mut wgpu::Gpu, wearer: ecs::Entity) {
+        let mut hidden: List<bool> = List::empty()
+        for d in &self.dressed {
+            if d.wearer != wearer { continue }
+            for t in &d.garment.cut_from {
+                while hidden.len <= t as usize { hidden.push(false) }
+                let h = hidden.get_mut(t as usize) else continue
+                *h = true
+            }
+        }
+        let actor = world.get_mut<Actor>(wearer) else return
+        actor.character.mask_skin(gpu, &hidden)
     }
 
     fn has_body(&self, wearer: ecs::Entity) -> bool {

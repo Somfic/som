@@ -453,7 +453,7 @@ fn apron() -> Garment {
         joints.push([0, 0, 0, 0])
         weights.push(vec4(1.0, 0.0, 0.0, 0.0))
     }
-    Garment { positions: made[0], normals, indices: made[1], joints, weights }
+    Garment { positions: made[0], normals, indices: made[1], joints, weights, cut_from: List::empty() }
 }
 
 /// Joint 0 moved by `by`.
@@ -536,4 +536,15 @@ fn a_garment_worn_never_goes_further_into_the_body_than_its_backstop_however_har
     }
     let middle = worn.cloth.positions.get(12) else @fail("no vertex")
     assert(middle.z < -0.009, "and pressed right up to it: {middle.z}")
+}
+
+@test
+fn a_garment_knows_which_of_the_skins_triangles_it_was_cut_from() {
+    // The strip's triangles go two to a square, row by row: the four between the middle row and the top are 4 to 7.
+    let shirt = Garment::cut(&strip(), &trunk(), 0.5, 0.0)
+    assert(shirt.cut_from.len == shirt.triangles, "one for each triangle")
+    for i in 0..shirt.cut_from.len {
+        let t = shirt.cut_from.get(i) else @fail("no triangle")
+        assert(*t >= 4 && *t <= 7, "triangle {i} from the skin's {*t}")
+    }
 }
