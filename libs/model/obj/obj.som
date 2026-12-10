@@ -14,26 +14,26 @@ use som::io
 /// A named part of a model, with one material: its own vertices, and three of them for each
 /// triangle, by their places among them. A vertex is a point with the texture coordinate and
 /// normal a corner gives it, so a point seen with two normals is two vertices.
-pub struct Part {
-    pub name: string,
+lib struct Part {
+    lib name: string,
     /// The `usemtl` it was made with, `""` if none.
-    pub material: string,
-    pub positions: List<Vec3>,
+    lib material: string,
+    lib positions: List<Vec3>,
     /// Each vertex's normal, as the file wrote it. Empty if no corner of the part has one;
     /// else one for each vertex, `(0, 0, 0)` for a corner without.
-    pub normals: List<Vec3>,
+    lib normals: List<Vec3>,
     /// Each vertex's texture coordinate, `u` and `v`. Empty if no corner has one; else one for
     /// each vertex, `(0, 0)` for a corner without.
-    pub uvs: List<Vec2>,
-    pub indices: List<u32>,
+    lib uvs: List<Vec2>,
+    lib indices: List<u32>,
 }
 
 /// A model's parts, each with the triangles of its faces.
-pub struct Model {
+lib struct Model {
     /// The file its `mtllib` names, which says what each part's material looks like; `""` if it
     /// names none.
-    pub library: string,
-    pub parts: List<Part>,
+    lib library: string,
+    lib parts: List<Part>,
 }
 
 /// What a face's corner `p/t/n` names, each counted from 0: `NONE` for a `t` or `n` it leaves
@@ -47,7 +47,7 @@ struct Corner {
 
 impl Model {
     /// The model in the file at `path`.
-    pub fn read(path: string) -> Model! {
+    lib fn read(path: string) -> Model! {
         let text = io::File::read(path)?
         Model::parse(&text)
     }
@@ -58,7 +58,7 @@ impl Model {
     /// named `""`; a `usemtl` keeps to the parts after it, until the next. A face with a corner
     /// that isn't a point is left out; a corner whose texture coordinate or normal isn't there
     /// has none.
-    pub fn parse(text: &string) -> Model {
+    lib fn parse(text: &string) -> Model {
         let bytes = text.bytes
         let mut model = Model { library: string::from(""), parts: List::empty() }
         // Every point, texture coordinate and normal of the model, and the current part's
@@ -189,7 +189,7 @@ impl Model {
     }
 
     /// How many triangles all its parts have.
-    pub prop triangles: usize {
+    lib prop triangles: usize {
         let mut count: usize = 0
         for part in &.parts { count += part.indices.len / 3 }
         count
@@ -324,37 +324,37 @@ fn number(bytes: &[u8], at: &mut usize, end: usize) -> f32 {
 /// What a surface is made of, as its entry in a `.mtl` file says: the parts of it that
 /// models draw with, the rest read past. A file name is as written, `""` if there is none,
 /// its backslashes slashes.
-pub struct Material {
-    pub name: string,
+lib struct Material {
+    lib name: string,
     /// `Kd`, how much of its red, green and blue the surface gives back: `(1, 1, 1)` if the file
     /// doesn't say.
-    pub diffuse: Color<Linear>,
+    lib diffuse: Color<Linear>,
     /// `map_Kd`: a picture the diffuse colour is taken from, over the surface by its texture
     /// coordinates.
-    pub diffuse_map: string,
+    lib diffuse_map: string,
     /// `map_d`: a picture of where the surface is there, its white, and where it isn't: leaves
     /// and chains.
-    pub mask_map: string,
+    lib mask_map: string,
     /// `map_bump`, or `bump`: a picture of the surface's bumps, a height at each point: white
     /// is high.
-    pub bump_map: string,
+    lib bump_map: string,
     /// `norm`, or `map_Kn`: a picture of which way the surface faces at each point, as a normal
     /// map has it: red, green and blue the way across, up and out of it, from -1 to 1.
-    pub normal_map: string,
+    lib normal_map: string,
     /// How much the surface's bumps matter, the `-bm` of the line that names their picture: 1 if
     /// it has none.
-    pub bump_scale: f32,
+    lib bump_scale: f32,
 }
 
 /// The materials in the `.mtl` file at `path`, in the order it makes them.
-pub fn read_materials(path: string) -> List<Material>! {
+lib fn read_materials(path: string) -> List<Material>! {
     let text = io::File::read(path)?
     parse_materials(&text)
 }
 
 /// The materials `text` writes out in `.mtl`: each starts at a `newmtl`, and what's before the
 /// first is read past.
-pub fn parse_materials(text: &string) -> List<Material> {
+lib fn parse_materials(text: &string) -> List<Material> {
     let bytes = text.bytes
     let mut materials: List<Material> = List::empty()
     let mut at: usize = 0

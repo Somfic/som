@@ -55,25 +55,15 @@ fn main() {
     let mut window = sdl::Window::open("test level", 1280, 720)
     let mut gpu = wgpu::Gpu::open(&window)
     gpu.set_owner(string::from("level"))
-    // The level as solid, for what falls on it: its triangles in the world, in a physics world that the ragdolls are in too.
-    let mut sim = Simulation::new()
-    match model::gltf::Gltf::load(path) {
-        fail e => println("no solid level: {e}"),
-        solid => {
-            let scene = solid.default_scene() else 0
-            match solid.triangles(scene) {
-                fail e => println("no solid level: {e}"),
-                triangles => {
-                    let (points, corners) = triangles
-                    sim.add_level(&points, &corners)
-                }
-            }
-        },
-    }
-    let model = scene::Model::load(&mut gpu, path) else e => {
+    // The level, read once: as solid, for what falls on it, its triangles in a physics world that the ragdolls are in too, and then drawn.
+    let read = model::Model::load(path) else e => {
         println("couldn't load the level: {e}")
         return
     }
+    let mut sim = Simulation::new()
+    let (points, corners) = read.solid()
+    sim.add_level(&points, &corners)
+    let model = scene::Model::of(&mut gpu, read, &[])
     println("level: {model.triangles} triangles in {model.parts} parts")
     // What the air is fitted to, which the model's place in the world doesn't need to be at hand for.
     let focus_low = model.focus_low

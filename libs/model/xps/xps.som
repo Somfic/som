@@ -29,58 +29,58 @@ use som::io
 @const MAGIC: u32 = 323232
 
 /// A point of the skeleton: where it is in the model as built, and the bone it hangs from.
-pub struct Bone {
-    pub name: string,
+lib struct Bone {
+    lib name: string,
     /// Its parent's place among the bones, -1 for one that hangs from nothing.
-    pub parent: i32,
-    pub position: Vec3,
+    lib parent: i32,
+    lib position: Vec3,
 }
 
 /// A picture a mesh is drawn with: its file, as named (only the name: a folder in front is
 /// taken off), and the UV layer it is laid by. Which slot it fills (colour, light map, normal
 /// map, …) is said by the mesh's name and the texture's place, as XNALara's render groups have it.
-pub struct Texture {
-    pub file: string,
-    pub uv_layer: u32,
+lib struct Texture {
+    lib file: string,
+    lib uv_layer: u32,
 }
 
 /// A mesh: its own vertices, and three of them for each triangle.
-pub struct Mesh {
+lib struct Mesh {
     /// Its name, which in XNALara starts with its render group (`"1_hair"`) and says how it
     /// is drawn.
-    pub name: string,
-    pub textures: List<Texture>,
-    pub positions: List<Vec3>,
-    pub normals: List<Vec3>,
+    lib name: string,
+    lib textures: List<Texture>,
+    lib positions: List<Vec3>,
+    lib normals: List<Vec3>,
     /// Each vertex's colour, from 0 to 1.
-    pub colours: List<Vec4>,
+    lib colours: List<Vec4>,
     /// Each UV layer's texture coordinates, one for each vertex.
-    pub uvs: List<List<Vec2>>,
+    lib uvs: List<List<Vec2>>,
     /// Each vertex's four bones, by their place among the model's bones, and how much each
     /// moves it. Empty if the model has no bones.
-    pub joints: List<[u32; 4]>,
-    pub weights: List<Vec4>,
-    pub indices: List<u32>,
+    lib joints: List<[u32; 4]>,
+    lib weights: List<Vec4>,
+    lib indices: List<u32>,
 }
 
 /// A model: its bones and its meshes.
-pub struct Xps {
+lib struct Xps {
     /// The version the header says, `(0, 0)` for a `.mesh` without one.
-    pub version: (u32, u32),
-    pub bones: List<Bone>,
-    pub meshes: List<Mesh>,
+    lib version: (u32, u32),
+    lib bones: List<Bone>,
+    lib meshes: List<Mesh>,
 }
 
 impl Xps {
     /// The model in the file at `path`.
-    pub fn load(path: string) -> Xps! {
+    lib fn load(path: string) -> Xps! {
         let text = io::File::read(path)?
         Xps::parse(text.bytes)
     }
 
     /// The model in a file's `bytes`: a `.xps`, told by its header, or a `.mesh` without one.
     /// Bytes after the last mesh are an error, for they mean it was read wrongly.
-    pub fn parse(bytes: &[u8]) -> Xps! {
+    lib fn parse(bytes: &[u8]) -> Xps! {
         let mut at: usize = 0
         let mut version = (0, 0)
         let headed = (u32_at(bytes, 0) else 0) == MAGIC
@@ -130,7 +130,7 @@ impl Xps {
     /// the model as built, without a turn. The joints are in the order the file has the bones,
     /// which has each parent before its children, as XNALara writes them: a file that doesn't
     /// fails.
-    pub fn skeleton(&self) -> anim::Skeleton! {
+    lib fn skeleton(&self) -> anim::Skeleton! {
         let mut names: List<string> = List::with_capacity(self.bones.len)
         let mut parents: List<i32> = List::with_capacity(self.bones.len)
         let mut bind: List<Transform> = List::with_capacity(self.bones.len)
@@ -154,7 +154,7 @@ impl Xps {
     }
 
     /// How many triangles all its meshes have.
-    pub prop triangles: usize {
+    lib prop triangles: usize {
         let mut count: usize = 0
         for mesh in &.meshes { count += mesh.indices.len / 3 }
         count

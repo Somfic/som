@@ -412,6 +412,20 @@ impl Loader {
             self.declare(root);
             self.import_headers(root);
             self.load_uses(root);
+            // A library checked or tested as the program (`som check libs/model`, whose root says
+            // `use model::gltf`): the root is the library's own, and sees what it keeps `lib`.
+            let folder = if path.is_dir() { path.to_path_buf() } else { folder_of(path).to_path_buf() };
+            let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
+                (Ok(a), Ok(b)) => a == b,
+                _ => a == b,
+            };
+            let unit = self.ast.modules[root].unit.to_string();
+            let itself = (self.declared.get(&unit))
+                .and_then(|libraries| libraries.iter().find(|(_, at)| same(at, &folder)))
+                .map(|(name, _)| name.clone());
+            if let Some(name) = itself {
+                self.ast.modules[root].unit = name.into();
+            }
             // The open file's module, named after its folder within the program: `help`.
             if let Some(file) = opened
                 && let Some(folder) = file.parent()

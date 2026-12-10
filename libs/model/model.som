@@ -342,6 +342,19 @@ impl Model {
         by
     }
 
+    /// Every mesh's points and triangles in one list, as they are placed: what a physics world makes solid. A mesh the skeleton moves is
+    /// where the skeleton builds it.
+    pub fn solid(&self) -> (List<Vec3>, List<u32>) {
+        let mut points: List<Vec3> = List::empty()
+        let mut corners: List<u32> = List::empty()
+        for mesh in &.meshes {
+            let first = points.len as u32
+            for p in &mesh.positions { points.push(p) }
+            for i in &mesh.indices { corners.push(first + i) }
+        }
+        (points, corners)
+    }
+
     /// How many triangles all its meshes have.
     pub prop triangles: usize {
         let mut count: usize = 0

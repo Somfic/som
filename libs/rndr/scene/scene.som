@@ -22,7 +22,6 @@ use som::gpu
 use som::gpu::ray
 use som::noise
 use wgpu
-use model::obj
 use model::gltf
 use image
 use rndr::pbr

@@ -3,20 +3,20 @@
 // frames to the second, whatever the file's times and interpolation were, which `anim::Clip::sample` then looks up.
 
 /// How many frames a second a clip is resampled to.
-pub @const CLIP_FPS: f32 = 30.0
+lib @const CLIP_FPS: f32 = 30.0
 
 /// A skin made into a skeleton, and how the file's numbers for its joints are the skeleton's.
-pub struct Rig {
-    pub skeleton: anim::Skeleton,
+lib struct Rig {
+    lib skeleton: anim::Skeleton,
     /// The node each joint of the skeleton is, in the skeleton's order: where an animation's channels find it.
-    pub nodes: List<usize>,
+    lib nodes: List<usize>,
     /// The joint of the skeleton for each place in the skin's `joints`: what a vertex's `JOINTS_0` numbers go through to be the skeleton's.
-    pub of_skin_joint: List<usize>,
+    lib of_skin_joint: List<usize>,
 }
 
 impl Rig {
     /// A vertex's four joints, as the file counts them (`Gltf::joints`), counted as the skeleton does.
-    pub fn remap(&self, joints: [u32; 4]) -> [u32; 4] {
+    lib fn remap(&self, joints: [u32; 4]) -> [u32; 4] {
         let mut out = joints
         for k in 0..4 {
             let found = self.of_skin_joint.get(joints[k] as usize)
@@ -26,7 +26,7 @@ impl Rig {
     }
 
     /// The joint of the skeleton that is node `node`, if one is.
-    pub fn joint_of_node(&self, node: usize) -> usize? {
+    lib fn joint_of_node(&self, node: usize) -> usize? {
         for i in 0..self.nodes.len {
             let n = self.nodes.get(i) else continue
             if *n == node { return i }
@@ -184,7 +184,7 @@ impl Gltf {
     /// places, and the inverse bind matrices. A joint hangs from the nearest of its ancestors that is a joint; a joint that has none is a root, and the places of
     /// the nodes above the roots are the skeleton's `origin`, which its palette includes, as the specification has a skin's vertices in the world. Fails if the skin
     /// names a node that isn't there, or one twice.
-    pub fn rig(&self, skin: usize) -> Rig! {
+    lib fn rig(&self, skin: usize) -> Rig! {
         let found = self.skins.get(skin) else fail "there is no skin {skin} (the file has {self.skins.len})"
         let inverse = self.inverse_bind_matrices(found)?
         let parents = self.parents()
@@ -275,7 +275,7 @@ impl Gltf {
 
     /// Animation `animation` of `rig`'s joints as a clip, resampled to `CLIP_FPS`: each joint's place, turn and size at each frame, from the channels that
     /// move its node, and from its bind pose for what no channel moves. Fails if a sampler reads wrongly.
-    pub fn clip(&self, animation: usize, rig: &Rig) -> anim::Clip! {
+    lib fn clip(&self, animation: usize, rig: &Rig) -> anim::Clip! {
         let found = self.animations.get(animation) else fail "there is no animation {animation} (the file has {self.animations.len})"
         let joints = rig.skeleton.count
         let mut tracks: List<Tracks> = List::empty()
@@ -327,7 +327,7 @@ impl Gltf {
     }
 
     /// Every animation that moves a joint of `rig`, as clips, in the file's order.
-    pub fn clips(&self, rig: &Rig) -> List<anim::Clip>! {
+    lib fn clips(&self, rig: &Rig) -> List<anim::Clip>! {
         let mut out: List<anim::Clip> = List::empty()
         for a in 0..self.animations.len {
             let found = self.animations.get(a) else continue
@@ -347,7 +347,7 @@ impl Gltf {
     /// that holds `j` by at least `least` of its weight (0 to 1: 0.5 is the vertices it holds more than all the others together; 0.3 takes in those it shares). A vertex can be in several. What shows which part of the body each
     /// bone is: a ragdoll's bodies are fitted to it.
     /// Fails for a primitive without its joints and weights.
-    pub fn bone_points(&self, rig: &Rig, least: f32) -> List<List<Vec3>>! {
+    lib fn bone_points(&self, rig: &Rig, least: f32) -> List<List<Vec3>>! {
         let count = rig.skeleton.count
         // Where skinning puts a vertex in the bind pose, which is in the file's world whatever units the mesh and the joints are in: through the joints that hold it, by their weights.
         let palette = rig.skeleton.bind_pose().palette(&rig.skeleton)
@@ -401,7 +401,7 @@ pub struct SkinnedMesh {
 
 impl Gltf {
     /// The skin of `rig`'s meshes, all of it one mesh (`SkinnedMesh`). A primitive with no normals is given the sum of the triangles' that meet at each vertex. Each triangle is wound to face the way its corners' normals do: a file's mirrored half is often wound the other way, which a renderer that draws both sides of a triangle never shows, and what takes a triangle's facing from its winding (a cloth's, a surface it lies on) would be turned inside out there. Fails for a primitive without its joints and weights.
-    pub fn skinned_mesh(&self, rig: &Rig) -> SkinnedMesh! {
+    lib fn skinned_mesh(&self, rig: &Rig) -> SkinnedMesh! {
         let mut out = SkinnedMesh { positions: List::empty(), normals: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty(), palette: rig.skeleton.bind_pose().palette(&rig.skeleton) }
         for node in &self.nodes {
             if node.skin != 0 { continue }
@@ -443,7 +443,7 @@ impl Gltf {
 }
 
 /// Which way each of `positions` faces, for a mesh that doesn't say: the sum of the normals of the triangles that meet at it, each as long as the triangle is big, made of length 1.
-pub fn summed_normals(positions: &List<Vec3>, indices: &List<u32>) -> List<Vec3> {
+lib fn summed_normals(positions: &List<Vec3>, indices: &List<u32>) -> List<Vec3> {
     let mut sums: List<Vec3> = List::with_capacity(positions.len)
     for _ in 0..positions.len { sums.push(vec3(0.0, 0.0, 0.0)) }
     for t in 0..indices.len / 3 {
@@ -465,7 +465,7 @@ pub fn summed_normals(positions: &List<Vec3>, indices: &List<u32>) -> List<Vec3>
 }
 
 /// Whether the triangle `a`, `b`, `c` of `positions` is wound against its corners' `normals`: its face, by the winding, points away from where they do together.
-pub fn against_normals(positions: &List<Vec3>, normals: &List<Vec3>, a: u32, b: u32, c: u32) -> bool {
+lib fn against_normals(positions: &List<Vec3>, normals: &List<Vec3>, a: u32, b: u32, c: u32) -> bool {
     let pa = positions.get(a as usize) else return false
     let pb = positions.get(b as usize) else return false
     let pc = positions.get(c as usize) else return false
